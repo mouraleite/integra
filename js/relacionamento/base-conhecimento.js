@@ -7,8 +7,11 @@
    - Assuntos do chat (11/12/2026): a equipe cria um assunto (vira botão no chat da Área do cliente), escreve o contexto
      como se treinasse uma pessoa e desenha um fluxo simples (início, perguntar ao cliente, decisão, documento que o
      cliente envia, documento gerado, passo, fim). Fica em settings/ia_assuntos e o assistente segue em até 5 minutos.
-   - Monitor do Conecta (só administrador): conversas do dia no Dommus sem resposta ou com cliente irritado
-     (conecta_monitor, preenchida pela rotina a cada 2 horas no horário comercial ou pelo botão "Rodar agora"). */
+   - Monitor do Conecta: conversas do dia no Dommus sem resposta ou com cliente irritado
+     (conecta_monitor, preenchida pela rotina a cada 2 horas no horário comercial ou pelo botão "Rodar agora").
+     11/12/2026: lido pela rota /api/conecta-monitor (acao listar). O administrador vê tudo; o supervisor, a sua área
+     (cobrança ou relacionamento, pelo perfil do atendente no cadastro). Nota do atendimento (IA), nota do cliente
+     (pesquisa) e rascunho de resposta da IA que o operador revisa e envia pelo Conecta. */
 (function () {
   const CHAVE_ORI = "ia_orientacoes";
   const CHAVE_ASS = "ia_assuntos";
@@ -68,6 +71,9 @@
   #bc-root .bc-filtro.on { background: #0f172a; color: #fff; border-color: #0f172a; }
   #bc-root .bc-n0 { border-left: 4px solid #cbd5e1; } #bc-root .bc-n1 { border-left: 4px solid #facc15; }
   #bc-root .bc-n2 { border-left: 4px solid #f97316; } #bc-root .bc-n3 { border-left: 4px solid #dc2626; }
+  #bc-root .bc-tab { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: .85rem; }
+  #bc-root .bc-tab th, #bc-root .bc-tab td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; text-align: left; white-space: nowrap; }
+  #bc-root .bc-tab th { color: #64748b; font-weight: 600; font-size: .78rem; }
   #bc-root .bc-semresp { color: #b91c1c; font-weight: 700; }
   #bc-root .bc-ass-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); gap: 14px; align-items: start; }
   @media (max-width: 900px) { #bc-root .bc-ass-grid { grid-template-columns: 1fr; } }
@@ -111,6 +117,9 @@
     monitor: [],
     ultima: null,
     filtroMon: "todos",
+    filtroArea: "todas",
+    monPapel: null,
+    monExtra: {},
     filtroAv: "detratores",
     editando: null,
     rascunho: null,
@@ -121,7 +130,7 @@
 
     async carregar() {
       const tarefas = [this.carregarRoteiro(), this.carregarOri(), this.carregarAvaliacoes(), this.carregarAss()];
-      if (ehAdmin()) tarefas.push(this.carregarMonitor());
+      tarefas.push(this.carregarMonitor());
       await Promise.all(tarefas);
     },
     async carregarRoteiro() {
@@ -154,14 +163,24 @@
         this.avaliacoes = r.data || [];
       } catch (e) { console.warn("[Base de conhecimento] avaliações", e); this.avaliacoes = []; }
     },
+    async apiMonitor(corpo) {
+      const r = await fetch("/api/conecta-monitor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) { const e = new Error(j.error || ("HTTP " + r.status)); e.status = r.status; throw e; }
+      return j;
+    },
     async carregarMonitor() {
       try {
-        const r = await window.sb.from("conecta_monitor").select("*").eq("data", hojeIso()).order("ultima_msg_em", { ascending: false }).limit(300);
-        if (r.error) throw r.error;
-        this.monitor = r.data || [];
-        const u = await window.sb.from("configuracoes").select("valor").eq("chave", "conecta_monitor_ultima").maybeSingle();
-        this.ultima = (u && u.data && u.data.valor) || null;
-      } catch (e) { console.warn("[Base de conhecimento] monitor", e); this.monitor = []; }
+        const j = await this.apiMonitor({ acao: "listar", data: hojeIso() });
+        this.monitor = j.linhas || [];
+        this.ultima = j.ultima || null;
+        this.monPapel = j.papel || null;
+        this.monExtra = { semVinculo: j.semVinculo || [], usuarios: j.usuarios || [], acesso: j.acesso || { cobranca: [], relacionamento: [] } };
+        if (this.monPapel && !this.monPapel.admin && this.monPapel.areas.length === 1) this.filtroArea = this.monPapel.areas[0];
+      } catch (e) {
+        if (e.status !== 403) console.warn("[Base de conhecimento] monitor", e);
+        this.monitor = []; this.monPapel = null;
+      }
     },
 
     tituloSecao(id) { const s = this.roteiro.find((x) => x.id === id); return s ? s.titulo : "Geral"; },
@@ -169,7 +188,7 @@
     render() {
       const raiz = this.raiz(); if (!raiz) return;
       if (!document.getElementById("bc-css")) { const st = document.createElement("style"); st.id = "bc-css"; st.textContent = CSS; document.head.appendChild(st); }
-      const admin = ehAdmin();
+      const admin = ehAdmin() || !!this.monPapel;
       if (this.aba === "monitor" && !admin) this.aba = "avaliacoes";
       const det = this.avaliacoes.filter((a) => a.nota <= 3 && !a.tratado).length;
       raiz.innerHTML = `<div id="bc-root">
@@ -362,12 +381,16 @@
     },
 
     htmlMonitor() {
-      const L = this.monitor;
+      const papel = this.monPapel || { admin: ehAdmin(), areas: [] };
+      const AREA = { cobranca: "Cobrança", relacionamento: "Relacionamento", outros: "Outras áreas", sem_area: "Sem área" };
+      const areaDe = (x) => x.area || "sem_area";
+      const TODAS = this.monitor;
+      const L = this.filtroArea === "todas" ? TODAS : TODAS.filter((x) => areaDe(x) === this.filtroArea);
       const semAt = (x) => x.atendimento === "sem_atendimento";
       const irritado = (x) => (x.irritacao || 0) >= 2 || x.sentimento === "irritado";
       const sem = L.filter((x) => (x.sem_resposta || semAt(x)) && !x.tratado), irr = L.filter((x) => irritado(x) && !x.tratado);
       const crit = L.filter((x) => x.auditoria === "critico" && !x.tratado), cont = L.filter((x) => x.sentimento === "contente");
-      const F = { sem, irritados: irr, criticos: crit, contentes: cont };
+      const F = { sem, irritados: irr, criticos: crit, contentes: cont, notacli: L.filter((x) => x.nota_cliente != null) };
       const peso = (x) => (x.auditoria === "critico" ? 2 : 0) + (semAt(x) ? 1 : 0);
       const lista = (F[this.filtroMon] || L).slice().sort((a, b) =>
         (a.tratado - b.tratado) || (b.irritacao - a.irritacao) || (peso(b) - peso(a)) || (b.sem_resposta - a.sem_resposta) || String(b.ultima_msg_em).localeCompare(String(a.ultima_msg_em)));
@@ -377,32 +400,65 @@
       const u = this.ultima;
       const NIVEL = ["Calmo", "Incomodado", "Irritado", "Muito irritado"];
       const espera = (m) => m >= 60 ? Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0") : m + " min";
-      return `<p class="bc-aviso">Conversas de hoje no Dommus Conecta, lidas pela IA (Claude) a cada 2 horas no horário comercial (8h às 18h, segunda a sábado). Sem resposta = a última mensagem é do cliente há mais de 30 minutos; sem atendimento = a empresa ainda não respondeu nada na conversa. A auditoria avalia o atendimento da equipe (pergunta ignorada, informação financeira duvidosa, resposta mecânica), separada do humor do cliente. Só o administrador vê esta aba.
-          ${u ? `<br>Última rodada: <b>${esc(dataHora(u.em))}</b> · ${u.conversas || 0} conversas, ${u.analisadas || 0} lidas pela IA${u.custo_usd ? " · custo US$ " + Number(u.custo_usd).toFixed(3) : ""}${u.erros ? " · " + u.erros + " erro(s)" : ""}` : "<br>Ainda não rodou hoje."}</p>
+      const num = (v) => v == null ? "—" : Number(v).toFixed(1).replace(".", ",");
+      // Nota do cliente em 0 a 10 (escala 1 a 5 vira x2) para a média.
+      const nc10 = (x) => x.nota_cliente == null ? null : Number(x.nota_cliente) * ((x.nota_cliente_escala || 5) === 5 ? 2 : 1);
+      const media = (arr, f) => { const v = arr.map(f).filter((n) => n != null && Number.isFinite(Number(n))).map(Number); return v.length ? v.reduce((t, n) => t + n, 0) / v.length : null; };
+      const corNota = (n) => n == null ? "#64748b" : n >= 7 ? "#15803d" : n >= 5 ? "#b45309" : "#b91c1c";
+      const areasVis = papel.admin ? ["cobranca", "relacionamento", "sem_area", "outros"].filter((a) => a !== "outros" || TODAS.some((x) => areaDe(x) === a)) : papel.areas;
+      const tabela = (titulo, grupos) => grupos.length ? `<div class="bc-card"><b>${titulo}</b><div style="overflow:auto"><table class="bc-tab"><thead><tr><th></th><th>Conversas</th><th>Sem resposta</th><th>Irritados</th><th>Críticos</th><th>Nota do atendimento (IA)</th><th>Nota do cliente</th></tr></thead><tbody>
+          ${grupos.map(([nome, g]) => { const nIa = media(g, (x) => x.nota_atendimento), nCli = media(g, nc10); return `<tr><td>${nome}</td><td>${g.length}</td><td>${g.filter((x) => x.sem_resposta || semAt(x)).length}</td><td>${g.filter(irritado).length}</td><td>${g.filter((x) => x.auditoria === "critico").length}</td><td style="color:${corNota(nIa)};font-weight:700">${num(nIa)}</td><td style="color:${corNota(nCli)};font-weight:700">${num(nCli)}${nCli != null ? ` <span class="bc-meta">(${g.filter((x) => x.nota_cliente != null).length})</span>` : ""}</td></tr>`; }).join("")}
+        </tbody></table></div></div>` : "";
+      const porArea = papel.admin && this.filtroArea === "todas" ? areasVis.map((a) => [AREA[a], TODAS.filter((x) => areaDe(x) === a)]).filter(([, g]) => g.length) : [];
+      const atend = {}; L.forEach((x) => { const k = x.responsavel || "(sem atendente)"; (atend[k] = atend[k] || []).push(x); });
+      const porAtend = Object.keys(atend).sort((a, b) => atend[b].length - atend[a].length).map((k) => [esc(k) + (atend[k][0].area && this.filtroArea === "todas" ? ` <span class="bc-meta">${AREA[areaDe(atend[k][0])]}</span>` : ""), atend[k]]);
+      const ex = this.monExtra || {};
+      const nIaGeral = media(L, (x) => x.nota_atendimento), nCliGeral = media(L, nc10);
+      return `<p class="bc-aviso">Conversas de hoje no Dommus Conecta, lidas pela IA (Claude) a cada 2 horas no horário comercial (8h às 18h, segunda a sábado). Sem resposta = a última mensagem é do cliente há mais de 30 minutos; sem atendimento = a empresa ainda não respondeu nada na conversa. A auditoria e a nota do atendimento (0 a 10) avaliam a equipe (pergunta ignorada, informação financeira duvidosa, resposta mecânica, demora), separadas do humor do cliente. A nota do cliente vem da pesquisa de satisfação do Conecta, quando o cliente responde. A área vem do perfil do atendente no cadastro do Integra. ${papel.admin ? "Você vê todas as áreas." : "Você vê a área: " + papel.areas.map((a) => AREA[a]).join(" e ") + "."}
+          ${u ? `<br>Última rodada: <b>${esc(dataHora(u.em))}</b> · ${u.conversas || 0} conversas, ${u.analisadas || 0} lidas pela IA${papel.admin && u.custo_usd ? " · custo US$ " + Number(u.custo_usd).toFixed(3) : ""}${u.erros ? " · " + u.erros + " erro(s)" : ""}` : "<br>Ainda não rodou hoje."}</p>
+        ${areasVis.length > 1 ? `<div class="bc-filtros">${["todas"].concat(areasVis).map((a) => `<button class="bc-filtro${this.filtroArea === a ? " on" : ""}" data-bcfarea="${a}">${a === "todas" ? "Todas as áreas" : AREA[a]} <span class="bc-meta">(${a === "todas" ? TODAS.length : TODAS.filter((x) => areaDe(x) === a).length})</span></button>`).join("")}</div>` : ""}
         <div class="bc-kpis">
           <div class="bc-kpi"><b>${L.length}</b><span>Conversas hoje</span></div>
           <div class="bc-kpi"><b style="color:#dc2626">${sem.length}</b><span>Sem resposta</span></div>
           <div class="bc-kpi"><b style="color:#ea580c">${irr.length}</b><span>Irritados</span></div>
           <div class="bc-kpi"><b style="color:#b91c1c">${crit.length}</b><span>Atendimento crítico</span></div>
           <div class="bc-kpi"><b style="color:#15803d">${cont.length}</b><span>Contentes</span></div>
+          <div class="bc-kpi"><b style="color:${corNota(nIaGeral)}">${num(nIaGeral)}</b><span>Nota do atendimento (IA)</span></div>
+          <div class="bc-kpi"><b style="color:${corNota(nCliGeral)}">${num(nCliGeral)}</b><span>Nota do cliente (0 a 10)</span></div>
         </div>
+        ${tabela("Por área", porArea)}
+        ${tabela("Por atendente", porAtend)}
+        ${papel.admin && (ex.semVinculo || []).length ? `<div class="bc-card"><b>Atendentes do Conecta sem cadastro ligado</b><div class="bc-meta" style="margin:4px 0 8px">Escolha o usuário do Integra de cada atendente: a área sai do perfil dele (cobrança ou relacionamento). Também vale para os envios do Integra pelo Conecta em nome do operador.</div>
+          ${ex.semVinculo.map((v, i) => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><span style="min-width:200px">${esc(v.nome)} <span class="bc-meta">(${v.conversas})</span></span>
+            <select data-bcvinc-sel="${i}"><option value="">— usuário do Integra —</option>${(ex.usuarios || []).map((x) => `<option value="${esc(x.email)}">${esc(x.nome)} · ${AREA[x.area]}</option>`).join("")}</select>
+            <button class="bc-bt" data-bcvinc="${i}">Ligar</button></div>`).join("")}</div>` : ""}
+        ${papel.admin ? `<details class="bc-card"><summary><b>Supervisores que veem o monitor</b> <span class="bc-meta">(além do perfil Supervisor/Gerente/Coordenador da área)</span></summary>
+          <div class="bc-meta" style="margin:6px 0">E-mails separados por vírgula. Cada um vê só a sua área. A pessoa também precisa ter acesso à tela Base de conhecimento no perfil.</div>
+          <label class="bc-meta">Cobrança</label><input class="bc-in" data-bcac="cobranca" value="${esc(((ex.acesso || {}).cobranca || []).join(", "))}" style="width:100%;margin-bottom:6px;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px">
+          <label class="bc-meta">Relacionamento</label><input class="bc-in" data-bcac="relacionamento" value="${esc(((ex.acesso || {}).relacionamento || []).join(", "))}" style="width:100%;margin-bottom:6px;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px">
+          <button class="bc-bt pri" data-bcacsalvar>Salvar</button>
+          ${u && (u.camposAtendimento || []).length ? `<div class="bc-meta" style="margin-top:10px">Campos que o Dommus devolve no atendimento (para achar a pesquisa de satisfação): ${esc(u.camposAtendimento.join(", "))}</div>` : ""}
+        </details>` : ""}
         <div class="bc-filtros">
           <button class="bc-filtro${this.filtroMon === "todos" ? " on" : ""}" data-bcfmon="todos">Todas</button>
           <button class="bc-filtro${this.filtroMon === "sem" ? " on" : ""}" data-bcfmon="sem">🔴 Sem resposta</button>
           <button class="bc-filtro${this.filtroMon === "irritados" ? " on" : ""}" data-bcfmon="irritados">😠 Irritados</button>
           <button class="bc-filtro${this.filtroMon === "criticos" ? " on" : ""}" data-bcfmon="criticos">🚨 Atendimento crítico</button>
           <button class="bc-filtro${this.filtroMon === "contentes" ? " on" : ""}" data-bcfmon="contentes">😊 Contentes</button>
-          <button class="bc-bt pri" data-bcrodar style="margin-left:auto">Rodar agora</button>
+          <button class="bc-filtro${this.filtroMon === "notacli" ? " on" : ""}" data-bcfmon="notacli">⭐ Com nota do cliente</button>
+          ${papel.admin ? `<button class="bc-bt pri" data-bcrodar style="margin-left:auto">Rodar agora</button>` : ""}
         </div>
         ${lista.length ? lista.map((x) => `<div class="bc-card bc-n${x.irritacao || 0}${x.tratado ? " tratado" : ""}">
-          <div><b>${esc(x.contato || "Contato")}</b> <span class="bc-meta">${esc(x.telefone || "")}${x.responsavel ? " · com " + esc(x.responsavel) : ""}${x.situacao ? " · " + esc(x.situacao) : ""} · última mensagem ${esc(dataHora(x.ultima_msg_em))} (${x.ultima_direcao === "cliente" ? "cliente" : "empresa"})</span></div>
-          <div style="margin-top:4px">${semAt(x) ? `<span class="bc-semresp">⚪ Sem atendimento${x.minutos_sem_resposta ? " há " + espera(x.minutos_sem_resposta) : ""}</span> · ` : x.sem_resposta ? `<span class="bc-semresp">🔴 Sem resposta há ${espera(x.minutos_sem_resposta || 0)}</span> · ` : ""}<b>${x.sentimento ? SENT[x.sentimento] || esc(x.sentimento) : NIVEL[x.irritacao || 0]}</b>${x.motivo ? ": " + esc(x.motivo) : ""}</div>
+          <div><b>${esc(x.contato || "Contato")}</b> <span class="bc-meta">${esc(x.telefone || "")}${x.responsavel ? " · com " + esc(x.responsavel) : ""} · ${AREA[areaDe(x)]}${x.situacao ? " · " + esc(x.situacao) : ""} · última mensagem ${esc(dataHora(x.ultima_msg_em))} (${x.ultima_direcao === "cliente" ? "cliente" : "empresa"})</span></div>
+          <div style="margin-top:4px">${semAt(x) ? `<span class="bc-semresp">⚪ Sem atendimento${x.minutos_sem_resposta ? " há " + espera(x.minutos_sem_resposta) : ""}</span> · ` : x.sem_resposta ? `<span class="bc-semresp">🔴 Sem resposta há ${espera(x.minutos_sem_resposta || 0)}</span> · ` : x.atendimento === "encerrado" ? "🏁 Encerrado · " : ""}<b>${x.sentimento ? SENT[x.sentimento] || esc(x.sentimento) : NIVEL[x.irritacao || 0]}</b>${x.motivo ? ": " + esc(x.motivo) : ""}</div>
           ${x.prova ? `<div class="bc-meta" style="margin-top:4px;font-style:italic">“${esc(x.prova)}”</div>` : ""}
-          ${x.auditoria && AUD[x.auditoria] ? `<div style="margin-top:4px;font-size:.84rem;color:${AUD[x.auditoria][1]}">${AUD[x.auditoria][0]}${x.auditoria_motivo ? ": " + esc(x.auditoria_motivo) : ""}</div>` : ""}
+          ${x.auditoria && AUD[x.auditoria] ? `<div style="margin-top:4px;font-size:.84rem;color:${AUD[x.auditoria][1]}">${AUD[x.auditoria][0]}${x.nota_atendimento != null ? ` · <b>nota ${x.nota_atendimento}/10</b>` : ""}${x.auditoria_motivo ? ": " + esc(x.auditoria_motivo) : ""}</div>` : ""}
+          ${x.nota_cliente != null ? `<div style="margin-top:4px;font-size:.84rem">⭐ Nota do cliente: <b style="color:${corNota(nc10(x))}">${num(x.nota_cliente).replace(",0", "")}/${x.nota_cliente_escala || 5}</b>${x.nota_cliente_origem === "ia" ? ` <span class="bc-meta">(lida pela IA na conversa)</span>` : ""}</div>` : ""}
           ${x.resumo ? `<div class="bc-meta" style="margin-top:4px">${x.categoria ? "<b>" + esc(CAT[x.categoria] || x.categoria) + "</b> · " : ""}Assunto: ${esc(x.resumo)}</div>` : ""}
           ${x.sugestao ? `<div style="margin-top:4px;font-size:.86rem">👉 ${esc(x.sugestao)}</div>` : ""}
-          <div class="bc-bts">${x.tratado ? `<span class="bc-meta">✅ tratado por ${esc(x.tratado_por || "")}</span>` : `<button class="bc-bt" data-bcmtrat="${esc(x.id)}">Marcar tratado</button>`}</div>
-        </div>`).join("") : `<div class="bc-vazio">${L.length ? "Nada neste filtro. 🎉" : "Nenhuma conversa analisada hoje ainda. Toque em Rodar agora."}</div>`}`;
+          ${x.respondido_em ? `<div class="bc-meta" style="margin-top:4px">💬 Respondido pelo monitor em ${esc(dataHora(x.respondido_em))} por ${esc(x.respondido_por || "")}</div>` : ""}
+          <div class="bc-bts">${!x.tratado && x.ultima_direcao === "cliente" && x.atendimento !== "encerrado" ? `<button class="bc-bt pri" data-bcrasc="${esc(x.id)}">✍️ Rascunho da IA</button>` : ""}${x.tratado ? `<span class="bc-meta">✅ tratado por ${esc(x.tratado_por || "")}</span>` : `<button class="bc-bt" data-bcmtrat="${esc(x.id)}">Marcar tratado</button>`}</div>
+        </div>`).join("") : `<div class="bc-vazio">${L.length ? "Nada neste filtro. 🎉" : "Nenhuma conversa analisada hoje ainda." + (papel.admin ? " Toque em Rodar agora." : "")}</div>`}`;
     },
 
     ligar() {
@@ -422,6 +478,10 @@
       on("[data-bctrat]", (b) => this.tratarAvaliacao(b.getAttribute("data-bctrat")));
       on("[data-bcmtrat]", (b) => this.tratarMonitor(b.getAttribute("data-bcmtrat")));
       on("[data-bcrodar]", (b) => this.rodarMonitor(b));
+      on("[data-bcfarea]", (b) => { this.filtroArea = b.getAttribute("data-bcfarea"); this.render(); });
+      on("[data-bcrasc]", (b) => this.rascunhoMonitor(b));
+      on("[data-bcvinc]", (b) => this.vincularAtendente(b));
+      on("[data-bcacsalvar]", (b) => this.salvarAcessoMonitor(b));
     },
     focar() { setTimeout(() => { const t = document.querySelector("#bc-root [data-bcftxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50); },
 
@@ -478,19 +538,67 @@
     },
     async tratarMonitor(id) {
       try {
-        const campos = { tratado: true, tratado_por: usuario(), tratado_em: new Date().toISOString() };
-        const r = await window.sb.from("conecta_monitor").update(campos).eq("id", id);
-        if (r.error) throw r.error;
-        const x = this.monitor.find((m) => m.id === id); if (x) Object.assign(x, campos);
+        const j = await this.apiMonitor({ acao: "tratar", id });
+        const x = this.monitor.find((m) => m.id === id); if (x) Object.assign(x, j.campos || { tratado: true });
         this.render();
       } catch (e) { toast("Não foi possível marcar: " + (e.message || e), "error"); }
+    },
+    // Rascunho da IA: o operador revisa, troca os [CONFERIR: …] e envia pelo Conecta. Nada sai sem o clique.
+    async rascunhoMonitor(b) {
+      const id = b.getAttribute("data-bcrasc"), x = this.monitor.find((m) => m.id === id); if (!x) return;
+      b.disabled = true; const txt0 = b.textContent; b.textContent = "Escrevendo…";
+      let j;
+      try { j = await this.apiMonitor({ acao: "rascunho", id }); }
+      catch (e) { b.disabled = false; b.textContent = txt0; return toast("Não foi possível escrever o rascunho: " + (e.message || e), "error"); }
+      b.disabled = false; b.textContent = txt0;
+      const fundo = document.createElement("div");
+      fundo.id = "bc-rasc";
+      fundo.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px";
+      fundo.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:620px;width:100%;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.25)">
+        <div style="font-weight:700;margin-bottom:4px">Resposta para ${esc(x.contato || "o cliente")} pelo Conecta</div>
+        <div class="bc-meta" style="margin-bottom:8px;font-size:.8rem;color:#64748b">Rascunho da IA. Revise e troque cada [CONFERIR: …] pela informação conferida no Integra/Sienge. Sai pelo WhatsApp do Conecta${x.responsavel ? " no atendimento de " + esc(x.responsavel) : ""}.</div>
+        ${(j.conferir || []).length ? `<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;font-size:.85rem;margin-bottom:8px">Conferir antes de enviar:<ul style="margin:4px 0 0 18px">${j.conferir.map((c) => "<li>" + esc(c) + "</li>").join("")}</ul></div>` : ""}
+        <textarea data-bcrasc-txt rows="8" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font:inherit">${esc(j.texto || "")}</textarea>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+          <button class="bc-bt" data-bcrasc-fechar style="padding:7px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;cursor:pointer">Cancelar</button>
+          <button data-bcrasc-enviar style="padding:7px 14px;border:0;border-radius:8px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer">Enviar pelo Conecta</button>
+        </div></div>`;
+      document.body.appendChild(fundo);
+      const fechar = () => fundo.remove();
+      fundo.querySelector("[data-bcrasc-fechar]").onclick = fechar;
+      fundo.onclick = (e) => { if (e.target === fundo) fechar(); };
+      const bt = fundo.querySelector("[data-bcrasc-enviar]");
+      bt.onclick = async () => {
+        const texto = fundo.querySelector("[data-bcrasc-txt]").value.trim();
+        if (/\[CONFERIR/i.test(texto)) return toast("Troque os [CONFERIR: …] pela informação conferida antes de enviar.", "error");
+        if (!texto) return toast("Escreva a mensagem.", "error");
+        if (!confirm("Enviar esta mensagem ao cliente pelo WhatsApp do Conecta?")) return;
+        bt.disabled = true; bt.textContent = "Enviando…";
+        try {
+          const r = await this.apiMonitor({ acao: "responder", id, texto });
+          Object.assign(x, r.campos || {});
+          fechar(); this.render(); toast("Mensagem enviada pelo Conecta.");
+        } catch (e) { bt.disabled = false; bt.textContent = "Enviar pelo Conecta"; toast("Não foi possível enviar: " + (e.message || e), "error"); }
+      };
+    },
+    async vincularAtendente(b) {
+      const i = Number(b.getAttribute("data-bcvinc")), v = (this.monExtra.semVinculo || [])[i]; if (!v) return;
+      const sel = this.raiz().querySelector(`[data-bcvinc-sel="${i}"]`), email = sel ? sel.value : "";
+      if (!email) return toast("Escolha o usuário do Integra.", "error");
+      b.disabled = true;
+      try { await this.apiMonitor({ acao: "vincular", atendente: v.nome, email }); await this.carregarMonitor(); this.render(); toast("Atendente ligado ao cadastro."); }
+      catch (e) { b.disabled = false; toast("Não foi possível ligar: " + (e.message || e), "error"); }
+    },
+    async salvarAcessoMonitor(b) {
+      const r = this.raiz(), val = (a) => (r.querySelector(`[data-bcac="${a}"]`) || {}).value || "";
+      b.disabled = true;
+      try { const j = await this.apiMonitor({ acao: "acesso", cobranca: val("cobranca"), relacionamento: val("relacionamento") }); this.monExtra.acesso = j.acesso; b.disabled = false; toast("Supervisores salvos."); }
+      catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
     async rodarMonitor(b) {
       b.disabled = true; b.textContent = "Lendo as conversas…";
       try {
-        const r = await fetch("/api/conecta-monitor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "rodar" }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+        const j = await this.apiMonitor({ acao: "rodar" });
         await this.carregarMonitor(); this.render();
         toast("Monitor atualizado: " + (j.resumo ? j.resumo.conversas + " conversas, " + j.resumo.semResposta + " sem resposta, " + j.resumo.irritados + " irritados." : "ok"));
       } catch (e) { b.disabled = false; b.textContent = "Rodar agora"; toast("Não foi possível rodar: " + (e.message || e), "error"); }
