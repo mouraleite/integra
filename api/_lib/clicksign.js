@@ -106,6 +106,7 @@ module.exports = async function handler(req, res) {
   }
   let body;
   try { body = await lerBody(req); } catch (e) { return sendJson(res, 400, { error: "Pedido inválido." }); }
+  if (body && (body.acao === "simular" || body.acao === "situacao")) return simulacao(req, res, body);
   const nome = String((body && body.nome) || "Cessão de direitos").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 180);
   let filename = String((body && body.filename) || (nome + ".pdf")).replace(/[\\/]/g, " ").trim();
   if (!/\.pdf$/i.test(filename)) filename += ".pdf";
@@ -240,6 +241,42 @@ async function situacaoEnvelope(id) {
   if (!token || !id) return "";
   const r = await click("GET", "/api/v3/envelopes/" + encodeURIComponent(id), token);
   return r.status === 200 && r.json && r.json.data ? String(r.json.data.attributes && r.json.data.attributes.status || "") : "";
+}
+/* 11/12/2026: Documentos padrões › "Simular envio": manda um PDF de simulação para assinatura com um único
+   signatário, sempre quem está logado (o e-mail vem do login do gateway, nunca da tela). Até 5 por pessoa por dia. */
+const simulacoes = new Map();
+async function simulacao(req, res, body) {
+  const email = String(req.integraEmail || "").trim().toLowerCase();
+  if (!email || email.indexOf("@") < 0) return sendJson(res, 401, { error: "Faça login no Integra para simular o envio." });
+  if (body.acao === "situacao") {
+    const id = String(body.envelopeId || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+    if (!id) return sendJson(res, 400, { error: "Envelope não informado." });
+    try { return sendJson(res, 200, { ok: true, status: await situacaoEnvelope(id) }); }
+    catch (e) { return sendJson(res, 502, { error: "Não foi possível consultar a Clicksign." }); }
+  }
+  const dia = new Date().toISOString().slice(0, 10);
+  const chave = dia + "|" + email;
+  const usados = simulacoes.get(chave) || 0;
+  if (usados >= 5) return sendJson(res, 429, { error: "Limite de 5 simulações por dia atingido." });
+  const b64 = String(body.contentBase64 || "").replace(/^data:application\/pdf;base64,/, "").replace(/\s/g, "");
+  if (b64.length < 80 || b64.length > 3000000) return sendJson(res, 400, { error: "O PDF de simulação não pôde ser enviado." });
+  const modelo = String(body.modelo || "Documento").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 80);
+  const nomePessoa = String(body.nomePessoa || "").replace(/[<>]/g, "").trim().slice(0, 120) || email.split("@")[0];
+  try {
+    simulacoes.set(chave, usados + 1);
+    const r = await enviarParaAssinatura({
+      nome: "SIMULAÇÃO - " + modelo,
+      filename: "Simulacao - " + modelo + ".pdf",
+      base64: b64,
+      prazoDias: 3,
+      signatario: { nome: nomePessoa, email },
+      mensagem: "Simulação do Integra: este documento não tem valor. Assine para ver como o cliente recebe."
+    });
+    return sendJson(res, 200, { ok: true, envelopeId: r.envelopeId, email, teste: r.teste, host: r.host });
+  } catch (e) {
+    simulacoes.set(chave, usados);
+    return sendJson(res, 502, { error: e && e.message ? e.message : "Falha ao falar com a Clicksign." });
+  }
 }
 module.exports.enviarParaAssinatura = enviarParaAssinatura;
 module.exports.situacaoEnvelope = situacaoEnvelope;

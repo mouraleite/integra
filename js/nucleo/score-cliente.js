@@ -166,22 +166,34 @@
     const W = typeof window !== "undefined" ? window : {};
     const ehBaixa = (rec) => (typeof W.isWriteOffReceipt === "function" ? W.isWriteOffReceipt(rec) : false);
     const saldo = (L) => (typeof W.installmentsOpenBalance === "function" ? W.installmentsOpenBalance(L) : L.reduce((t, i) => t + (Number(i && i.currentBalance) || 0), 0));
-    return (debitBalance || []).map((contract) => {
+    const out = (debitBalance || []).map((contract) => {
       const cId = contract.billReceivableId || contract.receivableBillId;
       const rb = (receivableBills || []).find((x) => String(x.receivableBillId) === String(cId));
       const inst = contract.installments || [];
       const due = contract.dueInstallments || inst.filter((i) => !i.receipts || i.receipts.length === 0);
       const paid = contract.paidInstallments || inst.filter((i) => i.receipts && i.receipts.length > 0);
       const todas = due.concat(paid);
-      let distr = false;
-      todas.forEach((i) => (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => { if (ehBaixa(r)) distr = true; }));
+      let vReceb = 0, nGen = 0, temCancel = false;
+      const valRec = (r) => Number(r.netReceipt != null ? r.netReceipt : r.receiptValue != null ? r.receiptValue : r.value) || 0;
+      todas.forEach((i) => {
+        const rs = Array.isArray(i.receipts) ? i.receipts : [];
+        rs.forEach((r) => { if (ehBaixa(r)) temCancel = true; else vReceb += valRec(r); });
+        if (rs.some((r) => !ehBaixa(r))) nGen++;
+      });
       let situacao = "adimplente", maiorAtrasoHoje = 0, vencidasHoje = 0;
       due.forEach((i) => { if (!i.dueDate) return; const d = Math.round((hoje - new Date(i.dueDate + "T12:00:00")) / 86400000); if (d > 0) { vencidasHoje++; if (d > maiorAtrasoHoje) maiorAtrasoHoje = d; } });
       // 11/12/2026: só o título de contrato (CT) conta como lote. Sinal, taxa, renegociação etc. com baixa não são "lote quitado".
       const principal = !rb || !String(rb.documentId || "").trim() || String(rb.documentId).trim() === "CT";
+      // 11/12/2026: distrato é só a baixa tipo 7 (ou descrita como distrato). Cancelamento (tipo 3) pode ser resíduo
+      // ou título substituído por renegociação: não conta como distrato.
+      let baixaDistrato = false;
+      todas.forEach((i) => (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => {
+        const t = (String(r.type || r.receiptType || r.receiptTypeId || r.typeId || "") + " " + String(r.typeName || r.receiptTypeName || r.description || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (t.trim().split(" ")[0] === "7" || t.indexOf("distrato") >= 0) baixaDistrato = true;
+      }));
       if (!principal) situacao = "acessorio";
-      else if ((distr || (rb && rb.active === false)) && saldo(todas) <= 0.009 && !(rb && rb.payOffDate)) situacao = "distratado";
-      else if (rb && rb.payOffDate) situacao = "quitado";
+      else if (baixaDistrato && saldo(todas) <= 0.009 && !(rb && rb.payOffDate)) situacao = "distratado";
+      else if ((rb && rb.payOffDate) || (saldo(todas) <= 0.009 && due.length === 0 && nGen > 0)) situacao = "quitado";
       else if (vencidasHoje) situacao = "inadimplente";
       // 11/12/2026: no distrato, o cliente estava em dia? Data do distrato = baixa por distrato mais recente. Parcela vencida
       // naquela data = vencimento antes dela sem recebimento genuíno (que não seja a baixa) até a data.
@@ -239,8 +251,26 @@
       // 11/12/2026: valor do contrato (soma das parcelas do título, sem a baixa por distrato) para o bônus do lote quitado.
       const valorContrato = Math.round(todas.reduce((t, i) => t + (Number(i.originalValue || i.correctedValue || i.value) || 0), 0) * 100) / 100;
       return { titulo: String(cId || ""), situacao, parcelas, valorContrato, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "",
-        documento: String((rb && rb.documentId) || "").trim(), distratoData, distratoEmDia, distratoVencidas, aVista };
+        documento: String((rb && rb.documentId) || "").trim(), distratoData, distratoEmDia, distratoVencidas, aVista,
+        quitadoEm: situacao === "quitado" ? String((rb && rb.payOffDate) || parcelas.map((x) => x.pagoEm).sort().pop() || "").slice(0, 10) : "",
+        baixaDistrato, _rb: rb, _saldo: saldo(todas), _due: due.length, _vencidas: vencidasHoje, _receb: vReceb, _cancel: temCancel, _nGen: nGen };
     });
+    // 11/12/2026: contrato (CT) cancelado (tipo 3) sem recebimento e com outro título da mesma unidade (renegociação,
+    // substituição): vale a situação do título que o substituiu (quitado, em dia ou em atraso), com as parcelas dele.
+    out.forEach((k) => {
+      if (k.situacao === "acessorio" || k.situacao === "distratado" || k.baixaDistrato || !k._cancel || k._nGen > 0 || !k.unidade) return;
+      const subs = out.filter((o) => o !== k && o.unidade === k.unidade && o.situacao !== "distratado");
+      if (!subs.length) return;
+      const quit = subs.filter((o) => (o._rb && o._rb.payOffDate) || (o._saldo <= 0.009 && o._due === 0 && o._receb > 0));
+      const atraso = subs.some((o) => o._vencidas > 0);
+      k.situacao = atraso ? "inadimplente" : quit.length === subs.length ? "quitado" : "adimplente";
+      k.substituido = true;
+      k.distratoData = ""; k.distratoEmDia = null; k.distratoVencidas = 0;
+      k.parcelas = subs.reduce((L, o) => L.concat(o.parcelas || []), []);
+      if (k.situacao === "quitado") k.quitadoEm = quit.map((o) => String((o._rb && o._rb.payOffDate) || (o.parcelas || []).map((x) => x.pagoEm).sort().pop() || "").slice(0, 10)).sort().pop() || "";
+    });
+    out.forEach((k) => { delete k._rb; delete k._saldo; delete k._due; delete k._vencidas; delete k._receb; delete k._cancel; delete k._nGen; });
+    return out;
   }
 
   /* Jurídico do cliente (11/12/2026), lido do banco (window.sb):

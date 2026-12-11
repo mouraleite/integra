@@ -1694,7 +1694,6 @@ const RemessaAvulsaApp = {
       <div class="remav-cfg-rodape">
         <span>${c.atualizadoPor ? "Última alteração: " + this.esc(c.atualizadoPor) + (c.atualizadoEm ? " · " + this.esc(new Date(c.atualizadoEm).toLocaleString("pt-BR")) : "") : "Texto padrão do Sienge (ainda não alterado)."} O boleto vai em anexo, em PDF.</span>
         <div>
-          <button type="button" class="btn btn-outline" title="Manda um e-mail de teste de cada caixa liberada (integra@, financeiro@, recebimentos@, controladoria@...) só para você" onclick="RemessaAvulsaApp.testarCaixas(this)"><i data-lucide="mail-check" style="width:14px;height:14px;"></i> Testar caixas de envio</button>
           <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.restaurarConfig()">Restaurar texto do Sienge</button>
           <button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.salvarConfig()"><i data-lucide="save" style="width:14px;height:14px;"></i> Salvar</button>
         </div>

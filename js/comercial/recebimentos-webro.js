@@ -586,8 +586,15 @@ const RecebimentosWebroApp = {
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
       const linhas = this.lerRelatorioWebro(matriz);
-      this.state.repasse = { arquivo: file.name, quando: new Date().toISOString(), total: linhas.total, linhas: linhas.linhas };
+      const u = (window.AppState && AppState.currentUser) || {};
+      this.state.repasse = { arquivo: file.name, quando: new Date().toISOString(), por: u.name || u.nome || u.email || "", total: linhas.total, linhas: linhas.linhas };
       try { localStorage.setItem(this.REPASSE_KEY, JSON.stringify(this.state.repasse)); } catch (e) {}
+      WebroPagamentos.definir(this.state.repasse);
+      // 11/12/2026: o relatório vai para a nuvem para valer para toda a equipe (pagamento Webro passa na frente da
+      // cláusula suspensiva na fila de todos, não só de quem enviou o arquivo).
+      try {
+        if (window.DadosNucleo && typeof DadosNucleo.gravarConfig === "function") await DadosNucleo.gravarConfig(WebroPagamentos.CHAVE, this.state.repasse);
+      } catch (e) { console.warn("[Webro] relatório na nuvem", e); }
     } catch (e) {
       this.state.repasseErro = (e && e.message) || String(e);
     }
@@ -1163,12 +1170,101 @@ const RecebimentosWebroApp = {
         if (salvo && Array.isArray(salvo.linhas)) this.state.repasse = salvo;
       } catch (e) {}
     }
+    // A versão da nuvem vale quando é mais nova que a deste navegador.
+    const nuvem = WebroPagamentos.relatorio;
+    if (nuvem && (!this.state.repasse || String(nuvem.quando || "") > String(this.state.repasse.quando || ""))) this.state.repasse = nuvem;
     this.state.inited = true;
     this.render();
   }
 };
 
 window.RecebimentosWebroApp = RecebimentosWebroApp;
+
+/* 11/12/2026 (Michelle): pagamento feito pela Webro, aguardando o repasse ou a baixa do financeiro, tem prioridade
+   sobre a cláusula suspensiva. Se o operador esquece de registrar a Baixa Webro, o relatório detalhado da Webro
+   (enviado em Recebimentos Webro e guardado na nuvem) já tira o cliente do "Suspender".
+   Vale enquanto a parcela paga na Webro não foi baixada no Sienge: há parcela vencida com o mesmo valor, ou,
+   com a comissão ainda disponível (não repassada), o cliente segue 0% pago. */
+const WebroPagamentos = {
+  CHAVE: "webro_relatorio_detalhado",
+  relatorio: null,
+  indice: null,
+
+  chaveNome(nome) {
+    const t = String(nome || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Z ]/g, " ").split(/\s+/).filter(Boolean);
+    return t.length ? t[0] + "|" + t[t.length - 1] : "";
+  },
+
+  definir(rel) {
+    if (!rel || !Array.isArray(rel.linhas)) return;
+    if (this.relatorio && String(this.relatorio.quando || "") > String(rel.quando || "")) return;
+    this.relatorio = rel;
+    const idx = new Map();
+    rel.linhas.forEach((w) => {
+      const k = this.chaveNome(w.pagador);
+      if (!k) return;
+      if (!idx.has(k)) idx.set(k, []);
+      idx.get(k).push(w);
+    });
+    this.indice = idx;
+  },
+
+  async carregar() {
+    try {
+      const local = JSON.parse(localStorage.getItem(RecebimentosWebroApp.REPASSE_KEY) || "null");
+      if (local) this.definir(local);
+    } catch (e) {}
+    try {
+      if (!window.DadosNucleo || typeof DadosNucleo.lerConfig !== "function") return;
+      const snap = await DadosNucleo.lerConfig(this.CHAVE);
+      if (snap && snap.exists && snap.exists()) this.definir(snap.data());
+    } catch (e) { console.warn("[Webro] relatório da nuvem", e); }
+  },
+
+  /** { repassado, pagamento, vencimento, comissao, parcela } ou null. */
+  pago(client) {
+    if (!client || !this.indice || !this.indice.size) return null;
+    const lista = this.indice.get(this.chaveNome(client.customerName));
+    if (!lista || !lista.length) return null;
+    const R = RecebimentosWebroApp;
+    const unidades = R.chavesUnidade(client.unitName);
+    const ccNome = (typeof window.knownCostCenterName === "function" && window.knownCostCenterName(client.costCenterId)) || "";
+    let parcelas = null;
+    let zero = null;
+    for (const w of lista) {
+      if (!R.mesmoNome(w.pagador, client.customerName)) continue;
+      if (![...R.chavesUnidade(w.unidade)].some((u) => unidades.has(u))) continue;
+      const cidW = R.cidade(w.empreendimento);
+      if (ccNome && cidW && R.cidade(ccNome) !== cidW) continue;
+      if (parcelas === null) parcelas = R.parcelasVencidas(client);
+      const igual = parcelas.find((p) => Math.abs(p.semJuros - w.comissao) <= 0.05);
+      if (!igual && w.repassado) continue;
+      if (!igual) {
+        if (zero === null) zero = !!(client.isZeroPaid || (typeof window.clientIsZeroPercentPaid === "function" && window.clientIsZeroPercentPaid(client)));
+        if (!zero) continue;
+      }
+      return { repassado: !!w.repassado, pagamento: w.pagamento || "", vencimento: w.vencimento || "", comissao: w.comissao, parcela: igual || null, arquivo: (this.relatorio && this.relatorio.arquivo) || "" };
+    }
+    return null;
+  },
+
+  tagHtml(client) {
+    const p = this.pago(client);
+    if (!p) return "";
+    const days = Number(client && client.maxDaysDelay) || 0;
+    const fmt = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
+    const rotulo = p.repassado ? "Pago na Webro · aguardando baixa financeiro" : "Pago na Webro · aguardando repasse";
+    const tip = "Pagamento" + (p.pagamento ? " de " + fmt(p.pagamento) : "") + " no relatório da Webro"
+      + (p.repassado ? " (a Webro já repassou: falta a baixa do financeiro)" : " (a Webro ainda não repassou)")
+      + ". Tem prioridade sobre a cláusula suspensiva. Registre a Baixa Webro nas ocorrências.";
+    const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    return `<div class="delay-badge" title="${esc(tip)}" style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #86efac; background-color: #dcfce7; color: #166534; font-weight: 600; cursor: help; white-space: nowrap;"><i data-lucide="banknote" style="width: 14px; height: 14px; flex-shrink: 0;"></i><span>${rotulo} · ${days} dia${days === 1 ? "" : "s"}</span></div>`;
+  }
+};
+window.WebroPagamentos = WebroPagamentos;
+window.clientPagoNaWebro = function (client) {
+  try { return WebroPagamentos.pago(client); } catch (e) { return null; }
+};
 
 document.addEventListener("tabChanged", function (e) {
   if (e.detail === "recebimentos-webro") RecebimentosWebroApp.init();
@@ -1375,6 +1471,18 @@ window.PopupPrevias = window.PopupPrevias || {};
 window.PopupPrevias["webro-repasse"] = function () { WebroRepasseAviso.previa(); };
 
 document.addEventListener("DOMContentLoaded", function () {
+  // Relatório da Webro (nuvem): pagamento Webro passa na frente da cláusula suspensiva.
+  let tentaRel = 0;
+  const lerRel = function () {
+    tentaRel += 1;
+    if (!window.DadosNucleo && tentaRel < 30) { setTimeout(lerRel, 1000); return; }
+    WebroPagamentos.carregar().then(function () {
+      if (WebroPagamentos.indice && WebroPagamentos.indice.size && typeof window.applyFilters === "function") {
+        try { window.applyFilters(); } catch (e) {}
+      }
+    });
+  };
+  setTimeout(lerRel, 1500);
   // Quem tem a fila carregada mantém a lista atualizada; confere a cada 2 minutos.
   setInterval(function () { WebroRepasseAviso.publicar(); }, 120000);
   let tentativas = 0;

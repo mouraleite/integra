@@ -225,7 +225,8 @@
       const SIT = { quitado: ["Quitado", "#15803d"], adimplente: ["Em dia", "#2563eb"], inadimplente: ["Atraso hoje", "#dc2626"], distratado: ["Distrato", "#64748b"], acessorio: ["Acessório", "#64748b"] };
       const cartao = (c) => {
         const a = c.a, r = resumo(a);
-        const quitou = c.xs.map((y) => y.data).filter(Boolean).sort().pop();
+        // Data real da quitação (Sienge), não a data em que entrou na lista de oportunidades.
+        const quitou = ((c.a && c.a.contratos) || []).map((k) => k && k.quitadoEm).filter(Boolean).sort().pop() || "";
         const compras = r.ks.map((k) => {
           const st = SIT[k.situacao] || [k.situacao || "", "#64748b"];
           return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.aVista ? "À vista" : (k.parcelas || []).length ? "Parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>

@@ -2449,7 +2449,12 @@ window.clientAppliesClausulaSuspensiva = function(client) {
     ? window.clientSinalOverdueDays(client)
     : (Number(client.sinalDaysDelay) || 0);
   const days = Math.max(Number(sinal) || 0, Number(client.sinalDaysDelay) || 0, Number(client.maxDaysDelay) || 0);
-  return days >= minDays;
+  if (days < minDays) return false;
+  // 11/12/2026 (Michelle): pagamento feito pela Webro, aguardando o repasse ou a baixa do financeiro, tem prioridade
+  // sobre a cláusula suspensiva (com a Baixa Webro registrada ou só no relatório da Webro).
+  if (typeof window.getActiveWebroBaixaOccurrence === "function" && window.getActiveWebroBaixaOccurrence(client)) return false;
+  if (typeof window.clientPagoNaWebro === "function" && window.clientPagoNaWebro(client)) return false;
+  return true;
 };
 
 window.clientShowsSuspenderAction = function(client) {
@@ -11989,7 +11994,11 @@ window.wrapAgingWithWebro = function(client, innerHtml) {
   const colenci = typeof window.colenciPixTagHtml === "function" ? window.colenciPixTagHtml(client) : "";
   if (colenci) return colenci;
   const webro = typeof window.webroAgingTagHtml === "function" ? window.webroAgingTagHtml(client) : "";
-  if (!webro) return innerHtml || "";
+  if (!webro) {
+    // Sem a Baixa Webro registrada, mas pago no relatório da Webro: mostra o pagamento (prioridade sobre a suspensiva).
+    const rel = window.WebroPagamentos && typeof window.WebroPagamentos.tagHtml === "function" ? window.WebroPagamentos.tagHtml(client) : "";
+    return rel || innerHtml || "";
+  }
   // Substitui a badge de aging: mesma forma, com tag Webro + dias de atraso
   return webro;
 };
@@ -17919,15 +17928,15 @@ function formatCpfCnpj(val) {
       let sitScore = "adimplente";
       const parcelasScore = [];
       
-      let isDistrato = false;
+      // 11/12/2026: distrato é só a baixa tipo 7 (ou descrita como distrato); cancelamento (tipo 3) não conta.
+      let isDistrato = false, nGenK = 0;
       allInsts.forEach(inst => {
-         if (inst.receipts && Array.isArray(inst.receipts)) {
-            inst.receipts.forEach(rec => {
-               if (typeof window.isWriteOffReceipt === "function" ? window.isWriteOffReceipt(rec) : false) {
-                  isDistrato = true;
-               }
-            });
-         }
+         const rs = Array.isArray(inst.receipts) ? inst.receipts : [];
+         rs.forEach(rec => {
+            const t = (String(rec.type || rec.receiptType || rec.receiptTypeId || rec.typeId || "") + " " + String(rec.typeName || rec.receiptTypeName || rec.description || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            if (t.trim().split(" ")[0] === "7" || t.indexOf("distrato") >= 0) isDistrato = true;
+         });
+         if (rs.some(r => !(typeof window.isWriteOffReceipt === "function" && window.isWriteOffReceipt(r)))) nGenK++;
       });
       const kpiOpenBal = typeof window.installmentsOpenBalance === "function"
         ? window.installmentsOpenBalance(allInsts)
@@ -17937,10 +17946,10 @@ function formatCpfCnpj(val) {
       const tituloPrincipal = !rbContract || !String(rbContract.documentId || "").trim() || String(rbContract.documentId).trim() === "CT";
       if (!tituloPrincipal) {
          sitScore = "acessorio";
-      } else if ((isDistrato || (rbContract && rbContract.active === false)) && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
+      } else if (isDistrato && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
          distratosCount++;
          sitScore = "distratado";
-      } else if (rbContract && rbContract.payOffDate) {
+      } else if ((rbContract && rbContract.payOffDate) || (nGenK > 0 && kpiOpenBal <= 0.009 && dueInsts.length === 0)) {
          globalQuitadoCount++;
          sitScore = "quitado";
       } else {
@@ -50624,6 +50633,15 @@ window.suspenderAtualizarCampos = function() {
 };
 
 window.openSuspenderContratoModal = function(customerId, saleId) {
+  const cli = [].concat(window.rawClientList || [], window.zeroPaidList || [], window.clientList || [])
+    .find((c) => c && String(c.customerId) === String(customerId) && String(c.saleId) === String(saleId));
+  const webro = cli && typeof window.clientPagoNaWebro === "function" ? window.clientPagoNaWebro(cli) : null;
+  if (webro) {
+    const quando = webro.pagamento ? " em " + webro.pagamento.split("-").reverse().join("/") : "";
+    const msg = "Este cliente pagou pela Webro" + quando + ". " + (webro.repassado ? "A Webro já repassou: aguarde a baixa do financeiro." : "Aguarde o repasse da Webro.") + " O pagamento tem prioridade sobre a cláusula suspensiva.";
+    if (typeof window.mouraAlert === "function") window.mouraAlert(msg); else alert(msg);
+    return;
+  }
   const overlay = window.ensureSuspenderContratoModal();
   const ctx = window.suspenderContexto(customerId, saleId);
   window._suspenderContrato = ctx;
