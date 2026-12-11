@@ -111,7 +111,34 @@
       Ao lado aparecem os bastidores: o que a IA consultou, as respostas sugeridas e o que iria para a central.
       Nada é enviado ao cliente: boleto, pedidos e atendimento ficam só na simulação.</p>
       <p>Escolha o cliente em <b>Relacionamento › Buscar Cliente</b> e toque em <b>📱 App</b> nos dados do cliente.</p>
-      <button type="button" class="btn btn-primary" id="acfg-ir-buscar">Ir para Buscar Cliente</button></div>`;
+      <button type="button" class="btn btn-primary" id="acfg-ir-buscar">Ir para Buscar Cliente</button></div>
+      <div class="acfg-linha" style="border-top:1px solid #e2e8f0;padding-top:16px">
+        <label>👁 Ver o app como funcionário</label>
+        <p>Abre o app do Integra (celular) com os menus e as telas que o perfil do funcionário escolhido vê, para testar as funcionalidades.
+          Os dados vêm com o seu acesso de administrador, e uma faixa amarela no topo lembra que é simulação.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select id="acfg-func" style="min-width:320px;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font:inherit"><option value="">Carregando funcionários…</option></select>
+          <button type="button" class="btn btn-primary" id="acfg-func-abrir" disabled>Abrir o app como ele</button>
+        </div>
+        <small id="acfg-func-st">Abre numa janela do tamanho de um celular. Se pedir, entre com a sua conta da Microsoft.</small></div>`;
+  }
+
+  async function ligarFuncionarios(el) {
+    const sel = el.querySelector("#acfg-func"), bt = el.querySelector("#acfg-func-abrir"), st = el.querySelector("#acfg-func-st");
+    if (!sel) return;
+    try {
+      if (!window.sb) throw new Error("Banco não carregado.");
+      const r = await window.sb.from("usuarios").select("nome, email, perfil, status").order("nome");
+      if (r.error) throw new Error(r.error.message);
+      const L = (r.data || []).filter((u) => u.email && String(u.status || "").toUpperCase() !== "INATIVO" && /@mouraleite\.com(\.br)?$/i.test(u.email));
+      sel.innerHTML = `<option value="">Escolha o funcionário (${L.length})</option>` + L.map((u) => `<option value="${esc(String(u.email).toLowerCase())}">${esc(u.nome || u.email)} · ${esc(u.perfil || "sem perfil")}</option>`).join("");
+    } catch (e) { sel.innerHTML = `<option value="">Não foi possível carregar: ${esc(e.message || e)}</option>`; }
+    sel.onchange = () => { bt.disabled = !sel.value; };
+    bt.onclick = () => {
+      if (!sel.value) return;
+      const w = window.open("/vistoria-app/?como=" + encodeURIComponent(sel.value), "integra-como-func", "width=420,height=880");
+      if (!w) st.textContent = "O navegador bloqueou a janela: libere os pop-ups do Integra e toque de novo.";
+    };
   }
 
   function desenhar(aba) {
@@ -130,6 +157,7 @@
 
   function ligar(el, aba) {
     const ir = el.querySelector("#acfg-ir-buscar"); if (ir) ir.onclick = () => window.switchTab && window.switchTab("relacionamento_gestao", "Buscar Cliente");
+    if (aba === "app-cli-simulador") ligarFuncionarios(el);
     el.querySelectorAll("[data-c]").forEach((i) => {
       const [g, k] = i.getAttribute("data-c").split(".");
       i.oninput = i.onchange = () => {

@@ -181,7 +181,7 @@ const RemessaAvulsaApp = {
     const promessa = p ? `<div class="remav-venc-prom${p.ativa ? " ativa" : ""}">📞 <b>Promessa do operador: ${br(p.data)}</b>${p.ativa ? "" : " · <b>não cumprida</b>"}
       <span>${this.esc([p.autor, p.canal].filter(Boolean).join(" · "))}</span>${p.texto ? `<i>“${this.esc(p.texto)}”</i>` : ""}</div>` : "";
     const id = this.esc(x.id), pv = previa ? "true" : "false";
-    return `<div class="remav-venc-item" data-id="${id}">
+    return `<div class="remav-venc-item" data-id="${id}"${segurado ? ' data-segurado="1"' : ""}>
       <div class="remav-venc-top"><b>${this.esc(x.cliente || "Cliente")}</b><span>Título ${this.esc(x.titulo)} · ${this.esc([L.empreendimento, L.unidade].filter(Boolean).join(" · "))}</span></div>
       <div class="remav-venc-grid">
         <div><small>Parcela do mês (não enviada)</small><b>${this.esc(x.parcela)} · vence ${br(x.vencimento)}</b></div>
@@ -248,7 +248,7 @@ const RemessaAvulsaApp = {
       if (!res.ok || j.error) throw new Error(j.error || ("HTTP " + res.status));
       (j.descartados || []).forEach((d) => {
         const it = document.querySelector(`#remav-venc .remav-venc-item[data-id="${d.id}"]`);
-        if (it) { it.style.opacity = ".55"; it.querySelectorAll("button").forEach((b) => { b.disabled = true; }); const m = it.querySelector(".remav-venc-msg"); if (m) m.textContent = d.motivo; }
+        if (it) { it.style.opacity = ".55"; it.querySelectorAll("button").forEach((b) => { b.disabled = true; }); const m = it.querySelector(".remav-venc-msg"); if (m) m.textContent = d.motivo; this.marcarFeito(it, previa); }
       });
       out.textContent = (j.descartados || []).length ? (j.descartados.length + " saíram da lista (boleto válido ou já pago).") : "Todos continuam pendentes.";
     } catch (e) { out.textContent = (e && e.message) || "Falhou."; }
@@ -258,6 +258,22 @@ const RemessaAvulsaApp = {
   decidirDaLista(id) {
     const e = ((this.gerados().lista) || []).find((x) => x.id === id) || (this.listaGerados() || []).find((x) => x.id === id);
     if (e) this.abrirVencidas([e], false);
+  },
+
+  // 11/12/2026: quando todos os cartões do aviso foram decididos, a janela fecha sozinha.
+  marcarFeito(item, previa) {
+    if (!item) return;
+    item.dataset.feito = "1";
+    const pop = document.getElementById("remav-venc");
+    if (!pop) return;
+    const itens = pop.querySelectorAll(".remav-venc-item");
+    if (!itens.length || Array.from(itens).some((x) => x.dataset.feito !== "1" && x.dataset.segurado !== "1")) return;
+    clearTimeout(this._fechaVenc);
+    this._fechaVenc = setTimeout(() => {
+      const p = document.getElementById("remav-venc");
+      if (p) p.remove();
+      if (typeof window.showToast === "function") window.showToast("Tudo decidido.", "success");
+    }, 1200);
   },
 
   fecharVencidas(previa) {
@@ -289,10 +305,11 @@ const RemessaAvulsaApp = {
         if (confirm((j.error || "O operador registrou promessa de pagamento.") + "\n\nEnviar o boleto mesmo assim?")) return this.decidirVencida(btn, true, previa, true);
         return;
       }
-      if (j.descartado) { msg.textContent = j.error; item.style.opacity = ".55"; return; }
+      if (j.descartado) { msg.textContent = j.error; item.style.opacity = ".55"; this.marcarFeito(item, previa); return; }
       if (!res.ok || j.error) throw new Error(j.error || ("HTTP " + res.status));
       msg.textContent = propor ? "Proposto: agora aguarda o seu OK na lista acima (reabra o aviso)." : enviar ? "Enviado para " + (j.para || "o cliente") + "." : "Não será enviado.";
       item.style.opacity = ".55";
+      this.marcarFeito(item, previa);
       if (this.state.aba === "gerados" && typeof this.carregarGerados === "function") this.carregarGerados();
     } catch (e) {
       msg.textContent = (e && e.message) || "Falhou.";

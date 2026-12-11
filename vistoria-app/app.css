@@ -1245,3 +1245,7 @@ body.pg-aberto { overflow: hidden; }
 .pc-topo-tp { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
 .pc-topo-tp span { font-size: .78rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
 .pc-voltar { border: 1px solid #cfe3d6; background: #f3faf6; color: var(--verde); font: inherit; font-weight: 700; padding: 8px 14px; border-radius: 10px; cursor: pointer; }
+
+/* 11/12/2026: faixa da simulação "Ver como funcionário" */
+.sim-func { background: #fef3c7; color: #78350f; border-bottom: 1px solid #fcd34d; padding: 8px 14px; font-size: .82rem; line-height: 1.35; }
+.sim-func button { margin-left: 6px; border: 1px solid #b45309; background: #fff; color: #92400e; border-radius: 999px; padding: 3px 10px; font: inherit; font-weight: 700; cursor: pointer; }

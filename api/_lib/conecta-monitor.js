@@ -293,11 +293,29 @@ async function rodar(opts) {
     const r = await Promise.all(parte.map((x) => D.atendimento(x.id).then((at) => at, () => null)));
     parte.forEach((x, k) => detalhes.push({ a: x.a, id: x.id, at: r[k] }));
   }
-  for (const { a, id, at } of detalhes) {
+  // 11/12/2026: quando o detalhe não traz as mensagens, tenta as rotas de conteúdo (a que funcionar é reaproveitada).
+  let rotaMsg = null, semMsg = 0;
+  const tentativas = {};
+  for (const x of detalhes) {
+    if (!x.at || D.mensagensDe(x.at).length || typeof D.conteudoAtendimento !== "function") continue;
+    if (!rotaMsg && Object.keys(tentativas).length && semMsg >= 2) break;
+    try {
+      const c = await D.conteudoAtendimento(x.id, rotaMsg);
+      Object.assign(tentativas, c.tentativas || {});
+      if (c.mensagens.length) { x.msgs = c.mensagens; rotaMsg = c.rota; } else semMsg++;
+    } catch (e) { semMsg++; }
+  }
+  if (rotaMsg) resumo.rotaMensagens = rotaMsg;
+  if (Object.keys(tentativas).length) resumo.tentativasMensagens = tentativas;
+  for (const { a, id, at, msgs } of detalhes) {
     if (!at) { resumo.erros++; continue; }
     if (at && typeof at === "object") Object.keys(at).forEach((k) => { if (campos.size < 80) campos.add(k.slice(0, 40)); });
-    const st = situacao(D.mensagensDe(at), agora);
-    if (!st.L.length) continue;
+    const st = situacao(msgs || D.mensagensDe(at), agora);
+    if (!st.L.length) {
+      resumo.semMensagens = (resumo.semMensagens || 0) + 1;
+      if (!resumo.formato && typeof D.formatoDe === "function") resumo.formato = D.formatoDe(at);
+      continue;
+    }
     const h = hashDe(st.L), velho = porAnt.get(String(id));
     const base = at && typeof at === "object" ? at : a;
     const linha = {
@@ -352,6 +370,7 @@ async function rodar(opts) {
     a.conversas++; if (l.sem_resposta || l.atendimento === "sem_atendimento") a.semResposta++; if ((l.irritacao || 0) >= 2) a.irritados++;
   });
   resumo.camposAtendimento = Array.from(campos).sort();
+  if (resumo.semMensagens) console.warn("[conecta-monitor] sem mensagens em " + resumo.semMensagens + " de " + resumo.conversas + " conversas; rotas: " + JSON.stringify(resumo.tentativasMensagens || {}));
   if (linhas.length) {
     // Sem hash quando a IA não analisou: na próxima rodada tenta de novo.
     linhas.forEach((l) => { if (l.irritacao == null && !l.analisado_em) l.hash = null; });
@@ -410,10 +429,17 @@ async function lerConfigJson(banco, chave) {
     return v && typeof v === "object" ? v : {};
   } catch (e) { return {}; }
 }
+// Mensagens do atendimento: do detalhe ou, se não vierem, da rota de conteúdo que a última rodada achou.
+async function msgsDo(D, banco, id, at) {
+  const m = D.mensagensDe(at);
+  if (m.length || typeof D.conteudoAtendimento !== "function") return m;
+  const u = banco ? await lerConfigJson(banco, "conecta_monitor_ultima") : {};
+  try { return (await D.conteudoAtendimento(id, u.rotaMensagens || null)).mensagens; } catch (e) { return []; }
+}
 async function rascunho(linha, o) {
   const D = o.dommus || dommus, banco = o.banco;
   const at = await D.atendimento(linha.atendimento_id);
-  const st = situacao(D.mensagensDe(at), o.agora || Date.now());
+  const st = situacao(await msgsDo(D, banco, linha.atendimento_id, at), o.agora || Date.now());
   if (!st.L.length) { const e = new Error("A conversa não tem mensagens."); e.http = 400; throw e; }
   const [ori, ass] = await Promise.all([lerConfigJson(banco, "settings/ia_orientacoes"), lerConfigJson(banco, "settings/ia_assuntos")]);
   const api = o.api || clienteAnthropic();
@@ -440,7 +466,7 @@ async function responder(linha, texto, papel, o) {
   if (t.length > 2000) erro("Mensagem longa demais (máximo 2000 caracteres).");
   if (/\[CONFERIR/i.test(t)) erro("Troque os marcadores [CONFERIR: …] pela informação conferida antes de enviar.");
   const at = await D.atendimento(linha.atendimento_id);
-  const L = situacao(D.mensagensDe(at), agora).L;
+  const L = situacao(await msgsDo(D, banco, linha.atendimento_id, at), agora).L;
   const ultCli = L.filter((m) => m.quem === "cliente").pop();
   if (!ultCli || agora - ultCli.em > JANELA_WHATS_MS) erro("Passaram mais de 24 horas da última mensagem do cliente: o WhatsApp só aceita template. Use o botão de WhatsApp (templates) da ficha do cliente.", 409);
   await D.enviarTexto(linha.atendimento_id, t);

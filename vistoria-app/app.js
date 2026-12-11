@@ -242,6 +242,25 @@
     estado.carregouVistorias = true;
   }
 
+  /** E-mail do funcionário simulado: ?como=email no endereço (guardado na aba para sobreviver ao login). */
+  function lerComo() {
+    try {
+      const q = new URLSearchParams(window.location.search).get("como");
+      if (q) sessionStorage.setItem("integra-como", q.trim().toLowerCase());
+      return sessionStorage.getItem("integra-como") || "";
+    } catch (e) { return ""; }
+  }
+  function sairDaSimulacao() {
+    try { sessionStorage.removeItem("integra-como"); } catch (e) {}
+    window.location.href = window.location.pathname;
+  }
+  async function lerUsuarioPorEmail(email) {
+    const usuarios = window.DadosNucleo.tabela("usuarios");
+    let l = await usuarios.listar({ filtros: [["email", "eq", email]], limite: 1 });
+    if (!l.length) l = await usuarios.listar({ filtros: [["login_email", "eq", email]], limite: 1 });
+    return l[0] || null;
+  }
+
   /** Permissões do perfil do usuário (public.perfis.permissoes), as mesmas que montam o menu do Integra. */
   async function lerPermissoes(perfil) {
     const nome = String(perfil || "").trim();
@@ -845,10 +864,12 @@
         <div class="gav-lista" id="gav-lista">${htmlGaveta()}</div>
         <button type="button" class="gav-sair" id="sair">Sair</button>
       </aside>
+      ${estado.simulando ? `<div class="sim-func">👁 Vendo como <b>${esc(estado.usuario.nome)}</b> (${esc(estado.simulando.perfil || "sem perfil")}). Os dados vêm com o seu acesso de administrador. <button type="button" id="sim-func-sair">Sair da simulação</button></div>` : ""}
       <main class="com-nav">${conteudo}</main>
       <nav class="nav-inf">${htmlNav()}</nav>
       <button type="button" class="pg-fab" id="pg-fab" aria-label="Pergunte ao Integra">✨<span>Pergunte</span></button>`;
     document.getElementById("sair").onclick = sair;
+    const simSair = document.getElementById("sim-func-sair"); if (simSair) simSair.onclick = sairDaSimulacao;
     // 11/12/2026: Pergunte ao Integra (vistoria-app/pergunte.js): dúvida respondida pelo Claude com as permissões do perfil.
     document.getElementById("pg-fab").onclick = () => { if (window.IntegraCelularPergunte) window.IntegraCelularPergunte.abrir(); };
     const gav = document.getElementById("gaveta"), fundo = document.getElementById("gav-fundo");
@@ -980,6 +1001,18 @@
       const perfil = u.profile_name || u.perfil || "";
       estado.admin = String(perfil).trim().toUpperCase() === "ADMINISTRADOR";
       try { estado.perms = await lerPermissoes(perfil); } catch (e) { estado.perms = {}; }
+      // 11/12/2026: "Ver como funcionário" (só administrador): menus e telas com o perfil de outro usuário.
+      const como = lerComo();
+      if (como && estado.admin) {
+        const alvo = await lerUsuarioPorEmail(como).catch(() => null);
+        if (alvo) {
+          const perfilAlvo = alvo.profile_name || alvo.perfil || "";
+          estado.simulando = { por: estado.usuario.email, perfil: perfilAlvo };
+          estado.usuario = Object.assign({}, alvo, { email: String(alvo.email || como).toLowerCase(), nome: alvo.name || alvo.nome || como });
+          estado.admin = String(perfilAlvo).trim().toUpperCase() === "ADMINISTRADOR";
+          try { estado.perms = await lerPermissoes(perfilAlvo); } catch (e) { estado.perms = {}; }
+        } else { try { sessionStorage.removeItem("integra-como"); } catch (e) {} }
+      }
       const mods = liberados();
       if (!mods.length) {
         telaAviso("Acesso não liberado", "Seu perfil no Integra ainda não tem nenhum menu liberado para o celular (Vistoria ou Dashboard Comercial). Peça ao administrador.");
