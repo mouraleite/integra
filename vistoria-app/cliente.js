@@ -14,7 +14,43 @@
   const cpfFmt = (v) => { const d = so(v).slice(0, 11); return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2"); };
   const primeiro = (n) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p.charAt(0) + p.slice(1).toLowerCase(); };
 
-  try { const s = JSON.parse(localStorage.getItem(CHAVE) || "null"); if (s && s.token && s.ate > Date.now()) { est.token = s.token; est.nome = s.nome || ""; est.previa = !!s.previa; } } catch (e) {}
+  /* 11/12/2026: Simulador do App (Integra › Relacionamento › Buscar Cliente, só administrador). O Integra abre esta
+     página num iframe com #sim=<token>: a sessão vigiada da equipe (sem boleto, pedido nem atendimento de verdade) vive
+     só nesta página, nada vai para o localStorage, e as respostas do assistente vão para os "bastidores" do Integra. */
+  const SIM = (() => { const m = /[#&]sim=([A-Za-z0-9_-]{20,})/.exec(location.hash || ""); return m ? m[1] : ""; })();
+  if (SIM) {
+    est.token = SIM; est.previa = true; est.sim = true;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  } else {
+    try { const s = JSON.parse(localStorage.getItem(CHAVE) || "null"); if (s && s.token && s.ate > Date.now()) { est.token = s.token; est.nome = s.nome || ""; est.previa = !!s.previa; est.teste = !!s.teste; } } catch (e) {}
+  }
+  const avisarIntegra = (msg) => { if (est.sim && window.parent !== window) try { window.parent.postMessage(msg, location.origin); } catch (e) {} };
+
+  /* 11/12/2026: Configurações gerais do app (Integra, só administrador): nome e avatar do assistente, tempos, voz e
+     digital. Começa com o padrão (ou a última cópia deste aparelho) e atualiza pelo servidor. */
+  const CHAVE_CONF = "integra-cliente-config-v1";
+  const CONF = {
+    assistente: { nome: "Assistente Moura Leite", avatar: "", boasVindas: "Olá, {nome}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?" },
+    voz: { respostaEmAudio: true, maxAudioSeg: 60 },
+    tempos: { chatInativoMin: 10, avisoAntesMin: 2, notificarEncerramento: true, textoNotificacao: "Encerramos o seu atendimento por falta de interação. Se precisar, é só chamar o assistente de novo." },
+    seguranca: { sessaoInativaMin: 15, sessaoMaxMin: 120, codigoMin: 10, digital: true }
+  };
+  const juntarConf = (o) => { if (!o || typeof o !== "object") return; Object.keys(CONF).forEach((g) => { if (o[g] && typeof o[g] === "object") Object.keys(CONF[g]).forEach((k) => { if (o[g][k] != null && typeof o[g][k] === typeof CONF[g][k]) CONF[g][k] = o[g][k]; }); }); };
+  try { juntarConf(JSON.parse(localStorage.getItem(CHAVE_CONF) || "null")); } catch (e) {}
+  const confPronta = fetch("/api/cliente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "app-config" }) })
+    .then((r) => (r.ok ? r.json() : null)).then((o) => { if (o) { juntarConf(o); try { localStorage.setItem(CHAVE_CONF, JSON.stringify(o)); } catch (e) {} } }).catch(() => {});
+
+  /* 11/12/2026: sessão parada. Sem tocar no app pelo tempo configurado (15 min), a sessão termina por segurança, sem
+     aviso. O servidor confere o mesmo (cliente_sessoes.ultimo_uso). A prévia e o simulador seguem o próprio prazo. */
+  const CHAVE_USO = "integra-cliente-uso-v1";
+  let usoGravado = 0;
+  const marcarUso = () => { const t = Date.now(); if (t - usoGravado < 5000) return; usoGravado = t; try { localStorage.setItem(CHAVE_USO, String(t)); } catch (e) {} };
+  const sessaoParada = () => {
+    if (!est.token || est.previa) return false;
+    let u = 0; try { u = Number(localStorage.getItem(CHAVE_USO)) || 0; } catch (e) {}
+    return !!u && Date.now() - u > CONF.seguranca.sessaoInativaMin * 60000;
+  };
+  ["pointerdown", "keydown", "touchstart", "scroll", "input"].forEach((ev) => window.addEventListener(ev, marcarUso, { passive: true, capture: true }));
 
   async function api(acao, corpo) {
     const r = await fetch("/api/cliente", {
@@ -49,6 +85,7 @@
       <img src="/vistoria-app/icone-192.png?v=2" alt="">
       <h1>Área do cliente</h1>
       ${est.passo === "cpf" ? `<p>Extrato, boletos, informe de rendimentos, antecipação e renegociação.</p>
+        ${temDigitalAqui() ? `<button type="button" class="btn lg bt-digital" id="digital">👆 Entrar com a digital</button><div class="ou"><span>ou receba um código por e-mail</span></div>` : ""}
         <label for="cpf">CPF do comprador</label>
         <input id="cpf" inputmode="numeric" autocomplete="username" placeholder="000.000.000-00" value="${esc(cpfFmt(est.cpf || ""))}">
         <button type="button" class="btn lg" id="enviar">Receber código por e-mail</button>`
@@ -65,7 +102,8 @@
       i.oninput = () => { i.value = cpfFmt(i.value); };
       i.onkeydown = (e) => { if (e.key === "Enter") pedir(); };
       document.getElementById("enviar").onclick = pedir;
-      i.focus();
+      const bd = document.getElementById("digital");
+      if (bd) bd.onclick = entrarComDigital; else i.focus();
     } else {
       const c = document.getElementById("cod");
       c.oninput = () => { c.value = so(c.value).slice(0, 6); if (c.value.length === 6) confirmar(); };
@@ -81,8 +119,10 @@
     const b = document.getElementById("enviar"); b.disabled = true; b.textContent = "Enviando…";
     try {
       const j = await api("codigo", { cpf });
+      // 10/12/2026: CPF de teste (lista na Vercel) entra direto, sem o código por e-mail.
+      if (j.ok && j.semCodigo) { guardarSessao(await api("entrar", { cpf })); return carregar(); }
       if (!j.ok) return telaEntrar("cpf", "", j.msg || "Não foi possível enviar o código.");
-      telaEntrar("codigo", "Enviamos um código de 6 dígitos para " + j.email + ". Ele vale por 10 minutos.");
+      telaEntrar("codigo", "Enviamos um código de 6 dígitos para " + j.email + ". Ele vale por " + CONF.seguranca.codigoMin + " minutos.");
     } catch (e) { telaEntrar("cpf", "", e.message); }
   }
   async function confirmar() {
@@ -90,19 +130,136 @@
     if (codigo.length !== 6) return;
     const b = document.getElementById("ok"); b.disabled = true; b.textContent = "Entrando…";
     try {
-      const j = await api("entrar", { cpf: est.cpf, codigo });
-      est.token = j.token; est.nome = j.nome || "";
-      try { localStorage.setItem(CHAVE, JSON.stringify({ token: j.token, nome: est.nome, ate: Date.now() + 115 * 60 * 1000 })); } catch (e) {}
+      guardarSessao(await api("entrar", { cpf: est.cpf, codigo }));
+      if (await ofereceDigital()) return telaOfertaDigital();
       carregar();
     } catch (e) { telaEntrar("codigo", "", e.message); }
   }
+  function guardarSessao(j) {
+    est.token = j.token; est.nome = j.nome || ""; est.teste = !!j.teste;
+    try { localStorage.setItem(CHAVE, JSON.stringify({ token: j.token, nome: est.nome, teste: est.teste, ate: Date.now() + Math.max(5, CONF.seguranca.sessaoMaxMin - 5) * 60 * 1000 })); } catch (e) {}
+    usoGravado = 0; marcarUso();
+  }
   function sair(silencioso) {
+    if (est.sim) { pararFala(); avisarIntegra({ tipo: "integra-sim-fechar" }); return; }
     if (!silencioso && est.token) api("sair").catch(() => {});
-    est.token = ""; est.dados = null; est.pedidos = null;
+    try { sessionStorage.removeItem(CHAT_CHAVE); } catch (e) {}
+    fecharPainel();
+    est.token = ""; est.dados = null; est.pedidos = null; est.senhaOk = false; est.aba = "inicio"; try { sessionStorage.removeItem("ml-cliente-aba"); } catch (e) {}
     try { localStorage.removeItem(CHAVE); } catch (e) {}
     // Visualização da equipe: volta para a Cobrança (a aba foi aberta por ela).
     if (est.previa) { est.previa = false; try { window.close(); } catch (e) {} setTimeout(() => { location.href = "/vistoria-app/#cobranca"; }, 150); return; }
     telaEntrar("cpf");
+  }
+
+  /* ---------------- digital (11/12/2026) ----------------
+     Chave de acesso (WebAuthn) do próprio celular: a digital ou o rosto nunca saem do aparelho; o servidor guarda só a
+     chave pública (api/_lib/cliente-identidade.js). Este aparelho fica marcado depois do primeiro cadastro. */
+  const CHAVE_DIG = "integra-cliente-digital-v1";
+  const marcaDigital = () => { try { return JSON.parse(localStorage.getItem(CHAVE_DIG) || "null") || {}; } catch (e) { return {}; } };
+  const gravarMarca = (o) => { try { localStorage.setItem(CHAVE_DIG, JSON.stringify(Object.assign(marcaDigital(), o))); } catch (e) {} };
+  const webauthn = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+  const temDigitalAqui = () => CONF.seguranca.digital && webauthn() && !!marcaDigital().ok;
+  async function ofereceDigital() {
+    if (!CONF.seguranca.digital || est.teste || est.previa || !webauthn() || marcaDigital().ok) return false;
+    if ((marcaDigital().recusouAte || 0) > Date.now()) return false;
+    try { return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) { return false; }
+  }
+  // Opções do servidor (JSON, base64url) → objetos do navegador, e a resposta do navegador → JSON.
+  const bin = (v) => (typeof v === "string" ? deB64u(v) : v);
+  function opcoesCriar(o) {
+    return Object.assign({}, o, { challenge: bin(o.challenge), user: Object.assign({}, o.user, { id: bin(o.user.id) }),
+      excludeCredentials: (o.excludeCredentials || []).map((c) => Object.assign({}, c, { id: bin(c.id) })) });
+  }
+  function opcoesEntrar(o) {
+    return Object.assign({}, o, { challenge: bin(o.challenge), allowCredentials: (o.allowCredentials || []).map((c) => Object.assign({}, c, { id: bin(c.id) })) });
+  }
+  function credJson(c) {
+    const r = c.response, out = { id: c.id, rawId: b64u(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {}, response: { clientDataJSON: b64u(r.clientDataJSON) } };
+    if (c.authenticatorAttachment) out.authenticatorAttachment = c.authenticatorAttachment;
+    if (r.attestationObject) { out.response.attestationObject = b64u(r.attestationObject); if (r.getTransports) out.response.transports = r.getTransports(); }
+    if (r.authenticatorData) { out.response.authenticatorData = b64u(r.authenticatorData); out.response.signature = b64u(r.signature); if (r.userHandle) out.response.userHandle = b64u(r.userHandle); }
+    return out;
+  }
+  /* 11/12/2026 (pedido do Israel): consentimento LGPD antes de cadastrar a digital ou o rosto. O servidor exige
+     consentiu:true e grava o consentimento (versão do texto, método, aparelho, data e IP) no histórico do cliente. */
+  const LGPD_BIO = "lgpd-biometria-v1";
+  const textoLgpd = () => `<div class="lgpd-bio"><p>A sua digital ou a imagem do seu rosto são usadas <b>somente para identificar você</b> ao entrar no app e não serão usadas para nenhuma outra finalidade. A leitura é feita pelo próprio celular: a Moura Leite não recebe nem guarda a sua digital nem a foto do seu rosto, apenas uma chave de segurança.</p>
+    <p>Esse tratamento segue a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), que considera o dado biométrico um dado pessoal sensível (art. 5º, II, e art. 11). Você pode retirar o consentimento quando quiser em Minha conta › Entrar com a digital ou o rosto, removendo o aparelho.</p>
+    <label class="lgpd-ok"><input type="checkbox" id="lgpd-ok"> <span>Li e consinto com o uso da minha biometria apenas para a minha identificação, nos termos da LGPD.</span></label></div>`;
+  async function cadastrarDigital(metodo) {
+    const o = await api("passkey-opcoes-registro");
+    let c;
+    try { c = await navigator.credentials.create({ publicKey: opcoesCriar(o.opcoes) }); }
+    catch (e) { throw new Error(e && e.name === "InvalidStateError" ? "Este celular já tem a digital cadastrada." : "A digital não foi confirmada."); }
+    await api("passkey-registrar", { desafioId: o.desafioId, resposta: credJson(c), consentiu: true, termo: LGPD_BIO, metodo: metodo === "facial" ? "facial" : "digital" });
+    gravarMarca({ ok: true, recusouAte: 0 });
+  }
+  async function entrarComDigital() {
+    const b = document.getElementById("digital"); if (b) { b.disabled = true; b.textContent = "Confirme com a digital…"; }
+    try {
+      const o = await api("passkey-opcoes-entrada");
+      let c;
+      try { c = await navigator.credentials.get({ publicKey: opcoesEntrar(o.opcoes) }); }
+      catch (e) { throw new Error("A digital não foi confirmada. Tente de novo ou entre com o código por e-mail."); }
+      const j = await api("passkey-entrar", { desafioId: o.desafioId, resposta: credJson(c) });
+      guardarSessao(j); gravarMarca({ ok: true });
+      carregar();
+    } catch (e) {
+      if (/não está cadastrada/.test(e.message || "")) gravarMarca({ ok: false });
+      telaEntrar("cpf", "", e.message);
+    }
+  }
+  function telaOfertaDigital() {
+    app.innerHTML = `<div class="entrar">
+      <img src="/vistoria-app/logo-ml.png?v=1" alt="">
+      <h1>Como você quer entrar nas próximas vezes?</h1>
+      <p>Escolha como confirmar que é você neste celular, sem precisar do código por e-mail.</p>
+      <div class="bio-opcoes">
+        <button type="button" class="btn lg bio-op" data-bio="digital" disabled>👆 Digital</button>
+        <button type="button" class="btn lg bio-op" data-bio="facial" disabled>🙂 Reconhecimento facial</button>
+      </div>
+      ${textoLgpd()}
+      <button type="button" class="link" id="dg-nao">Agora não</button>
+      <div class="erro" id="dg-erro" hidden></div>
+    </div>`;
+    const ops = [...app.querySelectorAll("[data-bio]")];
+    const ok = document.getElementById("lgpd-ok");
+    ok.onchange = () => ops.forEach((b) => { b.disabled = !ok.checked; });
+    document.getElementById("dg-nao").onclick = () => { gravarMarca({ recusouAte: Date.now() + 30 * 864e5 }); carregar(); };
+    ops.forEach((b) => { b.onclick = async () => {
+      if (!ok.checked) return;
+      const metodo = b.getAttribute("data-bio"), rot = b.textContent;
+      ops.forEach((x) => { x.disabled = true; });
+      b.textContent = metodo === "facial" ? "Olhe para a câmera do celular…" : "Encoste o dedo no sensor…";
+      try { await cadastrarDigital(metodo); carregar(); }
+      catch (e) { const er = document.getElementById("dg-erro"); er.hidden = false; er.textContent = e.message + " Você pode tentar depois em Minha conta."; ops.forEach((x) => { x.disabled = !ok.checked; }); b.textContent = rot; document.getElementById("dg-nao").textContent = "Continuar sem a biometria"; }
+    }; });
+  }
+  async function painelDigital() {
+    painel("Entrar com a digital ou o rosto", `<div class="giro"></div>`);
+    const desenhar = async (msg) => {
+      let o = { itens: [] };
+      try { o = await api("passkeys"); } catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
+      const L = o.itens || [];
+      corpoPainel(`<p class="sub">Com a digital ou o rosto do celular você entra sem pedir código por e-mail. A leitura fica só no seu aparelho.</p>
+        ${msg ? `<div class="ok">${esc(msg)}</div>` : ""}
+        ${L.length ? L.map((x) => `<div class="pedido"><b>📱 ${esc(x.aparelho || "Aparelho")}</b><div class="sub">Cadastrado em ${data(String(x.criado_em).slice(0, 10))}${x.ultimo_uso ? " · último uso " + data(String(x.ultimo_uso).slice(0, 10)) : ""}</div>
+          <button type="button" class="btn sec" data-dgrem="${esc(x.id)}">Remover</button></div>`).join("") : `<p class="sub">Nenhum aparelho cadastrado.</p>`}
+        ${webauthn() && !est.previa ? textoLgpd() + `<button type="button" class="btn lg" id="dg-add" disabled>👆 Cadastrar este celular</button>` : ""}`, (raiz) => {
+        const ck = raiz.querySelector("#lgpd-ok"), ad = raiz.querySelector("#dg-add");
+        if (ck && ad) ck.onchange = () => { ad.disabled = !ck.checked; };
+        raiz.querySelectorAll("[data-dgrem]").forEach((b) => { b.onclick = async () => {
+          if (!confirm("Remover a digital deste aparelho? Para entrar nele, você vai usar o código por e-mail.")) return;
+          b.disabled = true;
+          try { await api("passkey-remover", { id: b.getAttribute("data-dgrem") }); gravarMarca({ ok: false }); desenhar("Aparelho removido."); }
+          catch (e) { b.disabled = false; alert(e.message); }
+        }; });
+        const add = raiz.querySelector("#dg-add");
+        if (add) add.onclick = async () => { if (!ck || !ck.checked) return; add.disabled = true; add.textContent = "Confirme no celular…"; try { await cadastrarDigital(); desenhar("Digital cadastrada neste celular. ✅"); } catch (e) { add.disabled = false; add.textContent = "👆 Cadastrar este celular"; alert(e.message); } };
+      });
+    };
+    desenhar();
   }
 
   /* ---------------- principal ---------------- */
@@ -148,23 +305,83 @@
       }
     });
   }
-  function fecharQuitacao(t) {
-    if (!est.previa) { const l = lidosQt(); if (l.indexOf(t) < 0) l.push(t); try { localStorage.setItem(CHAVE_QT, JSON.stringify(l)); } catch (e) {} }
-    est.quitacoes = (est.quitacoes || []).filter((c) => c.titulo !== t);
-    pintar();
+  // 10/12/2026: WhatsApp da central com a mensagem pronta sobre a escritura do lote quitado.
+  function linkEscritura(c) {
+    const n1 = String(est.nome || "").trim().split(/\s+/)[0] || "";
+    const nome = n1 ? n1.charAt(0).toUpperCase() + n1.slice(1).toLowerCase() : "";
+    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e gostaria de falar sobre a escritura.";
+    return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
+  }
+  // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
+  // 11/12/2026: o botão "Realize seu sonho da casa própria" abre o assistente (iniciarSonho), não mais o WhatsApp direto.
+  function htmlCasaPropria() {
+    if (!(est.dados.contratos || []).some((c) => !ehQuitado(c))) return "";
+    return `<div class="casa-card"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Quite seu lote e financie sua casa própria</b>
+      <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
+      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button></div></div>`;
+  }
+  // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
+  // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
+  const titulo = (t) => String(t || "").toLowerCase().replace(/(^|[\s\-/(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(D[aeo]s?|E)\b/g, (m) => m.toLowerCase()).replace(/\b[IVX][ivx]+\b/g, (m) => m.toUpperCase());
+  function linkRecompra(c, qtdQuitados) {
+    const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
+    const cidade = partes.length > 1 ? titulo(partes[0]) : "";
+    const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
+    const lote = (c.unidades || []).join(", ");
+    const nome = titulo(String(est.nome || "").trim());
+    // 11/12/2026: quem já quitou 2 ou mais lotes volta a investir (cliente recorrente).
+    const msg = qtdQuitados >= 2
+      ? (nome ? "Sou " + nome + ", " : "") + "já quitei " + qtdQuitados + " lotes com a Moura Leite (o mais recente" + (lote ? " é o " + lote : "") + (emp ? " do " + emp : "") + (cidade ? ", em " + cidade : "") + ")" +
+        " e quero voltar a investir. Gostaria de conhecer as oportunidades atuais. oportunidade_recompra"
+      : (nome ? "Sou " + nome + ", " : "") + "quitei meu lote" + (lote ? " " + lote : "") + (emp ? " do empreendimento " + emp : "") + (cidade ? ", em " + cidade : "") + (c.quitadoEm ? ", no dia " + data(c.quitadoEm) : "") + "," +
+      " e gostaria de avaliar uma nova aquisição." + (c.ultimaParcela > 0 ? " O valor da minha última parcela foi de " + brl(c.ultimaParcela) + "." : "") + " oportunidade_recompra";
+    return "https://wa.me/5514999007571?text=" + encodeURIComponent(msg);
+  }
+  /* 10/12/2026: financiamento da casa própria pelo WhatsApp da central (4020-2109): nome, lote, empreendimento,
+     parcelas pagas e quanto falta para quitar a valor presente, sem juros (parcelas vencidas pelo valor original,
+     sem multa e juros, e as a vencer trazidas a valor presente, como na simulação de quitação). */
+  async function linkFinanciamento(c, protocolo) {
+    const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
+    const cidade = partes.length > 1 ? titulo(partes[0]) : "";
+    const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
+    const lote = (c.unidades || []).join(", ");
+    const nome = titulo(String(est.nome || "").trim());
+    let falta = "";
+    if (ehQuitado(c)) falta = " Meu lote já está quitado.";
+    else {
+      try {
+        const q = await api("quitacao", { titulo: c.titulo });
+        const v = (q.vencidas || []).reduce((t, p) => t + (Number(p.valor) || 0), 0) + (q.aVencer || []).reduce((t, p) => t + (Number(p.vp != null ? p.vp : p.valor) || 0), 0);
+        if (v > 0.009) falta = " Faltam " + brl(v) + " para a quitação (valor presente, sem juros).";
+      } catch (e) { /* sem o valor, a mensagem vai sem ele */ }
+    }
+    const pagas = Number(c.qtdPagas) || 0;
+    const msg = "Olá!" + (nome ? " Sou " + nome + "." : "") + " Tenho o lote" + (lote ? " " + lote : "") + (emp ? " no empreendimento " + emp : "") + (cidade ? ", em " + cidade : "") + "." +
+      (pagas && !ehQuitado(c) ? " Já paguei " + pagas + " parcela" + (pagas === 1 ? "" : "s") + "." : "") + falta + " Quero realizar o sonho da casa própria e financiar a construção da minha casa." + (protocolo ? " Já conversei com o assistente da Área do cliente (protocolo " + protocolo + ")." : "");
+    return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
   function htmlQuitacoes() {
-    const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
-    const ativar = podeAtivar && (est.dados.contratos || []).some((c) => !ehQuitado(c))
-      ? `<button type="button" class="btn sec" id="g-notif">🔔 Receber avisos no celular</button>` : "";
-    const cards = (est.quitacoes || []).map((c) => `<div class="quitado-card">
+    // 10/12/2026: sem o botão "Obrigado!": o cartão fica para todo lote quitado, com a escritura e o convite de recompra.
+    // 11/12/2026: com 1 lote quitado, o convite é virar investidor; com 2 ou mais, voltar a investir (já conhece a
+    // qualidade Moura Leite). O convite aparece uma vez só, no lote quitado mais recente.
+    const quitados = (est.dados.contratos || []).filter(ehQuitado).sort((a, b) => String(b.quitadoEm || "").localeCompare(String(a.quitadoEm || "")));
+    const nq = quitados.length;
+    const convite = (c) => nq >= 2
+      ? `<div class="qc-invest"><b>🌟 Hora de voltar a investir com a Moura Leite</b>
+          <small>Você já quitou ${nq} lotes com a gente e conhece de perto a qualidade Moura Leite. Que tal voltar a investir? Temos novas oportunidades em nossos empreendimentos, e um especialista apresenta as opções que combinam com o seu próximo investimento.</small>
+          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Ver as novas oportunidades</a></div>`
+      : `<div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
+          <small>Agora que você quitou o seu lote, que tal aproveitar e adquirir outro? Fale com o nosso time de especialistas e torne-se um investidor Moura Leite.</small>
+          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>`;
+    const cards = quitados.map((c, i) => `<div class="quitado-card">
         <div class="qc-ic">🎉</div>
         <b>Parabéns! Seu lote está quitado.</b>
         <p>${esc(nomeLote(c))}${c.quitadoEm ? " · quitado em " + data(c.quitadoEm) : ""}</p>
-        <small>Obrigado por confiar na Moura Leite. Para a escritura, fale com a nossa central pelos canais abaixo.</small>
-        <button type="button" class="btn" data-qt-ok="${esc(c.titulo)}">Obrigado!</button>
+        <small>Obrigado por confiar na Moura Leite! Agora é hora da escritura: fale com a nossa central e a gente te orienta em cada passo.</small>
+        <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a></div>
+        ${i === 0 ? convite(c) : ""}
       </div>`).join("");
-    return cards + ativar;
+    return cards; // 10/12/2026: o botão de avisos foi para a aba Minha conta.
   }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
@@ -191,6 +408,63 @@
     }).join("");
   }
 
+  /* 10/12/2026: a Área do cliente em abas (barra fixa no rodapé): Início, Contratos, Atendimento e Minha conta. */
+  const ABAS = [
+    { id: "inicio", tit: "Início", ic: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>' },
+    { id: "contratos", tit: "Contratos", ic: '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>' },
+    { id: "atendimento", tit: "Atendimento", ic: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z"/>' },
+    { id: "conta", tit: "Minha conta", ic: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>' }
+  ];
+  try { est.aba = sessionStorage.getItem("ml-cliente-aba") || "inicio"; } catch (e) { est.aba = "inicio"; }
+  function irAba(aba, titulo) {
+    if (!ABAS.some((a) => a.id === aba)) return;
+    est.aba = aba; if (titulo) est.sel = titulo;
+    try { sessionStorage.setItem("ml-cliente-aba", aba); } catch (e) {}
+    pintar(); window.scrollTo({ top: 0 });
+  }
+  function htmlNav(D) {
+    const atr = (D.contratos || []).filter((c) => (c.vencidas || []).length).length;
+    return `<nav class="abas" aria-label="Seções">${ABAS.map((a) => `<button type="button" class="aba${est.aba === a.id ? " on" : ""}" data-aba="${a.id}"${est.aba === a.id ? ' aria-current="page"' : ""}>
+      <span class="aba-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${a.ic}</svg>${a.id === "contratos" && atr ? `<i class="aba-bad">${atr}</i>` : ""}</span><span>${a.tit}</span></button>`).join("")}</nav>`;
+  }
+  function htmlAba(D) {
+    const semContrato = `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`;
+    const atalho = (id, ic, tit, sub, extra) => `<button type="button" class="acao${extra || ""}" ${id}><span class="ic">${ic}</span><b>${tit}</b><small>${sub}</small></button>`;
+    if (est.aba === "contratos") return D.contratos.length ? htmlContratos(D.contratos) : semContrato;
+    // 10/12/2026: sem o cartão do assistente (já tem o balão) e sem o da casa própria (já está no Início); lista compacta.
+    const linha = (id, ic, tit, sub) => `<button type="button" class="acao-linha" ${id}><span class="al-ic">${ic}</span><span class="al-tx"><b>${tit}</b><small>${sub}</small></span><span class="al-seta">›</span></button>`;
+    if (est.aba === "atendimento") return `<div class="lista-acoes">
+        ${linha('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
+        ${linha('id="g-cessao"', "🔁", "Transferir titularidade", "Passar o lote para outra pessoa")}
+        ${linha('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
+        ${linha('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail")}
+        ${linha('id="g-informe"', "📑", "Informe de rendimentos", "Para o Imposto de Renda")}
+      </div>`;
+    if (est.aba === "conta") {
+      const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
+      return `<div class="geral">
+        <div class="card conta-dados larga" id="conta-dados">${est.cadastro ? htmlBlocosDados(est.cadastro) : `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`}</div>
+        ${CONF.seguranca.digital && !est.sim ? atalho('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos", " larga") : ""}
+      </div>${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
+      <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
+    }
+    // Início: avisos, resumo de cada contrato (toque abre na aba Contratos) e atalhos.
+    const ord = D.contratos.slice().sort((a, b) => peso(a) - peso(b));
+    const resumo = ord.map((c) => {
+      const atr = (c.vencidas || []).length, prox = (c.aVencer || [])[0];
+      const st = atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
+      const linha = atr ? `<b class="neg">${brl(c.totalVencido)}</b> em atraso` : prox ? `Próxima: <b>${brl(prox.valor)}</b> em ${data(prox.venc)}` : "Sem parcelas a vencer";
+      return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc((c.unidades || []).join(", ") || "título " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
+    }).join("");
+    return `${htmlQuitacoes()}${htmlAlertas()}
+      ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
+      <div class="sec-tit">Acesso rápido</div>
+      <div class="geral">
+        ${atalho('id="g-boleto"', "🧾", "Boleto", "2ª via ou atualizado")}
+        ${atalho('id="g-extrato"', "📄", "Extrato", "PDF do contrato")}
+      </div>${htmlCasaPropria()}`;
+  }
+
   function pintar() {
     if (!est.token) return telaEntrar("cpf");
     const D = est.dados;
@@ -198,24 +472,37 @@
     if (est.carregando) corpo = `<div class="giro"></div><p class="sub" style="text-align:center">Buscando os seus contratos…</p>`;
     else if (est.erro) corpo = `<div class="erro">${esc(est.erro)}</div><button type="button" class="btn sec" id="tentar">Tentar de novo</button>`;
     else if (D) {
-      corpo = `${htmlQuitacoes()}${htmlAlertas()}<div class="geral">
-          <button type="button" class="acao" id="g-atend"><span class="ic">💬</span><b>Abrir atendimento</b><small>Central de relacionamento</small></button>
-          <button type="button" class="acao" id="g-pedidos"><span class="ic">📬</span><b>Meus pedidos</b><small>Atendimentos e simulações</small></button>
-          <button type="button" class="acao" id="g-informe"><span class="ic">📑</span><b>Informe de rendimentos</b><small>Para o Imposto de Renda</small></button>
-          <button type="button" class="acao" id="g-canais"><span class="ic">📞</span><b>Canais de atendimento</b><small>Telefone, WhatsApp e e-mail</small></button>
-        </div>
-        ${D.contratos.length ? htmlContratos(D.contratos) : `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`}`;
+      corpo = htmlAba(D);
     }
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
-      ${est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
-      <main><div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>${corpo}</main>`;
+      ${est.teste && !est.previa ? `<div class="faixa-previa">🧪 <b>Modo de teste</b>: este CPF entrou sem o código por e-mail.</div>` : ""}
+      ${est.sim ? `<div class="faixa-previa">🧪 <b>Simulador do administrador</b>: o cliente não vê esta conversa. Boleto, pedidos e atendimento ficam só na simulação.</div>`
+        : est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
+      ${D && !est.carregando && !est.erro ? `<button type="button" class="ia-flutua${CONF.assistente.avatar ? " com-avatar" : ""}" id="g-ia" aria-label="Falar com ${esc(CONF.assistente.nome)}" title="Falar com ${esc(CONF.assistente.nome)}">${CONF.assistente.avatar ? `<img src="${esc(CONF.assistente.avatar)}" alt="">` : ""}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="currentColor"/><circle cx="8.5" cy="9.5" r="1.1" fill="#105436"/><circle cx="12" cy="9.5" r="1.1" fill="#105436"/><circle cx="15.5" cy="9.5" r="1.1" fill="#105436"/></svg></button>` : ""}
+      <main class="${D && !est.carregando && !est.erro ? "com-nav" : ""}">${!D || est.aba === "inicio" ? `<div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>` : `<h2 class="aba-tit">${esc(ABAS.find((a) => a.id === est.aba).tit)}</h2>`}${corpo}<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></main>
+      ${D && !est.carregando && !est.erro ? htmlNav(D) : ""}`;
+    if (!est.versao) fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => { if (v && v.versao) { est.versao = v.versao; const el = document.getElementById("versao"); if (el) el.textContent = "Versão " + v.versao; } }).catch(() => {});
     document.getElementById("sair").onclick = () => sair();
+    const s2 = document.getElementById("sair2"); if (s2) s2.onclick = () => sair();
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
     const gi = document.getElementById("g-informe"); if (gi) gi.onclick = painelInforme;
+    const gdg = document.getElementById("g-digital"); if (gdg) gdg.onclick = painelDigital;
     const gp = document.getElementById("g-pedidos"); if (gp) gp.onclick = painelPedidos;
+    const gcs = document.getElementById("g-cessao"); if (gcs) gcs.onclick = () => {
+      const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+      if (L.length === 1) return painelCessao(L[0]);
+      if (L.length) escolherLote("Transferir titularidade", L, (c) => painelCessao(c));
+    };
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
-    app.querySelectorAll("[data-qt-ok]").forEach((b) => { b.onclick = () => fecharQuitacao(b.getAttribute("data-qt-ok")); });
+    const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
+    if (document.getElementById("conta-dados")) contaDados();
+    const gb = document.getElementById("g-boleto"); if (gb) gb.onclick = () => rapidoBoleto();
+    const ge = document.getElementById("g-extrato"); if (ge) ge.onclick = () => rapidoExtrato(ge);
+    const gia = document.getElementById("g-ia"); if (gia) gia.onclick = () => painelChat();
+    const gso = document.getElementById("g-sonho"); if (gso) gso.onclick = () => iniciarSonho();
+    app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
+    app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
     const gn = document.getElementById("g-notif");
     if (gn) gn.onclick = async () => {
       try { await registrarSw(); await Notification.requestPermission(); } catch (e) {}
@@ -242,6 +529,7 @@
         else if (ac === "boletos") painelBoletos(c);
         else if (ac === "antecipar") painelAntecipar(c);
         else if (ac === "reneg") painelReneg(c);
+        else if (ac === "mapa") painelMapas(c);
       };
     });
   }
@@ -275,7 +563,17 @@
     const G = window.IntegraCelularGraf;
     if (!G) return "";
     return `<div class="ct-pago">${G.velocimetro(pct, { cor: "#1b8253", texto: pct.toLocaleString("pt-BR", { maximumFractionDigits: pct >= 10 ? 0 : 1 }) + "% pago", extremos: ["0%", "100%"] })}
-      <div class="ct-pago-nums">${c.valorContrato ? `<div><small>Valor do contrato</small><b>${brl(c.valorContrato)}</b></div>` : ""}<div><small>Já pago</small><b>${brl(pago)}</b></div><div><small>Em aberto</small><b>${brl(aberto)}</b></div></div></div>`;
+      <div class="ct-pago-nums">${c.valorContrato ? `<div><small>Valor do contrato${qtd(c.qtdParcelas)}</small><b>${brl(c.valorContrato)}</b></div>` : ""}<div><small>Já pago${qtd(c.qtdPagas)}</small><b>${brl(pago)}</b></div><div><small>Em aberto${qtd(c.qtdParcelas != null ? (c.vencidas || []).length + (c.qtdAVencer || 0) : null)}</small><b>${brl(aberto)}</b></div></div>
+      ${htmlReajuste(c.reajuste)}</div>`;
+  }
+  // 10/12/2026: número de parcelas ao lado de cada valor e o próximo reajuste do contrato.
+  function qtd(n) { return n != null && n >= 0 ? `<em class="ct-qtd">${n} ${n === 1 ? "parcela" : "parcelas"}</em>` : ""; }
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  function htmlReajuste(r) {
+    if (!r) return "";
+    if (r.sem) return `<div class="ct-reaj"><span>📌</span><div><b>Parcelas sem reajuste</b><small>O valor das parcelas não é corrigido por índice.</small></div></div>`;
+    const quando = MESES[r.mes - 1] + " de " + r.ano;
+    return `<div class="ct-reaj"><span>📈</span><div><b>Próximo reajuste: ${esc(quando)}</b><small>As parcelas são corrigidas uma vez por ano${r.indice ? " pelo " + esc(r.indice) : ""}, sempre em ${MESES[r.mes - 1]}.</small></div></div>`;
   }
 
   // Evolução da obra, resumida e sem datas.
@@ -307,12 +605,50 @@
         <button type="button" class="acao" data-ac="extrato" data-t="${esc(c.titulo)}"><span class="ic">📄</span><b>Extrato</b><small>PDF do contrato</small></button>
         <button type="button" class="acao" data-ac="antecipar" data-t="${esc(c.titulo)}" ${c.qtdAVencer ? "" : "disabled"}><span class="ic">⏩</span><b>Antecipar</b><small>Simular parcelas</small></button>
         <button type="button" class="acao" data-ac="reneg" data-t="${esc(c.titulo)}" ${atraso ? "" : "disabled"}><span class="ic">🤝</span><b>Renegociar</b><small>${atraso ? "Simular acordo" : "Sem atraso"}</small></button>
+        <button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" style="grid-column:1/-1"><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>
       </div>
     </div>`;
   }
 
+  /* 10/12/2026: Acesso rápido do Início. Boleto e extrato sem sair da tela: com um contrato vai direto; com mais de
+     um, pergunta de qual lote num painel e gera ali mesmo. */
+  function escolherLote(titulo, lista, fazer) {
+    painel(titulo, `<p class="sub" style="margin:0 0 10px">De qual lote?</p><div class="lista-acoes">${lista.map((c) => `<button type="button" class="acao-linha" data-lote="${esc(c.titulo)}">
+        <span class="al-ic">🏡</span><span class="al-tx"><b>${esc((c.unidades || []).join(", ") || "Título " + c.titulo)}</b><small>${esc(c.empreendimento || "")}${ehQuitado(c) ? " · quitado" : ""}</small></span><span class="al-seta">›</span></button>`).join("")}</div>`,
+      (r) => r.querySelectorAll("[data-lote]").forEach((b) => { b.onclick = () => fazer(est.dados.contratos.find((x) => x.titulo === b.getAttribute("data-lote")), b); }));
+  }
+  function rapidoBoleto() {
+    const lista = (est.dados.contratos || []).filter((c) => !c.erro && ((c.vencidas || []).length || c.qtdAVencer));
+    if (!lista.length) return painel("Boleto", `<p class="sub">Você não tem parcelas em aberto. 🎉</p>`);
+    if (lista.length === 1) return painelBoletos(lista[0]);
+    escolherLote("Boleto", lista, (c) => painelBoletos(c));
+  }
+  function rapidoExtrato(btn) {
+    const lista = (est.dados.contratos || []).filter((c) => !c.erro);
+    if (!lista.length) return;
+    if (lista.length === 1) return baixarExtrato(lista[0], btn);
+    escolherLote("Extrato", lista, (c, b) => baixarExtrato(c, b));
+  }
+
+  // 11/12/2026: mapa do empreendimento e da quadra do lote (Configurações › Projeto Urbanístico do Integra).
+  async function painelMapas(c) {
+    if (!c) return;
+    painel("Mapa · " + (c.empreendimento || "seu loteamento"), `<div class="giro"></div><p class="sub" style="text-align:center">Buscando os mapas…</p>`);
+    let m = null, erro = "";
+    try { m = await api("mapas", { titulo: c.titulo }); } catch (e) { erro = e.message || "Não foi possível buscar o mapa agora."; }
+    const corpo = document.getElementById("p-corpo"); if (!corpo) return;
+    if (erro) { corpo.innerHTML = `<div class="erro">${esc(erro)}</div>`; return; }
+    const itens = (m.geral || []).map((g) => ({ ic: "🗺️", nome: g.nome, url: g.url, sub: "O loteamento inteiro" }));
+    if (m.quadra) itens.push({ ic: "🧩", nome: m.quadra.nome, url: m.quadra.url, sub: "A quadra do seu lote" + (m.unidade ? " (" + m.unidade + ")" : "") });
+    corpo.innerHTML = itens.length
+      ? `<p class="sub">Toque para abrir. O mapa abre numa nova aba e você pode ampliar com os dedos.</p><div class="acoes" style="grid-template-columns:1fr">${itens.map((x) => `<a class="acao" href="${esc(x.url)}" target="_blank" rel="noopener"><span class="ic">${x.ic}</span><b>${esc(x.nome)}</b><small>${esc(x.sub)}</small></a>`).join("")}</div>`
+      : `<p class="sub" style="text-align:center">O mapa deste loteamento ainda não está disponível. Se precisar, fale com a gente pelo Atendimento.</p>`;
+  }
+
   async function baixarExtrato(c, b) {
-    const txt = b.innerHTML; b.disabled = true; b.innerHTML = `<span class="ic">⏳</span><b>Gerando…</b><small>aguarde</small>`;
+    const txt = b.innerHTML; b.disabled = true;
+    const sm = b.classList.contains("acao-linha") && b.querySelector(".al-tx small");
+    if (sm) sm.textContent = "⏳ Gerando o extrato…"; else b.innerHTML = `<span class="ic">⏳</span><b>Gerando…</b><small>aguarde</small>`;
     try { abrirPdf(await api("extrato", { titulo: c.titulo })); }
     catch (e) { alert(e.message); }
     b.disabled = false; b.innerHTML = txt;
@@ -325,22 +661,97 @@
     f.className = "painel-fundo"; f.id = "painel";
     f.innerHTML = `<div class="painel"><div class="painel-cab"><b>${esc(titulo)}</b><button type="button" class="fechar" id="p-fechar" aria-label="Fechar">✕</button></div><div id="p-corpo">${html}</div></div>`;
     document.body.appendChild(f);
-    f.onclick = (e) => { if (e.target === f) fecharPainel(); };
-    document.getElementById("p-fechar").onclick = fecharPainel;
+    f.onclick = (e) => { if (e.target === f) fecharPeloUsuario(); };
+    document.getElementById("p-fechar").onclick = fecharPeloUsuario;
     if (ligar) ligar(document.getElementById("p-corpo"));
   }
-  function fecharPainel() { const p = document.getElementById("painel"); if (p) p.remove(); }
+  function fecharPainel() { pararFala(); const p = document.getElementById("painel"); if (p) p.remove(); }
+  // 10/12/2026: painel aberto por um botão do assistente (antecipar, boletos, canais...): ao fechar, volta para o
+  // chat e o assistente pergunta se o cliente conseguiu e se precisa de mais alguma coisa.
+  function fecharPeloUsuario() {
+    const p = document.getElementById("painel");
+    const eraChat = !!(p && p.classList.contains("chat"));
+    fecharPainel();
+    const v = est.voltarChat; est.voltarChat = null;
+    if (!v || eraChat) return;
+    const C = lerChat();
+    C.msgs.push({ papel: "assistant", texto: PERGUNTA_VOLTA[v] || PERGUNTA_VOLTA.outro, acoes: [] });
+    guardarChat(C); painelChat();
+  }
   const corpoPainel = (html, ligar) => { const c = document.getElementById("p-corpo"); if (!c) return; c.innerHTML = html; if (ligar) ligar(c); };
 
   function htmlBoletoPronto(o) {
     return `<div class="ok">${o.gerado ? "Boleto gerado" + (o.parcelas > 1 ? " com " + o.parcelas + " parcelas" : "") : "Boleto encontrado"}${o.vencimento ? " · vence em " + data(o.vencimento) : ""}.</div>
       ${o.linha ? `<div class="sub">Linha digitável</div><div class="linha-dig">${esc(o.linha)}</div>` : ""}
-      <div class="acoes">${o.linha ? `<button type="button" class="btn sec" id="bol-copiar">Copiar linha</button>` : ""}<button type="button" class="btn" id="bol-pdf">Abrir PDF</button></div>`;
+      <div class="acoes">${o.linha ? `<button type="button" class="btn sec" id="bol-copiar">Copiar linha</button>` : ""}<button type="button" class="btn" id="bol-pdf">Abrir PDF</button></div>
+      ${htmlSenhaBoleto()}`;
+  }
+  // 10/12/2026: o PDF do boleto pede senha: o CPF ou CNPJ do titular, só números. Botão copia sem pontos e traços.
+  const docSo = () => String((est.dados && est.dados.documento) || est.cpf || "").replace(/\D/g, "");
+  function htmlSenhaBoleto() {
+    return `<div class="senha-bol"><span>🔑 <b>Senha para abrir o boleto:</b> seu ${docSo().length === 14 ? "CNPJ" : "CPF"}, só os números (sem pontos e traços).</span>${docSo() ? `<button type="button" class="btn sec" data-copiar-senha>Copiar senha</button>` : ""}</div>`;
+  }
+  /* 10/12/2026: "Copiar senha" pede a digital (ou o rosto / bloqueio de tela) do celular. Na primeira vez o aparelho
+     cria uma chave só deste site, guardada no próprio celular (o Integra não recebe a digital). Se não tiver, falhar
+     ou a pessoa cancelar, ela confirma digitando o CPF/CNPJ. Confirmado uma vez, vale até sair. */
+  const CHAVE_UV = "ml-cliente-uv";
+  const b64u = (buf) => btoa(String.fromCharCode.apply(null, Array.from(new Uint8Array(buf)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const deB64u = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)), (c) => c.charCodeAt(0));
+  async function confirmarDigital() {
+    if (!window.PublicKeyCredential || !navigator.credentials || !window.isSecureContext) return false;
+    try { if (!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())) return false; } catch (e) { return false; }
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    let id = ""; try { id = localStorage.getItem(CHAVE_UV) || ""; } catch (e) {}
+    try {
+      if (id) {
+        await navigator.credentials.get({ publicKey: { challenge, allowCredentials: [{ type: "public-key", id: deB64u(id), transports: ["internal"] }], userVerification: "required", timeout: 60000 } });
+        return true;
+      }
+      const c = await navigator.credentials.create({ publicKey: {
+        challenge, rp: { name: "Moura Leite" },
+        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "Área do cliente", displayName: "Área do cliente Moura Leite" },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
+        attestation: "none", timeout: 60000 } });
+      try { localStorage.setItem(CHAVE_UV, b64u(c.rawId)); } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  }
+  async function copiarSenha(b) {
+    try { await navigator.clipboard.writeText(docSo()); b.textContent = "Senha copiada ✓"; }
+    catch (e) { b.textContent = "Toque de novo para copiar"; }
+  }
+  function ligarSenhaBoleto(raiz) {
+    raiz.querySelectorAll("[data-copiar-senha]").forEach((b) => {
+      b.onclick = async () => {
+        if (est.senhaOk) return copiarSenha(b);
+        b.disabled = true; b.textContent = "Confirme com a digital…";
+        const ok = await confirmarDigital();
+        b.disabled = false;
+        if (ok) { est.senhaOk = true; return copiarSenha(b); }
+        const caixa = b.closest(".senha-bol");
+        if (caixa.querySelector(".senha-cpf")) return;
+        const nome = docSo().length === 14 ? "CNPJ" : "CPF";
+        b.style.display = "none";
+        caixa.insertAdjacentHTML("beforeend", `<div class="senha-cpf"><small>Não deu para confirmar com a digital. Digite o seu ${nome} para copiar a senha:</small>
+          <div class="senha-cpf-l"><input type="tel" inputmode="numeric" autocomplete="off" placeholder="Só os números" maxlength="18"><button type="button" class="btn">Copiar</button></div><small class="senha-cpf-err"></small></div>`);
+        const inp = caixa.querySelector(".senha-cpf input"), ok2 = caixa.querySelector(".senha-cpf .btn"), err = caixa.querySelector(".senha-cpf-err");
+        inp.focus();
+        const conferir = async () => {
+          if (so(inp.value) !== docSo()) { err.textContent = "O " + nome + " não confere. Confira e tente de novo."; return; }
+          est.senhaOk = true; err.textContent = "";
+          try { await navigator.clipboard.writeText(docSo()); ok2.textContent = "Senha copiada ✓"; } catch (e) { ok2.textContent = "Não copiou"; }
+        };
+        ok2.onclick = conferir;
+        inp.onkeydown = (ev) => { if (ev.key === "Enter") conferir(); };
+      };
+    });
   }
   function ligarBoletoPronto(res, o) {
     const cp = res.querySelector("#bol-copiar");
     if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(o.linha); cp.textContent = "Copiado ✓"; } catch (e) { cp.textContent = "Não copiou"; } };
     res.querySelector("#bol-pdf").onclick = () => abrirPdf(o);
+    ligarSenhaBoleto(res);
     res.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -416,7 +827,680 @@
     if (est.escritorio) return pinta(est.escritorio);
     api("escritorio").then((o) => { est.escritorio = o; pinta(o); }).catch(() => {});
   }
+  /* 10/12/2026: Meus dados. Lê o cadastro do Sienge; salvar grava direto (quando liberado) ou vira pedido para a equipe.
+     E-mail novo só depois do código enviado a ele. */
+  const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+  const foneFmt = (p) => "(" + p.ddd + ") " + (p.numero.length === 9 ? p.numero.replace(/(\d{5})(\d{4})/, "$1-$2") : p.numero.replace(/(\d{4})(\d{4})/, "$1-$2"));
+  const cepFmt = (v) => so(v).slice(0, 8).replace(/(\d{5})(\d{1,3})/, "$1-$2");
+  function endTxt(a) {
+    if (!a || !a.rua) return "";
+    return [a.rua + (a.numero ? ", " + a.numero : ""), a.complemento, a.bairro, [a.cidade, a.uf].filter(Boolean).join("/"), a.cep ? "CEP " + cepFmt(a.cep) : ""].filter(Boolean).join(" · ");
+  }
+  function painelDados() {
+    painel("Meus dados", `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`);
+    api("cadastro").then((d) => dadosVer(d)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
+  }
+  // 11/12/2026: Minha conta mostra os dados direto (sem "Atualizar meus dados"); tocar num bloco abre a edição.
+  function htmlBlocosDados(d) {
+    const bloco = (id, ic, tit, val) => est.previa
+      ? `<div class="dd-bloco"><div class="dd-cab"><span>${ic}</span><b>${tit}</b></div><div class="dd-val">${val || `<span class="sub">Não informado</span>`}</div></div>`
+      : `<button type="button" class="dd-bloco dd-toque" data-edc="${id}"><div class="dd-cab"><span>${ic}</span><b>${tit}</b><span class="dd-alt">Alterar ›</span></div><div class="dd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</div></button>`;
+    return `<div class="sec-tit" style="margin:0 0 4px">Meus dados</div>
+      ${bloco("email", "✉️", "E-mail", esc(d.email))}
+      ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
+      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}`;
+  }
+  async function contaDados(forcar) {
+    const box = document.getElementById("conta-dados"); if (!box) return;
+    if (!est.cadastro || forcar) {
+      try { est.cadastro = await api("cadastro"); }
+      catch (e) { box.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
+    }
+    const b2 = document.getElementById("conta-dados"); if (!b2) return;
+    b2.innerHTML = htmlBlocosDados(est.cadastro);
+    b2.querySelectorAll("[data-edc]").forEach((b) => { b.onclick = () => { painel("Meus dados", ""); dadosEditar(est.cadastro, b.getAttribute("data-edc")); }; });
+  }
+  function dadosVer(d, aviso) {
+    // 10/12/2026: o bloco inteiro abre a edição (mais fácil de tocar no celular).
+    const bloco = (id, ic, tit, val) => est.previa
+      ? `<div class="dd-bloco"><div class="dd-cab"><span>${ic}</span><b>${tit}</b></div><div class="dd-val">${val || `<span class="sub">Não informado</span>`}</div></div>`
+      : `<button type="button" class="dd-bloco dd-toque" data-ed="${id}"><div class="dd-cab"><span>${ic}</span><b>${tit}</b><span class="dd-alt">Alterar ›</span></div><div class="dd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</div></button>`;
+    corpoPainel(`${aviso || ""}<p class="sub">Mantenha seus dados em dia para receber boletos, avisos e o contato da nossa equipe. Toque no que quer alterar.</p>
+      ${bloco("email", "✉️", "E-mail", esc(d.email))}
+      ${bloco("telefones", "📱", "Telefones", d.telefones.map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
+      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}
+      ${est.previa ? `<p class="nota">Visualização da equipe: aqui não se altera o cadastro.</p>` : ""}`, (raiz) => {
+      raiz.querySelectorAll("[data-ed]").forEach((b) => { b.onclick = () => dadosEditar(d, b.getAttribute("data-ed")); });
+    });
+  }
+  function resultadoDados(d, o) {
+    const aviso = o.gravado ? `<div class="ok">✓ Pronto! Seu cadastro foi atualizado.</div>` : `<div class="ok">✓ Pedido enviado. A equipe confere e atualiza o seu cadastro; a resposta aparece em <b>Meus pedidos</b>.</div>`;
+    if (o.gravado) return api("cadastro").then((n) => { est.cadastro = n; contaDados(); dadosVer(n, aviso); }).catch(() => dadosVer(d, aviso));
+    est.pedidos = null;
+    dadosVer(d, aviso);
+  }
+  function dadosEditar(d, bloco) {
+    let fones = d.telefones.length ? d.telefones.map((p) => Object.assign({}, p)) : [{ ddd: "", numero: "", tipo: "Celular", principal: true }];
+    const a = Object.assign({ cep: "", rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "" }, d.endereco);
+    // 11/12/2026: endereço novo só com a foto do comprovante de endereço (vai para o cadastro no Sienge).
+    let comprov = null;
+    const htmlComprov = () => `<div class="dd-comp"><b>📷 Comprovante de endereço</b><small class="sub">Obrigatório: conta de luz, água, telefone ou internet dos últimos 3 meses, no seu nome.</small>
+        ${comprov ? `<div class="ok" style="margin:6px 0">✓ ${esc(comprov.nome)}</div>` : ""}
+        <div class="dd-2"><label class="btn sec" style="text-align:center">📷 ${comprov ? "Tirar outra" : "Tirar foto"}<input type="file" id="dd-foto" accept="image/*" capture="environment" hidden></label>
+        <label class="btn sec" style="text-align:center">📎 Escolher arquivo<input type="file" id="dd-arq" accept="image/*,application/pdf" hidden></label></div></div>`;
+    const campo = (id, rot, val, extra) => `<div class="campo"><label for="${id}">${rot}</label><input id="${id}" value="${esc(val || "")}" ${extra || ""}></div>`;
+    // 10/12/2026: um campo só por telefone, com máscara "(14) 99888-7766"; principal e remover com texto claro.
+    const mascara = (v) => { const d = so(v).slice(0, 11); if (d.length <= 2) return d ? "(" + d : ""; const n = d.slice(2); return "(" + d.slice(0, 2) + ") " + (n.length > 8 ? n.slice(0, 5) + "-" + n.slice(5) : n.length > 4 ? n.slice(0, 4) + "-" + n.slice(4) : n); };
+    const htmlFones = () => fones.map((p, i) => `<div class="dd-fone">
+        <div class="dd-fone-cab"><b>Telefone ${i + 1}</b>${p.principal ? `<span class="dd-pri-on">★ Principal</span>` : `<button type="button" class="dd-pri-bt" data-pri="${i}">Tornar principal</button>`}</div>
+        <input class="dd-tel" data-i="${i}" data-k="fone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(DDD) número" value="${esc(mascara(String(p.ddd || "") + String(p.numero || "")))}">
+        <div class="dd-tipos">${["Celular", "Residencial", "Comercial"].map((t) => `<button type="button" class="dd-tipo${(p.tipo || "Celular") === t ? " on" : ""}" data-i="${i}" data-tipo="${t}">${t}</button>`).join("")}</div>
+        ${fones.length > 1 ? `<button type="button" class="dd-rem" data-rem="${i}">Remover este telefone</button>` : ""}</div>`).join("");
+    const form = () => bloco === "email"
+      ? `${d.email ? `<p class="sub">E-mail atual: <b>${esc(d.email)}</b></p>` : ""}${campo("dd-email", "E-mail novo", "", 'type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com"')}<p class="nota">Vamos mandar um código para o e-mail novo, para confirmar que ele é seu.</p>`
+      : bloco === "telefones"
+      ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="link" id="dd-mais">+ Adicionar telefone</button>` : ""}`
+      : `${campo("dd-cep", "CEP", cepFmt(a.cep), 'inputmode="numeric" maxlength="9" placeholder="00000-000"')}<p class="nota" id="dd-cep-st"></p>
+        ${campo("dd-rua", "Rua", a.rua)}<div class="dd-2">${campo("dd-numero", "Número", a.numero)}${campo("dd-compl", "Complemento", a.complemento)}</div>
+        ${campo("dd-bairro", "Bairro", a.bairro)}<div class="dd-2">${campo("dd-cidade", "Cidade", a.cidade)}<div class="campo"><label for="dd-uf">UF</label><select id="dd-uf"><option value=""></option>${UFS.map((u) => `<option${a.uf === u ? " selected" : ""}>${u}</option>`).join("")}</select></div></div>
+        <div id="dd-comp-box">${htmlComprov()}</div>`;
+    const titulos = { email: "Alterar e-mail", telefones: "Alterar telefones", endereco: "Alterar endereço" };
+    const render = () => corpoPainel(`<div class="an-passo">${titulos[bloco]}</div>${form()}<div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="dd-voltar">Voltar</button><button type="button" class="btn" id="dd-salvar">${bloco === "email" ? "Enviar código" : "Salvar"}</button></div>`, ligar);
+    const lerFones = (raiz) => raiz.querySelectorAll(".dd-tel").forEach((el) => { const i = Number(el.getAttribute("data-i")), d = so(el.value); fones[i].ddd = d.slice(0, 2); fones[i].numero = d.slice(2); });
+    const dados = (raiz) => {
+      if (bloco === "email") return { email: raiz.querySelector("#dd-email").value.trim() };
+      if (bloco === "telefones") { lerFones(raiz); return { telefones: fones }; }
+      const v = (id) => raiz.querySelector(id).value.trim();
+      return { comprovante: comprov ? { base64: comprov.base64 } : null, endereco: { cep: so(v("#dd-cep")), rua: v("#dd-rua"), numero: v("#dd-numero"), complemento: v("#dd-compl"), bairro: v("#dd-bairro"), cidade: v("#dd-cidade"), uf: v("#dd-uf") } };
+    };
+    const mostraErro = (raiz, m) => { raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(m)}</div>`; };
+    function ligar(raiz) {
+      raiz.querySelector("#dd-voltar").onclick = () => dadosVer(d);
+      if (bloco === "telefones") {
+        raiz.querySelectorAll(".dd-tel").forEach((el) => { el.oninput = () => { el.value = mascara(el.value); }; });
+        raiz.querySelectorAll("[data-tipo]").forEach((b) => { b.onclick = () => { lerFones(raiz); fones[Number(b.getAttribute("data-i"))].tipo = b.getAttribute("data-tipo"); render(); }; });
+        raiz.querySelectorAll("[data-pri]").forEach((b) => { b.onclick = () => { lerFones(raiz); fones.forEach((p, i) => { p.principal = i === Number(b.getAttribute("data-pri")); }); render(); }; });
+        raiz.querySelectorAll("[data-rem]").forEach((b) => { b.onclick = () => { lerFones(raiz); const i = Number(b.getAttribute("data-rem")); const eraPri = fones[i].principal; fones.splice(i, 1); if (eraPri && fones[0]) fones[0].principal = true; render(); }; });
+        const mais = raiz.querySelector("#dd-mais"); if (mais) mais.onclick = () => { lerFones(raiz); fones.push({ ddd: "", numero: "", tipo: "Celular", principal: false }); render(); };
+      }
+      if (bloco === "endereco") {
+        const ligarComp = () => raiz.querySelectorAll("#dd-foto, #dd-arq").forEach((inp) => { inp.onchange = async () => {
+          const f = inp.files && inp.files[0]; if (!f) return;
+          const box = raiz.querySelector("#dd-comp-box");
+          box.innerHTML = `<div class="dd-comp"><div class="giro"></div><p class="sub" style="text-align:center">Preparando a foto…</p></div>`;
+          try { comprov = { base64: await reduzirArquivo(f), nome: f.type === "application/pdf" ? f.name : "Foto do comprovante pronta" }; raiz.querySelector("#dd-erro").innerHTML = ""; }
+          catch (e) { comprov = null; mostraErro(raiz, e.message); }
+          box.innerHTML = htmlComprov(); ligarComp();
+        }; });
+        ligarComp();
+        const cep = raiz.querySelector("#dd-cep"), st = raiz.querySelector("#dd-cep-st");
+        cep.oninput = async () => {
+          cep.value = cepFmt(cep.value);
+          if (so(cep.value).length !== 8) return;
+          st.textContent = "Buscando o endereço do CEP…";
+          try {
+            const r = await fetch("https://viacep.com.br/ws/" + so(cep.value) + "/json/");
+            const j = await r.json();
+            if (j.erro) { st.textContent = "CEP não encontrado. Preencha o endereço."; return; }
+            const pos = (id, v) => { if (v) raiz.querySelector(id).value = v; };
+            pos("#dd-rua", j.logradouro); pos("#dd-bairro", j.bairro); pos("#dd-cidade", j.localidade); pos("#dd-uf", j.uf);
+            st.textContent = "Confira e complete com o número.";
+            raiz.querySelector("#dd-numero").focus();
+          } catch (e) { st.textContent = "Não consegui buscar o CEP agora. Preencha o endereço."; }
+        };
+      }
+      raiz.querySelector("#dd-salvar").onclick = async (ev) => {
+        const b = ev.currentTarget, rot = b.textContent; b.disabled = true; b.textContent = "Enviando…";
+        const dd = dados(raiz);
+        if (bloco === "endereco" && !dd.comprovante) { b.disabled = false; b.textContent = rot; return mostraErro(raiz, "Tire uma foto do comprovante de endereço para continuar."); }
+        const comp = dd.comprovante; delete dd.comprovante;
+        try {
+          const o = await api("cadastro-salvar", Object.assign({ bloco, dados: dd }, comp ? { comprovante: comp } : {}));
+          if (o.confirmar) return confirmarEmail(d, dd, o);
+          resultadoDados(d, o);
+        } catch (e) { b.disabled = false; b.textContent = rot; mostraErro(raiz, e.message); }
+      };
+    }
+    render();
+  }
+  function confirmarEmail(d, dd, o) {
+    corpoPainel(`<div class="an-passo">Confirme o e-mail novo</div>
+      <p class="sub">Enviamos um código de 6 dígitos para <b>${esc(o.email)}</b>. Ele vale por 10 minutos.</p>
+      <div class="campo"><label for="dd-cod">Código</label><input id="dd-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="dd-cod"></div><div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="dd-voltar">Voltar</button><button type="button" class="btn" id="dd-ok">Confirmar</button></div>`, (raiz) => {
+      const c = raiz.querySelector("#dd-cod"); c.oninput = () => { c.value = so(c.value).slice(0, 6); };
+      raiz.querySelector("#dd-voltar").onclick = () => dadosEditar(d, "email");
+      raiz.querySelector("#dd-ok").onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true; b.textContent = "Confirmando…";
+        try { resultadoDados(d, await api("cadastro-salvar", { bloco: "email", dados: dd, codigo: c.value, prova: o.prova })); }
+        catch (e) { b.disabled = false; b.textContent = "Confirmar"; raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+      c.focus();
+    });
+  }
   function painelCanais() { painel("Canais de atendimento", CANAIS, escritorio); }
+
+  /* ---------------- voz no assistente (11/12/2026) ----------------
+     O cliente toca no microfone e fala; o reconhecimento de voz do próprio celular (pt-BR) vira texto, que vai ao
+     assistente com voz: true (o servidor avisa a IA que pode haver erro de transcrição e pede resposta boa de ouvir).
+     A resposta é lida em voz alta pela síntese de voz do aparelho; toda resposta tem o botão "Ouvir". Sem custo e sem
+     chave: tudo roda no celular. Onde o navegador não tem reconhecimento de voz, o microfone não aparece. */
+  const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const temFala = () => typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance !== "undefined";
+  let falandoIdx = null, aoMudarFala = null;
+  function vozPortugues() {
+    if (!temFala()) return null;
+    const vs = speechSynthesis.getVoices().filter((v) => /^pt(-|_)?BR/i.test(v.lang) || /portugu[eê]s.*brasil/i.test(v.name));
+    const todas = vs.length ? vs : speechSynthesis.getVoices().filter((v) => /^pt/i.test(v.lang));
+    return todas.find((v) => /natural|neural|premium|enhanced|luciana|francisca|google/i.test(v.name)) || todas[0] || null;
+  }
+  if (temFala()) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {} }
+  // Texto para ouvir: sem emojis, negrito, links e símbolos que a voz lê errado.
+  function textoParaFala(t) {
+    return String(t || "")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
+      .replace(/(\d)ª/g, "$1ª ").replace(/\bnº\s*/gi, "número ")
+      .replace(/[•·]/g, ", ").replace(/\s*\n+\s*/g, ". ").replace(/\.\s*\./g, ".").replace(/\s{2,}/g, " ").trim();
+  }
+  /* 11/12/2026: voz humana pela Azure (servidor: acao "voz"). Sem chave na Vercel ou com erro, usa a voz do celular.
+     O mesmo <audio> é usado sempre: destravado no toque (iPhone), ele pode tocar depois da resposta chegar. */
+  let player = null, vozNuvem = null, pedidoFala = 0;
+  const audiosFala = new Map();
+  function silencioWav() {
+    const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => { for (let k = 0; k < t.length; k++) b[o + k] = t.charCodeAt(k); };
+    w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true); b.fill(128, 44);
+    let bin = ""; b.forEach((x) => { bin += String.fromCharCode(x); }); return "data:audio/wav;base64," + btoa(bin);
+  }
+  function destravarAudio() {
+    try {
+      if (!player) { player = new Audio(); player.preload = "auto"; }
+      if (player.paused) { player.src = silencioWav(); const p = player.play(); if (p && p.catch) p.catch(() => {}); }
+    } catch (e) {}
+  }
+  function pararFala() {
+    pedidoFala++;
+    if (player) { try { player.pause(); } catch (e) {} }
+    if (temFala()) { try { speechSynthesis.cancel(); } catch (e) {} }
+    if (falandoIdx !== null) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); }
+  }
+  async function falar(texto, idx) {
+    pararFala();
+    const meu = ++pedidoFala;
+    falandoIdx = idx; if (aoMudarFala) aoMudarFala();
+    if (vozNuvem !== false) {
+      try {
+        const limpo = textoParaFala(texto);
+        let url = audiosFala.get(limpo);
+        if (!url) {
+          const o = await api("voz", { texto: limpo });
+          if (o.indisponivel || !o.audio) { vozNuvem = false; throw new Error("sem voz na nuvem"); }
+          const bin = atob(o.audio), buf = new Uint8Array(bin.length);
+          for (let k = 0; k < bin.length; k++) buf[k] = bin.charCodeAt(k);
+          url = URL.createObjectURL(new Blob([buf], { type: o.tipo || "audio/mpeg" }));
+          audiosFala.set(limpo, url);
+        }
+        if (meu !== pedidoFala) return;
+        if (!player) player = new Audio();
+        player.onended = player.onerror = () => { if (falandoIdx === idx && meu === pedidoFala) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } };
+        player.src = url;
+        await player.play();
+        vozNuvem = true;
+        return;
+      } catch (e) {
+        if (meu !== pedidoFala) return;
+      }
+    }
+    falarCelular(texto, idx, meu);
+  }
+  // Voz do próprio celular, em frases curtas (o Chrome corta falas longas no meio).
+  function falarCelular(texto, idx, meu) {
+    if (!temFala() || meu !== pedidoFala) { if (falandoIdx === idx) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } return; }
+    try { speechSynthesis.cancel(); } catch (e) {}
+    const frases = (textoParaFala(texto).match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter(Boolean);
+    if (!frases.length) return;
+    const voz = vozPortugues();
+    frases.forEach((f, k) => {
+      const u = new SpeechSynthesisUtterance(f);
+      u.lang = "pt-BR"; if (voz) u.voice = voz; u.rate = 1.05;
+      if (k === frases.length - 1) u.onend = u.onerror = () => { if (falandoIdx === idx && meu === pedidoFala) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } };
+      speechSynthesis.speak(u);
+    });
+  }
+  /* 11/12/2026: a fala do cliente vai até 1 minuto. O botão mostra o tempo que falta e, aos 60 s, para sozinho
+     (o que foi dito até ali é enviado). Devolve a função que desliga o relógio. */
+  function limitarFala(rec, bt) {
+    const MAX_FALA_S = CONF.voz.maxAudioSeg; // 11/12/2026: das Configurações gerais do app
+    const ini = Date.now();
+    const mostrar = () => { const f = Math.max(0, MAX_FALA_S - Math.floor((Date.now() - ini) / 1000)); bt.textContent = "⏹ " + Math.floor(f / 60) + ":" + String(f % 60).padStart(2, "0"); };
+    mostrar();
+    const t = setInterval(() => { mostrar(); if (Date.now() - ini >= MAX_FALA_S * 1000) { clearInterval(t); try { rec.stop(); } catch (e) {} } }, 250);
+    return () => clearInterval(t);
+  }
+  // No iPhone a fala só sai depois de um toque: o toque no microfone "destrava" a síntese.
+  function destravarFala() { destravarAudio(); if (!temFala()) return; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+
+  /* ---------------- assistente (10/12/2026) ----------------
+     Conversa com o assistente de IA da Moura Leite (servidor: acao "chat"). Ele só lê os dados do cliente; o que muda
+     algo (gerar boleto de vencidas, antecipar, abrir atendimento) aparece como botão e quem confirma é o cliente. */
+  const CHAT_CHAVE = "ml-cliente-chat";
+  const PERGUNTA_VOLTA = {
+    antecipar: "Conseguiu simular? Se ficou alguma dúvida ou não deu certo, me conte. Precisa de mais alguma coisa?",
+    boletos_vencidos: "Conseguiu gerar o boleto? Se não deu certo, me conte. Precisa de mais alguma coisa?",
+    cessao: "Conseguiu enviar o pedido de transferência? Se ficou alguma dúvida, me conte. Precisa de mais alguma coisa?",
+    vencimento: "Deu certo a troca do vencimento? Se ficou alguma dúvida, me conte. Precisa de mais alguma coisa?",
+    canais: "Encontrou o contato que precisava? Posso ajudar em mais alguma coisa?",
+    informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
+    outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
+  };
+  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🔁 Transferir titularidade", "🤝 Renegociar dívida", "🏡 Realize seu sonho da casa própria"];
+  const SUG_VENC = "📅 Trocar vencimento";
+  const SUG_CESSAO = "🔁 Transferir titularidade";
+  const SUG_REAJ = "📈 Reajuste da parcela";
+  const SUG_RENEG = "🤝 Renegociar dívida";
+  /* 11/12/2026: "Realize seu sonho da casa própria" (card da home e sugestão do chat).
+     - Com parcela vencida: primeiro regularizar o débito com a Moura Leite (botões de renegociação).
+     - Em dia: o assistente entra no modo "financiamento" (servidor: cliente-ia.js, ROTEIRO_FIN), recebe com entusiasmo,
+       colhe os dados uma pergunta por vez e prepara "Falar com nosso time" (pedido com o resumo + WhatsApp da central).
+     - Sem lote em aberto (tudo quitado), o card e a sugestão não aparecem. */
+  const SUG_FIN = "🏡 Realize seu sonho da casa própria";
+  const ASSUNTO_FIN = "Financiamento da casa própria";
+  const temLoteAberto = () => ((est.dados && est.dados.contratos) || []).some((c) => !c.erro && !ehQuitado(c));
+  function msgsSonho(C) {
+    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+    const atr = L.filter((c) => (c.vencidas || []).length);
+    C.msgs.push({ papel: "user", texto: "Quero realizar o sonho da casa própria" });
+    if (atr.length) {
+      C.modo = null;
+      C.msgs.push({ papel: "assistant", texto: "Que bom que você quer construir a sua casa! 🏡 Para seguirmos com o financiamento, primeiro precisamos regularizar o seu débito com a Moura Leite. Vamos resolver isso agora? Toque abaixo para ver as propostas liberadas para você.",
+        acoes: atr.map((c) => ({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) });
+      return;
+    }
+    C.modo = "financiamento";
+    const nome = primeiro(est.nome);
+    C.msgs.push({ papel: "assistant", texto: "Vamos juntos construir esse sonho! 🏡✨ " + (nome ? nome + ", que" : "Que") + " alegria saber que você quer construir a sua casa. Vou te fazer algumas perguntas rápidas para o nosso time preparar o melhor caminho para você.\n\nPara começar: você já fez alguma simulação de financiamento em um correspondente bancário ou banco?", acoes: [], sugestoes: ["Sim, já fiz uma simulação", "Ainda não fiz", "Não sei como fazer"] });
+  }
+  function iniciarSonho() {
+    const C = lerChat();
+    msgsSonho(C); guardarChat(C);
+    painelChat();
+  }
+  /* 11/12/2026: conversa parada. Sem interação pelo tempo configurado (10 min), o assistente encerra o atendimento,
+     avisa antes ("Ainda está por aí?") e manda a notificação do app. O cliente pode chamar de novo quando quiser. */
+  const inativoMs = () => CONF.tempos.chatInativoMin * 60000;
+  const chatVencido = (o) => !!(o && o.msgs && o.msgs.length && o.ultimo && Date.now() - o.ultimo >= inativoMs());
+  const MSG_ENCERRADO = "Encerrei este atendimento por falta de interação. Se precisar, é só escrever aqui ou tocar no balão de novo. 💚";
+  let chatAberto = null; // painel do chat aberto: { conferir() }
+  /* 11/12/2026: conversas anteriores. Ao encerrar (Finalizar ou inatividade), a conversa fica guardada neste aparelho
+     (as 10 últimas, por 90 dias), separada por cliente (títulos dos contratos). O cliente pode reler e continuar de onde
+     parou: as mensagens voltam para o chat e vão no histórico da próxima pergunta, sem precisar explicar tudo de novo. */
+  const chaveAnt = () => "ml-cliente-chats-" + (est.sim || est.previa ? "sim-" : "") + ((((est.dados && est.dados.contratos) || []).map((c) => String(c.titulo || "")).filter(Boolean).sort().join("-")) || "x");
+  function chatsAnteriores() {
+    try { const L = JSON.parse(localStorage.getItem(chaveAnt()) || "[]"); const lim = Date.now() - 90 * 864e5; return Array.isArray(L) ? L.filter((x) => x && x.em > lim && Array.isArray(x.msgs)) : []; } catch (e) { return []; }
+  }
+  const gravarAnteriores = (L) => { try { localStorage.setItem(chaveAnt(), JSON.stringify(L.slice(0, 10))); } catch (e) {} };
+  function arquivarChat(msgs) {
+    const m = (msgs || []).filter((x) => x && !x.erro && !x.aviso && x.texto && !x.retomada).map((x) => ({ papel: x.papel === "user" ? "user" : "assistant", texto: String(x.texto).slice(0, 1500) }));
+    const p = m.find((x) => x.papel === "user"); if (!p) return;
+    gravarAnteriores([{ id: Date.now().toString(36), em: Date.now(), titulo: p.texto.slice(0, 80), msgs: m.slice(-40) }].concat(chatsAnteriores()));
+  }
+  function lerChat() {
+    try {
+      const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null");
+      if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) {
+        if (!chatVencido(o)) return o;
+        arquivarChat(o.msgs);
+        est.chatEncerrado = true; sessionStorage.removeItem(CHAT_CHAVE);
+        return { dia: o.dia, msgs: [], restantes: o.restantes, modo: null };
+      }
+    } catch (e) {}
+    return { dia: new Date().toDateString(), msgs: [], restantes: null, modo: null };
+  }
+  function guardarChat(c) { try { sessionStorage.setItem(CHAT_CHAVE, JSON.stringify({ dia: c.dia, msgs: c.msgs.slice(-40), restantes: c.restantes, modo: c.modo || null, ultimo: c.ultimo || Date.now(), avisado: !!c.avisado })); } catch (e) {} }
+  const tocar = (c) => { c.ultimo = Date.now(); c.avisado = false; };
+  function avisarEncerramento() {
+    if (!CONF.tempos.notificarEncerramento || est.previa) return;
+    notificar("Atendimento encerrado", CONF.tempos.textoNotificacao, "chat-inativo");
+  }
+  // Chamado pelo relógio de 15 s do app.
+  function verChatParado() {
+    if (!est.token) return;
+    if (chatAberto) return chatAberto.conferir();
+    let o = null; try { o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); } catch (e) {}
+    if (!chatVencido(o)) return;
+    arquivarChat(o.msgs);
+    try { sessionStorage.removeItem(CHAT_CHAVE); } catch (e) {}
+    est.chatEncerrado = true; est.voltarChat = null;
+    avisarEncerramento();
+  }
+  const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
+  function htmlAcao(a, i, j) {
+    const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
+    if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
+    if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
+    if (a.tipo === "antecipar") return b("Antecipar ou quitar");
+    if (a.tipo === "extrato") return b("📄 Baixar extrato", "");
+    if (a.tipo === "canais") return b("📞 Canais de atendimento");
+    if (a.tipo === "informe") return b("📑 Informe de rendimentos");
+    if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.simulado) return `<div class="ok">🧪 Simulação: num atendimento de verdade, isto iria para a central com o resumo${a.complemento ? " e o complemento" : ""}. Veja nos bastidores do Integra.</div>`;
+    if (a.tipo === "financiamento_time") return a.feito
+      ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
+      : b("💬 Falar com nosso time", "");
+    // 11/12/2026: resumo para o atendente e o botão de enviar (o campo de complemento saiu: poluía a conversa).
+    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. A resposta chega em Meus pedidos e no seu e-mail.</div>`
+      : `<div class="ch-at"><small>${esc(a.assunto)} · resumo para o atendente</small><p>${esc(a.mensagem)}</p>
+        ${b("Enviar para um atendente", "")}</div>`;
+    return "";
+  }
+  const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+  // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
+  let assuntosChat = null;
+  const htmlSug = () => SUGESTOES.filter((t) => t !== SUG_FIN || temLoteAberto()).concat((assuntosChat || []).map((a) => (a.icone ? a.icone + " " : "") + a.titulo).filter((t) => SUGESTOES.indexOf(t) < 0))
+    .map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("")
+    + (chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "");
+  function painelChat() {
+    const C = lerChat();
+    const encerrado = est.chatEncerrado && !C.msgs.length; est.chatEncerrado = false;
+    let ocupado = false;
+    const btOuvir = (m, i) => CONF.voz.respostaEmAudio && temFala() && !m.erro && m.texto ? `<button type="button" class="ch-ouvir${falandoIdx === i ? " on" : ""}" data-chouvir="${i}">${falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"}</button>` : "";
+    const htmlMsgs = () => C.msgs.length ? C.msgs.map((m, i) => m.papel === "user"
+      ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
+      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}</div>`
+        + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
+      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
+    painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
+      <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
+      <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
+      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="${Reconhecimento ? "Escreva ou fale 🎤" : "Escreva a sua dúvida"}"></textarea>${Reconhecimento ? `<button type="button" class="btn sec ch-mic" id="ch-mic" aria-label="Falar">🎤</button>` : ""}<button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
+      <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
+      document.getElementById("painel").classList.add("chat");
+      if (CONF.assistente.avatar) { const cab = document.querySelector("#painel .painel-cab b"); if (cab) cab.insertAdjacentHTML("afterbegin", `<img class="ch-avatar" src="${esc(CONF.assistente.avatar)}" alt="">`); }
+      const lista = raiz.querySelector("#ch-lista"), txt = raiz.querySelector("#ch-txt");
+      const rest = () => { raiz.querySelector("#ch-rest").textContent = C.restantes != null && C.restantes <= 5 ? ` Restam ${C.restantes} mensagens hoje.` : ""; };
+      const rolar = () => { lista.scrollTop = lista.scrollHeight; };
+      const fim = raiz.querySelector("#ch-fim");
+      // 10/12/2026: "Finalizar atendimento" agradece, limpa a conversa (o limite do dia continua) e fecha o chat.
+      raiz.querySelector("#ch-fim-bt").onclick = () => {
+        if (ocupado) return;
+        ocupado = true; est.voltarChat = null;
+        // Uma avaliação só, do atendimento inteiro (antes era em cada resposta). Vai para a Base de conhecimento.
+        let ultIa = -1; C.msgs.forEach((m, k) => { if (m.papel !== "user" && m.ref && !m.erro) ultIa = k; });
+        const ia = ultIa >= 0 ? C.msgs[ultIa] : null;
+        const perg = ia ? C.msgs.slice(0, ultIa).reverse().find((x) => x.papel === "user") : null;
+        lista.innerHTML += `<div class="ch-msg ia">Atendimento finalizado. Obrigado por falar com a Moura Leite${primeiro(est.nome) ? ", " + esc(primeiro(est.nome)) : ""}! Se precisar, é só tocar no balão de novo. 💚</div>`
+          + (ia ? `<div class="ch-fav" id="ch-fav"><span>Como foi o atendimento?</span><span class="ch-ests">${[1, 2, 3, 4, 5].map((k) => `<button type="button" class="ch-est" data-chfav="${k}" aria-label="${k} estrela${k > 1 ? "s" : ""}">☆</button>`).join("")}</span></div>` : "");
+        fim.hidden = true; raiz.querySelector("#ch-form").hidden = true; rolar();
+        arquivarChat(C.msgs);
+        C.msgs = []; C.modo = null; C.avisado = false; guardarChat(C); pararFala(); chatAberto = null;
+        const fechar = (ms) => setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, ms);
+        if (!ia) return fechar(2500);
+        let mexeu = false;
+        setTimeout(() => { if (!mexeu) fechar(0); }, 8000);
+        const fav = lista.querySelector("#ch-fav");
+        const mandar = (nota, comentario) => {
+          fav.innerHTML = `<span class="ok">${nota >= 4 ? "Obrigado pela avaliação! 💚" : "Obrigado! Vamos usar a sua opinião para melhorar. 💚"}</span>`;
+          api("chat-avaliar", { ref: ia.ref, nota, comentario: comentario || "", pergunta: perg ? perg.texto : "", resposta: ia.texto, ferramentas: ia.ferramentas || [] }).catch(() => {});
+          fechar(1800);
+        };
+        fav.querySelectorAll("[data-chfav]").forEach((b) => { b.onclick = () => {
+          mexeu = true; const k = Number(b.getAttribute("data-chfav"));
+          fav.querySelectorAll("[data-chfav]").forEach((x) => { const on = Number(x.getAttribute("data-chfav")) <= k; x.classList.toggle("on", on); x.textContent = on ? "★" : "☆"; });
+          if (k >= 4) return mandar(k, "");
+          if (!fav.querySelector("textarea")) {
+            fav.insertAdjacentHTML("beforeend", `<div class="ch-av-falta"><textarea rows="2" maxlength="1000" placeholder="O que faltou? (opcional)"></textarea><button type="button" class="btn">Enviar</button></div>`);
+            fav.querySelector(".ch-av-falta .btn").onclick = () => mandar(k, fav.querySelector("textarea").value.trim());
+            fav.querySelector("textarea").focus(); rolar();
+          }
+        }; });
+      };
+      // 11/12/2026: chat parado com o painel aberto: aviso antes e encerramento (o relógio é o do app, a cada 15 s).
+      const micLigado = () => !!raiz.querySelector(".ch-mic.on, [data-chcmic].on");
+      chatAberto = { conferir() {
+        if (!lista.isConnected) { chatAberto = null; return verChatParado(); }
+        if (!C.msgs.length || ocupado || falandoIdx !== null || micLigado()) return;
+        if (!C.ultimo) { tocar(C); guardarChat(C); return; }
+        const parado = Date.now() - C.ultimo, aviso = CONF.tempos.avisoAntesMin * 60000;
+        if (parado >= inativoMs()) {
+          pararFala(); est.voltarChat = null;
+          arquivarChat(C.msgs);
+          C.msgs = []; C.modo = null; C.avisado = false; guardarChat(C);
+          lista.innerHTML = `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>`;
+          if (fim) fim.hidden = true;
+          const sg = raiz.querySelector("#ch-sug"); if (sg) { sg.innerHTML = htmlSug(); ligarSug(); }
+          rolar(); avisarEncerramento();
+          return;
+        }
+        if (aviso > 0 && !C.avisado && parado >= inativoMs() - aviso) {
+          const min = CONF.tempos.avisoAntesMin;
+          C.msgs.push({ papel: "assistant", texto: "Ainda está por aí? 😊 Se não houver resposta, encerro este atendimento em " + min + (min === 1 ? " minuto." : " minutos."), acoes: [], aviso: true });
+          C.avisado = true; guardarChat(C); redesenhar();
+        }
+      } };
+      let digitandoAgora = false;
+      const redesenhar = (digitando) => { digitandoAgora = !!digitando; if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
+      // Botão Ouvir/Parar acompanha a fala sem rolar a conversa.
+      aoMudarFala = () => { if (!lista.isConnected) return; lista.querySelectorAll("[data-chouvir]").forEach((b) => { const i = Number(b.getAttribute("data-chouvir")); b.classList.toggle("on", falandoIdx === i); b.textContent = falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"; }); };
+      const ligarAcoes = () => { ligarSenhaBoleto(lista);
+        lista.querySelectorAll("[data-chouvir]").forEach((b) => { b.onclick = () => { const i = Number(b.getAttribute("data-chouvir")); if (falandoIdx === i) return pararFala(); destravarAudio(); const m = C.msgs[i]; if (m) falar(m.texto, i); }; });
+        lista.querySelectorAll("[data-sugia]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sugia")); });
+        lista.querySelectorAll("[data-chcompl]").forEach((ta) => {
+          const [i, j] = ta.getAttribute("data-chcompl").split("|").map(Number);
+          const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
+          ta.oninput = () => { a.complemento = ta.value; tocar(C); guardarChat(C); };
+        });
+        lista.querySelectorAll("[data-chcmic]").forEach((bt) => {
+          const [i, j] = bt.getAttribute("data-chcmic").split("|").map(Number);
+          const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
+          const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`);
+          bt.onclick = () => {
+            tocar(C);
+            if (bt._rec) { try { bt._rec.stop(); } catch (e) {} return; }
+            pararFala();
+            const base = ta.value.trim(); let final = "";
+            const rec = new Reconhecimento(); bt._rec = rec;
+            rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true;
+            rec.onresult = (ev) => {
+              let parcial = "";
+              for (let k = ev.resultIndex; k < ev.results.length; k++) { const r = ev.results[k]; if (r.isFinal) final += r[0].transcript + " "; else parcial += r[0].transcript; }
+              ta.value = (base ? base + " " : "") + (final + parcial).trim();
+            };
+            rec.onerror = (ev) => { if (ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) alert("Para falar, permita o uso do microfone para este app nas configurações do celular."); };
+            rec.onend = () => {
+              if (bt._relogio) bt._relogio(); bt._relogio = null;
+              bt._rec = null; bt.classList.remove("on"); bt.textContent = "🎤";
+              a.complemento = ta.value.trim(); if (final.trim()) a.complementoVoz = true; guardarChat(C);
+            };
+            try { rec.start(); bt.classList.add("on"); bt._relogio = limitarFala(rec, bt); } catch (e) { bt._rec = null; alert("Não foi possível usar o microfone agora. Escreva o complemento."); }
+          };
+        }); lista.querySelectorAll("[data-chac]").forEach((b) => {
+        const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
+        const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
+        b.onclick = async () => {
+          tocar(C); guardarChat(C);
+          const depois = (txt) => { if (C.msgs.some((m, k) => k > i && m.papel === "user")) return; C.msgs.push({ papel: "assistant", texto: txt, acoes: [] }); guardarChat(C); redesenhar(); };
+          if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números. Precisa de mais alguma coisa?"); }
+          if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato? Precisa de mais alguma coisa?"); }
+          if (est.sim && (a.tipo === "financiamento_time" || a.tipo === "atendimento")) {
+            if (a.feito) return;
+            const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`); if (ta) a.complemento = ta.value.trim();
+            a.feito = true; a.simulado = true; guardarChat(C); redesenhar();
+            avisarIntegra({ tipo: "integra-sim-atendimento", cartao: a.tipo, assunto: a.assunto || ASSUNTO_FIN, mensagem: a.mensagem || "", complemento: a.complemento || "", complementoVoz: !!a.complementoVoz });
+            return;
+          }
+          if (a.tipo === "financiamento_time") {
+            if (a.feito) return;
+            const L = ((est.dados && est.dados.contratos) || []).filter((x) => !x.erro);
+            const c = (a.titulo && L.find((x) => String(x.titulo) === String(a.titulo))) || L.find((x) => !ehQuitado(x)) || L[0];
+            if (!c) return;
+            const w = window.open("", "_blank"); // abre já no toque (o celular bloqueia janela aberta depois do await)
+            b.disabled = true; b.textContent = "Enviando para o nosso time…";
+            try {
+              const o = await api("atendimento", { assunto: ASSUNTO_FIN, mensagem: a.mensagem || "Cliente quer financiar a construção da casa própria.", titulo: c.titulo, financiamento: a.dados || {} });
+              a.feito = true; a.protocolo = o.protocolo || ""; est.pedidos = null; C.modo = null;
+              const url = await linkFinanciamento(c, a.protocolo);
+              a.wa = url; guardarChat(C);
+              if (w) w.location.href = url; else location.href = url;
+              redesenhar();
+              return depois("Prontinho! 🎉 Enviei o resumo da nossa conversa para o nosso time" + (a.protocolo ? " (protocolo " + a.protocolo + ")" : "") + " e abri o WhatsApp da central com a sua mensagem pronta, é só enviar. Vamos juntos nessa! 💚");
+            } catch (e) {
+              if (w) w.close();
+              b.disabled = false; b.textContent = "💬 Falar com nosso time"; alert(e.message);
+            }
+            return;
+          }
+          if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
+          if (a.tipo === "cessao") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "cessao"; return painelCessao(c); }
+          if (a.tipo === "vencimento") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "vencimento"; return painelVencimento(c); }
+          if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
+          if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
+          if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
+          if (a.tipo === "canais") return painelCanais();
+          if (a.tipo === "informe") return painelInforme();
+          if (a.tipo === "atendimento") {
+            const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`);
+            if (ta) a.complemento = ta.value.trim();
+            b.disabled = true; b.textContent = "Enviando…";
+            try {
+              const o = await api("atendimento", { assunto: a.assunto, mensagem: a.mensagem, titulo: a.titulo || "", complemento: a.complemento || "", complementoVoz: !!a.complementoVoz });
+              a.feito = true; a.protocolo = o.protocolo || ""; est.pedidos = null; guardarChat(C); redesenhar();
+            } catch (e) { b.disabled = false; b.textContent = "Enviar para um atendente"; alert(e.message); }
+          }
+        };
+      }); };
+      const enviar = async (t, opc) => {
+        const porVoz = !!(opc && opc.voz);
+        t = String(t || "").trim(); if (!t || ocupado) return;
+        pararFala();
+        ocupado = true; raiz.querySelector("#ch-sug").innerHTML = ""; txt.value = ""; txt.style.height = "";
+        if (t === SUG_RENEG) {
+          const atr = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && (c.vencidas || []).length);
+          C.msgs.push({ papel: "user", texto: "Quero renegociar a minha dívida" }, atr.length
+            ? { papel: "assistant", texto: "Vou olhar as condições do seu contrato e mostrar as propostas que estão liberadas para você. Você escolhe a entrada e as parcelas, e a nossa equipe de cobrança confirma.", acoes: atr.map((c) => ({ tipo: "reneg", titulo: c.titulo, lote: atr.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
+            : { papel: "assistant", texto: "Boa notícia: você não tem parcelas em atraso, então não há dívida para renegociar. 🎉 Posso ajudar em mais alguma coisa?", acoes: [], sugestoes: ["2ª via do boleto", "Quanto falta para quitar?", "Não, obrigado"] });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
+        if (t === SUG_CESSAO) {
+          const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+          C.msgs.push({ papel: "user", texto: "Quero transferir a titularidade do meu lote" }, L.length
+            ? { papel: "assistant", texto: "Claro! 🔁 A transferência de titularidade é feita por cessão de direitos. Para pedir, o contrato precisa estar em dia, inclusive com a parcela deste mês. Pelo botão abaixo você envia os dados e os documentos do novo titular para a análise de crédito: CNH (ou RG e CPF), comprovante de endereço e certidão de casamento ou de nascimento.", acoes: L.map((c) => ({ tipo: "cessao", titulo: c.titulo, lote: L.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
+            : { papel: "assistant", texto: "Não encontrei contrato para transferir. 😊 Posso ajudar em mais alguma coisa?", acoes: [] });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
+        if (t === SUG_VENC) {
+          const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c));
+          C.msgs.push({ papel: "user", texto: "Quero trocar a data de vencimento" }, L.length
+            ? { papel: "assistant", texto: "Claro! 📅 Você pode escolher o dia 10, 15 ou 20. A troca vale a partir da parcela do mês que vem (a deste mês não muda) e o contrato precisa estar em dia. Depois é só assinar o documento pelo celular.", acoes: L.map((c) => ({ tipo: "vencimento", titulo: c.titulo, lote: L.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
+            : { papel: "assistant", texto: "Não encontrei contrato em aberto para trocar o vencimento. 😊 Posso ajudar em mais alguma coisa?", acoes: [] });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
+        if (t === SUG_REAJ) t = "Tenho uma dúvida sobre o reajuste da minha parcela. Como funciona?";
+        if (t === SUG_FIN) { msgsSonho(C); guardarChat(C); ocupado = false; redesenhar(); return; }
+        const hist = C.msgs.filter((m) => !m.erro && !m.aviso).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
+        C.msgs.push(Object.assign({ papel: "user", texto: t }, porVoz ? { voz: true } : {})); tocar(C); redesenhar(true);
+        const t0 = Date.now();
+        try {
+          const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}, porVoz ? { voz: true } : {}));
+          C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], sugestoes: Array.isArray(o.sugestoes) ? o.sugestoes.slice(0, 4) : [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
+          if (o.restantes != null) C.restantes = o.restantes;
+          avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, resposta: o.resposta || "", ferramentas: o.ferramentas || [], sugestoes: o.sugestoes || [], acoes: (o.acoes || []).map((a) => a.tipo), restantes: o.restantes, ms: Date.now() - t0 });
+        } catch (e) {
+          C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] });
+          avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, erro: e.message || "Erro", ms: Date.now() - t0 });
+        }
+        tocar(C); guardarChat(C); ocupado = false; redesenhar();
+        // Perguntou falando: a resposta sai em voz alta.
+        const ult = C.msgs.length - 1;
+        if (porVoz && CONF.voz.respostaEmAudio && C.msgs[ult] && !C.msgs[ult].erro) falar(C.msgs[ult].texto, ult);
+        if (!porVoz) txt.focus();
+      };
+      raiz.querySelector("#ch-form").onsubmit = (e) => { e.preventDefault(); enviar(txt.value); };
+      // Microfone: toca para falar, toca de novo para parar. O texto aparece enquanto fala e vai sozinho no fim.
+      const mic = raiz.querySelector("#ch-mic");
+      if (mic && Reconhecimento) {
+        let rec = null, final = "", parcial = "";
+        let relogio = null;
+        const fimMic = () => { if (relogio) relogio(); relogio = null; rec = null; mic.classList.remove("on"); mic.textContent = "🎤"; txt.placeholder = "Escreva ou fale 🎤"; };
+        mic.onclick = () => {
+          tocar(C);
+          if (rec) { try { rec.stop(); } catch (e) {} return; }
+          if (ocupado) return;
+          pararFala(); destravarFala();
+          final = ""; parcial = ""; txt.value = "";
+          rec = new Reconhecimento();
+          rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+          rec.onresult = (ev) => {
+            parcial = "";
+            for (let k = ev.resultIndex; k < ev.results.length; k++) {
+              const r = ev.results[k];
+              if (r.isFinal) final += r[0].transcript + " "; else parcial += r[0].transcript;
+            }
+            txt.value = (final + parcial).trim(); txt.oninput();
+          };
+          rec.onerror = (ev) => {
+            const e = ev && ev.error;
+            if (e === "not-allowed" || e === "service-not-allowed") alert("Para falar com o assistente, permita o uso do microfone para este app nas configurações do celular.");
+            else if (e === "network") alert("O reconhecimento de voz precisa de internet. Tente de novo ou escreva a sua dúvida.");
+          };
+          rec.onend = () => {
+            const dito = (final || parcial || txt.value).trim();
+            fimMic();
+            if (dito) enviar(dito, { voz: true });
+          };
+          try { rec.start(); mic.classList.add("on"); relogio = limitarFala(rec, mic); txt.placeholder = "Ouvindo… toque em ⏹ para enviar (até " + (CONF.voz.maxAudioSeg % 60 ? CONF.voz.maxAudioSeg + " segundos" : CONF.voz.maxAudioSeg / 60 + (CONF.voz.maxAudioSeg === 60 ? " minuto" : " minutos")) + ")"; }
+          catch (e) { fimMic(); alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); }
+        };
+      }
+      txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
+      txt.oninput = () => { if (C.msgs.length) { tocar(C); guardarChat(C); } txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
+      const dataHoraCurta = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const telaAnteriores = () => {
+        const L = chatsAnteriores();
+        if (!L.length) { lista.innerHTML = htmlMsgs(); ligarAcoes(); const sg = raiz.querySelector("#ch-sug"); if (sg) { sg.innerHTML = htmlSug(); ligarSug(); } return; }
+        raiz.querySelector("#ch-sug").innerHTML = "";
+        lista.innerHTML = `<div class="ch-ant"><div class="ch-ant-tit"><b>🕘 Conversas anteriores</b><button type="button" class="ch-ant-volta" data-chantvolta>‹ Voltar</button></div>
+          ${L.map((x) => `<button type="button" class="ch-ant-item" data-chantver="${esc(x.id)}"><small>${esc(dataHoraCurta(x.em))}</small><b>${esc(x.titulo)}</b><span>${x.msgs.length} mensagens</span></button>`).join("")}</div>`;
+        lista.scrollTop = 0;
+        lista.querySelector("[data-chantvolta]").onclick = () => { lista.innerHTML = htmlMsgs(); ligarAcoes(); raiz.querySelector("#ch-sug").innerHTML = htmlSug(); ligarSug(); };
+        lista.querySelectorAll("[data-chantver]").forEach((b) => { b.onclick = () => verAnterior(b.getAttribute("data-chantver")); });
+      };
+      const verAnterior = (id) => {
+        const x = chatsAnteriores().find((c) => c.id === id); if (!x) return telaAnteriores();
+        lista.innerHTML = `<div class="ch-ant-tit"><b>${esc(dataHoraCurta(x.em))}</b><button type="button" class="ch-ant-volta" data-chantlista>‹ Conversas</button></div>`
+          + x.msgs.map((m) => m.papel === "user" ? `<div class="ch-msg eu">${esc(m.texto)}</div>` : `<div class="ch-msg ia">${textoIa(m.texto)}</div>`).join("")
+          + `<div class="ch-ant-acoes"><button type="button" class="btn" data-chantcont>Continuar esta conversa</button><button type="button" class="btn sec" data-chantdel>Apagar</button></div>`;
+        lista.scrollTop = lista.scrollHeight;
+        lista.querySelector("[data-chantlista]").onclick = telaAnteriores;
+        lista.querySelector("[data-chantdel]").onclick = () => { if (!confirm("Apagar esta conversa deste celular?")) return; gravarAnteriores(chatsAnteriores().filter((c) => c.id !== id)); telaAnteriores(); };
+        lista.querySelector("[data-chantcont]").onclick = () => {
+          // As mensagens voltam para o chat e seguem no histórico da próxima pergunta; sai da lista (volta a ela ao encerrar).
+          gravarAnteriores(chatsAnteriores().filter((c) => c.id !== id));
+          C.msgs = x.msgs.map((m) => ({ papel: m.papel, texto: m.texto, acoes: [] }));
+          C.msgs.push({ papel: "assistant", texto: "Retomando a nossa conversa de " + dataHoraCurta(x.em) + ". 😊 Como posso continuar ajudando?", acoes: [], retomada: true });
+          tocar(C); guardarChat(C); redesenhar(); txt.focus();
+        };
+      };
+      const ligarSug = () => {
+        raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
+        raiz.querySelectorAll("[data-chant]").forEach((b) => { b.onclick = telaAnteriores; });
+      };
+      ligarSug();
+      if (assuntosChat === null) {
+        assuntosChat = [];
+        api("chat-assuntos").then((o) => {
+          assuntosChat = Array.isArray(o.assuntos) ? o.assuntos : [];
+          const sug = raiz.querySelector("#ch-sug");
+          if (sug && !C.msgs.length && assuntosChat.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
+        }).catch(() => { assuntosChat = null; });
+      }
+      ligarAcoes(); rest(); rolar();
+    });
+  }
 
   const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
   function painelAtendimento() {
@@ -502,7 +1586,7 @@
       return `<div class="an-card">
           <small>Você paga hoje</small>
           <div class="an-total">${brl(k.total)}</div>
-          ${k.desc > 0.009 ? `<div class="an-eco">🎉 Você economiza <b>${brl(k.desc)}</b> (${pct(k.desc, k.orig)})</div>` : `<div class="an-eco sem">Essas parcelas ainda não têm desconto.</div>`}
+          ${k.desc > 0.009 ? `<div class="an-eco">🎉 Você economiza <b>${brl(k.desc)}</b> (${pct(k.desc, k.orig)})</div>` : (c.semJuros === true ? `<div class="an-eco sem">Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista.</div>` : `<div class="an-eco sem">Essas parcelas ainda não têm desconto.</div>`)}
           <div class="an-detalhe">${s1(k.e.length, "parcela", "parcelas")} de ${data(k.e[0].venc)}${k.e.length > 1 ? " a " + data(k.e[k.e.length - 1].venc) : ""}<br>
             sem desconto seria <s>${brl(k.orig + q.totalVencidas)}</s>${vencidas.length ? ` · inclui ${brl(q.totalVencidas)} em atraso` : ""}</div>
         </div>
@@ -513,11 +1597,11 @@
         <div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`;
     };
     const htmlEscolher = () => {
-      return `<p class="an-intro">Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza.</p>
+      return `<p class="an-intro">${c.semJuros === true ? "Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista, então antecipar não muda o valor. Se quiser adiantar parcelas, escolha abaixo." : "Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza."}</p>
         ${vencidas.length ? `<div class="an-alerta">⚠️ ${s1(vencidas.length, "parcela em atraso entra", "parcelas em atraso entram")} junto: <b>${brl(q.totalVencidas)}</b> com multa e juros.</div>` : ""}
         <div class="an-passo">1. Quais parcelas?</div>
         <div class="an-ops">
-          ${opcao("ult", "Últimas", "mais desconto")}
+          ${opcao("ult", "Últimas", c.semJuros === true ? "do fim do contrato" : "mais desconto")}
           ${opcao("prox", "Próximas", "alivia os próximos meses")}
           ${opcao("todas", "Todas", "quita o contrato")}
         </div>
@@ -597,48 +1681,214 @@
     render();
   }
 
-  // Simulação de acordo: atraso + multa 2% + juros 1% a.m. (estimado); entrada mínima 30%; saldo em até 12x
-  // com juros de 0,9489% a.m. (tabela Price), mesma taxa do simulador do Integra quando o contrato não tem juros.
-  const TAXA = 0.009489;
-  function painelReneg(c) {
-    const total = Math.round((c.totalVencido + c.totalEncargos) * 100) / 100;
-    const st = { ent: 30, n: 6 };
-    const calc = () => {
-      const entrada = Math.round(total * st.ent / 100 * 100) / 100;
-      const saldo = Math.max(0, total - entrada);
-      const n = st.ent >= 100 ? 0 : st.n;
-      const pmt = n ? saldo * TAXA / (1 - Math.pow(1 + TAXA, -n)) : 0;
-      return { entrada, saldo, n, pmt: Math.round(pmt * 100) / 100, total };
-    };
-    const html = () => {
-      const r = calc();
-      return `<div class="resumo"><div><span>Parcelas em atraso (${c.vencidas.length})</span><b>${brl(c.totalVencido)}</b></div>
-          <div><span>Multa e juros (estimado)</span><b>${brl(c.totalEncargos)}</b></div>
-          <div class="tot"><span>Total em atraso</span><span>${brl(total)}</span></div></div>
-        <div class="campo"><label><span>Entrada</span><b>${st.ent}% · ${brl(r.entrada)}</b></label><input type="range" id="rn-ent" min="30" max="100" step="5" value="${st.ent}"></div>
-        ${st.ent < 100 ? `<div class="campo"><label><span>Saldo em</span><b>${st.n}x de ${brl(r.pmt)}</b></label><div class="chips">${[2, 3, 4, 6, 8, 10, 12].map((n) => `<button type="button" data-n="${n}" class="${n === st.n ? "on" : ""}">${n}x</button>`).join("")}</div></div>` : ""}
-        <div class="resumo"><div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.entrada)}</b></div>${r.n ? `<div><span>${r.n} parcelas mensais</span><b>${brl(r.pmt)}</b></div>` : ""}</div>
-        <p class="nota">Simulação estimada. A proposta final (valores, prazo e eventual desconto) é feita pela equipe de cobrança, conforme as regras do seu contrato.</p>
-        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></div>
-        <button type="button" class="btn lg" id="rn-pedir">Enviar pedido de renegociação</button><div id="rn-res"></div>`;
-    };
+  /* 10/12/2026: renegociação com as regras do Integra (servidor: reneg-propostas). O cliente vê só as modalidades
+     liberadas para o contrato dele, simula o sinal e as parcelas e manda o pedido; a cobrança confirma. */
+  const RENEG_NOMES = {
+    somar: ["Somar às próximas parcelas", "Depois do sinal, o saldo vira algumas parcelas, cada uma somada a uma das próximas que vão vencer. As outras parcelas continuam iguais."],
+    diluir: ["Diluir nas parcelas que faltam", "Depois do sinal, o saldo é repartido entre todas as parcelas que ainda vão vencer. Cada uma fica um pouco maior."],
+    deslocar: ["Acordo separado", "Depois do sinal, o saldo vira um acordo com parcelas próprias, e as parcelas do contrato passam para depois dele."],
+    cartao: ["Cartão de crédito", "O valor em atraso no cartão, em até 12 vezes, sem entrada. A central manda o link de pagamento."]
+  };
+  const pmtR = (v, t, n) => { n = Math.max(0, Math.round(n || 0)); if (!(v > 0) || n < 1) return 0; if (!(t > 0) || n === 1) return v / n; const f = Math.pow(1 + t, n); return v * (t * f) / (f - 1); };
+  const r2c = (v) => Math.round(v * 100) / 100;
+  // 10/12/2026: transferência de titularidade (cessão de direitos). Documentos do novo titular para a análise de crédito:
+  // CNH (ou RG + CPF), comprovante de endereço e certidão. Foto reduzida no celular antes de enviar.
+  function reduzirArquivo(file) {
+    return new Promise((ok, falha) => {
+      const rd = new FileReader();
+      rd.onerror = () => falha(new Error("Não consegui ler o arquivo."));
+      if (!/^image\/(jpe?g|png|webp|heic|heif)/i.test(file.type)) {
+        if (file.type !== "application/pdf") return falha(new Error("Envie uma foto ou um PDF."));
+        if (file.size > 3.4 * 1024 * 1024) return falha(new Error("PDF grande demais (máximo 3,4 MB). Tire uma foto do documento."));
+        rd.onload = () => ok(String(rd.result)); return rd.readAsDataURL(file);
+      }
+      rd.onload = () => {
+        const img = new Image();
+        img.onerror = () => falha(new Error("Não consegui abrir a foto. Tente outra."));
+        img.onload = () => {
+          const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+          const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+          cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+          ok(cv.toDataURL("image/jpeg", 0.8));
+        };
+        img.src = String(rd.result);
+      };
+      rd.readAsDataURL(file);
+    });
+  }
+  async function painelCessao(c) {
+    painel("Transferir titularidade", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as condições do seu contrato…</p>`);
+    let R;
+    try { R = await api("cessao-opcoes", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
+    const txTaxa = R.taxa ? `Há uma taxa de cessão de <b>${brl(R.taxa.valor).replace(/,00$/, "")}</b> (valor de ${esc(R.taxa.ano)}), cobrada pela equipe depois da análise.` : "Há uma taxa de cessão, que a equipe informa depois da análise.";
+    if (!R.pode) {
+      return corpoPainel(`<div class="${R.andamento ? "ok" : "erro"}">${esc(R.motivo)}</div>
+        ${R.andamento ? "" : `<div class="lista-acoes"><button type="button" class="acao-linha" id="cs-bol"><span class="al-ic">📄</span><span class="al-tx"><b>${R.atraso ? "Gerar boleto das vencidas" : "Ver o boleto deste mês"}</b></span><span class="al-seta">›</span></button></div>`}`, (raiz) => {
+        const b1 = raiz.querySelector("#cs-bol"); if (b1) b1.onclick = () => painelBoletos(c);
+      });
+    }
+    const st = { doc: "cnh", ec: "", feitos: {}, dados: { nome: "", cpf: "", email: "", celular: "" } };
+    const item = (tipo, nome, dica) => `<div class="cs-doc${st.feitos[tipo] ? " ok" : ""}" data-doc="${tipo}"><span>${st.feitos[tipo] ? "✅" : "📎"}</span><span class="cs-tx"><b>${nome}</b><small>${st.feitos[tipo] ? "Enviado · toque para trocar" : dica}</small></span>
+      <label class="btn sec cs-bt">${st.feitos[tipo] ? "Trocar" : "Enviar"}<input type="file" accept="image/*,application/pdf" data-up="${tipo}" hidden></label></div>`;
+    const html = () => `<p class="sub">A transferência de titularidade é feita por <b>cessão de direitos</b>: o lote passa para outra pessoa, que vira o novo titular do contrato. A equipe faz a análise de crédito do novo titular. ${txTaxa}</p>
+      <div class="grupo">Dados do novo titular</div>
+      <div class="campo"><label for="cs-nome">Nome completo</label><input id="cs-nome" autocomplete="off" value="${esc(st.dados.nome)}"></div>
+      <div class="campo"><label for="cs-cpf">CPF</label><input id="cs-cpf" inputmode="numeric" maxlength="14" value="${esc(st.dados.cpf)}"></div>
+      <div class="campo"><label for="cs-email">E-mail</label><input id="cs-email" type="email" autocomplete="off" value="${esc(st.dados.email)}"></div>
+      <div class="campo"><label for="cs-cel">Celular com DDD</label><input id="cs-cel" inputmode="tel" maxlength="15" value="${esc(st.dados.celular)}"></div>
+      <div class="campo"><label>Estado civil</label><div class="chips">${[["solteiro", "Solteiro(a)"], ["casado", "Casado(a)"], ["uniao_estavel", "União estável"], ["divorciado", "Divorciado(a)"], ["viuvo", "Viúvo(a)"]].map(([k, t]) => `<button type="button" data-ec="${k}" class="${st.ec === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      <div class="grupo">Documentos do novo titular</div>
+      <div class="chips" style="margin-bottom:8px"><button type="button" data-dc="cnh" class="${st.doc === "cnh" ? "on" : ""}">Tenho a CNH</button><button type="button" data-dc="rgcpf" class="${st.doc === "rgcpf" ? "on" : ""}">RG e CPF</button></div>
+      ${st.doc === "cnh" ? item("cnh", "CNH", "Foto da CNH aberta (frente e verso) ou o PDF da CNH digital") : item("rg", "RG", "Foto do RG (frente e verso)") + item("cpf", "CPF", "Foto do CPF")}
+      ${item("endereco", "Comprovante de endereço", "Conta de luz, água ou telefone recente")}
+      ${item("certidao", st.ec === "casado" ? "Certidão de casamento" : st.ec ? "Certidão de nascimento" : "Certidão de casamento ou nascimento", st.ec === "casado" ? "Foto ou PDF da certidão de casamento" : "Foto ou PDF da certidão")}
+      <button type="button" class="btn lg" id="cs-env">Enviar para análise</button><div id="cs-res"></div>
+      <p class="sub" style="font-size:.8rem">Seus documentos ficam guardados com segurança e são usados só para a análise da transferência.</p>`;
+    const guardar = (raiz) => { const v = (id) => (raiz.querySelector(id) || {}).value || ""; st.dados = { nome: v("#cs-nome"), cpf: v("#cs-cpf"), email: v("#cs-email"), celular: v("#cs-cel") }; };
     const ligar = (raiz) => {
-      const ent = raiz.querySelector("#rn-ent");
-      ent.oninput = () => { st.ent = Number(ent.value); const msg = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = msg; };
-      raiz.querySelectorAll("[data-n]").forEach((b) => { b.onclick = () => { st.n = Number(b.getAttribute("data-n")); const msg = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = msg; }; });
-      raiz.querySelector("#rn-pedir").onclick = async (ev) => {
-        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Enviando…";
-        const r = calc();
+      raiz.querySelectorAll("[data-ec]").forEach((b) => { b.onclick = () => { guardar(raiz); st.ec = b.getAttribute("data-ec"); corpoPainel(html(), ligar); }; });
+      raiz.querySelectorAll("[data-dc]").forEach((b) => { b.onclick = () => { guardar(raiz); st.doc = b.getAttribute("data-dc"); corpoPainel(html(), ligar); }; });
+      raiz.querySelectorAll("[data-up]").forEach((inp) => {
+        inp.onchange = async () => {
+          const f = inp.files && inp.files[0]; if (!f) return;
+          const tipo = inp.getAttribute("data-up"), box = inp.closest(".cs-doc"), sm = box.querySelector("small");
+          sm.textContent = "Enviando…";
+          try {
+            const b64 = await reduzirArquivo(f);
+            await api("cessao-arquivo", { rascunho: R.rascunho, tipo, nome: f.name, base64: b64 });
+            st.feitos[tipo] = true; guardar(raiz); corpoPainel(html(), ligar);
+          } catch (e) { sm.textContent = e.message || "Não foi possível enviar."; sm.style.color = "#b91c1c"; }
+        };
+      });
+      raiz.querySelector("#cs-env").onclick = async (ev) => {
+        guardar(raiz);
+        const bt = ev.currentTarget, res = raiz.querySelector("#cs-res");
+        const falta = !st.ec ? "Escolha o estado civil do novo titular." : st.doc === "cnh" ? (!st.feitos.cnh ? "Envie a CNH do novo titular." : "") : (!st.feitos.rg || !st.feitos.cpf ? "Envie o RG e o CPF do novo titular." : "");
+        const falta2 = falta || (!st.feitos.endereco ? "Envie o comprovante de endereço." : !st.feitos.certidao ? "Envie a certidão." : "");
+        if (falta2) { res.innerHTML = `<div class="erro">${esc(falta2)}</div>`; return; }
+        bt.disabled = true; bt.textContent = "Enviando…";
         try {
-          await api("pedido", { tipo: "renegociacao", titulo: c.titulo, mensagem: raiz.querySelector("#rn-msg").value,
-            detalhe: { totalVencido: c.totalVencido, encargos: c.totalEncargos, total: r.total, entradaPct: st.ent, entrada: r.entrada, parcelas: r.n, valorParcela: r.pmt, taxaMes: TAXA, vencidas: c.vencidas.map((p) => ({ id: p.id, venc: p.venc, valor: p.valor })) } });
-          raiz.querySelector("#rn-res").innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança vai responder por aqui, em Meus pedidos.</div>`;
-          bt.textContent = "Pedido enviado ✓";
+          const o = await api("cessao-enviar", { titulo: c.titulo, rascunho: R.rascunho, cessionario: Object.assign({ estadoCivil: st.ec }, st.dados) });
           est.pedidos = null;
-        } catch (e) { bt.disabled = false; bt.textContent = "Enviar pedido de renegociação"; alert(e.message); }
+          corpoPainel(`<div class="ok">Recebemos o seu pedido! ✅ Protocolo <b>${esc(o.protocolo)}</b>.</div>
+            <p class="sub">A nossa equipe vai fazer a análise de crédito do novo titular e responder em <b>Meus pedidos</b>. Se faltar alguma coisa, a gente avisa.</p>`);
+        } catch (e) { bt.disabled = false; bt.textContent = "Enviar para análise"; res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
       };
     };
-    painel("Simular renegociação", html(), ligar);
+    corpoPainel(html(), ligar);
+  }
+
+  // 10/12/2026: troca de vencimento com as regras do Integra (10, 15 ou 20; em dia; vale a partir do mês que vem).
+  async function painelVencimento(c) {
+    painel("Trocar vencimento", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as regras do seu contrato…</p>`);
+    let R;
+    try { R = await api("vencimento-opcoes", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
+    if (!R.pode) {
+      return corpoPainel(`<div class="${R.andamento ? "ok" : "erro"}">${esc(R.motivo)}</div>
+        ${R.atraso ? `<div class="lista-acoes"><button type="button" class="acao-linha" id="vc-bol"><span class="al-ic">📄</span><span class="al-tx"><b>Gerar boleto das vencidas</b></span><span class="al-seta">›</span></button>
+        <button type="button" class="acao-linha" id="vc-ren"><span class="al-ic">🤝</span><span class="al-tx"><b>Renegociar</b></span><span class="al-seta">›</span></button></div>` : R.andamento ? "" : CANAIS}`, (raiz) => {
+        escritorio(raiz);
+        const b1 = raiz.querySelector("#vc-bol"), b2 = raiz.querySelector("#vc-ren");
+        if (b1) b1.onclick = () => painelBoletos(c);
+        if (b2) b2.onclick = () => painelReneg(c);
+      });
+    }
+    let dia = R.dias[0];
+    const html = () => `<p class="sub">Hoje a sua parcela vence todo dia <b>${R.diaAtual}</b>. Escolha o novo dia:</p>
+      <div class="chips">${R.dias.map((d) => `<button type="button" data-dia="${d}" class="${d === dia ? "on" : ""}">Dia ${d}</button>`).join("")}</div>
+      <div class="resumo"><div><span>Parcela de ${esc(R.mes)}</span><b>${data(R.original)} → ${data(R.novoPor[dia])}</b></div>
+        <div><span>Parcela deste mês</span><b>não muda</b></div></div>
+      <p class="sub">${R.assinatura === "clicksign" ? "Você vai receber o documento no e-mail <b>" + esc(R.email) + "</b> para assinar pelo celular (Clicksign)." : "A nossa equipe vai te enviar o documento para assinar."} Depois de assinado, a equipe lança o novo dia no sistema.</p>
+      <button type="button" class="btn lg" id="vc-ok">Confirmar e assinar</button><div id="vc-res"></div>`;
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-dia]").forEach((b) => { b.onclick = () => { dia = Number(b.getAttribute("data-dia")); corpoPainel(html(), ligar); }; });
+      raiz.querySelector("#vc-ok").onclick = async (ev) => {
+        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Preparando o documento…";
+        try {
+          const o = await api("vencimento-pedir", { titulo: c.titulo, dia });
+          est.pedidos = null;
+          corpoPainel(`<div class="ok">Pronto! ✅ Pedido de troca para o dia <b>${dia}</b> registrado: a parcela de ${data(o.original)} passa para <b>${data(o.novo)}</b>.</div>
+            <p class="sub">${o.assinatura === "clicksign" ? "Enviamos o documento para o seu e-mail <b>" + esc(o.email) + "</b>. Abra o e-mail da Clicksign e assine pelo celular. Depois de assinado, a equipe lança o novo dia no sistema." : "A nossa equipe vai te enviar o documento para assinar e, depois, lançar o novo dia no sistema."} Acompanhe em Meus pedidos.</p>`);
+        } catch (e) { bt.disabled = false; bt.textContent = "Confirmar e assinar"; raiz.querySelector("#vc-res").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+    };
+    corpoPainel(html(), ligar);
+  }
+
+  async function painelReneg(c) {
+    painel("Renegociar dívida", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as condições do seu contrato…</p>`);
+    let R;
+    try { R = await api("reneg-propostas", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
+    if (R.semAtraso) return corpoPainel(`<div class="ok">Você está em dia neste contrato. 🎉 Não há parcelas em atraso para renegociar.</div>`);
+    const cab = `<div class="resumo"><div><span>Parcelas em atraso (${R.qtdVencidas})</span><b>${brl(R.totalVencido)}</b></div>
+        <div><span>Multa e juros (estimado)</span><b>${brl(R.encargos)}</b></div>
+        <div class="tot"><span>Total em atraso</span><span>${brl(R.total)}</span></div></div>`;
+    const enviar = async (raiz, bt, detalhe) => {
+      bt.disabled = true; const t0 = bt.textContent; bt.textContent = "Enviando…";
+      try {
+        await api("pedido", { tipo: "renegociacao", titulo: c.titulo, mensagem: (raiz.querySelector("#rn-msg") || {}).value || "", detalhe });
+        raiz.querySelector("#rn-res").innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança vai confirmar a proposta e responder por aqui, em Meus pedidos.</div>`;
+        bt.textContent = "Pedido enviado ✓"; est.pedidos = null;
+      } catch (e) { bt.disabled = false; bt.textContent = t0; alert(e.message); }
+    };
+    if (R.bloqueado || !R.propostas.length) {
+      return corpoPainel(`${cab}<p class="sub">${esc(R.motivoBloqueio || "Para este contrato, a renegociação é avaliada pela nossa equipe.")}</p>
+        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Conte como você consegue pagar"></textarea></div>
+        <button type="button" class="btn lg" id="rn-pedir">Pedir uma proposta à equipe</button><div id="rn-res"></div>
+        <div class="grupo">Prefere falar agora?</div>${CANAIS}`, (raiz) => {
+        escritorio(raiz);
+        raiz.querySelector("#rn-pedir").onclick = (ev) => enviar(raiz, ev.currentTarget, { modalidade: "avaliacao", total: R.total, totalVencido: R.totalVencido, encargos: R.encargos, bloqueado: !!R.bloqueado });
+      });
+    }
+    const st = { mod: R.propostas[0].mod, sinal: {}, n: {} };
+    R.propostas.forEach((p) => { st.sinal[p.mod] = p.sinalMin || 0; });
+    const calc = () => {
+      const p = R.propostas.find((x) => x.mod === st.mod);
+      if (p.mod === "cartao") return { p, sinal: 0, saldo: R.total, n: 12, parcela: 0 };
+      const pct = st.sinal[p.mod];
+      const sinal = r2c(R.total * pct / 100), saldo = r2c(R.total - sinal);
+      let n, nMin = 1, nMax = 1;
+      if (p.mod === "somar") { nMax = p.maxParcelas; n = Math.min(Math.max(st.n.somar || nMax, 1), nMax); }
+      else if (p.mod === "diluir") { n = p.parcelas; nMin = nMax = n; }
+      else {
+        const teto = R.parcelaAtual * (p.tetoPct || 110) / 100;
+        nMin = teto > 0.009 ? Math.max(1, Math.ceil((saldo - 0.004) / teto)) : 1;
+        let g = 0; while (g++ < 240 && pmtR(saldo, R.taxa, nMin) > teto + 0.009) nMin++;
+        nMax = Math.max(nMin, 36); n = Math.min(Math.max(st.n.deslocar || nMin, nMin), nMax);
+      }
+      return { p, pct, sinal, saldo, n, nMin, nMax, parcela: r2c(pmtR(saldo, R.taxa, n)) };
+    };
+    const html = () => {
+      const r = calc(), p = r.p, nm = RENEG_NOMES[p.mod];
+      const linha = p.mod === "somar" ? `${r.n} parcela${r.n === 1 ? "" : "s"} de <b>${brl(r.parcela)}</b>, somada${r.n === 1 ? "" : "s"} às próximas ${r.n === 1 ? "parcela" : r.n + " parcelas"}`
+        : p.mod === "diluir" ? `Cada uma das <b>${r.n}</b> parcelas que faltam fica <b>${brl(r.parcela)}</b> maior`
+        : p.mod === "deslocar" ? `Acordo de <b>${r.n}x de ${brl(r.parcela)}</b>; depois dele, voltam as parcelas do contrato`
+        : `<b>${brl(R.total)}</b> em até 12x no cartão, sem entrada`;
+      return `${cab}<p class="sub" style="margin:4px 0 6px">Estas são as condições liberadas para o seu contrato:</p>
+        <div class="chips">${R.propostas.map((x) => `<button type="button" data-mod="${x.mod}" class="${x.mod === st.mod ? "on" : ""}">${esc(RENEG_NOMES[x.mod][0])}</button>`).join("")}</div>
+        <p class="sub">${esc(nm[1])}</p>
+        ${p.mod !== "cartao" ? `<div class="campo"><label><span>Entrada (sinal)</span><b>${r.pct}% · ${brl(r.sinal)}</b></label>${p.sinalMax > p.sinalMin ? `<input type="range" id="rn-ent" min="${p.sinalMin}" max="${p.sinalMax}" step="5" value="${r.pct}">` : ""}</div>` : ""}
+        ${(p.mod === "somar" || p.mod === "deslocar") && r.nMax > r.nMin ? `<div class="campo"><label><span>Parcelas</span><b>${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
+        <div class="resumo">${p.mod !== "cartao" ? `<div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.sinal)}</b></div>` : ""}<div style="display:block;white-space:normal;line-height:1.45">${linha}</div></div>
+        <p class="nota">Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. A proposta final é confirmada pela equipe de cobrança.</p>
+        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></div>
+        <button type="button" class="btn lg" id="rn-pedir">Quero esta proposta</button><div id="rn-res"></div>`;
+    };
+    const ligar = (raiz) => {
+      const redesenha = () => { const m = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = m; };
+      raiz.querySelectorAll("[data-mod]").forEach((b) => { b.onclick = () => { st.mod = b.getAttribute("data-mod"); redesenha(); }; });
+      const ent = raiz.querySelector("#rn-ent"); if (ent) ent.oninput = () => { st.sinal[st.mod] = Number(ent.value); redesenha(); };
+      const rn = raiz.querySelector("#rn-n"); if (rn) rn.oninput = () => { st.n[st.mod] = Number(rn.value); redesenha(); };
+      raiz.querySelector("#rn-pedir").onclick = (ev) => {
+        const r = calc();
+        enviar(raiz, ev.currentTarget, { modalidade: r.p.mod, modalidadeNome: RENEG_NOMES[r.p.mod][0], total: R.total, totalVencido: R.totalVencido, encargos: R.encargos,
+          entradaPct: r.pct || 0, entrada: r.sinal, saldo: r.saldo, parcelas: r.n, valorParcela: r.parcela, taxaMes: R.taxa, pctPago: R.pctPago, pmp: R.pmp, acordos: R.acordos });
+      };
+    };
+    corpoPainel(html(), ligar);
   }
 
   async function painelPedidos() {
@@ -646,11 +1896,16 @@
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
   }
 
-  if (est.token) carregar(); else telaEntrar("cpf");
+  // 11/12/2026: relógio de 15 s: sessão parada e chat parado (veja verChatParado).
+  if (est.sim) { try { sessionStorage.removeItem(CHAT_CHAVE); } catch (e) {} }
+  if (sessaoParada()) sair(true);
+  setInterval(() => { if (sessaoParada()) { sair(); return; } verChatParado(); }, 15000);
+  if (est.token) { marcarUso(); carregar(); } else confPronta.then(() => { const c = document.getElementById("cpf"); if (!est.token && est.passo === "cpf" && c && !c.value && !document.getElementById("digital") && temDigitalAqui()) telaEntrar("cpf"); });
+  if (!est.token) telaEntrar("cpf");
 })();

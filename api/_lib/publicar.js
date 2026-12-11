@@ -98,6 +98,16 @@ function subirVersao(html) {
   return { html: out, versao: nova, hoje };
 }
 
+/** Resultado da conferência "o commit pedido está na branch?": null quando está; senão o erro certo. */
+function conferenciaComErro(cmp, branch) {
+  const st = cmp ? cmp.status : 0;
+  if (st === 200 && cmp.json && (cmp.json.status === "identical" || cmp.json.status === "ahead")) return null;
+  if (st === 200) return { http: 409, msg: "O que foi pedido não está mais na branch " + branch + " (a branch foi reescrita depois do pedido). Peça para o desenvolvedor encaminhar de novo." };
+  if (st === 401 || st === 403) return { http: 503, token: true, msg: "O token de publicação do GitHub (GITHUB_PUBLICAR_TOKEN) venceu ou perdeu acesso ao repositório (código " + st + "). Gere outro no GitHub (Contents: Read and write no integra) e troque na Vercel. O pedido do desenvolvedor continua válido." };
+  if (st === 404) return { http: 409, msg: "O GitHub não achou a branch " + branch + " ou a alteração pedida. Peça para o desenvolvedor encaminhar de novo." };
+  return { http: 502, msg: "O GitHub não respondeu à conferência (" + (st ? "código " + st : "sem resposta") + "). Tente de novo em instantes; o pedido continua válido." };
+}
+
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Somente POST." });
 
@@ -123,9 +133,16 @@ module.exports = async function handler(req, res) {
   if (!/^[0-9a-f]{40}$/.test(sha)) return responder(res, 400, { error: "A solicitação não tem o código da versão enviada." });
 
   // O commit pedido precisa ser da branch do desenvolvedor (não aceita commit de outro lugar).
-  const cmp = await github("GET", "/compare/" + sha + "..." + encodeURIComponent(branch));
-  if (cmp.status !== 200 || !cmp.json || (cmp.json.status !== "identical" && cmp.json.status !== "ahead")) {
-    return responder(res, 409, { error: "O que foi pedido não está mais na branch " + branch + ". Peça para o desenvolvedor encaminhar de novo." });
+  // 11/12/2026: antes qualquer falha do GitHub (token vencido, rede) virava "não está mais na branch".
+  let cmp = null;
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    try { cmp = await github("GET", "/compare/" + sha + "..." + encodeURIComponent(branch)); } catch (e) { cmp = { status: 0, texto: String(e && e.message || e) }; }
+    if (cmp.status === 200 || (cmp.status > 0 && cmp.status < 500)) break;
+  }
+  const erroCmp = conferenciaComErro(cmp, branch);
+  if (erroCmp) {
+    console.warn("[publicar] compare", cmp.status, (cmp.json && cmp.json.status) || "", String(cmp.texto || "").slice(0, 200));
+    return responder(res, erroCmp.http, { error: erroCmp.msg, token: erroCmp.token || undefined });
   }
 
   const quem = String(sol.solicitante && (sol.solicitante.nome || sol.solicitante.email) || "desenvolvedor");
@@ -250,3 +267,4 @@ async function terminar(res, extra) {
 }
 
 module.exports.github = github;
+module.exports._teste = { conferenciaComErro };

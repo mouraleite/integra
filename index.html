@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=f5da8a4674">
+  <link rel="stylesheet" href="css/style.css?v=3eb622c1c9">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -981,6 +981,9 @@
             <li data-tab="tabelas-vigentes" data-module="sub_com_geral_tabelas_vigentes_acessar">
               <a onclick="switchTab('tabelas-vigentes', 'Tabelas vigentes')">Tabelas vigentes</a>
             </li>
+            <li data-tab="comercial-black-list" data-module="sub_com_geral_black_list_acessar">
+              <a onclick="switchTab('comercial-black-list', 'Black list')">Black list</a>
+            </li>
           </ul>
         </li>
         <!-- COMPRAS -->
@@ -1241,6 +1244,9 @@
             <li data-tab="financiamento" data-module="sub_fin_finan_financiamento_acessar">
               <a onclick="switchTab('financiamento', 'Financiamento')">Financiamento</a>
             </li>
+            <li data-tab="financiamento-potencial" data-module="sub_fin_finan_potencial_acessar">
+              <a onclick="switchTab('financiamento-potencial', 'Financiamentos em potencial')">Financiamentos em potencial</a>
+            </li>
             <li data-tab="financiamento-config" data-module="sub_financiamento_geral_config_acessar">
               <a onclick="switchTab('financiamento-config', 'Configurações')">Configurações</a>
             </li>
@@ -1424,6 +1430,9 @@
             <li data-tab="relacionamento_obras" data-module="sub_rel_geral_previsao_obras_acessar">
               <a onclick="switchTab('relacionamento_obras', 'Previsão de obras')">Previsão de obras</a>
             </li>
+            <li data-tab="relacionamento_base_conhecimento" data-module="sub_rel_geral_base_conhecimento_acessar">
+              <a onclick="switchTab('relacionamento_base_conhecimento', 'MonitoriA')">MonitoriA</a>
+            </li>
             <li data-tab="imagem-satelite" data-module="sub_rel_geral_imagem_satelite_acessar">
               <a onclick="switchTab('imagem-satelite', 'Imagem de Satélite')">Imagem de Satélite</a>
             </li>
@@ -1497,6 +1506,23 @@
             <i data-lucide="headphones"></i>
             <span>Suporte</span>
           </a>
+        </li>
+        <!-- CONFIGURAÇÕES GERAIS DO APP (11/12/2026): só administrador (o servidor também confere) -->
+        <li class="nav-item nav-group" data-module="mod_cfg_app_cliente">
+          <a onclick="toggleNavMenu(event, 'submenu-app-cliente')" title="Configurações gerais do app">
+            <i data-lucide="smartphone"></i>
+            <span>Configurações gerais do app</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-app-cliente" style="display: none;">
+            <li data-tab="app-cli-assistente" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-assistente', 'Assistente do app')">Assistente</a></li>
+            <li data-tab="app-cli-voz" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-voz', 'Voz do assistente')">Voz</a></li>
+            <li data-tab="app-cli-tempos" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-tempos', 'Tempos e notificações do app')">Tempos e notificações</a></li>
+            <li data-tab="app-cli-seguranca" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-seguranca', 'Segurança e acesso do app')">Segurança e acesso</a></li>
+            <li data-tab="app-cli-limites" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-limites', 'Limites do app')">Limites</a></li>
+            <li data-tab="app-cli-base-conhecimento" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-base-conhecimento', 'Base de conhecimento')">Base de conhecimento</a></li>
+            <li data-tab="app-cli-simulador" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-simulador', 'Simulador do App')">Simulador do App</a></li>
+          </ul>
         </li>
         <!-- CONFIGURAÇÕES GERAIS -->
         <li class="nav-item nav-group" data-module="mod_cfg">
@@ -1588,7 +1614,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2408 &nbsp;&middot;&nbsp; 10/12/2026
+            v1.0.2470 &nbsp;&middot;&nbsp; 11/12/2026
           </span>
         </div>
       </div>
@@ -1786,6 +1812,9 @@
       <section id="tab-financiamento" class="tab-pane" style="display: none;">
         <div id="financiamento-root"></div>
       </section>
+      <section id="tab-financiamento-potencial" class="tab-pane" style="display: none;">
+        <div id="financiamento-potencial-root"></div>
+      </section>
       <section id="tab-financiamento-config" class="tab-pane" style="display: none;">
         <div class="ml-tabs fin-cfg-abas" role="tablist" style="margin-bottom: 12px;">
           <button type="button" role="tab" aria-selected="true" class="ml-tab is-active" data-fin-cfg-aba="etapas" onclick="FinanciamentoBancosApp.abrirAba('etapas')"><i data-lucide="list-ordered"></i> Etapas</button>
@@ -1887,16 +1916,21 @@
             <input type="hidden" id="mapa-empreendimento-id" value="">
             <div class="kmz-arquivo">
               <label for="mapa-file-input">Arquivo do projeto (PDF)</label>
-              <input type="file" id="mapa-file-input" class="form-control" accept="application/pdf,.pdf">
+              <input type="file" id="mapa-file-input" class="form-control" accept="application/pdf,.pdf,image/jpeg,image/png">
             </div>
             <div class="cc-toolbar-actions">
               <button type="button" class="btn btn-primary cc-atualizar" onclick="window.uploadMapa()">
-                <i data-lucide="upload" style="width: 14px; height: 14px;"></i> Enviar projeto
+                <i data-lucide="upload" style="width: 14px; height: 14px;"></i> Enviar mapa geral
               </button>
+              <button type="button" class="btn btn-outline cc-atualizar" onclick="document.getElementById('mapa-pasta-input').click()" title="Escolha a pasta MAPAS EMPREENDIMENTOS: uma subpasta por empreendimento, com o ID no começo do nome">
+                📂 Importar pasta de mapas
+              </button>
+              <input type="file" id="mapa-pasta-input" webkitdirectory directory multiple hidden onchange="window.MapasEmp && MapasEmp.importarPasta(this)">
             </div>
           </div>
           <input type="file" id="mapa-file-replace" accept="application/pdf,.pdf" hidden onchange="window.substituirMapa(this)">
           <div id="mapa-upload-status" class="kmz-status"></div>
+          <div id="mapa-import-box"></div>
           <div class="cc-scroll">
             <table class="cc-table">
               <colgroup>
@@ -3447,6 +3481,13 @@ Promitente comprador(a)</textarea>
       </section>
 
       <!-- TAB: RELACIONAMENTO -->
+      <section id="tab-app-cli-assistente" class="tab-pane" style="display: none;"><div id="root-app-cli-assistente"></div></section>
+      <section id="tab-app-cli-voz" class="tab-pane" style="display: none;"><div id="root-app-cli-voz"></div></section>
+      <section id="tab-app-cli-tempos" class="tab-pane" style="display: none;"><div id="root-app-cli-tempos"></div></section>
+      <section id="tab-app-cli-seguranca" class="tab-pane" style="display: none;"><div id="root-app-cli-seguranca"></div></section>
+      <section id="tab-app-cli-limites" class="tab-pane" style="display: none;"><div id="root-app-cli-limites"></div></section>
+      <section id="tab-app-cli-simulador" class="tab-pane" style="display: none;"><div id="root-app-cli-simulador"></div></section>
+      <section id="tab-app-cli-base-conhecimento" class="tab-pane" style="display: none;"><div id="base-conhecimento-root"></div></section>
       <section id="tab-relacionamento_gestao" class="tab-pane" style="display: none;">
         <style>
           #relacionamento-filter-titulo,
@@ -3775,6 +3816,9 @@ Promitente comprador(a)</textarea>
       <!-- TAB: CONDIÇÕES DE PAGAMENTO (COMERCIAL) -->
       <section id="tab-condicoes-pagamento" class="tab-pane" style="display: none;">
         <div id="condicoes-pagamento-root"></div>
+      </section>
+      <section id="tab-comercial-black-list" class="tab-pane" style="display: none;">
+        <div id="black-list-root"></div>
       </section>
       <section id="tab-tabelas-vigentes" class="tab-pane" style="display: none;">
         <div id="tabelas-vigentes-root"></div>
@@ -4532,6 +4576,9 @@ Promitente comprador(a)</textarea>
       </section>
       <section id="tab-relacionamento_obras" class="tab-pane" style="display: none;">
         <div id="relacionamento-obras-root"></div>
+      </section>
+      <section id="tab-relacionamento_base_conhecimento" class="tab-pane" style="display: none;">
+        <div id="monitoria-root"></div>
       </section>
       <section id="tab-relacionamento_distrato" class="tab-pane" style="display: none;">
         <div id="relacionamento-distrato-root">Em desenvolvimento...</div>
@@ -5768,6 +5815,8 @@ Promitente comprador(a)</textarea>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada')" id="btn-regra-alcada"><i data-lucide="badge-percent"></i> Alçada para Desconto</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada-distrato')" id="btn-regra-alcada-distrato"><i data-lucide="file-minus"></i> Alçada para Distrato</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-honorarios-internos')" id="btn-regra-honorarios-internos"><i data-lucide="coins"></i> Honorários internos</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-taxa-cessao')" id="btn-regra-taxa-cessao"><i data-lucide="repeat"></i> Taxa de cessão</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-score-cliente')" id="btn-regra-score-cliente"><i data-lucide="gauge"></i> Score do cliente</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="house"></i> Escala de home office</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-envio-relatorios')" id="btn-regra-envio-relatorios"><i data-lucide="mail"></i> Envio de relatórios</button>
             </div>
@@ -6346,6 +6395,12 @@ Promitente comprador(a)</textarea>
               <!-- ABA: Alçada para Distrato -->
               <div id="content-regra-alcada-distrato" class="regra-tab-content" style="display: none;"></div>
 
+              <div id="content-regra-taxa-cessao" class="regra-tab-content" style="display: none;">
+                <div id="taxa-cessao-box"></div>
+              </div>
+              <div id="content-regra-score-cliente" class="regra-tab-content" style="display: none;">
+                <div id="score-config-box"></div>
+              </div>
               <div id="content-regra-honorarios-internos" class="regra-tab-content" style="display: none;">
                 <p class="hon-internos-intro">O valor entra no Firebase assim que o percentual é preenchido. O relatório Comissão interna usa os dois percentuais.</p>
                 <section class="alcada-card hon-internos-card">
@@ -8130,6 +8185,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
                   <span>Valor Total Pago (Recebido)</span>
                   <span id="dist-calc-total-pago" class="dist-calc-val" style="color: #0f172a;">0,00</span>
                 </div>
+                <div id="dist-base-permuta-nota" style="display: none; padding: 4px 10px 6px; font-size: 0.75rem; color: #9a3412; background: #fff7ed;">Valor base: valor original das parcelas pagas. Não considera os juros e as multas pagos por atraso (mora).</div>
 
                 <div class="dist-calc-row">
                   <span id="dist-penalty-label">Multa por Rescisão (10% do contrato)</span>
@@ -8289,6 +8345,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
                     <span>Selecionado VP: <span id="dist-permuta-selecionado">R$ 0,00</span></span>
                     <span id="dist-permuta-saldo" style="color: #9a3412;">Falta: R$ 0,00</span>
                   </div>
+                  <div id="dist-permuta-parcial-resumo" style="margin-top: 6px; font-size: 0.8rem; font-weight: 700; color: #9a3412;"></div>
+                  <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="gravarPropostaPermuta(this)" title="Gera a memória de cálculo em PDF, registra nas ocorrências e grava a proposta por 3 dias úteis"><i data-lucide="file-check-2" style="width: 14px;"></i> Gravar proposta de permuta (memória de cálculo)</button>
+                  </div>
+                  <div id="dist-permuta-proposta-box" hidden style="margin-top: 10px; padding: 10px 12px; border: 1px solid #fdba74; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 0.82rem;"></div>
                 </div>
                   </div>
                 </div>
@@ -9266,14 +9327,15 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=61fa7e3f26"></script>
+  <script defer src="js/nucleo/app.js?v=902f6a9f4f"></script>
+  <script defer src="js/nucleo/mapa-empreendimentos.js?v=f0afb84e2d"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=2bef231f10"></script>
-  <script defer src="js/nucleo/central-email.js?v=5caf17ced4"></script>
+  <script defer src="js/nucleo/central-email.js?v=a9dd9e84da"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=75776cc8cf"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=88aed96afb"></script>
@@ -9284,7 +9346,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alcada-desconto.js?v=e8826f2636"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
   <script defer src="js/nucleo/caixa-respostas.js?v=7c60cc2620"></script>
-  <script defer src="js/nucleo/dommus-whats.js?v=82a43f7168"></script>
+  <script defer src="js/nucleo/dommus-whats.js?v=9bd46bd58c"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=e4e9974943"></script>
   <script defer src="js/cobranca/anexos.js?v=0b8fe7b03b"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
@@ -9292,7 +9354,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=2795e63f89"></script>
     <script defer src="js/financeiro/gerar-pagamento.js?v=9af2874c8d"></script>
-    <script defer src="js/financeiro/cartao-conciliacao.js?v=1a15723e9d"></script>
+    <script defer src="js/financeiro/cartao-conciliacao.js?v=3f910a9f14"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
     <script defer src="js/financeiro/cartao-config.js?v=2408"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
@@ -9300,7 +9362,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
   <script defer src="js/financeiro/rydoo.js?v=d79432a256"></script>
   <script defer src="js/cobranca/titulos-incompletos.js?v=01a16dd8a3"></script>
-  <script defer src="js/financeiro/adiantamentos.js?v=a81b0fa894"></script>
+  <script defer src="js/financeiro/adiantamentos.js?v=b119dbb0fa"></script>
   <script defer src="js/financeiro/mutuo-aviso.js?v=656fa07ba6"></script>
   <script defer src="js/compras/compras-previsoes.js?v=b7f22cba30"></script>
   <script defer src="js/compras/compras-controle-financeiro.js?v=3788b13e95"></script>
@@ -9316,9 +9378,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=945d6085bc"></script>
-  <script defer src="js/nucleo/suporte.js?v=eb7f564477"></script>
-  <script defer src="js/nucleo/aviso-develop.js?v=fb6b8755b6"></script>
+  <script defer src="js/nucleo/config-users.js?v=6cb08f7a17"></script>
+  <script defer src="js/nucleo/suporte.js?v=8960c310ef"></script>
+  <script defer src="js/nucleo/aviso-develop.js?v=95699532ac"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=fa6d298cfa"></script>
   <script defer src="js/nucleo/ml-titulo-pagar.js?v=efc7afed07"></script>
@@ -9326,11 +9388,19 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
-  <script defer src="js/cobranca/relacionamento.js?v=bf0456ce6c"></script>
+  <script defer src="js/cobranca/relacionamento.js?v=755d58becf"></script>
   <script defer src="js/cobranca/aditamento.js?v=2408"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
+  <script defer src="js/cobranca/taxa-cessao.js?v=d4c95ebd7a"></script>
+  <script defer src="js/relacionamento/base-conhecimento.js?v=2f05bef980"></script>
+  <script defer src="js/relacionamento/simulador-app.js?v=0a1de341b2"></script>
+  <script defer src="js/configuracoes/app-cliente.js?v=11bd3dc615"></script>
+  <script defer src="js/nucleo/score-cliente.js?v=c29d686a59"></script>
+  <script defer src="js/comercial/black-list.js?v=69224770da"></script>
+  <script defer src="js/cobranca/score-config.js?v=7dcc400e80"></script>
+  <script defer src="js/relacionamento/sdr-popup.js?v=3b0331a2e2"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
-  <script defer src="js/cobranca/doc-assinatura.js?v=335d81792c"></script>
+  <script defer src="js/cobranca/doc-assinatura.js?v=e4ce8db074"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
@@ -9346,7 +9416,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=00f740025a"></script>
   <script defer src="js/comercial/controle-comissao.js?v=1a559ba01b"></script>
   <script defer src="js/comercial/recebimentos-webro.js?v=accbf6ba70"></script>
-  <script defer src="js/financeiro/remessa-avulsa.js?v=bb610c340a"></script>
+  <script defer src="js/financeiro/remessa-avulsa.js?v=fc0ce2fe51"></script>
   <script defer src="js/financeiro/honorarios-externos.js?v=9c04796976"></script>
   <script defer src="js/cobranca/scod.js?v=6f42041b6e"></script>
   <script defer src="js/comercial/inscricao-unidades.js?v=b5ce87e449"></script>
@@ -9361,7 +9431,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-2026.js?v=ebc6b252b1"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento.js?v=e68228ab84"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-modulo.js?v=f60e7e6138"></script>
-  <script defer src="js/financeiro/prestacao-contas.js?v=99a34949fc"></script>
+  <script defer src="js/financeiro/prestacao-contas.js?v=911e6bc3d8"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=eceb14cc8f"></script>
@@ -9375,9 +9445,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=f3605969c8"></script>
-  <script defer src="js/parceiros/portal-parceiro.js?v=0468537ed1"></script>
+  <script defer src="js/parceiros/portal-parceiro.js?v=fc10e7f615"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
-  <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=e5d8a1a30e"></script>
+  <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=70fed9c815"></script>
   <script defer src="js/fiscal/fiscal.js?v=51cb4836fd"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-estimativas.js?v=b2b19ecc42"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-forecast.js?v=41df866642"></script>
@@ -9407,6 +9477,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/financiamento.js?v=446f2db43a"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
+  <script defer src="js/cobranca/financiamento-potencial.js?v=a745fd77ed"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>

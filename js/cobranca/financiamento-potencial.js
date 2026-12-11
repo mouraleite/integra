@@ -1,0 +1,304 @@
+/*
+ * Financiamento › Financiamentos em potencial (11/12/2026).
+ * Clientes ativos (adimplentes e inadimplentes) em lotes SEM construção, de empreendimentos onde já pode construir
+ * (sem obra em andamento ou com TVO entregue) e com KMZ. O servidor (/api/financiamento-potencial) analisa a imagem
+ * de satélite no raio de 5 m do ponto do lote (verde/arenoso, terraplanagem, terra revolvida, telha/cobertura).
+ * - Terraplanagem = potencial quente (vai construir); terra revolvida e indefinido = confirmar no mapa;
+ *   telhado/laje/obra = tem construção (sai da lista). Vistoria de campo e marcação manual mandam no satélite.
+ * - 👁 abre a imagem analisada (Esri) e o mapa de satélite (Google) com o círculo de 5 m.
+ */
+(function () {
+  "use strict";
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const dataBr = (d) => d ? String(d).slice(0, 10).split("-").reverse().join("/") : "";
+  const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else alert(t); };
+  const GRUPOS = {
+    quente: { rot: "🔥 Terraplanagem", cor: "#c2410c", fundo: "#ffedd5", texto: "Potencial quente: terreno preparado" },
+    sem_construcao: { rot: "🌱 Sem construção", cor: "#15803d", fundo: "#dcfce7", texto: "Verde ou arenoso" },
+    confirmar: { rot: "❓ Confirmar", cor: "#a16207", fundo: "#fef9c3", texto: "Terra revolvida, imagem incerta ou sem imagem" },
+    pendente: { rot: "⏳ Sem análise", cor: "#475569", fundo: "#f1f5f9", texto: "Ainda não analisado" },
+    construcao: { rot: "🏠 Com construção", cor: "#b91c1c", fundo: "#fee2e2", texto: "Telhado, laje ou obra" }
+  };
+  const CLASSE = {
+    vegetacao: "Vegetação", solo_arenoso: "Solo arenoso", terraplanagem: "Terraplanagem", terra_revolvida: "Terra revolvida",
+    telhado_ceramica: "Telhado cerâmico", cobertura_laje_metalica: "Laje/fibrocimento/metálica", construcao_em_andamento: "Construção em andamento", indefinido: "Indefinido"
+  };
+  // 11/12/2026: KPIs no padrão do Integra (.kpi-card): ícone Lucide, rótulo, número e valor presente.
+  const KPI = {
+    quente: { ic: "flame", rot: "Terraplanagem" }, sem_construcao: { ic: "sprout", rot: "Sem construção" },
+    confirmar: { ic: "help-circle", rot: "Confirmar" }, pendente: { ic: "hourglass", rot: "Sem análise" }, construcao: { ic: "home", rot: "Com construção" }
+  };
+  const ORDEM = { quente: 0, sem_construcao: 1, confirmar: 2, pendente: 3, construcao: 4 };
+  const LADO_M = 24, RAIO_M = 5;
+  async function api(corpo) {
+    const r = await fetch("/api/financiamento-potencial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error(j.erro || "Erro " + r.status);
+    return j;
+  }
+
+  const App = {
+    dados: null, erro: "", carregando: false, analisando: null, calculandoVp: null, parar: false, regras: false,
+    filtro: { emp: "", sit: "", grupo: "potenciais", busca: "" },
+    raiz() { return document.getElementById("financiamento-potencial-root"); },
+
+    async carregar() {
+      this.carregando = true; this.erro = ""; this.render();
+      try { this.dados = await api({ acao: "lista" }); }
+      catch (e) { this.erro = e.message || String(e); }
+      this.carregando = false; this.render();
+    },
+
+    linhasFiltradas() {
+      const f = this.filtro, b = f.busca.trim().toLowerCase();
+      return ((this.dados && this.dados.linhas) || []).filter((l) => {
+        if (f.emp && l.cc !== f.emp) return false;
+        if (f.sit && l.situacao !== f.sit) return false;
+        if (f.grupo === "potenciais" && l.grupo === "construcao") return false;
+        if (f.grupo && f.grupo !== "potenciais" && l.grupo !== f.grupo) return false;
+        if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
+        return true;
+      }).sort((a, z) => (ORDEM[a.grupo] - ORDEM[z.grupo]) || (z.valorPresente - a.valorPresente));
+    },
+
+    htmlCartoes() {
+      const t = (this.dados && this.dados.totais) || {}, d = this.dados || {};
+      const pot = ["quente", "sem_construcao", "confirmar", "pendente"].reduce((s, g) => { const x = t[g] || {}; s.qtd += x.qtd || 0; s.v += x.valorPresente || 0; return s; }, { qtd: 0, v: 0 });
+      const totalLinhas = (d.linhas || []).length, comVp = d.vpCalculados || 0;
+      const c = (g) => { const x = t[g] || { qtd: 0, valorPresente: 0 }, G = GRUPOS[g], K = KPI[g];
+        const extra = g === "confirmar" && d.semImagem ? `<em>${d.semImagem} sem imagem</em>` : "";
+        return `<button type="button" class="kpi-card fp-kpi${this.filtro.grupo === g ? " on" : ""}" data-fpgrupo="${g}" style="--fp-cor:${G.cor};--fp-fundo:${G.fundo}">
+          <div class="kpi-info"><h3>${K.rot}</h3><div class="kpi-value">${x.qtd}</div><span class="fp-kpi-vp">${brl(x.valorPresente)}</span>${extra}</div>
+          <div class="kpi-icon-wrapper"><i data-lucide="${K.ic}"></i></div></button>`; };
+      return `<div class="fp-kpis">
+        <button type="button" class="kpi-card fp-kpi fp-kpi-pri${this.filtro.grupo === "potenciais" ? " on" : ""}" data-fpgrupo="potenciais" style="--fp-cor:#004E33;--fp-fundo:#e6f2ec">
+          <div class="kpi-info"><h3>Potencial total</h3><div class="kpi-value">${pot.qtd} <small>lotes</small></div><span class="fp-kpi-vp">${brl(pot.v)}</span>
+            <em>valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em></div>
+          <div class="kpi-icon-wrapper"><i data-lucide="landmark"></i></div></button>
+        ${c("quente")}${c("sem_construcao")}${c("confirmar")}${c("pendente")}${c("construcao")}</div>`;
+    },
+
+    htmlAnalise() {
+      const d = this.dados || {}, A = this.analisando, V = this.calculandoVp, pode = d.podeEditar;
+      const total = (d.linhas || []).length;
+      const barra = (X, rot) => `<div class="fp-st-item"><div class="fp-st-tx"><b>${rot}</b> ${X.feitos} feito(s) · faltam ${X.falta}${X.erros ? ` · ${X.erros} com erro` : ""}</div>
+        <div class="fp-barra"><i style="width:${X.total ? Math.min(100, Math.round(100 * X.feitos / X.total)) : 0}%"></i></div><button type="button" class="fp-bt" data-fpparar>Parar</button></div>`;
+      const sat = A ? barra(A, "Analisando o satélite…") : `<div class="fp-st-item"><i data-lucide="satellite"></i><div class="fp-st-tx"><b>Satélite</b> ${d.analisados || 0} de ${total} analisados${d.pendentes ? ` · <b>${d.pendentes}</b> na fila` : ""}${d.semImagem ? ` · ${d.semImagem} sem imagem` : ""}
+          ${d.atualizadoEm ? `<span class="fp-meta">Última análise ${new Date(d.atualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · vale 180 dias</span>` : ""}</div>
+        ${pode && d.pendentes ? `<button type="button" class="fp-bt fp-pri" data-fpanalisar>Analisar lotes</button>` : ""}</div>`;
+      const vp = V ? barra(V, "Consultando o Sienge…") : `<div class="fp-st-item"><i data-lucide="calculator"></i><div class="fp-st-tx"><b>Valor presente</b> ${d.vpCalculados || 0} de ${total} calculados no Sienge${d.vpPendentes ? ` · <b>${d.vpPendentes}</b> a calcular` : ""}
+          <span class="fp-meta">Quitação (VP), o mesmo da ficha do cliente · vale 30 dias</span></div>
+        ${pode && d.vpPendentes ? `<button type="button" class="fp-bt fp-pri" data-fpvp>Atualizar valores</button>` : ""}</div>`;
+      return `<div class="fp-status">${sat}${vp}</div>`;
+    },
+
+    htmlRegras() {
+      const d = this.dados || {}, bloq = (d.empreendimentos || []).filter((e) => !e.pode);
+      return `<div class="fp-regras">
+        <p>Clientes ativos (adimplentes e inadimplentes) em lotes sem construção, nos empreendimentos onde já pode construir (sem obra em andamento ou com TVO entregue) e com KMZ. A análise usa a imagem de satélite no raio de ${RAIO_M} m do ponto do lote; vistoria de campo e marcação manual mandam no satélite.</p>
+        ${bloq.length ? `<p><b>Com KMZ, mas ainda sem liberação para construir:</b> ${bloq.map((e) => esc(e.cc) + " (" + esc(e.motivo) + ")").join(" · ")}.</p>` : ""}
+        ${d.semPonto ? `<p><b>${d.semPonto}</b> lote(s) ativo(s) sem ponto no KMZ ficaram de fora.</p>` : ""}</div>`;
+    },
+
+    render() {
+      const r = this.raiz(); if (!r) return;
+      if (!document.getElementById("fp-estilo")) {
+        const st = document.createElement("style"); st.id = "fp-estilo";
+        st.textContent = `.fp{font-size:.9rem;color:var(--color-text-dark,#0f172a);display:flex;flex-direction:column;gap:14px}
+.fp-topo{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.fp-topo h3{margin:0;color:var(--color-primary,#004E33);font-size:1.2rem;display:flex;align-items:center;gap:8px}
+.fp-topo h3 svg{width:22px;height:22px}.fp-acoes{display:flex;gap:8px;align-items:center}
+.fp-info{border:1px solid #cbd5e1;background:#fff;border-radius:50%;width:30px;height:30px;cursor:pointer;color:#475569;display:grid;place-items:center;padding:0}.fp-info svg{width:16px;height:16px}.fp-info.on{background:#e6f2ec;color:var(--color-primary,#004E33)}
+.fp-regras{background:#f8fafc;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;font-size:.8rem;color:#475569}.fp-regras p{margin:4px 0}
+.fp-kpis{display:grid;grid-template-columns:1.6fr repeat(5,minmax(150px,1fr));gap:12px}@media(max-width:1300px){.fp-kpis{grid-template-columns:repeat(3,1fr)}.fp-kpi-pri{grid-column:1/-1}}
+.fp-kpi{cursor:pointer;text-align:left;font:inherit;padding:14px 16px;border-left:4px solid var(--fp-cor);gap:10px;align-items:flex-start}
+.fp-kpi .kpi-info{min-width:0}.fp-kpi .kpi-info h3{font-size:.72rem;margin-bottom:4px}.fp-kpi .kpi-value{font-size:1.5rem;color:var(--fp-cor);line-height:1.1}.fp-kpi .kpi-value small{font-size:.8rem;font-weight:600;color:#64748b}
+.fp-kpi-vp{display:block;font-weight:700;color:#334155;font-size:.85rem;margin-top:2px}.fp-kpi em{display:block;font-style:normal;color:#64748b;font-size:.72rem;margin-top:2px}
+.fp-kpi .kpi-icon-wrapper{width:38px;height:38px;flex:none;background:var(--fp-fundo);color:var(--fp-cor)}.fp-kpi .kpi-icon-wrapper svg{width:20px;height:20px}
+.fp-kpi.on{background:var(--fp-fundo);box-shadow:0 0 0 2px var(--fp-cor) inset}.fp-kpi-pri .kpi-value{font-size:1.9rem}.fp-kpi-pri .fp-kpi-vp{font-size:1.05rem;color:var(--color-primary,#004E33)}
+.fp-status{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:1000px){.fp-status{grid-template-columns:1fr}}
+.fp-st-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;box-shadow:var(--shadow-sm,none)}
+.fp-st-item>svg{width:20px;height:20px;color:var(--color-primary,#004E33);flex:none}.fp-st-tx{flex:1;min-width:0;font-size:.85rem}.fp-st-tx .fp-meta{display:block;margin-top:2px}
+.fp-meta{color:#64748b;font-size:.76rem}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
+.fp-bt{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:.82rem;white-space:nowrap}.fp-pri{background:var(--color-primary,#004E33);color:#fff;border-color:var(--color-primary,#004E33)}
+.fp-filtros{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
+.fp-filtros select,.fp-filtros input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros input{flex:1;min-width:220px}
+.fp-filtros .fp-qtd{align-self:center;color:#64748b;font-size:.8rem;margin-left:auto;white-space:nowrap}
+.fp-tabw{background:#fff;border-radius:var(--border-radius-md,10px);box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef;overflow:auto;max-height:70vh}
+.fp-tab{width:100%;border-collapse:collapse}.fp-tab th{position:sticky;top:0;z-index:2;background:#f1f5f3;text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.03em;color:#475569;padding:9px 10px}
+.fp-tab td{padding:7px 10px;border-top:1px solid #f1f5f9;vertical-align:middle;font-size:.84rem}.fp-tab th.n,.fp-tab td.n{text-align:right;white-space:nowrap}
+.fp-tab tr.fp-emp td{background:#f8fbf9;border-top:2px solid #e2ece6;padding:8px 10px;font-weight:700;color:var(--color-primary,#004E33);font-size:.82rem}.fp-tab tr.fp-emp td span{color:#64748b;font-weight:600;margin-left:8px}
+.fp-tab tbody tr:not(.fp-emp):hover td{background:#fafcfb}.fp-nome{font-weight:700}.fp-sub{display:block;color:#64748b;font-size:.74rem;margin-top:1px}
+.fp-selo{display:inline-block;border-radius:999px;padding:2px 9px;font-size:.72rem;font-weight:700;white-space:nowrap}.fp-sit{display:inline-block;border-radius:6px;padding:2px 8px;font-size:.72rem;font-weight:700}
+.fp-sit.inadimplente{background:#fee2e2;color:#b91c1c}.fp-sit.adimplente{background:#dcfce7;color:#15803d}.fp-desc{display:block;color:#64748b;font-size:.72rem;margin-top:2px;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-nominal{color:#94a3b8;font-weight:600}.fp-nominal small{display:block;font-size:.68rem;font-weight:500}
+.fp-olho{border:none;background:#e6f2ec;border-radius:8px;width:32px;height:30px;cursor:pointer;color:var(--color-primary,#004E33);display:grid;place-items:center}.fp-olho svg{width:16px;height:16px}.fp-olho:hover{background:#cde6d8}
+.fp-vazio{padding:30px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px}.fp-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px}
+.fp-mc{background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:16px}.fp-mc h4{margin:0 0 4px;color:#004E33}.fp-mg{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-top:10px}
+.fp-img{position:relative;width:320px;height:320px;border-radius:10px;overflow:hidden;background:#e2e8f0;display:grid;place-items:center;color:#64748b;font-size:.8rem;text-align:center}.fp-img img{width:100%;height:100%;display:block;image-rendering:auto}
+.fp-mapa{height:420px;border-radius:10px;background:#e2e8f0}.fp-mac{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:800px){.fp-mg{grid-template-columns:1fr}.fp-img{width:100%;height:auto;aspect-ratio:1}}`;
+        document.head.appendChild(st);
+      }
+      const d = this.dados;
+      if (this.carregando && !d) { r.innerHTML = `<div class="fp"><div class="fp-vazio">Carregando os lotes…</div></div>`; return; }
+      if (this.erro && !d) { r.innerHTML = `<div class="fp"><div class="fp-vazio">${esc(this.erro)}<br><br><button type="button" class="fp-bt" data-fprecarregar>Tentar de novo</button></div></div>`; this.ligar(); return; }
+      if (!d) return;
+      const L = this.linhasFiltradas();
+      const emps = new Map(); (d.linhas || []).forEach((l) => emps.set(l.cc, l.empreendimento));
+      // Lista agrupada por empreendimento (faixa com quantidade e VP somado); dentro, por grupo e VP.
+      const porEmp = new Map();
+      L.forEach((l) => { if (!porEmp.has(l.cc)) porEmp.set(l.cc, []); porEmp.get(l.cc).push(l); });
+      const blocos = [...porEmp].map(([cc, ls]) => ({ cc, nome: ls[0].empreendimento, ls, vp: ls.reduce((s, x) => s + (x.valorPresente || 0), 0) })).sort((a, z) => z.vp - a.vp);
+      let mostradas = 0;
+      const linha = (l) => { const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise;
+        const desc = l.fonte === "manual" ? "Marcado à mão" + (a && a.manual && a.manual.por ? " por " + a.manual.por : "")
+          : l.fonte === "vistoria" ? "Vistoria de campo: " + (l.vistoria && l.vistoria.estagio) + (l.vistoria && l.vistoria.em ? " (" + dataBr(l.vistoria.em) + ")" : "")
+          : l.fonte === "sem_imagem" ? "Sem imagem de satélite (" + (l.falha && l.falha.motivo ? l.falha.motivo : "erro") + "). Confira no mapa."
+          : a && a.classe ? (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") : "";
+        const selo = l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
+        return `<tr><td><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub">título ${esc(l.titulo)}</span>` : ""}</td>
+          <td><b>${esc(l.lote)}</b></td>
+          <td><span class="fp-sit ${esc(l.situacao)}">${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"}</span></td>
+          <td class="n">${l.vpQuitacao ? `<b>${brl(l.valorPresente)}</b>` : `<span class="fp-nominal" title="Saldo nominal (vencidas + a vencer), até consultar o Sienge">${brl(l.valorPresente)}<small>nominal · a calcular</small></span>`}</td>
+          <td class="n">${l.vencido ? `<span style="color:#b91c1c;font-weight:600">${brl(l.vencido)}</span>` : "—"}</td>
+          <td>${selo}${desc ? `<span class="fp-desc" title="${esc(desc)}">${esc(desc)}</span>` : ""}</td>
+          <td><button type="button" class="fp-olho" data-fpver="${esc(l.chave)}" title="Ver no mapa"><i data-lucide="eye"></i></button></td></tr>`; };
+      const corpo = blocos.map((bk) => {
+        const ls = bk.ls.slice(0, Math.max(0, 600 - mostradas)); mostradas += ls.length;
+        if (!ls.length) return "";
+        return `<tr class="fp-emp"><td colspan="7">${esc(bk.nome)}<span>${bk.ls.length} lote(s) · ${brl(bk.vp)}</span></td></tr>` + ls.map(linha).join("");
+      }).join("");
+      r.innerHTML = `<div class="fp">
+        <div class="fp-topo"><h3><i data-lucide="map-pin"></i>Financiamentos em potencial
+            <button type="button" class="fp-info${this.regras ? " on" : ""}" data-fpregras title="Regras e empreendimentos fora"><i data-lucide="info"></i></button></h3>
+          <div class="fp-acoes"><button type="button" class="fp-bt" data-fpcsv>⬇️ Exportar CSV</button><button type="button" class="fp-bt" data-fprecarregar>↻ Atualizar</button></div></div>
+        ${this.regras ? this.htmlRegras() : ""}
+        ${this.htmlCartoes()}${this.htmlAnalise()}
+        <div class="fp-filtros">
+          <select data-fpf="emp"><option value="">Todos os empreendimentos</option>${[...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => `<option value="${esc(cc)}"${this.filtro.emp === cc ? " selected" : ""}>${esc(cc)} · ${esc(n)}</option>`).join("")}</select>
+          <select data-fpf="sit"><option value="">Adimplentes e inadimplentes</option><option value="adimplente"${this.filtro.sit === "adimplente" ? " selected" : ""}>Adimplentes</option><option value="inadimplente"${this.filtro.sit === "inadimplente" ? " selected" : ""}>Inadimplentes</option></select>
+          <input type="search" data-fpf="busca" placeholder="Buscar cliente, lote ou título" value="${esc(this.filtro.busca)}">
+          <span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
+        </div>
+        ${L.length ? `<div class="fp-tabw"><table class="fp-tab"><thead><tr><th>Cliente</th><th>Lote</th><th>Situação</th><th class="n">Valor presente</th><th class="n">Vencido</th><th>Satélite</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>
+          ${L.length > 600 ? `<p class="fp-meta">Mostrando 600 de ${L.length}. Use os filtros ou exporte o CSV.</p>` : ""}`
+        : `<div class="fp-vazio">Nenhum lote neste filtro.</div>`}
+      </div>`;
+      if (window.lucide) try { window.lucide.createIcons(); } catch (e) {}
+      this.ligar();
+    },
+
+    ligar() {
+      const r = this.raiz(); if (!r) return;
+      const on = (sel, ev, fn) => r.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, () => fn(el)));
+      on("[data-fprecarregar]", "click", () => this.carregar());
+      on("[data-fpgrupo]", "click", (b) => { const g = b.getAttribute("data-fpgrupo"); this.filtro.grupo = this.filtro.grupo === g && g !== "potenciais" ? "potenciais" : g; this.render(); });
+      on("select[data-fpf]", "change", (el) => { this.filtro[el.getAttribute("data-fpf")] = el.value; this.render(); });
+      on("input[data-fpf=busca]", "input", (el) => { this.filtro.busca = el.value; clearTimeout(this._tb); this._tb = setTimeout(() => { this.render(); const i = this.raiz().querySelector("input[data-fpf=busca]"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
+      on("[data-fpver]", "click", (b) => this.ver(b.getAttribute("data-fpver")));
+      on("[data-fpanalisar]", "click", () => this.analisarTudo());
+      on("[data-fpvp]", "click", () => this.calcularVp());
+      on("[data-fpregras]", "click", () => { this.regras = !this.regras; this.render(); });
+      on("[data-fpparar]", "click", () => { this.parar = true; });
+      on("[data-fpcsv]", "click", () => this.csv());
+    },
+
+    async analisarTudo() {
+      if (this.analisando) return;
+      const total = (this.dados && this.dados.pendentes) || 0;
+      this.parar = false; this.analisando = { feitos: 0, falta: total, total, erros: 0 }; this.render();
+      try {
+        for (let volta = 0; volta < 200 && !this.parar; volta++) {
+          const o = await api({ acao: "analisar", limite: 12 });
+          this.analisando.feitos += o.analisados; this.analisando.erros += o.erros; this.analisando.falta = o.falta;
+          this.render();
+          if (o.erro) this.analisando.ultimoErro = o.erro;
+          if (!o.falta || (!o.analisados && !o.erros)) break;
+        }
+      } catch (e) { toast("Análise interrompida: " + (e.message || e), "error"); }
+      const A = this.analisando; this.analisando = null;
+      await this.carregar();
+      if (A) toast(A.feitos + " lote(s) analisado(s)" + (A.erros ? ", " + A.erros + " sem imagem por enquanto (tentam de novo amanhã)" + (A.ultimoErro ? ". Motivo: " + A.ultimoErro : "") : "") + ".", A.erros ? "warning" : "success");
+    },
+
+    // 11/12/2026: valor presente da quitação no Sienge (mesmo número da ficha do cliente), 25 por chamada.
+    async calcularVp() {
+      if (this.calculandoVp || this.analisando) return;
+      const total = (this.dados && this.dados.vpPendentes) || 0;
+      this.parar = false; this.calculandoVp = { feitos: 0, falta: total, total, erros: 0 }; this.render();
+      try {
+        for (let volta = 0; volta < 100 && !this.parar; volta++) {
+          const o = await api({ acao: "vp", limite: 25 });
+          this.calculandoVp.feitos += o.calculados; this.calculandoVp.erros += o.erros; this.calculandoVp.falta = o.falta;
+          this.render();
+          if (!o.falta || (!o.calculados && !o.erros)) break;
+        }
+      } catch (e) { toast("Consulta interrompida: " + (e.message || e), "error"); }
+      const V = this.calculandoVp; this.calculandoVp = null;
+      await this.carregar();
+      if (V) toast(V.feitos + " valor(es) presente(s) atualizado(s)" + (V.erros ? ", " + V.erros + " sem resposta do Sienge" : "") + ".", V.erros ? "warning" : "success");
+    },
+
+    ver(chave) {
+      const l = ((this.dados && this.dados.linhas) || []).find((x) => x.chave === chave); if (!l) return;
+      const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise, m = a && a.metricas, pode = this.dados.podeEditar;
+      const wrap = document.createElement("div"); wrap.className = "fp-modal";
+      wrap.innerHTML = `<div class="fp-mc"><div style="display:flex;justify-content:space-between;gap:10px"><div><h4>${esc(l.cliente || "Cliente")} · ${esc(l.lote)}</h4>
+          <div class="fp-meta">${esc(l.empreendimento)} · ${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"} · valor presente <b>${brl(l.valorPresente)}</b> · ${l.lat.toFixed(6)}, ${l.lng.toFixed(6)}</div></div>
+          <button type="button" class="fp-bt" data-fpfechar>✕</button></div>
+        <div style="margin-top:8px"><span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>
+          ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
+          ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>
+        <div class="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
+            <div class="fp-meta" style="margin-top:6px">Imagem analisada (Esri), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m.${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
+          <div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google (pode ser mais recente). <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
+        <div class="fp-mac">
+          ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
+          ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
+        </div></div>`;
+      document.body.appendChild(wrap);
+      api({ acao: "imagem", chave: l.chave }).then((o) => { const b = wrap.querySelector("#fp-img"); if (b) b.innerHTML = `<img alt="Imagem analisada" src="${o.png}">`; },
+        (e) => { const b = wrap.querySelector("#fp-img"); if (b) b.textContent = "Sem imagem da Esri agora: " + (e.message || e); });
+      const fechar = () => { try { if (this._mapa) this._mapa.remove(); } catch (e) {} this._mapa = null; wrap.remove(); };
+      wrap.addEventListener("click", (e) => { if (e.target === wrap) fechar(); });
+      wrap.querySelector("[data-fpfechar]").onclick = fechar;
+      const fic = wrap.querySelector("[data-fpficha]"); if (fic) fic.onclick = () => { fechar(); window.viewCustomerCard(l.clienteId); };
+      wrap.querySelectorAll("[data-fpmarcar]").forEach((b) => { b.onclick = async () => {
+        b.disabled = true;
+        try { await api({ acao: "marcar", chave: l.chave, grupo: b.getAttribute("data-fpmarcar") }); toast("Marcação salva."); fechar(); await this.carregar(); }
+        catch (e) { b.disabled = false; toast(e.message || String(e), "error"); }
+      }; });
+      const re = wrap.querySelector("[data-fpreanalisar]"); if (re) re.onclick = async () => {
+        re.disabled = true; re.textContent = "Analisando…";
+        try { const o = await api({ acao: "analisar", chaves: [l.chave] }); toast(o.analisados ? "Lote analisado de novo." : "Não consegui analisar agora.", o.analisados ? "success" : "warning"); fechar(); await this.carregar(); }
+        catch (e) { re.disabled = false; re.textContent = "🛰️ Analisar de novo"; toast(e.message || String(e), "error"); }
+      };
+      if (window.L && typeof window.L.map === "function") {
+        try {
+          const map = window.L.map(wrap.querySelector("#fp-mapa"), { maxZoom: 21 }).setView([l.lat, l.lng], 20);
+          window.L.tileLayer("https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] }).addTo(map);
+          window.L.circle([l.lat, l.lng], { radius: RAIO_M, color: "#facc15", weight: 2, fillOpacity: 0.05 }).addTo(map);
+          window.L.circleMarker([l.lat, l.lng], { radius: 3, color: "#facc15", fillOpacity: 1 }).addTo(map);
+          this._mapa = map; setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 150);
+        } catch (e) { console.warn("[Financiamentos em potencial] mapa:", e); }
+      }
+    },
+
+    csv() {
+      const L = this.linhasFiltradas();
+      const c = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+      const n = (v) => (Number(v) || 0).toFixed(2).replace(".", ",");
+      const linhas = [["Cliente", "Título", "Empreendimento", "Lote", "Situação", "Valor presente", "VP calculado no Sienge", "Vencido", "Grupo", "Análise", "Confiança", "Descrição", "Fonte", "Latitude", "Longitude"].map(c).join(";")]
+        .concat(L.map((l) => [l.cliente, l.titulo, l.empreendimento, l.lote, l.situacao, n(l.valorPresente), l.vpQuitacao ? "sim" : "não (nominal)", n(l.vencido), (GRUPOS[l.grupo] || {}).rot || l.grupo,
+          l.analise ? CLASSE[l.analise.classe] || l.analise.classe : "", l.analise && l.analise.confianca ? Math.round(l.analise.confianca * 100) + "%" : "", l.analise ? l.analise.descricao : "", l.fonte, l.lat, l.lng].map(c).join(";")));
+      const blob = new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "financiamentos-em-potencial.csv"; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    },
+
+    init() { if (!this.raiz()) return; if (!this.dados && !this.carregando) this.carregar(); else this.render(); }
+  };
+
+  window.FinanciamentoPotencialApp = App;
+  document.addEventListener("tabChanged", (e) => { if (e.detail === "financiamento-potencial") App.init(); });
+})();

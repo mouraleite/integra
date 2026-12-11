@@ -10,7 +10,7 @@
   "use strict";
 
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  const est = { raiz: null, opts: {}, eu: null, erro: "", sel: "", dados: {}, carregando: false, graficos: [], acessos: null, msgAcesso: "", empAberto: "" };
+  const est = { raiz: null, opts: {}, eu: null, erro: "", sel: "", dados: {}, carregando: false, graficos: [], acessos: null, msgAcesso: "", empAberto: "", aba: "inicio" };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const brl = (n) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -146,6 +146,134 @@
     </section>`;
   }
 
+  /* 11/12/2026: o portal em tópicos, agrupados (Comercial, Financeiro, Administração). A entrada mostra cada tópico
+     com o resumo numa linha; ao tocar, abre a página do tópico, com "‹ Tópicos" para voltar (o Voltar do celular também). */
+  const pctTxt = (n) => String(n == null ? 0 : n).replace(".", ",") + "%";
+  const ultimaTxt = (r) => (r.ultima ? MESES[Number(r.ultima.slice(5, 7)) - 1] + "/" + r.ultima.slice(0, 4) : "—");
+  function topicos(d) {
+    const ano = new Date().getFullYear();
+    const v = d.vendas, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
+    const st = i.situacao || { emDia: 0, inadimplentes: 0, quitados: 0 };
+    const tem12 = !!r.proximos12;
+    const lista = [
+      { grupo: "Comercial", id: "vendas", ic: "📈", tit: "Vendas e distratos",
+        resumo: `<b>${int(v.ano.vendas)}</b> vendas em ${ano} · <b class="ruim">${int(v.ano.distratos)}</b> distratos · ${curto(v.ano.vgv)} de VGV`,
+        html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas })) },
+      { grupo: "Comercial", id: "perfil", ic: "🧭", tit: "Perfil das vendas", se: !!(v.perfil && v.perfil.vendas),
+        resumo: v.perfil && v.perfil.vendas ? v.perfil.faixas.map((f) => `${esc(f.nome)} <b>${pctTxt(f.pct)}</b>`).join(" · ") : "",
+        html: () => htmlPerfil(v.perfil, "Perfil das vendas de " + ano) + htmlPerfil(v.perfilMes, "Perfil das vendas do mês") },
+      { grupo: "Comercial", id: "estoque", ic: "🗺️", tit: "Estoque de lotes",
+        resumo: `<b>${int(e.D)}</b> disponíveis de ${int(e.total)} · <b>${pc(e.V, e.total)}</b> vendido`,
+        html: () => htmlEstoque(d.estoque) },
+      { grupo: "Financeiro", id: "receb", ic: "📅", tit: tem12 ? "Recebimento nos próximos 12 meses" : "Fluxo de recebíveis",
+        resumo: tem12 ? `<b>${curto(r.total12)}</b> em 12 meses · média ${curto(r.mediaMes12)}/mês` : `<b>${curto(r.aVencer)}</b> a receber até ${ultimaTxt(r)}`,
+        html: () => (tem12 ? htmlReceb12(r) : htmlRecebiveis(r)) },
+      { grupo: "Financeiro", id: "anos", ic: "🗓️", tit: "Recebíveis ao longo dos anos", se: tem12,
+        resumo: `<b>${curto(r.aVencer)}</b> até ${ultimaTxt(r)} · <b class="ruim">${curto(r.vencido)}</b> vencido`,
+        html: () => htmlRecebAnos(r) },
+      { grupo: "Financeiro", id: "carteira", ic: "📋", tit: "Situação dos contratos",
+        resumo: `<b>${int(st.emDia)}</b> em dia · <b class="ruim">${int(st.inadimplentes)}</b> inadimplentes · <b>${int(st.quitados)}</b> quitados`,
+        html: () => htmlCarteira(i) },
+      { grupo: "Financeiro", id: "inad", ic: "⚠️", tit: "Inadimplência",
+        resumo: `<b class="ruim">${curto(i.valor)}</b> vencido · ${pctTxt(i.pctLotes)} dos contratos`,
+        html: () => htmlInad(i) },
+      { grupo: "Administração", id: "acessos", ic: "🔐", tit: "Acessos dos parceiros", se: !!(est.eu && est.eu.admin),
+        resumo: "Liberar e desligar os e-mails que veem esta parceria",
+        html: () => htmlAcessos() }
+    ];
+    return lista.filter((t) => t.se !== false);
+  }
+  function htmlInicio(d) {
+    const ts = topicos(d), grupos = [];
+    ts.forEach((t) => { if (grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
+    return grupos.map((g) => `<div class="pc-grupo">${esc(g)}</div><div class="pc-topicos">${ts.filter((t) => t.grupo === g).map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
+        <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`).join("")
+      + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
+  }
+  function htmlTopico(d) {
+    const ts = topicos(d), t = ts.find((x) => x.id === est.aba);
+    if (!t) { est.aba = "inicio"; return htmlInicio(d); }
+    const doGrupo = ts.filter((x) => x.grupo === t.grupo);
+    return `<div class="pc-topo-tp"><button type="button" class="pc-voltar" id="pc-voltar">‹ Tópicos</button><span>${esc(t.grupo)}</span></div>
+      ${doGrupo.length > 1 ? `<nav class="pc-abas">${doGrupo.map((x) => `<button type="button" class="pc-aba${x.id === t.id ? " on" : ""}" data-pc-aba="${x.id}" data-pc-troca="1">${esc(x.tit)}</button>`).join("")}</nav>` : ""}
+      ${t.html()}`;
+  }
+  function irTopico(id, troca) {
+    const antes = est.aba;
+    est.aba = id;
+    try {
+      if (id !== "inicio" && antes === "inicio") history.pushState({ pcTopico: id }, "");
+      else if (id !== "inicio" && troca) history.replaceState({ pcTopico: id }, "");
+    } catch (e) {}
+    pintar();
+    if (est.raiz && est.raiz.scrollIntoView) est.raiz.scrollIntoView({ block: "start" });
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("popstate", () => {
+    if (est.raiz && document.body.contains(est.raiz) && est.aba !== "inicio") { est.aba = "inicio"; pintar(); }
+  });
+
+  const COR_PERFIL = { avista: "#105436", curto: "#22a06b", longo: "#93c5fd" };
+  function htmlPerfilBarra(p) {
+    return `<span class="pc-pbar">${p.faixas.map((f) => (f.vendas ? `<i style="width:${f.pct}%;background:${COR_PERFIL[f.id]}"></i>` : "")).join("")}</span>
+      <div class="pc-pleg">${p.faixas.map((f) => `<span><i style="background:${COR_PERFIL[f.id]}"></i>${esc(f.nome)} <b>${pctTxt(f.pct)}</b></span>`).join("")}</div>`;
+  }
+  function htmlPerfil(p, titulo) {
+    if (!p || !p.vendas) return "";
+    return `<section class="card pc-card">
+      <h3>${titulo}</h3>
+      ${htmlPerfilBarra(p)}
+      <div class="pc-perfis">${p.faixas.map((f) => `<div class="pc-perfil" style="border-top-color:${COR_PERFIL[f.id]}">
+        <div class="pc-perfil-tit"><b>${esc(f.nome)}</b>${f.sub ? `<small>${esc(f.sub)}</small>` : ""}</div>
+        <div class="pc-perfil-n"><b>${int(f.vendas)}</b><span>${f.vendas === 1 ? "lote" : "lotes"} · ${pctTxt(f.pct)}</span></div>
+        <dl><dt>VGV</dt><dd>${curto(f.vgv)}</dd><dt>Ticket médio</dt><dd>${curto(f.ticket)}</dd>${f.id !== "avista" ? `<dt>Prazo médio</dt><dd>${f.prazoMedio ? int(f.prazoMedio) + " meses" : "—"}</dd><dt>Com juros</dt><dd>${f.vendas ? pc(f.comJuros, f.vendas) : "—"}</dd>` : ""}</dl>
+      </div>`).join("")}</div>
+      <div class="pc-linha"><span>Ticket médio geral <b>${curto(p.ticket)}</b></span><span>Prazo médio (parcelados) <b>${p.prazoMedio ? int(p.prazoMedio) + " meses" : "—"}</b></span></div>
+      <p class="pc-nota">Prazo = maior número de parcelas entre as condições de pagamento do contrato. Curto prazo: até 36 meses; longo prazo: mais de 36.</p>
+    </section>`;
+  }
+
+  function htmlReceb12(r) {
+    const tot = r.aVencer || 0;
+    return `<section class="card pc-card">
+      <h3>Próximos 12 meses</h3>
+      <div class="pc-kpis">
+        <div><small>Total em 12 meses</small><b>${curto(r.total12)}</b><span>${pc(r.total12, tot)} do que falta receber</span></div>
+        <div><small>Média por mês</small><b>${curto(r.mediaMes12)}</b><span>${int(r.contratos)} contratos pagando</span></div>
+      </div>
+      <div class="pc-graf"><canvas id="pc-g-12"></canvas></div>
+    </section>`;
+  }
+  function htmlRecebAnos(r) {
+    const tot = r.aVencer || 0;
+    const maxA = Math.max(1, ...(r.anos || []).map((a) => a.valor));
+    return `<section class="card pc-card">
+      <h3>Ao longo dos anos</h3>
+      <div class="pc-kpis">
+        <div><small>A receber até o fim</small><b>${curto(r.aVencer)}</b><span>última parcela ${r.ultima ? MESES[Number(r.ultima.slice(5, 7)) - 1] + "/" + r.ultima.slice(0, 4) : "—"}</span></div>
+        <div class="ruim"><small>Vencido em aberto</small><b>${curto(r.vencido)}</b><span>fora do fluxo</span></div>
+      </div>
+      <div class="pc-anos">${(r.anos || []).map((a) => `<div class="pc-ano"><span>${esc(a.ano)}</span><span class="pc-fbar"><i style="width:${(a.valor / maxA * 100).toFixed(1)}%"></i></span><b>${curto(a.valor)}</b><small>${pc(a.valor, tot)}</small></div>`).join("")}</div>
+      <p class="pc-nota">Valor nominal das parcelas em aberto (sem correção), por vencimento. Não conta quitados nem distratados.</p>
+    </section>`;
+  }
+
+  function htmlCarteira(i) {
+    const st = i.situacao || { emDia: 0, inadimplentes: 0, quitados: 0 };
+    const tot = st.emDia + st.inadimplentes + st.quitados;
+    const seg = (n, cls) => (n ? `<i class="${cls}" style="width:${(n / tot * 100).toFixed(2)}%"></i>` : "");
+    return `<section class="card pc-card">
+      <h3>Situação dos contratos</h3>
+      <div class="pc-sit">
+        <div class="ok"><b>${int(st.emDia)}</b><span>pagando em dia</span><small>${pc(st.emDia, tot)}</small></div>
+        <div class="atr"><b>${int(st.inadimplentes)}</b><span>inadimplentes</span><small>${pc(st.inadimplentes, tot)}</small></div>
+        <div class="qt"><b>${int(st.quitados)}</b><span>quitados</span><small>${pc(st.quitados, tot)}</small></div>
+      </div>
+      <span class="pc-pbar">${seg(st.emDia, "ok")}${seg(st.inadimplentes, "atr")}${seg(st.quitados, "qt")}</span>
+      <div class="pc-linha"><span>Carteira a receber <b>${curto(i.carteira)}</b></span><span>Vencido por contrato em atraso <b>${curto(i.ticketAtraso)}</b></span></div>
+    </section>`;
+  }
+
   function htmlAcessos() {
     if (!(est.eu && est.eu.admin) || !est.sel) return "";
     const lista = est.acessos;
@@ -193,6 +321,18 @@
         options: base((v) => (Number.isInteger(v) ? v : ""))
       }));
     }
+    const cv12 = est.raiz.querySelector("#pc-g-12");
+    if (cv12) {
+      const m = d.recebiveis.proximos12 || [];
+      const o = base(fmt);
+      o.plugins.legend.display = false;
+      o.plugins.tooltip = { callbacks: { label: (c) => brl(c.raw) } };
+      est.graficos.push(new window.Chart(cv12.getContext("2d"), {
+        type: "bar",
+        data: { labels: m.map((x) => mesRot(x.mes)), datasets: [{ label: "A receber", data: m.map((x) => x.valor), backgroundColor: "#1b8253", borderRadius: 4 }] },
+        options: o
+      }));
+    }
     const cv2 = est.raiz.querySelector("#pc-g-receb");
     if (cv2) {
       const m = d.recebiveis.meses || [];
@@ -229,8 +369,7 @@
     else {
       corpo = `<div class="vd-barra"><span>${esc(d.parceria.nome)}${d.posicaoEm ? " · posição de " + dataBr(d.posicaoEm) : ""}</span><button type="button" id="pc-atualizar">${atual.carregando ? "Atualizando…" : "Atualizar"}</button></div>
         ${atual.erro ? `<p class="cp-erro">${esc(atual.erro)}</p>` : ""}
-        ${htmlVendas(Object.assign({}, d.vendas, { aviso: d.avisoVendas }))}${htmlEstoque(d.estoque)}${htmlRecebiveis(d.recebiveis)}${htmlInad(d.inadimplencia)}${htmlAcessos()}
-        <details class="rk-regra"><summary>De onde vem</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
+        ${est.aba === "inicio" ? htmlInicio(d) : htmlTopico(d)}`;
     }
     raiz.innerHTML = seletor + corpo;
     const s = raiz.querySelector("#pc-parceria");
@@ -239,6 +378,10 @@
     if (at) at.onclick = () => carregarResumo(true);
     const rn = raiz.querySelector("#pc-resumo-novo");
     if (rn) rn.onclick = () => carregarResumo(true);
+    raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
+    const vt = raiz.querySelector("#pc-voltar");
+    if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };
+    const ab = raiz.querySelector(".pc-aba.on"); if (ab && ab.scrollIntoView) ab.scrollIntoView({ block: "nearest", inline: "center" });
     ligarAcessos();
     if (d) graficos(d);
   }

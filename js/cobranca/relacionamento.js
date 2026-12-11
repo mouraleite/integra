@@ -2825,12 +2825,12 @@ const RelacionamentoApp = {
         </div>`;
       const pag2 = `<div class="qui-corpo" style="font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;color:#111;">
         ${P(`Requer, ainda, que conste expressamente do ato registral que a averbação:`)}
-        <ol style="margin:0 0 12px 2.5em;padding-left:1.2em;">
-          <li style="margin-bottom:4px;">se limita aos efeitos previstos no art. 167, inciso II, item 32, da Lei nº 6.015/1973;</li>
-          <li style="margin-bottom:4px;">não implica transferência do domínio ao compromissário comprador;</li>
-          <li style="margin-bottom:4px;">não substitui o registro do título translativo da propriedade; e</li>
-          <li style="margin-bottom:4px;">não prejudica a análise da sujeição passiva tributária pelo Município, na forma da legislação aplicável.</li>
-        </ol>
+        <div style="margin:0 0 12px 2.5em;">
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">1.</div><div style="flex:1;">se limita aos efeitos previstos no art. 167, inciso II, item 32, da Lei nº 6.015/1973;</div></div>
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">2.</div><div style="flex:1;">não implica transferência do domínio ao compromissário comprador;</div></div>
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">3.</div><div style="flex:1;">não substitui o registro do título translativo da propriedade; e</div></div>
+          <div style="display:flex;gap:0;margin-bottom:6px;"><div style="flex:0 0 2em;">4.</div><div style="flex:1;">não prejudica a análise da sujeição passiva tributária pelo Município, na forma da legislação aplicável.</div></div>
+        </div>
         ${P(`A requerente declara, para os devidos fins, que o presente pedido se baseia na quitação integral do preço do imóvel e na documentação contratual apresentada, permanecendo o compromissário comprador responsável pela adoção das providências necessárias à lavratura e ao registro do título translativo de propriedade, bem como pelas obrigações tributárias e demais encargos que lhe sejam atribuídos no instrumento contratual.`)}
         ${P(`Diante do exposto, requer o recebimento e o processamento do presente pedido, com a consequente averbação do Termo de Quitação na matrícula nº <strong>${e(matricula)}</strong>, caso atendidos os requisitos legais e registrais aplicáveis.`)}
         <p style="margin:18px 0 0;text-indent:2.5em;">Termos em que, pede deferimento.</p>
@@ -3147,6 +3147,7 @@ const RelacionamentoApp = {
     const W = 794, H = 1123, PAD_X = 57, PAD_TOP = 38, PAD_BOTTOM = 64;
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");
+    if (typeof window.prepararFontesPdf === "function") await window.prepararFontesPdf(pdf);
     for (let i = 0; i < paginas.length; i++) {
       const page = document.createElement("div");
       page.style.cssText = `position:fixed;left:-13000px;top:0;width:${W}px;height:${H}px;background:#fff;box-sizing:border-box;padding:${PAD_TOP}px ${PAD_X}px ${PAD_BOTTOM}px;overflow:hidden;color:#111;`;

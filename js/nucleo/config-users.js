@@ -258,6 +258,7 @@ const ConfigUsersApp = {
       || savedPerms.sub_fin_finan_financiamento_acessar === true
       || savedPerms.sub_fin_finan_financiamento_visualizar === true
       || savedPerms.sub_fin_finan_financiamento_editar === true
+      || ["acessar", "visualizar", "editar"].some((a) => savedPerms["sub_fin_finan_potencial_" + a] === true)
     )) {
       savedPerms.mod_financiamento = true;
       savedPerms.sub_financiamento_geral = true;
@@ -563,6 +564,7 @@ const ConfigUsersApp = {
       name: "Financiamento", icon: "landmark", key: "mod_financiamento",
       submodules: [{ name: "Financiamento", key: "sub_financiamento_geral", actions: [
         { id: "financiamento", label: "Financiamento", permBase: "sub_fin_finan_financiamento" },
+        { id: "potencial", label: "Financiamentos em potencial", permBase: "sub_fin_finan_potencial" },
         { id: "config", label: "Configurações", permBase: "sub_financiamento_geral_config" }
       ] }]
     },
@@ -633,7 +635,8 @@ const ConfigUsersApp = {
         { name: "Condições de Pagamento", key: "sub_com_condicoes", actions: [{ id: "condicoes_pagamento", label: "Condições de Pagamento", permBase: "sub_com_geral_condicoes_pagamento" }] },
         { name: "Controle de comissão", key: "sub_com_comissao", actions: [{ id: "controle_comissao", label: "Controle de comissão", permBase: "sub_com_geral_controle_comissao" }] },
         { name: "Posição de estoque", key: "sub_com_estoque", actions: [{ id: "estoque", label: "Posição de estoque", permBase: "sub_com_geral_estoque" }] },
-        { name: "Tabelas vigentes", key: "sub_com_tabelas", actions: [{ id: "tabelas_vigentes", label: "Tabelas vigentes", permBase: "sub_com_geral_tabelas_vigentes" }] }
+        { name: "Tabelas vigentes", key: "sub_com_tabelas", actions: [{ id: "tabelas_vigentes", label: "Tabelas vigentes", permBase: "sub_com_geral_tabelas_vigentes" }] },
+        { name: "Black list", key: "sub_com_black_list", actions: [{ id: "black_list", label: "Black list (diagnóstico do cliente)", permBase: "sub_com_geral_black_list" }] }
       ]
     },
     {
@@ -650,6 +653,7 @@ const ConfigUsersApp = {
         { name: "Documentos para assinar", key: "sub_rel_docs", actions: [{ id: "documentos_assinar", label: "Documentos para assinar", permBase: "sub_rel_geral_documentos_assinar" }] },
         { name: "Registro", key: "sub_rel_registro", actions: [{ id: "registro", label: "Registro", permBase: "sub_rel_geral_registro" }] },
         { name: "Previsão de obras", key: "sub_rel_previsao_obras", actions: [{ id: "previsao_obras", label: "Previsão de obras", permBase: "sub_rel_geral_previsao_obras" }] },
+        { name: "MonitoriA", key: "sub_rel_base_conhecimento", actions: [{ id: "base_conhecimento", label: "MonitoriA (monitor do Conecta)", permBase: "sub_rel_geral_base_conhecimento" }] },
         { name: "Imagem de Satélite", key: "sub_rel_satelite", actions: [{ id: "imagem_satelite", label: "Imagem de Satélite", permBase: "sub_rel_geral_imagem_satelite" }] }
       ]
     },

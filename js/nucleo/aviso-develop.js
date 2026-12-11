@@ -750,6 +750,63 @@
     }
     return partes.slice(0, 2).join(" › ");
   }
+  // 11/12/2026: módulo e item do menu de cada alteração (para o administrador ler o pedido agrupado).
+  // 1) assunto ("Onde fica" ou prefixo do título) achado no menu do Integra -> caminho completo do menu;
+  // 2) senão, o próprio assunto ("Módulo › Item"); 3) senão, "Outros".
+  function moduloItemDe(c) {
+    const assunto = assuntoDe(c);
+    if (assunto && assunto !== "Outros assuntos") {
+      const menu = menuTelas();
+      const ultimo = assunto.split(/\s*›\s*/).pop();
+      const tabs = telasNoTexto(menu, ultimo, false);
+      const t = tabs.length ? telaPorTab(tabs[0]) : null;
+      const partes = String((t && t.caminho) || assunto).split(/\s*›\s*/).filter(Boolean);
+      if (partes.length > 1) return { modulo: partes[0], item: partes.slice(1).join(" › ") };
+      return { modulo: t ? partes[0] : "Outros", item: partes[0] };
+    }
+    return { modulo: "Outros", item: "Outros assuntos" };
+  }
+  function gruposMenu(lista) {
+    const mods = [], porMod = {};
+    (lista || []).forEach((c, i) => {
+      const { modulo, item } = moduloItemDe(c);
+      if (!porMod[modulo]) { porMod[modulo] = { modulo, itens: [], porItem: {} }; mods.push(porMod[modulo]); }
+      const m = porMod[modulo];
+      if (!m.porItem[item]) { m.porItem[item] = { item, lista: [], manut: [] }; m.itens.push(m.porItem[item]); }
+      (ehManutencao(c) ? m.porItem[item].manut : m.porItem[item].lista).push([c, i]);
+    });
+    mods.sort((a, b) => (a.modulo === "Outros") - (b.modulo === "Outros"));
+    return mods;
+  }
+  // Frases do resumo sem IA: títulos sem o prefixo do assunto, sem repetição.
+  function frasesSimples(item, pares) {
+    const vistos = new Set(), out = [];
+    pares.forEach(([c]) => {
+      const t = frase(c.titulo).replace(/^[^:]{3,60}:\s*/, "");
+      const k = t.toLowerCase();
+      if (t && !vistos.has(k)) { vistos.add(k); out.push(t.charAt(0).toUpperCase() + t.slice(1)); }
+    });
+    return out;
+  }
+  function htmlResumoMenu(lista, ia) {
+    const mods = gruposMenu(lista);
+    if (!mods.length) return "";
+    const porChave = {};
+    ((ia && ia.grupos) || []).forEach((g) => { porChave[g.modulo + "|" + g.item] = g.frases || []; });
+    return `<div class="avsol-resumo"><div class="avsol-tit">Resumo para o administrador${ia ? "" : ` <span class="avsol-meta2 avsol-resumo-st">${ia === null ? "" : "resumindo com a IA…"}</span>`}</div>
+      ${mods.map((m) => `<div class="avsol-res-mod"><b class="avsol-res-modnome">${esc(m.modulo)}</b>
+        ${m.itens.map((it) => {
+          const n = it.lista.length + it.manut.length;
+          const fr = porChave[m.modulo + "|" + it.item];
+          const simples = frasesSimples(it.item, it.lista);
+          const linhas = fr && fr.length ? fr : simples.slice(0, 5);
+          const resto = fr && fr.length ? 0 : Math.max(0, simples.length - 5);
+          return `<div class="avsol-res-item"><div><b>${esc(it.item)}</b> <span class="avsol-meta2">${n} ${n === 1 ? "alteração" : "alterações"}</span></div>
+            <ul>${linhas.map((l) => `<li>${esc(l)}</li>`).join("")}${resto ? `<li class="avsol-meta2">e mais ${resto} ${resto === 1 ? "ajuste" : "ajustes"} (veja a lista abaixo)</li>` : ""}</ul></div>`;
+        }).join("")}</div>`).join("")}
+    </div>`;
+  }
+
   // Alteração de manutenção (trazer a produção, corrigir conflito, só versão): não muda nada para quem usa.
   function ehManutencao(c) {
     return /^(traz as novidades da main|corrige marcas de conflito|merge\b)/i.test(String((c && c.titulo) || "").trim());
@@ -810,21 +867,17 @@
     // para o "Publicar até aqui" continuar valendo pela ordem das alterações.
     const li = (c, i, extra) => `<li class="avsol-ci${extra || ""}" data-sha="${esc(c.sha)}" data-i="${i}">${htmlCommit(c, opts)}</li>`;
     const itensOrdem = lista.map((c, i) => li(c, i)).join("");
-    const grupos = [];
-    const porNome = {};
-    lista.forEach((c, i) => {
-      const nome = assuntoDe(c);
-      if (!porNome[nome]) { porNome[nome] = { nome, itens: [], manut: [] }; grupos.push(porNome[nome]); }
-      (ehManutencao(c) ? porNome[nome].manut : porNome[nome].itens).push([c, i]);
-    });
-    const itensAssunto = grupos.map((g) => {
-      const n = g.itens.length + g.manut.length;
-      return `<li class="avsol-grupo"><details open data-assunto="${esc(g.nome)}"><summary><b>${esc(g.nome)}</b> <span class="avsol-meta2">${n} ${n === 1 ? "alteração" : "alterações"}</span></summary>
-        <ul class="avsol-lista avsol-cis">${g.itens.map(([c, i]) => li(c, i)).join("")}</ul>
-        ${htmlCobertas(g.manut.map(([c, i]) => li(c, i, " coberta")).join(""), g.manut.length, true)}
-      </details></li>`;
-    }).join("");
-    const itens = lista.length ? `<div class="avsol-visoes"><button type="button" class="avsol-visao on" data-visao="assunto">Por assunto</button><button type="button" class="avsol-visao" data-visao="ordem">Em ordem</button>
+    // 11/12/2026: agrupado por módulo e, dentro dele, pelo item do menu.
+    const itensAssunto = gruposMenu(lista).map((m) => `<li class="avsol-modulo"><div class="avsol-modnome">${esc(m.modulo)}</div>
+      <ul class="avsol-lista avsol-assuntos">${m.itens.map((g) => {
+        const n = g.lista.length + g.manut.length;
+        return `<li class="avsol-grupo"><details data-assunto="${esc(m.modulo + " › " + g.item)}"><summary><b>${esc(g.item)}</b> <span class="avsol-meta2">${n} ${n === 1 ? "alteração" : "alterações"}</span></summary>
+          <ul class="avsol-lista avsol-cis">${g.lista.map(([c, i]) => li(c, i)).join("")}</ul>
+          ${htmlCobertas(g.manut.map(([c, i]) => li(c, i, " coberta")).join(""), g.manut.length, true)}
+        </details></li>`;
+      }).join("")}</ul></li>`).join("");
+    const resumoBox = lista.length ? `<div class="avsol-resumo-area">${htmlResumoMenu(lista, opts && opts.id ? undefined : null)}</div>` : "";
+    const itens = lista.length ? `<div class="avsol-visoes"><button type="button" class="avsol-visao on" data-visao="assunto">Por módulo e menu</button><button type="button" class="avsol-visao" data-visao="ordem">Em ordem</button>
       <span class="avsol-meta2">Os grupos são só para leitura: "Publicar até aqui" segue a ordem das alterações, e as alterações recolhidas continuam indo junto.</span></div>
       <ul class="avsol-lista avsol-assuntos" data-visao-lista="assunto">${itensAssunto}</ul>
       <ul class="avsol-lista avsol-cis" data-visao-lista="ordem" style="display:none">${itensOrdem}</ul>` : "";
@@ -843,6 +896,7 @@
       </div>`;
     }).join("");
     return `
+      ${resumoBox}
       ${itens ? `<div class="avsol-alteracoes"><div class="avsol-tit">${opts && opts.escolher ? "Alterações (da mais nova para a mais antiga): marque até onde publicar" : "Passo a passo do que foi feito"}</div>${itens}</div>` : ""}
       <div class="avsol-rodape">
         <span class="avsol-tam ${tam[1]}">Mudança ${tam[0]}</span>
@@ -935,6 +989,13 @@
       ".avsol-visao{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:3px 12px;font-size:.78rem;font-weight:700;color:#475569;cursor:pointer;}",
       ".avsol-visao.on{background:#105436;border-color:#105436;color:#fff;}",
       ".avsol-assuntos{list-style:none;padding-left:0;display:flex;flex-direction:column;gap:8px;}",
+      ".avsol-modulo{list-style:none;display:flex;flex-direction:column;gap:6px;}",
+      ".avsol-modnome{font-weight:800;color:#14532d;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;}",
+      ".avsol-resumo{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;color:#0f172a;}",
+      ".avsol-res-modnome{display:block;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:#14532d;margin-bottom:2px;}",
+      ".avsol-res-item{margin:2px 0 6px 0;font-size:.84rem;}",
+      ".avsol-res-item ul{margin:3px 0 0;padding-left:18px;}",
+      ".avsol-res-item li{margin:1px 0;}",
       ".avsol-grupo > details{border:1px solid #d1fae5;border-radius:10px;padding:6px 10px;background:#f8fffb;}",
       ".avsol-grupo > details > summary{cursor:pointer;padding:4px 0;color:#105436;}",
       ".avsol-cobertas{margin-top:6px;}",
@@ -1422,6 +1483,31 @@
     return cs.length > 1 && cs.every((c) => /^[0-9a-f]{40}$/.test(String(c.shaCompleto || "")));
   }
 
+  /** Resumo do pedido pela IA (só na produção, onde está a chave): agrupa pelo menu e pede as frases ao servidor. */
+  const cacheResumo = {};
+  function ligarResumoIA(caixa, s) {
+    const area = caixa.querySelector(".avsol-resumo-area");
+    if (!area) return;
+    const lista = (s && s.commits) || [];
+    const st = () => area.querySelector(".avsol-resumo-st");
+    if (!naProducao()) { if (st()) st().textContent = ""; return; }
+    const grupos = [];
+    gruposMenu(lista).forEach((m) => m.itens.forEach((it) => grupos.push({ modulo: m.modulo, item: it.item, shas: it.lista.concat(it.manut).map(([c]) => String(c.sha || "").slice(0, 12)) })));
+    const chave = s.id + "|" + s.sha;
+    const p = cacheResumo[chave] || (cacheResumo[chave] = (async () => {
+      const auth = window.MouraAuth;
+      let token = "";
+      try { token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : ""; } catch (e) { token = ""; }
+      if (!token) throw new Error("sem login");
+      const res = await fetch("/api/resumo-envio", { method: "POST", headers: { "Content-Type": "application/json", "X-Integra-Token": token }, body: JSON.stringify({ solicitacao: s.id, grupos }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.resumo) throw new Error(j.error || "HTTP " + res.status);
+      return j.resumo;
+    })());
+    p.then((resumo) => { if (area.isConnected) area.innerHTML = htmlResumoMenu(lista, resumo); })
+      .catch(() => { delete cacheResumo[chave]; const e = st(); if (e) e.textContent = "(sem a IA agora: títulos das alterações)"; });
+  }
+
   /** Administrador: carrega os blocos do pedido. Com blocos, eles substituem o "Publicar até aqui". */
   function ligarBlocosAdmin(caixa, s) {
     const area = caixa.querySelector(".avsol-blocos-adm");
@@ -1642,6 +1728,7 @@
       if (!s) return;
       ligarVisoes(caixa);
       if (!s.semAlteracoesCodigo) ligarBlocosAdmin(caixa, s);
+      if (!s.semAlteracoesCodigo) ligarResumoIA(caixa, s);
       if (escolhivel(s)) {
         caixa.querySelectorAll('input[name="avsol-ate-' + s.id + '"]').forEach((rd) => { rd.onchange = () => pintarEscolha(caixa, s); });
         pintarEscolha(caixa, s);

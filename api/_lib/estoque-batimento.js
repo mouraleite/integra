@@ -54,6 +54,21 @@ function flag(req, key) {
   return m ? decodeURIComponent(m[1]) : "";
 }
 
+// Eventos para o SDR (só pop-up do administrador por enquanto). Erro aqui nunca derruba o batimento.
+async function gravarEventosSdr(foto, nextUnits, hoje) {
+  if (!foto) return 0;
+  try {
+    const ev = require("../../lib/sdr-eventos").eventosSdr(foto, nextUnits, hoje);
+    if (!ev.length) return 0;
+    const { supabaseAdmin } = require("../../lib/supabase-admin");
+    for (let i = 0; i < ev.length; i += 200) {
+      const r = await supabaseAdmin().from("sdr_oportunidades").upsert(ev.slice(i, i + 200), { onConflict: "data,unidade,evento", ignoreDuplicates: true });
+      if (r && r.error) throw new Error(r.error.message);
+    }
+    return ev.length;
+  } catch (e) { console.warn("[estoque-batimento] eventos SDR: " + String((e && e.message) || e).slice(0, 200)); return 0; }
+}
+
 function authorized(req) {
   const secret = process.env.CRON_SECRET || process.env.WARMUP_SECRET;
   if (!secret) return true;
@@ -608,6 +623,9 @@ async function handler(req, res) {
     await gravarControle(STATE_ID, { ...state, done: false });
 
     let units = await loadUnits();
+    // 10/12/2026: foto do antes, para os eventos do SDR (quitação, nova compra, saiu/entrou em atraso).
+    let fotoSdr = null;
+    try { fotoSdr = require("../../lib/sdr-eventos").fotografar(units); } catch (e) { fotoSdr = null; }
     if (!units.length) {
       return terminar(res, 200, { done: false, date: today, message: "Sem estoque no banco. A posição não foi fechada para o dia poder tentar de novo." });
     }
@@ -1037,6 +1055,7 @@ async function handler(req, res) {
     state.obrasPuladas = pendRestantes.filter((p) => p.tipo === "obra").map((p) => String(p.id));
     const nextUnits = [...byId.values()];
     const n = await persistSnapshot(nextUnits, state.done);
+    await gravarEventosSdr(fotoSdr, nextUnits, today);
 
     // Só com pendências esperando a vez (nada vencido), não encadeia na hora: o cron de retomada volta em até 30 min.
     const soEsperando = restCensus === 0 && restObras === 0 && saldoLeft === 0 && pendRestantes.length > 0

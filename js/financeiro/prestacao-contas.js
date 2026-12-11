@@ -1640,6 +1640,9 @@ const PrestacaoContasApp = {
             <button type="button" id="pcx-pdf-btn" class="btn btn-primary" onclick="PrestacaoContasApp.exportar()" ${this.loading ? "disabled" : ""} title="Gerar relatório executivo da prestação em PDF">
               <i data-lucide="download" style="width:14px;height:14px;"></i> PDF
             </button>
+            ${this.podePublicarPortal() ? `<button type="button" id="pcx-portal-btn" class="btn btn-outline" onclick="PrestacaoContasApp.publicarNoPortal()" ${this.loading ? "disabled" : ""} title="Gera o PDF e publica na pasta 05 (Prestação de contas) do Portal do parceiro, com nova versão">
+              <i data-lucide="library" style="width:14px;height:14px;"></i> Publicar no portal
+            </button>` : ""}
             ${this.podeGerarTitulos() && this.partnershipId ? `<button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.abrirTitulos()" ${this.loading ? "disabled" : ""} title="Criar no Sienge os títulos a pagar do valor a distribuir de cada sócio">
               <i data-lucide="file-plus-2" style="width:14px;height:14px;"></i> Títulos
             </button>` : ""}
@@ -6088,22 +6091,21 @@ const PrestacaoContasApp = {
       subtituloSecao(`Contratos vendidos no período (${listaV.length})`, y5);
       doc.autoTable(tabelaOpts(TIT_P5, {
         startY: y5 + 2,
-        head: [["Data", "Cliente", "Unidade", "Parcelas", "Situação", "Valor de venda (R$)"]],
+        // 11/12/2026 (manual do Portal do Parceiro, diretor Paulo): o PDF vai ao parceiro sem nome, CPF ou contato de compradores.
+        head: [["Data", "Unidade", "Parcelas", "Situação", "Valor de venda (R$)"]],
         body: listaV.map((v) => [
           v.data ? this.dataBr(v.data) : "-",
-          this.pdfTextoSeguro(v.cliente || "-"),
           this.pdfTextoSeguro(v.unidadeNomes || "-"),
           v.parcelas ? String(v.parcelas) : "-",
           this.pdfTextoSeguro(v.situacao || "-"),
           brl(v.valor)
         ]),
-        foot: [[`Total (${listaV.length} contrato(s))`, "", "", "", "", brl(cm.vgv)]],
+        foot: [[`Total (${listaV.length} contrato(s))`, "", "", "", brl(cm.vgv)]],
         columnStyles: {
           0: { halign: "center", cellWidth: 22 },
-          1: { halign: "left", cellWidth: 88 },
-          2: { halign: "left", cellWidth: 56 },
-          3: { cellWidth: 22 },
-          4: { halign: "left", cellWidth: 35 },
+          1: { halign: "left", cellWidth: 110 },
+          2: { cellWidth: 30 },
+          3: { halign: "left", cellWidth: 61 },
           5: { cellWidth: 50, fontStyle: "bold" }
         }
       }));
@@ -6147,16 +6149,15 @@ const PrestacaoContasApp = {
       subtituloSecao(`Contratos distratados no período (${cm.distratos.length})`, y5);
       doc.autoTable(tabelaOpts(TIT_P5, {
         startY: y5 + 2,
-        head: [["Cancelamento", "Cliente", "Unidade", "Valor contrato (R$)", "Motivo"]],
+        head: [["Cancelamento", "Unidade", "Valor contrato (R$)", "Motivo"]],
         body: cm.distratos.map((v) => [
           v.dataCancel ? this.dataBr(v.dataCancel) : (v.data ? this.dataBr(v.data) : "-"),
-          this.pdfTextoSeguro(v.cliente || "-"),
           this.pdfTextoSeguro(v.unidadeNomes || "-"),
           brl(v.valor),
           this.pdfTextoSeguro(v.motivo || "Não informado")
         ]),
-        foot: [[`Total (${cm.distratos.length})`, "", "", brl(cm.vgvD), ""]],
-        columnStyles: { 0: { halign: "center", cellWidth: 24 }, 1: { halign: "left", cellWidth: 74 }, 2: { halign: "left", cellWidth: 46 }, 3: { cellWidth: 38, fontStyle: "bold" }, 4: { halign: "left", cellWidth: 91 } }
+        foot: [[`Total (${cm.distratos.length})`, "", brl(cm.vgvD), ""]],
+        columnStyles: { 0: { halign: "center", cellWidth: 24 }, 1: { halign: "left", cellWidth: 90 }, 2: { cellWidth: 40, fontStyle: "bold" }, 3: { halign: "left", cellWidth: 119 } }
       }));
       y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 20;
     }
@@ -6330,12 +6331,11 @@ const PrestacaoContasApp = {
       doc.autoTable(tabelaOpts(TIT_P4, {
         startY: yCart + 2,
         styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.1, textColor: T.TXT, halign: "right", valign: "middle" },
-        head: [["Unidade", "Cliente", "Título", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Situação"]],
+        head: [["Unidade", "Título", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Situação"]],
         body: ordCt.map((b) => {
           const sit = b.status !== "Ativo" ? "Quitado" : ((Number(b.vencido) || 0) > 0.009 ? "Inadimplente" : "Adimplente");
           return [
             this.pdfTextoSeguro(b.unidade || "-"),
-            this.pdfTextoSeguro((b.cliente && (b.cliente.name || b.cliente.id)) || "-"),
             this.pdfTextoSeguro(String(b.id || "-")),
             brl(b.recebidoMes),
             brl((Number(b.aVencer) || 0) + (Number(b.vencido) || 0)),
@@ -6344,10 +6344,9 @@ const PrestacaoContasApp = {
           ];
         }),
         columnStyles: {
-          0: { halign: "left", cellWidth: 34 },
-          1: { halign: "left", cellWidth: 78 },
-          2: { halign: "left", cellWidth: 25 },
-          6: { halign: "left", cellWidth: 30 }
+          0: { halign: "left", cellWidth: 70 },
+          1: { halign: "left", cellWidth: 30 },
+          5: { halign: "left", cellWidth: 30 }
         }
       }));
       yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
@@ -7190,6 +7189,61 @@ const PrestacaoContasApp = {
       })
     });
     return tipoPg === 3 ? "Forma de pagamento: depósito Itaú." : "Forma de pagamento: TED.";
+  },
+
+  /* 11/12/2026 (manual do Portal do Parceiro, diretor Paulo): o PDF da prestação vai para a pasta 05 do portal,
+     com o nome AAAA-MM_<Parceria>_ResumoMensalDaPrestacaoDeContas_vNN.pdf e nova versão a cada publicação
+     (nada é apagado nem substituído). O PDF já sai sem nome, CPF ou contato de compradores. */
+  podePublicarPortal() {
+    const P = window.PortalParceiroApp;
+    return !!(P && typeof P.gravarArquivo === "function" && P.podePublicar("financeiro"));
+  },
+  async publicarNoPortal() {
+    if (this.loading || this._gerandoPdf) return;
+    const P = window.PortalParceiroApp;
+    if (!this.podePublicarPortal()) return alert("Você não tem permissão para publicar na pasta 05 do Portal do parceiro.");
+    if ((this.companyIds || []).length !== 1 || !this.companyId) return alert("Selecione uma empresa (a da parceria).");
+    if (!this.costCenterIds.length) return alert("Selecione ao menos um centro de custo.");
+    let parcerias;
+    try { parcerias = await P.parceriaDaEmpresa(this.companyId); } catch (e) { return alert("Não consegui ler as parcerias: " + ((e && e.message) || e)); }
+    let p = parcerias[0];
+    if (!p) return alert("A empresa " + this.companyId + " não está cadastrada em Parceiros e sócios (parcerias).");
+    if (parcerias.length > 1) {
+      const esc = prompt("Esta empresa tem " + parcerias.length + " parcerias. Digite o número:\n" + parcerias.map((x, i) => (i + 1) + ") " + x.nome).join("\n"), "1");
+      p = parcerias[Number(esc) - 1];
+      if (!p) return;
+    }
+    const comp = this.year + "-" + String(this.month).padStart(2, "0");
+    if (!confirm("Publicar a prestação de " + comp.split("-").reverse().join("/") + " de " + p.nome + " na pasta 05 do Portal do parceiro?\nSai como nova versão; as anteriores ficam no histórico.")) return;
+    const btn = document.getElementById("pcx-portal-btn");
+    this._gerandoPdf = true;
+    if (btn) { btn.disabled = true; btn.textContent = "Gerando e publicando…"; }
+    try {
+      const d = this.dash;
+      const pronto = d && d.chave === this.chaveDash() && d.vendas && d.estoque && d.carteira && !d.loading && (this.movements.length || this.conferencias);
+      if (!pronto) await this.load();
+      if (this.loading) return;
+      const pdf = await this.baixarPdf({ retornar: true });
+      const blob = new Blob([pdf.bytes], { type: "application/pdf" });
+      const gravado = await P.gravarArquivo(p, { pasta: "05", documento: "Resumo mensal da prestação de contas", competencia: comp, visibilidade: "comum",
+        observacao: "Publicado pela Prestação de contas do Integra.", extra: { origem: "prestacao-contas", companyId: String(this.companyId), centros: this.costCenterIds.slice(0, 30) } }, blob);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = gravado.arquivo_nome;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      if (window.showToast) window.showToast("Publicado no portal: " + gravado.arquivo_nome, "success");
+      else alert("Publicado no portal: " + gravado.arquivo_nome);
+    } catch (e) {
+      console.error("[Prestação de Contas] portal:", e);
+      const msg = (e && e.message) || String(e);
+      alert(/row-level security|permission/i.test(msg) ? "O banco recusou: seu perfil não pode publicar na pasta 05." : "Não consegui publicar: " + msg);
+    } finally {
+      this._gerandoPdf = false;
+      const b2 = document.getElementById("pcx-portal-btn");
+      if (b2) { b2.disabled = !!this.loading; b2.innerHTML = '<i data-lucide="library" style="width:14px;height:14px;"></i> Publicar no portal'; }
+      if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+    }
   },
 
   async exportar() {

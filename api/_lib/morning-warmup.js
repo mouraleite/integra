@@ -2341,6 +2341,8 @@ async function handler(req, res) {
   await dispararAntecipacoes(req);
   await dispararRemessaAvulsa(req);
   await dispararRelatorioInicioSemanal(req);
+  // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
+  try { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); } catch (e) { console.warn("[morning-warmup] limpeza de fotos: " + e.message); }
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();

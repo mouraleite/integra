@@ -66,6 +66,8 @@
         { id: "regra-cartao", label: "Cartão de Crédito" },
         { id: "regra-alcada", label: "Alçada para Desconto" },
         { id: "regra-honorarios-internos", label: "Honorários internos" },
+        { id: "regra-taxa-cessao", label: "Taxa de cessão" },
+        { id: "regra-score-cliente", label: "Score do cliente" },
         { id: "regra-home-office", label: "Escala de home office" }
       ]},
       { id: "extrato", label: "Extrato" },
@@ -89,6 +91,7 @@
     ]},
     { id: "financiamento", label: "Financiamento", subs: [
       { id: "financiamento", label: "Financiamento" },
+      { id: "potencial", label: "Financiamentos em potencial" },
       { id: "config", label: "Configurações" }
     ]},
     { id: "juridico", label: "Jurídico", subs: [
@@ -113,7 +116,8 @@
       { id: "estoque", label: "Posição de estoque" },
       { id: "anexos", label: "Assistente de Anexos" },
       { id: "condicoes", label: "Condições de Pagamento" },
-      { id: "tabelas", label: "Tabelas vigentes" }
+      { id: "tabelas", label: "Tabelas vigentes" },
+      { id: "black_list", label: "Black list" }
     ]},
     { id: "marketing", label: "Marketing", subs: [
       { id: "budget", label: "Budget" },
@@ -124,7 +128,8 @@
       { id: "buscar", label: "Buscar Cliente" },
       { id: "autorizacao", label: "Autorização de escritura" },
       { id: "terceiros", label: "Autorização de terceiros" },
-      { id: "vencimento", label: "Alteração de vencimento" }
+      { id: "vencimento", label: "Alteração de vencimento" },
+      { id: "base_conhecimento", label: "MonitoriA" }
     ]},
     { id: "compromissario", label: "Compromissário", subs: [
       { id: "prefeitura", label: "Prefeitura" },
@@ -207,6 +212,8 @@
     anexos: { modulo: "comercial", subitem: "anexos" },
     "condicoes-pagamento": { modulo: "comercial", subitem: "condicoes" },
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
+    "comercial-black-list": { modulo: "comercial", subitem: "black_list" },
+    "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },
     "marketing-budget": { modulo: "marketing", subitem: "budget" },
@@ -214,6 +221,7 @@
     relacionamento_gestao: { modulo: "relacionamento", subitem: "buscar" },
     relacionamento_autorizacao: { modulo: "relacionamento", subitem: "autorizacao" },
     relacionamento_cessao: { modulo: "relacionamento", subitem: "cessao" },
+    relacionamento_base_conhecimento: { modulo: "relacionamento", subitem: "base_conhecimento" },
     compromissario_prefeitura: { modulo: "compromissario", subitem: "prefeitura" },
     compromissario_associacoes: { modulo: "compromissario", subitem: "associacoes" },
     auditoria: { modulo: "seguranca", subitem: "auditoria" },

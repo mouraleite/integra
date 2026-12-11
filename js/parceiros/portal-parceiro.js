@@ -197,7 +197,9 @@
       const chave = f.novaVersao && f.chave
         ? f.chave
         : [p.id, pasta.id, this.slug(documento), comp, socio ? socio.id : ""].join("|");
-      const partes = [comp || this.mesAtual(), this.compacto(p.nome), this.compacto(documento)];
+      // Padrão do manual: AAAA-MM_Empreendimento_PrestacaoContas_vNN.pdf para o resumo mensal da prestação.
+      const rotuloArq = /^resumo mensal da presta/i.test(this.norm(documento)) ? "PrestacaoContas" : this.compacto(documento);
+      const partes = [comp || this.mesAtual(), this.compacto(p.nome), rotuloArq];
       if (socio) partes.push(this.compacto(socio.nome).slice(0, 40));
       const nome = partes.join("_") + "_v" + String(versao).padStart(2, "0") + ".pdf";
       return { pasta, documento, socio, comp, chave, nome, caminho: "portal-parceiro/" + p.id + "/" + pasta.id + "/" + nome };
@@ -206,6 +208,44 @@
       const r = await window.sb.from(TABELA).select("versao").eq("chave_doc", chave).order("versao", { ascending: false }).limit(1);
       if (r.error) throw r.error;
       return ((r.data && r.data[0] && Number(r.data[0].versao)) || 0) + 1;
+    },
+    /** Sobe o PDF e grava a versão seguinte (nada é apagado nem substituído). Usado também pela Prestação de contas. */
+    async gravarArquivo(p, f, arquivo) {
+      const pasta = this.pasta(f.pasta);
+      const fx = window.firebaseCollections, st = window.firebaseStorage;
+      if (!fx || !fx.ref || !fx.uploadBytes || !st) throw new Error("Armazenamento de arquivos indisponível. Recarregue a página.");
+      let tentativa = 0, gravado = null;
+      while (!gravado && tentativa < 2) {
+        tentativa++;
+        const chaveTmp = this.montar(p, f, 1).chave;
+        const versao = await this.proximaVersao(chaveTmp);
+        const m = this.montar(p, f, versao);
+        await fx.uploadBytes(fx.ref(st, m.caminho), arquivo, { contentType: "application/pdf" });
+        const linha = {
+          id: m.chave + "|v" + versao, parceria_id: p.id, pasta: pasta.id, area: pasta.area, documento: m.documento,
+          competencia: m.comp || null, versao, chave_doc: m.chave, visibilidade: m.socio ? "individual" : "comum",
+          socio_id: m.socio ? m.socio.id : null, socio_nome: m.socio ? m.socio.nome : null,
+          arquivo_nome: m.nome, arquivo_path: m.caminho, tamanho: arquivo.size || null,
+          publicado_por: this.usuario() || null, observacao: String(f.observacao || "").trim() || null,
+          extra: Object.assign({ original: arquivo.name || m.nome, empresa: p.companyName || "" }, f.extra || {})
+        };
+        const r = await window.sb.from(TABELA).insert(linha);
+        if (r.error) {
+          // Outra pessoa publicou a mesma versão ao mesmo tempo: tenta a próxima.
+          if (String(r.error.code) === "23505" && tentativa < 2) continue;
+          throw r.error;
+        }
+        gravado = linha;
+      }
+      return gravado;
+    },
+    /** Parceria/sociedade da empresa (company_id), no formato da tela. */
+    async parceriaDaEmpresa(companyId) {
+      if (!window.sb) throw new Error("Banco indisponível. Recarregue a página.");
+      const r = await window.sb.from("parcerias").select("id,company_id,company_name,partner_name,kind,socios,obras").eq("company_id", companyId);
+      if (r.error) throw r.error;
+      return (r.data || []).map((x) => ({ id: String(x.id), companyId: x.company_id, companyName: x.company_name || "", nome: x.partner_name || "(sem nome)",
+        kind: x.kind || "parceria", socios: x.socios || [], obras: x.obras || [] }));
     },
     async publicar() {
       if (this.state.enviando) return;
@@ -225,31 +265,7 @@
       this.state.enviando = true;
       this.render();
       try {
-        const fx = window.firebaseCollections, st = window.firebaseStorage;
-        if (!fx || !fx.ref || !fx.uploadBytes || !st) throw new Error("Armazenamento de arquivos indisponível. Recarregue a página.");
-        let tentativa = 0, gravado = null;
-        while (!gravado && tentativa < 2) {
-          tentativa++;
-          const chaveTmp = this.montar(p, f, 1).chave;
-          const versao = await this.proximaVersao(chaveTmp);
-          const m = this.montar(p, f, versao);
-          await fx.uploadBytes(fx.ref(st, m.caminho), arquivo, { contentType: "application/pdf" });
-          const linha = {
-            id: m.chave + "|v" + versao, parceria_id: p.id, pasta: pasta.id, area: pasta.area, documento: m.documento,
-            competencia: m.comp || null, versao, chave_doc: m.chave, visibilidade: m.socio ? "individual" : "comum",
-            socio_id: m.socio ? m.socio.id : null, socio_nome: m.socio ? m.socio.nome : null,
-            arquivo_nome: m.nome, arquivo_path: m.caminho, tamanho: arquivo.size || null,
-            publicado_por: this.usuario() || null, observacao: String(f.observacao || "").trim() || null,
-            extra: { original: arquivo.name, empresa: p.companyName || "" }
-          };
-          const r = await window.sb.from(TABELA).insert(linha);
-          if (r.error) {
-            // Outra pessoa publicou a mesma versão ao mesmo tempo: tenta a próxima.
-            if (String(r.error.code) === "23505" && tentativa < 2) continue;
-            throw r.error;
-          }
-          gravado = linha;
-        }
+        const gravado = await this.gravarArquivo(p, f, arquivo);
         this.state.form = null;
         this.state.enviando = false;
         await this.carregarDocs(true);

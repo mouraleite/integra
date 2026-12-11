@@ -24,11 +24,10 @@ const { addBusinessDaysIso, todayIsoSP } = require("../../lib/br-calendar");
 const { verificarToken, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
-const SESSAO_MS = 2 * 60 * 60 * 1000;
-const OTP_MS = 10 * 60 * 1000;
-const MAX_BOLETOS_DIA = 3;
-const MAX_PEDIDOS_DIA = 5;
-const PREVIA_MS = 30 * 60 * 1000;
+// 11/12/2026: tempos e limites vêm das Configurações gerais do app (configuracoes.app_cliente_config).
+const CFG = require("./cliente-config");
+const cfg = () => CFG.lerConfig();
+const minMs = (m) => m * 60 * 1000;
 const MSG_PREVIA = "Visualização da equipe: aqui não se gera boleto novo nem se envia pedido.";
 
 function responder(res, status, obj) {
@@ -43,7 +42,7 @@ function lerCorpo(req) {
   return new Promise((ok) => {
     const partes = [];
     let tam = 0;
-    req.on("data", (c) => { tam += c.length; if (tam < 20000) partes.push(c); });
+    req.on("data", (c) => { tam += c.length; if (tam < 6e6) partes.push(c); }); // 10/12/2026: documentos da cessão (até ~3,5 MB em base64)
     req.on("end", () => { try { ok(JSON.parse(Buffer.concat(partes).toString("utf8") || "{}")); } catch (e) { ok({}); } });
     req.on("error", () => ok({}));
   });
@@ -116,6 +115,16 @@ async function registrar(cpf, acao, titulo, detalhe, ip, s) {
   try { await supabaseAdmin().from("cliente_log").insert({ cpf, acao, titulo: titulo || null, detalhe: detalhe || {}, ip: ip || null }); } catch (e) {}
 }
 
+// vistoPor (11/12/2026): null = só o que o próprio cliente fez; e-mail = só o que a equipe fez naquela sessão vigiada
+// (prévia/simulador), para o teste da equipe não gastar o limite do cliente. Sem o parâmetro, conta tudo.
+async function contarLogDesde(cpf, acao, desdeEpoch, vistoPor) {
+  let q = supabaseAdmin().from("cliente_log").select("id", { count: "exact", head: true })
+    .eq("cpf", cpf).eq("acao", acao).gte("criado_em", new Date(desdeEpoch).toISOString());
+  if (vistoPor !== undefined) q = vistoPor ? q.eq("detalhe->>visto_por", vistoPor) : q.is("detalhe->>visto_por", null);
+  const r = await q;
+  return r.count || 0;
+}
+
 async function contarLog(cpf, acao, desdeMs) {
   const r = await supabaseAdmin().from("cliente_log").select("id", { count: "exact", head: true })
     .eq("cpf", cpf).eq("acao", acao).gte("criado_em", new Date(Date.now() - desdeMs).toISOString());
@@ -158,9 +167,26 @@ async function emailAtual(cli) {
   return (cli.map((c) => String(c.email || "").trim()).find(emailOk) || "").toLowerCase();
 }
 
+// 10/12/2026: modo de teste. CPFs em CLIENTE_TESTE_CPFS (variável da Vercel, separados por vírgula) entram sem o
+// código por e-mail; os demais seguem com o código. Nenhum CPF fica no código.
+function cpfDeTeste(cpf) {
+  return !!cpf && String(process.env.CLIENTE_TESTE_CPFS || "").split(/[\s,;]+/).map(so).filter((x) => x.length === 11).includes(cpf);
+}
+async function entrarTeste(cpf, ip) {
+  const cli = await clientesDoCpf(cpf);
+  if (!cli.length) return [404, { erro: "Este CPF de teste não tem cadastro de cliente no Sienge." }];
+  const token = crypto.randomBytes(32).toString("base64url");
+  const nome = String((cli[0] && cli[0].name) || "").trim();
+  const ins = await supabaseAdmin().from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + minMs((await cfg()).seguranca.sessaoMaxMin)).toISOString(), ip });
+  if (ins.error) throw ins.error;
+  await registrar(cpf, "entrou_teste", null, {}, ip);
+  return [200, { ok: true, token, nome, teste: true }];
+}
+
 async function pedirCodigo(corpo, ip) {
   const cpf = so(corpo.cpf);
   if (!cpfValido(cpf)) return [400, { erro: "CPF inválido." }];
+  if (cpfDeTeste(cpf)) return [200, { ok: true, semCodigo: true }];
   const db = supabaseAdmin();
   const desde15 = new Date(Date.now() - 15 * 60 * 1000).toISOString(), desdeDia = new Date(Date.now() - 864e5).toISOString();
   const [c15, cDia] = await Promise.all([
@@ -177,7 +203,8 @@ async function pedirCodigo(corpo, ip) {
   if (!graphMailConfigured()) return [503, { erro: "Envio de e-mail indisponível no momento." }];
   const codigo = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
   const sal = crypto.randomBytes(12).toString("hex");
-  const ins = await db.from("cliente_otp").insert({ cpf, codigo_hash: sha(sal + ":" + codigo), sal, expira_em: new Date(Date.now() + OTP_MS).toISOString(), ip });
+  const codigoMin = (await cfg()).seguranca.codigoMin;
+  const ins = await db.from("cliente_otp").insert({ cpf, codigo_hash: sha(sal + ":" + codigo), sal, expira_em: new Date(Date.now() + minMs(codigoMin)).toISOString(), ip });
   if (ins.error) throw ins.error;
   const nome = String((cli[0] && cli[0].name) || "").split(" ")[0];
   await sendMail({
@@ -187,7 +214,7 @@ async function pedirCodigo(corpo, ip) {
       <p>Olá${nome ? ", " + nome.charAt(0) + nome.slice(1).toLowerCase() : ""}.</p>
       <p>Seu código para entrar na Área do cliente da Moura Leite é:</p>
       <p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#105436">${codigo}</p>
-      <p>Ele vale por 10 minutos. Se não foi você que pediu, ignore este e-mail.</p></div>`
+      <p>Ele vale por ${codigoMin} minutos. Se não foi você que pediu, ignore este e-mail.</p></div>`
   });
   await registrar(cpf, "codigo", null, {}, ip);
   return [200, { ok: true, email: mascararEmail(email) }];
@@ -195,6 +222,7 @@ async function pedirCodigo(corpo, ip) {
 
 async function entrar(corpo, ip) {
   const cpf = so(corpo.cpf), codigo = so(corpo.codigo);
+  if (cpfValido(cpf) && cpfDeTeste(cpf)) return entrarTeste(cpf, ip);
   if (!cpfValido(cpf) || codigo.length !== 6) return [400, { erro: "CPF ou código inválido." }];
   const db = supabaseAdmin();
   const r = await db.from("cliente_otp").select("id, codigo_hash, sal, expira_em, tentativas, usado").eq("cpf", cpf).order("criado_em", { ascending: false }).limit(1);
@@ -208,21 +236,35 @@ async function entrar(corpo, ip) {
     return [401, { erro: o.tentativas + 1 >= 5 ? "Código errado muitas vezes. Peça um novo código." : "Código errado. Confira e tente de novo." }];
   }
   await db.from("cliente_otp").update({ usado: true }).eq("id", o.id);
+  return [200, await novaSessao(cpf, ip, "entrou")];
+}
+
+async function novaSessao(cpf, ip, comoEntrou) {
+  const db = supabaseAdmin();
   const cli = await clientesDoCpf(cpf);
   const token = crypto.randomBytes(32).toString("base64url");
   const nome = String((cli[0] && cli[0].name) || "").trim();
-  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + SESSAO_MS).toISOString(), ip });
+  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + minMs((await cfg()).seguranca.sessaoMaxMin)).toISOString(), ip });
   if (ins.error) throw ins.error;
-  await registrar(cpf, "entrou", null, {}, ip);
-  return [200, { ok: true, token, nome }];
+  await registrar(cpf, comoEntrou, null, {}, ip);
+  // Selfie no primeiro acesso só quando ligada nas configurações do app.
+  const v = (await cfg()).seguranca.selfie ? await ident().statusVerificacao(cpf).catch(() => ({ status: "desligado" })) : { status: "desligado" };
+  return { ok: true, token, nome, verificar: v.status === "aprovado" || v.status === "desligado" ? "" : v.status, motivo: v.motivo || "" };
 }
 
 async function sessaoDe(req) {
   const t = String((req.headers || {})["x-cliente-token"] || "").trim();
   if (!t || t.length < 20) return null;
   const db = supabaseAdmin();
-  const r = await db.from("cliente_sessoes").select("cpf, customer_ids, nome, expira_em, visto_por").eq("token_hash", sha(t)).maybeSingle();
+  const r = await db.from("cliente_sessoes").select("cpf, customer_ids, nome, expira_em, visto_por, ultimo_uso, criado_em").eq("token_hash", sha(t)).maybeSingle();
   if (r.error || !r.data || Date.parse(r.data.expira_em) < Date.now()) return null;
+  // 11/12/2026: sessão do cliente parada além do tempo configurado termina por segurança (a da equipe segue o próprio prazo).
+  const uso = Date.parse(r.data.ultimo_uso || r.data.criado_em || "");
+  if (!r.data.visto_por && uso && Date.now() - uso > minMs((await cfg()).seguranca.sessaoInativaMin)) {
+    db.from("cliente_sessoes").delete().eq("token_hash", sha(t)).then(() => {}, () => {});
+    return null;
+  }
+  delete r.data.ultimo_uso; delete r.data.criado_em;
   db.from("cliente_sessoes").update({ ultimo_uso: new Date().toISOString() }).eq("token_hash", sha(t)).then(() => {}, () => {});
   return Object.assign({ token_hash: sha(t) }, r.data);
 }
@@ -245,13 +287,29 @@ async function podeVerComoCliente(email) {
     return PERMS_PREVIA.some((b) => ["_acessar", "_visualizar", "_editar"].some((a) => perms[b + a] === true));
   });
 }
-async function previa(req, corpo, ip) {
+// 11/12/2026: administrador do Integra (simulador do app e Configurações gerais do app).
+async function ehAdmin(email) {
+  const cad = await cadastrosAtivos(email);
+  return Array.isArray(cad) && cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+}
+async function emailIntegra(req) {
   const tok = String((req.headers || {})["x-integra-token"] || "");
-  if (!tok) return [401, { erro: "Entre com a sua conta Microsoft da Moura Leite." }];
+  if (!tok) throw Object.assign(new Error("Entre com a sua conta Microsoft da Moura Leite."), { http: 401 });
   const login = await verificarToken(tok).catch(() => ({ ok: false }));
-  if (!login.ok) return [401, { erro: "Login da Moura Leite não confirmado." }];
-  const email = String(login.email || "").toLowerCase();
-  if (!(await podeVerComoCliente(email))) return [403, { erro: "Sem permissão de Cobrança para ver como cliente." }];
+  if (!login.ok) throw Object.assign(new Error("Login da Moura Leite não confirmado."), { http: 401 });
+  return String(login.email || "").toLowerCase();
+}
+async function admin(req) {
+  const email = await emailIntegra(req);
+  if (!(await ehAdmin(email))) throw Object.assign(new Error("Disponível só para administrador."), { http: 403 });
+  return email;
+}
+// simulador: true = Simulador do App (Relacionamento › Buscar Cliente), só administrador; mesma sessão vigiada da prévia.
+async function previa(req, corpo, ip) {
+  const sim = corpo.simulador === true;
+  const email = await emailIntegra(req);
+  if (sim ? !(await ehAdmin(email)) : !(await podeVerComoCliente(email))) return [403, { erro: sim ? "Simulador disponível só para administrador." : "Sem permissão de Cobrança para ver como cliente." }];
+  const previaMin = (await cfg()).seguranca.previaMin;
   const cid = so(corpo.customerId);
   if (!cid) return [400, { erro: "Cliente inválido." }];
   const db = supabaseAdmin();
@@ -262,10 +320,10 @@ async function previa(req, corpo, ip) {
   const ids = cpf ? (await clientesDoCpf(cpf)).map((x) => String(x.id)) : [String(c.data.id)];
   if (!ids.includes(String(c.data.id))) ids.push(String(c.data.id));
   const token = crypto.randomBytes(32).toString("base64url");
-  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf: cpf || "id:" + cid, customer_ids: ids, nome: String(c.data.name || "").trim(), expira_em: new Date(Date.now() + PREVIA_MS).toISOString(), ip, visto_por: email });
+  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf: cpf || "id:" + cid, customer_ids: ids, nome: String(c.data.name || "").trim(), expira_em: new Date(Date.now() + minMs(previaMin)).toISOString(), ip, visto_por: email });
   if (ins.error) throw ins.error;
-  await registrar(cpf || "id:" + cid, "previa", null, { visto_por: email, customerId: cid }, ip);
-  return [200, { ok: true, token, nome: String(c.data.name || "").trim(), previa: true, minutos: PREVIA_MS / 60000 }];
+  await registrar(cpf || "id:" + cid, sim ? "simulador" : "previa", null, { visto_por: email, customerId: cid }, ip);
+  return [200, { ok: true, token, nome: String(c.data.name || "").trim(), previa: true, simulador: sim, minutos: previaMin }];
 }
 
 /* ---------------- títulos do cliente ---------------- */
@@ -293,15 +351,127 @@ async function lerParcelas(billId) {
     const total = j && j.resultSetMetadata && Number(j.resultSetMetadata.count);
     if (rows.length < 200 || (Number.isFinite(total) && todas.length >= total)) break;
   }
-  let pago = 0;
+  let pago = 0, qtdPagas = 0;
   todas.forEach((i) => {
     const recs = Array.isArray(i.receipts) ? i.receipts : [];
     let v = recs.reduce((t, r) => t + (Number(r.receiptValue || r.value || r.netReceiptValue) || 0), 0);
     if (!(v > 0.009)) v = Number(i.receiptValue) || 0;
     if (!(v > 0.009) && Number(i.installmentSituation) === 2) v = Number(i.originalValue || i.value) || 0;
     pago += v;
+    if (v > 0.009 && !(saldo(i) > 0.009 && (i.installmentSituation == null || Number(i.installmentSituation) === 1))) qtdPagas++;
   });
-  return { abertas: abertasDe(todas), pago: Math.round(pago * 100) / 100 };
+  const abertas = abertasDe(todas);
+  // 10/12/2026: valor ORIGINAL da última parcela do contrato (maior vencimento), para o convite de recompra do lote quitado.
+  // Não usa o valor pago: quem quitou várias parcelas de uma vez pagou um total que distorce a conta.
+  const ultima = todas.filter((i) => i.dueDate).sort((x, y) => String(y.dueDate).localeCompare(String(x.dueDate)))[0];
+  const ultimaOriginal = ultima ? Math.round((Number(ultima.originalValue || ultima.value) || 0) * 100) / 100 : 0;
+  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas), ultimaOriginal, todas };
+}
+
+// 10/12/2026: reajuste do contrato, com a mesma regra da aba Repactuações do Integra (js/cobranca/repactuacoes.js,
+// readIndexerRef/pickContractIndexer/isRealIndexer): o índice mais comum nas parcelas que não seja REAL/0; o reajuste
+// cai todo ano no mês da venda, a partir do ano seguinte.
+function ehIndiceReal(id, nome) {
+  const sid = id == null || id === "" ? "" : String(id).trim();
+  const n = String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+  return sid === "0" || n === "0" || n === "REAL" || n.endsWith(" - REAL") || /^0\s*[-–]\s*REAL$/.test(n);
+}
+function indiceDaParcela(o) {
+  if (!o) return null;
+  const ni = o.indexer && typeof o.indexer === "object" ? o.indexer : null;
+  const cd = o.condition && typeof o.condition === "object" ? o.condition : null;
+  let id = [o.indexerId, o.idIndexer, o.indexadorId, o.correctionIndexerId, o.monetaryCorrectionIndexerId, o.mainIndexerId, o.indexerCode, ni && ni.id, ni && ni.indexerId, cd && cd.indexerId, cd && cd.idIndexer, typeof o.indexer !== "object" ? o.indexer : null]
+    .find((v) => v != null && v !== "");
+  let nome = o.indexerName || o.indexerDescription || o.correctionIndexerName || (ni && (ni.description || ni.name)) || (cd && (cd.indexerName || cd.indexerDescription)) || "";
+  if (typeof nome === "object") nome = nome.name || nome.description || "";
+  if ((id == null || id === "") && nome) { const m = String(nome).match(/^\s*(\d{1,2})\s*[-–]/); if (m) id = m[1]; }
+  if ((id == null || id === "") && !nome) return null;
+  return { id: id == null || id === "" ? null : String(id), nome: String(nome || "") };
+}
+function indexadorDe(parcelas) {
+  const cont = new Map();
+  (parcelas || []).forEach((p) => {
+    const r = indiceDaParcela(p);
+    if (!r) return;
+    const k = r.id != null ? r.id : r.nome;
+    const o = cont.get(k) || { id: r.id, nome: r.nome, n: 0 };
+    o.n++; if (!o.nome && r.nome) o.nome = r.nome;
+    cont.set(k, o);
+  });
+  const todos = [...cont.values()];
+  if (!todos.length) return null;
+  const corrige = todos.filter((x) => !ehIndiceReal(x.id, x.nome)).sort((a, b) => b.n - a.n);
+  return corrige.length ? { id: corrige[0].id, nome: corrige[0].nome, real: false } : { id: "0", nome: "REAL", real: true };
+}
+let indicesSienge = null;
+async function lerIndicesSienge() {
+  if (!indicesSienge) {
+    const j = await siengeGet("/indexers?limit=200");
+    indicesSienge = new Map(((j && j.results) || []).map((x) => [String(x.id), { nome: String(x.name || x.description || "").trim(), retro: Number(x.revenueRetroactivity) || 0 }]));
+  }
+  return indicesSienge;
+}
+async function nomeDoIndice(id, nome) {
+  const n = String(nome || "").replace(/^\s*\d{1,2}\s*[-–]\s*/, "").trim();
+  if (n && !/^\d+$/.test(n)) return n;
+  try { const x = (await lerIndicesSienge()).get(String(id)); return (x && x.nome) || ""; } catch (e) { return ""; }
+}
+async function retroDoIndice(id) {
+  try { const x = (await lerIndicesSienge()).get(String(id)); return x ? x.retro : 0; } catch (e) { return 0; }
+}
+// 10/12/2026: quanto o índice do contrato acumulou, com a mesma conta da aba Repactuações do Integra
+// (js/cobranca/repactuacoes.js): 12 meses da série do Banco Central (SGS) até o mês de referência do índice
+// (mês do reajuste + revenueRetroactivity do indexador no Sienge). Acumulado negativo não reduz a parcela.
+const SERIE_BCB = [[/INCC[\s-]*DI/, "192"], [/INCC/, "7456"], [/IGP[\s-]*M/, "189"], [/IPCA/, "433"]];
+const serieDoIndice = (nome) => { const n = String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); const a = SERIE_BCB.find(([re]) => re.test(n)); return a ? a[1] : null; };
+const seriesBcb = new Map();
+async function serieBcb(cod) {
+  const c = seriesBcb.get(cod);
+  if (c && Date.now() - c.em < 6 * 3600000) return c.taxas;
+  const sgs = require("./bcb-sgs");
+  const d0 = new Date(Date.now() - 40 * 31 * 86400000);
+  const ini = "01/" + String(d0.getUTCMonth() + 1).padStart(2, "0") + "/" + d0.getUTCFullYear();
+  let L = null;
+  try { L = await sgs.fetchBcb(cod, ini); } catch (e) {}
+  if (!L) { try { L = await sgs.fetchIpea(cod, ini); } catch (e) {} }
+  if (!L || !L.length) throw new Error("Série do Banco Central indisponível");
+  const taxas = {};
+  L.forEach((x) => { const p = String(x.data || "").split("/"); const v = parseFloat(x.valor); if (p.length === 3 && Number.isFinite(v)) taxas[p[2] + "-" + p[1]] = v; });
+  seriesBcb.set(cod, { em: Date.now(), taxas });
+  return taxas;
+}
+function acumulado12(taxas, mesAjuste, anoAjuste, retro) {
+  let m = mesAjuste + retro, a = anoAjuste;
+  while (m < 1) { m += 12; a--; }
+  while (m > 12) { m -= 12; a++; }
+  let mult = 1, n = 0, ultimo = "";
+  for (let i = 0; i < 12; i++) {
+    let mm = m - i, aa = a;
+    while (mm < 1) { mm += 12; aa--; }
+    const k = aa + "-" + String(mm).padStart(2, "0");
+    if (taxas[k] !== undefined) { mult *= 1 + taxas[k] / 100; n++; if (!ultimo || k > ultimo) ultimo = k; }
+  }
+  const pct = Math.round((mult - 1) * 10000) / 100;
+  return { pct, aplicado: pct < 0 ? 0 : pct, mesesApurados: n, fechado: n === 12, ultimoMesApurado: ultimo };
+}
+async function reajusteDoIndice(r) {
+  if (!r || r.sem || !r.indice || !r.mes || !r.ano) return null;
+  const cod = serieDoIndice(r.indice);
+  if (!cod) return { indice: r.indice, mes: r.mes, ano: r.ano, semSerie: true };
+  const taxas = await serieBcb(cod);
+  const retro = Number(r.retro) || 0;
+  const proximo = Object.assign({ mes: r.mes, ano: r.ano }, acumulado12(taxas, r.mes, r.ano, retro));
+  const anoAnt = r.ano - 1;
+  const ultimo = r.anoVenda && anoAnt > r.anoVenda ? Object.assign({ mes: r.mes, ano: anoAnt }, acumulado12(taxas, r.mes, anoAnt, retro)) : null;
+  return { indice: r.indice, proximo, ultimo: ultimo && ultimo.fechado ? ultimo : null };
+}
+function proximoReajuste(dataVenda, hoje) {
+  const p = String(dataVenda || "").slice(0, 10).split("-").map(Number);
+  if (!(p[0] > 1990) || !(p[1] >= 1 && p[1] <= 12)) return null;
+  const h = String(hoje).split("-").map(Number);
+  let ano = p[0] + 1;
+  while (ano < h[0] || (ano === h[0] && p[1] < h[1])) ano++;
+  return { mes: p[1], ano };
 }
 // Pago do contrato como na ficha do cliente do computador (js/nucleo/app.js, KPIs da ficha), a partir do extrato
 // do cliente (/customer-financial-statements): contrato = Σ valor original das parcelas; pago = Σ recebido − Σ desconto,
@@ -336,6 +506,44 @@ function pagoDoExtrato(b) {
   const pago = Math.max(0, recebido - desconto);
   const r2 = (v) => Math.round(v * 100) / 100;
   return { valorContrato: r2(contrato), pago: r2(pago), pct: contrato > 0.009 ? Math.min(100, Math.round(pago / contrato * 1000) / 10) : null };
+}
+
+/* 10/12/2026: quantas parcelas já foram pagas, pelo extrato. A leitura de parcelas do título (lerParcelas) só traz as
+   em aberto, então a conta de pagas dava 0. Paga = teve recebimento e não está entre as abertas (ou, sem id para
+   comparar, o recebido cobre o valor da parcela). */
+function pagasDoExtrato(b, abertas) {
+  if (!b || !Array.isArray(b.installments) || !b.installments.length) return null;
+  const abertasIds = new Set((abertas || []).map((x) => String(x.id)));
+  let n = 0;
+  b.installments.forEach((i) => {
+    let liq = 0;
+    (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => { if (!ehBaixa(r)) liq += (Number(r.receiptValue) || 0) - (Number(r.discountValue) || 0); });
+    if (!(liq > 0.009)) return;
+    const id = i.installmentId != null ? String(i.installmentId) : "";
+    if (id ? !abertasIds.has(id) : liq >= (Number(i.originalValue) || 0) - 0.01) n++;
+  });
+  return n;
+}
+
+/* 10/12/2026: última parcela paga pelo extrato (lerParcelas só traz as em aberto): o valor ORIGINAL da parcela paga de
+   maior vencimento (não o valor recebido, que distorce quando o cliente quita várias de uma vez) e a data do último
+   recebimento (data da quitação quando o estoque não tem). */
+function ultimaPagaDoExtrato(b) {
+  if (!b || !Array.isArray(b.installments) || !b.installments.length) return null;
+  let ult = null, dataRec = "";
+  b.installments.forEach((i) => {
+    let liq = 0;
+    (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => {
+      if (ehBaixa(r)) return;
+      liq += (Number(r.receiptValue) || 0) - (Number(r.discountValue) || 0);
+      const d = String(r.receiptDate || r.paymentDate || r.creditDate || r.date || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d > dataRec) dataRec = d;
+    });
+    if (!(liq > 0.009)) return;
+    const venc = String(i.dueDate || "").slice(0, 10);
+    if (!ult || venc > ult.venc) ult = { venc, valor: Number(i.originalValue) || 0 };
+  });
+  return ult ? { valor: Math.round(ult.valor * 100) / 100, data: dataRec } : null;
 }
 
 function abertasDe(lista) {
@@ -426,15 +634,16 @@ async function contratos(s) {
   }
   // 10/12/2026: título que não está no estoque (ex.: 14262) vinha sem empreendimento e unidade. Completa pelo
   // contrato de venda do Sienge (/sales-contracts?customerId) e pelo nome do empreendimento no estoque.
+  // 10/12/2026: o contrato de venda também dá a data da venda, base do mês do reajuste anual.
+  const porBill = new Map();
+  for (const cid of ids) {
+    try {
+      const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(cid) + "&limit=100");
+      ((j && j.results) || []).forEach((v) => { const k = String(v.receivableBillId || ""); if (k && !porBill.has(k)) porBill.set(k, v); });
+    } catch (e) { /* sem contrato de venda */ }
+  }
   const semNome = [...porTitulo.values()].filter((c) => !c.empreendimento);
   if (semNome.length) {
-    const porBill = new Map();
-    for (const cid of ids) {
-      try {
-        const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(cid) + "&limit=100");
-        ((j && j.results) || []).forEach((v) => { const k = String(v.receivableBillId || ""); if (k && !porBill.has(k)) porBill.set(k, v); });
-      } catch (e) { /* sem contrato de venda */ }
-    }
     const empIds = [...new Set(semNome.map((c) => porBill.get(c.titulo)).filter((v) => v && v.enterpriseId).map((v) => Number(v.enterpriseId)))];
     const nomes = new Map();
     if (empIds.length) {
@@ -462,8 +671,20 @@ async function contratos(s) {
   }
   const lista = [];
   for (const c of [...porTitulo.values()].filter((c) => c.situacao !== "distratado").slice(0, 8)) {
-    let p = [], pago = 0;
-    try { const lp = await lerParcelas(c.titulo); p = lp.abertas; pago = lp.pago; } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
+    let p = [], pago = 0, lp = null;
+    try { lp = await lerParcelas(c.titulo); p = lp.abertas; pago = lp.pago; } catch (e) { c.erro = "Não foi possível ler as parcelas agora."; }
+    if (lp) { c.qtdParcelas = lp.qtdParcelas; c.qtdPagas = lp.qtdPagas; c.ultimaParcela = lp.ultimaOriginal || 0; }
+    c.reajuste = null;
+    if (lp && lp.indexador && p.length) {
+      if (lp.indexador.real) c.reajuste = { sem: true };
+      else {
+        const v = porBill.get(String(c.titulo)) || {};
+        const dv = v.saleDate || v.contractDate || v.issueDate || v.emissionDate || v.date || "";
+        const prox = proximoReajuste(dv, hoje);
+        const indice = await nomeDoIndice(lp.indexador.id, lp.indexador.nome);
+        if (prox) c.reajuste = Object.assign({ indice, retro: await retroDoIndice(lp.indexador.id), anoVenda: Number(String(dv).slice(0, 4)) || null }, prox);
+      }
+    }
     const venc = p.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign(x, encargos(x.valor, x.venc, hoje)));
     const aVencer = p.filter((x) => !x.venc || x.venc >= hoje);
     // 10/12/2026: na lista de boletos só entram parcelas a vencer em até 28 dias com boleto já emitido no banco.
@@ -474,6 +695,12 @@ async function contratos(s) {
       try { const sv = await bol.segundaVia(c.titulo, x.id); if (sv && sv.url) boletos.push(x); } catch (e) { /* sem boleto emitido */ }
     }
     const ex = pagoDoExtrato(extrato.get(String(c.titulo)));
+    const nPagas = lp ? pagasDoExtrato(extrato.get(String(c.titulo)), p) : null;
+    if (nPagas != null && nPagas > (c.qtdPagas || 0)) { c.qtdPagas = nPagas; c.qtdParcelas = nPagas + p.length; }
+    const up = ultimaPagaDoExtrato(extrato.get(String(c.titulo)));
+    if (up && up.valor > 0.009) c.ultimaParcela = up.valor;
+    if (up && up.data && !c.quitadoEm && c.situacao === "quitado" && !p.length) c.quitadoEm = up.data;
+    c.semJuros = contratoSemJuros(porBill.get(String(c.titulo)));
     lista.push(Object.assign(c, {
       pago: ex ? ex.pago : (pago || c.recebido || 0), valorContrato: ex ? ex.valorContrato : null, pct: ex ? ex.pct : null, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
@@ -502,6 +729,51 @@ async function extrato(s, corpo) {
     } catch (e) { ultimo = e; if (!(e.status === 422 || e.status === 400)) throw e; }
   }
   throw Object.assign(new Error("O extrato deste contrato não está disponível agora." + (ultimo && ultimo.motivo ? " (" + ultimo.motivo + ")" : "")), { http: 422 });
+}
+
+// 11/12/2026: mapas do empreendimento (Configurações › Projeto Urbanístico, js/nucleo/mapa-empreendimentos.js):
+// mapas/<id>/geral.* e mapas/<id>/quadra-<Q>.* no bucket "arquivos" (legado: mapas/<id>.pdf). O cliente vê o mapa
+// geral e o da quadra do lote dele, por link assinado de 1 hora.
+const normQ = (q) => String(q || "").toUpperCase().replace(/^([A-Z]*)0+(\d)/, "$1$2");
+function quadraDoLote(unidade) {
+  const u = String(unidade || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim().replace(/^\d{4,5}\s*-\s*/, "");
+  const m = u.match(/^([A-Z]{1,2}\d{0,3}|\d{1,3})\s*[-\s/]\s*\d/) || u.match(/^QUADRA\s*([A-Z0-9]{1,4})/);
+  return m ? normQ(m[1]) : "";
+}
+async function mapas(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  const titulo = so(corpo.titulo);
+  const db = supabaseAdmin();
+  let empId = "", unidade = "", empreendimento = "";
+  try {
+    const r = await db.from("estoque_comercial").select("enterprise_id, enterprise_name, name").eq("receivable_bill_id", Number(titulo)).limit(1);
+    const x = r && r.data && r.data[0];
+    if (x) { empId = String(x.enterprise_id || ""); unidade = String(x.name || ""); empreendimento = String(x.enterprise_name || "").trim(); }
+  } catch (e) { /* segue pelo Sienge */ }
+  if (!empId) {
+    try {
+      const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(b.customerId) + "&limit=100");
+      const v = ((j && j.results) || []).find((x) => String(x.receivableBillId || "") === titulo);
+      if (v) { empId = String(v.enterpriseId || ""); unidade = ((v.salesContractUnits || [])[0] || {}).name || ""; empreendimento = String(v.enterpriseName || "").trim(); }
+    } catch (e) { /* sem contrato de venda */ }
+  }
+  const out = { empreendimento, unidade, quadraLote: quadraDoLote(unidade), geral: [], quadra: null };
+  if (!/^\d+$/.test(empId)) return out;
+  const st = db.storage.from("arquivos");
+  const assinar = async (caminho) => { const u = await st.createSignedUrl(caminho, 3600); return u && u.data && u.data.signedUrl ? u.data.signedUrl : ""; };
+  const lista = await st.list("mapas/" + empId, { limit: 1000 });
+  const itens = ((lista && lista.data) || []).filter((o) => o && o.id);
+  const gerais = itens.filter((o) => /^geral/i.test(o.name)).sort((a, c) => a.name.localeCompare(c.name, "pt-BR", { numeric: true }));
+  for (const g of gerais) { const url = await assinar("mapas/" + empId + "/" + g.name); if (url) out.geral.push({ nome: "Mapa do empreendimento" + (gerais.length > 1 ? " " + (out.geral.length + 1) : ""), url }); }
+  if (!out.geral.length) {
+    const leg = await st.list("mapas", { limit: 10, search: empId + ".pdf" });
+    if (((leg && leg.data) || []).some((o) => o && o.name === empId + ".pdf")) { const url = await assinar("mapas/" + empId + ".pdf"); if (url) out.geral.push({ nome: "Mapa do empreendimento", url }); }
+  }
+  if (out.quadraLote) {
+    const q = itens.find((o) => { const m = o.name.match(/^quadra-([^.]+)\./i); return m && normQ(m[1]) === out.quadraLote; });
+    if (q) { const url = await assinar("mapas/" + empId + "/" + q.name); if (url) out.quadra = { nome: "Mapa da quadra " + out.quadraLote, url }; }
+  }
+  return out;
 }
 
 const DIAS_BOLETO = 28;
@@ -534,7 +806,7 @@ async function boleto(s, corpo, ip) {
     if (v && v >= hoje && v <= addBusinessDaysIso(hoje, 2)) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
   }
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " O cliente geraria aqui o boleto das parcelas vencidas escolhidas."), { http: 403 });
-  if (await contarLog(s.cpf, "boleto_gerado", 864e5) >= MAX_BOLETOS_DIA) throw Object.assign(new Error("Você já gerou " + MAX_BOLETOS_DIA + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
+  if (await contarLog(s.cpf, "boleto_gerado", 864e5) >= (await cfg()).limites.boletosDia) throw Object.assign(new Error("Você já gerou " + (await cfg()).limites.boletosDia + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
   const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
   const { companyId, conta } = await bol.contaDoCentroCusto(cc);
   const vencimento = addBusinessDaysIso(hoje, dias);
@@ -620,6 +892,24 @@ async function quitacaoDoTitulo(b, billId) {
   };
 }
 
+/* 10/12/2026: contrato sem juros de parcelamento. Olha TODAS as condições de pagamento do contrato de venda
+   (/sales-contracts): cada uma tem que ter juros zero (tipo "N" ou taxa até 0,0001%, que o Sienge às vezes grava
+   como 0,0000001). Qualquer condição com juros, ou sem a informação, devolve false/null (aí não se afirma nada). */
+const JUROS_ZERO_PCT = 0.0001;
+function contratoSemJuros(v) {
+  const conds = v && Array.isArray(v.paymentConditions) ? v.paymentConditions.filter(Boolean) : [];
+  if (!conds.length) return null;
+  for (const c of conds) {
+    const tipo = String(c.interestType || c.interestTypeId || "").trim().toUpperCase();
+    if (tipo === "N" || tipo === "NAO" || tipo === "NÃO") continue;
+    const bruto = c.interestPercentage != null && c.interestPercentage !== "" ? c.interestPercentage : (c.interestRate != null && c.interestRate !== "" ? Number(c.interestRate) * 100 : null);
+    const pct = bruto == null ? NaN : Number(String(bruto).replace(",", "."));
+    if (!Number.isFinite(pct)) return null;
+    if (Math.abs(pct) > JUROS_ZERO_PCT) return false;
+  }
+  return true;
+}
+
 async function quitacao(s, corpo) {
   const b = await tituloDoCliente(s, corpo.titulo);
   return quitacaoDoTitulo(b, so(corpo.titulo));
@@ -652,12 +942,146 @@ async function simularAntecipacao(s, corpo) {
   };
 }
 
+/* ---------------- renegociação pelas regras do Integra (10/12/2026) ----------------
+   Mesmas regras da tela Renegociar do Integra (js/nucleo/app.js: RENEG_MODALIDADE_PADRAO, renegModalidadesConfig,
+   renegModalidadePermitida, renegContarAcordos, renegContractMonthlyRate, renegPricePmt), lidas de
+   configuracoes.crm_moura_negotiation_rules. O cliente simula e manda o pedido; a cobrança confirma. */
+const RENEG_PADRAO = {
+  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30 },
+  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110 },
+  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6 }
+};
+const RENEG_TAXA_SEM_JUROS = 0.009489;
+async function regrasReneg() {
+  const mods = JSON.parse(JSON.stringify(RENEG_PADRAO));
+  let bloqueio = 24;
+  try {
+    const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", "crm_moura_negotiation_rules").maybeSingle();
+    let v = r && r.data && r.data.valor;
+    if (typeof v === "string") v = JSON.parse(v);
+    const salvas = (v && v.modalidades) || {};
+    Object.keys(mods).forEach((k) => Object.keys(Object.assign({}, mods[k], salvas[k] || {})).forEach((f) => {
+      const n = Number((salvas[k] || {})[f]); if (Number.isFinite(n)) mods[k][f] = n;
+    }));
+    const b = parseInt(v && v.bloqueio_meses, 10); if (Number.isFinite(b) && b >= 0) bloqueio = b;
+  } catch (e) { /* usa o padrão do Integra */ }
+  return { mods, bloqueio };
+}
+function taxaMensalNorm(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n <= 0.05) return n;
+  if (n <= 5) return n / 100;
+  if (n <= 15) return n / 1000;
+  return null;
+}
+function modaTaxa(l) {
+  const bag = {}; let best = null, n = 0;
+  l.forEach((r) => { const k = r.toFixed(5); bag[k] = (bag[k] || 0) + 1; if (bag[k] > n) { n = bag[k]; best = Number(k); } });
+  return best;
+}
+function taxaReneg(todas) {
+  const t = [];
+  (todas || []).forEach((i) => [i && i.interestPercentage, i && i.interestRate].forEach((v) => { const r = taxaMensalNorm(v); if (r != null) t.push(r); }));
+  const price = t.filter((r) => r >= 0.005 && r <= 0.0095);
+  if (price.length) return { taxa: modaTaxa(price), doContrato: true };
+  const semMora = t.filter((r) => Math.abs(r - 0.01) > 0.0004);
+  if (semMora.length) return { taxa: modaTaxa(semMora), doContrato: true };
+  return { taxa: RENEG_TAXA_SEM_JUROS, doContrato: false };
+}
+function serieAcordo(i) {
+  const code = String(i.conditionType || i.paymentConditionType || i.installmentType || i.tipo || "").trim().toUpperCase().replace(/\s+/g, "");
+  const nome = String(i.conditionTypeName || i.paymentConditionTypeName || i.typeName || i.installmentTypeName || "").toUpperCase();
+  if (/^(SA|A\d*)$/.test(code) || code === "AC" || code === "ACO" || nome.indexOf("ACORDO") >= 0) return /^(SA|A\d*)$/.test(code) ? code : (code || nome || "ACORDO");
+  return "";
+}
+function pmpDoExtrato(b) {
+  if (!b || !Array.isArray(b.installments)) return 0;
+  let soma = 0, n = 0;
+  b.installments.forEach((i) => {
+    const venc = String(i.dueDate || "").slice(0, 10);
+    let ult = "";
+    (Array.isArray(i.receipts) ? i.receipts : []).forEach((r) => {
+      if (ehBaixa(r)) return;
+      const d = String(r.receiptDate || r.paymentDate || r.creditDate || r.date || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d > ult) ult = d;
+    });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || !ult) return;
+    const dias = Math.round((Date.parse(ult + "T12:00:00Z") - Date.parse(venc + "T12:00:00Z")) / 864e5);
+    if (dias >= -3000 && dias <= 3000) { soma += dias; n++; }
+  });
+  return n ? Math.round(soma / n) : 0;
+}
+function pmtReneg(valor, taxa, n) {
+  const q = Math.max(0, Math.round(Number(n) || 0));
+  if (!(valor > 0) || q < 1) return 0;
+  if (!(taxa > 0) || q === 1) return valor / q;
+  const f = Math.pow(1 + taxa, q);
+  return valor * (taxa * f) / (f - 1);
+}
+function mesesDesde(iso, hoje) {
+  const a = new Date(iso + "T12:00:00Z"), b = new Date(hoje + "T12:00:00Z");
+  let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
+  if (b.getUTCDate() < a.getUTCDate()) m--;
+  return Math.max(0, m);
+}
+function avaliarReneg({ todas, abertas, extratoB, regras, hoje }) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const vencidas = abertas.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign({}, x, encargos(x.valor, x.venc, hoje)));
+  if (!vencidas.length) return { semAtraso: true };
+  const futuras = abertas.filter((x) => !x.venc || x.venc >= hoje);
+  const totalVencido = r2(vencidas.reduce((t, x) => t + x.valor, 0));
+  const enc = r2(vencidas.reduce((t, x) => t + x.multa + x.juros, 0));
+  const ex = pagoDoExtrato(extratoB);
+  const pctPago = ex && ex.pct != null ? ex.pct : 0;
+  const pmp = pmpDoExtrato(extratoB);
+  const series = new Set(); (todas || []).forEach((i) => { const s = serieAcordo(i); if (s) series.add(s); });
+  const acordos = series.size;
+  const { taxa, doContrato } = taxaReneg(todas);
+  // Acordo quebrado: parcela de acordo vencida e em aberto. Bloqueia por bloqueio_meses contados do início do acordo.
+  const idsVenc = new Set(vencidas.map((x) => String(x.id)));
+  let inicioQuebrado = "";
+  (todas || []).forEach((i) => {
+    if (!serieAcordo(i) || !idsVenc.has(String(i.installmentId))) return;
+    const s = serieAcordo(i);
+    const ini = (todas || []).filter((x) => serieAcordo(x) === s).map((x) => String(x.dueDate || "").slice(0, 10)).filter(Boolean).sort()[0] || "";
+    if (ini && ini > inicioQuebrado) inicioQuebrado = ini;
+  });
+  const bloqueado = !!inicioQuebrado && mesesDesde(inicioQuebrado, hoje) < regras.bloqueio;
+  const m = regras.mods;
+  const perm = {
+    deslocar: pctPago > m.deslocar.pctPagoMin && acordos <= m.deslocar.maxAcordos,
+    somar: pctPago < m.somar.pctPagoMax
+  };
+  perm.diluir = (acordos === 0 && pctPago > m.diluir.pctPagoMin && pmp <= m.diluir.pmpMax) || perm.deslocar;
+  const parcelaAtual = futuras.length ? futuras[0].valor : (vencidas[vencidas.length - 1].valor || 0);
+  const propostas = [];
+  if (perm.somar && futuras.length) propostas.push({ mod: "somar", sinalMin: m.somar.sinalMin || 0, sinalMax: m.somar.sinalMax || 100, maxParcelas: Math.max(1, Math.min(m.somar.maxParcelas || 6, futuras.length)) });
+  if (perm.diluir && futuras.length) propostas.push({ mod: "diluir", sinalMin: m.diluir.sinalMin || 0, sinalMax: m.diluir.sinalMax || 100, parcelas: futuras.length });
+  if (perm.deslocar) propostas.push({ mod: "deslocar", sinalMin: m.deslocar.sinalMin || 0, sinalMax: m.deslocar.sinalMax || 100, tetoPct: m.deslocar.tetoParcelaPct || 110 });
+  propostas.push({ mod: "cartao", maxParcelas: 12 });
+  return {
+    total: r2(totalVencido + enc), totalVencido, encargos: enc, qtdVencidas: vencidas.length,
+    pctPago, pmp, acordos, taxa, taxaDoContrato: doContrato, futuras: futuras.length, parcelaAtual: r2(parcelaAtual),
+    bloqueado, motivoBloqueio: bloqueado ? "Seu contrato tem um acordo anterior em atraso. Nesse caso a renegociação é avaliada pela nossa equipe." : "",
+    propostas: bloqueado ? [] : propostas
+  };
+}
+async function propostasReneg(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  const id = so(corpo.titulo);
+  const [lp, regras] = await Promise.all([lerParcelas(id), regrasReneg()]);
+  let extratoB = null;
+  try { extratoB = (await extratoDoCliente(b.customerId)).get(id) || null; } catch (e) { /* sem extrato: % pago 0 */ }
+  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP() });
+}
+
 async function pedido(s, corpo, ip) {
   const tipo = corpo.tipo === "renegociacao" ? "renegociacao" : corpo.tipo === "antecipacao" ? "antecipacao" : "";
   if (!tipo) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const b = await tituloDoCliente(s, corpo.titulo);
-  if (await contarLog(s.cpf, "pedido", 864e5) >= MAX_PEDIDOS_DIA) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A cobrança vai responder em breve."), { http: 429 });
+  if (await contarLog(s.cpf, "pedido", 864e5) >= (await cfg()).limites.pedidosDia) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A cobrança vai responder em breve."), { http: 429 });
   const est = await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5);
   const linhas = est.data || [];
   const det = corpo.detalhe && typeof corpo.detalhe === "object" ? JSON.parse(JSON.stringify(corpo.detalhe).slice(0, 8000)) : {};
@@ -673,27 +1097,221 @@ async function pedido(s, corpo, ip) {
 
 // Atendimento aberto pelo cliente para a central de relacionamento (10/12/2026): grava em cliente_pedidos (aparece na
 // Cobrança do celular) e avisa relacionamento@ por e-mail, com o e-mail do cliente para resposta.
-const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
+const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto", "Atendimento pelo assistente", "Financiamento da casa própria"];
 const EMAIL_RELACIONAMENTO = "relacionamento@mouraleite.com.br";
+
+/* 10/12/2026: Meus dados (e-mail, telefones e endereço do cadastro do Sienge).
+   Lê de GET /customers/{id}. Salvar grava direto no Sienge só com CLIENTE_CADASTRO_SIENGE=1 (depois que a escrita de
+   clientes for liberada para o usuário da API); desligado ou se o Sienge recusar, vira pedido "Atualização de cadastro"
+   para a equipe, com o antes e o depois. E-mail novo só depois de confirmar o código enviado a ele.
+   Caminhos de escrita a conferir na documentação do Sienge (ajustar aqui se forem outros). */
+const CADASTRO_SIENGE = {
+  email: (id) => ["PATCH", "/customers/" + encodeURIComponent(id)],
+  telefones: (id) => ["PUT", "/customers/" + encodeURIComponent(id) + "/phones"],
+  endereco: (id) => ["PUT", "/customers/" + encodeURIComponent(id) + "/addresses"]
+};
+const TIPOS_FONE = ["Celular", "Residencial", "Comercial"];
+const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+function lerCadastro(j) {
+  const fones = (Array.isArray(j && j.phones) ? j.phones : []).map((p) => {
+    let d = so(p.areaCode || p.ddd || ""), n = so(p.number || p.phoneNumber || "");
+    if (!d && n.length >= 10) { d = n.slice(0, 2); n = n.slice(2); }
+    const t = String(p.type || p.phoneType || p.description || "").trim();
+    return { ddd: d.replace(/^0+/, "").slice(-2), numero: n, tipo: TIPOS_FONE.find((x) => x.toLowerCase() === t.toLowerCase()) || (n.length === 9 ? "Celular" : "Residencial"), principal: !!(p.main || p.principal) };
+  }).filter((p) => p.numero.length >= 8).slice(0, 5);
+  const a = (Array.isArray(j && j.addresses) && j.addresses[0]) || {};
+  const tipoRua = String(a.streetTypeDescription || a.streetType || "").trim();
+  const rua0 = String(a.street || a.streetName || "").trim();
+  const rua = tipoRua && rua0 && !/^(residencial|comercial|outros|correspond)/i.test(tipoRua) && !rua0.toLowerCase().startsWith(tipoRua.toLowerCase()) ? tipoRua + " " + rua0 : rua0;
+  return {
+    email: String((j && j.email) || "").trim().toLowerCase(),
+    telefones: fones,
+    endereco: { cep: so(a.postalCode || a.zipCode || ""), rua, numero: String(a.number || "").trim(), complemento: String(a.complement || "").trim(), bairro: String(a.neighborhood || a.district || "").trim(), cidade: String(a.cityName || a.city || "").trim(), uf: String(a.stateAcronym || a.state || a.stateName || "").trim().toUpperCase().slice(0, 2) }
+  };
+}
+async function cadastro(s) {
+  const id = s.customer_ids[0];
+  if (!id) throw Object.assign(new Error("Cadastro não encontrado."), { http: 404 });
+  const j = await siengeGet("/customers/" + encodeURIComponent(id));
+  return Object.assign(lerCadastro(j), { gravaDireto: process.env.CLIENTE_CADASTRO_SIENGE === "1" });
+}
+async function siengeEscrever(metodo, caminho, corpo) {
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch(SIENGE + caminho, { method: metodo, headers: { Authorization: auth, Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(corpo), signal: ctl.signal });
+    const tx = await r.text();
+    if (r.ok) return true;
+    let motivo = "";
+    try { const j = JSON.parse(tx); motivo = String(j.clientMessage || j.developerMessage || j.message || "").slice(0, 200); } catch (e) {}
+    throw Object.assign(new Error("Sienge " + r.status + (motivo ? ": " + motivo : "")), { status: r.status });
+  } finally { clearTimeout(t); }
+}
+// Código para confirmar o e-mail novo: o servidor assina (HMAC) CPF + e-mail + validade + código; nada fica guardado.
+const chaveEmail = () => crypto.createHash("sha256").update("cliente-troca-email:" + (process.env.SUPABASE_SERVICE_ROLE_KEY || "")).digest();
+const assinarEmail = (cpf, email, exp, codigo) => crypto.createHmac("sha256", chaveEmail()).update([cpf, email, exp, codigo].join("|")).digest("base64url");
+function validarCadastro(bloco, d) {
+  const erro = (m) => { throw Object.assign(new Error(m), { http: 400 }); };
+  if (bloco === "email") {
+    const e = String(d.email || "").trim().toLowerCase();
+    if (!emailOk(e) || e.length > 120) erro("Confira o e-mail.");
+    return { email: e };
+  }
+  if (bloco === "telefones") {
+    const l = (Array.isArray(d.telefones) ? d.telefones : []).slice(0, 3).map((p) => ({ ddd: so(p.ddd).slice(0, 2), numero: so(p.numero).slice(0, 9), tipo: TIPOS_FONE.includes(p.tipo) ? p.tipo : "Celular", principal: !!p.principal })).filter((p) => p.numero);
+    if (!l.length) erro("Informe pelo menos um telefone.");
+    l.forEach((p) => { if (p.ddd.length !== 2 || p.numero.length < 8) erro("Confira o DDD e o número do telefone."); });
+    if (!l.some((p) => p.principal)) l[0].principal = true;
+    return { telefones: l };
+  }
+  if (bloco === "endereco") {
+    const a = d.endereco || {};
+    const o = { cep: so(a.cep).slice(0, 8), rua: String(a.rua || "").trim().slice(0, 120), numero: String(a.numero || "").trim().slice(0, 15), complemento: String(a.complemento || "").trim().slice(0, 60), bairro: String(a.bairro || "").trim().slice(0, 80), cidade: String(a.cidade || "").trim().slice(0, 80), uf: String(a.uf || "").trim().toUpperCase().slice(0, 2) };
+    if (o.cep.length !== 8) erro("Confira o CEP.");
+    if (!o.rua || !o.numero || !o.bairro || !o.cidade) erro("Preencha rua, número, bairro e cidade.");
+    if (!UFS.includes(o.uf)) erro("Confira o estado (UF).");
+    return { endereco: o };
+  }
+  erro("Escolha o que quer alterar.");
+}
+function textoCadastro(bloco, v) {
+  if (!v) return "(não lido)";
+  if (bloco === "email") return v.email || "(vazio)";
+  if (bloco === "telefones") return (v.telefones || []).map((p) => "(" + p.ddd + ") " + p.numero + " " + p.tipo + (p.principal ? " · principal" : "")).join("; ") || "(vazio)";
+  const a = v.endereco || {};
+  return [a.rua && a.numero ? a.rua + ", " + a.numero : a.rua, a.complemento, a.bairro, a.cidade && a.uf ? a.cidade + "/" + a.uf : a.cidade, a.cep ? "CEP " + a.cep.replace(/(\d{5})(\d{3})/, "$1-$2") : ""].filter(Boolean).join(" · ") || "(vazio)";
+}
+function corpoSienge(bloco, v) {
+  if (bloco === "email") return { email: v.email };
+  if (bloco === "telefones") return v.telefones.map((p) => ({ type: p.tipo, areaCode: p.ddd, number: p.numero, main: p.principal }));
+  const a = v.endereco;
+  return { type: "Residencial", streetName: a.rua, number: a.numero, complement: a.complemento, neighborhood: a.bairro, city: a.cidade, state: a.uf, zipCode: a.cep };
+}
+// 11/12/2026: comprovante de endereço que o cliente fotografa ao trocar o endereço. Vai para os anexos do cadastro do
+// cliente no Sienge (customers/{id}/attachments), no padrão do Assistente de Anexos (js/cobranca/anexos.js):
+// arquivo "[id] - COMPROVANTE DE RESIDÊNCIA dd.mm.aaaa.jpg", descrição "aaaa.mm.dd - COMPROVANTE DE RESIDÊNCIA" +
+// o complemento "ENVIADO PELO CLIENTE NO APP". Se o Sienge recusar, fica no Storage (cliente-comprovantes/) e o
+// link vai no pedido para a equipe.
+function lerComprovante(c) {
+  const buf = Buffer.from(String((c && c.base64) || "").replace(/^data:[^,]*,/, ""), "base64");
+  if (buf.length < 200) throw Object.assign(new Error("Tire uma foto do comprovante de endereço para continuar."), { http: 400 });
+  if (buf.length > 3.5 * 1024 * 1024) throw Object.assign(new Error("Arquivo grande demais (máximo 3,5 MB). Tire uma foto do comprovante."), { http: 413 });
+  const t = tipoArquivo(buf);
+  if (!t) throw Object.assign(new Error("Envie uma foto (JPG ou PNG) ou um PDF do comprovante."), { http: 415 });
+  return { buf, ext: t[0], mime: t[1] };
+}
+async function anexarComprovante(customerId, arq) {
+  const hoje = todayIsoSP();
+  const [a, m, d] = hoje.split("-");
+  const tag = "COMPROVANTE DE RESIDÊNCIA";
+  const nome = ("[" + customerId + "] - " + tag + " " + d + "." + m + "." + a + "." + arq.ext).replace(/[\\/:*?"<>|\r\n]+/g, "-");
+  const descricao = a + "." + m + "." + d + " - " + tag + " - ENVIADO PELO CLIENTE NO APP";
+  const boundary = "----ClienteApp" + Date.now().toString(16);
+  const corpo = Buffer.concat([
+    Buffer.from("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + nome + "\"\r\nContent-Type: " + arq.mime + "\r\n\r\n", "utf8"),
+    arq.buf, Buffer.from("\r\n--" + boundary + "--\r\n", "latin1")
+  ]);
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(SIENGE + "/customers/" + encodeURIComponent(customerId) + "/attachments?description=" + encodeURIComponent(descricao),
+      { method: "POST", headers: { Authorization: auth, Accept: "application/json", "Content-Type": "multipart/form-data; boundary=" + boundary }, body: corpo, signal: ctl.signal });
+    if (!r.ok) throw new Error("Sienge " + r.status + ": " + String(await r.text()).slice(0, 160));
+    return { ok: true, nome };
+  } catch (e) {
+    const caminho = "cliente-comprovantes/" + so(customerId) + "/" + hoje + "-" + Date.now().toString(36) + "." + arq.ext;
+    let guardado = "";
+    try { const up = await supabaseAdmin().storage.from("arquivos").upload(caminho, arq.buf, { contentType: arq.mime, upsert: true }); if (!up.error) guardado = caminho; } catch (e2) { /* sem cópia */ }
+    console.warn("[cliente] comprovante no Sienge: " + (e.message || e));
+    return { ok: false, motivo: String(e.message || e).slice(0, 200), guardado, nome };
+  } finally { clearTimeout(t); }
+}
+
+async function salvarCadastro(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const bloco = String(corpo.bloco || "");
+  const novo = validarCadastro(bloco, corpo.dados || {});
+  if (await contarLog(s.cpf, "cadastro", 864e5) >= 5) throw Object.assign(new Error("Você já fez 5 alterações hoje. Tente de novo amanhã."), { http: 429 });
+  const id = s.customer_ids[0];
+  // 11/12/2026: endereço novo só com a foto do comprovante (vai para o cadastro do cliente no Sienge).
+  let anexo = null;
+  if (bloco === "endereco") anexo = await anexarComprovante(id, lerComprovante(corpo.comprovante));
+  const txtAnexo = anexo ? (anexo.ok ? "\nComprovante de endereço anexado no cadastro do cliente no Sienge (" + anexo.nome + ")."
+    : "\nComprovante de endereço: o Sienge não aceitou o anexo (" + anexo.motivo + ")." + (anexo.guardado ? " Arquivo guardado no Integra: /arquivo?p=" + encodeURIComponent(anexo.guardado) : "")) : "";
+  if (bloco === "email") {
+    const codigoMin = (await cfg()).seguranca.codigoMin;
+    const exp = Date.now() + minMs(codigoMin);
+    if (!corpo.codigo) {
+      if (!graphMailConfigured()) throw Object.assign(new Error("Envio de e-mail indisponível no momento."), { http: 503 });
+      const codigo = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
+      await sendMail({ to: novo.email, subject: "Confirme seu e-mail: " + codigo, html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0f172a">
+        <p>Para trocar o e-mail do seu cadastro na Moura Leite, use o código:</p>
+        <p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#105436">${codigo}</p>
+        <p>Ele vale por ${codigoMin} minutos. Se não foi você que pediu, ignore este e-mail.</p></div>` });
+      await registrar(s.cpf, "cadastro_codigo", null, {}, ip, s);
+      return { confirmar: true, email: novo.email, prova: exp + "." + assinarEmail(s.cpf, novo.email, exp, codigo) };
+    }
+    const [expTx, ass] = String(corpo.prova || "").split(".");
+    const esperado = assinarEmail(s.cpf, novo.email, Number(expTx), so(corpo.codigo));
+    const certo = Number(expTx) > Date.now() && !!ass && ass.length === esperado.length && crypto.timingSafeEqual(Buffer.from(ass), Buffer.from(esperado));
+    if (!certo) throw Object.assign(new Error("Código errado ou vencido. Confira ou peça um novo."), { http: 400 });
+  }
+  let antes = null;
+  try { antes = lerCadastro(await siengeGet("/customers/" + encodeURIComponent(id))); } catch (e) { /* segue sem o antes */ }
+  let motivo = "";
+  if (process.env.CLIENTE_CADASTRO_SIENGE === "1") {
+    try {
+      const [metodo, caminho] = CADASTRO_SIENGE[bloco](id);
+      await siengeEscrever(metodo, caminho, corpoSienge(bloco, novo));
+      if (bloco === "email") supabaseAdmin().from("sienge_customers").update({ email: novo.email, atualizado_em: new Date().toISOString() }).eq("id", String(id)).then(() => {}, () => {});
+      await registrar(s.cpf, "cadastro", null, { bloco, gravado: true, anexo: anexo ? anexo.ok : undefined }, ip, s);
+      if (anexo && !anexo.ok) await atendimento(s, { assunto: "Atualização de cadastro", mensagem: "Endereço atualizado pelo cliente na Área do cliente." + txtAnexo }, ip).catch(() => {});
+      return { ok: true, gravado: true, anexo: anexo ? anexo.ok : undefined };
+    } catch (e) { motivo = String(e.message || e).slice(0, 200); console.warn("[cliente] cadastro no Sienge: " + motivo); }
+  }
+  const nomes = { email: "E-mail", telefones: "Telefones", endereco: "Endereço" };
+  const msg = "Pedido de atualização de cadastro (" + nomes[bloco] + "), feito pelo cliente na Área do cliente.\n"
+    + "Antes: " + textoCadastro(bloco, antes) + "\nDepois: " + textoCadastro(bloco, novo)
+    + (bloco === "email" ? "\nO cliente confirmou o e-mail novo com o código enviado a ele." : "")
+    + txtAnexo
+    + (motivo ? "\n(O Sienge não aceitou a gravação automática: " + motivo + ")" : "");
+  await atendimento(s, { assunto: "Atualização de cadastro", mensagem: msg }, ip);
+  await registrar(s.cpf, "cadastro", null, { bloco, gravado: false }, ip, s);
+  return { ok: true, pedido: true };
+}
 async function atendimento(s, corpo, ip) {
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const assunto = ASSUNTOS.includes(corpo.assunto) ? corpo.assunto : "";
-  const msg = String(corpo.mensagem || "").trim().slice(0, 1500);
+  // 11/12/2026: complemento que o cliente escreve ou dita no cartão do assistente antes de ir para o atendente.
+  const compl = String(corpo.complemento || "").replace(/\s+\n/g, "\n").trim().slice(0, 1500);
+  const msg = (String(corpo.mensagem || "").trim().slice(0, 1500) + (compl ? "\n\nComplemento do cliente (" + (corpo.complementoVoz ? "ditado por voz" : "escrito") + "): " + compl : "")).slice(0, 3100);
   if (!assunto) throw Object.assign(new Error("Escolha o assunto."), { http: 400 });
   if (msg.length < 10) throw Object.assign(new Error("Conte em poucas palavras o que você precisa."), { http: 400 });
   if (await contarLog(s.cpf, "atendimento", 864e5) >= 3) throw Object.assign(new Error("Você já abriu 3 atendimentos hoje. A equipe vai responder em breve."), { http: 429 });
   let b = null, linhas = [];
+  // 11/12/2026: "Realize seu sonho da casa própria": só para o título do próprio cliente e em dia (sem parcela vencida).
+  const fin = assunto === "Financiamento da casa própria";
+  if (fin && !so(corpo.titulo)) throw Object.assign(new Error("Escolha o lote onde você quer construir."), { http: 400 });
   if (so(corpo.titulo)) {
     b = await tituloDoCliente(s, corpo.titulo);
     linhas = ((await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5)).data) || [];
+    if (fin && (await parcelasAbertas(so(corpo.titulo))).some((x) => x.venc && x.venc < todayIsoSP()))
+      throw Object.assign(new Error("Para seguir com o financiamento, primeiro é preciso regularizar as parcelas em atraso. Toque em Renegociar para ver as propostas."), { http: 409 });
   }
+  const dadosFin = {};
+  if (fin && corpo.financiamento && typeof corpo.financiamento === "object") Object.keys(corpo.financiamento).slice(0, 12).forEach((k) => {
+    const v = String(corpo.financiamento[k] == null ? "" : corpo.financiamento[k]).replace(/\s+/g, " ").trim().slice(0, 300);
+    if (/^[a-z_]{2,30}$/.test(k) && v) dadosFin[k] = v;
+  });
   const cli = ((await supabaseAdmin().from("sienge_customers").select("id, email").in("id", s.customer_ids).limit(5)).data) || [];
   const emailCli = (cli.find((x) => x.email) || {}).email || "";
   const emp = String((linhas[0] && linhas[0].enterprise_name) || "").trim(), uni = linhas.map((x) => x.name).filter(Boolean).join(", ");
   let id = null, gravado = true;
   const ins = await supabaseAdmin().from("cliente_pedidos").insert({
     tipo: "atendimento", cpf: s.cpf, customer_id: String((b && b.customerId) || s.customer_ids[0] || ""), cliente: s.nome || "", titulo: so(corpo.titulo) || null,
-    empreendimento: emp, unidade: uni, detalhe: { assunto }, mensagem: msg
+    empreendimento: emp, unidade: uni, detalhe: fin ? { assunto, financiamento: dadosFin } : { assunto }, mensagem: msg
   }).select("id").single();
   if (ins.error) { gravado = false; console.warn("[cliente] atendimento sem gravar: " + ins.error.message); } else id = ins.data.id;
   let enviado = false;
@@ -757,11 +1375,329 @@ async function alertas(s, corpo, ip) {
   return { alertas: out };
 }
 
+/* ---------------- troca de vencimento (10/12/2026) ----------------
+   Mesmas regras do modal "Alteração de vencimento" do Integra (js/cobranca/relacionamento.js): dias 10, 15 ou 20,
+   diferente do dia atual; cliente sem parcela vencida; contrato não quitado/distratado; vale a partir da parcela do mês
+   seguinte (o mês atual não muda, sem carência). O documento sai do modelo settings/docpadrao_vencimento e entra na aba
+   Assinaturas do Integra (relacionamento_docs_assinatura, tipo vencimento). Assinatura pela ClickSign automática só
+   com o modelo ligado em Documentos padrões e a ClickSign de produção (ou CPF de teste, na conta sandbox); senão a
+   equipe envia. O lançamento do novo dia no Sienge continua com a equipe. */
+const DIAS_VENC = [10, 15, 20];
+const MES_NOME = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const brData = (iso) => String(iso).slice(8, 10) + "/" + String(iso).slice(5, 7) + "/" + String(iso).slice(0, 4);
+async function lerSettingJson(chave) {
+  const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
+  let v = r && r.data ? r.data.valor : null;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  return v && typeof v === "object" ? v : {};
+}
+async function vencimentoEmAndamento(titulo) {
+  const r = await supabaseAdmin().from("relacionamento_docs_assinatura").select("id, status, extra, created_at")
+    .eq("tipo", "vencimento").eq("titulo", String(titulo)).eq("status", "aguardando").order("created_at", { ascending: false }).limit(5);
+  return ((r && r.data) || []).find((x) => x.extra && x.extra.origem === "area_cliente") || null;
+}
+function regraVencimento(b, lp, hoje, situacao) {
+  if (/distrat|cancel/i.test(String(situacao || ""))) return { motivo: "O contrato está distratado/cancelado." };
+  if (/quit/i.test(String(situacao || "")) || (b && b.payOffDate) || !(lp.abertas || []).length) return { motivo: "O contrato já está quitado. 🎉" };
+  const venc = lp.abertas.filter((x) => x.venc && x.venc < hoje);
+  if (venc.length) return { motivo: "Para trocar o vencimento, o contrato precisa estar em dia: há " + (venc.length === 1 ? "1 parcela vencida" : venc.length + " parcelas vencidas") + ".", atraso: true };
+  const h = hoje.split("-").map(Number);
+  const prox = h[1] === 12 ? (h[0] + 1) + "-01" : h[0] + "-" + String(h[1] + 1).padStart(2, "0");
+  const doMes = lp.abertas.filter((x) => String(x.venc || "").slice(0, 7) === prox).sort((a, c) => String(a.venc).localeCompare(String(c.venc)))[0];
+  if (!doMes) return { motivo: "Não há parcela no mês que vem para começar a troca. Fale com a nossa central." };
+  const original = String(doMes.venc).slice(0, 10);
+  const diaAtual = Number(original.slice(8, 10));
+  const ult = new Date(Number(prox.slice(0, 4)), Number(prox.slice(5, 7)), 0).getDate();
+  const dias = DIAS_VENC.filter((d) => d !== diaAtual);
+  const novoPor = {};
+  dias.forEach((d) => { novoPor[d] = prox + "-" + String(Math.min(d, ult)).padStart(2, "0"); });
+  return { original, diaAtual, dias, novoPor, mes: MES_NOME[Number(prox.slice(5, 7)) - 1] };
+}
+async function assinaturaAutomatica(s) {
+  const cfg = await lerSettingJson("settings/docpadrao_assinatura");
+  const ligado = !!(cfg.vencimento && cfg.vencimento.ativo);
+  const producao = !/sandbox/i.test(require("./clicksign").HOST);
+  return ligado && (producao || cpfDeTeste(s.cpf));
+}
+async function dadosVencimento(s, titulo) {
+  const b = await tituloDoCliente(s, titulo);
+  const lp = await lerParcelas(titulo);
+  const est = ((await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name, rel_fin").eq("receivable_bill_id", so(titulo)).limit(5)).data) || [];
+  const regra = regraVencimento(b, lp, todayIsoSP(), est.map((x) => x.rel_fin).filter(Boolean).join(" "));
+  return { b, est, regra };
+}
+async function vencimentoOpcoes(s, corpo) {
+  const titulo = so(corpo.titulo);
+  const { regra } = await dadosVencimento(s, titulo);
+  if (regra.motivo) return { pode: false, motivo: regra.motivo, atraso: !!regra.atraso };
+  const ja = await vencimentoEmAndamento(titulo);
+  if (ja) return { pode: false, andamento: true, motivo: "Você já pediu a troca de vencimento deste contrato" + (ja.extra.novo ? " (para " + brData(ja.extra.novo) + ")" : "") + ". " + (ja.extra.assinatura === "clicksign" && !ja.extra.assinadoEm ? "Falta assinar o documento que enviamos para o seu e-mail." : "A equipe está finalizando.") };
+  const auto = await assinaturaAutomatica(s);
+  let email = "";
+  if (auto) { try { email = mascararEmail(await emailAtual(await clientesDoCpf(s.cpf))); } catch (e) {} }
+  return { pode: true, original: regra.original, diaAtual: regra.diaAtual, dias: regra.dias, novoPor: regra.novoPor, mes: regra.mes, assinatura: auto && email ? "clicksign" : "equipe", email };
+}
+async function vencimentoPedir(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const titulo = so(corpo.titulo), dia = Number(corpo.dia);
+  if (await contarLog(s.cpf, "pedido", 864e5) >= (await cfg()).limites.pedidosDia) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
+  const { b, est, regra } = await dadosVencimento(s, titulo);
+  if (regra.motivo) throw Object.assign(new Error(regra.motivo), { http: 409 });
+  if (!regra.dias.includes(dia)) throw Object.assign(new Error("Escolha o dia 10, 15 ou 20 (diferente do dia de hoje)."), { http: 400 });
+  if (await vencimentoEmAndamento(titulo)) throw Object.assign(new Error("Já existe um pedido de troca de vencimento deste contrato em andamento."), { http: 409 });
+  const novo = regra.novoPor[dia];
+  const empTxt = String((est[0] && est[0].enterprise_name) || "").trim();
+  const partes = empTxt.split(/\s+[-–]\s+/);
+  const cidade = partes.length > 1 ? partes[0] : "";
+  const emp = partes.length > 1 ? partes.slice(1).join(" - ") : empTxt;
+  const unidade = est.map((x) => x.name).filter(Boolean).join(", ") || "____";
+  const cli = await clientesDoCpf(s.cpf);
+  const nome = String(s.nome || (cli[0] && cli[0].name) || "").trim().toUpperCase();
+  const doc = s.cpf.length === 11 ? s.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : s.cpf;
+  const modelo = await lerSettingJson("settings/docpadrao_vencimento");
+  const corpoModelo = String(modelo["doc-vencimento-corpo"] || "");
+  if (!corpoModelo.trim()) throw Object.assign(new Error("O documento de troca de vencimento não está disponível agora. Fale com a nossa central."), { http: 503 });
+  const hoje = todayIsoSP();
+  const vars = {
+    TITULO: titulo, UNIDADE: unidade, UNIDADE_NOME: unidade, NOME_CLIENTE: nome, NOME: nome, CPF_CNPJ: doc, CPF_CLIENTE: doc,
+    DIA_NOVO_VENCIMENTO: String(dia).padStart(2, "0"), DATA_VENCIMENTO_ORIGINAL: brData(regra.original), DATA_NOVO_VENCIMENTO: brData(novo),
+    EMPREENDIMENTO: emp || "____", CIDADE_LOTEAMENTO: cidade || "____", CIDADE_ATUAL: cidade || "____", DATA_HOJE: brData(hoje)
+  };
+  const texto = corpoModelo.replace(/\{\{\s*([A-Z0-9_]+)\s*\}\}/g, (m, k) => (vars[k] != null ? vars[k] : "____"));
+  const tituloDoc = String(modelo["doc-vencimento-title"] || "ALTERAÇÃO DE VENCIMENTO");
+  const pdf = require("../../lib/pdf-texto").pdfTexto({ titulo: tituloDoc, corpo: texto });
+  const id = "cli-venc-" + titulo + "-" + Date.now().toString(36);
+  const arquivo = "Alteração de vencimento | Título " + titulo + " | " + nome + ".pdf";
+  const caminho = "assinaturas/" + id + ".pdf";
+  let pdfUrl = "";
+  try {
+    const up = await supabaseAdmin().storage.from("arquivos").upload(caminho, pdf, { contentType: "application/pdf", upsert: true });
+    if (!up.error) { const u = await supabaseAdmin().storage.from("arquivos").createSignedUrl(caminho, 180 * 86400); pdfUrl = (u.data && u.data.signedUrl) || ""; }
+  } catch (e) { console.warn("[cliente] PDF do vencimento: " + e.message); }
+  const extra = { origem: "area_cliente", customerId: String(b.customerId), dia, original: regra.original, novo, assinatura: "equipe", pdfCaminho: caminho };
+  let email = "";
+  if (await assinaturaAutomatica(s)) {
+    try {
+      email = await emailAtual(cli);
+      if (email) {
+        const o = await require("./clicksign").enviarParaAssinatura({ nome: tituloDoc + " · Título " + titulo, filename: arquivo.replace(/[\\/:*?"<>|]/g, " "), base64: pdf.toString("base64"),
+          signatario: { nome, email, cpf: s.cpf }, mensagem: "Olá! Este é o documento da troca de vencimento do seu contrato com a Moura Leite. É só assinar pelo celular." });
+        Object.assign(extra, { assinatura: "clicksign", envelopeId: o.envelopeId, clicksignTeste: o.teste, enviadoEm: new Date().toISOString() });
+      }
+    } catch (e) { extra.erroClicksign = String(e.message || e).slice(0, 300); console.warn("[cliente] ClickSign vencimento: " + extra.erroClicksign); }
+  }
+  const agora = new Date().toISOString();
+  const ins = await supabaseAdmin().from("relacionamento_docs_assinatura").insert({
+    id, tipo: "vencimento", tipo_label: "Alteração de vencimento", status: "aguardando", cliente: nome, titulo, unidade,
+    arquivo, pdf_url: pdfUrl, user_id: "area-cliente", user_name: "Área do cliente", user_email: "", created_at: agora, extra
+  });
+  if (ins.error) throw ins.error;
+  await registrar(s.cpf, "pedido", titulo, { tipo: "vencimento", id, dia, assinatura: extra.assinatura }, ip);
+  if (graphMailConfigured()) {
+    const e = (v) => String(v || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    sendMail({ to: EMAIL_RELACIONAMENTO, subject: "Área do cliente · Troca de vencimento · Título " + titulo,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a"><p><b>Pedido de troca de vencimento pela Área do cliente.</b></p>
+        <p>Cliente: <b>${e(nome)}</b> · título ${e(titulo)}${emp ? " · " + e(emp) : ""} · ${e(unidade)}</p>
+        <p>Novo dia: <b>${dia}</b>. A parcela de ${e(brData(regra.original))} passa para <b>${e(brData(novo))}</b>.</p>
+        <p>${extra.assinatura === "clicksign" ? "Documento enviado ao cliente pela ClickSign" + (extra.clicksignTeste ? " (conta de teste)" : "") + ". Depois de assinado, lance o novo dia no Sienge." : "Envie o documento para o cliente assinar e depois lance o novo dia no Sienge."} O documento está no Integra, aba Assinaturas.</p></div>` })
+      .catch((x) => console.warn("[cliente] e-mail do vencimento: " + x.message));
+  }
+  return { ok: true, assinatura: extra.assinatura, email: email ? mascararEmail(email) : "", novo, original: regra.original };
+}
+/* ---------------- transferência de titularidade / cessão de direitos (10/12/2026) ----------------
+   Regras: cliente em dia, inclusive com a parcela do mês corrente; documentos do cessionário para a análise de
+   crédito (CNH, ou RG + CPF; comprovante de endereço; certidão de casamento ou de nascimento). Taxa de cessão em
+   Contas a receber > Configurações > Taxa de cessão (settings/taxa_cessao, { valores: { "2026": 1500 } }): o valor de
+   cada ano é o cadastrado; sem cadastro, o do ano anterior reajustado em dezembro pelo IPCA de 12 meses (dez a nov),
+   arredondado ao real, e vale de janeiro a dezembro. O pedido vai para cliente_pedidos (tipo cessao) e relacionamento@. */
+const DOCS_CESSAO = { cnh: "CNH", rg: "RG", cpf: "CPF", endereco: "Comprovante de endereço", certidao: "Certidão de casamento ou nascimento" };
+function taxaDoAno(valores, taxasIpca, ano) {
+  const anos = Object.keys(valores || {}).map(Number).filter((a) => a <= ano && Number(valores[a]) > 0).sort((a, b) => a - b);
+  if (!anos.length) return null;
+  const a0 = anos[anos.length - 1];
+  let valor = Math.round(Number(valores[a0])), ipcaPct = null;
+  for (let a = a0 + 1; a <= ano; a++) {
+    const r = acumulado12(taxasIpca || {}, 11, a - 1, 0); // 12 meses até novembro do ano anterior
+    if (!r.fechado) return { valor, ano: a - 1, vigenteDesde: a - 1, origem: a - 1 === a0 ? "cadastrado" : "calculado", ipcaPct, semIpca: true };
+    valor = Math.round(valor * (1 + r.pct / 100)); ipcaPct = r.pct;
+  }
+  return { valor, ano, origem: a0 === ano ? "cadastrado" : "calculado", ipcaPct };
+}
+async function taxaCessaoVigente(hoje) {
+  const cfg = await lerSettingJson("settings/taxa_cessao");
+  const ano = Number(String(hoje).slice(0, 4));
+  const valores = cfg.valores || {};
+  let taxas = {};
+  if (!(Number(valores[ano]) > 0)) { try { taxas = await serieBcb("433"); } catch (e) {} }
+  return taxaDoAno(valores, taxas, ano);
+}
+function regraCessao(b, lp, hoje) {
+  const fimMes = hoje.slice(0, 8) + String(new Date(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)), 0).getDate()).padStart(2, "0");
+  const venc = (lp.abertas || []).filter((x) => x.venc && x.venc < hoje);
+  const doMes = (lp.abertas || []).filter((x) => x.venc && x.venc >= hoje && x.venc <= fimMes);
+  if (venc.length) return { motivo: "Para transferir a titularidade, o contrato precisa estar em dia: há " + (venc.length === 1 ? "1 parcela vencida" : venc.length + " parcelas vencidas") + ".", atraso: true };
+  if (doMes.length) return { motivo: "Para transferir a titularidade, a parcela deste mês (vence em " + brData(doMes[0].venc) + ") também precisa estar paga. Depois de pagar, é só voltar aqui. 😊", doMes: true };
+  return {};
+}
+const pastaCessao = (s, rascunho) => "cessao-cliente/" + sha(s.cpf).slice(0, 12) + "/" + String(rascunho).replace(/[^a-z0-9]/gi, "").slice(0, 24);
+async function cessaoEmAndamento(titulo) {
+  const r = await supabaseAdmin().from("cliente_pedidos").select("id").eq("tipo", "cessao").eq("titulo", String(titulo)).in("status", ["novo", "em_atendimento"]).limit(1);
+  return !!(r && r.data && r.data.length);
+}
+async function cessaoOpcoes(s, corpo) {
+  const titulo = so(corpo.titulo);
+  const b = await tituloDoCliente(s, titulo);
+  const lp = await lerParcelas(titulo);
+  const regra = regraCessao(b, lp, todayIsoSP());
+  let taxa = null;
+  try { taxa = await taxaCessaoVigente(todayIsoSP()); } catch (e) {}
+  if (regra.motivo) return { pode: false, motivo: regra.motivo, atraso: !!regra.atraso, taxa };
+  if (await cessaoEmAndamento(titulo)) return { pode: false, andamento: true, motivo: "Já recebemos um pedido de transferência deste contrato. A equipe está analisando e responde em Meus pedidos.", taxa };
+  return { pode: true, taxa, rascunho: crypto.randomBytes(9).toString("hex") };
+}
+function tipoArquivo(buf) {
+  if (buf.slice(0, 4).toString("latin1") === "%PDF") return ["pdf", "application/pdf"];
+  if (buf[0] === 0xff && buf[1] === 0xd8) return ["jpg", "image/jpeg"];
+  if (buf.slice(1, 4).toString("latin1") === "PNG") return ["png", "image/png"];
+  return null;
+}
+async function cessaoArquivo(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const tipo = String(corpo.tipo || "");
+  if (!DOCS_CESSAO[tipo] || !corpo.rascunho) throw Object.assign(new Error("Documento inválido."), { http: 400 });
+  if (await contarLog(s.cpf, "cessao_arquivo", 864e5) >= 30) throw Object.assign(new Error("Muitos envios hoje. Tente de novo amanhã ou fale com a central."), { http: 429 });
+  const buf = Buffer.from(String(corpo.base64 || "").replace(/^data:[^,]*,/, ""), "base64");
+  if (buf.length < 200) throw Object.assign(new Error("Arquivo vazio."), { http: 400 });
+  if (buf.length > 3.5 * 1024 * 1024) throw Object.assign(new Error("Arquivo grande demais (máximo 3,5 MB). Tire uma foto ou envie um PDF menor."), { http: 413 });
+  const t = tipoArquivo(buf);
+  if (!t) throw Object.assign(new Error("Envie uma foto (JPG ou PNG) ou um PDF."), { http: 415 });
+  const pasta = pastaCessao(s, corpo.rascunho);
+  const db = supabaseAdmin();
+  const ant = await db.storage.from("arquivos").list(pasta);
+  const velhos = ((ant && ant.data) || []).filter((f) => f.name.startsWith(tipo + ".")).map((f) => pasta + "/" + f.name);
+  if (velhos.length) await db.storage.from("arquivos").remove(velhos);
+  const up = await db.storage.from("arquivos").upload(pasta + "/" + tipo + "." + t[0], buf, { contentType: t[1], upsert: true });
+  if (up.error) throw Object.assign(new Error("Não foi possível guardar o arquivo agora. Tente de novo."), { http: 502 });
+  await registrar(s.cpf, "cessao_arquivo", null, { tipo }, ip);
+  return { ok: true, tipo };
+}
+async function cessaoEnviar(s, corpo, ip) {
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
+  const titulo = so(corpo.titulo);
+  if (await contarLog(s.cpf, "pedido", 864e5) >= (await cfg()).limites.pedidosDia) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
+  const b = await tituloDoCliente(s, titulo);
+  const regra = regraCessao(b, await lerParcelas(titulo), todayIsoSP());
+  if (regra.motivo) throw Object.assign(new Error(regra.motivo), { http: 409 });
+  if (await cessaoEmAndamento(titulo)) throw Object.assign(new Error("Já existe um pedido de transferência deste contrato em análise."), { http: 409 });
+  const c = corpo.cessionario || {};
+  const cs = {
+    nome: String(c.nome || "").trim().replace(/\s+/g, " ").slice(0, 120), cpf: so(c.cpf), email: String(c.email || "").trim().toLowerCase().slice(0, 120),
+    celular: so(c.celular).slice(0, 13), estadoCivil: ["solteiro", "casado", "divorciado", "viuvo", "uniao_estavel"].includes(c.estadoCivil) ? c.estadoCivil : ""
+  };
+  const erro = (m) => { throw Object.assign(new Error(m), { http: 400 }); };
+  if (cs.nome.split(" ").length < 2) erro("Informe o nome completo do novo titular.");
+  if (!cpfValido(cs.cpf)) erro("O CPF do novo titular não é válido.");
+  if (cs.cpf === s.cpf) erro("O novo titular precisa ser outra pessoa.");
+  if (!emailOk(cs.email)) erro("Informe um e-mail válido do novo titular.");
+  if (cs.celular.length < 10) erro("Informe o celular do novo titular com DDD.");
+  if (!cs.estadoCivil) erro("Informe o estado civil do novo titular.");
+  const pasta = pastaCessao(s, corpo.rascunho || "");
+  const db = supabaseAdmin();
+  const lista = ((await db.storage.from("arquivos").list(pasta)).data) || [];
+  const tem = (t) => lista.find((f) => f.name.startsWith(t + "."));
+  if (!tem("cnh") && !(tem("rg") && tem("cpf"))) erro("Envie a CNH ou o RG e o CPF do novo titular.");
+  if (!tem("endereco")) erro("Envie o comprovante de endereço do novo titular.");
+  if (!tem("certidao")) erro("Envie a certidão de " + (cs.estadoCivil === "casado" ? "casamento" : "nascimento") + " do novo titular.");
+  const documentos = [];
+  for (const t of Object.keys(DOCS_CESSAO)) {
+    const f = tem(t); if (!f) continue;
+    const caminho = pasta + "/" + f.name;
+    const u = await db.storage.from("arquivos").createSignedUrl(caminho, 60 * 86400);
+    documentos.push({ tipo: t, nome: DOCS_CESSAO[t], caminho, url: (u.data && u.data.signedUrl) || "" });
+  }
+  let taxa = null;
+  try { taxa = await taxaCessaoVigente(todayIsoSP()); } catch (e) {}
+  const est = ((await db.from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", titulo).limit(5)).data) || [];
+  const emp = String((est[0] && est[0].enterprise_name) || "").trim(), uni = est.map((x) => x.name).filter(Boolean).join(", ");
+  const ins = await db.from("cliente_pedidos").insert({
+    tipo: "cessao", cpf: s.cpf, customer_id: String(b.customerId), cliente: s.nome || "", titulo, empreendimento: emp, unidade: uni,
+    detalhe: { cessionario: cs, taxa, documentos }, mensagem: String(corpo.mensagem || "").slice(0, 1000)
+  }).select("id").single();
+  if (ins.error) throw ins.error;
+  await registrar(s.cpf, "pedido", titulo, { tipo: "cessao", id: ins.data.id, docs: documentos.map((d) => d.tipo) }, ip);
+  if (graphMailConfigured()) {
+    const e = (v) => String(v || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    const EC = { solteiro: "Solteiro(a)", casado: "Casado(a)", divorciado: "Divorciado(a)", viuvo: "Viúvo(a)", uniao_estavel: "União estável" };
+    sendMail({ to: EMAIL_RELACIONAMENTO, replyTo: cs.email,
+      subject: "Área do cliente · Transferência de titularidade · Título " + titulo,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a"><p><b>Pedido de transferência de titularidade (cessão de direitos) pela Área do cliente.</b></p>
+        <p>Cedente: <b>${e(s.nome)}</b> · título ${e(titulo)}${emp ? " · " + e(emp) : ""}${uni ? " · " + e(uni) : ""}</p>
+        <p>Novo titular: <b>${e(cs.nome)}</b> · CPF ${e(cs.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4"))} · ${e(cs.email)} · ${e(cs.celular)} · ${e(EC[cs.estadoCivil])}</p>
+        <p>Documentos para a análise de crédito (links válidos por 60 dias):<br>${documentos.map((d) => `<a href="${e(d.url)}">${e(d.nome)}</a>`).join("<br>")}</p>
+        ${taxa ? `<p>Taxa de cessão vigente: <b>R$ ${e(Math.round(taxa.valor).toLocaleString("pt-BR"))},00</b> (${e(taxa.ano)}).</p>` : ""}
+        <p style="color:#64748b;font-size:12px">Responda pelo app (Cobrança › Pedidos da Área do cliente) para o cliente ver em Meus pedidos.</p></div>` })
+      .catch((x) => console.warn("[cliente] e-mail da cessão: " + x.message));
+  }
+  return { ok: true, id: ins.data.id, protocolo: String(ins.data.id).slice(0, 8).toUpperCase(), taxa };
+}
+async function vencimentosDoCliente(s) {
+  const r = await supabaseAdmin().from("relacionamento_docs_assinatura").select("id, titulo, status, extra, created_at, lancado_em")
+    .eq("tipo", "vencimento").filter("extra->>origem", "eq", "area_cliente").in("extra->>customerId", s.customer_ids.map(String)).order("created_at", { ascending: false }).limit(10);
+  const L = (r && r.data) || [];
+  let n = 0;
+  for (const v of L) {
+    const x = v.extra || {};
+    if (v.status !== "aguardando" || x.assinatura !== "clicksign" || x.assinadoEm || !x.envelopeId || n++ >= 3) continue;
+    try {
+      const st = await require("./clicksign").situacaoEnvelope(x.envelopeId);
+      if (st === "closed") {
+        x.assinadoEm = new Date().toISOString();
+        await supabaseAdmin().from("relacionamento_docs_assinatura").update({ extra: x }).eq("id", v.id);
+      } else if (st === "canceled" || st === "refused") x.situacaoClicksign = st;
+    } catch (e) {}
+  }
+  return L.map((v) => {
+    const x = v.extra || {};
+    const sit = v.status === "lancado" ? "concluido" : v.status === "baixado" ? "recusado" : "em_atendimento";
+    const resp = v.status === "lancado" ? "Pronto! O novo vencimento já está no sistema." : v.status === "baixado" ? "Pedido cancelado pela equipe." :
+      x.assinatura === "clicksign" && !x.assinadoEm ? "Falta a sua assinatura: abra o e-mail da ClickSign e assine pelo celular." :
+      x.assinadoEm ? "Documento assinado. A equipe vai lançar o novo vencimento." : "A equipe vai enviar o documento para você assinar.";
+    return { id: v.id, tipo: "vencimento", titulo: v.titulo, status: sit, resposta: resp, criado_em: v.created_at, detalhe: { dia: x.dia, original: x.original, novo: x.novo } };
+  });
+}
 async function meusPedidos(s) {
   const r = await supabaseAdmin().from("cliente_pedidos").select("id, tipo, titulo, detalhe, status, resposta, criado_em, respondido_em").eq("cpf", s.cpf).order("criado_em", { ascending: false }).limit(20);
   if (r.error) throw r.error;
-  return { pedidos: r.data || [] };
+  let venc = [];
+  try { venc = await vencimentosDoCliente(s); } catch (e) { console.warn("[cliente] vencimentos: " + e.message); }
+  return { pedidos: venc.concat(r.data || []).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 20) };
 }
+
+/* ---------------- identidade (selfie + digital) e assistente de IA ---------------- */
+let _ident = null, _ia = null;
+function ident() {
+  return _ident || (_ident = require("./cliente-identidade").criar({ supabaseAdmin, sendMail, graphMailConfigured, sha, so, registrar, clientesDoCpf, emailAtual, EMAIL_RELACIONAMENTO }));
+}
+// Avaliação por estrelas das respostas do assistente (Base de conhecimento no Relacionamento).
+async function gravarAvaliacao(linha) {
+  const r = await supabaseAdmin().from("cliente_ia_avaliacoes").insert(linha);
+  if (r.error) throw new Error("Não foi possível registrar a avaliação.");
+}
+function ia() {
+  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao }));
+}
+// Equipe (login Microsoft + permissão de Cobrança): fila de verificações de primeiro acesso.
+async function equipe(req) {
+  const tok = String((req.headers || {})["x-integra-token"] || "");
+  if (!tok) throw Object.assign(new Error("Entre com a sua conta Microsoft da Moura Leite."), { http: 401 });
+  const login = await verificarToken(tok).catch(() => ({ ok: false }));
+  if (!login.ok) throw Object.assign(new Error("Login da Moura Leite não confirmado."), { http: 401 });
+  const email = String(login.email || "").toLowerCase();
+  if (!(await podeVerComoCliente(email))) throw Object.assign(new Error("Sem permissão de Cobrança."), { http: 403 });
+  return email;
+}
+// Com verificação pendente, a sessão só faz estas ações.
+const LIVRES_SEM_VERIFICACAO = new Set(["sair", "verificacao-status", "verificacao-enviar"]);
 
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() === "OPTIONS") return responder(res, 204, {});
@@ -783,19 +1719,95 @@ module.exports = async function handler(req, res) {
       const [st, obj] = acao === "codigo" ? await pedirCodigo(corpo, ip) : await entrar(corpo, ip);
       return responder(res, st, obj);
     }
+    if (acao === "equipe-verificacoes") { await equipe(req); return responder(res, 200, await ident().listarPendentes()); }
+    if (acao === "equipe-verificar") { const em = await equipe(req); return responder(res, 200, await ident().decidir(em, corpo)); }
+    // 11/12/2026: Configurações gerais do app. O app lê o essencial (sem sessão); o Integra edita (só administrador).
+    if (acao === "app-config") return responder(res, 200, Object.assign(CFG.paraApp(await cfg()), { vozAzure: require("./cliente-voz").configurada() }));
+    if (acao === "config-ler") {
+      await admin(req);
+      const c = await cfg();
+      return responder(res, 200, { config: c, padrao: CFG.PADRAO, faixas: CFG.FAIXAS, vozes: CFG.VOZES, vozAzure: require("./cliente-voz").configurada(), alterado: c._alterado || null });
+    }
+    if (acao === "config-salvar") {
+      const em = await admin(req);
+      if (passouLimite("cfg:" + em, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas alterações seguidas. Aguarde alguns minutos." });
+      const v = await CFG.salvar(corpo.config, em);
+      registrar("equipe", "config_app", null, { por: em }, ip).catch(() => {});
+      return responder(res, 200, { ok: true, config: v, alterado: v._alterado });
+    }
+    if (acao === "config-ouvir-voz") {
+      const em = await admin(req);
+      if (passouLimite("cfgv:" + em, 30, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      const V = require("./cliente-voz");
+      if (!V.configurada()) return responder(res, 200, { indisponivel: true });
+      const voz = CFG.VOZES.find((x) => x.id === corpo.voz);
+      if (!voz) return responder(res, 400, { erro: "Voz inválida." });
+      const nome = String(corpo.nome || (await cfg()).assistente.nome).slice(0, 40);
+      const o = await V.sintetizar("Olá! Eu sou " + nome + ", da Moura Leite. Posso ajudar com o seu boleto, que vence em 15/01/2027, e com o andamento do seu loteamento.", { voz: voz.id, velocidade: corpo.velocidade });
+      return responder(res, 200, { audio: o.audio, tipo: o.tipo });
+    }
+    if ((acao === "passkey-opcoes-entrada" || acao === "passkey-entrar" || acao === "passkey-opcoes-registro" || acao === "passkey-registrar") && !(await cfg()).seguranca.digital) return responder(res, 403, { erro: "Entrada com a digital desligada. Entre com o código por e-mail." });
+    if (acao === "passkey-opcoes-entrada") {
+      if (passouLimite("pk:" + ip, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
+      return responder(res, 200, await ident().opcoesEntrada(req));
+    }
+    if (acao === "passkey-entrar") {
+      if (passouLimite("pk:" + ip, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
+      const cpf = await ident().conferirEntrada(req, corpo);
+      return responder(res, 200, await novaSessao(cpf, ip, "entrou_digital"));
+    }
     const s = await sessaoDe(req);
     if (!s) return responder(res, 401, { erro: "Sua sessão terminou. Entre de novo.", sair: true });
+    if (!LIVRES_SEM_VERIFICACAO.has(acao) && (await cfg()).seguranca.selfie) {
+      const v = await ident().exigirVerificacao(s);
+      if (v) return responder(res, 403, { erro: v.status === "pendente" ? "Estamos conferindo a sua foto. Avisamos por e-mail quando o acesso for liberado." : "Para o primeiro acesso, envie uma foto segurando o documento ao lado do rosto.", verificar: v.status, motivo: v.motivo || "" });
+    }
+    if (acao === "verificacao-status") return responder(res, 200, s.visto_por ? { status: "aprovado" } : await ident().statusVerificacao(s.cpf));
+    if (acao === "verificacao-enviar") return responder(res, 200, await ident().enviarVerificacao(s, corpo, ip));
+    if (acao === "passkey-opcoes-registro") return responder(res, 200, await ident().opcoesRegistro(req, s));
+    if (acao === "passkey-registrar") return responder(res, 200, await ident().registrarPasskey(req, s, corpo, ip));
+    if (acao === "passkeys") return responder(res, 200, await ident().listarPasskeys(s));
+    if (acao === "passkey-remover") return responder(res, 200, await ident().removerPasskey(s, corpo, ip));
+    if (acao === "chat") {
+      if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
+      return responder(res, 200, await ia().chat(s, corpo, ip));
+    }
+    // 11/12/2026: voz humana (Azure) para as respostas do assistente; sem chave, o app usa a voz do celular.
+    if (acao === "voz") {
+      if (passouLimite("voz:" + s.cpf, 20, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      const V = require("./cliente-voz");
+      if (!V.configurada()) return responder(res, 200, { indisponivel: true });
+      const cv = (await cfg()).voz;
+      const o = await V.sintetizar(String(corpo.texto || "").slice(0, V.MAX_TEXTO), { voz: cv.padrao, velocidade: cv.velocidade });
+      if (o.caracteres) registrar(s.cpf, "voz", null, { caracteres: o.caracteres }, ip, s).catch(() => {});
+      return responder(res, 200, { audio: o.audio, tipo: o.tipo });
+    }
+    if (acao === "chat-assuntos") return responder(res, 200, { assuntos: require("./cliente-ia").botoesAssuntos(await lerSettingJson("settings/ia_assuntos")) });
+    if (acao === "chat-avaliar") {
+      if (passouLimite("av:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      return responder(res, 200, await ia().avaliar(s, corpo, ip));
+    }
     if (acao === "sair") { await supabaseAdmin().from("cliente_sessoes").delete().eq("token_hash", s.token_hash); return responder(res, 200, { ok: true }); }
-    if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
+    if (acao === "cadastro") return responder(res, 200, await cadastro(s));
+    if (acao === "cadastro-salvar") return responder(res, 200, await salvarCadastro(s, corpo, ip));
+    // 10/12/2026: documento (só números) vai junto para o botão "Copiar senha" do boleto (a senha do PDF é o CPF/CNPJ).
+    if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), { documento: so(s.cpf) }, s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
     if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "boleto") return responder(res, 200, await boleto(s, corpo, ip));
+    if (acao === "mapas") { const o = await mapas(s, corpo); await registrar(s.cpf, "mapa", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));
     if (acao === "antecipacao") return responder(res, 200, await simularAntecipacao(s, corpo));
     if (acao === "quitacao") return responder(res, 200, await quitacao(s, corpo));
+    if (acao === "reneg-propostas") return responder(res, 200, await propostasReneg(s, corpo));
     if (acao === "atendimento") return responder(res, 200, await atendimento(s, corpo, ip));
     if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
     if (acao === "pedidos") return responder(res, 200, await meusPedidos(s));
+    if (acao === "cessao-opcoes") return responder(res, 200, await cessaoOpcoes(s, corpo));
+    if (acao === "cessao-arquivo") return responder(res, 200, await cessaoArquivo(s, corpo, ip));
+    if (acao === "cessao-enviar") return responder(res, 200, await cessaoEnviar(s, corpo, ip));
+    if (acao === "vencimento-opcoes") return responder(res, 200, await vencimentoOpcoes(s, corpo));
+    if (acao === "vencimento-pedir") return responder(res, 200, await vencimentoPedir(s, corpo, ip));
     return responder(res, 400, { erro: "Ação inválida." });
   } catch (e) {
     const st = e && e.http ? e.http : 500;
@@ -804,4 +1816,5 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos };
+module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno };
+module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();

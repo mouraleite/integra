@@ -60,6 +60,8 @@ const rotas = {
   "publicar": require("./_lib/publicar"),
   // Blocos interligados do pedido de envio: confere o login dentro da própria rota (e responde ao CORS das bolhas).
   "envio-blocos": require("./_lib/envio-blocos"),
+  // Resumo do pedido de envio por módulo e item do menu (IA): login do Integra; administrador ou quem pediu.
+  "resumo-envio": require("./_lib/resumo-envio"),
   // Book de resultados: PowerPoint → PDF pelo Microsoft 365 (confere o login dentro da própria rota).
   "book-pdf": require("./_lib/book-pdf"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
@@ -72,7 +74,17 @@ const rotas = {
   "parceiro": require("./_lib/parceiro"),
   // Área do cliente (comprador): fica FORA do ROTAS_COM_LOGIN de propósito. Login por CPF + código enviado ao
   // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
-  "cliente": require("./_lib/cliente")
+  "cliente": require("./_lib/cliente"),
+  // Base de conhecimento do assistente (roteiro): login do Integra.
+  "ia-base": require("./_lib/ia-base"),
+  // Monitor do Conecta (Claude lê as conversas do dia): rotina (cron, CRON_SECRET) e "Rodar agora" (só administrador,
+  // conferido dentro da rota com o login do gateway).
+  "conecta-monitor": require("./_lib/conecta-monitor"),
+  "conecta-monitor-rotina": require("./_lib/conecta-monitor"),
+  // Pergunte ao Integra (app de gestão): Claude responde com as telas e os números que o perfil da pessoa libera.
+  "pergunte": require("./_lib/pergunte"),
+  // Financiamento › Financiamentos em potencial (lotes sem construção pelo satélite): login do Integra, permissão na rota.
+  "financiamento-potencial": require("./_lib/financiamento-potencial")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -84,7 +96,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "financiamento-potencial", "resumo-envio"
 ]);
 
 module.exports.config = {

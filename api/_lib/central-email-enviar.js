@@ -525,7 +525,9 @@ module.exports = async function handler(req, res) {
   }
   // WeSend WhatsApp: templates aprovados (editor do template) e teste de conexão (administrador).
   if (corpo.wesendWhats === "templates") {
-    try { return responder(res, 200, { templates: (await wesendWhats.templates()).filter((x) => x.temAnexo) }); }
+    // 10/12/2026: todos os templates aprovados (antes só os marcados com anexo, e um template novo podia sumir da
+    // lista); os com anexo vêm primeiro e a tela avisa quando o escolhido não tem anexo.
+    try { return responder(res, 200, { templates: (await wesendWhats.templates()).sort((a, b) => (b.temAnexo ? 1 : 0) - (a.temAnexo ? 1 : 0) || String(a.template).localeCompare(String(b.template))) }); }
     catch (e) { return responder(res, 502, { error: String((e && e.message) || e).slice(0, 240) }); }
   }
   if (corpo.wesendWhats === "testar") {
