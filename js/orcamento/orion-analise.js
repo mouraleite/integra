@@ -144,8 +144,9 @@ function criarOrionAnalise(cfg) {
       .oan-res-pe { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; font-size:0.75rem; color:#64748b; }
       /* faixa Acima/Abaixo = botão da janela de análise rápida (11/12/2026) */
       .oan-res-fx { display:flex; width:100%; justify-content:space-between; align-items:center; border:0; background:none; color:inherit; font:inherit; padding:0; cursor:pointer; }
-      .oan-res-fx span { font-weight:600; opacity:0; transition:opacity .15s; }
-      .oan-res-t tr.fx:hover td { filter:brightness(0.97); } .oan-res-fx:hover span, .oan-res-fx:focus-visible span { opacity:1; }
+      .oan-res-sm { font-weight:700; font-variant-numeric:tabular-nums; }
+      .oan-res-top { margin-left:8px; padding:1px 7px; border-radius:999px; background:#e7f6ee; color:#105436; font-size:0.68rem; font-weight:700; vertical-align:1px; }
+      .oan-res-t tr.fx:hover td { filter:brightness(0.95); } .oan-res-fx:hover { text-decoration:underline; }
       /* tela grande: o nome quebra em até 2 linhas em vez de cortar (no notebook continua numa linha, para caber sem rolar) */
       @media (min-width: 1800px) { .oan-res-n { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.25; } }
       .oan-rap-av { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
@@ -1208,21 +1209,22 @@ function criarOrionAnalise(cfg) {
       const tag = x.m3 && x.v > 0 ? `<span class="oan-res-3m" title="Acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)}">3m</span>` : "";
       return `<tr class="r" onclick="${NOME}.abrirRapida('${qual}', '${lado}', ${i})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colR} ${fm(x.ref)} (R$ mil) · clique para a análise rápida`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? this.curtoEmpresa(x.nome) : x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td><td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${this.pctVar(x)}</td></tr>`;
     };
-    const faixa = (qual, lado, n) => {
+    // faixa = botão da janela rápida; à direita, a soma dos itens da faixa (o "desvio" do Top N, pedido do Marcelo 11/12/2026)
+    const faixa = (qual, lado, l) => {
       const rot = `${lado === "acima" ? "▲ Acima" : "▼ Abaixo"} do ${this.esc(refNome)}`;
-      return `<tr class="fx ${lado === "acima" ? "up" : "dn"}"><td colspan="5">${n ? `<button type="button" class="oan-res-fx" onclick="${NOME}.abrirRapida('${qual}', '${lado}')" title="Abrir a análise rápida">${rot}<span>análise rápida ›</span></button>` : rot}</td></tr>`;
+      const s = l.reduce((t, x) => t + x.v, 0);
+      const soma = l.length ? `<span class="oan-res-sm" title="Soma dos ${l.length} ${lado === "acima" ? "acima" : "abaixo"} (R$ mil)">${lado === "acima" ? "+" : "−"}${fm(s)}</span>` : "";
+      return `<tr class="fx ${lado === "acima" ? "up" : "dn"}"><td colspan="5">${l.length ? `<button type="button" class="oan-res-fx" onclick="${NOME}.abrirRapida('${qual}', '${lado}')" title="Abrir a análise rápida">${rot}${soma}</button>` : rot}</td></tr>`;
     };
     const tabela = (dm) => {
       const { qual, titulo, acima, abaixo } = dm;
       const vazio = `<tr class="vz"><td colspan="5">Nenhuma diferença relevante</td></tr>`;
-      const soma = (l) => l.reduce((t, x) => t + x.v, 0);
-      const rod = [acima.length ? `os ${acima.length} de cima somam <span class="oan-c-vermelho">+${fm(soma(acima))}</span>` : "", abaixo.length ? `os ${abaixo.length} de baixo <span class="oan-c-verde">−${fm(soma(abaixo))}</span>` : ""].filter(Boolean).join(" · ");
-      return `<div class="oan-res-t"><div class="oan-res-cap"><b>${titulo}</b><button type="button" onclick="${NOME}.irDetalhe('${qual}', null)">ver todas ›</button></div>
+      const N = this.RES_QTD[qual] || 3;
+      return `<div class="oan-res-t"><div class="oan-res-cap"><b>${titulo}<span class="oan-res-top" title="Até ${N} acima e ${N} abaixo do ${this.esc(refNome)}">Top ${N}</span></b><button type="button" onclick="${NOME}.irDetalhe('${qual}', null)">ver todas ›</button></div>
         <table><colgroup><col><col class="cn"><col class="cr"><col class="cv"><col class="cp"></colgroup>
         <thead><tr><th></th><th>${this.esc(colN)}</th><th>${this.esc(colR)}</th><th>Var</th><th>%</th></tr></thead>
-        <tbody>${faixa(qual, "acima", acima.length)}${acima.map((x, i) => linha(qual, "acima", x, i)).join("") || vazio}
-        ${faixa(qual, "abaixo", abaixo.length)}${abaixo.map((x, i) => linha(qual, "abaixo", x, i)).join("") || vazio}
-        ${rod ? `<tr class="ft"><td colspan="5">${rod.charAt(0).toUpperCase() + rod.slice(1)}</td></tr>` : ""}</tbody></table></div>`;
+        <tbody>${faixa(qual, "acima", acima)}${acima.map((x, i) => linha(qual, "acima", x, i)).join("") || vazio}
+        ${faixa(qual, "abaixo", abaixo)}${abaixo.map((x, i) => linha(qual, "abaixo", x, i)).join("") || vazio}</tbody></table></div>`;
     };
     const seg = ["ytd", "ytg", "fy"].map((p) => `<button type="button" class="${per === p ? "on" : ""}" onclick="${NOME}.setResPer('${p}')">${rotP[p]}</button>`).join("");
     const T = D.dims;
