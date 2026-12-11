@@ -1792,18 +1792,71 @@ const ProcessoContraApp = {
       <div class="ml-tabs pc-abas-proc" role="tablist">
         <button type="button" role="tab" class="ml-tab${aba === "etapas" ? " is-active" : ""}" data-pc-abaproc="etapas"><i data-lucide="list-checks"></i> Etapas <span class="ml-tab-count">${info.etapas.length}</span></button>
         <button type="button" role="tab" class="ml-tab${aba === "anexos" ? " is-active" : ""}" data-pc-abaproc="anexos"><i data-lucide="paperclip"></i> Anexos <span class="ml-tab-count">${nAnexos}</span></button>
+        <button type="button" role="tab" class="ml-tab${aba === "custas" ? " is-active" : ""}" data-pc-abaproc="custas"><i data-lucide="receipt"></i> Custas${this._custas && this._custas.id === item.id ? ` <span class="ml-tab-count">${this._custas.itens.length}</span>` : ""}</button>
       </div>
-      ${aba === "anexos" ? this.anexosHtml(item, edita) : `<div class="crm-card pc-detalhe-card">
+      ${aba === "custas" ? this.custasHtml(item) : aba === "anexos" ? this.anexosHtml(item, edita) : `<div class="crm-card pc-detalhe-card">
         <div class="pc-esteira-head"><h3>Etapas do fluxo</h3><span>${info.etapas.length} etapa(s)</span></div>
         ${info.etapas.length ? `<ol class="pc-etapas">${linhas}</ol>` : `<p class="cj-nota" style="padding:12px 16px;">O fluxo deste motivo ainda não tem etapas cadastradas (Configurações do jurídico › Fluxos de processo).</p>`}
       </div>
       ${this.historicoHtml(item)}`}`;
   },
 
+  /* 11/12/2026: custas do processo, só consulta (a inclusão é em Financeiro › Pagar reembolso). */
+  custasHtml(item) {
+    const c = this._custas;
+    if (!c || c.id !== item.id || Date.now() - c.em > 30000) {
+      this.carregarCustas(item);
+      if (c && c.id === item.id) return this.custasHtmlPronto(item, c);
+      return `<div class="crm-card pc-detalhe-card"><p class="cj-nota" style="padding:12px 16px;">Carregando as custas…</p></div>`;
+    }
+    return this.custasHtmlPronto(item, c);
+  },
+
+  custasHtmlPronto(item, c) {
+    const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const sit = (x) => !String(x.billId || "").trim() ? "A liberar" : x.reemPago ? "Pago" : "Programado";
+    const linhas = c.itens.map((x) => `<tr>
+        <td>${this.esc(this.dataBr(x.data) || "—")}</td><td>${this.esc(x.descricao || (x.tipos || []).join(", ") || "—")}</td>
+        <td>${this.esc(sit(x))}</td><td>${this.esc(x.billId || "—")}</td><td class="is-right">${this.esc(brl(x.valor))}</td>
+        <td class="is-center"><button type="button" class="tvig-ico" title="Anexos" data-pc-custa-anexos="${this.esc(x.id)}"><i data-lucide="paperclip" style="width:15px;height:15px;"></i></button></td></tr>`).join("");
+    const total = c.itens.reduce((t, x) => t + (Number(x.valor) || 0), 0);
+    return `<div class="crm-card pc-detalhe-card">
+      <div class="pc-esteira-head"><h3>Custas do processo</h3><span>${c.itens.length} custa(s) · ${this.esc(brl(total))}</span></div>
+      <p class="cj-nota" style="padding:0 16px 8px;">Consulta. Para incluir custas, use Financeiro › Pagar reembolso (botão "Incluir custas").</p>
+      ${c.itens.length ? `<div class="cc-scroll"><table class="cc-table"><thead><tr><th>Data de pagamento</th><th>Do que se trata</th><th>Situação</th><th>Título a pagar</th><th class="is-right">Valor</th><th class="is-center">Anexos</th></tr></thead><tbody>${linhas}</tbody></table></div>`
+        : `<p class="cj-nota" style="padding:12px 16px;">Nenhuma custa lançada para este processo.</p>`}
+    </div>`;
+  },
+
+  async carregarCustas(item) {
+    if (this._custasLendo === item.id) return;
+    this._custasLendo = item.id;
+    const itens = [];
+    try {
+      const tab = window.DadosCobranca && window.DadosCobranca.tabela("custas_judiciais");
+      if (tab) {
+        const dig = (v) => String(v || "").replace(/\D/g, "");
+        const proc = dig(item.processo);
+        const snap = item.customerId ? await tab.listar({ filtros: [["customer_id", "eq", String(item.customerId)]] }) : await tab.listar();
+        snap.forEach((x) => {
+          if (String(x.processoContraId || "") === String(item.id) || (proc && dig(x.processo) === proc)) itens.push(x);
+        });
+      }
+    } catch (e) { console.warn("[Processos] custas:", e); }
+    itens.sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+    this._custas = { id: item.id, itens, em: Date.now() };
+    this._custasLendo = "";
+    if (String(this.abertoId) === String(item.id)) this.render();
+  },
+
   ligarDetalhe() {
     const root = document.getElementById("pc-detalhe");
     if (!root) return;
     const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    root.querySelectorAll("[data-pc-custa-anexos]").forEach((b) => b.addEventListener("click", () => {
+      const x = this._custas && this._custas.itens.find((k) => k.id === b.getAttribute("data-pc-custa-anexos"));
+      if (x && window.CustasJudiciaisApp) CustasJudiciaisApp.abrirPainelAnexos(x.guias, x.comprovantes, x.anexos);
+    }));
     root.querySelectorAll("[data-pc-voltar]").forEach((b) => b.addEventListener("click", () => { this.abertoId = ""; this.abaProc = "etapas"; this.render(); }));
     root.querySelectorAll("[data-pc-concluir]").forEach((b) => b.addEventListener("click", () => this.moverEtapa(1)));
     root.querySelectorAll("[data-pc-voltar-etapa]").forEach((b) => b.addEventListener("click", () => this.moverEtapa(-1)));

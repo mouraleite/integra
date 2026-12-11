@@ -57497,7 +57497,13 @@ window.atualizarAvisoProcesso = function() {
 
 window.saveProcessNumber = function(value) {
     if (!AppState.selectedCustomerId) return;
-    const cid = String(AppState.selectedCustomerId);
+    window.gravarProcessoJudicial(AppState.selectedCustomerId, value).catch(function() {});
+};
+
+/* 11/12/2026: grava o nº do processo na ficha de qualquer cliente (usado também por Pagar reembolso › Incluir custas). */
+window.gravarProcessoJudicial = async function(customerId, value) {
+    const cid = String(customerId || "");
+    if (!cid) return;
     const texto = window.processoJudicialTexto(value);
     if (!AppState.judicialProcessNumbers) AppState.judicialProcessNumbers = {};
     AppState.judicialProcessNumbers[cid] = texto;
@@ -57506,11 +57512,11 @@ window.saveProcessNumber = function(value) {
     window._processoJudicialLido = window._processoJudicialLido || {};
     window._processoJudicialLido[cid] = true;
     if (!window.DadosCobranca) return;
-    window.DadosCobranca.tabela("processos_judiciais").gravar(cid, {
+    await window.DadosCobranca.tabela("processos_judiciais").gravar(cid, {
       customerId: cid,
       numero: texto,
       updatedAt: new Date().toISOString()
-    }, { merge: true }).catch(function() {});
+    }, { merge: true });
 };
 
 window.carregarProcessoJudicial = async function(customerId) {

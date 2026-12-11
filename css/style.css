@@ -14722,3 +14722,20 @@ a.pc-arq:hover { border-color: #105436; }
 .hg-fonte { grid-column: 1 / -1; font-size: .74rem; }
 .hg-slogan { text-align: center; color: var(--color-primary, #105436); font-weight: 600; letter-spacing: .06em; margin: 26px 0 0; }
 @media (max-width: 640px) { .hg-kpis { grid-template-columns: 1fr; } }
+
+/* Pagar reembolso › Incluir custas (11/12/2026) */
+.pr-inc-box { width: min(640px, 94vw); max-height: 88vh; overflow-y: auto; }
+.pr-inc-q { width: 100%; box-sizing: border-box; padding: 11px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: .95rem; margin: 6px 0 12px; }
+.pr-inc-res { display: flex; flex-direction: column; gap: 8px; }
+.pr-inc-alvo { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px; text-align: left; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.pr-inc-alvo:hover { border-color: #16a34a; background: #f0fdf4; }
+.pr-inc-alvo small { grid-column: 2; color: #64748b; }
+.pr-inc-tipo { grid-row: span 2; align-self: center; font-size: .7rem; font-weight: 700; color: #105436; background: #dcfce7; border-radius: 999px; padding: 3px 9px; }
+.pr-inc-tipo.is-pc { color: #7c2d12; background: #ffedd5; }
+.pr-inc-aviso { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; border-radius: 10px; padding: 10px 12px; font-size: .88rem; margin: 0 0 8px; }
+.pr-inc-lbl { display: flex; flex-direction: column; gap: 6px; font-size: .82rem; font-weight: 600; color: #334155; margin: 10px 0; }
+.pr-inc-lbl input, .pr-inc-lbl select { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: .92rem; font-weight: 400; }
+.pr-inc-tits { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.pr-inc-tit { display: flex; align-items: center; gap: 10px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-weight: 400; cursor: pointer; }
+.pr-inc-tit span { color: #64748b; font-size: .85rem; }
+.pr-tag-proc { font-size: .72rem; font-weight: 700; color: #7c2d12; background: #ffedd5; border-radius: 999px; padding: 2px 8px; }
