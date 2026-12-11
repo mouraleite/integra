@@ -13,6 +13,17 @@
   const CHAVE = "docpadrao_assinatura";
   const LOCAL = "crm_docpadrao_assinatura";
 
+  /* 11/12/2026: configuração da assinatura por modelo — assinantes em ordem (etapas), prazo de cada um,
+     prazo geral do envelope, lembrete automático e tag do Sienge. Fica em mapa[tipo].cfg. */
+  const PAPEIS = ["Cliente", "Cônjuge", "Cedente", "Cessionário", "Anuente", "Representante da empresa", "Testemunha"];
+  const DA_FICHA = { "Cliente": 1, "Cônjuge": 1, "Cedente": 1, "Cessionário": 1, "Anuente": 1 };
+  const LEMBRETES = [0, 1, 2, 3, 7, 14];
+  const TAGS = { distrato: "DISTRATO", aditamento: "ADITAMENTO", vencimento: "ALTERACAO VENCIMENTO", terceiros: "AUTORIZACAO", cessao: "CESSAO", quitacao: "QUITACAO", escritura: "ESCRITURA", permuta: "PERMUTA", reneg: "CONFISSAO DE DIVIDA", cec: "CANCELAMENTO" };
+  const ASSIN_PADRAO = {
+    distrato: [["Cliente", 1, 5], ["Cônjuge", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    aditamento: [["Cliente", 1, 5], ["Cônjuge", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 1, 5], ["Representante da empresa", 2, 3]]
+  };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   const App = {
@@ -61,6 +72,128 @@
         if (antes) this.mapa[tipo] = antes; else delete this.mapa[tipo];
         this.pintar(tipo);
         alert("Não foi possível salvar a assinatura digital deste modelo. Tente de novo.");
+      }
+    },
+
+    cfg(tipo) {
+      const v = (this._draft && this._draft[tipo]) || (this.mapa[tipo] && this.mapa[tipo].cfg) || {};
+      const padrao = (ASSIN_PADRAO[tipo] || [["Cliente", 1, 5], ["Representante da empresa", 2, 3]]).map(([papel, etapa, prazoDias]) => ({ papel, etapa, prazoDias, nome: "", email: "" }));
+      const assinantes = Array.isArray(v.assinantes) && v.assinantes.length ? v.assinantes : padrao;
+      const prazoMin = this.prazoMinimo(assinantes);
+      return {
+        assinantes,
+        prazoDias: this._draft && this._draft[tipo] ? (Number(v.prazoDias) || 15) : Math.max(Number(v.prazoDias) || 15, prazoMin),
+        lembrete: LEMBRETES.indexOf(Number(v.lembrete)) >= 0 ? Number(v.lembrete) : 3,
+        tagSienge: String(v.tagSienge || TAGS[tipo] || "DOC")
+      };
+    },
+
+    // Soma do maior prazo de cada etapa: o envelope não pode vencer antes da última etapa ter o seu prazo.
+    prazoMinimo(assinantes) {
+      const porEtapa = {};
+      (assinantes || []).forEach((a) => { const e = Number(a.etapa) || 1; porEtapa[e] = Math.max(porEtapa[e] || 0, Number(a.prazoDias) || 0); });
+      return Object.keys(porEtapa).reduce((t, k) => t + porEtapa[k], 0);
+    },
+
+    cfgHtml(tipo) {
+      const c = this.cfg(tipo);
+      const linhas = c.assinantes.map((a, i) => {
+        const ficha = !!DA_FICHA[a.papel];
+        return `<tr data-i="${i}">
+          <td><input type="number" class="dpa-cfg-etapa" min="1" max="9" value="${Number(a.etapa) || 1}" title="Etapa: quem tem a mesma etapa assina ao mesmo tempo"></td>
+          <td><select class="dpa-cfg-papel">${PAPEIS.map((p) => `<option${p === a.papel ? " selected" : ""}>${p}</option>`).join("")}</select></td>
+          <td>${ficha ? `<span class="dpa-cfg-ficha">Vem da ficha do cliente</span>` : `<input class="dpa-cfg-nome" placeholder="Nome" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail" value="${esc(a.email)}">`}</td>
+          <td><input type="number" class="dpa-cfg-prazo" min="1" max="60" value="${Number(a.prazoDias) || 5}"> dias</td>
+          <td class="dpa-cfg-acoes"><button type="button" title="Subir" data-m="-1">↑</button><button type="button" title="Descer" data-m="1">↓</button><button type="button" title="Remover" data-x="1">×</button></td></tr>`;
+      }).join("");
+      const min = this.prazoMinimo(c.assinantes);
+      return `<div class="dpa-cfg-topo"><b>Quem assina e em que ordem</b><small>A etapa 1 assina primeiro. A etapa seguinte só recebe o pedido quando todos da etapa anterior assinarem. O prazo de cada pessoa conta a partir de quando chega a vez dela: passou do prazo, quem gerou o documento é avisado.</small></div>
+        <table class="dpa-cfg-tab"><thead><tr><th>Etapa</th><th>Papel</th><th>Quem</th><th>Prazo da pessoa</th><th></th></tr></thead><tbody>${linhas}</tbody></table>
+        <button type="button" class="dpa-cfg-add">+ Incluir assinante</button>
+        <div class="dpa-cfg-geral">
+          <label>Prazo final da assinatura <span><input type="number" class="dpa-cfg-prazo-geral" min="${min}" max="90" value="${c.prazoDias}"> dias</span><small>Mínimo ${min} dias (soma dos prazos das etapas). Depois disso a Clicksign encerra o envelope.</small></label>
+          <label>Lembrete automático da Clicksign <select class="dpa-cfg-lembrete">${LEMBRETES.map((n) => `<option value="${n}"${n === c.lembrete ? " selected" : ""}>${n ? "A cada " + n + " dia" + (n > 1 ? "s" : "") : "Sem lembrete"}</option>`).join("")}</select><small>Para quem ainda não assinou.</small></label>
+          <label>Tag no Sienge <input class="dpa-cfg-tag" value="${esc(c.tagSienge)}" maxlength="40"><small>Usada no "Salvar no Sienge" do documento assinado.</small></label>
+        </div>
+        <div class="dpa-cfg-rodape"><span class="dpa-cfg-msg"></span><button type="button" class="btn btn-primary btn-sm dpa-cfg-salvar">Salvar configuração</button></div>`;
+    },
+
+    lerCfgDaTela(box) {
+      const assinantes = [...box.querySelectorAll(".dpa-cfg-tab tbody tr")].map((tr) => ({
+        etapa: Math.max(1, Math.min(9, parseInt(tr.querySelector(".dpa-cfg-etapa").value, 10) || 1)),
+        papel: tr.querySelector(".dpa-cfg-papel").value,
+        nome: ((tr.querySelector(".dpa-cfg-nome") || {}).value || "").trim(),
+        email: ((tr.querySelector(".dpa-cfg-email") || {}).value || "").trim().toLowerCase(),
+        prazoDias: Math.max(1, Math.min(60, parseInt(tr.querySelector(".dpa-cfg-prazo").value, 10) || 5))
+      }));
+      return {
+        assinantes,
+        prazoDias: parseInt(box.querySelector(".dpa-cfg-prazo-geral").value, 10) || 15,
+        lembrete: Number(box.querySelector(".dpa-cfg-lembrete").value) || 0,
+        tagSienge: box.querySelector(".dpa-cfg-tag").value.trim().toUpperCase()
+      };
+    },
+
+    validarCfg(c) {
+      if (!c.assinantes.length) return "Inclua pelo menos um assinante.";
+      for (const a of c.assinantes) {
+        if (DA_FICHA[a.papel]) continue;
+        if (!a.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email)) return "Informe nome e e-mail de " + a.papel + ".";
+      }
+      const min = this.prazoMinimo(c.assinantes);
+      if (c.prazoDias < min) return "O prazo final precisa ser de pelo menos " + min + " dias (soma dos prazos das etapas).";
+      if (c.prazoDias > 90) return "O prazo final pode ser de até 90 dias.";
+      return "";
+    },
+
+    ligarCfg(tipo, box) {
+      this._draft = this._draft || {};
+      const mexer = (fn) => {
+        const c = this.lerCfgDaTela(box);
+        fn(c);
+        this._draft[tipo] = c;
+        box.innerHTML = this.cfgHtml(tipo);
+        this.ligarCfg(tipo, box);
+        box.querySelector(".dpa-cfg-msg").textContent = "Alterações ainda não salvas.";
+      };
+      box.querySelectorAll(".dpa-cfg-tab tbody tr").forEach((tr) => {
+        const i = Number(tr.dataset.i);
+        tr.querySelectorAll("button[data-m]").forEach((b) => { b.onclick = () => mexer((c) => {
+          const j = i + Number(b.dataset.m);
+          if (j < 0 || j >= c.assinantes.length) return;
+          const t = c.assinantes[i]; c.assinantes[i] = c.assinantes[j]; c.assinantes[j] = t;
+        }); });
+        tr.querySelector("button[data-x]").onclick = () => mexer((c) => c.assinantes.splice(i, 1));
+        tr.querySelector(".dpa-cfg-papel").onchange = () => mexer(() => {});
+        tr.querySelectorAll(".dpa-cfg-etapa, .dpa-cfg-prazo").forEach((inp) => { inp.onchange = () => mexer(() => {}); });
+      });
+      box.querySelectorAll("input, select").forEach((el) => { el.addEventListener("input", () => { this._draft[tipo] = this.lerCfgDaTela(box); }); });
+      box.querySelector(".dpa-cfg-add").onclick = () => mexer((c) => {
+        const ult = c.assinantes[c.assinantes.length - 1];
+        c.assinantes.push({ papel: "Testemunha", etapa: ult ? ult.etapa : 1, prazoDias: 3, nome: "", email: "" });
+      });
+      box.querySelector(".dpa-cfg-salvar").onclick = () => this.salvarCfg(tipo, box);
+    },
+
+    async salvarCfg(tipo, box) {
+      const c = this.lerCfgDaTela(box);
+      c.assinantes = c.assinantes.map((x, k) => [x, k]).sort((x, y) => x[0].etapa - y[0].etapa || x[1] - y[1]).map((x) => x[0]);
+      const msg = box.querySelector(".dpa-cfg-msg");
+      const erro = this.validarCfg(c);
+      if (erro) { msg.textContent = erro; msg.className = "dpa-cfg-msg is-erro"; return; }
+      const user = (window.AppState && AppState.currentUser) || {};
+      const v = this.mapa[tipo] || (this.mapa[tipo] = { ativo: false });
+      const antes = v.cfg;
+      v.cfg = Object.assign(c, { por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
+      try {
+        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, this.mapa);
+        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        if (this._draft) delete this._draft[tipo];
+        box.innerHTML = this.cfgHtml(tipo); this.ligarCfg(tipo, box);
+        const m2 = box.querySelector(".dpa-cfg-msg"); m2.textContent = "✓ Configuração salva."; m2.className = "dpa-cfg-msg is-ok";
+      } catch (e) {
+        v.cfg = antes;
+        msg.textContent = "Não foi possível salvar. Tente de novo."; msg.className = "dpa-cfg-msg is-erro";
       }
     },
 
@@ -134,6 +267,8 @@
       const nome = user.name || user.nome || "";
       const email = user.email || "";
       const modelo = this.nomeModelo(tipo);
+      const cfg = this.cfg(tipo);
+      const quem = cfg.assinantes.map((a) => `<li><span class="dpa-sim-etapa">${a.etapa}</span> ${esc(a.papel)}${a.prazoDias ? ` <small>· ${a.prazoDias} dia${a.prazoDias > 1 ? "s" : ""}</small>` : ""}</li>`).join("");
       document.getElementById("dpa-sim")?.remove();
       const box = document.createElement("div");
       box.id = "dpa-sim";
@@ -143,7 +278,7 @@
           <div class="dpa-sim-topo"><strong>Simular envio para assinatura</strong><button type="button" class="dpa-sim-x" aria-label="Fechar">×</button></div>
           <ol class="dpa-sim-passos">
             <li class="is-ok"><b>Documento</b><span>PDF de simulação de <em>${esc(modelo)}</em>, com dados fictícios e a marca "sem valor".</span></li>
-            <li class="is-ok"><b>Quem assina</b><span>Só você: ${esc(nome || email)}${email && nome ? " · " + esc(email) : ""}. Nenhum cliente recebe nada.</span></li>
+            <li class="is-ok"><b>Quem assina, em ordem</b><span>Os ${cfg.assinantes.length} assinantes do modelo, todos no seu e-mail (${esc(email || nome)}) com "+papel", um pedido por papel. A etapa seguinte só recebe depois que a anterior assina. Nenhum cliente recebe nada.</span><ul class="dpa-sim-quem">${quem}</ul></li>
             <li data-passo="envio"><b>Envio para a Clicksign</b><span>O Integra cria o envelope, guarda o PDF, cadastra você e ativa o pedido de assinatura.</span></li>
             <li data-passo="assinar"><b>Assinatura</b><span>A Clicksign manda o e-mail com o link. Você confirma o código recebido por e-mail e assina.</span></li>
           </ol>
@@ -167,24 +302,36 @@
         try {
           const pdf = this.pdfSimulacao(modelo, nome || email);
           const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ acao: "simular", modelo, nomePessoa: nome, contentBase64: pdf }) });
+            body: JSON.stringify({ acao: "simular", modelo, nomePessoa: nome, contentBase64: pdf, prazoDias: cfg.prazoDias, lembrete: cfg.lembrete,
+              assinantes: cfg.assinantes.map((a) => ({ papel: a.papel, etapa: a.etapa, prazoDias: a.prazoDias })) }) });
           const d = await r.json().catch(() => ({}));
           if (!r.ok || !d.ok) throw new Error(d.error || "A Clicksign não recebeu a simulação.");
           passo("envio", "is-ok"); passo("assinar", "is-andando");
           ir.remove();
-          res.innerHTML = `<div class="dpa-sim-ok">✓ Envelope criado na Clicksign${d.teste ? " (ambiente de teste)" : ""}.<br>📧 O pedido de assinatura foi para <b>${esc(d.email)}</b>. Abra o e-mail e assine.</div>
+          const lista = (assinados) => {
+            const feitos = new Set((assinados || []).map((x) => x.email));
+            const etapaAtiva = Math.min(...(d.assinantes || []).filter((a) => !feitos.has(a.email)).map((a) => a.etapa), 99);
+            return `<table class="dpa-sim-tab">${(d.assinantes || []).map((a) => {
+              const ok = feitos.has(a.email);
+              const st = ok ? '<b class="ok">Assinou ✓</b>' : a.etapa === etapaAtiva ? '<b class="vez">Aguardando</b>' : '<b class="fila">Na fila</b>';
+              return `<tr><td>${a.etapa}</td><td>${esc(a.papel || a.nome)}<small>${esc(a.email)}</small></td><td>${st}</td></tr>`;
+            }).join("")}</table>`;
+          };
+          res.innerHTML = `<div class="dpa-sim-ok">✓ Envelope criado na Clicksign${d.teste ? " (ambiente de teste)" : ""}, prazo até ${esc(new Date(d.prazo).toLocaleDateString("pt-BR"))}.<br>📧 O 1º pedido foi para o seu e-mail. Assine e o próximo chega em seguida.</div>
+            <div class="dpa-sim-lista">${lista([])}</div>
             <div class="dpa-sim-sit"><button type="button" class="btn btn-outline btn-sm dpa-sim-ver">Ver situação</button><span></span></div>
-            <small>É assim que o cliente recebe quando o modelo está ligado.</small>`;
+            <small>É assim que os assinantes recebem quando o modelo está ligado.</small>`;
           const ver = res.querySelector(".dpa-sim-ver"), out = res.querySelector(".dpa-sim-sit span");
           ver.onclick = async () => {
             ver.disabled = true; out.textContent = "Consultando…";
             try {
-              const r2 = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "situacao", envelopeId: d.envelopeId }) });
+              const r2 = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "situacao", envelopeId: d.envelopeId, documentId: d.documentId }) });
               const s2 = await r2.json().catch(() => ({}));
               if (!r2.ok || !s2.ok) throw new Error(s2.error || "");
               const st = String(s2.status || "");
               const txt = { running: "Aguardando sua assinatura", closed: "Assinado ✓", canceled: "Cancelado", refused: "Recusado", draft: "Rascunho" }[st] || st || "Sem resposta";
               out.textContent = txt;
+              res.querySelector(".dpa-sim-lista").innerHTML = lista(s2.assinados);
               if (st === "closed") passo("assinar", "is-ok");
             } catch (e) { out.textContent = "Não foi possível consultar agora."; }
             ver.disabled = false;
@@ -209,6 +356,11 @@
         }
         card.classList.toggle("is-on", this.ativo(tipo));
         card.innerHTML = this.cartaoHtml(tipo);
+        let cfg = form.querySelector(":scope > .dpa-cfg");
+        if (this.ativo(tipo)) {
+          if (!cfg) { cfg = document.createElement("div"); cfg.className = "dpa-cfg"; card.after(cfg); }
+          if (!cfg.contains(document.activeElement)) { cfg.innerHTML = this.cfgHtml(tipo); this.ligarCfg(tipo, cfg); }
+        } else if (cfg) cfg.remove();
       }
       const menu = document.getElementById("menu-doc-" + tipo);
       if (menu) {

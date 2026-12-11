@@ -235,6 +235,63 @@ async function enviarParaAssinatura(o) {
   try { await click("POST", "/api/v3/envelopes/" + id + "/notifications", token, { data: { type: "notifications", attributes: { message: o.mensagem || "" } } }); } catch (e) {}
   return { envelopeId: id, documentId: doc.id, signerId: sig.id, teste: /sandbox/i.test(HOST), host: HOST };
 }
+/* 11/12/2026: envelope com vários assinantes, em etapas (ordem de assinatura).
+   A Clicksign ignora o "group" na criação do signatário; a ordem é gravada com PATCH do signatário
+   enquanto o envelope está em rascunho. Prazo por pessoa não existe na Clicksign: o Integra controla. */
+async function enviarEnvelope(o) {
+  const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
+  if (!token) throw new Error("ClickSign sem chave no servidor.");
+  const ok = (r, msg) => { if (r.status < 200 || r.status >= 300) throw new Error(detalhe(r.json, msg)); return r.json && r.json.data; };
+  const assinantes = (o.assinantes || []).filter((a) => a && a.email && a.nome);
+  if (!assinantes.length) throw new Error("Nenhum assinante com nome e e-mail.");
+  const etapas = [...new Set(assinantes.map((a) => Number(a.etapa) || 1))].sort((x, y) => x - y);
+  const dias = Math.max(1, Math.min(89, Number(o.prazoDias) || 15));
+  const prazo = new Date(Date.now() + dias * 864e5);
+  const lembrete = [1, 2, 3, 7, 14].indexOf(Number(o.lembrete)) >= 0 ? Number(o.lembrete) : null;
+  const attrsEnv = { name: String(o.nome).slice(0, 180), locale: "pt-BR", auto_close: true, remind_interval: lembrete, block_after_refusal: true,
+    deadline_at: prazo.toISOString().slice(0, 10) + "T20:00:00.000-03:00" };
+  if (o.metadata) attrsEnv.metadata = o.metadata;
+  const env = ok(await click("POST", "/api/v3/envelopes", token, { data: { type: "envelopes", attributes: attrsEnv } }), "A ClickSign não abriu o envelope.");
+  const id = env.id;
+  const doc = ok(await click("POST", "/api/v3/envelopes/" + id + "/documents", token, { data: { type: "documents", attributes: {
+    filename: o.filename, content_base64: "data:application/pdf;base64," + o.base64 } } }), "A ClickSign não guardou o PDF.");
+  const saida = [];
+  for (const a of assinantes) {
+    const cpf = String(a.cpf || "").replace(/\D/g, "");
+    const attrs = { name: String(a.nome).slice(0, 120), email: String(a.email).trim().toLowerCase(), refusable: true,
+      communicate_events: { signature_request: "email", signature_reminder: "email", document_signed: "email" } };
+    if (cpf.length === 11) Object.assign(attrs, { has_documentation: true, documentation: cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") });
+    const sig = ok(await click("POST", "/api/v3/envelopes/" + id + "/signers", token, { data: { type: "signers", attributes: attrs } }), "A ClickSign não cadastrou " + a.nome + ".");
+    const grupo = etapas.indexOf(Number(a.etapa) || 1) + 1;
+    if (etapas.length > 1) {
+      ok(await click("PATCH", "/api/v3/envelopes/" + id + "/signers/" + sig.id, token, { data: { id: sig.id, type: "signers", attributes: { group: grupo } } }), "A ClickSign não gravou a ordem de " + a.nome + ".");
+    }
+    const rel = { document: { data: { type: "documents", id: doc.id } }, signer: { data: { type: "signers", id: sig.id } } };
+    ok(await click("POST", "/api/v3/envelopes/" + id + "/requirements", token, { data: { type: "requirements", attributes: { action: "agree", role: papelApi(a.papel) }, relationships: rel } }), "A ClickSign não gravou o papel de " + a.nome + ".");
+    ok(await click("POST", "/api/v3/envelopes/" + id + "/requirements", token, { data: { type: "requirements", attributes: { action: "provide_evidence", auth: "email" }, relationships: rel } }), "A ClickSign não gravou a autenticação de " + a.nome + ".");
+    saida.push({ signerId: sig.id, nome: attrs.name, email: attrs.email, papel: a.papel || "", etapa: grupo, prazoDias: Number(a.prazoDias) || null });
+  }
+  ok(await click("PATCH", "/api/v3/envelopes/" + id, token, { data: { id, type: "envelopes", attributes: { status: "running" } } }), "A ClickSign não ativou o envelope.");
+  try { await click("POST", "/api/v3/envelopes/" + id + "/notifications", token, { data: { type: "notifications", attributes: { message: o.mensagem || "" } } }); } catch (e) {}
+  return { envelopeId: id, documentId: doc.id, assinantes: saida, prazo: attrsEnv.deadline_at, teste: /sandbox/i.test(HOST), host: HOST };
+}
+
+/* Quem já assinou: eventos "sign" do documento (e-mail e data). Situação do envelope junto. */
+async function assinaturas(envelopeId, documentId) {
+  const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
+  const status = await situacaoEnvelope(envelopeId);
+  const assinados = [];
+  if (token && documentId) {
+    const r = await click("GET", "/api/v3/envelopes/" + encodeURIComponent(envelopeId) + "/documents/" + encodeURIComponent(documentId) + "/events?filter%5Bname%5D=sign", token);
+    ((r.json && r.json.data) || []).forEach((ev) => {
+      const at = ev.attributes || {}, d = at.data || {}, sg = d.signer || d.user || d;
+      const email = String(sg.email || "").toLowerCase();
+      if (email) assinados.push({ email, quando: at.created || "" });
+    });
+  }
+  return { status, assinados };
+}
+
 // Situação do envelope: running (aguardando), closed (assinado), canceled/refused etc.
 async function situacaoEnvelope(id) {
   const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
@@ -251,7 +308,8 @@ async function simulacao(req, res, body) {
   if (body.acao === "situacao") {
     const id = String(body.envelopeId || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
     if (!id) return sendJson(res, 400, { error: "Envelope não informado." });
-    try { return sendJson(res, 200, { ok: true, status: await situacaoEnvelope(id) }); }
+    const docId = String(body.documentId || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+    try { const r = await assinaturas(id, docId); return sendJson(res, 200, { ok: true, status: r.status, assinados: r.assinados }); }
     catch (e) { return sendJson(res, 502, { error: "Não foi possível consultar a Clicksign." }); }
   }
   const dia = new Date().toISOString().slice(0, 10);
@@ -262,17 +320,29 @@ async function simulacao(req, res, body) {
   if (b64.length < 80 || b64.length > 3000000) return sendJson(res, 400, { error: "O PDF de simulação não pôde ser enviado." });
   const modelo = String(body.modelo || "Documento").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 80);
   const nomePessoa = String(body.nomePessoa || "").replace(/[<>]/g, "").trim().slice(0, 120) || email.split("@")[0];
+  // Assinantes do modelo: todos recebem no e-mail de quem simula, com "+papel" (nenhum cliente recebe nada).
+  const [loc, dom] = email.split("@");
+  const slug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 20) || "assinante";
+  const papeis = Array.isArray(body.assinantes) ? body.assinantes.slice(0, 10) : [];
+  const usados2 = {};
+  const assinantes = papeis.length ? papeis.map((a) => {
+    const sl = slug(a && a.papel); usados2[sl] = (usados2[sl] || 0) + 1;
+    const tag = sl + (usados2[sl] > 1 ? usados2[sl] : "");
+    return { nome: nomePessoa + " (" + String((a && a.papel) || "Assinante").slice(0, 30) + ")", email: loc + "+" + tag + "@" + dom,
+      papel: String((a && a.papel) || ""), etapa: Math.max(1, Math.min(9, Number(a && a.etapa) || 1)), prazoDias: Number(a && a.prazoDias) || null };
+  }) : [{ nome: nomePessoa, email, papel: "", etapa: 1 }];
   try {
     simulacoes.set(chave, usados + 1);
-    const r = await enviarParaAssinatura({
+    const r = await enviarEnvelope({
       nome: "SIMULAÇÃO - " + modelo,
       filename: "Simulacao - " + modelo + ".pdf",
       base64: b64,
-      prazoDias: 3,
-      signatario: { nome: nomePessoa, email },
+      prazoDias: Math.max(1, Math.min(30, Number(body.prazoDias) || 3)),
+      lembrete: Number(body.lembrete) || null,
+      assinantes,
       mensagem: "Simulação do Integra: este documento não tem valor. Assine para ver como o cliente recebe."
     });
-    return sendJson(res, 200, { ok: true, envelopeId: r.envelopeId, email, teste: r.teste, host: r.host });
+    return sendJson(res, 200, { ok: true, envelopeId: r.envelopeId, documentId: r.documentId, assinantes: r.assinantes, prazo: r.prazo, email, teste: r.teste, host: r.host });
   } catch (e) {
     simulacoes.set(chave, usados);
     return sendJson(res, 502, { error: e && e.message ? e.message : "Falha ao falar com a Clicksign." });
@@ -280,4 +350,6 @@ async function simulacao(req, res, body) {
 }
 module.exports.enviarParaAssinatura = enviarParaAssinatura;
 module.exports.situacaoEnvelope = situacaoEnvelope;
+module.exports.enviarEnvelope = enviarEnvelope;
+module.exports.assinaturas = assinaturas;
 module.exports.HOST = HOST;

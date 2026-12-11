@@ -2376,7 +2376,35 @@
           .dpa-sim-erro { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 10px; color: #b91c1c; }
           .dpa-sim-sit { display: flex; align-items: center; gap: 10px; }
           .dpa-sim-sit span { font-weight: 600; color: #0f172a; }
+          .dpa-sim-quem { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+          .dpa-sim-quem li { padding: 0 !important; display: inline !important; font-size: .76rem; counter-increment: none !important; }
+          .dpa-sim-quem li::before { display: none !important; }
+          .dpa-sim-etapa { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; background: #dbeafe; color: #1d4ed8; font-size: .66rem; font-weight: 700; align-items: center; justify-content: center; }
+          .dpa-sim-tab { width: 100%; border-collapse: collapse; font-size: .78rem; }
+          .dpa-sim-tab td { padding: 5px 6px; border-bottom: 1px solid #f1f5f9; }
+          .dpa-sim-tab td small { display: block; color: #94a3b8; font-size: .7rem; }
+          .dpa-sim-tab b.ok { color: #105436; } .dpa-sim-tab b.vez { color: #b45309; } .dpa-sim-tab b.fila { color: #94a3b8; }
           .dpa-sim-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+          .dpa-cfg { margin: -8px 0 16px; padding: 12px 14px; border: 1px solid #bfdbfe; border-top: 0; border-radius: 0 0 10px 10px; background: #fff; font-size: .8rem; color: #334155; }
+          .dpa-cfg-topo { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+          .dpa-cfg-topo b { color: #1e293b; font-size: .84rem; }
+          .dpa-cfg-topo small, .dpa-cfg-geral small { color: #64748b; font-size: .72rem; line-height: 1.35; }
+          .dpa-cfg-tab { width: 100%; border-collapse: collapse; }
+          .dpa-cfg-tab th { text-align: left; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; padding: 4px 6px; border-bottom: 1px solid #e2e8f0; }
+          .dpa-cfg-tab td { padding: 5px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+          .dpa-cfg-tab input, .dpa-cfg-tab select, .dpa-cfg-geral input, .dpa-cfg-geral select { height: 28px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px; font-size: .78rem; box-sizing: border-box; }
+          .dpa-cfg-etapa { width: 48px; } .dpa-cfg-prazo { width: 56px; }
+          .dpa-cfg-nome { width: 44%; margin-right: 4px; } .dpa-cfg-email { width: 52%; }
+          .dpa-cfg-ficha { color: #64748b; font-style: italic; }
+          .dpa-cfg-acoes { white-space: nowrap; text-align: right; }
+          .dpa-cfg-acoes button { border: 1px solid #e2e8f0; background: #fff; border-radius: 5px; width: 24px; height: 24px; cursor: pointer; color: #475569; margin-left: 2px; }
+          .dpa-cfg-acoes button:hover { border-color: #105436; color: #105436; }
+          .dpa-cfg-add { margin: 8px 0 12px; border: 1px dashed #94a3b8; background: #f8fafc; color: #334155; border-radius: 6px; padding: 4px 10px; font-size: .76rem; cursor: pointer; }
+          .dpa-cfg-geral { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+          .dpa-cfg-geral label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; color: #1e293b; }
+          .dpa-cfg-geral label span { font-weight: 400; } .dpa-cfg-prazo-geral { width: 64px; }
+          .dpa-cfg-rodape { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; }
+          .dpa-cfg-msg { font-size: .76rem; color: #92400e; } .dpa-cfg-msg.is-erro { color: #b91c1c; } .dpa-cfg-msg.is-ok { color: #105436; }
           .dpa-chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0; user-select: none; }
           .dpa-chave input { position: absolute; opacity: 0; width: 0; height: 0; }
           .dpa-trilho { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }
