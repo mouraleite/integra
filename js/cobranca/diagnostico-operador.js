@@ -9,7 +9,7 @@
    Fontes: Fila pronta de cada dia (sienge_defaulters_history), ocorrências (customer_notes) e distratos enviados
    (relacionamento_docs_assinatura). Carregado sob demanda (grupo "diagnostico-operador" no index.html).
    11/12/2026: nova página 3, "O que ficou pendente" (documentos sem assinar, CND/CPD do distrato, contratos para
-   suspender, promessas vencidas sem baixa, pedidos do gestor). A página de clientes passou a ser a 4.
+   suspender, boletos do Integra vencidos sem baixa, pedidos do gestor). A página de clientes passou a ser a 4.
    O mesmo arquivo roda no servidor (api/_lib/diagnostico-semanal.js: e-mail de segunda com o PDF). Por isso as
    leituras recebem "env" ({ sb, DadosCobranca, DadosBase }); no navegador é o window. */
 (function () {
@@ -76,8 +76,13 @@
 
   async function lerNotas(env, desde) {
     return lerTudo(env, () => sb(env).from("customer_notes")
-      .select("sale_id, date, author, canal, iniciativa, promise_date, promise_status, status, text, origem")
+      .select("id, sale_id, date, author, canal, iniciativa, promise_date, promise_status, status, text, origem, check_payment, boleto_due_date")
       .gte("date", desde).order("date", { ascending: true }));
+  }
+
+  // 11/12/2026: Pendente/Cumprido/Quebrado só existe na promessa com boleto gerado pelo Integra.
+  function comBoleto(n) {
+    return !!(n && (n.check_payment || n.boleto_due_date || /^quitacao-boleto-/.test(String(n.id || ""))));
   }
 
   async function lerDistratos(env, desde) {
@@ -169,10 +174,10 @@
       p.suspender.sort((a, b) => b.dias - a.dias);
     } catch (e) { p.erros.push("suspensão"); }
 
-    // 4. Promessas que venceram no período e continuam "Pendente" (sem marcar cumprida ou quebrada).
+    // 4. Boletos do Integra que venceram no período e continuam "Pendente" (sem marcar pago ou não pago).
     const porTitulo = {};
     (notas || []).forEach((n) => {
-      if (!autorOk(n.author) || String(n.promise_status || "") !== "Pendente" || n.status === "Cancelada") return;
+      if (!autorOk(n.author) || !comBoleto(n) || String(n.promise_status || "") !== "Pendente" || n.status === "Cancelada") return;
       const pd = String(n.promise_date || "").slice(0, 10);
       if (!pd || pd < ini || pd >= hoje) return;
       const sid = String(n.sale_id || "");
@@ -181,7 +186,7 @@
     Object.keys(porTitulo).forEach((sid) => {
       const e = info[sid] || {};
       const atr = naFilaHoje.has(sid);
-      p.promessas.push({ nome: nomeBonito(e.customerName || ("Título " + sid)), sid, un: e.unitName || "", det: atr ? "Cliente segue em atraso: cobrar e marcar quebrada" : "Saiu da Fila: marcar como cumprida", desde: porTitulo[sid].desde, dias: diasEntre(porTitulo[sid].desde, hoje), grave: atr });
+      p.promessas.push({ nome: nomeBonito(e.customerName || ("Título " + sid)), sid, un: e.unitName || "", det: atr ? "Boleto não pago: ligar e marcar não pago" : "Saiu da Fila: marcar o boleto como pago", desde: porTitulo[sid].desde, dias: diasEntre(porTitulo[sid].desde, hoje), grave: atr });
     });
     p.promessas.sort((a, b) => (b.grave - a.grave) || (b.dias - a.dias));
 
@@ -304,7 +309,7 @@
     const semanas = {};
     ativos.forEach((n) => { const d = new Date(String(n.date).slice(0, 10) + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const w = iso(d); semanas[w] = (semanas[w] || 0) + 1; });
     const semanaTop = Object.keys(semanas).sort((a, b) => semanas[b] - semanas[a])[0];
-    const promVenc = doPeriodo.filter((n) => n.promise_date && String(n.promise_date) < hoje);
+    const promVenc = doPeriodo.filter((n) => comBoleto(n) && n.promise_date && String(n.promise_date) < hoje);
     const promBaixa = promVenc.filter((n) => n.promise_status === "Cumprido" || n.promise_status === "Quebrado").length;
     const reunioes = new Set(notas.filter((n) => String(n.date).slice(0, 10) >= ini && n.canal === "Reunião Semanal Terceirizada").map((n) => String(n.date).slice(0, 10))).size;
 
@@ -363,7 +368,7 @@
     const fc = {};
     (fila[ultimo] || []).forEach((e) => { const c = String(e.customerId || ""); if (c) fc[c] = (fc[c] || 0) + 1; });
     const promPorSale = {};
-    notas.filter((n) => String(n.date).slice(0, 10) >= ini && n.promise_date && String(n.promise_date) < hoje && (n.promise_status === "Pendente" || n.promise_status === "Quebrado"))
+    notas.filter((n) => String(n.date).slice(0, 10) >= ini && n.promise_date && String(n.promise_date) < hoje && (!comBoleto(n) || n.promise_status === "Pendente" || n.promise_status === "Quebrado"))
       .forEach((n) => { const s = String(n.sale_id || ""); const p = promPorSale[s] || (promPorSale[s] = { n: 0, ult: "" }); p.n += 1; if (String(n.promise_date) > p.ult) p.ult = String(n.promise_date); });
     const ultNota = {};
     notas.forEach((n) => { if (n.origem === "relatorio-webro" || n.canal === "NEX") return; ultNota[String(n.sale_id || "")] = n; });
@@ -420,10 +425,10 @@
       dado: pct(m.registros, r.registros) + "% dos seus registros são mensagem enviada. De " + m.naFila + " clientes que receberam, <b>" + m.nao + " não pagaram</b>.",
       quote: (m.frase || "Mensagem de cobrança enviada") + " · " + m.registros + " vezes",
       faca: "na mensagem, cite a parcela, o valor e uma data limite. Registre o que o cliente respondeu. Sem resposta em 2 dias, ligue." });
-    if (r.promVenc >= 10 && pct(r.promBaixa, r.promVenc) < 50) c.push({ peso: r.promVenc - r.promBaixa, big: pct(r.promBaixa, r.promVenc) + "%", titulo: "A promessa vence e ninguém marca",
-      dado: r.promVenc + " promessas venceram no mês e só " + r.promBaixa + " foram marcadas como cumpridas ou quebradas. Sem marcar, você não sabe em quem voltar.",
-      quote: "Promessa \"Pendente\" depois do vencimento",
-      faca: "toda manhã, abra as promessas de ontem. Pagou: Cumprido. Não pagou: Quebrado, e ligue no mesmo dia." });
+    if (r.promVenc >= 10 && pct(r.promBaixa, r.promVenc) < 50) c.push({ peso: r.promVenc - r.promBaixa, big: pct(r.promBaixa, r.promVenc) + "%", titulo: "O boleto vence e ninguém confere",
+      dado: r.promVenc + " boletos gerados pelo Integra venceram no mês e só " + r.promBaixa + " foram marcados como pagos ou não pagos. Sem marcar, você não sabe em quem voltar.",
+      quote: "Boleto do Integra \"Pendente\" depois do vencimento",
+      faca: "toda manhã, abra os boletos que venceram ontem. Pagou: marque pago. Não pagou: marque não pago e ligue no mesmo dia." });
     const a = T("aguardando");
     if (a.naFila >= 8) c.push({ peso: a.nao, big: umEm(a.nao, a.naFila), titulo: "Você informa as parcelas e fica esperando",
       dado: "Em " + a.titulos + " atendimentos a conversa terminou com \"aguardando retorno\". " + a.nao + " desses clientes não pagaram.",
@@ -546,7 +551,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
     { k: "docs", cor: "#6d4bb8", titulo: "Documentos sem assinatura", como: "Cobre a assinatura do cliente; o que passou de 7 dias trava o distrato e a cessão." },
     { k: "cnd", cor: "#b42318", titulo: "CND do distrato / CPD sem regularizar", como: "Pesquise na prefeitura, regularize a CPD e anexe a CND no pop-up “Providenciar a CND”." },
     { k: "suspender", cor: "#d97706", titulo: "Contratos para suspender", como: "0% pago e cláusula suspensiva vencida: suspenda o contrato pela Fila de cobrança." },
-    { k: "promessas", cor: "#1d5fb3", titulo: "Promessas vencidas sem baixa", como: "Marque cumprida ou quebrada; quem segue em atraso recebe ligação no mesmo dia." },
+    { k: "promessas", cor: "#1d5fb3", titulo: "Boletos do Integra vencidos sem baixa", como: "Marque pago ou não pago; quem não pagou recebe ligação no mesmo dia." },
     { k: "gestor", cor: "#9f1239", titulo: "Pedidos do gestor sem resposta", como: "Responda o follow-up do gestor com o que foi feito e a próxima data." },
   ];
 
@@ -568,7 +573,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
  <div class="top"><div><h1>O que ficou pendente · ${esc(nomeOp)}</h1><div class="sub">Tudo o que está em aberto com você hoje. Resolva os itens em vermelho primeiro.</div></div><div class="per">Posição de<br><b>${br(hoje)}/${String(hoje).slice(0, 4)}</b></div></div>
  <div class="ptiles">${tiles}</div>
  ${pend.total ? `<div class="plista">${secoes}</div>` : `<div class="frase"><b>Nenhuma pendência em aberto.</b> Documentos, CND, suspensões, promessas e pedidos do gestor estão em dia.</div>`}
- <div class="foot">Linhas em vermelho: documento parado há mais de 7 dias, CND com prazo vencido, suspensão 15 dias além da cláusula, promessa vencida com o cliente ainda em atraso e pedido do gestor.${pend.erros && pend.erros.length ? " Não foi possível ler: " + esc(pend.erros.join(", ")) + "." : ""}</div>
+ <div class="foot">Linhas em vermelho: documento parado há mais de 7 dias, CND com prazo vencido, suspensão 15 dias além da cláusula, boleto vencido com o cliente ainda em atraso e pedido do gestor.${pend.erros && pend.erros.length ? " Não foi possível ler: " + esc(pend.erros.join(", ")) + "." : ""}</div>
 </section>`;
   }
 
@@ -604,7 +609,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
     if (d3160 < 0) bons.push("O atraso de 31 a 60 dias caiu no mês (" + r.c0.fn[1] + " → " + r.c1.fn[1] + " títulos).");
     if (sem >= 20 && r.ativos && sem / r.ativos >= 0.5) bons.push("Na semana de " + br(r.semanaTop) + " você fez " + sem + " contatos ativos: dá para repetir.");
     if (pct(res.comAcao, res.pago) >= 50) bons.push("Mais da metade do que saiu pago teve ação sua.");
-    if (sPr[0] !== "verd") mudar.push("Voltar no cliente e marcar a promessa quando ela vence.");
+    if (sPr[0] !== "verd") mudar.push("Conferir o boleto do Integra no dia seguinte ao vencimento.");
     if (sAt[0] !== "verd") mudar.push("Procurar o cliente todo dia, não só esperar ele chamar.");
     if (msgPadrao >= 30) mudar.push("Trocar a mensagem padrão por uma conversa com valor e data.");
     if (sLi[0] !== "verd") mudar.push("Ligar para quem passou de 30 dias de atraso.");
@@ -628,7 +633,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
  <h2>Como você está</h2>
  <div class="placar">
   ${linhaPlacar(sAt[0], sAt[1], "Você procura o cliente?", "contatos que você iniciou", pAtivo + "%", "dos registros", pAtivo, sAt[0] === "verd" ? "Bom: " + r.ativos + " contatos ativos no mês." + (msgPadrao >= 30 ? " Mas " + msgPadrao + " foram mensagem padrão." : "") : "O ideal é pelo menos metade. Foram " + r.ativos + " contatos ativos no mês.")}
-  ${linhaPlacar(sPr[0], sPr[1], "Você volta na promessa?", "promessas vencidas com baixa", pProm + "%", "baixadas", pProm, r.promVenc + " promessas venceram e só " + r.promBaixa + " foram marcadas como cumpridas ou quebradas.")}
+  ${linhaPlacar(sPr[0], sPr[1], "Você confere o boleto?", "boletos vencidos com baixa", pProm + "%", "baixados", pProm, r.promVenc + " boletos do Integra venceram e só " + r.promBaixa + " foram marcados como pagos ou não pagos.")}
   ${linhaPlacar(sCo[0], sCo[1], "Você fala com todos?", "títulos com contato no mês", pCont + "%", "da carteira", pCont, (r.carteiraHoje - r.contatoN) + " títulos ficaram 30 dias sem nenhum contato.")}
   ${linhaPlacar(sLi[0], sLi[1], "Você liga?", "ligações ativas no mês", r.ligAtivas, "no mês", pct(r.ligAtivas, 120), sLi[0] === "verd" ? "Bom: a ligação faz parte da rotina." : "Quase tudo foi por WhatsApp. Atraso acima de 30 dias pede ligação.")}
   ${linhaPlacar(sRe[0], sRe[1], "Você atende quem procura?", "atendimentos receptivos", r.recept, "atendimentos", 90, "Bom: o cliente que chama é atendido.")}
@@ -648,7 +653,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
  <div class="ins">${cs.map((c) => `<div class="card"><div class="hd"><div class="big">${esc(c.big)}</div><h3>${esc(c.titulo)}</h3></div>
    <div class="dado">${c.dado}</div><div class="quote">"${esc(c.quote)}"</div><div class="faca"><b>Faça assim:</b> ${esc(c.faca)}</div></div>`).join("")}</div>
  <div class="rot"><h3>Sua rotina a partir de agora</h3><ol>
-  <li><b>Primeira hora do dia:</b> promessas e boletos que venceram ontem. Marque cada promessa e ligue para quem não pagou.</li>
+  <li><b>Primeira hora do dia:</b> retornos de hoje e boletos do Integra que venceram ontem. Marque o boleto e ligue para quem não pagou.</li>
   <li><b>Todo dia, 15 contatos ativos</b>, nesta ordem: <span class="gp" style="background:${CORES_GRUPO[1]}">1</span> negociar, <span class="gp" style="background:${CORES_GRUPO[2]}">2</span> promessa vencida, <span class="gp" style="background:${CORES_GRUPO[5]}">5</span> sem contato.</li>
   <li><b>Uma conversa só</b> para quem <span class="gp" style="background:${CORES_GRUPO[3]}">3</span> pulou parcela ou tem <span class="gp" style="background:${CORES_GRUPO[4]}">4</span> mais de um contrato: mande tudo o que está em aberto junto.</li>
   <li>${r.terceirizadas.length ? `<b>Uma vez por semana:</b> reunião com a terceirizada <span class="gp" style="background:${CORES_GRUPO[6]}">6</span>, registrada no Integra.` : `<b>Pediu desconto ou reparcelamento?</b> Peça a liberação de acordo no mesmo dia.`}</li>
@@ -760,7 +765,7 @@ ${p1}${p2}${pp}${p4}</body></html>`;
     const tom = (bom, ok) => (bom ? "bom" : ok ? "atencao" : "ruim");
     const placar = [
       { ico: "📞", tom: tom(pAtivo >= 45, pAtivo >= 30), titulo: "Você procura o cliente?", valor: pAtivo + "%", texto: r.ativos + " contatos ativos no mês" },
-      { ico: "🤝", tom: tom(pProm >= 60, pProm >= 35), titulo: "Você volta na promessa?", valor: pProm + "%", texto: r.promBaixa + " de " + r.promVenc + " promessas vencidas com baixa" },
+      { ico: "🤝", tom: tom(pProm >= 60, pProm >= 35), titulo: "Você confere o boleto?", valor: pProm + "%", texto: r.promBaixa + " de " + r.promVenc + " boletos vencidos com baixa" },
       { ico: "👥", tom: tom(pCont >= 75, pCont >= 55), titulo: "Você fala com todos?", valor: pCont + "%", texto: (r.carteiraHoje - r.contatoN) + " títulos 30 dias sem contato" },
       { ico: "☎️", tom: tom(r.ligAtivas >= 60, r.ligAtivas >= 30), titulo: "Você liga?", valor: String(r.ligAtivas), texto: "ligações ativas no mês" },
     ];
@@ -773,7 +778,7 @@ ${p1}${p2}${pp}${p4}</body></html>`;
       { ico: "✍️", n: pend.docs.length, texto: "documentos aguardando assinatura", graves: pend.docs.filter((x) => x.grave).length, grave: "há mais de 7 dias" },
       { ico: "🏛️", n: pend.cnd.length, texto: "lotes distratados sem CND (CPD sem regularizar)", graves: pend.cnd.length, grave: "prazo vencido" },
       { ico: "⏸️", n: pend.suspender.length, texto: "contratos 0% pago para suspender", graves: pend.suspender.filter((x) => x.grave).length, grave: "há mais de 15 dias do prazo" },
-      { ico: "📅", n: pend.promessas.length, texto: "promessas vencidas sem baixa", graves: pend.promessas.filter((x) => x.grave).length, grave: "com o cliente ainda em atraso" },
+      { ico: "📅", n: pend.promessas.length, texto: "boletos do Integra vencidos sem baixa", graves: pend.promessas.filter((x) => x.grave).length, grave: "com o cliente ainda em atraso" },
       { ico: "💬", n: pend.gestor.length, texto: "pedidos do gestor sem resposta", graves: pend.gestor.length, grave: "aguardando você" },
     ];
     const acoes = [];
@@ -782,9 +787,9 @@ ${p1}${p2}${pp}${p4}</body></html>`;
     if (nCnd) acoes.push((nCnd === 1 ? "Providencie a CND em atraso" : "Providencie as " + nCnd + " CND em atraso") + ": pesquise na prefeitura e anexe o PDF no pop-up.");
     if (nSus) acoes.push((nSus === 1 ? "Suspenda o contrato 0% pago" : "Suspenda os " + nSus + " contratos 0% pago") + " com a cláusula vencida.");
     if (pend.docs.filter((x) => x.grave).length) acoes.push("Cobre a assinatura dos documentos parados há mais de 7 dias.");
-    if (pend.promessas.length) acoes.push("Marque as promessas vencidas como cumpridas ou quebradas e ligue para quem não pagou.");
+    if (pend.promessas.length) acoes.push("Marque os boletos do Integra vencidos como pagos ou não pagos e ligue para quem não pagou.");
     if (pend.gestor.length) acoes.push("Responda os pedidos de atualização do gestor.");
-    if (pProm < 60) acoes.push("Volte no cliente no dia em que a promessa vence.");
+    if (pProm < 60) acoes.push("Confira o boleto do Integra no dia seguinte ao vencimento.");
     if (pAtivo < 45) acoes.push("Faça 15 contatos ativos por dia, começando pelos maiores valores.");
     return { nomeOp, periodo: br(r.primeiro) + " a " + br(r.ultimo) + "/" + String(r.ultimo).slice(0, 4), placar, numeros, pendencias, totalPendencias: pend.total, acoes: acoes.slice(0, 5) };
   }
