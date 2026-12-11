@@ -135,6 +135,8 @@ function criarOrionAnalise(cfg) {
       .oan-res-s { font-size:0.75rem; color:#64748b; }
       .oan-res-mes { font-size:0.75rem; color:#64748b; background:#f1f5f9; border-radius:999px; padding:2px 10px; white-space:nowrap; }
       .oan-res-mes b { font-weight:600; color:#334155; }
+      .oan-res-mes, .oan-res-nota { cursor:help; }
+      .oan-res-nota { font-size:0.6875rem; color:#64748b; white-space:nowrap; }
       .oan-res-g { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; align-items:start; }
       .oan-res-col { display:grid; gap:12px; align-content:start; min-width:0; } /* Empresas com Centros de custo embaixo */
       .oan-res-t col.cv { width:76px; } .oan-res-t col.cp { width:52px; } .oan-res-t col.cn, .oan-res-t col.cr { width:68px; }
@@ -1360,7 +1362,12 @@ function criarOrionAnalise(cfg) {
     // pílula com os meses do período (pedido do Marcelo, 11/12/2026): troca junto com o botão
     const mp = this.mesesPeriodo(D), real = this.dados.modo === "real_fc";
     const tipo = !real ? "" : per === "ytd" ? " · realizado" : per === "ytg" ? " · forecast" : " · realizado + forecast";
-    const pilula = `<span class="oan-res-mes">${mp ? `<b>${mp}/${String(this.ano).slice(2)}</b>${tipo}` : "sem meses no período"}</span>`;
+    // de onde vem o corte (pedido do Marcelo, 11/12/2026): o YTD vai até o último mês fechado em Fechamento de meses
+    const cMes = this.dados.corte, aa2 = String(this.ano).slice(2);
+    const dicaCorte = (cMes >= 1 ? `YTD = janeiro até o último mês fechado (${this.MESES[cMes - 1].toLowerCase()}/${aa2})` : "YTD = nenhum mês fechado ainda")
+      + " em Configurações gerais › Fechamento de meses; YTG = os meses seguintes" + (real ? ", com o forecast" : "") + ". Para avançar o YTD, feche o mês nessa tela."
+      + (this.mesesSel() ? " · filtrado pelos meses escolhidos" : "");
+    const pilula = `<span class="oan-res-mes" title="${this.esc(dicaCorte)}">${mp ? `<b>${mp}/${String(this.ano).slice(2)}</b>${tipo}` : "sem meses no período"}</span><span class="oan-res-nota" title="${this.esc(dicaCorte)}">ⓘ YTD até o último mês fechado</span>`;
     return `<div class="oan-res-h"><b>Maiores desvios</b><span class="oan-res-s">em</span><span class="oan-seg">${seg}</span>${pilula}
         <span class="oan-res-s" style="margin-left:auto">R$ mil · só diferenças a partir de R$ 5 mil${mld ? " · visão consolidada (MLDU)" : ""}</span></div>
       <div class="oan-res-g"><div class="oan-res-col">${tabela(T.empresa)}${tabela(T.centro)}</div>${tabela(T.produto)}${tabela(T.plano)}</div>
