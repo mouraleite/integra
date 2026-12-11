@@ -136,8 +136,8 @@ function criarOrionAnalise(cfg) {
       .oan-res-g { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; align-items:start; }
       .oan-res-col { display:grid; gap:12px; align-content:start; min-width:0; } /* Empresas com Centros de custo embaixo */
       .oan-res-t col.cv { width:76px; } .oan-res-t col.cp { width:52px; } .oan-res-t col.cn, .oan-res-t col.cr { width:68px; }
-      /* abaixo de 1300 px: só nome, Var e % (Real+FC e Orç ficam na dica da linha); com 3 colunas eles cabem no notebook */
-      @media (max-width: 1299px) { .oan-res-t col.cn, .oan-res-t col.cr { width:0; } .oan-res-t th:nth-child(2), .oan-res-t th:nth-child(3), .oan-res-t tr.r td:nth-child(2), .oan-res-t tr.r td:nth-child(3) { display:none; } .oan-res-t col.cv { width:66px; } .oan-res-t col.cp { width:44px; } .oan-res-t td, .oan-res-t th { padding-left:6px; padding-right:6px; } }
+      /* abaixo de 1600 px (notebook): só nome, Var e % (Real+FC e Orç ficam na dica da linha), para o nome não cortar */
+      @media (max-width: 1599px) { .oan-res-t col.cn, .oan-res-t col.cr { width:0; } .oan-res-t th:nth-child(2), .oan-res-t th:nth-child(3), .oan-res-t tr.r td:nth-child(2), .oan-res-t tr.r td:nth-child(3) { display:none; } .oan-res-t col.cv { width:66px; } .oan-res-t col.cp { width:44px; } .oan-res-t td, .oan-res-t th { padding-left:6px; padding-right:6px; } }
       @media (max-width: 1199px) { .oan-res-g { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
       .oan-res-t { border:1px solid #e2e8f0; border-radius:12px; background:#fff; overflow:hidden; min-width:0; }
       .oan-res-cap { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-bottom:1px solid #e2e8f0; }
