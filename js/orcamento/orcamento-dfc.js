@@ -4191,6 +4191,14 @@ const OrcamentoDfcApp = {
         });
       });
     }
+    if (!(par && Array.isArray(par.esq) && par.esq.length >= 12) && opts.avisoSaldo) {
+      ws.addRow([]).height = 8;
+      const av = ws.addRow([]);
+      ws.mergeCells(av.number, 1, av.number, last);
+      const c = av.getCell(1);
+      c.value = "Saldo inicial e final: " + opts.avisoSaldo;
+      inv.excelPaint(c, { font: { size: 9, bold: true, color: { argb: "FFB45309" } }, fill: "FFFFFBEB", align: { horizontal: "left", vertical: "middle" }, border: true });
+    }
     const foot = ws.addRow([]);
     foot.height = 18;
     ws.mergeCells(foot.number, 1, foot.number, last);
@@ -4225,13 +4233,31 @@ const OrcamentoDfcApp = {
     try { logo = await inv.logoDataUrl(); } catch (e) { logo = null; }
     const prev = this.selectedCompanyIds.slice();
     // Quadro de caixa (saldo inicial, final e variação) da seleção atual da tela.
-    let saldos = null;
-    try { if (this._saldoEstado === "ok") saldos = this.parSaldos(); } catch (e) { saldos = null; }
+    // 11/12/2026: se o saldo ainda não leu (ou está lendo), pede e espera até 2 minutos antes de montar o Excel;
+    // se não vier, o Excel leva uma linha dizendo por quê, em vez de sair sem o quadro.
+    let saldos = null, avisoSaldo = "";
+    if (!todas || this.visao === "2") {
+      const btn = document.getElementById("orc-dfc-excel");
+      const rotulo = btn ? btn.innerHTML : "";
+      try {
+        if (this._saldoEstado !== "ok" || this._saldoChave !== this.chaveSaldos()) {
+          if (btn) { btn.disabled = true; btn.textContent = "Lendo o saldo…"; }
+          this.pedirSaldos();
+          const ate = Date.now() + 120000;
+          while (this._saldoEstado === "lendo" && Date.now() < ate) await new Promise((r) => setTimeout(r, 500));
+        }
+        if (this._saldoEstado === "ok") saldos = this.parSaldos();
+        else avisoSaldo = this._saldoEstado === "lendo" ? "O saldo de caixa ainda estava sendo lido no Sienge. Gere o Excel de novo em instantes."
+          : this._saldoEstado === "vazio" ? "O balancete não devolveu o saldo de caixa no fim do mês."
+          : (this._saldoErro || "Não consegui ler o saldo das contas.");
+      } catch (e) { saldos = null; avisoSaldo = "Não consegui montar o saldo de caixa: " + (e && e.message || e); }
+      finally { if (btn) { btn.disabled = false; btn.innerHTML = rotulo; } }
+    }
     try {
       if (this.visao === "2") {
         const pack = this.montarVisao2({ aberto: true });
         const ws = wb.addWorksheet(this.nomeAba("DFC", "visao 2", used), { views: [{ showGridLines: false }] });
-        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo, saldos: saldos });
+        this.preencherDfc(ws, inv, { empresa: { id: "", name: "Visão 2" }, rows: pack.rows, varias: false, visao2: true, logo: logo, saldos: saldos, avisoSaldo });
       } else for (let i = 0; i < (todas ? empresas.length : 1); i++) {
         if (todas) this.selectedCompanyIds = [String(empresas[i].id)];
         const pack = this.montar({ aberto: true });
@@ -4239,7 +4265,7 @@ const OrcamentoDfcApp = {
         const nome = todas ? this.nomeAba(alvo.id, alvo.name, used) : this.nomeAba("DFC", "2027", used);
         const ws = wb.addWorksheet(nome, { views: [{ showGridLines: false }] });
         // Várias abas (uma por empresa): o quadro de caixa é o da seleção da tela, então vai só na aba da seleção única.
-        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo, saldos: todas ? null : saldos });
+        this.preencherDfc(ws, inv, { empresa: alvo, rows: pack.rows, varias: todas, logo: logo, saldos: todas ? null : saldos, avisoSaldo: todas ? "" : avisoSaldo });
       }
     } finally {
       this.selectedCompanyIds = prev;

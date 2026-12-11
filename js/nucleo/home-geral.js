@@ -179,11 +179,13 @@
       const d = c.dados.daily, cur = c.dados.current || {};
       const [icAgora, txtAgora] = CLIMA(cur.weather_code);
       const nomeDia = (iso, i) => i === 0 ? "Hoje" : i === 1 ? "Amanhã" : new Date(iso + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
+      const minS = Math.min(...d.temperature_2m_min.slice(0, 8)), maxS = Math.max(...d.temperature_2m_max.slice(0, 8));
+      const faixa = (mn, mx) => { const t = Math.max(1, maxS - minS); return `<span class="hg-t-faixa"><i style="left:${((mn - minS) / t * 100).toFixed(0)}%;width:${Math.max(6, (mx - mn) / t * 100).toFixed(0)}%"></i></span>`; };
       const dias = (d.time || []).slice(0, 8).map((t, i) => {
         const [ic, txt] = CLIMA(d.weather_code[i]);
         const chuva = d.precipitation_probability_max && d.precipitation_probability_max[i];
         return `<div class="hg-t-dia${i === 0 ? " hoje" : ""}" title="${esc(txt)}"><span class="hg-t-nome">${esc(nomeDia(t, i))}</span><span class="hg-t-ic">${ic}</span>
-          <span class="hg-t-mm"><b>${Math.round(d.temperature_2m_max[i])}°</b><small>${Math.round(d.temperature_2m_min[i])}°</small></span>
+          <span class="hg-t-mm"><small>${Math.round(d.temperature_2m_min[i])}°</small>${faixa(d.temperature_2m_min[i], d.temperature_2m_max[i])}<b>${Math.round(d.temperature_2m_max[i])}°</b></span>
           <span class="hg-t-chuva${chuva >= 50 ? " alta" : ""}">💧 ${chuva == null ? "–" : chuva + "%"}</span></div>`;
       }).join("");
       box.innerHTML = `<div class="hg-t-agora"><span class="hg-t-ic-g">${icAgora}</span>
@@ -214,14 +216,22 @@
       const links = atalhos();
       if (this._graf) { try { this._graf.destroy(); } catch (e) {} this._graf = null; }
       box.innerHTML = `
-        <div class="hg-topo">
-          <img src="assets/integra/arvore.png" alt="" class="hg-arvore">
-          <div><h2>${esc(this.saudacao())}</h2><p>${esc(dataTxt)}</p></div>
+        <div class="hg-faixa">
+          <div class="hg-topo">
+            <img src="assets/integra/arvore.png" alt="" class="hg-arvore">
+            <div><h2>${esc(this.saudacao())}</h2><p>${esc(dataTxt)}</p></div>
+          </div>
+          ${links.length ? `<div class="hg-sec hg-sec-atalhos"><h3>Atalhos</h3><div class="hg-links">${links.map((l) => `<button type="button" class="hg-link" data-tab="${esc(l.tabId)}" title="${l.n ? l.n + " acesso" + (l.n > 1 ? "s" : "") : "Sugestão"}"><span class="hg-link-ic">${l.icone || ""}</span><span class="hg-link-t">${esc(l.titulo)}</span></button>`).join("")}</div></div>` : ""}
         </div>
-        ${links.length ? `<div class="hg-sec"><h3>Atalhos</h3><div class="hg-links">${links.map((l) => `<button type="button" class="hg-link" data-tab="${esc(l.tabId)}" title="${l.n ? l.n + " acesso" + (l.n > 1 ? "s" : "") : "Sugestão"}"><span class="hg-link-ic">${l.icone || ""}</span><span class="hg-link-t">${esc(l.titulo)}</span></button>`).join("")}</div></div>` : ""}
-        <div class="hg-sec"><h3>Lotes</h3><div class="hg-kpis" id="hg-kpis"><p class="hg-mu">Carregando vendas…</p></div>
-          <div class="hg-graf" id="hg-graf" hidden><div class="hg-graf-topo"><b>Vendas e distratos no mês</b><span class="hg-leg"><i class="v"></i>Vendidos <i class="d"></i>Distratos <i class="s"></i>Saldo acumulado</span></div><div class="hg-graf-area"><canvas id="hg-graf-c"></canvas></div></div></div>
-        <div class="hg-sec"><h3>Previsão do tempo</h3><div class="hg-tempo" id="hg-tempo"><p class="hg-mu">Carregando previsão…</p></div></div>
+        <div class="hg-grade">
+          <div class="hg-principal">
+            <div class="hg-sec"><h3>Lotes</h3><div class="hg-kpis" id="hg-kpis"><p class="hg-mu">Carregando vendas…</p></div>
+              <div class="hg-graf" id="hg-graf" hidden><div class="hg-graf-topo"><b>Vendas e distratos no mês</b><span class="hg-leg"><i class="v"></i>Vendidos <i class="d"></i>Distratos <i class="s"></i>Saldo acumulado</span></div><div class="hg-graf-area"><canvas id="hg-graf-c"></canvas></div></div></div>
+          </div>
+          <aside class="hg-lado">
+            <div class="hg-sec"><h3>Previsão do tempo</h3><div class="hg-tempo" id="hg-tempo"><p class="hg-mu">Carregando previsão…</p></div></div>
+          </aside>
+        </div>
         <p class="hg-slogan">Inteligência - Integração - Agilidade</p>`;
       box.querySelectorAll(".hg-link").forEach((b) => {
         b.onclick = () => { const id = b.getAttribute("data-tab"); if (typeof window.switchTab === "function") window.switchTab(id, b.textContent.trim()); };
@@ -274,7 +284,7 @@
       const dados = {
         labels: serie.map((p) => String(p.dia)),
         datasets: [
-          { type: "line", label: "Saldo acumulado", data: saldo, borderColor: "#105436", backgroundColor: "rgba(16,84,54,.08)", borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .35, fill: false, yAxisID: "y1", order: 0 },
+          { type: "line", label: "Saldo acumulado", data: saldo, borderColor: "rgba(16,84,54,.55)", backgroundColor: "rgba(16,84,54,.07)", borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: .35, fill: "origin", yAxisID: "y1", order: 2 },
           { type: "bar", label: "Vendidos", data: serie.map((p) => p.v), backgroundColor: "#22c55e", borderRadius: 4, maxBarThickness: 16, stack: "s", order: 1 },
           { type: "bar", label: "Distratos", data: serie.map((p) => -p.d), backgroundColor: "#f87171", borderRadius: 4, maxBarThickness: 16, stack: "s", order: 1 }
         ]
@@ -285,12 +295,12 @@
         interaction: { mode: "index", intersect: false },
         plugins: {
           legend: { display: false },
-          tooltip: { callbacks: { title: (it) => it[0].label + " " + mes, label: (c) => " " + c.dataset.label + ": " + Math.abs(c.parsed.y) } }
+          tooltip: { callbacks: { title: (it) => it[0].label + " " + mes, label: (c) => " " + c.dataset.label + ": " + (c.dataset.type === "line" ? c.parsed.y : Math.abs(c.parsed.y)) } }
         },
         scales: {
           x: { stacked: true, grid: { display: false }, ticks: { color: "#94a3b8", font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 16 } },
           y: { stacked: true, grid: { color: "#f1f5f9" }, border: { display: false }, ticks: { color: "#94a3b8", font: { size: 10 }, precision: 0, callback: (v) => Math.abs(v) } },
-          y1: { position: "right", grid: { display: false }, border: { display: false }, ticks: { color: "#105436", font: { size: 10 }, precision: 0 } }
+          y1: { display: false, beginAtZero: true }
         }
       };
       if (this._graf) { this._graf.data = dados; this._graf.update(); return; }

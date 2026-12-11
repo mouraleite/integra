@@ -314,6 +314,23 @@ async function rodar(opts) {
     if (!st.L.length) {
       resumo.semMensagens = (resumo.semMensagens || 0) + 1;
       if (!resumo.formato && typeof D.formatoDe === "function") resumo.formato = D.formatoDe(at);
+      // 11/12/2026: a API do Dommus não devolve o texto. A conversa entra na lista com o que o cabeçalho traz
+      // (atendente, área, situação, última movimentação), marcada "sem_texto"; a IA não avalia.
+      const b = at && typeof at === "object" ? at : a;
+      const quando = Date.parse(b.atualizado_em || b.dtatendimento || b.criado_em || "") || agora;
+      const sl = {
+        atendimento_id: String(id), data: hoje,
+        contato: String(b.nome || a.nome || "").slice(0, 120) || null,
+        telefone: mascarar(b.contato_atendimento || a.contato_atendimento || b.contato_destino || a.contato_destino) || null,
+        canal: String(b.meio_comunicacao || a.meio_comunicacao || "whatsapp").slice(0, 40),
+        situacao: String((b.situacao && (b.situacao.nome || b.situacao.descricao)) || b.situacao_nome || b.situacao || "").slice(0, 60) || null,
+        responsavel: String((b.atendente && (b.atendente.nome || b.atendente)) || b.nome_atendente || b.usuario_responsavel || "").slice(0, 120) || null,
+        ultima_msg_em: new Date(quando).toISOString(), ultima_direcao: null,
+        minutos_sem_resposta: null, sem_resposta: false, atendimento: "sem_texto", hash: "sem_texto", irritacao: 0
+      };
+      const r2 = resolverResponsavel(sl.responsavel, equipe);
+      sl.responsavel_email = r2.email; sl.area = r2.area;
+      linhas.push(sl);
       continue;
     }
     const h = hashDe(st.L), velho = porAnt.get(String(id));
@@ -361,6 +378,7 @@ async function rodar(opts) {
     }));
   }
   linhas.forEach((l) => {
+    if (l.atendimento === "sem_texto") resumo.semTexto = (resumo.semTexto || 0) + 1;
     if (l.sem_resposta) resumo.semResposta++;
     if (l.atendimento === "sem_atendimento") resumo.semAtendimento++;
     if ((l.irritacao || 0) >= 2 || l.sentimento === "irritado") resumo.irritados++;
