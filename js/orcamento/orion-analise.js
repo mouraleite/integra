@@ -1012,8 +1012,33 @@ function criarOrionAnalise(cfg) {
     const claro = (cor, i) => (s.dentro(i) ? cor : cor + "59");
     const fmt = (v) => "R$ " + Math.round(v).toLocaleString("pt-BR") + " mil";
     const despesa = this.dados.tipo !== "RECEITAS";
+    // rótulo do valor (R$ mil) em cima de cada coluna (pedido do Marcelo, 11/12/2026); se a coluna for estreita demais, o rótulo some
+    const rotulos = {
+      id: "oanRotulos",
+      afterDatasetsDraw: (ch) => {
+        const ctx = ch.ctx;
+        ctx.save();
+        ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+        ch.data.datasets.forEach((ds, k) => {
+          const meta = ch.getDatasetMeta(k);
+          if (meta.hidden) return;
+          meta.data.forEach((bar, i) => {
+            const v = ds.data[i];
+            if (!v) return;
+            const txt = Math.round(v).toLocaleString("pt-BR");
+            const fonte = bar.width >= 22 ? 11 : 10;
+            ctx.font = (k === 0 ? "600 " : "") + fonte + "px sans-serif";
+            if (ctx.measureText(txt).width > bar.width * 2.2) return;
+            ctx.fillStyle = k === 0 ? (s.dentro(i) ? "#105436" : "#10543680") : (s.dentro(i) ? "#64748b" : "#64748b80");
+            ctx.fillText(txt, bar.x, bar.y - 2);
+          });
+        });
+        ctx.restore();
+      }
+    };
     this._graf = new window.Chart(cv, {
       type: "bar",
+      plugins: [rotulos],
       data: {
         labels: M,
         datasets: [
@@ -1022,7 +1047,7 @@ function criarOrionAnalise(cfg) {
         ]
       },
       options: {
-        responsive: true, maintainAspectRatio: false, animation: false,
+        responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 14 } },
         plugins: {
           legend: { display: false },
           tooltip: { callbacks: {
@@ -1033,7 +1058,7 @@ function criarOrionAnalise(cfg) {
         },
         scales: {
           x: { grid: { display: false }, ticks: { color: "#64748b", autoSkip: false, font: { size: 11 } } },
-          y: { grid: { color: "#eef2f6" }, border: { display: false }, ticks: { color: "#64748b", font: { size: 11 }, maxTicksLimit: 5, callback: (v) => Number(v).toLocaleString("pt-BR") } }
+          y: { grace: "6%", grid: { color: "#eef2f6" }, border: { display: false }, ticks: { color: "#64748b", font: { size: 11 }, maxTicksLimit: 5, callback: (v) => Number(v).toLocaleString("pt-BR") } }
         }
       }
     });
