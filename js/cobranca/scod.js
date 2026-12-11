@@ -29,6 +29,7 @@ const ScodApp = {
     clientes: [],
     q: "",
     sit: "",
+    classe: "",
     emp: "",
     emps: [],
     sort: { key: "total", dir: -1 },
@@ -166,6 +167,73 @@ const ScodApp = {
     return { key: "ok", label: "No CRM", crmNome: c.name || "" };
   },
 
+  /* 11/12/2026: cliente de cada unidade do Sienge (vendas carregadas e fila), para achar o cliente do imóvel da SCOD
+     pela unidade quando a SCOD não traz o código do Sienge. Chave "empreendimento|UNIDADE". */
+  indiceClientesUnidade() {
+    const W = window;
+    const idx = new Map();
+    const un = (u) => String(u || "").replace(/^\s*\d{4,6}\s*[-–]\s*/, "").trim().toUpperCase().replace(/\s+/g, "");
+    const add = (cc, unidade, id, nome) => {
+      const c = String(Array.isArray(cc) ? cc[0] : (cc || "")).split(",")[0].trim();
+      const u = un(unidade);
+      if (!c || !u || !id) return;
+      const k = c + "|" + u;
+      if (!idx.has(k)) idx.set(k, { customerId: String(id), nome: String(nome || "").trim() });
+    };
+    ((W.AppState && Array.isArray(W.AppState.sales) && W.AppState.sales) || []).forEach((v) => {
+      if (!v) return;
+      String(v.unitName || "").split(/\s*,\s*/).forEach((u) => add(v.costCenterId || v.enterpriseId, u, v.customerId || v.clientId, v.customerName || v.clientName));
+    });
+    ((Array.isArray(W.rawClientList) && W.rawClientList) || []).forEach((c) => {
+      if (!c) return;
+      String(c.unitName || "").split(/\s*,\s*/).forEach((u) => add(c.costCenterId, u, c.customerId, c.customerName));
+    });
+    return idx;
+  },
+
+  // Nomes parecidos: ao menos dois nomes em comum (ou o nome inteiro quando tem uma palavra só).
+  nomesBatem(a, b) {
+    const tok = (x) => this.fold(x).toUpperCase().split(/[^A-Z]+/).filter((t) => t.length > 2 && ["DOS", "DAS", "DES"].indexOf(t) < 0);
+    const ta = tok(a), tb = tok(b);
+    if (!ta.length || !tb.length) return true;
+    const comum = ta.filter((t) => tb.indexOf(t) >= 0).length;
+    return comum >= Math.min(2, ta.length, tb.length);
+  },
+
+  /* Classe do imóvel para a coluna CRM: código do Sienge na SCOD (como antes); senão o cliente da unidade achada. */
+  classificar(i, idxCli) {
+    const codigo = i.comp.codigo || i.dono.codigo;
+    if (codigo) { i.cliente = null; return; }
+    const g = i.sienge;
+    if (!g) { i.cliente = null; i.crm = { key: "nao", label: "Sem unidade no Sienge" }; return; }
+    const c = idxCli.get(String(g.empId) + "|" + String(g.unidade).toUpperCase().replace(/\s+/g, "")) || null;
+    i.cliente = c;
+    if (!c) {
+      i.crm = idxCli.size ? { key: "estoque", label: "Unidade sem cliente" } : { key: "estoque", label: "Unidade achada (carregue as vendas)" };
+      return;
+    }
+    const nomeScod = i.comp.nome || i.dono.nome;
+    const bate = this.nomesBatem(nomeScod, c.nome);
+    i.crm = bate ? { key: "unid", label: "Cliente pela unidade", crmNome: c.nome, customerId: c.customerId }
+      : { key: "diverge", label: "Nome diverge", crmNome: c.nome, customerId: c.customerId };
+  },
+
+  classeChave(i) {
+    if (i.comp.codigo || i.dono.codigo) return "codigo";
+    return i.crm.key === "unid" ? "unid" : i.crm.key === "diverge" ? "diverge" : i.crm.key === "estoque" ? "estoque" : "sem";
+  },
+
+  setClasse(v) {
+    this.state.classe = this.state.classe === v ? "" : v;
+    this.state.page = 0;
+    this.renderBody();
+  },
+
+  abrirCliente(id) {
+    if (typeof window.viewCustomerCard === "function") window.viewCustomerCard(id, null);
+    else if (typeof window.openCustomerFromRelacionamento === "function") window.openCustomerFromRelacionamento(id);
+  },
+
   async consultar() {
     if (this.state.loading) return;
     Object.assign(this.state, { loading: true, error: "", status: "Conectando à SCOD…", open: {}, dados: {}, page: 0, prog: 2, inicio: Date.now() });
@@ -230,6 +298,8 @@ const ScodApp = {
           sienge: IU && typeof IU.cruzarScod === "function" ? IU.cruzarScod(im) : null
         };
       });
+      const idxCli = this.indiceClientesUnidade();
+      this.state.imoveis.forEach((i) => this.classificar(i, idxCli));
       const byDono = new Map();
       this.state.imoveis.forEach((i) => {
         const k = String(i.raw.id_proprietario || "");
@@ -281,7 +351,8 @@ const ScodApp = {
 
   filteredImoveis() {
     const sit = this.state.sit;
-    const rows = this.baseImoveis().filter((i) => !sit || i.sit === sit);
+    const cl = this.state.classe;
+    const rows = this.baseImoveis().filter((i) => (!sit || i.sit === sit) && (!cl || this.classeChave(i) === cl));
     const { key, dir } = this.state.sort;
     const val = (i) => {
       if (key === "dono") return this.fold(i.dono.nome);
@@ -467,7 +538,8 @@ const ScodApp = {
       "Total": i.total,
       "Valor venal": i.venal,
       "Atualizado em": this.dateBr(i.atualizado),
-      "CRM": i.crm.label
+      "CRM": i.crm.label,
+      "Cliente Sienge (pela unidade)": i.cliente ? i.cliente.nome + " (" + i.cliente.customerId + ")" : ""
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -568,16 +640,19 @@ const ScodApp = {
     if (!ims.length || !window.InscricaoUnidades) return "";
     if (!window.InscricaoUnidades.st.base) return `<div class="scod-aviso">A base de inscrição do Sienge (Excel) ainda não foi carregada: suba o Relatório de Unidades em "Inscrição imobiliária (Excel)" para cruzar os imóveis da SCOD com o empreendimento e a unidade do Sienge.</div>`;
     const porInsc = ims.filter((i) => i.sienge && i.sienge.por === "inscrição").length;
-    const porQL = ims.filter((i) => i.sienge && i.sienge.por === "quadra/lote").length;
-    const sem = ims.length - porInsc - porQL;
-    return `<div class="scod-aviso scod-aviso-info">Cruzamento com o Sienge: <strong>${porInsc}</strong> imóvel(is) pela inscrição, <strong>${porQL}</strong> por empreendimento + quadra/lote e <strong>${sem}</strong> sem unidade encontrada (de ${ims.length}).</div>`;
+    const porIm = ims.filter((i) => i.sienge && i.sienge.por === "imóvel").length;
+    const porQL = ims.filter((i) => i.sienge && /quadra\/lote/.test(i.sienge.por)).length;
+    const sem = ims.length - porInsc - porIm - porQL;
+    const comCli = ims.filter((i) => i.cliente).length;
+    return `<div class="scod-aviso scod-aviso-info">Cruzamento com o Sienge: <strong>${porInsc}</strong> imóvel(is) pela inscrição${porIm ? `, <strong>${porIm}</strong> pelo nº do imóvel` : ""}, <strong>${porQL}</strong> pelo empreendimento + quadra/lote e <strong>${sem}</strong> sem unidade (de ${ims.length}). Cliente achado pela unidade: <strong>${comCli}</strong>.</div>`;
   },
 
   // Chamado depois de salvar a base do Excel: refaz o cruzamento sem consultar a SCOD de novo.
   recruzarSienge() {
     const IU = window.InscricaoUnidades;
     if (!IU || !this.state.imoveis.length) return;
-    this.state.imoveis.forEach((i) => { i.sienge = IU.cruzarScod(i.raw); });
+    const idxCli = this.indiceClientesUnidade();
+    this.state.imoveis.forEach((i) => { i.sienge = IU.cruzarScod(i.raw); this.classificar(i, idxCli); });
     this.render();
   },
 
@@ -610,7 +685,7 @@ const ScodApp = {
             <td class="ccom-num">${this.esc(this.money(i.emDia))}</td>
             <td class="ccom-num"><strong>${this.esc(this.money(i.total))}</strong></td>
             <td>${this.esc(this.dateBr(i.atualizado))}</td>
-            <td><span class="scod-tag scod-tag-${i.crm.key}">${this.esc(i.crm.label)}</span></td>
+            <td><span class="scod-tag scod-tag-${i.crm.key}">${this.esc(i.crm.label)}</span>${i.cliente ? `<div class="scod-muted" style="margin-top:2px"><a href="javascript:void(0)" onclick="event.stopPropagation();ScodApp.abrirCliente('${this.esc(i.cliente.customerId)}')">${this.esc(i.cliente.nome || "Cliente " + i.cliente.customerId)} (${this.esc(i.cliente.customerId)})</a></div>` : ""}</td>
             <td>${this.cndBtn(i)}</td>
           </tr>${open ? `<tr class="scod-detail"><td></td><td colspan="13">${this.debitosHtml(i.id)}</td></tr>` : ""}`;
         }).join("")}</tbody>
@@ -673,7 +748,12 @@ const ScodApp = {
     base.forEach((i) => { counts[i.sit] = (counts[i.sit] || 0) + 1; });
     const codes = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
     const chip = (code, label, n) => `<button type="button" class="scod-chip${this.state.sit === code ? " active" : ""}" onclick="ScodApp.setSit('${code}')">${this.esc(label)} <b>${n}</b></button>`;
-    return `<div class="scod-chips">${chip("", "Todas", base.length)}${codes.map((c) => chip(c, this.sitInfo(c).label, counts[c])).join("")}</div>`;
+    const cc = {};
+    base.forEach((i) => { const k = this.classeChave(i); cc[k] = (cc[k] || 0) + 1; });
+    const CL = [["codigo", "🔗 Código Sienge na SCOD"], ["unid", "👤 Cliente pela unidade"], ["diverge", "⚠️ Nome diverge"], ["estoque", "🏷️ Unidade sem cliente"], ["sem", "❓ Sem unidade"]];
+    const chipCl = ([k, rot]) => cc[k] ? `<button type="button" class="scod-chip${this.state.classe === k ? " active" : ""}" onclick="ScodApp.setClasse('${k}')">${rot} <b>${cc[k]}</b></button>` : "";
+    return `<div class="scod-chips">${chip("", "Todas", base.length)}${codes.map((c) => chip(c, this.sitInfo(c).label, counts[c])).join("")}</div>
+      <div class="scod-chips" style="margin-top:-4px"><span style="font-size:.72rem;font-weight:700;color:#64748b;text-transform:uppercase;align-self:center;margin-right:4px">Cliente</span>${CL.map(chipCl).join("")}</div>`;
   },
 
   renderBody() {
@@ -709,6 +789,8 @@ const ScodApp = {
         #scod-root .scod-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
         #scod-root .scod-tag-ok, #scod-root .scod-sit-ok { background: #dcfce7; color: #166534; }
         #scod-root .scod-tag-diverge { background: #ffedd5; color: #c2410c; }
+        #scod-root .scod-tag-unid { background: #dbeafe; color: #1d4ed8; }
+        #scod-root .scod-tag-estoque { background: #f1f5f9; color: #475569; }
         #scod-root .scod-tag-nao, #scod-root .scod-sit-debito { background: #fee2e2; color: #b91c1c; }
         #scod-root .scod-sit-erro { background: #fef3c7; color: #92400e; }
         #scod-root .scod-sit-vencer { background: #dbeafe; color: #1d4ed8; }
