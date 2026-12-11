@@ -60,6 +60,8 @@ const rotas = {
   "publicar": require("./_lib/publicar"),
   // Blocos interligados do pedido de envio: confere o login dentro da própria rota (e responde ao CORS das bolhas).
   "envio-blocos": require("./_lib/envio-blocos"),
+  // Resumo do pedido de envio por módulo e item do menu (IA): login do Integra; administrador ou quem pediu.
+  "resumo-envio": require("./_lib/resumo-envio"),
   // Book de resultados: PowerPoint → PDF pelo Microsoft 365 (confere o login dentro da própria rota).
   "book-pdf": require("./_lib/book-pdf"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
@@ -94,7 +96,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "financiamento-potencial"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "financiamento-potencial", "resumo-envio"
 ]);
 
 module.exports.config = {
