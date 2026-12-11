@@ -206,11 +206,16 @@ Pedido do Marcelo: a tela abre num painel executivo que responde sem rolar e sem
   - Cada tabela mostra 3 itens acima e 3 abaixo da referência. Só entram diferenças a partir de R$ 5 mil (`SEMAFORO_IMATERIAL`); a cor vem do `semaforo`, e o rodapé dá a soma de cada faixa.
   - Etiqueta **3m** = acima da referência nos 3 últimos meses fechados (só com "Realizado + forecast").
   - Valores em R$ mil, na Visão escolhida (Individual ou MLDU).
-- Clicar numa linha abre o Detalhamento na tabela certa com a busca preenchida (`irDetalhe`); o plano busca em Por produto e Por centro. "ver todas ›" abre a tabela.
+- **Janela de análise rápida** (11/12/2026, pedido do Marcelo): clicar na faixa "▲ Acima / ▼ Abaixo do orçado" ou numa linha **não sai do Resumo**. Abre a janela de níveis `MlDetalhe` no centro (`abrirRapida`):
+  - 1º nível (`nivelRapido`): **só os 3 itens que aparecem no Resumo naquela faixa** (decisão do Marcelo), com nome completo e "Do desvio". A troca Acima/Abaixo fica na própria janela e há um link "Ver no Detalhamento ›".
+  - Níveis seguintes (`nivelItemRapido`), todos os filhos ordenados pela diferença: empresa → centros da própria empresa → planos; produto/centro → planos; plano → centros. O plano × centro abre `nivelPlano` (meses → títulos → título), o mesmo da janela do plano (`abrirPlano`), só com "Realizado + forecast".
+  - A conta dos 3 itens é uma só (`desviosResumo`), para a tabela do Resumo e a janela sempre baterem.
+- "ver todas ›" abre o Detalhamento na tabela certa (`irDetalhe`; o plano busca em Por produto e Por centro).
+- Em telas a partir de 1800 px de largura, o nome no Resumo quebra em até 2 linhas em vez de cortar.
 - As 4 tabelas ficam numa linha (2×2 abaixo de 1200 px de largura). Abaixo de 1800 px, as colunas Real+FC e Orç saem do Resumo (ficam na dica da linha), para caber em 1366×768. Plano sem nome na folha: o nome vem de `planosDaTela`. Medido em 1920×1080: a tela termina em 953 px, sem rolar. Ajustes para o notebook, só no Resumo:
   - cartões mais baixos (referência e variação numa linha);
   - "Mais filtros" fechado vira um botão ao lado de Atualizar (`maisCompacto` em `htmlFiltrosArea`);
-  - empresas com nome curto (`curto`, sem SPE/LTDA/"Empreendimentos Imobiliários"…; o nome completo fica na dica da linha).
+  - empresas com nome curto (`curtoEmpresa`, sem SPE/LTDA/"Empreendimentos Imobiliários"…; o nome completo fica na dica da linha).
 
   Ideias da pesquisa que ficaram de fora: o gráfico ponte orçado → realizado (ocupa espaço).
 

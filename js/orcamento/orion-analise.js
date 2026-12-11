@@ -142,6 +142,18 @@ function criarOrionAnalise(cfg) {
       .oan-res-t tr.ft td { border-top:1px solid #e2e8f0; color:#64748b; text-align:left; font-size:0.72rem; white-space:normal; }
       .oan-res-3m { display:inline-block; margin-left:6px; padding:0 5px; border-radius:4px; background:#fee2e2; color:#991b1b; font-size:0.65rem; font-weight:700; flex-shrink:0; }
       .oan-res-pe { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; font-size:0.75rem; color:#64748b; }
+      /* faixa Acima/Abaixo = botão da janela de análise rápida (11/12/2026) */
+      .oan-res-fx { display:flex; width:100%; justify-content:space-between; align-items:center; border:0; background:none; color:inherit; font:inherit; padding:0; cursor:pointer; }
+      .oan-res-fx span { font-weight:600; opacity:0; transition:opacity .15s; }
+      .oan-res-t tr.fx:hover td { filter:brightness(0.97); } .oan-res-fx:hover span, .oan-res-fx:focus-visible span { opacity:1; }
+      /* tela grande: o nome quebra em até 2 linhas em vez de cortar (no notebook continua numa linha, para caber sem rolar) */
+      @media (min-width: 1800px) { .oan-res-n { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.25; } }
+      .oan-rap-av { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+      .oan-rap-seg { display:inline-flex; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; }
+      .oan-rap-bt { border:0; background:#fff; padding:4px 12px; font-size:0.78rem; font-weight:600; color:#475569; cursor:pointer; }
+      .oan-rap-bt + .oan-rap-bt { border-left:1px solid #cbd5e1; }
+      .oan-rap-bt.on.up { background:#fef2f2; color:#b91c1c; } .oan-rap-bt.on.dn { background:#f0fdf4; color:#15803d; }
+      .oan-rap-det { margin-left:auto; border:0; background:none; color:#1b8253; font-weight:600; font-size:0.78rem; cursor:pointer; padding:0; }
       /* barra em frase da tela por área (10/12/2026): campos de 40px alinhados, textos sem cortar */
       .oaf { border:1px solid #e2e8f0; border-radius:10px; background:#fff; padding:14px 16px; margin-bottom:12px; box-sizing:border-box; }
       .oaf-topo { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
@@ -802,6 +814,12 @@ function criarOrionAnalise(cfg) {
    * os títulos do mês e o título com parcelas e anexos (pedido do Marcelo, 10/12/2026). */
   abrirPlano(id, nomePlano) {
     if (!window.MlDetalhe || !window.MlTituloPagar || !this.dados) return;
+    MlDetalhe.abrir(this.nivelPlano(id, nomePlano), { centro: true });
+  },
+
+  /** 1º nível dos títulos de um plano × centro (meses → títulos → título), para a janela do plano (abrirPlano) e para a
+   * janela de análise rápida do Resumo (MlDetalhe.descer). id = "E|centro|grupo|plano". */
+  nivelPlano(id, nomePlano) {
     const p = String(id).split("|"), cc = p[1], plano = p[3];
     const nomeCc = this.nomeCc(cc) || "";
     const R = this.R(), esc = (x) => this.esc(x);
@@ -833,17 +851,17 @@ function criarOrionAnalise(cfg) {
         };
       }
     });
-    MlDetalhe.abrir({
+    return {
       titulo: `${plano} ${nomePlano || nomePl(plano)}`.trim(),
       carregar: async () => {
+        const pilha = MlDetalhe.pilha, n = pilha[pilha.length - 1]; // este nível (pode estar dentro da janela rápida)
         const l = await titulos();
         const porMes = {};
         l.forEach((t) => { const k = t.mes; (porMes[k] = porMes[k] || { n: 0, v: 0 }); porMes[k].n++; porMes[k].v += t.valor; });
         const meses = Object.keys(porMes).map(Number).sort((a, b) => a - b);
         if (meses.length === 1) {
-          // um mês só: vai direto para os títulos
-          const n = MlDetalhe.pilha[0];
-          setTimeout(() => { if (MlDetalhe.pilha[0] === n && MlDetalhe.pilha.length === 1) MlDetalhe.descer(nivelTitulos(meses[0], `${mm[meses[0] - 1]}/${ano}`)); }, 0);
+          // um mês só: vai direto para os títulos (se o usuário ainda estiver neste nível)
+          setTimeout(() => { const pl = MlDetalhe.pilha; if (pl[pl.length - 1] === n) MlDetalhe.descer(nivelTitulos(meses[0], `${mm[meses[0] - 1]}/${ano}`)); }, 0);
         }
         const tot = l.reduce((s, t) => s + t.valor, 0);
         return {
@@ -855,8 +873,7 @@ function criarOrionAnalise(cfg) {
           excel: `Meses ${plano} ${cc}`
         };
       }
-    }, { centro: true });
-    void R;
+    };
   },
 
   /** Produto = centro de custo do tipo Loteamento (Aberto ou Fechado) ou Incorporação no cadastro de Centros de Custo. */
@@ -1112,7 +1129,9 @@ function criarOrionAnalise(cfg) {
    * (YTD, YTG ou FY) por empresa, produto, centro de custo e plano financeiro. Só entra diferença a partir de R$ 5 mil
    * (o "imaterial" do semáforo); 3 acima e 3 abaixo da referência. "3m" = acima da referência nos 3 últimos meses
    * fechados seguidos. Os números são os mesmos do Detalhamento (mesmo montar(), mesma Visão e mesmos filtros). */
-  htmlResumo(a) {
+  /** Desvios do Resumo: os 3 itens acima e os 3 abaixo da referência em cada dimensão, no período e na Visão escolhidos.
+   * A tabela do Resumo e a janela de análise rápida usam esta mesma conta (são sempre os mesmos 3 itens). */
+  desviosResumo(a) {
     const d = this.dados, C = this.C();
     const mld = this.visao === "consolidada";
     const kN = mld ? "n_mldu" : "n", kR = mld ? "ref_mldu" : "ref";
@@ -1138,57 +1157,194 @@ function criarOrionAnalise(cfg) {
     const juntaPlano = (x) => {
       if (x.tipo !== "plano") return (x.filhos || []).forEach(juntaPlano);
       const k = String(x.codigo);
-      if (!planos.has(k)) planos.set(k, { codigo: k, nome: nomePl(k, x.nome), per: { ytd: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, ytg: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, fy: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 } }, n: new Array(12).fill(0), ref: new Array(12).fill(0), n_mldu: new Array(12).fill(0), ref_mldu: new Array(12).fill(0) });
+      if (!planos.has(k)) planos.set(k, { tipo: "plano_total", codigo: k, nome: nomePl(k, x.nome), folhas: [], per: { ytd: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, ytg: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, fy: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 } }, n: new Array(12).fill(0), ref: new Array(12).fill(0), n_mldu: new Array(12).fill(0), ref_mldu: new Array(12).fill(0) });
       const p = planos.get(k);
+      p.folhas.push(x); // folha "E|centro|grupo|plano": a janela rápida desce por ela até os títulos
       ["ytd", "ytg", "fy"].forEach((q) => ["n", "ref", "n_mldu", "ref_mldu"].forEach((s) => { p.per[q][s] += x.per[q][s] || 0; }));
       ["n", "ref", "n_mldu", "ref_mldu"].forEach((s) => (x[s] || []).forEach((v, i) => { p[s][i] += v || 0; }));
     };
     (a.produtos || []).concat(a.centros || []).forEach(juntaPlano);
-    const fm = (v) => { const r = Math.abs(C.reais(v || 0)) / 1000; return r < 0.5 ? "–" : Math.round(r).toLocaleString("pt-BR"); };
     const conv = (x) => {
       const n = x.per[per][kN] || 0, ref = x.per[per][kR] || 0;
       const m3 = com3m && [c - 3, c - 2, c - 1].every((i) => (x[kN][i] || 0) - (x[kR][i] || 0) > 0);
-      return { nome: x.nome, codigo: x.codigo, n, ref, v: n - ref, m3 };
+      return { nome: x.tipo === "plano" ? nomePl(String(x.codigo), x.nome) : x.nome, codigo: x.codigo, n, ref, v: n - ref, m3, no: x };
     };
-    // nome curto da empresa (só no Resumo; o nome completo fica na dica da linha e no Detalhamento):
-    // sem "SPE", "LTDA", "S/A", "EMPREENDIMENTO(S) IMOBILIÁRIO(S)", "INCORPORADORA E CONSTRUTORA", "& PARTICIPAÇÕES"
-    const curto = (n) => {
-      const c = String(n || "")
-        .replace(/\s*&\s*PARTICIPA[CÇ][OÕ]ES\b/gi, "")
-        .replace(/\b(EMPREENDIMENTOS?|EMPREENDEDORA)\s+IMOBILI[AÁ]RI[OA]S?\b/gi, "")
-        .replace(/\bINCORPORADORA\s+E\s+CONSTRUTORA\b/gi, "")
-        .replace(/(^|\s)(SPE|LTDA\.?|S\.?\/?A\.?|EIRELI)(?=\s|$)/gi, " ")
-        .replace(/\s+(EMPREENDIMENTOS?|EMPREENDEDORA)\s*$/i, "")
-        .replace(/[\s-]+$/, "").replace(/\s{2,}/g, " ").trim();
-      return c || String(n || "");
+    const dim = (titulo, qual, itens) => {
+      const lista = itens.map(conv);
+      return { titulo, qual, acima: lista.filter((x) => x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, 3), abaixo: lista.filter((x) => x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, 3) };
     };
-    const linha = (qual, x) => {
+    const t = a.total.per[per];
+    return { a, per, rotP, refNome, colN, colR, com3m, mesesTxt, mld, conv, totalV: (t[kN] || 0) - (t[kR] || 0),
+      dims: { empresa: dim("Empresas", "empresa", a.empresas || []), produto: dim("Produtos", "produto", a.produtos || []), centro: dim("Centros de custo", "centro", a.centros || []), plano: dim("Plano financeiro", "plano", [...planos.values()]) } };
+  },
+  /** R$ mil sem sinal, "–" abaixo de R$ 500 (tabelas do Resumo e janela rápida). */
+  fmMil(v) { const r = Math.abs(this.C().reais(v || 0)) / 1000; return r < 0.5 ? "–" : Math.round(r).toLocaleString("pt-BR"); },
+  pctVar(x) { return x.ref ? `${x.v > 0 ? "+" : "−"}${Math.round(Math.abs(x.v / x.ref) * 100).toLocaleString("pt-BR")}%` : "novo"; },
+  /** Nome curto da empresa (só no Resumo; o nome completo fica na dica da linha, na janela rápida e no Detalhamento):
+   * sem "SPE", "LTDA", "S/A", "EMPREENDIMENTO(S) IMOBILIÁRIO(S)", "INCORPORADORA E CONSTRUTORA", "& PARTICIPAÇÕES". */
+  curtoEmpresa(n) {
+    const c = String(n || "")
+      .replace(/\s*&\s*PARTICIPA[CÇ][OÕ]ES\b/gi, "")
+      .replace(/\b(EMPREENDIMENTOS?|EMPREENDEDORA)\s+IMOBILI[AÁ]RI[OA]S?\b/gi, "")
+      .replace(/\bINCORPORADORA\s+E\s+CONSTRUTORA\b/gi, "")
+      .replace(/(^|\s)(SPE|LTDA\.?|S\.?\/?A\.?|EIRELI)(?=\s|$)/gi, " ")
+      .replace(/\s+(EMPREENDIMENTOS?|EMPREENDEDORA)\s*$/i, "")
+      .replace(/[\s-]+$/, "").replace(/\s{2,}/g, " ").trim();
+    return c || String(n || "");
+  },
+
+  htmlResumo(a) {
+    const D = this.desviosResumo(a), C = this.C(), d = this.dados;
+    const { per, rotP, refNome, colN, colR, com3m, mesesTxt, mld } = D;
+    const fm = (v) => this.fmMil(v);
+    // clique na linha ou na faixa: janela de análise rápida sobre o Resumo (pedido do Marcelo, 11/12/2026)
+    const linha = (qual, lado, x, i) => {
       const s = C.semaforo(x.n, x.ref, d.tipo);
-      const pct = x.ref ? `${x.v > 0 ? "+" : "−"}${Math.round(Math.abs(x.v / x.ref) * 100).toLocaleString("pt-BR")}%` : "novo";
-      const termo = qual === "empresa" ? null : `${x.codigo} ${x.nome}`;
       const tit = (qual === "empresa" ? "" : x.codigo + " - ") + x.nome;
       const tag = x.m3 && x.v > 0 ? `<span class="oan-res-3m" title="Acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)}">3m</span>` : "";
-      return `<tr class="r" onclick="${NOME}.irDetalhe('${qual}', ${this.esc(JSON.stringify(termo))})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colR} ${fm(x.ref)} (R$ mil) · clique para abrir no Detalhamento`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? curto(x.nome) : x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td><td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${pct}</td></tr>`;
+      return `<tr class="r" onclick="${NOME}.abrirRapida('${qual}', '${lado}', ${i})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colR} ${fm(x.ref)} (R$ mil) · clique para a análise rápida`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? this.curtoEmpresa(x.nome) : x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td><td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${this.pctVar(x)}</td></tr>`;
     };
-    const tabela = (titulo, qual, itens) => {
-      const lista = itens.map(conv);
-      const acima = lista.filter((x) => x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, 3);
-      const abaixo = lista.filter((x) => x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, 3);
+    const faixa = (qual, lado, n) => {
+      const rot = `${lado === "acima" ? "▲ Acima" : "▼ Abaixo"} do ${this.esc(refNome)}`;
+      return `<tr class="fx ${lado === "acima" ? "up" : "dn"}"><td colspan="5">${n ? `<button type="button" class="oan-res-fx" onclick="${NOME}.abrirRapida('${qual}', '${lado}')" title="Abrir a análise rápida">${rot}<span>análise rápida ›</span></button>` : rot}</td></tr>`;
+    };
+    const tabela = (dm) => {
+      const { qual, titulo, acima, abaixo } = dm;
       const vazio = `<tr class="vz"><td colspan="5">Nenhuma diferença relevante</td></tr>`;
       const soma = (l) => l.reduce((t, x) => t + x.v, 0);
       const rod = [acima.length ? `os ${acima.length} de cima somam <span class="oan-c-vermelho">+${fm(soma(acima))}</span>` : "", abaixo.length ? `os ${abaixo.length} de baixo <span class="oan-c-verde">−${fm(soma(abaixo))}</span>` : ""].filter(Boolean).join(" · ");
       return `<div class="oan-res-t"><div class="oan-res-cap"><b>${titulo}</b><button type="button" onclick="${NOME}.irDetalhe('${qual}', null)">ver todas ›</button></div>
         <table><colgroup><col><col class="cn"><col class="cr"><col class="cv"><col class="cp"></colgroup>
         <thead><tr><th></th><th>${this.esc(colN)}</th><th>${this.esc(colR)}</th><th>Var</th><th>%</th></tr></thead>
-        <tbody><tr class="fx up"><td colspan="5">▲ Acima do ${this.esc(refNome)}</td></tr>${acima.map((x) => linha(qual, x)).join("") || vazio}
-        <tr class="fx dn"><td colspan="5">▼ Abaixo do ${this.esc(refNome)}</td></tr>${abaixo.map((x) => linha(qual, x)).join("") || vazio}
+        <tbody>${faixa(qual, "acima", acima.length)}${acima.map((x, i) => linha(qual, "acima", x, i)).join("") || vazio}
+        ${faixa(qual, "abaixo", abaixo.length)}${abaixo.map((x, i) => linha(qual, "abaixo", x, i)).join("") || vazio}
         ${rod ? `<tr class="ft"><td colspan="5">${rod.charAt(0).toUpperCase() + rod.slice(1)}</td></tr>` : ""}</tbody></table></div>`;
     };
     const seg = ["ytd", "ytg", "fy"].map((p) => `<button type="button" class="${per === p ? "on" : ""}" onclick="${NOME}.setResPer('${p}')">${rotP[p]}</button>`).join("");
+    const T = D.dims;
     return `<div class="oan-res-h"><b>Maiores desvios</b><span class="oan-res-s">em</span><span class="oan-seg">${seg}</span>
         <span class="oan-res-s" style="margin-left:auto">R$ mil · só diferenças a partir de R$ 5 mil${mld ? " · visão consolidada (MLDU)" : ""}</span></div>
-      <div class="oan-res-g">${tabela("Empresas", "empresa", a.empresas || [])}${tabela("Produtos", "produto", a.produtos || [])}${tabela("Centros de custo", "centro", a.centros || [])}${tabela("Plano financeiro", "plano", [...planos.values()])}</div>
-      <div class="oan-res-pe"><span>${com3m ? `<span class="oan-res-3m" style="margin:0 4px 0 0">3m</span>acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)} · ` : ""}clique numa linha para abrir o Detalhamento nela</span><button type="button" onclick="${NOME}.setAba('detalhe')">Abrir o detalhamento ›</button></div>`;
+      <div class="oan-res-g">${tabela(T.empresa)}${tabela(T.produto)}${tabela(T.centro)}${tabela(T.plano)}</div>
+      <div class="oan-res-pe"><span>${com3m ? `<span class="oan-res-3m" style="margin:0 4px 0 0">3m</span>acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)} · ` : ""}clique numa faixa ou numa linha para a análise rápida</span><button type="button" onclick="${NOME}.setAba('detalhe')">Abrir o detalhamento ›</button></div>`;
+  },
+
+  /** Janela de análise rápida (11/12/2026, pedido do Marcelo): abre sobre o Resumo, sem ir ao Detalhamento. 1º nível = só os
+   * 3 itens que aparecem no Resumo naquela faixa (decisão do Marcelo); depois desce por todos os filhos até o título:
+   * empresa → centros/produtos → planos → meses → títulos → título; produto/centro → planos → …; plano → centros → ….
+   * idx (opcional) = já abre no item clicado. Usa a janela de níveis MlDetalhe (trilha, Voltar, Excel). */
+  abrirRapida(qual, lado, idx) {
+    if (!window.MlDetalhe || !this.dados) return;
+    const D = this.desviosResumo(this.montar());
+    const dm = D.dims[qual];
+    if (!dm) return;
+    const l = dm[lado === "abaixo" ? "abaixo" : "acima"];
+    MlDetalhe.abrir(this.nivelRapido(D, qual, lado === "abaixo" ? "abaixo" : "acima"), { centro: true });
+    const x = idx != null ? l[idx] : null;
+    if (x) MlDetalhe.descer(this.nivelItemRapido(D, qual, x, lado));
+  },
+  /** Linhas da janela rápida: nome · referência · Var · % (e "Do desvio" no 1º nível), com a cor do semáforo. */
+  celsRapida(D, x, nome, soma) {
+    const s = this.C().semaforo(x.n, x.ref, this.dados.tipo), fm = (v) => this.fmMil(v);
+    const cels = [nome, fm(x.n), fm(x.ref), `<span class="oan-c-${s.cor}" style="font-weight:700">${x.v > 0 ? "▲" : x.v < 0 ? "▼" : ""} ${fm(x.v)}</span>`, `<span class="oan-c-${s.cor}" style="font-weight:700">${this.pctVar(x)}</span>`];
+    if (soma != null) cels.push(soma ? Math.round((x.v / soma) * 100) + "%" : "–");
+    return cels;
+  },
+  colunasRapida(D, nomeCol, comDesvio) {
+    const c = [{ rot: nomeCol }, { rot: D.colN, cls: "is-right", larg: "110px" }, { rot: D.colR, cls: "is-right", larg: "110px" }, { rot: "Var", cls: "is-right", larg: "110px" }, { rot: "%", cls: "is-right", larg: "80px" }];
+    if (comDesvio) c.push({ rot: "Do desvio", cls: "is-right", larg: "90px" });
+    return c;
+  },
+  rotPeriodoRapida(D) {
+    const c = this.dados.corte, ms = this.mesesSel();
+    const de = D.per === "ytd" ? (ms ? this.rotMeses(ms.filter((m) => m <= c)) : c ? `jan a ${this.MESES[c - 1].toLowerCase()}` : "—")
+      : D.per === "ytg" ? (ms ? this.rotMeses(ms.filter((m) => m > c)) : c < 12 ? `${this.MESES[c].toLowerCase()} a dez` : "—")
+      : (ms ? this.rotMeses(ms, "nenhum mês") : "ano inteiro");
+    const dep = this.dept && this.dept !== "TODOS" ? (((this.cadDep && this.cadDep.departamentos) || []).find((x) => String(x.id) === String(this.dept)) || {}).nome || "" : "Todos os departamentos";
+    return `${D.rotP[D.per]} ${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""}${D.mld ? " · consolidada (MLDU)" : ""} · R$ mil`;
+  },
+  nivelRapido(D, qual, lado) {
+    const dm = D.dims[qual], l = dm[lado];
+    const nomeD = { empresa: "Empresas", produto: "Produtos", centro: "Centros de custo", plano: "Planos financeiros" }[qual];
+    const nomeCol = { empresa: "Empresa", produto: "Produto", centro: "Centro de custo", plano: "Plano financeiro" }[qual];
+    const tit = `${nomeD} ${lado} do ${D.refNome}`;
+    const soma = l.reduce((t, x) => t + x.v, 0), fm = (v) => this.fmMil(v);
+    const btn = (k, t) => `<button type="button" class="oan-rap-bt ${k === lado ? "on " + (k === "acima" ? "up" : "dn") : ""}" onclick="${NOME}.abrirRapida('${qual}', '${k}')">${t}</button>`;
+    const aviso = `<span class="oan-rap-av"><span class="oan-rap-seg">${btn("acima", "▲ Acima")}${btn("abaixo", "▼ Abaixo")}</span><span>${this.esc(this.rotPeriodoRapida(D))} · os mesmos do Resumo; clique para descer até o título</span><button type="button" class="oan-rap-det" onclick="MlDetalhe.fechar(); ${NOME}.irDetalhe('${qual}', null)">Ver no Detalhamento ›</button></span>`;
+    return {
+      titulo: tit,
+      conteudo: {
+        resumo: [
+          { rot: l.length > 1 ? `Soma dos ${l.length}` : "Diferença", val: `<span class="oan-c-${lado === "acima" ? "vermelho" : "verde"}">${lado === "acima" ? "▲" : "▼"} R$ ${fm(soma)} mil</span>` },
+          { rot: "Variação total do período", val: `${D.totalV > 0 ? "▲" : D.totalV < 0 ? "▼" : ""} R$ ${fm(D.totalV)} mil` }
+        ],
+        aviso,
+        colunas: this.colunasRapida(D, nomeCol, true),
+        linhas: l.map((x) => ({
+          cels: this.celsRapida(D, x, `${this.esc((qual === "empresa" ? "" : x.codigo + " - ") + x.nome)}${x.m3 && x.v > 0 ? ` <span class="oan-res-3m" title="Acima do ${this.esc(D.refNome)} em ${this.esc(D.mesesTxt)}">3m</span>` : ""}`, soma),
+          abrir: () => MlDetalhe.descer(this.nivelItemRapido(D, qual, x, lado))
+        })),
+        vazio: `Nenhum item ${lado} do ${D.refNome} (diferença a partir de R$ 5 mil).`,
+        excel: tit
+      }
+    };
+  },
+  /** Nível de um item da janela rápida (todos os filhos, do maior desvio para o menor, no mesmo período e Visão):
+   * empresa → centros de custo/produtos da empresa → planos; produto/centro → planos; plano → centros/produtos.
+   * O plano × centro abre nivelPlano (meses → títulos → título), só em "Realizado + forecast". */
+  nivelItemRapido(D, qual, x, lado) {
+    const real = this.dados.modo === "real_fc" && !!window.MlTituloPagar;
+    const S = ["n", "ref", "n_mldu", "ref_mldu"];
+    // soma nós (folhas "plano" ou centros) pela chave: per e meses somados, folhas guardadas para descer
+    const somar = (nos, chave, base) => {
+      const m = new Map();
+      nos.forEach((no) => {
+        const k = chave(no);
+        if (!m.has(k)) m.set(k, Object.assign({ folhas: [], per: { ytd: {}, ytg: {}, fy: {} } }, base(no), ...S.map((s) => ({ [s]: new Array(12).fill(0) }))));
+        const t = m.get(k);
+        t.folhas.push(no);
+        ["ytd", "ytg", "fy"].forEach((q) => S.forEach((s) => { t.per[q][s] = (t.per[q][s] || 0) + ((no.per[q] || {})[s] || 0); }));
+        S.forEach((s) => (no[s] || []).forEach((v, i) => { t[s][i] += v || 0; }));
+      });
+      return [...m.values()];
+    };
+    const folhasDe = (no) => { const out = []; const anda = (y) => { if (y.tipo === "plano") out.push(y); else (y.filhos || []).forEach(anda); }; anda(no); return out; };
+    const ord = (l) => l.filter((y) => y.n || y.ref).sort((p, q) => (lado === "abaixo" ? p.v - q.v : q.v - p.v));
+    const ccDe = (f) => { const p = String(f.id).split("|"); return p.length >= 4 ? p[p.length - 3] : ""; }; // ".|cc|grupo|plano"
+    const planoDe = (f) => { const p = String(f.id).split("|"); return p[p.length - 1]; };
+    const abrirPl = (cc, plano, nome) => (real && cc && plano ? () => MlDetalhe.descer(this.nivelPlano(`E|${cc}||${plano}`, nome)) : null);
+    let nomeCol, filhos, abrir;
+    const no = x.no;
+    if (qual === "empresa") {
+      // centros de custo da própria empresa (empresa › grupo › centro), somados quando o centro está em mais de um grupo
+      const ccs = []; const anda = (y) => { if (y.tipo === "centro") ccs.push(y); else (y.filhos || []).forEach(anda); }; anda(no);
+      nomeCol = "Centro de custo / produto";
+      filhos = ord(somar(ccs, (y) => String(y.codigo), (y) => ({ tipo: "centro_emp", codigo: String(y.codigo), nome: y.nome || this.nomeCc(y.codigo) || y.codigo })).map(D.conv));
+      abrir = (y) => () => MlDetalhe.descer(this.nivelItemRapido(D, "centro_emp", y, lado));
+    } else if (qual === "plano") {
+      nomeCol = "Centro de custo / produto";
+      filhos = ord(somar(no.folhas || [], ccDe, (f) => ({ tipo: "cc_plano", codigo: ccDe(f), nome: this.nomeCc(ccDe(f)) || ccDe(f) })).map(D.conv));
+      abrir = (y) => abrirPl(y.codigo, String(x.codigo), x.nome);
+    } else {
+      // produto, centro de custo ou centro dentro da empresa: os planos dele
+      nomeCol = "Plano financeiro";
+      const fs = qual === "centro_emp" ? [].concat(...(no.folhas || []).map(folhasDe)) : folhasDe(no);
+      filhos = ord(somar(fs, planoDe, (f) => ({ tipo: "plano", codigo: planoDe(f), nome: f.nome })).map(D.conv));
+      abrir = (y) => abrirPl(String(x.codigo), String(y.codigo), y.nome);
+    }
+    const titulo = qual === "empresa" ? x.nome : `${x.codigo} - ${x.nome}`;
+    const fim = qual === "empresa" ? " · clique num centro para ver os planos" : real ? ` · clique num ${qual === "plano" ? "centro" : "plano"} para ver os meses e os títulos pagos` : " · os títulos só aparecem com \"Realizado + forecast\"";
+    const varTxt = this.celsRapida(D, x, "")[3];
+    return {
+      titulo: qual === "empresa" ? this.curtoEmpresa(x.nome) : titulo,
+      conteudo: {
+        resumo: [{ rot: D.colN, val: `R$ ${this.fmMil(x.n)} mil` }, { rot: D.colR, val: `R$ ${this.fmMil(x.ref)} mil` }, { rot: "Diferença", val: `${varTxt} <small style="font-size:.8rem">mil · ${this.pctVar(x)}</small>` }],
+        aviso: `${this.esc(titulo)} · ${this.esc(this.rotPeriodoRapida(D))}${fim}`,
+        colunas: this.colunasRapida(D, nomeCol, false),
+        linhas: filhos.map((y) => ({ cels: this.celsRapida(D, y, this.esc(`${y.codigo} - ${y.nome}`)), abrir: abrir(y) })),
+        vazio: "Nada para mostrar neste período.",
+        excel: titulo
+      }
+    };
   },
 
   /** Produto + centro de custo = total de cada empresa (ano inteiro), para o usuário ver que nada ficou de fora. */
