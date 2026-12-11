@@ -2537,33 +2537,103 @@ const ProcessoContraApp = {
     wrap.className = "pc-imp-fundo";
     wrap.innerHTML = `<div class="pc-imp-box" role="dialog" aria-label="Importar processos">
       <div class="pc-imp-head"><h3>Importar processos</h3><button type="button" class="tvig-ico" data-pc-imp-fechar title="Fechar"><i data-lucide="x"></i></button></div>
-      <p class="cj-nota">Copie as linhas da planilha (Título, Autor, Motivo, Número do processo, Valor da causa) e cole abaixo. Cada processo entra na etapa 1 do fluxo do motivo, sem PDF, marcado como <b>importado</b>.</p>
-      <textarea id="pc-imp-txt" class="form-control" rows="7" placeholder="10277	ALINE …	Processos contra - outros	1007492-46.2024.8.26.0079	R$ 37.835,48"></textarea>
-      <div class="pc-imp-acoes"><button type="button" class="btn btn-outline" id="pc-imp-ver">Conferir</button><button type="button" class="btn btn-primary" id="pc-imp-gravar" disabled>Gravar</button></div>
+      <p class="cj-nota">Suba a planilha inteira (Excel ou CSV) ou cole as linhas abaixo. As colunas são reconhecidas pelo cabeçalho, em qualquer ordem: <b>Título</b>, <b>Autor</b>, <b>Motivo</b>, <b>Processo</b> e <b>Valor da causa</b> (as outras são ignoradas). Sem cabeçalho, vale essa ordem. Cada processo entra na etapa 1 do fluxo do motivo, sem PDF, marcado como <b>importado</b>.</p>
+      <div class="pc-imp-arq"><label class="btn btn-outline" for="pc-imp-arq"><i data-lucide="upload" style="width:15px;height:15px;"></i> Escolher planilha</label><input type="file" id="pc-imp-arq" accept=".xlsx,.xls,.csv" hidden><span id="pc-imp-arq-nome" class="cj-nota"></span><select id="pc-imp-aba" class="form-control" hidden></select></div>
+      <textarea id="pc-imp-txt" class="form-control" rows="9" placeholder="Ou cole aqui as linhas copiadas da planilha (com o cabeçalho, se tiver).&#10;Ex.: 10277	ALINE …	Processos contra - outros	1007492-46.2024.8.26.0079	R$ 37.835,48"></textarea>
+      <div class="pc-imp-acoes"><label class="pc-imp-so"><input type="checkbox" id="pc-imp-so"> Mostrar só erros e avisos</label><button type="button" class="btn btn-outline" id="pc-imp-ver">Conferir</button><button type="button" class="btn btn-primary" id="pc-imp-gravar" disabled>Gravar</button></div>
       <div id="pc-imp-prev"></div>
     </div>`;
     document.body.appendChild(wrap);
     const fechar = () => wrap.remove();
     wrap.querySelector("[data-pc-imp-fechar]").onclick = fechar;
     wrap.addEventListener("click", (e) => { if (e.target === wrap) fechar(); });
-    wrap.querySelector("#pc-imp-ver").onclick = () => this.importarConferir();
+    wrap.querySelector("#pc-imp-ver").onclick = () => { this._impMatriz = null; this.importarConferir(); };
+    wrap.querySelector("#pc-imp-txt").addEventListener("input", () => { this._impMatriz = null; });
+    wrap.querySelector("#pc-imp-arq").onchange = (e) => this.importarArquivo(e.target.files && e.target.files[0]);
+    wrap.querySelector("#pc-imp-so").onchange = () => this.importarDesenhar();
     wrap.querySelector("#pc-imp-gravar").onclick = () => this.importarGravar();
     if (window.lucide && lucide.createIcons) lucide.createIcons();
   },
 
-  importarLer(txt) {
-    const linhas = [];
-    String(txt || "").split(/\r?\n/).forEach((l) => {
-      const c = l.split("\t").map((x) => x.trim());
-      if (c.length < 4) return;
-      const titulo = String(c[0] || "").replace(/\D/g, "");
-      const proc = String(c[3] || "").replace(/\D/g, "");
-      if (!titulo || proc.length !== 20) return; // cabeçalho ou linha incompleta
-      const vtxt = String(c[4] || "").trim();
-      const v = this.lerValor(vtxt.replace(/R\$\s*/i, ""));
-      linhas.push({ titulo, autor: c[1] || "", motivoTxt: c[2] || "", processo: this.formatarProcesso(proc), valor: v != null && v > 0 ? v : null, valorTxt: vtxt });
+  // 11/12/2026: planilha inteira (arquivo) ou colada; colunas pelo cabeçalho, em qualquer ordem.
+  async importarArquivo(f) {
+    if (!f) return;
+    const nome = document.getElementById("pc-imp-arq-nome"), sel = document.getElementById("pc-imp-aba");
+    if (!window.XLSX) { alert("O leitor de planilhas não carregou. Atualize a página e tente de novo."); return; }
+    try {
+      nome.textContent = "Lendo " + f.name + "…";
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+      const aba = (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" });
+      this._impWb = { wb, aba };
+      sel.hidden = wb.SheetNames.length < 2;
+      sel.innerHTML = wb.SheetNames.map((n) => `<option>${this.esc(n)}</option>`).join("");
+      sel.onchange = () => { this._impMatriz = aba(sel.value); this.importarConferir(); };
+      this._impMatriz = aba(wb.SheetNames[0]);
+      nome.textContent = f.name + " · " + Math.max(0, this._impMatriz.length - 1) + " linha(s)";
+      document.getElementById("pc-imp-txt").value = "";
+      this.importarConferir();
+    } catch (e) { nome.textContent = ""; alert("Não consegui ler a planilha: " + ((e && e.message) || e)); }
+  },
+
+  importarMatrizTexto(txt) {
+    const L = String(txt || "").split(/\r?\n/).filter((l) => l.trim());
+    const sep = L.some((l) => l.indexOf("\t") >= 0) ? "\t" : (L.some((l) => l.indexOf(";") >= 0) ? ";" : "\t");
+    return L.map((l) => l.split(sep).map((x) => x.trim().replace(/^"(.*)"$/, "$1")));
+  },
+
+  importarColunas(cab) {
+    const f = (x) => this.fold(x).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    const regras = {
+      titulo: (h) => /titulo/.test(h),
+      processo: (h) => /processo/.test(h) && !/data|vara|status/.test(h),
+      valor: (h) => /^valor/.test(h),
+      motivo: (h) => /^(motivo|assunto|tipo)/.test(h),
+      autor: (h) => /^(autor|cliente|nome|parte)/.test(h)
+    };
+    const col = {};
+    cab.forEach((c, i) => {
+      const h = f(c);
+      if (!h) return;
+      for (const k of ["titulo", "processo", "valor", "motivo", "autor"]) if (col[k] == null && regras[k](h)) { col[k] = i; break; }
     });
+    return col.titulo != null && col.processo != null ? col : null;
+  },
+
+  importarValor(v) {
+    if (typeof v === "number") return Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
+    let t = String(v || "").replace(/R\$\s*/i, "").trim();
+    if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    return this.lerValor(t);
+  },
+
+  importarLer(entrada) {
+    const M = Array.isArray(entrada) ? entrada : this.importarMatrizTexto(entrada);
+    let col = null, ini = 0;
+    for (let r = 0; r < Math.min(10, M.length); r++) { const c = this.importarColunas(M[r] || []); if (c) { col = c; ini = r + 1; break; } }
+    if (!col) col = { titulo: 0, autor: 1, motivo: 2, processo: 3, valor: 4 };
+    const pega = (row, k) => col[k] == null ? "" : row[col[k]];
+    const linhas = [];
+    for (let r = ini; r < M.length; r++) {
+      const row = M[r] || [];
+      const titulo = String(pega(row, "titulo") == null ? "" : pega(row, "titulo")).replace(/\.0+$/, "").replace(/\D/g, "");
+      const proc = String(pega(row, "processo") || "").replace(/\D/g, "");
+      if (!titulo || proc.length !== 20) continue; // cabeçalho, vazia, total ou incompleta
+      const vbruto = pega(row, "valor");
+      const v = this.importarValor(vbruto);
+      const vtxt = typeof vbruto === "number" ? vbruto.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : String(vbruto || "").trim();
+      linhas.push({ linha: r + 1, titulo, autor: String(pega(row, "autor") || "").trim(), motivoTxt: String(pega(row, "motivo") || "").trim(), processo: this.formatarProcesso(proc), valor: v != null && v > 0 ? v : null, valorTxt: vtxt });
+    }
     return linhas;
+  },
+
+  async importarGet(caminho) {
+    for (let t = 0; ; t++) {
+      try { return await window.relSiengeGet(caminho); } catch (e) {
+        const lim = (e && e.status === 429) || /429|rate limit/i.test(String((e && e.message) || e));
+        if (!lim || t >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 1500 * (t + 1)));
+      }
+    }
   },
 
   importarFluxo(txt) {
@@ -2574,13 +2644,13 @@ const ProcessoContraApp = {
 
   async importarConferir() {
     const box = document.getElementById("pc-imp-prev"), btn = document.getElementById("pc-imp-gravar"), ver = document.getElementById("pc-imp-ver");
-    const linhas = this.importarLer((document.getElementById("pc-imp-txt") || {}).value);
-    if (!linhas.length) { box.innerHTML = `<p class="cj-nota">Nenhuma linha reconhecida. Cole as colunas Título, Autor, Motivo, Número do processo e Valor da causa.</p>`; return; }
+    const linhas = this.importarLer(this._impMatriz || (document.getElementById("pc-imp-txt") || {}).value);
+    if (!linhas.length) { box.innerHTML = `<p class="cj-nota">Nenhuma linha reconhecida. Suba a planilha ou cole as linhas com as colunas Título, Autor, Motivo, Processo e Valor da causa (o título e o número do processo com 20 dígitos são obrigatórios).</p>`; return; }
     if (!this.motivos || !this.motivos.length) { try { await this.carregarMotivosFluxos(); } catch (e) {} }
     ver.disabled = true; btn.disabled = true;
     box.innerHTML = `<p class="cj-nota">Conferindo ${linhas.length} linha(s) no Sienge…</p>`;
     const existentes = new Set((this.itens || []).map((it) => String(it.processo || "").replace(/\D/g, "")));
-    const get = window.relSiengeGet, api = window.SiengeApiService;
+    const get = (c) => this.importarGet(c), api = window.SiengeApiService;
     const vistos = new Set();
     let i = 0;
     const um = async (l) => {
@@ -2608,16 +2678,26 @@ const ProcessoContraApp = {
         if (l.valor == null) l.aviso = (l.aviso ? l.aviso + " " : "") + "Sem valor da causa (" + (l.valorTxt || "vazio") + ").";
       } catch (e) { l.status = "erro"; l.aviso = (e && e.message) || String(e); }
     };
-    const trab = async () => { while (i < linhas.length) await um(linhas[i++]); };
+    let feitas = 0;
+    const trab = async () => { while (i < linhas.length) { await um(linhas[i++]); feitas++; if (feitas % 5 === 0) box.innerHTML = `<p class="cj-nota">Conferindo ${feitas} de ${linhas.length} no Sienge…</p>`; } };
     await Promise.all([trab(), trab(), trab()]);
     this._imp = linhas;
+    ver.disabled = false;
+    this.importarDesenhar();
+  },
+
+  importarDesenhar() {
+    const linhas = this._imp || [];
+    const box = document.getElementById("pc-imp-prev"), btn = document.getElementById("pc-imp-gravar");
+    if (!box || !btn) return;
+    const so = !!(document.getElementById("pc-imp-so") || {}).checked;
+    const vis = so ? linhas.filter((l) => l.status === "erro" || l.status === "aviso") : linhas;
     const n = (s) => linhas.filter((l) => l.status === s).length;
     const chip = { ok: "✓", aviso: "⚠️", erro: "✗", pula: "—" };
     box.innerHTML = `<p class="cj-nota"><b>${n("ok") + n("aviso")}</b> para gravar${n("aviso") ? " (" + n("aviso") + " com aviso)" : ""} · ${n("pula")} pulada(s) · ${n("erro")} com erro.</p>
-      <div class="cc-scroll"><table class="cc-table pc-imp-tab"><thead><tr><th></th><th>Título</th><th>Autor (planilha)</th><th>Cliente do título</th><th>Empresa</th><th>Fluxo · etapa 1</th><th>Processo</th><th>Valor</th><th>Observação</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr class="is-${l.status}"><td>${chip[l.status] || ""}</td><td>${this.esc(l.titulo)}</td><td>${this.esc(l.autor)}</td><td>${this.esc(l.customerId ? l.customerId + " - " + (l.cliente || "") : "")}</td><td>${this.esc(l.companyId ? l.companyId + " - " + this.nomeEmpresa(l.companyId) : "")}</td><td>${this.esc(l.fluxo ? l.fluxo.nome + (l.etapa ? " · " + l.etapa.nome : "") : "")}</td><td>${this.esc(l.processo)}</td><td>${l.valor != null ? this.esc(l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) : "—"}</td><td>${this.esc(l.aviso || "")}</td></tr>`).join("")}
+      <div class="cc-scroll"><table class="cc-table pc-imp-tab"><thead><tr><th></th><th>Linha</th><th>Título</th><th>Autor (planilha)</th><th>Cliente do título</th><th>Empresa</th><th>Fluxo · etapa 1</th><th>Processo</th><th>Valor</th><th>Observação</th></tr></thead><tbody>
+      ${vis.map((l) => `<tr class="is-${l.status}"><td>${chip[l.status] || ""}</td><td>${l.linha || ""}</td><td>${this.esc(l.titulo)}</td><td>${this.esc(l.autor)}</td><td>${this.esc(l.customerId ? l.customerId + " - " + (l.cliente || "") : "")}</td><td>${this.esc(l.companyId ? l.companyId + " - " + this.nomeEmpresa(l.companyId) : "")}</td><td>${this.esc(l.fluxo ? l.fluxo.nome + (l.etapa ? " · " + l.etapa.nome : "") : "")}</td><td>${this.esc(l.processo)}</td><td>${l.valor != null ? this.esc(l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) : "—"}</td><td>${this.esc(l.aviso || "")}</td></tr>`).join("")}
       </tbody></table></div>`;
-    ver.disabled = false;
     btn.disabled = !(n("ok") + n("aviso"));
     btn.textContent = "Gravar " + (n("ok") + n("aviso"));
   },

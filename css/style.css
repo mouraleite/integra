@@ -14791,6 +14791,11 @@ a.pc-arq:hover { border-color: #105436; }
 .pc-imp-head { display: flex; justify-content: space-between; align-items: center; }
 .pc-imp-head h3 { margin: 0; font-size: 1.05rem; }
 .pc-imp-acoes { display: flex; gap: 8px; justify-content: flex-end; margin: 10px 0; }
+.pc-imp-acoes .pc-imp-so { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; color: #475569; }
+.pc-imp-arq { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.pc-imp-arq label.btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; cursor: pointer; margin: 0; }
+.pc-imp-arq select { width: auto; min-width: 160px; height: 36px; }
+#pc-imp-txt { min-height: 170px; font-family: ui-monospace, monospace; font-size: .76rem; }
 .pc-imp-tab td { font-size: .74rem; }
 .pc-imp-tab tr.is-erro td { background: #fef2f2; }
 .pc-imp-tab tr.is-aviso td { background: #fffbeb; }
