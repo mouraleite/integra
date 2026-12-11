@@ -14793,3 +14793,32 @@ a.pc-arq:hover { border-color: #105436; }
 .hex-proc-passos li small { display: block; font-size: .7rem; color: #64748b; }
 .hex-proc-passos li.agora { color: #0f172a; font-weight: 700; } .hex-proc-passos li.agora > span { border-color: #16a34a; color: #16a34a; }
 .hex-proc-passos li.feito { color: #15803d; } .hex-proc-passos li.feito > span { background: #16a34a; border-color: #16a34a; color: #fff; }
+
+/* 11/12/2026: Valor Quitação: seções padronizadas por cor (pagos verde, vencidas vermelho, a vencer azul). */
+.quitacao-block--pago, .quitacao-block--venc, .quitacao-block--fut { margin-bottom: 14px; }
+.quitacao-sec-head--pago, .quitacao-sec-head--venc, .quitacao-sec-head--fut {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  text-align: left; font-size: .8rem; padding: 10px 14px; border-left: 6px solid; border-top: 0;
+}
+.quitacao-sec-head .qsh-t { display: flex; align-items: baseline; gap: 10px; }
+.quitacao-sec-head .qsh-t small { font-size: .72rem; font-weight: 700; letter-spacing: 0; text-transform: none; opacity: .85; }
+.quitacao-sec-head--pago { background: #dcfce7; color: #14532d; border-left-color: #16a34a; border-bottom-color: #bbf7d0; }
+.quitacao-sec-head--venc { background: #fee2e2; color: #7f1d1d; border-left-color: #dc2626; border-bottom-color: #fecaca; }
+.quitacao-sec-head--fut { background: #dbeafe; color: #1e3a8a; border-left-color: #2563eb; border-bottom-color: #bfdbfe; }
+.quitacao-block--pago .quitacao-table thead th { background: #15803d; border-bottom-color: #166534; }
+.quitacao-block--venc .quitacao-table thead th { background: #b91c1c; border-bottom-color: #991b1b; }
+.quitacao-block--fut .quitacao-table thead th { background: #1d4ed8; border-bottom-color: #1e40af; }
+.quitacao-block--pago .quitacao-table tbody tr:nth-child(even) { background: #f0fdf4; }
+.quitacao-block--venc .quitacao-table tbody tr:nth-child(even) { background: #fef2f2; }
+.quitacao-block--fut .quitacao-table tbody tr:nth-child(even) { background: #eff6ff; }
+.quitacao-block--pago .quitacao-table tbody tr:hover { background: #dcfce7; }
+.quitacao-block--venc .quitacao-table tbody tr:hover { background: #fee2e2; }
+.quitacao-block--fut .quitacao-table tbody tr:hover { background: #dbeafe; }
+.quitacao-block--pago .quitacao-subtotal td { background: #bbf7d0; color: #14532d; }
+.quitacao-block--venc .quitacao-subtotal td { background: #fecaca; color: #7f1d1d; }
+.quitacao-block--fut .quitacao-subtotal td { background: #bfdbfe; color: #1e3a8a; }
+.quitacao-block--venc .quitacao-val--late { color: #b91c1c; }
+.quitacao-block--fut .quitacao-val--vp, .quitacao-block--fut .quitacao-juros { color: #1d4ed8; }
+.quitacao-sec-head--pago, .quitacao-sec-head--venc, .quitacao-sec-head--fut { min-height: 44px; box-sizing: border-box; }
+.quitacao-block--pago .quitacao-table thead th, .quitacao-block--venc .quitacao-table thead th, .quitacao-block--fut .quitacao-table thead th { top: 44px; }
+.quitacao-block--venc .quitacao-juros { color: #991b1b; }

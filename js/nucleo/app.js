@@ -29148,7 +29148,7 @@ function quitacaoEscolherTaxa(candidates) {
   const pool = reais.length ? reais : list;
   const priceLike = pool.filter((r) => r >= 0.005 && r <= 0.0095);
   if (priceLike.length) return quitacaoRateMode(priceLike);
-  const notMora = pool.filter((r) => Math.abs(r - 0.01) > 0.0004);
+  const notMora = pool.filter((r) => Math.abs(r - 0.01) > 0.000001);
   if (notMora.length) return quitacaoRateMode(notMora);
   return 0;
 }
@@ -29177,7 +29177,8 @@ function quitacaoGetMonthlyInterestRate(sale) {
     if (c.interestPercentage != null && c.interestPercentage !== "") {
       condicaoDisse = true;
       const n = Number(c.interestPercentage);
-      if (Number.isFinite(n) && n > 0 && Math.abs(n - 1) >= 0.051 && Math.abs(n - 0.01) >= 0.0004) push(c.interestPercentage);
+      // 11/12/2026: só o 1% exato é mora; 0,95%P (Price) é juros do contrato (antes caía na faixa 0,949–1,051 e sumia).
+      if (Number.isFinite(n) && n > 0 && Math.abs(n - 1) >= 0.0001 && Math.abs(n - 0.01) >= 0.000001) push(c.interestPercentage);
     } else if (c.interestRate != null && Number(c.interestRate) > 0 && Number(c.interestRate) <= 0.05) {
       condicaoDisse = true;
       candidates.push(Number(c.interestRate));
@@ -29321,6 +29322,20 @@ function contractInstallmentOverdueUpdated(inst, todayIso) {
   if (days >= 1) return cb + (cb * 0.02) + (cb * 0.01 * (days / 30));
   return cb;
 }
+
+/** Multa 2% + juros 1% a.m. pro rata numa vencida que veio sem acréscimo. */
+function quitacaoEncargosVencida(r) {
+  if (!r || !(Number(r.daysOverdue) >= 1)) return r;
+  const base = Number(r.corrected) > 0.009 ? Number(r.corrected) : Number(r.original) || 0;
+  if (!(base > 0.009) || Number(r.additions) > 0.009 || Number(r.vp) > base + 0.009) return r;
+  const add = Math.round((base * 0.02 + base * 0.01 * (Number(r.daysOverdue) / 30)) * 100) / 100;
+  r.additions = add;
+  r.vp = Math.round((base + add) * 100) / 100;
+  r.valorComDesconto = r.vp;
+  r.corrected = base;
+  return r;
+}
+window.quitacaoEncargosVencida = quitacaoEncargosVencida;
 
 /**
  * Parcela vencida no mesmo critério da Simulação de Vencidas:
@@ -29650,6 +29665,9 @@ window.loadQuitacaoDebtReport = async function(force) {
     // Fallback: se o extrato não trouxe vencidas, usa debt-balance só para as atrasadas
     if (!vencidas.length) {
       vencidas = debtRows.filter((r) => r.overdue).sort((a, b) => String(a.due).localeCompare(String(b.due)));
+      // 11/12/2026: o saldo devedor traz a vencida sem encargos (acréscimo 0). Aplica a regra do Sienge e da
+      // Simulação de Vencidas: multa 2% + juros simples 1% a.m. pro rata sobre o valor corrigido.
+      vencidas.forEach((r) => quitacaoEncargosVencida(r));
     }
     const overdueKeys = new Set(vencidas.map((r) => r.key));
     const aVencer = debtRows
@@ -30338,8 +30356,8 @@ window.renderQuitacaoDebtReport = function() {
   bodyEl.innerHTML = `
     ${toolbar}
     ${paidRows.length ? `
-    <section class="quitacao-block">
-      <div class="quitacao-sec-head">Valores pagos</div>
+    <section class="quitacao-block quitacao-block--pago">
+      <div class="quitacao-sec-head quitacao-sec-head--pago"><span class="qsh-t">✓ Valores pagos<small>${paidRows.length} parcela(s) · ${quitacaoFmtMoney(sumPago)}</small></span></div>
       <table class="quitacao-table">
         <thead>
           <tr>
@@ -30365,9 +30383,9 @@ window.renderQuitacaoDebtReport = function() {
       </table>
     </section>` : ""}
     ${vencidas.length ? `
-    <section class="quitacao-block">
-      <div class="quitacao-sec-head quitacao-sec-head--late" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <span>Parcelas vencidas</span>
+    <section class="quitacao-block quitacao-block--venc">
+      <div class="quitacao-sec-head quitacao-sec-head--venc">
+        <span class="qsh-t">⚠ Parcelas vencidas<small>${vencidas.length} parcela(s) · ${quitacaoFmtMoney(sumVenc)}</small></span>
         <button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:0.72rem;"
           onclick="window.quitacaoSelectSection('vencidas')">Marcar todos</button>
       </div>
@@ -30399,9 +30417,9 @@ window.renderQuitacaoDebtReport = function() {
       </table>
     </section>` : ""}
     ${aVencer.length ? `
-    <section class="quitacao-block">
-      <div class="quitacao-sec-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <span>Parcelas a vencer</span>
+    <section class="quitacao-block quitacao-block--fut">
+      <div class="quitacao-sec-head quitacao-sec-head--fut">
+        <span class="qsh-t">◷ Parcelas a vencer<small>${aVencer.length} parcela(s) · VP ${quitacaoFmtMoney(sumFut)}</small></span>
         <button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:0.72rem;"
           onclick="window.quitacaoSelectSection('avencer')" ${futSelectDisabled ? "disabled" : ""}>Marcar todos</button>
       </div>

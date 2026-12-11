@@ -314,7 +314,7 @@
       </section>`;
       const css = `*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;color:#0f172a;background:#e2e8f0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
         .folha{width:210mm;margin:12px auto;background:#fff;padding:12mm}
-        .capa{page-break-after:always}
+        .capa{margin-bottom:14px}
         .hd{display:flex;justify-content:space-between;align-items:center;background:#105436;color:#fff;border-radius:14px;padding:16px 20px;margin-bottom:14px}
         .hd h1{margin:0;font-size:22px}.hd p{margin:3px 0 0;font-size:12px;opacity:.85}.dt{font-size:14px;font-weight:700}
         .ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;margin-bottom:10px}
