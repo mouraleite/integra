@@ -29682,12 +29682,12 @@ window.quitacaoSelectionIsValid = function(selectedKeys, sortedRows) {
 window.quitacaoSelectionViolatesOverdue = function(selectedKeys, sortedRows) {
   const rows = sortedRows || window.quitacaoSelectableRows();
   const set = selectedKeys instanceof Set ? selectedKeys : new Set(selectedKeys || []);
-  const overdue = rows.filter((r) => r.overdue);
-  if (!overdue.length) return false;
-  const hasUpcoming = rows.some((r) => !r.overdue && set.has(r.key));
-  if (!hasUpcoming) return false;
-  return overdue.some((r) => !set.has(r.key));
+  if (!rows.some((r) => r.overdue)) return false;
+  // 11/12/2026: com parcela vencida, o cliente liquida primeiro as vencidas (boleto das vencidas, com multa e juros).
+  // A antecipação/quitação das a vencer só depois do pagamento: o boleto de antecipação do Sienge é só das a vencer.
+  return rows.some((r) => !r.overdue && set.has(r.key));
 };
+window.QUITACAO_MSG_VENCIDAS = "Cliente com parcela vencida: liquide primeiro as vencidas (Gerar boleto das vencidas). A antecipação/quitação das parcelas a vencer só depois que esse boleto for pago.";
 
 window.quitacaoToggleInstallment = function(key, wantOn) {
   const st = window.quitacaoEnsureSelectionState();
@@ -29696,13 +29696,18 @@ window.quitacaoToggleInstallment = function(key, wantOn) {
   if (wantOn) next.add(key);
   else next.delete(key);
 
+  if (wantOn && window.quitacaoSelectionViolatesOverdue(next, rows)) {
+    alert(window.QUITACAO_MSG_VENCIDAS);
+    window.renderQuitacaoDebtReport();
+    return;
+  }
   if (!window.quitacaoSelectionIsValid(next, rows)) {
     alert("Seleção inválida: as parcelas precisam ser sequenciais a partir do início e/ou do fim (sem pular).");
     window.renderQuitacaoDebtReport();
     return;
   }
   if (window.quitacaoSelectionViolatesOverdue(next, rows)) {
-    alert("Há parcelas vencidas em aberto. Inclua todas as vencidas antes de marcar parcelas a vencer, ou limpe a seleção.");
+    alert(window.QUITACAO_MSG_VENCIDAS);
     window.renderQuitacaoDebtReport();
     return;
   }
@@ -29728,16 +29733,16 @@ window.quitacaoSelectSection = function(section) {
   if (section === "vencidas") {
     vencidas.forEach((r) => next.add(r.key));
   } else if (section === "avencer") {
-    const allOverdueOn = !vencidas.length || vencidas.every((r) => next.has(r.key));
-    if (!allOverdueOn) {
-      alert("Há parcelas vencidas em aberto. Marque todas as vencidas antes de marcar as a vencer.");
+    if (vencidas.length) {
+      alert(window.QUITACAO_MSG_VENCIDAS);
       window.renderQuitacaoDebtReport();
       return;
     }
     aVencer.forEach((r) => next.add(r.key));
   } else if (section === "all") {
-    vencidas.forEach((r) => next.add(r.key));
-    aVencer.forEach((r) => next.add(r.key));
+    // Com vencidas, "Marcar todos" marca só as vencidas (elas são liquidadas antes).
+    if (vencidas.length) vencidas.forEach((r) => next.add(r.key));
+    else aVencer.forEach((r) => next.add(r.key));
   }
   if (!window.quitacaoSelectionIsValid(next)) {
     alert("Seleção inválida: as parcelas precisam ser sequenciais a partir do início e/ou do fim (sem pular).");
@@ -29754,14 +29759,10 @@ window.quitacaoToggleSection = function(section, wantOn) {
   const next = new Set(st.selectedKeys);
   const list = section === "vencidas" ? (st.vencidas || []) : (st.aVencer || []);
   if (wantOn) {
-    if (section === "avencer") {
-      const vencidas = st.vencidas || [];
-      const allOverdueOn = !vencidas.length || vencidas.every((r) => next.has(r.key));
-      if (!allOverdueOn) {
-        alert("Há parcelas vencidas em aberto. Marque todas as vencidas antes de marcar as a vencer.");
-        window.renderQuitacaoDebtReport();
-        return;
-      }
+    if (section === "avencer" && (st.vencidas || []).length) {
+      alert(window.QUITACAO_MSG_VENCIDAS);
+      window.renderQuitacaoDebtReport();
+      return;
     }
     list.forEach((r) => next.add(r.key));
   } else {
@@ -29819,14 +29820,18 @@ window.quitacaoSetSimPct = function(pct) {
 window.quitacaoBuildPrepaymentPayload = function() {
   const st = window.quitacaoEnsureSelectionState();
   const rows = window.quitacaoSelectableRows().filter((r) => st.selectedKeys.has(r.key));
-  if (!rows.length) throw new Error("Selecione ao menos uma parcela.");
-  if (window.quitacaoSelectionViolatesOverdue(st.selectedKeys)) {
-    throw new Error("Inclua todas as parcelas vencidas antes de antecipar a vencer.");
-  }
+  if (!rows.length) throw new Error("Selecione ao menos uma parcela a vencer.");
+  if ((st.vencidas || []).length) throw new Error(window.QUITACAO_MSG_VENCIDAS);
+  if (rows.some((r) => r.overdue)) throw new Error("O boleto de antecipação é só das parcelas a vencer.");
+  if (!window.quitacaoSelectionIsValid(st.selectedKeys)) throw new Error("As parcelas precisam ser sequenciais a partir do início e/ou do fim (sem pular).");
   const account = String((document.getElementById("quitacao-prepay-account") || {}).value || "").trim();
   const newDueDate = String((document.getElementById("quitacao-prepay-duedate") || {}).value || "").slice(0, 10);
   if (!account) throw new Error("Selecione a conta corrente para o boleto.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(newDueDate)) throw new Error("Informe a nova data de vencimento.");
+  const hojeQ = quitacaoTodayIso();
+  if (newDueDate < hojeQ) throw new Error("O vencimento do boleto não pode ser no passado.");
+  const primeiraFut = rows.map((r) => String(r.due || "").slice(0, 10)).filter(Boolean).sort()[0];
+  if (primeiraFut && newDueDate > primeiraFut) throw new Error("O vencimento do boleto precisa ser até " + quitacaoFmtDate(primeiraFut) + " (a parcela marcada que vence primeiro); depois disso não é antecipação.");
   const pct = Number(st.simPct) || 0;
   const max = window.quitacaoAlcadaMaxPct();
   if (pct > max + 0.009) throw new Error("Desconto acima da alçada (" + max + "%).");
@@ -29840,6 +29845,9 @@ window.quitacaoBuildPrepaymentPayload = function() {
     })),
     accountNumber: account,
     newDueDate,
+    // 11/12/2026: UM boleto para todas as parcelas marcadas (agrupado por cliente), todas no mesmo vencimento.
+    // groupBy "INSTALLMENT" gera um boleto por parcela (é o que a remessa avulsa usa); por isso a Dommus via só
+    // um boleto por parcela/uma parcela por vez. As parcelas vão juntas na MESMA chamada.
     groupBy: "CUSTOMER",
     matchDueDate: "ALL",
     percentPresentValue: pct,
@@ -29889,11 +29897,95 @@ window.quitacaoSimulateSelected = async function() {
 };
 
 window.quitacaoRegisterSelected = async function() {
+  const st = window.quitacaoEnsureSelectionState();
   const statusEl = document.getElementById("quitacao-prepay-status");
-  const msg = "Geração de boleto de antecipação temporariamente desabilitada até validarmos as funções desta tela.";
-  if (statusEl) statusEl.textContent = msg;
-  alert(msg);
-  return;
+  const btn = document.getElementById("quitacao-prepay-gerar");
+  if (st.gerando) return;
+  let payload;
+  try {
+    const pctInput = document.getElementById("quitacao-sim-pct");
+    if (pctInput) window.quitacaoSetSimPct(pctInput.value);
+    payload = window.quitacaoBuildPrepaymentPayload();
+  } catch (e) { alert(e.message); return; }
+  if (typeof window.boletoBloqueadoSubJudice === "function" && window.boletoBloqueadoSubJudice()) {
+    alert("Cliente sub judice. O Integra não gera boleto. A emissão fica com o advogado da Moura Leite.");
+    return;
+  }
+  const rows = window.quitacaoSelectableRows().filter((r) => st.selectedKeys.has(r.key));
+  const vp = rows.reduce((s, r) => s + (Number(r.vp) || 0), 0);
+  const todas = (st.aVencer || []).length === rows.length;
+  const resumo = (todas ? "QUITAÇÃO do contrato" : "Antecipação de " + rows.length + " parcela(s)")
+    + "\nParcelas: " + rows.map((r) => r.number != null ? r.number : r.installmentId).join(", ")
+    + "\nValor presente (Integra): " + quitacaoFmtMoney(vp)
+    + (payload.percentPresentValue ? "\nDesconto: " + String(payload.percentPresentValue).replace(".", ",") + "%" : "")
+    + "\nVencimento: " + quitacaoFmtDate(payload.newDueDate)
+    + "\nConta: " + payload.accountNumber
+    + "\n\nO Sienge gera UM boleto só com todas essas parcelas. Confirma?";
+  if (!confirm(resumo)) return;
+  st.gerando = true;
+  if (btn) { btn.disabled = true; btn.textContent = "Gerando no Sienge..."; }
+  try {
+    if (statusEl) statusEl.textContent = "Conferindo o valor no Sienge...";
+    let sim = null;
+    try { sim = await SiengeApiService.simulatePrepaymentSlip(payload); st.simResult = sim; } catch (e) { console.warn("[Quitação] simulação", e); }
+    if (statusEl) statusEl.textContent = "Gerando o boleto único no Sienge...";
+    const res = await SiengeApiService.registerPrepaymentSlip(payload);
+    // A 2ª via sai pela primeira parcela do boleto (o registro no banco pode levar alguns segundos).
+    const p0 = rows[0];
+    let link = "", linha = "";
+    for (let k = 0; k < 5 && !link; k++) {
+      await new Promise((ok) => setTimeout(ok, k ? 3000 : 1500));
+      const sv = await SiengeApiService.getPaymentSlipNotification(p0.billId, p0.installmentId).catch(() => null);
+      const it = sv && Array.isArray(sv.results) && sv.results[0];
+      if (it) { link = String(it.urlReport || it.url || ""); linha = String(it.digitableLine || it.digitableNumber || ""); }
+    }
+    const valorSienge = sim ? (sim.finalValue != null ? sim.finalValue : (sim.presentValue != null ? sim.presentValue : sim.netValue)) : null;
+    const texto = (todas ? "BOLETO DE QUITAÇÃO" : "BOLETO DE ANTECIPAÇÃO") + " gerado no Sienge (um boleto único) - título " + p0.billId
+      + "\nParcelas: " + rows.map((r) => r.number != null ? r.number : r.installmentId).join(", ")
+      + "\nValor: " + quitacaoFmtMoney(valorSienge != null && Number.isFinite(Number(valorSienge)) ? valorSienge : vp)
+      + (payload.percentPresentValue ? " (desconto " + String(payload.percentPresentValue).replace(".", ",") + "%)" : "")
+      + " · vencimento " + quitacaoFmtDate(payload.newDueDate)
+      + (linha ? "\nLinha digitável: " + linha : "");
+    try {
+      const cid = String((window.AppState && AppState.selectedCustomerId) || "");
+      if (cid) {
+        if (!AppState.notes) AppState.notes = {};
+        const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+        const user = AppState.currentUser || {};
+        lista.unshift({ id: "quitacao-boleto-" + p0.billId + "-" + Date.now(), date: new Date().toISOString(), author: user.name || user.email || "",
+          canal: "Integra", iniciativa: "Ativo", text: texto, saleId: String(p0.billId), promiseStatus: "Pendente", promiseDate: payload.newDueDate });
+        if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+        if (typeof renderCustomerOccurrences === "function") renderCustomerOccurrences();
+      }
+    } catch (e) { console.warn("[Quitação] ocorrência", e); }
+    st.ultimoBoleto = { link, linha, res, em: new Date().toISOString() };
+    if (statusEl) {
+      statusEl.innerHTML = "✅ Boleto único gerado no Sienge." + (linha ? " Linha digitável: <b>" + linha.replace(/[<>&]/g, "") + "</b>." : "")
+        + (link && /^https:\/\//i.test(link) ? ' <a href="' + link.replace(/"/g, "%22") + '" target="_blank" rel="noopener">Abrir o boleto (PDF)</a>' : " A 2ª via aparece em Boletos em alguns minutos.");
+    }
+  } catch (e) {
+    console.error(e);
+    const m = (e && (e.clientMessage || e.message)) || "Falha ao gerar o boleto.";
+    if (statusEl) statusEl.textContent = "O Sienge não gerou o boleto: " + m;
+    alert("O Sienge não gerou o boleto: " + m);
+  } finally {
+    st.gerando = false;
+    if (btn) { btn.disabled = false; btn.textContent = "Gerar boleto único"; }
+  }
+};
+
+/** Cliente com vencidas: boleto das vencidas (multa e juros) pelo mesmo fluxo do "Gerar boleto" da ficha. */
+window.quitacaoGerarBoletoVencidas = function() {
+  const st = window.quitacaoEnsureSelectionState();
+  const venc = st.vencidas || [];
+  if (!venc.length) return;
+  const marcadas = venc.filter((r) => st.selectedKeys.has(r.key));
+  const usar = marcadas.length ? marcadas : venc;
+  const billId = String(usar[0].billId || (window.getQuitacaoCurrentBillId && window.getQuitacaoCurrentBillId()) || "");
+  const ids = usar.map((r) => String(r.installmentId)).filter(Boolean);
+  if (!billId || !ids.length) { alert("Não identifiquei o título/parcelas vencidas."); return; }
+  if (typeof window.reprocessBoleto !== "function") { alert("Use Simulação de cobrança > Gerar boleto."); return; }
+  window.reprocessBoleto(billId, ids, AppState.currentCostCenterId || null, "simulacao");
 };
 
 window.quitacaoLoadPrepayAccounts = async function() {
@@ -30000,9 +30092,9 @@ window.renderQuitacaoDebtReport = function() {
       <td class="quitacao-val quitacao-val--late quitacao-val--strong">${quitacaoFmtMoney(r.vp)}</td>
     </tr>`;
   const rowFut = (r) => {
-    const blockUpcoming = hasOverdue && !allOverdueSelected && !selected.has(r.key);
+    const blockUpcoming = hasOverdue && !selected.has(r.key);
     const title = blockUpcoming
-      ? "Há vencidas em aberto — selecione todas as vencidas antes de marcar a vencer"
+      ? "Liquide primeiro as vencidas; a antecipação/quitação vem depois do pagamento"
       : "Marcar para antecipação / quitação";
     return `
     <tr class="${selected.has(r.key) ? "quitacao-row--sel" : ""} ${blockUpcoming ? "quitacao-row--blocked" : ""}">
@@ -30043,13 +30135,28 @@ window.renderQuitacaoDebtReport = function() {
 
   const allVencSelected = vencidas.length > 0 && vencidas.every((r) => selected.has(r.key));
   const allFutSelected = aVencer.length > 0 && aVencer.every((r) => selected.has(r.key));
-  const futSelectDisabled = hasOverdue && !allOverdueSelected;
+  const futSelectDisabled = hasOverdue;
 
-  const toolbar = (vencidas.length || aVencer.length) ? `
+  const sumVencSel = vencidas.reduce((s, r) => s + (Number(r.vp) || 0), 0);
+  // 11/12/2026: duas etapas. Com vencida: 1º liquida as vencidas (boleto com multa e juros). Sem vencida: antecipação/quitação
+  // das a vencer num boleto ÚNICO do Sienge (prepayment-slip-register agrupado por cliente).
+  const toolbar = hasOverdue ? `
+    <section class="quitacao-prepay-bar" style="border-color:#fca5a5;background:#fef2f2">
+      <div class="quitacao-prepay-title">
+        <strong>1º passo: liquidar as vencidas</strong>
+        <span>${vencidas.length} parcela(s) vencida(s) · atualizado ${quitacaoFmtMoney(sumVencSel)}</span>
+      </div>
+      <div class="quitacao-prepay-status" style="color:#991b1b">${window.QUITACAO_MSG_VENCIDAS}</div>
+      <div class="quitacao-prepay-actions">
+        <button type="button" class="btn btn-primary" style="background:var(--color-danger);border-color:var(--color-danger)" onclick="window.quitacaoGerarBoletoVencidas()">Gerar boleto das vencidas</button>
+        <button type="button" class="btn btn-cancel" onclick="window.quitacaoClearSelection()">Limpar</button>
+      </div>
+      <div id="quitacao-prepay-status" class="quitacao-prepay-status">2º passo (depois do pagamento): a antecipação/quitação das ${aVencer.length} parcela(s) a vencer, valor presente ${quitacaoFmtMoney(sumFut)}, num boleto único.</div>
+    </section>` : (aVencer.length ? `
     <section class="quitacao-prepay-bar">
       <div class="quitacao-prepay-title">
-        <strong>Antecipação / quitação</strong>
-        <span>Selecione sequencialmente do início e/ou do fim · ${selCount} marcada(s) · VP ${quitacaoFmtMoney(selVp)}</span>
+        <strong>Antecipação / quitação (boleto único)</strong>
+        <span>Marque do início e/ou do fim, sem pular · ${selCount} marcada(s) · VP ${quitacaoFmtMoney(selVp)}</span>
       </div>
       <div class="quitacao-prepay-grid">
         <label class="quitacao-prepay-field">
@@ -30057,8 +30164,8 @@ window.renderQuitacaoDebtReport = function() {
           <select id="quitacao-prepay-account"><option value="">Carregar...</option></select>
         </label>
         <label class="quitacao-prepay-field">
-          <span>Novo vencimento</span>
-          <input type="date" id="quitacao-prepay-duedate" value="${dueVal}"
+          <span>Vencimento do boleto</span>
+          <input type="date" id="quitacao-prepay-duedate" value="${dueVal}" min="${todayIso}"
             onchange="window._quitacaoState.prepayDueDate=this.value">
         </label>
         <label class="quitacao-prepay-field">
@@ -30074,26 +30181,17 @@ window.renderQuitacaoDebtReport = function() {
         </label>
       </div>
       <div class="quitacao-prepay-actions">
-        <button type="button" class="btn btn-primary" onclick="window.quitacaoSelectSection('all')">Marcar todos</button>
-        ${vencidas.length ? `<button type="button" class="btn btn-secondary" onclick="window.quitacaoSelectSection('vencidas')">Marcar vencidas</button>` : ""}
-        ${aVencer.length ? `<button type="button" class="btn btn-secondary" onclick="window.quitacaoSelectSection('avencer')" ${futSelectDisabled ? "disabled title=\"Marque todas as vencidas primeiro\"" : ""}>Marcar a vencer</button>` : ""}
+        <button type="button" class="btn btn-primary" onclick="window.quitacaoSelectSection('all')">Quitar tudo (marcar todas)</button>
         <button type="button" class="btn btn-cancel" onclick="window.quitacaoClearSelection()">Limpar</button>
-        <button type="button" class="btn btn-secondary" onclick="window.quitacaoSimulateSelected()" ${selCount ? "" : "disabled"}>
-          Simular desconto
-        </button>
-        <button type="button" class="btn btn-primary" disabled
-          title="Disponível após validação das funções desta tela"
-          onclick="window.quitacaoRegisterSelected()">
-          Gerar boleto antecipação
-        </button>
+        <button type="button" class="btn btn-secondary" onclick="window.quitacaoSimulateSelected()" ${selCount ? "" : "disabled"}>Simular no Sienge</button>
+        <button type="button" id="quitacao-prepay-gerar" class="btn btn-primary" ${selCount ? "" : "disabled"}
+          onclick="window.quitacaoRegisterSelected()">Gerar boleto único</button>
       </div>
       <div id="quitacao-prepay-status" class="quitacao-prepay-status">${
         st.simResult ? window.quitacaoFormatSimResult(st.simResult, simPct)
-          : (hasOverdue
-            ? "Há parcelas vencidas: marque-as (ou todas) antes de antecipar a vencer."
-            : "Marque do início (próximas) e/ou do fim (últimas), sem pular parcelas.")
+          : "Todas as parcelas marcadas saem num boleto só, com o vencimento escolhido (até o vencimento da primeira parcela marcada)."
       }</div>
-    </section>` : "";
+    </section>` : "");
 
   bodyEl.innerHTML = `
     ${toolbar}
@@ -30201,7 +30299,7 @@ window.renderQuitacaoDebtReport = function() {
       <span>${quitacaoFmtMoney(st.saldoPresente || (sumVenc + sumFut))}</span>
     </div>`;
   if (window.lucide) lucide.createIcons();
-  window.quitacaoLoadPrepayAccounts();
+  if (document.getElementById("quitacao-prepay-account")) window.quitacaoLoadPrepayAccounts();
 };
 
 window.syncQuitacaoAbateUi = function() {
