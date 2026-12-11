@@ -14764,3 +14764,92 @@ tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
 .cxa-tx b { font-size:.84rem; color:#0f172a; }
 .cxa-tx span { font-size:.78rem; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cxa-it em { font-style:normal; font-size:.74rem; color:#64748b; white-space:nowrap; }
+/* 11/12/2026: Jurídico › Processos: cabeçalho, abas, sub-etapas, notas internas, anexos e histórico. */
+.pc-volta-topo { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.pc-volta-topo h3 { margin: 0; font-size: 1rem; color: var(--color-primary); }
+.pc-volta-topo .btn, .pc-cab-barra .btn { height: 36px; display: inline-flex; align-items: center; gap: 6px; }
+.pc-volta-topo .btn svg, .pc-cab-barra .btn svg { width: 15px; height: 15px; }
+.pc-cab { padding: 0; overflow: hidden; margin-bottom: 10px; }
+.pc-cab-barra { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #eef2f0; flex-wrap: wrap; }
+.pc-chip-etapa { font-size: .78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: #e7f4ec; color: #105436; }
+.pc-chip-etapa.is-venc { background: #fee2e2; color: #b91c1c; }
+.pc-chip-etapa.is-fim { background: #e2e8f0; color: #475569; }
+.pc-encerrar { background: #fff; color: #b91c1c; border: 1px solid #fecaca; }
+.pc-encerrar:hover { background: #fef2f2; }
+.pc-cab-tit { padding: 14px 16px 0; }
+.pc-cab-tit h2 { margin: 0; font-size: 1.15rem; color: #1c2e24; }
+.pc-cab-tit span { font-size: .8rem; color: #64748b; font-weight: 600; }
+.pc-abas-proc { margin: 4px 0 10px; }
+.pc-etapa { flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+.pc-etapa-topo { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; }
+.pc-etapa-corpo { padding: 0 12px 12px 50px; display: flex; flex-direction: column; gap: 10px; }
+.pc-etapa-abrir { border: 0; background: transparent; color: #64748b; font-size: .76rem; font-weight: 600; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; align-self: center; }
+.pc-etapa-abrir svg { width: 14px; height: 14px; }
+.pc-subs { border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; overflow: hidden; }
+.pc-subs-tit { font-size: .68rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; padding: 7px 12px; background: #f8fafc; border-bottom: 1px solid #eef2f0; }
+.pc-sub { border-top: 1px solid #f1f5f9; }
+.pc-sub:first-of-type { border-top: 0; }
+.pc-sub > .pc-notas { margin: 0 12px 10px 42px; }
+.pc-sub-linha { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.pc-sub-check { width: 20px; height: 20px; flex: none; border: 2px solid #94a3b8; border-radius: 5px; background: #fff; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; color: #fff; }
+.pc-sub-check.is-ro { cursor: default; }
+.pc-sub.is-feita .pc-sub-check { background: #1b8253; border-color: #1b8253; }
+.pc-sub-check svg { width: 13px; height: 13px; }
+.pc-sub-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pc-sub-tx b { font-size: .82rem; font-weight: 600; color: #1c2e24; }
+.pc-sub.is-feita .pc-sub-tx b { color: #64748b; text-decoration: line-through; }
+.pc-sub-tx small { font-size: .7rem; color: #64748b; }
+.pc-sub-notas { border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; padding: 3px 10px; font-size: .72rem; color: #475569; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.pc-sub-notas.is-on { background: #e7f4ec; border-color: #b7dcc6; color: #105436; }
+.pc-sub-notas svg { width: 13px; height: 13px; }
+.pc-notas { border-top: 1px solid #e2e8f0; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.pc-sub .pc-notas { border-top: 0; padding-top: 0; }
+.pc-notas-cab { display: flex; align-items: center; gap: 7px; font-size: .86rem; color: #1c2e24; }
+.pc-notas-cab svg { width: 16px; height: 16px; }
+.pc-notas-n { background: #105436; color: #fff; border-radius: 999px; font-size: .68rem; font-weight: 800; padding: 1px 7px; }
+.pc-notas-priv { margin-left: auto; font-size: .72rem; color: #64748b; display: inline-flex; align-items: center; gap: 4px; }
+.pc-notas-priv svg { width: 12px; height: 12px; }
+.pc-nota-txt { width: 100%; resize: vertical; min-height: 64px; font-size: .84rem; }
+.pc-nota-barra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pc-nota-barra small { color: #64748b; font-size: .72rem; flex: 1; }
+.pc-nota-anexar { display: inline-flex; align-items: center; gap: 6px; border: 1px dashed #105436; border-radius: 8px; padding: 7px 12px; font-size: .8rem; font-weight: 600; color: #105436; cursor: pointer; background: #fff; }
+.pc-nota-anexar svg { width: 14px; height: 14px; }
+.pc-nota-add { height: 34px; }
+.pc-arqs { display: flex; flex-wrap: wrap; gap: 6px; }
+.pc-arq { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #d5e5dc; background: #f6fbf8; border-radius: 8px; padding: 4px 9px; font-size: .76rem; color: #1c2e24; text-decoration: none; max-width: 100%; }
+a.pc-arq:hover { border-color: #105436; }
+.pc-arq svg { width: 13px; height: 13px; flex: none; }
+.pc-arq span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
+.pc-arq small { color: #64748b; }
+.pc-arq-x { border: 0; background: transparent; color: #64748b; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 2px; }
+.pc-nota { display: flex; gap: 10px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 12px; background: #fff; }
+.pc-nota-av { width: 30px; height: 30px; flex: none; border-radius: 50%; background: #e7f4ec; color: #105436; font-size: .7rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.pc-nota-c { flex: 1; min-width: 0; }
+.pc-nota-meta { font-size: .74rem; color: #64748b; }
+.pc-nota-meta b { color: #105436; }
+.pc-nota-c p { margin: 2px 0 4px; font-size: .84rem; color: #1c2e24; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-notas-vazio { margin: 0; font-size: .76rem; color: #94a3b8; }
+.pc-anexar-geral { height: 32px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin: 0; }
+.pc-anexar-geral svg { width: 14px; height: 14px; }
+.pc-anexos-tab td { font-size: .8rem; vertical-align: middle; }
+.pc-hist { padding: 12px 16px 16px; display: flex; flex-direction: column; }
+.pc-hist-item { display: grid; grid-template-columns: 84px 18px 1fr; gap: 0 10px; position: relative; padding-bottom: 12px; }
+.pc-hist-item::before { content: ""; position: absolute; left: 102px; top: 14px; bottom: -2px; width: 2px; background: #e2e8f0; }
+.pc-hist-item:last-child::before { display: none; }
+.pc-hist-data { font-size: .76rem; font-weight: 700; color: #1c2e24; text-align: right; }
+.pc-hist-data small { display: block; font-weight: 500; color: #94a3b8; }
+.pc-hist-ponto { width: 12px; height: 12px; border-radius: 50%; background: #94a3b8; margin: 3px auto 0; position: relative; z-index: 1; box-shadow: 0 0 0 3px #fff; }
+.pc-hist-item.is-ok .pc-hist-ponto { background: #1b8253; }
+.pc-hist-item.is-abre .pc-hist-ponto { background: #105436; }
+.pc-hist-item.is-doc .pc-hist-ponto { background: #2563eb; }
+.pc-hist-item.is-volta .pc-hist-ponto { background: #f59e0b; }
+.pc-hist-item.is-fim .pc-hist-ponto { background: #475569; }
+.pc-hist-corpo { background: #f8fafc; border: 1px solid #eef2f0; border-radius: 8px; padding: 7px 11px; min-width: 0; }
+.pc-hist-meta { font-size: .76rem; font-weight: 700; color: #1c2e24; }
+.pc-hist-meta em { font-weight: 500; color: #64748b; font-style: normal; }
+.pc-hist-tipo { display: inline-block; font-size: .62rem; font-weight: 800; text-transform: uppercase; background: #e7f4ec; color: #105436; border-radius: 4px; padding: 1px 6px; margin-right: 6px; }
+.pc-hist-item.is-doc .pc-hist-tipo { background: #dbeafe; color: #1d4ed8; }
+.pc-hist-item.is-volta .pc-hist-tipo { background: #fef3c7; color: #92400e; }
+.pc-hist-item.is-fim .pc-hist-tipo { background: #e2e8f0; color: #334155; }
+.pc-hist-corpo p { margin: 3px 0 0; font-size: .8rem; color: #334155; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .pc-etapa-corpo { padding-left: 12px; } .pc-hist-item { grid-template-columns: 64px 16px 1fr; } .pc-hist-item::before { left: 79px; } }

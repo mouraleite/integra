@@ -571,7 +571,7 @@ function encargos(valor, venc, hoje) {
 async function obrasMapa() {
   const db = supabaseAdmin();
   const [a, r] = await Promise.all([
-    db.from("engenharia_acompanhamento").select("id, infra, lazer, cliente"),
+    db.from("engenharia_acompanhamento").select("id, infra, lazer, cliente, tvo_cliente, extra"),
     db.from("engenharia_rao").select("obra_cc, ref_mes, dados").order("ref_mes", { ascending: false })
   ]);
   const acomp = {};
@@ -601,8 +601,14 @@ function obraDe(m, empId, hoje) {
     return { nome, st: "proxima" };
   });
   const pct = f == null ? null : Math.max(0, Math.min(100, Math.round(f / 5) * 5));
-  if (pct === 100 && etapas.every((e) => e.st === "ok")) return { pct: 100, etapas, concluida: true };
-  return { pct, etapas };
+  // 11/12/2026: a data do TVO do cliente (Previsão TVO Cliente do Acompanhamento de obra) passa a ser mostrada;
+  // com o TVO marcado como entregue (TVO entregue, extra.tvoEntregue), vai a data da entrega.
+  const ex = (a && a.extra) || {};
+  const tvoEnt = ex.tvoEntregue ? String(ex.tvoEntregue === true ? (ex.tvoEntregueEm || "") : ex.tvoEntregue).slice(0, 10) : "";
+  const tvo = ex.tvoEntregue ? { entregue: true, data: /^\d{4}-\d{2}-\d{2}$/.test(tvoEnt) ? tvoEnt : "" }
+    : a && a.tvo_cliente ? { entregue: false, data: String(a.tvo_cliente).slice(0, 10) } : null;
+  if (pct === 100 && etapas.every((e) => e.st === "ok")) return { pct: 100, etapas, concluida: true, tvo };
+  return { pct, etapas, tvo };
 }
 
 async function contratos(s) {
@@ -1133,7 +1139,21 @@ async function cadastro(s) {
   const id = s.customer_ids[0];
   if (!id) throw Object.assign(new Error("Cadastro não encontrado."), { http: 404 });
   const j = await siengeGet("/customers/" + encodeURIComponent(id));
-  return Object.assign(lerCadastro(j), { gravaDireto: process.env.CLIENTE_CADASTRO_SIENGE === "1" });
+  const conf = await ultimaConfirmacao(s.cpf).catch(() => null);
+  return Object.assign(lerCadastro(j), { gravaDireto: process.env.CLIENTE_CADASTRO_SIENGE === "1",
+    confirmadoEm: conf || "", confirmar: !s.visto_por && (!conf || Date.now() - Date.parse(conf) >= 365 * 864e5) });
+}
+// 11/12/2026: a cada 12 meses o cliente confirma e-mail, telefones e endereço (no chat e em Minha conta).
+// Conta como confirmação o "Está tudo certo" (dados_confirmados) e qualquer alteração de cadastro feita pelo cliente.
+async function ultimaConfirmacao(cpf) {
+  const r = await supabaseAdmin().from("cliente_log").select("criado_em").eq("cpf", cpf).in("acao", ["dados_confirmados", "cadastro"])
+    .is("detalhe->>visto_por", null).order("criado_em", { ascending: false }).limit(1);
+  return ((r.data || [])[0] || {}).criado_em || null;
+}
+async function confirmarCadastro(s, ip) {
+  if (s.visto_por) return { ok: true, simulado: true, confirmadoEm: new Date().toISOString() };
+  if (await contarLog(s.cpf, "dados_confirmados", 864e5) < 3) await registrar(s.cpf, "dados_confirmados", null, {}, ip, s);
+  return { ok: true, confirmadoEm: new Date().toISOString() };
 }
 async function siengeEscrever(metodo, caminho, corpo) {
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
@@ -1810,6 +1830,7 @@ module.exports = async function handler(req, res) {
     }
     if (acao === "sair") { await supabaseAdmin().from("cliente_sessoes").delete().eq("token_hash", s.token_hash); return responder(res, 200, { ok: true }); }
     if (acao === "cadastro") return responder(res, 200, await cadastro(s));
+    if (acao === "cadastro-confirmar") return responder(res, 200, await confirmarCadastro(s, ip));
     if (acao === "cadastro-salvar") return responder(res, 200, await salvarCadastro(s, corpo, ip));
     // 10/12/2026: documento (só números) vai junto para o botão "Copiar senha" do boleto (a senha do PDF é o CPF/CNPJ).
     if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), { documento: so(s.cpf) }, s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));

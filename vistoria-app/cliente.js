@@ -271,6 +271,8 @@
     est.carregando = false;
     if (est.token) pintar();
     if (est.dados && est.dados.contratos && est.dados.contratos.length) { verQuitacoes(); carregarAlertas(); }
+    // 11/12/2026: o cadastro já vem para Minha conta e para a confirmação anual dos dados no assistente.
+    if (est.dados && !est.cadastro) api("cadastro").then((d) => { est.cadastro = d; }).catch(() => {});
   }
 
   /* ---------------- aviso de quitação (10/12/2026) ----------------
@@ -435,6 +437,7 @@
     const linha = (id, ic, tit, sub) => `<button type="button" class="acao-linha" ${id}><span class="al-ic">${ic}</span><span class="al-tx"><b>${tit}</b><small>${sub}</small></span><span class="al-seta">›</span></button>`;
     if (est.aba === "atendimento") return `<div class="lista-acoes">
         ${linha('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
+        ${linha('id="g-venc"', "📅", "Alterar vencimento", "Escolha o dia 10, 15 ou 20")}
         ${linha('id="g-cessao"', "🔁", "Transferir titularidade", "Passar o lote para outra pessoa")}
         ${linha('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
         ${linha('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail")}
@@ -442,10 +445,10 @@
       </div>`;
     if (est.aba === "conta") {
       const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
-      return `<div class="geral">
-        <div class="card conta-dados larga" id="conta-dados">${est.cadastro ? htmlBlocosDados(est.cadastro) : `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`}</div>
-        ${CONF.seguranca.digital && !est.sim ? atalho('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos", " larga") : ""}
-      </div>${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
+      // 11/12/2026: cartão de dados em largura total (antes ficava na grade de 2 colunas, pela metade).
+      return `<div class="card conta-dados" id="conta-dados">${est.cadastro ? htmlBlocosDados(est.cadastro) : `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`}</div>
+        ${CONF.seguranca.digital && !est.sim ? `<div class="lista-acoes">${linha('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos")}</div>` : ""}
+      ${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
       <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
     }
     // Início: avisos, resumo de cada contrato (toque abre na aba Contratos) e atalhos.
@@ -493,6 +496,12 @@
       if (L.length === 1) return painelCessao(L[0]);
       if (L.length) escolherLote("Transferir titularidade", L, (c) => painelCessao(c));
     };
+    const gv = document.getElementById("g-venc"); if (gv) gv.onclick = () => {
+      const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c));
+      if (!L.length) return painel("Alterar vencimento", `<p class="sub">Você não tem contrato com parcelas em aberto para trocar o vencimento. 😊</p>`);
+      if (L.length === 1) return painelVencimento(L[0]);
+      escolherLote("Alterar vencimento", L, (c) => painelVencimento(c));
+    };
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
@@ -530,6 +539,7 @@
         else if (ac === "antecipar") painelAntecipar(c);
         else if (ac === "reneg") painelReneg(c);
         else if (ac === "mapa") painelMapas(c);
+        else if (ac === "obra") painelObra(c);
       };
     });
   }
@@ -576,11 +586,31 @@
     return `<div class="ct-reaj"><span>📈</span><div><b>Próximo reajuste: ${esc(quando)}</b><small>As parcelas são corrigidas uma vez por ano${r.indice ? " pelo " + esc(r.indice) : ""}, sempre em ${MESES[r.mes - 1]}.</small></div></div>`;
   }
 
-  // Evolução da obra, resumida e sem datas.
-  function htmlObra(o) {
+  // 11/12/2026: Status da obra (botão no contrato, só quando há obra): % concluída, etapas macro e a data do TVO.
+  function painelObra(c) {
+    const o = c.obra; if (!o) return;
+    const G = window.IntegraCelularGraf;
+    const pct = o.concluida ? 100 : o.pct;
+    const tvo = o.tvo && o.tvo.data ? (o.tvo.entregue
+      ? `<div class="obra-tvo ok-t"><span>✅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Emitido em ${esc(data(o.tvo.data))}</b></div></div>`
+      : `<div class="obra-tvo"><span>📅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Previsão: ${esc(data(o.tvo.data))}</b></div></div>`)
+      : o.tvo && o.tvo.entregue ? `<div class="obra-tvo ok-t"><span>✅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Emitido</b></div></div>` : "";
+    painel("Status da obra", `<p class="sub" style="margin:0 0 6px">${esc(c.empreendimento || "Loteamento")}${(c.unidades || []).length ? " · " + esc(c.unidades.join(", ")) : ""}</p>
+      ${pct != null && G ? `<div class="obra-vel">${G.velocimetro(pct, { cor: "#1b8253", texto: pct + "% concluída", extremos: ["0%", "100%"] })}</div>` : pct != null ? `<div class="obra-barra"><i style="width:${pct}%"></i></div>` : ""}
+      ${tvo}
+      ${o.tvo && (o.tvo.data || o.tvo.entregue) ? `<p class="nota">Com o TVO emitido pela Prefeitura, você já pode protocolar a aprovação do projeto da sua casa e começar a construir.</p>` : ""}
+      ${htmlObra(o, true)}
+      <button type="button" class="btn sec larga-bt" id="ob-fale">💬 Falar sobre a obra</button>`, (r) => {
+      r.querySelector("#ob-fale").onclick = () => painelAtendimento("Obra do loteamento");
+    });
+  }
+  // Evolução da obra, resumida (etapas sem datas internas).
+  function htmlObra(o, noPainel) {
     if (!o) return "";
-    if (o.concluida) return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b><span>Concluída</span></div></div>`;
     const ic = { ok: "✓", andamento: "●", proxima: "○" }, tx = { ok: "concluída", andamento: "em andamento", proxima: "próxima etapa" };
+    if (noPainel) return o.etapas && o.etapas.length ? `<div class="obra"><div class="obra-cab"><b>Etapas da obra</b>${o.concluida ? "<span>Concluída</span>" : ""}</div>
+      <div class="obra-etapas">${o.etapas.map((e) => `<div class="et k-${e.st}"><span>${ic[e.st]}</span><b>${esc(e.nome)}</b><small>${tx[e.st]}</small></div>`).join("")}</div></div>` : "";
+    if (o.concluida) return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b><span>Concluída</span></div></div>`;
     return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b>${o.pct != null ? `<span>${o.pct}% concluída</span>` : ""}</div>
       ${o.pct != null ? `<div class="obra-barra"><i style="width:${o.pct}%"></i></div>` : ""}
       ${o.etapas.length ? `<div class="obra-etapas">${o.etapas.map((e) => `<div class="et k-${e.st}"><span>${ic[e.st]}</span><b>${esc(e.nome)}</b><small>${tx[e.st]}</small></div>`).join("")}</div>` : ""}
@@ -595,7 +625,7 @@
     return `<div class="card">
       <div class="ct-cab"><div><div class="ct-emp">${esc(c.empreendimento || "Contrato")}</div><div class="ct-uni">${esc(c.unidades.join(", "))}${c.contrato ? " · contrato " + esc(c.contrato) : ""} · título ${esc(c.titulo)}</div></div>${selo}</div>
       ${c.erro ? "" : htmlPago(c)}
-      ${htmlObra(c.obra)}
+      ${c.obra ? `<button type="button" class="obra-bt" data-ac="obra" data-t="${esc(c.titulo)}"><span class="ob-ic">🏗️</span><span class="ob-tx"><b>Status da obra</b><small>${c.obra.concluida ? "Obra concluída" : c.obra.pct != null ? c.obra.pct + "% concluída" : "Etapas da obra"}${c.obra.tvo && c.obra.tvo.data ? " · TVO " + (c.obra.tvo.entregue ? "emitido " : "previsto ") + esc(data(c.obra.tvo.data)) : ""}</small></span><span class="al-seta">›</span></button>` : ""}
       ${c.erro ? `<div class="erro">${esc(c.erro)}</div>` : `<div class="ct-nums">
         ${atraso ? `<div><small>Em atraso</small><b class="neg">${brl(c.totalVencido)}</b><em>+ ${brl(c.totalEncargos)} de multa e juros (estimado)</em></div>` : `<div><small>Próxima parcela</small><b>${prox ? brl(prox.valor) : "—"}</b><em>${prox ? "vence em " + data(prox.venc) : "sem parcelas a vencer"}</em></div>`}
         <div><small>A vencer</small><b>${brl(c.totalAVencer)}</b><em>${c.qtdAVencer} parcela${c.qtdAVencer === 1 ? "" : "s"}</em></div>
@@ -843,12 +873,28 @@
   // 11/12/2026: Minha conta mostra os dados direto (sem "Atualizar meus dados"); tocar num bloco abre a edição.
   function htmlBlocosDados(d) {
     const bloco = (id, ic, tit, val) => est.previa
-      ? `<div class="dd-bloco"><div class="dd-cab"><span>${ic}</span><b>${tit}</b></div><div class="dd-val">${val || `<span class="sub">Não informado</span>`}</div></div>`
-      : `<button type="button" class="dd-bloco dd-toque" data-edc="${id}"><div class="dd-cab"><span>${ic}</span><b>${tit}</b><span class="dd-alt">Alterar ›</span></div><div class="dd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</div></button>`;
-    return `<div class="sec-tit" style="margin:0 0 4px">Meus dados</div>
+      ? `<div class="cd-linha"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado</span>`}</span></span></div>`
+      : `<button type="button" class="cd-linha" data-edc="${id}"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</span></span><span class="cd-alt">Alterar</span></button>`;
+    const conf = d.confirmadoEm && !precisaConfirmar()
+      ? `<div class="cd-conf ok-c">✓ Dados confirmados em ${esc(data(String(d.confirmadoEm).slice(0, 10)))}</div>`
+      : !est.previa ? `<div class="cd-conf pede"><span>Seus dados continuam certos? Confirme uma vez por ano.</span><button type="button" class="btn" id="cd-ok">Está tudo certo</button></div>` : "";
+    return `<div class="cd-tit">Meus dados</div>
       ${bloco("email", "✉️", "E-mail", esc(d.email))}
       ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
-      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}`;
+      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}
+      ${conf}`;
+  }
+  // 11/12/2026: confirmação anual (servidor: cadastro.confirmar; no simulador, uma vez por sessão para testar).
+  function precisaConfirmar() {
+    const d = est.cadastro;
+    if (!d || est.previa && !est.sim) return false;
+    return est.sim ? !est.confirmouSim : !!d.confirmar;
+  }
+  async function confirmarDados() {
+    const o = await api("cadastro-confirmar", {});
+    if (est.sim) est.confirmouSim = true;
+    if (est.cadastro) { est.cadastro.confirmar = false; est.cadastro.confirmadoEm = o.confirmadoEm || new Date().toISOString(); }
+    return o;
   }
   async function contaDados(forcar) {
     const box = document.getElementById("conta-dados"); if (!box) return;
@@ -859,6 +905,8 @@
     const b2 = document.getElementById("conta-dados"); if (!b2) return;
     b2.innerHTML = htmlBlocosDados(est.cadastro);
     b2.querySelectorAll("[data-edc]").forEach((b) => { b.onclick = () => { painel("Meus dados", ""); dadosEditar(est.cadastro, b.getAttribute("data-edc")); }; });
+    const ok = b2.querySelector("#cd-ok");
+    if (ok) ok.onclick = async () => { ok.disabled = true; ok.textContent = "Confirmando…"; try { await confirmarDados(); contaDados(); } catch (e) { ok.disabled = false; ok.textContent = "Está tudo certo"; alert(e.message); } };
   }
   function dadosVer(d, aviso) {
     // 10/12/2026: o bloco inteiro abre a edição (mais fácil de tocar no celular).
@@ -875,7 +923,9 @@
   }
   function resultadoDados(d, o) {
     const aviso = o.gravado ? `<div class="ok">✓ Pronto! Seu cadastro foi atualizado.</div>` : `<div class="ok">✓ Pedido enviado. A equipe confere e atualiza o seu cadastro; a resposta aparece em <b>Meus pedidos</b>.</div>`;
+    if (est.sim) est.confirmouSim = true;
     if (o.gravado) return api("cadastro").then((n) => { est.cadastro = n; contaDados(); dadosVer(n, aviso); }).catch(() => dadosVer(d, aviso));
+    if (est.cadastro) { est.cadastro.confirmar = false; est.cadastro.confirmadoEm = new Date().toISOString(); }
     est.pedidos = null;
     dadosVer(d, aviso);
   }
@@ -1094,6 +1144,7 @@
     vencimento: "Deu certo a troca do vencimento? Se ficou alguma dúvida, me conte. Precisa de mais alguma coisa?",
     canais: "Encontrou o contato que precisava? Posso ajudar em mais alguma coisa?",
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
+    dados: "Conseguiu atualizar os seus dados? Obrigado por manter o cadastro em dia! 💚 Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
   const SUGESTOES = ["🧾 2ª via do boleto", "📄 Extrato", "💰 Quanto falta para quitar?", "🏡 Realize seu sonho da casa própria", "⏰ Tenho parcela vencida?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🔁 Transferir titularidade", "🤝 Renegociar dívida"];
@@ -1204,6 +1255,9 @@
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.tipo === "dados_ok") return a.feito ? `<div class="ok">✓ Dados confirmados</div>` : b("✓ Está tudo certo", "");
+    if (a.tipo === "dados_mudou") return b("✏️ Mudou algo");
+    if (a.tipo === "dados_bloco") return b({ email: "✉️ E-mail", telefones: "📱 Telefone", endereco: "🏠 Endereço" }[a.bloco] || "Alterar");
     if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.simulado) return `<div class="ok">🧪 Simulação: num atendimento de verdade, isto iria para a central com o resumo${a.complemento ? " e o complemento" : ""}. Veja nos bastidores do Integra.</div>`;
     if (a.tipo === "financiamento_time") return a.feito
@@ -1240,8 +1294,17 @@
       + (resto.length ? (maisAberto ? resto.map(bt).join("") + `<button type="button" class="ch-mais" data-chmais>➖ Menos assuntos</button>` : `<button type="button" class="ch-mais" data-chmais>➕ Mais assuntos (${resto.length})</button>`) : "")
       + (chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "");
   };
+  function msgConfirmarDados() {
+    const d = est.cadastro || {};
+    const fones = (d.telefones || []).map((p) => foneFmt(p)).join(", ");
+    return { papel: "assistant", confDados: true,
+      texto: CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem") + "\n\nAntes de começarmos: uma vez por ano conferimos os seus dados de contato. Eles continuam certos?\n\n"
+        + "**E-mail:** " + (d.email || "não informado") + "\n**Telefone:** " + (fones || "não informado") + "\n**Endereço:** " + (endTxt(d.endereco) || "não informado"),
+      acoes: [{ tipo: "dados_ok" }, { tipo: "dados_mudou" }] };
+  }
   function painelChat() {
     const C = lerChat();
+    if (!C.msgs.length && !est.confPerguntado && precisaConfirmar()) { est.confPerguntado = true; C.msgs.push(msgConfirmarDados()); guardarChat(C); }
     const encerrado = est.chatEncerrado && !C.msgs.length; est.chatEncerrado = false;
     let ocupado = false;
     const btOuvir = (m, i) => CONF.voz.respostaEmAudio && temFala() && !m.erro && m.texto ? `<button type="button" class="ch-ouvir${falandoIdx === i ? " on" : ""}" data-chouvir="${i}">${falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"}</button>` : "";
@@ -1389,6 +1452,24 @@
               b.disabled = false; b.textContent = "💬 Falar com nosso time"; alert(e.message);
             }
             return;
+          }
+          // 11/12/2026: confirmação anual dos dados de contato.
+          if (a.tipo === "dados_ok") {
+            if (a.feito) return;
+            b.disabled = true; b.textContent = "Confirmando…";
+            try { await confirmarDados(); } catch (e) { b.disabled = false; b.textContent = "✓ Está tudo certo"; return alert(e.message); }
+            C.msgs[i].acoes = [{ tipo: "dados_ok", feito: true }];
+            C.msgs.push({ papel: "assistant", texto: "Obrigado por confirmar! ✅ Em que posso ajudar hoje?", acoes: [], sugestoes: listaAtalhos().slice(0, 4).map((x) => x.t) });
+            guardarChat(C); return redesenhar();
+          }
+          if (a.tipo === "dados_mudou") {
+            C.msgs[i].acoes = C.msgs[i].acoes.filter((x) => x.tipo !== "dados_mudou");
+            C.msgs.push({ papel: "user", texto: "Mudou algo" }, { papel: "assistant", texto: "Sem problema! O que mudou? Toque abaixo e atualize. 😊", acoes: [{ tipo: "dados_bloco", bloco: "email" }, { tipo: "dados_bloco", bloco: "telefones" }, { tipo: "dados_bloco", bloco: "endereco" }] });
+            guardarChat(C); return redesenhar();
+          }
+          if (a.tipo === "dados_bloco") {
+            if (!est.cadastro) { try { est.cadastro = await api("cadastro"); } catch (e) { return alert(e.message); } }
+            est.voltarChat = "dados"; painel("Meus dados", ""); return dadosEditar(est.cadastro, a.bloco);
           }
           if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
           if (a.tipo === "cessao") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "cessao"; return painelCessao(c); }
@@ -1553,10 +1634,10 @@
   }
 
   const ASSUNTOS = ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"];
-  function painelAtendimento() {
+  function painelAtendimento(assunto) {
     const L = (est.dados && est.dados.contratos) || [];
     painel("Abrir atendimento", `<p class="sub">Sua mensagem vai para a central de relacionamento. A resposta aparece em Meus pedidos e no seu e-mail.</p>
-      <div class="campo"><label>Assunto</label><select id="at-ass">${ASSUNTOS.map((a) => `<option>${esc(a)}</option>`).join("")}</select></div>
+      <div class="campo"><label>Assunto</label><select id="at-ass">${ASSUNTOS.map((a) => `<option${typeof assunto === "string" && a === assunto ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
       ${L.length ? `<div class="campo"><label>Contrato</label><select id="at-ct">${L.length > 1 ? `<option value="">Todos / não se aplica</option>` : ""}${L.map((c) => `<option value="${esc(c.titulo)}" ${c.titulo === est.sel ? "selected" : ""}>${esc((c.empreendimento || "Contrato") + (c.unidades.length ? " · " + c.unidades.join(", ") : ""))}</option>`).join("")}</select></div>` : ""}
       <div class="campo"><label>Mensagem</label><textarea id="at-msg" rows="4" maxlength="1500" placeholder="Conte o que você precisa"></textarea></div>
       <button type="button" class="btn lg" id="at-ok">Enviar para a central</button><div id="at-res"></div>

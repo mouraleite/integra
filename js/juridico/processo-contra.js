@@ -109,7 +109,8 @@ const ProcessoContraApp = {
 
   init() {
     this.motivos = this.motivosDoCadastro();
-    this.popup = this.podeEditar();
+    // 11/12/2026: o menu Processos abre sempre na lista (o formulário só pelo "+ Novo processo").
+    if (!this.salvando) { this.aba = "andamento"; this.popup = false; }
     this.render();
     this.carregar();
     this.carregarMotivosFluxos();
@@ -125,7 +126,7 @@ const ProcessoContraApp = {
   abaAtual() {
     if (this.abertoId) return "andamento";
     if (!this.podeEditar()) return "andamento";
-    return this.aba || (this.popup ? "novo" : "andamento");
+    return this.aba === "novo" ? "novo" : "andamento";
   },
 
   setAba(id) {
@@ -133,14 +134,15 @@ const ProcessoContraApp = {
     this.abertoId = "";
     this.popup = this.aba === "novo";
     this.render();
+    const box = document.querySelector(".pc-page");
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
   },
 
+  /* 11/12/2026: o menu virou "Processos": abre na lista; "+ Novo processo" abre o formulário com "← Processos"
+     (sem as duas abas para alternar). */
   abasTopoHtml() {
-    if (!this.podeEditar()) return "";
-    const aba = this.abaAtual();
-    const n = (this.itens || []).filter((it) => !this.encerrado(it)).length;
-    const tab = (id, icon, txt, count) => `<button type="button" role="tab" aria-selected="${aba === id}" class="ml-tab${aba === id ? " is-active" : ""}" data-pc-aba="${id}"><i data-lucide="${icon}"></i> ${txt}${count != null ? ` <span class="ml-tab-count">${count}</span>` : ""}</button>`;
-    return `<div class="ml-tabs pc-abas-topo" role="tablist">${tab("novo", "file-plus", "Novo processo")}${tab("andamento", "columns-3", "Processos em andamento", n)}</div>`;
+    if (this.abaAtual() !== "novo") return "";
+    return `<div class="pc-volta-topo"><button type="button" class="btn btn-outline" data-pc-aba="andamento"><i data-lucide="arrow-left"></i> Processos</button><h3>Novo processo</h3></div>`;
   },
 
   render() {
@@ -1544,7 +1546,9 @@ const ProcessoContraApp = {
     return !!item && (item.status === "encerrado" || !!item.encerradoEm);
   },
 
-  /** Etapas do fluxo (motivo) em ordem: cada etapa raiz seguida das suas filhas, pela ordem do cadastro. */
+  /** 11/12/2026: etapas do fluxo (motivo). Só as etapas raiz contam no avanço; as filhas e netas vêm em `subs`
+   * (sub-etapas, na ordem do cadastro). Itens presos a uma etapa que não existe neste fluxo (sobras copiadas de
+   * outro fluxo) ficam de fora: antes eles iam para o fim da lista e o processo mostrava 22 etapas em vez de 6. */
   etapasDoFluxo(fluxoId) {
     const app = window.FluxosProcesso;
     const fluxo = ((app && app.state && app.state.fluxos) || []).find((f) => String(f.id) === String(fluxoId));
@@ -1553,21 +1557,34 @@ const ProcessoContraApp = {
     const ids = new Set(lista.map((e) => String(e.id)));
     const filhos = {};
     lista.forEach((e, i) => {
-      const pai = e.parentId && ids.has(String(e.parentId)) && String(e.parentId) !== String(e.id) ? String(e.parentId) : "";
+      const temPai = e.parentId != null && String(e.parentId) !== "" && String(e.parentId) !== String(e.id);
+      if (temPai && !ids.has(String(e.parentId))) return; // órfã: o pai é de outro fluxo
+      const pai = temPai ? String(e.parentId) : "";
       (filhos[pai] = filhos[pai] || []).push({ e, i });
     });
     Object.keys(filhos).forEach((k) => filhos[k].sort((a, b) => (Number(a.e.order) || 0) - (Number(b.e.order) || 0) || a.i - b.i));
-    const out = [];
     const vistos = new Set();
-    const andar = (pai) => (filhos[pai] || []).forEach(({ e }) => {
-      if (vistos.has(String(e.id))) return;
+    const descendentes = (pai, nivel, out) => {
+      (filhos[pai] || []).forEach(({ e }) => {
+        if (vistos.has(String(e.id))) return;
+        vistos.add(String(e.id));
+        out.push(Object.assign({}, e, { nivel }));
+        descendentes(String(e.id), nivel + 1, out);
+      });
+      return out;
+    };
+    return (filhos[""] || []).map(({ e }) => {
       vistos.add(String(e.id));
-      out.push(e);
-      andar(String(e.id));
+      return Object.assign({}, e, { subs: descendentes(String(e.id), 1, []) });
     });
-    andar("");
-    lista.forEach((e) => { if (!vistos.has(String(e.id))) out.push(e); });
-    return out;
+  },
+
+  /** Nome de qualquer etapa do fluxo pelo id (para o histórico de processos antigos). */
+  nomeEtapa(item, id) {
+    const app = window.FluxosProcesso;
+    const fluxo = ((app && app.state && app.state.fluxos) || []).find((f) => String(f.id) === String(item && item.motivoId));
+    const e = ((fluxo && fluxo.etapas) || []).find((x) => x && String(x.id) === String(id));
+    return e ? (e.nome || "Etapa") : (id === "processo" ? "Processo" : "Etapa");
   },
 
   somarDias(iso, dias) {
@@ -1580,8 +1597,16 @@ const ProcessoContraApp = {
   /** Etapa atual, posição, prazo (início da etapa + dias) e se venceu. */
   etapaInfo(item) {
     const etapas = this.etapasDoFluxo(item && item.motivoId);
-    let idx = etapas.findIndex((e) => String(e.id) === String(item && item.etapaAtualId || ""));
-    if (idx < 0 && etapas.length && !this.encerrado(item)) idx = 0;
+    const atualId = String(item && item.etapaAtualId || "");
+    let idx = etapas.findIndex((e) => String(e.id) === atualId);
+    // Processos abertos antes de 11/12/2026: a etapa atual podia ser uma sub-etapa (vale a etapa acima dela) ou uma
+    // etapa de outro fluxo (vale a primeira etapa ainda não concluída).
+    if (idx < 0 && atualId) idx = etapas.findIndex((e) => (e.subs || []).some((x) => String(x.id) === atualId));
+    if (idx < 0 && etapas.length && !this.encerrado(item)) {
+      const feitas = (item && item.etapasConcluidas) || {};
+      idx = etapas.findIndex((e) => !feitas[e.id]);
+      if (idx < 0) idx = etapas.length - 1;
+    }
     const etapa = idx >= 0 ? etapas[idx] : null;
     const inicio = (item && (item.etapaInicioEm || item.createdAt)) || "";
     const dias = etapa ? Number(etapa.dias) || 0 : 0;
@@ -1599,6 +1624,118 @@ const ProcessoContraApp = {
     if (box && box.scrollIntoView) box.scrollIntoView({ block: "start" });
   },
 
+  usuario() {
+    const u = (window.AppState && AppState.currentUser) || {};
+    return u.name || u.nome || u.email || "";
+  },
+
+  iniciais(nome) {
+    const p = String(nome || "?").trim().split(/\s+/).filter(Boolean);
+    return ((p[0] || "?")[0] + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase();
+  },
+
+  notasDe(item, etapaId) {
+    const n = item && item.notas && item.notas[etapaId];
+    return Array.isArray(n) ? n : [];
+  },
+
+  htmlArquivo(a, remover) {
+    const nome = this.esc(a && a.name ? a.name : "Anexo");
+    const tam = a && a.size ? ` <small>${this.esc(this.tamanhoArquivo(a.size))}</small>` : "";
+    const corpo = `<i data-lucide="paperclip"></i> <span>${nome}</span>${tam}`;
+    return a && a.url ? `<a class="pc-arq" href="${this.esc(a.url)}" target="_blank" rel="noopener">${corpo}</a>`
+      : `<span class="pc-arq">${corpo}${remover != null ? ` <button type="button" class="pc-arq-x" data-pc-arq-x="${this.esc(remover)}" title="Tirar">×</button>` : ""}</span>`;
+  },
+
+  /** Bloco de notas internas de uma etapa ou sub-etapa (texto, anexos, autor e data). */
+  notasHtml(item, etapaId, editavel) {
+    const notas = this.notasDe(item, etapaId).slice().sort((a, b) => String(b.em || "").localeCompare(String(a.em || "")));
+    this.notaArqs = this.notaArqs || {};
+    this.notaTxt = this.notaTxt || {};
+    const pend = this.notaArqs[etapaId] || [];
+    const k = this.esc(etapaId);
+    const lista = notas.map((n) => `<div class="pc-nota">
+        <span class="pc-nota-av">${this.esc(this.iniciais(n.por))}</span>
+        <div class="pc-nota-c"><div class="pc-nota-meta"><b>${this.esc(n.por || "—")}</b> · ${this.esc(this.quando(n.em))}</div>
+          ${n.texto ? `<p>${this.esc(n.texto)}</p>` : ""}
+          ${(n.anexos || []).length ? `<div class="pc-arqs">${n.anexos.map((a) => this.htmlArquivo(a)).join("")}</div>` : ""}</div>
+      </div>`).join("");
+    return `<div class="pc-notas" data-pc-notas="${k}">
+      <div class="pc-notas-cab"><i data-lucide="message-square-text"></i><b>Notas internas</b>${notas.length ? `<span class="pc-notas-n">${notas.length}</span>` : ""}<span class="pc-notas-priv"><i data-lucide="lock"></i> Visível apenas para a equipe</span></div>
+      ${editavel ? `<textarea class="form-control pc-nota-txt" rows="3" data-pc-nota-txt="${k}" placeholder="Escreva uma nota interna sobre esta etapa (ex.: protocolo, contato com o cartório, observações do advogado)...">${this.esc(this.notaTxt[etapaId] || "")}</textarea>
+        ${pend.length ? `<div class="pc-arqs">${pend.map((f, i) => this.htmlArquivo({ name: f.name, size: f.size }, etapaId + "|" + i)).join("")}</div>` : ""}
+        <div class="pc-nota-barra">
+          <label class="pc-nota-anexar"><i data-lucide="paperclip"></i> Anexar arquivo<input type="file" multiple hidden data-pc-nota-arq="${k}" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"></label>
+          <small>PDF, imagens, DOC e XLS · até 20 MB</small>
+          <button type="button" class="btn btn-outline pc-nota-add" data-pc-nota-add="${k}"${this.salvandoNota ? " disabled" : ""}>${this.salvandoNota === etapaId ? "Salvando…" : "+ Adicionar nota"}</button>
+        </div>` : ""}
+      ${lista || (editavel ? "" : `<p class="pc-notas-vazio">Sem notas.</p>`)}
+    </div>`;
+  },
+
+  subEtapasHtml(item, etapa, edita, fim) {
+    const subs = etapa.subs || [];
+    if (!subs.length) return "";
+    const feitas = item.etapasConcluidas || {};
+    this.subAberta = this.subAberta || {};
+    return `<div class="pc-subs"><div class="pc-subs-tit">Sub-etapas</div>${subs.map((x) => {
+      const f = feitas[x.id];
+      const n = this.notasDe(item, x.id).length;
+      const aberta = !!this.subAberta[x.id];
+      return `<div class="pc-sub${f ? " is-feita" : ""}" style="margin-left:${(x.nivel - 1) * 18}px">
+        <div class="pc-sub-linha">
+          ${edita && !fim ? `<button type="button" class="pc-sub-check" data-pc-sub="${this.esc(x.id)}" title="${f ? "Desmarcar" : "Marcar como feita"}">${f ? '<i data-lucide="check"></i>' : ""}</button>` : `<span class="pc-sub-check is-ro">${f ? '<i data-lucide="check"></i>' : ""}</span>`}
+          <div class="pc-sub-tx"><b>${this.esc(x.nome || "Sub-etapa")}</b>${f ? `<small>Feita em ${this.esc(this.quando(f.em))}${f.por ? " por " + this.esc(f.por) : ""}</small>` : (Number(x.dias) ? `<small>${Number(x.dias)} dia(s)</small>` : "")}</div>
+          <button type="button" class="pc-sub-notas${aberta ? " is-on" : ""}" data-pc-sub-notas="${this.esc(x.id)}"><i data-lucide="message-square-text"></i> ${n ? n + (n === 1 ? " nota" : " notas") : "Notas"}</button>
+        </div>
+        ${aberta ? this.notasHtml(item, x.id, edita) : ""}
+      </div>`;
+    }).join("")}</div>`;
+  },
+
+  /** Todos os anexos do processo: da abertura, os gerais e os das notas (com a etapa de origem). */
+  anexosDoProcesso(item) {
+    const out = [];
+    (Array.isArray(item.anexos) ? item.anexos : []).forEach((a) => out.push({ a, origem: a && a.em ? "Anexo do processo" : "Abertura do processo", em: (a && a.em) || item.createdAt, por: (a && a.por) || item.createdBy }));
+    Object.keys(item.notas || {}).forEach((eid) => this.notasDe(item, eid).forEach((n) => (n.anexos || []).forEach((a) => out.push({ a, origem: "Nota · " + this.nomeEtapa(item, eid), em: n.em, por: n.por }))));
+    return out.sort((x, y) => String(y.em || "").localeCompare(String(x.em || "")));
+  },
+
+  anexosHtml(item, edita) {
+    const L = this.anexosDoProcesso(item);
+    return `<div class="crm-card pc-detalhe-card">
+      <div class="pc-esteira-head"><h3>Anexos do processo</h3>${edita ? `<label class="btn btn-outline pc-anexar-geral"><i data-lucide="paperclip"></i> ${this.enviandoAnexo ? "Enviando…" : "Anexar arquivo"}<input type="file" multiple hidden data-pc-anexo-geral accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"></label>` : `<span>${L.length} arquivo(s)</span>`}</div>
+      ${L.length ? `<table class="cc-table pc-anexos-tab"><thead><tr><th>Arquivo</th><th>Origem</th><th>Enviado por</th><th>Data</th></tr></thead><tbody>
+        ${L.map((x) => `<tr><td>${this.htmlArquivo(x.a)}</td><td>${this.esc(x.origem)}</td><td>${this.esc(x.por || "—")}</td><td>${this.esc(this.quando(x.em))}</td></tr>`).join("")}
+      </tbody></table>` : `<p class="cj-nota" style="padding:14px 16px;">Nenhum anexo ainda.</p>`}
+    </div>`;
+  },
+
+  /** Linha do tempo do processo (como no Financiamento): tudo o que foi feito, do mais novo ao mais antigo. */
+  historicoHtml(item) {
+    const ev = [];
+    const add = (em, tipo, etapa, texto, por, cls) => { if (em) ev.push({ em, tipo, etapa, texto, por, cls }); };
+    const raiz = new Set(this.etapasDoFluxo(item.motivoId).map((e) => String(e.id)));
+    add(item.createdAt, "Aberto", "Processo", "Processo aberto" + ((item.anexos || []).length ? " com " + item.anexos.length + " anexo(s)" : ""), item.createdBy, "is-abre");
+    Object.keys(item.etapasConcluidas || {}).forEach((id) => {
+      const f = item.etapasConcluidas[id] || {};
+      add(f.em, raiz.has(String(id)) ? "Etapa concluída" : "Sub-etapa feita", this.nomeEtapa(item, id), "", f.por, "is-ok");
+    });
+    Object.keys(item.notas || {}).forEach((id) => this.notasDe(item, id).forEach((n) => add(n.em, "Nota", this.nomeEtapa(item, id), (n.texto || "") + ((n.anexos || []).length ? (n.texto ? " · " : "") + "📎 " + n.anexos.map((a) => a.name).join(", ") : ""), n.por, "")));
+    (item.anexos || []).forEach((a) => { if (a && a.em) add(a.em, "Documento", "Processo", a.name || "Anexo", a.por, "is-doc"); });
+    (item.historico || []).forEach((h) => add(h.em, h.tipo === "encerrado" ? "Encerrado" : h.tipo === "voltou" ? "Etapa voltada" : (h.tipo || "Evento"), this.nomeEtapa(item, h.etapaId), h.texto || "", h.por, h.tipo === "encerrado" ? "is-fim" : "is-volta"));
+    if (item.encerradoEm && !(item.historico || []).some((h) => h.tipo === "encerrado")) add(item.encerradoEm, "Encerrado", "Processo", "", "", "is-fim");
+    ev.sort((a, b) => String(b.em).localeCompare(String(a.em)));
+    return `<div class="crm-card pc-detalhe-card">
+      <div class="pc-esteira-head"><h3>Histórico do processo</h3><span>${ev.length} registro(s)</span></div>
+      <div class="pc-hist">${ev.map((e) => `<div class="pc-hist-item ${e.cls || ""}">
+        <div class="pc-hist-data">${this.esc(this.dataBr(e.em))}<small>${this.esc(String(this.quando(e.em)).split(/,\s*/)[1] || "")}</small></div>
+        <span class="pc-hist-ponto"></span>
+        <div class="pc-hist-corpo"><div class="pc-hist-meta"><span class="pc-hist-tipo">${this.esc(e.tipo)}</span>${this.esc(e.etapa)}${e.por ? ` <em>· ${this.esc(e.por)}</em>` : ""}</div>${e.texto ? `<p>${this.esc(e.texto)}</p>` : ""}</div>
+      </div>`).join("")}</div>
+    </div>`;
+  },
+
   detalheHtml() {
     const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
     if (!item) return `<p class="cj-nota">Processo não encontrado. <button type="button" class="btn btn-outline" data-pc-voltar>Voltar para a lista</button></p>`;
@@ -1607,49 +1744,159 @@ const ProcessoContraApp = {
     const fim = this.encerrado(item);
     const lados = this.nomesPartes(item);
     const feitas = item.etapasConcluidas && typeof item.etapasConcluidas === "object" ? item.etapasConcluidas : {};
+    this.etapaAberta = this.etapaAberta || {};
+    const aba = this.abaProc === "anexos" ? "anexos" : "etapas";
+    const nAnexos = this.anexosDoProcesso(item).length;
     const linhas = info.etapas.map((e, i) => {
       const feita = feitas[e.id];
       const atual = !fim && i === info.idx;
+      const aberta = atual || !!this.etapaAberta[e.id];
       const estado = feita ? "is-feita" : (atual ? (info.vencida ? "is-atual is-venc" : "is-atual") : "");
       const marca = feita ? `<i data-lucide="check" style="width:14px;height:14px;"></i>` : String(i + 1);
+      const nNotas = this.notasDe(item, e.id).length;
+      const nSubs = (e.subs || []).length, nSubsOk = (e.subs || []).filter((x) => feitas[x.id]).length;
       const sub = feita
         ? `Concluída em ${this.esc(this.quando(feita.em))}${feita.por ? " por " + this.esc(feita.por) : ""}`
         : (atual ? `${Number(e.dias) ? Number(e.dias) + " dia(s) · prazo " + this.esc(this.dataBr(info.limite)) : "sem prazo"}${info.vencida ? " · <b>vencida</b>" : ""}` : (Number(e.dias) ? Number(e.dias) + " dia(s)" : ""));
-      return `<li class="pc-etapa ${estado}">
-          <span class="pc-etapa-num">${marca}</span>
-          <div class="pc-etapa-txt"><strong>${this.esc(e.nome || "Etapa")}</strong><small>${sub}</small>${e.descricao ? `<span class="pc-etapa-desc">${this.esc(String(e.descricao).trim())}</span>` : ""}</div>
-          ${atual && edita ? `<div class="pc-etapa-acoes">${i > 0 ? `<button type="button" class="btn btn-outline" data-pc-voltar-etapa>Voltar etapa</button>` : ""}<button type="button" class="btn btn-primary" data-pc-concluir="${this.esc(e.id)}">Concluir etapa</button></div>` : ""}
+      const resumo = [nSubs ? `${nSubsOk}/${nSubs} sub-etapas` : "", nNotas ? `${nNotas} nota(s)` : ""].filter(Boolean).join(" · ");
+      return `<li class="pc-etapa ${estado}${aberta ? " is-aberta" : ""}">
+          <div class="pc-etapa-topo">
+            <span class="pc-etapa-num">${marca}</span>
+            <div class="pc-etapa-txt"><strong>${this.esc(e.nome || "Etapa")}</strong><small>${sub}${resumo && !atual ? ` · ${resumo}` : ""}</small>${e.descricao && aberta ? `<span class="pc-etapa-desc">${this.esc(String(e.descricao).trim())}</span>` : ""}</div>
+            ${atual && edita ? `<div class="pc-etapa-acoes">${i > 0 ? `<button type="button" class="btn btn-outline" data-pc-voltar-etapa>Voltar etapa</button>` : ""}<button type="button" class="btn btn-primary" data-pc-concluir="${this.esc(e.id)}">Concluir etapa</button></div>`
+              : (!atual ? `<button type="button" class="pc-etapa-abrir" data-pc-etapa-abrir="${this.esc(e.id)}">${aberta ? "Fechar" : "Ver notas"}<i data-lucide="${aberta ? "chevron-up" : "chevron-down"}"></i></button>` : "")}
+          </div>
+          ${aberta ? `<div class="pc-etapa-corpo">${this.subEtapasHtml(item, e, edita, fim)}${this.notasHtml(item, e.id, edita && (atual || !fim))}</div>` : ""}
         </li>`;
     }).join("");
     const campo = (rot, val) => `<div class="pc-dado"><span>${rot}</span><strong>${val}</strong></div>`;
-    return `<div class="pc-detalhe-topo">
-        <button type="button" class="btn btn-outline" data-pc-voltar style="height:38px;display:inline-flex;align-items:center;gap:6px;"><i data-lucide="arrow-left" style="width:15px;height:15px;"></i> Processos em andamento</button>
-        ${edita && !fim ? `<button type="button" class="btn btn-cancel" data-pc-encerrar style="height:38px;">Encerrar processo</button>` : ""}
-      </div>
-      <div class="crm-card pc-detalhe-card">
-        <div class="pc-esteira-head"><h3>Processo ${this.esc(this.formatarProcesso(item.processo) || item.processo || "")}</h3><span>${fim ? `<span class="pc-chip is-fim">Encerrado em ${this.esc(this.dataBr(item.encerradoEm))}</span>` : (info.etapa ? `Etapa ${info.pos} de ${info.etapas.length}${info.vencida ? ` · <span class="pc-chip is-venc">VENCIDA</span>` : ""}` : "")}</span></div>
+    const chip = fim ? `<span class="pc-chip-etapa is-fim">Encerrado em ${this.esc(this.dataBr(item.encerradoEm))}</span>`
+      : info.etapa ? `<span class="pc-chip-etapa${info.vencida ? " is-venc" : ""}">Etapa ${info.pos} de ${info.etapas.length}${info.limite ? " · prazo " + this.esc(this.dataBr(info.limite)) : ""}${info.vencida ? " · VENCIDA" : ""}</span>` : "";
+    return `<div class="crm-card pc-cab">
+        <div class="pc-cab-barra">
+          <button type="button" class="btn btn-outline" data-pc-voltar><i data-lucide="arrow-left"></i> Processos</button>
+          <span style="flex:1"></span>
+          ${chip}
+          ${edita && !fim ? `<button type="button" class="btn pc-encerrar" data-pc-encerrar><i data-lucide="archive-x"></i> Encerrar processo</button>` : ""}
+        </div>
+        <div class="pc-cab-tit"><h2>Processo ${this.esc(this.formatarProcesso(item.processo) || item.processo || "")}</h2><span>${this.esc(this.nomeMotivoItem(item))}</span></div>
         <div class="pc-dados-grid">
           ${campo("Autor", this.esc(lados.autor))}
           ${campo("Réu", this.esc(lados.reu))}
-          ${campo("Motivo (fluxo)", this.esc(this.nomeMotivoItem(item)))}
           ${campo("Valor da causa", this.esc(this.money(item.valorCausa)))}
           ${campo("Aberto por", this.esc((item.createdBy || "—") + " · " + this.quando(item.createdAt)))}
-          ${campo("Anexos", this.htmlAnexosItem(item))}
+          ${campo("Etapa atual", fim ? "Encerrado" : this.esc(info.etapa ? info.pos + ". " + (info.etapa.nome || "") : "—"))}
+          ${campo("Prazo da etapa", fim ? "—" : `<span${info.vencida ? ' style="color:#b91c1c"' : ""}>${this.esc(info.limite ? this.dataBr(info.limite) : "sem prazo")}</span>`)}
         </div>
       </div>
-      <div class="crm-card pc-detalhe-card">
+      <div class="ml-tabs pc-abas-proc" role="tablist">
+        <button type="button" role="tab" class="ml-tab${aba === "etapas" ? " is-active" : ""}" data-pc-abaproc="etapas"><i data-lucide="list-checks"></i> Etapas <span class="ml-tab-count">${info.etapas.length}</span></button>
+        <button type="button" role="tab" class="ml-tab${aba === "anexos" ? " is-active" : ""}" data-pc-abaproc="anexos"><i data-lucide="paperclip"></i> Anexos <span class="ml-tab-count">${nAnexos}</span></button>
+      </div>
+      ${aba === "anexos" ? this.anexosHtml(item, edita) : `<div class="crm-card pc-detalhe-card">
         <div class="pc-esteira-head"><h3>Etapas do fluxo</h3><span>${info.etapas.length} etapa(s)</span></div>
         ${info.etapas.length ? `<ol class="pc-etapas">${linhas}</ol>` : `<p class="cj-nota" style="padding:12px 16px;">O fluxo deste motivo ainda não tem etapas cadastradas (Configurações do jurídico › Fluxos de processo).</p>`}
-      </div>`;
+      </div>
+      ${this.historicoHtml(item)}`}`;
   },
 
   ligarDetalhe() {
     const root = document.getElementById("pc-detalhe");
     if (!root) return;
-    root.querySelectorAll("[data-pc-voltar]").forEach((b) => b.addEventListener("click", () => { this.abertoId = ""; this.render(); }));
+    const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    root.querySelectorAll("[data-pc-voltar]").forEach((b) => b.addEventListener("click", () => { this.abertoId = ""; this.abaProc = "etapas"; this.render(); }));
     root.querySelectorAll("[data-pc-concluir]").forEach((b) => b.addEventListener("click", () => this.moverEtapa(1)));
     root.querySelectorAll("[data-pc-voltar-etapa]").forEach((b) => b.addEventListener("click", () => this.moverEtapa(-1)));
     root.querySelectorAll("[data-pc-encerrar]").forEach((b) => b.addEventListener("click", () => this.encerrarProcesso()));
+    root.querySelectorAll("[data-pc-abaproc]").forEach((b) => b.addEventListener("click", () => { this.abaProc = b.getAttribute("data-pc-abaproc"); this.render(); }));
+    root.querySelectorAll("[data-pc-etapa-abrir]").forEach((b) => b.addEventListener("click", () => { const id = b.getAttribute("data-pc-etapa-abrir"); this.etapaAberta[id] = !this.etapaAberta[id]; this.render(); }));
+    root.querySelectorAll("[data-pc-sub-notas]").forEach((b) => b.addEventListener("click", () => { const id = b.getAttribute("data-pc-sub-notas"); this.subAberta[id] = !this.subAberta[id]; this.render(); }));
+    root.querySelectorAll("[data-pc-sub]").forEach((b) => b.addEventListener("click", () => this.marcarSub(b.getAttribute("data-pc-sub"))));
+    root.querySelectorAll("[data-pc-nota-txt]").forEach((t) => t.addEventListener("input", () => { this.notaTxt[t.getAttribute("data-pc-nota-txt")] = t.value; }));
+    root.querySelectorAll("[data-pc-nota-arq]").forEach((inp) => inp.addEventListener("change", () => {
+      const id = inp.getAttribute("data-pc-nota-arq");
+      const novos = Array.from(inp.files || []);
+      const grande = novos.find((f) => f.size > 20 * 1024 * 1024);
+      if (grande) { alert("O arquivo " + grande.name + " passa de 20 MB."); return; }
+      this.notaArqs[id] = (this.notaArqs[id] || []).concat(novos).slice(0, 10);
+      this.render();
+    }));
+    root.querySelectorAll("[data-pc-arq-x]").forEach((b) => b.addEventListener("click", () => {
+      const [id, i] = b.getAttribute("data-pc-arq-x").split("|");
+      (this.notaArqs[id] || []).splice(Number(i), 1);
+      this.render();
+    }));
+    root.querySelectorAll("[data-pc-nota-add]").forEach((b) => b.addEventListener("click", () => this.adicionarNota(b.getAttribute("data-pc-nota-add"))));
+    const geral = root.querySelector("[data-pc-anexo-geral]");
+    if (geral && item) geral.addEventListener("change", () => this.anexarGeral(item, Array.from(geral.files || [])));
+  },
+
+  /** Envia arquivos para o storage do processo (mesmo caminho dos anexos da abertura). */
+  async subirArquivos(id, lista, pasta) {
+    const fc = window.firebaseCollections;
+    if (!lista.length) return [];
+    if (!window.firebaseStorage || !fc || !fc.ref || !fc.uploadBytes || !fc.getDownloadURL) throw new Error("Não consegui enviar os anexos.");
+    const out = [];
+    for (let i = 0; i < lista.length; i++) {
+      const file = lista[i];
+      const safe = String(file.name || "anexo").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "anexo";
+      const path = "processos_contra/" + id + "/" + (pasta ? pasta + "/" : "") + Date.now() + "_" + i + "_" + safe;
+      const storageRef = fc.ref(window.firebaseStorage, path);
+      await fc.uploadBytes(storageRef, file, { contentType: file.type || "application/octet-stream" });
+      const url = await fc.getDownloadURL(storageRef);
+      out.push({ name: file.name || safe, url, type: file.type || "", size: Number(file.size) || 0, path });
+    }
+    return out;
+  },
+
+  async adicionarNota(etapaId) {
+    const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    if (!item || !this.podeEditar() || this.salvandoNota) return;
+    const texto = String((this.notaTxt && this.notaTxt[etapaId]) || "").trim();
+    const arqs = (this.notaArqs && this.notaArqs[etapaId]) || [];
+    if (!texto && !arqs.length) { alert("Escreva a nota ou anexe um arquivo."); return; }
+    this.salvandoNota = etapaId;
+    this.render();
+    try {
+      const anexos = await this.subirArquivos(item.id, arqs, "notas");
+      const notas = Object.assign({}, item.notas || {});
+      notas[etapaId] = this.notasDe(item, etapaId).concat([{ id: "n" + Date.now(), texto, em: new Date().toISOString(), por: this.usuario(), anexos }]);
+      await this.gravarItem(item, { notas });
+      this.notaTxt[etapaId] = "";
+      this.notaArqs[etapaId] = [];
+    } catch (e) {
+      alert("Não consegui salvar a nota: " + ((e && e.message) || e));
+    } finally {
+      this.salvandoNota = "";
+    }
+    this.render();
+  },
+
+  async marcarSub(subId) {
+    const item = (this.itens || []).find((it) => String(it.id) === String(this.abertoId));
+    if (!item || !this.podeEditar() || this.encerrado(item)) return;
+    const feitas = Object.assign({}, item.etapasConcluidas || {});
+    if (feitas[subId]) delete feitas[subId]; else feitas[subId] = { em: new Date().toISOString(), por: this.usuario() };
+    try { await this.gravarItem(item, { etapasConcluidas: feitas }); }
+    catch (e) { alert("Não consegui gravar a sub-etapa: " + ((e && e.message) || e)); }
+    this.render();
+  },
+
+  async anexarGeral(item, files) {
+    if (!files.length || this.enviandoAnexo) return;
+    const grande = files.find((f) => f.size > 20 * 1024 * 1024);
+    if (grande) { alert("O arquivo " + grande.name + " passa de 20 MB."); return; }
+    this.enviandoAnexo = true;
+    this.render();
+    try {
+      const novos = (await this.subirArquivos(item.id, files, "anexos")).map((a) => Object.assign(a, { em: new Date().toISOString(), por: this.usuario() }));
+      await this.gravarItem(item, { anexos: (Array.isArray(item.anexos) ? item.anexos : []).concat(novos) });
+    } catch (e) {
+      alert("Não consegui anexar: " + ((e && e.message) || e));
+    } finally {
+      this.enviandoAnexo = false;
+    }
+    this.render();
   },
 
   async gravarItem(item, patch) {
@@ -1685,6 +1932,8 @@ const ProcessoContraApp = {
     this._movendo = true;
     try {
       const patch = { etapasConcluidas: feitas, etapaAtualId: proxima ? proxima.id : info.etapa.id, etapaInicioEm: agora };
+      if (passo < 0) patch.historico = (Array.isArray(item.historico) ? item.historico : []).concat([{ tipo: "voltou", etapaId: info.etapa.id, texto: "Voltou para " + (proxima.nome || "a etapa anterior"), em: agora, por }]);
+      if (passo > 0 && !proxima) patch.historico = (Array.isArray(item.historico) ? item.historico : []).concat([{ tipo: "encerrado", etapaId: info.etapa.id, texto: "Encerrado ao concluir a última etapa", em: agora, por }]);
       if (passo > 0 && !proxima) Object.assign(patch, { status: "encerrado", encerradoEm: agora });
       await this.gravarItem(item, patch);
     } catch (e) {
@@ -1701,7 +1950,10 @@ const ProcessoContraApp = {
     const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Encerrar este processo? Ele sai de Processos em andamento.") : confirm("Encerrar este processo?");
     if (!ok) return;
     try {
-      await this.gravarItem(item, { status: "encerrado", encerradoEm: new Date().toISOString() });
+      const agora = new Date().toISOString();
+      const info = this.etapaInfo(item);
+      await this.gravarItem(item, { status: "encerrado", encerradoEm: agora,
+        historico: (Array.isArray(item.historico) ? item.historico : []).concat([{ tipo: "encerrado", etapaId: info.etapa ? info.etapa.id : "processo", texto: "Processo encerrado", em: agora, por: this.usuario() }]) });
     } catch (e) {
       alert("Não consegui encerrar: " + ((e && e.message) || e));
       return;

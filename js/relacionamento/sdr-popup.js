@@ -158,76 +158,136 @@
     },
 
     /* ---------- Diagnóstico em PDF (11/12/2026): dados do cliente, como foi a compra e a classificação ---------- */
+    /* 11/12/2026 (refeito): diagnóstico visual, com pouco texto. Capa com os números e a regra em 3 linhas; um
+       cartão por cliente com o selo, o score, "por que vender de novo" (ou não) e a compra em barras. */
     htmlDiagnostico() {
-      const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
       const todos = this.itens.concat(this.ocultos);
       const porCli = new Map();
       todos.forEach((x) => { const k = x.cliente_id ? "id:" + x.cliente_id : "n:" + (x.cliente_nome || x.id); if (!porCli.has(k)) porCli.set(k, []); porCli.get(k).push(x); });
       const clientes = [...porCli.values()].map((xs) => ({ x: xs[0], xs, a: xs[0].analise || { nivel: "?" } }));
       const ordem = { sim: 0, cautela: 1, novo: 2, nao: 3, "?": 4 };
-      clientes.sort((p, q) => (ordem[p.a.nivel] ?? 5) - (ordem[q.a.nivel] ?? 5) || String(p.x.cliente_nome || "").localeCompare(String(q.x.cliente_nome || ""), "pt"));
+      clientes.sort((p, q) => (ordem[p.a.nivel] ?? 5) - (ordem[q.a.nivel] ?? 5) || (Number(q.a.score) || 0) - (Number(p.a.score) || 0));
       const cont = { sim: 0, cautela: 0, novo: 0, nao: 0, "?": 0 };
       clientes.forEach((c) => { cont[c.a.nivel] = (cont[c.a.nivel] || 0) + 1; });
-      const COR = { sim: "#15803d", cautela: "#b45309", novo: "#475569", nao: "#b91c1c", "?": "#64748b" };
-      const ROT = { sim: "Pode vender", cautela: "Vender com cautela", novo: "Sem histórico", nao: "Venda não recomendada", "?": "Não deu para conferir" };
+      const COR = { sim: "#15803d", cautela: "#d97706", novo: "#475569", nao: "#dc2626", "?": "#64748b" };
+      const FUNDO = { sim: "#ecfdf3", cautela: "#fffbeb", novo: "#f1f5f9", nao: "#fef2f2", "?": "#f1f5f9" };
+      const SELO = { sim: "PODE VENDER", cautela: "VENDER COM CAUTELA", novo: "SEM HISTÓRICO", nao: "NÃO VENDER", "?": "NÃO DEU PARA CONFERIR" };
+      const ICO = { sim: "🟢", cautela: "🟡", novo: "⚪", nao: "🔴", "?": "⚪" };
       const hoje = new Date().toLocaleDateString("pt-BR");
-      const kpi = (k) => `<div class="k" style="border-top:4px solid ${COR[k]}"><b style="color:${COR[k]}">${cont[k] || 0}</b><span>${ROT[k]}</span></div>`;
-      const vaiSdr = (cont.sim || 0) + (cont.cautela || 0) + (cont.novo || 0);
-      const capa = `<section class="pg">
-        <div class="hd"><div><h1>Diagnóstico SDR · clientes que quitaram o lote</h1><p>Classificação para aprovar antes de ligar o envio ao SDR</p></div><div class="dt">Posição de<br><b>${hoje}</b></div></div>
-        <div class="ks">${kpi("sim")}${kpi("cautela")}${kpi("nao")}${kpi("?")}</div>
-        <div class="box"><h3>O que iria para o SDR</h3><p><b>${vaiSdr}</b> de ${clientes.length} cliente(s): os que <b>podem vender</b> e os de <b>venda com cautela</b> (o SDR vê o aviso de cautela). Os de <b>venda não recomendada</b> ficam fora.</p></div>
-        <div class="box"><h3>Regra usada (a mesma da Black list e da ficha do cliente)</h3><ul>
-          <li><b>Não recomendada:</b> está na black list do Comercial, está no sub judice hoje, tem contrato com parcela em atraso hoje, ou score abaixo de 450.</li>
-          <li><b>Cautela:</b> já passou pelo jurídico, distratos que são a maior parte do histórico, processo contra a empresa, parcelas pagas com mais de 30 dias de atraso, título acessório vencido há mais de 90 dias, ou score de 450 a 649 sem nenhum lote quitado.</li>
-          <li><b>Pode vender:</b> nenhum dos pontos acima.</li>
-          <li>Score de 0 a 1000: lotes quitados (à vista vale em dobro), lotes em dia e parcelas pagas em dia somam; atrasos, distratos e jurídico tiram pontos.</li>
-        </ul></div>
-        <table class="t"><thead><tr><th>Cliente</th><th>Empreendimento · lote</th><th>Score</th><th>Classificação</th></tr></thead><tbody>
-        ${clientes.map((c) => `<tr><td>${esc(c.x.cliente_nome || "Cliente " + (c.x.cliente_id || ""))}</td><td>${esc([c.x.empreendimento, (c.xs.map((y) => y.detalhe && y.detalhe.lote).filter(Boolean)).join(", ")].filter(Boolean).join(" · "))}</td><td>${c.a.score != null ? esc(c.a.score) : "—"}</td><td><span class="sl" style="background:${COR[c.a.nivel]}">${esc(ROT[c.a.nivel] || c.a.titulo || "")}</span></td></tr>`).join("")}
-        </tbody></table>
-      </section>`;
-      const SIT = { quitado: "Quitado", adimplente: "Em dia", inadimplente: "Em atraso", distratado: "Distrato", acessorio: "Título acessório" };
-      const paginas = clientes.map((c) => {
-        const a = c.a;
-        const contratos = (a.contratos || []).filter((k) => k && k.situacao !== "acessorio").concat((a.contratos || []).filter((k) => k && k.situacao === "acessorio"));
-        const linhas = contratos.map((k) => {
-          const ps = k.parcelas || [];
-          const emDia = ps.filter((x) => (Number(x.dias) || 0) <= 0).length;
-          const atraso = ps.filter((x) => (Number(x.dias) || 0) > 0);
-          const maior = atraso.reduce((m, x) => Math.max(m, Number(x.dias) || 0), 0);
-          const emi = (a.emissao || {})[String(k.titulo)] || "";
-          return `<tr><td>${esc(k.titulo)}${k.documento && k.documento !== "CT" ? ` <small>(${esc(k.documento)})</small>` : ""}</td><td>${esc(k.unidade || "—")}</td><td>${esc(dataBr(emi) || "—")}</td><td class="r">${k.valorContrato ? brl(k.valorContrato) : "—"}</td>
-            <td>${k.aVista ? "À vista" : (ps.length ? ps.length + " parcela(s) paga(s)" : "—")}</td><td class="r">${emDia}</td><td class="r">${atraso.length}${maior ? ` <small>(até ${maior} d)</small>` : ""}</td><td>${esc(SIT[k.situacao] || k.situacao || "")}${k.situacao === "inadimplente" ? ` <small>${k.vencidasHoje} venc., ${k.maiorAtrasoHoje} d</small>` : ""}${k.situacao === "distratado" && k.distratoData ? ` <small>${esc(dataBr(k.distratoData))}</small>` : ""}</td></tr>`;
+      const lotesDe = (c) => c.xs.map((y) => y.detalhe && y.detalhe.lote).filter(Boolean).join(", ");
+      // Mini velocímetro do score (0 a 1000): vermelho até 450, amarelo até 650, verde depois.
+      const gauge = (score, w) => {
+        if (score == null || isNaN(Number(score))) return `<div class="g-sem">sem score</div>`;
+        const v = Math.max(0, Math.min(1000, Number(score)));
+        const P = (t) => { const ang = Math.PI * (1 - t); return [50 + 40 * Math.cos(ang), 50 - 40 * Math.sin(ang)]; };
+        const arco = (t0, t1, cor) => { const [x0, y0] = P(t0), [x1, y1] = P(t1); return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A40 40 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${cor}" stroke-width="10" fill="none"/>`; };
+        const [px, py] = P(v / 1000);
+        const cor = v < 450 ? "#dc2626" : v < 650 ? "#d97706" : "#15803d";
+        return `<svg viewBox="0 0 100 74" width="${w || 110}">${arco(0, 0.45, "#fecaca")}${arco(0.45, 0.65, "#fde68a")}${arco(0.65, 1, "#bbf7d0")}
+          <line x1="50" y1="50" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/><circle cx="50" cy="50" r="4" fill="#0f172a"/>
+          <text x="50" y="71" text-anchor="middle" font-size="15" font-weight="800" fill="${cor}">${Math.round(v)}</text></svg>`;
+      };
+      // Números da compra a partir dos contratos (parcelas pagas: em dia, até 30 dias, mais de 30).
+      const resumo = (a) => {
+        const ks = (a.contratos || []).filter((k) => k && k.situacao !== "acessorio");
+        let pagas = 0, emDia = 0, ate30 = 0, mais30 = 0;
+        ks.forEach((k) => (k.parcelas || []).forEach((x) => { pagas++; const d = Number(x.dias) || 0; if (d <= 0) emDia++; else if (d <= 30) ate30++; else mais30++; }));
+        return { ks, pagas, emDia, ate30, mais30, quitados: ks.filter((k) => k.situacao === "quitado").length, aVista: ks.filter((k) => k.aVista).length,
+          distratos: ks.filter((k) => k.situacao === "distratado").length, atrasoHoje: ks.filter((k) => k.situacao === "inadimplente").length };
+      };
+      // "Por que": frases curtas, com ícone, montadas dos números e do veredito.
+      const porque = (c) => {
+        const a = c.a, r = resumo(a), L = [];
+        const ok = (t) => L.push(["✅", t]), at = (t) => L.push(["⚠️", t]), no = (t) => L.push(["❌", t]);
+        if (a.nivel === "?") { at("Não deu para ler os contratos no Sienge" + (a.erro ? " (" + a.erro + ")" : "")); return L; }
+        (a.nivel === "nao" ? a.motivos || [] : []).slice(0, 3).forEach(no);
+        if (r.quitados) ok(`Quitou ${r.quitados} lote${r.quitados > 1 ? "s" : ""}${r.aVista ? `, ${r.aVista} à vista` : ""}`);
+        if (r.pagas) { const pct = Math.round(r.emDia / r.pagas * 100); (pct >= 90 ? ok : at)(`${r.emDia} de ${r.pagas} parcelas pagas em dia (${pct}%)`); }
+        if (r.mais30) at(`${r.mais30} parcela${r.mais30 > 1 ? "s" : ""} paga${r.mais30 > 1 ? "s" : ""} com mais de 30 dias de atraso`);
+        if (a.nivel !== "nao") {
+          if (!a.juridico) ok("Nunca passou pelo jurídico"); else at(a.juridico === "sub_judice" ? "Está no jurídico hoje" : "Já passou pelo jurídico");
+          if (r.distratos) at(`${r.distratos} distrato${r.distratos > 1 ? "s" : ""} no histórico`);
+          if (!r.atrasoHoje) ok("Nenhuma parcela em atraso hoje");
+          (a.nivel === "cautela" ? a.motivos || [] : []).slice(0, 2).forEach((m) => { if (!L.some((x) => x[1] === m)) at(m); });
+        }
+        return L.slice(0, 5);
+      };
+      const tituloPorque = { sim: "Por que vender de novo", cautela: "Pode vender, mas atenção", novo: "Sem histórico de pagamento", nao: "Por que não vender agora", "?": "O que aconteceu" };
+      const barra = (k) => {
+        const ps = k.parcelas || [];
+        if (k.aVista && ps.length <= 1) return `<div class="bar"><i style="width:100%;background:#15803d"></i></div><small class="bar-leg">pago à vista</small>`;
+        if (!ps.length) return `<div class="bar vazia"></div><small class="bar-leg">sem parcelas pagas</small>`;
+        const n = ps.length, e = ps.filter((x) => (Number(x.dias) || 0) <= 0).length, m = ps.filter((x) => (Number(x.dias) || 0) > 30).length, t = n - e - m;
+        const seg = (q, cor) => q ? `<i style="width:${(q / n * 100).toFixed(1)}%;background:${cor}"></i>` : "";
+        return `<div class="bar">${seg(e, "#22c55e")}${seg(t, "#fbbf24")}${seg(m, "#ef4444")}</div><small class="bar-leg">${n} pagas · <b style="color:#15803d">${e} em dia</b>${t ? ` · <b style="color:#b45309">${t} até 30 d</b>` : ""}${m ? ` · <b style="color:#b91c1c">${m} +30 d</b>` : ""}</small>`;
+      };
+      const SIT = { quitado: ["Quitado", "#15803d"], adimplente: ["Em dia", "#2563eb"], inadimplente: ["Atraso hoje", "#dc2626"], distratado: ["Distrato", "#64748b"], acessorio: ["Acessório", "#64748b"] };
+      const cartao = (c) => {
+        const a = c.a, r = resumo(a);
+        const quitou = c.xs.map((y) => y.data).filter(Boolean).sort().pop();
+        const compras = r.ks.map((k) => {
+          const st = SIT[k.situacao] || [k.situacao || "", "#64748b"];
+          return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.aVista ? "À vista" : (k.parcelas || []).length ? "Parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>
+            <div class="cp-bar">${barra(k)}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
         }).join("");
-        const lotes = c.xs.map((y) => [y.empreendimento, y.detalhe && y.detalhe.lote].filter(Boolean).join(" · ") + (y.data ? " (quitou em " + dataBr(y.data) + ")" : "")).join("; ");
-        const lista = (t, L, cor) => L && L.length ? `<div class="li"><b style="color:${cor}">${t}</b><ul>${L.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></div>` : "";
-        const comp = a.res && window.ScoreCliente && typeof window.ScoreCliente.composicaoHtml === "function" ? window.ScoreCliente.composicaoHtml(a.res) : "";
-        return `<section class="pg">
-          <div class="hd sm" style="background:${COR[a.nivel]}"><div><h2>${esc(c.x.cliente_nome || "Cliente")}</h2><p>Código Sienge ${esc(c.x.cliente_id || "—")} · ${esc(lotes)}</p></div><div class="dt"><b>${esc(ROT[a.nivel] || "")}</b>${a.score != null ? `<br>score ${esc(a.score)} · ${esc(a.faixa || "")}` : ""}</div></div>
-          <h3>Como foi a compra</h3>
-          ${linhas ? `<table class="t"><thead><tr><th>Título</th><th>Unidade</th><th>Emissão</th><th class="r">Valor</th><th>Forma</th><th class="r">Pagas em dia</th><th class="r">Com atraso</th><th>Situação</th></tr></thead><tbody>${linhas}</tbody></table>` : `<p class="mu">${a.nivel === "?" ? "Não deu para ler os contratos no Sienge" + (a.erro ? " (" + esc(a.erro) + ")" : "") + "." : "Sem contratos no Sienge."}</p>`}
-          <div class="cols">
-            <div><h3>Classificação</h3><p class="ver" style="border-color:${COR[a.nivel]}"><b style="color:${COR[a.nivel]}">${esc(a.titulo || ROT[a.nivel] || "")}</b><br>${esc(a.texto || "")}</p>
-              ${lista("Por quê", a.motivos, "#b91c1c")}${lista("Pontos bons", a.bons, "#15803d")}${lista("Observações", a.obs, "#475569")}
-              ${a.juridico ? `<p class="mu">Jurídico: ${a.juridico === "sub_judice" ? "sub judice hoje" : "já passou pelo jurídico"}</p>` : ""}${a.blackList ? `<p class="mu" style="color:#b91c1c">Na black list${a.blackList.motivo ? ": " + esc(a.blackList.motivo) : ""}</p>` : ""}</div>
-            <div><h3>Composição do score</h3>${comp || '<p class="mu">—</p>'}</div>
+        return `<article class="cli" style="border-color:${COR[a.nivel]}">
+          <header style="background:${FUNDO[a.nivel]}">
+            <div class="cli-id"><h3>${esc(c.x.cliente_nome || "Cliente")}</h3><p>${esc(c.x.empreendimento || "")}${lotesDe(c) ? " · " + esc(lotesDe(c)) : ""}${quitou ? " · quitou em " + esc(dataBr(quitou)) : ""}</p></div>
+            <div class="cli-score">${gauge(a.score, 92)}<small>score</small></div>
+            <div class="selo" style="background:${COR[a.nivel]}">${SELO[a.nivel]}</div>
+          </header>
+          <div class="cli-corpo">
+            <div class="pq"><h4>${tituloPorque[a.nivel] || ""}</h4><ul>${porque(c).map(([i, t]) => `<li><span>${i}</span>${esc(t)}</li>`).join("")}</ul></div>
+            <div class="cps"><h4>Como foi a compra</h4>${compras || `<p class="mu">Sem contratos no Sienge.</p>`}</div>
           </div>
-          <div class="ok">Concordo com a classificação? &nbsp; ☐ Sim &nbsp;&nbsp; ☐ Não &nbsp;&nbsp; Observação: ____________________________________________</div>
-        </section>`;
-      }).join("");
-      const css = `*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;color:#0f172a;background:#e2e8f0}
-        .pg{width:210mm;min-height:297mm;background:#fff;margin:0 auto 12px;padding:14mm 13mm;page-break-after:always;font-size:12px}
-        .hd{display:flex;justify-content:space-between;gap:12px;background:#166534;color:#fff;border-radius:10px;padding:14px 16px;margin-bottom:14px}.hd.sm{padding:10px 14px}
-        .hd h1{margin:0;font-size:19px}.hd h2{margin:0;font-size:16px}.hd p{margin:4px 0 0;font-size:11px;opacity:.9}.dt{text-align:right;font-size:11px}.dt b{font-size:13px}
-        .ks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.k{background:#f8fafc;border-radius:8px;padding:8px 10px}.k b{display:block;font-size:22px}.k span{font-size:11px;color:#334155}
-        .box{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin-bottom:10px}.box h3,h3{margin:8px 0 6px;font-size:13px}.box ul{margin:0;padding-left:18px}.box li{margin:2px 0}
-        .t{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px}.t th{background:#f1f5f9;text-align:left;padding:4px 6px}.t td{border-bottom:1px solid #e2e8f0;padding:4px 6px;vertical-align:top}.r{text-align:right}
-        .sl{color:#fff;border-radius:999px;padding:1px 8px;font-size:10px;font-weight:700;white-space:nowrap}small{color:#64748b}.mu{color:#64748b}
-        .cols{display:grid;grid-template-columns:1.1fr 1fr;gap:14px}.ver{border-left:4px solid;padding:6px 10px;background:#f8fafc;margin:0 0 8px}.li ul{margin:2px 0 6px;padding-left:18px}
-        .ok{margin-top:14px;border:1px dashed #94a3b8;border-radius:8px;padding:8px 10px;font-size:11.5px}
-        @page{size:A4;margin:0}@media print{body{background:#fff}.pg{margin:0;box-shadow:none}.barra{display:none}}`;
-      return { css, corpo: capa + paginas, clientes: clientes.length, cont };
+          <footer>Concorda com a classificação? <span>☐ Sim</span><span>☐ Não</span></footer>
+        </article>`;
+      };
+      const vaiSdr = (cont.sim || 0) + (cont.cautela || 0) + (cont.novo || 0);
+      const kpi = (k, rot) => `<div class="k" style="background:${FUNDO[k]};border-color:${COR[k]}"><b style="color:${COR[k]}">${cont[k] || 0}</b><span>${ICO[k]} ${rot}</span></div>`;
+      const capa = `<section class="capa">
+        <div class="hd"><div><h1>Clientes para vender de novo</h1><p>Quem quitou o lote · diagnóstico para o SDR</p></div><div class="dt">${hoje}</div></div>
+        <div class="ks">${kpi("sim", "Pode vender")}${kpi("cautela", "Com cautela")}${kpi("nao", "Não vender")}${cont["?"] ? kpi("?", "Não conferido") : ""}</div>
+        <div class="vai"><b>${vaiSdr}</b> de ${clientes.length} cliente${clientes.length === 1 ? "" : "s"} vão para o SDR</div>
+        <div class="regra">
+          <div><span>🟢</span><b>Pode vender</b><small>pagou em dia e não tem pendência</small></div>
+          <div><span>🟡</span><b>Com cautela</b><small>já foi ao jurídico, teve distrato, atrasos acima de 30 dias ou score 450–649</small></div>
+          <div><span>🔴</span><b>Não vender</b><small>atraso hoje, jurídico ativo, black list ou score abaixo de 450</small></div>
+        </div>
+        <table class="lista">${clientes.map((c) => `<tr><td><span class="pt" style="background:${COR[c.a.nivel]}"></span>${esc(c.x.cliente_nome || "Cliente")}</td><td>${esc(lotesDe(c))}</td><td class="sc"><div class="scb"><i style="width:${Math.min(100, (Number(c.a.score) || 0) / 10)}%;background:${COR[c.a.nivel]}"></i></div><b>${c.a.score != null ? esc(c.a.score) : "—"}</b></td><td><span class="sl" style="background:${COR[c.a.nivel]}">${SELO[c.a.nivel]}</span></td></tr>`).join("")}</table>
+      </section>`;
+      const css = `*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;color:#0f172a;background:#e2e8f0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        .folha{width:210mm;margin:12px auto;background:#fff;padding:12mm}
+        .capa{page-break-after:always}
+        .hd{display:flex;justify-content:space-between;align-items:center;background:#105436;color:#fff;border-radius:14px;padding:16px 20px;margin-bottom:14px}
+        .hd h1{margin:0;font-size:22px}.hd p{margin:3px 0 0;font-size:12px;opacity:.85}.dt{font-size:14px;font-weight:700}
+        .ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;margin-bottom:10px}
+        .k{border:2px solid;border-radius:14px;padding:12px;text-align:center}.k b{display:block;font-size:38px;line-height:1}.k span{font-size:13px;font-weight:700;color:#334155}
+        .vai{text-align:center;font-size:15px;margin:6px 0 14px;color:#334155}.vai b{font-size:20px;color:#105436}
+        .regra{display:grid;gap:6px;margin-bottom:14px}.regra div{display:grid;grid-template-columns:26px 120px 1fr;align-items:center;background:#f8fafc;border-radius:10px;padding:8px 12px;font-size:12.5px}
+        .regra span{font-size:16px}.regra small{color:#475569;font-size:12px}
+        .lista{width:100%;border-collapse:collapse;font-size:12px}.lista td{padding:6px 6px;border-bottom:1px solid #eef2f7;vertical-align:middle}
+        .pt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+        .sc{width:150px}.scb{display:inline-block;width:90px;height:7px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle;margin-right:6px}.scb i{display:block;height:100%}
+        .sl{color:#fff;border-radius:999px;padding:2px 9px;font-size:9.5px;font-weight:800;white-space:nowrap}
+        .cli{border:2px solid;border-radius:14px;overflow:hidden;margin:0 0 12px;page-break-inside:avoid;break-inside:avoid}
+        .cli header{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:10px 14px}
+        .cli h3{margin:0;font-size:16px}.cli header p{margin:2px 0 0;font-size:11.5px;color:#475569}
+        .cli-score{text-align:center}.cli-score small{display:block;font-size:9.5px;color:#64748b;margin-top:-2px}
+        .selo{color:#fff;font-weight:900;font-size:13px;letter-spacing:.03em;border-radius:10px;padding:10px 14px;text-align:center;max-width:150px}
+        .cli-corpo{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;padding:10px 14px}
+        h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}
+        .pq ul{list-style:none;margin:0;padding:0}.pq li{display:flex;gap:7px;font-size:13px;padding:3px 0;line-height:1.3}.pq li span{flex:none}
+        .compra{display:grid;grid-template-columns:110px 1fr auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}.compra:last-child{border-bottom:0}
+        .cp-tx b{display:block;font-size:12.5px}.cp-tx small{font-size:10.5px;color:#64748b}
+        .bar{display:flex;height:11px;border-radius:9px;overflow:hidden;background:#e2e8f0}.bar i{display:block;height:100%}.bar.vazia{opacity:.5}
+        .bar-leg{display:block;font-size:10px;color:#64748b;margin-top:2px}
+        .sit{font-size:10px;font-weight:800;border:1.5px solid;border-radius:999px;padding:1px 8px;white-space:nowrap}
+        .cli footer{border-top:1px solid #eef2f7;padding:7px 14px;font-size:11.5px;color:#475569;display:flex;gap:16px}
+        .mu,.g-sem{color:#94a3b8;font-size:11px}
+        @page{size:A4;margin:10mm}@media print{body{background:#fff}.folha{width:auto;margin:0;padding:0}}`;
+      return { css, corpo: `<div class="folha">${capa}${clientes.map(cartao).join("")}</div>`, clientes: clientes.length, cont };
     },
 
     async diagnostico() {
@@ -246,7 +306,7 @@
         <iframe data-dfr style="flex:1;border:0;background:#e2e8f0"></iframe>`;
       document.body.appendChild(ov);
       const fr = ov.querySelector("[data-dfr]");
-      const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Diagnóstico SDR</title><style>${d.css}</style></head><body><div style="padding:12px 0">${d.corpo}</div></body></html>`;
+      const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Diagnóstico SDR</title><style>${d.css}</style></head><body>${d.corpo}</body></html>`;
       fr.srcdoc = html;
       ov.querySelector("[data-dx]").onclick = () => ov.remove();
       ov.querySelector("[data-dpdf]").onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { alert("Não foi possível abrir a impressão: " + (e.message || e)); } };
