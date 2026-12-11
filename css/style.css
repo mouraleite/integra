@@ -14902,3 +14902,26 @@ a.pc-arq:hover { border-color: #105436; }
 .cpol-perfis small { color: #94a3b8; }
 .cpol-msg { margin-right: auto; font-size: 0.84rem; color: #105436; font-weight: 600; }
 .cpol-tab input[type="number"] { width: 96px; }
+
+/* Regra do app de vistoria (js/engenharia/vistoria-app-ui.js) */
+.vc-regra-avisos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.vc-regra-avisos:empty { display: none; }
+.vc-regra-chip { font-size: 0.75rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.vc-regra-ligada { background: #e7f5ee; color: #105436; }
+.vc-regra-alerta { background: #fdecea; color: #b42318; }
+.vc-aviso-visualizar { padding: 6px 12px; font-size: 0.82rem; }
+.var-card { background: #fff; width: min(760px, 96vw); border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,.28); padding: 18px; color: #0f172a; }
+.var-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.var-topo h2 { margin: 0; color: #105436; font-size: 1.15rem; }
+.var-topo p { margin: 4px 0 0; color: #64748b; font-size: .82rem; }
+.var-chave { margin: 4px 0 14px; }
+.var-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.var-campo { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; }
+.var-campo span { font-weight: 600; color: #334155; }
+.var-campo input { height: 36px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; font-size: .9rem; }
+.var-campo small { color: #64748b; font-size: .75rem; }
+.var-regras { margin-top: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; font-size: .85rem; color: #334155; }
+.var-regras ul { margin: 6px 0 0; padding-left: 18px; }
+.var-regras li { margin: 4px 0; }
+.var-acoes { display: flex; justify-content: flex-end; margin-top: 14px; }
+.var-obs { color: #64748b; font-size: .82rem; margin: 12px 0 0; }

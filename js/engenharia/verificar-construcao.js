@@ -614,6 +614,9 @@ function _vcGetCostCenterName(costCenterId) {
     return 'CC ' + id;
 }
 
+window._vcGetThresholdPublico = function () { return _vcGetThreshold(); };
+window._vcGetRecurrencePublico = function () { return _vcGetRecurrenceDays(); };
+
 function _vcGetCity(costCenterId) {
     const ccName = _vcGetCostCenterName(costCenterId);
     if (!ccName || ccName === '-') return '-';
@@ -1047,6 +1050,9 @@ window.VerificarConstrucaoApp = {
                         <button type="button" class="btn btn-outline cc-atualizar" onclick="window.openVistoriaRecurrenceModal()">
                             <i data-lucide="refresh-cw"></i> Recorrência de vistoria
                         </button>
+                        <button type="button" class="btn btn-outline cc-atualizar" id="vc-btn-regra-app" onclick="window.VistoriaAppRegra && window.VistoriaAppRegra.abrir()">
+                            <i data-lucide="smartphone"></i> Regra do app de vistoria
+                        </button>
                         <label class="moura-switch" id="vc-include-subjudice-label">
                             <input type="checkbox" id="vc-include-subjudice">
                             <span class="moura-switch-track" aria-hidden="true"></span>
@@ -1069,6 +1075,7 @@ window.VerificarConstrucaoApp = {
                     <div>
                         <div class="ppcc-titulo">Clientes para vistoria</div>
                         <div class="ppcc-sub">Atraso a partir de ${thresholdDays} dias. Quem foi vistoriado há menos de ${recurrenceDays} dias fica fora da lista.</div>
+                        <div class="vc-regra-avisos" id="vc-regra-avisos"></div>
                     </div>
                     <div class="ppcc-kpis" id="vc-kpis"></div>
                 </div>
@@ -1227,6 +1234,10 @@ window.VerificarConstrucaoApp = {
         const results = document.getElementById('vc-results');
         const btnWpp = document.getElementById('btn-solicitar-wpp');
         if (!loading || !results) return;
+        if (window.VistoriaAppRegra) {
+            window.VistoriaAppRegra.mostrarAvisos(document.getElementById('vc-regra-avisos'));
+            window.VistoriaAppRegra.sincronizarParametros();
+        }
 
         loading.innerHTML = `<div class="ml-load" role="status" aria-live="polite">
                         <div class="loading-spinner" aria-hidden="true"></div>
@@ -1938,12 +1949,18 @@ window.VerificarConstrucaoApp = {
             return;
         }
         const quem = (window.AppState && AppState.currentUser) || {};
-        const atribuicao = {
+        let atribuicao = {
             responsavelEmail: vistoriador.id,
             responsavelNome: vistoriador.nome,
             atribuidoEm: new Date().toISOString(),
             atribuidoPor: String(quem.name || quem.email || '')
         };
+        // Regra do app ligada: prazo em dias úteis e push no celular do vistoriador.
+        const regraApp = window.VistoriaAppRegra ? await window.VistoriaAppRegra.ler() : null;
+        if (regraApp && regraApp.ligada) {
+            atribuicao = window.VistoriaAppRegra.atribuicao({ email: vistoriador.id, nome: vistoriador.nome }, regraApp, atribuicao.atribuidoPor);
+        }
+        const idsEnviados = [];
         const btn = document.getElementById('btn-solicitar-wpp');
         if (btn) { btn.disabled = true; btn.innerHTML = 'Enviando para o app...'; }
         try {
@@ -1979,7 +1996,9 @@ window.VerificarConstrucaoApp = {
                     if (loteCoords) patch.loteCoords = loteCoords;
                     await tabVistorias.gravar(vId, patch, { merge: true });
                 }
+                if (vId) idsEnviados.push(vId);
             }
+            if (regraApp && regraApp.ligada) window.VistoriaAppRegra.avisar(idsEnviados);
             const qtd = lista.length;
             const fone = String(vistoriador.phone || '').replace(/\D/g, '');
             const foneWpp = fone.length === 10 || fone.length === 11 ? '55' + fone : fone;
@@ -3318,7 +3337,10 @@ function _vcMontarAvisoVistoriaSolicitante(lista, idModal, acaoFechar) {
             _vcFotoAviso(item.fotoFundoFrente, "Fundo / Frente")
         ].filter(Boolean).join("");
         return `<section style="border:1px solid #e2e8f0; border-radius:12px; padding:14px; margin-bottom:14px; background:#f8fafc;">
-            <strong style="color:#0f172a;">${_vcEscAviso(item.clienteName || "Cliente")} · ${_vcEscAviso(item.unidade || "—")}</strong>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                <strong style="color:#0f172a;">${_vcEscAviso(item.clienteName || "Cliente")} · ${_vcEscAviso(item.unidade || "—")}</strong>
+                ${item.vistoriaId && window.VistoriaAppRegra ? `<button type="button" class="btn btn-primary vc-aviso-visualizar" onclick="window.VistoriaAppRegra.visualizar('${_vcEscAviso(item.vistoriaId)}')">Visualizar</button>` : ""}
+            </div>
             <div style="color:#64748b; font-size:0.82rem; margin:4px 0 10px;">${_vcEscAviso(item.cidade || "")} ${item.empreendimento ? "· " + _vcEscAviso(item.empreendimento) : ""} ${item.titulo ? "· Título " + _vcEscAviso(item.titulo) : ""}</div>
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:12px;">
                 ${linha("Água", r.possuiAgua)}
@@ -3337,7 +3359,7 @@ function _vcMontarAvisoVistoriaSolicitante(lista, idModal, acaoFechar) {
             <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:8px;">
                 <div>
                     <h2 style="margin:0; color:#105436; font-size:1.15rem;">Vistoria finalizada</h2>
-                    <p style="margin:6px 0 0; color:#64748b; font-size:0.9rem;">O back office aceitou a vistoria que você pediu pela ficha do cliente.</p>
+                    <p style="margin:6px 0 0; color:#64748b; font-size:0.9rem;">A vistoria que você pediu pela ficha do cliente foi realizada.</p>
                 </div>
                 <button type="button" class="btn btn-fechar" onclick="${acaoFechar}">Fechar</button>
             </div>

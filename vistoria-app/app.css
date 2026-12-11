@@ -1294,3 +1294,15 @@ body.pg-aberto { overflow: hidden; }
 .ci-link { width: 100%; display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 13px 12px; border-radius: 14px; border: 1px solid var(--borda); background: #fff; font-weight: 600; color: #0f172a; text-align: left; }
 .ci-link span:nth-child(2) { flex: 1; } .ci-link i { font-style: normal; color: var(--suave); font-size: 1.2rem; }
 .ci-voltar { border: 0; background: none; color: var(--verde); font-weight: 700; font-size: 0.9rem; padding: 4px 2px 10px; }
+
+/* Regra do app de vistoria: prazo, origem e avisos */
+.nav-qtd.nav-qtd-calma { background: #105436; }
+.card .prazo { float: right; font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 8px; }
+.prazo-ok { background: #e7f5ee; color: #105436; }
+.prazo-atencao { background: #fef3c7; color: #92400e; }
+.prazo-urgente, .prazo-atrasada { background: #fdecea; color: #b42318; }
+.prazo-atrasada { background: #b42318; color: #fff; }
+.vs-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.vs-tag { font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; background: #eef2f7; color: #334155; }
+.vs-tag-pago { background: #e7f5ee; color: #105436; font-weight: 700; }
+.vs-avisos { display: block; width: 100%; margin: 8px 0 4px; padding: 11px; border: 1px dashed #105436; border-radius: 10px; background: #f3faf6; color: #105436; font-weight: 700; font-size: 0.9rem; }

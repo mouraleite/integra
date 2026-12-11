@@ -240,6 +240,11 @@
     estado.vistorias = await window.DadosEngenharia.tabela("vistorias")
       .listar({ filtros: [["app_responsavel_email", "eq", estado.usuario.email]] });
     estado.carregouVistorias = true;
+    try {
+      const snap = VR() ? await window.DadosNucleo.lerConfig(VR().DOC, VR().COLECAO) : null;
+      estado.regraLigada = !!(snap && snap.exists && snap.exists() && snap.data() && snap.data().ligada === true);
+    } catch (e) { estado.regraLigada = false; }
+    if (estado.regraLigada) await Promise.race([conferirPush(), new Promise((ok) => setTimeout(ok, 1500))]);
   }
 
   /** E-mail do funcionário simulado: ?como=email no endereço (guardado na aba para sobreviver ao login). */
@@ -275,32 +280,58 @@
     return unidade && !/^n\/d$/i.test(unidade) ? unidade : "Unidade não informada";
   }
 
-  const contarNovas = () => estado.vistorias.filter((v) => v.status === "aguardando_fotos").length;
+  // Regra do app de vistoria (js/engenharia/vistoria-regra.js): prazo em dias úteis, dispensadas e push.
+  const VR = () => window.VistoriaRegra;
+  const hojeIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const ehDispensada = (v) => v.status === "concluida" && (v.closedBy === "cliente_adimplente" || !!v.dispensada);
+  const novasDe = () => estado.vistorias.filter((v) => v.status === "aguardando_fotos");
+  function restantes(v) {
+    const p = v.app && v.app.prazo;
+    return p && VR() ? VR().diasUteisRestantes(hojeIso(), p) : null;
+  }
+  const contarNovas = () => novasDe().length;
+  const temUrgente = () => novasDe().some((v) => { const r = restantes(v); return r != null && r <= 2; });
 
   function htmlVistoria() {
-    const novas = estado.vistorias.filter((v) => v.status === "aguardando_fotos")
-      .sort((a, b) => String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt")
-        || String(a.empreendimento || "").localeCompare(String(b.empreendimento || ""), "pt")
-        || String(a.unidade || "").localeCompare(String(b.unidade || ""), "pt", { numeric: true }));
-    const feitas = estado.vistorias.filter((v) => v.status === "aguardando_validacao" || v.status === "concluida")
+    const novas = novasDe().sort((a, b) => String((a.app && a.app.prazo) || "9999").localeCompare(String((b.app && b.app.prazo) || "9999"))
+      || String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt")
+      || String(a.empreendimento || "").localeCompare(String(b.empreendimento || ""), "pt")
+      || String(a.unidade || "").localeCompare(String(b.unidade || ""), "pt", { numeric: true }));
+    const feitas = estado.vistorias.filter((v) => (v.status === "aguardando_validacao" || v.status === "concluida") && !ehDispensada(v))
       .sort((a, b) => (dataDe(b.enviadoEm) || 0) - (dataDe(a.enviadoEm) || 0));
-    const lista = estado.aba === "novas" ? novas : feitas;
+    const dispensadas = estado.vistorias.filter(ehDispensada)
+      .sort((a, b) => (dataDe(b.closedAt) || 0) - (dataDe(a.closedAt) || 0));
+    const lista = estado.aba === "novas" ? novas : estado.aba === "dispensadas" ? dispensadas : feitas;
+    const vazio = { novas: "Nenhuma vistoria nova para você agora.", feitas: "Você ainda não enviou vistorias pelo app.", dispensadas: "Nenhuma vistoria dispensada." };
 
     let corpo = "";
     if (!lista.length) {
-      corpo = `<div class="vazio">${estado.aba === "novas" ? "Nenhuma vistoria nova para você agora." : "Você ainda não enviou vistorias pelo app."}</div>`;
+      corpo = `<div class="vazio">${vazio[estado.aba] || vazio.novas}</div>`;
     } else if (estado.aba === "novas") {
-      let grupo = "";
       lista.forEach((v) => {
-        const g = [v.cidade, v.empreendimento].filter(Boolean).join(" · ");
-        if (g !== grupo) { grupo = g; corpo += `<div class="grupo">${esc(g || "Sem empreendimento")}</div>`; }
+        const r = restantes(v);
+        const et = r != null && VR() ? VR().etiquetaPrazo(r) : null;
+        const auto = v.origem === "auto" || (v.app && v.app.origemAuto);
+        const origem = auto ? "Automática" : (v.requestedBy ? "Pedido de " + v.requestedBy : "");
         const quando = v.app && v.app.atribuidoEm ? "Recebida em " + dataBr(v.app.atribuidoEm) : "";
         corpo += `<div class="card">
-          <div class="lote">${esc(rotuloLote(v))}</div>
-          <div class="emp">${esc([v.costCenterId, v.empreendimento].filter(Boolean).join(" - "))}</div>
+          <div class="lote">${esc(rotuloLote(v))}${et ? `<span class="prazo prazo-${et.nivel}">${esc(et.texto)}</span>` : ""}</div>
+          <div class="emp">${esc([v.cidade, [v.costCenterId, v.empreendimento].filter(Boolean).join(" - ")].filter(Boolean).join(" · "))}</div>
+          ${origem || v.clienteEmDia ? `<div class="vs-tags">${origem ? `<span class="vs-tag">${esc(origem)}</span>` : ""}${v.clienteEmDia ? `<span class="vs-tag vs-tag-pago">Cliente já pagou tudo</span>` : ""}</div>` : ""}
           <div class="info">
-            <span class="quando">${esc(quando)}</span>
+            <span class="quando">${esc(quando)}${v.app && v.app.prazo ? " · prazo " + esc(dataBr(v.app.prazo + "T12:00:00")) : ""}</span>
             <a class="btn" href="/vistoria.html?id=${encodeURIComponent(v.id)}&app=1">Fazer vistoria</a>
+          </div>
+        </div>`;
+      });
+    } else if (estado.aba === "dispensadas") {
+      lista.forEach((v) => {
+        corpo += `<div class="card">
+          <div class="lote">${esc(rotuloLote(v))}</div>
+          <div class="emp">${esc([v.cidade, v.empreendimento].filter(Boolean).join(" · "))}</div>
+          <div class="info">
+            <span class="quando">O cliente pagou todas as parcelas, não precisa mais.</span>
+            <span class="selo ok">Dispensada</span>
           </div>
         </div>`;
       });
@@ -318,12 +349,60 @@
       });
     }
 
+    const pushOk = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const avisosBtn = pushOk && estado.regraLigada && estado.pushStatus !== "inscrito"
+      ? `<button type="button" id="vs-avisos" class="vs-avisos">🔔 Receber avisos de vistoria</button>` : "";
     return `<div class="abas">
           <button type="button" data-aba="novas" class="${estado.aba === "novas" ? "on" : ""}">Novas<span class="qtd">${novas.length}</span></button>
-          <button type="button" data-aba="feitas" class="${estado.aba === "feitas" ? "on" : ""}">Realizadas<span class="qtd">${feitas.length}</span></button>
+          <button type="button" data-aba="feitas" class="${estado.aba === "feitas" ? "on" : ""}">Feitas<span class="qtd">${feitas.length}</span></button>
+          ${dispensadas.length ? `<button type="button" data-aba="dispensadas" class="${estado.aba === "dispensadas" ? "on" : ""}">Dispensadas<span class="qtd">${dispensadas.length}</span></button>` : ""}
         </div>
+        ${avisosBtn}
         <div class="barra"><span>Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="atualizar">Atualizar</button></div>
         ${corpo}`;
+  }
+
+  /* Push no celular: pede a permissão, inscreve o aparelho e grava em /api/vistoria-app. */
+  function chaveBytes(b64) {
+    const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
+  async function apiVistoriaApp(metodo, corpo) {
+    const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+    const h = Object.assign({ "Content-Type": "application/json" }, token ? { "X-Integra-Token": token } : {});
+    const r = await fetch("/api/vistoria-app", { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Falha " + r.status);
+    return j;
+  }
+  async function conferirPush() {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+      const reg = await navigator.serviceWorker.getRegistration("/vistoria-app/");
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      estado.pushStatus = sub && Notification.permission === "granted" ? "inscrito" : "";
+    } catch (e) {}
+  }
+  async function ativarPush() {
+    const btn = document.getElementById("vs-avisos");
+    if (btn) { btn.disabled = true; btn.textContent = "Ativando…"; }
+    try {
+      const cfg = await apiVistoriaApp("GET");
+      if (!cfg.ativo || !cfg.chave) throw new Error("Os avisos no celular ainda não foram configurados no Integra.");
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("Permita as notificações do Integra nas configurações do celular.");
+      const reg = await navigator.serviceWorker.getRegistration("/vistoria-app/");
+      if (!reg) throw new Error("Feche e abra o app de novo para ativar os avisos.");
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(cfg.chave) });
+      await apiVistoriaApp("POST", { acao: "inscrever", inscricao: sub.toJSON(), aparelho: navigator.userAgent.slice(0, 150) });
+      estado.pushStatus = "inscrito";
+      pintar();
+    } catch (e) {
+      alert((e && e.message) || String(e));
+      if (btn) { btn.disabled = false; btn.textContent = "🔔 Receber avisos de vistoria"; }
+    }
   }
 
   function htmlInicio() {
@@ -738,7 +817,7 @@
     const novas = estado.carregouVistorias ? contarNovas() : 0;
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
     return [INICIO].concat(barra().todos.map((id) => porId[id])).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
-        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
+        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd${temUrgente() ? "" : " nav-qtd-calma"}">${novas}</span>` : ""}
       </button>`).join("");
   }
 
@@ -753,7 +832,7 @@
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
     const item = (m, fav, auto) => `<div class="gav-linha" data-mod="${m.id}">
         <button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
-          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}${auto ? `<small class="gav-auto">mais usado</small>` : ""}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
+          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}${auto ? `<small class="gav-auto">mais usado</small>` : ""}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd${temUrgente() ? "" : " nav-qtd-calma"}">${novas}</span>` : ""}
         </button>
         ${m.id === "inicio" ? "" : `<button type="button" class="gav-estrela${fav ? " on" : ""}" data-fav="${m.id}" aria-label="${fav ? "Tirar dos favoritos" : "Pôr nos favoritos"}">${fav ? "★" : "☆"}</button>`}
       </div>`;
@@ -888,6 +967,8 @@
     });
     if (estado.tela === "vistoria") {
       document.getElementById("atualizar").onclick = recarregar;
+      const av = document.getElementById("vs-avisos");
+      if (av) av.onclick = ativarPush;
       raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });
     }
     if (estado.tela === "vendas" && window.IntegraCelularVendas) {

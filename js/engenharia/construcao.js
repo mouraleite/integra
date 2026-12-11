@@ -1375,10 +1375,24 @@ window.solicitarWhatsAppFromClient = async function() {
             createdAt: new Date().toISOString()
         };
 
-        await tabVistorias.criar(newData);
+        // Regra do app de vistoria ligada: vai direto ao app do vistoriador da cidade, com prazo, sem o back office.
+        const regraApp = window.VistoriaAppRegra ? await window.VistoriaAppRegra.ler(true) : null;
+        const vistoriador = regraApp && regraApp.ligada ? await window.VistoriaAppRegra.vistoriadorDaCidade(cidade) : null;
+        if (vistoriador) {
+            newData.status = "aguardando_fotos";
+            newData.app = window.VistoriaAppRegra.atribuicao(vistoriador, regraApp, requestedBy || "ficha");
+        }
+
+        const novoId = await tabVistorias.criar(newData);
 
         if (btn) btn.disabled = false;
-        alert("Pedido registrado na Vistoria, em nome de " + (requestedBy || "você") + ". O back office dispara um único link com os pedidos pendentes.");
+        if (vistoriador) {
+            window.VistoriaAppRegra.avisar([novoId]);
+            const p = String(newData.app.prazo || "").split("-");
+            alert("Enviado ao vistoriador " + vistoriador.nome + ", prazo " + (p.length === 3 ? p[2] + "/" + p[1] : "de " + regraApp.prazoDiasUteis + " dias úteis") + ". Você recebe um aviso quando a vistoria for feita.");
+        } else {
+            alert("Pedido registrado na Vistoria, em nome de " + (requestedBy || "você") + ". O back office dispara um único link com os pedidos pendentes.");
+        }
         if (typeof window.loadConstrucoes === "function") window.loadConstrucoes();
 
     } catch (e) {

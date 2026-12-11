@@ -1,7 +1,7 @@
 // Service worker do Integra no celular (/vistoria-app/).
 // Guarda só a "casca" do app para abrir rápido e mostrar um aviso sem internet. Os dados vêm sempre da rede.
 // Estratégia: rede primeiro; se falhar, usa a cópia guardada. Nada de /api/ nem de outros sites passa por aqui.
-const CACHE = "integra-celular-v116";
+const CACHE = "integra-celular-v117";
 const CASCA = ["/vistoria-app/", "/vistoria-app/logo-ml.png?v=1", "/vistoria-app/icone-192.png?v=2", "/vistoria-app/badge-96.png?v=2"];
 
 self.addEventListener("install", (event) => {
@@ -42,5 +42,16 @@ self.addEventListener("notificationclick", (event) => {
     // App já aberto: só troca a tela (sem recarregar, para não perder o que foi buscado).
     if (aberto) { aberto.postMessage({ tipo: "integra-abrir", hash: new URL(alvo, self.location.origin).hash }); return aberto.focus().catch(() => null); }
     return self.clients.openWindow(alvo);
+  }));
+});
+
+// 11/12/2026: push da regra do app de vistoria (/api/vistoria-app, lib/push.js). Toque abre a aba Novas.
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { corpo: event.data ? event.data.text() : "" }; }
+  event.waitUntil(self.registration.showNotification(d.titulo || "Integra", {
+    body: d.corpo || "", tag: d.tag || undefined, renotify: !!d.tag,
+    icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png?v=2",
+    data: { url: d.url || "/vistoria-app/#vistoria" }
   }));
 });
