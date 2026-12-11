@@ -126,17 +126,24 @@
     }
   }
 
+  // 11/12/2026: logo sem fundo branco e três entradas (funcionário, cliente, parceiro terrenista).
   function telaEntrar(erro) {
+    const op = (id, ic, tit, sub, href) => `<${href ? `a href="${href}"` : `button type="button" id="${id}"`} class="entrar-op">
+        <span class="ic">${ic}</span><span class="tx"><b>${tit}</b><small>${sub}</small></span><span class="seta">›</span></${href ? "a" : "button"}>`;
     raiz.innerHTML = `<div class="entrar">
-      <img src="/vistoria-app/icone-192.png?v=2" alt="">
+      <img src="/vistoria-app/logo-ml.png?v=1" alt="Moura Leite">
       <h1>Moura Leite</h1>
-      <p>Entre com a sua conta Microsoft da Moura Leite.</p>
-      <button type="button" class="btn grande" id="entrar">Entrar com Microsoft</button>
+      <p>Como você quer entrar?</p>
+      <div class="entrar-ops">
+        ${op("entrar", "💼", "Sou funcionário", "Conta Microsoft da Moura Leite")}
+        ${op("", "🏡", "Sou cliente", "Boletos, extrato e atendimento", "/vistoria-app/cliente.html")}
+        ${op("entrar-parceiro", "🤝", "Sou parceiro terrenista", "Conta Microsoft do convite da parceria")}
+      </div>
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
-      <a class="link-cliente" href="/vistoria-app/cliente.html">Sou cliente: entrar na Área do cliente ›</a>
       ${dicaInstalar()}
     </div>`;
     document.getElementById("entrar").onclick = entrar;
+    document.getElementById("entrar-parceiro").onclick = entrar;
     ligarInstalar();
   }
 
