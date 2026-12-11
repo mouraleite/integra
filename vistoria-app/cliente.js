@@ -1096,7 +1096,24 @@
     informe: "Conseguiu baixar o informe? Posso ajudar em mais alguma coisa?",
     outro: "Conseguiu o que precisava? Posso ajudar em mais alguma coisa?"
   };
-  const SUGESTOES = ["2ª via do boleto", "Tenho parcela atrasada?", "Quanto falta para quitar?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🔁 Transferir titularidade", "🤝 Renegociar dívida", "🏡 Realize seu sonho da casa própria"];
+  const SUGESTOES = ["🧾 2ª via do boleto", "📄 Extrato", "💰 Quanto falta para quitar?", "🏡 Realize seu sonho da casa própria", "⏰ Tenho parcela vencida?", "📈 Reajuste da parcela", "📅 Trocar vencimento", "🔁 Transferir titularidade", "🤝 Renegociar dívida"];
+  /* 11/12/2026: atalhos do assistente. Todos com ícone; aparecem os 5 mais pedidos e o resto em "Mais assuntos".
+     Começa com 2ª via, extrato, quitar, sonho da casa própria e parcela vencida (bônus de partida); cada toque conta no
+     servidor (acao "chat-atalho") e a ordem passa a seguir os mais pedidos dos últimos 90 dias (uso em "chat-assuntos"). */
+  const ATALHOS = [
+    { k: "boleto", t: "🧾 2ª via do boleto", msg: "2ª via do boleto" },
+    { k: "extrato", t: "📄 Extrato" },
+    { k: "quitar", t: "💰 Quanto falta para quitar?", msg: "Quanto falta para quitar?" },
+    { k: "sonho", t: "🏡 Realize seu sonho da casa própria" },
+    { k: "vencida", t: "⏰ Tenho parcela vencida?", msg: "Tenho parcela vencida?" },
+    { k: "reajuste", t: "📈 Reajuste da parcela" },
+    { k: "vencimento", t: "📅 Trocar vencimento" },
+    { k: "cessao", t: "🔁 Transferir titularidade" },
+    { k: "reneg", t: "🤝 Renegociar dívida" }
+  ];
+  const ATALHOS_TOPO = 5;
+  const BONUS_PARTIDA = 15;
+  const SUG_EXT = "📄 Extrato";
   const SUG_VENC = "📅 Trocar vencimento";
   const SUG_CESSAO = "🔁 Transferir titularidade";
   const SUG_REAJ = "📈 Reajuste da parcela";
@@ -1182,7 +1199,7 @@
     if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
     if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
     if (a.tipo === "antecipar") return b("Antecipar ou quitar");
-    if (a.tipo === "extrato") return b("📄 Baixar extrato", "");
+    if (a.tipo === "extrato") return b("📄 Baixar extrato" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
@@ -1201,9 +1218,28 @@
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
   // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
   let assuntosChat = null;
-  const htmlSug = () => SUGESTOES.filter((t) => t !== SUG_FIN || temLoteAberto()).concat((assuntosChat || []).map((a) => (a.icone ? a.icone + " " : "") + a.titulo).filter((t) => SUGESTOES.indexOf(t) < 0))
-    .map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("")
-    + (chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "");
+  let usoAtalhos = {};
+  let maisAberto = false;
+  const slug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
+  /** Atalhos na ordem dos mais pedidos: { k, t (texto enviado), rotulo (com ícone), msg }. */
+  function listaAtalhos() {
+    const base = ATALHOS.filter((a) => a.k !== "sonho" || temLoteAberto()).map((a, i) => Object.assign({ rotulo: a.t, ordem: i }, a));
+    (assuntosChat || []).forEach((a, i) => {
+      const t = (a.icone ? a.icone + " " : "") + a.titulo;
+      if (base.some((x) => x.t === t || x.rotulo.replace(/^\S+\s/, "") === a.titulo)) return;
+      base.push({ k: "a:" + slug(a.titulo), t, rotulo: (a.icone || "💬") + " " + a.titulo, ordem: 100 + i });
+    });
+    const nota = (a) => (Number(usoAtalhos[a.k]) || 0) + (a.ordem < ATALHOS_TOPO ? BONUS_PARTIDA : 0);
+    return base.sort((a, b) => nota(b) - nota(a) || a.ordem - b.ordem);
+  }
+  const htmlSug = () => {
+    const L = listaAtalhos();
+    const bt = (a) => `<button type="button" data-sug="${esc(a.t)}" data-sugk="${esc(a.k)}">${esc(a.rotulo)}</button>`;
+    const resto = L.slice(ATALHOS_TOPO);
+    return L.slice(0, ATALHOS_TOPO).map(bt).join("")
+      + (resto.length ? (maisAberto ? resto.map(bt).join("") + `<button type="button" class="ch-mais" data-chmais>➖ Menos assuntos</button>` : `<button type="button" class="ch-mais" data-chmais>➕ Mais assuntos (${resto.length})</button>`) : "")
+      + (chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "");
+  };
   function painelChat() {
     const C = lerChat();
     const encerrado = est.chatEncerrado && !C.msgs.length; est.chatEncerrado = false;
@@ -1399,6 +1435,14 @@
             : { papel: "assistant", texto: "Não encontrei contrato em aberto para trocar o vencimento. 😊 Posso ajudar em mais alguma coisa?", acoes: [] });
           guardarChat(C); ocupado = false; redesenhar(); return;
         }
+        if (t === SUG_EXT) {
+          const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+          C.msgs.push({ papel: "user", texto: "Quero o extrato do meu contrato" }, L.length
+            ? { papel: "assistant", texto: "Claro! 📄 O extrato traz todas as parcelas do contrato: as pagas, as em aberto e as vencidas. Toque abaixo para baixar o PDF.", acoes: L.map((c) => ({ tipo: "extrato", titulo: c.titulo, lote: L.length > 1 ? (c.unidades || []).join(", ") || "título " + c.titulo : "" })) }
+            : { papel: "assistant", texto: "Não encontrei contrato para gerar o extrato. 😊 Posso ajudar em mais alguma coisa?", acoes: [] });
+          guardarChat(C); ocupado = false; redesenhar(); return;
+        }
+        { const at = ATALHOS.find((a) => a.t === t && a.msg); if (at) t = at.msg; }
         if (t === SUG_REAJ) t = "Tenho uma dúvida sobre o reajuste da minha parcela. Como funciona?";
         if (t === SUG_FIN) { msgsSonho(C); guardarChat(C); ocupado = false; redesenhar(); return; }
         const hist = C.msgs.filter((m) => !m.erro && !m.aviso).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
@@ -1486,7 +1530,12 @@
         };
       };
       const ligarSug = () => {
-        raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
+        raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => {
+          const k = b.getAttribute("data-sugk");
+          if (k && !est.previa) api("chat-atalho", { chave: k }).catch(() => {});
+          enviar(b.getAttribute("data-sug"));
+        }; });
+        raiz.querySelectorAll("[data-chmais]").forEach((b) => { b.onclick = () => { maisAberto = !maisAberto; const sug = raiz.querySelector("#ch-sug"); if (sug) { sug.innerHTML = htmlSug(); ligarSug(); } }; });
         raiz.querySelectorAll("[data-chant]").forEach((b) => { b.onclick = telaAnteriores; });
       };
       ligarSug();
@@ -1494,8 +1543,9 @@
         assuntosChat = [];
         api("chat-assuntos").then((o) => {
           assuntosChat = Array.isArray(o.assuntos) ? o.assuntos : [];
+          usoAtalhos = o.uso && typeof o.uso === "object" ? o.uso : {};
           const sug = raiz.querySelector("#ch-sug");
-          if (sug && !C.msgs.length && assuntosChat.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
+          if (sug && !C.msgs.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
         }).catch(() => { assuntosChat = null; });
       }
       ligarAcoes(); rest(); rolar();

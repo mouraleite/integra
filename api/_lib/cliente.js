@@ -1385,6 +1385,21 @@ async function alertas(s, corpo, ip) {
 const DIAS_VENC = [10, 15, 20];
 const MES_NOME = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const brData = (iso) => String(iso).slice(8, 10) + "/" + String(iso).slice(5, 7) + "/" + String(iso).slice(0, 4);
+/** Toques nos atalhos do assistente nos últimos 90 dias, por chave ({ boleto: 12, extrato: 5 }). Guardado por 10 min. */
+let usoCache = null;
+let usoEm = 0;
+async function usoAtalhos() {
+  if (usoCache && Date.now() - usoEm < 10 * 60 * 1000) return usoCache;
+  const uso = {};
+  try {
+    const desde = new Date(Date.now() - 90 * 86400000).toISOString();
+    const r = await supabaseAdmin().from("cliente_log").select("detalhe").eq("acao", "chat-atalho").gte("criado_em", desde)
+      .is("detalhe->>visto_por", null).limit(20000);
+    (r.data || []).forEach((l) => { const k = l.detalhe && l.detalhe.chave; if (k) uso[k] = (uso[k] || 0) + 1; });
+  } catch (e) { /* sem contagem: vale a ordem padrão */ }
+  usoCache = uso; usoEm = Date.now();
+  return uso;
+}
 async function lerSettingJson(chave) {
   const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
   let v = r && r.data ? r.data.valor : null;
@@ -1782,7 +1797,13 @@ module.exports = async function handler(req, res) {
       if (o.caracteres) registrar(s.cpf, "voz", null, { caracteres: o.caracteres }, ip, s).catch(() => {});
       return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
-    if (acao === "chat-assuntos") return responder(res, 200, { assuntos: require("./cliente-ia").botoesAssuntos(await lerSettingJson("settings/ia_assuntos")) });
+    if (acao === "chat-assuntos") return responder(res, 200, { assuntos: require("./cliente-ia").botoesAssuntos(await lerSettingJson("settings/ia_assuntos")), uso: await usoAtalhos() });
+    // 11/12/2026: toque num atalho do assistente. Conta para reordenar os mais pedidos (a sessão da equipe não conta).
+    if (acao === "chat-atalho") {
+      const chave = String(corpo.chave || "").toLowerCase().replace(/[^a-z0-9:_-]/g, "").slice(0, 60);
+      if (chave && !passouLimite("at:" + s.cpf, 30, 60 * 1000)) await registrar(s.cpf, "chat-atalho", null, { chave }, ip, s);
+      return responder(res, 200, { ok: true });
+    }
     if (acao === "chat-avaliar") {
       if (passouLimite("av:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
       return responder(res, 200, await ia().avaliar(s, corpo, ip));
