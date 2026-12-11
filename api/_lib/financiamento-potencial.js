@@ -298,7 +298,7 @@ const SIENGE_BASE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 function siengeAuth() { return "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64"); }
 async function vpDoSienge(doc, titulo) {
   const d = String(doc || "").replace(/\D/g, "");
-  if (d.length !== 11 && d.length !== 14) throw new Error("Cliente sem CPF/CNPJ no estoque.");
+  if (d.length !== 11 && d.length !== 14) throw new Error("Cliente sem CPF/CNPJ no cadastro do Sienge.");
   const url = SIENGE_BASE + "/total-current-debit-balance?" + (d.length === 14 ? "cnpj=" : "cpf=") + d + (titulo ? "&receivableBillsIds=" + encodeURIComponent(titulo) : "");
   let ult;
   for (let i = 0; i < 3; i++) {
@@ -371,7 +371,7 @@ async function montar() {
       situacao: e.rel_fin, valorPresente: vp ? r2(vp.valor) : r2(e.present_debit_balance), vpQuitacao: !!vp, vpEm: vp ? vp.em : "", saldoNominal: r2(e.present_debit_balance), doc: e.customer_doc || "", vencido: r2(e.kpi_vencidas), titulo: e.receivable_bill_id ? String(e.receivable_bill_id) : "",
       lat: p.lat, lng: p.lng, grupo: g.grupo, fonte: g.fonte,
       analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null } : null,
-      vpFalhouHoje: !!(a && a.vpFalha && a.vpFalha.em === hoje),
+      vpFalhouHoje: !!(a && a.vpFalha && a.vpFalha.em === hoje && !/no estoque/.test(a.vpFalha.motivo || "")),
       falha: a && a.falha ? { em: a.falha.em || "", n: a.falha.n || 0, motivo: a.falha.motivo || "" } : null,
       vistoria: v
     });
@@ -466,9 +466,15 @@ async function calcularVp(corpo, email) {
   const { hoje, linhas } = await montar();
   const forcar = Array.isArray(corpo.chaves) ? new Set(corpo.chaves.map(String).slice(0, 25)) : null;
   const fila = linhas.filter((l) => forcar ? forcar.has(l.chave) : vpVencido(l, hoje) && !(l.vpFalhouHoje)).slice(0, limite);
+  // 11/12/2026: estoque_comercial.customer_doc vem vazio; o CPF/CNPJ sai do cadastro do Sienge (só no servidor).
+  const docs = new Map(), ids = [...new Set(fila.map((l) => l.clienteId).filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 200) {
+    const r = await db().from("sienge_customers").select("id, cpf, cnpj").in("id", ids.slice(i, i + 200));
+    ((r && r.data) || []).forEach((c) => { const d = String(c.cpf || "").replace(/\D/g, "") || String(c.cnpj || "").replace(/\D/g, ""); if (d) docs.set(String(c.id), d); });
+  }
   const res = {};
   const um = async (l) => {
-    try { res[l.chave] = { valor: await vpDoSienge(l.doc, l.titulo), em: hoje }; }
+    try { res[l.chave] = { valor: await vpDoSienge(docs.get(l.clienteId) || l.doc, l.titulo), em: hoje }; }
     catch (e) { res[l.chave] = { erro: String((e && e.message) || e).slice(0, 120), em: hoje }; }
   };
   for (let i = 0; i < fila.length; i += 3) await Promise.all(fila.slice(i, i + 3).map(um));

@@ -59,7 +59,28 @@
       return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [],
         score: res.score, faixa: res.faixa, res, contratos, emissao, juridico: jur.status || "", blackList: naLista };
     },
+    /* 11/12/2026: a oportunidade pode ter guardado outro cadastro do cliente (ex.: cadastro duplicado com o mesmo nome).
+       O dono de verdade é o cliente do título quitado no Sienge: a análise usa esse cliente. */
+    async clienteDoTitulo(L) {
+      const f = window.siengeFetchWithRetry;
+      if (typeof f !== "function") return;
+      const vistos = {};
+      await Promise.all(L.map(async (x) => {
+        const t = String((x.detalhe && x.detalhe.titulo) || "").replace(/\D/g, "");
+        if (!t) return;
+        if (!vistos[t]) vistos[t] = f("/accounts-receivable/receivable-bills/" + encodeURIComponent(t), 1).catch(() => null);
+        const bill = await vistos[t];
+        const dono = String((bill && (bill.customerId || bill.clientId || (bill.customer && bill.customer.id))) || "").replace(/\D/g, "");
+        if (!dono || dono === String(x.cliente_id || "")) return;
+        x.cliente_id_antigo = x.cliente_id;
+        x.cliente_id = dono;
+        const nome = bill.customerName || bill.clientName || (bill.customer && bill.customer.name) || "";
+        if (nome) x.cliente_nome = nome;
+        try { if (window.sb && x.id) await window.sb.from("sdr_oportunidades").update({ cliente_id: dono, cliente_nome: x.cliente_nome }).eq("id", x.id); } catch (e) {}
+      }));
+    },
     async analisar(L) {
+      await this.clienteDoTitulo(L).catch(() => {});
       const bl = await this.blackList();
       const cache = {};
       const fila = L.filter((x) => x.cliente_id);
@@ -203,7 +224,7 @@
       const SELO = { sim: "PODE VENDER", cautela: "VENDER COM CAUTELA", novo: "SEM HISTÓRICO", nao: "NÃO VENDER", "?": "NÃO DEU PARA CONFERIR" };
       const ICO = { sim: "🟢", cautela: "🟡", novo: "⚪", nao: "🔴", "?": "⚪" };
       const hoje = new Date().toLocaleDateString("pt-BR");
-      const lotesDe = (c) => c.xs.map((y) => y.detalhe && y.detalhe.lote).filter(Boolean).join(", ");
+      const lotesDe = (c) => c.xs.map((y) => y.detalhe && (y.detalhe.lote ? y.detalhe.lote + (y.detalhe.titulo ? " (título " + y.detalhe.titulo + ")" : "") : "")).filter(Boolean).join(", ");
       // Mini velocímetro do score (0 a 1000): vermelho até 450, amarelo até 650, verde depois.
       const gauge = (score, w) => {
         if (score == null || isNaN(Number(score))) return `<div class="g-sem">sem score</div>`;
@@ -257,7 +278,7 @@
         const quitou = ((c.a && c.a.contratos) || []).map((k) => k && k.quitadoEm).filter(Boolean).sort().pop() || "";
         const compras = r.ks.map((k) => {
           const st = SIT[k.situacao] || [k.situacao || "", "#64748b"];
-          return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.aVista ? "À vista" : (k.parcelas || []).length ? "Parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>
+          return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.unidade ? "Título " + esc(k.titulo) + " · " : ""}${(k.emissao || (a.emissao || {})[k.titulo]) ? "comprou em " + esc(dataBr(k.emissao || a.emissao[k.titulo])) + " · " : ""}${k.aVista ? "à vista" : k.nParcelas > 1 ? "em " + k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>
             <div class="cp-bar">${barra(k)}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
         }).join("");
         return `<article class="cli" style="border-color:${COR[a.nivel]}">

@@ -251,7 +251,7 @@
       // 11/12/2026: valor do contrato (soma das parcelas do título, sem a baixa por distrato) para o bônus do lote quitado.
       const valorContrato = Math.round(todas.reduce((t, i) => t + (Number(i.originalValue || i.correctedValue || i.value) || 0), 0) * 100) / 100;
       return { titulo: String(cId || ""), situacao, parcelas, valorContrato, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "",
-        documento: String((rb && rb.documentId) || "").trim(), distratoData, distratoEmDia, distratoVencidas, aVista,
+        documento: String((rb && rb.documentId) || "").trim(), emissao: String((rb && (rb.issueDate || rb.emissionDate || rb.documentDate)) || "").slice(0, 10), nParcelas: todas.length, distratoData, distratoEmDia, distratoVencidas, aVista,
         quitadoEm: situacao === "quitado" ? String((rb && rb.payOffDate) || parcelas.map((x) => x.pagoEm).sort().pop() || "").slice(0, 10) : "",
         baixaDistrato, _rb: rb, _saldo: saldo(todas), _due: due.length, _vencidas: vencidasHoje, _receb: vReceb, _cancel: temCancel, _nGen: nGen };
     });

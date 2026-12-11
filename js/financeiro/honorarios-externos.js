@@ -318,7 +318,7 @@
       s.erro = ""; s.resultado = null; s.leitura = null; s.salvoEm = "";
       s.arquivo = file.name;
       s.carregando = "Lendo o arquivo…";
-      this.render();
+      this.progresso(1);
       try {
         if (typeof XLSX === "undefined") throw new Error("O leitor de Excel não carregou. Recarregue a página.");
         const buf = await file.arrayBuffer();
@@ -338,7 +338,7 @@
       } catch (e) {
         s.erro = (e && e.message) || String(e);
         s.carregando = "";
-        this.render();
+        this.progresso(0);
       }
     },
 
@@ -354,7 +354,10 @@
     async bulkPeriodo(de, ate, prof) {
       const path = "/bulk-data/v1/income?startDate=" + de + "&endDate=" + ate + "&selectionType=P";
       try {
-        return await this.bulk(path);
+        const r = await this.bulk(path);
+        this.state.lidas = (this.state.lidas || 0) + r.length;
+        this.pintarProgresso();
+        return r;
       } catch (err) {
         if (Number(err && err.status) !== 507 || de >= ate || (prof || 0) > 6) throw err;
         const a = Date.parse(de + "T12:00:00Z");
@@ -373,9 +376,13 @@
       if (!s.leitura) return;
       s.carregando = "Buscando no Sienge as parcelas pagas de " + dataBr(s.periodo.de) + " a " + dataBr(s.periodo.ate) + "…";
       s.erro = "";
-      this.render();
+      s.lidas = 0;
+      this.progresso(2);
       try {
         const rows = await this.bulkPeriodo(s.periodo.de, s.periodo.ate, 0);
+        s.carregando = "Conferindo a regra em cada boleto…";
+        this.progresso(3);
+        await new Promise((ok) => setTimeout(ok, 30));
         const mapa = mapaDoIncome(rows, s.periodo.de, s.periodo.ate);
         s.resultado = apurar(s.leitura.linhas, mapa, s.pctImposto);
         s.resultado.buscadoEm = new Date().toISOString();
@@ -384,7 +391,7 @@
         s.erro = "Não consegui ler o Sienge: " + ((e && e.message) || e);
       }
       s.carregando = "";
-      this.render();
+      this.progresso(0);
     },
 
     trocarImposto(v) {
@@ -403,6 +410,38 @@
     },
 
     filtrar(f) { this.state.filtro = f; this.render(); },
+    irPara(f) {
+      this.filtrar(f);
+      const el = document.getElementById("hex-boletos");
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+
+    /** 11/12/2026: painel de processamento (etapa, tempo e parcelas lidas), redesenhado a cada segundo. */
+    progresso(passo) {
+      const s = this.state;
+      s.passo = passo;
+      if (passo && !s.inicio) s.inicio = Date.now();
+      if (!passo) s.inicio = 0;
+      clearInterval(this._tick);
+      if (passo) this._tick = setInterval(() => this.pintarProgresso(), 1000);
+      this.render();
+    },
+    progressoHtml() {
+      const s = this.state;
+      if (!s.carregando) return "";
+      const seg = s.inicio ? Math.round((Date.now() - s.inicio) / 1000) : 0;
+      const passos = [["Ler o arquivo", s.leitura ? s.leitura.linhas.length + " boletos" : ""], ["Buscar no Sienge as parcelas pagas", s.passo >= 2 ? (s.lidas || 0) + " recebimentos lidos" : ""], ["Conferir a regra e montar o relatório", ""]];
+      return `<div class="hex-proc" role="status" aria-live="polite">
+        <div class="hex-proc-hd"><span class="hex-spin"></span><div><b>Processando o relatório…</b><small>${esc(s.carregando)} · ${seg}s · pode levar até 1 minuto</small></div></div>
+        <div class="hex-proc-barra"><i></i></div>
+        <ol class="hex-proc-passos">${passos.map((p, i) => { const n = i + 1, st = s.passo > n ? "feito" : (s.passo === n ? "agora" : ""); return `<li class="${st}"><span>${st === "feito" ? "✓" : n}</span><div>${p[0]}${p[1] ? `<small>${esc(p[1])}</small>` : ""}</div></li>`; }).join("")}</ol>
+      </div>`;
+    },
+    pintarProgresso() {
+      const el = document.getElementById("hex-proc-box");
+      if (el) el.innerHTML = this.progressoHtml();
+      if (!this.state.carregando) clearInterval(this._tick);
+    },
 
     idApuracao() { return "rcordeiro_" + (this.state.competencia || "sem-mes"); },
 
@@ -532,22 +571,25 @@
         t.excesso > 0 ? "Mandar à R Cordeiro a lista <b>Cobrou a mais</b> (botão Excel) com o valor glosado." : "",
         naoAchado.length ? "Conferir os <b>" + naoAchado.length + " não achados</b>: título ou parcela digitados errado no arquivo." : ""
       ].filter(Boolean);
-      return `<div class="hex-resumo">
-        <div class="hex-hero">
-          <div class="hex-hero-l"><span>Pagar na nota</span><strong>R$ ${brl(t.notaCorrigida)}</strong><small>a R Cordeiro pediu R$ ${brl(t.nota)} · ${t.linhas} boletos · retenção
-            <input type="number" step="0.01" value="${esc(this.state.pctImposto)}" onchange="HonorariosExternosApp.trocarImposto(this.value)">%</small></div>
-          <div class="hex-hero-r">
-            <div class="hex-kpi"><span>Cobrado</span><b>R$ ${brl(t.cobrado)}</b></div>
-            <div class="hex-kpi"><span>Teto pelo Sienge</span><b>R$ ${brl(t.teto)}</b></div>
-            <div class="hex-kpi ${t.excesso > 0 ? "ruim" : "ok"}"><span>Glosar</span><b>R$ ${brl(t.excesso)}</b></div>
-          </div>
-          <div class="hex-barra" title="Do total cobrado: dentro da regra × a mais">
-            <i class="ok" style="width:${pOk}%"></i><i class="ruim" style="width:${pMais}%"></i>
-          </div>
-          <div class="hex-leg"><span><i class="ok"></i>dentro da regra</span><span><i class="ruim"></i>a mais</span><span><i class="desc"></i>desconto dado: R$ ${brl(t.desconto)} (${pDesc.toFixed(1).replace(".", ",")}% do cobrado)</span></div>
+      const glosaNota = r2(t.nota - t.notaCorrigida);
+      const cartao = (f, cls, n, rot, sub) => `<button type="button" class="hex-card ${cls}" onclick="HonorariosExternosApp.irPara('${f}')" title="Ver estes boletos"><b>${n}</b><span>${rot}</span><small>${sub}</small></button>`;
+      return `<div class="hex-resumo2">
+        <div class="card hex-conta">
+          <div class="hex-c"><span>A R Cordeiro pediu</span><strong>R$ ${brl(t.nota)}</strong><small>${t.linhas} boletos · cobrado R$ ${brl(t.cobrado)} − retenção ${esc(this.state.pctImposto)}%</small></div>
+          <div class="hex-op">−</div>
+          <div class="hex-c ${glosaNota > 0 ? "ruim" : "zero"}"><span>Glosa</span><strong>R$ ${brl(glosaNota)}</strong><small>${glosaNota > 0 ? "R$ " + brl(t.excesso) + " cobrados a mais, já sem a retenção" : "nada cobrado a mais"}</small></div>
+          <div class="hex-op">=</div>
+          <div class="hex-c pagar"><span>Pagar na nota</span><strong>R$ ${brl(t.notaCorrigida)}</strong><small>retenção <input type="number" step="0.01" value="${esc(this.state.pctImposto)}" onchange="HonorariosExternosApp.trocarImposto(this.value)" title="Percentual de retenção de impostos">% · teto pelo Sienge R$ ${brl(t.teto)}</small></div>
         </div>
-        <div class="hex-lista">${itens}</div>
-        <div class="hex-passos"><b>O que fazer</b><ol>${passos.map((p) => `<li>${p}</li>`).join("")}</ol></div>
+        <div class="hex-cards">
+          ${cartao("ok", "ok", (ps.ok || 0) + (ps.desconto || 0), "Dentro da regra", (ps.desconto || 0) + " com desconto (R$ " + brl(t.desconto) + " abaixo do teto)")}
+          ${cartao("a_mais", aMais.length ? "ruim" : "ok", aMais.length, "Cobraram acima de 10%", aMais.length ? "R$ " + brl(soma((l) => l.situacao === "a_mais", "excesso")) + " a glosar" : "nada a glosar")}
+          ${cartao("nao_aplica", naoAplica.length ? "ruim" : "ok", naoAplica.length, "Sem 31 dias de atraso", naoAplica.length ? "R$ " + brl(soma((l) => l.situacao === "nao_aplica", "excesso")) + " a glosar" : "nenhum")}
+          ${cartao("nao_achado", naoAchado.length ? "atencao" : "ok", naoAchado.length, "Não achados no Sienge", naoAchado.length ? "R$ " + brl(soma((l) => l.situacao === "nao_achado", "cobrado")) + ": conferir título e parcela" : "todos achados")}
+        </div>
+        <div class="hex-passos2"><b>O que fazer</b><ol>${passos.map((p) => `<li>${p}</li>`).join("")}</ol>
+          ${curtas || difBoleto ? `<p>${curtas ? "⏱️ " + curtas + " boletos têm alguma parcela com menos de 31 dias: essas parcelas já ficaram fora do teto. " : ""}${difBoleto ? "ℹ️ " + difBoleto + " boletos com valor diferente do Sienge (juros e correção até a baixa): não muda o honorário." : ""}</p>` : ""}
+        </div>
       </div>`;
     },
 
@@ -596,7 +638,7 @@
                 <tfoot><tr><td>Total</td><td class="is-right">${t.linhas}</td><td class="is-right">${brl(t.cobrado)}</td><td class="is-right">${brl(t.teto)}</td><td class="is-right">${brl(t.excesso)}</td><td class="is-right">${brl(t.notaCorrigida)}</td></tr></tfoot>
               </table></div>
             </div>
-          <div class="card hex-bloco">
+          <div class="card hex-bloco" id="hex-boletos">
             <div class="hex-bloco-hd"><b>📋 Boletos</b>
               <div class="hex-chips">${chip("problemas", "⚠️", "Para conferir", problemas)}${chip("a_mais", "✂️", "Cobrou a mais", ps.a_mais || 0)}${chip("nao_aplica", "⏱️", "Menos de 31 dias", ps.nao_aplica || 0)}${chip("nao_achado", "🔎", "Não achado", ps.nao_achado || 0)}${chip("desconto", "🏷️", "Desconto", ps.desconto || 0)}${chip("ok", "✅", "OK", ps.ok || 0)}${chip("todas", "📄", "Todos", t.linhas)}</div>
             </div>
@@ -621,11 +663,12 @@
               <button type="button" class="btn btn-outline hex-ic-bt" title="Baixar Excel" onclick="HonorariosExternosApp.exportar()"><i data-lucide="download"></i></button>
               ${this.podeEditar() ? `<button type="button" class="btn btn-primary" onclick="HonorariosExternosApp.salvar()"><i data-lucide="save"></i> Guardar ${esc(s.competencia || "")}</button>` : ""}` : ""}
           </div>
-          ${s.carregando ? `<div class="hex-msg">⏳ ${esc(s.carregando)}</div>` : ""}
+
           ${s.erro ? `<div class="hex-erro">${esc(s.erro)}</div>` : ""}
         </div>
+        ${s.carregando ? `<div class="card" id="hex-proc-box">${this.progressoHtml()}</div>` : ""}
         ${!r && !s.carregando ? `<div class="card hex-vazio-grande">📤 Suba o fechamento mensal da R Cordeiro (Excel). O Integra busca no Sienge cada parcela paga, confere a regra e mostra o valor certo da nota.</div>` : ""}
-        ${corpo}`;
+        ${s.carregando ? "" : corpo}`;
       if (window.lucide && typeof lucide.createIcons === "function") lucide.createIcons();
     }
   };
