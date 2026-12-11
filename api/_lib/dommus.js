@@ -68,8 +68,17 @@ async function lerConfig() {
     situacao: v.situacao == null ? "" : String(v.situacao),
     deParaAtendentes: v.deParaAtendentes && typeof v.deParaAtendentes === "object" ? v.deParaAtendentes : {},
     anotarNoConecta: !!v.anotarNoConecta,
-    atendimentoRef: v.atendimentoRef || null
+    atendimentoRef: v.atendimentoRef || null,
+    celularTeste: digitos(v.celularTeste || "")
   };
+}
+
+// 11/12/2026: celular para a simulação dos templates (só no banco, nunca no código). Vira 55DDD9XXXXXXXX.
+function normalizarCelular(v) {
+  let n = digitos(v);
+  if (!n) return "";
+  if (n.length === 10 || n.length === 11) n = "55" + n;
+  return /^55\d{10,11}$/.test(n) ? n : "";
 }
 
 async function gravarConfig(novo) {
@@ -86,7 +95,8 @@ async function gravarConfig(novo) {
     deParaAtendentes: deParaLimpo,
     anotarNoConecta: novo && novo.anotarNoConecta != null ? !!novo.anotarNoConecta : atual.anotarNoConecta,
     // Id do atendimento na API = COD ATENDIMENTO do Filtro de pesquisa do Conecta (ex.: 146547). O COD PROCESSO (ex.: 358) dá 404.
-    atendimentoRef: digitos((novo && novo.atendimentoRef) || atual.atendimentoRef || "").replace(/^0+/, "").slice(0, 20) || null
+    atendimentoRef: digitos((novo && novo.atendimentoRef) || atual.atendimentoRef || "").replace(/^0+/, "").slice(0, 20) || null,
+    celularTeste: novo && novo.celularTeste != null ? normalizarCelular(novo.celularTeste) : atual.celularTeste
   };
   const r = await sb().from("configuracoes").upsert({ chave: "dommus_config", valor }, { onConflict: "chave" });
   if (r && r.error) throw new Error(r.error.message);
@@ -330,6 +340,83 @@ function resumoTemplate(t) {
   return { id: t.id, nome: t.nome, tags, texto: String(texto || "").slice(0, 1500) };
 }
 
+/* ---------- 11/12/2026: simulação dos templates ----------
+   Manda cada template aprovado SEM variáveis para o celular de teste (dommus_config.celularTeste). O Dommus recusa os que
+   têm variáveis e diz quais faltam ("as tags: [x, y] não foram preenchidas"); os que não têm variável são entregues no
+   WhatsApp de teste. Em lotes (a função da Vercel tem 60 s): { desde, limite } e a tela chama até acabar.
+   Resultado em configuracoes "dommus_templates_simulacao" { em, por, celular (mascarado), itens: { id: {...} } }. */
+const SIM_CHAVE = "dommus_templates_simulacao";
+function tagsFaltando(texto) {
+  const m = String(texto || "").match(/tags?\s*:?\s*\[([^\]]+)\]\s*n[ãa]o\s+foram\s+preenchid/i);
+  return m ? m[1].split(/[,;\s]+/).map((x) => x.replace(/["'\[\]]/g, "").trim()).filter(Boolean) : [];
+}
+// Variáveis já descobertas na simulação entram na lista de templates (o modal do WhatsApp pede as certas).
+async function comTagsConhecidas(lista) {
+  let sim = { itens: {} };
+  try { sim = await lerSimulacao(); } catch (e) {}
+  return lista.map((t) => {
+    const s0 = sim.itens[String(t.id)];
+    const extra = s0 ? [].concat(s0.tagsFaltando || [], s0.tagsDoTexto || []) : [];
+    const tags = [...new Set([].concat(t.tags || [], extra))];
+    return Object.assign({}, t, { tags }, s0 && s0.cobranca != null ? { cobranca: s0.cobranca } : {});
+  });
+}
+async function lerSimulacao() {
+  const r = await sb().from("configuracoes").select("valor").eq("chave", SIM_CHAVE).maybeSingle();
+  let v = r && r.data ? r.data.valor : null;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  v = v && typeof v === "object" ? v : {};
+  if (!v.itens || typeof v.itens !== "object") v.itens = {};
+  return v;
+}
+async function gravarSimulacao(v) {
+  const r = await sb().from("configuracoes").upsert({ chave: SIM_CHAVE, valor: v }, { onConflict: "chave" });
+  if (r && r.error) throw new Error(r.error.message);
+}
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+async function simularTemplates(corpo, quem) {
+  const cfg = await completarConfig(await lerConfig());
+  exigirConfig(cfg);
+  if (!cfg.celularTeste) throw Object.assign(new Error("Informe o celular de teste em Configurar Dommus."), { http: 400 });
+  const avisos = [];
+  const at = await atendimentoDoCliente(cfg, { id: "teste", nome: "Teste Integra (simulação de templates)", celular: cfg.celularTeste }, "", avisos);
+  const todos = (await dommus.templates(at.id)).map(resumoTemplate);
+  const desde = Math.max(0, Number(corpo.desde) || 0);
+  const limite = Math.min(12, Math.max(1, Number(corpo.limite) || 8));
+  const lote = todos.slice(desde, desde + limite);
+  const sim = await lerSimulacao();
+  if (!desde) { sim.itens = Object.fromEntries(Object.entries(sim.itens).filter(([, x]) => x && x.cobranca != null).map(([k, x]) => [k, { cobranca: x.cobranca }])); }
+  const inicio = Date.now();
+  let feitos = 0;
+  for (const t of lote) {
+    if (Date.now() - inicio > 40000) break;
+    const item = { id: String(t.id), nome: t.nome || "", tagsDoTexto: t.tags || [], texto: t.texto || "", em: new Date().toISOString() };
+    try {
+      await dommus.enviarTemplate(at.id, t.id, {});
+      Object.assign(item, { ok: true, erro: "", tagsFaltando: [] });
+    } catch (e) {
+      const msg = String((e && e.message) || e).slice(0, 400);
+      Object.assign(item, { ok: false, erro: msg, tagsFaltando: tagsFaltando(msg) });
+    }
+    const antes = sim.itens[item.id] || {};
+    sim.itens[item.id] = Object.assign(item, antes.cobranca != null ? { cobranca: antes.cobranca } : {});
+    feitos++;
+    await esperar(1500);
+  }
+  Object.assign(sim, { em: new Date().toISOString(), por: quem || "", celular: mascarar(cfg.celularTeste), total: todos.length, atendimentoId: at.id });
+  await gravarSimulacao(sim);
+  const proximo = desde + feitos;
+  return { total: todos.length, feitos: proximo, acabou: proximo >= todos.length, proximo, avisos, itens: Object.values(sim.itens) };
+}
+async function marcarTemplateCobranca(id, valor) {
+  const sim = await lerSimulacao();
+  const k = String(id || "").replace(/[^\w-]/g, "").slice(0, 60);
+  if (!k) throw Object.assign(new Error("Template inválido."), { http: 400 });
+  sim.itens[k] = Object.assign(sim.itens[k] || { id: k }, { cobranca: valor === null ? null : !!valor });
+  await gravarSimulacao(sim);
+  return { ok: true };
+}
+
 /* ---------- rotina: respostas do cliente e anexos pendentes ---------- */
 async function rotina() {
   const desde = new Date(Date.now() - 15 * 86400000).toISOString();
@@ -401,13 +488,25 @@ async function handler(req, res) {
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
   const acao = String(corpo.acao || "");
   try {
+    if (acao === "simularTemplates" || acao === "marcarTemplate") {
+      if (!(await souAdmin(req))) return responder(res, 403, { error: "Só o administrador." });
+      if (acao === "marcarTemplate") return responder(res, 200, await marcarTemplateCobranca(corpo.id, corpo.cobranca));
+      return responder(res, 200, await simularTemplates(corpo, String(req.integraEmail || "").toLowerCase()));
+    }
+    if (acao === "simulacao") {
+      const v = await lerSimulacao();
+      return responder(res, 200, { em: v.em || null, por: v.por || "", celular: v.celular || "", total: v.total || 0, itens: Object.values(v.itens || {}) });
+    }
     if (acao === "testar" || acao === "gravarConfig" || acao === "rotina") {
       if (!(await souAdmin(req))) return responder(res, 403, { error: "Só o administrador." });
       if (acao === "testar") return responder(res, 200, await testar());
       if (acao === "rotina") return responder(res, 200, { ok: true, resumo: await rotina() });
       return responder(res, 200, { ok: true, config: await gravarConfig(corpo.config || {}) });
     }
-    if (acao === "config") return responder(res, 200, { configurada: dommus.configurada(), config: await lerConfig() });
+    if (acao === "config") {
+      const c = await lerConfig();
+      return responder(res, 200, { configurada: dommus.configurada(), config: Object.assign({}, c, { celularTeste: c.celularTeste ? mascarar(c.celularTeste) : "" }) });
+    }
     if (acao === "templates") {
       const cfg = await lerConfig();
       // Cada etapa diz o que o Dommus recusou (o 401 "Usuário não possui acesso" é permissão do usuário da API no Conecta).
@@ -442,14 +541,14 @@ async function handler(req, res) {
         if (outro && outro !== ref) {
           lista = await etapa("Templates do WhatsApp (GET /atendimento/" + outro + "/whatsapp/templates)", () => dommus.templates(outro));
           await gravarConfig({ atendimentoRef: outro }).catch(() => {});
-          return responder(res, 200, { templates: lista.map(resumoTemplate), numero: "4020-2109" });
+          return responder(res, 200, { templates: await comTagsConhecidas(lista.map(resumoTemplate)), numero: "4020-2109" });
         }
         // O "Processo" que aparece na tela do Conecta (ex.: 00358) não é o id da API: o 358 também deu 404.
         const lst = porque ? " A busca automática de atendimentos também falhou: " + porque + "." : (outro ? "" : " A busca automática não achou atendimentos do número da empresa nos últimos 30 dias.");
         throw new Error("O número " + ref + " não é um id de atendimento da API do Dommus (404)." + lst + " Use o COD ATENDIMENTO (1ª coluna do Filtro de pesquisa do Conecta, ex.: 146547) de um atendimento de WhatsApp do número da empresa, não o COD PROCESSO, e informe esse número aqui.");
       }
       if (!cfg.atendimentoRef) await gravarConfig({ atendimentoRef: ref }).catch(() => {});
-      return responder(res, 200, { templates: lista.map(resumoTemplate), numero: "4020-2109" });
+      return responder(res, 200, { templates: await comTagsConhecidas(lista.map(resumoTemplate)), numero: "4020-2109" });
     }
     if (acao === "enviar") {
       const quem = String(req.integraEmail || "").toLowerCase();
@@ -463,7 +562,7 @@ async function handler(req, res) {
     }
     return responder(res, 400, { error: "Ação desconhecida." });
   } catch (e) {
-    return responder(res, 502, { error: String((e && e.message) || e).slice(0, 300) });
+    return responder(res, (e && e.http) || 502, { error: String((e && e.message) || e).slice(0, 300) });
   }
 }
 
@@ -472,3 +571,4 @@ module.exports.enviarParaCliente = enviarParaCliente;
 module.exports.emailDoOperador = emailDoOperador;
 module.exports.rotina = rotina;
 module.exports.lerConfig = lerConfig;
+module.exports._teste = { tagsFaltando, normalizarCelular, simularTemplates, comTagsConhecidas };

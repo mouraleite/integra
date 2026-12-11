@@ -1294,6 +1294,7 @@ const CentralEmailApp = {
       <label>Situação inicial${campoLista("dm-sit", t.situacoes, atual.situacao)}</label>
       <label class="cem2-span">De-para de atendentes (um por linha: e-mail do Integra = e-mail ou id no Conecta)<textarea id="dm-depara" class="cem-campo" rows="3">${this.esc(Object.entries(atual.deParaAtendentes || {}).map(([k, v]) => k + " = " + v).join("\n"))}</textarea></label>
       <label class="cem2-span">COD ATENDIMENTO de um WhatsApp do número da empresa (1ª coluna do Filtro de pesquisa do Conecta; não use o COD PROCESSO). Serve para ler os templates aprovados<input id="dm-ref" class="cem-campo" inputmode="numeric" value="${this.esc(atual.atendimentoRef || "")}" placeholder="COD ATENDIMENTO (ex.: 146547)"></label>
+      <label class="cem2-span">Celular de teste (recebe a simulação dos templates; fica só no banco)<input id="dm-celteste" class="cem-campo" inputmode="numeric" value="" placeholder="${this.esc(atual.celularTeste ? "atual: " + atual.celularTeste + " (deixe vazio para manter)" : "DDD + celular, ex.: 15 99999-9999")}"></label>
       <label class="cem-radio cem2-span"><input type="checkbox" id="dm-anotar"${atual.anotarNoConecta ? " checked" : ""}> Anotar no atendimento do Conecta o título de cada envio do Integra</label>
     </div>`;
     const ov = document.createElement("div");
@@ -1312,11 +1313,63 @@ const CentralEmailApp = {
         await this.chamarDommus({ acao: "gravarConfig", config: {
           contatoOrigem: ov.querySelector("#dm-origem").value, tipoAtendimento: ov.querySelector("#dm-tipo").value,
           situacao: ov.querySelector("#dm-sit").value, deParaAtendentes, anotarNoConecta: ov.querySelector("#dm-anotar").checked,
-          atendimentoRef: String(ov.querySelector("#dm-ref").value || "").replace(/\D/g, "") || null
+          atendimentoRef: String(ov.querySelector("#dm-ref").value || "").replace(/\D/g, "") || null,
+          ...(String(ov.querySelector("#dm-celteste").value || "").replace(/\D/g, "") ? { celularTeste: ov.querySelector("#dm-celteste").value } : {})
         } });
         ov.remove();
         this.aviso("Configuração do Dommus salva.");
       } catch (e) { alert("Não salvei: " + ((e && e.message) || e)); }
+    };
+  },
+
+  /* 11/12/2026: simulação dos templates do Dommus (administrador). Cada template vai SEM variáveis para o celular de
+     teste: o Dommus recusa os que têm variáveis e diz quais faltam; os sem variável chegam no WhatsApp de teste.
+     A tabela mostra as variáveis de cada um e deixa marcar quais servem para a cobrança. */
+  async simularTemplatesDommus() {
+    const ov = document.createElement("div");
+    ov.className = "cxr-overlay";
+    ov.innerHTML = `<div class="cxr-modal" style="max-width:980px;width:96vw"><div class="cxr-head"><b>Simulação dos templates do Dommus</b>
+        <button type="button" class="tvig-ico" style="margin-left:auto" data-x>✕</button></div>
+      <div class="cxr-mcorpo"><p class="cxr-sub" id="dms-info">Carregando a última simulação…</p>
+        <div style="display:flex;gap:8px;margin:6px 0 10px"><button type="button" class="btn btn-primary btn-sm" data-rodar>Simular todos agora</button></div>
+        <div id="dms-tab" style="max-height:60vh;overflow:auto"></div></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector("[data-x]").onclick = () => ov.remove();
+    const info = ov.querySelector("#dms-info");
+    const pintar = (j) => {
+      const itens = (j.itens || []).filter((x) => x && x.nome).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+      const vars = (x) => [...new Set([].concat(x.tagsFaltando || [], x.tagsDoTexto || []))];
+      const sug = (k) => { const d = window.DommusWhats && window.DommusWhats.valorDaTag ? window.DommusWhats.valorDaTag(k, { primeiro_nome: "(primeiro nome)", nome: "(nome completo)", empreendimento: "(empreendimento)", unidade: "(unidade)", titulo: "(título)", cidade: "(cidade)", vencimento: "(vencimento)" }) : ""; return d || "sem regra: preencher"; };
+      ov.querySelector("#dms-tab").innerHTML = itens.length ? `<table class="cc-table" style="width:100%;font-size:0.78rem"><thead><tr><th>Template</th><th>Resultado sem variáveis</th><th>Variáveis</th><th>Usar na cobrança</th></tr></thead><tbody>${itens.map((x) => `<tr>
+          <td><b>${this.esc(x.nome)}</b><div class="cxr-sub">id ${this.esc(x.id)}</div>${x.texto ? `<div class="cxr-sub" style="white-space:pre-wrap;max-width:320px">${this.esc(String(x.texto).slice(0, 300))}</div>` : ""}</td>
+          <td>${x.ok ? `<span style="color:#15803d">Enviado (não pede variável)</span>` : `<span style="color:#b91c1c">${this.esc(x.erro || "—")}</span>`}</td>
+          <td>${vars(x).length ? vars(x).map((k) => `<div><code>[[${this.esc(k)}]]</code> → ${this.esc(sug(k))}</div>`).join("") : "—"}</td>
+          <td><select class="cem-campo" data-cob="${this.esc(x.id)}"><option value=""${x.cobranca == null ? " selected" : ""}>a decidir</option><option value="1"${x.cobranca === true ? " selected" : ""}>Sim</option><option value="0"${x.cobranca === false ? " selected" : ""}>Não</option></select></td></tr>`).join("")}</tbody></table>`
+        : `<p class="cxr-sub">Nenhuma simulação ainda.</p>`;
+      info.textContent = j.em ? ("Última simulação: " + new Date(j.em).toLocaleString("pt-BR") + (j.por ? " por " + j.por : "") + (j.celular ? " · celular de teste " + j.celular : "") + " · " + itens.length + " template(s).") : "Nenhuma simulação ainda. O celular de teste é configurado em Configurar Dommus.";
+      ov.querySelectorAll("[data-cob]").forEach((sel) => {
+        sel.onchange = async () => {
+          try { await this.chamarDommus({ acao: "marcarTemplate", id: sel.dataset.cob, cobranca: sel.value === "" ? null : sel.value === "1" }); }
+          catch (e) { alert("Não salvei: " + ((e && e.message) || e)); }
+        };
+      });
+    };
+    try { pintar(await this.chamarDommus({ acao: "simulacao" })); } catch (e) { info.textContent = "Não consegui ler: " + ((e && e.message) || e); }
+    ov.querySelector("[data-rodar]").onclick = async (ev) => {
+      if (!confirm("Cada template vai SEM variáveis para o celular de teste. Os que não pedem variável chegam de verdade no WhatsApp. Continuar?")) return;
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      let desde = 0, j = null;
+      try {
+        for (let volta = 0; volta < 10; volta++) {
+          info.textContent = "Simulando… " + desde + (j ? " de " + j.total : "") + " template(s)";
+          j = await this.chamarDommus({ acao: "simularTemplates", desde, limite: 8 });
+          desde = j.proximo;
+          if (j.acabou) break;
+        }
+        pintar(await this.chamarDommus({ acao: "simulacao" }));
+      } catch (e) { info.textContent = "A simulação parou: " + ((e && e.message) || e); }
+      btn.disabled = false;
     };
   },
 
@@ -2748,7 +2801,7 @@ const CentralEmailApp = {
                   </label>
                   <p class="cem2-nota">Celular: o primeiro celular válido do cadastro. O atendimento abre no Conecta em nome do operador da carteira (se ele não existir lá, o Conecta distribui).</p>
                 </div>
-                ${this.souAdmin() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarDommus()"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.configurarDommus()"><i data-lucide="settings" style="width:14px;height:14px;"></i> Configurar Dommus</button></div>` : ""}
+                ${this.souAdmin() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarDommus()"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.configurarDommus()"><i data-lucide="settings" style="width:14px;height:14px;"></i> Configurar Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.simularTemplatesDommus()"><i data-lucide="flask-conical" style="width:14px;height:14px;"></i> Simular templates</button></div>` : ""}
               </div>
               </div>
               </div>
