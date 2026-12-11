@@ -916,6 +916,7 @@ const HomeDashboard = {
       document.getElementById('home-operador-container').style.display = 'none';
       document.getElementById('home-pet-container').style.display = 'none';
       if (this.intervalId) clearInterval(this.intervalId);
+      try { if (window.HomeGeral) window.HomeGeral.render(); } catch (e) { console.warn("[home geral]", e); }
     }
   },
 

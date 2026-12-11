@@ -14699,3 +14699,26 @@ a.pc-arq:hover { border-color: #105436; }
 .conj-outros { border-top: 2px dashed #cbd5e1; padding-top: 14px; }
 .conj-sep { display: inline-flex; align-items: center; gap: 6px; background: #fdf2f8; color: #9d174d; border: 1px solid #fbcfe8; border-radius: 999px; padding: 4px 12px; font-size: .8rem; font-weight: 700; margin-bottom: 10px; }
 .conj-corpo { font-size: .85rem; color: var(--color-text-muted); }
+
+/* Home geral (11/12/2026): saudação, atalhos e lotes do dia/semana/mês */
+.hg { width: 100%; max-width: 880px; padding: 28px 20px 40px; box-sizing: border-box; }
+.hg-topo { display: flex; align-items: center; gap: 18px; margin-bottom: 26px; }
+.hg-arvore { width: 120px; height: auto; flex: none; }
+.hg-topo h2 { margin: 0; font-size: 1.7rem; color: #105436; font-weight: 700; }
+.hg-topo p { margin: 4px 0 0; color: #64748b; }
+.hg-sec { margin-bottom: 22px; }
+.hg-sec h3 { margin: 0 0 10px; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; font-weight: 700; }
+.hg-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.hg-link { text-align: left; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; font-weight: 600; color: #0f172a; cursor: pointer; font-size: .92rem; }
+.hg-link:hover { border-color: #16a34a; color: #105436; box-shadow: 0 2px 8px rgba(16,84,54,.08); }
+.hg-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.hg-k { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; }
+.hg-k-rot { display: block; font-weight: 700; color: #334155; margin-bottom: 6px; }
+.hg-k-l { display: flex; justify-content: space-between; font-size: .88rem; color: #64748b; padding: 2px 0; }
+.hg-k-l b { font-size: 1rem; }
+.hg-k-l b.v { color: #15803d; } .hg-k-l b.d { color: #dc2626; }
+.hg-k-s { border-top: 1px dashed #e2e8f0; margin-top: 4px; padding-top: 6px; }
+.hg-mu { color: #94a3b8; font-size: .85rem; margin: 0; }
+.hg-fonte { grid-column: 1 / -1; font-size: .74rem; }
+.hg-slogan { text-align: center; color: var(--color-primary, #105436); font-weight: 600; letter-spacing: .06em; margin: 26px 0 0; }
+@media (max-width: 640px) { .hg-kpis { grid-template-columns: 1fr; } }
