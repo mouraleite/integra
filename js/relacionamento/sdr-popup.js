@@ -278,7 +278,7 @@
         const quitou = ((c.a && c.a.contratos) || []).map((k) => k && k.quitadoEm).filter(Boolean).sort().pop() || "";
         const compras = r.ks.map((k) => {
           const st = SIT[k.situacao] || [k.situacao || "", "#64748b"];
-          return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.unidade ? "Título " + esc(k.titulo) + " · " : ""}${k.aVista ? "À vista" : (k.parcelas || []).length ? "Parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>
+          return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.unidade ? "Título " + esc(k.titulo) + " · " : ""}${(k.emissao || (a.emissao || {})[k.titulo]) ? "comprou em " + esc(dataBr(k.emissao || a.emissao[k.titulo])) + " · " : ""}${k.aVista ? "à vista" : k.nParcelas > 1 ? "em " + k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>
             <div class="cp-bar">${barra(k)}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
         }).join("");
         return `<article class="cli" style="border-color:${COR[a.nivel]}">
