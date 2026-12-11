@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=86e364149f">
+  <link rel="stylesheet" href="css/style.css?v=f374af8b57">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1614,7 +1614,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2472 &nbsp;&middot;&nbsp; 11/12/2026
+            v1.0.2476 &nbsp;&middot;&nbsp; 11/12/2026
           </span>
         </div>
       </div>
@@ -5046,6 +5046,7 @@ Promitente comprador(a)</textarea>
         <section id="tab-agenda" class="tab-pane" style="display: none;">
           <!-- Alertas Automáticos da Agenda -->
           <div id="agenda-alerts-container" style="display: flex; flex-direction: column; gap: 10px;"></div>
+          <div id="agenda-emails-container" style="display: none;"></div>
 
           <!-- Painel Superior Agenda: KPIs e Filtros -->
           <div class="crm-card" style="margin-top: -12px; padding: 1.2rem; display: flex; flex-direction: column; gap: 1rem;">
@@ -5818,7 +5819,7 @@ Promitente comprador(a)</textarea>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-honorarios-internos')" id="btn-regra-honorarios-internos"><i data-lucide="coins"></i> Honorários internos</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-taxa-cessao')" id="btn-regra-taxa-cessao"><i data-lucide="repeat"></i> Taxa de cessão</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-score-cliente')" id="btn-regra-score-cliente"><i data-lucide="gauge"></i> Score do cliente</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="house"></i> Escala de home office</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="calendar-x"></i> Férias e ausências</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-envio-relatorios')" id="btn-regra-envio-relatorios"><i data-lucide="mail"></i> Envio de relatórios</button>
             </div>
             
@@ -9324,14 +9325,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=080c404cd3"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=7832700af6"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=e2a835cfe8"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=902f6a9f4f"></script>
-  <script defer src="js/nucleo/mapa-empreendimentos.js?v=f0afb84e2d"></script>
+  <script defer src="js/nucleo/app.js?v=eb09155f5b"></script>
+  <script defer src="js/nucleo/mapa-empreendimentos.js?v=44a773be95"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
-  <script defer src="js/fiscal/followup-cnd.js?v=1fcfde8447"></script>
+  <script defer src="js/fiscal/followup-cnd.js?v=2f212f3a8d"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
@@ -9346,9 +9347,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=e8826f2636"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
-  <script defer src="js/nucleo/caixa-respostas.js?v=7c60cc2620"></script>
+  <script defer src="js/nucleo/caixa-respostas.js?v=1ca5cfe810"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=9bd46bd58c"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=11248e2524"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=af9bc2d186"></script>
   <script defer src="js/cobranca/anexos.js?v=0b8fe7b03b"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
@@ -9380,12 +9381,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=f731eb64ed"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
   <script defer src="js/nucleo/config-users.js?v=6cb08f7a17"></script>
-  <script defer src="js/nucleo/suporte.js?v=8960c310ef"></script>
+  <script defer src="js/nucleo/suporte.js?v=4269fe01da"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=95699532ac"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=fa6d298cfa"></script>
   <script defer src="js/nucleo/ml-titulo-pagar.js?v=efc7afed07"></script>
-  <script defer src="js/nucleo/escala-home-office.js?v=aedf18be1f"></script>
+  <script defer src="js/nucleo/escala-home-office.js?v=5079077e6e"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
@@ -9418,7 +9419,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/comercial/controle-comissao.js?v=1a559ba01b"></script>
   <script defer src="js/comercial/recebimentos-webro.js?v=accbf6ba70"></script>
   <script defer src="js/financeiro/remessa-avulsa.js?v=fc0ce2fe51"></script>
-  <script defer src="js/financeiro/honorarios-externos.js?v=9c04796976"></script>
+  <script defer src="js/financeiro/honorarios-externos.js?v=effcf45c63"></script>
   <script defer src="js/cobranca/scod.js?v=6f42041b6e"></script>
   <script defer src="js/comercial/inscricao-unidades.js?v=b5ce87e449"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=44382f1307"></script>

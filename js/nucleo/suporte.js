@@ -68,7 +68,7 @@
         { id: "regra-honorarios-internos", label: "Honorários internos" },
         { id: "regra-taxa-cessao", label: "Taxa de cessão" },
         { id: "regra-score-cliente", label: "Score do cliente" },
-        { id: "regra-home-office", label: "Escala de home office" }
+        { id: "regra-home-office", label: "Férias e ausências" }
       ]},
       { id: "extrato", label: "Extrato" },
       { id: "mapa", label: "Mapa jurídico" },

@@ -490,12 +490,65 @@
       XLSX.writeFile(wb, "Honorarios R Cordeiro - apuracao " + (s.competencia || "") + ".xlsx");
     },
 
+    // 11/12/2026: "Para conferir" = só o que muda o valor (cobrou a mais, não aplica, não achado). Avisos que não mudam
+    // o valor (boleto diferente do Sienge, parcela digitada em data...) ficam na linha, mas não entram na conta.
+    ehProblema(l) { return ["a_mais", "nao_aplica", "nao_achado"].indexOf(l.situacao) >= 0; },
     linhasVisiveis() {
       const s = this.state;
       const todas = (s.resultado && s.resultado.linhas) || [];
       if (s.filtro === "todas") return todas;
-      if (s.filtro === "problemas") return todas.filter((l) => ["a_mais", "nao_aplica", "nao_achado"].indexOf(l.situacao) >= 0 || (l.avisos || []).length);
+      if (s.filtro === "problemas") return todas.filter((l) => this.ehProblema(l));
       return todas.filter((l) => l.situacao === s.filtro);
+    },
+    alternarDetalhe(i) { const el = document.getElementById("hex-av-" + i); if (el) el.classList.toggle("on"); },
+
+    /** Resumo em linguagem simples para a análise: o que pagar, o que glosar e o que conferir. */
+    resumoHtml(r) {
+      const t = r.total;
+      const ps = t.porSituacao || {};
+      const L = r.linhas;
+      const soma = (f, k) => r2(L.filter(f).reduce((x, l) => x + (Number(l[k]) || 0), 0));
+      const aMais = L.filter((l) => l.situacao === "a_mais");
+      const naoAplica = L.filter((l) => l.situacao === "nao_aplica");
+      const naoAchado = L.filter((l) => l.situacao === "nao_achado");
+      const difBoleto = L.filter((l) => (l.avisos || []).some((a) => /diferente do pago no Sienge/.test(a))).length;
+      const curtas = L.filter((l) => (l.avisos || []).some((a) => /menos de \d+ dias/.test(a))).length;
+      const base = Math.max(t.cobrado, 0.01);
+      const pOk = Math.max(0, Math.min(100, ((t.cobrado - t.excesso) / base) * 100));
+      const pMais = Math.max(0, Math.min(100, (t.excesso / base) * 100));
+      const pDesc = Math.max(0, Math.min(40, (t.desconto / base) * 100));
+      const item = (ico, cls, titulo, texto) => `<div class="hex-it ${cls}"><span class="hex-ic">${ico}</span><div><b>${titulo}</b><small>${texto}</small></div></div>`;
+      const itens = [
+        item("✅", "ok", (ps.ok || 0) + (ps.desconto || 0) + " boletos dentro da regra", (ps.desconto || 0) + " com desconto: a R Cordeiro cobrou R$ " + brl(t.desconto) + " abaixo do teto"),
+        aMais.length || naoAplica.length
+          ? item("✂️", "ruim", "R$ " + brl(t.excesso) + " para glosar", (aMais.length ? aMais.length + " cobraram acima de 10% (R$ " + brl(soma((l) => l.situacao === "a_mais", "excesso")) + ")" : "") + (aMais.length && naoAplica.length ? " · " : "") + (naoAplica.length ? naoAplica.length + " sem 31 dias de atraso (R$ " + brl(soma((l) => l.situacao === "nao_aplica", "excesso")) + ")" : ""))
+          : item("✂️", "ok", "Nada para glosar", "nenhum boleto acima do teto"),
+        naoAchado.length ? item("🔎", "atencao", naoAchado.length + " não achados no Sienge", "R$ " + brl(soma((l) => l.situacao === "nao_achado", "cobrado")) + " cobrados: conferir o título e a parcela antes de pagar") : "",
+        curtas ? item("⏱️", "info", curtas + " boletos com parcela de menos de 31 dias", "essas parcelas não contam no teto (já descontado)") : "",
+        difBoleto ? item("ℹ️", "info", difBoleto + " boletos com valor diferente do Sienge", "normal: juros e correção até a baixa. Não muda o honorário") : ""
+      ].join("");
+      const passos = [
+        "Pedir a nota de <b>R$ " + brl(t.notaCorrigida) + "</b> (já com a retenção de " + esc(this.state.pctImposto) + "%)" + (t.excesso > 0 ? ", não de R$ " + brl(t.nota) : "") + ".",
+        t.excesso > 0 ? "Mandar à R Cordeiro a lista <b>Cobrou a mais</b> (botão Excel) com o valor glosado." : "",
+        naoAchado.length ? "Conferir os <b>" + naoAchado.length + " não achados</b>: título ou parcela digitados errado no arquivo." : ""
+      ].filter(Boolean);
+      return `<div class="hex-resumo">
+        <div class="hex-hero">
+          <div class="hex-hero-l"><span>Pagar na nota</span><strong>R$ ${brl(t.notaCorrigida)}</strong><small>a R Cordeiro pediu R$ ${brl(t.nota)} · ${t.linhas} boletos · retenção
+            <input type="number" step="0.01" value="${esc(this.state.pctImposto)}" onchange="HonorariosExternosApp.trocarImposto(this.value)">%</small></div>
+          <div class="hex-hero-r">
+            <div class="hex-kpi"><span>Cobrado</span><b>R$ ${brl(t.cobrado)}</b></div>
+            <div class="hex-kpi"><span>Teto pelo Sienge</span><b>R$ ${brl(t.teto)}</b></div>
+            <div class="hex-kpi ${t.excesso > 0 ? "ruim" : "ok"}"><span>Glosar</span><b>R$ ${brl(t.excesso)}</b></div>
+          </div>
+          <div class="hex-barra" title="Do total cobrado: dentro da regra × a mais">
+            <i class="ok" style="width:${pOk}%"></i><i class="ruim" style="width:${pMais}%"></i>
+          </div>
+          <div class="hex-leg"><span><i class="ok"></i>dentro da regra</span><span><i class="ruim"></i>a mais</span><span><i class="desc"></i>desconto dado: R$ ${brl(t.desconto)} (${pDesc.toFixed(1).replace(".", ",")}% do cobrado)</span></div>
+        </div>
+        <div class="hex-lista">${itens}</div>
+        <div class="hex-passos"><b>O que fazer</b><ol>${passos.map((p) => `<li>${p}</li>`).join("")}</ol></div>
+      </div>`;
     },
 
     render() {
@@ -504,82 +557,74 @@
       const s = this.state;
       const r = s.resultado;
       const t = r ? r.total : null;
-      const card = (rot, val, cor, sub) => `<div style="background:#fff;border:1px solid #e2e8f0;border-top:3px solid ${cor};border-radius:8px;padding:10px 12px;min-width:170px;flex:1;">
-          <div style="font-size:.72rem;color:#64748b;font-weight:700;text-transform:uppercase;">${rot}</div>
-          <div style="font-size:1.2rem;font-weight:800;color:${cor};font-variant-numeric:tabular-nums;">${val}</div>${sub ? `<div style="font-size:.72rem;color:#64748b;">${sub}</div>` : ""}</div>`;
-      const chip = (k, rot, n) => `<button type="button" class="btn btn-sm ${s.filtro === k ? "btn-primary" : "btn-outline"}" onclick="HonorariosExternosApp.filtrar('${k}')">${esc(rot)}${n != null ? " (" + n + ")" : ""}</button>`;
-      const hist = (s.historico || []).map((h) => `<button type="button" class="btn btn-outline btn-sm" onclick="HonorariosExternosApp.abrirApuracao('${esc(h.id)}')" title="${esc((h.arquivo || "") + " · " + (h.salvoPor || ""))}">${esc(h.competencia || h.id)} · a mais R$ ${brl(h.total && h.total.excesso)}</button>`).join(" ");
+      const chip = (k, ico, rot, n) => `<button type="button" class="hex-chip${s.filtro === k ? " on" : ""}" onclick="HonorariosExternosApp.filtrar('${k}')">${ico} ${esc(rot)}${n != null ? ` <b>${n}</b>` : ""}</button>`;
+      const hist = (s.historico || []);
       let corpo = "";
       if (r) {
         const ps = t.porSituacao || {};
-        const problemas = r.linhas.filter((l) => ["a_mais", "nao_aplica", "nao_achado"].indexOf(l.situacao) >= 0 || (l.avisos || []).length).length;
-        const empRows = r.empreendimentos.map((e) => `<tr><td>${esc(e.empreendimento)}</td><td class="is-right">${e.linhas}</td><td class="is-right">${brl(e.cobrado)}</td><td class="is-right">${brl(e.teto)}</td>
-            <td class="is-right" style="color:${e.variacao > TOL ? "#b91c1c" : "#166534"};font-weight:700;">${brl(e.variacao)}</td><td class="is-right" style="color:${e.excesso > 0 ? "#b91c1c" : "#94a3b8"};">${brl(e.excesso)}</td>
-            <td class="is-right">${brl(e.retencao)}</td><td class="is-right">${brl(e.nota)}</td></tr>`).join("");
-        const det = this.linhasVisiveis().map((l) => {
+        const problemas = r.linhas.filter((l) => this.ehProblema(l)).length;
+        const maxNota = Math.max(1, ...r.empreendimentos.map((e) => e.cobrado));
+        const empRows = r.empreendimentos.map((e) => `<tr>
+            <td><b>${esc(e.empreendimento)}</b><div class="hex-mini"><i style="width:${(e.cobrado / maxNota) * 100}%"></i></div></td>
+            <td class="is-right">${e.linhas}</td><td class="is-right">${brl(e.cobrado)}</td><td class="is-right">${brl(e.teto)}</td>
+            <td class="is-right">${e.excesso > 0 ? `<span class="hex-tag ruim">${brl(e.excesso)}</span>` : '<span class="hex-tag ok">—</span>'}</td>
+            <td class="is-right"><b>${brl(r2(e.nota - r2(e.excesso * (1 - (Number(s.pctImposto) || 0) / 100))))}</b></td></tr>`).join("");
+        const det = this.linhasVisiveis().map((l, i) => {
           const st = SITUACOES[l.situacao] || { rot: l.situacao, cor: "#334155", fundo: "#fff" };
           const dias = (l.parcelasSienge || []).map((p) => p.achada
-            ? `<span title="Vencimento ${dataBr(p.venc)} · baixa ${dataBr(p.baixa)} · pago R$ ${brl(p.pago)}" style="white-space:nowrap;">${esc(p.parcela)}: <strong style="color:${p.aplica ? "#166534" : "#b91c1c"}">${p.dias} d</strong></span>`
-            : `<span style="color:#92400e;white-space:nowrap;">${esc(p.parcela)}: não achada</span>`).join("<br>");
+            ? `<span class="hex-d ${p.aplica ? "ok" : "ruim"}" title="${esc(p.parcela)} · vencimento ${dataBr(p.venc)} · baixa ${dataBr(p.baixa)} · pago R$ ${brl(p.pago)}">${p.dias}d</span>`
+            : `<span class="hex-d atencao" title="Parcela ${esc(p.parcela)} não achada">?</span>`).join("");
+          const av = l.avisos || [];
           return `<tr>
-            <td>${esc(l.empreendimento)}</td><td>${esc(l.cliente)}</td><td>${esc(l.titulo)}</td><td style="max-width:180px;">${esc(l.parcelasTexto)}</td>
-            <td>${dataBr(l.pagamento)}</td><td class="is-right">${brl(l.boleto)}</td><td class="is-right">${l.pagoSienge ? brl(l.pagoSienge) : "—"}</td><td>${dias || "—"}</td>
-            <td class="is-right"><strong>${brl(l.cobrado)}</strong></td><td class="is-right">${brl(l.teto)}</td>
-            <td class="is-right" style="color:${l.excesso > 0 ? "#b91c1c" : "#94a3b8"};font-weight:700;">${l.excesso > 0 ? brl(l.excesso) : "—"}</td>
-            <td><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:.72rem;font-weight:700;color:${st.cor};background:${st.fundo};">${esc(st.rot)}</span>
-              ${(l.avisos || []).map((a) => `<div style="font-size:.72rem;color:#92400e;margin-top:3px;">⚠ ${esc(a)}</div>`).join("")}</td>
+            <td><b>${esc(l.cliente)}</b><small class="hex-sub">${esc(l.empreendimento)}</small></td>
+            <td>${esc(l.titulo)}<small class="hex-sub" title="${esc(l.parcelasTexto)}">${esc(String(l.parcelasTexto || "").split(" - ").filter((x) => !/\//.test(x)).join(", ") || l.parcelasTexto)} · pago ${dataBr(l.pagamento)}</small></td>
+            <td>${dias || "—"}</td>
+            <td class="is-right">${brl(l.cobrado)}<small class="hex-sub">teto ${brl(l.teto)}</small></td>
+            <td class="is-right">${l.excesso > 0 ? `<span class="hex-tag ruim">${brl(l.excesso)}</span>` : "—"}</td>
+            <td><span class="hex-pill" style="color:${st.cor};background:${st.fundo};">${esc(st.rot)}</span>
+              ${av.length ? `<button type="button" class="hex-av-bt" onclick="HonorariosExternosApp.alternarDetalhe(${i})" title="${esc(av.join(" "))}">ⓘ ${av.length}</button><div class="hex-av" id="hex-av-${i}">${av.map((a) => `<div>• ${esc(a)}</div>`).join("")}</div>` : ""}</td>
           </tr>`;
         }).join("");
         corpo = `
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;">
-            ${card("Honorários cobrados", "R$ " + brl(t.cobrado), "#0f172a", t.linhas + " boleto(s)")}
-            ${card("Teto pelo Sienge", "R$ " + brl(t.teto), "#105436", "10% do corrigido, só com 31+ dias")}
-            ${card("Cobrado a mais", "R$ " + brl(t.excesso), t.excesso > 0 ? "#b91c1c" : "#166534", ((ps.a_mais || 0) + (ps.nao_aplica || 0)) + " linha(s) a glosar")}
-            ${card("Descontos dados", "R$ " + brl(t.desconto), "#1d4ed8", (ps.desconto || 0) + " linha(s) abaixo do teto")}
-            ${card("Valor da nota", "R$ " + brl(t.notaCorrigida), "#105436", "sem o cobrado a mais · como veio: R$ " + brl(t.nota))}
-          </div>
-          <div class="card" style="padding:12px 14px;margin-bottom:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-              <strong style="color:#105436;">Por empreendimento</strong>
-              <label style="font-size:.8rem;color:#475569;">Retenção de impostos (%) <input type="number" step="0.01" value="${esc(s.pctImposto)}" style="width:80px;height:30px;margin-left:4px;" onchange="HonorariosExternosApp.trocarImposto(this.value)"></label>
+          ${this.resumoHtml(r)}
+          
+            <div class="card hex-bloco">
+              <div class="hex-bloco-hd"><b>🏘️ Por empreendimento</b><small>valor da nota já sem o cobrado a mais</small></div>
+              <div class="cc-scroll"><table class="cc-table hex-tab">
+                <thead><tr><th>Empreendimento</th><th class="is-right">Boletos</th><th class="is-right">Cobrado</th><th class="is-right">Teto</th><th class="is-right">Glosar</th><th class="is-right">Pagar</th></tr></thead>
+                <tbody>${empRows}</tbody>
+                <tfoot><tr><td>Total</td><td class="is-right">${t.linhas}</td><td class="is-right">${brl(t.cobrado)}</td><td class="is-right">${brl(t.teto)}</td><td class="is-right">${brl(t.excesso)}</td><td class="is-right">${brl(t.notaCorrigida)}</td></tr></tfoot>
+              </table></div>
             </div>
-            <div style="overflow:auto;"><table class="data-table" style="width:100%;font-size:.82rem;">
-              <thead><tr><th>Empreendimento</th><th class="is-right">Linhas</th><th class="is-right">Honorários R Cordeiro</th><th class="is-right">Teto Sienge</th><th class="is-right">Variação</th><th class="is-right">Cobrado a mais</th><th class="is-right">Retenção (${esc(s.pctImposto)}%)</th><th class="is-right">Valor da nota</th></tr></thead>
-              <tbody>${empRows}</tbody>
-              <tfoot><tr style="font-weight:800;"><td>Total geral</td><td class="is-right">${t.linhas}</td><td class="is-right">${brl(t.cobrado)}</td><td class="is-right">${brl(t.teto)}</td><td class="is-right">${brl(r2(t.cobrado - t.teto))}</td><td class="is-right">${brl(t.excesso)}</td><td class="is-right">${brl(t.retencao)}</td><td class="is-right">${brl(t.nota)}</td></tr></tfoot>
-            </table></div>
-          </div>
-          <div class="card" style="padding:12px 14px;">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-              ${chip("problemas", "Para conferir", problemas)}${chip("a_mais", SITUACOES.a_mais.rot, ps.a_mais || 0)}${chip("nao_aplica", SITUACOES.nao_aplica.rot, ps.nao_aplica || 0)}
-              ${chip("nao_achado", SITUACOES.nao_achado.rot, ps.nao_achado || 0)}${chip("desconto", SITUACOES.desconto.rot, ps.desconto || 0)}${chip("ok", "OK", ps.ok || 0)}${chip("todas", "Todas", t.linhas)}
+          <div class="card hex-bloco">
+            <div class="hex-bloco-hd"><b>📋 Boletos</b>
+              <div class="hex-chips">${chip("problemas", "⚠️", "Para conferir", problemas)}${chip("a_mais", "✂️", "Cobrou a mais", ps.a_mais || 0)}${chip("nao_aplica", "⏱️", "Menos de 31 dias", ps.nao_aplica || 0)}${chip("nao_achado", "🔎", "Não achado", ps.nao_achado || 0)}${chip("desconto", "🏷️", "Desconto", ps.desconto || 0)}${chip("ok", "✅", "OK", ps.ok || 0)}${chip("todas", "📄", "Todos", t.linhas)}</div>
             </div>
-            <div style="overflow:auto;max-height:70vh;"><table class="data-table" style="width:100%;font-size:.78rem;">
-              <thead><tr><th>Empreendimento</th><th>Cliente</th><th>Título</th><th>Parcelas</th><th>Pagamento</th><th class="is-right">Boleto</th><th class="is-right">Pago no Sienge</th><th>Atraso (dias)</th><th class="is-right">Cobrado</th><th class="is-right">Teto</th><th class="is-right">A mais</th><th>Situação</th></tr></thead>
-              <tbody>${det || '<tr><td colspan="12" style="text-align:center;color:#64748b;padding:16px;">Nenhuma linha neste filtro.</td></tr>'}</tbody>
+            <div class="cc-scroll" style="max-height:65vh;"><table class="cc-table hex-tab">
+              <thead><tr><th>Cliente</th><th>Título · parcelas</th><th title="Dias de atraso de cada parcela na baixa (verde: 31+ dias)">Atraso</th><th class="is-right">Cobrado</th><th class="is-right">A mais</th><th>Situação</th></tr></thead>
+              <tbody>${det || `<tr><td colspan="6" class="hex-vazio">${s.filtro === "problemas" ? "✅ Nada para conferir: todos os boletos estão dentro da regra." : "Nenhum boleto neste filtro."}</td></tr>`}</tbody>
             </table></div>
           </div>`;
       }
       el.innerHTML = `
-        <div class="card" style="padding:14px 16px;margin-bottom:12px;">
-          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;">
-            <div>
-              <h2 style="margin:0 0 4px;font-size:1.05rem;color:#105436;">Honorários externos · R Cordeiro</h2>
-              <div style="font-size:.8rem;color:#475569;max-width:760px;">Suba o fechamento mensal da R Cordeiro (Excel). O Integra busca no Sienge cada parcela paga e confere: honorário só em parcela paga com <strong>31 dias ou mais</strong> de atraso, até <strong>10% do valor corrigido</strong> (valor pago ÷ 1,10). Desconto pode; cobrar a mais, não.</div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <label class="btn btn-primary" style="cursor:pointer;margin:0;"><i data-lucide="upload"></i> Subir arquivo da R Cordeiro
-                <input type="file" accept=".xlsx,.xls" style="display:none;" onchange="HonorariosExternosApp.lerArquivo(this.files[0]);this.value='';"></label>
-              ${r ? `<button type="button" class="btn btn-outline" onclick="HonorariosExternosApp.buscarSienge()" ${s.leitura && s.leitura.linhas && s.leitura.linhas[0] && s.leitura.linhas[0].parcelas ? "" : "disabled"}><i data-lucide="refresh-cw"></i> Buscar de novo no Sienge</button>
-                <button type="button" class="btn btn-outline" onclick="HonorariosExternosApp.exportar()"><i data-lucide="download"></i> Excel</button>
-                ${this.podeEditar() ? `<button type="button" class="btn btn-primary" onclick="HonorariosExternosApp.salvar()"><i data-lucide="save"></i> Guardar apuração ${esc(s.competencia || "")}</button>` : ""}` : ""}
-            </div>
+        <div class="card hex-topo">
+          <div class="hex-topo-l">
+            <h2>⚖️ Honorários externos · R Cordeiro</h2>
+            <div class="hex-regra"><span>📌 Só parcela paga com <b>31+ dias</b> de atraso</span><span>💯 Até <b>10%</b> do valor corrigido</span><span>🏷️ Desconto pode, cobrar a mais não</span></div>
+            ${s.arquivo ? `<div class="hex-arq">📎 <b>${esc(s.arquivo)}</b>${s.periodo ? " · pagamentos de " + dataBr(s.periodo.de) + " a " + dataBr(s.periodo.ate) : ""}${s.salvoEm ? " · guardada em " + new Date(s.salvoEm).toLocaleString("pt-BR") : ""}</div>` : ""}
           </div>
-          ${s.arquivo ? `<div style="font-size:.78rem;color:#334155;margin-top:8px;">Arquivo: <strong>${esc(s.arquivo)}</strong>${s.leitura ? " · " + s.leitura.linhas.length + " boleto(s) · formato " + esc(s.leitura.formato) : ""}${s.periodo ? " · pagamentos de " + dataBr(s.periodo.de) + " a " + dataBr(s.periodo.ate) : ""}${r && r.parcelasSienge != null ? " · " + r.parcelasSienge + " parcela(s) pagas no Sienge no período" : ""}${s.salvoEm ? " · guardada em " + new Date(s.salvoEm).toLocaleString("pt-BR") : ""}</div>` : ""}
-          ${hist ? `<div style="margin-top:10px;font-size:.78rem;color:#475569;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">Apurações anteriores: ${hist}</div>` : ""}
-          ${s.carregando ? `<div style="margin-top:10px;color:#105436;font-weight:600;">${esc(s.carregando)}</div>` : ""}
-          ${s.erro ? `<div style="margin-top:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 10px;">${esc(s.erro)}</div>` : ""}
+          <div class="hex-topo-r">
+            ${hist.length ? `<select class="form-control hex-hist" onchange="if(this.value)HonorariosExternosApp.abrirApuracao(this.value)"><option value="">🗂️ Apurações anteriores</option>${hist.map((h) => `<option value="${esc(h.id)}">${esc(h.competencia || h.id)} · glosa R$ ${brl(h.total && h.total.excesso)}</option>`).join("")}</select>` : ""}
+            <label class="btn btn-primary" style="cursor:pointer;margin:0;"><i data-lucide="upload"></i> ${r ? "Novo arquivo" : "Subir arquivo da R Cordeiro"}
+              <input type="file" accept=".xlsx,.xls" style="display:none;" onchange="HonorariosExternosApp.lerArquivo(this.files[0]);this.value='';"></label>
+            ${r ? `<button type="button" class="btn btn-outline hex-ic-bt" title="Buscar de novo no Sienge" onclick="HonorariosExternosApp.buscarSienge()" ${s.leitura && s.leitura.linhas && s.leitura.linhas[0] && s.leitura.linhas[0].parcelas ? "" : "disabled"}><i data-lucide="refresh-cw"></i></button>
+              <button type="button" class="btn btn-outline hex-ic-bt" title="Baixar Excel" onclick="HonorariosExternosApp.exportar()"><i data-lucide="download"></i></button>
+              ${this.podeEditar() ? `<button type="button" class="btn btn-primary" onclick="HonorariosExternosApp.salvar()"><i data-lucide="save"></i> Guardar ${esc(s.competencia || "")}</button>` : ""}` : ""}
+          </div>
+          ${s.carregando ? `<div class="hex-msg">⏳ ${esc(s.carregando)}</div>` : ""}
+          ${s.erro ? `<div class="hex-erro">${esc(s.erro)}</div>` : ""}
         </div>
+        ${!r && !s.carregando ? `<div class="card hex-vazio-grande">📤 Suba o fechamento mensal da R Cordeiro (Excel). O Integra busca no Sienge cada parcela paga, confere a regra e mostra o valor certo da nota.</div>` : ""}
         ${corpo}`;
       if (window.lucide && typeof lucide.createIcons === "function") lucide.createIcons();
     }

@@ -12,6 +12,9 @@ const FollowupCndApp = {
   ccQuery: "",
   ordem: "prazo",
   dir: "asc",
+  status: "",
+  resp: "",
+  busca: "",
   LS: "crm_followup_cnd",
   ACK: "crm_followup_cnd_popup",
 
@@ -371,6 +374,7 @@ const FollowupCndApp = {
       return it[chave] || "";
     };
     lista.sort(function(a, b) {
+      if (chave === "prazo" && !!a.cndEntregue !== !!b.cndEntregue) return a.cndEntregue ? 1 : -1;
       const va = app.semAcento(valor(a));
       const vb = app.semAcento(valor(b));
       if (va < vb) return -1 * dir;
@@ -458,47 +462,122 @@ const FollowupCndApp = {
     this.render();
   },
 
+  supervisor() {
+    const u = (window.AuditService && AuditService.currentUser && AuditService.currentUser()) || {};
+    if (typeof window.isCrmAgendaSupervisor === "function") {
+      try { return !!window.isCrmAgendaSupervisor(u); } catch (e) {}
+    }
+    const p = String(u.profile_name || u.profile || "").toUpperCase();
+    return p.includes("ADMIN") || p.includes("GESTOR") || p.includes("GERENTE");
+  },
+
+  // Estado de controle de cada item: atrasada, vence logo (até 3 dias), no prazo ou entregue.
+  estado(it) {
+    if (it.cndEntregue) return { chave: "entregue", txt: "CND na unidade", cls: "ok", dias: null };
+    const d = this.diasDe(this.hoje(), it.prazo);
+    if (d < 0) return { chave: "atrasada", txt: "Atrasada", cls: "atraso", dias: d };
+    if (d <= 3) return { chave: "vence", txt: d === 0 ? "Vence hoje" : "Vence logo", cls: "alerta", dias: d };
+    return { chave: "prazo", txt: "No prazo", cls: "prazo", dias: d };
+  },
+
+  prazoTexto(e) {
+    if (e.dias == null) return "";
+    if (e.dias < 0) { const n = -e.dias; return "há " + n + (n === 1 ? " dia" : " dias"); }
+    if (e.dias === 0) return "hoje";
+    return "faltam " + e.dias + (e.dias === 1 ? " dia" : " dias");
+  },
+
+  filtrarStatus(chave) {
+    this.status = this.status === chave ? "" : chave;
+    this.render();
+  },
+
   render() {
     const root = document.getElementById("followup-cnd-root");
     if (!root) return;
     const nounsEmp = { singular: "empresa", plural: "empresas", none: "Nenhuma empresa", noMatch: "Nenhuma empresa com esse nome." };
     const nounsCc = { singular: "centro de custo", plural: "centros de custo", none: "Nenhum centro de custo", noMatch: "Nenhum centro de custo com esse nome." };
-    const linhas = this.lista();
+    const base = this.lista();
+    const sup = this.supervisor();
+    const cont = { atrasada: 0, vence: 0, prazo: 0, entregue: 0 };
+    const porResp = new Map();
+    base.forEach((it) => {
+      const e = this.estado(it);
+      cont[e.chave] += 1;
+      const nome = it.responsavelNome || "Sem responsável";
+      const r = porResp.get(nome) || { nome: nome, abertas: 0, atrasadas: 0 };
+      if (e.chave !== "entregue") r.abertas += 1;
+      if (e.chave === "atrasada") r.atrasadas += 1;
+      porResp.set(nome, r);
+    });
+    const abertas = cont.atrasada + cont.vence + cont.prazo;
+    const busca = this.semAcento(this.busca || "").trim();
+    const resp = this.resp || "";
+    const linhas = base.filter((it) => {
+      const e = this.estado(it);
+      if (this.status === "abertas" && e.chave === "entregue") return false;
+      if (this.status && this.status !== "abertas" && e.chave !== this.status) return false;
+      if (resp && (it.responsavelNome || "Sem responsável") !== resp) return false;
+      if (busca) {
+        const alvo = this.semAcento([it.customerName, it.empreendimento, it.unidade, it.saleId, it.cidade, it.matricula].join(" "));
+        if (alvo.indexOf(busca) < 0) return false;
+      }
+      return true;
+    });
+    const kpi = (chave, ico, rot, n, sub, cls) => `<button type="button" class="fcnd-kpi ${cls} ${this.status === chave ? "is-on" : ""}" onclick="FollowupCndApp.filtrarStatus('${chave}')">
+        <span class="fcnd-kpi-ico"><i data-lucide="${ico}"></i></span>
+        <span class="fcnd-kpi-tx"><b>${n}</b><small>${rot}</small>${sub ? `<em>${sub}</em>` : ""}</span>
+      </button>`;
+    const respOpts = Array.from(porResp.values()).sort((a, b) => b.atrasadas - a.atrasadas || b.abertas - a.abertas || a.nome.localeCompare(b.nome, "pt"));
+    const respHtml = respOpts.filter((r) => r.abertas).map((r) => `<button type="button" class="fcnd-resp ${resp === r.nome ? "is-on" : ""}" onclick="FollowupCndApp.resp=${this.esc(JSON.stringify(resp === r.nome ? "" : r.nome))};FollowupCndApp.render()">
+        <span class="fcnd-av">${this.esc(r.nome.split(/\s+/).map((p) => p[0]).slice(0, 2).join(""))}</span>
+        <span>${this.esc(r.nome.split(/\s+/).slice(0, 2).join(" "))}</span>
+        <b>${r.abertas}</b>${r.atrasadas ? `<em>${r.atrasadas} atrasada${r.atrasadas === 1 ? "" : "s"}</em>` : ""}
+      </button>`).join("");
     const corpo = linhas.length ? linhas.map((it) => {
-      const sit = this.situacao(it);
-      const acao = (!it.cndEntregue && this.souEu(it))
-        ? `<button type="button" class="btn btn-primary btn-sm" onclick="FollowupCndApp.abrirPopup(['${String(it.id).replace(/'/g, "")}'])">Anexar CND</button>`
-        : "—";
-      return `<tr>
-        <td class="fcnd-relato" title="${this.esc(it.relato)}">${this.esc(it.relato || this.relatoDe(it))}</td>
-        <td>${this.esc(it.empreendimento || "—")}</td>
-        <td>${this.esc(it.unidade || "—")}</td>
+      const e = this.estado(it);
+      const id = String(it.id).replace(/'/g, "");
+      const podeAnexar = !it.cndEntregue && (this.souEu(it) || sup);
+      const acao = podeAnexar
+        ? `<button type="button" class="btn btn-primary btn-sm fcnd-btn" onclick="FollowupCndApp.abrirPopup(['${id}'])"><i data-lucide="upload"></i> Anexar CND</button>`
+        : (it.cndEntregue ? `<span class="fcnd-mini">em ${this.esc(this.fmt(String(it.cndEntregueEm || "").slice(0, 10)))}</span>` : `<span class="fcnd-mini">com ${this.esc(String(it.responsavelNome || "o operador").split(/\s+/)[0])}</span>`);
+      const doc = String(it.documento || "—");
+      const docCurto = /CPD|positiva/i.test(doc) ? "CPD" : /extrato/i.test(doc) ? "Extrato IPTU" : /boleto/i.test(doc) ? "Boleto IPTU" : doc;
+      return `<tr class="fcnd-l-${e.cls}">
+        <td><div class="fcnd-un"><b>${this.esc(String(it.unidade || "—").replace(/^\d{4,6}\s*[-–]\s*/, ""))}</b><span>${this.esc(it.empreendimento || "—")}</span>${it.customerName ? `<small>${this.esc(it.customerName)}</small>` : ""}</div></td>
         <td>${this.esc(this.fmt(it.dataDistrato))}</td>
-        <td title="${this.esc(it.documento)}">${this.esc(it.documento || "—")}</td>
+        <td><span class="fcnd-doc" title="${this.esc(doc)}">${this.esc(docCurto)}</span></td>
         <td title="${this.esc(it.responsavelEmail)}">${this.esc(it.responsavelNome || "—")}</td>
-        <td>${this.esc(this.fmt(it.prazo))}</td>
-        <td class="${sit.cls}">${sit.txt}</td>
+        <td><div class="fcnd-prz"><b>${this.esc(this.fmt(it.prazo))}</b>${e.dias != null ? `<small>${this.prazoTexto(e)}</small>` : ""}</div></td>
+        <td><span class="fcnd-pill ${e.cls}">${e.txt}</span></td>
         <td class="is-center">${acao}</td>
       </tr>`;
-    }).join("") : `<tr><td colspan="9" style="text-align:center;padding:28px;color:#64748b;">Nenhum distrato aguardando conferência de IPTU.</td></tr>`;
+    }).join("") : `<tr><td colspan="7" class="fcnd-vazio">${base.length ? "Nada com esses filtros." : "Nenhum distrato aguardando CND."}</td></tr>`;
+    const statusRot = { abertas: "em aberto", atrasada: "atrasadas", vence: "vencendo", prazo: "no prazo", entregue: "entregues" }[this.status] || "";
     root.innerHTML = `<div class="cc-page fcnd-page">
-      <p style="margin:0 0 12px;font-size:0.85rem;color:#64748b;line-height:1.45;">Distrato sem restituição em que o lote apresentou certidão positiva, CND com efeito positiva, extrato ou boleto de IPTU. O operador que anexou o documento confere o pagamento, para o lote não voltar ao comercial com dívida ativa.</p>
-      <div class="cc-toolbar">
+      <div class="fcnd-topo">
+        <p>Distrato sem restituição com CPD, extrato ou boleto de IPTU: o operador tem <b>10 dias</b> para anexar a CND na unidade, para o lote não voltar ao comercial com dívida.</p>
+        <button type="button" class="btn btn-primary cc-atualizar" onclick="FollowupCndApp.abrir()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar</button>
+      </div>
+      <div class="fcnd-kpis">
+        ${kpi("abertas", "folder-open", "Em aberto", abertas, base.length ? Math.round(cont.entregue / base.length * 100) + "% resolvidas" : "", "neutro")}
+        ${kpi("atrasada", "alarm-clock-off", "Atrasadas", cont.atrasada, cont.atrasada ? "cobrar o responsável" : "nenhuma", "atraso")}
+        ${kpi("vence", "hourglass", "Vencem em 3 dias", cont.vence, "", "alerta")}
+        ${kpi("prazo", "calendar-check", "No prazo", cont.prazo, "", "prazo")}
+        ${kpi("entregue", "badge-check", "CND na unidade", cont.entregue, "", "ok")}
+      </div>
+      ${respHtml ? `<div class="fcnd-resps"><span class="fcnd-resps-rot">Por responsável</span>${respHtml}</div>` : ""}
+      <div class="cc-toolbar fcnd-toolbar">
         <div class="cc-filters">
           ${this.filtroHtml("fcnd-emp", "Empresas", this.empresaItens(), this.empIds, this.empOpen, this.empQuery, nounsEmp)}
           ${this.filtroHtml("fcnd-cc", "Centros de custo", this.ccItens(), this.ccIds, this.ccOpen, this.ccQuery, nounsCc)}
-        </div>
-        <div class="cc-toolbar-actions">
-          <button type="button" class="btn btn-primary cc-atualizar" onclick="FollowupCndApp.abrir()">
-            <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar
-          </button>
+          <label class="fcnd-busca"><i data-lucide="search"></i><input type="search" id="fcnd-busca" placeholder="Cliente, unidade ou venda" value="${this.esc(this.busca || "")}" oninput="FollowupCndApp.busca=this.value;clearTimeout(FollowupCndApp._tb);FollowupCndApp._tb=setTimeout(function(){FollowupCndApp.render();var b=document.getElementById('fcnd-busca');if(b){b.focus();b.setSelectionRange(b.value.length,b.value.length);}},250)"></label>
         </div>
       </div>
+      <div class="fcnd-conta">${linhas.length} de ${base.length} distrato${base.length === 1 ? "" : "s"}${statusRot ? " · " + statusRot : ""}${resp ? " · " + this.esc(resp) : ""}${(this.status || resp || busca) ? ` · <a href="javascript:void(0)" onclick="FollowupCndApp.status='';FollowupCndApp.resp='';FollowupCndApp.busca='';FollowupCndApp.render()">limpar</a>` : ""}</div>
       <div class="cc-scroll">
         <table class="cc-table">
           <thead><tr>
-            ${this.th("relato", "Acompanhamento")}
-            ${this.th("empreendimento", "Empreendimento")}
             ${this.th("unidade", "Unidade")}
             ${this.th("dataDistrato", "Distrato")}
             ${this.th("documento", "Documento")}
