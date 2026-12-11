@@ -1431,7 +1431,7 @@
               <a onclick="switchTab('relacionamento_obras', 'Previsão de obras')">Previsão de obras</a>
             </li>
             <li data-tab="relacionamento_base_conhecimento" data-module="sub_rel_geral_base_conhecimento_acessar">
-              <a onclick="switchTab('relacionamento_base_conhecimento', 'Base de conhecimento')">Base de conhecimento</a>
+              <a onclick="switchTab('relacionamento_base_conhecimento', 'MonitoriA')">MonitoriA</a>
             </li>
             <li data-tab="imagem-satelite" data-module="sub_rel_geral_imagem_satelite_acessar">
               <a onclick="switchTab('imagem-satelite', 'Imagem de Satélite')">Imagem de Satélite</a>
@@ -1520,6 +1520,7 @@
             <li data-tab="app-cli-tempos" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-tempos', 'Tempos e notificações do app')">Tempos e notificações</a></li>
             <li data-tab="app-cli-seguranca" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-seguranca', 'Segurança e acesso do app')">Segurança e acesso</a></li>
             <li data-tab="app-cli-limites" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-limites', 'Limites do app')">Limites</a></li>
+            <li data-tab="app-cli-base-conhecimento" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-base-conhecimento', 'Base de conhecimento')">Base de conhecimento</a></li>
             <li data-tab="app-cli-simulador" data-module="sub_cfg_app_cliente_acessar"><a onclick="switchTab('app-cli-simulador', 'Simulador do App')">Simulador do App</a></li>
           </ul>
         </li>
@@ -1613,7 +1614,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2463 &nbsp;&middot;&nbsp; 11/12/2026
+            v1.0.2464 &nbsp;&middot;&nbsp; 11/12/2026
           </span>
         </div>
       </div>
@@ -3481,6 +3482,7 @@ Promitente comprador(a)</textarea>
       <section id="tab-app-cli-seguranca" class="tab-pane" style="display: none;"><div id="root-app-cli-seguranca"></div></section>
       <section id="tab-app-cli-limites" class="tab-pane" style="display: none;"><div id="root-app-cli-limites"></div></section>
       <section id="tab-app-cli-simulador" class="tab-pane" style="display: none;"><div id="root-app-cli-simulador"></div></section>
+      <section id="tab-app-cli-base-conhecimento" class="tab-pane" style="display: none;"><div id="base-conhecimento-root"></div></section>
       <section id="tab-relacionamento_gestao" class="tab-pane" style="display: none;">
         <style>
           #relacionamento-filter-titulo,
@@ -4541,7 +4543,7 @@ Promitente comprador(a)</textarea>
         <div id="relacionamento-obras-root"></div>
       </section>
       <section id="tab-relacionamento_base_conhecimento" class="tab-pane" style="display: none;">
-        <div id="base-conhecimento-root"></div>
+        <div id="monitoria-root"></div>
       </section>
       <section id="tab-relacionamento_distrato" class="tab-pane" style="display: none;">
         <div id="relacionamento-distrato-root">Em desenvolvimento...</div>
@@ -9281,7 +9283,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2463"></script>
+  <script defer src="js/nucleo/data.js?v=2464"></script>
   <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9290,7 +9292,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=ceb305180b"></script>
+  <script defer src="js/nucleo/app.js?v=13288f8389"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
@@ -9318,7 +9320,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/gerar-pagamento.js?v=9af2874c8d"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=e38cf376c3"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2463"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2464"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9340,8 +9342,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=1bccdbcbb5"></script>
-  <script defer src="js/nucleo/suporte.js?v=f33247abee"></script>
+  <script defer src="js/nucleo/config-users.js?v=0bcacc75b0"></script>
+  <script defer src="js/nucleo/suporte.js?v=14f9e04067"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=d2aa498774"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=83334d1318"></script>
@@ -9351,10 +9353,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=6c0d4e12fb"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=7088bae237"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2463"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2464"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
-  <script defer src="js/relacionamento/base-conhecimento.js?v=f9607bdbd0"></script>
+  <script defer src="js/relacionamento/base-conhecimento.js?v=b2786fe17b"></script>
   <script defer src="js/relacionamento/simulador-app.js?v=16ce313ce1"></script>
   <script defer src="js/configuracoes/app-cliente.js?v=c5097121ef"></script>
   <script defer src="js/nucleo/score-cliente.js?v=098cb17673"></script>

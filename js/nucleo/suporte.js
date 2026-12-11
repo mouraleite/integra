@@ -129,7 +129,7 @@
       { id: "autorizacao", label: "Autorização de escritura" },
       { id: "terceiros", label: "Autorização de terceiros" },
       { id: "vencimento", label: "Alteração de vencimento" },
-      { id: "base_conhecimento", label: "Base de conhecimento" }
+      { id: "base_conhecimento", label: "MonitoriA" }
     ]},
     { id: "compromissario", label: "Compromissário", subs: [
       { id: "prefeitura", label: "Prefeitura" },

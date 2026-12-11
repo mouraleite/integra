@@ -1,4 +1,4 @@
-/* 10/12/2026: Relacionamento > Base de conhecimento.
+/* 10/12/2026: Base de conhecimento (11/12/2026: em Configurações gerais do app; o Monitor do Conecta é o MonitoriA do Relacionamento).
    - Avaliações: estrelas que o cliente dá às respostas do assistente da Área do cliente (cliente_ia_avaliacoes).
      1 a 3 estrelas = detrator, em destaque no topo, com "o que faltou". Daqui sai uma orientação para o assistente.
    - Roteiro do assistente: o que ele segue para falar com o cliente (api/_lib/cliente-ia.js, ROTEIRO, lido pela rota
@@ -153,12 +153,14 @@
     ass: { itens: [] },
     assEd: null,
 
-    raiz() { return document.getElementById("base-conhecimento-root"); },
+    // 11/12/2026 (pedido do Israel): a Base de conhecimento (Avaliações, Assuntos do chat, Roteiro) fica em
+    // Configurações gerais do app; o Monitor do Conecta virou o item MonitoriA do Relacionamento.
+    modo: "base",
+    raiz() { return document.getElementById(this.modo === "monitor" ? "monitoria-root" : "base-conhecimento-root"); },
 
     async carregar() {
-      const tarefas = [this.carregarRoteiro(), this.carregarOri(), this.carregarAvaliacoes(), this.carregarAss()];
-      tarefas.push(this.carregarMonitor());
-      await Promise.all(tarefas);
+      if (this.modo === "monitor") { await this.carregarMonitor(); return; }
+      await Promise.all([this.carregarRoteiro(), this.carregarOri(), this.carregarAvaliacoes(), this.carregarAss()]);
     },
     async carregarRoteiro() {
       try {
@@ -215,15 +217,19 @@
     render() {
       const raiz = this.raiz(); if (!raiz) return;
       if (!document.getElementById("bc-css")) { const st = document.createElement("style"); st.id = "bc-css"; st.textContent = CSS; document.head.appendChild(st); }
-      const admin = ehAdmin() || !!this.monPapel;
-      if (this.aba === "monitor" && !admin) this.aba = "avaliacoes";
+      if (this.modo === "monitor") {
+        this.aba = "monitor";
+        raiz.innerHTML = `<div id="bc-root"><div id="bc-corpo">${ehAdmin() || this.monPapel ? this.htmlMonitor() : `<div class="bc-vazio">O MonitoriA é para o administrador e os supervisores da cobrança e do relacionamento.</div>`}</div></div>`;
+        this.ligar();
+        return;
+      }
+      if (this.aba === "monitor") this.aba = "avaliacoes";
       const det = this.avaliacoes.filter((a) => a.nota <= 3 && !a.tratado).length;
       raiz.innerHTML = `<div id="bc-root">
         <div class="bc-abas">
           <button class="bc-aba${this.aba === "avaliacoes" ? " on" : ""}" data-bcaba="avaliacoes">⭐ Avaliações${det ? ` <span style="color:#dc2626">(${det} detrator${det > 1 ? "es" : ""})</span>` : ""}</button>
           <button class="bc-aba${this.aba === "assuntos" ? " on" : ""}" data-bcaba="assuntos">🧩 Assuntos do chat</button>
           <button class="bc-aba${this.aba === "roteiro" ? " on" : ""}" data-bcaba="roteiro">📘 Roteiro do assistente</button>
-          ${admin ? `<button class="bc-aba${this.aba === "monitor" ? " on" : ""}" data-bcaba="monitor">💬 Monitor do Conecta</button>` : ""}
         </div>
         <div id="bc-corpo">${this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
       </div>`;
@@ -746,12 +752,15 @@
 
     async init() {
       const r = this.raiz(); if (!r) return;
-      r.innerHTML = `<div class="bc-vazio">Carregando a Base de conhecimento…</div>`;
+      r.innerHTML = `<div class="bc-vazio">${this.modo === "monitor" ? "Carregando o MonitoriA…" : "Carregando a Base de conhecimento…"}</div>`;
       await this.carregar();
       this.render();
     }
   };
 
   window.BaseConhecimentoApp = App;
-  document.addEventListener("tabChanged", (e) => { if (e.detail === "relacionamento_base_conhecimento") App.init(); });
+  document.addEventListener("tabChanged", (e) => {
+    if (e.detail === "relacionamento_base_conhecimento") { App.modo = "monitor"; App.init(); }
+    else if (e.detail === "app-cli-base-conhecimento") { App.modo = "base"; App.aba = App.aba === "monitor" ? "avaliacoes" : App.aba; App.init(); }
+  });
 })();
