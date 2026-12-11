@@ -212,8 +212,10 @@ Pedido do Marcelo: a tela abre num painel executivo que responde sem rolar e sem
   - A conta dos itens é uma só (`desviosResumo`), para a tabela do Resumo e a janela sempre baterem.
 - "ver todas ›" abre o Detalhamento na tabela certa (`irDetalhe`; o plano busca em Por produto e Por centro).
 - Em telas a partir de 1800 px de largura, o nome no Resumo quebra em até 2 linhas em vez de cortar.
-- As 4 tabelas ficam numa linha (2×2 abaixo de 1200 px de largura). Abaixo de 1800 px, as colunas Real+FC e Orç saem do Resumo (ficam na dica da linha), para caber no notebook. Plano sem nome na folha: o nome vem de `planosDaTela`. Com 3 itens por tabela a tela cabia sem rolar; desde 11/12/2026 só o bloco "Maiores desvios" precisa caber na altura. Ajustes para o notebook, só no Resumo:
-  - cartões mais baixos (referência e variação numa linha);
+- **Distribuição (11/12/2026, mockup aprovado pelo Marcelo):** faixa de cima com os cartões YTD/YTG/FY empilhados à esquerda (`topoResumo`; valor e variação na mesma linha) e o **gráfico de evolução mensal** à direita; embaixo, "Maiores desvios" em 3 colunas: Empresas com Centros de custo embaixo (`oan-res-col`), Produtos e Plano. Abaixo de 1200 px tudo empilha.
+  - Gráfico (`seriesMensal`, `desenharGraficoMensal`, Chart.js): colunas por mês, jan a dez **sempre** (o filtro "meses" só clareia os meses fora da seleção). Série = `total[n]` (Realizado até o corte, verde cheio; Forecast depois, verde claro tracejado; ou só Forecast / só Orçado conforme a seleção) × referência `total[ref]` (cinza, "comparar com"), na Visão escolhida, em R$ mil. A dica mostra a diferença do mês. Sem cálculo novo: é a mesma árvore do `montar()`.
+  - Abaixo de 1300 px de largura as colunas Real+FC e Orç saem das tabelas (ficam na dica da linha). Plano sem nome na folha: o nome vem de `planosDaTela`.
+- Outros ajustes só no Resumo:
   - "Mais filtros" fechado vira um botão ao lado de Atualizar (`maisCompacto` em `htmlFiltrosArea`);
   - empresas com nome curto (`curtoEmpresa`, sem SPE/LTDA/"Empreendimentos Imobiliários"…; o nome completo fica na dica da linha).
 

@@ -114,14 +114,30 @@ function criarOrionAnalise(cfg) {
       .oan-res-on .oan-card2 .r, .oan-res-on .oan-card2 .d { display:inline; margin:0; font-size:0.8rem; }
       .oan-res-on .oan-card2 .d { margin-left:10px; white-space:nowrap; }
       .oan-res-on .oaf { padding:10px 14px; }
+      /* faixa de cima do Resumo (11/12/2026): cartões empilhados à esquerda (valor e variação na mesma linha) + gráfico mensal */
+      .oan-res-topo { display:grid; grid-template-columns:340px minmax(0, 1fr); gap:12px; margin-bottom:12px; align-items:stretch; }
+      .oan-res-topo .oan-cards { grid-template-columns:1fr; gap:8px; margin:0; }
+      .oan-res-topo .oan-card2 { display:grid; grid-template-columns:auto 1fr; grid-template-areas:"t t" "v d" "r r"; column-gap:10px; align-items:baseline; padding:8px 14px; }
+      .oan-res-topo .oan-card2 .t { grid-area:t; } .oan-res-topo .oan-card2 .v { grid-area:v; font-size:1.3rem; margin:2px 0 0; }
+      .oan-res-topo .oan-card2 .d { grid-area:d; display:block; margin:0; text-align:right; font-size:0.78rem; white-space:nowrap; }
+      .oan-res-topo .oan-card2 .r { grid-area:r; display:block; margin:0; font-size:0.72rem; color:#64748b; }
+      .oan-res-topo .oan-selo { padding:2px 8px; font-size:0.7rem; }
+      .oan-res-gf { border:1px solid #e2e8f0; border-radius:12px; background:#fff; padding:10px 14px; display:flex; flex-direction:column; min-width:0; }
+      .oan-res-gf-h { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+      .oan-res-gf-h b { font-size:0.88rem; color:#0f172a; }
+      .oan-res-gf-l { display:flex; gap:12px; flex-wrap:wrap; font-size:0.72rem; color:#64748b; }
+      .oan-res-gf-l i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+      .oan-res-gf-c { position:relative; flex:1; min-height:170px; }
+      @media (max-width: 1199px) { .oan-res-topo { grid-template-columns:1fr; } .oan-res-gf-c { height:200px; } }
       .oaf-acao .btn.oaf-mais { height:40px; min-height:40px; margin:0; padding:0 14px; display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; white-space:nowrap; font-size:0.85rem; font-weight:600; color:#105436; }
       .oan-res-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0 8px; }
       .oan-res-h b { font-size:0.95rem; color:#0f172a; }
       .oan-res-s { font-size:0.75rem; color:#64748b; }
-      .oan-res-g { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; align-items:start; }
+      .oan-res-g { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; align-items:start; }
+      .oan-res-col { display:grid; gap:12px; align-content:start; min-width:0; } /* Empresas com Centros de custo embaixo */
       .oan-res-t col.cv { width:76px; } .oan-res-t col.cp { width:52px; } .oan-res-t col.cn, .oan-res-t col.cr { width:68px; }
-      /* até 1800 px (notebook): as 4 tabelas numa linha, só nome, Var e % (Real+FC e Orç ficam no Detalhamento) */
-      @media (max-width: 1799px) { .oan-res-t col.cn, .oan-res-t col.cr { width:0; } .oan-res-t th:nth-child(2), .oan-res-t th:nth-child(3), .oan-res-t tr.r td:nth-child(2), .oan-res-t tr.r td:nth-child(3) { display:none; } .oan-res-t col.cv { width:66px; } .oan-res-t col.cp { width:44px; } .oan-res-t td, .oan-res-t th { padding-left:6px; padding-right:6px; } }
+      /* abaixo de 1300 px: só nome, Var e % (Real+FC e Orç ficam na dica da linha); com 3 colunas eles cabem no notebook */
+      @media (max-width: 1299px) { .oan-res-t col.cn, .oan-res-t col.cr { width:0; } .oan-res-t th:nth-child(2), .oan-res-t th:nth-child(3), .oan-res-t tr.r td:nth-child(2), .oan-res-t tr.r td:nth-child(3) { display:none; } .oan-res-t col.cv { width:66px; } .oan-res-t col.cp { width:44px; } .oan-res-t td, .oan-res-t th { padding-left:6px; padding-right:6px; } }
       @media (max-width: 1199px) { .oan-res-g { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
       .oan-res-t { border:1px solid #e2e8f0; border-radius:12px; background:#fff; overflow:hidden; min-width:0; }
       .oan-res-cap { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-bottom:1px solid #e2e8f0; }
@@ -946,12 +962,81 @@ function criarOrionAnalise(cfg) {
         <div class="l"><span>VAR</span><span class="${(d.tipo === "RECEITAS" ? v < 0 : v > 0) ? "oan-neg" : ""}">${this.R$(v)} ${p.ref ? ((v / Math.abs(p.ref)) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%" : "100,0%"}</span></div></div>`;
     };
     const t = a.total.per, c = d.corte, ms = this.mesesSel();
-    if (cfg.grupoPermitido && !ms) return `<div class="oan-cards">${card("YTD", c ? `jan a ${this.MESES[c - 1].toLowerCase()}` : "—", t.ytd)}${card("YTG", c < 12 ? `${this.MESES[c].toLowerCase()} a dez` : "—", t.ytg)}${card("FY", "ano inteiro", t.fy)}</div>`;
+    if (cfg.grupoPermitido && !ms) return this.topoResumo(`<div class="oan-cards">${card("YTD", c ? `jan a ${this.MESES[c - 1].toLowerCase()}` : "—", t.ytd)}${card("YTG", c < 12 ? `${this.MESES[c].toLowerCase()} a dez` : "—", t.ytg)}${card("FY", "ano inteiro", t.fy)}</div>`, a);
     if (ms) {
       const ate = ms.filter((m) => m <= c), dep = ms.filter((m) => m > c);
-      return `<div class="oan-cards">${card("YTD", this.rotMeses(ate), t.ytd)}${card("YTG", this.rotMeses(dep), t.ytg)}${card("Período", this.rotMeses(ms, "nenhum mês"), t.fy)}</div>`;
+      return this.topoResumo(`<div class="oan-cards">${card("YTD", this.rotMeses(ate), t.ytd)}${card("YTG", this.rotMeses(dep), t.ytg)}${card("Período", this.rotMeses(ms, "nenhum mês"), t.fy)}</div>`, a);
     }
-    return `<div class="oan-cards">${card("YTD", c ? `jan–${this.MESES[c - 1].toLowerCase()}` : "—", t.ytd)}${card("YTG", c < 12 ? `${this.MESES[c].toLowerCase()}–dez` : "—", t.ytg)}${card("FY", "YTD + YTG", t.fy)}</div>`;
+    return this.topoResumo(`<div class="oan-cards">${card("YTD", c ? `jan–${this.MESES[c - 1].toLowerCase()}` : "—", t.ytd)}${card("YTG", c < 12 ? `${this.MESES[c].toLowerCase()}–dez` : "—", t.ytg)}${card("FY", "YTD + YTG", t.fy)}</div>`, a);
+  },
+
+  /** Aba Resumo (11/12/2026, pedido do Marcelo): faixa de cima com os cartões YTD/YTG/FY empilhados à esquerda e o
+   * gráfico de evolução mensal (jan a dez, ano cheio) à direita. Fora do Resumo, os cartões ficam como sempre. */
+  topoResumo(html, a) {
+    if (!(cfg.grupoPermitido && this.aba === "resumo")) return html;
+    this._grafA = a;
+    const s = this.seriesMensal(a);
+    const leg = (cor, t, tr) => `<span><i style="background:${cor}${tr ? ";outline:1px dashed #1b8253;outline-offset:-1px" : ""}"></i>${this.esc(t)}</span>`;
+    const legs = (s.temReal ? leg("#1b8253", "Realizado") : "") + (s.temFc ? leg("#9fd3b8", "Forecast", true) : "") + (s.temOrc ? leg("#1b8253", s.rotN) : "") + leg("#b4b2a9", s.rotR);
+    return `<div class="oan-res-topo">${html}<div class="oan-res-gf"><div class="oan-res-gf-h"><b>Evolução mensal · jan a dez/${String(this.ano).slice(2)}</b>
+      <span class="oan-res-gf-l">${legs}<span>R$ mil</span></span></div><div class="oan-res-gf-c"><canvas id="${NOME}-graf" role="img" aria-label="Colunas mensais de janeiro a dezembro: ${this.esc(s.rotN)} comparado com ${this.esc(s.rotR)}"></canvas></div></div></div>`;
+  },
+  /** Séries do gráfico mensal: valor do ano (realizado até o corte + forecast, ou só forecast, ou orçado, conforme a seleção)
+   * e a referência ("comparar com"), na Visão escolhida. Ano sempre cheio; meses fora do filtro "meses" ficam mais claros. */
+  seriesMensal(a) {
+    const d = this.dados, C = this.C(), mld = this.visao === "consolidada";
+    const kN = mld ? "n_mldu" : "n", kR = mld ? "ref_mldu" : "ref";
+    const t = (a && a.total) || {};
+    const mil = (v) => Math.round(C.reais(v || 0) / 100) / 10;
+    const yy = (x) => String(x).slice(2);
+    const ms = this.mesesSel();
+    return {
+      n: Array.from({ length: 12 }, (_, i) => mil((t[kN] || [])[i])),
+      r: Array.from({ length: 12 }, (_, i) => mil((t[kR] || [])[i])),
+      corte: d.modo === "real_fc" ? Number(d.corte) || 0 : d.modo === "forecast" ? 0 : 12,
+      dentro: (i) => !ms || ms.indexOf(i + 1) >= 0,
+      temReal: d.modo === "real_fc" && (Number(d.corte) || 0) > 0,
+      temFc: d.modo === "real_fc" ? (Number(d.corte) || 0) < 12 : d.modo === "forecast",
+      temOrc: d.modo === "orcamento",
+      rotN: d.modo === "forecast" ? "Forecast " + yy(this.ano) : d.modo === "orcamento" ? "Orçado " + yy(this.ano) : "Realizado + forecast",
+      rotR: (d.base === "realizado_ant" ? "Realizado " : d.base === "forecast" ? "Forecast " : "Orçado ") + yy(d.anoRef)
+    };
+  },
+  desenharGraficoMensal() {
+    if (this._graf) { try { this._graf.destroy(); } catch (e) { /* já saiu da tela */ } this._graf = null; }
+    const cv = document.getElementById(NOME + "-graf");
+    if (!cv || !window.Chart || !this._grafA || !this.dados) return;
+    const s = this.seriesMensal(this._grafA);
+    const M = this.MESES.map((m) => m.charAt(0) + m.slice(1, 3).toLowerCase());
+    const real = (i) => i < s.corte;
+    const claro = (cor, i) => (s.dentro(i) ? cor : cor + "59");
+    const fmt = (v) => "R$ " + Math.round(v).toLocaleString("pt-BR") + " mil";
+    const despesa = this.dados.tipo !== "RECEITAS";
+    this._graf = new window.Chart(cv, {
+      type: "bar",
+      data: {
+        labels: M,
+        datasets: [
+          { label: s.rotN, data: s.n, backgroundColor: s.n.map((_, i) => claro(real(i) ? "#1b8253" : "#9fd3b8", i)), borderColor: "#1b8253", borderWidth: s.n.map((_, i) => (real(i) ? 0 : 1)), borderDash: [3, 2], borderRadius: 3, maxBarThickness: 18 },
+          { label: s.rotR, data: s.r, backgroundColor: s.r.map((_, i) => claro("#b4b2a9", i)), borderRadius: 3, maxBarThickness: 18 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: {
+            title: (it) => this.MESES[it[0].dataIndex].charAt(0) + this.MESES[it[0].dataIndex].slice(1).toLowerCase() + "/" + String(this.ano).slice(2),
+            label: (c) => (c.datasetIndex === 0 ? (s.temOrc ? s.rotN : real(c.dataIndex) ? "Realizado" : "Forecast") : s.rotR) + ": " + fmt(c.raw),
+            afterBody: (it) => { const i = it[0].dataIndex, v = s.n[i] - s.r[i]; return v ? `Diferença: ${v > 0 ? "▲" : "▼"} ${fmt(Math.abs(v))}${(despesa ? v > 0 : v < 0) ? " (acima do previsto)" : ""}` : ""; }
+          } }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: "#64748b", autoSkip: false, font: { size: 11 } } },
+          y: { grid: { color: "#eef2f6" }, border: { display: false }, ticks: { color: "#64748b", font: { size: 11 }, maxTicksLimit: 5, callback: (v) => Number(v).toLocaleString("pt-BR") } }
+        }
+      }
+    });
   },
 
   htmlTabela(a) {
@@ -1230,7 +1315,7 @@ function criarOrionAnalise(cfg) {
     const T = D.dims;
     return `<div class="oan-res-h"><b>Maiores desvios</b><span class="oan-res-s">em</span><span class="oan-seg">${seg}</span>
         <span class="oan-res-s" style="margin-left:auto">R$ mil · só diferenças a partir de R$ 5 mil${mld ? " · visão consolidada (MLDU)" : ""}</span></div>
-      <div class="oan-res-g">${tabela(T.empresa)}${tabela(T.produto)}${tabela(T.centro)}${tabela(T.plano)}</div>
+      <div class="oan-res-g"><div class="oan-res-col">${tabela(T.empresa)}${tabela(T.centro)}</div>${tabela(T.produto)}${tabela(T.plano)}</div>
       <div class="oan-res-pe"><span>${com3m ? `<span class="oan-res-3m" style="margin:0 4px 0 0">3m</span>acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)} · ` : ""}clique numa faixa ou numa linha para a análise rápida</span><button type="button" onclick="${NOME}.setAba('detalhe')">Abrir o detalhamento ›</button></div>`;
   },
 
@@ -1597,6 +1682,7 @@ function criarOrionAnalise(cfg) {
     if (this.dados && window.OrionFiltros) window.OrionFiltros.bind(this, NOME, this.dados.empresas);
     if (cfg.grupoPermitido) this.ligarFiltrosArea();
     root.classList.toggle("oan-res-on", !!cfg.grupoPermitido && this.aba === "resumo"); // cartões mais baixos no Resumo
+    this.desenharGraficoMensal(); // gráfico mensal do Resumo (só desenha se o canvas estiver na tela)
     if (this.dados && window.MlEmpresaFilter && document.getElementById(NOME + "-cc")) {
       const todosCc = ccsDados.slice();
       const atuaisCc = () => (this.ccs.length ? this.ccs.slice() : todosCc.slice());
