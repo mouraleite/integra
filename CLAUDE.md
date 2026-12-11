@@ -124,17 +124,28 @@ O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para 
   - O mês **só aparece nas abas com as 10 linhas fechadas** (`completo`), montado por `OrionBPCalc.montarMes`. Reabrir uma linha de mês completo tira esse mês e os seguintes das abas.
   - Áreas, participações, benfeitorias e obras sem RAO vêm com o mês anterior e são **editáveis na prévia**, antes de fechar. Contas a pagar só fecha com a Disponibilidade fechada (usa o caixa das SPEs). Obras: calcular depois da Disponibilidade.
   - Teste de nov/26 só em prévia (sem gravar): a soma das 10 linhas deu o mesmo total do cálculo anterior; editar uma linha muda só ela.
-  - Regras conferidas contra nov/26: caixa = todas as contas do Sienge no fim do mês menos a "1-1" (bateu); carteira = saldo devedor do Sienge (`customer-debt-balance`, valor presente), dividida entre os centros do empreendimento pela proporção do mês anterior (bateu, ~1% de diferença por ser a posição do dia); estoque = lotes não vendidos × área × média do R$/m² vendido nos últimos 3 meses com venda (bateu); obras a realizar = RAO da Engenharia (decisão do Marcelo); contas a pagar = títulos em aberto de distratos, obras e aquisição de áreas; SPEs com sócios: caixa como distribuição a pagar.
+  - Regras conferidas contra nov/26: caixa = todas as contas do Sienge no fim do mês menos a "1-1" (bateu); carteira = saldo devedor do Sienge (`customer-debt-balance`, valor presente), dividida entre os centros do empreendimento pela proporção do mês anterior (bateu, ~1% de diferença por ser a posição do dia); estoque = lotes não vendidos × área × média do R$/m² vendido nos últimos 3 meses com venda (bateu); obras a realizar = RAO da Engenharia (decisão do Marcelo, **trocada em 11/12/2026**: ver "Obra a pagar sem o RAO" abaixo; a troca no Balanço é a etapa 3, da sessão do Balanço); contas a pagar = títulos em aberto de distratos, obras e aquisição de áreas; SPEs com sócios: caixa como distribuição a pagar.
   - Vêm do mês anterior: obras sem RAO (16600, 17700) e lotes de empreendimento fora do estoque comercial (14899).
   - A carteira e o estoque saem na posição do dia do cálculo: fechar o mês logo no início do mês seguinte.
-- Decisão do Marcelo (09/12/2026): nas obras quase prontas (13900, 14000, 14800, 16100), **fica o RAO da Engenharia**, mesmo com diferença para o relatório 642.
-- Pendências: RAO para 16600 e 17700; cadastro de notas explicativas novas pela tela; Distribuições do mês seguem os sócios do histórico (conferir no primeiro fechamento).
+- Decisão do Marcelo (09/12/2026, **substituída em 11/12/2026**: os nossos materiais não leem mais o RAO): nas obras quase prontas (13900, 14000, 14800, 16100), ficava o RAO da Engenharia, mesmo com diferença para o relatório 642.
+- Pendências: obra a realizar do Balanço pela `OrionObrasApp.obraARealizar()` no lugar do RAO (etapa 3); RAO para 16600 e 17700 (deixa de ser preciso com a etapa 3); cadastro de notas explicativas novas pela tela; Distribuições do mês seguem os sócios do histórico (conferir no primeiro fechamento).
 
 ## Fase das obras no Acompanhamento de empreendimentos (09/12/2026)
 
 - Decisão do Marcelo: a fase (Em Andamento / Encerrado) das obras em Órion › Acompanhamento de empreendimentos vem da Engenharia, não é mais escolhida à mão (`OrionObrasApp.faseDaObra` em `js/orcamento/orion-obras.js`).
   - Obra no Acompanhamento de obra sem o botão **TVO ENTREGUE** (Custo da obra, `js/engenharia/tvo-entregue.js`) = Em Andamento; TVO entregue até hoje ou obra fora do Acompanhamento de obra = Encerrado. Vale para todos os centros da obra (inclusive os de parceria).
   - O campo `fase` gravado em `acompanhamento_obras` ficou no banco e só é usado se a leitura da Engenharia falhar.
+
+## Obra a pagar sem o RAO (11/12/2026)
+
+- Decisão do Marcelo: o RAO da Engenharia pode deixar de existir, então **os nossos materiais não leem o RAO** (tabela `engenharia_rao`). A tela de RAO da Engenharia continua igual. Só o Balanço (`orion-bp-calc.js`, até a etapa 3) e o mapa de obras do app do cliente (`api/_lib/cliente.js`, código do Israel) ainda leem.
+- Acompanhamento e DFC de empreendimentos: obra a pagar = títulos de obra em aberto no Sienge + saldo do orçamento da obra no Sienge ainda não pago nem comprometido (`cronogramaLinhas`/`saldoCronograma` em `js/orcamento/orion-obras.js`).
+  - O saldo é separado por natureza (`alocarCronogramaPorNatureza`, `NATUREZA_CRON` em `orion-acompanhamento-calc.js`): obra (04.03 e 05.11) com obra, projetos com projetos etc.; cada um nos meses do próprio cronograma, do mês que vem em diante; natureza sem mês futuro: tudo no mês que vem. Obra com gasto maior que o orçamento fica sem saldo.
+  - Leitura incompleta do orçamento no Sienge (uma consulta que falha) não é guardada: fica a última leitura completa e a tela avisa.
+- **Para o Balanço e outras telas**: `OrionObrasApp.obraARealizar()` devolve, por obra, `{ obra, total, meses: { "AAAA-MM": R$ }, aviso, ... }`, só o saldo de obra não comprometido (sem os títulos em aberto, que já são contas a pagar).
+- Conferência de 11/12/2026 (5 obras com RAO de nov/26), obra a pagar Sienge × RAO: 13900 0,93 × 0,35 mi; 14000 2,28 × 1,95; 14800 1,77 × 1,74; 15300 56,23 × 57,88; 16100 1,84 × 1,78. A diferença no 13900 e no 14000 é a economia que o RAO prevê e o orçamento do Sienge não mostra: só uma versão nova do orçamento no Sienge resolve.
+- No cartão do Acompanhamento, os títulos em aberto que vencem no ano corrente aparecem em "Obra paga" (o fluxo por ano trata o ano corrente como realizado); a soma dos dois cartões continua certa.
+
 
 ## Dashboard Comercial numa tela, com janela de detalhe (09/12/2026)
 
