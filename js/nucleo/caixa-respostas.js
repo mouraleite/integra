@@ -2,8 +2,11 @@
    Os dados vêm da rota caixa-recebimentos (servidor lê a caixa a cada 30 minutos e identifica o cliente pelo e-mail).
    Operador: vê as pendentes da carteira dele (operador da última ocorrência com retorno ou assignedOperator da fila).
    Administrador: vê todas, com filtro por operador e a aba "Sem identificação / outros". */
+/* 11/12/2026: o card saiu da Home (HOME = false). Ficou o aviso na Agenda do operador (agenda()):
+   e-mails da carteira dele sem resposta marcada. A Dommus distribui por roleta, então a pessoa confere se já foi respondido. */
 window.CaixaRespostas = {
-  estado: { dados: null, aba: "pendentes", operador: "", carregando: false, erro: "" },
+  HOME: false,
+  estado: { dados: null, aba: "pendentes", operador: "", carregando: false, erro: "", agendaAberta: false },
 
   esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -66,13 +69,12 @@ window.CaixaRespostas = {
   },
 
   async carregar(forcar) {
-    const box = document.getElementById("home-op-respostas-container");
-    if (!box) return;
+    const box = this.HOME ? document.getElementById("home-op-respostas-container") : null;
     if (this.estado.carregando) return;
     if (this.estado.dados && !forcar) return this.pintar();
     this.estado.carregando = true;
-    box.style.display = "block";
-    if (!this.estado.dados) box.innerHTML = "<div class=\"cxr-card\"><div class=\"cxr-head\"><b>Respostas de clientes</b></div><div class=\"cxr-vazio\">Carregando…</div></div>";
+    if (box) box.style.display = "block";
+    if (box && !this.estado.dados) box.innerHTML = "<div class=\"cxr-card\"><div class=\"cxr-head\"><b>Respostas de clientes</b></div><div class=\"cxr-vazio\">Carregando…</div></div>";
     try {
       this.estado.dados = await this.chamar({ acao: "listar", outros: true });
       this.estado.erro = "";
@@ -97,7 +99,8 @@ window.CaixaRespostas = {
   },
 
   pintar() {
-    const box = document.getElementById("home-op-respostas-container");
+    this.pintarAgenda();
+    const box = this.HOME ? document.getElementById("home-op-respostas-container") : null;
     if (!box) return;
     const d = this.estado.dados || {};
     if (this.estado.erro) {
@@ -149,6 +152,56 @@ window.CaixaRespostas = {
       + "<div class=\"cxr-lista\">" + (linhas || "<div class=\"cxr-vazio\">Nenhuma mensagem aqui.</div>") + "</div></div>";
   },
 
+  /* Aviso na Agenda: pendentes da carteira do operador (ou do operador escolhido, para o admin). */
+  agenda() {
+    if (!document.getElementById("agenda-emails-container")) return;
+    if (this.estado.dados) this.pintarAgenda();
+    if (!this.estado.dados || Date.now() - (this._lidoEm || 0) > 10 * 60000) {
+      this._lidoEm = Date.now();
+      this.carregar(true);
+    }
+  },
+
+  pendentesAgenda() {
+    const d = this.estado.dados || {};
+    const user = this.usuario();
+    const sel = String(window.AgendaSelectedOperator || "").trim();
+    let lista = (d.mensagens || []).filter((m) => m.status === "pendente" && m.classificacao !== "outros" && m.classificacao !== "a_identificar");
+    if (!d.admin) lista = lista.filter((m) => this.ehDoOperador(this.operadorDe(m), user));
+    else if (sel && sel.toUpperCase() !== "TODOS") lista = lista.filter((m) => this.ehDoOperador(this.operadorDe(m), { name: sel }));
+    return lista.sort((a, b) => String(a.recebido_em).localeCompare(String(b.recebido_em)));
+  },
+
+  alternarAgenda() {
+    this.estado.agendaAberta = !this.estado.agendaAberta;
+    this.pintarAgenda();
+  },
+
+  pintarAgenda() {
+    const box = document.getElementById("agenda-emails-container");
+    if (!box) return;
+    const lista = this.estado.erro ? [] : this.pendentesAgenda();
+    if (!lista.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+    const d = this.estado.dados || {};
+    const nomes = d.nomes || {};
+    const sel = String(window.AgendaSelectedOperator || "").trim();
+    const deQuem = d.admin ? (sel && sel.toUpperCase() !== "TODOS" ? "da carteira de " + this.esc(sel) : "das carteiras") : "da sua carteira";
+    const n = lista.length;
+    const itens = this.estado.agendaAberta ? "<div class=\"cxa-lista\">" + lista.map((m) => {
+      const cid = m.customer_id || "";
+      const nome = cid ? (nomes[cid] || ("Cliente " + cid)) : (m.de_nome || m.de);
+      return "<div class=\"cxa-it " + this.atraso(m) + "\"><div class=\"cxa-tx\"><b>" + this.esc(nome) + "</b><span>" + this.esc(m.assunto || "(sem assunto)") + "</span></div>"
+        + "<em>há " + this.esc(this.espera(m.recebido_em)) + (d.admin && this.operadorDe(m) ? " · " + this.esc(this.operadorDe(m)) : "") + "</em>"
+        + (cid ? "<button type=\"button\" class=\"btn btn-secondary btn-sm\" onclick=\"CaixaRespostas.abrirFicha('" + this.esc(cid) + "')\">Abrir ficha</button>" : "")
+        + "<button type=\"button\" class=\"btn btn-secondary btn-sm\" onclick=\"CaixaRespostas.ler('" + this.esc(m.id) + "')\">Ler</button>"
+        + "<button type=\"button\" class=\"btn btn-primary btn-sm\" onclick=\"CaixaRespostas.resolver('" + this.esc(m.id) + "')\">Já foi respondido</button></div>";
+    }).join("") + "</div>" : "";
+    box.style.display = "block";
+    box.innerHTML = "<div class=\"cxa-card\"><div class=\"cxa-head\"><span class=\"cxa-ico\">📧</span><div class=\"cxa-msg\"><b>" + n + " e-mail" + (n === 1 ? "" : "s") + " de cliente" + (n === 1 ? "" : "s") + " " + deQuem + " sem resposta marcada</b>"
+      + "<span>Chegaram na caixa recebimentos@. A Dommus distribui por roleta, então pode ter sido respondido por outra pessoa: confira e marque \"Já foi respondido\".</span></div>"
+      + "<button type=\"button\" class=\"btn btn-secondary btn-sm\" onclick=\"CaixaRespostas.alternarAgenda()\">" + (this.estado.agendaAberta ? "Ocultar" : "Ver e-mails") + "</button></div>" + itens + "</div>";
+  },
+
   trocarAba(a) { this.estado.aba = a; this.pintar(); },
   filtrarOperador(o) { this.estado.operador = o; this.pintar(); },
 
@@ -191,7 +244,7 @@ window.CaixaRespostas = {
   },
 
   async resolver(id) {
-    if (!confirm("Marcar como resolvido sem responder por e-mail?")) return;
+    if (!confirm("Confirma que este e-mail já foi respondido (por você ou por outra pessoa)?")) return;
     try { await this.chamar({ acao: "resolver", id }); } catch (e) { alert((e && e.message) || e); }
     this.carregar(true);
   },

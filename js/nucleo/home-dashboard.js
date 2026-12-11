@@ -880,7 +880,7 @@ const HomeDashboard = {
       this.renderPreviewBar();
       this.updateGreeting();
       this.renderEscalaHome();
-      if (window.CaixaRespostas) window.CaixaRespostas.carregar();
+      // 11/12/2026: "Respostas de clientes" saiu da Home; o aviso fica na Agenda (CaixaRespostas.agenda).
       this.renderPetSelector();
       this.updatePetIcon();
       

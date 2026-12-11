@@ -14549,3 +14549,20 @@ tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
 .aus-home-it.is-eu { background:#effaf4; }
 .aus-home-it em { margin-left:auto; }
 @media (max-width:1100px) { .aus-form { grid-template-columns:1fr 1fr; } }
+
+/* Agenda: e-mails de clientes da carteira sem resposta marcada */
+#agenda-emails-container { margin-bottom: 20px; }
+.cxa-card { background:#fff; border:1px solid #fde68a; border-left:4px solid #f59e0b; border-radius:10px; padding:12px 14px; }
+.cxa-head { display:flex; align-items:center; gap:12px; }
+.cxa-ico { font-size:1.4rem; }
+.cxa-msg { display:flex; flex-direction:column; gap:2px; flex:1; min-width:0; }
+.cxa-msg b { color:#92400e; font-size:.9rem; }
+.cxa-msg span { font-size:.8rem; color:#64748b; }
+.cxa-lista { display:flex; flex-direction:column; gap:6px; margin-top:10px; max-height:320px; overflow-y:auto; }
+.cxa-it { display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:8px; background:#f8fafc; border-left:3px solid #cbd5e1; }
+.cxa-it.amarelo { border-left-color:#f59e0b; }
+.cxa-it.vermelho { border-left-color:#d92d20; }
+.cxa-tx { display:flex; flex-direction:column; flex:1; min-width:0; }
+.cxa-tx b { font-size:.84rem; color:#0f172a; }
+.cxa-tx span { font-size:.78rem; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cxa-it em { font-style:normal; font-size:.74rem; color:#64748b; white-space:nowrap; }
