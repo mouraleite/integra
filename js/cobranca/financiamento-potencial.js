@@ -229,14 +229,14 @@
       try {
         for (let volta = 0; volta < 100 && !this.parar; volta++) {
           const o = await api({ acao: "vp", limite: 25 });
-          this.calculandoVp.feitos += o.calculados; this.calculandoVp.erros += o.erros; this.calculandoVp.falta = o.falta;
+          this.calculandoVp.feitos += o.calculados; this.calculandoVp.erros += o.erros; this.calculandoVp.falta = o.falta; if (o.erro && !this.calculandoVp.erro) this.calculandoVp.erro = o.erro;
           this.render();
           if (!o.falta || (!o.calculados && !o.erros)) break;
         }
       } catch (e) { toast("Consulta interrompida: " + (e.message || e), "error"); }
       const V = this.calculandoVp; this.calculandoVp = null;
       await this.carregar();
-      if (V) toast(V.feitos + " valor(es) presente(s) atualizado(s)" + (V.erros ? ", " + V.erros + " sem resposta do Sienge" : "") + ".", V.erros ? "warning" : "success");
+      if (V) toast(V.feitos + " valor(es) presente(s) atualizado(s)" + (V.erros ? ", " + V.erros + " com erro" + (V.erro ? " (ex.: " + V.erro + ")" : "") : "") + ".", V.erros ? "warning" : "success");
     },
 
     ver(chave) {
@@ -250,7 +250,7 @@
           ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
           ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>
         <div class="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
-            <div class="fp-meta" style="margin-top:6px">Imagem analisada (Esri), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m.${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
+            <div class="fp-meta" style="margin-top:6px">Imagem analisada (Esri), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m. A foto da Esri pode ser mais antiga que a do Google: se o Google mostrar obra, use "Tem construção".${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
           <div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google (pode ser mais recente). <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
           ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
@@ -275,11 +275,15 @@
       };
       if (window.L && typeof window.L.map === "function") {
         try {
-          const map = window.L.map(wrap.querySelector("#fp-mapa"), { maxZoom: 21 }).setView([l.lat, l.lng], 20);
-          window.L.tileLayer("https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] }).addTo(map);
+          const map = window.L.map(wrap.querySelector("#fp-mapa"), { maxZoom: 22, zoomSnap: 0.1 }); // mesmo quadro de LADO_M x LADO_M m da imagem analisada
+          const dLat = (LADO_M / 2) / 111320, dLng = (LADO_M / 2) / (111320 * Math.cos(l.lat * Math.PI / 180));
+          const quadro = [[l.lat - dLat, l.lng - dLng], [l.lat + dLat, l.lng + dLng]];
+          map.fitBounds(quadro, { padding: [8, 8], maxZoom: 22 });
+          window.L.tileLayer("https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", { maxZoom: 22, maxNativeZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] }).addTo(map);
           window.L.circle([l.lat, l.lng], { radius: RAIO_M, color: "#facc15", weight: 2, fillOpacity: 0.05 }).addTo(map);
           window.L.circleMarker([l.lat, l.lng], { radius: 3, color: "#facc15", fillOpacity: 1 }).addTo(map);
-          this._mapa = map; setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 150);
+          window.L.rectangle(quadro, { color: "#ffffff", weight: 1, dashArray: "4 4", fill: false }).addTo(map);
+          this._mapa = map; setTimeout(() => { try { map.invalidateSize(); map.fitBounds(quadro, { padding: [8, 8], maxZoom: 22 }); } catch (e) {} }, 150);
         } catch (e) { console.warn("[Financiamentos em potencial] mapa:", e); }
       }
     },
