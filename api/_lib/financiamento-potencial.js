@@ -21,7 +21,10 @@ const MODELO = "claude-opus-5-5";
 const RAIO_M = 5;
 const LADO_M = 24;            // imagem de 24 x 24 m centrada no lote
 const PX = 256;               // 256 x 256 px (~0,094 m/px): o raio de 5 m dá ~53 px
-const VALIDADE_DIAS = 90;     // análise vale 90 dias
+const VALIDADE_DIAS = 180;    // 11/12/2026: o lote quase não muda; a análise vale 180 dias
+const VP_DIAS = 30;           // valor presente da quitação (Sienge) vale 30 dias
+const MAX_FALHAS = 3;         // depois de 3 falhas o lote fica "Sem imagem" até alguém pedir de novo
+const ZOOM = 19;              // ladrilhos da Esri: z19 ~0,27 m/px no interior de SP
 const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 const db = () => supabaseAdmin();
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -186,6 +189,7 @@ function grupoFinal(analise, vistoria) {
   const gv = vistoria ? grupoDaVistoria(vistoria.estagio) : "";
   if (gv) return { grupo: gv, fonte: "vistoria" };
   if (analise && analise.classe) return { grupo: GRUPO_DA_CLASSE[analise.classe] || "confirmar", fonte: "satelite" };
+  if (analise && analise.falha && analise.falha.n >= MAX_FALHAS) return { grupo: "confirmar", fonte: "sem_imagem" };
   return { grupo: "pendente", fonte: "" };
 }
 
@@ -230,18 +234,83 @@ async function classificarComClaude(api, pngComCirculo, m) {
 }
 
 /* ---------------- Imagem da Esri ---------------- */
-function bbox(lat, lng, ladoM) {
-  const dLat = (ladoM / 2) / 111320, dLng = (ladoM / 2) / (111320 * Math.cos(lat * Math.PI / 180));
-  return [lng - dLng, lat - dLat, lng + dLng, lat + dLat];
+// 11/12/2026: o "export" do World_Imagery passou a responder 500. Os ladrilhos (tile) em cache seguem no ar:
+// baixa os ladrilhos em volta do ponto, junta, recorta 24 x 24 m centrados no lote e reamostra para 256 x 256.
+const jpeg = require("jpeg-js");
+const urlLadrilho = (z, x, y) => "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" + z + "/" + y + "/" + x;
+function pixelGlobal(lat, lng, z) {
+  const n = 256 * Math.pow(2, z), sen = Math.sin(lat * Math.PI / 180);
+  return { x: (lng + 180) / 360 * n, y: (0.5 - Math.log((1 + sen) / (1 - sen)) / (4 * Math.PI)) * n };
 }
-function urlEsri(lat, lng) {
-  const b = bbox(lat, lng, LADO_M).map((v) => v.toFixed(8)).join(",");
-  return "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=" + b + "&bboxSR=4326&imageSR=3857&size=" + PX + "," + PX + "&format=png24&transparent=false&f=image";
+async function baixarLadrilho(z, x, y) {
+  const r = await fetch(urlLadrilho(z, x, y), { headers: { Accept: "image/jpeg,image/png" } });
+  if (!r.ok) { let t = ""; try { t = (await r.text()).replace(/\s+/g, " ").slice(0, 150); } catch (e) {} throw new Error("Esri " + r.status + (t ? ": " + t : "")); }
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.readUInt32BE(0) === 0x89504e47) { const p = lerPng(buf); return { w: p.w, h: p.h, rgb: p.rgb }; }
+  const j = jpeg.decode(buf, { useTArray: true, formatAsRGBA: false, maxMemoryUsageInMB: 64 });
+  return { w: j.width, h: j.height, rgb: Buffer.from(j.data.buffer, j.data.byteOffset, j.data.length) };
+}
+// Ladrilho "sem dados" da Esri: cinza claro quase sem cor ("Map data not yet available"). Imagem real tem cor.
+function semDados(img) {
+  let s = 0, s2 = 0, sat = 0, k = 0; const n = img.w * img.h;
+  for (let i = 0; i < n; i += 7, k++) {
+    const r = img.rgb[i * 3], g = img.rgb[i * 3 + 1], b = img.rgb[i * 3 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    const L = 0.299 * r + 0.587 * g + 0.114 * b; s += L; s2 += L * L; sat += mx ? (mx - mn) / mx : 0;
+  }
+  const m = s / k;
+  return sat / k < 0.04 && Math.sqrt(Math.max(0, s2 / k - m * m)) < 14;
+}
+async function imagemEm(lat, lng, z) {
+  const mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, z);
+  const meio = (LADO_M / 2) / mpp, c = pixelGlobal(lat, lng, z);
+  const x0 = c.x - meio, y0 = c.y - meio, x1 = c.x + meio, y1 = c.y + meio;
+  const tx0 = Math.floor(x0 / 256), ty0 = Math.floor(y0 / 256), tx1 = Math.floor(x1 / 256), ty1 = Math.floor(y1 / 256);
+  const tiles = new Map(), pedidos = [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) pedidos.push(baixarLadrilho(z, tx, ty).then((t) => tiles.set(tx + "," + ty, t)));
+  await Promise.all(pedidos);
+  if ([...tiles.values()].every(semDados)) return null;
+  const amostra = (gx, gy) => {
+    const tx = Math.floor(gx / 256), ty = Math.floor(gy / 256), t = tiles.get(tx + "," + ty);
+    if (!t) return [0, 0, 0];
+    const px = Math.min(t.w - 1, Math.max(0, Math.floor(gx - tx * 256))), py = Math.min(t.h - 1, Math.max(0, Math.floor(gy - ty * 256))), i = (py * t.w + px) * 3;
+    return [t.rgb[i], t.rgb[i + 1], t.rgb[i + 2]];
+  };
+  // Reamostragem bilinear para PX x PX.
+  const rgb = Buffer.alloc(PX * PX * 3), passo = (x1 - x0) / PX;
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+    const gx = x0 + (x + 0.5) * passo - 0.5, gy = y0 + (y + 0.5) * passo - 0.5;
+    const fx = Math.floor(gx), fy = Math.floor(gy), ax = gx - fx, ay = gy - fy;
+    const a = amostra(fx, fy), b = amostra(fx + 1, fy), cc = amostra(fx, fy + 1), d = amostra(fx + 1, fy + 1), o = (y * PX + x) * 3;
+    for (let k = 0; k < 3; k++) rgb[o + k] = Math.round(a[k] * (1 - ax) * (1 - ay) + b[k] * ax * (1 - ay) + cc[k] * (1 - ax) * ay + d[k] * ax * ay);
+  }
+  return { w: PX, h: PX, rgb, zoom: z };
 }
 async function baixarImagem(lat, lng) {
-  const r = await fetch(urlEsri(lat, lng), { headers: { Accept: "image/png" } });
-  if (!r.ok) throw new Error("Esri " + r.status);
-  return lerPng(Buffer.from(await r.arrayBuffer()));
+  const img = (await imagemEm(lat, lng, ZOOM)) || (await imagemEm(lat, lng, ZOOM - 1));
+  if (!img) throw new Error("Sem imagem de satélite da Esri neste ponto.");
+  return img;
+}
+
+/* ---------------- Valor presente da quitação (Sienge) ---------------- */
+// Mesmo número do KPI "Quitação (VP)" da ficha do cliente: /total-current-debit-balance (totalCurrentDebitBalanceValue).
+// Usuário e senha da API do Sienge ficam nas variáveis da Vercel, nunca no código.
+const SIENGE_BASE = "https://api.sienge.com.br/mouraleite/public/api/v1";
+function siengeAuth() { return "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64"); }
+async function vpDoSienge(doc, titulo) {
+  const d = String(doc || "").replace(/\D/g, "");
+  if (d.length !== 11 && d.length !== 14) throw new Error("Cliente sem CPF/CNPJ no estoque.");
+  const url = SIENGE_BASE + "/total-current-debit-balance?" + (d.length === 14 ? "cnpj=" : "cpf=") + d + (titulo ? "&receivableBillsIds=" + encodeURIComponent(titulo) : "");
+  let ult;
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(url, { headers: { Authorization: siengeAuth(), Accept: "application/json" } });
+    if (r.status === 429 || r.status >= 500) { ult = new Error("Sienge " + r.status); await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); continue; }
+    if (!r.ok) throw new Error("Sienge " + r.status);
+    const j = await r.json().catch(() => ({}));
+    const v = j && Array.isArray(j.results) && j.results.length ? j.results[0].totalCurrentDebitBalanceValue : j && j.totalCurrentDebitBalanceValue;
+    if (v == null || !Number.isFinite(Number(v))) throw new Error("Sienge sem saldo para o título.");
+    return r2(v);
+  }
+  throw ult || new Error("Sienge indisponível.");
 }
 
 /* ---------------- Dados ---------------- */
@@ -278,7 +347,7 @@ async function montar() {
   const emps = kmz.map((k) => String(k.id)).map((cc) => Object.assign({ cc }, pode(cc)));
   const ccs = emps.filter((e) => e.pode).map((e) => e.cc);
   const est = ccs.length ? await todas(() => db().from("estoque_comercial")
-    .select("enterprise_id, enterprise_name, name, customer_id, customer_name, rel_fin, present_debit_balance, kpi_vencidas, receivable_bill_id")
+    .select("enterprise_id, enterprise_name, name, customer_id, customer_name, rel_fin, present_debit_balance, kpi_vencidas, receivable_bill_id, customer_doc")
     .in("enterprise_id", ccs).in("rel_fin", ["adimplente", "inadimplente"]).order("enterprise_id").order("name")) : [];
   // Última vistoria de campo com estágio, por lote.
   const ultVist = new Map();
@@ -296,17 +365,28 @@ async function montar() {
     if (!p) { semPonto++; return; }
     const k = cc + "|" + lote, a = lotes[k] || null, v = ultVist.get(k) || null;
     const g = grupoFinal(a, v);
+    const vp = a && a.vp && Number.isFinite(Number(a.vp.valor)) ? a.vp : null;
     linhas.push({
       chave: k, cc, empreendimento: e.enterprise_name || cc, lote: e.name, clienteId: e.customer_id ? String(e.customer_id) : "", cliente: e.customer_name || "",
-      situacao: e.rel_fin, valorPresente: r2(e.present_debit_balance), vencido: r2(e.kpi_vencidas), titulo: e.receivable_bill_id ? String(e.receivable_bill_id) : "",
+      situacao: e.rel_fin, valorPresente: vp ? r2(vp.valor) : r2(e.present_debit_balance), vpQuitacao: !!vp, vpEm: vp ? vp.em : "", saldoNominal: r2(e.present_debit_balance), doc: e.customer_doc || "", vencido: r2(e.kpi_vencidas), titulo: e.receivable_bill_id ? String(e.receivable_bill_id) : "",
       lat: p.lat, lng: p.lng, grupo: g.grupo, fonte: g.fonte,
       analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null } : null,
+      vpFalhouHoje: !!(a && a.vpFalha && a.vpFalha.em === hoje),
+      falha: a && a.falha ? { em: a.falha.em || "", n: a.falha.n || 0, motivo: a.falha.motivo || "" } : null,
       vistoria: v
     });
   });
   return { hoje, emps, linhas, semPonto, lotes, salvo };
 }
 
+// Entra na fila: sem análise válida, sem marcação manual, não falhou hoje e não esgotou as tentativas.
+function naFila(l, hoje) {
+  if (l.analise && l.analise.manual) return false;
+  if (l.analise && l.analise.classe && !vencida(l.analise, hoje)) return false;
+  if (l.falha && (l.falha.n >= MAX_FALHAS || l.falha.em === hoje)) return false;
+  return true;
+}
+const vpVencido = (l, hoje) => !l.vpQuitacao || !l.vpEm || (Date.parse(hoje) - Date.parse(String(l.vpEm).slice(0, 10))) / 864e5 > VP_DIAS;
 function vencida(a, hoje) {
   if (!a || !a.em) return true;
   return (Date.parse(hoje) - Date.parse(a.em.slice(0, 10))) / 864e5 > VALIDADE_DIAS;
@@ -317,9 +397,13 @@ async function lista() {
   const tot = {};
   ["sem_construcao", "quente", "confirmar", "construcao", "pendente"].forEach((g) => { tot[g] = { qtd: 0, valorPresente: 0 }; });
   linhas.forEach((l) => { const t = tot[l.grupo] || (tot[l.grupo] = { qtd: 0, valorPresente: 0 }); t.qtd++; t.valorPresente = r2(t.valorPresente + l.valorPresente); });
-  const pendentes = linhas.filter((l) => !l.analise || !l.analise.classe || vencida(l.analise, hoje)).filter((l) => !(l.analise && l.analise.manual)).length;
+  const pendentes = linhas.filter((l) => naFila(l, hoje)).length;
+  const semImagem = linhas.filter((l) => l.fonte === "sem_imagem").length;
+  const analisados = linhas.filter((l) => l.analise && l.analise.classe).length;
+  const vpPendentes = linhas.filter((l) => vpVencido(l, hoje)).length;
+  linhas.forEach((l) => { delete l.doc; });
   return {
-    hoje, linhas, totais: tot, semPonto, pendentes,
+    hoje, linhas, totais: tot, semPonto, pendentes, semImagem, analisados, vpPendentes, vpCalculados: linhas.filter((l) => l.vpQuitacao).length,
     empreendimentos: emps.map((e) => ({ cc: e.cc, pode: e.pode, motivo: e.motivo })),
     atualizadoEm: (salvo && salvo.atualizadoEm) || "", custoTotalUsd: (salvo && salvo.custoUsd) || 0, raioM: RAIO_M, ladoM: LADO_M
   };
@@ -329,8 +413,7 @@ async function analisar(corpo, email, criarApi) {
   const limite = Math.max(1, Math.min(16, Number(corpo.limite) || 12));
   const { hoje, linhas } = await montar();
   const forcar = Array.isArray(corpo.chaves) ? new Set(corpo.chaves.map(String).slice(0, 16)) : null;
-  const fila = linhas.filter((l) => forcar ? forcar.has(l.chave) : (!(l.analise && l.analise.manual) && (!l.analise || !l.analise.classe || vencida(l.analise, hoje))))
-    .slice(0, limite);
+  const fila = linhas.filter((l) => forcar ? forcar.has(l.chave) : naFila(l, hoje)).slice(0, limite);
   let api = null, custo = 0;
   const res = {};
   const um = async (l) => {
@@ -345,7 +428,7 @@ async function analisar(corpo, email, criarApi) {
         o = await classificarComClaude(api, comCirculo(img, rpx), m);
         custo += o.custo || 0;
       }
-      res[l.chave] = { classe: o.classe, grupo: GRUPO_DA_CLASSE[o.classe] || "confirmar", confianca: r2(o.confianca), descricao: o.descricao, metricas: m, em: hoje, fonte: "esri" };
+      res[l.chave] = { classe: o.classe, grupo: GRUPO_DA_CLASSE[o.classe] || "confirmar", confianca: r2(o.confianca), descricao: o.descricao, metricas: m, em: hoje, fonte: "esri", zoom: img.zoom };
     } catch (e) {
       console.warn("[financiamento-potencial] " + l.chave + ": " + ((e && e.message) || e));
       res[l.chave] = { erro: String((e && e.message) || e).slice(0, 120) };
@@ -357,13 +440,62 @@ async function analisar(corpo, email, criarApi) {
   const lotes = atual.lotes || {};
   let ok = 0, erros = 0;
   Object.keys(res).forEach((k) => {
-    if (res[k].erro) { erros++; return; }
+    const ant = lotes[k] || {};
+    if (res[k].erro) {
+      erros++;
+      // Guarda a falha: a fila pula o lote hoje e, com 3 falhas, ele vira "Sem imagem" (não trava os outros).
+      const n = (ant.falha ? Number(ant.falha.n) || 0 : 0) + 1;
+      lotes[k] = Object.assign({}, ant, { falha: { em: hoje, n, motivo: res[k].erro } });
+      return;
+    }
     ok++;
-    lotes[k] = Object.assign({}, res[k], lotes[k] && lotes[k].manual ? { manual: lotes[k].manual } : {});
+    const novo = Object.assign({}, res[k]);
+    if (ant.manual) novo.manual = ant.manual;
+    if (ant.vp) novo.vp = ant.vp;
+    lotes[k] = novo;
   });
   await gravarConfig(CHAVE, { lotes, atualizadoEm: new Date().toISOString(), por: email, custoUsd: r2((Number(atual.custoUsd) || 0) + custo) });
   console.log("[financiamento-potencial] " + JSON.stringify({ email, analisados: ok, erros, custo_usd: Math.round(custo * 1e5) / 1e5 }));
-  return { analisados: ok, erros, custoUsd: Math.round(custo * 1e4) / 1e4, falta: Math.max(0, linhas.filter((l) => !(l.analise && l.analise.manual) && (!l.analise || !l.analise.classe || vencida(l.analise, hoje))).length - ok) };
+  const primeiroErro = Object.values(res).map((x) => x.erro).find(Boolean) || "";
+  return { analisados: ok, erros, custoUsd: Math.round(custo * 1e4) / 1e4, erro: primeiroErro, falta: Math.max(0, linhas.filter((l) => naFila(l, hoje)).length - ok - erros) };
+}
+
+// 11/12/2026: valor presente da quitação no Sienge, em lotes de até 25 (3 por vez); vale 30 dias.
+async function calcularVp(corpo, email) {
+  const limite = Math.max(1, Math.min(25, Number(corpo.limite) || 25));
+  const { hoje, linhas } = await montar();
+  const forcar = Array.isArray(corpo.chaves) ? new Set(corpo.chaves.map(String).slice(0, 25)) : null;
+  const fila = linhas.filter((l) => forcar ? forcar.has(l.chave) : vpVencido(l, hoje) && !(l.vpFalhouHoje)).slice(0, limite);
+  const res = {};
+  const um = async (l) => {
+    try { res[l.chave] = { valor: await vpDoSienge(l.doc, l.titulo), em: hoje }; }
+    catch (e) { res[l.chave] = { erro: String((e && e.message) || e).slice(0, 120), em: hoje }; }
+  };
+  for (let i = 0; i < fila.length; i += 3) await Promise.all(fila.slice(i, i + 3).map(um));
+  const atual = (await lerConfig(CHAVE)) || {};
+  const lotes = atual.lotes || {};
+  let ok = 0, erros = 0;
+  Object.keys(res).forEach((k) => {
+    const ant = lotes[k] || {};
+    if (res[k].erro) { erros++; lotes[k] = Object.assign({}, ant, { vpFalha: { em: hoje, motivo: res[k].erro } }); return; }
+    ok++;
+    const novo = Object.assign({}, ant, { vp: res[k] }); delete novo.vpFalha;
+    lotes[k] = novo;
+  });
+  await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
+  console.log("[financiamento-potencial] vp " + JSON.stringify({ email, ok, erros }));
+  const restantes = linhas.filter((l) => vpVencido(l, hoje) && !(l.vpFalhouHoje) && !res[l.chave]).length;
+  return { calculados: ok, erros, erro: (Object.values(res).find((x) => x.erro) || {}).erro || "", falta: restantes };
+}
+
+// Imagem recortada (com o círculo de 5 m) para o 👁: a mesma que foi analisada.
+async function imagem(corpo) {
+  const chave = String(corpo.chave || "").slice(0, 60);
+  const { linhas } = await montar();
+  const l = linhas.find((x) => x.chave === chave);
+  if (!l) throw Object.assign(new Error("Lote não encontrado."), { http: 404 });
+  const img = await baixarImagem(l.lat, l.lng);
+  return { png: "data:image/png;base64," + comCirculo(img, RAIO_M / (LADO_M / img.w)).toString("base64"), zoom: img.zoom };
 }
 
 async function marcar(corpo, email) {
@@ -409,13 +541,15 @@ module.exports = async function handler(req, res) {
     if (!acesso.temBase(PERM)) return responder(res, 403, { erro: "Sem permissão para Financiamentos em potencial." });
     const edita = acesso.admin || acesso.temChave(PERM + "_editar");
     if (corpo.acao === "lista") return responder(res, 200, Object.assign(await lista(), { podeEditar: edita }));
+    if (corpo.acao === "imagem") return responder(res, 200, await imagem(corpo));
     if (!edita) return responder(res, 403, { erro: "Sem permissão para editar (Financiamentos em potencial)." });
     if (corpo.acao === "analisar") return responder(res, 200, await analisar(corpo, email, criarApi));
     if (corpo.acao === "marcar") return responder(res, 200, await marcar(corpo, email));
+    if (corpo.acao === "vp") return responder(res, 200, await calcularVp(corpo, email));
     return responder(res, 400, { erro: "Ação desconhecida." });
   } catch (e) {
     console.warn("[financiamento-potencial] " + ((e && e.message) || e));
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, urlEsri, bbox, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG };
+module.exports._teste = { chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG };
