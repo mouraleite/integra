@@ -109,9 +109,12 @@ function criarOrionAnalise(cfg) {
       .oan-abas button.on { background:#e7f6ee; color:#105436; }
       .oan-abas-i { margin-left:auto; font-size:0.75rem; color:#64748b; padding:0 4px 8px; white-space:nowrap; }
       .oan-res-on .oan-cards { margin-bottom:10px; }
-      .oan-res-on .oan-card2 { padding:10px 16px; }
-      .oan-res-on .oan-card2 .v { font-size:1.45rem; margin:6px 0 2px; }
-      .oan-res-on .oan-card2 .d { margin-top:4px; }
+      .oan-res-on .oan-card2 { padding:8px 16px; }
+      .oan-res-on .oan-card2 .v { font-size:1.4rem; margin:4px 0 2px; }
+      .oan-res-on .oan-card2 .r, .oan-res-on .oan-card2 .d { display:inline; margin:0; font-size:0.8rem; }
+      .oan-res-on .oan-card2 .d { margin-left:10px; white-space:nowrap; }
+      .oan-res-on .oaf { padding:10px 14px; }
+      .oaf-acao .btn.oaf-mais { height:40px; min-height:40px; margin:0; padding:0 14px; display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; white-space:nowrap; font-size:0.85rem; font-weight:600; color:#105436; }
       .oan-res-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0 8px; }
       .oan-res-h b { font-size:0.95rem; color:#0f172a; }
       .oan-res-s { font-size:0.75rem; color:#64748b; }
@@ -1147,13 +1150,25 @@ function criarOrionAnalise(cfg) {
       const m3 = com3m && [c - 3, c - 2, c - 1].every((i) => (x[kN][i] || 0) - (x[kR][i] || 0) > 0);
       return { nome: x.nome, codigo: x.codigo, n, ref, v: n - ref, m3 };
     };
+    // nome curto da empresa (só no Resumo; o nome completo fica na dica da linha e no Detalhamento):
+    // sem "SPE", "LTDA", "S/A", "EMPREENDIMENTO(S) IMOBILIÁRIO(S)", "INCORPORADORA E CONSTRUTORA", "& PARTICIPAÇÕES"
+    const curto = (n) => {
+      const c = String(n || "")
+        .replace(/\s*&\s*PARTICIPA[CÇ][OÕ]ES\b/gi, "")
+        .replace(/\b(EMPREENDIMENTOS?|EMPREENDEDORA)\s+IMOBILI[AÁ]RI[OA]S?\b/gi, "")
+        .replace(/\bINCORPORADORA\s+E\s+CONSTRUTORA\b/gi, "")
+        .replace(/(^|\s)(SPE|LTDA\.?|S\.?\/?A\.?|EIRELI)(?=\s|$)/gi, " ")
+        .replace(/\s+(EMPREENDIMENTOS?|EMPREENDEDORA)\s*$/i, "")
+        .replace(/[\s-]+$/, "").replace(/\s{2,}/g, " ").trim();
+      return c || String(n || "");
+    };
     const linha = (qual, x) => {
       const s = C.semaforo(x.n, x.ref, d.tipo);
       const pct = x.ref ? `${x.v > 0 ? "+" : "−"}${Math.round(Math.abs(x.v / x.ref) * 100).toLocaleString("pt-BR")}%` : "novo";
       const termo = qual === "empresa" ? null : `${x.codigo} ${x.nome}`;
       const tit = (qual === "empresa" ? "" : x.codigo + " - ") + x.nome;
       const tag = x.m3 && x.v > 0 ? `<span class="oan-res-3m" title="Acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)}">3m</span>` : "";
-      return `<tr class="r" onclick="${NOME}.irDetalhe('${qual}', ${this.esc(JSON.stringify(termo))})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colR} ${fm(x.ref)} (R$ mil) · clique para abrir no Detalhamento`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td><td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${pct}</td></tr>`;
+      return `<tr class="r" onclick="${NOME}.irDetalhe('${qual}', ${this.esc(JSON.stringify(termo))})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colR} ${fm(x.ref)} (R$ mil) · clique para abrir no Detalhamento`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? curto(x.nome) : x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td><td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${pct}</td></tr>`;
     };
     const tabela = (titulo, qual, itens) => {
       const lista = itens.map(conv);
@@ -1294,14 +1309,17 @@ function criarOrionAnalise(cfg) {
     ok(this.ccs).forEach((id) => chip("ccs", id, `Empreendimento: ${id} - ${nomesCc[id] || this.nomeCc(id) || ""}`.trim()));
     const nMais = ok(this.diretorias).length + ok(this.empresas).length + ok(this.grupos).length + ok(this.ccs).length;
     const atualizar = `<button type="button" class="btn btn-primary cc-atualizar oaf-atualizar" title="Ler de novo" ${this.carregando ? "disabled" : ""} onclick="${NOME}.calcular()"><i data-lucide="refresh-cw"></i> ${this.carregando ? "Atualizando…" : "Atualizar"}</button>`;
+    // Resumo (11/12/2026): com a sanfona fechada, "Mais filtros" vira um botão ao lado de Atualizar (tela mais baixa)
+    const maisCompacto = this.aba === "resumo" && !this.maisAberto;
+    const maisBtn = maisCompacto ? `<button type="button" class="btn btn-outline oaf-mais" onclick="${NOME}.alternarMais()" title="Diretoria · Empresa · Grupo · Empreendimento">▸ Mais filtros${nMais ? ` <span class="oaf-badge">${nMais}</span>` : ""}</button>` : "";
     return `<div class="oaf">
       <div class="oaf-topo">
         <div class="oaf-frase">
           <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${per}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${verSel}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select></div>
         </div>
-        <div class="oaf-acao">${atualizar}</div>
+        <div class="oaf-acao">${maisBtn}${atualizar}</div>
       </div>
-      <div class="oaf-sanf">
+      ${maisCompacto ? "" : `<div class="oaf-sanf">
         <button type="button" class="oaf-sanf-cab" onclick="${NOME}.alternarMais()" aria-expanded="${this.maisAberto ? "true" : "false"}"><span class="oaf-seta">${this.maisAberto ? "▾" : "▸"}</span><b>Mais filtros</b><span>Diretoria · Empresa · Grupo · Empreendimento</span>${nMais ? `<span class="oaf-badge">${nMais} ativo${nMais > 1 ? "s" : ""}</span>` : ""}</button>
         ${this.maisAberto ? `<div class="oaf-sanf-corpo">
           <div class="oaf-campo">${dirHtml}</div>
@@ -1309,7 +1327,7 @@ function criarOrionAnalise(cfg) {
           <div class="oaf-campo">${d ? o.grpHtml : fake("Grupo")}</div>
           <div class="oaf-campo">${d ? o.ccHtml : fake("Empreendimento")}</div>
         </div>` : ""}
-      </div>
+      </div>`}
       ${chips.length ? `<div class="oaf-chips"><span class="oaf-chips-t">Filtros ativos:</span>${chips.join("")}<button type="button" class="oaf-limpar" onclick="${NOME}.limparFiltros()">Limpar filtros</button></div>` : ""}
     </div>`;
   },
