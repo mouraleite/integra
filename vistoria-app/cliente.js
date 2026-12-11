@@ -438,12 +438,12 @@
         ${linha('id="g-cessao"', "🔁", "Transferir titularidade", "Passar o lote para outra pessoa")}
         ${linha('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
         ${linha('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail")}
+        ${linha('id="g-informe"', "📑", "Informe de rendimentos", "Para o Imposto de Renda")}
       </div>`;
     if (est.aba === "conta") {
       const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
       return `<div class="geral">
-        ${atalho('id="g-dados"', "👤", "Atualizar meus dados", "E-mail, telefones e endereço", " larga")}
-        ${atalho('id="g-informe"', "📑", "Informe de rendimentos", "Para o Imposto de Renda", " larga")}
+        <div class="card conta-dados larga" id="conta-dados">${est.cadastro ? htmlBlocosDados(est.cadastro) : `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`}</div>
         ${CONF.seguranca.digital && !est.sim ? atalho('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos", " larga") : ""}
       </div>${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
       <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
@@ -496,6 +496,7 @@
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
+    if (document.getElementById("conta-dados")) contaDados();
     const gb = document.getElementById("g-boleto"); if (gb) gb.onclick = () => rapidoBoleto();
     const ge = document.getElementById("g-extrato"); if (ge) ge.onclick = () => rapidoExtrato(ge);
     const gia = document.getElementById("g-ia"); if (gia) gia.onclick = () => painelChat();
@@ -528,6 +529,7 @@
         else if (ac === "boletos") painelBoletos(c);
         else if (ac === "antecipar") painelAntecipar(c);
         else if (ac === "reneg") painelReneg(c);
+        else if (ac === "mapa") painelMapas(c);
       };
     });
   }
@@ -603,6 +605,7 @@
         <button type="button" class="acao" data-ac="extrato" data-t="${esc(c.titulo)}"><span class="ic">📄</span><b>Extrato</b><small>PDF do contrato</small></button>
         <button type="button" class="acao" data-ac="antecipar" data-t="${esc(c.titulo)}" ${c.qtdAVencer ? "" : "disabled"}><span class="ic">⏩</span><b>Antecipar</b><small>Simular parcelas</small></button>
         <button type="button" class="acao" data-ac="reneg" data-t="${esc(c.titulo)}" ${atraso ? "" : "disabled"}><span class="ic">🤝</span><b>Renegociar</b><small>${atraso ? "Simular acordo" : "Sem atraso"}</small></button>
+        <button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" style="grid-column:1/-1"><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>
       </div>
     </div>`;
   }
@@ -625,6 +628,21 @@
     if (!lista.length) return;
     if (lista.length === 1) return baixarExtrato(lista[0], btn);
     escolherLote("Extrato", lista, (c, b) => baixarExtrato(c, b));
+  }
+
+  // 11/12/2026: mapa do empreendimento e da quadra do lote (Configurações › Projeto Urbanístico do Integra).
+  async function painelMapas(c) {
+    if (!c) return;
+    painel("Mapa · " + (c.empreendimento || "seu loteamento"), `<div class="giro"></div><p class="sub" style="text-align:center">Buscando os mapas…</p>`);
+    let m = null, erro = "";
+    try { m = await api("mapas", { titulo: c.titulo }); } catch (e) { erro = e.message || "Não foi possível buscar o mapa agora."; }
+    const corpo = document.getElementById("p-corpo"); if (!corpo) return;
+    if (erro) { corpo.innerHTML = `<div class="erro">${esc(erro)}</div>`; return; }
+    const itens = (m.geral || []).map((g) => ({ ic: "🗺️", nome: g.nome, url: g.url, sub: "O loteamento inteiro" }));
+    if (m.quadra) itens.push({ ic: "🧩", nome: m.quadra.nome, url: m.quadra.url, sub: "A quadra do seu lote" + (m.unidade ? " (" + m.unidade + ")" : "") });
+    corpo.innerHTML = itens.length
+      ? `<p class="sub">Toque para abrir. O mapa abre numa nova aba e você pode ampliar com os dedos.</p><div class="acoes" style="grid-template-columns:1fr">${itens.map((x) => `<a class="acao" href="${esc(x.url)}" target="_blank" rel="noopener"><span class="ic">${x.ic}</span><b>${esc(x.nome)}</b><small>${esc(x.sub)}</small></a>`).join("")}</div>`
+      : `<p class="sub" style="text-align:center">O mapa deste loteamento ainda não está disponível. Se precisar, fale com a gente pelo Atendimento.</p>`;
   }
 
   async function baixarExtrato(c, b) {
@@ -822,6 +840,26 @@
     painel("Meus dados", `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`);
     api("cadastro").then((d) => dadosVer(d)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
   }
+  // 11/12/2026: Minha conta mostra os dados direto (sem "Atualizar meus dados"); tocar num bloco abre a edição.
+  function htmlBlocosDados(d) {
+    const bloco = (id, ic, tit, val) => est.previa
+      ? `<div class="dd-bloco"><div class="dd-cab"><span>${ic}</span><b>${tit}</b></div><div class="dd-val">${val || `<span class="sub">Não informado</span>`}</div></div>`
+      : `<button type="button" class="dd-bloco dd-toque" data-edc="${id}"><div class="dd-cab"><span>${ic}</span><b>${tit}</b><span class="dd-alt">Alterar ›</span></div><div class="dd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</div></button>`;
+    return `<div class="sec-tit" style="margin:0 0 4px">Meus dados</div>
+      ${bloco("email", "✉️", "E-mail", esc(d.email))}
+      ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
+      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}`;
+  }
+  async function contaDados(forcar) {
+    const box = document.getElementById("conta-dados"); if (!box) return;
+    if (!est.cadastro || forcar) {
+      try { est.cadastro = await api("cadastro"); }
+      catch (e) { box.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
+    }
+    const b2 = document.getElementById("conta-dados"); if (!b2) return;
+    b2.innerHTML = htmlBlocosDados(est.cadastro);
+    b2.querySelectorAll("[data-edc]").forEach((b) => { b.onclick = () => { painel("Meus dados", ""); dadosEditar(est.cadastro, b.getAttribute("data-edc")); }; });
+  }
   function dadosVer(d, aviso) {
     // 10/12/2026: o bloco inteiro abre a edição (mais fácil de tocar no celular).
     const bloco = (id, ic, tit, val) => est.previa
@@ -837,13 +875,19 @@
   }
   function resultadoDados(d, o) {
     const aviso = o.gravado ? `<div class="ok">✓ Pronto! Seu cadastro foi atualizado.</div>` : `<div class="ok">✓ Pedido enviado. A equipe confere e atualiza o seu cadastro; a resposta aparece em <b>Meus pedidos</b>.</div>`;
-    if (o.gravado) return api("cadastro").then((n) => dadosVer(n, aviso)).catch(() => dadosVer(d, aviso));
+    if (o.gravado) return api("cadastro").then((n) => { est.cadastro = n; contaDados(); dadosVer(n, aviso); }).catch(() => dadosVer(d, aviso));
     est.pedidos = null;
     dadosVer(d, aviso);
   }
   function dadosEditar(d, bloco) {
     let fones = d.telefones.length ? d.telefones.map((p) => Object.assign({}, p)) : [{ ddd: "", numero: "", tipo: "Celular", principal: true }];
     const a = Object.assign({ cep: "", rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "" }, d.endereco);
+    // 11/12/2026: endereço novo só com a foto do comprovante de endereço (vai para o cadastro no Sienge).
+    let comprov = null;
+    const htmlComprov = () => `<div class="dd-comp"><b>📷 Comprovante de endereço</b><small class="sub">Obrigatório: conta de luz, água, telefone ou internet dos últimos 3 meses, no seu nome.</small>
+        ${comprov ? `<div class="ok" style="margin:6px 0">✓ ${esc(comprov.nome)}</div>` : ""}
+        <div class="dd-2"><label class="btn sec" style="text-align:center">📷 ${comprov ? "Tirar outra" : "Tirar foto"}<input type="file" id="dd-foto" accept="image/*" capture="environment" hidden></label>
+        <label class="btn sec" style="text-align:center">📎 Escolher arquivo<input type="file" id="dd-arq" accept="image/*,application/pdf" hidden></label></div></div>`;
     const campo = (id, rot, val, extra) => `<div class="campo"><label for="${id}">${rot}</label><input id="${id}" value="${esc(val || "")}" ${extra || ""}></div>`;
     // 10/12/2026: um campo só por telefone, com máscara "(14) 99888-7766"; principal e remover com texto claro.
     const mascara = (v) => { const d = so(v).slice(0, 11); if (d.length <= 2) return d ? "(" + d : ""; const n = d.slice(2); return "(" + d.slice(0, 2) + ") " + (n.length > 8 ? n.slice(0, 5) + "-" + n.slice(5) : n.length > 4 ? n.slice(0, 4) + "-" + n.slice(4) : n); };
@@ -858,7 +902,8 @@
       ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="link" id="dd-mais">+ Adicionar telefone</button>` : ""}`
       : `${campo("dd-cep", "CEP", cepFmt(a.cep), 'inputmode="numeric" maxlength="9" placeholder="00000-000"')}<p class="nota" id="dd-cep-st"></p>
         ${campo("dd-rua", "Rua", a.rua)}<div class="dd-2">${campo("dd-numero", "Número", a.numero)}${campo("dd-compl", "Complemento", a.complemento)}</div>
-        ${campo("dd-bairro", "Bairro", a.bairro)}<div class="dd-2">${campo("dd-cidade", "Cidade", a.cidade)}<div class="campo"><label for="dd-uf">UF</label><select id="dd-uf"><option value=""></option>${UFS.map((u) => `<option${a.uf === u ? " selected" : ""}>${u}</option>`).join("")}</select></div></div>`;
+        ${campo("dd-bairro", "Bairro", a.bairro)}<div class="dd-2">${campo("dd-cidade", "Cidade", a.cidade)}<div class="campo"><label for="dd-uf">UF</label><select id="dd-uf"><option value=""></option>${UFS.map((u) => `<option${a.uf === u ? " selected" : ""}>${u}</option>`).join("")}</select></div></div>
+        <div id="dd-comp-box">${htmlComprov()}</div>`;
     const titulos = { email: "Alterar e-mail", telefones: "Alterar telefones", endereco: "Alterar endereço" };
     const render = () => corpoPainel(`<div class="an-passo">${titulos[bloco]}</div>${form()}<div id="dd-erro"></div>
       <div class="acoes an-acoes"><button type="button" class="btn sec" id="dd-voltar">Voltar</button><button type="button" class="btn" id="dd-salvar">${bloco === "email" ? "Enviar código" : "Salvar"}</button></div>`, ligar);
@@ -867,7 +912,7 @@
       if (bloco === "email") return { email: raiz.querySelector("#dd-email").value.trim() };
       if (bloco === "telefones") { lerFones(raiz); return { telefones: fones }; }
       const v = (id) => raiz.querySelector(id).value.trim();
-      return { endereco: { cep: so(v("#dd-cep")), rua: v("#dd-rua"), numero: v("#dd-numero"), complemento: v("#dd-compl"), bairro: v("#dd-bairro"), cidade: v("#dd-cidade"), uf: v("#dd-uf") } };
+      return { comprovante: comprov ? { base64: comprov.base64 } : null, endereco: { cep: so(v("#dd-cep")), rua: v("#dd-rua"), numero: v("#dd-numero"), complemento: v("#dd-compl"), bairro: v("#dd-bairro"), cidade: v("#dd-cidade"), uf: v("#dd-uf") } };
     };
     const mostraErro = (raiz, m) => { raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(m)}</div>`; };
     function ligar(raiz) {
@@ -880,6 +925,15 @@
         const mais = raiz.querySelector("#dd-mais"); if (mais) mais.onclick = () => { lerFones(raiz); fones.push({ ddd: "", numero: "", tipo: "Celular", principal: false }); render(); };
       }
       if (bloco === "endereco") {
+        const ligarComp = () => raiz.querySelectorAll("#dd-foto, #dd-arq").forEach((inp) => { inp.onchange = async () => {
+          const f = inp.files && inp.files[0]; if (!f) return;
+          const box = raiz.querySelector("#dd-comp-box");
+          box.innerHTML = `<div class="dd-comp"><div class="giro"></div><p class="sub" style="text-align:center">Preparando a foto…</p></div>`;
+          try { comprov = { base64: await reduzirArquivo(f), nome: f.type === "application/pdf" ? f.name : "Foto do comprovante pronta" }; raiz.querySelector("#dd-erro").innerHTML = ""; }
+          catch (e) { comprov = null; mostraErro(raiz, e.message); }
+          box.innerHTML = htmlComprov(); ligarComp();
+        }; });
+        ligarComp();
         const cep = raiz.querySelector("#dd-cep"), st = raiz.querySelector("#dd-cep-st");
         cep.oninput = async () => {
           cep.value = cepFmt(cep.value);
@@ -899,8 +953,10 @@
       raiz.querySelector("#dd-salvar").onclick = async (ev) => {
         const b = ev.currentTarget, rot = b.textContent; b.disabled = true; b.textContent = "Enviando…";
         const dd = dados(raiz);
+        if (bloco === "endereco" && !dd.comprovante) { b.disabled = false; b.textContent = rot; return mostraErro(raiz, "Tire uma foto do comprovante de endereço para continuar."); }
+        const comp = dd.comprovante; delete dd.comprovante;
         try {
-          const o = await api("cadastro-salvar", { bloco, dados: dd });
+          const o = await api("cadastro-salvar", Object.assign({ bloco, dados: dd }, comp ? { comprovante: comp } : {}));
           if (o.confirmar) return confirmarEmail(d, dd, o);
           resultadoDados(d, o);
         } catch (e) { b.disabled = false; b.textContent = rot; mostraErro(raiz, e.message); }

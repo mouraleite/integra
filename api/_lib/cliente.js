@@ -731,6 +731,51 @@ async function extrato(s, corpo) {
   throw Object.assign(new Error("O extrato deste contrato não está disponível agora." + (ultimo && ultimo.motivo ? " (" + ultimo.motivo + ")" : "")), { http: 422 });
 }
 
+// 11/12/2026: mapas do empreendimento (Configurações › Projeto Urbanístico, js/nucleo/mapa-empreendimentos.js):
+// mapas/<id>/geral.* e mapas/<id>/quadra-<Q>.* no bucket "arquivos" (legado: mapas/<id>.pdf). O cliente vê o mapa
+// geral e o da quadra do lote dele, por link assinado de 1 hora.
+const normQ = (q) => String(q || "").toUpperCase().replace(/^([A-Z]*)0+(\d)/, "$1$2");
+function quadraDoLote(unidade) {
+  const u = String(unidade || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim().replace(/^\d{4,5}\s*-\s*/, "");
+  const m = u.match(/^([A-Z]{1,2}\d{0,3}|\d{1,3})\s*[-\s/]\s*\d/) || u.match(/^QUADRA\s*([A-Z0-9]{1,4})/);
+  return m ? normQ(m[1]) : "";
+}
+async function mapas(s, corpo) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  const titulo = so(corpo.titulo);
+  const db = supabaseAdmin();
+  let empId = "", unidade = "", empreendimento = "";
+  try {
+    const r = await db.from("estoque_comercial").select("enterprise_id, enterprise_name, name").eq("receivable_bill_id", Number(titulo)).limit(1);
+    const x = r && r.data && r.data[0];
+    if (x) { empId = String(x.enterprise_id || ""); unidade = String(x.name || ""); empreendimento = String(x.enterprise_name || "").trim(); }
+  } catch (e) { /* segue pelo Sienge */ }
+  if (!empId) {
+    try {
+      const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(b.customerId) + "&limit=100");
+      const v = ((j && j.results) || []).find((x) => String(x.receivableBillId || "") === titulo);
+      if (v) { empId = String(v.enterpriseId || ""); unidade = ((v.salesContractUnits || [])[0] || {}).name || ""; empreendimento = String(v.enterpriseName || "").trim(); }
+    } catch (e) { /* sem contrato de venda */ }
+  }
+  const out = { empreendimento, unidade, quadraLote: quadraDoLote(unidade), geral: [], quadra: null };
+  if (!/^\d+$/.test(empId)) return out;
+  const st = db.storage.from("arquivos");
+  const assinar = async (caminho) => { const u = await st.createSignedUrl(caminho, 3600); return u && u.data && u.data.signedUrl ? u.data.signedUrl : ""; };
+  const lista = await st.list("mapas/" + empId, { limit: 1000 });
+  const itens = ((lista && lista.data) || []).filter((o) => o && o.id);
+  const gerais = itens.filter((o) => /^geral/i.test(o.name)).sort((a, c) => a.name.localeCompare(c.name, "pt-BR", { numeric: true }));
+  for (const g of gerais) { const url = await assinar("mapas/" + empId + "/" + g.name); if (url) out.geral.push({ nome: "Mapa do empreendimento" + (gerais.length > 1 ? " " + (out.geral.length + 1) : ""), url }); }
+  if (!out.geral.length) {
+    const leg = await st.list("mapas", { limit: 10, search: empId + ".pdf" });
+    if (((leg && leg.data) || []).some((o) => o && o.name === empId + ".pdf")) { const url = await assinar("mapas/" + empId + ".pdf"); if (url) out.geral.push({ nome: "Mapa do empreendimento", url }); }
+  }
+  if (out.quadraLote) {
+    const q = itens.find((o) => { const m = o.name.match(/^quadra-([^.]+)\./i); return m && normQ(m[1]) === out.quadraLote; });
+    if (q) { const url = await assinar("mapas/" + empId + "/" + q.name); if (url) out.quadra = { nome: "Mapa da quadra " + out.quadraLote, url }; }
+  }
+  return out;
+}
+
 const DIAS_BOLETO = 28;
 const ESPERA_BOLETO_MS = Number(process.env.CLIENTE_ESPERA_BOLETO_MS) || 2500;
 function maisDias(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -1143,12 +1188,58 @@ function corpoSienge(bloco, v) {
   const a = v.endereco;
   return { type: "Residencial", streetName: a.rua, number: a.numero, complement: a.complemento, neighborhood: a.bairro, city: a.cidade, state: a.uf, zipCode: a.cep };
 }
+// 11/12/2026: comprovante de endereço que o cliente fotografa ao trocar o endereço. Vai para os anexos do cadastro do
+// cliente no Sienge (customers/{id}/attachments), no padrão do Assistente de Anexos (js/cobranca/anexos.js):
+// arquivo "[id] - COMPROVANTE DE RESIDÊNCIA dd.mm.aaaa.jpg", descrição "aaaa.mm.dd - COMPROVANTE DE RESIDÊNCIA" +
+// o complemento "ENVIADO PELO CLIENTE NO APP". Se o Sienge recusar, fica no Storage (cliente-comprovantes/) e o
+// link vai no pedido para a equipe.
+function lerComprovante(c) {
+  const buf = Buffer.from(String((c && c.base64) || "").replace(/^data:[^,]*,/, ""), "base64");
+  if (buf.length < 200) throw Object.assign(new Error("Tire uma foto do comprovante de endereço para continuar."), { http: 400 });
+  if (buf.length > 3.5 * 1024 * 1024) throw Object.assign(new Error("Arquivo grande demais (máximo 3,5 MB). Tire uma foto do comprovante."), { http: 413 });
+  const t = tipoArquivo(buf);
+  if (!t) throw Object.assign(new Error("Envie uma foto (JPG ou PNG) ou um PDF do comprovante."), { http: 415 });
+  return { buf, ext: t[0], mime: t[1] };
+}
+async function anexarComprovante(customerId, arq) {
+  const hoje = todayIsoSP();
+  const [a, m, d] = hoje.split("-");
+  const tag = "COMPROVANTE DE RESIDÊNCIA";
+  const nome = ("[" + customerId + "] - " + tag + " " + d + "." + m + "." + a + "." + arq.ext).replace(/[\\/:*?"<>|\r\n]+/g, "-");
+  const descricao = a + "." + m + "." + d + " - " + tag + " - ENVIADO PELO CLIENTE NO APP";
+  const boundary = "----ClienteApp" + Date.now().toString(16);
+  const corpo = Buffer.concat([
+    Buffer.from("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + nome + "\"\r\nContent-Type: " + arq.mime + "\r\n\r\n", "utf8"),
+    arq.buf, Buffer.from("\r\n--" + boundary + "--\r\n", "latin1")
+  ]);
+  const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(SIENGE + "/customers/" + encodeURIComponent(customerId) + "/attachments?description=" + encodeURIComponent(descricao),
+      { method: "POST", headers: { Authorization: auth, Accept: "application/json", "Content-Type": "multipart/form-data; boundary=" + boundary }, body: corpo, signal: ctl.signal });
+    if (!r.ok) throw new Error("Sienge " + r.status + ": " + String(await r.text()).slice(0, 160));
+    return { ok: true, nome };
+  } catch (e) {
+    const caminho = "cliente-comprovantes/" + so(customerId) + "/" + hoje + "-" + Date.now().toString(36) + "." + arq.ext;
+    let guardado = "";
+    try { const up = await supabaseAdmin().storage.from("arquivos").upload(caminho, arq.buf, { contentType: arq.mime, upsert: true }); if (!up.error) guardado = caminho; } catch (e2) { /* sem cópia */ }
+    console.warn("[cliente] comprovante no Sienge: " + (e.message || e));
+    return { ok: false, motivo: String(e.message || e).slice(0, 200), guardado, nome };
+  } finally { clearTimeout(t); }
+}
+
 async function salvarCadastro(s, corpo, ip) {
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const bloco = String(corpo.bloco || "");
   const novo = validarCadastro(bloco, corpo.dados || {});
   if (await contarLog(s.cpf, "cadastro", 864e5) >= 5) throw Object.assign(new Error("Você já fez 5 alterações hoje. Tente de novo amanhã."), { http: 429 });
   const id = s.customer_ids[0];
+  // 11/12/2026: endereço novo só com a foto do comprovante (vai para o cadastro do cliente no Sienge).
+  let anexo = null;
+  if (bloco === "endereco") anexo = await anexarComprovante(id, lerComprovante(corpo.comprovante));
+  const txtAnexo = anexo ? (anexo.ok ? "\nComprovante de endereço anexado no cadastro do cliente no Sienge (" + anexo.nome + ")."
+    : "\nComprovante de endereço: o Sienge não aceitou o anexo (" + anexo.motivo + ")." + (anexo.guardado ? " Arquivo guardado no Integra: /arquivo?p=" + encodeURIComponent(anexo.guardado) : "")) : "";
   if (bloco === "email") {
     const codigoMin = (await cfg()).seguranca.codigoMin;
     const exp = Date.now() + minMs(codigoMin);
@@ -1175,14 +1266,16 @@ async function salvarCadastro(s, corpo, ip) {
       const [metodo, caminho] = CADASTRO_SIENGE[bloco](id);
       await siengeEscrever(metodo, caminho, corpoSienge(bloco, novo));
       if (bloco === "email") supabaseAdmin().from("sienge_customers").update({ email: novo.email, atualizado_em: new Date().toISOString() }).eq("id", String(id)).then(() => {}, () => {});
-      await registrar(s.cpf, "cadastro", null, { bloco, gravado: true }, ip, s);
-      return { ok: true, gravado: true };
+      await registrar(s.cpf, "cadastro", null, { bloco, gravado: true, anexo: anexo ? anexo.ok : undefined }, ip, s);
+      if (anexo && !anexo.ok) await atendimento(s, { assunto: "Atualização de cadastro", mensagem: "Endereço atualizado pelo cliente na Área do cliente." + txtAnexo }, ip).catch(() => {});
+      return { ok: true, gravado: true, anexo: anexo ? anexo.ok : undefined };
     } catch (e) { motivo = String(e.message || e).slice(0, 200); console.warn("[cliente] cadastro no Sienge: " + motivo); }
   }
   const nomes = { email: "E-mail", telefones: "Telefones", endereco: "Endereço" };
   const msg = "Pedido de atualização de cadastro (" + nomes[bloco] + "), feito pelo cliente na Área do cliente.\n"
     + "Antes: " + textoCadastro(bloco, antes) + "\nDepois: " + textoCadastro(bloco, novo)
     + (bloco === "email" ? "\nO cliente confirmou o e-mail novo com o código enviado a ele." : "")
+    + txtAnexo
     + (motivo ? "\n(O Sienge não aceitou a gravação automática: " + motivo + ")" : "");
   await atendimento(s, { assunto: "Atualização de cadastro", mensagem: msg }, ip);
   await registrar(s.cpf, "cadastro", null, { bloco, gravado: false }, ip, s);
@@ -1701,6 +1794,7 @@ module.exports = async function handler(req, res) {
     if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), { documento: so(s.cpf) }, s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
     if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "boleto") return responder(res, 200, await boleto(s, corpo, ip));
+    if (acao === "mapas") { const o = await mapas(s, corpo); await registrar(s.cpf, "mapa", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));
     if (acao === "antecipacao") return responder(res, 200, await simularAntecipacao(s, corpo));
     if (acao === "quitacao") return responder(res, 200, await quitacao(s, corpo));

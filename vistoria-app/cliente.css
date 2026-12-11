@@ -398,3 +398,7 @@ main.com-nav { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .lgpd-ok { display: flex; gap: 8px; align-items: flex-start; font-size: .84rem; font-weight: 600; color: #0f172a; cursor: pointer; }
 .lgpd-ok input { width: 20px; height: 20px; flex: 0 0 auto; margin-top: 1px; accent-color: #166534; }
 .lgpd-ok span { display: block; line-height: 1.35; margin: 0; }
+a.acao { text-decoration: none; }
+.dd-comp { border: 1px dashed #9cc7ad; background: #f6fbf8; border-radius: 12px; padding: 10px 12px; margin: 12px 0 4px; display: flex; flex-direction: column; gap: 6px; }
+.dd-comp label.btn { cursor: pointer; }
+.conta-dados .dd-bloco { width: 100%; text-align: left; }

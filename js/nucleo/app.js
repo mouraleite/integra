@@ -54288,18 +54288,17 @@ window.renderVizinhosTab = async function() {
     
     let html = "";
     let btnProjetoHtml = "";
+    // 11/12/2026: mapas do empreendimento no Supabase (js/nucleo/mapa-empreendimentos.js): o geral e só a quadra do lote.
     try {
-      const mapCheckRes = await fetch(`/api/map-check/${enterpriseId}`);
-      if (mapCheckRes.ok) {
-        const mapCheckData = await mapCheckRes.json();
-        if (mapCheckData.exists && mapCheckData.url) {
-          const urlWithCache = mapCheckData.url + "?t=" + new Date().getTime();
-          btnProjetoHtml = `
-            <button class="btn btn-outline" style="color: #fff; background: var(--color-primary); border-color: var(--color-primary-dark); font-weight: bold; margin-left: auto; white-space: nowrap; flex-shrink: 0;" onclick="window.showProjectMap('${urlWithCache}')">
-              <i data-lucide="map" style="width: 16px;"></i> Visualizar Projeto Urbanístico
-            </button>
-          `;
-        }
+      if (window.MapasEmp && enterpriseId) {
+        const mp = await window.MapasEmp.mapasDoEmpreendimento(enterpriseId);
+        const quadra = window.MapasEmp.quadraDoLote(unitName) || window.MapasEmp.normQ(String(unitState.block || "").trim());
+        const qd = quadra ? mp.quadras[quadra] : null;
+        window._vizMapas = { geral: mp.geral.map((g) => g.url), quadra: qd ? qd.url : "" };
+        const bt = (rot, js) => `<button class="btn btn-outline" style="color:#fff;background:var(--color-primary);border-color:var(--color-primary-dark);font-weight:bold;white-space:nowrap;flex-shrink:0;" onclick="${js}"><i data-lucide="map" style="width:16px;"></i> ${rot}</button>`;
+        btnProjetoHtml = mp.geral.map((g, i) => bt("Mapa do empreendimento" + (mp.geral.length > 1 ? " " + (i + 1) : ""), `window.showProjectMap(window._vizMapas.geral[${i}])`)).join("") +
+          (qd ? bt("Mapa da quadra " + quadra, "window.showProjectMap(window._vizMapas.quadra)") : "");
+        if (btnProjetoHtml) btnProjetoHtml = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;justify-content:flex-end">${btnProjetoHtml}</div>`;
       }
     } catch(e) {}
     
@@ -54315,7 +54314,7 @@ window.renderVizinhosTab = async function() {
             <span style="font-size: 0.85rem; color: #333; white-space: pre-wrap;">${currentUnitNote}</span>
         `;
       } else {
-        html += `<strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;">Projeto Urbanístico Disponível</strong>`;
+        html += `<strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;">Mapas do empreendimento</strong>`;
       }
       
       html += `
@@ -54328,52 +54327,34 @@ window.renderVizinhosTab = async function() {
     html += `<div style="margin-bottom: 10px; font-size: 0.85rem; color: #64748b;">
       Raio de ${VIZINHOS_RAIO_M} m a partir do ponto KMZ de <strong>${realName}</strong> · ${neighborNumbers.length} lote(s)
     </div>`;
-    html += `<div style="border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-      <table class="crm-table" style="width: 100%; margin: 0; border: none;">
-      <thead>
-        <tr style="background-color: var(--color-primary); color: white;">
-          <th style="padding: 12px 15px; font-weight: 600;">Lote</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Distância</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Status</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Proprietário</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Telefone</th>
-          <th style="padding: 12px 15px; font-weight: 600;">E-mail</th>
-          <th style="padding: 12px 15px; font-weight: 600;">Contrato</th>
-          <th style="padding: 12px 15px; font-weight: 600; text-align: center;">Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-    `;
-    
+    // 11/12/2026: tabela no padrão do Integra (cc-table, como Centro de custo).
+    const escV = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const seloV = (st) => {
+      const cor = st === "Vendido" ? ["#e7f6ee", "#166534"] : st === "Disponível" ? ["#e0f2fe", "#075985"] : ["#f1f5f9", "#475569"];
+      return `<span style="display:inline-block;background:${cor[0]};color:${cor[1]};padding:1px 8px;border-radius:999px;font-weight:600">${escV(st)}</span>`;
+    };
+    html += `<div class="cc-scroll" style="max-height:none">
+      <table class="cc-table">
+      <colgroup><col style="width:110px"><col style="width:74px"><col style="width:96px"><col><col style="width:120px"><col style="width:22%"><col style="width:80px"><col style="width:56px"></colgroup>
+      <thead><tr><th>Lote</th><th class="is-right">Distância</th><th class="is-center">Status</th><th>Proprietário</th><th>Telefone</th><th>E-mail</th><th class="is-center">Contrato</th><th class="is-center">Ações</th></tr></thead>
+      <tbody>`;
     for (const v of vizinhosData) {
-      let badgeColor = v.status === "Vendido" ? "#e8f5e9" : (v.status === "Disponível" ? "#e3f2fd" : "#f5f5f5");
-      let textColor = v.status === "Vendido" ? "#2e7d32" : (v.status === "Disponível" ? "#1565c0" : "#666");
-      let rowBg = v.isSameCustomer ? "background-color: #fdfaf0;" : "";
-      
-      let ownerHtml = v.customerName;
-      if (v.isSameCustomer) {
-          ownerHtml += ` <span style="background: #fff3cd; color: #856404; padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; border: 1px solid #ffeeba; margin-left: 5px;">Mesmo Cliente</span>`;
-      }
-      
-      let contractHtml = v.contractNumber !== "-" ? v.contractNumber : "-";
-      let actionBtn = "";
-      if (v.customerId && v.saleId) {
-        actionBtn = `<button class="btn btn-outline btn-sm" style="padding: 4px 10px; font-size: 0.75rem; border-color: var(--color-primary); color: var(--color-primary);" onclick="window.viewCustomerCard(${v.customerId}, ${v.saleId})"><i data-lucide="external-link" style="width: 14px; margin-right: 4px;"></i> Ver Contrato</button>`;
-      }
-      
-      const distLabel = (v.dist != null && Number.isFinite(v.dist)) ? (Math.round(v.dist) + " m") : "-";
-      html += `<tr style="${rowBg}">
-        <td style="font-weight: 600; padding: 12px 15px; border-bottom: 1px solid #eee;">${v.lotNumber}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #475569; white-space: nowrap;">${distLabel}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee;"><span style="background: ${badgeColor}; color: ${textColor}; padding: 4px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 500;">${v.status}</span></td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #333;">${ownerHtml}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #555;">${v.customerPhone}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #555;">${v.customerEmail}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; color: #555; font-weight: 500;">${contractHtml}</td>
-        <td style="padding: 12px 15px; border-bottom: 1px solid #eee; text-align: center;">${actionBtn}</td>
+      const distLabel = (v.dist != null && Number.isFinite(v.dist)) ? (Math.round(v.dist) + " m") : "—";
+      const dono = escV(v.customerName && v.customerName !== "-" ? v.customerName : "—") + (v.isSameCustomer ? ` <span style="background:#fff3cd;color:#854d0e;padding:0 6px;border-radius:999px;font-weight:700;font-size:.66rem;margin-left:4px">Mesmo cliente</span>` : "");
+      const acao = v.customerId && v.saleId
+        ? `<button type="button" class="tvig-ico" title="Ver contrato" onclick="window.viewCustomerCard(${Number(v.customerId)}, ${Number(v.saleId)})"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>` : "";
+      html += `<tr${v.isSameCustomer ? ' style="background:#fdfaf0"' : ""}>
+        <td><strong>${escV(v.lotNumber)}</strong></td>
+        <td class="is-right">${distLabel}</td>
+        <td class="is-center">${seloV(v.status)}</td>
+        <td class="cc-nome" title="${escV(v.customerName)}">${dono}</td>
+        <td>${escV(v.customerPhone && v.customerPhone !== "-" ? v.customerPhone : "—")}</td>
+        <td title="${escV(v.customerEmail)}">${escV(v.customerEmail && v.customerEmail !== "-" ? v.customerEmail : "—")}</td>
+        <td class="is-center">${escV(v.contractNumber && v.contractNumber !== "-" ? v.contractNumber : "—")}</td>
+        <td class="is-center">${acao}</td>
       </tr>`;
     }
-    
+    if (!vizinhosData.length) html += `<tr><td colspan="8" class="is-center">Nenhum lote vizinho no raio de ${VIZINHOS_RAIO_M} m.</td></tr>`;
     html += `</tbody></table></div>`;
     
     contentEl.innerHTML = html;
