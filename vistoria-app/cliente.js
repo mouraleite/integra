@@ -478,7 +478,7 @@
     document.getElementById("p-fechar").onclick = fecharPeloUsuario;
     if (ligar) ligar(document.getElementById("p-corpo"));
   }
-  function fecharPainel() { const p = document.getElementById("painel"); if (p) p.remove(); }
+  function fecharPainel() { pararFala(); const p = document.getElementById("painel"); if (p) p.remove(); }
   // 10/12/2026: painel aberto por um botão do assistente (antecipar, boletos, canais...): ao fechar, volta para o
   // chat e o assistente pergunta se o cliente conseguiu e se precisa de mais alguma coisa.
   function fecharPeloUsuario() {
@@ -756,6 +756,52 @@
   }
   function painelCanais() { painel("Canais de atendimento", CANAIS, escritorio); }
 
+  /* ---------------- voz no assistente (11/12/2026) ----------------
+     O cliente toca no microfone e fala; o reconhecimento de voz do próprio celular (pt-BR) vira texto, que vai ao
+     assistente com voz: true (o servidor avisa a IA que pode haver erro de transcrição e pede resposta boa de ouvir).
+     A resposta é lida em voz alta pela síntese de voz do aparelho; toda resposta tem o botão "Ouvir". Sem custo e sem
+     chave: tudo roda no celular. Onde o navegador não tem reconhecimento de voz, o microfone não aparece. */
+  const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const temFala = () => typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance !== "undefined";
+  let falandoIdx = null, aoMudarFala = null;
+  function vozPortugues() {
+    if (!temFala()) return null;
+    const vs = speechSynthesis.getVoices().filter((v) => /^pt(-|_)?BR/i.test(v.lang) || /portugu[eê]s.*brasil/i.test(v.name));
+    const todas = vs.length ? vs : speechSynthesis.getVoices().filter((v) => /^pt/i.test(v.lang));
+    return todas.find((v) => /natural|neural|premium|enhanced|luciana|francisca|google/i.test(v.name)) || todas[0] || null;
+  }
+  if (temFala()) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {} }
+  // Texto para ouvir: sem emojis, negrito, links e símbolos que a voz lê errado.
+  function textoParaFala(t) {
+    return String(t || "")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
+      .replace(/(\d)ª/g, "$1ª ").replace(/\bnº\s*/gi, "número ")
+      .replace(/[•·]/g, ", ").replace(/\s*\n+\s*/g, ". ").replace(/\.\s*\./g, ".").replace(/\s{2,}/g, " ").trim();
+  }
+  function pararFala() {
+    if (temFala()) { try { speechSynthesis.cancel(); } catch (e) {} }
+    if (falandoIdx !== null) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); }
+  }
+  // Fala em frases curtas (o Chrome corta falas longas no meio).
+  function falar(texto, idx) {
+    if (!temFala()) return;
+    pararFala();
+    const frases = (textoParaFala(texto).match(/[^.!?]+[.!?]*/g) || []).map((x) => x.trim()).filter(Boolean);
+    if (!frases.length) return;
+    const voz = vozPortugues();
+    falandoIdx = idx; if (aoMudarFala) aoMudarFala();
+    frases.forEach((f, k) => {
+      const u = new SpeechSynthesisUtterance(f);
+      u.lang = "pt-BR"; if (voz) u.voice = voz; u.rate = 1.05;
+      if (k === frases.length - 1) u.onend = u.onerror = () => { if (falandoIdx === idx) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); } };
+      speechSynthesis.speak(u);
+    });
+  }
+  // No iPhone a fala só sai depois de um toque: o toque no microfone "destrava" a síntese.
+  function destravarFala() { if (!temFala()) return; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+
   /* ---------------- assistente (10/12/2026) ----------------
      Conversa com o assistente de IA da Moura Leite (servidor: acao "chat"). Ele só lê os dados do cliente; o que muda
      algo (gerar boleto de vencidas, antecipar, abrir atendimento) aparece como botão e quem confirma é o cliente. */
@@ -841,14 +887,15 @@
   function painelChat() {
     const C = lerChat();
     let ocupado = false;
+    const btOuvir = (m, i) => temFala() && !m.erro && m.texto ? `<button type="button" class="ch-ouvir${falandoIdx === i ? " on" : ""}" data-chouvir="${i}">${falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"}</button>` : "";
     const htmlMsgs = () => C.msgs.length ? C.msgs.map((m, i) => m.papel === "user"
-      ? `<div class="ch-msg eu">${esc(m.texto)}</div>`
-      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${htmlAval(m, i)}</div>`).join("")
+      ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
+      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}${htmlAval(m, i)}</div>`).join("")
       : `<div class="ch-msg ia">Olá, ${esc(primeiro(est.nome) || "tudo bem")}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?</div>`;
     painel("Assistente Moura Leite", `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
-      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="Escreva a sua dúvida"></textarea><button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
+      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="${Reconhecimento ? "Escreva ou fale 🎤" : "Escreva a sua dúvida"}"></textarea>${Reconhecimento ? `<button type="button" class="btn sec ch-mic" id="ch-mic" aria-label="Falar">🎤</button>` : ""}<button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
       <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
       document.getElementById("painel").classList.add("chat");
       const lista = raiz.querySelector("#ch-lista"), txt = raiz.querySelector("#ch-txt");
@@ -861,10 +908,13 @@
         ocupado = true; est.voltarChat = null;
         lista.innerHTML += `<div class="ch-msg ia">Atendimento finalizado. Obrigado por falar com a Moura Leite${primeiro(est.nome) ? ", " + esc(primeiro(est.nome)) : ""}! Se precisar, é só tocar no balão de novo. 💚</div>`;
         fim.hidden = true; raiz.querySelector("#ch-form").hidden = true; rolar();
-        C.msgs = []; C.modo = null; guardarChat(C);
+        C.msgs = []; C.modo = null; guardarChat(C); pararFala();
         setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, 2500);
       };
-      const redesenhar = (digitando) => { if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
+      let digitandoAgora = false;
+      const redesenhar = (digitando) => { digitandoAgora = !!digitando; if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
+      // Botão Ouvir/Parar acompanha a fala sem rolar a conversa.
+      aoMudarFala = () => { if (!lista.isConnected) return; lista.querySelectorAll("[data-chouvir]").forEach((b) => { const i = Number(b.getAttribute("data-chouvir")); b.classList.toggle("on", falandoIdx === i); b.textContent = falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"; }); };
       const enviarAval = async (i, nota, comentario) => {
         const m = C.msgs[i]; if (!m || !m.ref) return;
         const ant = C.msgs.slice(0, i).reverse().find((x) => x.papel === "user");
@@ -886,7 +936,8 @@
           enviarAval(i, m.aval.nota, ta ? ta.value.trim() : "");
         }; });
       };
-      const ligarAcoes = () => { ligarAval(); ligarSenhaBoleto(lista); lista.querySelectorAll("[data-chac]").forEach((b) => {
+      const ligarAcoes = () => { ligarAval(); ligarSenhaBoleto(lista);
+        lista.querySelectorAll("[data-chouvir]").forEach((b) => { b.onclick = () => { const i = Number(b.getAttribute("data-chouvir")); if (falandoIdx === i) return pararFala(); const m = C.msgs[i]; if (m) falar(m.texto, i); }; }); lista.querySelectorAll("[data-chac]").forEach((b) => {
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
@@ -929,8 +980,10 @@
           }
         };
       }); };
-      const enviar = async (t) => {
+      const enviar = async (t, opc) => {
+        const porVoz = !!(opc && opc.voz);
         t = String(t || "").trim(); if (!t || ocupado) return;
+        pararFala();
         ocupado = true; raiz.querySelector("#ch-sug").innerHTML = ""; txt.value = ""; txt.style.height = "";
         if (t === SUG_RENEG) {
           const atr = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && (c.vencidas || []).length);
@@ -956,15 +1009,53 @@
         if (t === SUG_REAJ) t = "Tenho uma dúvida sobre o reajuste da minha parcela. Como funciona?";
         if (t === SUG_FIN) { msgsSonho(C); guardarChat(C); ocupado = false; redesenhar(); return; }
         const hist = C.msgs.filter((m) => !m.erro).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
-        C.msgs.push({ papel: "user", texto: t }); redesenhar(true);
+        C.msgs.push(Object.assign({ papel: "user", texto: t }, porVoz ? { voz: true } : {})); redesenhar(true);
         try {
-          const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}));
+          const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}, porVoz ? { voz: true } : {}));
           C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
         } catch (e) { C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] }); }
-        guardarChat(C); ocupado = false; redesenhar(); txt.focus();
+        guardarChat(C); ocupado = false; redesenhar();
+        // Perguntou falando: a resposta sai em voz alta.
+        const ult = C.msgs.length - 1;
+        if (porVoz && C.msgs[ult] && !C.msgs[ult].erro) falar(C.msgs[ult].texto, ult);
+        if (!porVoz) txt.focus();
       };
       raiz.querySelector("#ch-form").onsubmit = (e) => { e.preventDefault(); enviar(txt.value); };
+      // Microfone: toca para falar, toca de novo para parar. O texto aparece enquanto fala e vai sozinho no fim.
+      const mic = raiz.querySelector("#ch-mic");
+      if (mic && Reconhecimento) {
+        let rec = null, final = "", parcial = "";
+        const fimMic = () => { rec = null; mic.classList.remove("on"); mic.textContent = "🎤"; txt.placeholder = "Escreva ou fale 🎤"; };
+        mic.onclick = () => {
+          if (rec) { try { rec.stop(); } catch (e) {} return; }
+          if (ocupado) return;
+          pararFala(); destravarFala();
+          final = ""; parcial = ""; txt.value = "";
+          rec = new Reconhecimento();
+          rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+          rec.onresult = (ev) => {
+            parcial = "";
+            for (let k = ev.resultIndex; k < ev.results.length; k++) {
+              const r = ev.results[k];
+              if (r.isFinal) final += r[0].transcript + " "; else parcial += r[0].transcript;
+            }
+            txt.value = (final + parcial).trim(); txt.oninput();
+          };
+          rec.onerror = (ev) => {
+            const e = ev && ev.error;
+            if (e === "not-allowed" || e === "service-not-allowed") alert("Para falar com o assistente, permita o uso do microfone para este app nas configurações do celular.");
+            else if (e === "network") alert("O reconhecimento de voz precisa de internet. Tente de novo ou escreva a sua dúvida.");
+          };
+          rec.onend = () => {
+            const dito = (final || parcial || txt.value).trim();
+            fimMic();
+            if (dito) enviar(dito, { voz: true });
+          };
+          try { rec.start(); mic.classList.add("on"); mic.textContent = "⏹"; txt.placeholder = "Ouvindo… fale a sua dúvida"; }
+          catch (e) { fimMic(); alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); }
+        };
+      }
       txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
       txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
       const ligarSug = () => raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });

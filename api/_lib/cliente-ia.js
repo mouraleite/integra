@@ -74,6 +74,12 @@ Como conduzir:
 - Nunca prometa aprovação, taxa, valor de crédito, prazo ou banco. Não dê orientação jurídica. Se perguntarem algo técnico sobre o financiamento, diga que o nosso time explica tudo e continue colhendo os dados.
 - Neste modo, não precisa terminar com "Posso ajudar em mais alguma coisa?": termine com a próxima pergunta.`;
 const s200 = { type: "string", description: "O que o cliente respondeu, em poucas palavras; vazio se não informou" };
+/* 11/12/2026: mensagem por voz no app do cliente. O celular transcreve o áudio (reconhecimento de voz do navegador,
+   pt-BR) e o app lê a resposta em voz alta (síntese de voz do aparelho). A API do Claude só recebe texto: este bloco
+   avisa que o texto veio de áudio (pode ter erros de reconhecimento) e pede uma resposta boa de ouvir. */
+const ROTEIRO_VOZ = `A mensagem do cliente chegou por ÁUDIO, transcrita automaticamente pelo celular. A transcrição pode ter palavras trocadas ou parecidas no som, faltar pontuação e trazer números por extenso. Entenda pela intenção, pelo que já foi conversado e pelos contratos do cliente (ex.: "segunda via" = 2ª via do boleto; "lote doze" = lote 12; "quitar"/"quitação"). Se mesmo assim não der para entender com segurança, diga em uma frase o que você entendeu e pergunte se é isso. Não comente que a mensagem veio de áudio nem corrija o jeito de falar do cliente.
+A sua resposta será LIDA EM VOZ ALTA para o cliente: escreva como se estivesse falando, em frases curtas e naturais, no máximo 4 frases. Não use listas, tópicos, negrito, emojis nem links. Valores em reais e datas podem ir normalmente (R$ 1.234,56; 15/01/2027). Quando houver um botão (boleto, extrato, propostas, atendimento), diga "toque no botão abaixo da mensagem".`;
+
 const FERRAMENTA_FIN = { name: "encaminhar_financiamento", description: "Prepara o botão \"Falar com nosso time\" com o resumo da conversa de financiamento da casa própria. Se o cliente tiver parcela vencida, mostra os botões de renegociação em vez disso.", strict: true,
   input_schema: { type: "object", additionalProperties: false, required: ["titulo", "simulacao", "projeto_prefeitura", "renda", "fgts", "composicao_renda", "casa", "inicio", "contato", "observacoes"], properties: {
     titulo: { type: "string", description: "Número do título do lote onde vai construir (vazio se não souber)" },
@@ -283,13 +289,14 @@ function criar(ctx) {
     const api = cliente();
     const ori = await orientacoes();
     const fin = corpo.modo === "financiamento";
+    const voz = corpo.voz === true;
     let resposta = "", recusou = false;
     for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
       const r = await api.beta.messages.create({
         model: MODELO, max_tokens: 4000,
         betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         output_config: { effort: "low" },
-        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : []),
+        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : []),
         tools: fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : FERRAMENTAS,
         messages
       });
@@ -310,7 +317,7 @@ function criar(ctx) {
     }
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
     const tok = uso.reduce((t, u) => { t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += custo(u); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
-    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined }, ip, s);
+    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined }, ip, s);
     // Ações sem repetição (o mesmo botão uma vez só).
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
