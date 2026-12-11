@@ -15956,28 +15956,47 @@ function syncCobrancaJudicialTabs(originIsSubjudice, isAdvogado, saleObj) {
   syncJudicialOccurrenceFormLock(saleObj);
 }
 
-window.fichaClienteTemSubjudiceSienge = function(customerId, saleId) {
+/**
+ * Situação sub judice do título no Sienge: true (sub judice), false (título conhecido e não sub judice)
+ * ou null (título não encontrado nas listas carregadas).
+ */
+window.fichaTituloSubjudiceSienge = function(customerId, saleId) {
   const cid = String(customerId || "");
   const sid = String(saleId || "").replace(/^B-/i, "").split("-")[0];
-  if (!cid) return false;
+  if (!cid || !sid) return null;
   const flag = (v) => (typeof window.valueIsSubjudice === "function")
     ? window.valueIsSubjudice(v)
     : (v === "S" || v === true || v === 1 || v === "1");
-  const mesmo = (id) => {
-    if (!sid) return true;
-    return String(id || "").replace(/^B-/i, "").split("-")[0] === sid;
-  };
+  const mesmo = (id) => String(id || "").replace(/^B-/i, "").split("-")[0] === sid;
   const listas = []
     .concat(window.rawClientList || [])
     .concat(window.clientList || [])
     .concat(window._subjudiceList || [])
     .concat((typeof AppState !== "undefined" && AppState.defaultersBills) || [])
     .concat((typeof AppState !== "undefined" && AppState.sales) || []);
-  const doCliente = listas.filter((c) => c && String(c.customerId) === cid && flag(c.subjudice));
-  if (!doCliente.length) return false;
-  if (!sid) return true;
-  return doCliente.some((c) => mesmo(c.saleId) || mesmo(c.receivableBillId) || mesmo(c.id) || mesmo(c.realSaleId)
-    || (Array.isArray(c.billIds) && c.billIds.some(mesmo))) || doCliente.length > 0;
+  const doTitulo = listas.filter((c) => c && String(c.customerId) === cid && (
+    mesmo(c.saleId) || mesmo(c.receivableBillId) || mesmo(c.id) || mesmo(c.realSaleId)
+    || (Array.isArray(c.billIds) && c.billIds.some(mesmo))
+  ));
+  if (!doTitulo.length) return null;
+  return doTitulo.some((c) => flag(c.subjudice));
+};
+
+window.fichaClienteTemSubjudiceSienge = function(customerId, saleId) {
+  const cid = String(customerId || "");
+  if (!cid) return false;
+  const titulo = window.fichaTituloSubjudiceSienge(cid, saleId);
+  if (titulo !== null) return titulo;
+  const flag = (v) => (typeof window.valueIsSubjudice === "function")
+    ? window.valueIsSubjudice(v)
+    : (v === "S" || v === true || v === 1 || v === "1");
+  const listas = []
+    .concat(window.rawClientList || [])
+    .concat(window.clientList || [])
+    .concat(window._subjudiceList || [])
+    .concat((typeof AppState !== "undefined" && AppState.defaultersBills) || [])
+    .concat((typeof AppState !== "undefined" && AppState.sales) || []);
+  return listas.some((c) => c && String(c.customerId) === cid && flag(c.subjudice));
 };
 
 window.fichaDeveAvisarSubjudiceSienge = function(customerId, saleId) {
@@ -15988,6 +16007,8 @@ window.fichaDeveAvisarSubjudiceSienge = function(customerId, saleId) {
   const integra = typeof window.fichaSubjudiceIntegraAtivo === "function" && window.fichaSubjudiceIntegraAtivo();
   if (integra && !temSienge) return false;
   if (temSienge) return true;
+  // Cliente com mais de um título: histórico/notas são do cliente; título conhecido e sem sub judice não trava.
+  if (window.fichaTituloSubjudiceSienge(cid, sid) === false) return false;
   let mem = null;
   try {
     const hist = JSON.parse(localStorage.getItem("subjudiceHistory") || "{}");
@@ -16520,7 +16541,12 @@ function formatCpfCnpj(val) {
       if (hasActiveJud) mem = { entryDate: new Date().toISOString().split('T')[0] };
   }
 
-  if (mem) {
+  const tituloSubSienge = typeof window.fichaTituloSubjudiceSienge === "function"
+    ? window.fichaTituloSubjudiceSienge(customerId, AppState.selectedSaleId || saleId)
+    : null;
+  if (mem && !mem.exitDate && tituloSubSienge === false) {
+    subjudiceAlertHtml = `<span style="background-color: var(--color-warning); color: white; padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; margin-left: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: inline-block; vertical-align: middle;" title="Este título não está sub judice; outro título do cliente está.">⚠️ OUTRO TÍTULO SUB JUDICE</span>`;
+  } else if (mem) {
     if (mem.exitDate) {
       const saidaLabel = formatSubjudiceExitDateLabel(mem.exitDate);
       subjudiceAlertHtml = `<span style="background-color: var(--color-warning); color: white; padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; margin-left: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: inline-block; vertical-align: middle;" title="Cliente já passou pelo jurídico e saiu em ${saidaLabel}">⚠️ JÁ PASSOU PELO JURÍDICO · SAIU EM ${saidaLabel}</span>`;
@@ -33862,6 +33888,10 @@ window.boletoBloqueadoSubJudice = function() {
     return true;
   }
   if (!cid) return false;
+  if (typeof window.fichaTituloSubjudiceSienge === "function") {
+    const titulo = window.fichaTituloSubjudiceSienge(cid, sid);
+    if (titulo !== null) return titulo;
+  }
   const lista = (window.rawClientList || []).concat(window.clientList || []);
   return lista.some((c) => c && String(c.customerId) === String(cid) && (
     typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : c.subjudice === "S"
@@ -59518,6 +59548,7 @@ window.SYNC_KEYS = [
     "crm_moura_alcada_distrato",
     "crm_honorarios_internos_pct",
     "crm_compromissario_configs",
+    "crm_compromissario_assoc_configs",
     "crm_compromissario_cessao_v1",
     "crm_compromissario_empreendimentos_v1",
     "crm_compras_prazo_lancamento_v1",
@@ -60418,7 +60449,7 @@ window.syncGlobalConfigFromFirebase = async function() {
                     }
                     return;
                 }
-                if (k === "crm_compromissario_configs" && typeof window.mergeCompromissarioConfigs === "function") {
+                if ((k === "crm_compromissario_configs" || k === "crm_compromissario_assoc_configs") && typeof window.mergeCompromissarioConfigs === "function") {
                     const merged = window.mergeCompromissarioConfigs(localStorage.getItem(k), globalData[k] || "{}");
                     if (merged && merged !== (localStorage.getItem(k) || "")) {
                         _originalSetItem.call(localStorage, k, merged);
@@ -60939,6 +60970,17 @@ window.forceUploadLocalConfig = async function(silent = true, opcoes) {
               payload.crm_compromissario_configs = cloud.crm_compromissario_configs;
             }
           }
+          if (payload.crm_compromissario_assoc_configs || cloud.crm_compromissario_assoc_configs) {
+            if (typeof window.mergeCompromissarioConfigs === "function") {
+              payload.crm_compromissario_assoc_configs = window.mergeCompromissarioConfigs(
+                payload.crm_compromissario_assoc_configs || "{}",
+                cloud.crm_compromissario_assoc_configs || "{}"
+              );
+              try { _originalSetItem.call(localStorage, "crm_compromissario_assoc_configs", payload.crm_compromissario_assoc_configs); } catch (e) {}
+            } else if (!payload.crm_compromissario_assoc_configs && cloud.crm_compromissario_assoc_configs) {
+              payload.crm_compromissario_assoc_configs = cloud.crm_compromissario_assoc_configs;
+            }
+          }
           if (payload.crm_compromissario_cessao_v1 || cloud.crm_compromissario_cessao_v1) {
             if (typeof window.mergeCompromissarioCessao === "function") {
               payload.crm_compromissario_cessao_v1 = window.mergeCompromissarioCessao(
@@ -61365,6 +61407,16 @@ localStorage.setItem = function(key, value) {
                           );
                         } else if (!payload.crm_compromissario_configs && cloud.crm_compromissario_configs) {
                           payload.crm_compromissario_configs = cloud.crm_compromissario_configs;
+                        }
+                      }
+                      if (payload.crm_compromissario_assoc_configs || cloud.crm_compromissario_assoc_configs) {
+                        if (typeof window.mergeCompromissarioConfigs === "function") {
+                          payload.crm_compromissario_assoc_configs = window.mergeCompromissarioConfigs(
+                            payload.crm_compromissario_assoc_configs || "{}",
+                            cloud.crm_compromissario_assoc_configs || "{}"
+                          );
+                        } else if (!payload.crm_compromissario_assoc_configs && cloud.crm_compromissario_assoc_configs) {
+                          payload.crm_compromissario_assoc_configs = cloud.crm_compromissario_assoc_configs;
                         }
                       }
                       if (payload.crm_compromissario_cessao_v1 || cloud.crm_compromissario_cessao_v1) {
