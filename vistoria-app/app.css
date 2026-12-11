@@ -1202,3 +1202,46 @@ body.pg-aberto { overflow: hidden; }
 .pg-form textarea { flex: 1; resize: none; border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 0.95rem; }
 .pg-form .btn { width: 48px; padding: 0; }
 .pg-nota { margin: 0; padding: 2px 12px calc(8px + env(safe-area-inset-bottom)); background: #fff; font-size: 0.7rem; color: var(--suave); }
+
+/* 11/12/2026: home em seções fechadas (resumo numa linha; abre o detalhe e "Ver mais detalhes"). */
+.ini-sec { background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; margin: 0 0 10px; box-shadow: 0 1px 3px rgba(0,0,0,.05); overflow: hidden; }
+.ini-sec-cab, .ini-outro { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; padding: 14px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.ini-sec-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; background: #eef6f1; display: grid; place-items: center; font-size: 1.25rem; }
+.ini-sec-ic .ic-svg { width: 24px; height: 24px; }
+.ini-sec-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ini-sec-tx > b { color: var(--verde); font-size: .98rem; }
+.ini-sec-tx > small { color: #5b6b62; font-size: .8rem; line-height: 1.35; }
+.ini-sec-tx small b { color: #1f2937; }
+.ini-sec-tx small b.pos { color: #15803d; } .ini-sec-tx small b.neg { color: #dc2626; }
+.ini-sec-lendo { color: #94a3b8; }
+.ini-sec-seta { flex: none; width: 10px; height: 10px; border-right: 2px solid #94a3b8; border-bottom: 2px solid #94a3b8; transform: rotate(45deg); margin: -4px 4px 0; transition: transform .2s; }
+.ini-sec.aberta .ini-sec-seta { transform: rotate(-135deg); margin-top: 4px; }
+.ini-sec.aberta .ini-sec-cab { border-bottom: 1px solid #eef1ef; }
+.ini-sec-corpo { padding: 4px 14px 12px; }
+.ini-sec-corpo > .ini-card { border: 0; box-shadow: none; padding: 8px 0 4px; margin: 0; background: none; }
+.ini-obras-lista { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.ini-sec-mais { display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; margin-top: 8px; border: 1px solid #cfe3d6; background: #f3faf6; color: var(--verde); font: inherit; font-weight: 700; font-size: .9rem; padding: 10px; border-radius: 10px; cursor: pointer; }
+.ini-sec-mais span { font-size: 1.15rem; line-height: 1; }
+.ini-outros-tit { font-size: .78rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 16px 4px 8px; }
+.ini-outros { background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; overflow: hidden; margin-bottom: 10px; }
+.ini-outro + .ini-outro { border-top: 1px solid #eef1ef; }
+.ini-outro { padding: 12px 14px; }
+.ini-outro .ini-sec-ic { width: 34px; height: 34px; font-size: 1.05rem; border-radius: 10px; }
+.ini-outro .ini-sec-tx > b { font-size: .92rem; }
+.ini-outro .ini-sec-tx > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ini-outro-seta { flex: none; color: #94a3b8; font-size: 1.4rem; }
+
+/* 11/12/2026: portal do parceiro em tópicos agrupados. */
+.pc-grupo { font-size: .78rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 16px 4px 8px; }
+.pc-topicos { background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.pc-topico { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; padding: 13px 14px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pc-topico + .pc-topico { border-top: 1px solid #eef1ef; }
+.pc-topico-ic { flex: none; width: 38px; height: 38px; border-radius: 11px; background: #eef6f1; display: grid; place-items: center; font-size: 1.15rem; }
+.pc-topico-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pc-topico-tx > b { color: var(--verde); font-size: .95rem; }
+.pc-topico-tx > small { color: #5b6b62; font-size: .8rem; line-height: 1.35; }
+.pc-topico-tx small b { color: #1f2937; } .pc-topico-tx small b.ruim { color: #dc2626; }
+.pc-topico-seta { flex: none; color: #94a3b8; font-size: 1.4rem; }
+.pc-topo-tp { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+.pc-topo-tp span { font-size: .78rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+.pc-voltar { border: 1px solid #cfe3d6; background: #f3faf6; color: var(--verde); font: inherit; font-weight: 700; padding: 8px 14px; border-radius: 10px; cursor: pointer; }
