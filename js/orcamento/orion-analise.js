@@ -133,6 +133,8 @@ function criarOrionAnalise(cfg) {
       .oan-res-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0 8px; }
       .oan-res-h b { font-size:0.95rem; color:#0f172a; }
       .oan-res-s { font-size:0.75rem; color:#64748b; }
+      .oan-res-mes { font-size:0.75rem; color:#64748b; background:#f1f5f9; border-radius:999px; padding:2px 10px; white-space:nowrap; }
+      .oan-res-mes b { font-weight:600; color:#334155; }
       .oan-res-g { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; align-items:start; }
       .oan-res-col { display:grid; gap:12px; align-content:start; min-width:0; } /* Empresas com Centros de custo embaixo */
       .oan-res-t col.cv { width:76px; } .oan-res-t col.cp { width:52px; } .oan-res-t col.cn, .oan-res-t col.cr { width:68px; }
@@ -1343,7 +1345,11 @@ function criarOrionAnalise(cfg) {
     };
     const seg = ["ytd", "ytg", "fy"].map((p) => `<button type="button" class="${per === p ? "on" : ""}" onclick="${NOME}.setResPer('${p}')">${rotP[p]}</button>`).join("");
     const T = D.dims;
-    return `<div class="oan-res-h"><b>Maiores desvios</b><span class="oan-res-s">em</span><span class="oan-seg">${seg}</span>
+    // pílula com os meses do período (pedido do Marcelo, 11/12/2026): troca junto com o botão
+    const mp = this.mesesPeriodo(D), real = this.dados.modo === "real_fc";
+    const tipo = !real ? "" : per === "ytd" ? " · realizado" : per === "ytg" ? " · forecast" : " · realizado + forecast";
+    const pilula = `<span class="oan-res-mes">${mp ? `<b>${mp}/${String(this.ano).slice(2)}</b>${tipo}` : "sem meses no período"}</span>`;
+    return `<div class="oan-res-h"><b>Maiores desvios</b><span class="oan-res-s">em</span><span class="oan-seg">${seg}</span>${pilula}
         <span class="oan-res-s" style="margin-left:auto">R$ mil · só diferenças a partir de R$ 5 mil${mld ? " · visão consolidada (MLDU)" : ""}</span></div>
       <div class="oan-res-g"><div class="oan-res-col">${tabela(T.empresa)}${tabela(T.centro)}</div>${tabela(T.produto)}${tabela(T.plano)}</div>
       <div class="oan-res-pe"><span>${com3m ? `<span class="oan-res-3m" style="margin:0 4px 0 0">3m</span>acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)} · ` : ""}clique numa faixa ou numa linha para a análise rápida</span><button type="button" onclick="${NOME}.setAba('detalhe')">Abrir o detalhamento ›</button></div>`;
@@ -1375,11 +1381,15 @@ function criarOrionAnalise(cfg) {
     if (comDesvio) c.push({ rot: "Do desvio", cls: "is-right", larg: "90px" });
     return c;
   },
-  rotPeriodoRapida(D) {
+  /** Meses do período escolhido em "Maiores desvios" (YTD, YTG ou FY), respeitando o filtro de meses: "jan a nov", "dez"... */
+  mesesPeriodo(D) {
     const c = this.dados.corte, ms = this.mesesSel();
-    const de = D.per === "ytd" ? (ms ? this.rotMeses(ms.filter((m) => m <= c)) : c ? `jan a ${this.MESES[c - 1].toLowerCase()}` : "—")
-      : D.per === "ytg" ? (ms ? this.rotMeses(ms.filter((m) => m > c)) : c < 12 ? `${this.MESES[c].toLowerCase()} a dez` : "—")
-      : (ms ? this.rotMeses(ms, "nenhum mês") : "ano inteiro");
+    const todos = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((m) => !ms || ms.indexOf(m) >= 0);
+    const l = D.per === "ytd" ? todos.filter((m) => m <= c) : D.per === "ytg" ? todos.filter((m) => m > c) : todos;
+    return l.length ? this.rotMeses(l) : "";
+  },
+  rotPeriodoRapida(D) {
+    const de = this.mesesPeriodo(D) || "—";
     const dep = this.dept && this.dept !== "TODOS" ? (((this.cadDep && this.cadDep.departamentos) || []).find((x) => String(x.id) === String(this.dept)) || {}).nome || "" : "Todos os departamentos";
     return `${D.rotP[D.per]} ${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""}${D.mld ? " · consolidada (MLDU)" : ""} · R$ mil`;
   },
