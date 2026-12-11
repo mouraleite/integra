@@ -1249,3 +1249,6 @@ body.pg-aberto { overflow: hidden; }
 /* 11/12/2026: faixa da simulação "Ver como funcionário" */
 .sim-func { background: #fef3c7; color: #78350f; border-bottom: 1px solid #fcd34d; padding: 8px 14px; font-size: .82rem; line-height: 1.35; }
 .sim-func button { margin-left: 6px; border: 1px solid #b45309; background: #fff; color: #92400e; border-radius: 999px; padding: 3px 10px; font: inherit; font-weight: 700; cursor: pointer; }
+/* 11/12/2026: Pergunte ao Integra — dúvida falada (até 1 minuto) */
+.pg-form .pg-mic { width: 48px; flex: 0 0 48px; border: 1px solid var(--borda); border-radius: 12px; background: #fff; font-size: 1.15rem; cursor: pointer; }
+.pg-form .pg-mic.on { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; font-size: .85rem; font-weight: 700; }

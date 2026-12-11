@@ -276,6 +276,12 @@ Regras:
 - relatorio: gerar=true quando a pessoa pedir relatório, PDF, tabela ou "me manda", ou quando a resposta tiver números por empreendimento/mês que valem uma tabela. Monte seções com título, um texto curto e, se fizer sentido, uma tabela (colunas e linhas, tudo em texto já formatado). Com gerar=false, mande titulo "" e secoes [].`;
 }
 
+// 11/12/2026: dúvida falada (até 1 minuto), transcrita automaticamente.
+const VOZ = `Esta pergunta foi FALADA (até 1 minuto) e transcrita automaticamente: pode ter palavras trocadas pelo som, repetições e o raciocínio da pessoa montado aos poucos.
+- Antes de responder, organize o racional: comece a resposta com "Entendi: " e a dúvida em uma frase (ou em até 3 itens "- " se forem várias).
+- Se uma palavra parecer errada pela transcrição, use o sentido mais provável pelo contexto do Integra; se mudar a resposta, diga qual entendeu.
+- As demais regras continuam: só números das ferramentas, nada inventado.`;
+
 /* ---------------- Uso do dia ---------------- */
 async function usoDoDia(email) {
   const chave = "settings/pergunte_uso_" + hojeSP();
@@ -317,7 +323,8 @@ function limparSaida(o) {
 }
 
 async function perguntar(acesso, corpo, api) {
-  const texto = String(corpo.pergunta || "").trim().slice(0, 1500);
+  const texto = String(corpo.pergunta || "").trim().slice(0, 3000);
+  const voz = corpo.voz === true;
   if (!texto) throw Object.assign(new Error("Escreva a sua dúvida."), { http: 400 });
   const ferr = FERRAMENTAS.filter((f) => f.pode(acesso));
   const liberadas = ferr.filter((f) => f.def.name !== "telas_do_integra" && f.def.name !== "base_conhecimento").map((f) => f.area);
@@ -330,7 +337,7 @@ async function perguntar(acesso, corpo, api) {
       model: MODELO, max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
       output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-      system: [{ type: "text", text: sistema(acesso, liberadas) }],
+      system: [{ type: "text", text: sistema(acesso, liberadas) }].concat(voz ? [{ type: "text", text: VOZ }] : []),
       // Na última volta não chama mais ferramenta: responde com o que já tem.
       tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
       messages
@@ -373,7 +380,7 @@ async function lerCorpo(req) {
   if (req.body && typeof req.body === "object") return req.body;
   if (typeof req.body === "string") { try { return JSON.parse(req.body); } catch (e) { return {}; } }
   const partes = []; let total = 0;
-  for await (const c of req) { total += c.length; if (total > 64 * 1024) throw Object.assign(new Error("Pedido grande demais."), { http: 413 }); partes.push(c); }
+  for await (const c of req) { total += c.length; if (total > 3 * 1024 * 1024) throw Object.assign(new Error("Pedido grande demais."), { http: 413 }); partes.push(c); }
   try { return JSON.parse(Buffer.concat(partes).toString("utf8") || "{}"); } catch (e) { return {}; }
 }
 
@@ -385,6 +392,14 @@ module.exports = async function handler(req, res) {
   try {
     const corpo = await lerCorpo(req);
     const acesso = await acessoDe(email);
+    if (corpo.acao === "transcrever") {
+      // 11/12/2026: áudio de até 1 minuto, quando o celular não transcreve sozinho. Só o texto volta; o áudio não fica guardado.
+      const m = /^data:audio\/wav;base64,([A-Za-z0-9+/=]+)$/.exec(String(corpo.audio || ""));
+      if (!m) return responder(res, 400, { erro: "Áudio inválido. Grave de novo." });
+      const t = await require("./cliente-voz").transcrever(Buffer.from(m[1], "base64"));
+      if (t.indisponivel) return responder(res, 503, { erro: "A transcrição de áudio não está configurada. Escreva a sua dúvida." });
+      return responder(res, 200, { texto: t.texto || "", status: t.status || "ok" });
+    }
     if (corpo.acao === "areas") {
       return responder(res, 200, { areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n });
     }

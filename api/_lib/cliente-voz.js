@@ -66,4 +66,37 @@ async function sintetizar(texto, opts) {
   return { audio: buf.toString("base64"), tipo: "audio/mpeg", caracteres: limpo.length };
 }
 
-module.exports = { sintetizar, configurada, limpar, ssml, MAX_TEXTO };
+/* 11/12/2026: fala → texto (Pergunte ao Integra, quando o celular não reconhece a fala sozinho). Áudio WAV PCM 16 kHz
+   mono de até 60 s (limite da API de áudio curto da Azure). Devolve só o texto; o áudio não é guardado. */
+const MAX_WAV = 16000 * 2 * 62 + 44;
+async function transcrever(wav, opts) {
+  const o = opts || {};
+  const chave = o.chave || process.env.AZURE_SPEECH_KEY, regiao = o.regiao || process.env.AZURE_SPEECH_REGION;
+  if (!chave || !regiao) return { indisponivel: true };
+  if (!Buffer.isBuffer(wav) || wav.length < 1000 || wav.length > MAX_WAV || wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") {
+    throw Object.assign(new Error("Áudio inválido ou maior que 1 minuto."), { http: 400 });
+  }
+  const reg = String(regiao).toLowerCase().replace(/[^a-z0-9]/g, "");
+  const f = o.fetch || fetch;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 40000);
+  let r;
+  try {
+    r = await f("https://" + reg + ".stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=pt-BR&format=simple&profanity=raw", {
+      method: "POST", signal: ctrl.signal,
+      headers: { "Ocp-Apim-Subscription-Key": chave, "Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000", "Accept": "application/json", "User-Agent": "integra-pergunte" },
+      body: wav
+    });
+  } catch (e) {
+    throw Object.assign(new Error(e && e.name === "AbortError" ? "A transcrição demorou demais." : "Não foi possível transcrever agora."), { http: 502 });
+  } finally { clearTimeout(t); }
+  if (!r.ok) {
+    console.warn("[voz] transcrição Azure respondeu " + r.status);
+    throw Object.assign(new Error(r.status === 401 || r.status === 403 ? "A transcrição não está autorizada na Azure (confira a chave e a região na Vercel)." : "Não foi possível transcrever agora (" + r.status + ")."), { http: 502 });
+  }
+  const j = await r.json().catch(() => ({}));
+  if (j.RecognitionStatus && j.RecognitionStatus !== "Success") return { texto: "", status: j.RecognitionStatus };
+  return { texto: String(j.DisplayText || "").trim() };
+}
+
+module.exports = { sintetizar, transcrever, configurada, limpar, ssml, MAX_TEXTO };
