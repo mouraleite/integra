@@ -126,6 +126,18 @@ window.ConstrucaoApp = {
         return unit || cc || "";
     },
 
+    // 11/12/2026: só junta a venda com o contrato aberto nos Anexos quando são o mesmo contrato
+    // (cliente com 2 contratos: AppState.sales[0] é de outra unidade e misturava id de uma com nome da outra).
+    juntarContrato(saleObj) {
+        const ac = window.AnexosState && window.AnexosState.activeContract;
+        if (!ac) return { ...(saleObj || {}) };
+        if (!saleObj) return { ...ac };
+        const ids = (o) => [o.id, o.saleId, o.contractId, o.receivableBillId].filter((x) => x != null && x !== "").map(String);
+        const iA = ids(ac), iS = ids(saleObj);
+        const mesmo = !iA.length || !iS.length || iA.some((x) => iS.includes(x));
+        return mesmo ? { ...saleObj, ...ac } : { ...ac };
+    },
+
     getActiveContractContext() {
         let customerId = typeof AppState !== "undefined" ? AppState.selectedCustomerId : null;
         let saleId = typeof AppState !== "undefined" ? AppState.selectedSaleId : null;
@@ -142,10 +154,7 @@ window.ConstrucaoApp = {
             }
             if (!saleObj && AppState.sales.length > 0) saleObj = AppState.sales[0];
         }
-        let contractObj = { ...(saleObj || {}) };
-        if (window.AnexosState && window.AnexosState.activeContract) {
-            contractObj = { ...contractObj, ...window.AnexosState.activeContract };
-        }
+        let contractObj = window.ConstrucaoApp.juntarContrato(saleObj);
         const unitName = this.extractUnitName(contractObj);
         const costCenterId = this.extractCostCenterId(contractObj);
         const titulo = String(
@@ -163,29 +172,44 @@ window.ConstrucaoApp = {
         return a && b && (a === b || a.includes(b) || b.includes(a));
     },
 
+    // 11/12/2026: cliente com dois contratos teve fotos da 14305 B-5-10 gravadas na 13100 C-13 (id numérico de um
+    // contrato + nome de outro). Agora o id só vale se a unidade no Sienge for a mesma do empreendimento + unidade
+    // usados no nome do arquivo; se não conferir, busca pelo nome no empreendimento (só nome exato).
+    async siengeUnitRaw(id) {
+        const authHeader = typeof getBasicAuthHeader === "function" ? getBasicAuthHeader() : "";
+        const r = await fetch(this.proxyUrl(`/sienge-proxy/units/${encodeURIComponent(id)}`), { headers: { Authorization: authHeader } });
+        if (!r.ok) throw new Error("Sienge HTTP " + r.status);
+        return r.json();
+    },
+
     async findSiengeUnitId(contractObj) {
         const cc = this.extractCostCenterId(contractObj);
         const unitName = this.extractUnitName(contractObj);
+        const quer = this.normUnitKey(unitName);
+        const confere = (u) => !!u && this.normUnitKey(u.name) === quer && (!cc || u.enterpriseId == null || String(u.enterpriseId) === String(cc));
+        const candidatos = [];
         const rawId = contractObj.siengeUnitId || contractObj.unitNumericId || (contractObj.property && contractObj.property.id);
-        if (rawId != null && /^\d+$/.test(String(rawId))) return String(rawId);
-        if (contractObj.unitId && /^\d+$/.test(String(contractObj.unitId))) return String(contractObj.unitId);
-
-        if (window.SiengeApiService && typeof SiengeApiService.getUnit === "function" && contractObj.unitId) {
-            try {
-                const u = await SiengeApiService.getUnit(contractObj.unitId);
-                if (u && u.id && /^\d+$/.test(String(u.id))) return String(u.id);
-            } catch (e) {}
+        if (rawId != null && /^\d+$/.test(String(rawId))) candidatos.push(String(rawId));
+        if (contractObj.unitId && /^\d+$/.test(String(contractObj.unitId))) candidatos.push(String(contractObj.unitId));
+        if (!cc || !unitName) {
+            if (candidatos.length) return candidatos[0];
+            if (window.SiengeApiService && typeof SiengeApiService.getUnit === "function" && contractObj.unitId) {
+                try {
+                    const u = await SiengeApiService.getUnit(contractObj.unitId);
+                    if (u && u.id && /^\d+$/.test(String(u.id))) return String(u.id);
+                } catch (e) {}
+            }
+            throw new Error("Não foi possível identificar o centro de custo ou a unidade do contrato para anexar no Sienge.");
         }
-        if (window.SiengeApiService && typeof SiengeApiService.getUnitDetails === "function" && cc && unitName) {
+        for (const id of [...new Set(candidatos)]) {
+            try { if (confere(await this.siengeUnitRaw(id))) return id; } catch (e) {}
+        }
+        if (window.SiengeApiService && typeof SiengeApiService.getUnitDetails === "function") {
             try {
                 const det = await SiengeApiService.getUnitDetails(cc, unitName);
-                const hit = (det && det.results || []).find(u => this.unitMatches(u.name, unitName) || (u.id && /^\d+$/.test(String(u.id)) && det.results.length === 1));
+                const hit = (det && det.results || []).find(u => confere(u));
                 if (hit && hit.id && /^\d+$/.test(String(hit.id))) return String(hit.id);
             } catch (e) {}
-        }
-
-        if (!cc || !unitName) {
-            throw new Error("Não foi possível identificar o centro de custo ou a unidade do contrato para anexar no Sienge.");
         }
         const authHeader = typeof getBasicAuthHeader === "function" ? getBasicAuthHeader() : "";
         let offset = 0;
@@ -196,7 +220,7 @@ window.ConstrucaoApp = {
             if (!uRes.ok) throw new Error("Falha ao buscar unidades no Sienge (HTTP " + uRes.status + ").");
             const uData = await uRes.json();
             const uResults = uData.results || [];
-            const match = uResults.find(u => this.unitMatches(u.name, unitName));
+            const match = uResults.find(u => confere(u));
             if (match && match.id) return String(match.id);
             if (uResults.length < 200) break;
             offset += 200;
@@ -1414,10 +1438,7 @@ window.saveNovaVistoria = async function() {
         if (!saleObj && AppState.sales.length > 0) saleObj = AppState.sales[0];
     }
     
-    let contractObj = { ...(saleObj || {}) };
-    if (window.AnexosState && window.AnexosState.activeContract) {
-        contractObj = { ...contractObj, ...window.AnexosState.activeContract };
-    }
+    let contractObj = window.ConstrucaoApp.juntarContrato(saleObj);
     
     let contractNumber = contractObj.saleCode || contractObj.contractCode || contractObj.contractNumber || contractObj.id || saleId;
     let companyId = contractObj.companyId || "N/D";
