@@ -2,7 +2,7 @@
   "functions": {
     "api/gateway.js": {
       "maxDuration": 60,
-      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js}"
+      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js,js/engenharia/vistoria-regra.js,lib/br-calendar.js}"
     },
     "api/diagnostico-semanal.js": {
       "maxDuration": 300,
@@ -104,6 +104,10 @@
     {
       "path": "/api/remessa-avulsa-auto",
       "schedule": "55 11-20 * * *"
+    },
+    {
+      "path": "/api/vistoria-ciclo",
+      "schedule": "40 12,16 * * 1-5"
     },
     {
       "path": "/api/diagnostico-semanal",
