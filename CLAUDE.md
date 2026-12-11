@@ -197,6 +197,18 @@ Pedido do Marcelo: a tela vai ser usada no dia a dia por assistentes, analistas 
 - **Visual dos cartões e tabelas** (pedido do Marcelo, 10/12/2026; só na tela por área, `cfg.grupoPermitido`): cartões com selo em palavras (regra do `semaforo`), número em R$ mi, referência com "% do orçado" e variação com seta e cor (sem barra, o Marcelo não gostou); uma barra só (Mês a mês | YTD·YTG·FY, chaves "Esconder linhas zeradas" — ligada de início — e "Valores em R$ mil", guardadas nas preferências; legenda das cores e um "i" com referência, forecast e movimentos). Tabelas (`secao` em `htmlTabela`): zero = "–", VAR sem bolinha (número colorido com ▲▼), meses alternados, título que recolhe a tabela, busca por produto/centro/plano (só redesenha), Expandir/Recolher, cabeçalho e coluna do nome presos com fundo sólido e TOTAL preso embaixo. Os números não mudam.
 - **Títulos do plano** (pedido do Marcelo, 10/12/2026): com "Realizado + forecast", clicar num plano (Por produto / Por centro de custo) abre `abrirPlano` numa janela no centro (`MlDetalhe.abrir(nivel, { centro: true })`): meses com realizado (mês, títulos, valor; só se houver mais de um) → títulos do mês (pagamento, credor, documento, título/parcela, departamento, valor) → título (`MlTituloPagar.nivel`, `js/nucleo/ml-titulo-pagar.js`: cadastro, apropriação, parcelas e anexos com "Abrir"). Os títulos vêm de `OrionRealizado.buscar` só das empresas daquele centro, na hora (`titulosDoPlano`), com os filtros da célula (meses até o corte e marcados, departamento do título). Quem acessa a tela vê títulos e anexos (decisão do Marcelo); o botão "Ver título completo (Consultar título)" só aparece com a permissão e abre o Consultar título como mais um nível da mesma janela (`MlTituloPagar.consultar`, com `ConsultarTituloApp.buscar`/`corpoHtml`), sem sair da tela.
 
+## Aba Resumo no Acompanhamento por área (11/12/2026)
+
+Pedido do Marcelo: a tela abre num painel executivo que responde sem rolar e sem precisar navegar. O desenho foi aprovado por ele em imagem (tabelas, não cartões com barras).
+- **Abas `Resumo | Detalhamento`** (`htmlAbasArea`, `setAba`, estado `aba`): o Detalhamento é a tela de antes. A última aba fica em `oan-area-prefs`. À direita das abas aparecem "Realizado até mês/aa" e a hora do último cálculo (`calcEm`).
+- Os filtros e os cartões YTD/YTG/FY são os mesmos nas duas abas, sem calcular de novo. No Resumo os cartões ficam mais baixos (classe `oan-res-on` na raiz).
+- **Maiores desvios** (`htmlResumo`): seletor YTD/YTG/FY (`resPer`) e 4 tabelas: Empresas, Produtos, Centros de custo e Plano financeiro. O plano é a soma das folhas `plano` de Por produto + Por centro, pelo código.
+  - Cada tabela mostra 3 itens acima e 3 abaixo da referência. Só entram diferenças a partir de R$ 5 mil (`SEMAFORO_IMATERIAL`); a cor vem do `semaforo`, e o rodapé dá a soma de cada faixa.
+  - Etiqueta **3m** = acima da referência nos 3 últimos meses fechados (só com "Realizado + forecast").
+  - Valores em R$ mil, na Visão escolhida (Individual ou MLDU).
+- Clicar numa linha abre o Detalhamento na tabela certa com a busca preenchida (`irDetalhe`); o plano busca em Por produto e Por centro. "ver todas ›" abre a tabela.
+- Grade 2×2; 4 colunas a partir de 1800 px de largura. Ideias da pesquisa que ficaram de fora: o gráfico ponte orçado → realizado (ocupa espaço).
+
 ## Departamento no orçado 2027 (10/12/2026)
 
 - O orçamento 2027 do Integra (V2, Aprovado, 03/12/2026) é a aba "Importação" de "Base para importação - 2027.xlsm" (bate ao centavo), mas foi gravado sem departamento, no "Orçamento do Integra" (fora do cadastro).
