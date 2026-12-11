@@ -977,7 +977,7 @@ function criarOrionAnalise(cfg) {
     this._grafA = a;
     const s = this.seriesMensal(a);
     const leg = (cor, t, tr) => `<span><i style="background:${cor}${tr ? ";outline:1px dashed #1b8253;outline-offset:-1px" : ""}"></i>${this.esc(t)}</span>`;
-    const legs = (s.temReal ? leg("#1b8253", "Realizado") : "") + (s.temFc ? leg("#9fd3b8", "Forecast", true) : "") + (s.temOrc ? leg("#1b8253", s.rotN) : "") + leg("#b4b2a9", s.rotR);
+    const legs = (s.temReal ? leg("#1b8253", "Realizado") : "") + (s.temFc ? leg("#9fd3b8", "Forecast", true) : "") + (s.temOrc ? leg("#1b8253", s.rotN) : "") + leg("#c9c7bf", s.rotR);
     return `<div class="oan-res-topo">${html}<div class="oan-res-gf"><div class="oan-res-gf-h"><b>Evolução mensal · jan a dez/${String(this.ano).slice(2)}</b>
       <span class="oan-res-gf-l">${legs}<span>R$ mil</span></span></div><div class="oan-res-gf-c"><canvas id="${NOME}-graf" role="img" aria-label="Colunas mensais de janeiro a dezembro: ${this.esc(s.rotN)} comparado com ${this.esc(s.rotR)}"></canvas></div></div></div>`;
   },
@@ -1021,7 +1021,7 @@ function criarOrionAnalise(cfg) {
         ctx.textAlign = "center"; ctx.textBaseline = "bottom";
         // quando os dois rótulos do mês encostam (valores de 4 dígitos no notebook), afasta cada um para o seu lado
         const txt = (k, i) => Math.round(ch.data.datasets[k].data[i] || 0).toLocaleString("pt-BR");
-        const larg = (k, i) => { ctx.font = (k === 0 ? "600 " : "") + "10px sans-serif"; return ctx.measureText(txt(k, i)).width; };
+        const larg = (k, i) => { ctx.font = (k === 0 ? "600 " : "") + (m0[i] && m0[i].width >= 26 ? "11px" : "10px") + " sans-serif"; return ctx.measureText(txt(k, i)).width; };
         const m0 = ch.getDatasetMeta(0).data, m1 = ch.getDatasetMeta(1).data;
         const desl = m0.map((b, i) => { const c = m1[i]; if (!c) return 0; const folga = (c.x - b.x) - (larg(0, i) + larg(1, i)) / 2; return folga < 3 && Math.abs(b.y - c.y) < 13 ? (3 - folga) / 2 : 0; });
         ch.data.datasets.forEach((ds, k) => {
@@ -1031,7 +1031,7 @@ function criarOrionAnalise(cfg) {
             const v = ds.data[i];
             if (!v) return;
             const txt = Math.round(v).toLocaleString("pt-BR");
-            const fonte = bar.width >= 22 ? 11 : 10;
+            const fonte = bar.width >= 26 ? 11 : 10;
             ctx.font = (k === 0 ? "600 " : "") + fonte + "px sans-serif";
             if (ctx.measureText(txt).width > bar.width * 2.2) return;
             ctx.fillStyle = k === 0 ? (s.dentro(i) ? "#105436" : "#10543680") : (s.dentro(i) ? "#64748b" : "#64748b80");
@@ -1047,8 +1047,8 @@ function criarOrionAnalise(cfg) {
       data: {
         labels: M,
         datasets: [
-          { label: s.rotN, data: s.n, backgroundColor: s.n.map((_, i) => claro(real(i) ? "#1b8253" : "#9fd3b8", i)), borderColor: "#1b8253", borderWidth: s.n.map((_, i) => (real(i) ? 0 : 1)), borderDash: [3, 2], borderRadius: 3, maxBarThickness: 18, categoryPercentage: 0.92, barPercentage: 0.8 },
-          { label: s.rotR, data: s.r, backgroundColor: s.r.map((_, i) => claro("#b4b2a9", i)), borderRadius: 3, maxBarThickness: 18, categoryPercentage: 0.92, barPercentage: 0.8 }
+          { label: s.rotN, data: s.n, backgroundColor: s.n.map((_, i) => claro(real(i) ? "#1b8253" : "#9fd3b8", i)), borderColor: "#1b8253", borderWidth: s.n.map((_, i) => (real(i) ? 0 : 1)), borderDash: [3, 2], borderRadius: 4, categoryPercentage: 0.78, barPercentage: 0.94 },
+          { label: s.rotR, data: s.r, backgroundColor: s.r.map((_, i) => claro("#c9c7bf", i)), borderRadius: 4, categoryPercentage: 0.78, barPercentage: 0.94 }
         ]
       },
       options: {
@@ -1063,7 +1063,7 @@ function criarOrionAnalise(cfg) {
         },
         scales: {
           x: { grid: { display: false }, ticks: { color: "#64748b", autoSkip: false, font: { size: 11 } } },
-          y: { grace: "6%", grid: { color: "#eef2f6" }, border: { display: false }, ticks: { color: "#64748b", font: { size: 11 }, maxTicksLimit: 5, callback: (v) => Number(v).toLocaleString("pt-BR") } }
+          y: { display: false, grace: "12%", grid: { color: "#eef2f6" }, border: { display: false }, ticks: { color: "#64748b", font: { size: 11 }, maxTicksLimit: 5, callback: (v) => Number(v).toLocaleString("pt-BR") } }
         }
       }
     });
