@@ -32319,7 +32319,7 @@ window.enrichCustomerForLegalDocs = async function(customer) {
         ["name", "cpfCnpj", "cpf", "cnpj", "rg", "numberIdentityCard", "identity", "nationality",
           "profession", "occupation", "civilStatus", "maritalStatus", "matrimonialRegime",
           "sex", "gender", "personType", "spouseName", "spouseCpf", "addresses", "address",
-          "city", "state", "zipCode", "issuingBody"].forEach(k => {
+          "city", "state", "zipCode", "issuingBody", "email"].forEach(k => {
           if (detail[k] != null && detail[k] !== "" && (c[k] == null || isBlankLegalField(c[k]))) c[k] = detail[k];
         });
         if (Array.isArray(detail.addresses) && detail.addresses.length) c.addresses = detail.addresses;
@@ -32433,6 +32433,11 @@ window.expandirCompradoresNoModelo = function(text, pessoas) {
         if (idx) out.push("");
         out.push(ln, preencher(linhas[i + 1], p));
         if (temPapel) out.push(linhas[i + 2]);
+        // Cônjuge do comprador secundário assina logo abaixo dele (o do titular já sai no bloco {{#SE_CONJUGE}}).
+        if (idx && p._CONJUGE_NOME) {
+          out.push("", ln, linhas[i + 1].replace(/\{\{[^}]+\}\}/, String(p._CONJUGE_NOME)));
+          if (temPapel) out.push("Cônjuge");
+        }
       });
       i += temPapel ? 2 : 1;
       continue;
@@ -32603,9 +32608,25 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
   out._HAS_CONJUGE = !!spouse;
   const outrosCompradores = Array.isArray(cust._compradores) ? cust._compradores : [];
   if (outrosCompradores.length) {
+    /* 11/12/2026: comprador secundário casado sai com o cônjuge na qualificação ("casado(a) ..., com FULANA, ...")
+       e com a linha de assinatura do cônjuge (expandirCompradoresNoModelo, _CONJUGE_NOME). */
+    const conjugeDe = (p) => {
+      const sp = window.legalSpouseRecord ? window.legalSpouseRecord(p) : null;
+      if (!sp) return null;
+      const cpf = mask(sp.cpf || sp.cpfCnpj || p.spouseCpf || "");
+      const rg = window.pickCustomerRg(sp);
+      const partes = [String(sp.name).trim(), window.formatLegalNationality(sp.nationality), window.formatLegalProfession(sp.profession || sp.occupation)]
+        .filter((v) => !isBlankLegalField(v));
+      if (rg) partes.push("portador(a) do RG nº " + rg);
+      if (cpf) partes.push("inscrito(a) no CPF sob o nº " + cpf);
+      return { nome: String(sp.name).trim(), texto: partes.join(", ") };
+    };
     const pessoa = (p) => {
-      const civ = [p.maritalStatus || p.civilStatus, p.matrimonialRegime].filter(v => !isBlankLegalField(v)).join(" - ");
+      let civ = [p.maritalStatus || p.civilStatus, p.matrimonialRegime].filter(v => !isBlankLegalField(v)).join(" - ");
+      const cj = conjugeDe(p);
+      if (cj) civ = (civ || "casado(a)") + ", com " + cj.texto;
       return {
+        _CONJUGE_NOME: cj ? cj.nome : "",
         NOME_CLIENTE: p.name || "",
         CPF_CNPJ: mask(p.cpfCnpj || p.cpf || p.cnpj || ""),
         CPF_CLIENTE: mask(p.cpfCnpj || p.cpf || p.cnpj || ""),
@@ -32622,6 +32643,28 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
     out._COMPRADORES = [principal].concat(outrosCompradores.map(pessoa));
   }
   return out;
+};
+
+/* 11/12/2026: quem assina na Clicksign, na ordem do documento: titular, cônjuge, cada comprador secundário e o cônjuge dele.
+   Usa o mesmo cliente que gerou o termo (depois de legalDocAnexarCompradores), então sai exatamente quem está no PDF.
+   E-mail pode vir vazio: a tela de envio pede para digitar. */
+window.legalDocAssinantes = function(customer) {
+  const c = customer || {};
+  const em = (v) => { const t = String(v || "").trim().toLowerCase(); return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t) ? t : ""; };
+  const doc = (v) => String(v || "").replace(/\D/g, "");
+  const lista = [];
+  const add = (papel, p, de) => {
+    if (!p || !String(p.name || p.nome || "").trim()) return;
+    lista.push({ papel, nome: String(p.name || p.nome).trim(), email: em(p.email), cpf: doc(p.cpfCnpj || p.cpf), de: de || "" });
+  };
+  const comConjuge = (p, papel) => {
+    add(papel, p);
+    const sp = window.legalSpouseRecord ? window.legalSpouseRecord(p) : null;
+    if (sp) add("Cônjuge", { name: sp.name, email: sp.email, cpf: sp.cpf || sp.cpfCnpj || p.spouseCpf }, String(p.name || ""));
+  };
+  comConjuge(c, "Cliente");
+  (Array.isArray(c._compradores) ? c._compradores : []).forEach((p) => comConjuge(p, "Cliente"));
+  return lista;
 };
 
 window.legalSpouseRecord = function(customer) {
