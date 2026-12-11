@@ -368,3 +368,13 @@ main.com-nav { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .ch-av-falta { width: 100%; display: flex; gap: 6px; align-items: flex-end; margin-top: 4px; }
 .ch-av-falta textarea { flex: 1; font: inherit; font-size: .85rem; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 10px; resize: none; }
 .ch-av-falta .btn { padding: 6px 12px; font-size: .8rem; }
+/* 11/12/2026: digital, avatar do assistente e chat encerrado por inatividade */
+.bt-digital { margin-bottom: 4px; }
+.ou { display: flex; align-items: center; gap: 10px; margin: 14px 0 12px; color: #94a3b8; font-size: .8rem; }
+.ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: #e2e8f0; }
+.painel-cab b { display: inline-flex; align-items: center; gap: 8px; }
+.ch-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; background: #fff; border: 1px solid #e2e8f0; }
+.ia-flutua.com-avatar { padding: 0; overflow: hidden; background: #fff; border: 2px solid var(--verde); }
+.ia-flutua.com-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.ia-flutua.com-avatar svg { display: none; }
+.ch-msg.ia.ch-enc { background: #fff7ed; color: #9a3412; }

@@ -14,7 +14,43 @@
   const cpfFmt = (v) => { const d = so(v).slice(0, 11); return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2"); };
   const primeiro = (n) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p.charAt(0) + p.slice(1).toLowerCase(); };
 
-  try { const s = JSON.parse(localStorage.getItem(CHAVE) || "null"); if (s && s.token && s.ate > Date.now()) { est.token = s.token; est.nome = s.nome || ""; est.previa = !!s.previa; est.teste = !!s.teste; } } catch (e) {}
+  /* 11/12/2026: Simulador do App (Integra › Relacionamento › Buscar Cliente, só administrador). O Integra abre esta
+     página num iframe com #sim=<token>: a sessão vigiada da equipe (sem boleto, pedido nem atendimento de verdade) vive
+     só nesta página, nada vai para o localStorage, e as respostas do assistente vão para os "bastidores" do Integra. */
+  const SIM = (() => { const m = /[#&]sim=([A-Za-z0-9_-]{20,})/.exec(location.hash || ""); return m ? m[1] : ""; })();
+  if (SIM) {
+    est.token = SIM; est.previa = true; est.sim = true;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  } else {
+    try { const s = JSON.parse(localStorage.getItem(CHAVE) || "null"); if (s && s.token && s.ate > Date.now()) { est.token = s.token; est.nome = s.nome || ""; est.previa = !!s.previa; est.teste = !!s.teste; } } catch (e) {}
+  }
+  const avisarIntegra = (msg) => { if (est.sim && window.parent !== window) try { window.parent.postMessage(msg, location.origin); } catch (e) {} };
+
+  /* 11/12/2026: Configurações gerais do app (Integra, só administrador): nome e avatar do assistente, tempos, voz e
+     digital. Começa com o padrão (ou a última cópia deste aparelho) e atualiza pelo servidor. */
+  const CHAVE_CONF = "integra-cliente-config-v1";
+  const CONF = {
+    assistente: { nome: "Assistente Moura Leite", avatar: "", boasVindas: "Olá, {nome}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?" },
+    voz: { respostaEmAudio: true, maxAudioSeg: 60 },
+    tempos: { chatInativoMin: 10, avisoAntesMin: 2, notificarEncerramento: true, textoNotificacao: "Encerramos o seu atendimento por falta de interação. Se precisar, é só chamar o assistente de novo." },
+    seguranca: { sessaoInativaMin: 15, sessaoMaxMin: 120, codigoMin: 10, digital: true }
+  };
+  const juntarConf = (o) => { if (!o || typeof o !== "object") return; Object.keys(CONF).forEach((g) => { if (o[g] && typeof o[g] === "object") Object.keys(CONF[g]).forEach((k) => { if (o[g][k] != null && typeof o[g][k] === typeof CONF[g][k]) CONF[g][k] = o[g][k]; }); }); };
+  try { juntarConf(JSON.parse(localStorage.getItem(CHAVE_CONF) || "null")); } catch (e) {}
+  const confPronta = fetch("/api/cliente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "app-config" }) })
+    .then((r) => (r.ok ? r.json() : null)).then((o) => { if (o) { juntarConf(o); try { localStorage.setItem(CHAVE_CONF, JSON.stringify(o)); } catch (e) {} } }).catch(() => {});
+
+  /* 11/12/2026: sessão parada. Sem tocar no app pelo tempo configurado (15 min), a sessão termina por segurança, sem
+     aviso. O servidor confere o mesmo (cliente_sessoes.ultimo_uso). A prévia e o simulador seguem o próprio prazo. */
+  const CHAVE_USO = "integra-cliente-uso-v1";
+  let usoGravado = 0;
+  const marcarUso = () => { const t = Date.now(); if (t - usoGravado < 5000) return; usoGravado = t; try { localStorage.setItem(CHAVE_USO, String(t)); } catch (e) {} };
+  const sessaoParada = () => {
+    if (!est.token || est.previa) return false;
+    let u = 0; try { u = Number(localStorage.getItem(CHAVE_USO)) || 0; } catch (e) {}
+    return !!u && Date.now() - u > CONF.seguranca.sessaoInativaMin * 60000;
+  };
+  ["pointerdown", "keydown", "touchstart", "scroll", "input"].forEach((ev) => window.addEventListener(ev, marcarUso, { passive: true, capture: true }));
 
   async function api(acao, corpo) {
     const r = await fetch("/api/cliente", {
@@ -49,6 +85,7 @@
       <img src="/vistoria-app/icone-192.png?v=2" alt="">
       <h1>Área do cliente</h1>
       ${est.passo === "cpf" ? `<p>Extrato, boletos, informe de rendimentos, antecipação e renegociação.</p>
+        ${temDigitalAqui() ? `<button type="button" class="btn lg bt-digital" id="digital">👆 Entrar com a digital</button><div class="ou"><span>ou receba um código por e-mail</span></div>` : ""}
         <label for="cpf">CPF do comprador</label>
         <input id="cpf" inputmode="numeric" autocomplete="username" placeholder="000.000.000-00" value="${esc(cpfFmt(est.cpf || ""))}">
         <button type="button" class="btn lg" id="enviar">Receber código por e-mail</button>`
@@ -65,7 +102,8 @@
       i.oninput = () => { i.value = cpfFmt(i.value); };
       i.onkeydown = (e) => { if (e.key === "Enter") pedir(); };
       document.getElementById("enviar").onclick = pedir;
-      i.focus();
+      const bd = document.getElementById("digital");
+      if (bd) bd.onclick = entrarComDigital; else i.focus();
     } else {
       const c = document.getElementById("cod");
       c.oninput = () => { c.value = so(c.value).slice(0, 6); if (c.value.length === 6) confirmar(); };
@@ -84,7 +122,7 @@
       // 10/12/2026: CPF de teste (lista na Vercel) entra direto, sem o código por e-mail.
       if (j.ok && j.semCodigo) { guardarSessao(await api("entrar", { cpf })); return carregar(); }
       if (!j.ok) return telaEntrar("cpf", "", j.msg || "Não foi possível enviar o código.");
-      telaEntrar("codigo", "Enviamos um código de 6 dígitos para " + j.email + ". Ele vale por 10 minutos.");
+      telaEntrar("codigo", "Enviamos um código de 6 dígitos para " + j.email + ". Ele vale por " + CONF.seguranca.codigoMin + " minutos.");
     } catch (e) { telaEntrar("cpf", "", e.message); }
   }
   async function confirmar() {
@@ -93,20 +131,117 @@
     const b = document.getElementById("ok"); b.disabled = true; b.textContent = "Entrando…";
     try {
       guardarSessao(await api("entrar", { cpf: est.cpf, codigo }));
+      if (await ofereceDigital()) return telaOfertaDigital();
       carregar();
     } catch (e) { telaEntrar("codigo", "", e.message); }
   }
   function guardarSessao(j) {
     est.token = j.token; est.nome = j.nome || ""; est.teste = !!j.teste;
-    try { localStorage.setItem(CHAVE, JSON.stringify({ token: j.token, nome: est.nome, teste: est.teste, ate: Date.now() + 115 * 60 * 1000 })); } catch (e) {}
+    try { localStorage.setItem(CHAVE, JSON.stringify({ token: j.token, nome: est.nome, teste: est.teste, ate: Date.now() + Math.max(5, CONF.seguranca.sessaoMaxMin - 5) * 60 * 1000 })); } catch (e) {}
+    usoGravado = 0; marcarUso();
   }
   function sair(silencioso) {
+    if (est.sim) { pararFala(); avisarIntegra({ tipo: "integra-sim-fechar" }); return; }
     if (!silencioso && est.token) api("sair").catch(() => {});
+    try { sessionStorage.removeItem(CHAT_CHAVE); } catch (e) {}
+    fecharPainel();
     est.token = ""; est.dados = null; est.pedidos = null; est.senhaOk = false; est.aba = "inicio"; try { sessionStorage.removeItem("ml-cliente-aba"); } catch (e) {}
     try { localStorage.removeItem(CHAVE); } catch (e) {}
     // Visualização da equipe: volta para a Cobrança (a aba foi aberta por ela).
     if (est.previa) { est.previa = false; try { window.close(); } catch (e) {} setTimeout(() => { location.href = "/vistoria-app/#cobranca"; }, 150); return; }
     telaEntrar("cpf");
+  }
+
+  /* ---------------- digital (11/12/2026) ----------------
+     Chave de acesso (WebAuthn) do próprio celular: a digital ou o rosto nunca saem do aparelho; o servidor guarda só a
+     chave pública (api/_lib/cliente-identidade.js). Este aparelho fica marcado depois do primeiro cadastro. */
+  const CHAVE_DIG = "integra-cliente-digital-v1";
+  const marcaDigital = () => { try { return JSON.parse(localStorage.getItem(CHAVE_DIG) || "null") || {}; } catch (e) { return {}; } };
+  const gravarMarca = (o) => { try { localStorage.setItem(CHAVE_DIG, JSON.stringify(Object.assign(marcaDigital(), o))); } catch (e) {} };
+  const webauthn = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+  const temDigitalAqui = () => CONF.seguranca.digital && webauthn() && !!marcaDigital().ok;
+  async function ofereceDigital() {
+    if (!CONF.seguranca.digital || est.teste || est.previa || !webauthn() || marcaDigital().ok) return false;
+    if ((marcaDigital().recusouAte || 0) > Date.now()) return false;
+    try { return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) { return false; }
+  }
+  // Opções do servidor (JSON, base64url) → objetos do navegador, e a resposta do navegador → JSON.
+  const bin = (v) => (typeof v === "string" ? deB64u(v) : v);
+  function opcoesCriar(o) {
+    return Object.assign({}, o, { challenge: bin(o.challenge), user: Object.assign({}, o.user, { id: bin(o.user.id) }),
+      excludeCredentials: (o.excludeCredentials || []).map((c) => Object.assign({}, c, { id: bin(c.id) })) });
+  }
+  function opcoesEntrar(o) {
+    return Object.assign({}, o, { challenge: bin(o.challenge), allowCredentials: (o.allowCredentials || []).map((c) => Object.assign({}, c, { id: bin(c.id) })) });
+  }
+  function credJson(c) {
+    const r = c.response, out = { id: c.id, rawId: b64u(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {}, response: { clientDataJSON: b64u(r.clientDataJSON) } };
+    if (c.authenticatorAttachment) out.authenticatorAttachment = c.authenticatorAttachment;
+    if (r.attestationObject) { out.response.attestationObject = b64u(r.attestationObject); if (r.getTransports) out.response.transports = r.getTransports(); }
+    if (r.authenticatorData) { out.response.authenticatorData = b64u(r.authenticatorData); out.response.signature = b64u(r.signature); if (r.userHandle) out.response.userHandle = b64u(r.userHandle); }
+    return out;
+  }
+  async function cadastrarDigital() {
+    const o = await api("passkey-opcoes-registro");
+    let c;
+    try { c = await navigator.credentials.create({ publicKey: opcoesCriar(o.opcoes) }); }
+    catch (e) { throw new Error(e && e.name === "InvalidStateError" ? "Este celular já tem a digital cadastrada." : "A digital não foi confirmada."); }
+    await api("passkey-registrar", { desafioId: o.desafioId, resposta: credJson(c) });
+    gravarMarca({ ok: true, recusouAte: 0 });
+  }
+  async function entrarComDigital() {
+    const b = document.getElementById("digital"); if (b) { b.disabled = true; b.textContent = "Confirme com a digital…"; }
+    try {
+      const o = await api("passkey-opcoes-entrada");
+      let c;
+      try { c = await navigator.credentials.get({ publicKey: opcoesEntrar(o.opcoes) }); }
+      catch (e) { throw new Error("A digital não foi confirmada. Tente de novo ou entre com o código por e-mail."); }
+      const j = await api("passkey-entrar", { desafioId: o.desafioId, resposta: credJson(c) });
+      guardarSessao(j); gravarMarca({ ok: true });
+      carregar();
+    } catch (e) {
+      if (/não está cadastrada/.test(e.message || "")) gravarMarca({ ok: false });
+      telaEntrar("cpf", "", e.message);
+    }
+  }
+  function telaOfertaDigital() {
+    app.innerHTML = `<div class="entrar">
+      <img src="/vistoria-app/logo-ml.png?v=1" alt="">
+      <h1>Entrar mais rápido</h1>
+      <p>Quer entrar com a digital (ou o rosto) deste celular nas próximas vezes? Ela fica só no seu aparelho: a Moura Leite não recebe a sua digital.</p>
+      <button type="button" class="btn lg" id="dg-sim">👆 Usar a digital</button>
+      <button type="button" class="link" id="dg-nao">Agora não</button>
+      <div class="erro" id="dg-erro" hidden></div>
+    </div>`;
+    document.getElementById("dg-nao").onclick = () => { gravarMarca({ recusouAte: Date.now() + 30 * 864e5 }); carregar(); };
+    document.getElementById("dg-sim").onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; b.textContent = "Confirme com a digital…";
+      try { await cadastrarDigital(); carregar(); }
+      catch (e) { const er = document.getElementById("dg-erro"); er.hidden = false; er.textContent = e.message + " Você pode tentar depois em Minha conta."; b.disabled = false; b.textContent = "👆 Tentar de novo"; document.getElementById("dg-nao").textContent = "Continuar sem a digital"; }
+    };
+  }
+  async function painelDigital() {
+    painel("Entrar com a digital", `<div class="giro"></div>`);
+    const desenhar = async (msg) => {
+      let o = { itens: [] };
+      try { o = await api("passkeys"); } catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
+      const L = o.itens || [];
+      corpoPainel(`<p class="sub">Com a digital (ou o rosto) do celular você entra sem pedir código por e-mail. A digital fica só no seu aparelho.</p>
+        ${msg ? `<div class="ok">${esc(msg)}</div>` : ""}
+        ${L.length ? L.map((x) => `<div class="pedido"><b>📱 ${esc(x.aparelho || "Aparelho")}</b><div class="sub">Cadastrado em ${data(String(x.criado_em).slice(0, 10))}${x.ultimo_uso ? " · último uso " + data(String(x.ultimo_uso).slice(0, 10)) : ""}</div>
+          <button type="button" class="btn sec" data-dgrem="${esc(x.id)}">Remover</button></div>`).join("") : `<p class="sub">Nenhum aparelho cadastrado.</p>`}
+        ${webauthn() && !est.previa ? `<button type="button" class="btn lg" id="dg-add">👆 Cadastrar este celular</button>` : ""}`, (raiz) => {
+        raiz.querySelectorAll("[data-dgrem]").forEach((b) => { b.onclick = async () => {
+          if (!confirm("Remover a digital deste aparelho? Para entrar nele, você vai usar o código por e-mail.")) return;
+          b.disabled = true;
+          try { await api("passkey-remover", { id: b.getAttribute("data-dgrem") }); gravarMarca({ ok: false }); desenhar("Aparelho removido."); }
+          catch (e) { b.disabled = false; alert(e.message); }
+        }; });
+        const add = raiz.querySelector("#dg-add");
+        if (add) add.onclick = async () => { add.disabled = true; add.textContent = "Confirme com a digital…"; try { await cadastrarDigital(); desenhar("Digital cadastrada neste celular. ✅"); } catch (e) { add.disabled = false; add.textContent = "👆 Cadastrar este celular"; alert(e.message); } };
+      });
+    };
+    desenhar();
   }
 
   /* ---------------- principal ---------------- */
@@ -278,6 +413,7 @@
       return `<div class="geral">
         ${atalho('id="g-dados"', "👤", "Atualizar meus dados", "E-mail, telefones e endereço", " larga")}
         ${atalho('id="g-informe"', "📑", "Informe de rendimentos", "Para o Imposto de Renda", " larga")}
+        ${CONF.seguranca.digital && !est.sim ? atalho('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos", " larga") : ""}
       </div>${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
       <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
     }
@@ -309,8 +445,9 @@
     }
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
       ${est.teste && !est.previa ? `<div class="faixa-previa">🧪 <b>Modo de teste</b>: este CPF entrou sem o código por e-mail.</div>` : ""}
-      ${est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
-      ${D && !est.carregando && !est.erro ? `<button type="button" class="ia-flutua" id="g-ia" aria-label="Falar com o assistente" title="Falar com o assistente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="currentColor"/><circle cx="8.5" cy="9.5" r="1.1" fill="#105436"/><circle cx="12" cy="9.5" r="1.1" fill="#105436"/><circle cx="15.5" cy="9.5" r="1.1" fill="#105436"/></svg></button>` : ""}
+      ${est.sim ? `<div class="faixa-previa">🧪 <b>Simulador do administrador</b>: o cliente não vê esta conversa. Boleto, pedidos e atendimento ficam só na simulação.</div>`
+        : est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
+      ${D && !est.carregando && !est.erro ? `<button type="button" class="ia-flutua${CONF.assistente.avatar ? " com-avatar" : ""}" id="g-ia" aria-label="Falar com ${esc(CONF.assistente.nome)}" title="Falar com ${esc(CONF.assistente.nome)}">${CONF.assistente.avatar ? `<img src="${esc(CONF.assistente.avatar)}" alt="">` : ""}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="currentColor"/><circle cx="8.5" cy="9.5" r="1.1" fill="#105436"/><circle cx="12" cy="9.5" r="1.1" fill="#105436"/><circle cx="15.5" cy="9.5" r="1.1" fill="#105436"/></svg></button>` : ""}
       <main class="${D && !est.carregando && !est.erro ? "com-nav" : ""}">${!D || est.aba === "inicio" ? `<div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>` : `<h2 class="aba-tit">${esc(ABAS.find((a) => a.id === est.aba).tit)}</h2>`}${corpo}<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></main>
       ${D && !est.carregando && !est.erro ? htmlNav(D) : ""}`;
     if (!est.versao) fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => { if (v && v.versao) { est.versao = v.versao; const el = document.getElementById("versao"); if (el) el.textContent = "Versão " + v.versao; } }).catch(() => {});
@@ -318,6 +455,7 @@
     const s2 = document.getElementById("sair2"); if (s2) s2.onclick = () => sair();
     const t = document.getElementById("tentar"); if (t) t.onclick = carregar;
     const gi = document.getElementById("g-informe"); if (gi) gi.onclick = painelInforme;
+    const gdg = document.getElementById("g-digital"); if (gdg) gdg.onclick = painelDigital;
     const gp = document.getElementById("g-pedidos"); if (gp) gp.onclick = painelPedidos;
     const gcs = document.getElementById("g-cessao"); if (gcs) gcs.onclick = () => {
       const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
@@ -847,8 +985,8 @@
   }
   /* 11/12/2026: a fala do cliente vai até 1 minuto. O botão mostra o tempo que falta e, aos 60 s, para sozinho
      (o que foi dito até ali é enviado). Devolve a função que desliga o relógio. */
-  const MAX_FALA_S = 60;
   function limitarFala(rec, bt) {
+    const MAX_FALA_S = CONF.voz.maxAudioSeg; // 11/12/2026: das Configurações gerais do app
     const ini = Date.now();
     const mostrar = () => { const f = Math.max(0, MAX_FALA_S - Math.floor((Date.now() - ini) / 1000)); bt.textContent = "⏹ " + Math.floor(f / 60) + ":" + String(f % 60).padStart(2, "0"); };
     mostrar();
@@ -903,11 +1041,39 @@
     msgsSonho(C); guardarChat(C);
     painelChat();
   }
+  /* 11/12/2026: conversa parada. Sem interação pelo tempo configurado (10 min), o assistente encerra o atendimento,
+     avisa antes ("Ainda está por aí?") e manda a notificação do app. O cliente pode chamar de novo quando quiser. */
+  const inativoMs = () => CONF.tempos.chatInativoMin * 60000;
+  const chatVencido = (o) => !!(o && o.msgs && o.msgs.length && o.ultimo && Date.now() - o.ultimo >= inativoMs());
+  const MSG_ENCERRADO = "Encerrei este atendimento por falta de interação. Se precisar, é só escrever aqui ou tocar no balão de novo. 💚";
+  let chatAberto = null; // painel do chat aberto: { conferir() }
   function lerChat() {
-    try { const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) return o; } catch (e) {}
+    try {
+      const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null");
+      if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) {
+        if (!chatVencido(o)) return o;
+        est.chatEncerrado = true; sessionStorage.removeItem(CHAT_CHAVE);
+        return { dia: o.dia, msgs: [], restantes: o.restantes, modo: null };
+      }
+    } catch (e) {}
     return { dia: new Date().toDateString(), msgs: [], restantes: null, modo: null };
   }
-  function guardarChat(c) { try { sessionStorage.setItem(CHAT_CHAVE, JSON.stringify({ dia: c.dia, msgs: c.msgs.slice(-40), restantes: c.restantes, modo: c.modo || null })); } catch (e) {} }
+  function guardarChat(c) { try { sessionStorage.setItem(CHAT_CHAVE, JSON.stringify({ dia: c.dia, msgs: c.msgs.slice(-40), restantes: c.restantes, modo: c.modo || null, ultimo: c.ultimo || Date.now(), avisado: !!c.avisado })); } catch (e) {} }
+  const tocar = (c) => { c.ultimo = Date.now(); c.avisado = false; };
+  function avisarEncerramento() {
+    if (!CONF.tempos.notificarEncerramento || est.previa) return;
+    notificar("Atendimento encerrado", CONF.tempos.textoNotificacao, "chat-inativo");
+  }
+  // Chamado pelo relógio de 15 s do app.
+  function verChatParado() {
+    if (!est.token) return;
+    if (chatAberto) return chatAberto.conferir();
+    let o = null; try { o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); } catch (e) {}
+    if (!chatVencido(o)) return;
+    try { sessionStorage.removeItem(CHAT_CHAVE); } catch (e) {}
+    est.chatEncerrado = true; est.voltarChat = null;
+    avisarEncerramento();
+  }
   const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
   function htmlAcao(a, i, j) {
     const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
@@ -920,6 +1086,7 @@
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.simulado) return `<div class="ok">🧪 Simulação: num atendimento de verdade, isto iria para a central com o resumo${a.complemento ? " e o complemento" : ""}. Veja nos bastidores do Integra.</div>`;
     if (a.tipo === "financiamento_time") return a.feito
       ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
       : b("💬 Falar com nosso time", "");
@@ -947,19 +1114,21 @@
     .map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("");
   function painelChat() {
     const C = lerChat();
+    const encerrado = est.chatEncerrado && !C.msgs.length; est.chatEncerrado = false;
     let ocupado = false;
-    const btOuvir = (m, i) => temFala() && !m.erro && m.texto ? `<button type="button" class="ch-ouvir${falandoIdx === i ? " on" : ""}" data-chouvir="${i}">${falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"}</button>` : "";
+    const btOuvir = (m, i) => CONF.voz.respostaEmAudio && temFala() && !m.erro && m.texto ? `<button type="button" class="ch-ouvir${falandoIdx === i ? " on" : ""}" data-chouvir="${i}">${falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"}</button>` : "";
     const htmlMsgs = () => C.msgs.length ? C.msgs.map((m, i) => m.papel === "user"
       ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
       : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}${htmlAval(m, i)}</div>`
         + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
-      : `<div class="ch-msg ia">Olá, ${esc(primeiro(est.nome) || "tudo bem")}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?</div>`;
-    painel("Assistente Moura Leite", `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
+      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
+    painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
       <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="${Reconhecimento ? "Escreva ou fale 🎤" : "Escreva a sua dúvida"}"></textarea>${Reconhecimento ? `<button type="button" class="btn sec ch-mic" id="ch-mic" aria-label="Falar">🎤</button>` : ""}<button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
       <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
       document.getElementById("painel").classList.add("chat");
+      if (CONF.assistente.avatar) { const cab = document.querySelector("#painel .painel-cab b"); if (cab) cab.insertAdjacentHTML("afterbegin", `<img class="ch-avatar" src="${esc(CONF.assistente.avatar)}" alt="">`); }
       const lista = raiz.querySelector("#ch-lista"), txt = raiz.querySelector("#ch-txt");
       const rest = () => { raiz.querySelector("#ch-rest").textContent = C.restantes != null && C.restantes <= 5 ? ` Restam ${C.restantes} mensagens hoje.` : ""; };
       const rolar = () => { lista.scrollTop = lista.scrollHeight; };
@@ -970,9 +1139,31 @@
         ocupado = true; est.voltarChat = null;
         lista.innerHTML += `<div class="ch-msg ia">Atendimento finalizado. Obrigado por falar com a Moura Leite${primeiro(est.nome) ? ", " + esc(primeiro(est.nome)) : ""}! Se precisar, é só tocar no balão de novo. 💚</div>`;
         fim.hidden = true; raiz.querySelector("#ch-form").hidden = true; rolar();
-        C.msgs = []; C.modo = null; guardarChat(C); pararFala();
+        C.msgs = []; C.modo = null; C.avisado = false; guardarChat(C); pararFala(); chatAberto = null;
         setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, 2500);
       };
+      // 11/12/2026: chat parado com o painel aberto: aviso antes e encerramento (o relógio é o do app, a cada 15 s).
+      const micLigado = () => !!raiz.querySelector(".ch-mic.on, [data-chcmic].on");
+      chatAberto = { conferir() {
+        if (!lista.isConnected) { chatAberto = null; return verChatParado(); }
+        if (!C.msgs.length || ocupado || falandoIdx !== null || micLigado()) return;
+        if (!C.ultimo) { tocar(C); guardarChat(C); return; }
+        const parado = Date.now() - C.ultimo, aviso = CONF.tempos.avisoAntesMin * 60000;
+        if (parado >= inativoMs()) {
+          pararFala(); est.voltarChat = null;
+          C.msgs = []; C.modo = null; C.avisado = false; guardarChat(C);
+          lista.innerHTML = `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>`;
+          if (fim) fim.hidden = true;
+          const sg = raiz.querySelector("#ch-sug"); if (sg) { sg.innerHTML = htmlSug(); ligarSug(); }
+          rolar(); avisarEncerramento();
+          return;
+        }
+        if (aviso > 0 && !C.avisado && parado >= inativoMs() - aviso) {
+          const min = CONF.tempos.avisoAntesMin;
+          C.msgs.push({ papel: "assistant", texto: "Ainda está por aí? 😊 Se não houver resposta, encerro este atendimento em " + min + (min === 1 ? " minuto." : " minutos."), acoes: [], aviso: true });
+          C.avisado = true; guardarChat(C); redesenhar();
+        }
+      } };
       let digitandoAgora = false;
       const redesenhar = (digitando) => { digitandoAgora = !!digitando; if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
       // Botão Ouvir/Parar acompanha a fala sem rolar a conversa.
@@ -988,6 +1179,7 @@
         lista.querySelectorAll("[data-chav]").forEach((b) => { b.onclick = () => {
           const [i, k] = b.getAttribute("data-chav").split("|").map(Number);
           const m = C.msgs[i]; if (!m) return;
+          tocar(C);
           if (k >= 4) return enviarAval(i, k, "");
           m.aval = { nota: k }; guardarChat(C); redesenhar();
           const ta = lista.querySelector("#ch-falta-" + i); if (ta) ta.focus();
@@ -1004,13 +1196,14 @@
         lista.querySelectorAll("[data-chcompl]").forEach((ta) => {
           const [i, j] = ta.getAttribute("data-chcompl").split("|").map(Number);
           const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
-          ta.oninput = () => { a.complemento = ta.value; guardarChat(C); };
+          ta.oninput = () => { a.complemento = ta.value; tocar(C); guardarChat(C); };
         });
         lista.querySelectorAll("[data-chcmic]").forEach((bt) => {
           const [i, j] = bt.getAttribute("data-chcmic").split("|").map(Number);
           const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
           const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`);
           bt.onclick = () => {
+            tocar(C);
             if (bt._rec) { try { bt._rec.stop(); } catch (e) {} return; }
             pararFala();
             const base = ta.value.trim(); let final = "";
@@ -1033,9 +1226,17 @@
         const [i, j] = b.getAttribute("data-chac").split("|").map(Number);
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
+          tocar(C); guardarChat(C);
           const depois = (txt) => { if (C.msgs.some((m, k) => k > i && m.papel === "user")) return; C.msgs.push({ papel: "assistant", texto: txt, acoes: [] }); guardarChat(C); redesenhar(); };
           if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números. Precisa de mais alguma coisa?"); }
           if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato? Precisa de mais alguma coisa?"); }
+          if (est.sim && (a.tipo === "financiamento_time" || a.tipo === "atendimento")) {
+            if (a.feito) return;
+            const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`); if (ta) a.complemento = ta.value.trim();
+            a.feito = true; a.simulado = true; guardarChat(C); redesenhar();
+            avisarIntegra({ tipo: "integra-sim-atendimento", cartao: a.tipo, assunto: a.assunto || ASSUNTO_FIN, mensagem: a.mensagem || "", complemento: a.complemento || "", complementoVoz: !!a.complementoVoz });
+            return;
+          }
           if (a.tipo === "financiamento_time") {
             if (a.feito) return;
             const L = ((est.dados && est.dados.contratos) || []).filter((x) => !x.erro);
@@ -1104,17 +1305,22 @@
         }
         if (t === SUG_REAJ) t = "Tenho uma dúvida sobre o reajuste da minha parcela. Como funciona?";
         if (t === SUG_FIN) { msgsSonho(C); guardarChat(C); ocupado = false; redesenhar(); return; }
-        const hist = C.msgs.filter((m) => !m.erro).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
-        C.msgs.push(Object.assign({ papel: "user", texto: t }, porVoz ? { voz: true } : {})); redesenhar(true);
+        const hist = C.msgs.filter((m) => !m.erro && !m.aviso).slice(-20).map((m) => ({ papel: m.papel, texto: m.texto }));
+        C.msgs.push(Object.assign({ papel: "user", texto: t }, porVoz ? { voz: true } : {})); tocar(C); redesenhar(true);
+        const t0 = Date.now();
         try {
           const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}, porVoz ? { voz: true } : {}));
           C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], sugestoes: Array.isArray(o.sugestoes) ? o.sugestoes.slice(0, 4) : [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
-        } catch (e) { C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] }); }
-        guardarChat(C); ocupado = false; redesenhar();
+          avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, resposta: o.resposta || "", ferramentas: o.ferramentas || [], sugestoes: o.sugestoes || [], acoes: (o.acoes || []).map((a) => a.tipo), restantes: o.restantes, ms: Date.now() - t0 });
+        } catch (e) {
+          C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] });
+          avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, erro: e.message || "Erro", ms: Date.now() - t0 });
+        }
+        tocar(C); guardarChat(C); ocupado = false; redesenhar();
         // Perguntou falando: a resposta sai em voz alta.
         const ult = C.msgs.length - 1;
-        if (porVoz && C.msgs[ult] && !C.msgs[ult].erro) falar(C.msgs[ult].texto, ult);
+        if (porVoz && CONF.voz.respostaEmAudio && C.msgs[ult] && !C.msgs[ult].erro) falar(C.msgs[ult].texto, ult);
         if (!porVoz) txt.focus();
       };
       raiz.querySelector("#ch-form").onsubmit = (e) => { e.preventDefault(); enviar(txt.value); };
@@ -1125,6 +1331,7 @@
         let relogio = null;
         const fimMic = () => { if (relogio) relogio(); relogio = null; rec = null; mic.classList.remove("on"); mic.textContent = "🎤"; txt.placeholder = "Escreva ou fale 🎤"; };
         mic.onclick = () => {
+          tocar(C);
           if (rec) { try { rec.stop(); } catch (e) {} return; }
           if (ocupado) return;
           pararFala(); destravarFala();
@@ -1149,12 +1356,12 @@
             fimMic();
             if (dito) enviar(dito, { voz: true });
           };
-          try { rec.start(); mic.classList.add("on"); relogio = limitarFala(rec, mic); txt.placeholder = "Ouvindo… toque em ⏹ para enviar (até 1 minuto)"; }
+          try { rec.start(); mic.classList.add("on"); relogio = limitarFala(rec, mic); txt.placeholder = "Ouvindo… toque em ⏹ para enviar (até " + (CONF.voz.maxAudioSeg % 60 ? CONF.voz.maxAudioSeg + " segundos" : CONF.voz.maxAudioSeg / 60 + (CONF.voz.maxAudioSeg === 60 ? " minuto" : " minutos")) + ")"; }
           catch (e) { fimMic(); alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); }
         };
       }
       txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
-      txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
+      txt.oninput = () => { if (C.msgs.length) { tocar(C); guardarChat(C); } txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
       const ligarSug = () => raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
       ligarSug();
       if (assuntosChat === null) {
@@ -1569,5 +1776,10 @@
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
   }
 
-  if (est.token) carregar(); else telaEntrar("cpf");
+  // 11/12/2026: relógio de 15 s: sessão parada e chat parado (veja verChatParado).
+  if (est.sim) { try { sessionStorage.removeItem(CHAT_CHAVE); } catch (e) {} }
+  if (sessaoParada()) sair(true);
+  setInterval(() => { if (sessaoParada()) { sair(); return; } verChatParado(); }, 15000);
+  if (est.token) { marcarUso(); carregar(); } else confPronta.then(() => { const c = document.getElementById("cpf"); if (!est.token && est.passo === "cpf" && c && !c.value && !document.getElementById("digital") && temDigitalAqui()) telaEntrar("cpf"); });
+  if (!est.token) telaEntrar("cpf");
 })();

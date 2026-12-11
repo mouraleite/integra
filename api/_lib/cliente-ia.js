@@ -283,7 +283,11 @@ function criar(ctx) {
     const texto = String(corpo.mensagem || "").trim().slice(0, 1500);
     if (!texto) throw Object.assign(new Error("Escreva a sua mensagem."), { http: 400 });
     const meiaNoite = Date.parse(todayIsoSP() + "T00:00:00-03:00");
-    const feitas = await contarLogDesde(s.cpf, "chat", meiaNoite);
+    const feitas = await contarLogDesde(s.cpf, "chat", meiaNoite, s.visto_por || null);
+    // 11/12/2026: limite, nome e sugestões vêm das Configurações gerais do app.
+    const C = await require("./cliente-config").lerConfig();
+    const MAX_DIA = C.assistente.mensagensDia;
+    const nomeBot = C.assistente.nome && C.assistente.nome !== "Assistente Moura Leite" ? `Seu nome no app é "${C.assistente.nome}". Se o cliente perguntar quem você é, apresente-se por esse nome, como assistente virtual da Moura Leite.` : "";
     // Passou do limite do dia: vai para um atendente humano (abre o atendimento uma vez por dia).
     if (feitas >= MAX_DIA) {
       const jaPassou = await contarLogDesde(s.cpf, "chat_humano", meiaNoite);
@@ -315,7 +319,7 @@ function criar(ctx) {
         model: MODELO, max_tokens: 4000,
         betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         output_config: { effort: "low" },
-        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : []),
+        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : []),
         tools: fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : FERRAMENTAS,
         messages
       });
@@ -343,7 +347,7 @@ function criar(ctx) {
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
     const ref = require("crypto").randomBytes(9).toString("base64url");
-    return { resposta, acoes: unicas, sugestoes: recusou ? [] : sep.sugestoes, restantes: Math.max(0, MAX_DIA - feitas - 1), ref, ferramentas: acoes.map((a) => a.tipo).filter((x, i, l) => l.indexOf(x) === i).slice(0, 10) };
+    return { resposta, acoes: unicas, sugestoes: recusou || !C.assistente.sugestoes ? [] : sep.sugestoes, restantes: Math.max(0, MAX_DIA - feitas - 1), ref, ferramentas: acoes.map((a) => a.tipo).filter((x, i, l) => l.indexOf(x) === i).slice(0, 10) };
   }
 
   // Avaliação por estrelas de uma resposta (1 a 3 = detrator: o cliente diz o que faltou).

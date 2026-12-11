@@ -4187,6 +4187,12 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compromissario_prefeitura": "Compromissário (Prefeituras)",
     "compromissario_associacoes": "Compromissário (Associações)",
     "relacionamento_gestao": "Buscar Cliente",
+    "app-cli-assistente": "Assistente do app",
+    "app-cli-voz": "Voz do assistente",
+    "app-cli-tempos": "Tempos e notificações do app",
+    "app-cli-seguranca": "Segurança e acesso do app",
+    "app-cli-limites": "Limites do app",
+    "app-cli-simulador": "Simulador do App",
     "relacionamento_autorizacao": "Autorização de escritura",
     "relacionamento_terceiros": "Autorização de terceiros",
     "relacionamento_vencimento": "Alteração de vencimento",
@@ -4305,6 +4311,12 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compromissario_prefeitura": "building",
     "compromissario_associacoes": "users-round",
     "relacionamento_gestao": "users",
+    "app-cli-assistente": "bot",
+    "app-cli-voz": "mic",
+    "app-cli-tempos": "timer",
+    "app-cli-seguranca": "shield-check",
+    "app-cli-limites": "gauge",
+    "app-cli-simulador": "smartphone",
     "relacionamento_autorizacao": "scroll-text",
     "relacionamento_terceiros": "user-plus",
     "relacionamento_vencimento": "calendar-clock",
@@ -55446,7 +55458,12 @@ window.searchRelacionamento = async function() {
             const secondaryBannerHtml = uniqueMains.length
               ? `<div style="margin:0 18px 10px;padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.85rem;font-weight:700;">Este cliente é <strong>comprador secundário</strong> no contrato. Cliente principal: ${window.escapeHtmlText(uniqueMains.join(", "))}.</div>`
               : "";
+            // 11/12/2026: Simulador do App (só administrador): a tela do app deste cliente, sem entrar na conta dele.
+            const simAppHtml = (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin() && typeof window.abrirSimuladorApp === "function")
+              ? `<div style="display:flex;justify-content:flex-end;margin:0 18px 6px;"><button type="button" class="btn btn-outline btn-sm" id="rel-sim-app" title="Simular a tela do app deste cliente (teste, só administrador)" style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="smartphone" style="width:15px;height:15px;"></i> App</button></div>`
+              : "";
             infoContainer.innerHTML = `
+              ${simAppHtml}
               ${secondaryBannerHtml}
               <div class="cessao-customer-grid" style="padding:16px 18px;">
                   <div class="cessao-customer-field cessao-customer-field--wide">
@@ -55492,6 +55509,8 @@ window.searchRelacionamento = async function() {
               </div>
             `;
             customerCard.style.display = 'block';
+            const btSimApp = document.getElementById('rel-sim-app');
+            if (btSimApp) btSimApp.onclick = () => window.abrirSimuladorApp(customerId, fullCustomer.name);
             lucide.createIcons();
         }
     } catch(e) {

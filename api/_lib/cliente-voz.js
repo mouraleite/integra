@@ -24,11 +24,13 @@ function limpar(texto) {
 }
 
 // SSML pt-BR; datas dd/mm/aaaa lidas como data ("quinze de janeiro de dois mil e vinte e sete").
-function ssml(texto, voz) {
+// velocidade: % sobre o normal (−30 a +30), das Configurações gerais do app; padrão +5%.
+function ssml(texto, voz, velocidade) {
   const partes = limpar(texto).split(/(\b\d{2}\/\d{2}\/\d{4}\b)/);
   const corpo = partes.map((p, i) => (i % 2 ? `<say-as interpret-as="date" format="dmy">${escXml(p)}</say-as>` : escXml(p))).join("");
   const v = /^[a-z]{2}-[A-Z]{2}-[A-Za-z]+Neural$/.test(String(voz || "")) ? voz : VOZ_PADRAO;
-  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR"><voice name="${v}"><prosody rate="+5%">${corpo}</prosody></voice></speak>`;
+  const n = Number.isFinite(Number(velocidade)) && velocidade !== "" && velocidade != null ? Math.max(-30, Math.min(30, Math.round(Number(velocidade)))) : 5;
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR"><voice name="${v}"><prosody rate="${n >= 0 ? "+" : ""}${n}%">${corpo}</prosody></voice></speak>`;
 }
 
 async function sintetizar(texto, opts) {
@@ -51,7 +53,7 @@ async function sintetizar(texto, opts) {
         "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
         "User-Agent": "integra-area-cliente"
       },
-      body: ssml(limpo, o.voz || process.env.AZURE_SPEECH_VOICE)
+      body: ssml(limpo, o.voz || process.env.AZURE_SPEECH_VOICE, o.velocidade)
     });
   } catch (e) {
     throw Object.assign(new Error(e && e.name === "AbortError" ? "A voz demorou para responder." : "Não foi possível gerar a voz agora."), { http: 502 });

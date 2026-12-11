@@ -24,11 +24,10 @@ const { addBusinessDaysIso, todayIsoSP } = require("../../lib/br-calendar");
 const { verificarToken, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
-const SESSAO_MS = 2 * 60 * 60 * 1000;
-const OTP_MS = 10 * 60 * 1000;
-const MAX_BOLETOS_DIA = 3;
-const MAX_PEDIDOS_DIA = 5;
-const PREVIA_MS = 30 * 60 * 1000;
+// 11/12/2026: tempos e limites vêm das Configurações gerais do app (configuracoes.app_cliente_config).
+const CFG = require("./cliente-config");
+const cfg = () => CFG.lerConfig();
+const minMs = (m) => m * 60 * 1000;
 const MSG_PREVIA = "Visualização da equipe: aqui não se gera boleto novo nem se envia pedido.";
 
 function responder(res, status, obj) {
@@ -116,9 +115,13 @@ async function registrar(cpf, acao, titulo, detalhe, ip, s) {
   try { await supabaseAdmin().from("cliente_log").insert({ cpf, acao, titulo: titulo || null, detalhe: detalhe || {}, ip: ip || null }); } catch (e) {}
 }
 
-async function contarLogDesde(cpf, acao, desdeEpoch) {
-  const r = await supabaseAdmin().from("cliente_log").select("id", { count: "exact", head: true })
+// vistoPor (11/12/2026): null = só o que o próprio cliente fez; e-mail = só o que a equipe fez naquela sessão vigiada
+// (prévia/simulador), para o teste da equipe não gastar o limite do cliente. Sem o parâmetro, conta tudo.
+async function contarLogDesde(cpf, acao, desdeEpoch, vistoPor) {
+  let q = supabaseAdmin().from("cliente_log").select("id", { count: "exact", head: true })
     .eq("cpf", cpf).eq("acao", acao).gte("criado_em", new Date(desdeEpoch).toISOString());
+  if (vistoPor !== undefined) q = vistoPor ? q.eq("detalhe->>visto_por", vistoPor) : q.is("detalhe->>visto_por", null);
+  const r = await q;
   return r.count || 0;
 }
 
@@ -174,7 +177,7 @@ async function entrarTeste(cpf, ip) {
   if (!cli.length) return [404, { erro: "Este CPF de teste não tem cadastro de cliente no Sienge." }];
   const token = crypto.randomBytes(32).toString("base64url");
   const nome = String((cli[0] && cli[0].name) || "").trim();
-  const ins = await supabaseAdmin().from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + SESSAO_MS).toISOString(), ip });
+  const ins = await supabaseAdmin().from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + minMs((await cfg()).seguranca.sessaoMaxMin)).toISOString(), ip });
   if (ins.error) throw ins.error;
   await registrar(cpf, "entrou_teste", null, {}, ip);
   return [200, { ok: true, token, nome, teste: true }];
@@ -200,7 +203,8 @@ async function pedirCodigo(corpo, ip) {
   if (!graphMailConfigured()) return [503, { erro: "Envio de e-mail indisponível no momento." }];
   const codigo = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
   const sal = crypto.randomBytes(12).toString("hex");
-  const ins = await db.from("cliente_otp").insert({ cpf, codigo_hash: sha(sal + ":" + codigo), sal, expira_em: new Date(Date.now() + OTP_MS).toISOString(), ip });
+  const codigoMin = (await cfg()).seguranca.codigoMin;
+  const ins = await db.from("cliente_otp").insert({ cpf, codigo_hash: sha(sal + ":" + codigo), sal, expira_em: new Date(Date.now() + minMs(codigoMin)).toISOString(), ip });
   if (ins.error) throw ins.error;
   const nome = String((cli[0] && cli[0].name) || "").split(" ")[0];
   await sendMail({
@@ -210,7 +214,7 @@ async function pedirCodigo(corpo, ip) {
       <p>Olá${nome ? ", " + nome.charAt(0) + nome.slice(1).toLowerCase() : ""}.</p>
       <p>Seu código para entrar na Área do cliente da Moura Leite é:</p>
       <p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#105436">${codigo}</p>
-      <p>Ele vale por 10 minutos. Se não foi você que pediu, ignore este e-mail.</p></div>`
+      <p>Ele vale por ${codigoMin} minutos. Se não foi você que pediu, ignore este e-mail.</p></div>`
   });
   await registrar(cpf, "codigo", null, {}, ip);
   return [200, { ok: true, email: mascararEmail(email) }];
@@ -232,21 +236,35 @@ async function entrar(corpo, ip) {
     return [401, { erro: o.tentativas + 1 >= 5 ? "Código errado muitas vezes. Peça um novo código." : "Código errado. Confira e tente de novo." }];
   }
   await db.from("cliente_otp").update({ usado: true }).eq("id", o.id);
+  return [200, await novaSessao(cpf, ip, "entrou")];
+}
+
+async function novaSessao(cpf, ip, comoEntrou) {
+  const db = supabaseAdmin();
   const cli = await clientesDoCpf(cpf);
   const token = crypto.randomBytes(32).toString("base64url");
   const nome = String((cli[0] && cli[0].name) || "").trim();
-  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + SESSAO_MS).toISOString(), ip });
+  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf, customer_ids: cli.map((c) => String(c.id)), nome, expira_em: new Date(Date.now() + minMs((await cfg()).seguranca.sessaoMaxMin)).toISOString(), ip });
   if (ins.error) throw ins.error;
-  await registrar(cpf, "entrou", null, {}, ip);
-  return [200, { ok: true, token, nome }];
+  await registrar(cpf, comoEntrou, null, {}, ip);
+  // Selfie no primeiro acesso só quando ligada nas configurações do app.
+  const v = (await cfg()).seguranca.selfie ? await ident().statusVerificacao(cpf).catch(() => ({ status: "desligado" })) : { status: "desligado" };
+  return { ok: true, token, nome, verificar: v.status === "aprovado" || v.status === "desligado" ? "" : v.status, motivo: v.motivo || "" };
 }
 
 async function sessaoDe(req) {
   const t = String((req.headers || {})["x-cliente-token"] || "").trim();
   if (!t || t.length < 20) return null;
   const db = supabaseAdmin();
-  const r = await db.from("cliente_sessoes").select("cpf, customer_ids, nome, expira_em, visto_por").eq("token_hash", sha(t)).maybeSingle();
+  const r = await db.from("cliente_sessoes").select("cpf, customer_ids, nome, expira_em, visto_por, ultimo_uso, criado_em").eq("token_hash", sha(t)).maybeSingle();
   if (r.error || !r.data || Date.parse(r.data.expira_em) < Date.now()) return null;
+  // 11/12/2026: sessão do cliente parada além do tempo configurado termina por segurança (a da equipe segue o próprio prazo).
+  const uso = Date.parse(r.data.ultimo_uso || r.data.criado_em || "");
+  if (!r.data.visto_por && uso && Date.now() - uso > minMs((await cfg()).seguranca.sessaoInativaMin)) {
+    db.from("cliente_sessoes").delete().eq("token_hash", sha(t)).then(() => {}, () => {});
+    return null;
+  }
+  delete r.data.ultimo_uso; delete r.data.criado_em;
   db.from("cliente_sessoes").update({ ultimo_uso: new Date().toISOString() }).eq("token_hash", sha(t)).then(() => {}, () => {});
   return Object.assign({ token_hash: sha(t) }, r.data);
 }
@@ -269,13 +287,29 @@ async function podeVerComoCliente(email) {
     return PERMS_PREVIA.some((b) => ["_acessar", "_visualizar", "_editar"].some((a) => perms[b + a] === true));
   });
 }
-async function previa(req, corpo, ip) {
+// 11/12/2026: administrador do Integra (simulador do app e Configurações gerais do app).
+async function ehAdmin(email) {
+  const cad = await cadastrosAtivos(email);
+  return Array.isArray(cad) && cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+}
+async function emailIntegra(req) {
   const tok = String((req.headers || {})["x-integra-token"] || "");
-  if (!tok) return [401, { erro: "Entre com a sua conta Microsoft da Moura Leite." }];
+  if (!tok) throw Object.assign(new Error("Entre com a sua conta Microsoft da Moura Leite."), { http: 401 });
   const login = await verificarToken(tok).catch(() => ({ ok: false }));
-  if (!login.ok) return [401, { erro: "Login da Moura Leite não confirmado." }];
-  const email = String(login.email || "").toLowerCase();
-  if (!(await podeVerComoCliente(email))) return [403, { erro: "Sem permissão de Cobrança para ver como cliente." }];
+  if (!login.ok) throw Object.assign(new Error("Login da Moura Leite não confirmado."), { http: 401 });
+  return String(login.email || "").toLowerCase();
+}
+async function admin(req) {
+  const email = await emailIntegra(req);
+  if (!(await ehAdmin(email))) throw Object.assign(new Error("Disponível só para administrador."), { http: 403 });
+  return email;
+}
+// simulador: true = Simulador do App (Relacionamento › Buscar Cliente), só administrador; mesma sessão vigiada da prévia.
+async function previa(req, corpo, ip) {
+  const sim = corpo.simulador === true;
+  const email = await emailIntegra(req);
+  if (sim ? !(await ehAdmin(email)) : !(await podeVerComoCliente(email))) return [403, { erro: sim ? "Simulador disponível só para administrador." : "Sem permissão de Cobrança para ver como cliente." }];
+  const previaMin = (await cfg()).seguranca.previaMin;
   const cid = so(corpo.customerId);
   if (!cid) return [400, { erro: "Cliente inválido." }];
   const db = supabaseAdmin();
@@ -286,10 +320,10 @@ async function previa(req, corpo, ip) {
   const ids = cpf ? (await clientesDoCpf(cpf)).map((x) => String(x.id)) : [String(c.data.id)];
   if (!ids.includes(String(c.data.id))) ids.push(String(c.data.id));
   const token = crypto.randomBytes(32).toString("base64url");
-  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf: cpf || "id:" + cid, customer_ids: ids, nome: String(c.data.name || "").trim(), expira_em: new Date(Date.now() + PREVIA_MS).toISOString(), ip, visto_por: email });
+  const ins = await db.from("cliente_sessoes").insert({ token_hash: sha(token), cpf: cpf || "id:" + cid, customer_ids: ids, nome: String(c.data.name || "").trim(), expira_em: new Date(Date.now() + minMs(previaMin)).toISOString(), ip, visto_por: email });
   if (ins.error) throw ins.error;
-  await registrar(cpf || "id:" + cid, "previa", null, { visto_por: email, customerId: cid }, ip);
-  return [200, { ok: true, token, nome: String(c.data.name || "").trim(), previa: true, minutos: PREVIA_MS / 60000 }];
+  await registrar(cpf || "id:" + cid, sim ? "simulador" : "previa", null, { visto_por: email, customerId: cid }, ip);
+  return [200, { ok: true, token, nome: String(c.data.name || "").trim(), previa: true, simulador: sim, minutos: previaMin }];
 }
 
 /* ---------------- títulos do cliente ---------------- */
@@ -727,7 +761,7 @@ async function boleto(s, corpo, ip) {
     if (v && v >= hoje && v <= addBusinessDaysIso(hoje, 2)) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
   }
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " O cliente geraria aqui o boleto das parcelas vencidas escolhidas."), { http: 403 });
-  if (await contarLog(s.cpf, "boleto_gerado", 864e5) >= MAX_BOLETOS_DIA) throw Object.assign(new Error("Você já gerou " + MAX_BOLETOS_DIA + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
+  if (await contarLog(s.cpf, "boleto_gerado", 864e5) >= (await cfg()).limites.boletosDia) throw Object.assign(new Error("Você já gerou " + (await cfg()).limites.boletosDia + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
   const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
   const { companyId, conta } = await bol.contaDoCentroCusto(cc);
   const vencimento = addBusinessDaysIso(hoje, dias);
@@ -1002,7 +1036,7 @@ async function pedido(s, corpo, ip) {
   if (!tipo) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const b = await tituloDoCliente(s, corpo.titulo);
-  if (await contarLog(s.cpf, "pedido", 864e5) >= MAX_PEDIDOS_DIA) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A cobrança vai responder em breve."), { http: 429 });
+  if (await contarLog(s.cpf, "pedido", 864e5) >= (await cfg()).limites.pedidosDia) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A cobrança vai responder em breve."), { http: 429 });
   const est = await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5);
   const linhas = est.data || [];
   const det = corpo.detalhe && typeof corpo.detalhe === "object" ? JSON.parse(JSON.stringify(corpo.detalhe).slice(0, 8000)) : {};
@@ -1116,14 +1150,15 @@ async function salvarCadastro(s, corpo, ip) {
   if (await contarLog(s.cpf, "cadastro", 864e5) >= 5) throw Object.assign(new Error("Você já fez 5 alterações hoje. Tente de novo amanhã."), { http: 429 });
   const id = s.customer_ids[0];
   if (bloco === "email") {
-    const exp = Date.now() + OTP_MS;
+    const codigoMin = (await cfg()).seguranca.codigoMin;
+    const exp = Date.now() + minMs(codigoMin);
     if (!corpo.codigo) {
       if (!graphMailConfigured()) throw Object.assign(new Error("Envio de e-mail indisponível no momento."), { http: 503 });
       const codigo = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
       await sendMail({ to: novo.email, subject: "Confirme seu e-mail: " + codigo, html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0f172a">
         <p>Para trocar o e-mail do seu cadastro na Moura Leite, use o código:</p>
         <p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#105436">${codigo}</p>
-        <p>Ele vale por 10 minutos. Se não foi você que pediu, ignore este e-mail.</p></div>` });
+        <p>Ele vale por ${codigoMin} minutos. Se não foi você que pediu, ignore este e-mail.</p></div>` });
       await registrar(s.cpf, "cadastro_codigo", null, {}, ip, s);
       return { confirmar: true, email: novo.email, prova: exp + "." + assinarEmail(s.cpf, novo.email, exp, codigo) };
     }
@@ -1312,7 +1347,7 @@ async function vencimentoOpcoes(s, corpo) {
 async function vencimentoPedir(s, corpo, ip) {
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const titulo = so(corpo.titulo), dia = Number(corpo.dia);
-  if (await contarLog(s.cpf, "pedido", 864e5) >= MAX_PEDIDOS_DIA) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
+  if (await contarLog(s.cpf, "pedido", 864e5) >= (await cfg()).limites.pedidosDia) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
   const { b, est, regra } = await dadosVencimento(s, titulo);
   if (regra.motivo) throw Object.assign(new Error(regra.motivo), { http: 409 });
   if (!regra.dias.includes(dia)) throw Object.assign(new Error("Escolha o dia 10, 15 ou 20 (diferente do dia de hoje)."), { http: 400 });
@@ -1456,7 +1491,7 @@ async function cessaoArquivo(s, corpo, ip) {
 async function cessaoEnviar(s, corpo, ip) {
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const titulo = so(corpo.titulo);
-  if (await contarLog(s.cpf, "pedido", 864e5) >= MAX_PEDIDOS_DIA) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
+  if (await contarLog(s.cpf, "pedido", 864e5) >= (await cfg()).limites.pedidosDia) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A equipe vai responder em breve."), { http: 429 });
   const b = await tituloDoCliente(s, titulo);
   const regra = regraCessao(b, await lerParcelas(titulo), todayIsoSP());
   if (regra.motivo) throw Object.assign(new Error(regra.motivo), { http: 409 });
@@ -1545,8 +1580,11 @@ async function meusPedidos(s) {
   return { pedidos: venc.concat(r.data || []).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 20) };
 }
 
-/* ---------------- assistente de IA (Claude) ---------------- */
-let _ia = null;
+/* ---------------- identidade (selfie + digital) e assistente de IA ---------------- */
+let _ident = null, _ia = null;
+function ident() {
+  return _ident || (_ident = require("./cliente-identidade").criar({ supabaseAdmin, sendMail, graphMailConfigured, sha, so, registrar, clientesDoCpf, emailAtual, EMAIL_RELACIONAMENTO }));
+}
 // Avaliação por estrelas das respostas do assistente (Base de conhecimento no Relacionamento).
 async function gravarAvaliacao(linha) {
   const r = await supabaseAdmin().from("cliente_ia_avaliacoes").insert(linha);
@@ -1555,6 +1593,18 @@ async function gravarAvaliacao(linha) {
 function ia() {
   return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao }));
 }
+// Equipe (login Microsoft + permissão de Cobrança): fila de verificações de primeiro acesso.
+async function equipe(req) {
+  const tok = String((req.headers || {})["x-integra-token"] || "");
+  if (!tok) throw Object.assign(new Error("Entre com a sua conta Microsoft da Moura Leite."), { http: 401 });
+  const login = await verificarToken(tok).catch(() => ({ ok: false }));
+  if (!login.ok) throw Object.assign(new Error("Login da Moura Leite não confirmado."), { http: 401 });
+  const email = String(login.email || "").toLowerCase();
+  if (!(await podeVerComoCliente(email))) throw Object.assign(new Error("Sem permissão de Cobrança."), { http: 403 });
+  return email;
+}
+// Com verificação pendente, a sessão só faz estas ações.
+const LIVRES_SEM_VERIFICACAO = new Set(["sair", "verificacao-status", "verificacao-enviar"]);
 
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() === "OPTIONS") return responder(res, 204, {});
@@ -1576,8 +1626,55 @@ module.exports = async function handler(req, res) {
       const [st, obj] = acao === "codigo" ? await pedirCodigo(corpo, ip) : await entrar(corpo, ip);
       return responder(res, st, obj);
     }
+    if (acao === "equipe-verificacoes") { await equipe(req); return responder(res, 200, await ident().listarPendentes()); }
+    if (acao === "equipe-verificar") { const em = await equipe(req); return responder(res, 200, await ident().decidir(em, corpo)); }
+    // 11/12/2026: Configurações gerais do app. O app lê o essencial (sem sessão); o Integra edita (só administrador).
+    if (acao === "app-config") return responder(res, 200, Object.assign(CFG.paraApp(await cfg()), { vozAzure: require("./cliente-voz").configurada() }));
+    if (acao === "config-ler") {
+      await admin(req);
+      const c = await cfg();
+      return responder(res, 200, { config: c, padrao: CFG.PADRAO, faixas: CFG.FAIXAS, vozes: CFG.VOZES, vozAzure: require("./cliente-voz").configurada(), alterado: c._alterado || null });
+    }
+    if (acao === "config-salvar") {
+      const em = await admin(req);
+      if (passouLimite("cfg:" + em, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas alterações seguidas. Aguarde alguns minutos." });
+      const v = await CFG.salvar(corpo.config, em);
+      registrar("equipe", "config_app", null, { por: em }, ip).catch(() => {});
+      return responder(res, 200, { ok: true, config: v, alterado: v._alterado });
+    }
+    if (acao === "config-ouvir-voz") {
+      const em = await admin(req);
+      if (passouLimite("cfgv:" + em, 30, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      const V = require("./cliente-voz");
+      if (!V.configurada()) return responder(res, 200, { indisponivel: true });
+      const voz = CFG.VOZES.find((x) => x.id === corpo.voz);
+      if (!voz) return responder(res, 400, { erro: "Voz inválida." });
+      const nome = String(corpo.nome || (await cfg()).assistente.nome).slice(0, 40);
+      const o = await V.sintetizar("Olá! Eu sou " + nome + ", da Moura Leite. Posso ajudar com o seu boleto, que vence em 15/01/2027, e com o andamento do seu loteamento.", { voz: voz.id, velocidade: corpo.velocidade });
+      return responder(res, 200, { audio: o.audio, tipo: o.tipo });
+    }
+    if ((acao === "passkey-opcoes-entrada" || acao === "passkey-entrar" || acao === "passkey-opcoes-registro" || acao === "passkey-registrar") && !(await cfg()).seguranca.digital) return responder(res, 403, { erro: "Entrada com a digital desligada. Entre com o código por e-mail." });
+    if (acao === "passkey-opcoes-entrada") {
+      if (passouLimite("pk:" + ip, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
+      return responder(res, 200, await ident().opcoesEntrada(req));
+    }
+    if (acao === "passkey-entrar") {
+      if (passouLimite("pk:" + ip, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
+      const cpf = await ident().conferirEntrada(req, corpo);
+      return responder(res, 200, await novaSessao(cpf, ip, "entrou_digital"));
+    }
     const s = await sessaoDe(req);
     if (!s) return responder(res, 401, { erro: "Sua sessão terminou. Entre de novo.", sair: true });
+    if (!LIVRES_SEM_VERIFICACAO.has(acao) && (await cfg()).seguranca.selfie) {
+      const v = await ident().exigirVerificacao(s);
+      if (v) return responder(res, 403, { erro: v.status === "pendente" ? "Estamos conferindo a sua foto. Avisamos por e-mail quando o acesso for liberado." : "Para o primeiro acesso, envie uma foto segurando o documento ao lado do rosto.", verificar: v.status, motivo: v.motivo || "" });
+    }
+    if (acao === "verificacao-status") return responder(res, 200, s.visto_por ? { status: "aprovado" } : await ident().statusVerificacao(s.cpf));
+    if (acao === "verificacao-enviar") return responder(res, 200, await ident().enviarVerificacao(s, corpo, ip));
+    if (acao === "passkey-opcoes-registro") return responder(res, 200, await ident().opcoesRegistro(req, s));
+    if (acao === "passkey-registrar") return responder(res, 200, await ident().registrarPasskey(req, s, corpo, ip));
+    if (acao === "passkeys") return responder(res, 200, await ident().listarPasskeys(s));
+    if (acao === "passkey-remover") return responder(res, 200, await ident().removerPasskey(s, corpo, ip));
     if (acao === "chat") {
       if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
       return responder(res, 200, await ia().chat(s, corpo, ip));
@@ -1587,7 +1684,8 @@ module.exports = async function handler(req, res) {
       if (passouLimite("voz:" + s.cpf, 20, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
       const V = require("./cliente-voz");
       if (!V.configurada()) return responder(res, 200, { indisponivel: true });
-      const o = await V.sintetizar(String(corpo.texto || "").slice(0, V.MAX_TEXTO));
+      const cv = (await cfg()).voz;
+      const o = await V.sintetizar(String(corpo.texto || "").slice(0, V.MAX_TEXTO), { voz: cv.padrao, velocidade: cv.velocidade });
       if (o.caracteres) registrar(s.cpf, "voz", null, { caracteres: o.caracteres }, ip, s).catch(() => {});
       return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
@@ -1625,3 +1723,4 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno };
+module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();
