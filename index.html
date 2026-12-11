@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=3eb622c1c9">
+  <link rel="stylesheet" href="css/style.css?v=86e364149f">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1614,7 +1614,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2470 &nbsp;&middot;&nbsp; 11/12/2026
+            v1.0.2472 &nbsp;&middot;&nbsp; 11/12/2026
           </span>
         </div>
       </div>
@@ -3944,7 +3944,8 @@ Promitente comprador(a)</textarea>
               <div id="home-op-preview-bar" style="display: none; margin-top: 16px; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span style="font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; opacity: 0.9;">Visualizando como operadora:</span>
                 <select id="home-op-preview-select" onchange="window.setHomePreviewOperator(this.value)" style="border: none; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; font-weight: 600; color: #105436; background: #fff; cursor: pointer; max-width: 320px;"></select>
-                <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Resultado dos últimos 30 dias, o que fazer e clientes para olhar (3 páginas)" style="display: none; align-items: center; gap: 6px; border: none; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer;"><i data-lucide="clipboard-list" style="width: 15px; height: 15px;"></i>Rodar diagnóstico</button>
+                <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Resultado dos últimos 30 dias, o que fazer, o que ficou pendente e clientes para olhar (4 páginas)" style="display: none; align-items: center; gap: 6px; border: none; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer;"><i data-lucide="clipboard-list" style="width: 15px; height: 15px;"></i>Rodar diagnóstico</button>
+                <button type="button" id="home-op-diagnostico-email-btn" onclick="window.enviarDiagnosticoTeste()" title="Teste do e-mail de segunda (resumo + PDF) desta operadora: vai só para você" style="display: none; align-items: center; gap: 6px; border: none; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer;"><i data-lucide="mail" style="width: 15px; height: 15px;"></i>Enviar teste por e-mail</button>
               </div>
             </div>
             <i data-lucide="sparkles" style="position: absolute; right: 20px; top: 20px; width: 80px; height: 80px; opacity: 0.1; transform: rotate(15deg);"></i>
@@ -9330,7 +9331,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/app.js?v=902f6a9f4f"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=f0afb84e2d"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
-  <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
+  <script defer src="js/fiscal/followup-cnd.js?v=1fcfde8447"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
@@ -9347,7 +9348,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
   <script defer src="js/nucleo/caixa-respostas.js?v=7c60cc2620"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=9bd46bd58c"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=e4e9974943"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=11248e2524"></script>
   <script defer src="js/cobranca/anexos.js?v=0b8fe7b03b"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
@@ -9376,7 +9377,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
-  <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
+  <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=f731eb64ed"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
   <script defer src="js/nucleo/config-users.js?v=6cb08f7a17"></script>
   <script defer src="js/nucleo/suporte.js?v=8960c310ef"></script>
@@ -9395,10 +9396,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/relacionamento/base-conhecimento.js?v=2f05bef980"></script>
   <script defer src="js/relacionamento/simulador-app.js?v=0a1de341b2"></script>
   <script defer src="js/configuracoes/app-cliente.js?v=11bd3dc615"></script>
-  <script defer src="js/nucleo/score-cliente.js?v=c29d686a59"></script>
+  <script defer src="js/nucleo/score-cliente.js?v=c33bf24a98"></script>
   <script defer src="js/comercial/black-list.js?v=69224770da"></script>
-  <script defer src="js/cobranca/score-config.js?v=7dcc400e80"></script>
-  <script defer src="js/relacionamento/sdr-popup.js?v=3b0331a2e2"></script>
+  <script defer src="js/cobranca/score-config.js?v=29a64ed147"></script>
+  <script defer src="js/relacionamento/sdr-popup.js?v=994539a025"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
   <script defer src="js/cobranca/doc-assinatura.js?v=e4ce8db074"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>

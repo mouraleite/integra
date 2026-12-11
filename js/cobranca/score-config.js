@@ -21,6 +21,8 @@
     ["valorReferencia", "Valor de parcela (R$) que vale o peso normal; parcela maior ganha mais e perde menos"],
     ["fatorMin", "Peso mínimo de uma parcela pelo valor (ex.: 0,5)"],
     ["fatorMax", "Peso máximo de uma parcela pelo valor (ex.: 4)"],
+    ["valorLoteReferencia", "Valor do lote (R$) a partir do qual o lote quitado ganha bônus"],
+    ["fatorLoteMax", "Bônus máximo pelo valor do lote quitado (×, ex.: 2)"],
     ["adimplente", "Cada lote comprado e em dia"],
     ["inadimplente", "Cada contrato em atraso hoje"],
     ["distrato", "Cada distrato"],
@@ -49,7 +51,7 @@
             <thead><tr style="text-align:left;color:#64748b"><th style="padding:8px">O que conta</th><th style="padding:8px">Padrão</th><th style="padding:8px">Pontos usados</th></tr></thead>
             <tbody>${CAMPOS.map(([k, t]) => `<tr style="border-top:1px solid #e5e7eb">
               <td style="padding:8px">${esc(t)}</td><td style="padding:8px">${P[k] > 0 && k !== "base" ? "+" : ""}${P[k]}</td>
-              <td style="padding:8px"><input type="number" step="${["fatorMin", "fatorMax", "multAVista"].includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${cad[k] != null && cad[k] !== "" ? esc(cad[k]) : ""}" placeholder="${P[k]}" style="width:110px" ${ed ? "" : "disabled"}></td></tr>`).join("")}</tbody>
+              <td style="padding:8px"><input type="number" step="${["fatorMin", "fatorMax", "multAVista", "fatorLoteMax"].includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${cad[k] != null && cad[k] !== "" ? esc(cad[k]) : ""}" placeholder="${P[k]}" style="width:110px" ${ed ? "" : "disabled"}></td></tr>`).join("")}</tbody>
           </table>
           ${ed ? `<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-primary btn-sm" id="score-config-salvar">Salvar</button></div>` : ""}
         </section>
@@ -61,7 +63,7 @@
       const pesos = {};
       document.querySelectorAll("#score-config-box input[data-peso]").forEach((i) => {
         const v = String(i.value).trim();
-        if (v !== "" && Number.isFinite(Number(v))) pesos[i.getAttribute("data-peso")] = ["fatorMin", "fatorMax", "multAVista"].includes(i.getAttribute("data-peso")) ? Math.round(Number(v) * 100) / 100 : Math.round(Number(v));
+        if (v !== "" && Number.isFinite(Number(v))) pesos[i.getAttribute("data-peso")] = ["fatorMin", "fatorMax", "multAVista", "fatorLoteMax"].includes(i.getAttribute("data-peso")) ? Math.round(Number(v) * 100) / 100 : Math.round(Number(v));
       });
       const u = (window.AppState && AppState.currentUser) || {};
       const novo = { pesos, por: u.name || u.nome || u.email || "", em: new Date().toISOString() };

@@ -543,6 +543,20 @@ const FollowupCndApp = {
     try { localStorage.setItem(this.ACK, JSON.stringify({ day: this.hoje(), email: e.email, ids: mesmos })); } catch (err) {}
   },
 
+  /** CND pendentes (prazo de 10 dias vencido, sem certidão) de um operador, para insights, sprint e diagnóstico.
+      user: { email, name } do cadastro. Usa os itens já carregados (avisar() carrega na entrada). */
+  pendentesDe(user) {
+    const hoje = this.hoje();
+    const mail = String((user && user.email) || "").trim().toLowerCase();
+    const nome = this.semAcento((user && user.name) || "");
+    return (this.itens || []).filter((it) => {
+      if (!it || it.cndEntregue || String(it.prazo || "") > hoje) return false;
+      const m = String(it.responsavelEmail || "").toLowerCase();
+      if (mail && m) return m === mail;
+      return !!nome && this.semAcento(it.responsavelNome) === nome;
+    });
+  },
+
   async avisar() {
     try { await this.carregar(); } catch (e) { return; }
     const hoje = this.hoje();
@@ -554,21 +568,59 @@ const FollowupCndApp = {
     this.abrirPopup(pend.map(function(it) { return it.id; }), true);
   },
 
+  /** Dias corridos de iso1 até iso2 (iso2 - iso1). */
+  diasDe(iso1, iso2) {
+    const f = (x) => { const p = String(x || "").slice(0, 10).split("-"); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); };
+    const a = f(iso1);
+    const b = f(iso2);
+    if (isNaN(a.getTime()) || isNaN(b.getTime())) return 0;
+    return Math.round((b - a) / 86400000);
+  },
+
+  /** Um cartão por lote no pop-up "Providenciar a CND": quem, onde, prazo e o anexo da certidão. */
   linhaPopup(it, previa) {
-    const cidade = it.cidade || "Cidade não identificada";
-    const matricula = it.matricula || "não localizada no cadastro";
-    return `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:12px;">
-      <p style="margin:0 0 8px;font-weight:700;color:#0f172a;">${this.esc(it.relato || this.relatoDe(it))}</p>
-      <div class="fcnd-pop-grade">
-        <span>Cidade</span><strong>${this.esc(cidade)}</strong>
-        <span>Empreendimento</span><strong>${this.esc(it.empreendimento || "—")}</strong>
-        <span>Unidade</span><strong>${this.esc(it.unidade || "—")}</strong>
-        <span>Matrícula</span><strong>${this.esc(matricula)}</strong>
+    const hoje = this.hoje();
+    const atraso = this.diasDe(it.prazo, hoje);
+    const doc = String(it.documento || "documento de IPTU");
+    const ehCpd = /\bCPD\b|POSITIVA/i.test(doc);
+    const cc = String(it.empreendimento || "").match(/^\s*(\d{4,6})/);
+    const empNome = String(it.empreendimento || "—").replace(/^\s*\d{4,6}\s*[-–]\s*/, "");
+    const prazoTxt = atraso > 0 ? "Atrasada há " + atraso + (atraso === 1 ? " dia" : " dias") : atraso === 0 ? "Vence hoje" : "Vence em " + this.fmt(it.prazo);
+    const chip = (cls, ico, txt) => `<span class="fcnd-chip ${cls}"><i data-lucide="${ico}"></i>${this.esc(txt)}</span>`;
+    return `<div class="fcnd-card${atraso > 0 ? " is-atraso" : ""}">
+      <div class="fcnd-card-top">
+        <div>
+          <div class="fcnd-card-tit">${this.esc(it.customerName || "Cliente")}${it.saleId ? ` <small>· título ${this.esc(it.saleId)}</small>` : ""}</div>
+          <div class="fcnd-card-sub">${this.esc((cc ? cc[1] + " · " : "") + empNome)}${it.unidade ? " · <b>" + this.esc(it.unidade) + "</b>" : ""}</div>
+        </div>
+        ${chip(atraso > 0 ? "verm" : "amar", "alarm-clock", prazoTxt)}
       </div>
-      <label style="display:block;font-size:0.82rem;font-weight:700;margin-bottom:4px;">CND do lote</label>
-      <input type="file" class="fcnd-arq" data-id="${this.esc(it.id)}" accept=".pdf,application/pdf"${previa ? " disabled" : ""} style="width:100%;box-sizing:border-box;padding:8px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;">
-      <p class="fcnd-arq-msg" data-id="${this.esc(it.id)}" style="margin:6px 0 0;font-size:0.78rem;color:#64748b;"></p>
+      <div class="fcnd-chips">
+        ${chip("", "file-x", "Distrato em " + this.fmt(it.dataDistrato))}
+        ${chip(ehCpd ? "verm" : "", "receipt", ehCpd ? "Apresentou CPD (certidão positiva)" : "Apresentou " + doc)}
+      </div>
+      <div class="fcnd-pop-grade">
+        <span><i data-lucide="map-pin"></i>Cidade</span><strong>${this.esc(it.cidade || "não identificada")}</strong>
+        <span><i data-lucide="building-2"></i>Empreendimento</span><strong>${this.esc(it.empreendimento || "—")}</strong>
+        <span><i data-lucide="square-dashed"></i>Unidade</span><strong>${this.esc(it.unidade || "—")}</strong>
+        <span><i data-lucide="scroll-text"></i>Matrícula</span><strong>${it.matricula ? this.esc(it.matricula) : '<em class="fcnd-falta">não localizada no cadastro</em>'}</strong>
+      </div>
+      <label class="fcnd-drop${previa ? " is-off" : ""}">
+        <i data-lucide="upload"></i>
+        <span><b>Anexar a CND do lote</b><small>PDF da certidão negativa da prefeitura</small></span>
+        <input type="file" class="fcnd-arq" data-id="${this.esc(it.id)}" accept=".pdf,application/pdf"${previa ? " disabled" : ""} onchange="FollowupCndApp.arquivoEscolhido(this)">
+      </label>
+      <p class="fcnd-arq-msg" data-id="${this.esc(it.id)}"></p>
     </div>`;
+  },
+
+  arquivoEscolhido(el) {
+    const id = el.getAttribute("data-id");
+    const msg = document.querySelector('.fcnd-arq-msg[data-id="' + id + '"]');
+    const f = el.files && el.files[0];
+    const lab = el.closest(".fcnd-drop");
+    if (lab) lab.classList.toggle("is-ok", !!f);
+    if (msg) { msg.style.color = "#105436"; msg.textContent = f ? "Pronto para enviar: " + f.name : ""; }
   },
 
   abrirPopup(ids, automatico) {
@@ -592,16 +644,25 @@ const FollowupCndApp = {
     pop.id = idPop;
     pop.style.cssText = "position:fixed;inset:0;background:rgba(12,41,29,0.55);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px;";
     const blocos = itens.map((it) => this.linhaPopup(it, previa)).join("");
-    pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:min(640px,100%);max-height:min(88vh,760px);overflow:auto;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
-      <div style="background:#105436;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <div style="color:#fff;font-size:0.95rem;font-weight:800;">Providenciar a CND</div>
+    const n = itens.length;
+    pop.innerHTML = `<div class="fcnd-pop">
+      <div class="fcnd-pop-hd">
+        <div class="fcnd-pop-ico"><i data-lucide="file-badge"></i></div>
+        <div><div class="fcnd-pop-tit">Providenciar a CND</div><div class="fcnd-pop-sub">${n} ${n === 1 ? "lote distratado" : "lotes distratados"} sem certidão negativa · prazo de 10 dias corridos após o distrato</div></div>
         <button type="button" class="btn btn-fechar" onclick="${fechar}">Fechar</button>
       </div>
-      <div style="padding:18px;">
-        <p style="margin:0 0 12px;font-size:0.86rem;color:#334155;line-height:1.45;">Passaram 10 dias corridos do distrato. Providencie a CND do lote. Cidade, empreendimento, unidade e matrícula estão abaixo para a pesquisa na prefeitura. A certidão sobe no anexo da unidade.</p>
+      <div class="fcnd-pop-corpo">
+        <ol class="fcnd-passos">
+          <li><b>Pesquise na prefeitura</b> com a cidade e a matrícula do lote.</li>
+          <li><b>Regularize o débito</b> se a certidão sair positiva (CPD).</li>
+          <li><b>Anexe a CND em PDF</b>: ela sobe no anexo da unidade no Sienge e o follow-up fecha.</li>
+        </ol>
         ${blocos}
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button type="button" class="btn btn-cancel" onclick="${fechar}">Cancelar</button>
+      </div>
+      <div class="fcnd-pop-pe">
+        <span>O pop-up volta amanhã enquanto a CND não for anexada.</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-cancel" onclick="${fechar}">Lembrar depois</button>
           ${previa
             ? `<button type="button" class="btn btn-primary" disabled title="Prévia: nada é enviado">Enviar CND</button>`
             : `<button type="button" class="btn btn-primary" id="fcnd-enviar" onclick="FollowupCndApp.enviarCnd()">Enviar CND</button>`}
@@ -609,6 +670,7 @@ const FollowupCndApp = {
       </div>
     </div>`;
     document.body.appendChild(pop);
+    if (window.lucide && typeof window.lucide.createIcons === "function") { try { window.lucide.createIcons(); } catch (e) {} }
   },
 
   /** Prévia para a gestão de pop-ups: itens pendentes já em memória (cópia) ou um exemplo. Sem carregar nem gravar. */
