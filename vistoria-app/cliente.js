@@ -875,14 +875,11 @@
     const bloco = (id, ic, tit, val) => est.previa
       ? `<div class="cd-linha"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado</span>`}</span></span></div>`
       : `<button type="button" class="cd-linha" data-edc="${id}"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</span></span><span class="cd-alt">Alterar</span></button>`;
-    const conf = d.confirmadoEm && !precisaConfirmar()
-      ? `<div class="cd-conf ok-c">✓ Dados confirmados em ${esc(data(String(d.confirmadoEm).slice(0, 10)))}</div>`
-      : !est.previa ? `<div class="cd-conf pede"><span>Seus dados continuam certos? Confirme uma vez por ano.</span><button type="button" class="btn" id="cd-ok">Está tudo certo</button></div>` : "";
+    // 11/12/2026: sem faixa "Está tudo certo" em Minha conta; a conferência anual fica só no chat (12 meses sem atualizar).
     return `<div class="cd-tit">Meus dados</div>
       ${bloco("email", "✉️", "E-mail", esc(d.email))}
       ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
-      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}
-      ${conf}`;
+      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}`;
   }
   // 11/12/2026: confirmação anual (servidor: cadastro.confirmar; no simulador, uma vez por sessão para testar).
   function precisaConfirmar() {
@@ -905,8 +902,6 @@
     const b2 = document.getElementById("conta-dados"); if (!b2) return;
     b2.innerHTML = htmlBlocosDados(est.cadastro);
     b2.querySelectorAll("[data-edc]").forEach((b) => { b.onclick = () => { painel("Meus dados", ""); dadosEditar(est.cadastro, b.getAttribute("data-edc")); }; });
-    const ok = b2.querySelector("#cd-ok");
-    if (ok) ok.onclick = async () => { ok.disabled = true; ok.textContent = "Confirmando…"; try { await confirmarDados(); contaDados(); } catch (e) { ok.disabled = false; ok.textContent = "Está tudo certo"; alert(e.message); } };
   }
   function dadosVer(d, aviso) {
     // 10/12/2026: o bloco inteiro abre a edição (mais fácil de tocar no celular).
