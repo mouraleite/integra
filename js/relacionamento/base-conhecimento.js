@@ -29,6 +29,9 @@
   const UN_PRAZO = { min: ["minuto", "minutos"], h: ["hora", "horas"], du: ["dia útil", "dias úteis"], d: ["dia", "dias"] };
   const textoPrazo = (p) => { const n = p && Number(p.n); if (!(n > 0) || !UN_PRAZO[p.un]) return ""; return String(n).replace(".", ",") + " " + UN_PRAZO[p.un][n === 1 ? 0 : 1]; };
   const CSS_ESC = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"'));
+  // Documentos da Gestão de documentos (menu "O que deseja gerenciar?" da ficha, js/nucleo/app.js).
+  const DOCS_GESTAO = ["Aditamento", "Alteração de vencimento", "Autorização de Escritura", "Autorização de terceiros", "Cessão de direitos", "Permuta de lote", "Termo de quitação", "Averbação de quitação em matrícula"];
+  const docDaEtapa = (e) => { if (e.doc && DOCS_GESTAO.indexOf(e.doc) >= 0) return e.doc; const t = String(e.texto || "").toLowerCase(); return DOCS_GESTAO.find((d) => t.indexOf(d.toLowerCase()) >= 0) || ""; };
   const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const TIPOS = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -113,6 +116,7 @@
   #bc-root .bc-fx-item.on .bc-fx-n { box-shadow: 0 0 0 3px #bbf7d0; }
   #bc-root .bc-fx-item:hover .bc-fx-dz::before, #bc-root .bc-fx-item.on .bc-fx-dz::before { background: #d97706; }
   #bc-root .bc-fx-tempo { display: inline-block; margin-top: 4px; font-size: .68rem; font-weight: 600; color: #92400e; background: #fef3c7; border-radius: 99px; padding: 1px 8px; }
+  #bc-root .bc-fx-gd { display: block; width: max-content; margin: 2px auto 0; font-size: .62rem; font-weight: 700; color: #0e7490; background: #cffafe; border-radius: 99px; padding: 0 7px; }
   #bc-root .bc-fx-total { margin-top: 10px; text-align: center; font-size: .76rem; color: #334155; border-top: 1px solid #e2e8f0; padding-top: 8px; }
   #bc-root .bc-fx-n { width: 230px; box-sizing: border-box; margin: 0 auto; max-width: 250px; padding: 8px 12px; text-align: center; font-size: .8rem; color: #0f172a; border: 2px solid #94a3b8; background: #fff; border-radius: 6px; position: relative; }
   #bc-root .bc-fx-n small { display: block; font-size: .66rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .03em; }
@@ -315,9 +319,10 @@
       const nos = L.map((e, i) => {
         const t = esc(e.texto || "") || `<span class="bc-meta">(sem texto)</span>`;
         const tempo = textoPrazo(e.prazo) ? `<span class="bc-fx-tempo">⏱ ${esc(textoPrazo(e.prazo))}</span>` : "";
+        const t2 = e.tipo === "doc_gerado" ? (docDaEtapa(e) ? `<b>${esc(docDaEtapa(e))}</b><span class="bc-fx-gd">Gestão de documentos</span>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(escolha o documento)</span>`) : t;
         const forma = e.tipo === "decisao"
           ? `<div class="bc-fx-dz bc-fx-forma"><span class="num">${i + 1}</span><div>${t}</div></div>${tempo}`
-          : `<div class="bc-fx-n bc-fx-forma ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t}${tempo ? "<br>" + tempo : ""}</div>`;
+          : `<div class="bc-fx-n bc-fx-forma ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t2}${tempo ? "<br>" + tempo : ""}</div>`;
         return `<div class="bc-fx-item${e.id === atual ? " on" : ""}" data-bcfxir="${esc(e.id)}" title="Clique para editar a etapa ${i + 1}">${forma}</div>`;
       }).join("");
       const total = this.tempoTotal(L);
@@ -396,7 +401,9 @@
               <span class="n">${i + 1}</span>
               <div style="display:grid;gap:6px">
                 <div class="lin"><select data-bcetf="tipo">${Object.entries(ETAPAS).map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
-                <input data-bcetf="texto" maxlength="300" value="${esc(e.texto || "")}" placeholder="${esc(ETAPAS[e.tipo].dica)}">
+                ${e.tipo === "doc_gerado" ? `<label class="bc-meta">Documento da Gestão de documentos<select data-bcetf="doc"><option value="">Escolha o documento</option>${DOCS_GESTAO.map((d) => `<option${docDaEtapa(e) === d ? " selected" : ""}>${esc(d)}</option>`).join("")}</select></label>
+                <input data-bcetf="obs" maxlength="200" value="${esc(e.obs || "")}" placeholder="Observação (opcional). Ex.: enviado por e-mail em até 5 dias úteis">`
+                : `<input data-bcetf="texto" maxlength="300" value="${esc(e.texto || "")}" placeholder="${esc(ETAPAS[e.tipo].dica)}">`}
                 ${e.tipo === "decisao" ? `<div class="lin"><label class="bc-meta">Se SIM, vai para<select data-bcetf="sim">${opcoes(e, "sim")}</select></label><label class="bc-meta">Se NÃO, vai para<select data-bcetf="nao">${opcoes(e, "nao")}</select></label></div>` : ""}
                 ${e.tipo !== "decisao" && e.tipo !== "fim" ? `<div class="lin"><label class="bc-meta">Depois, vai para<select data-bcetf="prox">${opcoes(e, "prox")}</select></label></div>` : ""}
                 ${e.tipo !== "inicio" && e.tipo !== "fim" ? `<div class="prazo bc-meta">⏱ Tempo para processar<input type="number" min="0" max="999" step="1" data-bcetf="prazo_n" value="${e.prazo && Number(e.prazo.n) > 0 ? esc(e.prazo.n) : ""}" placeholder="—"><select data-bcetf="prazo_un">${Object.entries(UN_PRAZO).map(([k, v]) => `<option value="${k}"${((e.prazo && e.prazo.un) || "du") === k ? " selected" : ""}>${v[1]}</option>`).join("")}</select></div>` : ""}
@@ -440,6 +447,8 @@
       r.querySelectorAll("[data-bcetf]").forEach((el) => {
         const k = el.getAttribute("data-bcetf");
         if (k === "texto") el.oninput = () => { const e = etapaDe(el); if (e) { e.texto = el.value; this.redesenharFluxo(); } };
+        else if (k === "obs") el.oninput = () => { const e = etapaDe(el); if (e) { e.obs = el.value; this.redesenharFluxo(); } };
+        else if (k === "doc") el.onchange = () => { const e = etapaDe(el); if (!e) return; e.doc = el.value; e.texto = el.value; this.redesenharFluxo(); };
         else if (k === "prazo_n" || k === "prazo_un") el.oninput = el.onchange = () => {
           const e = etapaDe(el); if (!e) return; const box = el.closest(".prazo");
           const n = Number(box.querySelector('[data-bcetf="prazo_n"]').value), un = box.querySelector('[data-bcetf="prazo_un"]').value;
@@ -448,7 +457,7 @@
         };
         else el.onchange = () => {
           const e = etapaDe(el); if (!e) return; e[k] = el.value; if (!e[k]) delete e[k];
-          if (k === "tipo") { if (e.tipo !== "decisao") { delete e.sim; delete e.nao; } if (e.tipo === "decisao" || e.tipo === "fim") delete e.prox; if (e.tipo === "inicio" || e.tipo === "fim") delete e.prazo; }
+          if (k === "tipo") { if (e.tipo !== "decisao") { delete e.sim; delete e.nao; } if (e.tipo === "decisao" || e.tipo === "fim") delete e.prox; if (e.tipo === "inicio" || e.tipo === "fim") delete e.prazo; if (e.tipo === "doc_gerado") { e.doc = docDaEtapa(e); if (e.doc) e.texto = e.doc; } }
           k === "tipo" ? this.render() : this.redesenharFluxo();
         };
       });
@@ -490,7 +499,8 @@
     async salvarAss(b) {
       const a = this.assEd;
       a.titulo = String(a.titulo || "").trim(); a.icone = String(a.icone || "").trim(); a.contexto = String(a.contexto || "").trim();
-      a.etapas = a.etapas.map((e) => Object.assign({}, e, { texto: String(e.texto || "").trim() }));
+      a.etapas = a.etapas.map((e) => { const x = Object.assign({}, e, { texto: String(e.texto || "").trim() }); if (x.tipo === "doc_gerado") { x.doc = docDaEtapa(x); if (x.doc) x.texto = x.doc; x.obs = String(x.obs || "").trim(); } return x; });
+      if (a.etapas.some((e) => e.tipo === "doc_gerado" && !e.doc)) return toast("Na etapa Documento gerado, escolha o documento da Gestão de documentos.", "warning");
       if (a.titulo.length < 3) return toast("Dê um nome ao assunto (é o botão que aparece no chat).", "warning");
       if (a.contexto.length < 20) return toast("Escreva o contexto: explique o assunto como se treinasse uma pessoa nova.", "warning");
       if (a.etapas.some((e) => e.tipo !== "inicio" && e.tipo !== "fim" && !e.texto)) return toast("Escreva o texto de cada etapa (ou remova as vazias).", "warning");

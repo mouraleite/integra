@@ -449,10 +449,7 @@
     if (podeMod("cobranca")) h += secao("cobranca", "💸", "Contratos e inadimplência", resumoCob(), htmlCobrancaHome(), "cobranca");
     if (podeMod("obras")) h += secao("obras", "🚜", "Obras e entrega ao cliente", resumoObras(), htmlObrasHome(), "obras");
     h += secao("macro", "📊", "Indicadores", resumoMacro(), htmlMacro(), "");
-    // Os outros módulos liberados: uma linha com o resumo do assunto, que leva direto à página.
-    const outros = liberados().filter((m) => ["vendas", "cobranca", "obras"].indexOf(m.id) < 0);
-    if (outros.length) h += `<div class="ini-outros-tit">Outros assuntos</div><div class="ini-outros">${outros.map((m) => `<button type="button" class="ini-outro" data-ir="${m.id}">
-        <span class="ini-sec-ic">${m.icone}</span><span class="ini-sec-tx"><b>${esc(m.nome)}</b><small>${esc(m.texto)}</small></span><span class="ini-outro-seta">›</span></button>`).join("")}</div>`;
+    // 11/12/2026: a tela inicial mostra só os assuntos de cima; os demais módulos ficam no menu ☰ e na barra de baixo.
     return h;
   }
 

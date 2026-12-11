@@ -225,10 +225,34 @@ const RemessaAvulsaApp = {
           ${comProm.map((x) => this.vencidaItemHtml(x, previa)).join("")}</details>` : ""}
       </div>
       <div class="cem-foot" style="justify-content:flex-end;gap:8px;">
+        <span id="remav-venc-reconf-msg" style="margin-right:auto;color:#475569;font-size:.85rem;"></span>
+        <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.reconferirVencidas(this, ${previa ? "true" : "false"})" title="Tira da lista quem já tem boleto válido ou já pagou">Reconferir no Sienge</button>
         <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.fecharVencidas(${previa ? "true" : "false"})">Decidir mais tarde</button>
       </div>
     </div>`;
     document.body.appendChild(pop);
+  },
+
+  // 11/12/2026: reconfere as pendências no Sienge (boleto ainda válido ou parcela paga saem da lista).
+  async reconferirVencidas(btn, previa) {
+    const out = document.getElementById("remav-venc-reconf-msg");
+    if (previa) { out.textContent = "Prévia: nada é conferido."; return; }
+    btn.disabled = true; out.textContent = "Conferindo no Sienge…";
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const res = await fetch("/api/remessa-avulsa-email", { method: "POST", headers, body: JSON.stringify({ acao: "aprovar-vencida", reavaliar: true }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.error) throw new Error(j.error || ("HTTP " + res.status));
+      (j.descartados || []).forEach((d) => {
+        const it = document.querySelector(`#remav-venc .remav-venc-item[data-id="${d.id}"]`);
+        if (it) { it.style.opacity = ".55"; it.querySelectorAll("button").forEach((b) => { b.disabled = true; }); const m = it.querySelector(".remav-venc-msg"); if (m) m.textContent = d.motivo; }
+      });
+      out.textContent = (j.descartados || []).length ? (j.descartados.length + " saíram da lista (boleto válido ou já pago).") : "Todos continuam pendentes.";
+    } catch (e) { out.textContent = (e && e.message) || "Falhou."; }
+    btn.disabled = false;
   },
 
   decidirDaLista(id) {
@@ -265,6 +289,7 @@ const RemessaAvulsaApp = {
         if (confirm((j.error || "O operador registrou promessa de pagamento.") + "\n\nEnviar o boleto mesmo assim?")) return this.decidirVencida(btn, true, previa, true);
         return;
       }
+      if (j.descartado) { msg.textContent = j.error; item.style.opacity = ".55"; return; }
       if (!res.ok || j.error) throw new Error(j.error || ("HTTP " + res.status));
       msg.textContent = propor ? "Proposto: agora aguarda o seu OK na lista acima (reabra o aviso)." : enviar ? "Enviado para " + (j.para || "o cliente") + "." : "Não será enviado.";
       item.style.opacity = ".55";

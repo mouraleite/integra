@@ -339,13 +339,14 @@ module.exports = async function handler(req, res) {
     if (!(await ehAdmin(quem))) return responder(res, 403, { error: "Só o administrador aprova este envio." });
     const id = String(corpo.id || "").replace(/[^\d_]/g, "");
     try {
+      if (corpo.reavaliar === true) return responder(res, 200, await reavaliarVencidas(quem));
       const r = corpo.propor === true ? await proporVencida(id, quem)
         : corpo.enviar === true
         ? await enviarVencida(id, { por: quem, base: baseUrl(req), forcar: corpo.forcar === true })
         : await descartarVencida(id, quem, String(corpo.motivo || "").slice(0, 200));
       return responder(res, 200, r);
     } catch (e) {
-      return responder(res, e.http || 500, Object.assign({ error: String((e && e.message) || e).slice(0, 300) }, e.promessa ? { promessa: e.promessa } : {}));
+      return responder(res, e.http || 500, Object.assign({ error: String((e && e.message) || e).slice(0, 300) }, e.promessa ? { promessa: e.promessa } : {}, e.descartado ? { descartado: true } : {}));
     }
   }
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAX_ITENS) : [];
@@ -504,9 +505,28 @@ const valorParcela = (i) => {
   return Math.round((v || 0) * 100) / 100;
 };
 
-/** Envio automático: a linha tem parcela vencida? Devolve as vencidas (mais antiga primeiro) ou []. */
-async function vencidasDoTitulo(titulo, hoje) {
+/* 11/12/2026: parcela vencida cujo boleto (gerado no Sienge) ainda vale, dentro de 28 dias do vencimento do próprio
+   boleto (bol.linhaValida, a mesma regra da ficha), não conta: o cliente já tem como pagar. No máximo 4 consultas de
+   2ª via por título (só as marcadas com boleto gerado), para não estourar o limite do Sienge.
+   Devolve { abertas, validos: [{ parcela, vencimento }] }. */
+async function vencidasSemBoletoValido(titulo, hoje) {
   const l = await bol.parcelasVencidas(titulo, hoje);
+  const validos = [];
+  const consultar = l.filter((i) => i.generatedBillet === true).slice(0, 4);
+  for (const i of consultar) {
+    let sv = null;
+    try { sv = await bol.segundaVia(titulo, i.installmentId); } catch (e) { if (!(e && (e.status === 422 || e.status === 404))) throw e; }
+    if (!sv || !sv.linha) continue;
+    const v = bol.linhaValida(sv.linha, String(i.dueDate || "").slice(0, 10), hoje);
+    if (v) validos.push({ parcela: String(i.installmentId), vencimento: v });
+  }
+  const ids = new Set(validos.map((x) => x.parcela));
+  return { abertas: l.filter((i) => !ids.has(String(i.installmentId))), validos };
+}
+
+/** Envio automático: a linha tem parcela vencida sem boleto válido? Devolve essas vencidas (mais antiga primeiro) ou []. */
+async function vencidasDoTitulo(titulo, hoje) {
+  const l = (await vencidasSemBoletoValido(titulo, hoje)).abertas;
   return l.map((i) => ({ parcela: String(i.installmentId), numero: i.installmentNumber || null, vencimento: String(i.dueDate || "").slice(0, 10), valor: valorParcela(i) }));
 }
 
@@ -555,6 +575,24 @@ async function criarPendenciaVencida(linha, vencidas, hoje) {
   return status;
 }
 
+/** Reconfere no Sienge as pendências do aviso: a que já tem boleto válido (ou não tem mais vencida) sai da lista. */
+async function reavaliarVencidas(por) {
+  const hoje = agoraDia();
+  const lista = (await listarEnvios()).filter((e) => e.tipo === "vencida" && (e.status === "aguardando_ok" || e.status === "promessa_ativa") && !e.boletoGeradoEm);
+  const saida = { conferidos: 0, descartados: [] };
+  for (const e of lista.slice(0, 40)) {
+    const id = String(e.titulo) + "_" + String(e.parcela);
+    const doc = await lerDoc("remessa_avulsa_envios/" + id); if (!doc) continue;
+    let sb; try { sb = await vencidasSemBoletoValido(doc.titulo, hoje); } catch (err) { continue; }
+    saida.conferidos++;
+    if (sb.abertas.length) continue;
+    const motivo = sb.validos.length ? "O cliente já tem boleto válido da parcela em aberto (vence " + sb.validos[0].vencimento.split("-").reverse().join("/") + ")." : "O cliente já não tem parcela vencida em aberto.";
+    await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, { status: "descartado", decididoPor: por || "reconferido-sienge", decididoEm: new Date().toISOString(), erro: motivo }));
+    saida.descartados.push({ id, motivo });
+  }
+  return saida;
+}
+
 /** Promessa ativa: o administrador decide propor o boleto mesmo assim (vira aguardando_ok). */
 async function proporVencida(id, por) {
   const doc = await lerDoc("remessa_avulsa_envios/" + id);
@@ -581,7 +619,13 @@ async function enviarVencida(id, opts) {
     let p = null; try { p = await promessaDoCliente(it.clienteId, it.titulo, hoje); } catch (e) { console.warn("[remessa-avulsa] promessa " + it.titulo + ": " + e.message); }
     if (p && p.ativa) throw Object.assign(new Error("O operador registrou promessa de pagamento para " + p.data.split("-").reverse().join("/") + (p.autor ? " (" + p.autor + ")" : "") + "."), { http: 409, promessa: p });
   }
-  const vencidas = await vencidasDoTitulo(it.titulo, hoje);
+  const sb = await vencidasSemBoletoValido(it.titulo, hoje);
+  const vencidas = sb.abertas.map((i) => ({ parcela: String(i.installmentId), numero: i.installmentNumber || null, vencimento: String(i.dueDate || "").slice(0, 10), valor: valorParcela(i) }));
+  if (!vencidas.length && sb.validos.length && !doc.boletoGeradoEm) {
+    const motivo = "O cliente já tem boleto válido da parcela em aberto (vence " + sb.validos[0].vencimento.split("-").reverse().join("/") + "). Nada foi gerado.";
+    await gravarDoc("remessa_avulsa_envios/" + id, Object.assign({}, doc, { status: "descartado", decididoPor: "reconferido-sienge", decididoEm: new Date().toISOString(), erro: motivo }));
+    throw Object.assign(new Error(motivo), { http: 409, descartado: true });
+  }
   if (!vencidas.length) throw Object.assign(new Error("O cliente já não tem parcela vencida em aberto: nada a enviar. A parcela do mês volta para o fluxo normal."), { http: 409 });
   const v = vencimentoDaVencida(vencidas[0].vencimento, hoje);
   if (v.fora) throw Object.assign(new Error(v.fora), { http: 409 });
@@ -634,6 +678,8 @@ module.exports.vencimentoDaVencida = vencimentoDaVencida;
 module.exports.vencidasDoTitulo = vencidasDoTitulo;
 module.exports.criarPendenciaVencida = criarPendenciaVencida;
 module.exports.promessaDoCliente = promessaDoCliente;
+module.exports.vencidasSemBoletoValido = vencidasSemBoletoValido;
+module.exports.reavaliarVencidas = reavaliarVencidas;
 module.exports.proporVencida = proporVencida;
 module.exports.enviarVencida = enviarVencida;
 module.exports.PADRAO = PADRAO;

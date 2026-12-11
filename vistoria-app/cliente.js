@@ -1047,11 +1047,25 @@
   const chatVencido = (o) => !!(o && o.msgs && o.msgs.length && o.ultimo && Date.now() - o.ultimo >= inativoMs());
   const MSG_ENCERRADO = "Encerrei este atendimento por falta de interação. Se precisar, é só escrever aqui ou tocar no balão de novo. 💚";
   let chatAberto = null; // painel do chat aberto: { conferir() }
+  /* 11/12/2026: conversas anteriores. Ao encerrar (Finalizar ou inatividade), a conversa fica guardada neste aparelho
+     (as 10 últimas, por 90 dias), separada por cliente (títulos dos contratos). O cliente pode reler e continuar de onde
+     parou: as mensagens voltam para o chat e vão no histórico da próxima pergunta, sem precisar explicar tudo de novo. */
+  const chaveAnt = () => "ml-cliente-chats-" + (est.sim || est.previa ? "sim-" : "") + ((((est.dados && est.dados.contratos) || []).map((c) => String(c.titulo || "")).filter(Boolean).sort().join("-")) || "x");
+  function chatsAnteriores() {
+    try { const L = JSON.parse(localStorage.getItem(chaveAnt()) || "[]"); const lim = Date.now() - 90 * 864e5; return Array.isArray(L) ? L.filter((x) => x && x.em > lim && Array.isArray(x.msgs)) : []; } catch (e) { return []; }
+  }
+  const gravarAnteriores = (L) => { try { localStorage.setItem(chaveAnt(), JSON.stringify(L.slice(0, 10))); } catch (e) {} };
+  function arquivarChat(msgs) {
+    const m = (msgs || []).filter((x) => x && !x.erro && !x.aviso && x.texto && !x.retomada).map((x) => ({ papel: x.papel === "user" ? "user" : "assistant", texto: String(x.texto).slice(0, 1500) }));
+    const p = m.find((x) => x.papel === "user"); if (!p) return;
+    gravarAnteriores([{ id: Date.now().toString(36), em: Date.now(), titulo: p.texto.slice(0, 80), msgs: m.slice(-40) }].concat(chatsAnteriores()));
+  }
   function lerChat() {
     try {
       const o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null");
       if (o && o.dia === new Date().toDateString() && Array.isArray(o.msgs)) {
         if (!chatVencido(o)) return o;
+        arquivarChat(o.msgs);
         est.chatEncerrado = true; sessionStorage.removeItem(CHAT_CHAVE);
         return { dia: o.dia, msgs: [], restantes: o.restantes, modo: null };
       }
@@ -1070,6 +1084,7 @@
     if (chatAberto) return chatAberto.conferir();
     let o = null; try { o = JSON.parse(sessionStorage.getItem(CHAT_CHAVE) || "null"); } catch (e) {}
     if (!chatVencido(o)) return;
+    arquivarChat(o.msgs);
     try { sessionStorage.removeItem(CHAT_CHAVE); } catch (e) {}
     est.chatEncerrado = true; est.voltarChat = null;
     avisarEncerramento();
@@ -1090,28 +1105,18 @@
     if (a.tipo === "financiamento_time") return a.feito
       ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
       : b("💬 Falar com nosso time", "");
-    // 11/12/2026: resumo para o atendente + complemento que o cliente escreve ou dita (vira texto) antes de enviar.
+    // 11/12/2026: resumo para o atendente e o botão de enviar (o campo de complemento saiu: poluía a conversa).
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. A resposta chega em Meus pedidos e no seu e-mail.</div>`
       : `<div class="ch-at"><small>${esc(a.assunto)} · resumo para o atendente</small><p>${esc(a.mensagem)}</p>
-        <label class="ch-at-lbl" for="ch-compl-${i}-${j}">Quer acrescentar algo? (opcional)</label>
-        <div class="ch-at-compl"><textarea id="ch-compl-${i}-${j}" data-chcompl="${i}|${j}" rows="2" maxlength="1500" placeholder="${Reconhecimento ? "Escreva ou toque no 🎤 para falar" : "Escreva aqui"}">${esc(a.complemento || "")}</textarea>${Reconhecimento ? `<button type="button" class="btn sec ch-mic" data-chcmic="${i}|${j}" aria-label="Falar o complemento">🎤</button>` : ""}</div>
         ${b("Enviar para um atendente", "")}</div>`;
     return "";
   }
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
-  // 10/12/2026: avaliação por estrelas das respostas do assistente (1 a 3 = pede o que faltou; vai para a Base de conhecimento).
-  function htmlAval(m, i) {
-    if (!m.ref || m.erro) return "";
-    if (m.aval && m.aval.enviada) return `<div class="ch-av ok">${m.aval.nota >= 4 ? "Obrigado pela avaliação! 💚" : "Obrigado! Vamos usar a sua opinião para melhorar. 💚"}</div>`;
-    const n = (m.aval && m.aval.nota) || 0;
-    const estrelas = [1, 2, 3, 4, 5].map((k) => `<button type="button" class="ch-est${k <= n ? " on" : ""}" data-chav="${i}|${k}" aria-label="${k} estrela${k > 1 ? "s" : ""}">${k <= n ? "★" : "☆"}</button>`).join("");
-    const falta = n && n <= 3 ? `<div class="ch-av-falta"><textarea id="ch-falta-${i}" rows="2" maxlength="1000" placeholder="O que faltou na resposta? (opcional)"></textarea><button type="button" class="btn" data-chavenv="${i}">Enviar</button></div>` : "";
-    return `<div class="ch-av"><span>Esta resposta ajudou?</span><span class="ch-ests">${estrelas}</span>${falta}</div>`;
-  }
   // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
   let assuntosChat = null;
   const htmlSug = () => SUGESTOES.filter((t) => t !== SUG_FIN || temLoteAberto()).concat((assuntosChat || []).map((a) => (a.icone ? a.icone + " " : "") + a.titulo).filter((t) => SUGESTOES.indexOf(t) < 0))
-    .map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("");
+    .map((t) => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join("")
+    + (chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "");
   function painelChat() {
     const C = lerChat();
     const encerrado = est.chatEncerrado && !C.msgs.length; est.chatEncerrado = false;
@@ -1119,7 +1124,7 @@
     const btOuvir = (m, i) => CONF.voz.respostaEmAudio && temFala() && !m.erro && m.texto ? `<button type="button" class="ch-ouvir${falandoIdx === i ? " on" : ""}" data-chouvir="${i}">${falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"}</button>` : "";
     const htmlMsgs = () => C.msgs.length ? C.msgs.map((m, i) => m.papel === "user"
       ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
-      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}${htmlAval(m, i)}</div>`
+      : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}</div>`
         + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
       : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
     painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
@@ -1137,10 +1142,35 @@
       raiz.querySelector("#ch-fim-bt").onclick = () => {
         if (ocupado) return;
         ocupado = true; est.voltarChat = null;
-        lista.innerHTML += `<div class="ch-msg ia">Atendimento finalizado. Obrigado por falar com a Moura Leite${primeiro(est.nome) ? ", " + esc(primeiro(est.nome)) : ""}! Se precisar, é só tocar no balão de novo. 💚</div>`;
+        // Uma avaliação só, do atendimento inteiro (antes era em cada resposta). Vai para a Base de conhecimento.
+        let ultIa = -1; C.msgs.forEach((m, k) => { if (m.papel !== "user" && m.ref && !m.erro) ultIa = k; });
+        const ia = ultIa >= 0 ? C.msgs[ultIa] : null;
+        const perg = ia ? C.msgs.slice(0, ultIa).reverse().find((x) => x.papel === "user") : null;
+        lista.innerHTML += `<div class="ch-msg ia">Atendimento finalizado. Obrigado por falar com a Moura Leite${primeiro(est.nome) ? ", " + esc(primeiro(est.nome)) : ""}! Se precisar, é só tocar no balão de novo. 💚</div>`
+          + (ia ? `<div class="ch-fav" id="ch-fav"><span>Como foi o atendimento?</span><span class="ch-ests">${[1, 2, 3, 4, 5].map((k) => `<button type="button" class="ch-est" data-chfav="${k}" aria-label="${k} estrela${k > 1 ? "s" : ""}">☆</button>`).join("")}</span></div>` : "");
         fim.hidden = true; raiz.querySelector("#ch-form").hidden = true; rolar();
+        arquivarChat(C.msgs);
         C.msgs = []; C.modo = null; C.avisado = false; guardarChat(C); pararFala(); chatAberto = null;
-        setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, 2500);
+        const fechar = (ms) => setTimeout(() => { const p = document.getElementById("painel"); if (p && p.classList.contains("chat")) fecharPainel(); }, ms);
+        if (!ia) return fechar(2500);
+        let mexeu = false;
+        setTimeout(() => { if (!mexeu) fechar(0); }, 8000);
+        const fav = lista.querySelector("#ch-fav");
+        const mandar = (nota, comentario) => {
+          fav.innerHTML = `<span class="ok">${nota >= 4 ? "Obrigado pela avaliação! 💚" : "Obrigado! Vamos usar a sua opinião para melhorar. 💚"}</span>`;
+          api("chat-avaliar", { ref: ia.ref, nota, comentario: comentario || "", pergunta: perg ? perg.texto : "", resposta: ia.texto, ferramentas: ia.ferramentas || [] }).catch(() => {});
+          fechar(1800);
+        };
+        fav.querySelectorAll("[data-chfav]").forEach((b) => { b.onclick = () => {
+          mexeu = true; const k = Number(b.getAttribute("data-chfav"));
+          fav.querySelectorAll("[data-chfav]").forEach((x) => { const on = Number(x.getAttribute("data-chfav")) <= k; x.classList.toggle("on", on); x.textContent = on ? "★" : "☆"; });
+          if (k >= 4) return mandar(k, "");
+          if (!fav.querySelector("textarea")) {
+            fav.insertAdjacentHTML("beforeend", `<div class="ch-av-falta"><textarea rows="2" maxlength="1000" placeholder="O que faltou? (opcional)"></textarea><button type="button" class="btn">Enviar</button></div>`);
+            fav.querySelector(".ch-av-falta .btn").onclick = () => mandar(k, fav.querySelector("textarea").value.trim());
+            fav.querySelector("textarea").focus(); rolar();
+          }
+        }; });
       };
       // 11/12/2026: chat parado com o painel aberto: aviso antes e encerramento (o relógio é o do app, a cada 15 s).
       const micLigado = () => !!raiz.querySelector(".ch-mic.on, [data-chcmic].on");
@@ -1151,6 +1181,7 @@
         const parado = Date.now() - C.ultimo, aviso = CONF.tempos.avisoAntesMin * 60000;
         if (parado >= inativoMs()) {
           pararFala(); est.voltarChat = null;
+          arquivarChat(C.msgs);
           C.msgs = []; C.modo = null; C.avisado = false; guardarChat(C);
           lista.innerHTML = `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>`;
           if (fim) fim.hidden = true;
@@ -1168,29 +1199,7 @@
       const redesenhar = (digitando) => { digitandoAgora = !!digitando; if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
       // Botão Ouvir/Parar acompanha a fala sem rolar a conversa.
       aoMudarFala = () => { if (!lista.isConnected) return; lista.querySelectorAll("[data-chouvir]").forEach((b) => { const i = Number(b.getAttribute("data-chouvir")); b.classList.toggle("on", falandoIdx === i); b.textContent = falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"; }); };
-      const enviarAval = async (i, nota, comentario) => {
-        const m = C.msgs[i]; if (!m || !m.ref) return;
-        const ant = C.msgs.slice(0, i).reverse().find((x) => x.papel === "user");
-        m.aval = { nota, enviada: true }; guardarChat(C); redesenhar();
-        try { await api("chat-avaliar", { ref: m.ref, nota, comentario: comentario || "", pergunta: ant ? ant.texto : "", resposta: m.texto, ferramentas: m.ferramentas || [] }); }
-        catch (e) { m.aval = { nota }; guardarChat(C); redesenhar(); alert(e.message || "Não foi possível enviar a avaliação."); }
-      };
-      const ligarAval = () => {
-        lista.querySelectorAll("[data-chav]").forEach((b) => { b.onclick = () => {
-          const [i, k] = b.getAttribute("data-chav").split("|").map(Number);
-          const m = C.msgs[i]; if (!m) return;
-          tocar(C);
-          if (k >= 4) return enviarAval(i, k, "");
-          m.aval = { nota: k }; guardarChat(C); redesenhar();
-          const ta = lista.querySelector("#ch-falta-" + i); if (ta) ta.focus();
-        }; });
-        lista.querySelectorAll("[data-chavenv]").forEach((b) => { b.onclick = () => {
-          const i = Number(b.getAttribute("data-chavenv")); const m = C.msgs[i]; if (!m || !m.aval) return;
-          const ta = lista.querySelector("#ch-falta-" + i);
-          enviarAval(i, m.aval.nota, ta ? ta.value.trim() : "");
-        }; });
-      };
-      const ligarAcoes = () => { ligarAval(); ligarSenhaBoleto(lista);
+      const ligarAcoes = () => { ligarSenhaBoleto(lista);
         lista.querySelectorAll("[data-chouvir]").forEach((b) => { b.onclick = () => { const i = Number(b.getAttribute("data-chouvir")); if (falandoIdx === i) return pararFala(); destravarAudio(); const m = C.msgs[i]; if (m) falar(m.texto, i); }; });
         lista.querySelectorAll("[data-sugia]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sugia")); });
         lista.querySelectorAll("[data-chcompl]").forEach((ta) => {
@@ -1362,7 +1371,37 @@
       }
       txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
       txt.oninput = () => { if (C.msgs.length) { tocar(C); guardarChat(C); } txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
-      const ligarSug = () => raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
+      const dataHoraCurta = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const telaAnteriores = () => {
+        const L = chatsAnteriores();
+        if (!L.length) { lista.innerHTML = htmlMsgs(); ligarAcoes(); const sg = raiz.querySelector("#ch-sug"); if (sg) { sg.innerHTML = htmlSug(); ligarSug(); } return; }
+        raiz.querySelector("#ch-sug").innerHTML = "";
+        lista.innerHTML = `<div class="ch-ant"><div class="ch-ant-tit"><b>🕘 Conversas anteriores</b><button type="button" class="ch-ant-volta" data-chantvolta>‹ Voltar</button></div>
+          ${L.map((x) => `<button type="button" class="ch-ant-item" data-chantver="${esc(x.id)}"><small>${esc(dataHoraCurta(x.em))}</small><b>${esc(x.titulo)}</b><span>${x.msgs.length} mensagens</span></button>`).join("")}</div>`;
+        lista.scrollTop = 0;
+        lista.querySelector("[data-chantvolta]").onclick = () => { lista.innerHTML = htmlMsgs(); ligarAcoes(); raiz.querySelector("#ch-sug").innerHTML = htmlSug(); ligarSug(); };
+        lista.querySelectorAll("[data-chantver]").forEach((b) => { b.onclick = () => verAnterior(b.getAttribute("data-chantver")); });
+      };
+      const verAnterior = (id) => {
+        const x = chatsAnteriores().find((c) => c.id === id); if (!x) return telaAnteriores();
+        lista.innerHTML = `<div class="ch-ant-tit"><b>${esc(dataHoraCurta(x.em))}</b><button type="button" class="ch-ant-volta" data-chantlista>‹ Conversas</button></div>`
+          + x.msgs.map((m) => m.papel === "user" ? `<div class="ch-msg eu">${esc(m.texto)}</div>` : `<div class="ch-msg ia">${textoIa(m.texto)}</div>`).join("")
+          + `<div class="ch-ant-acoes"><button type="button" class="btn" data-chantcont>Continuar esta conversa</button><button type="button" class="btn sec" data-chantdel>Apagar</button></div>`;
+        lista.scrollTop = lista.scrollHeight;
+        lista.querySelector("[data-chantlista]").onclick = telaAnteriores;
+        lista.querySelector("[data-chantdel]").onclick = () => { if (!confirm("Apagar esta conversa deste celular?")) return; gravarAnteriores(chatsAnteriores().filter((c) => c.id !== id)); telaAnteriores(); };
+        lista.querySelector("[data-chantcont]").onclick = () => {
+          // As mensagens voltam para o chat e seguem no histórico da próxima pergunta; sai da lista (volta a ela ao encerrar).
+          gravarAnteriores(chatsAnteriores().filter((c) => c.id !== id));
+          C.msgs = x.msgs.map((m) => ({ papel: m.papel, texto: m.texto, acoes: [] }));
+          C.msgs.push({ papel: "assistant", texto: "Retomando a nossa conversa de " + dataHoraCurta(x.em) + ". 😊 Como posso continuar ajudando?", acoes: [], retomada: true });
+          tocar(C); guardarChat(C); redesenhar(); txt.focus();
+        };
+      };
+      const ligarSug = () => {
+        raiz.querySelectorAll("[data-sug]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sug")); });
+        raiz.querySelectorAll("[data-chant]").forEach((b) => { b.onclick = telaAnteriores; });
+      };
       ligarSug();
       if (assuntosChat === null) {
         assuntosChat = [];
