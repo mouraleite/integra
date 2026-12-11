@@ -1245,7 +1245,7 @@ function criarOrionAnalise(cfg) {
   /** Linhas da janela rápida: nome · referência · Var · % (e "Do desvio" no 1º nível), com a cor do semáforo. */
   celsRapida(D, x, nome, soma) {
     const s = this.C().semaforo(x.n, x.ref, this.dados.tipo), fm = (v) => this.fmMil(v);
-    const cels = [nome, fm(x.n), fm(x.ref), `<span class="oan-c-${s.cor}" style="font-weight:700">${x.v > 0 ? "▲" : x.v < 0 ? "▼" : ""} ${fm(x.v)}</span>`, `<span class="oan-c-${s.cor}" style="font-weight:700">${this.pctVar(x)}</span>`];
+    const cels = [nome, fm(x.n), fm(x.ref), `<i class="oan-c-${s.cor}" style="font-style:normal;font-weight:700">${x.v > 0 ? "▲" : x.v < 0 ? "▼" : ""} ${fm(x.v)}</i>`, `<i class="oan-c-${s.cor}" style="font-style:normal;font-weight:700">${this.pctVar(x)}</i>`];
     if (soma != null) cels.push(soma ? Math.round((x.v / soma) * 100) + "%" : "–");
     return cels;
   },
@@ -1274,7 +1274,7 @@ function criarOrionAnalise(cfg) {
       titulo: tit,
       conteudo: {
         resumo: [
-          { rot: l.length > 1 ? `Soma dos ${l.length}` : "Diferença", val: `<span class="oan-c-${lado === "acima" ? "vermelho" : "verde"}">${lado === "acima" ? "▲" : "▼"} R$ ${fm(soma)} mil</span>` },
+          { rot: l.length > 1 ? `Soma dos ${l.length}` : "Diferença", val: `<i style="font-style:normal" class="oan-c-${lado === "acima" ? "vermelho" : "verde"}">${lado === "acima" ? "▲" : "▼"} R$ ${fm(soma)} mil</i>` },
           { rot: "Variação total do período", val: `${D.totalV > 0 ? "▲" : D.totalV < 0 ? "▼" : ""} R$ ${fm(D.totalV)} mil` }
         ],
         aviso,
@@ -1337,7 +1337,7 @@ function criarOrionAnalise(cfg) {
     return {
       titulo: qual === "empresa" ? this.curtoEmpresa(x.nome) : titulo,
       conteudo: {
-        resumo: [{ rot: D.colN, val: `R$ ${this.fmMil(x.n)} mil` }, { rot: D.colR, val: `R$ ${this.fmMil(x.ref)} mil` }, { rot: "Diferença", val: `${varTxt} <small style="font-size:.8rem">mil · ${this.pctVar(x)}</small>` }],
+        resumo: [{ rot: D.colN, val: this.fmMil(x.n) === "–" ? "–" : `R$ ${this.fmMil(x.n)} mil` }, { rot: D.colR, val: this.fmMil(x.ref) === "–" ? "–" : `R$ ${this.fmMil(x.ref)} mil` }, { rot: "Diferença", val: `${varTxt} <small style="font-size:.8rem">mil · ${this.pctVar(x)}</small>` }],
         aviso: `${this.esc(titulo)} · ${this.esc(this.rotPeriodoRapida(D))}${fim}`,
         colunas: this.colunasRapida(D, nomeCol, false),
         linhas: filhos.map((y) => ({ cels: this.celsRapida(D, y, this.esc(`${y.codigo} - ${y.nome}`)), abrir: abrir(y) })),
