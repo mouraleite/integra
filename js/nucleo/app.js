@@ -17928,24 +17928,16 @@ function formatCpfCnpj(val) {
       let sitScore = "adimplente";
       const parcelasScore = [];
       
-      let isDistrato = false, vBaixaK = 0, vRecebK = 0;
+      // 11/12/2026: distrato é só a baixa tipo 7 (ou descrita como distrato); cancelamento (tipo 3) não conta.
+      let isDistrato = false, nGenK = 0;
       allInsts.forEach(inst => {
-         if (inst.receipts && Array.isArray(inst.receipts)) {
-            inst.receipts.forEach(rec => {
-               const v = Number(rec.netReceipt != null ? rec.netReceipt : rec.receiptValue != null ? rec.receiptValue : rec.value) || 0;
-               if (typeof window.isWriteOffReceipt === "function" ? window.isWriteOffReceipt(rec) : false) {
-                  isDistrato = true; vBaixaK += v;
-               } else vRecebK += v;
-            });
-         }
+         const rs = Array.isArray(inst.receipts) ? inst.receipts : [];
+         rs.forEach(rec => {
+            const t = (String(rec.type || rec.receiptType || rec.receiptTypeId || rec.typeId || "") + " " + String(rec.typeName || rec.receiptTypeName || rec.description || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            if (t.trim().split(" ")[0] === "7" || t.indexOf("distrato") >= 0) isDistrato = true;
+         });
+         if (rs.some(r => !(typeof window.isWriteOffReceipt === "function" && window.isWriteOffReceipt(r)))) nGenK++;
       });
-      // 11/12/2026: baixa pequena num contrato pago (desconto/ajuste) não é distrato (mesma regra do score-cliente.js).
-      let nGenK = 0, nSoBaixaK = 0;
-      allInsts.forEach(inst => { const rs = Array.isArray(inst.receipts) ? inst.receipts : []; if (!rs.length) return; if (rs.some(r => !(typeof window.isWriteOffReceipt === "function" && window.isWriteOffReceipt(r)))) nGenK++; else nSoBaixaK++; });
-      const pagouQuaseTudoK = vBaixaK > 0
-        ? (vRecebK > 0 && vRecebK >= 0.9 * (vRecebK + vBaixaK))
-        : (nGenK > 0 && nSoBaixaK <= Math.max(1, Math.floor(0.1 * (nGenK + nSoBaixaK))));
-      if (pagouQuaseTudoK) isDistrato = false;
       const kpiOpenBal = typeof window.installmentsOpenBalance === "function"
         ? window.installmentsOpenBalance(allInsts)
         : allInsts.reduce((acc, inst) => acc + (Number(inst && inst.currentBalance) || 0), 0);
@@ -17954,10 +17946,10 @@ function formatCpfCnpj(val) {
       const tituloPrincipal = !rbContract || !String(rbContract.documentId || "").trim() || String(rbContract.documentId).trim() === "CT";
       if (!tituloPrincipal) {
          sitScore = "acessorio";
-      } else if ((isDistrato || (rbContract && rbContract.active === false && !pagouQuaseTudoK)) && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
+      } else if (isDistrato && kpiOpenBal <= 0.009 && !(rbContract && rbContract.payOffDate)) {
          distratosCount++;
          sitScore = "distratado";
-      } else if ((rbContract && rbContract.payOffDate) || (pagouQuaseTudoK && kpiOpenBal <= 0.009 && dueInsts.length === 0)) {
+      } else if ((rbContract && rbContract.payOffDate) || (nGenK > 0 && kpiOpenBal <= 0.009 && dueInsts.length === 0)) {
          globalQuitadoCount++;
          sitScore = "quitado";
       } else {
