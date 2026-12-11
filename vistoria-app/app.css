@@ -1378,3 +1378,31 @@ body.pg-aberto { overflow: hidden; }
 .cx-esq i { display: block; height: 42px; border-radius: 10px; background: linear-gradient(90deg, #eef2f0 25%, #f7f9f8 50%, #eef2f0 75%); background-size: 200% 100%; animation: cxesq 1.2s linear infinite; }
 @keyframes cxesq { to { background-position: -200% 0; } }
 .cx-hero-num small { display: block; font-size: .7rem; opacity: .8; margin-top: 1px; min-height: 1em; }
+
+/* 11/12/2026: Marketing › Previsões (gestão) */
+.mk-pg { padding: 14px 14px 12px; }
+.mk-pg-rot { font-size: .7rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--suave); }
+.mk-pg-tot { display: flex; flex-direction: column; margin: 2px 0 10px; }
+.mk-pg-tot b { font-size: 1.6rem; color: var(--texto); line-height: 1.1; }
+.mk-pg-tot span { font-size: .76rem; color: var(--suave); }
+.mk-pg-barra { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: #f1f5f9; gap: 2px; }
+.mk-pg-barra i { display: block; height: 100%; }
+.fx-venc { background: #ef4444; } .fx-30 { background: #f59e0b; } .fx-90 { background: #fcd34d; } .fx-depois { background: #94a3b8; }
+.mk-pg-legs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.mk-pg-leg { display: grid; grid-template-columns: 10px 1fr auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; text-align: left; background: #f8fafc; border: 1px solid var(--borda); border-radius: 10px; padding: 7px 8px; font: inherit; color: var(--texto); }
+.mk-pg-leg > i { width: 10px; height: 10px; border-radius: 3px; grid-row: 1 / 3; }
+.mk-pg-leg span { font-size: .7rem; color: var(--suave); font-weight: 600; }
+.mk-pg-leg b { font-size: .86rem; grid-column: 2; }
+.mk-pg-leg small { grid-column: 3; grid-row: 1 / 3; font-size: .66rem; color: var(--suave); background: #fff; border-radius: 999px; padding: 1px 7px; border: 1px solid var(--borda); }
+.mk-pg-leg.on { border-color: var(--verde, #14532d); box-shadow: 0 0 0 1px var(--verde, #14532d) inset; background: #fff; }
+.mk-pg-verba { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; font-size: .74rem; color: var(--suave); }
+.mk-pg-verba b { color: var(--texto); font-size: .82rem; }
+.mk-pg-verba b.neg { color: #b42318; } .mk-pg-verba b.pos { color: #15803d; }
+.mk-pg-ctrl { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.mk-pg-seg { display: inline-flex; background: #eef2f0; border-radius: 10px; padding: 3px; }
+.mk-pg-seg button { border: 0; background: none; font: inherit; font-size: .76rem; font-weight: 600; color: var(--suave); padding: 6px 11px; border-radius: 8px; }
+.mk-pg-seg button.on { background: #fff; color: var(--texto); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.mk-pg-limpa { border: 0; background: #f1f5f9; color: var(--texto); font: inherit; font-size: .72rem; font-weight: 600; border-radius: 999px; padding: 4px 10px; margin-top: 4px; }
+.mk-pv-gtop b small { font-size: .66rem; color: var(--suave); font-weight: 600; margin-left: 6px; }
+.mk-pg-vazio { display: flex; flex-direction: column; gap: 4px; text-align: center; padding: 22px 14px; }
+.mk-pg-vazio small { color: var(--suave); }

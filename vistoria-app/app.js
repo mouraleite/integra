@@ -477,9 +477,10 @@
   /* 11/12/2026: a home em seções fechadas. Cada assunto mostra só o resumo numa linha; ao tocar, abre o detalhe e o
      botão "Ver mais detalhes" leva à página do assunto. O que fica aberto é guardado no aparelho. */
   const CHAVE_ABERTOS = "integra-celular-home-abertos-v1";
-  const abertos = (() => { try { return new Set(JSON.parse(localStorage.getItem(CHAVE_ABERTOS) || "[]")); } catch (e) { return new Set(); } })();
+  // 11/12/2026: sanfona — só um quadro aberto por vez (abrir um fecha os outros).
+  const abertos = (() => { try { return new Set(JSON.parse(localStorage.getItem(CHAVE_ABERTOS) || "[]").slice(0, 1)); } catch (e) { return new Set(); } })();
   function alternarSecao(id) {
-    if (abertos.has(id)) abertos.delete(id); else abertos.add(id);
+    if (abertos.has(id)) abertos.delete(id); else { abertos.clear(); abertos.add(id); }
     try { localStorage.setItem(CHAVE_ABERTOS, JSON.stringify([...abertos])); } catch (e) {}
   }
   function secao(id, ic, tit, resumoTxt, corpo, ir, cls) {
@@ -959,7 +960,13 @@
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
     ligarMenus();
     if (estado.tela === "inicio") carregarResumo();
-    raiz.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => { alternarSecao(b.getAttribute("data-sec")); pintar(); }; });
+    raiz.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => {
+      const id = b.getAttribute("data-sec");
+      alternarSecao(id); pintar();
+      // Leva o quadro aberto para o topo, logo abaixo do cabeçalho do app.
+      const cab = abertos.has(id) && raiz.querySelector(`[data-sec="${id}"]`);
+      if (cab) { const topo = (document.querySelector(".topo, header") || {}).offsetHeight || 0; window.scrollTo({ top: cab.getBoundingClientRect().top + window.scrollY - topo - 8, behavior: "smooth" }); }
+    }; });
     raiz.querySelectorAll("[data-per]").forEach((b) => { b.onclick = () => { resumo.per = b.getAttribute("data-per"); pintar(); }; });
     raiz.querySelectorAll("[data-rk]").forEach((b) => { b.onclick = () => { resumo.rk = b.getAttribute("data-rk"); pintar(); }; });
     raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {

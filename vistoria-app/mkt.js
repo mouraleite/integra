@@ -472,66 +472,82 @@
   // 10/12/2026: só PPC e PCT (pedidos e contratos que ainda não viraram título de nota). Filtro por situação/tipo,
   // agrupado por mês de vencimento, com dias de atraso ou dias para vencer.
   const MESES_L = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  /* 11/12/2026: aba Previsões para gestão: quanto está comprometido, quando sai do caixa (horizontes),
+     peso na verba, e a lista por mês ou por fornecedor. */
   function htmlPrevisoes(e) {
     if (!Array.isArray(e.pendentes)) return `<div class="card"><p class="mk-pag-vazio">${est.recalculando ? "Atualizando as previsões no servidor…" : "As previsões chegam na próxima atualização. Toque em Atualizar lá em cima."}</p></div>`;
     const todos = e.pendentes.filter(ehPedido);
-    if (!todos.length) return `<div class="card"><p class="mk-pag-vazio">Nenhum PPC ou PCT a pagar.</p></div>`;
+    if (!todos.length) return `<div class="card mk-pg-vazio"><b>Nada a pagar em pedidos e contratos</b><small>Nenhum PPC ou PCT aberto neste empreendimento.</small></div>`;
     const soma = (a) => a.reduce((t, x) => t + num(x[6]), 0);
     const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
     const dias = (x) => x[2] ? Math.round((new Date(String(x[2]).slice(0, 10) + "T12:00:00") - hoje) / 864e5) : null;
-    const venc = todos.filter((x) => x[8]);
-    const em30 = todos.filter((x) => !x[8] && dias(x) != null && dias(x) <= 30);
-    const f = est.prevF || "";
-    const l = todos.filter((x) => !f || (f === "venc" ? x[8] : f === "30" ? (!x[8] && dias(x) != null && dias(x) <= 30) : x[4] === f));
-    const chip = (id, txt, n) => `<button type="button" class="f2-chip${f === id ? " on" : ""}${id === "venc" ? " mk-chip-venc" : ""}" data-prev-f="${id}">${txt} <i>${n}</i></button>`;
-    // Grupos: vencidas primeiro, depois mês a mês do vencimento.
-    const grupos = [];
-    const porChave = {};
-    l.slice().sort((a, b) => (b[8] - a[8]) || String(a[2] || "9").localeCompare(String(b[2] || "9")) || num(b[6]) - num(a[6])).forEach((x) => {
-      const k = x[8] ? "venc" : x[2] ? String(x[2]).slice(0, 7) : "sem";
-      let g = porChave[k];
-      if (!g) {
-        const mes = k.length === 7 ? MESES_L[+k.slice(5, 7) - 1] : "";
-        const nome = k === "venc" ? "Vencidos" : k === "sem" ? "Sem data" : mes.charAt(0).toUpperCase() + mes.slice(1) + " de " + k.slice(0, 4);
-        g = porChave[k] = { k, nome, itens: [] };
-        grupos.push(g);
-      }
-      g.itens.push(x);
-    });
-    const maior = Math.max(1, ...grupos.map((g) => soma(g.itens)));
+    const faixa = (x) => { const d = dias(x); return x[8] || (d != null && d < 0) ? "venc" : d == null ? "depois" : d <= 30 ? "30" : d <= 90 ? "90" : "depois"; };
+    const FX = [["venc", "Vencido"], ["30", "Até 30 dias"], ["90", "31 a 90 dias"], ["depois", "Depois"]];
+    const porFx = {}; FX.forEach(([k]) => { porFx[k] = todos.filter((x) => faixa(x) === k); });
+    const total = soma(todos);
+    const barra = FX.map(([k]) => { const v = soma(porFx[k]); return v > 0 ? `<i class="fx-${k}" style="width:${(v / total * 100).toFixed(2)}%"></i>` : ""; }).join("");
+    const leg = FX.map(([k, t]) => porFx[k].length ? `<button type="button" class="mk-pg-leg${est.prevF === k ? " on" : ""}" data-prev-f="${k}"><i class="fx-${k}"></i><span>${t}</span><b>${mi(soma(porFx[k]))}</b><small>${porFx[k].length}</small></button>` : "").join("");
+    const verba = num(e.verba), disp = num(e.saldo);
+    const pesoVerba = verba > 0 ? `<div class="mk-pg-verba"><span>Peso na verba</span><b>${(total / verba * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</b><span>· disponível depois de pagar</span><b class="${disp < 0 ? "neg" : "pos"}">${mi(disp)}</b></div>` : "";
+    const f = est.prevF || "", tp = est.prevT || "";
+    const l = todos.filter((x) => (!f || faixa(x) === f) && (!tp || x[4] === tp));
+    const nT = (t) => todos.filter((x) => x[4] === t).length;
+    const tipos = nT("PPC") && nT("PCT") ? `<div class="mk-pg-seg">${[["", "Todos"], ["PPC", "Pedidos"], ["PCT", "Contratos"]].map(([k, t]) => `<button type="button" class="${tp === k ? "on" : ""}" data-prev-t="${k}">${t}</button>`).join("")}</div>` : "";
+    const ver = est.prevV || "mes";
     const quando = (x) => {
       const d = dias(x);
       if (d == null) return `<span class="mk-pv-dt">sem data</span>`;
       const txt = d < 0 ? `${-d} dia${d === -1 ? "" : "s"} de atraso` : d === 0 ? "vence hoje" : `em ${d} dia${d === 1 ? "" : "s"}`;
-      return `<span class="mk-pv-dt${x[8] ? " venc" : d <= 7 ? " logo" : ""}"><b>${dataBr(x[2])}</b><small>${txt}</small></span>`;
+      return `<span class="mk-pv-dt${faixa(x) === "venc" ? " venc" : d <= 7 ? " logo" : ""}"><b>${dataBr(x[2])}</b><small>${txt}</small></span>`;
     };
-    const linha = (x) => `<div class="mk-pv${x[8] ? " venc" : ""}">
-        <div class="mk-pv-tx"><b>${esc(x[3] || "Sem fornecedor")}</b>
-          <small><i class="mk-pv-doc ${x[4] === "PCT" ? "pct" : "ppc"}">${esc(x[4])}${x[5] ? " " + esc(x[5]) : ""}</i>${esc(x[7] || "")}</small>
+    const linha = (x, semForn) => `<div class="mk-pv${faixa(x) === "venc" ? " venc" : ""}">
+        <div class="mk-pv-tx">${semForn ? "" : `<b>${esc(x[3] || "Sem fornecedor")}</b>`}
+          <small><i class="mk-pv-doc ${x[4] === "PCT" ? "pct" : "ppc"}">${x[4] === "PCT" ? "Contrato" : "Pedido"}${x[5] ? " " + esc(x[5]) : ""}</i>${esc(x[7] || "")}</small>
           <small class="mk-pv-tit">Título ${esc(x[0])}${x[1] ? "/" + esc(x[1]) : ""}</small></div>
         <div class="mk-pv-dir"><b>${rs2(x[6])}</b>${quando(x)}</div>
       </div>`;
+    const grupos = [], porChave = {};
+    const ordenada = l.slice().sort((a, b) => String(a[2] || "9").localeCompare(String(b[2] || "9")) || num(b[6]) - num(a[6]));
+    ordenada.forEach((x) => {
+      let k, nome;
+      if (ver === "forn") { k = String(x[3] || "Sem fornecedor"); nome = k; }
+      else if (faixa(x) === "venc") { k = "venc"; nome = "Vencidos"; }
+      else if (!x[2]) { k = "sem"; nome = "Sem data"; }
+      else { k = String(x[2]).slice(0, 7); const m = MESES_L[+k.slice(5, 7) - 1]; nome = m.charAt(0).toUpperCase() + m.slice(1) + " de " + k.slice(0, 4); }
+      let g = porChave[k];
+      if (!g) { g = porChave[k] = { k, nome, itens: [] }; grupos.push(g); }
+      g.itens.push(x);
+    });
+    if (ver === "forn") grupos.sort((a, b) => soma(b.itens) - soma(a.itens));
+    else grupos.sort((a, b) => (a.k === "venc" ? -1 : b.k === "venc" ? 1 : a.k.localeCompare(b.k)));
+    const somaL = soma(l);
     const lim = est.mostrarPrev.ped || 40;
     let usados = 0;
     const corpo = grupos.map((g) => {
       if (usados >= lim) return "";
       const itens = g.itens.slice(0, lim - usados); usados += itens.length;
+      const v = soma(g.itens);
       return `<div class="mk-pv-grupo">
-        <div class="mk-pv-gtop${g.k === "venc" ? " venc" : ""}"><span>${esc(g.nome)} <i>${g.itens.length}</i></span><b>${rs2(soma(g.itens))}</b></div>
-        <div class="mk-pv-gbar${g.k === "venc" ? " venc" : ""}"><i style="width:${(soma(g.itens) / maior * 100).toFixed(1)}%"></i></div>
-        ${itens.map(linha).join("")}
+        <div class="mk-pv-gtop${g.k === "venc" ? " venc" : ""}"><span>${esc(g.nome)} <i>${g.itens.length}</i></span><b>${rs2(v)}<small>${somaL > 0 ? Math.round(v / somaL * 100) + "%" : ""}</small></b></div>
+        <div class="mk-pv-gbar${g.k === "venc" ? " venc" : ""}"><i style="width:${(somaL > 0 ? v / somaL * 100 : 0).toFixed(1)}%"></i></div>
+        ${itens.map((x) => linha(x, ver === "forn")).join("")}
       </div>`;
     }).join("");
-    const n = (fn) => todos.filter(fn).length;
-    return `<div class="mk-prev-kpis">
-        <div><b>${mi(soma(todos))}</b><span>${todos.length} PPC/PCT a pagar</span></div>
-        <div class="${venc.length ? "venc" : ""}"><b>${mi(soma(venc))}</b><span>${venc.length} vencido${venc.length === 1 ? "" : "s"}</span></div>
-        <div class="ped"><b>${mi(soma(em30))}</b><span>${em30.length} em 30 dias</span></div>
+    const filtroTxt = f ? FX.find(([k]) => k === f)[1].toLowerCase() : "";
+    return `<div class="card mk-pg">
+        <small class="mk-pg-rot">Compromissos a pagar</small>
+        <div class="mk-pg-tot"><b>${mi(total)}</b><span>${todos.length} ${todos.length === 1 ? "pedido ou contrato" : "pedidos e contratos"} sem nota ainda</span></div>
+        <div class="mk-pg-barra">${barra}</div>
+        <div class="mk-pg-legs">${leg}</div>
+        ${pesoVerba}
       </div>
-      <div class="f2-chips mk-pv-chips">${chip("", "Todos", todos.length)}${chip("venc", "Vencidos", venc.length)}${chip("30", "Próx. 30 dias", em30.length)}${n((x) => x[4] === "PPC") ? chip("PPC", "PPC", n((x) => x[4] === "PPC")) : ""}${n((x) => x[4] === "PCT") ? chip("PCT", "PCT", n((x) => x[4] === "PCT")) : ""}</div>
+      <div class="mk-pg-ctrl">
+        <div class="mk-pg-seg">${[["mes", "Por mês"], ["forn", "Por fornecedor"]].map(([k, t]) => `<button type="button" class="${ver === k ? "on" : ""}" data-prev-v="${k}">${t}</button>`).join("")}</div>
+        ${tipos}
+      </div>
       <div class="card mk-pv-card">
-        <div class="mk-pags-tit"><b>${l.length} a pagar</b><b>${rs2(soma(l))}</b></div>
-        <small class="ob-nota">Pedidos (PPC) e contratos (PCT) que ainda não viraram título de nota no contas a pagar.</small>
+        <div class="mk-pags-tit"><b>${l.length} a pagar${filtroTxt ? ` · ${filtroTxt}` : ""}</b><b>${rs2(somaL)}</b></div>
+        ${f ? `<button type="button" class="mk-pg-limpa" data-prev-f="${f}">Limpar filtro ×</button>` : `<small class="ob-nota">Toque numa faixa acima para filtrar.</small>`}
         ${corpo || `<p class="mk-pag-vazio">Nenhum com esse filtro.</p>`}
         ${l.length > lim ? `<button type="button" class="mk-mais" data-mais-prev="ped">Mostrar mais (${l.length - lim})</button>` : ""}
       </div>`;
@@ -715,6 +731,8 @@
       if (est.aba === "resumo") graficos(e);
       raiz.querySelectorAll("[data-mais-prev]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-mais-prev"); est.mostrarPrev[k] = (est.mostrarPrev[k] || 40) + 40; pintar(); }; });
       raiz.querySelectorAll("[data-prev-f]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-prev-f"); est.prevF = est.prevF === v ? "" : v; est.mostrarPrev = {}; pintar(); }; });
+      raiz.querySelectorAll("[data-prev-v]").forEach((b) => { b.onclick = () => { est.prevV = b.getAttribute("data-prev-v"); est.mostrarPrev = {}; pintar(); }; });
+      raiz.querySelectorAll("[data-prev-t]").forEach((b) => { b.onclick = () => { est.prevT = b.getAttribute("data-prev-t"); est.mostrarPrev = {}; pintar(); }; });
       if (est.aba === "gastos") ligarContas();
     }
     const bRec = raiz.querySelector("#mk-recalc"); if (bRec) bRec.onclick = recalcular;
