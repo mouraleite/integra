@@ -33,7 +33,8 @@
     assistente: { nome: "Assistente Moura Leite", avatar: "", boasVindas: "Olá, {nome}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?" },
     voz: { respostaEmAudio: true, maxAudioSeg: 60 },
     tempos: { chatInativoMin: 10, avisoAntesMin: 2, notificarEncerramento: true, textoNotificacao: "Encerramos o seu atendimento por falta de interação. Se precisar, é só chamar o assistente de novo." },
-    seguranca: { sessaoInativaMin: 15, sessaoMaxMin: 120, codigoMin: 10, digital: true }
+    seguranca: { sessaoInativaMin: 15, sessaoMaxMin: 120, codigoMin: 10, digital: true },
+    boletos: { textoRegistro: "O banco leva pelo menos 2 horas para registrar o boleto. Pague depois desse prazo.", gerarAVencer: true }
   };
   const juntarConf = (o) => { if (!o || typeof o !== "object") return; Object.keys(CONF).forEach((g) => { if (o[g] && typeof o[g] === "object") Object.keys(CONF[g]).forEach((k) => { if (o[g][k] != null && typeof o[g][k] === typeof CONF[g][k]) CONF[g][k] = o[g][k]; }); }); };
   try { juntarConf(JSON.parse(localStorage.getItem(CHAVE_CONF) || "null")); } catch (e) {}
@@ -270,7 +271,7 @@
     catch (e) { est.erro = e.message; }
     est.carregando = false;
     if (est.token) pintar();
-    if (est.dados && est.dados.contratos && est.dados.contratos.length) { verQuitacoes(); carregarAlertas(); }
+    if (est.dados && est.dados.contratos && est.dados.contratos.length) { verQuitacoes(); verPuladas(); carregarAlertas(); }
     // 11/12/2026: o cadastro já vem para Minha conta e para a confirmação anual dos dados no assistente.
     if (est.dados && !est.cadastro) api("cadastro").then((d) => { est.cadastro = d; }).catch(() => {});
   }
@@ -316,11 +317,27 @@
   }
   // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
   // 11/12/2026: o botão "Realize seu sonho da casa própria" abre o assistente (iniciarSonho), não mais o WhatsApp direto.
+  // 11/12/2026: em atraso, o convite vira "Regularize…"; com a obra em andamento e sem o TVO do cliente entregue,
+  // "em breve você poderá financiar" com a evolução da obra. Sempre: sujeito à aprovação de crédito.
   function htmlCasaPropria() {
-    if (!(est.dados.contratos || []).some((c) => !ehQuitado(c))) return "";
+    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro);
+    if (!abertos.length) return "";
+    const credito = `<small class="cc-cred">Sujeito à aprovação de crédito pelas instituições financeiras.</small>`;
+    const atr = abertos.find((c) => (c.vencidas || []).length);
+    if (atr) return `<div class="casa-card cc-atr"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Regularize seu contrato para realizar seu sonho da casa própria</b>
+      <small>Com as parcelas em dia, você pode financiar a construção da sua casa. Comece regularizando o que está em atraso.</small>
+      <button type="button" class="btn cc-wa" data-regularizar="${esc(atr.titulo)}">Regularizar agora</button>${credito}</div></div>`;
+    const prontos = abertos.filter((c) => !c.obra || c.obra.concluida || (c.obra.tvo && c.obra.tvo.entregue));
+    if (!prontos.length) {
+      const c = abertos.find((x) => x.obra) || abertos[0];
+      return `<div class="casa-card cc-breve"><div class="cc-ic">🏗️</div><div class="cc-txt"><b>Você sabia que em breve você poderá financiar sua casa própria?</b>
+        <small>Assim que o TVO do loteamento for emitido${c.obra && c.obra.tvo && c.obra.tvo.data ? " (previsão: " + data(c.obra.tvo.data) + ")" : ""}, você já pode financiar a construção. Acompanhe a obra:</small>
+        ${c.obra ? htmlLinhaObra(c.obra, true) : ""}
+        ${c.obra ? `<button type="button" class="btn sec cc-ob" data-ac="obra" data-t="${esc(c.titulo)}">Ver o status da obra</button>` : ""}${credito}</div></div>`;
+    }
     return `<div class="casa-card"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Quite seu lote e financie sua casa própria</b>
       <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
-      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button></div></div>`;
+      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button>${credito}</div></div>`;
   }
   // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
   // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
@@ -396,17 +413,51 @@
     } catch (e) { est.alertas = { lista: [] }; }
     if (est.token) pintar();
   }
+  // 11/12/2026: com parcela vencida, o alerta do contrato é de gravidade (quantidade de vencidas e dias da mais
+  // antiga), com o botão Regularizar. Sem vencidas, o alerta de vencimento; sem boleto emitido, o botão Gerar boleto.
+  const GRAV = { atencao: ["Atenção", "⚠️"], atraso: ["Contrato em atraso", "🟠"], grave: ["Atraso grave", "🔴"], critico: ["Atraso crítico", "🚨"] };
+  function htmlGravidade(c, a) {
+    const g = c.gravidade || "atencao", n = c.vencidas.length, [tit, ic] = GRAV[g] || GRAV.atencao;
+    const prox = a || null;
+    const soma = prox ? ` A parcela de ${brl(prox.valor)} que ${prox.dias === 0 ? "vence hoje" : prox.dias === 1 ? "vence amanhã" : "vence em " + prox.dias + " dias"} soma ${n + 1}.` : "";
+    return `<div class="alerta grav g-${g}"><span class="ic">${ic}</span><span><b>${tit}: ${n} parcela${n === 1 ? "" : "s"} em atraso</b>
+      <small>${esc(c.empreendimento || "título " + c.titulo)} · ${n === 1 ? "vencida" : "a mais antiga"} há ${c.maxDiasAtraso || 0} dias · ${brl(c.totalVencido)}.${soma}</small></span>
+      <button type="button" class="btn" data-regularizar="${esc(c.titulo)}">${c.juridico ? "Falar" : "Regularizar"}</button></div>`;
+  }
+  function htmlPuladas() {
+    return (est.dados.contratos || []).filter((c) => (c.puladas || []).length).map((c) => {
+      const p = c.puladas[0];
+      return `<div class="alerta grav g-grave pulada"><span class="ic">⏮️</span><span><b>Parcela de ${data(p.venc)} ficou para trás</b>
+        <small>Você pagou a de ${data(p.pagaDepois)}, mas a de ${MESES[Number(p.venc.slice(5, 7)) - 1]} continua em aberto (${brl(p.valor)}). ${esc(c.empreendimento || "")}</small></span>
+        <button type="button" class="btn" data-regularizar="${esc(c.titulo)}">Pagar</button></div>`;
+    }).join("");
+  }
+  function verPuladas() {
+    if (est.previa) return;
+    let av = []; try { av = JSON.parse(localStorage.getItem("ml-cliente-puladas") || "[]"); } catch (e) {}
+    (est.dados.contratos || []).forEach((c) => (c.puladas || []).forEach(async (p) => {
+      const k = c.titulo + "-" + p.id; if (av.indexOf(k) >= 0) return;
+      if (await notificar("Uma parcela ficou para trás", "A parcela de " + data(p.venc) + " de " + nomeLote(c) + " continua em aberto, mas a de " + data(p.pagaDepois) + " já foi paga. Toque para regularizar.", "pulada-" + k)) {
+        av.push(k); try { localStorage.setItem("ml-cliente-puladas", JSON.stringify(av)); } catch (e) {}
+      }
+    }));
+  }
   function htmlAlertas() {
     const A = est.alertas;
-    if (!A) return "";
-    if (A.lendo) return `<div class="alerta lendo"><span class="ic">🔔</span><span>Conferindo os próximos vencimentos…</span></div>`;
-    return A.lista.map((a) => {
-      const c = (est.dados.contratos || []).find((x) => x.titulo === a.titulo) || {};
+    const contratos = est.dados.contratos || [];
+    const comAtraso = contratos.filter((c) => (c.vencidas || []).length);
+    const lista = (A && A.lista) || [];
+    const grav = comAtraso.map((c) => htmlGravidade(c, lista.find((a) => a.titulo === c.titulo))).join("") + htmlPuladas();
+    if (!A) return grav;
+    if (A.lendo) return grav + `<div class="alerta lendo"><span class="ic">🔔</span><span>Conferindo os próximos vencimentos…</span></div>`;
+    return grav + lista.filter((a) => !comAtraso.some((c) => c.titulo === a.titulo)).map((a) => {
+      const c = contratos.find((x) => x.titulo === a.titulo) || {};
       const quando = a.dias === 0 ? "vence hoje" : a.dias === 1 ? "vence amanhã" : "vence em " + a.dias + " dias";
-      const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos." : "O boleto ainda não está disponível. Fale com a nossa central pelos canais abaixo.";
       const ok = a.st === "pronto" || a.st === "gerado";
+      const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos."
+        : a.juridico ? "Contrato com o jurídico: fale com a nossa central." : a.podeGerar ? "O boleto ainda não foi emitido. Toque em Gerar boleto." : "O boleto ainda não está disponível.";
       return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small>${esc(c.empreendimento || "título " + a.titulo)} · ${esc(txt)}</small></span>
-        ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : ""}</div>`;
+        ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : a.st === "sem_boleto" && a.podeGerar ? `<button type="button" class="btn" data-al-gerar="${esc(a.titulo)}|${esc(a.parcela)}">Gerar boleto</button>` : ""}</div>`;
     }).join("");
   }
 
@@ -439,6 +490,7 @@
         ${linha('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
         ${linha('id="g-venc"', "📅", "Alterar vencimento", "Escolha o dia 10, 15 ou 20")}
         ${linha('id="g-cessao"', "🔁", "Transferir titularidade", "Passar o lote para outra pessoa")}
+        ${podeTransferir() ? linha('id="g-transf"', "🔄", "Transferir saldo entre contratos", "Devolver um lote e abater no outro") : ""}
         ${linha('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
         ${linha('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail")}
         ${linha('id="g-informe"', "📑", "Informe de rendimentos", "Para o Imposto de Renda")}
@@ -502,6 +554,7 @@
       if (L.length === 1) return painelVencimento(L[0]);
       escolherLote("Alterar vencimento", L, (c) => painelVencimento(c));
     };
+    const gtr = document.getElementById("g-transf"); if (gtr) gtr.onclick = () => painelTransferencia();
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
@@ -527,6 +580,23 @@
         b.disabled = false; b.textContent = txt;
       };
     });
+    app.querySelectorAll("[data-al-gerar]").forEach((b) => {
+      b.onclick = async () => {
+        const [t, p] = b.getAttribute("data-al-gerar").split("|");
+        const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+        try { const o = await api("boleto-a-vencer", { titulo: t, parcela: p }); painel("Boleto", `<div id="bol-res">${htmlBoletoPronto(o)}</div>`, (r) => ligarBoletoPronto(r.querySelector("#bol-res"), o)); }
+        catch (e) { alert(e.message); }
+        b.disabled = false; b.textContent = txt;
+      };
+    });
+    app.querySelectorAll("[data-regularizar]").forEach((b) => {
+      b.onclick = () => {
+        const c = D.contratos.find((x) => x.titulo === b.getAttribute("data-regularizar"));
+        if (!c) return;
+        if (c.juridico) return painelCanais();
+        painelBoletos(c);
+      };
+    });
     app.querySelectorAll("[data-sel]").forEach((b) => {
       b.onclick = () => { est.sel = b.getAttribute("data-sel"); pintar(); const c = document.getElementById("ct-atual"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); };
     });
@@ -540,6 +610,7 @@
         else if (ac === "reneg") painelReneg(c);
         else if (ac === "mapa") painelMapas(c);
         else if (ac === "obra") painelObra(c);
+        else if (ac === "transf") painelTransferencia(c);
       };
     });
   }
@@ -586,35 +657,56 @@
     return `<div class="ct-reaj"><span>📈</span><div><b>Próximo reajuste: ${esc(quando)}</b><small>As parcelas são corrigidas uma vez por ano${r.indice ? " pelo " + esc(r.indice) : ""}, sempre em ${MESES[r.mes - 1]}.</small></div></div>`;
   }
 
-  // 11/12/2026: Status da obra (botão no contrato, só quando há obra): % concluída, etapas macro e a data do TVO.
+  // 11/12/2026: Status da obra: cabeçalho com anel de progresso, linha do tempo das etapas (com o TVO como último
+  // marco), cartão do TVO com a data desenhada (sem o emoji de calendário, que no Android mostra outra data).
+  const ICO_ETAPA = { "Infraestrutura": "🛣️", "Área de lazer": "🌳", "Liberação dos lotes": "🏡" };
+  const TX_ETAPA = { ok: "Concluída", andamento: "Em andamento", proxima: "Próxima etapa" };
+  const MES_ABR = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+  function mesesAte(iso) {
+    const h = new Date(), a = new Date(iso + "T12:00:00");
+    return (a.getFullYear() - h.getFullYear()) * 12 + (a.getMonth() - h.getMonth());
+  }
+  function anelObra(pct, rotulo) {
+    const r = 34, L = 2 * Math.PI * r, v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+    return `<div class="ob-anel"><svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${r}" class="fundo"/>
+      <circle cx="42" cy="42" r="${r}" class="valor${pct == null ? " ind" : ""}" stroke-dasharray="${pct == null ? (L * 0.22).toFixed(1) + " " + L.toFixed(1) : (L * v / 100).toFixed(1) + " " + L.toFixed(1)}"/></svg>
+      <span>${pct == null ? "🏗️" : `<b>${v}%</b>`}<small>${esc(rotulo)}</small></span></div>`;
+  }
+  // Linha do tempo (painel e card da casa própria). compacta = sem o marco do TVO e menor.
+  function htmlLinhaObra(o, compacta) {
+    if (!o) return "";
+    const et = (o.etapas || []).slice();
+    const itens = et.map((e) => ({ ic: ICO_ETAPA[e.nome] || "📍", nome: e.nome, st: e.st, sub: TX_ETAPA[e.st] }));
+    if (!compacta && o.tvo && (o.tvo.data || o.tvo.entregue))
+      itens.push({ ic: "📜", nome: "TVO emitido", st: o.tvo.entregue ? "ok" : "proxima", sub: o.tvo.entregue ? (o.tvo.data ? "em " + data(o.tvo.data) : "Concluído") : o.tvo.data ? "previsto para " + data(o.tvo.data) : "Próxima etapa" });
+    if (!itens.length) return "";
+    return `<ol class="ob-linha${compacta ? " compacta" : ""}">${itens.map((x) => `<li class="k-${x.st}"><span class="ob-pt">${x.st === "ok" ? "✓" : x.ic}</span>
+      <span class="ob-et"><b>${esc(x.nome)}</b><small>${esc(x.sub)}</small></span></li>`).join("")}</ol>`;
+  }
   function painelObra(c) {
     const o = c.obra; if (!o) return;
-    const G = window.IntegraCelularGraf;
     const pct = o.concluida ? 100 : o.pct;
-    const tvo = o.tvo && o.tvo.data ? (o.tvo.entregue
-      ? `<div class="obra-tvo ok-t"><span>✅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Emitido em ${esc(data(o.tvo.data))}</b></div></div>`
-      : `<div class="obra-tvo"><span>📅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Previsão: ${esc(data(o.tvo.data))}</b></div></div>`)
-      : o.tvo && o.tvo.entregue ? `<div class="obra-tvo ok-t"><span>✅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Emitido</b></div></div>` : "";
-    painel("Status da obra", `<p class="sub" style="margin:0 0 6px">${esc(c.empreendimento || "Loteamento")}${(c.unidades || []).length ? " · " + esc(c.unidades.join(", ")) : ""}</p>
-      ${pct != null && G ? `<div class="obra-vel">${G.velocimetro(pct, { cor: "#1b8253", texto: pct + "% concluída", extremos: ["0%", "100%"] })}</div>` : pct != null ? `<div class="obra-barra"><i style="width:${pct}%"></i></div>` : ""}
-      ${tvo}
-      ${o.tvo && (o.tvo.data || o.tvo.entregue) ? `<p class="nota">Com o TVO emitido pela Prefeitura, você já pode protocolar a aprovação do projeto da sua casa e começar a construir.</p>` : ""}
-      ${htmlObra(o, true)}
+    const tvo = o.tvo || null;
+    let cartaoTvo = "";
+    if (tvo && (tvo.data || tvo.entregue)) {
+      const d = tvo.data ? new Date(tvo.data + "T12:00:00") : null;
+      const m = tvo.data && !tvo.entregue ? mesesAte(tvo.data) : null;
+      cartaoTvo = `<div class="ob-tvo${tvo.entregue ? " ok-t" : ""}">
+        <div class="ob-cal">${d ? `<i>${MES_ABR[d.getMonth()]}</i><b>${d.getFullYear()}</b>` : `<b>✓</b>`}</div>
+        <div class="ob-tvo-tx"><small>TVO · Termo de Verificação de Obras</small>
+          <b>${tvo.entregue ? (tvo.data ? "Emitido em " + data(tvo.data) : "Emitido") : "Previsão: " + data(tvo.data)}</b>
+          ${m != null ? `<em>${m <= 0 ? "Previsto para este mês" : m === 1 ? "Falta cerca de 1 mês" : "Faltam cerca de " + m + " meses"}</em>` : ""}</div></div>`;
+    }
+    painel("Status da obra", `<div class="ob-cab">
+        <div class="ob-cab-tx"><small>${esc(c.empreendimento || "Loteamento")}</small><b>${esc((c.unidades || []).join(", ") || "Seu lote")}</b>
+          <span class="ob-selo${o.concluida ? " ok" : ""}">${o.concluida ? "✓ Obra concluída" : "Em obras"}</span></div>
+        ${anelObra(pct, pct == null ? "em obras" : "concluída")}</div>
+      ${cartaoTvo}
+      ${(o.etapas || []).length || tvo ? `<div class="ob-sec">Etapas da obra</div>${htmlLinhaObra(o, false)}` : ""}
+      ${tvo ? `<div class="ob-info"><span>💡</span><div><b>O que o TVO libera</b><small>Com o TVO emitido pela Prefeitura, você já pode protocolar a aprovação do projeto da sua casa e começar a construir.</small></div></div>` : ""}
       <button type="button" class="btn sec larga-bt" id="ob-fale">💬 Falar sobre a obra</button>`, (r) => {
       r.querySelector("#ob-fale").onclick = () => painelAtendimento("Obra do loteamento");
     });
-  }
-  // Evolução da obra, resumida (etapas sem datas internas).
-  function htmlObra(o, noPainel) {
-    if (!o) return "";
-    const ic = { ok: "✓", andamento: "●", proxima: "○" }, tx = { ok: "concluída", andamento: "em andamento", proxima: "próxima etapa" };
-    if (noPainel) return o.etapas && o.etapas.length ? `<div class="obra"><div class="obra-cab"><b>Etapas da obra</b>${o.concluida ? "<span>Concluída</span>" : ""}</div>
-      <div class="obra-etapas">${o.etapas.map((e) => `<div class="et k-${e.st}"><span>${ic[e.st]}</span><b>${esc(e.nome)}</b><small>${tx[e.st]}</small></div>`).join("")}</div></div>` : "";
-    if (o.concluida) return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b><span>Concluída</span></div></div>`;
-    return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b>${o.pct != null ? `<span>${o.pct}% concluída</span>` : ""}</div>
-      ${o.pct != null ? `<div class="obra-barra"><i style="width:${o.pct}%"></i></div>` : ""}
-      ${o.etapas.length ? `<div class="obra-etapas">${o.etapas.map((e) => `<div class="et k-${e.st}"><span>${ic[e.st]}</span><b>${esc(e.nome)}</b><small>${tx[e.st]}</small></div>`).join("")}</div>` : ""}
-    </div>`;
   }
 
   function htmlContrato(c) {
@@ -625,7 +717,8 @@
     return `<div class="card">
       <div class="ct-cab"><div><div class="ct-emp">${esc(c.empreendimento || "Contrato")}</div><div class="ct-uni">${esc(c.unidades.join(", "))}${c.contrato ? " · contrato " + esc(c.contrato) : ""} · título ${esc(c.titulo)}</div></div>${selo}</div>
       ${c.erro ? "" : htmlPago(c)}
-      ${c.obra ? `<button type="button" class="obra-bt" data-ac="obra" data-t="${esc(c.titulo)}"><span class="ob-ic">🏗️</span><span class="ob-tx"><b>Status da obra</b><small>${c.obra.concluida ? "Obra concluída" : c.obra.pct != null ? c.obra.pct + "% concluída" : "Etapas da obra"}${c.obra.tvo && c.obra.tvo.data ? " · TVO " + (c.obra.tvo.entregue ? "emitido " : "previsto ") + esc(data(c.obra.tvo.data)) : ""}</small></span><span class="al-seta">›</span></button>` : ""}
+      ${c.obra ? `<button type="button" class="obra-bt" data-ac="obra" data-t="${esc(c.titulo)}"><span class="ob-ic">🏗️</span><span class="ob-tx"><b>Status da obra</b><small>${c.obra.concluida ? "Obra concluída" : c.obra.pct != null ? c.obra.pct + "% concluída" : "Etapas da obra"}${c.obra.tvo && c.obra.tvo.data ? " · TVO " + (c.obra.tvo.entregue ? "emitido " : "previsto ") + esc(data(c.obra.tvo.data)) : ""}</small>${(() => { const et = c.obra.etapas || []; const v = c.obra.concluida ? 100 : c.obra.pct != null ? c.obra.pct : et.length ? Math.round(et.filter((e) => e.st === "ok").length / et.length * 100 + 100 / et.length / 2) : null; return v != null ? `<span class="ob-mini"><i style="width:${v}%"></i></span>` : ""; })()}</span><span class="al-seta">›</span></button>` : ""}
+      ${(c.puladas || []).map((p) => `<div class="ct-pulada">⏮️ <span>A parcela de <b>${data(p.venc)}</b> ficou para trás: você pagou a de ${data(p.pagaDepois)}, mas a de ${MESES[Number(p.venc.slice(5, 7)) - 1]} continua em aberto.</span></div>`).join("")}
       ${c.erro ? `<div class="erro">${esc(c.erro)}</div>` : `<div class="ct-nums">
         ${atraso ? `<div><small>Em atraso</small><b class="neg">${brl(c.totalVencido)}</b><em>+ ${brl(c.totalEncargos)} de multa e juros (estimado)</em></div>` : `<div><small>Próxima parcela</small><b>${prox ? brl(prox.valor) : "—"}</b><em>${prox ? "vence em " + data(prox.venc) : "sem parcelas a vencer"}</em></div>`}
         <div><small>A vencer</small><b>${brl(c.totalAVencer)}</b><em>${c.qtdAVencer} parcela${c.qtdAVencer === 1 ? "" : "s"}</em></div>
@@ -635,7 +728,8 @@
         <button type="button" class="acao" data-ac="extrato" data-t="${esc(c.titulo)}"><span class="ic">📄</span><b>Extrato</b><small>PDF do contrato</small></button>
         <button type="button" class="acao" data-ac="antecipar" data-t="${esc(c.titulo)}" ${c.qtdAVencer ? "" : "disabled"}><span class="ic">⏩</span><b>Antecipar</b><small>Simular parcelas</small></button>
         <button type="button" class="acao" data-ac="reneg" data-t="${esc(c.titulo)}" ${atraso ? "" : "disabled"}><span class="ic">🤝</span><b>Renegociar</b><small>${atraso ? "Simular acordo" : "Sem atraso"}</small></button>
-        <button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" style="grid-column:1/-1"><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>
+        <button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" ${podeTransferir() && !ehQuitado(c) ? "" : 'style="grid-column:1/-1"'}><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>
+        ${podeTransferir() && !ehQuitado(c) ? `<button type="button" class="acao" data-ac="transf" data-t="${esc(c.titulo)}"><span class="ic">🔄</span><b>Transferir saldo</b><small>De outro lote para este</small></button>` : ""}
       </div>
     </div>`;
   }
@@ -785,52 +879,83 @@
     res.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  // Boletos (10/12/2026): vencidas como na Simulação de vencidas da ficha: marca em sequência a partir da mais
-  // antiga e gera um boleto só, com vencimento em 1 ou 2 dias úteis. A vencer: só as já emitidas, até 28 dias.
+  // Boletos (10/12/2026; regras 11/12/2026): vencidas em sequência a partir da mais antiga, num boleto só. Mínimo a
+  // pagar e prazo máximo (dias úteis) vêm das Configurações gerais do app (c.regra, do servidor). Um boleto de vencidas
+  // aberto por vez. A vencer: 2ª via das já emitidas e, se ainda não emitido, o cliente gera (fora do jurídico).
+  const DSEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  const diaSem = (iso) => DSEM[new Date(iso + "T12:00:00Z").getUTCDay()];
   function painelBoletos(c) {
     const bols = Array.isArray(c.boletos) ? c.boletos : [];
+    const semBol = Array.isArray(c.semBoleto) ? c.semBoleto : [];
     const venc = c.vencidas || [];
-    const st = { n: venc.length ? 1 : 0, dias: 1 };
-    const atual = (p) => (p.valor || 0) + (p.multa || 0) + (p.juros || 0);
+    const regra = c.regra || { min: venc.length ? 1 : 0, prazo: 2 };
+    const minimo = Math.min(venc.length, Math.max(1, regra.min || 1));
+    const dias = (c.diasUteis && c.diasUteis.length ? c.diasUteis : []).slice(0, regra.prazo || 2);
+    const st = { n: venc.length ? minimo : 0, dia: 0 };
+    const jm = (p) => (p.multa || 0) + (p.juros || 0);
+    const corr = (p) => (p.valor || 0) + jm(p);
+    const txtReg = (CONF.boletos && CONF.boletos.textoRegistro) || "";
     const html = () => {
-      const tot = venc.slice(0, st.n).reduce((t, p) => t + atual(p), 0);
-      return `${venc.length ? `<div class="grupo">Vencidas</div>
-        <p class="sub" style="margin:2px 0 4px">Marque em sequência, a partir da mais antiga. Sai um boleto só, com multa e juros do contrato.</p>
-        ${venc.map((p, k) => `<label class="parc sel"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) + " · " : ""}${p.dias} dias em atraso</small></div>
-          <div class="vl">${brl(atual(p))}<small>original ${brl(p.valor)}</small></div><input type="checkbox" data-vk="${k}" ${k < st.n ? "checked" : ""}></label>`).join("")}
+      const sel = venc.slice(0, st.n);
+      const tOrig = sel.reduce((t, p) => t + (p.valor || 0), 0), tJm = sel.reduce((t, p) => t + jm(p), 0);
+      let blocoVenc = "";
+      if (venc.length && c.juridico) blocoVenc = `<div class="grupo">Vencidas</div><div class="aviso-jur">⚖️ Este contrato está com o nosso jurídico, por isso o boleto não pode ser gerado pelo app. Fale com a nossa central: <b>4020-2109</b> (telefone e WhatsApp).</div>`;
+      else if (venc.length && c.boletoAberto) blocoVenc = `<div class="grupo">Vencidas</div>
+        <div class="bol-aberto"><b>Você já tem um boleto das parcelas vencidas</b><small>${c.boletoAberto.parcelas.length} parcela${c.boletoAberto.parcelas.length === 1 ? "" : "s"} · vence em ${data(c.boletoAberto.vencimento)}. Pague este boleto: não é possível gerar outro para as mesmas parcelas.</small>
+        <button type="button" class="btn" id="bol-aberto">Ver o boleto</button></div>`;
+      else if (venc.length) blocoVenc = `<div class="grupo">Vencidas</div>
+        <p class="sub" style="margin:2px 0 6px">${venc.length === 1 ? "Gere o boleto da parcela vencida." : `Com ${venc.length} parcelas vencidas, o boleto precisa ter pelo menos <b>${minimo}</b> (as mais antigas). Marque em sequência, sem pular: sai um boleto só.`}</p>
+        ${venc.map((p, k) => `<label class="parc sel${k < minimo ? " obrig" : ""}"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) + " · " : ""}${p.dias} dias em atraso</small></div>
+          <div class="vl vl3"><span>original <b>${brl(p.valor)}</b></span><span>juros e multa <b>${brl(jm(p))}</b></span><span class="vc">corrigido <b>${brl(corr(p))}</b></span></div>
+          <input type="checkbox" data-vk="${k}" ${k < st.n ? "checked" : ""} ${k < minimo ? "disabled" : ""}></label>`).join("")}
         <div class="grupo">Vencimento do boleto</div>
-        <div class="chips"><button type="button" data-dias="1" class="${st.dias === 1 ? "on" : ""}">Próximo dia útil</button><button type="button" data-dias="2" class="${st.dias === 2 ? "on" : ""}">Em 2 dias úteis</button></div>
-        <div class="resumo"><div class="tot"><span>${st.n} parcela${st.n === 1 ? "" : "s"} (estimado)</span><span>${brl(tot)}</span></div></div>
-        <button type="button" class="btn lg" id="bol-gerar" ${st.n ? "" : "disabled"}>Gerar boleto de ${st.n} parcela${st.n === 1 ? "" : "s"}</button>
-        <p class="nota">Valor estimado com multa de 2% e juros de 1% ao mês. O valor exato vem no boleto.</p>` : ""}
-      ${bols.length ? `<div class="grupo">A vencer</div>${bols.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
-        <div class="vl">${brl(p.valor)}</div><button type="button" class="btn sec" data-bol="${p.id}">2ª via</button></div>`).join("")}` : ""}
-      ${c.aVencer.length && !bols.length ? `<p class="sub">Nenhum boleto a vencer disponível agora. O boleto aparece aqui quando já foi emitido e faltam até 28 dias para o vencimento${c.proxBoleto ? " (próxima parcela vence em " + data(c.proxBoleto) + ")" : ""}.</p>` : ""}
+        <div class="chips dias-uteis">${dias.map((d, k) => `<button type="button" data-dia="${k}" class="${st.dia === k ? "on" : ""}"><small>${diaSem(d)}</small>${data(d).slice(0, 5)}</button>`).join("")}</div>
+        ${txtReg ? `<p class="nota-reg">⏱️ ${esc(txtReg)}</p>` : ""}
+        <div class="resumo"><div><span>Valor original</span><b>${brl(tOrig)}</b></div><div><span>Juros e multa</span><b>${brl(tJm)}</b></div>
+          <div class="tot"><span>Valor corrigido · ${st.n} parcela${st.n === 1 ? "" : "s"}</span><span>${brl(tOrig + tJm)}</span></div></div>
+        <button type="button" class="btn lg" id="bol-gerar" ${st.n ? "" : "disabled"}>Gerar boleto de ${st.n} parcela${st.n === 1 ? "" : "s"} · vence ${dias[st.dia] ? data(dias[st.dia]).slice(0, 5) : ""}</button>`;
+      return `${blocoVenc}
+      ${bols.length || semBol.length ? `<div class="grupo">A vencer</div>` : ""}
+      ${bols.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
+        <div class="vl">${brl(p.valor)}</div><button type="button" class="btn sec" data-bol="${p.id}">2ª via</button></div>`).join("")}
+      ${semBol.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>boleto ainda não emitido</small></div>
+        <div class="vl">${brl(p.valor)}</div><button type="button" class="btn" data-bol-av="${p.id}">Gerar boleto</button></div>`).join("")}
       ${!venc.length && !c.aVencer.length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
       <div id="bol-res"></div>`;
     };
+    const mostrar = (raiz, o) => { const res = raiz.querySelector("#bol-res"); res.innerHTML = (o.aviso ? `<div class="aviso-jur">${esc(o.aviso)}</div>` : "") + htmlBoletoPronto(o); ligarBoletoPronto(res, o); };
+    const erro = (raiz, e) => { const res = raiz.querySelector("#bol-res"); res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; res.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
     const ligar = (raiz) => {
       raiz.querySelectorAll("[data-vk]").forEach((i) => {
-        i.onchange = () => { const k = Number(i.getAttribute("data-vk")); st.n = i.checked ? k + 1 : k; corpoPainel(html(), ligar); };
+        i.onchange = () => { const k = Number(i.getAttribute("data-vk")); st.n = Math.max(minimo, i.checked ? k + 1 : k); corpoPainel(html(), ligar); };
       });
-      raiz.querySelectorAll("[data-dias]").forEach((b) => { b.onclick = () => { st.dias = Number(b.getAttribute("data-dias")); corpoPainel(html(), ligar); }; });
+      raiz.querySelectorAll("[data-dia]").forEach((b) => { b.onclick = () => { st.dia = Number(b.getAttribute("data-dia")); corpoPainel(html(), ligar); }; });
+      const ab = raiz.querySelector("#bol-aberto");
+      if (ab) ab.onclick = async () => {
+        ab.disabled = true; ab.textContent = "Buscando…";
+        try { const ps = c.boletoAberto.parcelas; mostrar(raiz, await api("boleto", { titulo: c.titulo, parcela: ps[0], parcelas: ps, dias: 1 })); } catch (e) { erro(raiz, e); }
+        ab.disabled = false; ab.textContent = "Ver o boleto";
+      };
       const g = raiz.querySelector("#bol-gerar");
       if (g) g.onclick = async () => {
         const txt = g.textContent; g.disabled = true; g.textContent = "Gerando no banco… (até 20 s)";
-        const res = raiz.querySelector("#bol-res");
         try {
           const ids = venc.slice(0, st.n).map((p) => p.id);
-          const o = await api("boleto", { titulo: c.titulo, parcela: ids[0], parcelas: ids, dias: st.dias });
-          res.innerHTML = htmlBoletoPronto(o); ligarBoletoPronto(res, o);
-        } catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; res.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+          mostrar(raiz, await api("boleto", { titulo: c.titulo, parcela: ids[0], parcelas: ids, dias: st.dia + 1 }));
+        } catch (e) { erro(raiz, e); }
         g.disabled = false; g.textContent = txt;
       };
       raiz.querySelectorAll("[data-bol]").forEach((b) => {
         b.onclick = async () => {
           const txt = b.textContent; b.disabled = true; b.textContent = "Buscando…";
-          const res = raiz.querySelector("#bol-res");
-          try { const o = await api("boleto", { titulo: c.titulo, parcela: b.getAttribute("data-bol") }); res.innerHTML = htmlBoletoPronto(o); ligarBoletoPronto(res, o); }
-          catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+          try { mostrar(raiz, await api("boleto", { titulo: c.titulo, parcela: b.getAttribute("data-bol") })); } catch (e) { erro(raiz, e); }
+          b.disabled = false; b.textContent = txt;
+        };
+      });
+      raiz.querySelectorAll("[data-bol-av]").forEach((b) => {
+        b.onclick = async () => {
+          const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+          try { mostrar(raiz, await api("boleto-a-vencer", { titulo: c.titulo, parcela: b.getAttribute("data-bol-av") })); } catch (e) { erro(raiz, e); }
           b.disabled = false; b.textContent = txt;
         };
       });
@@ -1684,13 +1809,18 @@
   // a vencer pelo valor presente (VP) do Sienge. Escolha em bloco: as próximas e/ou as últimas, sem pular nenhuma.
   function painelAntecipar(c) {
     painel("Antecipar parcelas", `<div class="giro"></div><p class="sub" style="text-align:center">Calculando o seu desconto…</p>`);
-    api("quitacao", { titulo: c.titulo }).then((q) => antecipar(c, q)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
+    api("quitacao", { titulo: c.titulo }).then((q) => {
+      // 11/12/2026: no 1º dia útil os contratos estão sendo atualizados: não calcula.
+      if (q.bloqueado && q.janela) return corpoPainel(`<div class="an-janela bloq">📅 ${esc(q.janela.mensagem)}</div>`);
+      antecipar(c, q);
+    }).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
   }
   // 10/12/2026: tela em passos (escolher → conferir → enviado). O cliente escolhe "últimas", "próximas" ou "todas" e
   // quantas parcelas; a seleção é sempre seguida, como a regra da quitação no Sienge pede.
   function antecipar(c, q) {
     const lista = q.aVencer || [];
     const vencidas = q.vencidas || [];
+    const janela = q.janela || null;
     const pct = (a, b) => (b > 0 ? (Math.round(a / b * 1000) / 10).toLocaleString("pt-BR") : "0") + "%";
     const s1 = (n, a, b) => n + " " + (n === 1 ? a : b);
     let modo = lista.length > 6 ? "ult" : "todas";
@@ -1720,7 +1850,10 @@
           ${k.e.map((p) => `<div class="an-lin"><div><b>${data(p.venc)}</b><small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
             <div class="an-lin-v">${p.valor - p.vp > 0.009 ? `<s>${brl(p.valor)}</s> <em>−${pct(p.valor - p.vp, p.valor)}</em>` : ""}<b>${brl(p.vp)}</b></div></div>`).join("")}
         </details>
-        <div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`;
+        ${vencidas.length ? `<div class="an-janela bloq">🧾 Por uma limitação do Sienge, primeiro pague as parcelas vencidas; depois volte para antecipar.</div>
+        <div class="an-rodape"><button type="button" class="btn lg" id="an-vencidas">Pagar as vencidas primeiro</button></div>`
+        : janela && !janela.ok ? `<div class="an-janela bloq">📅 ${esc(janela.mensagem)}</div>`
+        : `${janela && janela.mensagem ? `<div class="an-janela">📅 ${esc(janela.mensagem)}</div>` : ""}<div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`}`;
     };
     const htmlEscolher = () => {
       return `<p class="an-intro">${c.semJuros === true ? "Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista, então antecipar não muda o valor. Se quiser adiantar parcelas, escolha abaixo." : "Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza."}</p>
@@ -1753,9 +1886,13 @@
         const din = raiz.querySelector("#an-din"), det = din.querySelector(".an-lista"), aberta = det && det.open;
         din.innerHTML = htmlDin();
         if (aberta) din.querySelector(".an-lista").open = true;
-        din.querySelector("#an-seguir").onclick = conferir;
+        ligarRodape(din);
       };
-      raiz.querySelector("#an-seguir").onclick = conferir;
+      ligarRodape(raiz);
+    };
+    const ligarRodape = (r) => {
+      const sg = r.querySelector("#an-seguir"); if (sg) sg.onclick = conferir;
+      const pv = r.querySelector("#an-vencidas"); if (pv) pv.onclick = () => painelBoletos(c);
     };
     const render = () => {
       const d0 = document.querySelector("#p-corpo .an-lista"), aberta = d0 && d0.open;
@@ -1969,13 +2106,21 @@
         raiz.querySelector("#rn-pedir").onclick = (ev) => enviar(raiz, ev.currentTarget, { modalidade: "avaliacao", total: R.total, totalVencido: R.totalVencido, encargos: R.encargos, bloqueado: !!R.bloqueado });
       });
     }
-    const st = { mod: R.propostas[0].mod, sinal: {}, n: {} };
+    // 11/12/2026: entrada em R$ ligada à barrinha (passo de 1%), antes e depois ao vivo, cartão pelas regras do Integra
+    // (até o nº de vencidas, no máximo 12x, taxa da maquininha por bandeira, repassada quando o produto repassa).
+    const st = { mod: R.propostas[0].mod, sinal: {}, valor: {}, n: {}, bandeira: "masterVisa" };
     R.propostas.forEach((p) => { st.sinal[p.mod] = p.sinalMin || 0; });
     const calc = () => {
       const p = R.propostas.find((x) => x.mod === st.mod);
-      if (p.mod === "cartao") return { p, sinal: 0, saldo: R.total, n: 12, parcela: 0 };
-      const pct = st.sinal[p.mod];
-      const sinal = r2c(R.total * pct / 100), saldo = r2c(R.total - sinal);
+      if (p.mod === "cartao") {
+        const n = Math.min(Math.max(st.n.cartao || p.maxParcelas, 1), p.maxParcelas);
+        const t = (p.tabela || []).find((x) => x.n === n && x.bandeira === st.bandeira) || { cobrado: R.total, parcela: r2c(R.total / n), taxa: 0, repassa: false };
+        return { p, pct: 0, sinal: 0, saldo: R.total, n, nMin: 1, nMax: p.maxParcelas, parcela: t.parcela, cartao: t };
+      }
+      const vMin = r2c(R.total * p.sinalMin / 100), vMax = r2c(R.total * (p.sinalMax || 100) / 100);
+      const sinal = st.valor[p.mod] != null ? Math.min(vMax, Math.max(vMin, st.valor[p.mod])) : r2c(R.total * st.sinal[p.mod] / 100);
+      const pct = R.total > 0 ? Math.round(sinal / R.total * 1000) / 10 : 0;
+      const saldo = r2c(R.total - sinal);
       let n, nMin = 1, nMax = 1;
       if (p.mod === "somar") { nMax = p.maxParcelas; n = Math.min(Math.max(st.n.somar || nMax, 1), nMax); }
       else if (p.mod === "diluir") { n = p.parcelas; nMin = nMax = n; }
@@ -1985,36 +2130,136 @@
         let g = 0; while (g++ < 240 && pmtR(saldo, R.taxa, nMin) > teto + 0.009) nMin++;
         nMax = Math.max(nMin, 36); n = Math.min(Math.max(st.n.deslocar || nMin, nMin), nMax);
       }
-      return { p, pct, sinal, saldo, n, nMin, nMax, parcela: r2c(pmtR(saldo, R.taxa, n)) };
+      return { p, pct, sinal, vMin, vMax, saldo, n, nMin, nMax, parcela: r2c(pmtR(saldo, R.taxa, n)) };
     };
+    const atual = R.parcelaFutura || R.parcelaAtual || 0, faltam = R.qtdFuturas || 0;
+    const antesDepois = (r) => {
+      const p = r.p;
+      const depois = p.mod === "somar" ? `<b>${r.n}× ${brl(atual + r.parcela)}</b><small>(${brl(atual)} + ${brl(r.parcela)}), depois ${brl(atual)}</small>`
+        : p.mod === "diluir" ? `<b>${r.n}× ${brl(atual + r.parcela)}</b><small>(${brl(atual)} + ${brl(r.parcela)})</small>`
+        : p.mod === "deslocar" ? `<b>${r.n}× ${brl(r.parcela)}</b><small>acordo; depois voltam as de ${brl(atual)}</small>`
+        : `<b>${brl(atual)}</b><small>iguais; o atraso vai para o cartão</small>`;
+      return `<div class="rn-ad"><div class="rn-ad-cab"><span></span><b>Hoje</b><b>Com a proposta</b></div>
+        <div class="rn-ad-l"><span>Em atraso</span><span class="neg">${R.qtdVencidas} parc. · ${brl(R.total)}</span><span class="pos">R$ 0,00 ✓</span></div>
+        <div class="rn-ad-l"><span>${p.mod === "cartao" ? "No cartão" : "A pagar agora"}</span><span>—</span><span>${p.mod === "cartao" ? `${r.n}× ${brl(r.parcela)}` : `entrada ${brl(r.sinal)}`}</span></div>
+        <div class="rn-ad-l"><span>Próximas parcelas</span><span>${faltam ? `${faltam}× ${brl(atual)}` : "—"}</span><span>${depois}</span></div></div>`;
+    };
+    const linhaResumo = (r) => r.p.mod === "somar" ? `${r.n} parcela${r.n === 1 ? "" : "s"} de <b>${brl(r.parcela)}</b>, somada${r.n === 1 ? "" : "s"} às próximas ${r.n === 1 ? "parcela" : r.n + " parcelas"}`
+      : r.p.mod === "diluir" ? `Cada uma das <b>${r.n}</b> parcelas que faltam fica <b>${brl(r.parcela)}</b> maior`
+      : r.p.mod === "deslocar" ? `Acordo de <b>${r.n}x de ${brl(r.parcela)}</b>; depois dele, voltam as parcelas do contrato`
+      : `<b>${r.n}x de ${brl(r.parcela)}</b> no cartão (${r.cartao.bandeira === "eloAmex" ? "Elo / Amex" : "Master / Visa"}) · total ${brl(r.cartao.cobrado)}${r.cartao.repassa && r.cartao.taxa > 0 ? ` · inclui a taxa do cartão de ${String(r.cartao.taxa).replace(".", ",")}%` : " · sem acréscimo"}`;
+    const dinamico = (r) => `${antesDepois(r)}
+      <div class="resumo">${r.p.mod !== "cartao" ? `<div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.sinal)}</b></div>` : ""}<div style="display:block;white-space:normal;line-height:1.45">${linhaResumo(r)}</div></div>`;
     const html = () => {
       const r = calc(), p = r.p, nm = RENEG_NOMES[p.mod];
-      const linha = p.mod === "somar" ? `${r.n} parcela${r.n === 1 ? "" : "s"} de <b>${brl(r.parcela)}</b>, somada${r.n === 1 ? "" : "s"} às próximas ${r.n === 1 ? "parcela" : r.n + " parcelas"}`
-        : p.mod === "diluir" ? `Cada uma das <b>${r.n}</b> parcelas que faltam fica <b>${brl(r.parcela)}</b> maior`
-        : p.mod === "deslocar" ? `Acordo de <b>${r.n}x de ${brl(r.parcela)}</b>; depois dele, voltam as parcelas do contrato`
-        : `<b>${brl(R.total)}</b> em até 12x no cartão, sem entrada`;
       return `${cab}<p class="sub" style="margin:4px 0 6px">Estas são as condições liberadas para o seu contrato:</p>
         <div class="chips">${R.propostas.map((x) => `<button type="button" data-mod="${x.mod}" class="${x.mod === st.mod ? "on" : ""}">${esc(RENEG_NOMES[x.mod][0])}</button>`).join("")}</div>
-        <p class="sub">${esc(nm[1])}</p>
-        ${p.mod !== "cartao" ? `<div class="campo"><label><span>Entrada (sinal)</span><b>${r.pct}% · ${brl(r.sinal)}</b></label>${p.sinalMax > p.sinalMin ? `<input type="range" id="rn-ent" min="${p.sinalMin}" max="${p.sinalMax}" step="5" value="${r.pct}">` : ""}</div>` : ""}
-        ${(p.mod === "somar" || p.mod === "deslocar") && r.nMax > r.nMin ? `<div class="campo"><label><span>Parcelas</span><b>${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
-        <div class="resumo">${p.mod !== "cartao" ? `<div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.sinal)}</b></div>` : ""}<div style="display:block;white-space:normal;line-height:1.45">${linha}</div></div>
-        <p class="nota">Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. A proposta final é confirmada pela equipe de cobrança.</p>
+        <p class="sub">${esc(p.mod === "cartao" ? "O valor em atraso no cartão de crédito, sem entrada e sem juros, em até " + p.maxParcelas + "x. A central manda o link de pagamento." : nm[1])}</p>
+        ${p.mod !== "cartao" ? `<div class="campo"><label><span>Entrada (sinal)</span><b id="rn-pct">${String(r.pct).replace(".", ",")}%</b></label>
+          <div class="rn-ent"><span>R$</span><input type="text" inputmode="decimal" id="rn-val" value="${r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}" aria-label="Valor da entrada"></div>
+          ${p.sinalMax > p.sinalMin ? `<input type="range" id="rn-ent" min="${p.sinalMin}" max="${p.sinalMax}" step="1" value="${Math.round(r.pct)}">` : ""}
+          <small class="rn-dica" id="rn-dica">Entrada mínima: ${brl(r.vMin)}. Digite o valor ou arraste a barrinha.</small></div>` : `<div class="campo"><label><span>Bandeira do cartão</span></label>
+          <div class="chips">${[["masterVisa", "Master / Visa"], ["eloAmex", "Elo / Amex"]].map(([k, t]) => `<button type="button" data-band="${k}" class="${st.bandeira === k ? "on" : ""}">${t}</button>`).join("")}</div></div>`}
+        ${(p.mod === "somar" || p.mod === "deslocar" || p.mod === "cartao") && r.nMax > r.nMin ? `<div class="campo"><label><span>Parcelas</span><b id="rn-nx">${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
+        <div id="rn-din">${dinamico(r)}</div>
+        ${p.mod !== "cartao" ? `<p class="nota">Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. A proposta final é confirmada pela equipe de cobrança.</p>` : `<p class="nota">A proposta final é confirmada pela equipe de cobrança.</p>`}
         <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></div>
         <button type="button" class="btn lg" id="rn-pedir">Quero esta proposta</button><div id="rn-res"></div>`;
     };
     const ligar = (raiz) => {
       const redesenha = () => { const m = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = m; };
+      // Só os números mudam (o campo e a barrinha não perdem o foco no meio da digitação ou do arrasto).
+      const atualiza = (deOnde) => {
+        const r = calc();
+        raiz.querySelector("#rn-din").innerHTML = dinamico(r);
+        const pc = raiz.querySelector("#rn-pct"); if (pc) pc.textContent = String(r.pct).replace(".", ",") + "%";
+        const nx = raiz.querySelector("#rn-nx"); if (nx) nx.textContent = r.n + "x";
+        const rg = raiz.querySelector("#rn-ent"); if (rg && deOnde !== "range") rg.value = Math.round(r.pct);
+        const vl = raiz.querySelector("#rn-val"); if (vl && deOnde !== "valor") vl.value = r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const rn = raiz.querySelector("#rn-n"); if (rn && (Number(rn.min) !== r.nMin || Number(rn.max) !== r.nMax)) { rn.min = r.nMin; rn.max = r.nMax; rn.value = r.n; }
+        return r;
+      };
       raiz.querySelectorAll("[data-mod]").forEach((b) => { b.onclick = () => { st.mod = b.getAttribute("data-mod"); redesenha(); }; });
-      const ent = raiz.querySelector("#rn-ent"); if (ent) ent.oninput = () => { st.sinal[st.mod] = Number(ent.value); redesenha(); };
-      const rn = raiz.querySelector("#rn-n"); if (rn) rn.oninput = () => { st.n[st.mod] = Number(rn.value); redesenha(); };
+      raiz.querySelectorAll("[data-band]").forEach((b) => { b.onclick = () => { st.bandeira = b.getAttribute("data-band"); redesenha(); }; });
+      const ent = raiz.querySelector("#rn-ent");
+      if (ent) ent.oninput = () => { st.sinal[st.mod] = Number(ent.value); st.valor[st.mod] = null; atualiza("range"); };
+      const val = raiz.querySelector("#rn-val");
+      if (val) {
+        val.oninput = () => {
+          const v = Number(String(val.value).replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, ""));
+          if (!Number.isFinite(v)) return;
+          st.valor[st.mod] = v;
+          const r = atualiza("valor");
+          const dica = raiz.querySelector("#rn-dica");
+          if (dica) { dica.classList.toggle("alerta-min", v < r.vMin - 0.004); dica.textContent = v < r.vMin - 0.004 ? "A entrada mínima é " + brl(r.vMin) + "." : v > r.vMax + 0.004 ? "A entrada máxima é " + brl(r.vMax) + "." : "Entrada mínima: " + brl(r.vMin) + ". Digite o valor ou arraste a barrinha."; }
+        };
+        val.onblur = () => { const r = calc(); val.value = r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); st.valor[st.mod] = r.sinal; };
+      }
+      const rn = raiz.querySelector("#rn-n"); if (rn) rn.oninput = () => { st.n[st.mod] = Number(rn.value); atualiza("n"); };
       raiz.querySelector("#rn-pedir").onclick = (ev) => {
         const r = calc();
-        enviar(raiz, ev.currentTarget, { modalidade: r.p.mod, modalidadeNome: RENEG_NOMES[r.p.mod][0], total: R.total, totalVencido: R.totalVencido, encargos: R.encargos,
-          entradaPct: r.pct || 0, entrada: r.sinal, saldo: r.saldo, parcelas: r.n, valorParcela: r.parcela, taxaMes: R.taxa, pctPago: R.pctPago, pmp: R.pmp, acordos: R.acordos });
+        enviar(raiz, ev.currentTarget, Object.assign({ modalidade: r.p.mod, modalidadeNome: RENEG_NOMES[r.p.mod][0], total: R.total, totalVencido: R.totalVencido, encargos: R.encargos,
+          entradaPct: r.pct || 0, entrada: r.sinal, saldo: r.saldo, parcelas: r.n, valorParcela: r.parcela, taxaMes: r.p.mod === "cartao" ? 0 : R.taxa, pctPago: R.pctPago, pmp: R.pmp, acordos: R.acordos },
+          r.cartao ? { bandeira: r.cartao.bandeira, taxaCartaoPct: r.cartao.taxa, taxaRepassada: r.cartao.repassa, valorCobrado: r.cartao.cobrado } : {}));
       };
     };
     corpoPainel(html(), ligar);
+  }
+
+  /* 11/12/2026: transferência de saldo. Com 2 ou mais contratos ativos e algum em atraso, o cliente devolve um lote
+     e 90% do que pagou nele (menos as despesas em aberto, conferidas pela equipe) abate o saldo do contrato que fica:
+     primeiro as vencidas, depois as últimas parcelas. Simulação no servidor; vira pedido para a cobrança. */
+  const ativos = () => (est.dados.contratos || []).filter((c) => !c.erro && !ehQuitado(c) && ((c.vencidas || []).length || c.qtdAVencer));
+  const podeTransferir = () => { const a = ativos(); return a.length >= 2 && a.some((c) => (c.vencidas || []).length); };
+  function painelTransferencia(c0) {
+    const L = ativos();
+    const st = { destino: (c0 && L.some((x) => x.titulo === c0.titulo) ? c0 : L.find((x) => (x.vencidas || []).length) || L[0]).titulo, origem: "" };
+    st.origem = (L.find((x) => x.titulo !== st.destino) || {}).titulo;
+    const nomeC = (c) => esc((c.unidades || []).join(", ") || "título " + c.titulo) + `<small>${esc(c.empreendimento || "")}${(c.vencidas || []).length ? " · " + c.vencidas.length + " em atraso" : " · em dia"}</small>`;
+    const escolha = () => `<p class="sub" style="margin:0 0 8px">Você devolve um lote e <b>90% do valor pago nele</b> (menos as despesas em aberto, como IPTU e taxa associativa) abate o saldo do contrato que continua com você.</p>
+      <div class="grupo">Lote que você vai devolver</div>
+      <div class="tr-ops">${L.map((c) => `<button type="button" class="tr-op${c.titulo === st.origem ? " on" : ""}" data-orig="${esc(c.titulo)}" ${c.titulo === st.destino ? "disabled" : ""}>↩️ ${nomeC(c)}</button>`).join("")}</div>
+      <div class="grupo">Lote que continua com você</div>
+      <div class="tr-ops">${L.map((c) => `<button type="button" class="tr-op${c.titulo === st.destino ? " on" : ""}" data-dest="${esc(c.titulo)}" ${c.titulo === st.origem ? "disabled" : ""}>🏡 ${nomeC(c)}</button>`).join("")}</div>
+      <div id="tr-res"><div class="giro"></div></div>`;
+    const resultado = (o) => {
+      const D = o.destino, O = o.origem;
+      const parcial = o.parcial ? `<p class="nota">A parcela de ${data(o.parcial.venc)} fica abatida em parte (${brl(o.parcial.abatido)} de ${brl(o.parcial.vp)}).</p>` : "";
+      return `<div class="tr-fluxo"><div><small>Você pagou no lote devolvido</small><b>${brl(O.pago)}</b></div><span>→</span>
+          <div><small>Devolução de ${o.pct}%</small><b class="pos">${brl(o.devolucao)}</b></div></div>
+        <div class="aviso-jur">🧾 ${esc(o.despesas)}</div>
+        <div class="rn-ad"><div class="rn-ad-cab"><span>${esc(D.unidade || "Contrato que fica")}</span><b>Hoje</b><b>Depois</b></div>
+          <div class="rn-ad-l"><span>Em atraso</span><span class="${D.vencidas ? "neg" : ""}">${D.vencidas ? D.vencidas + " parc. · " + brl(D.totalVencidas) : "—"}</span><span class="pos">${D.vencidas ? (o.vencidasQuitadas >= D.vencidas ? "R$ 0,00 ✓" : (D.vencidas - o.vencidasQuitadas) + " parc.") : "—"}</span></div>
+          <div class="rn-ad-l"><span>Parcelas a vencer</span><span>${D.aVencer}</span><span>${D.parcelasRestantes}</span></div>
+          <div class="rn-ad-l"><span>Última parcela</span><span>${D.fimAtual ? data(D.fimAtual) : "—"}</span><span>${D.fimNovo ? data(D.fimNovo) : "quitado 🎉"}</span></div>
+          <div class="rn-ad-l"><span>Saldo (valor presente)</span><span>${brl(D.saldoVp)}</span><span class="pos">${brl(o.saldoDepois)}</span></div></div>
+        ${parcial}${o.sobra > 0.009 ? `<div class="ok">O valor cobre todo o saldo e ainda sobram ${brl(o.sobra)}, que são devolvidos a você.</div>` : ""}
+        <p class="nota">O lote ${esc(O.unidade || "devolvido")} volta para a Moura Leite (distrato). Simulação de hoje: a equipe confere as despesas, confirma os valores e envia os documentos para assinar.</p>
+        <div class="campo"><label>Mensagem (opcional)</label><textarea id="tr-msg" rows="2" maxlength="500"></textarea></div>
+        <button type="button" class="btn lg" id="tr-pedir">Quero transferir o saldo</button><div id="tr-fim"></div>`;
+    };
+    const simular = async (raiz) => {
+      const box = raiz.querySelector("#tr-res");
+      try {
+        const o = await api("transferencia-simular", { origem: st.origem, destino: st.destino });
+        if (!box.isConnected) return;
+        box.innerHTML = resultado(o);
+        box.querySelector("#tr-pedir").onclick = async (ev) => {
+          const b = ev.currentTarget; b.disabled = true; b.textContent = "Enviando…";
+          try {
+            await api("pedido", { tipo: "renegociacao", titulo: st.origem, mensagem: box.querySelector("#tr-msg").value, detalhe: { modalidade: "transferencia", destino: st.destino } });
+            est.pedidos = null; b.textContent = "Pedido enviado ✓";
+            box.querySelector("#tr-fim").innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança confere as despesas e responde por aqui, em Meus pedidos.</div>`;
+          } catch (e) { b.disabled = false; b.textContent = "Quero transferir o saldo"; box.querySelector("#tr-fim").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+        };
+      } catch (e) { if (box.isConnected) box.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+    };
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-orig]").forEach((b) => { b.onclick = () => { st.origem = b.getAttribute("data-orig"); corpoPainel(escolha(), ligar); }; });
+      raiz.querySelectorAll("[data-dest]").forEach((b) => { b.onclick = () => { st.destino = b.getAttribute("data-dest"); if (st.origem === st.destino) st.origem = (L.find((x) => x.titulo !== st.destino) || {}).titulo; corpoPainel(escolha(), ligar); }; });
+      simular(raiz);
+    };
+    painel("Transferir saldo entre contratos", escolha(), ligar);
   }
 
   async function painelPedidos() {
@@ -2022,7 +2267,7 @@
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }

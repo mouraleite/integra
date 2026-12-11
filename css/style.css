@@ -14871,3 +14871,12 @@ a.pc-arq:hover { border-color: #105436; }
 .quitacao-sec-head--pago, .quitacao-sec-head--venc, .quitacao-sec-head--fut { min-height: 44px; box-sizing: border-box; }
 .quitacao-block--pago .quitacao-table thead th, .quitacao-block--venc .quitacao-table thead th, .quitacao-block--fut .quitacao-table thead th { top: 44px; }
 .quitacao-block--venc .quitacao-juros { color: #991b1b; }
+
+/* 11/12/2026: Configurações gerais do app em abas (um item só no menu). */
+.acfg-abas-barra { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid #e2e8f0; }
+.acfg-abas-barra button { border: 0; background: none; padding: 9px 14px; font: inherit; font-size: .88rem; font-weight: 600; color: #64748b; border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; border-radius: 8px 8px 0 0; }
+.acfg-abas-barra button:hover { background: #f1f5f9; color: #0f172a; }
+.acfg-abas-barra button.on { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+.acfg-sec { margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid #e5e7eb; }
+.acfg-sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.acfg-sec b { display: block; font-size: 1rem; color: #0f172a; } .acfg-sec small { color: #64748b; }

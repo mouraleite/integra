@@ -620,6 +620,8 @@
     if (p.tipo === "atendimento") return "Atendimento · " + (d.assunto || "assunto não informado");
     if (p.tipo === "cessao") { const c = d.cessionario || {}; return "Transferência para " + (c.nome || "novo titular") + (c.email ? " · " + c.email : "") + (c.celular ? " · " + c.celular : "") + (d.taxa ? " · taxa " + brl(d.taxa.valor) + " (" + d.taxa.ano + ")" : ""); }
     if (p.tipo === "antecipacao") return `${(d.parcelas || []).length} parcela(s) · ${brl(d.final != null ? d.final : d.original)} até ${dataBr(d.vencimento)}`;
+    if (d.modalidade === "transferencia") { const D = d.destino || {}, O = d.origem || {}; return `🔄 Transferência de saldo: devolve ${O.unidade || "título " + (O.titulo || "")} (pago ${brl(O.pago)}; ${d.pct || 90}% = ${brl(d.devolucao)}, antes das despesas) e abate no título ${D.titulo || ""}${D.unidade ? " (" + D.unidade + ")" : ""}: ${(d.abatidasTotal || (d.abatidas || []).length)} parcela(s), ${d.vencidasQuitadas || 0} vencida(s). Conferir IPTU, taxa associativa e outras despesas e fazer o Distrato com permuta.`; }
+    if (d.modalidade === "cartao") return `Cartão ${d.bandeira === "eloAmex" ? "Elo/Amex" : "Master/Visa"} · ${d.parcelas}x de ${brl(d.valorParcela)} · total ${brl(d.valorCobrado || d.total)}${d.taxaRepassada ? " (taxa " + d.taxaCartaoPct + "% repassada)" : ""}`;
     return `Atraso ${brl(d.total)} · entrada ${d.entradaPct || 0}% (${brl(d.entrada)})${d.parcelas ? ` + ${d.parcelas}x de ${brl(d.valorParcela)}` : " à vista"}`;
   }
   function htmlPedidosCliente() {

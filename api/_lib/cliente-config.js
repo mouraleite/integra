@@ -26,7 +26,16 @@ const PADRAO = {
     textoNotificacao: "Encerramos o seu atendimento por falta de interação. Se precisar, é só chamar o assistente de novo."
   },
   seguranca: { sessaoInativaMin: 15, sessaoMaxMin: 120, digital: true, selfie: false, codigoMin: 10, previaMin: 30 },
-  limites: { boletosDia: 3, pedidosDia: 5 }
+  limites: { boletosDia: 3, pedidosDia: 5 },
+  // 11/12/2026: regras do boleto das vencidas (mínimo a pagar e prazo máximo por quantidade de vencidas),
+  // alerta de gravidade e bloqueios da antecipação/quitação.
+  boletos: {
+    min1: 1, prazo1: 10, min2: 1, prazo2: 7, min3: 2, prazo3: 4, prazo4: 2,
+    gerarAVencer: true, bloqueiaJuridico: true,
+    textoRegistro: "O banco leva pelo menos 2 horas para registrar o boleto. Pague depois desse prazo.",
+    gravAtrasoDias: 30, gravGraveDias: 60, gravCriticoDias: 90,
+    antecipaBloqueia1oDiaUtil: true, antecipaBloqueiaUltimoDiaUtil: true
+  }
 };
 
 // [mínimo, máximo] dos campos numéricos.
@@ -41,9 +50,12 @@ const FAIXAS = {
   "seguranca.codigoMin": [3, 60],
   "seguranca.previaMin": [5, 240],
   "limites.boletosDia": [1, 20],
-  "limites.pedidosDia": [1, 30]
+  "limites.pedidosDia": [1, 30],
+  "boletos.min1": [1, 1], "boletos.min2": [1, 2], "boletos.min3": [1, 3],
+  "boletos.prazo1": [1, 20], "boletos.prazo2": [1, 20], "boletos.prazo3": [1, 20], "boletos.prazo4": [1, 20],
+  "boletos.gravAtrasoDias": [1, 365], "boletos.gravGraveDias": [2, 365], "boletos.gravCriticoDias": [3, 730]
 };
-const TEXTOS = { "assistente.nome": 40, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200 };
+const TEXTOS = { "assistente.nome": 40, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200 };
 const MAX_AVATAR = 300 * 1024; // data URL (o Integra reduz para 256 px antes de enviar)
 
 // Vozes neurais pt-BR da Azure oferecidas na tela (o administrador ouve antes de escolher).
@@ -87,6 +99,9 @@ function normalizar(bruto) {
   // O aviso tem de vir antes do encerramento.
   if (v.tempos.avisoAntesMin >= v.tempos.chatInativoMin) v.tempos.avisoAntesMin = Math.max(0, v.tempos.chatInativoMin - 1);
   if (v.seguranca.sessaoInativaMin > v.seguranca.sessaoMaxMin) v.seguranca.sessaoInativaMin = v.seguranca.sessaoMaxMin;
+  // Faixas de gravidade em ordem crescente.
+  if (v.boletos.gravGraveDias <= v.boletos.gravAtrasoDias) v.boletos.gravGraveDias = v.boletos.gravAtrasoDias + 1;
+  if (v.boletos.gravCriticoDias <= v.boletos.gravGraveDias) v.boletos.gravCriticoDias = v.boletos.gravGraveDias + 1;
   return v;
 }
 
@@ -120,9 +135,30 @@ function paraApp(c) {
     assistente: { nome: c.assistente.nome, avatar: c.assistente.avatar, boasVindas: c.assistente.boasVindas },
     voz: { respostaEmAudio: c.voz.respostaEmAudio, maxAudioSeg: c.voz.maxAudioSeg },
     tempos: { chatInativoMin: c.tempos.chatInativoMin, avisoAntesMin: c.tempos.avisoAntesMin, notificarEncerramento: c.tempos.notificarEncerramento, textoNotificacao: c.tempos.textoNotificacao },
-    seguranca: { sessaoInativaMin: c.seguranca.sessaoInativaMin, sessaoMaxMin: c.seguranca.sessaoMaxMin, codigoMin: c.seguranca.codigoMin, digital: c.seguranca.digital }
+    seguranca: { sessaoInativaMin: c.seguranca.sessaoInativaMin, sessaoMaxMin: c.seguranca.sessaoMaxMin, codigoMin: c.seguranca.codigoMin, digital: c.seguranca.digital },
+    boletos: { textoRegistro: c.boletos.textoRegistro, gerarAVencer: c.boletos.gerarAVencer, regras: [1, 2, 3, 4, 5].map((n) => regraVencidas(c, n)) }
   };
+}
+// Regra do boleto das vencidas para quem deve n parcelas: mínimo a pagar e prazo máximo (dias úteis).
+// 4 ou mais: metade, arredondando para cima (4→2, 5→3).
+function regraVencidas(c, n) {
+  const b = (c && c.boletos) || PADRAO.boletos;
+  n = Math.max(0, Math.floor(Number(n) || 0));
+  if (n <= 0) return { n: 0, min: 0, prazo: 0 };
+  if (n === 1) return { n, min: Math.min(1, b.min1), prazo: b.prazo1 };
+  if (n === 2) return { n, min: Math.min(2, b.min2), prazo: b.prazo2 };
+  if (n === 3) return { n, min: Math.min(3, b.min3), prazo: b.prazo3 };
+  return { n, min: Math.ceil(n / 2), prazo: b.prazo4 };
+}
+// Gravidade do atraso: pela quantidade de vencidas E pelos dias da mais antiga.
+function gravidade(c, qtd, dias) {
+  const b = (c && c.boletos) || PADRAO.boletos;
+  if (!(qtd > 0)) return null;
+  if (qtd >= 4 || dias > b.gravCriticoDias) return "critico";
+  if (qtd >= 3 || dias > b.gravGraveDias) return "grave";
+  if (qtd >= 2 || dias > b.gravAtrasoDias) return "atraso";
+  return "atencao";
 }
 const _limparCache = () => { cache = null; cacheEm = 0; };
 
-module.exports = { CHAVE, PADRAO, FAIXAS, VOZES, normalizar, lerConfig, salvar, paraApp, _limparCache };
+module.exports = { CHAVE, PADRAO, FAIXAS, VOZES, normalizar, lerConfig, salvar, paraApp, regraVencidas, gravidade, _limparCache };

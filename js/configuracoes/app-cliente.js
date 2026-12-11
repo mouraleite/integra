@@ -5,8 +5,21 @@
   "use strict";
   const ABAS = {
     "app-cli-assistente": "Assistente", "app-cli-voz": "Voz", "app-cli-tempos": "Tempos e notificações",
-    "app-cli-seguranca": "Segurança e acesso", "app-cli-limites": "Limites", "app-cli-simulador": "Simulador do App"
+    "app-cli-seguranca": "Segurança e acesso", "app-cli-limites": "Limites", "app-cli-boletos": "Boletos e antecipação", "app-cli-simulador": "Simulador do App"
   };
+  // 11/12/2026: um item só no menu; as telas viram abas. Os ids antigos (switchTab("app-cli-voz") etc.) continuam valendo.
+  const ORDEM_ABAS = ["app-cli-assistente", "app-cli-voz", "app-cli-tempos", "app-cli-seguranca", "app-cli-limites", "app-cli-boletos", "app-cli-base-conhecimento", "app-cli-simulador"];
+  const NOME_ABA = (id) => ABAS[id] || (id === "app-cli-base-conhecimento" ? "Base de conhecimento" : id);
+  function barraAbas(atual) {
+    return `<nav class="acfg-abas-barra" role="tablist">${ORDEM_ABAS.map((id) => `<button type="button" role="tab" class="${id === atual ? "on" : ""}" aria-selected="${id === atual}" data-acfg-ir="${id}">${esc(NOME_ABA(id))}</button>`).join("")}</nav>`;
+  }
+  function ligarAbas(el) {
+    el.querySelectorAll("[data-acfg-ir]").forEach((b) => { b.onclick = () => window.switchTab && window.switchTab(b.getAttribute("data-acfg-ir"), "Configurações gerais do app · " + NOME_ABA(b.getAttribute("data-acfg-ir"))); });
+  }
+  function pintarBarraBase() {
+    const b = document.querySelector('[data-acfg-abas="app-cli-base-conhecimento"]');
+    if (b) { b.innerHTML = barraAbas("app-cli-base-conhecimento"); ligarAbas(b); }
+  }
   const CAMPOS = {
     "app-cli-assistente": [
       { g: "assistente", k: "nome", rot: "Nome do assistente", tipo: "texto", max: 40, ajuda: "Aparece no topo da conversa e no balão. A IA se apresenta por esse nome." },
@@ -31,6 +44,26 @@
       { g: "seguranca", k: "selfie", rot: "Exigir selfie com documento no primeiro acesso", tipo: "bool", ajuda: "Só funciona depois que a tabela de verificação for criada no banco." },
       { g: "seguranca", k: "codigoMin", rot: "Validade do código enviado por e-mail", tipo: "num", un: "minutos" },
       { g: "seguranca", k: "previaMin", rot: "Duração do \"Ver como cliente\" e do Simulador", tipo: "num", un: "minutos" }
+    ],
+    "app-cli-boletos": [
+      { sec: "Boleto das parcelas vencidas", ajuda: "Mínimo de parcelas no boleto (as mais antigas, em sequência) e prazo máximo de vencimento em dias úteis, pela quantidade de vencidas. O padrão do vencimento é o próximo dia útil." },
+      { g: "boletos", k: "min1", rot: "1 vencida: mínimo de parcelas", tipo: "num", un: "parcela" },
+      { g: "boletos", k: "prazo1", rot: "1 vencida: prazo máximo", tipo: "num", un: "dias úteis" },
+      { g: "boletos", k: "min2", rot: "2 vencidas: mínimo de parcelas", tipo: "num", un: "parcelas" },
+      { g: "boletos", k: "prazo2", rot: "2 vencidas: prazo máximo", tipo: "num", un: "dias úteis" },
+      { g: "boletos", k: "min3", rot: "3 vencidas: mínimo de parcelas", tipo: "num", un: "parcelas" },
+      { g: "boletos", k: "prazo3", rot: "3 vencidas: prazo máximo", tipo: "num", un: "dias úteis" },
+      { g: "boletos", k: "prazo4", rot: "4 ou mais vencidas: prazo máximo", tipo: "num", un: "dias úteis", ajuda: "Com 4 ou mais, o mínimo é a metade, arredondando para cima (4 → 2, 5 → 3)." },
+      { g: "boletos", k: "textoRegistro", rot: "Aviso do registro no banco", tipo: "area", max: 200 },
+      { g: "boletos", k: "bloqueiaJuridico", rot: "Não gerar boleto de contrato no jurídico (sub judice no Sienge ou no Integra)", tipo: "bool" },
+      { g: "boletos", k: "gerarAVencer", rot: "O cliente gera o boleto da parcela a vencer que ainda não foi emitida", tipo: "bool" },
+      { sec: "Alerta de gravidade do atraso", ajuda: "Pela quantidade de vencidas (2 = atraso, 3 = grave, 4 ou mais = crítico) ou pelos dias da parcela mais antiga, o que for pior." },
+      { g: "boletos", k: "gravAtrasoDias", rot: "Atraso a partir de", tipo: "num", un: "dias" },
+      { g: "boletos", k: "gravGraveDias", rot: "Grave a partir de", tipo: "num", un: "dias" },
+      { g: "boletos", k: "gravCriticoDias", rot: "Crítico a partir de", tipo: "num", un: "dias" },
+      { sec: "Antecipação e quitação" },
+      { g: "boletos", k: "antecipaBloqueia1oDiaUtil", rot: "Não calcular no 1º dia útil do mês (os contratos estão sendo atualizados)", tipo: "bool" },
+      { g: "boletos", k: "antecipaBloqueiaUltimoDiaUtil", rot: "Não gerar antecipação nem quitação no último dia útil (o valor vale até o penúltimo)", tipo: "bool" }
     ],
     "app-cli-limites": [
       { g: "limites", k: "boletosDia", rot: "Boletos novos por cliente por dia", tipo: "num", un: "boletos" },
@@ -64,6 +97,7 @@
   }
 
   function campoHtml(c) {
+    if (c.sec) return `<div class="acfg-sec"><b>${esc(c.sec)}</b>${c.ajuda ? `<small>${esc(c.ajuda)}</small>` : ""}</div>`;
     const v = rascunho[c.g][c.k], pad = dados.padrao[c.g][c.k], id = "acfg-" + c.g + "-" + c.k;
     const fx = dados.faixas[c.g + "." + c.k];
     const mudou = JSON.stringify(v) !== JSON.stringify(pad);
@@ -143,15 +177,16 @@
 
   function desenhar(aba) {
     const el = raiz(aba); if (!el) return;
-    if (aba === "app-cli-simulador") { el.innerHTML = `<div class="crm-card acfg"><div class="acfg-corpo">${htmlSimulador()}</div></div>`; ligar(el, aba); return; }
+    if (aba === "app-cli-simulador") { el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg"><div class="acfg-corpo">${htmlSimulador()}</div></div>`; ligarAbas(el); ligar(el, aba); return; }
     const alt = dados.alterado;
     const campos = (CAMPOS[aba] || []).map(campoHtml).join("");
     const extra = aba === "app-cli-assistente" ? htmlAvatar() : aba === "app-cli-voz" ? htmlVozes() : "";
-    el.innerHTML = `<div class="crm-card acfg">
+    el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg">
       <div class="acfg-topo"><div><h3>${esc(ABAS[aba])}</h3><small>Área do cliente (app). ${alt && alt.por ? "Última alteração: " + esc(alt.por) + " em " + esc(dataHora(alt.em)) + "." : "Usando os valores padrão."}</small></div>
         <div class="acfg-acoes"><button type="button" class="btn btn-outline" id="acfg-desfazer">Desfazer</button><button type="button" class="btn btn-primary" id="acfg-salvar">Salvar</button></div></div>
       <div class="acfg-corpo">${aba === "app-cli-voz" ? extra + campos : campos + extra}</div>
       <div class="acfg-msg-salvo" id="acfg-st"></div></div>`;
+    ligarAbas(el);
     ligar(el, aba);
   }
 
@@ -215,6 +250,6 @@
     });
   }
 
-  document.addEventListener("tabChanged", (e) => { if (ABAS[e.detail]) abrir(e.detail); });
+  document.addEventListener("tabChanged", (e) => { if (ABAS[e.detail]) abrir(e.detail); else if (e.detail === "app-cli-base-conhecimento") pintarBarraBase(); });
   window.AppClienteConfig = { abrir, _recarregar: () => { dados = null; } };
 })();

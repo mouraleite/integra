@@ -20,7 +20,7 @@ const crypto = require("crypto");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { sendMail, graphMailConfigured } = require("../../lib/graph-mail");
 const bol = require("../../lib/boleto-cobranca");
-const { addBusinessDaysIso, todayIsoSP } = require("../../lib/br-calendar");
+const { addBusinessDaysIso, todayIsoSP, isWeekend, isHoliday } = require("../../lib/br-calendar");
 const { verificarToken, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const SIENGE = "https://api.sienge.com.br/mouraleite/public/api/v1";
@@ -365,7 +365,7 @@ async function lerParcelas(billId) {
   // Não usa o valor pago: quem quitou várias parcelas de uma vez pagou um total que distorce a conta.
   const ultima = todas.filter((i) => i.dueDate).sort((x, y) => String(y.dueDate).localeCompare(String(x.dueDate)))[0];
   const ultimaOriginal = ultima ? Math.round((Number(ultima.originalValue || ultima.value) || 0) * 100) / 100 : 0;
-  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas), ultimaOriginal, todas };
+  return { abertas, pago: Math.round(pago * 100) / 100, qtdPagas, qtdParcelas: qtdPagas + abertas.length, indexador: indexadorDe(todas), ultimaOriginal, todas, puladas: puladasDe(todas, abertas) };
 }
 
 // 10/12/2026: reajuste do contrato, com a mesma regra da aba Repactuações do Integra (js/cobranca/repactuacoes.js,
@@ -546,11 +546,65 @@ function ultimaPagaDoExtrato(b) {
   return ult ? { valor: Math.round(ult.valor * 100) / 100, data: dataRec } : null;
 }
 
+// 11/12/2026: parcela pulada = vencida em aberto com uma parcela de vencimento POSTERIOR já paga.
+function puladasDe(todas, abertas) {
+  const hoje = todayIsoSP();
+  const pagas = todas.filter((i) => i.dueDate && (Number(i.installmentSituation) === 2 || (saldo(i) <= 0.009 && Array.isArray(i.receipts) && i.receipts.length)))
+    .map((i) => String(i.dueDate).slice(0, 10)).sort();
+  const ultPaga = pagas[pagas.length - 1] || "";
+  return abertas.filter((p) => p.venc && p.venc < hoje && ultPaga && p.venc < ultPaga)
+    .map((p) => ({ id: p.id, venc: p.venc, valor: p.valor, pagaDepois: pagas.find((d) => d > p.venc) || ultPaga }));
+}
+// 11/12/2026: dias úteis do mês (sem fim de semana nem feriado nacional): 1º, 2º, penúltimo e último.
+function diasUteisDoMes(iso) {
+  const y = Number(String(iso).slice(0, 4)), m = Number(String(iso).slice(5, 7));
+  const fim = new Date(Date.UTC(y, m, 0)).getUTCDate(), L = [];
+  for (let d = 1; d <= fim; d++) {
+    const parts = { year: y, month: m, day: d, weekday: new Date(Date.UTC(y, m - 1, d)).getUTCDay() };
+    if (!isWeekend(parts) && !isHoliday(parts)) L.push(y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"));
+  }
+  return L;
+}
+// Janela da antecipação/quitação: não no 1º dia útil (contratos sendo atualizados) nem no último (o valor de
+// quitação só vale até o penúltimo dia útil).
+async function janelaAntecipacao(hoje) {
+  const b = (await cfg()).boletos;
+  const L = diasUteisDoMes(hoje);
+  const prox = (() => { const y = Number(hoje.slice(0, 4)), m = Number(hoje.slice(5, 7)); const n = m === 12 ? (y + 1) + "-01-01" : y + "-" + String(m + 1).padStart(2, "0") + "-01"; return diasUteisDoMes(n); })();
+  const validoAte = L[L.length - 2] || L[L.length - 1] || hoje;
+  if (b.antecipaBloqueia1oDiaUtil && hoje === L[0]) return { ok: false, motivo: "primeiro", aPartirDe: L[1] || hoje, mensagem: "Os contratos são atualizados no 1º dia útil do mês. Você pode consultar e antecipar a partir de " + brData(L[1] || hoje) + " (2º dia útil)." };
+  if (b.antecipaBloqueiaUltimoDiaUtil && hoje === L[L.length - 1]) return { ok: false, motivo: "ultimo", aPartirDe: prox[1] || prox[0], mensagem: "O valor de quitação só vale até o penúltimo dia útil do mês, por isso hoje não dá para gerar a antecipação. Volte a partir de " + brData(prox[1] || prox[0]) + "." };
+  return { ok: true, validoAte, mensagem: "Valor válido até " + brData(validoAte) + " (penúltimo dia útil do mês)." };
+}
+// Jurídico (11/12/2026): cliente sub judice no Sienge (última foto da inadimplência) ou título marcado como sub
+// judice no Integra (settings/subjudice_integra, chave "cliente-título"). Cache de 10 min.
+let _jur = null, _jurEm = 0;
+async function emJuridico(customerId, billId) {
+  if (!(await cfg()).boletos.bloqueiaJuridico) return false;
+  if (!_jur || Date.now() - _jurEm > 6e5) {
+    const sienge = new Set(), integra = new Set();
+    try {
+      const r = await supabaseAdmin().from("inadimplencia_snapshots").select("subjudice_detail").not("subjudice_detail", "is", null).order("date", { ascending: false }).limit(1).maybeSingle();
+      const cl = (r && r.data && r.data.subjudice_detail && r.data.subjudice_detail.clients) || [];
+      (Array.isArray(cl) ? cl : []).forEach((c) => { if (c && c.id != null) sienge.add(String(c.id)); });
+    } catch (e) { console.warn("[cliente] sub judice Sienge: " + e.message); }
+    try {
+      const v = await lerSettingJson("settings/subjudice_integra");
+      const c = (v && v.clients) || {};
+      Object.keys(c).forEach((k) => { if (c[k] && c[k].on !== false) integra.add(k); });
+    } catch (e) { console.warn("[cliente] sub judice Integra: " + e.message); }
+    _jur = { sienge, integra }; _jurEm = Date.now();
+  }
+  const cid = String(customerId || ""), bid = so(billId);
+  return _jur.sienge.has(cid) || _jur.integra.has(cid + "-" + bid);
+}
+const MSG_JURIDICO = "Este contrato está com o nosso jurídico, por isso o boleto não pode ser gerado pelo app. Fale com a nossa central: 4020-2109 (telefone e WhatsApp).";
+
 function abertasDe(lista) {
   return lista.filter((i) => {
     const aberta = i.installmentSituation == null || Number(i.installmentSituation) === 1;
     return aberta && i.installmentId != null && saldo(i) > 0.009;
-  }).map((i) => ({ id: Number(i.installmentId), venc: String(i.dueDate || "").slice(0, 10), valor: Math.round(saldo(i) * 100) / 100, boleto: i.generatedBillet === true, n: i.installmentNumber || null, tipo: String(i.conditionType || i.paymentTerm || "") }))
+  }).map((i) => ({ id: Number(i.installmentId), venc: String(i.dueDate || "").slice(0, 10), valor: Math.round(saldo(i) * 100) / 100, original: Math.round((Number(i.originalValue) || saldo(i)) * 100) / 100, boleto: i.generatedBillet === true, n: i.installmentNumber || null, tipo: String(i.conditionType || i.paymentTerm || "") }))
     .sort((a, b) => a.venc.localeCompare(b.venc));
 }
 function saldo(i) {
@@ -624,6 +678,7 @@ async function contratos(s) {
     if (r.name && !o.unidades.includes(r.name)) o.unidades.push(r.name);
     o.recebido = Math.max(Number(o.recebido) || 0, Number(r.received_amount) || 0);
     if (r.enterprise_id && !o.empId) o.empId = String(r.enterprise_id);
+    if (r.customer_id && !o.customerId) o.customerId = String(r.customer_id);
     if (r.quitacao_date && !o.quitadoEm) o.quitadoEm = String(r.quitacao_date).slice(0, 10);
     porTitulo.set(k, o);
   });
@@ -634,7 +689,7 @@ async function contratos(s) {
       ((j && j.results) || []).forEach((b) => {
         const k = String(b.receivableBillId || b.id || "");
         if (!k || porTitulo.has(k)) return;
-        porTitulo.set(k, { titulo: k, empreendimento: "", unidades: String(b.units || "").split(/[;,|]/).map((x) => x.trim()).filter(Boolean), contrato: "", situacao: "" });
+        porTitulo.set(k, { titulo: k, empreendimento: "", unidades: String(b.units || "").split(/[;,|]/).map((x) => x.trim()).filter(Boolean), contrato: "", situacao: "", customerId: String(cid) });
       });
     } catch (e) { /* segue com o estoque */ }
   }
@@ -707,6 +762,20 @@ async function contratos(s) {
     if (up && up.valor > 0.009) c.ultimaParcela = up.valor;
     if (up && up.data && !c.quitadoEm && c.situacao === "quitado" && !p.length) c.quitadoEm = up.data;
     c.semJuros = contratoSemJuros(porBill.get(String(c.titulo)));
+    // 11/12/2026: regras do boleto das vencidas, gravidade do atraso, parcela pulada, jurídico e boleto já aberto.
+    const conf = await cfg();
+    c.juridico = await emJuridico(c.customerId || ids[0], c.titulo).catch(() => false);
+    c.puladas = lp ? lp.puladas : [];
+    c.maxDiasAtraso = venc.length ? venc[0].dias || Math.round((Date.parse(hoje + "T12:00:00Z") - Date.parse(venc[0].venc + "T12:00:00Z")) / 864e5) : 0;
+    if (venc.length) {
+      c.regra = CFG.regraVencidas(conf, venc.length);
+      c.gravidade = CFG.gravidade(conf, venc.length, c.maxDiasAtraso);
+      c.diasUteis = Array.from({ length: c.regra.prazo }, (_, k) => addBusinessDaysIso(hoje, k + 1));
+      try { c.boletoAberto = await boletoVencidasAberto(s.cpf, c.titulo, venc); } catch (e) { c.boletoAberto = null; }
+    }
+    const vInfo = porBill.get(String(c.titulo)) || {};
+    c.dataContrato = String(vInfo.saleDate || vInfo.contractDate || vInfo.issueDate || "").slice(0, 10);
+    c.semBoleto = conf.boletos.gerarAVencer && !c.juridico ? perto.filter((x) => !boletos.includes(x)).map((x) => ({ id: x.id, venc: x.venc, valor: x.valor })) : [];
     lista.push(Object.assign(c, {
       pago: ex ? ex.pago : (pago || c.recebido || 0), valorContrato: ex ? ex.valorContrato : null, pct: ex ? ex.pct : null, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
@@ -801,15 +870,28 @@ async function boleto(s, corpo, ip) {
   }
   // Vencidas (10/12/2026, mesma regra da Simulação de vencidas da ficha): parcelas em sequência a partir da mais
   // antiga, num boleto só, com vencimento em 1 ou 2 dias úteis (no máximo 2).
+  // 11/12/2026: regras das Configurações gerais do app (Boletos e antecipação): mínimo de parcelas e prazo máximo
+  // conforme a quantidade de vencidas; sempre em sequência e num boleto só; nada de jurídico; um boleto de vencidas
+  // aberto por vez (sem boletos separados para as mesmas dívidas).
   const vencidas = (await parcelasAbertas(billId)).filter((x) => x.venc && x.venc < hoje);
   const ids = (Array.isArray(corpo.parcelas) && corpo.parcelas.length ? corpo.parcelas : [instId]).map((x) => Number(so(x)));
   const escolhidas = vencidas.slice(0, ids.length);
   if (!escolhidas.length || escolhidas.some((x, k) => !ids.includes(x.id)) || new Set(ids).size !== ids.length)
-    throw Object.assign(new Error("Escolha as parcelas vencidas em sequência, começando pela mais antiga."), { http: 400 });
-  const dias = Number(corpo.dias) === 2 ? 2 : 1;
+    throw Object.assign(new Error("Escolha as parcelas vencidas em sequência, começando pela mais antiga, sem pular nenhuma."), { http: 400 });
+  const regra = CFG.regraVencidas(await cfg(), vencidas.length);
+  if (escolhidas.length < regra.min)
+    throw Object.assign(new Error("Com " + vencidas.length + " parcelas vencidas, o boleto precisa ter pelo menos " + regra.min + " (as mais antigas)."), { http: 400 });
+  const dias = Math.max(1, Math.min(regra.prazo, Math.round(Number(corpo.dias) || 1)));
+  if (await emJuridico(b.customerId, billId)) throw Object.assign(new Error(MSG_JURIDICO), { http: 409 });
+  const aberto = await boletoVencidasAberto(s.cpf, billId, vencidas);
+  if (aberto) {
+    const sva = await bol.segundaVia(billId, aberto.parcelas[0]).catch(() => null);
+    if (sva && sva.url) return { url: sva.url, linha: sva.linha, arquivo: "boleto-" + billId + "-" + aberto.parcelas[0] + ".pdf", vencimento: aberto.vencimento, jaExiste: true, parcelas: aberto.parcelas.length,
+      aviso: "Você já tem um boleto das parcelas vencidas em aberto (vence em " + brData(aberto.vencimento) + "). Pague este boleto: não é possível gerar outro para as mesmas parcelas." };
+  }
   if (ids.length === 1 && sv && sv.url && sv.linha) {
     const v = bol.linhaValida(sv.linha, p.venc, hoje);
-    if (v && v >= hoje && v <= addBusinessDaysIso(hoje, 2)) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
+    if (v && v >= hoje && v <= addBusinessDaysIso(hoje, regra.prazo)) { await registrar(s.cpf, "segunda_via", billId, { parcela: instId }, ip, s); return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: v }; }
   }
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " O cliente geraria aqui o boleto das parcelas vencidas escolhidas."), { http: 403 });
   if (await contarLog(s.cpf, "boleto_gerado", 864e5) >= (await cfg()).limites.boletosDia) throw Object.assign(new Error("Você já gerou " + (await cfg()).limites.boletosDia + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
@@ -831,6 +913,47 @@ async function boleto(s, corpo, ip) {
   if (!sv2 || !sv2.url) throw Object.assign(new Error("Boleto gerado. Ele leva alguns minutos para ficar disponível: abra Boletos de novo daqui a pouco."), { http: 409 });
   const total = Math.round(escolhidas.reduce((t, x) => { const e = encargos(x.valor, x.venc, hoje); return t + x.valor + e.multa + e.juros; }, 0) * 100) / 100;
   return { url: sv2.url, linha: sv2.linha, arquivo: "boleto-" + billId + "-" + escolhidas[0].id + ".pdf", vencimento, gerado: true, parcelas: escolhidas.length, estimado: total };
+}
+
+// Último boleto de vencidas gerado pelo app ainda dentro do vencimento e com as parcelas ainda em aberto.
+async function boletoVencidasAberto(cpf, billId, vencidas) {
+  const hoje = todayIsoSP();
+  const r = await supabaseAdmin().from("cliente_log").select("detalhe, criado_em").eq("cpf", cpf).eq("acao", "boleto_gerado").eq("titulo", String(billId))
+    .order("criado_em", { ascending: false }).limit(5);
+  const abertas = new Set((vencidas || []).map((x) => x.id));
+  for (const l of (r && r.data) || []) {
+    const d = l.detalhe || {};
+    const ps = (Array.isArray(d.parcelas) ? d.parcelas : []).map(Number);
+    if (d.vencimento && d.vencimento >= hoje && ps.length && ps.every((x) => abertas.has(x))) return { parcelas: ps, vencimento: d.vencimento };
+  }
+  return null;
+}
+
+// 11/12/2026: boleto da parcela a vencer que ainda não foi emitido: o cliente gera pelo app (fora do jurídico),
+// no vencimento original, como o alerta de vencimento já fazia (prepayment-slip-register).
+async function boletoAVencer(s, corpo, ip) {
+  const b = await tituloDoCliente(s, corpo.titulo);
+  const billId = so(corpo.titulo), instId = Number(so(corpo.parcela)), hoje = todayIsoSP();
+  if (!(await cfg()).boletos.gerarAVencer) throw Object.assign(new Error("O boleto desta parcela ainda não foi emitido. Fale com a nossa central: 4020-2109."), { http: 422 });
+  const p = (await parcelasAbertas(billId)).find((x) => x.id === instId);
+  if (!p || !p.venc || p.venc < hoje) throw Object.assign(new Error("Parcela não encontrada ou já vencida."), { http: 404 });
+  if (p.venc > maisDias(hoje, DIAS_BOLETO)) throw Object.assign(new Error("O boleto fica disponível a partir de " + DIAS_BOLETO + " dias antes do vencimento."), { http: 422 });
+  let sv = await bol.segundaVia(billId, instId).catch(() => null);
+  if (sv && sv.url) return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: p.venc };
+  if (await emJuridico(b.customerId, billId)) throw Object.assign(new Error(MSG_JURIDICO), { http: 409 });
+  if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " O cliente geraria aqui o boleto desta parcela."), { http: 403 });
+  if (await contarLog(s.cpf, "boleto_gerado", 864e5) + await contarLog(s.cpf, "boleto_auto", 864e5) >= (await cfg()).limites.boletosDia)
+    throw Object.assign(new Error("Você já gerou " + (await cfg()).limites.boletosDia + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
+  const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
+  const { companyId, conta } = await bol.contaDoCentroCusto(cc);
+  await siengePost("/prepayment-slip-register/", {
+    companyId: String(companyId), installments: [{ billId: String(billId), installmentId: instId }], accountNumber: conta,
+    newDueDate: p.venc, groupBy: "CUSTOMER", matchDueDate: "ALL", percentPresentValue: 0, calculatePresentValue: false, correctAnnualInstallment: false
+  });
+  await registrar(s.cpf, "boleto_auto", billId, { parcela: instId, vencimento: p.venc, pedido: true }, ip);
+  for (let k = 0; k < 5 && !(sv && sv.url); k++) { await new Promise((ok) => setTimeout(ok, ESPERA_BOLETO_MS)); sv = await bol.segundaVia(billId, instId).catch(() => null); }
+  if (!sv || !sv.url) throw Object.assign(new Error("Boleto gerado. Ele leva alguns minutos para ficar disponível: abra Boletos de novo daqui a pouco."), { http: 409 });
+  return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: p.venc, gerado: true };
 }
 
 async function informe(s, corpo, ip) {
@@ -918,7 +1041,9 @@ function contratoSemJuros(v) {
 
 async function quitacao(s, corpo) {
   const b = await tituloDoCliente(s, corpo.titulo);
-  return quitacaoDoTitulo(b, so(corpo.titulo));
+  const janela = await janelaAntecipacao(todayIsoSP());
+  if (!janela.ok && janela.motivo === "primeiro") return { janela, vencidas: [], aVencer: [], bloqueado: true };
+  return Object.assign(await quitacaoDoTitulo(b, so(corpo.titulo)), { janela });
 }
 
 // Seleção válida da aba Quitação: todas as vencidas e, das a vencer, um bloco do início e/ou um do fim, sem buracos.
@@ -933,6 +1058,8 @@ function selecaoValida(lista, sel) {
 
 async function simularAntecipacao(s, corpo) {
   const b = await tituloDoCliente(s, corpo.titulo);
+  const janela = await janelaAntecipacao(todayIsoSP());
+  if (!janela.ok && janela.motivo === "primeiro") throw Object.assign(new Error(janela.mensagem), { http: 422 });
   const q = await quitacaoDoTitulo(b, so(corpo.titulo));
   const pedidas = new Set((Array.isArray(corpo.parcelas) ? corpo.parcelas : []).map((x) => Number(so(x))));
   const sel = q.aVencer.filter((p) => pedidas.has(p.id));
@@ -944,7 +1071,10 @@ async function simularAntecipacao(s, corpo) {
   return {
     parcelas: q.vencidas.map((p) => ({ id: p.id, venc: p.venc, valor: p.vp, vencida: true })).concat(sel.map((p) => ({ id: p.id, venc: p.venc, valor: p.valor, vp: p.vp }))),
     vencidas: q.totalVencidas, original, final, desconto: Math.max(0, r2(original - final)), vencimento: todayIsoSP(),
-    quitacao: q.quitacao, todas: sel.length === q.aVencer.length
+    quitacao: q.quitacao, todas: sel.length === q.aVencer.length, janela,
+    // 11/12/2026: com parcela vencida a antecipação não é gerada (limitação do Sienge): primeiro paga as vencidas.
+    temVencidas: q.vencidas.length > 0,
+    avisoVencidas: q.vencidas.length ? "Por uma limitação do Sienge, primeiro pague as parcelas vencidas; depois volte para antecipar." : ""
   };
 }
 
@@ -1031,7 +1161,28 @@ function mesesDesde(iso, hoje) {
   if (b.getUTCDate() < a.getUTCDate()) m--;
   return Math.max(0, m);
 }
-function avaliarReneg({ todas, abertas, extratoB, regras, hoje }) {
+// 11/12/2026: taxas da maquininha do Integra (Configurações › Taxas de cartão, js/nucleo/cartao-taxas.js), mesma
+// fórmula de calcCardFee: produto pela quantidade de parcelas, grupo de bandeira e repasse por produto.
+const CARTAO_PADRAO = { credito_vista: { masterVisa: 1.51, eloAmex: 2.31 }, credito_2_6: { masterVisa: 1.88, eloAmex: 2.68 }, credito_7_12: { masterVisa: 1.91, eloAmex: 2.71 } };
+async function taxasCartao() {
+  const v = await lerSettingJson("crm_moura_cartao_taxas").catch(() => ({}));
+  const rates = JSON.parse(JSON.stringify(CARTAO_PADRAO)), pass = {};
+  Object.keys(rates).forEach((p) => {
+    const src = (v.rates && v.rates[p]) || v[p] || {};
+    ["masterVisa", "eloAmex"].forEach((g) => { const n = Number(src[g]); if (Number.isFinite(n)) rates[p][g] = n; });
+    pass[p] = v.passFeeByProduct && Object.prototype.hasOwnProperty.call(v.passFeeByProduct, p) ? v.passFeeByProduct[p] !== false : v.passFee !== false;
+  });
+  return { rates, pass };
+}
+function produtoCartao(n) { return n <= 1 ? "credito_vista" : n <= 6 ? "credito_2_6" : "credito_7_12"; }
+function calcCartao(tx, valor, n, bandeira) {
+  const prod = produtoCartao(n), g = bandeira === "eloAmex" ? "eloAmex" : "masterVisa";
+  const taxa = Number(tx.rates[prod][g]) || 0, repassa = !!tx.pass[prod];
+  const cobrado = repassa && taxa > 0 && taxa < 100 ? valor / (1 - taxa / 100) : valor;
+  return { produto: prod, bandeira: g, taxa, repassa, cobrado: Math.round(cobrado * 100) / 100, parcela: Math.round(cobrado / n * 100) / 100 };
+}
+const RENEG_MIN_PAGAS = 12, RENEG_MIN_MESES = 12;
+function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataContrato, cartao }) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const vencidas = abertas.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign({}, x, encargos(x.valor, x.venc, hoje)));
   if (!vencidas.length) return { semAtraso: true };
@@ -1054,6 +1205,9 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje }) {
     if (ini && ini > inicioQuebrado) inicioQuebrado = ini;
   });
   const bloqueado = !!inicioQuebrado && mesesDesde(inicioQuebrado, hoje) < regras.bloqueio;
+  // 11/12/2026: renegociação direta pelo app só depois de 1 ano de contrato e das 12 parcelas iniciais pagas.
+  const meses = /^\d{4}-\d{2}-\d{2}$/.test(String(dataContrato || "")) ? mesesDesde(dataContrato, hoje) : null;
+  const novo = (Number(qtdPagas) || 0) < RENEG_MIN_PAGAS || (meses != null && meses < RENEG_MIN_MESES);
   const m = regras.mods;
   const perm = {
     deslocar: pctPago > m.deslocar.pctPagoMin && acordos <= m.deslocar.maxAcordos,
@@ -1065,21 +1219,88 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje }) {
   if (perm.somar && futuras.length) propostas.push({ mod: "somar", sinalMin: m.somar.sinalMin || 0, sinalMax: m.somar.sinalMax || 100, maxParcelas: Math.max(1, Math.min(m.somar.maxParcelas || 6, futuras.length)) });
   if (perm.diluir && futuras.length) propostas.push({ mod: "diluir", sinalMin: m.diluir.sinalMin || 0, sinalMax: m.diluir.sinalMax || 100, parcelas: futuras.length });
   if (perm.deslocar) propostas.push({ mod: "deslocar", sinalMin: m.deslocar.sinalMin || 0, sinalMax: m.deslocar.sinalMax || 100, tetoPct: m.deslocar.tetoParcelaPct || 110 });
-  propostas.push({ mod: "cartao", maxParcelas: 12 });
+  // Cartão como no Integra: sem entrada e sem juros, até o número de parcelas vencidas (no máximo 12), com a taxa
+  // da maquininha repassada quando o produto repassa.
+  const maxCartao = Math.max(1, Math.min(12, vencidas.length));
+  const tabela = [];
+  if (cartao) for (let n = 1; n <= maxCartao; n++) ["masterVisa", "eloAmex"].forEach((g) => tabela.push(Object.assign({ n }, calcCartao(cartao, r2(totalVencido + enc), n, g))));
+  propostas.push({ mod: "cartao", maxParcelas: maxCartao, tabela });
   return {
     total: r2(totalVencido + enc), totalVencido, encargos: enc, qtdVencidas: vencidas.length,
     pctPago, pmp, acordos, taxa, taxaDoContrato: doContrato, futuras: futuras.length, parcelaAtual: r2(parcelaAtual),
-    bloqueado, motivoBloqueio: bloqueado ? "Seu contrato tem um acordo anterior em atraso. Nesse caso a renegociação é avaliada pela nossa equipe." : "",
-    propostas: bloqueado ? [] : propostas
+    qtdPagas: Number(qtdPagas) || 0, mesesContrato: meses,
+    parcelaFutura: futuras.length ? r2(futuras[0].valor) : 0, qtdFuturas: futuras.length,
+    bloqueado: bloqueado || novo,
+    motivoBloqueio: bloqueado ? "Seu contrato tem um acordo anterior em atraso. Nesse caso a renegociação é avaliada pela nossa equipe."
+      : novo ? "A renegociação pelo app fica disponível depois de 1 ano de contrato e das " + RENEG_MIN_PAGAS + " primeiras parcelas pagas (você pagou " + (Number(qtdPagas) || 0) + "). Para agora, peça uma proposta à nossa equipe." : "",
+    propostas: bloqueado || novo ? [] : propostas
   };
 }
 async function propostasReneg(s, corpo) {
   const b = await tituloDoCliente(s, corpo.titulo);
   const id = so(corpo.titulo);
-  const [lp, regras] = await Promise.all([lerParcelas(id), regrasReneg()]);
+  const [lp, regras, cartao] = await Promise.all([lerParcelas(id), regrasReneg(), taxasCartao()]);
   let extratoB = null;
   try { extratoB = (await extratoDoCliente(b.customerId)).get(id) || null; } catch (e) { /* sem extrato: % pago 0 */ }
-  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP() });
+  let dataContrato = "";
+  try {
+    const j = await siengeGet("/sales-contracts?customerId=" + encodeURIComponent(b.customerId) + "&limit=100");
+    const v = ((j && j.results) || []).find((x) => String(x.receivableBillId || "") === id) || {};
+    dataContrato = String(v.saleDate || v.contractDate || v.issueDate || "").slice(0, 10);
+  } catch (e) { /* sem contrato de venda: vale só a contagem de parcelas pagas */ }
+  let qtdPagas = lp.qtdPagas;
+  try { const n = pagasDoExtrato(extratoB, lp.abertas); if (n != null && n > qtdPagas) qtdPagas = n; } catch (e) { /* segue com o Sienge */ }
+  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP(), qtdPagas, dataContrato, cartao });
+}
+
+/* ---------------- transferência de saldo entre contratos (11/12/2026) ----------------
+   Para quem tem 2 ou mais contratos ativos e algum em atraso: devolve um lote (distrato) e 90% do valor pago nele,
+   menos as despesas em aberto do lote devolvido (IPTU, taxa associativa, água, luz e outras, conferidas pela equipe),
+   abatem o saldo do contrato que continua, como no "Distrato com permuta" do Integra (js/nucleo/app.js,
+   distPermutaTargetRefund / distPermutaOrdemAbate): primeiro todas as vencidas (com multa e juros), depois as
+   parcelas do fim para o começo, pelo valor presente; a última abatida pode ficar em parte. */
+const TRANSF_PCT = 90;
+function abaterTransferencia(credito, q) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  let resto = r2(credito);
+  const ordem = (q.vencidas || []).map((p) => Object.assign({ vencida: true }, p)).concat((q.aVencer || []).slice().reverse());
+  const abatidas = [];
+  for (const p of ordem) {
+    if (resto <= 0.009) break;
+    const vp = r2(p.vp || p.valor || 0); if (vp <= 0.009) continue;
+    const ab = Math.min(vp, resto);
+    abatidas.push({ id: p.id, n: p.n || null, venc: p.venc, vp, abatido: r2(ab), parcial: ab < vp - 0.009, vencida: !!p.vencida });
+    resto = r2(resto - ab);
+  }
+  return { abatidas, sobra: Math.max(0, resto) };
+}
+async function simularTransferencia(s, corpo) {
+  const origem = so(corpo.origem), destino = so(corpo.destino);
+  if (!origem || !destino || origem === destino) throw Object.assign(new Error("Escolha o lote que você vai devolver e o lote que vai continuar com você."), { http: 400 });
+  const [bO, bD] = await Promise.all([tituloDoCliente(s, origem), tituloDoCliente(s, destino)]);
+  const [lpO, qD] = await Promise.all([lerParcelas(origem), quitacaoDoTitulo(bD, destino)]);
+  const hoje = todayIsoSP();
+  if (!qD.vencidas.length && !qD.aVencer.length) throw Object.assign(new Error("O contrato que vai continuar não tem saldo em aberto."), { http: 422 });
+  const atrasoO = lpO.abertas.some((x) => x.venc && x.venc < hoje);
+  if (!atrasoO && !qD.vencidas.length) throw Object.assign(new Error("A transferência de saldo é para quem tem contrato em atraso. Os dois contratos estão em dia."), { http: 422 });
+  let pago = lpO.pago;
+  try { const ex = pagoDoExtrato((await extratoDoCliente(bO.customerId)).get(origem)); if (ex && ex.pago > 0) pago = ex.pago; } catch (e) { /* fica o do Sienge */ }
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const devolucao = r2(pago * TRANSF_PCT / 100);
+  const ab = abaterTransferencia(devolucao, qD);
+  const quitadas = ab.abatidas.filter((x) => !x.parcial);
+  const restantes = qD.aVencer.filter((p) => !ab.abatidas.some((x) => x.id === p.id && !x.parcial));
+  const est = await supabaseAdmin().from("estoque_comercial").select("receivable_bill_id, enterprise_name, name").in("receivable_bill_id", [Number(origem), Number(destino)]).limit(10);
+  const nome = (t) => { const l = ((est && est.data) || []).filter((x) => String(x.receivable_bill_id) === t); return { empreendimento: String((l[0] && l[0].enterprise_name) || "").trim(), unidade: l.map((x) => x.name).filter(Boolean).join(", ") }; };
+  return {
+    origem: Object.assign({ titulo: origem, pago: r2(pago), qtdPagas: lpO.qtdPagas, emAtraso: atrasoO }, nome(origem)),
+    destino: Object.assign({ titulo: destino, vencidas: qD.vencidas.length, totalVencidas: qD.totalVencidas, aVencer: qD.aVencer.length, saldoVp: qD.quitacao,
+      fimAtual: (qD.aVencer[qD.aVencer.length - 1] || {}).venc || "", fimNovo: (restantes[restantes.length - 1] || {}).venc || "",
+      parcelaAtual: (qD.aVencer[0] || {}).valor || 0, parcelasRestantes: restantes.length }, nome(destino)),
+    pct: TRANSF_PCT, devolucao, abatidas: ab.abatidas, quitadas: quitadas.length, vencidasQuitadas: quitadas.filter((x) => x.vencida).length,
+    parcial: ab.abatidas.find((x) => x.parcial) || null, sobra: ab.sobra, saldoDepois: r2(Math.max(0, qD.quitacao - devolucao)),
+    despesas: "IPTU, taxa associativa, água, luz e outras despesas em aberto do lote devolvido são descontadas da devolução. A equipe confere esses valores antes de confirmar."
+  };
 }
 
 async function pedido(s, corpo, ip) {
@@ -1087,10 +1308,27 @@ async function pedido(s, corpo, ip) {
   if (!tipo) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA), { http: 403 });
   const b = await tituloDoCliente(s, corpo.titulo);
+  const detIn = corpo.detalhe && typeof corpo.detalhe === "object" ? corpo.detalhe : {};
+  if (tipo === "antecipacao") {
+    const janela = await janelaAntecipacao(todayIsoSP());
+    if (!janela.ok) throw Object.assign(new Error(janela.mensagem), { http: 422 });
+    if ((await parcelasAbertas(so(corpo.titulo))).some((x) => x.venc && x.venc < todayIsoSP()))
+      throw Object.assign(new Error("Por uma limitação do Sienge, primeiro pague as parcelas vencidas; depois volte para antecipar."), { http: 409 });
+  }
+  if (tipo === "renegociacao" && detIn.modalidade === "transferencia") {
+    // Transferência de saldo: o servidor refaz a simulação e grava a dele (não a que veio do celular).
+    corpo.detalhe = Object.assign({ modalidade: "transferencia", modalidadeNome: "Transferência de saldo entre contratos" }, await simularTransferencia(s, { origem: corpo.titulo, destino: detIn.destino }));
+  } else if (tipo === "renegociacao" && detIn.modalidade && detIn.modalidade !== "avaliacao") {
+    const R = await propostasReneg(s, corpo);
+    if (R.bloqueado || !(R.propostas || []).some((x) => x.mod === detIn.modalidade))
+      throw Object.assign(new Error(R.motivoBloqueio || "Esta modalidade não está liberada para o seu contrato. Peça uma proposta à equipe."), { http: 409 });
+  }
   if (await contarLog(s.cpf, "pedido", 864e5) >= (await cfg()).limites.pedidosDia) throw Object.assign(new Error("Você já enviou vários pedidos hoje. A cobrança vai responder em breve."), { http: 429 });
   const est = await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5);
   const linhas = est.data || [];
-  const det = corpo.detalhe && typeof corpo.detalhe === "object" ? JSON.parse(JSON.stringify(corpo.detalhe).slice(0, 8000)) : {};
+  let det = corpo.detalhe && typeof corpo.detalhe === "object" ? corpo.detalhe : {};
+  if (Array.isArray(det.abatidas) && JSON.stringify(det).length > 8000) det = Object.assign({}, det, { abatidas: det.abatidas.slice(0, 30), abatidasTotal: det.abatidas.length });
+  try { det = JSON.stringify(det).length > 8000 ? { resumo: JSON.stringify(det).slice(0, 7900) } : JSON.parse(JSON.stringify(det)); } catch (e) { det = {}; }
   const ins = await supabaseAdmin().from("cliente_pedidos").insert({
     tipo, cpf: s.cpf, customer_id: String(b.customerId), cliente: s.nome || "", titulo: so(corpo.titulo),
     empreendimento: String((linhas[0] && linhas[0].enterprise_name) || "").trim(), unidade: linhas.map((x) => x.name).filter(Boolean).join(", "),
@@ -1327,6 +1565,14 @@ async function atendimento(s, corpo, ip) {
     linhas = ((await supabaseAdmin().from("estoque_comercial").select("enterprise_name, name").eq("receivable_bill_id", so(corpo.titulo)).limit(5)).data) || [];
     if (fin && (await parcelasAbertas(so(corpo.titulo))).some((x) => x.venc && x.venc < todayIsoSP()))
       throw Object.assign(new Error("Para seguir com o financiamento, primeiro é preciso regularizar as parcelas em atraso. Toque em Renegociar para ver as propostas."), { http: 409 });
+    // 11/12/2026: sem o TVO do cliente entregue (obra em andamento) ainda não dá para financiar a construção.
+    if (fin) {
+      const r0 = linhas[0] ? await supabaseAdmin().from("estoque_comercial").select("enterprise_id").eq("receivable_bill_id", so(corpo.titulo)).limit(1) : null;
+      const empId = String((r0 && r0.data && r0.data[0] && r0.data[0].enterprise_id) || "");
+      const ob = empId ? obraDe(await obrasMapa().catch(() => null), empId, todayIsoSP()) : null;
+      if (ob && !ob.concluida && !(ob.tvo && ob.tvo.entregue))
+        throw Object.assign(new Error("Você poderá financiar a construção da sua casa assim que o TVO do loteamento for emitido" + (ob.tvo && ob.tvo.data ? " (previsão: " + brData(ob.tvo.data) + ")" : "") + "."), { http: 409 });
+    }
   }
   const dadosFin = {};
   if (fin && corpo.financiamento && typeof corpo.financiamento === "object") Object.keys(corpo.financiamento).slice(0, 12).forEach((k) => {
@@ -1372,6 +1618,7 @@ async function alertas(s, corpo, ip) {
   const hoje = todayIsoSP(), limite = maisDias(hoje, ALERTA_DIAS);
   const titulos = [...new Set((Array.isArray(corpo.titulos) ? corpo.titulos : []).map(so).filter(Boolean))].slice(0, 8);
   const out = [];
+  const gerarAVencer = (await cfg()).boletos.gerarAVencer;
   let gerados = await contarLog(s.cpf, "boleto_auto", 864e5);
   for (const t of titulos) {
     let b;
@@ -1380,9 +1627,11 @@ async function alertas(s, corpo, ip) {
     for (const p of perto) {
       const dias = Math.round((Date.parse(p.venc + "T12:00:00Z") - Date.parse(hoje + "T12:00:00Z")) / 864e5);
       const base = { titulo: t, parcela: p.id, venc: p.venc, valor: p.valor, dias };
+      const jur = await emJuridico(b.customerId, t).catch(() => false);
+      base.podeGerar = gerarAVencer && !jur; base.juridico = jur;
       let sv = await bol.segundaVia(t, p.id).catch(() => null);
       if (sv && sv.url) { out.push(Object.assign(base, { st: "pronto" })); continue; }
-      if (s.visto_por || gerados >= MAX_AUTO_DIA) { out.push(Object.assign(base, { st: "sem_boleto" })); continue; }
+      if (jur || s.visto_por || gerados >= MAX_AUTO_DIA) { out.push(Object.assign(base, { st: "sem_boleto" })); continue; }
       try {
         const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
         const { companyId, conta } = await bol.contaDoCentroCusto(cc);
@@ -1844,10 +2093,12 @@ module.exports = async function handler(req, res) {
     if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), { documento: so(s.cpf) }, s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
     if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "boleto") return responder(res, 200, await boleto(s, corpo, ip));
+    if (acao === "boleto-a-vencer") return responder(res, 200, await boletoAVencer(s, corpo, ip));
     if (acao === "mapas") { const o = await mapas(s, corpo); await registrar(s.cpf, "mapa", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
     if (acao === "informe") return responder(res, 200, await informe(s, corpo, ip));
     if (acao === "antecipacao") return responder(res, 200, await simularAntecipacao(s, corpo));
     if (acao === "quitacao") return responder(res, 200, await quitacao(s, corpo));
+    if (acao === "transferencia-simular") return responder(res, 200, await simularTransferencia(s, corpo));
     if (acao === "reneg-propostas") return responder(res, 200, await propostasReneg(s, corpo));
     if (acao === "atendimento") return responder(res, 200, await atendimento(s, corpo, ip));
     if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
@@ -1866,5 +2117,5 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir };
+module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir, abaterTransferencia, calcCartao, puladasDe, diasUteisDoMes, janelaAntecipacao };
 module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();
