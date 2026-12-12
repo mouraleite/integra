@@ -120,7 +120,7 @@
     const aberto = est.aberto === k;
     return `<div class="rk-lote-box${aberto ? " aberto" : ""}" data-lote-box="${esc(k)}">
       <button type="button" class="rk-lote ${pz.cls}" data-lote="${esc(k)}">
-        <span class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span><span class="rk-selos">${selos(t)}</span></span>
+        <span class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span>${t.corretor ? `<span class="rk-lote-cor">Corretor: ${esc(t.corretor)}</span>` : ""}<span class="rk-selos">${selos(t)}</span></span>
         <span class="rk-lote-dt">${pz.rotulo ? `<small class="rk-dt-rot">${pz.rotulo}</small>` : ""}<b>${esc(pz.quando)}</b>${pz.falta ? `<small>${pz.falta}</small>` : ""}</span>
       </button>
       ${aberto ? fichaLote(t) : ""}
@@ -129,7 +129,6 @@
 
   // Ficha do lote aberto: Prazo / Financeiro / Venda / Ações.
   function fichaLote(t) {
-    const pz = prazoDe(t);
     const nex = t.nex === "entregue" ? `NEX entregue em ${dmy(t.nexData)}` : t.nex === "enviada" ? `NEX enviada em ${dmy(t.nexData)}` : t.susp ? "Cláusula suspensiva (sem NEX)" : "NEX ainda não enviada";
     const pr = t.prorrog;
     const prTxt = pr ? `<div class="rk-ficha-pr"><b>Prorrogada até ${dmy(pr.ate)}</b><span>${esc(pr.motivo === "outro" ? (pr.detalhe || "Outro") : (pr.motivoTxt || nomeMotivo(pr.motivo)))}${pr.motivo !== "outro" && pr.detalhe ? " · " + esc(pr.detalhe) : ""}</span><small>por ${esc(pr.por || "—")}${pr.n > 1 ? ` · ${int(pr.n)}ª prorrogação` : ""}</small></div>` : "";
@@ -141,14 +140,13 @@
       ["Parcelas", t.parcelas ? int(t.parcelas) + "x" : "—", ""]
     ].map((x) => `<div class="${x[2]}"><small>${x[0]}</small><b>${x[1]}</b></div>`).join("");
     const venda = [
-      ["Empreendimento", t.emp], ["Empresa", t.empresa], ["Título", t.titulo], ["Contrato", t.contratoId], ["Corretor", t.corretor]
+      ["Corretor", t.corretor || "não informado no Sienge"], ["Empresa", t.empresa], ["Título", t.titulo], ["Contrato", t.contratoId], ["Condição", t.parcelasTxt]
     ].filter((x) => x[1]).map((x) => `<div><small>${x[0]}</small><span>${esc(x[1])}</span></div>`).join("");
     const acao = t.susp && est.pode
       ? `<div class="rk-ficha-bl"><div class="rk-ficha-tit">Ações</div><button type="button" class="btn rk-prorr-btn" data-prorrogar="${esc(chaveLote(t))}">${pr ? "Prorrogar mais 7 dias úteis" : "Prorrogar suspensão (7 dias úteis)"}</button></div>` : "";
     return `<div class="rk-ficha">
-      <div class="rk-ficha-bl"><div class="rk-ficha-tit">Prazo</div>
-        <div class="rk-ficha-faixa ${pz.cls}"><b>${esc(pz.quando)}</b>${pz.falta ? `<span>${pz.falta}</span>` : ""}</div>
-        <p class="rk-ficha-nex">${esc(nex)}${t.estimado ? " · data estimada" : ""}</p>${prTxt}</div>
+      <div class="rk-ficha-bl"><div class="rk-ficha-tit">Andamento</div>
+        <p class="rk-ficha-nex">${esc(nex)}${t.estimado ? " · data do distrato estimada" : ""}</p>${prTxt}</div>
       <div class="rk-ficha-bl"><div class="rk-ficha-tit">Financeiro</div><div class="rk-ficha-grade">${fin}</div>
         ${pct != null ? `<div class="rk-ficha-barra"><i style="width:${pct}%"></i></div>` : ""}</div>
       <div class="rk-ficha-bl"><div class="rk-ficha-tit">Venda</div><div class="rk-ficha-venda">${venda}</div></div>
