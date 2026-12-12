@@ -319,8 +319,11 @@
   // 11/12/2026: o botão "Realize seu sonho da casa própria" abre o assistente (iniciarSonho), não mais o WhatsApp direto.
   // 11/12/2026: em atraso, o convite vira "Regularize…"; com a obra em andamento e sem o TVO do cliente entregue,
   // "em breve você poderá financiar" com a evolução da obra. Sempre: sujeito à aprovação de crédito.
+  // 12/12/2026: lote com construção (confirmada pela vistoria/verificação ou estimada pelo satélite no ponto do KMZ,
+  // servidor: construcaoDoLote) não recebe o convite de financiar a casa.
+  const semConstrucao = (c) => !(c.construcao && c.construcao.tem);
   function htmlCasaPropria() {
-    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro);
+    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro && semConstrucao(c));
     if (!abertos.length) return "";
     const credito = `<small class="cc-cred">Sujeito à aprovação de crédito pelas instituições financeiras.</small>`;
     const atr = abertos.find((c) => (c.vencidas || []).length);
@@ -415,13 +418,14 @@
   }
   // 11/12/2026: com parcela vencida, o alerta do contrato é de gravidade (quantidade de vencidas e dias da mais
   // antiga), com o botão Regularizar. Sem vencidas, o alerta de vencimento; sem boleto emitido, o botão Gerar boleto.
-  const GRAV = { atencao: ["Atenção", "⚠️"], atraso: ["Contrato em atraso", "🟠"], grave: ["Atraso grave", "🔴"], critico: ["Atraso crítico", "🚨"] };
+  // 12/12/2026: tom mais leve, mesmo nos casos graves (a cor ainda diferencia a gravidade, em tons claros).
+  const GRAV = { atencao: ["Parcela em aberto", "📌"], atraso: ["Parcelas em aberto", "🗓️"], grave: ["Vamos colocar seu contrato em dia?", "💬"], critico: ["Vamos colocar seu contrato em dia?", "💬"] };
   function htmlGravidade(c, a) {
     const g = c.gravidade || "atencao", n = c.vencidas.length, [tit, ic] = GRAV[g] || GRAV.atencao;
     const prox = a || null;
     const soma = prox ? ` A parcela de ${brl(prox.valor)} que ${prox.dias === 0 ? "vence hoje" : prox.dias === 1 ? "vence amanhã" : "vence em " + prox.dias + " dias"} soma ${n + 1}.` : "";
-    return `<div class="alerta grav g-${g}"><span class="ic">${ic}</span><span><b>${tit}: ${n} parcela${n === 1 ? "" : "s"} em atraso</b>
-      <small>${esc(c.empreendimento || "título " + c.titulo)} · ${n === 1 ? "vencida" : "a mais antiga"} há ${c.maxDiasAtraso || 0} dias · ${brl(c.totalVencido)}.${soma}</small></span>
+    return `<div class="alerta grav g-${g}"><span class="ic">${ic}</span><span><b>${tit}</b>
+      <small>${esc(c.empreendimento || "título " + c.titulo)} · ${n} parcela${n === 1 ? "" : "s"} em aberto · ${(() => { const d = c.maxDiasAtraso || Math.max(0, ...c.vencidas.map((v) => v.dias || 0)); return d > 0 ? (n === 1 ? "venceu" : "a mais antiga venceu") + " há " + d + (d === 1 ? " dia" : " dias") + " · " : ""; })()}${brl(c.totalVencido)}.${soma}</small></span>
       <button type="button" class="btn" data-regularizar="${esc(c.titulo)}">${c.juridico ? "Falar" : "Regularizar"}</button></div>`;
   }
   function htmlPuladas() {
@@ -478,7 +482,7 @@
   function htmlNav(D) {
     const atr = (D.contratos || []).filter((c) => (c.vencidas || []).length).length;
     return `<nav class="abas" aria-label="Seções">${ABAS.map((a) => `<button type="button" class="aba${est.aba === a.id ? " on" : ""}" data-aba="${a.id}"${est.aba === a.id ? ' aria-current="page"' : ""}>
-      <span class="aba-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${a.ic}</svg>${a.id === "contratos" && atr ? `<i class="aba-bad">${atr}</i>` : ""}</span><span>${a.tit}</span></button>`).join("")}</nav>`;
+      <span class="aba-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${a.ic}</svg>${a.id === "contratos" && atr ? `<i class="aba-bad">${atr}</i>` : ""}</span><span>${a.tit}</span></button>`).join("")}<p class="versao-integra abas-ver" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></nav>`;
   }
   function htmlAba(D) {
     const semContrato = `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`;
@@ -534,7 +538,7 @@
       ${est.sim ? `<div class="faixa-previa">🧪 <b>Simulador do administrador</b>: o cliente não vê esta conversa. Boleto, pedidos e atendimento ficam só na simulação.</div>`
         : est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
       ${D && !est.carregando && !est.erro ? `<button type="button" class="ia-flutua${CONF.assistente.avatar ? " com-avatar" : ""}" id="g-ia" aria-label="Falar com ${esc(CONF.assistente.nome)}" title="Falar com ${esc(CONF.assistente.nome)}">${CONF.assistente.avatar ? `<img src="${esc(CONF.assistente.avatar)}" alt="">` : ""}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="currentColor"/><circle cx="8.5" cy="9.5" r="1.1" fill="#105436"/><circle cx="12" cy="9.5" r="1.1" fill="#105436"/><circle cx="15.5" cy="9.5" r="1.1" fill="#105436"/></svg></button>` : ""}
-      <main class="${D && !est.carregando && !est.erro ? "com-nav" : ""}">${!D || est.aba === "inicio" ? `<div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>` : `<h2 class="aba-tit">${esc(ABAS.find((a) => a.id === est.aba).tit)}</h2>`}${corpo}<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></main>
+      <main class="${D && !est.carregando && !est.erro ? "com-nav" : ""}">${!D || est.aba === "inicio" ? `<div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>` : `<h2 class="aba-tit">${esc(ABAS.find((a) => a.id === est.aba).tit)}</h2>`}${corpo}${D && !est.carregando && !est.erro ? "" : `<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p>`}</main>
       ${D && !est.carregando && !est.erro ? htmlNav(D) : ""}`;
     if (!est.versao) fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => { if (v && v.versao) { est.versao = v.versao; const el = document.getElementById("versao"); if (el) el.textContent = "Versão " + v.versao; } }).catch(() => {});
     document.getElementById("sair").onclick = () => sair();
@@ -1296,9 +1300,9 @@
      - Sem lote em aberto (tudo quitado), o card e a sugestão não aparecem. */
   const SUG_FIN = "🏡 Realize seu sonho da casa própria";
   const ASSUNTO_FIN = "Financiamento da casa própria";
-  const temLoteAberto = () => ((est.dados && est.dados.contratos) || []).some((c) => !c.erro && !ehQuitado(c));
+  const temLoteAberto = () => ((est.dados && est.dados.contratos) || []).some((c) => !c.erro && !ehQuitado(c) && semConstrucao(c));
   function msgsSonho(C) {
-    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c) && semConstrucao(c));
     const atr = L.filter((c) => (c.vencidas || []).length);
     C.msgs.push({ papel: "user", texto: "Quero realizar o sonho da casa própria" });
     if (atr.length) {
@@ -2086,9 +2090,9 @@
     try { R = await api("reneg-propostas", { titulo: c.titulo }); }
     catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
     if (R.semAtraso) return corpoPainel(`<div class="ok">Você está em dia neste contrato. 🎉 Não há parcelas em atraso para renegociar.</div>`);
-    const cab = `<div class="resumo"><div><span>Parcelas em atraso (${R.qtdVencidas})</span><b>${brl(R.totalVencido)}</b></div>
-        <div><span>Multa e juros (estimado)</span><b>${brl(R.encargos)}</b></div>
-        <div class="tot"><span>Total em atraso</span><span>${brl(R.total)}</span></div></div>`;
+    // 12/12/2026: topo em uma frase, sem a lista repetida de números.
+    const cab = `<div class="rn-topo"><span>Você tem</span><b>${brl(R.total)}</b><span>em atraso neste contrato</span>
+        <small>${R.qtdVencidas} parcela${R.qtdVencidas === 1 ? "" : "s"} (${brl(R.totalVencido)}) + ${brl(R.encargos)} de multa e juros (estimado)</small></div>`;
     const enviar = async (raiz, bt, detalhe) => {
       bt.disabled = true; const t0 = bt.textContent; bt.textContent = "Enviando…";
       try {
@@ -2098,8 +2102,10 @@
       } catch (e) { bt.disabled = false; bt.textContent = t0; alert(e.message); }
     };
     if (R.bloqueado || !R.propostas.length) {
-      return corpoPainel(`${cab}<p class="sub">${esc(R.motivoBloqueio || "Para este contrato, a renegociação é avaliada pela nossa equipe.")}</p>
-        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Conte como você consegue pagar"></textarea></div>
+      return corpoPainel(`${cab}<div class="rn-calmo"><span class="rn-calmo-ic">💬</span><div><b>Vamos conversar sobre este contrato</b>
+          <p>${esc(R.motivoBloqueio || "Para este contrato, a renegociação é avaliada pela nossa equipe.")}</p></div></div>
+        <p class="sub">Peça uma proposta e a equipe de cobrança responde por aqui, em Meus pedidos.</p>
+        <div class="campo"><label>Recado (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: consigo pagar R$ 500 por mês"></textarea></div>
         <button type="button" class="btn lg" id="rn-pedir">Pedir uma proposta à equipe</button><div id="rn-res"></div>
         <div class="grupo">Prefere falar agora?</div>${CANAIS}`, (raiz) => {
         escritorio(raiz);
@@ -2133,41 +2139,68 @@
       return { p, pct, sinal, vMin, vMax, saldo, n, nMin, nMax, parcela: r2c(pmtR(saldo, R.taxa, n)) };
     };
     const atual = R.parcelaFutura || R.parcelaAtual || 0, faltam = R.qtdFuturas || 0;
-    const antesDepois = (r) => {
+    // 12/12/2026: tela em 3 passos (como pagar → entrada → como fica), sem tabela de 3 colunas.
+    const RN_IC = { somar: "➕", diluir: "🧩", deslocar: "📆", cartao: "💳" };
+    const prazoEnt = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); })();
+    const calcDe = (mod) => { const m0 = st.mod; st.mod = mod; const r = calc(); st.mod = m0; return r; };
+    const exemplo = (mod) => {
+      const r = calcDe(mod);
+      if (mod === "cartao") return `Sem entrada · até ${r.nMax}x de ${brl(r.parcela)}`;
+      if (mod === "deslocar") return `Entrada ${brl(r.sinal)} + acordo de ${r.n}x ${brl(r.parcela)}`;
+      return `Entrada ${brl(r.sinal)} + ${r.n} parcela${r.n === 1 ? "" : "s"} de ${brl(atual + r.parcela)}`;
+    };
+    const comoFica = (r) => {
       const p = r.p;
-      const depois = p.mod === "somar" ? `<b>${r.n}× ${brl(atual + r.parcela)}</b><small>(${brl(atual)} + ${brl(r.parcela)}), depois ${brl(atual)}</small>`
-        : p.mod === "diluir" ? `<b>${r.n}× ${brl(atual + r.parcela)}</b><small>(${brl(atual)} + ${brl(r.parcela)})</small>`
-        : p.mod === "deslocar" ? `<b>${r.n}× ${brl(r.parcela)}</b><small>acordo; depois voltam as de ${brl(atual)}</small>`
-        : `<b>${brl(atual)}</b><small>iguais; o atraso vai para o cartão</small>`;
-      return `<div class="rn-ad"><div class="rn-ad-cab"><span></span><b>Hoje</b><b>Com a proposta</b></div>
-        <div class="rn-ad-l"><span>Em atraso</span><span class="neg">${R.qtdVencidas} parc. · ${brl(R.total)}</span><span class="pos">R$ 0,00 ✓</span></div>
-        <div class="rn-ad-l"><span>${p.mod === "cartao" ? "No cartão" : "A pagar agora"}</span><span>—</span><span>${p.mod === "cartao" ? `${r.n}× ${brl(r.parcela)}` : `entrada ${brl(r.sinal)}`}</span></div>
-        <div class="rn-ad-l"><span>Próximas parcelas</span><span>${faltam ? `${faltam}× ${brl(atual)}` : "—"}</span><span>${depois}</span></div></div>`;
+      const agora = p.mod === "cartao"
+        ? `<b>${r.n}x de ${brl(r.parcela)}</b> no cartão<small>${r.cartao.repassa && r.cartao.taxa > 0 ? "total " + brl(r.cartao.cobrado) + ", com a taxa do cartão" : "sem acréscimo"} · a central manda o link</small>`
+        : `entrada de <b>${brl(r.sinal)}</b><small>pague até ${prazoEnt}</small>`;
+      const eram = atual ? ` <s>eram ${brl(atual)}</s>` : "";
+      const depois = p.mod === "somar" ? `<b>${r.n} parcela${r.n === 1 ? "" : "s"} de ${brl(atual + r.parcela)}</b>${eram}<small>depois, voltam as de ${brl(atual)}</small>`
+        : p.mod === "diluir" ? `<b>${r.n} parcelas de ${brl(atual + r.parcela)}</b>${eram}`
+        : p.mod === "deslocar" ? `<b>acordo de ${r.n}x ${brl(r.parcela)}</b><small>depois, voltam as parcelas de ${brl(atual)}</small>`
+        : `<b>${faltam ? "parcelas de " + brl(atual) : "parcelas iguais"}</b><small>o atraso vai inteiro para o cartão</small>`;
+      return `<div class="rn-fica"><div class="rn-fica-l"><span>Agora</span><div>${agora}</div></div>
+        <div class="rn-fica-l"><span>Depois</span><div>${depois}</div></div>
+        <div class="rn-fica-ok">✓ Seu contrato fica em dia</div></div>`;
     };
     const linhaResumo = (r) => r.p.mod === "somar" ? `${r.n} parcela${r.n === 1 ? "" : "s"} de <b>${brl(r.parcela)}</b>, somada${r.n === 1 ? "" : "s"} às próximas ${r.n === 1 ? "parcela" : r.n + " parcelas"}`
       : r.p.mod === "diluir" ? `Cada uma das <b>${r.n}</b> parcelas que faltam fica <b>${brl(r.parcela)}</b> maior`
       : r.p.mod === "deslocar" ? `Acordo de <b>${r.n}x de ${brl(r.parcela)}</b>; depois dele, voltam as parcelas do contrato`
       : `<b>${r.n}x de ${brl(r.parcela)}</b> no cartão (${r.cartao.bandeira === "eloAmex" ? "Elo / Amex" : "Master / Visa"}) · total ${brl(r.cartao.cobrado)}${r.cartao.repassa && r.cartao.taxa > 0 ? ` · inclui a taxa do cartão de ${String(r.cartao.taxa).replace(".", ",")}%` : " · sem acréscimo"}`;
-    const dinamico = (r) => `${antesDepois(r)}
-      <div class="resumo">${r.p.mod !== "cartao" ? `<div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.sinal)}</b></div>` : ""}<div style="display:block;white-space:normal;line-height:1.45">${linhaResumo(r)}</div></div>`;
+    const dinamico = (r) => comoFica(r);
+    const rotBotao = (r) => r.p.mod === "cartao" ? `Quero esta proposta · ${r.n}x ${brl(r.parcela)}` : `Quero esta proposta · entrada ${brl(r.sinal)}`;
+    const rapidos = (r) => {
+      const p = r.p, max = p.sinalMax || 100;
+      const op = [["Mínima", p.sinalMin]].concat([25, 50].filter((x) => x > p.sinalMin && x <= max).map((x) => [x + "%", x]));
+      return op.length > 1 ? `<div class="rn-rap">${op.map(([t, v]) => `<button type="button" data-q="${v}" class="${Math.round(r.pct) === Math.round(v) ? "on" : ""}">${t}</button>`).join("")}</div>` : "";
+    };
     const html = () => {
-      const r = calc(), p = r.p, nm = RENEG_NOMES[p.mod];
-      return `${cab}<p class="sub" style="margin:4px 0 6px">Estas são as condições liberadas para o seu contrato:</p>
-        <div class="chips">${R.propostas.map((x) => `<button type="button" data-mod="${x.mod}" class="${x.mod === st.mod ? "on" : ""}">${esc(RENEG_NOMES[x.mod][0])}</button>`).join("")}</div>
-        <p class="sub">${esc(p.mod === "cartao" ? "O valor em atraso no cartão de crédito, sem entrada e sem juros, em até " + p.maxParcelas + "x. A central manda o link de pagamento." : nm[1])}</p>
-        ${p.mod !== "cartao" ? `<div class="campo"><label><span>Entrada (sinal)</span><b id="rn-pct">${String(r.pct).replace(".", ",")}%</b></label>
-          <div class="rn-ent"><span>R$</span><input type="text" inputmode="decimal" id="rn-val" value="${r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}" aria-label="Valor da entrada"></div>
+      const r = calc(), p = r.p;
+      const um = R.propostas.length > 1;
+      return `${cab}
+        <div class="rn-passo"><i>1</i>Como você prefere pagar?</div>
+        <div class="rn-mods">${R.propostas.map((x) => `<button type="button" data-mod="${x.mod}" class="rn-mod${x.mod === st.mod ? " on" : ""}"${um ? "" : " disabled"}>
+          <span class="rn-mod-ic">${RN_IC[x.mod] || "🤝"}</span><span class="rn-mod-tx"><b>${esc(RENEG_NOMES[x.mod][0])}</b>
+          <small>${esc(x.mod === "cartao" ? "O valor em atraso no cartão, sem entrada, em até " + x.maxParcelas + "x." : RENEG_NOMES[x.mod][1].replace(/^Depois do sinal, /, "Depois da entrada, "))}</small>
+          <em>${exemplo(x.mod)}</em></span><span class="rn-mod-ck">${x.mod === st.mod ? "✓" : ""}</span></button>`).join("")}</div>
+        ${p.mod !== "cartao" ? `<div class="rn-passo"><i>2</i>Quanto você pode dar de entrada?</div>
+          <div class="campo rn-campo"><div class="rn-ent"><span>R$</span><input type="text" inputmode="decimal" id="rn-val" value="${r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}" aria-label="Valor da entrada"><b id="rn-pct">${String(r.pct).replace(".", ",")}%</b></div>
           ${p.sinalMax > p.sinalMin ? `<input type="range" id="rn-ent" min="${p.sinalMin}" max="${p.sinalMax}" step="1" value="${Math.round(r.pct)}">` : ""}
-          <small class="rn-dica" id="rn-dica">Entrada mínima: ${brl(r.vMin)}. Digite o valor ou arraste a barrinha.</small></div>` : `<div class="campo"><label><span>Bandeira do cartão</span></label>
-          <div class="chips">${[["masterVisa", "Master / Visa"], ["eloAmex", "Elo / Amex"]].map(([k, t]) => `<button type="button" data-band="${k}" class="${st.bandeira === k ? "on" : ""}">${t}</button>`).join("")}</div></div>`}
-        ${(p.mod === "somar" || p.mod === "deslocar" || p.mod === "cartao") && r.nMax > r.nMin ? `<div class="campo"><label><span>Parcelas</span><b id="rn-nx">${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
+          ${rapidos(r)}<small class="rn-dica" id="rn-dica">A entrada mínima é ${brl(r.vMin)}.</small></div>`
+        : `<div class="rn-passo"><i>2</i>Qual a bandeira do seu cartão?</div>
+          <div class="chips">${[["masterVisa", "Master / Visa"], ["eloAmex", "Elo / Amex"]].map(([k, t]) => `<button type="button" data-band="${k}" class="${st.bandeira === k ? "on" : ""}">${t}</button>`).join("")}</div>`}
+        ${(p.mod === "somar" || p.mod === "deslocar" || p.mod === "cartao") && r.nMax > r.nMin ? `<div class="campo rn-campo"><label><span>Em quantas parcelas?</span><b id="rn-nx">${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
+        <div class="rn-passo"><i>3</i>Como fica</div>
         <div id="rn-din">${dinamico(r)}</div>
-        ${p.mod !== "cartao" ? `<p class="nota">Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. A proposta final é confirmada pela equipe de cobrança.</p>` : `<p class="nota">A proposta final é confirmada pela equipe de cobrança.</p>`}
-        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></div>
-        <button type="button" class="btn lg" id="rn-pedir">Quero esta proposta</button><div id="rn-res"></div>`;
+        <details class="rn-mais"><summary>Ver detalhes da simulação</summary>
+          <p id="rn-lr">${linhaResumo(r)}</p>
+          <p class="nota">${p.mod !== "cartao" ? `Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. ` : ""}A proposta final é confirmada pela equipe de cobrança.</p></details>
+        <details class="rn-mais"><summary>Adicionar um recado</summary>
+          <textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></details>
+        <div class="barra-fixa rn-barra"><button type="button" class="btn lg" id="rn-pedir">${rotBotao(r)}</button></div><div id="rn-res"></div>`;
     };
     const ligar = (raiz) => {
-      const redesenha = () => { const m = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = m; };
+      const redesenha = () => { const m = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); const t = document.getElementById("rn-msg"); t.value = m; if (m) t.closest("details").open = true; };
       // Só os números mudam (o campo e a barrinha não perdem o foco no meio da digitação ou do arrasto).
       const atualiza = (deOnde) => {
         const r = calc();
@@ -2177,10 +2210,14 @@
         const rg = raiz.querySelector("#rn-ent"); if (rg && deOnde !== "range") rg.value = Math.round(r.pct);
         const vl = raiz.querySelector("#rn-val"); if (vl && deOnde !== "valor") vl.value = r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const rn = raiz.querySelector("#rn-n"); if (rn && (Number(rn.min) !== r.nMin || Number(rn.max) !== r.nMax)) { rn.min = r.nMin; rn.max = r.nMax; rn.value = r.n; }
+        const lr = raiz.querySelector("#rn-lr"); if (lr) lr.innerHTML = linhaResumo(r);
+        const bp = raiz.querySelector("#rn-pedir"); if (bp && !bp.disabled) bp.textContent = rotBotao(r);
+        raiz.querySelectorAll("[data-q]").forEach((q) => q.classList.toggle("on", Math.round(r.pct) === Math.round(Number(q.getAttribute("data-q")))));
         return r;
       };
       raiz.querySelectorAll("[data-mod]").forEach((b) => { b.onclick = () => { st.mod = b.getAttribute("data-mod"); redesenha(); }; });
       raiz.querySelectorAll("[data-band]").forEach((b) => { b.onclick = () => { st.bandeira = b.getAttribute("data-band"); redesenha(); }; });
+      raiz.querySelectorAll("[data-q]").forEach((q) => { q.onclick = () => { st.sinal[st.mod] = Number(q.getAttribute("data-q")); st.valor[st.mod] = null; atualiza(); }; });
       const ent = raiz.querySelector("#rn-ent");
       if (ent) ent.oninput = () => { st.sinal[st.mod] = Number(ent.value); st.valor[st.mod] = null; atualiza("range"); };
       const val = raiz.querySelector("#rn-val");
@@ -2191,7 +2228,7 @@
           st.valor[st.mod] = v;
           const r = atualiza("valor");
           const dica = raiz.querySelector("#rn-dica");
-          if (dica) { dica.classList.toggle("alerta-min", v < r.vMin - 0.004); dica.textContent = v < r.vMin - 0.004 ? "A entrada mínima é " + brl(r.vMin) + "." : v > r.vMax + 0.004 ? "A entrada máxima é " + brl(r.vMax) + "." : "Entrada mínima: " + brl(r.vMin) + ". Digite o valor ou arraste a barrinha."; }
+          if (dica) { dica.classList.toggle("alerta-min", v < r.vMin - 0.004); dica.textContent = v > r.vMax + 0.004 ? "A entrada máxima é " + brl(r.vMax) + "." : "A entrada mínima é " + brl(r.vMin) + "."; }
         };
         val.onblur = () => { const r = calc(); val.value = r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); st.valor[st.mod] = r.sinal; };
       }

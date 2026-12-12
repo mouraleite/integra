@@ -84,14 +84,16 @@
     const rasc = est.filtroRasc || aplicado;
     const n = rasc.length || todos.length;
     const nomeCurto = (x) => String(x || "").replace(/^[A-ZÀ-Ú ]+ - /, "").trim() || x;
-    return `<div class="pc-fe" id="pc-fe">
-      <div class="pc-fe-cab"><b>Empreendimentos</b><small id="pc-fe-n">${n === todos.length ? "todos (" + todos.length + ")" : n + " de " + todos.length}</small></div>
+    // 12/12/2026: filtro recolhido numa linha só; abre uma lista simples para marcar.
+    const resumo = !aplicado.length ? "Todos (" + todos.length + ")" : aplicado.length === 1 ? nomeCurto((todos.find((e) => String(e.id) === aplicado[0]) || {}).nome) : aplicado.length + " de " + todos.length;
+    return `<details class="pc-fe" id="pc-fe"${est.filtroRasc ? " open" : ""}>
+      <summary><span>🏘️ Empreendimentos</span><b id="pc-fe-n">${esc(resumo)}</b></summary>
       <div class="pc-fe-chips">
         <button type="button" class="pc-fe-c${rasc.length ? "" : " on"}" data-pc-fe="">Todos</button>
         ${todos.map((e) => `<button type="button" class="pc-fe-c${rasc.indexOf(String(e.id)) >= 0 ? " on" : ""}" data-pc-fe="${esc(e.id)}">${esc(nomeCurto(e.nome))}</button>`).join("")}
       </div>
       <button type="button" class="btn pc-fe-ok" id="pc-fe-ok" ${est.filtroRasc ? "" : "hidden"}>Aplicar</button>
-    </div>`;
+    </details>`;
   }
   function ligarFiltroEmps(raiz, d) {
     const box = raiz.querySelector("#pc-fe");
@@ -105,7 +107,7 @@
         const id = b.getAttribute("data-pc-fe");
         b.classList.toggle("on", id ? r.indexOf(id) >= 0 : !r.length);
       });
-      box.querySelector("#pc-fe-n").textContent = r.length ? r.length + " de " + todos.length : "todos (" + todos.length + ")";
+      box.querySelector("#pc-fe-n").textContent = r.length ? r.length + " de " + todos.length : "Todos (" + todos.length + ")";
       const ok = box.querySelector("#pc-fe-ok");
       ok.hidden = !est.filtroRasc;
       ok.textContent = r.length ? "Aplicar (" + r.length + ")" : "Aplicar (todos)";
@@ -407,31 +409,34 @@
     const h = linha(V.mkt, "vmkt", "📣", "Marketing") + linha(V.comercial, "vcom", "🤝", "Comercial");
     return h ? `<section class="pc-vbs"><div class="pc-vbs-t">Verbas de marketing e comercial</div>${h}</section>` : "";
   }
+  // 12/12/2026: no mesmo visual do MKT do app (cartão branco, barra realizado/comprometido, velocímetro) e com menos texto.
   function htmlVerba(b, titulo) {
-    const U = window.IntegraUI;
     if (!b) return `<p class="rk-vazio">Verba ainda não configurada para estes empreendimentos.</p>`;
-    const hero = U && U.hero ? U.hero({
-      rotulo: titulo, valor: curto(b.verba),
-      sub: `pago ${curto(b.realizado)} · comprometido ${curto(b.comprometido)}`,
-      lado: { v: b.consumoPct != null ? pctTxt(b.consumoPct) : "—", r: "usado" },
-      kpis: [
-        { v: curto(b.realizado), r: "Pago" },
-        { v: curto(b.comprometido), r: "Comprometido" },
-        { v: curto(b.disponivel), r: b.disponivel < 0 ? "Acima da verba" : "Disponível", cls: b.disponivel < 0 ? "neg" : "" }
-      ],
-      nota: "Verba = VGV × % definido para o empreendimento. Usado = pago + comprometido (pedidos, contratos e títulos em aberto)."
-    }) : "";
-    const barras = (lista, txt) => lista.map((x) => {
+    const G = window.IntegraCelularGraf;
+    const verba = b.verba || 0, real = b.realizado || 0, comp = b.comprometido || 0, disp = b.disponivel || 0;
+    const base = Math.max(verba, real + comp, 1), wR = real / base * 100, wC = comp / base * 100;
+    const estourou = real + comp > verba && verba > 0;
+    const cartao = `<div class="card mk-verba">
+        <small>${esc(titulo)}</small>
+        <b class="mk-verba-num">${curto(verba)}</b>
+        <div class="mk-enche${estourou ? " estourou" : ""}"><i class="r" style="width:${wR.toFixed(2)}%"></i><i class="c" style="left:${wR.toFixed(2)}%;width:${wC.toFixed(2)}%"></i>${estourou ? `<em style="left:${(verba / base * 100).toFixed(2)}%"></em>` : ""}</div>
+        <div class="mk-verba-leg">
+          <span><i class="r"></i>Pago <b>${curto(real)}</b></span>
+          <span><i class="c"></i>Comprometido <b>${curto(comp)}</b></span>
+          <span>Disponível <b class="${disp < 0 ? "neg" : "pos"}">${curto(disp)}</b></span>
+        </div></div>`;
+    const vel = G && G.velocimetro && b.consumoPct != null ? `<div class="card pc-vb-vel">${G.velocimetro(b.consumoPct, { rotulo: "da verba usada (pago + comprometido)", grande: true, partes: [{ v: real / Math.max(verba, 1) * 100, cor: estourou ? "#dc2626" : "#105436" }, { v: comp / Math.max(verba, 1) * 100, cor: "#f59e0b", listra: true }], extremos: ["0%", "100%"] })}</div>` : "";
+    const linhas = (lista, txt) => lista.map((x) => {
       const usado = (x.realizado || 0) + (x.comprometido || 0);
-      const base = x.verba != null ? x.verba : Math.max(1, ...lista.map((y) => (y.realizado || 0) + (y.comprometido || 0)));
-      const p = base > 0 ? usado / base * 100 : 0;
+      const ref = x.verba != null ? x.verba : Math.max(1, ...lista.map((y) => (y.realizado || 0) + (y.comprometido || 0)));
+      const p = ref > 0 ? usado / ref * 100 : 0;
       return `<div class="pc-vb-l"><div class="pc-vb-top"><span>${esc(x.nome)}</span><span>${txt(x, usado)}</span></div>
-        <div class="pc-vb-bar"><i style="width:${Math.min(100, p)}%;background:${x.verba != null ? corVerba(p) : "#1b8253"}"></i></div></div>`;
+        <div class="pc-vb-bar"><i style="width:${Math.min(100, p)}%;background:${x.verba != null ? corVerba(p) : "#105436"}"></i></div></div>`;
     }).join("");
-    const emps = b.empreendimentos || [];
-    return `${hero}
-      ${emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3>${barras(emps.map((e) => Object.assign({}, e, { nome: nomeCurtoObra(e.nome) })), (x, u) => `<b>${curto(u)}</b> de ${curto(x.verba)}`)}</section>` : ""}
-      ${(b.planos || []).length ? `<section class="card pc-card"><h3>Por plano financeiro <small>pago + comprometido</small></h3>${barras(b.planos.slice(0, 12), (x, u) => `<b>${curto(u)}</b>${x.comprometido ? ` <small>(${curto(x.comprometido)} a pagar)</small>` : ""}`)}</section>` : ""}`;
+    const emps = b.empreendimentos || [], planos = (b.planos || []).slice(0, 6);
+    return `${cartao}${vel}
+      ${emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3>${linhas(emps.map((e) => Object.assign({}, e, { nome: nomeCurtoObra(e.nome) })), (x, u) => `<b>${curto(u)}</b> de ${curto(x.verba)}`)}</section>` : ""}
+      ${planos.length ? `<section class="card pc-card"><h3>Onde mais foi gasto</h3>${linhas(planos, (x, u) => `<b>${curto(u)}</b>`)}</section>` : ""}`;
   }
 
   function htmlInicio(d) {
@@ -754,9 +759,9 @@
     }
     const ps = est.eu.parcerias || [];
     if (!ps.length) { raiz.innerHTML = `<div class="aviso"><b>Nenhuma parceria</b>Não há parceria liberada para ${esc(est.eu.email)}.</div>`; return; }
-    const seletor = est.opts.simular ? `<div class="pc-sim"><div class="pc-sim-tx"><b>Simulação</b><span>Você está vendo exatamente o que o parceiro vê.</span></div>
-        <select id="pc-parceria"><option value="">Escolha o parceiro</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === est.sel ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select>
-        <button type="button" class="vd-link" id="pc-sim-sair">Sair da simulação</button></div>`
+    const seletor = est.opts.simular ? `<div class="pc-sim" title="Simulação: você vê exatamente o que o parceiro vê"><span class="pc-sim-ic">👁</span>
+        <select id="pc-parceria" aria-label="Parceiro simulado"><option value="">Escolha o parceiro</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === est.sel ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select>
+        <button type="button" class="pc-sim-x" id="pc-sim-sair" aria-label="Sair da simulação">Sair</button></div>`
       : (est.eu.admin && !est.opts.parceiro ? `<div class="pc-sim-atalho"><button type="button" class="vd-link" id="pc-sim-entrar">👁 Ver como parceiro</button></div>` : "")
       + (ps.length > 1 ? `<div class="card pc-sel"><select id="pc-parceria"><option value="">Escolha a parceria</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === est.sel ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select></div>` : "");
     const atual = est.dados[est.sel] || {};
@@ -767,8 +772,9 @@
     else if (!d) corpo = `<div class="aviso"><b>Não foi possível montar o resumo</b>${esc(atual.erro)}<br><br><button type="button" class="btn" id="pc-resumo-novo">Tentar de novo</button></div>`;
     else {
       const nf = d.filtro && d.filtro.length ? ` · ${d.filtro.length} de ${(d.empreendimentos || []).length} empreendimentos` : "";
-      corpo = `<div class="vd-barra"><span>${esc(d.parceria.nome)}${d.posicaoEm ? " · posição de " + dataBr(d.posicaoEm) : ""}${nf}</span><button type="button" id="pc-atualizar">${atual.carregando ? "Atualizando…" : "Atualizar"}</button></div>
-        ${htmlFiltroEmps(d)}
+      // 12/12/2026: uma linha só (posição + atualizar); o filtro de empreendimentos aparece só na lista de tópicos.
+      corpo = `<div class="pc-linha"><span>${est.opts.simular ? "" : esc(d.parceria.nome) + " · "}${d.posicaoEm ? "posição de " + dataBr(d.posicaoEm) : ""}${est.aba !== "inicio" ? nf : ""}</span><button type="button" id="pc-atualizar" aria-label="Atualizar">${atual.carregando ? "…" : "↻"}</button></div>
+        ${est.aba === "inicio" ? htmlFiltroEmps(d) : ""}
         ${atual.erro ? `<p class="cp-erro">${esc(atual.erro)}</p>` : ""}
         ${est.aba === "inicio" ? htmlInicio(d) : htmlTopico(d)}`;
     }

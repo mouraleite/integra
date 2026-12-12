@@ -774,6 +774,7 @@ async function contratos(s) {
       try { c.boletoAberto = await boletoVencidasAberto(s.cpf, c.titulo, venc); } catch (e) { c.boletoAberto = null; }
     }
     const vInfo = porBill.get(String(c.titulo)) || {};
+    if (c.situacao !== "quitado" && p.length) c.construcao = await construcaoDoLote(c, c.customerId || ids[0]).catch(() => null);
     c.dataContrato = String(vInfo.saleDate || vInfo.contractDate || vInfo.issueDate || "").slice(0, 10);
     c.semBoleto = conf.boletos.gerarAVencer && !c.juridico ? perto.filter((x) => !boletos.includes(x)).map((x) => ({ id: x.id, venc: x.venc, valor: x.valor })) : [];
     lista.push(Object.assign(c, {
@@ -1182,7 +1183,7 @@ function calcCartao(tx, valor, n, bandeira) {
   return { produto: prod, bandeira: g, taxa, repassa, cobrado: Math.round(cobrado * 100) / 100, parcela: Math.round(cobrado / n * 100) / 100 };
 }
 const RENEG_MIN_PAGAS = 12, RENEG_MIN_MESES = 12;
-function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataContrato, cartao }) {
+function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataContrato, cartao, juridico }) {
   const r2 = (v) => Math.round(v * 100) / 100;
   const vencidas = abertas.filter((x) => x.venc && x.venc < hoje).map((x) => Object.assign({}, x, encargos(x.valor, x.venc, hoje)));
   if (!vencidas.length) return { semAtraso: true };
@@ -1204,7 +1205,10 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataCo
     const ini = (todas || []).filter((x) => serieAcordo(x) === s).map((x) => String(x.dueDate || "").slice(0, 10)).filter(Boolean).sort()[0] || "";
     if (ini && ini > inicioQuebrado) inicioQuebrado = ini;
   });
-  const bloqueado = !!inicioQuebrado && mesesDesde(inicioQuebrado, hoje) < regras.bloqueio;
+  // 12/12/2026: acordo judicial quebrado (parcela de acordo vencida e cliente que já passou pelo jurídico, a mesma
+  // regra do Integra em clientIsAcordoJudicialQuebrado): a renegociação pelo app fica bloqueada, sem prazo.
+  const judicialQuebrado = !!inicioQuebrado && !!juridico;
+  const bloqueado = judicialQuebrado || (!!inicioQuebrado && mesesDesde(inicioQuebrado, hoje) < regras.bloqueio);
   // 11/12/2026: renegociação direta pelo app só depois de 1 ano de contrato e das 12 parcelas iniciais pagas.
   const meses = /^\d{4}-\d{2}-\d{2}$/.test(String(dataContrato || "")) ? mesesDesde(dataContrato, hoje) : null;
   const novo = (Number(qtdPagas) || 0) < RENEG_MIN_PAGAS || (meses != null && meses < RENEG_MIN_MESES);
@@ -1231,7 +1235,9 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataCo
     qtdPagas: Number(qtdPagas) || 0, mesesContrato: meses,
     parcelaFutura: futuras.length ? r2(futuras[0].valor) : 0, qtdFuturas: futuras.length,
     bloqueado: bloqueado || novo,
-    motivoBloqueio: bloqueado ? "Seu contrato tem um acordo anterior em atraso. Nesse caso a renegociação é avaliada pela nossa equipe."
+    judicialQuebrado,
+    motivoBloqueio: judicialQuebrado ? "Seu contrato tem um acordo feito com o nosso jurídico em atraso. Nesse caso, a negociação é feita direto com a nossa equipe."
+      : bloqueado ? "Seu contrato tem um acordo anterior em atraso. Nesse caso a renegociação é avaliada pela nossa equipe."
       : novo ? "A renegociação pelo app fica disponível depois de 1 ano de contrato e das " + RENEG_MIN_PAGAS + " primeiras parcelas pagas (você pagou " + (Number(qtdPagas) || 0) + "). Para agora, peça uma proposta à nossa equipe." : "",
     propostas: bloqueado || novo ? [] : propostas
   };
@@ -1250,7 +1256,17 @@ async function propostasReneg(s, corpo) {
   } catch (e) { /* sem contrato de venda: vale só a contagem de parcelas pagas */ }
   let qtdPagas = lp.qtdPagas;
   try { const n = pagasDoExtrato(extratoB, lp.abertas); if (n != null && n > qtdPagas) qtdPagas = n; } catch (e) { /* segue com o Sienge */ }
-  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP(), qtdPagas, dataContrato, cartao });
+  // 12/12/2026: passagem pelo jurídico (sub judice hoje ou no histórico, marcação do Integra ou nota jurídica),
+  // pela mesma leitura do score do cliente (js/nucleo/score-cliente.js), mais o bloqueio do jurídico do app.
+  let juridico = await emJuridico(b.customerId, id).catch(() => false);
+  if (!juridico) {
+    try {
+      const SC = require("../../js/nucleo/score-cliente.js");
+      const j = await SC.juridicoDoCliente(b.customerId, { sb: supabaseAdmin() });
+      juridico = !!(j && j.status);
+    } catch (e) { console.warn("[cliente] jurídico do cliente: " + e.message); }
+  }
+  return avaliarReneg({ todas: lp.todas, abertas: lp.abertas, extratoB, regras, hoje: todayIsoSP(), qtdPagas, dataContrato, cartao, juridico });
 }
 
 /* ---------------- transferência de saldo entre contratos (11/12/2026) ----------------
@@ -1567,6 +1583,11 @@ async function atendimento(s, corpo, ip) {
       throw Object.assign(new Error("Para seguir com o financiamento, primeiro é preciso regularizar as parcelas em atraso. Toque em Renegociar para ver as propostas."), { http: 409 });
     // 11/12/2026: sem o TVO do cliente entregue (obra em andamento) ainda não dá para financiar a construção.
     if (fin) {
+      const unis = linhas.map((x) => x.name).filter(Boolean);
+      const r1 = await supabaseAdmin().from("estoque_comercial").select("enterprise_id").eq("receivable_bill_id", so(corpo.titulo)).limit(1);
+      const cc1 = String((r1 && r1.data && r1.data[0] && r1.data[0].enterprise_id) || "");
+      const cons = cc1 ? await construcaoDoLote({ empId: cc1, unidades: unis, titulo: so(corpo.titulo) }, b && b.customerId).catch(() => null) : null;
+      if (cons && cons.tem) throw Object.assign(new Error("Este lote já tem construção registrada. Para outro assunto, fale com o nosso time."), { http: 409 });
       const r0 = linhas[0] ? await supabaseAdmin().from("estoque_comercial").select("enterprise_id").eq("receivable_bill_id", so(corpo.titulo)).limit(1) : null;
       const empId = String((r0 && r0.data && r0.data[0] && r0.data[0].enterprise_id) || "");
       const ob = empId ? obraDe(await obrasMapa().catch(() => null), empId, todayIsoSP()) : null;
@@ -1676,6 +1697,45 @@ async function usoAtalhos() {
   } catch (e) { /* sem contagem: vale a ordem padrão */ }
   usoCache = uso; usoEm = Date.now();
   return uso;
+}
+/* 12/12/2026: o lote já tem construção? Mesma regra de Financiamento › Financiamentos em potencial
+   (api/_lib/financiamento-potencial.js, grupoFinal): marcação manual > vistoria de campo > satélite no raio do ponto do
+   KMZ. Também vale a verificação de construção da cobrança (construction_checks). Com construção confirmada ou
+   estimada, a Área do cliente não oferece o financiamento da casa própria naquele lote. */
+let potCache = null, potEm = 0;
+async function lotesPotencial() {
+  if (potCache && Date.now() - potEm < 10 * 60e3) return potCache;
+  const v = await lerSettingJson("settings/financiamento_potencial");
+  potCache = (v && v.lotes) || {}; potEm = Date.now();
+  return potCache;
+}
+async function construcaoDoLote(c, customerId) {
+  const fp = require("./financiamento-potencial")._teste;
+  const cc = String(c.empId || ""), unis = (c.unidades || []).filter(Boolean);
+  if (!cc || !unis.length) return null;
+  const chaves = unis.map((u) => fp.chaveLote(u, cc));
+  let vist = [];
+  try {
+    const r = await supabaseAdmin().from("vistorias").select("unidade, respostas_formulario, enviado_em, criado_em, is_test").eq("cost_center_id", cc).limit(2000);
+    vist = ((r && r.data) || []).filter((v) => !v.is_test && v.respostas_formulario && v.respostas_formulario.estagioObra && chaves.includes(fp.chaveLote(v.unidade, cc)))
+      .sort((a, b) => String(b.enviado_em || b.criado_em || "").localeCompare(String(a.enviado_em || a.criado_em || "")));
+  } catch (e) { /* sem vistoria */ }
+  const lotes = await lotesPotencial().catch(() => ({}));
+  for (const k of chaves) {
+    const v = vist.find((x) => fp.chaveLote(x.unidade, cc) === k);
+    const g = fp.grupoFinal(lotes[cc + "|" + k] || null, v ? { estagio: v.respostas_formulario.estagioObra } : null);
+    if (g.grupo === "construcao") return { tem: true, fonte: g.fonte };
+  }
+  try {
+    const r = await supabaseAdmin().from("construction_checks").select("stage, unidade, titulo_key").eq("customer_id", String(customerId || "")).limit(200);
+    const meu = ((r && r.data) || []).find((x) => {
+      const st = String(x.stage || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      if (!st || /^(SEM CONSTRU|TERRAPLANAGEM)/.test(st)) return false;
+      return String(x.titulo_key || "").split("-")[0] === String(c.titulo) || (x.unidade && chaves.includes(fp.chaveLote(x.unidade, cc)));
+    });
+    if (meu) return { tem: true, fonte: "verificacao" };
+  } catch (e) { /* sem verificação */ }
+  return { tem: false };
 }
 async function lerSettingJson(chave) {
   const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
@@ -2117,5 +2177,5 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._teste = { cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir, abaterTransferencia, calcCartao, puladasDe, diasUteisDoMes, janelaAntecipacao };
+module.exports._teste = { construcaoDoLote, cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir, abaterTransferencia, calcCartao, puladasDe, diasUteisDoMes, janelaAntecipacao };
 module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();
