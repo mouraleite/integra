@@ -82,8 +82,14 @@
   /* ---------------- entrada ---------------- */
   function telaEntrar(passo, msg, erro) {
     est.passo = passo || "cpf";
-    app.innerHTML = `<div class="entrar">
+    // 12/12/2026: entrada no padrão da marca (faixa verde com nome, assinatura e os ícones, cartão branco com o formulário).
+    app.innerHTML = `<div class="ml-topo">
+      <div class="ml-icons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
       <img src="/vistoria-app/icone-192.png?v=2" alt="">
+      <div class="ml-nome">MOURA LEITE</div><div class="ml-sub">LOTEAMENTOS</div><div class="ml-linha"></div>
+      <div class="ml-frase"><b>Transformando lugares</b> para que pessoas possam transformar suas vidas.</div>
+    </div>
+    <div class="entrar marca">
       <h1>Área do cliente</h1>
       ${est.passo === "cpf" ? `<p>Extrato, boletos, informe de rendimentos, antecipação e renegociação.</p>
         ${temDigitalAqui() ? `<button type="button" class="btn lg bt-digital" id="digital">👆 Entrar com a digital</button><div class="ou"><span>ou receba um código por e-mail</span></div>` : ""}
@@ -96,8 +102,8 @@
         <button type="button" class="btn lg" id="ok">Entrar</button>
         <button type="button" class="link" id="voltar">Trocar CPF ou pedir outro código</button>`}
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
-      <div class="rod">Moura Leite · seus dados ficam protegidos e só você vê os seus contratos.</div>
-    </div>`;
+      <div class="rod">🔒 Seus dados ficam protegidos e só você vê os seus contratos.</div>
+    </div><div class="ml-barra" aria-hidden="true"><i></i><i></i><i></i></div>`;
     if (est.passo === "cpf") {
       const i = document.getElementById("cpf");
       i.oninput = () => { i.value = cpfFmt(i.value); };
