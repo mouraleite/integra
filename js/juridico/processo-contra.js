@@ -1462,6 +1462,7 @@ const ProcessoContraApp = {
       itens.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
       this.itens = itens;
       this.sincronizarFila();
+      this.carregarTitulos();
     } catch (e) {
       if (box) box.innerHTML = `<p class="cj-nota">Não consegui ler os processos: ${this.esc((e && e.message) || e)}</p>`;
       return;
@@ -1469,6 +1470,27 @@ const ProcessoContraApp = {
     // Fora do formulário, redesenha tudo (contador da aba e ficha aberta); no formulário, só a lista.
     if (!this.popup) this.render();
     else this.pintarLista();
+  },
+
+  // 12/12/2026: títulos a receber (CT) do cliente autor ou réu, pelo estoque comercial, para a lista de processos.
+  titulosCli: {},
+  async carregarTitulos() {
+    const ids = [...new Set((this.itens || []).map((x) => String(x.customerId || "").replace(/\D/g, "")).filter((x) => x && !(x in this.titulosCli)))];
+    if (!ids.length || !window.sb) return;
+    try {
+      const r = await window.sb.from("estoque_comercial").select("receivable_bill_id, customer_id, name").in("customer_id", ids).limit(1000);
+      if (r.error) throw r.error;
+      ids.forEach((id) => { this.titulosCli[id] = []; });
+      (r.data || []).forEach((x) => { const k = String(x.customer_id); if (this.titulosCli[k] && x.receivable_bill_id) this.titulosCli[k].push({ t: String(x.receivable_bill_id), u: x.name || "" }); });
+      this.pintarLista();
+    } catch (e) { console.warn("[Processos] títulos", e); }
+  },
+  tituloTxt(item) {
+    const prop = String(item.titulo || item.tituloImportado || "").replace(/\D/g, "");
+    const L = (this.titulosCli[String(item.customerId || "").replace(/\D/g, "")] || []).slice();
+    if (prop && !L.some((x) => x.t === prop)) L.unshift({ t: prop, u: "" });
+    if (prop) L.sort((a, b) => (b.t === prop) - (a.t === prop));
+    return L.slice(0, 3).map((x) => x.t + (x.u ? " (" + x.u + ")" : "")).join(" · ") + (L.length > 3 ? " +" + (L.length - 3) : "");
   },
 
   pintarLista() {
@@ -1510,23 +1532,24 @@ const ProcessoContraApp = {
       const lados = this.nomesPartes(item);
       const etapaTxt = fim ? `<span class="pc-chip is-fim">Encerrado</span>`
         : (info.etapa ? `${this.esc((info.pos ? info.pos + ". " : "") + (info.etapa.nome || ""))}${info.vencida ? ` <span class="pc-chip is-venc">VENCIDA</span>` : ""}` : `<span style="color:#94a3b8;">Fluxo sem etapas</span>`);
+      const tit = this.tituloTxt(item);
       return `<tr class="pc-linha${info.vencida && !fim ? " is-venc" : ""}" data-pc-abrir="${this.esc(item.id)}" title="Abrir o processo">
-        <td class="cc-nome"><strong>${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? ` <span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}</td>
-        <td class="cc-nome">${this.esc(lados.reu)}</td>
-        <td>${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
-        <td class="cc-nome">${this.esc(this.nomeMotivoItem(item))}</td>
-        <td class="cc-nome">${etapaTxt}</td>
-        <td>${info.limite && !fim ? this.esc(this.dataBr(info.limite)) : "—"}</td>
-        <td>${this.esc(this.money(item.valorCausa))}</td>
-        <td>${this.esc(this.dataBr(item.atualizadoEm || item.createdAt))}</td>
+        <td><strong>${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? ` <span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}</td>
+        <td>${this.esc(lados.reu)}</td>
+        <td>${tit ? `<span class="pc-tit">${this.esc(tit)}</span>` : `<span style="color:#94a3b8">—</span>`}</td>
+        <td class="pc-num">${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
+        <td>${this.esc(this.nomeMotivoItem(item))}</td>
+        <td>${etapaTxt}</td>
+        <td>${info.limite && !fim ? this.esc(this.dataBr(info.limite)) : "—"}<div class="pc-sub">atual. ${this.esc(this.dataBr(item.atualizadoEm || item.createdAt))}</div></td>
+        <td class="is-right">${this.esc(this.money(item.valorCausa))}</td>
         <td class="is-center">${acao}</td>
       </tr>`;
     }).join("");
     box.innerHTML = `<div class="crm-card" style="padding:0;overflow:hidden;">
       <div class="pc-esteira-head"><h3>Processos em andamento</h3><span>${nAnd} em andamento${nVenc ? ` · <b style="color:#b91c1c;">${nVenc} vencido(s)</b>` : ""}</span></div>
-      <div class="cc-scroll" style="border:0;border-radius:0;"><table class="cc-table cj-cc">
-      <colgroup><col style="width:20%"><col style="width:16%"><col style="width:170px"><col style="width:14%"><col><col style="width:86px"><col style="width:110px"><col style="width:90px"><col style="width:60px"></colgroup>
-      <thead><tr><th>Autor</th><th>Réu</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th>Atualizado</th><th class="is-center">Ações</th></tr></thead>
+      <div style="border:0;border-radius:0;"><table class="cc-table pc-est">
+      <colgroup><col style="width:19%"><col style="width:16%"><col style="width:9%"><col style="width:12%"><col style="width:13%"><col><col style="width:88px"><col style="width:100px">${edita ? `<col style="width:44px">` : `<col style="width:0">`}</colgroup>
+      <thead><tr><th>Autor</th><th>Réu</th><th>Título</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th class="is-center">${edita ? "" : ""}</th></tr></thead>
       <tbody>${linhas}</tbody>
     </table></div></div>`;
     box.querySelectorAll("[data-pc-del]").forEach((btn) => {
@@ -2501,6 +2524,8 @@ const ProcessoContraApp = {
         autorNome: empresaAutora ? (empresa + (this.nomeEmpresa(empresa) ? " - " + this.nomeEmpresa(empresa) : "")) : (this.parte.rotulo || this.parte.nome || ""),
         reuNome: empresaAutora ? (this.parte.rotulo || this.parte.nome || "") : (empresa + (this.nomeEmpresa(empresa) ? " - " + this.nomeEmpresa(empresa) : "")),
         valorCausa: valor,
+        // 12/12/2026: título a receber do cliente (quando o processo foi aberto pelo título).
+        titulo: porTitulo ? String(this.fTitulo || "").replace(/\D/g, "") : "",
         processo: processo,
         motivo: escolhido.nome,
         motivoId: escolhido.id,
