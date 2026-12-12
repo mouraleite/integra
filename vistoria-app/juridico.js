@@ -10,7 +10,7 @@
   "use strict";
 
   const ACORDO = "Acordo Realizado";
-  const est = { raiz: null, carregando: false, erro: "", dados: null, fase: "", aberto: "", mostrar: 30, topico: "", busca: "", verEmp: false };
+  const est = { raiz: null, carregando: false, erro: "", dados: null, fase: "", aberto: "", mostrar: 30, topico: "", busca: "", verEmp: false, fin: {} };
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -155,7 +155,107 @@
     return UI().linha({ sinal: sinalC(c), tit: c.nome, sub: esc(c.fase) + " · " + esc(prazoTxt(c)), dir: curto(c.valor), dirCls: c.status === "VENCIDO" ? "ruim" : "",
       attr: `data-cli="${esc(c.id)}"`, aberto: ab,
       det: ab ? UI().grade([["Fase judicial", esc(c.fase), "lg"], ["Prazo da fase", c.prazo ? dataBr(c.prazo) : "—", c.status === "VENCIDO" ? "ruim" : ""], ["Na fase desde", dataBr(c.entrada)],
-        ["Valor sub judice", curto(c.valor)], ["Títulos", String(c.titulos)], ["Empreendimento", esc(nomeEmp(D, c.cc)), "lg"]]) : "" });
+        ["Valor sub judice", curto(c.valor)], ["Títulos", String(c.titulos)], ["Empreendimento", esc(nomeEmp(D, c.cc)), "lg"]]) + htmlFin(c) : "" });
+  }
+  /* 12/12/2026: números para avaliar propostas do advogado: por título, valor do contrato, já pago, vencido original
+     × com juros e multa, a vencer (valor futuro), quitação hoje (VP do Sienge) e o extrato em PDF. */
+  const brl = (v) => num(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  function vencidoComJuros(inst, hoje) {
+    const cb = num(inst && inst.currentBalance);
+    if (!(cb > 0.009)) return 0;
+    for (const k of ["correctedValueWithAdditions", "currentBalanceWithAddition", "updatedValue"]) { const n = Number(inst[k]); if (Number.isFinite(n) && n > cb + 0.009) return n; }
+    const partes = num(inst.additionalValue || inst.additionsValue) + num(inst.fine || inst.fineAmount) + num(inst.interest || inst.interestAmount) + num(inst.monetaryCorrection || inst.correctionAmount);
+    if (partes > 0.009) return cb + partes;
+    const due = String(inst.dueDate || "").slice(0, 10);
+    const dias = /^\d{4}-\d{2}-\d{2}$/.test(due) && due < hoje ? entre(due, hoje) : 0;
+    return dias >= 1 ? cb * 1.02 + cb * 0.01 * (dias / 30) : cb;
+  }
+  async function carregarFin(c) {
+    if (est.fin[c.id] && !est.fin[c.id].erro) return;
+    est.fin[c.id] = { lendo: true };
+    try {
+      if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível no app.");
+      const sb = await supa(), hoje = hojeIso();
+      const [cliR, estR] = await Promise.all([
+        sb.from("sienge_customers").select("cpf, cnpj").eq("id", c.id).maybeSingle(),
+        sb.from("estoque_comercial").select("name, enterprise_name, receivable_bill_id, contract_number, rel_fin, contract_value, received_amount, outstanding_balance, kpi_vencidas, kpi_a_vencer").eq("customer_id", c.id).limit(20)
+      ]);
+      const doc = String((cliR.data && (cliR.data.cpf || cliR.data.cnpj)) || "").replace(/\D/g, "");
+      const par = doc.length === 14 ? "cnpj=" + doc : doc.length === 11 ? "cpf=" + doc : "";
+      const tits = {};
+      (estR.data || []).forEach((r) => { if (r.rel_fin === "distratado" || r.rel_fin === "quitado") return; const t = String(r.receivable_bill_id || ""); if (t) tits[t] = { t, unid: r.name || "", emp: r.enterprise_name || "", contrato: num(r.contract_value), pago: num(r.received_amount), nContrato: r.contract_number || "", vencOrig: 0, vencJur: 0, aVencer: 0, nVenc: 0, nAVencer: 0, vp: null, kVenc: num(r.kpi_vencidas), kAVencer: num(r.kpi_a_vencer) }; });
+      if (par) {
+        const r = await window.siengeFetchWithRetry(`/current-debit-balance?${par}&dueDateStart=1996-01-01&dueDateEnd=2050-01-01`, 3);
+        const L = (r && (r.results || r)) || [];
+        (Array.isArray(L) ? L : []).forEach((b) => {
+          const t = String(b.billReceivableId || b.receivableBillId || "");
+          if (!t) return;
+          const x = tits[t] || (tits[t] = { t, unid: "", emp: "", contrato: 0, pago: 0, nContrato: "", vencOrig: 0, vencJur: 0, aVencer: 0, nVenc: 0, nAVencer: 0, vp: null });
+          x.sienge = true;
+          (b.installments || []).forEach((i) => {
+            const cb = num(i.currentBalance);
+            if (!(cb > 0.009)) return;
+            if (String(i.dueDate || "").slice(0, 10) < hoje) { x.vencOrig += cb; x.vencJur += vencidoComJuros(i, hoje); x.nVenc++; }
+            else { x.aVencer += cb; x.nAVencer++; }
+          });
+        });
+        await Promise.all(Object.keys(tits).map(async (t) => {
+          try {
+            const v = await window.siengeFetchWithRetry(`/total-current-debit-balance?${par}&receivableBillsIds=${encodeURIComponent(t)}`, 2);
+            const n = v && Array.isArray(v.results) && v.results.length ? v.results[0].totalCurrentDebitBalanceValue : v && v.totalCurrentDebitBalanceValue;
+            if (n != null && Number.isFinite(Number(n))) tits[t].vp = Number(n);
+          } catch (e) {}
+        }));
+      }
+      // Sem leitura do Sienge para o título: usa o batimento diário (valores nominais, sem juros).
+      Object.values(tits).forEach((x) => { if (!x.sienge) { x.vencOrig = x.kVenc || 0; x.vencJur = x.vencOrig; x.aVencer = x.kAVencer || 0; x.semJuros = true; } });
+      const lista = Object.values(tits).filter((x) => x.sienge || x.contrato > 0).sort((a, b) => (b.vencJur + b.aVencer) - (a.vencJur + a.aVencer));
+      est.fin[c.id] = { lista, semDoc: !par };
+    } catch (e) {
+      est.fin[c.id] = { erro: (e && e.message) || String(e) };
+    }
+    if (est.aberto === "c" + c.id) pintar();
+  }
+  function htmlFin(c) {
+    const F = est.fin[c.id];
+    if (!F || F.lendo) return `<div class="jr-fin"><p class="jr-fin-lendo">Buscando quitação e saldos no Sienge…</p></div>`;
+    if (F.erro) return `<div class="jr-fin"><p class="cp-erro">Sienge: ${esc(F.erro)}</p><button type="button" class="c3-bt" data-fin-de-novo="${esc(c.id)}">Tentar de novo</button></div>`;
+    const blocos = F.lista.map((x) => {
+      const futuro = x.vencJur + x.aVencer, desc = x.vp != null && futuro > 0 ? futuro - x.vp : null;
+      return `<div class="jr-fin-tit"><div class="jr-fin-cab"><b>Título ${esc(x.t)}</b><span>${esc([x.unid, x.emp].filter(Boolean).join(" · "))}</span></div>`
+        + UI().grade([
+          ["Valor total do contrato", x.contrato ? brl(x.contrato) : "—"],
+          ["Já pago", brl(x.pago), "ok"],
+          ["Vencido · valor original", `${brl(x.vencOrig)}${x.nVenc ? `<small> ${x.nVenc} parc.</small>` : ""}`],
+          ["Vencido · com juros e multa", x.semJuros ? "sem leitura do Sienge" : brl(x.vencJur), x.vencJur > 0 && !x.semJuros ? "ruim" : ""],
+          ["A vencer · valor futuro", `${brl(x.aVencer)}${x.nAVencer ? `<small> ${x.nAVencer} parc.</small>` : ""}`],
+          ["Total futuro (vencido c/ juros + a vencer)", brl(futuro), "lg"],
+          ["Quitação hoje (valor presente)", x.vp != null ? brl(x.vp) : F.semDoc ? "sem CPF/CNPJ" : "—", "lg ok"],
+          desc != null && desc > 0.5 ? ["Desconto da quitação sobre o total futuro", `${brl(desc)} (${(desc / futuro * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%)`, "lg"] : null
+        ].filter(Boolean))
+        + `<button type="button" class="c3-bt" data-jr-extrato="${esc(c.id)}|${esc(x.t)}">📄 Baixar extrato do título ${esc(x.t)}</button></div>`;
+    }).join("");
+    return `<div class="jr-fin"><div class="jr-fin-h">Valores para avaliar propostas</div>${blocos || `<p class="jr-fin-lendo">Nenhum título em aberto no Sienge.</p>`}</div>`;
+  }
+  async function baixarExtrato(cid, t, nome, btn) {
+    const txt = btn.textContent; btn.disabled = true; btn.textContent = "Gerando extrato…";
+    try {
+      let url = "", erro = null;
+      for (const reneg of [false, true]) {
+        try {
+          const r = await window.siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${encodeURIComponent(cid)}&billReceivableId=${encodeURIComponent(t)}&includeSubJudice=true&includeRemadeInstallments=${reneg ? "S" : "N"}&includeRenegotiation=${reneg ? "S" : "N"}`, 3);
+          const x = (r && r.results && r.results[0]) || (Array.isArray(r) ? r[0] : r) || {};
+          url = x.urlReport || x.value || "";
+          if (url) break;
+        } catch (e) { erro = e; }
+      }
+      if (!url) throw erro || new Error("O Sienge não gerou o extrato.");
+      const arq = `Extrato título ${t} ｜ ${nome}.pdf`.replace(/\s+/g, " ");
+      const a = document.createElement("a");
+      a.href = "/api/proxy-download?url=" + encodeURIComponent(url) + "&filename=" + encodeURIComponent(arq);
+      a.download = arq; document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { alert("Não foi possível baixar o extrato: " + ((e && e.message) || e)); }
+    btn.disabled = false; btn.textContent = txt;
   }
   function listaCli(L, D, vazio) {
     const l = L.slice().sort((a, b) => (a.restam == null ? 1e9 : a.restam) - (b.restam == null ? 1e9 : b.restam) || b.valor - a.valor);
@@ -200,10 +300,14 @@
           txt: `${f.n}${f.venc ? ` <small class="ruim">${f.venc} venc.</small>` : ""}`, sub: curto(f.v), attr: `data-fase="${esc(f.nome)}"` }))), { dir: "toque para ver" })
         + (est.fase ? UI().secao(est.fase, listaCli(D.clientes.filter((c) => c.fase === est.fase), D), { acao: { txt: "Fechar ✕", attr: 'data-fase=""' } }) : "");
     } else if (t.id === "emp") {
+      // 12/12/2026: nº de clientes contado pela lista de clientes sub judice (o retrato vinha com 0) e toque abre os clientes.
       const tot = soma(D.ccs) || 1, n = est.verEmp ? D.ccs.length : 8;
-      corpo = UI().secao("Valor sub judice por empreendimento", UI().barras(D.ccs.slice(0, n).map((c) => ({ nome: nomeEmp(D, c.id), v: c.valor, cor: "#1d4ed8",
-          txt: `${curto(c.valor)} <small>${(c.valor / tot * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</small>`, sub: `${plural(c.clientes, "cliente", "clientes")} · ${plural(c.titulos, "título", "títulos")}` })))
-        + (D.ccs.length > 8 ? `<button type="button" class="u-mais" id="jr-ver-emp">${est.verEmp ? "Mostrar só os 8 maiores" : `Ver todos os ${D.ccs.length}`}</button>` : ""));
+      const doEmp = (id) => D.clientes.filter((c) => c.cc === id);
+      const sel = est.empSel && D.ccs.find((c) => c.id === est.empSel);
+      corpo = UI().secao("Valor sub judice por empreendimento", UI().barras(D.ccs.slice(0, n).map((c) => { const nc = doEmp(c.id).length || c.clientes; return { nome: nomeEmp(D, c.id), v: c.valor, cor: est.empSel === c.id ? "#105436" : "#1d4ed8",
+          txt: `${curto(c.valor)} <small>${(c.valor / tot * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</small>`, sub: `${plural(nc, "cliente", "clientes")} · ${plural(c.titulos, "título", "títulos")}`, attr: `data-jr-emp="${esc(c.id)}"` }; }), { vazioToca: true }), { dir: "toque para ver os clientes" })
+        + (D.ccs.length > 8 ? `<button type="button" class="u-mais" id="jr-ver-emp">${est.verEmp ? "Mostrar só os 8 maiores" : `Ver todos os ${D.ccs.length}`}</button>` : "")
+        + (sel ? `<div id="jr-emp-cli">${UI().secao(nomeEmp(D, sel.id), listaCli(doEmp(sel.id), D, "Nenhum cliente sub judice deste empreendimento na lista do Sienge."), { acao: { txt: "Fechar ✕", attr: 'data-jr-emp=""' } })}</div>` : "");
     } else if (t.id === "busca") {
       const b = sem(est.busca);
       const l = b ? D.clientes.filter((c) => sem([c.nome, nomeEmp(D, c.cc), c.fase].join(" ")).indexOf(b) >= 0) : D.clientes;
@@ -240,11 +344,16 @@
       ${est.topico ? htmlTopico(D, C) : htmlInicio(D, C)}
       ${UI().regra("De onde vêm os números", "Sub judice: clientes em cobrança judicial no Sienge, no retrato diário do Dashboard de inadimplência. Fase: a última nota judicial do cliente (Mapa jurídico); o prazo é o da nota ou a entrada na fase + os dias da fase. Processos: Jurídico › Processo contra.")}`;
     raiz.querySelector("#jr-atu").onclick = carregar;
-    UI().ligar(raiz, est, pintar, () => { est.aberto = ""; est.mostrar = 30; est.fase = ""; });
+    UI().ligar(raiz, est, pintar, () => { est.aberto = ""; est.mostrar = 30; est.fase = ""; est.empSel = ""; });
     raiz.querySelectorAll("[data-fase]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-fase"); est.fase = est.fase === f ? "" : f; est.mostrar = 30; est.aberto = ""; pintar(); if (est.fase) { const s = raiz.querySelectorAll(".u-sec")[1]; if (s) s.scrollIntoView({ block: "start", behavior: "smooth" }); } }; });
-    raiz.querySelectorAll("[data-cli]").forEach((b) => { b.onclick = () => { const k = "c" + b.getAttribute("data-cli"); est.aberto = est.aberto === k ? "" : k; pintar(); }; });
+    raiz.querySelectorAll("[data-cli]").forEach((b) => { b.onclick = () => { const id = b.getAttribute("data-cli"), k = "c" + id; est.aberto = est.aberto === k ? "" : k; pintar();
+      const c = est.aberto && D.clientes.find((x) => x.id === id); if (c) carregarFin(c).then(() => {}); }; });
+    raiz.querySelectorAll("[data-fin-de-novo]").forEach((b) => { b.onclick = () => { const c = D.clientes.find((x) => x.id === b.getAttribute("data-fin-de-novo")); if (c) { delete est.fin[c.id]; pintar(); carregarFin(c); } }; });
+    raiz.querySelectorAll("[data-jr-extrato]").forEach((b) => { b.onclick = () => { const [cid, t] = b.getAttribute("data-jr-extrato").split("|"); const c = D.clientes.find((x) => x.id === cid); baixarExtrato(cid, t, c ? c.nome : "", b); }; });
     raiz.querySelectorAll("[data-proc]").forEach((b) => { b.onclick = () => { const k = "p" + b.getAttribute("data-proc"); est.aberto = est.aberto === k ? "" : k; pintar(); }; });
     const mais = raiz.querySelector("#jr-mais"); if (mais) mais.onclick = () => { est.mostrar += 30; pintar(); };
+    raiz.querySelectorAll("[data-jr-emp]").forEach((b) => { b.onclick = () => { const id = b.getAttribute("data-jr-emp"); est.empSel = !id || est.empSel === id ? "" : id; est.aberto = ""; est.mostrar = 30; pintar();
+      const s2 = est.empSel && raiz.querySelector("#jr-emp-cli"); if (s2) s2.scrollIntoView({ block: "start", behavior: "smooth" }); }; });
     const ve = raiz.querySelector("#jr-ver-emp"); if (ve) ve.onclick = () => { est.verEmp = !est.verEmp; pintar(); };
     UI().ligarBusca(raiz, "jr-busca", (v) => { est.busca = v; est.mostrar = 30; pintar(); }, 250);
   }

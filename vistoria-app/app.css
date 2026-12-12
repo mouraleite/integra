@@ -1575,3 +1575,10 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .u-pag small { display: block; margin-top: 3px; font-size: .78rem; line-height: 1.4; color: var(--suave); }
 .u-pag small b { display: inline; font-size: inherit; color: var(--texto); font-weight: 700; }
 .u-voltar { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 2px 0; margin: 0 0 4px; color: var(--verde); font: inherit; font-size: .86rem; font-weight: 700; cursor: pointer; }
+/* 12/12/2026: Jurídico › valores do cliente para avaliar propostas (quitação, juros, extrato) */
+.jr-fin { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.jr-fin-h { font-size: .74rem; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: .03em; }
+.jr-fin-lendo { font-size: .8rem; color: var(--suave); margin: 0; }
+.jr-fin-tit { border: 1px solid var(--borda); border-radius: 12px; padding: 10px; background: #fbfcfb; display: flex; flex-direction: column; gap: 8px; }
+.jr-fin-cab b { display: block; font-size: .88rem; color: var(--verde); } .jr-fin-cab span { font-size: .74rem; color: var(--suave); }
+.jr-fin-tit small { font-size: .7rem; color: var(--suave); font-weight: 500; }
