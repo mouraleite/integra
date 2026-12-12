@@ -480,11 +480,12 @@
     const m = R.previa.mensal, vs = R.previa.visoes || [];
     const sel = vs.length > 1 ? `<label class="pc-rel-vis"><span>Divisão</span><select id="pc-rel-visao">${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === m.visao.id ? "selected" : ""}>${esc(v.nome)} · ${pctTxt(v.pct)}</option>`).join("")}</select></label>` : "";
     const meses = m.meses.slice(0, 12), resto = m.meses.slice(12).reduce((t, x) => t + x.valor, 0);
+    const temN = m.meses.some((x) => x.titulos != null);
     return `${sel}
       <div class="pc-rel-kpis"><div><small>Vencido</small><b class="ruim">${curto(m.vencido)}</b></div><div><small>A vencer</small><b>${curto(m.total)}</b></div><div><small>Próximos 12 meses</small><b>${curto(meses.reduce((t, x) => t + x.valor, 0))}</b></div></div>
-      <table class="pc-rel-tab"><thead><tr><th>Mês</th><th>${esc(m.visao.nome)}</th></tr></thead><tbody>
-        ${meses.map((x) => `<tr><td>${mesRot(x.mes)}</td><td>${brl(x.valor)}</td></tr>`).join("")}
-        ${resto ? `<tr class="pc-rel-resto"><td>Depois (${m.meses.length - 12} meses)</td><td>${brl(resto)}</td></tr>` : ""}
+      <table class="pc-rel-tab"><thead><tr><th>Mês</th>${temN ? "<th>Títulos</th>" : ""}<th>${esc(m.visao.nome)}</th></tr></thead><tbody>
+        ${meses.map((x) => `<tr><td>${mesRot(x.mes)}</td>${temN ? `<td>${x.titulos == null ? "—" : int(x.titulos)}</td>` : ""}<td>${brl(x.valor)}</td></tr>`).join("")}
+        ${resto ? `<tr class="pc-rel-resto"><td>Depois (${m.meses.length - 12} meses)</td>${temN ? "<td></td>" : ""}<td>${brl(resto)}</td></tr>` : ""}
       </tbody></table>
       ${m.completo === false && m.faltam && m.faltam.length ? `<p class="pc-nota">Fluxo completo de ${esc(m.faltam.join(", "))} ainda não carregado; aparece após a próxima atualização.</p>` : ""}`;
   }

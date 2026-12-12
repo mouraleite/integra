@@ -257,7 +257,7 @@ async function montarResumo(parceria, hoje, filtro) {
     if (r.error) throw r.error;
     const set = new Set(emps.map(String));
     ((r.data && r.data.dados && r.data.dados.ccs) || []).forEach((c) => {
-      if (c && set.has(String(c.ccId)) && c.carteiraMes) carteira[String(c.ccId)] = { meses: c.carteiraMes, em: c.carteiraEm || null };
+      if (c && set.has(String(c.ccId)) && c.carteiraMes) carteira[String(c.ccId)] = { meses: c.carteiraMes, titulos: c.carteiraTit || null, em: c.carteiraEm || null };
     });
   } catch (e) { console.warn("[parceiro] carteira: " + (e && e.message)); }
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");

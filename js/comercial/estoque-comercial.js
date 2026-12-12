@@ -4200,6 +4200,7 @@ const EstoqueComercialApp = {
     let quitadosNovos = 0;
     // 13/12/2026: carteira a vencer do empreendimento mês a mês, com todas as parcelas reais (portal do parceiro).
     const carteiraMes = {};
+    const carteiraTit = {}; // títulos com parcela a vencer em cada mês
     const carteiraVistos = new Set();
     const revogados = bills.filter((b) => b.revoked);
     // Título cujas unidades no Sienge existem no Integra pertence a elas: o número do título gravado em outra
@@ -4295,7 +4296,7 @@ const EstoqueComercialApp = {
       };
       if (aberto > 0.009) {
         if (fin0 === "Quitado") reabertos += 1;
-        mine.forEach((b) => { if (carteiraVistos.has(b.id)) return; carteiraVistos.add(b.id); Object.keys(b.porMes || {}).forEach((m) => { carteiraMes[m] = (carteiraMes[m] || 0) + b.porMes[m]; }); });
+        mine.forEach((b) => { if (carteiraVistos.has(b.id)) return; carteiraVistos.add(b.id); Object.keys(b.porMes || {}).forEach((m) => { carteiraMes[m] = (carteiraMes[m] || 0) + b.porMes[m]; if (b.porMes[m] > 0.009) carteiraTit[m] = (carteiraTit[m] || 0) + 1; }); });
         return {
           ...base,
           relFin: vencido > 0.009 ? "inadimplente" : "adimplente",
@@ -4396,7 +4397,8 @@ const EstoqueComercialApp = {
       quitadosNovos,
       rateio: extrato.somados,
       rateioFalhas: extrato.falhas,
-      carteiraMes: Object.keys(carteiraMes).sort().reduce((o, m) => { o[m] = Math.round(carteiraMes[m] * 100) / 100; return o; }, {})
+      carteiraMes: Object.keys(carteiraMes).sort().reduce((o, m) => { o[m] = Math.round(carteiraMes[m] * 100) / 100; return o; }, {}),
+      carteiraTit
     };
     if (!this.state.conferencias) this.state.conferencias = {};
     this.state.conferencias[String(ccId)] = this.state.conferencia;
@@ -4476,6 +4478,7 @@ const EstoqueComercialApp = {
       titulosInexistentes: c.titulosInexistentes || [],
       rateioFalhas: c.rateioFalhas || [],
       carteiraMes: c.carteiraMes || null,
+      carteiraTit: c.carteiraTit || null,
       carteiraEm: c.at || null
     };
   },
