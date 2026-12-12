@@ -140,6 +140,7 @@
       if (sit === "acessorio") { /* título acessório: não é lote, só a pontualidade conta */ }
       else if (sit === "quitado") {
         n.quitado++; if (c.aVista) n.aVista++;
+        if (c.fim && c.fim.modo) { n.fins = n.fins || {}; n.fins[c.fim.modo] = (n.fins[c.fim.modo] || 0) + 1; }
         const vc = (Number(c.valorContrato) || 0) * (usaIpca ? fatorIpca(c.emissao || c.quitadoEm) : 1);
         const fL = vc > 0 && p.valorLoteReferencia > 0 ? Math.max(1, Math.min(p.fatorLoteMax, Math.sqrt(vc / p.valorLoteReferencia))) : 1;
         if (fL > 1.005) { n.loteAlto = (n.loteAlto || 0) + 1; n.fatorLoteMaior = Math.max(n.fatorLoteMaior || 1, fL); }
@@ -163,12 +164,17 @@
         const meses = pagoEm ? (hoje - new Date(pagoEm + "T12:00:00")) / (86400000 * 30.44) : 0;
         const idade = !pagoEm || meses <= 12 ? p.pesoAtrasoRecente : meses <= 36 ? p.pesoAtraso3anos : p.pesoAtrasoAntigo;
         if (pagoEm && meses > 12) n.atrasoAntigo = (n.atrasoAntigo || 0) + 1;
+        const naQ = typeof x === "object" && x && x.naQuitacao;
         if (d > 30) {
           n.atrasoGrave++;
-          if (!pagoEm || meses <= (Number(p.mesesAtrasoCautela) || 12)) n.atrasoGraveRecente++;
+          if (!pagoEm || meses <= (Number(p.mesesAtrasoCautela) || 12)) {
+            n.atrasoGraveRecente++;
+            if (naQ) n.atrasoGraveRecenteQuitado = (n.atrasoGraveRecenteQuitado || 0) + 1;
+            else if (sit !== "quitado") n.atrasoGraveRecenteAberto = (n.atrasoGraveRecenteAberto || 0) + 1;
+          }
           if (pagoEm && pagoEm > n.ultimoAtrasoGrave) { n.ultimoAtrasoGrave = pagoEm; n.ultimoAtrasoGraveDias = d; }
         }
-        n[k]++; soma(k, (p[k] / f) * (Number(idade) >= 0 ? Number(idade) : 1), valor);
+        n[k]++; soma(k, (p[k] / f) * (Number(idade) >= 0 ? Number(idade) : 1) * (naQ ? 0.5 : 1), valor);
       });
     });
     // Pontualidade: % do valor pago em dia × pontos; à vista conta 100%; poucas parcelas, proporcional.
@@ -403,9 +409,25 @@
         parcelas.forEach((x) => { if (x.dias > 0 && (!v1 || (diaSeguro(x.pagoEm) - diaSeguro(v1)) / 86400000 <= 30)) x.dias = 0; });
       }
       // 11/12/2026: valor do contrato (soma das parcelas do título, sem a baixa por distrato) para o bônus do lote quitado.
+      // 12/12/2026: como o contrato terminou (quitado): à vista, antecipação (recursos próprios; financiamento é marcado
+      // depois por marcarFinanciamento), última parcela no prazo ou carga inicial. Parcela atrasada paga na data da
+      // quitação fica marcada (naQuitacao): atraso regularizado ao quitar.
+      let fim = null;
+      if (situacao === "quitado") {
+        const qd = String((rb && rb.payOffDate) || parcelas.map((x) => x.pagoEm).sort().pop() || "").slice(0, 10);
+        const perto = (d) => d && qd && Math.abs((diaSeguro(d) - diaSeguro(qd)) / 86400000) <= 5;
+        const ant = parcelas.filter((x) => perto(x.pagoEm) && x.venc && (diaSeguro(x.venc) - diaSeguro(x.pagoEm)) / 86400000 > 30);
+        parcelas.forEach((x) => { if (x.dias > 30 && perto(x.pagoEm)) x.naQuitacao = true; });
+        if (aVista) fim = { modo: "avista", data: qd };
+        else if (ant.length >= 2) fim = { modo: "antecipacao", data: qd, nAntecipadas: ant.length, valorAntecipado: Math.round(ant.reduce((t, x) => t + (Number(x.valor) || 0), 0)) };
+        else if (!parcelas.length && qd && qd <= "2016-12-31") fim = { modo: "carga", data: qd };
+        else if (!parcelas.length) fim = { modo: "carga", data: qd };
+        else fim = { modo: "ultima", data: qd };
+      }
       const valorContrato = Math.round(todas.reduce((t, i) => t + (Number(i.originalValue || i.correctedValue || i.value) || 0), 0) * 100) / 100;
       return { titulo: String(cId || ""), situacao, parcelas, valorContrato, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, valorVencidoHoje, unidade: (rb && rb.unityName) || "",
         documento: String((rb && rb.documentId) || "").trim(), emissao: String((rb && (rb.issueDate || rb.emissionDate || rb.documentDate)) || "").slice(0, 10), nParcelas: todas.length, distratoData, distratoEmDia, distratoVencidas, aVista,
+        fim,
         quitadoEm: situacao === "quitado" ? String((rb && rb.payOffDate) || parcelas.map((x) => x.pagoEm).sort().pop() || "").slice(0, 10) : "",
         baixaDistrato, _rb: rb, _saldo: saldo(todas), _due: due.length, _vencidas: vencidasHoje, _receb: vReceb, _cancel: temCancel, _nGen: nGen };
     });
@@ -419,8 +441,10 @@
       const atraso = subs.some((o) => o._vencidas > 0);
       k.situacao = atraso ? "inadimplente" : quit.length === subs.length ? "quitado" : "adimplente";
       k.substituido = true;
+      if (k.situacao === "quitado") k.fim = { modo: "renegociacao", data: "" };
       k.distratoData = ""; k.distratoEmDia = null; k.distratoVencidas = 0;
       k.parcelas = subs.reduce((L, o) => L.concat(o.parcelas || []), []);
+      if (k.situacao === "quitado") k.fim = Object.assign({ modo: "renegociacao" }, { data: quit.map((o) => String((o._rb && o._rb.payOffDate) || "").slice(0, 10)).sort().pop() || "" });
       if (k.situacao === "quitado") k.quitadoEm = quit.map((o) => String((o._rb && o._rb.payOffDate) || (o.parcelas || []).map((x) => x.pagoEm).sort().pop() || "").slice(0, 10)).sort().pop() || "";
     });
     out.forEach((k) => { delete k._rb; delete k._saldo; delete k._due; delete k._vencidas; delete k._receb; delete k._cancel; delete k._nGen; });
@@ -536,13 +560,22 @@
     if (graves) {
       const pct = n.pagas ? graves / n.pagas * 100 : 100;
       const pctTxt = String(Math.round(pct * 10) / 10).replace(".", ",") + "%";
-      if (n.atrasoGraveRecente) cautela.push(n.atrasoGraveRecente + " parcela(s) paga(s) com mais de 30 dias de atraso nos últimos " + (Number(P.mesesAtrasoCautela) || 12) + " meses");
+      // 12/12/2026 (Z21): atraso recente isolado e já resolvido não derruba score Excelente. Pede cautela só se for mais
+      // de 1 parcela, se o contrato ainda está em aberto ou se o score está abaixo de 800.
+      const recTxt = n.atrasoGraveRecente + " parcela(s) paga(s) com mais de 30 dias de atraso nos últimos " + (Number(P.mesesAtrasoCautela) || 12) + " meses";
+      const isolado = n.atrasoGraveRecente === 1 && !n.atrasoGraveRecenteAberto && res && res.score >= 800;
+      if (n.atrasoGraveRecente && !isolado) cautela.push(recTxt);
+      else if (n.atrasoGraveRecente) obs.push("1 parcela paga com " + (n.ultimoAtrasoGraveDias || "mais de 30") + " dias de atraso" + (n.ultimoAtrasoGrave ? " em " + mesAno(n.ultimoAtrasoGrave) : "") + (n.atrasoGraveRecenteQuitado ? ", regularizada na quitação" : ", contrato já quitado"));
       else if (pct > (Number(P.pctAtrasoCautela) || 5)) cautela.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso (" + pctTxt + " das parcelas)");
       else obs.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso" + (n.ultimoAtrasoGrave ? ", a última em " + mesAno(n.ultimoAtrasoGrave) : "") + " (" + pctTxt + " das parcelas)");
     }
     // 12/12/2026: o selo segue o score: de 450 a 649 pede cautela.
     if (res && !semHistorico && res.score >= 450 && res.score < 650) cautela.push("score " + res.score + " (" + res.faixa + ")");
-    if (n.quitado) bons.push(n.quitado + " lote(s) quitado(s)");
+    if (n.quitado) {
+      const F = n.fins || {};
+      const partes = [F.financiamento ? F.financiamento + " com financiamento" : "", F.antecipacao ? F.antecipacao + " antecipando com recursos próprios" : "", F.ultima ? F.ultima + " pagando a última parcela" : "", F.avista ? F.avista + " à vista" : "", F.renegociacao ? F.renegociacao + " após renegociação" : ""].filter(Boolean);
+      bons.push(n.quitado + " lote(s) quitado(s)" + (partes.length ? " (" + partes.join(", ") + ")" : ""));
+    }
     if (n.aVista) bons.push(n.aVista + " lote(s) comprado(s) à vista");
     if (n.pagas) bons.push(String(Math.round((n.pctEmDia || 0) * 1000) / 10).replace(".", ",") + "% do valor pago em dia (" + ((n.emDia || 0) + (n.tolerancia || 0)) + " de " + n.pagas + " parcelas)");
     if (n.adimplente) bons.push(n.adimplente + " lote(s) em dia");
@@ -552,5 +585,43 @@
     return { nivel: "sim", titulo: "Pode vender", texto: "Bom pagador na Moura Leite. Venda liberada nas condições normais.", motivos: [], bons, obs, pendencias, principal: res ? "Score " + res.score + " · " + res.faixa : "" };
   }
 
-  return { PESOS, FAIXAS, calcular, composicaoHtml, regrasHtml, pesos, carregarPesos, carregarIpca, definirIpca, fatorIpca, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };
+  // 12/12/2026 (Z21): texto curto de como o contrato terminou.
+  function fimTexto(c) {
+    const f = c && c.fim; if (!f) return "";
+    const d = f.data ? String(f.data).slice(8, 10) + "/" + String(f.data).slice(5, 7) + "/" + String(f.data).slice(0, 4) : "";
+    const n = f.nAntecipadas ? "antecipou " + f.nAntecipadas + " parcela(s)" : "antecipou";
+    if (f.modo === "financiamento") return "🏦 " + n.charAt(0).toUpperCase() + n.slice(1) + " com financiamento" + (d ? " em " + d : "");
+    if (f.modo === "antecipacao") return "💰 " + n.charAt(0).toUpperCase() + n.slice(1) + " com recursos próprios" + (d ? " em " + d : "");
+    if (f.modo === "ultima") return "✅ Pagou a última parcela" + (d ? " em " + d : "");
+    if (f.modo === "avista") return "💵 À vista" + (d ? " (" + d + ")" : "");
+    if (f.modo === "renegociacao") return "🔁 Quitado após renegociação" + (d ? " em " + d : "");
+    if (f.modo === "carga") return "Quitado antes de 2017";
+    return "";
+  }
+  // Processos do módulo Financiamento (configuração crm_moura_financiamentos_proc), lidos no máximo a cada 10 min.
+  let finCache = null, finEm = 0;
+  async function marcarFinanciamento(contratos, customerId) {
+    try {
+      if (typeof window === "undefined" || !window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return contratos;
+      if (!finCache || Date.now() - finEm > 600000) {
+        const raw = await window.DadosNucleo.lerConfiguracao("crm_moura_financiamentos_proc");
+        let m = {}; try { m = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw || {}); } catch (e) { m = {}; }
+        const L = Array.isArray(m) ? m : Object.values(m || {});
+        finCache = L.filter((x) => x && typeof x === "object"); finEm = Date.now();
+      }
+      const cid = String(customerId || "");
+      const meus = finCache.filter((x) => String(x.customerId || "") === cid);
+      (contratos || []).forEach((c) => {
+        if (!c || c.situacao !== "quitado") return;
+        const pr = meus.find((x) => [x.titulo, x.contractId, x.receivableBillId].some((v) => v != null && String(v) === String(c.titulo)));
+        if (!pr) return;
+        const concluido = !!(pr.finishedAt || pr.status === "concluido" || pr.status === "finalizado");
+        if (!concluido && !(c.fim && c.fim.modo === "antecipacao")) return;
+        c.fim = Object.assign({}, c.fim || {}, { modo: "financiamento", data: (c.fim && c.fim.data) || String(pr.finishedAt || "").slice(0, 10) });
+      });
+    } catch (e) { /* sem financiamento, segue */ }
+    return contratos;
+  }
+
+  return { PESOS, FAIXAS, calcular, fimTexto, marcarFinanciamento, composicaoHtml, regrasHtml, pesos, carregarPesos, carregarIpca, definirIpca, fatorIpca, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };
 });

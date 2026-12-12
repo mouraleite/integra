@@ -18250,6 +18250,7 @@ function formatCpfCnpj(val) {
     const scoreContratos = window.ScoreCliente ? window.ScoreCliente.contratosDoSienge(debitBalance, receivableBills) : [];
     let scoreJuridico = { status: "", motivos: [] };
     if (window.ScoreCliente) { try { scoreJuridico = await window.ScoreCliente.juridicoDoCliente(customerId, { contratos: scoreContratos }); } catch (e) { console.warn("[score] jurídico", e); } }
+    if (window.ScoreCliente && window.ScoreCliente.marcarFinanciamento) { try { await window.ScoreCliente.marcarFinanciamento(scoreContratos, customerId); } catch (e) {} }
     const scoreRes = window.ScoreCliente ? window.ScoreCliente.calcular(scoreContratos, null, { juridico: scoreJuridico.status }) : { score: 500, faixa: "Regular", risco: "medium", composicao: [], gradiente: "" };
     // 11/12/2026: veredito de venda (o mesmo da Black list e do SDR) e composição do score em grupos.
     let scoreVer = { nivel: "", titulo: "", texto: "", motivos: [], bons: [], obs: [] };

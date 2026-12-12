@@ -174,6 +174,7 @@
         contratos.forEach((c) => { const r = rbs.find((x) => String(x.receivableBillId) === c.titulo); c.rb = r || null; });
         const jur = await ScoreCliente.juridicoDoCliente(id, { contratos });
         if (ScoreCliente.carregarIpca) await ScoreCliente.carregarIpca();
+        if (ScoreCliente.marcarFinanciamento) await ScoreCliente.marcarFinanciamento(contratos, id);
         const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
         const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
         if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
@@ -276,6 +277,7 @@
       const contratos = ScoreCliente.contratosDoSienge(deb, rbs);
       const jur = await ScoreCliente.juridicoDoCliente(id, { contratos });
       if (ScoreCliente.carregarIpca) await ScoreCliente.carregarIpca();
+      if (ScoreCliente.marcarFinanciamento) await ScoreCliente.marcarFinanciamento(contratos, id);
       const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
       const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
       const n = res.contagem;
@@ -410,7 +412,8 @@
         const pct = Number(e.contract_value) ? Math.min(100, Math.round((Number(e.received_amount) || 0) / Number(e.contract_value) * 100)) : null;
         const quitData = s.situacao === "quitado" ? (rb.payOffDate || e.quitacao_date) : "";
         const antiga = s.situacao === "quitado" && String(quitData || "").slice(0, 10) <= "2016-12-31";
-        const dataQD = s.situacao === "quitado" ? (antiga ? "até 2016 (carga inicial)" : dataBr(quitData))
+        const fimM = { financiamento: "financiamento", antecipacao: "antecipação (recursos próprios)", ultima: "última parcela", avista: "à vista", renegociacao: "após renegociação" }[(s.fim && s.fim.modo) || ""];
+        const dataQD = s.situacao === "quitado" ? (antiga ? "até 2016 (carga inicial)" : dataBr(quitData) + (fimM ? ` <span class="bl-meta">· ${fimM}${s.fim.nAntecipadas ? " (" + s.fim.nAntecipadas + " parc.)" : ""}</span>` : ""))
           : s.situacao === "distratado" ? (dataBr(s.distratoData || e.distrato_data) + (s.distratoEmDia === true ? " · estava em dia" : s.distratoEmDia === false ? ` · ${s.distratoVencidas} vencida(s) na data` : "")) : "";
         const venc = s.vencidasHoje && s.situacao !== "distratado" && s.situacao !== "quitado" ? `<span class="bl-neg">${s.vencidasHoje} parc. · ${s.maiorAtrasoHoje} dias</span>` : "—";
         const pagas = antiga && !s.parcelas.length ? `<span class="bl-meta">antes de 2017</span>` : (s.situacao === "distratado" ? "—" : s.parcelas.length);

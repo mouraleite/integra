@@ -51,6 +51,7 @@
       const contratos = SC.contratosDoSienge(deb, rbs);
       const jur = await SC.juridicoDoCliente(id, { contratos });
       if (SC.carregarIpca) await SC.carregarIpca();
+      if (SC.marcarFinanciamento) await SC.marcarFinanciamento(contratos, id);
       const res = SC.calcular(contratos, null, { juridico: jur.status });
       const naLista = bl.find((x) => String(x.customerId) === String(id)) || null;
       const ver = SC.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: naLista, contratos });
@@ -293,7 +294,8 @@
             k.aVista ? "à vista" : k.nParcelas > 1 ? "em " + k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : "",
             k.valorContrato ? brl(k.valorContrato) : ""].filter(Boolean).join(" · ");
           const nome = jaNoTopo ? "" : `<b>${esc(k.unidade || "Título " + k.titulo)}</b>`;
-          return `<div class="compra"><div class="cp-tx">${nome}<small>${info}</small></div>
+          const fimT = k.situacao === "quitado" && window.ScoreCliente && ScoreCliente.fimTexto ? ScoreCliente.fimTexto(k) : "";
+          return `<div class="compra"><div class="cp-tx">${nome}<small>${info}</small>${fimT ? `<small class="cp-fim">${esc(fimT)}</small>` : ""}</div>
             <div class="cp-bar">${barra(k)}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
         }).join("");
         return `<article class="cli" style="border-color:${COR[a.nivel]}">
@@ -351,7 +353,7 @@
         h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}
         .pq ul{list-style:none;margin:0;padding:0}.pq li{display:flex;gap:7px;font-size:13px;padding:3px 0;line-height:1.3}.pq li span{flex:none}
         .compra{display:grid;grid-template-columns:110px 1fr auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}.compra:last-child{border-bottom:0}
-        .cp-tx b{display:block;font-size:12.5px}.cp-tx small{font-size:10.5px;color:#64748b}
+        .cp-tx b{display:block;font-size:12.5px}.cp-tx small{font-size:10.5px;color:#64748b}.cp-tx small.cp-fim{display:block;margin-top:2px;color:#105436;font-weight:600}
         .bar{display:flex;height:11px;border-radius:9px;overflow:hidden;background:#e2e8f0}.bar i{display:block;height:100%}.bar.vazia{opacity:.5}
         .bar-leg{display:block;font-size:10px;color:#64748b;margin-top:2px}
         .sit{font-size:10px;font-weight:800;border:1.5px solid;border-radius:999px;padding:1px 8px;white-space:nowrap}
