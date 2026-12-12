@@ -15398,3 +15398,16 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .sim-fundo.sim-lateral .sim-bast { flex: 0 0 30%; }
 .sim-fundo.sim-lateral .sim-aviso { font-size: .74rem; }
 body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral) #main-content { margin-right: min(560px, 46vw); }
+/* 12/12/2026: Posição de estoque no padrão das tabelas do centro de custo (cabeçalho verde fixo, compacto, zebra). */
+.est-stock-table-wrap.crm-scroll-table, .est-stock-table-wrap { border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: none; }
+.est-stock-table { font-size: 0.74rem; border-collapse: collapse; }
+.est-stock-table thead th { background: #1b8253; color: #fff; box-shadow: none; padding: 7px 8px; font-size: 0.72rem; letter-spacing: 0; text-transform: none; line-height: 1.2; }
+.est-stock-table thead th svg, .est-stock-table thead th i { color: #fff; stroke: #fff; }
+.est-stock-table tbody td { padding: 4px 8px; font-size: 0.74rem; color: #1c2e24; border-bottom: 1px solid #e8eee9; }
+.est-stock-table .est-num { font-weight: 600; color: #1c2e24; }
+.est-stock-table tbody tr:nth-child(even) td { background: #f7faf8; }
+.est-stock-table tbody tr:hover td, .est-stock-table tbody tr.est-row-extrato:hover td { background: #e7f6ee; color: #0f3d27; }
+.est-stock-table .est-emp span { font-size: 0.7rem; }
+.est-stock-table .est-status-chip, .est-stock-table .est-fin-chip { padding: 1px 7px; font-size: 0.68rem; }
+.est-stock-table .est-btn-extrato { width: 24px; height: 24px; border-radius: 6px; }
+.est-stock-table .est-btn-extrato svg { width: 13px; height: 13px; }
