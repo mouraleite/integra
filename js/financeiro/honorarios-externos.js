@@ -163,7 +163,7 @@
       });
       if (!recs.length) return;
       const chave = titulo + "|" + String(Number(parcela));
-      const atual = mapa.get(chave) || { venc: String(r.dueDate || "").slice(0, 10), baixa: "", pago: 0, cliente: r.clientName || "", empresa: r.companyName || "", ids: new Set() };
+      const atual = mapa.get(chave) || { venc: String(r.dueDate || "").slice(0, 10), baixa: "", pago: 0, cliente: r.clientName || "", clienteId: String(r.clientId != null ? r.clientId : (r.customerId || "")), empresa: r.companyName || "", ids: new Set() };
       recs.forEach((x) => {
         const id = JSON.stringify([x.paymentDate, x.netAmount, x.grossAmount, x.operationTypeId]);
         if (atual.ids.has(id)) return;
@@ -248,7 +248,8 @@
       if (l.vencBoleto && refData && Math.abs(diasEntre(l.vencBoleto, refData)) > 60) {
         avisos.push("Vencimento do boleto " + l.vencBoleto.split("-").reverse().join("/") + " muito longe do pagamento (" + refData.split("-").reverse().join("/") + "): conferir a digitação.");
       }
-      return Object.assign({}, l, { parcelasSienge: parcelas, teto, pagoSienge, situacao, excesso: r2(excesso), avisos });
+      const comId = l.parcelas.map((p) => mapa.get(l.titulo + "|" + p)).find((x) => x && x.clienteId);
+      return Object.assign({}, l, { parcelasSienge: parcelas, teto, pagoSienge, situacao, excesso: r2(excesso), avisos, clienteId: (comId && comId.clienteId) || l.clienteId || "" });
     });
     const tot = { cobrado: 0, teto: 0, excesso: 0, desconto: 0, linhas: saida.length, porSituacao: {} };
     const porEmp = {};
@@ -431,11 +432,16 @@
       if (!s.carregando) return "";
       const seg = s.inicio ? Math.round((Date.now() - s.inicio) / 1000) : 0;
       const passos = [["Ler o arquivo", s.leitura ? s.leitura.linhas.length + " boletos" : ""], ["Buscar no Sienge as parcelas pagas", s.passo >= 2 ? (s.lidas || 0) + " recebimentos lidos" : ""], ["Conferir a regra e montar o relatório", ""]];
-      return `<div class="hex-proc" role="status" aria-live="polite">
-        <div class="hex-proc-hd"><span class="hex-spin"></span><div><b>Processando o relatório…</b><small>${esc(s.carregando)} · ${seg}s · pode levar até 1 minuto</small></div></div>
-        <div class="hex-proc-barra"><i></i></div>
-        <ol class="hex-proc-passos">${passos.map((p, i) => { const n = i + 1, st = s.passo > n ? "feito" : (s.passo === n ? "agora" : ""); return `<li class="${st}"><span>${st === "feito" ? "✓" : n}</span><div>${p[0]}${p[1] ? `<small>${esc(p[1])}</small>` : ""}</div></li>`; }).join("")}</ol>
-      </div>`;
+      // 12/12/2026: carregando padrão do Integra (círculo + barra verde), com o % real de cada etapa.
+      const lidas = s.lidas || 0;
+      const pct = s.passo >= 3 ? 95 : (s.passo === 2 ? Math.round(20 + 65 * (1 - Math.exp(-lidas / 800))) : 15);
+      return `<div class="ml-load hex-load" role="status" aria-live="polite">
+          <div class="loading-spinner"></div>
+          <span class="loading-status-text">Processando o relatório… ${esc(s.carregando)}</span>
+          <div class="ml-load-track"><div class="loading-progress-bar" style="width:${pct}%"></div></div>
+          <span class="loading-time-text">${pct}% · ${seg}s · pode levar até 1 minuto</span>
+        </div>
+        <ol class="hex-proc-passos">${passos.map((p, i) => { const n = i + 1, st = s.passo > n ? "feito" : (s.passo === n ? "agora" : ""); return `<li class="${st}"><span>${st === "feito" ? "✓" : n}</span><div>${p[0]}${p[1] ? `<small>${esc(p[1])}</small>` : ""}</div></li>`; }).join("")}</ol>`;
     },
     pintarProgresso() {
       const el = document.getElementById("hex-proc-box");
@@ -453,7 +459,7 @@
           id: this.idApuracao(), escritorio: "R Cordeiro", competencia: s.competencia, arquivo: s.arquivo, formato: s.leitura.formato,
           periodo: s.periodo, pctImposto: s.pctImposto, total: s.resultado.total, empreendimentos: s.resultado.empreendimentos,
           linhas: s.resultado.linhas.map((l) => ({
-            n: l.n, empreendimento: l.empreendimento, cliente: l.cliente, titulo: l.titulo, parcelasTexto: l.parcelasTexto, pagamento: l.pagamento,
+            n: l.n, empreendimento: l.empreendimento, cliente: l.cliente, clienteId: l.clienteId || "", titulo: l.titulo, parcelasTexto: l.parcelasTexto, pagamento: l.pagamento,
             boleto: l.boleto, cobrado: l.cobrado, teto: l.teto, excesso: l.excesso, situacao: l.situacao, avisos: l.avisos,
             parcelasSienge: l.parcelasSienge
           })),
@@ -618,7 +624,7 @@
             : `<span class="hex-d atencao" title="Parcela ${esc(p.parcela)} não achada">?</span>`).join("");
           const av = l.avisos || [];
           return `<tr>
-            <td><b>${esc(l.cliente)}</b><small class="hex-sub">${esc(l.empreendimento)}</small></td>
+            <td><button type="button" class="hex-cli" onclick="HonorariosExternosApp.abrirCliente(${i})" title="Abrir a ficha do cliente no título ${esc(l.titulo)} (extrato)">${esc(l.cliente)}</button><small class="hex-sub">${esc(l.empreendimento)}</small></td>
             <td>${esc(l.titulo)}<small class="hex-sub" title="${esc(l.parcelasTexto)}">${esc(String(l.parcelasTexto || "").split(" - ").filter((x) => !/\//.test(x)).join(", ") || l.parcelasTexto)} · pago ${dataBr(l.pagamento)}</small></td>
             <td>${dias || "—"}</td>
             <td class="is-right">${brl(l.cobrado)}<small class="hex-sub">teto ${brl(l.teto)}</small></td>
@@ -650,20 +656,27 @@
       }
       el.innerHTML = `
         <div class="card hex-topo">
-          <div class="hex-topo-l">
-            <h2>⚖️ Honorários externos · R Cordeiro</h2>
-            <div class="hex-regra"><span>📌 Só parcela paga com <b>31+ dias</b> de atraso</span><span>💯 Até <b>10%</b> do valor corrigido</span><span>🏷️ Desconto pode, cobrar a mais não</span></div>
-            ${s.arquivo ? `<div class="hex-arq">📎 <b>${esc(s.arquivo)}</b>${s.periodo ? " · pagamentos de " + dataBr(s.periodo.de) + " a " + dataBr(s.periodo.ate) : ""}${s.salvoEm ? " · guardada em " + new Date(s.salvoEm).toLocaleString("pt-BR") : ""}</div>` : ""}
-          </div>
-          <div class="hex-topo-r">
+          <div class="hex-t1">
+            <div class="hex-id">
+              <span class="hex-ico">⚖️</span>
+              <div>
+                <h2>Honorários externos</h2>
+                <div class="hex-subt">R Cordeiro${s.competencia ? ` · competência <b>${esc(s.competencia)}</b>` : ""}</div>
+                <div class="hex-regra-l">Regra: só parcela paga com <b>31+ dias</b> de atraso · até <b>10%</b> do valor corrigido · desconto pode, cobrar a mais não</div>
+              </div>
+            </div>
             ${hist.length ? `<select class="form-control hex-hist" onchange="if(this.value)HonorariosExternosApp.abrirApuracao(this.value)"><option value="">🗂️ Apurações anteriores</option>${hist.map((h) => `<option value="${esc(h.id)}">${esc(h.competencia || h.id)} · glosa R$ ${brl(h.total && h.total.excesso)}</option>`).join("")}</select>` : ""}
-            <label class="btn btn-primary" style="cursor:pointer;margin:0;"><i data-lucide="upload"></i> ${r ? "Novo arquivo" : "Subir arquivo da R Cordeiro"}
-              <input type="file" accept=".xlsx,.xls" style="display:none;" onchange="HonorariosExternosApp.lerArquivo(this.files[0]);this.value='';"></label>
-            ${r ? `<button type="button" class="btn btn-outline hex-ic-bt" title="Buscar de novo no Sienge" onclick="HonorariosExternosApp.buscarSienge()" ${s.leitura && s.leitura.linhas && s.leitura.linhas[0] && s.leitura.linhas[0].parcelas ? "" : "disabled"}><i data-lucide="refresh-cw"></i></button>
-              <button type="button" class="btn btn-outline hex-ic-bt" title="Baixar Excel" onclick="HonorariosExternosApp.exportar()"><i data-lucide="download"></i></button>
-              ${this.podeEditar() ? `<button type="button" class="btn btn-primary" onclick="HonorariosExternosApp.salvar()"><i data-lucide="save"></i> Guardar ${esc(s.competencia || "")}</button>` : ""}` : ""}
           </div>
-
+          <div class="hex-t2">
+            <div class="hex-arq">${s.arquivo ? `📎 <b>${esc(s.arquivo)}</b>${s.periodo ? ` · pagamentos de ${dataBr(s.periodo.de)} a ${dataBr(s.periodo.ate)}` : ""}${s.salvoEm ? `<small>guardada em ${new Date(s.salvoEm).toLocaleString("pt-BR")}</small>` : ""}` : `<span class="hex-arq-vazio">Nenhum arquivo carregado</span>`}</div>
+            <div class="hex-acoes">
+              <label class="btn ${r ? "btn-outline" : "btn-primary"} hex-bt"><i data-lucide="upload"></i> ${r ? "Novo arquivo" : "Subir arquivo da R Cordeiro"}
+                <input type="file" accept=".xlsx,.xls" style="display:none;" onchange="HonorariosExternosApp.lerArquivo(this.files[0]);this.value='';"></label>
+              ${r ? `<button type="button" class="btn btn-outline hex-bt" onclick="HonorariosExternosApp.buscarSienge()" ${s.leitura && s.leitura.linhas && s.leitura.linhas[0] && s.leitura.linhas[0].parcelas ? "" : "disabled title=\"Suba o arquivo de novo para buscar no Sienge\""}><i data-lucide="refresh-cw"></i> Buscar no Sienge de novo</button>
+              <button type="button" class="btn btn-outline hex-bt" onclick="HonorariosExternosApp.exportar()"><i data-lucide="download"></i> Excel</button>
+              ${this.podeEditar() ? `<button type="button" class="btn btn-primary hex-bt" onclick="HonorariosExternosApp.salvar()"><i data-lucide="save"></i> Guardar ${esc(s.competencia || "")}</button>` : ""}` : ""}
+            </div>
+          </div>
           ${s.erro ? `<div class="hex-erro">${esc(s.erro)}</div>` : ""}
         </div>
         ${s.carregando ? `<div class="card" id="hex-proc-box">${this.progressoHtml()}</div>` : ""}
@@ -671,6 +684,40 @@
         ${s.carregando ? "" : corpo}`;
       if (window.lucide && typeof lucide.createIcons === "function") lucide.createIcons();
     }
+  };
+
+  /* 12/12/2026: clicar no cliente abre a ficha dele já no título (extrato). O código do cliente vem do Sienge;
+     nas apurações guardadas antes, procura pelo título no estoque comercial. */
+  App.abrirCliente = async function (i) {
+    const l = this.linhasVisiveis()[i];
+    if (!l) return;
+    let cid = String(l.clienteId || "").replace(/\D/g, "");
+    if (!cid && l.titulo && window.sb) {
+      try {
+        const r = await window.sb.from("estoque_comercial").select("customer_id").eq("receivable_bill_id", l.titulo).not("customer_id", "is", null).limit(1);
+        cid = String((r.data && r.data[0] && r.data[0].customer_id) || "").replace(/\D/g, "");
+        if (cid) l.clienteId = cid;
+      } catch (e) { /* segue para o aviso */ }
+    }
+    if (!cid || typeof window.viewCustomerCard !== "function") {
+      alert("Não achei o cadastro deste cliente pelo título " + (l.titulo || "?") + ". Procure em Relacionamento › Buscar Cliente.");
+      return;
+    }
+    const det = document.getElementById("view-customer-details");
+    const voltar = document.getElementById("btn-back-to-list");
+    const txt = document.getElementById("text-back-to-list");
+    if (voltar) {
+      const antes = voltar.onclick;
+      const rotAntes = txt ? txt.innerText : "";
+      if (txt) txt.innerText = "Voltar aos honorários";
+      voltar.onclick = function () {
+        voltar.onclick = antes;
+        if (txt) txt.innerText = rotAntes;
+        if (det) det.style.display = "none";
+        if (typeof window.switchTab === "function") window.switchTab("honorarios-externos", "Honorários externos");
+      };
+    }
+    window.viewCustomerCard(cid, l.titulo, l.titulo);
   };
 
   window.HonorariosExternosApp = App;
