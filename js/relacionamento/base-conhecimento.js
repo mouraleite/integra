@@ -80,6 +80,15 @@
   #bc-root .bc-form input[type=text] { font: inherit; font-size: .9rem; font-weight: 600; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; }
   #bc-root .bc-tag.dir { background: #e0f2fe; color: #075985; font-size: .7rem; vertical-align: middle; }
   #bc-root .bc-texto.off { opacity: .55; }
+  #bc-root .bc-fx, #bc-root .bc-tst, #bc-root .bc-tst-cli { min-width: 0; box-sizing: border-box; }
+  #bc-root .bc-tst { border: 1px solid #bbf7d0; background: #f0fdf4; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; display: grid; gap: 7px; }
+  #bc-root .bc-tst h5 { margin: 0; color: #14532d; font-size: .9rem; }
+  #bc-root .bc-tst-busca { display: flex; gap: 6px; }
+  #bc-root .bc-tst-busca input { flex: 1; min-width: 0; font: inherit; font-size: .85rem; padding: 6px 9px; border: 1px solid #94a3b8; border-radius: 8px; }
+  #bc-root .bc-tst-cli { display: block; width: 100%; text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: .8rem; cursor: pointer; }
+  #bc-root .bc-tst-cli:hover { border-color: #1b8253; background: #f7fdf9; }
+  #bc-root .bc-tst-cli span { display: block; color: #64748b; font-size: .74rem; }
+  #bc-root .bc-tst-cli.ult { border-style: dashed; color: #105436; }
   #bc-root .bc-aviso { font-size: .8rem; color: #64748b; margin: 0 0 10px; }
   #bc-root .bc-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
   #bc-root .bc-filtro { border: 1px solid #cbd5e1; background: #fff; border-radius: 99px; padding: 5px 12px; font-size: .8rem; cursor: pointer; }
@@ -268,6 +277,15 @@
       if (t.length < 2) { S.erro = "Digite ao menos 2 letras ou o número do título."; return this.render(); }
       S.buscando = true; this.render();
       try {
+        S.lista = await this.buscarClientes(t);
+      } catch (e) { S.erro = "Não foi possível buscar: " + (e.message || e); }
+      S.buscando = false;
+      this.render();
+      if (S.lista && S.lista.length === 1) window.abrirSimuladorApp(S.lista[0].id, S.lista[0].name);
+    },
+    // Busca do cliente por nome, CPF/CNPJ, código ou título (usada no Simular e no teste do assunto).
+    async buscarClientes(t) {
+      {
         const base = window.BlackListApp && typeof window.BlackListApp.buscarNaBase === "function" ? await window.BlackListApp.buscarNaBase(t) : [];
         const lista = base.slice(0, 20);
         // Número: também pode ser o título (receivable bill) do cliente.
@@ -285,11 +303,64 @@
             else lista.unshift({ id: cid, name: c.name || "", cpf: c.cpf || "", cnpj: c.cnpj || "", titulo: t, unidade });
           }
         }
-        S.lista = lista;
-      } catch (e) { S.erro = "Não foi possível buscar: " + (e.message || e); }
-      S.buscando = false;
-      this.render();
-      if (S.lista && S.lista.length === 1) window.abrirSimuladorApp(S.lista[0].id, S.lista[0].name);
+        return lista;
+      }
+    },
+
+    // ---------- Testar o assunto em desenho no simulador (12/12/2026) ----------
+    // O rascunho vai para settings/ia_teste_<e-mail> (só de quem testa); o servidor usa esse rascunho só nas
+    // sessões de simulação da própria pessoa (api/_lib/cliente-ia.js), por até 6 horas. O cliente não vê nada.
+    simA: { termo: "", buscando: false, lista: null, erro: "" },
+    chaveTeste() { const u = (window.AppState && AppState.currentUser) || {}; const e = String(u.email || (window.firebase && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.email) || "").toLowerCase(); return e ? "ia_teste_" + e.replace(/[^a-z0-9]/g, "_") : ""; },
+    async salvarTeste() {
+      const k = this.chaveTeste(), a = this.assEd; if (!k || !a) return false;
+      const assunto = JSON.parse(JSON.stringify(Object.assign({}, a, { id: a.id || "rascunho", ativo: true })));
+      await DadosNucleo.gravarSetting(k, { assunto, por: usuario(), em: new Date().toISOString() });
+      this._testeEm = Date.now();
+      const st = document.getElementById("bc-tst-st"); if (st) st.textContent = "Rascunho enviado ao simulador às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + ".";
+      return true;
+    },
+    agendarTeste() {
+      if (!document.getElementById("sim-app") || !this.assEd) return;
+      clearTimeout(this._tTeste); this._tTeste = setTimeout(() => { this.salvarTeste().catch(() => {}); }, 1200);
+    },
+    async testarCom(id, nome) {
+      if (typeof window.abrirSimuladorApp !== "function") return toast("Simulador indisponível.", "error");
+      try { if (!(await this.salvarTeste())) return toast("Não foi possível identificar o seu usuário para o teste.", "error"); }
+      catch (e) { return toast("Não foi possível preparar o teste: " + (e.message || e), "error"); }
+      try { localStorage.setItem("bc-cli-teste", JSON.stringify({ id: String(id), nome: String(nome || "") })); } catch (e) {}
+      window.abrirSimuladorApp(id, nome, { lateral: true, assunto: this.assEd && this.assEd.titulo });
+      this.pintarTeste();
+    },
+    htmlTesteAssunto() {
+      const S = this.simA;
+      let ult = null; try { ult = JSON.parse(localStorage.getItem("bc-cli-teste") || "null"); } catch (e) {}
+      const lista = S.buscando ? `<div class="bc-meta">Buscando…</div>` : S.erro ? `<div class="bc-meta" style="color:#b91c1c">${esc(S.erro)}</div>`
+        : S.lista ? (S.lista.length ? S.lista.slice(0, 8).map((c) => `<button class="bc-tst-cli" data-bctstabrir="${esc(c.id)}" data-nome="${esc(c.name || "")}"><b>${esc(c.id)} - ${esc(c.name || "Cliente")}</b>${c.titulo ? `<span>título ${esc(c.titulo)}${c.unidade ? " · " + esc(c.unidade) : ""}</span>` : ""}</button>`).join("") : `<div class="bc-meta">Nenhum cliente encontrado.</div>`) : "";
+      return `<div class="bc-tst">
+        <h5>🧪 Testar este assunto</h5>
+        <div class="bc-meta">Escolha um cliente pelo nome, CPF/CNPJ ou título: o app dele abre com este assunto do jeito que está aqui, mesmo sem salvar. Cada mudança no fluxo vai para o teste; toque em Reiniciar conversa no simulador para ver.</div>
+        <div class="bc-tst-busca"><input id="bc-tst-termo" value="${esc(S.termo)}" placeholder="Nome, CPF/CNPJ ou título"><button class="bc-bt pri" data-bctstbuscar>Buscar</button></div>
+        ${ult && ult.id ? `<button class="bc-tst-cli ult" data-bctstabrir="${esc(ult.id)}" data-nome="${esc(ult.nome || "")}"><b>↻ Último cliente de teste: ${esc(ult.id)} - ${esc(ult.nome || "Cliente")}</b></button>` : ""}
+        ${lista}
+        <div class="bc-meta" id="bc-tst-st"></div>
+      </div>`;
+    },
+    async buscarTeste() {
+      const inp = document.getElementById("bc-tst-termo"), t = String((inp && inp.value) || "").trim(), S = this.simA;
+      S.termo = t; S.erro = ""; S.lista = null;
+      if (t.length < 2) { S.erro = "Digite ao menos 2 letras ou o número do título."; return this.pintarTeste(); }
+      S.buscando = true; this.pintarTeste();
+      try { S.lista = await this.buscarClientes(t); } catch (e) { S.erro = "Não foi possível buscar: " + (e.message || e); }
+      S.buscando = false; this.pintarTeste();
+    },
+    pintarTeste() {
+      const box = document.getElementById("bc-tst-box"); if (!box) return;
+      box.innerHTML = this.htmlTesteAssunto();
+      const inp = box.querySelector("#bc-tst-termo");
+      if (inp) { inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarTeste(); } }; }
+      box.querySelectorAll("[data-bctstbuscar]").forEach((b) => { b.onclick = () => this.buscarTeste(); });
+      box.querySelectorAll("[data-bctstabrir]").forEach((b) => { b.onclick = () => this.testarCom(b.getAttribute("data-bctstabrir"), b.getAttribute("data-nome")); });
     },
 
     htmlAvaliacoes() {
@@ -493,7 +564,7 @@
           <div class="bc-bts"><button class="bc-bt pri" data-bcasssalvar>Salvar assunto</button><button class="bc-bt" data-bcasscancelar>Cancelar</button>
             <label class="bc-meta" style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" data-bcassf="ativo"${a.ativo === false ? "" : " checked"}> Ativo (aparece no chat)</label></div>
         </div>
-        <div class="bc-fx"><h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
+        <div class="bc-fx"><div id="bc-tst-box">${this.htmlTesteAssunto()}</div><h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
       </div>`;
     },
     redesenharFluxo() { const d = document.getElementById("bc-fx-desenho"); if (d && this.assEd) { d.innerHTML = this.htmlFluxo(this.assEd.etapas); this.desenharSetas(); } },
@@ -515,7 +586,7 @@
       const a = this.assEd;
       r.querySelectorAll("[data-bcassf]").forEach((el) => {
         const k = el.getAttribute("data-bcassf");
-        el.oninput = el.onchange = () => { a[k] = el.type === "checkbox" ? el.checked : el.value; };
+        el.oninput = el.onchange = () => { a[k] = el.type === "checkbox" ? el.checked : el.value; this.agendarTeste(); };
       });
       const etapaDe = (el) => { const box = el.closest("[data-bcetapa]"); return box ? a.etapas.find((x) => x.id === box.getAttribute("data-bcetapa")) : null; };
       r.querySelectorAll("[data-bcetf]").forEach((el) => {
@@ -547,6 +618,8 @@
         const inp = box.querySelector('[data-bcetf="texto"]'); if (inp) setTimeout(() => inp.focus({ preventScroll: true }), 350);
       };
       requestAnimationFrame(() => this.desenharSetas());
+      this.pintarTeste(); this.agendarTeste();
+      r.querySelectorAll("[data-bcetf]").forEach((el) => { el.addEventListener("input", () => this.agendarTeste()); el.addEventListener("change", () => this.agendarTeste()); });
       if (!this._resizeFx) { this._resizeFx = true; window.addEventListener("resize", () => { if (this.assEd) this.desenharSetas(); }); }
       on("[data-bcassadd]", (b) => {
         if (a.etapas.length >= 30) return toast("Use no máximo 30 etapas: o fluxo precisa ser simples.", "warning");

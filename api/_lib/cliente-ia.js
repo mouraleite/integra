@@ -139,6 +139,23 @@ function criar(ctx) {
     return txt;
   }
 
+  /* 12/12/2026: teste do assunto em desenho. Na sessão de simulação da equipe (s.visto_por), se a pessoa mandou um
+     rascunho pela Base de conhecimento (settings/ia_teste_<e-mail>, até 6 h), ele entra no lugar do assunto salvo
+     (ou como assunto novo). O cliente de verdade nunca recebe o rascunho. */
+  async function orientacoesTeste(s) {
+    if (!s || !s.visto_por || !lerSettingJson) return null;
+    try {
+      const t = await lerSettingJson("settings/ia_teste_" + String(s.visto_por).toLowerCase().replace(/[^a-z0-9]/g, "_"));
+      const a = t && t.assunto;
+      if (!a || typeof a !== "object" || !(Date.now() - Date.parse(t.em || 0) < 6 * 3600 * 1000)) return null;
+      const [o, as] = await Promise.all([lerSettingJson("settings/ia_orientacoes"), lerSettingJson("settings/ia_assuntos")]);
+      const itens = (as && Array.isArray(as.itens) ? as.itens : []).filter((x) => x && x.id !== a.id && limpa(x.titulo, 60).toLowerCase() !== limpa(a.titulo, 60).toLowerCase());
+      const teste = Object.assign({}, a, { ativo: true, titulo: limpa(a.titulo, 60) || "Assunto em teste" });
+      const txt = [textoOrientacoes(o), textoAssuntos({ itens: [teste].concat(itens) })].filter(Boolean).join("\n\n");
+      return { txt, titulo: teste.titulo };
+    } catch (e) { console.warn("[cliente-ia] teste do assunto: " + e.message); return null; }
+  }
+
   function cliente() {
     const Anthropic = require("@anthropic-ai/sdk");
     const A = Anthropic.default || Anthropic;
@@ -331,7 +348,8 @@ function criar(ctx) {
     const messages = historico(corpo.historico).concat({ role: "user", content: texto });
     const cache = {}, acoes = [], uso = [];
     const api = cliente();
-    const ori = await orientacoes();
+    const teste = await orientacoesTeste(s);
+    const ori = teste ? teste.txt : await orientacoes();
     const fin = corpo.modo === "financiamento";
     const voz = corpo.voz === true;
     let resposta = "", recusou = false;

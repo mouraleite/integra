@@ -15390,3 +15390,11 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .cc-table.uo-cc thead th { white-space: nowrap; padding: 7px 10px; }
 .cc-table.uo-cc td { padding: 5px 10px; }
 .cc-scroll.uo-scroll { max-height: 62vh; border: 0; border-radius: 0; }
+/* 12/12/2026: simulador encaixado à direita (teste do assunto na Base de conhecimento): o editor continua livre. */
+.sim-fundo.sim-lateral { left: auto; width: min(560px, 46vw); background: transparent; padding: 8px; pointer-events: none; }
+.sim-fundo.sim-lateral .sim-janela { pointer-events: auto; border: 1px solid #cbd5e1; }
+.sim-fundo.sim-lateral .sim-corpo { flex-direction: column; gap: 10px; padding: 10px; }
+.sim-fundo.sim-lateral .sim-cel { flex: 1 1 auto; min-height: 0; }
+.sim-fundo.sim-lateral .sim-bast { flex: 0 0 30%; }
+.sim-fundo.sim-lateral .sim-aviso { font-size: .74rem; }
+body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral) #main-content { margin-right: min(560px, 46vw); }

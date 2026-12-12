@@ -112,17 +112,19 @@
     ligarCelular(m);
   };
 
-  window.abrirSimuladorApp = function (customerId, nome) {
+  window.abrirSimuladorApp = function (customerId, nome, opts) {
+    opts = opts || {};
     if (typeof window.isCrmSuperAdmin === "function" && !window.isCrmSuperAdmin()) { alert("Simulador disponível só para administrador."); return; }
     if (!customerId) { alert("Escolha um cliente primeiro."); return; }
     fechar();
     atual = { customerId: String(customerId), nome: String(nome || "") };
     const m = document.createElement("div");
-    m.id = "sim-app"; m.className = "sim-fundo";
+    // 12/12/2026: lateral = encaixado à direita, sem cobrir a tela (teste do assunto em desenho na Base de conhecimento).
+    m.id = "sim-app"; m.className = "sim-fundo" + (opts.lateral ? " sim-lateral" : "");
     m.innerHTML = `<div class="sim-janela" role="dialog" aria-label="Simulador do App">
       <div class="sim-cab"><div><b>📱 Simulador do App</b><small>${esc(atual.nome || "Cliente " + atual.customerId)} · <span id="sim-st"></span></small></div>
         <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" id="sim-reiniciar">Reiniciar conversa</button><button type="button" class="btn btn-outline btn-sm" id="sim-fechar">Fechar</button></div></div>
-      <div class="sim-aviso">🧪 Simulação: nada é enviado ao cliente. Boleto, pedidos e atendimento ficam só aqui. O chat usa a IA de verdade (com custo), sem gastar o limite diário do cliente.</div>
+      ${opts.lateral ? `<div class="sim-aviso">🧪 Testando o assunto <b>${esc(opts.assunto || "em desenho")}</b> do jeito que está no editor. Mudou o fluxo? Toque em Reiniciar conversa.</div>` : ""}<div class="sim-aviso">🧪 Simulação: nada é enviado ao cliente. Boleto, pedidos e atendimento ficam só aqui. O chat usa a IA de verdade (com custo), sem gastar o limite diário do cliente.</div>
       <div class="sim-corpo">
         <div class="sim-cel" id="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura" id="sim-moldura"><div class="sim-cel-notch"></div><iframe id="sim-frame" title="App do cliente" allow="microphone; autoplay"></iframe></div></div>
         <div class="sim-bast"><div class="sim-bast-tit">Bastidores do assistente</div>
