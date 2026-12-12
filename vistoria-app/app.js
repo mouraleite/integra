@@ -145,8 +145,9 @@
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
       ${dicaInstalar()}
     </div>`;
-    document.getElementById("entrar").onclick = entrar;
-    document.getElementById("entrar-parceiro").onclick = entrar;
+    // 12/12/2026: guarda a escolha "parceiro" na aba; com e-mail da Moura Leite, o ADM entra simulando a visão do parceiro.
+    document.getElementById("entrar-parceiro").onclick = () => { try { sessionStorage.setItem("integra-entrada", "parceiro"); } catch (e) {} entrar(); };
+    document.getElementById("entrar").onclick = () => { try { sessionStorage.removeItem("integra-entrada"); } catch (e) {} entrar(); };
     ligarInstalar();
   }
 
@@ -900,17 +901,27 @@
 
   /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
   /** Modo parceiro (e-mail de fora da empresa): só o portal da parceria, sem menu, sem Sienge e sem banco. */
-  function pintarParceiro() {
+  function pintarParceiro(simular) {
     estado.tela = "parceiros";
     raiz.innerHTML = `<header>
         <img src="/vistoria-app/icone-192.png?v=2" alt="">
-        <div class="tit"><b>Portal do parceiro</b><span>${esc(estado.usuario.email)}</span></div>
-        <button type="button" id="sair">Sair</button>
+        <div class="tit"><b>Portal do parceiro${simular ? " · simulação" : ""}</b><span>${esc(estado.usuario.email)}</span></div>
+        <button type="button" id="sair">${simular ? "Voltar" : "Sair"}</button>
       </header>
       <main><div id="pc-root"></div></main>`;
-    document.getElementById("sair").onclick = sair;
-    if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true });
+    document.getElementById("sair").onclick = simular ? sairSimulacaoParceiro : sair;
+    if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true, simular: !!simular, aoSairSimulacao: sairSimulacaoParceiro });
   }
+  /** 12/12/2026: ADM vendo como parceiro (entrada "Sou parceiro terrenista" ou "Ver como parceiro" em Parceiros). */
+  function entradaParceiro() { try { return sessionStorage.getItem("integra-entrada") === "parceiro"; } catch (e) { return false; } }
+  function sairSimulacaoParceiro() {
+    try { sessionStorage.removeItem("integra-entrada"); } catch (e) {}
+    window.location.href = window.location.pathname;
+  }
+  window.IntegraCelularSimularParceiro = () => {
+    try { sessionStorage.setItem("integra-entrada", "parceiro"); } catch (e) {}
+    window.location.href = window.location.pathname;
+  };
 
   function pintar() {
     if (estado.parceiro) { pintarParceiro(); return; }
@@ -1075,6 +1086,12 @@
       estado.parceiro = true;
       estado.usuario = { email, nome: estado.conta.name || email };
       pintarParceiro();
+      return;
+    }
+    if (entradaParceiro()) {
+      estado.parceiro = true;
+      estado.usuario = { email, nome: estado.conta.name || email };
+      pintarParceiro(true);
       return;
     }
     try {

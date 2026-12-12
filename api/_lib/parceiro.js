@@ -174,6 +174,19 @@ async function lerVendasDistratos(emps, hoje) {
   return { vendas, distratos, aviso };
 }
 
+/** Obras dos centros da parceria: acompanhamento (datas) + último RAO (avanço físico). Sem custos. */
+async function lerObras(ids, hoje) {
+  if (!ids.length) return [];
+  const sb = supabaseAdmin();
+  const [a, r] = await Promise.all([
+    sb.from("engenharia_acompanhamento").select("id, nome, infra, lazer, cliente, lo").in("id", ids),
+    sb.from("engenharia_rao").select("obra_cc, obra_nome, ref_mes, dados").in("obra_cc", ids).order("ref_mes", { ascending: false })
+  ]);
+  if (a.error) throw new Error(a.error.message);
+  if (r.error) throw new Error(r.error.message);
+  return core.resumoObras(a.data || [], r.data || [], hoje);
+}
+
 async function montarResumo(parceria, hoje) {
   const centros = core.centrosDaParceria(parceria);
   const lotes = await lerLotes(centros.map((c) => c.id));
@@ -184,6 +197,8 @@ async function montarResumo(parceria, hoje) {
   lotes.forEach((l) => { nomes[String(l.enterprise_id)] = String(l.enterprise_name || l.enterprise_id).trim(); });
   const vd = core.vendasDistratos(vendas.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })),
     distratos.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })), hoje);
+  let obras = [];
+  try { obras = await lerObras(centros.map((c) => c.id), hoje); } catch (e) { console.warn("[parceiro] obras: " + (e && e.message)); }
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
   return {
     parceria: { id: parceria.id, nome: core.nomeParceria(parceria), empresa: parceria.company_name || "" },
@@ -193,6 +208,7 @@ async function montarResumo(parceria, hoje) {
     estoque: core.resumoEstoque(lotes),
     recebiveis: core.recebiveis(lotes, hoje),
     inadimplencia: core.inadimplencia(lotes, hoje),
+    obras,
     posicaoEm: posicao.slice(0, 10),
     geradoEm: new Date().toISOString()
   };

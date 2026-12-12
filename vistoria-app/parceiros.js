@@ -63,7 +63,7 @@
       est.dados[id] = { erro: e.message, d: (est.dados[id] || {}).d };
     }
     pintar();
-    if (est.eu && est.eu.admin) carregarAcessos();
+    if (est.eu && est.eu.admin && !est.opts.simular) carregarAcessos();
   }
 
   async function carregarAcessos() {
@@ -159,33 +159,50 @@
 
   function htmlRecebiveis(r) {
     return `<section class="card pc-card">
-      <h3>Fluxo de recebíveis</h3>
+      <h3>Fluxo de recebíveis</h3>${SELO_BRUTO}
       <div class="pc-kpis">
-        <div><small>A receber até o fim</small><b>${curto(r.aVencer)}</b><span>${int(r.contratos)} contratos</span></div>
-        <div><small>Última parcela</small><b>${r.ultima ? MESES[Number(r.ultima.slice(5, 7)) - 1] + "/" + r.ultima.slice(0, 4) : "—"}</b><span>${int((r.meses || []).length)} meses</span></div>
+        <div><small>Carteira bruta a receber</small><b>${curto(r.aVencer)}</b><span>${int(r.contratos)} contratos</span></div>
+        <div><small>Última parcela</small><b>${ultimaTxt(r)}</b><span>${int((r.meses || []).length)} meses</span></div>
         <div class="ruim"><small>Vencido em aberto</small><b>${curto(r.vencido)}</b><span>fora do fluxo</span></div>
       </div>
       <div class="pc-graf"><canvas id="pc-g-receb"></canvas></div>
-      <p class="pc-nota">Valor nominal das parcelas em aberto (sem correção), por mês de vencimento. Não conta quitados nem distratados.</p>
+      <p class="pc-nota">Valor bruto: soma das parcelas em aberto pelo valor de face, sem correção, juros ou descontos. Não desconta inadimplência, antecipações nem distratos futuros. Não conta quitados nem distratados.</p>
     </section>`;
   }
 
+  // 12/12/2026: indicadores de cobrança em blocos: principais, tempo de atraso (cor que escurece), concentração e empreendimentos.
+  const COR_ATRASO = ["#f59e0b", "#ea580c", "#dc2626", "#7f1d1d", "#450a0a"];
   function htmlInad(i) {
-    const max = Math.max(1, ...(i.faixas || []).map((f) => f.valor));
+    const fx = i.faixas || [];
+    const totV = fx.reduce((a, f) => a + (Number(f.valor) || 0), 0) || Number(i.valor) || 0;
+    const max = Math.max(1, ...fx.map((f) => f.valor));
+    const acima90 = fx.filter((f) => f.id === "91a180" || f.id === "mais180").reduce((a, f) => a + (Number(f.valor) || 0), 0);
+    const maior = fx.slice().sort((a, b) => b.valor - a.valor)[0];
+    const pctTot = (v) => pc(v, totV);
     return `<section class="card pc-card">
       <h3>Inadimplência</h3>
-      <div class="pc-kpis">
-        <div class="ruim"><small>Valor vencido</small><b>${curto(i.valor)}</b><span>${pc(i.valor, i.carteira)} da carteira</span></div>
-        <div class="ruim"><small>Contratos em atraso</small><b>${int(i.lotes)}</b><span>${String(i.pctLotes).replace(".", ",")}% de ${int(i.ativos)}</span></div>
+      <div class="pc-grupo-t">Indicadores principais</div>
+      <div class="pc-ind">
+        <div class="ruim"><small>Valor vencido</small><b>${curto(i.valor)}</b><span>${pc(i.valor, i.carteira)} da carteira bruta</span></div>
+        <div class="ruim"><small>Contratos em atraso</small><b>${int(i.lotes)}</b><span>${pctTxt(i.pctLotes)} de ${int(i.ativos)} ativos</span></div>
+        <div><small>Vencido médio por contrato</small><b>${brl(i.ticketAtraso)}</b><span>entre os em atraso</span></div>
+        <div><small>Contratos em dia</small><b>${int(Math.max(0, (i.ativos || 0) - (i.lotes || 0)))}</b><span>${pc(Math.max(0, (i.ativos || 0) - (i.lotes || 0)), i.ativos)} dos ativos</span></div>
       </div>
-      <div class="pc-faixas">${(i.faixas || []).map((f) => `<div class="pc-faixa"><span>${esc(f.nome)}</span><span class="pc-fbar"><i style="width:${(f.valor / max * 100).toFixed(1)}%"></i></span><b>${curto(f.valor)}</b><small>${int(f.lotes)}</small></div>`).join("")}</div>
-      ${(i.empreendimentos || []).length > 1 ? `<table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Contratos</th><th>Vencido</th></tr></thead><tbody>${i.empreendimentos.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.lotes)}</td><td>${curto(e.valor)}</td></tr>`).join("")}</tbody></table>` : ""}
-      <p class="pc-nota">Atraso = dias desde a parcela vencida mais antiga de cada contrato.</p>
+      <div class="pc-grupo-t">Por tempo de atraso</div>
+      <div class="pc-aging">${fx.map((f, k) => `<div class="pc-ag">
+          <div class="pc-ag-top"><span><i style="background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}"></i>${esc(f.nome)}</span><b>${curto(f.valor)}</b></div>
+          <span class="pc-fbar"><i style="width:${(f.valor / max * 100).toFixed(1)}%;background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}"></i></span>
+          <small>${int(f.lotes)} ${f.lotes === 1 ? "contrato" : "contratos"} · ${pctTot(f.valor)} do vencido</small>
+        </div>`).join("")}</div>
+      ${maior && maior.valor > 0 ? `<div class="pc-conc"><b>${pctTot(maior.valor)}</b><span>do vencido está na faixa <b>${esc(maior.nome)}</b>${acima90 > 0 ? ` · ${pctTot(acima90)} há mais de 90 dias` : " · nada acima de 90 dias"}</span></div>` : ""}
+      ${(i.empreendimentos || []).length > 1 ? `<div class="pc-grupo-t">Por empreendimento</div><table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Contratos</th><th>Vencido</th><th>%</th></tr></thead><tbody>${i.empreendimentos.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.lotes)}</td><td>${curto(e.valor)}</td><td>${pctTot(e.valor)}</td></tr>`).join("")}</tbody></table>` : ""}
+      <p class="pc-nota">Atraso = dias desde a parcela vencida mais antiga de cada contrato. Só totais, sem dados de clientes.</p>
     </section>`;
   }
 
   /* 11/12/2026: o portal em tópicos, agrupados (Comercial, Financeiro, Administração). A entrada mostra cada tópico
      com o resumo numa linha; ao tocar, abre a página do tópico, com "‹ Tópicos" para voltar (o Voltar do celular também). */
+  const SELO_BRUTO = `<span class="pc-selo">Valor bruto da carteira</span>`;
   const pctTxt = (n) => String(n == null ? 0 : n).replace(".", ",") + "%";
   const ultimaTxt = (r) => (r.ultima ? MESES[Number(r.ultima.slice(5, 7)) - 1] + "/" + r.ultima.slice(0, 4) : "—");
   function topicos(d) {
@@ -204,10 +221,10 @@
         resumo: `<b>${int(e.D)}</b> disponíveis de ${int(e.total)} · <b>${pc(e.V, e.total)}</b> vendido`,
         html: () => htmlEstoque(d.estoque) },
       { grupo: "Financeiro", id: "receb", ic: "📅", tit: tem12 ? "Recebimento nos próximos 12 meses" : "Fluxo de recebíveis",
-        resumo: tem12 ? `<b>${curto(r.total12)}</b> em 12 meses · média ${curto(r.mediaMes12)}/mês` : `<b>${curto(r.aVencer)}</b> a receber até ${ultimaTxt(r)}`,
+        resumo: tem12 ? `<b>${curto(r.total12)}</b> brutos em 12 meses · média ${curto(r.mediaMes12)}/mês` : `<b>${curto(r.aVencer)}</b> de carteira bruta até ${ultimaTxt(r)}`,
         html: () => (tem12 ? htmlReceb12(r) : htmlRecebiveis(r)) },
       { grupo: "Financeiro", id: "anos", ic: "🗓️", tit: "Recebíveis ao longo dos anos", se: tem12,
-        resumo: `<b>${curto(r.aVencer)}</b> até ${ultimaTxt(r)} · <b class="ruim">${curto(r.vencido)}</b> vencido`,
+        resumo: `<b>${curto(r.aVencer)}</b> de carteira bruta até ${ultimaTxt(r)} · <b class="ruim">${curto(r.vencido)}</b> vencido`,
         html: () => htmlRecebAnos(r) },
       { grupo: "Financeiro", id: "carteira", ic: "📋", tit: "Situação dos contratos",
         resumo: `<b>${int(st.emDia)}</b> em dia · <b class="ruim">${int(st.inadimplentes)}</b> inadimplentes · <b>${int(st.quitados)}</b> quitados`,
@@ -215,7 +232,11 @@
       { grupo: "Financeiro", id: "inad", ic: "⚠️", tit: "Inadimplência",
         resumo: `<b class="ruim">${curto(i.valor)}</b> vencido · ${pctTxt(i.pctLotes)} dos contratos`,
         html: () => htmlInad(i) },
-      { grupo: "Administração", id: "acessos", ic: "🔐", tit: "Acessos dos parceiros", se: !!(est.eu && est.eu.admin),
+      { grupo: "Obra", id: "obras", ic: "🏗️", tit: "Andamento da obra", se: !!(d.obras && d.obras.length),
+        resumo: (d.obras || []).filter((o) => o.fisReal != null).map((o) => `${esc(o.nome.split(" - ").pop())} <b>${String(o.fisReal).replace(".", ",")}%</b>`).join(" · ")
+          + ((d.obras || []).find((o) => o.entrega) ? ` · entrega ${mesAno((d.obras || []).find((o) => o.entrega).entrega)}` : ""),
+        html: () => htmlObras(d.obras) },
+      { grupo: "Administração", id: "acessos", ic: "🔐", tit: "Acessos dos parceiros", se: !!(est.eu && est.eu.admin) && !est.opts.simular,
         resumo: "Liberar e desligar os e-mails que veem esta parceria",
         html: () => htmlAcessos() }
     ];
@@ -274,42 +295,72 @@
   function htmlReceb12(r) {
     const tot = r.aVencer || 0;
     return `<section class="card pc-card">
-      <h3>Próximos 12 meses</h3>
+      <h3>Próximos 12 meses</h3>${SELO_BRUTO}
       <div class="pc-kpis">
-        <div><small>Total em 12 meses</small><b>${curto(r.total12)}</b><span>${pc(r.total12, tot)} do que falta receber</span></div>
-        <div><small>Média por mês</small><b>${curto(r.mediaMes12)}</b><span>${int(r.contratos)} contratos pagando</span></div>
+        <div><small>Bruto a receber em 12 meses</small><b>${curto(r.total12)}</b><span>${pc(r.total12, tot)} da carteira bruta</span></div>
+        <div><small>Média bruta por mês</small><b>${curto(r.mediaMes12)}</b><span>${int(r.contratos)} contratos pagando</span></div>
       </div>
       <div class="pc-graf"><canvas id="pc-g-12"></canvas></div>
+      <p class="pc-nota">Valor bruto: soma das parcelas em aberto pelo valor de face, sem correção, juros ou descontos. Não desconta inadimplência, antecipações nem distratos futuros. Não conta quitados nem distratados.</p>
     </section>`;
   }
   function htmlRecebAnos(r) {
     const tot = r.aVencer || 0;
     const maxA = Math.max(1, ...(r.anos || []).map((a) => a.valor));
     return `<section class="card pc-card">
-      <h3>Ao longo dos anos</h3>
+      <h3>Ao longo dos anos</h3>${SELO_BRUTO}
       <div class="pc-kpis">
-        <div><small>A receber até o fim</small><b>${curto(r.aVencer)}</b><span>última parcela ${r.ultima ? MESES[Number(r.ultima.slice(5, 7)) - 1] + "/" + r.ultima.slice(0, 4) : "—"}</span></div>
+        <div><small>Carteira bruta a receber</small><b>${curto(r.aVencer)}</b><span>última parcela ${ultimaTxt(r)}</span></div>
         <div class="ruim"><small>Vencido em aberto</small><b>${curto(r.vencido)}</b><span>fora do fluxo</span></div>
       </div>
       <div class="pc-anos">${(r.anos || []).map((a) => `<div class="pc-ano"><span>${esc(a.ano)}</span><span class="pc-fbar"><i style="width:${(a.valor / maxA * 100).toFixed(1)}%"></i></span><b>${curto(a.valor)}</b><small>${pc(a.valor, tot)}</small></div>`).join("")}</div>
-      <p class="pc-nota">Valor nominal das parcelas em aberto (sem correção), por vencimento. Não conta quitados nem distratados.</p>
+      <p class="pc-nota">Valor bruto: soma das parcelas em aberto pelo valor de face, sem correção, juros ou descontos. Não desconta inadimplência, antecipações nem distratos futuros. Não conta quitados nem distratados.</p>
     </section>`;
   }
 
   function htmlCarteira(i) {
     const st = i.situacao || { emDia: 0, inadimplentes: 0, quitados: 0 };
     const tot = st.emDia + st.inadimplentes + st.quitados;
+    const ativos = st.emDia + st.inadimplentes;
     const seg = (n, cls) => (n ? `<i class="${cls}" style="width:${(n / tot * 100).toFixed(2)}%"></i>` : "");
+    const G = window.IntegraCelularGraf;
+    const pEmDia = ativos ? st.emDia / ativos * 100 : 0;
+    const vel = G && ativos ? `<div class="pc-vel">${G.velocimetro(pEmDia, { texto: pEmDia.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", rotulo: "dos contratos ativos pagando em dia", cor: "#16a34a", trilho: "#fee2e2", extremos: ["0%", "100%"], grande: true })}</div>` : "";
+    const cartao = (cls, ic, n, nome, sub) => `<div class="pc-st ${cls}"><span class="pc-st-ic">${ic}</span><b>${int(n)}</b><span class="pc-st-nome">${nome}</span><small>${sub}</small></div>`;
     return `<section class="card pc-card">
       <h3>Situação dos contratos</h3>
-      <div class="pc-sit">
-        <div class="ok"><b>${int(st.emDia)}</b><span>pagando em dia</span><small>${pc(st.emDia, tot)}</small></div>
-        <div class="atr"><b>${int(st.inadimplentes)}</b><span>inadimplentes</span><small>${pc(st.inadimplentes, tot)}</small></div>
-        <div class="qt"><b>${int(st.quitados)}</b><span>quitados</span><small>${pc(st.quitados, tot)}</small></div>
+      ${vel}
+      <div class="pc-sts">
+        ${cartao("ok", "✓", st.emDia, "Em dia", pc(st.emDia, tot) + " do total")}
+        ${cartao("atr", "!", st.inadimplentes, "Inadimplentes", pc(st.inadimplentes, tot) + " do total")}
+        ${cartao("qt", "★", st.quitados, "Quitados", pc(st.quitados, tot) + " do total")}
       </div>
       <span class="pc-pbar">${seg(st.emDia, "ok")}${seg(st.inadimplentes, "atr")}${seg(st.quitados, "qt")}</span>
-      <div class="pc-linha"><span>Carteira a receber <b>${curto(i.carteira)}</b></span><span>Vencido por contrato em atraso <b>${curto(i.ticketAtraso)}</b></span></div>
+      <div class="pc-pleg"><span><i style="background:#16a34a"></i>Em dia</span><span><i style="background:#dc2626"></i>Inadimplentes</span><span><i style="background:#6366f1"></i>Quitados</span></div>
+      <div class="pc-rod">
+        <div><small>Contratos no total</small><b>${int(tot)}</b></div>
+        <div><small>Carteira bruta a receber</small><b>${curto(i.carteira)}</b></div>
+        <div><small>Vencido médio por contrato em atraso</small><b>${brl(i.ticketAtraso)}</b></div>
+      </div>
     </section>`;
+  }
+
+  /* 12/12/2026: obra para o parceiro, simples: avanço físico (real × planejado), marcos e dias para a entrega. Sem custos. */
+  const mesAno = (d) => (d ? MESES[Number(d.slice(5, 7)) - 1] + "/" + d.slice(0, 4) : "—");
+  function htmlObras(obras) {
+    const G = window.IntegraCelularGraf;
+    return (obras || []).map((o) => {
+      const tem = o.fisReal != null;
+      const st = !tem ? "" : o.atrasoPP == null ? "" : o.atrasoPP > 2 ? `<span class="pc-ob-st atr">Abaixo do planejado · ${String(o.atrasoPP).replace(".", ",")} p.p.</span>` : `<span class="pc-ob-st ok">No ritmo planejado</span>`;
+      const vel = tem && G ? `<div class="pc-vel">${G.velocimetro(Math.min(100, o.fisReal), { texto: String(o.fisReal).replace(".", ",") + "%", rotulo: "obra executada" + (o.fisPlan != null ? " · planejado " + String(o.fisPlan).replace(".", ",") + "%" : ""), cor: "#16a34a", trilho: "#e2e8f0", extremos: ["0%", "100%"], grande: true })}</div>` : "";
+      const dias = o.diasEntrega;
+      return `<section class="card pc-card">
+        <h3>${esc(o.nome)}${o.ref ? ` <small>medição de ${esc(mesRot(o.ref))}</small>` : ""}</h3>
+        ${vel}${st}
+        ${o.entrega ? `<div class="pc-ob-ent ${dias != null && dias < 0 ? "atr" : ""}"><b>${dias == null ? "—" : int(Math.abs(dias))}</b><span>${dias != null && dias < 0 ? "dias após a data de entrega" : "dias para a entrega ao cliente"}</span><small>${dataBr(o.entrega)}</small></div>` : ""}
+        ${o.marcos.length ? `<ol class="pc-marcos">${o.marcos.map((m) => `<li class="${m.passou ? "ok" : ""}"><i>${m.passou ? "✓" : ""}</i><span>${esc(m.nome)}</span><b>${m.passou ? "concluído em " : "previsto "}${mesAno(m.data)}</b></li>`).join("")}</ol>` : ""}
+      </section>`;
+    }).join("") + `<p class="pc-nota">Avanço físico do último relatório de obra (RAO). Datas do acompanhamento de obra da Moura Leite; marcos já passados aparecem como concluídos pela data prevista.</p>`;
   }
 
   function htmlAcessos() {
@@ -395,9 +446,19 @@
       if (b) b.onclick = carregarEu;
       return;
     }
+    // 12/12/2026: simulação (ADM vendo como o parceiro): faixa com a escolha da parceria; quem não é ADM volta.
+    if (est.opts.simular && !est.eu.admin) {
+      raiz.innerHTML = `<div class="aviso"><b>Só o administrador simula a visão do parceiro</b>Seu usuário é interno. Volte para a visão de funcionário.<br><br><button type="button" class="btn" id="pc-sim-sair">Voltar à visão de funcionário</button></div>`;
+      raiz.querySelector("#pc-sim-sair").onclick = () => est.opts.aoSairSimulacao && est.opts.aoSairSimulacao();
+      return;
+    }
     const ps = est.eu.parcerias || [];
     if (!ps.length) { raiz.innerHTML = `<div class="aviso"><b>Nenhuma parceria</b>Não há parceria liberada para ${esc(est.eu.email)}.</div>`; return; }
-    const seletor = ps.length > 1 ? `<div class="card pc-sel"><select id="pc-parceria"><option value="">Escolha a parceria</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === est.sel ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select></div>` : "";
+    const seletor = est.opts.simular ? `<div class="pc-sim"><div class="pc-sim-tx"><b>Simulação</b><span>Você está vendo exatamente o que o parceiro vê.</span></div>
+        <select id="pc-parceria"><option value="">Escolha o parceiro</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === est.sel ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select>
+        <button type="button" class="vd-link" id="pc-sim-sair">Sair da simulação</button></div>`
+      : (est.eu.admin && !est.opts.parceiro ? `<div class="pc-sim-atalho"><button type="button" class="vd-link" id="pc-sim-entrar">👁 Ver como parceiro</button></div>` : "")
+      + (ps.length > 1 ? `<div class="card pc-sel"><select id="pc-parceria"><option value="">Escolha a parceria</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === est.sel ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select></div>` : "");
     const atual = est.dados[est.sel] || {};
     const d = atual.d;
     let corpo = "";
@@ -411,7 +472,11 @@
     }
     raiz.innerHTML = seletor + corpo;
     const s = raiz.querySelector("#pc-parceria");
-    if (s) s.onchange = () => { est.sel = s.value; est.acessos = null; est.msgAcesso = ""; pintar(); if (est.sel && !(est.dados[est.sel] || {}).d) carregarResumo(false); else if (est.eu.admin) carregarAcessos(); };
+    if (s) s.onchange = () => { est.sel = s.value; est.acessos = null; est.msgAcesso = ""; pintar(); if (est.sel && !(est.dados[est.sel] || {}).d) carregarResumo(false); else if (est.eu.admin && !est.opts.simular) carregarAcessos(); };
+    const ss = raiz.querySelector("#pc-sim-sair");
+    if (ss) ss.onclick = () => est.opts.aoSairSimulacao && est.opts.aoSairSimulacao();
+    const se = raiz.querySelector("#pc-sim-entrar");
+    if (se) se.onclick = () => window.IntegraCelularSimularParceiro && window.IntegraCelularSimularParceiro();
     const at = raiz.querySelector("#pc-atualizar");
     if (at) at.onclick = () => carregarResumo(true);
     const rn = raiz.querySelector("#pc-resumo-novo");
