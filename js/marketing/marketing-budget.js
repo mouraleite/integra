@@ -3795,8 +3795,32 @@ const MarketingConfigApp = {
   },
 
   /* ---------- seleção de centros de custo (padrão Marcar Todos / Desmarcar Todos) ---------- */
+  // 12/12/2026: só os centros de custo ligados à obra escolhida: o nome começa com o nome da obra
+  // ("AVARÉ - CENTRAL PARQUE II - MARKETING") ou o código tem os mesmos 3 primeiros dígitos (177xx da 17701), sem ser de
+  // outra obra da lista. Os que já estavam marcados e não se ligam à obra continuam visíveis, para poder desmarcar.
+  ccsDaObra(obraId) {
+    const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/^\s*\d+\s*-\s*/, "").replace(/\s+/g, " ").trim();
+    const obra = this.ccDe(obraId);
+    const id0 = String(obraId || "");
+    if (!obra || !id0) return this.ccs();
+    const nomeObra = norm(obra.name || obra.nome);
+    const outras = (this.B.empreendimentos() || []).filter((o) => String(o.id) !== id0).map((o) => ({ id: String(o.id), nome: norm(o.name || o.nome) }));
+    const deOutra = (c, nome) => outras.some((o) => String(c.id) === o.id || (o.nome && o.nome !== nomeObra && o.nome.length > nomeObra.length && (nome === o.nome || nome.startsWith(o.nome + " -"))));
+    return this.ccs().filter((c) => {
+      const id = String(c.id), nome = norm(c.name || c.nome);
+      if (id === id0) return true;
+      if (deOutra(c, nome)) return false;
+      if (nomeObra && (nome === nomeObra || nome.startsWith(nomeObra + " -"))) return true;
+      return id.length === id0.length && id.slice(0, 3) === id0.slice(0, 3) && !outras.some((o) => o.id === id);
+    });
+  },
+
   itensFiltro() {
-    return this.ccs().map((c) => ({ id: String(c.id), label: `${c.id} - ${String(c.name || c.nome || "").toUpperCase()}` }));
+    const s = this.state;
+    const lig = s.ccId ? this.ccsDaObra(s.ccId) : this.ccs();
+    const ids = new Set(lig.map((c) => String(c.id)));
+    const fora = this.ccs().filter((c) => !ids.has(String(c.id)) && (s.ccs || []).includes(String(c.id)));
+    return lig.concat(fora).map((c) => ({ id: String(c.id), label: `${c.id} - ${String(c.name || c.nome || "").toUpperCase()}${ids.has(String(c.id)) ? "" : " (não é desta obra: desmarque)"}` }));
   },
 
   filtroOpts() {

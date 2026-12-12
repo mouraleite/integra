@@ -27,6 +27,17 @@
   #bl-root { max-width: 1180px; }
   #bl-root .bl-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
   #bl-root .bl-busca { display: flex; gap: 8px; }
+  #bl-root .bl-cwrap { position: relative; flex: 1; display: flex; }
+  #bl-root .bl-clista { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; max-height: 340px; overflow: auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 12px 28px rgba(15,23,42,.14); padding: 4px; }
+  #bl-root .bl-cl-cab { display: flex; justify-content: space-between; padding: 6px 10px 4px; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; }
+  #bl-root .bl-cl-it { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 10px; border: 0; background: none; border-radius: 8px; font: inherit; font-size: .9rem; color: #0f172a; cursor: pointer; text-align: left; }
+  #bl-root .bl-cl-it b { font-size: .78rem; font-weight: 700; color: #105436; background: #ecfdf5; border-radius: 999px; padding: 1px 9px; }
+  #bl-root .bl-cl-it:hover, #bl-root .bl-cl-it.on { background: #f0fdf4; }
+  #bl-root .bl-cl-vazio { padding: 10px; color: #94a3b8; font-size: .85rem; }
+  #bl-root .bl-ctop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: .78rem; color: #64748b; }
+  #bl-root .bl-cchip { border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .78rem; color: #334155; cursor: pointer; }
+  #bl-root .bl-cchip b { color: #105436; margin-left: 2px; }
+  #bl-root .bl-cchip:hover, #bl-root .bl-cchip.on { border-color: #105436; background: #f0fdf4; }
   #bl-root .bl-busca input { flex: 1; font: inherit; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
   #bl-root .bl-bt { border: 1px solid #cbd5e1; background: #fff; border-radius: 9px; padding: 8px 12px; font-weight: 600; cursor: pointer; font-size: .85rem; }
   #bl-root .bl-bt.pri { background: #105436; border-color: #105436; color: #fff; }
@@ -160,6 +171,35 @@
     /* 11/12/2026: relatório por cidade de residência (sienge_customers.addresses[0].city). Só entram clientes que têm
        algum lote no estoque; cada um passa pelo mesmo diagnóstico (Sienge: score e veredito), 3 consultas por vez. */
     cid: { cidades: null, cidade: "", rel: null, filtro: "", rodando: false, cancelar: false, feitos: 0, total: 0, cache: {} },
+    // 12/12/2026: "CERQUEIRA CESAR" → "Cerqueira Cesar" (lista de cidades mais legível).
+    nomeCidade(c) { return String(c || "").toLowerCase().split(" ").map((w, i) => (i && /^(de|do|da|dos|das|e|d')$/.test(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" "); },
+    // Lista própria no lugar do datalist do navegador: busca sem acento, mais clientes primeiro, nome e quantidade na mesma linha.
+    ligarCidades(r) {
+      const inp = r.querySelector("#bl-cidade"), box = r.querySelector("#bl-clista");
+      if (!inp || !box) return;
+      const lista = Array.isArray(this.cid.cidades) ? this.cid.cidades : [];
+      let sel = -1, vis = [];
+      const pintar = () => {
+        const q = this.normCidade(inp.value);
+        vis = lista.filter((x) => !q || x.c.includes(q)).sort((a, b) => (q ? (b.c.startsWith(q) - a.c.startsWith(q)) : 0) || b.n - a.n || a.c.localeCompare(b.c)).slice(0, 60);
+        sel = Math.min(sel, vis.length - 1);
+        box.innerHTML = vis.length ? `<div class="bl-cl-cab">${q ? vis.length + (vis.length === 60 ? "+" : "") + " cidade(s)" : "Cidades com mais clientes"}<span>clientes</span></div>` + vis.map((x, i) => `<button type="button" class="bl-cl-it${i === sel ? " on" : ""}" data-i="${i}"><span>${esc(this.nomeCidade(x.c))}</span><b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("") : `<div class="bl-cl-vazio">Nenhuma cidade com esse nome.</div>`;
+        box.hidden = false;
+        box.querySelectorAll(".bl-cl-it").forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); escolher(vis[Number(b.dataset.i)]); }; });
+        const on = box.querySelector(".bl-cl-it.on"); if (on) on.scrollIntoView({ block: "nearest" });
+      };
+      const escolher = (x) => { if (!x) return; inp.value = this.nomeCidade(x.c); box.hidden = true; this.gerarCidade(x.c); };
+      inp.onfocus = () => { sel = -1; pintar(); };
+      inp.oninput = () => { sel = -1; pintar(); };
+      inp.onblur = () => setTimeout(() => { box.hidden = true; }, 120);
+      inp.onkeydown = (e) => {
+        if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(vis.length - 1, sel + 1); pintar(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); pintar(); }
+        else if (e.key === "Enter" && sel >= 0 && vis[sel]) { e.preventDefault(); escolher(vis[sel]); }
+        else if (e.key === "Escape") box.hidden = true;
+      };
+      r.querySelectorAll("[data-blcid]").forEach((b) => { b.onclick = () => this.gerarCidade(b.getAttribute("data-blcid")); });
+    },
     normCidade(x) { return String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(); },
     async carregarCidades() {
       if (this.cid.cidades) return;
@@ -256,9 +296,9 @@
       return `<div class="bl-card">
         <h4>Relatório por cidade de residência</h4>
         ${C.cidades === "carregando" ? `<div class="bl-vazio">Lendo as cidades dos clientes…</div>` : !Array.isArray(C.cidades) ? `<button type="button" class="bl-bt" data-blcload>Escolher cidade</button>` : `
-        <form class="bl-busca" id="bl-cform"><input id="bl-cidade" list="bl-cidades" placeholder="Cidade onde o cliente mora" value="${esc(C.cidade)}" autocomplete="off">
-          <datalist id="bl-cidades">${lista.map((x) => `<option value="${esc(x.c)}">${x.n} cliente(s)</option>`).join("")}</datalist>
-          <button class="bl-bt pri" type="submit" ${C.rodando ? "disabled" : ""}>Gerar</button></form>`}
+        <form class="bl-busca" id="bl-cform"><div class="bl-cwrap"><input id="bl-cidade" placeholder="Digite a cidade onde o cliente mora" value="${esc(C.cidade ? this.nomeCidade(C.cidade) : "")}" autocomplete="off"><div class="bl-clista" id="bl-clista" hidden></div></div>
+          <button class="bl-bt pri" type="submit" ${C.rodando ? "disabled" : ""}>Gerar</button></form>
+        <div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("")}</div>`}
         ${C.rodando ? `<div class="bl-meta" style="margin-top:8px">Consultando o Sienge: ${C.feitos} de ${C.total || "…"} cliente(s) com lote em ${esc(C.cidade)}… <button type="button" class="bl-bt" data-blccancel>Cancelar</button></div>` : ""}
         ${rel.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont["?"] ? chip("?", "Sem consulta") : ""}
           <span style="flex:1"></span>${!C.rodando ? `<button type="button" class="bl-bt" data-blcxls>Baixar Excel</button>` : ""}</div>
@@ -396,6 +436,7 @@
       on("[data-blcabrir]", (b) => { const x = (this.cid.rel || []).find((y) => y.id === b.getAttribute("data-blcabrir")); if (x) { this.abrir({ id: x.id, name: x.name, cpf: x.cpf, cnpj: x.cnpj }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
       const cf = r.querySelector("#bl-cform");
       if (cf) cf.onsubmit = (e) => { e.preventDefault(); this.gerarCidade(this.normCidade(r.querySelector("#bl-cidade").value)); };
+      this.ligarCidades(r);
       on("[data-blsair]", () => this.retirar());
     },
 
