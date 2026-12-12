@@ -41,6 +41,12 @@
     const tab = s ? `<div class="pg-tab"><table><thead><tr>${s.colunas.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${s.linhas.slice(0, 8).map((l) => `<tr>${l.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>${s.linhas.length > 8 ? `<small>+ ${s.linhas.length - 8} linha(s) no PDF</small>` : ""}</div>` : "";
     return `<div class="pg-rel"><b>📄 ${esc(r.titulo)}</b>${htmlKpis(r)}${tab}<button type="button" class="btn" data-pgpdf="${i}">Baixar PDF</button></div>`;
   }
+  // 13/12/2026: print e material de apoio ensinados pela equipe (perguntas que o assistente não sabia).
+  function htmlApoio(m) {
+    const L = (m && m.apoio) || [];
+    const lac = m && m.lacuna ? `<div class="pg-lacuna">📨 Enviei sua pergunta para a equipe do Integra. Você recebe um aviso quando explicarem onde achar.</div>` : "";
+    return lac + L.map((a) => `<div class="pg-apoio"><small>Onde achar${a.tela ? " · " + esc(a.tela) : ""}</small>${(a.prints || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Print de onde achar no Integra" loading="lazy"></a>`).join("")}${a.material ? `<a class="pg-apoio-mat" href="${esc(a.material.url)}" target="_blank" rel="noopener">📎 ${esc(a.material.nome)}</a>` : ""}</div>`).join("");
+  }
   function htmlMsgs() {
     if (!est.msgs.length) {
       // 12/12/2026: só a saudação do assistente interno (Configurações gerais do app › Assistente interno), pedindo para a pessoa falar.
@@ -48,7 +54,7 @@
         <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
     return est.msgs.map((m, i) => m.papel === "user" ? `<div class="pg-msg eu">${m.voz ? "🎤 " : ""}${esc(m.texto)}</div>`
-      : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes"><button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
+      : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlApoio(m)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes"><button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
       (est.ocupado ? `<div class="pg-msg ia pg-pensando">Procurando no Integra<span>.</span><span>.</span><span>.</span></div>` : "");
   }
 
@@ -79,7 +85,7 @@
     try {
       const o = await api({ pergunta: t, historico: hist, voz });
       if (voz && o.resposta && (!est.interno || est.interno.respostaEmAudio !== false)) await falar(o.resposta);
-      est.msgs.push({ papel: "assistant", texto: o.resposta || "", relatorio: o.relatorio || null, pergunta: t, em: new Date().toISOString() });
+      est.msgs.push({ papel: "assistant", texto: o.resposta || "", relatorio: o.relatorio || null, apoio: o.apoio || [], lacuna: !!o.lacuna, pergunta: t, em: new Date().toISOString() });
       if (o.restantes != null) est.restantes = o.restantes;
     } catch (e) { est.msgs.push({ papel: "assistant", texto: (e && e.message) || "Não consegui responder agora.", erro: true }); }
     est.ocupado = false; guardar(); pintar();

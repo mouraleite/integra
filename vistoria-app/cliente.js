@@ -412,15 +412,20 @@
     // 12/12/2026: um cartão só de parabéns; tocando, abre todos os lotes quitados. Em cada lote o cliente diz se já
     // tem a escritura e o registro (fica marcado no aparelho) ou se precisa de ajuda (WhatsApp da central).
     if (!nq) return "";
-    const esc2 = lerEscr();
+    // 12/12/2026 (Z39): a situação do registro vem do servidor (Relacionamento › Registro, financiamento concluído ou
+    // matrícula enviada). Registrado ou financiado: só a linha de ok. "Já possuo" pede a matrícula (fotos ou PDF).
+    const REG_OK = ["registrado", "financiado", "enviado"];
     const linha = (c) => {
-      const tem = esc2[c.titulo];
-      return `<li class="${tem ? "qc-ok" : ""}"><div class="qc-lt"><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</div>
-        ${tem ? `<div class="qc-feito">✅ Já possui escritura e registro <button type="button" class="qc-desf" data-qc-escr="${esc(c.titulo)}" data-v="0">desfazer</button></div>`
-          : `<div class="qc-opc"><button type="button" class="qc-tem" data-qc-escr="${esc(c.titulo)}" data-v="1">✅ Já possuo escritura e registro</button>
-            <a class="qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">🤝 Preciso de ajuda com escritura e registro</a></div>`}</li>`;
+      const r = c.registro || {};
+      const cab = `<div class="qc-lt"><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</div>`;
+      if (r.situacao === "registrado") return `<li class="qc-ok">${cab}<div class="qc-feito">✅ Registro ok</div></li>`;
+      if (r.situacao === "financiado") return `<li class="qc-ok">${cab}<div class="qc-feito">🏦 Quitado por financiamento</div></li>`;
+      if (r.situacao === "enviado") return `<li>${cab}<div class="qc-env">📄 Matrícula enviada · em análise pelo Relacionamento</div></li>`;
+      return `<li>${cab}${r.refazer ? `<div class="qc-refazer">⚠️ Precisamos que envie de novo: ${esc(r.refazer)}</div>` : ""}
+        <div class="qc-opc"><button type="button" class="qc-tem" data-qc-reg="${esc(c.titulo)}">✅ Já possuo escritura e registro</button>
+          <a class="qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">🤝 Preciso de ajuda com escritura e registro</a></div></li>`;
     };
-    const faltam = quitados.filter((c) => !esc2[c.titulo]).length;
+    const faltam = quitados.filter((c) => !REG_OK.includes((c.registro || {}).situacao)).length;
     return `<div class="quitado-card qc-varios">
         <div class="qc-ic">🎉</div>
         <b>${nq > 1 ? `Parabéns! Você já quitou ${nq} lotes.` : "Parabéns! Seu lote está quitado."}</b>
@@ -429,8 +434,6 @@
         ${convite(quitados[0])}
       </div>`;
   }
-  const CHAVE_ESCR = "integra-cliente-escritura-v1";
-  function lerEscr() { try { return JSON.parse(localStorage.getItem(CHAVE_ESCR) || "{}") || {}; } catch (e) { return {}; } }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
   async function carregarAlertas() {
@@ -623,13 +626,8 @@
       };
     });
     const qcd = app.querySelector(".qc-varios .qc-mais"); if (qcd) qcd.ontoggle = () => { est.qcAberto = qcd.open; };
-    app.querySelectorAll("[data-qc-escr]").forEach((b) => {
-      b.onclick = () => {
-        const o = lerEscr(), t = b.getAttribute("data-qc-escr");
-        if (b.getAttribute("data-v") === "1") o[t] = new Date().toISOString(); else delete o[t];
-        try { localStorage.setItem(CHAVE_ESCR, JSON.stringify(o)); } catch (e) {}
-        est.qcAberto = true; pintar();
-      };
+    app.querySelectorAll("[data-qc-reg]").forEach((b) => {
+      b.onclick = () => { const c = D.contratos.find((x) => x.titulo === b.getAttribute("data-qc-reg")); if (c) { est.qcAberto = true; painelMatricula(c); } };
     });
     app.querySelectorAll("[data-regularizar]").forEach((b) => {
       b.onclick = () => {
@@ -653,6 +651,7 @@
         else if (ac === "mapa") painelMapas(c);
         else if (ac === "obra") painelObra(c);
         else if (ac === "transf") painelTransferencia(c);
+        else if (ac === "docs") painelDocs(c);
       };
     });
   }
@@ -780,6 +779,7 @@
         ${c.temMapa !== false ? `<button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" ${podeTransferir() && !ehQuitado(c) ? "" : 'style="grid-column:1/-1"'}><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>` : ""}
         ${podeTransferir() && !ehQuitado(c) ? `<button type="button" class="acao" data-ac="transf" data-t="${esc(c.titulo)}" ${c.temMapa !== false ? "" : 'style="grid-column:1/-1"'}><span class="ic">🔄</span><b>Transferir saldo</b><small>De outro lote para este</small></button>` : ""}
       </div>
+      <button type="button" class="obra-bt doc-bt" data-ac="docs" data-t="${esc(c.titulo)}"><span class="ob-ic">📂</span><span class="ob-tx"><b>Documentos do contrato</b><small>Contrato, cessão, confissão de dívida e aditamentos</small></span><span class="al-seta">›</span></button>
     </div>`;
   }
 
@@ -1593,6 +1593,7 @@
     if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
     if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
     if (a.tipo === "antecipar") return b("Antecipar ou quitar");
+    if (a.tipo === "documentos") return b("📂 Ver documentos do contrato" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "extrato") return b("📄 Baixar extrato" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "bol_dia") return b("📅 " + esc(a.rot), a.k === 0 ? "" : "sec");
     if (a.tipo === "bol_av") return b("📄 Gerar o boleto · vence " + data(a.venc), "");
@@ -1826,6 +1827,7 @@
           if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números.", "Não consegui abrir o boleto"); }
           // 12/12/2026: depois do extrato, a situação do contrato: quitado, vencidas (boleto no dia que o cliente escolher,
           // pelas regras do boleto) ou a próxima parcela com a 2ª via já emitida (ou o boleto para gerar).
+          if (a.tipo === "documentos") { const c = ctDe(a.titulo); if (c) painelDocs(c); return; }
           if (a.tipo === "extrato") {
             const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b);
             if (C.msgs.some((m, k) => k > i && m.papel === "user")) return;
@@ -2284,6 +2286,77 @@
       rd.readAsDataURL(file);
     });
   }
+  /* 12/12/2026 (Z39): documentos do contrato que já passaram pelo Integra (anexos do Sienge e termos lançados). */
+  const DOC_IC = { contrato: "📜", cessao: "🔁", confissao: "🤝", aditamento: "✍️" };
+  async function painelDocs(c) {
+    painel("Documentos do contrato", `<div class="giro"></div><p class="sub" style="text-align:center">Procurando os documentos…</p>`);
+    let o;
+    try { o = await api("documentos", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
+    const L = o.documentos || [];
+    const podeComp = !!(navigator.share && navigator.canShare);
+    const html = `<p class="sub">${esc(unidsTxt(c))}${c.empreendimento ? " · " + esc(c.empreendimento) : ""}</p>
+      ${L.length ? L.map((d) => `<div class="cs-doc dc-doc" data-doc="${esc(d.id)}"><span>${DOC_IC[d.tipo] || "📄"}</span><span class="cs-tx"><b>${esc(d.nome)}</b><small>${d.data ? "de " + data(d.data) : "PDF"}</small></span>
+        <button type="button" class="btn sec cs-bt" data-baixar="${esc(d.id)}">Baixar</button>${podeComp ? `<button type="button" class="btn sec cs-bt" data-comp="${esc(d.id)}" aria-label="Compartilhar">↗</button>` : ""}</div>`).join("")
+      : `<div class="vazio-doc">📂 Ainda não há documentos digitais deste contrato. Peça ao nosso time pelo Atendimento.</div>`}
+      <div id="dc-res"></div>`;
+    const pegar = async (id, bt) => {
+      const txt = bt.textContent; bt.disabled = true; bt.textContent = "…";
+      try { return await api("documento-baixar", { titulo: c.titulo, id }); }
+      catch (e) { const r = document.getElementById("dc-res"); if (r) r.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return null; }
+      finally { bt.disabled = false; bt.textContent = txt; }
+    };
+    const blobDe = (x) => { const bin = atob(x.base64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Blob([u8], { type: x.tipo || "application/pdf" }); };
+    corpoPainel(html, (raiz) => {
+      raiz.querySelectorAll("[data-baixar]").forEach((b) => { b.onclick = async () => {
+        const x = await pegar(b.getAttribute("data-baixar"), b); if (!x) return;
+        if (x.url) { const w = window.open(x.url, "_blank"); if (!w) location.href = x.url; return; }
+        const u = URL.createObjectURL(blobDe(x)); const a = document.createElement("a"); a.href = u; a.download = x.nome || "documento.pdf"; a.click();
+      }; });
+      raiz.querySelectorAll("[data-comp]").forEach((b) => { b.onclick = async () => {
+        const x = await pegar(b.getAttribute("data-comp"), b); if (!x) return;
+        try {
+          const blob = x.base64 ? blobDe(x) : await (await fetch(x.url)).blob();
+          const f = new File([blob], x.nome || "documento.pdf", { type: blob.type || "application/pdf" });
+          if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: x.nome });
+          else { const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); }
+        } catch (e) { /* compartilhamento cancelado */ }
+      }; });
+    });
+  }
+  /* 12/12/2026 (Z39): lote quitado com registro: o cliente envia fotos ou o PDF da matrícula para o Relacionamento. */
+  async function painelMatricula(c) {
+    painel("Envie a matrícula", `<div class="giro"></div>`);
+    let R;
+    try { R = await api("registro-rascunho", {}); } catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
+    const st = { n: 0, arqs: [], msg: "" };
+    const html = () => `<p class="sub">Que bom que o lote <b>${esc(nomeLote(c))}</b> já está registrado! Para atualizarmos o seu cadastro, envie <b>fotos de todas as páginas da matrícula</b> ou o <b>PDF</b> da matrícula.</p>
+      ${st.arqs.map((a, k) => `<div class="cs-doc ok"><span>✅</span><span class="cs-tx"><b>Arquivo ${k + 1}</b><small>${esc(a)}</small></span></div>`).join("")}
+      ${st.arqs.length < 5 ? `<div class="mt-add"><label class="btn sec">📷 Tirar foto<input type="file" accept="image/*" capture="environment" data-mt hidden></label>
+        <label class="btn sec">📎 Escolher arquivo<input type="file" accept="image/*,application/pdf" data-mt hidden></label></div>
+        <p class="sub" style="font-size:.8rem;margin-top:6px">Até 5 arquivos (fotos ou PDF de até 3,4 MB).</p>` : ""}
+      <div id="mt-st"></div>
+      <div class="campo"><label for="mt-msg">Recado (opcional)</label><textarea id="mt-msg" rows="2" maxlength="500">${esc(st.msg)}</textarea></div>
+      <button type="button" class="btn lg" id="mt-env" ${st.arqs.length ? "" : "disabled"}>Enviar para o Relacionamento</button><div id="mt-res"></div>`;
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-mt]").forEach((inp) => { inp.onchange = async () => {
+        const f = inp.files && inp.files[0]; if (!f) return;
+        const box = raiz.querySelector("#mt-st"); box.innerHTML = `<p class="sub">Enviando…</p>`;
+        st.msg = (raiz.querySelector("#mt-msg") || {}).value || "";
+        try { const b64 = await reduzirArquivo(f); await api("registro-arquivo", { rascunho: R.rascunho, n: st.arqs.length + 1, base64: b64 }); st.arqs.push(f.name || "foto"); corpoPainel(html(), ligar); }
+        catch (e) { box.innerHTML = `<div class="erro">${esc(e.message || "Não foi possível enviar.")}</div>`; }
+      }; });
+      raiz.querySelector("#mt-env").onclick = async (ev) => {
+        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Enviando…";
+        try {
+          const o = await api("registro-enviar", { titulo: c.titulo, rascunho: R.rascunho, mensagem: (raiz.querySelector("#mt-msg") || {}).value || "" });
+          c.registro = { situacao: "enviado" }; est.pedidos = null; pintar();
+          corpoPainel(`<div class="ok">Recebemos a matrícula! ✅ Protocolo <b>${esc(o.protocolo)}</b>.</div><p class="sub">O Relacionamento confere e atualiza o seu cadastro. Você acompanha em <b>Meus pedidos</b>.</p>`);
+        } catch (e) { bt.disabled = false; bt.textContent = "Enviar para o Relacionamento"; raiz.querySelector("#mt-res").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+    };
+    corpoPainel(html(), ligar);
+  }
   async function painelCessao(c) {
     painel("Transferir titularidade", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as condições do seu contrato…</p>`);
     let R;
@@ -2602,8 +2675,8 @@
     painel("Meus pedidos", `<div class="giro"></div>`);
     try {
       const o = await api("pedidos");
-      const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado", refazer: "Envie de novo" };
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }

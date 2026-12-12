@@ -1466,6 +1466,9 @@
             <li data-tab="relacionamento_registro" data-module="sub_rel_geral_registro_acessar">
               <a onclick="switchTab('relacionamento_registro', 'Registro')">Registro</a>
             </li>
+            <li data-tab="relacionamento_pedidos_app" data-module="sub_rel_geral_pedidos_app_acessar">
+              <a onclick="switchTab('relacionamento_pedidos_app', 'Pedidos do app')">Pedidos do app</a>
+            </li>
             <li data-tab="relacionamento_obras" data-module="sub_rel_geral_previsao_obras_acessar">
               <a onclick="switchTab('relacionamento_obras', 'Previsão de obras')">Previsão de obras</a>
             </li>
@@ -4646,6 +4649,9 @@ Promitente comprador(a)</textarea>
       </section>
       <section id="tab-relacionamento_registro" class="tab-pane" style="display: none;">
         <div id="registro-root"></div>
+      </section>
+      <section id="tab-relacionamento_pedidos_app" class="tab-pane" style="display: none;">
+        <div id="relacionamento-pedidos-app-root"></div>
       </section>
       <section id="tab-relacionamento_obras" class="tab-pane" style="display: none;">
         <div id="relacionamento-obras-root"></div>
@@ -9386,6 +9392,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=219dcb6dbc"></script>
   <script defer src="js/nucleo/alertas-popup.js?v=2b5e11dbb4"></script>
+  <script defer src="js/nucleo/pergunte-lacunas.js?v=1"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
@@ -9440,6 +9447,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra.js?v=b8b84f98a7"></script>
   <script type="text/x-sob-demanda" data-grupo="acompanhamento-obra" data-src="js/engenharia/engenharia-acompanhamento.js?v=e6e9d7bb80"></script>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
+  <script type="text/x-sob-demanda" data-grupo="pedidos-app" data-src="js/relacionamento/pedidos-app.js?v=1"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>

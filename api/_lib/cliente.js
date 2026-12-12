@@ -793,6 +793,8 @@ async function contratos(s) {
   const empIds = [...new Set(lista.map((c) => String(c.empId || "")).filter((x) => /^\d+$/.test(x)))];
   const tem = {}; await Promise.all(empIds.map(async (id) => { tem[id] = await temMapaGeral(id).catch(() => false); }));
   lista.forEach((c) => { c.temMapa = !!tem[String(c.empId || "")]; });
+  // 12/12/2026 (Z39): lote quitado já registrado, financiado ou com matrícula enviada não pede mais o registro.
+  try { await docs().situacaoRegistro(lista, s); } catch (e) { console.warn("[cliente] registro: " + e.message); }
   return { nome: s.nome, contratos: lista.filter((c) => c.erro || c.vencidas.length || c.qtdAVencer || c.situacao === "quitado") };
 }
 // Empreendimentos com mapa: pasta mapas/<id>/ (com arquivos) ou o mapas/<id>.pdf antigo. Guardado por 10 min.
@@ -2111,6 +2113,11 @@ async function meusPedidos(s) {
 
 /* ---------------- identidade (selfie + digital) e assistente de IA ---------------- */
 let _ident = null, _ia = null;
+// 12/12/2026 (Z39): documentos do contrato e registro do lote quitado (api/_lib/cliente-documentos.js).
+let _docs = null;
+function docs() {
+  return _docs || (_docs = require("./cliente-documentos").criar({ supabaseAdmin, siengeGet, tituloDoCliente, registrar, contarLog, sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, MSG_PREVIA, so, sha, tipoArquivo, lerSettingJson, SIENGE }));
+}
 function ident() {
   return _ident || (_ident = require("./cliente-identidade").criar({ supabaseAdmin, sendMail, graphMailConfigured, sha, so, registrar, clientesDoCpf, emailAtual, EMAIL_RELACIONAMENTO }));
 }
@@ -2255,6 +2262,14 @@ module.exports = async function handler(req, res) {
     if (acao === "alertas") return responder(res, 200, await alertas(s, corpo, ip));
     if (acao === "pedido") return responder(res, 200, await pedido(s, corpo, ip));
     if (acao === "pedidos") return responder(res, 200, await meusPedidos(s));
+    if (acao === "documentos") return responder(res, 200, await docs().documentos(s, corpo));
+    if (acao === "documento-baixar") {
+      if (passouLimite("doc:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      return responder(res, 200, await docs().baixar(s, corpo, ip));
+    }
+    if (acao === "registro-rascunho") return responder(res, 200, { rascunho: docs().rascunho() });
+    if (acao === "registro-arquivo") return responder(res, 200, await docs().registroArquivo(s, corpo, ip));
+    if (acao === "registro-enviar") return responder(res, 200, await docs().registroEnviar(s, corpo, ip));
     if (acao === "cessao-opcoes") return responder(res, 200, await cessaoOpcoes(s, corpo));
     if (acao === "cessao-arquivo") return responder(res, 200, await cessaoArquivo(s, corpo, ip));
     if (acao === "cessao-enviar") return responder(res, 200, await cessaoEnviar(s, corpo, ip));

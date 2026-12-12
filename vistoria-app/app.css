@@ -1991,3 +1991,15 @@ button.pc-pl { margin-top: 12px; }
 .pc-rel-ag-tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .pc-rel-ag-tx small { color: #64748b; font-size: .78rem; overflow-wrap: anywhere; }
 .pc-rel-filtro { margin-top: 0; }
+
+/* 13/12/2026: Pergunte: pergunta enviada à equipe e print/material ensinados */
+.pg-lacuna { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.82rem; }
+.pg-apoio { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pg-apoio small { color: #64748b; font-size: 0.75rem; }
+.pg-apoio img { width: 100%; max-height: 220px; object-fit: contain; border: 1px solid var(--borda); border-radius: 8px; background: #f8fafc; }
+.pg-apoio-mat { display: inline-block; font-size: 0.85rem; color: #105436; font-weight: 600; text-decoration: none; }
+/* 12/12/2026: quadro do mês escolhido travado: mês sempre em cima, números embaixo, altura fixa e algarismos de
+   largura igual. Antes, nov/26 quebrava em 2 linhas e dez/26 cabia em 1, e o gráfico pulava. */
+.vd-nav .vd-sel { flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 1px; height: 56px; min-width: 0; padding: 6px 8px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.vd-nav .vd-sel b, .vd-nav .vd-sel span { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.vd-nav .vd-nav-b { height: 56px; }

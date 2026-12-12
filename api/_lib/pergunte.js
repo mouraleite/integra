@@ -256,9 +256,12 @@ const FERRAMENTAS = [
 const TODAS_AREAS = ["Estoque de lotes", "Vendas e distratos", "Carteira e cobrança", "Evolução da inadimplência", "Jurídico", "Gastos pagos (contas pagas)", "Obras", "Compras", "Marketing", "Financiamento", "Parceiros"];
 
 const SAIDA = {
-  type: "object", additionalProperties: false, required: ["resposta", "relatorio"],
+  type: "object", additionalProperties: false, required: ["resposta", "nao_sei", "ensinados_usados", "relatorio"],
   properties: {
     resposta: { type: "string", description: "Resposta curta em português, texto simples (listas com '- ')." },
+    // 13/12/2026: true quando não achou a informação nas ferramentas nem sabe onde fica no Integra (vira pergunta para a equipe).
+    nao_sei: { type: "boolean", description: "true quando você não achou a informação nas ferramentas nem no 'Como achar no Integra', ou não sabe em que tela ela fica. false quando respondeu, ou quando só faltou permissão da pessoa." },
+    ensinados_usados: { type: "array", items: { type: "string" }, description: "Ids [L...] do 'Como achar no Integra' que você usou na resposta; [] se nenhum" },
     relatorio: {
       type: "object", additionalProperties: false, required: ["gerar", "titulo", "kpis", "secoes"],
       properties: {
@@ -284,7 +287,7 @@ function primeiroNome(acesso) {
   return base ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase() : "";
 }
 
-function sistema(acesso, liberadas, nomeBot) {
+function sistema(acesso, liberadas, nomeBot, ensinado) {
   const pessoa = primeiroNome(acesso);
   const sem = TODAS_AREAS.filter((x) => liberadas.indexOf(x) < 0);
   return `Você é o "Pergunte ao Integra"${nomeBot ? ` e se chama ${nomeBot} (use esse nome quando se apresentar)` : ""}, assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
@@ -309,7 +312,11 @@ Regras:
   1) kpis: 3 a 6 indicadores com o valor já formatado. Inclua SEMPRE um saldo/líquido ou variação pronto, para ninguém fazer conta (ex.: vendas − distratos = vendas líquidas; 2026 × 2025 em R$ e %; verba − gasto = disponível). tom "bom"/"ruim" para o que melhora/piora, "destaque" para o principal.
   2) seções com gráfico: evolução no tempo → "linha" ou "barras" (rótulos curtos: jan/26); ranking ou comparação entre itens → "barras_horizontais" (até 12 itens). Valores numéricos puros (sem R$). Até 3 séries (ex.: Vendas, Distratos, Líquido).
   3) tabela curta (até 15 linhas, até 6 colunas) com uma coluna de saldo/total quando houver entradas e saídas, e linha "Total" no fim.
-  4) texto: no máximo 1 frase por seção. Nada de parágrafos: o que cabe num número vai para kpis.`;
+  4) texto: no máximo 1 frase por seção. Nada de parágrafos: o que cabe num número vai para kpis.
+- nao_sei: true quando você não achou a resposta nas ferramentas nem no "Como achar no Integra" abaixo, ou não sabe em que tela a informação fica. Nesse caso diga com franqueza que ainda não sabe, que a pergunta foi enviada para a equipe do Integra explicar onde achar e que a pessoa recebe um aviso quando responderem. Não é nao_sei quando só falta permissão (aí oriente pedir acesso).${ensinado ? `
+
+Como achar no Integra (ensinado pela equipe; vale como fonte, cite o caminho e marque o id em ensinados_usados quando usar):
+${ensinado}` : ""}`;
 }
 
 // 11/12/2026: dúvida falada (até 1 minuto), transcrita automaticamente.
@@ -325,12 +332,14 @@ const regraVoz = (nome) => `Esta pergunta foi FALADA (até 1 minuto) e transcrit
 const LACUNA = /n[aã]o (tenho|consigo|encontrei|est[aã]o? liberad|h[aá] (dados|ferramenta))/i;
 const chaveHist = (d) => "settings/pergunte_historico_" + (d || hojeSP()).slice(0, 7);
 const limparTexto = (t) => String(t || "").replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, "***").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "***").replace(/\s+/g, " ").trim().slice(0, 300);
+// 13/12/2026: o Claude marca nao_sei; o regex fica de reserva (resposta "não tenho/não encontrei" sem ferramenta de números).
+const ehLacuna = (out) => !!(out && (out.nao_sei || (!(out.ferramentas || []).some((f) => f !== "telas_do_integra") && LACUNA.test(out.resposta || ""))));
 async function registrarPergunta(texto, out) {
   try {
     const chave = chaveHist();
     const v = await lerSetting(chave);
     const itens = Array.isArray(v.itens) ? v.itens : [];
-    itens.push({ d: hojeSP(), p: limparTexto(texto), f: out.ferramentas || [], r: !!out.relatorio, l: !(out.ferramentas || []).some((f) => f !== "telas_do_integra") && LACUNA.test(out.resposta || "") });
+    itens.push({ d: hojeSP(), p: limparTexto(texto), f: out.ferramentas || [], r: !!out.relatorio, l: ehLacuna(out) });
     await db().from("configuracoes").upsert({ chave, valor: { itens: itens.slice(-3000) } }, { onConflict: "chave" });
   } catch (e) { console.warn("[pergunte] histórico: " + e.message); }
 }
@@ -348,7 +357,14 @@ async function aprendizado(acesso) {
     c.n++;
   });
   const sugestoes = Object.values(cont).filter((c) => c.n >= 2).sort((x, y) => y.n - x.n).slice(0, 4).map((c) => c.p);
-  const lacunas = acesso.admin ? lst.filter((x) => x && x.l).slice(-8).reverse().map((x) => x.d.slice(8, 10) + "/" + x.d.slice(5, 7) + " · " + x.p) : [];
+  let lacunas = [];
+  if (acesso.admin) {
+    // 13/12/2026: com a situação (aberta / respondida pela equipe), vinda das perguntas sem resposta.
+    const doc = await lerSetting(Lacunas.DOC).catch(() => ({}));
+    const L = (Array.isArray(doc.itens) ? doc.itens : []).filter((x) => x && x.status !== "descartada").slice(-8).reverse();
+    lacunas = L.length ? L.map((x) => String(x.em || "").slice(8, 10) + "/" + String(x.em || "").slice(5, 7) + " · " + x.pergunta + (x.status === "respondida" ? " · ✓ respondida" : " · aberta") + ((x.vezes || 1) > 1 ? " (" + x.vezes + "×)" : ""))
+      : lst.filter((x) => x && x.l).slice(-8).reverse().map((x) => x.d.slice(8, 10) + "/" + x.d.slice(5, 7) + " · " + x.p);
+  }
   return { sugestoes, lacunas, total_mes: lst.filter((x) => x && String(x.d || "").slice(0, 7) === hoje.slice(0, 7)).length };
 }
 
@@ -398,7 +414,7 @@ function limparSaida(o) {
     linhas: (Array.isArray(x.linhas) ? x.linhas : []).slice(0, 200).map((l) => (Array.isArray(l) ? l : []).slice(0, 10).map((c) => s(c, 120)))
   }));
   const kpis = (Array.isArray(rel.kpis) ? rel.kpis : []).slice(0, 6).map((k) => ({ rotulo: s(k && k.rotulo, 40), valor: s(k && k.valor, 30), sub: s(k && k.sub, 60), tom: TONS.indexOf(k && k.tom) >= 0 ? k.tom : "neutro" })).filter((k) => k.rotulo && k.valor);
-  return { resposta: s(o && o.resposta, 4000), relatorio: rel.gerar && (secoes.length || kpis.length) ? { titulo: s(rel.titulo, 150) || "Relatório", kpis, secoes } : null };
+  return { resposta: s(o && o.resposta, 4000), nao_sei: !!(o && o.nao_sei === true), ensinados_usados: (Array.isArray(o && o.ensinados_usados) ? o.ensinados_usados : []).slice(0, 5).map((x) => s(x, 40)).filter((x) => /^L[a-z0-9]+$/.test(x)), relatorio: rel.gerar && (secoes.length || kpis.length) ? { titulo: s(rel.titulo, 150) || "Relatório", kpis, secoes } : null };
 }
 
 async function perguntar(acesso, corpo, api) {
@@ -411,6 +427,7 @@ async function perguntar(acesso, corpo, api) {
   // 12/12/2026: prazo da pergunta toda (a rota tem 60 s). Passou de 30 s, a próxima volta já responde com o que tem,
   // em vez de chamar outra ferramenta e estourar o tempo.
   const t0 = Date.now();
+  const ens = corpo._ensinado || { texto: "", ids: [] };
   const cache = { prazo: t0 + 52000 }, uso = [], usadas = [];
   let final = null, recusou = false;
   for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
@@ -419,7 +436,7 @@ async function perguntar(acesso, corpo, api) {
       model: MODELO, max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
       output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-      system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot) }].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : []),
+      system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto) }].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : []),
       // Na última volta não chama mais ferramenta: responde com o que já tem.
       tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
       messages
@@ -447,7 +464,8 @@ async function perguntar(acesso, corpo, api) {
     messages.push({ role: "user", content: resultados });
   }
   const usd = uso.reduce((t, u) => t + custo(u), 0);
-  const saida = recusou || !final ? { resposta: "Não consegui responder essa pergunta. Tente escrever de outro jeito.", relatorio: null } : limparSaida(final);
+  const saida = recusou || !final ? { resposta: "Não consegui responder essa pergunta. Tente escrever de outro jeito.", nao_sei: false, ensinados_usados: [], relatorio: null } : limparSaida(final);
+  saida.ensinados_usados = (saida.ensinados_usados || []).filter((x) => (ens.ids || []).indexOf(x) >= 0);
   if (!saida.resposta) saida.resposta = "Não encontrei a resposta no Integra.";
   return Object.assign(saida, { ferramentas: [...new Set(usadas)], custo_usd: Math.round(usd * 1e5) / 1e5, areas: liberadas });
 }
@@ -466,6 +484,7 @@ async function lerCorpo(req) {
   try { return JSON.parse(Buffer.concat(partes).toString("utf8") || "{}"); } catch (e) { return {}; }
 }
 
+const Lacunas = require("./pergunte-lacunas");
 const ultimas = new Map(), ultimasVoz = new Map();
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
@@ -508,6 +527,10 @@ module.exports = async function handler(req, res) {
       Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
       return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));
     }
+    // 13/12/2026: perguntas sem resposta (pop-up do Integra para quem responde, padrão israel@).
+    if (corpo.acao === "lacunas") return responder(res, 200, await Lacunas.listar(acesso));
+    if (corpo.acao === "lacuna-responder") return responder(res, 200, await Lacunas.responder(acesso, corpo));
+    if (corpo.acao === "lacuna-descartar") return responder(res, 200, await Lacunas.descartar(acesso, corpo));
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
     if (L.length >= 6) return responder(res, 429, { erro: "Muitas perguntas seguidas. Aguarde um minuto." });
     ultimas.set(email, L.concat(agora));
@@ -517,9 +540,12 @@ module.exports = async function handler(req, res) {
     const Anthropic = require("@anthropic-ai/sdk");
     const A = Anthropic.default || Anthropic;
     corpo._nomeBot = (await cfgInt()).nome;
+    corpo._ensinado = await Lacunas.ensinado();
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);
     await registrarPergunta(corpo.pergunta, out);
+    if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta)); out.lacuna = !!lc.item; }
+    if ((out.ensinados_usados || []).length) out.apoio = await Lacunas.anexos(out.ensinados_usados).catch(() => []);
     console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio }));
     return responder(res, 200, Object.assign(out, { restantes: Math.max(0, MAX_DIA - u.n - 1) }));
   } catch (e) {
@@ -527,4 +553,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui responder agora. Tente de novo em instantes." });
   }
 };
-module.exports._teste = { acessoDe, buscaTelas, estoqueResumo, vendasResumo, carteiraResumo, inadimplenciaHistorico, juridicoResumo, baseConhecimento, perguntar, FERRAMENTAS, limparSaida, sistema, aprendizado, limparTexto, LACUNA };
+module.exports._teste = { acessoDe, buscaTelas, estoqueResumo, vendasResumo, carteiraResumo, inadimplenciaHistorico, juridicoResumo, baseConhecimento, perguntar, FERRAMENTAS, limparSaida, sistema, aprendizado, limparTexto, LACUNA, ehLacuna };
