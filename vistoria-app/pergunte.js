@@ -8,7 +8,7 @@
   "use strict";
   const CHAVE = "pergunte-integra";
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const EXEMPLOS = ["Onde vejo as notificações de cobrança?", "Quantos lotes disponíveis temos por empreendimento?", "Como trocar a data de vencimento do cliente?", "Relatório em PDF das vendas deste ano"];
+  const EXEMPLOS = ["Onde vejo as notificações de cobrança?", "Quantos lotes disponíveis temos por empreendimento?", "Quanto temos vencido na carteira hoje?", "Relatório em PDF das vendas deste ano"];
   const est = { aberto: false, ocupado: false, msgs: [], areas: null, restantes: null };
   try { const o = JSON.parse(sessionStorage.getItem(CHAVE) || "null"); if (o && Array.isArray(o.msgs)) est.msgs = o.msgs; } catch (e) {}
   const guardar = () => { try { sessionStorage.setItem(CHAVE, JSON.stringify({ msgs: est.msgs.slice(-30) })); } catch (e) {} };
