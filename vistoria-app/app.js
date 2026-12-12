@@ -480,17 +480,21 @@
   }
 
   /* 11/12/2026: a home em seções fechadas. Cada assunto mostra só o resumo numa linha; ao tocar, abre o detalhe e o
-     botão "Ver mais detalhes" leva à página do assunto. O que fica aberto é guardado no aparelho. */
-  const CHAVE_ABERTOS = "integra-celular-home-abertos-v1";
+     botão "Ver mais detalhes" leva à página do assunto.
+     12/12/2026: ao entrar no app, todos os assuntos começam fechados (o aberto vale só enquanto o app está aberto). */
   // 11/12/2026: sanfona — só um quadro aberto por vez (abrir um fecha os outros).
-  const abertos = (() => { try { return new Set(JSON.parse(localStorage.getItem(CHAVE_ABERTOS) || "[]").slice(0, 1)); } catch (e) { return new Set(); } })();
+  const abertos = new Set();
+  try { localStorage.removeItem("integra-celular-home-abertos-v1"); } catch (e) {}
   function alternarSecao(id) {
     if (abertos.has(id)) abertos.delete(id); else { abertos.clear(); abertos.add(id); }
-    try { localStorage.setItem(CHAVE_ABERTOS, JSON.stringify([...abertos])); } catch (e) {}
   }
+  // 12/12/2026: ordem dos assuntos escolhida pela pessoa (segurar e arrastar), guardada no aparelho por usuário.
+  const chaveOrdem = () => "integra-celular-home-ordem:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  function ordemSecoes() { try { const o = JSON.parse(localStorage.getItem(chaveOrdem()) || "[]"); return Array.isArray(o) ? o : []; } catch (e) { return []; } }
+  function guardarOrdem(ids) { try { localStorage.setItem(chaveOrdem(), JSON.stringify(ids)); } catch (e) {} }
   function secao(id, ic, tit, resumoTxt, corpo, ir, cls) {
     const ab = abertos.has(id);
-    return `<section class="ini-sec${ab ? " aberta" : ""}${cls ? " " + cls : ""}">
+    return `<section class="ini-sec${ab ? " aberta" : ""}${cls ? " " + cls : ""}" data-sec-id="${id}">
       <button type="button" class="ini-sec-cab" data-sec="${id}" aria-expanded="${ab}">
         <span class="ini-sec-ic">${ic}</span><span class="ini-sec-tx"><b>${tit}</b><small>${resumoTxt}</small></span><span class="ini-sec-seta" aria-hidden="true"></span>
       </button>
@@ -590,14 +594,70 @@
   }
 
   function htmlResumo() {
-    let h = "";
-    if (podeMod("vendas")) h += secao("vendas", "🏷️", "Vendas e distratos", resumoVendas(), htmlVendasHome(), "vendas");
-    if (podeMod("cobranca")) h += secao("cobranca", "💸", "Contratos e inadimplência", resumoCob(), htmlCobrancaHome(), "cobranca");
-    if (podeMod("risco")) h += secao("risco", "⚠️", "Risco de distrato", resumoRisco(), htmlRiscoHome(), "risco");
-    if (podeMod("obras")) h += secao("obras", "🚜", "Obras e entrega ao cliente", resumoObras(), htmlObrasHome(), "obras");
-    h += secao("macro", "📊", "Indicadores", resumoMacro(), htmlMacro(), "");
+    const L = [];
+    if (podeMod("vendas")) L.push(["vendas", () => secao("vendas", "🏷️", "Vendas e distratos", resumoVendas(), htmlVendasHome(), "vendas")]);
+    if (podeMod("cobranca")) L.push(["cobranca", () => secao("cobranca", "💸", "Contratos e inadimplência", resumoCob(), htmlCobrancaHome(), "cobranca")]);
+    if (podeMod("risco")) L.push(["risco", () => secao("risco", "⚠️", "Risco de distrato", resumoRisco(), htmlRiscoHome(), "risco")]);
+    if (podeMod("obras")) L.push(["obras", () => secao("obras", "🚜", "Obras e entrega ao cliente", resumoObras(), htmlObrasHome(), "obras")]);
+    L.push(["macro", () => secao("macro", "📊", "Indicadores", resumoMacro(), htmlMacro(), "")]);
+    // 12/12/2026: na ordem que a pessoa escolheu; assunto novo (ainda fora da ordem) vai para o fim, na ordem padrão.
+    const ord = ordemSecoes(), pos = (id) => { const i = ord.indexOf(id); return i < 0 ? 999 : i; };
+    L.sort((a, b) => pos(a[0]) - pos(b[0]));
     // 11/12/2026: a tela inicial mostra só os assuntos de cima; os demais módulos ficam no menu ☰ e na barra de baixo.
-    return h;
+    return `<div class="ini-secs">${L.map((x) => x[1]()).join("")}</div>` +
+      (L.length > 1 ? `<small class="ini-ordem-dica">Segure um assunto e arraste para mudar a ordem.</small>` : "");
+  }
+
+  /* 12/12/2026: segurar (0,45 s) o cabeçalho de um assunto e arrastar para cima ou para baixo muda a ordem.
+     Enquanto arrasta, a página não rola; ao soltar, a ordem fica guardada. Toque curto continua abrindo/fechando. */
+  const ordenandoHome = { ativo: false, pendente: false };
+  function ligarOrdem(box) {
+    if (!box || box.querySelectorAll(".ini-sec").length < 2) return;
+    let timer = null, arr = null, inicioY = 0, ultimoY = 0, cancelouClique = false;
+    const limpar = () => { clearTimeout(timer); timer = null; };
+    const fim = () => {
+      limpar();
+      if (!arr) return;
+      arr.el.classList.remove("arrastando"); arr.el.style.transform = "";
+      box.classList.remove("ordenando");
+      guardarOrdem([...box.querySelectorAll(".ini-sec")].map((s) => s.getAttribute("data-sec-id")));
+      arr = null; ordenandoHome.ativo = false;
+      if (ordenandoHome.pendente) { ordenandoHome.pendente = false; setTimeout(pintar, 50); }
+    };
+    box.querySelectorAll(".ini-sec-cab").forEach((cab) => {
+      cab.addEventListener("contextmenu", (e) => e.preventDefault());
+      cab.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        inicioY = ultimoY = e.clientY; cancelouClique = false;
+        limpar();
+        timer = setTimeout(() => {
+          const el = cab.closest(".ini-sec");
+          arr = { el, base: e.clientY, dy: 0 };
+          cancelouClique = true; ordenandoHome.ativo = true;
+          el.classList.add("arrastando"); box.classList.add("ordenando");
+          try { if (navigator.vibrate) navigator.vibrate(25); } catch (er) {}
+        }, 450);
+      });
+      cab.addEventListener("click", (e) => { if (cancelouClique) { e.stopImmediatePropagation(); e.preventDefault(); cancelouClique = false; } }, true);
+    });
+    const mover = (y) => {
+      ultimoY = y;
+      if (!arr) { if (Math.abs(y - inicioY) > 8) limpar(); return; }
+      const el = arr.el;
+      el.style.transform = `translateY(${y - arr.base}px)`;
+      const meio = el.getBoundingClientRect().top + el.offsetHeight / 2;
+      const ant = el.previousElementSibling, prox = el.nextElementSibling;
+      if (ant && meio < ant.getBoundingClientRect().top + ant.offsetHeight / 2) {
+        const h = ant.offsetHeight + 10; box.insertBefore(el, ant); arr.base -= h; el.style.transform = `translateY(${y - arr.base}px)`;
+      } else if (prox && meio > prox.getBoundingClientRect().top + prox.offsetHeight / 2) {
+        const h = prox.offsetHeight + 10; box.insertBefore(prox, el); arr.base += h; el.style.transform = `translateY(${y - arr.base}px)`;
+      }
+    };
+    box.addEventListener("pointermove", (e) => mover(e.clientY));
+    // No celular, depois de "pegar" o assunto, o dedo não rola a página.
+    box.addEventListener("touchmove", (e) => { if (arr) { e.preventDefault(); mover(e.touches[0].clientY); } else if (timer && Math.abs(e.touches[0].clientY - inicioY) > 8) limpar(); }, { passive: false });
+    ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach((ev) => box.addEventListener(ev, fim));
+    void ultimoY;
   }
 
   /* 10/12/2026: contratos ativos e inadimplência na home (mesma conta da tela de Cobrança). */
@@ -773,7 +833,7 @@
   async function carregarResumo(forcar) {
     if (resumo.lendo || (!forcar && Date.now() - resumo.quando < 5 * 60e3)) return;
     resumo.lendo = true; resumo.quando = Date.now();
-    const pinta = () => { if (estado.tela === "inicio") pintar(); };
+    const pinta = () => { if (estado.tela !== "inicio") return; if (ordenandoHome.ativo) ordenandoHome.pendente = true; else pintar(); };
     const tarefas = [];
     // 10/12/2026: mostra na hora o último resultado do dia guardado no aparelho e atualiza por trás.
     const CHAVE_HOME = "integra-celular-home-vendas-v1";
@@ -1046,6 +1106,7 @@
       const cab = abertos.has(id) && raiz.querySelector(`[data-sec="${id}"]`);
       if (cab) { const topo = (document.querySelector(".topo, header") || {}).offsetHeight || 0; window.scrollTo({ top: cab.getBoundingClientRect().top + window.scrollY - topo - 8, behavior: "smooth" }); }
     }; });
+    ligarOrdem(raiz.querySelector(".ini-secs"));
     raiz.querySelectorAll("[data-per]").forEach((b) => { b.onclick = () => { resumo.per = b.getAttribute("data-per"); pintar(); }; });
     raiz.querySelectorAll("[data-rk]").forEach((b) => { b.onclick = () => { resumo.rk = b.getAttribute("data-rk"); pintar(); }; });
     raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {

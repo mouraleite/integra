@@ -800,7 +800,9 @@
       .filter((o) => o.due).sort((a, b) => a.due.localeCompare(b.due));
     const venc = ab.filter((o) => o.venc), prox = ab.find((o) => !o.venc);
     const pago = num(r.received_amount), saldo = num(r.outstanding_balance) || (num(r.kpi_a_vencer) + num(r.kpi_vencidas));
-    return { rel: String(r.rel_fin || ""), contrato: num(r.contract_value), pago, saldo, vencido: num(r.kpi_vencidas), aVencer: num(r.kpi_a_vencer),
+    // 12/12/2026: sem o valor do contrato no estoque (alguns títulos do Sienge), usa recebido + saldo a receber.
+    const cv = num(r.contract_value), contratoEst = !cv && pago + saldo > 0;
+    return { rel: String(r.rel_fin || ""), contrato: cv || (contratoEst ? pago + saldo : 0), contratoEst, pago, saldo, vencido: num(r.kpi_vencidas), aVencer: num(r.kpi_a_vencer),
       vencidas: venc.length, maisAntiga: venc[0] ? venc[0].due : "", prox: prox || null, quitacao: r.quitacao_date || "", distrato: r.distrato_data || "" };
   }
   function htmlResumoTitulo(c) {
@@ -812,7 +814,7 @@
     return `<div class="u-resumo-tit"><div class="u-resumo-top"><span class="u-sit ${sit[1]}">${esc(sit[0])}</span><span>Título <b>${esc(c.titulo || "—")}</b>${c.contrato ? ` · contrato ${esc(c.contrato)}` : ""}</span></div>
       <div class="u-pago"><span><i style="width:${pPago.toFixed(1)}%"></i></span><small>${pct(pPago)} pago</small></div>`
       + window.IntegraUI.grade([
-        ["Valor do contrato", r.contrato ? brl(r.contrato) : "—"],
+        [r.contratoEst ? "Valor do contrato (pago + saldo)" : "Valor do contrato", r.contrato ? brl(r.contrato) : "—"],
         ["Já pago", brl(r.pago), "ok"],
         ["Saldo a receber", brl(r.saldo)],
         ["Em atraso", r.vencido ? brl(r.vencido) : "nada", r.vencido ? "ruim" : "ok"],
