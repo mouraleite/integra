@@ -2010,3 +2010,6 @@ button.pc-pl { margin-top: 12px; }
 .pc-st.qt .pc-st-ic { background: #475569; }
 .es-barra i.d, .es-u.d, .es-leg i.d { background: #e2e8f0; }
 .es-u.d { color: #334155; box-shadow: inset 0 0 0 1px #cbd5e1; }
+
+/* 13/12/2026: botão de compartilhar com toque novo (o Android recusa quando o arquivo demora a ficar pronto). */
+.pc-rel-enviar { width: 100%; margin-top: 10px; height: 48px; border-radius: 12px; border: 0; background: #25d366; color: #fff; font-weight: 700; font-size: 1rem; }

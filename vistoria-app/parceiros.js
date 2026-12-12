@@ -513,6 +513,7 @@
           <button type="button" class="${pn === "agendar" ? "on" : ""}" data-rel-acao="agendar:${t}">🗓️<span>Agendar</span></button>
         </div>
         ${painel}
+        ${R.pronto && R.pronto[t] ? `<button type="button" class="btn pc-rel-enviar" data-rel-acao="enviar:${t}">💬 Enviar agora pelo WhatsApp</button>` : ""}
         ${R.msg[t] ? `<p class="pc-rel-msg ${R.msg[t].erro ? "erro" : ""}">${esc(R.msg[t].txt)}</p>` : ""}
       </section>`;
     };
@@ -574,23 +575,48 @@
     const l = document.createElement("a"); l.href = url; l.download = a.nome; document.body.appendChild(l); l.click();
     setTimeout(() => { l.remove(); URL.revokeObjectURL(url); }, 60000);
   }
+  function relWhatsBaixado(a, nomeP, tipo) {
+    relSalvar(a);
+    window.open("https://wa.me/?text=" + encodeURIComponent(a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") + " (arquivo " + a.nome + " baixado no aparelho; anexe na conversa)"), "_blank", "noopener");
+    relMsg(tipo, "Este celular não deixa compartilhar este tipo de arquivo direto. O arquivo foi baixado: no WhatsApp que abriu, toque no clipe 📎 › Documento e escolha " + a.nome + ".");
+  }
+  /* "ok" | "cancelou" | "toque" (perdeu o toque, tentar de novo com um toque novo) | "nao" (aparelho não aceita o arquivo) */
+  async function relCompartilhar(a, nomeP) {
+    const f = typeof File === "function" ? new File([a.blob], a.nome, { type: a.mime }) : null;
+    if (!(f && navigator.share && navigator.canShare && navigator.canShare({ files: [f] }))) return "nao";
+    try { await navigator.share({ files: [f], title: a.titulo, text: a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") }); return "ok"; }
+    catch (e) {
+      if (e && e.name === "AbortError") return "cancelou";
+      if (e && e.name === "NotAllowedError" && !a._tentou) { a._tentou = true; return "toque"; }
+      return "nao";
+    }
+  }
   async function relAcao(acao, tipo) {
     const R = relEst();
+    if (acao === "enviar") {
+      const a = (R.pronto || {})[tipo];
+      if (!a) return;
+      const nomeP = ((est.dados[est.sel] || {}).d || {}).parceria;
+      const r = await relCompartilhar(a, nomeP); // chamado direto no toque, sem esperar nada antes
+      R.pronto[tipo] = null;
+      if (r === "ok") relMsg(tipo, "Escolha o WhatsApp na lista para mandar o arquivo.");
+      else if (r === "cancelou") relMsg(tipo, "");
+      else relWhatsBaixado(a, nomeP, tipo);
+      relRepintar(); return;
+    }
     if (acao === "email" || acao === "agendar") { R.painel[tipo] = R.painel[tipo] === acao ? "" : acao; relMsg(tipo, ""); relRepintar(); return; }
     R.ocupado[tipo] = acao; relMsg(tipo, acao === "baixar" ? "Gerando o arquivo…" : "Preparando o arquivo…"); relRepintar();
     try {
       const a = await relArquivo(tipo);
       const nomeP = ((est.dados[est.sel] || {}).d || {}).parceria;
       if (acao === "whats") {
-        const f = typeof File === "function" ? new File([a.blob], a.nome, { type: a.mime }) : null;
-        if (f && navigator.canShare && navigator.canShare({ files: [f] })) {
-          try { await navigator.share({ files: [f], title: a.titulo, text: a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") }); relMsg(tipo, "Escolha o WhatsApp na lista para mandar o arquivo."); }
-          catch (e) { relMsg(tipo, e && e.name === "AbortError" ? "" : "Não foi possível compartilhar. O arquivo foi baixado.", false); if (!(e && e.name === "AbortError")) relSalvar(a); }
-        } else {
-          relSalvar(a);
-          window.open("https://wa.me/?text=" + encodeURIComponent(a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") + " (arquivo " + a.nome + " baixado no aparelho; anexe na conversa)"), "_blank", "noopener");
-          relMsg(tipo, "Arquivo baixado. Anexe-o na conversa do WhatsApp que abriu.");
-        }
+        // O compartilhamento exige um toque "recente": como o arquivo leva alguns segundos para ficar pronto,
+        // o Android pode recusar. Nesse caso o arquivo fica guardado e o botão "Enviar agora" compartilha na hora.
+        const r = await relCompartilhar(a, nomeP);
+        if (r === "ok") relMsg(tipo, "Escolha o WhatsApp na lista para mandar o arquivo.");
+        else if (r === "cancelou") relMsg(tipo, "");
+        else if (r === "toque") { (R.pronto || (R.pronto = {}))[tipo] = a; relMsg(tipo, "Arquivo pronto. Toque em “Enviar agora pelo WhatsApp”."); }
+        else relWhatsBaixado(a, nomeP, tipo);
       } else { relSalvar(a); relMsg(tipo, "Arquivo baixado: " + a.nome); }
     } catch (e) { relMsg(tipo, e.message, true); }
     R.ocupado[tipo] = ""; relRepintar();
