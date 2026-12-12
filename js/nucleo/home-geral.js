@@ -238,7 +238,7 @@
         const i = j + 1, [ic, txt] = CLIMA(d.weather_code[i]), x = info(i);
         const dica = txt + " · mín " + tMin(i) + " · máx " + tMax(i) + (x.chove ? " · chuva " + x.pr + "% · " + mmTxt(x.mm) + (x.hr ? " · " + x.hr : "") : "");
         return `<div class="hg-t-dia" title="${esc(dica)}"><span class="hg-t-nome">${esc(nomeDia(t, i))}</span><span class="hg-t-ic">${ic}</span>
-          <span class="hg-t-pr">${x.chove ? "💧" + x.pr + "% · " + mmTxt(x.mm) : ""}</span><span class="hg-t-mx"><small>${tMin(i)}</small> ${tMax(i)}</span></div>`;
+          <span class="hg-t-pr${x.chove ? "" : " sem"}">${x.chove ? "💧" + x.pr + "% · " + mmTxt(x.mm) : "sem chuva"}</span><span class="hg-t-mx"><small>${tMin(i)}</small> ${tMax(i)}</span></div>`;
       }).join("");
       const h0 = info(0);
       const hoje = h0.chove ? `<div class="hg-t-hoje">🌧️ Chuva hoje · ${h0.pr}% · ${mmTxt(h0.mm)}${h0.hr ? " · " + esc(h0.hr) : ""}</div>` : "";
@@ -306,25 +306,18 @@
       const fmt = (n) => n.toLocaleString("pt-BR");
       const quando = c.data ? new Date(String(c.data).slice(0, 10) + "T12:00:00").toLocaleDateString("pt-BR") : "";
       box.innerHTML = `<div class="hg-est-topo"><b>${fmt(total)}</b><span>lotes disponíveis<small>${lista.length} empreendimentos</small></span></div>
-        <p class="hg-est-nota">% = parte de cada empreendimento nos ${fmt(total)} lotes disponíveis. Clique para ver todas as unidades.</p>
+        <p class="hg-est-nota">% = parte de cada empreendimento nos ${fmt(total)} lotes disponíveis. Clique para ver o mapa das quadras.</p>
         <div class="hg-est-lista">${top.map(([n, v, x, o], i) => `<div class="hg-est-item"><button type="button" class="hg-est-l${o ? " outros" : ""}" data-hg-est="${i}" title="${esc(n)}: ${fmt(v)} lotes disponíveis · ${Math.round(v / total * 100)}% de todo o estoque disponível">
           <span class="hg-est-n"><b>${esc(o ? n : curtoEmp(n))}</b>${!o && cidadeEmp(n) ? `<small>${esc(tituloEmp(cidadeEmp(n)))}</small>` : ""}</span>
           <span class="hg-est-b"><i style="width:${Math.max(3, v / max * 100).toFixed(0)}%"></i></span>
-          <span class="hg-est-v">${fmt(v)}<small>${Math.round(v / total * 100)}%</small></span></button><div class="hg-est-det" hidden></div></div>`).join("")}</div>
+          <span class="hg-est-v">${fmt(v)}<small>${Math.round(v / total * 100)}%</small></span></button></div>`).join("")}</div>
         <div class="hg-est-pe"><span>${quando ? "Posição do Sienge em " + quando : ""}</span><a href="#" class="hg-est-ver">Ver estoque →</a></div>`;
       const abrir = (e) => { if (e) e.preventDefault(); if (typeof window.switchTab === "function") window.switchTab("estoque-comercial", "Posição de estoque"); };
       const a = box.querySelector(".hg-est-ver");
       if (a) a.onclick = abrir;
+      // 12/12/2026: o clique abre um pop-up com o quadro das unidades e o mapa das quadras (como no app), sem sair da Home.
       box.querySelectorAll("[data-hg-est]").forEach((b) => {
-        b.onclick = () => {
-          const det = b.nextElementSibling, aberto = !det.hidden;
-          box.querySelectorAll(".hg-est-det").forEach((d) => { d.hidden = true; d.innerHTML = ""; });
-          box.querySelectorAll(".hg-est-l").forEach((x) => x.classList.remove("on"));
-          if (aberto) return;
-          det.innerHTML = this.quadro(this._top[Number(b.getAttribute("data-hg-est"))][2]);
-          det.hidden = false; b.classList.add("on");
-          const l = det.querySelector(".hg-est-abrir"); if (l) l.onclick = abrir;
-        };
+        b.onclick = () => { const [n, , x, o] = this._top[Number(b.getAttribute("data-hg-est"))]; this.popup(n, x, o); };
       });
     },
     // Quadro das unidades do empreendimento: vendidos, disponíveis, reserva técnica e reservados.
@@ -336,7 +329,54 @@
       const seg = (k, cl) => x[k] ? `<i class="${cl}" style="width:${(x[k] / t * 100).toFixed(1)}%"></i>` : "";
       return `<div class="hg-eq">${I.map(([k, rot, cl]) => `<div class="hg-eq-c ${cl}${x[k] ? "" : " zero"}"><b>${fmt(x[k])}</b><span>${rot}</span><small>${pc(x[k] || 0)}</small></div>`).join("")}</div>
         <div class="hg-eq-barra">${I.map(([k, , cl]) => seg(k, cl)).join("")}${seg("x", "x")}</div>
-        <div class="hg-eq-pe"><span>${fmt(t)} lotes no total${x.x ? " · " + fmt(x.x) + " em outras situações" : ""}</span><a href="#" class="hg-est-abrir">Abrir no estoque →</a></div>`;
+        <div class="hg-eq-pe"><span>${fmt(t)} lotes no total${x.x ? " · " + fmt(x.x) + " em outras situações" : ""}</span></div>`;
+    },
+    // Pop-up do empreendimento: quadro das unidades + mapa das quadras (lote a lote, mesma regra de vistoria-app/estoque.js).
+    async popup(nome, x, outros) {
+      document.getElementById("hg-mp")?.remove();
+      const ov = document.createElement("div");
+      ov.id = "hg-mp"; ov.className = "hg-mp-fundo";
+      const cid = outros ? "" : tituloEmp(cidadeEmp(nome));
+      ov.innerHTML = `<div class="hg-mp" role="dialog" aria-modal="true"><div class="hg-mp-cab"><div><b>${esc(outros ? nome : curtoEmp(nome))}</b>${cid ? `<small>${esc(cid)}</small>` : ""}</div><button type="button" class="hg-mp-x" aria-label="Fechar">✕</button></div>
+        <div class="hg-mp-corpo">${this.quadro(x)}<div class="hg-mp-mapa">${outros ? `<p class="hg-mu">Escolha um empreendimento da lista para ver o mapa das quadras.</p>` : `${SPIN("Carregando o mapa das quadras…")}`}</div></div></div>`;
+      document.body.appendChild(ov);
+      const fechar = () => { ov.remove(); document.removeEventListener("keydown", esc_); };
+      const esc_ = (e) => { if (e.key === "Escape") fechar(); };
+      document.addEventListener("keydown", esc_);
+      ov.onclick = (e) => { if (e.target === ov) fechar(); };
+      ov.querySelector(".hg-mp-x").onclick = fechar;
+      if (outros) return;
+      const alvo = ov.querySelector(".hg-mp-mapa");
+      try {
+        const L = [];
+        for (let de = 0; de < 5000; de += 1000) {
+          const r = await window.sb.from("estoque_comercial").select("id, name, commercial_stock, area, rel_fin, quitado").eq("enterprise_name", nome).order("id").range(de, de + 999);
+          if (r.error) throw r.error;
+          L.push(...(r.data || []));
+          if (!r.data || r.data.length < 1000) break;
+        }
+        const SIT = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado", x: "Outra situação" };
+        const lotes = L.filter((l) => (Number(l.area) || 0) < 20000).map((l) => {
+          const raw = String(l.commercial_stock || "").trim().toUpperCase(), rel = String(l.rel_fin || "").toLowerCase();
+          let t = (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente" || raw === "T" || raw === "O") ? "V" : raw;
+          if (!["V", "D", "R", "C"].includes(t)) t = "x";
+          const nm = String(l.name || ""); const i = nm.lastIndexOf("-");
+          return { id: String(l.id), nome: nm, q: i > 0 ? nm.slice(0, i) : "", n: i > 0 ? nm.slice(i + 1) : nm, t, area: Number(l.area) || 0 };
+        }).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }));
+        if (!lotes.length) { alvo.innerHTML = `<p class="hg-mu">Sem lotes cadastrados.</p>`; return; }
+        const Q = {}; lotes.forEach((l) => { (Q[l.q] = Q[l.q] || []).push(l); });
+        const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+        alvo.innerHTML = `<div class="hg-mp-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>
+          <div class="hg-mp-sel">Clique num lote para ver a situação e a área.</div>
+          <div class="hg-mp-quadras">${Object.keys(Q).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="hg-mp-q"><div class="hg-mp-qn">${q ? "Quadra " + esc(q) : "Lotes"}<small>${fmt(Q[q].filter((l) => l.t === "D").length)} disp. de ${fmt(Q[q].length)}</small></div>
+            <div class="hg-mp-g">${Q[q].map((l) => `<button type="button" class="hg-mp-u ${l.t.toLowerCase()}" data-l="${esc(l.id)}" title="${esc(l.nome)} · ${SIT[l.t]}">${esc(l.n)}</button>`).join("")}</div></div>`).join("")}</div>`;
+        const sel = alvo.querySelector(".hg-mp-sel");
+        alvo.querySelectorAll("[data-l]").forEach((b) => { b.onclick = () => {
+          const l = lotes.find((y) => y.id === b.getAttribute("data-l")); if (!l) return;
+          alvo.querySelectorAll(".hg-mp-u.on").forEach((y) => y.classList.remove("on")); b.classList.add("on");
+          sel.innerHTML = `Lote <b>${esc(l.nome)}</b> · ${SIT[l.t]}${l.area ? " · " + fmt(Math.round(l.area)) + " m²" : ""}`;
+        }; });
+      } catch (e) { alvo.innerHTML = `<p class="hg-mu">Não consegui carregar o mapa: ${esc(e.message || e)}</p>`; }
     }
   };
 
@@ -440,12 +480,15 @@
       const soma = (A) => A.reduce((t, x) => ({ v: t.v + x.v, d: t.d + x.d, s: t.s + x.s }), { v: 0, d: 0, s: 0 });
       const fmt = (n) => Number(n).toLocaleString("pt-BR");
       const sal = (n) => `<span class="${n < 0 ? "neg" : n > 0 ? "pos" : ""}">${n > 0 ? "+" : ""}${fmt(n)}</span>`;
-      const lin = (nome, sub, x, cls) => `<tr class="${cls || ""}"><td><b>${esc(nome)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</td><td class="v">${fmt(x.v)}</td><td class="d">${fmt(x.d)}</td><td class="s">${sal(x.s)}</td></tr>`;
-      const th = (k, rot) => `<th><button type="button" data-hg-ord="${k}" class="${ord === k ? "on" : ""}">${rot}${ord === k ? " ▼" : ""}</button></th>`;
+      // 12/12/2026: colunas de largura fixa (ordenar não desloca a tabela), posição, barrinhas e saldo em selo.
+      const mx = Math.max(1, ...top.map((x) => Math.max(x.v, x.d)));
+      const barra = (n, cl) => `<span class="hg-rk-num">${fmt(n)}</span><span class="hg-rk-bar ${cl}"><i style="width:${Math.max(n ? 4 : 0, n / mx * 100).toFixed(0)}%"></i></span>`;
+      const lin = (nome, sub, x, cls, pos) => `<tr class="${cls || ""}"><td class="n">${pos ? `<span class="hg-rk-pos p${pos}">${pos}</span>` : `<span class="hg-rk-pos vazio"></span>`}<span class="hg-rk-nm"><b>${esc(nome)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></td><td class="v">${cls ? `<span class="hg-rk-num">${fmt(x.v)}</span>` : barra(x.v, "v")}</td><td class="d">${cls ? `<span class="hg-rk-num">${fmt(x.d)}</span>` : barra(x.d, "d")}</td><td class="s"><span class="hg-rk-sal ${x.s < 0 ? "neg" : x.s > 0 ? "pos" : "zero"}">${x.s > 0 ? "+" : ""}${fmt(x.s)}</span></td></tr>`;
+      const th = (k, rot) => `<th class="${k}"><button type="button" data-hg-ord="${k}" class="${ord === k ? "on" : ""}">${rot}<i>▼</i></button></th>`;
       const o = soma(resto), t = soma(L);
-      box.innerHTML = `<div class="hg-rk-tit">Por empreendimento · ${ano ? "últimos 12 meses" : "mês atual"}<small>clique em Vendas, Distratos ou Saldo para ordenar</small></div>
-        <table class="hg-rk-t"><thead><tr><th>Empreendimento</th>${th("v", "Vendas")}${th("d", "Distratos")}${th("s", "Saldo")}</tr></thead>
-        <tbody>${top.map((x) => lin(curtoEmp(x.n), tituloEmp(cidadeEmp(x.n)), x)).join("")}${resto.length ? lin("Outros (" + resto.length + ")", "", o, "outros") : ""}</tbody>
+      box.innerHTML = `<div class="hg-rk-tit"><span><span class="hg-rk-ic">🏆</span>Por empreendimento · ${ano ? "últimos 12 meses" : "mês atual"}</span><small>clique em Vendas, Distratos ou Saldo para ordenar</small></div>
+        <table class="hg-rk-t"><colgroup><col><col style="width:22%"><col style="width:22%"><col style="width:96px"></colgroup><thead><tr><th>Empreendimento</th>${th("v", "Vendas")}${th("d", "Distratos")}${th("s", "Saldo")}</tr></thead>
+        <tbody>${top.map((x, i) => lin(curtoEmp(x.n), tituloEmp(cidadeEmp(x.n)), x, "", i + 1)).join("")}${resto.length ? lin("Outros (" + resto.length + ")", "", o, "outros") : ""}</tbody>
         <tfoot>${lin("Total", "", t, "total")}</tfoot></table>`;
       box.querySelectorAll("[data-hg-ord]").forEach((b) => { b.onclick = () => { this._ord = b.getAttribute("data-hg-ord"); this.ranking(R, ano); }; });
     },

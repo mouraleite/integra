@@ -15132,3 +15132,61 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .cc-table.pc-imp-tab tr.is-aviso td.pc-imp-obs { color: #92400e; }
 .cc-table.pc-imp-tab tr.is-erro td.pc-imp-obs { color: #b91c1c; font-weight: 600; }
 .cc-table.pc-imp-tab td:first-child { text-overflow: clip; padding-left: 8px; padding-right: 2px; }
+
+/* 12/12/2026: Home › ranking por empreendimento (larguras fixas, posição, barrinhas, saldo em selo) e pop-up do mapa de lotes. */
+.hg-rk { margin-top: 16px; border-top: 0; padding: 14px 14px 10px; background: linear-gradient(180deg, #f8fbf9, #fff); border: 1px solid #e6efe9; border-radius: 14px; }
+.hg-rk-tit { font-size: .92rem; margin-bottom: 10px; }
+.hg-rk-ic { margin-right: 6px; }
+.hg-rk-t { table-layout: fixed; }
+.hg-rk-t th { padding: 6px 10px; }
+.hg-rk-t th button { display: inline-flex; align-items: center; gap: 4px; }
+.hg-rk-t th button i { font-style: normal; font-size: .6rem; opacity: 0; transition: opacity .15s; }
+.hg-rk-t th button.on i { opacity: 1; }
+.hg-rk-t th button:hover i { opacity: .4; }
+.hg-rk-t th.v button.on { color: #15803d; border-bottom-color: #15803d; } .hg-rk-t th.d button.on { color: #dc2626; border-bottom-color: #dc2626; }
+.hg-rk-t td { padding: 8px 10px; vertical-align: middle; }
+.hg-rk-t tbody tr { transition: background .15s; } .hg-rk-t tbody tr:hover { background: #f3faf6; }
+.hg-rk-t td.n { display: flex; align-items: center; gap: 10px; }
+.hg-rk-nm { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.hg-rk-nm b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hg-rk-t td .hg-rk-nm small { margin-left: 0; font-size: .7rem; }
+.hg-rk-pos { flex: 0 0 24px; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; font-weight: 800; color: #105436; background: #e7f3ec; }
+.hg-rk-pos.p1 { background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #fff; } .hg-rk-pos.p2 { background: linear-gradient(135deg, #cbd5e1, #94a3b8); color: #fff; } .hg-rk-pos.p3 { background: linear-gradient(135deg, #f0b27a, #c2703d); color: #fff; }
+.hg-rk-pos.vazio { background: transparent; }
+.hg-rk-t td.v, .hg-rk-t td.d { text-align: right; }
+.hg-rk-num { display: inline-block; min-width: 38px; font-variant-numeric: tabular-nums; }
+.hg-rk-bar { display: block; height: 5px; border-radius: 999px; background: #eef2f0; margin-top: 4px; overflow: hidden; }
+.hg-rk-bar i { display: block; height: 100%; border-radius: 999px; margin-left: auto; }
+.hg-rk-bar.v i { background: linear-gradient(90deg, #86efac, #16a34a); } .hg-rk-bar.d i { background: linear-gradient(90deg, #fca5a5, #dc2626); }
+.hg-rk-sal { display: inline-block; min-width: 56px; text-align: center; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.hg-rk-sal.pos { background: #dcfce7; color: #14532d; } .hg-rk-sal.neg { background: #fee2e2; color: #991b1b; } .hg-rk-sal.zero { background: #f1f5f9; color: #475569; }
+.hg-rk-t tfoot td { background: #105436; color: #fff; } .hg-rk-t tfoot td b, .hg-rk-t tfoot td.v, .hg-rk-t tfoot td.d { color: #fff; }
+.hg-rk-t tfoot td:first-child { border-radius: 10px 0 0 10px; } .hg-rk-t tfoot td:last-child { border-radius: 0 10px 10px 0; }
+.hg-rk-t tfoot .hg-rk-sal { background: rgba(255,255,255,.18); color: #fff; }
+.hg-est-l { cursor: pointer; }
+.hg-mp-fundo { position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.hg-mp { background: #fff; border-radius: 16px; width: min(880px, 100%); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(15,23,42,.3); overflow: hidden; }
+.hg-mp-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 18px; background: linear-gradient(135deg, #105436, #1a7a50); color: #fff; }
+.hg-mp-cab b { font-size: 1.05rem; display: block; } .hg-mp-cab small { opacity: .8; font-size: .78rem; }
+.hg-mp-x { border: 0; background: rgba(255,255,255,.15); color: #fff; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: .95rem; }
+.hg-mp-x:hover { background: rgba(255,255,255,.28); }
+.hg-mp-corpo { padding: 14px 18px 18px; overflow-y: auto; }
+.hg-mp-mapa { margin-top: 12px; }
+.hg-spin-l { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: .85rem; padding: 12px 0; }
+.hg-mp-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .74rem; color: #475569; margin-bottom: 6px; }
+.hg-mp-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.hg-mp-leg i.v, .hg-mp-u.v { background: #94a3b8; } .hg-mp-leg i.d, .hg-mp-u.d { background: #16a34a; } .hg-mp-leg i.r, .hg-mp-u.r { background: #f59e0b; } .hg-mp-leg i.c, .hg-mp-u.c { background: #6366f1; } .hg-mp-u.x { background: #a855f7; }
+.hg-mp-sel { font-size: .8rem; color: #334155; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; }
+.hg-mp-quadras { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.hg-mp-q { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; }
+.hg-mp-qn { font-weight: 700; font-size: .8rem; color: #0f172a; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 6px; }
+.hg-mp-qn small { font-weight: 500; color: #64748b; font-size: .7rem; }
+.hg-mp-g { display: flex; flex-wrap: wrap; gap: 3px; }
+.hg-mp-u { min-width: 30px; height: 24px; border: 0; border-radius: 5px; color: #fff; font-size: .66rem; font-weight: 700; cursor: pointer; padding: 0 4px; }
+.hg-mp-u:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.hg-mp-u.on { outline: 2px solid #0f172a; outline-offset: 1px; }
+
+/* 12/12/2026: Tempo, colunas fixas (ícone sempre alinhado) e "sem chuva" nos dias secos. */
+.hg-t-dia, .hg-lado .hg-t-dia { grid-template-columns: 58px 28px minmax(0, 1fr) 64px; }
+.hg-t-dia .hg-t-ic { text-align: center; }
+.hg-t-pr.sem { color: #94a3b8; font-weight: 500; }
