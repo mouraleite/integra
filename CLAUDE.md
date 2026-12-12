@@ -230,3 +230,18 @@ Pedido do Marcelo: a tela abre num painel executivo que responde sem rolar e sem
   - De-para: Engenharia → Engenharia Obras; Pagadoria → Tesouraria; Relacionamento → Atendimento ao Cliente; Projetos → Projetos planejamento; os outros pelo nome.
   - Ordem (decisões do Marcelo, 10/12/2026): 1) par da compilação com um departamento; 2) centro "TIME | X" → X (`TIMES_2027`: na V2 cada departamento ganhou o seu centro TIME com o que orçou na compilação, onde tudo estava no 70116); 3) par com vários departamentos → proporção da compilação; 4) centro com um só departamento na compilação → ele (conta que mudou); 5) diretores 70104 a 70107 → Controladoria; 6) regra de 2026, sem o rateio pelo realizado (distribuição de lucro, repasses e aportes → Tesouraria; contas comuns → Controladoria).
 - Gravado em `orion_config/departamento_orcamento_2027` (`itens: {origem, pares: [{cc, conta, deptos: {id: fração}}]}`, sem valores). Carregado uma vez pela compilação V1. O botão "Departamentos do orçado 2027" saiu da tela (pedido do Marcelo, 10/12/2026); se a compilação mudar, recolocar o botão, que chama `carregarDep2027`/`montarDep2027` em `orion-analise.js`.
+
+## Remodelagem do Acompanhamento por área (12/12/2026, Fase 2)
+
+Imagens aprovadas pelo Marcelo em 12/12/2026; esta seção vale no lugar do que "Filtros da tela por área" e "Aba Resumo" dizem sobre anos, "O que ver", "comparado com", YTD/YTG/FY próprio dos Maiores desvios e "Valores em R$ mil" (tudo isso saiu).
+- **Filtros** (`htmlFiltrosArea`), em 2 linhas: "Ver [dep] em [ano único] em [planos] · [Orçado | Forecast N+M]" e "Período [YTD|YTG|FY] [Mês ▾] · Visão · [Mil|Milhões] · [Comparar com ano−1]". Estado: `modoA`, `per`, `meses`, `unid`, `comAnt`. A tela sempre abre no ano atual, Orçado, FY, Mil, sem o ano anterior (só departamento, aba, Visão e "Esconder zeradas" voltam das preferências).
+- **Um cálculo só**: `calcular` lê sempre realizado + forecast (versão mais recente, Aprovado ou Importado Sienge) × orçado do ano. Orçado/Forecast é só a forma de mostrar (`modoOrc`, `valPer`, `valMes`):
+  - Orçado: realizado e variação só nos meses fechados; mês aberto e YTG = "–"; FY (ou meses) = orçado do período inteiro com a variação dos meses fechados (decisão P2).
+  - Forecast: realizado até o corte + forecast depois × orçado. Sem forecast no ano, o botão fica desligado.
+  - "novo" quando o orçado é zero e há realizado (regra de antes, P1).
+- **Ano anterior** (`comAnt`): só valor, sem variação. `lerRealizadoAno` (mesma regra do realizado; com departamento, pelo departamento do título); `montar` roda `analiseOrcamentoAnual` de novo com o realizado do ano anterior no lugar do orçado e põe `ant`/`ant_mldu` em cada nó. Aparece nos cartões, no gráfico (cinza), nas tabelas do Resumo (a coluna sai abaixo de 1600 px), no Detalhamento ("Real aa" depois da Var) e na janela.
+- **Unidade** (`fmU`, `uTxt`): Mil = 0 casas; Milhões = 3 casas (gráfico, 2). Abaixo de R$ 500 = "–".
+- **Gráfico** (`seriesMensal`, `criarGrafico`): sempre jan a dez; meses fora do período ficam claros; rótulo em pé quando não cabe; no Forecast, linha no corte. Botão ⤢ abre o gráfico ampliado (`ampliarGrafico`; fecha no X, Esc ou clique fora).
+- **Maiores desvios**: período da tela (`perK`); no Orçado sem mês fechado (YTG, ano futuro), caixa explicando e sugerindo o Forecast.
+- Conferido na Vercel em 12/12/2026: cartões, Detalhamento e gráfico batem com os valores de antes da mudança; cabe em 1366×768 sem aumentar o topo.
+- Próximo: Fase 3, proposta de melhoria das janelas (imagens antes × depois); só implementar com aprovação.
