@@ -1415,3 +1415,4 @@ body.pg-aberto { overflow: hidden; }
 .es-u.d::after { background: rgba(255, 255, 255, 0.95); }
 .es-resumo .v b { color: #15803d; } .es-resumo .d b { color: #475569; }
 .es-card.d b { color: #475569; } .es-card.v b { color: #15803d; }
+.pc-vel { margin: 2px 0 8px; }

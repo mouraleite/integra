@@ -101,11 +101,20 @@
     </section>`;
   }
 
+  // 12/12/2026: velocímetro de quanto do loteamento já foi vendido (vendidos ÷ total de lotes).
+  function velVendido(t) {
+    const G = window.IntegraCelularGraf;
+    if (!G || !(t && t.total > 0)) return "";
+    const p = t.V / t.total * 100;
+    return `<div class="pc-vel">${G.velocimetro(p, { texto: p.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", rotulo: "vendido · " + int(t.V) + " de " + int(t.total) + " lotes", cor: "#16a34a", trilho: "#e2e8f0", extremos: ["0%", "100%"], grande: true })}</div>`;
+  }
+
   function htmlEstoque(e) {
     const t = e.total;
     const barra = (x) => `<span class="es-barra">${["V", "D", "R", "C"].map((k) => (x[k] ? `<i class="${k.toLowerCase()}" style="width:${(x[k] / x.total * 100).toFixed(2)}%"></i>` : "")).join("")}${x.outros ? `<i class="x" style="width:${(x.outros / x.total * 100).toFixed(2)}%"></i>` : ""}</span>`;
     return `<section class="card pc-card">
       <h3>Posição do estoque</h3>
+      ${velVendido(t)}
       <div class="es-resumo">
         <div><b>${int(t.total)}</b><span>lotes no total</span></div>
         <div class="v"><b>${int(t.V)}</b><span>vendidos · ${pc(t.V, t.total)}</span></div>
