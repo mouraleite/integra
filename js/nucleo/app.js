@@ -3841,6 +3841,7 @@ window.bootEngenhariaCaucao = function () {
     "orcamento-acompanhamento": "orcamento", "resultado-caixa": "orcamento", "tabelas-vigentes": "orcamento",
     "marketing-eventos": "marketing", "construcao-marketing": "marketing", "marketing-budget": "marketing",
     "marketing-config": "marketing", "prestacao-contas": "marketing",
+    "comercial-budget": "marketing", "comercial-budget-config": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "mutuo-config": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
     "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
@@ -4216,6 +4217,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
     "comercial-black-list": "Black list",
+    "comercial-budget": "Budget comercial",
+    "comercial-budget-config": "Configurações do budget",
     "vistoria": "Vistoria (link)",
     "vistoria-app": "Vistoria (app)",
     "controle-comissao": "Controle de comissão",
@@ -4344,6 +4347,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "condicoes-pagamento": "file-text",
     "tabelas-vigentes": "table",
     "comercial-black-list": "user-x",
+    "comercial-budget": "wallet",
+    "comercial-budget-config": "settings",
     "vistoria": "camera",
     "vistoria-app": "smartphone",
     "controle-comissao": "percent",
@@ -4592,6 +4597,10 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof MarketingApp !== "undefined") MarketingApp.init();
   } else if (tabId === "marketing-budget") {
     if (typeof MarketingBudgetApp !== "undefined") MarketingBudgetApp.init();
+  } else if (tabId === "comercial-budget") {
+    if (window.ComercialBudgetApp) ComercialBudgetApp.init();
+  } else if (tabId === "comercial-budget-config") {
+    if (window.ComercialConfigApp) ComercialConfigApp.init();
   } else if (tabId === "marketing-config") {
     if (typeof MarketingConfigApp !== "undefined") MarketingConfigApp.init();
     else {

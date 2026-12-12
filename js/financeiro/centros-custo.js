@@ -257,6 +257,17 @@ const CentrosCustoApp = {
     );
     
     custom.valor_vgv = parseFloat(document.getElementById(`edit-vgv-${id}`).value) || 0;
+    // 13/12/2026: % de marketing e % comercial do budget (VGV × %). Vazio = sem verba configurada aqui.
+    const pctCampo = (el) => {
+      const t = String(el ? el.value : '').trim().replace(',', '.');
+      if (t === '') return null;
+      const n = Number(t);
+      return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n * 1000) / 1000)) : null;
+    };
+    const pMkt = pctCampo(document.getElementById(`edit-perc-mkt-${id}`));
+    const pCom = pctCampo(document.getElementById(`edit-perc-comercial-${id}`));
+    if (pMkt == null) delete custom.perc_mkt; else custom.perc_mkt = pMkt;
+    if (pCom == null) delete custom.perc_comercial; else custom.perc_comercial = pCom;
     custom.perc_ml = percMl;
     custom.perc_terrenista = percTerr;
     if (par) {
@@ -905,10 +916,17 @@ const CentrosCustoApp = {
                 <input type="number" id="edit-vgv-${id}" class="form-control" step="0.01" value="${vgv}">
                 ${(() => {
                   const obra = window.SiengeApiService && SiengeApiService.obraVgvCache ? SiengeApiService.obraVgvCache(id) : null;
-                  return obra && obra.vgv > 0
-                    ? `<small class="cce-hint is-ok">VGV na obra (Sienge): ${obra.vgv.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}. Este é o valor usado.</small>`
-                    : `<small class="cce-hint">A obra no Sienge não tem VGV. Vale o valor digitado aqui.</small>`;
+                  const sienge = obra && obra.vgv > 0 ? ` VGV na obra (Sienge): ${obra.vgv.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.` : '';
+                  return `<small class="cce-hint${vgv > 0 ? ' is-ok' : ''}">Vale o valor digitado aqui; vazio, usa o do Sienge.${sienge}</small>`;
                 })()}
+              </div>
+              <div>
+                <label class="cce-label">Budget: % de marketing e % comercial do VGV</label>
+                <div style="display:flex;gap:8px;">
+                  <input type="text" inputmode="decimal" id="edit-perc-mkt-${id}" class="form-control" placeholder="% MKT" value="${custom.perc_mkt != null && custom.perc_mkt !== '' ? String(custom.perc_mkt).replace('.', ',') : ''}" oninput="CentrosCustoApp.verbaBudget('${id}')" title="% de marketing">
+                  <input type="text" inputmode="decimal" id="edit-perc-comercial-${id}" class="form-control" placeholder="% Comercial" value="${custom.perc_comercial != null && custom.perc_comercial !== '' ? String(custom.perc_comercial).replace('.', ',') : ''}" oninput="CentrosCustoApp.verbaBudget('${id}')" title="% comercial">
+                </div>
+                <small class="cce-hint" id="edit-verba-${id}">${this.verbaBudgetTxt(id, vgv, custom.perc_mkt, custom.perc_comercial)}</small>
               </div>
               <div>
                 <label class="cce-label">Tipo de Centro de Custo</label>
@@ -1424,13 +1442,32 @@ const CentrosCustoApp = {
     this.preencherVgvObra(filteredCCs);
   },
 
-  /* VGV vem do cadastro da obra no Sienge; o valor digitado aqui só vale quando a obra não tem VGV. */
+  /* 13/12/2026: o VGV digitado no centro de custo manda; vazio, vale o do cadastro da obra no Sienge. */
   vgvDe(id) {
-    const obra = window.SiengeApiService && SiengeApiService.obraVgvCache ? SiengeApiService.obraVgvCache(id) : null;
-    if (obra && obra.vgv > 0) return { valor: obra.vgv, fonte: 'obra' };
     const manual = parseFloat(this.customOf(id).valor_vgv) || 0;
     if (manual > 0) return { valor: manual, fonte: 'manual' };
+    const obra = window.SiengeApiService && SiengeApiService.obraVgvCache ? SiengeApiService.obraVgvCache(id) : null;
+    if (obra && obra.vgv > 0) return { valor: obra.vgv, fonte: 'obra' };
     return { valor: 0, fonte: obra ? 'sem' : 'pendente' };
+  },
+
+  /* 13/12/2026: verbas do budget (VGV × % MKT e VGV × % comercial) mostradas no modal enquanto digita. */
+  verbaBudgetTxt(id, vgvDigitado, pMkt, pCom) {
+    const vgv = Number(vgvDigitado) > 0 ? Number(vgvDigitado) : this.vgvDe(id).valor;
+    const n = (v) => { const x = Number(String(v == null ? '' : v).replace(',', '.')); return String(v == null ? '' : v).trim() !== '' && Number.isFinite(x) ? x : null; };
+    const brl = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+    const a = n(pMkt), b = n(pCom);
+    if (!(vgv > 0)) return 'Sem VGV: as verbas aparecem quando houver VGV.';
+    const partes = [];
+    if (a != null) partes.push(`Verba MKT ${brl(vgv * a / 100)}`);
+    if (b != null) partes.push(`Verba comercial ${brl(vgv * b / 100)}`);
+    return partes.length ? partes.join(' · ') : 'Vazio = sem verba deste budget neste centro de custo.';
+  },
+  verbaBudget(id) {
+    const el = document.getElementById(`edit-verba-${id}`);
+    if (!el) return;
+    const v = (x) => (document.getElementById(x) || {}).value;
+    el.textContent = this.verbaBudgetTxt(id, parseFloat(v(`edit-vgv-${id}`)) || 0, v(`edit-perc-mkt-${id}`), v(`edit-perc-comercial-${id}`));
   },
 
   vgvCellHtml(id) {
@@ -1438,8 +1475,8 @@ const CentrosCustoApp = {
     if (!(v.valor > 0)) return '-';
     const txt = v.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     return v.fonte === 'obra'
-      ? `<span title="VGV do cadastro da obra no Sienge">${txt}</span>`
-      : `<span title="Digitado no centro de custo (a obra não tem VGV)" style="color:#64748b;">${txt}</span>`;
+      ? `<span title="VGV do cadastro da obra no Sienge (o centro de custo está sem VGV)" style="color:#64748b;">${txt}</span>`
+      : `<span title="VGV digitado no centro de custo">${txt}</span>`;
   },
 
   async preencherVgvObra(list) {

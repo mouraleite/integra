@@ -240,6 +240,13 @@ async function montarResumo(parceria, hoje, filtro) {
   let obras = [];
   try { obras = await lerObras(centros.map((c) => c.id), hoje); } catch (e) { console.warn("[parceiro] obras: " + (e && e.message)); }
   if (sel) obras = obras.filter((o) => sel.some((id) => String(o.id) === id || String(o.id).slice(0, 3) === id.slice(0, 3)));
+  let verbas = { mkt: null, comercial: null };
+  try {
+    const r = await supabaseAdmin().from("configuracoes").select("chave, valor").in("chave", ["marketing/budget_celular", "comercial/budget_celular"]);
+    if (r.error) throw r.error;
+    const doc = (k) => ((r.data || []).find((x) => x.chave === k) || {}).valor || null;
+    verbas = core.verbasParceria(doc("marketing/budget_celular"), doc("comercial/budget_celular"), emps);
+  } catch (e) { console.warn("[parceiro] verbas: " + (e && e.message)); }
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
   return {
     parceria: { id: parceria.id, nome: core.nomeParceria(parceria), empresa: parceria.company_name || "" },
@@ -251,6 +258,7 @@ async function montarResumo(parceria, hoje, filtro) {
     recebiveis: core.recebiveis(lotes, hoje),
     inadimplencia: core.inadimplencia(lotes, hoje),
     obras: core.obrasComConcluidas(obras, emps.filter((id) => lotes.some((l) => String(l.enterprise_id) === id && core.codigoEstoque(l) === "V")).map((id) => ({ id, nome: nomes[id] }))),
+    verbas,
     posicaoEm: posicao.slice(0, 10),
     geradoEm: new Date().toISOString()
   };

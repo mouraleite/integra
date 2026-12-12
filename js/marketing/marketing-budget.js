@@ -10,6 +10,26 @@
    A aba Contratos mostra quem está em dia, quem não pagou nada e quem deve a entrada (possíveis cancelamentos).
    A aba Perfil da venda cruza sexo e idade dos clientes com a situação de pagamento e os cancelamentos. */
 const MarketingBudgetApp = {
+  /* 13/12/2026: a mesma tela serve ao Budget comercial (ComercialBudgetApp, no fim do arquivo). O que muda por tipo
+     fica nestas propriedades: nomes dos objetos e das raízes, grupo de contas, nome do centro "integral" e o campo do %
+     no centro de custo (Financeiro › Centros de custo). */
+  TIPO: "mkt",
+  NOME: "MarketingBudgetApp",
+  CFG_NOME: "MarketingConfigApp",
+  ROOT: "marketing-budget-root",
+  ROOT_OUTRO: "comercial-budget-root",
+  CFG_TAB: "marketing-config",
+  ROT: "marketing",
+  TITULO: "Budget de marketing",
+  ROT_VERBA: "Verba de marketing",
+  CC_NOME: "MARKETING",
+  GRUPO_ID: "g_05_02",
+  GRUPO_NOME: "MARKETING",
+  PREFIXO: "2.03.05",
+  CAMPO_PCT: "perc_mkt",
+  cfgApp() {
+    return window[this.CFG_NOME] || null;
+  },
   CONFIG_COLLECTION: "marketing_budget_config",
   CACHE_TITULOS_COL: "marketing_budget_titulos",
   CACHE_VENDAS_COL: "marketing_budget_vendas",
@@ -83,7 +103,7 @@ const MarketingBudgetApp = {
   ccTemMarketing(ccId, ccNome) {
     const cc = (this.state.costCenters || []).find((c) => String(c.id) === String(ccId));
     const nome = (cc && (cc.name || cc.nome)) || ccNome || "";
-    return this.fold(nome).includes("MARKETING");
+    return this.fold(nome).includes(this.CC_NOME);
   },
 
   /**
@@ -95,14 +115,14 @@ const MarketingBudgetApp = {
     if (!cats.length && window.SiengeApiService && typeof SiengeApiService.getPaymentCategories === "function") {
       try { cats = await SiengeApiService.getPaymentCategories() || []; } catch (e) { cats = []; }
     }
-    const prefixos = new Set(["2.03.05"]);
+    const prefixos = new Set([this.PREFIXO]);
     const ids = new Set();
     (cats || []).forEach((c) => {
       const id = String(c && c.id || "").trim();
       const nome = this.fold(c && (c.name || c.description || c.financialCategoryName));
       if (!id) return;
       const partes = id.split(".").filter(Boolean).length;
-      if (id === "2.03.05" || id.replace(/\D/g, "") === "20305" || (nome === "MARKETING" && partes >= 3)) prefixos.add(id);
+      if (id === this.PREFIXO || id.replace(/\D/g, "") === this.PREFIXO.replace(/\D/g, "") || (nome === this.GRUPO_NOME && partes >= 3)) prefixos.add(id);
     });
     let visoes = [];
     try { visoes = JSON.parse(localStorage.getItem("crm_plano_visoes_v2") || "[]") || []; } catch (e) { visoes = []; }
@@ -110,7 +130,7 @@ const MarketingBudgetApp = {
     visoes.forEach((v) => {
       (v.groups || []).forEach((g) => {
         const nome = this.fold(g && g.name);
-        if (!g || (g.id !== "g_05_02" && !nome.includes("MARKETING"))) return;
+        if (!g || (g.id !== this.GRUPO_ID && !nome.includes(this.GRUPO_NOME))) return;
         (g.accounts || []).forEach((id) => ids.add(String(id)));
       });
     });
@@ -121,7 +141,7 @@ const MarketingBudgetApp = {
   contaNoGrupoMarketing(catId) {
     const id = String(catId || "").trim();
     if (!id) return false;
-    const grupo = this._grupoMkt || { prefixos: ["2.03.05"], ids: new Set() };
+    const grupo = this._grupoMkt || { prefixos: [this.PREFIXO], ids: new Set() };
     if (grupo.ids && grupo.ids.has(id)) return true;
     const dig = id.replace(/\D/g, "");
     return (grupo.prefixos || []).some((p) => {
@@ -235,8 +255,34 @@ const MarketingBudgetApp = {
     };
     add(this.state.verbas);
     add(this.configLocal());
-    if (window.MarketingConfigApp && MarketingConfigApp.state) add(MarketingConfigApp.state.lista);
+    const C = this.cfgApp();
+    if (C && C.state) add(C.state.lista);
+    // 13/12/2026: % no centro de custo também conta como verba cadastrada.
+    const custom = this.customCcs();
+    Object.keys(custom).forEach((k) => { if (this.pctDe(k).pct != null) ids.add(String(k)); });
     return ids;
+  },
+
+  /* 13/12/2026: campos do cadastro de centros de custo (VGV, % MKT, % comercial). */
+  customCcs() {
+    let custom = {};
+    try {
+      const raw = localStorage.getItem("crm_centros_custo_custom") || "{}";
+      custom = typeof window.parseCentrosCustoCustomMap === "function" ? window.parseCentrosCustoCustomMap(raw) : (JSON.parse(raw) || {});
+    } catch (e) {}
+    if (window.CentrosCustoState && CentrosCustoState.customFields) custom = Object.assign({}, custom, CentrosCustoState.customFields);
+    return custom || {};
+  },
+  customCc(id) {
+    const c = this.customCcs();
+    return c[id] || c[String(id)] || {};
+  },
+  /** % do budget: o do centro de custo; sem ele, no MKT, o % antigo da configuração. */
+  pctDe(id, cfg) {
+    const v = this.customCc(id)[this.CAMPO_PCT];
+    if (v != null && v !== "" && Number.isFinite(Number(v))) return { pct: Number(v), fonte: "centro" };
+    if (this.TIPO === "mkt" && cfg && cfg.pct != null && cfg.pct !== "" && Number.isFinite(Number(cfg.pct))) return { pct: Number(cfg.pct), fonte: "antigo" };
+    return { pct: null, fonte: "sem" };
   },
 
   // marketing_budget_config no Supabase: uma linha por CC ({ ccs, pct }) e a "_categorias" ({ ids }).
@@ -403,8 +449,9 @@ const MarketingBudgetApp = {
   },
 
   abrirConfig() {
-    if (window.MarketingConfigApp) MarketingConfigApp.state.ccId = String(this.state.ccId || "");
-    if (typeof switchTab === "function") switchTab("marketing-config", "Configurações");
+    const C = this.cfgApp();
+    if (C) C.state.ccId = String(this.state.ccId || "");
+    if (typeof switchTab === "function") switchTab(this.CFG_TAB, "Configurações");
   },
 
   /* ---------- configuração (% de marketing e planos financeiros) ---------- */
@@ -554,11 +601,11 @@ const MarketingBudgetApp = {
       ]);
       if (gen !== s.gen) return;
       s.obra = obra;
-      s.pct = cfg && Number.isFinite(Number(cfg.pct)) ? Number(cfg.pct) : 0;
+      s.pct = this.pctDe(cc.id, cfg).pct || 0;
       s.ccsCfg = this.ccsDaConfig(cfg, cc.id);
       s.catSel = catCfg && Array.isArray(catCfg.ids) ? catCfg.ids.map(String) : null;
       s.eventos = await this.lerEventos(cc.id);
-      this.setProgress("Lendo o grupo de marketing do plano financeiro…", 0.16);
+      this.setProgress("Lendo o grupo de " + this.ROT + " do plano financeiro…", 0.16);
       await this.carregarGrupoMarketing();
       if (gen !== s.gen) return;
       const bills = [];
@@ -718,15 +765,10 @@ const MarketingBudgetApp = {
     } catch (e) {
       console.warn("[Budget] obra", cc.id, e);
     }
+    // 13/12/2026: o VGV digitado no centro de custo manda; vazio, vale o da obra no Sienge.
+    const manual = parseFloat(this.customCc(cc.id).valor_vgv) || 0;
+    if (manual > 0) return { vgv: manual, fonte: "centro", nome: (obra && obra.nome) || "" };
     if (obra && obra.vgv > 0) return { vgv: obra.vgv, fonte: "obra", nome: obra.nome || "" };
-    let custom = {};
-    try {
-      const raw = localStorage.getItem("crm_centros_custo_custom") || "{}";
-      custom = typeof window.parseCentrosCustoCustomMap === "function" ? window.parseCentrosCustoCustomMap(raw) : (JSON.parse(raw) || {});
-    } catch (e) {}
-    if (window.CentrosCustoState && CentrosCustoState.customFields) custom = Object.assign({}, custom, CentrosCustoState.customFields);
-    const manual = parseFloat((custom[cc.id] || custom[String(cc.id)] || {}).valor_vgv) || 0;
-    if (manual > 0) return { vgv: manual, fonte: "centro", nome: "" };
     return { vgv: 0, fonte: "sem", nome: (obra && obra.nome) || "" };
   },
 
@@ -1838,7 +1880,7 @@ const MarketingBudgetApp = {
     });
     return ["todos", "realizado", "comprometido", "previsao"].map((id) => {
       const on = this.state.filtroGasto === id;
-      return `<button type="button" class="mkb-gkpi${on ? " is-on" : ""}" style="border-top-color:${cores[id]}" onclick="MarketingBudgetApp.setFiltroGasto('${id}')">
+      return `<button type="button" class="mkb-gkpi${on ? " is-on" : ""}" style="border-top-color:${cores[id]}" onclick="${this.NOME}.setFiltroGasto('${id}')">
         <span>${nomes[id]}</span>
         <strong>${acc[id].n.toLocaleString("pt-BR")}</strong>
         <small>${this.valorLista(acc[id].v)}</small>
@@ -1892,7 +1934,7 @@ const MarketingBudgetApp = {
       const vazio = (s.credoresSel || []).length || (s.planosSel || []).length ? "com esse filtro" : (s.filtroGasto === "todos" ? "no período" : "nesta situação");
       return `<tr><td colspan="7" class="mkb-vazio">Nenhum gasto ${vazio}.</td></tr>`;
     }
-    return lista.map((x) => `<tr class="mkb-click" onclick="MarketingBudgetApp.abrirDespesa(${x.idx})" title="Clique para ver o resumo do título">
+    return lista.map((x) => `<tr class="mkb-click" onclick="${this.NOME}.abrirDespesa(${x.idx})" title="Clique para ver o resumo do título">
         <td>${this.dataBr(this.dataGasto(x))}</td>
         <td><span class="mkb-st mkb-st-${x.status}">${nomes[x.status]}</span></td>
         <td><strong>${this.esc(x.titulo)}</strong>${x.parcela ? `<span class="mkb-muted"> / ${this.esc(x.parcela)}</span>` : ""}</td>
@@ -2008,7 +2050,7 @@ const MarketingBudgetApp = {
       const out = await zip.generateAsync({ type: "blob" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(out);
-      a.download = "anexos_marketing_" + new Date().toISOString().slice(0, 10) + ".zip";
+      a.download = "anexos_" + this.ROT + "_" + new Date().toISOString().slice(0, 10) + ".zip";
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
@@ -2137,7 +2179,7 @@ const MarketingBudgetApp = {
   gastosHtml(r) {
     const s = this.state;
     const view = this.gastosView(r);
-    const thSort = (col, rotulo, direita) => `<th onclick="MarketingBudgetApp.ordenarGasto('${col}')" style="cursor:pointer;user-select:none;${direita ? "text-align:right;" : ""}">${rotulo} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
+    const thSort = (col, rotulo, direita) => `<th onclick="${this.NOME}.ordenarGasto('${col}')" style="cursor:pointer;user-select:none;${direita ? "text-align:right;" : ""}">${rotulo} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
     const filtro = (id, label, items, selected, open, query, nouns) => window.MlEmpresaFilter ? MlEmpresaFilter.html({
       id, label, items, selectedIds: selected, open, query, emptyMeansAll: true, countMode: true, nouns
     }) : "";
@@ -2146,10 +2188,10 @@ const MarketingBudgetApp = {
       <div class="mkb-filtro" id="mkb-credor-slot">${filtro(this.GASTO_CREDOR, "Credor", view.credores, s.credoresSel, s.credorOpen, s.credorQuery, { singular: "credor", plural: "credores", none: "Nenhum credor", noMatch: "Nenhum credor com esse nome." })}</div>
       <div class="mkb-filtro" id="mkb-plano-slot">${filtro(this.GASTO_PLANO, "Plano financeiro", view.planos, s.planosSel, s.planoOpen, s.planoQuery, { singular: "plano financeiro", plural: "planos financeiros", none: "Nenhum plano financeiro", noMatch: "Nenhum plano financeiro com esse nome." })}</div>
       <div class="mkb-gastos-btns">
-        <button type="button" class="btn btn-outline" id="mkb-btn-zip" onclick="MarketingBudgetApp.baixarAnexosZip(this)" title="Baixa em um .zip os anexos (PDF) dos títulos da tabela, com o nome: tipo do documento, número da nota e credor">
+        <button type="button" class="btn btn-outline" id="mkb-btn-zip" onclick="${this.NOME}.baixarAnexosZip(this)" title="Baixa em um .zip os anexos (PDF) dos títulos da tabela, com o nome: tipo do documento, número da nota e credor">
           <i data-lucide="folder-down" style="width:14px;height:14px;"></i> Baixar anexos (zip)
         </button>
-        <button type="button" class="btn btn-excel" onclick="MarketingBudgetApp.exportarGastos()" title="Exportar tabela atual para Excel">
+        <button type="button" class="btn btn-excel" onclick="${this.NOME}.exportarGastos()" title="Exportar tabela atual para Excel">
           <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
         </button>
       </div>
@@ -2283,7 +2325,7 @@ const MarketingBudgetApp = {
   },
 
   vendasHtml() {
-    const th = (col, rotulo, direita) => `<th onclick="MarketingBudgetApp.ordenarContratos('${col}')" style="cursor:pointer;user-select:none;${direita ? "text-align:right;" : ""}">${rotulo} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
+    const th = (col, rotulo, direita) => `<th onclick="${this.NOME}.ordenarContratos('${col}')" style="cursor:pointer;user-select:none;${direita ? "text-align:right;" : ""}">${rotulo} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
     return `<div class="mkb-tablewrap"><table class="mkb-table">
         <colgroup><col style="width:8%"><col style="width:11%"><col style="width:9%"><col style="width:16%"><col style="width:9%"><col style="width:14%"><col style="width:12%"><col style="width:21%"></colgroup>
         <thead><tr>${th("emissao", "Emissão")}${th("contrato", "Contrato")}${th("unidade", "Unidade")}${th("cliente", "Cliente")}${th("valor", "Valor", true)}${th("situacao", "Situação")}${th("atraso", "Atrasado desde")}${th("alerta", "Alerta")}</tr></thead>
@@ -2405,7 +2447,7 @@ const MarketingBudgetApp = {
     const s = this.state;
     return {
       id: this.CAT_FILTRO,
-      label: "Planos financeiros considerados marketing",
+      label: "Planos financeiros considerados " + this.ROT,
       items: this.catItens(),
       selectedIds: s.catOpen && s.catPend ? s.catPend : this.categoriasSelecionadas(),
       open: !!s.catOpen,
@@ -2511,11 +2553,11 @@ const MarketingBudgetApp = {
           <strong>${obra.vgv > 0 ? this.money(obra.vgv) : "—"}</strong>
         </div>
         <div class="mkb-cfg-item">
-          <span>% do VGV para marketing</span>
+          <span>% do VGV para ${this.ROT}</span>
           <strong>${s.pct > 0 ? String(s.pct).replace(".", ",") + "%" : "—"}</strong>
         </div>
         <div class="mkb-cfg-item mkb-verba">
-          <span>Verba de marketing</span>
+          <span>${this.ROT_VERBA}</span>
           <strong>${this.money(r.verba)}</strong>
           <small>VGV × ${String(s.pct || 0).replace(".", ",")}%</small>
         </div>
@@ -2536,13 +2578,13 @@ const MarketingBudgetApp = {
     const vendas = `
       <div class="mkb-kpis mkb-kpis-3">
         ${this.kpi("Unidades vendidas", r.liquidas.toLocaleString("pt-BR"), `${r.brutas} contratos emitidos · ${r.distr} distratados no período`, "#6366f1")}
-        ${this.kpi("Custo por unidade vendida", r.cac != null ? this.money(r.cac) : "—", "Só o que já foi pago de marketing desde a primeira venda, dividido pelas unidades", "#105436")}
-        ${this.kpi("Custo por unidade com o em aberto", r.cacTotal != null ? this.money(r.cacTotal) : "—", "Marketing já pago e o que ainda está comprometido desde a primeira venda, dividido pelas unidades vendidas", "#f37021")}
+        ${this.kpi("Custo por unidade vendida", r.cac != null ? this.money(r.cac) : "—", "Só o que já foi pago de " + this.ROT + " desde a primeira venda, dividido pelas unidades", "#105436")}
+        ${this.kpi("Custo por unidade com o em aberto", r.cacTotal != null ? this.money(r.cacTotal) : "—", (this.TIPO === "mkt" ? "Marketing" : "Despesa comercial") + " já pago e o que ainda está comprometido desde a primeira venda, dividido pelas unidades vendidas", "#f37021")}
       </div>
-      <div class="mkb-card mkb-chart-full"><div class="mkb-card-h"><h3>Vendas e custo por unidade</h3><small>Quantas unidades venderam em cada mês e quanto de marketing cada uma consumiu desde a primeira venda</small></div><div class="mkb-canvas"><canvas id="mkb-ch-vendas"></canvas></div></div>`;
+      <div class="mkb-card mkb-chart-full"><div class="mkb-card-h"><h3>Vendas e custo por unidade</h3><small>Quantas unidades venderam em cada mês e quanto de ${this.ROT} cada uma consumiu desde a primeira venda</small></div><div class="mkb-canvas"><canvas id="mkb-ch-vendas"></canvas></div></div>`;
     return this.secao("De onde vem a verba", "", verba)
       + this.secao("Uso da verba", "Quanto desse teto já foi pago e quanto ainda está comprometido.", uso)
-      + this.secao("Vendas do período", "As unidades vendidas servem para ver quanto de marketing cada venda consumiu. O custo entra na primeira venda, mesmo que o período filtrado comece antes.", vendas);
+      + this.secao("Vendas do período", "As unidades vendidas servem para ver quanto de " + this.ROT + " cada venda consumiu. O custo entra na primeira venda, mesmo que o período filtrado comece antes.", vendas);
   },
 
   async esperarComplementos() {
@@ -2581,7 +2623,7 @@ const MarketingBudgetApp = {
     pptx.defineLayout({ name: "TELA", width: 13.333, height: 7.5 });
     pptx.layout = "TELA";
     pptx.author = "CRM Gestão";
-    pptx.title = "Budget de marketing — " + nome;
+    pptx.title = this.TITULO + " — " + nome;
     const self = this;
     const faixa = (slide, titulo) => {
       slide.background = { color: "F4F7F5" };
@@ -2661,7 +2703,7 @@ const MarketingBudgetApp = {
     const s1 = pptx.addSlide();
     faixa(s1, "Budget");
     kpis(s1, [
-      { rotulo: "Verba de marketing", valor: self.money(r.verba), nota: vgv > 0 ? "VGV " + self.money(vgv) + " × " + pctTxt : "VGV × " + pctTxt, cor: "105436" },
+      { rotulo: self.ROT_VERBA, valor: self.money(r.verba), nota: vgv > 0 ? "VGV " + self.money(vgv) + " × " + pctTxt : "VGV × " + pctTxt, cor: "105436" },
       { rotulo: "Realizado", valor: self.money(r.realizado), nota: "Baixas do período, líquido + impostos retidos", cor: "105436" },
       { rotulo: "Comprometido", valor: self.money(r.comprometido), nota: "Em aberto e previsão, ainda não pagos", cor: "F37021" },
       { rotulo: "Saldo da verba", valor: self.money(r.saldo), nota: "Consumo " + consumo, cor: r.saldo < 0 ? "B91C1C" : "0EA5E9" }
@@ -2782,7 +2824,7 @@ const MarketingBudgetApp = {
       }
     }
     try {
-      const arquivo = "Budget de marketing - " + nome.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+      const arquivo = this.TITULO + " - " + nome.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
       await pptx.writeFile({ fileName: arquivo });
     } catch (e) {
       console.warn("[Budget] ppt", e);
@@ -2799,7 +2841,7 @@ const MarketingBudgetApp = {
 
   abasHtml() {
     const s = this.state;
-    const aba = (id, rotulo, ic) => `<button type="button" role="tab" aria-selected="${s.aba === id}" class="ml-tab${s.aba === id ? " is-active" : ""}" onclick="MarketingBudgetApp.setAba('${id}')"><i data-lucide="${ic}"></i> ${rotulo}</button>`;
+    const aba = (id, rotulo, ic) => `<button type="button" role="tab" aria-selected="${s.aba === id}" class="ml-tab${s.aba === id ? " is-active" : ""}" onclick="${this.NOME}.setAba('${id}')"><i data-lucide="${ic}"></i> ${rotulo}</button>`;
     return `<div class="ml-tabs mkb-tabs" role="tablist">${aba("budget", "Budget", "wallet")}${aba("contratos", "Contratos", "file-text")}${aba("perfil", "Perfil da venda", "users")}</div>`;
   },
 
@@ -2875,8 +2917,8 @@ const MarketingBudgetApp = {
     const nPeriodo = s.vendas.filter((v) => v.situacao !== "Cancelado").length;
     const nTodos = (a.contratos || []).length;
     const escopo = `<div class="mkb-chips" style="margin:0;">
-        <button type="button" class="mkb-chip${todos ? "" : " is-on"}" onclick="MarketingBudgetApp.setEscopoCtr('periodo')">Vendas do período <b>${nPeriodo}</b></button>
-        <button type="button" class="mkb-chip${todos ? " is-on" : ""}" onclick="MarketingBudgetApp.setEscopoCtr('todos')">Todos os contratos do empreendimento <b>${nTodos}</b></button>
+        <button type="button" class="mkb-chip${todos ? "" : " is-on"}" onclick="${this.NOME}.setEscopoCtr('periodo')">Vendas do período <b>${nPeriodo}</b></button>
+        <button type="button" class="mkb-chip${todos ? " is-on" : ""}" onclick="${this.NOME}.setEscopoCtr('todos')">Todos os contratos do empreendimento <b>${nTodos}</b></button>
       </div>`;
     const L = this.contratosAtivos();
     const listaContratos = this.secao("Contratos vendidos no período", "Emitidos e distratados no período. A coluna Alerta marca risco de distrato e, nos cancelados, quanto tempo o contrato durou.", `<div class="mkb-card">${this.vendasHtml()}</div>`);
@@ -3165,7 +3207,7 @@ const MarketingBudgetApp = {
     }
     const elC = document.getElementById("mkb-ch-canc");
     if (elC && canc.length) {
-      const tabela = document.querySelector("#marketing-budget-root .mkb-par-canc .mkb-tablewrap-livre");
+      const tabela = document.querySelector("#" + this.ROOT + " .mkb-par-canc .mkb-tablewrap-livre");
       const box = elC.parentElement;
       if (tabela && box) {
         const h = Math.round(tabela.getBoundingClientRect().height);
@@ -3276,148 +3318,151 @@ const MarketingBudgetApp = {
   },
 
   render() {
-    const root = document.getElementById("marketing-budget-root");
+    const root = document.getElementById(this.ROOT);
     if (!root) return;
+    // 13/12/2026: a outra instância (MKT/Comercial) usa os mesmos ids; esvazia a raiz dela (repinta ao abrir).
+    const outra = document.getElementById(this.ROOT_OUTRO);
+    if (outra && outra.innerHTML) outra.innerHTML = "";
     const s = this.state;
     const cc = this.ccAtual();
     const corpo = s.loading
       ? `<div class="mkb-card mkb-load"><div class="loading-spinner"></div><p id="mkb-progress">${this.esc(s.progress)}</p><div class="mkb-load-track"><div id="mkb-progress-bar" style="width:${Math.round((s.progressRatio || 0) * 100)}%"></div></div></div>`
       : (s.error ? `<div class="mkb-card" style="color:#b91c1c;">${this.esc(s.error)}</div>`
         : (s.consultado ? this.abasHtml() + (s.aba === "perfil" ? this.perfilHtml() : (s.aba === "contratos" ? this.contratosHtml() : this.resultadoHtml()))
-          : `<div class="mkb-card mkb-vazio">Escolha o empreendimento e o período e clique em <strong>Consultar</strong>. A verba vem do VGV da obra no Sienge × o percentual de marketing definido em <a href="#" onclick="event.preventDefault();MarketingBudgetApp.abrirConfig()">Configurações</a>.</div>`));
+          : `<div class="mkb-card mkb-vazio">Escolha o empreendimento e o período e clique em <strong>Consultar</strong>. A verba é o VGV × o % de ${this.ROT} do centro de custo (Financeiro › Centros de custo). Os centros de custo que compõem os gastos ficam em <a href="#" onclick="event.preventDefault();${this.NOME}.abrirConfig()">Configurações</a>.</div>`));
     this.destruirGraficos();
     root.innerHTML = `
       <style>
-        #marketing-budget-root .mkb-wrap { padding:8px 4px 24px; }
-        #marketing-budget-root .mkb-head { background:#105436; padding:16px 20px; border-radius:12px 12px 0 0; display:flex; align-items:center; gap:12px; color:#fff; }
-        #marketing-budget-root .mkb-head-ic { width:36px; height:36px; background:rgba(255,255,255,0.2); border-radius:8px; display:flex; align-items:center; justify-content:center; }
-        #marketing-budget-root .mkb-body { background:#f8fafc; border:1px solid #e2e8f0; border-top:none; padding:16px; border-radius:0 0 12px 12px; display:flex; flex-direction:column; gap:14px; }
-        #marketing-budget-root .mkb-card { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; }
-        #marketing-budget-root .mkb-load { display:flex; flex-direction:column; align-items:center; gap:14px; padding:40px 24px; color:#64748b; text-align:center; }
-        #marketing-budget-root .mkb-load p { margin:0; font-size:0.9rem; }
-        #marketing-budget-root .mkb-load-track { width:100%; max-width:420px; height:8px; background:#e2e8f0; border-radius:99px; overflow:hidden; }
-        #marketing-budget-root .mkb-load-bar, #marketing-budget-root #mkb-progress-bar { height:100%; background:#105436; border-radius:99px; transition:width 0.25s linear; }
-        #marketing-budget-root .mkb-card-h { display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
-        #marketing-budget-root .mkb-card-h h3 { margin:0; font-size:0.95rem; color:#105436; }
-        #marketing-budget-root .mkb-card-h small, #marketing-budget-root .mkb-muted { color:#64748b; font-size:0.75rem; font-weight:400; }
-        #marketing-budget-root .mkb-filtros { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
-        #marketing-budget-root .mkb-filtros label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:4px; }
-        #marketing-budget-root .mkb-filtros input:not([type="checkbox"]):not([type="radio"]), #marketing-budget-root .mkb-filtros select { height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; box-sizing:border-box; background:#fff; }
-        #marketing-budget-root .mkb-filtros .ml-emp-filter-item { display:flex; align-items:center; gap:10px; }
-        #marketing-budget-root .mkb-filtros .ml-emp-filter-item input { width:16px; height:16px; min-height:16px; margin:0; padding:0; flex:0 0 16px; accent-color:#105436; }
-        #marketing-budget-root .mkb-filtros .mkb-f-cc { flex:1 1 420px; min-width:min(100%, 320px); }
-        #marketing-budget-root .mkb-f-cc .ml-emp-filter { width:100%; max-width:none; min-width:0; flex:1 1 auto; }
-        #marketing-budget-root .mkb-config { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; }
-        #marketing-budget-root .mkb-cfg-item span { display:block; font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase; }
-        #marketing-budget-root .mkb-cfg-item strong { display:block; font-size:1.35rem; color:#0f172a; margin-top:4px; }
-        #marketing-budget-root .mkb-cfg-item small { display:block; color:#64748b; font-size:0.72rem; margin-top:4px; }
-        #marketing-budget-root .mkb-verba strong { color:#105436; }
-        #marketing-budget-root .mkb-pct { display:flex; align-items:center; gap:6px; margin-top:4px; }
-        #marketing-budget-root .mkb-pct input { width:90px; height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:1rem; font-weight:700; text-align:right; }
-        #marketing-budget-root .mkb-pct em { font-style:normal; font-weight:700; color:#475569; }
-        #marketing-budget-root .mkb-pct .btn { height:38px; }
-        #marketing-budget-root .mkb-sec { display:flex; flex-direction:column; gap:12px; }
-        #marketing-budget-root .mkb-sec-h h3 { margin:0; color:#105436; font-size:1rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-        #marketing-budget-root .mkb-sec-h small { display:block; color:#64748b; font-size:0.78rem; margin-top:2px; font-weight:400; }
-        #marketing-budget-root .mkb-qtd { display:inline-flex; align-items:center; justify-content:center; min-width:1.7rem; height:1.7rem; padding:0 8px; border-radius:999px; background:#b91c1c; color:#fff; font-size:0.95rem; }
-        #marketing-budget-root .mkb-kpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
-        #marketing-budget-root .mkb-kpis.mkb-kpis-2 { width:100%; grid-template-columns:repeat(2, minmax(0,1fr)); }
-        #marketing-budget-root .mkb-kpis.mkb-kpis-3 { width:100%; grid-template-columns:repeat(3, minmax(0,1fr)); }
-        #marketing-budget-root .mkb-par { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:stretch; }
-        #marketing-budget-root .mkb-par-pag > .mkb-card { display:flex; flex-direction:column; min-width:0; min-height:0; }
-        #marketing-budget-root .mkb-par-pag .mkb-canvas-alto { flex:1 1 auto; height:auto; min-height:0; }
-        #marketing-budget-root .mkb-tablewrap.mkb-tablewrap-livre { max-height:none; overflow:visible; }
-        #marketing-budget-root .mkb-tablewrap.mkb-tablewrap-livre .mkb-table { min-width:0; width:100%; }
-        #marketing-budget-root .mkb-par-sexo { grid-template-columns:minmax(280px, 0.85fr) minmax(0, 1.4fr); }
-        #marketing-budget-root .mkb-canvas-alto { height:340px; }
-        #marketing-budget-root .mkb-kpi { background:#fff; border:1px solid #e2e8f0; border-top:4px solid #105436; border-radius:10px; padding:12px 14px; min-width:0; }
-        #marketing-budget-root .mkb-kpi span { display:block; font-size:0.7rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.3px; }
-        #marketing-budget-root .mkb-kpi strong { display:block; font-size:1.2rem; color:#0f172a; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-        #marketing-budget-root .mkb-kpi small { display:block; font-size:0.72rem; color:#64748b; margin-top:2px; }
-        #marketing-budget-root .mkb-bar { height:6px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-top:8px; }
-        #marketing-budget-root .mkb-bar i { display:block; height:100%; }
-        #marketing-budget-root .mkb-nota { margin:0; font-size:0.8rem; color:#475569; }
-        #marketing-budget-root .mkb-cats-row { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
-        #marketing-budget-root .mkb-cats-tit h3 { margin:0; font-size:0.95rem; color:#105436; }
-        #marketing-budget-root .mkb-cats-tit small { color:#64748b; font-size:0.75rem; }
-        #marketing-budget-root .mkb-cats-dir { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:flex-end; }
-        #marketing-budget-root .mkb-cats-aviso { color:#b91c1c; font-size:0.78rem; font-weight:700; }
-        #marketing-budget-root .mkb-cats-row .ml-emp-filter { width:360px; max-width:100%; }
-        #marketing-budget-root .mkb-cats-row .ml-emp-filter-label { display:none; }
-        #marketing-budget-root .mkb-cats-row .ml-emp-filter-btn { height:38px; min-height:38px; }
-        #marketing-budget-root .mkb-cats-row .ml-emp-filter-list { max-height:300px; }
-        #marketing-budget-root tr.mkb-click { cursor:pointer; }
-        #marketing-budget-root tr.mkb-click:hover td { background:#e7f6ee; }
-        #marketing-budget-root .mkb-charts { display:grid; grid-template-columns:2fr 1fr; gap:14px; }
-        #marketing-budget-root .mkb-canvas { position:relative; height:260px; }
-        #marketing-budget-root .mkb-canvas-curto { height:190px; }
-        #marketing-budget-root .mkb-chart-full { grid-column:1 / -1; }
-        #marketing-budget-root .mkb-gkpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; margin-bottom:12px; }
-        #marketing-budget-root .mkb-gkpi { text-align:left; background:#fff; border:1px solid #e2e8f0; border-top:4px solid #105436; border-radius:10px; padding:12px 14px; min-height:96px; cursor:pointer; font:inherit; }
-        #marketing-budget-root .mkb-gkpi:hover { background:#f8fafc; }
-        #marketing-budget-root .mkb-gkpi.is-on { background:#f0fdf4; box-shadow:inset 0 0 0 1px #105436; }
-        #marketing-budget-root .mkb-gkpi span { display:block; font-size:0.7rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.3px; }
-        #marketing-budget-root .mkb-gkpi strong { display:block; font-size:1.35rem; color:#0f172a; margin-top:2px; line-height:1.15; }
-        #marketing-budget-root .mkb-gkpi small { display:block; font-size:0.85rem; font-weight:700; color:#105436; margin-top:4px; }
-        #marketing-budget-root .mkb-gastos-filtros { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:12px; align-items:end; margin-bottom:12px; }
-        #marketing-budget-root .mkb-filtro { width:auto; min-width:0; position:relative; z-index:5; }
-        #marketing-budget-root .mkb-filtro .ml-emp-filter { width:100%; max-width:none; }
-        #marketing-budget-root .mkb-filtro .ml-emp-filter-btn,
-        #marketing-budget-root .mkb-gastos-filtros .btn-excel, #marketing-budget-root .mkb-gastos-filtros .btn-outline { height:38px; min-height:38px; box-sizing:border-box; white-space:nowrap; }
-        #marketing-budget-root .mkb-gastos-btns { display:flex; gap:8px; align-items:end; }
-        #marketing-budget-root .mkb-filtro .ml-emp-filter-list { max-height:280px; }
-        #marketing-budget-root .mkb-sel-val { display:flex; flex-direction:column; align-items:flex-end; justify-content:center; gap:1px; min-width:190px; min-height:58px; padding:6px 14px; background:#fff; border:1px solid #e2e8f0; border-top:3px solid #105436; border-radius:10px; box-sizing:border-box; }
-        #marketing-budget-root .mkb-sel-val span { font-size:0.68rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.02em; }
-        #marketing-budget-root .mkb-sel-val strong { color:#105436; font-size:1.25rem; line-height:1.15; }
-        #marketing-budget-root .mkb-sel-val small, #marketing-budget-root .mkb-sel-val em { color:#64748b; font-size:0.72rem; font-style:normal; }
-        #marketing-budget-root .mkb-chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
-        #marketing-budget-root .mkb-chip { height:32px; padding:0 12px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#334155; font-size:0.8rem; font-weight:600; cursor:pointer; }
-        #marketing-budget-root .mkb-chip.is-on { background:#105436; border-color:#105436; color:#fff; }
-        #marketing-budget-root .mkb-tablewrap { max-height:52vh; overflow:auto; }
-        #marketing-budget-root .mkb-table { width:100%; min-width:900px; border-collapse:collapse; table-layout:fixed; font-size:0.82rem; }
-        #marketing-budget-root .mkb-table thead th { position:sticky; top:0; background:#1b8253; color:#fff; padding:10px; text-align:left; font-weight:600; z-index:1; }
-        #marketing-budget-root .mkb-table td { padding:9px 10px; border-bottom:1px solid #e2e8f0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        #marketing-budget-root .mkb-table tbody tr:nth-child(even) { background:#f8faf9; }
-        #marketing-budget-root .mkb-st { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.72rem; font-weight:700; }
-        #marketing-budget-root .mkb-st-realizado { background:#dcfce7; color:#105436; }
-        #marketing-budget-root .mkb-st-comprometido { background:#ffedd5; color:#c2410c; }
-        #marketing-budget-root .mkb-st-previsao { background:#e2e8f0; color:#334155; }
-        #marketing-budget-root .mkb-st-previsao_vencida { background:#fee2e2; color:#9a3412; }
-        #marketing-budget-root .mkb-st-cancel { background:#fee2e2; color:#b91c1c; }
-        #marketing-budget-root .mkb-vazio { text-align:center; color:#64748b; padding:24px; }
-        #marketing-budget-root .mkb-tabs { margin-bottom:-4px; }
-        #marketing-budget-root .mkb-atraso { color:#b91c1c; font-weight:700; }
-        #marketing-budget-root .mkb-atraso small { color:#c2410c; font-weight:600; }
-        #marketing-budget-root .mkb-perfil-aviso { display:flex; align-items:center; gap:10px; color:#475569; font-size:0.82rem; padding:10px 16px; }
-        #marketing-budget-root .mkb-charts-3 { grid-template-columns:repeat(3, minmax(0,1fr)); }
-        #marketing-budget-root .mkb-charts-2 { grid-template-columns:repeat(2, minmax(0,1fr)); }
-        #marketing-budget-root .mkb-ctr-top { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 16px; }
-        #marketing-budget-root .mkb-table td.mkb-tags { white-space:normal; }
-        #marketing-budget-root .mkb-table td.mkb-alerta { white-space:normal; line-height:1.35; color:#7f1d1d; }
-        #marketing-budget-root .mkb-table td.mkb-alerta-dias { color:#475569; }
-        #marketing-budget-root .mkb-table td.mkb-motivo { white-space:nowrap; overflow:visible; text-overflow:clip; }
-        #marketing-budget-root .mkb-table td.mkb-motivo .mkb-st { white-space:nowrap; }
-        #marketing-budget-root .mkb-table td.mkb-tags .mkb-st { margin:1px 0; }
-        #marketing-budget-root .mkb-table-perfil { min-width:640px; }
-        #marketing-budget-root .mkb-grp td { background:#e7f6ee !important; color:#105436; font-weight:700; font-size:0.76rem; text-transform:uppercase; }
-        #marketing-budget-root .mkb-pbar { display:flex; align-items:center; gap:8px; }
-        #marketing-budget-root .mkb-pbar .mkb-bar { flex:1; margin-top:0; }
-        #marketing-budget-root .mkb-pbar b { min-width:48px; text-align:right; font-size:0.78rem; }
-        #marketing-budget-root .mkb-canc { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:stretch; }
-        #marketing-budget-root .mkb-canc .mkb-canvas { height:auto; min-height:0; }
-        #marketing-budget-root .mkb-canc .mkb-table { min-width:0; }
+        #${this.ROOT} .mkb-wrap { padding:8px 4px 24px; }
+        #${this.ROOT} .mkb-head { background:#105436; padding:16px 20px; border-radius:12px 12px 0 0; display:flex; align-items:center; gap:12px; color:#fff; }
+        #${this.ROOT} .mkb-head-ic { width:36px; height:36px; background:rgba(255,255,255,0.2); border-radius:8px; display:flex; align-items:center; justify-content:center; }
+        #${this.ROOT} .mkb-body { background:#f8fafc; border:1px solid #e2e8f0; border-top:none; padding:16px; border-radius:0 0 12px 12px; display:flex; flex-direction:column; gap:14px; }
+        #${this.ROOT} .mkb-card { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; }
+        #${this.ROOT} .mkb-load { display:flex; flex-direction:column; align-items:center; gap:14px; padding:40px 24px; color:#64748b; text-align:center; }
+        #${this.ROOT} .mkb-load p { margin:0; font-size:0.9rem; }
+        #${this.ROOT} .mkb-load-track { width:100%; max-width:420px; height:8px; background:#e2e8f0; border-radius:99px; overflow:hidden; }
+        #${this.ROOT} .mkb-load-bar, #${this.ROOT} #mkb-progress-bar { height:100%; background:#105436; border-radius:99px; transition:width 0.25s linear; }
+        #${this.ROOT} .mkb-card-h { display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+        #${this.ROOT} .mkb-card-h h3 { margin:0; font-size:0.95rem; color:#105436; }
+        #${this.ROOT} .mkb-card-h small, #${this.ROOT} .mkb-muted { color:#64748b; font-size:0.75rem; font-weight:400; }
+        #${this.ROOT} .mkb-filtros { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+        #${this.ROOT} .mkb-filtros label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:4px; }
+        #${this.ROOT} .mkb-filtros input:not([type="checkbox"]):not([type="radio"]), #${this.ROOT} .mkb-filtros select { height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; box-sizing:border-box; background:#fff; }
+        #${this.ROOT} .mkb-filtros .ml-emp-filter-item { display:flex; align-items:center; gap:10px; }
+        #${this.ROOT} .mkb-filtros .ml-emp-filter-item input { width:16px; height:16px; min-height:16px; margin:0; padding:0; flex:0 0 16px; accent-color:#105436; }
+        #${this.ROOT} .mkb-filtros .mkb-f-cc { flex:1 1 420px; min-width:min(100%, 320px); }
+        #${this.ROOT} .mkb-f-cc .ml-emp-filter { width:100%; max-width:none; min-width:0; flex:1 1 auto; }
+        #${this.ROOT} .mkb-config { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; }
+        #${this.ROOT} .mkb-cfg-item span { display:block; font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase; }
+        #${this.ROOT} .mkb-cfg-item strong { display:block; font-size:1.35rem; color:#0f172a; margin-top:4px; }
+        #${this.ROOT} .mkb-cfg-item small { display:block; color:#64748b; font-size:0.72rem; margin-top:4px; }
+        #${this.ROOT} .mkb-verba strong { color:#105436; }
+        #${this.ROOT} .mkb-pct { display:flex; align-items:center; gap:6px; margin-top:4px; }
+        #${this.ROOT} .mkb-pct input { width:90px; height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:1rem; font-weight:700; text-align:right; }
+        #${this.ROOT} .mkb-pct em { font-style:normal; font-weight:700; color:#475569; }
+        #${this.ROOT} .mkb-pct .btn { height:38px; }
+        #${this.ROOT} .mkb-sec { display:flex; flex-direction:column; gap:12px; }
+        #${this.ROOT} .mkb-sec-h h3 { margin:0; color:#105436; font-size:1rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+        #${this.ROOT} .mkb-sec-h small { display:block; color:#64748b; font-size:0.78rem; margin-top:2px; font-weight:400; }
+        #${this.ROOT} .mkb-qtd { display:inline-flex; align-items:center; justify-content:center; min-width:1.7rem; height:1.7rem; padding:0 8px; border-radius:999px; background:#b91c1c; color:#fff; font-size:0.95rem; }
+        #${this.ROOT} .mkb-kpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
+        #${this.ROOT} .mkb-kpis.mkb-kpis-2 { width:100%; grid-template-columns:repeat(2, minmax(0,1fr)); }
+        #${this.ROOT} .mkb-kpis.mkb-kpis-3 { width:100%; grid-template-columns:repeat(3, minmax(0,1fr)); }
+        #${this.ROOT} .mkb-par { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:stretch; }
+        #${this.ROOT} .mkb-par-pag > .mkb-card { display:flex; flex-direction:column; min-width:0; min-height:0; }
+        #${this.ROOT} .mkb-par-pag .mkb-canvas-alto { flex:1 1 auto; height:auto; min-height:0; }
+        #${this.ROOT} .mkb-tablewrap.mkb-tablewrap-livre { max-height:none; overflow:visible; }
+        #${this.ROOT} .mkb-tablewrap.mkb-tablewrap-livre .mkb-table { min-width:0; width:100%; }
+        #${this.ROOT} .mkb-par-sexo { grid-template-columns:minmax(280px, 0.85fr) minmax(0, 1.4fr); }
+        #${this.ROOT} .mkb-canvas-alto { height:340px; }
+        #${this.ROOT} .mkb-kpi { background:#fff; border:1px solid #e2e8f0; border-top:4px solid #105436; border-radius:10px; padding:12px 14px; min-width:0; }
+        #${this.ROOT} .mkb-kpi span { display:block; font-size:0.7rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.3px; }
+        #${this.ROOT} .mkb-kpi strong { display:block; font-size:1.2rem; color:#0f172a; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #${this.ROOT} .mkb-kpi small { display:block; font-size:0.72rem; color:#64748b; margin-top:2px; }
+        #${this.ROOT} .mkb-bar { height:6px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-top:8px; }
+        #${this.ROOT} .mkb-bar i { display:block; height:100%; }
+        #${this.ROOT} .mkb-nota { margin:0; font-size:0.8rem; color:#475569; }
+        #${this.ROOT} .mkb-cats-row { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+        #${this.ROOT} .mkb-cats-tit h3 { margin:0; font-size:0.95rem; color:#105436; }
+        #${this.ROOT} .mkb-cats-tit small { color:#64748b; font-size:0.75rem; }
+        #${this.ROOT} .mkb-cats-dir { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:flex-end; }
+        #${this.ROOT} .mkb-cats-aviso { color:#b91c1c; font-size:0.78rem; font-weight:700; }
+        #${this.ROOT} .mkb-cats-row .ml-emp-filter { width:360px; max-width:100%; }
+        #${this.ROOT} .mkb-cats-row .ml-emp-filter-label { display:none; }
+        #${this.ROOT} .mkb-cats-row .ml-emp-filter-btn { height:38px; min-height:38px; }
+        #${this.ROOT} .mkb-cats-row .ml-emp-filter-list { max-height:300px; }
+        #${this.ROOT} tr.mkb-click { cursor:pointer; }
+        #${this.ROOT} tr.mkb-click:hover td { background:#e7f6ee; }
+        #${this.ROOT} .mkb-charts { display:grid; grid-template-columns:2fr 1fr; gap:14px; }
+        #${this.ROOT} .mkb-canvas { position:relative; height:260px; }
+        #${this.ROOT} .mkb-canvas-curto { height:190px; }
+        #${this.ROOT} .mkb-chart-full { grid-column:1 / -1; }
+        #${this.ROOT} .mkb-gkpis { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; margin-bottom:12px; }
+        #${this.ROOT} .mkb-gkpi { text-align:left; background:#fff; border:1px solid #e2e8f0; border-top:4px solid #105436; border-radius:10px; padding:12px 14px; min-height:96px; cursor:pointer; font:inherit; }
+        #${this.ROOT} .mkb-gkpi:hover { background:#f8fafc; }
+        #${this.ROOT} .mkb-gkpi.is-on { background:#f0fdf4; box-shadow:inset 0 0 0 1px #105436; }
+        #${this.ROOT} .mkb-gkpi span { display:block; font-size:0.7rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.3px; }
+        #${this.ROOT} .mkb-gkpi strong { display:block; font-size:1.35rem; color:#0f172a; margin-top:2px; line-height:1.15; }
+        #${this.ROOT} .mkb-gkpi small { display:block; font-size:0.85rem; font-weight:700; color:#105436; margin-top:4px; }
+        #${this.ROOT} .mkb-gastos-filtros { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:12px; align-items:end; margin-bottom:12px; }
+        #${this.ROOT} .mkb-filtro { width:auto; min-width:0; position:relative; z-index:5; }
+        #${this.ROOT} .mkb-filtro .ml-emp-filter { width:100%; max-width:none; }
+        #${this.ROOT} .mkb-filtro .ml-emp-filter-btn,
+        #${this.ROOT} .mkb-gastos-filtros .btn-excel, #${this.ROOT} .mkb-gastos-filtros .btn-outline { height:38px; min-height:38px; box-sizing:border-box; white-space:nowrap; }
+        #${this.ROOT} .mkb-gastos-btns { display:flex; gap:8px; align-items:end; }
+        #${this.ROOT} .mkb-filtro .ml-emp-filter-list { max-height:280px; }
+        #${this.ROOT} .mkb-sel-val { display:flex; flex-direction:column; align-items:flex-end; justify-content:center; gap:1px; min-width:190px; min-height:58px; padding:6px 14px; background:#fff; border:1px solid #e2e8f0; border-top:3px solid #105436; border-radius:10px; box-sizing:border-box; }
+        #${this.ROOT} .mkb-sel-val span { font-size:0.68rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.02em; }
+        #${this.ROOT} .mkb-sel-val strong { color:#105436; font-size:1.25rem; line-height:1.15; }
+        #${this.ROOT} .mkb-sel-val small, #${this.ROOT} .mkb-sel-val em { color:#64748b; font-size:0.72rem; font-style:normal; }
+        #${this.ROOT} .mkb-chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+        #${this.ROOT} .mkb-chip { height:32px; padding:0 12px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#334155; font-size:0.8rem; font-weight:600; cursor:pointer; }
+        #${this.ROOT} .mkb-chip.is-on { background:#105436; border-color:#105436; color:#fff; }
+        #${this.ROOT} .mkb-tablewrap { max-height:52vh; overflow:auto; }
+        #${this.ROOT} .mkb-table { width:100%; min-width:900px; border-collapse:collapse; table-layout:fixed; font-size:0.82rem; }
+        #${this.ROOT} .mkb-table thead th { position:sticky; top:0; background:#1b8253; color:#fff; padding:10px; text-align:left; font-weight:600; z-index:1; }
+        #${this.ROOT} .mkb-table td { padding:9px 10px; border-bottom:1px solid #e2e8f0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        #${this.ROOT} .mkb-table tbody tr:nth-child(even) { background:#f8faf9; }
+        #${this.ROOT} .mkb-st { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.72rem; font-weight:700; }
+        #${this.ROOT} .mkb-st-realizado { background:#dcfce7; color:#105436; }
+        #${this.ROOT} .mkb-st-comprometido { background:#ffedd5; color:#c2410c; }
+        #${this.ROOT} .mkb-st-previsao { background:#e2e8f0; color:#334155; }
+        #${this.ROOT} .mkb-st-previsao_vencida { background:#fee2e2; color:#9a3412; }
+        #${this.ROOT} .mkb-st-cancel { background:#fee2e2; color:#b91c1c; }
+        #${this.ROOT} .mkb-vazio { text-align:center; color:#64748b; padding:24px; }
+        #${this.ROOT} .mkb-tabs { margin-bottom:-4px; }
+        #${this.ROOT} .mkb-atraso { color:#b91c1c; font-weight:700; }
+        #${this.ROOT} .mkb-atraso small { color:#c2410c; font-weight:600; }
+        #${this.ROOT} .mkb-perfil-aviso { display:flex; align-items:center; gap:10px; color:#475569; font-size:0.82rem; padding:10px 16px; }
+        #${this.ROOT} .mkb-charts-3 { grid-template-columns:repeat(3, minmax(0,1fr)); }
+        #${this.ROOT} .mkb-charts-2 { grid-template-columns:repeat(2, minmax(0,1fr)); }
+        #${this.ROOT} .mkb-ctr-top { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 16px; }
+        #${this.ROOT} .mkb-table td.mkb-tags { white-space:normal; }
+        #${this.ROOT} .mkb-table td.mkb-alerta { white-space:normal; line-height:1.35; color:#7f1d1d; }
+        #${this.ROOT} .mkb-table td.mkb-alerta-dias { color:#475569; }
+        #${this.ROOT} .mkb-table td.mkb-motivo { white-space:nowrap; overflow:visible; text-overflow:clip; }
+        #${this.ROOT} .mkb-table td.mkb-motivo .mkb-st { white-space:nowrap; }
+        #${this.ROOT} .mkb-table td.mkb-tags .mkb-st { margin:1px 0; }
+        #${this.ROOT} .mkb-table-perfil { min-width:640px; }
+        #${this.ROOT} .mkb-grp td { background:#e7f6ee !important; color:#105436; font-weight:700; font-size:0.76rem; text-transform:uppercase; }
+        #${this.ROOT} .mkb-pbar { display:flex; align-items:center; gap:8px; }
+        #${this.ROOT} .mkb-pbar .mkb-bar { flex:1; margin-top:0; }
+        #${this.ROOT} .mkb-pbar b { min-width:48px; text-align:right; font-size:0.78rem; }
+        #${this.ROOT} .mkb-canc { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:stretch; }
+        #${this.ROOT} .mkb-canc .mkb-canvas { height:auto; min-height:0; }
+        #${this.ROOT} .mkb-canc .mkb-table { min-width:0; }
         @media (max-width: 1100px) {
-          #marketing-budget-root .mkb-charts-3, #marketing-budget-root .mkb-charts-2, #marketing-budget-root .mkb-canc, #marketing-budget-root .mkb-par, #marketing-budget-root .mkb-par-sexo { grid-template-columns:1fr; }
-          #marketing-budget-root .mkb-kpis, #marketing-budget-root .mkb-kpis.mkb-kpis-3, #marketing-budget-root .mkb-kpis.mkb-kpis-2, #marketing-budget-root .mkb-gkpis { grid-template-columns:1fr; }
-          #marketing-budget-root .mkb-gastos-filtros { grid-template-columns:1fr; }
-          #marketing-budget-root .mkb-charts, #marketing-budget-root .mkb-config { grid-template-columns:1fr; }
+          #${this.ROOT} .mkb-charts-3, #${this.ROOT} .mkb-charts-2, #${this.ROOT} .mkb-canc, #${this.ROOT} .mkb-par, #${this.ROOT} .mkb-par-sexo { grid-template-columns:1fr; }
+          #${this.ROOT} .mkb-kpis, #${this.ROOT} .mkb-kpis.mkb-kpis-3, #${this.ROOT} .mkb-kpis.mkb-kpis-2, #${this.ROOT} .mkb-gkpis { grid-template-columns:1fr; }
+          #${this.ROOT} .mkb-gastos-filtros { grid-template-columns:1fr; }
+          #${this.ROOT} .mkb-charts, #${this.ROOT} .mkb-config { grid-template-columns:1fr; }
         }
       </style>
       <div class="mkb-wrap">
         <div class="mkb-head">
           <div class="mkb-head-ic"><i data-lucide="wallet" style="width:18px;height:18px;color:#fff;"></i></div>
           <div>
-            <div style="font-weight:800;font-size:1.05rem;">Budget de marketing</div>
+            <div style="font-weight:800;font-size:1.05rem;">${this.TITULO}</div>
             <div style="font-size:0.8rem;opacity:0.85;">Verba pelo VGV da obra · gastos realizados e comprometidos · custo por unidade vendida</div>
           </div>
         </div>
@@ -3426,17 +3471,17 @@ const MarketingBudgetApp = {
             <div class="mkb-f-cc" id="mkb-emp-slot"></div>
             <div>
               <label for="mkb-de">De (baixa)</label>
-              <input id="mkb-de" type="date" value="${this.esc(s.startDate)}" ${s.loading ? "disabled" : ""} onchange="MarketingBudgetApp.onField('startDate', this.value)">
+              <input id="mkb-de" type="date" value="${this.esc(s.startDate)}" ${s.loading ? "disabled" : ""} onchange="${this.NOME}.onField('startDate', this.value)">
             </div>
             <div>
               <label for="mkb-ate">Até</label>
-              <input id="mkb-ate" type="date" value="${this.esc(s.endDate)}" ${s.loading ? "disabled" : ""} onchange="MarketingBudgetApp.onField('endDate', this.value)">
+              <input id="mkb-ate" type="date" value="${this.esc(s.endDate)}" ${s.loading ? "disabled" : ""} onchange="${this.NOME}.onField('endDate', this.value)">
             </div>
-            <button type="button" class="btn btn-primary" ${s.loading ? "disabled" : ""} onclick="MarketingBudgetApp.consultar()"
+            <button type="button" class="btn btn-primary" ${s.loading ? "disabled" : ""} onclick="${this.NOME}.consultar()"
               style="height:38px;width:140px;justify-content:center;display:inline-flex;align-items:center;gap:6px;">
               <i data-lucide="search" style="width:14px;"></i> Consultar
             </button>
-            <button type="button" class="btn btn-ppt" ${s.consultado && !s.loading && !s.error ? "" : "disabled"} onclick="MarketingBudgetApp.exportarPpt()" title="Exportar a apresentação: capa, budget, contratos e perfil da venda" style="height:38px;">
+            <button type="button" class="btn btn-ppt" ${s.consultado && !s.loading && !s.error ? "" : "disabled"} onclick="${this.NOME}.exportarPpt()" title="Exportar a apresentação: capa, budget, contratos e perfil da venda" style="height:38px;">
               <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em PPT
             </button>
           </div>
@@ -3541,6 +3586,9 @@ const MarketingConfigApp = {
     salvoEm: ""
   },
 
+  NOME: "MarketingConfigApp",
+  ROOT: "marketing-config-root",
+  ROOT_OUTRO: "comercial-budget-config-root",
   get B() {
     return window.MarketingBudgetApp;
   },
@@ -3571,11 +3619,11 @@ const MarketingConfigApp = {
   },
 
   erro(e) {
-    const root = document.getElementById("marketing-config-root");
+    const root = document.getElementById(this.ROOT);
     if (!root) return;
     const msg = String((e && e.message) || e || "erro desconhecido").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
     root.innerHTML = `<div class="crm-card" style="padding:20px;border-left:4px solid #dc2626;">
-      <strong style="color:#b91c1c;">Não foi possível abrir as Configurações do marketing.</strong>
+      <strong style="color:#b91c1c;">Não foi possível abrir as Configurações do ${this.B.ROT}.</strong>
       <div style="margin-top:6px;color:#475569;font-size:0.85rem;">Atualize a página com Ctrl+F5. Se continuar, envie esta mensagem: <code>${msg}</code></div>
     </div>`;
   },
@@ -3704,7 +3752,9 @@ const MarketingConfigApp = {
       return;
     }
     const cfg = s.lista[s.ccId] || await this.B.lerConfig(s.ccId);
-    s.pct = cfg && Number.isFinite(Number(cfg.pct)) && cfg.pct !== "" ? String(cfg.pct).replace(".", ",") : "";
+    const pd = this.B.pctDe(s.ccId, cfg);
+    s.pct = pd.pct != null ? String(pd.pct).replace(".", ",") : "";
+    s.pctFonte = pd.fonte;
     s.ccs = this.B.ccsDaConfig(cfg, s.ccId);
     this.render();
     const cc = this.ccDe(s.ccId) || { id: s.ccId };
@@ -3734,14 +3784,14 @@ const MarketingConfigApp = {
     const B = this.B;
     const s = this.state;
     const vazio = (tit, val, nota, verba) => `<div class="mkc-passo${verba ? " mkc-passo-verba" : " mkc-passo-fixo"}"><span>${tit}</span><strong${verba ? ' class="mkc-verba-v"' : ""}>${val}</strong><small>${nota}</small></div>`;
-    if (!s.obra) return `${vazio("VGV da obra", "…", "Lendo o cadastro da obra no Sienge")}<div class="mkc-op" aria-hidden="true">=</div>${vazio("Verba de marketing", "…", "Percentual × VGV", true)}`;
+    if (!s.obra) return `${vazio("VGV da obra", "…", "Lendo o cadastro da obra no Sienge")}<div class="mkc-op" aria-hidden="true">=</div>${vazio(B.ROT_VERBA, "…", "Percentual × VGV", true)}`;
     const pct = this.pctNumero();
-    const fonte = s.obra.fonte === "obra" ? "Cadastro da obra no Sienge" : (s.obra.fonte === "centro" ? "Digitado no centro de custo" : "Obra sem VGV no Sienge");
+    const fonte = s.obra.fonte === "obra" ? "Cadastro da obra no Sienge (centro de custo sem VGV)" : (s.obra.fonte === "centro" ? "Digitado no centro de custo" : "Sem VGV no centro de custo nem no Sienge");
     const verba = s.obra.vgv > 0 && pct >= 0 ? s.obra.vgv * (pct / 100) : 0;
     const pctTxt = Number.isFinite(pct) ? String(pct).replace(".", ",") : "—";
     return `${vazio("VGV da obra", s.obra.vgv > 0 ? B.money(s.obra.vgv) : "—", fonte)}
       <div class="mkc-op" aria-hidden="true">=</div>
-      ${vazio("Verba de marketing", verba > 0 ? B.money(verba) : "—", `${pctTxt}% do VGV`, true)}`;
+      ${vazio(B.ROT_VERBA, verba > 0 ? B.money(verba) : "—", `${pctTxt}% do VGV`, true)}`;
   },
 
   /* ---------- seleção de centros de custo (padrão Marcar Todos / Desmarcar Todos) ---------- */
@@ -3833,7 +3883,7 @@ const MarketingConfigApp = {
       return `<span class="mkc-chip${id === s.ccId ? " is-obra" : ""}${integral ? " is-mkt" : ""}" title="${B.esc(nome)}">
         ${integral ? `<em>100%</em>` : `<em>Grupo</em>`}
         <b>${B.esc(nome)}</b>
-        <button type="button" onclick="MarketingConfigApp.remover('${B.esc(id)}')" title="Tirar"><i data-lucide="x" style="width:12px;height:12px;"></i></button></span>`;
+        <button type="button" onclick="${this.NOME}.remover('${B.esc(id)}')" title="Tirar"><i data-lucide="x" style="width:12px;height:12px;"></i></button></span>`;
     }).join("");
   },
 
@@ -3841,18 +3891,16 @@ const MarketingConfigApp = {
     const B = this.B;
     const s = this.state;
     if (!s.ccId) { alert("Escolha o empreendimento."); return; }
-    const pct = this.pctNumero();
-    if (String(s.pct || "").trim() === "" || !Number.isFinite(pct) || pct < 0 || pct > 100) { alert("Informe o percentual de marketing entre 0 e 100."); return; }
+    // 13/12/2026: o % agora fica no centro de custo; aqui só os centros que compõem os gastos.
     if (!s.ccs.length) { alert("Marque pelo menos um centro de custo."); return; }
     s.salvando = true;
     this.render();
     const ccs = s.ccs.slice().sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
-    const ok = await B.gravarConfig(s.ccId, { pct, ccs });
+    const ok = await B.gravarConfig(s.ccId, { ccs });
     s.salvando = false;
-    s.lista[s.ccId] = { ...(s.lista[s.ccId] || {}), pct, ccs, updatedAt: new Date().toISOString(), updatedBy: (window.MarketingApp && MarketingApp.currentUserName()) || "" };
+    s.lista[s.ccId] = { ...(s.lista[s.ccId] || {}), ccs, updatedAt: new Date().toISOString(), updatedBy: (window.MarketingApp && MarketingApp.currentUserName()) || "" };
     s.salvoEm = ok ? new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
     if (B.state.ccId === s.ccId && B.state.consultado) {
-      B.state.pct = pct;
       const mudouCcs = ccs.join(",") !== B.state.ccsCfg.slice().sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).join(",");
       if (mudouCcs) B.state.consultado = false;
     }
@@ -3862,38 +3910,43 @@ const MarketingConfigApp = {
 
   editar(id) {
     this.selecionar(id);
-    const el = document.getElementById("marketing-config-root");
+    const el = document.getElementById(this.ROOT);
     if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
   },
 
   listaHtml() {
     const B = this.B;
     const s = this.state;
-    const ids = Object.keys(s.lista).filter((id) => s.lista[id] && (s.lista[id].pct != null || Array.isArray(s.lista[id].ccs)))
+    const custom = B.customCcs();
+    const ids = [...new Set(Object.keys(s.lista).filter((id) => s.lista[id] && (s.lista[id].pct != null || Array.isArray(s.lista[id].ccs)))
+      .concat(Object.keys(custom).filter((id) => B.pctDe(id).pct != null)))]
       .sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
     if (!ids.length) return `<p class="mkc-muted" style="margin:0;">Nenhum empreendimento configurado ainda.</p>`;
     return `<div class="mkc-tablewrap"><table class="mkc-table">
       <colgroup><col style="width:30%"><col style="width:10%"><col style="width:36%"><col style="width:16%"><col style="width:8%"></colgroup>
-      <thead><tr><th>Empreendimento</th><th style="text-align:right;">% marketing</th><th>Centros de custo considerados</th><th>Atualizado</th><th></th></tr></thead>
+      <thead><tr><th>Empreendimento</th><th style="text-align:right;">% ${B.ROT}</th><th>Centros de custo considerados</th><th>Atualizado</th><th></th></tr></thead>
       <tbody>${ids.map((id) => {
-        const c = s.lista[id];
+        const c = s.lista[id] || {};
         const cc = this.ccDe(id);
+        const pd = B.pctDe(id, c);
         const ccs = B.ccsDaConfig(c, id);
         const quando = c.updatedAt ? new Date(c.updatedAt).toLocaleDateString("pt-BR") : "—";
         return `<tr class="${id === s.ccId ? "is-sel" : ""}">
           <td title="${B.esc(cc ? B.ccLabel(cc) : id)}"><strong>${B.esc(cc ? B.ccLabel(cc) : id)}</strong></td>
-          <td style="text-align:right;">${c.pct != null && c.pct !== "" ? String(c.pct).replace(".", ",") + "%" : "—"}</td>
+          <td style="text-align:right;">${pd.pct != null ? String(pd.pct).replace(".", ",") + "%" : "—"}${pd.fonte === "antigo" ? ' <span class="mkc-muted">(antigo)</span>' : ""}</td>
           <td title="${B.esc(ccs.map((x) => { const o = this.ccDe(x); return o ? B.ccLabel(o) : x; }).join("\n"))}">${B.esc(ccs.join(", "))}${Array.isArray(c.ccs) && c.ccs.length ? "" : ' <span class="mkc-muted">(só a obra)</span>'}</td>
           <td>${B.esc(quando)}${c.updatedBy ? `<div class="mkc-muted">${B.esc(c.updatedBy)}</div>` : ""}</td>
-          <td style="text-align:right;"><button type="button" class="btn btn-outline btn-sm" onclick="MarketingConfigApp.editar('${B.esc(id)}')">Editar</button></td>
+          <td style="text-align:right;"><button type="button" class="btn btn-outline btn-sm" onclick="${this.NOME}.editar('${B.esc(id)}')">Editar</button></td>
         </tr>`;
       }).join("")}</tbody>
     </table></div>`;
   },
 
   render() {
-    const root = document.getElementById("marketing-config-root");
+    const root = document.getElementById(this.ROOT);
     if (!root) return;
+    const outra = document.getElementById(this.ROOT_OUTRO);
+    if (outra && outra.innerHTML) outra.innerHTML = "";
     const B = this.B;
     const s = this.state;
     const cc = this.ccDe(s.ccId);
@@ -3902,9 +3955,9 @@ const MarketingConfigApp = {
     const form = s.ccId ? `
           <div class="mkc-conta">
             <div class="mkc-passo">
-              <label for="mkc-pct">% do VGV</label>
-              <div class="mkc-pct"><input id="mkc-pct" type="text" inputmode="decimal" placeholder="0,00" value="${B.esc(s.pct)}" oninput="MarketingConfigApp.onPct(this.value)"><em>%</em></div>
-              <small>De 0 a 100</small>
+              <label>% do VGV</label>
+              <strong>${s.pct ? B.esc(s.pct) + "%" : "—"}</strong>
+              <small>${s.pctFonte === "antigo" ? "% antigo desta tela. " : ""}Configure em <a href="#" onclick="event.preventDefault();switchTab('centros-custo', 'Centros de Custo')">Financeiro › Centros de custo</a> (editar o centro)</small>
             </div>
             <div class="mkc-op" aria-hidden="true">×</div>
             <div class="mkc-resultados" id="mkc-verba">${this.verbaHtml()}</div>
@@ -3912,82 +3965,82 @@ const MarketingConfigApp = {
           <div class="mkc-bloco">
             <div class="mkc-bloco-t">
               <strong>Gastos que entram na verba</strong>
-              <span>Marque os centros de custo desta obra. Cada linha mostra se entra o gasto inteiro ou só o grupo de marketing.</span>
+              <span>Marque os centros de custo desta obra. Cada linha mostra se entra o gasto inteiro ou só o grupo de ${B.ROT}.</span>
             </div>
             <div class="mkc-campo" id="mkc-ccs-slot">${MlEmpresaFilter.html(this.filtroOpts())}</div>
               <div class="mkc-sel" id="mkc-sel">${this.selecaoHtml()}</div>
             <div class="mkc-legenda">
-              <span><em>100%</em> O nome tem MARKETING e todo o gasto entra.</span>
-              <span><em>Grupo</em> Só as contas 2.03.05: pago, em aberto e previsão.</span>
+              <span><em>100%</em> O nome tem ${B.CC_NOME} e todo o gasto entra.</span>
+              <span><em>Grupo</em> Só as contas ${B.PREFIXO} e do grupo ${B.GRUPO_NOME} da Visão DFC: pago, em aberto e previsão.</span>
             </div>
           </div>
           <div class="mkc-rodape">
             ${s.salvoEm ? `<span class="mkc-ok"><i data-lucide="check-circle-2" style="width:14px;height:14px;"></i> Salvo às ${B.esc(s.salvoEm)}</span>` : `<span></span>`}
-            <button type="button" class="btn btn-primary" ${s.salvando ? "disabled" : ""} onclick="MarketingConfigApp.salvar()">
+            <button type="button" class="btn btn-primary" ${s.salvando ? "disabled" : ""} onclick="${this.NOME}.salvar()">
               ${s.salvando ? '<span class="btn-spin"></span> Salvando…' : '<i data-lucide="save" style="width:14px;height:14px;"></i> Salvar'}
             </button>
-          </div>` : `<p class="mkc-muted" style="margin:12px 0 0;">Escolha o empreendimento para definir o percentual de marketing e os centros de custo.</p>`;
+          </div>` : `<p class="mkc-muted" style="margin:12px 0 0;">Escolha o empreendimento para definir os centros de custo que compõem os gastos de ${B.ROT}.</p>`;
     root.innerHTML = `
       <style>
-        #marketing-config-root .mkc-wrap { padding:8px 4px 24px; }
-        #marketing-config-root .mkc-head { background:#105436; padding:16px 20px; border-radius:12px 12px 0 0; display:flex; align-items:center; gap:12px; color:#fff; }
-        #marketing-config-root .mkc-head-ic { width:36px; height:36px; background:rgba(255,255,255,0.2); border-radius:8px; display:flex; align-items:center; justify-content:center; }
-        #marketing-config-root .mkc-body { background:#f8fafc; border:1px solid #e2e8f0; border-top:none; padding:16px; border-radius:0 0 12px 12px; display:flex; flex-direction:column; gap:14px; }
-        #marketing-config-root .mkc-card { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; }
-        #marketing-config-root .mkc-card h3 { margin:0 0 10px; font-size:0.95rem; color:#105436; }
-        #marketing-config-root .mkc-muted { color:#64748b; font-size:0.75rem; font-weight:400; }
-        #marketing-config-root label, #marketing-config-root .ml-emp-filter-label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:4px; }
-        #marketing-config-root .mkc-obra select { cursor:pointer; background:#fff; width:100%; height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; box-sizing:border-box; white-space:nowrap; }
-        #marketing-config-root .mkc-conta { display:grid; grid-template-columns:200px 36px minmax(0,1fr); gap:8px; margin-top:16px; align-items:stretch; }
-        #marketing-config-root .mkc-resultados { display:grid; grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr); gap:8px; align-items:stretch; min-width:0; }
-        #marketing-config-root .mkc-op { display:flex; align-items:center; justify-content:center; font-size:1.25rem; font-weight:800; color:#105436; }
-        #marketing-config-root .mkc-passo { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; min-width:0; }
-        #marketing-config-root .mkc-passo-fixo { background:#f8fafc; }
-        #marketing-config-root .mkc-passo-verba { background:#e7f6ee; border-color:#9ed9b8; }
-        #marketing-config-root .mkc-passo > span, #marketing-config-root .mkc-passo > label { margin-bottom:4px; }
-        #marketing-config-root .mkc-passo strong { display:block; min-height:38px; line-height:38px; font-size:1.2rem; color:#0f172a; white-space:nowrap; }
-        #marketing-config-root .mkc-passo .mkc-verba-v { color:#105436; }
-        #marketing-config-root .mkc-passo small, #marketing-config-root .mkc-passo > small { display:block; margin-top:4px; color:#64748b; font-size:0.72rem; }
-        #marketing-config-root .mkc-pct { display:flex; align-items:center; gap:6px; }
-        #marketing-config-root .mkc-pct input { width:100%; height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:1rem; font-weight:700; text-align:right; box-sizing:border-box; }
-        #marketing-config-root .mkc-pct em { font-style:normal; font-weight:700; color:#475569; }
-        #marketing-config-root .mkc-bloco { margin-top:16px; padding-top:14px; border-top:1px solid #e2e8f0; display:flex; flex-direction:column; gap:10px; }
-        #marketing-config-root .mkc-bloco-t strong { display:block; color:#105436; font-size:0.95rem; }
-        #marketing-config-root .mkc-bloco-t span { display:block; color:#64748b; font-size:0.78rem; margin-top:2px; }
-        #marketing-config-root .ml-emp-filter { max-width:none; width:100%; }
-        #marketing-config-root .ml-emp-filter-btn { height:38px; min-height:38px; width:100%; }
-        #marketing-config-root .ml-emp-filter-list { max-height:320px; }
-        #marketing-config-root .mkc-sel { display:flex; flex-direction:column; gap:6px; margin:0; }
-        #marketing-config-root .mkc-chip { display:flex; align-items:center; gap:8px; height:36px; padding:0 6px 0 8px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; color:#105436; font-size:0.8rem; font-weight:600; min-width:0; }
-        #marketing-config-root .mkc-chip em { font-style:normal; font-size:0.62rem; font-weight:800; letter-spacing:0.02em; text-transform:uppercase; background:#e7f6ee; color:#105436; border-radius:999px; padding:3px 7px; flex:none; }
-        #marketing-config-root .mkc-chip b { font-weight:600; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        #marketing-config-root .mkc-chip.is-obra { background:#105436; border-color:#105436; color:#fff; }
-        #marketing-config-root .mkc-chip.is-obra em { background:rgba(255,255,255,0.18); color:#fff; }
-        #marketing-config-root .mkc-chip button { border:0; background:transparent; color:inherit; cursor:pointer; display:inline-flex; padding:4px; border-radius:50%; flex:none; margin-left:auto; }
-        #marketing-config-root .mkc-chip button:hover { background:rgba(0,0,0,0.08); }
-        #marketing-config-root .mkc-legenda { display:flex; flex-wrap:wrap; gap:8px 18px; }
-        #marketing-config-root .mkc-legenda span { color:#64748b; font-size:0.75rem; }
-        #marketing-config-root .mkc-legenda em { font-style:normal; font-weight:800; color:#105436; }
-        #marketing-config-root .mkc-rodape { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:4px; padding-top:12px; border-top:1px solid #e2e8f0; }
-        #marketing-config-root .mkc-rodape .btn { height:38px; min-width:140px; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
-        #marketing-config-root .mkc-ok { display:inline-flex; align-items:center; gap:4px; margin-right:auto; color:#105436; font-size:0.8rem; font-weight:600; }
-        #marketing-config-root .mkc-tablewrap { max-height:50vh; overflow:auto; }
-        #marketing-config-root .mkc-table { width:100%; min-width:760px; border-collapse:collapse; table-layout:fixed; font-size:0.82rem; }
-        #marketing-config-root .mkc-table thead th { position:sticky; top:0; background:#1b8253; color:#fff; padding:10px; text-align:left; font-weight:600; z-index:1; }
-        #marketing-config-root .mkc-table td { padding:8px 10px; border-bottom:1px solid #e2e8f0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; }
-        #marketing-config-root .mkc-table tbody tr:nth-child(even) { background:#f8faf9; }
-        #marketing-config-root .mkc-table tr.is-sel td { background:#e7f6ee; }
+        #${this.ROOT} .mkc-wrap { padding:8px 4px 24px; }
+        #${this.ROOT} .mkc-head { background:#105436; padding:16px 20px; border-radius:12px 12px 0 0; display:flex; align-items:center; gap:12px; color:#fff; }
+        #${this.ROOT} .mkc-head-ic { width:36px; height:36px; background:rgba(255,255,255,0.2); border-radius:8px; display:flex; align-items:center; justify-content:center; }
+        #${this.ROOT} .mkc-body { background:#f8fafc; border:1px solid #e2e8f0; border-top:none; padding:16px; border-radius:0 0 12px 12px; display:flex; flex-direction:column; gap:14px; }
+        #${this.ROOT} .mkc-card { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; }
+        #${this.ROOT} .mkc-card h3 { margin:0 0 10px; font-size:0.95rem; color:#105436; }
+        #${this.ROOT} .mkc-muted { color:#64748b; font-size:0.75rem; font-weight:400; }
+        #${this.ROOT} label, #${this.ROOT} .ml-emp-filter-label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:4px; }
+        #${this.ROOT} .mkc-obra select { cursor:pointer; background:#fff; width:100%; height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; box-sizing:border-box; white-space:nowrap; }
+        #${this.ROOT} .mkc-conta { display:grid; grid-template-columns:200px 36px minmax(0,1fr); gap:8px; margin-top:16px; align-items:stretch; }
+        #${this.ROOT} .mkc-resultados { display:grid; grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr); gap:8px; align-items:stretch; min-width:0; }
+        #${this.ROOT} .mkc-op { display:flex; align-items:center; justify-content:center; font-size:1.25rem; font-weight:800; color:#105436; }
+        #${this.ROOT} .mkc-passo { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; min-width:0; }
+        #${this.ROOT} .mkc-passo-fixo { background:#f8fafc; }
+        #${this.ROOT} .mkc-passo-verba { background:#e7f6ee; border-color:#9ed9b8; }
+        #${this.ROOT} .mkc-passo > span, #${this.ROOT} .mkc-passo > label { margin-bottom:4px; }
+        #${this.ROOT} .mkc-passo strong { display:block; min-height:38px; line-height:38px; font-size:1.2rem; color:#0f172a; white-space:nowrap; }
+        #${this.ROOT} .mkc-passo .mkc-verba-v { color:#105436; }
+        #${this.ROOT} .mkc-passo small, #${this.ROOT} .mkc-passo > small { display:block; margin-top:4px; color:#64748b; font-size:0.72rem; }
+        #${this.ROOT} .mkc-pct { display:flex; align-items:center; gap:6px; }
+        #${this.ROOT} .mkc-pct input { width:100%; height:38px; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:1rem; font-weight:700; text-align:right; box-sizing:border-box; }
+        #${this.ROOT} .mkc-pct em { font-style:normal; font-weight:700; color:#475569; }
+        #${this.ROOT} .mkc-bloco { margin-top:16px; padding-top:14px; border-top:1px solid #e2e8f0; display:flex; flex-direction:column; gap:10px; }
+        #${this.ROOT} .mkc-bloco-t strong { display:block; color:#105436; font-size:0.95rem; }
+        #${this.ROOT} .mkc-bloco-t span { display:block; color:#64748b; font-size:0.78rem; margin-top:2px; }
+        #${this.ROOT} .ml-emp-filter { max-width:none; width:100%; }
+        #${this.ROOT} .ml-emp-filter-btn { height:38px; min-height:38px; width:100%; }
+        #${this.ROOT} .ml-emp-filter-list { max-height:320px; }
+        #${this.ROOT} .mkc-sel { display:flex; flex-direction:column; gap:6px; margin:0; }
+        #${this.ROOT} .mkc-chip { display:flex; align-items:center; gap:8px; height:36px; padding:0 6px 0 8px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; color:#105436; font-size:0.8rem; font-weight:600; min-width:0; }
+        #${this.ROOT} .mkc-chip em { font-style:normal; font-size:0.62rem; font-weight:800; letter-spacing:0.02em; text-transform:uppercase; background:#e7f6ee; color:#105436; border-radius:999px; padding:3px 7px; flex:none; }
+        #${this.ROOT} .mkc-chip b { font-weight:600; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        #${this.ROOT} .mkc-chip.is-obra { background:#105436; border-color:#105436; color:#fff; }
+        #${this.ROOT} .mkc-chip.is-obra em { background:rgba(255,255,255,0.18); color:#fff; }
+        #${this.ROOT} .mkc-chip button { border:0; background:transparent; color:inherit; cursor:pointer; display:inline-flex; padding:4px; border-radius:50%; flex:none; margin-left:auto; }
+        #${this.ROOT} .mkc-chip button:hover { background:rgba(0,0,0,0.08); }
+        #${this.ROOT} .mkc-legenda { display:flex; flex-wrap:wrap; gap:8px 18px; }
+        #${this.ROOT} .mkc-legenda span { color:#64748b; font-size:0.75rem; }
+        #${this.ROOT} .mkc-legenda em { font-style:normal; font-weight:800; color:#105436; }
+        #${this.ROOT} .mkc-rodape { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:4px; padding-top:12px; border-top:1px solid #e2e8f0; }
+        #${this.ROOT} .mkc-rodape .btn { height:38px; min-width:140px; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+        #${this.ROOT} .mkc-ok { display:inline-flex; align-items:center; gap:4px; margin-right:auto; color:#105436; font-size:0.8rem; font-weight:600; }
+        #${this.ROOT} .mkc-tablewrap { max-height:50vh; overflow:auto; }
+        #${this.ROOT} .mkc-table { width:100%; min-width:760px; border-collapse:collapse; table-layout:fixed; font-size:0.82rem; }
+        #${this.ROOT} .mkc-table thead th { position:sticky; top:0; background:#1b8253; color:#fff; padding:10px; text-align:left; font-weight:600; z-index:1; }
+        #${this.ROOT} .mkc-table td { padding:8px 10px; border-bottom:1px solid #e2e8f0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; }
+        #${this.ROOT} .mkc-table tbody tr:nth-child(even) { background:#f8faf9; }
+        #${this.ROOT} .mkc-table tr.is-sel td { background:#e7f6ee; }
         @media (max-width: 900px) {
-          #marketing-config-root .mkc-conta, #marketing-config-root .mkc-resultados { grid-template-columns:1fr; }
-          #marketing-config-root .mkc-op { height:28px; }
+          #${this.ROOT} .mkc-conta, #${this.ROOT} .mkc-resultados { grid-template-columns:1fr; }
+          #${this.ROOT} .mkc-op { height:28px; }
         }
       </style>
       <div class="mkc-wrap">
         <div class="mkc-head">
           <div class="mkc-head-ic"><i data-lucide="settings" style="width:18px;height:18px;color:#fff;"></i></div>
           <div>
-            <div style="font-weight:800;font-size:1.05rem;">Configurações do marketing</div>
-            <div style="font-size:0.8rem;opacity:0.85;">Percentual de marketing e centros de custo que compõem os gastos de cada obra</div>
+            <div style="font-weight:800;font-size:1.05rem;">Configurações do ${B.TIPO === "mkt" ? "marketing" : "budget comercial"}</div>
+            <div style="font-size:0.8rem;opacity:0.85;">Centros de custo que compõem os gastos de cada obra (o % fica no centro de custo)</div>
           </div>
         </div>
         <div class="mkc-body">
@@ -4006,3 +4059,65 @@ const MarketingConfigApp = {
 };
 
 window.MarketingConfigApp = MarketingConfigApp;
+
+/* 13/12/2026: Budget comercial = mesma tela e mesma conta do MKT, com o grupo 05.01 DESPESAS COMERCIAIS, centros com
+   COMERCIAL no nome (gasto integral) e o % comercial do centro de custo. Os centros que compõem cada empreendimento
+   ficam em configuracoes "comercial/budget_config" ({ [empreendimento]: { ccs }, _categorias: { ids } }). */
+(function () {
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const CHAVE = "comercial/budget_config";
+  const DN = () => window.DadosNucleo;
+  const tabelaComercial = {
+    async listar() {
+      const v = (DN() && await DN().lerConfiguracao(CHAVE)) || {};
+      return Object.keys(v).map((id) => Object.assign({ id }, v[id] || {}));
+    },
+    async obter(id) {
+      const v = (DN() && await DN().lerConfiguracao(CHAVE)) || {};
+      return v[id] ? Object.assign({ id }, v[id]) : null;
+    },
+    async gravar(id, dados) {
+      if (!DN()) throw new Error("Banco indisponível");
+      await DN().trocarConfiguracao(CHAVE, (atual) => {
+        const v = Object.assign({}, atual || {});
+        v[id] = Object.assign({}, v[id] || {}, dados);
+        return v;
+      });
+    }
+  };
+  const ComercialBudgetApp = Object.assign({}, MarketingBudgetApp, {
+    TIPO: "comercial",
+    NOME: "ComercialBudgetApp",
+    CFG_NOME: "ComercialConfigApp",
+    ROOT: "comercial-budget-root",
+    ROOT_OUTRO: "marketing-budget-root",
+    CFG_TAB: "comercial-budget-config",
+    ROT: "comercial",
+    TITULO: "Budget comercial",
+    ROT_VERBA: "Verba comercial",
+    CC_NOME: "COMERCIAL",
+    GRUPO_ID: "g_05_01",
+    GRUPO_NOME: "DESPESAS COMERCIAIS",
+    PREFIXO: "2.02.03",
+    CAMPO_PCT: "perc_comercial",
+    CONFIG_LOCAL: "crm_comercial_budget_config",
+    CAT_PADRAO: /COMERC|CORRET|COMISS|IMOBILI|STAND|PLANTAO|PLANTÃO/i,
+    state: clone(MarketingBudgetApp.state),
+    charts: {},
+    _grupoMkt: null,
+    _consultaRecente: null,
+    tabelaConfig() { return tabelaComercial; },
+    async lerEventos() { return []; }
+  });
+  const ComercialConfigApp = Object.assign({}, MarketingConfigApp, {
+    NOME: "ComercialConfigApp",
+    ROOT: "comercial-budget-config-root",
+    ROOT_OUTRO: "marketing-config-root",
+    FILTRO_ID: "cmc-ccs",
+    OBRA_ID: "cmc-obra",
+    B: ComercialBudgetApp,
+    state: clone(MarketingConfigApp.state)
+  });
+  window.ComercialBudgetApp = ComercialBudgetApp;
+  window.ComercialConfigApp = ComercialConfigApp;
+})();

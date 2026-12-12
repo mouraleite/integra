@@ -374,6 +374,12 @@
       { grupo: "Financeiro", id: "inad", ic: "⚠️", tit: "Inadimplência",
         resumo: `<b class="ruim">${curto(i.valor)}</b> vencido · ${pctTxt(i.pctLotes)} dos contratos`,
         html: () => htmlInad(i) },
+      { grupo: "Marketing e comercial", id: "vmkt", ic: "📣", tit: "Verba de marketing", se: !!(d.verbas && d.verbas.mkt),
+        resumo: d.verbas && d.verbas.mkt ? resumoVerba(d.verbas.mkt) : "",
+        html: () => htmlVerba(d.verbas.mkt, "Verba de marketing") },
+      { grupo: "Marketing e comercial", id: "vcom", ic: "🤝", tit: "Verba comercial", se: !!(d.verbas && d.verbas.comercial),
+        resumo: d.verbas && d.verbas.comercial ? resumoVerba(d.verbas.comercial) : "",
+        html: () => htmlVerba(d.verbas.comercial, "Verba comercial") },
       { grupo: "Obra", id: "obras", ic: "🏗️", tit: "Andamento da obra", se: !!(d.obras && d.obras.length),
         resumo: (d.obras || []).filter((o) => o.fisReal != null).map((o) => `${esc(nomeCurtoObra(o.nome))} <b>${o.concluida ? "concluída" : String(o.fisReal).replace(".", ",") + "%"}</b>`).join(" · ")
           + ((d.obras || []).find((o) => o.entrega) ? ` · entrega ${mesAno((d.obras || []).find((o) => o.entrega).entrega)}` : ""),
@@ -384,10 +390,54 @@
     ];
     return lista.filter((t) => t.se !== false);
   }
+  /* 13/12/2026: verbas de marketing e comercial (VGV × % do centro de custo), cálculo do Budget no servidor. */
+  const corVerba = (p) => (p == null ? "#94a3b8" : p > 100 ? "#dc2626" : p > 85 ? "#f59e0b" : "#1b8253");
+  const resumoVerba = (b) => `<b>${curto(b.verba)}</b> de verba · ${b.consumoPct != null ? pctTxt(b.consumoPct) + " usado" : "—"} · <b class="${b.disponivel < 0 ? "ruim" : ""}">${curto(b.disponivel)}</b> disponível`;
+  function htmlVerbasInicio(d) {
+    const V = d.verbas || {};
+    const linha = (b, id, ic, nome) => {
+      if (!b) return "";
+      const p = b.consumoPct, larg = Math.min(100, Math.max(0, p || 0));
+      return `<button type="button" class="pc-vb" data-pc-aba="${id}">
+        <span class="pc-vb-top"><span>${ic} <b>${nome}</b></span><span><b>${curto(b.verba)}</b> de verba</span></span>
+        <span class="pc-vb-bar"><i style="width:${larg}%;background:${corVerba(p)}"></i></span>
+        <span class="pc-vb-pe"><span>${p != null ? pctTxt(p) : "—"} usado (pago + comprometido)</span><span class="${b.disponivel < 0 ? "ruim" : "ok"}">${b.disponivel < 0 ? "estourou " + curto(-b.disponivel) : "disponível " + curto(b.disponivel)}</span></span>
+      </button>`;
+    };
+    const h = linha(V.mkt, "vmkt", "📣", "Marketing") + linha(V.comercial, "vcom", "🤝", "Comercial");
+    return h ? `<section class="pc-vbs"><div class="pc-vbs-t">Verbas de marketing e comercial</div>${h}</section>` : "";
+  }
+  function htmlVerba(b, titulo) {
+    const U = window.IntegraUI;
+    if (!b) return `<p class="rk-vazio">Verba ainda não configurada para estes empreendimentos.</p>`;
+    const hero = U && U.hero ? U.hero({
+      rotulo: titulo, valor: curto(b.verba),
+      sub: `pago ${curto(b.realizado)} · comprometido ${curto(b.comprometido)}`,
+      lado: { v: b.consumoPct != null ? pctTxt(b.consumoPct) : "—", r: "usado" },
+      kpis: [
+        { v: curto(b.realizado), r: "Pago" },
+        { v: curto(b.comprometido), r: "Comprometido" },
+        { v: curto(b.disponivel), r: b.disponivel < 0 ? "Acima da verba" : "Disponível", cls: b.disponivel < 0 ? "neg" : "" }
+      ],
+      nota: "Verba = VGV × % definido para o empreendimento. Usado = pago + comprometido (pedidos, contratos e títulos em aberto)."
+    }) : "";
+    const barras = (lista, txt) => lista.map((x) => {
+      const usado = (x.realizado || 0) + (x.comprometido || 0);
+      const base = x.verba != null ? x.verba : Math.max(1, ...lista.map((y) => (y.realizado || 0) + (y.comprometido || 0)));
+      const p = base > 0 ? usado / base * 100 : 0;
+      return `<div class="pc-vb-l"><div class="pc-vb-top"><span>${esc(x.nome)}</span><span>${txt(x, usado)}</span></div>
+        <div class="pc-vb-bar"><i style="width:${Math.min(100, p)}%;background:${x.verba != null ? corVerba(p) : "#1b8253"}"></i></div></div>`;
+    }).join("");
+    const emps = b.empreendimentos || [];
+    return `${hero}
+      ${emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3>${barras(emps.map((e) => Object.assign({}, e, { nome: nomeCurtoObra(e.nome) })), (x, u) => `<b>${curto(u)}</b> de ${curto(x.verba)}`)}</section>` : ""}
+      ${(b.planos || []).length ? `<section class="card pc-card"><h3>Por plano financeiro <small>pago + comprometido</small></h3>${barras(b.planos.slice(0, 12), (x, u) => `<b>${curto(u)}</b>${x.comprometido ? ` <small>(${curto(x.comprometido)} a pagar)</small>` : ""}`)}</section>` : ""}`;
+  }
+
   function htmlInicio(d) {
     const ts = topicos(d), grupos = [];
     ts.forEach((t) => { if (grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
-    return grupos.map((g) => `<div class="pc-grupo">${esc(g)}</div><div class="pc-topicos">${ts.filter((t) => t.grupo === g).map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
+    return htmlVerbasInicio(d) + grupos.map((g) => `<div class="pc-grupo">${esc(g)}</div><div class="pc-topicos">${ts.filter((t) => t.grupo === g).map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
         <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`).join("")
       + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
   }
