@@ -239,6 +239,17 @@ const FERRAMENTAS = [
     rodar: (i, c) => carteiraResumo(i, c) },
   { area: "Evolução da inadimplência", pode: (a) => ["sub_fin_cr_dashboard", "sub_fin_cr_fila_cobranca"].some(a.temBase), def: { name: "inadimplencia_historico", description: "Evolução diária do valor em atraso, títulos, clientes, sub judice, recuperados e novos (Dashboard de inadimplência).", strict: true, input_schema: obj({ dias: { type: "integer", description: "Quantos dias para trás (1 a 400)" } }) },
     rodar: (i) => inadimplenciaHistorico(i) },
+  // 13/12/2026: gastos pagos (caixa e banco) por centro de custo, plano financeiro, departamento e credor.
+  { area: "Gastos pagos (contas pagas)", pode: (a) => a.admin || ["sub_compras_geral_controle_financeiro", "sub_fin_cp_consultar_titulo", "sub_mkt_geral_budget"].some(a.temBase), def: { name: "gastos_pagos", description: "Contas a pagar já pagas (saídas de caixa e banco do Sienge) num período, filtradas por centro de custo (obra, escritório, empreendimento), plano financeiro (ex.: energia elétrica, 2.03.02.03), departamento e credor, com total, por mês, por ano e agrupadas como pedir. Use para 'quanto gastamos/pagamos de…', despesas, custos de escritório, comparação entre anos. Para comparar anos, faça UMA chamada com o período todo e use por_ano.", strict: true, input_schema: obj({
+    data_inicio: { type: "string", description: "AAAA-MM-DD (vazio = 1º de janeiro do ano atual)" },
+    data_fim: { type: "string", description: "AAAA-MM-DD (vazio = hoje)" },
+    centro_custo: { type: "string", description: "Número ou palavras do centro de custo (ex.: 'botucatu escritorio', '70110'); vazio = todos" },
+    plano_financeiro: { type: "string", description: "Código (ex.: 2.03.02.03, vale o começo do código) ou palavras do plano (ex.: 'energia eletrica'); vazio = todos" },
+    departamento: { type: "string", description: "Palavras do departamento (ex.: 'marketing', 'tesouraria'); vazio = todos" },
+    credor: { type: "string", description: "Palavras do nome do fornecedor; vazio = todos" },
+    agrupar_por: { type: "string", enum: ["mes", "ano", "centro_custo", "plano", "departamento", "credor"], description: "Como agrupar a lista grupos" }
+  }) },
+    rodar: (i) => require("./pergunte-gastos").gastosPagos(i) },
   { area: "Jurídico", pode: (a) => a.temChave("mod_juridico") || ["sub_fin_cr_sub_judice", "sub_jur_geral_processo_contra", "sub_jur_geral_mapa_juridico"].some(a.temBase), def: { name: "juridico_resumo", description: "Processos contra a empresa (quantidade e valor da causa, por motivo e por empresa) e a cobrança sub judice mais recente.", strict: true, input_schema: obj({}) },
     rodar: () => juridicoResumo() }
 ];
@@ -272,6 +283,7 @@ Regras:
 - Se a pergunta pede números de uma área sem acesso (ou sem ferramenta), diga com gentileza que esses números não estão liberados no perfil dela e que pode pedir acesso ao gestor ou ao administrador do Integra. Não dê nenhum número dessa área, nem aproximado, nem de memória, nem por dedução.
 - Para "onde faço/onde vejo", use telas_do_integra e diga o caminho no menu (ex.: Financeiro › Contas a Receber › Notificações). Se a tela existe mas a pessoa não acessa, diga isso e sugira pedir acesso.
 - Quem pergunta é gerente ou diretor, no app de gestão: foque em números, resultados e onde ver cada coisa. Não oriente atendimento ao cliente (boleto, troca de vencimento, extrato…); se perguntarem, diga que isso é tratado pela equipe de Relacionamento no Integra.
+- Gastos, despesas, custos, "quanto pagamos/gastamos": use gastos_pagos (se estiver liberada) com o centro de custo, o plano financeiro e/ou o departamento da pergunta. Se ela devolver opções (pergunte_qual), pergunte qual. Dê o total de cada ano e a diferença (R$ e %), e repita os avisos de período parcial.
 - Não há dados pessoais de clientes aqui; não peça nem cite CPF, nome de cliente ou telefone.
 - Resposta curta e direta (até 8 linhas), em português do Brasil, texto simples com listas "- " quando ajudar. Valores em R$ com vírgula (R$ 1.234,56), datas dd/mm/aaaa, percentuais com vírgula.
 - relatorio: gerar=true quando a pessoa pedir relatório, PDF, tabela ou "me manda", ou quando a resposta tiver números por empreendimento/mês que valem uma tabela. Monte seções com título, um texto curto e, se fizer sentido, uma tabela (colunas e linhas, tudo em texto já formatado). Com gerar=false, mande titulo "" e secoes [].`;
