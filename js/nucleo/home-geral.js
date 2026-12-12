@@ -72,6 +72,11 @@
   }
 
   /* ---------- Números de vendas ---------- */
+  // 12/12/2026: nomes de empreendimento ("AVARÉ - CENTRAL PARQUE II" → "Central Parque II", cidade "Avaré").
+  const tituloEmp = (t) => String(t).toLowerCase().split(" ").map((w, i) => /^(i|ii|iii|iv|v|vi|vii|viii|ix|x)$/.test(w) ? w.toUpperCase() : (i && /^(de|do|da|dos|das|e)$/.test(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const curtoEmp = (n) => tituloEmp(String(n).replace(/^[A-ZÀ-Ú ]+ - /, ""));
+  const cidadeEmp = (n) => (/^([A-ZÀ-Ú ]+) - /.exec(String(n)) || [])[1] || "";
+  const SPIN = (t) => `<div class="hg-carr"><i class="hg-spin"></i><span>${t}</span></div>`;
   const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const lotes = (c) => Math.max(1, Array.isArray(c && c.salesContractUnits) ? c.salesContractUnits.length : 1);
 
@@ -82,6 +87,12 @@
     const C = window.ComercialApp || {};
     const diaV = (c) => (typeof C.diaDaVenda === "function" ? C.diaDaVenda(c) : String((c && (c.contractDate || c.issueDate)) || "").slice(0, 10));
     const diaD = (c) => (typeof C.diaDoDistrato === "function" ? C.diaDoDistrato(c) : String((c && c.cancellationDate) || "").slice(0, 10));
+    // 12/12/2026: nome do empreendimento do contrato (ranking da Home).
+    const empDe = (c) => {
+      try { if (typeof C.resolveEnterprise === "function") { const n = C.resolveEnterprise(c).name; if (n && n !== "N/D") return String(n); } } catch (e) {}
+      const u = ((c && (c.salesContractUnits || c.units)) || [])[0] || {};
+      return String((c && (c.enterpriseName || c.costCenterName)) || u.enterpriseName || (c && (c.enterpriseId || c.costCenterId)) || u.enterpriseId || "N/D");
+    };
     const vendas = new Map(), distratos = new Map();
     (meses || []).forEach((m) => {
       (m.vendas || []).forEach((c) => { if (c && c.id != null) vendas.set(String(c.id), c); });
@@ -91,23 +102,27 @@
       (live.vendas || []).forEach((c) => { if (c && c.id != null) vendas.set(String(c.id), c); });
       (live.distratos || []).forEach((c) => { if (c && c.id != null) distratos.set(String(c.id), c); });
     }
-    const r = { dia: { v: 0, d: 0 }, semana: { v: 0, d: 0 }, mes: { v: 0, d: 0 }, serie: [] };
+    const r = { dia: { v: 0, d: 0 }, semana: { v: 0, d: 0 }, mes: { v: 0, d: 0 }, serie: [], porEmpAno: {}, porEmpMes: {} };
     const nDias = Number(hoje.slice(8, 10));
     for (let i = 1; i <= nDias; i++) r.serie.push({ dia: i, v: 0, d: 0 });
     // 13/12/2026: série dos últimos 12 meses (mês corrente incluído), para o gráfico mensal.
     r.mensal = [];
     const d0 = new Date(hoje.slice(0, 7) + "-01T12:00:00");
     for (let i = 11; i >= 0; i--) { const m = new Date(d0.getFullYear(), d0.getMonth() - i, 1); r.mensal.push({ ym: iso(m).slice(0, 7), v: 0, d: 0 }); }
-    const somar = (dt, k, n) => {
+    const iniAno = r.mensal[0].ym + "-01";
+    const somar = (dt, k, n, emp) => {
       if (!dt || dt > hoje) return;
       const pm = r.mensal.find((x) => x.ym === dt.slice(0, 7));
       if (pm) pm[k] += n;
+      const ac = (o) => { const e = o[emp] || (o[emp] = { v: 0, d: 0 }); e[k] += n; };
+      if (dt >= iniAno) ac(r.porEmpAno);
+      if (dt >= iniMes) ac(r.porEmpMes);
       if (dt === hoje) r.dia[k] += n;
       if (dt >= iniSemana) r.semana[k] += n;
       if (dt >= iniMes) { r.mes[k] += n; const p = r.serie[Number(dt.slice(8, 10)) - 1]; if (p) p[k] += n; }
     };
-    vendas.forEach((c) => somar(diaV(c), "v", lotes(c)));
-    distratos.forEach((c) => somar(diaD(c), "d", lotes(c)));
+    vendas.forEach((c) => somar(diaV(c), "v", lotes(c), empDe(c)));
+    distratos.forEach((c) => somar(diaD(c), "d", lotes(c), empDe(c)));
     return r;
   }
 
@@ -223,10 +238,10 @@
         const i = j + 1, [ic, txt] = CLIMA(d.weather_code[i]), x = info(i);
         const dica = txt + " · mín " + tMin(i) + " · máx " + tMax(i) + (x.chove ? " · chuva " + x.pr + "% · " + mmTxt(x.mm) + (x.hr ? " · " + x.hr : "") : "");
         return `<div class="hg-t-dia" title="${esc(dica)}"><span class="hg-t-nome">${esc(nomeDia(t, i))}</span><span class="hg-t-ic">${ic}</span>
-          <span class="hg-t-pr">${x.chove ? "💧" + x.pr + "%" : ""}</span><span class="hg-t-mx"><small>${tMin(i)}</small> ${tMax(i)}</span></div>`;
+          <span class="hg-t-pr">${x.chove ? "💧" + x.pr + "% · " + mmTxt(x.mm) : ""}</span><span class="hg-t-mx"><small>${tMin(i)}</small> ${tMax(i)}</span></div>`;
       }).join("");
       const h0 = info(0);
-      const hoje = h0.chove ? `<div class="hg-t-hoje">🌧️ Chuva hoje · ${h0.pr}%${h0.hr ? " · " + esc(h0.hr) : ""}</div>` : "";
+      const hoje = h0.chove ? `<div class="hg-t-hoje">🌧️ Chuva hoje · ${h0.pr}% · ${mmTxt(h0.mm)}${h0.hr ? " · " + esc(h0.hr) : ""}</div>` : "";
       box.innerHTML = `<div class="hg-t-agora"><span class="hg-t-ic-g">${icAgora}</span>
           <div><b class="hg-t-temp">${cur.temperature_2m == null ? "–" : Math.round(cur.temperature_2m) + "°"}</b><span>${esc(txtAgora)} · ${tMin(0)} / ${tMax(0)}</span>
           <span class="hg-t-local">${esc(c.cidade)}${c.aprox ? ` · <a href="#" class="hg-t-permitir">usar minha localização</a>` : ""}</span></div></div>
@@ -240,7 +255,7 @@
   /* ---------- Lotes em estoque (13/12/2026): disponíveis por empreendimento, os 5 maiores e "Outros" ----------
      Mesma regra do app (vistoria-app/estoque.js): "D" no Sienge sem contrato ativo, sem as unidades de área bruta. */
   const Estoque = {
-    CACHE: "crm_home_estoque_v1",
+    CACHE: "crm_home_estoque_v2",
     async carregar() {
       const box = document.getElementById("hg-est");
       if (!box) return;
@@ -249,19 +264,24 @@
       if (!window.sb) throw new Error("sem conexão com o banco");
       const linhas = [];
       for (let de = 0; de < 30000; de += 1000) {
-        const r = await window.sb.from("estoque_comercial").select("enterprise_name, enterprise_id, area, rel_fin, quitado, date").eq("commercial_stock", "D").order("id").range(de, de + 999);
+        const r = await window.sb.from("estoque_comercial").select("enterprise_name, enterprise_id, commercial_stock, area, rel_fin, quitado, date").order("id").range(de, de + 999);
         if (r.error) throw r.error;
         linhas.push(...(r.data || []));
         if (!r.data || r.data.length < 1000) break;
       }
+      // 12/12/2026: todas as unidades (vendido, disponível, reserva técnica, reservado), mesma regra de vistoria-app/estoque.js:
+      // livre com contrato ativo, transferida (T) e pré-contrato (O) contam como vendido. Sem as unidades de área bruta.
       const por = {};
       let data = "";
       linhas.forEach((l) => {
-        const rel = String(l.rel_fin || "").toLowerCase();
-        if (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente") return;
         if ((Number(l.area) || 0) >= 20000) return;
+        const raw = String(l.commercial_stock || "").trim().toUpperCase();
+        const rel = String(l.rel_fin || "").toLowerCase();
+        let t = (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente" || raw === "T" || raw === "O") ? "V" : raw;
+        if (!["V", "D", "R", "C"].includes(t)) t = "x";
         const n = String(l.enterprise_name || l.enterprise_id || "N/D").replace(/\s+/g, " ").trim();
-        por[n] = (por[n] || 0) + 1;
+        const e = por[n] || (por[n] = { V: 0, D: 0, R: 0, C: 0, x: 0 });
+        e[t]++;
         if (l.date && l.date > data) data = l.date;
       });
       const c = { em: Date.now(), por, data };
@@ -271,25 +291,52 @@
     pintar(c) {
       const box = document.getElementById("hg-est");
       if (!box) return;
-      const lista = Object.entries(c.por || {}).sort((a, b) => b[1] - a[1]);
+      this._c = c;
+      const lista = Object.entries(c.por || {}).map(([n, x]) => [n, x.D || 0, x]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
       const total = lista.reduce((t, x) => t + x[1], 0);
       if (!total) { box.innerHTML = `<p class="hg-mu">Nenhum lote disponível no estoque.</p>`; return; }
       const top = lista.slice(0, 5), outros = lista.slice(5);
-      if (outros.length) top.push(["Outros (" + outros.length + " empreendimentos)", outros.reduce((t, x) => t + x[1], 0), true]);
+      if (outros.length) {
+        const soma = { V: 0, D: 0, R: 0, C: 0, x: 0 };
+        outros.forEach(([, , x]) => Object.keys(soma).forEach((k) => { soma[k] += x[k] || 0; }));
+        top.push(["Outros (" + outros.length + " empreendimentos)", soma.D, soma, true]);
+      }
+      this._top = top;
       const max = Math.max(...top.map((x) => x[1]));
-      const titulo = (t) => String(t).toLowerCase().split(" ").map((w, i) => /^(i|ii|iii|iv|v|vi|vii|viii|ix|x)$/.test(w) ? w.toUpperCase() : (i && /^(de|do|da|dos|das|e)$/.test(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-      const curto = (n) => titulo(n.replace(/^[A-ZÀ-Ú ]+ - /, ""));
-      const cidade = (n) => (/^([A-ZÀ-Ú ]+) - /.exec(n) || [])[1] || "";
       const fmt = (n) => n.toLocaleString("pt-BR");
       const quando = c.data ? new Date(String(c.data).slice(0, 10) + "T12:00:00").toLocaleDateString("pt-BR") : "";
       box.innerHTML = `<div class="hg-est-topo"><b>${fmt(total)}</b><span>lotes disponíveis<small>${lista.length} empreendimentos</small></span></div>
-        <div class="hg-est-lista">${top.map(([n, v, o]) => `<div class="hg-est-l${o ? " outros" : ""}" title="${esc(n)}: ${fmt(v)} lotes (${Math.round(v / total * 100)}%)">
-          <span class="hg-est-n"><b>${esc(o ? n : curto(n))}</b>${!o && cidade(n) ? `<small>${esc(titulo(cidade(n)))}</small>` : ""}</span>
+        <p class="hg-est-nota">% = parte de cada empreendimento nos ${fmt(total)} lotes disponíveis. Clique para ver todas as unidades.</p>
+        <div class="hg-est-lista">${top.map(([n, v, x, o], i) => `<div class="hg-est-item"><button type="button" class="hg-est-l${o ? " outros" : ""}" data-hg-est="${i}" title="${esc(n)}: ${fmt(v)} lotes disponíveis · ${Math.round(v / total * 100)}% de todo o estoque disponível">
+          <span class="hg-est-n"><b>${esc(o ? n : curtoEmp(n))}</b>${!o && cidadeEmp(n) ? `<small>${esc(tituloEmp(cidadeEmp(n)))}</small>` : ""}</span>
           <span class="hg-est-b"><i style="width:${Math.max(3, v / max * 100).toFixed(0)}%"></i></span>
-          <span class="hg-est-v">${fmt(v)}<small>${Math.round(v / total * 100)}%</small></span></div>`).join("")}</div>
+          <span class="hg-est-v">${fmt(v)}<small>${Math.round(v / total * 100)}%</small></span></button><div class="hg-est-det" hidden></div></div>`).join("")}</div>
         <div class="hg-est-pe"><span>${quando ? "Posição do Sienge em " + quando : ""}</span><a href="#" class="hg-est-ver">Ver estoque →</a></div>`;
+      const abrir = (e) => { if (e) e.preventDefault(); if (typeof window.switchTab === "function") window.switchTab("estoque-comercial", "Posição de estoque"); };
       const a = box.querySelector(".hg-est-ver");
-      if (a) a.onclick = (e) => { e.preventDefault(); if (typeof window.switchTab === "function") window.switchTab("estoque-comercial", "Posição de estoque"); };
+      if (a) a.onclick = abrir;
+      box.querySelectorAll("[data-hg-est]").forEach((b) => {
+        b.onclick = () => {
+          const det = b.nextElementSibling, aberto = !det.hidden;
+          box.querySelectorAll(".hg-est-det").forEach((d) => { d.hidden = true; d.innerHTML = ""; });
+          box.querySelectorAll(".hg-est-l").forEach((x) => x.classList.remove("on"));
+          if (aberto) return;
+          det.innerHTML = this.quadro(this._top[Number(b.getAttribute("data-hg-est"))][2]);
+          det.hidden = false; b.classList.add("on");
+          const l = det.querySelector(".hg-est-abrir"); if (l) l.onclick = abrir;
+        };
+      });
+    },
+    // Quadro das unidades do empreendimento: vendidos, disponíveis, reserva técnica e reservados.
+    quadro(x) {
+      const t = (x.V || 0) + (x.D || 0) + (x.R || 0) + (x.C || 0) + (x.x || 0);
+      const pc = (n) => (t ? Math.round(n / t * 100) : 0) + "%";
+      const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+      const I = [["V", "Vendidos", "v"], ["D", "Disponíveis", "d"], ["R", "Reserva técnica", "r"], ["C", "Reservados", "c"]];
+      const seg = (k, cl) => x[k] ? `<i class="${cl}" style="width:${(x[k] / t * 100).toFixed(1)}%"></i>` : "";
+      return `<div class="hg-eq">${I.map(([k, rot, cl]) => `<div class="hg-eq-c ${cl}${x[k] ? "" : " zero"}"><b>${fmt(x[k])}</b><span>${rot}</span><small>${pc(x[k] || 0)}</small></div>`).join("")}</div>
+        <div class="hg-eq-barra">${I.map(([k, , cl]) => seg(k, cl)).join("")}${seg("x", "x")}</div>
+        <div class="hg-eq-pe"><span>${fmt(t)} lotes no total${x.x ? " · " + fmt(x.x) + " em outras situações" : ""}</span><a href="#" class="hg-est-abrir">Abrir no estoque →</a></div>`;
     }
   };
 
@@ -321,12 +368,12 @@
         </div>
         <div class="hg-grade">
           <div class="hg-principal">
-            <div class="hg-sec"><h3>Vendas e distratos</h3><div class="hg-kpis" id="hg-kpis"><p class="hg-mu">Carregando vendas…</p></div>
-              <div class="hg-graf" id="hg-graf" hidden><div class="hg-graf-topo"><b>Vendas, distratos e saldo</b><div class="hg-graf-modo"><button type="button" data-hg-modo="ano" class="on">Últimos 12 meses</button><button type="button" data-hg-modo="mes">Mês atual</button></div></div><div class="hg-graf-tot" id="hg-graf-tot"></div><div class="hg-graf-area"><canvas id="hg-graf-c"></canvas></div><div class="hg-graf-leg"><span><i class="v"></i>Vendidos</span><span><i class="d"></i>Distratos</span><span><i class="s"></i><em id="hg-graf-leg-s">Saldo do mês</em></span></div></div></div>
+            <div class="hg-sec"><h3>Vendas e distratos</h3><div class="hg-kpis" id="hg-kpis">${SPIN("Carregando vendas…")}</div><div class="hg-graf-carr" id="hg-graf-carr">${SPIN("Carregando o gráfico de vendas…")}</div>
+              <div class="hg-graf" id="hg-graf" hidden><div class="hg-graf-topo"><b>Vendas, distratos e saldo</b><div class="hg-graf-modo"><button type="button" data-hg-modo="ano" class="on">Últimos 12 meses</button><button type="button" data-hg-modo="mes">Mês atual</button></div></div><div class="hg-graf-tot" id="hg-graf-tot"></div><div class="hg-graf-area"><canvas id="hg-graf-c"></canvas></div><div class="hg-graf-leg"><span><i class="v"></i>Vendidos</span><span><i class="d"></i>Distratos</span><span><i class="s"></i><em id="hg-graf-leg-s">Saldo do mês</em></span></div><div class="hg-rk" id="hg-rk"></div></div></div>
           </div>
           <aside class="hg-lado">
-            <div class="hg-sec"><h3>Lotes em estoque</h3><div class="hg-est" id="hg-est"><p class="hg-mu">Carregando estoque…</p></div></div>
-            <div class="hg-sec"><h3>Previsão do tempo</h3><div class="hg-tempo" id="hg-tempo"><p class="hg-mu">Carregando previsão…</p></div></div>
+            <div class="hg-sec"><h3>Lotes em estoque</h3><div class="hg-est" id="hg-est">${SPIN("Carregando estoque…")}</div></div>
+            <div class="hg-sec"><h3>Previsão do tempo</h3><div class="hg-tempo" id="hg-tempo">${SPIN("Carregando previsão…")}</div></div>
           </aside>
         </div>
         <p class="hg-slogan">Inteligência - Integração - Agilidade</p>`;
@@ -343,6 +390,7 @@
         console.warn("[home] vendas:", e);
         const k = document.getElementById("hg-kpis");
         if (k) k.innerHTML = `<p class="hg-mu">Não foi possível ler as vendas agora.</p>`;
+        const gc = document.getElementById("hg-graf-carr"); if (gc) gc.hidden = true;
       });
     },
 
@@ -377,11 +425,37 @@
       this.grafico(r.serie || [], r);
     },
 
+    // 12/12/2026: ranking dos 5 empreendimentos (vendas, distratos, saldo) no período do gráfico, mais Outros e Total.
+    // O rótulo da coluna reordena os 5 por ela.
+    ranking(R, ano) {
+      const box = document.getElementById("hg-rk");
+      if (!box) return;
+      const por = (ano ? R.porEmpAno : R.porEmpMes) || {};
+      const ord = this._ord || "v";
+      const L = Object.entries(por).map(([n, x]) => ({ n, v: x.v || 0, d: x.d || 0, s: (x.v || 0) - (x.d || 0) })).filter((x) => x.v || x.d);
+      if (!L.length) { box.innerHTML = ""; return; }
+      const chave = (x) => (ord === "s" ? x.s : ord === "d" ? x.d : x.v);
+      L.sort((a, b) => chave(b) - chave(a) || b.v - a.v || a.n.localeCompare(b.n));
+      const top = L.slice(0, 5), resto = L.slice(5);
+      const soma = (A) => A.reduce((t, x) => ({ v: t.v + x.v, d: t.d + x.d, s: t.s + x.s }), { v: 0, d: 0, s: 0 });
+      const fmt = (n) => Number(n).toLocaleString("pt-BR");
+      const sal = (n) => `<span class="${n < 0 ? "neg" : n > 0 ? "pos" : ""}">${n > 0 ? "+" : ""}${fmt(n)}</span>`;
+      const lin = (nome, sub, x, cls) => `<tr class="${cls || ""}"><td><b>${esc(nome)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</td><td class="v">${fmt(x.v)}</td><td class="d">${fmt(x.d)}</td><td class="s">${sal(x.s)}</td></tr>`;
+      const th = (k, rot) => `<th><button type="button" data-hg-ord="${k}" class="${ord === k ? "on" : ""}">${rot}${ord === k ? " ▼" : ""}</button></th>`;
+      const o = soma(resto), t = soma(L);
+      box.innerHTML = `<div class="hg-rk-tit">Por empreendimento · ${ano ? "últimos 12 meses" : "mês atual"}<small>clique em Vendas, Distratos ou Saldo para ordenar</small></div>
+        <table class="hg-rk-t"><thead><tr><th>Empreendimento</th>${th("v", "Vendas")}${th("d", "Distratos")}${th("s", "Saldo")}</tr></thead>
+        <tbody>${top.map((x) => lin(curtoEmp(x.n), tituloEmp(cidadeEmp(x.n)), x)).join("")}${resto.length ? lin("Outros (" + resto.length + ")", "", o, "outros") : ""}</tbody>
+        <tfoot>${lin("Total", "", t, "total")}</tfoot></table>`;
+      box.querySelectorAll("[data-hg-ord]").forEach((b) => { b.onclick = () => { this._ord = b.getAttribute("data-hg-ord"); this.ranking(R, ano); }; });
+    },
+
     // 13/12/2026: gráfico refeito: barras lado a lado (positivas), saldo legível no mesmo eixo, totais e modo 12 meses / mês.
     grafico(serie, r) {
       const box = document.getElementById("hg-graf"), cv = document.getElementById("hg-graf-c");
       if (!box || !cv || typeof window.Chart !== "function" || !serie.length) return;
       box.hidden = false;
+      const gc = document.getElementById("hg-graf-carr"); if (gc) gc.hidden = true;
       if (r) this._r = r;
       const R = this._r || { serie, mensal: [] };
       const modo = this._modo || "ano";
@@ -402,6 +476,7 @@
       if (tot) tot.innerHTML = `<div class="v"><small>Vendidos</small><b>${fmt(tv)}</b></div><div class="d"><small>Distratos</small><b>${fmt(td)}</b></div>
         <div class="s ${ts < 0 ? "neg" : "pos"}"><small>Saldo</small><b>${ts > 0 ? "+" : ""}${fmt(ts)}</b></div>
         <div class="p"><small>${ano ? "Período" : "Mês"}</small><span>${ano ? esc(rot[0] + " a " + rot[rot.length - 1]) : esc(new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" }).replace(/^./, (x) => x.toUpperCase()))}</span></div>`;
+      this.ranking(R, ano);
       const legS = document.getElementById("hg-graf-leg-s");
       if (legS) legS.textContent = ano ? "Saldo do mês (vendidos − distratos)" : "Saldo acumulado no mês";
       // Rótulos: número em cima das barras (12 meses) e no ponto do saldo.
