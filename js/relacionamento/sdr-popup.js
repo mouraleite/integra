@@ -327,11 +327,13 @@
       const capa = `<section class="capa">
         <div class="hd"><div><h1>Clientes para vender de novo</h1><p>Quem quitou o lote · diagnóstico para o SDR</p></div><div class="dt">${hoje}</div></div>
         <div class="ks">${kpi("sim", "Pode vender")}${kpi("cautela", "Com cautela")}${kpi("nao", "Não vender")}${cont["?"] ? kpi("?", "Não conferido") : ""}</div>
-        <div class="vai"><b>${vaiSdr}</b> de ${clientes.length} cliente${clientes.length === 1 ? "" : "s"} vão para o SDR</div>
+        <div class="vai"><div class="vai-t"><span><b>${vaiSdr}</b> de ${clientes.length} cliente${clientes.length === 1 ? "" : "s"} vão para o SDR</span><em>${clientes.length ? Math.round(vaiSdr / clientes.length * 100) : 0}%</em></div>
+          <div class="vai-b"><i style="width:${clientes.length ? (cont.sim || 0) / clientes.length * 100 : 0}%;background:${COR.sim}"></i><i style="width:${clientes.length ? ((cont.cautela || 0) + (cont.novo || 0)) / clientes.length * 100 : 0}%;background:${COR.cautela}"></i><i style="width:${clientes.length ? (cont.nao || 0) / clientes.length * 100 : 0}%;background:${COR.nao}"></i></div></div>
+        <div class="regra-t">Como cada cliente é classificado</div>
         <div class="regra">
-          <div><span>🟢</span><b>Pode vender</b><small>pagou em dia e não tem pendência</small></div>
-          <div><span>🟡</span><b>Com cautela</b><small>jurídico nos últimos 3 anos, atraso acima de 30 dias recente ou frequente, distratos ou score 450–649</small></div>
-          <div><span>🔴</span><b>Não vender</b><small>atraso hoje, jurídico ativo, black list ou score abaixo de 450</small></div>
+          <div style="border-top-color:${COR.sim}"><b style="color:${COR.sim}">🟢 Pode vender</b><ul><li>Score 650 ou mais</li><li>Nenhuma parcela em atraso hoje</li><li>Sem pendência no jurídico</li></ul></div>
+          <div style="border-top-color:${COR.cautela}"><b style="color:${COR.cautela}">🟡 Com cautela</b><ul><li>Score de 450 a 649</li><li>Jurídico nos últimos 3 anos</li><li>Atrasos de +30 dias frequentes</li><li>Devolveu lotes (distrato)</li></ul></div>
+          <div style="border-top-color:${COR.nao}"><b style="color:${COR.nao}">🔴 Não vender</b><ul><li>Score abaixo de 450</li><li>Parcela em atraso hoje</li><li>Jurídico ativo (sub judice)</li><li>Black list</li></ul></div>
         </div>
         <table class="lista">${clientes.map((c) => `<tr><td><span class="pt" style="background:${COR[c.a.nivel]}"></span>${esc(c.x.cliente_nome || "Cliente")}</td><td>${esc(lotesDe(c))}</td><td class="sc"><div class="scb"><i style="width:${Math.min(100, (Number(c.a.score) || 0) / 10)}%;background:${COR[c.a.nivel]}"></i></div><b>${c.a.score != null ? esc(c.a.score) : "—"}</b></td><td><span class="sl" style="background:${COR[c.a.nivel]}">${SELO[c.a.nivel]}</span></td></tr>`).join("")}</table>
       </section>`;
@@ -342,9 +344,12 @@
         .hd h1{margin:0;font-size:22px}.hd p{margin:3px 0 0;font-size:12px;opacity:.85}.dt{font-size:14px;font-weight:700}
         .ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;margin-bottom:10px}
         .k{border:2px solid;border-radius:14px;padding:12px;text-align:center}.k b{display:block;font-size:38px;line-height:1}.k span{font-size:13px;font-weight:700;color:#334155}
-        .vai{text-align:center;font-size:15px;margin:6px 0 14px;color:#334155}.vai b{font-size:20px;color:#105436}
-        .regra{display:grid;gap:6px;margin-bottom:14px}.regra div{display:grid;grid-template-columns:26px 120px 1fr;align-items:center;background:#f8fafc;border-radius:10px;padding:8px 12px;font-size:12.5px}
-        .regra span{font-size:16px}.regra small{color:#475569;font-size:12px}
+        .vai{font-size:15px;margin:6px 0 14px;color:#334155}.vai b{font-size:20px;color:#105436}
+        .regra-t{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin:0 0 6px}
+        .regra{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}.regra>div{background:#f8fafc;border:1px solid #e2e8f0;border-top:4px solid;border-radius:10px;padding:9px 12px}
+        .regra b{display:block;font-size:13px;margin-bottom:4px}.regra ul{margin:0;padding-left:16px}.regra li{font-size:11.5px;color:#475569;line-height:1.45}
+        .vai-t{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:#334155}.vai-t em{font-style:normal;font-weight:800;color:#105436}
+        .vai-b{display:flex;height:10px;border-radius:9px;overflow:hidden;background:#e2e8f0;margin-top:5px}.vai-b i{display:block;height:100%}
         .lista{width:100%;border-collapse:collapse;font-size:12px}.lista td{padding:6px 6px;border-bottom:1px solid #eef2f7;vertical-align:middle}
         .pt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
         .sc{width:150px}.scb{display:inline-block;width:90px;height:7px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle;margin-right:6px}.scb i{display:block;height:100%}
