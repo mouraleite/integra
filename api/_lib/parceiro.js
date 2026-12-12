@@ -321,13 +321,23 @@ async function lerLotesRel(ids) {
   for (const id of ids) {
     for (let de = 0; de < 50000; de += 1000) {
       const r = await supabaseAdmin().from("estoque_comercial")
-        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, contract_number, contract_id, date, contract_value, received_amount, customer_name, customer_doc")
+        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, contract_number, contract_id, date, contract_value, received_amount, customer_name, customer_doc, customer_id")
         .eq("enterprise_id", id).order("id").range(de, de + 999);
       if (r.error) throw r.error;
       out.push(...(r.data || []));
       if (!r.data || r.data.length < 1000) break;
     }
   }
+  // 12/12/2026: o estoque não guarda o CPF/CNPJ (customer_doc vazio); vem do cadastro do cliente. Sai mascarado
+  // pelo mascararDoc dos relatórios; o documento completo nunca deixa o servidor.
+  const semDoc = [...new Set(out.filter((l) => l.customer_id != null && !l.customer_doc).map((l) => String(l.customer_id)))];
+  const docs = new Map();
+  for (let i = 0; i < semDoc.length; i += 500) {
+    const r = await supabaseAdmin().from("sienge_customers").select("id, cpf, cnpj").in("id", semDoc.slice(i, i + 500));
+    if (r.error) { console.warn("[parceiro] documentos: " + r.error.message); break; }
+    (r.data || []).forEach((c) => docs.set(String(c.id), String(c.cnpj || "").replace(/\D/g, "") || String(c.cpf || "").replace(/\D/g, "")));
+  }
+  out.forEach((l) => { if (!l.customer_doc && l.customer_id != null) l.customer_doc = docs.get(String(l.customer_id)) || ""; });
   return out;
 }
 async function lerCcRows(parceria) {
