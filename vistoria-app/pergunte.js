@@ -53,8 +53,9 @@
       return `<div class="pg-msg ia">${esc((est.interno && est.interno.saudacao) || ((n) => (n ? "Oi, " + n + "! " : "Olá! ") + "Toque no microfone e fale o que você precisa, ou escreva.")(primeiroNomeUsuario()))}</div>
         <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
-    return est.msgs.map((m, i) => m.papel === "user" ? `<div class="pg-msg eu">${m.voz ? "🎤 " : ""}${esc(m.texto)}</div>`
-      : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlApoio(m)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes"><button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
+    // 13/12/2026: conversa por áudio: a mensagem falada aparece como áudio, e toda resposta pode ser ouvida.
+    return est.msgs.map((m, i) => m.papel === "user" ? (m.voz ? `<div class="pg-msg eu pg-voz"><span class="pg-voz-cab">🎤 Mensagem de voz</span><small>${esc(m.texto)}</small></div>` : `<div class="pg-msg eu">${esc(m.texto)}</div>`)
+      : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlApoio(m)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes">${est.falando === i ? `<button type="button" class="pg-ouvir on" data-pgouvir="${i}">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="${i}">🔊 ${m.ouvida ? "Ouvir de novo" : "Ouvir"}</button>`}<button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
       (est.ocupado ? `<div class="pg-msg ia pg-pensando">Procurando no Integra<span>.</span><span>.</span><span>.</span></div>` : "");
   }
 
@@ -69,6 +70,9 @@
     raiz.querySelector("#pg-limpar").hidden = !est.msgs.length;
     lista.querySelectorAll("[data-pgex]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-pgex")); });
     lista.querySelectorAll("[data-pgpdf]").forEach((b) => { b.onclick = () => pdf(est.msgs[Number(b.getAttribute("data-pgpdf"))], b); });
+    lista.querySelectorAll("[data-pgouvir]").forEach((b) => {
+      b.onclick = () => { const i = Number(b.getAttribute("data-pgouvir")); if (est.falando === i) pararFala(); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
+    });
     lista.querySelectorAll("[data-pgcopiar]").forEach((b) => {
       b.onclick = () => { const m = est.msgs[Number(b.getAttribute("data-pgcopiar"))]; if (navigator.clipboard) navigator.clipboard.writeText(m.texto).then(() => { b.textContent = "Copiado ✓"; }, () => {}); };
     });
@@ -84,11 +88,13 @@
     const txt = document.getElementById("pg-txt"); if (txt) { txt.value = ""; txt.style.height = ""; }
     try {
       const o = await api({ pergunta: t, historico: hist, voz });
-      if (voz && o.resposta && (!est.interno || est.interno.respostaEmAudio !== false)) await falar(o.resposta);
       est.msgs.push({ papel: "assistant", texto: o.resposta || "", relatorio: o.relatorio || null, apoio: o.apoio || [], lacuna: !!o.lacuna, pergunta: t, em: new Date().toISOString() });
       if (o.restantes != null) est.restantes = o.restantes;
     } catch (e) { est.msgs.push({ papel: "assistant", texto: (e && e.message) || "Não consegui responder agora.", erro: true }); }
     est.ocupado = false; guardar(); pintar();
+    // Pergunta falada → resposta falada (o texto já aparece na tela enquanto fala).
+    const ult = est.msgs.length - 1, r = est.msgs[ult];
+    if (voz && r && !r.erro && r.texto && (!est.interno || est.interno.respostaEmAudio !== false)) falar(r.texto, ult, true);
   }
 
   // 13/12/2026: primeiro nome de quem está logado, para a abertura chamar pelo nome.
@@ -98,15 +104,46 @@
     return b ? b.charAt(0).toUpperCase() + b.slice(1).toLowerCase() : "";
   }
   // Resposta falada com a voz do assistente interno (Azure); sem a voz da Azure, usa a do celular.
-  let tocando = null;
-  async function falar(texto) {
-    const curto = String(texto).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
+  // 13/12/2026: mostra "Parar a fala" enquanto toca e, ao terminar uma resposta a uma pergunta falada, convida a responder pelo microfone.
+  let tocando = null, falaId = 0;
+  function pararFala() {
+    falaId++;
     try { if (tocando) tocando.pause(); } catch (e) {}
+    tocando = null;
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+    if (est.falando != null) { est.falando = null; pintar(); }
+  }
+  async function falar(texto, idx, conversa) {
+    pararFala();
+    const id = falaId;
+    const m = idx != null ? est.msgs[idx] : null;
+    if (m) { m.ouvida = true; est.falando = idx; pintar(); }
+    const acabou = () => {
+      if (id !== falaId) return;
+      tocando = null;
+      if (est.falando != null) { est.falando = null; pintar(); }
+      if (conversa) convidar();
+    };
+    const curto = String(texto).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
     try {
       const o = await Promise.race([api({ acao: "voz", texto: curto }), new Promise((ok) => setTimeout(() => ok(null), 8000))]);
-      if (o && o.audio) { tocando = new Audio("data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio); tocando.play().catch(() => {}); return; }
+      if (id !== falaId) return;
+      if (o && o.audio) {
+        const a = new Audio("data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio);
+        tocando = a; a.onended = acabou; a.onerror = acabou;
+        a.play().catch(acabou); return;
+      }
+    } catch (e) { if (id !== falaId) return; }
+    try {
+      if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; u.onend = acabou; u.onerror = acabou; speechSynthesis.cancel(); speechSynthesis.speak(u); return; }
     } catch (e) {}
-    try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; speechSynthesis.cancel(); speechSynthesis.speak(u); } } catch (e) {}
+    acabou();
+  }
+  function convidar() {
+    const mic = document.getElementById("pg-mic"), txt = document.getElementById("pg-txt");
+    if (!mic || grav || est.ocupado) return;
+    mic.classList.add("convite");
+    if (txt) txt.placeholder = "Toque no 🎤 para responder falando";
   }
 
   /* ---------- PDF (jsPDF + autotable, os mesmos do Integra, carregados só quando pedir) ---------- */
@@ -274,10 +311,10 @@
     pintar();
     if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); }).catch(() => {});
   }
-  function fechar() { pararGravacao(true); const el = document.getElementById("pg-folha"); if (el) el.remove(); document.body.classList.remove("pg-aberto"); }
+  function fechar() { pararGravacao(true); pararFala(); const el = document.getElementById("pg-folha"); if (el) el.remove(); document.body.classList.remove("pg-aberto"); }
 
   /* ---------- Dúvida falada (11/12/2026): até 1 minuto ----------
-     A pessoa fala o racional da dúvida; o texto cai na caixa para ela revisar antes de enviar.
+     A pessoa fala a dúvida; ao parar, a mensagem de voz é enviada sozinha e a resposta volta falada (13/12/2026).
      1) Reconhecimento de voz do próprio celular (texto aparece enquanto fala);
      2) sem ele, grava (WAV 16 kHz) e o Integra transcreve pela Azure (/api/pergunte, acao transcrever). O áudio não fica guardado. */
   const MAX_S = 60;
@@ -297,18 +334,20 @@
     if (!Reconhecimento && !podeGravar) { mic.hidden = true; return; }
     const nota = (t) => { txt.placeholder = t; };
     const fim = () => { mic.classList.remove("on"); mic.textContent = "🎤"; nota("Escreva ou fale a sua dúvida 🎤"); };
+    // 13/12/2026: ao parar a gravação, a mensagem de voz já vai (conversa por áudio); o que estava escrito vai junto.
     const pronto = (dito) => {
       fim();
       dito = String(dito || "").trim();
       if (!dito) return;
-      txt.value = (txt.value.trim() ? txt.value.trim() + " " : "") + dito; txt.oninput();
-      est.voz = true;
-      nota("Revise o texto e toque em ➤ para enviar");
-      txt.focus();
+      const tudo = (txt.value.trim() ? txt.value.trim() + " " : "") + dito;
+      txt.value = ""; txt.oninput();
+      enviar(tudo, true);
     };
     mic.onclick = async () => {
       if (grav) return pararGravacao();
       if (est.ocupado) return;
+      mic.classList.remove("convite");
+      pararFala();
       if (Reconhecimento) {
         let final = "", parcial = "", parou = false, cancelado = false;
         const base = txt.value.trim();
@@ -326,7 +365,7 @@
         };
         rec.onend = () => { if (parou) return; parou = true; const g = grav; grav = null; if (g && g.relogio) g.relogio(); txt.value = base; if (!cancelado) pronto((final + parcial).trim()); else fim(); };
         try { rec.start(); } catch (e) { alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); return; }
-        mic.classList.add("on"); nota("Ouvindo… fale a sua dúvida (até 1 minuto). Toque em ⏹ para terminar.");
+        mic.classList.add("on"); nota("Ouvindo… fale a sua dúvida (até 1 minuto). Toque em ⏹ para enviar.");
         const gr = { parar: (c) => { cancelado = c; try { rec.stop(); } catch (e) {} }, relogio: null };
         grav = gr; gr.relogio = relogio(mic, () => { if (grav === gr) pararGravacao(); });
         return;
@@ -342,7 +381,7 @@
       const pedacos = [];
       proc.onaudioprocess = (ev) => { pedacos.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
       fonte.connect(proc); proc.connect(ctx.destination);
-      mic.classList.add("on"); nota("Gravando… fale a sua dúvida (até 1 minuto). Toque em ⏹ para terminar.");
+      mic.classList.add("on"); nota("Gravando… fale a sua dúvida (até 1 minuto). Toque em ⏹ para enviar.");
       const desligar = () => { try { proc.disconnect(); fonte.disconnect(); } catch (e) {} stream.getTracks().forEach((t) => t.stop()); const taxa = ctx.sampleRate; ctx.close().catch(() => {}); return taxa; };
       grav = {
         relogio: null,
