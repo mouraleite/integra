@@ -153,7 +153,7 @@
     return ["🌡️", ""];
   };
   const Tempo = {
-    CACHE: "crm_home_tempo_v2",
+    CACHE: "crm_home_tempo_v3",
     posicao() {
       return new Promise((ok) => {
         if (!navigator.geolocation) return ok(null);
@@ -186,7 +186,7 @@
         const loc = pos ? Object.assign({ aprox: false }, pos) : Object.assign({}, PADRAO_LOCAL);
         const url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon +
           "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum" +
-          "&hourly=precipitation_probability,precipitation&timezone=America%2FSao_Paulo&forecast_days=8";
+          "&hourly=precipitation_probability,precipitation,temperature_2m,weather_code&timezone=America%2FSao_Paulo&forecast_days=8";
         const [r, nome] = await Promise.all([fetch(url), pos ? this.cidade(loc.lat, loc.lon) : Promise.resolve(loc.cidade)]);
         if (!r.ok) throw new Error("HTTP " + r.status);
         const dados = await r.json();
@@ -242,10 +242,28 @@
       }).join("");
       const h0 = info(0);
       const hoje = h0.chove ? `<div class="hg-t-hoje">🌧️ Chuva hoje · ${h0.pr}% · ${mmTxt(h0.mm)}${h0.hr ? " · " + esc(h0.hr) : ""}</div>` : "";
+      // 12/12/2026: "Próximas horas" (de 2 em 2 horas) para ocupar a coluna e mostrar quando esfria ou chove.
+      const hh = c.dados.hourly || {};
+      let horasHtml = "";
+      if (hh.time && hh.temperature_2m) {
+        const agora = new Date(), chave = iso(agora) + "T" + String(agora.getHours()).padStart(2, "0");
+        let k = hh.time.findIndex((t) => String(t).slice(0, 13) >= chave);
+        if (k < 0) k = 0;
+        const cel = [];
+        for (let i = k; i < hh.time.length && cel.length < 8; i += 2) {
+          const t = String(hh.time[i]), pr = Number(hh.precipitation_probability && hh.precipitation_probability[i]) || 0;
+          const [ic, txt] = CLIMA(hh.weather_code ? hh.weather_code[i] : null);
+          const rot = cel.length === 0 ? "Agora" : Number(t.slice(11, 13)) + "h";
+          cel.push(`<div class="hg-t-h" title="${esc(rot + " · " + txt + " · " + Math.round(hh.temperature_2m[i]) + "° · chuva " + pr + "%")}"><small>${rot}</small><span>${ic}</span><b>${Math.round(hh.temperature_2m[i])}°</b><i class="hg-t-hb"><em style="height:${Math.max(pr, 4)}%"${pr >= 40 ? ' class="alta"' : ""}></em></i><small class="hg-t-hp${pr >= 40 ? " alta" : ""}">${pr}%</small></div>`);
+        }
+        if (cel.length) horasHtml = `<div class="hg-t-horas-t">Próximas horas <small>temperatura e chance de chuva</small></div><div class="hg-t-horas">${cel.join("")}</div>`;
+      }
       box.innerHTML = `<div class="hg-t-agora"><span class="hg-t-ic-g">${icAgora}</span>
           <div><b class="hg-t-temp">${cur.temperature_2m == null ? "–" : Math.round(cur.temperature_2m) + "°"}</b><span>${esc(txtAgora)} · ${tMin(0)} / ${tMax(0)}</span>
           <span class="hg-t-local">${esc(c.cidade)}${c.aprox ? ` · <a href="#" class="hg-t-permitir">usar minha localização</a>` : ""}</span></div></div>
         ${hoje}
+        ${horasHtml}
+        <div class="hg-t-horas-t">Próximos dias</div>
         <div class="hg-t-dias">${dias}</div>`;
       const a = box.querySelector(".hg-t-permitir");
       if (a) a.onclick = (e) => { e.preventDefault(); box.innerHTML = `<p class="hg-mu">Buscando sua localização…</p>`; this.carregar(true); };
@@ -415,8 +433,7 @@
             <div class="hg-sec"><h3>Lotes em estoque</h3><div class="hg-est" id="hg-est">${SPIN("Carregando estoque…")}</div></div>
             <div class="hg-sec"><h3>Previsão do tempo</h3><div class="hg-tempo" id="hg-tempo">${SPIN("Carregando previsão…")}</div></div>
           </aside>
-        </div>
-        <p class="hg-slogan">Inteligência - Integração - Agilidade</p>`;
+        </div>`;
       box.querySelectorAll(".hg-link").forEach((b) => {
         b.onclick = () => { const id = b.getAttribute("data-tab"); if (typeof window.switchTab === "function") window.switchTab(id, b.textContent.trim()); };
       });
