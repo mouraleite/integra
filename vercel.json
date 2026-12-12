@@ -122,6 +122,10 @@
       "schedule": "25 11 * * 1-5"
     },
     {
+      "path": "/api/cv-estoque-rotina",
+      "schedule": "10,40 10-22 * * 1-6"
+    },
+    {
       "path": "/api/parceiro?acao=rel-rotina",
       "schedule": "30 10 * * *"
     },

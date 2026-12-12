@@ -229,6 +229,30 @@
       <div class="es-espelho"><div class="es-esp-tit">Espelho dos lotes (terrenos), por quadra</div>${grade}</div>`;
   }
 
+  /* 13/12/2026: divergências Sienge × CV (rotina do servidor, api/_lib/cv-estoque.js), numa faixa no topo da posição. */
+  const TIPOS_DIV = { cv_vendida: "Vendida no CV e disponível no Sienge", sienge_vendida: "Vendida no Sienge e disponível no CV", so_sienge: "Só no Sienge", so_cv: "Só no CV" };
+  async function carregarDiv() {
+    if (est.div !== undefined) return;
+    est.div = null;
+    try {
+      const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+      const r = await fetch("/api/cv-estoque?acao=divergencias", { headers: token ? { "X-Integra-Token": token } : {} });
+      est.div = r.ok ? await r.json() : { erro: true };
+    } catch (e) { est.div = { erro: true }; }
+    if (est.vista !== "check") pintar();
+  }
+  function htmlDiv() {
+    const d = est.div;
+    if (!d || d.erro || d.vazio || !d.totais) return "";
+    const t = d.totais, graves = (t.cv_vendida || 0) + (t.sienge_vendida || 0), todos = graves + (t.so_sienge || 0) + (t.so_cv || 0);
+    if (!todos) return `<div class="es-div ok">✓ Sienge e CV batendo${d.dia ? " em " + d.dia.slice(8, 10) + "/" + d.dia.slice(5, 7) : ""}</div>`;
+    const lista = !est.divAberta ? "" : Object.keys(TIPOS_DIV).filter((k) => t[k]).map((k) => {
+      const it = (d.itens || []).filter((i) => i.tipo === k);
+      return `<div class="es-div-g"><b>${esc(TIPOS_DIV[k])} (${int(t[k])})</b>${it.slice(0, 80).map((i) => `<div class="es-div-l"><span>${esc(i.unidade)}</span><small>${esc(i.empNome)}${i.cvTexto ? " · CV: " + esc(i.cvTexto) : ""}</small></div>`).join("")}${it.length > 80 ? `<small>+ ${int(it.length - 80)} no Integra (Comercial › Estoque)</small>` : ""}</div>`;
+    }).join("");
+    return `<button type="button" class="es-div${graves ? "" : " leve"}" id="es-div-btn">⚠️ <b>${int(todos)}</b> divergência${todos > 1 ? "s" : ""} com o CV${graves ? " · " + int(graves) + " de venda" : ""} <span>${est.divAberta ? "▴" : "▾"}</span></button>${lista ? `<div class="card es-div-lista">${lista}</div>` : ""}`;
+  }
+
   /* 13/12/2026: duas vistas no Estoque: a posição (espelho) e o Check list de lotes (vistoria de rotina a cada 90 dias). */
   function abas() {
     return `<div class="es-vistas" role="tablist"><button type="button" role="tab" data-vista="posicao" class="${est.vista !== "check" ? "on" : ""}">🗺️ Posição do estoque</button><button type="button" role="tab" data-vista="check" class="${est.vista === "check" ? "on" : ""}">📋 Check list de lotes</button></div>`;
@@ -244,6 +268,12 @@
       return;
     }
     pintarPosicao(raiz);
+    if (est.lotes) {
+      const barra = raiz.querySelector(".vd-barra");
+      if (barra) barra.insertAdjacentHTML("afterend", htmlDiv());
+      const db = raiz.querySelector("#es-div-btn"); if (db) db.onclick = () => { est.divAberta = !est.divAberta; pintar(); };
+      carregarDiv();
+    }
     if (temCheck) { raiz.insertAdjacentHTML("afterbegin", abas()); ligarAbas(raiz); }
   }
   function ligarAbas(raiz) {

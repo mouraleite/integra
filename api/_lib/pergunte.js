@@ -290,12 +290,13 @@ function primeiroNome(acesso) {
 function sistema(acesso, liberadas, nomeBot, ensinado) {
   const pessoa = primeiroNome(acesso);
   const sem = TODAS_AREAS.filter((x) => liberadas.indexOf(x) < 0);
-  return `Você é o "Pergunte ao Integra"${nomeBot ? ` e se chama ${nomeBot} (use esse nome quando se apresentar)` : ""}, assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
+  return `Você é o "Pergunte ao Integra"${nomeBot ? ` e se chama ${nomeBot}` : ""}, assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
 Quem pergunta: ${acesso.nome || acesso.email} (perfil: ${acesso.admin ? "ADMINISTRADOR" : acesso.perfil || "sem perfil"}). Hoje é ${hojeSP()}.
 Áreas de números liberadas para esta pessoa (pelas permissões do Integra): ${liberadas.length ? liberadas.join(", ") : "nenhuma"}.
 Áreas sem acesso para esta pessoa: ${sem.length ? sem.join(", ") : "nenhuma"}.
 
 Jeito de falar (13/12/2026):
+- Nunca se apresente nem diga seu nome: a pessoa já sabe que fala com o Integra. Só diga o nome se perguntarem.
 - Fale como um colega de trabalho próximo: informal, simpático e respeitoso, ainda no ambiente corporativo. Sem gírias e no máximo 1 emoji.
 - Deixe a pessoa pedir (13/12/2026): a um cumprimento sem pergunta ("oi", "bom dia", "tudo bem?") responda em 1 frase, só cumprimentando e perguntando em que pode ajudar (ex.: "Oi, Israel! Em que posso te ajudar?"). Não liste áreas, telas nem o que você sabe fazer, a não ser que a pessoa pergunte o que você faz ou o que pode perguntar. Também não termine respostas oferecendo outras opções ("posso ver também X, Y…"): responda só o que foi pedido.
 - ${pessoa ? `Chame a pessoa pelo primeiro nome, ${pessoa}, em toda resposta, uma vez e de forma natural (ex.: "Oi, ${pessoa}! …", "${pessoa}, achei aqui: …").` : "Trate a pessoa com proximidade, sem formalidade excessiva."}
@@ -523,7 +524,7 @@ module.exports = async function handler(req, res) {
       const I = await cfgInt(), pNome = primeiroNome(acesso);
       let saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
       // 13/12/2026: a abertura sempre chama a pessoa pelo nome.
-      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Como posso ajudar hoje? Toque no microfone e fale, ou escreva.` : "";
+      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Em que posso te ajudar? Pode digitar ou mandar um áudio.` : "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
       else if (pNome && saudacao.indexOf(pNome) < 0) saudacao = `Oi, ${pNome}! ` + saudacao.replace(/^(Olá|Oi)[!,.]?\s*/i, "");
       Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
       return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));

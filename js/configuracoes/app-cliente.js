@@ -129,7 +129,7 @@
     "app-cli-interno": [
       { t: "Identidade", d: "Vale só para o Pergunte ao Integra, no app de gestão. O assistente dos clientes não muda.", itens: [
         { g: "interno", k: "nome", rot: "Nome do assistente interno", tipo: "texto", max: 40, ajuda: "Como ele se chama para a equipe. Ex.: Integra." },
-        { g: "interno", k: "saudacao", rot: "Saudação", tipo: "area", max: 300, ajuda: "Primeira mensagem ao abrir o Pergunte. {nome} vira o primeiro nome de quem abriu; {assistente} vira o nome acima." }
+        { g: "interno", k: "saudacao", rot: "Saudação", tipo: "area", max: 300, ajuda: "Primeira mensagem ao abrir o Pergunte, também falada em áudio. Curta e sem se apresentar: a pessoa já sabe que fala com o Integra. {nome} vira o primeiro nome de quem abriu." }
       ] },
       { t: "Voz do assistente interno", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes", g: "interno" }] },
       { t: "Áudio", itens: [

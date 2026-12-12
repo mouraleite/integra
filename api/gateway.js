@@ -94,7 +94,10 @@ const rotas = {
   "vistoria-app": require("./_lib/vistoria-ciclo"),
   // Check list de lotes do estoque: rotina diária (cron, CRON_SECRET) e tela do app (login).
   "checklist-estoque-rotina": require("./_lib/checklist-estoque"),
-  "checklist-estoque": require("./_lib/checklist-estoque")
+  "checklist-estoque": require("./_lib/checklist-estoque"),
+  // Sienge × CV e Reservas CV: rotina (cron, CRON_SECRET) e leitura no app/Integra (login).
+  "cv-estoque-rotina": require("./_lib/cv-estoque"),
+  "cv-estoque": require("./_lib/cv-estoque")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -106,7 +109,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque"
 ]);
 
 module.exports.config = {

@@ -13869,6 +13869,8 @@ div.cem-previa { white-space: normal; }
 .com-dash-kpis--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .com-dash-kpis--5 .com-kpi-val { font-size: 1.12rem; white-space: nowrap; }
 .com-dash-kpis--5 .com-kpi { padding: 16px 14px 14px; }
+.com-dash-kpis--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) { .com-dash-kpis--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .com-dash-kpis--5 .com-kpi-split { gap: 10px; }
 .com-kpi--m2 { border-top-color: #1b8253; }
 .com-kpi--m2 .com-kpi-val { color: #1b8253; }

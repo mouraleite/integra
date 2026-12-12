@@ -2079,3 +2079,28 @@ button.pc-pl { margin-top: 12px; }
 .ck-prob { background: #fff7ed; color: #c2410c; }
 .ck-prob-txt { margin-top: 4px; font-size: .84rem; color: #c2410c; }
 .ck-obs { margin-top: 2px; font-size: .8rem; color: #475569; }
+
+/* 13/12/2026: Sienge × CV no Estoque e Reservas CV */
+.es-div { display: flex; align-items: center; gap: 6px; width: 100%; margin: 8px 0 10px; padding: 10px 12px; border: 1px solid #fca5a5; background: #fef2f2; color: #991b1b; border-radius: 12px; font: inherit; font-size: .88rem; text-align: left; }
+.es-div span { margin-left: auto; }
+.es-div.leve { border-color: #fdba74; background: #fff7ed; color: #9a3412; }
+.es-div.ok { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.es-div-g { display: grid; gap: 4px; margin-bottom: 10px; }
+.es-div-l { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid #f1f5f9; font-size: .85rem; }
+.es-div-l small { color: #64748b; text-align: right; }
+.rc-sel { width: 100%; height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 12px; font: inherit; margin: 10px 0 0; background: #fff; }
+.rc-esteira { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0; -webkit-overflow-scrolling: touch; }
+.rc-et { flex: 0 0 auto; min-width: 112px; display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; font: inherit; }
+.rc-et b { font-size: 1.15rem; color: #105436; }
+.rc-et span { font-size: .78rem; color: #334155; line-height: 1.2; }
+.rc-et small { font-size: .74rem; color: #64748b; }
+.rc-et.on { border: 2px solid #16a34a; background: #f0fdf4; padding: 9px 11px; }
+.rc-filtro { font-size: .85rem; color: #475569; margin: 0 0 8px; }
+.rc-lin { padding: 10px 0; border-top: 1px solid #f1f5f9; }
+.rc-lin:first-child { border-top: 0; }
+.rc-lin-top, .rc-lin-pe { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rc-lin-emp { font-size: .8rem; color: #475569; margin: 2px 0; }
+.rc-lin-pe small { color: #64748b; font-size: .76rem; }
+.rc-dias { font-size: .74rem; font-weight: 700; border-radius: 999px; padding: 3px 9px; }
+.rc-d1 { background: #ecfdf5; color: #047857; } .rc-d2 { background: #fffbeb; color: #b45309; } .rc-d3 { background: #fef2f2; color: #b91c1c; }
+.rc-mais { font-size: .8rem; color: #64748b; }

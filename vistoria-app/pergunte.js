@@ -47,10 +47,16 @@
     const lac = m && m.lacuna ? `<div class="pg-lacuna">📨 Enviei sua pergunta para a equipe do Integra. Você recebe um aviso quando explicarem onde achar.</div>` : "";
     return lac + L.map((a) => `<div class="pg-apoio"><small>Onde achar${a.tela ? " · " + esc(a.tela) : ""}</small>${(a.prints || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Print de onde achar no Integra" loading="lazy"></a>`).join("")}${a.material ? `<a class="pg-apoio-mat" href="${esc(a.material.url)}" target="_blank" rel="noopener">📎 ${esc(a.material.nome)}</a>` : ""}</div>`).join("");
   }
+  function saudacaoTexto() {
+    if (est.interno && est.interno.saudacao) return est.interno.saudacao;
+    const n = primeiroNomeUsuario();
+    return (n ? "Oi, " + n + "! " : "") + "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
+  }
   function htmlMsgs() {
     if (!est.msgs.length) {
       // 12/12/2026: só a saudação do assistente interno (Configurações gerais do app › Assistente interno), pedindo para a pessoa falar.
-      return `<div class="pg-msg ia">${esc((est.interno && est.interno.saudacao) || ((n) => (n ? "Oi, " + n + "! " : "Olá! ") + "Toque no microfone e fale o que você precisa, ou escreva.")(primeiroNomeUsuario()))}</div>
+      // 13/12/2026: a saudação também é falada ao abrir; o balão tem o Ouvir / Parar a fala.
+      return `<div class="pg-msg ia">${esc(saudacaoTexto())}<div class="pg-acoes">${est.falando === "s" ? `<button type="button" class="pg-ouvir on" data-pgouvir="s">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="s">🔊 ${est.saudOuvida ? "Ouvir de novo" : "Ouvir"}</button>`}</div></div>
         <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
     // 13/12/2026: conversa por áudio: a mensagem falada aparece como áudio, e toda resposta pode ser ouvida.
@@ -71,7 +77,7 @@
     lista.querySelectorAll("[data-pgex]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-pgex")); });
     lista.querySelectorAll("[data-pgpdf]").forEach((b) => { b.onclick = () => pdf(est.msgs[Number(b.getAttribute("data-pgpdf"))], b); });
     lista.querySelectorAll("[data-pgouvir]").forEach((b) => {
-      b.onclick = () => { const i = Number(b.getAttribute("data-pgouvir")); if (est.falando === i) pararFala(); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
+      b.onclick = () => { const v = b.getAttribute("data-pgouvir"), i = v === "s" ? "s" : Number(v); if (est.falando === i) pararFala(); else if (i === "s") falar(saudacaoTexto(), "s", true); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
     });
     lista.querySelectorAll("[data-pgcopiar]").forEach((b) => {
       b.onclick = () => { const m = est.msgs[Number(b.getAttribute("data-pgcopiar"))]; if (navigator.clipboard) navigator.clipboard.writeText(m.texto).then(() => { b.textContent = "Copiado ✓"; }, () => {}); };
@@ -116,8 +122,10 @@
   async function falar(texto, idx, conversa) {
     pararFala();
     const id = falaId;
-    const m = idx != null ? est.msgs[idx] : null;
-    if (m) { m.ouvida = true; est.falando = idx; pintar(); }
+    const m = idx != null && idx !== "s" ? est.msgs[idx] : null;
+    if (m) m.ouvida = true;
+    if (idx === "s") est.saudOuvida = true;
+    if (m || idx === "s") { est.falando = idx; pintar(); }
     const acabou = () => {
       if (id !== falaId) return;
       tocando = null;
@@ -126,7 +134,10 @@
     };
     const curto = String(texto).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
     try {
-      const o = await Promise.race([api({ acao: "voz", texto: curto }), new Promise((ok) => setTimeout(() => ok(null), 8000))]);
+      // 13/12/2026: o áudio da saudação fica guardado na sessão, para não chamar a Azure a cada abertura.
+      let o = idx === "s" ? audioSaudacao(curto) : null;
+      if (!o) o = await Promise.race([api({ acao: "voz", texto: curto }), new Promise((ok) => setTimeout(() => ok(null), 8000))]);
+      if (idx === "s" && o && o.audio) audioSaudacao(curto, o);
       if (id !== falaId) return;
       if (o && o.audio) {
         const a = new Audio("data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio);
@@ -138,6 +149,22 @@
       if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; u.onend = acabou; u.onerror = acabou; speechSynthesis.cancel(); speechSynthesis.speak(u); return; }
     } catch (e) {}
     acabou();
+  }
+  const CHAVE_SAUD = "integra-pergunte-saudacao-audio";
+  function audioSaudacao(texto, novo) {
+    try {
+      if (novo) { sessionStorage.setItem(CHAVE_SAUD, JSON.stringify({ texto, audio: novo.audio, tipo: novo.tipo })); return novo; }
+      const c = JSON.parse(sessionStorage.getItem(CHAVE_SAUD) || "null");
+      return c && c.texto === texto && c.audio ? c : null;
+    } catch (e) { return null; }
+  }
+  // Ao abrir sem conversa em andamento, fala a saudação (se a resposta em áudio estiver ligada) e convida a responder pelo microfone.
+  let saudouNaAbertura = false;
+  function saudarFalando() {
+    if (saudouNaAbertura || est.msgs.length || !document.getElementById("pg-folha")) return;
+    if (est.interno && est.interno.respostaEmAudio === false) return;
+    saudouNaAbertura = true;
+    falar(saudacaoTexto(), "s", true);
   }
   function convidar() {
     const mic = document.getElementById("pg-mic"), txt = document.getElementById("pg-txt");
@@ -309,7 +336,9 @@
     txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
     txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
     pintar();
-    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); }).catch(() => {});
+    saudouNaAbertura = false;
+    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); saudarFalando(); }).catch(() => saudarFalando());
+    else saudarFalando();
   }
   function fechar() { pararGravacao(true); pararFala(); const el = document.getElementById("pg-folha"); if (el) el.remove(); document.body.classList.remove("pg-aberto"); }
 
