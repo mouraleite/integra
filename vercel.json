@@ -70,6 +70,10 @@
       "schedule": "0 10 * * *"
     },
     {
+      "path": "/api/morning-warmup?etapa=cfin",
+      "schedule": "40 11 * * *"
+    },
+    {
       "path": "/api/estoque-batimento",
       "schedule": "30 10 * * *"
     },

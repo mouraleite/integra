@@ -8,7 +8,7 @@
   "scope": "/vistoria-app/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#105436",
+  "background_color": "#2b5d49",
   "theme_color": "#105436",
   "icons": [
     {

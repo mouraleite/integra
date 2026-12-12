@@ -56,13 +56,67 @@
     .entrar-op .seta { color: var(--verde2); font-size: 1.5rem; font-weight: 700; }
     .entrar h1 { color: var(--verde); font-size: 1.35rem; margin: 14px 0 6px; }
     .entrar p { color: var(--suave); margin: 0 0 22px; }
+    .entrar-ass { color: #2b5d49; font-size: .92rem; line-height: 1.4; margin: 0 auto 18px; max-width: 300px; }
+    .entrar-ass b { color: #e8742a; }
     .erro { color: #b91c1c; font-size: 0.85rem; margin-top: 14px; white-space: pre-wrap; }
+    /* 12/12/2026: abertura do app no padrão da marca (verde do site, logo, nome, assinatura e os ícones geométricos). */
+    #abertura { position: fixed; inset: 0; z-index: 9999; background: #2b5d49; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: env(safe-area-inset-top) 28px env(safe-area-inset-bottom); overflow: hidden; transition: opacity .45s ease, visibility .45s; }
+    #abertura.sai { opacity: 0; visibility: hidden; }
+    #abertura .ab-logo { width: 132px; height: 132px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 30px rgba(0,0,0,.18); animation: abSobe .7s ease both; }
+    #abertura .ab-logo img { width: 104px; height: 104px; object-fit: contain; }
+    #abertura .ab-nome { margin: 22px 0 0; font-size: 2rem; font-weight: 800; letter-spacing: .02em; line-height: 1; animation: abSobe .7s .12s ease both; }
+    #abertura .ab-sub { margin-top: 8px; font-size: .78rem; font-weight: 600; letter-spacing: .55em; padding-left: .55em; opacity: .9; animation: abSobe .7s .2s ease both; }
+    #abertura .ab-linha { width: 190px; height: 2px; background: rgba(255,255,255,.75); margin: 16px auto 0; animation: abSobe .7s .26s ease both; }
+    #abertura .ab-frase { max-width: 290px; text-wrap: balance; margin: 22px auto 0; font-size: 1.05rem; line-height: 1.45; font-weight: 500; animation: abSobe .7s .36s ease both; }
+    #abertura .ab-frase b { color: #f8a96b; font-weight: 700; }
+    #abertura .ab-icons { position: absolute; display: flex; flex-direction: column; gap: 8px; }
+    #abertura .ab-icons.esq { left: -8px; top: calc(6vh + env(safe-area-inset-top)); }
+    #abertura .ab-icons.dir { right: -8px; bottom: calc(5vh + 10px); }
+    #abertura .ab-icons svg { width: 46px; height: 46px; display: block; }
+    #abertura .ab-barra { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; display: flex; }
+    #abertura .ab-barra i { flex: 1; } #abertura .ab-barra i:nth-child(1) { background: #1d4b3b; } #abertura .ab-barra i:nth-child(2) { background: #24905a; } #abertura .ab-barra i:nth-child(3) { background: #8fc6a1; }
+    @keyframes abSobe { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { #abertura * { animation: none !important; } }
+    @media (max-height: 640px) { #abertura .ab-icons { display: none; } }
     .carregando { text-align: center; padding: 40px 0; color: var(--suave); }
     .giro { width: 28px; height: 28px; border: 3px solid var(--claro); border-top-color: var(--verde2); border-radius: 50%; margin: 0 auto 10px; animation: g 0.8s linear infinite; }
     @keyframes g { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
+  <div id="abertura" role="img" aria-label="Moura Leite Loteamentos: transformando lugares para que pessoas possam transformar suas vidas">
+    <div class="ab-icons esq" aria-hidden="true">
+      <svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#2e7d55"/><circle cx="13" cy="17" r="8" fill="#ef4b3f"/><circle cx="26" cy="17" r="8" fill="#ef4b3f"/><circle cx="39" cy="17" r="8" fill="#ef4b3f"/><circle cx="13" cy="35" r="8" fill="#ef4b3f"/><circle cx="26" cy="35" r="8" fill="#ef4b3f"/><circle cx="39" cy="35" r="8" fill="#fff"/></svg>
+      <svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#eab3a8"/><path d="M4 18c10 0 20 6 22 26C14 42 6 32 4 18zM48 18c-10 0-20 6-22 26 12-2 20-12 22-26z" fill="#f5873a"/><circle cx="26" cy="16" r="7" fill="#2e7d55"/></svg>
+      <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" fill="#f5873a"/><path d="M26 10l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#f6d2b0"/></svg>
+      <svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#275c46"/><path d="M26 4l14 22H12zM26 26l14 22H12z" fill="#ef4b3f"/></svg>
+      <svg viewBox="0 0 52 52"><rect x="6" width="40" height="52" rx="6" fill="#edc39b"/><rect x="12" y="8" width="28" height="38" fill="#2e8b57"/><circle cx="35" cy="28" r="1.8" fill="#fff"/></svg>
+    </div>
+    <div class="ab-icons dir" aria-hidden="true">
+      <svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#2e7d55"/><circle cx="13" cy="17" r="8" fill="#ef4b3f"/><circle cx="26" cy="17" r="8" fill="#ef4b3f"/><circle cx="39" cy="17" r="8" fill="#ef4b3f"/><circle cx="13" cy="35" r="8" fill="#ef4b3f"/><circle cx="26" cy="35" r="8" fill="#ef4b3f"/><circle cx="39" cy="35" r="8" fill="#fff"/></svg>
+      <svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#eab3a8"/><path d="M4 18c10 0 20 6 22 26C14 42 6 32 4 18zM48 18c-10 0-20 6-22 26 12-2 20-12 22-26z" fill="#f5873a"/><circle cx="26" cy="16" r="7" fill="#2e7d55"/></svg>
+      <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" fill="#f5873a"/><path d="M26 10l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#f6d2b0"/></svg>
+      <svg viewBox="0 0 52 52"><rect width="52" height="52" rx="6" fill="#275c46"/><path d="M26 4l14 22H12zM26 26l14 22H12z" fill="#ef4b3f"/></svg>
+      <svg viewBox="0 0 52 52"><rect x="6" width="40" height="52" rx="6" fill="#edc39b"/><rect x="12" y="8" width="28" height="38" fill="#2e8b57"/><circle cx="35" cy="28" r="1.8" fill="#fff"/></svg>
+    </div>
+    <div class="ab-logo"><img src="/vistoria-app/logo-ml.png?v=1" alt=""></div>
+    <div class="ab-nome">MOURA LEITE</div>
+    <div class="ab-sub">LOTEAMENTOS</div>
+    <div class="ab-linha"></div>
+    <div class="ab-frase"><b>Transformando lugares</b> para que pessoas possam transformar suas vidas.</div>
+    <div class="ab-barra" aria-hidden="true"><i></i><i></i><i></i></div>
+  </div>
+  <script>
+    (function () {
+      var ab = document.getElementById("abertura"), t0 = Date.now(), visto = false;
+      try { visto = sessionStorage.getItem("ml-abertura") === "1"; sessionStorage.setItem("ml-abertura", "1"); } catch (e) {}
+      var min = visto ? 500 : 1800, foi = false;
+      function some() { if (foi) return; foi = true; ab.classList.add("sai"); setTimeout(function () { if (ab.parentNode) ab.parentNode.removeChild(ab); }, 500); }
+      function sair() { setTimeout(some, Math.max(0, min - (Date.now() - t0))); }
+      if (document.readyState === "complete") sair(); else window.addEventListener("load", sair);
+      setTimeout(some, 6000);
+    })();
+  </script>
   <div id="raiz"><div class="carregando"><div class="giro"></div>Carregando…</div></div>
 
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
@@ -94,6 +148,6 @@
   <script defer src="/vistoria-app/juridico.js?v=c9d6e8c788"></script>
   <script defer src="/vistoria-app/parceiros.js?v=74b04b2aaa"></script>
   <script defer src="/vistoria-app/pergunte.js?v=500034b44d"></script>
-  <script defer src="/vistoria-app/app.js?v=2f62dcc17c"></script>
+  <script defer src="/vistoria-app/app.js?v=0ff26c8a8b"></script>
 </body>
 </html>

@@ -1467,7 +1467,9 @@ async function continuarWarmup(req) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 2500);
   try {
-    await fetch(`${originFromReq(req)}/api/morning-warmup`, {
+    // 12/12/2026: cont=1 pula os disparos do começo (já feitos na 1ª chamada) e etapa=cfin mantém a corrente só nas contas pagas.
+    const etapa = req.query && req.query.etapa === "cfin" ? "&etapa=cfin" : "";
+    await fetch(`${originFromReq(req)}/api/morning-warmup?cont=1${etapa}`, {
       headers: { Authorization: req.headers.authorization || "" },
       signal: ctrl.signal
     });
@@ -2377,6 +2379,17 @@ async function handler(req, res) {
     return res.status(401).json({ error: "unauthorized" });
   }
 
+  // 12/12/2026: contas pagas (Controle financeiro) por conta própria, sem esperar a fila da cobrança terminar.
+  if (req.query && req.query.etapa === "cfin") {
+    const hojeCfin = todayIsoSP();
+    try {
+      return await advanceControleFinanceiro(req, res, hojeCfin, Date.now(), []);
+    } catch (e) {
+      return res.status(500).json({ error: e.message, step: "cfin" });
+    }
+  }
+  const continuacao = !!(req.query && req.query.cont === "1");
+  if (!continuacao) {
   await dispararCaucao(req);
   await dispararComercial(req, 0);
   await dispararDistratoFollowup(req);
@@ -2389,6 +2402,7 @@ async function handler(req, res) {
   await dispararRelatorioInicioSemanal(req);
   // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
   try { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); } catch (e) { console.warn("[morning-warmup] limpeza de fotos: " + e.message); }
+  }
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();
@@ -2417,7 +2431,9 @@ async function handler(req, res) {
       }
       state.step = "defaulters";
       await saveState(state);
-      if (Date.now() - started > BUDGET_MS) {
+      // 12/12/2026: o sync-customers passa de 42 s; sem continuar aqui a corrente morria todo dia nesta etapa.
+      if (Date.now() - started > BUDGET_MS - 15000) {
+        await continuarWarmup(req);
         return res.status(200).json({ done: false, date: today, step: state.step, log });
       }
     }

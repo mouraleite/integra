@@ -135,6 +135,7 @@
     raiz.innerHTML = `<div class="entrar">
       <img src="/vistoria-app/logo-ml.png?v=1" alt="Moura Leite">
       <h1>Moura Leite</h1>
+      <div class="entrar-ass"><b>Transformando lugares</b> para que pessoas possam transformar suas vidas.</div>
       <p>Como você quer entrar?</p>
       <div class="entrar-ops">
         ${op("entrar", "💼", "Sou funcionário", "Conta Microsoft da Moura Leite")}
