@@ -179,6 +179,13 @@ label.parc.sel { cursor: pointer; }
 .quitado-card .qc-invest b { color: #0f3d5e; font-size: .95rem; }
 .quitado-card .qc-invest small { margin: 4px 0 10px; }
 .quitado-card .qc-inv { background: #0f3d5e; text-decoration: none; }
+/* 12/12/2026: vários lotes quitados num cartão só. */
+.qc-varios .qc-lista { list-style: none; margin: 0 0 4px; padding: 0; text-align: left; }
+.qc-varios .qc-lista li { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255,255,255,.75); border: 1px solid #d1fae5; border-radius: 12px; padding: 9px 12px; margin-bottom: 6px; }
+.qc-varios .qc-lista li b { display: block; font-size: .82rem; color: #0f172a; }
+.qc-varios .qc-lista li em { display: block; font-style: normal; font-size: .72rem; color: var(--suave); }
+.qc-varios .qc-esc { flex-shrink: 0; font-size: .78rem; font-weight: 700; color: #128c4a; border: 1px solid #86efac; border-radius: 99px; padding: 5px 12px; text-decoration: none; background: #fff; }
+.qc-varios .qc-mais summary { cursor: pointer; font-size: .8rem; font-weight: 700; color: var(--verde); padding: 4px 0 8px; }
 #g-notif { margin-bottom: 12px; }
 
 /* 10/12/2026: antecipação em passos (escolher → conferir → enviado) */

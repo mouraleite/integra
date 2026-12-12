@@ -404,11 +404,26 @@
     const nq = quitados.length;
     const convite = (c) => nq >= 2
       ? `<div class="qc-invest"><b>🌟 Hora de voltar a investir com a Moura Leite</b>
-          <small>Você já quitou ${nq} lotes com a gente e conhece de perto a qualidade Moura Leite. Que tal voltar a investir? Temos novas oportunidades em nossos empreendimentos, e um especialista apresenta as opções que combinam com o seu próximo investimento.</small>
+          <small>Você conhece de perto a qualidade Moura Leite. Temos novas oportunidades, e um especialista apresenta as que combinam com o seu próximo investimento.</small>
           <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Ver as novas oportunidades</a></div>`
       : `<div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
           <small>Agora que você quitou o seu lote, que tal aproveitar e adquirir outro? Fale com o nosso time de especialistas e torne-se um investidor Moura Leite.</small>
           <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>`;
+    // 12/12/2026: com 2 ou mais lotes quitados, um cartão só: parabéns uma vez, a lista dos lotes (cada um com o botão
+    // da escritura) e o convite de investir no fim. Acima de 3 lotes, os mais antigos ficam em "Ver todos".
+    if (nq >= 2) {
+      const linha = (c) => `<li><span><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</span>
+          <a class="qc-esc" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">Escritura</a></li>`;
+      const primeiros = quitados.slice(0, 3).map(linha).join(""), resto = quitados.slice(3).map(linha).join("");
+      return `<div class="quitado-card qc-varios">
+        <div class="qc-ic">🎉</div>
+        <b>Parabéns! Você já quitou ${nq} lotes.</b>
+        <small>Obrigado por confiar na Moura Leite! Para a escritura de cada lote, toque em Escritura e a nossa central te orienta.</small>
+        <ul class="qc-lista">${primeiros}</ul>
+        ${resto ? `<details class="qc-mais"><summary>Ver os outros ${nq - 3} lote${nq - 3 > 1 ? "s" : ""}</summary><ul class="qc-lista">${resto}</ul></details>` : ""}
+        ${convite(quitados[0])}
+      </div>`;
+    }
     const cards = quitados.map((c, i) => `<div class="quitado-card">
         <div class="qc-ic">🎉</div>
         <b>Parabéns! Seu lote está quitado.</b>
