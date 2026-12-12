@@ -121,7 +121,7 @@
 .fp-status{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:1000px){.fp-status{grid-template-columns:1fr}}
 .fp-st-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;box-shadow:var(--shadow-sm,none)}
 .fp-st-item>svg{width:20px;height:20px;color:var(--color-primary,#004E33);flex:none}.fp-st-tx{flex:1;min-width:0;font-size:.85rem}.fp-st-tx .fp-meta{display:block;margin-top:2px}
-.fp-meta{color:#64748b;font-size:.76rem}.fp-st-prog .fp-st-tx{display:flex;flex-direction:column;gap:6px}.fp-prog-l{display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}.fp-prog-l span{overflow:hidden;text-overflow:ellipsis}.fp-prog-l em{font-style:normal;font-weight:700;color:var(--color-primary,#004E33)}.fp-st-prog .fp-barra{flex:none;width:100%;min-width:0}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
+.fp-meta{color:#64748b;font-size:.76rem}.fp-foto{margin-top:8px;font-size:.82rem;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px}.fp-foto.velha{background:#fffbeb;border-color:#fcd34d;color:#78350f}.fp-st-prog .fp-st-tx{display:flex;flex-direction:column;gap:6px}.fp-prog-l{display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}.fp-prog-l span{overflow:hidden;text-overflow:ellipsis}.fp-prog-l em{font-style:normal;font-weight:700;color:var(--color-primary,#004E33)}.fp-st-prog .fp-barra{flex:none;width:100%;min-width:0}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
 .fp-bt{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:.82rem;white-space:nowrap}.fp-pri{background:var(--color-primary,#004E33);color:#fff;border-color:var(--color-primary,#004E33)}
 .fp-filtros{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
 .fp-filtros select,.fp-filtros input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros input{flex:1;min-width:220px}
@@ -152,12 +152,14 @@
       L.forEach((l) => { if (!porEmp.has(l.cc)) porEmp.set(l.cc, []); porEmp.get(l.cc).push(l); });
       const blocos = [...porEmp].map(([cc, ls]) => ({ cc, nome: ls[0].empreendimento, ls, vp: ls.reduce((s, x) => s + (x.valorPresente || 0), 0) })).sort((a, z) => z.vp - a.vp);
       let mostradas = 0;
+      const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
       const linha = (l) => { const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise;
         const desc = l.fonte === "manual" ? "Marcado à mão" + (a && a.manual && a.manual.por ? " por " + a.manual.por : "")
           : l.fonte === "vistoria" ? "Vistoria de campo: " + (l.vistoria && l.vistoria.estagio) + (l.vistoria && l.vistoria.em ? " (" + dataBr(l.vistoria.em) + ")" : "")
           : l.fonte === "sem_imagem" ? "Sem imagem de satélite (" + (l.falha && l.falha.motivo ? l.falha.motivo : "erro") + "). Confira no mapa."
+          : l.fonte === "foto_antiga" ? "Foto do satélite de " + mesBr(a && a.fotoEm) + " (antiga): " + ((a && CLASSE[a.classe]) || "lote vazio") + " na foto. Confira no mapa."
           : a && a.classe ? (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") : "";
-        const selo = l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
+        const selo = l.fonte === "foto_antiga" ? `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot} · foto antiga</span>` : l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
         return `<tr><td><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub">título ${esc(l.titulo)}</span>` : ""}</td>
           <td><b>${esc(l.lote)}</b></td>
           <td><span class="fp-sit ${esc(l.situacao)}">${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"}</span></td>
@@ -242,6 +244,9 @@
     },
 
     ver(chave) {
+      const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
+      const mesesAte = (ym) => { const h = new Date(); const m = String(ym || "").match(/^(\d{4})-(\d{2})/); return m ? (h.getFullYear() - Number(m[1])) * 12 + (h.getMonth() + 1 - Number(m[2])) : 0; };
+      const fotoTxt = (ym, velha) => `<div class="fp-foto${velha ? " velha" : ""}">📅 Foto analisada (Esri) de <b>${mesBr(ym)}</b>${velha ? ` · <b>foto antiga</b>: pode não mostrar a casa. Confira no Google ao lado e marque Tem ou Sem construção.` : " · recente"}</div>`;
       const l = ((this.dados && this.dados.linhas) || []).find((x) => x.chave === chave); if (!l) return;
       const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise, m = a && a.metricas, pode = this.dados.podeEditar;
       const wrap = document.createElement("div"); wrap.className = "fp-modal";
@@ -251,15 +256,18 @@
         <div style="margin-top:8px"><span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>
           ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
           ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>
+        <div class="fp-foto" id="fp-foto">${a && a.fotoEm ? fotoTxt(a.fotoEm, l.fonte === "foto_antiga") : "📅 Conferindo a data da foto analisada…"}</div>
         <div class="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
-            <div class="fp-meta" style="margin-top:6px">Imagem analisada (Esri), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m. A foto da Esri pode ser mais antiga que a do Google: se o Google mostrar obra, use "Tem construção".${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
+            <div class="fp-meta" style="margin-top:6px" id="fp-img-leg">Foto da Esri (a que a análise usa), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m.${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
           <div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google (pode ser mais recente). <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
           ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
           ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
         </div></div>`;
       document.body.appendChild(wrap);
-      api({ acao: "imagem", chave: l.chave }).then((o) => { const b = wrap.querySelector("#fp-img"); if (b) b.innerHTML = `<img alt="Imagem analisada" src="${o.png}">`; },
+      api({ acao: "imagem", chave: l.chave }).then((o) => { const b = wrap.querySelector("#fp-img"); if (b) b.innerHTML = `<img alt="Imagem analisada" src="${o.png}">`;
+        const f = wrap.querySelector("#fp-foto"); if (f) f.outerHTML = o.fotoEm ? fotoTxt(o.fotoEm, mesesAte(o.fotoEm) > (o.mesesValida || 12)) : `<div class="fp-foto">📅 Data da foto analisada não informada pela Esri. Se o Google ao lado mostrar casa, marque "Tem construção".</div>`;
+        const lg = wrap.querySelector("#fp-img-leg"); if (lg && o.zoom) lg.insertAdjacentHTML("afterbegin", `<b>${o.zoom >= 20 ? "Alta definição" : o.zoom === 19 ? "Definição normal" : "Baixa definição (ampliada)"}</b> · `); },
         (e) => { const b = wrap.querySelector("#fp-img"); if (b) b.textContent = "Sem imagem da Esri agora: " + (e.message || e); });
       const fechar = () => { try { if (this._mapa) this._mapa.remove(); } catch (e) {} this._mapa = null; wrap.remove(); };
       wrap.addEventListener("click", (e) => { if (e.target === wrap) fechar(); });

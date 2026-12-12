@@ -244,9 +244,12 @@
       const resumo = (a) => {
         const ks = (a.contratos || []).filter((k) => k && k.situacao !== "acessorio");
         // 12/12/2026: em dia com a mesma tolerância de compensação do score; compra à vista fica fora da contagem.
-        let pagas = 0, emDia = 0, ate30 = 0, mais30 = 0;
-        ks.filter((k) => !k.aVista).forEach((k) => (k.parcelas || []).forEach((x) => { pagas++; const d = Number(x.dias) || 0; if (d <= TOL) emDia++; else if (d <= 30) ate30++; else mais30++; }));
-        return { ks, pagas, emDia, ate30, mais30, quitados: ks.filter((k) => k.situacao === "quitado").length, aVista: ks.filter((k) => k.aVista).length,
+        let pagas = 0, emDia = 0, ate30 = 0, mais30 = 0, somaDV = 0, somaV = 0;
+        ks.filter((k) => !k.aVista).forEach((k) => (k.parcelas || []).forEach((x) => { pagas++; const d = Number(x.dias) || 0; if (d <= TOL) emDia++; else if (d <= 30) ate30++; else mais30++;
+          // PMP: dias entre o vencimento e o pagamento, ponderado pelo valor (antecipadas contam negativo).
+          if (!x.naQuitacao) { const v = Number(x.valor) || 1; somaDV += d * v; somaV += v; } }));
+        const pmp = somaV ? Math.round(somaDV / somaV) : null;
+        return { ks, pagas, emDia, ate30, mais30, pmp, quitados: ks.filter((k) => k.situacao === "quitado").length, aVista: ks.filter((k) => k.aVista).length,
           distratos: ks.filter((k) => k.situacao === "distratado").length, atrasoHoje: ks.filter((k) => k.situacao === "inadimplente").length };
       };
       // "Por que": frases curtas, com ícone, montadas dos números e do veredito.
@@ -262,6 +265,8 @@
         if (r.pagas && n.pagas) {
           const pct = Math.round((n.pctEmDia || 0) * 100);
           (pct >= 90 ? ok : inf)(`${r.emDia} de ${r.pagas} parcelas pagas em dia (${pct}% do valor)`);
+          // 12/12/2026: prazo médio de pagamento (PMP) no lugar dos avisos de atraso isolado.
+          if (r.pmp != null) (r.pmp <= 5 ? ok : r.pmp <= 15 ? inf : at)(`Prazo médio de pagamento: ${r.pmp > 0 ? r.pmp + " dia" + (r.pmp > 1 ? "s" : "") + " após o vencimento" : r.pmp < 0 ? Math.abs(r.pmp) + " dia" + (r.pmp < -1 ? "s" : "") + " antes do vencimento" : "no dia do vencimento"}`);
         }
         if (a.nivel !== "nao") {
           if (!a.juridico) ok("Nunca passou pelo jurídico");
@@ -274,7 +279,7 @@
       const tituloPorque = { sim: "Por que vender de novo", cautela: "Pode vender, mas atenção", novo: "Sem histórico de pagamento", nao: "Por que não vender agora", "?": "O que aconteceu" };
       const barra = (k) => {
         const ps = k.parcelas || [];
-        if (k.aVista && ps.length <= 1) return `<div class="bar"><i style="width:100%;background:#15803d"></i></div><small class="bar-leg">pago à vista</small>`;
+        if (k.aVista && ps.length <= 1) return `<div class="bar"><i style="width:100%;background:#15803d"></i></div><small class="bar-leg">pago à vista${k.quitadoEm ? " · quitado em " + esc(dataBr(k.quitadoEm)) : ""}</small>`;
         if (!ps.length) return `<div class="bar vazia"></div><small class="bar-leg">sem parcelas pagas</small>`;
         const n = ps.length, e = ps.filter((x) => (Number(x.dias) || 0) <= TOL).length, m = ps.filter((x) => (Number(x.dias) || 0) > 30).length, t = n - e - m;
         const seg = (q, cor) => q ? `<i style="width:${(q / n * 100).toFixed(1)}%;background:${cor}"></i>` : "";
@@ -290,13 +295,14 @@
         const compras = r.ks.map((k) => {
           const st = SIT[k.situacao] || [k.situacao || "", "#64748b"];
           const jaNoTopo = (k.unidade && noTopo.indexOf(k.unidade) >= 0) || (k.titulo && noTopo.indexOf("título " + k.titulo) >= 0);
-          const info = [(k.emissao || (a.emissao || {})[k.titulo]) ? "Comprou em " + esc(dataBr(k.emissao || a.emissao[k.titulo])) : "",
-            k.aVista ? "à vista" : k.nParcelas > 1 ? "em " + k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : "",
-            k.valorContrato ? brl(k.valorContrato) : ""].filter(Boolean).join(" · ");
+          // 12/12/2026: sem repetir. À esquerda só data e valor da compra (e o plano, quando parcelado);
+          // "à vista" e a data da quitação ficam na legenda da barra; o "como terminou" só quando diz algo novo.
+          const em = k.emissao || (a.emissao || {})[k.titulo];
+          const plano = k.aVista ? "" : k.nParcelas > 1 ? k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : "";
           const nome = jaNoTopo ? "" : `<b>${esc(k.unidade || "Título " + k.titulo)}</b>`;
-          const fimT = k.situacao === "quitado" && window.ScoreCliente && ScoreCliente.fimTexto ? ScoreCliente.fimTexto(k) : "";
-          return `<div class="compra"><div class="cp-tx">${nome}<small>${info}</small>${fimT ? `<small class="cp-fim">${esc(fimT)}</small>` : ""}</div>
-            <div class="cp-bar">${barra(k)}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
+          const fimT = k.situacao === "quitado" && !k.aVista && k.fim && k.fim.modo !== "avista" && window.ScoreCliente && ScoreCliente.fimTexto ? ScoreCliente.fimTexto(k) : "";
+          return `<div class="compra"><div class="cp-tx">${nome}${em ? `<span class="cp-dt">${esc(dataBr(em))}</span>` : ""}<small>${[k.valorContrato ? brl(k.valorContrato) : "", plano].filter(Boolean).join(" · ")}</small></div>
+            <div class="cp-bar">${barra(k)}${fimT ? `<small class="cp-fim">${esc(fimT)}</small>` : ""}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
         }).join("");
         return `<article class="cli" style="border-color:${COR[a.nivel]}">
           <header style="background:${FUNDO[a.nivel]}">
@@ -352,8 +358,8 @@
         .cli-corpo{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;padding:10px 14px}
         h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}
         .pq ul{list-style:none;margin:0;padding:0}.pq li{display:flex;gap:7px;font-size:13px;padding:3px 0;line-height:1.3}.pq li span{flex:none}
-        .compra{display:grid;grid-template-columns:110px 1fr auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}.compra:last-child{border-bottom:0}
-        .cp-tx b{display:block;font-size:12.5px}.cp-tx small{font-size:10.5px;color:#64748b}.cp-tx small.cp-fim{display:block;margin-top:2px;color:#105436;font-weight:600}
+        .compra{display:grid;grid-template-columns:118px 1fr auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}.compra:last-child{border-bottom:0}
+        .cp-tx b{display:block;font-size:12.5px}.cp-tx small{font-size:10.5px;color:#64748b}.cp-tx small{display:block;white-space:nowrap}.cp-dt{display:block;font-size:12px;font-weight:700;color:#334155;white-space:nowrap}.cp-bar small.cp-fim{display:block;margin-top:1px;font-size:10px;color:#105436;font-weight:600}
         .bar{display:flex;height:11px;border-radius:9px;overflow:hidden;background:#e2e8f0}.bar i{display:block;height:100%}.bar.vazia{opacity:.5}
         .bar-leg{display:block;font-size:10px;color:#64748b;margin-top:2px}
         .sit{font-size:10px;font-weight:800;border:1.5px solid;border-radius:999px;padding:1px 8px;white-space:nowrap}

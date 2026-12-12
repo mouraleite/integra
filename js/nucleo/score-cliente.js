@@ -565,9 +565,8 @@
       const recTxt = n.atrasoGraveRecente + " parcela(s) paga(s) com mais de 30 dias de atraso nos últimos " + (Number(P.mesesAtrasoCautela) || 12) + " meses";
       const isolado = n.atrasoGraveRecente === 1 && !n.atrasoGraveRecenteAberto && res && res.score >= 800;
       if (n.atrasoGraveRecente && !isolado) cautela.push(recTxt);
-      else if (n.atrasoGraveRecente) obs.push("1 parcela paga com " + (n.ultimoAtrasoGraveDias || "mais de 30") + " dias de atraso" + (n.ultimoAtrasoGrave ? " em " + mesAno(n.ultimoAtrasoGrave) : "") + (n.atrasoGraveRecenteQuitado ? ", regularizada na quitação" : ", contrato já quitado"));
-      else if (pct > (Number(P.pctAtrasoCautela) || 5)) cautela.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso (" + pctTxt + " das parcelas)");
-      else obs.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso" + (n.ultimoAtrasoGrave ? ", a última em " + mesAno(n.ultimoAtrasoGrave) : "") + " (" + pctTxt + " das parcelas)");
+      // 12/12/2026: atraso isolado ou raro não vira aviso (a tela mostra o prazo médio de pagamento no lugar).
+      else if (!n.atrasoGraveRecente && pct > (Number(P.pctAtrasoCautela) || 5)) cautela.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso (" + pctTxt + " das parcelas)");
     }
     // 12/12/2026: o selo segue o score: de 450 a 649 pede cautela.
     if (res && !semHistorico && res.score >= 450 && res.score < 650) cautela.push("score " + res.score + " (" + res.faixa + ")");

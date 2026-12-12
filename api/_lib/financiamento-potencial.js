@@ -24,7 +24,8 @@ const PX = 256;               // 256 x 256 px (~0,094 m/px): o raio de 5 m dá ~
 const VALIDADE_DIAS = 180;    // 11/12/2026: o lote quase não muda; a análise vale 180 dias
 const VP_DIAS = 30;           // valor presente da quitação (Sienge) vale 30 dias
 const MAX_FALHAS = 3;         // depois de 3 falhas o lote fica "Sem imagem" até alguém pedir de novo
-const ZOOM = 19;              // ladrilhos da Esri: z19 ~0,27 m/px no interior de SP
+const ZOOM = 19;              // ladrilhos da Esri: z19 ~0,27 m/px no interior de SP (tenta z20 antes, onde houver)
+const MESES_FOTO = 12;        // 12/12/2026: "Sem construção" pelo satélite só com foto de até 12 meses
 const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 const db = () => supabaseAdmin();
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -184,11 +185,26 @@ function grupoDaVistoria(estagio) {
   if (e === "terraplanagem") return "quente";
   return "construcao";
 }
-function grupoFinal(analise, vistoria) {
+// 12/12/2026: a foto da Esri costuma ter 1 a 3 anos no interior. Lote vazio numa foto antiga não prova que
+// continua vazio: vai para "Confirmar". Telhado/obra numa foto antiga continua valendo (hoje tem mais ainda).
+function mesesEntre(ym, iso) {
+  const a = String(ym || "").match(/^(\d{4})-(\d{2})/), b = String(iso || "").match(/^(\d{4})-(\d{2})/);
+  return a && b ? (Number(b[1]) - Number(a[1])) * 12 + (Number(b[2]) - Number(a[2])) : null;
+}
+function fotoAntiga(analise, hoje) {
+  if (!analise || !analise.fotoEm) return false;
+  const m = mesesEntre(analise.fotoEm, hoje || analise.em);
+  return m != null && m > MESES_FOTO;
+}
+function grupoFinal(analise, vistoria, hoje) {
   if (analise && analise.manual && analise.manual.grupo) return { grupo: analise.manual.grupo, fonte: "manual" };
   const gv = vistoria ? grupoDaVistoria(vistoria.estagio) : "";
   if (gv) return { grupo: gv, fonte: "vistoria" };
-  if (analise && analise.classe) return { grupo: GRUPO_DA_CLASSE[analise.classe] || "confirmar", fonte: "satelite" };
+  if (analise && analise.classe) {
+    const g = GRUPO_DA_CLASSE[analise.classe] || "confirmar";
+    if (g === "sem_construcao" && fotoAntiga(analise, hoje)) return { grupo: "confirmar", fonte: "foto_antiga" };
+    return { grupo: g, fonte: "satelite" };
+  }
   if (analise && analise.falha && analise.falha.n >= MAX_FALHAS) return { grupo: "confirmar", fonte: "sem_imagem" };
   return { grupo: "pendente", fonte: "" };
 }
@@ -286,9 +302,43 @@ async function imagemEm(lat, lng, z) {
   return { w: PX, h: PX, rgb, zoom: z };
 }
 async function baixarImagem(lat, lng) {
-  const img = (await imagemEm(lat, lng, ZOOM)) || (await imagemEm(lat, lng, ZOOM - 1));
+  const tenta = async (z) => { try { return await imagemEm(lat, lng, z); } catch (e) { if (z > ZOOM) return null; throw e; } };
+  const img = (await tenta(ZOOM + 1)) || (await tenta(ZOOM)) || (await tenta(ZOOM - 1));
   if (!img) throw new Error("Sem imagem de satélite da Esri neste ponto.");
   return img;
+}
+
+// 12/12/2026: data da foto da Esri no ponto (metadados do World Imagery, pela versão mais recente do Wayback).
+// Sem resposta, devolve "" e a análise segue como antes.
+const WAYBACK_CFG = "https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json";
+let metaUrl = null, metaEm = 0;
+async function urlMetadados() {
+  if (metaUrl && Date.now() - metaEm < 24 * 3600e3) return metaUrl;
+  const r = await fetch(WAYBACK_CFG, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error("Wayback " + r.status);
+  const cfg = await r.json();
+  // O número da versão não segue a data: a mais recente sai da data no título ("World Imagery (Wayback 2026-11-18)").
+  const dataDe = (x) => ((String(cfg[x].itemTitle || "").match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || "");
+  const k = Object.keys(cfg).filter((x) => cfg[x] && cfg[x].metadataLayerUrl).sort((a, b) => dataDe(b).localeCompare(dataDe(a)))[0];
+  if (!k) throw new Error("Wayback sem metadados");
+  metaUrl = cfg[k].metadataLayerUrl; metaEm = Date.now();
+  return metaUrl;
+}
+async function dataDaFoto(lat, lng, zoom) {
+  try {
+    const base = await urlMetadados();
+    const camada = Math.max(0, Math.min(13, 23 - (Number(zoom) || ZOOM)));
+    const q = new URLSearchParams({ f: "json", where: "1=1", outFields: "SRC_DATE2,SRC_DATE,SRC_RES", returnGeometry: "false",
+      geometry: JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } }), geometryType: "esriGeometryPoint", spatialRel: "esriSpatialRelIntersects", inSR: "4326" });
+    const r = await fetch(base + "/" + camada + "/query?" + q.toString(), { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return "";
+    const j = await r.json();
+    const at = j && Array.isArray(j.features) && j.features[0] && j.features[0].attributes;
+    if (!at) return "";
+    if (at.SRC_DATE2 != null && Number.isFinite(Number(at.SRC_DATE2))) return new Date(Number(at.SRC_DATE2)).toISOString().slice(0, 7);
+    const d = String(at.SRC_DATE || "").replace(/\D/g, "");
+    return d.length >= 6 ? d.slice(0, 4) + "-" + d.slice(4, 6) : "";
+  } catch (e) { console.warn("[financiamento-potencial] data da foto: " + ((e && e.message) || e)); return ""; }
 }
 
 /* ---------------- Valor presente da quitação (Sienge) ---------------- */
@@ -364,13 +414,13 @@ async function montar() {
     const cc = String(e.enterprise_id), lote = chaveLote(e.name, cc), p = (pontos.get(cc) || new Map()).get(lote);
     if (!p) { semPonto++; return; }
     const k = cc + "|" + lote, a = lotes[k] || null, v = ultVist.get(k) || null;
-    const g = grupoFinal(a, v);
+    const g = grupoFinal(a, v, hoje);
     const vp = a && a.vp && Number.isFinite(Number(a.vp.valor)) ? a.vp : null;
     linhas.push({
       chave: k, cc, empreendimento: e.enterprise_name || cc, lote: e.name, clienteId: e.customer_id ? String(e.customer_id) : "", cliente: e.customer_name || "",
       situacao: e.rel_fin, valorPresente: vp ? r2(vp.valor) : r2(e.present_debit_balance), vpQuitacao: !!vp, vpEm: vp ? vp.em : "", saldoNominal: r2(e.present_debit_balance), doc: e.customer_doc || "", vencido: r2(e.kpi_vencidas), titulo: e.receivable_bill_id ? String(e.receivable_bill_id) : "",
       lat: p.lat, lng: p.lng, grupo: g.grupo, fonte: g.fonte,
-      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null } : null,
+      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null, fotoEm: a.fotoEm || "", semData: !!(a.classe && !("fotoEm" in a)), zoom: a.zoom || 0 } : null,
       vpFalhouHoje: !!(a && a.vpFalha && a.vpFalha.em === hoje && !/no estoque/.test(a.vpFalha.motivo || "")),
       falha: a && a.falha ? { em: a.falha.em || "", n: a.falha.n || 0, motivo: a.falha.motivo || "" } : null,
       vistoria: v
@@ -382,6 +432,8 @@ async function montar() {
 // Entra na fila: sem análise válida, sem marcação manual, não falhou hoje e não esgotou as tentativas.
 function naFila(l, hoje) {
   if (l.analise && l.analise.manual) return false;
+  // Análise de antes da data da foto (12/12/2026), dada como sem construção: só busca a data da foto (sem IA).
+  if (l.analise && l.analise.semData && l.fonte === "satelite" && l.grupo === "sem_construcao" && !(l.falha && l.falha.em === hoje)) return true;
   if (l.analise && l.analise.classe && !vencida(l.analise, hoje)) return false;
   if (l.falha && (l.falha.n >= MAX_FALHAS || l.falha.em === hoje)) return false;
   return true;
@@ -418,7 +470,13 @@ async function analisar(corpo, email, criarApi) {
   const res = {};
   const um = async (l) => {
     try {
+      if (!forcar && l.analise && l.analise.semData) {
+        const fotoEm = await dataDaFoto(l.lat, l.lng, l.analise.zoom || ZOOM);
+        res[l.chave] = { soData: true, fotoEm, em: hoje };
+        return;
+      }
       const img = await baixarImagem(l.lat, l.lng);
+      const fotoP = dataDaFoto(l.lat, l.lng, img.zoom);
       const rpx = RAIO_M / (LADO_M / img.w);
       const m = metricas(img, rpx);
       let o = regraRapida(m);
@@ -428,7 +486,7 @@ async function analisar(corpo, email, criarApi) {
         o = await classificarComClaude(api, comCirculo(img, rpx), m);
         custo += o.custo || 0;
       }
-      res[l.chave] = { classe: o.classe, grupo: GRUPO_DA_CLASSE[o.classe] || "confirmar", confianca: r2(o.confianca), descricao: o.descricao, metricas: m, em: hoje, fonte: "esri", zoom: img.zoom };
+      res[l.chave] = { classe: o.classe, grupo: GRUPO_DA_CLASSE[o.classe] || "confirmar", confianca: r2(o.confianca), descricao: o.descricao, metricas: m, em: hoje, fonte: "esri", zoom: img.zoom, fotoEm: await fotoP };
     } catch (e) {
       console.warn("[financiamento-potencial] " + l.chave + ": " + ((e && e.message) || e));
       res[l.chave] = { erro: String((e && e.message) || e).slice(0, 120) };
@@ -449,6 +507,7 @@ async function analisar(corpo, email, criarApi) {
       return;
     }
     ok++;
+    if (res[k].soData) { lotes[k] = Object.assign({}, ant, { fotoEm: res[k].fotoEm }); return; }
     const novo = Object.assign({}, res[k]);
     if (ant.manual) novo.manual = ant.manual;
     if (ant.vp) novo.vp = ant.vp;
@@ -501,7 +560,8 @@ async function imagem(corpo) {
   const l = linhas.find((x) => x.chave === chave);
   if (!l) throw Object.assign(new Error("Lote não encontrado."), { http: 404 });
   const img = await baixarImagem(l.lat, l.lng);
-  return { png: "data:image/png;base64," + comCirculo(img, RAIO_M / (LADO_M / img.w)).toString("base64"), zoom: img.zoom };
+  const fotoEm = await dataDaFoto(l.lat, l.lng, img.zoom);
+  return { png: "data:image/png;base64," + comCirculo(img, RAIO_M / (LADO_M / img.w)).toString("base64"), zoom: img.zoom, fotoEm, mesesValida: MESES_FOTO };
 }
 
 async function marcar(corpo, email) {
@@ -558,4 +618,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG };
+module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG };
