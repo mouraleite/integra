@@ -210,33 +210,28 @@
       const [icAgora, txtAgora] = CLIMA(cur.weather_code);
       const nomeDia = (iso, i) => i === 0 ? "Hoje" : i === 1 ? "Amanhã" : new Date(iso + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
       const dataCurta = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
-      const minS = Math.min(...d.temperature_2m_min.slice(0, 8)), maxS = Math.max(...d.temperature_2m_max.slice(0, 8));
-      const faixa = (mn, mx) => { const t = Math.max(1, maxS - minS); return `<span class="hg-t-faixa"><i style="left:${((mn - minS) / t * 100).toFixed(0)}%;width:${Math.max(6, (mx - mn) / t * 100).toFixed(0)}%"></i></span>`; };
       const mmTxt = (v) => v >= 10 ? Math.round(v) + " mm" : (Math.round(v * 10) / 10).toLocaleString("pt-BR") + " mm";
       const info = (i) => {
         const pr = d.precipitation_probability_max ? d.precipitation_probability_max[i] : null;
         const mm = d.precipitation_sum ? Number(d.precipitation_sum[i]) || 0 : 0;
-        return { pr, mm, hr: this.horario(c, d.time[i]), chove: (pr || 0) >= 20 || mm >= 0.2 };
+        return { pr, mm, hr: this.horario(c, d.time[i]), chove: (pr || 0) >= 40 && mm >= 0.5 };
       };
-      const dias = (d.time || []).slice(0, 8).map((t, i) => {
-        const [ic, txt] = CLIMA(d.weather_code[i]);
-        const x = info(i);
-        return `<div class="hg-t-dia${i === 0 ? " hoje" : ""}${(x.pr || 0) >= 50 ? " chuva" : ""}" title="${esc(txt)}">
-          <div class="hg-t-l1"><span class="hg-t-nome">${esc(nomeDia(t, i))}<small>${dataCurta(t)}</small></span><span class="hg-t-ic">${ic}</span>
-            <span class="hg-t-min"><small>mín</small>${Math.round(d.temperature_2m_min[i])}°</span>${faixa(d.temperature_2m_min[i], d.temperature_2m_max[i])}<span class="hg-t-max"><small>máx</small>${Math.round(d.temperature_2m_max[i])}°</span></div>
-          ${x.chove ? `<div class="hg-t-l2"><span>💧 <b>${x.pr == null ? "–" : x.pr + "%"}</b></span><span>🌧️ <b>${mmTxt(x.mm)}</b></span><span>🕒 ${x.hr ? esc(x.hr) : "pancadas isoladas"}</span></div>` : `<div class="hg-t-l2 seco">Sem chuva prevista</div>`}
-        </div>`;
+      const tMin = (i) => Math.round(d.temperature_2m_min[i]) + "°", tMax = (i) => Math.round(d.temperature_2m_max[i]) + "°";
+      // 12/12/2026: versão enxuta. Uma linha por dia (dia, ícone, chuva só quando é provável, mín/máx);
+      // mm e horário ficam na dica do mouse.
+      const dias = (d.time || []).slice(1, 8).map((t, j) => {
+        const i = j + 1, [ic, txt] = CLIMA(d.weather_code[i]), x = info(i);
+        const dica = txt + " · mín " + tMin(i) + " · máx " + tMax(i) + (x.chove ? " · chuva " + x.pr + "% · " + mmTxt(x.mm) + (x.hr ? " · " + x.hr : "") : "");
+        return `<div class="hg-t-dia" title="${esc(dica)}"><span class="hg-t-nome">${esc(nomeDia(t, i))}</span><span class="hg-t-ic">${ic}</span>
+          <span class="hg-t-pr">${x.chove ? "💧" + x.pr + "%" : ""}</span><span class="hg-t-mx"><small>${tMin(i)}</small> ${tMax(i)}</span></div>`;
       }).join("");
       const h0 = info(0);
-      const hoje = h0.chove
-        ? `<div class="hg-t-hoje chuva">🌧️ <span>Chuva hoje: <b>${h0.pr == null ? "–" : h0.pr + "%"}</b> · <b>${mmTxt(h0.mm)}</b>${h0.hr ? ` · entre <b>${esc(h0.hr)}</b>` : ""}</span></div>`
-        : `<div class="hg-t-hoje">☀️ <span>Sem chuva prevista hoje</span></div>`;
+      const hoje = h0.chove ? `<div class="hg-t-hoje">🌧️ Chuva hoje · ${h0.pr}%${h0.hr ? " · " + esc(h0.hr) : ""}</div>` : "";
       box.innerHTML = `<div class="hg-t-agora"><span class="hg-t-ic-g">${icAgora}</span>
-          <div><b class="hg-t-temp">${cur.temperature_2m == null ? "–" : Math.round(cur.temperature_2m) + "°"}</b><span>${esc(txtAgora)} · mín ${Math.round(d.temperature_2m_min[0])}° · máx ${Math.round(d.temperature_2m_max[0])}°</span></div>
-          <div class="hg-t-local"><b>${esc(c.cidade)}</b>${c.aprox ? `<small>Local aproximado · <a href="#" class="hg-t-permitir">usar minha localização</a></small>` : `<small>Sua localização</small>`}</div></div>
+          <div><b class="hg-t-temp">${cur.temperature_2m == null ? "–" : Math.round(cur.temperature_2m) + "°"}</b><span>${esc(txtAgora)} · ${tMin(0)} / ${tMax(0)}</span>
+          <span class="hg-t-local">${esc(c.cidade)}${c.aprox ? ` · <a href="#" class="hg-t-permitir">usar minha localização</a>` : ""}</span></div></div>
         ${hoje}
-        <div class="hg-t-dias">${dias}</div>
-        <small class="hg-t-fonte">Fonte: Open-Meteo · horário de Brasília · chance máxima do dia e chuva somada em mm</small>`;
+        <div class="hg-t-dias">${dias}</div>`;
       const a = box.querySelector(".hg-t-permitir");
       if (a) a.onclick = (e) => { e.preventDefault(); box.innerHTML = `<p class="hg-mu">Buscando sua localização…</p>`; this.carregar(true); };
     }

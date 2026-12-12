@@ -15060,3 +15060,16 @@ a.pc-arq:hover { border-color: #105436; }
   .sc-rg-nota td { flex: 1 0 100%; }
   .sc-rg-fx small { display: none; }
 }
+
+/* 12/12/2026: previsão do tempo da Home enxuta (uma linha por dia). */
+.hg-t-agora { display: flex; grid-template-areas: none; align-items: center; gap: 12px; margin-bottom: 10px; }
+.hg-t-agora .hg-t-ic-g { font-size: 2.4rem; }
+.hg-t-temp { font-size: 2.2rem; }
+.hg-t-agora .hg-t-local { display: block; border: 0; padding: 0; color: #94a3b8; font-size: .74rem; }
+.hg-t-hoje { display: block; margin: 0 0 8px; padding: 6px 10px; font-size: .8rem; background: #eff6ff; color: #1e3a8a; }
+.hg-t-dias { gap: 0; }
+.hg-t-dia { display: grid; grid-template-columns: 1fr 28px 52px 64px; align-items: center; gap: 6px; background: none; border: 0; border-top: 1px solid #eef2f7; border-radius: 0; padding: 6px 2px; flex-direction: row; }
+.hg-t-dia:first-child { border-top: 0; }
+.hg-t-pr { font-size: .74rem; color: #0369a1; font-weight: 700; text-align: right; }
+.hg-t-mx { text-align: right; font-weight: 700; color: #0f172a; white-space: nowrap; }
+.hg-t-mx small { font-size: .8rem; font-weight: 500; color: #94a3b8; }
