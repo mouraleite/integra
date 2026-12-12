@@ -510,7 +510,7 @@ const ComprasDashboardApp = {
       return '<button type="button" class="cdash-card' + on + '" data-grupo="' + g + '">'
         + '<div class="cdash-card-top"><b>' + g + '</b><span>' + this.fmtInt(r.n) + ' doc. · ' + this.esc(this.fmtBrl(r.valor)) + "</span></div>"
         + '<div class="cdash-card-lin"><span>Emissão → lançamento</span><strong>' + this.fmtDays(r.lanc) + (r.lanc == null ? "" : " d") + "</strong></div>"
-        + '<div class="cdash-card-lin ' + cor + '"><span>Emissão → 1º pagamento</span><strong>' + this.fmtDays(r.pag) + (r.pag == null ? "" : " d") + ' <small>política ' + alvo + " d</small></strong></div>"
+        + '<div class="cdash-card-lin ' + cor + '"><span>PMP (prazo médio de pagamento)</span><strong>' + this.fmtDays(r.pag) + (r.pag == null ? "" : " d") + ' <small>política ' + alvo + " d</small></strong></div>"
         + '<div class="cdash-card-pe' + (r.antes ? " ruim" : "") + '">' + (r.antes ? "⚠ " + this.fmtInt(r.antes) + " pago" + (r.antes > 1 ? "s" : "") + " antes do mínimo" : "✓ Nenhum pago antes do mínimo")
         + (r.dentroPct != null ? " · " + Math.round(r.dentroPct) + "% dentro da política" : "") + "</div>"
         + "</button>";
@@ -555,11 +555,11 @@ const ComprasDashboardApp = {
         + '<text x="' + (W - R) + '" y="' + (y(alvo) - 5) + '" text-anchor="end" class="cdash-ax">política ' + alvo + " d</text>"
       : "";
     return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Prazos médios nos últimos 7 meses' + (g ? " · " + g : " · todos os tipos") + "</h3>"
-      + '<div class="cdash-leg"><span><i style="background:#257de0"></i>Emissão → lançamento</span><span><i style="background:#f47230"></i>Emissão → 1º pagamento</span>'
+      + '<div class="cdash-leg"><span><i style="background:#257de0"></i>Emissão → lançamento</span><span><i style="background:#f47230"></i>PMP (prazo médio de pagamento)</span>'
       + (alvo != null ? '<span><i class="tr"></i>Política</span>' : "") + "</div></div>"
       + '<svg class="cdash-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Prazos médios por mês">' + grade + linhaAlvo
-      + serie("lanc", "#257de0", "Emissão → lançamento") + serie("pag", "#f47230", "Emissão → 1º pagamento") + rot + "</svg>"
-      + '<details class="cdash-tab"><summary>Ver em tabela</summary><table class="cdash-table"><thead><tr><th>Mês</th><th class="num">Documentos</th><th class="num">Lançamento (d)</th><th class="num">1º pagamento (d)</th><th class="num">Antes do mínimo</th></tr></thead><tbody>'
+      + serie("lanc", "#257de0", "Emissão → lançamento") + serie("pag", "#f47230", "PMP") + rot + "</svg>"
+      + '<details class="cdash-tab"><summary>Ver em tabela</summary><table class="cdash-table"><thead><tr><th>Mês</th><th class="num">Documentos</th><th class="num">Lançamento (d)</th><th class="num">PMP (d)</th><th class="num">Antes do mínimo</th></tr></thead><tbody>'
       + pontos.map((p, i) => "<tr><td>" + this.nomeMes(meses[i]) + '</td><td class="num">' + this.fmtInt(p.n) + '</td><td class="num">' + this.fmtDays(p.lanc) + '</td><td class="num">' + this.fmtDays(p.pag) + '</td><td class="num">' + this.fmtInt(p.antes) + "</td></tr>").join("")
       + "</tbody></table></details></div>";
   },
@@ -575,7 +575,7 @@ const ComprasDashboardApp = {
     const cel = (r) => '<td class="num">' + this.fmtInt(r.n) + '</td><td class="num">' + this.fmtDays(r.lanc) + '</td><td class="num">' + this.fmtDays(r.pag)
       + '</td><td class="num">' + (r.dentroPct == null ? "—" : Math.round(r.dentroPct) + "%") + '</td><td class="num' + (r.antes ? " ruim" : "") + '">' + this.fmtInt(r.antes) + "</td>";
     return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Por departamento · ' + this.nomeMes(this.state.mes) + (g ? " · " + g : "") + "</h3></div>"
-      + '<div class="cdash-table-wrap"><table class="cdash-table"><thead><tr><th>Departamento</th><th class="num">Documentos</th><th class="num">Emissão → lançamento (d)</th><th class="num">Emissão → 1º pagamento (d)</th><th class="num">Dentro da política</th><th class="num">Pagos antes do mínimo</th></tr></thead><tbody>'
+      + '<div class="cdash-table-wrap"><table class="cdash-table"><thead><tr><th>Departamento</th><th class="num">Documentos</th><th class="num">Emissão → lançamento (d)</th><th class="num">PMP (d)</th><th class="num">Dentro da política</th><th class="num">Pagos antes do mínimo</th></tr></thead><tbody>'
       + linhas.map((r) => "<tr><td>" + this.esc(r.nome) + "</td>" + cel(r) + "</tr>").join("")
       + '<tr class="total"><td>Total</td>' + cel(t) + "</tr></tbody></table></div></div>";
   },

@@ -2,7 +2,7 @@
  * Compras · indicadores de prazo das notas (11/12/2026). Usado no Integra (Compras › Dashboard) e no app (Compras).
  * Cálculo puro, sem tela:
  *  - atraso de lançamento = data de lançamento no Sienge (registeredDate) − emissão (issueDate);
- *  - prazo de pagamento   = 1º pagamento − emissão;
+ *  - prazo de pagamento (PMP) = soma dos intervalos entre pagamentos das parcelas (1ª: emissão → pagamento) ÷ nº de parcelas pagas;
  *  - mínimo permitido     = lançamento + mínimo de dias do dia da semana do lançamento, pulando a janela do mês
  *    sem pagamento (o calendário de Compras › Configurações, chave crm_compras_prazo_lancamento_v1);
  *  - "pago antes do mínimo" = 1º pagamento antes do mínimo permitido;
@@ -207,12 +207,14 @@
       if (!r || !r.registered) return;
       let d = mapa.get(r.id);
       if (!d) {
-        d = { id: r.id, doc: r.doc, docNome: r.docNome, numero: r.numero, credor: r.credor, issue: r.issue, registered: r.registered, pago1: "", valor: 0, depts: [] };
+        d = { id: r.id, doc: r.doc, docNome: r.docNome, numero: r.numero, credor: r.credor, issue: r.issue, registered: r.registered, pago1: "", valor: 0, depts: [], pagtos: {} };
         mapa.set(r.id, d);
       }
       if (r.issue && (!d.issue || r.issue < d.issue)) d.issue = r.issue;
       if (r.registered < d.registered) d.registered = r.registered;
       if (r.pago1 && (!d.pago1 || r.pago1 < d.pago1)) d.pago1 = r.pago1;
+      const kp = r.parcela || r.due || String(Object.keys(d.pagtos).length);
+      if (r.pago1 && (!d.pagtos[kp] || r.pago1 < d.pagtos[kp])) d.pagtos[kp] = r.pago1;
       if (!d.credor && r.credor) d.credor = r.credor;
       d.valor += Number(r.amount) || 0;
       (r.depts || []).forEach((x) => { if (!d.depts.some((y) => y.id === x.id && fold(y.name) === fold(x.name))) d.depts.push(x); });
@@ -227,8 +229,17 @@
       const lanc = dias(d.issue, d.registered);
       d.lanc = lanc != null && lanc >= 0 ? lanc : null;
       d.minimo = minimoPermitido(d.registered, cal);
-      d.pag = d.pago1 ? dias(d.issue, d.pago1) : null;
-      if (d.pag != null && d.pag < 0) d.pag = null;
+      // 12/12/2026: PMP (prazo médio de pagamento). 1ª parcela: emissão → 1º pagamento; as demais: pagamento da
+      // parcela anterior → pagamento da parcela. Soma dos intervalos ÷ nº de parcelas pagas.
+      const pgs = Object.values(d.pagtos).filter(Boolean).sort();
+      delete d.pagtos;
+      d.parcPagas = pgs.length;
+      if (pgs.length && d.issue) {
+        let ant = d.issue, tot = 0;
+        pgs.forEach((dt) => { const x = dias(ant, dt); tot += x != null && x > 0 ? x : 0; ant = dt; });
+        d.pag = tot / pgs.length;
+      } else d.pag = null;
+      if (d.pag != null && (d.pag < 0 || dias(d.issue, pgs[0]) < 0)) d.pag = null;
       d.antes = !!(d.pago1 && d.minimo && d.pago1 < d.minimo);
       d.diasAntes = d.antes ? dias(d.pago1, d.minimo) : 0;
       d.dentro = d.pag == null || d.politica == null ? null : d.pag >= d.politica;

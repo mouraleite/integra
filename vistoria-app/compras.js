@@ -511,7 +511,7 @@
       </section>
 
       <section class="cx-sec">
-        <div class="cx-sec-h"><div><b>Prazo de pagamento das notas</b><small>Dias da emissão até o pagamento</small></div>
+        <div class="cx-sec-h"><div><b>Prazo de pagamento das notas</b><small>PMP: média de dias entre os pagamentos das parcelas</small></div>
           <select id="ci-mes" class="cx-mes">${mesesOpc.map((m) => `<option value="${m}" ${m === ini.mes ? "selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></div>
         ${blocoInd}
       </section>
@@ -519,7 +519,7 @@
       <button type="button" class="cx-link" id="ci-pedidos"><span class="cx-link-ic">📦</span><span class="cx-link-tx"><b>Pedidos de compra sem nota</b><small>Autorizados e ainda não atendidos</small></span><i>›</i></button>
 
       <details class="cx-regra"><summary>Como é calculado</summary>
-        Notas lançadas no Sienge no mês escolhido. A barra mostra a média de dias entre a emissão e o 1º pagamento; o traço é o prazo da política (${ini.pol ? `NFE ${ini.pol.grupos.NFE.prazo}, NFS ${ini.pol.grupos.NFS.prazo} e NFJ ${ini.pol.grupos.NFJ.prazo} dias` : "NFE 30, NFS 15 e NFJ 15 dias"}): verde quando paga no prazo da política, laranja quando paga antes. "Antes do mínimo" = pago antes do calendário de Compras › Configurações. Contas a pagar = títulos sem pagamento, vencidos ou vencendo nos próximos 7 dias.
+        Notas lançadas no Sienge no mês escolhido. A barra mostra o PMP (prazo médio de pagamento): na 1ª parcela conta da emissão da nota até o pagamento; nas demais, do pagamento da parcela anterior até o pagamento da parcela; soma os intervalos e divide pelo nº de parcelas pagas (média ponderada pelo valor das notas); o traço é o prazo da política (${ini.pol ? `NFE ${ini.pol.grupos.NFE.prazo}, NFS ${ini.pol.grupos.NFS.prazo} e NFJ ${ini.pol.grupos.NFJ.prazo} dias` : "NFE 30, NFS 15 e NFJ 15 dias"}): verde quando paga no prazo da política, laranja quando paga antes. "Antes do mínimo" = pago antes do calendário de Compras › Configurações. Contas a pagar = títulos sem pagamento, vencidos ou vencendo nos próximos 7 dias.
       </details>`;
 
     raiz.querySelector("#ci-atualizar").onclick = () => carregarInicio(true);
