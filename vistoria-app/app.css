@@ -1592,3 +1592,68 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .pc-ag-bar i { display: block; height: 100%; border-radius: 99px; }
 .pc-ag small { display: block; margin-top: 2px; }
 .pc-ag.zero { opacity: .5; }
+
+/* 13/12/2026: Parceiros: vendas × distratos × saldo, topo do estoque em 3 cartões, cores por situação e cartão do lote. */
+.pc-vds { display: grid; gap: 6px; margin: 4px 0 10px; }
+.pc-vd-cab, .pc-vd { display: grid; grid-template-columns: 30px 1fr 1fr 1fr; align-items: center; gap: 8px; }
+.pc-vd-cab small { font-size: .64rem; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; }
+.pc-vd { background: #fff; border: 1px solid var(--borda); border-left: 4px solid #94a3b8; border-radius: 12px; padding: 8px 10px 8px 8px; }
+.pc-vd.ven { border-left-color: #16a34a; background: linear-gradient(90deg, #f0fdf4, #fff 45%); }
+.pc-vd.dis { border-left-color: #e11d48; background: linear-gradient(90deg, #fff1f2, #fff 45%); }
+.pc-vd.sal { border-left-color: #334155; background: linear-gradient(90deg, #f1f5f9, #fff 45%); }
+.pc-vd-ic { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-weight: 800; font-size: .85rem; background: #64748b; }
+.pc-vd.ven .pc-vd-ic { background: #16a34a; } .pc-vd.dis .pc-vd-ic { background: #e11d48; } .pc-vd.sal .pc-vd-ic { background: #334155; }
+.pc-vd-nome { font-size: .8rem; font-weight: 700; color: var(--texto); }
+.pc-vd b { display: block; font-size: 1.2rem; line-height: 1.15; color: var(--texto); }
+.pc-vd.ven b { color: #15803d; } .pc-vd.dis b { color: #be123c; }
+.pc-vd b em { font-style: normal; } .pc-vd b em.pos { color: #15803d; } .pc-vd b em.neg { color: #be123c; }
+.pc-vd small { display: block; font-size: .66rem; color: var(--suave); }
+.pc-card h3 small { font-size: .7rem; color: var(--suave); font-weight: 600; margin-left: 6px; }
+
+.pc-es { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; margin: 2px 0 6px; }
+.pc-es-c { position: relative; background: #fff; border: 1px solid var(--borda); border-top: 4px solid #94a3b8; border-radius: 12px; padding: 10px 10px 9px; }
+.pc-es-c.v { grid-row: span 2; border-top-color: #16a34a; background: linear-gradient(#f0fdf4, #fff 55%); }
+.pc-es-c.d { border-top-color: #94a3b8; background: linear-gradient(#f8fafc, #fff 60%); }
+.pc-es-c.r { border-top-color: #f59e0b; background: linear-gradient(#fffbeb, #fff 60%); }
+.pc-es-c.zero { opacity: .55; }
+.pc-es-ic { position: absolute; top: 9px; right: 10px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: .7rem; font-weight: 800; color: #fff; background: #94a3b8; }
+.pc-es-c.v .pc-es-ic { background: #16a34a; } .pc-es-c.r .pc-es-ic { background: #f59e0b; }
+.pc-es-c b { display: block; font-size: 1.6rem; line-height: 1.1; color: #334155; }
+.pc-es-c.v b { font-size: 2rem; color: #15803d; } .pc-es-c.r b { color: #b45309; }
+.pc-es-n { display: block; font-size: .78rem; font-weight: 700; color: var(--texto); }
+.pc-es-c small { display: block; font-size: .66rem; color: var(--suave); }
+.pc-es-sub { display: grid; gap: 4px; margin-top: 10px; }
+.pc-es-sub span { display: flex; align-items: center; gap: 6px; font-size: .72rem; font-weight: 600; color: #334155; background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 4px 7px; }
+.pc-es-sub span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: #16a34a; }
+.pc-es-sub .atr::before { background: #dc2626; } .pc-es-sub .qt::before { background: #4f46e5; }
+
+.es-u.v.atr, .es-leg i.v.atr { background: #dc2626; }
+.es-u.v.qt, .es-leg i.v.qt { background: #4f46e5; }
+
+.pc-lt { background: #fff; border: 1px solid var(--borda); border-left: 4px solid #94a3b8; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; box-shadow: 0 2px 8px rgba(15, 23, 42, .06); }
+.pc-lt.v { border-left-color: #16a34a; } .pc-lt.v.atr { border-left-color: #dc2626; } .pc-lt.v.qt { border-left-color: #4f46e5; } .pc-lt.r { border-left-color: #f59e0b; } .pc-lt.c { border-left-color: #6366f1; }
+.pc-lt-top { display: flex; align-items: center; gap: 8px; }
+.pc-lt-top b { font-size: .95rem; }
+.pc-lt-st { font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #334155; }
+.pc-lt.v .pc-lt-st { background: #dcfce7; color: #166534; } .pc-lt.v.atr .pc-lt-st { background: #fee2e2; color: #991b1b; } .pc-lt.v.qt .pc-lt-st { background: #e0e7ff; color: #3730a3; }
+.pc-lt-x { margin-left: auto; border: 0; background: #f1f5f9; color: #475569; width: 26px; height: 26px; border-radius: 50%; font: inherit; font-size: .75rem; }
+.pc-lt-sub { margin: 4px 0 0; font-size: .72rem; color: var(--suave); }
+.pc-lt-pg { height: 8px; border-radius: 99px; background: #e2e8f0; overflow: hidden; margin-top: 8px; }
+.pc-lt-pg span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #22c55e, #15803d); }
+.pc-lt.v.atr .pc-lt-pg span { background: linear-gradient(90deg, #f87171, #dc2626); } .pc-lt.v.qt .pc-lt-pg span { background: linear-gradient(90deg, #818cf8, #4f46e5); }
+.pc-lt-pgt { margin: 3px 0 0; font-size: .68rem; color: var(--suave); }
+.pc-lt-g { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.pc-lt-g div { background: #f8fafc; border-radius: 8px; padding: 6px 8px; }
+.pc-lt-g small { display: block; font-size: .64rem; color: var(--suave); }
+.pc-lt-g b { display: block; font-size: .9rem; color: var(--texto); }
+.pc-lt-g b i { display: block; font-style: normal; font-size: .64rem; color: var(--suave); font-weight: 600; }
+.pc-lt-g .ruim b { color: #b91c1c; }
+
+/* 13/12/2026: Obras: custo por lote na lista e no detalhe. */
+.ob-item-lote { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; background: #f1f5f3; border-radius: 8px; padding: 5px 9px; margin: 6px 0 2px; font-size: .78rem; color: var(--suave); }
+.ob-item-lote b { color: var(--verde); margin-left: 4px; }
+.ob-item-lote small { font-size: .68rem; }
+.ob-lote { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 6px; padding: 10px 12px; border-left: 4px solid var(--verde); }
+.ob-lote small { display: block; font-size: .64rem; color: var(--suave); }
+.ob-lote b { display: block; font-size: 1rem; color: var(--texto); }
+.ob-lote div:first-child b { color: var(--verde); font-size: 1.15rem; }

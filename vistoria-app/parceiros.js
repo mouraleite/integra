@@ -83,21 +83,37 @@
   }
 
   // ---------- cartões ----------
+  // 13/12/2026: vendas, distratos e saldo (vendas − distratos) no mês e no ano; gráfico no padrão do Vendas do app.
+  const sinal = (n) => (n > 0 ? "+" : "") + int(n);
+  const sinalR = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + curto(Math.abs(n)).replace("R$ ", "R$ ");
+  function mesesVendas(v) {
+    const m = v.meses || [];
+    const i = m.findIndex((x) => x.vendas || x.distratos);
+    return i < 0 ? m.slice(-6) : m.slice(Math.max(0, Math.min(i, m.length - 6)));
+  }
   function htmlVendas(v) {
     const ano = new Date().getFullYear();
     const emps = (v.empreendimentos || []).filter((e) => e.vendasAno || e.distratosAno);
+    const sm = (v.mes.vendas || 0) - (v.mes.distratos || 0), sa = (v.ano.vendas || 0) - (v.ano.distratos || 0);
+    const vm = (v.mes.vgv || 0) - (v.mes.valorDistratos || 0), va = (v.ano.vgv || 0) - (v.ano.valorDistratos || 0);
+    const linha = (cls, ic, nome, nm, rm, na, ra) => `<div class="pc-vd ${cls}"><span class="pc-vd-ic">${ic}</span><span class="pc-vd-nome">${nome}</span>
+        <div><b>${nm}</b><small>${rm}</small></div><div><b>${na}</b><small>${ra}</small></div></div>`;
+    const m = mesesVendas(v), ult = m[m.length - 1] || { vendas: 0, distratos: 0 };
+    const ls = (ult.vendas || 0) - (ult.distratos || 0);
     return `<section class="card pc-card">
       <h3>Vendas e distratos</h3>
       ${v.aviso ? `<p class="pc-aviso">${esc(v.aviso)}</p>` : ""}
-      <div class="pc-kpis">
-        <div><small>Vendas no mês</small><b>${int(v.mes.vendas)}</b><span>${curto(v.mes.vgv)}</span></div>
-        <div><small>Vendas em ${ano}</small><b>${int(v.ano.vendas)}</b><span>${curto(v.ano.vgv)}</span></div>
-        <div class="ruim"><small>Distratos no mês</small><b>${int(v.mes.distratos)}</b><span>${curto(v.mes.valorDistratos)}</span></div>
-        <div class="ruim"><small>Distratos em ${ano}</small><b>${int(v.ano.distratos)}</b><span>${curto(v.ano.valorDistratos)}</span></div>
+      <div class="pc-vds">
+        <div class="pc-vd-cab"><span></span><span></span><small>No mês</small><small>Em ${ano}</small></div>
+        ${linha("ven", "↑", "Vendas", int(v.mes.vendas), curto(v.mes.vgv), int(v.ano.vendas), curto(v.ano.vgv))}
+        ${linha("dis", "↓", "Distratos", int(v.mes.distratos), curto(v.mes.valorDistratos), int(v.ano.distratos), curto(v.ano.valorDistratos))}
+        ${linha("sal " + (sa < 0 ? "neg" : "pos"), "=", "Saldo", `<em class="${sm < 0 ? "neg" : "pos"}">${sinal(sm)}</em>`, sinalR(vm), `<em class="${sa < 0 ? "neg" : "pos"}">${sinal(sa)}</em>`, sinalR(va))}
       </div>
-      <div class="pc-graf"><canvas id="pc-g-vendas"></canvas></div>
-      ${emps.length > 1 ? `<table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Vend. mês</th><th>Vend. ano</th><th>Distr. ano</th></tr></thead>
-        <tbody>${emps.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.vendasMes)}</td><td>${int(e.vendasAno)}</td><td class="${e.distratosAno ? "ruim" : ""}">${int(e.distratosAno)}</td></tr>`).join("")}</tbody></table>` : ""}
+      ${m.length ? `<div class="vd-sel" id="pc-vd-sel"><b>${esc(mesRot(ult.mes))}</b><span>${int(ult.vendas)} vendas · ${int(ult.distratos)} distratos · saldo ${sinal(ls)}</span></div>
+      <small class="vd-dica">Deslize o dedo sobre o gráfico para trocar o mês.</small>
+      <div class="vd-graf-box"><canvas id="pc-g-vendas"></canvas></div>` : ""}
+      ${emps.length > 1 ? `<table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Vend. mês</th><th>Vend. ano</th><th>Distr. ano</th><th>Saldo</th></tr></thead>
+        <tbody>${emps.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.vendasMes)}</td><td>${int(e.vendasAno)}</td><td class="${e.distratosAno ? "ruim" : ""}">${int(e.distratosAno)}</td><td>${sinal((e.vendasAno || 0) - (e.distratosAno || 0))}</td></tr>`).join("")}</tbody></table>` : ""}
     </section>`;
   }
 
@@ -109,50 +125,77 @@
     return `<div class="pc-vel">${G.velocimetro(p, { texto: p.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", rotulo: "vendido · " + int(t.V) + " de " + int(t.total) + " lotes", cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>`;
   }
 
+  // 13/12/2026: topo do estoque em 3 cartões (vendidos com em dia/atrasados/quitados, disponíveis com área, reservas); sem a barra.
+  const m2 = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + " m²";
   function htmlEstoque(e) {
     const t = e.total;
-    const barra = (x) => `<span class="es-barra">${["V", "D", "R", "C"].map((k) => (x[k] ? `<i class="${k.toLowerCase()}" style="width:${(x[k] / x.total * 100).toFixed(2)}%"></i>` : "")).join("")}${x.outros ? `<i class="x" style="width:${(x.outros / x.total * 100).toFixed(2)}%"></i>` : ""}</span>`;
+    const res = (t.R || 0) + (t.C || 0);
+    const temRel = (t.emDia || 0) + (t.atr || 0) + (t.qt || 0) > 0;
     return `<section class="card pc-card">
-      <h3>Posição do estoque</h3>
+      <h3>Posição do estoque <small>${int(t.total)} lotes</small></h3>
       ${velVendido(t)}
-      <div class="es-resumo">
-        <div><b>${int(t.total)}</b><span>lotes no total</span></div>
-        <div class="v"><b>${int(t.V)}</b><span>vendidos · ${pc(t.V, t.total)}</span></div>
-        <div class="d"><b>${int(t.D)}</b><span>disponíveis · ${pc(t.D, t.total)}</span></div>
-        <div class="r"><b>${int(t.R)}</b><span>reserva técnica · ${pc(t.R, t.total)}</span></div>
-        <div class="c"><b>${int(t.C)}</b><span>reservados · ${pc(t.C, t.total)}</span></div>
+      <div class="pc-es">
+        <div class="pc-es-c v"><span class="pc-es-ic">✓</span><b>${int(t.V)}</b><span class="pc-es-n">Vendidos</span><small>${pc(t.V, t.total)} dos lotes</small>
+          ${temRel ? `<div class="pc-es-sub"><span class="ok">${int(t.emDia)} em dia</span><span class="atr">${int(t.atr)} atrasados</span><span class="qt">${int(t.qt)} quitados</span></div>` : ""}</div>
+        <div class="pc-es-c d${t.D ? "" : " zero"}"><span class="pc-es-ic">◻</span><b>${int(t.D)}</b><span class="pc-es-n">Disponíveis</span><small>${pc(t.D, t.total)} · ${m2(t.areaD)}</small></div>
+        <div class="pc-es-c r${res ? "" : " zero"}"><span class="pc-es-ic">⏸</span><b>${int(res)}</b><span class="pc-es-n">Reservados</span><small>${int(t.C)} reservados · ${int(t.R)} reserva técnica</small></div>
       </div>
-      ${barra(t)}
-      <div class="es-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>
-      ${(e.empreendimentos || []).length > 1 ? `<div class="pc-emps">${e.empreendimentos.map((x) => `<div class="pc-emp"><div class="pc-emp-tit"><b>${esc(x.nome)}</b><span>${int(x.D)} disp. de ${int(x.total)}</span></div>${barra(x)}</div>`).join("")}</div>` : ""}
+      ${(e.empreendimentos || []).length > 1 ? `<div class="pc-emps">${e.empreendimentos.map((x) => `<div class="pc-emp"><div class="pc-emp-tit"><b>${esc(x.nome)}</b><span>${int(x.V)} vendidos · ${int(x.D)} disp. de ${int(x.total)}</span></div></div>`).join("")}</div>` : ""}
     </section>
     ${htmlEspelhoPc(e)}`;
   }
 
-  /* 12/12/2026: espelho dos lotes por quadra, como no Estoque do app. Vendido em verde, disponível em cinza. */
+  /* 12/12/2026: espelho dos lotes por quadra. 13/12/2026: vendido em dia (verde), atrasado (vermelho), quitado (azul);
+     tocar no lote abre um cartão com os valores do contrato (sem nada do comprador). */
   const SIT = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado" };
-  const clsLote = (t) => (t === "V" ? "v" : t === "D" ? "d" : t === "R" ? "r" : t === "C" ? "c" : "x");
+  const REL = { A: "Em dia", I: "Atrasado", Q: "Quitado" };
+  const clsLote = (t, det) => (t === "V" ? (det && det.rel === "I" ? "v atr" : det && det.rel === "Q" ? "v qt" : "v") : t === "D" ? "d" : t === "R" ? "r" : t === "C" ? "c" : "x");
+  function htmlLoteDet(x) {
+    if (!x) return `<div class="es-sel muted">Toque num lote para ver a situação.</div>`;
+    const [nome, t, det] = x;
+    const d = det || {};
+    if (t !== "V") return `<div class="pc-lt ${clsLote(t)}"><div class="pc-lt-top"><b>Lote ${esc(nome)}</b><span class="pc-lt-st">${esc(SIT[t] || "Outros")}</span></div>
+      ${d.area ? `<div class="pc-lt-g"><div><small>Área</small><b>${m2(d.area)}</b></div></div>` : ""}</div>`;
+    const st = d.rel === "I" ? `Atrasado${d.diasAtraso ? " há " + int(d.diasAtraso) + (d.diasAtraso === 1 ? " dia" : " dias") : ""}` : REL[d.rel] || "Vendido";
+    const pago = d.contrato > 0 ? Math.min(100, (d.recebido || 0) / d.contrato * 100) : null;
+    const v$ = (n) => (Math.abs(Number(n) || 0) < 10000 ? brl(n) : curto(n));
+    const cel = (rot, val, cls) => `<div${cls ? ` class="${cls}"` : ""}><small>${rot}</small><b>${val}</b></div>`;
+    return `<div class="pc-lt ${clsLote(t, d)}">
+      <div class="pc-lt-top"><b>Lote ${esc(nome)}</b><span class="pc-lt-st">${esc(st)}</span><button type="button" class="pc-lt-x" data-pc-lote="${esc(nome)}" aria-label="Fechar">✕</button></div>
+      ${d.venda || d.plano ? `<p class="pc-lt-sub">${d.venda ? "Vendido em " + dataBr(d.venda) : ""}${d.venda && d.plano ? " · " : ""}${d.plano ? esc(d.plano) : ""}</p>` : ""}
+      ${pago != null ? `<div class="pc-lt-pg"><span style="width:${pago.toFixed(1)}%"></span></div><p class="pc-lt-pgt">${pago.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}% do contrato já recebido</p>` : ""}
+      <div class="pc-lt-g">
+        ${d.contrato ? cel("Valor do contrato", v$(d.contrato)) : ""}
+        ${cel("Já recebido", v$(d.recebido))}
+        ${d.rel !== "Q" ? cel("A receber", v$(d.aReceber)) : ""}
+        ${d.rel !== "Q" ? cel("Vencido", d.vencido ? v$(d.vencido) : "—", d.vencido ? "ruim" : "") : ""}
+        ${d.rel !== "Q" ? cel("Parcelas em atraso", d.atraso ? int(d.atraso) : "nenhuma", d.atraso ? "ruim" : "") : ""}
+        ${d.prox ? cel("Próxima parcela", brl(d.prox.valor) + `<i>${dataBr(d.prox.data)}</i>`) : ""}
+      </div>
+    </div>`;
+  }
+  const LEG_ESP = `<div class="es-leg"><span><i class="v"></i>Em dia</span><span><i class="v atr"></i>Atrasado</span><span><i class="v qt"></i>Quitado</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>`;
   function htmlEspelhoPc(e) {
     const emps = (e.empreendimentos || []).filter((x) => Array.isArray(x.lotes) && x.lotes.length);
     if (!emps.length) return "";
     const emp = emps.find((x) => x.id === est.espEmp) || emps[0];
     const quadras = {};
-    emp.lotes.forEach(([nome, t]) => {
+    emp.lotes.forEach(([nome, t, det]) => {
       const i = nome.lastIndexOf("-");
       const q = i > 0 ? nome.slice(0, i) : "", n = i > 0 ? nome.slice(i + 1) : nome;
-      (quadras[q] = quadras[q] || []).push({ nome, n, t });
+      (quadras[q] = quadras[q] || []).push({ nome, n, t, det });
     });
     const sel = est.espLote || "";
     const x = sel && emp.lotes.find((l) => l[0] === sel);
     const grade = Object.keys(quadras).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="es-quadra">
         <div class="es-q-nome">${q ? "Quadra " + esc(q) : "Lotes"} <small>${int(quadras[q].filter((y) => y.t === "D").length)} disp. de ${int(quadras[q].length)}</small></div>
-        <div class="es-grade">${quadras[q].map((y) => `<button type="button" class="es-u ${clsLote(y.t)}${sel === y.nome ? " sel" : ""}" data-pc-lote="${esc(y.nome)}">${esc(y.n)}</button>`).join("")}</div>
+        <div class="es-grade">${quadras[q].map((y) => `<button type="button" class="es-u ${clsLote(y.t, y.det)}${sel === y.nome ? " sel" : ""}" data-pc-lote="${esc(y.nome)}">${esc(y.n)}</button>`).join("")}</div>
       </div>`).join("");
     return `<section class="card pc-card">
       <h3>Espelho dos lotes</h3>
       ${emps.length > 1 ? `<div class="f2-chips">${emps.map((y) => `<button type="button" class="f2-chip${y.id === emp.id ? " on" : ""}" data-pc-esp="${esc(y.id)}">${esc(y.nome)}</button>`).join("")}</div>` : ""}
-      <div class="es-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>
-      <div class="es-sel${x ? "" : " muted"}">${x ? `Lote <b>${esc(x[0])}</b> · ${esc(SIT[x[1]] || "Outros")}` : "Toque num lote para ver a situação."}</div>
+      ${LEG_ESP}
+      <div id="pc-lt-box">${htmlLoteDet(x)}</div>
       <div class="es-espelho">${grade}</div>
     </section>`;
   }
@@ -213,7 +256,7 @@
     const tem12 = !!r.proximos12;
     const lista = [
       { grupo: "Comercial", id: "vendas", ic: "📈", tit: "Vendas e distratos",
-        resumo: `<b>${int(v.ano.vendas)}</b> vendas em ${ano} · <b class="ruim">${int(v.ano.distratos)}</b> distratos · ${curto(v.ano.vgv)} de VGV`,
+        resumo: `<b>${int(v.ano.vendas)}</b> vendas em ${ano} · <b class="ruim">${int(v.ano.distratos)}</b> distratos · saldo <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b>`,
         html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas })) },
       { grupo: "Comercial", id: "perfil", ic: "🧭", tit: "Perfil das vendas", se: !!(v.perfil && v.perfil.vendas),
         resumo: v.perfil && v.perfil.vendas ? v.perfil.faixas.map((f) => `${esc(f.nome)} <b>${pctTxt(f.pct)}</b>`).join(" · ") : "",
@@ -400,17 +443,7 @@
       scales: { x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } }, y: { beginAtZero: true, ticks: { font: { size: 10 }, callback: tick } } }
     });
     const cv1 = est.raiz.querySelector("#pc-g-vendas");
-    if (cv1) {
-      const m = d.vendas.meses || [];
-      est.graficos.push(new window.Chart(cv1.getContext("2d"), {
-        type: "bar",
-        data: { labels: m.map((x) => mesRot(x.mes)), datasets: [
-          { label: "Vendas", data: m.map((x) => x.vendas), backgroundColor: "#105436", borderRadius: 3 },
-          { label: "Distratos", data: m.map((x) => x.distratos), backgroundColor: "#dc2626", borderRadius: 3 }
-        ] },
-        options: base((v) => (Number.isInteger(v) ? v : ""))
-      }));
-    }
+    if (cv1) graficoVendas(cv1, mesesVendas(d.vendas));
     const cv12 = est.raiz.querySelector("#pc-g-12");
     if (cv12) {
       const m = d.recebiveis.proximos12 || [];
@@ -435,6 +468,93 @@
         options: o
       }));
     }
+  }
+
+  /* 13/12/2026: gráfico de vendas no padrão do Vendas do app: barras cheias com degradê, linha do saldo, faixa no
+     mês escolhido e arrastar o dedo troca o mês (o quadro #pc-vd-sel acompanha). */
+  function graficoVendas(cv, s) {
+    const ctx = cv.getContext("2d");
+    const grad = (topo, base) => (c) => {
+      const a = c.chart.chartArea;
+      if (!a) return topo;
+      const g = ctx.createLinearGradient(0, a.bottom, 0, a.top);
+      g.addColorStop(0, base); g.addColorStop(1, topo);
+      return g;
+    };
+    const fmt = (v) => (Number(v) || 0).toLocaleString("pt-BR");
+    let selI = s.length - 1;
+    const faixaSel = { id: "faixaSel", beforeDatasetsDraw(ch) {
+      const x = ch.scales.x, a = ch.chartArea; if (!x || !a || selI < 0) return;
+      const w = (x.width / Math.max(1, s.length)) * 0.92, c = ch.ctx;
+      const cx = x.getPixelForValue(selI), l = cx - w / 2, t = a.top, h = a.bottom - a.top, r = 8;
+      c.save(); c.fillStyle = "rgba(16,84,54,.09)";
+      c.beginPath(); c.moveTo(l + r, t); c.arcTo(l + w, t, l + w, t + h, r); c.lineTo(l + w, t + h); c.lineTo(l, t + h); c.arcTo(l, t, l + w, t, r); c.closePath(); c.fill();
+      c.restore(); } };
+    const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
+    const ch = new window.Chart(ctx, {
+      type: "bar", plugins: [faixaSel],
+      data: {
+        labels: s.map((x) => mesRot(x.mes)),
+        datasets: [
+          { label: "Saldo", data: s.map((x) => (x.vendas || 0) - (x.distratos || 0)), type: "line", order: 0, borderColor: "#334155", borderWidth: 2, borderDash: [5, 4],
+            tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: "#fff", pointBorderColor: "#334155", pointBorderWidth: 2 },
+          Object.assign({ label: "Vendas", data: s.map((x) => x.vendas || 0), backgroundColor: grad("#146c44", "#2fa36b"), hoverBackgroundColor: "#0f5a37" }, barra),
+          Object.assign({ label: "Distratos", data: s.map((x) => x.distratos || 0), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra)
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 4 } },
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
+            generateLabels: (c) => c.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !c.isDatasetVisible(i), fontColor: "#475569",
+              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#334155" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
+              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#334155" })) } },
+          tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true,
+            itemSort: (a, b) => (a.dataset.type === "line") - (b.dataset.type === "line"),
+            callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + fmt(c.raw) : fmt(c.raw)}` } }
+        },
+        scales: {
+          x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 10 }, color: "#64748b", maxRotation: 0, autoSkip: true } },
+          y: { beginAtZero: true, grace: "8%", grid: { color: (c) => (c.tick && c.tick.value === 0 ? "#cbd5e1" : "#f1f5f9") }, border: { display: false },
+            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => fmt(v) } }
+        }
+      }
+    });
+    est.graficos.push(ch);
+    const mostrar = (i) => {
+      if (i === selI || !s[i]) return;
+      selI = i;
+      ch.update("none");
+      try { ch.tooltip.setActiveElements([0, 1, 2].map((k) => ({ datasetIndex: k, index: i })), { x: 0, y: 0 }); ch.update("none"); } catch (e) {}
+      const b = est.raiz && est.raiz.querySelector("#pc-vd-sel");
+      const v = s[i].vendas || 0, dd = s[i].distratos || 0;
+      if (b) b.innerHTML = `<b>${esc(mesRot(s[i].mes))}</b><span>${int(v)} vendas · ${int(dd)} distratos · saldo ${sinal(v - dd)}</span>`;
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+    };
+    const idxDe = (ev) => {
+      const r = cv.getBoundingClientRect();
+      const v = ch.scales && ch.scales.x ? ch.scales.x.getValueForPixel(ev.clientX - r.left) : 0;
+      return Math.max(0, Math.min(s.length - 1, Math.round(Number(v) || 0)));
+    };
+    cv.style.touchAction = "pan-y";
+    let a = null;
+    cv.addEventListener("pointerdown", (ev) => { if (ev.pointerType === "mouse" && ev.button !== 0) return; a = { x0: ev.clientX, y0: ev.clientY, id: ev.pointerId, ativo: false }; });
+    cv.addEventListener("pointermove", (ev) => {
+      if (!a || ev.pointerId !== a.id) return;
+      if (!a.ativo) {
+        const dx = Math.abs(ev.clientX - a.x0), dy = Math.abs(ev.clientY - a.y0);
+        if (dy > dx && dy > 8) { a = null; return; }
+        if (dx < 6) return;
+        a.ativo = true;
+        try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+      ev.preventDefault();
+      mostrar(idxDe(ev));
+    });
+    const fim = (ev) => { if (a && ev.pointerId === a.id) { if (!a.ativo) mostrar(idxDe(ev)); a = null; } };
+    cv.addEventListener("pointerup", fim);
+    cv.addEventListener("pointercancel", () => { a = null; });
   }
 
   function pintar() {
@@ -483,13 +603,30 @@
     const rn = raiz.querySelector("#pc-resumo-novo");
     if (rn) rn.onclick = () => carregarResumo(true);
     raiz.querySelectorAll("[data-pc-esp]").forEach((b) => { b.onclick = () => { est.espEmp = b.getAttribute("data-pc-esp"); est.espLote = ""; pintar(); }; });
-    raiz.querySelectorAll("[data-pc-lote]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-pc-lote"); est.espLote = est.espLote === v ? "" : v; pintar(); }; });
+    ligarLotes(raiz);
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
     if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };
     const ab = raiz.querySelector(".pc-aba.on"); if (ab && ab.scrollIntoView) ab.scrollIntoView({ block: "nearest", inline: "center" });
     ligarAcessos();
     if (d) graficos(d);
+  }
+
+  // 13/12/2026: tocar no lote só troca o cartão do lote (sem repintar a tela, sem perder a rolagem).
+  function ligarLotes(raiz) {
+    raiz.querySelectorAll("[data-pc-lote]").forEach((b) => { b.onclick = () => {
+      const v = b.getAttribute("data-pc-lote");
+      est.espLote = est.espLote === v ? "" : v;
+      const d = (est.dados[est.sel] || {}).d, box = raiz.querySelector("#pc-lt-box");
+      if (!d || !box) { pintar(); return; }
+      const emps = (d.estoque.empreendimentos || []).filter((x) => Array.isArray(x.lotes) && x.lotes.length);
+      const emp = emps.find((x) => x.id === est.espEmp) || emps[0];
+      box.innerHTML = htmlLoteDet(est.espLote && emp && emp.lotes.find((l) => l[0] === est.espLote));
+      raiz.querySelectorAll(".es-u.sel").forEach((u) => u.classList.remove("sel"));
+      if (est.espLote) raiz.querySelectorAll(".es-u[data-pc-lote]").forEach((u) => { if (u.getAttribute("data-pc-lote") === est.espLote) u.classList.add("sel"); });
+      ligarLotes(box);
+      if (est.espLote && b.classList.contains("es-u")) { const r = box.getBoundingClientRect(); if (r.top < 70) box.scrollIntoView({ block: "start", behavior: "smooth" }); }
+    }; });
   }
 
   function abrir(raiz, opts) {

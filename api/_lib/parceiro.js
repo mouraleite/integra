@@ -108,7 +108,7 @@ async function lerLotes(ids) {
   for (const id of ids) {
     for (let de = 0; de < 50000; de += 1000) {
       const r = await supabaseAdmin().from("estoque_comercial")
-        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, receivable_bill_id, contract_number, contract_id, date")
+        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, receivable_bill_id, contract_number, contract_id, date, contract_value, received_amount")
         .eq("enterprise_id", id).order("id").range(de, de + 999);
       if (r.error) throw r.error;
       out.push(...(r.data || []));
@@ -126,6 +126,19 @@ const empDoContrato = (c) => {
   const u = (c && (c.salesContractUnits || c.units) || [])[0] || {};
   return String((c && (c.enterpriseId || c.costCenterId)) || u.enterpriseId || u.costCenterId || "");
 };
+/* 13/12/2026: todos os contratos de venda gravados no batimento (desde 2023), para a data da venda e o plano de
+   cada lote. Só os campos usados; nada do comprador sai daqui. */
+async function lerContratosVenda(emps) {
+  const set = new Set(emps.map(String));
+  const r = await supabaseAdmin().from("comercial_batimento").select("id, vendas").like("id", "____-__");
+  if (r.error) throw r.error;
+  const out = [];
+  (r.data || []).forEach((l) => (l.vendas || []).forEach((c) => {
+    if (c && set.has(empDoContrato(c))) out.push({ id: c.id, number: c.number, contractDate: c.contractDate, issueDate: c.issueDate, value: c.value, totalSellingValue: c.totalSellingValue, paymentConditions: c.paymentConditions, salesContractUnits: c.salesContractUnits });
+  }));
+  return out;
+}
+
 async function lerVendasDistratos(emps, hoje) {
   const set = new Set(emps.map(String));
   const ano = Number(hoje.slice(0, 4));
@@ -197,6 +210,8 @@ async function montarResumo(parceria, hoje) {
   lotes.forEach((l) => { nomes[String(l.enterprise_id)] = String(l.enterprise_name || l.enterprise_id).trim(); });
   const vd = core.vendasDistratos(vendas.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })),
     distratos.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })), hoje);
+  let contratos = [];
+  try { contratos = await lerContratosVenda(emps); } catch (e) { console.warn("[parceiro] contratos: " + (e && e.message)); }
   let obras = [];
   try { obras = await lerObras(centros.map((c) => c.id), hoje); } catch (e) { console.warn("[parceiro] obras: " + (e && e.message)); }
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
@@ -205,7 +220,7 @@ async function montarResumo(parceria, hoje) {
     empreendimentos: emps.map((id) => ({ id, nome: nomes[id] })),
     vendas: vd,
     avisoVendas: aviso || "",
-    estoque: core.resumoEstoque(lotes),
+    estoque: core.resumoEstoque(lotes, hoje, contratos.concat(vendas)),
     recebiveis: core.recebiveis(lotes, hoje),
     inadimplencia: core.inadimplencia(lotes, hoje),
     obras,
