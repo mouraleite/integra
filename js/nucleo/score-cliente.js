@@ -222,6 +222,10 @@
     const bruto = p.base + composicao.reduce((t, c) => t + c.pontos, 0);
     const score = Math.max(0, Math.min(1000, Math.round(bruto)));
     const f = faixaDe(score);
+    // 12/12/2026: sem nenhuma compra, parcela paga ou registro no jurídico não há o que pontuar: as telas mostram
+    // "Sem score" em vez dos 500 do ponto de partida.
+    const semHistorico = !n.quitado && !n.adimplente && !n.inadimplente && !n.distrato && !n.distratoEmDia && !n.pagas && !n.subJudice && !n.passouJuridico;
+    if (semHistorico) return { score, semHistorico: true, faixa: "Sem histórico", cor: "#64748b", gradiente: "linear-gradient(135deg, #94a3b8, #64748b)", risco: "", composicao, grupos, contagem: n, pesos: p };
     return { score, faixa: f.nome, cor: f.cor, gradiente: f.grad, risco: f.risco, composicao, grupos, contagem: n, pesos: p };
   }
   // HTML da composição em grupos (ficha e Black list): "Começa em 500", depois Compras/Pagamentos/Ocorrências/Jurídico.

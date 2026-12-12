@@ -18444,8 +18444,9 @@ function formatCpfCnpj(val) {
        const scoreLabelEl = document.getElementById("score-label");
        const scoreCardContainer = document.getElementById("customer-score-card");
        if (scorePointsEl && scoreLabelEl && scoreCardContainer) {
-           scorePointsEl.textContent = score;
-           scoreLabelEl.textContent = scoreRes.faixa;
+           // 12/12/2026: sem histórico não mostra os 500 do ponto de partida.
+           scorePointsEl.textContent = scoreRes.semHistorico ? "—" : score;
+           scoreLabelEl.textContent = scoreRes.semHistorico ? "Sem histórico" : scoreRes.faixa;
            scoreLabelEl.style.backgroundColor = "rgba(255, 255, 255, 0.22)";
            if (scoreRes.gradiente) scoreCardContainer.style.background = scoreRes.gradiente;
            scoreCardContainer.title = "Score de 0 a 1000. " + scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ");

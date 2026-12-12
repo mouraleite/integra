@@ -16,7 +16,7 @@
     if (!a) return "";
     if (a.nivel === "?") return `<div style="font-size:.74rem;color:#b45309;margin-top:2px">Não deu para conferir o score${a.erro ? " (" + esc(a.erro) + ")" : ""}</div>`;
     const cor = a.nivel === "sim" ? "#15803d" : a.nivel === "cautela" ? "#b45309" : "#475569";
-    return `<div style="font-size:.74rem;margin-top:2px"><span style="background:${cor};color:#fff;border-radius:6px;padding:1px 6px">${esc(a.titulo || "")}</span> <span style="color:#475569">score ${esc(a.score)} · ${esc(a.faixa || "")}</span>${a.nivel === "cautela" && a.motivos.filter((m) => !/^score /.test(m)).length ? ` <span style="color:#b45309">· ${esc(a.motivos.filter((m) => !/^score /.test(m)).join("; "))}</span>` : ""}</div>`;
+    return `<div style="font-size:.74rem;margin-top:2px"><span style="background:${cor};color:#fff;border-radius:6px;padding:1px 6px">${esc(a.titulo || "")}</span> <span style="color:#475569">${a.score == null ? "sem score (sem histórico)" : "score " + esc(a.score) + " · " + esc(a.faixa || "")}</span>${a.nivel === "cautela" && a.motivos.filter((m) => !/^score /.test(m)).length ? ` <span style="color:#b45309">· ${esc(a.motivos.filter((m) => !/^score /.test(m)).join("; "))}</span>` : ""}</div>`;
   };
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
 
@@ -59,7 +59,7 @@
       const emissao = {};
       rbs.forEach((rb) => { if (rb && rb.receivableBillId != null) emissao[String(rb.receivableBillId)] = String(rb.issueDate || rb.emissionDate || rb.documentDate || rb.creationDate || "").slice(0, 10); });
       return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [], pendencias: ver.pendencias || [], principal: ver.principal || "",
-        score: res.score, faixa: res.faixa, res, contratos, emissao, juridico: jur.status || "", blackList: naLista };
+        score: res.semHistorico ? null : res.score, faixa: res.faixa, res, contratos, emissao, juridico: jur.status || "", blackList: naLista };
     },
     /* 11/12/2026: a oportunidade pode ter guardado outro cadastro do cliente (ex.: cadastro duplicado com o mesmo nome).
        O dono de verdade é o cliente do título quitado no Sienge: a análise usa esse cliente. */

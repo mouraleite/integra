@@ -86,6 +86,18 @@
   #bl-root details.bl-card > summary::before { content: "▸ "; } #bl-root details.bl-card[open] > summary::before { content: "▾ "; }
   #bl-root td .bl-meta { display: block; }
   #bl-root td.n, #bl-root th.n { text-align: right; white-space: nowrap; }
+  /* 12/12/2026: quadro Contratos no padrão de tabela do Integra; colunas de valores centralizadas. */
+  #bl-root .bl-ct-box { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+  #bl-root .bl-score b.bl-score-sem { font-size: 1.9rem; line-height: 1.2; }
+  #bl-root table.bl-ct { table-layout: fixed; min-width: 980px; }
+  #bl-root table.bl-ct th { background: #1b8253; color: #fff; border: 0; padding: 9px 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+  #bl-root table.bl-ct td { padding: 8px 10px; vertical-align: middle; border-bottom: 1px solid #edf2ef; white-space: nowrap; }
+  #bl-root table.bl-ct .c { text-align: center; }
+  #bl-root table.bl-ct td.bl-ct-emp { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #1c2e24; }
+  #bl-root table.bl-ct td.bl-ct-sit .bl-meta { display: inline; margin-left: 4px; }
+  #bl-root table.bl-ct tbody tr:nth-child(even) td { background: #f7faf8; }
+  #bl-root table.bl-ct tbody tr:hover td { background: #e7f6ee; }
+  #bl-root table.bl-ct tbody tr:last-child td { border-bottom: 0; }
   #bl-root .bl-bt { border: 1px solid #cbd5e1; background: #fff; border-radius: 9px; padding: 8px 12px; font-weight: 600; cursor: pointer; font-size: .85rem; }
   #bl-root .bl-bt.pri { background: #105436; border-color: #105436; color: #fff; }
   #bl-root .bl-bt.rem { color: #b91c1c; border-color: #fecaca; }
@@ -237,7 +249,7 @@
         const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
         const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
         passo("Pronto", 100);
-        guardarScore(id, cli.name, res.score, ver.nivel);
+        guardarScore(id, cli.name, res.semHistorico ? null : res.score, ver.nivel);
         if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
       } catch (e) {
         clearInterval(tick);
@@ -260,7 +272,7 @@
       if (!inp || !box) return;
       let sel = -1, vis = [], timer = null, seq = 0;
       const pintar = () => {
-        box.innerHTML = vis.length ? vis.map((c, i) => `<button type="button" class="bl-sl-it${i === sel ? " on" : ""}" data-i="${i}"><span>${esc(c.id)} - ${esc(c.name)}${doc(c) ? " - " + esc(doc(c)) : ""}</span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : ""}</button>`).join("") : `<div class="bl-cl-vazio">Nenhum cliente com esse nome. Use Diagnosticar para buscar no banco.</div>`;
+        box.innerHTML = vis.length ? vis.map((c, i) => `<button type="button" class="bl-sl-it${i === sel ? " on" : ""}" data-i="${i}"><span>${esc(c.id)} - ${esc(c.name)}${doc(c) ? " - " + esc(doc(c)) : ""}</span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : ""}</button>`).join("") : `<div class="bl-cl-vazio">Nenhum cliente com esse nome na lista. Tecle Enter para buscar no banco.</div>`;
         box.hidden = false;
         box.querySelectorAll(".bl-sl-it").forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); escolher(vis[Number(b.dataset.i)]); }; });
         const on = box.querySelector(".bl-sl-it.on"); if (on) on.scrollIntoView({ block: "nearest" });
@@ -344,7 +356,7 @@
       const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
       const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
       const n = res.contagem;
-      return { score: res.score, faixa: res.faixa, nivel: ver.nivel, veredito: ver.titulo, motivos: ver.motivos.concat(ver.obs || []), principais: ver.motivos || [], obs: ver.obs || [], pendencias: ver.pendencias || [],
+      return { score: res.semHistorico ? null : res.score, faixa: res.faixa, nivel: ver.nivel, veredito: ver.titulo, motivos: ver.motivos.concat(ver.obs || []), principais: ver.motivos || [], obs: ver.obs || [], pendencias: ver.pendencias || [],
         quitados: n.quitado, emDia: n.adimplente, atraso: n.inadimplente, distratos: (n.distrato || 0) + (n.distratoEmDia || 0),
         vencidas: contratos.reduce((t, x) => t + ((x.situacao === "inadimplente" || x.situacao === "acessorio") ? x.vencidasHoje : 0), 0),
         juridico: jur.status, blackList: !!this.naLista(id) };
@@ -595,11 +607,11 @@
         const nParc = s.situacao === "distratado" ? "—" : (antiga && !s.parcelas.length ? `<span class="bl-meta">antes de 2017</span>` : s.parcelas.length);
         const docTipo = s.situacao === "acessorio" && s.documento ? ` <span class="bl-meta">(${esc(s.documento)})</span>` : "";
         const revendido = e.customer_id && String(e.customer_id) !== String(c.id) ? `<span class="bl-meta" title="Hoje o lote é de outro comprador">lote revendido</span>` : "";
-        return `<tr><td>${esc(emp)}</td><td>${esc(lote)}</td><td>${esc(s.titulo)}${docTipo}</td>
-          <td><span class="bl-tag" style="background:${cc}">${esc(nome)}</span>${s.subJudice ? ` <span class="bl-tag" style="background:#7c2d12">Sub judice</span>` : ""}${revendido}</td>
-          <td class="n">${vContrato ? brl(vContrato) + hoje : "—"}</td>
-          <td class="n">${s.situacao === "distratado" ? "—" : vPago ? brl(vPago) + (pct != null ? `<span class="bl-meta">${pct}% do contrato</span>` : "") : "—"}</td>
-          <td class="n">${nParc}</td><td>${venc}</td><td>${dataQD}</td></tr>`;
+        return `<tr><td class="bl-ct-emp" title="${esc(emp)}">${esc(emp)}</td><td class="c">${esc(lote)}</td><td class="c">${esc(s.titulo)}${docTipo}</td>
+          <td class="bl-ct-sit"><span class="bl-tag" style="background:${cc}">${esc(nome)}</span>${s.subJudice ? ` <span class="bl-tag" style="background:#7c2d12">Sub judice</span>` : ""}${revendido}</td>
+          <td class="c">${vContrato ? brl(vContrato) + hoje : "—"}</td>
+          <td class="c">${s.situacao === "distratado" ? "—" : vPago ? brl(vPago) + (pct != null ? `<span class="bl-meta">${pct}% do contrato</span>` : "") : "—"}</td>
+          <td class="c">${nParc}</td><td class="c">${venc}</td><td class="c">${dataQD || "—"}</td></tr>`;
       }).join("");
       const JUR = { sub_judice: ["🚨 No sub judice hoje", "#b91c1c"], passou: ["⚠️ Já passou pelo jurídico", "#b45309"], "": ["Sem registro no jurídico", "#15803d"] };
       const [jt, jc] = JUR[jur.status] || JUR[""];
@@ -613,7 +625,7 @@
           ${ver.bons.length ? `<div class="bl-meta" style="margin-top:6px">A favor: ${esc(ver.bons.join(" · "))}</div>` : ""}
         </div>
         <div class="bl-linha3">
-          <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small><b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span></div>
+          <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small>${res.semHistorico ? `<b class="bl-score-sem">Sem score</b><span>Sem compras nem pagamentos na Moura Leite</span>` : `<b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span>`}</div>
           <div class="bl-card"><h4>Comportamento de pagamento</h4>
             <div class="bl-kpis">
               <div class="bl-kpi"><b>${pagas}</b><span>Parcelas pagas</span></div>
@@ -633,10 +645,10 @@
           </div>
         </div>
         <div class="bl-card"><h4>Contratos</h4>
-          ${linhas ? `<div style="overflow-x:auto"><table><thead><tr><th>Empreendimento</th><th>Lote</th><th>Título</th><th>Situação</th><th class="n">Valor do contrato</th><th class="n">Valor pago</th><th class="n">Parcelas pagas</th><th>Vencido hoje</th><th>Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
+          ${linhas ? `<div class="bl-ct-box"><table class="bl-ct"><colgroup><col style="width:20%"><col style="width:7%"><col style="width:6%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:9%"><col></colgroup><thead><tr><th>Empreendimento</th><th class="c">Lote</th><th class="c">Título</th><th>Situação</th><th class="c">Valor do contrato</th><th class="c">Valor pago</th><th class="c">Parcelas pagas</th><th class="c">Vencido hoje</th><th class="c">Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
           ${acessTxt}
         </div>
-        <details class="bl-card"><summary>Como chegou em ${res.score}</summary><div class="bl-comp-cols" style="margin-top:8px">${comp}</div></details>
+        ${res.semHistorico ? "" : `<details class="bl-card"><summary>Como chegou em ${res.score}</summary><div class="bl-comp-cols" style="margin-top:8px">${comp}</div></details>`}
         <div class="bl-meta">Score e veredito pela regra de Contas a receber › Configurações › Score do cliente. Confira a ficha completa antes de decidir.</div>
       </div>`;
     },
@@ -648,7 +660,7 @@
       const L = this.lista.itens || [];
       const aba = this.aba || "nr";
       const cli = `<div class="bl-card">
-          <form class="bl-busca" id="bl-form"><div class="bl-swrap"><input id="bl-txt" placeholder="Digite o nome, CPF/CNPJ, código, telefone ou e-mail do cliente" value="${esc(this.busca)}" autocomplete="off" style="flex:1"><div class="bl-clista" id="bl-slista" hidden></div></div><button class="bl-bt pri" type="submit">Diagnosticar</button>${this.atual || this.busca || R ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
+          <form class="bl-busca" id="bl-form"><div class="bl-swrap"><input id="bl-txt" placeholder="Digite o nome, CPF/CNPJ, código, telefone ou e-mail do cliente e tecle Enter" value="${esc(this.busca)}" autocomplete="off" style="flex:1"><div class="bl-clista" id="bl-slista" hidden></div></div>${this.atual || this.busca || R ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
           ${R === "carregando" ? `<div class="bl-vazio" style="margin-top:10px">Buscando…</div>` : Array.isArray(R) ? (R.length ? `<div class="bl-res">${R.map((c) => `<button type="button" class="bl-item" data-blabrir="${esc(c.id)}"><span><b>${esc(c.name)}</b><br><span class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</span></span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : c.is_subjudice ? `<span class="bl-tag" style="background:#b91c1c">Sub judice</span>` : ""}</button>`).join("")}</div>` : `<div class="bl-vazio" style="margin-top:10px">Nenhum cliente encontrado.</div>`) : ""}
         </div>
         ${this.htmlDiagnostico()}
