@@ -10,7 +10,7 @@
   "use strict";
 
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  const est = { raiz: null, opts: {}, eu: null, erro: "", sel: "", dados: {}, carregando: false, graficos: [], acessos: null, msgAcesso: "", empAberto: "", aba: "inicio" };
+  const est = { raiz: null, opts: {}, eu: null, erro: "", sel: "", dados: {}, carregando: false, graficos: [], acessos: null, msgAcesso: "", empAberto: "", aba: "inicio", obraSel: "" };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const brl = (n) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -294,7 +294,7 @@
         resumo: `<b class="ruim">${curto(i.valor)}</b> vencido · ${pctTxt(i.pctLotes)} dos contratos`,
         html: () => htmlInad(i) },
       { grupo: "Obra", id: "obras", ic: "🏗️", tit: "Andamento da obra", se: !!(d.obras && d.obras.length),
-        resumo: (d.obras || []).filter((o) => o.fisReal != null).map((o) => `${esc(o.nome.split(" - ").pop())} <b>${String(o.fisReal).replace(".", ",")}%</b>`).join(" · ")
+        resumo: (d.obras || []).filter((o) => o.fisReal != null).map((o) => `${esc(nomeCurtoObra(o.nome))} <b>${o.concluida ? "concluída" : String(o.fisReal).replace(".", ",") + "%"}</b>`).join(" · ")
           + ((d.obras || []).find((o) => o.entrega) ? ` · entrega ${mesAno((d.obras || []).find((o) => o.entrega).entrega)}` : ""),
         html: () => htmlObras(d.obras) },
       { grupo: "Administração", id: "acessos", ic: "🔐", tit: "Acessos dos parceiros", se: !!(est.eu && est.eu.admin) && !est.opts.simular,
@@ -409,20 +409,50 @@
 
   /* 12/12/2026: obra para o parceiro, simples: avanço físico (real × planejado), marcos e dias para a entrega. Sem custos. */
   const mesAno = (d) => (d ? MESES[Number(d.slice(5, 7)) - 1] + "/" + d.slice(0, 4) : "—");
-  function htmlObras(obras) {
+  /* 13/12/2026: uma aba por obra (quando tem mais de uma); só a data de entrega ao cliente (sem os outros marcos);
+     etapas da obra pelo contratado de cada etapa no Sienge (só %); empreendimento sem obra em andamento = concluída. */
+  const nomeCurtoObra = (n) => String(n || "").replace(/^[A-ZÇÃÁÉÍÓÚÂÊÔÕ ]+ - /, "");
+  function htmlObraUma(o) {
     const G = window.IntegraCelularGraf;
-    return (obras || []).map((o) => {
-      const tem = o.fisReal != null;
-      const st = !tem ? "" : o.atrasoPP == null ? "" : o.atrasoPP > 2 ? `<span class="pc-ob-st atr">Abaixo do planejado · ${String(o.atrasoPP).replace(".", ",")} p.p.</span>` : `<span class="pc-ob-st ok">No ritmo planejado</span>`;
-      const vel = tem && G ? `<div class="pc-vel">${G.velocimetro(Math.min(100, o.fisReal), { texto: String(o.fisReal).replace(".", ",") + "%", rotulo: "obra executada" + (o.fisPlan != null ? " · planejado " + String(o.fisPlan).replace(".", ",") + "%" : ""), cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>` : "";
-      const dias = o.diasEntrega;
-      return `<section class="card pc-card">
+    if (o.concluida) {
+      const vel = G ? `<div class="pc-vel">${G.velocimetro(100, { texto: "100%", rotulo: "obra executada", cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>` : "";
+      return `<section class="card pc-card"><h3>${esc(o.nome)}</h3>${vel}<span class="pc-ob-st ok">Obra concluída</span><p class="pc-ob-fim">✓ Todas as etapas concluídas.</p></section>`;
+    }
+    const tem = o.fisReal != null;
+    const st = !tem ? "" : o.atrasoPP == null ? "" : o.atrasoPP > 2 ? `<span class="pc-ob-st atr">Abaixo do planejado · ${String(o.atrasoPP).replace(".", ",")} p.p.</span>` : `<span class="pc-ob-st ok">No ritmo planejado</span>`;
+    const vel = tem && G ? `<div class="pc-vel">${G.velocimetro(Math.min(100, o.fisReal), { texto: String(o.fisReal).replace(".", ",") + "%", rotulo: "obra executada" + (o.fisPlan != null ? " · planejado " + String(o.fisPlan).replace(".", ",") + "%" : ""), cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>` : "";
+    const dias = o.diasEntrega;
+    const et = o.etapas || [];
+    const feitas = et.filter((e) => e.sit === "ok").length;
+    const etapas = et.length ? `<div class="pc-et-tit"><b>Etapas da obra</b><span>${int(feitas)} de ${int(et.length)} concluídas</span></div>
+      <ul class="pc-ets">${et.map((e) => `<li class="${e.sit}"><i>${e.sit === "ok" ? "✓" : ""}</i><span class="pc-et-n">${esc(e.nome)}</span>
+        <em>${e.sit === "ok" ? "Concluída" : e.sit === "and" ? String(e.pct).replace(".", ",") + "%" : "A iniciar"}</em>
+        ${e.sit === "and" ? `<span class="pc-et-bar"><b style="width:${e.pct}%"></b></span>` : ""}</li>`).join("")}</ul>`
+      : `<p class="pc-nota">Detalhe por etapa ainda não disponível para esta obra.</p>`;
+    return `<section class="card pc-card">
         <h3>${esc(o.nome)}${o.ref ? ` <small>medição de ${esc(mesRot(o.ref))}</small>` : ""}</h3>
         ${vel}${st}
         ${o.entrega ? `<div class="pc-ob-ent ${dias != null && dias < 0 ? "atr" : ""}"><b>${dias == null ? "—" : int(Math.abs(dias))}</b><span>${dias != null && dias < 0 ? "dias após a data de entrega" : "dias para a entrega ao cliente"}</span><small>${dataBr(o.entrega)}</small></div>` : ""}
-        ${o.marcos.length ? `<ol class="pc-marcos">${o.marcos.map((m) => `<li class="${m.passou ? "ok" : ""}"><i>${m.passou ? "✓" : ""}</i><span>${esc(m.nome)}</span><b>${m.passou ? "concluído em " : "previsto "}${mesAno(m.data)}</b></li>`).join("")}</ol>` : ""}
+        ${etapas}
       </section>`;
-    }).join("") + `<p class="pc-nota">Avanço físico do último relatório de obra (RAO). Datas do acompanhamento de obra da Moura Leite; marcos já passados aparecem como concluídos pela data prevista.</p>`;
+  }
+  function htmlObras(obras) {
+    const l = obras || [];
+    if (!l.some((o) => String(o.id) === String(est.obraSel))) est.obraSel = l[0] ? String(l[0].id) : "";
+    const abas = l.length > 1 ? `<div class="pc-ob-abas">${l.map((o) => `<button type="button" class="pc-ob-aba${String(o.id) === est.obraSel ? " on" : ""}" data-pc-obra="${esc(o.id)}">${esc(nomeCurtoObra(o.nome))}<small>${o.concluida ? "concluída" : o.fisReal != null ? String(o.fisReal).replace(".", ",") + "%" : ""}</small></button>`).join("")}</div>` : "";
+    const sel = l.find((o) => String(o.id) === est.obraSel);
+    return abas + `<div id="pc-ob-box">${sel ? htmlObraUma(sel) : ""}</div>`
+      + `<p class="pc-nota">Avanço físico do último relatório de obra (RAO). Etapas pelo andamento dos contratos de cada etapa no Sienge. Empreendimento sem obra em andamento aparece como concluído.</p>`;
+  }
+  function ligarObras(raiz) {
+    raiz.querySelectorAll("[data-pc-obra]").forEach((b) => { b.onclick = () => {
+      est.obraSel = b.getAttribute("data-pc-obra");
+      const d = (est.dados[est.sel] || {}).d, box = raiz.querySelector("#pc-ob-box");
+      const o = d && (d.obras || []).find((x) => String(x.id) === est.obraSel);
+      if (!o || !box) { pintar(); return; }
+      raiz.querySelectorAll("[data-pc-obra]").forEach((x) => x.classList.toggle("on", x === b));
+      box.innerHTML = htmlObraUma(o);
+    }; });
   }
 
   function htmlAcessos() {
@@ -622,6 +652,7 @@
     if (rn) rn.onclick = () => carregarResumo(true);
     raiz.querySelectorAll("[data-pc-esp]").forEach((b) => { b.onclick = () => { est.espEmp = b.getAttribute("data-pc-esp"); est.espLote = ""; pintar(); }; });
     ligarLotes(raiz);
+    ligarObras(raiz);
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
     if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };

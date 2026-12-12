@@ -197,7 +197,26 @@ async function lerObras(ids, hoje) {
   ]);
   if (a.error) throw new Error(a.error.message);
   if (r.error) throw new Error(r.error.message);
-  return core.resumoObras(a.data || [], r.data || [], hoje);
+  const obras = core.resumoObras(a.data || [], r.data || [], hoje);
+  const D = dadosCustoObra();
+  obras.forEach((o) => { o.etapas = D && String(D.obra) === String(o.id) ? core.etapasObra(D) : []; });
+  return obras;
+}
+
+/* 13/12/2026: orçamento por etapa do Sienge (js/engenharia/engenharia-custo-obra-dados.js, script do navegador que
+   define window.CustoObraDados). Lido uma vez por instância; hoje só a 13900 tem. */
+let custoObraCache;
+function dadosCustoObra() {
+  if (custoObraCache !== undefined) return custoObraCache;
+  custoObraCache = null;
+  try {
+    const fs = require("fs"), path = require("path"), vm = require("vm");
+    const src = fs.readFileSync(path.join(process.cwd(), "js", "engenharia", "engenharia-custo-obra-dados.js"), "utf8");
+    const ctx = { window: {} };
+    vm.runInNewContext(src, ctx, { timeout: 2000 });
+    custoObraCache = ctx.window.CustoObraDados || null;
+  } catch (e) { console.warn("[parceiro] etapas: " + (e && e.message)); }
+  return custoObraCache;
 }
 
 async function montarResumo(parceria, hoje) {
@@ -223,7 +242,7 @@ async function montarResumo(parceria, hoje) {
     estoque: core.resumoEstoque(lotes, hoje, contratos.concat(vendas)),
     recebiveis: core.recebiveis(lotes, hoje),
     inadimplencia: core.inadimplencia(lotes, hoje),
-    obras,
+    obras: core.obrasComConcluidas(obras, emps.filter((id) => lotes.some((l) => String(l.enterprise_id) === id && core.codigoEstoque(l) === "V")).map((id) => ({ id, nome: nomes[id] }))),
     posicaoEm: posicao.slice(0, 10),
     geradoEm: new Date().toISOString()
   };

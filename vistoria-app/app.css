@@ -1783,3 +1783,25 @@ button.rk-lote { width: 100%; border: 0; border-left: 4px solid transparent; bac
 .pc-in-pos { width: 20px; height: 20px; border-radius: 50%; background: #fee2e2; color: #b91c1c; font-size: .66rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .pc-in-nome { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pc-lt.v.qt { border-left-color: #94a3b8; }
+
+/* 13/12/2026: Parceiros › Obras: abas por obra e etapas */
+.pc-ob-abas { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; scrollbar-width: none; }
+.pc-ob-abas::-webkit-scrollbar { display: none; }
+.pc-ob-aba { flex: none; border: 1px solid var(--borda); background: #fff; border-radius: 12px; padding: 7px 12px; font-size: .78rem; font-weight: 700; color: var(--texto); text-align: left; }
+.pc-ob-aba small { display: block; font-size: .66rem; font-weight: 600; color: var(--suave); }
+.pc-ob-aba.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.pc-ob-aba.on small { color: rgba(255, 255, 255, .8); }
+.pc-ob-fim { margin: 6px 0 0; font-size: .82rem; color: #166534; font-weight: 600; }
+.pc-et-tit { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 6px; }
+.pc-et-tit b { font-size: .86rem; color: var(--verde); } .pc-et-tit span { font-size: .7rem; color: var(--suave); }
+.pc-ets { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.pc-ets li { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 2px 8px; padding: 7px 0; border-bottom: 1px solid #f1f5f9; }
+.pc-ets li i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #cbd5e1; display: grid; place-items: center; font-style: normal; font-size: .66rem; color: #fff; background: #fff; }
+.pc-ets li.ok i { background: #16a34a; border-color: #16a34a; }
+.pc-ets li.and i { border-color: #1b8253; background: conic-gradient(#1b8253 0 50%, #fff 50% 100%); }
+.pc-et-n { font-size: .8rem; color: var(--texto); }
+.pc-ets li.nao .pc-et-n { color: var(--suave); }
+.pc-ets em { font-style: normal; font-size: .72rem; font-weight: 700; color: var(--suave); }
+.pc-ets li.ok em { color: #15803d; } .pc-ets li.and em { color: #1b8253; }
+.pc-et-bar { grid-column: 2 / 4; height: 6px; background: #e5e7eb; border-radius: 99px; overflow: hidden; }
+.pc-et-bar b { display: block; height: 100%; background: #1b8253; border-radius: 99px; }
