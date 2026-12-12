@@ -303,6 +303,12 @@
           aVista = dts.length === 1 && !!v1 && (diaSeguro(dts[0]) - diaSeguro(v1)) / 86400000 <= 30;
         }
       }
+      // 12/12/2026: na compra à vista a parcela vence na data do contrato e o pagamento costuma compensar alguns dias
+      // depois. Pago dentro da janela que define "à vista" (30 dias do 1º vencimento) conta como em dia.
+      if (aVista) {
+        const v1 = parcelas.map((x) => x.venc).filter(Boolean).sort()[0];
+        parcelas.forEach((x) => { if (x.dias > 0 && (!v1 || (diaSeguro(x.pagoEm) - diaSeguro(v1)) / 86400000 <= 30)) x.dias = 0; });
+      }
       // 11/12/2026: valor do contrato (soma das parcelas do título, sem a baixa por distrato) para o bônus do lote quitado.
       const valorContrato = Math.round(todas.reduce((t, i) => t + (Number(i.originalValue || i.correctedValue || i.value) || 0), 0) * 100) / 100;
       return { titulo: String(cId || ""), situacao, parcelas, valorContrato, subJudice: !!(rb && rb.subjudice), vencidasHoje, maiorAtrasoHoje, unidade: (rb && rb.unityName) || "",

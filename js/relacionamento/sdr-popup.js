@@ -238,10 +238,12 @@
           <text x="50" y="71" text-anchor="middle" font-size="15" font-weight="800" fill="${cor}">${Math.round(v)}</text></svg>`;
       };
       // Números da compra a partir dos contratos (parcelas pagas: em dia, até 30 dias, mais de 30).
+      const TOL = (window.ScoreCliente && window.ScoreCliente.PESOS && Number(window.ScoreCliente.PESOS.toleranciaDias) >= 0) ? Number(window.ScoreCliente.PESOS.toleranciaDias) : 3;
       const resumo = (a) => {
         const ks = (a.contratos || []).filter((k) => k && k.situacao !== "acessorio");
+        // 12/12/2026: em dia com a mesma tolerância de compensação do score; compra à vista fica fora da contagem.
         let pagas = 0, emDia = 0, ate30 = 0, mais30 = 0;
-        ks.forEach((k) => (k.parcelas || []).forEach((x) => { pagas++; const d = Number(x.dias) || 0; if (d <= 0) emDia++; else if (d <= 30) ate30++; else mais30++; }));
+        ks.filter((k) => !k.aVista).forEach((k) => (k.parcelas || []).forEach((x) => { pagas++; const d = Number(x.dias) || 0; if (d <= TOL) emDia++; else if (d <= 30) ate30++; else mais30++; }));
         return { ks, pagas, emDia, ate30, mais30, quitados: ks.filter((k) => k.situacao === "quitado").length, aVista: ks.filter((k) => k.aVista).length,
           distratos: ks.filter((k) => k.situacao === "distratado").length, atrasoHoje: ks.filter((k) => k.situacao === "inadimplente").length };
       };
@@ -267,7 +269,7 @@
         const ps = k.parcelas || [];
         if (k.aVista && ps.length <= 1) return `<div class="bar"><i style="width:100%;background:#15803d"></i></div><small class="bar-leg">pago à vista</small>`;
         if (!ps.length) return `<div class="bar vazia"></div><small class="bar-leg">sem parcelas pagas</small>`;
-        const n = ps.length, e = ps.filter((x) => (Number(x.dias) || 0) <= 0).length, m = ps.filter((x) => (Number(x.dias) || 0) > 30).length, t = n - e - m;
+        const n = ps.length, e = ps.filter((x) => (Number(x.dias) || 0) <= TOL).length, m = ps.filter((x) => (Number(x.dias) || 0) > 30).length, t = n - e - m;
         const seg = (q, cor) => q ? `<i style="width:${(q / n * 100).toFixed(1)}%;background:${cor}"></i>` : "";
         return `<div class="bar">${seg(e, "#22c55e")}${seg(t, "#fbbf24")}${seg(m, "#ef4444")}</div><small class="bar-leg">${n} pagas · <b style="color:#15803d">${e} em dia</b>${t ? ` · <b style="color:#b45309">${t} até 30 d</b>` : ""}${m ? ` · <b style="color:#b91c1c">${m} +30 d</b>` : ""}</small>`;
       };
@@ -276,9 +278,16 @@
         const a = c.a, r = resumo(a);
         // Data real da quitação (Sienge), não a data em que entrou na lista de oportunidades.
         const quitou = ((c.a && c.a.contratos) || []).map((k) => k && k.quitadoEm).filter(Boolean).sort().pop() || "";
+        // 12/12/2026: a unidade e o título já estão no cabeçalho; aqui só o que é da compra.
+        const noTopo = lotesDe(c);
         const compras = r.ks.map((k) => {
           const st = SIT[k.situacao] || [k.situacao || "", "#64748b"];
-          return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.unidade ? "Título " + esc(k.titulo) + " · " : ""}${(k.emissao || (a.emissao || {})[k.titulo]) ? "comprou em " + esc(dataBr(k.emissao || a.emissao[k.titulo])) + " · " : ""}${k.aVista ? "à vista" : k.nParcelas > 1 ? "em " + k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>
+          const jaNoTopo = (k.unidade && noTopo.indexOf(k.unidade) >= 0) || (k.titulo && noTopo.indexOf("título " + k.titulo) >= 0);
+          const info = [(k.emissao || (a.emissao || {})[k.titulo]) ? "Comprou em " + esc(dataBr(k.emissao || a.emissao[k.titulo])) : "",
+            k.aVista ? "à vista" : k.nParcelas > 1 ? "em " + k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : "",
+            k.valorContrato ? brl(k.valorContrato) : ""].filter(Boolean).join(" · ");
+          const nome = jaNoTopo ? "" : `<b>${esc(k.unidade || "Título " + k.titulo)}</b>`;
+          return `<div class="compra"><div class="cp-tx">${nome}<small>${info}</small></div>
             <div class="cp-bar">${barra(k)}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
         }).join("");
         return `<article class="cli" style="border-color:${COR[a.nivel]}">
