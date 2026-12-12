@@ -335,7 +335,10 @@
           <div style="border-top-color:${COR.cautela}"><b style="color:${COR.cautela}">🟡 Com cautela</b><ul><li>Score de 450 a 649</li><li>Jurídico nos últimos 3 anos</li><li>Atrasos de +30 dias frequentes</li><li>Devolveu lotes (distrato)</li></ul></div>
           <div style="border-top-color:${COR.nao}"><b style="color:${COR.nao}">🔴 Não vender</b><ul><li>Score abaixo de 450</li><li>Parcela em atraso hoje</li><li>Jurídico ativo (sub judice)</li><li>Black list</li></ul></div>
         </div>
-        <table class="lista">${clientes.map((c) => `<tr><td><span class="pt" style="background:${COR[c.a.nivel]}"></span>${esc(c.x.cliente_nome || "Cliente")}</td><td>${esc(lotesDe(c))}</td><td class="sc"><div class="scb"><i style="width:${Math.min(100, (Number(c.a.score) || 0) / 10)}%;background:${COR[c.a.nivel]}"></i></div><b>${c.a.score != null ? esc(c.a.score) : "—"}</b></td><td><span class="sl" style="background:${COR[c.a.nivel]}">${SELO[c.a.nivel]}</span></td></tr>`).join("")}</table>
+        <table class="lista"><thead><tr><th class="n">#</th><th>Cliente</th><th>Títulos</th><th class="sc">Score</th><th class="cl">Classificação</th></tr></thead><tbody>${clientes.map((c, i) => {
+          const tits = [...new Set(c.xs.map((y) => y.detalhe && y.detalhe.titulo).filter(Boolean).map(String))];
+          return `<tr><td class="n">${i + 1}</td><td><span class="pt" style="background:${COR[c.a.nivel]}"></span>${esc(c.x.cliente_nome || "Cliente")}</td><td class="tt">${tits.length ? tits.map(esc).join("<br>") : "—"}</td><td class="sc"><b>${c.a.score != null ? esc(c.a.score) : "—"}</b><div class="scb"><i style="width:${Math.min(100, (Number(c.a.score) || 0) / 10)}%;background:${COR[c.a.nivel]}"></i></div></td><td class="cl"><span class="sl" style="background:${COR[c.a.nivel]}">${SELO[c.a.nivel]}</span></td></tr>`;
+        }).join("")}</tbody></table>
       </section>`;
       const css = `*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;color:#0f172a;background:#e2e8f0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
         .folha{width:210mm;margin:12px auto;background:#fff;padding:12mm}
@@ -350,9 +353,13 @@
         .regra b{display:block;font-size:13px;margin-bottom:4px}.regra ul{margin:0;padding-left:16px}.regra li{font-size:11.5px;color:#475569;line-height:1.45}
         .vai-t{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:#334155}.vai-t em{font-style:normal;font-weight:800;color:#105436}
         .vai-b{display:flex;height:10px;border-radius:9px;overflow:hidden;background:#e2e8f0;margin-top:5px}.vai-b i{display:block;height:100%}
-        .lista{width:100%;border-collapse:collapse;font-size:12px}.lista td{padding:6px 6px;border-bottom:1px solid #eef2f7;vertical-align:middle}
+        .lista{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}.lista td{padding:7px 8px;border-bottom:1px solid #eef2f7;vertical-align:middle}
+        .lista th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;background:#f1f5f9;padding:7px 8px;border-bottom:1px solid #e2e8f0}
+        .lista tbody tr:nth-child(even) td{background:#fafbfc}.lista .n{width:28px;color:#94a3b8;text-align:right}
+        .lista .tt{width:90px;font-variant-numeric:tabular-nums;color:#334155}.lista .cl{width:150px;text-align:center}
+        .lista td.sc b{display:inline-block;width:34px;text-align:right;margin-right:8px;font-variant-numeric:tabular-nums}
         .pt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
-        .sc{width:150px}.scb{display:inline-block;width:90px;height:7px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle;margin-right:6px}.scb i{display:block;height:100%}
+        .sc{width:160px}.scb{display:inline-block;width:90px;height:7px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle;margin-right:6px}.scb i{display:block;height:100%}
         .sl{color:#fff;border-radius:999px;padding:2px 9px;font-size:9.5px;font-weight:800;white-space:nowrap}
         .cli{border:2px solid;border-radius:14px;overflow:hidden;margin:0 0 12px;page-break-inside:avoid;break-inside:avoid}
         .cli header{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:10px 14px}
