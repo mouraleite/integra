@@ -787,7 +787,21 @@ async function contratos(s) {
       totalAVencer: Math.round(aVencer.reduce((t, x) => t + x.valor, 0) * 100) / 100
     }));
   }
+  // 13/12/2026: o botão Mapa só aparece quando o empreendimento tem mapa no armazenamento.
+  const comMapa = await empsComMapa().catch(() => null);
+  lista.forEach((c) => { c.temMapa = comMapa ? comMapa.has(String(c.empId || "")) : true; });
   return { nome: s.nome, contratos: lista.filter((c) => c.erro || c.vencidas.length || c.qtdAVencer || c.situacao === "quitado") };
+}
+// Empreendimentos com mapa: pasta mapas/<id>/ (com arquivos) ou o mapas/<id>.pdf antigo. Guardado por 10 min.
+let mapasCache = null;
+async function empsComMapa() {
+  if (mapasCache && Date.now() - mapasCache.em < 10 * 60e3) return mapasCache.ids;
+  const r = await supabaseAdmin().storage.from("arquivos").list("mapas", { limit: 1000 });
+  if (r.error) throw r.error;
+  const ids = new Set();
+  ((r && r.data) || []).forEach((o) => { const m = String((o && o.name) || "").match(/^(\d+)(\.pdf)?$/i); if (m) ids.add(m[1]); });
+  mapasCache = { em: Date.now(), ids };
+  return ids;
 }
 
 function urlDe(j) {
