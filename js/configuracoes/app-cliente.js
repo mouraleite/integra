@@ -5,13 +5,29 @@
   "use strict";
   const ABAS = {
     "app-cli-assistente": "Assistente", "app-cli-voz": "Voz", "app-cli-tempos": "Tempos e notificações",
-    "app-cli-seguranca": "Segurança e acesso", "app-cli-limites": "Limites", "app-cli-boletos": "Boletos e antecipação", "app-cli-simulador": "Simulador do App"
+    "app-cli-seguranca": "Segurança e acesso", "app-cli-limites": "Limites", "app-cli-boletos": "Boletos e antecipação", "app-cli-simulador": "Simular"
   };
   // 11/12/2026: um item só no menu; as telas viram abas. Os ids antigos (switchTab("app-cli-voz") etc.) continuam valendo.
   const ORDEM_ABAS = ["app-cli-assistente", "app-cli-voz", "app-cli-tempos", "app-cli-seguranca", "app-cli-limites", "app-cli-boletos", "app-cli-base-conhecimento", "app-cli-simulador"];
   const NOME_ABA = (id) => ABAS[id] || (id === "app-cli-base-conhecimento" ? "Base de conhecimento" : id);
+  // 12/12/2026: abas em 3 grupos, com ícone e uma linha do que tem dentro; bolinha laranja = alteração não salva.
+  const GRUPOS = [
+    ["Conversa com o cliente", [["app-cli-assistente", "🤖", "Nome, apresentação, avatar"], ["app-cli-voz", "🔊", "Voz, velocidade, áudio"], ["app-cli-base-conhecimento", "📘", "Roteiro, assuntos, avaliações"], ["app-cli-simulador", "💬", "Testar a conversa"]]],
+    ["Regras do app", [["app-cli-boletos", "🧾", "Vencidas, gravidade, quitação"], ["app-cli-limites", "🔢", "Boletos, pedidos, mensagens"], ["app-cli-tempos", "⏱️", "Encerrar conversa, avisos"]]],
+    ["Acesso", [["app-cli-seguranca", "🔐", "Sessão, digital, código"]]]
+  ];
+  const EXTRAS_ABA = { "app-cli-assistente": ["assistente.avatar"], "app-cli-voz": ["voz.padrao", "voz.velocidade"] };
+  function sujo(id) {
+    if (!dados || !rascunho) return false;
+    const ks = (CAMPOS[id] || []).filter((c) => c.g).map((c) => c.g + "." + c.k).concat(EXTRAS_ABA[id] || []);
+    return ks.some((k) => { const [g, n] = k.split("."); return JSON.stringify(rascunho[g][n]) !== JSON.stringify(dados.config[g][n]); });
+  }
   function barraAbas(atual) {
-    return `<nav class="acfg-abas-barra" role="tablist">${ORDEM_ABAS.map((id) => `<button type="button" role="tab" class="${id === atual ? "on" : ""}" aria-selected="${id === atual}" data-acfg-ir="${id}">${esc(NOME_ABA(id))}</button>`).join("")}</nav>`;
+    return `<nav class="acfg-abas-barra" role="tablist">${GRUPOS.map(([nome, L]) => `<div class="acfg-grp"><span class="acfg-grp-n">${esc(nome)}</span><div class="acfg-grp-l">${L.map(([id, ic, d]) => `<button type="button" role="tab" class="${id === atual ? "on" : ""}" aria-selected="${id === atual}" data-acfg-ir="${id}"><span class="acfg-ab-ic">${ic}</span><span class="acfg-ab-t"><b>${esc(NOME_ABA(id))}</b><small>${esc(d)}</small></span><i class="acfg-ab-sujo"${sujo(id) ? "" : " hidden"} title="Alteração não salva"></i></button>`).join("")}</div></div>`).join("")}</nav>`;
+  }
+  function pontos(el) {
+    el.querySelectorAll("[data-acfg-ir]").forEach((b) => { const i = b.querySelector(".acfg-ab-sujo"); if (i) i.hidden = !sujo(b.getAttribute("data-acfg-ir")); });
+    const sal = el.querySelector("#acfg-salvar"); if (sal) sal.classList.toggle("acfg-sal-on", ORDEM_ABAS.some(sujo));
   }
   function ligarAbas(el) {
     el.querySelectorAll("[data-acfg-ir]").forEach((b) => { b.onclick = () => window.switchTab && window.switchTab(b.getAttribute("data-acfg-ir"), "Configurações gerais do app · " + NOME_ABA(b.getAttribute("data-acfg-ir"))); });
@@ -25,8 +41,7 @@
       { g: "assistente", k: "nome", rot: "Nome do assistente", tipo: "texto", max: 40, ajuda: "Aparece no topo da conversa e no balão. Ex.: Ana." },
       { g: "assistente", k: "apresentacao", rot: "Como se apresenta", tipo: "texto", max: 160, ajuda: "Frase que a IA usa para se apresentar, por escrito e na voz. Ex.: Eu sou a Ana, daqui da Moura Leite. Use {apresentacao} na boas-vindas para repetir esta frase." },
       { g: "assistente", k: "boasVindas", rot: "Mensagem de boas-vindas", tipo: "area", max: 400, ajuda: "{nome} vira o primeiro nome do cliente; {apresentacao} vira a frase de apresentação." },
-      { g: "assistente", k: "sugestoes", rot: "Mostrar respostas sugeridas (botões abaixo da resposta)", tipo: "bool" },
-      { g: "assistente", k: "mensagensDia", rot: "Mensagens por cliente por dia", tipo: "num", un: "mensagens", ajuda: "Passando do limite, o cliente é encaminhado para um atendente." }
+      { g: "assistente", k: "sugestoes", rot: "Mostrar respostas sugeridas (botões abaixo da resposta)", tipo: "bool" }
     ],
     "app-cli-voz": [
       { g: "voz", k: "respostaEmAudio", rot: "Responder em áudio quando o cliente falar (e mostrar o botão Ouvir)", tipo: "bool" },
@@ -68,7 +83,8 @@
     ],
     "app-cli-limites": [
       { g: "limites", k: "boletosDia", rot: "Boletos novos por cliente por dia", tipo: "num", un: "boletos" },
-      { g: "limites", k: "pedidosDia", rot: "Pedidos por cliente por dia", tipo: "num", un: "pedidos" }
+      { g: "limites", k: "pedidosDia", rot: "Pedidos por cliente por dia", tipo: "num", un: "pedidos" },
+      { g: "assistente", k: "mensagensDia", rot: "Mensagens ao assistente por cliente por dia", tipo: "num", un: "mensagens", ajuda: "Passando do limite, o cliente é encaminhado para um atendente." }
     ]
   };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -141,8 +157,57 @@
       <input type="range" id="acfg-vel" min="-30" max="30" step="5" value="${rascunho.voz.velocidade}"></div>`;
   }
 
+  // 12/12/2026: simular a conversa direto daqui (Voz, Assistente e Simulador), sem ir até Buscar Cliente.
+  function htmlSimConversa() {
+    return `<div class="acfg-linha acfg-simc"><label>💬 Simular uma conversa</label>
+      <p>Escolha um cliente da base e converse com o assistente como ele, escrevendo ou falando no microfone. Nada é enviado ao cliente.
+        O simulador usa as configurações <b>salvas</b>: salve antes de testar uma voz, nome ou apresentação nova.</p>
+      <div class="acfg-simc-busca"><input type="search" id="acfg-simc-q" placeholder="Nome, CPF/CNPJ ou código do cliente" autocomplete="off">
+        <div class="acfg-simc-lista" id="acfg-simc-lista" hidden></div></div>
+      <small id="acfg-simc-st">Digite pelo menos 3 letras.</small></div>`;
+  }
+  function ligarSimConversa(el) {
+    const q = el.querySelector("#acfg-simc-q"), L = el.querySelector("#acfg-simc-lista"), st = el.querySelector("#acfg-simc-st");
+    if (!q) return;
+    const so = (x) => String(x || "").replace(/\D/g, "");
+    const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    let tm = null, seq = 0;
+    const abrir = (id, nome) => {
+      L.hidden = true;
+      if (typeof window.abrirSimuladorApp !== "function") { st.textContent = "O simulador não carregou. Recarregue a página."; return; }
+      window.abrirSimuladorApp(id, nome);
+    };
+    const buscar = async () => {
+      const t = q.value.trim(), d = so(t), n = ++seq;
+      if (t.length < 3 && d.length < 3) { L.hidden = true; st.textContent = "Digite pelo menos 3 letras."; return; }
+      const G = window.GlobalCustomerCache;
+      if ((!G || !Array.isArray(G.data) || !G.data.length) && typeof window.startCustomerBackgroundSync === "function") {
+        st.textContent = "Carregando clientes…";
+        try { await window.startCustomerBackgroundSync(false, true); } catch (e) {}
+      }
+      if (n !== seq) return;
+      const base = (window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data)) ? window.GlobalCustomerCache.data : [];
+      const termos = norm(t).split(/\s+/).filter(Boolean);
+      const R = base.filter((c) => {
+        if (!c) return false;
+        if (d && d === String(c.id)) return true;
+        const doc = so(c.cpf) || so(c.cnpj) || so(c.cpfCnpj);
+        if (d.length >= 6 && doc && doc.indexOf(d) >= 0) return true;
+        if (/^\d+$/.test(t)) return false;
+        const nm = norm(c.name);
+        return termos.every((x) => nm.indexOf(x) >= 0);
+      }).slice(0, 10);
+      st.textContent = base.length ? (R.length ? "Toque no cliente para abrir o simulador." : "Nenhum cliente encontrado.") : "A base de clientes ainda não carregou.";
+      L.innerHTML = R.map((c) => `<button type="button" data-simc="${esc(c.id)}" data-nome="${esc(c.name || "")}"><b>${esc(c.name || "Cliente " + c.id)}</b><small>código ${esc(c.id)}</small></button>`).join("");
+      L.hidden = !R.length;
+      L.querySelectorAll("[data-simc]").forEach((b) => { b.onclick = () => abrir(b.getAttribute("data-simc"), b.getAttribute("data-nome")); });
+    };
+    q.oninput = () => { clearTimeout(tm); tm = setTimeout(buscar, 250); };
+    q.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const b = L.querySelector("[data-simc]"); if (b && !L.hidden) b.click(); else buscar(); } if (e.key === "Escape") L.hidden = true; };
+  }
+
   function htmlSimulador() {
-    return `<div class="acfg-linha"><p>O Simulador abre a tela do app de um cliente da base, sem entrar na conta dele, para testar o assistente.
+    return htmlSimConversa() + `<div class="acfg-linha" style="border-top:1px solid #e2e8f0;padding-top:16px"><p>O Simulador abre a tela do app de um cliente da base, sem entrar na conta dele, para testar o assistente.
       Ao lado aparecem os bastidores: o que a IA consultou, as respostas sugeridas e o que iria para a central.
       Nada é enviado ao cliente: boleto, pedidos e atendimento ficam só na simulação.</p>
       <p>Escolha o cliente em <b>Relacionamento › Buscar Cliente</b> e toque em <b>📱 App</b> nos dados do cliente.</p>
@@ -185,7 +250,7 @@
     el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg">
       <div class="acfg-topo"><div><h3>${esc(ABAS[aba])}</h3><small>Área do cliente (app). ${alt && alt.por ? "Última alteração: " + esc(alt.por) + " em " + esc(dataHora(alt.em)) + "." : "Usando os valores padrão."}</small></div>
         <div class="acfg-acoes"><button type="button" class="btn btn-outline" id="acfg-desfazer">Desfazer</button><button type="button" class="btn btn-primary" id="acfg-salvar">Salvar</button></div></div>
-      <div class="acfg-corpo">${aba === "app-cli-voz" ? extra + campos : campos + extra}</div>
+      <div class="acfg-corpo">${aba === "app-cli-voz" ? extra + campos : campos + extra}${aba === "app-cli-voz" || aba === "app-cli-assistente" ? htmlSimConversa() : ""}</div>
       <div class="acfg-msg-salvo" id="acfg-st"></div></div>`;
     ligarAbas(el);
     ligar(el, aba);
@@ -194,6 +259,10 @@
   function ligar(el, aba) {
     const ir = el.querySelector("#acfg-ir-buscar"); if (ir) ir.onclick = () => window.switchTab && window.switchTab("relacionamento_gestao", "Buscar Cliente");
     if (aba === "app-cli-simulador") ligarFuncionarios(el);
+    ligarSimConversa(el);
+    const atu = () => setTimeout(() => pontos(el), 0);
+    el.addEventListener("input", atu); el.addEventListener("change", atu); el.addEventListener("click", atu);
+    pontos(el);
     el.querySelectorAll("[data-c]").forEach((i) => {
       const [g, k] = i.getAttribute("data-c").split(".");
       i.oninput = i.onchange = () => {

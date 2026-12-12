@@ -15190,3 +15190,29 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .hg-t-dia, .hg-lado .hg-t-dia { grid-template-columns: 58px 28px minmax(0, 1fr) 64px; }
 .hg-t-dia .hg-t-ic { text-align: center; }
 .hg-t-pr.sem { color: #94a3b8; font-weight: 500; }
+
+/* 12/12/2026: Configurações do app › Simular uma conversa (busca do cliente). */
+.acfg-simc { border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 8px; }
+.acfg-simc p { margin: 2px 0 8px; color: #475569; font-size: .88rem; }
+.acfg-simc-busca { position: relative; max-width: 520px; }
+.acfg-simc-busca input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; font: inherit; }
+.acfg-simc-busca input:focus { outline: none; border-color: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
+.acfg-simc-lista { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,.14); max-height: 320px; overflow-y: auto; }
+.acfg-simc-lista button { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: none; padding: 9px 12px; text-align: left; cursor: pointer; font: inherit; border-top: 1px solid #f1f5f9; }
+.acfg-simc-lista button:first-child { border-top: 0; }
+.acfg-simc-lista button:hover { background: #f0fdf4; }
+.acfg-simc-lista small { color: #64748b; white-space: nowrap; }
+
+/* 12/12/2026: Configurações gerais do app, abas em 3 grupos com ícone, descrição e bolinha de "não salvo". */
+.acfg-abas-barra { display: flex; flex-wrap: wrap; gap: 10px 18px; border-bottom: 0; margin: 0 0 16px; padding: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; }
+.acfg-grp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.acfg-grp-n { font-size: .68rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; padding-left: 4px; }
+.acfg-grp-l { display: flex; flex-wrap: wrap; gap: 6px; }
+.acfg-abas-barra button { position: relative; display: flex; align-items: center; gap: 8px; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 7px 12px 7px 9px; margin: 0; text-align: left; color: #334155; }
+.acfg-abas-barra button:hover { background: #f8fafc; border-color: #cbd5e1; }
+.acfg-abas-barra button.on { background: #ecfdf3; border-color: #16a34a; color: #14532d; box-shadow: 0 0 0 1px #16a34a inset; }
+.acfg-ab-ic { font-size: 1.15rem; line-height: 1; }
+.acfg-ab-t { display: flex; flex-direction: column; line-height: 1.2; }
+.acfg-ab-t b { font-size: .86rem; } .acfg-ab-t small { font-size: .7rem; font-weight: 500; color: #64748b; }
+.acfg-ab-sujo { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: #f97316; }
+#acfg-salvar.acfg-sal-on { box-shadow: 0 0 0 3px rgba(249,115,22,.35); }

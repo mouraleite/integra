@@ -46,9 +46,10 @@
 
   const CSS = `
   #bc-root { max-width: 1180px; }
-  #bc-root .bc-abas { display: flex; gap: 6px; border-bottom: 1px solid #e2e8f0; margin-bottom: 14px; flex-wrap: wrap; }
-  #bc-root .bc-aba { background: none; border: 0; padding: 9px 14px; font-weight: 600; color: #64748b; border-bottom: 3px solid transparent; cursor: pointer; }
-  #bc-root .bc-aba.on { color: #14532d; border-bottom-color: #16a34a; }
+  #bc-root .bc-abas { display: inline-flex; gap: 4px; background: #f1f5f9; border-radius: 12px; padding: 4px; margin-bottom: 14px; flex-wrap: wrap; }
+  #bc-root .bc-aba { background: none; border: 0; padding: 8px 14px; font-weight: 600; color: #64748b; border-radius: 9px; cursor: pointer; font: inherit; font-size: .88rem; font-weight: 600; }
+  #bc-root .bc-aba:hover { color: #0f172a; }
+  #bc-root .bc-aba.on { color: #14532d; background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
   #bc-root .bc-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
   #bc-root .bc-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
   #bc-root .bc-kpi b { display: block; font-size: 1.4rem; color: #0f172a; }
