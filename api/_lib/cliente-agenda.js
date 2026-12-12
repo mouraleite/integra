@@ -70,6 +70,7 @@ async function acao(nome, s, corpo, ip) {
     return { ok: true };
   }
   if (nome === "agendar") {
+    if (String((corpo && corpo.tipo) || "") === "lembrete") throw erro("Só dá para agendar o boleto ou o extrato.");
     const n = A.normalizar(corpo, hoje);
     if (n.titulo) await C().tituloDoCliente(s, n.titulo); // só contrato do próprio cliente
     const lista = await listar(s.cpf);
@@ -78,7 +79,7 @@ async function acao(nome, s, corpo, ip) {
     let r;
     if (igual) r = await db.from(TABELA).update(linha).eq("id", igual.id).eq("cpf", s.cpf).select("*").single();
     else {
-      if (lista.filter((a) => a.ativo).length >= A.MAX_ATIVOS) throw erro("Você já tem " + A.MAX_ATIVOS + " envios ativos. Pause ou exclua um em Minha conta › Envios e lembretes.");
+      if (lista.filter((a) => a.ativo).length >= A.MAX_ATIVOS) throw erro("Você já tem " + A.MAX_ATIVOS + " envios ativos. Pause ou exclua um em Minha conta › Envios automáticos.");
       r = await db.from(TABELA).insert(Object.assign({ cpf: s.cpf }, linha)).select("*").single();
     }
     if (r.error) throw r.error;
@@ -114,7 +115,7 @@ function htmlEmail(nome, titulo, linhas, botao) {
       <p style="margin:0 0 10px;font-weight:700">${esc(titulo)}</p>
       ${linhas.map((l) => `<p style="margin:0 0 10px">${l}</p>`).join("")}
       ${botao ? `<p style="margin:16px 0"><a href="${URL_APP}" style="background:#2b5d49;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:700;display:inline-block">${esc(botao)}</a></p>` : ""}
-      <p style="margin:14px 0 0;font-size:12px;color:#64748b">Você recebe este e-mail porque agendou este envio na Área do cliente. Para mudar ou parar, abra o app em Minha conta › Envios e lembretes.</p>
+      <p style="margin:14px 0 0;font-size:12px;color:#64748b">Você recebe este e-mail porque agendou este envio na Área do cliente. Para mudar ou parar, abra o app em Minha conta › Envios automáticos.</p>
     </div></div>`;
 }
 

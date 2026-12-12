@@ -517,7 +517,7 @@
       const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
       // 11/12/2026: cartão de dados em largura total (antes ficava na grade de 2 colunas, pela metade).
       return `<div class="card conta-dados" id="conta-dados">${est.cadastro ? htmlBlocosDados(est.cadastro) : `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`}</div>
-        <div class="lista-acoes">${linha('id="g-agenda"', "📬", "Envios e lembretes", "Boleto, extrato e lembretes automáticos")}</div>
+        <div class="lista-acoes">${linha('id="g-agenda"', "📬", "Envios automáticos", "Boleto e extrato no seu e-mail, todo mês")}</div>
         ${CONF.seguranca.digital && !est.sim ? `<div class="lista-acoes">${linha('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos")}</div>` : ""}
       ${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
       <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
@@ -1201,7 +1201,7 @@
   }
   /* 13/12/2026: Minha conta › Envios e lembretes. Lista o que está agendado (pausar, retomar, excluir) e cria um novo. */
   async function painelAgenda() {
-    painel("Envios e lembretes", `<div id="ag-corpo"><div class="giro"></div></div>`);
+    painel("Envios automáticos", `<div id="ag-corpo"><div class="giro"></div></div>`);
     let lista = est.agenda || [];
     try { const o = await api("agendamentos"); lista = est.agenda = o.agendamentos || []; est.pushAtivo = !!o.pushAtivo; }
     catch (e) { const c = document.getElementById("ag-corpo"); if (c) c.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
@@ -1209,13 +1209,13 @@
     const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c));
     const novo = { tipo: "", modo: "mes", dia: 5, data: "", titulo: L.length === 1 ? String(L[0].titulo) : "", assunto: "", email: true, push: false };
     const temPush = "Notification" in window && "PushManager" in window;
-    const OPS = [["boleto", "🧾", "Boleto", "O boleto da próxima parcela no seu e-mail"], ["extrato", "📄", "Extrato", "O extrato do contrato em PDF"], ["lembrete", "⏰", "Lembrete", "Um aviso sobre o que você quiser"]];
+    const OPS = [["boleto", "🧾", "Boleto", "O boleto da próxima parcela no seu e-mail"], ["extrato", "📄", "Extrato", "O extrato do contrato em PDF"]];
     let recem = "";
     // Uma vez: só de hoje até 12 meses (o calendário não volta para meses passados).
     const isoLocal = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const hojeIso = isoLocal(new Date()), limIso = isoLocal(new Date(Date.now() + 365 * 864e5));
-    const falta = () => !novo.tipo ? "Escolha o que receber" : (novo.tipo !== "lembrete" && L.length > 1 && !novo.titulo) ? "Escolha o contrato"
-      : (novo.tipo === "lembrete" && novo.assunto.trim().length < 3) ? "Diga sobre o que é o lembrete" : (novo.modo === "data" && !novo.data) ? "Escolha a data" : (novo.modo === "data" && (novo.data < hojeIso || novo.data > limIso)) ? "Escolha uma data de hoje até 12 meses"
+    const falta = () => !novo.tipo ? "Escolha o que receber" : (L.length > 1 && !novo.titulo) ? "Escolha o contrato"
+      : (novo.modo === "data" && !novo.data) ? "Escolha a data" : (novo.modo === "data" && (novo.data < hojeIso || novo.data > limIso)) ? "Escolha uma data de hoje até 12 meses"
       : (!novo.email && !novo.push) ? "Escolha como avisar" : "";
     const resumoBt = () => (novo.modo === "mes" ? "todo dia " + novo.dia : novo.data ? "em " + data(novo.data) : "") + " por " + [novo.email ? "e-mail" : "", novo.push ? "celular" : ""].filter(Boolean).join(" e ");
     const pinta = () => {
@@ -1227,8 +1227,7 @@
         <div class="grupo">Agendar um envio</div>
         <div class="ag-passo"><i>1</i>O que você quer receber</div>
         <div class="ag-ops">${OPS.map(([k, ic, t, d]) => `<button type="button" class="ag-op${novo.tipo === k ? " on" : ""}" data-agt="${k}"><span class="ag-op-ic">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`).join("")}</div>
-        ${novo.tipo && novo.tipo !== "lembrete" && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
-        ${novo.tipo === "lembrete" ? `<div class="campo"><label>Sobre o quê?</label><input id="ag-ass" maxlength="80" placeholder="Ex.: pagar a parcela, levar documentos" value="${esc(novo.assunto)}"></div>` : ""}
+        ${novo.tipo && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
         <div class="ag-passo"><i>2</i>Quando</div>
         <div class="ag-seg"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
         ${novo.modo === "mes" ? `<div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}">dia ${d}</button>`).join("")}</div>`
@@ -1261,7 +1260,7 @@
         bt.disabled = true; bt.textContent = "Agendando…";
         try {
           if (novo.push) await ativarPush();
-          const o = await api("agendar", { tipo: novo.tipo, titulo: novo.tipo === "lembrete" ? "" : novo.titulo, dia: novo.modo === "mes" ? novo.dia : 0, data: novo.modo === "data" ? novo.data : "", assunto: novo.assunto, email: novo.email, push: novo.push });
+          const o = await api("agendar", { tipo: novo.tipo, titulo: novo.titulo, dia: novo.modo === "mes" ? novo.dia : 0, data: novo.modo === "data" ? novo.data : "", assunto: novo.assunto, email: novo.email, push: novo.push });
           const antes = new Set(lista.map((a) => a.id));
           lista = est.agenda = o.agendamentos || [];
           const n = lista.find((a) => !antes.has(a.id)); recem = n ? n.id : "";
@@ -1496,7 +1495,7 @@
   const loteDe = (t) => { const c = ((est.dados && est.dados.contratos) || []).find((x) => String(x.titulo) === String(t)); return c ? ((c.empreendimento || "Contrato") + (c.unidades && c.unidades.length ? " · " + c.unidades.join(", ") : "")) : ""; };
   const podePush = () => "Notification" in window && "PushManager" in window && est.pushAtivo && !est.previa;
   function htmlAgendar(a, i, j) {
-    if (a.feito) return `<div class="ok">✓ Agendado: ${esc(a.desc || agTitulo(a))}. Muda ou para em Minha conta › Envios e lembretes.</div>`;
+    if (a.feito) return `<div class="ok">✓ Agendado: ${esc(a.desc || agTitulo(a))}. Muda ou para em Minha conta › Envios automáticos.</div>`;
     if (a.recusado) return "";
     const k = i + "|" + j;
     const quando = a.data ? `<p class="ag-q">Em <b>${data(a.data)}</b></p>`
@@ -1678,7 +1677,7 @@
           const a = acaoDe(bt.getAttribute("data-agnao")); if (!a) return;
           a.recusado = true;
           if (a.oferta && !est.previa) api("recorrencia-recusar", { tipo: a.tipoEnvio }).catch(() => {});
-          C.msgs.push({ papel: "assistant", texto: "Tudo bem! 😊 Se mudar de ideia, é só pedir aqui ou em Minha conta › Envios e lembretes.", acoes: [] });
+          C.msgs.push({ papel: "assistant", texto: "Tudo bem! 😊 Se mudar de ideia, é só pedir aqui ou em Minha conta › Envios automáticos.", acoes: [] });
           guardarChat(C); redesenhar();
         }; });
         lista.querySelectorAll("[data-agok]").forEach((bt) => { bt.onclick = async () => {
