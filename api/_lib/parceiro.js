@@ -14,6 +14,7 @@
 const { verificarTokenParceiro, cadastrosAtivos, acessoPermitidoNaFaseDeTeste } = require("../../lib/integra-auth");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const core = require("../../lib/parceiro-core");
+const REL = require("../../lib/parceiro-relatorios");
 
 const SIENGE_BASE = "https://api.sienge.com.br/mouraleite/public/api/v1";
 const CACHE_MS = 30 * 60 * 1000;
@@ -290,7 +291,7 @@ async function registrarAuditoria(por, detalhe) {
 
 /* 13/12/2026: o que cada parceria vê no portal (configuracoes "parceiros/visibilidade" = { <parceriaId>: [ids ocultos] }).
    Só o administrador muda. Para quem entra como parceiro, os blocos ocultos de verba, perfil e obra nem saem do servidor. */
-const TOPICOS_OCULTAVEIS = ["vendas", "perfil", "estoque", "receb", "anos", "carteira", "inad", "vmkt", "vcom", "obras"];
+const TOPICOS_OCULTAVEIS = ["vendas", "perfil", "estoque", "receb", "anos", "carteira", "inad", "vmkt", "vcom", "obras", "rel"];
 const CHAVE_VIS = "parceiros/visibilidade";
 async function lerVisibilidade() {
   const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", CHAVE_VIS).maybeSingle();
@@ -307,9 +308,146 @@ function aplicarOcultos(dados, ocultos, ehParceiro) {
   return out;
 }
 
+
+/* ===================== 13/12/2026: relatórios do parceiro =====================
+   Unidades (planilha/PDF, cliente e documento mascarados), a receber por mês (por visão da divisão) e mapa dos lotes (PDF).
+   Baixar, enviar por e-mail e agendar (todo mês no dia escolhido; rotina diária por cron). */
+const CHAVE_AGENDA = "parceiros/agendamentos";
+const hojeSP = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const listaEmails = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(/[,;\s]+/)).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean))];
+
+async function lerLotesRel(ids) {
+  const out = [];
+  for (const id of ids) {
+    for (let de = 0; de < 50000; de += 1000) {
+      const r = await supabaseAdmin().from("estoque_comercial")
+        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, contract_number, contract_id, date, contract_value, received_amount, customer_name, customer_doc")
+        .eq("enterprise_id", id).order("id").range(de, de + 999);
+      if (r.error) throw r.error;
+      out.push(...(r.data || []));
+      if (!r.data || r.data.length < 1000) break;
+    }
+  }
+  return out;
+}
+async function lerCcRows(parceria) {
+  const ids = core.centrosDaParceria(parceria).map((c) => c.id);
+  if (!ids.length) return [];
+  const r = await supabaseAdmin().from("centros_custo").select("id, perc_ml, perc_terrenista, tipo_cc").in("id", ids);
+  if (r.error) throw r.error;
+  return r.data || [];
+}
+async function resumoCache(p, hoje, filtro) {
+  const chave = p.id + "|" + filtro.join(",");
+  const c = cache.get(chave);
+  if (c && Date.now() - c.em < CACHE_MS) return c.dados;
+  const dados = await montarResumo(p, hoje, filtro);
+  if (cache.size > 200) cache.clear();
+  cache.set(chave, { em: Date.now(), dados });
+  return dados;
+}
+const filtroDe = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map((x) => String(x).trim()).filter((x) => /^\d{1,10}$/.test(x)).sort();
+
+async function previaMensal(p, hoje, filtro, visaoId) {
+  const dados = await resumoCache(p, hoje, filtro);
+  const vs = REL.visoes(p, await lerCcRows(p));
+  const v = vs.find((x) => x.id === visaoId) || vs[0];
+  return { visoes: vs, mensal: REL.mensal(dados.recebiveis, v), posicao: dados.posicaoEm, nome: core.nomeParceria(p) };
+}
+
+async function gerarRelatorio(p, o, hoje) {
+  const tipo = REL.TIPOS[o.tipo] ? o.tipo : "unidades";
+  const formato = REL.TIPOS[tipo].formatos.includes(o.formato) ? o.formato : REL.TIPOS[tipo].formatos[0];
+  const filtro = filtroDe(o.emps);
+  const nomeP = core.nomeParceria(p);
+  let buf, titulo = REL.TIPOS[tipo].nome, posicao = hoje;
+  if (tipo === "unidades") {
+    const centros = core.centrosDaParceria(p).map((c) => c.id);
+    const todos = await lerLotesRel(centros);
+    const emps = [...new Set(todos.map((l) => String(l.enterprise_id)))];
+    const sel = core.filtrarEmps(emps, filtro);
+    const lotes = sel ? todos.filter((l) => sel.indexOf(String(l.enterprise_id)) >= 0) : todos;
+    let contratos = [];
+    try { contratos = await lerContratosVenda(sel || emps); } catch (e) { console.warn("[parceiro] rel contratos: " + (e && e.message)); }
+    posicao = (lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "") || hoje).slice(0, 10);
+    const linhas = REL.linhasUnidades(lotes, contratos, hoje);
+    buf = formato === "pdf" ? REL.pdfUnidades(linhas, { parceria: nomeP, posicao }) : REL.xlsxUnidades(linhas, { parceria: nomeP, posicao });
+  } else if (tipo === "mensal") {
+    const pr = await previaMensal(p, hoje, filtro, o.visao);
+    posicao = pr.posicao || hoje;
+    titulo += " · " + pr.mensal.visao.nome;
+    buf = formato === "pdf" ? REL.pdfMensal(pr.mensal, { parceria: nomeP, posicao }) : REL.xlsxMensal(pr.mensal, { parceria: nomeP, posicao });
+  } else {
+    const dados = await resumoCache(p, hoje, filtro);
+    posicao = dados.posicaoEm || hoje;
+    buf = REL.pdfMapa(dados.estoque, { parceria: nomeP, posicao });
+  }
+  const nome = REL.nomeArq(titulo + "-" + (p.partner_name || p.company_name || p.id) + "-" + hoje) + "." + formato;
+  return { nome, mime: REL.MIME[formato], buf, titulo, formato, parceria: nomeP };
+}
+
+function htmlEmailRel(r, extra) {
+  const e = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  return `<div style="font-family:Arial,sans-serif;max-width:560px;color:#0f172a">
+    <div style="background:#2b5d49;color:#fff;padding:16px 20px;border-radius:12px 12px 0 0"><div style="font-size:11px;letter-spacing:.08em;opacity:.85">MOURA LEITE · PORTAL DO PARCEIRO</div><div style="font-size:18px;font-weight:bold;margin-top:4px">${e(r.titulo)}</div></div>
+    <div style="border:1px solid #e2e8f0;border-top:0;padding:16px 20px;border-radius:0 0 12px 12px">
+      <p style="margin:0 0 10px">Segue em anexo o relatório <b>${e(r.titulo)}</b> de <b>${e(r.parceria)}</b>.</p>
+      ${extra ? `<p style="margin:0 0 10px;color:#475569">${e(extra)}</p>` : ""}
+      <p style="margin:0;color:#64748b;font-size:12px">Valores brutos, pela posição do Integra. Nomes e documentos de clientes saem mascarados. Para dúvidas, responda este e-mail.</p>
+    </div></div>`;
+}
+async function enviarRelatorio(r, para, rotulo, extra) {
+  const { sendMail, graphMailConfigured } = require("../../lib/graph-mail");
+  if (typeof graphMailConfigured === "function" && !graphMailConfigured()) throw Object.assign(new Error("O envio de e-mail não está configurado."), { status: 503 });
+  await sendMail({
+    to: para.join(","), subject: `[Integra Parceiros #${rotulo}] ${r.titulo} · ${r.parceria}`,
+    html: htmlEmailRel(r, extra), attachments: [{ name: r.nome, contentType: r.mime, contentBytes: r.buf.toString("base64") }]
+  });
+}
+async function lerAgendas() {
+  const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", CHAVE_AGENDA).maybeSingle();
+  if (r.error) throw r.error;
+  const v = r.data && r.data.valor;
+  return Array.isArray(v && v.lista) ? v.lista : [];
+}
+async function gravarAgendas(lista) {
+  const w = await supabaseAdmin().from("configuracoes").upsert({ chave: CHAVE_AGENDA, valor: { lista } }, { onConflict: "chave" });
+  if (w.error) throw w.error;
+}
+const agendaPublica = (a) => ({ id: a.id, tipo: a.tipo, formato: a.formato, visao: a.visao || "", visaoNome: a.visaoNome || "", emps: a.emps || [], dia: a.dia, para: a.para, por: a.por, ultimo: a.ultimo || "", erro: a.erro || "" });
+
+/* Rotina diária (cron 7h30): manda os agendados do dia (dia de 1 a 28, uma vez por mês). */
+async function rotinaRelatorios(req, res) {
+  const segredo = process.env.CRON_SECRET || process.env.WARMUP_SECRET || "";
+  if (!segredo || String((req.headers && req.headers.authorization) || "") !== "Bearer " + segredo) return responder(res, 401, { error: "Não autorizado." });
+  const hoje = hojeSP(), dia = Number(hoje.slice(8, 10)), mes = hoje.slice(0, 7);
+  const lista = await lerAgendas();
+  const inicio = Date.now();
+  let enviados = 0, falhas = 0, mudou = false;
+  for (const a of lista) {
+    if (Number(a.dia) !== dia || String(a.ultimo || "").slice(0, 7) === mes) continue;
+    if (Date.now() - inicio > 45000) break;
+    try {
+      const [p] = await lerParcerias([a.parceria]);
+      if (!p) { a.erro = "Parceria não encontrada."; mudou = true; continue; }
+      const r = await gerarRelatorio(p, a, hoje);
+      await enviarRelatorio(r, a.para, a.id, "Envio automático agendado para todo dia " + a.dia + ".");
+      a.ultimo = hoje; a.erro = ""; enviados++; mudou = true;
+    } catch (e) {
+      falhas++; a.erro = String((e && e.message) || e).slice(0, 200); mudou = true;
+      console.warn("[parceiro] rotina relatório " + a.id + ": " + a.erro);
+    }
+  }
+  if (mudou) await gravarAgendas(lista);
+  return responder(res, 200, { ok: true, enviados, falhas });
+}
+
 module.exports = async function handler(req, res) {
   const metodo = String(req.method || "GET").toUpperCase();
   if (metodo === "OPTIONS") return responder(res, 204, {});
+  if (parametros(req).get("acao") === "rel-rotina") {
+    try { return await rotinaRelatorios(req, res); } catch (e) { console.error("[parceiro] rotina: " + (e && e.message)); return responder(res, 500, { error: "Falha na rotina." }); }
+  }
   const login = await verificarTokenParceiro(req);
   if (!login.ok) {
     console.warn("[parceiro] " + JSON.stringify({ motivo: login.motivo, email: login.email || "" }));
@@ -388,6 +526,68 @@ module.exports = async function handler(req, res) {
       cache.set(chave, { em: Date.now(), dados });
       return responder(res, 200, aplicarOcultos(dados, ocultos, ehParceiro));
     }
+    // 13/12/2026: relatórios (rel = arquivo; rel-previa = mês a mês na tela; rel-enviar; agendas).
+    if (/^rel(-|$)/.test(acao)) {
+      const corpo = metodo === "POST" ? await lerCorpo(req) : {};
+      const id = String(corpo.parceria || q.get("parceria") || "");
+      const liberada = (x) => x && (pode.parcerias === "todas" || pode.parcerias.indexOf(x) >= 0);
+      const ehParceiro = pode.tipo === "parceiro";
+      const hoje = hojeSP();
+      if (acao === "rel-agenda-excluir") {
+        if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
+        const lista = await lerAgendas();
+        const i = lista.findIndex((a) => a.id === String(corpo.id || ""));
+        if (i < 0) return responder(res, 404, { error: "Agendamento não encontrado." });
+        const a = lista[i];
+        if (!liberada(a.parceria) || (!pode.admin && a.por !== login.email)) return responder(res, 403, { error: "Só quem agendou (ou o administrador) pode excluir." });
+        lista.splice(i, 1); await gravarAgendas(lista);
+        return responder(res, 200, { ok: true });
+      }
+      if (!liberada(id)) return responder(res, 403, { error: "Parceria não liberada para você." });
+      if (ehParceiro) {
+        let oc = [];
+        try { oc = (await lerVisibilidade())[id] || []; } catch (e) {}
+        if (oc.indexOf("rel") >= 0) return responder(res, 403, { error: "Relatórios não liberados para esta parceria." });
+      }
+      const [p] = await lerParcerias([id]);
+      if (!p) return responder(res, 404, { error: "Parceria não encontrada." });
+      if (acao === "rel-agendas") {
+        const lista = (await lerAgendas()).filter((a) => a.parceria === id && (pode.admin || !ehParceiro || a.por === login.email));
+        return responder(res, 200, { agendas: lista.map(agendaPublica) });
+      }
+      if (acao === "rel-previa") {
+        const pr = await previaMensal(p, hoje, filtroDe(q.get("emps")), String(q.get("visao") || ""));
+        return responder(res, 200, pr);
+      }
+      const pedido = { tipo: String(corpo.tipo || q.get("tipo") || ""), formato: String(corpo.formato || q.get("formato") || ""), visao: String(corpo.visao || q.get("visao") || ""), emps: filtroDe(corpo.emps || q.get("emps")) };
+      if (!REL.TIPOS[pedido.tipo]) return responder(res, 400, { error: "Relatório inválido." });
+      if (acao === "rel") {
+        const r = await gerarRelatorio(p, pedido, hoje);
+        return responder(res, 200, { nome: r.nome, mime: r.mime, titulo: r.titulo, b64: r.buf.toString("base64") });
+      }
+      const para = listaEmails(corpo.para);
+      if (!para.length || para.length > 5 || !para.every(emailOk)) return responder(res, 400, { error: "Informe de 1 a 5 e-mails válidos." });
+      if (acao === "rel-enviar") {
+        if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
+        const r = await gerarRelatorio(p, pedido, hoje);
+        await enviarRelatorio(r, para, "R" + Date.now().toString(36).toUpperCase(), "Enviado por " + login.email + ".");
+        return responder(res, 200, { ok: true, para });
+      }
+      if (acao === "rel-agendar") {
+        if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
+        const dia = Math.round(Number(corpo.dia));
+        if (!(dia >= 1 && dia <= 28)) return responder(res, 400, { error: "Escolha um dia de 1 a 28." });
+        const lista = await lerAgendas();
+        if (lista.filter((a) => a.parceria === id).length >= 20) return responder(res, 400, { error: "Limite de 20 agendamentos por parceria." });
+        let visaoNome = "";
+        if (pedido.tipo === "mensal") { const vs = REL.visoes(p, await lerCcRows(p)); const v = vs.find((x) => x.id === pedido.visao) || vs[0]; pedido.visao = v.id; visaoNome = v.nome; }
+        const formato = REL.TIPOS[pedido.tipo].formatos.includes(pedido.formato) ? pedido.formato : REL.TIPOS[pedido.tipo].formatos[0];
+        const nova = { id: "AG" + Date.now().toString(36).toUpperCase(), parceria: id, tipo: pedido.tipo, formato, visao: pedido.visao, visaoNome, emps: pedido.emps, dia, para, por: login.email, criadoEm: new Date().toISOString(), ultimo: "" };
+        lista.push(nova); await gravarAgendas(lista);
+        return responder(res, 200, { ok: true, agenda: agendaPublica(nova) });
+      }
+      return responder(res, 400, { error: "Pedido inválido." });
+    }
     if (acao === "visibilidade") {
       if (!(pode.tipo === "interno" && pode.admin)) return responder(res, 403, { error: "Só o administrador do Integra muda o que o parceiro vê." });
       if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
@@ -428,6 +628,8 @@ module.exports = async function handler(req, res) {
     return responder(res, 400, { error: "Pedido inválido." });
   } catch (e) {
     console.error("[parceiro] " + acao + ": " + (e && e.message));
+    if (e && e.status >= 400 && e.status < 600 && /^rel/.test(acao)) return responder(res, e.status, { error: e.message });
+    if (/^rel/.test(acao)) return responder(res, 502, { error: "Não foi possível gerar o relatório agora. Tente de novo em instantes." });
     return responder(res, 502, { error: "Não foi possível montar o resumo agora. Tente de novo em instantes." });
   }
 };

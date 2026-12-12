@@ -118,6 +118,10 @@
       "schedule": "40 12,16 * * 1-5"
     },
     {
+      "path": "/api/parceiro?acao=rel-rotina",
+      "schedule": "30 10 * * *"
+    },
+    {
       "path": "/api/diagnostico-semanal",
       "schedule": "20 10 * * 1"
     }
