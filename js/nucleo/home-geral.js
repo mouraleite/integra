@@ -326,7 +326,7 @@
         </div>
         <div class="hg-grade">
           <div class="hg-principal">
-            <div class="hg-sec"><h3>Lotes</h3><div class="hg-kpis" id="hg-kpis"><p class="hg-mu">Carregando vendas…</p></div>
+            <div class="hg-sec"><h3>Vendas e distratos</h3><div class="hg-kpis" id="hg-kpis"><p class="hg-mu">Carregando vendas…</p></div>
               <div class="hg-graf" id="hg-graf" hidden><div class="hg-graf-topo"><b>Vendas, distratos e saldo</b><div class="hg-graf-modo"><button type="button" data-hg-modo="ano" class="on">Últimos 12 meses</button><button type="button" data-hg-modo="mes">Mês atual</button></div></div><div class="hg-graf-tot" id="hg-graf-tot"></div><div class="hg-graf-area"><canvas id="hg-graf-c"></canvas></div><div class="hg-graf-leg"><span><i class="v"></i>Vendidos</span><span><i class="d"></i>Distratos</span><span><i class="s"></i><em id="hg-graf-leg-s">Saldo do mês</em></span></div></div></div>
           </div>
           <aside class="hg-lado">
