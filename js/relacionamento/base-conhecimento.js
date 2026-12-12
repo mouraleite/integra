@@ -75,6 +75,11 @@
   #bc-root .bc-tag.dica { background: #dcfce7; color: #166534; }
   #bc-root .bc-form { display: grid; gap: 6px; margin-top: 8px; }
   #bc-root .bc-form textarea, #bc-root .bc-form select { font: inherit; font-size: .86rem; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 8px; }
+  #bc-root .bc-dir-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin: 0 0 10px; }
+  #bc-root .bc-dir-topo .bc-bt { white-space: nowrap; }
+  #bc-root .bc-form input[type=text] { font: inherit; font-size: .9rem; font-weight: 600; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; }
+  #bc-root .bc-tag.dir { background: #e0f2fe; color: #075985; font-size: .7rem; vertical-align: middle; }
+  #bc-root .bc-texto.off { opacity: .55; }
   #bc-root .bc-aviso { font-size: .8rem; color: #64748b; margin: 0 0 10px; }
   #bc-root .bc-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
   #bc-root .bc-filtro { border: 1px solid #cbd5e1; background: #fff; border-radius: 99px; padding: 5px 12px; font-size: .8rem; cursor: pointer; }
@@ -177,6 +182,7 @@
         const snap = await DadosNucleo.lerSetting(CHAVE_ORI);
         this.ori = Object.assign({ itens: [] }, (snap && snap.exists && snap.exists() && snap.data()) || {});
         if (!Array.isArray(this.ori.itens)) this.ori.itens = [];
+        if (!Array.isArray(this.ori.diretrizes)) this.ori.diretrizes = [];
       } catch (e) { console.warn("[Base de conhecimento]", e); }
     },
     async carregarAss() {
@@ -324,14 +330,26 @@
           <textarea rows="3" maxlength="600" data-bcftxt placeholder="Ex.: Quando o cliente perguntar X, explique Y.">${esc(item ? item.texto : (this.rascunho && this.rascunho.secao === secao ? this.rascunho.texto : ""))}</textarea>
           <div class="bc-bts"><button class="bc-bt pri" data-bcsalvar="${esc(secao)}"${item ? ` data-bcid="${esc(item.id)}"` : ""}>Salvar</button><button class="bc-bt" data-bccancelar>Cancelar</button></div>
         </div>`;
-      const secoes = this.roteiro.concat([{ id: "geral", titulo: "Geral (vale para qualquer assunto)", texto: "" }]);
-      return `<p class="bc-aviso">Este é o roteiro que o assistente segue para falar com o cliente. Deixe dicas, orientações e correções em cada assunto: o assistente passa a seguir as ativas em até 5 minutos. Elas nunca liberam inventar valores, prometer descontos ou pedir documentos pelo chat.</p>
+      // 12/12/2026: diretrizes criadas pela equipe (título + como se portar), gravadas em ia_orientacoes.diretrizes.
+      const dirs = (this.ori.diretrizes || []).map((d) => Object.assign({ custom: true }, d));
+      const dirForm = (d) => `<div class="bc-form" data-bcdirform="${esc(d ? d.id : "")}">
+          <input type="text" maxlength="80" data-bcdirtit placeholder="Título da diretriz (ex.: Cliente reclamando da obra)" value="${esc(d ? d.titulo : "")}">
+          <textarea rows="5" maxlength="1500" data-bcdirtxt placeholder="Como o assistente deve se portar nessa situação.">${esc(d ? d.texto : "")}</textarea>
+          <div class="bc-bts"><button class="bc-bt pri" data-bcdirsalvar>Salvar diretriz</button><button class="bc-bt" data-bcdircancelar>Cancelar</button></div>
+        </div>`;
+      const secoes = this.roteiro.concat(dirs, [{ id: "geral", titulo: "Geral (vale para qualquer assunto)", texto: "" }]);
+      const novaDir = this.dirEd && !this.dirEd.id;
+      return `<div class="bc-dir-topo"><p class="bc-aviso" style="margin:0">Este é o roteiro que o assistente segue para falar com o cliente. Crie diretrizes novas para outras situações e deixe dicas, orientações e correções em cada uma: o assistente passa a seguir as ativas em até 5 minutos. Elas nunca liberam inventar valores, prometer descontos ou pedir documentos pelo chat.</p>
+        <button class="bc-bt pri" data-bcdirnova>+ Nova diretriz</button></div>
+        ${novaDir ? `<div class="bc-card bc-sec" id="bc-dir-nova"><h4>Nova diretriz</h4>${dirForm(null)}</div>` : ""}
         ${secoes.map((s) => {
+          if (s.custom && this.dirEd && this.dirEd.id === s.id) return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}"><h4>Editar diretriz</h4>${dirForm(s)}</div>`;
           const minhas = itens.filter((x) => (x.secao || "geral") === s.id);
           const abrindo = this.editando && this.editando.secao === s.id;
           return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}">
-            <h4>${esc(s.titulo)}</h4>
-            ${s.texto ? `<div class="bc-texto">${esc(s.texto)}</div>` : ""}
+            <h4>${esc(s.titulo)}${s.custom ? ` <span class="bc-tag dir">Diretriz da equipe</span>${s.ativo === false ? ` <span class="bc-meta">· desativada</span>` : ""}` : ""}</h4>
+            ${s.texto ? `<div class="bc-texto${s.custom && s.ativo === false ? " off" : ""}">${esc(s.texto)}</div>` : ""}
+            ${s.custom ? `<div class="bc-meta" style="margin-top:4px">${esc(s.por || "")} · ${esc(dataHora(s.em))}</div><div class="bc-bts"><button class="bc-bt" data-bcdireditar="${esc(s.id)}">Editar diretriz</button><button class="bc-bt" data-bcdirativo="${esc(s.id)}">${s.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcdirremover="${esc(s.id)}">Remover</button></div>` : ""}
             ${minhas.map((x) => this.editando && this.editando.id === x.id ? form(s.id, x) : `<div class="bc-ori${x.ativo === false ? " off" : ""}">
               <div><span class="bc-tag ${esc(x.tipo)}">${esc(TIPOS[x.tipo] || "Orientação")}</span>${esc(x.texto)}<div class="bc-meta">${esc(x.por || "")} · ${esc(dataHora(x.em))}${x.ativo === false ? " · desativada" : ""}</div></div>
               <div class="bc-bts" style="margin:0"><button class="bc-bt" data-bceditar="${esc(x.id)}">Editar</button><button class="bc-bt" data-bcativo="${esc(x.id)}">${x.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcremover="${esc(x.id)}">Remover</button></div>
@@ -675,6 +693,12 @@
       on("[data-bceditar]", (b) => { const x = this.ori.itens.find((i) => i.id === b.getAttribute("data-bceditar")); if (x) { this.editando = { secao: x.secao || "geral", id: x.id }; this.render(); this.focar(); } });
       on("[data-bccancelar]", () => { this.editando = null; this.rascunho = null; this.render(); });
       on("[data-bcsalvar]", (b) => this.salvarOri(b));
+      on("[data-bcdirnova]", () => { this.dirEd = {}; this.editando = null; this.render(); setTimeout(() => { const t = document.querySelector("#bc-root [data-bcdirtit]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50); });
+      on("[data-bcdireditar]", (b) => { this.dirEd = { id: b.getAttribute("data-bcdireditar") }; this.editando = null; this.render(); });
+      on("[data-bcdircancelar]", () => { this.dirEd = null; this.render(); });
+      on("[data-bcdirsalvar]", (b) => this.salvarDiretriz(b));
+      on("[data-bcdirativo]", (b) => this.alterarDiretriz(b.getAttribute("data-bcdirativo"), (d) => { d.ativo = d.ativo === false; }));
+      on("[data-bcdirremover]", (b) => { if (confirm("Remover esta diretriz e as orientações dela?")) this.alterarDiretriz(b.getAttribute("data-bcdirremover"), null); });
       on("[data-bcativo]", (b) => this.alterarOri(b.getAttribute("data-bcativo"), (x) => { x.ativo = x.ativo === false; }));
       on("[data-bcremover]", (b) => { if (confirm("Remover esta orientação?")) this.alterarOri(b.getAttribute("data-bcremover"), null); });
       on("[data-bcori]", (b) => this.orientacaoDaAvaliacao(b.getAttribute("data-bcori")));
@@ -688,8 +712,8 @@
     },
     focar() { setTimeout(() => { const t = document.querySelector("#bc-root [data-bcftxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50); },
 
-    async gravarOri(itens) {
-      const novo = { itens, por: usuario(), em: new Date().toISOString() };
+    async gravarOri(itens, diretrizes) {
+      const novo = { itens, diretrizes: diretrizes || (this.ori.diretrizes || []), por: usuario(), em: new Date().toISOString() };
       await DadosNucleo.gravarSetting(CHAVE_ORI, novo);
       this.ori = novo;
     },
@@ -711,6 +735,25 @@
         if (av) await this.tratarAvaliacao(av, "Virou orientação: " + texto.slice(0, 120), true);
         this.render(); toast("Orientação salva. O assistente passa a seguir em até 5 minutos.");
       } catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+    async salvarDiretriz(b) {
+      const caixa = b.closest("[data-bcdirform]"), id = caixa.getAttribute("data-bcdirform");
+      const titulo = caixa.querySelector("[data-bcdirtit]").value.trim(), texto = caixa.querySelector("[data-bcdirtxt]").value.trim();
+      if (titulo.length < 3) return toast("Escreva o título da diretriz.", "warning");
+      if (texto.length < 10) return toast("Escreva a orientação de como se portar (pelo menos 10 letras).", "warning");
+      const L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x));
+      if (!id && L.length >= 30) return toast("Limite de 30 diretrizes.", "warning");
+      if (id) { const d = L.find((x) => x.id === id); if (d) Object.assign(d, { titulo, texto, por: usuario(), em: new Date().toISOString() }); }
+      else L.push({ id: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo, texto, ativo: true, por: usuario(), em: new Date().toISOString() });
+      b.disabled = true;
+      try { await this.gravarOri(this.ori.itens || [], L); this.dirEd = null; this.render(); toast("Diretriz salva. O assistente passa a seguir em até 5 minutos."); }
+      catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+    async alterarDiretriz(id, fn) {
+      let L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x)), itens = this.ori.itens || [];
+      if (fn) { const d = L.find((x) => x.id === id); if (!d) return; fn(d); d.por = usuario(); d.em = new Date().toISOString(); }
+      else { L = L.filter((x) => x.id !== id); itens = itens.filter((x) => x.secao !== id); }
+      try { await this.gravarOri(itens, L); this.render(); } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
     async alterarOri(id, fn) {
       let itens = (this.ori.itens || []).map((x) => Object.assign({}, x));

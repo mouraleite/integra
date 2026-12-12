@@ -15378,3 +15378,10 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .hex-al.ok { color: #15803d; border-color: #bbf7d0; background: #f0fdf4; cursor: default; }
 .hex-al:hover:not(.ok) { filter: brightness(.97); }
 .acfg-simc-lista button span { font-size: .88rem; color: #0f172a; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acfg-item-so .acfg-simc-busca, .acfg-item-so .acfg-func { max-width: 620px; }
+/* 12/12/2026: sub-abas da Base de conhecimento (Configurações gerais do app) */
+.acfg-sub { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px; margin-top: 4px; }
+.acfg-sub-bt { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 6px 14px; font-size: .84rem; font-weight: 600; cursor: pointer; }
+.acfg-sub-bt:hover { border-color: #1b8253; color: #1b8253; }
+.acfg-sub-bt.is-on { background: #e8f5ee; border-color: #1b8253; color: #105436; }
+.acfg-sub-d { margin: 8px 18px 14px; font-size: .84rem; color: #64748b; }

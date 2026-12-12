@@ -4,21 +4,22 @@
 (function () {
   "use strict";
   // 12/12/2026 (2): abas no padrão do Integra (.ml-tabs, sem ícone), numeradas na ordem em que se configura o app.
-  // As 3 sub-abas da Base de conhecimento viraram abas próprias ("bc:<aba>", todas na seção app-cli-base-conhecimento).
+  // 12/12/2026 (3): a Base de conhecimento volta a ser uma aba só ("bc"), com as sub-abas Roteiro, Assuntos e processos e Avaliações.
+  const SUBS_BC = [["roteiro", "Roteiro do assistente", "As regras que o assistente segue em cada assunto, com as orientações que a equipe acrescenta."],
+    ["assuntos", "Assuntos e processos", "Os assuntos do chat e o passo a passo (processo) que o assistente segue em cada um."],
+    ["avaliacoes", "Avaliações", "As notas que os clientes dão às respostas do assistente, para corrigir o que faltou."]];
   const PASSOS = [
     ["app-cli-seguranca", "Segurança e acesso", "Como o cliente entra no app e por quanto tempo fica conectado."],
     ["app-cli-boletos", "Boletos e antecipação", "O que o cliente gera sozinho no app: boleto das vencidas, das próximas parcelas, antecipação e quitação."],
     ["app-cli-limites", "Limites por dia", "Quanto cada cliente pode pedir por dia. Passando do limite, ele é encaminhado para um atendente."],
     ["app-cli-assistente", "Assistente", "Quem conversa com o cliente no chat: nome, apresentação, foto e a mensagem de boas-vindas."],
     ["app-cli-voz", "Voz", "Como o assistente fala com o cliente e por quanto tempo escuta os áudios dele."],
-    ["bc:roteiro", "Roteiro do assistente", "As regras que o assistente segue em cada assunto, com as orientações que a equipe acrescenta."],
-    ["bc:assuntos", "Assuntos do chat", "Os botões de assunto que aparecem no chat e o passo a passo que o assistente segue em cada um."],
+    ["bc", "Base de conhecimento", "O que o assistente sabe e segue: o roteiro, os assuntos com o processo de cada um e as notas dos clientes."],
     ["app-cli-tempos", "Tempos e notificações", "Quando a conversa parada é encerrada e o aviso que o cliente recebe no celular."],
-    ["app-cli-simulador", "Simular", "Teste a conversa como se fosse um cliente, ou veja o app como um funcionário, antes de liberar."],
-    ["bc:avaliacoes", "Avaliações", "As notas que os clientes dão às respostas do assistente, para corrigir o que faltou."]
+    ["app-cli-simulador", "Simular", "Teste a conversa como se fosse um cliente, ou veja o app como um funcionário, antes de liberar."]
   ];
   const INFO = {}; PASSOS.forEach((p, i) => { INFO[p[0]] = { n: i + 1, nome: p[1], desc: p[2] }; });
-  const ABAS = {}; PASSOS.forEach((p) => { if (p[0].indexOf("bc:") !== 0) ABAS[p[0]] = p[1]; });
+  const ABAS = {}; PASSOS.forEach((p) => { if (p[0] !== "bc") ABAS[p[0]] = p[1]; });
   const ORDEM_ABAS = Object.keys(ABAS);
   const NOME_ABA = (id) => (INFO[id] ? INFO[id].nome : id);
   const TITULO = "Configurações gerais do app";
@@ -44,8 +45,8 @@
     const sal = el.querySelector("#acfg-salvar"); if (sal) sal.classList.toggle("acfg-sal-on", ORDEM_ABAS.some(sujo));
   }
   function ir(id) {
-    if (id.indexOf("bc:") === 0) {
-      const B = BC(); if (B) B.aba = id.slice(3);
+    if (id === "bc" || id.indexOf("bc:") === 0) {
+      const B = BC(); if (B) B.aba = id === "bc" ? "roteiro" : id.slice(3);
       const pane = document.getElementById("tab-app-cli-base-conhecimento");
       if (pane && pane.style.display !== "none" && B) { pintarBarraBase(); B.render(); return; }
       if (window.switchTab) window.switchTab("app-cli-base-conhecimento", TITULO);
@@ -56,12 +57,16 @@
   function ligarAbas(el) { el.querySelectorAll("[data-acfg-ir]").forEach((b) => { b.onclick = () => ir(b.getAttribute("data-acfg-ir")); }); }
   function pintarBarraBase() {
     const b = document.querySelector('[data-acfg-abas="app-cli-base-conhecimento"]'); if (!b) return;
-    const B = BC(), aba = "bc:" + ((B && ["roteiro", "assuntos", "avaliacoes"].indexOf(B.aba) >= 0) ? B.aba : "roteiro");
-    if (B) B.aba = aba.slice(3);
-    b.innerHTML = barraAbas(aba) + `<div class="crm-card acfg acfg-bc-cab">${cabecalho(aba, false)}</div>`;
+    const B = BC(), sub = (B && SUBS_BC.some((x) => x[0] === B.aba)) ? B.aba : "roteiro";
+    if (B) B.aba = sub;
+    const S = SUBS_BC.find((x) => x[0] === sub);
+    b.innerHTML = barraAbas("bc") + `<div class="crm-card acfg acfg-bc-cab">${cabecalho("bc", false)}
+      <div class="acfg-sub" role="tablist">${SUBS_BC.map(([k, nome]) => `<button type="button" role="tab" class="acfg-sub-bt${k === sub ? " is-on" : ""}" aria-selected="${k === sub}" data-acfg-ir="bc:${k}">${esc(nome)}</button>`).join("")}</div>
+      <p class="acfg-sub-d">${esc(S[2])}</p></div>`;
     ligarAbas(b);
   }
   // Cada aba: seções na ordem em que se configura; cada item com uma explicação curta do que é.
+  const SIMC_D = "Busque o cliente pelo nome, CPF/CNPJ ou título: o app dele abre aqui, com as configurações salvas.";
   const SECOES = {
     "app-cli-seguranca": [
       { t: "Entrada no app", d: "Como o cliente prova que é ele.", itens: [
@@ -102,7 +107,7 @@
       ] }
     ],
     "app-cli-assistente": [
-      { t: "Identidade", d: "Como o assistente aparece para o cliente.", itens: [
+      { t: "Identidade", itens: [
         { g: "assistente", k: "nome", rot: "Nome do assistente", tipo: "texto", max: 40, ajuda: "Aparece no topo da conversa e no balão. Ex.: Ana." },
         { g: "assistente", k: "apresentacao", rot: "Como se apresenta", tipo: "texto", max: 160, ajuda: "Frase que ele usa para se apresentar, por escrito e na voz. Ex.: Eu sou a Ana, daqui da Moura Leite." },
         { tipo: "avatar" }
@@ -111,15 +116,15 @@
         { g: "assistente", k: "boasVindas", rot: "Mensagem de boas-vindas", tipo: "area", max: 400, ajuda: "Primeira mensagem do chat. {nome} vira o primeiro nome do cliente; {apresentacao} vira a frase de apresentação." },
         { g: "assistente", k: "sugestoes", rot: "Respostas sugeridas", tipo: "bool", ajuda: "Depois de cada resposta, mostra botões com as próximas perguntas mais prováveis." }
       ] },
-      { t: "Testar", itens: [{ tipo: "simc" }] }
+      { t: "Testar uma conversa", d: SIMC_D, itens: [{ tipo: "simc" }] }
     ],
     "app-cli-voz": [
-      { t: "Voz do assistente", d: "A voz usada quando o assistente responde em áudio.", itens: [{ tipo: "vozes" }] },
+      { t: "Voz do assistente", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes" }] },
       { t: "Áudio do cliente", itens: [
         { g: "voz", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando o cliente fala no microfone, a resposta também vem falada, com o botão Ouvir." },
         { g: "voz", k: "maxAudioSeg", rot: "Tempo máximo do áudio do cliente", tipo: "num", un: "segundos", ajuda: "Quanto o cliente pode gravar de uma vez no microfone." }
       ] },
-      { t: "Testar", itens: [{ tipo: "simc" }] }
+      { t: "Testar uma conversa", d: SIMC_D, itens: [{ tipo: "simc" }] }
     ],
     "app-cli-tempos": [
       { t: "Conversa parada", d: "Quando o cliente para de responder no chat.", itens: [
@@ -132,8 +137,8 @@
       ] }
     ],
     "app-cli-simulador": [
-      { t: "Como cliente", d: "O app do cliente abre aqui, com os bastidores da IA ao lado. Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
-      { t: "Como funcionário", d: "Abre o app do Integra (celular) com os menus e telas do perfil escolhido. Os dados vêm com o seu acesso de administrador.", itens: [{ tipo: "func" }] }
+      { t: "Como cliente", d: SIMC_D + " Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
+      { t: "Como funcionário", d: "Abre o app do Integra (celular) com os menus do perfil escolhido, com o seu acesso de administrador. Se o login da Microsoft não aparecer, toque em Abrir em janela.", itens: [{ tipo: "func" }] }
     ]
   };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -169,6 +174,7 @@
   }
   const numInput = (g, k, cls) => { const fx = dados.faixas[g + "." + k]; return `<input type="number" class="${cls || ""}" id="acfg-${g}-${k}" data-c="${g}.${k}" value="${esc(rascunho[g][k])}" ${fx ? `min="${fx[0]}" max="${fx[1]}"` : ""}>`; };
   const faixaTxt = (g, k) => { const fx = dados.faixas[g + "." + k]; return fx ? `de ${fx[0]} a ${fx[1]}` : ""; };
+  const soControle = (ctrl) => `<div class="acfg-item acfg-item-larga acfg-item-so">${ctrl}</div>`;
   const item = (rot, ajuda, ctrl, id) => `<div class="acfg-item"><div class="acfg-it-t">${id ? `<label for="${id}">${esc(rot)}</label>` : `<b>${esc(rot)}</b>`}${ajuda ? `<small>${esc(ajuda)}</small>` : ""}</div><div class="acfg-it-c">${ctrl}</div></div>`;
   function itemHtml(c) {
     if (c.tipo === "avatar") return htmlAvatar();
@@ -212,18 +218,16 @@
         <label><input type="radio" name="acfg-voz" value="${esc(v.id)}" ${v.id === atual ? "checked" : ""}> <b>${esc(v.nome)}</b> <small>${esc(v.tipo)}</small></label>
         <button type="button" class="btn btn-outline btn-sm" data-ouvir="${esc(v.id)}" ${dados.vozAzure ? "" : "disabled"}>▶ Ouvir</button>
       </div>`).join("");
-    return `<div class="acfg-item acfg-item-larga"><div class="acfg-it-t"><b>Voz padrão</b><small>${dados.vozAzure ? "Toque em ▶ Ouvir para escutar cada voz antes de escolher." : ""}</small></div>
-      ${dados.vozAzure ? "" : `<div class="acfg-aviso">A voz da Azure ainda não está ligada (falta cadastrar AZURE_SPEECH_KEY e AZURE_SPEECH_REGION na Vercel). Enquanto isso, o app usa a voz do próprio celular.</div>`}
+    return `<div class="acfg-item acfg-item-larga acfg-item-so">${dados.vozAzure ? "" : `<div class="acfg-aviso">A voz da Azure ainda não está ligada (falta cadastrar AZURE_SPEECH_KEY e AZURE_SPEECH_REGION na Vercel). Enquanto isso, o app usa a voz do próprio celular.</div>`}
       <div class="acfg-vozes">${lista}</div></div>` +
       item("Velocidade da fala", "Negativo deixa a fala mais lenta; positivo, mais rápida.", `<div class="acfg-vel"><input type="range" id="acfg-vel" min="-30" max="30" step="5" value="${rascunho.voz.velocidade}"><b id="acfg-vel-v">${rascunho.voz.velocidade > 0 ? "+" : ""}${rascunho.voz.velocidade}%</b></div>`, "acfg-vel");
   }
 
   // 12/12/2026: simular a conversa direto daqui (Voz, Assistente e Simular), sem ir até Buscar Cliente.
   function htmlSimConversa() {
-    return item("Simular uma conversa", "Digite o nome, o CPF/CNPJ ou o título do cliente e toque nele: o app dele abre aqui. O simulador usa as configurações salvas: salve antes de testar uma mudança.",
-      `<div class="acfg-simc-busca"><input type="search" id="acfg-simc-q" placeholder="Nome do cliente, CPF/CNPJ ou nº do título" autocomplete="off">
+    return soControle(`<div class="acfg-simc-busca"><input type="search" id="acfg-simc-q" placeholder="Nome do cliente, CPF/CNPJ ou nº do título" autocomplete="off">
         <div class="acfg-simc-lista" id="acfg-simc-lista" hidden></div></div>
-      <small id="acfg-simc-st" class="acfg-st">Digite pelo menos 3 letras ou números.</small>`, "acfg-simc-q");
+      <small id="acfg-simc-st" class="acfg-st">Digite pelo menos 3 letras ou números.</small>`);
   }
   function ligarSimConversa(el) {
     const q = el.querySelector("#acfg-simc-q"), L = el.querySelector("#acfg-simc-lista"), st = el.querySelector("#acfg-simc-st");
@@ -289,10 +293,9 @@
   }
 
   function htmlFuncionario() {
-    return item("Funcionário", "Uma faixa amarela no topo do app lembra que é simulação. Se o login da Microsoft não aparecer, toque em Abrir em janela.",
-      `<div class="acfg-func"><select id="acfg-func"><option value="">Carregando funcionários…</option></select>
+    return soControle(`<div class="acfg-func"><select id="acfg-func"><option value="">Carregando funcionários…</option></select>
         <button type="button" class="btn btn-primary" id="acfg-func-abrir" disabled>Abrir o app como ele</button></div>
-      <small id="acfg-func-st" class="acfg-st"></small>`, "acfg-func");
+      <small id="acfg-func-st" class="acfg-st"></small>`);
   }
 
   async function ligarFuncionarios(el) {

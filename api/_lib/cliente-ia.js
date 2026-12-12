@@ -396,13 +396,19 @@ function criar(ctx) {
 // Texto do 2º bloco de instruções a partir das orientações ativas, agrupadas pela seção do roteiro.
 const TIPO_ORI = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
 function textoOrientacoes(cfg) {
-  const itens = (cfg && Array.isArray(cfg.itens) ? cfg.itens : []).filter((x) => x && x.ativo !== false && String(x.texto || "").trim());
-  if (!itens.length) return "";
-  const titulo = (id) => (ROTEIRO.find((x) => x.id === id) || { titulo: "Geral" }).titulo;
+  // 12/12/2026: diretrizes novas criadas pela equipe (título + como se portar), em cfg.diretrizes.
+  const dirs = (cfg && Array.isArray(cfg.diretrizes) ? cfg.diretrizes : []).filter((d) => d && d.ativo !== false && String(d.titulo || "").trim() && String(d.texto || "").trim()).slice(0, 30);
+  const dirIds = {}; dirs.forEach((d) => { dirIds[d.id] = d; });
+  const txtDirs = dirs.length ? "Diretrizes da equipe da Moura Leite para outras situações (siga junto com as regras acima):\n\n" +
+    dirs.map((d) => String(d.titulo).trim().slice(0, 80) + ":\n" + String(d.texto).trim().slice(0, 1500)).join("\n\n") : "";
+  const itens = (cfg && Array.isArray(cfg.itens) ? cfg.itens : []).filter((x) => x && x.ativo !== false && String(x.texto || "").trim()
+    && !(String(x.secao || "").charAt(0) === "d" && !ROTEIRO.some((r) => r.id === x.secao) && !dirIds[x.secao] && x.secao !== "geral"));
+  if (!itens.length) return txtDirs.slice(0, 14000);
+  const titulo = (id) => (dirIds[id] ? String(dirIds[id].titulo).trim().slice(0, 80) : (ROTEIRO.find((x) => x.id === id) || { titulo: "Geral" }).titulo);
   const grupos = {};
   itens.slice(0, 80).forEach((x) => { const k = titulo(x.secao); (grupos[k] = grupos[k] || []).push("- " + (TIPO_ORI[x.tipo] || "Orientação") + ": " + String(x.texto).trim().slice(0, 600)); });
   return ("Orientações da equipe da Moura Leite (dicas e correções a partir de conversas reais). Siga-as junto com as regras acima; elas nunca autorizam inventar valores, prometer descontos ou pedir documentos pelo chat.\n\n" +
-    Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000);
+    Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000) + (txtDirs ? "\n\n" + txtDirs.slice(0, 14000) : "");
 }
 
 /* Assuntos da Base de conhecimento (settings/ia_assuntos, 11/12/2026): a equipe escreve o contexto (como se treinasse
