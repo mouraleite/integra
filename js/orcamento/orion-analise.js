@@ -210,6 +210,8 @@ function criarOrionAnalise(cfg) {
       .oan-gmodal-g { flex:1; position:relative; min-height:0; }
       .oan-res-vz2 { padding:26px; text-align:center; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:10px; }
       .oan-ant { color:#64748b !important; }
+      th.oan-ant { background:#eef2f6 !important; color:#475569 !important; }
+      td.oan-ant { background:#f6f8fa; }
       .oaf-acao { display:flex; gap:8px; flex-shrink:0; }
       .oaf-acao .btn.oaf-atualizar { height:40px; min-height:40px; margin:0; padding:0 16px; display:inline-flex; align-items:center; gap:6px; box-sizing:border-box; white-space:nowrap; }
       .oaf-acao .btn svg { width:16px; height:16px; flex-shrink:0; }
@@ -1093,7 +1095,10 @@ function criarOrionAnalise(cfg) {
       return `<span class="oan-selo ${s.cor}">${this.esc(t)}</span>`;
     };
     const pct = (v, rb) => rb ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs((v / Math.abs(rb)) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : (v ? "novo" : "–");
-    const antL = this.comAnt ? `<div class="r oan-ant">${ant} (${this.esc(this.mesesSel() ? this.rotMeses(this.mesesSel()) : perT.replace(/^\w+ /, ""))}): <b>${this.comAnt && d.antL ? vR(x.ant) : "lendo…"}</b></div>` : "";
+    // ano anterior nos mesmos meses (no cartão Realizado do modo Orçado: os mesmos meses fechados do realizado)
+    const somaAnt = (ms) => ms.reduce((t, m) => t + (((a.total[mld ? "ant_mldu" : "ant"]) || [])[m - 1] || 0), 0);
+    const antTxt = (ms, rot) => !this.comAnt ? "" : `<span class="oan-ant">${ant} (${this.esc(rot)}): ${d.antL ? vR(ms ? somaAnt(ms) : x.ant) : "lendo…"}</span>`;
+    const rotAntPer = this.mesesSel() ? this.rotMeses(this.mesesSel()) : perT.replace(/^\w+ /, "");
     const card = (tit, sub, seloH, val, linhas, cls) => `<div class="oan-card2"><div class="t"><span><b>${tit}</b><span class="p">${this.esc(sub)}</span></span>${seloH || ""}</div><div class="v${cls ? " " + cls : ""}">${val}</div>${linhas}</div>`;
     const varCard = (sub) => {
       if (x.v == null) return card("Variação", "", "", "–", `<div class="r">${this.modoOrc() ? "sem realizado para comparar" : ""}</div>`);
@@ -1103,15 +1108,15 @@ function criarOrionAnalise(cfg) {
     let h;
     if (this.modoOrc()) {
       const mf = this.mesesFechadosTela();
-      const pcto = x.n != null && x.rb ? `${Math.round((x.n / x.rb) * 100).toLocaleString("pt-BR")}% do orçado${mf.length && k !== "ytd" ? " dos meses fechados" : ""}` : "";
-      h = card(`Orçado ${aa}`, perT, "", vR(x.ref), `<div class="r">${mf.length && k !== "ytd" && (x.ref !== x.rb) ? `meses fechados (${this.esc(mfT)}): ${vR(x.rb)}` : "&nbsp;"}</div>`)
-        + card("Realizado", mf.length ? mfT : "sem mês fechado", "", x.n == null ? "–" : vR(x.n), `<div class="r">${x.n == null ? "os meses do período ainda não fecharam" : pcto}</div>${antL}`)
+      const pcto = x.n != null && x.rb ? `${Math.round((x.n / x.rb) * 100).toLocaleString("pt-BR")}% do orçado${mf.length && k !== "ytd" && !this.comAnt ? " dos meses fechados" : ""}` : "";
+      h = card(`Orçado ${aa}`, perT, "", vR(x.ref), `<div class="r">${mf.length && k !== "ytd" && (x.ref !== x.rb) ? `meses fechados (${this.esc(mfT)}): ${vR(x.rb)}` : !mf.length && this.comAnt ? antTxt(null, rotAntPer) : "&nbsp;"}</div>`)
+        + card("Realizado", mf.length ? mfT : "sem mês fechado", "", x.n == null ? "–" : vR(x.n), `<div class="r">${x.n == null ? "os meses do período ainda não fecharam" : pcto}${this.comAnt && mf.length ? " · " + antTxt(mf, mfT) : ""}</div>`)
         + varCard(mf.length ? "meses fechados" : "");
     } else {
       const real = this.valPer(a.total, "ytd", mld);
       const mf = this.mesesFechadosTela();
-      h = card(`Forecast ${this.esc(this.rotForecast())}`, perT, selo(x.n, x.rb), vR(x.n), `<div class="r">realizado nos meses fechados + forecast nos seguintes</div>`)
-        + card(`Orçado ${aa}`, perT, "", vR(x.ref), `<div class="r">${mf.length && k !== "ytg" ? `realizado (${this.esc(mfT)}): ${vR(this.mesesSel() || k !== "fy" ? real.n : real.n)}` : "sem mês fechado no período"}</div>${antL}`)
+      h = card(`Forecast ${this.esc(this.rotForecast())}`, perT, selo(x.n, x.rb), vR(x.n), `<div class="r">${this.comAnt ? antTxt(null, rotAntPer) : "realizado nos meses fechados + forecast nos seguintes"}</div>`)
+        + card(`Orçado ${aa}`, perT, "", vR(x.ref), `<div class="r">${mf.length && k !== "ytg" ? `realizado (${this.esc(mfT)}): ${vR(this.mesesSel() ? mf.reduce((t, m) => t + ((a.total[mld ? "n_mldu" : "n"] || [])[m - 1] || 0), 0) : real.n)}` : "sem mês fechado no período"}</div>`)
         + varCard("forecast × orçado");
     }
     return `<div class="oan-cards">${h}</div>`;
@@ -1687,7 +1692,7 @@ function criarOrionAnalise(cfg) {
     if (cfg.grupoPermitido) {
       // remodelagem (12/12/2026): a janela recebe os filtros novos (modo, período, unidade, ano anterior)
       const modo = this.modoOrc() ? `Orçado ${this.ano} × Realizado` : `Forecast ${this.rotForecast()} × Orçado ${this.ano}`;
-      return `${modo} · ${this.mesesSel() ? "" : D.rotP[D.per] + " "}${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""}${D.mld ? " · consolidada (MLDU)" : ""} · ${this.uTxt()}`;
+      return `${modo} · ${this.mesesSel() ? "" : D.rotP[D.per] + " "}${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""} · ${D.mld ? "Consolidada (MLDU)" : "Individual"} · ${this.uTxt()}${this.comAnt ? ` · com Realizado ${Number(this.ano) - 1}` : ""}`;
     }
     return `${D.rotP[D.per]} ${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""}${D.mld ? " · consolidada (MLDU)" : ""} · R$ mil`;
   },
