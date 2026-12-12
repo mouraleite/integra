@@ -708,6 +708,43 @@
         N.em = Date.now();
       } catch (e) { toast("Não consegui montar a lista: " + (e.message || e), "error"); if (!N.itens) N.itens = []; }
       N.carregando = false; this.render();
+      this.completarTitulosNR();
+    },
+    // 12/12/2026: quem ficou "sem lote no estoque" (sub judice, black list) pode ter título no Sienge em que o estoque
+    // aponta outro comprador (cessão, lote revendido). Busca os títulos do próprio cliente no Sienge, aos poucos.
+    async completarTitulosNR() {
+      const N = this.nr, S = typeof SiengeApiService !== "undefined" ? SiengeApiService : null;
+      if (!S || !N.itens || N._completando) return;
+      const fila = N.itens.filter((x) => !(x.tit || []).length && !x._sienge);
+      if (!fila.length) return;
+      N._completando = true;
+      const lote = async (x) => {
+        x._sienge = true;
+        let rbs = [];
+        try { const b = await S.getReceivableBills(x.id); rbs = Array.isArray(b) ? b : (b && b.results) || []; } catch (e) { return; }
+        const ids = [...new Set(rbs.map((r) => Number(r.receivableBillId)).filter(Number.isFinite))];
+        if (!ids.length) return;
+        let est = [];
+        try { const r = await window.sb.from("estoque_comercial").select("receivable_bill_id, enterprise_name, name, kpi_vencidas, rel_fin, quitado").in("receivable_bill_id", ids).limit(200); est = (r && r.data) || []; } catch (e) {}
+        ids.forEach((t) => {
+          const l = est.find((e) => String(e.receivable_bill_id) === String(t));
+          const rb = rbs.find((r) => Number(r.receivableBillId) === t) || {};
+          const e = l ? String(l.enterprise_name || "").replace(/^.*? - /, "") : "";
+          const dist = l ? /distrat/i.test(String(l.rel_fin || "")) : false, quit = l ? (l.quitado === true || /quitado/i.test(String(l.rel_fin || ""))) : false;
+          const venc = l && !dist && !quit ? Number(l.kpi_vencidas) || 0 : 0;
+          x.tit.push({ t: String(t), u: (l && l.name) || "", e, s: dist ? "distratado" : quit ? "quitado" : venc > 0 ? "inadimplente" : "adimplente" });
+          if (!dist && e && !x.emps.includes(e)) x.emps.push(e);
+          if (venc > 0) { x.lotes++; x.vencido += venc; if (!x.mot.includes("at")) x.mot.push("at"); }
+          if (!l && rb.documentId && !x.tit[x.tit.length - 1].u) x.tit[x.tit.length - 1].u = "título";
+        });
+      };
+      for (let i = 0; i < fila.length; i += 3) {
+        await Promise.all(fila.slice(i, i + 3).map(lote));
+        const digitando = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+        if (this.aba === "nr" && !digitando && (i % 15 === 0 || i + 3 >= fila.length)) this.render();
+      }
+      N._completando = false;
+      if (this.aba === "nr" && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) this.render();
     },
     visNR() {
       const N = this.nr, L = N.itens || [];
@@ -867,7 +904,7 @@
         ${this.htmlDiagnostico()}
         `;
       raiz.innerHTML = `<div id="bl-root">
-        <div class="bl-abas"><button type="button" class="bl-aba${aba === "nr" ? " on" : ""}" data-blaba="nr">⛔ Venda não recomendada${this.nr.itens ? `<span>${this.nr.itens.length.toLocaleString("pt-BR")}</span>` : ""}</button><button type="button" class="bl-aba${aba === "cliente" ? " on" : ""}" data-blaba="cliente">Consultar cliente</button><button type="button" class="bl-aba${aba === "cidade" ? " on" : ""}" data-blaba="cidade">Relatório por cidade${Array.isArray(this.cid.rel) && this.cid.cidade ? `<span>${esc(this.nomeCidade(this.cid.cidade))}</span>` : ""}</button></div>
+        <div class="bl-abas"><button type="button" class="bl-aba${aba === "nr" ? " on" : ""}" data-blaba="nr">⛔ Venda não recomendada${this.nr.itens ? `<span>${this.nr.itens.length.toLocaleString("pt-BR")}</span>` : ""}</button><button type="button" class="bl-aba${aba === "cliente" ? " on" : ""}" data-blaba="cliente">Consultar cliente</button><button type="button" class="bl-aba${aba === "cidade" ? " on" : ""}" data-blaba="cidade">Relatório por cidade</button></div>
         ${aba === "cidade" ? this.htmlCidade() : aba === "nr" ? this.htmlNR() : cli}
       </div>`;
       this.ligar();
