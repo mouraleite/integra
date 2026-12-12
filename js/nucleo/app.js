@@ -18255,7 +18255,7 @@ function formatCpfCnpj(val) {
     let scoreVer = { nivel: "", titulo: "", texto: "", motivos: [], bons: [], obs: [] };
     try {
       const naBL = window.BlackListApp && typeof window.BlackListApp.naLista === "function" ? window.BlackListApp.naLista(customerId) : null;
-      if (window.ScoreCliente && scoreRes.contagem) scoreVer = window.ScoreCliente.vereditoVenda(scoreRes, { juridico: scoreJuridico.status, processosContra: scoreJuridico.processosContra, blackList: naBL, contratos: scoreContratos });
+      if (window.ScoreCliente && scoreRes.contagem) scoreVer = window.ScoreCliente.vereditoVenda(scoreRes, { juridico: scoreJuridico.status, juridicoData: scoreJuridico.ultimaData, processosContra: scoreJuridico.processosContra, blackList: naBL, contratos: scoreContratos });
     } catch (e) { console.warn("[score] veredito", e); }
     const scoreComposicaoHtml = scoreRes.composicao.length && window.ScoreCliente && window.ScoreCliente.composicaoHtml
       ? `<div style="margin-top:8px;color:#475569;line-height:1.5;text-align:left"><b style="font-size:.8rem">Como chegou em ${scoreRes.score}:</b>${window.ScoreCliente.composicaoHtml(scoreRes)}</div>`

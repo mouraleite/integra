@@ -27,7 +27,17 @@
     toleranciaDias: 3, valorReferencia: 1000, fatorMin: 0.5, fatorMax: 4, multAVista: 2,
     // 11/12/2026: lote quitado de valor alto ganha bônus: fator = raiz(valor do contrato ÷ valorLoteReferencia), entre 1
     // e fatorLoteMax. Nunca abaixo de 1: só sobe o score de quem quitou lote acima da referência.
-    valorLoteReferencia: 100000, fatorLoteMax: 2
+    valorLoteReferencia: 100000, fatorLoteMax: 2,
+    // 12/12/2026 (revisão do score): pontualidade por percentual e não por soma de parcelas. Ganha até "pontualidade"
+    // pontos × % do valor pago em dia (até toleranciaDias); compra à vista conta 100%. Com menos de parcelasMinimas
+    // parcelas (e sem à vista) a pontuação é proporcional. Compras (lotes quitados e em dia) somam no máximo tetoCompras.
+    pontualidade: 250, parcelasMinimas: 12, tetoCompras: 250,
+    // Atraso pesa pela idade (data do pagamento): até 12 meses × pesoAtrasoRecente; de 1 a 3 anos × pesoAtraso3anos;
+    // mais antigo × pesoAtrasoAntigo.
+    pesoAtrasoRecente: 1, pesoAtraso3anos: 0.5, pesoAtrasoAntigo: 0.25,
+    // Veredito de venda: atraso de mais de 30 dias pede cautela se foi nos últimos mesesAtrasoCautela meses ou se passa de
+    // pctAtrasoCautela % das parcelas pagas; "passou pelo jurídico" pede cautela só nos últimos mesesJuridicoCautela meses.
+    mesesAtrasoCautela: 12, pctAtrasoCautela: 5, mesesJuridicoCautela: 36
   };
   const FAIXAS = [
     { min: 800, nome: "Excelente", cor: "#15803d", grad: "linear-gradient(135deg, #105436, #1a7a50)", risco: "low" },
@@ -59,7 +69,8 @@
   const GRUPOS = ["Compras", "Pagamentos", "Ocorrências", "Jurídico"];
   function calcular(contratos, extra, info) {
     const p = pesos(extra);
-    const n = { emDia: 0, atraso7: 0, atraso30: 0, atraso90: 0, atrasoMais: 0, quitado: 0, aVista: 0, adimplente: 0, inadimplente: 0, distrato: 0, distratoEmDia: 0, tolerancia: 0 };
+    const hoje = info && info.hoje ? new Date(info.hoje) : new Date();
+    const n = { pagas: 0, valorPagas: 0, valorEmDia: 0, atrasoGrave: 0, atrasoGraveRecente: 0, ultimoAtrasoGrave: "", emDia: 0, atraso7: 0, atraso30: 0, atraso90: 0, atrasoMais: 0, quitado: 0, aVista: 0, adimplente: 0, inadimplente: 0, distrato: 0, distratoEmDia: 0, tolerancia: 0 };
     const pts = {}; const val = {};
     const soma = (k, v, valor) => { pts[k] = (pts[k] || 0) + v; if (valor) val[k] = (val[k] || 0) + valor; };
     const fator = (valor) => {
@@ -74,6 +85,7 @@
         return;
       }
       const mult = c && c.aVista ? (Number(p.multAVista) || 1) : 1;
+      if (c && c.aVista) n.temAVista = true;
       if (sit === "acessorio") { /* título acessório: não é lote, só a pontualidade conta */ }
       else if (sit === "quitado") {
         n.quitado++; if (c.aVista) n.aVista++;
@@ -89,17 +101,44 @@
         const valor = typeof x === "object" && x ? Number(x.valor) || 0 : 0;
         if (!Number.isFinite(d)) return;
         const f = fator(valor);
-        if (d <= 0) { n.emDia++; soma("emDia", p.emDia * f * mult, valor); return; }
+        // Peso do valor na pontualidade: valor da parcela (sem valor, vale 1 parcela de referência).
+        const pv = valor > 0 ? valor : (Number(p.valorReferencia) || 1);
+        n.pagas++; n.valorPagas += pv;
+        if (d <= p.toleranciaDias) n.valorEmDia += pv;
+        if (d <= 0) { n.emDia++; soma("emDia", 0, valor); return; }
         if (d <= p.toleranciaDias) { n.tolerancia++; soma("tolerancia", 0, valor); return; }
         const k = d <= 7 ? "atraso7" : d <= 30 ? "atraso30" : d <= 90 ? "atraso90" : "atrasoMais";
-        n[k]++; soma(k, p[k] / f, valor);
+        const pagoEm = typeof x === "object" && x ? String(x.pagoEm || "").slice(0, 10) : "";
+        const meses = pagoEm ? (hoje - new Date(pagoEm + "T12:00:00")) / (86400000 * 30.44) : 0;
+        const idade = !pagoEm || meses <= 12 ? p.pesoAtrasoRecente : meses <= 36 ? p.pesoAtraso3anos : p.pesoAtrasoAntigo;
+        if (pagoEm && meses > 12) n.atrasoAntigo = (n.atrasoAntigo || 0) + 1;
+        if (d > 30) {
+          n.atrasoGrave++;
+          if (!pagoEm || meses <= (Number(p.mesesAtrasoCautela) || 12)) n.atrasoGraveRecente++;
+          if (pagoEm && pagoEm > n.ultimoAtrasoGrave) { n.ultimoAtrasoGrave = pagoEm; n.ultimoAtrasoGraveDias = d; }
+        }
+        n[k]++; soma(k, (p[k] / f) * (Number(idade) >= 0 ? Number(idade) : 1), valor);
       });
     });
+    // Pontualidade: % do valor pago em dia × pontos; à vista conta 100%; poucas parcelas, proporcional.
+    if (n.pagas) {
+      n.pctEmDia = n.valorPagas > 0 ? n.valorEmDia / n.valorPagas : 0;
+      const conf = n.temAVista ? 1 : Math.min(1, n.pagas / Math.max(1, Number(p.parcelasMinimas) || 1));
+      n.confianca = conf;
+      pts.emDia = p.pontualidade * n.pctEmDia * conf;
+    }
+    // Teto de Compras: lotes quitados e em dia somam no máximo tetoCompras.
+    const compras = (pts.quitado || 0) + (pts.adimplente || 0);
+    if (p.tetoCompras > 0 && compras > p.tetoCompras) {
+      const k = p.tetoCompras / compras; n.tetoCompras = true;
+      if (pts.quitado) pts.quitado *= k; if (pts.adimplente) pts.adimplente *= k;
+    }
+    const pctTxt = (v) => String(Math.round(v * 1000) / 10).replace(".", ",") + "%";
     const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
     const ITENS = [
-      ["quitado", "Compras", (q) => q + " lote(s) quitado(s)" + (n.aVista || n.loteAlto ? " (" + [n.aVista ? n.aVista + " à vista, pontos em dobro" : "", n.loteAlto ? "valor alto do lote: até ×" + String(Math.round(n.fatorLoteMaior * 100) / 100).replace(".", ",") : ""].filter(Boolean).join("; ") + ")" : "")],
+      ["quitado", "Compras", (q) => q + " lote(s) quitado(s)" + (n.aVista || n.loteAlto || n.tetoCompras ? " (" + [n.aVista ? n.aVista + " à vista, pontos em dobro" : "", n.loteAlto ? "valor alto do lote: até ×" + String(Math.round(n.fatorLoteMaior * 100) / 100).replace(".", ",") : "", n.tetoCompras ? "compras limitadas a +" + p.tetoCompras : ""].filter(Boolean).join("; ") + ")" : "")],
       ["adimplente", "Compras", (q) => q + " lote(s) em dia"],
-      ["emDia", "Pagamentos", (q) => q + " parcela(s) paga(s) em dia ou antecipada(s)"],
+      ["emDia", "Pagamentos", () => "Pontualidade: " + pctTxt(n.pctEmDia || 0) + " do valor pago em dia (" + ((n.emDia || 0) + (n.tolerancia || 0)) + " de " + n.pagas + " parcelas" + (n.temAVista ? ", à vista conta 100%" : n.confianca < 1 ? ", poucas parcelas: " + pctTxt(n.confianca) + " dos pontos" : "") + ")"],
       ["tolerancia", "Pagamentos", (q) => q + " parcela(s) paga(s) com até " + p.toleranciaDias + " dia(s) de atraso (compensação, não pesa)"],
       ["atraso7", "Pagamentos", (q) => q + " parcela(s) paga(s) com " + (p.toleranciaDias + 1) + " a 7 dias de atraso"],
       ["atraso30", "Pagamentos", (q) => q + " parcela(s) paga(s) com 8 a 30 dias de atraso"],
@@ -113,9 +152,10 @@
     ];
     const jur = String((info && info.juridico) || "");
     if (jur === "sub_judice") { n.subJudice = 1; soma("subJudice", p.subJudice); } else if (jur === "passou") { n.passouJuridico = 1; soma("passouJuridico", p.passouJuridico); }
-    const composicao = ITENS.filter(([k]) => n[k]).map(([k, g, t]) => {
+    if (n.pagas) n.emDia = n.emDia || 0;
+    const composicao = ITENS.filter(([k]) => k === "emDia" ? n.pagas : n[k]).map(([k, g, t]) => {
       const pontos = Math.round(pts[k] || 0);
-      const extraTxt = val[k] && g === "Pagamentos" ? " · " + brl(val[k]) + (k === "tolerancia" ? "" : ", ponderado pelo valor") : "";
+      const extraTxt = val[k] && g === "Pagamentos" && k !== "emDia" ? " · " + brl(val[k]) + (k === "tolerancia" ? "" : ", ponderado pelo valor e pela data") : "";
       return { chave: k, grupo: g, qtd: n[k], peso: p[k], pontos, valor: val[k] || 0, texto: t(n[k]) + extraTxt };
     });
     const grupos = GRUPOS.map((g) => { const itens = composicao.filter((c) => c.grupo === g); return { nome: g, pontos: itens.reduce((t, c) => t + c.pontos, 0), itens }; }).filter((g) => g.itens.length);
@@ -147,10 +187,10 @@
     const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "zero");
     const tol = p.toleranciaDias;
     const GR = [
-      { nome: "Compras", nota: "Lote comprado à vista: pontos em dobro (×" + num(p.multAVista) + "). Lote quitado acima de R$ " + Number(p.valorLoteReferencia).toLocaleString("pt-BR") + ": até ×" + num(p.fatorLoteMax) + ".", itens: [
+      { nome: "Compras", nota: "Lote comprado à vista: pontos em dobro (×" + num(p.multAVista) + "). Lote quitado acima de R$ " + Number(p.valorLoteReferencia).toLocaleString("pt-BR") + ": até ×" + num(p.fatorLoteMax) + ". Compras somam no máximo +" + p.tetoCompras + ".", itens: [
         ["quitado", "Lote quitado", p.quitado], ["adimplente", "Lote comprado e em dia", p.adimplente]] },
-      { nome: "Pagamentos", nota: "Cada parcela pesa pelo valor: raiz(valor ÷ R$ " + Number(p.valorReferencia).toLocaleString("pt-BR") + "), de ×" + num(p.fatorMin) + " a ×" + num(p.fatorMax) + ". Parcela maior ganha mais em dia e perde menos no atraso.", itens: [
-        ["emDia", "Parcela paga em dia ou antecipada", p.emDia],
+      { nome: "Pagamentos", nota: "Atraso pesa pelo valor da parcela (raiz(valor ÷ R$ " + Number(p.valorReferencia).toLocaleString("pt-BR") + "), parcela maior perde menos) e pela data do pagamento: últimos 12 meses ×" + num(p.pesoAtrasoRecente) + ", de 1 a 3 anos ×" + num(p.pesoAtraso3anos) + ", mais antigo ×" + num(p.pesoAtrasoAntigo) + ".", itens: [
+        ["emDia", "Pontualidade: % do valor pago em dia (à vista = 100%; com menos de " + p.parcelasMinimas + " parcelas, proporcional)", p.pontualidade, "até "],
         ["tolerancia", "Parcela paga com até " + tol + " dia(s) de atraso (compensação bancária)", 0],
         ["atraso7", "Parcela paga com " + (tol + 1) + " a 7 dias de atraso", p.atraso7],
         ["atraso30", "Parcela paga com 8 a 30 dias de atraso", p.atraso30],
@@ -168,9 +208,9 @@
       const sub = g.itens.reduce((t, [k]) => t + ((comp[k] && comp[k].pontos) || 0), 0);
       soma += sub;
       return `<tr class="sc-rg-grupo"><td colspan="3">${e(g.nome)}</td><td class="sc-rg-pts ${cls(sub)}">${sinal(sub)}</td></tr>` +
-        g.itens.map(([k, txt, peso]) => {
-          const q = n[k] || 0, pts = (comp[k] && comp[k].pontos) || 0;
-          return `<tr class="sc-rg-item${q ? "" : " vazio"}"><td class="sc-rg-regra">${e(txt)}</td><td class="sc-rg-peso ${cls(peso)}" data-l="Pontos cada">${sinal(peso)}</td><td class="sc-rg-qtd" data-l="Cliente">${q}</td><td class="sc-rg-pts ${cls(pts)}" data-l="Pontos">${sinal(pts)}</td></tr>`;
+        g.itens.map(([k, txt, peso, pre]) => {
+          const q = k === "emDia" ? ((n.emDia || 0) + (n.tolerancia || 0)) : (n[k] || 0), pts = (comp[k] && comp[k].pontos) || 0;
+          return `<tr class="sc-rg-item${q ? "" : " vazio"}"><td class="sc-rg-regra">${e(txt)}</td><td class="sc-rg-peso ${cls(peso)}" data-l="Pontos cada">${pre || ""}${sinal(peso)}</td><td class="sc-rg-qtd" data-l="Cliente">${q}</td><td class="sc-rg-pts ${cls(pts)}" data-l="Pontos">${sinal(pts)}</td></tr>`;
         }).join("") + (g.nota ? `<tr class="sc-rg-nota"><td colspan="4">${e(g.nota)}</td></tr>` : "");
     }).join("");
     const bruto = p.base + soma;
@@ -179,7 +219,7 @@
     const lim = (f, i) => [Math.max(0, f.min), i < F.length - 1 ? F[i + 1].min : 1000];
     const barra = F.map((f, i) => { const [a, b] = lim(f, i); return `<div class="sc-rg-fx${f.nome === (res && res.faixa) ? " atual" : ""}" style="flex:${b - a};background:${f.cor}"><span>${e(f.nome)}</span><small>${a}${i < F.length - 1 ? "–" + (b - 1) : "+"}</small></div>`; }).join("");
     const prox = FAIXAS.slice().reverse().find((f) => f.min > score);
-    return `<p class="sc-rg-intro">O score vai de <b>0 a 1000</b>. Todo cliente começa em <b>${p.base}</b> e ganha ou perde pontos por lote, por parcela paga e por ocorrência.</p>
+    return `<p class="sc-rg-intro">O score vai de <b>0 a 1000</b>. Todo cliente começa em <b>${p.base}</b> e ganha ou perde pontos pelos lotes, pela pontualidade (percentual pago em dia), pelos atrasos e pelas ocorrências.</p>
       <div class="sc-rg-wrap"><table class="sc-rg">
         <thead><tr><th>Regra</th><th>Pontos cada</th><th>Cliente</th><th>Pontos do cliente</th></tr></thead>
         <tbody><tr class="sc-rg-grupo"><td colspan="3">Ponto de partida</td><td class="sc-rg-pts">${p.base}</td></tr>${linhas}</tbody>
@@ -343,13 +383,15 @@
   async function juridicoDoCliente(customerId, opts) {
     const sb = (opts && opts.sb) || (typeof window !== "undefined" ? window.sb : null);
     const id = String(customerId || "");
-    const r = { status: "", motivos: [], entrada: null, saida: null, notas: 0, processosContra: 0, erro: "" };
+    const r = { status: "", motivos: [], entrada: null, saida: null, notas: 0, processosContra: 0, ultimaData: "", erro: "" };
     if (!sb || !id) return r;
     const pega = (p) => Promise.resolve(p).then((x) => x, () => ({ data: null }));
-    const [cad, ult, hist, marc, notas, proc] = await Promise.all([
+    const [cad, ult, hist, histUlt, marc, notas, proc] = await Promise.all([
       pega(sb.from("sienge_customers").select("is_subjudice, subjudice_entry_date, subjudice_exit_date").eq("id", id).maybeSingle()),
       pega(sb.from("inadimplencia_snapshots").select("date, subjudice_detail").order("date", { ascending: false }).limit(1)),
       pega(sb.from("inadimplencia_snapshots").select("date").contains("subjudice_detail", { clients: [{ id }] }).order("date", { ascending: true }).limit(1)),
+      // 12/12/2026: última foto com o cliente no sub judice (data mais recente do jurídico, para a regra dos 3 anos).
+      pega(sb.from("inadimplencia_snapshots").select("date").contains("subjudice_detail", { clients: [{ id }] }).order("date", { ascending: false }).limit(1)),
       pega(sb.from("configuracoes").select("valor").eq("chave", "settings/subjudice_integra").maybeSingle()),
       pega(sb.from("jud_notes").select("id, date").eq("customer_id", id).limit(200)),
       pega(sb.from("processos_contra").select("id").eq("customer_id", id).limit(50))
@@ -376,7 +418,13 @@
     if (h) antes.push("apareceu no sub judice da inadimplência em " + String(h.date).split("-").reverse().join("/"));
     if (marcas.length) antes.push("já foi marcado como sub judice no Integra");
     if (r.notas) antes.push(r.notas + " nota(s) jurídica(s) na ficha");
-    if (antes.length) { r.status = "passou"; r.motivos = antes; }
+    if (antes.length) {
+      r.status = "passou"; r.motivos = antes;
+      const hu = histUlt && Array.isArray(histUlt.data) && histUlt.data[0];
+      const datas = [r.saida, r.entrada, hu && hu.date, h && h.date].concat(((notas && notas.data) || []).map((x) => x && x.date))
+        .map((x) => String(x || "").slice(0, 10)).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
+      r.ultimaData = datas.pop() || "";
+    }
     return r;
   }
 
@@ -392,7 +440,16 @@
     if (d.juridico === "sub_judice") nao.push("está no sub judice (cobrança judicial) hoje");
     if (n.inadimplente) nao.push(n.inadimplente + " contrato(s) com parcela em atraso hoje");
     if (res && !semHistorico && res.score < 450 && !n.inadimplente && d.juridico !== "sub_judice") nao.push("score " + res.score + " (" + res.faixa + ")");
-    if (d.juridico === "passou") cautela.push("já passou pelo jurídico");
+    const hojeV = d.hoje ? new Date(d.hoje) : new Date();
+    const mesesDe = (ds) => (hojeV - new Date(String(ds).slice(0, 10) + "T12:00:00")) / (86400000 * 30.44);
+    const mesAno = (ds) => String(ds).slice(5, 7) + "/" + String(ds).slice(0, 4);
+    const P = (res && res.pesos) || pesos();
+    // 12/12/2026: passou pelo jurídico pede cautela só se a última data jurídica for nos últimos 3 anos (sem data, pede).
+    if (d.juridico === "passou") {
+      const jd = String(d.juridicoData || "");
+      if (!jd || mesesDe(jd) <= (Number(P.mesesJuridicoCautela) || 36)) cautela.push("passou pelo jurídico" + (jd ? " (último registro em " + mesAno(jd) + ")" : ""));
+      else obs.push("passou pelo jurídico há mais de " + Math.round((Number(P.mesesJuridicoCautela) || 36) / 12) + " anos (último registro em " + mesAno(jd) + ")");
+    }
     // 11/12/2026: distrato só pesa no veredito se for a maior parte do histórico; senão vira observação.
     if (distratos) {
       const txt = distratos + " distrato(s)" + (n.distratoEmDia ? " (" + n.distratoEmDia + " com o cliente em dia na data)" : "");
@@ -405,17 +462,26 @@
       if (c.maiorAtrasoHoje > 90) cautela.push(t); else obs.push(t);
     });
     if (d.processosContra) cautela.push(d.processosContra + " processo(s) do cliente contra a empresa");
-    if (n.atraso90 || n.atrasoMais) cautela.push(((n.atraso90 || 0) + (n.atrasoMais || 0)) + " parcela(s) paga(s) com mais de 30 dias de atraso");
-    // 11/12/2026: score de 450 a 649 só pede cautela de quem ainda não quitou nenhum lote.
-    if (res && !semHistorico && res.score >= 450 && res.score < 650 && !n.quitado) cautela.push("score " + res.score + " (" + res.faixa + ")");
+    // 12/12/2026: atraso de mais de 30 dias pede cautela só se recente (12 meses) ou frequente (mais de 5% das parcelas);
+    // antigo e isolado vira observação, com a data.
+    const graves = n.atrasoGrave != null ? n.atrasoGrave : (n.atraso90 || 0) + (n.atrasoMais || 0);
+    if (graves) {
+      const pct = n.pagas ? graves / n.pagas * 100 : 100;
+      const pctTxt = String(Math.round(pct * 10) / 10).replace(".", ",") + "%";
+      if (n.atrasoGraveRecente) cautela.push(n.atrasoGraveRecente + " parcela(s) paga(s) com mais de 30 dias de atraso nos últimos " + (Number(P.mesesAtrasoCautela) || 12) + " meses");
+      else if (pct > (Number(P.pctAtrasoCautela) || 5)) cautela.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso (" + pctTxt + " das parcelas)");
+      else obs.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso" + (n.ultimoAtrasoGrave ? ", a última em " + mesAno(n.ultimoAtrasoGrave) : "") + " (" + pctTxt + " das parcelas)");
+    }
+    // 12/12/2026: o selo segue o score: de 450 a 649 pede cautela.
+    if (res && !semHistorico && res.score >= 450 && res.score < 650) cautela.push("score " + res.score + " (" + res.faixa + ")");
     if (n.quitado) bons.push(n.quitado + " lote(s) quitado(s)");
     if (n.aVista) bons.push(n.aVista + " lote(s) comprado(s) à vista");
-    if (n.emDia) bons.push(n.emDia + " parcela(s) paga(s) em dia");
+    if (n.pagas) bons.push(String(Math.round((n.pctEmDia || 0) * 1000) / 10).replace(".", ",") + "% do valor pago em dia (" + ((n.emDia || 0) + (n.tolerancia || 0)) + " de " + n.pagas + " parcelas)");
     if (n.adimplente) bons.push(n.adimplente + " lote(s) em dia");
-    if (nao.length) return { nivel: "nao", titulo: "Venda não recomendada", texto: "Só vender à vista ou depois de regularizar. Converse com o gestor antes de fechar.", motivos: nao.concat(cautela), bons, obs };
+    if (nao.length) return { nivel: "nao", titulo: "Venda não recomendada", texto: "Só vender à vista ou depois de regularizar. Converse com o gestor antes de fechar.", motivos: nao.concat(cautela), bons, obs, principal: nao[0] };
     if (semHistorico && !cautela.length) return { nivel: "novo", titulo: "Cliente sem histórico de compra", texto: "Sem contratos na Moura Leite: siga a análise de crédito padrão.", motivos: [], bons, obs };
-    if (cautela.length) return { nivel: "cautela", titulo: "Vender com cautela", texto: "Pode vender com garantias: entrada maior, prazo menor ou análise de crédito reforçada, com aprovação do gestor.", motivos: cautela, bons, obs };
-    return { nivel: "sim", titulo: "Pode vender", texto: "Bom pagador na Moura Leite. Venda liberada nas condições normais.", motivos: [], bons, obs };
+    if (cautela.length) return { nivel: "cautela", titulo: "Vender com cautela", texto: "Pode vender com garantias: entrada maior, prazo menor ou análise de crédito reforçada, com aprovação do gestor.", motivos: cautela, bons, obs, principal: cautela[0] };
+    return { nivel: "sim", titulo: "Pode vender", texto: "Bom pagador na Moura Leite. Venda liberada nas condições normais.", motivos: [], bons, obs, principal: res ? "Score " + res.score + " · " + res.faixa : "" };
   }
 
   return { PESOS, FAIXAS, calcular, composicaoHtml, regrasHtml, pesos, carregarPesos, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };

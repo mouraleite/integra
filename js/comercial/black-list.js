@@ -148,7 +148,7 @@
         contratos.forEach((c) => { const r = rbs.find((x) => String(x.receivableBillId) === c.titulo); c.rb = r || null; });
         const jur = await ScoreCliente.juridicoDoCliente(id, { contratos });
         const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
-        const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
+        const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
         if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
       } catch (e) {
         console.warn("[Black list] diagnóstico", e);
@@ -185,7 +185,7 @@
       const contratos = ScoreCliente.contratosDoSienge(deb, rbs);
       const jur = await ScoreCliente.juridicoDoCliente(id, { contratos });
       const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
-      const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
+      const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
       const n = res.contagem;
       return { score: res.score, faixa: res.faixa, nivel: ver.nivel, veredito: ver.titulo, motivos: ver.motivos.concat(ver.obs || []),
         quitados: n.quitado, emDia: n.adimplente, atraso: n.inadimplente, distratos: (n.distrato || 0) + (n.distratoEmDia || 0),

@@ -1,6 +1,6 @@
 /* 10/12/2026: Contas a receber > Configurações > Score do cliente.
    Pesos do score de 0 a 1000 da ficha do cliente (js/nucleo/score-cliente.js), em settings/score_cliente
-   ({ pesos: { base, emDia, atraso7, atraso30, atraso90, atrasoMais, quitado, adimplente, inadimplente, distrato, subJudice, passouJuridico,
+   ({ pesos: { base, pontualidade, parcelasMinimas, tetoCompras, pesoAtraso*, mesesAtrasoCautela, pctAtrasoCautela, mesesJuridicoCautela, emDia (antigo), atraso7, atraso30, atraso90, atrasoMais, quitado, adimplente, inadimplente, distrato, subJudice, passouJuridico,
    toleranciaDias, valorReferencia, fatorMin, fatorMax, multAVista }, por, em }).
    11/12/2026: parcela pesa pelo valor (fator = raiz(valor/valorReferencia), entre fatorMin e fatorMax):
    em dia ganha emDia × fator; atraso perde o peso ÷ fator. Compra à vista multiplica os pontos por multAVista.
@@ -10,13 +10,18 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const CAMPOS = [
     ["base", "Ponto de partida de todo cliente"],
-    ["emDia", "Cada parcela paga em dia ou antecipada"],
+    ["pontualidade", "Pontualidade: pontos máximos × % do valor pago em dia (à vista conta 100%)"],
+    ["parcelasMinimas", "Parcelas pagas para valer a pontualidade cheia (com menos, proporcional)"],
     ["toleranciaDias", "Dias de atraso tolerados sem perder pontos (compensação bancária)"],
     ["atraso7", "Cada parcela paga com até 7 dias de atraso (depois da tolerância)"],
     ["atraso30", "Cada parcela paga com 8 a 30 dias de atraso"],
     ["atraso90", "Cada parcela paga com 31 a 90 dias de atraso"],
     ["atrasoMais", "Cada parcela paga com mais de 90 dias de atraso"],
+    ["pesoAtrasoRecente", "Peso do atraso pago nos últimos 12 meses (×)"],
+    ["pesoAtraso3anos", "Peso do atraso pago entre 1 e 3 anos atrás (×)"],
+    ["pesoAtrasoAntigo", "Peso do atraso pago há mais de 3 anos (×)"],
     ["quitado", "Cada lote comprado e quitado"],
+    ["tetoCompras", "Máximo de pontos somados pelos lotes (quitados e em dia)"],
     ["multAVista", "Multiplicador dos pontos de compra e pagamento quando o lote foi comprado à vista"],
     ["valorReferencia", "Valor de parcela (R$) que vale o peso normal; parcela maior ganha mais e perde menos"],
     ["fatorMin", "Peso mínimo de uma parcela pelo valor (ex.: 0,5)"],
@@ -27,9 +32,13 @@
     ["inadimplente", "Cada contrato em atraso hoje"],
     ["distrato", "Cada distrato"],
     ["subJudice", "Cliente no sub judice hoje"],
-    ["passouJuridico", "Cliente que já passou pelo jurídico (vale um dos dois)"]
+    ["passouJuridico", "Cliente que já passou pelo jurídico (vale um dos dois)"],
+    ["mesesAtrasoCautela", "Venda com cautela: atraso de mais de 30 dias pago nos últimos N meses"],
+    ["pctAtrasoCautela", "Venda com cautela: % das parcelas pagas com mais de 30 dias de atraso acima de"],
+    ["mesesJuridicoCautela", "Venda com cautela: passou pelo jurídico nos últimos N meses"]
   ];
 
+  const DEC = ["fatorMin", "fatorMax", "multAVista", "fatorLoteMax", "pesoAtrasoRecente", "pesoAtraso3anos", "pesoAtrasoAntigo", "pctAtrasoCautela"];
   const App = {
     cfg: { pesos: {} },
     podeEditar() { return typeof window.hasFinCrAction !== "function" || window.hasFinCrAction("regras_cobranca", "editar"); },
@@ -45,13 +54,13 @@
       const SC = window.ScoreCliente; if (!SC) { box.textContent = "Recarregue a página."; return; }
       const P = SC.PESOS, ed = this.podeEditar(), cad = this.cfg.pesos || {};
       box.innerHTML = `
-        <p class="hon-internos-intro">Score do cliente na ficha (de 0 a 1000): todo cliente começa no ponto de partida e ganha ou perde pontos por parcela paga e por lote. Parcela de valor maior ganha mais pontos em dia e perde menos no atraso; compra à vista dobra os pontos de compra e pagamento. Faixas: 800+ Excelente · 650 a 799 Bom · 450 a 649 Regular · 300 a 449 Atenção · abaixo de 300 Risco alto. Deixe o campo vazio para usar o padrão.</p>
+        <p class="hon-internos-intro">Score do cliente na ficha (de 0 a 1000): todo cliente começa no ponto de partida e ganha pontos pelos lotes (com teto) e pela pontualidade (percentual do valor pago em dia) e perde pelos atrasos, que pesam menos quanto mais antigos. Compra à vista dobra os pontos do lote e conta 100% de pontualidade. Faixas: 800+ Excelente · 650 a 799 Bom · 450 a 649 Regular · 300 a 449 Atenção · abaixo de 300 Risco alto. Deixe o campo vazio para usar o padrão.</p>
         <section class="alcada-card hon-internos-card">
           <table style="width:100%;border-collapse:collapse;font-size:.9rem">
             <thead><tr style="text-align:left;color:#64748b"><th style="padding:8px">O que conta</th><th style="padding:8px">Padrão</th><th style="padding:8px">Pontos usados</th></tr></thead>
             <tbody>${CAMPOS.map(([k, t]) => `<tr style="border-top:1px solid #e5e7eb">
               <td style="padding:8px">${esc(t)}</td><td style="padding:8px">${P[k] > 0 && k !== "base" ? "+" : ""}${P[k]}</td>
-              <td style="padding:8px"><input type="number" step="${["fatorMin", "fatorMax", "multAVista", "fatorLoteMax"].includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${cad[k] != null && cad[k] !== "" ? esc(cad[k]) : ""}" placeholder="${P[k]}" style="width:110px" ${ed ? "" : "disabled"}></td></tr>`).join("")}</tbody>
+              <td style="padding:8px"><input type="number" step="${DEC.includes(k) ? "0.1" : "1"}" data-peso="${k}" value="${cad[k] != null && cad[k] !== "" ? esc(cad[k]) : ""}" placeholder="${P[k]}" style="width:110px" ${ed ? "" : "disabled"}></td></tr>`).join("")}</tbody>
           </table>
           ${ed ? `<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-primary btn-sm" id="score-config-salvar">Salvar</button></div>` : ""}
         </section>
@@ -63,7 +72,7 @@
       const pesos = {};
       document.querySelectorAll("#score-config-box input[data-peso]").forEach((i) => {
         const v = String(i.value).trim();
-        if (v !== "" && Number.isFinite(Number(v))) pesos[i.getAttribute("data-peso")] = ["fatorMin", "fatorMax", "multAVista", "fatorLoteMax"].includes(i.getAttribute("data-peso")) ? Math.round(Number(v) * 100) / 100 : Math.round(Number(v));
+        if (v !== "" && Number.isFinite(Number(v))) pesos[i.getAttribute("data-peso")] = DEC.includes(i.getAttribute("data-peso")) ? Math.round(Number(v) * 100) / 100 : Math.round(Number(v));
       });
       const u = (window.AppState && AppState.currentUser) || {};
       const novo = { pesos, por: u.name || u.nome || u.email || "", em: new Date().toISOString() };

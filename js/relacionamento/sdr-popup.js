@@ -52,11 +52,11 @@
       const jur = await SC.juridicoDoCliente(id, { contratos });
       const res = SC.calcular(contratos, null, { juridico: jur.status });
       const naLista = bl.find((x) => String(x.customerId) === String(id)) || null;
-      const ver = SC.vereditoVenda(res, { juridico: jur.status, processosContra: jur.processosContra, blackList: naLista, contratos });
+      const ver = SC.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: naLista, contratos });
       // 11/12/2026: o diagnóstico em PDF usa os contratos, a composição do score e o veredito completo.
       const emissao = {};
       rbs.forEach((rb) => { if (rb && rb.receivableBillId != null) emissao[String(rb.receivableBillId)] = String(rb.issueDate || rb.emissionDate || rb.documentDate || rb.creationDate || "").slice(0, 10); });
-      return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [],
+      return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [], principal: ver.principal || "",
         score: res.score, faixa: res.faixa, res, contratos, emissao, juridico: jur.status || "", blackList: naLista };
     },
     /* 11/12/2026: a oportunidade pode ter guardado outro cadastro do cliente (ex.: cadastro duplicado com o mesmo nome).
@@ -248,21 +248,25 @@
           distratos: ks.filter((k) => k.situacao === "distratado").length, atrasoHoje: ks.filter((k) => k.situacao === "inadimplente").length };
       };
       // "Por que": frases curtas, com ícone, montadas dos números e do veredito.
+      // 12/12/2026: ⚠️ só nos itens que puxaram o selo (motivos do veredito); o resto que não muda o selo fica com ℹ️.
       const porque = (c) => {
         const a = c.a, r = resumo(a), L = [];
-        const ok = (t) => L.push(["✅", t]), at = (t) => L.push(["⚠️", t]), no = (t) => L.push(["❌", t]);
+        const ok = (t) => L.push(["✅", t]), at = (t) => L.push(["⚠️", t]), no = (t) => L.push(["❌", t]), inf = (t) => L.push(["ℹ️", t]);
         if (a.nivel === "?") { at("Não deu para ler os contratos no Sienge" + (a.erro ? " (" + a.erro + ")" : "")); return L; }
+        const n = (a.res && a.res.contagem) || {};
         (a.nivel === "nao" ? a.motivos || [] : []).slice(0, 3).forEach(no);
+        (a.nivel === "cautela" ? a.motivos || [] : []).slice(0, 3).forEach(at);
         if (r.quitados) ok(`Quitou ${r.quitados} lote${r.quitados > 1 ? "s" : ""}${r.aVista ? `, ${r.aVista} à vista` : ""}`);
-        if (r.pagas) { const pct = Math.round(r.emDia / r.pagas * 100); (pct >= 90 ? ok : at)(`${r.emDia} de ${r.pagas} parcelas pagas em dia (${pct}%)`); }
-        if (r.mais30) at(`${r.mais30} parcela${r.mais30 > 1 ? "s" : ""} paga${r.mais30 > 1 ? "s" : ""} com mais de 30 dias de atraso`);
-        if (a.nivel !== "nao") {
-          if (!a.juridico) ok("Nunca passou pelo jurídico"); else at(a.juridico === "sub_judice" ? "Está no jurídico hoje" : "Já passou pelo jurídico");
-          if (r.distratos) at(`${r.distratos} distrato${r.distratos > 1 ? "s" : ""} no histórico`);
-          if (!r.atrasoHoje) ok("Nenhuma parcela em atraso hoje");
-          (a.nivel === "cautela" ? a.motivos || [] : []).slice(0, 2).forEach((m) => { if (!L.some((x) => x[1] === m)) at(m); });
+        if (r.pagas && n.pagas) {
+          const pct = Math.round((n.pctEmDia || 0) * 100);
+          (pct >= 90 ? ok : inf)(`${r.emDia} de ${r.pagas} parcelas pagas em dia (${pct}% do valor)`);
         }
-        return L.slice(0, 5);
+        if (a.nivel !== "nao") {
+          if (!a.juridico) ok("Nunca passou pelo jurídico");
+          if (!r.atrasoHoje) ok("Nenhuma parcela em atraso hoje");
+        }
+        (a.obs || []).slice(0, 2).forEach(inf);
+        return L.slice(0, 6);
       };
       const tituloPorque = { sim: "Por que vender de novo", cautela: "Pode vender, mas atenção", novo: "Sem histórico de pagamento", nao: "Por que não vender agora", "?": "O que aconteceu" };
       const barra = (k) => {
@@ -294,7 +298,7 @@
           <header style="background:${FUNDO[a.nivel]}">
             <div class="cli-id"><h3>${esc(c.x.cliente_nome || "Cliente")}</h3><p>${esc(c.x.empreendimento || "")}${lotesDe(c) ? " · " + esc(lotesDe(c)) : ""}${quitou ? " · quitou em " + esc(dataBr(quitou)) : ""}</p></div>
             <div class="cli-score">${gauge(a.score, 92)}<small>score</small></div>
-            <div class="selo" style="background:${COR[a.nivel]}">${SELO[a.nivel]}</div>
+            <div class="selo-box"><div class="selo" style="background:${COR[a.nivel]}">${SELO[a.nivel]}</div>${a.principal ? `<small class="selo-mot">${esc(a.principal)}</small>` : ""}</div>
           </header>
           <div class="cli-corpo">
             <div class="pq"><h4>${tituloPorque[a.nivel] || ""}</h4><ul>${porque(c).map(([i, t]) => `<li><span>${i}</span>${esc(t)}</li>`).join("")}</ul></div>
@@ -316,7 +320,7 @@
         <div class="vai"><b>${vaiSdr}</b> de ${clientes.length} cliente${clientes.length === 1 ? "" : "s"} vão para o SDR</div>
         <div class="regra">
           <div><span>🟢</span><b>Pode vender</b><small>pagou em dia e não tem pendência</small></div>
-          <div><span>🟡</span><b>Com cautela</b><small>já foi ao jurídico, teve distrato, atrasos acima de 30 dias ou score 450–649</small></div>
+          <div><span>🟡</span><b>Com cautela</b><small>jurídico nos últimos 3 anos, atraso acima de 30 dias recente ou frequente, distratos ou score 450–649</small></div>
           <div><span>🔴</span><b>Não vender</b><small>atraso hoje, jurídico ativo, black list ou score abaixo de 450</small></div>
         </div>
         <table class="lista">${clientes.map((c) => `<tr><td><span class="pt" style="background:${COR[c.a.nivel]}"></span>${esc(c.x.cliente_nome || "Cliente")}</td><td>${esc(lotesDe(c))}</td><td class="sc"><div class="scb"><i style="width:${Math.min(100, (Number(c.a.score) || 0) / 10)}%;background:${COR[c.a.nivel]}"></i></div><b>${c.a.score != null ? esc(c.a.score) : "—"}</b></td><td><span class="sl" style="background:${COR[c.a.nivel]}">${SELO[c.a.nivel]}</span></td></tr>`).join("")}</table>
@@ -339,6 +343,7 @@
         .cli header{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:10px 14px}
         .cli h3{margin:0;font-size:16px}.cli header p{margin:2px 0 0;font-size:11.5px;color:#475569}
         .cli-score{text-align:center}.cli-score small{display:block;font-size:9.5px;color:#64748b;margin-top:-2px}
+        .selo-box{max-width:170px;text-align:center}.selo-mot{display:block;font-size:10.5px;color:#475569;margin-top:5px;line-height:1.3}
         .selo{color:#fff;font-weight:900;font-size:13px;letter-spacing:.03em;border-radius:10px;padding:10px 14px;text-align:center;max-width:150px}
         .cli-corpo{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;padding:10px 14px}
         h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}
