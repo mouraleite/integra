@@ -4088,7 +4088,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     }
   }
   
-  const sidebarItem = document.querySelector(`.nav-item[data-tab="${tabId}"]`);
+  // 12/12/2026: os passos das Configurações gerais do app ficam todos sob o mesmo item do menu (que abre no passo 1).
+  const sidebarItem = document.querySelector(`.nav-item[data-tab="${/^app-cli-/.test(tabId) ? "app-cli-seguranca" : tabId}"]`);
   if (sidebarItem) {
     sidebarItem.classList.add("active");
   }
