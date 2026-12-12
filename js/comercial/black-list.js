@@ -88,6 +88,16 @@
   #bl-root td.n, #bl-root th.n { text-align: right; white-space: nowrap; }
   /* 12/12/2026: quadro Contratos no padrão de tabela do Integra; colunas de valores centralizadas. */
   #bl-root .bl-ct-box { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+  #bl-root .bl-cbar { align-items: flex-end; }
+  #bl-root .bl-cidf { flex: 0 1 460px; width: 460px; max-width: 100%; }
+  #bl-root .bl-cidf .ml-emp-filter-btn { height: 40px; border-color: #94a3b8; font: inherit; font-weight: 700; }
+  #bl-root .bl-cidf .ml-emp-filter-btn .bl-cid-seta { flex: none; color: #64748b; }
+  #bl-root .bl-cidf .ml-emp-filter-panel { width: 100%; max-width: 100%; }
+  #bl-root .bl-cidf .ml-emp-filter-list { max-height: 320px; }
+  #bl-root .bl-cid-it { justify-content: space-between; }
+  #bl-root .bl-cid-it b { font-size: .74rem; font-weight: 700; color: #105436; background: #ecfdf5; border-radius: 999px; padding: 2px 8px; flex: none; }
+  #bl-root .bl-cid-it.on, #bl-root .bl-cid-it:hover { background: #f1f5f9; }
+  #bl-root .bl-cid-it.atual span { color: #105436; font-weight: 800; }
   #bl-root .bl-score b.bl-score-sem { font-size: 1.9rem; line-height: 1.2; }
   #bl-root table.bl-ct { table-layout: fixed; min-width: 980px; }
   #bl-root table.bl-ct th { background: #1b8253; color: #fff; border: 0; padding: 9px 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
@@ -300,30 +310,34 @@
         else if (e.key === "Escape") box.hidden = true;
       };
     },
+    // 12/12/2026: filtro de cidade no padrão do filtro de empresa (botão + painel com busca), cada cidade com o nº de clientes.
     ligarCidades(r) {
-      const inp = r.querySelector("#bl-cidade"), box = r.querySelector("#bl-clista");
-      if (!inp || !box) return;
-      const lista = Array.isArray(this.cid.cidades) ? this.cid.cidades : [];
-      let sel = -1, vis = [];
-      const pintar = () => {
-        const q = this.normCidade(inp.value);
-        vis = lista.filter((x) => !q || x.c.includes(q)).sort((a, b) => (q ? (b.c.startsWith(q) - a.c.startsWith(q)) : 0) || b.n - a.n || a.c.localeCompare(b.c)).slice(0, 60);
-        sel = Math.min(sel, vis.length - 1);
-        box.innerHTML = vis.length ? vis.map((x, i) => `<button type="button" class="bl-cl-it${i === sel ? " on" : ""}" data-i="${i}"><span>${esc(this.nomeCidade(x.c))}</span><b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("") : `<div class="bl-cl-vazio">Nenhuma cidade com esse nome.</div>`;
-        box.hidden = false;
-        box.querySelectorAll(".bl-cl-it").forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); escolher(vis[Number(b.dataset.i)]); }; });
-        const on = box.querySelector(".bl-cl-it.on"); if (on) on.scrollIntoView({ block: "nearest" });
-      };
-      const escolher = (x) => { if (!x) return; inp.value = this.nomeCidade(x.c); box.hidden = true; this.gerarCidade(x.c); };
-      inp.onfocus = () => { sel = -1; pintar(); };
-      inp.oninput = () => { sel = -1; pintar(); };
-      inp.onblur = () => setTimeout(() => { box.hidden = true; }, 120);
-      inp.onkeydown = (e) => {
-        if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(vis.length - 1, sel + 1); pintar(); }
-        else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); pintar(); }
-        else if (e.key === "Enter" && sel >= 0 && vis[sel]) { e.preventDefault(); escolher(vis[sel]); }
-        else if (e.key === "Escape") box.hidden = true;
-      };
+      const wrap = r.querySelector("#bl-cidf"), btn = r.querySelector("#bl-cidbtn"), inp = r.querySelector("#bl-cidade"), box = r.querySelector("#bl-clista");
+      if (wrap && btn && inp && box) {
+        const lista = Array.isArray(this.cid.cidades) ? this.cid.cidades : [];
+        let sel = -1, vis = [];
+        const pintar = () => {
+          const q = this.normCidade(inp.value);
+          vis = lista.filter((x) => !q || x.c.includes(q)).sort((a, b) => (q ? (b.c.startsWith(q) - a.c.startsWith(q)) : 0) || b.n - a.n || a.c.localeCompare(b.c));
+          sel = Math.min(sel, vis.length - 1);
+          box.innerHTML = vis.length ? vis.map((x, i) => `<div class="ml-emp-filter-item bl-cid-it${i === sel ? " on" : ""}${this.cid.cidade === x.c ? " atual" : ""}" data-i="${i}"><span>${esc(this.nomeCidade(x.c))}</span><b>${x.n.toLocaleString("pt-BR")} ${x.n === 1 ? "cliente" : "clientes"}</b></div>`).join("") : `<div class="bl-cl-vazio">Nenhuma cidade com esse nome.</div>`;
+          box.querySelectorAll(".bl-cid-it").forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); escolher(vis[Number(b.dataset.i)]); }; });
+          const on = box.querySelector(".bl-cid-it.on"); if (on) on.scrollIntoView({ block: "nearest" });
+        };
+        const fora = (e) => { if (!wrap.contains(e.target)) fechar(); };
+        const fechar = () => { wrap.classList.remove("is-open"); document.removeEventListener("mousedown", fora); };
+        const abrir = () => { wrap.classList.add("is-open"); inp.value = ""; sel = -1; pintar(); inp.focus(); document.addEventListener("mousedown", fora); };
+        const escolher = (x) => { if (!x) return; fechar(); this.gerarCidade(x.c); };
+        btn.onclick = () => (wrap.classList.contains("is-open") ? fechar() : abrir());
+        inp.oninput = () => { sel = -1; pintar(); };
+        inp.onkeydown = (e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(vis.length - 1, sel + 1); pintar(); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); pintar(); }
+          else if (e.key === "Enter") { e.preventDefault(); escolher(vis[sel >= 0 ? sel : 0]); }
+          else if (e.key === "Escape") fechar();
+        };
+        this._abrirCidades = abrir;
+      }
       r.querySelectorAll("[data-blcid]").forEach((b) => { b.onclick = () => this.gerarCidade(b.getAttribute("data-blcid")); });
     },
     normCidade(x) { return String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(); },
@@ -395,7 +409,7 @@
             C.rel.push(Object.assign({ id: String(x.id), name: x.name, cpf: x.cpf, cnpj: x.cnpj, bairro: x.bairro || "" }, d));
             C.feitos++;
             if (C.feitos % 10 === 0 || C.feitos === fila.length) this.render();
-            else progresso("bl-rload", `Consultando o Sienge: ${C.feitos} de ${C.total} clientes`, C.feitos / C.total * 100);
+            else progresso("bl-rload", `Consultando no Sienge os clientes que moram em ${this.nomeCidade(C.cidade)}: ${C.feitos} de ${C.total}`, C.feitos / C.total * 100);
           }
         };
         await Promise.all([trab(), trab(), trab()]);
@@ -461,10 +475,14 @@
       }).join("");
       return `<div class="bl-card">
         ${C.cidades === "carregando" ? carregando("bl-cload", "Lendo as cidades dos clientes…", 10) : !Array.isArray(C.cidades) ? carregando("bl-cload", "Carregando as cidades…", 6) : `
-        <form class="bl-busca" id="bl-cform"><div class="bl-cwrap"><input id="bl-cidade" placeholder="Digite a cidade onde o cliente mora" value="${esc(C.cidade ? this.nomeCidade(C.cidade) : "")}" autocomplete="off"><div class="bl-clista" id="bl-clista" hidden></div></div>
-          <button class="bl-bt pri" type="submit" ${C.rodando ? "disabled" : ""}>Gerar</button>${C.cidade || C.rodando ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
-        ${rel.length || C.rodando ? "" : `<div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("")}</div>`}`}
-        ${C.rodando ? carregando("bl-rload", C.total ? `Consultando o Sienge: ${C.feitos} de ${C.total} clientes` : "Procurando os clientes com lote em " + this.nomeCidade(C.cidade) + "…", C.total ? C.feitos / C.total * 100 : 8, `<button type="button" class="bl-bt" data-blccancel>Cancelar</button>`) : ""}
+        <div class="bl-busca bl-cbar"><div class="ml-emp-filter bl-cidf" id="bl-cidf"><div class="ml-emp-filter-label">Cidade onde o cliente mora</div>
+          <button type="button" class="ml-emp-filter-btn" id="bl-cidbtn" ${C.rodando ? "disabled" : ""}><span>${C.cidade ? esc(this.nomeCidade(C.cidade)) + ((lista.find((x) => x.c === C.cidade) || {}).n ? " · " + lista.find((x) => x.c === C.cidade).n.toLocaleString("pt-BR") + " clientes" : "") : "Escolha a cidade"}</span><span class="bl-cid-seta" aria-hidden="true">▾</span></button>
+          <div class="ml-emp-filter-panel"><div class="ml-emp-filter-search"><input id="bl-cidade" placeholder="Buscar cidade…" autocomplete="off"></div>
+            <div class="ml-emp-filter-sec">${lista.length.toLocaleString("pt-BR")} cidades · ${lista.reduce((t, x) => t + x.n, 0).toLocaleString("pt-BR")} clientes</div>
+            <div class="ml-emp-filter-list" id="bl-clista"></div></div></div>
+          ${C.cidade || C.rodando ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</div>
+        ${rel.length || C.rodando ? "" : `<div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")} ${x.n === 1 ? "cliente" : "clientes"}</b></button>`).join("")}</div>`}`}
+        ${C.rodando ? carregando("bl-rload", C.total ? `Consultando no Sienge os clientes que moram em ${this.nomeCidade(C.cidade)}: ${C.feitos} de ${C.total}` : "Procurando os clientes que moram em " + this.nomeCidade(C.cidade) + "…", C.total ? C.feitos / C.total * 100 : 8, `<button type="button" class="bl-bt" data-blccancel>Cancelar</button>`) : ""}
         ${rel.length ? `<div class="bl-tb1" style="margin-top:12px">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont.novo ? chip("novo", "🆕 Sem histórico") : ""}${cont["?"] ? chip("?", "Sem consulta") : ""}
           <input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
           <span style="flex:1"></span><button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div>
