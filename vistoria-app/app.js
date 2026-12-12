@@ -206,11 +206,21 @@
     };
   }
 
-  async function entrar() {
+  /* 12/12/2026: quem volta da tela da Microsoft pelo "voltar" do celular deixa a marca de login em andamento
+     (interaction_in_progress) e o próximo toque falhava. Limpa a marca e tenta de novo uma vez. */
+  function limparLoginPendente() {
+    [window.sessionStorage, window.localStorage].forEach((st) => {
+      try { Object.keys(st).filter((k) => /interaction\.status|request\.params|request\.state|interaction_in_progress/i.test(k)).forEach((k) => st.removeItem(k)); } catch (e) {}
+    });
+    try { document.cookie.split(";").map((c) => c.split("=")[0].trim()).filter((k) => /^msal\./.test(k)).forEach((k) => { document.cookie = k + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"; }); } catch (e) {}
+  }
+  async function entrar(tentou) {
     try {
       await msalApp.loginRedirect({ scopes: ["User.Read"], prompt: "select_account" });
     } catch (e) {
-      telaEntrar("Não foi possível abrir o login: " + ((e && e.message) || e));
+      const msg = String((e && (e.errorCode || e.message)) || e);
+      if (!tentou && /interaction_in_progress/.test(msg)) { limparLoginPendente(); return entrar(true); }
+      telaEntrar("Não foi possível abrir o login. Feche o app e abra de novo.");
     }
   }
 

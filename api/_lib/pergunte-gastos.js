@@ -99,7 +99,19 @@ async function sienge(url, prazo, nivel) {
   const j = t ? JSON.parse(t) : {};
   return (j && j.data) || (Array.isArray(j) ? j : []);
 }
+// 12/12/2026: o Sienge é lento; a mesma consulta (período + centro) fica guardada 30 min na memória do servidor,
+// para a pergunta seguinte da conversa ("e por quê?", "compare com 2025") não esperar tudo de novo.
+const memSienge = new Map();
 async function outcomeP(ini, fim, cc, prazo, nivel) {
+  const k = ini + "|" + fim + "|" + (cc || "");
+  const m = memSienge.get(k);
+  if (m && Date.now() - m.em < 30 * 60e3) return m.d;
+  const d = await outcomePSienge(ini, fim, cc, prazo, nivel);
+  if (memSienge.size > 400) memSienge.clear();
+  memSienge.set(k, { em: Date.now(), d });
+  return d;
+}
+async function outcomePSienge(ini, fim, cc, prazo, nivel) {
   const url = `${SIENGE_BULK}?startDate=${ini}&endDate=${fim}&selectionType=P&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false&withBankMovements=true` + (cc ? `&costCentersId=${encodeURIComponent(cc)}` : "");
   try { return await sienge(url, prazo, 0); } catch (e) {
     if (e.status !== 507 || nivel > 5 || ini >= fim || Date.now() + 4000 > prazo) throw e;
@@ -127,8 +139,9 @@ async function lerSienge(ini, fim, ccs, prazo) {
 }
 
 /* ---------------- Ferramenta ---------------- */
-async function gastosPagos(input) {
-  const inicioMs = Date.now(), prazo = inicioMs + LIMITE_MS;
+async function gastosPagos(input, o) {
+  // 12/12/2026: respeita o prazo da pergunta toda (o modelo ainda precisa responder depois).
+  const inicioMs = Date.now(), prazo = Math.min(inicioMs + LIMITE_MS, o && o.prazo ? o.prazo - 14000 : Infinity);
   const hoje = hojeSP();
   const ano = hoje.slice(0, 4);
   const ini = /^\d{4}-\d{2}-\d{2}$/.test(input.data_inicio || "") ? input.data_inicio : ano + "-01-01";
