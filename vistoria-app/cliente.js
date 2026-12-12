@@ -465,7 +465,7 @@
       const quando = a.dias === 0 ? "vence hoje" : a.dias === 1 ? "vence amanhã" : "vence em " + a.dias + " dias";
       const ok = a.st === "pronto" || a.st === "gerado";
       const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos."
-        : a.juridico ? "Contrato com o jurídico: fale com a nossa central." : a.podeGerar ? "O boleto ainda não foi emitido. Toque em Gerar boleto." : "O boleto ainda não está disponível.";
+        : a.juridico ? "Contrato com o jurídico: fale com a nossa central." : a.atraso ? "Pague antes as parcelas em atraso." : a.podeGerar ? "O boleto ainda não foi emitido. Toque em Gerar boleto." : "O boleto ainda não está disponível.";
       return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small>${esc(c.empreendimento || "título " + a.titulo)} · ${esc(txt)}</small></span>
         ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : a.st === "sem_boleto" && a.podeGerar ? `<button type="button" class="btn" data-al-gerar="${esc(a.titulo)}|${esc(a.parcela)}">Gerar boleto</button>` : ""}</div>`;
     }).join("");
@@ -703,7 +703,7 @@
       const m = tvo.data && !tvo.entregue ? mesesAte(tvo.data) : null;
       cartaoTvo = `<div class="ob-tvo${tvo.entregue ? " ok-t" : ""}">
         <div class="ob-cal">${d ? `<i>${MES_ABR[d.getMonth()]}</i><b>${d.getFullYear()}</b>` : `<b>✓</b>`}</div>
-        <div class="ob-tvo-tx"><small>TVO · Termo de Verificação de Obras</small>
+        <div class="ob-tvo-tx"><small>TVO · Termo de Verificação de Obras <a href="#ob-tvo-info" class="ob-i" aria-label="O que é o TVO?">ⓘ</a></small>
           <b>${tvo.entregue ? (tvo.data ? "Emitido em " + data(tvo.data) : "Emitido") : "Previsão: " + data(tvo.data)}</b>
           ${m != null ? `<em>${m <= 0 ? "Previsto para este mês" : m === 1 ? "Falta cerca de 1 mês" : "Faltam cerca de " + m + " meses"}</em>` : ""}</div></div>`;
     }
@@ -713,7 +713,7 @@
         ${anelObra(pct, pct == null ? "em obras" : "concluída")}</div>
       ${cartaoTvo}
       ${(o.etapas || []).length || tvo ? `<div class="ob-sec">Etapas da obra</div>${htmlLinhaObra(o, false)}` : ""}
-      ${tvo ? `<div class="ob-info"><span>💡</span><div><b>O que o TVO libera</b><small>Com o TVO emitido pela Prefeitura, você já pode protocolar a aprovação do projeto da sua casa e começar a construir.</small></div></div>` : ""}
+      ${tvo ? `<div class="ob-info" id="ob-tvo-info"><span>💡</span><div><b>O que é o TVO?</b><small>É o documento em que a Prefeitura confirma que as obras do loteamento (ruas, água, esgoto, energia e drenagem) foram feitas e aprovadas.</small><small>Com ele emitido, você já pode protocolar o projeto da sua casa na Prefeitura e começar a construir.</small><small>Até lá, o lote ainda não pode receber construção.</small></div></div>` : ""}
       <button type="button" class="btn sec larga-bt" id="ob-fale">💬 Falar sobre a obra</button>`, (r) => {
       r.querySelector("#ob-fale").onclick = () => painelAtendimento("Obra do loteamento");
     });
@@ -913,24 +913,30 @@
       else if (venc.length && c.boletoAberto) blocoVenc = `<div class="grupo">Vencidas</div>
         <div class="bol-aberto"><b>Você já tem um boleto das parcelas vencidas</b><small>${c.boletoAberto.parcelas.length} parcela${c.boletoAberto.parcelas.length === 1 ? "" : "s"} · vence em ${data(c.boletoAberto.vencimento)}. Pague este boleto: não é possível gerar outro para as mesmas parcelas.</small>
         <button type="button" class="btn" id="bol-aberto">Ver o boleto</button></div>`;
-      else if (venc.length) blocoVenc = `<div class="grupo">Vencidas</div>
-        <p class="sub" style="margin:2px 0 6px">${venc.length === 1 ? "Gere o boleto da parcela vencida." : `Com ${venc.length} parcelas vencidas, o boleto precisa ter pelo menos <b>${minimo}</b> (as mais antigas). Marque em sequência, sem pular: sai um boleto só.`}</p>
-        ${venc.map((p, k) => `<label class="parc sel${k < minimo ? " obrig" : ""}"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) + " · " : ""}${p.dias} dias em atraso</small></div>
-          <div class="vl vl3"><span>original <b>${brl(p.valor)}</b></span><span>juros e multa <b>${brl(jm(p))}</b></span><span class="vc">corrigido <b>${brl(corr(p))}</b></span></div>
-          <input type="checkbox" data-vk="${k}" ${k < st.n ? "checked" : ""} ${k < minimo ? "disabled" : ""}></label>`).join("")}
-        <div class="grupo">Vencimento do boleto</div>
+      else if (venc.length) blocoVenc = `<div class="bo-topo"><b>Você tem ${venc.length === 1 ? "1 parcela em atraso" : venc.length + " parcelas em atraso"}</b>
+          <small>${brl(venc.reduce((t, p) => t + corr(p), 0))} com juros e multa</small></div>
+        <div class="bo-sec"><span>Escolha as parcelas</span>${venc.length > minimo && st.n < venc.length ? `<button type="button" class="bo-todas" id="bol-todas">Pagar todas (${venc.length})</button>` : ""}</div>
+        ${venc.length > 1 ? `<p class="bo-dica">${minimo > 1 ? `As <b>${minimo}</b> mais antigas são obrigatórias.` : "A mais antiga é obrigatória."} Marque em sequência, sem pular: sai um boleto só.</p>` : ""}
+        <div class="bo-lista">${venc.map((p, k) => `<label class="bo-p${k < st.n ? " on" : ""}${k < minimo ? " obrig" : ""}">
+          <div class="bo-p-dt"><b>${data(p.venc)}</b><small>${p.dias} dias em atraso</small></div>
+          <div class="bo-p-vl"><b>${brl(corr(p))}</b><small>${brl(p.valor)} + ${brl(jm(p))} de juros e multa</small></div>
+          ${k < minimo ? `<span class="bo-obr">obrigatória</span>` : `<input type="checkbox" data-vk="${k}" ${k < st.n ? "checked" : ""}><span class="bo-circ" aria-hidden="true"></span>`}</label>`).join("")}</div>
+        <div class="bo-sec"><span>Quando você vai pagar?</span></div>
         <div class="chips dias-uteis">${dias.map((d, k) => `<button type="button" data-dia="${k}" class="${st.dia === k ? "on" : ""}"><small>${diaSem(d)}</small>${data(d).slice(0, 5)}</button>`).join("")}</div>
-        ${txtReg ? `<p class="nota-reg">⏱️ ${esc(txtReg)}</p>` : ""}
-        <div class="resumo"><div><span>Valor original</span><b>${brl(tOrig)}</b></div><div><span>Juros e multa</span><b>${brl(tJm)}</b></div>
-          <div class="tot"><span>Valor corrigido · ${st.n} parcela${st.n === 1 ? "" : "s"}</span><span>${brl(tOrig + tJm)}</span></div></div>
-        <button type="button" class="btn lg" id="bol-gerar" ${st.n ? "" : "disabled"}>Gerar boleto de ${st.n} parcela${st.n === 1 ? "" : "s"} · vence ${dias[st.dia] ? data(dias[st.dia]).slice(0, 5) : ""}</button>`;
+        <div class="barra-fixa bo-barra"><div class="bo-tot"><span>${st.n} parcela${st.n === 1 ? "" : "s"}</span><b>${brl(tOrig + tJm)}</b></div>
+          <button type="button" class="btn lg" id="bol-gerar" ${st.n ? "" : "disabled"}>Gerar boleto · vence ${dias[st.dia] ? data(dias[st.dia]).slice(0, 5) : ""}</button>
+          ${txtReg ? `<p class="nota-reg">⏱️ ${esc(txtReg)}</p>` : ""}</div>`;
+      // 13/12/2026: contrato em atraso não gera boleto de parcela a vencer; só a 2ª via do que já foi emitido.
+      const bloqAV = venc.length > 0 || c.aVencerBloqueado;
+      const gerar = bloqAV ? [] : semBol;
       return `${blocoVenc}
-      ${bols.length || semBol.length ? `<div class="grupo">A vencer</div>` : ""}
-      ${bols.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
+      ${bols.length || gerar.length || (bloqAV && (c.aVencer || []).length) ? `<div class="grupo">A vencer</div>` : ""}
+      ${bols.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : "boleto já emitido"}</small></div>
         <div class="vl">${brl(p.valor)}</div><button type="button" class="btn sec" data-bol="${p.id}">2ª via</button></div>`).join("")}
-      ${semBol.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>boleto ainda não emitido</small></div>
+      ${gerar.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>boleto ainda não emitido</small></div>
         <div class="vl">${brl(p.valor)}</div><button type="button" class="btn" data-bol-av="${p.id}">Gerar boleto</button></div>`).join("")}
-      ${!venc.length && !c.aVencer.length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
+      ${bloqAV && (c.aVencer || []).length && !bols.length ? `<p class="bo-nota">📌 As próximas parcelas ficam disponíveis depois que as vencidas forem pagas.</p>` : ""}
+      ${!venc.length && !(c.aVencer || []).length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
       <div id="bol-res"></div>`;
     };
     const mostrar = (raiz, o) => { const res = raiz.querySelector("#bol-res"); res.innerHTML = (o.aviso ? `<div class="aviso-jur">${esc(o.aviso)}</div>` : "") + htmlBoletoPronto(o); ligarBoletoPronto(res, o); };
@@ -939,6 +945,8 @@
       raiz.querySelectorAll("[data-vk]").forEach((i) => {
         i.onchange = () => { const k = Number(i.getAttribute("data-vk")); st.n = Math.max(minimo, i.checked ? k + 1 : k); corpoPainel(html(), ligar); };
       });
+      const td = raiz.querySelector("#bol-todas");
+      if (td) td.onclick = () => { st.n = venc.length; corpoPainel(html(), ligar); };
       raiz.querySelectorAll("[data-dia]").forEach((b) => { b.onclick = () => { st.dia = Number(b.getAttribute("data-dia")); corpoPainel(html(), ligar); }; });
       const ab = raiz.querySelector("#bol-aberto");
       if (ab) ab.onclick = async () => {
@@ -995,7 +1003,13 @@
   /* 10/12/2026: Meus dados. Lê o cadastro do Sienge; salvar grava direto (quando liberado) ou vira pedido para a equipe.
      E-mail novo só depois do código enviado a ele. */
   const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
-  const foneFmt = (p) => "(" + p.ddd + ") " + (p.numero.length === 9 ? p.numero.replace(/(\d{5})(\d{4})/, "$1-$2") : p.numero.replace(/(\d{4})(\d{4})/, "$1-$2"));
+  // 13/12/2026: formata pelo número inteiro (DDD + número), porque o cadastro às vezes guarda o DDD partido.
+  const foneFmt = (p) => {
+    const d = so(String(p.ddd || "") + String(p.numero || "")).replace(/^0+/, "");
+    if (d.length < 10) return d;
+    const n = d.slice(2);
+    return "(" + d.slice(0, 2) + ") " + (n.length === 9 ? n.replace(/(\d{5})(\d{4})/, "$1-$2") : n.replace(/(\d{4})(\d{4})/, "$1-$2"));
+  };
   const cepFmt = (v) => so(v).slice(0, 8).replace(/(\d{5})(\d{1,3})/, "$1-$2");
   function endTxt(a) {
     if (!a || !a.rua) return "";
@@ -1071,15 +1085,23 @@
     const campo = (id, rot, val, extra) => `<div class="campo"><label for="${id}">${rot}</label><input id="${id}" value="${esc(val || "")}" ${extra || ""}></div>`;
     // 10/12/2026: um campo só por telefone, com máscara "(14) 99888-7766"; principal e remover com texto claro.
     const mascara = (v) => { const d = so(v).slice(0, 11); if (d.length <= 2) return d ? "(" + d : ""; const n = d.slice(2); return "(" + d.slice(0, 2) + ") " + (n.length > 8 ? n.slice(0, 5) + "-" + n.slice(5) : n.length > 4 ? n.slice(0, 4) + "-" + n.slice(4) : n); };
-    const htmlFones = () => fones.map((p, i) => `<div class="dd-fone">
-        <div class="dd-fone-cab"><b>Telefone ${i + 1}</b>${p.principal ? `<span class="dd-pri-on">★ Principal</span>` : `<button type="button" class="dd-pri-bt" data-pri="${i}">Tornar principal</button>`}</div>
-        <input class="dd-tel" data-i="${i}" data-k="fone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(DDD) número" value="${esc(mascara(String(p.ddd || "") + String(p.numero || "")))}">
-        <div class="dd-tipos">${["Celular", "Residencial", "Comercial"].map((t) => `<button type="button" class="dd-tipo${(p.tipo || "Celular") === t ? " on" : ""}" data-i="${i}" data-tipo="${t}">${t}</button>`).join("")}</div>
-        ${fones.length > 1 ? `<button type="button" class="dd-rem" data-rem="${i}">Remover este telefone</button>` : ""}</div>`).join("");
+    // 13/12/2026: cartão por telefone mais visual: ícone do tipo, ⭐ escolhe o principal, 🗑️ remove; aviso de número repetido.
+    const ICT = { Celular: "📱", Residencial: "🏠", Comercial: "💼" };
+    const chave = (p) => so(String(p.ddd || "") + String(p.numero || "")).replace(/^0+/, "");
+    const htmlFones = () => `<p class="dd-dica">Toque na <b>★</b> para escolher o telefone principal: é o primeiro que usamos para falar com você.</p>` + fones.map((p, i) => {
+      const dup = chave(p).length >= 10 && fones.findIndex((q) => chave(q) === chave(p)) < i;
+      return `<div class="dd-fone${p.principal ? " pri" : ""}">
+        <div class="dd-fone-l1"><span class="dd-fone-ic">${ICT[p.tipo] || "📱"}</span>
+          <input class="dd-tel" data-i="${i}" data-k="fone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(DDD) número" value="${esc(mascara(String(p.ddd || "") + String(p.numero || "")))}">
+          <button type="button" class="dd-star${p.principal ? " on" : ""}" data-pri="${i}" aria-label="${p.principal ? "Telefone principal" : "Tornar principal"}">★</button>
+          ${fones.length > 1 ? `<button type="button" class="dd-lixo" data-rem="${i}" aria-label="Remover este telefone">🗑️</button>` : ""}</div>
+        <div class="dd-tipos">${["Celular", "Residencial", "Comercial"].map((t) => `<button type="button" class="dd-tipo${(p.tipo || "Celular") === t ? " on" : ""}" data-i="${i}" data-tipo="${t}">${ICT[t]} ${t}</button>`).join("")}</div>
+        ${p.principal ? `<small class="dd-pri-tx">★ Telefone principal</small>` : ""}${dup ? `<small class="dd-dup">⚠️ Este número já está na lista. Você pode remover.</small>` : ""}</div>`;
+    }).join("");
     const form = () => bloco === "email"
       ? `${d.email ? `<p class="sub">E-mail atual: <b>${esc(d.email)}</b></p>` : ""}${campo("dd-email", "E-mail novo", "", 'type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com"')}<p class="nota">Vamos mandar um código para o e-mail novo, para confirmar que ele é seu.</p>`
       : bloco === "telefones"
-      ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="link" id="dd-mais">+ Adicionar telefone</button>` : ""}`
+      ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="dd-add" id="dd-mais">＋ Adicionar outro telefone</button>` : ""}`
       : `${campo("dd-cep", "CEP", cepFmt(a.cep), 'inputmode="numeric" maxlength="9" placeholder="00000-000"')}<p class="nota" id="dd-cep-st"></p>
         ${campo("dd-rua", "Rua", a.rua)}<div class="dd-2">${campo("dd-numero", "Número", a.numero)}${campo("dd-compl", "Complemento", a.complemento)}</div>
         ${campo("dd-bairro", "Bairro", a.bairro)}<div class="dd-2">${campo("dd-cidade", "Cidade", a.cidade)}<div class="campo"><label for="dd-uf">UF</label><select id="dd-uf"><option value=""></option>${UFS.map((u) => `<option${a.uf === u ? " selected" : ""}>${u}</option>`).join("")}</select></div></div>
@@ -2109,12 +2131,10 @@
     };
     if (R.bloqueado || !R.propostas.length) {
       return corpoPainel(`${cab}<div class="rn-calmo"><span class="rn-calmo-ic">💬</span><div><b>Vamos conversar sobre este contrato</b>
-          <p>${esc(R.motivoBloqueio || "Para este contrato, a renegociação é avaliada pela nossa equipe.")}</p></div></div>
-        <p class="sub">Peça uma proposta e a equipe de cobrança responde por aqui, em Meus pedidos.</p>
+          <p>${esc(R.motivoBloqueio || "Para este contrato, a renegociação é feita com a nossa equipe. Peça uma proposta e respondemos por aqui.")}</p></div></div>
         <div class="campo"><label>Recado (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: consigo pagar R$ 500 por mês"></textarea></div>
-        <button type="button" class="btn lg" id="rn-pedir">Pedir uma proposta à equipe</button><div id="rn-res"></div>
-        <div class="grupo">Prefere falar agora?</div>${CANAIS}`, (raiz) => {
-        escritorio(raiz);
+        <button type="button" class="btn lg" id="rn-pedir">Pedir uma proposta</button><div id="rn-res"></div>
+        <p class="rn-fale"><span>Prefere falar agora?</span><a href="tel:40202109">📞 4020-2109</a> <a href="https://wa.me/5540202109" target="_blank" rel="noopener">💬 WhatsApp</a></p>`, (raiz) => {
         raiz.querySelector("#rn-pedir").onclick = (ev) => enviar(raiz, ev.currentTarget, { modalidade: "avaliacao", total: R.total, totalVencido: R.totalVencido, encargos: R.encargos, bloqueado: !!R.bloqueado });
       });
     }

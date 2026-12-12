@@ -602,3 +602,70 @@ button.cd-linha:active { background: #f3f8f5; }
 .entrar.marca h1 { margin-top: 0; }
 .ml-barra { position: fixed; left: 0; right: 0; bottom: 0; height: 8px; display: flex; z-index: 1; }
 .ml-barra i { flex: 1; } .ml-barra i:nth-child(1) { background: #1d4b3b; } .ml-barra i:nth-child(2) { background: #24905a; } .ml-barra i:nth-child(3) { background: #8fc6a1; }
+
+/* 13/12/2026: Boletos enxuto (vencidas, obrigatórias, barra fixa) + TVO + renegociação sem canais */
+.bo-topo { background: #fef2f2; border: 1px solid #fecaca; border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; }
+.bo-topo b { display: block; font-size: 1.02rem; color: #991b1b; }
+.bo-topo small { color: #7f1d1d; font-size: .84rem; }
+.bo-sec { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; font-weight: 800; font-size: .9rem; }
+.bo-todas { border: 1px solid var(--verde2); background: #fff; color: var(--verde2); border-radius: 999px; padding: 5px 12px; font-weight: 700; font-size: .8rem; }
+.bo-dica { color: var(--suave); font-size: .78rem; margin: 0 0 6px; }
+.bo-lista { border: 1px solid #e5ece8; border-radius: 14px; overflow: hidden; }
+.bo-p { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 11px 12px; border-bottom: 1px solid #eef2f0; cursor: pointer; position: relative; }
+.bo-p:last-child { border-bottom: 0; }
+.bo-p.on { background: #f3faf6; }
+.bo-p-dt b { display: block; font-size: .92rem; } .bo-p-dt small { color: var(--vermelho); font-size: .74rem; font-weight: 600; }
+.bo-p-vl { text-align: right; } .bo-p-vl b { display: block; font-size: .98rem; } .bo-p-vl small { color: var(--suave); font-size: .7rem; }
+.bo-obr { font-size: .66rem; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: var(--verde2); background: #e3f1ea; border-radius: 999px; padding: 4px 8px; }
+.bo-p input[type=checkbox] { position: absolute; opacity: 0; pointer-events: none; }
+.bo-circ { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #cbd5d0; display: inline-block; }
+.bo-p.on .bo-circ { border-color: var(--verde2); background: var(--verde2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12l4 4 8-8' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E") center/16px no-repeat; }
+.bo-barra { margin-top: 12px; z-index: 3; }
+.bo-tot { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 6px; font-size: .86rem; color: var(--suave); }
+.bo-tot b { color: var(--texto, #0f172a); font-size: 1.12rem; }
+.bo-barra .nota-reg { margin: 6px 0 0; font-size: .72rem; }
+.bo-nota { background: #f6f8f7; border-radius: 12px; padding: 10px 12px; font-size: .84rem; color: #475569; }
+.ob-i { text-decoration: none; color: var(--verde2); font-weight: 800; margin-left: 2px; }
+.ob-info small { display: block; margin-top: 3px; }
+.rn-fale { text-align: center; color: var(--suave); font-size: .84rem; margin: 14px 0 4px; }
+.rn-fale a { display: inline-block; margin: 4px 4px 0; padding: 6px 12px; border-radius: 999px; background: #e8f5ee; color: var(--verde2); font-weight: 700; text-decoration: none; }
+/* 13/12/2026: telefones mais visuais */
+.dd-dica { font-size: .82rem; color: var(--suave); margin: 0 0 10px; }
+.dd-dica b { color: #d97706; }
+.dd-fone.pri { border-color: #fcd34d; background: #fffdf5; }
+.dd-fone-l1 { display: flex; align-items: center; gap: 8px; }
+.dd-fone-ic { font-size: 1.4rem; width: 32px; text-align: center; flex: none; }
+.dd-fone-l1 .dd-tel { flex: 1; min-width: 0; }
+.dd-star, .dd-lixo { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; font-size: 1.2rem; line-height: 1; padding: 0; color: #cbd5e1; }
+.dd-star.on { color: #f59e0b; border-color: #fcd34d; background: #fef3c7; }
+.dd-lixo { font-size: 1rem; }
+.dd-tipo { font-size: .78rem; padding: 7px 4px; }
+.dd-pri-tx { color: #92400e; font-weight: 700; font-size: .76rem; }
+.dd-dup { color: #b45309; font-size: .76rem; }
+.dd-add { width: 100%; border: 2px dashed #cfe3d7; background: #f8fbf9; color: var(--verde2); font: inherit; font-weight: 700; border-radius: 12px; padding: 12px; margin: 2px 0 6px; }
+
+/* 13/12/2026: padrão de formulário — campos e botões com a mesma altura, raio e alinhamento em todo o app */
+:root { --alt: 50px; --alt-p: 40px; --raio: 12px; }
+.campo input:not([type=range]):not([type=checkbox]):not([type=radio]), .campo select, .dd-tel {
+  box-sizing: border-box; height: var(--alt); padding: 0 14px; font: inherit; font-size: 1rem; line-height: normal;
+  border: 1px solid #cbd5e1; border-radius: var(--raio); background-color: #fff; color: var(--texto); }
+.campo select { -webkit-appearance: none; appearance: none; padding-right: 38px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' stroke='%2364748b' stroke-width='2' fill='none'/%3E%3C/svg%3E") right 12px center/18px no-repeat; }
+.campo textarea { box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: var(--raio); padding: 12px 14px; font-size: 1rem; min-height: 76px; }
+.campo input:focus, .campo select:focus, .campo textarea:focus, .dd-tel:focus { outline: 0; border-color: var(--verde2); box-shadow: 0 0 0 3px rgba(27,130,83,.15); }
+.campo label { min-height: 1.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-items: flex-end; }
+.btn { box-sizing: border-box; height: var(--alt); border-radius: var(--raio); white-space: nowrap; }
+.btn.lg { height: var(--alt); }
+.parc .btn, .bol-aberto .btn { height: var(--alt-p); }
+label.btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.btn-canal { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; border-radius: var(--raio); white-space: nowrap; }
+.an-acoes, .dd-2 { gap: 10px; align-items: end; }
+.dd-2 .campo { margin: 10px 0; }
+.dd-comp .dd-2 { margin-top: 8px; } .dd-comp .dd-2 .btn { width: 100%; font-size: .9rem; padding: 0 8px; }
+.rn-ent { border-radius: var(--raio); border-color: #cbd5e1; min-height: var(--alt); box-sizing: border-box; }
+.rn-ent input { height: calc(var(--alt) - 2px); }
+.dd-star, .dd-lixo { width: 44px; height: 44px; }
+.chips button { min-height: 36px; }
+.rn-fale span { display: block; margin-bottom: 4px; }
+.dd-2 { margin: 10px 0; } .dd-2 .campo { margin: 0; }
+.an-acoes { margin-top: 14px; }

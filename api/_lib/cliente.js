@@ -776,7 +776,9 @@ async function contratos(s) {
     const vInfo = porBill.get(String(c.titulo)) || {};
     if (c.situacao !== "quitado" && p.length) c.construcao = await construcaoDoLote(c, c.customerId || ids[0]).catch(() => null);
     c.dataContrato = String(vInfo.saleDate || vInfo.contractDate || vInfo.issueDate || "").slice(0, 10);
-    c.semBoleto = conf.boletos.gerarAVencer && !c.juridico ? perto.filter((x) => !boletos.includes(x)).map((x) => ({ id: x.id, venc: x.venc, valor: x.valor })) : [];
+    // 13/12/2026: contrato com parcela vencida não gera boleto de parcela a vencer (a 2ª via já emitida continua).
+    c.aVencerBloqueado = venc.length > 0;
+    c.semBoleto = conf.boletos.gerarAVencer && !c.juridico && !venc.length ? perto.filter((x) => !boletos.includes(x)).map((x) => ({ id: x.id, venc: x.venc, valor: x.valor })) : [];
     lista.push(Object.assign(c, {
       pago: ex ? ex.pago : (pago || c.recebido || 0), valorContrato: ex ? ex.valorContrato : null, pct: ex ? ex.pct : null, obra: obraDe(obras, c.empId, hoje), boletos, proxBoleto: (aVencer.find((x) => x.venc && x.venc > limite) || {}).venc || "",
       vencidas: venc, aVencer: aVencer.slice(0, 24), qtdAVencer: aVencer.length,
@@ -932,6 +934,7 @@ async function boletoVencidasAberto(cpf, billId, vencidas) {
 
 // 11/12/2026: boleto da parcela a vencer que ainda não foi emitido: o cliente gera pelo app (fora do jurídico),
 // no vencimento original, como o alerta de vencimento já fazia (prepayment-slip-register).
+const MSG_ATRASO_AVENCER = "Este contrato tem parcela em atraso. Primeiro pague as vencidas; depois o boleto das próximas parcelas fica disponível.";
 async function boletoAVencer(s, corpo, ip) {
   const b = await tituloDoCliente(s, corpo.titulo);
   const billId = so(corpo.titulo), instId = Number(so(corpo.parcela)), hoje = todayIsoSP();
@@ -942,6 +945,7 @@ async function boletoAVencer(s, corpo, ip) {
   let sv = await bol.segundaVia(billId, instId).catch(() => null);
   if (sv && sv.url) return { url: sv.url, linha: sv.linha, arquivo: "boleto-" + billId + "-" + instId + ".pdf", vencimento: p.venc };
   if (await emJuridico(b.customerId, billId)) throw Object.assign(new Error(MSG_JURIDICO), { http: 409 });
+  if ((await parcelasAbertas(billId)).some((x) => x.venc && x.venc < hoje)) throw Object.assign(new Error(MSG_ATRASO_AVENCER), { http: 409 });
   if (s.visto_por) throw Object.assign(new Error(MSG_PREVIA + " O cliente geraria aqui o boleto desta parcela."), { http: 403 });
   if (await contarLog(s.cpf, "boleto_gerado", 864e5) + await contarLog(s.cpf, "boleto_auto", 864e5) >= (await cfg()).limites.boletosDia)
     throw Object.assign(new Error("Você já gerou " + (await cfg()).limites.boletosDia + " boletos hoje. Para outro, fale com a cobrança."), { http: 429 });
@@ -1238,7 +1242,8 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataCo
     judicialQuebrado,
     motivoBloqueio: judicialQuebrado ? "Seu contrato tem um acordo feito com o nosso jurídico em atraso. Nesse caso, a negociação é feita direto com a nossa equipe."
       : bloqueado ? "Seu contrato tem um acordo anterior em atraso. Nesse caso a renegociação é avaliada pela nossa equipe."
-      : novo ? "A renegociação pelo app fica disponível depois de 1 ano de contrato e das " + RENEG_MIN_PAGAS + " primeiras parcelas pagas (você pagou " + (Number(qtdPagas) || 0) + "). Para agora, peça uma proposta à nossa equipe." : "",
+      // 13/12/2026: a regra de tempo de contrato não aparece para o cliente (para não esperar a data e atrasar).
+      : novo ? "Para este contrato, a renegociação é feita com a nossa equipe. Peça uma proposta e respondemos por aqui." : "",
     propostas: bloqueado || novo ? [] : propostas
   };
 }
@@ -1644,15 +1649,18 @@ async function alertas(s, corpo, ip) {
   for (const t of titulos) {
     let b;
     try { b = await tituloDoCliente(s, t); } catch (e) { continue; }
-    const perto = (await parcelasAbertas(t)).filter((p) => p.venc && p.venc >= hoje && p.venc <= limite).slice(0, 2);
+    const abertasT = await parcelasAbertas(t);
+    const atraso = abertasT.some((p) => p.venc && p.venc < hoje);
+    const perto = abertasT.filter((p) => p.venc && p.venc >= hoje && p.venc <= limite).slice(0, 2);
     for (const p of perto) {
       const dias = Math.round((Date.parse(p.venc + "T12:00:00Z") - Date.parse(hoje + "T12:00:00Z")) / 864e5);
       const base = { titulo: t, parcela: p.id, venc: p.venc, valor: p.valor, dias };
       const jur = await emJuridico(b.customerId, t).catch(() => false);
-      base.podeGerar = gerarAVencer && !jur; base.juridico = jur;
+      base.podeGerar = gerarAVencer && !jur && !atraso; base.juridico = jur;
+      if (atraso) base.atraso = true;
       let sv = await bol.segundaVia(t, p.id).catch(() => null);
       if (sv && sv.url) { out.push(Object.assign(base, { st: "pronto" })); continue; }
-      if (jur || s.visto_por || gerados >= MAX_AUTO_DIA) { out.push(Object.assign(base, { st: "sem_boleto" })); continue; }
+      if (jur || atraso || s.visto_por || gerados >= MAX_AUTO_DIA) { out.push(Object.assign(base, { st: "sem_boleto" })); continue; }
       try {
         const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
         const { companyId, conta } = await bol.contaDoCentroCusto(cc);
