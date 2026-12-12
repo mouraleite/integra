@@ -227,15 +227,10 @@
         return;
       }
       if (this.aba === "monitor") this.aba = "avaliacoes";
-      const det = this.avaliacoes.filter((a) => a.nota <= 3 && !a.tratado).length;
+      // 12/12/2026: as sub-abas (Avaliações, Assuntos do chat, Roteiro) viraram abas das Configurações gerais do app
+      // (js/configuracoes/app-cliente.js), e o "Simular no app" foi para a aba Simular.
+      if (["avaliacoes", "assuntos", "roteiro"].indexOf(this.aba) < 0) this.aba = "roteiro";
       raiz.innerHTML = `<div id="bc-root">
-        <div class="bc-abas">
-          <button class="bc-aba${this.aba === "avaliacoes" ? " on" : ""}" data-bcaba="avaliacoes">⭐ Avaliações${det ? ` <span style="color:#dc2626">(${det} detrator${det > 1 ? "es" : ""})</span>` : ""}</button>
-          <button class="bc-aba${this.aba === "assuntos" ? " on" : ""}" data-bcaba="assuntos">🧩 Assuntos do chat</button>
-          <button class="bc-aba${this.aba === "roteiro" ? " on" : ""}" data-bcaba="roteiro">📘 Roteiro do assistente</button>
-          ${this.podeSimular() ? `<button class="bc-bt${this.sim.aberto ? " pri" : ""}" data-bcsim style="margin-left:auto;align-self:center">📱 Simular no app</button>` : ""}
-        </div>
-        ${this.podeSimular() && this.sim.aberto ? this.htmlSimular() : ""}
         <div id="bc-corpo">${this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
       </div>`;
       this.ligar();
