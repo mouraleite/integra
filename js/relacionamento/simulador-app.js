@@ -15,6 +15,7 @@
 
   function fechar() {
     const m = document.getElementById("sim-app"); if (m) m.remove();
+    document.body.classList.remove("sim-com-lateral");
     window.removeEventListener("message", aoMensagem);
     atual = null;
   }
@@ -131,6 +132,8 @@
           <div class="sim-log" id="sim-log"><div class="sim-vazio">Abra o assistente (balão verde) no celular ao lado e faça uma pergunta. Aqui aparece o que a IA consultou, quanto tempo levou, as respostas sugeridas e o que iria para a central.</div></div></div>
       </div></div>`;
     document.body.appendChild(m);
+    // 12/12/2026: na Base de conhecimento o simulador fica fixo no espaço livre à direita; a tela encolhe para não ficar por baixo.
+    if (opts.lateral) document.body.classList.add("sim-com-lateral");
     m.onclick = (e) => { if (e.target === m) fechar(); };
     document.getElementById("sim-fechar").onclick = fechar;
     document.getElementById("sim-reiniciar").onclick = () => { document.getElementById("sim-log").innerHTML = `<div class="sim-vazio">Conversa reiniciada.</div>`; iniciar(); };

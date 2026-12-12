@@ -15455,3 +15455,9 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 .acfg-vozes-g .acfg-vozes { margin-top: 0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .acfg-voz label { overflow: hidden; flex: 1 1 auto; }
 .acfg-voz label b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 12/12/2026: simulador encaixado na lateral direita (Base de conhecimento), sem cobrir o editor */
+.sim-fundo.sim-lateral { top: 8px; bottom: 0; right: 0; left: auto; width: 440px; padding: 0 10px 10px 0; z-index: 900; }
+.sim-fundo.sim-lateral .sim-janela { height: 100%; max-height: none; width: 100%; border-radius: 12px; box-shadow: 0 4px 16px rgba(15,23,42,.10); }
+body.sim-com-lateral #bc-root { margin-right: 456px; }
+@media (max-width: 1100px) { body.sim-com-lateral #bc-root { margin-right: 0; } .sim-fundo.sim-lateral { width: min(440px, 92vw); z-index: 5000; } }
