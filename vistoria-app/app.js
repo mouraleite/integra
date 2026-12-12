@@ -407,11 +407,12 @@
   }
 
   function htmlInicio() {
-    return `<div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
+    // 12/12/2026: a versão fica no pé da tela (acima da barra de baixo), mesmo com os quadros fechados.
+    return `<div class="ini"><div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
       ${htmlResumo()}
       ${liberados().length ? "" : `<p class="rodape-ini">Nenhum módulo liberado para o seu perfil ainda. Fale com o administrador.</p>`}
-      ${versaoIntegra ? htmlVersao() : `<span data-versao></span>`}
-      ${dicaInstalar()}`;
+      ${dicaInstalar()}
+      ${versaoIntegra ? htmlVersao() : `<span class="versao-integra" data-versao></span>`}</div>`;
   }
 
   /* 10/12/2026: na home, lotes vendidos e distratados hoje, na semana e no mês (Sienge, mesma conta do Dashboard Comercial: contratos
@@ -970,6 +971,7 @@
     fundo.onclick = () => menu(false);
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
     ligarMenus();
+    const ini = raiz.querySelector(".ini"); if (ini) ini.style.setProperty("--ini-topo", Math.round(ini.getBoundingClientRect().top + window.scrollY) + "px");
     if (estado.tela === "inicio") carregarResumo();
     raiz.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => {
       const id = b.getAttribute("data-sec");

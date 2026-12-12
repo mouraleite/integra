@@ -1548,3 +1548,7 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .u-pago small { font-size: .7rem; font-weight: 700; color: #15803d; }
 .u-grade b .ruim, .u-grade .ruim { color: #b91c1c; }
 .u-det-parc { margin: 4px 0 8px; font-size: .78rem; } .u-det-parc summary { color: var(--verde); font-weight: 700; cursor: pointer; padding: 4px 0; }
+
+/* 12/12/2026: versão do app sempre no pé da tela inicial, logo acima da barra de baixo */
+.ini { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ini-topo, 80px) - 86px - env(safe-area-inset-bottom)); }
+.ini > .versao-integra { margin-top: auto; padding-top: 14px; text-align: left; padding-right: 150px; }
