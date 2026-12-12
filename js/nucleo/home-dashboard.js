@@ -954,13 +954,16 @@ const HomeDashboard = {
     
     const greetingEl = document.getElementById('home-op-greeting');
     if (greetingEl) {
-        greetingEl.textContent = `${greeting}, ${name.toUpperCase()}!`;
+        const nm = name ? name.charAt(0).toUpperCase() + name.slice(1).toLowerCase() : '';
+        greetingEl.textContent = nm ? `${greeting}, ${nm}!` : `${greeting}!`;
     }
     
     const quoteEl = document.getElementById('home-op-motivational');
     if (quoteEl) {
         quoteEl.textContent = `"${quote}"`;
     }
+    const dataEl = document.getElementById('home-op-data');
+    if (dataEl) { const t = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }); dataEl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
   },
 
   renderPetSelector() {
@@ -1012,6 +1015,24 @@ const HomeDashboard = {
     this.init();
   },
 
+  // 12/12/2026: números do dia no topo da Home da cobrança (só da fila da operadora).
+  renderKpis(lista, total) {
+    const el = document.getElementById('home-op-kpis');
+    if (!el) return;
+    const brl = (v) => 'R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n = lista.length;
+    const f = (min, max) => lista.filter((c) => (c.maxDaysDelay || 0) >= min && (c.maxDaysDelay || 0) <= max);
+    const ate30 = f(0, 30), ate90 = f(31, 90), mais90 = f(91, 1e9);
+    const soma = (L) => L.reduce((a, c) => a + (c.overdueValue || 0), 0);
+    const pct = (v) => total > 0 ? Math.round((v / total) * 100) + '% do valor' : '';
+    const card = (ico, cor, rot, val, sub) => `<div class="hop-kpi" style="--c:${cor}"><i data-lucide="${ico}"></i><div><span>${rot}</span><b>${val}</b><small>${sub}</small></div></div>`;
+    el.innerHTML = card('wallet', '#dc2626', 'Em atraso na sua fila', brl(total), `${n} títulos · média ${brl(n ? total / n : 0)}`)
+      + card('clock-3', '#16a34a', 'Até 30 dias', String(ate30.length), `${brl(soma(ate30))} · ${pct(soma(ate30))}`)
+      + card('clock-8', '#d97706', '31 a 90 dias', String(ate90.length), `${brl(soma(ate90))} · ${pct(soma(ate90))}`)
+      + card('alarm-clock', '#7f1d1d', 'Mais de 90 dias', String(mais90.length), `${brl(soma(mais90))} · ${pct(soma(mais90))}`);
+    el.style.display = n ? 'grid' : 'none';
+  },
+
   renderGrids() {
     if (!window.rawClientList) return;
     
@@ -1037,6 +1058,7 @@ const HomeDashboard = {
     const allDiasSorted = [...myClients].sort((a, b) => b.maxDaysDelay - a.maxDaysDelay);
     const top20DiasIds = new Set(allDiasSorted.slice(0, 20).map(c => `${c.customerId}-${c.saleId}`));
 
+    this.renderKpis(myClients, totalDelayedValue);
     const tbodyValores = document.getElementById('home-op-tbody-valores');
     if (topValores.length === 0) {
         tbodyValores.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px; color: #94a3b8;">Nenhum cliente em atraso na sua fila! 🎉</td></tr>';
@@ -1055,7 +1077,7 @@ const HomeDashboard = {
             const tooltip = `Parcelas em atraso: ${c.billCount || 1}&#10;Dias em atraso: ${c.maxDaysDelay} dias&#10;Último contato: ${lastContact}&#10;Próximo retorno: ${lastPromise}${extraInfo}`;
             
             return `
-            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" style="cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background='white'" title="${tooltip}">
+            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" class="is-clicavel" title="${tooltip}">
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; font-weight: 500; font-size: 0.85rem;">${c.saleId || '-'}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; color: #475569; font-size: 0.8rem; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${c.customerName || ''} ${warningIcon}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; text-align: right; color: #ef4444; font-weight: 600; font-size: 0.85rem;">${c.overdueValue.toLocaleString('pt-BR', {minimumFractionDigits:2})}</td>
@@ -1110,7 +1132,7 @@ const HomeDashboard = {
             
             const percent = totalDelayedValue > 0 ? ((c.overdueValue / totalDelayedValue) * 100).toFixed(1) : 0;
             return `
-            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" style="cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background='white'" title="${tooltip}">
+            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" class="is-clicavel" title="${tooltip}">
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; font-weight: 500; font-size: 0.85rem;">${c.saleId || '-'}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; color: #475569; font-size: 0.8rem; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${c.customerName || ''}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; text-align: right; color: #f59e0b; font-weight: 600; font-size: 0.85rem;">${c.maxDaysDelay} dias</td>

@@ -4001,21 +4001,21 @@ Promitente comprador(a)</textarea>
         </div>
 
         <!-- Container do Operador de Cobrança -->
-        <div id="home-operador-container" style="display: none; padding: 20px; height: 100%; overflow-y: auto; background-color: #ffffff;">
-          <!-- Header e Frase Motivacional -->
-          <div style="background: linear-gradient(135deg, #105436 0%, #1a7a50 100%); color: white; padding: 25px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 15px rgba(16,84,54,0.2); position: relative; overflow: hidden;">
-            <div style="position: relative; z-index: 2;">
-              <h2 id="home-op-greeting" style="margin: 0 0 10px 0; font-size: 1.8rem; font-weight: 700;">Bom dia, Operador!</h2>
-              <p id="home-op-motivational" style="margin: 0; font-size: 1.1rem; font-style: italic; opacity: 0.9;">"Acredite em si próprio e chegará um dia em que os outros não terão outra escolha senão acreditar com você."</p>
-              <div id="home-op-preview-bar" style="display: none; margin-top: 16px; align-items: center; gap: 10px; flex-wrap: wrap;">
-                <span style="font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; opacity: 0.9;">Visualizando como operadora:</span>
-                <select id="home-op-preview-select" onchange="window.setHomePreviewOperator(this.value)" style="border: none; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; font-weight: 600; color: #105436; background: #fff; cursor: pointer; max-width: 320px;"></select>
-                <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Resultado dos últimos 30 dias, o que fazer, o que ficou pendente e clientes para olhar (4 páginas)" style="display: none; align-items: center; gap: 6px; border: none; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer;"><i data-lucide="clipboard-list" style="width: 15px; height: 15px;"></i>Rodar diagnóstico</button>
-                <button type="button" id="home-op-diagnostico-email-btn" onclick="window.enviarDiagnosticoTeste()" title="Teste do e-mail de segunda (resumo + PDF) desta operadora: vai só para você" style="display: none; align-items: center; gap: 6px; border: none; border-radius: 8px; padding: 6px 12px; font-size: 0.85rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer;"><i data-lucide="mail" style="width: 15px; height: 15px;"></i>Enviar teste por e-mail</button>
-              </div>
+        <div id="home-operador-container" class="hop" style="display: none;">
+          <!-- 12/12/2026: cabeçalho limpo (sem a faixa verde), com a barra do administrador à direita e os números do dia. -->
+          <div class="hop-topo">
+            <div class="hop-ola">
+              <h2 id="home-op-greeting">Bom dia!</h2>
+              <p><span id="home-op-data"></span><span class="hop-sep">·</span><span id="home-op-motivational"></span></p>
             </div>
-            <i data-lucide="sparkles" style="position: absolute; right: 20px; top: 20px; width: 80px; height: 80px; opacity: 0.1; transform: rotate(15deg);"></i>
+            <div id="home-op-preview-bar" class="hop-admin" style="display: none;">
+              <label for="home-op-preview-select">Visualizando como</label>
+              <select id="home-op-preview-select" onchange="window.setHomePreviewOperator(this.value)"></select>
+              <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Resultado dos últimos 30 dias, o que fazer, o que ficou pendente e clientes para olhar (4 páginas)" style="display: none;"><i data-lucide="clipboard-list"></i>Rodar diagnóstico</button>
+              <button type="button" id="home-op-diagnostico-email-btn" onclick="window.enviarDiagnosticoTeste()" title="Teste do e-mail de segunda (resumo + PDF) desta operadora: vai só para você" style="display: none;"><i data-lucide="mail"></i>Enviar teste por e-mail</button>
+            </div>
           </div>
+          <div id="home-op-kpis" class="hop-kpis" style="display: none;"></div>
 
           <div id="home-op-escala" style="display: none; margin-bottom: 20px;"></div>
 
@@ -4029,40 +4029,40 @@ Promitente comprador(a)</textarea>
 
           <!-- Grids de Inadimplência (no topo para não ficar atrás dos insights) -->
           <div id="home-op-grids-container" style="display: none; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-            <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; display: flex; flex-direction: column;">
-              <div style="background: #f8fafc; padding: 15px 20px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 10px;">
+            <div class="hop-card">
+              <div class="hop-card-t">
                  <i data-lucide="trending-up" style="color: #ef4444; width: 20px;"></i>
-                 <h3 style="margin: 0; font-size: 1.1rem; color: #1e293b;">Top 10: Maiores Valores em Atraso</h3>
+                 <h3>Maiores valores em atraso</h3>
               </div>
               <div style="padding: 0; overflow-x: auto;">
-                <table class="table" style="margin: 0; width: 100%; border-collapse: collapse;">
-                  <thead style="background: #f1f5f9;">
+                <table class="table hop-table">
+                  <thead>
                     <tr>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: left; border-bottom: 1px solid #e2e8f0;">Título</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: left; border-bottom: 1px solid #e2e8f0;">Cliente</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: right; border-bottom: 1px solid #e2e8f0;">Valor</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: right; border-bottom: 1px solid #e2e8f0;">Peso</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: right; border-bottom: 1px solid #e2e8f0;">Dias</th>
+                      <th>Título</th>
+                      <th>Cliente</th>
+                      <th class="is-right">Valor</th>
+                      <th class="is-right">Peso</th>
+                      <th class="is-right">Dias</th>
                     </tr>
                   </thead>
                   <tbody id="home-op-tbody-valores"></tbody>
                 </table>
               </div>
             </div>
-            <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; display: flex; flex-direction: column;">
-              <div style="background: #f8fafc; padding: 15px 20px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 10px;">
+            <div class="hop-card">
+              <div class="hop-card-t">
                  <i data-lucide="clock" style="color: #f59e0b; width: 20px;"></i>
-                 <h3 style="margin: 0; font-size: 1.1rem; color: #1e293b;">Top 10: Maiores Dias em Atraso</h3>
+                 <h3>Mais dias em atraso</h3>
               </div>
               <div style="padding: 0; overflow-x: auto;">
-                <table class="table" style="margin: 0; width: 100%; border-collapse: collapse;">
-                  <thead style="background: #f1f5f9;">
+                <table class="table hop-table">
+                  <thead>
                     <tr>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: left; border-bottom: 1px solid #e2e8f0;">Título</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: left; border-bottom: 1px solid #e2e8f0;">Cliente</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: right; border-bottom: 1px solid #e2e8f0;">Dias Atraso</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: right; border-bottom: 1px solid #e2e8f0;">Peso</th>
-                      <th style="font-size: 0.8rem; padding: 8px 15px; text-align: right; border-bottom: 1px solid #e2e8f0;">Valor</th>
+                      <th>Título</th>
+                      <th>Cliente</th>
+                      <th class="is-right">Dias</th>
+                      <th class="is-right">Peso</th>
+                      <th class="is-right">Valor</th>
                     </tr>
                   </thead>
                   <tbody id="home-op-tbody-dias"></tbody>

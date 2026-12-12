@@ -15411,3 +15411,38 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 .est-stock-table .est-status-chip, .est-stock-table .est-fin-chip { padding: 1px 7px; font-size: 0.68rem; }
 .est-stock-table .est-btn-extrato { width: 24px; height: 24px; border-radius: 6px; }
 .est-stock-table .est-btn-extrato svg { width: 13px; height: 13px; }
+
+/* 12/12/2026: Home da cobrança (Minha cobrança) sem a faixa verde: cabeçalho limpo, números do dia e tabelas no padrão do centro de custo. */
+.hop{padding:18px 22px;height:100%;overflow-y:auto;background:#f8fafc}
+.hop-topo{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:4px 2px 14px;margin-bottom:16px;border-bottom:1px solid #e2e8f0}
+.hop-ola h2{margin:0;font-size:1.45rem;font-weight:800;color:#0f172a;letter-spacing:-.01em}
+.hop-ola p{margin:4px 0 0;font-size:.85rem;color:#64748b}
+.hop-ola #home-op-data{font-weight:600;color:#1b8253}
+.hop-ola #home-op-motivational{font-style:italic}
+.hop-sep{margin:0 8px;color:#cbd5e1}
+.hop-admin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:6px 8px}
+.hop-admin label{font-size:.72rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin:0 2px 0 4px}
+.hop-admin select{height:32px;border:1px solid #cbd5e1;border-radius:8px;padding:0 8px;font-size:.82rem;font-weight:600;color:#0f172a;background:#fff;max-width:300px;cursor:pointer}
+.hop-admin button{height:32px;display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font-size:.8rem;font-weight:700;color:#105436;background:#fff;cursor:pointer}
+.hop-admin button:hover{background:#f0fdf4;border-color:#1b8253}
+.hop-admin button svg{width:15px;height:15px}
+.hop-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.hop-kpi{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;border-left:4px solid var(--c)}
+.hop-kpi>svg{width:22px;height:22px;color:var(--c);flex:0 0 auto}
+.hop-kpi div{min-width:0}
+.hop-kpi span{display:block;font-size:.72rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em}
+.hop-kpi b{display:block;font-size:1.3rem;font-weight:800;color:#0f172a;line-height:1.25}
+.hop-kpi small{display:block;font-size:.75rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hop-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.hop-card-t{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #e2e8f0}
+.hop-card-t h3{margin:0;font-size:.98rem;font-weight:800;color:#0f172a}
+.hop-card-t svg{width:18px;height:18px}
+.hop-table{margin:0;width:100%;border-collapse:collapse;font-size:.8rem}
+.hop-table thead th{position:sticky;top:0;background:#1b8253!important;color:#fff!important;font-size:.72rem;font-weight:700;padding:7px 12px;text-align:left;white-space:nowrap;border:0}
+.hop-table thead th.is-right{text-align:right}
+.hop-table tbody td{padding:6px 12px!important;white-space:nowrap;border-bottom:1px solid #f1f5f9}
+.hop-table tbody tr:nth-child(even){background:#f8fafc}
+.hop-table tbody tr.is-clicavel{cursor:pointer}
+.hop-table tbody tr.is-clicavel:hover{background:#ecfdf5}
+#home-op-grids-container,#home-op-charts-container{gap:16px!important;margin-bottom:16px!important}
+@media (max-width:1100px){.hop-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#home-op-grids-container{grid-template-columns:1fr!important}}
