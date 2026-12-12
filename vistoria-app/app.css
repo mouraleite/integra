@@ -1193,6 +1193,17 @@ body.pg-aberto { overflow: hidden; }
 .pg-tab th { background: #105436; color: #fff; text-align: left; padding: 4px 6px; white-space: nowrap; }
 .pg-tab td { border-bottom: 1px solid #e2e8f0; padding: 4px 6px; white-space: nowrap; }
 .pg-tab small { color: var(--suave); }
+.pg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+.pg-kpi { background: #f1f5f9; border-radius: 10px; padding: 7px 9px; display: grid; gap: 1px; min-width: 0; }
+.pg-kpi small { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: .02em; }
+.pg-kpi b { font-size: 0.98rem; color: #0f172a; overflow-wrap: anywhere; }
+.pg-kpi i { font-style: normal; font-size: 0.68rem; color: #475569; }
+.pg-kpi.bom { background: #ecfdf5; } .pg-kpi.bom i { color: #047857; }
+.pg-kpi.ruim { background: #fef2f2; } .pg-kpi.ruim i { color: #b91c1c; }
+.pg-kpi.dest { background: #105436; } .pg-kpi.dest small { color: #d1fae5; } .pg-kpi.dest b, .pg-kpi.dest i { color: #fff; }
+.pg-lac { margin-top: 6px; font-size: 0.74rem; color: var(--suave); }
+.pg-lac summary { cursor: pointer; font-weight: 600; }
+.pg-lac div { padding: 3px 0; border-bottom: 1px dashed var(--borda); }
 .pg-acoes { margin-top: 6px; }
 .pg-acoes button { border: 0; background: none; color: var(--suave); font-size: 0.75rem; font-weight: 700; padding: 0; }
 .pg-pensando span { animation: pgPisca 1.2s infinite; }

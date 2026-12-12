@@ -8,7 +8,7 @@
   "use strict";
   const CHAVE = "pergunte-integra";
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const EXEMPLOS = ["Onde vejo as notificações de cobrança?", "Quantos lotes disponíveis temos por empreendimento?", "Quanto temos vencido na carteira hoje?", "Relatório em PDF das vendas deste ano"];
+  const EXEMPLOS = ["Quanto gastamos de energia elétrica no escritório de Botucatu em 2025 e 2026?", "Quantos lotes disponíveis temos por empreendimento?", "Quanto temos vencido na carteira hoje?", "Relatório em PDF das vendas deste ano"];
   const est = { aberto: false, ocupado: false, msgs: [], areas: null, restantes: null };
   try { const o = JSON.parse(sessionStorage.getItem(CHAVE) || "null"); if (o && Array.isArray(o.msgs)) est.msgs = o.msgs; } catch (e) {}
   const guardar = () => { try { sessionStorage.setItem(CHAVE, JSON.stringify({ msgs: est.msgs.slice(-30) })); } catch (e) {} };
@@ -29,16 +29,22 @@
 
   // Texto simples com listas "- " e **negrito**.
   const texto = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").split("\n").map((l) => /^\s*[-•]\s+/.test(l) ? `<span class="pg-li">${l.replace(/^\s*[-•]\s+/, "")}</span>` : l).join("<br>").replace(/<\/span><br>/g, "</span>");
+  const TOM = { bom: "bom", ruim: "ruim", destaque: "dest" };
+  function htmlKpis(r) {
+    if (!r.kpis || !r.kpis.length) return "";
+    return `<div class="pg-kpis">${r.kpis.map((k) => `<div class="pg-kpi ${TOM[k.tom] || ""}"><small>${esc(k.rotulo)}</small><b>${esc(k.valor)}</b>${k.sub ? `<i>${esc(k.sub)}</i>` : ""}</div>`).join("")}</div>`;
+  }
   function htmlRel(r, i) {
     if (!r) return "";
+    r.secoes = r.secoes || [];
     const s = r.secoes.find((x) => x.colunas.length && x.linhas.length);
     const tab = s ? `<div class="pg-tab"><table><thead><tr>${s.colunas.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${s.linhas.slice(0, 8).map((l) => `<tr>${l.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>${s.linhas.length > 8 ? `<small>+ ${s.linhas.length - 8} linha(s) no PDF</small>` : ""}</div>` : "";
-    return `<div class="pg-rel"><b>📄 ${esc(r.titulo)}</b>${tab}<button type="button" class="btn" data-pgpdf="${i}">Baixar PDF</button></div>`;
+    return `<div class="pg-rel"><b>📄 ${esc(r.titulo)}</b>${htmlKpis(r)}${tab}<button type="button" class="btn" data-pgpdf="${i}">Baixar PDF</button></div>`;
   }
   function htmlMsgs() {
     if (!est.msgs.length) {
       return `<div class="pg-msg ia">Olá! Pergunte sobre o Integra, o app, os processos ou os números da sua área. Eu só mostro o que o seu perfil no Integra libera.${est.areas ? `<br><small class="pg-areas">Números liberados para você: ${est.areas.length ? esc(est.areas.join(", ")) : "nenhum (só telas e processos)"}.</small>` : ""}</div>
-        <div class="pg-ex">${EXEMPLOS.map((t) => `<button type="button" data-pgex="${esc(t)}">${esc(t)}</button>`).join("")}</div>`;
+        <div class="pg-ex">${(est.sugestoes && est.sugestoes.length ? est.sugestoes.concat(EXEMPLOS.filter((e) => est.sugestoes.indexOf(e) < 0)).slice(0, 4) : EXEMPLOS).map((t) => `<button type="button" data-pgex="${esc(t)}">${esc(t)}</button>`).join("")}</div>${est.lacunas && est.lacunas.length ? `<details class="pg-lac"><summary>Perguntas sem resposta (${est.lacunas.length}) · só ADM</summary>${est.lacunas.map((t) => `<div>${esc(t)}</div>`).join("")}</details>` : ""}`;
     }
     return est.msgs.map((m, i) => m.papel === "user" ? `<div class="pg-msg eu">${m.voz ? "🎤 " : ""}${esc(m.texto)}</div>`
       : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes"><button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
@@ -85,38 +91,137 @@
     if (!(J.API && J.API.autoTable)) await carregar("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js");
     return J;
   }
+  /* PDF em formato de dashboard (13/12/2026): faixa, indicadores, gráficos e tabelas curtas; tenta caber numa página. */
+  const VERDE = [16, 84, 54], CORES = [[16, 84, 54], [220, 38, 38], [37, 99, 235]];
+  const TONS_PDF = { bom: { f: [236, 253, 245], t: [4, 120, 87] }, ruim: { f: [254, 242, 242], t: [185, 28, 28] }, destaque: { f: [16, 84, 54], t: [255, 255, 255] }, neutro: { f: [241, 245, 249], t: [71, 85, 105] } };
+  function abrev(v) {
+    const a = Math.abs(v), sinal = v < 0 ? "-" : "";
+    const f = (n, d) => n.toLocaleString("pt-BR", { maximumFractionDigits: d });
+    if (a >= 1e6) return sinal + f(a / 1e6, 1) + " mi";
+    if (a >= 1e4) return sinal + f(a / 1e3, 0) + " mil";
+    if (a >= 1e3) return sinal + f(a / 1e3, 1) + " mil";
+    return sinal + f(a, a < 10 ? 1 : 0);
+  }
+  function grafico(doc, g, x, y, w, h) {
+    const n = g.rotulos.length, todos = g.series.flatMap((s) => s.valores);
+    let max = Math.max(0, ...todos), min = Math.min(0, ...todos);
+    if (max === min) max = min + 1;
+    doc.setLineWidth(0.4);
+    if (g.series.length > 1) {
+      let lx = x + w;
+      doc.setFontSize(7);
+      g.series.slice().reverse().forEach((s, k) => {
+        const i = g.series.length - 1 - k, tw = doc.getTextWidth(s.nome) + 14;
+        lx -= tw; doc.setFillColor(...CORES[i]); doc.rect(lx, y + 1, 7, 7, "F"); doc.setTextColor(71, 85, 105); doc.text(s.nome, lx + 10, y + 7.5);
+      });
+      y += 12; h -= 12;
+    }
+    if (g.tipo === "barras_horizontais") {
+      const rotW = Math.min(150, w * 0.36), area = w - rotW - 40, linha = Math.min(16, h / n), bh = linha * 0.68 / g.series.length;
+      const zero = x + rotW + area * (-min / (max - min));
+      g.rotulos.forEach((r, i) => {
+        const cy = y + i * linha;
+        doc.setFontSize(7); doc.setTextColor(51, 65, 85);
+        doc.text(doc.splitTextToSize(r, rotW - 6)[0], x + rotW - 4, cy + linha / 2 + 2.5, { align: "right" });
+        g.series.forEach((s, k) => {
+          const v = s.valores[i] || 0, len = area * Math.abs(v) / (max - min);
+          doc.setFillColor(...CORES[k]);
+          doc.rect(v >= 0 ? zero : zero - len, cy + linha * 0.16 + k * bh, Math.max(len, 0.5), bh, "F");
+          doc.setFontSize(6.5); doc.setTextColor(71, 85, 105);
+          doc.text(abrev(v), (v >= 0 ? zero + len : zero) + 3, cy + linha * 0.16 + k * bh + bh / 2 + 2.2);
+        });
+      });
+      return;
+    }
+    const base = y + h - 14, alto = h - 26, esc_ = (v) => base - alto * (v - min) / (max - min), zeroY = esc_(0);
+    doc.setDrawColor(226, 232, 240);
+    [0, 0.5, 1].forEach((t) => { const v = min + (max - min) * t, yy = esc_(v); doc.line(x + 30, yy, x + w, yy); doc.setFontSize(6.5); doc.setTextColor(148, 163, 184); doc.text(abrev(v), x + 27, yy + 2, { align: "right" }); });
+    const x0 = x + 34, larg = (w - 36) / n;
+    const passo = Math.ceil(n / Math.max(1, Math.floor((w - 36) / 34)));
+    g.rotulos.forEach((r, i) => { if (i % passo === 0) { doc.setFontSize(6.5); doc.setTextColor(100, 116, 139); doc.text(String(r).slice(0, 10), x0 + larg * i + larg / 2, base + 9, { align: "center" }); } });
+    if (g.tipo === "linha") {
+      g.series.forEach((s, k) => {
+        doc.setDrawColor(...CORES[k]); doc.setLineWidth(1.4);
+        s.valores.forEach((v, i) => { if (i) doc.line(x0 + larg * (i - 0.5), esc_(s.valores[i - 1]), x0 + larg * (i + 0.5), esc_(v)); });
+        doc.setFillColor(...CORES[k]);
+        s.valores.forEach((v, i) => doc.circle(x0 + larg * (i + 0.5), esc_(v), 1.6, "F"));
+        if (g.series.length === 1 && n <= 14) s.valores.forEach((v, i) => { doc.setFontSize(6.3); doc.setTextColor(51, 65, 85); doc.text(abrev(v), x0 + larg * (i + 0.5), esc_(v) - 4, { align: "center" }); });
+      });
+      doc.setLineWidth(0.4);
+      return;
+    }
+    const bw = larg * 0.72 / g.series.length;
+    g.series.forEach((s, k) => s.valores.forEach((v, i) => {
+      const bx = x0 + larg * i + larg * 0.14 + k * bw, yy = esc_(v);
+      doc.setFillColor(...CORES[k]); doc.rect(bx, Math.min(yy, zeroY), bw, Math.max(Math.abs(zeroY - yy), 0.5), "F");
+      if (n * g.series.length <= 16) { doc.setFontSize(6.3); doc.setTextColor(51, 65, 85); doc.text(abrev(v), bx + bw / 2, (v >= 0 ? yy - 3 : yy + 8), { align: "center" }); }
+    }));
+  }
   async function pdf(m, b) {
     if (!m || !m.relatorio) return;
     const rot = b.textContent; b.disabled = true; b.textContent = "Gerando PDF…";
     try {
       const J = await jsPdf();
+      const R = m.relatorio, secoes = R.secoes || [], kpis = R.kpis || [];
       const doc = new J({ unit: "pt", format: "a4" });
-      const W = doc.internal.pageSize.getWidth(), M = 40, verde = [16, 84, 54];
+      const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 30, CW = W - 2 * M;
       const u = (window.IntegraCelular && window.IntegraCelular.usuario && window.IntegraCelular.usuario()) || {};
       const quando = new Date(m.em || Date.now()).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-      doc.setFillColor(...verde); doc.rect(0, 0, W, 56, "F");
-      doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.text(m.relatorio.titulo, M, 34, { maxWidth: W - 2 * M });
-      doc.setTextColor(100); doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
-      doc.text("Moura Leite · Pergunte ao Integra · " + quando + (u.email ? " · " + u.email : ""), M, 72);
-      let y = 90;
-      const paragrafo = (t, tam, cor, negrito) => {
-        doc.setFont("helvetica", negrito ? "bold" : "normal"); doc.setFontSize(tam); doc.setTextColor(...cor);
-        doc.splitTextToSize(String(t || ""), W - 2 * M).forEach((l) => { if (y > 790) { doc.addPage(); y = 50; } doc.text(l, M, y); y += tam * 1.35; });
-      };
-      if (m.pergunta) { paragrafo("Pergunta: " + m.pergunta, 9.5, [71, 85, 105]); y += 4; }
-      paragrafo(m.texto.replace(/\*\*/g, ""), 10.5, [15, 23, 42]); y += 8;
-      m.relatorio.secoes.forEach((s) => {
-        if (y > 740) { doc.addPage(); y = 50; }
-        if (s.titulo) { paragrafo(s.titulo, 12, verde, true); y += 2; }
-        if (s.texto) { paragrafo(s.texto, 10, [51, 65, 85]); y += 4; }
-        if (s.colunas.length && s.linhas.length) {
-          doc.autoTable({ startY: y, head: [s.colunas], body: s.linhas, margin: { left: M, right: M }, styles: { fontSize: 8.5, cellPadding: 4 }, headStyles: { fillColor: verde }, alternateRowStyles: { fillColor: [241, 245, 249] } });
-          y = doc.lastAutoTable.finalY + 16;
+      doc.setFillColor(...VERDE); doc.rect(0, 0, W, 46, "F");
+      doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text(doc.splitTextToSize(R.titulo, CW - 120)[0], M, 22);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.text("Moura Leite · Pergunte ao Integra · " + quando, M, 36);
+      doc.setFontSize(7); doc.text(u.email || "", W - M, 36, { align: "right" });
+      let y = 58;
+      const novaPagina = (precisa) => { if (y + precisa > H - 28) { doc.addPage(); y = 36; return true; } return false; };
+      if (m.pergunta) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(doc.splitTextToSize("Pergunta: " + m.pergunta, CW)[0], M, y); y += 12; }
+      if (kpis.length) {
+        const por = kpis.length <= 4 ? kpis.length : 3, gap = 8, kw = (CW - gap * (por - 1)) / por, kh = 50;
+        kpis.forEach((k, i) => {
+          const c = i % por, l = Math.floor(i / por), kx = M + c * (kw + gap), ky = y + l * (kh + gap), t = TONS_PDF[k.tom] || TONS_PDF.neutro;
+          doc.setFillColor(...t.f); doc.roundedRect(kx, ky, kw, kh, 5, 5, "F");
+          const claro = k.tom === "destaque";
+          doc.setFontSize(7); doc.setFont("helvetica", "bold"); doc.setTextColor(...(claro ? [209, 250, 229] : [100, 116, 139])); doc.text(doc.splitTextToSize(k.rotulo.toUpperCase(), kw - 14)[0], kx + 8, ky + 13);
+          doc.setFontSize(kw < 140 ? 13 : 15); doc.setTextColor(...(claro ? [255, 255, 255] : [15, 23, 42])); doc.text(doc.splitTextToSize(k.valor, kw - 14)[0], kx + 8, ky + 31);
+          if (k.sub) { doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...t.t); doc.text(doc.splitTextToSize(k.sub, kw - 14)[0], kx + 8, ky + 43); }
+        });
+        doc.setFont("helvetica", "normal");
+        y += Math.ceil(kpis.length / por) * (kh + gap) + 4;
+      }
+      const resumo = doc.splitTextToSize(String(m.texto || "").replace(/\*\*/g, "").replace(/\n+/g, " "), CW).slice(0, 3);
+      doc.setFontSize(8.5); doc.setTextColor(51, 65, 85); resumo.forEach((l) => { doc.text(l, M, y + 6); y += 11; }); y += 6;
+      // Gráficos sem tabela, um seguido do outro, ficam lado a lado para caber numa página.
+      for (let i = 0; i < secoes.length; i++) {
+        const s = secoes[i], prox = secoes[i + 1];
+        const soGraf = (x) => x && x.grafico && !(x.colunas.length && x.linhas.length);
+        const hG = s.grafico ? (s.grafico.tipo === "barras_horizontais" ? Math.min(210, 24 + s.grafico.rotulos.length * 15) : 140) : 0;
+        if (soGraf(s) && soGraf(prox) && s.grafico.tipo !== "barras_horizontais" && prox.grafico.tipo !== "barras_horizontais") {
+          novaPagina(hG + 24);
+          const w2 = (CW - 14) / 2;
+          [s, prox].forEach((x, k) => {
+            const gx = M + k * (w2 + 14);
+            doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(...VERDE); doc.text(doc.splitTextToSize(x.titulo, w2)[0] || "", gx, y + 8); doc.setFont("helvetica", "normal");
+            grafico(doc, x.grafico, gx, y + 14, w2, hG);
+          });
+          y += hG + 24; i++; continue;
         }
-      });
+        const temTab = s.colunas.length && s.linhas.length;
+        novaPagina(20 + hG + (temTab ? 40 : 0));
+        if (s.titulo) { doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...VERDE); doc.text(doc.splitTextToSize(s.titulo, CW)[0], M, y + 8); doc.setFont("helvetica", "normal"); y += 13; }
+        if (s.texto) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.splitTextToSize(s.texto, CW).slice(0, 2).forEach((l) => { doc.text(l, M, y + 6); y += 10; }); }
+        if (s.grafico) { grafico(doc, s.grafico, M, y + 4, CW, hG); y += hG + 10; }
+        if (temTab) {
+          const ultima = s.linhas.length && /^total/i.test(String(s.linhas[s.linhas.length - 1][0] || ""));
+          doc.autoTable({ startY: y + 2, head: [s.colunas], body: s.linhas, margin: { left: M, right: M, top: 36, bottom: 30 }, theme: "plain",
+            styles: { fontSize: 7.3, cellPadding: { top: 2.2, bottom: 2.2, left: 4, right: 4 }, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: { bottom: 0.4 } },
+            headStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold" },
+            columnStyles: Object.fromEntries(s.colunas.map((c, k) => [k, k ? { halign: "right" } : {}])),
+            didParseCell: (d) => { if (ultima && d.section === "body" && d.row.index === s.linhas.length - 1) { d.cell.styles.fontStyle = "bold"; d.cell.styles.fillColor = [241, 245, 249]; } } });
+          y = doc.lastAutoTable.finalY + 12;
+        }
+      }
       const n = doc.internal.getNumberOfPages();
-      for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(7.5); doc.setTextColor(140); doc.text("Gerado por IA (Claude) com os dados que o seu perfil do Integra libera. Confira antes de repassar. Página " + p + " de " + n, M, 820); }
-      const nome = "relatorio-" + m.relatorio.titulo.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) + ".pdf";
+      for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(6.8); doc.setTextColor(148, 163, 184); doc.text("Gerado por IA (Claude) com os dados que o seu perfil do Integra libera. Confira antes de repassar." + (n > 1 ? " Página " + p + " de " + n : ""), M, H - 14); }
+      const nome = "relatorio-" + R.titulo.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) + ".pdf";
       doc.save(nome || "relatorio.pdf");
       b.textContent = "PDF baixado ✓";
     } catch (e) { alert((e && e.message) || "Não consegui gerar o PDF."); b.textContent = rot; }
@@ -141,7 +246,7 @@
     txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
     txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
     pintar();
-    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); }).catch(() => {});
+    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); }).catch(() => {});
   }
   function fechar() { pararGravacao(true); const el = document.getElementById("pg-folha"); if (el) el.remove(); document.body.classList.remove("pg-aberto"); }
 

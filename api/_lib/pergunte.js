@@ -253,19 +253,26 @@ const FERRAMENTAS = [
   { area: "Jurídico", pode: (a) => a.temChave("mod_juridico") || ["sub_fin_cr_sub_judice", "sub_jur_geral_processo_contra", "sub_jur_geral_mapa_juridico"].some(a.temBase), def: { name: "juridico_resumo", description: "Processos contra a empresa (quantidade e valor da causa, por motivo e por empresa) e a cobrança sub judice mais recente.", strict: true, input_schema: obj({}) },
     rodar: () => juridicoResumo() }
 ];
-const TODAS_AREAS = ["Estoque de lotes", "Vendas e distratos", "Carteira e cobrança", "Evolução da inadimplência", "Jurídico", "Obras", "Compras", "Marketing", "Financiamento", "Parceiros"];
+const TODAS_AREAS = ["Estoque de lotes", "Vendas e distratos", "Carteira e cobrança", "Evolução da inadimplência", "Jurídico", "Gastos pagos (contas pagas)", "Obras", "Compras", "Marketing", "Financiamento", "Parceiros"];
 
 const SAIDA = {
   type: "object", additionalProperties: false, required: ["resposta", "relatorio"],
   properties: {
     resposta: { type: "string", description: "Resposta curta em português, texto simples (listas com '- ')." },
     relatorio: {
-      type: "object", additionalProperties: false, required: ["gerar", "titulo", "secoes"],
+      type: "object", additionalProperties: false, required: ["gerar", "titulo", "kpis", "secoes"],
       properties: {
         gerar: { type: "boolean", description: "true quando a pessoa pediu relatório/PDF ou a resposta tem uma tabela que vale exportar" },
         titulo: { type: "string" },
-        secoes: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "texto", "colunas", "linhas"],
-          properties: { titulo: { type: "string" }, texto: { type: "string" }, colunas: { type: "array", items: { type: "string" } }, linhas: { type: "array", items: { type: "array", items: { type: "string" } } } } } }
+        // 13/12/2026: relatório em formato de dashboard (indicadores e gráficos antes de texto).
+        kpis: { type: "array", description: "3 a 6 indicadores do topo, sempre com um saldo/líquido ou variação", items: { type: "object", additionalProperties: false, required: ["rotulo", "valor", "sub", "tom"],
+          properties: { rotulo: { type: "string" }, valor: { type: "string", description: "Já formatado (R$ 1.234,56 / 57 / 12,5%)" }, sub: { type: "string", description: "Linha curta abaixo (ex.: '+12% sobre 2025'); vazio se não houver" }, tom: { type: "string", enum: ["neutro", "bom", "ruim", "destaque"] } } } },
+        secoes: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "texto", "grafico", "colunas", "linhas"],
+          properties: { titulo: { type: "string" }, texto: { type: "string", description: "No máximo 1 frase; vazio se o gráfico/tabela falam sozinhos" },
+            grafico: { type: "object", additionalProperties: false, required: ["tipo", "rotulos", "series"], description: "tipo 'nenhum' sem gráfico",
+              properties: { tipo: { type: "string", enum: ["nenhum", "barras", "linha", "barras_horizontais"] }, rotulos: { type: "array", items: { type: "string" } },
+                series: { type: "array", items: { type: "object", additionalProperties: false, required: ["nome", "valores"], properties: { nome: { type: "string" }, valores: { type: "array", items: { type: "number" } } } } } } },
+            colunas: { type: "array", items: { type: "string" } }, linhas: { type: "array", items: { type: "array", items: { type: "string" } } } } } }
       }
     }
   }
@@ -286,7 +293,12 @@ Regras:
 - Gastos, despesas, custos, "quanto pagamos/gastamos": use gastos_pagos (se estiver liberada) com o centro de custo, o plano financeiro e/ou o departamento da pergunta. Se ela devolver opções (pergunte_qual), pergunte qual. Dê o total de cada ano e a diferença (R$ e %), e repita os avisos de período parcial.
 - Não há dados pessoais de clientes aqui; não peça nem cite CPF, nome de cliente ou telefone.
 - Resposta curta e direta (até 8 linhas), em português do Brasil, texto simples com listas "- " quando ajudar. Valores em R$ com vírgula (R$ 1.234,56), datas dd/mm/aaaa, percentuais com vírgula.
-- relatorio: gerar=true quando a pessoa pedir relatório, PDF, tabela ou "me manda", ou quando a resposta tiver números por empreendimento/mês que valem uma tabela. Monte seções com título, um texto curto e, se fizer sentido, uma tabela (colunas e linhas, tudo em texto já formatado). Com gerar=false, mande titulo "" e secoes [].`;
+- relatorio: gerar=true quando a pessoa pedir relatório, PDF, tabela ou "me manda", ou quando a resposta tiver números por empreendimento/mês que valem uma tabela. Com gerar=false, mande titulo "", kpis [] e secoes [].
+- O relatório é um DASHBOARD de uma página (A4), para gestor ler em segundos. Sempre assim:
+  1) kpis: 3 a 6 indicadores com o valor já formatado. Inclua SEMPRE um saldo/líquido ou variação pronto, para ninguém fazer conta (ex.: vendas − distratos = vendas líquidas; 2026 × 2025 em R$ e %; verba − gasto = disponível). tom "bom"/"ruim" para o que melhora/piora, "destaque" para o principal.
+  2) seções com gráfico: evolução no tempo → "linha" ou "barras" (rótulos curtos: jan/26); ranking ou comparação entre itens → "barras_horizontais" (até 12 itens). Valores numéricos puros (sem R$). Até 3 séries (ex.: Vendas, Distratos, Líquido).
+  3) tabela curta (até 15 linhas, até 6 colunas) com uma coluna de saldo/total quando houver entradas e saídas, e linha "Total" no fim.
+  4) texto: no máximo 1 frase por seção. Nada de parágrafos: o que cabe num número vai para kpis.`;
 }
 
 // 11/12/2026: dúvida falada (até 1 minuto), transcrita automaticamente.
@@ -294,6 +306,40 @@ const VOZ = `Esta pergunta foi FALADA (até 1 minuto) e transcrita automaticamen
 - Antes de responder, organize o racional: comece a resposta com "Entendi: " e a dúvida em uma frase (ou em até 3 itens "- " se forem várias).
 - Se uma palavra parecer errada pela transcrição, use o sentido mais provável pelo contexto do Integra; se mudar a resposta, diga qual entendeu.
 - As demais regras continuam: só números das ferramentas, nada inventado.`;
+
+/* ---------------- Histórico das perguntas (13/12/2026: aprender com o que perguntam) ----------------
+ * settings/pergunte_historico_AAAA-MM: { itens: [{ d, p, f, r, l }] } (data, pergunta, ferramentas, gerou relatório,
+ * lacuna = resposta "não tenho/não consigo"). As mais repetidas viram sugestões na tela inicial; as lacunas aparecem
+ * para o ADM, para virar ferramenta nova. Sem CPF/telefone (mascarados antes de gravar). */
+const LACUNA = /n[aã]o (tenho|consigo|encontrei|est[aã]o? liberad|h[aá] (dados|ferramenta))/i;
+const chaveHist = (d) => "settings/pergunte_historico_" + (d || hojeSP()).slice(0, 7);
+const limparTexto = (t) => String(t || "").replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, "***").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "***").replace(/\s+/g, " ").trim().slice(0, 300);
+async function registrarPergunta(texto, out) {
+  try {
+    const chave = chaveHist();
+    const v = await lerSetting(chave);
+    const itens = Array.isArray(v.itens) ? v.itens : [];
+    itens.push({ d: hojeSP(), p: limparTexto(texto), f: out.ferramentas || [], r: !!out.relatorio, l: !(out.ferramentas || []).some((f) => f !== "telas_do_integra") && LACUNA.test(out.resposta || "") });
+    await db().from("configuracoes").upsert({ chave, valor: { itens: itens.slice(-3000) } }, { onConflict: "chave" });
+  } catch (e) { console.warn("[pergunte] histórico: " + e.message); }
+}
+/** Sugestões (as mais repetidas nos 2 últimos meses que a pessoa consegue responder) e, para o ADM, as lacunas. */
+async function aprendizado(acesso) {
+  const hoje = hojeSP(), [a, m] = hoje.slice(0, 7).split("-").map(Number);
+  const ant = m === 1 ? (a - 1) + "-12" : a + "-" + String(m - 1).padStart(2, "0");
+  const lst = [].concat(((await lerSetting(chaveHist(hoje))).itens) || [], ((await lerSetting(chaveHist(ant + "-01"))).itens) || []);
+  const minhas = new Set(FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.def.name));
+  const cont = {};
+  lst.filter((x) => x && x.p && !x.l && (x.f || []).every((f) => minhas.has(f))).forEach((x) => {
+    const k = dobra(x.p).replace(/[?!.]+$/, "");
+    if (k.length < 12) return;
+    const c = cont[k] || (cont[k] = { p: x.p.replace(/\s*\?*$/, "?"), n: 0 });
+    c.n++;
+  });
+  const sugestoes = Object.values(cont).filter((c) => c.n >= 2).sort((x, y) => y.n - x.n).slice(0, 4).map((c) => c.p);
+  const lacunas = acesso.admin ? lst.filter((x) => x && x.l).slice(-8).reverse().map((x) => x.d.slice(8, 10) + "/" + x.d.slice(5, 7) + " · " + x.p) : [];
+  return { sugestoes, lacunas, total_mes: lst.filter((x) => x && String(x.d || "").slice(0, 7) === hoje.slice(0, 7)).length };
+}
 
 /* ---------------- Uso do dia ---------------- */
 async function usoDoDia(email) {
@@ -327,12 +373,21 @@ function historico(h) {
 function limparSaida(o) {
   const s = (v, n) => String(v == null ? "" : v).slice(0, n);
   const rel = (o && o.relatorio) || {};
+  const TONS = ["neutro", "bom", "ruim", "destaque"], TIPOS = ["barras", "linha", "barras_horizontais"];
+  const grafico = (g) => {
+    if (!g || TIPOS.indexOf(g.tipo) < 0) return null;
+    const rot = (Array.isArray(g.rotulos) ? g.rotulos : []).slice(0, 24).map((r) => s(r, 30));
+    const series = (Array.isArray(g.series) ? g.series : []).slice(0, 3).map((x) => ({ nome: s(x && x.nome, 40), valores: (Array.isArray(x && x.valores) ? x.valores : []).slice(0, rot.length).map((v) => Number(v) || 0) }))
+      .filter((x) => x.valores.length);
+    return rot.length && series.length ? { tipo: g.tipo, rotulos: rot, series } : null;
+  };
   const secoes = (Array.isArray(rel.secoes) ? rel.secoes : []).slice(0, 12).map((x) => ({
-    titulo: s(x.titulo, 150), texto: s(x.texto, 3000),
+    titulo: s(x.titulo, 150), texto: s(x.texto, 1500), grafico: grafico(x.grafico),
     colunas: (Array.isArray(x.colunas) ? x.colunas : []).slice(0, 10).map((c) => s(c, 60)),
     linhas: (Array.isArray(x.linhas) ? x.linhas : []).slice(0, 200).map((l) => (Array.isArray(l) ? l : []).slice(0, 10).map((c) => s(c, 120)))
   }));
-  return { resposta: s(o && o.resposta, 4000), relatorio: rel.gerar && secoes.length ? { titulo: s(rel.titulo, 150) || "Relatório", secoes } : null };
+  const kpis = (Array.isArray(rel.kpis) ? rel.kpis : []).slice(0, 6).map((k) => ({ rotulo: s(k && k.rotulo, 40), valor: s(k && k.valor, 30), sub: s(k && k.sub, 60), tom: TONS.indexOf(k && k.tom) >= 0 ? k.tom : "neutro" })).filter((k) => k.rotulo && k.valor);
+  return { resposta: s(o && o.resposta, 4000), relatorio: rel.gerar && (secoes.length || kpis.length) ? { titulo: s(rel.titulo, 150) || "Relatório", kpis, secoes } : null };
 }
 
 async function perguntar(acesso, corpo, api) {
@@ -414,7 +469,8 @@ module.exports = async function handler(req, res) {
       return responder(res, 200, { texto: t.texto || "", status: t.status || "ok" });
     }
     if (corpo.acao === "areas") {
-      return responder(res, 200, { areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n });
+      const ap = await aprendizado(acesso).catch(() => ({ sugestoes: [], lacunas: [] }));
+      return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));
     }
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
     if (L.length >= 6) return responder(res, 429, { erro: "Muitas perguntas seguidas. Aguarde um minuto." });
@@ -426,6 +482,7 @@ module.exports = async function handler(req, res) {
     const A = Anthropic.default || Anthropic;
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);
+    await registrarPergunta(corpo.pergunta, out);
     console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio }));
     return responder(res, 200, Object.assign(out, { restantes: Math.max(0, MAX_DIA - u.n - 1) }));
   } catch (e) {
@@ -433,4 +490,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui responder agora. Tente de novo em instantes." });
   }
 };
-module.exports._teste = { acessoDe, buscaTelas, estoqueResumo, vendasResumo, carteiraResumo, inadimplenciaHistorico, juridicoResumo, baseConhecimento, perguntar, FERRAMENTAS, limparSaida, sistema };
+module.exports._teste = { acessoDe, buscaTelas, estoqueResumo, vendasResumo, carteiraResumo, inadimplenciaHistorico, juridicoResumo, baseConhecimento, perguntar, FERRAMENTAS, limparSaida, sistema, aprendizado, limparTexto, LACUNA };
