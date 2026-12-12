@@ -586,7 +586,7 @@ button.cd-linha:active { background: #f3f8f5; }
 .rn-calmo p { margin: 0; color: var(--suave); font-size: .88rem; line-height: 1.45; }
 
 /* 12/12/2026: tela de entrada com a cara da Moura Leite */
-.ml-topo { background: #2b5d49; color: #fff; text-align: center; padding: calc(26px + env(safe-area-inset-top)) 24px 64px; position: relative; overflow: hidden; }
+.ml-topo { background: #2b5d49; color: #fff; text-align: center; padding: calc(26px + env(safe-area-inset-top)) 24px 34px; position: relative; overflow: hidden; }
 .ml-topo img { width: 68px; height: 68px; border-radius: 50%; background: #fff; padding: 7px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
 .ml-nome { margin-top: 12px; font-size: 1.6rem; font-weight: 800; letter-spacing: .02em; line-height: 1; }
 .ml-sub { margin-top: 6px; font-size: .7rem; font-weight: 600; letter-spacing: .55em; padding-left: .55em; opacity: .9; }
@@ -597,7 +597,8 @@ button.cd-linha:active { background: #f3f8f5; }
 .ml-icons .a { top: 22px; left: -10px; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle, #ef4b3f 5px, transparent 6px) 0 0 / 15px 15px; }
 .ml-icons .b { top: 30px; right: 14px; width: 30px; height: 30px; background: #f08a24; border-radius: 0 60% 0 60%; }
 .ml-icons .c { bottom: 46px; right: -8px; width: 0; height: 0; border-left: 22px solid transparent; border-right: 22px solid transparent; border-bottom: 34px solid #ef4b3f; }
-.entrar.marca { position: relative; margin: -40px auto 0; max-width: 420px; width: calc(100% - 28px); background: #fff; border-radius: 22px; box-shadow: 0 10px 30px rgba(15,23,42,.10); padding: 22px 20px 20px; }
+.entrar.marca { position: relative; margin: 0 auto; max-width: 420px; width: 100%; box-sizing: border-box; background: transparent; border-radius: 0; box-shadow: none; padding: 26px 22px 40px; }
+html.tela-entrar, body.tela-entrar { background: #fff; }
 .entrar.marca h1 { margin-top: 0; }
 .ml-barra { position: fixed; left: 0; right: 0; bottom: 0; height: 8px; display: flex; z-index: 1; }
 .ml-barra i { flex: 1; } .ml-barra i:nth-child(1) { background: #1d4b3b; } .ml-barra i:nth-child(2) { background: #24905a; } .ml-barra i:nth-child(3) { background: #8fc6a1; }

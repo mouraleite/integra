@@ -80,8 +80,16 @@
   }
 
   /* ---------------- entrada ---------------- */
+  // 13/12/2026: na entrada, a parte clara é um branco só e a barra de status usa o verde da faixa da marca.
+  function modoEntrada(on) {
+    document.body.classList.toggle("tela-entrar", !!on);
+    document.documentElement.classList.toggle("tela-entrar", !!on);
+    const m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute("content", on ? "#2b5d49" : "#105436");
+  }
   function telaEntrar(passo, msg, erro) {
     est.passo = passo || "cpf";
+    modoEntrada(true);
     // 12/12/2026: entrada no padrão da marca (faixa verde com nome, assinatura e os ícones, cartão branco com o formulário).
     app.innerHTML = `<div class="ml-topo">
       <div class="ml-icons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
@@ -540,6 +548,7 @@
     else if (D) {
       corpo = htmlAba(D);
     }
+    modoEntrada(false);
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
       ${est.teste && !est.previa ? `<div class="faixa-previa">🧪 <b>Modo de teste</b>: este CPF entrou sem o código por e-mail.</div>` : ""}
       ${est.sim ? `<div class="faixa-previa">🧪 <b>Simulador do administrador</b>: o cliente não vê esta conversa. Boleto, pedidos e atendimento ficam só na simulação.</div>`
