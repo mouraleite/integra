@@ -65,7 +65,10 @@
     pode: (base) => !!(estado.admin || temAcao(estado.perms || {}, base)),
     podeAcao: (chave) => !!(estado.admin || (estado.perms || {})[chave] === true),
     resumoVelho: () => { resumo.quando = 0; },
-    usuario: () => estado.usuario || {}
+    usuario: () => estado.usuario || {},
+    // 13/12/2026: avisos no celular para outras telas (ex.: Pergunte, resposta da equipe a uma dúvida).
+    avisosAtivos: async () => { await conferirPush(); return estado.pushStatus === "inscrito"; },
+    ativarAvisos: () => inscreverAvisos()
   };
   const liberados = () => (estado.parceiro ? MODULOS.filter((m) => m.id === "parceiros")
     : MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms)));
@@ -407,6 +410,15 @@
     const btn = document.getElementById("vs-avisos");
     if (btn) { btn.disabled = true; btn.textContent = "Ativando…"; }
     try {
+      await inscreverAvisos();
+      pintar();
+    } catch (e) {
+      alert((e && e.message) || String(e));
+      if (btn) { btn.disabled = false; btn.textContent = "🔔 Receber avisos de vistoria"; }
+    }
+  }
+  async function inscreverAvisos() {
+    {
       const cfg = await apiVistoriaApp("GET");
       if (!cfg.ativo || !cfg.chave) throw new Error("Os avisos no celular ainda não foram configurados no Integra.");
       const perm = await Notification.requestPermission();
@@ -417,10 +429,6 @@
       if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(cfg.chave) });
       await apiVistoriaApp("POST", { acao: "inscrever", inscricao: sub.toJSON(), aparelho: navigator.userAgent.slice(0, 150) });
       estado.pushStatus = "inscrito";
-      pintar();
-    } catch (e) {
-      alert((e && e.message) || String(e));
-      if (btn) { btn.disabled = false; btn.textContent = "🔔 Receber avisos de vistoria"; }
     }
   }
 

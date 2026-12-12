@@ -44,7 +44,8 @@
   // 13/12/2026: print e material de apoio ensinados pela equipe (perguntas que o assistente não sabia).
   function htmlApoio(m) {
     const L = (m && m.apoio) || [];
-    const lac = m && m.lacuna ? `<div class="pg-lacuna">📨 Enviei sua pergunta para a equipe do Integra. Você recebe um aviso quando explicarem onde achar.</div>` : "";
+    // 13/12/2026: sem a resposta, pede para ativar as notificações; a resposta chega por aviso.
+    const lac = m && m.lacuna ? `<div class="pg-lacuna">${est.avisos === true ? "🔔 Te aviso aqui no celular quando tiver a resposta." : `🔔 Ative as notificações para eu te avisar quando tiver a resposta. <button type="button" class="pg-avisos" data-pgavisos="1">${est.avisos === "ativando" ? "Ativando…" : "Ativar notificações"}</button>`}</div>` : "";
     return lac + L.map((a) => `<div class="pg-apoio"><small>Onde achar${a.tela ? " · " + esc(a.tela) : ""}</small>${(a.prints || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Print de onde achar no Integra" loading="lazy"></a>`).join("")}${a.material ? `<a class="pg-apoio-mat" href="${esc(a.material.url)}" target="_blank" rel="noopener">📎 ${esc(a.material.nome)}</a>` : ""}</div>`).join("");
   }
   function saudacaoTexto() {
@@ -76,6 +77,15 @@
     raiz.querySelector("#pg-limpar").hidden = !est.msgs.length;
     lista.querySelectorAll("[data-pgex]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-pgex")); });
     lista.querySelectorAll("[data-pgpdf]").forEach((b) => { b.onclick = () => pdf(est.msgs[Number(b.getAttribute("data-pgpdf"))], b); });
+    lista.querySelectorAll("[data-pgavisos]").forEach((b) => {
+      b.onclick = async () => {
+        const C = window.IntegraCelular;
+        if (!C || !C.ativarAvisos || est.avisos === "ativando") return;
+        est.avisos = "ativando"; pintar();
+        try { await C.ativarAvisos(); est.avisos = true; } catch (e) { est.avisos = false; alert((e && e.message) || String(e)); }
+        pintar();
+      };
+    });
     lista.querySelectorAll("[data-pgouvir]").forEach((b) => {
       b.onclick = () => { const v = b.getAttribute("data-pgouvir"), i = v === "s" ? "s" : Number(v); if (est.falando === i) pararFala(); else if (i === "s") falar(saudacaoTexto(), "s", true); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
     });
@@ -96,6 +106,7 @@
       const o = await api({ pergunta: t, historico: hist, voz });
       est.msgs.push({ papel: "assistant", texto: o.resposta || "", relatorio: o.relatorio || null, apoio: o.apoio || [], lacuna: !!o.lacuna, pergunta: t, em: new Date().toISOString() });
       if (o.restantes != null) est.restantes = o.restantes;
+      if (o.lacuna && est.avisos !== true && window.IntegraCelular && window.IntegraCelular.avisosAtivos) window.IntegraCelular.avisosAtivos().then((ok) => { if (ok) { est.avisos = true; pintar(); } }).catch(() => {});
     } catch (e) { est.msgs.push({ papel: "assistant", texto: (e && e.message) || "Não consegui responder agora.", erro: true }); }
     est.ocupado = false; guardar(); pintar();
     // Pergunta falada → resposta falada (o texto já aparece na tela enquanto fala).
@@ -132,7 +143,7 @@
       if (est.falando != null) { est.falando = null; pintar(); }
       if (conversa) convidar();
     };
-    const curto = String(texto).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
+    const curto = (window.FalaNumeros ? window.FalaNumeros.falaNumeros(String(texto)) : String(texto)).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
     try {
       // 13/12/2026: o áudio da saudação fica guardado na sessão, para não chamar a Azure a cada abertura.
       let o = idx === "s" ? audioSaudacao(curto) : null;

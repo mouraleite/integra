@@ -13,7 +13,7 @@ const escXml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
 
 // Texto bom de ouvir: sem links, markdown e emojis.
 function limpar(texto) {
-  return String(texto || "")
+  return require("../../vistoria-app/fala-numeros.js").falaNumeros(String(texto || ""))
     .replace(/<sugest(?:o|õ)es>[\s\S]*?(?:<\/sugest(?:o|õ)es>|$)/gi, "")
     .replace(/https?:\/\/\S+/g, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/[*_`#>]/g, "")
