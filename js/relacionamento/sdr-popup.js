@@ -50,13 +50,14 @@
       const deb = ((fin && fin.results) || []).flatMap((x) => x.billsReceivable || []);
       const contratos = SC.contratosDoSienge(deb, rbs);
       const jur = await SC.juridicoDoCliente(id, { contratos });
+      if (SC.carregarIpca) await SC.carregarIpca();
       const res = SC.calcular(contratos, null, { juridico: jur.status });
       const naLista = bl.find((x) => String(x.customerId) === String(id)) || null;
       const ver = SC.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: naLista, contratos });
       // 11/12/2026: o diagnóstico em PDF usa os contratos, a composição do score e o veredito completo.
       const emissao = {};
       rbs.forEach((rb) => { if (rb && rb.receivableBillId != null) emissao[String(rb.receivableBillId)] = String(rb.issueDate || rb.emissionDate || rb.documentDate || rb.creationDate || "").slice(0, 10); });
-      return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [], principal: ver.principal || "",
+      return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [], pendencias: ver.pendencias || [], principal: ver.principal || "",
         score: res.score, faixa: res.faixa, res, contratos, emissao, juridico: jur.status || "", blackList: naLista };
     },
     /* 11/12/2026: a oportunidade pode ter guardado outro cadastro do cliente (ex.: cadastro duplicado com o mesmo nome).
@@ -265,6 +266,7 @@
           if (!a.juridico) ok("Nunca passou pelo jurídico");
           if (!r.atrasoHoje) ok("Nenhuma parcela em atraso hoje");
         }
+        (a.pendencias || []).forEach((t) => L.push(["📌", "Pendência: " + t]));
         (a.obs || []).slice(0, 2).forEach(inf);
         return L.slice(0, 6);
       };
