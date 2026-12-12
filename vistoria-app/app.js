@@ -18,6 +18,7 @@
   const raiz = document.getElementById("raiz");
   const estado = { parceiro: false, aba: "novas", tela: "inicio", conta: null, usuario: null, perms: {}, admin: false, vistorias: [], carregouVistorias: false };
 
+  const AREA_RISCO = /COMERCIAL|FINANCEIR|DIRETOR|COBRANCA|TESOURARIA|FP&A/;
   /* Módulos do app. pode(): mesma regra do menu do Integra (perfil em public.perfis; administrador vê tudo).
      Para um módulo novo: incluir aqui e criar a tela (como vendas.js). */
   const temAcao = (perms, base) => ["_acessar", "_visualizar", "_editar"].some((a) => perms[base + a] === true);
@@ -28,7 +29,8 @@
       pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: lotes com risco de a venda cair (0% pago, entrada, NEX, cláusula suspensiva). Mesma permissão do Dashboard Comercial.
     { id: "risco", nome: "Risco distrato", icone: '<svg class="ic-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5h10l4.5 4.5v13.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1z" fill="#fff" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M14 2.5V7h4.5" fill="#e2e8f0" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 9h7M6 12h8M6 15h5" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round"/><circle cx="17" cy="17" r="5.5" fill="#dc2626"/><path d="M14.8 14.8l4.4 4.4M19.2 14.8l-4.4 4.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>', texto: "Lotes em risco de distrato: 0% pago, entrada, NEX e cláusula suspensiva",
-      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
+      // 12/12/2026: tem dados de clientes: só comercial, financeiro (inclui cobrança, tesouraria e FP&A) e diretores.
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") && AREA_RISCO.test(String(u.profile_name || u.perfil || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()) },
     // 10/12/2026: custo, pagamentos, prazo e etapas das obras (RAO). Quem tem Custo da obra ou Acompanhamento de obra.
     { id: "obras", nome: "Obras", icone: '<svg class="ic-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 6.5l11 2.6V15H3.2z" fill="#f59e0b" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><path d="M4 9.2l7 1.6M3.6 12l7.6 1.3" stroke="#b45309" stroke-width=".7"/><path d="M13.5 9h4.6l3.4 4.2V17h-8z" fill="#facc15" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/><path d="M14.7 10.2h3l2.2 2.8h-5.2z" fill="#bae6fd"/><rect x="1.8" y="15" width="20.2" height="2.2" rx=".6" fill="#475569"/><circle cx="6" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="6" cy="18.6" r=".9" fill="#cbd5e1"/><circle cx="18" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="18" cy="18.6" r=".9" fill="#cbd5e1"/></svg>', texto: "Custo da obra, quanto já foi pago, prazo e etapas",
       pode: (u, perms) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some((b) => temAcao(perms, b)) },
