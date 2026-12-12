@@ -16297,6 +16297,8 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
     labelEl.style.backgroundColor = "rgba(255,255,255,0.2)";
   }
   if (container) container.style.background = "linear-gradient(135deg, #105436, #1a7a50)";
+  const regrasEl = document.getElementById("score-regras");
+  if (regrasEl) regrasEl.textContent = "Carregando...";
 
   // 1. Mostrar feedback visual imediato de "Carregando..." na Ficha
   window.crmEsconderAbas(null);
@@ -18446,6 +18448,9 @@ function formatCpfCnpj(val) {
            scoreLabelEl.style.backgroundColor = "rgba(255, 255, 255, 0.22)";
            if (scoreRes.gradiente) scoreCardContainer.style.background = scoreRes.gradiente;
            scoreCardContainer.title = "Score de 0 a 1000. " + scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ");
+           // 12/12/2026: "Entenda o Score" com todas as regras, os pesos em uso e os pontos do cliente em cada categoria.
+           const regrasEl = document.getElementById("score-regras");
+           if (regrasEl && window.ScoreCliente && window.ScoreCliente.regrasHtml) regrasEl.innerHTML = window.ScoreCliente.regrasHtml(scoreRes);
        }
 
        distRow.innerHTML = `

@@ -135,6 +135,61 @@
       `<div style="margin-top:8px;font-weight:700;font-size:.86rem">Total: ${res.score} (${e(res.faixa)})</div>`;
   }
 
+  // 12/12/2026: aba Score da ficha ("Entenda o Score"): todas as regras com os pesos em uso, quantas vezes cada uma
+  // aconteceu com o cliente e os pontos que fez em cada categoria. Regra sem ocorrência aparece com 0 (apagada).
+  function regrasHtml(res) {
+    const e = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const p = (res && res.pesos) || pesos();
+    const n = (res && res.contagem) || {};
+    const comp = {}; ((res && res.composicao) || []).forEach((c) => { comp[c.chave] = c; });
+    const num = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
+    const sinal = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + num(Math.abs(v));
+    const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "zero");
+    const tol = p.toleranciaDias;
+    const GR = [
+      { nome: "Compras", nota: "Lote comprado à vista: pontos em dobro (×" + num(p.multAVista) + "). Lote quitado acima de R$ " + Number(p.valorLoteReferencia).toLocaleString("pt-BR") + ": até ×" + num(p.fatorLoteMax) + ".", itens: [
+        ["quitado", "Lote quitado", p.quitado], ["adimplente", "Lote comprado e em dia", p.adimplente]] },
+      { nome: "Pagamentos", nota: "Cada parcela pesa pelo valor: raiz(valor ÷ R$ " + Number(p.valorReferencia).toLocaleString("pt-BR") + "), de ×" + num(p.fatorMin) + " a ×" + num(p.fatorMax) + ". Parcela maior ganha mais em dia e perde menos no atraso.", itens: [
+        ["emDia", "Parcela paga em dia ou antecipada", p.emDia],
+        ["tolerancia", "Parcela paga com até " + tol + " dia(s) de atraso (compensação bancária)", 0],
+        ["atraso7", "Parcela paga com " + (tol + 1) + " a 7 dias de atraso", p.atraso7],
+        ["atraso30", "Parcela paga com 8 a 30 dias de atraso", p.atraso30],
+        ["atraso90", "Parcela paga com 31 a 90 dias de atraso", p.atraso90],
+        ["atrasoMais", "Parcela paga com mais de 90 dias de atraso", p.atrasoMais]] },
+      { nome: "Ocorrências", nota: "", itens: [
+        ["inadimplente", "Contrato em atraso hoje", p.inadimplente],
+        ["distrato", "Distrato com parcela vencida na data", p.distrato],
+        ["distratoEmDia", "Distrato com o cliente em dia na data", p.distratoEmDia]] },
+      { nome: "Jurídico", nota: "Vale só um dos dois.", itens: [
+        ["subJudice", "No sub judice hoje", p.subJudice], ["passouJuridico", "Já passou pelo jurídico", p.passouJuridico]] }
+    ];
+    let soma = 0;
+    const linhas = GR.map((g) => {
+      const sub = g.itens.reduce((t, [k]) => t + ((comp[k] && comp[k].pontos) || 0), 0);
+      soma += sub;
+      return `<tr class="sc-rg-grupo"><td colspan="3">${e(g.nome)}</td><td class="sc-rg-pts ${cls(sub)}">${sinal(sub)}</td></tr>` +
+        g.itens.map(([k, txt, peso]) => {
+          const q = n[k] || 0, pts = (comp[k] && comp[k].pontos) || 0;
+          return `<tr class="sc-rg-item${q ? "" : " vazio"}"><td class="sc-rg-regra">${e(txt)}</td><td class="sc-rg-peso ${cls(peso)}" data-l="Pontos cada">${sinal(peso)}</td><td class="sc-rg-qtd" data-l="Cliente">${q}</td><td class="sc-rg-pts ${cls(pts)}" data-l="Pontos">${sinal(pts)}</td></tr>`;
+        }).join("") + (g.nota ? `<tr class="sc-rg-nota"><td colspan="4">${e(g.nota)}</td></tr>` : "");
+    }).join("");
+    const bruto = p.base + soma;
+    const score = res ? res.score : bruto;
+    const F = FAIXAS.slice().reverse(); // da menor para a maior
+    const lim = (f, i) => [Math.max(0, f.min), i < F.length - 1 ? F[i + 1].min : 1000];
+    const barra = F.map((f, i) => { const [a, b] = lim(f, i); return `<div class="sc-rg-fx${f.nome === (res && res.faixa) ? " atual" : ""}" style="flex:${b - a};background:${f.cor}"><span>${e(f.nome)}</span><small>${a}${i < F.length - 1 ? "–" + (b - 1) : "+"}</small></div>`; }).join("");
+    const prox = FAIXAS.slice().reverse().find((f) => f.min > score);
+    return `<p class="sc-rg-intro">O score vai de <b>0 a 1000</b>. Todo cliente começa em <b>${p.base}</b> e ganha ou perde pontos por lote, por parcela paga e por ocorrência.</p>
+      <div class="sc-rg-wrap"><table class="sc-rg">
+        <thead><tr><th>Regra</th><th>Pontos cada</th><th>Cliente</th><th>Pontos do cliente</th></tr></thead>
+        <tbody><tr class="sc-rg-grupo"><td colspan="3">Ponto de partida</td><td class="sc-rg-pts">${p.base}</td></tr>${linhas}</tbody>
+        <tfoot><tr><td colspan="3">Total${Math.round(bruto) !== score ? ` <small>(${Math.round(bruto)}, limitado a 0–1000)</small>` : ""}</td><td class="sc-rg-pts">${score}</td></tr></tfoot>
+      </table></div>
+      <div class="sc-rg-faixas"><div class="sc-rg-tit">Classificação</div>
+        <div class="sc-rg-barra">${barra}<i class="sc-rg-marca" style="left:${Math.max(0, Math.min(100, score / 10))}%"></i></div>
+        <div class="sc-rg-pos"><b>${score}</b> · ${e((res && res.faixa) || "")}${prox ? ` · faltam ${prox.min - score} pontos para ${e(prox.nome)}` : " · faixa máxima"}</div></div>`;
+  }
+
   // Lê os pesos da equipe uma vez (settings/score_cliente); sem cadastro, ficam os padrões.
   async function carregarPesos() {
     try {
@@ -357,5 +412,5 @@
     return { nivel: "sim", titulo: "Pode vender", texto: "Bom pagador na Moura Leite. Venda liberada nas condições normais.", motivos: [], bons, obs };
   }
 
-  return { PESOS, FAIXAS, calcular, composicaoHtml, pesos, carregarPesos, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };
+  return { PESOS, FAIXAS, calcular, composicaoHtml, regrasHtml, pesos, carregarPesos, definirPesos, faixaDe, contratosDoSienge, juridicoDoCliente, vereditoVenda };
 });
