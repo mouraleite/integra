@@ -253,7 +253,7 @@
       const wrap = document.createElement("div"); wrap.className = "fp-modal";
       wrap.innerHTML = `<div class="fp-mc"><div style="display:flex;justify-content:space-between;gap:10px"><div><h4>${esc(l.cliente || "Cliente")} · ${esc(l.lote)}</h4>
           <div class="fp-meta">${esc(l.empreendimento)} · ${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"} · valor presente <b>${brl(l.valorPresente)}</b> · ${l.lat.toFixed(6)}, ${l.lng.toFixed(6)}</div></div>
-          <button type="button" class="fp-bt" data-fpfechar>✕</button></div>
+          <button type="button" class="btn btn-fechar" style="align-self:flex-start" data-fpfechar>Fechar</button></div>
         <div style="margin-top:8px"><span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>
           ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
           ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>

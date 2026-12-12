@@ -272,7 +272,7 @@ window.InscricaoUnidades = {
     ov.className = "cxr-overlay";
     ov.innerHTML = `<div class="cxr-modal" style="width:min(980px,96vw);max-height:92vh;display:flex;flex-direction:column">
       <div class="cxr-head"><b>Inscrição imobiliária (base do Sienge)</b><span class="cxr-sub">Relatório de Unidades do Sienge, usado quando a API não traz a inscrição</span>
-        <button type="button" class="tvig-ico" style="margin-left:auto" data-x>✕</button></div>
+        <button type="button" class="btn btn-fechar" style="margin-left:auto" data-x>Fechar</button></div>
       <div class="cxr-mcorpo" id="insu-corpo" style="overflow:auto;flex:1"></div>
     </div>`;
     document.body.appendChild(ov);

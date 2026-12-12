@@ -123,7 +123,7 @@
         <div style="padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:10px">
           <div style="flex:1"><h3 style="margin:0;font-size:1.1rem;color:#0f172a">Oportunidades para o SDR: clientes que quitaram o lote</h3>
           <div style="font-size:.8rem;color:#64748b">${nCli} cliente(s) aprovado(s) pela regra do score e da black list, esperando a sua análise</div></div>
-          <button type="button" data-sdrx style="border:0;background:#f1f5f9;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:1.1rem">×</button>
+          <button type="button" class="btn btn-fechar" data-sdrx>Fechar</button>
         </div>
         <div style="overflow:auto;padding:12px 20px;flex:1">
           ${grupos.map((g) => `<div style="margin-bottom:14px">
@@ -399,7 +399,7 @@
           ${this.regra && this.regra.aprovadoEm ? `<span style="font-size:.78rem;color:#86efac">Aprovada em ${esc(dataBr(this.regra.aprovadoEm))} por ${esc(this.regra.aprovadoPor || "")}</span>` : ""}
           <button type="button" data-dpdf style="border:0;background:#fff;color:#0f172a;border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:600">⬇️ Baixar PDF</button>
           <button type="button" data-dapr style="border:0;background:#16a34a;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:600">✔ Aprovar classificação</button>
-          <button type="button" data-dx style="border:0;background:#334155;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer">Fechar</button>
+          <button type="button" class="btn btn-fechar" data-dx>Fechar</button>
         </div>
         <iframe data-dfr style="flex:1;border:0;background:#e2e8f0"></iframe>`;
       document.body.appendChild(ov);

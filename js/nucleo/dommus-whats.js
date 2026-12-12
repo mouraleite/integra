@@ -156,7 +156,7 @@ window.DommusWhats = {
     const retornoPadrao = typeof window.addBusinessDaysIso === "function" ? window.addBusinessDaysIso(this.isoMais(0), 2) : this.isoMais(2);
     ov.innerHTML = `<div class="cxr-modal">
       <div class="cxr-head"><b>WhatsApp oficial (Conecta Dommus)</b><span class="cxr-sub">${this.esc(dados.nome || ("Cliente " + o.customerId))}${dados.titulo ? " · título " + this.esc(dados.titulo) : ""}</span>
-        <button type="button" class="tvig-ico" style="margin-left:auto" data-x>✕</button></div>
+        <button type="button" class="btn btn-fechar" style="margin-left:auto" data-x>Fechar</button></div>
       <div class="cxr-mcorpo dmw-corpo">
         <label class="dmw-rot">Template aprovado<select id="dmw-tpl" class="cem-campo"><option value="">Carregando…</option></select></label>
         <p class="cxr-sub" style="margin:4px 0 0">📱 Sai do número fixo da central: <b>4020-2109</b> · template aprovado no Conecta Dommus.</p>
@@ -167,7 +167,7 @@ window.DommusWhats = {
         <p class="cxr-sub" style="margin:4px 0 0">Vai para o primeiro celular válido do cadastro. O atendimento abre no Conecta em seu nome. Fora da janela de 24h da Meta o PDF fica pendente e vai sozinho quando o cliente responder. Tudo fica registrado em Ocorrências e Promessas.</p>
         <p id="dmw-msg" class="cxr-sub" style="color:#b91c1c"></p>
       </div>
-      <div class="cxr-acoes" style="justify-content:flex-end"><button type="button" class="btn btn-secondary btn-sm" data-x>Cancelar</button><button type="button" class="btn btn-primary btn-sm" id="dmw-ok">Enviar WhatsApp</button></div>
+      <div class="cxr-acoes" style="justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-x>Cancelar</button><button type="button" class="btn btn-primary btn-sm" id="dmw-ok">Enviar WhatsApp</button></div>
     </div>`;
     document.body.appendChild(ov);
     ov.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", () => ov.remove()));

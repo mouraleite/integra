@@ -1403,7 +1403,7 @@ const CessaoPopup = {
         <div class="cessao-popup-body" id="cessao-popup-body"></div>
         <footer>
           <span class="cessao-pop-aviso" id="cessao-popup-aviso"></span>
-          <button type="button" class="btn btn-cancel" onclick="CessaoPopup.fechar()">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="CessaoPopup.fechar()">Cancelar</button>
           <button type="button" class="btn btn-outline" id="cessao-popup-voltar" onclick="CessaoPopup.voltar()">Voltar</button>
           <button type="button" class="btn btn-outline" id="cessao-popup-clicksign" onclick="CessaoPopup.enviarClickSign()" style="display:none;">Enviar para ClickSign</button>
           <button type="button" class="btn btn-primary" id="cessao-popup-proximo" onclick="CessaoPopup.proximo()"></button>
@@ -1424,7 +1424,7 @@ const CessaoPopup = {
           <p id="cessao-ordem-erro" class="cessao-ordem-erro"></p>
           <p class="cessao-ordem-nota">O envelope fica em rascunho. Nenhum e-mail de assinatura é enviado.</p>
           <div class="cessao-ordem-acoes">
-            <button type="button" class="btn btn-cancel" onclick="CessaoPopup.fecharOrdemClick()">Cancelar</button>
+            <button type="button" class="btn btn-outline" onclick="CessaoPopup.fecharOrdemClick()">Cancelar</button>
             <button type="button" class="btn btn-primary" id="cessao-ordem-ok" onclick="CessaoPopup.confirmarEnvioClick()">Criar rascunho</button>
           </div>
         </div>`;

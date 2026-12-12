@@ -420,7 +420,7 @@
       box.className = "dpa-sim-fundo";
       box.innerHTML = `
         <div class="dpa-sim" role="dialog" aria-label="Simular envio para assinatura">
-          <div class="dpa-sim-topo"><strong>Simular envio para assinatura</strong><button type="button" class="dpa-sim-x" aria-label="Fechar">×</button></div>
+          <div class="dpa-sim-topo"><strong>Simular envio para assinatura</strong><button type="button" class="btn btn-fechar dpa-sim-x">Fechar</button></div>
           <ol class="dpa-sim-passos">
             <li class="is-ok"><b>Documento</b><span>PDF de simulação de <em>${esc(modelo)}</em>, com dados fictícios e a marca "sem valor".</span></li>
             <li class="is-ok"><b>Quem assina, em ordem</b><span>Os ${cfg.assinantes.length} assinantes do modelo, todos no seu e-mail (${esc(email || nome)}) com "+papel", um pedido por papel. A etapa seguinte só recebe depois que a anterior assina. Nenhum cliente recebe nada.</span><ul class="dpa-sim-quem">${quem}</ul></li>

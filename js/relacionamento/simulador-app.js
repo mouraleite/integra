@@ -105,7 +105,7 @@
     m.id = "sim-func"; m.className = "sim-fundo";
     m.innerHTML = `<div class="sim-janela sim-janela-cel" role="dialog" aria-label="App como funcionário">
       <div class="sim-cab"><div><b>📱 App do Integra como funcionário</b><small>${esc(nome || email)}</small></div>
-        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" data-f="janela" title="Se o login da Microsoft não abrir aqui">Abrir em janela</button><button type="button" class="btn btn-outline btn-sm" data-f="fechar">Fechar</button></div></div>
+        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" data-f="janela" title="Se o login da Microsoft não abrir aqui">Abrir em janela</button><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div></div>
       <div class="sim-aviso">🧪 Menus e telas do perfil deste funcionário, com os dados do seu acesso de administrador.</div>
       <div class="sim-corpo"><div class="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura"><div class="sim-cel-notch"></div><iframe title="App do Integra" src="${esc(url)}" allow="microphone; autoplay; geolocation; camera"></iframe></div></div></div></div>`;
     document.body.appendChild(m);
@@ -127,7 +127,7 @@
     m.id = "sim-app"; m.className = "sim-fundo" + (opts.lateral ? " sim-lateral" : "");
     m.innerHTML = `<div class="sim-janela" role="dialog" aria-label="Simulador do App">
       <div class="sim-cab"><div><b>📱 Simulador do App</b><small>${esc(atual.nome || "Cliente " + atual.customerId)} · <span id="sim-st"></span></small></div>
-        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" id="sim-reiniciar">Reiniciar conversa</button><button type="button" class="btn btn-outline btn-sm" id="sim-fechar">Fechar</button></div></div>
+        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" id="sim-reiniciar">Reiniciar conversa</button><button type="button" class="btn btn-fechar" id="sim-fechar">Fechar</button></div></div>
       ${opts.lateral ? `<div class="sim-aviso">🧪 Testando o assunto <b>${esc(opts.assunto || "em desenho")}</b> do jeito que está no editor. Mudou o fluxo? Toque em Reiniciar conversa.</div>` : ""}<div class="sim-aviso">🧪 Simulação: nada é enviado ao cliente. Boleto, pedidos e atendimento ficam só aqui. O chat usa a IA de verdade (com custo), sem gastar o limite diário do cliente.</div>
       <div class="sim-corpo">
         <div class="sim-cel" id="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura" id="sim-moldura"><div class="sim-cel-notch"></div><iframe id="sim-frame" title="App do cliente" allow="microphone; autoplay"></iframe></div></div>

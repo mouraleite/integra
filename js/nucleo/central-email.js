@@ -1329,7 +1329,7 @@ const CentralEmailApp = {
     const ov = document.createElement("div");
     ov.className = "cxr-overlay";
     ov.innerHTML = `<div class="cxr-modal" style="max-width:980px;width:96vw"><div class="cxr-head"><b>Simulação dos templates do Dommus</b>
-        <button type="button" class="tvig-ico" style="margin-left:auto" data-x>✕</button></div>
+        <button type="button" class="btn btn-fechar" style="margin-left:auto" data-x>Fechar</button></div>
       <div class="cxr-mcorpo"><p class="cxr-sub" id="dms-info">Carregando a última simulação…</p>
         <div style="display:flex;gap:8px;margin:6px 0 10px"><button type="button" class="btn btn-primary btn-sm" data-rodar>Simular todos agora</button></div>
         <div id="dms-tab" style="max-height:60vh;overflow:auto"></div></div></div>`;

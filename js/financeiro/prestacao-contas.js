@@ -6983,11 +6983,11 @@ const PrestacaoContasApp = {
       <div class="modal-box pcx-tit-box" role="dialog" aria-modal="true" aria-labelledby="pcx-tit-titulo">
         <div class="modal-header">
           <h3 id="pcx-tit-titulo">Títulos de distribuição no Sienge · ${this.esc((st.d && st.d.per && st.d.per.label) || "")}</h3>
-          <button type="button" class="modal-close" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""} aria-label="Fechar"><i data-lucide="x"></i></button>
+          <button type="button" class="btn btn-fechar" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""}>Fechar</button>
         </div>
         ${corpo}
         <div class="pcx-tit-acoes">
-          <button type="button" class="btn btn-cancel" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""}>Fechar</button>
+          
           <button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.executarTitulos()" ${st.executando || st.carregando || !prontos.length ? "disabled" : ""}>
             ${st.executando ? "Criando títulos…" : `Criar ${prontos.length} título(s) no Sienge${prontos.length ? " · " + this.fmt(total) : ""}`}
           </button>

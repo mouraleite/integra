@@ -10766,7 +10766,7 @@ window.abrirCancelamentoContrato = function(customerId, saleId) {
         <p id="cancel-contrato-aviso" style="margin:0;min-height:1.1em;font-size:0.8rem;color:#b91c1c;"></p>
       </div>
       <div style="padding:0 18px 16px;display:flex;justify-content:flex-end;gap:8px;">
-        <button type="button" class="btn btn-cancel" onclick="window.fecharCancelamentoContrato()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="window.fecharCancelamentoContrato()">Cancelar</button>
         <button type="button" id="cancel-contrato-enviar" class="btn btn-primary" onclick="window.enviarCancelamentoContrato()">Enviar cancelamento</button>
       </div>
     </div>`;
@@ -20763,7 +20763,7 @@ window.openPromisedInstallmentsModal = function() {
       <div style="flex: 1;">
         <button class="btn btn-outline" onclick="document.querySelectorAll('.prom-modal-check:not(:disabled)').forEach(c => c.checked = false); const ca = document.getElementById('promise-modal-check-all'); if(ca) ca.checked = false;" style="color: #64748b; border-color: #cbd5e1;">Desmarcar todas</button>
       </div>
-      <button class="btn btn-cancel" onclick="document.getElementById('promise-installments-modal').remove()">Cancelar</button>
+      <button class="btn btn-outline" onclick="document.getElementById('promise-installments-modal').remove()">Cancelar</button>
       <button class="btn btn-primary" onclick="window.confirmPromiseModalSelection()">Adicionar Selecionadas</button>
     </div>
   `;
@@ -22028,7 +22028,7 @@ window.editOccurrenceReal = function(customerId, occDate) {
       <textarea id="edit-occ-text" class="form-control" rows="5" style="width:100%;font-size:0.9rem;line-height:1.45;resize:vertical;border-radius:8px;"></textarea>
       ${parcelsHtml}
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
-        <button type="button" class="btn btn-cancel" onclick="window.closeEditOccurrenceModal()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="window.closeEditOccurrenceModal()">Cancelar</button>
         <button type="button" class="btn btn-primary" onclick="window.saveEditedOccurrence()">
           <i data-lucide="save" style="width:14px;height:14px;"></i> Salvar alterações
         </button>
@@ -43597,7 +43597,7 @@ window.ampliarFotoConstrucao = function(i) {
     : "";
   const pintar = () => {
     const p = list[atual];
-    box.innerHTML = `<button type="button" data-fechar="1" aria-label="Fechar a foto ampliada" title="Fechar (Esc)" style="position:absolute;top:14px;right:18px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#0f172a;font-size:1.2rem;font-weight:800;cursor:pointer;">✕</button>
+    box.innerHTML = `<button type="button" data-fechar="1" aria-label="Fechar a foto ampliada" title="Fechar (Esc)" class="btn btn-fechar" style="position:absolute;top:14px;right:18px;z-index:2;">Fechar</button>
       ${seta(-1, "‹")}${seta(1, "›")}
       <img src="${esc(p.url)}" alt="${esc(p.label)}" style="max-width:96vw;max-height:86vh;object-fit:contain;border-radius:8px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.4);">
       <div style="display:flex;align-items:center;gap:12px;color:#fff;font-size:0.85rem;font-weight:700;">
@@ -48709,7 +48709,7 @@ window.openEtapaModal = function(id = 'new', parentId = null) {
                     </div>
                 </div>
                 <div style="padding: 15px 20px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px;">
-                    <button class="btn btn-cancel" onclick="document.getElementById('etapa-judicial-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
+                    <button class="btn btn-outline" onclick="document.getElementById('etapa-judicial-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
                     <button class="btn btn-primary" onclick="window.salvarEtapaModal()" style="padding: 8px 16px; background: #128143; border: none; color: white;">Salvar</button>
                 </div>
             </div>
@@ -48829,7 +48829,7 @@ window.openJudicialOptionsEditor = function() {
           </div>
           
           <div style="display: flex; gap: 12px; border-top: 1px solid #f1f5f9; padding-top: 20px;">
-            <button class="btn btn-cancel" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="window.closeJudicialOptionsEditor()">Cancelar</button>
+            <button class="btn btn-outline" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="window.closeJudicialOptionsEditor()">Cancelar</button>
             <button class="btn btn-primary" style="flex: 1; padding: 10px 18px; font-size: 0.95rem; border-radius: 8px; font-weight: 600;" onclick="window.saveJudicialOptionsList()">Salvar Alterações</button>
           </div>
           
@@ -49441,7 +49441,7 @@ window.openEtapaFinanciamentoModal = function(id = "new", parentId = null) {
           </div>
         </div>
         <div style="padding: 15px 20px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px;">
-          <button type="button" class="btn btn-cancel" onclick="document.getElementById('etapa-financiamento-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('etapa-financiamento-modal').style.display='none'" style="padding: 8px 16px;">Cancelar</button>
           <button type="button" class="btn btn-primary" onclick="window.salvarEtapaFinanciamentoModal()" style="padding: 8px 16px; background: #128143; border: none; color: white;">Salvar</button>
         </div>
       </div>
@@ -57049,7 +57049,7 @@ window.openOptionsEditor = function(type) {
       <button onclick="addOptionToList()" class="btn btn-primary" style="padding: 10px 18px; font-size: 0.95rem; border-radius: 8px; display: flex; align-items: center; gap: 6px; font-weight: 600;"><i data-lucide="plus" style="width: 16px; height: 16px;"></i> Adicionar</button>
     </div>
     <div style="display: flex; gap: 12px; border-top: 1px solid #f1f5f9; padding-top: 20px;">
-      <button class="btn btn-cancel" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="closeOptionsEditor()">Cancelar</button>
+      <button class="btn btn-outline" style="flex: 1; padding: 10px 18px; font-size: 0.95rem;" onclick="closeOptionsEditor()">Cancelar</button>
       <button class="btn btn-primary" style="flex: 1; padding: 10px 18px; font-size: 0.95rem; border-radius: 8px; font-weight: 600;" onclick="saveOptionsList('${type}')">Salvar Alterações</button>
     </div>
   `;

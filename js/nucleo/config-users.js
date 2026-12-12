@@ -1242,7 +1242,7 @@ const ConfigUsersApp = {
           style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.95rem;text-transform:uppercase;"
           value="${String(defaultValue).replace(/"/g, "&quot;")}">
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
-          <button type="button" class="btn btn-cancel" onclick="ConfigUsersApp.closeProfileNameModal()">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="ConfigUsersApp.closeProfileNameModal()">Cancelar</button>
           <button type="button" class="btn btn-primary" onclick="ConfigUsersApp.confirmProfileNameModal()">
             <i data-lucide="check" style="width:14px;height:14px;"></i> ${confirmLabel}
           </button>

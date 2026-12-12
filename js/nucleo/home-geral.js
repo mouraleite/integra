@@ -355,7 +355,7 @@
       const ov = document.createElement("div");
       ov.id = "hg-mp"; ov.className = "hg-mp-fundo";
       const cid = outros ? "" : tituloEmp(cidadeEmp(nome));
-      ov.innerHTML = `<div class="hg-mp" role="dialog" aria-modal="true"><div class="hg-mp-cab"><div><b>${esc(outros ? nome : curtoEmp(nome))}</b>${cid ? `<small>${esc(cid)}</small>` : ""}</div><button type="button" class="hg-mp-x" aria-label="Fechar">✕</button></div>
+      ov.innerHTML = `<div class="hg-mp" role="dialog" aria-modal="true"><div class="hg-mp-cab"><div><b>${esc(outros ? nome : curtoEmp(nome))}</b>${cid ? `<small>${esc(cid)}</small>` : ""}</div><button type="button" class="btn btn-fechar hg-mp-x">Fechar</button></div>
         <div class="hg-mp-corpo">${this.quadro(x)}<div class="hg-mp-mapa">${outros ? `<p class="hg-mu">Escolha um empreendimento da lista para ver o mapa das quadras.</p>` : `${SPIN("Carregando o mapa das quadras…")}`}</div></div></div>`;
       document.body.appendChild(ov);
       const fechar = () => { ov.remove(); document.removeEventListener("keydown", esc_); };

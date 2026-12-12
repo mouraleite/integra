@@ -3780,7 +3780,7 @@ const FinanciamentoApp = {
       document.body.insertAdjacentHTML("beforeend", `<div class="fin-declaracao-overlay" id="fin-boituva-modal">
         <section class="fin-declaracao-dialog" role="dialog" aria-modal="true" aria-labelledby="fin-boituva-titulo" style="width:min(480px,100%)">
           <header><div><span>BOITUVA · VALOR COMERCIAL</span><h2 id="fin-boituva-titulo">Informe o valor do m²</h2></div>
-            <button type="button" class="fin-declaracao-fechar" aria-label="Fechar" onclick="FinanciamentoApp.fecharModalBoituvaM2(null)">×</button></header>
+            <button type="button" class="btn btn-fechar" onclick="FinanciamentoApp.fecharModalBoituvaM2(null)">Fechar</button></header>
           <div class="fin-declaracao-conteudo">
             <p>Este empreendimento de Boituva ainda não consta na planilha de valor padrão m². Informe o valor do metro quadrado para calcular o valor comercial.</p>
             <p class="fin-declaracao-ajuda" style="margin:0 0 12px">Empreendimento: <strong>${emp}</strong></p>
@@ -3901,7 +3901,7 @@ const FinanciamentoApp = {
     return `<div class="fin-declaracao-overlay" id="fin-declaracao-modal">
       <section class="fin-declaracao-dialog" role="dialog" aria-modal="true" aria-labelledby="fin-declaracao-titulo">
         <header><div><span>ETAPA 4 · FINANCIAMENTO</span><h2 id="fin-declaracao-titulo">Gerar declaração de saldo devedor</h2></div>
-          <button type="button" class="fin-declaracao-fechar" aria-label="Fechar" onclick="FinanciamentoApp.fecharModalDeclaracaoSaldo()">×</button></header>
+          <button type="button" class="btn btn-fechar" onclick="FinanciamentoApp.fecharModalDeclaracaoSaldo()">Fechar</button></header>
         <div class="fin-declaracao-conteudo">
           <p>${intro}</p>
           ${aviso}

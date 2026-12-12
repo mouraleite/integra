@@ -4419,12 +4419,12 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div id="esc-cartorio-novo-box" class="esc-cartorio-row" style="display: none;">
                   <input type="text" class="form-control" id="esc-cartorio-novo-nome" placeholder="Nome completo do novo cartório (ex.: TABELIÃO DE NOTAS DE BOITUVA/SP)" onkeydown="RelacionamentoApp.onNovoCartorioKey(event)">
-                  <button type="button" class="btn btn-cancel" onclick="RelacionamentoApp.cancelarNovoCartorio()">Cancelar</button>
+                  <button type="button" class="btn btn-outline" onclick="RelacionamentoApp.cancelarNovoCartorio()">Cancelar</button>
                   <button type="button" class="btn btn-primary" onclick="RelacionamentoApp.salvarNovoCartorio()">Salvar</button>
                 </div>
               </div>
               <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px;">
-                <button type="button" class="btn btn-cancel" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharEscrituraModal()">Cancelar</button>
+                <button type="button" class="btn btn-outline" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharEscrituraModal()">Cancelar</button>
                 <button type="button" class="btn btn-primary" style="width: 200px; height: 44px; justify-content: center;" id="esc-btn-gerar" disabled onclick="RelacionamentoApp.gerarEscrituraPdf()">
                   <i data-lucide="file-text" style="width:16px;"></i> Gerar autorização
                 </button>
@@ -4513,7 +4513,7 @@ Promitente comprador(a)</textarea>
                 </div>
               </div>
               <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px;">
-                <button type="button" class="btn btn-cancel" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharDocModal('terceiros')">Cancelar</button>
+                <button type="button" class="btn btn-outline" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharDocModal('terceiros')">Cancelar</button>
                 <button type="button" class="btn btn-primary" style="width: 200px; height: 44px; justify-content: center;" id="ter-btn-gerar" onclick="RelacionamentoApp.gerarDocSimplesPdf('terceiros')">
                   <i data-lucide="file-text" style="width:16px;"></i> Gerar autorização
                 </button>
@@ -4602,7 +4602,7 @@ Promitente comprador(a)</textarea>
                   <button type="button" class="btn btn-secondary" id="ven-btn-extrato" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.abrirExtratoDoc('vencimento')">
                     <i data-lucide="file-text" style="width:16px;"></i> Extrato
                   </button>
-                  <button type="button" class="btn btn-cancel" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('vencimento')">Cancelar</button>
+                  <button type="button" class="btn btn-outline" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('vencimento')">Cancelar</button>
                   <button type="button" class="btn btn-primary" id="ven-btn-gerar" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.gerarDocSimplesPdf('vencimento')">
                     <i data-lucide="file-text" style="width:16px;"></i> Gerar documento
                   </button>
@@ -4628,7 +4628,7 @@ Promitente comprador(a)</textarea>
               <div class="adi-rodape">
                 <p id="adi-aviso" class="adi-aviso"></p>
                 <div style="display: flex; gap: 10px; flex-shrink: 0; margin-left: auto;">
-                  <button type="button" class="btn btn-cancel" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('aditamento')">Cancelar</button>
+                  <button type="button" class="btn btn-outline" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('aditamento')">Cancelar</button>
                   <button type="button" class="btn btn-primary" id="adi-btn-gerar" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.gerarAditamentoPdf()">
                     <i data-lucide="file-check" style="width:16px;"></i> Gerar aditamento
                   </button>
@@ -5867,7 +5867,7 @@ Promitente comprador(a)</textarea>
                 <button type="button" class="btn btn-danger" id="btn-delete-preamble" onclick="deletePreamble()" style="display: none; white-space: nowrap;">
                   <i data-lucide="trash-2" style="width: 16px;"></i> Excluir
                 </button>
-                <button class="btn btn-cancel" onclick="cancelPreambleEdit()">
+                <button class="btn btn-outline" onclick="cancelPreambleEdit()">
                   Cancelar
                 </button>
               </div>
@@ -8601,7 +8601,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
         <span id="pdf-overlay-status" role="status" style="margin-right: auto; color: #64748b; font-size: 0.82rem; line-height: 1.35;"></span>
-        <button type="button" class="btn btn-fechar" onclick="closePdfModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" onclick="closePdfModal()">Fechar</button>
         <button type="button" class="btn btn-primary" id="pdf-overlay-imprimir" onclick="pdfOverlayImprimir()"><i data-lucide="printer" style="width: 16px;"></i>
           Imprimir / Salvar PDF</button>
       </div>
@@ -8620,7 +8620,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div id="reneg-paylink-body" style="margin-top: 12px; font-size: 0.9rem; color: #334155;"></div>
       <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 1.25rem;">
-        <button type="button" class="btn btn-fechar" onclick="closeRenegPayLinkModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" onclick="closeRenegPayLinkModal()">Fechar</button>
         <button type="button" class="btn btn-outline" id="reneg-paylink-copy-msg" onclick="copyRenegPayLinkMessage()">
           <i data-lucide="message-circle" style="width:14px;"></i> Copiar mensagem
         </button>
@@ -8658,7 +8658,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       <input type="file" id="reneg-pix-arquivo" class="form-control" accept="application/pdf,.pdf">
       <p id="reneg-pix-nome" style="margin:8px 0 0; font-size:0.82rem; color:#64748b;">Nenhum arquivo selecionado.</p>
       <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:1.25rem;">
-        <button type="button" class="btn btn-cancel" id="reneg-pix-cancelar">Cancelar</button>
+        <button type="button" class="btn btn-outline" id="reneg-pix-cancelar">Cancelar</button>
         <button type="button" class="btn btn-primary" id="reneg-pix-gerar" disabled>Gerar proposta</button>
       </div>
     </div>
@@ -8761,7 +8761,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
-          <button class="btn btn-cancel" onclick="closeReprocessModal()">Cancelar</button>
+          <button class="btn btn-outline" onclick="closeReprocessModal()">Cancelar</button>
           <button id="btn-submit-reprocess" class="btn btn-primary" onclick="submitReprocessBoleto()" disabled style="opacity: 0.5; cursor: not-allowed;"><i
               data-lucide="check-circle" style="width: 16px;"></i> Gerar Boleto e Salvar Promessa</button>
         </div>
@@ -8853,7 +8853,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       
       <div style="display: flex; justify-content: flex-end; margin-top: 20px; gap: 10px;">
-        <button type="button" class="btn btn-cancel" onclick="closeShareAgendaModal()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="closeShareAgendaModal()">Cancelar</button>
         <button type="button" class="btn btn-primary" onclick="saveShareAgendaNote(); closeShareAgendaModal();" style="display: flex; align-items: center; gap: 6px;">
           <i data-lucide="check" style="width: 16px; margin: 0;"></i> Salvar Compartilhamento
         </button>
@@ -9044,7 +9044,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div id="secondary-buyer-modal-body" style="padding: 20px;"></div>
       <div style="padding: 12px 20px; border-top: 1px solid #e5e7eb; display: flex; justify-content: flex-end;">
-        <button type="button" class="btn btn-fechar" onclick="closeSecondaryBuyerModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" onclick="closeSecondaryBuyerModal()">Fechar</button>
       </div>
     </div>
   </div>
@@ -9626,7 +9626,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
         </div>
       </div>
       <div style="padding: 1rem 1.5rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px;">
-        <button class="btn btn-cancel" onclick="closeShareAgendaModal()">Cancelar</button>
+        <button class="btn btn-outline" onclick="closeShareAgendaModal()">Cancelar</button>
         <button class="btn btn-primary" onclick="saveShareAgendaNote()">Salvar Compartilhamento</button>
       </div>
     </div>

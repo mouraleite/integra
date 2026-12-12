@@ -1057,6 +1057,9 @@ button.btn-fechar,
   font-weight: 700;
   cursor: pointer;
 }
+/* 12/12/2026: Fechar é sempre este botão laranja, no canto do cabeçalho, uma vez só por janela (.cursor/rules/botao-fechar.mdc).
+   Tamanho do texto, sem largura fixa herdada dos antigos "×". */
+.btn.btn-fechar { flex: none; width: auto; min-width: 0; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; line-height: 1.2; }
 .btn-cancel:hover,
 button.btn-cancel:hover,
 .btn-fechar:hover,

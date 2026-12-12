@@ -261,8 +261,8 @@ window.CaixaRespostas = {
     const ov = document.createElement("div");
     ov.id = "cxr-modal";
     ov.className = "cxr-overlay";
-    ov.innerHTML = "<div class=\"cxr-modal\"><div class=\"cxr-head\"><b>" + this.esc(titulo) + "</b><button type=\"button\" class=\"tvig-ico\" style=\"margin-left:auto\" data-fechar>✕</button></div>"
-      + "<div class=\"cxr-mcorpo\">" + corpo + "</div><div class=\"cxr-acoes\" style=\"justify-content:flex-end\"><button type=\"button\" class=\"btn btn-secondary btn-sm\" data-fechar>Fechar</button>"
+    ov.innerHTML = "<div class=\"cxr-modal\"><div class=\"cxr-head\"><b>" + this.esc(titulo) + "</b><button type=\"button\" class=\"btn btn-fechar\" style=\"margin-left:auto\" data-fechar>Fechar</button></div>"
+      + "<div class=\"cxr-mcorpo\">" + corpo + "</div><div class=\"cxr-acoes\" style=\"justify-content:flex-end\">"
       + (aoConfirmar ? "<button type=\"button\" class=\"btn btn-primary btn-sm\" data-ok>" + this.esc(rotulo || "OK") + "</button>" : "") + "</div></div>";
     document.body.appendChild(ov);
     ov.querySelectorAll("[data-fechar]").forEach((b) => b.addEventListener("click", () => ov.remove()));
