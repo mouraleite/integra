@@ -481,7 +481,10 @@
       }
       const nota = est && (this.aba === "idd" || this.aba === "ppc" || this.aba === "resumo")
         ? '<p class="cob-nota cob-nota-p">IDD de outubro/2026 e IDT de setembro/2026, unidades UC2 e UC4. Período da obra: ' + esc(this.dados().periodoObra) + ".</p>" : "";
-      return { html: '<div class="rao-page cob-page">' + cab + this.abasHtml() + nota + '<div class="cob-corpo">' + corpo + "</div></div>", pc: this.aba === "resumo" ? pc : null };
+      // 13/12/2026: clima dos próximos 15 dias na cidade do empreendimento (js/engenharia/clima-obra.js), no Resumo.
+      const clima = this.aba === "resumo" && window.ClimaObra ? '<div class="clo" id="cob-clima"><p class="clo-mu">Buscando a previsão do tempo da cidade da obra…</p></div>' : "";
+      if (clima) { setTimeout(function() { window.ClimaObra.carregar("cob-clima", cc, o.nome || ""); }, 0); }
+      return { html: '<div class="rao-page cob-page">' + cab + this.abasHtml() + nota + clima + '<div class="cob-corpo">' + corpo + "</div></div>", pc: this.aba === "resumo" ? pc : null };
     },
 
     avisoSienge: function(x, tipo) {

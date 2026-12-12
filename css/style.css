@@ -14767,6 +14767,36 @@ a.pc-arq:hover { border-color: #105436; }
 @media (max-width: 760px) { .hg { padding: 18px 14px 28px; } .hg-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hg-kpis { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .hg-kpis { grid-template-columns: 1fr; } }
 
+/* Home (13/12/2026): abas do time de cobrança, estoque por empreendimento e acabamento dos blocos. */
+.home-abas { display: flex; gap: 6px; padding: 14px 32px 0; max-width: 1680px; margin: 0 auto; box-sizing: border-box; border-bottom: 1px solid #e2e8f0; background: #fff; position: sticky; top: 0; z-index: 5; }
+.home-aba { display: inline-flex; align-items: center; gap: 8px; border: none; background: transparent; padding: 10px 16px; font-weight: 700; font-size: .9rem; color: #64748b; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; border-radius: 8px 8px 0 0; }
+.home-aba svg, .home-aba i { width: 17px; height: 17px; }
+.home-aba:hover { color: #105436; background: #f0fdf4; }
+.home-aba.ativa { color: #105436; border-bottom-color: #105436; }
+.hg-faixa { background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 60%); border: 1px solid #dcfce7; border-radius: 16px; padding: 18px 22px; }
+.hg-principal > .hg-sec, .hg-lado > .hg-sec { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+.hg-principal .hg-k { border-color: #eef2f7; background: #fbfdfc; }
+.hg-principal .hg-graf { border-color: #eef2f7; }
+.hg-lado .hg-tempo { border: none; padding: 4px 2px 0; background: transparent; }
+.hg-est-topo { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.hg-est-topo b { font-size: 2.2rem; line-height: 1; font-weight: 800; color: #105436; }
+.hg-est-topo span { display: flex; flex-direction: column; color: #334155; font-weight: 600; font-size: .9rem; }
+.hg-est-topo small { color: #94a3b8; font-weight: 500; font-size: .76rem; }
+.hg-est-lista { display: flex; flex-direction: column; gap: 9px; }
+.hg-est-l { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(60px, 1fr) 58px; align-items: center; gap: 10px; }
+.hg-est-n { display: flex; flex-direction: column; min-width: 0; }
+.hg-est-n b { font-size: .84rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hg-est-n small { font-size: .7rem; color: #94a3b8; }
+.hg-est-b { height: 9px; border-radius: 999px; background: #f1f5f9; overflow: hidden; }
+.hg-est-b i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #105436, #22c55e); }
+.hg-est-l.outros .hg-est-b i { background: #cbd5e1; }
+.hg-est-l.outros .hg-est-n b { color: #64748b; font-weight: 600; }
+.hg-est-v { text-align: right; font-weight: 800; color: #0f172a; font-size: .92rem; display: flex; flex-direction: column; line-height: 1.1; }
+.hg-est-v small { color: #94a3b8; font-weight: 600; font-size: .7rem; }
+.hg-est-pe { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #f1f5f9; font-size: .74rem; color: #94a3b8; }
+.hg-est-pe a { color: #105436; font-weight: 700; text-decoration: none; }
+@media (max-width: 760px) { .home-abas { padding: 10px 14px 0; } }
+
 /* Pagar reembolso › Incluir custas (11/12/2026) */
 .pr-inc-box { width: min(640px, 94vw); max-height: 88vh; overflow-y: auto; }
 .pr-inc-q { width: 100%; box-sizing: border-box; padding: 11px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: .95rem; margin: 6px 0 12px; }
@@ -14925,3 +14955,39 @@ a.pc-arq:hover { border-color: #105436; }
 .var-regras li { margin: 4px 0; }
 .var-acoes { display: flex; justify-content: flex-end; margin-top: 14px; }
 .var-obs { color: #64748b; font-size: .82rem; margin: 12px 0 0; }
+
+/* Custo da obra › clima dos próximos 15 dias (13/12/2026, js/engenharia/clima-obra.js) */
+.clo { background: linear-gradient(160deg, #f0f9ff 0%, #ffffff 55%); border: 1px solid #e0f2fe; border-radius: 14px; padding: 14px 16px; margin: 12px 0 16px; }
+.clo-mu { color: #94a3b8; font-size: .85rem; margin: 0; }
+.clo-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.clo-cab > div { display: flex; flex-direction: column; }
+.clo-cab b { color: #0f172a; font-size: 1rem; }
+.clo-cab small { color: #64748b; font-size: .78rem; }
+.clo-selo { font-size: .8rem; font-weight: 700; border-radius: 999px; padding: 6px 12px; }
+.clo-selo.bom { background: #dcfce7; color: #166534; } .clo-selo.atencao { background: #fef3c7; color: #92400e; } .clo-selo.ruim { background: #fee2e2; color: #991b1b; }
+.clo-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.clo-k { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; border-top: 3px solid #cbd5e1; }
+.clo-k.ruim { border-top-color: #dc2626; } .clo-k.atencao { border-top-color: #f59e0b; } .clo-k.bom { border-top-color: #16a34a; }
+.clo-k small { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: #64748b; font-weight: 700; }
+.clo-k b { font-size: 1.5rem; color: #0f172a; line-height: 1.2; }
+.clo-k b.clo-jan { font-size: 1.05rem; padding: 4px 0 3px; }
+.clo-k i { font-style: normal; font-size: .72rem; color: #94a3b8; }
+.clo-dias { display: grid; grid-template-columns: repeat(15, minmax(58px, 1fr)); gap: 5px; overflow-x: auto; padding-bottom: 4px; }
+.clo-dia { display: grid; grid-template-rows: auto auto auto auto 44px auto auto; justify-items: center; gap: 2px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 6px 4px; font-size: .74rem; color: #475569; border-bottom: 4px solid #86efac; }
+.clo-dia.rk-medio { border-bottom-color: #fbbf24; background: #fffbeb; }
+.clo-dia.rk-alto { border-bottom-color: #ef4444; background: #fef2f2; }
+.clo-dia.fds { opacity: .8; }
+.clo-dia.cf-baixa { border-style: dashed; border-bottom-style: solid; }
+.clo-sem { font-weight: 700; text-transform: capitalize; color: #334155; }
+.clo-data { font-size: .68rem; color: #94a3b8; }
+.clo-ic { font-size: 1.35rem; line-height: 1.2; }
+.clo-t b { color: #0f172a; }
+.clo-chuva { width: 14px; height: 44px; background: #f1f5f9; border-radius: 4px; display: flex; align-items: flex-end; overflow: hidden; }
+.clo-chuva i { display: block; width: 100%; background: linear-gradient(180deg, #38bdf8, #0369a1); }
+.clo-mm { font-weight: 700; color: #0369a1; font-size: .72rem; }
+.clo-p { font-size: .68rem; color: #64748b; }
+.clo-leg { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: .72rem; color: #64748b; align-items: center; }
+.clo-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.clo-leg i.rk-alto { background: #ef4444; } .clo-leg i.rk-medio { background: #fbbf24; } .clo-leg i.rk-baixo { background: #86efac; }
+.clo-leg .clo-fonte { margin-left: auto; color: #94a3b8; }
+@media (max-width: 1100px) { .clo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

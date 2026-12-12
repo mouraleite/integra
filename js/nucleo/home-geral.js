@@ -197,6 +197,62 @@
     }
   };
 
+  /* ---------- Lotes em estoque (13/12/2026): disponíveis por empreendimento, os 5 maiores e "Outros" ----------
+     Mesma regra do app (vistoria-app/estoque.js): "D" no Sienge sem contrato ativo, sem as unidades de área bruta. */
+  const Estoque = {
+    CACHE: "crm_home_estoque_v1",
+    async carregar() {
+      const box = document.getElementById("hg-est");
+      if (!box) return;
+      try { const c = JSON.parse(sessionStorage.getItem(this.CACHE) || "null"); if (c && Date.now() - c.em < 30 * 60e3) { this.pintar(c); return; } } catch (e) {}
+      if (!window.sb) await new Promise((ok) => { window.addEventListener("supabase-pronto", ok, { once: true }); setTimeout(ok, 8000); });
+      if (!window.sb) throw new Error("sem conexão com o banco");
+      const linhas = [];
+      for (let de = 0; de < 30000; de += 1000) {
+        const r = await window.sb.from("estoque_comercial").select("enterprise_name, enterprise_id, area, rel_fin, quitado, date").eq("commercial_stock", "D").order("id").range(de, de + 999);
+        if (r.error) throw r.error;
+        linhas.push(...(r.data || []));
+        if (!r.data || r.data.length < 1000) break;
+      }
+      const por = {};
+      let data = "";
+      linhas.forEach((l) => {
+        const rel = String(l.rel_fin || "").toLowerCase();
+        if (l.quitado === true || rel === "quitado" || rel === "adimplente" || rel === "inadimplente") return;
+        if ((Number(l.area) || 0) >= 20000) return;
+        const n = String(l.enterprise_name || l.enterprise_id || "N/D").replace(/\s+/g, " ").trim();
+        por[n] = (por[n] || 0) + 1;
+        if (l.date && l.date > data) data = l.date;
+      });
+      const c = { em: Date.now(), por, data };
+      try { sessionStorage.setItem(this.CACHE, JSON.stringify(c)); } catch (e) {}
+      this.pintar(c);
+    },
+    pintar(c) {
+      const box = document.getElementById("hg-est");
+      if (!box) return;
+      const lista = Object.entries(c.por || {}).sort((a, b) => b[1] - a[1]);
+      const total = lista.reduce((t, x) => t + x[1], 0);
+      if (!total) { box.innerHTML = `<p class="hg-mu">Nenhum lote disponível no estoque.</p>`; return; }
+      const top = lista.slice(0, 5), outros = lista.slice(5);
+      if (outros.length) top.push(["Outros (" + outros.length + " empreendimentos)", outros.reduce((t, x) => t + x[1], 0), true]);
+      const max = Math.max(...top.map((x) => x[1]));
+      const titulo = (t) => String(t).toLowerCase().split(" ").map((w, i) => /^(i|ii|iii|iv|v|vi|vii|viii|ix|x)$/.test(w) ? w.toUpperCase() : (i && /^(de|do|da|dos|das|e)$/.test(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+      const curto = (n) => titulo(n.replace(/^[A-ZÀ-Ú ]+ - /, ""));
+      const cidade = (n) => (/^([A-ZÀ-Ú ]+) - /.exec(n) || [])[1] || "";
+      const fmt = (n) => n.toLocaleString("pt-BR");
+      const quando = c.data ? new Date(String(c.data).slice(0, 10) + "T12:00:00").toLocaleDateString("pt-BR") : "";
+      box.innerHTML = `<div class="hg-est-topo"><b>${fmt(total)}</b><span>lotes disponíveis<small>${lista.length} empreendimentos</small></span></div>
+        <div class="hg-est-lista">${top.map(([n, v, o]) => `<div class="hg-est-l${o ? " outros" : ""}" title="${esc(n)}: ${fmt(v)} lotes (${Math.round(v / total * 100)}%)">
+          <span class="hg-est-n"><b>${esc(o ? n : curto(n))}</b>${!o && cidade(n) ? `<small>${esc(titulo(cidade(n)))}</small>` : ""}</span>
+          <span class="hg-est-b"><i style="width:${Math.max(3, v / max * 100).toFixed(0)}%"></i></span>
+          <span class="hg-est-v">${fmt(v)}<small>${Math.round(v / total * 100)}%</small></span></div>`).join("")}</div>
+        <div class="hg-est-pe"><span>${quando ? "Posição do Sienge em " + quando : ""}</span><a href="#" class="hg-est-ver">Ver estoque →</a></div>`;
+      const a = box.querySelector(".hg-est-ver");
+      if (a) a.onclick = (e) => { e.preventDefault(); if (typeof window.switchTab === "function") window.switchTab("estoque-comercial", "Posição de estoque"); };
+    }
+  };
+
   const HomeGeral = {
     registrar,
     contar,
@@ -229,6 +285,7 @@
               <div class="hg-graf" id="hg-graf" hidden><div class="hg-graf-topo"><b>Vendas e distratos no mês</b><span class="hg-leg"><i class="v"></i>Vendidos <i class="d"></i>Distratos <i class="s"></i>Saldo acumulado</span></div><div class="hg-graf-area"><canvas id="hg-graf-c"></canvas></div></div></div>
           </div>
           <aside class="hg-lado">
+            <div class="hg-sec"><h3>Lotes em estoque</h3><div class="hg-est" id="hg-est"><p class="hg-mu">Carregando estoque…</p></div></div>
             <div class="hg-sec"><h3>Previsão do tempo</h3><div class="hg-tempo" id="hg-tempo"><p class="hg-mu">Carregando previsão…</p></div></div>
           </aside>
         </div>
@@ -237,6 +294,11 @@
         b.onclick = () => { const id = b.getAttribute("data-tab"); if (typeof window.switchTab === "function") window.switchTab(id, b.textContent.trim()); };
       });
       Tempo.carregar(false);
+      Estoque.carregar().catch((e) => {
+        console.warn("[home] estoque:", e);
+        const b = document.getElementById("hg-est");
+        if (b) b.innerHTML = `<p class="hg-mu">Não foi possível ler o estoque agora.</p>`;
+      });
       this.numeros(hoje).catch((e) => {
         console.warn("[home] vendas:", e);
         const k = document.getElementById("hg-kpis");
@@ -308,5 +370,6 @@
     }
   };
   HomeGeral.Tempo = Tempo;
+  HomeGeral.Estoque = Estoque;
   window.HomeGeral = HomeGeral;
 })();

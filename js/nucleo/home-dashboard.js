@@ -868,11 +868,33 @@ const HomeDashboard = {
     else if (typeof escala.carregar === "function") escala.carregar().then(pintar).catch(() => {});
   },
 
+  aba: 'geral',
+  renderAbas(mostrar) {
+    const tab = document.getElementById('tab-construcao-home');
+    if (!tab) return;
+    let bar = document.getElementById('home-abas');
+    if (!mostrar) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'home-abas';
+      bar.className = 'home-abas';
+      bar.setAttribute('role', 'tablist');
+      tab.insertBefore(bar, tab.firstChild);
+    }
+    const itens = [['geral', 'layout-dashboard', 'Home'], ['cobranca', 'headphones', 'Minha cobrança']];
+    bar.innerHTML = itens.map(([id, ic, t]) => `<button type="button" role="tab" class="home-aba${this.aba === id ? ' ativa' : ''}" aria-selected="${this.aba === id}" data-aba="${id}"><i data-lucide="${ic}"></i>${t}</button>`).join('');
+    bar.querySelectorAll('.home-aba').forEach((b) => { b.onclick = () => { if (this.aba === b.dataset.aba) return; this.aba = b.dataset.aba; this.init(); }; });
+    if (typeof window.crmCriarIcones === 'function') window.crmCriarIcones(bar);
+    else if (window.lucide) window.lucide.createIcons();
+  },
+
   init() {
     const user = (typeof window.crmUsuarioEfetivo === "function" && window.crmUsuarioEfetivo()) || window.AppState?.currentUser;
     const isOperador = this.showsOperadorHome(user);
+    // 13/12/2026: o time de cobrança abre na mesma Home de todos e troca para a Home de cobrança pela aba do topo.
+    this.renderAbas(isOperador);
 
-    if (isOperador) {
+    if (isOperador && this.aba === 'cobranca') {
       document.getElementById('home-em-construcao-container').style.display = 'none';
       document.getElementById('home-operador-container').style.display = 'block';
       document.getElementById('home-pet-container').style.display = 'flex';
@@ -2204,7 +2226,7 @@ window.buildSprintOperatorSummaries = function() {
 
 // Funções globais necessárias para os botões do HTML
 window.HomeDashboard = HomeDashboard;
-window.renderOperadorHomeDashboard = () => HomeDashboard.init();
+window.renderOperadorHomeDashboard = () => { HomeDashboard.aba = 'geral'; HomeDashboard.init(); };
 window.loadOperadorHomeData = () => HomeDashboard.loadData();
 window.setHomePreviewOperator = (siengeUser) => {
    sessionStorage.setItem('crm_home_preview_op', siengeUser);
