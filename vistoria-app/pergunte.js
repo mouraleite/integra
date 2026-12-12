@@ -44,7 +44,7 @@
   function htmlMsgs() {
     if (!est.msgs.length) {
       return `<div class="pg-msg ia">Olá! Pergunte sobre o Integra, o app, os processos ou os números da sua área. Eu só mostro o que o seu perfil no Integra libera.${est.areas ? `<br><small class="pg-areas">Números liberados para você: ${est.areas.length ? esc(est.areas.join(", ")) : "nenhum (só telas e processos)"}.</small>` : ""}</div>
-        <div class="pg-ex">${(est.sugestoes && est.sugestoes.length ? est.sugestoes.concat(EXEMPLOS.filter((e) => est.sugestoes.indexOf(e) < 0)).slice(0, 4) : EXEMPLOS).map((t) => `<button type="button" data-pgex="${esc(t)}">${esc(t)}</button>`).join("")}</div>${est.lacunas && est.lacunas.length ? `<details class="pg-lac"><summary>Perguntas sem resposta (${est.lacunas.length}) · só ADM</summary>${est.lacunas.map((t) => `<div>${esc(t)}</div>`).join("")}</details>` : ""}`;
+        <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
     return est.msgs.map((m, i) => m.papel === "user" ? `<div class="pg-msg eu">${m.voz ? "🎤 " : ""}${esc(m.texto)}</div>`
       : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes"><button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
