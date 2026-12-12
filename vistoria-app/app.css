@@ -1568,10 +1568,10 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .cp-faixa.f-a { --fx: #16a34a; } .cp-faixa.f-b { --fx: #eab308; } .cp-faixa.f-c { --fx: #f97316; } .cp-faixa.f-d { --fx: #dc2626; }
 .cp-faixa span, .cp-faixa small { font-size: .58rem; }
 .cp-faixa.on { background: var(--claro); outline: 1.5px solid var(--verde); }
-/* 12/12/2026: cabeçalho das páginas (Voltar + título) organizado: resumo em uma linha corrida, Voltar compacto */
-.u-pag { align-items: flex-start; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--borda); }
-.u-pag > div { min-width: 0; flex: 1; }
-.u-pag > div > b { font-size: 1.02rem; line-height: 1.25; }
-.u-pag small { margin-top: 2px; line-height: 1.35; }
+/* 12/12/2026: cabeçalho das páginas empilhado: "‹ Voltar" como link no topo, título embaixo e resumo numa linha */
+.u-pag { display: block; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--borda); }
+.u-pag > div { min-width: 0; }
+.u-pag > div > b { display: block; font-size: 1.12rem; line-height: 1.25; color: var(--verde); }
+.u-pag small { display: block; margin-top: 3px; font-size: .78rem; line-height: 1.4; color: var(--suave); }
 .u-pag small b { display: inline; font-size: inherit; color: var(--texto); font-weight: 700; }
-.u-voltar { padding: 5px 10px; font-size: .82rem; border-radius: 999px; margin-top: 1px; }
+.u-voltar { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 2px 0; margin: 0 0 4px; color: var(--verde); font: inherit; font-size: .86rem; font-weight: 700; cursor: pointer; }

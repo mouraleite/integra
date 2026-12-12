@@ -782,7 +782,7 @@
         else if (tp.id === "cart") corpo = htmlCarteira(D) + `<button type="button" class="u-mais" data-ir="clientes">Ver os clientes ${est.carteira === "s" ? "sub judice" : est.carteira === "i" ? "da cobrança interna" : ""} ›</button>`;
         else if (tp.id === "ped") { const a = htmlPedidosCliente(), b = htmlMeusPedidos(); corpo = a + b || UI.vazio(est.pedCli && est.meusPedidos ? "Nenhum pedido em aberto." : "Lendo os pedidos…"); }
         else if (tp.id === "hist") { est.histAberto = true; corpo = htmlHist(); }
-        return htmlFiltroAging() + UI.pagina(tp.tit, tp.resumo) + corpo;
+        return UI.pagina(tp.tit, tp.resumo) + htmlFiltroAging() + corpo;
       }
       est.topico = "";
     }
