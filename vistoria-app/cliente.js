@@ -1207,31 +1207,43 @@
     catch (e) { const c = document.getElementById("ag-corpo"); if (c) c.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
     const corpo = document.getElementById("ag-corpo"); if (!corpo) return;
     const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c));
-    const novo = { tipo: "boleto", modo: "mes", dia: 5, data: "", titulo: L.length === 1 ? String(L[0].titulo) : "", assunto: "", email: true, push: false };
+    const novo = { tipo: "", modo: "mes", dia: 5, data: "", titulo: L.length === 1 ? String(L[0].titulo) : "", assunto: "", email: true, push: false };
+    const temPush = "Notification" in window && "PushManager" in window;
+    const OPS = [["boleto", "🧾", "Boleto", "O boleto da próxima parcela no seu e-mail"], ["extrato", "📄", "Extrato", "O extrato do contrato em PDF"], ["lembrete", "⏰", "Lembrete", "Um aviso sobre o que você quiser"]];
+    let recem = "";
+    // Uma vez: só de hoje até 12 meses (o calendário não volta para meses passados).
+    const isoLocal = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const hojeIso = isoLocal(new Date()), limIso = isoLocal(new Date(Date.now() + 365 * 864e5));
+    const falta = () => !novo.tipo ? "Escolha o que receber" : (novo.tipo !== "lembrete" && L.length > 1 && !novo.titulo) ? "Escolha o contrato"
+      : (novo.tipo === "lembrete" && novo.assunto.trim().length < 3) ? "Diga sobre o que é o lembrete" : (novo.modo === "data" && !novo.data) ? "Escolha a data" : (novo.modo === "data" && (novo.data < hojeIso || novo.data > limIso)) ? "Escolha uma data de hoje até 12 meses"
+      : (!novo.email && !novo.push) ? "Escolha como avisar" : "";
+    const resumoBt = () => (novo.modo === "mes" ? "todo dia " + novo.dia : novo.data ? "em " + data(novo.data) : "") + " por " + [novo.email ? "e-mail" : "", novo.push ? "celular" : ""].filter(Boolean).join(" e ");
     const pinta = () => {
       const ativos = lista.filter((a) => a.ativo).length;
-      corpo.innerHTML = `<p class="sub">Receba o boleto, o extrato ou um lembrete sem precisar pedir. O e-mail sai de recebimentos@mouraleite.com.br.</p>
-        ${lista.length ? `<div class="ag-lista">${lista.map((a) => `<div class="ag-item${a.ativo ? "" : " pausado"}">
-          <div class="ag-it-tx"><b>${esc(a.descricao)}</b><small>${a.titulo && loteDe(a.titulo) ? esc(loteDe(a.titulo)) + " · " : ""}${a.ativo ? (a.proximo ? "próximo envio em " + data(a.proximo) : "") : "pausado"}</small></div>
-          <div class="ag-it-bts"><button type="button" class="btn sec" data-agpaus="${esc(a.id)}">${a.ativo ? "Pausar" : "Retomar"}</button><button type="button" class="btn sec ag-del" data-agdel="${esc(a.id)}" aria-label="Excluir">🗑️</button></div></div>`).join("")}</div>`
-          : `<div class="vazio">Nenhum envio agendado ainda.</div>`}
-        <div class="grupo">＋ Novo envio ou lembrete</div>
-        <div class="chips" id="ag-tipo">${[["boleto", "🧾 Boleto"], ["extrato", "📄 Extrato"], ["lembrete", "⏰ Lembrete"]].map(([k, t]) => `<button type="button" data-agt="${k}" class="${novo.tipo === k ? "on" : ""}">${t}</button>`).join("")}</div>
-        ${novo.tipo !== "lembrete" && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
+      const f = ativos >= 5 ? "Limite de 5 envios ativos" : falta();
+      corpo.innerHTML = `${lista.length ? `<div class="grupo">Seus envios</div><div class="ag-lista">${lista.map((a) => `<div class="ag-item${a.ativo ? "" : " pausado"}${a.id === recem ? " novo" : ""}">
+          <div class="ag-it-tx"><b>${a.id === recem ? "✓ " : ""}${esc(a.descricao)}</b><small>${a.titulo && loteDe(a.titulo) ? esc(loteDe(a.titulo)) + " · " : ""}${a.ativo ? (a.proximo ? "próximo em " + data(a.proximo) : "") : "pausado"}</small></div>
+          <div class="ag-it-bts"><button type="button" class="btn sec" data-agpaus="${esc(a.id)}">${a.ativo ? "Pausar" : "Retomar"}</button><button type="button" class="btn sec ag-del" data-agdel="${esc(a.id)}" aria-label="Excluir">🗑️</button></div></div>`).join("")}</div>` : ""}
+        <div class="grupo">Agendar um envio</div>
+        <div class="ag-passo"><i>1</i>O que você quer receber</div>
+        <div class="ag-ops">${OPS.map(([k, ic, t, d]) => `<button type="button" class="ag-op${novo.tipo === k ? " on" : ""}" data-agt="${k}"><span class="ag-op-ic">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`).join("")}</div>
+        ${novo.tipo && novo.tipo !== "lembrete" && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
         ${novo.tipo === "lembrete" ? `<div class="campo"><label>Sobre o quê?</label><input id="ag-ass" maxlength="80" placeholder="Ex.: pagar a parcela, levar documentos" value="${esc(novo.assunto)}"></div>` : ""}
-        <div class="chips" id="ag-modo"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
-        ${novo.modo === "mes" ? `<div class="campo"><label>Dia do mês</label><select id="ag-dia">${Array.from({ length: 28 }, (_, k) => k + 1).map((d) => `<option${d === novo.dia ? " selected" : ""}>${d}</option>`).join("")}</select></div>`
-          : `<div class="campo"><label>Data</label><input type="date" id="ag-data" value="${esc(novo.data)}"></div>`}
-        <label class="ag-push"><input type="checkbox" id="ag-em"${novo.email ? " checked" : ""}> Por e-mail</label>
-        ${"Notification" in window && "PushManager" in window ? `<label class="ag-push"><input type="checkbox" id="ag-pu"${novo.push ? " checked" : ""}> No celular</label>` : ""}
-        <button type="button" class="btn lg" id="ag-salvar"${ativos >= 5 ? " disabled" : ""}>${ativos >= 5 ? "Limite de 5 envios ativos" : "Agendar"}</button>`;
+        <div class="ag-passo"><i>2</i>Quando</div>
+        <div class="ag-seg"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
+        ${novo.modo === "mes" ? `<div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}">dia ${d}</button>`).join("")}</div>`
+          : `<div class="campo"><input type="date" id="ag-data" aria-label="Data" min="${hojeIso}" max="${limIso}" value="${esc(novo.data)}"></div>`}
+        <div class="ag-passo"><i>3</i>Como avisar</div>
+        <div class="chips ag-canais"><button type="button" data-agc="email" class="${novo.email ? "on" : ""}">✉️ E-mail</button>${temPush ? `<button type="button" data-agc="push" class="${novo.push ? "on" : ""}">📱 Celular</button>` : ""}</div>
+        <button type="button" class="btn lg ag-salvar" id="ag-salvar"${f ? " disabled" : ""}>${f ? esc(f) : "Agendar · " + esc(resumoBt())}</button>`;
+      const atualizaBt = () => { ler(); const bt = corpo.querySelector("#ag-salvar"), ff = ativos >= 5 ? "Limite de 5 envios ativos" : falta(); bt.disabled = !!ff; bt.textContent = ff || "Agendar · " + resumoBt(); };
+      ["#ag-ass", "#ag-data", "#ag-ct"].forEach((q) => { const x = corpo.querySelector(q); if (x) x.oninput = x.onchange = atualizaBt; });
+      corpo.querySelectorAll("[data-agd]").forEach((b) => { b.onclick = () => { ler(); novo.dia = Number(b.getAttribute("data-agd")); pinta(); }; });
+      corpo.querySelectorAll("[data-agc]").forEach((b) => { b.onclick = () => { ler(); const k = b.getAttribute("data-agc"); novo[k] = !novo[k]; pinta(); }; });
       const ler = () => {
         const ct = corpo.querySelector("#ag-ct"); if (ct) novo.titulo = ct.value;
         const as = corpo.querySelector("#ag-ass"); if (as) novo.assunto = as.value;
-        const di = corpo.querySelector("#ag-dia"); if (di) novo.dia = Number(di.value);
         const dt = corpo.querySelector("#ag-data"); if (dt) novo.data = dt.value;
-        const em = corpo.querySelector("#ag-em"); if (em) novo.email = em.checked;
-        const pu = corpo.querySelector("#ag-pu"); if (pu) novo.push = pu.checked;
       };
       corpo.querySelectorAll("[data-agt]").forEach((b) => { b.onclick = () => { ler(); novo.tipo = b.getAttribute("data-agt"); pinta(); }; });
       corpo.querySelectorAll("[data-agm]").forEach((b) => { b.onclick = () => { ler(); novo.modo = b.getAttribute("data-agm"); pinta(); }; });
@@ -1250,8 +1262,13 @@
         try {
           if (novo.push) await ativarPush();
           const o = await api("agendar", { tipo: novo.tipo, titulo: novo.tipo === "lembrete" ? "" : novo.titulo, dia: novo.modo === "mes" ? novo.dia : 0, data: novo.modo === "data" ? novo.data : "", assunto: novo.assunto, email: novo.email, push: novo.push });
-          lista = est.agenda = o.agendamentos || []; novo.assunto = ""; pinta();
-        } catch (e) { bt.disabled = false; bt.textContent = "Agendar"; alert(e.message); }
+          const antes = new Set(lista.map((a) => a.id));
+          lista = est.agenda = o.agendamentos || [];
+          const n = lista.find((a) => !antes.has(a.id)); recem = n ? n.id : "";
+          if (n) lista = [n].concat(lista.filter((a) => a !== n));
+          Object.assign(novo, { tipo: "", modo: "mes", dia: 5, data: "", assunto: "", email: true, push: false }); pinta();
+          const pr = corpo.querySelector(".ag-item.novo"); if (pr && pr.scrollIntoView) pr.scrollIntoView({ block: "center", behavior: "smooth" });
+        } catch (e) { bt.disabled = false; bt.textContent = "Agendar · " + resumoBt(); alert(e.message); }
       };
     };
     pinta();
@@ -1487,7 +1504,6 @@
     return `<div class="ag-card"><b>${esc(agTitulo(a))}</b>${a.titulo && loteDe(a.titulo) ? `<small>${esc(loteDe(a.titulo))}</small>` : ""}
       ${quando}
       ${podePush() ? `<label class="ag-push"><input type="checkbox" data-agpush="${k}"${a.push ? " checked" : ""}> Avisar também no celular</label>` : ""}
-      <small class="ag-nota">O e-mail sai de recebimentos@mouraleite.com.br para o e-mail do seu cadastro.</small>
       <div class="ag-bts"><button type="button" class="btn" data-agok="${k}"${a.data || a.dia ? "" : " disabled"}>✓ Quero receber</button><button type="button" class="btn sec" data-agnao="${k}">Agora não</button></div></div>`;
   }
   // Push no celular: permissão + inscrição (chave pública do servidor). Sem as chaves VAPID, só a permissão local.
