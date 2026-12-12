@@ -738,3 +738,15 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .mt-add .btn { display: flex; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; }
 .qc-varios .qc-env { font-size: .78rem; font-weight: 700; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 8px 10px; }
 .qc-varios .qc-refazer { font-size: .76rem; color: #9a3412; background: #fff7ed; border: 1px solid #fdba74; border-radius: 10px; padding: 7px 10px; margin-bottom: 6px; }
+
+/* 13/12/2026: contrato com o jurídico, aviso formal. Botão do financiamento alinhado à largura do cartão. */
+.alerta.jur-formal { background: #fef2f2; border: 1px solid #fca5a5; border-left: 5px solid #b91c1c; align-items: flex-start; flex-wrap: wrap; }
+.alerta.jur-formal b { color: #7f1d1d; }
+.alerta.jur-formal small { color: #450a0a; line-height: 1.4; }
+.alerta.jur-formal .btn { width: 100%; height: 42px; margin-top: 4px; background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.st.k-jur { background: #fee2e2; color: #991b1b; }
+.casa-card { flex-wrap: wrap; }
+.casa-card .cc-txt { flex: 1; min-width: 0; }
+.casa-card .cc-wa { align-self: stretch; width: 100%; justify-content: center; text-align: center; }
+.casa-card > .cc-wa { flex: 0 0 100%; margin-top: 4px; }
+.casa-card > .cc-cred { flex: 0 0 100%; margin-top: 2px; text-align: center; }

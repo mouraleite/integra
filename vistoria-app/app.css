@@ -1211,6 +1211,9 @@ body.pg-aberto { overflow: hidden; }
 @keyframes pgPisca { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
 .pg-form { display: flex; gap: 8px; padding: 8px 12px; background: #fff; border-top: 1px solid var(--borda); }
 .pg-form textarea { flex: 1; resize: none; border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 0.95rem; }
+.pg-form textarea { min-width: 0; scrollbar-width: none; overflow-y: auto; }
+.pg-form textarea::-webkit-scrollbar { display: none; }
+.pg-form textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pg-form .btn { width: 48px; padding: 0; }
 .pg-nota { margin: 0; padding: 2px 12px calc(8px + env(safe-area-inset-bottom)); background: #fff; font-size: 0.7rem; color: var(--suave); }
 

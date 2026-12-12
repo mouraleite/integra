@@ -337,13 +337,13 @@
   // servidor: construcaoDoLote) não recebe o convite de financiar a casa.
   const semConstrucao = (c) => !(c.construcao && c.construcao.tem);
   function htmlCasaPropria() {
-    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro && semConstrucao(c));
+    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro && semConstrucao(c) && !c.juridico);
     if (!abertos.length) return "";
     const credito = `<small class="cc-cred">Sujeito à aprovação de crédito pelas instituições financeiras.</small>`;
     const atr = abertos.find((c) => (c.vencidas || []).length);
     if (atr) return `<div class="casa-card cc-atr"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Regularize seu contrato para realizar seu sonho da casa própria</b>
       <small>Com as parcelas em dia, você pode financiar a construção da sua casa. Comece regularizando o que está em atraso.</small>
-      <button type="button" class="btn cc-wa" data-regularizar="${esc(atr.titulo)}">Regularizar agora</button>${credito}</div></div>`;
+      </div><button type="button" class="btn cc-wa" data-regularizar="${esc(atr.titulo)}">Regularizar agora</button>${credito}</div>`;
     const prontos = abertos.filter((c) => !c.obra || c.obra.concluida || (c.obra.tvo && c.obra.tvo.entregue));
     if (!prontos.length) {
       const c = abertos.find((x) => x.obra) || abertos[0];
@@ -354,7 +354,7 @@
     }
     return `<div class="casa-card"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Quite seu lote e financie sua casa própria</b>
       <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
-      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button>${credito}</div></div>`;
+      </div><button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button>${credito}</div>`;
   }
   // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
   // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
@@ -449,7 +449,16 @@
   // antiga), com o botão Regularizar. Sem vencidas, o alerta de vencimento; sem boleto emitido, o botão Gerar boleto.
   // 12/12/2026: tom mais leve, mesmo nos casos graves (a cor ainda diferencia a gravidade, em tons claros).
   const GRAV = { atencao: ["Parcela em aberto", "📌"], atraso: ["Parcelas em aberto", "🗓️"], grave: ["Vamos colocar seu contrato em dia?", "💬"], critico: ["Vamos colocar seu contrato em dia?", "💬"] };
+  // 13/12/2026: contrato sub judice (com o jurídico) recebe aviso formal, pedindo contato com a central com a maior
+  // brevidade possível (o boleto desse contrato não é gerado pelo app).
+  function htmlJuridico(c) {
+    const n = (c.vencidas || []).length;
+    return `<div class="alerta jur-formal"><span class="ic">⚖️</span><span><b>Aviso importante sobre o seu contrato</b>
+      <small>O contrato ${esc(unidsTxt(c))} (${esc(c.empreendimento || "título " + c.titulo)}) encontra-se sob acompanhamento do nosso Departamento Jurídico${n ? ", com " + n + " parcela" + (n === 1 ? "" : "s") + " em aberto, no total de " + brl(c.totalVencido) : ""}. Solicitamos que entre em contato com a nossa central com a maior brevidade possível, para tratarmos da regularização.</small></span>
+      <button type="button" class="btn" data-regularizar="${esc(c.titulo)}">Entrar em contato</button></div>`;
+  }
   function htmlGravidade(c, a) {
+    if (c.juridico) return htmlJuridico(c);
     const g = c.gravidade || "atencao", n = c.vencidas.length, [tit, ic] = GRAV[g] || GRAV.atencao;
     const prox = a || null;
     const soma = prox ? ` A parcela de ${brl(prox.valor)} que ${prox.dias === 0 ? "vence hoje" : prox.dias === 1 ? "vence amanhã" : "vence em " + prox.dias + " dias"} soma ${n + 1}.` : "";
@@ -541,7 +550,7 @@
     const ord = D.contratos.slice().sort((a, b) => peso(a) - peso(b));
     const resumo = ord.map((c) => {
       const atr = (c.vencidas || []).length, prox = (c.aVencer || [])[0];
-      const st = atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
+      const st = c.juridico ? `<span class="st k-jur">⚖️ Jurídico</span>` : atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
       const linha = atr ? `<b class="neg">${brl(c.totalVencido)}</b> em atraso` : prox ? `Próxima: <b>${brl(prox.valor)}</b> em ${data(prox.venc)}` : "Sem parcelas a vencer";
       return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(unidsTxt(c))}</b><small class="res-emp">${esc(c.empreendimento || "Contrato " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
     }).join("");
