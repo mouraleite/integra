@@ -16,6 +16,7 @@
   function fechar() {
     const m = document.getElementById("sim-app"); if (m) m.remove();
     document.body.classList.remove("sim-com-lateral");
+    if (m) window.dispatchEvent(new CustomEvent("integra-sim-fechou"));
     window.removeEventListener("message", aoMensagem);
     atual = null;
   }
@@ -32,6 +33,8 @@
     const d = ev.data;
     if (d.tipo === "integra-sim-fechar") return fechar();
     if (d.tipo === "integra-sim") {
+      // 12/12/2026: no teste do assunto, a IA diz em que etapa do fluxo a conversa está; a Base de conhecimento acende a etapa.
+      if (d.etapa != null) window.dispatchEvent(new CustomEvent("integra-sim-etapa", { detail: { n: Number(d.etapa) || 0 } }));
       const ferr = (d.ferramentas || []).map((f) => `<span class="sim-tag">${esc(NOMES_FERR[f] || f)}</span>`).join("") || `<span class="sim-tag sim-tag-n">sem consulta</span>`;
       const acoes = (d.acoes || []).length ? `<div class="sim-lin"><b>Botões na tela:</b> ${d.acoes.map((a) => esc(a)).join(", ")}</div>` : "";
       const sug = (d.sugestoes || []).length ? `<div class="sim-lin"><b>Respostas sugeridas:</b> ${d.sugestoes.map((s) => `<span class="sim-sug">${esc(s)}</span>`).join("")}</div>` : "";
@@ -39,7 +42,7 @@
         <div class="sim-top"><span>${hora()}</span><span>${d.voz ? "🎤 por voz" : "⌨️ escrito"} · ${((d.ms || 0) / 1000).toFixed(1)} s${d.restantes != null ? " · restam " + esc(d.restantes) + " hoje" : ""}</span></div>
         <div class="sim-cli">👤 ${esc(d.pergunta)}</div>
         ${d.erro ? `<div class="sim-erro">⚠️ ${esc(d.erro)}</div>` : `<div class="sim-ia">🤖 ${esc(d.resposta)}</div>
-        <div class="sim-lin"><b>Consultou:</b> ${ferr}</div>${acoes}${sug}`}
+        <div class="sim-lin"><b>Consultou:</b> ${ferr}</div>${d.etapa != null ? `<div class="sim-lin"><b>Etapa do fluxo:</b> ${Number(d.etapa) > 0 ? "📍 " + esc(d.etapa) : "fora do assunto em teste"}</div>` : ""}${acoes}${sug}`}
       </div>`);
       return;
     }

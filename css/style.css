@@ -15397,7 +15397,8 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .sim-fundo.sim-lateral .sim-cel { flex: 1 1 auto; min-height: 0; }
 .sim-fundo.sim-lateral .sim-bast { flex: 0 0 30%; }
 .sim-fundo.sim-lateral .sim-aviso { font-size: .74rem; }
-body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral) #main-content { margin-right: min(560px, 46vw); }
+body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral) #main-content { margin-right: 450px; }
+@media (max-width: 1100px) { body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral) #main-content { margin-right: 0; } }
 /* 12/12/2026: Posição de estoque no padrão das tabelas do centro de custo (cabeçalho verde fixo, compacto, zebra). */
 .est-stock-table-wrap.crm-scroll-table, .est-stock-table-wrap { border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: none; }
 .est-stock-table { font-size: 0.74rem; border-collapse: collapse; }
@@ -15459,5 +15460,4 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 /* 12/12/2026: simulador encaixado na lateral direita (Base de conhecimento), sem cobrir o editor */
 .sim-fundo.sim-lateral { top: 8px; bottom: 0; right: 0; left: auto; width: 440px; padding: 0 10px 10px 0; z-index: 900; }
 .sim-fundo.sim-lateral .sim-janela { height: 100%; max-height: none; width: 100%; border-radius: 12px; box-shadow: 0 4px 16px rgba(15,23,42,.10); }
-body.sim-com-lateral #bc-root { margin-right: 456px; }
-@media (max-width: 1100px) { body.sim-com-lateral #bc-root { margin-right: 0; } .sim-fundo.sim-lateral { width: min(440px, 92vw); z-index: 5000; } }
+@media (max-width: 1100px) { .sim-fundo.sim-lateral { width: min(440px, 92vw); z-index: 5000; } }
