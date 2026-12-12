@@ -49,7 +49,7 @@
     <script>window.STORAGE_SEM_LOGIN = true;</script>
     <script src="js/nucleo/dados-base.js?v=2"></script>
     <script src="js/nucleo/storage-supabase.js?v=1"></script>
-    <script type="module" src="js/engenharia/vistoria.js?v=9"></script>
+    <script type="module" src="js/engenharia/vistoria.js?v=10"></script>
 </head>
 <body>
     <div class="container">
@@ -94,7 +94,51 @@
             <div id="form-area" style="display: none; margin-top: 20px;">
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin-bottom: 20px;">
                 <h3>Questionário Obrigatório</h3>
-                
+                <!-- 13/12/2026: vistoria de rotina do estoque (Check list de lotes): perguntas do lote sem cliente. -->
+                <div id="q-rotina" style="display: none;">
+                    <p style="font-size: 0.85rem; color: #64748b; margin: 0 0 12px;">Vistoria de rotina do lote em estoque (a cada 90 dias).</p>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Mato alto?</label>
+                        <select id="r-mato" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Lixo ou entulho no lote?</label>
+                        <select id="r-lixo" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Marcos e divisas no lugar?</label>
+                        <select id="r-marcos" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Erosão ou alagamento?</label>
+                        <select id="r-erosao" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Invasão ou ocupação?</label>
+                        <select id="r-invasao" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
+                            <option value="">Selecione...</option>
+                            <option value="sim">Sim</option>
+                            <option value="nao">Não</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="q-cliente">
                 <div style="margin-bottom: 15px;">
                     <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Possui cavalete de água?</label>
                     <select id="q-agua" class="form-select" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1;" onchange="verificarFormulario()">
@@ -146,6 +190,7 @@
                     </select>
                 </div>
 
+                </div>
                 <div style="margin-bottom: 15px;">
                     <label style="display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9rem;">Observações Adicionais (Opcional)</label>
                     <textarea id="q-obs" class="form-select" style="width: 100%; height: 80px; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1; resize: vertical;" placeholder="Alguma informação importante..."></textarea>

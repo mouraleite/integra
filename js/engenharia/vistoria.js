@@ -208,6 +208,11 @@ async function abrirVistoria(id) {
     }
     
     document.getElementById('form-area').style.display = 'block';
+    // 13/12/2026: vistoria de rotina do estoque mostra as perguntas do lote (mato, lixo, divisas), sem as do cliente.
+    const ehRotina = !!currentVistoriaDoc.rotina;
+    document.getElementById('q-rotina').style.display = ehRotina ? 'block' : 'none';
+    document.getElementById('q-cliente').style.display = ehRotina ? 'none' : 'block';
+    ROTINA_CAMPOS.forEach(([el]) => { document.getElementById(el).value = ''; });
     
     // Resetar formulário
     document.getElementById('q-agua').value = '';
@@ -427,6 +432,9 @@ window.previewImage = function(input, previewId) {
     }
 };
 
+const ROTINA_CAMPOS = [['r-mato', 'matoAlto'], ['r-lixo', 'lixoEntulho'], ['r-marcos', 'marcosOk'], ['r-erosao', 'erosao'], ['r-invasao', 'invasao']];
+const ehVistoriaRotina = () => !!(currentVistoriaDoc && currentVistoriaDoc.rotina);
+
 window.verificarFormulario = function() {
     const qAgua = document.getElementById('q-agua').value;
     const qEnergia = document.getElementById('q-energia').value;
@@ -436,7 +444,7 @@ window.verificarFormulario = function() {
     
     // Verifica obrigatoriedade de fotos 2 e 3
     let fotosOpcionais = false;
-    if (qAcesso === 'nao' || qEstagio === 'casa_pronta_sem_acabamento' || qEstagio === 'casa_pronta_com_morador' || qEstagio === 'apenas_muro') {
+    if (!ehVistoriaRotina() && (qAcesso === 'nao' || qEstagio === 'casa_pronta_sem_acabamento' || qEstagio === 'casa_pronta_com_morador' || qEstagio === 'apenas_muro')) {
         fotosOpcionais = true;
     }
     
@@ -465,7 +473,7 @@ window.verificarFormulario = function() {
     }
     
     // Validação de preenchimento
-    const formCompleto = (qAgua && qEnergia && qEntulho && qAcesso && qEstagio);
+    const formCompleto = ehVistoriaRotina() ? ROTINA_CAMPOS.every(([el]) => !!document.getElementById(el).value) : (qAgua && qEnergia && qEntulho && qAcesso && qEstagio);
     
     // Validação de fotos
     let fotosCompletas = false;
@@ -530,7 +538,8 @@ window.enviarVistoria = async function() {
             url3 = ref3.fullPath;
         }
         
-        const respostas = {
+        const respostas = ehVistoriaRotina() ? Object.assign(Object.fromEntries(ROTINA_CAMPOS.map(([el, k]) => [k, document.getElementById(el).value])),
+            { observacoes: document.getElementById('q-obs') ? document.getElementById('q-obs').value : "" }) : {
             possuiAgua: document.getElementById('q-agua').value,
             possuiEnergia: document.getElementById('q-energia').value,
             possuiEntulho: document.getElementById('q-entulho').value,

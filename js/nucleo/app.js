@@ -43803,7 +43803,7 @@ window.ensureFilaSignalsIndex = function() {
       const lista = await DE.tabela("vistorias").listar();
       lista.forEach((item) => {
         const data = Object.assign({ id: item.id, _collection: "vistorias" }, item);
-        if (data.isTest) return;
+        if (data.isTest || data.origem === "checklist_estoque") return; // 13/12/2026: rotina do estoque não é vistoria de cliente
         const keys = typeof _vcDocIdentityKeys === "function" ? _vcDocIdentityKeys(data) : [];
         data._sortDate = typeof _vcPendingRequestDate === "function" ? _vcPendingRequestDate(data) : "";
         const chaves = chavesComUnidade(data, keys);

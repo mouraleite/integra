@@ -95,7 +95,8 @@ async function ciclo(opcoes) {
 
   const T = o.tabela || tabela;
   const TV = T("vistorias");
-  const vistorias = ((await TV.listar()) || []).filter((v) => v && !v.isTest);
+  // 13/12/2026: a vistoria de rotina do estoque (Check list de lotes) tem rotina própria (checklist-estoque.js).
+  const vistorias = ((await TV.listar()) || []).filter((v) => v && !v.isTest && v.origem !== "checklist_estoque");
   const checks = (await T("construction_checks").listar()) || [];
 
   // Cliente do batimento por chave (quem está no batimento tem título vencido).

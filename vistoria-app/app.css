@@ -2047,3 +2047,35 @@ button.pc-pl { margin-top: 12px; }
 .pc-rel-agbox summary::after { content: "▾"; color: #64748b; }
 .pc-rel-agbox[open] summary { margin-bottom: 8px; }
 .pc-rel-agbox[open] summary::after { content: "▴"; }
+
+/* 13/12/2026: Estoque › Check list de lotes */
+.es-vistas { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #f1f5f9; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.es-vistas button { border: 0; background: none; border-radius: 9px; padding: 10px 6px; font: inherit; font-size: .86rem; color: #475569; }
+.es-vistas button.on { background: #fff; color: #105436; font-weight: 700; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
+.u-hero-kpis button.on { outline: 2px solid #fff; }
+.ck-aviso { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; font-size: .88rem; }
+.ck-msg { margin: 10px 0; padding: 8px 12px; border-radius: 10px; background: #f0fdf4; color: #15803d; font-size: .88rem; }
+.ck-cfg-btn { border: 0; background: none; color: #105436; font-weight: 700; font: inherit; padding: 8px 0; }
+.ck-cfg { display: grid; gap: 10px; }
+.ck-liga { display: flex; gap: 8px; align-items: center; }
+.ck-cfg-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ck-cfg-g label { display: grid; gap: 4px; font-size: .78rem; color: #475569; }
+.ck-cfg-g input { height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 10px; font: inherit; width: 100%; box-sizing: border-box; }
+.ck-nota { color: #64748b; font-size: .78rem; }
+.ck-cfg-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.ck-emp-tit { font-weight: 700; color: #105436; margin-bottom: 4px; }
+.ck-emp-tit small { color: #64748b; font-weight: 500; }
+.ck-item { padding: 10px 0; border-top: 1px solid #f1f5f9; }
+.ck-item:first-of-type { border-top: 0; }
+.ck-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ck-item-pe { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.ck-item-pe small { color: #64748b; font-size: .78rem; }
+.ck-foto { height: 38px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; text-decoration: none; }
+.ck-selo { font-size: .74rem; font-weight: 700; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.ck-vis { background: #eff6ff; color: #1d4ed8; }
+.ck-atr { background: #fef2f2; color: #b91c1c; }
+.ck-env { background: #f1f5f9; color: #475569; }
+.ck-ok { background: #ecfdf5; color: #047857; }
+.ck-prob { background: #fff7ed; color: #c2410c; }
+.ck-prob-txt { margin-top: 4px; font-size: .84rem; color: #c2410c; }
+.ck-obs { margin-top: 2px; font-size: .8rem; color: #475569; }

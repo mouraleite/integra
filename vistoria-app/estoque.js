@@ -229,9 +229,32 @@
       <div class="es-espelho"><div class="es-esp-tit">Espelho dos lotes (terrenos), por quadra</div>${grade}</div>`;
   }
 
+  /* 13/12/2026: duas vistas no Estoque: a posição (espelho) e o Check list de lotes (vistoria de rotina a cada 90 dias). */
+  function abas() {
+    return `<div class="es-vistas" role="tablist"><button type="button" role="tab" data-vista="posicao" class="${est.vista !== "check" ? "on" : ""}">🗺️ Posição do estoque</button><button type="button" role="tab" data-vista="check" class="${est.vista === "check" ? "on" : ""}">📋 Check list de lotes</button></div>`;
+  }
   function pintar() {
     const raiz = est.raiz;
     if (!raiz) return;
+    const temCheck = !!window.IntegraCelularChecklist;
+    if (temCheck && est.vista === "check") {
+      raiz.innerHTML = abas() + `<div id="es-ck"></div>`;
+      ligarAbas(raiz);
+      window.IntegraCelularChecklist.abrir(raiz.querySelector("#es-ck"));
+      return;
+    }
+    pintarPosicao(raiz);
+    if (temCheck) { raiz.insertAdjacentHTML("afterbegin", abas()); ligarAbas(raiz); }
+  }
+  function ligarAbas(raiz) {
+    raiz.querySelectorAll("[data-vista]").forEach((b) => { b.onclick = () => {
+      est.vista = b.getAttribute("data-vista");
+      try { sessionStorage.setItem("integra-celular-estoque-vista", est.vista); } catch (e) {}
+      if (est.vista !== "check" && !est.lotes && !est.carregando) { carregar(); return; }
+      pintar();
+    }; });
+  }
+  function pintarPosicao(raiz) {
     if (!est.lotes) {
       raiz.innerHTML = est.carregando ? `<div class="carregando"><div class="giro"></div>Buscando o estoque…</div>`
         : `<div class="aviso"><b>Não foi possível carregar</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="es-de-novo">Tentar de novo</button></div>`;
@@ -320,9 +343,11 @@
     if (limpar) limpar.onclick = () => { est.busca = ""; pintar(); };
   }
 
-  function abrir(raiz) {
+  function abrir(raiz, vista) {
     est.raiz = raiz;
-    if (est.lotes) { pintar(); return; }
+    if (!est.vista) { try { est.vista = sessionStorage.getItem("integra-celular-estoque-vista") || ""; } catch (e) {} }
+    if (vista) est.vista = vista;
+    if (est.vista === "check" || est.lotes) { pintar(); return; }
     carregar();
   }
 

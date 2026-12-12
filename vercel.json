@@ -118,6 +118,10 @@
       "schedule": "40 12,16 * * 1-5"
     },
     {
+      "path": "/api/checklist-estoque-rotina",
+      "schedule": "25 11 * * 1-5"
+    },
+    {
       "path": "/api/parceiro?acao=rel-rotina",
       "schedule": "30 10 * * *"
     },

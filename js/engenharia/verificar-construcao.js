@@ -2634,7 +2634,8 @@ window.goToVistoriaValidationFromAlert = function() {
 window.fetchVistoriasAguardandoValidacao = async function() {
     if (!window.DadosEngenharia) return [];
     try {
-        return await window.DadosEngenharia.tabela("vistorias").listar({ filtros: [["status", "eq", "aguardando_validacao"]] });
+        // 13/12/2026: a vistoria de rotina do estoque (Check list de lotes) conclui sozinha; fora da validação.
+        return (await window.DadosEngenharia.tabela("vistorias").listar({ filtros: [["status", "eq", "aguardando_validacao"]] })).filter(v => v.origem !== "checklist_estoque");
     } catch (e) {
         console.warn("[Vistoria alerta] falha ao buscar aguardando_validacao:", e);
         return [];
@@ -2812,7 +2813,7 @@ async function _vcFetchVistoriaIndexes(closeStale) {
             lista.forEach(item => {
                 const data = Object.assign({}, item);
                 delete data.id; // como o doc.data() do Firestore
-                if (data.isTest) return;
+                if (data.isTest || data.origem === 'checklist_estoque') return;
                 const docObj = { id: item.id, ...data };
                 const register = (key) => {
                     if (key === undefined || key === null || String(key).trim() === '') return;
