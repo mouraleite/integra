@@ -412,7 +412,7 @@
       ${htmlResumo()}
       ${liberados().length ? "" : `<p class="rodape-ini">Nenhum módulo liberado para o seu perfil ainda. Fale com o administrador.</p>`}
       ${dicaInstalar()}
-      ${versaoIntegra ? htmlVersao() : `<span class="versao-integra" data-versao></span>`}</div>`;
+      ${versaoIntegra ? htmlVersao(true) : `<span class="versao-integra curta" data-versao></span>`}</div>`;
   }
 
   /* 10/12/2026: na home, lotes vendidos e distratados hoje, na semana e no mês (Sienge, mesma conta do Dashboard Comercial: contratos
@@ -537,6 +537,42 @@
     if (perto) partes.push(`<b>${perto}</b> entrega em até 90 dias`);
     return partes.join(" · ");
   }
+  /* 13/12/2026: contratos com alto risco de distrato (já podem ser cancelados ou cancelam em até 30 dias), da mesma
+     lista da tela Risco (configuracoes comercial/risco_cancelamento). Sem sub judice. Sem nome nem CPF na home. */
+  function riscoAlto() {
+    const D = resumo.risco;
+    if (!D || D.erro) return null;
+    const h = new Date(); h.setHours(12, 0, 0, 0);
+    const dias = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? Math.round((new Date(+m[1], +m[2] - 1, +m[3], 12) - h) / 864e5) : null; };
+    const l = (D.itens || []).filter((t) => !t.subj && t.tipo !== "n").map((t) => Object.assign({}, t, { d: dias(t.cancela) }))
+      .filter((t) => t.d != null && t.d <= 30).sort((a, b) => a.d - b.d || (Number(b.valor) || 0) - (Number(a.valor) || 0));
+    return { l, ja: l.filter((t) => t.d <= 0).length, valor: l.reduce((s, t) => s + (Number(t.valor) || 0), 0) };
+  }
+  function resumoRisco() {
+    if (!resumo.risco) return carregandoTxt;
+    if (resumo.risco.erro) return "Sem leitura da lista de risco agora";
+    const r = riscoAlto();
+    if (!r.l.length) return "Nenhum contrato perto de cancelar";
+    return `<b class="neg">${r.l.length}</b> ${r.l.length === 1 ? "contrato" : "contratos"} · <b>${r.ja}</b> já ${r.ja === 1 ? "pode" : "podem"} cancelar · ${curtoR(r.valor)} em atraso`;
+  }
+  function htmlRiscoHome() {
+    if (!resumo.risco) return `<div class="ini-giro"></div>`;
+    if (resumo.risco.erro) return `<small class="ini-erro">Não foi possível ler a lista de risco agora</small>`;
+    const r = riscoAlto();
+    if (!r.l.length) return `<small class="ini-sub">Nenhum contrato pode ser cancelado nos próximos 30 dias.</small>`;
+    const pc = (v) => v == null || v === "" ? "" : ` · ${Math.round(Number(v) || 0)}% pago`;
+    return `<div class="ini-card ini-risco">
+      <div class="ini-cob-grade ini-rk-grade">
+        <div class="ini-cob-it"><small>Já podem cancelar</small><b class="neg">${r.ja}</b><em>prazo vencido</em></div>
+        <div class="ini-cob-it"><small>Em até 30 dias</small><b>${r.l.length - r.ja}</b><em>vencem logo</em></div>
+        <div class="ini-cob-it"><small>Em atraso</small><b>${curtoR(r.valor)}</b><em>${r.l.length} contratos</em></div>
+      </div>
+      <div class="ini-rk-lista">${r.l.slice(0, 5).map((t) => `<div class="ini-rk${t.d <= 0 ? " ja" : ""}">
+        <span><b>${esc(t.unidade || "—")}</b><small>${esc(t.emp || "")}${pc(t.pctPago)}</small></span>
+        <em>${t.d < 0 ? `pode cancelar há ${-t.d} dia${t.d === -1 ? "" : "s"}` : t.d === 0 ? "pode cancelar hoje" : `cancela em ${t.d} dia${t.d === 1 ? "" : "s"}`}</em></div>`).join("")}</div>
+      ${r.l.length > 5 ? `<small class="ini-sub">e mais ${r.l.length - 5} na tela Risco de distrato.</small>` : ""}
+    </div>`;
+  }
   function resumoMacro() {
     const m = resumo.macro;
     if (!m) return carregandoTxt;
@@ -548,6 +584,7 @@
     let h = "";
     if (podeMod("vendas")) h += secao("vendas", "🏷️", "Vendas e distratos", resumoVendas(), htmlVendasHome(), "vendas");
     if (podeMod("cobranca")) h += secao("cobranca", "💸", "Contratos e inadimplência", resumoCob(), htmlCobrancaHome(), "cobranca");
+    if (podeMod("risco")) h += secao("risco", "⚠️", "Alto risco de distrato", resumoRisco(), htmlRiscoHome(), "risco");
     if (podeMod("obras")) h += secao("obras", "🚜", "Obras e entrega ao cliente", resumoObras(), htmlObrasHome(), "obras");
     h += secao("macro", "📊", "Indicadores", resumoMacro(), htmlMacro(), "");
     // 11/12/2026: a tela inicial mostra só os assuntos de cima; os demais módulos ficam no menu ☰ e na barra de baixo.
@@ -761,6 +798,11 @@
       resumo.macro = m;
       try { localStorage.setItem(CHAVE_MACRO, JSON.stringify({ dia: iso(new Date()), m })); } catch (e) {}
     }, () => { if (!resumo.macro) resumo.macro = { erro: true }; }).then(pinta));
+    if (podeMod("risco") && window.DadosNucleo) tarefas.push((async () => {
+      if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
+      const d = await window.DadosNucleo.lerConfig("risco_cancelamento", "comercial");
+      return d && d.exists() ? d.data() : { itens: [] };
+    })().then((d) => { resumo.risco = d; }, () => { if (!resumo.risco) resumo.risco = { erro: true }; }).then(pinta));
     if (podeMod("obras")) tarefas.push((async () => {
       if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
       return lerEntregas();
@@ -857,12 +899,14 @@
 
   /* 10/12/2026: versão do Integra (a mesma do rodapé do sistema), lida de /versao.json, que sobe a cada versão. */
   let versaoIntegra = null;
-  const htmlVersao = () => versaoIntegra ? `<p class="versao-integra">Integra v${esc(versaoIntegra.versao)}${versaoIntegra.data ? " · " + esc(versaoIntegra.data) : ""}</p>` : "";
+  // 13/12/2026: na tela inicial só "v1.0.xxxx", centralizado no pé; na gaveta segue com a data.
+  const htmlVersao = (curta) => !versaoIntegra ? "" : curta ? `<p class="versao-integra curta">v${esc(versaoIntegra.versao)}</p>`
+    : `<p class="versao-integra">Integra v${esc(versaoIntegra.versao)}${versaoIntegra.data ? " · " + esc(versaoIntegra.data) : ""}</p>`;
   fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => {
     if (!v || !v.versao) return;
     versaoIntegra = v;
-    document.querySelectorAll("[data-versao]").forEach((el) => { el.outerHTML = htmlVersao(); });
-    const g = document.querySelector(".versao-integra"); if (!g) { const gv = document.getElementById("gav-aviso"); if (gv) gv.insertAdjacentHTML("afterend", htmlVersao()); }
+    document.querySelectorAll("[data-versao]").forEach((el) => { el.outerHTML = htmlVersao(true); });
+    const g = document.querySelector(".versao-integra:not(.curta)"); if (!g) { const gv = document.getElementById("gav-aviso"); if (gv) gv.insertAdjacentHTML("afterend", htmlVersao()); }
   }).catch(() => {});
 
   /** Repinta só o menu e a barra de baixo (sem recarregar a tela aberta). */

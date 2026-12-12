@@ -447,6 +447,18 @@ async function runMarketingBudget(opts) {
     completo: !faltam.length, faltam, erros,
     empreendimentos: ents.map((e) => feitos[e.id]).filter(Boolean)
   };
+  // 13/12/2026: vendas líquidas desde o início do marketing (custo por venda no app). Uma leitura por dia, com o cálculo completo.
+  if (!faltam.length) {
+    if (mesmoDia && ant.vendasLiq && ant.vendasLiqDia === hoje) { doc.vendasLiq = ant.vendasLiq; doc.vendasLiqDia = hoje; }
+    else {
+      try {
+        const vr = await sb.from("comercial_batimento").select("id, vendas, distratos").like("id", "____-__");
+        if (vr.error) throw new Error(vr.error.message);
+        doc.vendasLiq = mktCore.vendasLiquidas(vr.data || [], ents.map((e) => ({ id: e.id, ccs: e.ccs, inicioMkt: (feitos[e.id] || {}).inicioMkt || "" })));
+        doc.vendasLiqDia = hoje;
+      } catch (err) { if (ant.vendasLiq) doc.vendasLiq = ant.vendasLiq; }
+    }
+  } else if (ant.vendasLiq) doc.vendasLiq = ant.vendasLiq;
   const valores = { [MKT_DOC]: doc };
   if (ctx.pedidosMudou) valores[MKT_PEDIDOS] = ctx.pedidos;
   if (ctx.histMudou) valores[MKT_HIST] = ctx.hist;

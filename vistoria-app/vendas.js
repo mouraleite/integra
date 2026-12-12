@@ -243,8 +243,18 @@
     const ehAtual = est.ano === hj.yNow && est.meses.length === 1 && est.meses[0] === hj.mNow;
     const th = (campo, rot) => `<th><button type="button" class="vd-ord${ord.campo === campo ? " on" : ""}" data-ord="${campo}">${rot}${ord.campo === campo ? (ord.desc ? " ▼" : " ▲") : ""}</button></th>`;
 
-    raiz.innerHTML = `${filtrosHtml()}
+    // 13/12/2026: cartão verde no topo (padrão das outras telas); os filtros vêm logo abaixo dele.
+    const UI = window.IntegraUI;
+    const sn = (n) => (n > 0 ? "+" : "") + int(n);
+    const dif = liq - liqAnt;
+    const hero = UI ? UI.hero({ rotulo: "Saldo de vendas · " + periodo, valor: sn(liq),
+      sub: `${int(g.vendasPeriodo)} ${g.vendasPeriodo === 1 ? "venda" : "vendas"} · ${int(g.distratosPeriodo)} ${g.distratosPeriodo === 1 ? "distrato" : "distratos"}`,
+      lado: { v: sn(liqAno), r: "saldo no ano", cls: liqAno < 0 ? "ruim" : "" },
+      kpis: [{ v: int(g.vendasAno), r: "vendas no ano" }, { v: int(g.distratosAno), r: "distratos no ano" },
+        { v: sn(dif), r: "saldo vs " + (g.year - 1), cls: dif < 0 ? "neg" : "" }] }) : "";
+    raiz.innerHTML = `${hero}
       <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="vd-atualizar">Atualizar</button></div>
+      ${filtrosHtml()}
       ${est.aviso ? `<p class="cp-erro">${esc(est.aviso)}</p>` : ""}
       <div class="vd-kpis">
         ${[
