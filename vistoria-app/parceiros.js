@@ -10,7 +10,7 @@
   "use strict";
 
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  const est = { raiz: null, opts: {}, eu: null, erro: "", sel: "", dados: {}, carregando: false, graficos: [], acessos: null, msgAcesso: "", empAberto: "", aba: "inicio", obraSel: "" };
+  const est = { raiz: null, opts: {}, eu: null, erro: "", sel: "", dados: {}, carregando: false, graficos: [], acessos: null, msgAcesso: "", empAberto: "", aba: "inicio", obraSel: "", filtro: {}, filtroRasc: null };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const brl = (n) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -57,13 +57,79 @@
     est.dados[id] = Object.assign({}, est.dados[id] || {}, { carregando: true, erro: "" });
     pintar();
     try {
-      const d = await api("?acao=resumo&parceria=" + encodeURIComponent(id) + (novo ? "&novo=1" : ""));
+      const f = filtroDe(id);
+      const d = await api("?acao=resumo&parceria=" + encodeURIComponent(id) + (f.length ? "&emps=" + f.map(encodeURIComponent).join(",") : "") + (novo ? "&novo=1" : ""));
       est.dados[id] = { d };
     } catch (e) {
       est.dados[id] = { erro: e.message, d: (est.dados[id] || {}).d };
     }
     pintar();
     if (est.eu && est.eu.admin && !est.opts.simular) carregarAcessos();
+  }
+
+  /* 13/12/2026: filtro de empreendimentos (seleção múltipla), guardado por parceria no aparelho. Vazio = todos. */
+  const CHAVE_FILTRO = (id) => "integra-pc-filtro-" + id;
+  function filtroDe(id) {
+    if (!est.filtro[id]) {
+      let l = [];
+      try { l = JSON.parse(localStorage.getItem(CHAVE_FILTRO(id)) || "[]"); } catch (e) {}
+      est.filtro[id] = Array.isArray(l) ? l.map(String) : [];
+    }
+    return est.filtro[id];
+  }
+  function htmlFiltroEmps(d) {
+    const todos = d.empreendimentos || [];
+    if (todos.length < 3) return "";
+    const aplicado = d.filtro && d.filtro.length ? d.filtro.map(String) : [];
+    const rasc = est.filtroRasc || aplicado;
+    const n = rasc.length || todos.length;
+    const nomeCurto = (x) => String(x || "").replace(/^[A-ZÀ-Ú ]+ - /, "").trim() || x;
+    return `<div class="pc-fe" id="pc-fe">
+      <div class="pc-fe-cab"><b>Empreendimentos</b><small id="pc-fe-n">${n === todos.length ? "todos (" + todos.length + ")" : n + " de " + todos.length}</small></div>
+      <div class="pc-fe-chips">
+        <button type="button" class="pc-fe-c${rasc.length ? "" : " on"}" data-pc-fe="">Todos</button>
+        ${todos.map((e) => `<button type="button" class="pc-fe-c${rasc.indexOf(String(e.id)) >= 0 ? " on" : ""}" data-pc-fe="${esc(e.id)}">${esc(nomeCurto(e.nome))}</button>`).join("")}
+      </div>
+      <button type="button" class="btn pc-fe-ok" id="pc-fe-ok" ${est.filtroRasc ? "" : "hidden"}>Aplicar</button>
+    </div>`;
+  }
+  function ligarFiltroEmps(raiz, d) {
+    const box = raiz.querySelector("#pc-fe");
+    if (!box) return;
+    const todos = (d.empreendimentos || []).map((e) => String(e.id));
+    const aplicado = d.filtro && d.filtro.length ? d.filtro.map(String) : [];
+    const mesmo = (a, b) => a.length === b.length && a.every((x) => b.indexOf(x) >= 0);
+    const atualizar = () => {
+      const r = est.filtroRasc || aplicado;
+      box.querySelectorAll("[data-pc-fe]").forEach((b) => {
+        const id = b.getAttribute("data-pc-fe");
+        b.classList.toggle("on", id ? r.indexOf(id) >= 0 : !r.length);
+      });
+      box.querySelector("#pc-fe-n").textContent = r.length ? r.length + " de " + todos.length : "todos (" + todos.length + ")";
+      const ok = box.querySelector("#pc-fe-ok");
+      ok.hidden = !est.filtroRasc;
+      ok.textContent = r.length ? "Aplicar (" + r.length + ")" : "Aplicar (todos)";
+    };
+    box.querySelectorAll("[data-pc-fe]").forEach((b) => {
+      b.onclick = () => {
+        const id = b.getAttribute("data-pc-fe");
+        let r = (est.filtroRasc || aplicado).slice();
+        if (!id) r = [];
+        else if (r.indexOf(id) >= 0) r = r.filter((x) => x !== id);
+        else r.push(id);
+        if (r.length === todos.length) r = [];
+        est.filtroRasc = mesmo(r, aplicado) ? null : r;
+        atualizar();
+      };
+    });
+    box.querySelector("#pc-fe-ok").onclick = () => {
+      const r = est.filtroRasc || [];
+      est.filtro[est.sel] = r;
+      try { localStorage.setItem(CHAVE_FILTRO(est.sel), JSON.stringify(r)); } catch (e) {}
+      est.filtroRasc = null;
+      carregarResumo(false);
+    };
+    if (est.filtroRasc) atualizar();
   }
 
   async function carregarAcessos() {
@@ -100,7 +166,22 @@
         <div><b>${nm}</b><small>${rm}</small></div><div><b>${na}</b><small>${ra}</small></div></div>`;
     const m = mesesVendas(v), ult = m[m.length - 1] || { vendas: 0, distratos: 0 };
     const ls = (ult.vendas || 0) - (ult.distratos || 0);
-    return `<section class="card pc-card">
+    // 13/12/2026: cartão verde com as vendas líquidas (vendas − distratos) no mês, no ano e o acumulado total.
+    const U = window.IntegraUI;
+    const heroV = U && U.hero ? U.hero({
+      rotulo: "Vendas líquidas em " + ano,
+      valor: sinal(sa) + (Math.abs(sa) === 1 ? " lote" : " lotes"),
+      sub: `${int(v.ano.vendas)} vendas − ${int(v.ano.distratos)} distratos · ${sinalR(va)}`,
+      lado: { v: sinal(sm), r: "no mês" },
+      kpis: [
+        { v: sinal(sm), r: "Líquidas no mês · " + sinalR(vm) },
+        { v: sinal(sa), r: "Líquidas em " + ano + " · " + sinalR(va) },
+        v.vendidosTotal != null ? { v: int(v.vendidosTotal), r: "Acumulado total vendido" } : null,
+        { v: pctTxt(v.taxaDistrato || 0), r: "Distratos sobre vendas no ano" }
+      ],
+      nota: v.vendidosTotal != null ? "Acumulado total: lotes vendidos hoje, desde o lançamento (o lote distratado volta ao estoque)." : ""
+    }) : "";
+    return `${heroV}<section class="card pc-card">
       <h3>Vendas e distratos</h3>
       ${v.aviso ? `<p class="pc-aviso">${esc(v.aviso)}</p>` : ""}
       <div class="pc-vds">
@@ -273,8 +354,8 @@
     const tem12 = !!r.proximos12;
     const lista = [
       { grupo: "Comercial", id: "vendas", ic: "📈", tit: "Vendas e distratos",
-        resumo: `<b>${int(v.ano.vendas)}</b> vendas em ${ano} · <b class="ruim">${int(v.ano.distratos)}</b> distratos · saldo <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b>`,
-        html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas })) },
+        resumo: `líquidas <b>${sinal((v.mes.vendas || 0) - (v.mes.distratos || 0))}</b> no mês · <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b> em ${ano} · <b>${int(e.V)}</b> vendidos no total`,
+        html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, vendidosTotal: e.V })) },
       { grupo: "Comercial", id: "perfil", ic: "🧭", tit: "Perfil das vendas", se: !!(v.perfil && v.perfil.vendas),
         resumo: v.perfil && v.perfil.vendas ? v.perfil.faixas.map((f) => `${esc(f.nome)} <b>${pctTxt(f.pct)}</b>`).join(" · ") : "",
         html: () => htmlPerfil(v.perfil, "Perfil das vendas de " + ano) + htmlPerfil(v.perfilMes, "Perfil das vendas do mês") },
@@ -635,13 +716,15 @@
     else if (!d && atual.carregando !== false && !atual.erro) corpo = `<div class="carregando"><div class="giro"></div>Montando o resumo da parceria…<small>Leva até 1 minuto na primeira vez.</small></div>`;
     else if (!d) corpo = `<div class="aviso"><b>Não foi possível montar o resumo</b>${esc(atual.erro)}<br><br><button type="button" class="btn" id="pc-resumo-novo">Tentar de novo</button></div>`;
     else {
-      corpo = `<div class="vd-barra"><span>${esc(d.parceria.nome)}${d.posicaoEm ? " · posição de " + dataBr(d.posicaoEm) : ""}</span><button type="button" id="pc-atualizar">${atual.carregando ? "Atualizando…" : "Atualizar"}</button></div>
+      const nf = d.filtro && d.filtro.length ? ` · ${d.filtro.length} de ${(d.empreendimentos || []).length} empreendimentos` : "";
+      corpo = `<div class="vd-barra"><span>${esc(d.parceria.nome)}${d.posicaoEm ? " · posição de " + dataBr(d.posicaoEm) : ""}${nf}</span><button type="button" id="pc-atualizar">${atual.carregando ? "Atualizando…" : "Atualizar"}</button></div>
+        ${htmlFiltroEmps(d)}
         ${atual.erro ? `<p class="cp-erro">${esc(atual.erro)}</p>` : ""}
         ${est.aba === "inicio" ? htmlInicio(d) : htmlTopico(d)}`;
     }
     raiz.innerHTML = seletor + corpo;
     const s = raiz.querySelector("#pc-parceria");
-    if (s) s.onchange = () => { est.sel = s.value; est.acessos = null; est.msgAcesso = ""; pintar(); if (est.sel && !(est.dados[est.sel] || {}).d) carregarResumo(false); else if (est.eu.admin && !est.opts.simular) carregarAcessos(); };
+    if (s) s.onchange = () => { est.sel = s.value; est.filtroRasc = null; est.acessos = null; est.msgAcesso = ""; pintar(); if (est.sel && !(est.dados[est.sel] || {}).d) carregarResumo(false); else if (est.eu.admin && !est.opts.simular) carregarAcessos(); };
     const ss = raiz.querySelector("#pc-sim-sair");
     if (ss) ss.onclick = () => est.opts.aoSairSimulacao && est.opts.aoSairSimulacao();
     const se = raiz.querySelector("#pc-sim-entrar");
@@ -653,6 +736,7 @@
     raiz.querySelectorAll("[data-pc-esp]").forEach((b) => { b.onclick = () => { est.espEmp = b.getAttribute("data-pc-esp"); est.espLote = ""; pintar(); }; });
     ligarLotes(raiz);
     ligarObras(raiz);
+    if (d) ligarFiltroEmps(raiz, d);
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
     if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };

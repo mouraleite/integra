@@ -219,11 +219,17 @@ function dadosCustoObra() {
   return custoObraCache;
 }
 
-async function montarResumo(parceria, hoje) {
+async function montarResumo(parceria, hoje, filtro) {
   const centros = core.centrosDaParceria(parceria);
-  const lotes = await lerLotes(centros.map((c) => c.id));
+  const todosLotes = await lerLotes(centros.map((c) => c.id));
   // Empreendimentos = centros que têm lotes (os de "PARCERIA", "OBRAS", "MARKETING"... não têm).
-  const emps = [...new Set(lotes.map((l) => String(l.enterprise_id)))];
+  const todos = [...new Set(todosLotes.map((l) => String(l.enterprise_id)))];
+  const nomesTodos = {};
+  todosLotes.forEach((l) => { nomesTodos[String(l.enterprise_id)] = String(l.enterprise_name || l.enterprise_id).trim(); });
+  /* 13/12/2026: filtro de empreendimentos escolhido pelo parceiro (só ids da própria parceria; o resto é ignorado). */
+  const sel = core.filtrarEmps(todos, filtro);
+  const emps = sel || todos;
+  const lotes = sel ? todosLotes.filter((l) => sel.indexOf(String(l.enterprise_id)) >= 0) : todosLotes;
   const { vendas, distratos, aviso } = await lerVendasDistratos(emps, hoje);
   const nomes = {};
   lotes.forEach((l) => { nomes[String(l.enterprise_id)] = String(l.enterprise_name || l.enterprise_id).trim(); });
@@ -233,10 +239,12 @@ async function montarResumo(parceria, hoje) {
   try { contratos = await lerContratosVenda(emps); } catch (e) { console.warn("[parceiro] contratos: " + (e && e.message)); }
   let obras = [];
   try { obras = await lerObras(centros.map((c) => c.id), hoje); } catch (e) { console.warn("[parceiro] obras: " + (e && e.message)); }
+  if (sel) obras = obras.filter((o) => sel.some((id) => String(o.id) === id || String(o.id).slice(0, 3) === id.slice(0, 3)));
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
   return {
     parceria: { id: parceria.id, nome: core.nomeParceria(parceria), empresa: parceria.company_name || "" },
-    empreendimentos: emps.map((id) => ({ id, nome: nomes[id] })),
+    empreendimentos: todos.map((id) => ({ id, nome: nomesTodos[id] })),
+    filtro: sel || [],
     vendas: vd,
     avisoVendas: aviso || "",
     estoque: core.resumoEstoque(lotes, hoje, contratos.concat(vendas)),
@@ -291,12 +299,15 @@ module.exports = async function handler(req, res) {
       const id = String(q.get("parceria") || "");
       if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });
       const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); // dia de Brasília
-      const c = cache.get(id);
+      const filtro = String(q.get("emps") || "").split(",").map((x) => x.trim()).filter((x) => /^\d{1,10}$/.test(x)).sort();
+      const chave = id + "|" + filtro.join(",");
+      const c = cache.get(chave);
       if (c && Date.now() - c.em < CACHE_MS && q.get("novo") !== "1") return responder(res, 200, c.dados);
       const [p] = await lerParcerias([id]);
       if (!p) return responder(res, 404, { error: "Parceria não encontrada." });
-      const dados = await montarResumo(p, hoje);
-      cache.set(id, { em: Date.now(), dados });
+      const dados = await montarResumo(p, hoje, filtro);
+      if (cache.size > 200) cache.clear();
+      cache.set(chave, { em: Date.now(), dados });
       return responder(res, 200, dados);
     }
     if (acao === "acessos" || acao === "acesso") {
