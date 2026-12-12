@@ -43,6 +43,24 @@
   const ehAdmin = () => { try { return typeof window.isCrmSuperAdmin === "function" && !!window.isCrmSuperAdmin(); } catch (e) { return false; } };
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
   const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else alert(t); };
+  // Áudio do microfone → WAV PCM 16 bits, 16 kHz, mono (o formato que a Azure aceita), até 60 s (igual ao app).
+  function paraWav(pedacos, taxa) {
+    const total = pedacos.reduce((t, p) => t + p.length, 0);
+    const bruto = new Float32Array(total); let o = 0; pedacos.forEach((p) => { bruto.set(p, o); o += p.length; });
+    const alvo = 16000, passo = taxa / alvo;
+    const n = Math.min(Math.floor(bruto.length / passo), alvo * 60);
+    const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (i, t) => { for (let k = 0; k < t.length; k++) v.setUint8(i + k, t.charCodeAt(k)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, alvo, true); v.setUint32(28, alvo * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      // média simples da janela (reduz o chiado ao baixar a taxa)
+      const a = Math.floor(i * passo), b = Math.max(a + 1, Math.floor((i + 1) * passo)); let s = 0; for (let k = a; k < b && k < bruto.length; k++) s += bruto[k];
+      const x = Math.max(-1, Math.min(1, s / (b - a)));
+      v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+    }
+    return new Uint8Array(buf);
+  }  function base64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 
   const CSS = `
   #bc-root { max-width: 1180px; }
@@ -169,7 +187,32 @@
   #bc-root .bc-fx-dz .num { position: absolute; left: 50px; top: 8px; z-index: 2; background: #0f172a; color: #fff; border-radius: 99px; font-size: .65rem; width: 20px; height: 20px; line-height: 20px; text-align: center; }
   #bc-root .bc-ass-card { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
   #bc-root .bc-ass-card.off { opacity: .55; }
-  #bc-root .bc-vazio { color: #64748b; padding: 18px; text-align: center; background: #f8fafc; border-radius: 10px; }`;
+  #bc-root .bc-vazio { color: #64748b; padding: 18px; text-align: center; background: #f8fafc; border-radius: 10px; }
+  /* 12/12/2026: Montar com o Claude (arquivos de apoio + conversa por texto ou áudio) */
+  #bc-root .bc-cl { border: 1px solid #a7f3d0; background: #f0fdf4; }
+  #bc-root .bc-cl > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; font-weight: 700; color: #14532d; }
+  #bc-root .bc-cl > summary::-webkit-details-marker { display: none; }
+  #bc-root .bc-cl > summary b { white-space: nowrap; }
+  #bc-root .bc-cl > summary small { flex: 1; font-weight: 400; color: #475569; }
+  #bc-root .bc-cl-entrada textarea:focus { outline: none; border-color: #1b8253; box-shadow: 0 0 0 3px rgba(27,130,83,.15); }
+  #bc-root .bc-cl-arqs { display: grid; gap: 4px; margin: 10px 0 6px; }
+  #bc-root .bc-cl-arq { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 5px 8px; font-size: .82rem; }
+  #bc-root .bc-cl-arq a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0f172a; text-decoration: none; }
+  #bc-root .bc-cl-arq small { color: #64748b; white-space: nowrap; }
+  #bc-root .bc-cl-arq button { border: 0; background: none; cursor: pointer; color: #b91c1c; }
+  #bc-root .bc-cl-conv { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 4px 2px; }
+  #bc-root .bc-cl-msg { max-width: 88%; padding: 7px 11px; border-radius: 12px; font-size: .86rem; line-height: 1.4; white-space: pre-wrap; }
+  #bc-root .bc-cl-msg.claude { background: #fff; border: 1px solid #e2e8f0; align-self: flex-start; border-bottom-left-radius: 3px; }
+  #bc-root .bc-cl-msg.eu { background: #1b8253; color: #fff; align-self: flex-end; border-bottom-right-radius: 3px; }
+  #bc-root .bc-cl-perg { display: flex; flex-wrap: wrap; gap: 6px; }
+  #bc-root .bc-cl-perg button { border: 1px solid #86efac; background: #fff; color: #14532d; border-radius: 99px; padding: 4px 10px; font-size: .8rem; cursor: pointer; text-align: left; }
+  #bc-root .bc-cl-entrada { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+  #bc-root .bc-cl-entrada textarea { width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 10px; font: inherit; resize: vertical; min-height: 60px; }
+  #bc-root .bc-cl-bts { display: grid; gap: 6px; }
+  #bc-root .bc-cl-mic.on { background: #dc2626; color: #fff; border-color: #dc2626; animation: bcGrava 1.2s ease-in-out infinite; }
+  @keyframes bcGrava { 50% { box-shadow: 0 0 0 6px rgba(220,38,38,.25); } }
+  #bc-root .bc-cl-nota { font-size: .78rem; color: #475569; min-height: 1.1em; margin-top: 4px; }
+  #bc-root .bc-cl-faixa { display: flex; gap: 8px; align-items: center; justify-content: space-between; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px; font-size: .82rem; margin-bottom: 8px; }`;
 
   const App = {
     aba: "avaliacoes",
@@ -619,6 +662,7 @@
             </div>
             <label class="bc-campo">Contexto: explique como se estivesse treinando uma pessoa nova<textarea data-bcassf="contexto" rows="7" maxlength="3000" placeholder="O que é este assunto, quando o cliente pede, regras, prazos, o que pode e o que não pode prometer, para onde encaminhar...">${esc(a.contexto || "")}</textarea></label>
           </div>
+          ${this.htmlClaude()}
           <div class="bc-card">
             <h4 style="margin:0 0 4px;color:#14532d">Fluxo (etapas)</h4>
             <div class="bc-meta">Comece no Início e termine no Fim. Clique numa etapa para adicionar a próxima logo abaixo dela. Na Decisão, escolha para onde vai o Sim e o Não.</div>
@@ -648,6 +692,183 @@
         <div class="bc-fx"><div id="bc-tst-box">${this.htmlTesteAssunto()}</div>${this.htmlBarraTeste()}<h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
       </div>`;
     },
+    /* 12/12/2026: Montar com o Claude. Arquivos de apoio (PDF, imagem, TXT) em arquivos/base-conhecimento/<pasta>/,
+       conversa por texto ou áudio com a rota /api/bc-montar. A proposta entra no rascunho do editor (com Desfazer);
+       só vai para o assistente do cliente quando a pessoa clica em Salvar assunto. */
+    htmlClaude() {
+      const a = this.assEd, C = this.cl || (this.cl = { aberto: false });
+      const arqs = Array.isArray(a.arquivos) ? a.arquivos : [];
+      const msgs = (a.montagem && Array.isArray(a.montagem.msgs)) ? a.montagem.msgs : [];
+      const tam = (n) => n >= 1048576 ? (n / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+      const ultima = msgs[msgs.length - 1];
+      const perg = ultima && ultima.de === "claude" && Array.isArray(ultima.perguntas) && ultima.perguntas.length && !C.enviando
+        ? `<div class="bc-cl-perg">${ultima.perguntas.map((p, i) => `<button data-bcclperg="${i}" title="Responder esta pergunta">❓ ${esc(p)}</button>`).join("")}</div>` : "";
+      return `<details class="bc-card bc-cl" data-bccl${C.aberto || msgs.length ? " open" : ""}>
+        <summary><b>🤖 Montar com o Claude</b> <small>suba procedimentos e manuais, explique por texto ou áudio, e ele monta o contexto e o fluxo</small></summary>
+        ${C.desfazer ? `<div class="bc-cl-faixa" style="margin-top:10px"><span>✨ O Claude atualizou o assunto: ${esc(C.desfazer.resumo)}. Confira e clique em <b>Salvar assunto</b>.</span><button class="bc-bt" data-bccldesfazer>Desfazer</button></div>` : ""}
+        <div class="bc-cl-arqs">${arqs.map((f, i) => `<div class="bc-cl-arq">📎 <a href="#" data-bcclabrir="${i}" title="Abrir">${esc(f.nome)}</a><small>${esc(tam(f.tam || 0))} · ${esc(String(f.por || "").split(" ")[0])}</small><button data-bcclrem="${i}" title="Remover">🗑️</button></div>`).join("")}</div>
+        <div class="bc-bts" style="margin:0"><label class="bc-bt" style="cursor:pointer">📎 Subir arquivo<input type="file" data-bcclarq multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,application/pdf,image/*,text/plain" style="display:none"></label>
+          <span class="bc-meta" style="align-self:center">PDF, imagem ou TXT · até 10 arquivos de 20 MB${arqs.length ? " · " + arqs.length + " arquivo(s)" : ""}</span></div>
+        <div class="bc-cl-conv" id="bc-cl-conv">${msgs.length ? msgs.map((m) => `<div class="bc-cl-msg ${m.de === "claude" ? "claude" : "eu"}">${esc(m.texto)}${m.de === "claude" && m.perguntas && m.perguntas.length ? "\n\n" + m.perguntas.map((p) => "❓ " + esc(p)).join("\n") : ""}</div>`).join("")
+          : `<div class="bc-meta">Explique o processo como explicaria a uma pessoa nova: quando o cliente pede, o que conferir, quais documentos, prazos e como termina. O Claude monta e faz perguntas quando faltar algo.</div>`}
+          ${C.enviando ? `<div class="bc-cl-msg claude">✍️ Montando…</div>` : ""}</div>
+        ${perg}
+        <div class="bc-cl-entrada" style="margin-top:8px">
+          <textarea data-bccltxt rows="3" maxlength="12000" placeholder="Escreva aqui ou toque em 🎤 para explicar falando…">${esc(C.rascunho || "")}</textarea>
+          <div class="bc-cl-bts"><button class="bc-bt bc-cl-mic${C.gravando ? " on" : ""}" data-bcclmic title="Gravar áudio">${C.gravando ? "⏹ Parar" : "🎤 Falar"}</button><button class="bc-bt pri" data-bcclenviar${C.enviando ? " disabled" : ""}>Enviar</button></div>
+        </div>
+        <div class="bc-cl-nota" id="bc-cl-nota">${esc(C.nota || "")}</div>
+      </details>`;
+    },
+    clNota(t) { const C = this.cl || (this.cl = {}); C.nota = t || ""; const n = document.getElementById("bc-cl-nota"); if (n) n.textContent = C.nota; },
+    async clApi(corpo) {
+      const r = await fetch("/api/bc-montar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.erro || ("HTTP " + r.status));
+      return j;
+    },
+    pastaAss() { const a = this.assEd; if (!a.pasta) a.pasta = a.id || novoId("a"); return a.pasta; },
+    ligarClaude(r) {
+      const a = this.assEd, C = this.cl || (this.cl = {});
+      const box = r.querySelector("[data-bccl]"); if (!box) return;
+      // Guarda aberto/fechado na hora do clique (o render seguinte recria o painel).
+      const sm = box.querySelector("summary"); if (sm) sm.addEventListener("click", () => { C.aberto = !box.open; });
+      const conv = r.querySelector("#bc-cl-conv"); if (conv) conv.scrollTop = conv.scrollHeight;
+      const txt = r.querySelector("[data-bccltxt]");
+      if (txt) txt.oninput = () => { C.rascunho = txt.value; };
+      const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
+      on("[data-bcclenviar]", () => this.clEnviar());
+      on("[data-bcclmic]", () => (C.gravando ? this.clPararGravacao() : this.clGravar()));
+      on("[data-bccldesfazer]", () => {
+        const d = C.desfazer; if (!d) return;
+        Object.assign(a, JSON.parse(JSON.stringify(d.antes))); C.desfazer = null; this.render();
+      });
+      on("[data-bcclperg]", (b) => {
+        const msgs = (a.montagem && a.montagem.msgs) || [], u = msgs[msgs.length - 1];
+        const p = u && u.perguntas && u.perguntas[Number(b.getAttribute("data-bcclperg"))]; if (!p || !txt) return;
+        txt.value = (txt.value ? txt.value + "\n" : "") + p + "\nR: "; C.rascunho = txt.value; txt.focus(); txt.setSelectionRange(txt.value.length, txt.value.length);
+      });
+      on("[data-bcclabrir]", async (b) => {
+        const f = (a.arquivos || [])[Number(b.getAttribute("data-bcclabrir"))]; if (!f) return;
+        try { const F = window.ArquivosIntegra; window.open(await F.getDownloadURL(F.ref(window.firebaseStorage, f.caminho)), "_blank"); } catch (e) { toast("Não foi possível abrir o arquivo.", "error"); }
+      });
+      on("[data-bcclrem]", async (b) => {
+        const i = Number(b.getAttribute("data-bcclrem")), f = (a.arquivos || [])[i]; if (!f || !confirm("Remover o arquivo " + f.nome + "?")) return;
+        try { const F = window.ArquivosIntegra; await F.deleteObject(F.ref(window.firebaseStorage, f.caminho)); } catch (e) { /* já não existe */ }
+        a.arquivos.splice(i, 1); this.render();
+      });
+      const inp = r.querySelector("[data-bcclarq]");
+      if (inp) inp.onchange = () => { const L = Array.from(inp.files || []); inp.value = ""; this.clSubir(L); };
+    },
+    async clSubir(L) {
+      const a = this.assEd; if (!a.arquivos) a.arquivos = [];
+      const F = window.ArquivosIntegra; if (!F) return toast("O armazenamento de arquivos não carregou. Atualize a página.", "error");
+      for (const f of L) {
+        if (a.arquivos.length >= 10) { toast("Use no máximo 10 arquivos por assunto.", "warning"); break; }
+        if (f.size > 20 * 1024 * 1024) { toast(f.name + ": maior que 20 MB.", "warning"); continue; }
+        if (!/\.(pdf|png|jpe?g|webp|txt|md|csv)$/i.test(f.name)) { toast(f.name + ": envie em PDF, imagem ou TXT (Word e Excel: salve como PDF).", "warning"); continue; }
+        const caminho = "base-conhecimento/" + this.pastaAss() + "/" + Date.now().toString(36) + "-" + f.name.replace(/[^\w.\- ]+/g, "_").slice(-80);
+        this.clNota("Enviando " + f.name + "…");
+        try {
+          const ref = F.ref(window.firebaseStorage, caminho);
+          await F.uploadBytes(ref, f, { contentType: f.type || "application/octet-stream" });
+          a.arquivos.push({ nome: f.name, caminho, chave: F.chave(caminho), tipo: f.type || "", tam: f.size, por: usuario(), em: new Date().toISOString() });
+        } catch (e) { toast("Não foi possível enviar " + f.name + ": " + (e.message || e), "error"); }
+      }
+      this.clNota(""); this.render();
+    },
+    async clEnviar() {
+      const a = this.assEd, C = this.cl;
+      if (C.enviando) return;
+      if (C.gravando) await this.clPararGravacao();
+      if (C.transcrevendo) await C.transcrevendo;
+      const texto = String(C.rascunho || "").trim();
+      if (!texto) return toast("Escreva ou grave a explicação.", "warning");
+      if (!a.montagem) a.montagem = { msgs: [] };
+      const anteriores = a.montagem.msgs.slice();
+      a.montagem.msgs.push({ de: "eu", texto, em: new Date().toISOString(), por: usuario() });
+      C.rascunho = ""; C.enviando = true; C.aberto = true; this.render();
+      try {
+        const o = await this.clApi({ acao: "montar", assuntoId: this.pastaAss(), texto, msgs: anteriores.map((m) => ({ de: m.de, texto: m.texto })), arquivos: (a.arquivos || []).map((f) => ({ chave: f.chave, nome: f.nome, tipo: f.tipo })),
+          assunto: { titulo: a.titulo, icone: a.icone, contexto: a.contexto, etapas: a.etapas } });
+        let resp = o.resposta || "Pronto.";
+        if (o.avisos && o.avisos.length) resp += "\n\n⚠️ " + o.avisos.join("; ");
+        if (o.mudou && Array.isArray(o.etapas)) {
+          const antes = JSON.parse(JSON.stringify({ titulo: a.titulo, icone: a.icone, contexto: a.contexto, etapas: a.etapas }));
+          const partes = [o.etapas.length + " etapas"];
+          if (o.contexto && o.contexto !== a.contexto) { a.contexto = o.contexto; partes.push("contexto reescrito"); }
+          if (!String(a.titulo || "").trim() && o.titulo) { a.titulo = o.titulo; partes.push("nome sugerido"); }
+          if (!String(a.icone || "").trim() && o.icone) a.icone = o.icone;
+          a.etapas = o.etapas; this.etapaAtual = null;
+          C.desfazer = { antes, resumo: partes.join(", ") };
+        }
+        a.montagem.msgs.push({ de: "claude", texto: resp, perguntas: o.perguntas || [], em: new Date().toISOString() });
+        a.montagem.msgs = a.montagem.msgs.slice(-30);
+      } catch (e) {
+        a.montagem.msgs.pop(); C.rascunho = texto;
+        toast("O Claude não respondeu: " + (e.message || e), "error");
+      }
+      C.enviando = false; this.render();
+    },
+    // Gravação: no Chrome do computador usa o reconhecimento de voz do navegador (ao vivo); sem ele, grava e
+    // transcreve no servidor (Azure) em pedaços de 55 s. Até 10 minutos.
+    async clGravar() {
+      const C = this.cl, MAX_MS = 10 * 60 * 1000, ini = Date.now();
+      const base = String(C.rascunho || "").trim(); let final = "";
+      const escrever = (parcial) => { C.rascunho = [base, (final + " " + (parcial || "")).trim()].filter(Boolean).join("\n"); const t = document.querySelector("#bc-root [data-bccltxt]"); if (t) t.value = C.rascunho; };
+      const relogio = () => { const s = Math.floor((Date.now() - ini) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        const rec = new SR(); rec.lang = "pt-BR"; rec.continuous = true; rec.interimResults = true;
+        let ativo = true;
+        rec.onresult = (ev) => { let parcial = ""; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) final = (final + " " + t).trim(); else parcial += t; } escrever(parcial); };
+        rec.onerror = (ev) => { if (ev.error === "not-allowed" || ev.error === "service-not-allowed") { ativo = false; toast("Permita o uso do microfone para o Integra no navegador.", "warning"); this.clPararGravacao(); } };
+        rec.onend = () => { if (ativo && C.gravando) { try { rec.start(); } catch (e) { /* já reiniciou */ } } };
+        try { rec.start(); } catch (e) { return toast("Não foi possível usar o microfone.", "error"); }
+        const tick = setInterval(() => { this.clNota("🔴 Gravando " + relogio() + " · fale normalmente; o texto aparece no campo. Toque em ⏹ para terminar."); if (Date.now() - ini > MAX_MS) this.clPararGravacao(); }, 500);
+        C.gravando = { parar: async () => { ativo = false; clearInterval(tick); try { rec.stop(); } catch (e) {} escrever(""); } };
+        this.render(); return;
+      }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+      catch (e) { return toast("Permita o uso do microfone para o Integra no navegador.", "warning"); }
+      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+      const fonte = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+      let pedacos = [], amostras = 0, n = 0, feitos = 0;
+      const textos = [];
+      let fila = Promise.resolve();
+      const mandar = (lista, taxa) => {
+        const i = n++; const wav = paraWav(lista, taxa);
+        fila = fila.then(async () => {
+          try { const o = await this.clApi({ acao: "transcrever", audio: "data:audio/wav;base64," + base64(wav) }); textos[i] = o.texto || ""; }
+          catch (e) { textos[i] = ""; toast("Um trecho do áudio não foi transcrito: " + (e.message || e), "warning"); }
+          feitos++; final = textos.filter(Boolean).join(" "); escrever("");
+        });
+        C.transcrevendo = fila;
+      };
+      proc.onaudioprocess = (ev) => {
+        pedacos.push(new Float32Array(ev.inputBuffer.getChannelData(0))); amostras += ev.inputBuffer.length;
+        if (amostras >= ctx.sampleRate * 55) { mandar(pedacos, ctx.sampleRate); pedacos = []; amostras = 0; }
+      };
+      fonte.connect(proc); proc.connect(ctx.destination);
+      const tick = setInterval(() => { this.clNota("🔴 Gravando " + relogio() + (n > feitos ? " · transcrevendo " + (feitos + 1) + " de " + n + "…" : "") + " · toque em ⏹ para terminar."); if (Date.now() - ini > MAX_MS) this.clPararGravacao(); }, 500);
+      C.gravando = { parar: async () => {
+        clearInterval(tick);
+        try { proc.disconnect(); fonte.disconnect(); } catch (e) {}
+        stream.getTracks().forEach((t) => t.stop());
+        const taxa = ctx.sampleRate; ctx.close().catch(() => {});
+        if (amostras > taxa * 0.7) mandar(pedacos, taxa);
+        this.clNota("Transcrevendo o áudio…");
+        await fila; C.transcrevendo = null; this.clNota(final ? "Confira o texto e toque em Enviar." : "Não entendi o áudio. Tente falar mais perto do microfone.");
+      } };
+      this.render();
+    },
+    async clPararGravacao() {
+      const C = this.cl, g = C.gravando; if (!g) return;
+      C.gravando = null; this.render();
+      await g.parar();
+      if (!C.nota || /Gravando/.test(C.nota)) this.clNota("Confira o texto e toque em Enviar.");
+    },
     redesenharFluxo() { const d = document.getElementById("bc-fx-desenho"); if (d && this.assEd) { d.innerHTML = this.htmlFluxo(this.assEd.etapas); this.desenharSetas(); } },
     marcarAtual(id) {
       this.etapaAtual = id;
@@ -657,10 +878,10 @@
     ligarAssuntos(r) {
       const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
       on("[data-bcassnovo]", () => {
-        this.assEd = { id: "", titulo: "", icone: "", contexto: "", ativo: true, etapas: [{ id: novoId("e"), tipo: "inicio", texto: "" }, { id: novoId("e"), tipo: "fim", texto: "" }] };
+        this.assEd = { id: "", titulo: "", icone: "", contexto: "", ativo: true, etapas: [{ id: novoId("e"), tipo: "inicio", texto: "" }, { id: novoId("e"), tipo: "fim", texto: "" }] }; this.cl = null;
         this.render();
       });
-      on("[data-bcasseditar]", (b) => { const a = (this.ass.itens || []).find((x) => x.id === b.getAttribute("data-bcasseditar")); if (a) { this.assEd = JSON.parse(JSON.stringify(a)); if (!Array.isArray(this.assEd.etapas)) this.assEd.etapas = []; this.render(); } });
+      on("[data-bcasseditar]", (b) => { const a = (this.ass.itens || []).find((x) => x.id === b.getAttribute("data-bcasseditar")); if (a) { this.assEd = JSON.parse(JSON.stringify(a)); if (!Array.isArray(this.assEd.etapas)) this.assEd.etapas = []; this.cl = null; this.render(); } });
       on("[data-bcassativo]", (b) => this.alterarAss(b.getAttribute("data-bcassativo"), (x) => { x.ativo = x.ativo === false; }));
       on("[data-bcassremover]", (b) => { if (confirm("Remover este assunto? Ele sai do chat do cliente.")) this.alterarAss(b.getAttribute("data-bcassremover"), null); });
       if (!this.assEd) return;
@@ -699,6 +920,7 @@
         box.classList.add("alvo"); setTimeout(() => box.classList.remove("alvo"), 1500);
         const inp = box.querySelector('[data-bcetf="texto"]'); if (inp) setTimeout(() => inp.focus({ preventScroll: true }), 350);
       };
+      this.ligarClaude(r);
       requestAnimationFrame(() => this.desenharSetas());
       if (this.testando) this.pintarBarraTeste(true);
       this.pintarTeste(); this.agendarTeste();
@@ -718,7 +940,7 @@
       });
       on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; [a.etapas[i], a.etapas[j]] = [a.etapas[j], a.etapas[i]]; this.render(); });
       on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e) return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; if (x.prox === e.id) delete x.prox; }); this.render(); });
-      on("[data-bcasscancelar]", () => { this.assEd = null; this.etapaAtual = null; this.render(); });
+      on("[data-bcasscancelar]", () => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.assEd = null; this.cl = null; this.etapaAtual = null; this.render(); });
       on("[data-bcasssalvar]", (b) => this.salvarAss(b));
     },
     async gravarAss(itens) {
@@ -740,7 +962,7 @@
       const item = Object.assign({}, a, { id: a.id || novoId("a"), por: usuario(), em: new Date().toISOString(), ordem: a.ordem != null ? a.ordem : outros.length });
       const itens = a.id ? (this.ass.itens || []).map((x) => (x.id === a.id ? item : x)) : outros.concat(item);
       b.disabled = true;
-      try { await this.gravarAss(itens); this.assEd = null; this.render(); toast("Assunto salvo. Aparece no chat e o assistente segue em até 5 minutos."); }
+      try { await this.gravarAss(itens); this.assEd = null; this.cl = null; this.render(); toast("Assunto salvo. Aparece no chat e o assistente segue em até 5 minutos."); }
       catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
     async alterarAss(id, fn) {
