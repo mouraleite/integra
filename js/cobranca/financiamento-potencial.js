@@ -260,8 +260,8 @@
         <!-- 12/12/2026 (pedido): o operador vê só o satélite do Google, grande; a foto da Esri (a da análise) não aparece. -->
         <div class="fp-mg so-google" id="fp-mg"><div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google · quadrado = ${LADO_M} × ${LADO_M} m, círculo = raio de ${RAIO_M} m do ponto do lote. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
-          ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
-          ${pode && l.grupo === "confirmar" ? `<span class="fp-kbd">Teclas: <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · abre o próximo a confirmar</span>` : ""}
+          ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="quente">🔥 Terraplanagem</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
+          ${pode && l.grupo === "confirmar" ? `<span class="fp-kbd">Teclas: <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · <kbd>P</kbd> terraplanagem · abre o próximo a confirmar</span>` : ""}
           ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
         </div></div>`;
       document.body.appendChild(wrap);
@@ -274,7 +274,7 @@
         const k = String(e.key || "").toLowerCase();
         if (k === "escape") return fechar();
         if (!pode) return;
-        const b = k === "t" ? wrap.querySelector('[data-fpmarcar="construcao"]') : k === "s" ? wrap.querySelector('[data-fpmarcar="sem_construcao"]') : null;
+        const b = k === "t" ? wrap.querySelector('[data-fpmarcar="construcao"]') : k === "s" ? wrap.querySelector('[data-fpmarcar="sem_construcao"]') : k === "p" ? wrap.querySelector('[data-fpmarcar="quente"]') : null;
         if (b && !b.disabled) { e.preventDefault(); b.click(); }
       };
       document.addEventListener("keydown", teclas);

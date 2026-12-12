@@ -239,13 +239,13 @@ function licoesDaEquipe(lotes, hoje) {
     if (!a || !a.manual || !a.classe || !a.descricao) return;
     const g = a.manual.grupo, gAna = GRUPO_DA_CLASSE[a.classe] || "confirmar";
     if (g === gAna) return;
-    if (g === "construcao" && fotoAntiga(a, hoje)) return;
-    L.push({ em: a.manual.em || "", t: "- Imagem descrita como \"" + String(a.descricao).slice(0, 140) + "\" (você classificou " + (NOME_CLASSE[a.classe] || a.classe) + ", métricas verde " + ((a.metricas || {}).verde ?? "?") + "%, arenoso " + ((a.metricas || {}).arenoso ?? "?") + "%, terra " + ((a.metricas || {}).terra ?? "?") + "%): a equipe conferiu e o lote " + (g === "construcao" ? "TEM construção" : "NÃO tem construção") + "." });
+    if ((g === "construcao" || g === "quente") && fotoAntiga(a, hoje)) return;
+    L.push({ em: a.manual.em || "", t: "- Imagem descrita como \"" + String(a.descricao).slice(0, 140) + "\" (você classificou " + (NOME_CLASSE[a.classe] || a.classe) + ", métricas verde " + ((a.metricas || {}).verde ?? "?") + "%, arenoso " + ((a.metricas || {}).arenoso ?? "?") + "%, terra " + ((a.metricas || {}).terra ?? "?") + "%): a equipe conferiu e o lote " + (g === "construcao" ? "TEM construção" : g === "quente" ? "NÃO tem construção, mas está com TERRAPLANAGEM (preparo para construir)" : "NÃO tem construção") + "." });
   });
   L.sort((x, y) => String(y.em).localeCompare(String(x.em)));
   if (!L.length) return "";
   return "Correções feitas pela equipe em lotes já analisados (aprenda com elas e use em casos parecidos):\n" + L.slice(0, 20).map((x) => x.t).join("\n") +
-    "\nQuando o caso for parecido com uma correção \"NÃO tem construção\", use vegetacao ou solo_arenoso; parecido com \"TEM construção\", use a classe de cobertura ou construção.";
+    "\nQuando o caso for parecido com uma correção \"NÃO tem construção\", use vegetacao ou solo_arenoso; parecido com \"TERRAPLANAGEM\", use terraplanagem; parecido com \"TEM construção\", use a classe de cobertura ou construção.";
 }
 
 async function classificarComClaude(api, pngComCirculo, m, licoes) {
@@ -587,7 +587,7 @@ async function imagem(corpo) {
 
 async function marcar(corpo, email) {
   const chave = String(corpo.chave || "").slice(0, 60);
-  const grupo = corpo.grupo === "sem_construcao" || corpo.grupo === "construcao" ? corpo.grupo : corpo.grupo === "" ? "" : null;
+  const grupo = corpo.grupo === "sem_construcao" || corpo.grupo === "construcao" || corpo.grupo === "quente" ? corpo.grupo : corpo.grupo === "" ? "" : null;
   if (!/^\d{3,6}\|[A-Z0-9-]{1,30}$/.test(chave) || grupo === null) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
   const atual = (await lerConfig(CHAVE)) || {};
   const lotes = atual.lotes || {};
