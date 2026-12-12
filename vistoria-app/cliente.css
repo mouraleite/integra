@@ -258,9 +258,8 @@ label.parc.sel { cursor: pointer; }
 .ch-msg.ch-erro { background: #fef2f2; color: var(--vermelho); }
 .ch-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ch-acoes .btn { height: 38px; font-size: .85rem; padding: 0 12px; }
-.ch-at { background: #fff; border: 1px solid #cfe3d7; border-radius: 12px; padding: 8px 10px; width: 100%; }
-.ch-at small { color: var(--suave); font-weight: 700; }
-.ch-at p { margin: 4px 0 8px; font-size: .85rem; }
+.ch-at { width: 100%; }
+.ch-at small { display: block; color: var(--suave); font-size: .76rem; margin-top: 4px; text-align: center; }
 .ch-dig { display: flex; gap: 4px; padding: 12px 14px; }
 .ch-dig i { width: 7px; height: 7px; border-radius: 50%; background: var(--verde2); opacity: .4; animation: chdig 1s infinite; }
 .ch-dig i:nth-child(2) { animation-delay: .2s; } .ch-dig i:nth-child(3) { animation-delay: .4s; }
@@ -669,3 +668,22 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .rn-fale span { display: block; margin-bottom: 4px; }
 .dd-2 { margin: 10px 0; } .dd-2 .campo { margin: 0; }
 .an-acoes { margin-top: 14px; }
+
+/* 13/12/2026: envios automáticos e lembretes (chat e Minha conta) */
+.ag-card { background: #fff; border: 1px solid #cfe3d7; border-radius: 12px; padding: 10px 12px; width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.ag-card > small, .ag-nota { color: var(--suave); font-size: .78rem; }
+.ag-q { margin: 2px 0 0; font-size: .88rem; }
+.ag-dias button { min-width: 44px; }
+.ag-push { display: flex; align-items: center; gap: 8px; font-size: .9rem; margin: 6px 0; }
+.ag-push input { width: 20px; height: 20px; accent-color: var(--verde, #105436); }
+.ag-bts { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 4px; }
+.ag-lista { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; }
+.ag-item { display: flex; align-items: center; gap: 10px; border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.ag-item.pausado { opacity: .65; }
+.ag-it-tx { flex: 1; min-width: 0; }
+.ag-it-tx b { display: block; font-size: .9rem; }
+.ag-it-tx small { color: var(--suave); font-size: .78rem; }
+.ag-it-bts { display: flex; gap: 6px; }
+.ag-it-bts .btn { height: var(--alt-p, 40px); padding: 0 12px; }
+.ag-del { width: 44px; padding: 0 !important; }
+.ch-fav-tx { margin: 8px 0 0; font-weight: 600; }

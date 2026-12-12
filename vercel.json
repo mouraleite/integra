@@ -94,6 +94,10 @@
       "schedule": "*/30 * * * *"
     },
     {
+      "path": "/api/cliente-agenda-rotina",
+      "schedule": "12 10 * * *"
+    },
+    {
       "path": "/api/caixa-recebimentos-rotina",
       "schedule": "10,40 * * * *"
     },

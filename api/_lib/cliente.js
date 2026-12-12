@@ -1681,6 +1681,54 @@ async function alertas(s, corpo, ip) {
   return { alertas: out };
 }
 
+/* ---------------- envios automáticos (13/12/2026, api/_lib/cliente-agenda.js) ----------------
+   A rotina diária não tem sessão: monta uma a partir do CPF (os mesmos clientes do login). O boleto segue as regras
+   do alertas: contrato com parcela vencida não gera boleto a vencer; no jurídico também não; gera só até 28 dias antes. */
+async function sessaoDoCpf(cpf) {
+  const cli = await clientesDoCpf(cpf);
+  return { cpf, customer_ids: cli.map((c) => String(c.id)), nome: String((cli[0] && cli[0].name) || "").trim(), cli };
+}
+async function boletoParaEnvio(s, titulo, ip) {
+  const hoje = todayIsoSP();
+  const b = await tituloDoCliente(s, titulo);
+  const abertas = await parcelasAbertas(titulo);
+  if (abertas.some((p) => p.venc && p.venc < hoje)) return { st: "atraso" };
+  const prox = abertas.filter((p) => p.venc && p.venc >= hoje).sort((x, y) => (x.venc < y.venc ? -1 : 1))[0];
+  if (!prox) return { st: "sem_parcela" };
+  const base = { venc: prox.venc, valor: prox.valor, parcela: prox.id };
+  let sv = await bol.segundaVia(titulo, prox.id).catch(() => null);
+  if (sv && sv.url) return Object.assign(base, { st: "pronto", url: sv.url });
+  if (prox.venc > maisDias(hoje, DIAS_BOLETO)) return Object.assign(base, { st: "cedo" });
+  const jur = await emJuridico(b.customerId, titulo).catch(() => false);
+  if (jur || !(await cfg()).boletos.gerarAVencer) return Object.assign(base, { st: "sem_boleto" });
+  const cc = String(b.costCenterId || (b.costCentersId && b.costCentersId[0]) || "");
+  const { companyId, conta } = await bol.contaDoCentroCusto(cc);
+  await siengePost("/prepayment-slip-register/", {
+    companyId: String(companyId), installments: [{ billId: String(titulo), installmentId: prox.id }], accountNumber: conta,
+    newDueDate: prox.venc, groupBy: "CUSTOMER", matchDueDate: "ALL", percentPresentValue: 0, calculatePresentValue: false, correctAnnualInstallment: false
+  });
+  await registrar(s.cpf, "boleto_auto", titulo, { parcela: prox.id, vencimento: prox.venc, origem: "agenda" }, ip);
+  for (let k = 0; k < 4 && !(sv && sv.url); k++) { await new Promise((ok) => setTimeout(ok, ESPERA_BOLETO_MS)); sv = await bol.segundaVia(titulo, prox.id).catch(() => null); }
+  return Object.assign(base, sv && sv.url ? { st: "pronto", url: sv.url } : { st: "gerando" });
+}
+async function baixarPdfSienge(url) {
+  if (!/^https:\/\/[^/]*sienge\.com\.br\//i.test(String(url || ""))) throw new Error("Link inválido.");
+  const r = await fetch(url);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (!r.ok || buf.slice(0, 5).toString() !== "%PDF-") throw new Error("PDF indisponível.");
+  if (buf.length > 8 * 1024 * 1024) throw new Error("PDF maior que 8 MB.");
+  return buf;
+}
+/** Preferências do próprio cliente: toques nos atalhos e ferramentas usadas no chat (só o cliente, sem a equipe). */
+async function preferencias(cpf, dias) {
+  const A = require("../../lib/cliente-agenda-core");
+  const desde = new Date(Date.now() - (dias || A.DIAS_PREF) * 864e5).toISOString();
+  const r = await supabaseAdmin().from("cliente_log").select("acao, detalhe, criado_em").eq("cpf", cpf)
+    .in("acao", ["chat-atalho", "chat", "recorrencia_recusada"]).gte("criado_em", desde).is("detalhe->>visto_por", null)
+    .order("criado_em", { ascending: false }).limit(2000);
+  return r.data || [];
+}
+
 /* ---------------- troca de vencimento (10/12/2026) ----------------
    Mesmas regras do modal "Alteração de vencimento" do Integra (js/cobranca/relacionamento.js): dias 10, 15 ou 20,
    diferente do dia atual; cliente sem parcela vencida; contrato não quitado/distratado; vale a partir da parcela do mês
@@ -2142,7 +2190,13 @@ module.exports = async function handler(req, res) {
       if (o.caracteres) registrar(s.cpf, "voz", null, { caracteres: o.caracteres }, ip, s).catch(() => {});
       return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
-    if (acao === "chat-assuntos") return responder(res, 200, { assuntos: require("./cliente-ia").botoesAssuntos(await lerSettingJson("settings/ia_assuntos")), uso: await usoAtalhos() });
+    if (acao === "chat-assuntos") return responder(res, 200, Object.assign({ assuntos: require("./cliente-ia").botoesAssuntos(await lerSettingJson("settings/ia_assuntos")), uso: await usoAtalhos() },
+      await require("./cliente-agenda").resumoChat(s).catch((e) => { console.warn("[cliente] agenda: " + e.message); return {}; })));
+    // 13/12/2026: envios automáticos e lembretes que o cliente agenda (api/_lib/cliente-agenda.js).
+    if (/^(agendamentos|agendar|agendamento-pausar|agendamento-excluir|recorrencia-recusar|push-chave|push-inscrever)$/.test(acao)) {
+      if (passouLimite("ag:" + s.cpf, 20, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      return responder(res, 200, await require("./cliente-agenda").acao(acao, s, corpo, ip));
+    }
     // 11/12/2026: toque num atalho do assistente. Conta para reordenar os mais pedidos (a sessão da equipe não conta).
     if (acao === "chat-atalho") {
       const chave = String(corpo.chave || "").toLowerCase().replace(/[^a-z0-9:_-]/g, "").slice(0, 60);
@@ -2185,5 +2239,6 @@ module.exports = async function handler(req, res) {
   }
 };
 
+module.exports._agenda = { sessaoDoCpf, boletoParaEnvio, extrato, baixarPdfSienge, preferencias, registrar, emailAtual, tituloDoCliente };
 module.exports._teste = { construcaoDoLote, cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir, abaterTransferencia, calcCartao, puladasDe, diasUteisDoMes, janelaAntecipacao };
 module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();

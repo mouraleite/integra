@@ -509,6 +509,7 @@
       const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
       // 11/12/2026: cartão de dados em largura total (antes ficava na grade de 2 colunas, pela metade).
       return `<div class="card conta-dados" id="conta-dados">${est.cadastro ? htmlBlocosDados(est.cadastro) : `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`}</div>
+        <div class="lista-acoes">${linha('id="g-agenda"', "📬", "Envios e lembretes", "Boleto, extrato e lembretes automáticos")}</div>
         ${CONF.seguranca.digital && !est.sim ? `<div class="lista-acoes">${linha('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos")}</div>` : ""}
       ${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
       <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
@@ -575,9 +576,10 @@
     const gso = document.getElementById("g-sonho"); if (gso) gso.onclick = () => iniciarSonho();
     app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
     app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
+    const gag = document.getElementById("g-agenda"); if (gag) gag.onclick = painelAgenda;
     const gn = document.getElementById("g-notif");
     if (gn) gn.onclick = async () => {
-      try { await registrarSw(); await Notification.requestPermission(); } catch (e) {}
+      await ativarPush();
       if (Notification.permission === "granted") notificar("Avisos ligados", "Vamos avisar você por aqui sobre vencimentos e quando o seu lote for quitado.", "avisos-ligados");
       pintar();
     };
@@ -1181,6 +1183,63 @@
       c.focus();
     });
   }
+  /* 13/12/2026: Minha conta › Envios e lembretes. Lista o que está agendado (pausar, retomar, excluir) e cria um novo. */
+  async function painelAgenda() {
+    painel("Envios e lembretes", `<div id="ag-corpo"><div class="giro"></div></div>`);
+    let lista = est.agenda || [];
+    try { const o = await api("agendamentos"); lista = est.agenda = o.agendamentos || []; est.pushAtivo = !!o.pushAtivo; }
+    catch (e) { const c = document.getElementById("ag-corpo"); if (c) c.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
+    const corpo = document.getElementById("ag-corpo"); if (!corpo) return;
+    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c));
+    const novo = { tipo: "boleto", modo: "mes", dia: 5, data: "", titulo: L.length === 1 ? String(L[0].titulo) : "", assunto: "", email: true, push: false };
+    const pinta = () => {
+      const ativos = lista.filter((a) => a.ativo).length;
+      corpo.innerHTML = `<p class="sub">Receba o boleto, o extrato ou um lembrete sem precisar pedir. O e-mail sai de recebimentos@mouraleite.com.br.</p>
+        ${lista.length ? `<div class="ag-lista">${lista.map((a) => `<div class="ag-item${a.ativo ? "" : " pausado"}">
+          <div class="ag-it-tx"><b>${esc(a.descricao)}</b><small>${a.titulo && loteDe(a.titulo) ? esc(loteDe(a.titulo)) + " · " : ""}${a.ativo ? (a.proximo ? "próximo envio em " + data(a.proximo) : "") : "pausado"}</small></div>
+          <div class="ag-it-bts"><button type="button" class="btn sec" data-agpaus="${esc(a.id)}">${a.ativo ? "Pausar" : "Retomar"}</button><button type="button" class="btn sec ag-del" data-agdel="${esc(a.id)}" aria-label="Excluir">🗑️</button></div></div>`).join("")}</div>`
+          : `<div class="vazio">Nenhum envio agendado ainda.</div>`}
+        <div class="grupo">＋ Novo envio ou lembrete</div>
+        <div class="chips" id="ag-tipo">${[["boleto", "🧾 Boleto"], ["extrato", "📄 Extrato"], ["lembrete", "⏰ Lembrete"]].map(([k, t]) => `<button type="button" data-agt="${k}" class="${novo.tipo === k ? "on" : ""}">${t}</button>`).join("")}</div>
+        ${novo.tipo !== "lembrete" && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
+        ${novo.tipo === "lembrete" ? `<div class="campo"><label>Sobre o quê?</label><input id="ag-ass" maxlength="80" placeholder="Ex.: pagar a parcela, levar documentos" value="${esc(novo.assunto)}"></div>` : ""}
+        <div class="chips" id="ag-modo"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
+        ${novo.modo === "mes" ? `<div class="campo"><label>Dia do mês</label><select id="ag-dia">${Array.from({ length: 28 }, (_, k) => k + 1).map((d) => `<option${d === novo.dia ? " selected" : ""}>${d}</option>`).join("")}</select></div>`
+          : `<div class="campo"><label>Data</label><input type="date" id="ag-data" value="${esc(novo.data)}"></div>`}
+        <label class="ag-push"><input type="checkbox" id="ag-em"${novo.email ? " checked" : ""}> Por e-mail</label>
+        ${"Notification" in window && "PushManager" in window ? `<label class="ag-push"><input type="checkbox" id="ag-pu"${novo.push ? " checked" : ""}> No celular</label>` : ""}
+        <button type="button" class="btn lg" id="ag-salvar"${ativos >= 5 ? " disabled" : ""}>${ativos >= 5 ? "Limite de 5 envios ativos" : "Agendar"}</button>`;
+      const ler = () => {
+        const ct = corpo.querySelector("#ag-ct"); if (ct) novo.titulo = ct.value;
+        const as = corpo.querySelector("#ag-ass"); if (as) novo.assunto = as.value;
+        const di = corpo.querySelector("#ag-dia"); if (di) novo.dia = Number(di.value);
+        const dt = corpo.querySelector("#ag-data"); if (dt) novo.data = dt.value;
+        const em = corpo.querySelector("#ag-em"); if (em) novo.email = em.checked;
+        const pu = corpo.querySelector("#ag-pu"); if (pu) novo.push = pu.checked;
+      };
+      corpo.querySelectorAll("[data-agt]").forEach((b) => { b.onclick = () => { ler(); novo.tipo = b.getAttribute("data-agt"); pinta(); }; });
+      corpo.querySelectorAll("[data-agm]").forEach((b) => { b.onclick = () => { ler(); novo.modo = b.getAttribute("data-agm"); pinta(); }; });
+      corpo.querySelectorAll("[data-agpaus]").forEach((b) => { b.onclick = async () => {
+        const id = b.getAttribute("data-agpaus"), a = lista.find((x) => x.id === id); b.disabled = true;
+        try { lista = est.agenda = (await api("agendamento-pausar", { id, ativo: !a.ativo })).agendamentos || []; ler(); pinta(); } catch (e) { b.disabled = false; alert(e.message); }
+      }; });
+      corpo.querySelectorAll("[data-agdel]").forEach((b) => { b.onclick = async () => {
+        if (!confirm("Excluir este envio?")) return; b.disabled = true;
+        try { lista = est.agenda = (await api("agendamento-excluir", { id: b.getAttribute("data-agdel") })).agendamentos || []; ler(); pinta(); } catch (e) { b.disabled = false; alert(e.message); }
+      }; });
+      corpo.querySelector("#ag-salvar").onclick = async (ev) => {
+        ler(); const bt = ev.currentTarget;
+        if (est.previa) return alert("Na visão da equipe dá só para ver. O agendamento é feito pelo próprio cliente.");
+        bt.disabled = true; bt.textContent = "Agendando…";
+        try {
+          if (novo.push) await ativarPush();
+          const o = await api("agendar", { tipo: novo.tipo, titulo: novo.tipo === "lembrete" ? "" : novo.titulo, dia: novo.modo === "mes" ? novo.dia : 0, data: novo.modo === "data" ? novo.data : "", assunto: novo.assunto, email: novo.email, push: novo.push });
+          lista = est.agenda = o.agendamentos || []; novo.assunto = ""; pinta();
+        } catch (e) { bt.disabled = false; bt.textContent = "Agendar"; alert(e.message); }
+      };
+    };
+    pinta();
+  }
   function painelCanais() { painel("Canais de atendimento", CANAIS, escritorio); }
 
   /* ---------------- voz no assistente (11/12/2026) ----------------
@@ -1397,6 +1456,39 @@
     avisarEncerramento();
   }
   const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
+  /* 13/12/2026: envios automáticos e lembretes (api/_lib/cliente-agenda.js). O cartão aparece pelo assistente
+     (ferramenta agendar_envio) ou como oferta depois do 3º pedido do mesmo assunto; nada é gravado sem o toque. */
+  const AG_DIAS = [1, 5, 10, 15, 20, 25];
+  const agTitulo = (a) => a.tipoEnvio === "lembrete" ? "⏰ Lembrete: " + (a.assunto || "") : a.tipoEnvio === "extrato" ? "📄 Extrato por e-mail" : "🧾 Boleto por e-mail";
+  const loteDe = (t) => { const c = ((est.dados && est.dados.contratos) || []).find((x) => String(x.titulo) === String(t)); return c ? ((c.empreendimento || "Contrato") + (c.unidades && c.unidades.length ? " · " + c.unidades.join(", ") : "")) : ""; };
+  const podePush = () => "Notification" in window && "PushManager" in window && est.pushAtivo && !est.previa;
+  function htmlAgendar(a, i, j) {
+    if (a.feito) return `<div class="ok">✓ Agendado: ${esc(a.desc || agTitulo(a))}. Muda ou para em Minha conta › Envios e lembretes.</div>`;
+    if (a.recusado) return "";
+    const k = i + "|" + j;
+    const quando = a.data ? `<p class="ag-q">Em <b>${data(a.data)}</b></p>`
+      : `<p class="ag-q">${a.tipoEnvio === "lembrete" ? "Todo mês, no dia:" : "Todo mês, no dia:"}</p><div class="chips ag-dias">${AG_DIAS.concat(a.dia && !AG_DIAS.includes(a.dia) ? [a.dia] : []).sort((x, y) => x - y).map((d) => `<button type="button" data-agdia="${k}|${d}" class="${a.dia === d ? "on" : ""}">${d}</button>`).join("")}</div>`;
+    return `<div class="ag-card"><b>${esc(agTitulo(a))}</b>${a.titulo && loteDe(a.titulo) ? `<small>${esc(loteDe(a.titulo))}</small>` : ""}
+      ${quando}
+      ${podePush() ? `<label class="ag-push"><input type="checkbox" data-agpush="${k}"${a.push ? " checked" : ""}> Avisar também no celular</label>` : ""}
+      <small class="ag-nota">O e-mail sai de recebimentos@mouraleite.com.br para o e-mail do seu cadastro.</small>
+      <div class="ag-bts"><button type="button" class="btn" data-agok="${k}"${a.data || a.dia ? "" : " disabled"}>✓ Quero receber</button><button type="button" class="btn sec" data-agnao="${k}">Agora não</button></div></div>`;
+  }
+  // Push no celular: permissão + inscrição (chave pública do servidor). Sem as chaves VAPID, só a permissão local.
+  function chaveB64(b64) { const p = "=".repeat((4 - (b64.length % 4)) % 4); const r = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, (c) => c.charCodeAt(0)); }
+  async function ativarPush() {
+    if (!("Notification" in window) || est.previa) return false;
+    try { await registrarSw(); if (Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
+    if (Notification.permission !== "granted") return false;
+    try {
+      const k = await api("push-chave");
+      if (!k.ativo || !k.chave || !("PushManager" in window)) return true;
+      const reg = await registrarSw(); if (!reg || !reg.pushManager) return true;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveB64(k.chave) });
+      await api("push-inscrever", { sub: sub.toJSON(), aparelho: navigator.userAgent.slice(0, 120) });
+    } catch (e) { /* segue só com o e-mail */ }
+    return true;
+  }
   function htmlAcao(a, i, j) {
     const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
     if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
@@ -1407,6 +1499,10 @@
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    // 13/12/2026: pergunta "Conseguiu…?" com Sim (finaliza o atendimento) e Não (o assistente ajuda).
+    if (a.tipo === "fim_sim") return b("👍 Sim", "");
+    if (a.tipo === "fim_nao") return b("Não");
+    if (a.tipo === "agendar") return htmlAgendar(a, i, j);
     if (a.tipo === "dados_ok") return a.feito ? `<div class="ok">✓ Dados confirmados</div>` : b("✓ Está tudo certo", "");
     if (a.tipo === "dados_mudou") return b("✏️ Mudou algo");
     if (a.tipo === "dados_bloco") return b({ email: "✉️ E-mail", telefones: "📱 Telefone", endereco: "🏠 Endereço" }[a.bloco] || "Alterar");
@@ -1415,16 +1511,22 @@
     if (a.tipo === "financiamento_time") return a.feito
       ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
       : b("💬 Falar com nosso time", "");
-    // 11/12/2026: resumo para o atendente e o botão de enviar (o campo de complemento saiu: poluía a conversa).
+    // 13/12/2026: só o botão de enviar; o resumo vai na mensagem para o atendente, sem repetir na tela.
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. A resposta chega em Meus pedidos e no seu e-mail.</div>`
-      : `<div class="ch-at"><small>${esc(a.assunto)} · resumo para o atendente</small><p>${esc(a.mensagem)}</p>
-        ${b("Enviar para um atendente", "")}</div>`;
+      : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.</small></div>`;
     return "";
   }
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
   // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
   let assuntosChat = null;
   let usoAtalhos = {};
+  let agendaChat = null; // { meus: {boleto: 4, …}, oferta: {tipo, vezes} } do próprio cliente (13/12/2026)
+  const FRASE_FAV = { boleto: "a 2ª via do boleto", extrato: "o extrato", quitar: "ver quanto falta para quitar", reajuste: "ver o reajuste da parcela", vencida: "ver as parcelas vencidas" };
+  function favorito() {
+    const m = (agendaChat && agendaChat.meus) || {};
+    const k = Object.keys(m).filter((x) => FRASE_FAV[x] && m[x] >= 2).sort((a, b) => m[b] - m[a])[0];
+    return k ? { k, frase: FRASE_FAV[k] } : null;
+  }
   let maisAberto = false;
   const slug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
   /** Atalhos na ordem dos mais pedidos: { k, t (texto enviado), rotulo (com ícone), msg }. */
@@ -1435,7 +1537,9 @@
       if (base.some((x) => x.t === t || x.rotulo.replace(/^\S+\s/, "") === a.titulo)) return;
       base.push({ k: "a:" + slug(a.titulo), t, rotulo: (a.icone || "💬") + " " + a.titulo, ordem: 100 + i });
     });
-    const nota = (a) => (Number(usoAtalhos[a.k]) || 0) + (a.ordem < ATALHOS_TOPO ? BONUS_PARTIDA : 0);
+    // 13/12/2026: os assuntos que o próprio cliente mais pede vêm primeiro; depois, os mais pedidos no geral.
+    const meus = (agendaChat && agendaChat.meus) || {};
+    const nota = (a) => (Number(meus[a.k]) || 0) * 1e6 + (Number(usoAtalhos[a.k]) || 0) + (a.ordem < ATALHOS_TOPO ? BONUS_PARTIDA : 0);
     return base.sort((a, b) => nota(b) - nota(a) || a.ordem - b.ordem);
   }
   const htmlSug = () => {
@@ -1464,7 +1568,7 @@
       ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
       : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}</div>`
         + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
-      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
+      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia" id="ch-ola">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
     painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
@@ -1534,10 +1638,33 @@
         }
       } };
       let digitandoAgora = false;
+      const acaoDe = (k) => { const [i, j] = k.split("|").map(Number); return C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; };
+      const ligarAgenda = () => {
+        lista.querySelectorAll("[data-agdia]").forEach((bt) => { bt.onclick = () => { const p = bt.getAttribute("data-agdia").split("|"); const a = acaoDe(p[0] + "|" + p[1]); if (!a) return; a.dia = Number(p[2]); guardarChat(C); redesenhar(); }; });
+        lista.querySelectorAll("[data-agpush]").forEach((cb) => { cb.onchange = () => { const a = acaoDe(cb.getAttribute("data-agpush")); if (a) { a.push = cb.checked; guardarChat(C); } }; });
+        lista.querySelectorAll("[data-agnao]").forEach((bt) => { bt.onclick = () => {
+          const a = acaoDe(bt.getAttribute("data-agnao")); if (!a) return;
+          a.recusado = true;
+          if (a.oferta && !est.previa) api("recorrencia-recusar", { tipo: a.tipoEnvio }).catch(() => {});
+          C.msgs.push({ papel: "assistant", texto: "Tudo bem! 😊 Se mudar de ideia, é só pedir aqui ou em Minha conta › Envios e lembretes.", acoes: [] });
+          guardarChat(C); redesenhar();
+        }; });
+        lista.querySelectorAll("[data-agok]").forEach((bt) => { bt.onclick = async () => {
+          const a = acaoDe(bt.getAttribute("data-agok")); if (!a) return;
+          if (est.previa) return alert("Na visão da equipe dá só para ver. O agendamento é feito pelo próprio cliente.");
+          bt.disabled = true; bt.textContent = "Agendando…";
+          try {
+            if (a.push) await ativarPush();
+            const o = await api("agendar", { tipo: a.tipoEnvio, titulo: a.titulo || "", dia: a.dia || 0, data: a.data || "", assunto: a.assunto || "", email: true, push: !!a.push });
+            a.feito = true; a.desc = o.agendamento && o.agendamento.descricao; est.agenda = o.agendamentos || est.agenda;
+            guardarChat(C); redesenhar();
+          } catch (e) { bt.disabled = false; bt.textContent = "✓ Quero receber"; alert(e.message); }
+        }; });
+      };
       const redesenhar = (digitando) => { digitandoAgora = !!digitando; if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
       // Botão Ouvir/Parar acompanha a fala sem rolar a conversa.
       aoMudarFala = () => { if (!lista.isConnected) return; lista.querySelectorAll("[data-chouvir]").forEach((b) => { const i = Number(b.getAttribute("data-chouvir")); b.classList.toggle("on", falandoIdx === i); b.textContent = falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"; }); };
-      const ligarAcoes = () => { ligarSenhaBoleto(lista);
+      const ligarAcoes = () => { ligarSenhaBoleto(lista); ligarAgenda();
         lista.querySelectorAll("[data-chouvir]").forEach((b) => { b.onclick = () => { const i = Number(b.getAttribute("data-chouvir")); if (falandoIdx === i) return pararFala(); destravarAudio(); const m = C.msgs[i]; if (m) falar(m.texto, i); }; });
         lista.querySelectorAll("[data-sugia]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sugia")); });
         lista.querySelectorAll("[data-chcompl]").forEach((ta) => {
@@ -1574,9 +1701,22 @@
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
           tocar(C); guardarChat(C);
-          const depois = (txt) => { if (C.msgs.some((m, k) => k > i && m.papel === "user")) return; C.msgs.push({ papel: "assistant", texto: txt, acoes: [] }); guardarChat(C); redesenhar(); };
-          if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números. Precisa de mais alguma coisa?"); }
-          if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato? Precisa de mais alguma coisa?"); }
+          const depois = (txt, simNao) => {
+            if (C.msgs.some((m, k) => k > i && m.papel === "user")) return;
+            if (C.msgs.some((m, k) => k > i && (m.acoes || []).some((x) => x.tipo === "fim_sim"))) return;
+            C.msgs.push({ papel: "assistant", texto: txt, acoes: simNao ? [{ tipo: "fim_sim" }, { tipo: "fim_nao", msg: simNao }] : [] });
+            const of = agendaChat && agendaChat.oferta;
+            if (simNao && of && of.tipo === a.tipo && a.titulo && !est.ofertaFeita) {
+              est.ofertaFeita = true;
+              C.msgs.push({ papel: "assistant", texto: "📬 Você pede o " + (a.tipo === "boleto" ? "boleto" : "extrato") + " com frequência. Quer receber automaticamente todo mês por e-mail? Escolha o dia:",
+                acoes: [{ tipo: "agendar", tipoEnvio: a.tipo, titulo: a.titulo, dia: 0, data: "", oferta: true }] });
+            }
+            guardarChat(C); redesenhar();
+          };
+          if (a.tipo === "fim_sim") { const fb = raiz.querySelector("#ch-fim-bt"); if (fb) fb.click(); return; }
+          if (a.tipo === "fim_nao") { C.msgs[i].acoes = []; guardarChat(C); return enviar(a.msg || "Não consegui"); }
+          if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números.", "Não consegui abrir o boleto"); }
+          if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato?", "Não consegui baixar o extrato"); }
           if (est.sim && (a.tipo === "financiamento_time" || a.tipo === "atendimento")) {
             if (a.feito) return;
             const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`); if (ta) a.complemento = ta.value.trim();
@@ -1777,6 +1917,10 @@
         api("chat-assuntos").then((o) => {
           assuntosChat = Array.isArray(o.assuntos) ? o.assuntos : [];
           usoAtalhos = o.uso && typeof o.uso === "object" ? o.uso : {};
+          agendaChat = { meus: o.meus || {}, oferta: o.oferta || null }; est.pushAtivo = !!o.pushAtivo;
+          if (Array.isArray(o.agendamentos)) est.agenda = o.agendamentos;
+          const ola = raiz.querySelector("#ch-ola"), fav = favorito();
+          if (ola && !C.msgs.length && fav) ola.insertAdjacentHTML("beforeend", `<p class="ch-fav-tx">Quer ${esc(fav.frase)} de novo? É só tocar abaixo. 👇</p>`);
           const sug = raiz.querySelector("#ch-sug");
           if (sug && !C.msgs.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
         }).catch(() => { assuntosChat = null; });

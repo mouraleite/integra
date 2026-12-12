@@ -75,6 +75,8 @@ const rotas = {
   // Área do cliente (comprador): fica FORA do ROTAS_COM_LOGIN de propósito. Login por CPF + código enviado ao
   // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
   "cliente": require("./_lib/cliente"),
+  // Envios automáticos e lembretes que o cliente agenda: rotina diária (cron, CRON_SECRET).
+  "cliente-agenda-rotina": require("./_lib/cliente-agenda"),
   // Base de conhecimento do assistente (roteiro): login do Integra.
   "ia-base": require("./_lib/ia-base"),
   // Monitor do Conecta (Claude lê as conversas do dia): rotina (cron, CRON_SECRET) e "Rodar agora" (só administrador,
