@@ -14349,12 +14349,12 @@ tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
 .sim-bts { display: flex; gap: 8px; }
 .sim-aviso { background: #fefce8; color: #854d0e; font-size: .82rem; padding: 8px 18px; border-bottom: 1px solid #fde68a; }
 .sim-corpo { flex: 1; display: flex; gap: 18px; padding: 16px 18px; min-height: 0; }
-.sim-cel { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 0; }
+.sim-cel { flex: none; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 0; }
 .sim-zoom { display: flex; gap: 6px; align-items: center; font-size: .82rem; color: #475569; }
 .sim-zoom button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; min-width: 32px; height: 30px; font-weight: 700; cursor: pointer; }
 .sim-zoom button:hover { background: #f1f5f9; }
 .sim-zoom span { min-width: 46px; text-align: center; font-weight: 600; }
-.sim-cel-moldura { width: 390px; height: 700px; flex: none; border: 12px solid #0f172a; border-radius: 36px; overflow: hidden; position: relative; background: #f4f7f5; box-shadow: 0 10px 30px rgba(15,23,42,.25); }
+.sim-cel-moldura { width: 390px; height: 844px; flex: none; box-sizing: content-box; border: 12px solid #0f172a; border-radius: 36px; overflow: hidden; position: relative; background: #f4f7f5; box-shadow: 0 10px 30px rgba(15,23,42,.25); }
 .sim-cel-notch { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 120px; height: 18px; background: #0f172a; border-radius: 0 0 12px 12px; z-index: 2; }
 .sim-cel-moldura iframe { width: 100%; height: 100%; border: 0; display: block; }
 .sim-bast { flex: 1; display: flex; flex-direction: column; min-width: 0; border: 1px solid #e5e7eb; border-radius: 12px; background: #f8fafc; }
@@ -15239,3 +15239,7 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
   .kpi-icon-wrapper { width: 40px; height: 40px; border-radius: 10px; }
   .crm-card { padding: 1rem 1.1rem; }
 }
+
+/* 12/12/2026: janela só com o celular (app como funcionário) */
+.sim-janela-cel { width: auto; min-width: 360px; }
+.sim-janela-cel .sim-corpo { justify-content: center; }

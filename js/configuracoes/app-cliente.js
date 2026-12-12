@@ -227,7 +227,7 @@
           <select id="acfg-func" style="min-width:320px;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font:inherit"><option value="">Carregando funcionários…</option></select>
           <button type="button" class="btn btn-primary" id="acfg-func-abrir" disabled>Abrir o app como ele</button>
         </div>
-        <small id="acfg-func-st">Abre numa janela do tamanho de um celular. Se pedir, entre com a sua conta da Microsoft.</small></div>`;
+        <small id="acfg-func-st">Abre aqui, num celular simulado. Se o login da Microsoft não aparecer, toque em Abrir em janela.</small></div>`;
   }
 
   async function ligarFuncionarios(el) {
@@ -243,6 +243,8 @@
     sel.onchange = () => { bt.disabled = !sel.value; };
     bt.onclick = () => {
       if (!sel.value) return;
+      const nome = (sel.options[sel.selectedIndex] || {}).text || sel.value;
+      if (typeof window.abrirAppFuncionario === "function") return window.abrirAppFuncionario(sel.value, nome);
       const w = window.open("/vistoria-app/?como=" + encodeURIComponent(sel.value), "integra-como-func", "width=420,height=880");
       if (!w) st.textContent = "O navegador bloqueou a janela: libere os pop-ups do Integra e toque de novo.";
     };
