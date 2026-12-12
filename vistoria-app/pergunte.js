@@ -298,8 +298,8 @@
       doc.setFont("helvetica", "normal");
       y += Math.ceil(kpis.length / por) * (kh + gap) + 2;
     }
-    const resumo = doc.splitTextToSize(String(m.texto || "").replace(/\*\*/g, "").replace(/\n+/g, " "), CW).slice(0, z < 0.8 ? 2 : 3);
-    doc.setFontSize(8.3); doc.setTextColor(51, 65, 85); resumo.forEach((l) => { doc.text(l, M, y + 6); y += 10.5; }); y += 5;
+    // 13/12/2026: o texto da conversa não entra no relatório; só indicadores, gráficos e tabelas.
+    y += 4;
     const altG = (g) => g.tipo === "barras_horizontais" ? Math.max(70, Math.min(210, 24 + g.rotulos.length * 15) * z) : Math.max(90, 140 * z);
     const titulo = (t, x, w) => { if (!t) return; doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(...VERDE); doc.text(doc.splitTextToSize(t, w)[0] || "", x, y + 8); doc.setFont("helvetica", "normal"); };
     const tabela = (s, startY, left, right) => {
