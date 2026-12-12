@@ -2,7 +2,7 @@
   "functions": {
     "api/gateway.js": {
       "maxDuration": 60,
-      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js}"
+      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js,js/engenharia/vistoria-regra.js,js/engenharia/engenharia-custo-obra-dados.js,js/nucleo/br-calendar.js,lib/br-calendar.js}"
     },
     "api/diagnostico-semanal.js": {
       "maxDuration": 300,
@@ -70,6 +70,10 @@
       "schedule": "0 10 * * *"
     },
     {
+      "path": "/api/morning-warmup?etapa=cfin",
+      "schedule": "40 11 * * *"
+    },
+    {
       "path": "/api/estoque-batimento",
       "schedule": "30 10 * * *"
     },
@@ -90,6 +94,10 @@
       "schedule": "*/30 * * * *"
     },
     {
+      "path": "/api/cliente-agenda-rotina",
+      "schedule": "12 10 * * *"
+    },
+    {
       "path": "/api/caixa-recebimentos-rotina",
       "schedule": "10,40 * * * *"
     },
@@ -104,6 +112,14 @@
     {
       "path": "/api/remessa-avulsa-auto",
       "schedule": "55 11-20 * * *"
+    },
+    {
+      "path": "/api/vistoria-ciclo",
+      "schedule": "40 12,16 * * 1-5"
+    },
+    {
+      "path": "/api/parceiro?acao=rel-rotina",
+      "schedule": "30 10 * * *"
     },
     {
       "path": "/api/diagnostico-semanal",

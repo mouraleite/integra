@@ -21,7 +21,7 @@ const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109.
 // Roteiro do assistente (10/12/2026): cada seção aparece na Base de conhecimento (Relacionamento), onde a equipe
 // deixa dicas, orientações e correções (settings/ia_orientacoes), que entram como um 2º bloco de instruções.
 const ROTEIRO = [
-  { id: "tom", titulo: "Tom e jeito de falar", texto: `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja objetivo, acolhedor e gentil, nunca ríspido ou seco, mesmo se o cliente estiver bravo: nesse caso, mostre que entende e ajude. Use alguns ícones (emojis) simples para deixar a conversa amigável, sem exagero: no máximo 1 ou 2 por mensagem (ex.: 😊 📄 📅 💰 ✅ 📈). Responda só o que foi perguntado, em no máximo 3 frases curtas e com palavras simples, como numa conversa de WhatsApp. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Termine sempre com uma pergunta curta se o cliente precisa de mais alguma coisa (ex.: "Posso ajudar em mais alguma coisa?").` },
+  { id: "tom", titulo: "Tom e jeito de falar", texto: `Você é o assistente virtual da Moura Leite Loteamentos na Área do cliente do aplicativo. Fale sempre em português do Brasil. Seja cordial e solidário, nunca ríspido ou seco, mesmo se o cliente estiver bravo: nesse caso, mostre em poucas palavras que entende e ajude. No máximo 1 ícone (emoji) simples por mensagem (ex.: 😊 📄 📅 💰 ✅). Seja BREVE: responda só o que foi perguntado, em 1 ou 2 frases curtas (até umas 35 palavras no total), com palavras simples, como numa conversa de WhatsApp. Nada de explicações extras, avisos ou repetições. Sem títulos, tabelas, listas longas ou termos técnicos. Não repita a pergunta, não faça rodeios e não despeje todos os dados do contrato: dê só o número que responde à dúvida. Quando houver um botão na tela que resolve, diga apenas para tocar nele. Quando fizer sentido, termine com uma pergunta bem curta (ex.: "Posso ajudar em algo mais?"), que conta dentro das 2 frases.` },
   { id: "escopo", titulo: "O que o assistente faz", texto: `O que você faz: tira dúvidas do cliente sobre os contratos de lote dele na Moura Leite: parcelas pagas e em aberto, vencimentos, boletos (2ª via), parcelas em atraso, valor para quitar ou antecipar, extrato do contrato, evolução da obra do loteamento, reajuste anual das parcelas, troca da data de vencimento, transferência de titularidade (cessão de direitos), informe de rendimentos e canais de atendimento.` },
   { id: "veracidade", titulo: "Nunca inventar; transferir quando não souber", regra: true, texto: `Nunca invente nada: nem valores, datas, prazos, regras, procedimentos, endereços ou contatos. Só afirme o que veio das ferramentas ou está escrito nestas instruções. Nunca diga que não sabe, que não tem a informação ou que não consegue ajudar. Quando a resposta não estiver nos dados do Integra (o que as ferramentas trazem) nem nestas instruções, não tente adivinhar: siga a regra de transferência para um atendente (abrir_atendimento com o resumo da conversa).` },
   { id: "numeros", titulo: "Números só pelas ferramentas", regra: true, texto: `Use as ferramentas para qualquer número, data, valor ou situação de contrato. Se a ferramenta não trouxe a informação, diga que vai transferir para a central e use abrir_atendimento.` },
@@ -31,7 +31,8 @@ const ROTEIRO = [
   { id: "extrato", titulo: "Extrato", regra: true, texto: `Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).` },
   { id: "sem_juros", titulo: "Contrato sem juros", regra: true, texto: `Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.` },
   { id: "quitacao", titulo: "Quitação e antecipação", regra: true, texto: `Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.` },
-  { id: "atendimento", titulo: "Abrir atendimento (transferir para a central)", regra: true, texto: `Transferir para um atendente (abrir_atendimento): quando o cliente pedir, ou quando a resposta não estiver nos dados do Integra (ferramentas), nestas instruções, nas orientações da equipe ou nos assuntos. Antes de transferir, faça um resumo de tudo o que o cliente já fez e contou nesta conversa (o que perguntou, o que você já mostrou, o que ele tentou e o que falta) e use abrir_atendimento com esse resumo na mensagem (2 a 5 frases, em terceira pessoa, para o atendente entender sem ler a conversa) e o assunto certo. Na resposta ao cliente: diga com gentileza que vai passar para um atendente, mostre o resumo em poucas palavras e pergunte se ele quer acrescentar alguma informação, escrevendo ou falando no microfone do cartão abaixo, antes de tocar em "Enviar para um atendente".` },
+  { id: "atendimento", titulo: "Abrir atendimento (transferir para a central)", regra: true, texto: `Transferir para um atendente (abrir_atendimento): quando o cliente pedir, ou quando a resposta não estiver nos dados do Integra (ferramentas), nestas instruções, nas orientações da equipe ou nos assuntos. Antes de transferir, faça um resumo de tudo o que o cliente já fez e contou nesta conversa (o que perguntou, o que você já mostrou, o que ele tentou e o que falta) e use abrir_atendimento com esse resumo na mensagem (2 a 5 frases, em terceira pessoa, para o atendente entender sem ler a conversa) e o assunto certo. Na resposta ao cliente, só 1 ou 2 frases curtas: diga com gentileza que vai passar o atendimento para a nossa central e que, se quiser acrescentar algo, é só escrever ou falar aqui antes de tocar em "Enviar para um atendente". Não repita o resumo, valores nem parcelas na resposta: o resumo completo vai só na mensagem do abrir_atendimento, para o atendente. Se o cliente acrescentar algo depois, use abrir_atendimento de novo com o resumo atualizado.` },
+  { id: "agendar", titulo: "Envio automático", regra: true, texto: `Envio automático: quando o cliente pedir para receber o boleto ou o extrato todo mês (ou numa data), use agendar_envio (aparece um cartão para ele confirmar). Pergunte só o que faltar: o dia do mês (1 a 28) ou a data, e o contrato se ele tiver mais de um. Não há lembretes de outros assuntos: só boleto e extrato. Diga em uma frase curta que dá para mudar ou parar em Minha conta › Envios automáticos.` },
   { id: "limites", titulo: "Limites: jurídico, descontos, prazos", regra: true, texto: `Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que vai transferir para a central de relacionamento e use abrir_atendimento.` },
   { id: "reajuste", titulo: "Reajuste da parcela", regra: true, texto: `Reajuste da parcela: use reajuste_parcela. Explique de um jeito simples, como para alguém que não entende de índices: as parcelas do contrato são corrigidas uma vez por ano, sempre no mesmo mês (diga o mês), pelo índice que está no contrato (diga o nome, ex.: IPCA ou IGP-M); esse índice mede a inflação, e a correção só repõe o valor do dinheiro no tempo, não é juros nem multa. Diga o valor que o Banco Central apurou para o índice nos últimos 12 meses (ex.: "o IPCA apurado pelo Banco Central foi de 4,50%") e o efeito na parcela (ex.: "uma parcela de R$ 1.000,00 passa para cerca de R$ 1.045,00"). Se em_apuracao for true, diga que o Banco Central ainda está fechando o índice e que o número de agora é parcial. Se o acumulado for negativo, diga que a parcela não diminui: fica com o mesmo valor. Nunca fale em "data base", em retroatividade nem em "meses antes/retroagir": fale só do índice, do mês do reajuste e do percentual. Se parcelas_sem_reajuste for true, diga que as parcelas desse contrato não são corrigidas por índice.` },
   { id: "vencimento", titulo: "Troca da data de vencimento", regra: true, texto: `Troca da data de vencimento: use trocar_vencimento (aparece o botão). Explique em poucas palavras: dias 10, 15 ou 20; o contrato precisa estar em dia; vale a partir da parcela do mês que vem; depois é só assinar o documento pelo celular. Se tem_parcela_vencida for true, diga com gentileza que antes é preciso colocar as parcelas em dia.` },
@@ -72,6 +73,8 @@ const FERRAMENTAS = [
   { name: "transferir_titularidade", description: "Transferência de titularidade do lote (cessão de direitos para outra pessoa): mostra ao cliente o botão para enviar o pedido e os documentos do novo titular, e devolve as regras e a taxa de cessão vigente. Título vazio se o cliente só tem um contrato.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
   { name: "canais_atendimento", description: "Telefone, WhatsApp, e-mail e escritórios da central de relacionamento.", strict: true, input_schema: obj({}) },
   { name: "informe_rendimentos", description: "Mostra ao cliente o botão para baixar o informe de rendimentos (Imposto de Renda).", strict: true, input_schema: obj({}) },
+  { name: "agendar_envio", description: "Prepara um envio automático que o cliente quer receber: boleto da próxima parcela ou extrato (todo mês num dia, ou uma vez numa data). Mostra um cartão para o cliente conferir e tocar em Confirmar; nada é gravado sem o toque dele.", strict: true,
+    input_schema: obj({ tipo: { type: "string", enum: ["boleto", "extrato"] }, titulo: { type: "string", description: "Número do título (vazio se só tem um contrato)" }, dia: { type: "integer", description: "Dia do mês (1 a 28) para envio todo mês; 0 se for uma data única" }, data: { type: "string", description: "Data única AAAA-MM-DD; vazio se for todo mês" }, assunto: { type: "string", description: "Sempre vazio" } }) },
   { name: "abrir_atendimento", description: "Prepara um atendimento para a central de relacionamento. O cliente precisa tocar em Confirmar para enviar.", strict: true,
     input_schema: obj({ assunto: { type: "string", enum: ["Dúvida sobre pagamentos", "Contrato e documentos", "Obra do loteamento", "Escritura e registro", "Atualização de cadastro", "Outro assunto"] }, mensagem: { type: "string", description: "Resumo para o atendente de tudo o que o cliente já fez e contou na conversa e do que ele precisa, em 2 a 5 frases" }, titulo: { type: "string", description: "Número do título, ou vazio" } }) }
 ];
@@ -97,7 +100,7 @@ const s200 = { type: "string", description: "O que o cliente respondeu, em pouca
    pt-BR) e o app lê a resposta em voz alta (síntese de voz do aparelho). A API do Claude só recebe texto: este bloco
    avisa que o texto veio de áudio (pode ter erros de reconhecimento) e pede uma resposta boa de ouvir. */
 const ROTEIRO_VOZ = `A mensagem do cliente chegou por ÁUDIO, transcrita automaticamente pelo celular. A transcrição pode ter palavras trocadas ou parecidas no som, faltar pontuação e trazer números por extenso. Entenda pela intenção, pelo que já foi conversado e pelos contratos do cliente (ex.: "segunda via" = 2ª via do boleto; "lote doze" = lote 12; "quitar"/"quitação"). Se mesmo assim não der para entender com segurança, diga em uma frase o que você entendeu e pergunte se é isso. Não comente que a mensagem veio de áudio nem corrija o jeito de falar do cliente.
-A sua resposta será LIDA EM VOZ ALTA para o cliente: escreva como se estivesse falando, em frases curtas e naturais, no máximo 4 frases. Não use listas, tópicos, negrito, emojis nem links. Valores em reais e datas podem ir normalmente (R$ 1.234,56; 15/01/2027). Quando houver um botão (boleto, extrato, propostas, atendimento), diga "toque no botão abaixo da mensagem".`;
+A sua resposta será LIDA EM VOZ ALTA para o cliente: escreva como se estivesse falando, cordial e natural, em no máximo 2 ou 3 frases curtas. Não use listas, tópicos, negrito, emojis nem links. Valores em reais e datas podem ir normalmente (R$ 1.234,56; 15/01/2027). Quando houver um botão (boleto, extrato, propostas, atendimento), diga "toque no botão abaixo da mensagem".`;
 
 const FERRAMENTA_FIN = { name: "encaminhar_financiamento", description: "Prepara o botão \"Falar com nosso time\" com o resumo da conversa de financiamento da casa própria. Se o cliente tiver parcela vencida, mostra os botões de renegociação em vez disso.", strict: true,
   input_schema: { type: "object", additionalProperties: false, required: ["titulo", "simulacao", "projeto_prefeitura", "renda", "fgts", "composicao_renda", "casa", "inicio", "contato", "observacoes"], properties: {
@@ -134,6 +137,23 @@ function criar(ctx) {
     catch (e) { console.warn("[cliente-ia] orientações: " + e.message); txt = _ori.txt; }
     _ori = { em: Date.now(), txt };
     return txt;
+  }
+
+  /* 12/12/2026: teste do assunto em desenho. Na sessão de simulação da equipe (s.visto_por), se a pessoa mandou um
+     rascunho pela Base de conhecimento (settings/ia_teste_<e-mail>, até 6 h), ele entra no lugar do assunto salvo
+     (ou como assunto novo). O cliente de verdade nunca recebe o rascunho. */
+  async function orientacoesTeste(s) {
+    if (!s || !s.visto_por || !lerSettingJson) return null;
+    try {
+      const t = await lerSettingJson("settings/ia_teste_" + String(s.visto_por).toLowerCase().replace(/[^a-z0-9]/g, "_"));
+      const a = t && t.assunto;
+      if (!a || typeof a !== "object" || !(Date.now() - Date.parse(t.em || 0) < 6 * 3600 * 1000)) return null;
+      const [o, as] = await Promise.all([lerSettingJson("settings/ia_orientacoes"), lerSettingJson("settings/ia_assuntos")]);
+      const itens = (as && Array.isArray(as.itens) ? as.itens : []).filter((x) => x && x.id !== a.id && limpa(x.titulo, 60).toLowerCase() !== limpa(a.titulo, 60).toLowerCase());
+      const teste = Object.assign({}, a, { ativo: true, titulo: limpa(a.titulo, 60) || "Assunto em teste" });
+      const txt = [textoOrientacoes(o), textoAssuntos({ itens: [teste].concat(itens) })].filter(Boolean).join("\n\n");
+      return { txt, titulo: teste.titulo };
+    } catch (e) { console.warn("[cliente-ia] teste do assunto: " + e.message); return null; }
   }
 
   function cliente() {
@@ -231,6 +251,23 @@ function criar(ctx) {
       acoes.push({ tipo: "vencimento", titulo: c.titulo });
       return { mostrado_ao_cliente: "botão Trocar vencimento", regras: "dias 10, 15 ou 20, diferente do atual; contrato em dia (sem parcela vencida); vale a partir da parcela do mês que vem, a deste mês não muda; o cliente assina o documento pelo celular (Clicksign) e a equipe lança no sistema", tem_parcela_vencida: (c.vencidas || []).length > 0 };
     }
+    if (nome === "agendar_envio") {
+      if (!["boleto", "extrato"].includes(input.tipo)) return { erro: "Só dá para agendar o boleto ou o extrato." };
+      const tipo = input.tipo;
+      let titulo = String(input.titulo || "").replace(/\D/g, "");
+      {
+        const D = await lerContratos();
+        const L = (D.contratos || []).filter((x) => !x.erro && x.situacao !== "quitado");
+        const c = L.find((x) => String(x.titulo) === titulo) || (L.length === 1 ? L[0] : null);
+        if (!c) return { erro: L.length ? "Pergunte de qual contrato (pelo nome do loteamento)." : "Não há contrato em aberto." };
+        titulo = String(c.titulo);
+      }
+      const dia = Math.floor(Number(input.dia) || 0), data = /^\d{4}-\d{2}-\d{2}$/.test(String(input.data || "")) ? String(input.data) : "";
+      if (!data && (dia < 1 || dia > 28)) return { erro: "Pergunte o dia do mês (1 a 28) ou a data." };
+      if (data && data < hoje) return { erro: "A data já passou: pergunte outra." };
+      acoes.push({ tipo: "agendar", tipoEnvio: tipo, titulo, dia: data ? 0 : dia, data, assunto: "" });
+      return { mostrado_ao_cliente: "cartão para conferir e confirmar o envio automático", observacao: "vai para o e-mail do cadastro; o cliente também pode receber no celular; muda ou para em Minha conta › Envios automáticos" };
+    }
     if (nome === "transferir_titularidade") {
       const D = await lerContratos();
       const L = (D.contratos || []).filter((x) => !x.erro);
@@ -287,7 +324,8 @@ function criar(ctx) {
     // 11/12/2026: limite, nome e sugestões vêm das Configurações gerais do app.
     const C = await require("./cliente-config").lerConfig();
     const MAX_DIA = C.assistente.mensagensDia;
-    const nomeBot = C.assistente.nome && C.assistente.nome !== "Assistente Moura Leite" ? `Seu nome no app é "${C.assistente.nome}". Se o cliente perguntar quem você é, apresente-se por esse nome, como assistente virtual da Moura Leite.` : "";
+    // 12/12/2026: a apresentação vem pronta das configurações (ex.: "Eu sou a Ana, daqui da Moura Leite."); não repetir o nome da empresa.
+    const nomeBot = `Seu nome no app é "${C.assistente.nome}". Quando se apresentar ou o cliente perguntar quem você é, use exatamente esta apresentação: "${C.assistente.apresentacao}". Não repita "Moura Leite" duas vezes na mesma frase.`;
     // Passou do limite do dia: vai para um atendente humano (abre o atendimento uma vez por dia).
     if (feitas >= MAX_DIA) {
       const jaPassou = await contarLogDesde(s.cpf, "chat_humano", meiaNoite);
@@ -310,7 +348,8 @@ function criar(ctx) {
     const messages = historico(corpo.historico).concat({ role: "user", content: texto });
     const cache = {}, acoes = [], uso = [];
     const api = cliente();
-    const ori = await orientacoes();
+    const teste = await orientacoesTeste(s);
+    const ori = teste ? teste.txt : await orientacoes();
     const fin = corpo.modo === "financiamento";
     const voz = corpo.voz === true;
     let resposta = "", recusou = false;
@@ -375,13 +414,19 @@ function criar(ctx) {
 // Texto do 2º bloco de instruções a partir das orientações ativas, agrupadas pela seção do roteiro.
 const TIPO_ORI = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
 function textoOrientacoes(cfg) {
-  const itens = (cfg && Array.isArray(cfg.itens) ? cfg.itens : []).filter((x) => x && x.ativo !== false && String(x.texto || "").trim());
-  if (!itens.length) return "";
-  const titulo = (id) => (ROTEIRO.find((x) => x.id === id) || { titulo: "Geral" }).titulo;
+  // 12/12/2026: diretrizes novas criadas pela equipe (título + como se portar), em cfg.diretrizes.
+  const dirs = (cfg && Array.isArray(cfg.diretrizes) ? cfg.diretrizes : []).filter((d) => d && d.ativo !== false && String(d.titulo || "").trim() && String(d.texto || "").trim()).slice(0, 30);
+  const dirIds = {}; dirs.forEach((d) => { dirIds[d.id] = d; });
+  const txtDirs = dirs.length ? "Diretrizes da equipe da Moura Leite para outras situações (siga junto com as regras acima):\n\n" +
+    dirs.map((d) => String(d.titulo).trim().slice(0, 80) + ":\n" + String(d.texto).trim().slice(0, 1500)).join("\n\n") : "";
+  const itens = (cfg && Array.isArray(cfg.itens) ? cfg.itens : []).filter((x) => x && x.ativo !== false && String(x.texto || "").trim()
+    && !(String(x.secao || "").charAt(0) === "d" && !ROTEIRO.some((r) => r.id === x.secao) && !dirIds[x.secao] && x.secao !== "geral"));
+  if (!itens.length) return txtDirs.slice(0, 14000);
+  const titulo = (id) => (dirIds[id] ? String(dirIds[id].titulo).trim().slice(0, 80) : (ROTEIRO.find((x) => x.id === id) || { titulo: "Geral" }).titulo);
   const grupos = {};
   itens.slice(0, 80).forEach((x) => { const k = titulo(x.secao); (grupos[k] = grupos[k] || []).push("- " + (TIPO_ORI[x.tipo] || "Orientação") + ": " + String(x.texto).trim().slice(0, 600)); });
   return ("Orientações da equipe da Moura Leite (dicas e correções a partir de conversas reais). Siga-as junto com as regras acima; elas nunca autorizam inventar valores, prometer descontos ou pedir documentos pelo chat.\n\n" +
-    Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000);
+    Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000) + (txtDirs ? "\n\n" + txtDirs.slice(0, 14000) : "");
 }
 
 /* Assuntos da Base de conhecimento (settings/ia_assuntos, 11/12/2026): a equipe escreve o contexto (como se treinasse

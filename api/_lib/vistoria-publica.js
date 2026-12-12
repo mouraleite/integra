@@ -257,6 +257,14 @@ async function tratarPost(req, res) {
   });
   if (rpc.error) throw rpc.error;
   if (rpc.data !== true) return responder(res, 409, { error: "Esta vistoria já foi enviada." });
+  // Regra do app de vistoria ligada: sem o OK do back-office (fotos ao Sienge, registro e aviso a quem pediu).
+  // Qualquer falha aqui não desfaz o envio: a vistoria fica aguardando_validacao e a rotina diária tenta de novo.
+  try {
+    const VS = require("../../lib/vistoria-servidor");
+    if ((await VS.lerRegra()).ligada) await VS.concluirVistoria(id);
+  } catch (e) {
+    console.error("[vistoria-publica] conclusão automática: " + ((e && e.message) || e));
+  }
   return responder(res, 200, { ok: true });
 }
 

@@ -1462,6 +1462,7 @@ const ProcessoContraApp = {
       itens.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
       this.itens = itens;
       this.sincronizarFila();
+      this.carregarTitulos();
     } catch (e) {
       if (box) box.innerHTML = `<p class="cj-nota">Não consegui ler os processos: ${this.esc((e && e.message) || e)}</p>`;
       return;
@@ -1469,6 +1470,27 @@ const ProcessoContraApp = {
     // Fora do formulário, redesenha tudo (contador da aba e ficha aberta); no formulário, só a lista.
     if (!this.popup) this.render();
     else this.pintarLista();
+  },
+
+  // 12/12/2026: títulos a receber (CT) do cliente autor ou réu, pelo estoque comercial, para a lista de processos.
+  titulosCli: {},
+  async carregarTitulos() {
+    const ids = [...new Set((this.itens || []).map((x) => String(x.customerId || "").replace(/\D/g, "")).filter((x) => x && !(x in this.titulosCli)))];
+    if (!ids.length || !window.sb) return;
+    try {
+      const r = await window.sb.from("estoque_comercial").select("receivable_bill_id, customer_id, name").in("customer_id", ids).limit(1000);
+      if (r.error) throw r.error;
+      ids.forEach((id) => { this.titulosCli[id] = []; });
+      (r.data || []).forEach((x) => { const k = String(x.customer_id); if (this.titulosCli[k] && x.receivable_bill_id) this.titulosCli[k].push({ t: String(x.receivable_bill_id), u: x.name || "" }); });
+      this.pintarLista();
+    } catch (e) { console.warn("[Processos] títulos", e); }
+  },
+  tituloTxt(item) {
+    const prop = String(item.titulo || item.tituloImportado || "").replace(/\D/g, "");
+    const L = (this.titulosCli[String(item.customerId || "").replace(/\D/g, "")] || []).slice();
+    if (prop && !L.some((x) => x.t === prop)) L.unshift({ t: prop, u: "" });
+    if (prop) L.sort((a, b) => (b.t === prop) - (a.t === prop));
+    return L.slice(0, 3).map((x) => x.t + (x.u ? " (" + x.u + ")" : "")).join(" · ") + (L.length > 3 ? " +" + (L.length - 3) : "");
   },
 
   pintarLista() {
@@ -1510,23 +1532,24 @@ const ProcessoContraApp = {
       const lados = this.nomesPartes(item);
       const etapaTxt = fim ? `<span class="pc-chip is-fim">Encerrado</span>`
         : (info.etapa ? `${this.esc((info.pos ? info.pos + ". " : "") + (info.etapa.nome || ""))}${info.vencida ? ` <span class="pc-chip is-venc">VENCIDA</span>` : ""}` : `<span style="color:#94a3b8;">Fluxo sem etapas</span>`);
+      const tit = this.tituloTxt(item);
       return `<tr class="pc-linha${info.vencida && !fim ? " is-venc" : ""}" data-pc-abrir="${this.esc(item.id)}" title="Abrir o processo">
-        <td class="cc-nome"><strong>${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? ` <span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}</td>
-        <td class="cc-nome">${this.esc(lados.reu)}</td>
-        <td>${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
-        <td class="cc-nome">${this.esc(this.nomeMotivoItem(item))}</td>
-        <td class="cc-nome">${etapaTxt}</td>
-        <td>${info.limite && !fim ? this.esc(this.dataBr(info.limite)) : "—"}</td>
-        <td>${this.esc(this.money(item.valorCausa))}</td>
-        <td>${this.esc(this.dataBr(item.atualizadoEm || item.createdAt))}</td>
+        <td><strong>${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? ` <span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}</td>
+        <td>${this.esc(lados.reu)}</td>
+        <td>${tit ? `<span class="pc-tit">${this.esc(tit)}</span>` : `<span style="color:#94a3b8">—</span>`}</td>
+        <td class="pc-num">${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
+        <td>${this.esc(this.nomeMotivoItem(item))}</td>
+        <td>${etapaTxt}</td>
+        <td>${info.limite && !fim ? this.esc(this.dataBr(info.limite)) : "—"}<div class="pc-sub">atual. ${this.esc(this.dataBr(item.atualizadoEm || item.createdAt))}</div></td>
+        <td class="is-right">${this.esc(this.money(item.valorCausa))}</td>
         <td class="is-center">${acao}</td>
       </tr>`;
     }).join("");
     box.innerHTML = `<div class="crm-card" style="padding:0;overflow:hidden;">
       <div class="pc-esteira-head"><h3>Processos em andamento</h3><span>${nAnd} em andamento${nVenc ? ` · <b style="color:#b91c1c;">${nVenc} vencido(s)</b>` : ""}</span></div>
-      <div class="cc-scroll" style="border:0;border-radius:0;"><table class="cc-table cj-cc">
-      <colgroup><col style="width:20%"><col style="width:16%"><col style="width:170px"><col style="width:14%"><col><col style="width:86px"><col style="width:110px"><col style="width:90px"><col style="width:60px"></colgroup>
-      <thead><tr><th>Autor</th><th>Réu</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th>Atualizado</th><th class="is-center">Ações</th></tr></thead>
+      <div style="border:0;border-radius:0;"><table class="cc-table pc-est">
+      <colgroup><col style="width:19%"><col style="width:16%"><col style="width:9%"><col style="width:12%"><col style="width:13%"><col><col style="width:88px"><col style="width:100px">${edita ? `<col style="width:44px">` : `<col style="width:0">`}</colgroup>
+      <thead><tr><th>Autor</th><th>Réu</th><th>Título</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th class="is-center">${edita ? "" : ""}</th></tr></thead>
       <tbody>${linhas}</tbody>
     </table></div></div>`;
     box.querySelectorAll("[data-pc-del]").forEach((btn) => {
@@ -2501,6 +2524,8 @@ const ProcessoContraApp = {
         autorNome: empresaAutora ? (empresa + (this.nomeEmpresa(empresa) ? " - " + this.nomeEmpresa(empresa) : "")) : (this.parte.rotulo || this.parte.nome || ""),
         reuNome: empresaAutora ? (this.parte.rotulo || this.parte.nome || "") : (empresa + (this.nomeEmpresa(empresa) ? " - " + this.nomeEmpresa(empresa) : "")),
         valorCausa: valor,
+        // 12/12/2026: título a receber do cliente (quando o processo foi aberto pelo título).
+        titulo: porTitulo ? String(this.fTitulo || "").replace(/\D/g, "") : "",
         processo: processo,
         motivo: escolhido.nome,
         motivoId: escolhido.id,
@@ -2537,33 +2562,147 @@ const ProcessoContraApp = {
     wrap.className = "pc-imp-fundo";
     wrap.innerHTML = `<div class="pc-imp-box" role="dialog" aria-label="Importar processos">
       <div class="pc-imp-head"><h3>Importar processos</h3><button type="button" class="tvig-ico" data-pc-imp-fechar title="Fechar"><i data-lucide="x"></i></button></div>
-      <p class="cj-nota">Copie as linhas da planilha (Título, Autor, Motivo, Número do processo, Valor da causa) e cole abaixo. Cada processo entra na etapa 1 do fluxo do motivo, sem PDF, marcado como <b>importado</b>.</p>
-      <textarea id="pc-imp-txt" class="form-control" rows="7" placeholder="10277	ALINE …	Processos contra - outros	1007492-46.2024.8.26.0079	R$ 37.835,48"></textarea>
-      <div class="pc-imp-acoes"><button type="button" class="btn btn-outline" id="pc-imp-ver">Conferir</button><button type="button" class="btn btn-primary" id="pc-imp-gravar" disabled>Gravar</button></div>
+      <p class="cj-nota">Suba a planilha inteira (Excel ou CSV) ou cole as linhas abaixo. As colunas são reconhecidas pelo cabeçalho, em qualquer ordem: <b>Título</b>, <b>Autor</b>, <b>Motivo</b>, <b>Processo</b> e <b>Valor da causa</b> (as outras são ignoradas). Sem cabeçalho, vale essa ordem. Cada processo entra na etapa 1 do fluxo do motivo, sem PDF, marcado como <b>importado</b>.</p>
+      <div class="pc-imp-arq"><label class="btn btn-outline" for="pc-imp-arq"><i data-lucide="upload" style="width:15px;height:15px;"></i> Escolher planilha</label><input type="file" id="pc-imp-arq" accept=".xlsx,.xls,.csv" hidden><span id="pc-imp-arq-nome" class="cj-nota"></span><select id="pc-imp-aba" class="form-control" hidden></select></div>
+      <textarea id="pc-imp-txt" class="form-control" rows="9" placeholder="Ou cole aqui as linhas copiadas da planilha (com o cabeçalho, se tiver).&#10;Ex.: 10277	ALINE …	Processos contra - outros	1007492-46.2024.8.26.0079	R$ 37.835,48"></textarea>
+      <div class="pc-imp-acoes"><label class="pc-imp-so"><input type="checkbox" id="pc-imp-so"> Mostrar só erros e avisos</label><button type="button" class="btn btn-outline" id="pc-imp-ver">Conferir</button><button type="button" class="btn btn-primary" id="pc-imp-gravar" disabled>Gravar</button></div>
       <div id="pc-imp-prev"></div>
     </div>`;
     document.body.appendChild(wrap);
     const fechar = () => wrap.remove();
     wrap.querySelector("[data-pc-imp-fechar]").onclick = fechar;
     wrap.addEventListener("click", (e) => { if (e.target === wrap) fechar(); });
-    wrap.querySelector("#pc-imp-ver").onclick = () => this.importarConferir();
+    wrap.querySelector("#pc-imp-ver").onclick = () => { this._impMatriz = null; this.importarConferir(); };
+    wrap.querySelector("#pc-imp-txt").addEventListener("input", () => { this._impMatriz = null; });
+    wrap.querySelector("#pc-imp-arq").onchange = (e) => this.importarArquivo(e.target.files && e.target.files[0]);
+    wrap.querySelector("#pc-imp-so").onchange = () => this.importarDesenhar();
     wrap.querySelector("#pc-imp-gravar").onclick = () => this.importarGravar();
     if (window.lucide && lucide.createIcons) lucide.createIcons();
   },
 
-  importarLer(txt) {
-    const linhas = [];
-    String(txt || "").split(/\r?\n/).forEach((l) => {
-      const c = l.split("\t").map((x) => x.trim());
-      if (c.length < 4) return;
-      const titulo = String(c[0] || "").replace(/\D/g, "");
-      const proc = String(c[3] || "").replace(/\D/g, "");
-      if (!titulo || proc.length !== 20) return; // cabeçalho ou linha incompleta
-      const vtxt = String(c[4] || "").trim();
-      const v = this.lerValor(vtxt.replace(/R\$\s*/i, ""));
-      linhas.push({ titulo, autor: c[1] || "", motivoTxt: c[2] || "", processo: this.formatarProcesso(proc), valor: v != null && v > 0 ? v : null, valorTxt: vtxt });
+  // 11/12/2026: planilha inteira (arquivo) ou colada; colunas pelo cabeçalho, em qualquer ordem.
+  async importarArquivo(f) {
+    if (!f) return;
+    const nome = document.getElementById("pc-imp-arq-nome"), sel = document.getElementById("pc-imp-aba");
+    if (!window.XLSX) { alert("O leitor de planilhas não carregou. Atualize a página e tente de novo."); return; }
+    try {
+      nome.textContent = "Lendo " + f.name + "…";
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+      const aba = (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" });
+      this._impWb = { wb, aba };
+      sel.hidden = wb.SheetNames.length < 2;
+      sel.innerHTML = wb.SheetNames.map((n) => `<option>${this.esc(n)}</option>`).join("");
+      sel.onchange = () => { this._impMatriz = aba(sel.value); this.importarConferir(); };
+      this._impMatriz = aba(wb.SheetNames[0]);
+      nome.textContent = f.name + " · " + Math.max(0, this._impMatriz.length - 1) + " linha(s)";
+      document.getElementById("pc-imp-txt").value = "";
+      this.importarConferir();
+    } catch (e) { nome.textContent = ""; alert("Não consegui ler a planilha: " + ((e && e.message) || e)); }
+  },
+
+  importarMatrizTexto(txt) {
+    const L = String(txt || "").split(/\r?\n/).filter((l) => l.trim());
+    const sep = L.some((l) => l.indexOf("\t") >= 0) ? "\t" : (L.some((l) => l.indexOf(";") >= 0) ? ";" : "\t");
+    return L.map((l) => l.split(sep).map((x) => x.trim().replace(/^"(.*)"$/, "$1")));
+  },
+
+  importarColunas(cab) {
+    const f = (x) => this.fold(x).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    const regras = {
+      titulo: (h) => /titulo/.test(h),
+      processo: (h) => /processo/.test(h) && !/data|vara|status/.test(h),
+      valor: (h) => /^valor/.test(h),
+      motivo: (h) => /^(motivo|assunto|tipo)/.test(h),
+      autor: (h) => /^(autor|cliente|nome|parte)/.test(h)
+    };
+    const col = {};
+    cab.forEach((c, i) => {
+      const h = f(c);
+      if (!h) return;
+      for (const k of ["titulo", "processo", "valor", "motivo", "autor"]) if (col[k] == null && regras[k](h)) { col[k] = i; break; }
     });
+    return col.titulo != null && col.processo != null ? col : null;
+  },
+
+  importarValor(v) {
+    if (typeof v === "number") return Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
+    let t = String(v || "").replace(/R\$\s*/i, "").trim();
+    if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    return this.lerValor(t);
+  },
+
+  importarLer(entrada) {
+    const M = Array.isArray(entrada) ? entrada : this.importarMatrizTexto(entrada);
+    let col = null, ini = 0;
+    for (let r = 0; r < Math.min(10, M.length); r++) { const c = this.importarColunas(M[r] || []); if (c) { col = c; ini = r + 1; break; } }
+    if (!col) col = { titulo: 0, autor: 1, motivo: 2, processo: 3, valor: 4 };
+    const pega = (row, k) => col[k] == null ? "" : row[col[k]];
+    const linhas = [];
+    for (let r = ini; r < M.length; r++) {
+      const row = M[r] || [];
+      const titulo = String(pega(row, "titulo") == null ? "" : pega(row, "titulo")).replace(/\.0+$/, "").replace(/\D/g, "");
+      const proc = String(pega(row, "processo") || "").replace(/\D/g, "");
+      if (!titulo || proc.length !== 20) continue; // cabeçalho, vazia, total ou incompleta
+      const vbruto = pega(row, "valor");
+      const v = this.importarValor(vbruto);
+      const vtxt = typeof vbruto === "number" ? vbruto.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : String(vbruto || "").trim();
+      linhas.push({ linha: r + 1, titulo, autor: String(pega(row, "autor") || "").trim(), motivoTxt: String(pega(row, "motivo") || "").trim(), processo: this.formatarProcesso(proc), valor: v != null && v > 0 ? v : null, valorTxt: vtxt });
+    }
     return linhas;
+  },
+
+  async importarGet(caminho) {
+    for (let t = 0; ; t++) {
+      try { return await window.relSiengeGet(caminho); } catch (e) {
+        const lim = (e && e.status === 429) || /429|rate limit/i.test(String((e && e.message) || e));
+        if (!lim || t >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 1500 * (t + 1)));
+      }
+    }
+  },
+
+  /** O autor da planilha bate com o nome? Primeiro nome igual e, havendo, mais um nome em comum. */
+  importarNomeBate(autor, nome) {
+    const liga = { DE: 1, DA: 1, DO: 1, DAS: 1, DOS: 1, E: 1 };
+    const ps = (t) => this.fold(t).toUpperCase().replace(/[^A-Z ]/g, " ").split(/\s+/).filter((w) => w.length >= 2 && !liga[w]);
+    const a = ps(autor), n = ps(nome);
+    if (!a.length || !n.length || a[0] !== n[0]) return false;
+    return a.length < 2 || n.length < 2 || a.slice(1).some((w) => n.indexOf(w) > 0);
+  },
+
+  /** Cônjuge do cliente do título ou outro comprador do contrato com o nome do autor: { tipo, nome } ou null. */
+  async importarVinculo(l, bill, get, api) {
+    try {
+      if (api && typeof api.getCustomer === "function") {
+        const c = await api.getCustomer(l.customerId);
+        const sp = c && (typeof window.legalSpouseRecord === "function" ? window.legalSpouseRecord(c) : (c.spouse || null));
+        if (sp && sp.name && this.importarNomeBate(l.autor, sp.name)) return { tipo: "conjuge", nome: sp.name };
+      }
+    } catch (e) {}
+    try {
+      const r = await get("/sales-contracts?receivableBillId=" + encodeURIComponent(l.titulo));
+      const contratos = (r && (r.results || r.data)) || (Array.isArray(r) ? r : []);
+      for (const ct of contratos) {
+        const pessoas = typeof window.salesContractPeople === "function" ? window.salesContractPeople(ct)
+          : (ct.salesContractCustomers || []).map((p) => ({ id: p.id, name: p.name }));
+        for (const p of pessoas) {
+          if (String(p.id) === String(l.customerId) || !p.name) continue;
+          if (this.importarNomeBate(l.autor, p.name)) return { tipo: p.spouse ? "conjuge" : "comprador", nome: p.name };
+        }
+        // Cônjuge de um comprador secundário.
+        if (api && typeof api.getCustomer === "function") {
+          for (const p of pessoas) {
+            if (String(p.id) === String(l.customerId)) continue;
+            try {
+              const c = await api.getCustomer(p.id);
+              const sp = c && typeof window.legalSpouseRecord === "function" ? window.legalSpouseRecord(c) : null;
+              if (sp && sp.name && this.importarNomeBate(l.autor, sp.name)) return { tipo: "conjuge", nome: sp.name + ", cônjuge de " + (p.name || "outro comprador") };
+            } catch (e) {}
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
   },
 
   importarFluxo(txt) {
@@ -2574,13 +2713,13 @@ const ProcessoContraApp = {
 
   async importarConferir() {
     const box = document.getElementById("pc-imp-prev"), btn = document.getElementById("pc-imp-gravar"), ver = document.getElementById("pc-imp-ver");
-    const linhas = this.importarLer((document.getElementById("pc-imp-txt") || {}).value);
-    if (!linhas.length) { box.innerHTML = `<p class="cj-nota">Nenhuma linha reconhecida. Cole as colunas Título, Autor, Motivo, Número do processo e Valor da causa.</p>`; return; }
+    const linhas = this.importarLer(this._impMatriz || (document.getElementById("pc-imp-txt") || {}).value);
+    if (!linhas.length) { box.innerHTML = `<p class="cj-nota">Nenhuma linha reconhecida. Suba a planilha ou cole as linhas com as colunas Título, Autor, Motivo, Processo e Valor da causa (o título e o número do processo com 20 dígitos são obrigatórios).</p>`; return; }
     if (!this.motivos || !this.motivos.length) { try { await this.carregarMotivosFluxos(); } catch (e) {} }
     ver.disabled = true; btn.disabled = true;
     box.innerHTML = `<p class="cj-nota">Conferindo ${linhas.length} linha(s) no Sienge…</p>`;
     const existentes = new Set((this.itens || []).map((it) => String(it.processo || "").replace(/\D/g, "")));
-    const get = window.relSiengeGet, api = window.SiengeApiService;
+    const get = (c) => this.importarGet(c), api = window.SiengeApiService;
     const vistos = new Set();
     let i = 0;
     const um = async (l) => {
@@ -2604,20 +2743,37 @@ const ProcessoContraApp = {
         // Confere o nome: o primeiro nome do autor na planilha tem que estar no cadastro do título.
         const p1 = this.fold(l.autor).split(/\s+/)[0] || "";
         l.status = nome && p1 && this.fold(nome).indexOf(p1) < 0 ? "aviso" : "ok";
-        if (l.status === "aviso") l.aviso = "O nome da planilha não bate com o cliente do título. Confira.";
+        // 12/12/2026: o processo costuma estar no nome do cônjuge ou de outro comprador do contrato. Antes de avisar,
+        // confere o cônjuge do cliente e os compradores do contrato do título; achando, grava no cliente do título.
+        if (l.status === "aviso") {
+          const v = await this.importarVinculo(l, bill, get, api);
+          if (v) { l.status = "ok"; l.vinculo = v.tipo; l.vinculoNome = v.nome; l.aviso = "Processo no nome do " + (v.tipo === "conjuge" ? "cônjuge" : "comprador secundário") + " (" + v.nome + "); fica no cliente do título."; }
+        }
+        if (l.status === "aviso") l.aviso = "O nome da planilha não bate com o cliente do título, nem com o cônjuge ou outro comprador do contrato. Confira.";
         if (l.valor == null) l.aviso = (l.aviso ? l.aviso + " " : "") + "Sem valor da causa (" + (l.valorTxt || "vazio") + ").";
       } catch (e) { l.status = "erro"; l.aviso = (e && e.message) || String(e); }
     };
-    const trab = async () => { while (i < linhas.length) await um(linhas[i++]); };
+    let feitas = 0;
+    const trab = async () => { while (i < linhas.length) { await um(linhas[i++]); feitas++; if (feitas % 5 === 0) box.innerHTML = `<p class="cj-nota">Conferindo ${feitas} de ${linhas.length} no Sienge…</p>`; } };
     await Promise.all([trab(), trab(), trab()]);
     this._imp = linhas;
+    ver.disabled = false;
+    this.importarDesenhar();
+  },
+
+  importarDesenhar() {
+    const linhas = this._imp || [];
+    const box = document.getElementById("pc-imp-prev"), btn = document.getElementById("pc-imp-gravar");
+    if (!box || !btn) return;
+    const so = !!(document.getElementById("pc-imp-so") || {}).checked;
+    const vis = so ? linhas.filter((l) => l.status === "erro" || l.status === "aviso") : linhas;
     const n = (s) => linhas.filter((l) => l.status === s).length;
     const chip = { ok: "✓", aviso: "⚠️", erro: "✗", pula: "—" };
     box.innerHTML = `<p class="cj-nota"><b>${n("ok") + n("aviso")}</b> para gravar${n("aviso") ? " (" + n("aviso") + " com aviso)" : ""} · ${n("pula")} pulada(s) · ${n("erro")} com erro.</p>
-      <div class="cc-scroll"><table class="cc-table pc-imp-tab"><thead><tr><th></th><th>Título</th><th>Autor (planilha)</th><th>Cliente do título</th><th>Empresa</th><th>Fluxo · etapa 1</th><th>Processo</th><th>Valor</th><th>Observação</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr class="is-${l.status}"><td>${chip[l.status] || ""}</td><td>${this.esc(l.titulo)}</td><td>${this.esc(l.autor)}</td><td>${this.esc(l.customerId ? l.customerId + " - " + (l.cliente || "") : "")}</td><td>${this.esc(l.companyId ? l.companyId + " - " + this.nomeEmpresa(l.companyId) : "")}</td><td>${this.esc(l.fluxo ? l.fluxo.nome + (l.etapa ? " · " + l.etapa.nome : "") : "")}</td><td>${this.esc(l.processo)}</td><td>${l.valor != null ? this.esc(l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) : "—"}</td><td>${this.esc(l.aviso || "")}</td></tr>`).join("")}
+      <div class="cc-scroll"><table class="cc-table pc-imp-tab"><colgroup><col style="width:34px"><col style="width:44px"><col style="width:56px"><col style="width:12%"><col style="width:12%"><col style="width:11%"><col style="width:11%"><col style="width:12%"><col style="width:88px"><col style="width:26%"></colgroup><thead><tr><th></th><th>Linha</th><th>Título</th><th>Autor (planilha)</th><th>Cliente do título</th><th>Empresa</th><th>Fluxo · etapa 1</th><th>Processo</th><th>Valor</th><th>Observação</th></tr></thead><tbody>
+      ${vis.map((l) => `<tr class="is-${l.status}"><td>${chip[l.status] || ""}</td><td>${l.linha || ""}</td><td>${this.esc(l.titulo)}</td><td>${this.esc(l.autor)}</td><td>${this.esc(l.customerId ? l.customerId + " - " + (l.cliente || "") : "")}</td><td>${this.esc(l.companyId ? l.companyId + " - " + this.nomeEmpresa(l.companyId) : "")}</td><td>${this.esc(l.fluxo ? l.fluxo.nome + (l.etapa ? " · " + l.etapa.nome : "") : "")}</td><td>${this.esc(l.processo)}</td><td>${l.valor != null ? this.esc(l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) : "—"}</td><td class="pc-imp-obs">${this.esc(l.aviso || "")}</td></tr>`).join("")}
       </tbody></table></div>`;
-    ver.disabled = false;
+    box.querySelectorAll(".pc-imp-tab td").forEach((td) => { if (td.textContent.trim()) td.title = td.textContent.trim(); });
     btn.disabled = !(n("ok") + n("aviso"));
     btn.textContent = "Gravar " + (n("ok") + n("aviso"));
   },
@@ -2647,7 +2803,7 @@ const ProcessoContraApp = {
           valorCausa: l.valor, processo: l.processo, motivo: l.fluxo.nome, motivoId: l.fluxo.id, anexos: [],
           createdAt: agora, createdBy: por,
           etapaAtualId: (l.etapa && l.etapa.id) || "", etapaInicioEm: agora, etapasConcluidas: {}, status: "andamento", atualizadoEm: agora,
-          origem: "importacao", importadoEm: agora, importadoPor: por, tituloImportado: l.titulo, valorObs: l.valor == null ? (l.valorTxt || "") : ""
+          origem: "importacao", autorVinculo: l.vinculo || "", autorVinculoNome: l.vinculoNome || "", importadoEm: agora, importadoPor: por, tituloImportado: l.titulo, valorObs: l.valor == null ? (l.valorTxt || "") : ""
         });
         ok++; l.status = "pula"; l.aviso = "Gravado.";
       } catch (e) { erros.push(l.titulo + ": " + ((e && e.message) || e)); }

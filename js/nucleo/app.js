@@ -2464,6 +2464,8 @@ window.clientShowsSuspenderAction = function(client) {
   if (typeof window.clientIsAcordoInternoQuebrado === "function" && window.clientIsAcordoInternoQuebrado(client)) return false;
   if (client.hasOverdueAgreement) return false;
   if (typeof window.clientIsRecenteJuridico === "function" && window.clientIsRecenteJuridico(client)) return false;
+  // 13/12/2026: suspensão prorrogada pelo gerente comercial (app de gestão › Risco distrato) sai da fila até o fim do prazo.
+  if (typeof window.getActiveProrrogacaoSuspensao === "function" && window.getActiveProrrogacaoSuspensao(client)) return false;
   return !!(typeof window.clientAppliesClausulaSuspensiva === "function" && window.clientAppliesClausulaSuspensiva(client));
 };
 
@@ -3839,6 +3841,7 @@ window.bootEngenhariaCaucao = function () {
     "orcamento-acompanhamento": "orcamento", "resultado-caixa": "orcamento", "tabelas-vigentes": "orcamento",
     "marketing-eventos": "marketing", "construcao-marketing": "marketing", "marketing-budget": "marketing",
     "marketing-config": "marketing", "prestacao-contas": "marketing",
+    "comercial-budget": "marketing", "comercial-budget-config": "marketing",
     "participacoes": "participacoes", "mutuo": "mutuo", "mutuo-config": "mutuo", "contas-pagar": "contas-pagar",
     "auditoria-login": "auditoria-login", "consumo-api": "consumo-api", "repactuacao-lote": "repactuacao-lote",
     "engenharia-custo-obra": "custo-obra", "engenharia-acompanhamento": "acompanhamento-obra", "engenharia-rao": "custo-obra",
@@ -4085,7 +4088,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     }
   }
   
-  const sidebarItem = document.querySelector(`.nav-item[data-tab="${tabId}"]`);
+  // 12/12/2026: os passos das Configurações gerais do app ficam todos sob o mesmo item do menu (que abre no passo 1).
+  const sidebarItem = document.querySelector(`.nav-item[data-tab="${/^app-cli-/.test(tabId) ? "app-cli-seguranca" : tabId}"]`);
   if (sidebarItem) {
     sidebarItem.classList.add("active");
   }
@@ -4196,9 +4200,11 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_gestao": "Buscar Cliente",
     "app-cli-assistente": "Assistente do app",
     "app-cli-voz": "Voz do assistente",
+    "app-cli-interno": "Assistente interno",
     "app-cli-tempos": "Tempos e notificações do app",
     "app-cli-seguranca": "Segurança e acesso do app",
     "app-cli-limites": "Limites do app",
+    "app-cli-boletos": "Boletos e antecipação",
     "app-cli-simulador": "Simulador do App",
     "app-cli-base-conhecimento": "Base de conhecimento",
     "relacionamento_autorizacao": "Autorização de escritura",
@@ -4213,13 +4219,15 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
     "comercial-black-list": "Black list",
+    "comercial-budget": "Budget comercial",
+    "comercial-budget-config": "Configurações do budget",
     "vistoria": "Vistoria (link)",
     "vistoria-app": "Vistoria (app)",
     "controle-comissao": "Controle de comissão",
     "compras-dashboard": "Dashboard",
     "compras-controle": "Controle financeiro",
     "compras-previsoes": "Follow-up de previsões",
-    "compras-config": "Calendário de vencimento de títulos a pagar",
+    "compras-config": "Calendário de vencimento e política de documentos",
     "engenharia-caucao": "Gestão de caução",
     "engenharia-custo-obra": "Custo da obra",
     "engenharia-acompanhamento": "Acompanhamento de obra",
@@ -4323,9 +4331,11 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_gestao": "users",
     "app-cli-assistente": "bot",
     "app-cli-voz": "mic",
+    "app-cli-interno": "sparkles",
     "app-cli-tempos": "timer",
     "app-cli-seguranca": "shield-check",
     "app-cli-limites": "gauge",
+    "app-cli-boletos": "receipt",
     "app-cli-simulador": "smartphone",
     "app-cli-base-conhecimento": "book-open",
     "relacionamento_autorizacao": "scroll-text",
@@ -4340,6 +4350,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "condicoes-pagamento": "file-text",
     "tabelas-vigentes": "table",
     "comercial-black-list": "user-x",
+    "comercial-budget": "wallet",
+    "comercial-budget-config": "settings",
     "vistoria": "camera",
     "vistoria-app": "smartphone",
     "controle-comissao": "percent",
@@ -4588,6 +4600,10 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (typeof MarketingApp !== "undefined") MarketingApp.init();
   } else if (tabId === "marketing-budget") {
     if (typeof MarketingBudgetApp !== "undefined") MarketingBudgetApp.init();
+  } else if (tabId === "comercial-budget") {
+    if (window.ComercialBudgetApp) ComercialBudgetApp.init();
+  } else if (tabId === "comercial-budget-config") {
+    if (window.ComercialConfigApp) ComercialConfigApp.init();
   } else if (tabId === "marketing-config") {
     if (typeof MarketingConfigApp !== "undefined") MarketingConfigApp.init();
     else {
@@ -11725,6 +11741,34 @@ window.getActiveWebroBaixaOccurrence = function(client) {
   return matches[0];
 };
 
+/* 13/12/2026: prorrogação da suspensão (ocorrência canal "Prorrogação da suspensão", gravada pelo app de gestão).
+   Ativa enquanto a data da promessa (até quando) for hoje ou depois, não cancelada nem baixada. */
+window.isProrrogacaoSuspensaoCanal = function(canal) {
+  return String(canal || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "prorrogacao da suspensao";
+};
+window.getActiveProrrogacaoSuspensao = function(client) {
+  if (!client || !window.AppState) return null;
+  const cid = client.customerId;
+  if (cid == null) return null;
+  const notes = [].concat(AppState.notes && AppState.notes[cid] ? AppState.notes[cid] : [], AppState.judNotes && AppState.judNotes[cid] ? AppState.judNotes[cid] : []);
+  if (!notes.length) return null;
+  const d = new Date();
+  const hoje = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const ids = new Set();
+  const tok = (v) => (typeof window.normalizeContractIdToken === "function" ? window.normalizeContractIdToken(String(v)) : "") || String(v).replace(/^B-/i, "").split("-")[0];
+  [client.saleId].concat(client.billIds || []).forEach((v) => { if (v != null && v !== "") { ids.add(String(v)); ids.add(tok(v)); } });
+  const ativas = notes.filter((o) => {
+    if (!o || !window.isProrrogacaoSuspensaoCanal(o.canal)) return false;
+    if (o.status === "Cancelada" || o.promiseStatus === "Cumprido" || o.promiseStatus === "Quebrado") return false;
+    const ate = String(o.promiseDate || "").slice(0, 10);
+    if (!ate || ate < hoje) return false;
+    return !o.saleId || ids.has(String(o.saleId)) || ids.has(tok(o.saleId));
+  });
+  if (!ativas.length) return null;
+  ativas.sort((a, b) => String(b.promiseDate || "").localeCompare(String(a.promiseDate || "")));
+  return ativas[0];
+};
+
 window.webroAgingTagHtml = function(client) {
   const status = typeof window.getWebroBaixaStatus === "function"
     ? window.getWebroBaixaStatus(client)
@@ -16256,6 +16300,8 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
     labelEl.style.backgroundColor = "rgba(255,255,255,0.2)";
   }
   if (container) container.style.background = "linear-gradient(135deg, #105436, #1a7a50)";
+  const regrasEl = document.getElementById("score-regras");
+  if (regrasEl) regrasEl.textContent = "Carregando...";
 
   // 1. Mostrar feedback visual imediato de "Carregando..." na Ficha
   window.crmEsconderAbas(null);
@@ -18207,12 +18253,13 @@ function formatCpfCnpj(val) {
     const scoreContratos = window.ScoreCliente ? window.ScoreCliente.contratosDoSienge(debitBalance, receivableBills) : [];
     let scoreJuridico = { status: "", motivos: [] };
     if (window.ScoreCliente) { try { scoreJuridico = await window.ScoreCliente.juridicoDoCliente(customerId, { contratos: scoreContratos }); } catch (e) { console.warn("[score] jurídico", e); } }
+    if (window.ScoreCliente && window.ScoreCliente.marcarFinanciamento) { try { await window.ScoreCliente.marcarFinanciamento(scoreContratos, customerId); } catch (e) {} }
     const scoreRes = window.ScoreCliente ? window.ScoreCliente.calcular(scoreContratos, null, { juridico: scoreJuridico.status }) : { score: 500, faixa: "Regular", risco: "medium", composicao: [], gradiente: "" };
     // 11/12/2026: veredito de venda (o mesmo da Black list e do SDR) e composição do score em grupos.
     let scoreVer = { nivel: "", titulo: "", texto: "", motivos: [], bons: [], obs: [] };
     try {
       const naBL = window.BlackListApp && typeof window.BlackListApp.naLista === "function" ? window.BlackListApp.naLista(customerId) : null;
-      if (window.ScoreCliente && scoreRes.contagem) scoreVer = window.ScoreCliente.vereditoVenda(scoreRes, { juridico: scoreJuridico.status, processosContra: scoreJuridico.processosContra, blackList: naBL, contratos: scoreContratos });
+      if (window.ScoreCliente && scoreRes.contagem) scoreVer = window.ScoreCliente.vereditoVenda(scoreRes, { juridico: scoreJuridico.status, juridicoData: scoreJuridico.ultimaData, processosContra: scoreJuridico.processosContra, blackList: naBL, contratos: scoreContratos });
     } catch (e) { console.warn("[score] veredito", e); }
     const scoreComposicaoHtml = scoreRes.composicao.length && window.ScoreCliente && window.ScoreCliente.composicaoHtml
       ? `<div style="margin-top:8px;color:#475569;line-height:1.5;text-align:left"><b style="font-size:.8rem">Como chegou em ${scoreRes.score}:</b>${window.ScoreCliente.composicaoHtml(scoreRes)}</div>`
@@ -18400,11 +18447,15 @@ function formatCpfCnpj(val) {
        const scoreLabelEl = document.getElementById("score-label");
        const scoreCardContainer = document.getElementById("customer-score-card");
        if (scorePointsEl && scoreLabelEl && scoreCardContainer) {
-           scorePointsEl.textContent = score;
-           scoreLabelEl.textContent = scoreRes.faixa;
+           // 12/12/2026: sem histórico não mostra os 500 do ponto de partida.
+           scorePointsEl.textContent = scoreRes.semHistorico ? "—" : score;
+           scoreLabelEl.textContent = scoreRes.semHistorico ? "Sem histórico" : scoreRes.faixa;
            scoreLabelEl.style.backgroundColor = "rgba(255, 255, 255, 0.22)";
            if (scoreRes.gradiente) scoreCardContainer.style.background = scoreRes.gradiente;
            scoreCardContainer.title = "Score de 0 a 1000. " + scoreRes.composicao.map((c) => c.texto + " (" + (c.pontos > 0 ? "+" : "") + c.pontos + ")").join("; ");
+           // 12/12/2026: "Entenda o Score" com todas as regras, os pesos em uso e os pontos do cliente em cada categoria.
+           const regrasEl = document.getElementById("score-regras");
+           if (regrasEl && window.ScoreCliente && window.ScoreCliente.regrasHtml) regrasEl.innerHTML = window.ScoreCliente.regrasHtml(scoreRes);
        }
 
        distRow.innerHTML = `
@@ -32317,7 +32368,7 @@ window.enrichCustomerForLegalDocs = async function(customer) {
         ["name", "cpfCnpj", "cpf", "cnpj", "rg", "numberIdentityCard", "identity", "nationality",
           "profession", "occupation", "civilStatus", "maritalStatus", "matrimonialRegime",
           "sex", "gender", "personType", "spouseName", "spouseCpf", "addresses", "address",
-          "city", "state", "zipCode", "issuingBody"].forEach(k => {
+          "city", "state", "zipCode", "issuingBody", "email"].forEach(k => {
           if (detail[k] != null && detail[k] !== "" && (c[k] == null || isBlankLegalField(c[k]))) c[k] = detail[k];
         });
         if (Array.isArray(detail.addresses) && detail.addresses.length) c.addresses = detail.addresses;
@@ -32431,6 +32482,11 @@ window.expandirCompradoresNoModelo = function(text, pessoas) {
         if (idx) out.push("");
         out.push(ln, preencher(linhas[i + 1], p));
         if (temPapel) out.push(linhas[i + 2]);
+        // Cônjuge do comprador secundário assina logo abaixo dele (o do titular já sai no bloco {{#SE_CONJUGE}}).
+        if (idx && p._CONJUGE_NOME) {
+          out.push("", ln, linhas[i + 1].replace(/\{\{[^}]+\}\}/, String(p._CONJUGE_NOME)));
+          if (temPapel) out.push("Cônjuge");
+        }
       });
       i += temPapel ? 2 : 1;
       continue;
@@ -32601,9 +32657,25 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
   out._HAS_CONJUGE = !!spouse;
   const outrosCompradores = Array.isArray(cust._compradores) ? cust._compradores : [];
   if (outrosCompradores.length) {
+    /* 11/12/2026: comprador secundário casado sai com o cônjuge na qualificação ("casado(a) ..., com FULANA, ...")
+       e com a linha de assinatura do cônjuge (expandirCompradoresNoModelo, _CONJUGE_NOME). */
+    const conjugeDe = (p) => {
+      const sp = window.legalSpouseRecord ? window.legalSpouseRecord(p) : null;
+      if (!sp) return null;
+      const cpf = mask(sp.cpf || sp.cpfCnpj || p.spouseCpf || "");
+      const rg = window.pickCustomerRg(sp);
+      const partes = [String(sp.name).trim(), window.formatLegalNationality(sp.nationality), window.formatLegalProfession(sp.profession || sp.occupation)]
+        .filter((v) => !isBlankLegalField(v));
+      if (rg) partes.push("portador(a) do RG nº " + rg);
+      if (cpf) partes.push("inscrito(a) no CPF sob o nº " + cpf);
+      return { nome: String(sp.name).trim(), texto: partes.join(", ") };
+    };
     const pessoa = (p) => {
-      const civ = [p.maritalStatus || p.civilStatus, p.matrimonialRegime].filter(v => !isBlankLegalField(v)).join(" - ");
+      let civ = [p.maritalStatus || p.civilStatus, p.matrimonialRegime].filter(v => !isBlankLegalField(v)).join(" - ");
+      const cj = conjugeDe(p);
+      if (cj) civ = (civ || "casado(a)") + ", com " + cj.texto;
       return {
+        _CONJUGE_NOME: cj ? cj.nome : "",
         NOME_CLIENTE: p.name || "",
         CPF_CNPJ: mask(p.cpfCnpj || p.cpf || p.cnpj || ""),
         CPF_CLIENTE: mask(p.cpfCnpj || p.cpf || p.cnpj || ""),
@@ -32620,6 +32692,28 @@ window.buildLegalDocVarMap = function(customer, sale, unit, extras) {
     out._COMPRADORES = [principal].concat(outrosCompradores.map(pessoa));
   }
   return out;
+};
+
+/* 11/12/2026: quem assina na Clicksign, na ordem do documento: titular, cônjuge, cada comprador secundário e o cônjuge dele.
+   Usa o mesmo cliente que gerou o termo (depois de legalDocAnexarCompradores), então sai exatamente quem está no PDF.
+   E-mail pode vir vazio: a tela de envio pede para digitar. */
+window.legalDocAssinantes = function(customer) {
+  const c = customer || {};
+  const em = (v) => { const t = String(v || "").trim().toLowerCase(); return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t) ? t : ""; };
+  const doc = (v) => String(v || "").replace(/\D/g, "");
+  const lista = [];
+  const add = (papel, p, de) => {
+    if (!p || !String(p.name || p.nome || "").trim()) return;
+    lista.push({ papel, nome: String(p.name || p.nome).trim(), email: em(p.email), cpf: doc(p.cpfCnpj || p.cpf), de: de || "" });
+  };
+  const comConjuge = (p, papel) => {
+    add(papel, p);
+    const sp = window.legalSpouseRecord ? window.legalSpouseRecord(p) : null;
+    if (sp) add("Cônjuge", { name: sp.name, email: sp.email, cpf: sp.cpf || sp.cpfCnpj || p.spouseCpf }, String(p.name || ""));
+  };
+  comConjuge(c, "Cliente");
+  (Array.isArray(c._compradores) ? c._compradores : []).forEach((p) => comConjuge(p, "Cliente"));
+  return lista;
 };
 
 window.legalSpouseRecord = function(customer) {
@@ -44357,6 +44451,7 @@ window.distratoPrazoClientes = function() {
   const lista = window.rawClientList || window.clientList || [];
   const nex = [];
   const suspensiva = [];
+  const prorrogadas = [];
   const vistos = new Set();
   lista.forEach(function(c) {
     if (!c || c.distratado) return;
@@ -44373,20 +44468,26 @@ window.distratoPrazoClientes = function() {
       if (zero || baixo) nex.push(c);
     }
     if (typeof window.clientShowsSuspenderAction === "function" && window.clientShowsSuspenderAction(c)) suspensiva.push(c);
+    else if (typeof window.getActiveProrrogacaoSuspensao === "function" && window.getActiveProrrogacaoSuspensao(c)
+      && typeof window.clientAppliesClausulaSuspensiva === "function" && window.clientAppliesClausulaSuspensiva(c)) prorrogadas.push(c);
   });
   const porNome = function(a, b) {
     return String(a.customerName || a.name || "").localeCompare(String(b.customerName || b.name || ""), "pt-BR");
   };
   nex.sort(porNome);
   suspensiva.sort(porNome);
-  return { nex: nex, suspensiva: suspensiva, filaPronta: Array.isArray(window.rawClientList) };
+  prorrogadas.sort(porNome);
+  return { nex: nex, suspensiva: suspensiva, prorrogadas: prorrogadas, filaPronta: Array.isArray(window.rawClientList) };
 };
 
 window.distratoPrazoListaHtml = function(titulo, gente, vazio) {
   const nomes = (gente || []).slice(0, 12).map(function(c) {
     const nome = c.customerName || c.name || ("Cliente " + (c.customerId || ""));
     const tituloId = c.saleId ? " · título " + c.saleId : "";
-    return "<li>" + window.distratoPrazoEsc(nome + tituloId) + "</li>";
+    const pr = typeof window.getActiveProrrogacaoSuspensao === "function" ? window.getActiveProrrogacaoSuspensao(c) : null;
+    const selo = pr ? " <span style=\"display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:#dcfce7;color:#166534;font-size:0.72rem;font-weight:700;\">Prorrogada até "
+      + window.distratoPrazoEsc(String(pr.promiseDate || "").slice(8, 10) + "/" + String(pr.promiseDate || "").slice(5, 7)) + "</span>" : "";
+    return "<li>" + window.distratoPrazoEsc(nome + tituloId) + selo + "</li>";
   }).join("");
   const resto = (gente || []).length > 12 ? "<li>e mais " + ((gente || []).length - 12) + "</li>" : "";
   const corpo = gente && gente.length
@@ -44422,6 +44523,9 @@ window.distratoPrazoCorpoHtml = function(info, analise) {
         carregando ? [] : pend.suspensiva,
         carregando ? "Aguardando a fila." : "Nenhum cliente com cláusula suspensiva pendente de suspensão."
       )
+      + (!carregando && pend.prorrogadas && pend.prorrogadas.length
+        ? window.distratoPrazoListaHtml("Cláusula suspensiva com suspensão prorrogada", pend.prorrogadas, "")
+        : "")
       + "</div>";
   }
   return "<p style=\"margin:0;color:#334155;font-size:0.92rem;line-height:1.5;\">" + texto + "</p>" + extra;
@@ -54295,37 +54399,61 @@ window.renderVizinhosTab = async function() {
   `;
   
   try {
-    const saleId = sessionStorage.getItem('currentSaleId') || (typeof AppState !== "undefined" && AppState.selectedSaleId);
-    if (!saleId) throw new Error("Venda atual não encontrada.");
-    
-    let sales = AppState.sales || [];
-    let sale = sales.find(s => String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId));
-    if (!sale) throw new Error("Venda não localizada no estado da aplicação.");
-    
-    let unitState = AppState.units && AppState.units[sale.unitId];
-    if (!unitState || !unitState.id) {
-      unitState = await SiengeApiService.getUnit(sale.unitId);
-    }
-    if (!unitState || !unitState.id) throw new Error("Unidade não localizada.");
-    
-    const contractObj = { ...(sale || {}), ...(unitState || {}) };
+    // 12/12/2026: ficha aberta sem venda (ex.: cliente só com distratos) ou venda fora do AppState:
+    // usa o lote do cliente no estoque (estoque_comercial) em vez de mostrar erro.
+    let saleId = sessionStorage.getItem('currentSaleId') || (typeof AppState !== "undefined" && AppState.selectedSaleId) || "";
+    const sales = (typeof AppState !== "undefined" && AppState.sales) || [];
+    let sale = saleId ? sales.find(s => String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId)) : null;
     let enterpriseId = "";
     let unitName = "";
-    if (window.ConstrucaoApp) {
-      if (typeof ConstrucaoApp.extractCostCenterId === "function") enterpriseId = ConstrucaoApp.extractCostCenterId(contractObj);
-      if (typeof ConstrucaoApp.extractUnitName === "function") unitName = ConstrucaoApp.extractUnitName(contractObj);
+    let seletorHtml = "";
+    if (!sale) {
+      const cid = typeof AppState !== "undefined" ? AppState.selectedCustomerId : null;
+      let lotes = [];
+      if (cid && window.sb) {
+        try {
+          const r = await window.sb.from("estoque_comercial").select("receivable_bill_id, enterprise_id, enterprise_name, name, rel_fin").eq("customer_id", String(cid));
+          lotes = ((r && r.data) || []).filter(x => x && x.enterprise_id && x.name && x.receivable_bill_id);
+        } catch (e) { lotes = []; }
+      }
+      if (!lotes.length) {
+        contentEl.innerHTML = `<div style="padding: 24px; color: #64748b; text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">Este cliente não tem lote em contrato hoje${saleId ? "" : " (contratos distratados)"}. Os vizinhos aparecem quando há um lote vinculado.</div>`;
+        return;
+      }
+      lotes.sort((x, y) => (x.rel_fin === "inadimplente" ? 1 : 0) - (y.rel_fin === "inadimplente" ? 1 : 0));
+      const escolhido = window._vizinhosLoteSel && lotes.find(x => String(x.receivable_bill_id) === String(window._vizinhosLoteSel));
+      const lt = (saleId && lotes.find(x => String(x.receivable_bill_id) === String(saleId))) || escolhido || lotes[0];
+      enterpriseId = String(lt.enterprise_id);
+      unitName = String(lt.name);
+      if (lotes.length > 1) {
+        const escO = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+        seletorHtml = `<div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;"><span style="font-size: .85rem; color: #475569;">Vizinhos do lote</span>
+          <select class="form-control" style="max-width: 320px; height: 36px;" onchange="window._vizinhosLoteSel=this.value; window.renderVizinhosTab();">${lotes.map(x => `<option value="${escO(x.receivable_bill_id)}"${x === lt ? " selected" : ""}>${escO(x.name)} · ${escO(x.enterprise_name || x.enterprise_id)}</option>`).join("")}</select></div>`;
+      }
+    } else {
+      let unitState = AppState.units && AppState.units[sale.unitId];
+      if (!unitState || !unitState.id) {
+        unitState = await SiengeApiService.getUnit(sale.unitId);
+      }
+      if (!unitState || !unitState.id) throw new Error("Unidade não localizada.");
+
+      const contractObj = { ...(sale || {}), ...(unitState || {}) };
+      if (window.ConstrucaoApp) {
+        if (typeof ConstrucaoApp.extractCostCenterId === "function") enterpriseId = ConstrucaoApp.extractCostCenterId(contractObj);
+        if (typeof ConstrucaoApp.extractUnitName === "function") unitName = ConstrucaoApp.extractUnitName(contractObj);
+      }
+      if (!enterpriseId) {
+        const parts = String(sale.unitId || "").split("-");
+        if (parts[0] === "U" && parts[1]) enterpriseId = parts[1];
+        else if (/^\d{4,5}$/.test(parts[0])) enterpriseId = parts[0];
+      }
+      if (!enterpriseId) enterpriseId = String(unitState.costCenterId || sale.enterpriseId || AppState.currentCostCenterId || "").trim();
+      if (!unitName) {
+        const parts = String(sale.unitId || "").split("-");
+        unitName = (parts[0] === "U" ? parts.slice(2).join("-") : parts.slice(1).join("-")) || sale.units || sale.unitName || "";
+      }
+      if (!unitName && unitState.block && unitState.lot) unitName = String(unitState.block) + "-" + String(unitState.lot);
     }
-    if (!enterpriseId) {
-      const parts = String(sale.unitId || "").split("-");
-      if (parts[0] === "U" && parts[1]) enterpriseId = parts[1];
-      else if (/^\d{4,5}$/.test(parts[0])) enterpriseId = parts[0];
-    }
-    if (!enterpriseId) enterpriseId = String(unitState.costCenterId || sale.enterpriseId || AppState.currentCostCenterId || "").trim();
-    if (!unitName) {
-      const parts = String(sale.unitId || "").split("-");
-      unitName = (parts[0] === "U" ? parts.slice(2).join("-") : parts.slice(1).join("-")) || sale.units || sale.unitName || "";
-    }
-    if (!unitName && unitState.block && unitState.lot) unitName = String(unitState.block) + "-" + String(unitState.lot);
 
     const realName = enterpriseId && unitName ? (enterpriseId + " - " + unitName) : (unitName || "N/D");
     const VIZINHOS_RAIO_M = 20;
@@ -54348,7 +54476,7 @@ window.renderVizinhosTab = async function() {
           <strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;"><i data-lucide="info" style="width:16px; margin-right: 5px; vertical-align: text-bottom;"></i> Observações do Lote Atual (${escapeHtml(realName)}):</strong>
           <span style="font-size: 0.85rem; color: #333; white-space: pre-wrap;">${escapeHtml(currentUnitNote)}</span>
         </div>` : "";
-      contentEl.innerHTML = `${notaHtml}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
+      contentEl.innerHTML = seletorHtml + `${notaHtml}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
       if (window.lucide) lucide.createIcons();
       return;
     }
@@ -54356,7 +54484,7 @@ window.renderVizinhosTab = async function() {
     const centerPoint = allPoints.find((p) => window.kmzLotMatches(p.lot_name, unitName, enterpriseId) || window.kmzLotMatches(p.lot_name, realName, enterpriseId));
     
     if (!centerPoint) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #c62828; text-align: center;">
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #c62828; text-align: center;">
         Lote <strong>${realName}</strong> não encontrado no KMZ do empreendimento ${enterpriseId}.
       </div>`;
       return;
@@ -54365,7 +54493,7 @@ window.renderVizinhosTab = async function() {
     const centerPts = window.parseKmzCoordPoints(centerPoint.coordinates);
     const center = window.kmzCentroid(centerPts);
     if (!center) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #c62828; text-align: center;">O ponto KMZ do lote ${realName} não tem coordenada válida.</div>`;
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #c62828; text-align: center;">O ponto KMZ do lote ${realName} não tem coordenada válida.</div>`;
       return;
     }
 
@@ -54390,7 +54518,7 @@ window.renderVizinhosTab = async function() {
     });
     
     if (neighborNumbers.length === 0) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #666; text-align: center;">Nenhum vizinho encontrado num raio de ${VIZINHOS_RAIO_M} metros a partir do ponto KMZ de ${realName}.</div>`;
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #666; text-align: center;">Nenhum vizinho encontrado num raio de ${VIZINHOS_RAIO_M} metros a partir do ponto KMZ de ${realName}.</div>`;
       return;
     }
     
@@ -54549,12 +54677,12 @@ window.renderVizinhosTab = async function() {
     if (!vizinhosData.length) html += `<tr><td colspan="8" class="is-center">Nenhum lote vizinho no raio de ${VIZINHOS_RAIO_M} m.</td></tr>`;
     html += `</tbody></table></div>`;
     
-    contentEl.innerHTML = html;
+    contentEl.innerHTML = seletorHtml + html;
     if (window.lucide) window.lucide.createIcons();
     
   } catch (err) {
     console.error("Erro renderizando aba de vizinhos", err);
-    contentEl.innerHTML = `<div style="padding: 20px; color: var(--color-danger); text-align: center;">Erro ao carregar os vizinhos: ${err.message}</div>`;
+    contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: var(--color-danger); text-align: center;">Erro ao carregar os vizinhos: ${err.message}</div>`;
   }
 };
 
@@ -55778,19 +55906,13 @@ window.searchRelacionamento = async function() {
             const secondaryBannerHtml = uniqueMains.length
               ? `<div style="margin:0 18px 10px;padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.85rem;font-weight:700;">Este cliente é <strong>comprador secundário</strong> no contrato. Cliente principal: ${window.escapeHtmlText(uniqueMains.join(", "))}.</div>`
               : "";
-            // 11/12/2026: Simulador do App (só administrador): a tela do app deste cliente, sem entrar na conta dele.
-            const simAppHtml = (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin() && typeof window.abrirSimuladorApp === "function")
-              ? `<button type="button" class="btn btn-outline btn-sm" id="rel-sim-app" title="Simular a tela do app deste cliente (teste, só administrador)" style="display:inline-flex;align-items:center;gap:6px;background:#fff;"><i data-lucide="smartphone" style="width:15px;height:15px;"></i> App</button>`
-              : "";
-            // 11/12/2026: o botão do App fica na barra "Dados do cliente" (cabeçalho do cartão), e não acima dos dados.
+            // 12/12/2026: o Simulador do App abre por Configurações gerais do app › Simular (botão App saiu da ficha).
             const cabDados = customerCard ? customerCard.querySelector('.crm-card-header') : null;
             if (cabDados) {
               cabDados.style.display = 'flex'; cabDados.style.alignItems = 'center'; cabDados.style.justifyContent = 'space-between'; cabDados.style.gap = '10px';
               const velho = cabDados.querySelector('#rel-sim-app'); if (velho) velho.remove();
-              if (simAppHtml) cabDados.insertAdjacentHTML('beforeend', simAppHtml);
             }
             infoContainer.innerHTML = `
-              ${cabDados ? "" : simAppHtml}
               ${secondaryBannerHtml}
               <div class="cessao-customer-grid" style="padding:16px 18px;">
                   <div class="cessao-customer-field cessao-customer-field--wide">
@@ -55836,8 +55958,6 @@ window.searchRelacionamento = async function() {
               </div>
             `;
             customerCard.style.display = 'block';
-            const btSimApp = document.getElementById('rel-sim-app');
-            if (btSimApp) btSimApp.onclick = () => window.abrirSimuladorApp(customerId, fullCustomer.name);
             lucide.createIcons();
         }
     } catch(e) {

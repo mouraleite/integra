@@ -11,6 +11,7 @@
     "jpeg-js": "^0.4.4",
     "nodemailer": "^8.0.8",
     "puppeteer": "^23.2.0",
-    "puppeteer-core": "^26.1.0"
+    "puppeteer-core": "^26.1.0",
+    "web-push": "^3.6.7"
   }
 }

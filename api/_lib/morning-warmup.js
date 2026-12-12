@@ -98,13 +98,14 @@ async function runRiscoCancelamento() {
   if (typeof pares === "string") { try { pares = JSON.parse(pares); } catch (e) { pares = []; } }
   const pagos = new Map((Array.isArray(pares) ? pares : []).filter((p) => p && p[0]).map((p) => [String(p[0]).replace(/^B-/i, "").split("-")[0], Number(p[1])]));
 
-  const [cond, ccs, cartas, notas] = await Promise.all([
+  const [cond, ccs, cartas, notas, prorrogs] = await Promise.all([
     sb.from("condicoes_pagamento").select("id, parcela_webro"),
     sb.from("centros_custo").select("id, clausula_suspensiva_ativa, clausula_suspensiva_dias, updated_at").eq("clausula_suspensiva_ativa", true),
     sb.from("nex_letters").select("customer_id, sale_id, titulo, unit_label, date, status, delivered_at, lost_pay_iso, created_at, ar_digital, extra").limit(20000),
-    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").ilike("canal", "%webro%").limit(20000)
+    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").ilike("canal", "%webro%").limit(20000),
+    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").eq("canal", riscoCore.CANAL_PRORROGACAO).gte("promise_date", hoje).limit(5000)
   ]);
-  [cond, ccs, cartas, notas].forEach((r) => { if (r.error) throw new Error(r.error.message); });
+  [cond, ccs, cartas, notas, prorrogs].forEach((r) => { if (r.error) throw new Error(r.error.message); });
   const flags = {};
   (cond.data || []).forEach((r) => { flags[String(r.id)] = { parcelaWebro: r.parcela_webro === true }; });
   const centros = {};
@@ -144,10 +145,10 @@ async function runRiscoCancelamento() {
   const titulosDia = [...new Set(bills.map((b) => riscoCore.tituloId(b.saleId)).filter(Boolean))];
   const estoque = new Map();
   for (let i = 0; i < titulosDia.length; i += 300) {
-    const r = await sb.from("estoque_comercial").select("receivable_bill_id, contract_id, contract_value, received_amount").in("receivable_bill_id", titulosDia.slice(i, i + 300));
+    const r = await sb.from("estoque_comercial").select("receivable_bill_id, contract_id, contract_value, received_amount, date").in("receivable_bill_id", titulosDia.slice(i, i + 300));
     if (r.error) throw new Error(r.error.message);
     (r.data || []).forEach((l) => {
-      estoque.set(String(l.receivable_bill_id), { contratoId: l.contract_id, valor: Number(l.contract_value) || 0, pago: Number(l.received_amount) || 0 });
+      estoque.set(String(l.receivable_bill_id), { contratoId: l.contract_id, valor: Number(l.contract_value) || 0, pago: Number(l.received_amount) || 0, data: l.date ? String(l.date).slice(0, 10) : "" });
     });
   }
 
@@ -163,6 +164,10 @@ async function runRiscoCancelamento() {
     notas: (notas.data || []).map((r) => ({
       customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
       saleId: r.sale_id, webroRecebido: !!(r.extra && r.extra.webroRecebido), receivedAt: (r.extra && r.extra.receivedAt) || ""
+    })),
+    prorrogacoes: (prorrogs.data || []).map((r) => ({
+      customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
+      saleId: r.sale_id, extra: r.extra || {}
     })),
     nomeCc: (id) => nomesCc[String(id)] || ("C.C. " + id),
     nomeEmpresa: (id) => nomesEmp[String(id)] || String(id || "")
@@ -216,6 +221,9 @@ async function riscoCancelamentoHandler(req, res) {
   }
   // Rotina das 7h (CRON_SECRET) ou o botão "Atualizar" do app (login conferido no gateway).
   if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  // 13/12/2026: prorrogação da suspensão (gerente comercial/ADM) e "posso prorrogar?" do app.
+  const acaoUrl = (() => { try { return new URL(req.url, "http://x").searchParams.get("acao") || ""; } catch (e) { return ""; } })();
+  if (acaoUrl === "pode" || acaoUrl === "prorrogar") return require("./risco-prorrogar")(req, res, acaoUrl);
   try {
     const out = await runRiscoCancelamento();
     console.log("[risco-cancelamento]", JSON.stringify(Object.assign({ por: req.integraEmail || "rotina" }, out.totais || out)));
@@ -339,7 +347,15 @@ async function pedidosComNota(chaves, ctx) {
  * dentro do tempo de cada chamada.
  */
 const MKT_HIST = "marketing/budget_historico";
-const MKT_REGRA = "VGV × % desde a primeira despesa de MKT";
+const MKT_REGRA = "VGV × % (centro de custo) desde a primeira despesa de MKT";
+/* 13/12/2026: o mesmo cálculo serve ao Budget comercial (grupo 05.01 DESPESAS COMERCIAIS). VGV e % vêm do centro de
+   custo (centros_custo.valor_vgv e extra.perc_mkt / extra.perc_comercial); sem % no centro, o MKT usa o antigo
+   (marketing_budget_config). Os centros que compõem cada empreendimento: marketing_budget_config.ccs (MKT) e
+   configuracoes "comercial/budget_config" (Comercial). */
+const BUDGET_DOCS = {
+  mkt: { doc: MKT_DOC, hist: MKT_HIST, regra: MKT_REGRA },
+  comercial: { doc: "comercial/budget_celular", hist: "comercial/budget_historico", regra: "VGV × % comercial (centro de custo) desde a primeira despesa", cfg: "comercial/budget_config" }
+};
 const MKT_HIST_ANO0 = 2019;
 
 async function historicoMkt(e, ctx) {
@@ -380,44 +396,58 @@ async function calcularEmpreendimentoMkt(e, ctx) {
 }
 
 async function runMarketingBudget(opts) {
+  const tipo = opts && opts.tipo === "comercial" ? "comercial" : "mkt";
+  const B = BUDGET_DOCS[tipo];
   const sb = sbAdmin();
   const t0 = Date.now();
   const hoje = todayIsoSP();
   const ano = hoje.slice(0, 4);
   const inicio = `${ano}-01-01`, fim = `${ano}-12-31`;
-  const [cfgR, visR, docR, pedR, histR] = await Promise.all([
-    sb.from("marketing_budget_config").select("id, ccs, pct"),
+  const [cfgR, visR, docR, pedR, histR, ccR] = await Promise.all([
+    tipo === "mkt" ? sb.from("marketing_budget_config").select("id, ccs, pct")
+      : sb.from("configuracoes").select("valor").eq("chave", B.cfg).maybeSingle(),
     sb.from("configuracoes").select("valor").eq("chave", "crm_plano_visoes_v2").maybeSingle(),
-    sb.from("configuracoes").select("valor").eq("chave", MKT_DOC).maybeSingle(),
+    sb.from("configuracoes").select("valor").eq("chave", B.doc).maybeSingle(),
     sb.from("configuracoes").select("valor").eq("chave", MKT_PEDIDOS).maybeSingle(),
-    sb.from("configuracoes").select("valor").eq("chave", MKT_HIST).maybeSingle()
+    sb.from("configuracoes").select("valor").eq("chave", B.hist).maybeSingle(),
+    sb.from("centros_custo").select("id, valor_vgv, extra").limit(5000)
   ]);
   if (cfgR.error) throw new Error(cfgR.error.message);
-  const cfgs = (cfgR.data || []).filter((c) => c.id !== "_categorias" && c.pct != null && c.pct !== "" && Number.isFinite(Number(c.pct)));
-  const ids = cfgs.map((c) => String(c.id));
-  const [vgvR, ccR] = await Promise.all([
-    sb.from("obra_vgv").select("id, nome, vgv").in("id", ids),
-    sb.from("centros_custo").select("id, valor_vgv").in("id", ids)
-  ]);
-  const obra = new Map((vgvR.data || []).map((l) => [String(l.id), l]));
+  if (ccR.error) throw new Error(ccR.error.message);
   const ccv = new Map((ccR.data || []).map((l) => [String(l.id), l]));
+  // Configuração dos centros que compõem cada empreendimento (e o % antigo, só no MKT).
+  const cfgPor = new Map();
+  if (tipo === "mkt") (cfgR.data || []).forEach((c) => { if (c && c.id !== "_categorias") cfgPor.set(String(c.id), { ccs: c.ccs, pct: c.pct }); });
+  else {
+    const v = (cfgR.data && cfgR.data.valor) || {};
+    Object.keys(v).forEach((id) => { if (id !== "_categorias" && v[id] && typeof v[id] === "object") cfgPor.set(String(id), { ccs: v[id].ccs }); });
+  }
+  const campo = mktCore.TIPOS_BUDGET[tipo].campoPct;
+  const candidatos = new Set([...cfgPor.keys()]);
+  (ccR.data || []).forEach((l) => { const ex = l.extra || {}; if (ex[campo] != null && ex[campo] !== "") candidatos.add(String(l.id)); });
+  const vgvR = await sb.from("obra_vgv").select("id, nome, vgv").in("id", [...candidatos]);
+  const obra = new Map((vgvR.data || []).map((l) => [String(l.id), l]));
+  const cfgs = [...candidatos].map((id) => {
+    const c = cfgPor.get(id) || {};
+    const vp = mktCore.vgvEPct(ccv.get(id), (obra.get(id) || {}).vgv, tipo, c.pct);
+    return { id, ccs: c.ccs, vgv: vp.vgv, pct: vp.pct };
+  }).filter((c) => c.pct != null && Number.isFinite(Number(c.pct)) && Number(c.pct) > 0);
   let visoes = visR.data && visR.data.valor;
   if (typeof visoes === "string") { try { visoes = JSON.parse(visoes); } catch (e) { visoes = []; } }
-  const ctx = { hoje, inicio, fim, grupo: mktCore.grupoMarketing(visoes), limite: t0 + 40000, pedidos: (pedR.data && pedR.data.valor) || {}, pedidosMudou: false,
+  const ctx = { hoje, inicio, fim, grupo: mktCore.grupoDoTipo(visoes, tipo), limite: t0 + 40000, pedidos: (pedR.data && pedR.data.valor) || {}, pedidosMudou: false,
     hist: (histR.data && histR.data.valor) || {}, histMudou: false, limiteHist: t0 + 25000 };
 
   // Retoma o dia: o que já foi calculado hoje fica; recomeça do zero num dia novo ou com opts.refazer.
   const ant = (docR.data && docR.data.valor) || {};
-  const mesmoDia = ant.dia === hoje && ant.inicio === inicio && ant.regra === MKT_REGRA && !(opts && opts.refazer);
+  const mesmoDia = ant.dia === hoje && ant.inicio === inicio && ant.regra === B.regra && !(opts && opts.refazer);
   const feitos = {};
   // 10/12/2026: empreendimento que ficou com erro do Sienge é calculado de novo na próxima chamada (a rotina de
   // hora em hora refaz quando o Sienge volta); o último resultado bom continua guardado até lá.
   if (mesmoDia) (ant.empreendimentos || []).forEach((x) => { if (x && x.cc && !x.erro) feitos[x.cc] = x; });
   const ents = cfgs.map((c) => {
     const id = String(c.id), o = obra.get(id) || {};
-    const vgv = Number(o.vgv) > 0 ? Number(o.vgv) : (Number((ccv.get(id) || {}).valor_vgv) || 0);
     const ccs = [...new Set((Array.isArray(c.ccs) && c.ccs.length ? c.ccs : [id]).map(String))];
-    return { id, nome: o.nome || "", vgv, pct: Number(c.pct), ccs };
+    return { id, nome: o.nome || "", vgv: c.vgv, pct: Number(c.pct), ccs };
   });
   const pend = ents.filter((e) => !feitos[e.id]);
   const erros = (mesmoDia && ant.erros) || {};
@@ -443,16 +473,28 @@ async function runMarketingBudget(opts) {
   }
   const faltam = ents.filter((e) => !feitos[e.id]).map((e) => e.id);
   const doc = {
-    calculadoEm: new Date().toISOString(), dia: hoje, inicio, fim, regra: MKT_REGRA,
+    calculadoEm: new Date().toISOString(), dia: hoje, inicio, fim, regra: B.regra, tipo,
     completo: !faltam.length, faltam, erros,
     empreendimentos: ents.map((e) => feitos[e.id]).filter(Boolean)
   };
-  const valores = { [MKT_DOC]: doc };
+  // 13/12/2026: vendas líquidas desde o início do marketing (custo por venda no app). Uma leitura por dia, com o cálculo completo.
+  if (!faltam.length) {
+    if (mesmoDia && ant.vendasLiq && ant.vendasLiqDia === hoje) { doc.vendasLiq = ant.vendasLiq; doc.vendasLiqDia = hoje; }
+    else {
+      try {
+        const vr = await sb.from("comercial_batimento").select("id, vendas, distratos").like("id", "____-__");
+        if (vr.error) throw new Error(vr.error.message);
+        doc.vendasLiq = mktCore.vendasLiquidas(vr.data || [], ents.map((e) => ({ id: e.id, ccs: e.ccs, inicioMkt: (feitos[e.id] || {}).inicioMkt || "" })));
+        doc.vendasLiqDia = hoje;
+      } catch (err) { if (ant.vendasLiq) doc.vendasLiq = ant.vendasLiq; }
+    }
+  } else if (ant.vendasLiq) doc.vendasLiq = ant.vendasLiq;
+  const valores = { [B.doc]: doc };
   if (ctx.pedidosMudou) valores[MKT_PEDIDOS] = ctx.pedidos;
-  if (ctx.histMudou) valores[MKT_HIST] = ctx.hist;
+  if (ctx.histMudou) valores[B.hist] = ctx.hist;
   const g = await sb.rpc("gravar_configuracoes", { p_valores: valores });
   if (g.error) throw new Error(g.error.message);
-  return { ok: true, dia: hoje, feitosAgora, faltam: faltam.length, erros: Object.keys(erros).length, ms: Date.now() - t0 };
+  return { ok: true, tipo, dia: hoje, feitosAgora, faltam: faltam.length, erros: Object.keys(erros).length, ms: Date.now() - t0 };
 }
 
 /**
@@ -460,7 +502,7 @@ async function runMarketingBudget(opts) {
  * então a continuação vai com a autorização da rotina (CRON_SECRET da Vercel), só servidor → servidor.
  * "passo" limita a corrente para não girar sem fim.
  */
-async function dispararMarketing(req) {
+async function dispararMarketing(req, tipo) {
   const passo = Number(req.headers["x-mkt-passo"] || 0) + 1;
   if (passo > 40) return;
   const ctrl = new AbortController();
@@ -468,7 +510,7 @@ async function dispararMarketing(req) {
   const segredo = process.env.CRON_SECRET || "";
   const h = { Authorization: segredo ? `Bearer ${segredo}` : (req.headers.authorization || ""), "X-Mkt-Passo": String(passo) };
   try {
-    await fetch(`${originFromReq(req)}/api/marketing-budget-celular`, { method: "POST", headers: h, signal: ctrl.signal });
+    await fetch(`${originFromReq(req)}/api/marketing-budget-celular${tipo === "comercial" ? "?tipo=comercial" : ""}`, { method: "POST", headers: h, signal: ctrl.signal });
   } catch (e) {
   } finally {
     clearTimeout(timer);
@@ -596,10 +638,14 @@ async function marketingBudgetHandler(req, res) {
   }
   if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
   try {
-    const refazer = String((req.query && req.query.refazer) || "") === "1";
-    const out = await runMarketingBudget({ refazer });
+    const q = new URL(String(req.url || "/"), "http://x").searchParams;
+    const refazer = String((req.query && req.query.refazer) || q.get("refazer") || "") === "1";
+    const tipo = String((req.query && req.query.tipo) || q.get("tipo") || "") === "comercial" ? "comercial" : "mkt";
+    const out = await runMarketingBudget({ refazer, tipo });
     console.log("[marketing-budget]", JSON.stringify(Object.assign({ por: req.integraEmail || "rotina" }, out)));
-    if (out.faltam) await dispararMarketing(req);
+    // 13/12/2026: terminado o MKT, a corrente segue para o Budget comercial.
+    if (out.faltam) await dispararMarketing(req, tipo);
+    else if (tipo === "mkt") await dispararMarketing(req, "comercial");
     return res.status(200).json(out);
   } catch (e) {
     console.error("[marketing-budget]", e);
@@ -1421,7 +1467,9 @@ async function continuarWarmup(req) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 2500);
   try {
-    await fetch(`${originFromReq(req)}/api/morning-warmup`, {
+    // 12/12/2026: cont=1 pula os disparos do começo (já feitos na 1ª chamada) e etapa=cfin mantém a corrente só nas contas pagas.
+    const etapa = req.query && req.query.etapa === "cfin" ? "&etapa=cfin" : "";
+    await fetch(`${originFromReq(req)}/api/morning-warmup?cont=1${etapa}`, {
       headers: { Authorization: req.headers.authorization || "" },
       signal: ctrl.signal
     });
@@ -2331,6 +2379,17 @@ async function handler(req, res) {
     return res.status(401).json({ error: "unauthorized" });
   }
 
+  // 12/12/2026: contas pagas (Controle financeiro) por conta própria, sem esperar a fila da cobrança terminar.
+  if (req.query && req.query.etapa === "cfin") {
+    const hojeCfin = todayIsoSP();
+    try {
+      return await advanceControleFinanceiro(req, res, hojeCfin, Date.now(), []);
+    } catch (e) {
+      return res.status(500).json({ error: e.message, step: "cfin" });
+    }
+  }
+  const continuacao = !!(req.query && req.query.cont === "1");
+  if (!continuacao) {
   await dispararCaucao(req);
   await dispararComercial(req, 0);
   await dispararDistratoFollowup(req);
@@ -2343,6 +2402,7 @@ async function handler(req, res) {
   await dispararRelatorioInicioSemanal(req);
   // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
   try { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); } catch (e) { console.warn("[morning-warmup] limpeza de fotos: " + e.message); }
+  }
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();
@@ -2371,7 +2431,9 @@ async function handler(req, res) {
       }
       state.step = "defaulters";
       await saveState(state);
-      if (Date.now() - started > BUDGET_MS) {
+      // 12/12/2026: o sync-customers passa de 42 s; sem continuar aqui a corrente morria todo dia nesta etapa.
+      if (Date.now() - started > BUDGET_MS - 15000) {
+        await continuarWarmup(req);
         return res.status(200).json({ done: false, date: today, step: state.step, log });
       }
     }

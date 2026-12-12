@@ -236,17 +236,25 @@
       .filter((p) => p.vendas || p.distratos)
       .sort((a, b) => (ord.desc ? 1 : -1) * (valor(b, ord.campo) - valor(a, ord.campo)) || b.vendas - a.vendas);
     const hj = A.todayParts();
-    // 10/12/2026: setas no gráfico para andar mês a mês sem usar o filtro de cima.
+    // 12/12/2026: o mês escolhido aparece acima do gráfico; para trocar, desliza o dedo sobre o gráfico.
     const NM = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     const refMes = est.meses.length ? Math.max(...est.meses) : hj.mNow;
     const rotSel = (est.meses.length === 1 ? NM[est.meses[0] - 1] : NM[Math.min(...est.meses) - 1] + "–" + NM[refMes - 1]) + "/" + String(est.ano).slice(2);
-    const podeProx = est.ano < hj.yNow || (est.ano === hj.yNow && refMes < hj.mNow);
-    const podeAnt = est.ano > hj.yNow - 3 || refMes > 1;
     const ehAtual = est.ano === hj.yNow && est.meses.length === 1 && est.meses[0] === hj.mNow;
     const th = (campo, rot) => `<th><button type="button" class="vd-ord${ord.campo === campo ? " on" : ""}" data-ord="${campo}">${rot}${ord.campo === campo ? (ord.desc ? " ▼" : " ▲") : ""}</button></th>`;
 
-    raiz.innerHTML = `${filtrosHtml()}
+    // 13/12/2026: cartão verde no topo (padrão das outras telas); os filtros vêm logo abaixo dele.
+    const UI = window.IntegraUI;
+    const sn = (n) => (n > 0 ? "+" : "") + int(n);
+    const dif = liq - liqAnt;
+    const hero = UI ? UI.hero({ rotulo: "Saldo de vendas · " + periodo, valor: sn(liq),
+      sub: `${int(g.vendasPeriodo)} ${g.vendasPeriodo === 1 ? "venda" : "vendas"} · ${int(g.distratosPeriodo)} ${g.distratosPeriodo === 1 ? "distrato" : "distratos"}`,
+      lado: { v: sn(liqAno), r: "saldo no ano", cls: liqAno < 0 ? "ruim" : "" },
+      kpis: [{ v: int(g.vendasAno), r: "vendas no ano" }, { v: int(g.distratosAno), r: "distratos no ano" },
+        { v: sn(dif), r: "saldo vs " + (g.year - 1), cls: dif < 0 ? "neg" : "" }] }) : "";
+    raiz.innerHTML = `${hero}
       <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="vd-atualizar">Atualizar</button></div>
+      ${filtrosHtml()}
       ${est.aviso ? `<p class="cp-erro">${esc(est.aviso)}</p>` : ""}
       <div class="vd-kpis">
         ${[
@@ -261,7 +269,7 @@
           </div></div>`).join("")}
       </div>
       <div class="card vd-graf"><div class="vd-graf-cab"><div class="vd-tit">Vendas, distratos e saldo por mês</div>
-        <div class="vd-nav"><button type="button" id="vd-mes-ant" aria-label="Mês anterior" ${podeAnt ? "" : "disabled"}>‹</button><b>${esc(rotSel)}</b><button type="button" id="vd-mes-prox" aria-label="Próximo mês" ${podeProx ? "" : "disabled"}>›</button></div></div><small class="vd-dica">Arraste no gráfico ou toque num mês para ver os empreendimentos.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+        </div><div class="vd-nav"><button type="button" class="vd-nav-b" id="vd-mes-ant" aria-label="Mês anterior">‹</button><div class="vd-sel" id="vd-sel"><b>${esc(rotSel)}</b><span>${int(g.vendasPeriodo)} vendas · ${int(g.distratosPeriodo)} distratos · saldo ${liq > 0 ? "+" : ""}${int(liq)}</span></div><button type="button" class="vd-nav-b" id="vd-mes-prox" aria-label="Próximo mês"${ehAtual ? " disabled" : ""}>›</button></div><small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo para os lados.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
           ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
@@ -272,24 +280,6 @@
     raiz.querySelector("#vd-todos").onclick = () => { est.meses = A.availableMonths(est.ano); recarregar(false); };
     raiz.querySelector("#vd-atual").onclick = () => { const { yNow, mNow } = A.todayParts(); est.meses = [est.ano === yNow ? mNow : 12]; recarregar(false); };
     raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
-    const andar = (d) => {
-      let m = refMes + d, y = est.ano;
-      if (m < 1) { m = 12; y--; }
-      if (m > 12) { m = 1; y++; }
-      if (y > hj.yNow || (y === hj.yNow && m > hj.mNow) || y < hj.yNow - 3) return;
-      est.ano = y; est.meses = [m];
-      recarregar(false);
-    };
-    raiz.querySelector("#vd-mes-ant").onclick = () => andar(-1);
-    raiz.querySelector("#vd-mes-prox").onclick = () => andar(1);
-    const rot = raiz.querySelector(".vd-nav b");
-    if (rot) {
-      rot.style.touchAction = "pan-y";
-      let x0 = null;
-      rot.addEventListener("pointerdown", (ev) => { x0 = ev.clientX; });
-      rot.addEventListener("pointerup", (ev) => { if (x0 == null) return; const dx = ev.clientX - x0; x0 = null; if (Math.abs(dx) > 30) andar(dx < 0 ? 1 : -1); });
-      rot.addEventListener("pointercancel", () => { x0 = null; });
-    }
     const va = raiz.querySelector("#vd-volta-atual");
     if (va) va.onclick = () => raiz.querySelector("#vd-atual").click();
     ligarFiltros(raiz, A);
@@ -332,6 +322,19 @@
       };
     });
     desenhar(g.serie);
+    // 13/12/2026: setas ‹ › trocam o mês (o arrastar sozinho não era intuitivo).
+    const passo = (d) => {
+      const { yNow, mNow } = A.todayParts();
+      const m0 = est.meses.length ? est.meses[est.meses.length - 1] : mNow;
+      let y = est.ano, m = m0 + d;
+      if (m < 1) { m = 12; y -= 1; } else if (m > 12) { m = 1; y += 1; }
+      if (y > yNow || (y === yNow && m > mNow)) return;
+      est.ano = y; est.meses = [m];
+      recarregar(false);
+    };
+    const bAnt = raiz.querySelector("#vd-mes-ant"), bProx = raiz.querySelector("#vd-mes-prox");
+    if (bAnt) bAnt.onclick = () => passo(-1);
+    if (bProx) bProx.onclick = () => passo(1);
     if (est.rolarTabela) {
       est.rolarTabela = false;
       const card = raiz.querySelector("#vd-tab-card");
@@ -611,7 +614,22 @@
     };
     const fmt = (v) => (Number(v) || 0).toLocaleString("pt-BR");
     const sel = (i) => (est.arrIdx != null ? i === est.arrIdx : s[i] && s[i].year === est.ano && est.meses.includes(s[i].month));
-    const apaga = (cor, fraca) => (c) => (sel(c.dataIndex) ? cor(c) : fraca);
+    // 12/12/2026: barras sempre na cor cheia; o mês escolhido ganha uma faixa de fundo (plugin faixaSel).
+    const faixaSel = { id: "faixaSel", beforeDatasetsDraw(ch) {
+      const x = ch.scales.x, a = ch.chartArea; if (!x || !a) return;
+      const w = (x.width / Math.max(1, s.length)) * 0.92, c = ch.ctx;
+      c.save(); c.fillStyle = "rgba(16,84,54,.09)";
+      s.forEach((_, i) => { if (!sel(i)) return; const cx = x.getPixelForValue(i), l = cx - w / 2, t = a.top, h = a.bottom - a.top, r = 8;
+        c.beginPath(); c.moveTo(l + r, t); c.arcTo(l + w, t, l + w, t + h, r); c.lineTo(l + w, t + h); c.lineTo(l, t + h); c.arcTo(l, t, l + w, t, r); c.closePath(); c.fill(); });
+      c.restore(); } };
+    // 13/12/2026: padrão dos gráficos de vendas: colunas com o número em cima e o saldo em linha cheia.
+    const rotulosBarras = { id: "rotulosBarras", afterDatasetsDraw(ch) {
+      const c = ch.ctx; c.save(); c.font = "700 10px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "bottom";
+      ch.data.datasets.forEach((d, k) => {
+        if (d.type === "line" || !ch.isDatasetVisible(k)) return;
+        ch.getDatasetMeta(k).data.forEach((el, i) => { const v = Number(d.data[i]) || 0; if (!v) return; c.fillStyle = d.label === "Distratos" ? "#be123c" : "#0f5a37"; c.fillText(v.toLocaleString("pt-BR"), el.x, el.y - 2); });
+      });
+      c.restore(); } };
     const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
     // Clique direto no canvas: o onClick do Chart.js passa por um filtro por quadro e às vezes perde o toque.
     cv.onclick = (ev) => {
@@ -622,15 +640,15 @@
       if (it && it.length) tocarMes(s[it[0].index]);
     };
     est.grafico = new window.Chart(ctx, {
-      type: "bar",
+      type: "bar", plugins: [faixaSel, rotulosBarras],
       data: {
         labels: s.map((x) => x.label),
         datasets: [
           { label: "Saldo", data: s.map((x) => (Number(x.vendas) || 0) - (Number(x.distratos) || 0)), type: "line", order: 0,
-            borderColor: "#334155", borderWidth: 2, borderDash: [5, 4], tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5,
-            pointBackgroundColor: "#fff", pointBorderColor: "#334155", pointBorderWidth: 2 },
-          Object.assign({ label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: apaga(grad("#1b8253", "#6cc59a"), "rgba(27,130,83,.22)"), hoverBackgroundColor: "#146c44" }, barra),
-          Object.assign({ label: "Distratos", data: s.map((x) => Number(x.distratos) || 0), backgroundColor: apaga(grad("#e11d48", "#fda4af"), "rgba(225,29,72,.2)"), hoverBackgroundColor: "#be123c" }, barra)
+            borderColor: "#0f172a", borderWidth: 2.5, tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5,
+            pointBackgroundColor: "#fff", pointBorderColor: "#0f172a", pointBorderWidth: 2 },
+          Object.assign({ label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: grad("#146c44", "#2fa36b"), hoverBackgroundColor: "#0f5a37" }, barra),
+          Object.assign({ label: "Distratos", data: s.map((x) => Number(x.distratos) || 0), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra)
         ]
       },
       options: {
@@ -641,8 +659,8 @@
         plugins: {
           legend: { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
             generateLabels: (ch) => ch.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !ch.isDatasetVisible(i), fontColor: "#475569",
-              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#334155" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
-              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#334155" })) } },
+              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#0f172a" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
+              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#0f172a" })) } },
           tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true,
             itemSort: (a, b) => (a.dataset.type === "line") - (b.dataset.type === "line"),
             callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + fmt(c.raw) : fmt(c.raw)}`,
@@ -675,29 +693,28 @@
       if (!ch || i === est.arrIdx) return;
       est.arrIdx = i;
       ch.update("none");
-      try { ch.tooltip.setActiveElements([0, 1, 2].map((d) => ({ datasetIndex: d, index: i })), { x: 0, y: 0 }); ch.update("none"); } catch (e) {}
-      const b = est.raiz && est.raiz.querySelector(".vd-nav b");
-      if (b && s[i]) b.textContent = NM_ARR[s[i].month - 1] + "/" + String(s[i].year).slice(2);
+      const b = est.raiz && est.raiz.querySelector("#vd-sel");
+      if (b && s[i]) { const v = Number(s[i].vendas) || 0, d = Number(s[i].distratos) || 0, l = v - d;
+        b.innerHTML = `<b>${NM_ARR[s[i].month - 1]}/${String(s[i].year).slice(2)}</b><span>${v.toLocaleString("pt-BR")} vendas · ${d.toLocaleString("pt-BR")} distratos · saldo ${l > 0 ? "+" : ""}${l.toLocaleString("pt-BR")}</span>`; }
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
     };
-    cv.addEventListener("pointerdown", (ev) => {
-      if (ev.pointerType === "mouse" && ev.button !== 0) return;
-      a = { x0: ev.clientX, y0: ev.clientY, id: ev.pointerId, ativo: false };
-    });
-    cv.addEventListener("pointermove", (ev) => {
-      if (!a || ev.pointerId !== a.id) return;
+    // 13/12/2026: no celular usa os eventos de toque (o navegador cancelava os de ponteiro e o arraste falhava).
+    const pt = (ev) => (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]) || ev;
+    const inicio = (ev) => { const p = pt(ev); a = { x0: p.clientX, y0: p.clientY, ativo: false }; };
+    const mover = (ev) => {
+      if (!a) return;
+      const p = pt(ev);
       if (!a.ativo) {
-        const dx = Math.abs(ev.clientX - a.x0), dy = Math.abs(ev.clientY - a.y0);
-        if (dy > dx && dy > 8) { a = null; return; }
+        const dx = Math.abs(p.clientX - a.x0), dy = Math.abs(p.clientY - a.y0);
+        if (dy > dx && dy > 10) { a = null; return; }
         if (dx < 6) return;
         a.ativo = true;
-        try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
       }
-      ev.preventDefault();
-      mostrar(idxDe(ev));
-    });
-    const fim = (ev, cancelou) => {
-      if (!a || ev.pointerId !== a.id) return;
+      if (ev.cancelable) ev.preventDefault();
+      mostrar(idxDe(p));
+    };
+    const fim = (cancelou) => {
+      if (!a) return;
       const foi = a.ativo; a = null;
       if (!foi) return;
       est.semClique = Date.now();
@@ -707,8 +724,20 @@
       est.ano = it.year; est.meses = [it.month];
       recarregar(false);
     };
-    cv.addEventListener("pointerup", (ev) => fim(ev, false));
-    cv.addEventListener("pointercancel", (ev) => fim(ev, true));
+    cv.addEventListener("touchstart", inicio, { passive: true });
+    cv.addEventListener("touchmove", mover, { passive: false });
+    cv.addEventListener("touchend", () => fim(false));
+    cv.addEventListener("touchcancel", () => fim(true));
+    let rato = false;
+    cv.addEventListener("mousedown", (ev) => { if (ev.button !== 0) return; rato = true; inicio(ev); });
+    // Um par só de ouvintes na janela (o gráfico é redesenhado a cada troca de mês).
+    est.ratoMove = (ev) => { if (rato) mover(ev); };
+    est.ratoUp = () => { if (rato) { rato = false; fim(false); } };
+    if (!est.ratoLigado) {
+      est.ratoLigado = true;
+      window.addEventListener("mousemove", (ev) => est.ratoMove && est.ratoMove(ev));
+      window.addEventListener("mouseup", () => est.ratoUp && est.ratoUp());
+    }
   }
 
   // 10/12/2026: aviso quando a busca termina. A pessoa pode sair da tela ou do app; ao terminar, aparece uma
@@ -740,6 +769,7 @@
     setTimeout(() => t.remove(), 8000);
   }
   async function avisarFim(ok) {
+    if (est.silencio) return;
     const naTela = !document.hidden && window.location.hash === "#vendas";
     if (naTela && !est.avisar) return;
     const titulo = ok ? "Vendas e distratos atualizados" : "Vendas e distratos não atualizaram";
@@ -790,7 +820,15 @@
     est.raiz = raiz;
     if (!C()) { pintar(); return; }
     if (est.carregado && !forcar) { pintar(); return; }
+    if (est.carregando && !forcar) { pintar(); return; } // a abertura já está buscando: pinta ao terminar
     await recarregar(!!forcar);
+  }
+
+  // 12/12/2026: busca o período padrão durante a abertura do app, sem tela e sem aviso.
+  async function preparar() {
+    if (!C() || est.carregado || est.carregando) return;
+    est.silencio = true;
+    try { await recarregar(false); } finally { est.silencio = false; }
   }
 
   // 10/12/2026: situação do batimento comercial (_meta) e pedido para o servidor preencher a tabela.
@@ -810,5 +848,5 @@
     } catch (e) {}
   }
 
-  window.IntegraCelularVendas = { abrir, _est: est, metaBatimento, pedirBatimento };
+  window.IntegraCelularVendas = { abrir, preparar, _est: est, metaBatimento, pedirBatimento };
 })();

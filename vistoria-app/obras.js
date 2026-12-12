@@ -45,11 +45,38 @@
       est.obras = Object.values(ult).map(resumo);
       est.acomp = {};
       ((a && a.data) || []).forEach((l) => { est.acomp[String(l.id)] = l; });
+      lerLotes();
     } catch (e) {
       est.erro = (e && e.message) || String(e);
     }
     est.carregando = false;
     pintar();
+  }
+
+  /* 13/12/2026: nº de lotes de cada obra (estoque_comercial pelo empreendimento = centro de custo da obra, sem a
+     unidade de área bruta ≥ 20.000 m², mesma regra do Estoque) para o custo por lote. Vem depois, sem travar a tela. */
+  async function lerLotes() {
+    try {
+      const ids = (est.obras || []).map((o) => o.cc);
+      if (!ids.length) return;
+      const cont = {};
+      for (let de = 0; de < 50000; de += 1000) {
+        const r = await window.sb.from("estoque_comercial").select("enterprise_id, area").order("id").range(de, de + 999);
+        if (r.error) throw r.error;
+        (r.data || []).forEach((l) => { if (num(l.area) < 20000) { const k = String(l.enterprise_id); cont[k] = (cont[k] || 0) + 1; } });
+        if (!r.data || r.data.length < 1000) break;
+      }
+      // O RAO às vezes usa o centro da obra (15312) e o estoque o do empreendimento (15300): sem lote no centro exato,
+      // vale o único empreendimento com os mesmos 3 primeiros dígitos.
+      est.obras.forEach((o) => {
+        if (cont[o.cc]) { o.lotes = cont[o.cc]; o.lotesEmp = ""; return; }
+        const irmaos = Object.keys(cont).filter((k) => k.slice(0, 3) === o.cc.slice(0, 3));
+        o.lotes = irmaos.length === 1 ? cont[irmaos[0]] : 0;
+        o.lotesEmp = irmaos.length === 1 ? irmaos[0] : "";
+      });
+      est.lotesOk = true;
+      pintar();
+    } catch (e) { console.warn("[obras] lotes: " + ((e && e.message) || e)); }
   }
 
   // Mesma conta de RaoObraApp.serieObra/calcular: até o mês do RAO vale o realizado; depois, o projetado.
@@ -144,17 +171,50 @@
     return `<div class="ob-barra ${cls || ""}"><i style="width:${Math.max(0, Math.min(100, num(p)))}%"></i></div>`;
   }
 
+  // 13/12/2026: custo por lote (custo total da obra ÷ lotes do empreendimento no estoque).
+  const porLote = (o) => (o.lotes > 0 ? o.orcado / o.lotes : null);
+  const lotesTxt = (o) => (!est.lotesOk ? "…" : o.lotes > 0 ? o.lotes.toLocaleString("pt-BR") + " lotes" + (o.lotesEmp ? " (empreend. " + o.lotesEmp + ")" : "") : "sem lotes no estoque");
+
+  // 13/12/2026: resumo no topo (cartão verde, padrão IntegraUI.hero): obras, custo total, lotes e custo médio por lote (sem o físico médio, a pedido).
+  function htmlResumoObras(l) {
+    const UI = window.IntegraUI;
+    if (!UI || !l.length) return "";
+    const custo = l.reduce((t, o) => t + num(o.orcado), 0), pago = l.reduce((t, o) => t + num(o.pago), 0);
+    const comLote = l.filter((o) => o.lotes > 0);
+    const lotes = comLote.reduce((t, o) => t + o.lotes, 0), custoComLote = comLote.reduce((t, o) => t + num(o.orcado), 0);
+    return UI.hero({ rotulo: "Obras em andamento", valor: String(l.length), sub: `pago ${mi(pago)} · ${pct(custo ? pago / custo * 100 : 0, 0)} do custo`,
+      kpis: [
+        { v: mi(custo), r: "custo total" },
+        { v: est.lotesOk ? lotes.toLocaleString("pt-BR") : "…", r: "lotes" },
+        { v: est.lotesOk && lotes ? mi(custoComLote / lotes) : "…", r: "custo médio por lote" }
+      ],
+      nota: est.lotesOk && comLote.length < l.length ? "Custo médio por lote só das obras com lotes no estoque (" + comLote.length + " de " + l.length + ")." : "" });
+  }
+
   function htmlLista() {
     const l = est.obras.slice().sort((a, b) => a.cc.localeCompare(b.cc));
     if (!l.length) return `<div class="aviso"><b>Nenhuma obra com RAO</b>Os RAOs são enviados em Engenharia › Custo da obra no computador.</div>`;
-    return `<p class="ob-dica">Toque numa obra para ver custo, pagamentos, prazo e etapas.</p>` + l.map((o) => {
+    return htmlResumoObras(l) + `<p class="ob-dica">Toque numa obra para ver custo, pagamentos, prazo e etapas.</p>` + l.map((o) => {
       const pc = o.orcado ? o.realizado / o.orcado * 100 : 0;
+      const pl = porLote(o);
       return `<button type="button" class="card ob-item" data-obra="${esc(o.cc)}">
         <div class="ob-item-top"><b>${esc(o.cc)} · ${esc(o.nome)}</b><span>›</span></div>
         <div class="ob-item-num"><span>Custo <b>${mi(o.orcado)}</b></span><span>Pago <b>${mi(o.pago)}</b></span>${o.fisReal != null ? `<span>Físico <b>${pct(o.fisReal, 0)}</b></span>` : ""}</div>
+        <div class="ob-item-lote"><span>Custo por lote <b>${pl != null ? mi(pl) : "—"}</b></span><small>${lotesTxt(o)}</small></div>
         ${barra(pc)}<small>${pct(pc, 0)} do custo realizado · RAO de ${ym(o.ref)}</small>
       </button>`;
     }).join("");
+  }
+
+  function htmlLoteObra(o) {
+    const pl = porLote(o);
+    if (pl == null) return "";
+    // 13/12/2026: orçado por unidade (orçamento ÷ lotes) e estimado por unidade (tendência = realizado + a realizar ÷ lotes).
+    const estim = num(o.tendencia) > 0 ? o.tendencia / o.lotes : null;
+    const dif = estim != null ? estim - pl : 0;
+    return `<div class="card ob-lote"><div><small>Custo orçado por unidade</small><b>${mi(pl)}</b></div>
+      <div><small>Custo estimado por unidade</small><b class="${estim == null ? "" : dif > 0.5 ? "ruim" : "bom"}">${estim != null ? mi(estim) : "—"}</b>${estim != null && Math.abs(dif) >= 1 ? `<small class="${dif > 0 ? "ruim" : "bom"}">${dif > 0 ? "+" : "−"}${mi(Math.abs(dif))} por unidade</small>` : ""}</div>
+      <div><small>Unidades</small><b>${o.lotes.toLocaleString("pt-BR")}</b></div></div>`;
   }
 
   function prazoCorrido(o) {
@@ -560,7 +620,7 @@
     if (!abas.some((x) => x[0] === est.aba)) est.aba = "resumo";
     const corpo = est.aba === "datas" ? htmlPrazo(o)
       : est.aba === "caucao" ? htmlCaucao(o, true)
-      : htmlCusto(o) + htmlPrazoBarra(o) + htmlLoteamento(o) + htmlEtapas(o);
+      : htmlLoteObra(o) + htmlCusto(o) + htmlPrazoBarra(o) + htmlLoteamento(o) + htmlEtapas(o);
     return `<button type="button" class="ob-voltar" id="ob-voltar">‹ Todas as obras</button>
       <h2 class="ob-tit">${esc(o.cc)} · ${esc(o.nome)}</h2>
       <div class="mk-abas" role="tablist">${abas.map(([k, t]) => `<button type="button" role="tab" class="${est.aba === k ? "on" : ""}" data-ob-aba="${k}" aria-selected="${est.aba === k}">${t}</button>`).join("")}</div>

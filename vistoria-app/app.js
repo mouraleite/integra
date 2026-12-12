@@ -18,6 +18,7 @@
   const raiz = document.getElementById("raiz");
   const estado = { parceiro: false, aba: "novas", tela: "inicio", conta: null, usuario: null, perms: {}, admin: false, vistorias: [], carregouVistorias: false };
 
+  const AREA_RISCO = /COMERCIAL|FINANCEIR|DIRETOR|COBRANCA|TESOURARIA|FP&A/;
   /* Módulos do app. pode(): mesma regra do menu do Integra (perfil em public.perfis; administrador vê tudo).
      Para um módulo novo: incluir aqui e criar a tela (como vendas.js). */
   const temAcao = (perms, base) => ["_acessar", "_visualizar", "_editar"].some((a) => perms[base + a] === true);
@@ -28,7 +29,8 @@
       pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: lotes com risco de a venda cair (0% pago, entrada, NEX, cláusula suspensiva). Mesma permissão do Dashboard Comercial.
     { id: "risco", nome: "Risco distrato", icone: '<svg class="ic-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5h10l4.5 4.5v13.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1z" fill="#fff" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M14 2.5V7h4.5" fill="#e2e8f0" stroke="#475569" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 9h7M6 12h8M6 15h5" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round"/><circle cx="17" cy="17" r="5.5" fill="#dc2626"/><path d="M14.8 14.8l4.4 4.4M19.2 14.8l-4.4 4.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>', texto: "Lotes em risco de distrato: 0% pago, entrada, NEX e cláusula suspensiva",
-      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
+      // 12/12/2026: tem dados de clientes: só comercial, financeiro (inclui cobrança, tesouraria e FP&A) e diretores.
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") && AREA_RISCO.test(String(u.profile_name || u.perfil || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()) },
     // 10/12/2026: custo, pagamentos, prazo e etapas das obras (RAO). Quem tem Custo da obra ou Acompanhamento de obra.
     { id: "obras", nome: "Obras", icone: '<svg class="ic-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 6.5l11 2.6V15H3.2z" fill="#f59e0b" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><path d="M4 9.2l7 1.6M3.6 12l7.6 1.3" stroke="#b45309" stroke-width=".7"/><path d="M13.5 9h4.6l3.4 4.2V17h-8z" fill="#facc15" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/><path d="M14.7 10.2h3l2.2 2.8h-5.2z" fill="#bae6fd"/><rect x="1.8" y="15" width="20.2" height="2.2" rx=".6" fill="#475569"/><circle cx="6" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="6" cy="18.6" r=".9" fill="#cbd5e1"/><circle cx="18" cy="18.6" r="2.4" fill="#1f2937"/><circle cx="18" cy="18.6" r=".9" fill="#cbd5e1"/></svg>', texto: "Custo da obra, quanto já foi pago, prazo e etapas",
       pode: (u, perms) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some((b) => temAcao(perms, b)) },
@@ -39,7 +41,7 @@
     { id: "estoque", nome: "Estoque", icone: "🗺️", texto: "Lotes disponíveis, em reserva técnica e reservados",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
-    { id: "compras", nome: "Compras", icone: "🛒", texto: "Pedidos de compra autorizados que ainda não receberam nota",
+    { id: "compras", nome: "Compras", icone: "🛒", texto: "Pendências da área e prazos das notas fiscais",
       pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: processos de financiamento bancário: etapas vencidas, liberação dos recursos, parcelas do cliente.
     { id: "financiamento", nome: "Financiamento", icone: "🏦", texto: "Processos em andamento, etapas vencidas, liberação dos recursos e parcelas",
@@ -130,11 +132,13 @@
   const PORTAL_CORRETOR = "https://mouraleite.cvcrm.com.br/corretor";
   // 11/12/2026: logo sem fundo branco e três entradas (funcionário, cliente, parceiro terrenista).
   function telaEntrar(erro) {
+    if (window.fecharAbertura) window.fecharAbertura();
     const op = (id, ic, tit, sub, href) => `<${href ? `a href="${href}"` : `button type="button" id="${id}"`} class="entrar-op">
         <span class="ic">${ic}</span><span class="tx"><b>${tit}</b><small>${sub}</small></span><span class="seta">›</span></${href ? "a" : "button"}>`;
     raiz.innerHTML = `<div class="entrar">
       <img src="/vistoria-app/logo-ml.png?v=1" alt="Moura Leite">
       <h1>Moura Leite</h1>
+      <div class="entrar-ass"><b>Transformando lugares</b> para que pessoas possam transformar suas vidas.</div>
       <p>Como você quer entrar?</p>
       <div class="entrar-ops">
         ${op("entrar", "💼", "Sou funcionário", "Conta Microsoft da Moura Leite")}
@@ -145,12 +149,14 @@
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
       ${dicaInstalar()}
     </div>`;
-    document.getElementById("entrar").onclick = entrar;
-    document.getElementById("entrar-parceiro").onclick = entrar;
+    // 12/12/2026: guarda a escolha "parceiro" na aba; com e-mail da Moura Leite, o ADM entra simulando a visão do parceiro.
+    document.getElementById("entrar-parceiro").onclick = () => { try { sessionStorage.setItem("integra-entrada", "parceiro"); } catch (e) {} entrar(); };
+    document.getElementById("entrar").onclick = () => { try { sessionStorage.removeItem("integra-entrada"); } catch (e) {} entrar(); };
     ligarInstalar();
   }
 
   function telaAviso(titulo, texto) {
+    if (window.fecharAbertura) window.fecharAbertura();
     raiz.innerHTML = `<header>
         <img src="/vistoria-app/icone-192.png?v=2" alt="">
         <div class="tit"><b>Moura Leite</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
@@ -202,11 +208,21 @@
     };
   }
 
-  async function entrar() {
+  /* 12/12/2026: quem volta da tela da Microsoft pelo "voltar" do celular deixa a marca de login em andamento
+     (interaction_in_progress) e o próximo toque falhava. Limpa a marca e tenta de novo uma vez. */
+  function limparLoginPendente() {
+    [window.sessionStorage, window.localStorage].forEach((st) => {
+      try { Object.keys(st).filter((k) => /interaction\.status|request\.params|request\.state|interaction_in_progress/i.test(k)).forEach((k) => st.removeItem(k)); } catch (e) {}
+    });
+    try { document.cookie.split(";").map((c) => c.split("=")[0].trim()).filter((k) => /^msal\./.test(k)).forEach((k) => { document.cookie = k + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"; }); } catch (e) {}
+  }
+  async function entrar(tentou) {
     try {
       await msalApp.loginRedirect({ scopes: ["User.Read"], prompt: "select_account" });
     } catch (e) {
-      telaEntrar("Não foi possível abrir o login: " + ((e && e.message) || e));
+      const msg = String((e && (e.errorCode || e.message)) || e);
+      if (!tentou && /interaction_in_progress/.test(msg)) { limparLoginPendente(); return entrar(true); }
+      telaEntrar("Não foi possível abrir o login. Feche o app e abra de novo.");
     }
   }
 
@@ -240,6 +256,11 @@
     estado.vistorias = await window.DadosEngenharia.tabela("vistorias")
       .listar({ filtros: [["app_responsavel_email", "eq", estado.usuario.email]] });
     estado.carregouVistorias = true;
+    try {
+      const snap = VR() ? await window.DadosNucleo.lerConfig(VR().DOC, VR().COLECAO) : null;
+      estado.regraLigada = !!(snap && snap.exists && snap.exists() && snap.data() && snap.data().ligada === true);
+    } catch (e) { estado.regraLigada = false; }
+    if (estado.regraLigada) await Promise.race([conferirPush(), new Promise((ok) => setTimeout(ok, 1500))]);
   }
 
   /** E-mail do funcionário simulado: ?como=email no endereço (guardado na aba para sobreviver ao login). */
@@ -275,32 +296,58 @@
     return unidade && !/^n\/d$/i.test(unidade) ? unidade : "Unidade não informada";
   }
 
-  const contarNovas = () => estado.vistorias.filter((v) => v.status === "aguardando_fotos").length;
+  // Regra do app de vistoria (js/engenharia/vistoria-regra.js): prazo em dias úteis, dispensadas e push.
+  const VR = () => window.VistoriaRegra;
+  const hojeIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const ehDispensada = (v) => v.status === "concluida" && (v.closedBy === "cliente_adimplente" || !!v.dispensada);
+  const novasDe = () => estado.vistorias.filter((v) => v.status === "aguardando_fotos");
+  function restantes(v) {
+    const p = v.app && v.app.prazo;
+    return p && VR() ? VR().diasUteisRestantes(hojeIso(), p) : null;
+  }
+  const contarNovas = () => novasDe().length;
+  const temUrgente = () => novasDe().some((v) => { const r = restantes(v); return r != null && r <= 2; });
 
   function htmlVistoria() {
-    const novas = estado.vistorias.filter((v) => v.status === "aguardando_fotos")
-      .sort((a, b) => String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt")
-        || String(a.empreendimento || "").localeCompare(String(b.empreendimento || ""), "pt")
-        || String(a.unidade || "").localeCompare(String(b.unidade || ""), "pt", { numeric: true }));
-    const feitas = estado.vistorias.filter((v) => v.status === "aguardando_validacao" || v.status === "concluida")
+    const novas = novasDe().sort((a, b) => String((a.app && a.app.prazo) || "9999").localeCompare(String((b.app && b.app.prazo) || "9999"))
+      || String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt")
+      || String(a.empreendimento || "").localeCompare(String(b.empreendimento || ""), "pt")
+      || String(a.unidade || "").localeCompare(String(b.unidade || ""), "pt", { numeric: true }));
+    const feitas = estado.vistorias.filter((v) => (v.status === "aguardando_validacao" || v.status === "concluida") && !ehDispensada(v))
       .sort((a, b) => (dataDe(b.enviadoEm) || 0) - (dataDe(a.enviadoEm) || 0));
-    const lista = estado.aba === "novas" ? novas : feitas;
+    const dispensadas = estado.vistorias.filter(ehDispensada)
+      .sort((a, b) => (dataDe(b.closedAt) || 0) - (dataDe(a.closedAt) || 0));
+    const lista = estado.aba === "novas" ? novas : estado.aba === "dispensadas" ? dispensadas : feitas;
+    const vazio = { novas: "Nenhuma vistoria nova para você agora.", feitas: "Você ainda não enviou vistorias pelo app.", dispensadas: "Nenhuma vistoria dispensada." };
 
     let corpo = "";
     if (!lista.length) {
-      corpo = `<div class="vazio">${estado.aba === "novas" ? "Nenhuma vistoria nova para você agora." : "Você ainda não enviou vistorias pelo app."}</div>`;
+      corpo = `<div class="vazio">${vazio[estado.aba] || vazio.novas}</div>`;
     } else if (estado.aba === "novas") {
-      let grupo = "";
       lista.forEach((v) => {
-        const g = [v.cidade, v.empreendimento].filter(Boolean).join(" · ");
-        if (g !== grupo) { grupo = g; corpo += `<div class="grupo">${esc(g || "Sem empreendimento")}</div>`; }
+        const r = restantes(v);
+        const et = r != null && VR() ? VR().etiquetaPrazo(r) : null;
+        const auto = v.origem === "auto" || (v.app && v.app.origemAuto);
+        const origem = auto ? "Automática" : (v.requestedBy ? "Pedido de " + v.requestedBy : "");
         const quando = v.app && v.app.atribuidoEm ? "Recebida em " + dataBr(v.app.atribuidoEm) : "";
         corpo += `<div class="card">
-          <div class="lote">${esc(rotuloLote(v))}</div>
-          <div class="emp">${esc([v.costCenterId, v.empreendimento].filter(Boolean).join(" - "))}</div>
+          <div class="lote">${esc(rotuloLote(v))}${et ? `<span class="prazo prazo-${et.nivel}">${esc(et.texto)}</span>` : ""}</div>
+          <div class="emp">${esc([v.cidade, [v.costCenterId, v.empreendimento].filter(Boolean).join(" - ")].filter(Boolean).join(" · "))}</div>
+          ${origem || v.clienteEmDia ? `<div class="vs-tags">${origem ? `<span class="vs-tag">${esc(origem)}</span>` : ""}${v.clienteEmDia ? `<span class="vs-tag vs-tag-pago">Cliente já pagou tudo</span>` : ""}</div>` : ""}
           <div class="info">
-            <span class="quando">${esc(quando)}</span>
+            <span class="quando">${esc(quando)}${v.app && v.app.prazo ? " · prazo " + esc(dataBr(v.app.prazo + "T12:00:00")) : ""}</span>
             <a class="btn" href="/vistoria.html?id=${encodeURIComponent(v.id)}&app=1">Fazer vistoria</a>
+          </div>
+        </div>`;
+      });
+    } else if (estado.aba === "dispensadas") {
+      lista.forEach((v) => {
+        corpo += `<div class="card">
+          <div class="lote">${esc(rotuloLote(v))}</div>
+          <div class="emp">${esc([v.cidade, v.empreendimento].filter(Boolean).join(" · "))}</div>
+          <div class="info">
+            <span class="quando">O cliente pagou todas as parcelas, não precisa mais.</span>
+            <span class="selo ok">Dispensada</span>
           </div>
         </div>`;
       });
@@ -318,20 +365,69 @@
       });
     }
 
+    const pushOk = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const avisosBtn = pushOk && estado.regraLigada && estado.pushStatus !== "inscrito"
+      ? `<button type="button" id="vs-avisos" class="vs-avisos">🔔 Receber avisos de vistoria</button>` : "";
     return `<div class="abas">
           <button type="button" data-aba="novas" class="${estado.aba === "novas" ? "on" : ""}">Novas<span class="qtd">${novas.length}</span></button>
-          <button type="button" data-aba="feitas" class="${estado.aba === "feitas" ? "on" : ""}">Realizadas<span class="qtd">${feitas.length}</span></button>
+          <button type="button" data-aba="feitas" class="${estado.aba === "feitas" ? "on" : ""}">Feitas<span class="qtd">${feitas.length}</span></button>
+          ${dispensadas.length ? `<button type="button" data-aba="dispensadas" class="${estado.aba === "dispensadas" ? "on" : ""}">Dispensadas<span class="qtd">${dispensadas.length}</span></button>` : ""}
         </div>
+        ${avisosBtn}
         <div class="barra"><span>Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="atualizar">Atualizar</button></div>
         ${corpo}`;
   }
 
+  /* Push no celular: pede a permissão, inscreve o aparelho e grava em /api/vistoria-app. */
+  function chaveBytes(b64) {
+    const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
+  async function apiVistoriaApp(metodo, corpo) {
+    const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+    const h = Object.assign({ "Content-Type": "application/json" }, token ? { "X-Integra-Token": token } : {});
+    const r = await fetch("/api/vistoria-app", { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Falha " + r.status);
+    return j;
+  }
+  async function conferirPush() {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+      const reg = await navigator.serviceWorker.getRegistration("/vistoria-app/");
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      estado.pushStatus = sub && Notification.permission === "granted" ? "inscrito" : "";
+    } catch (e) {}
+  }
+  async function ativarPush() {
+    const btn = document.getElementById("vs-avisos");
+    if (btn) { btn.disabled = true; btn.textContent = "Ativando…"; }
+    try {
+      const cfg = await apiVistoriaApp("GET");
+      if (!cfg.ativo || !cfg.chave) throw new Error("Os avisos no celular ainda não foram configurados no Integra.");
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("Permita as notificações do Integra nas configurações do celular.");
+      const reg = await navigator.serviceWorker.getRegistration("/vistoria-app/");
+      if (!reg) throw new Error("Feche e abra o app de novo para ativar os avisos.");
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(cfg.chave) });
+      await apiVistoriaApp("POST", { acao: "inscrever", inscricao: sub.toJSON(), aparelho: navigator.userAgent.slice(0, 150) });
+      estado.pushStatus = "inscrito";
+      pintar();
+    } catch (e) {
+      alert((e && e.message) || String(e));
+      if (btn) { btn.disabled = false; btn.textContent = "🔔 Receber avisos de vistoria"; }
+    }
+  }
+
   function htmlInicio() {
-    return `<div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
+    // 12/12/2026: a versão fica no pé da tela (acima da barra de baixo), mesmo com os quadros fechados.
+    return `<div class="ini"><div class="ola">Olá, ${esc(primeiroNome(estado.usuario.nome))}</div>
       ${htmlResumo()}
       ${liberados().length ? "" : `<p class="rodape-ini">Nenhum módulo liberado para o seu perfil ainda. Fale com o administrador.</p>`}
-      ${versaoIntegra ? htmlVersao() : `<span data-versao></span>`}
-      ${dicaInstalar()}`;
+      ${dicaInstalar()}
+      ${versaoIntegra ? htmlVersao(true) : `<span class="versao-integra curta" data-versao></span>`}</div>`;
   }
 
   /* 10/12/2026: na home, lotes vendidos e distratados hoje, na semana e no mês (Sienge, mesma conta do Dashboard Comercial: contratos
@@ -365,17 +461,14 @@
       .slice(0, 3);
     const topV = lista("v"), topD = lista("d");
     const nosDois = new Set(topV.filter((id) => topD.indexOf(id) >= 0));
-    // 10/12/2026: um ranking por vez (abas Mais vendem / Mais distratam), linhas mais arejadas.
+    // 13/12/2026: ranking em lista simples (posição, empreendimento, número), alinhado à esquerda.
+    const curtoEmp = (n) => String(n || "").replace(/^[A-ZÇÃÁÉÍÓÚÂÊÔÕ ]+ - /, "");
     const rank = (ids, k) => {
-      if (!ids.length) return `<small class="ini-sub ini-rk-vazio">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período.</small>`;
-      const max = emp[ids[0]][k] || 1;
-      return ids.map((id, i) => {
+      if (!ids.length) return `<p class="ini-tp-vazio">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período.</p>`;
+      return `<ol class="ini-tp-lista">${ids.map((id, i) => {
         const e = emp[id], dois = nosDois.has(id), s = e.v - e.d;
-        return `<div class="ini-rk2"><span class="ini-rk-n">${i + 1}</span>
-          <span class="ini-rk2-c"><span class="ini-rk2-top"><span class="ini-rk-nome">${esc(e.nome)}</span><b class="ini-rk-q">${e[k]}</b></span>
-            <span class="ini-rk-bar"><i style="width:${(e[k] / max * 100).toFixed(1)}%"></i></span>
-            ${dois ? `<span class="ini-rk-dois">⇄ ${k === "v" ? `também distratou ${e.d}` : `também vendeu ${e.v}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></span>` : ""}</span></div>`;
-      }).join("");
+        return `<li><span class="ini-tp-n">${i + 1}</span><span class="ini-tp-nome">${esc(curtoEmp(e.nome))}${dois ? `<small>${k === "v" ? `${e.d} distrato${e.d === 1 ? "" : "s"}` : `${e.v} venda${e.v === 1 ? "" : "s"}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></small>` : ""}</span><b class="ini-tp-q">${e[k]}</b></li>`;
+      }).join("")}</ol>`;
     };
     const rk = resumo.rk === "d" ? "d" : "v";
     const nomePer = per === "hoje" ? "hoje" : per === "semana" ? "na semana (desde " + esc(v.desde) + ")" : "no mês";
@@ -387,25 +480,55 @@
         <div class="s ${cls(saldo)}"><b>${sinal(saldo)}</b><span>saldo</span></div>
       </div>
       ${barra}
-      <div class="ini-rks ini-rk ${rk}">
-        <div class="ini-rk-abas"><button type="button" class="${rk === "v" ? "on v" : ""}" data-rk="v">🏆 Mais vendem</button><button type="button" class="${rk === "d" ? "on d" : ""}" data-rk="d">⚠️ Mais distratam</button></div>
+      <div class="ini-tp ini-tp-${rk}">
+        <div class="ini-tp-abas"><button type="button" class="${rk === "v" ? "on" : ""}" data-rk="v">Mais vendem</button><button type="button" class="${rk === "d" ? "on" : ""}" data-rk="d">Mais distratam</button></div>
         ${rank(rk === "v" ? topV : topD, rk)}
-        <small class="ini-sub ini-rk-per">Top 3 ${nomePer}</small>
+        <small class="ini-tp-per">Top 3 ${nomePer}</small>
       </div>
     </div>`;
   }
 
   /* 11/12/2026: a home em seções fechadas. Cada assunto mostra só o resumo numa linha; ao tocar, abre o detalhe e o
-     botão "Ver mais detalhes" leva à página do assunto. O que fica aberto é guardado no aparelho. */
-  const CHAVE_ABERTOS = "integra-celular-home-abertos-v1";
-  const abertos = (() => { try { return new Set(JSON.parse(localStorage.getItem(CHAVE_ABERTOS) || "[]")); } catch (e) { return new Set(); } })();
+     botão "Ver mais detalhes" leva à página do assunto.
+     12/12/2026: ao entrar no app, todos os assuntos começam fechados (o aberto vale só enquanto o app está aberto). */
+  // 11/12/2026: sanfona — só um quadro aberto por vez (abrir um fecha os outros).
+  const abertos = new Set();
+  try { localStorage.removeItem("integra-celular-home-abertos-v1"); } catch (e) {}
   function alternarSecao(id) {
-    if (abertos.has(id)) abertos.delete(id); else abertos.add(id);
-    try { localStorage.setItem(CHAVE_ABERTOS, JSON.stringify([...abertos])); } catch (e) {}
+    if (abertos.has(id)) abertos.delete(id); else { abertos.clear(); abertos.add(id); }
+  }
+  // 12/12/2026: ordem dos assuntos escolhida pela pessoa (segurar e arrastar), guardada no aparelho por usuário.
+  const chaveOrdem = () => "integra-celular-home-ordem:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  function ordemSecoes() { try { const o = JSON.parse(localStorage.getItem(chaveOrdem()) || "[]"); return Array.isArray(o) ? o : []; } catch (e) { return []; } }
+  function guardarOrdem(ids) { try { localStorage.setItem(chaveOrdem(), JSON.stringify(ids)); } catch (e) {} salvarPrefServidor(); }
+  /* 13/12/2026: preferências (ordem da Início e favoritos da barra) também no servidor, por usuário,
+     para valerem em outro aparelho ou depois de limpar o navegador. O servidor vale mais que o aparelho. */
+  const chavePref = () => "app_celular/pref:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  let prefTimer = null;
+  function salvarPrefServidor() {
+    if (estado.simulando || !estado.usuario || !window.DadosNucleo || !window.DadosNucleo.trocarConfiguracao) return;
+    clearTimeout(prefTimer);
+    prefTimer = setTimeout(() => {
+      let favs = [];
+      try { favs = JSON.parse(localStorage.getItem(chaveFav()) || "[]") || []; } catch (e) {}
+      const pref = { ordem: ordemSecoes(), favs: Array.isArray(favs) ? favs : [], em: new Date().toISOString() };
+      window.DadosNucleo.trocarConfiguracao(chavePref(), () => JSON.stringify(pref)).catch(() => {});
+    }, 800);
+  }
+  async function carregarPrefServidor() {
+    if (estado.simulando || !estado.usuario || !window.DadosNucleo || !window.DadosNucleo.lerConfiguracao) return false;
+    try {
+      let v = await window.DadosNucleo.lerConfiguracao(chavePref());
+      if (!v) return false;
+      if (typeof v === "string") v = JSON.parse(v);
+      if (Array.isArray(v.ordem)) localStorage.setItem(chaveOrdem(), JSON.stringify(v.ordem));
+      if (Array.isArray(v.favs)) localStorage.setItem(chaveFav(), JSON.stringify(v.favs.slice(0, MAX_FAV)));
+      return true;
+    } catch (e) { return false; }
   }
   function secao(id, ic, tit, resumoTxt, corpo, ir, cls) {
     const ab = abertos.has(id);
-    return `<section class="ini-sec${ab ? " aberta" : ""}${cls ? " " + cls : ""}">
+    return `<section class="ini-sec${ab ? " aberta" : ""}${cls ? " " + cls : ""}" data-sec-id="${id}">
       <button type="button" class="ini-sec-cab" data-sec="${id}" aria-expanded="${ab}">
         <span class="ini-sec-ic">${ic}</span><span class="ini-sec-tx"><b>${tit}</b><small>${resumoTxt}</small></span><span class="ini-sec-seta" aria-hidden="true"></span>
       </button>
@@ -455,6 +578,48 @@
     if (perto) partes.push(`<b>${perto}</b> entrega em até 90 dias`);
     return partes.join(" · ");
   }
+  /* 13/12/2026: contratos com alto risco de distrato (já podem ser cancelados ou cancelam em até 30 dias), da mesma
+     lista da tela Risco (configuracoes comercial/risco_cancelamento). Sem sub judice. Sem nome nem CPF na home. */
+  // 13/12/2026: mesma conta e mesmas palavras da tela Risco de distrato (todos os lotes com atraso, sem sub judice),
+  // separados por prazo: já podem cair, em até 30 dias e de 31 a 90 dias.
+  function riscoAlto() {
+    const D = resumo.risco;
+    if (!D || D.erro) return null;
+    const h = new Date(); h.setHours(12, 0, 0, 0);
+    const dias = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? Math.round((new Date(+m[1], +m[2] - 1, +m[3], 12) - h) / 864e5) : null; };
+    const todos = (D.itens || []).filter((t) => !t.subj && t.tipo !== "n" && (Number(t.atraso) || 0) > 0).map((t) => Object.assign({}, t, { d: dias(t.cancela) }));
+    const l = todos.slice().sort((a, b) => (a.d == null ? 9e9 : a.d) - (b.d == null ? 9e9 : b.d) || (Number(b.valor) || 0) - (Number(a.valor) || 0));
+    const ja = l.filter((t) => t.d != null && t.d <= 0).length;
+    const d30 = l.filter((t) => t.d != null && t.d > 0 && t.d <= 30).length;
+    const d90 = l.filter((t) => t.d != null && t.d > 30 && t.d <= 90).length;
+    return { l, ja, d30, d90, valor: l.reduce((s, t) => s + (Number(t.valor) || 0), 0) };
+  }
+  function resumoRisco() {
+    if (!resumo.risco) return carregandoTxt;
+    if (resumo.risco.erro) return "Sem leitura da lista de risco agora";
+    const r = riscoAlto();
+    if (!r.l.length) return "Nenhum lote em risco de distrato";
+    return `<b class="neg">${r.l.length}</b> ${r.l.length === 1 ? "lote" : "lotes"} em risco · <b>${r.ja}</b> já ${r.ja === 1 ? "pode" : "podem"} cair · ${curtoR(r.valor)} em atraso`;
+  }
+  function htmlRiscoHome() {
+    if (!resumo.risco) return `<div class="ini-giro"></div>`;
+    if (resumo.risco.erro) return `<small class="ini-erro">Não foi possível ler a lista de risco agora</small>`;
+    const r = riscoAlto();
+    if (!r.l.length) return `<small class="ini-sub">Nenhum lote em risco de distrato.</small>`;
+    const pc = (v) => v == null || v === "" ? "" : ` · ${Math.round(Number(v) || 0)}% pago`;
+    const prox = r.l.slice(0, 5);
+    return `<div class="ini-card ini-risco">
+      <div class="ini-cob-grade ini-rk-grade">
+        <div class="ini-cob-it"><small>Já podem cair</small><b class="neg">${r.ja}</b><em>prazo vencido</em></div>
+        <div class="ini-cob-it"><small>Em até 30 dias</small><b>${r.d30}</b><em>vencem logo</em></div>
+        <div class="ini-cob-it"><small>De 31 a 90 dias</small><b>${r.d90}</b><em>${curtoR(r.valor)} em atraso no total</em></div>
+      </div>
+      <div class="ini-rk-lista">${prox.map((t) => `<div class="ini-rk${t.d != null && t.d <= 0 ? " ja" : ""}">
+        <span><b>${esc(t.unidade || "—")}</b><small>${esc(t.emp || "")}${pc(t.pctPago)}</small></span>
+        <em>${t.d == null ? "sem data prevista" : t.d < 0 ? `pode cair há ${-t.d} dia${t.d === -1 ? "" : "s"}` : t.d === 0 ? "pode cair hoje" : `cai em ${t.d} dia${t.d === 1 ? "" : "s"}`}</em></div>`).join("")}</div>
+      ${r.l.length > 5 ? `<small class="ini-sub">Os ${r.l.length} lotes estão na tela Risco de distrato.</small>` : ""}
+    </div>`;
+  }
   function resumoMacro() {
     const m = resumo.macro;
     if (!m) return carregandoTxt;
@@ -463,13 +628,70 @@
   }
 
   function htmlResumo() {
-    let h = "";
-    if (podeMod("vendas")) h += secao("vendas", "🏷️", "Vendas e distratos", resumoVendas(), htmlVendasHome(), "vendas");
-    if (podeMod("cobranca")) h += secao("cobranca", "💸", "Contratos e inadimplência", resumoCob(), htmlCobrancaHome(), "cobranca");
-    if (podeMod("obras")) h += secao("obras", "🚜", "Obras e entrega ao cliente", resumoObras(), htmlObrasHome(), "obras");
-    h += secao("macro", "📊", "Indicadores", resumoMacro(), htmlMacro(), "");
+    const L = [];
+    if (podeMod("vendas")) L.push(["vendas", () => secao("vendas", "🏷️", "Vendas e distratos", resumoVendas(), htmlVendasHome(), "vendas")]);
+    if (podeMod("cobranca")) L.push(["cobranca", () => secao("cobranca", "💸", "Contratos e inadimplência", resumoCob(), htmlCobrancaHome(), "cobranca")]);
+    if (podeMod("risco")) L.push(["risco", () => secao("risco", "⚠️", "Risco de distrato", resumoRisco(), htmlRiscoHome(), "risco")]);
+    if (podeMod("obras")) L.push(["obras", () => secao("obras", "🚜", "Obras e entrega ao cliente", resumoObras(), htmlObrasHome(), "obras")]);
+    L.push(["macro", () => secao("macro", "📊", "Indicadores", resumoMacro(), htmlMacro(), "")]);
+    // 12/12/2026: na ordem que a pessoa escolheu; assunto novo (ainda fora da ordem) vai para o fim, na ordem padrão.
+    const ord = ordemSecoes(), pos = (id) => { const i = ord.indexOf(id); return i < 0 ? 999 : i; };
+    L.sort((a, b) => pos(a[0]) - pos(b[0]));
     // 11/12/2026: a tela inicial mostra só os assuntos de cima; os demais módulos ficam no menu ☰ e na barra de baixo.
-    return h;
+    return `<div class="ini-secs">${L.map((x) => x[1]()).join("")}</div>` +
+      (L.length > 1 ? `<small class="ini-ordem-dica">Segure um assunto e arraste para mudar a ordem.</small>` : "");
+  }
+
+  /* 12/12/2026: segurar (0,45 s) o cabeçalho de um assunto e arrastar para cima ou para baixo muda a ordem.
+     Enquanto arrasta, a página não rola; ao soltar, a ordem fica guardada. Toque curto continua abrindo/fechando. */
+  const ordenandoHome = { ativo: false, pendente: false };
+  function ligarOrdem(box) {
+    if (!box || box.querySelectorAll(".ini-sec").length < 2) return;
+    let timer = null, arr = null, inicioY = 0, ultimoY = 0, cancelouClique = false;
+    const limpar = () => { clearTimeout(timer); timer = null; };
+    const fim = () => {
+      limpar();
+      if (!arr) return;
+      arr.el.classList.remove("arrastando"); arr.el.style.transform = "";
+      box.classList.remove("ordenando");
+      guardarOrdem([...box.querySelectorAll(".ini-sec")].map((s) => s.getAttribute("data-sec-id")));
+      arr = null; ordenandoHome.ativo = false;
+      if (ordenandoHome.pendente) { ordenandoHome.pendente = false; setTimeout(pintar, 50); }
+    };
+    box.querySelectorAll(".ini-sec-cab").forEach((cab) => {
+      cab.addEventListener("contextmenu", (e) => e.preventDefault());
+      cab.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        inicioY = ultimoY = e.clientY; cancelouClique = false;
+        limpar();
+        timer = setTimeout(() => {
+          const el = cab.closest(".ini-sec");
+          arr = { el, base: e.clientY, dy: 0 };
+          cancelouClique = true; ordenandoHome.ativo = true;
+          el.classList.add("arrastando"); box.classList.add("ordenando");
+          try { if (navigator.vibrate) navigator.vibrate(25); } catch (er) {}
+        }, 450);
+      });
+      cab.addEventListener("click", (e) => { if (cancelouClique) { e.stopImmediatePropagation(); e.preventDefault(); cancelouClique = false; } }, true);
+    });
+    const mover = (y) => {
+      ultimoY = y;
+      if (!arr) { if (Math.abs(y - inicioY) > 8) limpar(); return; }
+      const el = arr.el;
+      el.style.transform = `translateY(${y - arr.base}px)`;
+      const meio = el.getBoundingClientRect().top + el.offsetHeight / 2;
+      const ant = el.previousElementSibling, prox = el.nextElementSibling;
+      if (ant && meio < ant.getBoundingClientRect().top + ant.offsetHeight / 2) {
+        const h = ant.offsetHeight + 10; box.insertBefore(el, ant); arr.base -= h; el.style.transform = `translateY(${y - arr.base}px)`;
+      } else if (prox && meio > prox.getBoundingClientRect().top + prox.offsetHeight / 2) {
+        const h = prox.offsetHeight + 10; box.insertBefore(prox, el); arr.base += h; el.style.transform = `translateY(${y - arr.base}px)`;
+      }
+    };
+    box.addEventListener("pointermove", (e) => mover(e.clientY));
+    // No celular, depois de "pegar" o assunto, o dedo não rola a página.
+    box.addEventListener("touchmove", (e) => { if (arr) { e.preventDefault(); mover(e.touches[0].clientY); } else if (timer && Math.abs(e.touches[0].clientY - inicioY) > 8) limpar(); }, { passive: false });
+    ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach((ev) => box.addEventListener(ev, fim));
+    void ultimoY;
   }
 
   /* 10/12/2026: contratos ativos e inadimplência na home (mesma conta da tela de Cobrança). */
@@ -645,7 +867,7 @@
   async function carregarResumo(forcar) {
     if (resumo.lendo || (!forcar && Date.now() - resumo.quando < 5 * 60e3)) return;
     resumo.lendo = true; resumo.quando = Date.now();
-    const pinta = () => { if (estado.tela === "inicio") pintar(); };
+    const pinta = () => { if (estado.tela !== "inicio") return; if (ordenandoHome.ativo) ordenandoHome.pendente = true; else pintar(); };
     const tarefas = [];
     // 10/12/2026: mostra na hora o último resultado do dia guardado no aparelho e atualiza por trás.
     const CHAVE_HOME = "integra-celular-home-vendas-v1";
@@ -679,6 +901,11 @@
       resumo.macro = m;
       try { localStorage.setItem(CHAVE_MACRO, JSON.stringify({ dia: iso(new Date()), m })); } catch (e) {}
     }, () => { if (!resumo.macro) resumo.macro = { erro: true }; }).then(pinta));
+    if (podeMod("risco") && window.DadosNucleo) tarefas.push((async () => {
+      if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
+      const d = await window.DadosNucleo.lerConfig("risco_cancelamento", "comercial");
+      return d && d.exists() ? d.data() : { itens: [] };
+    })().then((d) => { resumo.risco = d; const R = window.IntegraCelularRisco; if (R && R._est && d && !d.erro) { R._est.dados = d; R._est.lidoEm = Date.now(); } }, () => { if (!resumo.risco) resumo.risco = { erro: true }; }).then(pinta));
     if (podeMod("obras")) tarefas.push((async () => {
       if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
       return lerEntregas();
@@ -726,19 +953,32 @@
     return uso.rank;
   }
   /** A barra de baixo: favoritos + os mais usados até completar 4. auto = ids preenchidos sozinhos. */
+  // 12/12/2026: adianta os dados das telas da barra de baixo (só as liberadas), sem pintar nada. Erro é silencioso:
+  // a tela, ao abrir, busca de novo. Cobrança fica pronta pelo resumoHome; Risco pelo carregarResumo.
+  function aquecer() {
+    try {
+      const ids = barra().todos;
+      const V = window.IntegraCelularVendas;
+      if (ids.includes("vendas") && podeMod("vendas") && V && V.preparar) {
+        const vai = () => V.preparar().catch(() => {});
+        if (window.sb) vai(); else window.addEventListener("supabase-pronto", vai, { once: true });
+      }
+    } catch (e) {}
+  }
+
   function barra() {
     const favs = favoritos(), ids = liberados().map((m) => m.id);
     const auto = rankUso().filter((id) => ids.includes(id) && !favs.includes(id)).slice(0, Math.max(0, MAX_FAV - favs.length));
     return { favs, auto, todos: favs.concat(auto) };
   }
-  function guardarFav(lista) { try { localStorage.setItem(chaveFav(), JSON.stringify(lista.slice(0, MAX_FAV))); } catch (e) {} }
+  function guardarFav(lista) { try { localStorage.setItem(chaveFav(), JSON.stringify(lista.slice(0, MAX_FAV))); } catch (e) {} salvarPrefServidor(); }
   const INICIO = { id: "inicio", nome: "Início", icone: "🏠" };
 
   function htmlNav() {
     const novas = estado.carregouVistorias ? contarNovas() : 0;
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
     return [INICIO].concat(barra().todos.map((id) => porId[id])).map((m) => `<button type="button" data-ir="${m.id}" class="${estado.tela === m.id ? "on" : ""}">
-        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd">${novas}</span>` : ""}
+        <span class="nav-ic">${m.icone}</span>${esc(m.nome)}${m.id === "vistoria" && novas ? `<span class="nav-qtd${temUrgente() ? "" : " nav-qtd-calma"}">${novas}</span>` : ""}
       </button>`).join("");
   }
 
@@ -753,7 +993,7 @@
     const porId = {}; liberados().forEach((m) => { porId[m.id] = m; });
     const item = (m, fav, auto) => `<div class="gav-linha" data-mod="${m.id}">
         <button type="button" data-ir="${m.id}" class="gav-item${estado.tela === m.id ? " on" : ""}">
-          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}${auto ? `<small class="gav-auto">mais usado</small>` : ""}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd">${novas}</span>` : ""}
+          <span class="gav-ic">${m.icone}</span><span class="gav-tx">${esc(m.nome)}${auto ? `<small class="gav-auto">mais usado</small>` : ""}</span>${m.id === "vistoria" && novas ? `<span class="nav-qtd gav-qtd${temUrgente() ? "" : " nav-qtd-calma"}">${novas}</span>` : ""}
         </button>
         ${m.id === "inicio" ? "" : `<button type="button" class="gav-estrela${fav ? " on" : ""}" data-fav="${m.id}" aria-label="${fav ? "Tirar dos favoritos" : "Pôr nos favoritos"}">${fav ? "★" : "☆"}</button>`}
       </div>`;
@@ -775,12 +1015,14 @@
 
   /* 10/12/2026: versão do Integra (a mesma do rodapé do sistema), lida de /versao.json, que sobe a cada versão. */
   let versaoIntegra = null;
-  const htmlVersao = () => versaoIntegra ? `<p class="versao-integra">Integra v${esc(versaoIntegra.versao)}${versaoIntegra.data ? " · " + esc(versaoIntegra.data) : ""}</p>` : "";
+  // 13/12/2026: na tela inicial só "v1.0.xxxx", centralizado no pé; na gaveta segue com a data.
+  const htmlVersao = (curta) => !versaoIntegra ? "" : curta ? `<p class="versao-integra curta">v${esc(versaoIntegra.versao)}</p>`
+    : `<p class="versao-integra">Integra v${esc(versaoIntegra.versao)}${versaoIntegra.data ? " · " + esc(versaoIntegra.data) : ""}</p>`;
   fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => {
     if (!v || !v.versao) return;
     versaoIntegra = v;
-    document.querySelectorAll("[data-versao]").forEach((el) => { el.outerHTML = htmlVersao(); });
-    const g = document.querySelector(".versao-integra"); if (!g) { const gv = document.getElementById("gav-aviso"); if (gv) gv.insertAdjacentHTML("afterend", htmlVersao()); }
+    document.querySelectorAll("[data-versao]").forEach((el) => { el.outerHTML = htmlVersao(true); });
+    const g = document.querySelector(".versao-integra:not(.curta)"); if (!g) { const gv = document.getElementById("gav-aviso"); if (gv) gv.insertAdjacentHTML("afterend", htmlVersao()); }
   }).catch(() => {});
 
   /** Repinta só o menu e a barra de baixo (sem recarregar a tela aberta). */
@@ -820,17 +1062,27 @@
 
   /** Monta a tela atual: cabeçalho, conteúdo e o menu inferior (Início + módulos liberados). */
   /** Modo parceiro (e-mail de fora da empresa): só o portal da parceria, sem menu, sem Sienge e sem banco. */
-  function pintarParceiro() {
+  function pintarParceiro(simular) {
     estado.tela = "parceiros";
     raiz.innerHTML = `<header>
         <img src="/vistoria-app/icone-192.png?v=2" alt="">
-        <div class="tit"><b>Portal do parceiro</b><span>${esc(estado.usuario.email)}</span></div>
-        <button type="button" id="sair">Sair</button>
+        <div class="tit"><b>Portal do parceiro${simular ? " · simulação" : ""}</b><span>${esc(estado.usuario.email)}</span></div>
+        <button type="button" id="sair">${simular ? "Voltar" : "Sair"}</button>
       </header>
       <main><div id="pc-root"></div></main>`;
-    document.getElementById("sair").onclick = sair;
-    if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true });
+    document.getElementById("sair").onclick = simular ? sairSimulacaoParceiro : sair;
+    if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true, simular: !!simular, aoSairSimulacao: sairSimulacaoParceiro });
   }
+  /** 12/12/2026: ADM vendo como parceiro (entrada "Sou parceiro terrenista" ou "Ver como parceiro" em Parceiros). */
+  function entradaParceiro() { try { return sessionStorage.getItem("integra-entrada") === "parceiro"; } catch (e) { return false; } }
+  function sairSimulacaoParceiro() {
+    try { sessionStorage.removeItem("integra-entrada"); } catch (e) {}
+    window.location.href = window.location.pathname;
+  }
+  window.IntegraCelularSimularParceiro = () => {
+    try { sessionStorage.setItem("integra-entrada", "parceiro"); } catch (e) {}
+    window.location.href = window.location.pathname;
+  };
 
   function pintar() {
     if (estado.parceiro) { pintarParceiro(); return; }
@@ -879,8 +1131,16 @@
     fundo.onclick = () => menu(false);
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
     ligarMenus();
+    const ini = raiz.querySelector(".ini"); if (ini) ini.style.setProperty("--ini-topo", Math.round(ini.getBoundingClientRect().top + window.scrollY) + "px");
     if (estado.tela === "inicio") carregarResumo();
-    raiz.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => { alternarSecao(b.getAttribute("data-sec")); pintar(); }; });
+    raiz.querySelectorAll("[data-sec]").forEach((b) => { b.onclick = () => {
+      const id = b.getAttribute("data-sec");
+      alternarSecao(id); pintar();
+      // Leva o quadro aberto para o topo, logo abaixo do cabeçalho do app.
+      const cab = abertos.has(id) && raiz.querySelector(`[data-sec="${id}"]`);
+      if (cab) { const topo = (document.querySelector(".topo, header") || {}).offsetHeight || 0; window.scrollTo({ top: cab.getBoundingClientRect().top + window.scrollY - topo - 8, behavior: "smooth" }); }
+    }; });
+    ligarOrdem(raiz.querySelector(".ini-secs"));
     raiz.querySelectorAll("[data-per]").forEach((b) => { b.onclick = () => { resumo.per = b.getAttribute("data-per"); pintar(); }; });
     raiz.querySelectorAll("[data-rk]").forEach((b) => { b.onclick = () => { resumo.rk = b.getAttribute("data-rk"); pintar(); }; });
     raiz.querySelectorAll("[data-obra-ini]").forEach((b) => {
@@ -888,6 +1148,8 @@
     });
     if (estado.tela === "vistoria") {
       document.getElementById("atualizar").onclick = recarregar;
+      const av = document.getElementById("vs-avisos");
+      if (av) av.onclick = ativarPush;
       raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { estado.aba = b.getAttribute("data-aba"); pintar(); }; });
     }
     if (estado.tela === "vendas" && window.IntegraCelularVendas) {
@@ -989,6 +1251,12 @@
       pintarParceiro();
       return;
     }
+    if (entradaParceiro()) {
+      estado.parceiro = true;
+      estado.usuario = { email, nome: estado.conta.name || email };
+      pintarParceiro(true);
+      return;
+    }
     try {
       await esperarDados();
       const u = await lerUsuario(email);
@@ -1013,6 +1281,7 @@
           try { estado.perms = await lerPermissoes(perfilAlvo); } catch (e) { estado.perms = {}; }
         } else { try { sessionStorage.removeItem("integra-como"); } catch (e) {} }
       }
+      try { await Promise.race([carregarPrefServidor(), new Promise((r) => setTimeout(r, 2500))]); } catch (e) {}
       const mods = liberados();
       if (!mods.length) {
         telaAviso("Acesso não liberado", "Seu perfil no Integra ainda não tem nenhum menu liberado para o celular (Vistoria ou Dashboard Comercial). Peça ao administrador.");
@@ -1021,6 +1290,9 @@
       // Só um módulo (ex.: vistoriador): abre direto nele, como o app de vistorias fazia.
       const pedido = String(window.location.hash || "").replace(/^#/, "");
       estado.tela = mods.some((m) => m.id === pedido) ? pedido : (mods.length === 1 ? mods[0].id : "inicio");
+      // 12/12/2026: enquanto a abertura (5 s) está na tela, já busca a Home e as telas da barra de baixo.
+      if (estado.tela !== "inicio") carregarResumo();
+      aquecer();
       if (mods.some((m) => m.id === "vistoria")) { try { await carregarVistorias(); } catch (e) {} }
       await abrirTela();
     } catch (e) {

@@ -33,7 +33,8 @@
     assistente: { nome: "Assistente Moura Leite", avatar: "", boasVindas: "Olá, {nome}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?" },
     voz: { respostaEmAudio: true, maxAudioSeg: 60 },
     tempos: { chatInativoMin: 10, avisoAntesMin: 2, notificarEncerramento: true, textoNotificacao: "Encerramos o seu atendimento por falta de interação. Se precisar, é só chamar o assistente de novo." },
-    seguranca: { sessaoInativaMin: 15, sessaoMaxMin: 120, codigoMin: 10, digital: true }
+    seguranca: { sessaoInativaMin: 15, sessaoMaxMin: 120, codigoMin: 10, digital: true },
+    boletos: { textoRegistro: "O banco leva pelo menos 2 horas para registrar o boleto. Pague depois desse prazo.", gerarAVencer: true }
   };
   const juntarConf = (o) => { if (!o || typeof o !== "object") return; Object.keys(CONF).forEach((g) => { if (o[g] && typeof o[g] === "object") Object.keys(CONF[g]).forEach((k) => { if (o[g][k] != null && typeof o[g][k] === typeof CONF[g][k]) CONF[g][k] = o[g][k]; }); }); };
   try { juntarConf(JSON.parse(localStorage.getItem(CHAVE_CONF) || "null")); } catch (e) {}
@@ -79,10 +80,24 @@
   }
 
   /* ---------------- entrada ---------------- */
+  // 13/12/2026: na entrada, a parte clara é um branco só e a barra de status usa o verde da faixa da marca.
+  function modoEntrada(on) {
+    document.body.classList.toggle("tela-entrar", !!on);
+    document.documentElement.classList.toggle("tela-entrar", !!on);
+    const m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute("content", on ? "#2b5d49" : "#105436");
+  }
   function telaEntrar(passo, msg, erro) {
     est.passo = passo || "cpf";
-    app.innerHTML = `<div class="entrar">
+    modoEntrada(true);
+    // 12/12/2026: entrada no padrão da marca (faixa verde com nome, assinatura e os ícones, cartão branco com o formulário).
+    app.innerHTML = `<div class="ml-topo">
+      <div class="ml-icons" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
       <img src="/vistoria-app/icone-192.png?v=2" alt="">
+      <div class="ml-nome">MOURA LEITE</div><div class="ml-sub">LOTEAMENTOS</div><div class="ml-linha"></div>
+      <div class="ml-frase"><b>Transformando lugares</b> para que pessoas possam transformar suas vidas.</div>
+    </div>
+    <div class="entrar marca">
       <h1>Área do cliente</h1>
       ${est.passo === "cpf" ? `<p>Extrato, boletos, informe de rendimentos, antecipação e renegociação.</p>
         ${temDigitalAqui() ? `<button type="button" class="btn lg bt-digital" id="digital">👆 Entrar com a digital</button><div class="ou"><span>ou receba um código por e-mail</span></div>` : ""}
@@ -95,8 +110,8 @@
         <button type="button" class="btn lg" id="ok">Entrar</button>
         <button type="button" class="link" id="voltar">Trocar CPF ou pedir outro código</button>`}
       ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
-      <div class="rod">Moura Leite · seus dados ficam protegidos e só você vê os seus contratos.</div>
-    </div>`;
+      <div class="rod">🔒 Seus dados ficam protegidos e só você vê os seus contratos.</div>
+    </div><div class="ml-barra" aria-hidden="true"><i></i><i></i><i></i></div>`;
     if (est.passo === "cpf") {
       const i = document.getElementById("cpf");
       i.oninput = () => { i.value = cpfFmt(i.value); };
@@ -270,7 +285,7 @@
     catch (e) { est.erro = e.message; }
     est.carregando = false;
     if (est.token) pintar();
-    if (est.dados && est.dados.contratos && est.dados.contratos.length) { verQuitacoes(); carregarAlertas(); }
+    if (est.dados && est.dados.contratos && est.dados.contratos.length) { verQuitacoes(); verPuladas(); carregarAlertas(); }
     // 11/12/2026: o cadastro já vem para Minha conta e para a confirmação anual dos dados no assistente.
     if (est.dados && !est.cadastro) api("cadastro").then((d) => { est.cadastro = d; }).catch(() => {});
   }
@@ -311,16 +326,35 @@
   function linkEscritura(c) {
     const n1 = String(est.nome || "").trim().split(/\s+/)[0] || "";
     const nome = n1 ? n1.charAt(0).toUpperCase() + n1.slice(1).toLowerCase() : "";
-    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e gostaria de falar sobre a escritura.";
+    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e preciso de ajuda com a escritura e o registro.";
     return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
   // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
   // 11/12/2026: o botão "Realize seu sonho da casa própria" abre o assistente (iniciarSonho), não mais o WhatsApp direto.
+  // 11/12/2026: em atraso, o convite vira "Regularize…"; com a obra em andamento e sem o TVO do cliente entregue,
+  // "em breve você poderá financiar" com a evolução da obra. Sempre: sujeito à aprovação de crédito.
+  // 12/12/2026: lote com construção (confirmada pela vistoria/verificação ou estimada pelo satélite no ponto do KMZ,
+  // servidor: construcaoDoLote) não recebe o convite de financiar a casa.
+  const semConstrucao = (c) => !(c.construcao && c.construcao.tem);
   function htmlCasaPropria() {
-    if (!(est.dados.contratos || []).some((c) => !ehQuitado(c))) return "";
+    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro && semConstrucao(c));
+    if (!abertos.length) return "";
+    const credito = `<small class="cc-cred">Sujeito à aprovação de crédito pelas instituições financeiras.</small>`;
+    const atr = abertos.find((c) => (c.vencidas || []).length);
+    if (atr) return `<div class="casa-card cc-atr"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Regularize seu contrato para realizar seu sonho da casa própria</b>
+      <small>Com as parcelas em dia, você pode financiar a construção da sua casa. Comece regularizando o que está em atraso.</small>
+      <button type="button" class="btn cc-wa" data-regularizar="${esc(atr.titulo)}">Regularizar agora</button>${credito}</div></div>`;
+    const prontos = abertos.filter((c) => !c.obra || c.obra.concluida || (c.obra.tvo && c.obra.tvo.entregue));
+    if (!prontos.length) {
+      const c = abertos.find((x) => x.obra) || abertos[0];
+      return `<div class="casa-card cc-breve"><div class="cc-ic">🏗️</div><div class="cc-txt"><b>Você sabia que em breve você poderá financiar sua casa própria?</b>
+        <small>Assim que o TVO do loteamento for emitido${c.obra && c.obra.tvo && c.obra.tvo.data ? " (previsão: " + data(c.obra.tvo.data) + ")" : ""}, você já pode financiar a construção. Acompanhe a obra:</small>
+        ${c.obra ? htmlLinhaObra(c.obra, true) : ""}
+        ${c.obra ? `<button type="button" class="btn sec cc-ob" data-ac="obra" data-t="${esc(c.titulo)}">Ver o status da obra</button>` : ""}${credito}</div></div>`;
+    }
     return `<div class="casa-card"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Quite seu lote e financie sua casa própria</b>
       <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
-      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button></div></div>`;
+      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button>${credito}</div></div>`;
   }
   // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
   // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
@@ -370,21 +404,33 @@
     const nq = quitados.length;
     const convite = (c) => nq >= 2
       ? `<div class="qc-invest"><b>🌟 Hora de voltar a investir com a Moura Leite</b>
-          <small>Você já quitou ${nq} lotes com a gente e conhece de perto a qualidade Moura Leite. Que tal voltar a investir? Temos novas oportunidades em nossos empreendimentos, e um especialista apresenta as opções que combinam com o seu próximo investimento.</small>
+          <small>Você conhece de perto a qualidade Moura Leite. Temos novas oportunidades, e um especialista apresenta as que combinam com o seu próximo investimento.</small>
           <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Ver as novas oportunidades</a></div>`
       : `<div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
           <small>Agora que você quitou o seu lote, que tal aproveitar e adquirir outro? Fale com o nosso time de especialistas e torne-se um investidor Moura Leite.</small>
           <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>`;
-    const cards = quitados.map((c, i) => `<div class="quitado-card">
+    // 12/12/2026: um cartão só de parabéns; tocando, abre todos os lotes quitados. Em cada lote o cliente diz se já
+    // tem a escritura e o registro (fica marcado no aparelho) ou se precisa de ajuda (WhatsApp da central).
+    if (!nq) return "";
+    const esc2 = lerEscr();
+    const linha = (c) => {
+      const tem = esc2[c.titulo];
+      return `<li class="${tem ? "qc-ok" : ""}"><div class="qc-lt"><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</div>
+        ${tem ? `<div class="qc-feito">✅ Já possui escritura e registro <button type="button" class="qc-desf" data-qc-escr="${esc(c.titulo)}" data-v="0">desfazer</button></div>`
+          : `<div class="qc-opc"><button type="button" class="qc-tem" data-qc-escr="${esc(c.titulo)}" data-v="1">✅ Já possuo escritura e registro</button>
+            <a class="qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">🤝 Preciso de ajuda com escritura e registro</a></div>`}</li>`;
+    };
+    const faltam = quitados.filter((c) => !esc2[c.titulo]).length;
+    return `<div class="quitado-card qc-varios">
         <div class="qc-ic">🎉</div>
-        <b>Parabéns! Seu lote está quitado.</b>
-        <p>${esc(nomeLote(c))}${c.quitadoEm ? " · quitado em " + data(c.quitadoEm) : ""}</p>
-        <small>Obrigado por confiar na Moura Leite! Agora é hora da escritura: fale com a nossa central e a gente te orienta em cada passo.</small>
-        <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a></div>
-        ${i === 0 ? convite(c) : ""}
-      </div>`).join("");
-    return cards; // 10/12/2026: o botão de avisos foi para a aba Minha conta.
+        <b>${nq > 1 ? `Parabéns! Você já quitou ${nq} lotes.` : "Parabéns! Seu lote está quitado."}</b>
+        <small>Obrigado por confiar na Moura Leite!</small>
+        <details class="qc-mais"${est.qcAberto ? " open" : ""}><summary>${nq > 1 ? `Ver meus ${nq} lotes quitados` : "Ver meu lote quitado"}${faltam ? ` · ${faltam} sem escritura` : ""}</summary><ul class="qc-lista">${quitados.map(linha).join("")}</ul></details>
+        ${convite(quitados[0])}
+      </div>`;
   }
+  const CHAVE_ESCR = "integra-cliente-escritura-v1";
+  function lerEscr() { try { return JSON.parse(localStorage.getItem(CHAVE_ESCR) || "{}") || {}; } catch (e) { return {}; } }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
   async function carregarAlertas() {
@@ -396,17 +442,52 @@
     } catch (e) { est.alertas = { lista: [] }; }
     if (est.token) pintar();
   }
+  // 11/12/2026: com parcela vencida, o alerta do contrato é de gravidade (quantidade de vencidas e dias da mais
+  // antiga), com o botão Regularizar. Sem vencidas, o alerta de vencimento; sem boleto emitido, o botão Gerar boleto.
+  // 12/12/2026: tom mais leve, mesmo nos casos graves (a cor ainda diferencia a gravidade, em tons claros).
+  const GRAV = { atencao: ["Parcela em aberto", "📌"], atraso: ["Parcelas em aberto", "🗓️"], grave: ["Vamos colocar seu contrato em dia?", "💬"], critico: ["Vamos colocar seu contrato em dia?", "💬"] };
+  function htmlGravidade(c, a) {
+    const g = c.gravidade || "atencao", n = c.vencidas.length, [tit, ic] = GRAV[g] || GRAV.atencao;
+    const prox = a || null;
+    const soma = prox ? ` A parcela de ${brl(prox.valor)} que ${prox.dias === 0 ? "vence hoje" : prox.dias === 1 ? "vence amanhã" : "vence em " + prox.dias + " dias"} soma ${n + 1}.` : "";
+    return `<div class="alerta grav g-${g}"><span class="ic">${ic}</span><span><b>${tit}</b>
+      <small>${esc(c.empreendimento || "título " + c.titulo)} · ${n} parcela${n === 1 ? "" : "s"} em aberto · ${(() => { const d = c.maxDiasAtraso || Math.max(0, ...c.vencidas.map((v) => v.dias || 0)); return d > 0 ? (n === 1 ? "venceu" : "a mais antiga venceu") + " há " + d + (d === 1 ? " dia" : " dias") + " · " : ""; })()}${brl(c.totalVencido)}.${soma}</small></span>
+      <button type="button" class="btn" data-regularizar="${esc(c.titulo)}">${c.juridico ? "Falar" : "Regularizar"}</button></div>`;
+  }
+  function htmlPuladas() {
+    return (est.dados.contratos || []).filter((c) => (c.puladas || []).length).map((c) => {
+      const p = c.puladas[0];
+      return `<div class="alerta grav g-grave pulada"><span class="ic">⏮️</span><span><b>Parcela de ${data(p.venc)} ficou para trás</b>
+        <small>Você pagou a de ${data(p.pagaDepois)}, mas a de ${MESES[Number(p.venc.slice(5, 7)) - 1]} continua em aberto (${brl(p.valor)}). ${esc(c.empreendimento || "")}</small></span>
+        <button type="button" class="btn" data-regularizar="${esc(c.titulo)}">Pagar</button></div>`;
+    }).join("");
+  }
+  function verPuladas() {
+    if (est.previa) return;
+    let av = []; try { av = JSON.parse(localStorage.getItem("ml-cliente-puladas") || "[]"); } catch (e) {}
+    (est.dados.contratos || []).forEach((c) => (c.puladas || []).forEach(async (p) => {
+      const k = c.titulo + "-" + p.id; if (av.indexOf(k) >= 0) return;
+      if (await notificar("Uma parcela ficou para trás", "A parcela de " + data(p.venc) + " de " + nomeLote(c) + " continua em aberto, mas a de " + data(p.pagaDepois) + " já foi paga. Toque para regularizar.", "pulada-" + k)) {
+        av.push(k); try { localStorage.setItem("ml-cliente-puladas", JSON.stringify(av)); } catch (e) {}
+      }
+    }));
+  }
   function htmlAlertas() {
     const A = est.alertas;
-    if (!A) return "";
-    if (A.lendo) return `<div class="alerta lendo"><span class="ic">🔔</span><span>Conferindo os próximos vencimentos…</span></div>`;
-    return A.lista.map((a) => {
-      const c = (est.dados.contratos || []).find((x) => x.titulo === a.titulo) || {};
+    const contratos = est.dados.contratos || [];
+    const comAtraso = contratos.filter((c) => (c.vencidas || []).length);
+    const lista = (A && A.lista) || [];
+    const grav = comAtraso.map((c) => htmlGravidade(c, lista.find((a) => a.titulo === c.titulo))).join("") + htmlPuladas();
+    if (!A) return grav;
+    if (A.lendo) return grav + `<div class="alerta lendo"><span class="ic">🔔</span><span>Conferindo os próximos vencimentos…</span></div>`;
+    return grav + lista.filter((a) => !comAtraso.some((c) => c.titulo === a.titulo)).map((a) => {
+      const c = contratos.find((x) => x.titulo === a.titulo) || {};
       const quando = a.dias === 0 ? "vence hoje" : a.dias === 1 ? "vence amanhã" : "vence em " + a.dias + " dias";
-      const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos." : "O boleto ainda não está disponível. Fale com a nossa central pelos canais abaixo.";
       const ok = a.st === "pronto" || a.st === "gerado";
+      const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos."
+        : a.juridico ? "Contrato com o jurídico: fale com a nossa central." : a.atraso ? "Pague antes as parcelas em atraso." : a.podeGerar ? "O boleto ainda não foi emitido. Toque em Gerar boleto." : "O boleto ainda não está disponível.";
       return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small>${esc(c.empreendimento || "título " + a.titulo)} · ${esc(txt)}</small></span>
-        ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : ""}</div>`;
+        ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : a.st === "sem_boleto" && a.podeGerar ? `<button type="button" class="btn" data-al-gerar="${esc(a.titulo)}|${esc(a.parcela)}">Gerar boleto</button>` : ""}</div>`;
     }).join("");
   }
 
@@ -427,7 +508,7 @@
   function htmlNav(D) {
     const atr = (D.contratos || []).filter((c) => (c.vencidas || []).length).length;
     return `<nav class="abas" aria-label="Seções">${ABAS.map((a) => `<button type="button" class="aba${est.aba === a.id ? " on" : ""}" data-aba="${a.id}"${est.aba === a.id ? ' aria-current="page"' : ""}>
-      <span class="aba-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${a.ic}</svg>${a.id === "contratos" && atr ? `<i class="aba-bad">${atr}</i>` : ""}</span><span>${a.tit}</span></button>`).join("")}</nav>`;
+      <span class="aba-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${a.ic}</svg>${a.id === "contratos" && atr ? `<i class="aba-bad">${atr}</i>` : ""}</span><span>${a.tit}</span></button>`).join("")}<p class="versao-integra abas-ver" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></nav>`;
   }
   function htmlAba(D) {
     const semContrato = `<div class="card"><b>Nenhum contrato em aberto encontrado.</b><p class="sub">Se você tem um contrato com a Moura Leite e ele não aparece aqui, fale com a nossa equipe.</p></div>`;
@@ -439,6 +520,7 @@
         ${linha('id="g-atend"', "💬", "Abrir atendimento", "Central de relacionamento")}
         ${linha('id="g-venc"', "📅", "Alterar vencimento", "Escolha o dia 10, 15 ou 20")}
         ${linha('id="g-cessao"', "🔁", "Transferir titularidade", "Passar o lote para outra pessoa")}
+        ${podeTransferir() ? linha('id="g-transf"', "🔄", "Transferir saldo entre contratos", "Devolver um lote e abater no outro") : ""}
         ${linha('id="g-pedidos"', "📬", "Meus pedidos", "Atendimentos e simulações")}
         ${linha('id="g-canais"', "📞", "Canais de atendimento", "Telefone, WhatsApp e e-mail")}
         ${linha('id="g-informe"', "📑", "Informe de rendimentos", "Para o Imposto de Renda")}
@@ -447,6 +529,7 @@
       const podeAtivar = "Notification" in window && Notification.permission === "default" && !est.previa;
       // 11/12/2026: cartão de dados em largura total (antes ficava na grade de 2 colunas, pela metade).
       return `<div class="card conta-dados" id="conta-dados">${est.cadastro ? htmlBlocosDados(est.cadastro) : `<div class="giro"></div><p class="sub" style="text-align:center">Buscando o seu cadastro…</p>`}</div>
+        <div class="lista-acoes">${linha('id="g-agenda"', "📬", "Envios automáticos", "Boleto e extrato no seu e-mail, todo mês")}</div>
         ${CONF.seguranca.digital && !est.sim ? `<div class="lista-acoes">${linha('id="g-digital"', "👆", "Entrar com a digital", "Cadastre ou remova os seus aparelhos")}</div>` : ""}
       ${podeAtivar ? `<button type="button" class="btn sec larga-bt" id="g-notif">🔔 Receber avisos no celular</button>` : ""}
       <button type="button" class="btn sec larga-bt sair-bt" id="sair2">${est.previa ? "Fechar visualização" : "Sair da Área do cliente"}</button>`;
@@ -457,7 +540,7 @@
       const atr = (c.vencidas || []).length, prox = (c.aVencer || [])[0];
       const st = atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
       const linha = atr ? `<b class="neg">${brl(c.totalVencido)}</b> em atraso` : prox ? `Próxima: <b>${brl(prox.valor)}</b> em ${data(prox.venc)}` : "Sem parcelas a vencer";
-      return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc((c.unidades || []).join(", ") || "título " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
+      return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(unidsTxt(c))}</b><small class="res-emp">${esc(c.empreendimento || "Contrato " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
     }).join("");
     return `${htmlQuitacoes()}${htmlAlertas()}
       ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
@@ -477,12 +560,13 @@
     else if (D) {
       corpo = htmlAba(D);
     }
+    modoEntrada(false);
     app.innerHTML = `<header><img src="/vistoria-app/icone-192.png?v=2" alt=""><div class="tit"><b>Área do cliente</b><span>Moura Leite</span></div><button type="button" id="sair">${est.previa ? "Fechar" : "Sair"}</button></header>
       ${est.teste && !est.previa ? `<div class="faixa-previa">🧪 <b>Modo de teste</b>: este CPF entrou sem o código por e-mail.</div>` : ""}
       ${est.sim ? `<div class="faixa-previa">🧪 <b>Simulador do administrador</b>: o cliente não vê esta conversa. Boleto, pedidos e atendimento ficam só na simulação.</div>`
         : est.previa ? `<div class="faixa-previa">👁 <b>Visualização da equipe</b>: você está vendo o que o cliente vê. Boleto novo e envio de pedidos ficam desligados.</div>` : ""}
       ${D && !est.carregando && !est.erro ? `<button type="button" class="ia-flutua${CONF.assistente.avatar ? " com-avatar" : ""}" id="g-ia" aria-label="Falar com ${esc(CONF.assistente.nome)}" title="Falar com ${esc(CONF.assistente.nome)}">${CONF.assistente.avatar ? `<img src="${esc(CONF.assistente.avatar)}" alt="">` : ""}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="currentColor"/><circle cx="8.5" cy="9.5" r="1.1" fill="#105436"/><circle cx="12" cy="9.5" r="1.1" fill="#105436"/><circle cx="15.5" cy="9.5" r="1.1" fill="#105436"/></svg></button>` : ""}
-      <main class="${D && !est.carregando && !est.erro ? "com-nav" : ""}">${!D || est.aba === "inicio" ? `<div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>` : `<h2 class="aba-tit">${esc(ABAS.find((a) => a.id === est.aba).tit)}</h2>`}${corpo}<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p></main>
+      <main class="${D && !est.carregando && !est.erro ? "com-nav" : ""}">${!D || est.aba === "inicio" ? `<div class="ola">Olá, ${esc(primeiro(est.nome) || "cliente")}</div>` : `<h2 class="aba-tit">${esc(ABAS.find((a) => a.id === est.aba).tit)}</h2>`}${corpo}${D && !est.carregando && !est.erro ? "" : `<p class="versao-integra" id="versao">${est.versao ? "Versão " + esc(est.versao) : ""}</p>`}</main>
       ${D && !est.carregando && !est.erro ? htmlNav(D) : ""}`;
     if (!est.versao) fetch("/versao.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => { if (v && v.versao) { est.versao = v.versao; const el = document.getElementById("versao"); if (el) el.textContent = "Versão " + v.versao; } }).catch(() => {});
     document.getElementById("sair").onclick = () => sair();
@@ -502,6 +586,7 @@
       if (L.length === 1) return painelVencimento(L[0]);
       escolherLote("Alterar vencimento", L, (c) => painelVencimento(c));
     };
+    const gtr = document.getElementById("g-transf"); if (gtr) gtr.onclick = () => painelTransferencia();
     const ga = document.getElementById("g-atend"); if (ga) ga.onclick = () => painelAtendimento();
     const gc = document.getElementById("g-canais"); if (gc) gc.onclick = painelCanais;
     const gd = document.getElementById("g-dados"); if (gd) gd.onclick = painelDados;
@@ -512,9 +597,10 @@
     const gso = document.getElementById("g-sonho"); if (gso) gso.onclick = () => iniciarSonho();
     app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
     app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
+    const gag = document.getElementById("g-agenda"); if (gag) gag.onclick = painelAgenda;
     const gn = document.getElementById("g-notif");
     if (gn) gn.onclick = async () => {
-      try { await registrarSw(); await Notification.requestPermission(); } catch (e) {}
+      await ativarPush();
       if (Notification.permission === "granted") notificar("Avisos ligados", "Vamos avisar você por aqui sobre vencimentos e quando o seu lote for quitado.", "avisos-ligados");
       pintar();
     };
@@ -525,6 +611,32 @@
         try { const o = await api("boleto", { titulo: t, parcela: p }); painel("Boleto", `<div id="bol-res">${htmlBoletoPronto(o)}</div>`, (r) => ligarBoletoPronto(r.querySelector("#bol-res"), o)); }
         catch (e) { alert(e.message); }
         b.disabled = false; b.textContent = txt;
+      };
+    });
+    app.querySelectorAll("[data-al-gerar]").forEach((b) => {
+      b.onclick = async () => {
+        const [t, p] = b.getAttribute("data-al-gerar").split("|");
+        const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+        try { const o = await api("boleto-a-vencer", { titulo: t, parcela: p }); painel("Boleto", `<div id="bol-res">${htmlBoletoPronto(o)}</div>`, (r) => ligarBoletoPronto(r.querySelector("#bol-res"), o)); }
+        catch (e) { alert(e.message); }
+        b.disabled = false; b.textContent = txt;
+      };
+    });
+    const qcd = app.querySelector(".qc-varios .qc-mais"); if (qcd) qcd.ontoggle = () => { est.qcAberto = qcd.open; };
+    app.querySelectorAll("[data-qc-escr]").forEach((b) => {
+      b.onclick = () => {
+        const o = lerEscr(), t = b.getAttribute("data-qc-escr");
+        if (b.getAttribute("data-v") === "1") o[t] = new Date().toISOString(); else delete o[t];
+        try { localStorage.setItem(CHAVE_ESCR, JSON.stringify(o)); } catch (e) {}
+        est.qcAberto = true; pintar();
+      };
+    });
+    app.querySelectorAll("[data-regularizar]").forEach((b) => {
+      b.onclick = () => {
+        const c = D.contratos.find((x) => x.titulo === b.getAttribute("data-regularizar"));
+        if (!c) return;
+        if (c.juridico) return painelCanais();
+        painelBoletos(c);
       };
     });
     app.querySelectorAll("[data-sel]").forEach((b) => {
@@ -540,6 +652,7 @@
         else if (ac === "reneg") painelReneg(c);
         else if (ac === "mapa") painelMapas(c);
         else if (ac === "obra") painelObra(c);
+        else if (ac === "transf") painelTransferencia(c);
       };
     });
   }
@@ -547,6 +660,13 @@
   // Vários contratos (10/12/2026): resumo no topo + lista para escolher; abaixo só o contrato escolhido.
   // Ordem: em atraso primeiro, depois em dia, quitados no fim.
   const peso = (c) => (c.vencidas.length ? 0 : c.qtdAVencer ? 1 : 2);
+  // 13/12/2026: quadra e lote em primeiro lugar ("05-16" -> "Quadra 05 · Lote 16"); o empreendimento vem embaixo, menor.
+  function unidTxt(u) {
+    const t = String(u || "").trim();
+    let m = /^(?:Q(?:D|UADRA)?\s*)?([A-Z0-9]{1,4})\s*[-\/.\s]\s*(?:L(?:T|OTE)?\s*)?(\d{1,4}[A-Z]?)$/i.exec(t);
+    return m ? `Quadra ${m[1].toUpperCase()} · Lote ${m[2].toUpperCase()}` : t;
+  }
+  const unidsTxt = (c) => ((c.unidades || []).map(unidTxt).join(", ") || "Título " + c.titulo);
   function htmlContratos(lista) {
     const ord = lista.slice().sort((a, b) => peso(a) - peso(b) || String(a.empreendimento).localeCompare(String(b.empreendimento)));
     if (ord.length === 1) return htmlContrato(ord[0]);
@@ -556,7 +676,7 @@
       const cor = c.vencidas.length ? "k-atr" : c.qtdAVencer ? "k-ok" : "k-qt";
       const txt = c.vencidas.length ? c.vencidas.length + " em atraso" : c.qtdAVencer ? "Em dia" : "Quitado";
       return `<button type="button" class="ct-item${c.titulo === est.sel ? " on" : ""}" data-sel="${esc(c.titulo)}">
-        <span class="pt ${cor}"></span><span class="tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc(c.unidades.join(", ") || "título " + c.titulo)}</small></span>
+        <span class="pt ${cor}"></span><span class="tx"><b>${esc(unidsTxt(c))}</b><small>${esc(c.empreendimento || "Contrato " + c.titulo)}</small></span>
         <span class="st ${cor}">${txt}</span></button>`;
     }).join("");
     return `<div class="card ct-lista"><div class="ct-lista-cab"><b>Seus contratos (${ord.length})</b><span>${atr ? `<em class="neg">${atr} com parcela em atraso</em>` : "todos em dia"}</span></div>${lista2}</div>
@@ -586,35 +706,56 @@
     return `<div class="ct-reaj"><span>📈</span><div><b>Próximo reajuste: ${esc(quando)}</b><small>As parcelas são corrigidas uma vez por ano${r.indice ? " pelo " + esc(r.indice) : ""}, sempre em ${MESES[r.mes - 1]}.</small></div></div>`;
   }
 
-  // 11/12/2026: Status da obra (botão no contrato, só quando há obra): % concluída, etapas macro e a data do TVO.
+  // 11/12/2026: Status da obra: cabeçalho com anel de progresso, linha do tempo das etapas (com o TVO como último
+  // marco), cartão do TVO com a data desenhada (sem o emoji de calendário, que no Android mostra outra data).
+  const ICO_ETAPA = { "Infraestrutura": "🛣️", "Área de lazer": "🌳", "Liberação dos lotes": "🏡" };
+  const TX_ETAPA = { ok: "Concluída", andamento: "Em andamento", proxima: "Próxima etapa" };
+  const MES_ABR = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+  function mesesAte(iso) {
+    const h = new Date(), a = new Date(iso + "T12:00:00");
+    return (a.getFullYear() - h.getFullYear()) * 12 + (a.getMonth() - h.getMonth());
+  }
+  function anelObra(pct, rotulo) {
+    const r = 34, L = 2 * Math.PI * r, v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+    return `<div class="ob-anel"><svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="${r}" class="fundo"/>
+      <circle cx="42" cy="42" r="${r}" class="valor${pct == null ? " ind" : ""}" stroke-dasharray="${pct == null ? (L * 0.22).toFixed(1) + " " + L.toFixed(1) : (L * v / 100).toFixed(1) + " " + L.toFixed(1)}"/></svg>
+      <span>${pct == null ? "🏗️" : `<b>${v}%</b>`}<small>${esc(rotulo)}</small></span></div>`;
+  }
+  // Linha do tempo (painel e card da casa própria). compacta = sem o marco do TVO e menor.
+  function htmlLinhaObra(o, compacta) {
+    if (!o) return "";
+    const et = (o.etapas || []).slice();
+    const itens = et.map((e) => ({ ic: ICO_ETAPA[e.nome] || "📍", nome: e.nome, st: e.st, sub: TX_ETAPA[e.st] }));
+    if (!compacta && o.tvo && (o.tvo.data || o.tvo.entregue))
+      itens.push({ ic: "📜", nome: "TVO emitido", st: o.tvo.entregue ? "ok" : "proxima", sub: o.tvo.entregue ? (o.tvo.data ? "em " + data(o.tvo.data) : "Concluído") : o.tvo.data ? "previsto para " + data(o.tvo.data) : "Próxima etapa" });
+    if (!itens.length) return "";
+    return `<ol class="ob-linha${compacta ? " compacta" : ""}">${itens.map((x) => `<li class="k-${x.st}"><span class="ob-pt">${x.st === "ok" ? "✓" : x.ic}</span>
+      <span class="ob-et"><b>${esc(x.nome)}</b><small>${esc(x.sub)}</small></span></li>`).join("")}</ol>`;
+  }
   function painelObra(c) {
     const o = c.obra; if (!o) return;
-    const G = window.IntegraCelularGraf;
     const pct = o.concluida ? 100 : o.pct;
-    const tvo = o.tvo && o.tvo.data ? (o.tvo.entregue
-      ? `<div class="obra-tvo ok-t"><span>✅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Emitido em ${esc(data(o.tvo.data))}</b></div></div>`
-      : `<div class="obra-tvo"><span>📅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Previsão: ${esc(data(o.tvo.data))}</b></div></div>`)
-      : o.tvo && o.tvo.entregue ? `<div class="obra-tvo ok-t"><span>✅</span><div><small>TVO · Termo de Verificação de Obras</small><b>Emitido</b></div></div>` : "";
-    painel("Status da obra", `<p class="sub" style="margin:0 0 6px">${esc(c.empreendimento || "Loteamento")}${(c.unidades || []).length ? " · " + esc(c.unidades.join(", ")) : ""}</p>
-      ${pct != null && G ? `<div class="obra-vel">${G.velocimetro(pct, { cor: "#1b8253", texto: pct + "% concluída", extremos: ["0%", "100%"] })}</div>` : pct != null ? `<div class="obra-barra"><i style="width:${pct}%"></i></div>` : ""}
-      ${tvo}
-      ${o.tvo && (o.tvo.data || o.tvo.entregue) ? `<p class="nota">Com o TVO emitido pela Prefeitura, você já pode protocolar a aprovação do projeto da sua casa e começar a construir.</p>` : ""}
-      ${htmlObra(o, true)}
+    const tvo = o.tvo || null;
+    let cartaoTvo = "";
+    if (tvo && (tvo.data || tvo.entregue)) {
+      const d = tvo.data ? new Date(tvo.data + "T12:00:00") : null;
+      const m = tvo.data && !tvo.entregue ? mesesAte(tvo.data) : null;
+      cartaoTvo = `<div class="ob-tvo${tvo.entregue ? " ok-t" : ""}">
+        <div class="ob-cal">${d ? `<i>${MES_ABR[d.getMonth()]}</i><b>${d.getFullYear()}</b>` : `<b>✓</b>`}</div>
+        <div class="ob-tvo-tx"><small>TVO · Termo de Verificação de Obras <a href="#ob-tvo-info" class="ob-i" aria-label="O que é o TVO?">ⓘ</a></small>
+          <b>${tvo.entregue ? (tvo.data ? "Emitido em " + data(tvo.data) : "Emitido") : "Previsão: " + data(tvo.data)}</b>
+          ${m != null ? `<em>${m <= 0 ? "Previsto para este mês" : m === 1 ? "Falta cerca de 1 mês" : "Faltam cerca de " + m + " meses"}</em>` : ""}</div></div>`;
+    }
+    painel("Status da obra", `<div class="ob-cab">
+        <div class="ob-cab-tx"><small>${esc(c.empreendimento || "Loteamento")}</small><b>${esc((c.unidades || []).join(", ") || "Seu lote")}</b>
+          <span class="ob-selo${o.concluida ? " ok" : ""}">${o.concluida ? "✓ Obra concluída" : "Em obras"}</span></div>
+        ${anelObra(pct, pct == null ? "em obras" : "concluída")}</div>
+      ${cartaoTvo}
+      ${(o.etapas || []).length || tvo ? `<div class="ob-sec">Etapas da obra</div>${htmlLinhaObra(o, false)}` : ""}
+      ${tvo ? `<div class="ob-info" id="ob-tvo-info"><span>💡</span><div><b>O que é o TVO?</b><small>É o documento em que a Prefeitura confirma que as obras do loteamento (ruas, água, esgoto, energia e drenagem) foram feitas e aprovadas.</small><small>Com ele emitido, você já pode protocolar o projeto da sua casa na Prefeitura e começar a construir.</small><small>Até lá, o lote ainda não pode receber construção.</small></div></div>` : ""}
       <button type="button" class="btn sec larga-bt" id="ob-fale">💬 Falar sobre a obra</button>`, (r) => {
       r.querySelector("#ob-fale").onclick = () => painelAtendimento("Obra do loteamento");
     });
-  }
-  // Evolução da obra, resumida (etapas sem datas internas).
-  function htmlObra(o, noPainel) {
-    if (!o) return "";
-    const ic = { ok: "✓", andamento: "●", proxima: "○" }, tx = { ok: "concluída", andamento: "em andamento", proxima: "próxima etapa" };
-    if (noPainel) return o.etapas && o.etapas.length ? `<div class="obra"><div class="obra-cab"><b>Etapas da obra</b>${o.concluida ? "<span>Concluída</span>" : ""}</div>
-      <div class="obra-etapas">${o.etapas.map((e) => `<div class="et k-${e.st}"><span>${ic[e.st]}</span><b>${esc(e.nome)}</b><small>${tx[e.st]}</small></div>`).join("")}</div></div>` : "";
-    if (o.concluida) return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b><span>Concluída</span></div></div>`;
-    return `<div class="obra"><div class="obra-cab"><b>🏗️ Obra do loteamento</b>${o.pct != null ? `<span>${o.pct}% concluída</span>` : ""}</div>
-      ${o.pct != null ? `<div class="obra-barra"><i style="width:${o.pct}%"></i></div>` : ""}
-      ${o.etapas.length ? `<div class="obra-etapas">${o.etapas.map((e) => `<div class="et k-${e.st}"><span>${ic[e.st]}</span><b>${esc(e.nome)}</b><small>${tx[e.st]}</small></div>`).join("")}</div>` : ""}
-    </div>`;
   }
 
   function htmlContrato(c) {
@@ -623,9 +764,10 @@
     const selo = c.situacao === "quitado" && !c.qtdAVencer && !atraso ? `<span class="selo qt">Quitado</span>`
       : atraso ? `<span class="selo atr">${c.vencidas.length} em atraso</span>` : `<span class="selo ok">Em dia</span>`;
     return `<div class="card">
-      <div class="ct-cab"><div><div class="ct-emp">${esc(c.empreendimento || "Contrato")}</div><div class="ct-uni">${esc(c.unidades.join(", "))}${c.contrato ? " · contrato " + esc(c.contrato) : ""} · título ${esc(c.titulo)}</div></div>${selo}</div>
+      <div class="ct-cab"><div><div class="ct-emp">${esc(unidsTxt(c))}</div><div class="ct-empn">${esc(c.empreendimento || "")}</div><div class="ct-uni">${c.contrato ? "contrato " + esc(c.contrato) + " · " : ""}título ${esc(c.titulo)}</div></div>${selo}</div>
       ${c.erro ? "" : htmlPago(c)}
-      ${c.obra ? `<button type="button" class="obra-bt" data-ac="obra" data-t="${esc(c.titulo)}"><span class="ob-ic">🏗️</span><span class="ob-tx"><b>Status da obra</b><small>${c.obra.concluida ? "Obra concluída" : c.obra.pct != null ? c.obra.pct + "% concluída" : "Etapas da obra"}${c.obra.tvo && c.obra.tvo.data ? " · TVO " + (c.obra.tvo.entregue ? "emitido " : "previsto ") + esc(data(c.obra.tvo.data)) : ""}</small></span><span class="al-seta">›</span></button>` : ""}
+      ${c.obra ? `<button type="button" class="obra-bt" data-ac="obra" data-t="${esc(c.titulo)}"><span class="ob-ic">🏗️</span><span class="ob-tx"><b>Status da obra</b><small>${c.obra.concluida ? "Obra concluída" : c.obra.pct != null ? c.obra.pct + "% concluída" : "Etapas da obra"}${c.obra.tvo && c.obra.tvo.data ? " · TVO " + (c.obra.tvo.entregue ? "emitido " : "previsto ") + esc(data(c.obra.tvo.data)) : ""}</small>${(() => { const et = c.obra.etapas || []; const v = c.obra.concluida ? 100 : c.obra.pct != null ? c.obra.pct : et.length ? Math.round(et.filter((e) => e.st === "ok").length / et.length * 100 + 100 / et.length / 2) : null; return v != null ? `<span class="ob-mini"><i style="width:${v}%"></i></span>` : ""; })()}</span><span class="al-seta">›</span></button>` : ""}
+      ${(c.puladas || []).map((p) => `<div class="ct-pulada">⏮️ <span>A parcela de <b>${data(p.venc)}</b> ficou para trás: você pagou a de ${data(p.pagaDepois)}, mas a de ${MESES[Number(p.venc.slice(5, 7)) - 1]} continua em aberto.</span></div>`).join("")}
       ${c.erro ? `<div class="erro">${esc(c.erro)}</div>` : `<div class="ct-nums">
         ${atraso ? `<div><small>Em atraso</small><b class="neg">${brl(c.totalVencido)}</b><em>+ ${brl(c.totalEncargos)} de multa e juros (estimado)</em></div>` : `<div><small>Próxima parcela</small><b>${prox ? brl(prox.valor) : "—"}</b><em>${prox ? "vence em " + data(prox.venc) : "sem parcelas a vencer"}</em></div>`}
         <div><small>A vencer</small><b>${brl(c.totalAVencer)}</b><em>${c.qtdAVencer} parcela${c.qtdAVencer === 1 ? "" : "s"}</em></div>
@@ -635,7 +777,8 @@
         <button type="button" class="acao" data-ac="extrato" data-t="${esc(c.titulo)}"><span class="ic">📄</span><b>Extrato</b><small>PDF do contrato</small></button>
         <button type="button" class="acao" data-ac="antecipar" data-t="${esc(c.titulo)}" ${c.qtdAVencer ? "" : "disabled"}><span class="ic">⏩</span><b>Antecipar</b><small>Simular parcelas</small></button>
         <button type="button" class="acao" data-ac="reneg" data-t="${esc(c.titulo)}" ${atraso ? "" : "disabled"}><span class="ic">🤝</span><b>Renegociar</b><small>${atraso ? "Simular acordo" : "Sem atraso"}</small></button>
-        <button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" style="grid-column:1/-1"><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>
+        ${c.temMapa !== false ? `<button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" ${podeTransferir() && !ehQuitado(c) ? "" : 'style="grid-column:1/-1"'}><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>` : ""}
+        ${podeTransferir() && !ehQuitado(c) ? `<button type="button" class="acao" data-ac="transf" data-t="${esc(c.titulo)}" ${c.temMapa !== false ? "" : 'style="grid-column:1/-1"'}><span class="ic">🔄</span><b>Transferir saldo</b><small>De outro lote para este</small></button>` : ""}
       </div>
     </div>`;
   }
@@ -785,52 +928,91 @@
     res.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  // Boletos (10/12/2026): vencidas como na Simulação de vencidas da ficha: marca em sequência a partir da mais
-  // antiga e gera um boleto só, com vencimento em 1 ou 2 dias úteis. A vencer: só as já emitidas, até 28 dias.
+  // Boletos (10/12/2026; regras 11/12/2026): vencidas em sequência a partir da mais antiga, num boleto só. Mínimo a
+  // pagar e prazo máximo (dias úteis) vêm das Configurações gerais do app (c.regra, do servidor). Um boleto de vencidas
+  // aberto por vez. A vencer: 2ª via das já emitidas e, se ainda não emitido, o cliente gera (fora do jurídico).
+  const DSEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  const diaSem = (iso) => DSEM[new Date(iso + "T12:00:00Z").getUTCDay()];
   function painelBoletos(c) {
     const bols = Array.isArray(c.boletos) ? c.boletos : [];
+    const semBol = Array.isArray(c.semBoleto) ? c.semBoleto : [];
     const venc = c.vencidas || [];
-    const st = { n: venc.length ? 1 : 0, dias: 1 };
-    const atual = (p) => (p.valor || 0) + (p.multa || 0) + (p.juros || 0);
+    const regra = c.regra || { min: venc.length ? 1 : 0, prazo: 2 };
+    const minimo = Math.min(venc.length, Math.max(1, regra.min || 1));
+    const dias = (c.diasUteis && c.diasUteis.length ? c.diasUteis : []).slice(0, regra.prazo || 2);
+    const st = { n: venc.length ? minimo : 0, dia: 0 };
+    const jm = (p) => (p.multa || 0) + (p.juros || 0);
+    const corr = (p) => (p.valor || 0) + jm(p);
+    const txtReg = (CONF.boletos && CONF.boletos.textoRegistro) || "";
     const html = () => {
-      const tot = venc.slice(0, st.n).reduce((t, p) => t + atual(p), 0);
-      return `${venc.length ? `<div class="grupo">Vencidas</div>
-        <p class="sub" style="margin:2px 0 4px">Marque em sequência, a partir da mais antiga. Sai um boleto só, com multa e juros do contrato.</p>
-        ${venc.map((p, k) => `<label class="parc sel"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) + " · " : ""}${p.dias} dias em atraso</small></div>
-          <div class="vl">${brl(atual(p))}<small>original ${brl(p.valor)}</small></div><input type="checkbox" data-vk="${k}" ${k < st.n ? "checked" : ""}></label>`).join("")}
-        <div class="grupo">Vencimento do boleto</div>
-        <div class="chips"><button type="button" data-dias="1" class="${st.dias === 1 ? "on" : ""}">Próximo dia útil</button><button type="button" data-dias="2" class="${st.dias === 2 ? "on" : ""}">Em 2 dias úteis</button></div>
-        <div class="resumo"><div class="tot"><span>${st.n} parcela${st.n === 1 ? "" : "s"} (estimado)</span><span>${brl(tot)}</span></div></div>
-        <button type="button" class="btn lg" id="bol-gerar" ${st.n ? "" : "disabled"}>Gerar boleto de ${st.n} parcela${st.n === 1 ? "" : "s"}</button>
-        <p class="nota">Valor estimado com multa de 2% e juros de 1% ao mês. O valor exato vem no boleto.</p>` : ""}
-      ${bols.length ? `<div class="grupo">A vencer</div>${bols.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
-        <div class="vl">${brl(p.valor)}</div><button type="button" class="btn sec" data-bol="${p.id}">2ª via</button></div>`).join("")}` : ""}
-      ${c.aVencer.length && !bols.length ? `<p class="sub">Nenhum boleto a vencer disponível agora. O boleto aparece aqui quando já foi emitido e faltam até 28 dias para o vencimento${c.proxBoleto ? " (próxima parcela vence em " + data(c.proxBoleto) + ")" : ""}.</p>` : ""}
-      ${!venc.length && !c.aVencer.length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
+      const sel = venc.slice(0, st.n);
+      const tOrig = sel.reduce((t, p) => t + (p.valor || 0), 0), tJm = sel.reduce((t, p) => t + jm(p), 0);
+      let blocoVenc = "";
+      if (venc.length && c.juridico) blocoVenc = `<div class="grupo">Vencidas</div><div class="aviso-jur">⚖️ Este contrato está com o nosso jurídico, por isso o boleto não pode ser gerado pelo app. Fale com a nossa central: <b>4020-2109</b> (telefone e WhatsApp).</div>`;
+      else if (venc.length && c.boletoAberto) blocoVenc = `<div class="grupo">Vencidas</div>
+        <div class="bol-aberto"><b>Você já tem um boleto das parcelas vencidas</b><small>${c.boletoAberto.parcelas.length} parcela${c.boletoAberto.parcelas.length === 1 ? "" : "s"} · vence em ${data(c.boletoAberto.vencimento)}. Pague este boleto: não é possível gerar outro para as mesmas parcelas.</small>
+        <button type="button" class="btn" id="bol-aberto">Ver o boleto</button></div>`;
+      else if (venc.length) blocoVenc = `<div class="bo-topo"><b>Você tem ${venc.length === 1 ? "1 parcela em atraso" : venc.length + " parcelas em atraso"}</b>
+          <small>${brl(venc.reduce((t, p) => t + corr(p), 0))} com juros e multa</small></div>
+        <div class="bo-sec"><span>Escolha as parcelas</span>${venc.length > minimo && st.n < venc.length ? `<button type="button" class="bo-todas" id="bol-todas">Pagar todas (${venc.length})</button>` : ""}</div>
+        ${venc.length > 1 ? `<p class="bo-dica">${minimo > 1 ? `As <b>${minimo}</b> mais antigas são obrigatórias.` : "A mais antiga é obrigatória."} Marque em sequência, sem pular: sai um boleto só.</p>` : ""}
+        <div class="bo-lista">${venc.map((p, k) => `<label class="bo-p${k < st.n ? " on" : ""}${k < minimo ? " obrig" : ""}">
+          <div class="bo-p-dt"><b>${data(p.venc)}</b><small>${p.dias} dias em atraso</small></div>
+          <div class="bo-p-vl"><b>${brl(corr(p))}</b><small>${brl(p.valor)} + ${brl(jm(p))} de juros e multa</small></div>
+          ${k < minimo ? `<span class="bo-obr">obrigatória</span>` : `<input type="checkbox" data-vk="${k}" ${k < st.n ? "checked" : ""}><span class="bo-circ" aria-hidden="true"></span>`}</label>`).join("")}</div>
+        <div class="bo-sec"><span>Quando você vai pagar?</span></div>
+        <div class="chips dias-uteis">${dias.map((d, k) => `<button type="button" data-dia="${k}" class="${st.dia === k ? "on" : ""}"><small>${diaSem(d)}</small>${data(d).slice(0, 5)}</button>`).join("")}</div>
+        <div class="barra-fixa bo-barra"><div class="bo-tot"><span>${st.n} parcela${st.n === 1 ? "" : "s"}</span><b>${brl(tOrig + tJm)}</b></div>
+          <button type="button" class="btn lg" id="bol-gerar" ${st.n ? "" : "disabled"}>Gerar boleto · vence ${dias[st.dia] ? data(dias[st.dia]).slice(0, 5) : ""}</button>
+          ${txtReg ? `<p class="nota-reg">⏱️ ${esc(txtReg)}</p>` : ""}</div>`;
+      // 13/12/2026: contrato em atraso não gera boleto de parcela a vencer; só a 2ª via do que já foi emitido.
+      const bloqAV = venc.length > 0 || c.aVencerBloqueado;
+      const gerar = bloqAV ? [] : semBol;
+      return `${blocoVenc}
+      ${bols.length || gerar.length || (bloqAV && (c.aVencer || []).length) ? `<div class="grupo">A vencer</div>` : ""}
+      ${bols.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>${p.n ? "parcela " + esc(p.n) : "boleto já emitido"}</small></div>
+        <div class="vl">${brl(p.valor)}</div><button type="button" class="btn sec" data-bol="${p.id}">2ª via</button></div>`).join("")}
+      ${gerar.map((p) => `<div class="parc"><div class="dt">${data(p.venc)}<small>boleto ainda não emitido</small></div>
+        <div class="vl">${brl(p.valor)}</div><button type="button" class="btn" data-bol-av="${p.id}">Gerar boleto</button></div>`).join("")}
+      ${bloqAV && (c.aVencer || []).length && !bols.length ? `<p class="bo-nota">📌 As próximas parcelas ficam disponíveis depois que as vencidas forem pagas.</p>` : ""}
+      ${!venc.length && !(c.aVencer || []).length ? `<p class="sub">Não há parcelas em aberto.</p>` : ""}
       <div id="bol-res"></div>`;
     };
+    const mostrar = (raiz, o) => { const res = raiz.querySelector("#bol-res"); res.innerHTML = (o.aviso ? `<div class="aviso-jur">${esc(o.aviso)}</div>` : "") + htmlBoletoPronto(o); ligarBoletoPronto(res, o); };
+    const erro = (raiz, e) => { const res = raiz.querySelector("#bol-res"); res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; res.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
     const ligar = (raiz) => {
       raiz.querySelectorAll("[data-vk]").forEach((i) => {
-        i.onchange = () => { const k = Number(i.getAttribute("data-vk")); st.n = i.checked ? k + 1 : k; corpoPainel(html(), ligar); };
+        i.onchange = () => { const k = Number(i.getAttribute("data-vk")); st.n = Math.max(minimo, i.checked ? k + 1 : k); corpoPainel(html(), ligar); };
       });
-      raiz.querySelectorAll("[data-dias]").forEach((b) => { b.onclick = () => { st.dias = Number(b.getAttribute("data-dias")); corpoPainel(html(), ligar); }; });
+      const td = raiz.querySelector("#bol-todas");
+      if (td) td.onclick = () => { st.n = venc.length; corpoPainel(html(), ligar); };
+      raiz.querySelectorAll("[data-dia]").forEach((b) => { b.onclick = () => { st.dia = Number(b.getAttribute("data-dia")); corpoPainel(html(), ligar); }; });
+      const ab = raiz.querySelector("#bol-aberto");
+      if (ab) ab.onclick = async () => {
+        ab.disabled = true; ab.textContent = "Buscando…";
+        try { const ps = c.boletoAberto.parcelas; mostrar(raiz, await api("boleto", { titulo: c.titulo, parcela: ps[0], parcelas: ps, dias: 1 })); } catch (e) { erro(raiz, e); }
+        ab.disabled = false; ab.textContent = "Ver o boleto";
+      };
       const g = raiz.querySelector("#bol-gerar");
       if (g) g.onclick = async () => {
         const txt = g.textContent; g.disabled = true; g.textContent = "Gerando no banco… (até 20 s)";
-        const res = raiz.querySelector("#bol-res");
         try {
           const ids = venc.slice(0, st.n).map((p) => p.id);
-          const o = await api("boleto", { titulo: c.titulo, parcela: ids[0], parcelas: ids, dias: st.dias });
-          res.innerHTML = htmlBoletoPronto(o); ligarBoletoPronto(res, o);
-        } catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; res.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+          mostrar(raiz, await api("boleto", { titulo: c.titulo, parcela: ids[0], parcelas: ids, dias: st.dia + 1 }));
+        } catch (e) { erro(raiz, e); }
         g.disabled = false; g.textContent = txt;
       };
       raiz.querySelectorAll("[data-bol]").forEach((b) => {
         b.onclick = async () => {
           const txt = b.textContent; b.disabled = true; b.textContent = "Buscando…";
-          const res = raiz.querySelector("#bol-res");
-          try { const o = await api("boleto", { titulo: c.titulo, parcela: b.getAttribute("data-bol") }); res.innerHTML = htmlBoletoPronto(o); ligarBoletoPronto(res, o); }
-          catch (e) { res.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+          try { mostrar(raiz, await api("boleto", { titulo: c.titulo, parcela: b.getAttribute("data-bol") })); } catch (e) { erro(raiz, e); }
+          b.disabled = false; b.textContent = txt;
+        };
+      });
+      raiz.querySelectorAll("[data-bol-av]").forEach((b) => {
+        b.onclick = async () => {
+          const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+          try { mostrar(raiz, await api("boleto-a-vencer", { titulo: c.titulo, parcela: b.getAttribute("data-bol-av") })); } catch (e) { erro(raiz, e); }
           b.disabled = false; b.textContent = txt;
         };
       });
@@ -860,7 +1042,13 @@
   /* 10/12/2026: Meus dados. Lê o cadastro do Sienge; salvar grava direto (quando liberado) ou vira pedido para a equipe.
      E-mail novo só depois do código enviado a ele. */
   const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
-  const foneFmt = (p) => "(" + p.ddd + ") " + (p.numero.length === 9 ? p.numero.replace(/(\d{5})(\d{4})/, "$1-$2") : p.numero.replace(/(\d{4})(\d{4})/, "$1-$2"));
+  // 13/12/2026: formata pelo número inteiro (DDD + número), porque o cadastro às vezes guarda o DDD partido.
+  const foneFmt = (p) => {
+    const d = so(String(p.ddd || "") + String(p.numero || "")).replace(/^0+/, "");
+    if (d.length < 10) return d;
+    const n = d.slice(2);
+    return "(" + d.slice(0, 2) + ") " + (n.length === 9 ? n.replace(/(\d{5})(\d{4})/, "$1-$2") : n.replace(/(\d{4})(\d{4})/, "$1-$2"));
+  };
   const cepFmt = (v) => so(v).slice(0, 8).replace(/(\d{5})(\d{1,3})/, "$1-$2");
   function endTxt(a) {
     if (!a || !a.rua) return "";
@@ -936,15 +1124,23 @@
     const campo = (id, rot, val, extra) => `<div class="campo"><label for="${id}">${rot}</label><input id="${id}" value="${esc(val || "")}" ${extra || ""}></div>`;
     // 10/12/2026: um campo só por telefone, com máscara "(14) 99888-7766"; principal e remover com texto claro.
     const mascara = (v) => { const d = so(v).slice(0, 11); if (d.length <= 2) return d ? "(" + d : ""; const n = d.slice(2); return "(" + d.slice(0, 2) + ") " + (n.length > 8 ? n.slice(0, 5) + "-" + n.slice(5) : n.length > 4 ? n.slice(0, 4) + "-" + n.slice(4) : n); };
-    const htmlFones = () => fones.map((p, i) => `<div class="dd-fone">
-        <div class="dd-fone-cab"><b>Telefone ${i + 1}</b>${p.principal ? `<span class="dd-pri-on">★ Principal</span>` : `<button type="button" class="dd-pri-bt" data-pri="${i}">Tornar principal</button>`}</div>
-        <input class="dd-tel" data-i="${i}" data-k="fone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(DDD) número" value="${esc(mascara(String(p.ddd || "") + String(p.numero || "")))}">
-        <div class="dd-tipos">${["Celular", "Residencial", "Comercial"].map((t) => `<button type="button" class="dd-tipo${(p.tipo || "Celular") === t ? " on" : ""}" data-i="${i}" data-tipo="${t}">${t}</button>`).join("")}</div>
-        ${fones.length > 1 ? `<button type="button" class="dd-rem" data-rem="${i}">Remover este telefone</button>` : ""}</div>`).join("");
+    // 13/12/2026: cartão por telefone mais visual: ícone do tipo, ⭐ escolhe o principal, 🗑️ remove; aviso de número repetido.
+    const ICT = { Celular: "📱", Residencial: "🏠", Comercial: "💼" };
+    const chave = (p) => so(String(p.ddd || "") + String(p.numero || "")).replace(/^0+/, "");
+    const htmlFones = () => `<p class="dd-dica">Toque na <b>★</b> para escolher o telefone principal: é o primeiro que usamos para falar com você.</p>` + fones.map((p, i) => {
+      const dup = chave(p).length >= 10 && fones.findIndex((q) => chave(q) === chave(p)) < i;
+      return `<div class="dd-fone${p.principal ? " pri" : ""}">
+        <div class="dd-fone-l1"><span class="dd-fone-ic">${ICT[p.tipo] || "📱"}</span>
+          <input class="dd-tel" data-i="${i}" data-k="fone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="(DDD) número" value="${esc(mascara(String(p.ddd || "") + String(p.numero || "")))}">
+          <button type="button" class="dd-star${p.principal ? " on" : ""}" data-pri="${i}" aria-label="${p.principal ? "Telefone principal" : "Tornar principal"}">★</button>
+          ${fones.length > 1 ? `<button type="button" class="dd-lixo" data-rem="${i}" aria-label="Remover este telefone">🗑️</button>` : ""}</div>
+        <div class="dd-tipos">${["Celular", "Residencial", "Comercial"].map((t) => `<button type="button" class="dd-tipo${(p.tipo || "Celular") === t ? " on" : ""}" data-i="${i}" data-tipo="${t}">${ICT[t]} ${t}</button>`).join("")}</div>
+        ${p.principal ? `<small class="dd-pri-tx">★ Telefone principal</small>` : ""}${dup ? `<small class="dd-dup">⚠️ Este número já está na lista. Você pode remover.</small>` : ""}</div>`;
+    }).join("");
     const form = () => bloco === "email"
       ? `${d.email ? `<p class="sub">E-mail atual: <b>${esc(d.email)}</b></p>` : ""}${campo("dd-email", "E-mail novo", "", 'type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com"')}<p class="nota">Vamos mandar um código para o e-mail novo, para confirmar que ele é seu.</p>`
       : bloco === "telefones"
-      ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="link" id="dd-mais">+ Adicionar telefone</button>` : ""}`
+      ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="dd-add" id="dd-mais">＋ Adicionar outro telefone</button>` : ""}`
       : `${campo("dd-cep", "CEP", cepFmt(a.cep), 'inputmode="numeric" maxlength="9" placeholder="00000-000"')}<p class="nota" id="dd-cep-st"></p>
         ${campo("dd-rua", "Rua", a.rua)}<div class="dd-2">${campo("dd-numero", "Número", a.numero)}${campo("dd-compl", "Complemento", a.complemento)}</div>
         ${campo("dd-bairro", "Bairro", a.bairro)}<div class="dd-2">${campo("dd-cidade", "Cidade", a.cidade)}<div class="campo"><label for="dd-uf">UF</label><select id="dd-uf"><option value=""></option>${UFS.map((u) => `<option${a.uf === u ? " selected" : ""}>${u}</option>`).join("")}</select></div></div>
@@ -1024,6 +1220,79 @@
       c.focus();
     });
   }
+  /* 13/12/2026: Minha conta › Envios e lembretes. Lista o que está agendado (pausar, retomar, excluir) e cria um novo. */
+  async function painelAgenda() {
+    painel("Envios automáticos", `<div id="ag-corpo"><div class="giro"></div></div>`);
+    let lista = est.agenda || [];
+    try { const o = await api("agendamentos"); lista = est.agenda = o.agendamentos || []; est.pushAtivo = !!o.pushAtivo; }
+    catch (e) { const c = document.getElementById("ag-corpo"); if (c) c.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
+    const corpo = document.getElementById("ag-corpo"); if (!corpo) return;
+    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c));
+    const novo = { tipo: "", modo: "mes", dia: 5, data: "", titulo: L.length === 1 ? String(L[0].titulo) : "", assunto: "", email: true, push: false };
+    const temPush = "Notification" in window && "PushManager" in window;
+    const OPS = [["boleto", "🧾", "Boleto", "O boleto da próxima parcela no seu e-mail"], ["extrato", "📄", "Extrato", "O extrato do contrato em PDF"]];
+    let recem = "";
+    // Uma vez: só de hoje até 12 meses (o calendário não volta para meses passados).
+    const isoLocal = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const hojeIso = isoLocal(new Date()), limIso = isoLocal(new Date(Date.now() + 365 * 864e5));
+    const falta = () => !novo.tipo ? "Escolha o que receber" : (L.length > 1 && !novo.titulo) ? "Escolha o contrato"
+      : (novo.modo === "data" && !novo.data) ? "Escolha a data" : (novo.modo === "data" && (novo.data < hojeIso || novo.data > limIso)) ? "Escolha uma data de hoje até 12 meses"
+      : (!novo.email && !novo.push) ? "Escolha como avisar" : "";
+    const resumoBt = () => (novo.modo === "mes" ? "todo dia " + novo.dia : novo.data ? "em " + data(novo.data) : "") + " por " + [novo.email ? "e-mail" : "", novo.push ? "celular" : ""].filter(Boolean).join(" e ");
+    const pinta = () => {
+      const ativos = lista.filter((a) => a.ativo).length;
+      const f = ativos >= 5 ? "Limite de 5 envios ativos" : falta();
+      corpo.innerHTML = `${lista.length ? `<div class="grupo">Seus envios</div><div class="ag-lista">${lista.map((a) => `<div class="ag-item${a.ativo ? "" : " pausado"}${a.id === recem ? " novo" : ""}">
+          <div class="ag-it-tx"><b>${a.id === recem ? "✓ " : ""}${esc(a.descricao)}</b><small>${a.titulo && loteDe(a.titulo) ? esc(loteDe(a.titulo)) + " · " : ""}${a.ativo ? (a.proximo ? "próximo em " + data(a.proximo) : "") : "pausado"}</small></div>
+          <div class="ag-it-bts"><button type="button" class="btn sec" data-agpaus="${esc(a.id)}">${a.ativo ? "Pausar" : "Retomar"}</button><button type="button" class="btn sec ag-del" data-agdel="${esc(a.id)}" aria-label="Excluir">🗑️</button></div></div>`).join("")}</div>` : ""}
+        <div class="grupo">Agendar um envio</div>
+        <div class="ag-passo"><i>1</i>O que você quer receber</div>
+        <div class="ag-ops">${OPS.map(([k, ic, t, d]) => `<button type="button" class="ag-op${novo.tipo === k ? " on" : ""}" data-agt="${k}"><span class="ag-op-ic">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`).join("")}</div>
+        ${novo.tipo && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
+        <div class="ag-passo"><i>2</i>Quando</div>
+        <div class="ag-seg"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
+        ${novo.modo === "mes" ? `<div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}">dia ${d}</button>`).join("")}</div>`
+          : `<div class="campo"><input type="date" id="ag-data" aria-label="Data" min="${hojeIso}" max="${limIso}" value="${esc(novo.data)}"></div>`}
+        <div class="ag-passo"><i>3</i>Como avisar</div>
+        <div class="chips ag-canais"><button type="button" data-agc="email" class="${novo.email ? "on" : ""}">✉️ E-mail</button>${temPush ? `<button type="button" data-agc="push" class="${novo.push ? "on" : ""}">📱 Celular</button>` : ""}</div>
+        <button type="button" class="btn lg ag-salvar" id="ag-salvar"${f ? " disabled" : ""}>${f ? esc(f) : "Agendar · " + esc(resumoBt())}</button>`;
+      const atualizaBt = () => { ler(); const bt = corpo.querySelector("#ag-salvar"), ff = ativos >= 5 ? "Limite de 5 envios ativos" : falta(); bt.disabled = !!ff; bt.textContent = ff || "Agendar · " + resumoBt(); };
+      ["#ag-ass", "#ag-data", "#ag-ct"].forEach((q) => { const x = corpo.querySelector(q); if (x) x.oninput = x.onchange = atualizaBt; });
+      corpo.querySelectorAll("[data-agd]").forEach((b) => { b.onclick = () => { ler(); novo.dia = Number(b.getAttribute("data-agd")); pinta(); }; });
+      corpo.querySelectorAll("[data-agc]").forEach((b) => { b.onclick = () => { ler(); const k = b.getAttribute("data-agc"); novo[k] = !novo[k]; pinta(); }; });
+      const ler = () => {
+        const ct = corpo.querySelector("#ag-ct"); if (ct) novo.titulo = ct.value;
+        const as = corpo.querySelector("#ag-ass"); if (as) novo.assunto = as.value;
+        const dt = corpo.querySelector("#ag-data"); if (dt) novo.data = dt.value;
+      };
+      corpo.querySelectorAll("[data-agt]").forEach((b) => { b.onclick = () => { ler(); novo.tipo = b.getAttribute("data-agt"); pinta(); }; });
+      corpo.querySelectorAll("[data-agm]").forEach((b) => { b.onclick = () => { ler(); novo.modo = b.getAttribute("data-agm"); pinta(); }; });
+      corpo.querySelectorAll("[data-agpaus]").forEach((b) => { b.onclick = async () => {
+        const id = b.getAttribute("data-agpaus"), a = lista.find((x) => x.id === id); b.disabled = true;
+        try { lista = est.agenda = (await api("agendamento-pausar", { id, ativo: !a.ativo })).agendamentos || []; ler(); pinta(); } catch (e) { b.disabled = false; alert(e.message); }
+      }; });
+      corpo.querySelectorAll("[data-agdel]").forEach((b) => { b.onclick = async () => {
+        if (!confirm("Excluir este envio?")) return; b.disabled = true;
+        try { lista = est.agenda = (await api("agendamento-excluir", { id: b.getAttribute("data-agdel") })).agendamentos || []; ler(); pinta(); } catch (e) { b.disabled = false; alert(e.message); }
+      }; });
+      corpo.querySelector("#ag-salvar").onclick = async (ev) => {
+        ler(); const bt = ev.currentTarget;
+        if (est.previa) return alert("Na visão da equipe dá só para ver. O agendamento é feito pelo próprio cliente.");
+        bt.disabled = true; bt.textContent = "Agendando…";
+        try {
+          if (novo.push) await ativarPush();
+          const o = await api("agendar", { tipo: novo.tipo, titulo: novo.titulo, dia: novo.modo === "mes" ? novo.dia : 0, data: novo.modo === "data" ? novo.data : "", assunto: novo.assunto, email: novo.email, push: novo.push });
+          const antes = new Set(lista.map((a) => a.id));
+          lista = est.agenda = o.agendamentos || [];
+          const n = lista.find((a) => !antes.has(a.id)); recem = n ? n.id : "";
+          if (n) lista = [n].concat(lista.filter((a) => a !== n));
+          Object.assign(novo, { tipo: "", modo: "mes", dia: 5, data: "", assunto: "", email: true, push: false }); pinta();
+          const pr = corpo.querySelector(".ag-item.novo"); if (pr && pr.scrollIntoView) pr.scrollIntoView({ block: "center", behavior: "smooth" });
+        } catch (e) { bt.disabled = false; bt.textContent = "Agendar · " + resumoBt(); alert(e.message); }
+      };
+    };
+    pinta();
+  }
   function painelCanais() { painel("Canais de atendimento", CANAIS, escritorio); }
 
   /* ---------------- voz no assistente (11/12/2026) ----------------
@@ -1071,6 +1340,18 @@
     if (player) { try { player.pause(); } catch (e) {} }
     if (temFala()) { try { speechSynthesis.cancel(); } catch (e) {} }
     if (falandoIdx !== null) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); }
+  }
+  // 12/12/2026: a resposta falada aparece junto com o áudio: o áudio é preparado antes de mostrar o texto.
+  async function prepararAudio(texto) {
+    if (vozNuvem === false) return;
+    try {
+      const limpo = textoParaFala(texto); if (audiosFala.get(limpo)) return;
+      const o = await api("voz", { texto: limpo });
+      if (o.indisponivel || !o.audio) { vozNuvem = false; return; }
+      const bin = atob(o.audio), buf = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) buf[k] = bin.charCodeAt(k);
+      audiosFala.set(limpo, URL.createObjectURL(new Blob([buf], { type: o.tipo || "audio/mpeg" })));
+    } catch (e) { /* toca pelo caminho normal */ }
   }
   async function falar(texto, idx) {
     pararFala();
@@ -1171,9 +1452,9 @@
      - Sem lote em aberto (tudo quitado), o card e a sugestão não aparecem. */
   const SUG_FIN = "🏡 Realize seu sonho da casa própria";
   const ASSUNTO_FIN = "Financiamento da casa própria";
-  const temLoteAberto = () => ((est.dados && est.dados.contratos) || []).some((c) => !c.erro && !ehQuitado(c));
+  const temLoteAberto = () => ((est.dados && est.dados.contratos) || []).some((c) => !c.erro && !ehQuitado(c) && semConstrucao(c));
   function msgsSonho(C) {
-    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro);
+    const L = ((est.dados && est.dados.contratos) || []).filter((c) => !c.erro && !ehQuitado(c) && semConstrucao(c));
     const atr = L.filter((c) => (c.vencidas || []).length);
     C.msgs.push({ papel: "user", texto: "Quero realizar o sonho da casa própria" });
     if (atr.length) {
@@ -1240,16 +1521,90 @@
     avisarEncerramento();
   }
   const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
+  /* 13/12/2026: envios automáticos e lembretes (api/_lib/cliente-agenda.js). O cartão aparece pelo assistente
+     (ferramenta agendar_envio) ou como oferta depois do 3º pedido do mesmo assunto; nada é gravado sem o toque. */
+  const AG_DIAS = [1, 5, 10, 15, 20, 25];
+  const agTitulo = (a) => a.tipoEnvio === "lembrete" ? "⏰ Lembrete: " + (a.assunto || "") : a.tipoEnvio === "extrato" ? "📄 Extrato por e-mail" : "🧾 Boleto por e-mail";
+  const loteDe = (t) => { const c = ((est.dados && est.dados.contratos) || []).find((x) => String(x.titulo) === String(t)); return c ? ((c.empreendimento || "Contrato") + (c.unidades && c.unidades.length ? " · " + c.unidades.join(", ") : "")) : ""; };
+  const podePush = () => "Notification" in window && "PushManager" in window && est.pushAtivo && !est.previa;
+  function htmlAgendar(a, i, j) {
+    if (a.feito) return `<div class="ok">✓ Agendado: ${esc(a.desc || agTitulo(a))}. Muda ou para em Minha conta › Envios automáticos.</div>`;
+    if (a.recusado) return "";
+    const k = i + "|" + j;
+    const quando = a.data ? `<p class="ag-q">Em <b>${data(a.data)}</b></p>`
+      : `<p class="ag-q">${a.tipoEnvio === "lembrete" ? "Todo mês, no dia:" : "Todo mês, no dia:"}</p><div class="chips ag-dias">${AG_DIAS.concat(a.dia && !AG_DIAS.includes(a.dia) ? [a.dia] : []).sort((x, y) => x - y).map((d) => `<button type="button" data-agdia="${k}|${d}" class="${a.dia === d ? "on" : ""}">${d}</button>`).join("")}</div>`;
+    return `<div class="ag-card"><b>${esc(agTitulo(a))}</b>${a.titulo && loteDe(a.titulo) ? `<small>${esc(loteDe(a.titulo))}</small>` : ""}
+      ${quando}
+      ${podePush() ? `<label class="ag-push"><input type="checkbox" data-agpush="${k}"${a.push ? " checked" : ""}> Avisar também no celular</label>` : ""}
+      <div class="ag-bts"><button type="button" class="btn" data-agok="${k}"${a.data || a.dia ? "" : " disabled"}>✓ Quero receber</button><button type="button" class="btn sec" data-agnao="${k}">Agora não</button></div></div>`;
+  }
+  // Push no celular: permissão + inscrição (chave pública do servidor). Sem as chaves VAPID, só a permissão local.
+  function chaveB64(b64) { const p = "=".repeat((4 - (b64.length % 4)) % 4); const r = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, (c) => c.charCodeAt(0)); }
+  async function ativarPush() {
+    if (!("Notification" in window) || est.previa) return false;
+    try { await registrarSw(); if (Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
+    if (Notification.permission !== "granted") return false;
+    try {
+      const k = await api("push-chave");
+      if (!k.ativo || !k.chave || !("PushManager" in window)) return true;
+      const reg = await registrarSw(); if (!reg || !reg.pushManager) return true;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveB64(k.chave) });
+      await api("push-inscrever", { sub: sub.toJSON(), aparelho: navigator.userAgent.slice(0, 120) });
+    } catch (e) { /* segue só com o e-mail */ }
+    return true;
+  }
+  // 12/12/2026: situação do contrato em uma mensagem curta, para depois do extrato.
+  async function situacaoNoChat(c) {
+    const lote = nomeLote(c);
+    if (ehQuitado(c)) return { papel: "assistant", texto: "✅ Este contrato (" + lote + ") está **quitado**: não há nenhuma parcela em aberto.", acoes: [] };
+    const venc = c.vencidas || [];
+    if (venc.length) {
+      const tot = venc.reduce((t, p) => t + (p.valor || 0) + (p.multa || 0) + (p.juros || 0), 0);
+      const cab = "⚠️ Este contrato (" + lote + ") tem **" + venc.length + (venc.length === 1 ? " parcela vencida" : " parcelas vencidas") + "**, " + brl(tot) + " com juros e multa.";
+      if (c.juridico) return { papel: "assistant", texto: cab + " Ele está com o nosso jurídico, então o boleto é feito pela nossa central.", acoes: [{ tipo: "canais" }] };
+      if (c.boletoAberto) {
+        try { const o = await api("boleto", { titulo: c.titulo, parcela: c.boletoAberto.parcelas[0], parcelas: c.boletoAberto.parcelas, dias: 1 });
+          return { papel: "assistant", texto: cab + " Você já tem um boleto delas, com vencimento em " + data(c.boletoAberto.vencimento) + ". Aqui está a 2ª via:", acoes: [Object.assign({ tipo: "boleto" }, o, { titulo: c.titulo })] };
+        } catch (e) { return { papel: "assistant", texto: cab + " Você já tem um boleto delas, com vencimento em " + data(c.boletoAberto.vencimento) + ".", acoes: [{ tipo: "boletos_vencidos", titulo: c.titulo }] }; }
+      }
+      const regra = c.regra || { min: 1, prazo: 2 };
+      const dias = (c.diasUteis || []).slice(0, regra.prazo || 2);
+      if (!dias.length) return { papel: "assistant", texto: cab, acoes: [{ tipo: "boletos_vencidos", titulo: c.titulo }] };
+      const ids = venc.map((p) => p.id);
+      return { papel: "assistant", texto: cab + " Para qual dia você quer o boleto" + (venc.length > 1 ? " de todas elas" : "") + "?",
+        acoes: dias.map((d, k) => ({ tipo: "bol_dia", titulo: c.titulo, dia: k, k, parcelas: ids, rot: (d === new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10) ? "Hoje, " : "") + diaSem(d) + " " + data(d).slice(0, 5) }))
+          .concat(venc.length > 1 ? [{ tipo: "boletos_vencidos", titulo: c.titulo }] : []) };
+    }
+    const prox = (c.aVencer || [])[0];
+    if (!prox) return null;
+    const cab = "📅 Este contrato (" + lote + ") está **em dia**. A próxima parcela, de " + brl(prox.valor) + ", vence em **" + data(prox.venc) + "**.";
+    const bol = (c.boletos || []).find((x) => String(x.id) === String(prox.id) || x.venc === prox.venc);
+    if (bol) {
+      try { const o = await api("boleto", { titulo: c.titulo, parcela: bol.id });
+        return { papel: "assistant", texto: cab + " O boleto já está emitido; aqui está a 2ª via:", acoes: [Object.assign({ tipo: "boleto" }, o, { titulo: c.titulo })] };
+      } catch (e) { return { papel: "assistant", texto: cab + " O boleto já está emitido.", acoes: [{ tipo: "boletos_vencidos", titulo: c.titulo }] }; }
+    }
+    const pode = (c.semBoleto || []).find((x) => String(x.id) === String(prox.id));
+    if (pode && !c.aVencerBloqueado) return { papel: "assistant", texto: cab + " O boleto dela ainda não foi emitido. Quer que eu gere agora?", acoes: [{ tipo: "bol_av", titulo: c.titulo, parcela: prox.id, venc: prox.venc }] };
+    return { papel: "assistant", texto: cab + " O boleto dela ainda não foi emitido; ele fica disponível perto do vencimento.", acoes: [] };
+  }
   function htmlAcao(a, i, j) {
     const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
     if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
     if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
     if (a.tipo === "antecipar") return b("Antecipar ou quitar");
     if (a.tipo === "extrato") return b("📄 Baixar extrato" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.tipo === "bol_dia") return b("📅 " + esc(a.rot), a.k === 0 ? "" : "sec");
+    if (a.tipo === "bol_av") return b("📄 Gerar o boleto · vence " + data(a.venc), "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    // 13/12/2026: pergunta "Conseguiu…?" com Sim (finaliza o atendimento) e Não (o assistente ajuda).
+    if (a.tipo === "fim_sim") return b("👍 Sim", "");
+    if (a.tipo === "fim_nao") return b("Não");
+    if (a.tipo === "fim_ok") return b("Não, obrigado. Pode finalizar", "sec");
+    if (a.tipo === "agendar") return htmlAgendar(a, i, j);
     if (a.tipo === "dados_ok") return a.feito ? `<div class="ok">✓ Dados confirmados</div>` : b("✓ Está tudo certo", "");
     if (a.tipo === "dados_mudou") return b("✏️ Mudou algo");
     if (a.tipo === "dados_bloco") return b({ email: "✉️ E-mail", telefones: "📱 Telefone", endereco: "🏠 Endereço" }[a.bloco] || "Alterar");
@@ -1258,16 +1613,22 @@
     if (a.tipo === "financiamento_time") return a.feito
       ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
       : b("💬 Falar com nosso time", "");
-    // 11/12/2026: resumo para o atendente e o botão de enviar (o campo de complemento saiu: poluía a conversa).
+    // 13/12/2026: só o botão de enviar; o resumo vai na mensagem para o atendente, sem repetir na tela.
     if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. A resposta chega em Meus pedidos e no seu e-mail.</div>`
-      : `<div class="ch-at"><small>${esc(a.assunto)} · resumo para o atendente</small><p>${esc(a.mensagem)}</p>
-        ${b("Enviar para um atendente", "")}</div>`;
+      : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.</small></div>`;
     return "";
   }
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
   // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
   let assuntosChat = null;
   let usoAtalhos = {};
+  let agendaChat = null; // { meus: {boleto: 4, …}, oferta: {tipo, vezes} } do próprio cliente (13/12/2026)
+  const FRASE_FAV = { boleto: "a 2ª via do boleto", extrato: "o extrato", quitar: "ver quanto falta para quitar", reajuste: "ver o reajuste da parcela", vencida: "ver as parcelas vencidas" };
+  function favorito() {
+    const m = (agendaChat && agendaChat.meus) || {};
+    const k = Object.keys(m).filter((x) => FRASE_FAV[x] && m[x] >= 2).sort((a, b) => m[b] - m[a])[0];
+    return k ? { k, frase: FRASE_FAV[k] } : null;
+  }
   let maisAberto = false;
   const slug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
   /** Atalhos na ordem dos mais pedidos: { k, t (texto enviado), rotulo (com ícone), msg }. */
@@ -1278,7 +1639,9 @@
       if (base.some((x) => x.t === t || x.rotulo.replace(/^\S+\s/, "") === a.titulo)) return;
       base.push({ k: "a:" + slug(a.titulo), t, rotulo: (a.icone || "💬") + " " + a.titulo, ordem: 100 + i });
     });
-    const nota = (a) => (Number(usoAtalhos[a.k]) || 0) + (a.ordem < ATALHOS_TOPO ? BONUS_PARTIDA : 0);
+    // 13/12/2026: os assuntos que o próprio cliente mais pede vêm primeiro; depois, os mais pedidos no geral.
+    const meus = (agendaChat && agendaChat.meus) || {};
+    const nota = (a) => (Number(meus[a.k]) || 0) * 1e6 + (Number(usoAtalhos[a.k]) || 0) + (a.ordem < ATALHOS_TOPO ? BONUS_PARTIDA : 0);
     return base.sort((a, b) => nota(b) - nota(a) || a.ordem - b.ordem);
   }
   const htmlSug = () => {
@@ -1293,7 +1656,7 @@
     const d = est.cadastro || {};
     const fones = (d.telefones || []).map((p) => foneFmt(p)).join(", ");
     return { papel: "assistant", confDados: true,
-      texto: CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem") + "\n\nAntes de começarmos: uma vez por ano conferimos os seus dados de contato. Eles continuam certos?\n\n"
+      texto: CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem") + "\n\nAntes de começarmos, seus dados de contato continuam certos? Assim você recebe sempre as novidades e os comunicados importantes.\n\n"
         + "**E-mail:** " + (d.email || "não informado") + "\n**Telefone:** " + (fones || "não informado") + "\n**Endereço:** " + (endTxt(d.endereco) || "não informado"),
       acoes: [{ tipo: "dados_ok" }, { tipo: "dados_mudou" }] };
   }
@@ -1307,7 +1670,7 @@
       ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
       : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}</div>`
         + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
-      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
+      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia" id="ch-ola">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
     painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
@@ -1377,10 +1740,33 @@
         }
       } };
       let digitandoAgora = false;
+      const acaoDe = (k) => { const [i, j] = k.split("|").map(Number); return C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; };
+      const ligarAgenda = () => {
+        lista.querySelectorAll("[data-agdia]").forEach((bt) => { bt.onclick = () => { const p = bt.getAttribute("data-agdia").split("|"); const a = acaoDe(p[0] + "|" + p[1]); if (!a) return; a.dia = Number(p[2]); guardarChat(C); redesenhar(); }; });
+        lista.querySelectorAll("[data-agpush]").forEach((cb) => { cb.onchange = () => { const a = acaoDe(cb.getAttribute("data-agpush")); if (a) { a.push = cb.checked; guardarChat(C); } }; });
+        lista.querySelectorAll("[data-agnao]").forEach((bt) => { bt.onclick = () => {
+          const a = acaoDe(bt.getAttribute("data-agnao")); if (!a) return;
+          a.recusado = true;
+          if (a.oferta && !est.previa) api("recorrencia-recusar", { tipo: a.tipoEnvio }).catch(() => {});
+          C.msgs.push({ papel: "assistant", texto: "Tudo bem! 😊 Se mudar de ideia, é só pedir aqui ou em Minha conta › Envios automáticos.", acoes: [] });
+          guardarChat(C); redesenhar();
+        }; });
+        lista.querySelectorAll("[data-agok]").forEach((bt) => { bt.onclick = async () => {
+          const a = acaoDe(bt.getAttribute("data-agok")); if (!a) return;
+          if (est.previa) return alert("Na visão da equipe dá só para ver. O agendamento é feito pelo próprio cliente.");
+          bt.disabled = true; bt.textContent = "Agendando…";
+          try {
+            if (a.push) await ativarPush();
+            const o = await api("agendar", { tipo: a.tipoEnvio, titulo: a.titulo || "", dia: a.dia || 0, data: a.data || "", assunto: a.assunto || "", email: true, push: !!a.push });
+            a.feito = true; a.desc = o.agendamento && o.agendamento.descricao; est.agenda = o.agendamentos || est.agenda;
+            guardarChat(C); redesenhar();
+          } catch (e) { bt.disabled = false; bt.textContent = "✓ Quero receber"; alert(e.message); }
+        }; });
+      };
       const redesenhar = (digitando) => { digitandoAgora = !!digitando; if (fim) fim.hidden = !C.msgs.length; lista.innerHTML = htmlMsgs() + (digitando ? `<div class="ch-msg ia ch-dig"><i></i><i></i><i></i></div>` : ""); ligarAcoes(); rest(); rolar(); };
       // Botão Ouvir/Parar acompanha a fala sem rolar a conversa.
       aoMudarFala = () => { if (!lista.isConnected) return; lista.querySelectorAll("[data-chouvir]").forEach((b) => { const i = Number(b.getAttribute("data-chouvir")); b.classList.toggle("on", falandoIdx === i); b.textContent = falandoIdx === i ? "⏹ Parar" : "🔊 Ouvir"; }); };
-      const ligarAcoes = () => { ligarSenhaBoleto(lista);
+      const ligarAcoes = () => { ligarSenhaBoleto(lista); ligarAgenda();
         lista.querySelectorAll("[data-chouvir]").forEach((b) => { b.onclick = () => { const i = Number(b.getAttribute("data-chouvir")); if (falandoIdx === i) return pararFala(); destravarAudio(); const m = C.msgs[i]; if (m) falar(m.texto, i); }; });
         lista.querySelectorAll("[data-sugia]").forEach((b) => { b.onclick = () => enviar(b.getAttribute("data-sugia")); });
         lista.querySelectorAll("[data-chcompl]").forEach((ta) => {
@@ -1417,9 +1803,48 @@
         const a = C.msgs[i] && C.msgs[i].acoes && C.msgs[i].acoes[j]; if (!a) return;
         b.onclick = async () => {
           tocar(C); guardarChat(C);
-          const depois = (txt) => { if (C.msgs.some((m, k) => k > i && m.papel === "user")) return; C.msgs.push({ papel: "assistant", texto: txt, acoes: [] }); guardarChat(C); redesenhar(); };
-          if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números. Precisa de mais alguma coisa?"); }
-          if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato? Precisa de mais alguma coisa?"); }
+          const depois = (txt, simNao) => {
+            if (C.msgs.some((m, k) => k > i && m.papel === "user")) return;
+            if (C.msgs.some((m, k) => k > i && (m.acoes || []).some((x) => x.tipo === "fim_sim"))) return;
+            C.msgs.push({ papel: "assistant", texto: txt, acoes: simNao ? [{ tipo: "fim_sim" }, { tipo: "fim_nao", msg: simNao }] : [] });
+            const of = agendaChat && agendaChat.oferta;
+            if (simNao && of && of.tipo === a.tipo && a.titulo && !est.ofertaFeita) {
+              est.ofertaFeita = true;
+              C.msgs.push({ papel: "assistant", texto: "📬 Você pede o " + (a.tipo === "boleto" ? "boleto" : "extrato") + " com frequência. Quer receber automaticamente todo mês por e-mail? Escolha o dia:",
+                acoes: [{ tipo: "agendar", tipoEnvio: a.tipo, titulo: a.titulo, dia: 0, data: "", oferta: true }] });
+            }
+            guardarChat(C); redesenhar();
+          };
+          // 12/12/2026: "Sim" não encerra mais na hora: pergunta se quer mais alguma coisa; "Não, obrigado" encerra.
+          if (a.tipo === "fim_sim") {
+            C.msgs[i].acoes = (C.msgs[i].acoes || []).filter((x) => x.tipo !== "fim_sim" && x.tipo !== "fim_nao");
+            C.msgs.push({ papel: "user", texto: "Sim" }, { papel: "assistant", texto: "Que bom! 😊 Posso ajudar em mais alguma coisa?", acoes: [{ tipo: "fim_ok" }], sugestoes: listaAtalhos().slice(0, 4).map((x) => x.t) });
+            guardarChat(C); return redesenhar();
+          }
+          if (a.tipo === "fim_ok") { const fb = raiz.querySelector("#ch-fim-bt"); if (fb) fb.click(); return; }
+          if (a.tipo === "fim_nao") { C.msgs[i].acoes = []; guardarChat(C); return enviar(a.msg || "Não consegui"); }
+          if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números.", "Não consegui abrir o boleto"); }
+          // 12/12/2026: depois do extrato, a situação do contrato: quitado, vencidas (boleto no dia que o cliente escolher,
+          // pelas regras do boleto) ou a próxima parcela com a 2ª via já emitida (ou o boleto para gerar).
+          if (a.tipo === "extrato") {
+            const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b);
+            if (C.msgs.some((m, k) => k > i && m.papel === "user")) return;
+            const sit = await situacaoNoChat(c);
+            if (sit) { C.msgs.push(sit); guardarChat(C); redesenhar(); if (sit.acoes && sit.acoes.length) return; }
+            return depois("Conseguiu baixar o extrato?", "Não consegui baixar o extrato");
+          }
+          if (a.tipo === "bol_dia" || a.tipo === "bol_av") {
+            const c = ctDe(a.titulo); if (!c || a.feito) return;
+            b.disabled = true; const txt = b.textContent; b.textContent = "Gerando o boleto…";
+            try {
+              const o = a.tipo === "bol_dia"
+                ? await api("boleto", { titulo: c.titulo, parcela: a.parcelas[0], parcelas: a.parcelas, dias: a.dia + 1 })
+                : await api("boleto-a-vencer", { titulo: c.titulo, parcela: a.parcela });
+              C.msgs[i].acoes = C.msgs[i].acoes.filter((x) => x.tipo !== "bol_dia" && x.tipo !== "bol_av" && x.tipo !== "boletos_vencidos");
+              C.msgs.push({ papel: "assistant", texto: "Pronto! ✅ Aqui está o seu boleto" + (o.vencimento ? ", com vencimento em " + data(o.vencimento) : "") + ".", acoes: [Object.assign({ tipo: "boleto" }, o, { titulo: c.titulo })] });
+              guardarChat(C); return redesenhar();
+            } catch (e) { b.disabled = false; b.textContent = txt; return alert(e.message); }
+          }
           if (est.sim && (a.tipo === "financiamento_time" || a.tipo === "atendimento")) {
             if (a.feito) return;
             const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`); if (ta) a.complemento = ta.value.trim();
@@ -1526,6 +1951,7 @@
         const t0 = Date.now();
         try {
           const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}, porVoz ? { voz: true } : {}));
+          if (porVoz && CONF.voz.respostaEmAudio && o.resposta) await Promise.race([prepararAudio(o.resposta), new Promise((ok) => setTimeout(ok, 8000))]);
           C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], sugestoes: Array.isArray(o.sugestoes) ? o.sugestoes.slice(0, 4) : [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
           avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, resposta: o.resposta || "", ferramentas: o.ferramentas || [], sugestoes: o.sugestoes || [], acoes: (o.acoes || []).map((a) => a.tipo), restantes: o.restantes, ms: Date.now() - t0 });
@@ -1620,6 +2046,10 @@
         api("chat-assuntos").then((o) => {
           assuntosChat = Array.isArray(o.assuntos) ? o.assuntos : [];
           usoAtalhos = o.uso && typeof o.uso === "object" ? o.uso : {};
+          agendaChat = { meus: o.meus || {}, oferta: o.oferta || null }; est.pushAtivo = !!o.pushAtivo;
+          if (Array.isArray(o.agendamentos)) est.agenda = o.agendamentos;
+          const ola = raiz.querySelector("#ch-ola"), fav = favorito();
+          if (ola && !C.msgs.length && fav) ola.insertAdjacentHTML("beforeend", `<p class="ch-fav-tx">Quer ${esc(fav.frase)} de novo? É só tocar abaixo. 👇</p>`);
           const sug = raiz.querySelector("#ch-sug");
           if (sug && !C.msgs.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
         }).catch(() => { assuntosChat = null; });
@@ -1684,13 +2114,18 @@
   // a vencer pelo valor presente (VP) do Sienge. Escolha em bloco: as próximas e/ou as últimas, sem pular nenhuma.
   function painelAntecipar(c) {
     painel("Antecipar parcelas", `<div class="giro"></div><p class="sub" style="text-align:center">Calculando o seu desconto…</p>`);
-    api("quitacao", { titulo: c.titulo }).then((q) => antecipar(c, q)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
+    api("quitacao", { titulo: c.titulo }).then((q) => {
+      // 11/12/2026: no 1º dia útil os contratos estão sendo atualizados: não calcula.
+      if (q.bloqueado && q.janela) return corpoPainel(`<div class="an-janela bloq">📅 ${esc(q.janela.mensagem)}</div>`);
+      antecipar(c, q);
+    }).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
   }
   // 10/12/2026: tela em passos (escolher → conferir → enviado). O cliente escolhe "últimas", "próximas" ou "todas" e
   // quantas parcelas; a seleção é sempre seguida, como a regra da quitação no Sienge pede.
   function antecipar(c, q) {
     const lista = q.aVencer || [];
     const vencidas = q.vencidas || [];
+    const janela = q.janela || null;
     const pct = (a, b) => (b > 0 ? (Math.round(a / b * 1000) / 10).toLocaleString("pt-BR") : "0") + "%";
     const s1 = (n, a, b) => n + " " + (n === 1 ? a : b);
     let modo = lista.length > 6 ? "ult" : "todas";
@@ -1720,10 +2155,13 @@
           ${k.e.map((p) => `<div class="an-lin"><div><b>${data(p.venc)}</b><small>${p.n ? "parcela " + esc(p.n) : ""}</small></div>
             <div class="an-lin-v">${p.valor - p.vp > 0.009 ? `<s>${brl(p.valor)}</s> <em>−${pct(p.valor - p.vp, p.valor)}</em>` : ""}<b>${brl(p.vp)}</b></div></div>`).join("")}
         </details>
-        <div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`;
+        ${vencidas.length ? `<div class="an-janela bloq">🧾 Por uma limitação do Sienge, primeiro pague as parcelas vencidas; depois volte para antecipar.</div>
+        <div class="an-rodape"><button type="button" class="btn lg" id="an-vencidas">Pagar as vencidas primeiro</button></div>`
+        : janela && !janela.ok ? `<div class="an-janela bloq">📅 ${esc(janela.mensagem)}</div>`
+        : `${janela && janela.mensagem ? `<div class="an-janela">📅 ${esc(janela.mensagem)}</div>` : ""}<div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`}`;
     };
     const htmlEscolher = () => {
-      return `<p class="an-intro">${c.semJuros === true ? "Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista, então antecipar não muda o valor. Se quiser adiantar parcelas, escolha abaixo." : "Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza."}</p>
+      return `<p class="an-intro">${c.semJuros === true ? "Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista. Você pode antecipar suas parcelas sem problemas. Simule abaixo." : "Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza."}</p>
         ${vencidas.length ? `<div class="an-alerta">⚠️ ${s1(vencidas.length, "parcela em atraso entra", "parcelas em atraso entram")} junto: <b>${brl(q.totalVencidas)}</b> com multa e juros.</div>` : ""}
         <div class="an-passo">1. Quais parcelas?</div>
         <div class="an-ops">
@@ -1753,9 +2191,13 @@
         const din = raiz.querySelector("#an-din"), det = din.querySelector(".an-lista"), aberta = det && det.open;
         din.innerHTML = htmlDin();
         if (aberta) din.querySelector(".an-lista").open = true;
-        din.querySelector("#an-seguir").onclick = conferir;
+        ligarRodape(din);
       };
-      raiz.querySelector("#an-seguir").onclick = conferir;
+      ligarRodape(raiz);
+    };
+    const ligarRodape = (r) => {
+      const sg = r.querySelector("#an-seguir"); if (sg) sg.onclick = conferir;
+      const pv = r.querySelector("#an-vencidas"); if (pv) pv.onclick = () => painelBoletos(c);
     };
     const render = () => {
       const d0 = document.querySelector("#p-corpo .an-lista"), aberta = d0 && d0.open;
@@ -1949,9 +2391,9 @@
     try { R = await api("reneg-propostas", { titulo: c.titulo }); }
     catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>${CANAIS}`, escritorio); }
     if (R.semAtraso) return corpoPainel(`<div class="ok">Você está em dia neste contrato. 🎉 Não há parcelas em atraso para renegociar.</div>`);
-    const cab = `<div class="resumo"><div><span>Parcelas em atraso (${R.qtdVencidas})</span><b>${brl(R.totalVencido)}</b></div>
-        <div><span>Multa e juros (estimado)</span><b>${brl(R.encargos)}</b></div>
-        <div class="tot"><span>Total em atraso</span><span>${brl(R.total)}</span></div></div>`;
+    // 12/12/2026: topo em uma frase, sem a lista repetida de números.
+    const cab = `<div class="rn-topo"><span>Você tem</span><b>${brl(R.total)}</b><span>em atraso neste contrato</span>
+        <small>${R.qtdVencidas} parcela${R.qtdVencidas === 1 ? "" : "s"} (${brl(R.totalVencido)}) + ${brl(R.encargos)} de multa e juros (estimado)</small></div>`;
     const enviar = async (raiz, bt, detalhe) => {
       bt.disabled = true; const t0 = bt.textContent; bt.textContent = "Enviando…";
       try {
@@ -1961,21 +2403,29 @@
       } catch (e) { bt.disabled = false; bt.textContent = t0; alert(e.message); }
     };
     if (R.bloqueado || !R.propostas.length) {
-      return corpoPainel(`${cab}<p class="sub">${esc(R.motivoBloqueio || "Para este contrato, a renegociação é avaliada pela nossa equipe.")}</p>
-        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Conte como você consegue pagar"></textarea></div>
-        <button type="button" class="btn lg" id="rn-pedir">Pedir uma proposta à equipe</button><div id="rn-res"></div>
-        <div class="grupo">Prefere falar agora?</div>${CANAIS}`, (raiz) => {
-        escritorio(raiz);
+      return corpoPainel(`${cab}<div class="rn-calmo"><span class="rn-calmo-ic">💬</span><div><b>Vamos conversar sobre este contrato</b>
+          <p>${esc(R.motivoBloqueio || "Para este contrato, a renegociação é feita com a nossa equipe. Peça uma proposta e respondemos por aqui.")}</p></div></div>
+        <div class="campo"><label>Recado (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: consigo pagar R$ 500 por mês"></textarea></div>
+        <button type="button" class="btn lg" id="rn-pedir">Pedir uma proposta</button><div id="rn-res"></div>
+        <p class="rn-fale"><span>Prefere falar agora?</span><a href="tel:40202109">📞 4020-2109</a> <a href="https://wa.me/5540202109" target="_blank" rel="noopener">💬 WhatsApp</a></p>`, (raiz) => {
         raiz.querySelector("#rn-pedir").onclick = (ev) => enviar(raiz, ev.currentTarget, { modalidade: "avaliacao", total: R.total, totalVencido: R.totalVencido, encargos: R.encargos, bloqueado: !!R.bloqueado });
       });
     }
-    const st = { mod: R.propostas[0].mod, sinal: {}, n: {} };
+    // 11/12/2026: entrada em R$ ligada à barrinha (passo de 1%), antes e depois ao vivo, cartão pelas regras do Integra
+    // (até o nº de vencidas, no máximo 12x, taxa da maquininha por bandeira, repassada quando o produto repassa).
+    const st = { mod: R.propostas[0].mod, sinal: {}, valor: {}, n: {}, bandeira: "masterVisa" };
     R.propostas.forEach((p) => { st.sinal[p.mod] = p.sinalMin || 0; });
     const calc = () => {
       const p = R.propostas.find((x) => x.mod === st.mod);
-      if (p.mod === "cartao") return { p, sinal: 0, saldo: R.total, n: 12, parcela: 0 };
-      const pct = st.sinal[p.mod];
-      const sinal = r2c(R.total * pct / 100), saldo = r2c(R.total - sinal);
+      if (p.mod === "cartao") {
+        const n = Math.min(Math.max(st.n.cartao || p.maxParcelas, 1), p.maxParcelas);
+        const t = (p.tabela || []).find((x) => x.n === n && x.bandeira === st.bandeira) || { cobrado: R.total, parcela: r2c(R.total / n), taxa: 0, repassa: false };
+        return { p, pct: 0, sinal: 0, saldo: R.total, n, nMin: 1, nMax: p.maxParcelas, parcela: t.parcela, cartao: t };
+      }
+      const vMin = r2c(R.total * p.sinalMin / 100), vMax = r2c(R.total * (p.sinalMax || 100) / 100);
+      const sinal = st.valor[p.mod] != null ? Math.min(vMax, Math.max(vMin, st.valor[p.mod])) : r2c(R.total * st.sinal[p.mod] / 100);
+      const pct = R.total > 0 ? Math.round(sinal / R.total * 1000) / 10 : 0;
+      const saldo = r2c(R.total - sinal);
       let n, nMin = 1, nMax = 1;
       if (p.mod === "somar") { nMax = p.maxParcelas; n = Math.min(Math.max(st.n.somar || nMax, 1), nMax); }
       else if (p.mod === "diluir") { n = p.parcelas; nMin = nMax = n; }
@@ -1985,36 +2435,167 @@
         let g = 0; while (g++ < 240 && pmtR(saldo, R.taxa, nMin) > teto + 0.009) nMin++;
         nMax = Math.max(nMin, 36); n = Math.min(Math.max(st.n.deslocar || nMin, nMin), nMax);
       }
-      return { p, pct, sinal, saldo, n, nMin, nMax, parcela: r2c(pmtR(saldo, R.taxa, n)) };
+      return { p, pct, sinal, vMin, vMax, saldo, n, nMin, nMax, parcela: r2c(pmtR(saldo, R.taxa, n)) };
+    };
+    const atual = R.parcelaFutura || R.parcelaAtual || 0, faltam = R.qtdFuturas || 0;
+    // 12/12/2026: tela em 3 passos (como pagar → entrada → como fica), sem tabela de 3 colunas.
+    const RN_IC = { somar: "➕", diluir: "🧩", deslocar: "📆", cartao: "💳" };
+    const prazoEnt = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); })();
+    const calcDe = (mod) => { const m0 = st.mod; st.mod = mod; const r = calc(); st.mod = m0; return r; };
+    const exemplo = (mod) => {
+      const r = calcDe(mod);
+      if (mod === "cartao") return `Sem entrada · até ${r.nMax}x de ${brl(r.parcela)}`;
+      if (mod === "deslocar") return `Entrada ${brl(r.sinal)} + acordo de ${r.n}x ${brl(r.parcela)}`;
+      return `Entrada ${brl(r.sinal)} + ${r.n} parcela${r.n === 1 ? "" : "s"} de ${brl(atual + r.parcela)}`;
+    };
+    const comoFica = (r) => {
+      const p = r.p;
+      const agora = p.mod === "cartao"
+        ? `<b>${r.n}x de ${brl(r.parcela)}</b> no cartão<small>${r.cartao.repassa && r.cartao.taxa > 0 ? "total " + brl(r.cartao.cobrado) + ", com a taxa do cartão" : "sem acréscimo"} · a central manda o link</small>`
+        : `entrada de <b>${brl(r.sinal)}</b><small>pague até ${prazoEnt}</small>`;
+      const eram = atual ? ` <s>eram ${brl(atual)}</s>` : "";
+      const depois = p.mod === "somar" ? `<b>${r.n} parcela${r.n === 1 ? "" : "s"} de ${brl(atual + r.parcela)}</b>${eram}<small>depois, voltam as de ${brl(atual)}</small>`
+        : p.mod === "diluir" ? `<b>${r.n} parcelas de ${brl(atual + r.parcela)}</b>${eram}`
+        : p.mod === "deslocar" ? `<b>acordo de ${r.n}x ${brl(r.parcela)}</b><small>depois, voltam as parcelas de ${brl(atual)}</small>`
+        : `<b>${faltam ? "parcelas de " + brl(atual) : "parcelas iguais"}</b><small>o atraso vai inteiro para o cartão</small>`;
+      return `<div class="rn-fica"><div class="rn-fica-l"><span>Agora</span><div>${agora}</div></div>
+        <div class="rn-fica-l"><span>Depois</span><div>${depois}</div></div>
+        <div class="rn-fica-ok">✓ Seu contrato fica em dia</div></div>`;
+    };
+    const linhaResumo = (r) => r.p.mod === "somar" ? `${r.n} parcela${r.n === 1 ? "" : "s"} de <b>${brl(r.parcela)}</b>, somada${r.n === 1 ? "" : "s"} às próximas ${r.n === 1 ? "parcela" : r.n + " parcelas"}`
+      : r.p.mod === "diluir" ? `Cada uma das <b>${r.n}</b> parcelas que faltam fica <b>${brl(r.parcela)}</b> maior`
+      : r.p.mod === "deslocar" ? `Acordo de <b>${r.n}x de ${brl(r.parcela)}</b>; depois dele, voltam as parcelas do contrato`
+      : `<b>${r.n}x de ${brl(r.parcela)}</b> no cartão (${r.cartao.bandeira === "eloAmex" ? "Elo / Amex" : "Master / Visa"}) · total ${brl(r.cartao.cobrado)}${r.cartao.repassa && r.cartao.taxa > 0 ? ` · inclui a taxa do cartão de ${String(r.cartao.taxa).replace(".", ",")}%` : " · sem acréscimo"}`;
+    const dinamico = (r) => comoFica(r);
+    const rotBotao = (r) => r.p.mod === "cartao" ? `Quero esta proposta · ${r.n}x ${brl(r.parcela)}` : `Quero esta proposta · entrada ${brl(r.sinal)}`;
+    const rapidos = (r) => {
+      const p = r.p, max = p.sinalMax || 100;
+      const op = [["Mínima", p.sinalMin]].concat([25, 50].filter((x) => x > p.sinalMin && x <= max).map((x) => [x + "%", x]));
+      return op.length > 1 ? `<div class="rn-rap">${op.map(([t, v]) => `<button type="button" data-q="${v}" class="${Math.round(r.pct) === Math.round(v) ? "on" : ""}">${t}</button>`).join("")}</div>` : "";
     };
     const html = () => {
-      const r = calc(), p = r.p, nm = RENEG_NOMES[p.mod];
-      const linha = p.mod === "somar" ? `${r.n} parcela${r.n === 1 ? "" : "s"} de <b>${brl(r.parcela)}</b>, somada${r.n === 1 ? "" : "s"} às próximas ${r.n === 1 ? "parcela" : r.n + " parcelas"}`
-        : p.mod === "diluir" ? `Cada uma das <b>${r.n}</b> parcelas que faltam fica <b>${brl(r.parcela)}</b> maior`
-        : p.mod === "deslocar" ? `Acordo de <b>${r.n}x de ${brl(r.parcela)}</b>; depois dele, voltam as parcelas do contrato`
-        : `<b>${brl(R.total)}</b> em até 12x no cartão, sem entrada`;
-      return `${cab}<p class="sub" style="margin:4px 0 6px">Estas são as condições liberadas para o seu contrato:</p>
-        <div class="chips">${R.propostas.map((x) => `<button type="button" data-mod="${x.mod}" class="${x.mod === st.mod ? "on" : ""}">${esc(RENEG_NOMES[x.mod][0])}</button>`).join("")}</div>
-        <p class="sub">${esc(nm[1])}</p>
-        ${p.mod !== "cartao" ? `<div class="campo"><label><span>Entrada (sinal)</span><b>${r.pct}% · ${brl(r.sinal)}</b></label>${p.sinalMax > p.sinalMin ? `<input type="range" id="rn-ent" min="${p.sinalMin}" max="${p.sinalMax}" step="5" value="${r.pct}">` : ""}</div>` : ""}
-        ${(p.mod === "somar" || p.mod === "deslocar") && r.nMax > r.nMin ? `<div class="campo"><label><span>Parcelas</span><b>${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
-        <div class="resumo">${p.mod !== "cartao" ? `<div><span>Entrada (vence em até 7 dias)</span><b>${brl(r.sinal)}</b></div>` : ""}<div style="display:block;white-space:normal;line-height:1.45">${linha}</div></div>
-        <p class="nota">Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. A proposta final é confirmada pela equipe de cobrança.</p>
-        <div class="campo"><label>Mensagem (opcional)</label><textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></div>
-        <button type="button" class="btn lg" id="rn-pedir">Quero esta proposta</button><div id="rn-res"></div>`;
+      const r = calc(), p = r.p;
+      const um = R.propostas.length > 1;
+      return `${cab}
+        <div class="rn-passo"><i>1</i>Como você prefere pagar?</div>
+        <div class="rn-mods">${R.propostas.map((x) => `<button type="button" data-mod="${x.mod}" class="rn-mod${x.mod === st.mod ? " on" : ""}"${um ? "" : " disabled"}>
+          <span class="rn-mod-ic">${RN_IC[x.mod] || "🤝"}</span><span class="rn-mod-tx"><b>${esc(RENEG_NOMES[x.mod][0])}</b>
+          <small>${esc(x.mod === "cartao" ? "O valor em atraso no cartão, sem entrada, em até " + x.maxParcelas + "x." : RENEG_NOMES[x.mod][1].replace(/^Depois do sinal, /, "Depois da entrada, "))}</small>
+          <em>${exemplo(x.mod)}</em></span><span class="rn-mod-ck">${x.mod === st.mod ? "✓" : ""}</span></button>`).join("")}</div>
+        ${p.mod !== "cartao" ? `<div class="rn-passo"><i>2</i>Quanto você pode dar de entrada?</div>
+          <div class="campo rn-campo"><div class="rn-ent"><span>R$</span><input type="text" inputmode="decimal" id="rn-val" value="${r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}" aria-label="Valor da entrada"><b id="rn-pct">${String(r.pct).replace(".", ",")}%</b></div>
+          ${p.sinalMax > p.sinalMin ? `<input type="range" id="rn-ent" min="${p.sinalMin}" max="${p.sinalMax}" step="1" value="${Math.round(r.pct)}">` : ""}
+          ${rapidos(r)}<small class="rn-dica" id="rn-dica">A entrada mínima é ${brl(r.vMin)}.</small></div>`
+        : `<div class="rn-passo"><i>2</i>Qual a bandeira do seu cartão?</div>
+          <div class="chips">${[["masterVisa", "Master / Visa"], ["eloAmex", "Elo / Amex"]].map(([k, t]) => `<button type="button" data-band="${k}" class="${st.bandeira === k ? "on" : ""}">${t}</button>`).join("")}</div>`}
+        ${(p.mod === "somar" || p.mod === "deslocar" || p.mod === "cartao") && r.nMax > r.nMin ? `<div class="campo rn-campo"><label><span>Em quantas parcelas?</span><b id="rn-nx">${r.n}x</b></label><input type="range" id="rn-n" min="${r.nMin}" max="${r.nMax}" step="1" value="${r.n}"></div>` : ""}
+        <div class="rn-passo"><i>3</i>Como fica</div>
+        <div id="rn-din">${dinamico(r)}</div>
+        <details class="rn-mais"><summary>Ver detalhes da simulação</summary>
+          <p id="rn-lr">${linhaResumo(r)}</p>
+          <p class="nota">${p.mod !== "cartao" ? `Simulação com ${R.taxaDoContrato ? "a taxa do seu contrato" : "taxa de"} ${(R.taxa * 100).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% ao mês. ` : ""}A proposta final é confirmada pela equipe de cobrança.</p></details>
+        <details class="rn-mais"><summary>Adicionar um recado</summary>
+          <textarea id="rn-msg" rows="2" maxlength="500" placeholder="Ex.: prefiro pagar todo dia 10"></textarea></details>
+        <div class="barra-fixa rn-barra"><button type="button" class="btn lg" id="rn-pedir">${rotBotao(r)}</button></div><div id="rn-res"></div>`;
     };
     const ligar = (raiz) => {
-      const redesenha = () => { const m = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); document.getElementById("rn-msg").value = m; };
+      const redesenha = () => { const m = raiz.querySelector("#rn-msg").value; corpoPainel(html(), ligar); const t = document.getElementById("rn-msg"); t.value = m; if (m) t.closest("details").open = true; };
+      // Só os números mudam (o campo e a barrinha não perdem o foco no meio da digitação ou do arrasto).
+      const atualiza = (deOnde) => {
+        const r = calc();
+        raiz.querySelector("#rn-din").innerHTML = dinamico(r);
+        const pc = raiz.querySelector("#rn-pct"); if (pc) pc.textContent = String(r.pct).replace(".", ",") + "%";
+        const nx = raiz.querySelector("#rn-nx"); if (nx) nx.textContent = r.n + "x";
+        const rg = raiz.querySelector("#rn-ent"); if (rg && deOnde !== "range") rg.value = Math.round(r.pct);
+        const vl = raiz.querySelector("#rn-val"); if (vl && deOnde !== "valor") vl.value = r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const rn = raiz.querySelector("#rn-n"); if (rn && (Number(rn.min) !== r.nMin || Number(rn.max) !== r.nMax)) { rn.min = r.nMin; rn.max = r.nMax; rn.value = r.n; }
+        const lr = raiz.querySelector("#rn-lr"); if (lr) lr.innerHTML = linhaResumo(r);
+        const bp = raiz.querySelector("#rn-pedir"); if (bp && !bp.disabled) bp.textContent = rotBotao(r);
+        raiz.querySelectorAll("[data-q]").forEach((q) => q.classList.toggle("on", Math.round(r.pct) === Math.round(Number(q.getAttribute("data-q")))));
+        return r;
+      };
       raiz.querySelectorAll("[data-mod]").forEach((b) => { b.onclick = () => { st.mod = b.getAttribute("data-mod"); redesenha(); }; });
-      const ent = raiz.querySelector("#rn-ent"); if (ent) ent.oninput = () => { st.sinal[st.mod] = Number(ent.value); redesenha(); };
-      const rn = raiz.querySelector("#rn-n"); if (rn) rn.oninput = () => { st.n[st.mod] = Number(rn.value); redesenha(); };
+      raiz.querySelectorAll("[data-band]").forEach((b) => { b.onclick = () => { st.bandeira = b.getAttribute("data-band"); redesenha(); }; });
+      raiz.querySelectorAll("[data-q]").forEach((q) => { q.onclick = () => { st.sinal[st.mod] = Number(q.getAttribute("data-q")); st.valor[st.mod] = null; atualiza(); }; });
+      const ent = raiz.querySelector("#rn-ent");
+      if (ent) ent.oninput = () => { st.sinal[st.mod] = Number(ent.value); st.valor[st.mod] = null; atualiza("range"); };
+      const val = raiz.querySelector("#rn-val");
+      if (val) {
+        val.oninput = () => {
+          const v = Number(String(val.value).replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, ""));
+          if (!Number.isFinite(v)) return;
+          st.valor[st.mod] = v;
+          const r = atualiza("valor");
+          const dica = raiz.querySelector("#rn-dica");
+          if (dica) { dica.classList.toggle("alerta-min", v < r.vMin - 0.004); dica.textContent = v > r.vMax + 0.004 ? "A entrada máxima é " + brl(r.vMax) + "." : "A entrada mínima é " + brl(r.vMin) + "."; }
+        };
+        val.onblur = () => { const r = calc(); val.value = r.sinal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); st.valor[st.mod] = r.sinal; };
+      }
+      const rn = raiz.querySelector("#rn-n"); if (rn) rn.oninput = () => { st.n[st.mod] = Number(rn.value); atualiza("n"); };
       raiz.querySelector("#rn-pedir").onclick = (ev) => {
         const r = calc();
-        enviar(raiz, ev.currentTarget, { modalidade: r.p.mod, modalidadeNome: RENEG_NOMES[r.p.mod][0], total: R.total, totalVencido: R.totalVencido, encargos: R.encargos,
-          entradaPct: r.pct || 0, entrada: r.sinal, saldo: r.saldo, parcelas: r.n, valorParcela: r.parcela, taxaMes: R.taxa, pctPago: R.pctPago, pmp: R.pmp, acordos: R.acordos });
+        enviar(raiz, ev.currentTarget, Object.assign({ modalidade: r.p.mod, modalidadeNome: RENEG_NOMES[r.p.mod][0], total: R.total, totalVencido: R.totalVencido, encargos: R.encargos,
+          entradaPct: r.pct || 0, entrada: r.sinal, saldo: r.saldo, parcelas: r.n, valorParcela: r.parcela, taxaMes: r.p.mod === "cartao" ? 0 : R.taxa, pctPago: R.pctPago, pmp: R.pmp, acordos: R.acordos },
+          r.cartao ? { bandeira: r.cartao.bandeira, taxaCartaoPct: r.cartao.taxa, taxaRepassada: r.cartao.repassa, valorCobrado: r.cartao.cobrado } : {}));
       };
     };
     corpoPainel(html(), ligar);
+  }
+
+  /* 11/12/2026: transferência de saldo. Com 2 ou mais contratos ativos e algum em atraso, o cliente devolve um lote
+     e 90% do que pagou nele (menos as despesas em aberto, conferidas pela equipe) abate o saldo do contrato que fica:
+     primeiro as vencidas, depois as últimas parcelas. Simulação no servidor; vira pedido para a cobrança. */
+  const ativos = () => (est.dados.contratos || []).filter((c) => !c.erro && !ehQuitado(c) && ((c.vencidas || []).length || c.qtdAVencer));
+  const podeTransferir = () => { const a = ativos(); return a.length >= 2 && a.some((c) => (c.vencidas || []).length); };
+  function painelTransferencia(c0) {
+    const L = ativos();
+    const st = { destino: (c0 && L.some((x) => x.titulo === c0.titulo) ? c0 : L.find((x) => (x.vencidas || []).length) || L[0]).titulo, origem: "" };
+    st.origem = (L.find((x) => x.titulo !== st.destino) || {}).titulo;
+    const nomeC = (c) => esc((c.unidades || []).join(", ") || "título " + c.titulo) + `<small>${esc(c.empreendimento || "")}${(c.vencidas || []).length ? " · " + c.vencidas.length + " em atraso" : " · em dia"}</small>`;
+    const escolha = () => `<p class="sub" style="margin:0 0 8px">Você devolve um lote e <b>90% do valor pago nele</b> (menos as despesas em aberto, como IPTU e taxa associativa) abate o saldo do contrato que continua com você.</p>
+      <div class="grupo">Lote que você vai devolver</div>
+      <div class="tr-ops">${L.map((c) => `<button type="button" class="tr-op${c.titulo === st.origem ? " on" : ""}" data-orig="${esc(c.titulo)}" ${c.titulo === st.destino ? "disabled" : ""}>↩️ ${nomeC(c)}</button>`).join("")}</div>
+      <div class="grupo">Lote que continua com você</div>
+      <div class="tr-ops">${L.map((c) => `<button type="button" class="tr-op${c.titulo === st.destino ? " on" : ""}" data-dest="${esc(c.titulo)}" ${c.titulo === st.origem ? "disabled" : ""}>🏡 ${nomeC(c)}</button>`).join("")}</div>
+      <div id="tr-res"><div class="giro"></div></div>`;
+    const resultado = (o) => {
+      const D = o.destino, O = o.origem;
+      const parcial = o.parcial ? `<p class="nota">A parcela de ${data(o.parcial.venc)} fica abatida em parte (${brl(o.parcial.abatido)} de ${brl(o.parcial.vp)}).</p>` : "";
+      return `<div class="tr-fluxo"><div><small>Você pagou no lote devolvido</small><b>${brl(O.pago)}</b></div><span>→</span>
+          <div><small>Devolução de ${o.pct}%</small><b class="pos">${brl(o.devolucao)}</b></div></div>
+        <div class="aviso-jur">🧾 ${esc(o.despesas)}</div>
+        <div class="rn-ad"><div class="rn-ad-cab"><span>${esc(D.unidade || "Contrato que fica")}</span><b>Hoje</b><b>Depois</b></div>
+          <div class="rn-ad-l"><span>Em atraso</span><span class="${D.vencidas ? "neg" : ""}">${D.vencidas ? D.vencidas + " parc. · " + brl(D.totalVencidas) : "—"}</span><span class="pos">${D.vencidas ? (o.vencidasQuitadas >= D.vencidas ? "R$ 0,00 ✓" : (D.vencidas - o.vencidasQuitadas) + " parc.") : "—"}</span></div>
+          <div class="rn-ad-l"><span>Parcelas a vencer</span><span>${D.aVencer}</span><span>${D.parcelasRestantes}</span></div>
+          <div class="rn-ad-l"><span>Última parcela</span><span>${D.fimAtual ? data(D.fimAtual) : "—"}</span><span>${D.fimNovo ? data(D.fimNovo) : "quitado 🎉"}</span></div>
+          <div class="rn-ad-l"><span>Saldo (valor presente)</span><span>${brl(D.saldoVp)}</span><span class="pos">${brl(o.saldoDepois)}</span></div></div>
+        ${parcial}${o.sobra > 0.009 ? `<div class="ok">O valor cobre todo o saldo e ainda sobram ${brl(o.sobra)}, que são devolvidos a você.</div>` : ""}
+        <p class="nota">O lote ${esc(O.unidade || "devolvido")} volta para a Moura Leite (distrato). Simulação de hoje: a equipe confere as despesas, confirma os valores e envia os documentos para assinar.</p>
+        <div class="campo"><label>Mensagem (opcional)</label><textarea id="tr-msg" rows="2" maxlength="500"></textarea></div>
+        <button type="button" class="btn lg" id="tr-pedir">Quero transferir o saldo</button><div id="tr-fim"></div>`;
+    };
+    const simular = async (raiz) => {
+      const box = raiz.querySelector("#tr-res");
+      try {
+        const o = await api("transferencia-simular", { origem: st.origem, destino: st.destino });
+        if (!box.isConnected) return;
+        box.innerHTML = resultado(o);
+        box.querySelector("#tr-pedir").onclick = async (ev) => {
+          const b = ev.currentTarget; b.disabled = true; b.textContent = "Enviando…";
+          try {
+            await api("pedido", { tipo: "renegociacao", titulo: st.origem, mensagem: box.querySelector("#tr-msg").value, detalhe: { modalidade: "transferencia", destino: st.destino } });
+            est.pedidos = null; b.textContent = "Pedido enviado ✓";
+            box.querySelector("#tr-fim").innerHTML = `<div class="ok">Pedido enviado. A equipe de cobrança confere as despesas e responde por aqui, em Meus pedidos.</div>`;
+          } catch (e) { b.disabled = false; b.textContent = "Quero transferir o saldo"; box.querySelector("#tr-fim").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+        };
+      } catch (e) { if (box.isConnected) box.innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+    };
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-orig]").forEach((b) => { b.onclick = () => { st.origem = b.getAttribute("data-orig"); corpoPainel(escolha(), ligar); }; });
+      raiz.querySelectorAll("[data-dest]").forEach((b) => { b.onclick = () => { st.destino = b.getAttribute("data-dest"); if (st.origem === st.destino) st.origem = (L.find((x) => x.titulo !== st.destino) || {}).titulo; corpoPainel(escolha(), ligar); }; });
+      simular(raiz);
+    };
+    painel("Transferir saldo entre contratos", escolha(), ligar);
   }
 
   async function painelPedidos() {
@@ -2022,7 +2603,7 @@
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }

@@ -75,6 +75,8 @@ const rotas = {
   // Área do cliente (comprador): fica FORA do ROTAS_COM_LOGIN de propósito. Login por CPF + código enviado ao
   // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
   "cliente": require("./_lib/cliente"),
+  // Envios automáticos e lembretes que o cliente agenda: rotina diária (cron, CRON_SECRET).
+  "cliente-agenda-rotina": require("./_lib/cliente-agenda"),
   // Base de conhecimento do assistente (roteiro): login do Integra.
   "ia-base": require("./_lib/ia-base"),
   // Monitor do Conecta (Claude lê as conversas do dia): rotina (cron, CRON_SECRET) e "Rodar agora" (só administrador,
@@ -84,7 +86,10 @@ const rotas = {
   // Pergunte ao Integra (app de gestão): Claude responde com as telas e os números que o perfil da pessoa libera.
   "pergunte": require("./_lib/pergunte"),
   // Financiamento › Financiamentos em potencial (lotes sem construção pelo satélite): login do Integra, permissão na rota.
-  "financiamento-potencial": require("./_lib/financiamento-potencial")
+  "financiamento-potencial": require("./_lib/financiamento-potencial"),
+  // Regra do app de vistoria: rotina diária (cron, CRON_SECRET) e push do app (login).
+  "vistoria-ciclo": require("./_lib/vistoria-ciclo"),
+  "vistoria-app": require("./_lib/vistoria-ciclo")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -96,7 +101,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "financiamento-potencial", "resumo-envio"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "financiamento-potencial", "resumo-envio", "vistoria-app"
 ]);
 
 module.exports.config = {

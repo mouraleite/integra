@@ -513,17 +513,17 @@ const UsuariosOnline = {
       .sort((a, b) => this.seenAt(b) - this.seenAt(a));
     const longest = online.length ? now - (Number(online[0].since) || now) : 0;
 
-    const th = (label, right) => `<th style="padding:9px 12px;text-align:${right ? "right" : "left"};font-weight:700;white-space:nowrap;">${label}</th>`;
+    const th = (label, right) => `<th class="${right ? "is-right" : ""}">${label}</th>`;
     const userCell = (r, live) => `
-      <td style="padding:9px 12px;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:${live ? "#105436" : "#cbd5e1"};color:#fff;font-size:0.72rem;font-weight:800;flex:0 0 32px;">
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:${live ? "#105436" : "#cbd5e1"};color:#fff;font-size:0.62rem;font-weight:800;flex:0 0 24px;">
             ${this.esc(this.initials(r.name || r.email))}
             ${live ? '<span style="position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:#22c55e;border:2px solid #fff;"></span>' : ""}
           </span>
           <span style="min-width:0;">
             <span style="display:block;font-weight:800;color:#0f172a;">${this.esc(r.name || r.email)}${r.id === me ? ' <span style="font-size:0.66rem;font-weight:800;color:#105436;background:#d1fae5;border-radius:999px;padding:1px 7px;margin-left:4px;">você</span>' : ""}</span>
-            <span style="display:block;font-size:0.72rem;color:#64748b;">${this.esc(r.email || r.id)}</span>
+            <span style="display:block;font-size:0.66rem;color:#64748b;">${this.esc(r.email || r.id)}</span>
             ${r.contaEmail && String(r.contaEmail).toLowerCase() !== String(r.email || "").toLowerCase() ? `<span style="display:block;font-size:0.68rem;color:#92400e;">Entrou pela conta de ${this.esc(r.contaName || r.contaEmail)}</span>` : ""}
           </span>
         </div>
@@ -532,24 +532,24 @@ const UsuariosOnline = {
     const usoCell = (r) => {
       const uso = this.usoDe(r, now);
       const cor = uso.ocioso ? "#b45309" : "#64748b";
-      return `<td style="padding:9px 12px;text-align:right;color:${cor};font-weight:${uso.ocioso ? 800 : 500};white-space:nowrap;">${this.esc(uso.texto)}</td>`;
+      return `<td style="text-align:right;color:${cor};font-weight:${uso.ocioso ? 800 : 500};white-space:nowrap;">${this.esc(uso.texto)}</td>`;
     };
-    const onlineRows = online.map((r) => `<tr style="border-top:1px solid #eef2f6;">
+    const onlineRows = online.map((r) => `<tr>
         ${userCell(r, true)}
-        <td style="padding:9px 12px;color:#334155;">${this.esc(r.profile || "—")}</td>
-        <td style="padding:9px 12px;color:#334155;">${this.esc(r.tabLabel || r.tab || "—")}</td>
-        <td style="padding:9px 12px;text-align:right;font-weight:800;color:#105436;white-space:nowrap;">${this.duration(now - (Number(r.since) || now))}</td>
-        <td style="padding:9px 12px;text-align:right;color:#334155;white-space:nowrap;">${this.when(Number(r.since))}</td>
+        <td style="color:#334155;">${this.esc(r.profile || "—")}</td>
+        <td style="color:#334155;">${this.esc(r.tabLabel || r.tab || "—")}</td>
+        <td style="text-align:right;font-weight:800;color:#105436;white-space:nowrap;">${this.duration(now - (Number(r.since) || now))}</td>
+        <td style="text-align:right;color:#334155;white-space:nowrap;">${this.when(Number(r.since))}</td>
         ${usoCell(r)}
-        <td style="padding:9px 12px;color:#64748b;white-space:nowrap;">${this.esc(r.agent || "—")}</td>
+        <td style="color:#64748b;white-space:nowrap;">${this.esc(r.agent || "—")}</td>
       </tr>`).join("");
 
-    const recentRows = recent.map((r) => `<tr style="border-top:1px solid #eef2f6;">
+    const recentRows = recent.map((r) => `<tr>
         ${userCell(r, false)}
-        <td style="padding:9px 12px;color:#334155;">${this.esc(r.profile || "—")}</td>
-        <td style="padding:9px 12px;text-align:right;color:#334155;white-space:nowrap;">${this.ago(now - this.seenAt(r))}</td>
+        <td style="color:#334155;">${this.esc(r.profile || "—")}</td>
+        <td style="text-align:right;color:#334155;white-space:nowrap;">${this.ago(now - this.seenAt(r))}</td>
         ${usoCell(r)}
-        <td style="padding:9px 12px;text-align:right;color:#64748b;white-space:nowrap;">${r.online === false ? "Saiu pelo botão Sair" : "Fechou o navegador"}</td>
+        <td style="text-align:right;color:#64748b;white-space:nowrap;">${r.online === false ? "Saiu pelo botão Sair" : "Fechou o navegador"}</td>
       </tr>`).join("");
 
     const card = (label, value, color) => `
@@ -577,9 +577,9 @@ const UsuariosOnline = {
 
         <div class="crm-card" style="padding:0;overflow:hidden;margin-bottom:12px;">
           <div style="padding:10px 14px;font-weight:800;color:#105436;border-bottom:1px solid #e2e8f0;">Logados agora</div>
-          <div style="overflow:auto;">
-            <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
-              <thead><tr style="background:#f8fafc;color:#64748b;">
+          <div class="cc-scroll uo-scroll">
+            <table class="cc-table uo-cc">
+              <thead><tr>
                 ${th("Usuário")}${th("Perfil")}${th("Tela atual")}${th("Online há", true)}${th("Desde", true)}${th("Último uso", true)}${th("Navegador")}
               </tr></thead>
               <tbody>${onlineRows || `<tr><td colspan="7" style="padding:18px;color:#94a3b8;text-align:center;">${this.loaded ? "Ninguém online agora." : "Carregando…"}</td></tr>`}</tbody>
@@ -589,9 +589,9 @@ const UsuariosOnline = {
 
         <div class="crm-card" style="padding:0;overflow:hidden;">
           <div style="padding:10px 14px;font-weight:800;color:#64748b;border-bottom:1px solid #e2e8f0;">Saíram nas últimas 24 horas</div>
-          <div style="overflow:auto;">
-            <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
-              <thead><tr style="background:#f8fafc;color:#64748b;">
+          <div class="cc-scroll uo-scroll">
+            <table class="cc-table uo-cc">
+              <thead><tr>
                 ${th("Usuário")}${th("Perfil")}${th("Visto por último", true)}${th("Último uso", true)}${th("Como saiu", true)}
               </tr></thead>
               <tbody>${recentRows || `<tr><td colspan="5" style="padding:18px;color:#94a3b8;text-align:center;">${this.loaded ? "Ninguém saiu nas últimas 24 horas." : "Carregando…"}</td></tr>`}</tbody>
@@ -624,7 +624,7 @@ const UsuariosOnline = {
     if (this.recorte === "nunca") base = ordenadas.filter((u) => !u.ultimo);
     else if (this.recorte === "parado") base = ordenadas.filter((u) => u.ultimo && now - u.ultimo > trinta);
     const visiveis = this.acessoEmail ? base.filter((u) => u.email === this.acessoEmail) : base;
-    const th = (campoId, label, right) => `<th onclick="UsuariosOnline.ordenar('${campoId}')" style="cursor:pointer;user-select:none;padding:9px 12px;text-align:${right ? "right" : "left"};font-weight:700;white-space:nowrap;color:#105436;">${label} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
+    const th = (campoId, label, right) => `<th onclick="UsuariosOnline.ordenar('${campoId}')" class="${right ? "is-right" : ""}" style="cursor:pointer;user-select:none;">${label} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;color:#fff;"></i></th>`;
     const filtro = window.MlEmpresaFilter ? MlEmpresaFilter.html(this.filtroAcessoOpts()) : "";
     const card = (id, label, value, color) => {
       const on = id ? this.recorte === id : !this.recorte;
@@ -646,15 +646,15 @@ const UsuariosOnline = {
       const sit = situacao(u);
       const sel = u.email === this.acessoEmail;
       const fundo = sel ? "#f0fdf4" : (!u.ultimo ? "#fffbeb" : "transparent");
-      return `<tr data-email="${this.esc(u.email)}" onclick="UsuariosOnline.escolher(this.getAttribute('data-email'))" style="border-top:1px solid #eef2f6;cursor:pointer;background:${fundo};">
-        <td style="padding:9px 12px;">
+      return `<tr data-email="${this.esc(u.email)}" onclick="UsuariosOnline.escolher(this.getAttribute('data-email'))" class="is-clicavel" style="${fundo !== "transparent" ? "background:" + fundo + ";" : ""}">
+        <td>
           <span style="display:block;font-weight:800;color:#0f172a;">${this.esc(u.nome)}</span>
-          <span style="display:block;font-size:0.72rem;color:#64748b;">${this.esc(u.email)}</span>
+          <span style="display:block;font-size:0.66rem;color:#64748b;">${this.esc(u.email)}</span>
         </td>
-        <td style="padding:9px 12px;color:#334155;">${this.esc(u.perfil)}</td>
-        <td style="padding:9px 12px;text-align:right;white-space:nowrap;color:#334155;">${u.ultimo ? this.when(u.ultimo) : "—"}</td>
-        <td style="padding:9px 12px;text-align:right;font-weight:700;color:#0f172a;">${u.sessoes.length}</td>
-        <td style="padding:9px 12px;text-align:right;white-space:nowrap;font-weight:800;color:${sit.cor};">${this.esc(sit.texto)}</td>
+        <td style="color:#334155;">${this.esc(u.perfil)}</td>
+        <td style="text-align:right;white-space:nowrap;color:#334155;">${u.ultimo ? this.when(u.ultimo) : "—"}</td>
+        <td style="text-align:right;font-weight:700;color:#0f172a;">${u.sessoes.length}</td>
+        <td style="text-align:right;white-space:nowrap;font-weight:800;color:${sit.cor};">${this.esc(sit.texto)}</td>
       </tr>`;
     }).join("");
     const escolhido = linhas.find((u) => u.email === this.acessoEmail);
@@ -663,12 +663,12 @@ const UsuariosOnline = {
       const fim = s.end || 0;
       const aberta = !fim && escolhido.online && (now - (s.last || s.since)) <= this.ONLINE_MS;
       const ate = fim || s.last || s.since;
-      return `<tr style="border-top:1px solid #eef2f6;">
-        <td style="padding:9px 12px;white-space:nowrap;">${this.when(s.since)}</td>
-        <td style="padding:9px 12px;white-space:nowrap;">${this.when(s.last || s.since)}</td>
-        <td style="padding:9px 12px;white-space:nowrap;color:${aberta ? "#105436" : "#334155"};font-weight:${aberta ? 800 : 500};">${aberta ? "Ainda na tela" : (s.saiu ? "Saiu, " + this.when(fim) : this.when(ate))}</td>
-        <td style="padding:9px 12px;text-align:right;white-space:nowrap;">${this.duration((aberta ? now : ate) - s.since)}</td>
-        <td style="padding:9px 12px;color:#64748b;white-space:nowrap;">${this.esc(s.agent || "—")}</td>
+      return `<tr>
+        <td style="white-space:nowrap;">${this.when(s.since)}</td>
+        <td style="white-space:nowrap;">${this.when(s.last || s.since)}</td>
+        <td style="white-space:nowrap;color:${aberta ? "#105436" : "#334155"};font-weight:${aberta ? 800 : 500};">${aberta ? "Ainda na tela" : (s.saiu ? "Saiu, " + this.when(fim) : this.when(ate))}</td>
+        <td style="text-align:right;white-space:nowrap;">${this.duration((aberta ? now : ate) - s.since)}</td>
+        <td style="color:#64748b;white-space:nowrap;">${this.esc(s.agent || "—")}</td>
       </tr>`;
     }).join("");
 
@@ -691,10 +691,10 @@ const UsuariosOnline = {
         <div style="max-width:360px;margin-bottom:14px;">${filtro}</div>
         <div class="crm-card" style="padding:0;overflow:hidden;margin-bottom:12px;">
           <div style="padding:10px 14px;font-weight:800;color:#105436;border-bottom:1px solid #e2e8f0;">${this.recorte === "nunca" ? "Nunca acessaram" : (this.recorte === "parado" ? "Sem entrar há 30 dias" : "Quem tem acesso")}</div>
-          <div style="overflow:auto;">
-            <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
-              <thead><tr style="background:#f8fafc;">
-                ${th("nome", "Usuário")}${th("perfil", "Perfil")}${th("ultimo", "Último acesso", true)}${th("sessoes", "Entradas", true)}<th style="padding:9px 12px;text-align:right;font-weight:700;white-space:nowrap;color:#64748b;">Situação</th>
+          <div class="cc-scroll uo-scroll">
+            <table class="cc-table uo-cc">
+              <thead><tr>
+                ${th("nome", "Usuário")}${th("perfil", "Perfil")}${th("ultimo", "Último acesso", true)}${th("sessoes", "Entradas", true)}<th class="is-right">Situação</th>
               </tr></thead>
               <tbody>${rows || `<tr><td colspan="5" style="padding:18px;color:#94a3b8;text-align:center;">${!this.cadastro ? "Carregando…" : (this.recorte === "nunca" ? "Todo mundo que tem acesso já entrou." : (this.recorte === "parado" ? "Ninguém está há 30 dias sem entrar." : "Nenhum usuário ativo."))}</td></tr>`}</tbody>
             </table>
@@ -703,14 +703,14 @@ const UsuariosOnline = {
         ${escolhido ? `
         <div class="crm-card" style="padding:0;overflow:hidden;">
           <div style="padding:10px 14px;font-weight:800;color:#105436;border-bottom:1px solid #e2e8f0;">Entradas de ${this.esc(escolhido.nome)}</div>
-          <div style="overflow:auto;">
-            <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
-              <thead><tr style="background:#f8fafc;color:#64748b;">
-                <th style="padding:9px 12px;text-align:left;">Entrou</th>
-                <th style="padding:9px 12px;text-align:left;">Último sinal</th>
-                <th style="padding:9px 12px;text-align:left;">Encerrou</th>
-                <th style="padding:9px 12px;text-align:right;">Tempo na tela</th>
-                <th style="padding:9px 12px;text-align:left;">Navegador</th>
+          <div class="cc-scroll uo-scroll">
+            <table class="cc-table uo-cc">
+              <thead><tr>
+                <th>Entrou</th>
+                <th>Último sinal</th>
+                <th>Encerrou</th>
+                <th class="is-right">Tempo na tela</th>
+                <th>Navegador</th>
               </tr></thead>
               <tbody>${sessRows || `<tr><td colspan="5" style="padding:18px;color:#94a3b8;text-align:center;">Nenhuma entrada gravada.</td></tr>`}</tbody>
             </table>

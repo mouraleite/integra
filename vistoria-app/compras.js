@@ -1,5 +1,12 @@
 /*
- * Integra no celular › Compras (10/12/2026): follow-up dos pedidos de compra sem nota.
+ * Integra no celular › Compras.
+ * 11/12/2026: a tela inicial ficou enxuta: pendências da área (títulos a pagar vencidos e que vencem em 7 dias)
+ * e os prazos das notas do mês (NFE/NFS/NFJ: emissão → lançamento, emissão → 1º pagamento e as pagas antes do
+ * mínimo de 7 dias úteis, com filtro por credor). Cálculo em /js/compras/compras-indicadores.js (o mesmo do
+ * Integra › Compras › Dashboard). Gestor vê só o seu departamento; diretoria vê todos.
+ * Os pedidos sem nota viraram uma tela secundária (link no fim).
+ *
+ * 10/12/2026: follow-up dos pedidos de compra sem nota.
  * Pedidos autorizados no Sienge que ainda não foram atendidos por nota fiscal (situação Pendente ou
  * Parcialmente entregue), com quantos dias estão em aberto, obra e fornecedor. Os códigos de situação são os
  * mesmos de Fiscal › Enviar nota (PENDING, PARTIALLY_DELIVERED, FULLY_DELIVERED, CANCELED).
@@ -25,7 +32,7 @@
     const h = new Date();
     return { ini: ymd(new Date(h.getFullYear(), h.getMonth() - 1, 1)), fim: ymd(new Date(h.getFullYear(), h.getMonth() + 2, 0)) };
   }
-  const est = { periodo: periodoPadrao(), raiz: null, carregando: false, erro: "", pedidos: null, em: 0, faixa: "", fObra: "", fForn: "", busca: "", aberto: "", itens: {}, nomes: { obra: {}, forn: {} }, mostrar: 30 };
+  const est = { periodo: periodoPadrao(), raiz: null, carregando: false, erro: "", pedidos: null, em: 0, faixa: "", fObra: "", fForn: "", busca: "", aberto: "", itens: {}, nomes: { obra: {}, forn: {} }, mostrar: 30, vista: "inicio" };
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
@@ -227,21 +234,22 @@
     if (pp) pp.onclick = () => { const d = periodoPadrao(); novoPeriodo(d.ini, d.fim); };
   }
 
-  function pintar() {
+  function pintarPedidos() {
     const raiz = est.raiz;
     if (!raiz) return;
     if (!est.pedidos) {
       raiz.innerHTML = est.carregando ? `<div class="carregando"><div class="giro"></div>Buscando os pedidos de compra no Sienge…</div>`
-        : `<div class="aviso"><b>Não foi possível carregar</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="cp-de-novo">Tentar de novo</button></div>${htmlPeriodo()}`;
+        : `<button type="button" class="ci-voltar" id="ci-voltar">‹ Compras</button><div class="aviso"><b>Não foi possível carregar</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="cp-de-novo">Tentar de novo</button></div>${htmlPeriodo()}`;
       const b = raiz.querySelector("#cp-de-novo");
       if (b) b.onclick = () => carregar(true);
+      const v = raiz.querySelector("#ci-voltar");
+      if (v) v.onclick = () => { est.vista = "inicio"; pintar(); };
       ligarPeriodo(raiz);
       return;
     }
     const base = filtrados(true);
     const vis = filtrados(false);
     const soma = (l) => l.reduce((s, p) => s + p.valor, 0);
-    const mais30 = base.filter((p) => p.dias > 30);
     const opt = (v, rot, atual) => `<option value="${esc(v)}" ${v === atual ? "selected" : ""}>${esc(rot)}</option>`;
     const obras = {}, forns = {};
     (est.pedidos || []).forEach((p) => { if (p.obra) obras[p.obra] = nomeObra(p); if (p.forn) forns[p.forn] = nomeForn(p); });
@@ -266,15 +274,15 @@
     };
 
     raiz.innerHTML = `
+      <button type="button" class="ci-voltar" id="ci-voltar">‹ Compras</button>
       <div class="vd-barra"><span>Pedidos autorizados sem nota${hora ? " · " + hora : ""}</span><button type="button" id="cp-recarregar">${est.carregando ? "Atualizando…" : "Atualizar"}</button></div>
       ${htmlPeriodo()}
       ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
       <div class="cp-kpis">
         <div><b>${int(base.length)}</b><span>pedidos sem nota</span></div>
         <div><b>${brlCurto(soma(base))}</b><span>valor dos pedidos</span></div>
-        <div class="${mais30.length ? "ruim" : ""}"><b>${int(mais30.length)}</b><span>há mais de 30 dias · ${brlCurto(soma(mais30))}</span></div>
       </div>
-      <div class="cp-faixas">${faixas}</div>
+      <div class="cp-faixas-tit">Tempo desde o pedido</div><div class="cp-faixas">${faixas}</div>
       <div class="card cp-filtros">
         <select id="cp-f-obra">${opt("", "Todas as obras", est.fObra)}${ordena(obras).map((k) => opt(k, obras[k], est.fObra)).join("")}</select>
         <select id="cp-f-forn">${opt("", "Todos os fornecedores", est.fForn)}${ordena(forns).map((k) => opt(k, forns[k], est.fForn)).join("")}</select>
@@ -290,6 +298,7 @@
       </details>`;
 
     raiz.querySelector("#cp-recarregar").onclick = () => carregar(true);
+    raiz.querySelector("#ci-voltar").onclick = () => { est.vista = "inicio"; pintar(); window.scrollTo(0, 0); };
     ligarPeriodo(raiz);
     raiz.querySelectorAll("[data-faixa]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-faixa"); est.faixa = est.faixa === f ? "" : f; est.mostrar = 30; pintar(); }; });
     raiz.querySelectorAll("[data-ped]").forEach((b) => {
@@ -314,12 +323,225 @@
     };
   }
 
+  /* ================= Início: pendências da área + prazos das notas ================= */
+  const IND = () => window.ComprasIndicadores;
+  const CHAVE_INI = "integra-celular-compras-inicio-v1";
+  const ini = { mes: ymd(new Date()).slice(0, 7), pol: null, prazo: null, carregando: false, erroInd: "", erroPend: "", docs: null, pend: null, em: 0, ver: "", credor: "" };
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const nomeMes = (ym) => MESES[Number(ym.slice(5, 7)) - 1] + "/" + ym.slice(0, 4);
+  const dias1 = (n) => (n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " d");
+  const fimDoMes = (ym) => ymd(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0));
+
+  async function lerBase() {
+    if (ini.pol) return;
+    let pol = {}, prazo = "{}";
+    try { const s = await window.DadosNucleo.lerConfig(IND().DOC, IND().COLECAO); if (s && s.exists()) pol = s.data() || {}; } catch (e) {}
+    try { const g = await window.DadosNucleo.lerConfig("global"); if (g && g.exists()) prazo = (g.data() || {}).crm_compras_prazo_lancamento_v1 || "{}"; } catch (e) {}
+    ini.pol = IND().lerPolitica(pol);
+    ini.prazo = IND().lerPrazo(prazo);
+  }
+
+  const deptos = () => IND().deptosVisiveis(window.IntegraCelular && window.IntegraCelular.usuario ? window.IntegraCelular.usuario() : {}, ini.pol);
+  function escopo() {
+    const d = deptos();
+    if (!d) return "Todos os departamentos";
+    return d.length ? d.map((x) => x.name || x.id).join(", ") : "Sem departamento cadastrado";
+  }
+
+  /** /bulk-data/v1/outcome, dividindo o período quando o Sienge não aguenta. */
+  async function outcome(de, ate, tipo, prof) {
+    const ep = `/bulk-data/v1/outcome?startDate=${de}&endDate=${ate}&selectionType=${tipo}&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false`;
+    try {
+      return lista(await get(ep, 2));
+    } catch (e) {
+      const n = IND().dias(de, ate);
+      if ((prof || 0) > 4 || !(n >= 14) || [500, 502, 503, 504, 507].indexOf(Number(e && e.status)) < 0) throw e;
+      const meio = IND().somarDias(de, Math.floor(n / 2));
+      return (await outcome(de, meio, tipo, (prof || 0) + 1)).concat(await outcome(IND().somarDias(meio, 1), ate, tipo, (prof || 0) + 1));
+    }
+  }
+
+  /** Linha compacta do cache do Integra (compras_dashboard_cache_v2/<AAAA-MM>, ver compras-dashboard.js › compactar). */
+  function doCache(a) {
+    if (!Array.isArray(a) || a[0] == null) return null;
+    return {
+      id: String(a[0]), parcela: String(a[1] || ""), doc: String(a[2] || ""), docNome: String(a[3] || ""),
+      issue: IND().iso(a[4]), registered: IND().iso(a[5]), due: IND().iso(a[6]), amount: Number(a[7]) || 0,
+      depts: String(a[8] || "").split("\n").filter(Boolean).map((t) => { const x = t.split("\t"); return { id: x[0] || "", name: x[1] || "" }; }),
+      credor: String(a[9] || ""), pago1: IND().iso(a[10]), saldo: a[11] == null ? null : Number(a[11]), numero: String(a[12] || "")
+    };
+  }
+
+  /** Parcelas lançadas no mês: do cache do Integra quando está fresco; senão, do Sienge. */
+  async function parcelasDoMes(mes, forcar) {
+    const atual = mes === ymd(new Date()).slice(0, 7);
+    if (!forcar) {
+      try {
+        const s = await window.DadosNucleo.lerConfig(mes, "compras_dashboard_cache_v2");
+        const d = s && s.exists() ? s.data() : null;
+        const idade = d && d.em ? Date.now() - Date.parse(d.em) : Infinity;
+        if (d && d.payload && (!atual || idade < 12 * 3600e3)) {
+          return JSON.parse(d.payload || "[]").map(doCache).filter((r) => r && r.registered && r.registered.slice(0, 7) === mes);
+        }
+      } catch (e) {}
+    }
+    const fim = atual ? ymd(new Date()) : fimDoMes(mes);
+    const brutos = await outcome(IND().somarDias(mes + "-01", -120), fim, "I");
+    return IND().juntarParcelas(brutos.map(IND().linhaDoTitulo)).filter((r) => r && r.registered && r.registered.slice(0, 7) === mes);
+  }
+
+  async function carregarInicio(forcar) {
+    if (ini.carregando) return;
+    const chave = CHAVE_INI + ":" + ini.mes;
+    if (!forcar) {
+      try {
+        const c = JSON.parse(localStorage.getItem(chave) || "null");
+        if (c && Date.now() - c.em < 15 * 60e3) { await lerBase(); ini.docs = c.docs; ini.pend = c.pend; ini.em = c.em; pintar(); return; }
+      } catch (e) {}
+    }
+    ini.carregando = true; ini.erroInd = ""; ini.erroPend = ""; pintar();
+    try {
+      if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Conexão com o Sienge não carregou. Abra o app de novo.");
+      await lerBase();
+      const vis = deptos();
+      const hoje = ymd(new Date());
+      const [ind, pend] = await Promise.allSettled([
+        parcelasDoMes(ini.mes, forcar).then((p) => IND().documentos(p, ini.pol, ini.prazo).filter((d) => IND().noDepto(d, vis))),
+        outcome(IND().somarDias(hoje, -180), IND().somarDias(hoje, 7), "D").then((b) => {
+          const linhas = IND().juntarParcelas(b.map(IND().linhaDoTitulo)).filter((r) => r && IND().noDepto(r, vis));
+          return IND().emAberto(linhas, hoje, IND().somarDias(hoje, 7));
+        })
+      ]);
+      if (ind.status === "fulfilled") ini.docs = ind.value; else { ini.docs = null; ini.erroInd = (ind.reason && ind.reason.message) || "Falha ao ler as notas do mês."; }
+      if (pend.status === "fulfilled") ini.pend = pend.value; else { ini.pend = null; ini.erroPend = (pend.reason && pend.reason.message) || "Falha ao ler os títulos a pagar."; }
+      ini.em = Date.now();
+      if (ini.docs && ini.pend) { try { localStorage.setItem(chave, JSON.stringify({ em: ini.em, docs: ini.docs, pend: ini.pend })); } catch (e) {} }
+    } catch (e) {
+      ini.erroInd = ini.erroPend = (e && e.message) || String(e);
+    }
+    ini.carregando = false;
+    pintar();
+  }
+
+  const valorTit = (r) => (r.saldo != null && r.saldo > 0 ? r.saldo : r.amount);
+  const plural = (n, um, varios) => int(n) + " " + (n === 1 ? um : varios);
+
+  function linhaTitulo(r) {
+    const quando = r.vencida ? `há ${plural(-r.dias, "dia", "dias")}` : r.dias === 0 ? "hoje" : `em ${plural(r.dias, "dia", "dias")}`;
+    return `<div class="cx-it">
+      <span class="cx-dot ${r.vencida ? "ruim" : "aten"}"></span>
+      <div class="cx-it-tx"><b>${esc(r.credor || "Credor não informado")}</b><small>${esc(r.doc)}${r.numero ? " " + esc(r.numero) : ""} · vence ${dataBr(r.due)}</small></div>
+      <div class="cx-it-val"><b>${brlCurto(valorTit(r))}</b><small class="${r.vencida ? "ruim" : "aten"}">${r.vencida ? "venceu " : "vence "}${quando}</small></div>
+    </div>`;
+  }
+
+  /** Barra do prazo médio de pagamento com a marca da política. */
+  function barraPrazo(g, r, alvo) {
+    const v = r.pag;
+    const max = Math.max(alvo * 1.6, v || 0, 1);
+    const pct = v == null ? 0 : Math.min(100, (v / max) * 100);
+    const marca = Math.min(100, (alvo / max) * 100);
+    const ok = v != null && v >= alvo;
+    return `<div class="cx-pz">
+      <div class="cx-pz-top">
+        <span class="cx-pz-g">${g}<small>${plural(r.n, "nota", "notas")}</small></span>
+        <span class="cx-pz-v ${v == null ? "" : ok ? "bom" : "aten"}">${v == null ? "sem pagamento" : dias1(v).replace(" d", " dias")}</span>
+      </div>
+      <div class="cx-pz-barra"><i class="${ok ? "bom" : "aten"}" style="width:${pct.toFixed(1)}%"></i><em style="left:${marca.toFixed(1)}%"></em></div>
+      <div class="cx-pz-rod"><span>Lançamento em ${dias1(r.lanc).replace(" d", " dias")}</span><span>política ${alvo} dias</span></div>
+    </div>`;
+  }
+
+  function pintarInicio() {
+    const raiz = est.raiz;
+    if (!raiz) return;
+    const hora = ini.em ? new Date(ini.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    const pend = ini.pend || [];
+    const venc = pend.filter((r) => r.vencida), avenc = pend.filter((r) => !r.vencida);
+    const soma = (l) => l.reduce((s, r) => s + valorTit(r), 0);
+    const esqueleto = `<div class="cx-esq"><i></i><i></i><i></i></div>`;
+    const mesesOpc = IND().meses(ymd(new Date()).slice(0, 7), 6).reverse();
+
+    // Contas a pagar
+    let blocoPend;
+    if (ini.pend) {
+      const lista = ini.ver === "vencidas" ? venc : ini.ver === "avencer" ? avenc : null;
+      const tile = (id, rot, l, cls) => `<button type="button" class="cx-tile ${l.length ? cls : "zero"}${ini.ver === id ? " on" : ""}" data-ver="${id}">
+          <span class="cx-tile-rot">${rot}</span><b>${brlCurto(soma(l))}</b><small>${l.length ? plural(l.length, "título", "títulos") : "nenhum título"}</small></button>`;
+      blocoPend = `<div class="cx-tiles">${tile("vencidas", "Vencidas", venc, "ruim")}${tile("avencer", "Próximos 7 dias", avenc, "aten")}</div>
+        ${lista ? `<div class="cx-lista">${lista.slice(0, 60).map(linhaTitulo).join("") || `<p class="cx-vazio">Nenhum título aqui.</p>`}${lista.length > 60 ? `<p class="cx-vazio">+ ${int(lista.length - 60)} títulos</p>` : ""}</div>` : ""}`;
+    } else blocoPend = ini.carregando ? esqueleto : `<p class="cx-erro">${esc(ini.erroPend)}</p>`;
+
+    // Prazos das notas
+    let blocoInd;
+    if (ini.docs) {
+      const barras = IND().GRUPOS.map((g) => barraPrazo(g, IND().resumo(ini.docs.filter((d) => d.grupo === g)), ini.pol.grupos[g].prazo)).join("");
+      const antes = ini.docs.filter((d) => d.antes).sort((a, b) => b.diasAntes - a.diasAntes);
+      const credores = [...new Set(antes.map((d) => d.credor || "—"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+      if (ini.credor && credores.indexOf(ini.credor) < 0) ini.credor = "";
+      const vis = ini.credor ? antes.filter((d) => (d.credor || "—") === ini.credor) : antes;
+      const aberto = ini.ver === "antes";
+      blocoInd = `${barras}
+        ${antes.length ? `<button type="button" class="cx-alerta${aberto ? " on" : ""}" data-ver="antes">
+            <span class="cx-alerta-ic">!</span><span class="cx-alerta-tx"><b>${plural(antes.length, "nota paga", "notas pagas")} antes do mínimo</b><small>Menos de 7 dias úteis após o lançamento</small></span><i>${aberto ? "Ocultar" : "Ver"}</i></button>`
+          : `<div class="cx-ok">Nenhuma nota paga antes do mínimo.</div>`}
+        ${aberto && antes.length ? `<div class="cx-lista">
+          ${credores.length > 1 ? `<select id="ci-credor" class="cx-sel"><option value="">Todos os credores (${credores.length})</option>${credores.map((c) => `<option value="${esc(c)}" ${c === ini.credor ? "selected" : ""}>${esc(c)} (${antes.filter((d) => (d.credor || "—") === c).length})</option>`).join("")}</select>` : ""}
+          ${vis.map((d) => `<div class="cx-it"><span class="cx-dot ruim"></span><div class="cx-it-tx"><b>${esc(d.credor || "—")}</b><small>${esc(d.grupo)} ${esc(d.numero || d.doc)} · lançada ${dataBr(d.registered)} · paga ${dataBr(d.pago1)}</small></div>
+            <div class="cx-it-val"><b>${brlCurto(d.valor)}</b><small class="ruim">${plural(d.diasAntes, "dia", "dias")} antes</small></div></div>`).join("")}
+        </div>` : ""}`;
+    } else blocoInd = ini.carregando ? esqueleto : `<p class="cx-erro">${esc(ini.erroInd)}</p>`;
+
+    raiz.innerHTML = `
+      <div class="cx-hero">
+        <div class="cx-hero-top">
+          <div><small>Compras</small><b>${esc(escopo())}</b></div>
+          <button type="button" class="cx-hero-at" id="ci-atualizar" aria-label="Atualizar">${ini.carregando ? "…" : "↻"}</button>
+        </div>
+        <div class="cx-hero-num">
+          <div><span>Em aberto até 7 dias</span><b>${ini.pend ? brlCurto(soma(pend)) : "—"}</b><small>${ini.pend ? plural(pend.length, "título", "títulos") : ""}</small></div>
+          <div><span>Notas em ${nomeMes(ini.mes)}</span><b>${ini.docs ? int(ini.docs.length) : "—"}</b><small>${ini.docs ? brlCurto(ini.docs.reduce((t, d) => t + (Number(d.valor) || 0), 0)) : ""}</small></div>
+        </div>
+        <div class="cx-hero-rod">${ini.carregando ? "Atualizando com o Sienge…" : hora ? "Atualizado às " + hora : ""}</div>
+      </div>
+
+      <section class="cx-sec">
+        <div class="cx-sec-h"><div><b>Contas a pagar da área</b><small>Toque para ver os títulos</small></div></div>
+        ${blocoPend}
+      </section>
+
+      <section class="cx-sec">
+        <div class="cx-sec-h"><div><b>Prazo de pagamento das notas</b><small>PMP: média de dias entre os pagamentos das parcelas</small></div>
+          <select id="ci-mes" class="cx-mes">${mesesOpc.map((m) => `<option value="${m}" ${m === ini.mes ? "selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></div>
+        ${blocoInd}
+      </section>
+
+      <button type="button" class="cx-link" id="ci-pedidos"><span class="cx-link-ic">📦</span><span class="cx-link-tx"><b>Pedidos de compra sem nota</b><small>Autorizados e ainda não atendidos</small></span><i>›</i></button>
+
+      <details class="cx-regra"><summary>Como é calculado</summary>
+        Notas lançadas no Sienge no mês escolhido. A barra mostra o PMP (prazo médio de pagamento): na 1ª parcela conta da emissão da nota até o pagamento; nas demais, do pagamento da parcela anterior até o pagamento da parcela; soma os intervalos e divide pelo nº de parcelas pagas (média ponderada pelo valor das notas); o traço é o prazo da política (${ini.pol ? `NFE ${ini.pol.grupos.NFE.prazo}, NFS ${ini.pol.grupos.NFS.prazo} e NFJ ${ini.pol.grupos.NFJ.prazo} dias` : "NFE 30, NFS 15 e NFJ 15 dias"}): verde quando paga no prazo da política, laranja quando paga antes. "Antes do mínimo" = pago antes do calendário de Compras › Configurações. Contas a pagar = títulos sem pagamento, vencidos ou vencendo nos próximos 7 dias.
+      </details>`;
+
+    raiz.querySelector("#ci-atualizar").onclick = () => carregarInicio(true);
+    raiz.querySelector("#ci-pedidos").onclick = () => { est.vista = "pedidos"; window.scrollTo(0, 0); if (est.pedidos) pintar(); else carregar(false); };
+    raiz.querySelector("#ci-mes").onchange = (e) => { ini.mes = e.target.value; ini.docs = null; ini.credor = ""; if (ini.ver === "antes") ini.ver = ""; carregarInicio(false); };
+    raiz.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-ver"); ini.ver = ini.ver === v ? "" : v; pintar(); }; });
+    const cr = raiz.querySelector("#ci-credor");
+    if (cr) cr.onchange = () => { ini.credor = cr.value; pintar(); };
+  }
+
+  function pintar() {
+    if (est.vista === "pedidos") pintarPedidos(); else pintarInicio();
+  }
+
   function abrir(raiz) {
     est.raiz = raiz;
     lerNomes();
-    if (est.pedidos) { pintar(); return; }
-    carregar(false);
+    if (est.vista === "pedidos") { if (est.pedidos) pintar(); else carregar(false); return; }
+    if (!window.ComprasIndicadores) { raiz.innerHTML = `<div class="aviso"><b>Não foi possível carregar</b>Atualize o app.</div>`; return; }
+    if (ini.docs || ini.pend) pintar();
+    carregarInicio(false);
   }
 
-  window.IntegraCelularCompras = { abrir, _est: est, _faixaDe: faixaDe };
+  window.IntegraCelularCompras = { abrir, _est: est, _ini: ini, _faixaDe: faixaDe };
 })();

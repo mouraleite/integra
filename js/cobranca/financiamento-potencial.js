@@ -82,12 +82,14 @@
     htmlAnalise() {
       const d = this.dados || {}, A = this.analisando, V = this.calculandoVp, pode = d.podeEditar;
       const total = (d.linhas || []).length;
-      const barra = (X, rot) => `<div class="fp-st-item"><div class="fp-st-tx"><b>${rot}</b> ${X.feitos} feito(s) · faltam ${X.falta}${X.erros ? ` · ${X.erros} com erro` : ""}</div>
-        <div class="fp-barra"><i style="width:${X.total ? Math.min(100, Math.round(100 * X.feitos / X.total)) : 0}%"></i></div><button type="button" class="fp-bt" data-fpparar>Parar</button></div>`;
-      const sat = A ? barra(A, "Analisando o satélite…") : `<div class="fp-st-item"><i data-lucide="satellite"></i><div class="fp-st-tx"><b>Satélite</b> ${d.analisados || 0} de ${total} analisados${d.pendentes ? ` · <b>${d.pendentes}</b> na fila` : ""}${d.semImagem ? ` · ${d.semImagem} sem imagem` : ""}
+      // 12/12/2026: texto numa linha só (números com largura fixa) e a barra embaixo, na largura toda: não salta a cada lote.
+      const barra = (X, rot, ic) => { const pc = X.total ? Math.min(100, Math.round(100 * X.feitos / X.total)) : 0;
+        return `<div class="fp-st-item fp-st-prog"><i data-lucide="${ic}"></i><div class="fp-st-tx"><div class="fp-prog-l"><span><b>${rot}</b> ${X.feitos} de ${X.total || X.feitos + X.falta} · faltam ${X.falta}${X.erros ? ` · ${X.erros} com erro` : ""}</span><em>${pc}%</em></div>
+        <div class="fp-barra"><i style="width:${pc}%"></i></div></div><button type="button" class="fp-bt" data-fpparar>Parar</button></div>`; };
+      const sat = A ? barra(A, "Analisando o satélite…", "satellite") : `<div class="fp-st-item"><i data-lucide="satellite"></i><div class="fp-st-tx"><b>Satélite</b> ${d.analisados || 0} de ${total} analisados${d.pendentes ? ` · <b>${d.pendentes}</b> na fila` : ""}${d.semImagem ? ` · ${d.semImagem} sem imagem` : ""}
           ${d.atualizadoEm ? `<span class="fp-meta">Última análise ${new Date(d.atualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · vale 180 dias</span>` : ""}</div>
         ${pode && d.pendentes ? `<button type="button" class="fp-bt fp-pri" data-fpanalisar>Analisar lotes</button>` : ""}</div>`;
-      const vp = V ? barra(V, "Consultando o Sienge…") : `<div class="fp-st-item"><i data-lucide="calculator"></i><div class="fp-st-tx"><b>Valor presente</b> ${d.vpCalculados || 0} de ${total} calculados no Sienge${d.vpPendentes ? ` · <b>${d.vpPendentes}</b> a calcular` : ""}
+      const vp = V ? barra(V, "Consultando o Sienge…", "calculator") : `<div class="fp-st-item"><i data-lucide="calculator"></i><div class="fp-st-tx"><b>Valor presente</b> ${d.vpCalculados || 0} de ${total} calculados no Sienge${d.vpPendentes ? ` · <b>${d.vpPendentes}</b> a calcular` : ""}
           <span class="fp-meta">Quitação (VP), o mesmo da ficha do cliente · vale 30 dias</span></div>
         ${pode && d.vpPendentes ? `<button type="button" class="fp-bt fp-pri" data-fpvp>Atualizar valores</button>` : ""}</div>`;
       return `<div class="fp-status">${sat}${vp}</div>`;
@@ -111,7 +113,7 @@
 .fp-info{border:1px solid #cbd5e1;background:#fff;border-radius:50%;width:30px;height:30px;cursor:pointer;color:#475569;display:grid;place-items:center;padding:0}.fp-info svg{width:16px;height:16px}.fp-info.on{background:#e6f2ec;color:var(--color-primary,#004E33)}
 .fp-regras{background:#f8fafc;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;font-size:.8rem;color:#475569}.fp-regras p{margin:4px 0}
 .fp-kpis{display:grid;grid-template-columns:1.6fr repeat(5,minmax(150px,1fr));gap:12px}@media(max-width:1300px){.fp-kpis{grid-template-columns:repeat(3,1fr)}.fp-kpi-pri{grid-column:1/-1}}
-.fp-kpi{cursor:pointer;text-align:left;font:inherit;padding:14px 16px;border-left:4px solid var(--fp-cor);gap:10px;align-items:flex-start}
+.fp-kpi .kpi-info{min-width:0;flex:1}.fp-kpi .kpi-info h3{overflow-wrap:anywhere;line-height:1.25}.fp-kpi{cursor:pointer;text-align:left;font:inherit;padding:14px 16px;border-left:4px solid var(--fp-cor);gap:10px;align-items:flex-start}
 .fp-kpi .kpi-info{min-width:0}.fp-kpi .kpi-info h3{font-size:.72rem;margin-bottom:4px}.fp-kpi .kpi-value{font-size:1.5rem;color:var(--fp-cor);line-height:1.1}.fp-kpi .kpi-value small{font-size:.8rem;font-weight:600;color:#64748b}
 .fp-kpi-vp{display:block;font-weight:700;color:#334155;font-size:.85rem;margin-top:2px}.fp-kpi em{display:block;font-style:normal;color:#64748b;font-size:.72rem;margin-top:2px}
 .fp-kpi .kpi-icon-wrapper{width:38px;height:38px;flex:none;background:var(--fp-fundo);color:var(--fp-cor)}.fp-kpi .kpi-icon-wrapper svg{width:20px;height:20px}
@@ -119,7 +121,7 @@
 .fp-status{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:1000px){.fp-status{grid-template-columns:1fr}}
 .fp-st-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;box-shadow:var(--shadow-sm,none)}
 .fp-st-item>svg{width:20px;height:20px;color:var(--color-primary,#004E33);flex:none}.fp-st-tx{flex:1;min-width:0;font-size:.85rem}.fp-st-tx .fp-meta{display:block;margin-top:2px}
-.fp-meta{color:#64748b;font-size:.76rem}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
+.fp-meta{color:#64748b;font-size:.76rem}.fp-foto{margin-top:8px;font-size:.82rem;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px}.fp-foto.velha{background:#fffbeb;border-color:#fcd34d;color:#78350f}.fp-st-prog .fp-st-tx{display:flex;flex-direction:column;gap:6px}.fp-prog-l{display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}.fp-prog-l span{overflow:hidden;text-overflow:ellipsis}.fp-prog-l em{font-style:normal;font-weight:700;color:var(--color-primary,#004E33)}.fp-st-prog .fp-barra{flex:none;width:100%;min-width:0}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
 .fp-bt{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:.82rem;white-space:nowrap}.fp-pri{background:var(--color-primary,#004E33);color:#fff;border-color:var(--color-primary,#004E33)}
 .fp-filtros{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
 .fp-filtros select,.fp-filtros input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros input{flex:1;min-width:220px}
@@ -129,12 +131,13 @@
 .fp-tab td{padding:7px 10px;border-top:1px solid #f1f5f9;vertical-align:middle;font-size:.84rem}.fp-tab th.n,.fp-tab td.n{text-align:right;white-space:nowrap}
 .fp-tab tr.fp-emp td{background:#f8fbf9;border-top:2px solid #e2ece6;padding:8px 10px;font-weight:700;color:var(--color-primary,#004E33);font-size:.82rem}.fp-tab tr.fp-emp td span{color:#64748b;font-weight:600;margin-left:8px}
 .fp-tab tbody tr:not(.fp-emp):hover td{background:#fafcfb}.fp-nome{font-weight:700}.fp-sub{display:block;color:#64748b;font-size:.74rem;margin-top:1px}
+.fp-cct th.n,.fp-cct td.n{text-align:right}.fp-cct .fp-sub{display:inline;margin:0;font-size:.68rem}.fp-cct .fp-nome{font-weight:700}.fp-cct .fp-selo{margin-right:6px;padding:1px 7px;font-size:.68rem;vertical-align:middle}.fp-cct .fp-desc{display:inline;margin:0;max-width:none;color:#64748b;font-size:.7rem}.fp-cct .fp-nominal{color:#64748b;display:inline;white-space:nowrap}.fp-cct .fp-nominal small{font-size:.62rem;display:inline;margin:0}.fp-cct .fp-sit{font-size:.66rem;padding:1px 7px}.fp-cct td.fp-c-ver{text-align:center;overflow:visible}.fp-cct .fp-olho{width:24px;height:20px;padding:0;border-radius:6px;margin:0 auto}.fp-cct .fp-olho svg{width:14px;height:14px}.fp-cct tr.fp-emp td{font-size:.74rem}.fp-cct tr.fp-emp td span{color:#475569;font-weight:600;margin-left:8px}.fp-ccs{max-height:70vh}
 .fp-selo{display:inline-block;border-radius:999px;padding:2px 9px;font-size:.72rem;font-weight:700;white-space:nowrap}.fp-sit{display:inline-block;border-radius:6px;padding:2px 8px;font-size:.72rem;font-weight:700}
 .fp-sit.inadimplente{background:#fee2e2;color:#b91c1c}.fp-sit.adimplente{background:#dcfce7;color:#15803d}.fp-desc{display:block;color:#64748b;font-size:.72rem;margin-top:2px;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fp-nominal{color:#94a3b8;font-weight:600}.fp-nominal small{display:block;font-size:.68rem;font-weight:500}
 .fp-olho{border:none;background:#e6f2ec;border-radius:8px;width:32px;height:30px;cursor:pointer;color:var(--color-primary,#004E33);display:grid;place-items:center}.fp-olho svg{width:16px;height:16px}.fp-olho:hover{background:#cde6d8}
 .fp-vazio{padding:30px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px}.fp-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px}
-.fp-mc{background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:16px}.fp-mc h4{margin:0 0 4px;color:#004E33}.fp-mg{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-top:10px}
+.fp-mc{background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:16px}.fp-mc h4{margin:0 0 4px;color:#004E33}.fp-mg{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-top:10px}.fp-mg.so-google{grid-template-columns:1fr}.fp-mg.so-google>div:first-child{display:none}.fp-mg.so-google .fp-mapa{height:480px}.fp-esri-ver{background:none;border:0;color:#1d4ed8;cursor:pointer;font-size:.76rem;padding:0;text-decoration:underline}.fp-kbd{font-size:.7rem;color:#64748b;margin-left:auto;align-self:center}.fp-kbd kbd{border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:inherit;background:#fff}
 .fp-img{position:relative;width:320px;height:320px;border-radius:10px;overflow:hidden;background:#e2e8f0;display:grid;place-items:center;color:#64748b;font-size:.8rem;text-align:center}.fp-img img{width:100%;height:100%;display:block;image-rendering:auto}
 .fp-mapa{height:420px;border-radius:10px;background:#e2e8f0}.fp-mac{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:800px){.fp-mg{grid-template-columns:1fr}.fp-img{width:100%;height:auto;aspect-ratio:1}}`;
         document.head.appendChild(st);
@@ -150,23 +153,28 @@
       L.forEach((l) => { if (!porEmp.has(l.cc)) porEmp.set(l.cc, []); porEmp.get(l.cc).push(l); });
       const blocos = [...porEmp].map(([cc, ls]) => ({ cc, nome: ls[0].empreendimento, ls, vp: ls.reduce((s, x) => s + (x.valorPresente || 0), 0) })).sort((a, z) => z.vp - a.vp);
       let mostradas = 0;
+      const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
       const linha = (l) => { const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise;
         const desc = l.fonte === "manual" ? "Marcado à mão" + (a && a.manual && a.manual.por ? " por " + a.manual.por : "")
           : l.fonte === "vistoria" ? "Vistoria de campo: " + (l.vistoria && l.vistoria.estagio) + (l.vistoria && l.vistoria.em ? " (" + dataBr(l.vistoria.em) + ")" : "")
           : l.fonte === "sem_imagem" ? "Sem imagem de satélite (" + (l.falha && l.falha.motivo ? l.falha.motivo : "erro") + "). Confira no mapa."
-          : a && a.classe ? (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") : "";
-        const selo = l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
-        return `<tr><td><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub">título ${esc(l.titulo)}</span>` : ""}</td>
+          : l.fonte === "foto_antiga" ? "Foto do satélite de " + mesBr(a && a.fotoEm) + " (antiga): " + ((a && CLASSE[a.classe]) || "lote vazio") + " na foto. Confira no mapa."
+          : a && a.classe ? (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") + (a.fotoEm ? " · foto de " + mesBr(a.fotoEm) : "") : "";
+        const selo = l.fonte === "foto_antiga" ? `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot} · foto antiga</span>` : l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
+        // 12/12/2026: tabela no padrão do Centro de custo (cc-table), uma linha por lote, sem quebrar.
+        const nomeTit = esc(l.cliente || "—") + (l.titulo ? " · título " + esc(l.titulo) : "");
+        const vp = l.vpQuitacao ? `<b>${brl(l.valorPresente)}</b>` : `<span class="fp-nominal" title="Saldo nominal (vencidas + a vencer), até consultar o Sienge">${brl(l.valorPresente)} <small>nominal</small></span>`;
+        return `<tr class="is-clicavel" data-fpver="${esc(l.chave)}"><td title="${nomeTit}"><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub"> · título ${esc(l.titulo)}</span>` : ""}</td>
           <td><b>${esc(l.lote)}</b></td>
           <td><span class="fp-sit ${esc(l.situacao)}">${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"}</span></td>
-          <td class="n">${l.vpQuitacao ? `<b>${brl(l.valorPresente)}</b>` : `<span class="fp-nominal" title="Saldo nominal (vencidas + a vencer), até consultar o Sienge">${brl(l.valorPresente)}<small>nominal · a calcular</small></span>`}</td>
+          <td class="n">${vp}</td>
           <td class="n">${l.vencido ? `<span style="color:#b91c1c;font-weight:600">${brl(l.vencido)}</span>` : "—"}</td>
-          <td>${selo}${desc ? `<span class="fp-desc" title="${esc(desc)}">${esc(desc)}</span>` : ""}</td>
-          <td><button type="button" class="fp-olho" data-fpver="${esc(l.chave)}" title="Ver no mapa"><i data-lucide="eye"></i></button></td></tr>`; };
+          <td title="${esc(desc)}">${selo}${desc ? `<span class="fp-desc">${esc(desc)}</span>` : ""}</td>
+          <td class="fp-c-ver"><button type="button" class="fp-olho" title="Ver no mapa"><i data-lucide="eye"></i></button></td></tr>`; };
       const corpo = blocos.map((bk) => {
         const ls = bk.ls.slice(0, Math.max(0, 600 - mostradas)); mostradas += ls.length;
         if (!ls.length) return "";
-        return `<tr class="fp-emp"><td colspan="7">${esc(bk.nome)}<span>${bk.ls.length} lote(s) · ${brl(bk.vp)}</span></td></tr>` + ls.map(linha).join("");
+        return `<tr class="fp-emp docs-obra"><td colspan="7">${esc(bk.nome)}<span>${bk.ls.length} lote(s) · ${brl(bk.vp)}</span></td></tr>` + ls.map(linha).join("");
       }).join("");
       r.innerHTML = `<div class="fp">
         <div class="fp-topo"><h3><i data-lucide="map-pin"></i>Financiamentos em potencial
@@ -180,7 +188,7 @@
           <input type="search" data-fpf="busca" placeholder="Buscar cliente, lote ou título" value="${esc(this.filtro.busca)}">
           <span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
         </div>
-        ${L.length ? `<div class="fp-tabw"><table class="fp-tab"><thead><tr><th>Cliente</th><th>Lote</th><th>Situação</th><th class="n">Valor presente</th><th class="n">Vencido</th><th>Satélite</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>
+        ${L.length ? `<div class="cc-scroll fp-ccs"><table class="cc-table fp-cct"><colgroup><col style="width:27%"><col style="width:70px"><col style="width:100px"><col style="width:130px"><col style="width:110px"><col><col style="width:44px"></colgroup><thead><tr><th>Cliente</th><th>Lote</th><th>Situação</th><th class="n">Valor presente</th><th class="n">Vencido</th><th>Satélite</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>
           ${L.length > 600 ? `<p class="fp-meta">Mostrando 600 de ${L.length}. Use os filtros ou exporte o CSV.</p>` : ""}`
         : `<div class="fp-vazio">Nenhum lote neste filtro.</div>`}
       </div>`;
@@ -240,6 +248,9 @@
     },
 
     ver(chave) {
+      const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
+      const mesesAte = (ym) => { const h = new Date(); const m = String(ym || "").match(/^(\d{4})-(\d{2})/); return m ? (h.getFullYear() - Number(m[1])) * 12 + (h.getMonth() + 1 - Number(m[2])) : 0; };
+      const fotoTxt = (ym, velha) => `<div class="fp-foto${velha ? " velha" : ""}">📅 Foto analisada (Esri) de <b>${mesBr(ym)}</b>${velha ? " · foto com mais de 1 ano: a classificação acima é o que aparece nela. Se o Google ao lado mostrar casa, marque Tem construção." : " · recente"}</div>`;
       const l = ((this.dados && this.dados.linhas) || []).find((x) => x.chave === chave); if (!l) return;
       const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise, m = a && a.metricas, pode = this.dados.podeEditar;
       const wrap = document.createElement("div"); wrap.className = "fp-modal";
@@ -249,23 +260,44 @@
         <div style="margin-top:8px"><span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>
           ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
           ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>
-        <div class="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
-            <div class="fp-meta" style="margin-top:6px">Imagem analisada (Esri), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m. A foto da Esri pode ser mais antiga que a do Google: se o Google mostrar obra, use "Tem construção".${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
-          <div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google (pode ser mais recente). <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
+        <div class="fp-foto" id="fp-foto">${a && a.fotoEm ? fotoTxt(a.fotoEm, mesesAte(a.fotoEm) > 12) : "📅 Conferindo a data da foto analisada…"}</div>
+        <div class="fp-mg" id="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
+            <div class="fp-meta" style="margin-top:6px" id="fp-img-leg">Foto da Esri (a que a análise usa), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m.${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
+          <div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google (costuma ser mais recente). Só para você conferir: a análise automática não usa esta imagem. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
           ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
+          ${pode && l.grupo === "confirmar" ? `<span class="fp-kbd">Teclas: <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · abre o próximo a confirmar</span>` : ""}
           ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
         </div></div>`;
       document.body.appendChild(wrap);
-      api({ acao: "imagem", chave: l.chave }).then((o) => { const b = wrap.querySelector("#fp-img"); if (b) b.innerHTML = `<img alt="Imagem analisada" src="${o.png}">`; },
+      api({ acao: "imagem", chave: l.chave }).then((o) => { const b = wrap.querySelector("#fp-img"); if (b) b.innerHTML = `<img alt="Imagem analisada" src="${o.png}">`;
+        const velha = o.fotoEm && mesesAte(o.fotoEm) > (o.mesesValida || 12);
+        const f = wrap.querySelector("#fp-foto"); if (f) f.outerHTML = o.fotoEm ? fotoTxt(o.fotoEm, velha) : `<div class="fp-foto">📅 Data da foto analisada não informada pela Esri. Se o Google ao lado mostrar casa, marque "Tem construção".</div>`;
+        const lg = wrap.querySelector("#fp-img-leg"); if (lg && o.zoom) lg.insertAdjacentHTML("afterbegin", `<b>${o.zoom >= 20 ? "Alta definição" : o.zoom === 19 ? "Definição normal" : "Baixa definição (ampliada)"}</b> · `); },
         (e) => { const b = wrap.querySelector("#fp-img"); if (b) b.textContent = "Sem imagem da Esri agora: " + (e.message || e); });
-      const fechar = () => { try { if (this._mapa) this._mapa.remove(); } catch (e) {} this._mapa = null; wrap.remove(); };
+      const fechar = () => { try { if (this._mapa) this._mapa.remove(); } catch (e) {} this._mapa = null; wrap.remove(); document.removeEventListener("keydown", teclas); };
+      // 12/12/2026: foto da Esri antiga fica escondida (o que vale é o Google); dá para ver mesmo assim.
+      wrap.addEventListener("click", (e) => { const v = e.target.closest && e.target.closest("[data-fpesri]"); if (!v) return;
+        const mg = wrap.querySelector("#fp-mg"); if (mg) mg.classList.remove("so-google"); v.remove(); setTimeout(() => { try { this._mapa && this._mapa.invalidateSize(); } catch (e2) {} }, 50); });
+      // Próximo lote "Confirmar" da lista, para conferir em sequência.
+      const fila = ((this.dados && this.dados.linhas) || []).filter((x) => x.grupo === "confirmar").map((x) => x.chave);
+      const proximo = l.grupo === "confirmar" ? fila[fila.indexOf(l.chave) + 1] || "" : "";
+      const teclas = (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || "")) return;
+        const k = String(e.key || "").toLowerCase();
+        if (k === "escape") return fechar();
+        if (!pode) return;
+        const b = k === "t" ? wrap.querySelector('[data-fpmarcar="construcao"]') : k === "s" ? wrap.querySelector('[data-fpmarcar="sem_construcao"]') : null;
+        if (b && !b.disabled) { e.preventDefault(); b.click(); }
+      };
+      document.addEventListener("keydown", teclas);
       wrap.addEventListener("click", (e) => { if (e.target === wrap) fechar(); });
       wrap.querySelector("[data-fpfechar]").onclick = fechar;
       const fic = wrap.querySelector("[data-fpficha]"); if (fic) fic.onclick = () => { fechar(); window.viewCustomerCard(l.clienteId); };
       wrap.querySelectorAll("[data-fpmarcar]").forEach((b) => { b.onclick = async () => {
         b.disabled = true;
-        try { await api({ acao: "marcar", chave: l.chave, grupo: b.getAttribute("data-fpmarcar") }); toast("Marcação salva."); fechar(); await this.carregar(); }
+        try { await api({ acao: "marcar", chave: l.chave, grupo: b.getAttribute("data-fpmarcar") }); toast("Marcação salva."); fechar(); await this.carregar();
+          if (proximo && ((this.dados && this.dados.linhas) || []).some((x) => x.chave === proximo)) this.ver(proximo); }
         catch (e) { b.disabled = false; toast(e.message || String(e), "error"); }
       }; });
       const re = wrap.querySelector("[data-fpreanalisar]"); if (re) re.onclick = async () => {

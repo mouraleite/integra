@@ -17,13 +17,25 @@
      prazo geral do envelope, lembrete automático e tag do Sienge. Fica em mapa[tipo].cfg. */
   const PAPEIS = ["Cliente", "Cônjuge", "Cedente", "Cessionário", "Anuente", "Representante da empresa", "Testemunha"];
   const DA_FICHA = { "Cliente": 1, "Cônjuge": 1, "Cedente": 1, "Cessionário": 1, "Anuente": 1 };
+  /* 11/12/2026: testemunhas não ficam fixas no modelo: são as escolhidas na hora de gerar o documento
+     (usuários com "Assina documentos como testemunha"). Assinam por último, com prazo padrão de 2 dias úteis. */
+  const NA_GERACAO = { "Testemunha": 1 };
+  const PRAZO_TESTEMUNHA = 2;
+  const semNome = (papel) => DA_FICHA[papel] || NA_GERACAO[papel];
+  // Prazo final do envelope na Clicksign é em dias corridos: converte a soma dos dias úteis das etapas, com folga de fim de semana.
+  const corridosDeUteis = (u) => (u > 0 ? Math.ceil(u * 7 / 5) + 1 : 0);
+  const txtUteis = (n) => n + (n === 1 ? " dia útil" : " dias úteis");
   const LEMBRETES = [0, 1, 2, 3, 7, 14];
   const TAGS = { distrato: "DISTRATO", aditamento: "ADITAMENTO", vencimento: "ALTERACAO VENCIMENTO", terceiros: "AUTORIZACAO", cessao: "CESSAO", quitacao: "QUITACAO", escritura: "ESCRITURA", permuta: "PERMUTA", reneg: "CONFISSAO DE DIVIDA", cec: "CANCELAMENTO" };
   const ASSIN_PADRAO = {
-    distrato: [["Cliente", 1, 5], ["Cônjuge", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
-    aditamento: [["Cliente", 1, 5], ["Cônjuge", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    distrato: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    aditamento: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
     cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 1, 5], ["Representante da empresa", 2, 3]]
   };
+  /* 12/12/2026: "Cliente" já traz o cônjuge e os demais compradores do documento (e os cônjuges deles).
+     A linha "Cônjuge" só aparece em configurações antigas que já a tinham. Tag do Sienge escolhida numa lista. */
+  const PAPEL_TXT = { "Cliente": "Cliente e cônjuge" };
+  const LISTA_TAGS = [...new Set(Object.values(TAGS).concat(["TERMO", "DECLARACAO", "DOC"]))].sort();
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   const App = {
@@ -88,44 +100,101 @@
       };
     },
 
-    // Soma do maior prazo de cada etapa: o envelope não pode vencer antes da última etapa ter o seu prazo.
+    // Prazo mínimo do envelope (dias corridos): não pode vencer antes da última etapa ter o seu prazo.
     prazoMinimo(assinantes) {
+      return corridosDeUteis(this.somaUteis(assinantes));
+    },
+
+    // Soma do maior prazo (dias úteis) de cada etapa.
+    somaUteis(assinantes) {
       const porEtapa = {};
       (assinantes || []).forEach((a) => { const e = Number(a.etapa) || 1; porEtapa[e] = Math.max(porEtapa[e] || 0, Number(a.prazoDias) || 0); });
       return Object.keys(porEtapa).reduce((t, k) => t + porEtapa[k], 0);
     },
 
+    // Ordena por passo (etapa) mantendo a ordem de cada um e renumera os passos 1, 2, 3...
+    normalizar(assinantes) {
+      const lista = (assinantes || []).map((a, k) => [a, k]).sort((x, y) => (Number(x[0].etapa) || 1) - (Number(y[0].etapa) || 1) || x[1] - y[1]).map((x) => Object.assign({}, x[0]));
+      const ets = [...new Set(lista.map((a) => Number(a.etapa) || 1))];
+      lista.forEach((a) => { a.etapa = ets.indexOf(Number(a.etapa) || 1) + 1; });
+      return lista;
+    },
+
+    // "Cliente e Cônjuge → Representante da empresa → 2 testemunhas"
+    resumoQuem(assinantes) {
+      const n = Math.max(0, ...assinantes.map((a) => a.etapa));
+      const partes = [];
+      for (let e = 1; e <= n; e++) {
+        const cont = {};
+        assinantes.filter((a) => a.etapa === e).forEach((a) => { cont[a.papel] = (cont[a.papel] || 0) + 1; });
+        partes.push(Object.keys(cont).map((k) => (k === "Cliente" ? "Compradores e cônjuges" : cont[k] > 1 ? cont[k] + " " + k.replace(/^(\S+)/, "$1s").toLowerCase() : k)).join(" e "));
+      }
+      return partes.map(esc).join(' <i class="dpa-res-seta">→</i> ');
+    },
+
     cfgHtml(tipo) {
       const c = this.cfg(tipo);
-      const linhas = c.assinantes.map((a, i) => {
-        const ficha = !!DA_FICHA[a.papel];
-        return `<tr data-i="${i}">
-          <td><input type="number" class="dpa-cfg-etapa" min="1" max="9" value="${Number(a.etapa) || 1}" title="Etapa: quem tem a mesma etapa assina ao mesmo tempo"></td>
-          <td><select class="dpa-cfg-papel">${PAPEIS.map((p) => `<option${p === a.papel ? " selected" : ""}>${p}</option>`).join("")}</select></td>
-          <td>${ficha ? `<span class="dpa-cfg-ficha">Vem da ficha do cliente</span>` : `<input class="dpa-cfg-nome" placeholder="Nome" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail" value="${esc(a.email)}">`}</td>
-          <td><input type="number" class="dpa-cfg-prazo" min="1" max="60" value="${Number(a.prazoDias) || 5}"> dias</td>
-          <td class="dpa-cfg-acoes"><button type="button" title="Subir" data-m="-1">↑</button><button type="button" title="Descer" data-m="1">↓</button><button type="button" title="Remover" data-x="1">×</button></td></tr>`;
-      }).join("");
-      const min = this.prazoMinimo(c.assinantes);
-      return `<div class="dpa-cfg-topo"><b>Quem assina e em que ordem</b><small>A etapa 1 assina primeiro. A etapa seguinte só recebe o pedido quando todos da etapa anterior assinarem. O prazo de cada pessoa conta a partir de quando chega a vez dela: passou do prazo, quem gerou o documento é avisado.</small></div>
-        <table class="dpa-cfg-tab"><thead><tr><th>Etapa</th><th>Papel</th><th>Quem</th><th>Prazo da pessoa</th><th></th></tr></thead><tbody>${linhas}</tbody></table>
-        <button type="button" class="dpa-cfg-add">+ Incluir assinante</button>
-        <div class="dpa-cfg-geral">
-          <label>Prazo final da assinatura <span><input type="number" class="dpa-cfg-prazo-geral" min="${min}" max="90" value="${c.prazoDias}"> dias</span><small>Mínimo ${min} dias (soma dos prazos das etapas). Depois disso a Clicksign encerra o envelope.</small></label>
-          <label>Lembrete automático da Clicksign <select class="dpa-cfg-lembrete">${LEMBRETES.map((n) => `<option value="${n}"${n === c.lembrete ? " selected" : ""}>${n ? "A cada " + n + " dia" + (n > 1 ? "s" : "") : "Sem lembrete"}</option>`).join("")}</select><small>Para quem ainda não assinou.</small></label>
-          <label>Tag no Sienge <input class="dpa-cfg-tag" value="${esc(c.tagSienge)}" maxlength="40"><small>Usada no "Salvar no Sienge" do documento assinado.</small></label>
-        </div>
-        <div class="dpa-cfg-rodape"><span class="dpa-cfg-msg"></span><button type="button" class="btn btn-primary btn-sm dpa-cfg-salvar">Salvar configuração</button></div>`;
+      const lista = this.normalizar(c.assinantes);
+      const n = Math.max(0, ...lista.map((a) => a.etapa));
+      const min = this.prazoMinimo(lista);
+      const prazoTotal = Math.max(Number(c.prazoDias) || 0, min);
+      const OPC = [1, 2, 3, 5, 7, 10, 15, 20, 30];
+      const pessoa = (a, i) => {
+        const ficha = !!DA_FICHA[a.papel], ger = !!NA_GERACAO[a.papel];
+        const pz = Number(a.prazoDias) || (ger ? PRAZO_TESTEMUNHA : 5);
+        const opc = [...new Set(OPC.concat(pz))].sort((x, y) => x - y);
+        const quem = a.papel === "Cliente" ? `<span class="dpa-pes-auto">Automático: o cliente, o cônjuge e os demais compradores do documento, com os cônjuges deles</span>`
+          : ficha ? `<span class="dpa-pes-auto">Do cadastro do cliente</span>`
+          : ger ? `<span class="dpa-pes-auto">Escolhida ao gerar o documento</span>`
+          : `<input class="dpa-cfg-nome" placeholder="Nome de quem assina" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail" value="${esc(a.email)}">`;
+        return `<div class="dpa-pes" data-i="${i}" data-etapa="${a.etapa}">
+            <select class="dpa-cfg-papel" aria-label="Quem assina">${PAPEIS.filter((p) => p !== "Cônjuge" || a.papel === p).map((p) => `<option value="${p}"${p === a.papel ? " selected" : ""}>${PAPEL_TXT[p] || p}</option>`).join("")}</select>
+            <div class="dpa-pes-quem">${quem}</div>
+            <label class="dpa-pes-prazo">Prazo <select class="dpa-cfg-prazo">${opc.map((d) => `<option value="${d}"${d === pz ? " selected" : ""}>${txtUteis(d)}</option>`).join("")}</select></label>
+            <span class="dpa-pes-acoes"><button type="button" data-m="-1" title="Assinar um passo antes">↑</button><button type="button" data-m="1" title="Assinar um passo depois">↓</button><button type="button" data-x="1" title="Tirar da assinatura">×</button></span>
+          </div>`;
+      };
+      let passos = "";
+      for (let e = 1; e <= n; e++) {
+        const doPasso = lista.map((a, i) => [a, i]).filter((x) => x[0].etapa === e);
+        const maior = Math.max(...doPasso.map((x) => Number(x[0].prazoDias) || 0));
+        const tit = e === 1 ? "Assinam primeiro" : e === n ? "Assinam por último" : "Depois assinam";
+        passos += `<div class="dpa-passo">
+            <div class="dpa-passo-n">${e}</div>
+            <div class="dpa-passo-corpo">
+              <div class="dpa-passo-tit"><b>${tit}</b><small>${doPasso.length > 1 ? "ao mesmo tempo · " : ""}até ${txtUteis(maior)}</small></div>
+              ${doPasso.map((x) => pessoa(x[0], x[1])).join("")}
+              <button type="button" class="dpa-passo-add" data-add="${e}">+ Pessoa neste passo</button>
+            </div>
+          </div>${e < n ? `<div class="dpa-seta">↓ quando todos acima assinarem</div>` : ""}`;
+      }
+      const lemb = c.lembrete ? "a cada " + c.lembrete + " dia" + (c.lembrete > 1 ? "s" : "") : "sem lembrete";
+      const aberto = this._mais && this._mais[tipo];
+      return `<div class="dpa-cfg-resumo"><div><b>Quem assina</b><span>${this.resumoQuem(lista) || "Ninguém ainda"}</span></div><em>Prazo total: ${prazoTotal} dias</em></div>
+        <p class="dpa-cfg-dica">Cada passo só recebe o pedido quando todos do passo anterior assinarem. O prazo de cada pessoa começa quando chega a vez dela; se passar, quem gerou o documento é avisado.</p>
+        <div class="dpa-passos">${passos}</div>
+        <button type="button" class="dpa-cfg-add">+ Novo passo no fim</button>
+        <details class="dpa-cfg-mais"${aberto ? " open" : ""}><summary>Mais opções <small>lembrete ${esc(lemb)} · prazo total ${prazoTotal} dias · tag ${esc(c.tagSienge)}</small></summary>
+          <div class="dpa-cfg-geral">
+            <label>Lembrete automático <select class="dpa-cfg-lembrete">${LEMBRETES.map((d) => `<option value="${d}"${d === c.lembrete ? " selected" : ""}>${d ? "A cada " + d + " dia" + (d > 1 ? "s" : "") : "Sem lembrete"}</option>`).join("")}</select><small>A Clicksign lembra quem ainda não assinou.</small></label>
+            <label>Prazo total <span><input type="number" class="dpa-cfg-prazo-geral" min="${min}" max="90" value="${prazoTotal}"> dias corridos</span><small>Calculado pelos passos (mínimo ${min}). Depois disso a Clicksign encerra o pedido.</small></label>
+            <label>Tag no Sienge <select class="dpa-cfg-tag">${[...new Set(LISTA_TAGS.concat(c.tagSienge ? [c.tagSienge] : []))].map((t) => `<option value="${esc(t)}"${t === c.tagSienge ? " selected" : ""}>${esc(t)}</option>`).join("")}</select><small>Nome do anexo ao salvar o documento assinado no Sienge.</small></label>
+          </div>
+        </details>
+        <div class="dpa-cfg-rodape"><span class="dpa-cfg-msg"></span><button type="button" class="btn btn-primary btn-sm dpa-cfg-salvar">Salvar</button></div>`;
     },
 
     lerCfgDaTela(box) {
-      const assinantes = [...box.querySelectorAll(".dpa-cfg-tab tbody tr")].map((tr) => ({
-        etapa: Math.max(1, Math.min(9, parseInt(tr.querySelector(".dpa-cfg-etapa").value, 10) || 1)),
-        papel: tr.querySelector(".dpa-cfg-papel").value,
-        nome: ((tr.querySelector(".dpa-cfg-nome") || {}).value || "").trim(),
-        email: ((tr.querySelector(".dpa-cfg-email") || {}).value || "").trim().toLowerCase(),
-        prazoDias: Math.max(1, Math.min(60, parseInt(tr.querySelector(".dpa-cfg-prazo").value, 10) || 5))
-      }));
+      const assinantes = [...box.querySelectorAll(".dpa-pes")].map((el) => {
+        const papel = el.querySelector(".dpa-cfg-papel").value;
+        return {
+          etapa: Math.max(1, Math.min(9, parseInt(el.dataset.etapa, 10) || 1)),
+          papel,
+          nome: ((el.querySelector(".dpa-cfg-nome") || {}).value || "").trim(),
+          email: ((el.querySelector(".dpa-cfg-email") || {}).value || "").trim().toLowerCase(),
+          prazoDias: Math.max(1, Math.min(60, parseInt(el.querySelector(".dpa-cfg-prazo").value, 10) || (NA_GERACAO[papel] ? PRAZO_TESTEMUNHA : 5)))
+        };
+      });
       return {
         assinantes,
         prazoDias: parseInt(box.querySelector(".dpa-cfg-prazo-geral").value, 10) || 15,
@@ -135,49 +204,68 @@
     },
 
     validarCfg(c) {
-      if (!c.assinantes.length) return "Inclua pelo menos um assinante.";
+      if (!c.assinantes.length) return "Inclua pelo menos uma pessoa para assinar.";
       for (const a of c.assinantes) {
-        if (DA_FICHA[a.papel]) continue;
-        if (!a.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email)) return "Informe nome e e-mail de " + a.papel + ".";
+        if (semNome(a.papel)) continue;
+        if (!a.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email)) return "Informe o nome e o e-mail de " + a.papel + ".";
       }
-      const min = this.prazoMinimo(c.assinantes);
-      if (c.prazoDias < min) return "O prazo final precisa ser de pelo menos " + min + " dias (soma dos prazos das etapas).";
-      if (c.prazoDias > 90) return "O prazo final pode ser de até 90 dias.";
+      if (c.prazoDias > 90) return "O prazo total pode ser de até 90 dias.";
       return "";
     },
 
     ligarCfg(tipo, box) {
       this._draft = this._draft || {};
+      this._mais = this._mais || {};
       const mexer = (fn) => {
         const c = this.lerCfgDaTela(box);
         fn(c);
+        c.assinantes = this.normalizar(c.assinantes);
+        c.prazoDias = Math.max(c.prazoDias, this.prazoMinimo(c.assinantes));
         this._draft[tipo] = c;
         box.innerHTML = this.cfgHtml(tipo);
         this.ligarCfg(tipo, box);
         box.querySelector(".dpa-cfg-msg").textContent = "Alterações ainda não salvas.";
       };
-      box.querySelectorAll(".dpa-cfg-tab tbody tr").forEach((tr) => {
-        const i = Number(tr.dataset.i);
-        tr.querySelectorAll("button[data-m]").forEach((b) => { b.onclick = () => mexer((c) => {
-          const j = i + Number(b.dataset.m);
-          if (j < 0 || j >= c.assinantes.length) return;
-          const t = c.assinantes[i]; c.assinantes[i] = c.assinantes[j]; c.assinantes[j] = t;
+      const ultimo = (c) => Math.max(0, ...c.assinantes.map((a) => a.etapa));
+      box.querySelectorAll(".dpa-pes").forEach((el) => {
+        const i = Number(el.dataset.i);
+        el.querySelectorAll("button[data-m]").forEach((b) => { b.onclick = () => mexer((c) => {
+          const a = c.assinantes[i];
+          const m = Number(b.dataset.m);
+          if (m < 0 && a.etapa === 1) { c.assinantes.forEach((x) => { x.etapa += 1; }); a.etapa = 1; }
+          else a.etapa += m;
+          // Sozinho no último passo e descendo: continua sendo o último.
+          if (a.etapa > ultimo(c) + 1) a.etapa = ultimo(c) + 1;
         }); });
-        tr.querySelector("button[data-x]").onclick = () => mexer((c) => c.assinantes.splice(i, 1));
-        tr.querySelector(".dpa-cfg-papel").onchange = () => mexer(() => {});
-        tr.querySelectorAll(".dpa-cfg-etapa, .dpa-cfg-prazo").forEach((inp) => { inp.onchange = () => mexer(() => {}); });
+        el.querySelector("button[data-x]").onclick = () => mexer((c) => c.assinantes.splice(i, 1));
+        el.querySelector(".dpa-cfg-papel").onchange = () => mexer((c) => {
+          const a = c.assinantes[i];
+          if (NA_GERACAO[a.papel]) { a.prazoDias = PRAZO_TESTEMUNHA; a.nome = ""; a.email = ""; }
+        });
+        el.querySelector(".dpa-cfg-prazo").onchange = () => mexer(() => {});
       });
+      box.querySelectorAll(".dpa-passo-add").forEach((b) => { b.onclick = () => mexer((c) => {
+        const e = Number(b.dataset.add);
+        const doPasso = c.assinantes.filter((a) => a.etapa === e);
+        const test = doPasso.some((a) => NA_GERACAO[a.papel]);
+        const ficha = doPasso.some((a) => DA_FICHA[a.papel]);
+        const papel = test ? "Testemunha" : ficha ? "Anuente" : "Representante da empresa";
+        c.assinantes.push({ papel, etapa: e, prazoDias: test ? PRAZO_TESTEMUNHA : ficha ? 5 : 3, nome: "", email: "" });
+      }); });
       box.querySelectorAll("input, select").forEach((el) => { el.addEventListener("input", () => { this._draft[tipo] = this.lerCfgDaTela(box); }); });
       box.querySelector(".dpa-cfg-add").onclick = () => mexer((c) => {
-        const ult = c.assinantes[c.assinantes.length - 1];
-        c.assinantes.push({ papel: "Testemunha", etapa: ult ? ult.etapa : 1, prazoDias: 3, nome: "", email: "" });
+        c.assinantes.push({ papel: "Testemunha", etapa: ultimo(c) + 1, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" });
       });
+      const det = box.querySelector(".dpa-cfg-mais");
+      det.addEventListener("toggle", () => { this._mais[tipo] = det.open; });
       box.querySelector(".dpa-cfg-salvar").onclick = () => this.salvarCfg(tipo, box);
     },
 
     async salvarCfg(tipo, box) {
       const c = this.lerCfgDaTela(box);
-      c.assinantes = c.assinantes.map((x, k) => [x, k]).sort((x, y) => x[0].etapa - y[0].etapa || x[1] - y[1]).map((x) => x[0]);
+      c.assinantes.forEach((a) => { if (NA_GERACAO[a.papel]) { a.nome = ""; a.email = ""; } });
+      c.assinantes = this.normalizar(c.assinantes);
+      c.prazoDias = Math.max(c.prazoDias, this.prazoMinimo(c.assinantes));
       const msg = box.querySelector(".dpa-cfg-msg");
       const erro = this.validarCfg(c);
       if (erro) { msg.textContent = erro; msg.className = "dpa-cfg-msg is-erro"; return; }
@@ -195,6 +283,63 @@
         v.cfg = antes;
         msg.textContent = "Não foi possível salvar. Tente de novo."; msg.className = "dpa-cfg-msg is-erro";
       }
+    },
+
+    /* Monta a lista de quem assina para o envio real, na ordem do modelo:
+       - papéis da ficha (Cliente, Cônjuge...) vêm de o.ficha[papel] ({ nome, email }; pode ser lista);
+       - testemunhas vêm de o.testemunhas, as escolhidas na geração (dist-testemunha-1/2), na ordem;
+       - os demais (Representante da empresa) usam o nome e o e-mail fixos do modelo.
+       Papel da ficha sem e-mail é pulado (ex.: cliente sem cônjuge). Testemunha faltando é erro. */
+    montarAssinantes(tipo, o) {
+      o = o || {};
+      const c = this.cfg(tipo);
+      const testemunhas = (o.testemunhas || []).filter(Boolean).map((t) => ({ nome: t.nome || t.name || "", email: String(t.email || "").trim().toLowerCase() }));
+      const usadas = {};
+      const lista = [];
+      let k = 0;
+      // o.pessoas (window.legalDocAssinantes): titular, cônjuge, secundários e cônjuges, na ordem do documento.
+      // Entram todos de uma vez no lugar da 1ª linha "da ficha", cada um com a etapa e o prazo da linha do seu papel.
+      const pessoas = Array.isArray(o.pessoas) ? o.pessoas.filter((p) => p && p.nome) : null;
+      let pessoasPostas = false;
+      for (const a of c.assinantes) {
+        if (pessoas && DA_FICHA[a.papel]) {
+          if (pessoasPostas) continue;
+          pessoasPostas = true;
+          pessoas.forEach((p) => {
+            const linha = c.assinantes.find((x) => x.papel === p.papel) || a;
+            lista.push({ papel: p.papel, etapa: Number(linha.etapa) || 1, prazoDias: Number(linha.prazoDias) || 5,
+              nome: p.nome, email: String(p.email || "").trim().toLowerCase(), cpf: p.cpf || "", de: p.de || "" });
+          });
+          continue;
+        }
+        const base = { papel: a.papel, etapa: Number(a.etapa) || 1, prazoDias: Number(a.prazoDias) || (NA_GERACAO[a.papel] ? PRAZO_TESTEMUNHA : 5) };
+        if (NA_GERACAO[a.papel]) {
+          const t = testemunhas[k++];
+          if (!t || !t.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email)) throw new Error("Escolha a " + k + "ª testemunha (com e-mail no cadastro de usuários).");
+          if (usadas[t.email]) throw new Error("As testemunhas não podem ser a mesma pessoa.");
+          usadas[t.email] = 1;
+          lista.push(Object.assign(base, t));
+        } else if (DA_FICHA[a.papel]) {
+          let v = (o.ficha || {})[a.papel];
+          if (a.papel === "Cliente" && !c.assinantes.some((x) => x.papel === "Cônjuge")) v = [].concat(v || [], (o.ficha || {})["Cônjuge"] || []);
+          (Array.isArray(v) ? v : [v]).filter((p) => p && p.email).forEach((p) => lista.push(Object.assign({}, base, { nome: p.nome || p.name || "", email: String(p.email).trim().toLowerCase() })));
+        } else {
+          lista.push(Object.assign(base, { nome: a.nome, email: a.email }));
+        }
+      }
+      return { assinantes: lista, prazoDias: Math.max(c.prazoDias, corridosDeUteis(this.somaUteis(lista))), lembrete: c.lembrete, tagSienge: c.tagSienge };
+    },
+
+    // Testemunhas escolhidas na tela de geração (selects dist-testemunha-1/2), no formato de montarAssinantes.
+    testemunhasDaTela(ids) {
+      const pega = window.getDistratoWitnessBySelect;
+      return (ids || ["dist-testemunha-1", "dist-testemunha-2"]).map((id) => {
+        const el = document.getElementById(id);
+        if (!el || !el.value) return null;
+        const users = typeof window.getDistratoWitnessUsers === "function" ? window.getDistratoWitnessUsers() : [];
+        const u = users.find((x) => String(x.id) === String(el.value)) || (typeof pega === "function" ? pega(id) : null) || {};
+        return { nome: u.name || u.nome || "", email: u.email || "" };
+      });
     },
 
     tipoDoEditor(form) {
@@ -268,7 +413,7 @@
       const email = user.email || "";
       const modelo = this.nomeModelo(tipo);
       const cfg = this.cfg(tipo);
-      const quem = cfg.assinantes.map((a) => `<li><span class="dpa-sim-etapa">${a.etapa}</span> ${esc(a.papel)}${a.prazoDias ? ` <small>· ${a.prazoDias} dia${a.prazoDias > 1 ? "s" : ""}</small>` : ""}</li>`).join("");
+      const quem = cfg.assinantes.map((a) => `<li><span class="dpa-sim-etapa">${a.etapa}</span> ${esc(a.papel)}${a.prazoDias ? ` <small>· ${txtUteis(a.prazoDias)}</small>` : ""}</li>`).join("");
       document.getElementById("dpa-sim")?.remove();
       const box = document.createElement("div");
       box.id = "dpa-sim";

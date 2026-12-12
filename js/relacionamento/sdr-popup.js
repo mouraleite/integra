@@ -16,7 +16,7 @@
     if (!a) return "";
     if (a.nivel === "?") return `<div style="font-size:.74rem;color:#b45309;margin-top:2px">Não deu para conferir o score${a.erro ? " (" + esc(a.erro) + ")" : ""}</div>`;
     const cor = a.nivel === "sim" ? "#15803d" : a.nivel === "cautela" ? "#b45309" : "#475569";
-    return `<div style="font-size:.74rem;margin-top:2px"><span style="background:${cor};color:#fff;border-radius:6px;padding:1px 6px">${esc(a.titulo || "")}</span> <span style="color:#475569">score ${esc(a.score)} · ${esc(a.faixa || "")}</span>${a.nivel === "cautela" && a.motivos.filter((m) => !/^score /.test(m)).length ? ` <span style="color:#b45309">· ${esc(a.motivos.filter((m) => !/^score /.test(m)).join("; "))}</span>` : ""}</div>`;
+    return `<div style="font-size:.74rem;margin-top:2px"><span style="background:${cor};color:#fff;border-radius:6px;padding:1px 6px">${esc(a.titulo || "")}</span> <span style="color:#475569">${a.score == null ? "sem score (sem histórico)" : "score " + esc(a.score) + " · " + esc(a.faixa || "")}</span>${a.nivel === "cautela" && a.motivos.filter((m) => !/^score /.test(m)).length ? ` <span style="color:#b45309">· ${esc(a.motivos.filter((m) => !/^score /.test(m)).join("; "))}</span>` : ""}</div>`;
   };
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
 
@@ -50,14 +50,16 @@
       const deb = ((fin && fin.results) || []).flatMap((x) => x.billsReceivable || []);
       const contratos = SC.contratosDoSienge(deb, rbs);
       const jur = await SC.juridicoDoCliente(id, { contratos });
+      if (SC.carregarIpca) await SC.carregarIpca();
+      if (SC.marcarFinanciamento) await SC.marcarFinanciamento(contratos, id);
       const res = SC.calcular(contratos, null, { juridico: jur.status });
       const naLista = bl.find((x) => String(x.customerId) === String(id)) || null;
-      const ver = SC.vereditoVenda(res, { juridico: jur.status, processosContra: jur.processosContra, blackList: naLista, contratos });
+      const ver = SC.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: naLista, contratos });
       // 11/12/2026: o diagnóstico em PDF usa os contratos, a composição do score e o veredito completo.
       const emissao = {};
       rbs.forEach((rb) => { if (rb && rb.receivableBillId != null) emissao[String(rb.receivableBillId)] = String(rb.issueDate || rb.emissionDate || rb.documentDate || rb.creationDate || "").slice(0, 10); });
-      return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [],
-        score: res.score, faixa: res.faixa, res, contratos, emissao, juridico: jur.status || "", blackList: naLista };
+      return { nivel: ver.nivel, titulo: ver.titulo, texto: ver.texto || "", motivos: ver.motivos || [], bons: ver.bons || [], obs: ver.obs || [], pendencias: ver.pendencias || [], principal: ver.principal || "",
+        score: res.semHistorico ? null : res.score, faixa: res.faixa, res, contratos, emissao, juridico: jur.status || "", blackList: naLista };
     },
     /* 11/12/2026: a oportunidade pode ter guardado outro cadastro do cliente (ex.: cadastro duplicado com o mesmo nome).
        O dono de verdade é o cliente do título quitado no Sienge: a análise usa esse cliente. */
@@ -238,36 +240,48 @@
           <text x="50" y="71" text-anchor="middle" font-size="15" font-weight="800" fill="${cor}">${Math.round(v)}</text></svg>`;
       };
       // Números da compra a partir dos contratos (parcelas pagas: em dia, até 30 dias, mais de 30).
+      const TOL = (window.ScoreCliente && window.ScoreCliente.PESOS && Number(window.ScoreCliente.PESOS.toleranciaDias) >= 0) ? Number(window.ScoreCliente.PESOS.toleranciaDias) : 3;
       const resumo = (a) => {
         const ks = (a.contratos || []).filter((k) => k && k.situacao !== "acessorio");
-        let pagas = 0, emDia = 0, ate30 = 0, mais30 = 0;
-        ks.forEach((k) => (k.parcelas || []).forEach((x) => { pagas++; const d = Number(x.dias) || 0; if (d <= 0) emDia++; else if (d <= 30) ate30++; else mais30++; }));
-        return { ks, pagas, emDia, ate30, mais30, quitados: ks.filter((k) => k.situacao === "quitado").length, aVista: ks.filter((k) => k.aVista).length,
+        // 12/12/2026: em dia com a mesma tolerância de compensação do score; compra à vista fica fora da contagem.
+        let pagas = 0, emDia = 0, ate30 = 0, mais30 = 0, somaDV = 0, somaV = 0;
+        ks.filter((k) => !k.aVista).forEach((k) => (k.parcelas || []).forEach((x) => { pagas++; const d = Number(x.dias) || 0; if (d <= TOL) emDia++; else if (d <= 30) ate30++; else mais30++;
+          // PMP: dias entre o vencimento e o pagamento, ponderado pelo valor (antecipadas contam negativo).
+          if (!x.naQuitacao) { const v = Number(x.valor) || 1; somaDV += d * v; somaV += v; } }));
+        const pmp = somaV ? Math.round(somaDV / somaV) : null;
+        return { ks, pagas, emDia, ate30, mais30, pmp, quitados: ks.filter((k) => k.situacao === "quitado").length, aVista: ks.filter((k) => k.aVista).length,
           distratos: ks.filter((k) => k.situacao === "distratado").length, atrasoHoje: ks.filter((k) => k.situacao === "inadimplente").length };
       };
       // "Por que": frases curtas, com ícone, montadas dos números e do veredito.
+      // 12/12/2026: ⚠️ só nos itens que puxaram o selo (motivos do veredito); o resto que não muda o selo fica com ℹ️.
       const porque = (c) => {
         const a = c.a, r = resumo(a), L = [];
-        const ok = (t) => L.push(["✅", t]), at = (t) => L.push(["⚠️", t]), no = (t) => L.push(["❌", t]);
+        const ok = (t) => L.push(["✅", t]), at = (t) => L.push(["⚠️", t]), no = (t) => L.push(["❌", t]), inf = (t) => L.push(["ℹ️", t]);
         if (a.nivel === "?") { at("Não deu para ler os contratos no Sienge" + (a.erro ? " (" + a.erro + ")" : "")); return L; }
+        const n = (a.res && a.res.contagem) || {};
         (a.nivel === "nao" ? a.motivos || [] : []).slice(0, 3).forEach(no);
+        (a.nivel === "cautela" ? a.motivos || [] : []).slice(0, 3).forEach(at);
         if (r.quitados) ok(`Quitou ${r.quitados} lote${r.quitados > 1 ? "s" : ""}${r.aVista ? `, ${r.aVista} à vista` : ""}`);
-        if (r.pagas) { const pct = Math.round(r.emDia / r.pagas * 100); (pct >= 90 ? ok : at)(`${r.emDia} de ${r.pagas} parcelas pagas em dia (${pct}%)`); }
-        if (r.mais30) at(`${r.mais30} parcela${r.mais30 > 1 ? "s" : ""} paga${r.mais30 > 1 ? "s" : ""} com mais de 30 dias de atraso`);
-        if (a.nivel !== "nao") {
-          if (!a.juridico) ok("Nunca passou pelo jurídico"); else at(a.juridico === "sub_judice" ? "Está no jurídico hoje" : "Já passou pelo jurídico");
-          if (r.distratos) at(`${r.distratos} distrato${r.distratos > 1 ? "s" : ""} no histórico`);
-          if (!r.atrasoHoje) ok("Nenhuma parcela em atraso hoje");
-          (a.nivel === "cautela" ? a.motivos || [] : []).slice(0, 2).forEach((m) => { if (!L.some((x) => x[1] === m)) at(m); });
+        if (r.pagas && n.pagas) {
+          const pct = Math.round((n.pctEmDia || 0) * 100);
+          (pct >= 90 ? ok : inf)(`${r.emDia} de ${r.pagas} parcelas pagas em dia (${pct}% do valor)`);
+          // 12/12/2026: prazo médio de pagamento (PMP) no lugar dos avisos de atraso isolado.
+          if (r.pmp != null) (r.pmp <= 5 ? ok : r.pmp <= 15 ? inf : at)(`Prazo médio de pagamento: ${r.pmp > 0 ? r.pmp + " dia" + (r.pmp > 1 ? "s" : "") + " após o vencimento" : r.pmp < 0 ? Math.abs(r.pmp) + " dia" + (r.pmp < -1 ? "s" : "") + " antes do vencimento" : "no dia do vencimento"}`);
         }
-        return L.slice(0, 5);
+        if (a.nivel !== "nao") {
+          if (!a.juridico) ok("Nunca passou pelo jurídico");
+          if (!r.atrasoHoje) ok("Nenhuma parcela em atraso hoje");
+        }
+        (a.pendencias || []).forEach((t) => L.push(["📌", "Pendência: " + t]));
+        (a.obs || []).slice(0, 2).forEach(inf);
+        return L.slice(0, 6);
       };
       const tituloPorque = { sim: "Por que vender de novo", cautela: "Pode vender, mas atenção", novo: "Sem histórico de pagamento", nao: "Por que não vender agora", "?": "O que aconteceu" };
       const barra = (k) => {
         const ps = k.parcelas || [];
-        if (k.aVista && ps.length <= 1) return `<div class="bar"><i style="width:100%;background:#15803d"></i></div><small class="bar-leg">pago à vista</small>`;
+        if (k.aVista && ps.length <= 1) return `<div class="bar"><i style="width:100%;background:#15803d"></i></div><small class="bar-leg">pago à vista${k.quitadoEm ? " · quitado em " + esc(dataBr(k.quitadoEm)) : ""}</small>`;
         if (!ps.length) return `<div class="bar vazia"></div><small class="bar-leg">sem parcelas pagas</small>`;
-        const n = ps.length, e = ps.filter((x) => (Number(x.dias) || 0) <= 0).length, m = ps.filter((x) => (Number(x.dias) || 0) > 30).length, t = n - e - m;
+        const n = ps.length, e = ps.filter((x) => (Number(x.dias) || 0) <= TOL).length, m = ps.filter((x) => (Number(x.dias) || 0) > 30).length, t = n - e - m;
         const seg = (q, cor) => q ? `<i style="width:${(q / n * 100).toFixed(1)}%;background:${cor}"></i>` : "";
         return `<div class="bar">${seg(e, "#22c55e")}${seg(t, "#fbbf24")}${seg(m, "#ef4444")}</div><small class="bar-leg">${n} pagas · <b style="color:#15803d">${e} em dia</b>${t ? ` · <b style="color:#b45309">${t} até 30 d</b>` : ""}${m ? ` · <b style="color:#b91c1c">${m} +30 d</b>` : ""}</small>`;
       };
@@ -276,16 +290,25 @@
         const a = c.a, r = resumo(a);
         // Data real da quitação (Sienge), não a data em que entrou na lista de oportunidades.
         const quitou = ((c.a && c.a.contratos) || []).map((k) => k && k.quitadoEm).filter(Boolean).sort().pop() || "";
+        // 12/12/2026: a unidade e o título já estão no cabeçalho; aqui só o que é da compra.
+        const noTopo = lotesDe(c);
         const compras = r.ks.map((k) => {
           const st = SIT[k.situacao] || [k.situacao || "", "#64748b"];
-          return `<div class="compra"><div class="cp-tx"><b>${esc(k.unidade || "Título " + k.titulo)}</b><small>${k.unidade ? "Título " + esc(k.titulo) + " · " : ""}${(k.emissao || (a.emissao || {})[k.titulo]) ? "comprou em " + esc(dataBr(k.emissao || a.emissao[k.titulo])) + " · " : ""}${k.aVista ? "à vista" : k.nParcelas > 1 ? "em " + k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : ""}${k.valorContrato ? " · " + brl(k.valorContrato) : ""}</small></div>
-            <div class="cp-bar">${barra(k)}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
+          const jaNoTopo = (k.unidade && noTopo.indexOf(k.unidade) >= 0) || (k.titulo && noTopo.indexOf("título " + k.titulo) >= 0);
+          // 12/12/2026: sem repetir. À esquerda só data e valor da compra (e o plano, quando parcelado);
+          // "à vista" e a data da quitação ficam na legenda da barra; o "como terminou" só quando diz algo novo.
+          const em = k.emissao || (a.emissao || {})[k.titulo];
+          const plano = k.aVista ? "" : k.nParcelas > 1 ? k.nParcelas + "x" : (k.parcelas || []).length ? "parcelado" : "";
+          const nome = jaNoTopo ? "" : `<b>${esc(k.unidade || "Título " + k.titulo)}</b>`;
+          const fimT = k.situacao === "quitado" && !k.aVista && k.fim && k.fim.modo !== "avista" && window.ScoreCliente && ScoreCliente.fimTexto ? ScoreCliente.fimTexto(k) : "";
+          return `<div class="compra"><div class="cp-tx">${nome}${em ? `<span class="cp-dt">${esc(dataBr(em))}</span>` : ""}<small>${[k.valorContrato ? brl(k.valorContrato) : "", plano].filter(Boolean).join(" · ")}</small></div>
+            <div class="cp-bar">${barra(k)}${fimT ? `<small class="cp-fim">${esc(fimT)}</small>` : ""}</div><span class="sit" style="color:${st[1]};border-color:${st[1]}">${esc(st[0])}</span></div>`;
         }).join("");
         return `<article class="cli" style="border-color:${COR[a.nivel]}">
           <header style="background:${FUNDO[a.nivel]}">
             <div class="cli-id"><h3>${esc(c.x.cliente_nome || "Cliente")}</h3><p>${esc(c.x.empreendimento || "")}${lotesDe(c) ? " · " + esc(lotesDe(c)) : ""}${quitou ? " · quitou em " + esc(dataBr(quitou)) : ""}</p></div>
             <div class="cli-score">${gauge(a.score, 92)}<small>score</small></div>
-            <div class="selo" style="background:${COR[a.nivel]}">${SELO[a.nivel]}</div>
+            <div class="selo-box"><div class="selo" style="background:${COR[a.nivel]}">${SELO[a.nivel]}</div>${a.principal ? `<small class="selo-mot">${esc(a.principal)}</small>` : ""}</div>
           </header>
           <div class="cli-corpo">
             <div class="pq"><h4>${tituloPorque[a.nivel] || ""}</h4><ul>${porque(c).map(([i, t]) => `<li><span>${i}</span>${esc(t)}</li>`).join("")}</ul></div>
@@ -304,13 +327,18 @@
       const capa = `<section class="capa">
         <div class="hd"><div><h1>Clientes para vender de novo</h1><p>Quem quitou o lote · diagnóstico para o SDR</p></div><div class="dt">${hoje}</div></div>
         <div class="ks">${kpi("sim", "Pode vender")}${kpi("cautela", "Com cautela")}${kpi("nao", "Não vender")}${cont["?"] ? kpi("?", "Não conferido") : ""}</div>
-        <div class="vai"><b>${vaiSdr}</b> de ${clientes.length} cliente${clientes.length === 1 ? "" : "s"} vão para o SDR</div>
+        <div class="vai"><div class="vai-t"><span><b>${vaiSdr}</b> de ${clientes.length} cliente${clientes.length === 1 ? "" : "s"} vão para o SDR</span><em>${clientes.length ? Math.round(vaiSdr / clientes.length * 100) : 0}%</em></div>
+          <div class="vai-b"><i style="width:${clientes.length ? (cont.sim || 0) / clientes.length * 100 : 0}%;background:${COR.sim}"></i><i style="width:${clientes.length ? ((cont.cautela || 0) + (cont.novo || 0)) / clientes.length * 100 : 0}%;background:${COR.cautela}"></i><i style="width:${clientes.length ? (cont.nao || 0) / clientes.length * 100 : 0}%;background:${COR.nao}"></i></div></div>
+        <div class="regra-t">Como cada cliente é classificado</div>
         <div class="regra">
-          <div><span>🟢</span><b>Pode vender</b><small>pagou em dia e não tem pendência</small></div>
-          <div><span>🟡</span><b>Com cautela</b><small>já foi ao jurídico, teve distrato, atrasos acima de 30 dias ou score 450–649</small></div>
-          <div><span>🔴</span><b>Não vender</b><small>atraso hoje, jurídico ativo, black list ou score abaixo de 450</small></div>
+          <div style="border-top-color:${COR.sim}"><b style="color:${COR.sim}">🟢 Pode vender</b><ul><li>Score 650 ou mais</li><li>Nenhuma parcela em atraso hoje</li><li>Sem pendência no jurídico</li></ul></div>
+          <div style="border-top-color:${COR.cautela}"><b style="color:${COR.cautela}">🟡 Com cautela</b><ul><li>Score de 450 a 649</li><li>Jurídico nos últimos 3 anos</li><li>Atrasos de +30 dias frequentes</li><li>Devolveu lotes (distrato)</li></ul></div>
+          <div style="border-top-color:${COR.nao}"><b style="color:${COR.nao}">🔴 Não vender</b><ul><li>Score abaixo de 450</li><li>Parcela em atraso hoje</li><li>Jurídico ativo (sub judice)</li><li>Black list</li></ul></div>
         </div>
-        <table class="lista">${clientes.map((c) => `<tr><td><span class="pt" style="background:${COR[c.a.nivel]}"></span>${esc(c.x.cliente_nome || "Cliente")}</td><td>${esc(lotesDe(c))}</td><td class="sc"><div class="scb"><i style="width:${Math.min(100, (Number(c.a.score) || 0) / 10)}%;background:${COR[c.a.nivel]}"></i></div><b>${c.a.score != null ? esc(c.a.score) : "—"}</b></td><td><span class="sl" style="background:${COR[c.a.nivel]}">${SELO[c.a.nivel]}</span></td></tr>`).join("")}</table>
+        <table class="lista"><thead><tr><th class="n">#</th><th>Cliente</th><th>Títulos</th><th class="sc">Score</th><th class="cl">Classificação</th></tr></thead><tbody>${clientes.map((c, i) => {
+          const tits = [...new Set(c.xs.map((y) => y.detalhe && y.detalhe.titulo).filter(Boolean).map(String))];
+          return `<tr><td class="n">${i + 1}</td><td><span class="pt" style="background:${COR[c.a.nivel]}"></span>${esc(c.x.cliente_nome || "Cliente")}</td><td class="tt">${tits.length ? tits.map(esc).join("<br>") : "—"}</td><td class="sc"><b>${c.a.score != null ? esc(c.a.score) : "—"}</b><div class="scb"><i style="width:${Math.min(100, (Number(c.a.score) || 0) / 10)}%;background:${COR[c.a.nivel]}"></i></div></td><td class="cl"><span class="sl" style="background:${COR[c.a.nivel]}">${SELO[c.a.nivel]}</span></td></tr>`;
+        }).join("")}</tbody></table>
       </section>`;
       const css = `*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;color:#0f172a;background:#e2e8f0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
         .folha{width:210mm;margin:12px auto;background:#fff;padding:12mm}
@@ -319,23 +347,31 @@
         .hd h1{margin:0;font-size:22px}.hd p{margin:3px 0 0;font-size:12px;opacity:.85}.dt{font-size:14px;font-weight:700}
         .ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:10px;margin-bottom:10px}
         .k{border:2px solid;border-radius:14px;padding:12px;text-align:center}.k b{display:block;font-size:38px;line-height:1}.k span{font-size:13px;font-weight:700;color:#334155}
-        .vai{text-align:center;font-size:15px;margin:6px 0 14px;color:#334155}.vai b{font-size:20px;color:#105436}
-        .regra{display:grid;gap:6px;margin-bottom:14px}.regra div{display:grid;grid-template-columns:26px 120px 1fr;align-items:center;background:#f8fafc;border-radius:10px;padding:8px 12px;font-size:12.5px}
-        .regra span{font-size:16px}.regra small{color:#475569;font-size:12px}
-        .lista{width:100%;border-collapse:collapse;font-size:12px}.lista td{padding:6px 6px;border-bottom:1px solid #eef2f7;vertical-align:middle}
+        .vai{font-size:15px;margin:6px 0 14px;color:#334155}.vai b{font-size:20px;color:#105436}
+        .regra-t{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin:0 0 6px}
+        .regra{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}.regra>div{background:#f8fafc;border:1px solid #e2e8f0;border-top:4px solid;border-radius:10px;padding:9px 12px}
+        .regra b{display:block;font-size:13px;margin-bottom:4px}.regra ul{margin:0;padding-left:16px}.regra li{font-size:11.5px;color:#475569;line-height:1.45}
+        .vai-t{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:#334155}.vai-t em{font-style:normal;font-weight:800;color:#105436}
+        .vai-b{display:flex;height:10px;border-radius:9px;overflow:hidden;background:#e2e8f0;margin-top:5px}.vai-b i{display:block;height:100%}
+        .lista{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}.lista td{padding:7px 8px;border-bottom:1px solid #eef2f7;vertical-align:middle}
+        .lista th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;background:#f1f5f9;padding:7px 8px;border-bottom:1px solid #e2e8f0}
+        .lista tbody tr:nth-child(even) td{background:#fafbfc}.lista .n{width:28px;color:#94a3b8;text-align:right}
+        .lista .tt{width:90px;font-variant-numeric:tabular-nums;color:#334155}.lista .cl{width:150px;text-align:center}
+        .lista td.sc b{display:inline-block;width:34px;text-align:right;margin-right:8px;font-variant-numeric:tabular-nums}
         .pt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
-        .sc{width:150px}.scb{display:inline-block;width:90px;height:7px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle;margin-right:6px}.scb i{display:block;height:100%}
+        .sc{width:160px}.scb{display:inline-block;width:90px;height:7px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle;margin-right:6px}.scb i{display:block;height:100%}
         .sl{color:#fff;border-radius:999px;padding:2px 9px;font-size:9.5px;font-weight:800;white-space:nowrap}
         .cli{border:2px solid;border-radius:14px;overflow:hidden;margin:0 0 12px;page-break-inside:avoid;break-inside:avoid}
         .cli header{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:10px 14px}
         .cli h3{margin:0;font-size:16px}.cli header p{margin:2px 0 0;font-size:11.5px;color:#475569}
         .cli-score{text-align:center}.cli-score small{display:block;font-size:9.5px;color:#64748b;margin-top:-2px}
+        .selo-box{max-width:170px;text-align:center}.selo-mot{display:block;font-size:10.5px;color:#475569;margin-top:5px;line-height:1.3}
         .selo{color:#fff;font-weight:900;font-size:13px;letter-spacing:.03em;border-radius:10px;padding:10px 14px;text-align:center;max-width:150px}
         .cli-corpo{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;padding:10px 14px}
         h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569}
         .pq ul{list-style:none;margin:0;padding:0}.pq li{display:flex;gap:7px;font-size:13px;padding:3px 0;line-height:1.3}.pq li span{flex:none}
-        .compra{display:grid;grid-template-columns:110px 1fr auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}.compra:last-child{border-bottom:0}
-        .cp-tx b{display:block;font-size:12.5px}.cp-tx small{font-size:10.5px;color:#64748b}
+        .compra{display:grid;grid-template-columns:118px 1fr auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed #e2e8f0}.compra:last-child{border-bottom:0}
+        .cp-tx b{display:block;font-size:12.5px}.cp-tx small{font-size:10.5px;color:#64748b}.cp-tx small{display:block;white-space:nowrap}.cp-dt{display:block;font-size:12px;font-weight:700;color:#334155;white-space:nowrap}.cp-bar small.cp-fim{display:block;margin-top:1px;font-size:10px;color:#105436;font-weight:600}
         .bar{display:flex;height:11px;border-radius:9px;overflow:hidden;background:#e2e8f0}.bar i{display:block;height:100%}.bar.vazia{opacity:.5}
         .bar-leg{display:block;font-size:10px;color:#64748b;margin-top:2px}
         .sit{font-size:10px;font-weight:800;border:1.5px solid;border-radius:999px;padding:1px 8px;white-space:nowrap}
