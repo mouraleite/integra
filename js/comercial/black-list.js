@@ -37,7 +37,12 @@
   const lerScores = () => { try { const o = JSON.parse(localStorage.getItem(SC_KEY) || "{}"); const lim = Date.now() - 864e5; Object.keys(o).forEach((k) => { if (!o[k] || o[k].t < lim) delete o[k]; }); return o; } catch (e) { return {}; } };
   const guardarScore = (id, name, score, nivel) => { try { const o = lerScores(); o[String(id)] = { s: score, n: nivel, nm: name || "", t: Date.now() }; localStorage.setItem(SC_KEY, JSON.stringify(o)); } catch (e) {} };
 
+  const CH_EST = "integra-black-list-estado-v1";
   const CSS = `
+  #bl-root .bl-hist { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: .78rem; color: #64748b; }
+  #bl-root .bl-hist button { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #bl-root .bl-hist button:hover { border-color: #1b8253; color: #1b8253; }
+  #bl-root .bl-hist button.on { background: #e8f5ee; border-color: #1b8253; color: #105436; }
   #bl-root { max-width: none; width: 100%; }
   #bl-root .bl-topo { display: grid; grid-template-columns: 1fr; gap: 0 12px; }
   @media (min-width: 1300px) { #bl-root .bl-topo { grid-template-columns: 1fr 1fr; } }
@@ -236,7 +241,31 @@
       return L.map((c) => ({ id: String(c.id), name: c.name, cpf: c.cpf || (so(c.cpfCnpj).length === 11 ? c.cpfCnpj : ""), cnpj: c.cnpj || (so(c.cpfCnpj).length === 14 ? c.cpfCnpj : "") }));
     },
 
+    // 12/12/2026: o que foi consultado fica guardado neste navegador por 12 h (aba, último cliente, últimos
+    // consultados e o relatório por cidade), para não sumir quando a página recarrega.
+    hist: [],
+    salvarEstado() {
+      clearTimeout(this._tSalvar);
+      this._tSalvar = setTimeout(() => {
+        const mini = (c) => c && { id: String(c.id), name: c.name || "", cpf: c.cpf || "", cnpj: c.cnpj || "" };
+        const C = this.cid;
+        const est = { em: Date.now(), aba: this.aba, cli: this.atual && this.atual.cli ? mini(this.atual.cli) : null, hist: this.hist.slice(0, 8),
+          cid: C.cidade && Array.isArray(C.rel) && !C.rodando ? { cidade: C.cidade, rel: C.rel, filtro: C.filtro || "" } : null };
+        try { localStorage.setItem(CH_EST, JSON.stringify(est)); }
+        catch (e) { try { est.cid = null; localStorage.setItem(CH_EST, JSON.stringify(est)); } catch (e2) {} }
+      }, 400);
+    },
+    restaurarEstado() {
+      if (this._restaurado) return null; this._restaurado = true;
+      let e = null; try { e = JSON.parse(localStorage.getItem(CH_EST) || "null"); } catch (x) {}
+      if (!e || !(Date.now() - e.em < 12 * 3600 * 1000)) return null;
+      if (Array.isArray(e.hist)) this.hist = e.hist;
+      if (e.aba) this.aba = e.aba;
+      if (e.cid && e.cid.cidade && Array.isArray(e.cid.rel) && !this.cid.rel) { Object.assign(this.cid, { cidade: e.cid.cidade, rel: e.cid.rel, filtro: e.cid.filtro || "" }); this.cid.cache[e.cid.cidade] = e.cid.rel; }
+      return e.cli && e.cli.id && !this.atual ? e.cli : null;
+    },
     async abrir(cli) {
+      { const m = { id: String(cli.id), name: cli.name || "", cpf: cli.cpf || "", cnpj: cli.cnpj || "" }; this.hist = [m].concat(this.hist.filter((x) => x.id !== m.id)).slice(0, 8); }
       this.aba = "cliente"; this.busca = cli.name || this.busca; this.resultados = null;
       this.atual = { cli, carregando: true };
       this.render();
@@ -504,15 +533,50 @@
       C.rodando = false;
       this.render();
     },
-    // 12/12/2026: exportação para análise: planilha com filtro automático, cabeçalho fixo e colunas ajustadas.
-    planilha(linhas, aba, arquivo) {
+    // 12/12/2026: exportação para análise, com cara de relatório (xlsx-js-style): faixa de título, resumo, cabeçalho
+    // verde fixo com filtro, linhas zebradas, valores em R$, motivos coloridos e linha de total.
+    planilha(linhas, aba, arquivo, titulo) {
       if (!linhas.length) return toast("Nada para exportar.", "warning");
       if (typeof XLSX === "undefined") return toast("Planilha indisponível nesta tela.", "error");
-      const ws = XLSX.utils.json_to_sheet(linhas);
-      const cab = Object.keys(linhas[0]);
-      ws["!cols"] = cab.map((k) => ({ wch: Math.min(60, Math.max(k.length + 2, ...linhas.slice(0, 300).map((l) => String(l[k] == null ? "" : l[k]).length + 1))) }));
-      ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: linhas.length, c: cab.length - 1 } }) };
-      ws["!freeze"] = { xSplit: 0, ySplit: 1 }; ws["!views"] = [{ state: "frozen", ySplit: 1 }];
+      const cab = Object.keys(linhas[0]), n = linhas.length, nc = cab.length;
+      const ehMoeda = (k) => /^valor/i.test(k);
+      const ehNum = (k) => linhas.some((l) => typeof l[k] === "number");
+      const total = (k) => linhas.reduce((t, l) => t + (Number(l[k]) || 0), 0);
+      const brl = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      const agora = new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      const moedas = cab.filter(ehMoeda);
+      const resumo = [n + (n === 1 ? " cliente" : " clientes")].concat(moedas.map((k) => k.toLowerCase() + " " + brl(total(k)))).join(" · ") + " · gerado em " + agora;
+      const aoa = [[titulo || aba], [resumo], []].concat([cab], linhas.map((l) => cab.map((k) => (l[k] == null ? "" : l[k]))));
+      const somaCols = cab.filter((k) => ehNum(k) && k !== "Código" && k !== "Score");
+      aoa.push(cab.map((k, c) => (c === 0 ? "Total" : somaCols.includes(k) ? Math.round(total(k) * 100) / 100 : "")));
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      const H = 3, VERDE = "1B8253", ESC = "105436";
+      const borda = { top: { style: "thin", color: { rgb: "E2E8F0" } }, bottom: { style: "thin", color: { rgb: "E2E8F0" } }, left: { style: "thin", color: { rgb: "E2E8F0" } }, right: { style: "thin", color: { rgb: "E2E8F0" } } };
+      const COR_MOT = { "sub judice": ["FEF3C7", "92400E"], "atraso": ["FEE2E2", "991B1B"], "black list": ["1F2937", "FFFFFF"], "score": ["EDE9FE", "5B21B6"], "não vender": ["FEE2E2", "991B1B"], "cautela": ["FEF3C7", "92400E"], "pode vender": ["DCFCE7", "166534"] };
+      const corDe = (v) => { const t = String(v || "").toLowerCase(); const k = Object.keys(COR_MOT).find((x) => t.indexOf(x) === 0) || Object.keys(COR_MOT).find((x) => t.indexOf(x) >= 0); return k ? COR_MOT[k] : null; };
+      const set = (r, c, st) => { const a = XLSX.utils.encode_cell({ r, c }); if (!ws[a]) ws[a] = { t: "s", v: "" }; ws[a].s = st; return ws[a]; };
+      for (let c = 0; c < nc; c++) {
+        set(0, c, { fill: { fgColor: { rgb: ESC } }, font: { bold: true, sz: 15, color: { rgb: "FFFFFF" } }, alignment: { vertical: "center" } });
+        set(1, c, { fill: { fgColor: { rgb: "E8F5EE" } }, font: { italic: true, sz: 10, color: { rgb: "334155" } }, alignment: { vertical: "center" } });
+        set(H, c, { fill: { fgColor: { rgb: VERDE } }, font: { bold: true, color: { rgb: "FFFFFF" } }, alignment: { vertical: "center", horizontal: ehNum(cab[c]) ? "center" : "left", wrapText: true }, border: borda });
+      }
+      for (let r = 0; r < n; r++) {
+        const zebra = r % 2 ? "F7FAF8" : "FFFFFF";
+        cab.forEach((k, c) => {
+          const cel = set(H + 1 + r, c, { fill: { fgColor: { rgb: zebra } }, border: borda, alignment: { vertical: "center", horizontal: ehNum(k) && !ehMoeda(k) ? "center" : undefined }, font: { sz: 10, color: { rgb: "1C2E24" }, bold: c === 0 } });
+          if (ehMoeda(k) && typeof cel.v === "number") { cel.z = '"R$" #,##0.00'; cel.s.font = { sz: 10, bold: true, color: { rgb: cel.v > 0 ? "B91C1C" : "1C2E24" } }; }
+          if (/^(motivos|veredito|motivo principal)$/i.test(k)) { const cor = corDe(cel.v); if (cor) { cel.s.fill = { fgColor: { rgb: cor[0] } }; cel.s.font = { sz: 10, bold: true, color: { rgb: cor[1] } }; } }
+        });
+      }
+      cab.forEach((k, c) => {
+        const cel = set(H + 1 + n, c, { fill: { fgColor: { rgb: "D1FAE5" } }, font: { bold: true, color: { rgb: ESC } }, border: { top: { style: "medium", color: { rgb: VERDE } } }, alignment: { horizontal: ehNum(k) && !ehMoeda(k) ? "center" : undefined } });
+        if (ehMoeda(k) && typeof cel.v === "number") cel.z = '"R$" #,##0.00';
+      });
+      ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: nc - 1 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: nc - 1 } }];
+      ws["!rows"] = [{ hpt: 30 }, { hpt: 20 }, { hpt: 6 }, { hpt: 30 }];
+      ws["!cols"] = cab.map((k) => ({ wch: Math.min(55, Math.max(k.length + 4, ...linhas.slice(0, 300).map((l) => String(l[k] == null ? "" : l[k]).length + 2), ehMoeda(k) ? 16 : 0)) }));
+      ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: H, c: 0 }, e: { r: H + n, c: nc - 1 } }) };
+      ws["!freeze"] = { xSplit: 1, ySplit: H + 1 }; ws["!views"] = [{ state: "frozen", xSplit: 1, ySplit: H + 1 }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, aba);
       XLSX.writeFile(wb, arquivo + "-" + new Date().toISOString().slice(0, 10) + ".xlsx");
@@ -528,7 +592,7 @@
       this.planilha(this.ordenar(this.visCidade()).map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), "Código": Number(x.id) || x.id, Bairro: x.bairro || "", Score: x.score ?? "", Faixa: x.faixa || "", Veredito: x.veredito || "",
         "Motivo principal": (x.principais || [])[0] || "", "Todos os motivos": (x.principais || []).join("; "), "Observações": (x.obs || []).join("; "), "Pendências": (x.pendencias || []).join("; "),
         "Lotes quitados": x.quitados || 0, "Lotes em dia": x.emDia || 0, "Lotes em atraso": x.atraso || 0, Distratos: x.distratos || 0, "Parcelas vencidas hoje": x.vencidas || 0,
-        "Jurídico": JZ[x.juridico] || "", "Black list": x.blackList ? "Sim" : "" })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"));
+        "Jurídico": JZ[x.juridico] || "", "Black list": x.blackList ? "Sim" : "" })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"), "Black list · relatório de " + this.nomeCidade(C.cidade) + " · Moura Leite");
     },
     ordenar(L) { const o = { nao: 0, cautela: 1, novo: 2, sim: 3 }; return L.slice().sort((a, b) => (o[a.nivel] ?? 4) - (o[b.nivel] ?? 4) || (a.score ?? 9999) - (b.score ?? 9999)); },
     htmlCidade() {
@@ -653,7 +717,7 @@
     baixarNR() {
       this.planilha(this.visNR().map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), "Código": Number(x.id) || x.id, Motivos: x.mot.map((k) => MOT[k][0]).join(", "),
         "Lotes e títulos": (x.tit || []).map((k) => (k.u || "lote ?") + " · título " + k.t + (k.s === "distratado" ? " (distrato)" : k.s === "quitado" ? " (quitado)" : "")).join("; "),
-        "Lotes em atraso": x.lotes, "Valor vencido": Math.round(x.vencido * 100) / 100, Empreendimentos: x.emps.join(", "), Score: x.score ?? "", "Motivo da black list": x.blMotivo || "" })), "Não recomendada", "Venda-nao-recomendada");
+        "Lotes em atraso": x.lotes, "Valor vencido": Math.round(x.vencido * 100) / 100, Empreendimentos: x.emps.join(", "), Score: x.score ?? "", "Motivo da black list": x.blMotivo || "" })), "Não recomendada", "Venda-nao-recomendada", "Venda não recomendada · Moura Leite" + (this.nr.filtro ? " · só " + MOT[this.nr.filtro][0] : ""));
     },
     htmlNR() {
       const N = this.nr, L = N.itens || [];
@@ -790,12 +854,14 @@
 
     render() {
       const raiz = this.raiz(); if (!raiz) return;
+      this.salvarEstado();
       if (!document.getElementById("bl-css")) { const st = document.createElement("style"); st.id = "bl-css"; st.textContent = CSS; document.head.appendChild(st); }
       const R = this.resultados;
       const L = this.lista.itens || [];
       const aba = this.aba || "nr";
       const cli = `<div class="bl-card">
           <form class="bl-busca" id="bl-form"><div class="bl-swrap"><input id="bl-txt" placeholder="Digite o nome, CPF/CNPJ, código, telefone ou e-mail do cliente e tecle Enter" value="${esc(this.busca)}" autocomplete="off" style="flex:1"><div class="bl-clista" id="bl-slista" hidden></div></div>${this.atual || this.busca || R ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
+          ${this.hist.length ? `<div class="bl-hist"><span>Consultados antes:</span>${this.hist.map((h) => `<button type="button" data-blhist="${esc(h.id)}"${this.atual && this.atual.cli && String(this.atual.cli.id) === h.id ? ' class="on"' : ""}>${esc(h.name || "Cliente " + h.id)}</button>`).join("")}</div>` : ""}
           ${R === "carregando" ? `<div class="bl-vazio" style="margin-top:10px">Buscando…</div>` : Array.isArray(R) ? (R.length ? `<div class="bl-res">${R.map((c) => `<button type="button" class="bl-item" data-blabrir="${esc(c.id)}"><span><b>${esc(c.name)}</b><br><span class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</span></span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : c.is_subjudice ? `<span class="bl-tag" style="background:#b91c1c">Sub judice</span>` : ""}</button>`).join("")}</div>` : `<div class="bl-vazio" style="margin-top:10px">Nenhum cliente encontrado.</div>`) : ""}
         </div>
         ${this.htmlDiagnostico()}
@@ -844,7 +910,8 @@
       this.ligarBusca(r);
       on("[data-blsair]", () => this.retirar());
       on("[data-bllimpar]", () => this.limpar());
-      on("[data-blaba]", (b) => { this.aba = b.getAttribute("data-blaba"); if (this.aba === "cidade" && !this.cid.cidades) this.carregarCidades(); else if (this.aba === "nr" && (!this.nr.itens || Date.now() - this.nr.em > 6e5)) this.carregarNR(); else this.render(); if (this.aba === "nr") return; const vazio = this.aba === "cidade" ? !Array.isArray(this.cid.rel) : !this.atual; const t = this.raiz().querySelector(this.aba === "cidade" ? "#bl-cidade" : "#bl-txt"); if (t && vazio) t.focus(); });
+      on("[data-blhist]", (b) => { const h = this.hist.find((x) => x.id === b.getAttribute("data-blhist")); if (h) this.abrir(h); });
+      on("[data-blaba]", (b) => { this.aba = b.getAttribute("data-blaba"); if (this.aba === "cliente" && !this.atual && this._voltar) { const v = this._voltar; this._voltar = null; return this.abrir(v); } if (this.aba === "cidade" && !this.cid.cidades) this.carregarCidades(); else if (this.aba === "nr" && (!this.nr.itens || Date.now() - this.nr.em > 6e5)) this.carregarNR(); else this.render(); if (this.aba === "nr") return; const vazio = this.aba === "cidade" ? !Array.isArray(this.cid.rel) : !this.atual; const t = this.raiz().querySelector(this.aba === "cidade" ? "#bl-cidade" : "#bl-txt"); if (t && vazio) t.focus(); });
     },
 
     // Marcar não repinta a tabela (mantém a rolagem): só o contador do botão e o "marcar todos".
@@ -889,8 +956,10 @@
 
     async init() {
       const r = this.raiz(); if (!r) return;
+      const voltar = this.restaurarEstado();
       if (!this.lista.em) await this.carregarLista();
       if (!this.aba) this.aba = "nr";
+      if (voltar) { this.busca = voltar.name; if (this.aba === "cliente") { this.abrir(voltar); return; } this.atual = null; this._voltar = voltar; }
       if (this.aba === "nr") this.carregarNR(); else this.render();
       const t = r.querySelector("#bl-txt"); if (t && !this.atual) t.focus();
     }
