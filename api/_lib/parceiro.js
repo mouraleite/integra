@@ -145,7 +145,9 @@ async function lerVendasDistratos(emps, hoje) {
   const vendas = [], distratos = [];
   const doEmp = (c) => set.has(empDoContrato(c));
   const marca = (c) => Object.assign({}, c, { enterpriseId: empDoContrato(c) });
-  const r = await supabaseAdmin().from("comercial_batimento").select("id, vendas, distratos").or(`ano.eq.${ano},id.eq.${ano - 1}-12`);
+  // 13/12/2026: últimos 12 meses (o gráfico do app mostra sempre 12 meses, inclusive do ano anterior).
+  const ini12 = (() => { const d = new Date(hoje.slice(0, 7) + "-15T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 12); return d.toISOString().slice(0, 7); })();
+  const r = await supabaseAdmin().from("comercial_batimento").select("id, vendas, distratos").like("id", "____-__").gte("id", ini12);
   const linhas = (r && !r.error && r.data) || [];
   const meses = new Set(linhas.map((l) => l.id));
   const mesHoje = hoje.slice(0, 7);
@@ -302,6 +304,40 @@ module.exports = async function handler(req, res) {
         email: login.email, tipo: pode.tipo, admin: pode.admin,
         parcerias: lista.map((p) => ({ id: p.id, nome: core.nomeParceria(p), empresa: p.company_name || "", tipo: p.kind || "" }))
       });
+    }
+    // 13/12/2026: nota (anexo do título no Sienge) de um pagamento da verba de marketing/comercial da parceria.
+    // Só título que está na verba da própria parceria (conferido no resumo dela).
+    if (metodo === "GET" && acao === "nota") {
+      const id = String(q.get("parceria") || ""), titulo = String(q.get("titulo") || "").replace(/\D/g, "");
+      if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });
+      if (!titulo) return responder(res, 400, { error: "Título inválido." });
+      let dados = (cache.get(id + "|") || {}).dados;
+      if (!dados) {
+        const [p] = await lerParcerias([id]);
+        if (!p) return responder(res, 404, { error: "Parceria não encontrada." });
+        dados = await montarResumo(p, new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), []);
+        cache.set(id + "|", { em: Date.now(), dados });
+      }
+      const V = dados.verbas || {};
+      const tem = [V.mkt, V.comercial].some((b) => b && (b.planos || []).some((pl) => (pl.pagamentos || []).concat(pl.pendentes || []).some((x) => x[0] === titulo)));
+      if (!tem) return responder(res, 404, { error: "Título não encontrado nesta parceria." });
+      const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
+      const lr = await fetch(SIENGE_BASE + "/bills/" + titulo + "/attachments", { headers: { Authorization: auth, Accept: "application/json" } });
+      if (lr.status === 404) return responder(res, 200, { arquivos: [] });
+      if (!lr.ok) return responder(res, 502, { error: "Não foi possível buscar a nota no Sienge agora." });
+      const lj = await lr.json().catch(() => ({}));
+      const anexos = ((lj && lj.results) || []).map((a) => ({ id: a.attachmentid != null ? a.attachmentid : a.attachmentId, nome: String(a.name || "nota.pdf") })).filter((a) => a.id != null && a.id !== "").slice(0, 4);
+      const arquivos = [];
+      let total = 0;
+      for (const a of anexos) {
+        const r = await fetch(SIENGE_BASE + "/bills/" + titulo + "/attachments/" + encodeURIComponent(a.id), { headers: { Authorization: auth } });
+        const tipo = String(r.headers.get("content-type") || "");
+        if (!r.ok || /json|text\/html/i.test(tipo)) continue;
+        const buf = Buffer.from(await r.arrayBuffer());
+        total += buf.length; if (total > 8 * 1024 * 1024) break;
+        arquivos.push({ nome: a.nome.slice(0, 120), tipo: tipo || "application/octet-stream", b64: buf.toString("base64") });
+      }
+      return responder(res, 200, { arquivos });
     }
     if (metodo === "GET" && acao === "resumo") {
       const id = String(q.get("parceria") || "");

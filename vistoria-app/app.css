@@ -1892,3 +1892,18 @@ button.rk-lote { width: 100%; border: 0; border-left: 4px solid transparent; bac
 .ini-ordem-dica { display: block; text-align: center; color: #94a3b8; font-size: .74rem; margin: 2px 0 10px; }
 /* 12/12/2026: verba do parceiro no visual do MKT */
 .pc-vb-vel { padding: 10px 12px 6px; }
+
+/* 13/12/2026: Parceiros › verba (VGV, disponível, planos com compras e notas) */
+.pc-vg-topo { padding: 14px 16px; }
+.pc-vg-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pc-vg-kpis small, .pc-vg-disp small { display: block; color: #64748b; font-size: .78rem; }
+.pc-vg-kpis b { font-size: 1.15rem; color: #0f172a; }
+.pc-vg-disp { margin: 10px 0 8px; padding: 10px 12px; border-radius: 12px; background: #ecfdf3; }
+.pc-vg-disp b { font-size: 1.6rem; color: #105436; }
+.pc-vg-disp.neg { background: #fef2f2; }
+.pc-vg-disp.neg b { color: #b91c1c; }
+button.pc-pl { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.pc-pl-det { margin: 6px 0 12px; padding: 8px 10px; background: #f8fafc; border-radius: 12px; }
+.pc-pl-sub { font-size: .75rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 8px 0 4px; }
+.pc-pend { font-style: normal; font-size: .75rem; font-weight: 700; color: #b45309; background: #fff7ed; border-radius: 8px; padding: 4px 8px; }
+button.pc-pl { margin-top: 12px; }

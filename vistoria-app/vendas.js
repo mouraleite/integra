@@ -609,6 +609,14 @@
       s.forEach((_, i) => { if (!sel(i)) return; const cx = x.getPixelForValue(i), l = cx - w / 2, t = a.top, h = a.bottom - a.top, r = 8;
         c.beginPath(); c.moveTo(l + r, t); c.arcTo(l + w, t, l + w, t + h, r); c.lineTo(l + w, t + h); c.lineTo(l, t + h); c.arcTo(l, t, l + w, t, r); c.closePath(); c.fill(); });
       c.restore(); } };
+    // 13/12/2026: padrão dos gráficos de vendas: colunas com o número em cima e o saldo em linha cheia.
+    const rotulosBarras = { id: "rotulosBarras", afterDatasetsDraw(ch) {
+      const c = ch.ctx; c.save(); c.font = "700 10px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "bottom";
+      ch.data.datasets.forEach((d, k) => {
+        if (d.type === "line" || !ch.isDatasetVisible(k)) return;
+        ch.getDatasetMeta(k).data.forEach((el, i) => { const v = Number(d.data[i]) || 0; if (!v) return; c.fillStyle = d.label === "Distratos" ? "#be123c" : "#0f5a37"; c.fillText(v.toLocaleString("pt-BR"), el.x, el.y - 2); });
+      });
+      c.restore(); } };
     const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
     // Clique direto no canvas: o onClick do Chart.js passa por um filtro por quadro e às vezes perde o toque.
     cv.onclick = (ev) => {
@@ -619,13 +627,13 @@
       if (it && it.length) tocarMes(s[it[0].index]);
     };
     est.grafico = new window.Chart(ctx, {
-      type: "bar", plugins: [faixaSel],
+      type: "bar", plugins: [faixaSel, rotulosBarras],
       data: {
         labels: s.map((x) => x.label),
         datasets: [
           { label: "Saldo", data: s.map((x) => (Number(x.vendas) || 0) - (Number(x.distratos) || 0)), type: "line", order: 0,
-            borderColor: "#334155", borderWidth: 2, borderDash: [5, 4], tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5,
-            pointBackgroundColor: "#fff", pointBorderColor: "#334155", pointBorderWidth: 2 },
+            borderColor: "#0f172a", borderWidth: 2.5, tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5,
+            pointBackgroundColor: "#fff", pointBorderColor: "#0f172a", pointBorderWidth: 2 },
           Object.assign({ label: "Vendas", data: s.map((x) => Number(x.vendas) || 0), backgroundColor: grad("#146c44", "#2fa36b"), hoverBackgroundColor: "#0f5a37" }, barra),
           Object.assign({ label: "Distratos", data: s.map((x) => Number(x.distratos) || 0), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra)
         ]
@@ -638,8 +646,8 @@
         plugins: {
           legend: { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
             generateLabels: (ch) => ch.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !ch.isDatasetVisible(i), fontColor: "#475569",
-              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#334155" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
-              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#334155" })) } },
+              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#0f172a" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
+              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#0f172a" })) } },
           tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true,
             itemSort: (a, b) => (a.dataset.type === "line") - (b.dataset.type === "line"),
             callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + fmt(c.raw) : fmt(c.raw)}`,
@@ -672,7 +680,6 @@
       if (!ch || i === est.arrIdx) return;
       est.arrIdx = i;
       ch.update("none");
-      try { ch.tooltip.setActiveElements([0, 1, 2].map((d) => ({ datasetIndex: d, index: i })), { x: 0, y: 0 }); ch.update("none"); } catch (e) {}
       const b = est.raiz && est.raiz.querySelector("#vd-sel");
       if (b && s[i]) { const v = Number(s[i].vendas) || 0, d = Number(s[i].distratos) || 0, l = v - d;
         b.innerHTML = `<b>${NM_ARR[s[i].month - 1]}/${String(s[i].year).slice(2)}</b><span>${v.toLocaleString("pt-BR")} vendas · ${d.toLocaleString("pt-BR")} distratos · saldo ${l > 0 ? "+" : ""}${l.toLocaleString("pt-BR")}</span>`; }

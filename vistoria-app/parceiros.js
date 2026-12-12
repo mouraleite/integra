@@ -155,9 +155,9 @@
   const sinal = (n) => (n > 0 ? "+" : "") + int(n);
   const sinalR = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + curto(Math.abs(n)).replace("R$ ", "R$ ");
   function mesesVendas(v) {
-    const m = v.meses || [];
-    const i = m.findIndex((x) => x.vendas || x.distratos);
-    return i < 0 ? m.slice(-6) : m.slice(Math.max(0, Math.min(i, m.length - 6)));
+    // 13/12/2026: sempre os últimos 12 meses até o mês atual (padrão do app).
+    const ym = new Date().toISOString().slice(0, 7);
+    return (v.meses || []).filter((x) => String(x.mes).slice(0, 7) <= ym).slice(-12);
   }
   function htmlVendas(v) {
     const ano = new Date().getFullYear();
@@ -383,8 +383,7 @@
         resumo: d.verbas && d.verbas.comercial ? resumoVerba(d.verbas.comercial) : "",
         html: () => htmlVerba(d.verbas.comercial, "Verba comercial") },
       { grupo: "Obra", id: "obras", ic: "🏗️", tit: "Andamento da obra", se: !!(d.obras && d.obras.length),
-        resumo: (d.obras || []).filter((o) => o.fisReal != null).map((o) => `${esc(nomeCurtoObra(o.nome))} <b>${o.concluida ? "concluída" : String(o.fisReal).replace(".", ",") + "%"}</b>`).join(" · ")
-          + ((d.obras || []).find((o) => o.entrega) ? ` · entrega ${mesAno((d.obras || []).find((o) => o.entrega).entrega)}` : ""),
+        resumo: resumoObrasTopico(d.obras),
         html: () => htmlObras(d.obras) },
       { grupo: "Administração", id: "acessos", ic: "🔐", tit: "Acessos dos parceiros", se: !!(est.eu && est.eu.admin) && !est.opts.simular,
         resumo: "Liberar e desligar os e-mails que veem esta parceria",
@@ -394,7 +393,8 @@
   }
   /* 13/12/2026: verbas de marketing e comercial (VGV × % do centro de custo), cálculo do Budget no servidor. */
   const corVerba = (p) => (p == null ? "#94a3b8" : p > 100 ? "#dc2626" : p > 85 ? "#f59e0b" : "#1b8253");
-  const resumoVerba = (b) => `<b>${curto(b.verba)}</b> de verba · ${b.consumoPct != null ? pctTxt(b.consumoPct) + " usado" : "—"} · <b class="${b.disponivel < 0 ? "ruim" : ""}">${curto(b.disponivel)}</b> disponível`;
+  const pctV = (n) => (n == null ? "—" : (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%");
+  const resumoVerba = (b) => `<b>${pctV(b.usadoPctVgv)}</b> usado de ${pctV(b.pctVerba)} do VGV · <b class="${b.disponivel < 0 ? "ruim" : ""}">${curto(b.disponivel)}</b> disponível`;
   function htmlVerbasInicio(d) {
     const V = d.verbas || {};
     const linha = (b, id, ic, nome) => {
@@ -403,40 +403,77 @@
       return `<button type="button" class="pc-vb" data-pc-aba="${id}">
         <span class="pc-vb-top"><span>${ic} <b>${nome}</b></span><span><b>${curto(b.verba)}</b> de verba</span></span>
         <span class="pc-vb-bar"><i style="width:${larg}%;background:${corVerba(p)}"></i></span>
-        <span class="pc-vb-pe"><span>${p != null ? pctTxt(p) : "—"} usado (pago + comprometido)</span><span class="${b.disponivel < 0 ? "ruim" : "ok"}">${b.disponivel < 0 ? "estourou " + curto(-b.disponivel) : "disponível " + curto(b.disponivel)}</span></span>
+        <span class="pc-vb-pe"><span>${pctV(b.usadoPctVgv)} usado de ${pctV(b.pctVerba)} do VGV</span><span class="${b.disponivel < 0 ? "ruim" : "ok"}">${b.disponivel < 0 ? "estourou " + curto(-b.disponivel) : "disponível " + curto(b.disponivel)}</span></span>
       </button>`;
     };
     const h = linha(V.mkt, "vmkt", "📣", "Marketing") + linha(V.comercial, "vcom", "🤝", "Comercial");
     return h ? `<section class="pc-vbs"><div class="pc-vbs-t">Verbas de marketing e comercial</div>${h}</section>` : "";
   }
-  // 12/12/2026: no mesmo visual do MKT do app (cartão branco, barra realizado/comprometido, velocímetro) e com menos texto.
+  /* 13/12/2026: verba no topo com VGV e disponível; o velocímetro mostra o % do VGV (verba de 4% e usado 2% → "2%",
+     não "50%"); tocar num plano abre as compras e as notas dele, como no MKT do app. */
+  const pct2 = (n) => (n == null ? "—" : (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%");
   function htmlVerba(b, titulo) {
     if (!b) return `<p class="rk-vazio">Verba ainda não configurada para estes empreendimentos.</p>`;
     const G = window.IntegraCelularGraf;
     const verba = b.verba || 0, real = b.realizado || 0, comp = b.comprometido || 0, disp = b.disponivel || 0;
     const base = Math.max(verba, real + comp, 1), wR = real / base * 100, wC = comp / base * 100;
     const estourou = real + comp > verba && verba > 0;
-    const cartao = `<div class="card mk-verba">
-        <small>${esc(titulo)}</small>
-        <b class="mk-verba-num">${curto(verba)}</b>
+    const topo = `<div class="card pc-vg-topo">
+        <div class="pc-vg-kpis"><div><small>VGV</small><b>${curto(b.vgv)}</b></div><div><small>${esc(titulo)}${b.pctVerba != null ? " · " + pct2(b.pctVerba) + " do VGV" : ""}</small><b>${curto(verba)}</b></div></div>
+        <div class="pc-vg-disp ${disp < 0 ? "neg" : ""}"><small>${disp < 0 ? "Acima da verba" : "Verba disponível"}</small><b>${curto(Math.abs(disp))}</b></div>
         <div class="mk-enche${estourou ? " estourou" : ""}"><i class="r" style="width:${wR.toFixed(2)}%"></i><i class="c" style="left:${wR.toFixed(2)}%;width:${wC.toFixed(2)}%"></i>${estourou ? `<em style="left:${(verba / base * 100).toFixed(2)}%"></em>` : ""}</div>
-        <div class="mk-verba-leg">
-          <span><i class="r"></i>Pago <b>${curto(real)}</b></span>
-          <span><i class="c"></i>Comprometido <b>${curto(comp)}</b></span>
-          <span>Disponível <b class="${disp < 0 ? "neg" : "pos"}">${curto(disp)}</b></span>
-        </div></div>`;
-    const vel = G && G.velocimetro && b.consumoPct != null ? `<div class="card pc-vb-vel">${G.velocimetro(b.consumoPct, { rotulo: "da verba usada (pago + comprometido)", grande: true, partes: [{ v: real / Math.max(verba, 1) * 100, cor: estourou ? "#dc2626" : "#105436" }, { v: comp / Math.max(verba, 1) * 100, cor: "#f59e0b", listra: true }], extremos: ["0%", "100%"] })}</div>` : "";
-    const linhas = (lista, txt) => lista.map((x) => {
-      const usado = (x.realizado || 0) + (x.comprometido || 0);
-      const ref = x.verba != null ? x.verba : Math.max(1, ...lista.map((y) => (y.realizado || 0) + (y.comprometido || 0)));
-      const p = ref > 0 ? usado / ref * 100 : 0;
-      return `<div class="pc-vb-l"><div class="pc-vb-top"><span>${esc(x.nome)}</span><span>${txt(x, usado)}</span></div>
-        <div class="pc-vb-bar"><i style="width:${Math.min(100, p)}%;background:${x.verba != null ? corVerba(p) : "#105436"}"></i></div></div>`;
-    }).join("");
-    const emps = b.empreendimentos || [], planos = (b.planos || []).slice(0, 6);
-    return `${cartao}${vel}
-      ${emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3>${linhas(emps.map((e) => Object.assign({}, e, { nome: nomeCurtoObra(e.nome) })), (x, u) => `<b>${curto(u)}</b> de ${curto(x.verba)}`)}</section>` : ""}
-      ${planos.length ? `<section class="card pc-card"><h3>Onde mais foi gasto</h3>${linhas(planos, (x, u) => `<b>${curto(u)}</b>`)}</section>` : ""}`;
+        <div class="mk-verba-leg"><span><i class="r"></i>Pago <b>${curto(real)}</b></span><span><i class="c"></i>Comprometido <b>${curto(comp)}</b></span></div></div>`;
+    const vel = G && G.velocimetro && b.consumoPct != null && b.pctVerba ? `<div class="card pc-vb-vel">${G.velocimetro(b.consumoPct, {
+      texto: pct2(b.usadoPctVgv), rotulo: "do VGV já usado (pago + comprometido), de " + pct2(b.pctVerba) + " de verba", grande: true,
+      partes: [{ v: real / Math.max(verba, 1) * 100, cor: estourou ? "#dc2626" : "#105436" }, { v: comp / Math.max(verba, 1) * 100, cor: "#f59e0b", listra: true }],
+      extremos: ["0%", pct2(b.pctVerba)] })}</div>` : "";
+    const emps = b.empreendimentos || [];
+    const empsH = emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3>${emps.map((e) => {
+      const u = (e.realizado || 0) + (e.comprometido || 0), p = e.verba > 0 ? u / e.verba * 100 : 0;
+      return `<div class="pc-vb-l"><div class="pc-vb-top"><span>${esc(nomeCurtoObra(e.nome))}</span><span><b>${pct2(e.usadoPctVgv)}</b> de ${pct2(e.pct)} do VGV</span></div>
+        <div class="pc-vb-bar"><i style="width:${Math.min(100, p)}%;background:${corVerba(p)}"></i></div></div>`; }).join("")}</section>` : "";
+    const planos = b.planos || [], maior = Math.max(1, ...planos.map((x) => (x.realizado || 0) + (x.comprometido || 0)));
+    const planosH = planos.length ? `<section class="card pc-card"><h3>Por plano financeiro</h3><small class="pc-nota">Toque num plano para ver as compras e as notas.</small>
+      ${planos.map((x, i) => { const u = (x.realizado || 0) + (x.comprometido || 0);
+        return `<button type="button" class="pc-vb-l pc-pl" data-pc-pl="${i}"><div class="pc-vb-top"><span>${esc(x.nome)}</span><span><b>${curto(u)}</b> ›</span></div>
+          <div class="pc-vb-bar"><i style="width:${u / maior * 100}%;background:#105436"></i></div></button><div class="pc-pl-det" id="pc-pl-${i}" hidden></div>`; }).join("")}</section>` : "";
+    return topo + vel + empsH + planosH;
+  }
+  function htmlPlanoDet(x) {
+    const linha = (p, pend) => `<div class="mk-pag"><div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${brl(p[5])}</b></div>
+      <div class="mk-pag-inf"><span>${pend ? (p[7] ? "Venceu " : "Vence ") : "Pago "}${dataBr(p[2])} · ${esc(nomeCurtoObra(p[6]))}<br>Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""}${p[4] ? " · " + esc(p[4]) : ""}</span>
+      ${pend ? `<em class="pc-pend">a pagar</em>` : `<button type="button" class="mk-nota" data-pc-nota="${esc(p[0])}">Nota</button>`}</div></div>`;
+    const pg = x.pagamentos || [], pd = x.pendentes || [];
+    return `${pd.length ? `<div class="pc-pl-sub">A pagar (${pd.length})</div>${pd.map((p) => linha(p, true)).join("")}` : ""}
+      <div class="pc-pl-sub">Pagos (${x.qtdPagamentos || pg.length})</div>${pg.length ? pg.map((p) => linha(p, false)).join("") : `<p class="pc-nota">Sem pagamentos neste plano.</p>`}
+      ${(x.qtdPagamentos || 0) > pg.length ? `<p class="pc-nota">Mostrando os ${pg.length} mais recentes.</p>` : ""}`;
+  }
+  function ligarVerba(raiz) {
+    raiz.querySelectorAll("[data-pc-pl]").forEach((bt) => { bt.onclick = () => {
+      const d = (est.dados[est.sel] || {}).d; if (!d) return;
+      const b = est.aba === "vcom" ? d.verbas.comercial : d.verbas.mkt;
+      const i = Number(bt.getAttribute("data-pc-pl")), box = raiz.querySelector("#pc-pl-" + i), x = b && b.planos[i];
+      if (!box || !x) return;
+      box.hidden = !box.hidden; bt.classList.toggle("on", !box.hidden);
+      if (!box.hidden && !box.innerHTML) { box.innerHTML = htmlPlanoDet(x); ligarNotas(box); }
+    }; });
+  }
+  function ligarNotas(box) {
+    box.querySelectorAll("[data-pc-nota]").forEach((bt) => { bt.onclick = async () => {
+      const t = bt.getAttribute("data-pc-nota"); bt.disabled = true; bt.textContent = "…";
+      try {
+        const o = await api("?acao=nota&parceria=" + encodeURIComponent(est.sel) + "&titulo=" + encodeURIComponent(t));
+        const arq = (o && o.arquivos) || [];
+        if (!arq.length) { bt.textContent = "sem nota"; return; }
+        arq.forEach((a) => {
+          const bin = atob(a.b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+          const url = URL.createObjectURL(new Blob([u8], { type: a.tipo }));
+          const l = document.createElement("a"); l.href = url; l.download = a.nome; document.body.appendChild(l); l.click();
+          setTimeout(() => { l.remove(); URL.revokeObjectURL(url); }, 60000);
+        });
+        bt.textContent = "Nota ✓"; bt.disabled = false;
+      } catch (e) { bt.disabled = false; bt.textContent = "tentar de novo"; }
+    }; });
   }
 
   function htmlInicio(d) {
@@ -572,6 +609,20 @@
         ${etapas}
       </section>`;
   }
+  // Linha curta do tópico de obras: só contagens, % da obra em andamento e a entrega mais próxima.
+  function resumoObrasTopico(obras) {
+    const os = (obras || []).filter((o) => o.fisReal != null || o.concluida);
+    const conc = os.filter((o) => o.concluida || Number(o.fisReal) >= 100).length;
+    const and = os.filter((o) => !(o.concluida || Number(o.fisReal) >= 100));
+    const ps = [];
+    if (and.length === 1) ps.push(`<b>${String(and[0].fisReal).replace(".", ",")}%</b> concluída`);
+    else if (and.length > 1) ps.push(`<b>${and.length}</b> em andamento`);
+    if (conc) ps.push(`<b>${conc}</b> ${conc === 1 ? "concluída" : "concluídas"}`);
+    const ent = and.map((o) => o.entrega).filter(Boolean).sort()[0];
+    if (ent) ps.push(`entrega ${mesAno(ent)}`);
+    return ps.join(" · ");
+  }
+
   function htmlObras(obras) {
     const l = obras || [];
     if (!l.some((o) => String(o.id) === String(est.obraSel))) est.obraSel = l[0] ? String(l[0].id) : "";
@@ -674,14 +725,22 @@
       c.save(); c.fillStyle = "rgba(16,84,54,.09)";
       c.beginPath(); c.moveTo(l + r, t); c.arcTo(l + w, t, l + w, t + h, r); c.lineTo(l + w, t + h); c.lineTo(l, t + h); c.arcTo(l, t, l + w, t, r); c.closePath(); c.fill();
       c.restore(); } };
+    // 13/12/2026: padrão dos gráficos de vendas: colunas com o número em cima e o saldo em linha cheia.
+    const rotulosBarras = { id: "rotulosBarras", afterDatasetsDraw(ch) {
+      const c = ch.ctx; c.save(); c.font = "700 10px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "bottom";
+      ch.data.datasets.forEach((d, k) => {
+        if (d.type === "line" || !ch.isDatasetVisible(k)) return;
+        ch.getDatasetMeta(k).data.forEach((el, i) => { const v = Number(d.data[i]) || 0; if (!v) return; c.fillStyle = d.label === "Distratos" ? "#be123c" : "#0f5a37"; c.fillText(v.toLocaleString("pt-BR"), el.x, el.y - 2); });
+      });
+      c.restore(); } };
     const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
     const ch = new window.Chart(ctx, {
-      type: "bar", plugins: [faixaSel],
+      type: "bar", plugins: [faixaSel, rotulosBarras],
       data: {
         labels: s.map((x) => mesRot(x.mes)),
         datasets: [
-          { label: "Saldo", data: s.map((x) => (x.vendas || 0) - (x.distratos || 0)), type: "line", order: 0, borderColor: "#334155", borderWidth: 2, borderDash: [5, 4],
-            tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: "#fff", pointBorderColor: "#334155", pointBorderWidth: 2 },
+          { label: "Saldo", data: s.map((x) => (x.vendas || 0) - (x.distratos || 0)), type: "line", order: 0, borderColor: "#0f172a", borderWidth: 2.5,
+            tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: "#fff", pointBorderColor: "#0f172a", pointBorderWidth: 2 },
           Object.assign({ label: "Vendas", data: s.map((x) => x.vendas || 0), backgroundColor: grad("#146c44", "#2fa36b"), hoverBackgroundColor: "#0f5a37" }, barra),
           Object.assign({ label: "Distratos", data: s.map((x) => x.distratos || 0), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra)
         ]
@@ -692,8 +751,8 @@
         plugins: {
           legend: { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
             generateLabels: (c) => c.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !c.isDatasetVisible(i), fontColor: "#475569",
-              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#334155" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
-              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#334155" })) } },
+              pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#0f172a" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
+              fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#0f172a" })) } },
           tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true,
             itemSort: (a, b) => (a.dataset.type === "line") - (b.dataset.type === "line"),
             callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + fmt(c.raw) : fmt(c.raw)}` } }
@@ -710,7 +769,6 @@
       if (i === selI || !s[i]) return;
       selI = i;
       ch.update("none");
-      try { ch.tooltip.setActiveElements([0, 1, 2].map((k) => ({ datasetIndex: k, index: i })), { x: 0, y: 0 }); ch.update("none"); } catch (e) {}
       const b = est.raiz && est.raiz.querySelector("#pc-vd-sel");
       const v = s[i].vendas || 0, dd = s[i].distratos || 0;
       if (b) b.innerHTML = `<b>${esc(mesRot(s[i].mes))}</b><span>${int(v)} vendas · ${int(dd)} distratos · saldo ${sinal(v - dd)}</span>`;
@@ -792,6 +850,7 @@
     raiz.querySelectorAll("[data-pc-esp]").forEach((b) => { b.onclick = () => { est.espEmp = b.getAttribute("data-pc-esp"); est.espLote = ""; pintar(); }; });
     ligarLotes(raiz);
     ligarObras(raiz);
+    ligarVerba(raiz);
     if (d) ligarFiltroEmps(raiz, d);
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
