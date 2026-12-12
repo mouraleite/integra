@@ -116,6 +116,35 @@
       ${barra(t)}
       <div class="es-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>
       ${(e.empreendimentos || []).length > 1 ? `<div class="pc-emps">${e.empreendimentos.map((x) => `<div class="pc-emp"><div class="pc-emp-tit"><b>${esc(x.nome)}</b><span>${int(x.D)} disp. de ${int(x.total)}</span></div>${barra(x)}</div>`).join("")}</div>` : ""}
+    </section>
+    ${htmlEspelhoPc(e)}`;
+  }
+
+  /* 12/12/2026: espelho dos lotes por quadra, como no Estoque do app. Vendido em verde, disponível em cinza. */
+  const SIT = { V: "Vendido", D: "Disponível", R: "Reserva técnica", C: "Reservado" };
+  const clsLote = (t) => (t === "V" ? "v" : t === "D" ? "d" : t === "R" ? "r" : t === "C" ? "c" : "x");
+  function htmlEspelhoPc(e) {
+    const emps = (e.empreendimentos || []).filter((x) => Array.isArray(x.lotes) && x.lotes.length);
+    if (!emps.length) return "";
+    const emp = emps.find((x) => x.id === est.espEmp) || emps[0];
+    const quadras = {};
+    emp.lotes.forEach(([nome, t]) => {
+      const i = nome.lastIndexOf("-");
+      const q = i > 0 ? nome.slice(0, i) : "", n = i > 0 ? nome.slice(i + 1) : nome;
+      (quadras[q] = quadras[q] || []).push({ nome, n, t });
+    });
+    const sel = est.espLote || "";
+    const x = sel && emp.lotes.find((l) => l[0] === sel);
+    const grade = Object.keys(quadras).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="es-quadra">
+        <div class="es-q-nome">${q ? "Quadra " + esc(q) : "Lotes"} <small>${int(quadras[q].filter((y) => y.t === "D").length)} disp. de ${int(quadras[q].length)}</small></div>
+        <div class="es-grade">${quadras[q].map((y) => `<button type="button" class="es-u ${clsLote(y.t)}${sel === y.nome ? " sel" : ""}" data-pc-lote="${esc(y.nome)}">${esc(y.n)}</button>`).join("")}</div>
+      </div>`).join("");
+    return `<section class="card pc-card">
+      <h3>Espelho dos lotes</h3>
+      ${emps.length > 1 ? `<div class="f2-chips">${emps.map((y) => `<button type="button" class="f2-chip${y.id === emp.id ? " on" : ""}" data-pc-esp="${esc(y.id)}">${esc(y.nome)}</button>`).join("")}</div>` : ""}
+      <div class="es-leg"><span><i class="v"></i>Vendido</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>
+      <div class="es-sel${x ? "" : " muted"}">${x ? `Lote <b>${esc(x[0])}</b> · ${esc(SIT[x[1]] || "Outros")}` : "Toque num lote para ver a situação."}</div>
+      <div class="es-espelho">${grade}</div>
     </section>`;
   }
 
@@ -378,6 +407,8 @@
     if (at) at.onclick = () => carregarResumo(true);
     const rn = raiz.querySelector("#pc-resumo-novo");
     if (rn) rn.onclick = () => carregarResumo(true);
+    raiz.querySelectorAll("[data-pc-esp]").forEach((b) => { b.onclick = () => { est.espEmp = b.getAttribute("data-pc-esp"); est.espLote = ""; pintar(); }; });
+    raiz.querySelectorAll("[data-pc-lote]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-pc-lote"); est.espLote = est.espLote === v ? "" : v; pintar(); }; });
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
     if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };

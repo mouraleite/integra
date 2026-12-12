@@ -108,7 +108,7 @@ async function lerLotes(ids) {
   for (const id of ids) {
     for (let de = 0; de < 50000; de += 1000) {
       const r = await supabaseAdmin().from("estoque_comercial")
-        .select("id, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, receivable_bill_id, contract_number, contract_id, date")
+        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, receivable_bill_id, contract_number, contract_id, date")
         .eq("enterprise_id", id).order("id").range(de, de + 999);
       if (r.error) throw r.error;
       out.push(...(r.data || []));

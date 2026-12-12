@@ -1406,3 +1406,12 @@ body.pg-aberto { overflow: hidden; }
 .mk-pv-gtop b small { font-size: .66rem; color: var(--suave); font-weight: 600; margin-left: 6px; }
 .mk-pg-vazio { display: flex; flex-direction: column; gap: 4px; text-align: center; padding: 22px 14px; }
 .mk-pg-vazio small { color: var(--suave); }
+
+/* 12/12/2026: estoque e parceiros: vendido em verde, disponível em cinza. */
+.es-barra i.v, .es-u.v, .es-leg i.v { background: #16a34a; }
+.es-barra i.d, .es-u.d, .es-leg i.d { background: #cbd5e1; }
+.es-u.v { color: #fff; }
+.es-u.d { color: #334155; }
+.es-u.d::after { background: rgba(255, 255, 255, 0.95); }
+.es-resumo .v b { color: #15803d; } .es-resumo .d b { color: #475569; }
+.es-card.d b { color: #475569; } .es-card.v b { color: #15803d; }
