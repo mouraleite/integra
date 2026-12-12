@@ -15385,3 +15385,8 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .acfg-sub-bt:hover { border-color: #1b8253; color: #1b8253; }
 .acfg-sub-bt.is-on { background: #e8f5ee; border-color: #1b8253; color: #105436; }
 .acfg-sub-d { margin: 8px 18px 14px; font-size: .84rem; color: #64748b; }
+/* 12/12/2026: Usuários online (Agora e Acessos) no padrão das tabelas do centro de custo */
+.cc-table.uo-cc { table-layout: auto; font-size: 0.74rem; }
+.cc-table.uo-cc thead th { white-space: nowrap; padding: 7px 10px; }
+.cc-table.uo-cc td { padding: 5px 10px; }
+.cc-scroll.uo-scroll { max-height: 62vh; border: 0; border-radius: 0; }
