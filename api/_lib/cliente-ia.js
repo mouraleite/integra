@@ -152,7 +152,8 @@ function criar(ctx) {
       const itens = (as && Array.isArray(as.itens) ? as.itens : []).filter((x) => x && x.id !== a.id && limpa(x.titulo, 60).toLowerCase() !== limpa(a.titulo, 60).toLowerCase());
       const teste = Object.assign({}, a, { ativo: true, titulo: limpa(a.titulo, 60) || "Assunto em teste" });
       const txt = [textoOrientacoes(o), textoAssuntos({ itens: [teste].concat(itens) })].filter(Boolean).join("\n\n");
-      return { txt, titulo: teste.titulo };
+      const nEt = (Array.isArray(teste.etapas) ? teste.etapas : []).length;
+      return { txt, titulo: teste.titulo, regraEtapa: "Modo de teste da equipe (o cliente não vê): no fim de TODA resposta, numa linha final, informe em que etapa do assunto \"" + teste.titulo + "\" a conversa está agora, com o bloco <etapa>N</etapa>, onde N é o número da etapa do fluxo desse assunto (1 a " + nEt + "), ou <etapa>0</etapa> se a conversa não está nesse assunto. Não fale desse bloco." };
     } catch (e) { console.warn("[cliente-ia] teste do assunto: " + e.message); return null; }
   }
 
@@ -358,7 +359,7 @@ function criar(ctx) {
         model: MODELO, max_tokens: 4000,
         betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         output_config: { effort: "low" },
-        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : []),
+        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : []),
         tools: fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : FERRAMENTAS,
         messages
       });
@@ -377,6 +378,9 @@ function criar(ctx) {
       }
       messages.push({ role: "user", content: resultados });
     }
+    // 12/12/2026: teste do assunto: tira o bloco <etapa>N</etapa> e devolve o número ao simulador.
+    let etapa = null;
+    resposta = String(resposta || "").replace(/<etapa>\s*(\d{1,2})\s*<\/etapa>/gi, (x, n) => { etapa = Number(n); return ""; }).trim();
     const sep = separarSugestoes(resposta);
     resposta = sep.texto;
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
@@ -386,7 +390,7 @@ function criar(ctx) {
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
     const ref = require("crypto").randomBytes(9).toString("base64url");
-    return { resposta, acoes: unicas, sugestoes: recusou || !C.assistente.sugestoes ? [] : sep.sugestoes, restantes: Math.max(0, MAX_DIA - feitas - 1), ref, ferramentas: acoes.map((a) => a.tipo).filter((x, i, l) => l.indexOf(x) === i).slice(0, 10) };
+    return Object.assign({ resposta, acoes: unicas, sugestoes: recusou || !C.assistente.sugestoes ? [] : sep.sugestoes, restantes: Math.max(0, MAX_DIA - feitas - 1), ref, ferramentas: acoes.map((a) => a.tipo).filter((x, i, l) => l.indexOf(x) === i).slice(0, 10) }, teste ? { etapa: etapa == null ? 0 : etapa } : {});
   }
 
   // Avaliação por estrelas de uma resposta (1 a 3 = detrator: o cliente diz o que faltou).

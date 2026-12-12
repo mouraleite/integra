@@ -229,12 +229,16 @@
   function htmlVozes(g) {
     g = g || "voz";
     const atual = rascunho[g][VOZ_CAMPO[g]], vel = rascunho[g].velocidade;
-    const lista = dados.vozes.map((v) => `<div class="acfg-voz ${v.id === atual ? "on" : ""}">
-        <label><input type="radio" name="acfg-voz" data-vg="${g}" value="${esc(v.id)}" ${v.id === atual ? "checked" : ""}> <b>${esc(v.nome)}</b> <small>${esc(v.tipo)}</small></label>
+    // 12/12/2026: vozes em dois grupos (femininas e masculinas), sem repetir o tipo em cada cartão.
+    const cartao = (v) => `<div class="acfg-voz ${v.id === atual ? "on" : ""}">
+        <label title="${esc(v.nome)}"><input type="radio" name="acfg-voz" data-vg="${g}" value="${esc(v.id)}" ${v.id === atual ? "checked" : ""}> <b>${esc(v.nome)}</b></label>
         <button type="button" class="btn btn-outline btn-sm" data-ouvir="${esc(v.id)}" data-vg="${g}" ${dados.vozAzure ? "" : "disabled"}>▶ Ouvir</button>
-      </div>`).join("");
+      </div>`;
+    const tipo = (v) => /mascul/i.test(v.tipo || "") ? "m" : /femin/i.test(v.tipo || "") ? "f" : "o";
+    const grupos = [["f", "Vozes femininas"], ["m", "Vozes masculinas"], ["o", "Outras vozes"]];
+    const lista = grupos.map(([k, t]) => { const vs = dados.vozes.filter((v) => tipo(v) === k); return vs.length ? `<div class="acfg-vozes-g"><div class="acfg-vozes-t">${t} <small>${vs.length}</small></div><div class="acfg-vozes">${vs.map(cartao).join("")}</div></div>` : ""; }).join("");
     return `<div class="acfg-item acfg-item-larga acfg-item-so">${dados.vozAzure ? "" : `<div class="acfg-aviso">A voz da Azure ainda não está ligada (falta cadastrar AZURE_SPEECH_KEY e AZURE_SPEECH_REGION na Vercel). Enquanto isso, o app usa a voz do próprio celular.</div>`}
-      <div class="acfg-vozes">${lista}</div></div>` +
+      ${lista}</div>` +
       item("Velocidade da fala", "Negativo deixa a fala mais lenta; positivo, mais rápida.", `<div class="acfg-vel"><input type="range" id="acfg-vel" data-vg="${g}" min="-30" max="30" step="5" value="${vel}"><b id="acfg-vel-v">${vel > 0 ? "+" : ""}${vel}%</b></div>`, "acfg-vel");
   }
 

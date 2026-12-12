@@ -46,6 +46,24 @@
 
   const CSS = `
   #bc-root { max-width: 1180px; }
+  /* 12/12/2026: modo teste: some o editor, fica o fluxo; a etapa em que a conversa está pisca; melhorias por etapa */
+  #bc-root.bc-testando .bc-ass-grid { grid-template-columns: 1fr; }
+  #bc-root.bc-testando .bc-ass-grid > :first-child, #bc-root.bc-testando #bc-tst-box { display: none; }
+  #bc-root.bc-testando .bc-fx { position: static; display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); column-gap: 18px; align-items: start; padding: 14px; }
+  #bc-root.bc-testando #bc-tbar-box { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 8px; }
+  #bc-root.bc-testando .bc-fx > h5, #bc-root.bc-testando #bc-fx-desenho { grid-column: 2; }
+  @media (max-width: 900px) { #bc-root.bc-testando .bc-fx { grid-template-columns: 1fr; } #bc-root.bc-testando #bc-tbar-box, #bc-root.bc-testando .bc-fx > h5, #bc-root.bc-testando #bc-fx-desenho { grid-column: 1; grid-row: auto; position: static; } }
+  #bc-root .bc-tbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; }
+  #bc-root .bc-tbar small { color: #475569; display: block; }
+  #bc-root .bc-fx-item.sim-aqui .bc-fx-forma { box-shadow: 0 0 0 4px #22c55e, 0 0 18px rgba(34,197,94,.55); animation: bcPulsa 1.6s ease-in-out infinite; }
+  #bc-root .bc-fx-item.sim-aqui::after { content: "💬 a conversa está aqui"; position: absolute; left: calc(50% + 135px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: .75rem; font-weight: 700; color: #15803d; background: #dcfce7; border-radius: 99px; padding: 2px 10px; }
+  @keyframes bcPulsa { 50% { box-shadow: 0 0 0 7px #86efac, 0 0 24px rgba(34,197,94,.35); } }
+  #bc-root .bc-fx-mel { display: inline-block; margin-top: 4px; font-size: .68rem; font-weight: 700; color: #92400e; background: #fef3c7; border-radius: 99px; padding: 1px 8px; }
+  #bc-root .bc-mel { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+  #bc-root .bc-mel h6 { margin: 0 0 6px; font-size: .85rem; color: #92400e; }
+  #bc-root .bc-mel textarea { width: 100%; box-sizing: border-box; min-height: 60px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font: inherit; }
+  #bc-root .bc-mel ul { margin: 6px 0 8px; padding-left: 18px; font-size: .8rem; color: #334155; }
+  #bc-root .bc-mel li small { color: #64748b; }
   #bc-root .bc-abas { display: inline-flex; gap: 4px; background: #f1f5f9; border-radius: 12px; padding: 4px; margin-bottom: 14px; flex-wrap: wrap; }
   #bc-root .bc-aba { background: none; border: 0; padding: 8px 14px; font-weight: 600; color: #64748b; border-radius: 9px; cursor: pointer; font: inherit; font-size: .88rem; font-weight: 600; }
   #bc-root .bc-aba:hover { color: #0f172a; }
@@ -245,7 +263,9 @@
       // 12/12/2026: as sub-abas (Avaliações, Assuntos do chat, Roteiro) viraram abas das Configurações gerais do app
       // (js/configuracoes/app-cliente.js), e o "Simular no app" foi para a aba Simular.
       if (["avaliacoes", "assuntos", "roteiro"].indexOf(this.aba) < 0) this.aba = "roteiro";
-      raiz.innerHTML = `<div id="bc-root">
+      const testando = !!(this.testando && this.aba === "assuntos" && this.assEd && document.getElementById("sim-app"));
+      if (!testando) this.testando = null;
+      raiz.innerHTML = `<div id="bc-root"${testando ? ' class="bc-testando"' : ""}>
         <div id="bc-corpo">${this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
       </div>`;
       this.ligar();
@@ -330,7 +350,62 @@
       catch (e) { return toast("Não foi possível preparar o teste: " + (e.message || e), "error"); }
       try { localStorage.setItem("bc-cli-teste", JSON.stringify({ id: String(id), nome: String(nome || "") })); } catch (e) {}
       window.abrirSimuladorApp(id, nome, { lateral: true, assunto: this.assEd && this.assEd.titulo });
-      this.pintarTeste();
+      this.testando = { cliente: String(nome || id), aqui: null, mel: null };
+      this.ouvirSimulador();
+      this.render();
+    },
+    // ---------- Modo teste (12/12/2026): só o fluxo + simulador; a etapa da conversa acende; melhorias por etapa ----------
+    ouvirSimulador() {
+      if (this._ouvindoSim) return; this._ouvindoSim = true;
+      window.addEventListener("integra-sim-etapa", (ev) => {
+        const T = this.testando, a = this.assEd; if (!T || !a) return;
+        const n = Number(ev.detail && ev.detail.n) || 0, e = n > 0 ? (a.etapas || []).filter((x) => ETAPAS[x.tipo])[n - 1] : null;
+        T.aqui = e ? e.id : null;
+        document.querySelectorAll("#bc-root [data-bcfxir]").forEach((x) => x.classList.toggle("sim-aqui", !!e && x.getAttribute("data-bcfxir") === e.id));
+        const alvo = e && document.querySelector(`#bc-root [data-bcfxir="${CSS_ESC(e.id)}"]`);
+        if (alvo) alvo.scrollIntoView({ behavior: "smooth", block: "center" });
+        this.pintarBarraTeste(true);
+      });
+      window.addEventListener("integra-sim-fechou", () => { if (this.testando) { this.testando = null; this.render(); } });
+    },
+    htmlBarraTeste() {
+      const T = this.testando; if (!T || !this.assEd) return "";
+      const L = (this.assEd.etapas || []).filter((x) => ETAPAS[x.tipo]);
+      const iAqui = L.findIndex((x) => x.id === T.aqui), iMel = L.findIndex((x) => x.id === T.mel), em = L[iMel];
+      const mel = em ? `<div class="bc-mel"><h6>💡 Melhoria na etapa ${iMel + 1}: ${esc(String(em.texto || ETAPAS[em.tipo].nome).slice(0, 80))}</h6>
+          ${(em.melhorias || []).length ? `<ul>${em.melhorias.map((m) => `<li>${esc(m.texto)} <small>· ${esc(m.por || "")} ${m.em ? new Date(m.em).toLocaleDateString("pt-BR") : ""}</small></li>`).join("")}</ul>` : ""}
+          <textarea id="bc-mel-txt" maxlength="600" placeholder="O que você simulou e o que deveria mudar neste ponto do processo"></textarea>
+          <div class="bc-bts"><button class="bc-bt pri" data-bcmelsalvar>Guardar melhoria</button><button class="bc-bt" data-bcmelfechar>Fechar</button></div></div>` : "";
+      return `<div id="bc-tbar-box"><div class="bc-tbar"><div><b>🧪 Testando com ${esc(T.cliente)}</b>
+          <small>${iAqui >= 0 ? "A conversa está na etapa " + (iAqui + 1) + "." : "Converse no celular ao lado: a etapa em que a conversa está acende no fluxo."} Clique numa etapa para anotar uma melhoria.</small></div>
+          <button class="bc-bt" data-bctstsair>✏️ Voltar a editar</button></div>${mel}</div>`;
+    },
+    pintarBarraTeste(semFoco) {
+      const box = document.getElementById("bc-tbar-box"); if (!box) return;
+      box.outerHTML = this.htmlBarraTeste();
+      const nb = document.getElementById("bc-tbar-box"); if (!nb) return;
+      const sair = nb.querySelector("[data-bctstsair]"); if (sair) sair.onclick = () => { const f = document.getElementById("sim-fechar"); if (f) f.click(); else { this.testando = null; this.render(); } };
+      const fch = nb.querySelector("[data-bcmelfechar]"); if (fch) fch.onclick = () => { this.testando.mel = null; this.pintarBarraTeste(); };
+      const sv = nb.querySelector("[data-bcmelsalvar]"); if (sv) sv.onclick = () => this.salvarMelhoria(sv);
+      const tx = nb.querySelector("#bc-mel-txt"); if (tx && !semFoco) tx.focus();
+    },
+    async salvarMelhoria(b) {
+      const T = this.testando, a = this.assEd; if (!T || !a) return;
+      const tx = document.getElementById("bc-mel-txt"), texto = String((tx && tx.value) || "").trim();
+      if (texto.length < 5) return toast("Escreva a melhoria (o que simulou e o que mudar).", "warning");
+      const nota = { texto: texto.slice(0, 600), por: usuario(), em: new Date().toISOString(), cliente: T.cliente };
+      const e = (a.etapas || []).find((x) => x.id === T.mel); if (!e) return;
+      e.melhorias = (e.melhorias || []).concat(nota).slice(-20);
+      b.disabled = true;
+      // Assunto já salvo: grava a nota direto nele (o resto do rascunho continua só no editor até Salvar assunto).
+      if (a.id && (this.ass.itens || []).some((x) => x.id === a.id)) {
+        try {
+          const itens = (this.ass.itens || []).map((x) => x.id !== a.id ? x : Object.assign({}, x, { etapas: (x.etapas || []).map((y) => y.id === e.id ? Object.assign({}, y, { melhorias: (y.melhorias || []).concat(nota).slice(-20) }) : y) }));
+          await this.gravarAss(itens);
+          toast("Melhoria guardada na etapa.");
+        } catch (err) { b.disabled = false; return toast("Não foi possível guardar: " + (err.message || err), "error"); }
+      } else toast("Melhoria anotada. Ela é gravada quando você salvar o assunto.");
+      this.redesenharFluxo(); this.pintarBarraTeste(true);
     },
     htmlTesteAssunto() {
       const S = this.simA;
@@ -468,7 +543,9 @@
         const forma = e.tipo === "decisao"
           ? `<div class="bc-fx-dz bc-fx-forma"><span class="num">${i + 1}</span><div>${t}</div></div>${tempo}`
           : `<div class="bc-fx-n bc-fx-forma ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t2}${tempo ? "<br>" + tempo : ""}</div>`;
-        return `<div class="bc-fx-item${e.id === atual ? " on" : ""}" data-bcfxir="${esc(e.id)}" title="Clique para editar a etapa ${i + 1}">${forma}</div>`;
+        const mel = (e.melhorias || []).length ? `<span class="bc-fx-mel">💡 ${e.melhorias.length} melhoria${e.melhorias.length > 1 ? "s" : ""}</span>` : "";
+        const tst = this.testando;
+        return `<div class="bc-fx-item${e.id === atual ? " on" : ""}${tst && tst.aqui === e.id ? " sim-aqui" : ""}" data-bcfxir="${esc(e.id)}" title="${tst ? "Clique para anotar uma melhoria na etapa " + (i + 1) : "Clique para editar a etapa " + (i + 1)}">${forma}${mel}</div>`;
       }).join("");
       const total = this.tempoTotal(L);
       return `<svg class="bc-fx-svg" aria-hidden="true"></svg>${nos}${total ? `<div class="bc-fx-total">⏱ Tempo total estimado (caminho do Sim): <b>${esc(total)}</b></div>` : ""}`;
@@ -564,7 +641,7 @@
           <div class="bc-bts"><button class="bc-bt pri" data-bcasssalvar>Salvar assunto</button><button class="bc-bt" data-bcasscancelar>Cancelar</button>
             <label class="bc-meta" style="display:flex;gap:6px;align-items:center;margin-left:auto"><input type="checkbox" data-bcassf="ativo"${a.ativo === false ? "" : " checked"}> Ativo (aparece no chat)</label></div>
         </div>
-        <div class="bc-fx"><div id="bc-tst-box">${this.htmlTesteAssunto()}</div><h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
+        <div class="bc-fx"><div id="bc-tst-box">${this.htmlTesteAssunto()}</div>${this.htmlBarraTeste()}<h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
       </div>`;
     },
     redesenharFluxo() { const d = document.getElementById("bc-fx-desenho"); if (d && this.assEd) { d.innerHTML = this.htmlFluxo(this.assEd.etapas); this.desenharSetas(); } },
@@ -611,6 +688,7 @@
       // mousedown: se um campo estava em edição, o change dele redesenha o fluxo antes do click (o nó clicado some).
       if (desenho) desenho.onmousedown = (ev) => {
         const it = ev.target.closest("[data-bcfxir]"); if (!it) return;
+        if (this.testando) { this.testando.mel = it.getAttribute("data-bcfxir"); this.pintarBarraTeste(); return; }
         const id = it.getAttribute("data-bcfxir"), box = r.querySelector(`[data-bcetapa="${CSS_ESC(id)}"]`); if (!box) return;
         this.marcarAtual(id);
         box.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -618,6 +696,7 @@
         const inp = box.querySelector('[data-bcetf="texto"]'); if (inp) setTimeout(() => inp.focus({ preventScroll: true }), 350);
       };
       requestAnimationFrame(() => this.desenharSetas());
+      if (this.testando) this.pintarBarraTeste(true);
       this.pintarTeste(); this.agendarTeste();
       r.querySelectorAll("[data-bcetf]").forEach((el) => { el.addEventListener("input", () => this.agendarTeste()); el.addEventListener("change", () => this.agendarTeste()); });
       if (!this._resizeFx) { this._resizeFx = true; window.addEventListener("resize", () => { if (this.assEd) this.desenharSetas(); }); }

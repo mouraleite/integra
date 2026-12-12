@@ -1954,7 +1954,7 @@
           if (porVoz && CONF.voz.respostaEmAudio && o.resposta) await Promise.race([prepararAudio(o.resposta), new Promise((ok) => setTimeout(ok, 8000))]);
           C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], sugestoes: Array.isArray(o.sugestoes) ? o.sugestoes.slice(0, 4) : [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
-          avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, resposta: o.resposta || "", ferramentas: o.ferramentas || [], sugestoes: o.sugestoes || [], acoes: (o.acoes || []).map((a) => a.tipo), restantes: o.restantes, ms: Date.now() - t0 });
+          avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, resposta: o.resposta || "", ferramentas: o.ferramentas || [], sugestoes: o.sugestoes || [], acoes: (o.acoes || []).map((a) => a.tipo), restantes: o.restantes, ms: Date.now() - t0, etapa: o.etapa != null ? o.etapa : null });
         } catch (e) {
           C.msgs.push({ papel: "assistant", texto: e.message || "Não consegui responder agora.", erro: true, acoes: [{ tipo: "canais" }] });
           avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, erro: e.message || "Erro", ms: Date.now() - t0 });
