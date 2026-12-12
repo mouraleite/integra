@@ -1341,6 +1341,18 @@
     if (temFala()) { try { speechSynthesis.cancel(); } catch (e) {} }
     if (falandoIdx !== null) { falandoIdx = null; if (aoMudarFala) aoMudarFala(); }
   }
+  // 12/12/2026: a resposta falada aparece junto com o áudio: o áudio é preparado antes de mostrar o texto.
+  async function prepararAudio(texto) {
+    if (vozNuvem === false) return;
+    try {
+      const limpo = textoParaFala(texto); if (audiosFala.get(limpo)) return;
+      const o = await api("voz", { texto: limpo });
+      if (o.indisponivel || !o.audio) { vozNuvem = false; return; }
+      const bin = atob(o.audio), buf = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) buf[k] = bin.charCodeAt(k);
+      audiosFala.set(limpo, URL.createObjectURL(new Blob([buf], { type: o.tipo || "audio/mpeg" })));
+    } catch (e) { /* toca pelo caminho normal */ }
+  }
   async function falar(texto, idx) {
     pararFala();
     const meu = ++pedidoFala;
@@ -1541,12 +1553,49 @@
     } catch (e) { /* segue só com o e-mail */ }
     return true;
   }
+  // 12/12/2026: situação do contrato em uma mensagem curta, para depois do extrato.
+  async function situacaoNoChat(c) {
+    const lote = nomeLote(c);
+    if (ehQuitado(c)) return { papel: "assistant", texto: "✅ Este contrato (" + lote + ") está **quitado**: não há nenhuma parcela em aberto.", acoes: [] };
+    const venc = c.vencidas || [];
+    if (venc.length) {
+      const tot = venc.reduce((t, p) => t + (p.valor || 0) + (p.multa || 0) + (p.juros || 0), 0);
+      const cab = "⚠️ Este contrato (" + lote + ") tem **" + venc.length + (venc.length === 1 ? " parcela vencida" : " parcelas vencidas") + "**, " + brl(tot) + " com juros e multa.";
+      if (c.juridico) return { papel: "assistant", texto: cab + " Ele está com o nosso jurídico, então o boleto é feito pela nossa central.", acoes: [{ tipo: "canais" }] };
+      if (c.boletoAberto) {
+        try { const o = await api("boleto", { titulo: c.titulo, parcela: c.boletoAberto.parcelas[0], parcelas: c.boletoAberto.parcelas, dias: 1 });
+          return { papel: "assistant", texto: cab + " Você já tem um boleto delas, com vencimento em " + data(c.boletoAberto.vencimento) + ". Aqui está a 2ª via:", acoes: [Object.assign({ tipo: "boleto" }, o, { titulo: c.titulo })] };
+        } catch (e) { return { papel: "assistant", texto: cab + " Você já tem um boleto delas, com vencimento em " + data(c.boletoAberto.vencimento) + ".", acoes: [{ tipo: "boletos_vencidos", titulo: c.titulo }] }; }
+      }
+      const regra = c.regra || { min: 1, prazo: 2 };
+      const dias = (c.diasUteis || []).slice(0, regra.prazo || 2);
+      if (!dias.length) return { papel: "assistant", texto: cab, acoes: [{ tipo: "boletos_vencidos", titulo: c.titulo }] };
+      const ids = venc.map((p) => p.id);
+      return { papel: "assistant", texto: cab + " Para qual dia você quer o boleto" + (venc.length > 1 ? " de todas elas" : "") + "?",
+        acoes: dias.map((d, k) => ({ tipo: "bol_dia", titulo: c.titulo, dia: k, k, parcelas: ids, rot: (d === new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10) ? "Hoje, " : "") + diaSem(d) + " " + data(d).slice(0, 5) }))
+          .concat(venc.length > 1 ? [{ tipo: "boletos_vencidos", titulo: c.titulo }] : []) };
+    }
+    const prox = (c.aVencer || [])[0];
+    if (!prox) return null;
+    const cab = "📅 Este contrato (" + lote + ") está **em dia**. A próxima parcela, de " + brl(prox.valor) + ", vence em **" + data(prox.venc) + "**.";
+    const bol = (c.boletos || []).find((x) => String(x.id) === String(prox.id) || x.venc === prox.venc);
+    if (bol) {
+      try { const o = await api("boleto", { titulo: c.titulo, parcela: bol.id });
+        return { papel: "assistant", texto: cab + " O boleto já está emitido; aqui está a 2ª via:", acoes: [Object.assign({ tipo: "boleto" }, o, { titulo: c.titulo })] };
+      } catch (e) { return { papel: "assistant", texto: cab + " O boleto já está emitido.", acoes: [{ tipo: "boletos_vencidos", titulo: c.titulo }] }; }
+    }
+    const pode = (c.semBoleto || []).find((x) => String(x.id) === String(prox.id));
+    if (pode && !c.aVencerBloqueado) return { papel: "assistant", texto: cab + " O boleto dela ainda não foi emitido. Quer que eu gere agora?", acoes: [{ tipo: "bol_av", titulo: c.titulo, parcela: prox.id, venc: prox.venc }] };
+    return { papel: "assistant", texto: cab + " O boleto dela ainda não foi emitido; ele fica disponível perto do vencimento.", acoes: [] };
+  }
   function htmlAcao(a, i, j) {
     const b = (txt, cls) => `<button type="button" class="btn ${cls || "sec"} ch-ac" data-chac="${i}|${j}">${txt}</button>`;
     if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
     if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
     if (a.tipo === "antecipar") return b("Antecipar ou quitar");
     if (a.tipo === "extrato") return b("📄 Baixar extrato" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    if (a.tipo === "bol_dia") return b("📅 " + esc(a.rot), a.k === 0 ? "" : "sec");
+    if (a.tipo === "bol_av") return b("📄 Gerar o boleto · vence " + data(a.venc), "");
     if (a.tipo === "canais") return b("📞 Canais de atendimento");
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
@@ -1554,6 +1603,7 @@
     // 13/12/2026: pergunta "Conseguiu…?" com Sim (finaliza o atendimento) e Não (o assistente ajuda).
     if (a.tipo === "fim_sim") return b("👍 Sim", "");
     if (a.tipo === "fim_nao") return b("Não");
+    if (a.tipo === "fim_ok") return b("Não, obrigado. Pode finalizar", "sec");
     if (a.tipo === "agendar") return htmlAgendar(a, i, j);
     if (a.tipo === "dados_ok") return a.feito ? `<div class="ok">✓ Dados confirmados</div>` : b("✓ Está tudo certo", "");
     if (a.tipo === "dados_mudou") return b("✏️ Mudou algo");
@@ -1765,10 +1815,36 @@
             }
             guardarChat(C); redesenhar();
           };
-          if (a.tipo === "fim_sim") { const fb = raiz.querySelector("#ch-fim-bt"); if (fb) fb.click(); return; }
+          // 12/12/2026: "Sim" não encerra mais na hora: pergunta se quer mais alguma coisa; "Não, obrigado" encerra.
+          if (a.tipo === "fim_sim") {
+            C.msgs[i].acoes = (C.msgs[i].acoes || []).filter((x) => x.tipo !== "fim_sim" && x.tipo !== "fim_nao");
+            C.msgs.push({ papel: "user", texto: "Sim" }, { papel: "assistant", texto: "Que bom! 😊 Posso ajudar em mais alguma coisa?", acoes: [{ tipo: "fim_ok" }], sugestoes: listaAtalhos().slice(0, 4).map((x) => x.t) });
+            guardarChat(C); return redesenhar();
+          }
+          if (a.tipo === "fim_ok") { const fb = raiz.querySelector("#ch-fim-bt"); if (fb) fb.click(); return; }
           if (a.tipo === "fim_nao") { C.msgs[i].acoes = []; guardarChat(C); return enviar(a.msg || "Não consegui"); }
           if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números.", "Não consegui abrir o boleto"); }
-          if (a.tipo === "extrato") { const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b); return depois("Conseguiu baixar o extrato?", "Não consegui baixar o extrato"); }
+          // 12/12/2026: depois do extrato, a situação do contrato: quitado, vencidas (boleto no dia que o cliente escolher,
+          // pelas regras do boleto) ou a próxima parcela com a 2ª via já emitida (ou o boleto para gerar).
+          if (a.tipo === "extrato") {
+            const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b);
+            if (C.msgs.some((m, k) => k > i && m.papel === "user")) return;
+            const sit = await situacaoNoChat(c);
+            if (sit) { C.msgs.push(sit); guardarChat(C); redesenhar(); if (sit.acoes && sit.acoes.length) return; }
+            return depois("Conseguiu baixar o extrato?", "Não consegui baixar o extrato");
+          }
+          if (a.tipo === "bol_dia" || a.tipo === "bol_av") {
+            const c = ctDe(a.titulo); if (!c || a.feito) return;
+            b.disabled = true; const txt = b.textContent; b.textContent = "Gerando o boleto…";
+            try {
+              const o = a.tipo === "bol_dia"
+                ? await api("boleto", { titulo: c.titulo, parcela: a.parcelas[0], parcelas: a.parcelas, dias: a.dia + 1 })
+                : await api("boleto-a-vencer", { titulo: c.titulo, parcela: a.parcela });
+              C.msgs[i].acoes = C.msgs[i].acoes.filter((x) => x.tipo !== "bol_dia" && x.tipo !== "bol_av" && x.tipo !== "boletos_vencidos");
+              C.msgs.push({ papel: "assistant", texto: "Pronto! ✅ Aqui está o seu boleto" + (o.vencimento ? ", com vencimento em " + data(o.vencimento) : "") + ".", acoes: [Object.assign({ tipo: "boleto" }, o, { titulo: c.titulo })] });
+              guardarChat(C); return redesenhar();
+            } catch (e) { b.disabled = false; b.textContent = txt; return alert(e.message); }
+          }
           if (est.sim && (a.tipo === "financiamento_time" || a.tipo === "atendimento")) {
             if (a.feito) return;
             const ta = lista.querySelector(`[data-chcompl="${i}|${j}"]`); if (ta) a.complemento = ta.value.trim();
@@ -1875,6 +1951,7 @@
         const t0 = Date.now();
         try {
           const o = await api("chat", Object.assign({ mensagem: t, historico: hist }, C.modo === "financiamento" ? { modo: "financiamento" } : {}, porVoz ? { voz: true } : {}));
+          if (porVoz && CONF.voz.respostaEmAudio && o.resposta) await Promise.race([prepararAudio(o.resposta), new Promise((ok) => setTimeout(ok, 8000))]);
           C.msgs.push({ papel: "assistant", texto: o.resposta || "", acoes: o.acoes || [], sugestoes: Array.isArray(o.sugestoes) ? o.sugestoes.slice(0, 4) : [], ref: o.ref || "", ferramentas: o.ferramentas || [] });
           if (o.restantes != null) C.restantes = o.restantes;
           avisarIntegra({ tipo: "integra-sim", pergunta: t, voz: porVoz, resposta: o.resposta || "", ferramentas: o.ferramentas || [], sugestoes: o.sugestoes || [], acoes: (o.acoes || []).map((a) => a.tipo), restantes: o.restantes, ms: Date.now() - t0 });
