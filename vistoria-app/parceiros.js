@@ -415,19 +415,20 @@
       return `<div class="pc-vb-l"><div class="pc-vb-top"><span>${esc(nomeCurtoObra(e.nome))}</span><span><b>${pct2(e.usadoPctVgv)}</b> de ${pct2(e.pct)} do VGV</span></div>
         <div class="pc-vb-bar"><i style="width:${Math.min(100, p)}%;background:${corVerba(p)}"></i></div></div>`; }).join("")}</section>` : "";
     const planos = b.planos || [], maior = Math.max(1, ...planos.map((x) => (x.realizado || 0) + (x.comprometido || 0)));
-    const planosH = planos.length ? `<section class="card pc-card"><h3>Por plano financeiro</h3><small class="pc-nota">Toque num plano para ver as compras e as notas.</small>
+    const temPago = planos.some((x) => (x.pagamentos || []).length);
+    const planosH = planos.length ? `<section class="card pc-card"><div class="pc-pl-cab"><h3>Por plano financeiro</h3>${temPago ? `<button type="button" class="mk-zip" data-pc-zip="todas">⬇ Todas as notas (.zip)</button>` : ""}</div><small class="pc-nota">Toque num plano para ver as compras e baixar as notas.</small>
       ${planos.map((x, i) => { const u = (x.realizado || 0) + (x.comprometido || 0);
         return `<button type="button" class="pc-vb-l pc-pl" data-pc-pl="${i}"><div class="pc-vb-top"><span>${esc(x.nome)}</span><span><b>${curto(u)}</b> ›</span></div>
           <div class="pc-vb-bar"><i style="width:${u / maior * 100}%;background:#105436"></i></div></button><div class="pc-pl-det" id="pc-pl-${i}" hidden></div>`; }).join("")}</section>` : "";
     return topo + vel + empsH + planosH;
   }
-  function htmlPlanoDet(x) {
+  function htmlPlanoDet(x, i) {
     const linha = (p, pend) => `<div class="mk-pag"><div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${brl(p[5])}</b></div>
       <div class="mk-pag-inf"><span>${pend ? (p[7] ? "Venceu " : "Vence ") : "Pago "}${dataBr(p[2])} · ${esc(nomeCurtoObra(p[6]))}<br>Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""}${p[4] ? " · " + esc(p[4]) : ""}</span>
       ${pend ? `<em class="pc-pend">a pagar</em>` : `<button type="button" class="mk-nota" data-pc-nota="${esc(p[0])}">Nota</button>`}</div></div>`;
     const pg = x.pagamentos || [], pd = x.pendentes || [];
     return `${pd.length ? `<div class="pc-pl-sub">A pagar (${pd.length})</div>${pd.map((p) => linha(p, true)).join("")}` : ""}
-      <div class="pc-pl-sub">Pagos (${x.qtdPagamentos || pg.length})</div>${pg.length ? pg.map((p) => linha(p, false)).join("") : `<p class="pc-nota">Sem pagamentos neste plano.</p>`}
+      <div class="pc-pl-sub pc-pl-sub-z"><span>Pagos (${x.qtdPagamentos || pg.length})</span>${pg.length ? `<button type="button" class="mk-zip" data-pc-zip="${i}">⬇ Notas (.zip)</button>` : ""}</div>${pg.length ? pg.map((p) => linha(p, false)).join("") : `<p class="pc-nota">Sem pagamentos neste plano.</p>`}
       ${(x.qtdPagamentos || 0) > pg.length ? `<p class="pc-nota">Mostrando os ${pg.length} mais recentes.</p>` : ""}`;
   }
   function ligarVerba(raiz) {
@@ -437,25 +438,94 @@
       const i = Number(bt.getAttribute("data-pc-pl")), box = raiz.querySelector("#pc-pl-" + i), x = b && b.planos[i];
       if (!box || !x) return;
       box.hidden = !box.hidden; bt.classList.toggle("on", !box.hidden);
-      if (!box.hidden && !box.innerHTML) { box.innerHTML = htmlPlanoDet(x); ligarNotas(box); }
+      if (!box.hidden && !box.innerHTML) { box.innerHTML = htmlPlanoDet(x, i); ligarNotas(box); }
     }; });
+    ligarZip(raiz);
+  }
+  /* 12/12/2026: notas da verba (MKT e Comercial) como no MKT do app: "Nota" baixa a do título e "Notas (.zip)" junta
+     todas as do plano (ou de todos os planos) num arquivo só, com o nome "NFS 123 - FORNECEDOR". A rota só entrega
+     título que está na verba da própria parceria. */
+  const limpaArq = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\\/:*?"<>|]+/g, " ").replace(/[^\x20-\x7e]+/g, " ").replace(/\s+/g, " ").trim();
+  async function notasDoTitulo(t) {
+    const o = await api("?acao=nota&parceria=" + encodeURIComponent(est.sel) + "&titulo=" + encodeURIComponent(t));
+    return ((o && o.arquivos) || []).map((a) => {
+      const bin = atob(a.b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+      return { nome: a.nome, blob: new Blob([u8], { type: a.tipo }) };
+    });
+  }
+  function salvarArquivo(nome, blob) {
+    const url = URL.createObjectURL(blob);
+    const l = document.createElement("a"); l.href = url; l.download = nome; document.body.appendChild(l); l.click();
+    setTimeout(() => { l.remove(); URL.revokeObjectURL(url); }, 60000);
   }
   function ligarNotas(box) {
     box.querySelectorAll("[data-pc-nota]").forEach((bt) => { bt.onclick = async () => {
       const t = bt.getAttribute("data-pc-nota"); bt.disabled = true; bt.textContent = "…";
       try {
-        const o = await api("?acao=nota&parceria=" + encodeURIComponent(est.sel) + "&titulo=" + encodeURIComponent(t));
-        const arq = (o && o.arquivos) || [];
+        const arq = await notasDoTitulo(t);
         if (!arq.length) { bt.textContent = "sem nota"; return; }
-        arq.forEach((a) => {
-          const bin = atob(a.b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
-          const url = URL.createObjectURL(new Blob([u8], { type: a.tipo }));
-          const l = document.createElement("a"); l.href = url; l.download = a.nome; document.body.appendChild(l); l.click();
-          setTimeout(() => { l.remove(); URL.revokeObjectURL(url); }, 60000);
-        });
+        arq.forEach((a) => salvarArquivo(a.nome, a.blob));
         bt.textContent = "Nota ✓"; bt.disabled = false;
       } catch (e) { bt.disabled = false; bt.textContent = "tentar de novo"; }
     }; });
+    ligarZip(box);
+  }
+  function carregarJsZip() {
+    if (window.JSZip) return Promise.resolve();
+    return new Promise((ok, falha) => {
+      const sc = document.createElement("script");
+      sc.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+      sc.onload = ok; sc.onerror = () => falha(new Error("Não foi possível carregar o compactador."));
+      document.head.appendChild(sc);
+    });
+  }
+  let zipOcupado = false;
+  function ligarZip(raiz) {
+    raiz.querySelectorAll("[data-pc-zip]").forEach((bt) => { bt.onclick = (ev) => { ev.stopPropagation(); baixarZipNotas(bt); }; });
+  }
+  async function baixarZipNotas(bt) {
+    if (zipOcupado) return;
+    const d = (est.dados[est.sel] || {}).d; if (!d) return;
+    const com = est.aba === "vcom", b = com ? d.verbas.comercial : d.verbas.mkt;
+    if (!b) return;
+    const qual = bt.getAttribute("data-pc-zip");
+    const planos = qual === "todas" ? (b.planos || []) : [(b.planos || [])[Number(qual)]].filter(Boolean);
+    const porTit = new Map();
+    planos.forEach((pl) => (pl.pagamentos || []).forEach((p) => { if (!porTit.has(String(p[0]))) porTit.set(String(p[0]), p); }));
+    const lista = [...porTit.values()];
+    if (!lista.length) return;
+    if (lista.length > 60 && !confirm(lista.length + " títulos: o download pode demorar alguns minutos. Continuar?")) return;
+    const txt0 = bt.textContent;
+    zipOcupado = true; bt.disabled = true; bt.textContent = "Preparando…";
+    try {
+      await carregarJsZip();
+      const zip = new window.JSZip(), usados = new Set();
+      let feitos = 0, sem = 0, falhas = 0;
+      for (const p of lista) {
+        bt.textContent = `Baixando… ${feitos} de ${lista.length}`;
+        const arq = await notasDoTitulo(p[0]).catch(() => null);
+        if (arq == null) falhas++; else if (!arq.length) sem++;
+        (arq || []).forEach((a, k) => {
+          const ext = (/\.[a-z0-9]{2,5}$/i.exec(a.nome) || [".pdf"])[0];
+          const base = (limpaArq(p[4]) || "Titulo " + p[0]) + " - " + (limpaArq(p[3]) || "sem fornecedor") + (k ? " (" + (k + 1) + ")" : "");
+          let n = base + ext, i = 2;
+          while (usados.has(n.toLowerCase())) n = base + " (" + i++ + ")" + ext;
+          usados.add(n.toLowerCase());
+          zip.file(n, a.blob);
+        });
+        feitos++;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      if (!Object.keys(zip.files).length) { alert("Nenhuma nota anexada nesses títulos."); return; }
+      const blob = await zip.generateAsync({ type: "blob" });
+      const nomeP = (((est.eu && est.eu.parcerias) || []).find((x) => String(x.id) === String(est.sel)) || {}).nome || "";
+      salvarArquivo(limpaArq("Notas " + (com ? "Comercial" : "MKT") + (nomeP ? " - " + nomeP : "") + " - " + (qual === "todas" ? "todas" : planos[0].nome)) + ".zip", blob);
+      if (sem || falhas) alert((sem ? sem + " título(s) sem nota anexada. " : "") + (falhas ? falhas + " não baixaram (Sienge ocupado); tente de novo." : ""));
+    } catch (e) {
+      alert("Não foi possível baixar as notas: " + ((e && e.message) || e));
+    } finally {
+      zipOcupado = false; bt.disabled = false; bt.textContent = txt0;
+    }
   }
 
   /* 13/12/2026: Relatórios do parceiro. Arquivos gerados no servidor (planilha e PDF; cliente e documento mascarados);
@@ -676,8 +746,12 @@
   function htmlInicio(d) {
     const ts = topicos(d), grupos = [];
     ts.forEach((t) => { if (grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
-    return grupos.map((g) => `<div class="pc-grupo">${esc(g)}</div><div class="pc-topicos">${ts.filter((t) => t.grupo === g).map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
-        <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`).join("")
+    // 12/12/2026: grupos fechados (menos coisa na tela); tocar abre um e fecha o que estava aberto.
+    const ab = grupos.indexOf(est.grupoAberto) >= 0 ? est.grupoAberto : "";
+    return grupos.map((g) => { const itens = ts.filter((t) => t.grupo === g), on = g === ab;
+      return `<div class="pc-gr${on ? " on" : ""}" data-pc-gr="${esc(g)}"><button type="button" class="pc-gr-cab" aria-expanded="${on}"><span>${esc(g)}</span><small>${itens.length} ${itens.length === 1 ? "tópico" : "tópicos"}</small><i>›</i></button>
+        <div class="pc-topicos"${on ? "" : " hidden"}>${itens.map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
+        <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div></div>`; }).join("")
       + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
   }
   function htmlTopico(d) {
@@ -1094,6 +1168,13 @@
     ligarVerba(raiz);
     ligarRel(raiz);
     if (d) ligarFiltroEmps(raiz, d);
+    raiz.querySelectorAll("[data-pc-gr] > .pc-gr-cab").forEach((b) => { b.onclick = () => {
+      const gr = b.parentNode, abrir = !gr.classList.contains("on");
+      raiz.querySelectorAll("[data-pc-gr]").forEach((o) => { o.classList.remove("on"); o.querySelector(".pc-topicos").hidden = true; o.querySelector(".pc-gr-cab").setAttribute("aria-expanded", "false"); });
+      est.grupoAberto = abrir ? gr.getAttribute("data-pc-gr") : "";
+      if (abrir) { gr.classList.add("on"); gr.querySelector(".pc-topicos").hidden = false; b.setAttribute("aria-expanded", "true");
+        setTimeout(() => { try { gr.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {} }, 30); }
+    }; });
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
     if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };

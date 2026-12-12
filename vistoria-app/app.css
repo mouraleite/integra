@@ -2108,3 +2108,17 @@ button.pc-pl { margin-top: 12px; }
 .rc-dias { font-size: .74rem; font-weight: 700; border-radius: 999px; padding: 3px 9px; }
 .rc-d1 { background: #ecfdf5; color: #047857; } .rc-d2 { background: #fffbeb; color: #b45309; } .rc-d3 { background: #fef2f2; color: #b91c1c; }
 .rc-mais { font-size: .8rem; color: #64748b; }
+
+/* 12/12/2026: portal do parceiro — grupos em sanfona (um aberto por vez) e ZIP das notas. */
+.pc-gr { background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; margin: 10px 0; box-shadow: 0 1px 3px rgba(0,0,0,.05); overflow: hidden; }
+.pc-gr-cab { display: flex; align-items: center; gap: 8px; width: 100%; padding: 15px 16px; background: #fff; border: 0; text-align: left; font: inherit; cursor: pointer; }
+.pc-gr-cab span { flex: 1; font-size: .92rem; font-weight: 800; color: var(--verde); }
+.pc-gr-cab small { font-size: .74rem; color: #64748b; }
+.pc-gr-cab i { font-style: normal; color: #94a3b8; font-size: 1.2rem; transition: transform .2s; }
+.pc-gr.on .pc-gr-cab i { transform: rotate(90deg); }
+.pc-gr.on .pc-gr-cab { border-bottom: 1px solid #eef2ef; }
+.pc-gr .pc-topicos { border: 0; border-radius: 0; box-shadow: none; }
+.pc-pl-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pc-pl-cab h3 { margin: 0; }
+.pc-pl-cab .mk-zip, .pc-pl-sub-z .mk-zip { width: auto; margin: 0; padding: 4px 10px; font-size: .72rem; text-transform: none; letter-spacing: 0; }
+.pc-pl-sub-z { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
