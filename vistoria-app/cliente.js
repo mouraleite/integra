@@ -1606,7 +1606,7 @@
     const d = est.cadastro || {};
     const fones = (d.telefones || []).map((p) => foneFmt(p)).join(", ");
     return { papel: "assistant", confDados: true,
-      texto: CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem") + "\n\nAntes de começarmos: uma vez por ano conferimos os seus dados de contato. Eles continuam certos?\n\n"
+      texto: CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem") + "\n\nAntes de começarmos, seus dados de contato continuam certos? Assim você recebe sempre as novidades e os comunicados importantes.\n\n"
         + "**E-mail:** " + (d.email || "não informado") + "\n**Telefone:** " + (fones || "não informado") + "\n**Endereço:** " + (endTxt(d.endereco) || "não informado"),
       acoes: [{ tipo: "dados_ok" }, { tipo: "dados_mudou" }] };
   }
