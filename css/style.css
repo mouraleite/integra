@@ -14753,7 +14753,7 @@ a.pc-arq:hover { border-color: #105436; }
 .hg-t-local small { color: #94a3b8; font-size: .74rem; }
 .hg-t-local a { color: #0369a1; }
 .hg-t-dias { display: flex; flex-direction: column; gap: 4px; }
-.hg-t-dia { display: grid; grid-template-columns: 64px 30px 1fr 52px; align-items: center; gap: 8px; background: rgba(255,255,255,.7); border: 1px solid #eef2f7; border-radius: 9px; padding: 6px 10px; font-size: .8rem; color: #475569; }
+.hg-t-dia { display: flex; flex-direction: column; gap: 4px; background: rgba(255,255,255,.75); border: 1px solid #eef2f7; border-radius: 10px; padding: 7px 10px; font-size: .8rem; color: #475569; }
 .hg-t-dia.hoje { border-color: #7dd3fc; background: #f0f9ff; }
 .hg-t-nome { font-weight: 700; text-transform: capitalize; color: #334155; }
 .hg-t-ic { font-size: 1.3rem; line-height: 1; text-align: center; }
@@ -14991,3 +14991,32 @@ a.pc-arq:hover { border-color: #105436; }
 .clo-leg i.rk-alto { background: #ef4444; } .clo-leg i.rk-medio { background: #fbbf24; } .clo-leg i.rk-baixo { background: #86efac; }
 .clo-leg .clo-fonte { margin-left: auto; color: #94a3b8; }
 @media (max-width: 1100px) { .clo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 13/12/2026: Home › gráfico de vendas, distratos e saldo (12 meses / mês) e previsão com mín/máx, mm e horário da chuva. */
+.hg-graf-modo { display: inline-flex; background: #f1f5f9; border-radius: 999px; padding: 3px; }
+.hg-graf-modo button { border: 0; background: transparent; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: .76rem; font-weight: 600; color: #64748b; cursor: pointer; }
+.hg-graf-modo button.on { background: #fff; color: #14532d; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+.hg-graf-tot { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr); gap: 10px; margin: 4px 0 12px; }
+.hg-graf-tot > div { border-radius: 10px; padding: 8px 12px; background: #f8fafc; }
+.hg-graf-tot small { display: block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+.hg-graf-tot b { font-size: 1.45rem; font-weight: 800; line-height: 1.15; }
+.hg-graf-tot .v { background: #f0fdf4; } .hg-graf-tot .v b { color: #15803d; }
+.hg-graf-tot .d { background: #fef2f2; } .hg-graf-tot .d b { color: #dc2626; }
+.hg-graf-tot .s.pos b { color: #14532d; } .hg-graf-tot .s.neg b { color: #b91c1c; }
+.hg-graf-tot .p span { display: block; margin-top: 4px; font-size: .85rem; font-weight: 600; color: #334155; }
+.hg-graf-leg { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-top: 8px; font-size: .75rem; color: #64748b; }
+.hg-graf-leg span { display: inline-flex; align-items: center; gap: 6px; } .hg-graf-leg em { font-style: normal; }
+.hg-graf-leg i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.hg-graf-leg i.v { background: #4ade80; } .hg-graf-leg i.d { background: #fca5a5; } .hg-graf-leg i.s { height: 3px; border-radius: 2px; background: #14532d; width: 16px; }
+.hg-t-l1 { display: grid; grid-template-columns: 62px 26px auto 1fr auto; align-items: center; gap: 8px; }
+.hg-t-nome small { display: block; font-size: .66rem; font-weight: 500; color: #94a3b8; }
+.hg-t-min, .hg-t-max { font-weight: 800; font-size: .88rem; white-space: nowrap; }
+.hg-t-min { color: #0284c7; } .hg-t-max { color: #ea580c; }
+.hg-t-min small, .hg-t-max small { font-size: .62rem; font-weight: 600; color: #94a3b8; margin-right: 2px; }
+.hg-t-l2 { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 70px; font-size: .74rem; color: #0369a1; }
+.hg-t-l2 b { font-weight: 800; }
+.hg-t-l2.seco { color: #94a3b8; }
+.hg-t-dia.chuva { background: #eff6ff; border-color: #bfdbfe; }
+.hg-t-hoje { display: flex; align-items: center; gap: 8px; border-radius: 10px; padding: 8px 10px; margin: -4px 0 10px; font-size: .8rem; background: #f8fafc; color: #475569; }
+.hg-t-hoje.chuva { background: #dbeafe; color: #1e3a8a; }
+.hg-t-fonte { display: block; margin-top: 8px; font-size: .68rem; color: #94a3b8; }
