@@ -250,7 +250,6 @@
     const base = filtrados(true);
     const vis = filtrados(false);
     const soma = (l) => l.reduce((s, p) => s + p.valor, 0);
-    const mais30 = base.filter((p) => p.dias > 30);
     const opt = (v, rot, atual) => `<option value="${esc(v)}" ${v === atual ? "selected" : ""}>${esc(rot)}</option>`;
     const obras = {}, forns = {};
     (est.pedidos || []).forEach((p) => { if (p.obra) obras[p.obra] = nomeObra(p); if (p.forn) forns[p.forn] = nomeForn(p); });
@@ -282,9 +281,8 @@
       <div class="cp-kpis">
         <div><b>${int(base.length)}</b><span>pedidos sem nota</span></div>
         <div><b>${brlCurto(soma(base))}</b><span>valor dos pedidos</span></div>
-        <div class="${mais30.length ? "ruim" : ""}"><b>${int(mais30.length)}</b><span>há mais de 30 dias · ${brlCurto(soma(mais30))}</span></div>
       </div>
-      <div class="cp-faixas">${faixas}</div>
+      <div class="cp-faixas-tit">Tempo desde o pedido</div><div class="cp-faixas">${faixas}</div>
       <div class="card cp-filtros">
         <select id="cp-f-obra">${opt("", "Todas as obras", est.fObra)}${ordena(obras).map((k) => opt(k, obras[k], est.fObra)).join("")}</select>
         <select id="cp-f-forn">${opt("", "Todos os fornecedores", est.fForn)}${ordena(forns).map((k) => opt(k, forns[k], est.fForn)).join("")}</select>

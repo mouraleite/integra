@@ -1556,3 +1556,15 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .vd-sel { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; background: #f1f5f3; border-radius: 10px; padding: 7px 10px; margin: 2px 0 6px; font-size: .82rem; color: #334155; }
 .vd-sel b { color: var(--verde); font-size: .9rem; }
 .vd-graf-box canvas { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+/* 12/12/2026: Compras › só 2 números grandes; as faixas de prazo ficam discretas (filtro) */
+.cp-kpis { grid-template-columns: repeat(2, 1fr); }
+.cp-kpis b { font-size: 1.2rem; }
+.cp-kpis span { font-size: .72rem; }
+.cp-faixas-tit { font-size: .68rem; color: var(--suave); margin: 2px 2px 4px; text-transform: uppercase; letter-spacing: .03em; }
+.cp-faixas { gap: 4px; }
+.cp-faixa { border: 1px solid var(--borda) !important; border-radius: 8px; padding: 4px 2px; background: #fbfcfb; }
+.cp-faixa b { font-size: .8rem; font-weight: 600; color: #334155; }
+.cp-faixa b::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 4px 1px 0; vertical-align: middle; background: var(--fx, #94a3b8); }
+.cp-faixa.f-a { --fx: #16a34a; } .cp-faixa.f-b { --fx: #eab308; } .cp-faixa.f-c { --fx: #f97316; } .cp-faixa.f-d { --fx: #dc2626; }
+.cp-faixa span, .cp-faixa small { font-size: .58rem; }
+.cp-faixa.on { background: var(--claro); outline: 1.5px solid var(--verde); }
