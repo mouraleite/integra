@@ -66,6 +66,7 @@
     try {
       const s = await window.DadosNucleo.lerConfig("risco_cancelamento", "comercial");
       est.dados = s && s.exists() ? s.data() : null;
+      est.lidoEm = Date.now();
     } catch (e) {
       est.erro = (e && e.message) || String(e);
     }
@@ -426,7 +427,8 @@
     est.raiz = raiz;
     if (!window.DadosNucleo) { est.erro = "Banco do Integra não carregou. Atualize o app."; pintar(); return; }
     pintar();
-    carregar();
+    // 12/12/2026: com o documento lido pela Home há menos de 10 min, a tela já abre pintada e só atualiza por trás.
+    if (!(est.dados && est.lidoEm && Date.now() - est.lidoEm < 10 * 60e3)) carregar();
     conferirPode();
   }
 

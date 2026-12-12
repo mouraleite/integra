@@ -738,6 +738,7 @@
     setTimeout(() => t.remove(), 8000);
   }
   async function avisarFim(ok) {
+    if (est.silencio) return;
     const naTela = !document.hidden && window.location.hash === "#vendas";
     if (naTela && !est.avisar) return;
     const titulo = ok ? "Vendas e distratos atualizados" : "Vendas e distratos não atualizaram";
@@ -788,7 +789,15 @@
     est.raiz = raiz;
     if (!C()) { pintar(); return; }
     if (est.carregado && !forcar) { pintar(); return; }
+    if (est.carregando && !forcar) { pintar(); return; } // a abertura já está buscando: pinta ao terminar
     await recarregar(!!forcar);
+  }
+
+  // 12/12/2026: busca o período padrão durante a abertura do app, sem tela e sem aviso.
+  async function preparar() {
+    if (!C() || est.carregado || est.carregando) return;
+    est.silencio = true;
+    try { await recarregar(false); } finally { est.silencio = false; }
   }
 
   // 10/12/2026: situação do batimento comercial (_meta) e pedido para o servidor preencher a tabela.
@@ -808,5 +817,5 @@
     } catch (e) {}
   }
 
-  window.IntegraCelularVendas = { abrir, _est: est, metaBatimento, pedirBatimento };
+  window.IntegraCelularVendas = { abrir, preparar, _est: est, metaBatimento, pedirBatimento };
 })();

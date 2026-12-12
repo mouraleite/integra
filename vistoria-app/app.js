@@ -130,6 +130,7 @@
   const PORTAL_CORRETOR = "https://mouraleite.cvcrm.com.br/corretor";
   // 11/12/2026: logo sem fundo branco e três entradas (funcionário, cliente, parceiro terrenista).
   function telaEntrar(erro) {
+    if (window.fecharAbertura) window.fecharAbertura();
     const op = (id, ic, tit, sub, href) => `<${href ? `a href="${href}"` : `button type="button" id="${id}"`} class="entrar-op">
         <span class="ic">${ic}</span><span class="tx"><b>${tit}</b><small>${sub}</small></span><span class="seta">›</span></${href ? "a" : "button"}>`;
     raiz.innerHTML = `<div class="entrar">
@@ -153,6 +154,7 @@
   }
 
   function telaAviso(titulo, texto) {
+    if (window.fecharAbertura) window.fecharAbertura();
     raiz.innerHTML = `<header>
         <img src="/vistoria-app/icone-192.png?v=2" alt="">
         <div class="tit"><b>Moura Leite</b><span>${esc(estado.conta ? estado.conta.username : "")}</span></div>
@@ -809,7 +811,7 @@
       if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
       const d = await window.DadosNucleo.lerConfig("risco_cancelamento", "comercial");
       return d && d.exists() ? d.data() : { itens: [] };
-    })().then((d) => { resumo.risco = d; }, () => { if (!resumo.risco) resumo.risco = { erro: true }; }).then(pinta));
+    })().then((d) => { resumo.risco = d; const R = window.IntegraCelularRisco; if (R && R._est && d && !d.erro) { R._est.dados = d; R._est.lidoEm = Date.now(); } }, () => { if (!resumo.risco) resumo.risco = { erro: true }; }).then(pinta));
     if (podeMod("obras")) tarefas.push((async () => {
       if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
       return lerEntregas();
@@ -857,6 +859,19 @@
     return uso.rank;
   }
   /** A barra de baixo: favoritos + os mais usados até completar 4. auto = ids preenchidos sozinhos. */
+  // 12/12/2026: adianta os dados das telas da barra de baixo (só as liberadas), sem pintar nada. Erro é silencioso:
+  // a tela, ao abrir, busca de novo. Cobrança fica pronta pelo resumoHome; Risco pelo carregarResumo.
+  function aquecer() {
+    try {
+      const ids = barra().todos;
+      const V = window.IntegraCelularVendas;
+      if (ids.includes("vendas") && podeMod("vendas") && V && V.preparar) {
+        const vai = () => V.preparar().catch(() => {});
+        if (window.sb) vai(); else window.addEventListener("supabase-pronto", vai, { once: true });
+      }
+    } catch (e) {}
+  }
+
   function barra() {
     const favs = favoritos(), ids = liberados().map((m) => m.id);
     const auto = rankUso().filter((id) => ids.includes(id) && !favs.includes(id)).slice(0, Math.max(0, MAX_FAV - favs.length));
@@ -1179,6 +1194,9 @@
       // Só um módulo (ex.: vistoriador): abre direto nele, como o app de vistorias fazia.
       const pedido = String(window.location.hash || "").replace(/^#/, "");
       estado.tela = mods.some((m) => m.id === pedido) ? pedido : (mods.length === 1 ? mods[0].id : "inicio");
+      // 12/12/2026: enquanto a abertura (5 s) está na tela, já busca a Home e as telas da barra de baixo.
+      if (estado.tela !== "inicio") carregarResumo();
+      aquecer();
       if (mods.some((m) => m.id === "vistoria")) { try { await carregarVistorias(); } catch (e) {} }
       await abrirTela();
     } catch (e) {
