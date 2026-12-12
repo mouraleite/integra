@@ -138,18 +138,29 @@
   #bl-root .ml-load { padding: 22px 16px; }
   #bl-root .ml-load .bl-bt { margin-top: 2px; }
   #bl-root .bl-tb1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; }
-  #bl-root .bl-tb1 .bl-fil { flex: 0 1 260px; font: inherit; font-size: .85rem; height: 34px; padding: 0 10px; border: 1.5px solid #94a3b8; border-radius: 8px; outline: none; }
+  #bl-root .bl-tb1 .bl-fil { flex: 0 1 240px; font: inherit; font-size: .85rem; height: 34px; padding: 0 10px; border: 1.5px solid #94a3b8; border-radius: 8px; outline: none; }
   #bl-root .bl-tb1 .bl-fil:focus { border-color: #105436; box-shadow: 0 0 0 3px rgba(16,84,54,.12); }
   #bl-root .bl-fc { border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: .8rem; font-weight: 600; color: #334155; cursor: pointer; white-space: nowrap; }
   #bl-root .bl-fc b { margin-left: 4px; color: #64748b; font-weight: 700; }
   #bl-root .bl-fc:hover { border-color: #105436; }
   #bl-root .bl-fc.on { background: #105436; border-color: #105436; color: #fff; } #bl-root .bl-fc.on b { color: #d1fae5; }
-  #bl-root .bl-t1wrap { overflow: auto; max-height: calc(100vh - 260px); border: 1px solid #e2e8f0; border-radius: 10px; }
-  #bl-root table.bl-t1 { table-layout: fixed; min-width: 900px; }
-  #bl-root table.bl-t1 th { position: sticky; top: 0; z-index: 2; background: #f8fafc; white-space: nowrap; padding: 8px; }
-  #bl-root table.bl-t1 td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 7px 8px; height: 22px; vertical-align: middle; }
-  #bl-root table.bl-t1 tbody tr:nth-child(even) td { background: #fcfdfd; }
-  #bl-root table.bl-t1 tbody tr.bl-rl:hover td { background: #f0fdf4; }
+  /* 12/12/2026: listas no padrão de tabela do Integra (cc-table: cabeçalho verde fixo, zebra, uma linha por cliente). */
+  #bl-root .bl-t1wrap.cc-scroll { max-height: calc(100vh - 250px); }
+  #bl-root table.bl-t1.cc-table { min-width: 1040px; font-size: .76rem; }
+  #bl-root table.bl-t1.cc-table thead th { white-space: nowrap; padding: 8px 8px; color: #fff; background: #1b8253; text-transform: none; letter-spacing: 0; font-size: .74rem; }
+  #bl-root table.bl-t1.cc-table td { padding: 6px 8px; height: 24px; }
+  #bl-root table.bl-t1 td .bl-meta { display: inline; }
+  #bl-root table.bl-t1 .c { text-align: center; } #bl-root table.bl-t1 th.n, #bl-root table.bl-t1 td.n { text-align: right; }
+  #bl-root table.bl-t1 .bl-ck { width: 16px; height: 16px; accent-color: #105436; margin: 0; cursor: pointer; vertical-align: middle; }
+  #bl-root .bl-ext { border: 1px solid #b7d4c3; background: #fff; border-radius: 7px; width: 30px; height: 26px; padding: 0; font-size: .85rem; line-height: 1; cursor: pointer; }
+  #bl-root .bl-ext:hover { background: #e7f6ee; } #bl-root .bl-ext[disabled] { opacity: .6; cursor: wait; }
+  #bl-root .bl-lt { color: #334155; } #bl-root .bl-lt i { font-style: normal; color: #94a3b8; }
+  /* Barra: filtros à esquerda, ações à direita, todas na mesma altura e sem encavalar. */
+  #bl-root .bl-tb1 .bl-fc { height: 34px; display: inline-flex; align-items: center; }
+  #bl-root .bl-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; justify-content: flex-end; }
+  #bl-root .bl-acoes .bl-bt { height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: .82rem; }
+  #bl-root .bl-acoes .bl-bt.blk { background: #111827; border-color: #111827; color: #fff; }
+  #bl-root .bl-acoes .bl-bt[disabled] { opacity: .5; cursor: not-allowed; }
   #bl-root .bl-nm { font-weight: 700; color: #0f172a; } #bl-root .bl-cd { color: #94a3b8; font-size: .76rem; margin-left: 6px; }
   #bl-root .bl-mot { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; margin-right: 4px; color: #fff; }
   #bl-root .bl-jz { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; }
@@ -373,12 +384,86 @@
       return { score: res.semHistorico ? null : res.score, faixa: res.faixa, nivel: ver.nivel, veredito: ver.titulo, motivos: ver.motivos.concat(ver.obs || []), principais: ver.motivos || [], obs: ver.obs || [], pendencias: ver.pendencias || [],
         quitados: n.quitado, emDia: n.adimplente, atraso: n.inadimplente, distratos: (n.distrato || 0) + (n.distratoEmDia || 0),
         vencidas: contratos.reduce((t, x) => t + ((x.situacao === "inadimplente" || x.situacao === "acessorio") ? x.vencidasHoje : 0), 0),
-        juridico: jur.status, blackList: !!this.naLista(id) };
+        juridico: jur.status, blackList: !!this.naLista(id),
+        tit: contratos.filter((x) => x.situacao !== "acessorio" && x.titulo).map((x) => ({ t: String(x.titulo), u: x.unidade || "", s: x.situacao })) };
+    },
+    // 12/12/2026: extrato do Sienge de todos os lotes do cliente num PDF só (mesmo caminho do Relacionamento: proxy + pdf-lib).
+    carregarPdfLib() {
+      if (window.PDFLib) return Promise.resolve(window.PDFLib);
+      if (this._pdfLib) return this._pdfLib;
+      this._pdfLib = new Promise((ok, falha) => {
+        const sc = document.createElement("script");
+        sc.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js";
+        sc.onload = () => (window.PDFLib ? ok(window.PDFLib) : falha(new Error("pdf-lib indisponível")));
+        sc.onerror = () => { this._pdfLib = null; falha(new Error("Não consegui carregar o juntador de PDF.")); };
+        document.head.appendChild(sc);
+      });
+      return this._pdfLib;
+    },
+    async extratoBytes(id, titulo) {
+      const res = await SiengeApiService.getCustomerFinancialStatementsPdf(id, titulo);
+      const r0 = res && res.results && res.results[0];
+      const url = r0 && (r0.urlReport || r0.value);
+      if (!url) throw new Error("o Sienge não devolveu o extrato do título " + titulo);
+      const resp = await fetch(`/api/proxy-download?url=${encodeURIComponent(url)}&filename=extrato.pdf`);
+      if (!resp.ok) throw new Error("falha ao baixar o extrato do título " + titulo + " (" + resp.status + ")");
+      return resp.arrayBuffer();
+    },
+    async baixarExtratos(id, tits, btn) {
+      if (typeof SiengeApiService === "undefined" || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return toast("Extrato indisponível nesta tela.", "error");
+      const txt = btn ? btn.textContent : "";
+      if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+      try {
+        let L = (tits || []).filter((x) => x && x.t);
+        const ativos = L.filter((x) => x.s !== "distratado"); if (ativos.length) L = ativos;
+        if (!L.length) {
+          const b = await SiengeApiService.getReceivableBills(id).catch(() => null);
+          const rbs = Array.isArray(b) ? b : (b && b.results) || [];
+          L = rbs.map((r) => ({ t: String(r.receivableBillId || r.id || ""), u: r.unityName || "" })).filter((x) => x.t);
+        }
+        const vistos = new Set(); L = L.filter((x) => !vistos.has(x.t) && vistos.add(x.t));
+        if (!L.length) return toast("Este cliente não tem título de lote para tirar o extrato.", "warning");
+        const partes = []; const erros = [];
+        for (const x of L) { try { partes.push(await this.extratoBytes(id, x.t)); } catch (e) { erros.push(e.message || String(e)); } }
+        if (!partes.length) throw new Error(erros[0] || "nenhum extrato");
+        let bytes = partes[0];
+        if (partes.length > 1) {
+          const { PDFDocument } = await this.carregarPdfLib();
+          const out = await PDFDocument.create();
+          for (const b of partes) { const d = await PDFDocument.load(b, { ignoreEncryption: true }); (await out.copyPages(d, d.getPageIndices())).forEach((pg) => out.addPage(pg)); }
+          bytes = await out.save();
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        a.download = "Extrato-" + id + ".pdf";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+        toast(partes.length > 1 ? `Extrato de ${partes.length} lotes num PDF só.` : "Extrato baixado.");
+        if (erros.length) toast("Sem extrato: " + erros.join("; "), "warning");
+      } catch (e) { toast("Não consegui gerar o extrato: " + (e.message || e), "error"); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = txt; } }
+    },
+    // 12/12/2026: marcar clientes do relatório por cidade e gravar todos na black list de uma vez.
+    async gravarSelecionados() {
+      const C = this.cid; if (!podeEditar()) return;
+      const sel = (C.rel || []).filter((x) => C.sel && C.sel.has(x.id) && !this.naLista(x.id));
+      if (!sel.length) return toast("Marque os clientes que ainda não estão na black list.", "warning");
+      const motivo = (prompt(`Motivo para incluir ${sel.length} cliente(s) na black list:`, "Venda não recomendada · relatório de " + this.nomeCidade(C.cidade)) || "").trim();
+      if (motivo.length < 5) return toast("Escreva o motivo (pelo menos 5 letras).", "warning");
+      try {
+        await this.carregarLista();
+        const ids = new Set(sel.map((x) => String(x.id))), em = new Date().toISOString(), por = usuario();
+        await this.gravar((this.lista.itens || []).filter((x) => !ids.has(String(x.customerId))).concat(sel.map((x) => ({ customerId: String(x.id), nome: x.name, doc: so(x.cpf) || so(x.cnpj), motivo: motivo.slice(0, 300), por, em }))));
+        sel.forEach((x) => { x.blackList = true; });
+        C.sel = new Set(); this.nr.em = 0;
+        toast(`${sel.length} cliente(s) gravado(s) na black list.`);
+      } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
+      this.render();
     },
     async gerarCidade(cidade) {
       const C = this.cid;
       if (!cidade || C.rodando) return;
-      C.cidade = cidade; C.filtro = ""; C.q = ""; C.lim = 300;
+      C.cidade = cidade; C.filtro = ""; C.q = ""; C.lim = 300; C.sel = new Set();
       if (C.cache[cidade]) { C.rel = C.cache[cidade]; return this.render(); }
       C.rodando = true; C.cancelar = false; C.feitos = 0; C.total = 0; C.rel = []; this.render();
       this.nr.em = 0; // a lista "Não recomendada" relê os scores guardados
@@ -455,6 +540,11 @@
       const vis = this.ordenar(this.visCidade());
       const chip = (k, t) => `<button type="button" class="bl-fc${C.filtro === k ? " on" : ""}" data-blcf="${k}">${t}<b>${k ? cont[k] || 0 : rel.length}</b></button>`;
       const JZ = { sub_judice: ["Sub judice", "#7c2d12", "#fff1f2"], passou: ["Passou", "#b45309", "#fffbeb"] };
+      if (!(C.sel instanceof Set)) C.sel = new Set();
+      const ed = podeEditar();
+      const marcaveis = vis.filter((x) => !x.blackList);
+      const nSel = marcaveis.filter((x) => C.sel.has(x.id)).length;
+      const todosMarc = marcaveis.length > 0 && nSel === marcaveis.length;
       const linhas = vis.slice(0, C.lim || 300).map((x) => {
         const [cor, fundo, ic] = COR[x.nivel] || ["#64748b", "#f1f5f9", "❔"];
         const fx = (ScoreCliente.FAIXAS || []).find((f) => f.nome === x.faixa);
@@ -463,15 +553,17 @@
         const mot = (x.principais || [])[0] || (x.obs || [])[0] || "";
         const todos = (x.principais || []).concat(x.obs || [], (x.pendencias || []).map((p) => "Pendência: " + p)).join("\n");
         const jz = JZ[x.juridico];
-        return `<tr class="bl-rl" data-blcabrir="${esc(x.id)}" title="${esc(todos)}">
+        return `<tr class="bl-rl is-clicavel" data-blcabrir="${esc(x.id)}" title="${esc(todos)}">
+          ${ed ? `<td class="c"><input type="checkbox" class="bl-ck" data-blck="${esc(x.id)}" ${C.sel.has(x.id) ? "checked" : ""} ${x.blackList ? "disabled title=\"Já está na black list\"" : ""}></td>` : ""}
           <td><span class="bl-nm">${esc(x.name)}</span><span class="bl-cd">${esc(x.id)}</span>${x.blackList ? ` <span class="bl-mot" style="background:#111827">⛔</span>` : ""}</td>
           <td class="bl-meta">${esc(doc(x)) || "—"}</td>
-          <td>${x.score != null ? `<span class="bl-sc" style="background:${fx ? fx.cor : "#64748b"}" title="${esc(x.faixa || "")}">${esc(x.score)}</span>` : "—"}</td>
+          <td class="c">${x.score != null ? `<span class="bl-sc" style="background:${fx ? fx.cor : "#64748b"}" title="${esc(x.faixa || "")}">${esc(x.score)}</span>` : "—"}</td>
           <td><span class="bl-vd" style="color:${cor};background:${fundo}">${ic} ${esc({ nao: "Não recomendada", cautela: "Cautela", sim: "Pode vender", novo: "Sem histórico" }[x.nivel] || x.veredito || "")}</span></td>
           <td class="bl-meta">${(x.pendencias || []).length ? "📌 " : ""}${esc(mot)}</td>
           <td>${lotes}</td>
-          <td class="n">${x.vencidas ? `<span class="bl-neg">${x.vencidas}</span>` : "—"}</td>
-          <td>${jz ? `<span class="bl-jz" style="color:${jz[1]};background:${jz[2]}">${jz[0]}</span>` : ""}</td></tr>`;
+          <td class="c">${x.vencidas ? `<span class="bl-neg">${x.vencidas}</span>` : "—"}</td>
+          <td>${jz ? `<span class="bl-jz" style="color:${jz[1]};background:${jz[2]}">${jz[0]}</span>` : ""}</td>
+          <td class="c"><button type="button" class="bl-ext" data-blcext="${esc(x.id)}" title="Extrato do Sienge de todos os lotes do cliente">📄</button></td></tr>`;
       }).join("");
       return `<div class="bl-card">
         ${C.cidades === "carregando" ? carregando("bl-cload", "Lendo as cidades dos clientes…", 10) : !Array.isArray(C.cidades) ? carregando("bl-cload", "Carregando as cidades…", 6) : `
@@ -485,9 +577,9 @@
         ${C.rodando ? carregando("bl-rload", C.total ? `Consultando no Sienge os clientes que moram em ${this.nomeCidade(C.cidade)}: ${C.feitos} de ${C.total}` : "Procurando os clientes que moram em " + this.nomeCidade(C.cidade) + "…", C.total ? C.feitos / C.total * 100 : 8, `<button type="button" class="bl-bt" data-blccancel>Cancelar</button>`) : ""}
         ${rel.length ? `<div class="bl-tb1" style="margin-top:12px">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont.novo ? chip("novo", "🆕 Sem histórico") : ""}${cont["?"] ? chip("?", "Sem consulta") : ""}
           <input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
-          <span style="flex:1"></span><button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div>
-          <div class="bl-t1wrap"><table class="bl-t1"><colgroup><col style="width:26%"><col style="width:130px"><col style="width:62px"><col style="width:165px"><col><col style="width:230px"><col style="width:76px"><col style="width:96px"></colgroup>
-          <thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Score</th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="n">Vencidas</th><th>Jurídico</th></tr></thead><tbody>${linhas}</tbody></table></div>
+          <div class="bl-acoes">${ed ? `<button type="button" class="bl-bt blk" data-blcgravar ${nSel ? "" : "disabled"} title="Grava os clientes marcados na black list">⛔ Gravar na black list${nSel ? ` (${nSel})` : ""}</button>` : ""}<button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div></div>
+          <div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup>${ed ? `<col style="width:36px">` : ""}<col style="width:24%"><col style="width:122px"><col style="width:58px"><col style="width:150px"><col><col style="width:190px"><col style="width:72px"><col style="width:88px"><col style="width:60px"></colgroup>
+          <thead><tr>${ed ? `<th class="c"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th>CPF/CNPJ</th><th class="c">Score</th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="c">Vencidas</th><th>Jurídico</th><th class="c">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${vis.length > (C.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blcmais>Mostrar mais (${vis.length - (C.lim || 300)})</button>` : ""}
           <div class="bl-meta" style="margin-top:6px">Passe o mouse na linha para ver todos os motivos. Clique para abrir o diagnóstico.</div>` : (!C.rodando && C.cidade && Array.isArray(C.rel) ? `<div class="bl-vazio" style="margin-top:8px">Nenhum cliente com lote mora em ${esc(this.nomeCidade(C.cidade))}.</div>` : "")}
       </div>`;
@@ -503,7 +595,7 @@
       N.carregando = true; N.pct = 5; N.txt = "Lendo a black list e o sub judice…"; this.render();
       const passo = (t, p) => { N.txt = t; N.pct = p; progresso("bl-nload", t, p); };
       const M = {};
-      const add = (id, name, docv, k) => { id = String(id); const x = M[id] || (M[id] = { id, name: name || "", cpf: "", cnpj: "", mot: [], lotes: 0, vencido: 0, emps: [] }); if (!x.name && name) x.name = name; if (docv && !x.cpf && !x.cnpj) { const d = so(docv); if (d.length === 14) x.cnpj = d; else x.cpf = d; } if (!x.mot.includes(k)) x.mot.push(k); return x; };
+      const add = (id, name, docv, k) => { id = String(id); const x = M[id] || (M[id] = { id, name: name || "", cpf: "", cnpj: "", mot: [], lotes: 0, vencido: 0, emps: [], tit: [] }); if (!x.name && name) x.name = name; if (docv && !x.cpf && !x.cnpj) { const d = so(docv); if (d.length === 14) x.cnpj = d; else x.cpf = d; } if (!x.mot.includes(k)) x.mot.push(k); return x; };
       try {
         await this.carregarLista();
         (this.lista.itens || []).forEach((b) => { const x = add(b.customerId, b.nome, b.doc, "bl"); x.blMotivo = b.motivo || ""; });
@@ -515,18 +607,34 @@
         }
         passo("Lendo os lotes com parcela vencida hoje…", 30);
         for (let de = 0; de < 30000; de += 1000) {
-          const r = await window.sb.from("estoque_comercial").select("id, customer_id, customer_name, customer_doc, enterprise_name, name, kpi_vencidas, rel_fin, quitado").gt("kpi_vencidas", 0).order("id").range(de, de + 999);
+          const r = await window.sb.from("estoque_comercial").select("id, customer_id, customer_name, customer_doc, enterprise_name, name, receivable_bill_id, kpi_vencidas, rel_fin, quitado").gt("kpi_vencidas", 0).order("id").range(de, de + 999);
           if (r.error) throw r.error;
           (r.data || []).forEach((l) => {
             if (!l.customer_id || l.quitado === true || /^(quitado|distratado)$/i.test(String(l.rel_fin || ""))) return;
             const x = add(l.customer_id, l.customer_name, l.customer_doc, "at");
             x.lotes++; x.vencido += Number(l.kpi_vencidas) || 0;
             const e = String(l.enterprise_name || "").replace(/^.*? - /, ""); if (e && !x.emps.includes(e)) x.emps.push(e);
+            if (l.receivable_bill_id) x.tit.push({ t: String(l.receivable_bill_id), u: l.name || "", e, s: "inadimplente" });
           });
           passo("Lendo os lotes com parcela vencida hoje…", Math.min(85, 35 + de / 200));
           if (!r.data || r.data.length < 1000) break;
         }
         const sc = lerScores();
+        Object.keys(sc).forEach((id) => { const s = sc[id]; if (s && s.s != null && s.s < 450 && s.n === "nao") add(id, s.nm, "", "sc"); });
+        // 12/12/2026: lote e título de quem entrou por black list, sub judice ou score (sem parcela vencida hoje).
+        const semTit = Object.values(M).filter((x) => !x.tit.length).map((x) => x.id);
+        for (let i = 0; i < semTit.length; i += 200) {
+          passo("Lendo os lotes e títulos dos clientes…", Math.min(97, 86 + i / Math.max(1, semTit.length) * 10));
+          const r = await window.sb.from("estoque_comercial").select("customer_id, enterprise_name, name, receivable_bill_id, rel_fin, quitado").in("customer_id", semTit.slice(i, i + 200)).limit(5000);
+          if (r.error) throw r.error;
+          (r.data || []).forEach((l) => {
+            const x = M[String(l.customer_id)]; if (!x || !l.receivable_bill_id) return;
+            const dist = /distrat/i.test(String(l.rel_fin || "")), quit = l.quitado === true || /quitado/i.test(String(l.rel_fin || ""));
+            const e = String(l.enterprise_name || "").replace(/^.*? - /, "");
+            x.tit.push({ t: String(l.receivable_bill_id), u: l.name || "", e, s: dist ? "distratado" : quit ? "quitado" : "adimplente" });
+            if (!dist && e && !x.emps.includes(e)) x.emps.push(e);
+          });
+        }
         Object.keys(sc).forEach((id) => { const s = sc[id]; if (s && s.s != null && s.s < 450 && s.n === "nao") add(id, s.nm, "", "sc").score = s.s; else if (M[id] && s) M[id].score = s.s; });
         // Nome e CPF de quem veio só da black list ou do score (base de clientes do navegador, se já carregada).
         const G = window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data) ? window.GlobalCustomerCache.data : [];
@@ -544,6 +652,7 @@
     },
     baixarNR() {
       this.planilha(this.visNR().map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), "Código": Number(x.id) || x.id, Motivos: x.mot.map((k) => MOT[k][0]).join(", "),
+        "Lotes e títulos": (x.tit || []).map((k) => (k.u || "lote ?") + " · título " + k.t + (k.s === "distratado" ? " (distrato)" : k.s === "quitado" ? " (quitado)" : "")).join("; "),
         "Lotes em atraso": x.lotes, "Valor vencido": Math.round(x.vencido * 100) / 100, Empreendimentos: x.emps.join(", "), Score: x.score ?? "", "Motivo da black list": x.blMotivo || "" })), "Não recomendada", "Venda-nao-recomendada");
     },
     htmlNR() {
@@ -552,20 +661,28 @@
       const cont = { bl: 0, sj: 0, at: 0, sc: 0 }; L.forEach((x) => x.mot.forEach((k) => { cont[k]++; }));
       const vis = this.visNR();
       const chip = (k, t) => `<button type="button" class="bl-fc${N.filtro === k ? " on" : ""}" data-blnf="${k}">${t}<b>${k ? cont[k] : L.length}</b></button>`;
-      const linhas = vis.slice(0, N.lim || 300).map((x) => `<tr class="bl-rl" data-blnabrir="${esc(x.id)}"${x.blMotivo ? ` title="Black list: ${esc(x.blMotivo)}"` : ""}>
+      const SITL = { distratado: "distrato", quitado: "quitado" };
+      const linhas = vis.slice(0, N.lim || 300).map((x) => {
+        const tit = (x.tit || []).slice().sort((a, b) => (a.s === "distratado") - (b.s === "distratado"));
+        const lt = tit.map((k) => `${k.u || "lote ?"} · título ${k.t}${SITL[k.s] ? " (" + SITL[k.s] + ")" : ""}`);
+        const p0 = tit[0];
+        return `<tr class="bl-rl is-clicavel" data-blnabrir="${esc(x.id)}"${x.blMotivo ? ` title="Black list: ${esc(x.blMotivo)}"` : ""}>
           <td><span class="bl-nm">${esc(x.name || "cliente " + x.id)}</span><span class="bl-cd">${esc(x.id)}</span></td>
           <td class="bl-meta">${esc(doc(x)) || "—"}</td>
           <td>${x.mot.map((k) => `<span class="bl-mot" style="background:${MOT[k][1]}">${MOT[k][2]} ${MOT[k][0]}${k === "sc" && x.score != null ? " " + x.score : ""}</span>`).join("")}</td>
-          <td class="n">${x.lotes || "—"}</td><td class="n">${x.vencido ? `<span class="bl-neg">${brl(x.vencido)}</span>` : "—"}</td>
-          <td class="bl-meta" title="${esc(x.emps.join(", "))}">${esc(x.emps.join(", ")) || (x.blMotivo ? esc(x.blMotivo) : "")}</td></tr>`).join("");
+          <td class="bl-lt" title="${esc(lt.join("\n"))}">${p0 ? `${esc(p0.u || "lote ?")} <i>· ${esc(p0.t)}${SITL[p0.s] ? " · " + SITL[p0.s] : ""}</i>${tit.length > 1 ? ` <b>+${tit.length - 1}</b>` : ""}` : `<span class="bl-meta">sem lote no estoque</span>`}</td>
+          <td class="c">${x.lotes || "—"}</td><td class="n">${x.vencido ? `<span class="bl-neg">${brl(x.vencido)}</span>` : "—"}</td>
+          <td class="bl-meta" title="${esc(x.emps.join(", "))}">${esc(x.emps.join(", ")) || (p0 && p0.e ? esc(p0.e) : x.blMotivo ? esc(x.blMotivo) : "")}</td>
+          <td class="c"><button type="button" class="bl-ext" data-blnext="${esc(x.id)}" title="Extrato do Sienge de todos os lotes do cliente">📄</button></td></tr>`;
+      }).join("");
       return `<div class="bl-card">
         <p class="bl-sub">Clientes com o selo ⛔ Venda não recomendada pelo que já está no banco: black list, sub judice e lote com parcela vencida hoje. Score abaixo de 450 entra depois que o cliente é diagnosticado (consulta ou relatório por cidade).${N.em ? ` Atualizado às ${new Date(N.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.` : ""}</p>
         <div class="bl-tb1">${chip("", "Todos")}${chip("bl", "⛔ Black list")}${chip("sj", "⚖️ Sub judice")}${chip("at", "🔴 Atraso hoje")}${chip("sc", "📉 Score baixo")}
           <input class="bl-fil" id="bl-nq" placeholder="Filtrar por nome, CPF ou código" value="${esc(N.q || "")}">
-          <span style="flex:1"></span><button type="button" class="bl-bt" data-blnatual ${N.carregando ? "disabled" : ""}>↻ Atualizar</button><button type="button" class="bl-bt pri" data-blnxls>⬇ Exportar para Excel${N.filtro || N.q ? ` (${vis.length})` : ""}</button></div>
+          <div class="bl-acoes"><button type="button" class="bl-bt" data-blnatual ${N.carregando ? "disabled" : ""}>↻ Atualizar</button><button type="button" class="bl-bt pri" data-blnxls>⬇ Exportar para Excel${N.filtro || N.q ? ` (${vis.length})` : ""}</button></div></div>
         ${N.carregando ? carregando("bl-nload", N.txt, N.pct) : ""}
-        ${vis.length ? `<div class="bl-t1wrap"><table class="bl-t1"><colgroup><col style="width:30%"><col style="width:140px"><col style="width:260px"><col style="width:130px"><col style="width:130px"><col></colgroup>
-          <thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Motivo</th><th class="n">Lotes em atraso</th><th class="n">Valor vencido</th><th>Empreendimento</th></tr></thead><tbody>${linhas}</tbody></table></div>
+        ${vis.length ? `<div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup><col style="width:25%"><col style="width:128px"><col style="width:220px"><col style="width:170px"><col style="width:80px"><col style="width:108px"><col><col style="width:60px"></colgroup>
+          <thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Motivo</th><th>Lote · título</th><th class="c">Em atraso</th><th class="n">Valor vencido</th><th>Empreendimento</th><th class="c">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${vis.length > (N.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blnmais>Mostrar mais (${vis.length - (N.lim || 300)})</button>` : ""}` : `<div class="bl-vazio">Nenhum cliente${N.filtro || N.q ? " com esse filtro" : ""}.</div>`}
       </div>`;
     },
@@ -702,6 +819,11 @@
       on("[data-blcload]", () => this.carregarCidades());
       on("[data-blccancel]", () => { this.cid.cancelar = true; });
       on("[data-blcxls]", () => this.baixarCidade());
+      on("[data-blcgravar]", () => this.gravarSelecionados());
+      r.querySelectorAll("[data-blcext],[data-blnext]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const id = b.getAttribute("data-blcext") || b.getAttribute("data-blnext"); const x = (b.hasAttribute("data-blcext") ? this.cid.rel || [] : this.nr.itens || []).find((y) => y.id === id); this.baixarExtratos(id, x && x.tit, b); }; });
+      r.querySelectorAll("[data-blck]").forEach((b) => { b.onclick = (e) => e.stopPropagation(); b.onchange = () => { const C = this.cid; if (!(C.sel instanceof Set)) C.sel = new Set(); const id = b.getAttribute("data-blck"); if (b.checked) C.sel.add(id); else C.sel.delete(id); this.atualizarSel(r); }; });
+      const tod = r.querySelector("[data-blcktodos]");
+      if (tod) tod.onchange = () => { const C = this.cid; if (!(C.sel instanceof Set)) C.sel = new Set(); this.visCidade().filter((x) => !x.blackList).forEach((x) => { if (tod.checked) C.sel.add(x.id); else C.sel.delete(x.id); }); r.querySelectorAll("[data-blck]").forEach((k) => { if (!k.disabled) k.checked = C.sel.has(k.getAttribute("data-blck")); }); this.atualizarSel(r); };
       on("[data-blcf]", (b) => { this.cid.filtro = b.getAttribute("data-blcf"); this.cid.lim = 300; this.render(); });
       on("[data-blcmais]", () => { this.cid.lim = (this.cid.lim || 300) + 300; this.render(); });
       on("[data-blnf]", (b) => { this.nr.filtro = b.getAttribute("data-blnf"); this.nr.lim = 300; this.render(); });
@@ -725,6 +847,12 @@
       on("[data-blaba]", (b) => { this.aba = b.getAttribute("data-blaba"); if (this.aba === "cidade" && !this.cid.cidades) this.carregarCidades(); else if (this.aba === "nr" && (!this.nr.itens || Date.now() - this.nr.em > 6e5)) this.carregarNR(); else this.render(); if (this.aba === "nr") return; const vazio = this.aba === "cidade" ? !Array.isArray(this.cid.rel) : !this.atual; const t = this.raiz().querySelector(this.aba === "cidade" ? "#bl-cidade" : "#bl-txt"); if (t && vazio) t.focus(); });
     },
 
+    // Marcar não repinta a tabela (mantém a rolagem): só o contador do botão e o "marcar todos".
+    atualizarSel(r) {
+      const C = this.cid, marc = this.visCidade().filter((x) => !x.blackList), n = marc.filter((x) => C.sel.has(x.id)).length;
+      const bt = r.querySelector("[data-blcgravar]"); if (bt) { bt.disabled = !n; bt.textContent = "⛔ Gravar na black list" + (n ? ` (${n})` : ""); }
+      const t = r.querySelector("[data-blcktodos]"); if (t) { t.checked = marc.length > 0 && n === marc.length; t.indeterminate = n > 0 && n < marc.length; }
+    },
     limpar() {
       if (this.aba === "nr") { this.nr.filtro = ""; this.nr.q = ""; return this.render(); }
       if (this.aba === "cidade") { const C = this.cid; if (C.rodando) C.cancelar = true; C.cidade = ""; C.rel = null; C.filtro = ""; }
