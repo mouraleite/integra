@@ -175,17 +175,14 @@
   const porLote = (o) => (o.lotes > 0 ? o.orcado / o.lotes : null);
   const lotesTxt = (o) => (!est.lotesOk ? "…" : o.lotes > 0 ? o.lotes.toLocaleString("pt-BR") + " lotes" + (o.lotesEmp ? " (empreend. " + o.lotesEmp + ")" : "") : "sem lotes no estoque");
 
-  // 13/12/2026: resumo no topo (cartão verde, padrão IntegraUI.hero): obras, custo total, lotes e custo médio por lote.
+  // 13/12/2026: resumo no topo (cartão verde, padrão IntegraUI.hero): obras, custo total, lotes e custo médio por lote (sem o físico médio, a pedido).
   function htmlResumoObras(l) {
     const UI = window.IntegraUI;
     if (!UI || !l.length) return "";
     const custo = l.reduce((t, o) => t + num(o.orcado), 0), pago = l.reduce((t, o) => t + num(o.pago), 0);
     const comLote = l.filter((o) => o.lotes > 0);
     const lotes = comLote.reduce((t, o) => t + o.lotes, 0), custoComLote = comLote.reduce((t, o) => t + num(o.orcado), 0);
-    const pesoFis = l.filter((o) => o.fisReal != null && o.orcado > 0);
-    const fis = pesoFis.length ? pesoFis.reduce((t, o) => t + o.fisReal * o.orcado, 0) / pesoFis.reduce((t, o) => t + o.orcado, 0) : null;
     return UI.hero({ rotulo: "Obras em andamento", valor: String(l.length), sub: `pago ${mi(pago)} · ${pct(custo ? pago / custo * 100 : 0, 0)} do custo`,
-      lado: fis != null ? { v: pct(fis, 0), r: "físico médio" } : null,
       kpis: [
         { v: mi(custo), r: "custo total" },
         { v: est.lotesOk ? lotes.toLocaleString("pt-BR") : "…", r: "lotes" },
