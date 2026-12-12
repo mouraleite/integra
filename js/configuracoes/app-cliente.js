@@ -22,8 +22,9 @@
   }
   const CAMPOS = {
     "app-cli-assistente": [
-      { g: "assistente", k: "nome", rot: "Nome do assistente", tipo: "texto", max: 40, ajuda: "Aparece no topo da conversa e no balão. A IA se apresenta por esse nome." },
-      { g: "assistente", k: "boasVindas", rot: "Mensagem de boas-vindas", tipo: "area", max: 400, ajuda: "{nome} vira o primeiro nome do cliente." },
+      { g: "assistente", k: "nome", rot: "Nome do assistente", tipo: "texto", max: 40, ajuda: "Aparece no topo da conversa e no balão. Ex.: Ana." },
+      { g: "assistente", k: "apresentacao", rot: "Como se apresenta", tipo: "texto", max: 160, ajuda: "Frase que a IA usa para se apresentar, por escrito e na voz. Ex.: Eu sou a Ana, daqui da Moura Leite. Use {apresentacao} na boas-vindas para repetir esta frase." },
+      { g: "assistente", k: "boasVindas", rot: "Mensagem de boas-vindas", tipo: "area", max: 400, ajuda: "{nome} vira o primeiro nome do cliente; {apresentacao} vira a frase de apresentação." },
       { g: "assistente", k: "sugestoes", rot: "Mostrar respostas sugeridas (botões abaixo da resposta)", tipo: "bool" },
       { g: "assistente", k: "mensagensDia", rot: "Mensagens por cliente por dia", tipo: "num", un: "mensagens", ajuda: "Passando do limite, o cliente é encaminhado para um atendente." }
     ],
@@ -117,7 +118,7 @@
         <div class="acfg-prev">
           <div class="acfg-balao ${a ? "com" : ""}">${a ? `<img src="${esc(a)}" alt="">` : "💬"}</div>
           <div class="acfg-cab">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(rascunho.assistente.nome)}</b></div>
-          <div class="acfg-msg">${esc(rascunho.assistente.boasVindas.replace(/\{nome\}/g, "Maria"))}</div>
+          <div class="acfg-msg">${esc(rascunho.assistente.boasVindas.replace(/\{nome\}/g, "Maria").replace(/\{apresentacao\}/g, rascunho.assistente.apresentacao || ""))}</div>
         </div>
         <div class="acfg-av-bts">
           <label class="btn btn-outline btn-sm acfg-arquivo">Escolher imagem<input type="file" accept="image/png,image/jpeg,image/webp" id="acfg-av-arq" hidden></label>
@@ -197,7 +198,7 @@
       const [g, k] = i.getAttribute("data-c").split(".");
       i.oninput = i.onchange = () => {
         rascunho[g][k] = i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value;
-        if (aba === "app-cli-assistente" && i.type !== "checkbox" && i.type !== "number") { const p = el.querySelector(".acfg-prev"); if (p) { p.querySelector(".acfg-cab b").textContent = rascunho.assistente.nome; p.querySelector(".acfg-msg").textContent = rascunho.assistente.boasVindas.replace(/\{nome\}/g, "Maria"); } }
+        if (aba === "app-cli-assistente" && i.type !== "checkbox" && i.type !== "number") { const p = el.querySelector(".acfg-prev"); if (p) { p.querySelector(".acfg-cab b").textContent = rascunho.assistente.nome; p.querySelector(".acfg-msg").textContent = rascunho.assistente.boasVindas.replace(/\{nome\}/g, "Maria").replace(/\{apresentacao\}/g, rascunho.assistente.apresentacao || ""); } }
       };
     });
     el.querySelectorAll("[data-padrao]").forEach((b) => { b.onclick = () => { const [g, k] = b.getAttribute("data-padrao").split("."); rascunho[g][k] = clonar(dados.padrao[g][k]); desenhar(aba); }; });
@@ -223,7 +224,7 @@
     if (player) { try { player.pause(); } catch (e) {} }
     const txt = b.textContent; b.disabled = true; b.textContent = "…";
     try {
-      const o = await api("config-ouvir-voz", { voz: b.getAttribute("data-ouvir"), velocidade: rascunho.voz.velocidade, nome: rascunho.assistente.nome });
+      const o = await api("config-ouvir-voz", { voz: b.getAttribute("data-ouvir"), velocidade: rascunho.voz.velocidade, nome: rascunho.assistente.nome, apresentacao: rascunho.assistente.apresentacao });
       if (o.indisponivel) throw new Error("A voz da Azure ainda não está ligada na Vercel.");
       player = new Audio("data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio);
       await player.play();

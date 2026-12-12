@@ -307,7 +307,8 @@ function criar(ctx) {
     // 11/12/2026: limite, nome e sugestões vêm das Configurações gerais do app.
     const C = await require("./cliente-config").lerConfig();
     const MAX_DIA = C.assistente.mensagensDia;
-    const nomeBot = C.assistente.nome && C.assistente.nome !== "Assistente Moura Leite" ? `Seu nome no app é "${C.assistente.nome}". Se o cliente perguntar quem você é, apresente-se por esse nome, como assistente virtual da Moura Leite.` : "";
+    // 12/12/2026: a apresentação vem pronta das configurações (ex.: "Eu sou a Ana, daqui da Moura Leite."); não repetir o nome da empresa.
+    const nomeBot = `Seu nome no app é "${C.assistente.nome}". Quando se apresentar ou o cliente perguntar quem você é, use exatamente esta apresentação: "${C.assistente.apresentacao}". Não repita "Moura Leite" duas vezes na mesma frase.`;
     // Passou do limite do dia: vai para um atendente humano (abre o atendimento uma vez por dia).
     if (feitas >= MAX_DIA) {
       const jaPassou = await contarLogDesde(s.cpf, "chat_humano", meiaNoite);

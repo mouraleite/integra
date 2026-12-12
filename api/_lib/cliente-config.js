@@ -14,7 +14,9 @@ const PADRAO = {
   assistente: {
     nome: "Assistente Moura Leite",
     avatar: "",
-    boasVindas: "Olá, {nome}! Sou o assistente virtual da Moura Leite. Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?",
+    // 12/12/2026: como a IA se apresenta (texto, voz e boas-vindas). Evita "Assistente Moura Leite, da Moura Leite".
+    apresentacao: "Sou o assistente virtual da Moura Leite.",
+    boasVindas: "Olá, {nome}! {apresentacao} Posso ajudar com boletos, parcelas, quitação e o andamento do seu loteamento. Como posso ajudar?",
     sugestoes: true,
     mensagensDia: 20
   },
@@ -55,7 +57,7 @@ const FAIXAS = {
   "boletos.prazo1": [1, 20], "boletos.prazo2": [1, 20], "boletos.prazo3": [1, 20], "boletos.prazo4": [1, 20],
   "boletos.gravAtrasoDias": [1, 365], "boletos.gravGraveDias": [2, 365], "boletos.gravCriticoDias": [3, 730]
 };
-const TEXTOS = { "assistente.nome": 40, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200 };
+const TEXTOS = { "assistente.nome": 40, "assistente.apresentacao": 160, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200 };
 const MAX_AVATAR = 300 * 1024; // data URL (o Integra reduz para 256 px antes de enviar)
 
 // Vozes neurais pt-BR da Azure oferecidas na tela (o administrador ouve antes de escolher).
@@ -132,7 +134,7 @@ async function salvar(valor, email) {
 // O que o app do cliente recebe (sem nada interno).
 function paraApp(c) {
   return {
-    assistente: { nome: c.assistente.nome, avatar: c.assistente.avatar, boasVindas: c.assistente.boasVindas },
+    assistente: { nome: c.assistente.nome, avatar: c.assistente.avatar, boasVindas: c.assistente.boasVindas.replace(/\{apresentacao\}/g, c.assistente.apresentacao) },
     voz: { respostaEmAudio: c.voz.respostaEmAudio, maxAudioSeg: c.voz.maxAudioSeg },
     tempos: { chatInativoMin: c.tempos.chatInativoMin, avisoAntesMin: c.tempos.avisoAntesMin, notificarEncerramento: c.tempos.notificarEncerramento, textoNotificacao: c.tempos.textoNotificacao },
     seguranca: { sessaoInativaMin: c.seguranca.sessaoInativaMin, sessaoMaxMin: c.seguranca.sessaoMaxMin, codigoMin: c.seguranca.codigoMin, digital: c.seguranca.digital },

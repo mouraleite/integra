@@ -2164,8 +2164,9 @@ module.exports = async function handler(req, res) {
       if (!V.configurada()) return responder(res, 200, { indisponivel: true });
       const voz = CFG.VOZES.find((x) => x.id === corpo.voz);
       if (!voz) return responder(res, 400, { erro: "Voz inválida." });
-      const nome = String(corpo.nome || (await cfg()).assistente.nome).slice(0, 40);
-      const o = await V.sintetizar("Olá! Eu sou " + nome + ", da Moura Leite. Posso ajudar com o seu boleto, que vence em 15/01/2027, e com o andamento do seu loteamento.", { voz: voz.id, velocidade: corpo.velocidade });
+      // 12/12/2026: usa a frase "Como se apresenta" das configurações (antes: "Eu sou Assistente Moura Leite, da Moura Leite").
+      const ap = String(corpo.apresentacao || (await cfg()).assistente.apresentacao || "").replace(/\s+/g, " ").trim().slice(0, 160);
+      const o = await V.sintetizar("Olá! " + (ap || "Sou o assistente virtual da Moura Leite.") + " Posso ajudar com o seu boleto, que vence em 15/01/2027, e com o andamento do seu loteamento.", { voz: voz.id, velocidade: corpo.velocidade });
       return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
     if ((acao === "passkey-opcoes-entrada" || acao === "passkey-entrar" || acao === "passkey-opcoes-registro" || acao === "passkey-registrar") && !(await cfg()).seguranca.digital) return responder(res, 403, { erro: "Entrada com a digital desligada. Entre com o código por e-mail." });
