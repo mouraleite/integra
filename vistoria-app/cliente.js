@@ -528,7 +528,7 @@
       const atr = (c.vencidas || []).length, prox = (c.aVencer || [])[0];
       const st = atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
       const linha = atr ? `<b class="neg">${brl(c.totalVencido)}</b> em atraso` : prox ? `Próxima: <b>${brl(prox.valor)}</b> em ${data(prox.venc)}` : "Sem parcelas a vencer";
-      return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc((c.unidades || []).join(", ") || "título " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
+      return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(unidsTxt(c))}</b><small class="res-emp">${esc(c.empreendimento || "Contrato " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
     }).join("");
     return `${htmlQuitacoes()}${htmlAlertas()}
       ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
@@ -639,6 +639,13 @@
   // Vários contratos (10/12/2026): resumo no topo + lista para escolher; abaixo só o contrato escolhido.
   // Ordem: em atraso primeiro, depois em dia, quitados no fim.
   const peso = (c) => (c.vencidas.length ? 0 : c.qtdAVencer ? 1 : 2);
+  // 13/12/2026: quadra e lote em primeiro lugar ("05-16" -> "Quadra 05 · Lote 16"); o empreendimento vem embaixo, menor.
+  function unidTxt(u) {
+    const t = String(u || "").trim();
+    let m = /^(?:Q(?:D|UADRA)?\s*)?([A-Z0-9]{1,4})\s*[-\/.\s]\s*(?:L(?:T|OTE)?\s*)?(\d{1,4}[A-Z]?)$/i.exec(t);
+    return m ? `Quadra ${m[1].toUpperCase()} · Lote ${m[2].toUpperCase()}` : t;
+  }
+  const unidsTxt = (c) => ((c.unidades || []).map(unidTxt).join(", ") || "Título " + c.titulo);
   function htmlContratos(lista) {
     const ord = lista.slice().sort((a, b) => peso(a) - peso(b) || String(a.empreendimento).localeCompare(String(b.empreendimento)));
     if (ord.length === 1) return htmlContrato(ord[0]);
@@ -648,7 +655,7 @@
       const cor = c.vencidas.length ? "k-atr" : c.qtdAVencer ? "k-ok" : "k-qt";
       const txt = c.vencidas.length ? c.vencidas.length + " em atraso" : c.qtdAVencer ? "Em dia" : "Quitado";
       return `<button type="button" class="ct-item${c.titulo === est.sel ? " on" : ""}" data-sel="${esc(c.titulo)}">
-        <span class="pt ${cor}"></span><span class="tx"><b>${esc(c.empreendimento || "Contrato " + c.titulo)}</b><small>${esc(c.unidades.join(", ") || "título " + c.titulo)}</small></span>
+        <span class="pt ${cor}"></span><span class="tx"><b>${esc(unidsTxt(c))}</b><small>${esc(c.empreendimento || "Contrato " + c.titulo)}</small></span>
         <span class="st ${cor}">${txt}</span></button>`;
     }).join("");
     return `<div class="card ct-lista"><div class="ct-lista-cab"><b>Seus contratos (${ord.length})</b><span>${atr ? `<em class="neg">${atr} com parcela em atraso</em>` : "todos em dia"}</span></div>${lista2}</div>
@@ -736,7 +743,7 @@
     const selo = c.situacao === "quitado" && !c.qtdAVencer && !atraso ? `<span class="selo qt">Quitado</span>`
       : atraso ? `<span class="selo atr">${c.vencidas.length} em atraso</span>` : `<span class="selo ok">Em dia</span>`;
     return `<div class="card">
-      <div class="ct-cab"><div><div class="ct-emp">${esc(c.empreendimento || "Contrato")}</div><div class="ct-uni">${esc(c.unidades.join(", "))}${c.contrato ? " · contrato " + esc(c.contrato) : ""} · título ${esc(c.titulo)}</div></div>${selo}</div>
+      <div class="ct-cab"><div><div class="ct-emp">${esc(unidsTxt(c))}</div><div class="ct-empn">${esc(c.empreendimento || "")}</div><div class="ct-uni">${c.contrato ? "contrato " + esc(c.contrato) + " · " : ""}título ${esc(c.titulo)}</div></div>${selo}</div>
       ${c.erro ? "" : htmlPago(c)}
       ${c.obra ? `<button type="button" class="obra-bt" data-ac="obra" data-t="${esc(c.titulo)}"><span class="ob-ic">🏗️</span><span class="ob-tx"><b>Status da obra</b><small>${c.obra.concluida ? "Obra concluída" : c.obra.pct != null ? c.obra.pct + "% concluída" : "Etapas da obra"}${c.obra.tvo && c.obra.tvo.data ? " · TVO " + (c.obra.tvo.entregue ? "emitido " : "previsto ") + esc(data(c.obra.tvo.data)) : ""}</small>${(() => { const et = c.obra.etapas || []; const v = c.obra.concluida ? 100 : c.obra.pct != null ? c.obra.pct : et.length ? Math.round(et.filter((e) => e.st === "ok").length / et.length * 100 + 100 / et.length / 2) : null; return v != null ? `<span class="ob-mini"><i style="width:${v}%"></i></span>` : ""; })()}</span><span class="al-seta">›</span></button>` : ""}
       ${(c.puladas || []).map((p) => `<div class="ct-pulada">⏮️ <span>A parcela de <b>${data(p.venc)}</b> ficou para trás: você pagou a de ${data(p.pagaDepois)}, mas a de ${MESES[Number(p.venc.slice(5, 7)) - 1]} continua em aberto.</span></div>`).join("")}
