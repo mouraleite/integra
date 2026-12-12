@@ -731,7 +731,7 @@
         ${cartao("qt", "★", st.quitados, "Quitados", pc(st.quitados, tot) + " do total")}
       </div>
       <span class="pc-pbar">${seg(st.emDia, "ok")}${seg(st.inadimplentes, "atr")}${seg(st.quitados, "qt")}</span>
-      <div class="pc-pleg"><span><i style="background:#16a34a"></i>Em dia</span><span><i style="background:#dc2626"></i>Inadimplentes</span><span><i style="background:#94a3b8"></i>Quitados</span></div>
+      <div class="pc-pleg"><span><i style="background:#16a34a"></i>Em dia</span><span><i style="background:#dc2626"></i>Inadimplentes</span><span><i style="background:#475569"></i>Quitados</span></div>
       <div class="pc-rod">
         <div><small>Contratos no total</small><b>${int(tot)}</b></div>
         <div><small>Carteira bruta a receber</small><b>${curto(i.carteira)}</b></div>

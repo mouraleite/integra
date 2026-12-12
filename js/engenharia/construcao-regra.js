@@ -2,7 +2,7 @@
  * Regra única de "lote com construção" (13/12/2026). Funções puras, usadas no servidor
  * (api/_lib/financiamento-potencial.js, api/_lib/vistoria-ciclo.js) e no navegador (fila de cobrança,
  * Buscar cliente, ficha do cliente, Enviar links de vistoria).
- * Ordem: marcação manual > vistoria de campo > satélite > verificação da cobrança (construction_checks).
+ * Ordem (regra única do Integra): vistoria de campo > marcação manual > satélite > verificação da cobrança (construction_checks).
  */
 (function (raiz, fabrica) {
   const api = fabrica();
@@ -36,9 +36,9 @@
     return "construcao";
   }
   function grupoFinal(analise, vistoria, maxFalhas) {
-    if (analise && analise.manual && analise.manual.grupo) return { grupo: analise.manual.grupo, fonte: "manual" };
     const gv = vistoria ? grupoDaVistoria(vistoria.estagio) : "";
     if (gv) return { grupo: gv, fonte: "vistoria" };
+    if (analise && analise.manual && analise.manual.grupo) return { grupo: analise.manual.grupo, fonte: "manual" };
     if (analise && analise.classe) return { grupo: GRUPO_DA_CLASSE[analise.classe] || "confirmar", fonte: "satelite" };
     if (analise && analise.falha && analise.falha.n >= (maxFalhas || 3)) return { grupo: "confirmar", fonte: "sem_imagem" };
     return { grupo: "pendente", fonte: "" };
@@ -47,9 +47,9 @@
   function temConstrucao(o) {
     o = o || {};
     const c = o.classif;
-    if (c && c[0] && c[1] === "manual") return { tem: c[0] === "construcao", fonte: "manual", texto: textoFonte(c) };
     const gv = grupoDaVistoria(o.vistoria);
     if (gv) return { tem: gv === "construcao", fonte: "vistoria", texto: "vistoria de campo" };
+    if (c && c[0] && c[1] === "manual") return { tem: c[0] === "construcao", fonte: "manual", texto: textoFonte(c) };
     if (c && c[0] === "construcao") return { tem: true, fonte: c[1] || "satelite", texto: textoFonte(c) };
     const gc = grupoDaVistoria(o.check);
     if (gc === "construcao") return { tem: true, fonte: "check", texto: "verificação da cobrança" };

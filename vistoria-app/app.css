@@ -2003,3 +2003,10 @@ button.pc-pl { margin-top: 12px; }
 .vd-nav .vd-sel { flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 1px; height: 56px; min-width: 0; padding: 6px 8px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .vd-nav .vd-sel b, .vd-nav .vd-sel span { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
 .vd-nav .vd-nav-b { height: 56px; }
+
+/* 13/12/2026: quitado em cinza-escuro, bem diferente do disponível (cinza-claro). */
+.pc-pbar i.qt, .es-u.v.qt, .es-leg i.v.qt, .pc-es-sub .qt::before { background: #475569; }
+.pc-st.qt { border-top-color: #475569; }
+.pc-st.qt .pc-st-ic { background: #475569; }
+.es-barra i.d, .es-u.d, .es-leg i.d { background: #e2e8f0; }
+.es-u.d { color: #334155; box-shadow: inset 0 0 0 1px #cbd5e1; }

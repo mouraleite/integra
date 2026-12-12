@@ -1744,7 +1744,7 @@ window.debugConstrucaoData = async function() {
 };
 
 /* 13/12/2026: bloco "Classificação do lote" na aba Construção da ficha: a mesma regra da fila de cobrança
-   (marcação manual > vistoria de campo > satélite > verificação da cobrança), em js/engenharia/construcao-regra.js. */
+   (vistoria de campo > marcação manual > satélite > verificação da cobrança), em js/engenharia/construcao-regra.js. */
 window.construcaoClassifBloco = async function(container) {
     try {
         const billId = window._construcaoBillId;

@@ -4,7 +4,7 @@
  * (sem obra em andamento ou com TVO entregue) e com KMZ. O servidor (/api/financiamento-potencial) analisa a imagem
  * de satélite no raio de 5 m do ponto do lote (verde/arenoso, terraplanagem, terra revolvida, telha/cobertura).
  * - Terraplanagem = potencial quente (vai construir); terra revolvida e indefinido = confirmar no mapa;
- *   telhado/laje/obra = tem construção (sai da lista). Vistoria de campo e marcação manual mandam no satélite.
+ *   telhado/laje/obra = tem construção (sai da lista). Ordem: vistoria de campo > marcação manual > satélite.
  * - 👁 abre a imagem analisada (Esri) e o mapa de satélite (Google) com o círculo de 5 m.
  */
 (function () {
@@ -98,7 +98,7 @@
     htmlRegras() {
       const d = this.dados || {}, bloq = (d.empreendimentos || []).filter((e) => !e.pode);
       return `<div class="fp-regras">
-        <p>Clientes ativos (adimplentes e inadimplentes) em lotes sem construção, nos empreendimentos onde já pode construir (sem obra em andamento ou com TVO entregue) e com KMZ. A análise usa a imagem de satélite no raio de ${RAIO_M} m do ponto do lote; vistoria de campo e marcação manual mandam no satélite.</p>
+        <p>Clientes ativos (adimplentes e inadimplentes) em lotes sem construção, nos empreendimentos onde já pode construir (sem obra em andamento ou com TVO entregue) e com KMZ. A análise usa a imagem de satélite no raio de ${RAIO_M} m do ponto do lote; vale primeiro a vistoria de campo, depois a marcação manual e por último o satélite.</p>
         ${bloq.length ? `<p><b>Com KMZ, mas ainda sem liberação para construir:</b> ${bloq.map((e) => esc(e.cc) + " (" + esc(e.motivo) + ")").join(" · ")}.</p>` : ""}
         ${d.semPonto ? `<p><b>${d.semPonto}</b> lote(s) ativo(s) sem ponto no KMZ ficaram de fora.</p>` : ""}</div>`;
     },

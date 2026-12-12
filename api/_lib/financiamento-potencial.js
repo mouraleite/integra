@@ -6,7 +6,7 @@
  *   métricas de cor no círculo e, quando não é só verde, o Claude classifica (vegetação, solo arenoso,
  *   terraplanagem, terra revolvida, telhado, laje/cobertura, construção em andamento).
  * - Grupos: sem_construcao (potencial), quente (terraplanagem), confirmar (terra revolvida / indefinido),
- *   construcao (sai da lista). Vistoria de campo e a marcação manual mandam sobre o satélite.
+ *   construcao (sai da lista). Ordem: vistoria de campo > marcação manual > satélite.
  * - Resultado em configuracoes "settings/financiamento_potencial" (sem migração).
  * - Permissão conferida aqui: sub_fin_finan_potencial (acessar vê; editar marca à mão e roda a análise).
  */
