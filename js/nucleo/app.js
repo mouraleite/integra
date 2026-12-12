@@ -43441,16 +43441,33 @@ window.filaLookupSignals = function(client) {
     const empty = idx.vazio && idx.vazio[k];
     if (empty && ok(empty, k) && (!vazio || String(empty.date || empty.createdAt || "") > String(vazio.date || vazio.createdAt || ""))) vazio = empty;
   });
-  return { pending: pending, construction: construction, vazio: vazio, ready: !!(idx && idx.ready) };
+  // 13/12/2026: classificação do lote (marcação manual ou satélite, Financiamentos em potencial) também conta.
+  let classif = null;
+  if (idx && idx.classif && window.ConstrucaoRegra) {
+    const k = window.ConstrucaoRegra.chave(client && client.costCenterId, client && client.unitName);
+    const c = k ? idx.classif[k] : null;
+    if (c && c[0] === "construcao" && !construction) classif = c;
+    // Marcação manual "sem construção" vale mais que a verificação antiga da cobrança.
+    if (c && c[1] === "manual" && c[0] !== "construcao" && construction && construction._collection === "construction_checks") construction = null;
+  }
+  return { pending: pending, construction: construction, vazio: vazio, classif: classif, ready: !!(idx && idx.ready) };
+};
+
+window.filaClassifTexto = function(c) {
+  if (!c || !window.ConstrucaoRegra) return "";
+  return "Com construção · " + window.ConstrucaoRegra.textoFonte(c);
 };
 
 window.filaHouseSignalHtml = function(client) {
   const sig = window.filaLookupSignals(client);
   const photo = window.filaDocPhoto(sig.construction) || window.filaDocPhoto(sig.vazio) || window.filaDocPhoto(sig.pending);
-  if (!(sig.pending || sig.construction || sig.vazio)) return "";
+  if (!(sig.pending || sig.construction || sig.vazio || sig.classif)) return "";
   let houseColor = "#c2410c";
   let title = "Vistoria em andamento";
-  if (sig.construction) {
+  if (!sig.construction && sig.classif) {
+    houseColor = sig.classif[1] === "manual" ? "#105436" : "#c2410c";
+    title = window.filaClassifTexto(sig.classif).replace(/"/g, "&quot;");
+  } else if (sig.construction) {
     houseColor = photo ? "#105436" : "#c2410c";
     title = "Lote com construção";
   } else if (sig.vazio) {
@@ -43523,7 +43540,7 @@ window.relCollectAlbum = function(client) {
 window.filaConstrucaoNome = function(client) {
   const sig = window.filaLookupSignals(client);
   const doc = sig.construction || sig.vazio || null;
-  if (!doc) return "";
+  if (!doc) return sig.classif ? "Com construção (" + (sig.classif[1] === "manual" ? "marcado" : "satélite") + ")" : "";
   const resp = doc.respostasFormulario || {};
   const nome = String(resp.estagioObra || doc.stage || doc.estagioObra || "").trim();
   if (nome) return nome;
@@ -43532,9 +43549,9 @@ window.filaConstrucaoNome = function(client) {
 
 window.relHouseSignalHtml = function(client) {
   const sig = window.filaLookupSignals(client);
-  if (!(sig.construction || sig.vazio)) return "";
-  const color = window.relFotoEntries(sig.construction).length || window.relFotoEntries(sig.vazio).length ? "#105436" : "#c2410c";
-  const title = sig.construction ? "Lote com construção" : "Foto do lote sem construção";
+  if (!(sig.construction || sig.vazio || sig.classif)) return "";
+  const color = window.relFotoEntries(sig.construction).length || window.relFotoEntries(sig.vazio).length || (sig.classif && sig.classif[1] === "manual") ? "#105436" : "#c2410c";
+  const title = sig.construction ? "Lote com construção" : sig.classif ? window.filaClassifTexto(sig.classif).replace(/"/g, "&quot;") : "Foto do lote sem construção";
   const nome = window.filaConstrucaoNome(client).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return `<button type="button" class="rel-casa" data-kind="house" title="${title}" onclick="window.openRelConstrucaoAlbum(this)" onmouseenter="window.showFilaSignalTip(event, this)" onmouseleave="window.hideFilaSignalTip()"><i data-lucide="house" style="width:18px;height:18px;color:${color};flex-shrink:0;"></i><span class="rel-casa-nome">${nome}</span></button>`;
 };
@@ -43647,6 +43664,8 @@ window.openRelConstrucaoAlbum = function(el) {
   }
   const check = album.checks.slice().sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")))[0];
   const stage = check && check.stage ? String(check.stage) : "";
+  const sigCl = client ? window.filaLookupSignals(client) : null;
+  if (sigCl && sigCl.classif) vistoriaTxt = (vistoriaTxt ? vistoriaTxt + " · " : "") + window.filaClassifTexto(sigCl.classif);
   const photosHtml = album.photos.length
     ? album.photos.map((p, i) => `
         <figure style="margin:0;display:flex;flex-direction:column;gap:8px;">
@@ -43656,7 +43675,7 @@ window.openRelConstrucaoAlbum = function(el) {
             <button type="button" class="btn btn-outline btn-sm" onclick="window.baixarFotoConstrucao(${i})">Baixar</button>
           </figcaption>
         </figure>`).join("")
-    : `<p style="margin:0;color:#64748b;">Não há fotos desta construção.</p>`;
+    : `<p style="margin:0;color:#64748b;">Não há fotos desta construção.${sigCl && sigCl.classif ? ` A classificação veio de Financiamentos em potencial. <a href="#" onclick="window.closeRelConstrucaoAlbum();switchTab('financiamento-potencial','Financiamentos em potencial');return false;">Abrir em Financiamentos em potencial</a>` : ""}</p>`;
   const baixarTodas = album.photos.length > 1
     ? `<button type="button" class="btn btn-primary btn-sm" onclick="window.baixarTodasFotosConstrucao()">Baixar todas</button>`
     : "";
@@ -43794,7 +43813,15 @@ window.ensureFilaSignalsIndex = function() {
         if (!stageForaDaFila(estagioDoc(data)) || window.relFotoEntries(data).length) pushAlbum(data, chaves);
       });
     }
-    window._filaSignals = { ready: true, at: Date.now(), pending: pending, construction: construction, vazio: vazio, albums: albums };
+    // 13/12/2026: classificação dos lotes (manual / satélite), só chave do lote e grupo.
+    let classif = (window._filaSignals && window._filaSignals.classif) || null;
+    if (!classif || Date.now() - (window._filaSignals.classifEm || 0) > 600000) {
+      try {
+        const r = await fetch("/api/financiamento-potencial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "grupos" }) });
+        if (r.ok) classif = ((await r.json()) || {}).grupos || classif;
+      } catch (e) { /* sem a classificação, segue só com vistorias e verificações */ }
+    }
+    window._filaSignals = { ready: true, at: Date.now(), pending: pending, construction: construction, vazio: vazio, albums: albums, classif: classif || {}, classifEm: classif ? Date.now() : 0 };
     window._filaSignalsPromise = null;
     window.paintFilaSignalCells();
     return window._filaSignals;
@@ -43880,7 +43907,9 @@ window.showFilaSignalTip = function(event, el) {
   } else {
     const sig = window.filaLookupSignals(client);
     const photo = window.filaDocPhoto(sig.construction) || window.filaDocPhoto(sig.vazio) || window.filaDocPhoto(sig.pending);
-    const status = sig.construction
+    const status = !sig.construction && sig.classif
+      ? window.filaClassifTexto(sig.classif)
+      : sig.construction
       ? ("Construção: " + (sig.construction.stage || "registrada"))
       : (sig.vazio
         ? "Sem construção. A foto mostra que não há obra no lote."

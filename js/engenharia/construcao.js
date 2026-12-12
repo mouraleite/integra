@@ -626,6 +626,7 @@ window.loadConstrucoes = async function() {
             { coll: "vistorias", col: "customer_id", id: String(customerId) }
         ];
         const billId = (typeof AppState !== "undefined" && AppState.currentReceivableBillId) || saleId;
+        window._construcaoBillId = String(billId || "");
         if (billId) {
             querySpecs.push({ coll: "vistorias", col: "titulo_key", id: String(billId) });
             querySpecs.push({ coll: "vistorias", col: "titulo", id: String(billId) });
@@ -830,6 +831,7 @@ function renderConstrucaoHistory(checks) {
     container.style.display = 'block';
         if (checks.length === 0) {
           container.innerHTML = '<div style="display: flex; justify-content: center; align-items: center; min-height: 100px; padding: 20px; color: #666; background: #f8f9fa; border-radius: 8px;">Nenhuma vistoria registrada para este contrato.</div>';
+          window.construcaoClassifBloco(container);
           return;
       }
 
@@ -922,6 +924,7 @@ function renderConstrucaoHistory(checks) {
 
     html += `</tbody></table>`;
     container.innerHTML = html;
+    window.construcaoClassifBloco(container);
     
     if (window.lucide) {
         lucide.createIcons();
@@ -1737,5 +1740,43 @@ window.debugConstrucaoData = async function() {
         alert(`DEBUG VISTORIAS:\n\nCustomerId: ${customerId}\nSaleId esperado: ${saleId}\nValidIds na Busca: ${validIdsStr}\n\nVistorias no Banco para este cliente:\n${debugInfo}`);
     } catch(e) {
         alert('Erro ao depurar: ' + e.message);
+    }
+};
+
+/* 13/12/2026: bloco "Classificação do lote" na aba Construção da ficha: a mesma regra da fila de cobrança
+   (marcação manual > vistoria de campo > satélite > verificação da cobrança), em js/engenharia/construcao-regra.js. */
+window.construcaoClassifBloco = async function(container) {
+    try {
+        const billId = window._construcaoBillId;
+        if (!container || !billId || !window.sb || !window.ConstrucaoRegra) return;
+        const r = await window.sb.from("estoque_comercial").select("enterprise_id, name").eq("receivable_bill_id", billId).limit(1);
+        const lote = r && r.data && r.data[0];
+        if (!lote) return;
+        let classif = window._filaSignals && window._filaSignals.classif;
+        if (!classif || !Object.keys(classif).length) {
+            const resp = await fetch("/api/financiamento-potencial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "grupos" }) });
+            classif = resp.ok ? (((await resp.json()) || {}).grupos || {}) : {};
+        }
+        if (String(window._construcaoBillId) !== String(billId)) return;
+        const R = window.ConstrucaoRegra;
+        const c = classif[R.chave(lote.enterprise_id, lote.name)] || null;
+        const cores = { construcao: ["#ecfdf5", "#16a34a", "#166534"], sem_construcao: ["#f8fafc", "#94a3b8", "#334155"], quente: ["#fff7ed", "#fb923c", "#9a3412"], confirmar: ["#fefce8", "#facc15", "#854d0e"] };
+        const g = c ? c[0] : "";
+        const cor = cores[g] || cores.confirmar;
+        const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+        const selo = c ? (R.NOME_GRUPO[g] || g) : "Sem classificação";
+        const fonte = c ? R.textoFonte(c) : "O lote ainda não foi analisado em Financiamentos em potencial.";
+        const antigo = document.getElementById("construcao-classif");
+        if (antigo) antigo.remove();
+        const div = document.createElement("div");
+        div.id = "construcao-classif";
+        div.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border-radius:10px;border:1px solid " + cor[1] + ";background:" + cor[0] + ";";
+        div.innerHTML = '<strong style="color:#105436;">Classificação do lote ' + esc(lote.name) + '</strong>'
+            + '<span style="padding:2px 10px;border-radius:999px;background:#fff;border:1px solid ' + cor[1] + ';color:' + cor[2] + ';font-weight:700;font-size:.85rem;">' + esc(selo) + '</span>'
+            + '<span style="color:#475569;font-size:.85rem;">' + esc(fonte) + '</span>'
+            + '<a href="#" style="margin-left:auto;font-size:.85rem;" onclick="switchTab(\'financiamento-potencial\', \'Financiamentos em potencial\');return false;">Abrir em Financiamentos em potencial</a>';
+        container.parentNode.insertBefore(div, container);
+    } catch (e) {
+        console.warn("[Construção] classificação do lote:", e);
     }
 };

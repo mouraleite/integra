@@ -173,18 +173,9 @@ function regraRapida(m) {
 
 /* ---------------- Classes e grupos ---------------- */
 const CLASSES = ["vegetacao", "solo_arenoso", "terraplanagem", "terra_revolvida", "telhado_ceramica", "cobertura_laje_metalica", "construcao_em_andamento", "indefinido"];
-const GRUPO_DA_CLASSE = {
-  vegetacao: "sem_construcao", solo_arenoso: "sem_construcao", terraplanagem: "quente", terra_revolvida: "confirmar",
-  telhado_ceramica: "construcao", cobertura_laje_metalica: "construcao", construcao_em_andamento: "construcao", indefinido: "confirmar"
-};
-// Estágio da vistoria de campo (vistoria.html) para o grupo.
-function grupoDaVistoria(estagio) {
-  const e = String(estagio || "").trim().toLowerCase();
-  if (!e) return "";
-  if (e === "sem construção" || e === "sem construcao") return "sem_construcao";
-  if (e === "terraplanagem") return "quente";
-  return "construcao";
-}
+// 13/12/2026: regra única em js/engenharia/construcao-regra.js (servidor e navegador).
+const ConstrucaoRegra = require("../../js/engenharia/construcao-regra.js");
+const { GRUPO_DA_CLASSE, grupoDaVistoria } = ConstrucaoRegra;
 // 12/12/2026: a foto da Esri costuma ter 1 a 3 anos no interior. fotoAntiga só marca o aviso na tela;
 // a classificação segue o que a análise enxerga (pedido do usuário).
 function mesesEntre(ym, iso) {
@@ -196,18 +187,7 @@ function fotoAntiga(analise, hoje) {
   const m = mesesEntre(analise.fotoEm, hoje || analise.em);
   return m != null && m > MESES_FOTO;
 }
-function grupoFinal(analise, vistoria, hoje) {
-  if (analise && analise.manual && analise.manual.grupo) return { grupo: analise.manual.grupo, fonte: "manual" };
-  const gv = vistoria ? grupoDaVistoria(vistoria.estagio) : "";
-  if (gv) return { grupo: gv, fonte: "vistoria" };
-  if (analise && analise.classe) {
-    const g = GRUPO_DA_CLASSE[analise.classe] || "confirmar";
-    // 12/12/2026 (pedido): vale o que a análise enxerga, mesmo com foto antiga; a data só vira aviso na tela.
-    return { grupo: g, fonte: "satelite" };
-  }
-  if (analise && analise.falha && analise.falha.n >= MAX_FALHAS) return { grupo: "confirmar", fonte: "sem_imagem" };
-  return { grupo: "pendente", fonte: "" };
-}
+function grupoFinal(analise, vistoria) { return ConstrucaoRegra.grupoFinal(analise, vistoria, MAX_FALHAS); }
 
 /* ---------------- Claude: classifica a imagem ---------------- */
 const SISTEMA_IMG = `Você analisa imagens de satélite (vista de cima) de lotes de loteamentos no interior de São Paulo para saber se o lote já tem construção.
@@ -599,6 +579,7 @@ async function marcar(corpo, email) {
   if (grupo) a.manual = { grupo, por: email, em: new Date().toISOString() }; else delete a.manual;
   lotes[chave] = a;
   await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
+  gruposCache = null;
   return { ok: true, manual: a.manual || null };
 }
 
@@ -622,12 +603,30 @@ function criarApi() {
   return new A({ maxRetries: 1, timeout: 30000 });
 }
 
+// 13/12/2026: mapa compacto { "cc|LOTE": [grupo, fonte, por, em] } para a fila de cobrança, Buscar cliente, ficha
+// e filas de vistoria. Só chave do lote e grupo, sem dados do cliente. Cache de 10 min.
+let gruposCache = null;
+async function grupos() {
+  if (gruposCache && Date.now() - gruposCache.em < 10 * 60e3) return gruposCache.r;
+  const lotes = ((await lerConfig(CHAVE)) || {}).lotes || {};
+  const out = {};
+  Object.keys(lotes).forEach((k) => {
+    const a = lotes[k] || {};
+    if (a.manual && a.manual.grupo) out[k] = [a.manual.grupo, "manual", a.manual.por || "", a.manual.em || ""];
+    else if (a.classe) out[k] = [GRUPO_DA_CLASSE[a.classe] || "confirmar", "satelite", "", a.em || ""];
+  });
+  const r = { grupos: out, em: new Date().toISOString() };
+  gruposCache = { em: Date.now(), r };
+  return r;
+}
+
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
   const email = String(req.integraEmail || "").toLowerCase();
   if (!email) return responder(res, 401, { erro: "Entre com a sua conta Microsoft da Moura Leite." });
   try {
     const corpo = await lerCorpo(req);
+    if (corpo.acao === "grupos") return responder(res, 200, await grupos());
     const acesso = await require("./pergunte")._teste.acessoDe(email);
     if (!acesso.temBase(PERM)) return responder(res, 403, { erro: "Sem permissão para Financiamentos em potencial." });
     const edita = acesso.admin || acesso.temChave(PERM + "_editar");
@@ -643,4 +642,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe };
+module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos };

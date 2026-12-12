@@ -2913,7 +2913,10 @@ function _vcBuildVistoriaRows(clients, indexes, thresholdDays, recurrenceDays) {
         const contractNumberStr = String(c.contractNumber || '');
         const contractLookupKeys = _vcClientLookupKeys(c);
 
-        const hasConstruction = contractLookupKeys.some(k => completedChecksByContract[k]);
+        // 13/12/2026: lote marcado com construção (manual ou satélite) também não recebe link.
+        const classif = window._filaSignals && window._filaSignals.classif;
+        const gCl = classif && window.ConstrucaoRegra ? classif[window.ConstrucaoRegra.chave(_vcExtractCostCenterId(c), c.unitName || c.unit || c.unidade)] : null;
+        const hasConstruction = contractLookupKeys.some(k => completedChecksByContract[k]) || !!(gCl && gCl[0] === "construcao");
         const vistoriaAtiva = _vcResolvePendingVistoria(
             contractLookupKeys,
             checksByContract,

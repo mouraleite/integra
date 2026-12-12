@@ -129,7 +129,13 @@ async function ciclo(opcoes) {
   const idx = Regra.indices(checks, vistorias);
   const contratos = clientes.map((c) => c.saleId || c.contractId || c.id);
   const pmp = o.pmp || (await lerPmp(contratos));
-  const { gatilho, breve } = Regra.avaliar({ clientes, idx, regra, hoje, pmp });
+  // 13/12/2026: lote marcado com construção (manual ou satélite, Financiamentos em potencial) também sai.
+  let classif = o.classif;
+  if (!classif) { try { classif = (await require("./financiamento-potencial")._teste.grupos()).grupos || {}; } catch (e) { classif = {}; } }
+  const CR = require("../../js/engenharia/construcao-regra.js");
+  const comConstrucaoLote = (c) => { const g = classif[CR.chave(Regra.ccDoCliente(c), c.unitName || c.unit || c.unidade)]; return !!(g && g[0] === "construcao"); };
+  const { gatilho, breve } = Regra.avaliar({ clientes, idx, regra, hoje, pmp, comConstrucaoLote });
+  log.foraPorClassificacao = clientes.filter(comConstrucaoLote).length;
   const estado = o.estado || (await lerEstado());
   const disparo = Regra.decidirDisparo({ gatilho, breve, fila: estado.fila || {}, regra, hoje });
   log.gatilho = gatilho.length; log.breve = breve.length; log.esperaDiasUteis = disparo.espera;
