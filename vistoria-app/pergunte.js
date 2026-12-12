@@ -258,76 +258,126 @@
       if (n * g.series.length <= 16) { doc.setFontSize(6.3); doc.setTextColor(51, 65, 85); doc.text(abrev(v), bx + bw / 2, (v >= 0 ? yy - 3 : yy + 8), { align: "center" }); }
     }));
   }
+  // 13/12/2026: logo da Moura Leite no topo do PDF (se carregar; sem ele, segue só com texto).
+  let logoPdf;
+  async function logoDataUrl() {
+    if (logoPdf !== undefined) return logoPdf;
+    try {
+      const bl = await (await fetch("/vistoria-app/logo-ml.png?v=1")).blob();
+      logoPdf = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(bl); });
+    } catch (e) { logoPdf = null; }
+    return logoPdf;
+  }
+  // 13/12/2026: monta o relatório numa orientação e escala (z); pdf() tenta até caber numa página.
+  function montarPdf(J, m, orient, z, logo) {
+    const R = m.relatorio, secoes = R.secoes || [], kpis = R.kpis || [], pais = orient === "landscape";
+    const doc = new J({ unit: "pt", format: "a4", orientation: orient });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 28, CW = W - 2 * M;
+    const u = (window.IntegraCelular && window.IntegraCelular.usuario && window.IntegraCelular.usuario()) || {};
+    const quando = new Date(m.em || Date.now()).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const hTopo = 44;
+    doc.setFillColor(...VERDE); doc.rect(0, 0, W, hTopo, "F");
+    let tx = M;
+    if (logo) { try { doc.setFillColor(255, 255, 255); doc.circle(M + 14, hTopo / 2, 15, "F"); doc.addImage(logo, "PNG", M + 3, hTopo / 2 - 11, 22, 22); tx = M + 36; } catch (e) {} }
+    doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(13.5); doc.text(doc.splitTextToSize(R.titulo, CW - 170)[0], tx, 21);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.text("Moura Leite · Pergunte ao Integra · " + quando, tx, 34);
+    doc.setFontSize(7); doc.text(u.email || "", W - M, 34, { align: "right" });
+    let y = hTopo + 12;
+    const novaPagina = (precisa) => { if (y + precisa > H - 26) { doc.addPage(); y = 34; return true; } return false; };
+    if (m.pergunta) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(doc.splitTextToSize("Pergunta: " + m.pergunta, CW)[0], M, y); y += 11; }
+    if (kpis.length) {
+      const por = pais ? Math.min(kpis.length, 6) : (kpis.length <= 4 ? kpis.length : 3), gap = 8, kw = (CW - gap * (por - 1)) / por, kh = Math.round(50 * Math.max(z, 0.8));
+      kpis.forEach((k, i) => {
+        const c = i % por, l = Math.floor(i / por), kx = M + c * (kw + gap), ky = y + l * (kh + gap), t = TONS_PDF[k.tom] || TONS_PDF.neutro;
+        doc.setFillColor(...t.f); doc.roundedRect(kx, ky, kw, kh, 5, 5, "F");
+        const claro = k.tom === "destaque";
+        doc.setFontSize(7); doc.setFont("helvetica", "bold"); doc.setTextColor(...(claro ? [209, 250, 229] : [100, 116, 139])); doc.text(doc.splitTextToSize(k.rotulo.toUpperCase(), kw - 14)[0], kx + 8, ky + 12);
+        doc.setFontSize(kw < 140 ? 12.5 : 14.5); doc.setTextColor(...(claro ? [255, 255, 255] : [15, 23, 42])); doc.text(doc.splitTextToSize(k.valor, kw - 14)[0], kx + 8, ky + kh * 0.58);
+        if (k.sub) { doc.setFont("helvetica", "normal"); doc.setFontSize(6.8); doc.setTextColor(...t.t); doc.text(doc.splitTextToSize(k.sub, kw - 14)[0], kx + 8, ky + kh - 6); }
+      });
+      doc.setFont("helvetica", "normal");
+      y += Math.ceil(kpis.length / por) * (kh + gap) + 2;
+    }
+    const resumo = doc.splitTextToSize(String(m.texto || "").replace(/\*\*/g, "").replace(/\n+/g, " "), CW).slice(0, z < 0.8 ? 2 : 3);
+    doc.setFontSize(8.3); doc.setTextColor(51, 65, 85); resumo.forEach((l) => { doc.text(l, M, y + 6); y += 10.5; }); y += 5;
+    const altG = (g) => g.tipo === "barras_horizontais" ? Math.max(70, Math.min(210, 24 + g.rotulos.length * 15) * z) : Math.max(90, 140 * z);
+    const titulo = (t, x, w) => { if (!t) return; doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(...VERDE); doc.text(doc.splitTextToSize(t, w)[0] || "", x, y + 8); doc.setFont("helvetica", "normal"); };
+    const tabela = (s, startY, left, right) => {
+      const ultima = s.linhas.length && /^total/i.test(String(s.linhas[s.linhas.length - 1][0] || ""));
+      const pad = Math.max(1.2, 2.2 * z);
+      doc.autoTable({ startY, head: [s.colunas], body: s.linhas, margin: { left, right, top: 34, bottom: 28 }, theme: "plain",
+        styles: { fontSize: Math.max(6, 7.3 * z), cellPadding: { top: pad, bottom: pad, left: 4, right: 4 }, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: { bottom: 0.4 } },
+        headStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold" },
+        columnStyles: Object.fromEntries(s.colunas.map((c, k) => [k, k ? { halign: "right" } : {}])),
+        didParseCell: (d) => { if (ultima && d.section === "body" && d.row.index === s.linhas.length - 1) { d.cell.styles.fontStyle = "bold"; d.cell.styles.fillColor = [241, 245, 249]; } } });
+      return doc.lastAutoTable.finalY;
+    };
+    const temTab = (x) => x && x.colunas.length && x.linhas.length;
+    const soGraf = (x) => x && x.grafico && !temTab(x) && !x.texto;
+    for (let i = 0; i < secoes.length; i++) {
+      const s = secoes[i], prox = secoes[i + 1];
+      // Gráficos sem tabela, um seguido do outro, lado a lado (na paisagem também o de barras horizontais).
+      const pareia = soGraf(s) && soGraf(prox) && (pais || (s.grafico.tipo !== "barras_horizontais" && prox.grafico.tipo !== "barras_horizontais"));
+      if (pareia) {
+        const hG = Math.max(altG(s.grafico), altG(prox.grafico));
+        novaPagina(hG + 22);
+        const w2 = (CW - 14) / 2;
+        [s, prox].forEach((x, k) => { const gx = M + k * (w2 + 14); titulo(x.titulo, gx, w2); grafico(doc, x.grafico, gx, y + 14, w2, hG); });
+        y += hG + 20; i++; continue;
+      }
+      // Paisagem: gráfico à esquerda e tabela curta à direita.
+      if (pais && s.grafico && temTab(s) && s.linhas.length <= 16 && s.colunas.length <= 5) {
+        const hG = altG(s.grafico), gw = CW * 0.45;
+        novaPagina(Math.max(hG, 20 + s.linhas.length * 12) + 20);
+        titulo(s.titulo, M, CW); y += 13;
+        const y0 = y;
+        grafico(doc, s.grafico, M, y + 2, gw, hG);
+        const fimTab = tabela(s, y0, M + gw + 14, M);
+        y = Math.max(y0 + hG + 6, fimTab + 10); continue;
+      }
+      const hG = s.grafico ? altG(s.grafico) : 0;
+      novaPagina(20 + hG + (temTab(s) ? 40 : 0));
+      if (s.titulo) { titulo(s.titulo, M, CW); y += 13; }
+      if (s.texto) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.splitTextToSize(s.texto, CW).slice(0, 2).forEach((l) => { doc.text(l, M, y + 6); y += 10; }); }
+      if (s.grafico) { grafico(doc, s.grafico, M, y + 4, CW, hG); y += hG + 8; }
+      if (temTab(s)) y = tabela(s, y + 2, M, M) + 10;
+    }
+    // Marca d'água e rodapé em todas as páginas: deixa claro que o relatório saiu do Pergunte ao Integra.
+    const n = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= n; p++) {
+      doc.setPage(p);
+      try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.07 })); } catch (e) {}
+      doc.setTextColor(...VERDE); doc.setFont("helvetica", "bold"); doc.setFontSize(pais ? 120 : 96);
+      doc.text("INTEGRA", W / 2, H / 2 + 20, { align: "center", angle: 28 });
+      doc.setFontSize(pais ? 26 : 22); doc.setFont("helvetica", "normal");
+      doc.text("Pergunte ao Integra", W / 2 + 40, H / 2 + 70, { align: "center", angle: 28 });
+      try { doc.restoreGraphicsState(); } catch (e) {}
+      doc.setFontSize(6.6); doc.setTextColor(148, 163, 184);
+      doc.text("Relatório gerado no Pergunte ao Integra em " + quando + (u.email ? " por " + u.email : "") + " · dados do Integra (Claude). Confira antes de repassar." + (n > 1 ? " Página " + p + " de " + n : ""), M, H - 12);
+    }
+    return doc;
+  }
   async function pdf(m, b) {
     if (!m || !m.relatorio) return;
     const rot = b.textContent; b.disabled = true; b.textContent = "Gerando PDF…";
     try {
       const J = await jsPdf();
-      const R = m.relatorio, secoes = R.secoes || [], kpis = R.kpis || [];
-      const doc = new J({ unit: "pt", format: "a4" });
-      const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 30, CW = W - 2 * M;
-      const u = (window.IntegraCelular && window.IntegraCelular.usuario && window.IntegraCelular.usuario()) || {};
-      const quando = new Date(m.em || Date.now()).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-      doc.setFillColor(...VERDE); doc.rect(0, 0, W, 46, "F");
-      doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.text(doc.splitTextToSize(R.titulo, CW - 120)[0], M, 22);
-      doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.text("Moura Leite · Pergunte ao Integra · " + quando, M, 36);
-      doc.setFontSize(7); doc.text(u.email || "", W - M, 36, { align: "right" });
-      let y = 58;
-      const novaPagina = (precisa) => { if (y + precisa > H - 28) { doc.addPage(); y = 36; return true; } return false; };
-      if (m.pergunta) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(doc.splitTextToSize("Pergunta: " + m.pergunta, CW)[0], M, y); y += 12; }
-      if (kpis.length) {
-        const por = kpis.length <= 4 ? kpis.length : 3, gap = 8, kw = (CW - gap * (por - 1)) / por, kh = 50;
-        kpis.forEach((k, i) => {
-          const c = i % por, l = Math.floor(i / por), kx = M + c * (kw + gap), ky = y + l * (kh + gap), t = TONS_PDF[k.tom] || TONS_PDF.neutro;
-          doc.setFillColor(...t.f); doc.roundedRect(kx, ky, kw, kh, 5, 5, "F");
-          const claro = k.tom === "destaque";
-          doc.setFontSize(7); doc.setFont("helvetica", "bold"); doc.setTextColor(...(claro ? [209, 250, 229] : [100, 116, 139])); doc.text(doc.splitTextToSize(k.rotulo.toUpperCase(), kw - 14)[0], kx + 8, ky + 13);
-          doc.setFontSize(kw < 140 ? 13 : 15); doc.setTextColor(...(claro ? [255, 255, 255] : [15, 23, 42])); doc.text(doc.splitTextToSize(k.valor, kw - 14)[0], kx + 8, ky + 31);
-          if (k.sub) { doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...t.t); doc.text(doc.splitTextToSize(k.sub, kw - 14)[0], kx + 8, ky + 43); }
-        });
-        doc.setFont("helvetica", "normal");
-        y += Math.ceil(kpis.length / por) * (kh + gap) + 4;
-      }
-      const resumo = doc.splitTextToSize(String(m.texto || "").replace(/\*\*/g, "").replace(/\n+/g, " "), CW).slice(0, 3);
-      doc.setFontSize(8.5); doc.setTextColor(51, 65, 85); resumo.forEach((l) => { doc.text(l, M, y + 6); y += 11; }); y += 6;
-      // Gráficos sem tabela, um seguido do outro, ficam lado a lado para caber numa página.
-      for (let i = 0; i < secoes.length; i++) {
-        const s = secoes[i], prox = secoes[i + 1];
-        const soGraf = (x) => x && x.grafico && !(x.colunas.length && x.linhas.length);
-        const hG = s.grafico ? (s.grafico.tipo === "barras_horizontais" ? Math.min(210, 24 + s.grafico.rotulos.length * 15) : 140) : 0;
-        if (soGraf(s) && soGraf(prox) && s.grafico.tipo !== "barras_horizontais" && prox.grafico.tipo !== "barras_horizontais") {
-          novaPagina(hG + 24);
-          const w2 = (CW - 14) / 2;
-          [s, prox].forEach((x, k) => {
-            const gx = M + k * (w2 + 14);
-            doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(...VERDE); doc.text(doc.splitTextToSize(x.titulo, w2)[0] || "", gx, y + 8); doc.setFont("helvetica", "normal");
-            grafico(doc, x.grafico, gx, y + 14, w2, hG);
-          });
-          y += hG + 24; i++; continue;
-        }
-        const temTab = s.colunas.length && s.linhas.length;
-        novaPagina(20 + hG + (temTab ? 40 : 0));
-        if (s.titulo) { doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...VERDE); doc.text(doc.splitTextToSize(s.titulo, CW)[0], M, y + 8); doc.setFont("helvetica", "normal"); y += 13; }
-        if (s.texto) { doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.splitTextToSize(s.texto, CW).slice(0, 2).forEach((l) => { doc.text(l, M, y + 6); y += 10; }); }
-        if (s.grafico) { grafico(doc, s.grafico, M, y + 4, CW, hG); y += hG + 10; }
-        if (temTab) {
-          const ultima = s.linhas.length && /^total/i.test(String(s.linhas[s.linhas.length - 1][0] || ""));
-          doc.autoTable({ startY: y + 2, head: [s.colunas], body: s.linhas, margin: { left: M, right: M, top: 36, bottom: 30 }, theme: "plain",
-            styles: { fontSize: 7.3, cellPadding: { top: 2.2, bottom: 2.2, left: 4, right: 4 }, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: { bottom: 0.4 } },
-            headStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold" },
-            columnStyles: Object.fromEntries(s.colunas.map((c, k) => [k, k ? { halign: "right" } : {}])),
-            didParseCell: (d) => { if (ultima && d.section === "body" && d.row.index === s.linhas.length - 1) { d.cell.styles.fontStyle = "bold"; d.cell.styles.fillColor = [241, 245, 249]; } } });
-          y = doc.lastAutoTable.finalY + 12;
-        }
-      }
-      const n = doc.internal.getNumberOfPages();
-      for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(6.8); doc.setTextColor(148, 163, 184); doc.text("Gerado por IA (Claude) com os dados que o seu perfil do Integra libera. Confira antes de repassar." + (n > 1 ? " Página " + p + " de " + n : ""), M, H - 14); }
+      const logo = await logoDataUrl();
+      const R = m.relatorio, secoes = R.secoes || [];
+      const larga = secoes.some((s) => s.colunas.length >= 6 || s.linhas.some((l) => l.join(" ").length > 80));
+      const ordem = larga
+        ? [["landscape", 1], ["portrait", 1], ["landscape", 0.85], ["portrait", 0.85], ["landscape", 0.7], ["portrait", 0.7]]
+        : [["portrait", 1], ["landscape", 1], ["portrait", 0.85], ["landscape", 0.85], ["portrait", 0.7], ["landscape", 0.7]];
+      let doc = null;
+      for (const [o, z] of ordem) { doc = montarPdf(J, m, o, z, logo); if (doc.internal.getNumberOfPages() === 1) break; }
+      if (doc.internal.getNumberOfPages() > 1) doc = montarPdf(J, m, "landscape", 0.7, logo);
       const nome = "relatorio-" + R.titulo.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) + ".pdf";
       doc.save(nome || "relatorio.pdf");
       b.textContent = "PDF baixado ✓";
     } catch (e) { alert((e && e.message) || "Não consegui gerar o PDF."); b.textContent = rot; }
     b.disabled = false;
   }
+
 
   function abrir() {
     if (document.getElementById("pg-folha")) return;
