@@ -137,7 +137,7 @@
 .fp-nominal{color:#94a3b8;font-weight:600}.fp-nominal small{display:block;font-size:.68rem;font-weight:500}
 .fp-olho{border:none;background:#e6f2ec;border-radius:8px;width:32px;height:30px;cursor:pointer;color:var(--color-primary,#004E33);display:grid;place-items:center}.fp-olho svg{width:16px;height:16px}.fp-olho:hover{background:#cde6d8}
 .fp-vazio{padding:30px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px}.fp-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px}
-.fp-mc{background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:16px}.fp-mc h4{margin:0 0 4px;color:#004E33}.fp-mg{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-top:10px}.fp-mg.so-google{grid-template-columns:1fr}.fp-mg.so-google>div:first-child{display:none}.fp-mg.so-google .fp-mapa{height:480px}.fp-esri-ver{background:none;border:0;color:#1d4ed8;cursor:pointer;font-size:.76rem;padding:0;text-decoration:underline}.fp-kbd{font-size:.7rem;color:#64748b;margin-left:auto;align-self:center}.fp-kbd kbd{border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:inherit;background:#fff}
+.fp-mc{background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:16px}.fp-mc h4{margin:0 0 4px;color:#004E33}.fp-mg{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-top:10px}.fp-mg.so-google{grid-template-columns:1fr}.fp-mg.so-google .fp-mapa{height:min(600px,66vh)}.fp-esri-ver{background:none;border:0;color:#1d4ed8;cursor:pointer;font-size:.76rem;padding:0;text-decoration:underline}.fp-kbd{font-size:.7rem;color:#64748b;margin-left:auto;align-self:center}.fp-kbd kbd{border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:inherit;background:#fff}
 .fp-img{position:relative;width:320px;height:320px;border-radius:10px;overflow:hidden;background:#e2e8f0;display:grid;place-items:center;color:#64748b;font-size:.8rem;text-align:center}.fp-img img{width:100%;height:100%;display:block;image-rendering:auto}
 .fp-mapa{height:420px;border-radius:10px;background:#e2e8f0}.fp-mac{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:800px){.fp-mg{grid-template-columns:1fr}.fp-img{width:100%;height:auto;aspect-ratio:1}}`;
         document.head.appendChild(st);
@@ -248,11 +248,8 @@
     },
 
     ver(chave) {
-      const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
-      const mesesAte = (ym) => { const h = new Date(); const m = String(ym || "").match(/^(\d{4})-(\d{2})/); return m ? (h.getFullYear() - Number(m[1])) * 12 + (h.getMonth() + 1 - Number(m[2])) : 0; };
-      const fotoTxt = (ym, velha) => `<div class="fp-foto${velha ? " velha" : ""}">📅 Foto analisada (Esri) de <b>${mesBr(ym)}</b>${velha ? " · foto com mais de 1 ano: a classificação acima é o que aparece nela. Se o Google ao lado mostrar casa, marque Tem construção." : " · recente"}</div>`;
       const l = ((this.dados && this.dados.linhas) || []).find((x) => x.chave === chave); if (!l) return;
-      const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise, m = a && a.metricas, pode = this.dados.podeEditar;
+      const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise, pode = this.dados.podeEditar;
       const wrap = document.createElement("div"); wrap.className = "fp-modal";
       wrap.innerHTML = `<div class="fp-mc"><div style="display:flex;justify-content:space-between;gap:10px"><div><h4>${esc(l.cliente || "Cliente")} · ${esc(l.lote)}</h4>
           <div class="fp-meta">${esc(l.empreendimento)} · ${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"} · valor presente <b>${brl(l.valorPresente)}</b> · ${l.lat.toFixed(6)}, ${l.lng.toFixed(6)}</div></div>
@@ -260,25 +257,15 @@
         <div style="margin-top:8px"><span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>
           ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
           ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>
-        <div class="fp-foto" id="fp-foto">${a && a.fotoEm ? fotoTxt(a.fotoEm, mesesAte(a.fotoEm) > 12) : "📅 Conferindo a data da foto analisada…"}</div>
-        <div class="fp-mg" id="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
-            <div class="fp-meta" style="margin-top:6px" id="fp-img-leg">Foto da Esri (a que a análise usa), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m.${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
-          <div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google (costuma ser mais recente). Só para você conferir: a análise automática não usa esta imagem. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
+        <!-- 12/12/2026 (pedido): o operador vê só o satélite do Google, grande; a foto da Esri (a da análise) não aparece. -->
+        <div class="fp-mg so-google" id="fp-mg"><div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google · quadrado = ${LADO_M} × ${LADO_M} m, círculo = raio de ${RAIO_M} m do ponto do lote. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
           ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
           ${pode && l.grupo === "confirmar" ? `<span class="fp-kbd">Teclas: <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · abre o próximo a confirmar</span>` : ""}
           ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
         </div></div>`;
       document.body.appendChild(wrap);
-      api({ acao: "imagem", chave: l.chave }).then((o) => { const b = wrap.querySelector("#fp-img"); if (b) b.innerHTML = `<img alt="Imagem analisada" src="${o.png}">`;
-        const velha = o.fotoEm && mesesAte(o.fotoEm) > (o.mesesValida || 12);
-        const f = wrap.querySelector("#fp-foto"); if (f) f.outerHTML = o.fotoEm ? fotoTxt(o.fotoEm, velha) : `<div class="fp-foto">📅 Data da foto analisada não informada pela Esri. Se o Google ao lado mostrar casa, marque "Tem construção".</div>`;
-        const lg = wrap.querySelector("#fp-img-leg"); if (lg && o.zoom) lg.insertAdjacentHTML("afterbegin", `<b>${o.zoom >= 20 ? "Alta definição" : o.zoom === 19 ? "Definição normal" : "Baixa definição (ampliada)"}</b> · `); },
-        (e) => { const b = wrap.querySelector("#fp-img"); if (b) b.textContent = "Sem imagem da Esri agora: " + (e.message || e); });
       const fechar = () => { try { if (this._mapa) this._mapa.remove(); } catch (e) {} this._mapa = null; wrap.remove(); document.removeEventListener("keydown", teclas); };
-      // 12/12/2026: foto da Esri antiga fica escondida (o que vale é o Google); dá para ver mesmo assim.
-      wrap.addEventListener("click", (e) => { const v = e.target.closest && e.target.closest("[data-fpesri]"); if (!v) return;
-        const mg = wrap.querySelector("#fp-mg"); if (mg) mg.classList.remove("so-google"); v.remove(); setTimeout(() => { try { this._mapa && this._mapa.invalidateSize(); } catch (e2) {} }, 50); });
       // Próximo lote "Confirmar" da lista, para conferir em sequência.
       const fila = ((this.dados && this.dados.linhas) || []).filter((x) => x.grupo === "confirmar").map((x) => x.chave);
       const proximo = l.grupo === "confirmar" ? fila[fila.indexOf(l.chave) + 1] || "" : "";
