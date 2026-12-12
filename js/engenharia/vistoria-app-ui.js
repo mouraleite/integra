@@ -121,6 +121,7 @@
           </ul>
         </div>
         ${admin ? `<div class="var-acoes"><button type="button" class="btn btn-primary" id="var-salvar">Salvar</button></div>` : `<p class="var-obs">Só o administrador altera a regra.</p>`}
+        <div id="var-ck" class="var-ck"><p class="var-obs">Carregando o check list de lotes do estoque…</p></div>
       </div>`;
     const sw = modal.querySelector("#var-ligada");
     if (sw) sw.addEventListener("change", () => {
@@ -129,6 +130,58 @@
     });
     const btn = modal.querySelector("#var-salvar");
     if (btn) btn.addEventListener("click", () => salvar(modal, r));
+    checklist(modal.querySelector("#var-ck"), admin);
+  }
+
+  /* 13/12/2026: configuração do Check list de lotes do estoque (saiu do app do celular, fica só aqui no Integra).
+     Mesma rota do app: /api/checklist-estoque (GET → { cfg }, POST { acao: "config" | "rodar" }, só administrador). */
+  async function apiChecklist(metodo, corpo) {
+    const r = await fetch("/api/checklist-estoque", { method: metodo, headers: corpo ? { "Content-Type": "application/json" } : {}, body: corpo ? JSON.stringify(corpo) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Falha " + r.status);
+    return j;
+  }
+  async function checklist(el, admin, msg) {
+    if (!el) return;
+    let d;
+    try { d = await apiChecklist("GET"); } catch (e) { el.innerHTML = `<p class="var-obs">Check list de lotes do estoque indisponível: ${esc(e.message)}</p>`; return; }
+    const c = d.cfg || {}, dis = admin ? "" : " disabled";
+    const txt = (on) => on ? "Ligado: cria as vistorias de rotina dos lotes do estoque" : "Desligado: nenhuma vistoria de rotina é criada";
+    const campo = (id, rotulo, valor, ajuda, extra) => `<label class="var-campo"><span>${rotulo}</span><input type="number" id="vck-${id}" value="${esc(valor)}" ${extra || ""}${dis}><small>${ajuda}</small></label>`;
+    el.innerHTML = `
+      <h3 class="var-ck-tit">Check list de lotes do estoque</h3>
+      <label class="moura-switch var-chave">
+        <input type="checkbox" id="vck-ligado"${c.ligado ? " checked" : ""}${dis}>
+        <span class="moura-switch-track" aria-hidden="true"></span>
+        <span class="moura-switch-text">${txt(c.ligado)}</span>
+      </label>
+      <div class="var-grade">
+        ${campo("rec", "Repetir a cada (dias)", c.recorrenciaDias, "Nova vistoria do lote depois desse prazo.", 'min="15" max="365"')}
+        ${campo("prazo", "Prazo para fotografar (dias úteis)", c.prazoDiasUteis, "Contado da criação da vistoria.", 'min="1" max="60"')}
+        ${campo("max", "Lotes novos por dia (no máximo)", c.maxPorDia, "Para não criar tudo de uma vez.", 'min="1" max="300"')}
+        <label class="var-campo"><span>Responsável</span><input type="text" id="vck-resp" value="${esc(c.responsavel || "ADM")}" placeholder="ADM ou e-mail"${dis}><small>ADM = os administradores recebem o aviso no celular.</small></label>
+      </div>
+      <p class="var-obs">Lotes disponíveis e de reserva técnica de empreendimentos sem obra em andamento. As fotos são tiradas no app (Estoque › Check list de lotes) e vão aos anexos da unidade no Sienge.</p>
+      ${msg ? `<p class="var-obs"><b>${esc(msg)}</b></p>` : ""}
+      ${admin ? `<div class="var-acoes">${c.ligado ? `<button type="button" class="btn btn-outline" id="vck-rodar">Gerar as vistorias agora</button>` : ""}<button type="button" class="btn btn-primary" id="vck-salvar">Salvar check list</button></div>` : ""}`;
+    const sw = el.querySelector("#vck-ligado");
+    if (sw) sw.addEventListener("change", () => { el.querySelector(".moura-switch-text").textContent = txt(sw.checked); });
+    const v = (id) => el.querySelector("#vck-" + id).value;
+    const sv = el.querySelector("#vck-salvar");
+    if (sv) sv.addEventListener("click", async () => {
+      sv.disabled = true; sv.textContent = "Salvando…";
+      const cfg = { ligado: sw.checked, recorrenciaDias: Number(v("rec")), prazoDiasUteis: Number(v("prazo")), maxPorDia: Number(v("max")), responsavel: String(v("resp")).trim() || "ADM" };
+      let m = "Check list salvo.";
+      try { await apiChecklist("POST", { acao: "config", cfg }); } catch (e) { m = e.message; }
+      checklist(el, admin, m);
+    });
+    const rd = el.querySelector("#vck-rodar");
+    if (rd) rd.addEventListener("click", async () => {
+      rd.disabled = true; rd.textContent = "Gerando…";
+      let m;
+      try { const o = await apiChecklist("POST", { acao: "rodar" }); m = o.nada || ("Criadas " + (o.criadas || 0) + " vistorias (" + (o.devidos || 0) + " lotes devidos)."); } catch (e) { m = e.message; }
+      checklist(el, admin, m);
+    });
   }
 
   async function salvar(modal, anterior) {

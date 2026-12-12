@@ -15639,3 +15639,8 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 .iu-leg { font-size: .8rem; color: #475569; display: flex; gap: 14px; } .iu-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .iu-nota { color: #64748b; font-size: .8rem; }
 @media (max-width: 1000px) { .iu-cols { grid-template-columns: 1fr; } .iu-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 13/12/2026: Check list de lotes do estoque na Regra do app de vistoria */
+.var-ck { margin-top: 18px; padding-top: 14px; border-top: 1px solid #e2e8f0; }
+.var-ck-tit { margin: 0 0 10px; font-size: 1.02rem; color: #0f172a; }
+.var-ck .var-acoes { gap: 8px; }
