@@ -22,6 +22,20 @@
   };
   const SIT = { quitado: ["Quitado", "#15803d"], adimplente: ["Em dia", "#0d9488"], inadimplente: ["Em atraso", "#dc2626"], distratado: ["Distrato", "#64748b"], acessorio: ["Título acessório", "#94a3b8"] };
   const COR = { sim: ["#15803d", "#f0fdf4", "✅"], cautela: ["#b45309", "#fffbeb", "⚠️"], nao: ["#b91c1c", "#fef2f2", "⛔"], novo: ["#1d4ed8", "#eff6ff", "🆕"] };
+  // 12/12/2026: carregamento no padrão do Integra (círculo girando + texto verde + barra verde), css/style.css .ml-load.
+  const carregando = (id, txt, pct, extra) => `<div class="ml-load" id="${id}"><div class="loading-spinner" aria-hidden="true"></div><span class="loading-status-text">${esc(txt)}</span><div class="ml-load-track"><div class="loading-progress-bar" style="width:${Math.max(4, Math.min(100, Math.round(pct || 0)))}%"></div></div>${extra ? `<span class="loading-time-text">${extra}</span>` : ""}</div>`;
+  const progresso = (id, txt, pct) => {
+    const el = document.getElementById(id); if (!el) return false;
+    const b = el.querySelector(".loading-progress-bar"); if (b) b.style.width = Math.max(4, Math.min(100, Math.round(pct))) + "%";
+    const t = el.querySelector(".loading-status-text"); if (t && txt) t.textContent = txt;
+    return true;
+  };
+  // Motivos da lista "Venda não recomendada" (mesma regra do selo Não vender: black list, sub judice, atraso hoje, score < 450).
+  const MOT = { bl: ["Black list", "#111827", "⛔"], sj: ["Sub judice", "#7c2d12", "⚖️"], at: ["Atraso hoje", "#dc2626", "🔴"], sc: ["Score baixo", "#9333ea", "📉"] };
+  // Score de quem já foi diagnosticado (consulta ou relatório por cidade), guardado no navegador por 24 h.
+  const SC_KEY = "crm_bl_scores_v1";
+  const lerScores = () => { try { const o = JSON.parse(localStorage.getItem(SC_KEY) || "{}"); const lim = Date.now() - 864e5; Object.keys(o).forEach((k) => { if (!o[k] || o[k].t < lim) delete o[k]; }); return o; } catch (e) { return {}; } };
+  const guardarScore = (id, name, score, nivel) => { try { const o = lerScores(); o[String(id)] = { s: score, n: nivel, nm: name || "", t: Date.now() }; localStorage.setItem(SC_KEY, JSON.stringify(o)); } catch (e) {} };
 
   const CSS = `
   #bl-root { max-width: none; width: 100%; }
@@ -98,7 +112,27 @@
   #bl-root .bl-pos { color: #15803d; font-weight: 700; } #bl-root .bl-neg { color: #b91c1c; font-weight: 700; }
   #bl-root h4 { margin: 0 0 8px; color: #105436; }
   #bl-root .bl-vazio { color: #64748b; padding: 14px; text-align: center; background: #f8fafc; border-radius: 10px; }
-  #bl-root .bl-barra { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: #e2e8f0; margin: 6px 0 4px; }`;
+  #bl-root .bl-barra { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: #e2e8f0; margin: 6px 0 4px; }
+  #bl-root .ml-load { padding: 22px 16px; }
+  #bl-root .ml-load .bl-bt { margin-top: 2px; }
+  #bl-root .bl-tb1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; }
+  #bl-root .bl-tb1 .bl-fil { flex: 0 1 260px; font: inherit; font-size: .85rem; height: 34px; padding: 0 10px; border: 1.5px solid #94a3b8; border-radius: 8px; outline: none; }
+  #bl-root .bl-tb1 .bl-fil:focus { border-color: #105436; box-shadow: 0 0 0 3px rgba(16,84,54,.12); }
+  #bl-root .bl-fc { border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: .8rem; font-weight: 600; color: #334155; cursor: pointer; white-space: nowrap; }
+  #bl-root .bl-fc b { margin-left: 4px; color: #64748b; font-weight: 700; }
+  #bl-root .bl-fc:hover { border-color: #105436; }
+  #bl-root .bl-fc.on { background: #105436; border-color: #105436; color: #fff; } #bl-root .bl-fc.on b { color: #d1fae5; }
+  #bl-root .bl-t1wrap { overflow: auto; max-height: calc(100vh - 260px); border: 1px solid #e2e8f0; border-radius: 10px; }
+  #bl-root table.bl-t1 { table-layout: fixed; min-width: 900px; }
+  #bl-root table.bl-t1 th { position: sticky; top: 0; z-index: 2; background: #f8fafc; white-space: nowrap; padding: 8px; }
+  #bl-root table.bl-t1 td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 7px 8px; height: 22px; vertical-align: middle; }
+  #bl-root table.bl-t1 tbody tr:nth-child(even) td { background: #fcfdfd; }
+  #bl-root table.bl-t1 tbody tr.bl-rl:hover td { background: #f0fdf4; }
+  #bl-root .bl-nm { font-weight: 700; color: #0f172a; } #bl-root .bl-cd { color: #94a3b8; font-size: .76rem; margin-left: 6px; }
+  #bl-root .bl-mot { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; margin-right: 4px; color: #fff; }
+  #bl-root .bl-jz { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; }
+  #bl-root .bl-mais { display: block; margin: 10px auto 0; }
+  #bl-root .bl-sub { font-size: .8rem; color: #64748b; margin: 0 0 8px; }`;
 
   const App = {
     lista: { itens: [] },
@@ -175,6 +209,9 @@
       this.render();
       const id = String(cli.id);
       const S = typeof SiengeApiService !== "undefined" ? SiengeApiService : null;
+      // Barra por etapa: anda sozinha até a resposta do Sienge, depois jurídico, IPCA e score.
+      let pct = 12; const passo = (t, p) => { pct = Math.max(pct, p); progresso("bl-dload", t, pct); };
+      const tick = setInterval(() => { if (pct < 28) passo("", pct + 2); }, 400);
       try {
         const [bills, fin] = await Promise.all([
           S ? S.getReceivableBills(id).catch(() => ({ results: [] })) : { results: [] },
@@ -182,6 +219,7 @@
         ]);
         const rbs = Array.isArray(bills) ? bills : (bills && bills.results) || [];
         const deb = ((fin && fin.results) || []).flatMap((x) => x.billsReceivable || []);
+        clearInterval(tick); passo("Lendo o estoque e o jurídico…", 40);
         const contratos = ScoreCliente.contratosDoSienge(deb, rbs);
         // 11/12/2026: contratos vêm dos títulos do Sienge do próprio cliente (como no Buscar Cliente). O estoque só completa
         // empreendimento, lote e valores pelo título: a linha atual do estoque pode ser de outro comprador (lote revendido).
@@ -191,13 +229,18 @@
           try { est = await window.sb.from("estoque_comercial").select("receivable_bill_id, customer_id, enterprise_name, name, contract_value, received_amount, kpi_vencidas, quitacao_date, distrato_data").in("receivable_bill_id", titulos.map(Number).filter(Number.isFinite)).limit(200); } catch (e) { est = { data: [] }; }
         }
         contratos.forEach((c) => { const r = rbs.find((x) => String(x.receivableBillId) === c.titulo); c.rb = r || null; });
+        passo("Consultando o jurídico…", 60);
         const jur = await ScoreCliente.juridicoDoCliente(id, { contratos });
+        passo("Corrigindo pelo IPCA e calculando o score…", 80);
         if (ScoreCliente.carregarIpca) await ScoreCliente.carregarIpca();
         if (ScoreCliente.marcarFinanciamento) await ScoreCliente.marcarFinanciamento(contratos, id);
         const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
         const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
+        passo("Pronto", 100);
+        guardarScore(id, cli.name, res.score, ver.nivel);
         if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
       } catch (e) {
+        clearInterval(tick);
         console.warn("[Black list] diagnóstico", e);
         if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, erro: e.message || String(e) };
       }
@@ -278,6 +321,7 @@
       try {
         const cont = {};
         for (let de = 0; de < 60000; de += 1000) {
+          progresso("bl-cload", "Lendo as cidades dos clientes…", Math.min(95, 10 + de / 400));
           const r = await window.sb.from("sienge_customers").select("cidade:addresses->0->>city").range(de, de + 999);
           if (r.error) throw r.error;
           (r.data || []).forEach((x) => { const c = this.normCidade(x.cidade); if (c) cont[c] = (cont[c] || 0) + 1; });
@@ -300,7 +344,7 @@
       const res = ScoreCliente.calcular(contratos, null, { juridico: jur.status });
       const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
       const n = res.contagem;
-      return { score: res.score, faixa: res.faixa, nivel: ver.nivel, veredito: ver.titulo, motivos: ver.motivos.concat(ver.obs || []), principais: ver.motivos || [], pendencias: ver.pendencias || [],
+      return { score: res.score, faixa: res.faixa, nivel: ver.nivel, veredito: ver.titulo, motivos: ver.motivos.concat(ver.obs || []), principais: ver.motivos || [], obs: ver.obs || [], pendencias: ver.pendencias || [],
         quitados: n.quitado, emDia: n.adimplente, atraso: n.inadimplente, distratos: (n.distrato || 0) + (n.distratoEmDia || 0),
         vencidas: contratos.reduce((t, x) => t + ((x.situacao === "inadimplente" || x.situacao === "acessorio") ? x.vencidasHoje : 0), 0),
         juridico: jur.status, blackList: !!this.naLista(id) };
@@ -308,9 +352,10 @@
     async gerarCidade(cidade) {
       const C = this.cid;
       if (!cidade || C.rodando) return;
-      C.cidade = cidade; C.filtro = "";
+      C.cidade = cidade; C.filtro = ""; C.q = ""; C.lim = 300;
       if (C.cache[cidade]) { C.rel = C.cache[cidade]; return this.render(); }
       C.rodando = true; C.cancelar = false; C.feitos = 0; C.total = 0; C.rel = []; this.render();
+      this.nr.em = 0; // a lista "Não recomendada" relê os scores guardados
       try {
         // Clientes da cidade (o nome no cadastro pode ter acento: compara sem acento).
         const clientes = [];
@@ -334,10 +379,11 @@
           while (i < fila.length && !C.cancelar) {
             const x = fila[i++];
             let d;
-            try { d = await this.diagnosticoRapido(String(x.id)); } catch (e) { d = { nivel: "?", veredito: "Não deu para consultar", motivos: [String(e.message || e)] }; }
+            try { d = await this.diagnosticoRapido(String(x.id)); guardarScore(x.id, x.name, d.score, d.nivel); } catch (e) { d = { nivel: "?", veredito: "Não deu para consultar", motivos: [String(e.message || e)] }; }
             C.rel.push(Object.assign({ id: String(x.id), name: x.name, cpf: x.cpf, cnpj: x.cnpj, bairro: x.bairro || "" }, d));
             C.feitos++;
-            if (C.feitos % 5 === 0 || C.feitos === fila.length) this.render();
+            if (C.feitos % 10 === 0 || C.feitos === fila.length) this.render();
+            else progresso("bl-rload", `Consultando o Sienge: ${C.feitos} de ${C.total} clientes`, C.feitos / C.total * 100);
           }
         };
         await Promise.all([trab(), trab(), trab()]);
@@ -347,45 +393,150 @@
       C.rodando = false;
       this.render();
     },
+    // 12/12/2026: exportação para análise: planilha com filtro automático, cabeçalho fixo e colunas ajustadas.
+    planilha(linhas, aba, arquivo) {
+      if (!linhas.length) return toast("Nada para exportar.", "warning");
+      if (typeof XLSX === "undefined") return toast("Planilha indisponível nesta tela.", "error");
+      const ws = XLSX.utils.json_to_sheet(linhas);
+      const cab = Object.keys(linhas[0]);
+      ws["!cols"] = cab.map((k) => ({ wch: Math.min(60, Math.max(k.length + 2, ...linhas.slice(0, 300).map((l) => String(l[k] == null ? "" : l[k]).length + 1))) }));
+      ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: linhas.length, c: cab.length - 1 } }) };
+      ws["!freeze"] = { xSplit: 0, ySplit: 1 }; ws["!views"] = [{ state: "frozen", ySplit: 1 }];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, aba);
+      XLSX.writeFile(wb, arquivo + "-" + new Date().toISOString().slice(0, 10) + ".xlsx");
+    },
+    visCidade() {
+      const C = this.cid, rel = Array.isArray(C.rel) ? C.rel : [];
+      const q = this.normCidade(C.q || ""), d = so(C.q || "");
+      return rel.filter((x) => (!C.filtro || x.nivel === C.filtro) && (!q || this.normCidade(x.name).includes(q) || String(x.id) === (C.q || "").trim() || (d.length >= 3 && (so(x.cpf) + so(x.cnpj)).includes(d))));
+    },
     baixarCidade() {
       const C = this.cid;
-      if (!C.rel || !C.rel.length) return;
-      if (typeof XLSX === "undefined") return toast("Planilha indisponível nesta tela.", "error");
-      const linhas = C.rel.map((x) => ({ Cliente: x.name, "Código": x.id, Bairro: x.bairro, Score: x.score, Faixa: x.faixa, Veredito: x.veredito,
-        "Lotes quitados": x.quitados, "Lotes em dia": x.emDia, "Em atraso": x.atraso, Distratos: x.distratos, "Parcelas vencidas hoje": x.vencidas,
-        "Jurídico": x.juridico === "sub_judice" ? "Sub judice hoje" : x.juridico === "passou" ? "Já passou" : "", "Black list": x.blackList ? "Sim" : "", Motivos: (x.motivos || []).join("; ") }));
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas), "Clientes");
-      XLSX.writeFile(wb, "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-") + ".xlsx");
+      const JZ = { sub_judice: "Sub judice hoje", passou: "Já passou" };
+      this.planilha(this.ordenar(this.visCidade()).map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), "Código": Number(x.id) || x.id, Bairro: x.bairro || "", Score: x.score ?? "", Faixa: x.faixa || "", Veredito: x.veredito || "",
+        "Motivo principal": (x.principais || [])[0] || "", "Todos os motivos": (x.principais || []).join("; "), "Observações": (x.obs || []).join("; "), "Pendências": (x.pendencias || []).join("; "),
+        "Lotes quitados": x.quitados || 0, "Lotes em dia": x.emDia || 0, "Lotes em atraso": x.atraso || 0, Distratos: x.distratos || 0, "Parcelas vencidas hoje": x.vencidas || 0,
+        "Jurídico": JZ[x.juridico] || "", "Black list": x.blackList ? "Sim" : "" })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"));
     },
+    ordenar(L) { const o = { nao: 0, cautela: 1, novo: 2, sim: 3 }; return L.slice().sort((a, b) => (o[a.nivel] ?? 4) - (o[b.nivel] ?? 4) || (a.score ?? 9999) - (b.score ?? 9999)); },
     htmlCidade() {
       const C = this.cid;
       const lista = Array.isArray(C.cidades) ? C.cidades : [];
       const rel = Array.isArray(C.rel) ? C.rel : [];
       const cont = { nao: 0, cautela: 0, sim: 0, novo: 0, "?": 0 };
       rel.forEach((x) => { cont[x.nivel] = (cont[x.nivel] || 0) + 1; });
-      const vis = C.filtro ? rel.filter((x) => x.nivel === C.filtro) : rel;
-      const chip = (k, t) => `<button type="button" class="bl-bt" data-blcf="${k}" style="${C.filtro === k ? "background:#105436;color:#fff;border-color:#105436" : ""}">${t} (${k ? cont[k] || 0 : rel.length})</button>`;
+      const vis = this.ordenar(this.visCidade());
+      const chip = (k, t) => `<button type="button" class="bl-fc${C.filtro === k ? " on" : ""}" data-blcf="${k}">${t}<b>${k ? cont[k] || 0 : rel.length}</b></button>`;
+      const JZ = { sub_judice: ["Sub judice", "#7c2d12", "#fff1f2"], passou: ["Passou", "#b45309", "#fffbeb"] };
+      const linhas = vis.slice(0, C.lim || 300).map((x) => {
+        const [cor, fundo, ic] = COR[x.nivel] || ["#64748b", "#f1f5f9", "❔"];
+        const fx = (ScoreCliente.FAIXAS || []).find((f) => f.nome === x.faixa);
+        const lotes = [[x.emDia, "em dia", "#0d9488"], [x.atraso, "atraso", "#dc2626"], [x.quitados, "quitado", "#15803d"], [x.distratos, "distrato", "#64748b"]]
+          .filter((k) => k[0]).map((k) => `<span class="bl-lote" style="color:${k[2]};border-color:${k[2]}55">${k[0]} ${k[1]}</span>`).join(" ") || `<span class="bl-meta">—</span>`;
+        const mot = (x.principais || [])[0] || (x.obs || [])[0] || "";
+        const todos = (x.principais || []).concat(x.obs || [], (x.pendencias || []).map((p) => "Pendência: " + p)).join("\n");
+        const jz = JZ[x.juridico];
+        return `<tr class="bl-rl" data-blcabrir="${esc(x.id)}" title="${esc(todos)}">
+          <td><span class="bl-nm">${esc(x.name)}</span><span class="bl-cd">${esc(x.id)}</span>${x.blackList ? ` <span class="bl-mot" style="background:#111827">⛔</span>` : ""}</td>
+          <td class="bl-meta">${esc(doc(x)) || "—"}</td>
+          <td>${x.score != null ? `<span class="bl-sc" style="background:${fx ? fx.cor : "#64748b"}" title="${esc(x.faixa || "")}">${esc(x.score)}</span>` : "—"}</td>
+          <td><span class="bl-vd" style="color:${cor};background:${fundo}">${ic} ${esc({ nao: "Não recomendada", cautela: "Cautela", sim: "Pode vender", novo: "Sem histórico" }[x.nivel] || x.veredito || "")}</span></td>
+          <td class="bl-meta">${(x.pendencias || []).length ? "📌 " : ""}${esc(mot)}</td>
+          <td>${lotes}</td>
+          <td class="n">${x.vencidas ? `<span class="bl-neg">${x.vencidas}</span>` : "—"}</td>
+          <td>${jz ? `<span class="bl-jz" style="color:${jz[1]};background:${jz[2]}">${jz[0]}</span>` : ""}</td></tr>`;
+      }).join("");
       return `<div class="bl-card">
-        ${C.cidades === "carregando" ? `<div class="bl-vazio">Lendo as cidades dos clientes…</div>` : !Array.isArray(C.cidades) ? `<div class="bl-vazio">Carregando as cidades…</div>` : `
+        ${C.cidades === "carregando" ? carregando("bl-cload", "Lendo as cidades dos clientes…", 10) : !Array.isArray(C.cidades) ? carregando("bl-cload", "Carregando as cidades…", 6) : `
         <form class="bl-busca" id="bl-cform"><div class="bl-cwrap"><input id="bl-cidade" placeholder="Digite a cidade onde o cliente mora" value="${esc(C.cidade ? this.nomeCidade(C.cidade) : "")}" autocomplete="off"><div class="bl-clista" id="bl-clista" hidden></div></div>
           <button class="bl-bt pri" type="submit" ${C.rodando ? "disabled" : ""}>Gerar</button>${C.cidade || C.rodando ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
-        <div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("")}</div>`}
-        ${C.rodando ? `<div class="bl-meta" style="margin-top:8px">Consultando o Sienge: ${C.feitos} de ${C.total || "…"} cliente(s) com lote em ${esc(C.cidade)}… <button type="button" class="bl-bt" data-blccancel>Cancelar</button></div>` : ""}
-        ${rel.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont["?"] ? chip("?", "Sem consulta") : ""}
-          <span style="flex:1"></span>${!C.rodando ? `<button type="button" class="bl-bt" data-blcxls>Baixar Excel</button>` : ""}</div>
-          <div style="overflow-x:auto"><table><thead><tr><th>Cliente</th><th>Bairro</th><th>Score</th><th>Veredito</th><th>Lotes</th><th>Vencidas hoje</th>${vis.some((x) => x.juridico) ? "<th>Jurídico</th>" : ""}</tr></thead><tbody>
-          ${vis.slice().sort((a, b) => ({ nao: 0, cautela: 1, novo: 2, sim: 3 }[a.nivel] ?? 4) - ({ nao: 0, cautela: 1, novo: 2, sim: 3 }[b.nivel] ?? 4) || (a.score ?? 9999) - (b.score ?? 9999)).map((x) => {
-            const [cor, fundo, ic] = COR[x.nivel] || ["#64748b", "#f1f5f9", "❔"];
-            const fx = (ScoreCliente.FAIXAS || []).find((f) => f.nome === x.faixa);
-            const lotes = [[x.emDia, "em dia", "#0d9488"], [x.atraso, "em atraso", "#dc2626"], [x.quitados, "quitado(s)", "#15803d"], [x.distratos, "distrato(s)", "#64748b"]]
-              .filter((k) => k[0]).map((k) => `<span class="bl-lote" style="color:${k[2]};border-color:${k[2]}33">${k[0]} ${k[1]}</span>`).join("") || `<span class="bl-meta">nenhum</span>`;
-            const mot = (x.principais || []).slice(0, 2);
-            return `<tr class="bl-rl" data-blcabrir="${esc(x.id)}"><td><b>${esc(x.name)}</b><div class="bl-meta">código ${esc(x.id)}${x.blackList ? " · ⛔ black list" : ""}</div></td><td>${esc(x.bairro)}</td>
-            <td>${x.score != null ? `<span class="bl-sc" style="background:${fx ? fx.cor : "#64748b"}">${esc(x.score)}</span> <span class="bl-meta">${esc(x.faixa || "")}</span>` : "—"}</td>
-            <td><span class="bl-vd" style="color:${cor};background:${fundo}">${ic} ${esc(x.veredito || "")}</span>${mot.length ? `<div class="bl-meta" style="margin-top:3px">${esc(mot.join("; "))}</div>` : ""}${(x.pendencias || []).length ? `<div class="bl-meta" style="color:#9a3412">📌 ${esc(x.pendencias.join("; "))}</div>` : ""}</td>
-            <td><div class="bl-lotes">${lotes}</div></td><td>${x.vencidas ? `<span class="bl-neg">${x.vencidas}</span>` : "—"}</td>${vis.some((y) => y.juridico) ? `<td>${x.juridico === "sub_judice" ? "Sub judice" : x.juridico === "passou" ? "Já passou" : ""}</td>` : ""}</tr>`; }).join("")}
-          </tbody></table></div>` : (!C.rodando && C.cidade && Array.isArray(C.rel) ? `<div class="bl-vazio" style="margin-top:8px">Nenhum cliente com lote mora em ${esc(C.cidade)}.</div>` : "")}
+        ${rel.length || C.rodando ? "" : `<div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("")}</div>`}`}
+        ${C.rodando ? carregando("bl-rload", C.total ? `Consultando o Sienge: ${C.feitos} de ${C.total} clientes` : "Procurando os clientes com lote em " + this.nomeCidade(C.cidade) + "…", C.total ? C.feitos / C.total * 100 : 8, `<button type="button" class="bl-bt" data-blccancel>Cancelar</button>`) : ""}
+        ${rel.length ? `<div class="bl-tb1" style="margin-top:12px">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont.novo ? chip("novo", "🆕 Sem histórico") : ""}${cont["?"] ? chip("?", "Sem consulta") : ""}
+          <input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
+          <span style="flex:1"></span><button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div>
+          <div class="bl-t1wrap"><table class="bl-t1"><colgroup><col style="width:26%"><col style="width:130px"><col style="width:62px"><col style="width:165px"><col><col style="width:230px"><col style="width:76px"><col style="width:96px"></colgroup>
+          <thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Score</th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="n">Vencidas</th><th>Jurídico</th></tr></thead><tbody>${linhas}</tbody></table></div>
+          ${vis.length > (C.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blcmais>Mostrar mais (${vis.length - (C.lim || 300)})</button>` : ""}
+          <div class="bl-meta" style="margin-top:6px">Passe o mouse na linha para ver todos os motivos. Clique para abrir o diagnóstico.</div>` : (!C.rodando && C.cidade && Array.isArray(C.rel) ? `<div class="bl-vazio" style="margin-top:8px">Nenhum cliente com lote mora em ${esc(this.nomeCidade(C.cidade))}.</div>` : "")}
+      </div>`;
+    },
+
+    /* 12/12/2026: "Venda não recomendada" já carregada, sem consultar o Sienge cliente a cliente: black list manual,
+       sub judice (sienge_customers.is_subjudice), lote com parcela vencida hoje (estoque_comercial.kpi_vencidas > 0) e
+       score abaixo de 450 de quem já foi diagnosticado (guardado no navegador por 24 h). Guardada por 10 min. */
+    nr: { itens: null, em: 0, carregando: false, pct: 0, txt: "", filtro: "", q: "", lim: 300 },
+    async carregarNR(forcar) {
+      const N = this.nr;
+      if (N.carregando || (!forcar && N.itens && Date.now() - N.em < 6e5)) return;
+      N.carregando = true; N.pct = 5; N.txt = "Lendo a black list e o sub judice…"; this.render();
+      const passo = (t, p) => { N.txt = t; N.pct = p; progresso("bl-nload", t, p); };
+      const M = {};
+      const add = (id, name, docv, k) => { id = String(id); const x = M[id] || (M[id] = { id, name: name || "", cpf: "", cnpj: "", mot: [], lotes: 0, vencido: 0, emps: [] }); if (!x.name && name) x.name = name; if (docv && !x.cpf && !x.cnpj) { const d = so(docv); if (d.length === 14) x.cnpj = d; else x.cpf = d; } if (!x.mot.includes(k)) x.mot.push(k); return x; };
+      try {
+        await this.carregarLista();
+        (this.lista.itens || []).forEach((b) => { const x = add(b.customerId, b.nome, b.doc, "bl"); x.blMotivo = b.motivo || ""; });
+        for (let de = 0; de < 20000; de += 1000) {
+          const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj").eq("is_subjudice", true).order("id").range(de, de + 999);
+          if (r.error) throw r.error;
+          (r.data || []).forEach((c) => add(c.id, c.name, c.cpf || c.cnpj, "sj"));
+          if (!r.data || r.data.length < 1000) break;
+        }
+        passo("Lendo os lotes com parcela vencida hoje…", 30);
+        for (let de = 0; de < 30000; de += 1000) {
+          const r = await window.sb.from("estoque_comercial").select("id, customer_id, customer_name, customer_doc, enterprise_name, name, kpi_vencidas, rel_fin, quitado").gt("kpi_vencidas", 0).order("id").range(de, de + 999);
+          if (r.error) throw r.error;
+          (r.data || []).forEach((l) => {
+            if (!l.customer_id || l.quitado === true || /^(quitado|distratado)$/i.test(String(l.rel_fin || ""))) return;
+            const x = add(l.customer_id, l.customer_name, l.customer_doc, "at");
+            x.lotes++; x.vencido += Number(l.kpi_vencidas) || 0;
+            const e = String(l.enterprise_name || "").replace(/^.*? - /, ""); if (e && !x.emps.includes(e)) x.emps.push(e);
+          });
+          passo("Lendo os lotes com parcela vencida hoje…", Math.min(85, 35 + de / 200));
+          if (!r.data || r.data.length < 1000) break;
+        }
+        const sc = lerScores();
+        Object.keys(sc).forEach((id) => { const s = sc[id]; if (s && s.s != null && s.s < 450 && s.n === "nao") add(id, s.nm, "", "sc").score = s.s; else if (M[id] && s) M[id].score = s.s; });
+        // Nome e CPF de quem veio só da black list ou do score (base de clientes do navegador, se já carregada).
+        const G = window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data) ? window.GlobalCustomerCache.data : [];
+        if (G.length) { const ix = {}; G.forEach((c) => { if (c) ix[String(c.id)] = c; }); Object.values(M).forEach((x) => { const c = ix[x.id]; if (!c) return; if (!x.name) x.name = c.name; if (!x.cpf && !x.cnpj) { const d = so(c.cpf) || so(c.cnpj) || so(c.cpfCnpj); if (d.length === 14) x.cnpj = d; else x.cpf = d; } }); }
+        const ordem = { bl: 0, sj: 1, at: 2, sc: 3 };
+        N.itens = Object.values(M).sort((a, b) => Math.min(...a.mot.map((k) => ordem[k])) - Math.min(...b.mot.map((k) => ordem[k])) || b.vencido - a.vencido || String(a.name).localeCompare(String(b.name)));
+        N.em = Date.now();
+      } catch (e) { toast("Não consegui montar a lista: " + (e.message || e), "error"); if (!N.itens) N.itens = []; }
+      N.carregando = false; this.render();
+    },
+    visNR() {
+      const N = this.nr, L = N.itens || [];
+      const q = this.normCidade(N.q || ""), d = so(N.q || "");
+      return L.filter((x) => (!N.filtro || x.mot.includes(N.filtro)) && (!q || this.normCidade(x.name).includes(q) || x.id === (N.q || "").trim() || (d.length >= 3 && (x.cpf + x.cnpj).includes(d))));
+    },
+    baixarNR() {
+      this.planilha(this.visNR().map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), "Código": Number(x.id) || x.id, Motivos: x.mot.map((k) => MOT[k][0]).join(", "),
+        "Lotes em atraso": x.lotes, "Valor vencido": Math.round(x.vencido * 100) / 100, Empreendimentos: x.emps.join(", "), Score: x.score ?? "", "Motivo da black list": x.blMotivo || "" })), "Não recomendada", "Venda-nao-recomendada");
+    },
+    htmlNR() {
+      const N = this.nr, L = N.itens || [];
+      if (!N.itens) return `<div class="bl-card">${carregando("bl-nload", N.txt || "Montando a lista de venda não recomendada…", N.pct || 5, "Black list, sub judice, atraso hoje e score baixo")}</div>`;
+      const cont = { bl: 0, sj: 0, at: 0, sc: 0 }; L.forEach((x) => x.mot.forEach((k) => { cont[k]++; }));
+      const vis = this.visNR();
+      const chip = (k, t) => `<button type="button" class="bl-fc${N.filtro === k ? " on" : ""}" data-blnf="${k}">${t}<b>${k ? cont[k] : L.length}</b></button>`;
+      const linhas = vis.slice(0, N.lim || 300).map((x) => `<tr class="bl-rl" data-blnabrir="${esc(x.id)}"${x.blMotivo ? ` title="Black list: ${esc(x.blMotivo)}"` : ""}>
+          <td><span class="bl-nm">${esc(x.name || "cliente " + x.id)}</span><span class="bl-cd">${esc(x.id)}</span></td>
+          <td class="bl-meta">${esc(doc(x)) || "—"}</td>
+          <td>${x.mot.map((k) => `<span class="bl-mot" style="background:${MOT[k][1]}">${MOT[k][2]} ${MOT[k][0]}${k === "sc" && x.score != null ? " " + x.score : ""}</span>`).join("")}</td>
+          <td class="n">${x.lotes || "—"}</td><td class="n">${x.vencido ? `<span class="bl-neg">${brl(x.vencido)}</span>` : "—"}</td>
+          <td class="bl-meta" title="${esc(x.emps.join(", "))}">${esc(x.emps.join(", ")) || (x.blMotivo ? esc(x.blMotivo) : "")}</td></tr>`).join("");
+      return `<div class="bl-card">
+        <p class="bl-sub">Clientes com o selo ⛔ Venda não recomendada pelo que já está no banco: black list, sub judice e lote com parcela vencida hoje. Score abaixo de 450 entra depois que o cliente é diagnosticado (consulta ou relatório por cidade).${N.em ? ` Atualizado às ${new Date(N.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.` : ""}</p>
+        <div class="bl-tb1">${chip("", "Todos")}${chip("bl", "⛔ Black list")}${chip("sj", "⚖️ Sub judice")}${chip("at", "🔴 Atraso hoje")}${chip("sc", "📉 Score baixo")}
+          <input class="bl-fil" id="bl-nq" placeholder="Filtrar por nome, CPF ou código" value="${esc(N.q || "")}">
+          <span style="flex:1"></span><button type="button" class="bl-bt" data-blnatual ${N.carregando ? "disabled" : ""}>↻ Atualizar</button><button type="button" class="bl-bt pri" data-blnxls>⬇ Exportar para Excel${N.filtro || N.q ? ` (${vis.length})` : ""}</button></div>
+        ${N.carregando ? carregando("bl-nload", N.txt, N.pct) : ""}
+        ${vis.length ? `<div class="bl-t1wrap"><table class="bl-t1"><colgroup><col style="width:30%"><col style="width:140px"><col style="width:260px"><col style="width:130px"><col style="width:130px"><col></colgroup>
+          <thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Motivo</th><th class="n">Lotes em atraso</th><th class="n">Valor vencido</th><th>Empreendimento</th></tr></thead><tbody>${linhas}</tbody></table></div>
+          ${vis.length > (N.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blnmais>Mostrar mais (${vis.length - (N.lim || 300)})</button>` : ""}` : `<div class="bl-vazio">Nenhum cliente${N.filtro || N.q ? " com esse filtro" : ""}.</div>`}
       </div>`;
     },
 
@@ -399,7 +550,7 @@
           ${typeof window.viewCustomerCard === "function" ? `<button class="bl-bt" data-blficha="${esc(c.id)}">Abrir ficha completa</button>` : ""}
           ${podeEditar() ? (this.naLista(c.id) ? `<button class="bl-bt rem" data-blsair="${esc(c.id)}">Retirar da black list</button>` : `<button class="bl-bt rem" data-blentrar="${esc(c.id)}">⛔ Incluir na black list</button>`) : ""}
         </div></div>`;
-      if (A.carregando) return `<div class="bl-card">${cab}<div class="bl-vazio">Montando o diagnóstico (contratos e parcelas no Sienge, jurídico e estoque)…</div></div>`;
+      if (A.carregando) return `<div class="bl-card">${cab}${carregando("bl-dload", "Consultando contratos e parcelas no Sienge…", 12, "Montando o diagnóstico: Sienge, estoque, jurídico e score")}</div>`;
       if (A.erro) return `<div class="bl-card">${cab}<div class="bl-vazio">Não foi possível montar o diagnóstico: ${esc(A.erro)}</div></div>`;
       const { res, ver, jur, contratos } = A;
       const [cor, fundo, ic] = COR[ver.nivel];
@@ -495,19 +646,16 @@
       if (!document.getElementById("bl-css")) { const st = document.createElement("style"); st.id = "bl-css"; st.textContent = CSS; document.head.appendChild(st); }
       const R = this.resultados;
       const L = this.lista.itens || [];
-      const aba = this.aba || "cliente";
+      const aba = this.aba || "nr";
       const cli = `<div class="bl-card">
           <form class="bl-busca" id="bl-form"><div class="bl-swrap"><input id="bl-txt" placeholder="Digite o nome, CPF/CNPJ, código, telefone ou e-mail do cliente" value="${esc(this.busca)}" autocomplete="off" style="flex:1"><div class="bl-clista" id="bl-slista" hidden></div></div><button class="bl-bt pri" type="submit">Diagnosticar</button>${this.atual || this.busca || R ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
           ${R === "carregando" ? `<div class="bl-vazio" style="margin-top:10px">Buscando…</div>` : Array.isArray(R) ? (R.length ? `<div class="bl-res">${R.map((c) => `<button type="button" class="bl-item" data-blabrir="${esc(c.id)}"><span><b>${esc(c.name)}</b><br><span class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</span></span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : c.is_subjudice ? `<span class="bl-tag" style="background:#b91c1c">Sub judice</span>` : ""}</button>`).join("")}</div>` : `<div class="bl-vazio" style="margin-top:10px">Nenhum cliente encontrado.</div>`) : ""}
         </div>
         ${this.htmlDiagnostico()}
-        ${this.atual ? "" : `<div class="bl-card">
-          <h4>Clientes na black list (${L.length})</h4>
-          ${L.length ? `<table><thead><tr><th>Cliente</th><th>Motivo</th><th>Incluído por</th><th></th></tr></thead><tbody>${L.map((x) => `<tr><td><b>${esc(x.nome)}</b><div class="bl-meta">código ${esc(x.customerId)}</div></td><td>${esc(x.motivo || "")}</td><td>${esc(x.por || "")}<div class="bl-meta">${esc(dataBr(x.em))}</div></td><td><button class="bl-bt" data-blver="${esc(x.customerId)}">Ver diagnóstico</button></td></tr>`).join("")}</tbody></table>` : `<div class="bl-vazio">Ninguém na black list. ${podeEditar() ? "Consulte um cliente e use \"Incluir na black list\"." : ""}</div>`}
-        </div>`}`;
+        `;
       raiz.innerHTML = `<div id="bl-root">
-        <div class="bl-abas"><button type="button" class="bl-aba${aba === "cliente" ? " on" : ""}" data-blaba="cliente">Consultar cliente</button><button type="button" class="bl-aba${aba === "cidade" ? " on" : ""}" data-blaba="cidade">Relatório por cidade${Array.isArray(this.cid.rel) && this.cid.cidade ? `<span>${esc(this.nomeCidade(this.cid.cidade))}</span>` : ""}</button></div>
-        ${aba === "cidade" ? this.htmlCidade() : cli}
+        <div class="bl-abas"><button type="button" class="bl-aba${aba === "nr" ? " on" : ""}" data-blaba="nr">⛔ Venda não recomendada${this.nr.itens ? `<span>${this.nr.itens.length.toLocaleString("pt-BR")}</span>` : ""}</button><button type="button" class="bl-aba${aba === "cliente" ? " on" : ""}" data-blaba="cliente">Consultar cliente</button><button type="button" class="bl-aba${aba === "cidade" ? " on" : ""}" data-blaba="cidade">Relatório por cidade${Array.isArray(this.cid.rel) && this.cid.cidade ? `<span>${esc(this.nomeCidade(this.cid.cidade))}</span>` : ""}</button></div>
+        ${aba === "cidade" ? this.htmlCidade() : aba === "nr" ? this.htmlNR() : cli}
       </div>`;
       this.ligar();
     },
@@ -524,7 +672,19 @@
       on("[data-blcload]", () => this.carregarCidades());
       on("[data-blccancel]", () => { this.cid.cancelar = true; });
       on("[data-blcxls]", () => this.baixarCidade());
-      on("[data-blcf]", (b) => { this.cid.filtro = b.getAttribute("data-blcf"); this.render(); });
+      on("[data-blcf]", (b) => { this.cid.filtro = b.getAttribute("data-blcf"); this.cid.lim = 300; this.render(); });
+      on("[data-blcmais]", () => { this.cid.lim = (this.cid.lim || 300) + 300; this.render(); });
+      on("[data-blnf]", (b) => { this.nr.filtro = b.getAttribute("data-blnf"); this.nr.lim = 300; this.render(); });
+      on("[data-blnmais]", () => { this.nr.lim = (this.nr.lim || 300) + 300; this.render(); });
+      on("[data-blnxls]", () => this.baixarNR());
+      on("[data-blnatual]", () => this.carregarNR(true));
+      on("[data-blnabrir]", (b) => { const x = (this.nr.itens || []).find((y) => y.id === b.getAttribute("data-blnabrir")); if (x) { this.abrir({ id: x.id, name: x.name, cpf: x.cpf, cnpj: x.cnpj }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
+      // Filtros por texto: repinta mantendo o cursor no campo.
+      [["#bl-nq", this.nr], ["#bl-cq", this.cid]].forEach(([sel, st]) => {
+        const inp = r.querySelector(sel); if (!inp) return;
+        let tm = null;
+        inp.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { st.q = inp.value; st.lim = 300; const pos = inp.selectionStart; this.render(); const n = this.raiz().querySelector(sel); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } }, 250); };
+      });
       on("[data-blcabrir]", (b) => { const x = (this.cid.rel || []).find((y) => y.id === b.getAttribute("data-blcabrir")); if (x) { this.aba = "cliente"; this.abrir({ id: x.id, name: x.name, cpf: x.cpf, cnpj: x.cnpj }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
       const cf = r.querySelector("#bl-cform");
       if (cf) cf.onsubmit = (e) => { e.preventDefault(); this.gerarCidade(this.normCidade(r.querySelector("#bl-cidade").value)); };
@@ -532,10 +692,11 @@
       this.ligarBusca(r);
       on("[data-blsair]", () => this.retirar());
       on("[data-bllimpar]", () => this.limpar());
-      on("[data-blaba]", (b) => { this.aba = b.getAttribute("data-blaba"); if (this.aba === "cidade" && !this.cid.cidades) this.carregarCidades(); else this.render(); const vazio = this.aba === "cidade" ? !Array.isArray(this.cid.rel) : !this.atual; const t = this.raiz().querySelector(this.aba === "cidade" ? "#bl-cidade" : "#bl-txt"); if (t && vazio) t.focus(); });
+      on("[data-blaba]", (b) => { this.aba = b.getAttribute("data-blaba"); if (this.aba === "cidade" && !this.cid.cidades) this.carregarCidades(); else if (this.aba === "nr" && (!this.nr.itens || Date.now() - this.nr.em > 6e5)) this.carregarNR(); else this.render(); if (this.aba === "nr") return; const vazio = this.aba === "cidade" ? !Array.isArray(this.cid.rel) : !this.atual; const t = this.raiz().querySelector(this.aba === "cidade" ? "#bl-cidade" : "#bl-txt"); if (t && vazio) t.focus(); });
     },
 
     limpar() {
+      if (this.aba === "nr") { this.nr.filtro = ""; this.nr.q = ""; return this.render(); }
       if (this.aba === "cidade") { const C = this.cid; if (C.rodando) C.cancelar = true; C.cidade = ""; C.rel = null; C.filtro = ""; }
       else { this.atual = null; this.busca = ""; this.resultados = null; }
       this.render();
@@ -553,7 +714,7 @@
       try {
         await this.carregarLista();
         await this.gravar((this.lista.itens || []).filter((x) => String(x.customerId) !== String(c.id)).concat({ customerId: String(c.id), nome: c.name, doc: so(c.cpf) || so(c.cnpj), motivo: motivo.slice(0, 300), por: usuario(), em: new Date().toISOString() }));
-        toast("Cliente incluído na black list.");
+        toast("Cliente incluído na black list."); this.nr.em = 0;
         this.abrir(c);
       } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
@@ -563,7 +724,7 @@
       try {
         await this.carregarLista();
         await this.gravar((this.lista.itens || []).filter((x) => String(x.customerId) !== String(c.id)));
-        toast("Cliente retirado da black list.");
+        toast("Cliente retirado da black list."); this.nr.em = 0;
         this.abrir(c);
       } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
@@ -571,7 +732,8 @@
     async init() {
       const r = this.raiz(); if (!r) return;
       if (!this.lista.em) await this.carregarLista();
-      this.render();
+      if (!this.aba) this.aba = "nr";
+      if (this.aba === "nr") this.carregarNR(); else this.render();
       const t = r.querySelector("#bl-txt"); if (t && !this.atual) t.focus();
     }
   };

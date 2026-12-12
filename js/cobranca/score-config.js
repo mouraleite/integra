@@ -35,13 +35,15 @@
     ["passouJuridico", "Cliente que já passou pelo jurídico (vale um dos dois)"],
     ["mesesAtrasoCautela", "Venda com cautela: atraso de mais de 30 dias pago nos últimos N meses"],
     ["pctAtrasoCautela", "Venda com cautela: % das parcelas pagas com mais de 30 dias de atraso acima de"],
+    ["pctAtrasoBom", "Com score 650 ou mais: cautela só se o % de parcelas com mais de 30 dias de atraso passar de"],
+    ["qtdAtrasoRecente", "Com score 650 ou mais: cautela só com N ou mais parcelas atrasadas (+30 dias) nos últimos meses"],
     ["mesesJuridicoCautela", "Venda com cautela: passou pelo jurídico nos últimos N meses"],
     ["pctDistratoCautela", "Venda com cautela: lotes devolvidos (distrato) a partir de % dos lotes comprados"],
     ["mesesDistratoCautela", "Venda com cautela: distrato com parcela vencida nos últimos N meses"],
     ["acessorioValorCautela", "Venda com cautela: título acessório (não é lote) vencido a partir de R$ (abaixo disso, ou com score 800+, vira pendência)"]
   ];
 
-  const DEC = ["fatorMin", "fatorMax", "multAVista", "fatorLoteMax", "pesoAtrasoRecente", "pesoAtraso3anos", "pesoAtrasoAntigo", "pctAtrasoCautela"];
+  const DEC = ["fatorMin", "fatorMax", "multAVista", "fatorLoteMax", "pesoAtrasoRecente", "pesoAtraso3anos", "pesoAtrasoAntigo", "pctAtrasoCautela", "pctAtrasoBom"];
   const App = {
     cfg: { pesos: {} },
     podeEditar() { return typeof window.hasFinCrAction !== "function" || window.hasFinCrAction("regras_cobranca", "editar"); },

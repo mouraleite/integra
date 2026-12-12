@@ -38,6 +38,9 @@
     // Veredito de venda: atraso de mais de 30 dias pede cautela se foi nos últimos mesesAtrasoCautela meses ou se passa de
     // pctAtrasoCautela % das parcelas pagas; "passou pelo jurídico" pede cautela só nos últimos mesesJuridicoCautela meses.
     mesesAtrasoCautela: 12, pctAtrasoCautela: 5, mesesJuridicoCautela: 36,
+    // 12/12/2026 (score bom com poucos atrasos): com score 650+ o atraso só pede cautela a partir de pctAtrasoBom % das
+    // parcelas pagas, e o atraso recente só a partir de qtdAtrasoRecente parcelas nos últimos mesesAtrasoCautela meses.
+    pctAtrasoBom: 20, qtdAtrasoRecente: 3,
     // 12/12/2026 (veredito mais fino): distrato pede cautela se os devolvidos forem pctDistratoCautela % ou mais dos lotes
     // comprados, ou se houver distrato com parcela vencida nos últimos mesesDistratoCautela meses. Título acessório (não é
     // lote) vencido pede cautela só com acessorioValorCautela reais ou mais vencidos (corrigido) ou score abaixo de 800;
@@ -564,9 +567,15 @@
       // de 1 parcela, se o contrato ainda está em aberto ou se o score está abaixo de 800.
       const recTxt = n.atrasoGraveRecente + " parcela(s) paga(s) com mais de 30 dias de atraso nos últimos " + (Number(P.mesesAtrasoCautela) || 12) + " meses";
       const isolado = n.atrasoGraveRecente === 1 && !n.atrasoGraveRecenteAberto && res && res.score >= 800;
-      if (n.atrasoGraveRecente && !isolado) cautela.push(recTxt);
-      // 12/12/2026: atraso isolado ou raro não vira aviso (a tela mostra o prazo médio de pagamento no lugar).
-      else if (!n.atrasoGraveRecente && pct > (Number(P.pctAtrasoCautela) || 5)) cautela.push(graves + " parcela(s) paga(s) com mais de 30 dias de atraso (" + pctTxt + " das parcelas)");
+      // 12/12/2026: com score bom (650+) poucos atrasos não pedem cautela: viram observação. O score já desconta cada atraso.
+      const bom = res && res.score >= 650;
+      const qtdRec = Number(P.qtdAtrasoRecente) || 3;
+      const limPct = bom ? Math.max(Number(P.pctAtrasoCautela) || 5, Number(P.pctAtrasoBom) || 20) : (Number(P.pctAtrasoCautela) || 5);
+      const freqTxt = graves + " parcela(s) paga(s) com mais de 30 dias de atraso (" + pctTxt + " das parcelas)";
+      if (n.atrasoGraveRecente && !isolado && (!bom || n.atrasoGraveRecente >= qtdRec)) cautela.push(recTxt);
+      else if (pct > limPct) cautela.push(freqTxt);
+      else if (n.atrasoGraveRecente) obs.push(recTxt);
+      else if (pct > (Number(P.pctAtrasoCautela) || 5)) obs.push(freqTxt);
     }
     // 12/12/2026: o selo segue o score: de 450 a 649 pede cautela.
     if (res && !semHistorico && res.score >= 450 && res.score < 650) cautela.push("score " + res.score + " (" + res.faixa + ")");
