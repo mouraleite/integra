@@ -21,6 +21,12 @@ const PADRAO = {
     mensagensDia: 20
   },
   voz: { padrao: "pt-BR-FranciscaNeural", velocidade: 5, respostaEmAudio: true, maxAudioSeg: 60 },
+  // 12/12/2026: assistente interno (Pergunte ao Integra, no app de gestão), separado do assistente do cliente.
+  interno: {
+    nome: "Integra",
+    saudacao: "Olá, {nome}! Sou {assistente}, o assistente interno da Moura Leite. Toque no microfone e fale o que você precisa, ou escreva.",
+    voz: "pt-BR-AntonioNeural", velocidade: 5, respostaEmAudio: true
+  },
   tempos: {
     chatInativoMin: 10,
     avisoAntesMin: 2,
@@ -44,6 +50,7 @@ const PADRAO = {
 const FAIXAS = {
   "assistente.mensagensDia": [1, 200],
   "voz.velocidade": [-30, 30],
+  "interno.velocidade": [-30, 30],
   "voz.maxAudioSeg": [10, 180],
   "tempos.chatInativoMin": [2, 120],
   "tempos.avisoAntesMin": [0, 30],
@@ -57,7 +64,7 @@ const FAIXAS = {
   "boletos.prazo1": [1, 20], "boletos.prazo2": [1, 20], "boletos.prazo3": [1, 20], "boletos.prazo4": [1, 20],
   "boletos.gravAtrasoDias": [1, 365], "boletos.gravGraveDias": [2, 365], "boletos.gravCriticoDias": [3, 730]
 };
-const TEXTOS = { "assistente.nome": 40, "assistente.apresentacao": 160, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200 };
+const TEXTOS = { "interno.nome": 40, "interno.saudacao": 300, "assistente.nome": 40, "assistente.apresentacao": 160, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200 };
 const MAX_AVATAR = 300 * 1024; // data URL (o Integra reduz para 256 px antes de enviar)
 
 // Vozes neurais pt-BR da Azure oferecidas na tela (o administrador ouve antes de escolher).
@@ -90,7 +97,7 @@ function normalizar(bruto) {
       else if (id === "assistente.avatar") {
         const a = String(src[k] || "");
         v[g][k] = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length <= MAX_AVATAR ? a : "";
-      } else if (id === "voz.padrao") {
+      } else if (id === "voz.padrao" || id === "interno.voz") {
         v[g][k] = VOZES.some((x) => x.id === src[k]) ? src[k] : pad;
       } else {
         const t = limpo(src[k], TEXTOS[id] || 200);

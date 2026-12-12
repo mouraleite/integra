@@ -43,7 +43,8 @@
   }
   function htmlMsgs() {
     if (!est.msgs.length) {
-      return `<div class="pg-msg ia">Olá! Pergunte sobre o Integra, o app, os processos ou os números da sua área. Eu só mostro o que o seu perfil no Integra libera.${est.areas ? `<br><small class="pg-areas">Números liberados para você: ${est.areas.length ? esc(est.areas.join(", ")) : "nenhum (só telas e processos)"}.</small>` : ""}</div>
+      // 12/12/2026: só a saudação do assistente interno (Configurações gerais do app › Assistente interno), pedindo para a pessoa falar.
+      return `<div class="pg-msg ia">${esc((est.interno && est.interno.saudacao) || "Olá! Toque no microfone e fale o que você precisa, ou escreva.")}</div>
         <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
     return est.msgs.map((m, i) => m.papel === "user" ? `<div class="pg-msg eu">${m.voz ? "🎤 " : ""}${esc(m.texto)}</div>`
@@ -77,10 +78,23 @@
     const txt = document.getElementById("pg-txt"); if (txt) { txt.value = ""; txt.style.height = ""; }
     try {
       const o = await api({ pergunta: t, historico: hist, voz });
+      if (voz && o.resposta && (!est.interno || est.interno.respostaEmAudio !== false)) await falar(o.resposta);
       est.msgs.push({ papel: "assistant", texto: o.resposta || "", relatorio: o.relatorio || null, pergunta: t, em: new Date().toISOString() });
       if (o.restantes != null) est.restantes = o.restantes;
     } catch (e) { est.msgs.push({ papel: "assistant", texto: (e && e.message) || "Não consegui responder agora.", erro: true }); }
     est.ocupado = false; guardar(); pintar();
+  }
+
+  // Resposta falada com a voz do assistente interno (Azure); sem a voz da Azure, usa a do celular.
+  let tocando = null;
+  async function falar(texto) {
+    const curto = String(texto).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
+    try { if (tocando) tocando.pause(); } catch (e) {}
+    try {
+      const o = await Promise.race([api({ acao: "voz", texto: curto }), new Promise((ok) => setTimeout(() => ok(null), 8000))]);
+      if (o && o.audio) { tocando = new Audio("data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio); tocando.play().catch(() => {}); return; }
+    } catch (e) {}
+    try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; speechSynthesis.cancel(); speechSynthesis.speak(u); } } catch (e) {}
   }
 
   /* ---------- PDF (jsPDF + autotable, os mesmos do Integra, carregados só quando pedir) ---------- */
@@ -232,7 +246,7 @@
     if (document.getElementById("pg-folha")) return;
     const el = document.createElement("div");
     el.id = "pg-folha"; el.className = "pg-folha";
-    el.innerHTML = `<div class="pg-cab"><b>✨ Pergunte ao Integra</b><button type="button" id="pg-limpar" class="pg-limpar">Nova conversa</button><button type="button" id="pg-fechar" class="pg-fechar" aria-label="Fechar">✕</button></div>
+    el.innerHTML = `<div class="pg-cab"><b>✨ <span id="pg-nome">${esc((est.interno && est.interno.nome) || "Pergunte ao Integra")}</span></b><button type="button" id="pg-limpar" class="pg-limpar">Nova conversa</button><button type="button" id="pg-fechar" class="pg-fechar" aria-label="Fechar">✕</button></div>
       <div class="pg-lista" id="pg-lista"></div>
       <form class="pg-form" id="pg-form"><button type="button" class="pg-mic" id="pg-mic" aria-label="Falar a dúvida (até 1 minuto)">🎤</button><textarea id="pg-txt" rows="1" maxlength="3000" placeholder="Escreva ou fale a sua dúvida 🎤"></textarea><button type="submit" class="btn" id="pg-env" aria-label="Enviar">➤</button></form>
       <p class="pg-nota">Resposta por IA (Claude), com os dados que o seu perfil do Integra libera. Pode errar: confira antes de repassar. <span id="pg-rest"></span></p>`;
@@ -246,7 +260,7 @@
     txt.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(txt.value); } };
     txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
     pintar();
-    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); }).catch(() => {});
+    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); }).catch(() => {});
   }
   function fechar() { pararGravacao(true); const el = document.getElementById("pg-folha"); if (el) el.remove(); document.body.classList.remove("pg-aberto"); }
 

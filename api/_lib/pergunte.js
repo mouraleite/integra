@@ -278,9 +278,9 @@ const SAIDA = {
   }
 };
 
-function sistema(acesso, liberadas) {
+function sistema(acesso, liberadas, nomeBot) {
   const sem = TODAS_AREAS.filter((x) => liberadas.indexOf(x) < 0);
-  return `Você é o "Pergunte ao Integra", assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
+  return `Você é o "Pergunte ao Integra"${nomeBot ? ` e se chama ${nomeBot} (use esse nome quando se apresentar)` : ""}, assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
 Quem pergunta: ${acesso.nome || acesso.email} (perfil: ${acesso.admin ? "ADMINISTRADOR" : acesso.perfil || "sem perfil"}). Hoje é ${hojeSP()}.
 Áreas de números liberadas para esta pessoa (pelas permissões do Integra): ${liberadas.length ? liberadas.join(", ") : "nenhuma"}.
 Áreas sem acesso para esta pessoa: ${sem.length ? sem.join(", ") : "nenhuma"}.
@@ -408,7 +408,7 @@ async function perguntar(acesso, corpo, api) {
       model: MODELO, max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
       output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-      system: [{ type: "text", text: sistema(acesso, liberadas) }].concat(voz ? [{ type: "text", text: VOZ }] : []),
+      system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot) }].concat(voz ? [{ type: "text", text: VOZ }] : []),
       // Na última volta não chama mais ferramenta: responde com o que já tem.
       tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
       messages
@@ -455,7 +455,7 @@ async function lerCorpo(req) {
   try { return JSON.parse(Buffer.concat(partes).toString("utf8") || "{}"); } catch (e) { return {}; }
 }
 
-const ultimas = new Map();
+const ultimas = new Map(), ultimasVoz = new Map();
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
   const email = String(req.integraEmail || "").toLowerCase();
@@ -471,8 +471,28 @@ module.exports = async function handler(req, res) {
       if (t.indisponivel) return responder(res, 503, { erro: "A transcrição de áudio não está configurada. Escreva a sua dúvida." });
       return responder(res, 200, { texto: t.texto || "", status: t.status || "ok" });
     }
+    // 12/12/2026: nome, saudação e voz do assistente interno (Configurações gerais do app › Assistente interno).
+    const cfgInt = async () => { try { return (await require("./cliente-config").lerConfig()).interno; } catch (e) { return require("./cliente-config").PADRAO.interno; } };
+    if (corpo.acao === "voz") {
+      const agora = Date.now(), L = (ultimasVoz.get(email) || []).filter((t) => agora - t < 60000);
+      if (L.length >= 20) return responder(res, 429, { erro: "Aguarde um minuto." });
+      ultimasVoz.set(email, L.concat(agora));
+      const V = require("./cliente-voz");
+      if (!V.configurada()) return responder(res, 200, { indisponivel: true });
+      const I = await cfgInt();
+      // Teste da tela de configuração (só administrador): a voz e a velocidade escolhidas, antes de salvar.
+      const C = require("./cliente-config"), teste = acesso.admin && C.VOZES.some((x) => x.id === corpo.vozTeste);
+      const voz = teste ? corpo.vozTeste : I.voz, vel = teste && Number.isFinite(Number(corpo.velocidade)) ? Math.max(-30, Math.min(30, Math.round(Number(corpo.velocidade)))) : I.velocidade;
+      const fala = teste ? "Olá! Sou " + String(corpo.nome || I.nome).slice(0, 40) + ", o assistente interno da Moura Leite. Neste mês foram 32 lotes vendidos e 4 distratos." : String(corpo.texto || "");
+      const o = await V.sintetizar(fala.slice(0, V.MAX_TEXTO), { voz, velocidade: vel });
+      return responder(res, 200, { audio: o.audio, tipo: o.tipo });
+    }
     if (corpo.acao === "areas") {
       const ap = await aprendizado(acesso).catch(() => ({ sugestoes: [], lacunas: [] }));
+      const I = await cfgInt(), primeiro = String(acesso.nome || "").trim().split(/\s+/)[0] || "";
+      const pNome = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : "";
+      const saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
+      Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
       return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));
     }
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
@@ -483,6 +503,7 @@ module.exports = async function handler(req, res) {
     if (!process.env.ANTHROPIC_API_KEY) return responder(res, 503, { erro: "O assistente está indisponível no momento." });
     const Anthropic = require("@anthropic-ai/sdk");
     const A = Anthropic.default || Anthropic;
+    corpo._nomeBot = (await cfgInt()).nome;
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);
     await registrarPergunta(corpo.pergunta, out);

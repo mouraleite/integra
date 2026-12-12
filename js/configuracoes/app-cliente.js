@@ -14,6 +14,7 @@
     ["app-cli-limites", "Limites por dia", "Quanto cada cliente pode pedir por dia. Passando do limite, ele é encaminhado para um atendente."],
     ["app-cli-assistente", "Assistente", "Quem conversa com o cliente no chat: nome, apresentação, foto e a mensagem de boas-vindas."],
     ["app-cli-voz", "Voz", "Como o assistente fala com o cliente e por quanto tempo escuta os áudios dele."],
+    ["app-cli-interno", "Assistente interno", "Quem atende a equipe no Pergunte ao Integra, no app de gestão: nome, saudação e voz."],
     ["bc", "Base de conhecimento", "O que o assistente sabe e segue: o roteiro, os assuntos com o processo de cada um e as notas dos clientes."],
     ["app-cli-tempos", "Tempos e notificações", "Quando a conversa parada é encerrada e o aviso que o cliente recebe no celular."],
     ["app-cli-simulador", "Simular", "Teste a conversa como se fosse um cliente, ou veja o app como um funcionário, antes de liberar."]
@@ -24,7 +25,7 @@
   const NOME_ABA = (id) => (INFO[id] ? INFO[id].nome : id);
   const TITULO = "Configurações gerais do app";
   const BC = () => window.BaseConhecimentoApp;
-  const EXTRAS_ABA = { "app-cli-assistente": ["assistente.avatar"], "app-cli-voz": ["voz.padrao", "voz.velocidade"] };
+  const EXTRAS_ABA = { "app-cli-assistente": ["assistente.avatar"], "app-cli-voz": ["voz.padrao", "voz.velocidade"], "app-cli-interno": ["interno.voz", "interno.velocidade"] };
   function camposDe(id) { const L = []; (SECOES[id] || []).forEach((s) => (s.itens || []).forEach((c) => { if (c.campos) c.campos.forEach((x) => L.push(x)); else if (c.g) L.push(c); })); return L; }
   function sujo(id) {
     if (!dados || !rascunho) return false;
@@ -126,6 +127,17 @@
       ] },
       { t: "Testar uma conversa", d: SIMC_D, itens: [{ tipo: "simc" }] }
     ],
+    // 12/12/2026: assistente da equipe (Pergunte ao Integra), separado do assistente dos clientes.
+    "app-cli-interno": [
+      { t: "Identidade", d: "Vale só para o Pergunte ao Integra, no app de gestão. O assistente dos clientes não muda.", itens: [
+        { g: "interno", k: "nome", rot: "Nome do assistente interno", tipo: "texto", max: 40, ajuda: "Como ele se chama para a equipe. Ex.: Integra." },
+        { g: "interno", k: "saudacao", rot: "Saudação", tipo: "area", max: 300, ajuda: "Primeira mensagem ao abrir o Pergunte. {nome} vira o primeiro nome de quem abriu; {assistente} vira o nome acima." }
+      ] },
+      { t: "Voz do assistente interno", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes", g: "interno" }] },
+      { t: "Áudio", itens: [
+        { g: "interno", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando a pessoa fala no microfone, a resposta também vem falada." }
+      ] }
+    ],
     "app-cli-tempos": [
       { t: "Conversa parada", d: "Quando o cliente para de responder no chat.", itens: [
         { g: "tempos", k: "chatInativoMin", rot: "Encerrar a conversa depois de", tipo: "num", un: "minutos sem interação", ajuda: "A conversa fecha e o próximo contato começa do zero." },
@@ -178,7 +190,7 @@
   const item = (rot, ajuda, ctrl, id) => `<div class="acfg-item"><div class="acfg-it-t">${id ? `<label for="${id}">${esc(rot)}</label>` : `<b>${esc(rot)}</b>`}${ajuda ? `<small>${esc(ajuda)}</small>` : ""}</div><div class="acfg-it-c">${ctrl}</div></div>`;
   function itemHtml(c) {
     if (c.tipo === "avatar") return htmlAvatar();
-    if (c.tipo === "vozes") return htmlVozes();
+    if (c.tipo === "vozes") return htmlVozes(c.g || "voz");
     if (c.tipo === "simc") return htmlSimConversa();
     if (c.tipo === "func") return htmlFuncionario();
     if (c.tipo === "tabelaVenc") {
@@ -212,15 +224,18 @@
       </div>`);
   }
 
-  function htmlVozes() {
-    const atual = rascunho.voz.padrao;
+  // g = "voz" (assistente dos clientes) ou "interno" (Pergunte ao Integra).
+  const VOZ_CAMPO = { voz: "padrao", interno: "voz" };
+  function htmlVozes(g) {
+    g = g || "voz";
+    const atual = rascunho[g][VOZ_CAMPO[g]], vel = rascunho[g].velocidade;
     const lista = dados.vozes.map((v) => `<div class="acfg-voz ${v.id === atual ? "on" : ""}">
-        <label><input type="radio" name="acfg-voz" value="${esc(v.id)}" ${v.id === atual ? "checked" : ""}> <b>${esc(v.nome)}</b> <small>${esc(v.tipo)}</small></label>
-        <button type="button" class="btn btn-outline btn-sm" data-ouvir="${esc(v.id)}" ${dados.vozAzure ? "" : "disabled"}>▶ Ouvir</button>
+        <label><input type="radio" name="acfg-voz" data-vg="${g}" value="${esc(v.id)}" ${v.id === atual ? "checked" : ""}> <b>${esc(v.nome)}</b> <small>${esc(v.tipo)}</small></label>
+        <button type="button" class="btn btn-outline btn-sm" data-ouvir="${esc(v.id)}" data-vg="${g}" ${dados.vozAzure ? "" : "disabled"}>▶ Ouvir</button>
       </div>`).join("");
     return `<div class="acfg-item acfg-item-larga acfg-item-so">${dados.vozAzure ? "" : `<div class="acfg-aviso">A voz da Azure ainda não está ligada (falta cadastrar AZURE_SPEECH_KEY e AZURE_SPEECH_REGION na Vercel). Enquanto isso, o app usa a voz do próprio celular.</div>`}
       <div class="acfg-vozes">${lista}</div></div>` +
-      item("Velocidade da fala", "Negativo deixa a fala mais lenta; positivo, mais rápida.", `<div class="acfg-vel"><input type="range" id="acfg-vel" min="-30" max="30" step="5" value="${rascunho.voz.velocidade}"><b id="acfg-vel-v">${rascunho.voz.velocidade > 0 ? "+" : ""}${rascunho.voz.velocidade}%</b></div>`, "acfg-vel");
+      item("Velocidade da fala", "Negativo deixa a fala mais lenta; positivo, mais rápida.", `<div class="acfg-vel"><input type="range" id="acfg-vel" data-vg="${g}" min="-30" max="30" step="5" value="${vel}"><b id="acfg-vel-v">${vel > 0 ? "+" : ""}${vel}%</b></div>`, "acfg-vel");
   }
 
   // 12/12/2026: simular a conversa direto daqui (Voz, Assistente e Simular), sem ir até Buscar Cliente.
@@ -343,8 +358,8 @@
       };
     });
     el.querySelectorAll("[data-padrao]").forEach((b) => { b.onclick = () => { const [g, k] = b.getAttribute("data-padrao").split("."); rascunho[g][k] = clonar(dados.padrao[g][k]); desenhar(aba); }; });
-    el.querySelectorAll("input[name=acfg-voz]").forEach((r) => { r.onchange = () => { rascunho.voz.padrao = r.value; el.querySelectorAll(".acfg-voz").forEach((d) => d.classList.toggle("on", d.querySelector("input").checked)); }; });
-    const vel = el.querySelector("#acfg-vel"); if (vel) vel.oninput = () => { rascunho.voz.velocidade = Number(vel.value); el.querySelector("#acfg-vel-v").textContent = (vel.value > 0 ? "+" : "") + vel.value + "%"; };
+    el.querySelectorAll("input[name=acfg-voz]").forEach((r) => { r.onchange = () => { const g = r.getAttribute("data-vg") || "voz"; rascunho[g][VOZ_CAMPO[g]] = r.value; el.querySelectorAll(".acfg-voz").forEach((d) => d.classList.toggle("on", d.querySelector("input").checked)); }; });
+    const vel = el.querySelector("#acfg-vel"); if (vel) vel.oninput = () => { rascunho[vel.getAttribute("data-vg") || "voz"].velocidade = Number(vel.value); el.querySelector("#acfg-vel-v").textContent = (vel.value > 0 ? "+" : "") + vel.value + "%"; };
     el.querySelectorAll("[data-ouvir]").forEach((b) => { b.onclick = () => ouvir(b); });
     const arq = el.querySelector("#acfg-av-arq"); if (arq) arq.onchange = () => { const f = arq.files && arq.files[0]; if (f) reduzirImagem(f).then((u) => { rascunho.assistente.avatar = u; desenhar(aba); }).catch((e) => alert(e.message)); };
     const tirar = el.querySelector("#acfg-av-tirar"); if (tirar) tirar.onclick = () => { rascunho.assistente.avatar = ""; desenhar(aba); };
@@ -365,12 +380,22 @@
     if (player) { try { player.pause(); } catch (e) {} }
     const txt = b.textContent; b.disabled = true; b.textContent = "…";
     try {
-      const o = await api("config-ouvir-voz", { voz: b.getAttribute("data-ouvir"), velocidade: rascunho.voz.velocidade, nome: rascunho.assistente.nome, apresentacao: rascunho.assistente.apresentacao });
+      const interno = b.getAttribute("data-vg") === "interno";
+      const o = interno ? await ouvirInterno(b.getAttribute("data-ouvir"))
+        : await api("config-ouvir-voz", { voz: b.getAttribute("data-ouvir"), velocidade: rascunho.voz.velocidade, nome: rascunho.assistente.nome, apresentacao: rascunho.assistente.apresentacao });
       if (o.indisponivel) throw new Error("A voz da Azure ainda não está ligada na Vercel.");
       player = new Audio("data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio);
       await player.play();
     } catch (e) { alert(e.message); }
     b.disabled = false; b.textContent = txt;
+  }
+
+  // A voz do assistente interno é testada pela rota do Pergunte (com a frase dele), não pela do cliente.
+  async function ouvirInterno(voz) {
+    const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "voz", vozTeste: voz, velocidade: rascunho.interno.velocidade, nome: rascunho.interno.nome }) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error(j.erro || "Não foi possível ouvir agora.");
+    return j;
   }
 
   // Reduz para 256 px (quadrado, centralizado) e devolve data URL até ~300 KB.
