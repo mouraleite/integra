@@ -247,28 +247,40 @@
       if (n !== seq) return;
       const base = (window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data)) ? window.GlobalCustomerCache.data : [];
       const termos = norm(t).split(/\s+/).filter(Boolean);
-      // 12/12/2026: número também pode ser o título (receivable bill) do cliente.
+      // 12/12/2026: mesma busca do Relacionamento › Buscar Cliente: número = título do Contas a Receber (estoque e, se não achar,
+      // o próprio Sienge); 11 ou 14 números = CPF/CNPJ; texto = nome em qualquer ordem, sem acento.
+      const numero = /^\d{3,10}$/.test(t);
       let doTitulo = null;
-      if (/^\d{3,}$/.test(t) && window.sb) {
+      if (numero) {
+        st.textContent = "Procurando o título " + t + "…";
         try {
-          const r = await window.sb.from("estoque_comercial").select("customer_id, name").eq("receivable_bill_id", Number(t)).limit(1);
-          const x = r && r.data && r.data[0];
-          if (x && x.customer_id) { const c = base.find((y) => y && String(y.id) === String(x.customer_id)) || {}; doTitulo = { id: String(x.customer_id), name: c.name || "", titulo: t, unidade: x.name || "" }; }
+          if (window.sb) {
+            const r = await window.sb.from("estoque_comercial").select("customer_id, name").eq("receivable_bill_id", Number(t)).not("customer_id", "is", null).limit(1);
+            const x = r && r.data && r.data[0];
+            if (x && x.customer_id) doTitulo = { id: String(x.customer_id), unidade: x.name || "" };
+          }
+          if (!doTitulo && typeof window.relSiengeGet === "function") {
+            const b = await window.relSiengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(t)).catch(() => null);
+            const cid = b && (b.customerId || (b.customer && b.customer.id));
+            if (cid) doTitulo = { id: String(cid), unidade: (b.unitName || b.unityName || "") };
+          }
         } catch (e) {}
         if (n !== seq) return;
+        if (doTitulo) { const c = base.find((y) => y && String(y.id) === doTitulo.id) || {}; Object.assign(doTitulo, { name: c.name || "", cpf: c.cpf, cnpj: c.cnpj, cpfCnpj: c.cpfCnpj, titulo: t }); }
       }
-      const R = base.filter((c) => {
+      let R;
+      if (numero) R = doTitulo ? [doTitulo] : base.filter((c) => c && String(c.id) === d).slice(0, 1);
+      else R = base.filter((c) => {
         if (!c) return false;
-        if (d && d === String(c.id)) return true;
         const doc = so(c.cpf) || so(c.cnpj) || so(c.cpfCnpj);
         if (d.length >= 6 && doc && doc.indexOf(d) >= 0) return true;
-        if (/^\d+$/.test(t)) return false;
+        if (/^[\d.\-/\s]+$/.test(t)) return false;
         const nm = norm(c.name);
         return termos.every((x) => nm.indexOf(x) >= 0);
-      }).slice(0, 10);
-      if (doTitulo) { const k = R.findIndex((c) => String(c.id) === doTitulo.id); if (k >= 0) R.splice(k, 1); R.unshift(doTitulo); }
-      st.textContent = base.length ? (R.length ? "Toque no cliente para abrir o simulador." : "Nenhum cliente encontrado.") : "A base de clientes ainda não carregou.";
-      L.innerHTML = R.map((c) => `<button type="button" data-simc="${esc(c.id)}" data-nome="${esc(c.name || "")}"><b>${esc(c.name || "Cliente " + c.id)}</b><small>${c.titulo ? "título " + esc(c.titulo) + (c.unidade ? " · " + esc(c.unidade) : "") + " · " : ""}código ${esc(c.id)}</small></button>`).join("");
+      }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))).slice(0, 30);
+      const fmtDoc = (c) => { const x = so(c.cpf) || so(c.cnpj) || so(c.cpfCnpj); return x.length === 11 ? x.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : x.length === 14 ? x.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : ""; };
+      st.textContent = base.length || doTitulo ? (R.length ? "Toque no cliente para abrir o simulador." : numero ? "Título " + t + " não encontrado." : "Nenhum cliente encontrado.") : "A base de clientes ainda não carregou.";
+      L.innerHTML = R.map((c) => `<button type="button" data-simc="${esc(c.id)}" data-nome="${esc(c.name || "")}"><span>${esc(c.id)} - ${esc(c.name || "Cliente " + c.id)}${fmtDoc(c) ? " - " + esc(fmtDoc(c)) : ""}</span>${c.titulo ? `<small>título ${esc(c.titulo)}${c.unidade ? " · " + esc(c.unidade) : ""}</small>` : ""}</button>`).join("");
       L.hidden = !R.length;
       L.querySelectorAll("[data-simc]").forEach((b) => { b.onclick = () => abrir(b.getAttribute("data-simc"), b.getAttribute("data-nome")); });
     };

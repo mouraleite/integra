@@ -15377,3 +15377,4 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .hex-al.atencao { color: #92400e; border-color: #fde68a; background: #fffbeb; }
 .hex-al.ok { color: #15803d; border-color: #bbf7d0; background: #f0fdf4; cursor: default; }
 .hex-al:hover:not(.ok) { filter: brightness(.97); }
+.acfg-simc-lista button span { font-size: .88rem; color: #0f172a; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
