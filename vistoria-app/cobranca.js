@@ -34,7 +34,7 @@
     nivel: { emp: "", faixa: "", clientes: false }, aging: "", hist: null, lendoHist: false, grafico: null,
     // 10/12/2026: carteira ("" todas, "i" cobrança interna, "s" sub judice) e ficha do cliente (NEX, construção,
     // extrato, pedidos de informação ao operador).
-    carteira: "", ficha: {}, pedindo: "", enviando: false, meusPedidos: null, pedAberto: "", ordemEmp: "pct", ordemCli: "valor", busca: "", cliAberto: "", mostrar: 20, mostrarEmp: 15 };
+    carteira: "", ficha: {}, topico: "", consulta: null, pedindo: "", enviando: false, meusPedidos: null, pedAberto: "", ordemEmp: "pct", ordemCli: "valor", busca: "", cliAberto: "", mostrar: 20, mostrarEmp: 15 };
   try { est.quitados = localStorage.getItem(CHAVE_QUIT) === "1"; est.aging = localStorage.getItem(CHAVE_AGING) || ""; } catch (e) {}
   if (!FILTROS_AGING.some((f) => f.id === est.aging)) est.aging = "";
   const CARTEIRAS = [{ id: "", nome: "Todas" }, { id: "i", nome: "Cobrança interna" }, { id: "s", nome: "Sub judice" }];
@@ -101,7 +101,7 @@
       const [ativos, quit, inad, distr] = await Promise.all([
         todas(() => sb.from("estoque_comercial").select("id, enterprise_id, enterprise_name, rel_fin, received_amount, kpi_vencidas, receivable_bill_id, contract_number, contract_id, atualizado_em").in("rel_fin", ["adimplente", "inadimplente"]).order("id")),
         todas(() => sb.from("estoque_comercial").select("id, enterprise_id, enterprise_name, received_amount, receivable_bill_id, contract_number, contract_id, quitacao_date").eq("rel_fin", "quitado").order("id")),
-        todas(() => sb.from("estoque_comercial").select("id, name, enterprise_id, enterprise_name, customer_id, customer_name, receivable_bill_id, contract_number, contract_id, kpi_vencidas, open_parcelas").eq("rel_fin", "inadimplente").order("id")),
+        todas(() => sb.from("estoque_comercial").select("id, name, enterprise_id, enterprise_name, customer_id, customer_name, receivable_bill_id, contract_number, contract_id, kpi_vencidas, open_parcelas, rel_fin, contract_value, received_amount, kpi_a_vencer, outstanding_balance").eq("rel_fin", "inadimplente").order("id")),
         todas(() => sb.from("estoque_comercial").select("id, enterprise_id, enterprise_name, received_amount, receivable_bill_id, contract_number, contract_id, distrato_data").eq("rel_fin", "distratado").order("id"))
       ]);
       // Sub judice: clientes do último snapshot do Dashboard de inadimplência (Sienge, títulos sub judice) e os
@@ -169,7 +169,7 @@
         const f = faixaDe(dias);
         const cid = String(r.customer_id || "");
         cli[k] = { k, cid, sj: sjClientes.has(cid) || sjTitulos.has(cid + "-" + String(r.receivable_bill_id || "")), empNome: String(r.enterprise_name || "").trim(), emp: String(r.enterprise_id), cliente: String(r.customer_name || "Cliente " + (r.customer_id || "")).trim(), unidades: r.name ? [r.name] : [],
-          titulo: String(r.receivable_bill_id || ""), contrato: String(r.contract_number || ""), valor: num(r.kpi_vencidas), dias, faixa: f ? f.id : "sd", parcelas };
+          titulo: String(r.receivable_bill_id || ""), contrato: String(r.contract_number || ""), valor: num(r.kpi_vencidas), dias, faixa: f ? f.id : "sd", parcelas, res: resumoDe(r, hoje) };
         E(String(r.enterprise_id), r.enterprise_name);
       });
       const clientes = Object.keys(cli).map((k) => cli[k]);
@@ -180,7 +180,7 @@
       const lista = Object.keys(emp).map((k) => emp[k]).filter((e) => e.contratos || e.recebidoQuit || e.recebidoDist);
       lista.forEach((e) => { if (!e.nome) e.nome = "Empreendimento " + e.id; });
       lista.forEach((e) => { if (!e.fx) e.fx = { i: {}, s: {} }; });
-      return { lidoEm: Date.now(), em, emp: lista, clientes, quitDatas, hoje, sjData: snap ? String(snap.date || "").slice(0, 10) : "" };
+      return { lidoEm: Date.now(), em, emp: lista, clientes, quitDatas, hoje, sjData: snap ? String(snap.date || "").slice(0, 10) : "", sjClientes, sjTitulos };
     }
   }
 
@@ -698,16 +698,9 @@
   // 10/12/2026: KPIs em destaque (cartão verde-escuro): atraso, % da carteira, recebido e contratos.
   function htmlTotal(t, titulo) {
     const pctC = t.contratos ? t.inad / t.contratos * 100 : 0;
-    return `<div class="c4-hero">
-      <div class="c4-hero-top"><div><small>${esc(titulo)}</small><b class="c4-hero-v">${curto(t.atraso)}</b></div>
-        <div class="c4-hero-pct ${corPct(t.pct)}"><b>${pct(t.pct)}</b><small>da carteira</small></div></div>
-      <div class="c4-hero-kpis">
-        <div><b>${curto(t.recebido)}</b><span>recebido</span></div>
-        <div><b>${int(t.inad)}</b><span>contratos em atraso</span></div>
-        <div><b>${pct(pctC)}</b><span>dos ${int(t.contratos)} contratos</span></div>
-      </div>
-      ${t.recebidoDist > 0 ? `<small class="c4-hero-nota">Recebido inclui ${curto(t.recebidoDist)} de ${int(t.distratosMes)} distrato${t.distratosMes === 1 ? "" : "s"} deste mês.</small>` : ""}
-    </div>`;
+    return window.IntegraUI.hero({ rotulo: titulo, valor: curto(t.atraso), lado: { v: pct(t.pct), r: "da carteira", cls: corPct(t.pct) },
+      kpis: [{ v: curto(t.recebido), r: "recebido" }, { v: int(t.inad), r: "contratos em atraso", cls: t.inad ? "atencao" : "ok" }, { v: pct(pctC), r: "dos " + int(t.contratos) + " contratos" }],
+      nota: t.recebidoDist > 0 ? `Recebido inclui ${curto(t.recebidoDist)} de ${int(t.distratosMes)} distrato${t.distratosMes === 1 ? "" : "s"} deste mês.` : "" });
   }
   // Faixas de atraso; cada uma abre o nível seguinte (clientes daquela faixa).
   function htmlAging(faixas, total, titulo) {
@@ -742,37 +735,146 @@
   function trilha() {
     const n = est.nivel, D = est.dados;
     const e = n.emp && D.emp.find((x) => x.id === n.emp);
-    const partes = [`<button type="button" data-ir="geral">Cobrança</button>`];
-    if (e) partes.push(`<button type="button" data-ir="emp">${esc(e.nome)}</button>`);
-    if (n.clientes) partes.push(`<b>${n.faixa ? esc(faixaPorId(n.faixa).nome) : "Clientes"}</b>`);
-    else if (e) partes[partes.length - 1] = `<b>${esc(e.nome)}</b>`;
-    return `<div class="c2-trilha"><button type="button" class="c2-voltar" data-ir="voltar">‹</button><span>${partes.join("<i>›</i>")}</span></div>`;
+    const titulo = n.clientes ? (n.faixa ? "Clientes · " + faixaPorId(n.faixa).nome : "Clientes em atraso") : e ? e.nome : "Cobrança";
+    const sub = n.clientes && e ? esc(e.nome) : e ? "Empreendimento" : "";
+    return `<div class="u-pag"><button type="button" class="u-voltar" data-ir="voltar">‹ Voltar</button><div><b>${esc(titulo)}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
   }
 
-  // Nível 0: visão geral
+  /* 12/12/2026: Cobrança resumida no padrão do app: filtros numa linha, destaque, consulta de cliente (por nome ou
+     título, em toda a carteira) e tópicos. Os níveis Empreendimento e Clientes continuam abaixo dos tópicos. */
+  function htmlListaEmp(D) {
+    const ord = D.emp.filter((e) => e.atraso > 0 || e.contratos > 0).slice().sort((a, b) => est.ordemEmp === "valor" ? atrasoDe(b).v - atrasoDe(a).v : est.ordemEmp === "nome" ? a.nome.localeCompare(b.nome, "pt-BR") : (pctDe(b) || 0) - (pctDe(a) || 0));
+    const ordBtn = (k, txt) => `<button type="button" class="${est.ordemEmp === k ? "on" : ""}" data-ordem-emp="${k}">${txt}</button>`;
+    return `<div class="u-chips">${ordBtn("pct", "Maior % de atraso")}${ordBtn("valor", "Maior valor")}${ordBtn("nome", "Nome")}</div>`
+      + window.IntegraUI.secao("", window.IntegraUI.barras(ord.slice(0, est.mostrarEmp).map((e) => { const p = pctDe(e), a = atrasoDe(e); return {
+          nome: e.nome, v: est.ordemEmp === "valor" ? a.v : (p || 0), cor: p >= 5 ? "#dc2626" : p >= 2 ? "#f59e0b" : "#16a34a",
+          txt: `${pct(p)} <small>${curto(a.v)}</small>`, sub: `${a.n} de ${e.contratos} contrato${e.contratos === 1 ? "" : "s"} em atraso · recebido ${curto(recebidoDe(e))}`, attr: `data-emp="${esc(e.id)}"` }; }), { vazioToca: true })
+        + window.IntegraUI.mais("cb-mais-emp", ord.length - est.mostrarEmp));
+  }
+  function topicosCob(D, t) {
+    const cl = clientesFiltro(D);
+    const f31 = cl.filter((c) => c.faixa !== "f1" && c.faixa !== "sd").reduce((x, c) => x + c.valor, 0);
+    const pior = D.emp.filter((e) => e.contratos >= 5).sort((a, b) => (pctDe(b) || 0) - (pctDe(a) || 0))[0];
+    const sj = D.clientes.filter((c) => c.sj && passaAging(c.faixa)).reduce((x, c) => x + c.valor, 0);
+    if (!est.pedCli) setTimeout(carregarPedidosCliente, 0);
+    if (!est.meusPedidos) setTimeout(carregarMeusPedidos, 0);
+    const pc = est.pedCli || [], mp = est.meusPedidos || [];
+    const novos = pc.filter((p) => p.status === "novo").length, resp = mp.filter((p) => p.status === "respondido").length;
+    return [
+      { grupo: "Carteira", id: "cli", ic: "👥", tit: "Clientes em atraso", alerta: !!cl.length, resumo: `<b>${int(cl.length)}</b> clientes · ${curto(cl.reduce((x, c) => x + c.valor, 0))}` },
+      { grupo: "Carteira", id: "aging", ic: "⏳", tit: "Tempo de atraso", resumo: t.atraso ? `<b>${pct(f31 / t.atraso * 100)}</b> do atraso tem 31 dias ou mais` : "Sem atraso" },
+      { grupo: "Carteira", id: "emp", ic: "🏘️", tit: "Empreendimentos", resumo: pior ? `Maior % de atraso: <b>${esc(pior.nome)}</b> (${pct(pctDe(pior))})` : `${D.emp.length} empreendimentos` },
+      { grupo: "Carteira", id: "cart", ic: "⚖️", tit: "Cobrança interna × sub judice", resumo: `Interna <b>${curto(t.atraso - sj > 0 ? t.atraso - sj : 0)}</b> · sub judice <b>${curto(sj)}</b>` },
+      { grupo: "Acompanhamento", id: "ped", ic: "📲", tit: "Pedidos", alerta: !!novos,
+        resumo: (est.pedCli && est.meusPedidos) ? `<b class="${novos ? "ruim" : ""}">${novos}</b> pedido${novos === 1 ? "" : "s"} novo${novos === 1 ? "" : "s"} de clientes · ${resp} resposta${resp === 1 ? "" : "s"} aos seus pedidos` : "Lendo os pedidos…" },
+      { grupo: "Acompanhamento", id: "hist", ic: "📈", tit: "Histórico por fechamento", resumo: "Contratos ativos × valor em atraso, mês a mês" }
+    ];
+  }
   function htmlGeral(D) {
     const t = somar(D.emp);
-    const ord = D.emp.filter((e) => e.atraso > 0 || e.contratos > 0).slice().sort((a, b) => est.ordemEmp === "valor" ? atrasoDe(b).v - atrasoDe(a).v : est.ordemEmp === "nome" ? a.nome.localeCompare(b.nome, "pt-BR") : (pctDe(b) || 0) - (pctDe(a) || 0));
-    const maiorPct = Math.max(1, ...ord.map((e) => pctDe(e) || 0));
-    const ordBtn = (k, txt) => `<button type="button" class="${est.ordemEmp === k ? "on" : ""}" data-ordem-emp="${k}">${txt}</button>`;
+    const UI = window.IntegraUI;
+    if (est.topico) {
+      const tp = topicosCob(D, t).find((x) => x.id === est.topico);
+      if (tp) {
+        let corpo = "";
+        if (tp.id === "aging") corpo = htmlAging(t.faixas, t.atraso, "Valor em atraso por tempo de atraso");
+        else if (tp.id === "emp") corpo = htmlListaEmp(D);
+        else if (tp.id === "cart") corpo = htmlCarteira(D) + `<button type="button" class="u-mais" data-ir="clientes">Ver os clientes ${est.carteira === "s" ? "sub judice" : est.carteira === "i" ? "da cobrança interna" : ""} ›</button>`;
+        else if (tp.id === "ped") { const a = htmlPedidosCliente(), b = htmlMeusPedidos(); corpo = a + b || UI.vazio(est.pedCli && est.meusPedidos ? "Nenhum pedido em aberto." : "Lendo os pedidos…"); }
+        else if (tp.id === "hist") { est.histAberto = true; corpo = htmlHist(); }
+        return htmlFiltroAging() + UI.pagina(tp.tit, tp.resumo) + corpo;
+      }
+      est.topico = "";
+    }
     return `${htmlFiltroAging()}
       ${htmlTotal(t, est.carteira === "s" ? "Sub judice em atraso" : est.carteira === "i" ? "Cobrança interna em atraso" : "Total em atraso")}
-      ${htmlCarteira(D)}
-      <button type="button" class="c2-todos" data-ir="clientes">👥 Ver os ${int(clientesFiltro(D).length)} clientes em atraso <span>›</span></button>
-      ${htmlAging(t.faixas, t.atraso, "Aging do atraso")}
-      <div class="card m2-lista">
-        <div class="m2-lista-tit"><b>Empreendimentos</b><span>${ord.length}</span></div>
-        <div class="cb-ordem">Ordenar: ${ordBtn("pct", "% atraso")}${ordBtn("valor", "Valor")}${ordBtn("nome", "Nome")}</div>
-        ${ord.slice(0, est.mostrarEmp).map((e) => { const p = pctDe(e), a = atrasoDe(e); return `<button type="button" class="cb-emp c2-emp" data-emp="${esc(e.id)}">
-          <span class="cb-emp-top"><span><b>${esc(e.nome)}</b><small>${esc(e.id)} · ${a.n} de ${e.contratos} contrato${e.contratos === 1 ? "" : "s"} em atraso</small></span><b class="cb-emp-pct ${corPct(p)}">${pct(p)} ›</b></span>
-          <span class="m2-barra"><i class="v" style="width:${((p || 0) / maiorPct * 100).toFixed(1)}%"></i></span>
-          <span class="cb-emp-inf"><span>Atraso <b>${curto(a.v)}</b></span><span>Recebido <b>${curto(recebidoDe(e))}</b></span></span>
-        </button>`; }).join("")}
-        ${ord.length > est.mostrarEmp ? `<button type="button" class="mk-mais" id="cb-mais-emp">Mostrar mais (${ord.length - est.mostrarEmp})</button>` : ""}
-      </div>
-      ${htmlPedidosCliente()}
-      ${htmlMeusPedidos()}
-      ${est.histAberto ? htmlHist() : `<button type="button" class="c4-hist-btn" id="cb-hist-abrir">📈 Histórico: contratos ativos × valor em atraso <span>›</span></button>`}`;
+      ${htmlConsulta()}
+      ${UI.topicos(topicosCob(D, t))}`;
+  }
+
+  /* 12/12/2026: consulta de qualquer cliente da carteira (em dia, em atraso, quitado ou distratado) por nome ou
+     número do título/contrato, com o resumo do título e a ficha (extrato, pedido ao operador, ver como cliente). */
+  const SIT_TIT = { adimplente: ["Em dia", "ok"], inadimplente: ["Em atraso", "ruim"], quitado: ["Quitado", "ok"], distratado: ["Distratado", ""] };
+  function resumoDe(r, hoje) {
+    const ab = (Array.isArray(r.open_parcelas) ? r.open_parcelas : []).map((o) => ({ due: String(o && o.due || "").slice(0, 10), val: num(o && o.val), venc: !!(o && (o.overdue === true || (o.due && String(o.due).slice(0, 10) < hoje))) }))
+      .filter((o) => o.due).sort((a, b) => a.due.localeCompare(b.due));
+    const venc = ab.filter((o) => o.venc), prox = ab.find((o) => !o.venc);
+    const pago = num(r.received_amount), saldo = num(r.outstanding_balance) || (num(r.kpi_a_vencer) + num(r.kpi_vencidas));
+    return { rel: String(r.rel_fin || ""), contrato: num(r.contract_value), pago, saldo, vencido: num(r.kpi_vencidas), aVencer: num(r.kpi_a_vencer),
+      vencidas: venc.length, maisAntiga: venc[0] ? venc[0].due : "", prox: prox || null, quitacao: r.quitacao_date || "", distrato: r.distrato_data || "" };
+  }
+  function htmlResumoTitulo(c) {
+    const r = c.res;
+    if (!r) return "";
+    const sit = SIT_TIT[r.rel] || [r.rel || "—", ""];
+    const tot = r.pago + r.saldo, pPago = tot > 0 ? r.pago / tot * 100 : 0;
+    const diasAtr = r.maisAntiga ? Math.round((new Date(hojeIso() + "T12:00:00") - new Date(r.maisAntiga + "T12:00:00")) / 864e5) : 0;
+    return `<div class="u-resumo-tit"><div class="u-resumo-top"><span class="u-sit ${sit[1]}">${esc(sit[0])}</span><span>Título <b>${esc(c.titulo || "—")}</b>${c.contrato ? ` · contrato ${esc(c.contrato)}` : ""}</span></div>
+      <div class="u-pago"><span><i style="width:${pPago.toFixed(1)}%"></i></span><small>${pct(pPago)} pago</small></div>`
+      + window.IntegraUI.grade([
+        ["Valor do contrato", r.contrato ? brl(r.contrato) : "—"],
+        ["Já pago", brl(r.pago), "ok"],
+        ["Saldo a receber", brl(r.saldo)],
+        ["Em atraso", r.vencido ? brl(r.vencido) : "nada", r.vencido ? "ruim" : "ok"],
+        r.vencidas ? ["Parcelas vencidas", `${r.vencidas} · a mais antiga há ${diasAtr} dias`, "lg ruim"] : null,
+        r.prox ? ["Próxima parcela", `${dataBr(r.prox.due)} · ${brl(r.prox.val)}`, "lg"] : null,
+        r.quitacao ? ["Quitado em", dataBr(String(r.quitacao)), "lg ok"] : null,
+        r.distrato ? ["Distratado em", dataBr(String(r.distrato)), "lg"] : null
+      ]) + `</div>`;
+  }
+  async function consultar(q) {
+    q = String(q || "").trim();
+    est.consulta = { q, lista: null, erro: "" };
+    if (!q) { est.consulta = null; pintar(); return; }
+    if (q.length < 3 && !/^\d+$/.test(q)) { est.consulta.lista = []; pintar(); focarConsulta(); return; }
+    pintar(); focarConsulta();
+    try {
+      const sb = await supa();
+      const campos = "id, name, enterprise_id, enterprise_name, customer_id, customer_name, receivable_bill_id, contract_number, contract_id, rel_fin, contract_value, received_amount, kpi_a_vencer, kpi_vencidas, outstanding_balance, open_parcelas, quitacao_date, distrato_data";
+      const so = q.replace(/[^0-9]/g, "");
+      let r;
+      if (so && so.length === q.replace(/\s/g, "").length) r = await sb.from("estoque_comercial").select(campos).or(`receivable_bill_id.eq.${so},contract_number.eq.${so}`).limit(30);
+      else r = await sb.from("estoque_comercial").select(campos).ilike("customer_name", "%" + q.replace(/[%_,()*]/g, " ").trim() + "%").order("customer_name").limit(60);
+      if (r.error) throw new Error(r.error.message);
+      if (est.consulta.q !== q) return;
+      const hoje = hojeIso(), D = est.dados || {}, por = {};
+      const sjC = D.sjClientes || new Set(), sjT = D.sjTitulos || new Set();
+      (r.data || []).forEach((x) => {
+        const k = chaveContrato(x);
+        if (!k) return;
+        if (por[k]) { if (x.name && por[k].unidades.indexOf(x.name) < 0) por[k].unidades.push(x.name); return; }
+        const res = resumoDe(x, hoje);
+        const cid = String(x.customer_id || "");
+        por[k] = { k: "q" + k, cid, sj: sjC.has(cid) || sjT.has(cid + "-" + String(x.receivable_bill_id || "")), emp: String(x.enterprise_id || ""), empNome: String(x.enterprise_name || "").trim(),
+          cliente: String(x.customer_name || "Cliente " + cid).trim(), unidades: x.name ? [x.name] : [], titulo: String(x.receivable_bill_id || ""), contrato: String(x.contract_number || ""),
+          valor: res.vencido, dias: 0, faixa: "sd", parcelas: [], res };
+      });
+      const ordem = { inadimplente: 0, adimplente: 1, quitado: 2, distratado: 3 };
+      est.consulta.lista = Object.keys(por).map((k) => por[k]).sort((a, b) => (ordem[a.res.rel] == null ? 9 : ordem[a.res.rel]) - (ordem[b.res.rel] == null ? 9 : ordem[b.res.rel]) || a.cliente.localeCompare(b.cliente, "pt-BR"));
+    } catch (e) {
+      est.consulta.erro = (e && e.message) || String(e); est.consulta.lista = [];
+    }
+    pintar();
+    focarConsulta();
+  }
+  function focarConsulta() {
+    const n = document.getElementById("cb-consulta");
+    if (n && est.consulta && est.consulta.q) { n.focus(); const k = n.value.length; try { n.setSelectionRange(k, k); } catch (e) {} }
+  }
+  function htmlConsulta() {
+    const UI = window.IntegraUI, C = est.consulta || { q: "" };
+    let corpo = "";
+    if (C.q && C.q.length < 3 && !/^\d+$/.test(C.q)) corpo = UI.vazio("Digite pelo menos 3 letras do nome ou o número do título.");
+    else if (C.q && C.lista === null) corpo = `<div class="carregando"><div class="giro"></div>Procurando…</div>`;
+    else if (C.q && C.erro) corpo = `<p class="cp-erro">${esc(C.erro)}</p>`;
+    else if (C.q) corpo = C.lista.length ? C.lista.slice(0, 25).map((c) => {
+      const ab = est.cliAberto === c.k, sit = SIT_TIT[c.res.rel] || ["", ""];
+      return UI.linha({ sinal: sit[1] || "", tit: c.cliente, sub: esc([c.unidades.join(", "), c.empNome].filter(Boolean).join(" · ")) + ` · título ${esc(c.titulo)}`,
+        dir: esc(sit[0]) + (c.res.vencido ? `<small>${curto(c.res.vencido)}</small>` : ""), dirCls: sit[1], attr: `data-cq="${esc(c.k)}"`, aberto: ab,
+        det: ab ? htmlResumoTitulo(c) + htmlFicha(c) : "" });
+    }).join("") + (C.lista.length > 25 ? UI.vazio("Mostrando 25 de " + C.lista.length + ". Refine a busca.") : "") : UI.vazio("Nenhum título encontrado.");
+    return `<section class="card u-sec u-consulta"><div class="u-sec-tit"><b>🔎 Consultar cliente</b>${C.q ? `<button type="button" class="u-sec-acao" id="cb-cq-limpa">Limpar ✕</button>` : ""}</div>
+      ${UI.busca("cb-consulta", "Nome do cliente ou nº do título", C.q)}${corpo}</section>`;
   }
   // Nível 1: um empreendimento
   function htmlEmp(D, e) {
@@ -815,11 +917,8 @@
               <span class="c2-dias">${c.dias ? `${c.dias} dias de atraso` : "sem data da parcela"} · ${c.parcelas.length} parcela${c.parcelas.length === 1 ? "" : "s"} vencida${c.parcelas.length === 1 ? "" : "s"}</span></span>
           </button>
           ${ab ? `<div class="m2-det">
-            <div class="m2-det-lin"><span>Título</span><b>${esc(c.titulo || "—")}</b></div>
-            ${c.contrato ? `<div class="m2-det-lin"><span>Contrato</span><b>${esc(c.contrato)}</b></div>` : ""}
-            <div class="m2-sub">Parcelas vencidas</div>
-            ${c.parcelas.length ? c.parcelas.map((o) => `<div class="m2-det-lin"><span>${dataBr(o.due)}</span><b class="ruim">${brl(o.val)}</b></div>`).join("") : `<p class="m2-sub">Sem detalhe das parcelas.</p>`}
-            <small class="ob-nota">Valor em atraso com encargos: ${brl(c.valor)}.</small>
+            ${htmlResumoTitulo(c)}
+            ${c.parcelas.length ? `<details class="u-det-parc"><summary>Ver as ${c.parcelas.length} parcela${c.parcelas.length === 1 ? "" : "s"} vencida${c.parcelas.length === 1 ? "" : "s"}</summary>${c.parcelas.map((o) => `<div class="m2-det-lin"><span>${dataBr(o.due)}</span><b class="ruim">${brl(o.val)}</b></div>`).join("")}<small class="ob-nota">Valor em atraso com encargos: ${brl(c.valor)}.</small></details>` : ""}
             ${htmlFicha(c)}
           </div>` : ""}</div>`;
         }).join("") || `<p class="m2-vazio">Nenhum cliente com esses filtros.</p>`}
@@ -860,7 +959,19 @@
   }
   function ligar(raiz) {
     const n = est.nivel;
+    const cliDe = (k) => est.dados.clientes.find((x) => x.k === k) || ((est.consulta && est.consulta.lista) || []).find((x) => x.k === k);
     raiz.querySelector("#cb-atu").onclick = () => carregar(true);
+    window.IntegraUI.ligar(raiz, est, pintar, () => { est.mostrarEmp = 15; });
+    raiz.querySelectorAll('[data-u-top="cli"]').forEach((b) => { b.onclick = () => ir({ clientes: true }); });
+    window.IntegraUI.ligarBusca(raiz, "cb-consulta", (v) => consultar(v), 450);
+    const cql = raiz.querySelector("#cb-cq-limpa"); if (cql) cql.onclick = () => { est.consulta = null; est.cliAberto = ""; pintar(); };
+    raiz.querySelectorAll("[data-cq]").forEach((b) => { b.onclick = () => {
+      const k = b.getAttribute("data-cq");
+      est.cliAberto = est.cliAberto === k ? "" : k; est.pedindo = "";
+      pintar();
+      const c = est.cliAberto && cliDe(k);
+      if (c) carregarFicha(c);
+    }; });
     const q = raiz.querySelector("#cb-quit");
     if (q) q.onchange = (ev) => { est.quitados = ev.target.checked; try { localStorage.setItem(CHAVE_QUIT, est.quitados ? "1" : "0"); } catch (e) {} pintar(); };
     const fb = raiz.querySelector("#cb-fbtn"); if (fb) fb.onclick = () => { est.fAberto = !est.fAberto; pintar(); };
@@ -891,7 +1002,6 @@
       const c = est.cliAberto && est.dados.clientes.find((x) => x.k === k);
       if (c) carregarFicha(c);
     }; });
-    const cliDe = (k) => est.dados.clientes.find((x) => x.k === k);
     raiz.querySelectorAll("[data-carteira]").forEach((b) => { b.onclick = () => {
       const v = b.getAttribute("data-carteira");
       est.carteira = est.carteira === v && b.classList.contains("on") && !b.classList.contains("f2-chip") ? "" : v;
