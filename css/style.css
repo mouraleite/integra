@@ -15216,3 +15216,26 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .acfg-ab-t b { font-size: .86rem; } .acfg-ab-t small { font-size: .7rem; font-weight: 500; color: #64748b; }
 .acfg-ab-sujo { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: #f97316; }
 #acfg-salvar.acfg-sal-on { box-shadow: 0 0 0 3px rgba(249,115,22,.35); }
+
+/* 12/12/2026: notebook em 100% (tela de 1100 a 1600 px de largura útil, ex.: 1920 com escala de 125%).
+   Moldura mais compacta em todas as telas: menu mais estreito, cabeçalho, cartões e espaços menores,
+   e letras um pouco menores (o que é em rem). Telas grandes e o celular não mudam. */
+@media (min-width: 1025px) and (max-width: 1600px) {
+  html { font-size: 15px; }
+  .sidebar { width: 236px; padding: 1.25rem 0.9rem; }
+  .sidebar.collapsed { width: 64px; padding: 1.25rem 0.4rem; }
+  .main-content { margin-left: 236px; width: calc(100% - 236px); padding: 1.1rem 1.25rem; gap: 1.1rem; }
+  .main-content.expanded { margin-left: 64px; width: calc(100% - 64px); }
+  .brand-section { margin-bottom: 1.4rem; }
+  .nav-links { gap: 4px; }
+  .nav-links > .nav-item > a { padding: 9px 12px; gap: 10px; font-size: .92rem; }
+  .nav-links > .nav-item > a > i, .nav-links > .nav-item > a > svg { width: 20px !important; height: 20px !important; }
+  .topbar { padding: .7rem 1.25rem; }
+  .page-title h1 { font-size: 1.3rem; }
+  .kpi-grid { gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .kpi-card { padding: 1rem 1.1rem; }
+  .kpi-info h3 { font-size: .74rem; letter-spacing: .3px; }
+  .kpi-value { font-size: 1.4rem; }
+  .kpi-icon-wrapper { width: 40px; height: 40px; border-radius: 10px; }
+  .crm-card { padding: 1rem 1.1rem; }
+}

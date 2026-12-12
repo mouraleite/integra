@@ -82,12 +82,14 @@
     htmlAnalise() {
       const d = this.dados || {}, A = this.analisando, V = this.calculandoVp, pode = d.podeEditar;
       const total = (d.linhas || []).length;
-      const barra = (X, rot) => `<div class="fp-st-item"><div class="fp-st-tx"><b>${rot}</b> ${X.feitos} feito(s) · faltam ${X.falta}${X.erros ? ` · ${X.erros} com erro` : ""}</div>
-        <div class="fp-barra"><i style="width:${X.total ? Math.min(100, Math.round(100 * X.feitos / X.total)) : 0}%"></i></div><button type="button" class="fp-bt" data-fpparar>Parar</button></div>`;
-      const sat = A ? barra(A, "Analisando o satélite…") : `<div class="fp-st-item"><i data-lucide="satellite"></i><div class="fp-st-tx"><b>Satélite</b> ${d.analisados || 0} de ${total} analisados${d.pendentes ? ` · <b>${d.pendentes}</b> na fila` : ""}${d.semImagem ? ` · ${d.semImagem} sem imagem` : ""}
+      // 12/12/2026: texto numa linha só (números com largura fixa) e a barra embaixo, na largura toda: não salta a cada lote.
+      const barra = (X, rot, ic) => { const pc = X.total ? Math.min(100, Math.round(100 * X.feitos / X.total)) : 0;
+        return `<div class="fp-st-item fp-st-prog"><i data-lucide="${ic}"></i><div class="fp-st-tx"><div class="fp-prog-l"><span><b>${rot}</b> ${X.feitos} de ${X.total || X.feitos + X.falta} · faltam ${X.falta}${X.erros ? ` · ${X.erros} com erro` : ""}</span><em>${pc}%</em></div>
+        <div class="fp-barra"><i style="width:${pc}%"></i></div></div><button type="button" class="fp-bt" data-fpparar>Parar</button></div>`; };
+      const sat = A ? barra(A, "Analisando o satélite…", "satellite") : `<div class="fp-st-item"><i data-lucide="satellite"></i><div class="fp-st-tx"><b>Satélite</b> ${d.analisados || 0} de ${total} analisados${d.pendentes ? ` · <b>${d.pendentes}</b> na fila` : ""}${d.semImagem ? ` · ${d.semImagem} sem imagem` : ""}
           ${d.atualizadoEm ? `<span class="fp-meta">Última análise ${new Date(d.atualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · vale 180 dias</span>` : ""}</div>
         ${pode && d.pendentes ? `<button type="button" class="fp-bt fp-pri" data-fpanalisar>Analisar lotes</button>` : ""}</div>`;
-      const vp = V ? barra(V, "Consultando o Sienge…") : `<div class="fp-st-item"><i data-lucide="calculator"></i><div class="fp-st-tx"><b>Valor presente</b> ${d.vpCalculados || 0} de ${total} calculados no Sienge${d.vpPendentes ? ` · <b>${d.vpPendentes}</b> a calcular` : ""}
+      const vp = V ? barra(V, "Consultando o Sienge…", "calculator") : `<div class="fp-st-item"><i data-lucide="calculator"></i><div class="fp-st-tx"><b>Valor presente</b> ${d.vpCalculados || 0} de ${total} calculados no Sienge${d.vpPendentes ? ` · <b>${d.vpPendentes}</b> a calcular` : ""}
           <span class="fp-meta">Quitação (VP), o mesmo da ficha do cliente · vale 30 dias</span></div>
         ${pode && d.vpPendentes ? `<button type="button" class="fp-bt fp-pri" data-fpvp>Atualizar valores</button>` : ""}</div>`;
       return `<div class="fp-status">${sat}${vp}</div>`;
@@ -111,7 +113,7 @@
 .fp-info{border:1px solid #cbd5e1;background:#fff;border-radius:50%;width:30px;height:30px;cursor:pointer;color:#475569;display:grid;place-items:center;padding:0}.fp-info svg{width:16px;height:16px}.fp-info.on{background:#e6f2ec;color:var(--color-primary,#004E33)}
 .fp-regras{background:#f8fafc;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;font-size:.8rem;color:#475569}.fp-regras p{margin:4px 0}
 .fp-kpis{display:grid;grid-template-columns:1.6fr repeat(5,minmax(150px,1fr));gap:12px}@media(max-width:1300px){.fp-kpis{grid-template-columns:repeat(3,1fr)}.fp-kpi-pri{grid-column:1/-1}}
-.fp-kpi{cursor:pointer;text-align:left;font:inherit;padding:14px 16px;border-left:4px solid var(--fp-cor);gap:10px;align-items:flex-start}
+.fp-kpi .kpi-info{min-width:0;flex:1}.fp-kpi .kpi-info h3{overflow-wrap:anywhere;line-height:1.25}.fp-kpi{cursor:pointer;text-align:left;font:inherit;padding:14px 16px;border-left:4px solid var(--fp-cor);gap:10px;align-items:flex-start}
 .fp-kpi .kpi-info{min-width:0}.fp-kpi .kpi-info h3{font-size:.72rem;margin-bottom:4px}.fp-kpi .kpi-value{font-size:1.5rem;color:var(--fp-cor);line-height:1.1}.fp-kpi .kpi-value small{font-size:.8rem;font-weight:600;color:#64748b}
 .fp-kpi-vp{display:block;font-weight:700;color:#334155;font-size:.85rem;margin-top:2px}.fp-kpi em{display:block;font-style:normal;color:#64748b;font-size:.72rem;margin-top:2px}
 .fp-kpi .kpi-icon-wrapper{width:38px;height:38px;flex:none;background:var(--fp-fundo);color:var(--fp-cor)}.fp-kpi .kpi-icon-wrapper svg{width:20px;height:20px}
@@ -119,7 +121,7 @@
 .fp-status{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:1000px){.fp-status{grid-template-columns:1fr}}
 .fp-st-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;box-shadow:var(--shadow-sm,none)}
 .fp-st-item>svg{width:20px;height:20px;color:var(--color-primary,#004E33);flex:none}.fp-st-tx{flex:1;min-width:0;font-size:.85rem}.fp-st-tx .fp-meta{display:block;margin-top:2px}
-.fp-meta{color:#64748b;font-size:.76rem}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
+.fp-meta{color:#64748b;font-size:.76rem}.fp-st-prog .fp-st-tx{display:flex;flex-direction:column;gap:6px}.fp-prog-l{display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}.fp-prog-l span{overflow:hidden;text-overflow:ellipsis}.fp-prog-l em{font-style:normal;font-weight:700;color:var(--color-primary,#004E33)}.fp-st-prog .fp-barra{flex:none;width:100%;min-width:0}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
 .fp-bt{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:.82rem;white-space:nowrap}.fp-pri{background:var(--color-primary,#004E33);color:#fff;border-color:var(--color-primary,#004E33)}
 .fp-filtros{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
 .fp-filtros select,.fp-filtros input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros input{flex:1;min-width:220px}
