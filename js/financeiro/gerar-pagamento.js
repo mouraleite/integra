@@ -2245,7 +2245,7 @@ const GerarPagamentoApp = {
   },
 
   /** Abre o mesmo resumo do título usado no Contas a Pagar (dados, anexos, forma de pagamento conferida). */
-  abrirResumo(chave) {
+  abrirResumo(chave, opts) {
     const app = window.ComprasControleApp;
     const t = this.resumoTitulo(chave);
     if (!t || !app || typeof app.abrirTituloRow !== "function") return;
@@ -2286,8 +2286,163 @@ const GerarPagamentoApp = {
       pagPayment: this.state.pagInfo[chave] ? this.state.pagInfo[chave].payment : undefined,
       fiscal: this.state.pagInfo[chave] ? this.state.pagInfo[chave].fiscal : null,
       credorId: r.credorId,
-      docNome: r.docNome
+      docNome: r.docNome,
+      _gpChave: chave,
+      etapaExtra: (() => {
+        const it = this.itemPorChave(chave);
+        if (!it || it.emLote || !this.bloqueioVisivel(it)) return null;
+        return { id: "ia", label: "Análise do Claude", icon: "sparkles", nivel: "", abrir: !!(opts && opts.ia), html: () => this.iaHtml(chave) };
+      })()
     });
+    if (opts && opts.analisar && !(this.iaEstado()[chave] && this.iaEstado()[chave].analise)) this.iaAnalisar(chave);
+  },
+
+  /* ===== Análise do Claude (12/12/2026): título com erro × histórico do credor, do centro de custo e do plano ===== */
+  iaEstado() { return this.state.ia || (this.state.ia = {}); },
+
+  itemPorChave(chave) {
+    for (const g of this.gruposLote()) {
+      const it = (g.itens || []).find((i) => i.chave === chave);
+      if (it) return it;
+    }
+    return null;
+  },
+
+  iaPayload(it) {
+    const t = this.resumoTitulo(it.chave);
+    const r = t ? t.rows[0] : {};
+    const cc = this.ccDe(r.ccId);
+    const erros = [];
+    const bloq = this.bloqueioLote(it);
+    if (bloq) erros.push(bloq);
+    const conf = it.rateio;
+    if (conf && Array.isArray(conf.problemas)) conf.problemas.forEach((p) => { if (p && erros.indexOf(p) < 0) erros.push(p); });
+    const c = it.pag && it.pag.check;
+    if (c) {
+      (c.erros || []).forEach((e) => erros.push("Forma de pagamento: " + e));
+      (c.avisos || []).slice(0, 3).forEach((e) => erros.push("Aviso da forma de pagamento: " + e));
+    }
+    const irmaos = [];
+    this.gruposLote().forEach((g) => (g.itens || []).forEach((x) => {
+      const cid = String(it.credorId || r.credorId || "");
+      if (!cid || x.chave === it.chave || String(x.credorId || "") !== cid) return;
+      irmaos.push({ titulo: x.titulo + (x.parcela ? "/" + x.parcela : ""), valor: this.valorPagar(x), venc: x.vencimento,
+        ccs: (x.ccs || []).map((k) => k.id + " " + this.pct(k.rateio)).join(" / "), planos: this.planosDoItem(x).join(" / "), erro: this.bloqueioVisivel(x) });
+    }));
+    return {
+      titulo: it.titulo, parcela: it.parcela, credorId: String(it.credorId || r.credorId || ""), credor: it.credor, empresa: String(it.companyId || (cc && this.companyIdOf(cc)) || ""),
+      documento: it.documento || r.documento || "", valor: t ? t.valor : it.aPagar, aPagar: it.aPagar, vencimento: it.vencimento,
+      formaSienge: c && c.forma ? String(c.forma) : "",
+      ccs: (it.ccs || (t && t.ccs) || []).map((k) => ({ id: k.id, nome: k.nome, rateio: k.rateio, parceria: !!k.parceria, planos: (k.planos || []).map((p) => ({ id: p.id, nome: p.nome })) })),
+      erros: erros.slice(0, 8),
+      obras: conf && Array.isArray(conf.obras) ? conf.obras.map((o) => ({ obra: o.rotulo || o.obra, base: o.base || "", parceiro: o.parc || "", padrao: o.padrao || null })) : [],
+      irmaos: irmaos.slice(0, 10)
+    };
+  },
+
+  async iaAnalisar(chave, opts) {
+    const st = this.iaEstado();
+    const it = this.itemPorChave(chave);
+    if (!it || (st[chave] && st[chave].carregando)) return st[chave];
+    st[chave] = { carregando: true };
+    this.iaRepintar(chave);
+    try {
+      const r = await fetch("/api/gp-analise", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ titulo: this.iaPayload(it) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.erro || "Não foi possível analisar agora (HTTP " + r.status + ").");
+      st[chave] = { em: Date.now(), analise: j.analise, historico: j.historico, erro: j.erro || "" };
+    } catch (e) {
+      st[chave] = { erro: (e && e.message) || "Erro ao analisar." };
+    }
+    if (!(opts && opts.semPintar)) this.iaRepintar(chave);
+    return st[chave];
+  },
+
+  iaRepintar(chave) {
+    const app = window.ComprasControleApp;
+    const det = app && app._tituloDetalhe;
+    if (det && det.row && det.row._gpChave === chave) app.pintarTitulo();
+    if (window.lucide && typeof lucide.createIcons === "function") setTimeout(() => lucide.createIcons(), 0);
+  },
+
+  iaHtml(chave) {
+    const a = this.iaEstado()[chave];
+    const it = this.itemPorChave(chave);
+    const erro = it ? this.bloqueioLote(it) : "";
+    const topo = `<div class="gp-ia-topo"><span class="gp-ia-ic">🤖</span><div><b>Análise do Claude</b><small>Compara este título com os títulos pagos do mesmo credor, do mesmo centro de custo e do mesmo plano financeiro. Não muda nada no título nem no lote.</small></div></div>`
+      + (erro ? `<div class="gp-ia-erro-tit"><b>Erro apontado:</b> ${this.esc(erro)}</div>` : "");
+    if (!a) return `<div class="gp-ia">${topo}<button type="button" class="btn btn-primary gp-ia-btn" onclick="GerarPagamentoApp.iaAnalisar('${this.esc(chave)}')">🤖 Analisar este erro</button></div>`;
+    if (a.carregando) return `<div class="gp-ia">${topo}<div class="ml-load"><div class="loading-spinner"></div><span>O Claude está comparando com o histórico do credor…</span></div></div>`;
+    if (!a.analise) return `<div class="gp-ia">${topo}<p class="gp-ia-falha">${this.esc(a.erro || "Sem resposta.")}</p><button type="button" class="btn btn-outline" onclick="GerarPagamentoApp.iaAnalisar('${this.esc(chave)}')">Tentar de novo</button></div>`;
+    const x = a.analise;
+    const conf = { alta: ["ok", "Confiança alta"], media: ["warn", "Confiança média"], baixa: ["bad", "Confiança baixa"] }[x.confianca] || ["warn", "Confiança média"];
+    const normal = { sim: ["ok", "✓ Normal para o credor"], nao: ["bad", "⚠ Fora do padrão do credor"], sem_historico: ["wait", "Credor sem histórico"] }[x.normal];
+    const lista = (arr) => arr && arr.length ? `<ul>${arr.map((e) => `<li>${this.esc(e)}</li>`).join("")}</ul>` : "";
+    const h = a.historico || {};
+    const cr = h.credor;
+    const hist = cr && cr.ultimos && cr.ultimos.length
+      ? `<div class="gp-ia-sec"><h5>Histórico do credor <small>${cr.n} título(s) pago(s) em 24 meses${cr.valor ? ` · valor de ${this.money(cr.valor.min)} a ${this.money(cr.valor.max)} (mediana ${this.money(cr.valor.mediana)})` : ""}</small></h5>
+        <div class="gp-ia-tab-wrap"><table class="gp-ia-tab"><thead><tr><th>Vencimento</th><th>Título</th><th>Doc.</th><th style="text-align:right">Valor</th><th>Centro de custo</th><th>Plano financeiro</th></tr></thead><tbody>
+        ${it ? `<tr class="gp-ia-atual"><td>${this.dataBr(it.vencimento)}</td><td>${this.esc(it.titulo)} (este)</td><td>${this.esc(String(it.documento || "").split(" ")[0] || "—")}</td><td style="text-align:right">${this.money(this.valorPagar(it))}</td><td>${this.esc((it.ccs || []).map((k) => k.id).join(" / "))}</td><td>${this.esc(this.planosDoItem(it).join(" / "))}</td></tr>` : ""}
+        ${cr.ultimos.map((u) => `<tr><td>${this.dataBr(u.venc)}</td><td>${this.esc(u.titulo)}</td><td>${this.esc(u.doc || "—")}</td><td style="text-align:right">${this.money(u.valor)}</td><td>${this.esc(u.cc || "—")}</td><td>${this.esc(u.plano || "—")}</td></tr>`).join("")}
+        </tbody></table></div></div>`
+      : `<div class="gp-ia-sec"><h5>Histórico do credor</h5><p class="gp-muted">Nenhum título pago deste credor nos últimos 24 meses.</p></div>`;
+    return `<div class="gp-ia">${topo}
+      <div class="gp-ia-selos"><span class="gp-ia-pill is-${conf[0]}">${conf[1]}</span>${normal ? `<span class="gp-ia-pill is-${normal[0]}">${normal[1]}</span>` : ""}
+        <button type="button" class="btn btn-outline btn-sm" onclick="GerarPagamentoApp.iaAnalisar('${this.esc(chave)}')">Analisar de novo</button></div>
+      <p class="gp-ia-diag">${this.esc(x.diagnostico)}</p>
+      ${x.sugestao ? `<div class="gp-ia-sug"><b>Correção provável:</b> ${this.esc(x.sugestao)}</div>` : ""}
+      <div class="gp-ia-cols">
+        <div class="gp-ia-sec"><h5>Por quê</h5>${lista(x.evidencias) || '<p class="gp-muted">—</p>'}</div>
+        <div class="gp-ia-sec"><h5>O que conferir no Sienge</h5>${lista(x.conferir) || '<p class="gp-muted">—</p>'}</div>
+      </div>
+      ${hist}
+    </div>`;
+  },
+
+  iaSeloHtml(it) {
+    if (!it || it.emLote || !this.bloqueioVisivel(it)) return "";
+    const a = this.iaEstado()[it.chave];
+    const k = this.esc(it.chave);
+    if (a && a.carregando) return ` <span class="gp-ia-mini" title="Analisando…">🤖…</span>`;
+    if (a && a.analise) {
+      const fora = a.analise.normal === "nao";
+      return ` <button type="button" class="gp-ia-mini ${fora ? "is-bad" : (a.analise.normal === "sim" ? "is-ok" : "")}" title="${this.esc(a.analise.causa || a.analise.diagnostico)}" onclick="event.stopPropagation();GerarPagamentoApp.abrirResumo('${k}', {ia:true})">🤖 ${fora ? "⚠ fora do padrão" : (a.analise.normal === "sim" ? "✓ normal" : "ver")}</button>`;
+    }
+    return ` <button type="button" class="gp-ia-mini" title="Pedir ao Claude para analisar este erro" onclick="event.stopPropagation();GerarPagamentoApp.abrirResumo('${k}', {ia:true, analisar:true})">🤖</button>`;
+  },
+
+  iaBarraHtml(grupos) {
+    const com = [];
+    (grupos || []).forEach((g) => (g.itens || []).forEach((it) => { if (!it.emLote && this.bloqueioVisivel(it)) com.push(it); }));
+    if (!com.length) return "";
+    const lote = this.state.iaLote;
+    const feitos = com.filter((it) => { const a = this.iaEstado()[it.chave]; return a && a.analise; }).length;
+    const fora = com.filter((it) => { const a = this.iaEstado()[it.chave]; return a && a.analise && a.analise.normal === "nao"; }).length;
+    const n = Math.min(10, com.length - feitos);
+    return `<div class="gp-ia-barra"><span>🤖 <b>${com.length}</b> título(s) com erro${feitos ? ` · ${feitos} analisado(s)${fora ? ` · <b class="gp-ia-fora">${fora} fora do padrão do credor</b>` : ""}` : ""}</span>
+      ${lote ? `<span class="gp-ia-prog"><span class="btn-spin"></span> Analisando ${lote.feito + 1} de ${lote.total}…</span>`
+        : (n > 0 ? `<button type="button" class="btn btn-outline btn-sm" onclick="GerarPagamentoApp.iaAnalisarTodos()">Analisar ${n === com.length - feitos ? "os " : ""}${n} com erro</button>` : "")}</div>`;
+  },
+
+  async iaAnalisarTodos() {
+    if (this.state.iaLote) return;
+    const com = [];
+    this.gruposLote().forEach((g) => (g.itens || []).forEach((it) => {
+      const a = this.iaEstado()[it.chave];
+      if (!it.emLote && this.bloqueioVisivel(it) && !(a && a.analise) && !com.some((x) => x.chave === it.chave)) com.push(it);
+    }));
+    const fila = com.slice(0, 10);
+    if (!fila.length) return;
+    this.state.iaLote = { feito: 0, total: fila.length };
+    this.render();
+    for (const it of fila) {
+      await this.iaAnalisar(it.chave, { semPintar: true });
+      this.state.iaLote.feito += 1;
+      if (this.state.iaLote.feito < fila.length) this.render();
+    }
+    this.state.iaLote = null;
+    this.render();
   },
 
   loteNoSienge(l) {
@@ -4039,7 +4194,7 @@ const GerarPagamentoApp = {
             title="${this.esc(it.emLote ? "Já está em lote; não pode entrar em outro." : (it.bloqueio ? "Bloqueado: " + it.bloqueio : ""))}"
             onchange="GerarPagamentoApp.toggleItem('${this.esc(it.selKey)}')"></td>
           <td>${this.dataBr(it.vencimento)}</td>
-          <td><strong>${this.esc(it.titulo)}</strong>${it.parcela ? `<span class="gp-muted"> / ${this.esc(it.parcela)}</span>` : ""}</td>
+          <td><strong>${this.esc(it.titulo)}</strong>${it.parcela ? `<span class="gp-muted"> / ${this.esc(it.parcela)}</span>` : ""}${this.iaSeloHtml(it)}</td>
           <td title="${this.esc(it.credor)}">${this.esc(it.credor)}</td>
           <td>${this.esc(it.documento || "—")}${it.guiaUnica ? `<br><small class="gp-acerto-mini">Documento inteiro nesta conta</small>` : ""}</td>
           <td class="gp-status">${this.ccsCelulaHtml(it)}</td>
@@ -4155,7 +4310,7 @@ const GerarPagamentoApp = {
       const vazioPeriodo = this.state.titulos.some((r) => noPeriodo(String(r.vencimento || "").slice(0, 10)) && !r.pago && r.aPagar > 0.009)
         ? "Nenhum título a gerar lote nesta empresa no período: todos já estão em lote."
         : "Nenhum título em aberto com vencimento no período buscado.";
-      const blocoAGerar = this.resumoAGerarHtml(aGerarVis) + (aGerarVis.length
+      const blocoAGerar = this.iaBarraHtml(aGerarVis) + this.resumoAGerarHtml(aGerarVis) + (aGerarVis.length
         ? `<div class="gp-lotes-painel" style="margin-top:0;">${aGerarVis.map(card).join("")}</div>`
         : vazio(vazioPeriodo));
       corpo = `${faixa()}${alerta}${blocoAGerar}`;

@@ -2007,6 +2007,12 @@ ComprasControleApp.pintarTitulo = function () {
     etapas.push({ id: "anexos", label: "Anexos", icon: "paperclip", nivel: temAnexo ? "ok" : "aviso", html: bloco("paperclip", "Anexos", temAnexo ? "ok" : "aviso", `<div class="cfin-titulo-files">${anexos || `<span>Este título não tem anexo.</span>`}</div>`) });
     if (autBloco) etapas.push({ id: "autorizacao", label: contrato ? "Contrato" : "Autorização", icon: "badge-check", nivel: autNivel, html: autBloco });
   }
+  // 12/12/2026: etapa extra da tela que abriu o título (ex.: Análise do Claude no Gerar pagamento).
+  const extra = row.etapaExtra;
+  if (extra && typeof extra.html === "function" && !det.loading) {
+    etapas.push({ id: extra.id, label: extra.label, icon: extra.icon || "sparkles", nivel: extra.nivel || "", html: extra.html() });
+    if (extra.abrir && !det._extraAberta) { det.etapa = extra.id; det._extraAberta = true; }
+  }
   if (!etapas.some((e) => e.id === det.etapa)) det.etapa = etapas[0].id;
   const indice = Math.max(0, etapas.findIndex((e) => e.id === det.etapa));
   const atual = etapas[indice];
