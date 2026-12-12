@@ -15465,3 +15465,18 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 /* 12/12/2026: Desfazer/Salvar com largura fixa (o "Salvando…" não muda o tamanho do botão) */
 .acfg-acoes .btn { min-width: 112px; justify-content: center; text-align: center; box-sizing: border-box; }
 .acfg-acoes #acfg-salvar { min-width: 120px; }
+
+/* 12/12/2026: aba Simular em dois cartões lado a lado (cliente | funcionário) */
+#root-app-cli-simulador .acfg-corpo { max-width: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: stretch; }
+#root-app-cli-simulador .acfg-bloco { border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin: 0; background: #fff; display: flex; flex-direction: column; gap: 12px; }
+#root-app-cli-simulador .acfg-bloco + .acfg-bloco { border-top: 1px solid #e2e8f0; }
+#root-app-cli-simulador .acfg-bloco-t b { font-size: 1.05rem; color: #1b8253; }
+#root-app-cli-simulador .acfg-bloco-t small { display: block; margin-top: 4px; min-height: 2.6em; }
+#root-app-cli-simulador .acfg-item, #root-app-cli-simulador .acfg-item-so { padding: 0; border: 0; margin: 0; }
+#root-app-cli-simulador .acfg-item-so .acfg-simc-busca, #root-app-cli-simulador .acfg-item-so .acfg-func { max-width: none; }
+#root-app-cli-simulador .acfg-simc-busca input { width: 100%; height: 42px; box-sizing: border-box; }
+#root-app-cli-simulador .acfg-bloco > * { min-width: 0; }
+#root-app-cli-simulador .acfg-func { flex-wrap: nowrap; width: 100%; }
+#root-app-cli-simulador .acfg-func select { flex: 1 1 auto; min-width: 0; height: 42px; }
+#root-app-cli-simulador .acfg-func .btn { flex: none; height: 42px; white-space: nowrap; }
+@media (max-width: 600px) { #root-app-cli-simulador .acfg-func { flex-wrap: wrap; } }

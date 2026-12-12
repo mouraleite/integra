@@ -4198,7 +4198,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "compromissario_prefeitura": "Compromissário (Prefeituras)",
     "compromissario_associacoes": "Compromissário (Associações)",
     "relacionamento_gestao": "Buscar Cliente",
-    "app-cli-assistente": "Assistente do app",
+    "app-cli-assistente": "Assistente e voz",
     "app-cli-voz": "Voz do assistente",
     "app-cli-interno": "Assistente interno",
     "app-cli-tempos": "Tempos e notificações do app",

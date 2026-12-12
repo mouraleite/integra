@@ -12,8 +12,7 @@
     ["app-cli-seguranca", "Segurança e acesso", "Como o cliente entra no app e por quanto tempo fica conectado."],
     ["app-cli-boletos", "Boletos e antecipação", "O que o cliente gera sozinho no app: boleto das vencidas, das próximas parcelas, antecipação e quitação."],
     ["app-cli-limites", "Limites por dia", "Quanto cada cliente pode pedir por dia. Passando do limite, ele é encaminhado para um atendente."],
-    ["app-cli-assistente", "Assistente", "Quem conversa com o cliente no chat: nome, apresentação, foto e a mensagem de boas-vindas."],
-    ["app-cli-voz", "Voz", "Como o assistente fala com o cliente e por quanto tempo escuta os áudios dele."],
+    ["app-cli-assistente", "Assistente e voz", "Quem conversa com o cliente no chat: nome, apresentação, foto, boas-vindas e a voz com que ele fala."],
     ["app-cli-interno", "Assistente interno", "Quem atende a equipe no Pergunte ao Integra, no app de gestão: nome, saudação e voz."],
     ["bc", "Base de conhecimento", "O que o assistente sabe e segue: o roteiro, os assuntos com o processo de cada um e as notas dos clientes."],
     ["app-cli-tempos", "Tempos e notificações", "Quando a conversa parada é encerrada e o aviso que o cliente recebe no celular."],
@@ -25,7 +24,7 @@
   const NOME_ABA = (id) => (INFO[id] ? INFO[id].nome : id);
   const TITULO = "Configurações gerais do app";
   const BC = () => window.BaseConhecimentoApp;
-  const EXTRAS_ABA = { "app-cli-assistente": ["assistente.avatar"], "app-cli-voz": ["voz.padrao", "voz.velocidade"], "app-cli-interno": ["interno.voz", "interno.velocidade"] };
+  const EXTRAS_ABA = { "app-cli-assistente": ["assistente.avatar", "voz.padrao", "voz.velocidade"], "app-cli-interno": ["interno.voz", "interno.velocidade"] };
   function camposDe(id) { const L = []; (SECOES[id] || []).forEach((s) => (s.itens || []).forEach((c) => { if (c.campos) c.campos.forEach((x) => L.push(x)); else if (c.g) L.push(c); })); return L; }
   function sujo(id) {
     if (!dados || !rascunho) return false;
@@ -117,9 +116,7 @@
         { g: "assistente", k: "boasVindas", rot: "Mensagem de boas-vindas", tipo: "area", max: 400, ajuda: "Primeira mensagem do chat. {nome} vira o primeiro nome do cliente; {apresentacao} vira a frase de apresentação." },
         { g: "assistente", k: "sugestoes", rot: "Respostas sugeridas", tipo: "bool", ajuda: "Depois de cada resposta, mostra botões com as próximas perguntas mais prováveis." }
       ] },
-      { t: "Testar uma conversa", d: SIMC_D, itens: [{ tipo: "simc" }] }
-    ],
-    "app-cli-voz": [
+      // 12/12/2026: a antiga aba Voz entrou aqui (Assistente e voz).
       { t: "Voz do assistente", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes" }] },
       { t: "Áudio do cliente", itens: [
         { g: "voz", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando o cliente fala no microfone, a resposta também vem falada, com o botão Ouvir." },
@@ -149,8 +146,8 @@
       ] }
     ],
     "app-cli-simulador": [
-      { t: "Como cliente", d: SIMC_D + " Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
-      { t: "Como funcionário", d: "Abre o app do Integra (celular) com os menus do perfil escolhido, com o seu acesso de administrador. Se o login da Microsoft não aparecer, toque em Abrir em janela.", itens: [{ tipo: "func" }] }
+      { t: "👤 Como cliente", d: SIMC_D + " Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
+      { t: "🧑‍💼 Como funcionário", d: "Abre o app do Integra (celular) com os menus do perfil escolhido, com o seu acesso de administrador. Se o login da Microsoft não aparecer, toque em Abrir em janela.", itens: [{ tipo: "func" }] }
     ]
   };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -422,6 +419,7 @@
   }
 
   document.addEventListener("tabChanged", (e) => {
+    if (e.detail === "app-cli-voz" && typeof window.switchTab === "function") return window.switchTab("app-cli-assistente");
     if (ABAS[e.detail]) abrir(e.detail);
     else if (e.detail === "app-cli-base-conhecimento") pintarBarraBase();
   });
