@@ -98,13 +98,14 @@ async function runRiscoCancelamento() {
   if (typeof pares === "string") { try { pares = JSON.parse(pares); } catch (e) { pares = []; } }
   const pagos = new Map((Array.isArray(pares) ? pares : []).filter((p) => p && p[0]).map((p) => [String(p[0]).replace(/^B-/i, "").split("-")[0], Number(p[1])]));
 
-  const [cond, ccs, cartas, notas] = await Promise.all([
+  const [cond, ccs, cartas, notas, prorrogs] = await Promise.all([
     sb.from("condicoes_pagamento").select("id, parcela_webro"),
     sb.from("centros_custo").select("id, clausula_suspensiva_ativa, clausula_suspensiva_dias, updated_at").eq("clausula_suspensiva_ativa", true),
     sb.from("nex_letters").select("customer_id, sale_id, titulo, unit_label, date, status, delivered_at, lost_pay_iso, created_at, ar_digital, extra").limit(20000),
-    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").ilike("canal", "%webro%").limit(20000)
+    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").ilike("canal", "%webro%").limit(20000),
+    sb.from("customer_notes").select("customer_id, canal, status, promise_status, promise_date, sale_id, extra").eq("canal", riscoCore.CANAL_PRORROGACAO).gte("promise_date", hoje).limit(5000)
   ]);
-  [cond, ccs, cartas, notas].forEach((r) => { if (r.error) throw new Error(r.error.message); });
+  [cond, ccs, cartas, notas, prorrogs].forEach((r) => { if (r.error) throw new Error(r.error.message); });
   const flags = {};
   (cond.data || []).forEach((r) => { flags[String(r.id)] = { parcelaWebro: r.parcela_webro === true }; });
   const centros = {};
@@ -164,6 +165,10 @@ async function runRiscoCancelamento() {
       customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
       saleId: r.sale_id, webroRecebido: !!(r.extra && r.extra.webroRecebido), receivedAt: (r.extra && r.extra.receivedAt) || ""
     })),
+    prorrogacoes: (prorrogs.data || []).map((r) => ({
+      customerId: r.customer_id, canal: r.canal, status: r.status, promiseStatus: r.promise_status, promiseDate: r.promise_date,
+      saleId: r.sale_id, extra: r.extra || {}
+    })),
     nomeCc: (id) => nomesCc[String(id)] || ("C.C. " + id),
     nomeEmpresa: (id) => nomesEmp[String(id)] || String(id || "")
   });
@@ -216,6 +221,9 @@ async function riscoCancelamentoHandler(req, res) {
   }
   // Rotina das 7h (CRON_SECRET) ou o botão "Atualizar" do app (login conferido no gateway).
   if (!authorized(req) && !req.integraEmail) return res.status(401).json({ error: "Faça login no Integra." });
+  // 13/12/2026: prorrogação da suspensão (gerente comercial/ADM) e "posso prorrogar?" do app.
+  const acaoUrl = (() => { try { return new URL(req.url, "http://x").searchParams.get("acao") || ""; } catch (e) { return ""; } })();
+  if (acaoUrl === "pode" || acaoUrl === "prorrogar") return require("./risco-prorrogar")(req, res, acaoUrl);
   try {
     const out = await runRiscoCancelamento();
     console.log("[risco-cancelamento]", JSON.stringify(Object.assign({ por: req.integraEmail || "rotina" }, out.totais || out)));

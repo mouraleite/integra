@@ -215,33 +215,50 @@
 
   // 12/12/2026: indicadores de cobrança em blocos: principais, tempo de atraso (cor que escurece), concentração e empreendimentos.
   const COR_ATRASO = ["#f59e0b", "#ea580c", "#dc2626", "#7f1d1d", "#450a0a"];
+  /* 13/12/2026: inadimplência no padrão das telas do app: cartão verde com o vencido, faixas de atraso em barras
+     (uma linha por faixa) e ranking por empreendimento. Só totais, sem dados de clientes. */
   function htmlInad(i) {
     const fx = i.faixas || [];
     const totV = fx.reduce((a, f) => a + (Number(f.valor) || 0), 0) || Number(i.valor) || 0;
-    const max = Math.max(1, ...fx.map((f) => f.valor));
     const acima90 = fx.filter((f) => f.id === "91a180" || f.id === "mais180").reduce((a, f) => a + (Number(f.valor) || 0), 0);
-    const maior = fx.slice().sort((a, b) => b.valor - a.valor)[0];
+    const emDia = Math.max(0, (i.ativos || 0) - (i.lotes || 0));
     const pctTot = (v) => pc(v, totV);
-    return `<section class="card pc-card">
-      <h3>Inadimplência</h3>
-      <div class="pc-grupo-t">Indicadores principais</div>
-      <div class="pc-ind">
-        <div class="ruim"><small>Valor vencido</small><b>${curto(i.valor)}</b><span>${pc(i.valor, i.carteira)} da carteira bruta</span></div>
-        <div class="ruim"><small>Contratos em atraso</small><b>${int(i.lotes)}</b><span>${pctTxt(i.pctLotes)} de ${int(i.ativos)} ativos</span></div>
-        <div><small>Vencido médio por contrato</small><b>${brl(i.ticketAtraso)}</b><span>entre os em atraso</span></div>
-        <div><small>Contratos em dia</small><b>${int(Math.max(0, (i.ativos || 0) - (i.lotes || 0)))}</b><span>${pc(Math.max(0, (i.ativos || 0) - (i.lotes || 0)), i.ativos)} dos ativos</span></div>
-      </div>
-      <div class="pc-grupo-t">Por tempo de atraso</div>
-      ${totV > 0 ? `<div class="pc-ag-pilha" role="img" aria-label="Divisão do vencido por tempo de atraso">${fx.map((f, k) => f.valor > 0 ? `<i style="flex:${f.valor} 1 0;background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}" title="${esc(f.nome)}">${f.valor / totV >= 0.12 ? pctTot(f.valor) : ""}</i>` : "").join("")}</div>` : ""}
-      <div class="pc-aging">${fx.map((f, k) => { const cor = COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)], zero = !(f.valor > 0); return `<div class="pc-ag${zero ? " zero" : ""}">
-          <div class="pc-ag-top"><span><i style="background:${cor}"></i>${esc(f.nome)}</span><b>${curto(f.valor)}</b><em>${pctTot(f.valor)}</em></div>
-          <div class="pc-ag-bar"><i style="width:${zero ? 0 : Math.max(2, f.valor / max * 100).toFixed(1)}%;background:${cor}"></i></div>
-          <small>${int(f.lotes)} ${f.lotes === 1 ? "contrato" : "contratos"}</small>
-        </div>`; }).join("")}</div>
-      ${maior && maior.valor > 0 ? `<div class="pc-conc"><b>${pctTot(maior.valor)}</b><span>do vencido está na faixa <b>${esc(maior.nome)}</b>${acima90 > 0 ? ` · ${pctTot(acima90)} há mais de 90 dias` : " · nada acima de 90 dias"}</span></div>` : ""}
-      ${(i.empreendimentos || []).length > 1 ? `<div class="pc-grupo-t">Por empreendimento</div><table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Contratos</th><th>Vencido</th><th>%</th></tr></thead><tbody>${i.empreendimentos.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.lotes)}</td><td>${curto(e.valor)}</td><td>${pctTot(e.valor)}</td></tr>`).join("")}</tbody></table>` : ""}
-      <p class="pc-nota">Atraso = dias desde a parcela vencida mais antiga de cada contrato. Só totais, sem dados de clientes.</p>
-    </section>`;
+    const U = window.IntegraUI;
+    const hero = U ? U.hero({
+      rotulo: "Valor vencido em aberto",
+      valor: curto(i.valor),
+      sub: `${pc(i.valor, i.carteira)} da carteira bruta de ${curto(i.carteira)}`,
+      lado: { v: int(i.lotes), r: i.lotes === 1 ? "contrato em atraso" : "contratos em atraso" },
+      kpis: [
+        { v: pctTxt(i.pctLotes), r: `dos ${int(i.ativos)} ativos atrasados` },
+        { v: int(emDia), r: "contratos em dia" },
+        { v: brl(i.ticketAtraso).replace(/,\d\d$/, ""), r: "vencido médio por contrato" },
+        { v: pctTot(acima90), r: "do vencido há mais de 90 dias", cls: acima90 > 0 ? "neg" : "" }
+      ]
+    }) : "";
+    const max = Math.max(1, ...fx.map((f) => Number(f.valor) || 0));
+    const faixas = fx.map((f, k) => {
+      const cor = COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)], zero = !(f.valor > 0);
+      return `<div class="pc-in-fx${zero ? " zero" : ""}">
+        <div class="pc-in-fx-top"><span><i style="background:${cor}"></i>${esc(f.nome)}</span><b>${curto(f.valor)}</b></div>
+        <div class="pc-in-fx-bar"><i style="width:${zero ? 0 : Math.max(2, f.valor / max * 100).toFixed(1)}%;background:${cor}"></i></div>
+        <small>${int(f.lotes)} ${f.lotes === 1 ? "contrato" : "contratos"} · ${pctTot(f.valor)} do vencido</small>
+      </div>`;
+    }).join("");
+    const emps = i.empreendimentos || [];
+    const maxE = Math.max(1, ...emps.map((e) => Number(e.valor) || 0));
+    const porEmp = emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3><div class="pc-in-emps">${emps.map((e, k) => `<div class="pc-in-emp">
+        <div class="pc-in-emp-top"><span class="pc-in-pos">${k + 1}</span><span class="pc-in-nome">${esc(String(e.nome || "").replace(/^[A-ZÇÃÉÍÓÚÂÊÔ ]+ - /, ""))}</span><b>${curto(e.valor)}</b></div>
+        <div class="pc-in-fx-bar"><i style="width:${Math.max(2, e.valor / maxE * 100).toFixed(1)}%"></i></div>
+        <small>${int(e.lotes)} ${e.lotes === 1 ? "contrato" : "contratos"} em atraso · ${pctTot(e.valor)} do vencido</small>
+      </div>`).join("")}</div></section>` : "";
+    return `${hero}
+      <section class="card pc-card"><h3>Há quanto tempo está vencido</h3>
+        ${totV > 0 ? `<div class="pc-ag-pilha" role="img" aria-label="Divisão do vencido por tempo de atraso">${fx.map((f, k) => f.valor > 0 ? `<i style="flex:${f.valor} 1 0;background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}">${f.valor / totV >= 0.12 ? pctTot(f.valor) : ""}</i>` : "").join("")}</div>` : ""}
+        <div class="pc-in-fxs">${faixas}</div>
+      </section>
+      ${porEmp}
+      <p class="pc-nota">Atraso = dias desde a parcela vencida mais antiga de cada contrato. Valor vencido pelo valor de face, sem juros e multa. Só totais, sem dados de clientes.</p>`;
   }
 
   /* 11/12/2026: o portal em tópicos, agrupados (Comercial, Financeiro, Administração). A entrada mostra cada tópico
@@ -357,8 +374,9 @@
         <div><small>Carteira bruta a receber</small><b>${curto(r.aVencer)}</b><span>última parcela ${ultimaTxt(r)}</span></div>
         <div class="ruim"><small>Vencido em aberto</small><b>${curto(r.vencido)}</b><span>fora do fluxo</span></div>
       </div>
-      <div class="pc-anos">${(r.anos || []).map((a) => `<div class="pc-ano"><span>${esc(a.ano)}</span><span class="pc-fbar"><i style="width:${(a.valor / maxA * 100).toFixed(1)}%"></i></span><b>${curto(a.valor)}</b><small>${pc(a.valor, tot)}</small></div>`).join("")}</div>
-      <p class="pc-nota">Valor bruto: soma das parcelas em aberto pelo valor de face, sem correção, juros ou descontos. Não desconta inadimplência, antecipações nem distratos futuros. Não conta quitados nem distratados.</p>
+      <div class="pc-anos">${(r.anos || []).map((a) => { const proj = Number(a.proj) || 0, real = Math.max(0, a.valor - proj); return `<div class="pc-ano"><span>${esc(a.ano)}</span><span class="pc-fbar pc-fbar2"><i style="width:${(real / maxA * 100).toFixed(1)}%"></i><i class="proj" style="width:${(proj / maxA * 100).toFixed(1)}%"></i></span><b>${curto(a.valor)}</b><small>${pc(a.valor, tot)}</small></div>`; }).join("")}</div>
+      ${r.projetado > 0 ? `<div class="pc-anos-leg"><span><i></i>Parcelas lançadas</span><span><i class="proj"></i>Saldo restante, pela parcela atual</span></div>` : ""}
+      <p class="pc-nota">Valor bruto: soma das parcelas em aberto pelo valor de face, sem correção, juros ou descontos. Não desconta inadimplência, antecipações nem distratos futuros. Não conta quitados nem distratados.${r.projetado > 0 ? ` A base do Integra guarda as próximas 24 parcelas de cada contrato; o saldo depois delas (${curto(r.projetado)}) é distribuído mês a mês pelo valor da última parcela, até fechar o saldo do contrato.` : ""}</p>
     </section>`;
   }
 
@@ -380,7 +398,7 @@
         ${cartao("qt", "★", st.quitados, "Quitados", pc(st.quitados, tot) + " do total")}
       </div>
       <span class="pc-pbar">${seg(st.emDia, "ok")}${seg(st.inadimplentes, "atr")}${seg(st.quitados, "qt")}</span>
-      <div class="pc-pleg"><span><i style="background:#16a34a"></i>Em dia</span><span><i style="background:#dc2626"></i>Inadimplentes</span><span><i style="background:#6366f1"></i>Quitados</span></div>
+      <div class="pc-pleg"><span><i style="background:#16a34a"></i>Em dia</span><span><i style="background:#dc2626"></i>Inadimplentes</span><span><i style="background:#94a3b8"></i>Quitados</span></div>
       <div class="pc-rod">
         <div><small>Contratos no total</small><b>${int(tot)}</b></div>
         <div><small>Carteira bruta a receber</small><b>${curto(i.carteira)}</b></div>

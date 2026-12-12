@@ -2464,6 +2464,8 @@ window.clientShowsSuspenderAction = function(client) {
   if (typeof window.clientIsAcordoInternoQuebrado === "function" && window.clientIsAcordoInternoQuebrado(client)) return false;
   if (client.hasOverdueAgreement) return false;
   if (typeof window.clientIsRecenteJuridico === "function" && window.clientIsRecenteJuridico(client)) return false;
+  // 13/12/2026: suspensão prorrogada pelo gerente comercial (app de gestão › Risco distrato) sai da fila até o fim do prazo.
+  if (typeof window.getActiveProrrogacaoSuspensao === "function" && window.getActiveProrrogacaoSuspensao(client)) return false;
   return !!(typeof window.clientAppliesClausulaSuspensiva === "function" && window.clientAppliesClausulaSuspensiva(client));
 };
 
@@ -11725,6 +11727,34 @@ window.getActiveWebroBaixaOccurrence = function(client) {
   if (!matches.length) return null;
   matches.sort((a, b) => String(b.promiseDate || "").localeCompare(String(a.promiseDate || "")) || String(b.date || "").localeCompare(String(a.date || "")));
   return matches[0];
+};
+
+/* 13/12/2026: prorrogação da suspensão (ocorrência canal "Prorrogação da suspensão", gravada pelo app de gestão).
+   Ativa enquanto a data da promessa (até quando) for hoje ou depois, não cancelada nem baixada. */
+window.isProrrogacaoSuspensaoCanal = function(canal) {
+  return String(canal || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "prorrogacao da suspensao";
+};
+window.getActiveProrrogacaoSuspensao = function(client) {
+  if (!client || !window.AppState) return null;
+  const cid = client.customerId;
+  if (cid == null) return null;
+  const notes = [].concat(AppState.notes && AppState.notes[cid] ? AppState.notes[cid] : [], AppState.judNotes && AppState.judNotes[cid] ? AppState.judNotes[cid] : []);
+  if (!notes.length) return null;
+  const d = new Date();
+  const hoje = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const ids = new Set();
+  const tok = (v) => (typeof window.normalizeContractIdToken === "function" ? window.normalizeContractIdToken(String(v)) : "") || String(v).replace(/^B-/i, "").split("-")[0];
+  [client.saleId].concat(client.billIds || []).forEach((v) => { if (v != null && v !== "") { ids.add(String(v)); ids.add(tok(v)); } });
+  const ativas = notes.filter((o) => {
+    if (!o || !window.isProrrogacaoSuspensaoCanal(o.canal)) return false;
+    if (o.status === "Cancelada" || o.promiseStatus === "Cumprido" || o.promiseStatus === "Quebrado") return false;
+    const ate = String(o.promiseDate || "").slice(0, 10);
+    if (!ate || ate < hoje) return false;
+    return !o.saleId || ids.has(String(o.saleId)) || ids.has(tok(o.saleId));
+  });
+  if (!ativas.length) return null;
+  ativas.sort((a, b) => String(b.promiseDate || "").localeCompare(String(a.promiseDate || "")));
+  return ativas[0];
 };
 
 window.webroAgingTagHtml = function(client) {
@@ -44402,6 +44432,7 @@ window.distratoPrazoClientes = function() {
   const lista = window.rawClientList || window.clientList || [];
   const nex = [];
   const suspensiva = [];
+  const prorrogadas = [];
   const vistos = new Set();
   lista.forEach(function(c) {
     if (!c || c.distratado) return;
@@ -44418,20 +44449,26 @@ window.distratoPrazoClientes = function() {
       if (zero || baixo) nex.push(c);
     }
     if (typeof window.clientShowsSuspenderAction === "function" && window.clientShowsSuspenderAction(c)) suspensiva.push(c);
+    else if (typeof window.getActiveProrrogacaoSuspensao === "function" && window.getActiveProrrogacaoSuspensao(c)
+      && typeof window.clientAppliesClausulaSuspensiva === "function" && window.clientAppliesClausulaSuspensiva(c)) prorrogadas.push(c);
   });
   const porNome = function(a, b) {
     return String(a.customerName || a.name || "").localeCompare(String(b.customerName || b.name || ""), "pt-BR");
   };
   nex.sort(porNome);
   suspensiva.sort(porNome);
-  return { nex: nex, suspensiva: suspensiva, filaPronta: Array.isArray(window.rawClientList) };
+  prorrogadas.sort(porNome);
+  return { nex: nex, suspensiva: suspensiva, prorrogadas: prorrogadas, filaPronta: Array.isArray(window.rawClientList) };
 };
 
 window.distratoPrazoListaHtml = function(titulo, gente, vazio) {
   const nomes = (gente || []).slice(0, 12).map(function(c) {
     const nome = c.customerName || c.name || ("Cliente " + (c.customerId || ""));
     const tituloId = c.saleId ? " · título " + c.saleId : "";
-    return "<li>" + window.distratoPrazoEsc(nome + tituloId) + "</li>";
+    const pr = typeof window.getActiveProrrogacaoSuspensao === "function" ? window.getActiveProrrogacaoSuspensao(c) : null;
+    const selo = pr ? " <span style=\"display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:#dcfce7;color:#166534;font-size:0.72rem;font-weight:700;\">Prorrogada até "
+      + window.distratoPrazoEsc(String(pr.promiseDate || "").slice(8, 10) + "/" + String(pr.promiseDate || "").slice(5, 7)) + "</span>" : "";
+    return "<li>" + window.distratoPrazoEsc(nome + tituloId) + selo + "</li>";
   }).join("");
   const resto = (gente || []).length > 12 ? "<li>e mais " + ((gente || []).length - 12) + "</li>" : "";
   const corpo = gente && gente.length
@@ -44467,6 +44504,9 @@ window.distratoPrazoCorpoHtml = function(info, analise) {
         carregando ? [] : pend.suspensiva,
         carregando ? "Aguardando a fila." : "Nenhum cliente com cláusula suspensiva pendente de suspensão."
       )
+      + (!carregando && pend.prorrogadas && pend.prorrogadas.length
+        ? window.distratoPrazoListaHtml("Cláusula suspensiva com suspensão prorrogada", pend.prorrogadas, "")
+        : "")
       + "</div>";
   }
   return "<p style=\"margin:0;color:#334155;font-size:0.92rem;line-height:1.5;\">" + texto + "</p>" + extra;

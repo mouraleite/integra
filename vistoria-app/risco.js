@@ -10,7 +10,7 @@
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", filtro: "", busca: "", abertos: {}, minAtraso: 0, mes: "", grafico: null };
+  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", filtro: "", busca: "", abertos: {}, minAtraso: 0, mes: "", grafico: null, motivo: "", aberto: "", pode: false, enviando: false };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const rs = (n) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -21,8 +21,22 @@
     { id: "z", nome: "0% pago", f: (t) => t.tipo === "z" },
     { id: "w", nome: "Devendo entrada", f: (t) => t.tipo === "w" },
     { id: "nex", nome: "NEX em andamento", f: (t) => !!t.nex },
-    { id: "susp", nome: "Cláusula suspensiva", f: (t) => !!t.susp }
+    { id: "susp", nome: "Cláusula suspensiva", f: (t) => !!t.susp },
+    { id: "prorr", nome: "Prorrogados", f: (t) => !!t.prorrog }
   ];
+  // 13/12/2026: motivos da prorrogação da suspensão (mesma lista de lib/risco-cancelamento-core.js).
+  const MOTIVOS = [
+    ["divergencia", "Divergência no contrato"],
+    ["boleto", "Problema com o boleto"],
+    ["potencial", "Cliente com potencial de pagamento"],
+    ["compensacao", "Pagamento em compensação (PIX/Webro)"],
+    ["reneg", "Renegociação em andamento"],
+    ["cadastro", "Erro no cadastro do cliente"],
+    ["outro", "Outro"]
+  ];
+  const nomeMotivo = (id) => (MOTIVOS.find((m) => m[0] === id) || [id, id || "—"])[1];
+  const chaveLote = (t) => String(t.customerId || "") + "|" + String(t.titulo || t.unidade || "");
+  const dmy = (iso) => (iso ? dm(iso) + "/" + String(iso).slice(0, 4) : "");
   const SERIES = [
     { tipo: "z", nome: "0% pago", cor: "#dc2626" },
     { tipo: "w", nome: "Devendo entrada", cor: "#f59e0b" }
@@ -82,23 +96,128 @@
     return Math.round((new Date(+m[1], +m[2] - 1, +m[3], 12) - h) / 864e5);
   }
 
-  function linhaLote(t) {
-    const tag = t.tipo === "z" ? `<i class="rk-t z">0% pago</i>`
-      : `<i class="rk-t w">Entrada</i>`;
-    const extra = t.susp ? `<i class="rk-t susp">Cláusula</i>`
-      : t.nex === "entregue" ? `<i class="rk-t nex">NEX entregue ${dm(t.nexData)}</i>`
-      : t.nex === "enviada" ? `<i class="rk-t nex">NEX enviada ${dm(t.nexData)}</i>` : "";
-    const atraso = t.atraso != null ? `<i class="rk-t at">${int(t.atraso)} dias de atraso</i>` : "";
+  function prazoDe(t) {
     const cls = t.dias == null ? "" : t.dias <= 0 ? "ja" : t.dias <= 30 ? "d30" : "";
     const quando = t.dias == null ? "sem data" : t.dias <= 0 ? (t.susp ? "Já pode suspender" : "Já pode distratar") : `${t.estimado ? "≈ " : ""}${dm(t.cancela)}`;
     const rotulo = t.dias == null || t.dias <= 0 ? "" : t.susp ? "Pode suspender em" : "Pode distratar em";
     const falta = t.dias == null ? "" : t.dias <= 0 ? (t.dias < 0 ? `prazo venceu há ${int(-t.dias)} dia${t.dias === -1 ? "" : "s"}` : "prazo vence hoje") : `daqui a ${int(t.dias)} dia${t.dias === 1 ? "" : "s"}`;
-    const parc = t.parcelas ? `${int(t.parcelas)}x` : ""; // só o total (ex.: 180x), sem o detalhe das condições
-    const det = [t.corretor ? `Corretor: ${esc(t.corretor)}` : "", parc].filter(Boolean).map((x) => `<em>${x}</em>`).join("");
-    return `<div class="rk-lote ${cls}">
-      <div class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span>${Number(t.valor) ? `<strong class="rk-valor">${rs(t.valor)} <small>em atraso</small></strong>` : ""}${det}<div>${tag}${extra}${atraso}</div></div>
-      <div class="rk-lote-dt">${rotulo ? `<small class="rk-dt-rot">${rotulo}</small>` : ""}<b>${esc(quando)}</b>${falta ? `<small>${falta}</small>` : ""}</div>
+    return { cls, quando, rotulo, falta };
+  }
+
+  function selos(t) {
+    const tag = t.tipo === "z" ? `<i class="rk-t z">0% pago</i>` : `<i class="rk-t w">Entrada</i>`;
+    const extra = t.prorrog ? `<i class="rk-t pr">Prorrogada até ${dm(t.prorrog.ate)}</i>`
+      : t.susp ? `<i class="rk-t susp">Cláusula</i>`
+      : t.nex === "entregue" ? `<i class="rk-t nex">NEX entregue ${dm(t.nexData)}</i>`
+      : t.nex === "enviada" ? `<i class="rk-t nex">NEX enviada ${dm(t.nexData)}</i>` : "";
+    return tag + extra;
+  }
+
+  // Linha fechada: unidade + cliente, selos e o prazo à direita. Tocar abre a ficha em blocos (um lote por vez).
+  function linhaLote(t) {
+    const k = chaveLote(t);
+    const pz = prazoDe(t);
+    const aberto = est.aberto === k;
+    return `<div class="rk-lote-box${aberto ? " aberto" : ""}" data-lote-box="${esc(k)}">
+      <button type="button" class="rk-lote ${pz.cls}" data-lote="${esc(k)}">
+        <span class="rk-lote-tx"><b>${esc(t.unidade || "—")}</b><span>${esc(t.cliente || "")}</span><span class="rk-selos">${selos(t)}</span></span>
+        <span class="rk-lote-dt">${pz.rotulo ? `<small class="rk-dt-rot">${pz.rotulo}</small>` : ""}<b>${esc(pz.quando)}</b>${pz.falta ? `<small>${pz.falta}</small>` : ""}</span>
+      </button>
+      ${aberto ? fichaLote(t) : ""}
     </div>`;
+  }
+
+  // Ficha do lote aberto: Prazo / Financeiro / Venda / Ações.
+  function fichaLote(t) {
+    const pz = prazoDe(t);
+    const nex = t.nex === "entregue" ? `NEX entregue em ${dmy(t.nexData)}` : t.nex === "enviada" ? `NEX enviada em ${dmy(t.nexData)}` : t.susp ? "Cláusula suspensiva (sem NEX)" : "NEX ainda não enviada";
+    const pr = t.prorrog;
+    const prTxt = pr ? `<div class="rk-ficha-pr"><b>Prorrogada até ${dmy(pr.ate)}</b><span>${esc(pr.motivo === "outro" ? (pr.detalhe || "Outro") : (pr.motivoTxt || nomeMotivo(pr.motivo)))}${pr.motivo !== "outro" && pr.detalhe ? " · " + esc(pr.detalhe) : ""}</span><small>por ${esc(pr.por || "—")}${pr.n > 1 ? ` · ${int(pr.n)}ª prorrogação` : ""}</small></div>` : "";
+    const pct = t.pctPago == null ? null : Math.max(0, Math.min(100, Number(t.pctPago) || 0));
+    const fin = [
+      ["Em atraso", Number(t.valor) ? rs(t.valor) : "—", "neg"],
+      ["Dias de atraso", t.atraso != null ? int(t.atraso) : "—", ""],
+      ["Pago do contrato", pct == null ? "—" : pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", ""],
+      ["Parcelas", t.parcelas ? int(t.parcelas) + "x" : "—", ""]
+    ].map((x) => `<div class="${x[2]}"><small>${x[0]}</small><b>${x[1]}</b></div>`).join("");
+    const venda = [
+      ["Empreendimento", t.emp], ["Empresa", t.empresa], ["Título", t.titulo], ["Contrato", t.contratoId], ["Corretor", t.corretor]
+    ].filter((x) => x[1]).map((x) => `<div><small>${x[0]}</small><span>${esc(x[1])}</span></div>`).join("");
+    const acao = t.susp && est.pode
+      ? `<div class="rk-ficha-bl"><div class="rk-ficha-tit">Ações</div><button type="button" class="btn rk-prorr-btn" data-prorrogar="${esc(chaveLote(t))}">${pr ? "Prorrogar mais 7 dias úteis" : "Prorrogar suspensão (7 dias úteis)"}</button></div>` : "";
+    return `<div class="rk-ficha">
+      <div class="rk-ficha-bl"><div class="rk-ficha-tit">Prazo</div>
+        <div class="rk-ficha-faixa ${pz.cls}"><b>${esc(pz.quando)}</b>${pz.falta ? `<span>${pz.falta}</span>` : ""}</div>
+        <p class="rk-ficha-nex">${esc(nex)}${t.estimado ? " · data estimada" : ""}</p>${prTxt}</div>
+      <div class="rk-ficha-bl"><div class="rk-ficha-tit">Financeiro</div><div class="rk-ficha-grade">${fin}</div>
+        ${pct != null ? `<div class="rk-ficha-barra"><i style="width:${pct}%"></i></div>` : ""}</div>
+      <div class="rk-ficha-bl"><div class="rk-ficha-tit">Venda</div><div class="rk-ficha-venda">${venda}</div></div>
+      ${acao}
+    </div>`;
+  }
+
+  // Folha para escolher o motivo e prorrogar (POST /api/risco-cancelamento?acao=prorrogar).
+  function abrirFolha(t) {
+    const velha = document.getElementById("rk-folha");
+    if (velha) velha.remove();
+    const f = document.createElement("div");
+    f.id = "rk-folha";
+    f.className = "rk-folha-fundo";
+    f.innerHTML = `<div class="rk-folha" role="dialog" aria-label="Prorrogar suspensão">
+      <b class="rk-folha-tit">Prorrogar suspensão</b>
+      <p class="rk-folha-sub">${esc(t.unidade || "")} · ${esc(t.emp || "")}<br>A suspensão fica para depois de 7 dias úteis${t.prorrog ? ` além de ${dmy(t.prorrog.ate)}` : ""}. Fica registrado em Ocorrências e Promessas.</p>
+      <div class="rk-folha-motivos">${MOTIVOS.map((m) => `<label><input type="radio" name="rk-motivo" value="${m[0]}"><span>${esc(m[1])}</span></label>`).join("")}</div>
+      <textarea id="rk-detalhe" rows="3" maxlength="500" placeholder="Detalhe (opcional)"></textarea>
+      <p class="rk-folha-erro" id="rk-folha-erro"></p>
+      <div class="rk-folha-bts"><button type="button" class="btn sec" id="rk-folha-x">Cancelar</button><button type="button" class="btn" id="rk-folha-ok" disabled>Prorrogar</button></div>
+    </div>`;
+    document.body.appendChild(f);
+    const ok = f.querySelector("#rk-folha-ok");
+    const det = f.querySelector("#rk-detalhe");
+    const erro = f.querySelector("#rk-folha-erro");
+    const motivo = () => { const r = f.querySelector('input[name="rk-motivo"]:checked'); return r ? r.value : ""; };
+    const conferir = () => {
+      const m = motivo();
+      det.placeholder = m === "outro" ? "Descreva o motivo (obrigatório)" : "Detalhe (opcional)";
+      ok.disabled = !m || (m === "outro" && det.value.trim().length < 5);
+    };
+    f.querySelectorAll('input[name="rk-motivo"]').forEach((r) => { r.onchange = conferir; });
+    det.oninput = conferir;
+    const fechar = () => f.remove();
+    f.querySelector("#rk-folha-x").onclick = fechar;
+    f.onclick = (e) => { if (e.target === f) fechar(); };
+    ok.onclick = async () => {
+      if (est.enviando) return;
+      est.enviando = true; ok.disabled = true; ok.textContent = "Gravando…"; erro.textContent = "";
+      try {
+        const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+        const h = { "Content-Type": "application/json" };
+        if (token) h["X-Integra-Token"] = token;
+        const r = await fetch("/api/risco-cancelamento?acao=prorrogar", { method: "POST", headers: h, body: JSON.stringify({ customerId: t.customerId, titulo: t.titulo, motivo: motivo(), detalhe: det.value.trim() }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.error || ("Servidor respondeu " + r.status));
+        const itens = (est.dados && est.dados.itens) || [];
+        const i = itens.findIndex((x) => chaveLote(x) === chaveLote(t));
+        if (i >= 0) itens[i] = Object.assign({}, itens[i], j.item);
+        fechar();
+        pintar();
+      } catch (e) {
+        erro.textContent = (e && e.message) || String(e);
+        ok.textContent = "Prorrogar"; conferir();
+      }
+      est.enviando = false;
+    };
+  }
+
+  async function conferirPode() {
+    try {
+      const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+      const r = await fetch("/api/risco-cancelamento?acao=pode", { headers: token ? { "X-Integra-Token": token } : {} });
+      const j = await r.json().catch(() => ({}));
+      const antes = est.pode;
+      est.pode = !!(r.ok && j.pode);
+      if (antes !== est.pode && est.aberto) pintar();
+    } catch (e) {}
   }
 
   function desenharGrafico(lista, cols) {
@@ -178,7 +297,9 @@
     const q = dobra(est.busca).trim();
     const base0 = q ? comAtraso.filter((t) => [t.emp, t.unidade, t.cliente, t.empresa].some((x) => dobra(x).indexOf(q) >= 0)) : comAtraso;
     const fAt = FILTROS.find((f) => f.id === est.filtro);
-    const base = fAt ? base0.filter(fAt.f) : base0;
+    const base1 = fAt ? base0.filter(fAt.f) : base0;
+    if (est.filtro !== "prorr") est.motivo = "";
+    const base = est.motivo ? base1.filter((t) => t.prorrog && (t.prorrog.motivo || "outro") === est.motivo) : base1;
     const lista = est.mes ? base.filter((t) => colunaDe(t, cols) === est.mes) : base;
     const colMes = cols.find((c) => c.id === est.mes);
     const valor = lista.reduce((s, t) => s + (Number(t.valor) || 0), 0);
@@ -187,6 +308,27 @@
     const hojeTxt = new Date().toDateString() === em.toDateString() ? "hoje" : em.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
     const quando = `Atualizado ${hojeTxt} às ${em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
 
+    // Sub-chips por motivo (com o filtro Prorrogados ligado); o "Outro" mostra o texto escrito.
+    const prorrs = base0.filter((t) => t.prorrog);
+    const subChips = est.filtro === "prorr" && prorrs.length ? `<div class="rk-chips rk-sub">${MOTIVOS.map((m) => {
+      const n = prorrs.filter((t) => (t.prorrog.motivo || "outro") === m[0]).length;
+      return n ? `<button type="button" class="rk-chip${est.motivo === m[0] ? " on" : ""}" data-motivo="${m[0]}">${esc(m[1])} <b>${int(n)}</b></button>` : "";
+    }).join("")}</div>${est.motivo === "outro" ? `<ul class="rk-outros">${prorrs.filter((t) => t.prorrog.motivo === "outro").map((t) => `<li><b>${esc(t.unidade)}</b> ${esc(t.prorrog.detalhe || "")}</li>`).join("")}</ul>` : ""}` : "";
+    const nJaTot = lista.filter((t) => t.dias != null && t.dias <= 0).length;
+    const valorJa = lista.filter((t) => t.dias != null && t.dias <= 0).reduce((s, t) => s + (Number(t.valor) || 0), 0);
+    const heroHtml = window.IntegraUI ? window.IntegraUI.hero({
+      rotulo: "Lotes em risco de distrato" + (colMes ? " · " + colMes.nome : "") + (fAt ? " · " + fAt.nome : ""),
+      valor: int(lista.length),
+      sub: `${rs(valor)} em atraso`,
+      lado: { v: int(nJaTot), r: nJaTot === 1 ? "já pode cair" : "já podem cair" },
+      kpis: [
+        { v: int(lista.filter((t) => t.tipo === "z").length), r: "0% pago" },
+        { v: int(lista.filter((t) => t.tipo === "w").length), r: "Devendo entrada" },
+        { v: int(lista.filter((t) => t.susp).length), r: "Cláusula suspensiva" },
+        { v: int(lista.filter((t) => t.prorrog).length), r: "Prorrogados", attr: { "data-f": "prorr" } }
+      ],
+      nota: nJaTot ? `${rs(valorJa)} em atraso nos que já podem cair` : ""
+    }) : "";
     const chips = FILTROS.map((f) => `<button type="button" class="rk-chip${est.filtro === f.id ? " on" : ""}" data-f="${f.id}">${esc(f.nome)} <b>${int(base0.filter(f.f).length)}</b></button>`).join("");
 
     const grupos = {};
@@ -197,7 +339,7 @@
       const l = grupos[k].sort((a, b) => ord(a) - ord(b));
       const nJa = l.filter((t) => t.dias != null && t.dias <= 0).length;
       const n30 = l.filter((t) => t.dias != null && t.dias > 0 && t.dias <= 30).length;
-      const aberto = !!est.abertos[k] || (q && emps.length <= 3);
+      const aberto = !!est.abertos[k] || (q && emps.length <= 3) || (est.filtro === "prorr" && emps.length <= 3);
       const sinal = nJa ? "ja" : n30 ? "d30" : "";
       return `<div class="rk-emp-box">
         <button type="button" class="rk-emp-lin" data-emp="${esc(k)}"><span class="rk-bola ${sinal}"></span><span class="rk-emp-nome">${esc(k)}</span><b class="rk-emp-n">${int(l.length)}</b><span class="rk-seta">${aberto ? "▴" : "▾"}</span></button>
@@ -206,11 +348,10 @@
     }).join("");
 
     raiz.innerHTML = `
+      ${heroHtml}
       <div class="vd-barra"><span>${esc(quando)}</span><button type="button" id="rk-recalc">${est.recalculando ? "Calculando…" : "Atualizar"}</button></div>
-      <div class="card rk-resumo">
-        <div><small>Lotes em risco de distrato${colMes ? ` · ${esc(colMes.nome)}` : ""}${fAt ? ` · ${esc(fAt.nome)}` : ""}</small><b>${int(lista.length)}</b></div>
-        <div class="rk-resumo-valor"><small>Valor em atraso</small><b>${rs(valor)}</b></div>
-      </div>
+      <div class="rk-chips">${chips}</div>${subChips}
+      <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
       <div class="card rk-atraso">
         <label for="rk-min">Atraso mínimo: <b id="rk-min-v">${est.minAtraso ? int(est.minAtraso) + " dias" : "todos"}</b></label>
         <input type="range" id="rk-min" min="0" max="180" step="5" value="${est.minAtraso}">
@@ -218,12 +359,9 @@
       </div>
       <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
         <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : ""}</small></div>
-      <div class="rk-chips">${chips}</div>
-      <p class="rk-legenda">NEX = notificação extrajudicial: a carta que avisa o cliente que o contrato será cancelado se a dívida não for paga no prazo.</p>
-      <div class="vd-busca"><input type="search" id="rk-busca" placeholder="Buscar empreendimento, cliente ou lote" value="${esc(est.busca)}" autocomplete="off">${est.busca ? `<button type="button" id="rk-limpar" aria-label="Limpar busca">✕</button>` : ""}</div>
       <div class="card rk-emps">${linhas || `<p class="rk-vazio">Nenhum lote com esse filtro.</p>`}</div>
       <details class="rk-regra"><summary>Como a data é prevista</summary>
-        0% pago = sinal não pago. Entrada = parcela de entrada Webro em atraso. NEX (notificação extrajudicial) entregue: cai 30 dias depois da entrega; NEX enviada: ≈ 45 dias depois do envio; sem NEX: a carta sai aos 31 dias de atraso e cai ≈ 45 dias depois. Cláusula suspensiva: suspende quando o atraso do sinal chega ao prazo do contrato. Sub judice fica fora. Mesma regra do relatório de início de contratos.
+        0% pago = sinal não pago. Entrada = parcela de entrada Webro em atraso. NEX (notificação extrajudicial) entregue: cai 30 dias depois da entrega; NEX enviada: ≈ 45 dias depois do envio; sem NEX: a carta sai aos 31 dias de atraso e cai ≈ 45 dias depois. Cláusula suspensiva: suspende quando o atraso do sinal chega ao prazo do contrato. Sub judice fica fora. Prorrogação: o gerente comercial adia a suspensão por 7 dias úteis, com motivo. Mesma regra do relatório de início de contratos.<br>NEX = notificação extrajudicial: a carta que avisa o cliente que o contrato será cancelado se a dívida não for paga no prazo.
       </details>`;
 
     raiz.querySelector("#rk-recalc").onclick = recalcular;
@@ -234,6 +372,8 @@
     min.oninput = () => { const v = raiz.querySelector("#rk-min-v"); if (v) v.textContent = +min.value ? int(+min.value) + " dias" : "todos"; };
     min.onchange = () => { est.minAtraso = +min.value || 0; pintar(); };
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
+    raiz.querySelectorAll("[data-motivo]").forEach((b) => { b.onclick = () => { const m = b.getAttribute("data-motivo"); est.motivo = est.motivo === m ? "" : m; pintar(); }; });
+    ligarLotes(raiz, todos);
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.abertos[k] = !est.abertos[k]; pintar(); }; });
     const busca = raiz.querySelector("#rk-busca");
     let espera = null;
@@ -251,11 +391,38 @@
     if (limpar) limpar.onclick = () => { est.busca = ""; pintar(); };
   }
 
+  // Toque no lote troca só o quadro dele (sem repintar a tela inteira).
+  function ligarLotes(raiz, todos) {
+    const porChave = {};
+    todos.forEach((t) => { porChave[chaveLote(t)] = t; });
+    const ligar = (box) => {
+      const bt = box.querySelector("[data-lote]");
+      if (bt) bt.onclick = () => {
+        const k = bt.getAttribute("data-lote");
+        const antes = est.aberto;
+        est.aberto = antes === k ? "" : k;
+        [antes, est.aberto].filter(Boolean).forEach((kk) => {
+          const el = raiz.querySelector(`[data-lote-box="${CSS.escape(kk)}"]`);
+          if (!el || !porChave[kk]) return;
+          const tmp = document.createElement("div");
+          tmp.innerHTML = linhaLote(porChave[kk]).trim();
+          const novo = tmp.firstChild;
+          el.replaceWith(novo);
+          ligar(novo);
+        });
+      };
+      const pr = box.querySelector("[data-prorrogar]");
+      if (pr) pr.onclick = () => { const t = porChave[pr.getAttribute("data-prorrogar")]; if (t) abrirFolha(t); };
+    };
+    raiz.querySelectorAll("[data-lote-box]").forEach(ligar);
+  }
+
   function abrir(raiz) {
     est.raiz = raiz;
     if (!window.DadosNucleo) { est.erro = "Banco do Integra não carregou. Atualize o app."; pintar(); return; }
     pintar();
     carregar();
+    conferirPode();
   }
 
   window.IntegraCelularRisco = { abrir, _est: est };

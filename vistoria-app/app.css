@@ -1715,3 +1715,71 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .mk-cal-l.venc .mk-cal-m { color: #b91c1c; } .mk-cal-l.venc .mk-cal-b i { background: #dc2626; }
 .mk-cal-v { display: flex; align-items: baseline; gap: 6px; } .mk-cal-v b { font-size: .82rem; } .mk-cal-v small { font-size: .68rem; color: var(--suave); background: #f1f5f9; border-radius: 999px; padding: 0 6px; }
 .mk-pg-seg-rot { font-size: .7rem; color: var(--suave); font-weight: 700; align-self: center; padding: 0 4px; }
+
+/* 13/12/2026: Risco › ficha do lote em blocos e prorrogação da suspensão */
+button.rk-lote { width: 100%; border: 0; border-left: 4px solid transparent; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.rk-lote-box + .rk-lote-box { border-top: 1px solid #edf1ef; }
+.rk-lote-box.aberto { background: #fff; box-shadow: inset 0 0 0 1px #d7e5dc; }
+.rk-selos { display: flex !important; gap: 4px; flex-wrap: wrap; margin-top: 4px; white-space: normal !important; }
+.rk-t.pr { background: #dcfce7; color: #166534; }
+.rk-ficha { padding: 4px 14px 14px; display: grid; gap: 10px; }
+.rk-ficha-bl { border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.rk-ficha-tit { font-size: .66rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--suave); margin-bottom: 6px; }
+.rk-ficha-faixa { border-radius: 10px; padding: 8px 10px; background: #f1f5f9; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.rk-ficha-faixa b { font-size: .95rem; color: var(--texto); }
+.rk-ficha-faixa span { font-size: .72rem; color: var(--suave); }
+.rk-ficha-faixa.ja { background: #fee2e2; } .rk-ficha-faixa.ja b { color: #b91c1c; }
+.rk-ficha-faixa.d30 { background: #ffedd5; } .rk-ficha-faixa.d30 b { color: #c2410c; }
+.rk-ficha-nex { margin: 6px 0 0; font-size: .76rem; color: var(--texto); }
+.rk-ficha-pr { margin-top: 8px; border-left: 3px solid #16a34a; background: #f0fdf4; border-radius: 8px; padding: 6px 9px; }
+.rk-ficha-pr b { display: block; font-size: .8rem; color: #166534; }
+.rk-ficha-pr span { display: block; font-size: .76rem; color: var(--texto); }
+.rk-ficha-pr small { font-size: .68rem; color: var(--suave); }
+.rk-ficha-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.rk-ficha-grade small, .rk-ficha-venda small { display: block; font-size: .66rem; color: var(--suave); }
+.rk-ficha-grade b { font-size: .95rem; color: var(--texto); }
+.rk-ficha-grade .neg b { color: #b91c1c; }
+.rk-ficha-barra { height: 6px; border-radius: 99px; background: #e5e7eb; margin-top: 8px; overflow: hidden; }
+.rk-ficha-barra i { display: block; height: 100%; background: var(--verde); border-radius: 99px; }
+.rk-ficha-venda { display: grid; gap: 5px; }
+.rk-ficha-venda span { font-size: .8rem; color: var(--texto); }
+.rk-prorr-btn { width: 100%; }
+.rk-sub { margin-top: 4px; }
+.rk-sub .rk-chip { font-size: .72rem; padding: 5px 10px; background: #f0fdf4; }
+.rk-outros { margin: 4px 2px 6px; padding-left: 18px; font-size: .74rem; color: var(--texto); }
+.rk-folha-fundo { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 9000; display: flex; align-items: flex-end; }
+.rk-folha { background: #fff; width: 100%; border-radius: 18px 18px 0 0; padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 90dvh; overflow: auto; }
+.rk-folha-tit { font-size: 1.05rem; color: var(--verde); }
+.rk-folha-sub { font-size: .76rem; color: var(--suave); margin: 4px 0 10px; line-height: 1.4; }
+.rk-folha-motivos { display: grid; gap: 6px; }
+.rk-folha-motivos label { display: flex; gap: 10px; align-items: center; border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; font-size: .84rem; }
+.rk-folha-motivos label:has(input:checked) { border-color: var(--verde); background: #f0fdf4; }
+.rk-folha-motivos input { accent-color: var(--verde); }
+.rk-folha textarea { width: 100%; box-sizing: border-box; margin-top: 10px; border: 1px solid var(--borda); border-radius: 10px; padding: 10px; font: inherit; font-size: .84rem; }
+.rk-folha-erro { color: #b91c1c; font-size: .76rem; min-height: 1em; margin: 6px 0; }
+.rk-folha-bts { display: flex; gap: 8px; }
+.rk-folha-bts .btn { flex: 1; }
+
+/* 13/12/2026: Parceiros: quitados em cinza (padrão Moura Leite), recebíveis com projeção e inadimplência nova */
+.pc-pbar i.qt, .es-u.v.qt, .es-leg i.v.qt, .pc-es-sub .qt::before { background: #94a3b8; }
+.pc-st.qt { border-top-color: #94a3b8; background: linear-gradient(#f1f5f9, #fff 60%); }
+.pc-st.qt .pc-st-ic { background: #94a3b8; }
+.pc-st.qt b, .pc-sit .qt b, .pc-sit .qt small { color: #475569; }
+.pc-fbar2 { display: flex; }
+.pc-ano .pc-fbar2 i { border-radius: 0; }
+.pc-ano .pc-fbar2 i.proj { background: repeating-linear-gradient(135deg, #8fcfac 0 4px, #b7e1c9 4px 8px); }
+.pc-anos-leg { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: .68rem; color: var(--suave); }
+.pc-anos-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #1b8253; margin-right: 5px; vertical-align: -1px; }
+.pc-anos-leg i.proj { background: repeating-linear-gradient(135deg, #8fcfac 0 3px, #b7e1c9 3px 6px); }
+.pc-in-fxs, .pc-in-emps { display: flex; flex-direction: column; gap: 12px; }
+.pc-in-fx-top, .pc-in-emp-top { display: flex; align-items: center; gap: 8px; font-size: .82rem; margin-bottom: 4px; }
+.pc-in-fx-top span { flex: 1; display: inline-flex; align-items: center; gap: 7px; }
+.pc-in-fx-top span i { width: 10px; height: 10px; border-radius: 3px; }
+.pc-in-fx-top b, .pc-in-emp-top b { font-size: .88rem; color: var(--texto); }
+.pc-in-fx-bar { height: 10px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
+.pc-in-fx-bar i { display: block; height: 100%; border-radius: 99px; background: #dc2626; }
+.pc-in-fxs small, .pc-in-emps small { display: block; margin-top: 3px; font-size: .68rem; color: var(--suave); }
+.pc-in-fx.zero { opacity: .45; }
+.pc-in-pos { width: 20px; height: 20px; border-radius: 50%; background: #fee2e2; color: #b91c1c; font-size: .66rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.pc-in-nome { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-lt.v.qt { border-left-color: #94a3b8; }
