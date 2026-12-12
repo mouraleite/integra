@@ -15446,3 +15446,12 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 .hop-table tbody tr.is-clicavel:hover{background:#ecfdf5}
 #home-op-grids-container,#home-op-charts-container{gap:16px!important;margin-bottom:16px!important}
 @media (max-width:1100px){.hop-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#home-op-grids-container{grid-template-columns:1fr!important}}
+
+/* 12/12/2026: vozes em grupos (femininas / masculinas), sem sobreposição */
+.acfg-vozes-g { margin-top: 10px; }
+.acfg-vozes-g + .acfg-vozes-g { margin-top: 16px; }
+.acfg-vozes-t { font-weight: 700; font-size: .85rem; color: #1b8253; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 6px; }
+.acfg-vozes-t small { color: #64748b; font-weight: 500; margin-left: 4px; }
+.acfg-vozes-g .acfg-vozes { margin-top: 0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.acfg-voz label { overflow: hidden; flex: 1 1 auto; }
+.acfg-voz label b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
