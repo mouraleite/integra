@@ -2063,7 +2063,7 @@
         : `${janela && janela.mensagem ? `<div class="an-janela">📅 ${esc(janela.mensagem)}</div>` : ""}<div class="an-rodape"><button type="button" class="btn lg" id="an-seguir">Continuar · ${brl(k.total)}</button></div>`}`;
     };
     const htmlEscolher = () => {
-      return `<p class="an-intro">${c.semJuros === true ? "Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista, então antecipar não muda o valor. Se quiser adiantar parcelas, escolha abaixo." : "Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza."}</p>
+      return `<p class="an-intro">${c.semJuros === true ? "Seu contrato é sem juros: você já comprou com o benefício de pagar parcelado o valor à vista. Você pode antecipar suas parcelas sem problemas. Simule abaixo." : "Pague antes do vencimento e ganhe desconto. Escolha abaixo e veja na hora quanto você economiza."}</p>
         ${vencidas.length ? `<div class="an-alerta">⚠️ ${s1(vencidas.length, "parcela em atraso entra", "parcelas em atraso entram")} junto: <b>${brl(q.totalVencidas)}</b> com multa e juros.</div>` : ""}
         <div class="an-passo">1. Quais parcelas?</div>
         <div class="an-ops">
