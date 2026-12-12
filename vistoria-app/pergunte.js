@@ -342,16 +342,10 @@
       if (s.grafico) { grafico(doc, s.grafico, M, y + 4, CW, hG); y += hG + 8; }
       if (temTab(s)) y = tabela(s, y + 2, M, M) + 10;
     }
-    // Marca d'água e rodapé em todas as páginas: deixa claro que o relatório saiu do Pergunte ao Integra.
+    // Rodapé em todas as páginas: deixa claro que o relatório saiu do Pergunte ao Integra (marca d'água retirada a pedido).
     const n = doc.internal.getNumberOfPages();
     for (let p = 1; p <= n; p++) {
       doc.setPage(p);
-      try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.07 })); } catch (e) {}
-      doc.setTextColor(...VERDE); doc.setFont("helvetica", "bold"); doc.setFontSize(pais ? 120 : 96);
-      doc.text("INTEGRA", W / 2, H / 2 + 20, { align: "center", angle: 28 });
-      doc.setFontSize(pais ? 26 : 22); doc.setFont("helvetica", "normal");
-      doc.text("Pergunte ao Integra", W / 2 + 40, H / 2 + 70, { align: "center", angle: 28 });
-      try { doc.restoreGraphicsState(); } catch (e) {}
       doc.setFontSize(6.6); doc.setTextColor(148, 163, 184);
       doc.text("Relatório gerado no Pergunte ao Integra em " + quando + (u.email ? " por " + u.email : "") + " · dados do Integra (Claude). Confira antes de repassar." + (n > 1 ? " Página " + p + " de " + n : ""), M, H - 12);
     }
