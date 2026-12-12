@@ -229,12 +229,31 @@ const SCHEMA_IMG = { type: "object", additionalProperties: false, required: ["cl
   confianca: { type: "number", description: "0 a 1" },
   descricao: { type: "string", description: "O que você vê no raio de 5 m, em até 15 palavras" }
 } };
-async function classificarComClaude(api, pngComCirculo, m) {
+// 12/12/2026: a equipe ensina. Cada lote marcado à mão (Tem / Sem construção) que contraria o que a análise viu vira
+// uma lição para as próximas análises. Marcação "Tem construção" sobre foto antiga não entra: a foto não mostra a casa,
+// então ela ensinaria errado (o erro ali é a data da foto, não a leitura da imagem).
+const NOME_CLASSE = { vegetacao: "vegetação", solo_arenoso: "solo arenoso", terraplanagem: "terraplanagem", terra_revolvida: "terra revolvida", telhado_ceramica: "telhado cerâmico", cobertura_laje_metalica: "laje/cobertura metálica", construcao_em_andamento: "construção em andamento", indefinido: "indefinido" };
+function licoesDaEquipe(lotes, hoje) {
+  const L = [];
+  Object.values(lotes || {}).forEach((a) => {
+    if (!a || !a.manual || !a.classe || !a.descricao) return;
+    const g = a.manual.grupo, gAna = GRUPO_DA_CLASSE[a.classe] || "confirmar";
+    if (g === gAna) return;
+    if (g === "construcao" && fotoAntiga(a, hoje)) return;
+    L.push({ em: a.manual.em || "", t: "- Imagem descrita como \"" + String(a.descricao).slice(0, 140) + "\" (você classificou " + (NOME_CLASSE[a.classe] || a.classe) + ", métricas verde " + ((a.metricas || {}).verde ?? "?") + "%, arenoso " + ((a.metricas || {}).arenoso ?? "?") + "%, terra " + ((a.metricas || {}).terra ?? "?") + "%): a equipe conferiu e o lote " + (g === "construcao" ? "TEM construção" : "NÃO tem construção") + "." });
+  });
+  L.sort((x, y) => String(y.em).localeCompare(String(x.em)));
+  if (!L.length) return "";
+  return "Correções feitas pela equipe em lotes já analisados (aprenda com elas e use em casos parecidos):\n" + L.slice(0, 20).map((x) => x.t).join("\n") +
+    "\nQuando o caso for parecido com uma correção \"NÃO tem construção\", use vegetacao ou solo_arenoso; parecido com \"TEM construção\", use a classe de cobertura ou construção.";
+}
+
+async function classificarComClaude(api, pngComCirculo, m, licoes) {
   const r = await api.beta.messages.create({
     model: MODELO, max_tokens: 1500,
     betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
     output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_IMG } },
-    system: [{ type: "text", text: SISTEMA_IMG, cache_control: { type: "ephemeral" } }],
+    system: [{ type: "text", text: SISTEMA_IMG, cache_control: { type: "ephemeral" } }].concat(licoes ? [{ type: "text", text: licoes }] : []),
     messages: [{ role: "user", content: [
       { type: "image", source: { type: "base64", media_type: "image/png", data: pngComCirculo.toString("base64") } },
       { type: "text", text: "Métricas do círculo de 5 m (% dos pixels): verde " + m.verde + ", solo claro/arenoso " + m.arenoso + ", vermelho-laranja saturado (telha?) " + m.telha + ", cinza/branco (laje/fibrocimento?) " + m.cinza + ", terra avermelhada " + m.terra + ", escuro/sombra " + m.escuro + "; textura " + m.textura + ", bordas " + m.bordas + "% (das quais " + m.retas + "% retas). Classifique." }
@@ -468,6 +487,8 @@ async function analisar(corpo, email, criarApi) {
   const fila = linhas.filter((l) => forcar ? forcar.has(l.chave) : naFila(l, hoje)).slice(0, limite);
   let api = null, custo = 0;
   const res = {};
+  let licoes = "";
+  try { licoes = licoesDaEquipe(((await lerConfig(CHAVE)) || {}).lotes, hoje); } catch (e) { licoes = ""; }
   const um = async (l) => {
     try {
       if (!forcar && l.analise && l.analise.semData) {
@@ -483,7 +504,7 @@ async function analisar(corpo, email, criarApi) {
       if (!o) {
         if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY ausente");
         api = api || criarApi();
-        o = await classificarComClaude(api, comCirculo(img, rpx), m);
+        o = await classificarComClaude(api, comCirculo(img, rpx), m, licoes);
         custo += o.custo || 0;
       }
       res[l.chave] = { classe: o.classe, grupo: GRUPO_DA_CLASSE[o.classe] || "confirmar", confianca: r2(o.confianca), descricao: o.descricao, metricas: m, em: hoje, fonte: "esri", zoom: img.zoom, fotoEm: await fotoP };
@@ -618,4 +639,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG };
+module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe };
