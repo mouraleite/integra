@@ -326,7 +326,7 @@
   function linkEscritura(c) {
     const n1 = String(est.nome || "").trim().split(/\s+/)[0] || "";
     const nome = n1 ? n1.charAt(0).toUpperCase() + n1.slice(1).toLowerCase() : "";
-    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e gostaria de falar sobre a escritura.";
+    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e preciso de ajuda com a escritura e o registro.";
     return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
   // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
@@ -409,31 +409,28 @@
       : `<div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
           <small>Agora que você quitou o seu lote, que tal aproveitar e adquirir outro? Fale com o nosso time de especialistas e torne-se um investidor Moura Leite.</small>
           <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>`;
-    // 12/12/2026: com 2 ou mais lotes quitados, um cartão só: parabéns uma vez, a lista dos lotes (cada um com o botão
-    // da escritura) e o convite de investir no fim. Acima de 3 lotes, os mais antigos ficam em "Ver todos".
-    if (nq >= 2) {
-      const linha = (c) => `<li><span><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</span>
-          <a class="qc-esc" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">Escritura</a></li>`;
-      const primeiros = quitados.slice(0, 3).map(linha).join(""), resto = quitados.slice(3).map(linha).join("");
-      return `<div class="quitado-card qc-varios">
+    // 12/12/2026: um cartão só de parabéns; tocando, abre todos os lotes quitados. Em cada lote o cliente diz se já
+    // tem a escritura e o registro (fica marcado no aparelho) ou se precisa de ajuda (WhatsApp da central).
+    if (!nq) return "";
+    const esc2 = lerEscr();
+    const linha = (c) => {
+      const tem = esc2[c.titulo];
+      return `<li class="${tem ? "qc-ok" : ""}"><div class="qc-lt"><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</div>
+        ${tem ? `<div class="qc-feito">✅ Já possui escritura e registro <button type="button" class="qc-desf" data-qc-escr="${esc(c.titulo)}" data-v="0">desfazer</button></div>`
+          : `<div class="qc-opc"><button type="button" class="qc-tem" data-qc-escr="${esc(c.titulo)}" data-v="1">✅ Já possuo escritura e registro</button>
+            <a class="qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">🤝 Preciso de ajuda com escritura e registro</a></div>`}</li>`;
+    };
+    const faltam = quitados.filter((c) => !esc2[c.titulo]).length;
+    return `<div class="quitado-card qc-varios">
         <div class="qc-ic">🎉</div>
-        <b>Parabéns! Você já quitou ${nq} lotes.</b>
-        <small>Obrigado por confiar na Moura Leite! Para a escritura de cada lote, toque em Escritura e a nossa central te orienta.</small>
-        <ul class="qc-lista">${primeiros}</ul>
-        ${resto ? `<details class="qc-mais"><summary>Ver os outros ${nq - 3} lote${nq - 3 > 1 ? "s" : ""}</summary><ul class="qc-lista">${resto}</ul></details>` : ""}
+        <b>${nq > 1 ? `Parabéns! Você já quitou ${nq} lotes.` : "Parabéns! Seu lote está quitado."}</b>
+        <small>Obrigado por confiar na Moura Leite!</small>
+        <details class="qc-mais"${est.qcAberto ? " open" : ""}><summary>${nq > 1 ? `Ver meus ${nq} lotes quitados` : "Ver meu lote quitado"}${faltam ? ` · ${faltam} sem escritura` : ""}</summary><ul class="qc-lista">${quitados.map(linha).join("")}</ul></details>
         ${convite(quitados[0])}
       </div>`;
-    }
-    const cards = quitados.map((c, i) => `<div class="quitado-card">
-        <div class="qc-ic">🎉</div>
-        <b>Parabéns! Seu lote está quitado.</b>
-        <p>${esc(nomeLote(c))}${c.quitadoEm ? " · quitado em " + data(c.quitadoEm) : ""}</p>
-        <small>Obrigado por confiar na Moura Leite! Agora é hora da escritura: fale com a nossa central e a gente te orienta em cada passo.</small>
-        <div class="qc-acoes"><a class="btn qc-wa" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">💬 Falar sobre a escritura</a></div>
-        ${i === 0 ? convite(c) : ""}
-      </div>`).join("");
-    return cards; // 10/12/2026: o botão de avisos foi para a aba Minha conta.
   }
+  const CHAVE_ESCR = "integra-cliente-escritura-v1";
+  function lerEscr() { try { return JSON.parse(localStorage.getItem(CHAVE_ESCR) || "{}") || {}; } catch (e) { return {}; } }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
   async function carregarAlertas() {
@@ -623,6 +620,15 @@
         try { const o = await api("boleto-a-vencer", { titulo: t, parcela: p }); painel("Boleto", `<div id="bol-res">${htmlBoletoPronto(o)}</div>`, (r) => ligarBoletoPronto(r.querySelector("#bol-res"), o)); }
         catch (e) { alert(e.message); }
         b.disabled = false; b.textContent = txt;
+      };
+    });
+    const qcd = app.querySelector(".qc-varios .qc-mais"); if (qcd) qcd.ontoggle = () => { est.qcAberto = qcd.open; };
+    app.querySelectorAll("[data-qc-escr]").forEach((b) => {
+      b.onclick = () => {
+        const o = lerEscr(), t = b.getAttribute("data-qc-escr");
+        if (b.getAttribute("data-v") === "1") o[t] = new Date().toISOString(); else delete o[t];
+        try { localStorage.setItem(CHAVE_ESCR, JSON.stringify(o)); } catch (e) {}
+        est.qcAberto = true; pintar();
       };
     });
     app.querySelectorAll("[data-regularizar]").forEach((b) => {

@@ -788,12 +788,26 @@ async function contratos(s) {
     }));
   }
   // 13/12/2026: o botão Mapa só aparece quando o empreendimento tem mapa no armazenamento.
-  const comMapa = await empsComMapa().catch(() => null);
-  lista.forEach((c) => { c.temMapa = comMapa ? comMapa.has(String(c.empId || "")) : true; });
+  // 12/12/2026: mesma regra da tela do mapa (mapas()): só conta se houver o mapa geral (geral*) ou o mapas/<id>.pdf
+  // antigo. Sem o código do empreendimento ou se a leitura falhar, o botão não aparece.
+  const empIds = [...new Set(lista.map((c) => String(c.empId || "")).filter((x) => /^\d+$/.test(x)))];
+  const tem = {}; await Promise.all(empIds.map(async (id) => { tem[id] = await temMapaGeral(id).catch(() => false); }));
+  lista.forEach((c) => { c.temMapa = !!tem[String(c.empId || "")]; });
   return { nome: s.nome, contratos: lista.filter((c) => c.erro || c.vencidas.length || c.qtdAVencer || c.situacao === "quitado") };
 }
 // Empreendimentos com mapa: pasta mapas/<id>/ (com arquivos) ou o mapas/<id>.pdf antigo. Guardado por 10 min.
 let mapasCache = null;
+const mapaGeralCache = {};
+async function temMapaGeral(empId) {
+  const k = mapaGeralCache[empId]; if (k && Date.now() - k.em < 10 * 60e3) return k.tem;
+  const st = supabaseAdmin().storage.from("arquivos");
+  const r = await st.list("mapas/" + empId, { limit: 1000 });
+  if (r.error) throw r.error;
+  let tem = ((r.data || []).some((o) => o && o.id && /^geral/i.test(o.name)));
+  if (!tem) { const leg = await st.list("mapas", { limit: 10, search: empId + ".pdf" }); tem = ((leg && leg.data) || []).some((o) => o && o.name === empId + ".pdf"); }
+  mapaGeralCache[empId] = { em: Date.now(), tem };
+  return tem;
+}
 async function empsComMapa() {
   if (mapasCache && Date.now() - mapasCache.em < 10 * 60e3) return mapasCache.ids;
   const r = await supabaseAdmin().storage.from("arquivos").list("mapas", { limit: 1000 });

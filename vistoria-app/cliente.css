@@ -717,3 +717,16 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .ag-dias, .ag-canais { flex-wrap: wrap; }
 .ag-salvar { margin-top: 18px; width: 100%; }
 .ag-item.novo { border-color: #16a34a; background: #f0fdf4; }
+
+/* 12/12/2026: lotes quitados: parabéns único, lista ao tocar e as duas opções da escritura por lote. */
+.qc-varios .qc-mais summary { list-style: none; display: inline-block; background: #fff; border: 1px solid #86efac; border-radius: 99px; padding: 8px 16px; margin: 2px 0 10px; }
+.qc-varios .qc-mais summary::-webkit-details-marker { display: none; }
+.qc-varios .qc-mais summary::after { content: " ▾"; } .qc-varios .qc-mais[open] summary::after { content: " ▴"; }
+.qc-varios .qc-lista li { flex-direction: column; align-items: stretch; gap: 8px; }
+.qc-varios .qc-lista li.qc-ok { background: rgba(240,253,244,.9); }
+.qc-varios .qc-opc { display: grid; gap: 6px; }
+.qc-varios .qc-opc button, .qc-varios .qc-opc a { display: block; text-align: center; font: inherit; font-size: .78rem; font-weight: 700; border-radius: 10px; padding: 9px 10px; text-decoration: none; cursor: pointer; }
+.qc-varios .qc-tem { background: #fff; color: #15803d; border: 1px solid #86efac; }
+.qc-varios .qc-ajuda { background: #128c4a; color: #fff; border: 1px solid #128c4a; }
+.qc-varios .qc-feito { font-size: .78rem; font-weight: 700; color: #15803d; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.qc-varios .qc-desf { border: 0; background: none; color: var(--suave); font: inherit; font-size: .72rem; text-decoration: underline; cursor: pointer; padding: 0; }
