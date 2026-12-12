@@ -1552,3 +1552,7 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 /* 12/12/2026: versão do app sempre no pé da tela inicial, logo acima da barra de baixo */
 .ini { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ini-topo, 80px) - 86px - env(safe-area-inset-bottom)); }
 .ini > .versao-integra { margin-top: auto; padding-top: 14px; text-align: left; padding-right: 150px; }
+/* 12/12/2026: Vendas › mês escolhido no gráfico (sem setas; troca deslizando o dedo) */
+.vd-sel { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; background: #f1f5f3; border-radius: 10px; padding: 7px 10px; margin: 2px 0 6px; font-size: .82rem; color: #334155; }
+.vd-sel b { color: var(--verde); font-size: .9rem; }
+.vd-graf-box canvas { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
