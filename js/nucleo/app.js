@@ -55878,19 +55878,13 @@ window.searchRelacionamento = async function() {
             const secondaryBannerHtml = uniqueMains.length
               ? `<div style="margin:0 18px 10px;padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.85rem;font-weight:700;">Este cliente é <strong>comprador secundário</strong> no contrato. Cliente principal: ${window.escapeHtmlText(uniqueMains.join(", "))}.</div>`
               : "";
-            // 11/12/2026: Simulador do App (só administrador): a tela do app deste cliente, sem entrar na conta dele.
-            const simAppHtml = (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin() && typeof window.abrirSimuladorApp === "function")
-              ? `<button type="button" class="btn btn-outline btn-sm" id="rel-sim-app" title="Simular a tela do app deste cliente (teste, só administrador)" style="display:inline-flex;align-items:center;gap:6px;background:#fff;"><i data-lucide="smartphone" style="width:15px;height:15px;"></i> App</button>`
-              : "";
-            // 11/12/2026: o botão do App fica na barra "Dados do cliente" (cabeçalho do cartão), e não acima dos dados.
+            // 12/12/2026: o Simulador do App abre por Configurações gerais do app › Simular (botão App saiu da ficha).
             const cabDados = customerCard ? customerCard.querySelector('.crm-card-header') : null;
             if (cabDados) {
               cabDados.style.display = 'flex'; cabDados.style.alignItems = 'center'; cabDados.style.justifyContent = 'space-between'; cabDados.style.gap = '10px';
               const velho = cabDados.querySelector('#rel-sim-app'); if (velho) velho.remove();
-              if (simAppHtml) cabDados.insertAdjacentHTML('beforeend', simAppHtml);
             }
             infoContainer.innerHTML = `
-              ${cabDados ? "" : simAppHtml}
               ${secondaryBannerHtml}
               <div class="cessao-customer-grid" style="padding:16px 18px;">
                   <div class="cessao-customer-field cessao-customer-field--wide">
@@ -55936,8 +55930,6 @@ window.searchRelacionamento = async function() {
               </div>
             `;
             customerCard.style.display = 'block';
-            const btSimApp = document.getElementById('rel-sim-app');
-            if (btSimApp) btSimApp.onclick = () => window.abrirSimuladorApp(customerId, fullCustomer.name);
             lucide.createIcons();
         }
     } catch(e) {

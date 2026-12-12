@@ -160,11 +160,11 @@
   // 12/12/2026: simular a conversa direto daqui (Voz, Assistente e Simulador), sem ir até Buscar Cliente.
   function htmlSimConversa() {
     return `<div class="acfg-linha acfg-simc"><label>💬 Simular uma conversa</label>
-      <p>Escolha um cliente da base e converse com o assistente como ele, escrevendo ou falando no microfone. Nada é enviado ao cliente.
+      <p>Digite o nome ou o título do cliente e toque nele: o app dele abre aqui, com os bastidores da IA ao lado. Converse escrevendo ou falando no microfone. Nada é enviado ao cliente.
         O simulador usa as configurações <b>salvas</b>: salve antes de testar uma voz, nome ou apresentação nova.</p>
-      <div class="acfg-simc-busca"><input type="search" id="acfg-simc-q" placeholder="Nome, CPF/CNPJ ou código do cliente" autocomplete="off">
+      <div class="acfg-simc-busca"><input type="search" id="acfg-simc-q" placeholder="Nome do cliente, CPF/CNPJ ou nº do título" autocomplete="off">
         <div class="acfg-simc-lista" id="acfg-simc-lista" hidden></div></div>
-      <small id="acfg-simc-st">Digite pelo menos 3 letras.</small></div>`;
+      <small id="acfg-simc-st">Digite pelo menos 3 letras ou números.</small></div>`;
   }
   function ligarSimConversa(el) {
     const q = el.querySelector("#acfg-simc-q"), L = el.querySelector("#acfg-simc-lista"), st = el.querySelector("#acfg-simc-st");
@@ -179,7 +179,7 @@
     };
     const buscar = async () => {
       const t = q.value.trim(), d = so(t), n = ++seq;
-      if (t.length < 3 && d.length < 3) { L.hidden = true; st.textContent = "Digite pelo menos 3 letras."; return; }
+      if (t.length < 3 && d.length < 3) { L.hidden = true; st.textContent = "Digite pelo menos 3 letras ou números."; return; }
       const G = window.GlobalCustomerCache;
       if ((!G || !Array.isArray(G.data) || !G.data.length) && typeof window.startCustomerBackgroundSync === "function") {
         st.textContent = "Carregando clientes…";
@@ -188,6 +188,16 @@
       if (n !== seq) return;
       const base = (window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data)) ? window.GlobalCustomerCache.data : [];
       const termos = norm(t).split(/\s+/).filter(Boolean);
+      // 12/12/2026: número também pode ser o título (receivable bill) do cliente.
+      let doTitulo = null;
+      if (/^\d{3,}$/.test(t) && window.sb) {
+        try {
+          const r = await window.sb.from("estoque_comercial").select("customer_id, name").eq("receivable_bill_id", Number(t)).limit(1);
+          const x = r && r.data && r.data[0];
+          if (x && x.customer_id) { const c = base.find((y) => y && String(y.id) === String(x.customer_id)) || {}; doTitulo = { id: String(x.customer_id), name: c.name || "", titulo: t, unidade: x.name || "" }; }
+        } catch (e) {}
+        if (n !== seq) return;
+      }
       const R = base.filter((c) => {
         if (!c) return false;
         if (d && d === String(c.id)) return true;
@@ -197,8 +207,9 @@
         const nm = norm(c.name);
         return termos.every((x) => nm.indexOf(x) >= 0);
       }).slice(0, 10);
+      if (doTitulo) { const k = R.findIndex((c) => String(c.id) === doTitulo.id); if (k >= 0) R.splice(k, 1); R.unshift(doTitulo); }
       st.textContent = base.length ? (R.length ? "Toque no cliente para abrir o simulador." : "Nenhum cliente encontrado.") : "A base de clientes ainda não carregou.";
-      L.innerHTML = R.map((c) => `<button type="button" data-simc="${esc(c.id)}" data-nome="${esc(c.name || "")}"><b>${esc(c.name || "Cliente " + c.id)}</b><small>código ${esc(c.id)}</small></button>`).join("");
+      L.innerHTML = R.map((c) => `<button type="button" data-simc="${esc(c.id)}" data-nome="${esc(c.name || "")}"><b>${esc(c.name || "Cliente " + c.id)}</b><small>${c.titulo ? "título " + esc(c.titulo) + (c.unidade ? " · " + esc(c.unidade) : "") + " · " : ""}código ${esc(c.id)}</small></button>`).join("");
       L.hidden = !R.length;
       L.querySelectorAll("[data-simc]").forEach((b) => { b.onclick = () => abrir(b.getAttribute("data-simc"), b.getAttribute("data-nome")); });
     };
@@ -207,11 +218,7 @@
   }
 
   function htmlSimulador() {
-    return htmlSimConversa() + `<div class="acfg-linha" style="border-top:1px solid #e2e8f0;padding-top:16px"><p>O Simulador abre a tela do app de um cliente da base, sem entrar na conta dele, para testar o assistente.
-      Ao lado aparecem os bastidores: o que a IA consultou, as respostas sugeridas e o que iria para a central.
-      Nada é enviado ao cliente: boleto, pedidos e atendimento ficam só na simulação.</p>
-      <p>Escolha o cliente em <b>Relacionamento › Buscar Cliente</b> e toque em <b>📱 App</b> nos dados do cliente.</p>
-      <button type="button" class="btn btn-primary" id="acfg-ir-buscar">Ir para Buscar Cliente</button></div>
+    return htmlSimConversa() + `
       <div class="acfg-linha" style="border-top:1px solid #e2e8f0;padding-top:16px">
         <label>👁 Ver o app como funcionário</label>
         <p>Abre o app do Integra (celular) com os menus e as telas que o perfil do funcionário escolhido vê, para testar as funcionalidades.
@@ -257,7 +264,6 @@
   }
 
   function ligar(el, aba) {
-    const ir = el.querySelector("#acfg-ir-buscar"); if (ir) ir.onclick = () => window.switchTab && window.switchTab("relacionamento_gestao", "Buscar Cliente");
     if (aba === "app-cli-simulador") ligarFuncionarios(el);
     ligarSimConversa(el);
     const atu = () => setTimeout(() => pontos(el), 0);
