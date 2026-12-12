@@ -15461,3 +15461,7 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 .sim-fundo.sim-lateral { top: 8px; bottom: 0; right: 0; left: auto; width: 440px; padding: 0 10px 10px 0; z-index: 900; }
 .sim-fundo.sim-lateral .sim-janela { height: 100%; max-height: none; width: 100%; border-radius: 12px; box-shadow: 0 4px 16px rgba(15,23,42,.10); }
 @media (max-width: 1100px) { .sim-fundo.sim-lateral { width: min(440px, 92vw); z-index: 5000; } }
+
+/* 12/12/2026: Desfazer/Salvar com largura fixa (o "Salvando…" não muda o tamanho do botão) */
+.acfg-acoes .btn { min-width: 112px; justify-content: center; text-align: center; box-sizing: border-box; }
+.acfg-acoes #acfg-salvar { min-width: 120px; }
