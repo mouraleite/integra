@@ -166,7 +166,8 @@
   #bl-root .bl-acoes .bl-bt { height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: .82rem; }
   #bl-root .bl-acoes .bl-bt.blk { background: #111827; border-color: #111827; color: #fff; }
   #bl-root .bl-acoes .bl-bt[disabled] { opacity: .5; cursor: not-allowed; }
-  #bl-root .bl-nm { font-weight: 700; color: #0f172a; } #bl-root .bl-cd { color: #94a3b8; font-size: .76rem; margin-left: 6px; }
+  #bl-root .bl-nm { font-weight: 700; color: #0f172a; } #bl-root .bl-cd { color: #94a3b8; font-size: .72rem; margin-left: 6px; font-weight: 500; }
+  #bl-root .bl-ord { background: none; border: 0; color: inherit; font: inherit; font-weight: 700; cursor: pointer; padding: 0; white-space: nowrap; } #bl-root .bl-ord.on { text-decoration: underline; }
   #bl-root .bl-mot { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; margin-right: 4px; color: #fff; }
   #bl-root .bl-jz { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; }
   #bl-root .bl-mais { display: block; margin: 10px auto 0; }
@@ -594,7 +595,11 @@
         "Lotes quitados": x.quitados || 0, "Lotes em dia": x.emDia || 0, "Lotes em atraso": x.atraso || 0, Distratos: x.distratos || 0, "Parcelas vencidas hoje": x.vencidas || 0,
         "Jurídico": JZ[x.juridico] || "", "Black list": x.blackList ? "Sim" : "" })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"), "Black list · relatório de " + this.nomeCidade(C.cidade) + " · Moura Leite");
     },
-    ordenar(L) { const o = { nao: 0, cautela: 1, novo: 2, sim: 3 }; return L.slice().sort((a, b) => (o[a.nivel] ?? 4) - (o[b.nivel] ?? 4) || (a.score ?? 9999) - (b.score ?? 9999)); },
+    ordenar(L) {
+      // 12/12/2026: ordem pelo score (clique no cabeçalho Score: menor → maior, maior → menor, volta ao padrão).
+      const ord = this.cid.ord;
+      if (ord === "asc" || ord === "desc") { const sem = ord === "asc" ? 1e9 : -1e9, k = ord === "asc" ? 1 : -1; return L.slice().sort((a, b) => k * ((a.score ?? sem) - (b.score ?? sem))); }
+      const o = { nao: 0, cautela: 1, novo: 2, sim: 3 }; return L.slice().sort((a, b) => (o[a.nivel] ?? 4) - (o[b.nivel] ?? 4) || (a.score ?? 9999) - (b.score ?? 9999)); },
     htmlCidade() {
       const C = this.cid;
       const lista = Array.isArray(C.cidades) ? C.cidades : [];
@@ -619,7 +624,7 @@
         const jz = JZ[x.juridico];
         return `<tr class="bl-rl is-clicavel" data-blcabrir="${esc(x.id)}" title="${esc(todos)}">
           ${ed ? `<td class="c"><input type="checkbox" class="bl-ck" data-blck="${esc(x.id)}" ${C.sel.has(x.id) ? "checked" : ""} ${x.blackList ? "disabled title=\"Já está na black list\"" : ""}></td>` : ""}
-          <td><span class="bl-nm">${esc(x.name)}</span><span class="bl-cd">${esc(x.id)}</span>${x.blackList ? ` <span class="bl-mot" style="background:#111827">⛔</span>` : ""}</td>
+          <td><span class="bl-nm">${esc(x.name)}</span><span class="bl-cd" title="Código do cliente no Sienge">cód. ${esc(x.id)}</span>${x.blackList ? ` <span class="bl-mot" style="background:#111827">⛔</span>` : ""}</td>
           <td class="bl-meta">${esc(doc(x)) || "—"}</td>
           <td class="c">${x.score != null ? `<span class="bl-sc" style="background:${fx ? fx.cor : "#64748b"}" title="${esc(x.faixa || "")}">${esc(x.score)}</span>` : "—"}</td>
           <td><span class="bl-vd" style="color:${cor};background:${fundo}">${ic} ${esc({ nao: "Não recomendada", cautela: "Cautela", sim: "Pode vender", novo: "Sem histórico" }[x.nivel] || x.veredito || "")}</span></td>
@@ -643,7 +648,7 @@
           <input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
           <div class="bl-acoes">${ed ? `<button type="button" class="bl-bt blk" data-blcgravar ${nSel ? "" : "disabled"} title="Grava os clientes marcados na black list">⛔ Gravar na black list${nSel ? ` (${nSel})` : ""}</button>` : ""}<button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div></div>
           <div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup>${ed ? `<col style="width:36px">` : ""}<col style="width:24%"><col style="width:122px"><col style="width:58px"><col style="width:150px"><col><col style="width:190px"><col style="width:72px"><col style="width:88px"><col style="width:60px"></colgroup>
-          <thead><tr>${ed ? `<th class="c"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th>CPF/CNPJ</th><th class="c">Score</th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="c">Vencidas</th><th>Jurídico</th><th class="c">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
+          <thead><tr>${ed ? `<th class="c"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th>CPF/CNPJ</th><th class="c"><button type="button" class="bl-ord${C.ord ? " on" : ""}" data-blord title="Ordenar pelo score">Score ${C.ord === "asc" ? "▲" : C.ord === "desc" ? "▼" : "⇅"}</button></th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="c">Vencidas</th><th>Jurídico</th><th class="c">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${vis.length > (C.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blcmais>Mostrar mais (${vis.length - (C.lim || 300)})</button>` : ""}
           <div class="bl-meta" style="margin-top:6px">Passe o mouse na linha para ver todos os motivos. Clique para abrir o diagnóstico.</div>` : (!C.rodando && C.cidade && Array.isArray(C.rel) ? `<div class="bl-vazio" style="margin-top:8px">Nenhum cliente com lote mora em ${esc(this.nomeCidade(C.cidade))}.</div>` : "")}
       </div>`;
@@ -768,7 +773,7 @@
         const lt = tit.map((k) => `${k.u || "lote ?"} · título ${k.t}${SITL[k.s] ? " (" + SITL[k.s] + ")" : ""}`);
         const p0 = tit[0];
         return `<tr class="bl-rl is-clicavel" data-blnabrir="${esc(x.id)}"${x.blMotivo ? ` title="Black list: ${esc(x.blMotivo)}"` : ""}>
-          <td><span class="bl-nm">${esc(x.name || "cliente " + x.id)}</span><span class="bl-cd">${esc(x.id)}</span></td>
+          <td><span class="bl-nm">${esc(x.name || "cliente " + x.id)}</span><span class="bl-cd" title="Código do cliente no Sienge">cód. ${esc(x.id)}</span></td>
           <td class="bl-meta">${esc(doc(x)) || "—"}</td>
           <td>${x.mot.map((k) => `<span class="bl-mot" style="background:${MOT[k][1]}">${MOT[k][2]} ${MOT[k][0]}${k === "sc" && x.score != null ? " " + x.score : ""}</span>`).join("")}</td>
           <td class="bl-lt" title="${esc(lt.join("\n"))}">${p0 ? `${esc(p0.u || "lote ?")} <i>· ${esc(p0.t)}${SITL[p0.s] ? " · " + SITL[p0.s] : ""}</i>${tit.length > 1 ? ` <b>+${tit.length - 1}</b>` : ""}` : `<span class="bl-meta">sem lote no estoque</span>`}</td>
@@ -927,6 +932,7 @@
       r.querySelectorAll("[data-blck]").forEach((b) => { b.onclick = (e) => e.stopPropagation(); b.onchange = () => { const C = this.cid; if (!(C.sel instanceof Set)) C.sel = new Set(); const id = b.getAttribute("data-blck"); if (b.checked) C.sel.add(id); else C.sel.delete(id); this.atualizarSel(r); }; });
       const tod = r.querySelector("[data-blcktodos]");
       if (tod) tod.onchange = () => { const C = this.cid; if (!(C.sel instanceof Set)) C.sel = new Set(); this.visCidade().filter((x) => !x.blackList).forEach((x) => { if (tod.checked) C.sel.add(x.id); else C.sel.delete(x.id); }); r.querySelectorAll("[data-blck]").forEach((k) => { if (!k.disabled) k.checked = C.sel.has(k.getAttribute("data-blck")); }); this.atualizarSel(r); };
+      on("[data-blord]", () => { const C = this.cid; C.ord = C.ord === "asc" ? "desc" : C.ord === "desc" ? "" : "asc"; this.render(); });
       on("[data-blcf]", (b) => { this.cid.filtro = b.getAttribute("data-blcf"); this.cid.lim = 300; this.render(); });
       on("[data-blcmais]", () => { this.cid.lim = (this.cid.lim || 300) + 300; this.render(); });
       on("[data-blnf]", (b) => { this.nr.filtro = b.getAttribute("data-blnf"); this.nr.lim = 300; this.render(); });
