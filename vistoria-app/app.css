@@ -2066,6 +2066,9 @@ button.pc-pl { margin-top: 12px; }
 .ck-cfg-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
 .ck-emp-tit { font-weight: 700; color: #105436; margin-bottom: 4px; }
 .ck-emp-tit small { color: #64748b; font-weight: 500; }
+.ck-cid { margin-top: 14px; }
+.ck-cid-tit { font-weight: 800; color: #0f172a; font-size: 1.05rem; margin: 0 4px 8px; text-transform: uppercase; letter-spacing: .02em; }
+.ck-cid-tit small { color: #64748b; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .ck-item { padding: 10px 0; border-top: 1px solid #f1f5f9; }
 .ck-item:first-of-type { border-top: 0; }
 .ck-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

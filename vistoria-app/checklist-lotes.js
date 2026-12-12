@@ -65,10 +65,36 @@
     const desligado = !(d.cfg && d.cfg.ligado) ? `<div class="ck-aviso">O check list está <b>desligado</b>: nenhuma vistoria nova é criada.${" O administrador liga no Integra, em Engenharia › Verificar construção › Regra do app de vistoria."}</div>` : "";
     const pass = (i) => !est.filtro || i.sit === est.filtro || (est.filtro === "vistoriar" && i.sit === "enviada");
     const ordem = { atrasada: 0, vistoriar: 1, enviada: 2, problema: 3, ok: 4 };
-    const itens = (d.itens || []).filter(pass).sort((a, b) => ordem[a.sit] - ordem[b.sit] || String(a.prazo).localeCompare(String(b.prazo)) || String(a.unidade).localeCompare(String(b.unidade), "pt", { numeric: true }));
-    const grupos = {};
-    itens.forEach((i) => { const g = (i.cc ? i.cc + " · " : "") + (i.emp || ""); (grupos[g] = grupos[g] || []).push(i); });
-    const lista = Object.keys(grupos).sort((a, b) => a.localeCompare(b, "pt")).map((g) => `<div class="card ck-emp"><div class="ck-emp-tit">${esc(g)} <small>${int(grupos[g].length)} lote${grupos[g].length > 1 ? "s" : ""}</small></div>${grupos[g].map(htmlItem).join("")}</div>`).join("");
+    // Cidade (antes do " - " no nome do empreendimento) › empreendimento › quadra e lote em ordem crescente.
+    const partes = (u) => String(u || "").replace(/^Quadra-Lote:\s*/i, "").split(/[\s\-\/.]+/).filter(Boolean);
+    const cmpUn = (a, b) => {
+      const x = partes(a.unidade), y = partes(b.unidade);
+      for (let k = 0; k < Math.max(x.length, y.length); k++) {
+        if (x[k] == null) return -1; if (y[k] == null) return 1;
+        const c = x[k].localeCompare(y[k], "pt", { numeric: true, sensitivity: "base" });
+        if (c) return c;
+      }
+      return 0;
+    };
+    const itens = (d.itens || []).filter(pass);
+    const cidades = {};
+    itens.forEach((i) => {
+      const nome = String(i.emp || "").trim();
+      const m = nome.split(/\s+-\s+/);
+      const cidade = m.length > 1 ? m[0] : "Outras cidades";
+      const emp = m.length > 1 ? m.slice(1).join(" - ") : (nome || "Sem empreendimento");
+      const g = (i.cc ? i.cc + " · " : "") + emp;
+      const c = (cidades[cidade] = cidades[cidade] || {});
+      (c[g] = c[g] || { emp, itens: [] }).itens.push(i);
+    });
+    const plural = (n) => int(n) + " lote" + (n > 1 ? "s" : "");
+    const lista = Object.keys(cidades).sort((a, b) => a === "Outras cidades" ? 1 : b === "Outras cidades" ? -1 : a.localeCompare(b, "pt")).map((cid) => {
+      const emps = cidades[cid];
+      const nomes = Object.keys(emps).sort((a, b) => emps[a].emp.localeCompare(emps[b].emp, "pt", { numeric: true }) || a.localeCompare(b, "pt"));
+      const total = nomes.reduce((s, g) => s + emps[g].itens.length, 0);
+      return `<div class="ck-cid"><div class="ck-cid-tit">📍 ${esc(cid)} <small>${plural(total)}</small></div>
+        ${nomes.map((g) => { const its = emps[g].itens.sort(cmpUn); return `<div class="card ck-emp"><div class="ck-emp-tit">${esc(g)} <small>${plural(its.length)}</small></div>${its.map(htmlItem).join("")}</div>`; }).join("")}</div>`;
+    }).join("");
     return `${hero}
       ${est.msg ? `<div class="ck-msg">${esc(est.msg)}</div>` : ""}
       ${desligado}

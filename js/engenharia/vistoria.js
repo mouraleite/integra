@@ -12,6 +12,7 @@ function formatVistoriaUnidade(v) {
     return parts.join(" — ") || "Unidade não informada";
 }
 
+const MODO_APP = new URLSearchParams(window.location.search).get('app') === '1';
 let currentVistoriaId = null;
 let currentVistoriaDoc = null;
 let loteCoords = null; // {lat, lng}
@@ -228,6 +229,7 @@ async function abrirVistoria(id) {
     document.getElementById('input-foto2').value = ""; document.getElementById('preview2').style.display = 'none';
     document.getElementById('input-foto3').value = ""; document.getElementById('preview3').style.display = 'none';
     document.getElementById('btn-enviar').disabled = true;
+    if (MODO_APP) appAoAbrir();
     
     await buscarCoordenadasLote();
 }
@@ -277,7 +279,9 @@ function liberarVistoriaSemReferencia() {
     document.getElementById('q-acesso').disabled = false;
     document.getElementById('q-estagio').disabled = false;
     if (document.getElementById('q-obs')) document.getElementById('q-obs').disabled = false;
-    setStatus("KMZ não localizado. Preencha a vistoria e tire as fotos normalmente.", "success");
+    if (MODO_APP) setStatus("Lote sem ponto no mapa: tire as fotos normalmente.", "info");
+    else setStatus("KMZ não localizado. Preencha a vistoria e tire as fotos normalmente.", "success");
+    if (MODO_APP) appAtualizar();
 }
 
 function iniciarGPS() {
@@ -326,6 +330,7 @@ function iniciarGPS() {
                 document.getElementById('q-estagio').disabled = true;
                 if(document.getElementById('q-obs')) document.getElementById('q-obs').disabled = true;
             }
+            if (MODO_APP) appAtualizar();
         },
         (err) => {
             console.error(err);
@@ -488,6 +493,7 @@ window.verificarFormulario = function() {
     } else {
         document.getElementById('btn-enviar').disabled = true;
     }
+    if (MODO_APP) appAtualizar(!!formCompleto, fotosOpcionais);
 };
 
 window.revelarMaisFotos = function() {
@@ -567,6 +573,7 @@ window.enviarVistoria = async function() {
         
         document.getElementById('card-content').style.display = 'none';
         document.getElementById('card-sucesso').style.display = 'block';
+        if (MODO_APP) appSucesso();
         
     } catch(e) {
         console.error(e);
@@ -583,6 +590,7 @@ function setStatus(msg, type) {
     el.className = 'status-box';
     if (type === 'error') el.classList.add('status-error');
     if (type === 'success') el.classList.add('status-success');
+    if (type === 'info') el.classList.add('status-info');
 }
 
 function showError(msg) {
@@ -609,25 +617,183 @@ function toRad(Value) {
     return Value * Math.PI / 180;
 }
 
-// Aberta pelo app de vistoria (?app=1): "Voltar" leva para a lista do app.
-// Aberta pelo link do WhatsApp (sem ?app=1), nada muda.
-(function () {
-    if (new URLSearchParams(window.location.search).get('app') !== '1') return;
-    const irParaApp = (ev) => {
-        if (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }
-        if (watchId) navigator.geolocation.clearWatch(watchId);
-        window.location.href = '/vistoria-app/#vistoria';
-    };
-    document.addEventListener('DOMContentLoaded', () => {
-        const voltar = document.getElementById('btn-voltar');
-        if (voltar) voltar.addEventListener('click', irParaApp, true);
-        const voltarSucesso = document.getElementById('btn-voltar-sucesso');
-        if (voltarSucesso) {
-            voltarSucesso.style.display = 'inline-block';
-            voltarSucesso.textContent = 'Voltar para minhas vistorias';
-            voltarSucesso.addEventListener('click', irParaApp, true);
-        }
-        const fechar = document.getElementById('msg-fechar');
-        if (fechar) fechar.style.display = 'none';
+// ===== Aberta pelo app (?app=1): tela com a cara do app (13/12/2026). =====
+// Aberta pelo link do WhatsApp (sem ?app=1), nada muda. Os selects continuam sendo a fonte das respostas:
+// os botões só gravam neles e chamam verificarFormulario(), então validação e envio não mudam.
+const APP_RUINS = { 'r-mato': 'sim', 'r-lixo': 'sim', 'r-erosao': 'sim', 'r-invasao': 'sim', 'r-marcos': 'nao', 'q-entulho': 'sim', 'q-acesso': 'nao' };
+const appEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const appDataBr = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] : ''; };
+
+function appNomeLote(u) {
+    const t = String(u || '').replace(/^Quadra-Lote:\s*/i, '').replace(/^unidade\s+/i, '').trim();
+    let m = t.match(/^(.+?)\s+-\s+(\S+)$/);
+    if (m) return 'Quadra ' + m[1] + ' · Lote ' + m[2];
+    m = t.match(/^([A-Za-z]{1,3}\d*)-(\d+\w*)$/);
+    if (m) return 'Quadra ' + m[1] + ' · Lote ' + m[2];
+    return t ? 'Lote ' + t : 'Lote';
+}
+function appVoltarUrl() {
+    if (currentVistoriaDoc && currentVistoriaDoc.rotina) {
+        try { sessionStorage.setItem('integra-celular-estoque-vista', 'check'); } catch (e) { /* sem sessão */ }
+        return '/vistoria-app/#estoque';
+    }
+    return '/vistoria-app/#vistoria';
+}
+function appIrParaApp(ev) {
+    if (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    if (watchId) navigator.geolocation.clearWatch(watchId);
+    window.location.href = appVoltarUrl();
+}
+
+function appMontar() {
+    document.body.classList.add('modo-app');
+    const meta = document.querySelector('meta[name=theme-color]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }));
+    meta.content = '#105436';
+    const topo = document.createElement('header');
+    topo.className = 'va-top';
+    topo.innerHTML = '<button type="button" class="va-voltar" aria-label="Voltar">←</button><div><b id="va-tit">Vistoria</b><small id="va-sub"></small></div>';
+    document.body.insertBefore(topo, document.body.firstChild);
+    topo.querySelector('.va-voltar').addEventListener('click', appIrParaApp);
+
+    // Cartão do lote no lugar das linhas Cidade/Empreendimento/Unidade
+    const card = document.getElementById('card-content');
+    const lote = document.createElement('div');
+    lote.className = 'va-lote';
+    lote.innerHTML = '<div class="va-lote-nome" id="va-lote-nome"></div><div class="va-lote-emp" id="va-lote-emp"></div><div class="va-selos" id="va-selos"></div>';
+    card.insertBefore(lote, card.firstChild);
+
+    // Perguntas: cada select vira botões
+    document.querySelectorAll('#form-area select').forEach((sel) => {
+        const linha = sel.parentElement;
+        const opcoes = Array.from(sel.options).filter((o) => o.value);
+        const simNao = opcoes.length === 2;
+        linha.classList.add('va-q', simNao ? 'va-q-sn' : 'va-q-col');
+        const chips = document.createElement('div');
+        chips.className = 'va-chips';
+        chips.dataset.sel = sel.id;
+        chips.innerHTML = opcoes.map((o) => `<button type="button" class="va-chip" data-v="${appEsc(o.value)}">${appEsc(o.textContent)}</button>`).join('');
+        chips.addEventListener('click', (ev) => {
+            const b = ev.target.closest('.va-chip');
+            if (!b || sel.disabled) return;
+            sel.value = b.dataset.v;
+            window.verificarFormulario();
+        });
+        sel.insertAdjacentElement('afterend', chips);
     });
-})();
+    const tr = document.querySelector('#q-rotina > p');
+    if (tr) tr.textContent = 'Vistoria de rotina do lote em estoque.';
+    const h3q = document.querySelector('#form-area h3');
+    if (h3q) h3q.textContent = 'Como está o lote?';
+
+    // Fotos: 3 quadros lado a lado
+    const area = document.getElementById('photo-area');
+    const h3f = area.querySelector('h3'); if (h3f) h3f.textContent = 'Fotos do lote';
+    const grade = document.createElement('div');
+    grade.className = 'va-fotos';
+    const nomes = ['Frente', 'Meio → fundo', 'Fundo → frente'];
+    area.querySelectorAll('.photo-btn-wrapper').forEach((w, i) => {
+        const label = w.querySelector('label');
+        const input = label.querySelector('input');
+        label.className = 'va-foto-btn';
+        label.removeAttribute('style');
+        label.innerHTML = '';
+        label.appendChild(input);
+        label.insertAdjacentHTML('afterbegin', `<span class="va-ico">📷</span><span class="va-nome">${nomes[i]}</span>`);
+        w.classList.add('va-foto');
+        w.insertAdjacentHTML('beforeend', '<span class="va-ok">✓</span>');
+        grade.appendChild(w);
+    });
+    const ins = document.getElementById('photo-instruction');
+    ins.insertAdjacentElement('afterend', grade);
+
+    // Rodapé fixo com o envio
+    const rod = document.createElement('div');
+    rod.className = 'va-rodape';
+    rod.id = 'va-rodape';
+    rod.innerHTML = '<div class="va-falta" id="va-falta"></div>';
+    rod.appendChild(document.getElementById('btn-enviar'));
+    document.body.appendChild(rod);
+
+    // Sucesso
+    const suc = document.getElementById('card-sucesso');
+    suc.querySelector('h1').textContent = '✅ Vistoria enviada';
+    const ps = suc.querySelectorAll('p');
+    if (ps[0]) ps[0].textContent = 'Recebemos as fotos e as respostas. Obrigado!';
+    if (ps[1]) ps[1].style.display = 'none';
+    const vs = document.getElementById('btn-voltar-sucesso');
+    vs.addEventListener('click', appIrParaApp, true);
+    document.getElementById('btn-voltar').addEventListener('click', appIrParaApp, true);
+    const fechar = document.getElementById('msg-fechar');
+    if (fechar) fechar.style.display = 'none';
+}
+
+function appAoAbrir() {
+    const v = currentVistoriaDoc || {};
+    document.getElementById('va-tit').textContent = v.rotina ? 'Vistoria de rotina' : 'Vistoria do lote';
+    document.getElementById('va-sub').textContent = [v.cidade, v.empreendimento].filter(Boolean).join(' · ');
+    document.getElementById('va-lote-nome').textContent = appNomeLote(v.unidade);
+    const titulo = String(v.titulo || '').trim();
+    document.getElementById('va-lote-emp').textContent = [v.costCenterId, v.empreendimento].filter(Boolean).join(' · ')
+        + (titulo && !/^ROTINA-/i.test(titulo) && !/^n\/d$/i.test(titulo) ? ' · Título ' + titulo : '');
+    const selos = [];
+    if (v.createdAt) {
+        const d = Math.max(0, Math.floor((Date.now() - new Date(v.createdAt).getTime()) / 864e5));
+        selos.push(`<span class="va-selo">Pedida ${d === 0 ? 'hoje' : d === 1 ? 'há 1 dia' : 'há ' + d + ' dias'}</span>`);
+    }
+    if (v.prazo) {
+        const hoje = new Date().toISOString().slice(0, 10);
+        selos.push(`<span class="va-selo ${v.prazo < hoje ? 'atr' : 'prazo'}">${v.prazo < hoje ? 'Atrasada · prazo ' : 'Prazo '}${appDataBr(v.prazo)}</span>`);
+    }
+    document.getElementById('va-selos').innerHTML = selos.join('');
+    document.getElementById('btn-enviar').textContent = 'Enviar vistoria';
+    document.getElementById('va-rodape').style.display = 'block';
+    document.body.classList.add('com-rodape');
+    window.fotosReveladas = false;
+    window.verificarFormulario();
+}
+
+function appAtualizar(formCompleto, fotosOpcionais) {
+    if (!document.body.classList.contains('modo-app')) return;
+    const pend = [];
+    document.querySelectorAll('.va-chips').forEach((c) => {
+        const sel = document.getElementById(c.dataset.sel);
+        if (!sel) return;
+        const visivel = sel.closest('#q-rotina, #q-cliente').style.display !== 'none';
+        c.querySelectorAll('.va-chip').forEach((b) => {
+            const on = sel.value === b.dataset.v;
+            b.classList.toggle('on', on);
+            b.classList.toggle('ruim', on && APP_RUINS[sel.id] === b.dataset.v);
+            b.disabled = sel.disabled;
+        });
+        if (visivel && !sel.value) pend.push(sel.id);
+    });
+    const slots = [files.file1, files.file2, files.file3];
+    let obrig = 0, feitas = 0;
+    document.querySelectorAll('.va-foto').forEach((w, i) => {
+        w.classList.toggle('feita', !!slots[i]);
+        if (w.style.display !== 'none') { obrig++; if (slots[i]) feitas++; }
+    });
+    const faltaFotos = (fotosOpcionais ? (files.file1 ? 0 : 1) : obrig - feitas);
+    const partes = [];
+    if (faltaFotos > 0) partes.push(faltaFotos === 1 ? '1 foto' : faltaFotos + ' fotos');
+    if (pend.length) partes.push(pend.length === 1 ? '1 resposta' : pend.length + ' respostas');
+    const falta = document.getElementById('va-falta');
+    const fotosOn = document.getElementById('photo-area').style.display !== 'none';
+    falta.textContent = !fotosOn ? 'Chegue ao lote para liberar as fotos.' : partes.length ? 'Faltam ' + partes.join(' e ') : 'Tudo pronto para enviar ✓';
+    falta.classList.toggle('pronto', fotosOn && !partes.length);
+    const ins = document.getElementById('photo-instruction');
+    if (ins) ins.textContent = `${feitas} de ${obrig} foto${obrig > 1 ? 's' : ''} · toque no quadro para fotografar`;
+}
+
+function appSucesso() {
+    document.getElementById('va-rodape').style.display = 'none';
+    document.body.classList.remove('com-rodape');
+    const vs = document.getElementById('btn-voltar-sucesso');
+    vs.style.display = 'block';
+    vs.textContent = currentVistoriaDoc && currentVistoriaDoc.rotina ? 'Voltar para o check list' : 'Voltar para minhas vistorias';
+}
+
+if (MODO_APP) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', appMontar, { once: true });
+    else appMontar();
+}

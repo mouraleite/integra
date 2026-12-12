@@ -83,8 +83,10 @@
     if (!forcar) (A.state.rawMonths || []).forEach((r) => { const k = r.year + "-" + r.month; if (!mapa.has(k)) mapa.set(k, r); });
     if (!emDia || forcar) mapa.delete(mesHoje);
     const faltam = [];
-    for (let y = year - 1; y <= year; y++) {
-      const ult = y === year ? maxMonth : 12;
+    const jf = janela(year, maxMonth);
+    const anoFim = Math.max(year, jf.y);
+    for (let y = year - 1; y <= anoFim; y++) {
+      const ult = y === anoFim ? (y === jf.y ? Math.max(jf.m, y === year ? maxMonth : 0) : maxMonth) : 12;
       for (let m = 1; m <= ult; m++) if (!mapa.has(y + "-" + m)) faltam.push({ year: y, month: m });
     }
     if (!faltam.length) progresso(80);
@@ -321,7 +323,7 @@
         recarregar(false);
       };
     });
-    desenhar(g.serie);
+    desenhar(serieJanela(A, g));
     // 13/12/2026: setas ‹ › trocam o mês (o arrastar sozinho não era intuitivo).
     const passo = (d) => {
       const { yNow, mNow } = A.todayParts();
@@ -595,6 +597,29 @@
     }
     clearTimeout(est.timerVenc);
     if (!venda && A.state.vencLendo) est.timerVenc = setTimeout(() => { if (est.perfil && est.raiz && document.body.contains(est.raiz)) pintar(); }, 3000);
+  }
+
+  // 13/12/2026: o gráfico fica parado ao trocar o mês. A janela de 12 meses termina no mês atual e só anda
+  // quando o mês escolhido sai dela (aí anda o mínimo para ele ficar na ponta).
+  function janela(ano, mes) {
+    const { yNow, mNow } = C().todayParts();
+    const idx = (y, m) => y * 12 + (m - 1);
+    let fim = est.janFim != null ? est.janFim : idx(yNow, mNow);
+    const sel = idx(ano, mes);
+    if (sel > fim) fim = sel;
+    else if (sel < fim - 11) fim = Math.min(sel + 11, idx(yNow, mNow));
+    est.janFim = fim;
+    return { y: Math.floor(fim / 12), m: (fim % 12) + 1 };
+  }
+  function serieJanela(A, g) {
+    const { year, maxMonth } = A.currentPeriod();
+    const jf = janela(year, maxMonth);
+    if (jf.y === year && jf.m === maxMonth) return g.serie;
+    const antY = A.state.year, antM = A.state.months;
+    try {
+      A.state.year = jf.y; A.state.months = [jf.m];
+      return A.aggregate().serie;
+    } catch (e) { return g.serie; } finally { A.state.year = antY; A.state.months = antM; }
   }
 
   function desenhar(serie) {

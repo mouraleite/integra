@@ -144,7 +144,7 @@ async function tratarGet(req, res) {
   const db = supabaseAdmin();
   // Lista branca de colunas: nada de cliente, contrato, solicitante etc.
   const r = await db.from("vistorias")
-    .select("id, status, cidade, empreendimento, unidade, cost_center_id, titulo, titulo_key, criado_em, origem")
+    .select("id, status, cidade, empreendimento, unidade, cost_center_id, titulo, titulo_key, criado_em, origem, extra")
     .in("id", ids);
   if (r.error) throw r.error;
   const linhas = r.data || [];
@@ -172,6 +172,8 @@ async function tratarGet(req, res) {
         createdAt: l.criado_em || null,
         // 13/12/2026: vistoria de rotina do estoque (Check list de lotes): a página mostra as perguntas de mato, lixo e divisas.
         rotina: l.origem === "checklist_estoque",
+        // Só o prazo do vistoriador (extra.app.prazo); o resto do extra não sai.
+        prazo: (l.extra && l.extra.app && /^\d{4}-\d{2}-\d{2}/.test(String(l.extra.app.prazo || ""))) ? String(l.extra.app.prazo).slice(0, 10) : null,
         loteCoords: aberta && l.cost_center_id
           ? acharCoordenadas(kmz.get(String(l.cost_center_id)), l.unidade, l.cost_center_id)
           : null
