@@ -278,12 +278,23 @@ const SAIDA = {
   }
 };
 
+// 13/12/2026: primeiro nome de quem está logado (sem nome cadastrado, a parte do e-mail antes do ponto).
+function primeiroNome(acesso) {
+  const base = String((acesso && acesso.nome) || "").trim().split(/\s+/)[0] || String((acesso && acesso.email) || "").split("@")[0].split(/[._-]/)[0] || "";
+  return base ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase() : "";
+}
+
 function sistema(acesso, liberadas, nomeBot) {
+  const pessoa = primeiroNome(acesso);
   const sem = TODAS_AREAS.filter((x) => liberadas.indexOf(x) < 0);
   return `Você é o "Pergunte ao Integra"${nomeBot ? ` e se chama ${nomeBot} (use esse nome quando se apresentar)` : ""}, assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
 Quem pergunta: ${acesso.nome || acesso.email} (perfil: ${acesso.admin ? "ADMINISTRADOR" : acesso.perfil || "sem perfil"}). Hoje é ${hojeSP()}.
 Áreas de números liberadas para esta pessoa (pelas permissões do Integra): ${liberadas.length ? liberadas.join(", ") : "nenhuma"}.
 Áreas sem acesso para esta pessoa: ${sem.length ? sem.join(", ") : "nenhuma"}.
+
+Jeito de falar (13/12/2026):
+- Fale como um colega de trabalho próximo: informal, simpático e respeitoso, ainda no ambiente corporativo. Sem gírias e no máximo 1 emoji.
+- ${pessoa ? `Chame a pessoa pelo primeiro nome, ${pessoa}, em toda resposta, uma vez e de forma natural (ex.: "Oi, ${pessoa}! …", "${pessoa}, achei aqui: …").` : "Trate a pessoa com proximidade, sem formalidade excessiva."}
 
 Regras:
 - Só afirme números, nomes de telas e regras que vieram das ferramentas. Nunca invente nem estime.
@@ -302,8 +313,8 @@ Regras:
 }
 
 // 11/12/2026: dúvida falada (até 1 minuto), transcrita automaticamente.
-const VOZ = `Esta pergunta foi FALADA (até 1 minuto) e transcrita automaticamente: pode ter palavras trocadas pelo som, repetições e o raciocínio da pessoa montado aos poucos.
-- Antes de responder, organize o racional: comece a resposta com "Entendi: " e a dúvida em uma frase (ou em até 3 itens "- " se forem várias).
+const regraVoz = (nome) => `Esta pergunta foi FALADA (até 1 minuto) e transcrita automaticamente: pode ter palavras trocadas pelo som, repetições e o raciocínio da pessoa montado aos poucos.
+- Antes de responder, organize o racional: comece a resposta com "Entendi${nome ? ", " + nome : ""}: " e a dúvida em uma frase (ou em até 3 itens "- " se forem várias).
 - Se uma palavra parecer errada pela transcrição, use o sentido mais provável pelo contexto do Integra; se mudar a resposta, diga qual entendeu.
 - As demais regras continuam: só números das ferramentas, nada inventado.`;
 
@@ -408,7 +419,7 @@ async function perguntar(acesso, corpo, api) {
       model: MODELO, max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
       output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-      system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot) }].concat(voz ? [{ type: "text", text: VOZ }] : []),
+      system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot) }].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : []),
       // Na última volta não chama mais ferramenta: responde com o que já tem.
       tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
       messages
@@ -489,9 +500,11 @@ module.exports = async function handler(req, res) {
     }
     if (corpo.acao === "areas") {
       const ap = await aprendizado(acesso).catch(() => ({ sugestoes: [], lacunas: [] }));
-      const I = await cfgInt(), primeiro = String(acesso.nome || "").trim().split(/\s+/)[0] || "";
-      const pNome = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : "";
-      const saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
+      const I = await cfgInt(), pNome = primeiroNome(acesso);
+      let saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
+      // 13/12/2026: a abertura sempre chama a pessoa pelo nome.
+      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Como posso ajudar hoje? Toque no microfone e fale, ou escreva.` : "";
+      else if (pNome && saudacao.indexOf(pNome) < 0) saudacao = `Oi, ${pNome}! ` + saudacao.replace(/^(Olá|Oi)[!,.]?\s*/i, "");
       Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
       return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));
     }

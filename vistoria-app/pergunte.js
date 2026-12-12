@@ -44,7 +44,7 @@
   function htmlMsgs() {
     if (!est.msgs.length) {
       // 12/12/2026: só a saudação do assistente interno (Configurações gerais do app › Assistente interno), pedindo para a pessoa falar.
-      return `<div class="pg-msg ia">${esc((est.interno && est.interno.saudacao) || "Olá! Toque no microfone e fale o que você precisa, ou escreva.")}</div>
+      return `<div class="pg-msg ia">${esc((est.interno && est.interno.saudacao) || ((n) => (n ? "Oi, " + n + "! " : "Olá! ") + "Toque no microfone e fale o que você precisa, ou escreva.")(primeiroNomeUsuario()))}</div>
         <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
     return est.msgs.map((m, i) => m.papel === "user" ? `<div class="pg-msg eu">${m.voz ? "🎤 " : ""}${esc(m.texto)}</div>`
@@ -85,6 +85,12 @@
     est.ocupado = false; guardar(); pintar();
   }
 
+  // 13/12/2026: primeiro nome de quem está logado, para a abertura chamar pelo nome.
+  function primeiroNomeUsuario() {
+    const u = (window.IntegraCelular && window.IntegraCelular.usuario && window.IntegraCelular.usuario()) || {};
+    const b = String(u.nome || u.name || u.displayName || "").trim().split(/\s+/)[0].split("@")[0].split(/[._-]/)[0] || "";
+    return b ? b.charAt(0).toUpperCase() + b.slice(1).toLowerCase() : "";
+  }
   // Resposta falada com a voz do assistente interno (Azure); sem a voz da Azure, usa a do celular.
   let tocando = null;
   async function falar(texto) {
