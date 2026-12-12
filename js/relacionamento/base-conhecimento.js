@@ -433,7 +433,11 @@
       const box = document.getElementById("bc-tst-box"); if (!box) return;
       box.innerHTML = this.htmlTesteAssunto();
       const inp = box.querySelector("#bc-tst-termo");
-      if (inp) { inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarTeste(); } }; }
+      if (inp) {
+        inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarTeste(); } };
+        // 12/12/2026: apagou a busca: some a lista do resultado anterior.
+        inp.oninput = () => { const S = this.simA; if (!inp.value.trim() && (S.lista || S.erro)) { S.termo = ""; S.lista = null; S.erro = ""; this.pintarTeste(); const n = document.getElementById("bc-tst-termo"); if (n) n.focus(); } };
+      }
       box.querySelectorAll("[data-bctstbuscar]").forEach((b) => { b.onclick = () => this.buscarTeste(); });
       box.querySelectorAll("[data-bctstabrir]").forEach((b) => { b.onclick = () => this.testarCom(b.getAttribute("data-bctstabrir"), b.getAttribute("data-nome")); });
     },
