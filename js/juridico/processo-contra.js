@@ -2661,6 +2661,50 @@ const ProcessoContraApp = {
     }
   },
 
+  /** O autor da planilha bate com o nome? Primeiro nome igual e, havendo, mais um nome em comum. */
+  importarNomeBate(autor, nome) {
+    const liga = { DE: 1, DA: 1, DO: 1, DAS: 1, DOS: 1, E: 1 };
+    const ps = (t) => this.fold(t).toUpperCase().replace(/[^A-Z ]/g, " ").split(/\s+/).filter((w) => w.length >= 2 && !liga[w]);
+    const a = ps(autor), n = ps(nome);
+    if (!a.length || !n.length || a[0] !== n[0]) return false;
+    return a.length < 2 || n.length < 2 || a.slice(1).some((w) => n.indexOf(w) > 0);
+  },
+
+  /** Cônjuge do cliente do título ou outro comprador do contrato com o nome do autor: { tipo, nome } ou null. */
+  async importarVinculo(l, bill, get, api) {
+    try {
+      if (api && typeof api.getCustomer === "function") {
+        const c = await api.getCustomer(l.customerId);
+        const sp = c && (typeof window.legalSpouseRecord === "function" ? window.legalSpouseRecord(c) : (c.spouse || null));
+        if (sp && sp.name && this.importarNomeBate(l.autor, sp.name)) return { tipo: "conjuge", nome: sp.name };
+      }
+    } catch (e) {}
+    try {
+      const r = await get("/sales-contracts?receivableBillId=" + encodeURIComponent(l.titulo));
+      const contratos = (r && (r.results || r.data)) || (Array.isArray(r) ? r : []);
+      for (const ct of contratos) {
+        const pessoas = typeof window.salesContractPeople === "function" ? window.salesContractPeople(ct)
+          : (ct.salesContractCustomers || []).map((p) => ({ id: p.id, name: p.name }));
+        for (const p of pessoas) {
+          if (String(p.id) === String(l.customerId) || !p.name) continue;
+          if (this.importarNomeBate(l.autor, p.name)) return { tipo: p.spouse ? "conjuge" : "comprador", nome: p.name };
+        }
+        // Cônjuge de um comprador secundário.
+        if (api && typeof api.getCustomer === "function") {
+          for (const p of pessoas) {
+            if (String(p.id) === String(l.customerId)) continue;
+            try {
+              const c = await api.getCustomer(p.id);
+              const sp = c && typeof window.legalSpouseRecord === "function" ? window.legalSpouseRecord(c) : null;
+              if (sp && sp.name && this.importarNomeBate(l.autor, sp.name)) return { tipo: "conjuge", nome: sp.name + ", cônjuge de " + (p.name || "outro comprador") };
+            } catch (e) {}
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  },
+
   importarFluxo(txt) {
     const f = this.fold(txt).replace(/\s+/g, " ").trim();
     const L = this.motivosDoCadastro();
@@ -2699,7 +2743,13 @@ const ProcessoContraApp = {
         // Confere o nome: o primeiro nome do autor na planilha tem que estar no cadastro do título.
         const p1 = this.fold(l.autor).split(/\s+/)[0] || "";
         l.status = nome && p1 && this.fold(nome).indexOf(p1) < 0 ? "aviso" : "ok";
-        if (l.status === "aviso") l.aviso = "O nome da planilha não bate com o cliente do título. Confira.";
+        // 12/12/2026: o processo costuma estar no nome do cônjuge ou de outro comprador do contrato. Antes de avisar,
+        // confere o cônjuge do cliente e os compradores do contrato do título; achando, grava no cliente do título.
+        if (l.status === "aviso") {
+          const v = await this.importarVinculo(l, bill, get, api);
+          if (v) { l.status = "ok"; l.vinculo = v.tipo; l.vinculoNome = v.nome; l.aviso = "Processo no nome do " + (v.tipo === "conjuge" ? "cônjuge" : "comprador secundário") + " (" + v.nome + "); fica no cliente do título."; }
+        }
+        if (l.status === "aviso") l.aviso = "O nome da planilha não bate com o cliente do título, nem com o cônjuge ou outro comprador do contrato. Confira.";
         if (l.valor == null) l.aviso = (l.aviso ? l.aviso + " " : "") + "Sem valor da causa (" + (l.valorTxt || "vazio") + ").";
       } catch (e) { l.status = "erro"; l.aviso = (e && e.message) || String(e); }
     };
@@ -2753,7 +2803,7 @@ const ProcessoContraApp = {
           valorCausa: l.valor, processo: l.processo, motivo: l.fluxo.nome, motivoId: l.fluxo.id, anexos: [],
           createdAt: agora, createdBy: por,
           etapaAtualId: (l.etapa && l.etapa.id) || "", etapaInicioEm: agora, etapasConcluidas: {}, status: "andamento", atualizadoEm: agora,
-          origem: "importacao", importadoEm: agora, importadoPor: por, tituloImportado: l.titulo, valorObs: l.valor == null ? (l.valorTxt || "") : ""
+          origem: "importacao", autorVinculo: l.vinculo || "", autorVinculoNome: l.vinculoNome || "", importadoEm: agora, importadoPor: por, tituloImportado: l.titulo, valorObs: l.valor == null ? (l.valorTxt || "") : ""
         });
         ok++; l.status = "pula"; l.aviso = "Gravado.";
       } catch (e) { erros.push(l.titulo + ": " + ((e && e.message) || e)); }
