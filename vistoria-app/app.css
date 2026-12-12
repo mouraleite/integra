@@ -1843,3 +1843,31 @@ button.rk-lote { width: 100%; border: 0; border-left: 4px solid transparent; bac
 .pc-vb-pe .ruim { color: #dc2626; font-weight: 600; }
 .pc-vb-l { padding: 8px 0; border-top: 1px solid #f1f5f9; }
 .pc-vb-l:first-of-type { border-top: 0; }
+
+/* 13/12/2026: Risco de distrato › cartão de alerta por prazo (no lugar do cartão verde). */
+.rk-top { background: #fff; border: 1px solid #fecaca; border-left: 5px solid #dc2626; border-radius: 16px; padding: 14px 14px 12px; margin-bottom: 12px; box-shadow: 0 4px 14px rgba(185,28,28,.08); }
+.rk-top-cab { display: flex; gap: 10px; align-items: flex-start; }
+.rk-top-ic { width: 38px; height: 38px; flex: none; border-radius: 12px; background: #fef2f2; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; }
+.rk-top-cab small { display: block; font-size: .74rem; font-weight: 700; color: #991b1b; text-transform: uppercase; letter-spacing: .03em; }
+.rk-top-num { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; }
+.rk-top-num b { font-size: 1.9rem; font-weight: 800; color: var(--texto); line-height: 1.05; }
+.rk-top-num span { font-size: .9rem; font-weight: 600; color: var(--suave); }
+.rk-top-num em { font-style: normal; font-size: .84rem; font-weight: 700; color: #b91c1c; background: #fef2f2; border-radius: 999px; padding: 2px 9px; }
+.rk-top-barra { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: #f1f5f9; margin: 14px 0 10px; gap: 2px; }
+.rk-top-barra i { display: block; height: 100%; }
+.rk-top-barra .ja, .rk-faixa.ja .rk-faixa-bola { background: #dc2626; }
+.rk-top-barra .d30, .rk-faixa.d30 .rk-faixa-bola { background: #f97316; }
+.rk-top-barra .d90, .rk-faixa.d90 .rk-faixa-bola { background: #facc15; }
+.rk-top-barra .dmais, .rk-faixa.dmais .rk-faixa-bola { background: #94a3b8; }
+.rk-top-faixas { display: flex; flex-direction: column; }
+.rk-faixa { display: grid; grid-template-columns: 12px 1fr auto 86px; align-items: center; gap: 10px; width: 100%; border: 0; border-top: 1px solid #f1f5f9; background: transparent; padding: 9px 4px; font: inherit; color: var(--texto); text-align: left; border-radius: 8px; }
+.rk-faixa:first-child { border-top: 0; }
+.rk-faixa:disabled { opacity: .45; }
+.rk-faixa.on { background: #fef2f2; }
+.rk-faixa-bola { width: 10px; height: 10px; border-radius: 50%; }
+.rk-faixa-nome { font-size: .88rem; font-weight: 600; }
+.rk-faixa b { font-size: 1.05rem; font-weight: 800; }
+.rk-faixa.ja b { color: #b91c1c; }
+.rk-faixa small { font-size: .78rem; color: var(--suave); text-align: right; }
+.rk-top-pe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
+.rk-top-pe button { border: 1px solid var(--borda); background: #f8fafc; color: var(--texto); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: .76rem; font-weight: 600; }

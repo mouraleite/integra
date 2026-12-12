@@ -10,7 +10,7 @@
 (function () {
   "use strict";
 
-  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", filtro: "", busca: "", abertos: {}, minAtraso: 0, mes: "", grafico: null, motivo: "", aberto: "", pode: false, enviando: false };
+  const est = { raiz: null, carregando: false, recalculando: false, dados: null, erro: "", filtro: "", busca: "", abertos: {}, minAtraso: 0, mes: "", grafico: null, motivo: "", prazo: "", aberto: "", pode: false, enviando: false };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const rs = (n) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -314,25 +314,31 @@
       const n = prorrs.filter((t) => (t.prorrog.motivo || "outro") === m[0]).length;
       return n ? `<button type="button" class="rk-chip${est.motivo === m[0] ? " on" : ""}" data-motivo="${m[0]}">${esc(m[1])} <b>${int(n)}</b></button>` : "";
     }).join("")}</div>${est.motivo === "outro" ? `<ul class="rk-outros">${prorrs.filter((t) => t.prorrog.motivo === "outro").map((t) => `<li><b>${esc(t.unidade)}</b> ${esc(t.prorrog.detalhe || "")}</li>`).join("")}</ul>` : ""}` : "";
-    const nJaTot = lista.filter((t) => t.dias != null && t.dias <= 0).length;
-    const valorJa = lista.filter((t) => t.dias != null && t.dias <= 0).reduce((s, t) => s + (Number(t.valor) || 0), 0);
-    const heroHtml = window.IntegraUI ? window.IntegraUI.hero({
-      rotulo: "Lotes em risco de distrato" + (colMes ? " · " + colMes.nome : "") + (fAt ? " · " + fAt.nome : ""),
-      valor: int(lista.length),
-      sub: `${rs(valor)} em atraso`,
-      lado: { v: int(nJaTot), r: nJaTot === 1 ? "já pode cair" : "já podem cair" },
-      kpis: [
-        { v: int(lista.filter((t) => t.tipo === "z").length), r: "0% pago" },
-        { v: int(lista.filter((t) => t.tipo === "w").length), r: "Devendo entrada" },
-        { v: int(lista.filter((t) => t.susp).length), r: "Cláusula suspensiva" },
-        { v: int(lista.filter((t) => t.prorrog).length), r: "Prorrogados", attr: { "data-f": "prorr" } }
-      ],
-      nota: nJaTot ? `${rs(valorJa)} em atraso nos que já podem cair` : ""
-    }) : "";
+    // 13/12/2026: cartão de alerta por prazo (o verde não combinava com risco). Os tipos ficam nos chips de filtro abaixo.
+    const PRAZOS = [
+      { id: "ja", nome: "Já podem cair", cls: "ja", f: (t) => t.dias != null && t.dias <= 0 },
+      { id: "30", nome: "Em até 30 dias", cls: "d30", f: (t) => t.dias != null && t.dias > 0 && t.dias <= 30 },
+      { id: "90", nome: "De 31 a 90 dias", cls: "d90", f: (t) => t.dias != null && t.dias > 30 && t.dias <= 90 },
+      { id: "mais", nome: "Depois de 90 dias", cls: "dmais", f: (t) => t.dias == null || t.dias > 90 }
+    ];
+    const fPrazo = PRAZOS.find((x) => x.id === est.prazo);
+    const faixas = PRAZOS.map((x) => { const l = lista.filter(x.f); return Object.assign({ n: l.length, v: l.reduce((s, t) => s + (Number(t.valor) || 0), 0) }, x); });
+    const totN = Math.max(1, lista.length);
+    const nSusp = lista.filter((t) => t.susp).length;
+    const nProrr = lista.filter((t) => t.prorrog).length;
+    const heroHtml = `<section class="rk-top">
+      <div class="rk-top-cab"><span class="rk-top-ic">⚠️</span><div><small>Lotes em risco de distrato${colMes ? " · " + esc(colMes.nome) : ""}${fAt ? " · " + esc(fAt.nome) : ""}</small>
+        <div class="rk-top-num"><b>${int(lista.length)}</b><span>${lista.length === 1 ? "lote" : "lotes"}</span><em>${rs(valor)} em atraso</em></div></div></div>
+      <div class="rk-top-barra">${faixas.filter((x) => x.n).map((x) => `<i class="${x.cls}" style="width:${(x.n / totN * 100).toFixed(1)}%"></i>`).join("")}</div>
+      <div class="rk-top-faixas">${faixas.map((x) => `<button type="button" class="rk-faixa ${x.cls}${est.prazo === x.id ? " on" : ""}" data-prazo="${x.id}"${x.n ? "" : " disabled"}>
+        <span class="rk-faixa-bola"></span><span class="rk-faixa-nome">${x.nome}</span><b>${int(x.n)}</b><small>${x.n ? rs(x.v) : "—"}</small></button>`).join("")}</div>
+      ${nSusp || nProrr ? `<div class="rk-top-pe">${nSusp ? `<button type="button" data-f="susp">${int(nSusp)} com cláusula suspensiva</button>` : ""}${nProrr ? `<button type="button" data-f="prorr">${int(nProrr)} ${nProrr === 1 ? "prorrogado" : "prorrogados"}</button>` : ""}</div>` : ""}
+    </section>`;
     const chips = FILTROS.map((f) => `<button type="button" class="rk-chip${est.filtro === f.id ? " on" : ""}" data-f="${f.id}">${esc(f.nome)} <b>${int(base0.filter(f.f).length)}</b></button>`).join("");
 
+    const listaPrazo = fPrazo ? lista.filter(fPrazo.f) : lista;
     const grupos = {};
-    lista.forEach((t) => { const k = t.emp || t.cc || "N/D"; (grupos[k] = grupos[k] || []).push(t); });
+    listaPrazo.forEach((t) => { const k = t.emp || t.cc || "N/D"; (grupos[k] = grupos[k] || []).push(t); });
     const ord = (t) => (t.dias == null ? 9e9 : t.dias);
     const emps = Object.keys(grupos).sort((a, b) => grupos[b].length - grupos[a].length || a.localeCompare(b, "pt-BR"));
     const linhas = emps.map((k) => {
@@ -372,6 +378,7 @@
     min.oninput = () => { const v = raiz.querySelector("#rk-min-v"); if (v) v.textContent = +min.value ? int(+min.value) + " dias" : "todos"; };
     min.onchange = () => { est.minAtraso = +min.value || 0; pintar(); };
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
+    raiz.querySelectorAll("[data-prazo]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-prazo"); est.prazo = est.prazo === v ? "" : v; pintar(); }; });
     raiz.querySelectorAll("[data-motivo]").forEach((b) => { b.onclick = () => { const m = b.getAttribute("data-motivo"); est.motivo = est.motivo === m ? "" : m; pintar(); }; });
     ligarLotes(raiz, todos);
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.abertos[k] = !est.abertos[k]; pintar(); }; });
