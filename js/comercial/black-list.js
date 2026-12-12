@@ -51,7 +51,27 @@
   #bl-root .bl-cchip { border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .78rem; color: #334155; cursor: pointer; }
   #bl-root .bl-cchip b { color: #105436; margin-left: 2px; }
   #bl-root .bl-cchip:hover, #bl-root .bl-cchip.on { border-color: #105436; background: #f0fdf4; }
-  #bl-root .bl-busca input { flex: 1; font: inherit; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
+  #bl-root .bl-busca input { flex: 1; font: inherit; font-size: .9rem; height: 40px; padding: 0 12px; border: 1.5px solid #94a3b8; border-radius: 8px; background: #fff; color: #0f172a; outline: none; box-sizing: border-box; }
+  #bl-root .bl-busca input:focus { border-color: #105436; box-shadow: 0 0 0 3px rgba(16,84,54,.12); }
+  #bl-root .bl-busca .bl-bt { height: 40px; }
+  #bl-root .bl-clista { top: calc(100% + 2px); max-height: 260px; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 4px 6px rgba(0,0,0,.1); padding: 0; }
+  #bl-root .bl-sl-it, #bl-root .bl-cl-it { border-radius: 0; padding: 8px 12px; font-size: .85rem; color: #333; border-bottom: 1px solid #f3f4f6; }
+  #bl-root .bl-sl-it:hover, #bl-root .bl-sl-it.on, #bl-root .bl-cl-it:hover, #bl-root .bl-cl-it.on { background: #f3f4f6; }
+  #bl-root .bl-cl-it b { color: #475569; background: #f1f5f9; }
+  #bl-root .bl-abas { display: flex; gap: 4px; border-bottom: 2px solid #e2e8f0; margin-bottom: 12px; }
+  #bl-root .bl-aba { border: 0; background: none; font: inherit; font-weight: 700; font-size: .92rem; color: #64748b; padding: 10px 16px; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  #bl-root .bl-aba.on { color: #105436; border-bottom-color: #105436; }
+  #bl-root .bl-aba span { font-weight: 600; font-size: .75rem; color: #94a3b8; margin-left: 4px; }
+  #bl-root .bl-linha3 { display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; gap: 12px; align-items: stretch; margin-bottom: 12px; }
+  @media (max-width: 1250px) { #bl-root .bl-linha3 { grid-template-columns: 220px minmax(0, 1fr); } #bl-root .bl-linha3 > .bl-jur { grid-column: 1 / -1; } }
+  @media (max-width: 800px) { #bl-root .bl-linha3 { grid-template-columns: 1fr; } }
+  #bl-root .bl-linha3 > .bl-card { margin-bottom: 0; }
+  #bl-root .bl-score { display: flex; flex-direction: column; justify-content: center; }
+  #bl-root .bl-comp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; }
+  #bl-root details.bl-card > summary { cursor: pointer; font-weight: 700; color: #105436; list-style: none; }
+  #bl-root details.bl-card > summary::before { content: "▸ "; } #bl-root details.bl-card[open] > summary::before { content: "▾ "; }
+  #bl-root td .bl-meta { display: block; }
+  #bl-root td.n, #bl-root th.n { text-align: right; white-space: nowrap; }
   #bl-root .bl-bt { border: 1px solid #cbd5e1; background: #fff; border-radius: 9px; padding: 8px 12px; font-weight: 600; cursor: pointer; font-size: .85rem; }
   #bl-root .bl-bt.pri { background: #105436; border-color: #105436; color: #fff; }
   #bl-root .bl-bt.rem { color: #b91c1c; border-color: #fecaca; }
@@ -60,8 +80,6 @@
   #bl-root .bl-item:hover { background: #f8fafc; }
   #bl-root .bl-meta { font-size: .78rem; color: #64748b; }
   #bl-root .bl-tag { font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; color: #fff; white-space: nowrap; }
-  #bl-root .bl-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 12px; align-items: start; }
-  @media (max-width: 1100px) { #bl-root .bl-grid { grid-template-columns: 1fr; } }
   #bl-root .bl-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   @media (max-width: 1100px) { #bl-root .bl-kpis { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); } }
   #bl-root .bl-score { border-radius: 12px; color: #fff; padding: 16px; text-align: center; }
@@ -152,6 +170,7 @@
     },
 
     async abrir(cli) {
+      this.aba = "cliente"; this.busca = cli.name || this.busca; this.resultados = null;
       this.atual = { cli, carregando: true };
       this.render();
       const id = String(cli.id);
@@ -198,12 +217,12 @@
       if (!inp || !box) return;
       let sel = -1, vis = [], timer = null, seq = 0;
       const pintar = () => {
-        box.innerHTML = vis.length ? `<div class="bl-cl-cab">${vis.length}${vis.length === 12 ? "+" : ""} cliente(s)<span>Enter abre</span></div>` + vis.map((c, i) => `<button type="button" class="bl-sl-it${i === sel ? " on" : ""}" data-i="${i}"><span><b>${esc(c.name)}</b><br><span class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</span></span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : ""}</button>`).join("") : `<div class="bl-cl-vazio">Nenhum cliente com esse nome. Use Diagnosticar para buscar no banco.</div>`;
+        box.innerHTML = vis.length ? vis.map((c, i) => `<button type="button" class="bl-sl-it${i === sel ? " on" : ""}" data-i="${i}"><span>${esc(c.id)} - ${esc(c.name)}${doc(c) ? " - " + esc(doc(c)) : ""}</span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : ""}</button>`).join("") : `<div class="bl-cl-vazio">Nenhum cliente com esse nome. Use Diagnosticar para buscar no banco.</div>`;
         box.hidden = false;
         box.querySelectorAll(".bl-sl-it").forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); escolher(vis[Number(b.dataset.i)]); }; });
         const on = box.querySelector(".bl-sl-it.on"); if (on) on.scrollIntoView({ block: "nearest" });
       };
-      const escolher = (c) => { if (!c) return; box.hidden = true; this.busca = inp.value; this.resultados = null; this.abrir(c); };
+      const escolher = (c) => { if (!c) return; box.hidden = true; inp.value = c.name; this.busca = c.name; this.resultados = null; this.abrir(c); };
       const procurar = async () => {
         const t = inp.value.trim(), d = so(t);
         if (t.replace(/\s+/g, "").length < 3 && d.length < 6) { box.hidden = true; vis = []; return; }
@@ -235,7 +254,7 @@
         const q = this.normCidade(inp.value);
         vis = lista.filter((x) => !q || x.c.includes(q)).sort((a, b) => (q ? (b.c.startsWith(q) - a.c.startsWith(q)) : 0) || b.n - a.n || a.c.localeCompare(b.c)).slice(0, 60);
         sel = Math.min(sel, vis.length - 1);
-        box.innerHTML = vis.length ? `<div class="bl-cl-cab">${q ? vis.length + (vis.length === 60 ? "+" : "") + " cidade(s)" : "Cidades com mais clientes"}<span>clientes</span></div>` + vis.map((x, i) => `<button type="button" class="bl-cl-it${i === sel ? " on" : ""}" data-i="${i}"><span>${esc(this.nomeCidade(x.c))}</span><b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("") : `<div class="bl-cl-vazio">Nenhuma cidade com esse nome.</div>`;
+        box.innerHTML = vis.length ? vis.map((x, i) => `<button type="button" class="bl-cl-it${i === sel ? " on" : ""}" data-i="${i}"><span>${esc(this.nomeCidade(x.c))}</span><b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("") : `<div class="bl-cl-vazio">Nenhuma cidade com esse nome.</div>`;
         box.hidden = false;
         box.querySelectorAll(".bl-cl-it").forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); escolher(vis[Number(b.dataset.i)]); }; });
         const on = box.querySelector(".bl-cl-it.on"); if (on) on.scrollIntoView({ block: "nearest" });
@@ -348,10 +367,9 @@
       const vis = C.filtro ? rel.filter((x) => x.nivel === C.filtro) : rel;
       const chip = (k, t) => `<button type="button" class="bl-bt" data-blcf="${k}" style="${C.filtro === k ? "background:#105436;color:#fff;border-color:#105436" : ""}">${t} (${k ? cont[k] || 0 : rel.length})</button>`;
       return `<div class="bl-card">
-        <h4>Relatório por cidade de residência</h4>
-        ${C.cidades === "carregando" ? `<div class="bl-vazio">Lendo as cidades dos clientes…</div>` : !Array.isArray(C.cidades) ? `<button type="button" class="bl-bt" data-blcload>Escolher cidade</button>` : `
+        ${C.cidades === "carregando" ? `<div class="bl-vazio">Lendo as cidades dos clientes…</div>` : !Array.isArray(C.cidades) ? `<div class="bl-vazio">Carregando as cidades…</div>` : `
         <form class="bl-busca" id="bl-cform"><div class="bl-cwrap"><input id="bl-cidade" placeholder="Digite a cidade onde o cliente mora" value="${esc(C.cidade ? this.nomeCidade(C.cidade) : "")}" autocomplete="off"><div class="bl-clista" id="bl-clista" hidden></div></div>
-          <button class="bl-bt pri" type="submit" ${C.rodando ? "disabled" : ""}>Gerar</button></form>
+          <button class="bl-bt pri" type="submit" ${C.rodando ? "disabled" : ""}>Gerar</button>${C.cidade || C.rodando ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
         <div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")}</b></button>`).join("")}</div>`}
         ${C.rodando ? `<div class="bl-meta" style="margin-top:8px">Consultando o Sienge: ${C.feitos} de ${C.total || "…"} cliente(s) com lote em ${esc(C.cidade)}… <button type="button" class="bl-bt" data-blccancel>Cancelar</button></div>` : ""}
         ${rel.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont["?"] ? chip("?", "Sem consulta") : ""}
@@ -409,23 +427,32 @@
         const [nome, cc] = SIT[s.situacao] || [s.situacao || "—", "#64748b"];
         const emp = e.enterprise_name || rb.enterpriseName || "";
         const lote = e.name || s.unidade || rb.unityName || "";
-        const pct = Number(e.contract_value) ? Math.min(100, Math.round((Number(e.received_amount) || 0) / Number(e.contract_value) * 100)) : null;
         const quitData = s.situacao === "quitado" ? (rb.payOffDate || e.quitacao_date) : "";
         const antiga = s.situacao === "quitado" && String(quitData || "").slice(0, 10) <= "2016-12-31";
         const fimM = { financiamento: "financiamento", antecipacao: "antecipação (recursos próprios)", ultima: "última parcela", avista: "à vista", renegociacao: "após renegociação" }[(s.fim && s.fim.modo) || ""];
         const dataQD = s.situacao === "quitado" ? (antiga ? "até 2016 (carga inicial)" : dataBr(quitData) + (fimM ? ` <span class="bl-meta">· ${fimM}${s.fim.nAntecipadas ? " (" + s.fim.nAntecipadas + " parc.)" : ""}</span>` : ""))
           : s.situacao === "distratado" ? (dataBr(s.distratoData || e.distrato_data) + (s.distratoEmDia === true ? " · estava em dia" : s.distratoEmDia === false ? ` · ${s.distratoVencidas} vencida(s) na data` : "")) : "";
         const venc = s.vencidasHoje && s.situacao !== "distratado" && s.situacao !== "quitado" ? `<span class="bl-neg">${s.vencidasHoje} parc. · ${s.maiorAtrasoHoje} dias</span>` : "—";
-        const pagas = antiga && !s.parcelas.length ? `<span class="bl-meta">antes de 2017</span>` : (s.situacao === "distratado" ? "—" : s.parcelas.length);
+        // 12/12/2026: valor pago sempre preenchido. Antes de 2017 (carga inicial) o Sienge não tem as parcelas: usa o
+        // recebido do estoque; sem ele, o valor do contrato quitado.
+        const vContrato = Number(e.contract_value) || Number(s.valorContrato) || 0;
+        const somaParc = (s.parcelas || []).reduce((t, x) => t + (x && typeof x === "object" ? Number(x.valor) || 0 : 0), 0);
+        const vPago = Number(e.received_amount) || somaParc || (s.situacao === "quitado" ? vContrato : 0);
+        const pct = vContrato && vPago ? Math.min(100, Math.round(vPago / vContrato * 100)) : null;
+        const f = ScoreCliente.fatorIpca ? ScoreCliente.fatorIpca(s.emissao || s.quitadoEm) : 1;
+        const hoje = f > 1.15 && vContrato ? `<span class="bl-meta" title="Corrigido pelo IPCA">${brl(vContrato * f)} hoje</span>` : "";
+        const nParc = s.situacao === "distratado" ? "—" : (antiga && !s.parcelas.length ? `<span class="bl-meta">antes de 2017</span>` : s.parcelas.length);
         const docTipo = s.situacao === "acessorio" && s.documento ? ` <span class="bl-meta">(${esc(s.documento)})</span>` : "";
-        const revendido = e.customer_id && String(e.customer_id) !== String(c.id) ? ` <span class="bl-meta" title="Hoje o lote é de outro comprador">· lote revendido</span>` : "";
-        return `<tr${s.situacao === "acessorio" ? ' style="background:#f8fafc;color:#64748b"' : ""}><td>${esc(emp)}</td><td>${esc(lote)}</td><td>${esc(s.titulo)}${docTipo}</td>
+        const revendido = e.customer_id && String(e.customer_id) !== String(c.id) ? `<span class="bl-meta" title="Hoje o lote é de outro comprador">lote revendido</span>` : "";
+        return `<tr><td>${esc(emp)}</td><td>${esc(lote)}</td><td>${esc(s.titulo)}${docTipo}</td>
           <td><span class="bl-tag" style="background:${cc}">${esc(nome)}</span>${s.subJudice ? ` <span class="bl-tag" style="background:#7c2d12">Sub judice</span>` : ""}${revendido}</td>
-          <td>${e.contract_value ? brl(e.contract_value) + (() => { const f = ScoreCliente.fatorIpca ? ScoreCliente.fatorIpca(s.emissao || s.quitadoEm) : 1; return f > 1.15 ? `<div class="bl-meta" title="Corrigido pelo IPCA">${brl(e.contract_value * f)} hoje</div>` : ""; })() : "—"}</td><td>${pct != null ? pct + "%" : "—"}</td><td>${venc}</td>
-          <td>${pagas}</td><td>${dataQD}</td></tr>`;
+          <td class="n">${vContrato ? brl(vContrato) + hoje : "—"}</td>
+          <td class="n">${s.situacao === "distratado" ? "—" : vPago ? brl(vPago) + (pct != null ? `<span class="bl-meta">${pct}% do contrato</span>` : "") : "—"}</td>
+          <td class="n">${nParc}</td><td>${venc}</td><td>${dataQD}</td></tr>`;
       }).join("");
       const JUR = { sub_judice: ["🚨 No sub judice hoje", "#b91c1c"], passou: ["⚠️ Já passou pelo jurídico", "#b45309"], "": ["Sem registro no jurídico", "#15803d"] };
       const [jt, jc] = JUR[jur.status] || JUR[""];
+      const comp = ScoreCliente.composicaoHtml(res);
       return `<div class="bl-card">${cab}
         <div class="bl-ver" style="border-color:${cor};background:${fundo}">
           <h3 style="color:${cor}">${ic} ${esc(ver.titulo)}</h3><div>${esc(ver.texto)}</div>
@@ -434,35 +461,31 @@
           ${ver.obs && ver.obs.length ? `<div class="bl-meta" style="margin-top:6px">Observação: ${esc(ver.obs.join(" · "))}</div>` : ""}
           ${ver.bons.length ? `<div class="bl-meta" style="margin-top:6px">A favor: ${esc(ver.bons.join(" · "))}</div>` : ""}
         </div>
-        <div class="bl-grid">
-          <div>
-            <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small><b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span></div>
-            <div class="bl-card" style="margin-top:10px"><h4>Como chegou em ${res.score}</h4>${ScoreCliente.composicaoHtml(res)}</div>
+        <div class="bl-linha3">
+          <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small><b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span></div>
+          <div class="bl-card"><h4>Comportamento de pagamento</h4>
+            <div class="bl-kpis">
+              <div class="bl-kpi"><b>${pagas}</b><span>Parcelas pagas</span></div>
+              <div class="bl-kpi"><b>${pagas ? Math.round((n.emDia + (n.tolerancia || 0)) / pagas * 100) + "%" : "—"}</b><span>Pagas em dia (até ${res.pesos.toleranciaDias} dias)</span></div>
+              <div class="bl-kpi"><b>${pagas ? pmp + " dias" : "—"}</b><span>Atraso médio (PMP)</span></div>
+              <div class="bl-kpi"><b>${pagas ? maior + " dias" : "—"}</b><span>Maior atraso já pago</span></div>
+              <div class="bl-kpi"><b class="${vencidasHoje ? "bl-neg" : ""}">${vencidasHoje}</b><span>Vencidas hoje${maiorHoje ? " (até " + maiorHoje + " dias)" : ""}</span></div>
+            </div>
+            ${pagas ? `<div class="bl-barra">${barra}</div><div class="bl-meta">Em dia ${n.emDia} · até ${res.pesos.toleranciaDias} dias ${n.tolerancia || 0} · ${res.pesos.toleranciaDias + 1}–7 dias ${n.atraso7} · 8–30 ${n.atraso30} · 31–90 ${n.atraso90} · +90 ${n.atrasoMais}</div>` : ""}
+            ${A.semSienge ? `<div class="bl-meta" style="margin-top:6px">Sem contratos no Sienge para este cliente.</div>` : ""}
           </div>
-          <div>
-            <div class="bl-card"><h4>Comportamento de pagamento</h4>
-              <div class="bl-kpis">
-                <div class="bl-kpi"><b>${pagas}</b><span>Parcelas pagas</span></div>
-                <div class="bl-kpi"><b>${pagas ? Math.round((n.emDia + (n.tolerancia || 0)) / pagas * 100) + "%" : "—"}</b><span>Pagas em dia (até ${res.pesos.toleranciaDias} dias)</span></div>
-                <div class="bl-kpi"><b>${pagas ? pmp + " dias" : "—"}</b><span>Atraso médio (PMP)</span></div>
-                <div class="bl-kpi"><b>${pagas ? maior + " dias" : "—"}</b><span>Maior atraso já pago</span></div>
-                <div class="bl-kpi"><b class="${vencidasHoje ? "bl-neg" : ""}">${vencidasHoje}</b><span>Parcelas vencidas hoje${maiorHoje ? " (até " + maiorHoje + " dias)" : ""}</span></div>
-              </div>
-              ${pagas ? `<div class="bl-barra">${barra}</div><div class="bl-meta">Em dia ${n.emDia} · até ${res.pesos.toleranciaDias} dias ${n.tolerancia || 0} · ${res.pesos.toleranciaDias + 1}–7 dias ${n.atraso7} · 8–30 ${n.atraso30} · 31–90 ${n.atraso90} · +90 ${n.atrasoMais}</div>` : ""}
-              ${A.semSienge ? `<div class="bl-meta" style="margin-top:6px">Sem contratos no Sienge para este cliente.</div>` : ""}
-            </div>
-            <div class="bl-card"><h4>Jurídico</h4>
-              <div style="font-weight:700;color:${jc}">${jt}</div>
-              ${jur.motivos.length ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:.86rem">${jur.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
-              ${jur.processosContra ? `<div style="margin-top:6px;color:#b91c1c;font-size:.86rem">⚖️ ${jur.processosContra} processo(s) do cliente contra a empresa.</div>` : ""}
-              ${this.naLista(c.id) ? `<div style="margin-top:6px;color:#b91c1c;font-size:.86rem">⛔ Na black list: ${esc(this.naLista(c.id).motivo || "")} <span class="bl-meta">(${esc(this.naLista(c.id).por || "")}, ${esc(dataBr(this.naLista(c.id).em))})</span></div>` : ""}
-            </div>
-            <div class="bl-card"><h4>Contratos</h4>
-          ${linhas ? `<div style="overflow-x:auto"><table><thead><tr><th>Empreendimento</th><th>Lote</th><th>Título</th><th>Situação</th><th>Valor</th><th>% pago</th><th>Vencido hoje</th><th>Parcelas pagas</th><th>Quitação/distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
+          <div class="bl-card bl-jur"><h4>Jurídico</h4>
+            <div style="font-weight:700;color:${jc}">${jt}</div>
+            ${jur.motivos.length ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:.86rem">${jur.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
+            ${jur.processosContra ? `<div style="margin-top:6px;color:#b91c1c;font-size:.86rem">⚖️ ${jur.processosContra} processo(s) do cliente contra a empresa.</div>` : ""}
+            ${this.naLista(c.id) ? `<div style="margin-top:6px;color:#b91c1c;font-size:.86rem">⛔ Na black list: ${esc(this.naLista(c.id).motivo || "")} <span class="bl-meta">(${esc(this.naLista(c.id).por || "")}, ${esc(dataBr(this.naLista(c.id).em))})</span></div>` : ""}
+          </div>
+        </div>
+        <div class="bl-card"><h4>Contratos</h4>
+          ${linhas ? `<div style="overflow-x:auto"><table><thead><tr><th>Empreendimento</th><th>Lote</th><th>Título</th><th>Situação</th><th class="n">Valor do contrato</th><th class="n">Valor pago</th><th class="n">Parcelas pagas</th><th>Vencido hoje</th><th>Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
           ${acessTxt}
         </div>
-          </div>
-        </div>
+        <details class="bl-card"><summary>Como chegou em ${res.score}</summary><div class="bl-comp-cols" style="margin-top:8px">${comp}</div></details>
         <div class="bl-meta">Score e veredito pela regra de Contas a receber › Configurações › Score do cliente. Confira a ficha completa antes de decidir.</div>
       </div>`;
     },
@@ -472,19 +495,19 @@
       if (!document.getElementById("bl-css")) { const st = document.createElement("style"); st.id = "bl-css"; st.textContent = CSS; document.head.appendChild(st); }
       const R = this.resultados;
       const L = this.lista.itens || [];
-      const cidSo = !Array.isArray(this.cid.rel) && !this.cid.rodando;
-      raiz.innerHTML = `<div id="bl-root">
-        <div class="bl-topo"${cidSo ? "" : ' style="grid-template-columns:1fr"'}><div class="bl-card">
-          <h4>Consultar cliente</h4>
-          <form class="bl-busca" id="bl-form"><div class="bl-swrap"><input id="bl-txt" placeholder="Digite o nome, CPF/CNPJ, código, telefone ou e-mail do cliente" value="${esc(this.busca)}" autocomplete="off" style="flex:1"><div class="bl-clista" id="bl-slista" hidden></div></div><button class="bl-bt pri" type="submit">Diagnosticar</button></form>
+      const aba = this.aba || "cliente";
+      const cli = `<div class="bl-card">
+          <form class="bl-busca" id="bl-form"><div class="bl-swrap"><input id="bl-txt" placeholder="Digite o nome, CPF/CNPJ, código, telefone ou e-mail do cliente" value="${esc(this.busca)}" autocomplete="off" style="flex:1"><div class="bl-clista" id="bl-slista" hidden></div></div><button class="bl-bt pri" type="submit">Diagnosticar</button>${this.atual || this.busca || R ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</form>
           ${R === "carregando" ? `<div class="bl-vazio" style="margin-top:10px">Buscando…</div>` : Array.isArray(R) ? (R.length ? `<div class="bl-res">${R.map((c) => `<button type="button" class="bl-item" data-blabrir="${esc(c.id)}"><span><b>${esc(c.name)}</b><br><span class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</span></span>${this.naLista(c.id) ? `<span class="bl-tag" style="background:#111827">Black list</span>` : c.is_subjudice ? `<span class="bl-tag" style="background:#b91c1c">Sub judice</span>` : ""}</button>`).join("")}</div>` : `<div class="bl-vazio" style="margin-top:10px">Nenhum cliente encontrado.</div>`) : ""}
-        </div>${cidSo ? this.htmlCidade() : ""}</div>
+        </div>
         ${this.htmlDiagnostico()}
-        ${cidSo ? "" : this.htmlCidade()}
-        <div class="bl-card">
+        ${this.atual ? "" : `<div class="bl-card">
           <h4>Clientes na black list (${L.length})</h4>
           ${L.length ? `<table><thead><tr><th>Cliente</th><th>Motivo</th><th>Incluído por</th><th></th></tr></thead><tbody>${L.map((x) => `<tr><td><b>${esc(x.nome)}</b><div class="bl-meta">código ${esc(x.customerId)}</div></td><td>${esc(x.motivo || "")}</td><td>${esc(x.por || "")}<div class="bl-meta">${esc(dataBr(x.em))}</div></td><td><button class="bl-bt" data-blver="${esc(x.customerId)}">Ver diagnóstico</button></td></tr>`).join("")}</tbody></table>` : `<div class="bl-vazio">Ninguém na black list. ${podeEditar() ? "Consulte um cliente e use \"Incluir na black list\"." : ""}</div>`}
-        </div>
+        </div>`}`;
+      raiz.innerHTML = `<div id="bl-root">
+        <div class="bl-abas"><button type="button" class="bl-aba${aba === "cliente" ? " on" : ""}" data-blaba="cliente">Consultar cliente</button><button type="button" class="bl-aba${aba === "cidade" ? " on" : ""}" data-blaba="cidade">Relatório por cidade${Array.isArray(this.cid.rel) && this.cid.cidade ? `<span>${esc(this.nomeCidade(this.cid.cidade))}</span>` : ""}</button></div>
+        ${aba === "cidade" ? this.htmlCidade() : cli}
       </div>`;
       this.ligar();
     },
@@ -493,7 +516,7 @@
       const r = this.raiz(); if (!r) return;
       const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
       const form = r.querySelector("#bl-form");
-      form.onsubmit = (e) => { e.preventDefault(); this.buscar(r.querySelector("#bl-txt").value); };
+      if (form) form.onsubmit = (e) => { e.preventDefault(); this.buscar(r.querySelector("#bl-txt").value); };
       on("[data-blabrir]", (b) => { const c = (Array.isArray(this.resultados) ? this.resultados : []).find((x) => String(x.id) === b.getAttribute("data-blabrir")); if (c) this.abrir(c); });
       on("[data-blver]", (b) => { const x = this.naLista(b.getAttribute("data-blver")); if (x) { this.abrir({ id: x.customerId, name: x.nome, cpf: x.doc || "" }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
       on("[data-blficha]", (b) => window.viewCustomerCard(b.getAttribute("data-blficha")));
@@ -502,14 +525,22 @@
       on("[data-blccancel]", () => { this.cid.cancelar = true; });
       on("[data-blcxls]", () => this.baixarCidade());
       on("[data-blcf]", (b) => { this.cid.filtro = b.getAttribute("data-blcf"); this.render(); });
-      on("[data-blcabrir]", (b) => { const x = (this.cid.rel || []).find((y) => y.id === b.getAttribute("data-blcabrir")); if (x) { this.abrir({ id: x.id, name: x.name, cpf: x.cpf, cnpj: x.cnpj }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
+      on("[data-blcabrir]", (b) => { const x = (this.cid.rel || []).find((y) => y.id === b.getAttribute("data-blcabrir")); if (x) { this.aba = "cliente"; this.abrir({ id: x.id, name: x.name, cpf: x.cpf, cnpj: x.cnpj }); window.scrollTo({ top: 0, behavior: "smooth" }); } });
       const cf = r.querySelector("#bl-cform");
       if (cf) cf.onsubmit = (e) => { e.preventDefault(); this.gerarCidade(this.normCidade(r.querySelector("#bl-cidade").value)); };
       this.ligarCidades(r);
       this.ligarBusca(r);
       on("[data-blsair]", () => this.retirar());
+      on("[data-bllimpar]", () => this.limpar());
+      on("[data-blaba]", (b) => { this.aba = b.getAttribute("data-blaba"); if (this.aba === "cidade" && !this.cid.cidades) this.carregarCidades(); else this.render(); const vazio = this.aba === "cidade" ? !Array.isArray(this.cid.rel) : !this.atual; const t = this.raiz().querySelector(this.aba === "cidade" ? "#bl-cidade" : "#bl-txt"); if (t && vazio) t.focus(); });
     },
 
+    limpar() {
+      if (this.aba === "cidade") { const C = this.cid; if (C.rodando) C.cancelar = true; C.cidade = ""; C.rel = null; C.filtro = ""; }
+      else { this.atual = null; this.busca = ""; this.resultados = null; }
+      this.render();
+      const t = this.raiz() && this.raiz().querySelector(this.aba === "cidade" ? "#bl-cidade" : "#bl-txt"); if (t) t.focus();
+    },
     async gravar(itens) {
       const novo = { itens, por: usuario(), em: new Date().toISOString() };
       await DadosNucleo.gravarSetting(CHAVE, novo);
