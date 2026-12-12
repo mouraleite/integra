@@ -232,13 +232,19 @@
     }
   }
 
+  // 13/12/2026: "Sair" volta direto para a tela "Como você quer entrar?". Antes ia para a página de saída da
+  // Microsoft, que às vezes ficava parada lá e não voltava ao app. Agora só limpa a conta deste aparelho
+  // (onRedirectNavigate: false, sem abrir a Microsoft); o próximo login já pede para escolher a conta.
   async function sair() {
     try { if (typeof window.sbLimparToken === "function") window.sbLimparToken(); } catch (e) {}
+    ["integra-entrada", "integra-como"].forEach((k) => { try { sessionStorage.removeItem(k); } catch (e) {} });
     try {
-      await msalApp.logoutRedirect({ account: estado.conta, postLogoutRedirectUri: URL_APP });
-    } catch (e) {
-      telaEntrar();
-    }
+      if (msalApp) await msalApp.logoutRedirect({ account: estado.conta, onRedirectNavigate: () => false });
+    } catch (e) { /* segue: a tela de entrada aparece de qualquer jeito */ }
+    limparLoginPendente();
+    estado.conta = null; estado.usuario = null; estado.parceiro = false; estado.simulando = null;
+    try { history.replaceState(null, "", URL_APP); } catch (e) {}
+    telaEntrar();
   }
 
   /** Cadastro de usuários do Integra (tabela usuarios no Supabase; antes config/crm_users).
