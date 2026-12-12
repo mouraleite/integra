@@ -164,8 +164,6 @@
     const emps = (v.empreendimentos || []).filter((e) => e.vendasAno || e.distratosAno);
     const sm = (v.mes.vendas || 0) - (v.mes.distratos || 0), sa = (v.ano.vendas || 0) - (v.ano.distratos || 0);
     const vm = (v.mes.vgv || 0) - (v.mes.valorDistratos || 0), va = (v.ano.vgv || 0) - (v.ano.valorDistratos || 0);
-    const linha = (cls, ic, nome, nm, rm, na, ra) => `<div class="pc-vd ${cls}"><span class="pc-vd-ic">${ic}</span><span class="pc-vd-nome">${nome}</span>
-        <div><b>${nm}</b><small>${rm}</small></div><div><b>${na}</b><small>${ra}</small></div></div>`;
     const m = mesesVendas(v), ult = m[m.length - 1] || { vendas: 0, distratos: 0 };
     const ls = (ult.vendas || 0) - (ult.distratos || 0);
     // 13/12/2026: cartão verde com as vendas líquidas (vendas − distratos) no mês, no ano e o acumulado total.
@@ -176,24 +174,19 @@
       sub: `${int(v.ano.vendas)} vendas − ${int(v.ano.distratos)} distratos · ${sinalR(va)}`,
       lado: { v: sinal(sm), r: "no mês" },
       kpis: [
-        { v: sinal(sm), r: "Líquidas no mês · " + sinalR(vm) },
-        { v: sinal(sa), r: "Líquidas em " + ano + " · " + sinalR(va) },
-        v.vendidosTotal != null ? { v: int(v.vendidosTotal), r: "Acumulado total vendido" } : null,
-        { v: pctTxt(v.taxaDistrato || 0), r: "Distratos sobre vendas no ano" }
-      ],
-      nota: v.vendidosTotal != null ? "Acumulado total: lotes vendidos hoje, desde o lançamento (o lote distratado volta ao estoque)." : ""
+        v.vendidosTotal != null ? { v: int(v.vendidosTotal), r: "vendidos no total" } : null,
+        { v: pctTxt(v.taxaDistrato || 0), r: "de distratos no ano" }
+      ]
     }) : "";
     return `${heroV}<section class="card pc-card">
       <h3>Vendas e distratos</h3>
       ${v.aviso ? `<p class="pc-aviso">${esc(v.aviso)}</p>` : ""}
-      <div class="pc-vds">
-        <div class="pc-vd-cab"><span></span><span></span><small>No mês</small><small>Em ${ano}</small></div>
-        ${linha("ven", "↑", "Vendas", int(v.mes.vendas), curto(v.mes.vgv), int(v.ano.vendas), curto(v.ano.vgv))}
-        ${linha("dis", "↓", "Distratos", int(v.mes.distratos), curto(v.mes.valorDistratos), int(v.ano.distratos), curto(v.ano.valorDistratos))}
-        ${linha("sal " + (sa < 0 ? "neg" : "pos"), "=", "Saldo", `<em class="${sm < 0 ? "neg" : "pos"}">${sinal(sm)}</em>`, sinalR(vm), `<em class="${sa < 0 ? "neg" : "pos"}">${sinal(sa)}</em>`, sinalR(va))}
-      </div>
-      ${m.length ? `<div class="vd-sel" id="pc-vd-sel"><b>${esc(mesRot(ult.mes))}</b><span>${int(ult.vendas)} vendas · ${int(ult.distratos)} distratos · saldo ${sinal(ls)}</span></div>
-      <small class="vd-dica">Deslize o dedo sobre o gráfico para trocar o mês.</small>
+      <table class="pc-vd-tab"><thead><tr><th></th><th>No mês</th><th>Em ${ano}</th></tr></thead><tbody>
+        <tr><td><i class="ven"></i>Vendas</td><td><b>${int(v.mes.vendas)}</b><small>${curto(v.mes.vgv)}</small></td><td><b>${int(v.ano.vendas)}</b><small>${curto(v.ano.vgv)}</small></td></tr>
+        <tr><td><i class="dis"></i>Distratos</td><td><b>${int(v.mes.distratos)}</b><small>${curto(v.mes.valorDistratos)}</small></td><td><b>${int(v.ano.distratos)}</b><small>${curto(v.ano.valorDistratos)}</small></td></tr>
+      </tbody></table>
+      ${m.length ? `<div class="vd-nav"><button type="button" class="vd-nav-b" data-pc-mes="-1" aria-label="Mês anterior">‹</button><div class="vd-sel" id="pc-vd-sel"><b>${esc(mesRot(ult.mes))}</b><span>${int(ult.vendas)} vendas · ${int(ult.distratos)} distratos · saldo ${sinal(ls)}</span></div><button type="button" class="vd-nav-b" data-pc-mes="1" aria-label="Próximo mês" disabled>›</button></div>
+      <small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo para os lados.</small>
       <div class="vd-graf-box"><canvas id="pc-g-vendas"></canvas></div>` : ""}
       ${emps.length > 1 ? `<table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Vend. mês</th><th>Vend. ano</th><th>Distr. ano</th><th>Saldo</th></tr></thead>
         <tbody>${emps.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.vendasMes)}</td><td>${int(e.vendasAno)}</td><td class="${e.distratosAno ? "ruim" : ""}">${int(e.distratosAno)}</td><td>${sinal((e.vendasAno || 0) - (e.distratosAno || 0))}</td></tr>`).join("")}</tbody></table>` : ""}
@@ -304,41 +297,23 @@
     const fx = i.faixas || [];
     const totV = fx.reduce((a, f) => a + (Number(f.valor) || 0), 0) || Number(i.valor) || 0;
     const acima90 = fx.filter((f) => f.id === "91a180" || f.id === "mais180").reduce((a, f) => a + (Number(f.valor) || 0), 0);
-    const emDia = Math.max(0, (i.ativos || 0) - (i.lotes || 0));
     const pctTot = (v) => pc(v, totV);
     const U = window.IntegraUI;
     const hero = U ? U.hero({
       rotulo: "Valor vencido em aberto",
       valor: curto(i.valor),
-      sub: `${pc(i.valor, i.carteira)} da carteira bruta de ${curto(i.carteira)}`,
-      lado: { v: int(i.lotes), r: i.lotes === 1 ? "contrato em atraso" : "contratos em atraso" },
-      kpis: [
-        { v: pctTxt(i.pctLotes), r: `dos ${int(i.ativos)} ativos atrasados` },
-        { v: int(emDia), r: "contratos em dia" },
-        { v: brl(i.ticketAtraso).replace(/,\d\d$/, ""), r: "vencido médio por contrato" },
-        { v: pctTot(acima90), r: "do vencido há mais de 90 dias", cls: acima90 > 0 ? "neg" : "" }
-      ]
+      sub: `${pc(i.valor, i.carteira)} da carteira bruta`,
+      lado: { v: int(i.lotes), r: `${i.lotes === 1 ? "contrato" : "contratos"} em atraso · ${pctTxt(i.pctLotes)}` }
     }) : "";
-    const max = Math.max(1, ...fx.map((f) => Number(f.valor) || 0));
-    const faixas = fx.map((f, k) => {
-      const cor = COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)], zero = !(f.valor > 0);
-      return `<div class="pc-in-fx${zero ? " zero" : ""}">
-        <div class="pc-in-fx-top"><span><i style="background:${cor}"></i>${esc(f.nome)}</span><b>${curto(f.valor)}</b></div>
-        <div class="pc-in-fx-bar"><i style="width:${zero ? 0 : Math.max(2, f.valor / max * 100).toFixed(1)}%;background:${cor}"></i></div>
-        <small>${int(f.lotes)} ${f.lotes === 1 ? "contrato" : "contratos"} · ${pctTot(f.valor)} do vencido</small>
-      </div>`;
-    }).join("");
+    const cor = (k) => COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)];
+    const faixas = fx.map((f, k) => `<li class="${f.valor > 0 ? "" : "zero"}"><i style="background:${cor(k)}"></i><span>${esc(f.nome)}</span><small>${int(f.lotes)} ${f.lotes === 1 ? "contrato" : "contratos"}</small><b>${curto(f.valor)}</b></li>`).join("");
     const emps = i.empreendimentos || [];
-    const maxE = Math.max(1, ...emps.map((e) => Number(e.valor) || 0));
-    const porEmp = emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3><div class="pc-in-emps">${emps.map((e, k) => `<div class="pc-in-emp">
-        <div class="pc-in-emp-top"><span class="pc-in-pos">${k + 1}</span><span class="pc-in-nome">${esc(String(e.nome || "").replace(/^[A-ZÇÃÉÍÓÚÂÊÔ ]+ - /, ""))}</span><b>${curto(e.valor)}</b></div>
-        <div class="pc-in-fx-bar"><i style="width:${Math.max(2, e.valor / maxE * 100).toFixed(1)}%"></i></div>
-        <small>${int(e.lotes)} ${e.lotes === 1 ? "contrato" : "contratos"} em atraso · ${pctTot(e.valor)} do vencido</small>
-      </div>`).join("")}</div></section>` : "";
+    const porEmp = emps.length > 1 ? `<section class="card pc-card"><h3>Por empreendimento</h3><ul class="pc-in-lista">${emps.map((e) => `<li><span>${esc(nomeCurtoObra(e.nome))}</span><small>${int(e.lotes)} ${e.lotes === 1 ? "contrato" : "contratos"}</small><b>${curto(e.valor)}</b></li>`).join("")}</ul></section>` : "";
     return `${hero}
       <section class="card pc-card"><h3>Há quanto tempo está vencido</h3>
-        ${totV > 0 ? `<div class="pc-ag-pilha" role="img" aria-label="Divisão do vencido por tempo de atraso">${fx.map((f, k) => f.valor > 0 ? `<i style="flex:${f.valor} 1 0;background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}">${f.valor / totV >= 0.12 ? pctTot(f.valor) : ""}</i>` : "").join("")}</div>` : ""}
-        <div class="pc-in-fxs">${faixas}</div>
+        ${totV > 0 ? `<div class="pc-ag-pilha" role="img" aria-label="Divisão do vencido por tempo de atraso">${fx.map((f, k) => f.valor > 0 ? `<i style="flex:${f.valor} 1 0;background:${cor(k)}">${f.valor / totV >= 0.12 ? pctTot(f.valor) : ""}</i>` : "").join("")}</div>` : ""}
+        <ul class="pc-in-lista">${faixas}</ul>
+        ${acima90 > 0 ? `<p class="pc-in-frase"><b>${pctTot(acima90)}</b> do vencido está há mais de 90 dias.</p>` : ""}
       </section>
       ${porEmp}
       <p class="pc-nota">Atraso = dias desde a parcela vencida mais antiga de cada contrato. Valor vencido pelo valor de face, sem juros e multa. Só totais, sem dados de clientes.</p>`;
@@ -389,7 +364,11 @@
         resumo: "Liberar e desligar os e-mails que veem esta parceria",
         html: () => htmlAcessos() }
     ];
-    return lista.filter((t) => t.se !== false);
+    // 13/12/2026: tópicos ocultos pelo ADM não aparecem para o parceiro (nem na simulação); na visão interna ficam com o selo.
+    const oc = new Set(d.ocultos || []);
+    const comoParceiro = !(est.eu && est.eu.tipo === "interno") || est.opts.simular;
+    return lista.filter((t) => t.se !== false && !(comoParceiro && oc.has(t.id)))
+      .map((t) => (oc.has(t.id) ? Object.assign({}, t, { resumo: `<span class="pc-oculto">oculto para o parceiro</span> ` + t.resumo }) : t));
   }
   /* 13/12/2026: verbas de marketing e comercial (VGV × % do centro de custo), cálculo do Budget no servidor. */
   const corVerba = (p) => (p == null ? "#94a3b8" : p > 100 ? "#dc2626" : p > 85 ? "#f59e0b" : "#1b8253");
@@ -479,7 +458,7 @@
   function htmlInicio(d) {
     const ts = topicos(d), grupos = [];
     ts.forEach((t) => { if (grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
-    return htmlVerbasInicio(d) + grupos.map((g) => `<div class="pc-grupo">${esc(g)}</div><div class="pc-topicos">${ts.filter((t) => t.grupo === g).map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
+    return grupos.map((g) => `<div class="pc-grupo">${esc(g)}</div><div class="pc-topicos">${ts.filter((t) => t.grupo === g).map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
         <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`).join("")
       + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
   }
@@ -535,8 +514,16 @@
         <div><small>Média bruta por mês</small><b>${curto(r.mediaMes12)}</b><span>${int(r.contratos)} contratos pagando</span></div>
       </div>
       <div class="pc-graf"><canvas id="pc-g-12"></canvas></div>
-      <p class="pc-nota">Valor bruto: soma das parcelas em aberto pelo valor de face, sem correção, juros ou descontos. Não desconta inadimplência, antecipações nem distratos futuros. Não conta quitados nem distratados.</p>
+      ${notaFluxo(r)}
     </section>`;
+  }
+  /* 13/12/2026: o fluxo vem das parcelas lançadas no Sienge (conferência do estoque); nada é estimado. Empreendimento
+     ainda sem a conferência aparece com o aviso, e o fluxo dele mostra só as próximas parcelas guardadas. */
+  function notaFluxo(r) {
+    const em = r.fluxoEm ? " Posição de " + r.fluxoEm.split("-").reverse().join("/") + "." : "";
+    const falta = r.faltam && r.faltam.length
+      ? `<p class="pc-aviso">${r.semFluxo > 1 ? curto(r.semFluxo) + " da carteira ainda" : "Parte da carteira ainda"} sem as datas das parcelas carregadas${r.faltam.length ? " (" + esc(r.faltam.map(nomeCurtoObra).join(", ")) + ")" : ""}: fica fora das barras até a próxima atualização (7h). Nada é estimado.</p>` : "";
+    return `${falta}<p class="pc-nota">Parcelas lançadas no Sienge, pelo valor de face, sem correção, juros ou descontos. Não conta quitados nem distratados.${em}</p>`;
   }
   function htmlRecebAnos(r) {
     const tot = r.aVencer || 0;
@@ -547,9 +534,8 @@
         <div><small>Carteira bruta a receber</small><b>${curto(r.aVencer)}</b><span>última parcela ${ultimaTxt(r)}</span></div>
         <div class="ruim"><small>Vencido em aberto</small><b>${curto(r.vencido)}</b><span>fora do fluxo</span></div>
       </div>
-      <div class="pc-anos">${(r.anos || []).map((a) => { const proj = Number(a.proj) || 0, real = Math.max(0, a.valor - proj); return `<div class="pc-ano"><span>${esc(a.ano)}</span><span class="pc-fbar pc-fbar2"><i style="width:${(real / maxA * 100).toFixed(1)}%"></i><i class="proj" style="width:${(proj / maxA * 100).toFixed(1)}%"></i></span><b>${curto(a.valor)}</b><small>${pc(a.valor, tot)}</small></div>`; }).join("")}</div>
-      ${r.projetado > 0 ? `<div class="pc-anos-leg"><span><i></i>Parcelas lançadas</span><span><i class="proj"></i>Saldo restante, pela parcela atual</span></div>` : ""}
-      <p class="pc-nota">Valor bruto: soma das parcelas em aberto pelo valor de face, sem correção, juros ou descontos. Não desconta inadimplência, antecipações nem distratos futuros. Não conta quitados nem distratados.${r.projetado > 0 ? ` A base do Integra guarda as próximas 24 parcelas de cada contrato; o saldo depois delas (${curto(r.projetado)}) é distribuído mês a mês pelo valor da última parcela, até fechar o saldo do contrato.` : ""}</p>
+      <div class="pc-anos">${(r.anos || []).map((a) => `<div class="pc-ano"><span>${esc(a.ano)}</span><span class="pc-fbar"><i style="width:${(a.valor / maxA * 100).toFixed(1)}%"></i></span><b>${curto(a.valor)}</b><small>${pc(a.valor, tot)}</small></div>`).join("")}</div>
+      ${notaFluxo(r)}
     </section>`;
   }
 
@@ -648,10 +634,32 @@
     return `<section class="card pc-card" id="pc-acessos">
       <h3>Acessos dos parceiros <small>só administrador</small></h3>
       ${lista === null ? `<p class="muted">Carregando…</p>` : lista.length ? `<ul class="pc-acs">${lista.map((a) => `<li class="${a.ativo ? "" : "off"}"><span>${esc(a.email)}<small>${a.ativo ? "liberado" : "desligado"}${a.criado_por ? " · por " + esc(a.criado_por) : ""}</small></span><button type="button" class="vd-link" data-ac="${esc(a.email)}" data-on="${a.ativo ? "0" : "1"}">${a.ativo ? "Desligar" : "Religar"}</button></li>`).join("")}</ul>` : `<p class="muted">Nenhum parceiro liberado nesta parceria.</p>`}
+      ${htmlVisibilidade()}
       <div class="pc-novo"><input type="email" id="pc-email" placeholder="e-mail do parceiro" autocomplete="off"><button type="button" class="btn" id="pc-liberar">Liberar</button></div>
       ${est.msgAcesso ? `<p class="pc-nota">${esc(est.msgAcesso)}</p>` : ""}
       <p class="pc-nota">O parceiro precisa ser convidado como usuário externo no Entra ID da Moura Leite. Depois ele entra em integra-mouraleite.vercel.app/vistoria-app com o e-mail dele e vê só esta parceria.</p>
     </section>`;
+  }
+  const TOPICOS_VIS = [["vendas", "Vendas e distratos"], ["perfil", "Perfil das vendas"], ["estoque", "Estoque de lotes"], ["receb", "Recebimento nos próximos 12 meses"],
+    ["anos", "Recebíveis ao longo dos anos"], ["carteira", "Situação dos contratos"], ["inad", "Inadimplência"], ["vmkt", "Verba de marketing"], ["vcom", "Verba comercial"], ["obras", "Andamento da obra"]];
+  function htmlVisibilidade() {
+    const d = (est.dados[est.sel] || {}).d;
+    if (!d) return "";
+    const oc = new Set(d.ocultos || []);
+    return `<div class="pc-vis"><b>O que esta parceria vê</b>
+      ${TOPICOS_VIS.map(([id, nome]) => `<label class="pc-vis-l"><span>${esc(nome)}</span><input type="checkbox" data-pc-vis="${id}" ${oc.has(id) ? "" : "checked"}></label>`).join("")}
+      ${est.msgVis ? `<p class="pc-nota">${esc(est.msgVis)}</p>` : ""}</div>`;
+  }
+  async function gravarVisibilidade() {
+    const r = est.raiz; if (!r) return;
+    const ocultos = [...r.querySelectorAll("[data-pc-vis]")].filter((x) => !x.checked).map((x) => x.getAttribute("data-pc-vis"));
+    est.msgVis = "Gravando…"; pintarAcessos();
+    try {
+      const o = await api("?acao=visibilidade", { parceria: est.sel, ocultos });
+      const d = (est.dados[est.sel] || {}).d; if (d) d.ocultos = o.ocultos || ocultos;
+      est.msgVis = "Gravado. O parceiro vê só os tópicos marcados.";
+    } catch (e) { est.msgVis = e.message; }
+    pintarAcessos();
   }
   function pintarAcessos() {
     const box = est.raiz && est.raiz.querySelector("#pc-acessos");
@@ -664,6 +672,7 @@
     if (!r) return;
     const b = r.querySelector("#pc-liberar");
     if (b) b.onclick = () => { const e = String((r.querySelector("#pc-email") || {}).value || "").trim().toLowerCase(); if (e) gravarAcesso(e, true); };
+    r.querySelectorAll("[data-pc-vis]").forEach((x) => { x.onchange = gravarVisibilidade; });
     r.querySelectorAll("[data-ac]").forEach((x) => { x.onclick = () => gravarAcesso(x.getAttribute("data-ac"), x.getAttribute("data-on") === "1"); });
   }
 
@@ -779,24 +788,38 @@
       const v = ch.scales && ch.scales.x ? ch.scales.x.getValueForPixel(ev.clientX - r.left) : 0;
       return Math.max(0, Math.min(s.length - 1, Math.round(Number(v) || 0)));
     };
+    // 13/12/2026: setas ‹ › e arraste por eventos de toque (os de ponteiro eram cancelados pelo navegador no celular).
+    const setas = () => est.raiz && est.raiz.querySelectorAll("[data-pc-mes]").forEach((b) => {
+      const d = Number(b.getAttribute("data-pc-mes")); b.disabled = d < 0 ? selI <= 0 : selI >= s.length - 1; });
+    const mostrar2 = (i) => { mostrar(i); setas(); };
+    if (est.raiz) est.raiz.querySelectorAll("[data-pc-mes]").forEach((b) => {
+      b.onclick = () => mostrar2(Math.max(0, Math.min(s.length - 1, selI + Number(b.getAttribute("data-pc-mes")))));
+    });
+    setas();
     cv.style.touchAction = "pan-y";
     let a = null;
-    cv.addEventListener("pointerdown", (ev) => { if (ev.pointerType === "mouse" && ev.button !== 0) return; a = { x0: ev.clientX, y0: ev.clientY, id: ev.pointerId, ativo: false }; });
-    cv.addEventListener("pointermove", (ev) => {
-      if (!a || ev.pointerId !== a.id) return;
+    const pt = (ev) => (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]) || ev;
+    const inicio = (ev) => { const p = pt(ev); a = { x0: p.clientX, y0: p.clientY, ativo: false }; };
+    const mover = (ev) => {
+      if (!a) return;
+      const p = pt(ev);
       if (!a.ativo) {
-        const dx = Math.abs(ev.clientX - a.x0), dy = Math.abs(ev.clientY - a.y0);
-        if (dy > dx && dy > 8) { a = null; return; }
+        const dx = Math.abs(p.clientX - a.x0), dy = Math.abs(p.clientY - a.y0);
+        if (dy > dx && dy > 10) { a = null; return; }
         if (dx < 6) return;
         a.ativo = true;
-        try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
       }
-      ev.preventDefault();
-      mostrar(idxDe(ev));
-    });
-    const fim = (ev) => { if (a && ev.pointerId === a.id) { if (!a.ativo) mostrar(idxDe(ev)); a = null; } };
-    cv.addEventListener("pointerup", fim);
-    cv.addEventListener("pointercancel", () => { a = null; });
+      if (ev.cancelable) ev.preventDefault();
+      mostrar2(idxDe(p));
+    };
+    const fim = (ev) => { if (!a) return; if (!a.ativo) mostrar2(idxDe(pt(ev))); a = null; };
+    cv.addEventListener("touchstart", inicio, { passive: true });
+    cv.addEventListener("touchmove", mover, { passive: false });
+    cv.addEventListener("touchend", fim);
+    cv.addEventListener("touchcancel", () => { a = null; });
+    cv.addEventListener("mousedown", (ev) => { if (ev.button === 0) inicio(ev); });
+    cv.addEventListener("mousemove", (ev) => { if (a && ev.buttons) mover(ev); });
+    cv.addEventListener("mouseup", fim);
   }
 
   function pintar() {

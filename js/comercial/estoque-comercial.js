@@ -3848,6 +3848,8 @@ const EstoqueComercialApp = {
       let ultimaBaixa = "";
       const porDia = {};
       const abertas = [];
+      // 13/12/2026: saldo a vencer de TODAS as parcelas, por mês (o abertas guarda só as 24 primeiras).
+      const porMes = {};
       Object.values(b.parcelas).forEach((partes) => {
         const ps = Object.values(partes);
         const saldo = ps.reduce((t, p) => t + (Number(p.currentBalance) || 0), 0);
@@ -3860,6 +3862,7 @@ const EstoqueComercialApp = {
             vencidoComAcrescimo += ps.reduce((t, p) => t + Math.max(Number(p.currentBalanceWithAddition) || 0, Number(p.currentBalance) || 0), 0);
           }
           abertas.push({ due, val: saldo, overdue: atrasada, ...this.parcelaIdent(ps[0]) });
+          if (due && !atrasada) porMes[due.slice(0, 7)] = (porMes[due.slice(0, 7)] || 0) + saldo;
         }
         ps.forEach((p) => (p.receipts || []).forEach((rc) => {
           if (/distrat|cancel|reparcel|repactu/i.test(String(rc && rc.type || ""))) return;
@@ -3878,7 +3881,7 @@ const EstoqueComercialApp = {
         const naFila = this.filaCarregada() ? Number(this.ensureDefaulterIndex().byRb.get(String(b.id))) || 0 : 0;
         vencidoComAcrescimo = naFila > 0.009 ? Math.max(naFila, vencido) : this.vencidoComRegraRelatorio(b.parcelas, hoje);
       }
-      return { ...b, aberto, vencido, vencidoComAcrescimo, recebido, ultimaBaixa, porDia, nParcelas: Object.keys(b.parcelas).length, abertas: abertas.slice(0, 24) };
+      return { ...b, aberto, vencido, vencidoComAcrescimo, recebido, ultimaBaixa, porDia, nParcelas: Object.keys(b.parcelas).length, abertas: abertas.slice(0, 24), porMes };
     });
   },
 
@@ -4195,6 +4198,9 @@ const EstoqueComercialApp = {
     let reabertos = 0;
     let reativados = 0;
     let quitadosNovos = 0;
+    // 13/12/2026: carteira a vencer do empreendimento mês a mês, com todas as parcelas reais (portal do parceiro).
+    const carteiraMes = {};
+    const carteiraVistos = new Set();
     const revogados = bills.filter((b) => b.revoked);
     // Título cujas unidades no Sienge existem no Integra pertence a elas: o número do título gravado em outra
     // unidade (ex.: "SPA" e "CASA SPA" com o título 16955) não pode puxar o mesmo saldo duas vezes.
@@ -4289,6 +4295,7 @@ const EstoqueComercialApp = {
       };
       if (aberto > 0.009) {
         if (fin0 === "Quitado") reabertos += 1;
+        mine.forEach((b) => { if (carteiraVistos.has(b.id)) return; carteiraVistos.add(b.id); Object.keys(b.porMes || {}).forEach((m) => { carteiraMes[m] = (carteiraMes[m] || 0) + b.porMes[m]; }); });
         return {
           ...base,
           relFin: vencido > 0.009 ? "inadimplente" : "adimplente",
@@ -4388,7 +4395,8 @@ const EstoqueComercialApp = {
       reativados,
       quitadosNovos,
       rateio: extrato.somados,
-      rateioFalhas: extrato.falhas
+      rateioFalhas: extrato.falhas,
+      carteiraMes: Object.keys(carteiraMes).sort().reduce((o, m) => { o[m] = Math.round(carteiraMes[m] * 100) / 100; return o; }, {})
     };
     if (!this.state.conferencias) this.state.conferencias = {};
     this.state.conferencias[String(ccId)] = this.state.conferencia;
@@ -4466,7 +4474,9 @@ const EstoqueComercialApp = {
       titulosSemUnidade: c.semUnidade,
       unidadesSemTitulo: c.semTitulo,
       titulosInexistentes: c.titulosInexistentes || [],
-      rateioFalhas: c.rateioFalhas || []
+      rateioFalhas: c.rateioFalhas || [],
+      carteiraMes: c.carteiraMes || null,
+      carteiraEm: c.at || null
     };
   },
 

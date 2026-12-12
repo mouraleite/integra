@@ -459,17 +459,14 @@
       .slice(0, 3);
     const topV = lista("v"), topD = lista("d");
     const nosDois = new Set(topV.filter((id) => topD.indexOf(id) >= 0));
-    // 10/12/2026: um ranking por vez (abas Mais vendem / Mais distratam), linhas mais arejadas.
+    // 13/12/2026: ranking em lista simples (posição, empreendimento, número), alinhado à esquerda.
+    const curtoEmp = (n) => String(n || "").replace(/^[A-ZÇÃÁÉÍÓÚÂÊÔÕ ]+ - /, "");
     const rank = (ids, k) => {
-      if (!ids.length) return `<small class="ini-sub ini-rk-vazio">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período.</small>`;
-      const max = emp[ids[0]][k] || 1;
-      return ids.map((id, i) => {
+      if (!ids.length) return `<p class="ini-tp-vazio">${k === "v" ? "Nenhuma venda" : "Nenhum distrato"} no período.</p>`;
+      return `<ol class="ini-tp-lista">${ids.map((id, i) => {
         const e = emp[id], dois = nosDois.has(id), s = e.v - e.d;
-        return `<div class="ini-rk2"><span class="ini-rk-n">${i + 1}</span>
-          <span class="ini-rk2-c"><span class="ini-rk2-top"><span class="ini-rk-nome">${esc(e.nome)}</span><b class="ini-rk-q">${e[k]}</b></span>
-            <span class="ini-rk-bar"><i style="width:${(e[k] / max * 100).toFixed(1)}%"></i></span>
-            ${dois ? `<span class="ini-rk-dois">⇄ ${k === "v" ? `também distratou ${e.d}` : `também vendeu ${e.v}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></span>` : ""}</span></div>`;
-      }).join("");
+        return `<li><span class="ini-tp-n">${i + 1}</span><span class="ini-tp-nome">${esc(curtoEmp(e.nome))}${dois ? `<small>${k === "v" ? `${e.d} distrato${e.d === 1 ? "" : "s"}` : `${e.v} venda${e.v === 1 ? "" : "s"}`} · saldo <b class="${cls(s)}">${sinal(s)}</b></small>` : ""}</span><b class="ini-tp-q">${e[k]}</b></li>`;
+      }).join("")}</ol>`;
     };
     const rk = resumo.rk === "d" ? "d" : "v";
     const nomePer = per === "hoje" ? "hoje" : per === "semana" ? "na semana (desde " + esc(v.desde) + ")" : "no mês";
@@ -481,10 +478,10 @@
         <div class="s ${cls(saldo)}"><b>${sinal(saldo)}</b><span>saldo</span></div>
       </div>
       ${barra}
-      <div class="ini-rks ini-rk ${rk}">
-        <div class="ini-rk-abas"><button type="button" class="${rk === "v" ? "on v" : ""}" data-rk="v">🏆 Mais vendem</button><button type="button" class="${rk === "d" ? "on d" : ""}" data-rk="d">⚠️ Mais distratam</button></div>
+      <div class="ini-tp ini-tp-${rk}">
+        <div class="ini-tp-abas"><button type="button" class="${rk === "v" ? "on" : ""}" data-rk="v">Mais vendem</button><button type="button" class="${rk === "d" ? "on" : ""}" data-rk="d">Mais distratam</button></div>
         ${rank(rk === "v" ? topV : topD, rk)}
-        <small class="ini-sub ini-rk-per">Top 3 ${nomePer}</small>
+        <small class="ini-tp-per">Top 3 ${nomePer}</small>
       </div>
     </div>`;
   }
@@ -501,7 +498,32 @@
   // 12/12/2026: ordem dos assuntos escolhida pela pessoa (segurar e arrastar), guardada no aparelho por usuário.
   const chaveOrdem = () => "integra-celular-home-ordem:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
   function ordemSecoes() { try { const o = JSON.parse(localStorage.getItem(chaveOrdem()) || "[]"); return Array.isArray(o) ? o : []; } catch (e) { return []; } }
-  function guardarOrdem(ids) { try { localStorage.setItem(chaveOrdem(), JSON.stringify(ids)); } catch (e) {} }
+  function guardarOrdem(ids) { try { localStorage.setItem(chaveOrdem(), JSON.stringify(ids)); } catch (e) {} salvarPrefServidor(); }
+  /* 13/12/2026: preferências (ordem da Início e favoritos da barra) também no servidor, por usuário,
+     para valerem em outro aparelho ou depois de limpar o navegador. O servidor vale mais que o aparelho. */
+  const chavePref = () => "app_celular/pref:" + String((estado.usuario && estado.usuario.email) || "").toLowerCase();
+  let prefTimer = null;
+  function salvarPrefServidor() {
+    if (estado.simulando || !estado.usuario || !window.DadosNucleo || !window.DadosNucleo.trocarConfiguracao) return;
+    clearTimeout(prefTimer);
+    prefTimer = setTimeout(() => {
+      let favs = [];
+      try { favs = JSON.parse(localStorage.getItem(chaveFav()) || "[]") || []; } catch (e) {}
+      const pref = { ordem: ordemSecoes(), favs: Array.isArray(favs) ? favs : [], em: new Date().toISOString() };
+      window.DadosNucleo.trocarConfiguracao(chavePref(), () => JSON.stringify(pref)).catch(() => {});
+    }, 800);
+  }
+  async function carregarPrefServidor() {
+    if (estado.simulando || !estado.usuario || !window.DadosNucleo || !window.DadosNucleo.lerConfiguracao) return false;
+    try {
+      let v = await window.DadosNucleo.lerConfiguracao(chavePref());
+      if (!v) return false;
+      if (typeof v === "string") v = JSON.parse(v);
+      if (Array.isArray(v.ordem)) localStorage.setItem(chaveOrdem(), JSON.stringify(v.ordem));
+      if (Array.isArray(v.favs)) localStorage.setItem(chaveFav(), JSON.stringify(v.favs.slice(0, MAX_FAV)));
+      return true;
+    } catch (e) { return false; }
+  }
   function secao(id, ic, tit, resumoTxt, corpo, ir, cls) {
     const ab = abertos.has(id);
     return `<section class="ini-sec${ab ? " aberta" : ""}${cls ? " " + cls : ""}" data-sec-id="${id}">
@@ -947,7 +969,7 @@
     const auto = rankUso().filter((id) => ids.includes(id) && !favs.includes(id)).slice(0, Math.max(0, MAX_FAV - favs.length));
     return { favs, auto, todos: favs.concat(auto) };
   }
-  function guardarFav(lista) { try { localStorage.setItem(chaveFav(), JSON.stringify(lista.slice(0, MAX_FAV))); } catch (e) {} }
+  function guardarFav(lista) { try { localStorage.setItem(chaveFav(), JSON.stringify(lista.slice(0, MAX_FAV))); } catch (e) {} salvarPrefServidor(); }
   const INICIO = { id: "inicio", nome: "Início", icone: "🏠" };
 
   function htmlNav() {
@@ -1257,6 +1279,7 @@
           try { estado.perms = await lerPermissoes(perfilAlvo); } catch (e) { estado.perms = {}; }
         } else { try { sessionStorage.removeItem("integra-como"); } catch (e) {} }
       }
+      try { await Promise.race([carregarPrefServidor(), new Promise((r) => setTimeout(r, 2500))]); } catch (e) {}
       const mods = liberados();
       if (!mods.length) {
         telaAviso("Acesso não liberado", "Seu perfil no Integra ainda não tem nenhum menu liberado para o celular (Vistoria ou Dashboard Comercial). Peça ao administrador.");

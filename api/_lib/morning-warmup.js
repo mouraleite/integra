@@ -145,10 +145,10 @@ async function runRiscoCancelamento() {
   const titulosDia = [...new Set(bills.map((b) => riscoCore.tituloId(b.saleId)).filter(Boolean))];
   const estoque = new Map();
   for (let i = 0; i < titulosDia.length; i += 300) {
-    const r = await sb.from("estoque_comercial").select("receivable_bill_id, contract_id, contract_value, received_amount").in("receivable_bill_id", titulosDia.slice(i, i + 300));
+    const r = await sb.from("estoque_comercial").select("receivable_bill_id, contract_id, contract_value, received_amount, date").in("receivable_bill_id", titulosDia.slice(i, i + 300));
     if (r.error) throw new Error(r.error.message);
     (r.data || []).forEach((l) => {
-      estoque.set(String(l.receivable_bill_id), { contratoId: l.contract_id, valor: Number(l.contract_value) || 0, pago: Number(l.received_amount) || 0 });
+      estoque.set(String(l.receivable_bill_id), { contratoId: l.contract_id, valor: Number(l.contract_value) || 0, pago: Number(l.received_amount) || 0, data: l.date ? String(l.date).slice(0, 10) : "" });
     });
   }
 

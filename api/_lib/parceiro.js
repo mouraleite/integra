@@ -249,6 +249,16 @@ async function montarResumo(parceria, hoje, filtro) {
     const doc = (k) => ((r.data || []).find((x) => x.chave === k) || {}).valor || null;
     verbas = core.verbasParceria(doc("marketing/budget_celular"), doc("comercial/budget_celular"), emps);
   } catch (e) { console.warn("[parceiro] verbas: " + (e && e.message)); }
+  // 13/12/2026: carteira a vencer mês a mês da conferência do estoque com o Sienge (todas as parcelas reais).
+  let carteira = {};
+  try {
+    const r = await supabaseAdmin().from("estoque_comercial_controle").select("dados").eq("id", "_conferencia_geral").maybeSingle();
+    if (r.error) throw r.error;
+    const set = new Set(emps.map(String));
+    ((r.data && r.data.dados && r.data.dados.ccs) || []).forEach((c) => {
+      if (c && set.has(String(c.ccId)) && c.carteiraMes) carteira[String(c.ccId)] = { meses: c.carteiraMes, em: c.carteiraEm || null };
+    });
+  } catch (e) { console.warn("[parceiro] carteira: " + (e && e.message)); }
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
   return {
     parceria: { id: parceria.id, nome: core.nomeParceria(parceria), empresa: parceria.company_name || "" },
@@ -257,7 +267,7 @@ async function montarResumo(parceria, hoje, filtro) {
     vendas: vd,
     avisoVendas: aviso || "",
     estoque: core.resumoEstoque(lotes, hoje, contratos.concat(vendas)),
-    recebiveis: core.recebiveis(lotes, hoje),
+    recebiveis: core.recebiveis(lotes, hoje, carteira),
     inadimplencia: core.inadimplencia(lotes, hoje),
     obras: core.obrasComConcluidas(obras, emps.filter((id) => lotes.some((l) => String(l.enterprise_id) === id && core.codigoEstoque(l) === "V")).map((id) => ({ id, nome: nomes[id] }))),
     verbas,
@@ -276,6 +286,25 @@ async function registrarAuditoria(por, detalhe) {
       details: detalhe, extra: {}, criado_em: agora, atualizado_em: agora
     });
   } catch (e) {}
+}
+
+/* 13/12/2026: o que cada parceria vê no portal (configuracoes "parceiros/visibilidade" = { <parceriaId>: [ids ocultos] }).
+   Só o administrador muda. Para quem entra como parceiro, os blocos ocultos de verba, perfil e obra nem saem do servidor. */
+const TOPICOS_OCULTAVEIS = ["vendas", "perfil", "estoque", "receb", "anos", "carteira", "inad", "vmkt", "vcom", "obras"];
+const CHAVE_VIS = "parceiros/visibilidade";
+async function lerVisibilidade() {
+  const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", CHAVE_VIS).maybeSingle();
+  if (r.error) throw r.error;
+  return (r.data && r.data.valor && typeof r.data.valor === "object") ? r.data.valor : {};
+}
+function aplicarOcultos(dados, ocultos, ehParceiro) {
+  const out = Object.assign({}, dados, { ocultos: ocultos.slice() });
+  if (!ehParceiro) return out;
+  const fora = new Set(ocultos);
+  if (fora.has("vmkt") || fora.has("vcom")) out.verbas = Object.assign({}, dados.verbas || {}, fora.has("vmkt") ? { mkt: null } : {}, fora.has("vcom") ? { comercial: null } : {});
+  if (fora.has("perfil") && out.vendas) out.vendas = Object.assign({}, out.vendas, { perfil: null });
+  if (fora.has("obras")) out.obras = [];
+  return out;
 }
 
 module.exports = async function handler(req, res) {
@@ -318,7 +347,9 @@ module.exports = async function handler(req, res) {
         dados = await montarResumo(p, new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), []);
         cache.set(id + "|", { em: Date.now(), dados });
       }
-      const V = dados.verbas || {};
+      let ocN = [];
+      try { ocN = (await lerVisibilidade())[id] || []; } catch (e) {}
+      const V = aplicarOcultos(dados, ocN, pode.tipo === "parceiro").verbas || {};
       const tem = [V.mkt, V.comercial].some((b) => b && (b.planos || []).some((pl) => (pl.pagamentos || []).concat(pl.pendentes || []).some((x) => x[0] === titulo)));
       if (!tem) return responder(res, 404, { error: "Título não encontrado nesta parceria." });
       const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
@@ -345,14 +376,30 @@ module.exports = async function handler(req, res) {
       const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); // dia de Brasília
       const filtro = String(q.get("emps") || "").split(",").map((x) => x.trim()).filter((x) => /^\d{1,10}$/.test(x)).sort();
       const chave = id + "|" + filtro.join(",");
+      let ocultos = [];
+      try { const vis = await lerVisibilidade(); ocultos = Array.isArray(vis[id]) ? vis[id].filter((x) => TOPICOS_OCULTAVEIS.includes(x)) : []; } catch (e) { console.warn("[parceiro] visibilidade: " + (e && e.message)); }
+      const ehParceiro = pode.tipo === "parceiro";
       const c = cache.get(chave);
-      if (c && Date.now() - c.em < CACHE_MS && q.get("novo") !== "1") return responder(res, 200, c.dados);
+      if (c && Date.now() - c.em < CACHE_MS && q.get("novo") !== "1") return responder(res, 200, aplicarOcultos(c.dados, ocultos, ehParceiro));
       const [p] = await lerParcerias([id]);
       if (!p) return responder(res, 404, { error: "Parceria não encontrada." });
       const dados = await montarResumo(p, hoje, filtro);
       if (cache.size > 200) cache.clear();
       cache.set(chave, { em: Date.now(), dados });
-      return responder(res, 200, dados);
+      return responder(res, 200, aplicarOcultos(dados, ocultos, ehParceiro));
+    }
+    if (acao === "visibilidade") {
+      if (!(pode.tipo === "interno" && pode.admin)) return responder(res, 403, { error: "Só o administrador do Integra muda o que o parceiro vê." });
+      if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
+      const b = await lerCorpo(req);
+      const id = String(b.parceria || "");
+      if (!id || !(await lerParcerias([id])).length) return responder(res, 404, { error: "Parceria não encontrada." });
+      const ocultos = [...new Set((Array.isArray(b.ocultos) ? b.ocultos : []).map(String).filter((x) => TOPICOS_OCULTAVEIS.includes(x)))];
+      const vis = await lerVisibilidade();
+      if (ocultos.length) vis[id] = ocultos; else delete vis[id];
+      const w = await supabaseAdmin().from("configuracoes").upsert({ chave: CHAVE_VIS, valor: vis }, { onConflict: "chave" });
+      if (w.error) throw w.error;
+      return responder(res, 200, { ok: true, ocultos });
     }
     if (acao === "acessos" || acao === "acesso") {
       if (!(pode.tipo === "interno" && pode.admin)) return responder(res, 403, { error: "Só o administrador do Integra libera acessos de parceiros." });

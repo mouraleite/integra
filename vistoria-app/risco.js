@@ -141,7 +141,7 @@
       ["Parcelas", t.parcelas ? int(t.parcelas) + "x" : "—", ""]
     ].map((x) => `<div class="${x[2]}"><small>${x[0]}</small><b>${x[1]}</b></div>`).join("");
     const venda = [
-      ["Corretor", t.corretor || "não informado no Sienge"], ["Empresa", t.empresa], ["Título", t.titulo], ["Contrato", t.contratoId], ["Condição", t.parcelasTxt]
+      ["Corretor", t.corretor || "não informado no Sienge"], ["Empresa", t.empresa], ["Título", t.titulo], ["Contrato", t.contratoId], ["Data da venda", t.dataVenda ? t.dataVenda.split("-").reverse().join("/") : ""]
     ].filter((x) => x[1]).map((x) => `<div><small>${x[0]}</small><span>${esc(x[1])}</span></div>`).join("");
     const acao = t.susp && est.pode
       ? `<div class="rk-ficha-bl"><div class="rk-ficha-tit">Ações</div><button type="button" class="btn rk-prorr-btn" data-prorrogar="${esc(chaveLote(t))}">${pr ? "Prorrogar mais 7 dias úteis" : "Prorrogar suspensão (7 dias úteis)"}</button></div>` : "";

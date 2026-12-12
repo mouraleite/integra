@@ -1907,3 +1907,48 @@ button.pc-pl { display: block; width: 100%; text-align: left; background: none; 
 .pc-pl-sub { font-size: .75rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 8px 0 4px; }
 .pc-pend { font-style: normal; font-size: .75rem; font-weight: 700; color: #b45309; background: #fff7ed; border-radius: 8px; padding: 4px 8px; }
 button.pc-pl { margin-top: 12px; }
+/* 13/12/2026: parceiro: vendas e inadimplência mais limpas */
+.pc-vd-tab { width: 100%; border-collapse: collapse; margin: 4px 0 14px; }
+.pc-vd-tab th { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: #64748b; font-weight: 700; text-align: left; padding: 0 0 6px; }
+.pc-vd-tab td { padding: 10px 0; border-top: 1px solid #eef2f7; vertical-align: middle; font-size: .95rem; }
+.pc-vd-tab td b { display: block; font-size: 1.15rem; color: #0f172a; }
+.pc-vd-tab td small { color: #64748b; font-size: .78rem; }
+.pc-vd-tab td i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; background: #16a34a; }
+.pc-vd-tab td i.dis { background: #e11d48; }
+.pc-in-lista { list-style: none; margin: 10px 0 0; padding: 0; }
+.pc-in-lista li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #eef2f7; font-size: .95rem; }
+.pc-in-lista li:first-child { border-top: 0; }
+.pc-in-lista li i { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+.pc-in-lista li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-in-lista li small { color: #64748b; font-size: .8rem; white-space: nowrap; }
+.pc-in-lista li b { min-width: 78px; text-align: right; }
+.pc-in-lista li.zero { opacity: .45; }
+.pc-in-frase { margin: 10px 0 0; font-size: .9rem; color: #7f1d1d; }
+.pc-vis { margin: 6px 0 14px; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.pc-vis > b { display: block; margin-bottom: 6px; }
+.pc-vis-l { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid #eef2f7; font-size: .95rem; }
+.pc-vis-l input { width: 22px; height: 22px; accent-color: #15803d; }
+.pc-oculto { display: inline-block; font-size: .72rem; font-weight: 700; color: #92400e; background: #fef3c7; border-radius: 6px; padding: 1px 6px; margin-right: 4px; }
+/* 13/12/2026: Mais vendem / Mais distratam em lista simples */
+.ini-tp { border-top: 1px solid #eef1ef; padding-top: 10px; text-align: left; background: none; box-shadow: none; }
+.ini-tp-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #f1f5f3; border-radius: 10px; padding: 3px; margin-bottom: 6px; }
+.ini-tp-abas button { border: 0; background: transparent; border-radius: 8px; padding: 8px 4px; font: inherit; font-size: .82rem; font-weight: 700; color: #64748b; }
+.ini-tp-abas button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.ini-tp-v .ini-tp-abas button.on { color: #15803d; } .ini-tp-d .ini-tp-abas button.on { color: #b42318; }
+.ini-tp-lista { list-style: none; margin: 0; padding: 0; }
+.ini-tp-lista li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid #f1f5f3; }
+.ini-tp-lista li:last-child { border-bottom: 0; }
+.ini-tp-n { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #eef1ef; color: #64748b; font-size: .74rem; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.ini-tp-v li:first-child .ini-tp-n { background: #15803d; color: #fff; } .ini-tp-d li:first-child .ini-tp-n { background: #b42318; color: #fff; }
+.ini-tp-nome { flex: 1; min-width: 0; font-size: .88rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ini-tp-nome small { display: block; font-size: .72rem; font-weight: 500; color: #92400e; white-space: nowrap; }
+.ini-tp-nome small b.pos { color: #15803d; } .ini-tp-nome small b.neg { color: #b42318; }
+.ini-tp-q { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.ini-tp-v .ini-tp-q { color: #15803d; } .ini-tp-d .ini-tp-q { color: #b42318; }
+.ini-tp-per, .ini-tp-vazio { display: block; font-size: .74rem; color: #64748b; margin: 6px 0 0; }
+/* 13/12/2026: Vendas › setas para trocar o mês do gráfico */
+.vd-nav { display: flex; align-items: stretch; gap: 6px; margin: 2px 0 6px; }
+.vd-nav .vd-sel { flex: 1; margin: 0; justify-content: center; }
+.vd-nav-b { flex: 0 0 44px; min-height: 44px; border: 1px solid #cfe0d6; background: #fff; color: var(--verde); border-radius: 10px; font-size: 1.6rem; font-weight: 700; line-height: 1; cursor: pointer; }
+.vd-nav-b:active { background: #e6f2eb; }
+.vd-nav-b:disabled { opacity: .35; cursor: default; }

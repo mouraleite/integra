@@ -269,7 +269,7 @@
           </div></div>`).join("")}
       </div>
       <div class="card vd-graf"><div class="vd-graf-cab"><div class="vd-tit">Vendas, distratos e saldo por mês</div>
-        </div><div class="vd-sel" id="vd-sel"><b>${esc(rotSel)}</b><span>${int(g.vendasPeriodo)} vendas · ${int(g.distratosPeriodo)} distratos · saldo ${liq > 0 ? "+" : ""}${int(liq)}</span></div><small class="vd-dica">Deslize o dedo sobre o gráfico para trocar o mês.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+        </div><div class="vd-nav"><button type="button" class="vd-nav-b" id="vd-mes-ant" aria-label="Mês anterior">‹</button><div class="vd-sel" id="vd-sel"><b>${esc(rotSel)}</b><span>${int(g.vendasPeriodo)} vendas · ${int(g.distratosPeriodo)} distratos · saldo ${liq > 0 ? "+" : ""}${int(liq)}</span></div><button type="button" class="vd-nav-b" id="vd-mes-prox" aria-label="Próximo mês"${ehAtual ? " disabled" : ""}>›</button></div><small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo para os lados.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
       <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
         ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
           ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
@@ -322,6 +322,19 @@
       };
     });
     desenhar(g.serie);
+    // 13/12/2026: setas ‹ › trocam o mês (o arrastar sozinho não era intuitivo).
+    const passo = (d) => {
+      const { yNow, mNow } = A.todayParts();
+      const m0 = est.meses.length ? est.meses[est.meses.length - 1] : mNow;
+      let y = est.ano, m = m0 + d;
+      if (m < 1) { m = 12; y -= 1; } else if (m > 12) { m = 1; y += 1; }
+      if (y > yNow || (y === yNow && m > mNow)) return;
+      est.ano = y; est.meses = [m];
+      recarregar(false);
+    };
+    const bAnt = raiz.querySelector("#vd-mes-ant"), bProx = raiz.querySelector("#vd-mes-prox");
+    if (bAnt) bAnt.onclick = () => passo(-1);
+    if (bProx) bProx.onclick = () => passo(1);
     if (est.rolarTabela) {
       est.rolarTabela = false;
       const card = raiz.querySelector("#vd-tab-card");
@@ -685,24 +698,23 @@
         b.innerHTML = `<b>${NM_ARR[s[i].month - 1]}/${String(s[i].year).slice(2)}</b><span>${v.toLocaleString("pt-BR")} vendas · ${d.toLocaleString("pt-BR")} distratos · saldo ${l > 0 ? "+" : ""}${l.toLocaleString("pt-BR")}</span>`; }
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
     };
-    cv.addEventListener("pointerdown", (ev) => {
-      if (ev.pointerType === "mouse" && ev.button !== 0) return;
-      a = { x0: ev.clientX, y0: ev.clientY, id: ev.pointerId, ativo: false };
-    });
-    cv.addEventListener("pointermove", (ev) => {
-      if (!a || ev.pointerId !== a.id) return;
+    // 13/12/2026: no celular usa os eventos de toque (o navegador cancelava os de ponteiro e o arraste falhava).
+    const pt = (ev) => (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]) || ev;
+    const inicio = (ev) => { const p = pt(ev); a = { x0: p.clientX, y0: p.clientY, ativo: false }; };
+    const mover = (ev) => {
+      if (!a) return;
+      const p = pt(ev);
       if (!a.ativo) {
-        const dx = Math.abs(ev.clientX - a.x0), dy = Math.abs(ev.clientY - a.y0);
-        if (dy > dx && dy > 8) { a = null; return; }
+        const dx = Math.abs(p.clientX - a.x0), dy = Math.abs(p.clientY - a.y0);
+        if (dy > dx && dy > 10) { a = null; return; }
         if (dx < 6) return;
         a.ativo = true;
-        try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
       }
-      ev.preventDefault();
-      mostrar(idxDe(ev));
-    });
-    const fim = (ev, cancelou) => {
-      if (!a || ev.pointerId !== a.id) return;
+      if (ev.cancelable) ev.preventDefault();
+      mostrar(idxDe(p));
+    };
+    const fim = (cancelou) => {
+      if (!a) return;
       const foi = a.ativo; a = null;
       if (!foi) return;
       est.semClique = Date.now();
@@ -712,8 +724,20 @@
       est.ano = it.year; est.meses = [it.month];
       recarregar(false);
     };
-    cv.addEventListener("pointerup", (ev) => fim(ev, false));
-    cv.addEventListener("pointercancel", (ev) => fim(ev, true));
+    cv.addEventListener("touchstart", inicio, { passive: true });
+    cv.addEventListener("touchmove", mover, { passive: false });
+    cv.addEventListener("touchend", () => fim(false));
+    cv.addEventListener("touchcancel", () => fim(true));
+    let rato = false;
+    cv.addEventListener("mousedown", (ev) => { if (ev.button !== 0) return; rato = true; inicio(ev); });
+    // Um par só de ouvintes na janela (o gráfico é redesenhado a cada troca de mês).
+    est.ratoMove = (ev) => { if (rato) mover(ev); };
+    est.ratoUp = () => { if (rato) { rato = false; fim(false); } };
+    if (!est.ratoLigado) {
+      est.ratoLigado = true;
+      window.addEventListener("mousemove", (ev) => est.ratoMove && est.ratoMove(ev));
+      window.addEventListener("mouseup", () => est.ratoUp && est.ratoUp());
+    }
   }
 
   // 10/12/2026: aviso quando a busca termina. A pessoa pode sair da tela ou do app; ao terminar, aparece uma
