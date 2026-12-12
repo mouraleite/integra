@@ -7,7 +7,7 @@
      recebimentos@ (CAIXA_RECEBIMENTOS) e push no celular (lib/push.js, email = "cliente:" + cpf) quando as chaves
      VAPID existem. Sem CPF no corpo do e-mail. */
 const A = require("../../lib/cliente-agenda-core");
-const { supabaseAdmin } = require("./supabase-admin");
+const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { sendMail, graphMailConfigured } = require("../../lib/graph-mail");
 const push = require("../../lib/push");
 const { todayIsoSP } = require("../../lib/br-calendar");
