@@ -172,11 +172,11 @@
       rotulo: "Vendas líquidas em " + ano,
       valor: sinal(sa) + (Math.abs(sa) === 1 ? " lote" : " lotes"),
       sub: `${int(v.ano.vendas)} vendas − ${int(v.ano.distratos)} distratos · ${sinalR(va)}`,
-      lado: { v: sinal(sm), r: "no mês" },
-      kpis: [
-        v.vendidosTotal != null ? { v: int(v.vendidosTotal), r: "vendidos no total" } : null,
-        { v: pctTxt(v.taxaDistrato || 0), r: "de distratos no ano" }
-      ]
+      // 12/12/2026: sem o saldo do mês e a taxa de distrato (confundiam); o total vendido é a posição do estoque hoje.
+      kpis: v.est ? [
+        { v: int(v.est.V) + " de " + int(v.est.total), r: "lotes vendidos hoje · " + pc(v.est.V, v.est.total) },
+        { v: int(v.est.D), r: "lotes disponíveis" }
+      ] : []
     }) : "";
     return `${heroV}<section class="card pc-card">
       <h3>Vendas e distratos</h3>
@@ -331,8 +331,8 @@
     const tem12 = !!r.proximos12;
     const lista = [
       { grupo: "Comercial", id: "vendas", ic: "📈", tit: "Vendas e distratos",
-        resumo: `líquidas <b>${sinal((v.mes.vendas || 0) - (v.mes.distratos || 0))}</b> no mês · <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b> em ${ano} · <b>${int(e.V)}</b> vendidos no total`,
-        html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, vendidosTotal: e.V })) },
+        resumo: `líquidas <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b> em ${ano} · <b>${int(e.V)}</b> de ${int(e.total)} lotes vendidos`,
+        html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, est: e })) },
       { grupo: "Comercial", id: "perfil", ic: "🧭", tit: "Perfil das vendas", se: !!(v.perfil && v.perfil.vendas),
         resumo: v.perfil && v.perfil.vendas ? v.perfil.faixas.map((f) => `${esc(f.nome)} <b>${pctTxt(f.pct)}</b>`).join(" · ") : "",
         html: () => htmlPerfil(v.perfil, "Perfil das vendas de " + ano) + htmlPerfil(v.perfilMes, "Perfil das vendas do mês") },
