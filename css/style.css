@@ -15126,3 +15126,9 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .cc-table.pc-est td.pc-num { font-variant-numeric: tabular-nums; font-size: 0.74rem; }
 .cc-table.pc-est .pc-tit { font-weight: 600; color: #105436; }
 .cc-table.pc-est .pc-sub { font-size: 0.68rem; color: #94a3b8; margin-top: 1px; }
+
+/* 12/12/2026: importação de processos: observação inteira (quebra linha); demais colunas mostram o texto todo ao passar o mouse. */
+.cc-table.pc-imp-tab td.pc-imp-obs { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; padding-top: 5px; padding-bottom: 5px; }
+.cc-table.pc-imp-tab tr.is-aviso td.pc-imp-obs { color: #92400e; }
+.cc-table.pc-imp-tab tr.is-erro td.pc-imp-obs { color: #b91c1c; font-weight: 600; }
+.cc-table.pc-imp-tab td:first-child { text-overflow: clip; padding-left: 8px; padding-right: 2px; }
