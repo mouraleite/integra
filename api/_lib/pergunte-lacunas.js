@@ -7,6 +7,11 @@
  *   o material de apoio e como fazer a consulta.
  * - As lacunas respondidas entram nas instruções do assistente ("Como achar no Integra, ensinado pela equipe") e,
  *   quando a resposta usa uma delas, o app mostra o print e o material (links assinados por 1 hora).
+ * 13/12/2026 (2): quem responde também pode explicar por áudio (o texto transcrito vem em "falado"). Ao salvar, o
+ *   Claude lê a pergunta, a explicação, o áudio transcrito e os prints e escreve a "receita" que o assistente segue
+ *   (passos, ferramenta, outras formas de perguntar) e diz se o assistente já consegue responder com o que tem.
+ *   Sem nada mapeado, a pergunta vai para o Roadmap (api/_lib/roadmap.js) como urgente, importante ou irrelevante,
+ *   guardando o funcionário que perguntou.
  * Sem dado pessoal de cliente: a pergunta passa por limparTexto (CPF e telefone mascarados) antes de gravar.
  */
 "use strict";
@@ -86,7 +91,7 @@ async function registrar(acesso, pergunta, opcoes) {
   }
 }
 
-const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null });
+const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null, roadmap: x.roadmap || null });
 
 async function listar(acesso) {
   if (!(await podeResponder(acesso.email))) throw negar();
@@ -110,8 +115,8 @@ async function responder(acesso, corpo, opcoes) {
   if (!(await podeResponder(acesso.email))) throw negar();
   const o = opcoes || {};
   const id = s(corpo.id, 40);
-  const como = s(corpo.como, 2000);
-  if (como.length < 10) throw Object.assign(new Error("Explique como fazer essa consulta (onde fica no Integra e os passos)."), { http: 400 });
+  const como = s(corpo.como, 2000), falado = s(corpo.falado, 6000);
+  if (como.length < 10 && falado.length < 10) throw Object.assign(new Error("Explique como fazer essa consulta (escrevendo ou por áudio): onde fica no Integra e os passos."), { http: 400 });
   const doc = await ler(DOC);
   const itens = Array.isArray(doc.itens) ? doc.itens : [];
   const it = itens.find((x) => x && x.id === id);
@@ -120,7 +125,13 @@ async function responder(acesso, corpo, opcoes) {
   const m = corpo.material || {};
   const material = { link: linkOk(m.link), caminho: caminhoOk(m.caminho, id), nome: s(m.nome, 120) };
   it.status = "respondida";
-  it.resposta = { como, tela: s(corpo.tela, 200), prints, material: material.link || material.caminho ? material : null, por: acesso.email, nome: s(acesso.nome, 80), em: hojeIso() };
+  it.resposta = { como: como || falado.slice(0, 2000), falado: falado || "", tela: s(corpo.tela, 200), prints, material: material.link || material.caminho ? material : null, por: acesso.email, nome: s(acesso.nome, 80), em: hojeIso() };
+  // O Claude transforma a explicação (texto, áudio e prints) na receita que o assistente segue.
+  let aprendido = null;
+  if (o.claude) {
+    try { aprendido = await aprender(it, o.claude, o.ferramentas || []); } catch (e) { console.warn("[pergunte-lacunas] aprender: " + e.message); }
+    if (aprendido) it.resposta.aprendido = aprendido;
+  }
   await gravar(DOC, Object.assign({}, doc, { itens }));
   limparCache();
   // Avisa quem perguntou.
@@ -128,7 +139,72 @@ async function responder(acesso, corpo, opcoes) {
   for (const e of (it.quem || []).filter((x) => x && x !== acesso.email)) {
     await push.enviar(e, { titulo: "Sua pergunta foi respondida", corpo: (acesso.nome ? acesso.nome.split(/\s+/)[0] : "A equipe") + " explicou onde achar: " + it.pergunta.slice(0, 140), url: "/vistoria-app/", tag: "pergunte-lacuna-" + it.id });
   }
-  return { ok: true, item: resumo(it) };
+  return { ok: true, item: resumo(it), aprendido };
+}
+
+const SCHEMA_APRENDER = {
+  type: "object", additionalProperties: false,
+  required: ["receita", "ferramenta", "outras_formas", "consegue_hoje", "falta"],
+  properties: {
+    receita: { type: "string", description: "Passos objetivos para responder essa pergunta no futuro: qual tela/ferramenta, filtros, que número olhar e como explicar. Até 900 caracteres." },
+    ferramenta: { type: "string", description: "Nome exato da ferramenta do assistente que traz o dado, ou vazio se nenhuma traz" },
+    outras_formas: { type: "array", items: { type: "string" }, description: "Até 5 outras formas de fazer a mesma pergunta" },
+    consegue_hoje: { type: "boolean", description: "true se o assistente já consegue responder com as ferramentas que tem; false se o dado só existe na tela e precisa de desenvolvimento" },
+    falta: { type: "string", description: "Se consegue_hoje = false: o que precisa ser desenvolvido (curto). Senão vazio." }
+  }
+};
+
+/** Chama o Claude com a pergunta, a explicação, o áudio transcrito e os prints. Devolve a receita (ou null). */
+async function aprender(it, claude, ferramentas) {
+  const r0 = it.resposta;
+  const conteudo = [];
+  const st = db().storage.from(BUCKET);
+  for (const c of (r0.prints || []).slice(0, 3)) {
+    try {
+      const d = await st.download(DadosBase.chaveStorage(c));
+      if (d && d.data) { const b = Buffer.from(await d.data.arrayBuffer()); if (b.length < 4.5 * 1024 * 1024) conteudo.push({ type: "image", source: { type: "base64", media_type: /\.png$/i.test(c) ? "image/png" : "image/jpeg", data: b.toString("base64") } }); }
+    } catch (e) { /* segue sem o print */ }
+  }
+  conteudo.push({ type: "text", text: [
+    "Pergunta que o assistente não soube responder: " + it.pergunta,
+    r0.tela ? "Tela no menu: " + r0.tela : "",
+    r0.como ? "Explicação escrita de quem conhece o Integra: " + r0.como : "",
+    r0.falado ? "Explicação falada (transcrição do áudio): " + r0.falado : "",
+    conteudo.length ? "Os prints acima mostram onde a informação fica no Integra." : "",
+    "Ferramentas que o assistente tem hoje:\n" + ferramentas.map((f) => "- " + f.name + ": " + String(f.description || "").slice(0, 200)).join("\n")
+  ].filter(Boolean).join("\n\n") });
+  const r = await claude.messages.create({
+    model: "claude-opus-5-5", max_tokens: 3000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_APRENDER } },
+    system: "Você ajuda o assistente interno do Integra (sistema da Moura Leite Loteamentos) a aprender. Com a pergunta e a explicação de quem conhece o sistema (texto, áudio transcrito e prints), escreva a receita que o assistente vai seguir nas próximas vezes. Seja fiel à explicação: não invente telas, números nem regras. Português do Brasil.",
+    messages: [{ role: "user", content: conteudo }]
+  });
+  if (r.stop_reason === "refusal") return null;
+  const txt = (r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const j = JSON.parse(txt);
+  const custo = r.usage ? ((r.usage.input_tokens || 0) * 4 + (r.usage.output_tokens || 0) * 20 + (r.usage.cache_read_input_tokens || 0) * 0.2 + (r.usage.cache_creation_input_tokens || 0) * 5) / 1e6 : 0;
+  return { receita: s(j.receita, 1200), ferramenta: s(j.ferramenta, 60), outras: (j.outras_formas || []).map((x) => s(x, 160)).filter(Boolean).slice(0, 5), consegue: j.consegue_hoje !== false, falta: s(j.falta, 400), custo_usd: Math.round(custo * 1e5) / 1e5, em: hojeIso() };
+}
+
+/** "Não tem nada mapeado": a pergunta vai para o Roadmap com a prioridade escolhida e sai da fila do pop-up. */
+async function paraRoadmap(acesso, corpo, opcoes) {
+  if (!(await podeResponder(acesso.email))) throw negar();
+  const o = opcoes || {};
+  const doc = await ler(DOC);
+  const itens = Array.isArray(doc.itens) ? doc.itens : [];
+  const it = itens.find((x) => x && x.id === s(corpo.id, 40));
+  if (!it) throw Object.assign(new Error("Pergunta não encontrada."), { http: 404 });
+  const R = o.roadmap || require("./roadmap");
+  const item = await R.deLacuna(acesso, it, s(corpo.prioridade, 20), s(corpo.nota, 2000));
+  // Respondida continua ensinando o assistente (ao menos a tela); só a aberta sai da fila como "roadmap".
+  if (it.status !== "respondida") it.status = "roadmap";
+  it.roadmap = { id: item.id, prioridade: item.prioridade, por: acesso.email, em: hojeIso() };
+  await gravar(DOC, Object.assign({}, doc, { itens }));
+  const push = o.push || require("../../lib/push");
+  for (const e of (it.quem || []).filter((x) => x && x !== acesso.email)) {
+    try { await push.enviar(e, { titulo: "Sua pergunta virou uma melhoria do Integra", corpo: "Ainda não temos essa informação mapeada. Ela entrou na fila de melhorias: " + it.pergunta.slice(0, 120), url: "/vistoria-app/", tag: "pergunte-lacuna-" + it.id }); } catch (x) {}
+  }
+  return { ok: true, roadmap: item };
 }
 
 async function descartar(acesso, corpo) {
@@ -153,7 +229,8 @@ async function ensinado() {
     const linhas = [];
     let total = 0;
     for (const x of resp) {
-      const l = `- [${x.id}] Pergunta: ${x.pergunta}\n  Como achar: ${x.resposta.como.replace(/\s+/g, " ")}${x.resposta.tela ? " (tela: " + x.resposta.tela + ")" : ""}${(x.resposta.prints || []).length || x.resposta.material ? " [tem print/material de apoio]" : ""}`;
+      const a = x.resposta.aprendido;
+      const l = `- [${x.id}] Pergunta: ${x.pergunta}${a && a.outras && a.outras.length ? "\n  Também perguntam: " + a.outras.join(" | ") : ""}\n  Como achar: ${(a && a.receita ? a.receita : x.resposta.como).replace(/\s+/g, " ")}${a && a.ferramenta ? " (ferramenta: " + a.ferramenta + ")" : ""}${x.resposta.tela ? " (tela: " + x.resposta.tela + ")" : ""}${a && a.consegue === false ? " [o assistente ainda não tem esse dado: indique a tela]" : ""}${(x.resposta.prints || []).length || x.resposta.material ? " [tem print/material de apoio]" : ""}`;
       if (total + l.length > MAX_CHARS) break;
       linhas.push(l); total += l.length; v.ids.push(x.id);
     }
@@ -184,4 +261,4 @@ async function anexos(ids) {
   return out;
 }
 
-module.exports = { registrar, listar, responder, descartar, ensinado, anexos, responsaveis, podeResponder, limparCache, caminhoOk, DOC, CFG, PADRAO_RESPONDE };
+module.exports = { registrar, listar, responder, descartar, paraRoadmap, aprender, ensinado, anexos, responsaveis, podeResponder, limparCache, caminhoOk, DOC, CFG, PADRAO_RESPONDE };

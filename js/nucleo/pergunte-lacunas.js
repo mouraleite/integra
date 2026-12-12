@@ -4,7 +4,9 @@
    por vez e informa:
      - o print de onde a informação está no Integra (colar com Ctrl+V ou escolher, até 3 imagens);
      - o material de apoio (arquivo ou link);
-     - como fazer a consulta (texto com o caminho da tela e os passos).
+     - como fazer a consulta (texto com o caminho da tela e os passos), escrito ou por áudio (13/12/2026);
+     - sem nada mapeado: manda para o Roadmap (Segurança › Roadmap) como urgente, importante ou irrelevante.
+   Ao salvar, o Claude lê a explicação, o áudio e os prints e mostra o que aprendeu (e se ainda falta desenvolver).
    "Salvar e ensinar o bot" grava pelo /api/pergunte (acao lacuna-responder); o assistente passa a usar a resposta.
    Os arquivos vão para o armazenamento do Integra em pergunte-lacunas/<id>/ (bucket privado "arquivos").
    Respeita a chave do catálogo de pop-ups (window.PopupAtivo("pergunte-lacuna")). "Depois" adia por 1 dia. */
@@ -41,6 +43,24 @@
       img.src = url;
     });
   }
+  // Áudio do microfone → WAV 16 kHz mono (formato da transcrição), em pedaços de até 55 s.
+  function paraWav(pedacos, taxa) {
+    const total = pedacos.reduce((t, p) => t + p.length, 0);
+    const bruto = new Float32Array(total); let o = 0; pedacos.forEach((p) => { bruto.set(p, o); o += p.length; });
+    const alvo = 16000, passo = taxa / alvo, n = Math.min(Math.floor(bruto.length / passo), alvo * 60);
+    const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (i, t) => { for (let k = 0; k < t.length; k++) v.setUint8(i + k, t.charCodeAt(k)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, alvo, true); v.setUint32(28, alvo * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * passo), b = Math.max(a + 1, Math.floor((i + 1) * passo)); let sm = 0; for (let k = a; k < b && k < bruto.length; k++) sm += bruto[k];
+      const x = Math.max(-1, Math.min(1, sm / (b - a))); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+    }
+    return new Uint8Array(buf);
+  }
+  function base64(u8) { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(t); }
+  const PRIOS = [["urgente", "🔴 Urgente"], ["importante", "🟠 Importante"], ["irrelevante", "⚪ Irrelevante"]];
+
   async function subir(id, nome, blob) {
     const F = window.firebaseCollections;
     if (!F || !F.ref || !F.uploadBytes) throw new Error("Armazenamento de arquivos indisponível. Recarregue a página.");
@@ -52,7 +72,80 @@
   const App = {
     itens: [], pos: 0, prints: [], material: null,
 
-    fechar() { const m = document.getElementById("pl-popup"); if (m) m.remove(); document.removeEventListener("paste", App._colar); },
+    fechar() { if (App.grav) App.pararAudio(true); const m = document.getElementById("pl-popup"); if (m) m.remove(); document.removeEventListener("paste", App._colar); },
+
+    // Grava a explicação falada; cada pedaço de 55 s vai para a transcrição e o texto aparece no campo.
+    async gravarAudio(m) {
+      const nota = m.querySelector("#pl-aud-st"), campo = m.querySelector("#pl-falado"), bt = m.querySelector("[data-plaudio]");
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+      catch (e) { nota.textContent = "Permita o uso do microfone para o Integra no navegador."; return; }
+      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+      const fonte = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+      let pedacos = [], amostras = 0, n = 0, feitos = 0, fila = Promise.resolve();
+      const ini = Date.now(), textos = [], base = campo.value.trim();
+      const escrever = () => { campo.value = [base].concat(textos.filter(Boolean)).filter(Boolean).join(" "); campo.hidden = !campo.value; };
+      const mandar = (lista, taxa) => {
+        const i = n++, wav = paraWav(lista, taxa);
+        fila = fila.then(async () => {
+          try { textos[i] = (await api({ acao: "transcrever", audio: "data:audio/wav;base64," + base64(wav) })).texto || ""; }
+          catch (e) { textos[i] = ""; nota.textContent = "Um trecho não foi transcrito: " + e.message; }
+          feitos++; escrever();
+        });
+      };
+      proc.onaudioprocess = (ev) => { pedacos.push(new Float32Array(ev.inputBuffer.getChannelData(0))); amostras += ev.inputBuffer.length; if (amostras >= ctx.sampleRate * 55) { mandar(pedacos, ctx.sampleRate); pedacos = []; amostras = 0; } };
+      fonte.connect(proc); proc.connect(ctx.destination);
+      const rel = () => { const s = Math.floor((Date.now() - ini) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+      const tick = setInterval(() => { nota.textContent = "🔴 Gravando " + rel() + (n > feitos ? " · transcrevendo…" : "") + " · toque em ⏹ para terminar (até 5 min)."; if (Date.now() - ini > 300000) App.pararAudio(); }, 500);
+      bt.textContent = "⏹ Parar"; bt.classList.add("pl-gravando");
+      App.grav = { parar: async (cancelar) => {
+        clearInterval(tick);
+        try { proc.disconnect(); fonte.disconnect(); } catch (e) {}
+        stream.getTracks().forEach((t) => t.stop());
+        const taxa = ctx.sampleRate; ctx.close().catch(() => {});
+        if (cancelar) return;
+        if (amostras > taxa * 0.7) mandar(pedacos, taxa);
+        nota.textContent = "Transcrevendo o áudio…";
+        await fila;
+        nota.textContent = campo.value ? "Confira o texto do áudio. Pode gravar de novo para acrescentar." : "Não entendi o áudio. Fale mais perto do microfone.";
+        bt.textContent = "🎤 Explicar por áudio"; bt.classList.remove("pl-gravando");
+      } };
+    },
+    async pararAudio(cancelar) { const g = App.grav; App.grav = null; if (g) await g.parar(cancelar); },
+
+    // Depois de salvar: o que o Claude aprendeu e, se ainda falta desenvolver, a opção de mandar para o Roadmap.
+    mostrarAprendido(x, o) {
+      const m = document.getElementById("pl-popup"); if (!m) return this.proxima();
+      const a = o.aprendido;
+      m.querySelector(".pl-corpo").innerHTML = `<div class="pl-perg"><b>“${esc(x.pergunta)}”</b></div>
+        ${a ? `<div class="pl-ok"><b>✅ O assistente aprendeu</b><p>${esc(a.receita)}</p>${a.outras && a.outras.length ? `<small>Também vai reconhecer: ${a.outras.map(esc).join(" · ")}</small>` : ""}</div>
+          ${a.consegue === false ? `<div class="pl-falta"><b>⚠️ Para responder com os números, ainda falta desenvolver</b><p>${esc(a.falta || "acesso a esses dados")}</p><small>Até lá, o assistente indica a tela. Quer mandar para o Roadmap?</small></div>` + this.htmlRoadmap() : ""}`
+          : `<div class="pl-ok"><b>✅ Resposta salva</b><p>O assistente já usa a sua explicação nas próximas perguntas.</p></div>`}`;
+      const rod = m.querySelector(".pl-rod");
+      rod.innerHTML = `<span style="flex:1"></span><button type="button" class="btn btn-primary" data-plprox>${this.itens.length > 1 ? "Próxima pergunta" : "Concluir"}</button>`;
+      rod.querySelector("[data-plprox]").onclick = () => this.proxima();
+      this.ligarRoadmap(m, x);
+    },
+    htmlRoadmap() {
+      return `<div class="pl-rm" id="pl-rm"><label class="pl-rot">🗺️ Prioridade no Roadmap</label>
+        <div class="pl-prios">${PRIOS.map(([k, n]) => `<button type="button" class="pl-prio" data-plprio="${k}">${n}</button>`).join("")}</div>
+        <textarea id="pl-rm-nota" class="form-control" rows="2" maxlength="2000" placeholder="Nota para o desenvolvimento (opcional): o que precisa, de onde vem o dado…"></textarea>
+        <div class="pl-linha"><button type="button" class="btn btn-primary" data-plrmok disabled>Enviar para o Roadmap</button><span id="pl-rm-st" class="pl-sub"></span></div></div>`;
+    },
+    ligarRoadmap(m, x) {
+      const box = m.querySelector("#pl-rm"); if (!box) return;
+      let prio = "";
+      box.querySelectorAll("[data-plprio]").forEach((b) => { b.onclick = () => { prio = b.getAttribute("data-plprio"); box.querySelectorAll("[data-plprio]").forEach((y) => y.classList.toggle("on", y === b)); box.querySelector("[data-plrmok]").disabled = false; }; });
+      box.querySelector("[data-plrmok]").onclick = async (ev) => {
+        const t = ev.target, st = box.querySelector("#pl-rm-st");
+        t.disabled = true; st.textContent = "Enviando…";
+        try {
+          await api({ acao: "lacuna-roadmap", id: x.id, prioridade: prio, nota: box.querySelector("#pl-rm-nota").value.trim() });
+          if (typeof window.showToast === "function") window.showToast("Enviado para o Roadmap. Quem perguntou foi avisado.", "success");
+          this.proxima();
+        } catch (e) { st.textContent = e.message; t.disabled = false; }
+      };
+    },
 
     async verificar(forcar) {
       if (!forcar && typeof window.PopupAtivo === "function" && !window.PopupAtivo(ID)) return false;
@@ -89,21 +182,26 @@
           <input type="text" id="pl-tela" class="form-control" maxlength="200">
           <label class="pl-rot" for="pl-como">🧭 Como fazer essa consulta <span>passos para achar a informação</span></label>
           <textarea id="pl-como" class="form-control" rows="4" maxlength="2000" placeholder="Ex.: Abra Comercial › Estoque, filtre o empreendimento e veja a coluna Reserva técnica."></textarea>
+          <div class="pl-linha"><button type="button" class="btn btn-outline" data-plaudio>🎤 Explicar por áudio</button><span id="pl-aud-st" class="pl-sub">Prefere falar? Grave a explicação; o Claude transcreve e aprende junto com os prints.</span></div>
+          <textarea id="pl-falado" class="form-control" rows="3" maxlength="6000" hidden placeholder="Texto do áudio"></textarea>
           <label class="pl-rot">📎 Material de apoio <span>opcional: arquivo (PDF ou imagem) ou link</span></label>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plmat>Escolher arquivo</button><input type="file" id="pl-fmat" accept="application/pdf,image/*" hidden>
             <input type="url" id="pl-link" class="form-control" placeholder="ou cole um link (https://…)" maxlength="500" style="flex:1"></div>
           <div id="pl-mat" class="pl-mat"></div>
           <div id="pl-erro" class="pl-erro" hidden></div>
+          <div id="pl-rm-box" hidden><div class="pl-falta"><b>🗺️ Ainda não tem nada mapeado no Integra?</b><small>A pergunta vai para o Roadmap (Segurança › Roadmap) com quem perguntou, e sai desta fila.</small></div>${this.htmlRoadmap()}</div>
         </div>
         <div class="pl-rod">
           <button type="button" class="btn btn-outline" data-pldepois>Depois</button>
           <button type="button" class="btn btn-outline" data-pldesc>Não é do Integra (descartar)</button>
+          <button type="button" class="btn btn-outline" data-plmapa>🗺️ Nada mapeado: Roadmap</button>
           <span style="flex:1"></span>
           <button type="button" class="btn btn-primary" data-plsalvar>Salvar e ensinar o bot</button>
         </div>
       </div>`;
       document.body.appendChild(m);
       this.ligar(m, x);
+      this.ligarRoadmap(m, x);
     },
 
     pintarPrints() {
@@ -135,6 +233,8 @@
         const t = ev.target.closest("button");
         if (!t) return;
         if (t.hasAttribute("data-plx")) return this.fechar();
+        if (t.hasAttribute("data-plaudio")) { if (App.grav) return this.pararAudio(); return this.gravarAudio(m); }
+        if (t.hasAttribute("data-plmapa")) { const b = $("#pl-rm-box"); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ block: "nearest" }); return; }
         if (t.hasAttribute("data-plprint")) return $("#pl-fprint").click();
         if (t.hasAttribute("data-plmat")) return $("#pl-fmat").click();
         if (t.hasAttribute("data-plrm")) { this.prints.splice(Number(t.getAttribute("data-plrm")), 1); return this.pintarPrints(); }
@@ -145,19 +245,20 @@
           return;
         }
         if (t.hasAttribute("data-plsalvar")) {
-          const como = $("#pl-como").value.trim();
-          if (como.length < 10) { erro("Explique como fazer essa consulta (onde fica no Integra e os passos)."); $("#pl-como").focus(); return; }
+          if (App.grav) await this.pararAudio();
+          const como = $("#pl-como").value.trim(), falado = $("#pl-falado").value.trim();
+          if (como.length < 10 && falado.length < 10) { erro("Explique como fazer essa consulta (escrevendo ou por áudio): onde fica no Integra e os passos."); $("#pl-como").focus(); return; }
           const link = $("#pl-link").value.trim();
           if (link && !/^https?:\/\/\S+$/i.test(link)) { erro("O link precisa começar com http:// ou https://"); return; }
-          t.disabled = true; t.textContent = "Salvando…"; erro("");
+          t.disabled = true; t.textContent = "Salvando e ensinando…"; erro("");
           try {
             const prints = [];
             for (const p of this.prints) prints.push(await subir(x.id, p.nome, p.blob));
             let material = link ? { link, nome: "Material de apoio" } : null;
             if (this.material) material = { caminho: await subir(x.id, this.material.name, this.material), nome: this.material.name };
-            await api({ acao: "lacuna-responder", id: x.id, como, tela: $("#pl-tela").value.trim(), prints, material });
-            if (typeof window.showToast === "function") window.showToast("Pronto! O Pergunte ao Integra já aprendeu onde achar.", "success");
-            this.proxima();
+            const o = await api({ acao: "lacuna-responder", id: x.id, como, falado, tela: $("#pl-tela").value.trim(), prints, material });
+            document.removeEventListener("paste", App._colar);
+            this.mostrarAprendido(x, o);
           } catch (e) { erro(e.message || String(e)); t.disabled = false; t.textContent = "Salvar e ensinar o bot"; }
         }
       });

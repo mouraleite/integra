@@ -297,6 +297,7 @@ Quem pergunta: ${acesso.nome || acesso.email} (perfil: ${acesso.admin ? "ADMINIS
 
 Jeito de falar (13/12/2026):
 - Fale como um colega de trabalho próximo: informal, simpático e respeitoso, ainda no ambiente corporativo. Sem gírias e no máximo 1 emoji.
+- Deixe a pessoa pedir (13/12/2026): a um cumprimento sem pergunta ("oi", "bom dia", "tudo bem?") responda em 1 frase, só cumprimentando e perguntando em que pode ajudar (ex.: "Oi, Israel! Em que posso te ajudar?"). Não liste áreas, telas nem o que você sabe fazer, a não ser que a pessoa pergunte o que você faz ou o que pode perguntar. Também não termine respostas oferecendo outras opções ("posso ver também X, Y…"): responda só o que foi pedido.
 - ${pessoa ? `Chame a pessoa pelo primeiro nome, ${pessoa}, em toda resposta, uma vez e de forma natural (ex.: "Oi, ${pessoa}! …", "${pessoa}, achei aqui: …").` : "Trate a pessoa com proximidade, sem formalidade excessiva."}
 
 Regras:
@@ -529,7 +530,23 @@ module.exports = async function handler(req, res) {
     }
     // 13/12/2026: perguntas sem resposta (pop-up do Integra para quem responde, padrão israel@).
     if (corpo.acao === "lacunas") return responder(res, 200, await Lacunas.listar(acesso));
-    if (corpo.acao === "lacuna-responder") return responder(res, 200, await Lacunas.responder(acesso, corpo));
+    if (corpo.acao === "lacuna-responder") {
+      // 13/12/2026: o Claude lê a explicação (texto, áudio transcrito e prints) e escreve a receita do assistente.
+      let claude = null;
+      if (process.env.ANTHROPIC_API_KEY) { const An = require("@anthropic-ai/sdk"); claude = new (An.default || An)({ maxRetries: 1, timeout: 40000 }); }
+      const o = await Lacunas.responder(acesso, corpo, { claude, ferramentas: FERRAMENTAS.map((f) => f.def) });
+      if (o.aprendido && o.aprendido.custo_usd) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, o.aprendido.custo_usd);
+      return responder(res, 200, o);
+    }
+    if (corpo.acao === "lacuna-roadmap") return responder(res, 200, await Lacunas.paraRoadmap(acesso, corpo));
+    // Roadmap (Segurança › Roadmap): lista e alteração dos itens.
+    if (corpo.acao === "roadmap-listar") return responder(res, 200, await require("./roadmap").listar(acesso, Lacunas.responsaveis));
+    if (corpo.acao === "roadmap-salvar") return responder(res, 200, await require("./roadmap").salvar(acesso, corpo, Lacunas.responsaveis, require("../../lib/push")));
+    // Configurações gerais do app › Uso e custos (só administrador).
+    if (corpo.acao === "uso-ia") {
+      if (!acesso.admin) return responder(res, 403, { erro: "Só administrador." });
+      return responder(res, 200, await require("./ia-uso").resumo({ de: corpo.de, ate: corpo.ate, ferramentas: FERRAMENTAS }));
+    }
     if (corpo.acao === "lacuna-descartar") return responder(res, 200, await Lacunas.descartar(acesso, corpo));
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
     if (L.length >= 6) return responder(res, 429, { erro: "Muitas perguntas seguidas. Aguarde um minuto." });

@@ -16,7 +16,8 @@
     ["app-cli-interno", "Assistente interno", "Quem atende a equipe no Pergunte ao Integra, no app de gestão: nome, saudação e voz."],
     ["bc", "Base de conhecimento", "O que o assistente sabe e segue: o roteiro, os assuntos com o processo de cada um e as notas dos clientes."],
     ["app-cli-tempos", "Tempos e notificações", "Quando a conversa parada é encerrada e o aviso que o cliente recebe no celular."],
-    ["app-cli-simulador", "Simular", "Teste a conversa como se fosse um cliente, ou veja o app como um funcionário, antes de liberar."]
+    ["app-cli-simulador", "Simular", "Teste a conversa como se fosse um cliente, ou veja o app como um funcionário, antes de liberar."],
+    ["app-cli-uso", "Uso e custos", "Quanto já gastamos com o Claude nos dois assistentes (interno e clientes), quem mais usa e os assuntos mais pedidos."]
   ];
   const INFO = {}; PASSOS.forEach((p, i) => { INFO[p[0]] = { n: i + 1, nome: p[1], desc: p[2] }; });
   const ABAS = {}; PASSOS.forEach((p) => { if (p[0] !== "bc") ABAS[p[0]] = p[1]; });
@@ -168,6 +169,7 @@
   async function abrir(aba) {
     const el = raiz(aba); if (!el) return;
     if (typeof window.isCrmSuperAdmin === "function" && !window.isCrmSuperAdmin()) { el.innerHTML = `<div class="acfg-aviso">Disponível só para administrador.</div>`; return; }
+    if (aba === "app-cli-uso") return Uso.pintar(el); // não precisa das configurações
     if (!dados) {
       el.innerHTML = `<div class="acfg-carregando">Carregando…</div>`;
       try { dados = await api("config-ler"); rascunho = clonar(dados.config); }
@@ -336,6 +338,7 @@
 
   function desenhar(aba) {
     const el = raiz(aba); if (!el) return;
+    if (aba === "app-cli-uso") return Uso.pintar(el);
     const salva = aba !== "app-cli-simulador";
     el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg">${cabecalho(aba, salva)}
       <div class="acfg-corpo">${(SECOES[aba] || []).map(secaoHtml).join("")}</div>
@@ -417,6 +420,71 @@
       img.src = URL.createObjectURL(f);
     });
   }
+
+  /* 13/12/2026: Uso e custos do Claude (interno + clientes), pela rota /api/pergunte (acao uso-ia, só administrador). */
+  const brlF = (v) => "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const usdF = (v) => "US$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const isoSP = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d);
+  const Uso = {
+    per: "mes", dados: null, erro: "",
+    periodo() {
+      const h = isoSP(new Date()), [a, m] = h.split("-").map(Number);
+      if (this.per === "mesant") { const pa = m === 1 ? a - 1 : a, pm = m === 1 ? 12 : m - 1; const ult = new Date(pa, pm, 0).getDate(); return { de: `${pa}-${String(pm).padStart(2, "0")}-01`, ate: `${pa}-${String(pm).padStart(2, "0")}-${ult}` }; }
+      if (this.per === "90") return { de: isoSP(new Date(Date.now() - 89 * 864e5)), ate: h };
+      if (this.per === "ano") return { de: a + "-01-01", ate: h };
+      return { de: h.slice(0, 8) + "01", ate: h };
+    },
+    async pintar(el) {
+      this.el = el;
+      el.innerHTML = `${barraAbas("app-cli-uso")}<div class="crm-card acfg">${cabecalho("app-cli-uso", false)}<div class="acfg-corpo" id="iu-corpo"><div class="ml-load"><div class="loading-spinner"></div><span>Somando o uso…</span></div></div></div>`;
+      ligarAbas(el);
+      try {
+        const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ acao: "uso-ia" }, this.periodo())) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
+        this.dados = j; this.erro = "";
+      } catch (e) { this.dados = null; this.erro = e.message; }
+      this.corpo();
+    },
+    corpo() {
+      const c = this.el && this.el.querySelector("#iu-corpo"); if (!c) return;
+      const per = [["mes", "Este mês"], ["mesant", "Mês passado"], ["90", "Últimos 90 dias"], ["ano", "Este ano"]];
+      const chips = `<div class="iu-per">${per.map(([k, n]) => `<button type="button" class="rm-chip${this.per === k ? " on" : ""}" data-iuper="${k}">${n}</button>`).join("")}</div>`;
+      if (!this.dados) { c.innerHTML = chips + `<div class="acfg-aviso">${esc(this.erro || "Sem dados.")}</div>`; return this.ligar(c); }
+      const d = this.dados, I = d.interno, C = d.clientes, dol = d.dolar;
+      const real = (usd) => (dol ? " · " + brlF(usd * dol.valor) : "");
+      const kpi = (rot, val, sub, cls) => `<div class="iu-kpi ${cls || ""}"><small>${rot}</small><b>${val}</b><span>${sub}</span></div>`;
+      const barras = (L, chave) => { const mx = Math.max(1, ...L.map((x) => x[chave])); return L.map((x) => `<div class="iu-bar"><span title="${esc(x.nome)}">${esc(x.nome)}</span><i style="width:${Math.max(4, Math.round((x[chave] / mx) * 120))}px"></i><b>${x[chave]}</b></div>`).join("") || `<p class="iu-nota">Nada no período.</p>`; };
+      const dias = {}; I.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).n += x.usd; }); C.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).c += x.usd; });
+      const ks = Object.keys(dias).sort(), mx = Math.max(0.0001, ...ks.map((k) => dias[k].n + dias[k].c));
+      const tab = (cab, linhas) => `<div class="table-responsive"><table class="cc-table"><thead><tr>${cab.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${linhas || `<tr><td colspan="${cab.length}" class="rm-vazio">Nada no período.</td></tr>`}</tbody></table></div>`;
+      c.innerHTML = `<div class="iu">${chips}
+        <div class="iu-kpis">
+          ${kpi("Total gasto com o Claude", usdF(d.totalUsd), (d.totalBrl != null ? "≈ " + brlF(d.totalBrl) + " · " : "") + esc(dataBr(d.de)) + " a " + esc(dataBr(d.ate)), "tot")}
+          ${kpi("🧑‍💼 Assistente interno", usdF(I.usd), I.perguntas + " perguntas · " + I.pessoas + " pessoas" + real(I.usd))}
+          ${kpi("🙋 Assistente dos clientes", usdF(C.usd), C.conversas + " mensagens · " + C.clientes + " clientes" + real(C.usd))}
+          ${kpi("🧪 Testes e aprendizado", usdF(C.testes.usd + I.aprender.usd), C.testes.n + " testes da equipe · " + I.aprender.n + " explicações ensinadas")}
+        </div>
+        <div><h5 style="margin:0 0 6px">Gasto por dia (US$)</h5><div class="iu-dias">${ks.map((k) => `<div class="iu-dia" title="${esc(dataBr(k))}: interno ${usdF(dias[k].n)} · clientes ${usdF(dias[k].c)}"><i class="n" style="height:${(dias[k].n / mx) * 100}%"></i><i class="c" style="height:${(dias[k].c / mx) * 100}%"></i></div>`).join("") || `<p class="iu-nota">Nada no período.</p>`}</div>
+          <div class="iu-leg"><span><i style="background:#1b8253"></i>Interno</span><span><i style="background:#0ea5e9"></i>Clientes</span></div></div>
+        <div class="iu-cols">
+          <div class="iu-col"><h4>🧑‍💼 Assistente interno (Pergunte ao Integra)</h4>
+            <h5>Colaboradores que mais perguntam</h5>${tab(["Colaborador", "Perguntas", "Custo"], I.topPessoas.map((p) => `<tr><td>${esc(p.nome || p.email)}</td><td>${p.n}</td><td>${usdF(p.usd)}</td></tr>`).join(""))}
+            <h5>Assuntos mais citados</h5>${barras(I.assuntos, "n")}
+            <h5>Perguntas mais feitas</h5>${tab(["Pergunta", "Vezes"], I.topPerguntas.map((q) => `<tr><td style="white-space:normal">${esc(q.pergunta)}${q.semResposta ? ` <small class="rm-orig">${q.semResposta} sem resposta</small>` : ""}</td><td>${q.n}</td></tr>`).join(""))}
+            <p class="iu-nota">${I.semResposta} pergunta(s) sem resposta no período (vão para o Israel e, sem nada mapeado, para o Roadmap).</p></div>
+          <div class="iu-col"><h4>🙋 Assistente dos clientes (Área do cliente)</h4>
+            <h5>Clientes que mais conversam</h5>${tab(["Cliente", "CPF/CNPJ", "Mensagens", "Custo", "Última"], C.topClientes.map((x) => `<tr><td>${esc(x.nome || "—")}</td><td>${esc(x.doc)}</td><td>${x.n}</td><td>${usdF(x.usd)}</td><td>${esc(dataBr(String(x.ultima).slice(0, 10)))}</td></tr>`).join(""))}
+            <h5>Assuntos mais citados</h5>${barras(C.assuntos, "n")}
+            <p class="iu-nota">${C.porVoz} mensagem(ns) por voz. Testes da equipe (prévia e simulador) ficam fora dos clientes.</p></div>
+        </div>
+        <p class="iu-nota">${esc(d.precos)}${dol ? " Dólar do BC de " + esc(dol.data) + ": " + brlF(dol.valor) + "." : " Sem a cotação do dólar agora: valores só em dólar."} Os gastos do Claude em outras telas (análise de satélite, Gerar pagamento, montar assuntos) ainda não entram aqui.</p>
+      </div>`;
+      this.ligar(c);
+    },
+    ligar(c) { c.querySelectorAll("[data-iuper]").forEach((b) => { b.onclick = () => { this.per = b.getAttribute("data-iuper"); this.pintar(this.el); }; }); }
+  };
+  const dataBr = (iso) => { const p = String(iso || "").slice(0, 10).split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : ""; };
 
   document.addEventListener("tabChanged", (e) => {
     if (e.detail === "app-cli-voz" && typeof window.switchTab === "function") return window.switchTab("app-cli-assistente");
