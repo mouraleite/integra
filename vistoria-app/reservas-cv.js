@@ -1,7 +1,7 @@
 /*
  * Integra no celular › Reservas CV (13/12/2026).
  * Reservas em andamento no CV (sem venda e sem cancelamento), por etapa do workflow: quantas, valor e há quantos
- * dias estão paradas. Lidas a cada 2 horas pela rotina do servidor (api/_lib/cv-estoque.js), sem dados do cliente.
+ * dias estão paradas. Lidas a cada 2 horas (todo dia) pela rotina do servidor (api/_lib/cv-estoque.js), sem dados do cliente.
  * Linha gravada: [id, cadastro, desde, fonteData, situacao, idsituacao, empCod, empNome, unidade, corretor, imobiliaria, valor, aprovada]
  */
 (function () {
@@ -30,7 +30,10 @@
     const d = est.dados;
     if (!d) return est.carregando ? `<div class="carregando"><div class="giro"></div>Buscando as reservas…</div>`
       : `<div class="aviso"><b>Não foi possível carregar</b>${esc(est.erro)}<br><br><button type="button" class="btn" id="rc-de-novo">Tentar de novo</button></div>`;
-    if (d.vazio || !Array.isArray(d.l)) return `<div class="vazio">As reservas do CV ainda não foram lidas. A leitura roda a cada 2 horas nos dias úteis.</div>`;
+    if (d.vazio || !Array.isArray(d.l)) {
+      const adm = !!(window.IntegraCelular && window.IntegraCelular.podeAcao && window.IntegraCelular.podeAcao("__somente_administrador__"));
+      return `<div class="vazio">${est.lendo ? `<div class="giro"></div>${esc(est.lendo)}` : `A primeira leitura das reservas do CV ainda não terminou. Ela roda sozinha a cada 30 minutos.${est.erroLer ? `<br><br><b>${esc(est.erroLer)}</b>` : ""}${adm ? `<br><br><button type="button" class="btn" id="rc-ler">Ler agora</button>` : ""}`}</div>`;
+    }
     const todas = d.l.map((r) => ({ id: r[0], cad: r[1], desde: r[2], fonte: r[3], sit: r[4] || "Sem etapa", ord: r[5], emp: r[7] || r[6] || "—", un: r[8], cor: r[9], imob: r[10], valor: r[11], apr: r[12] === 1, dias: dias(r[2]) }));
     const empSel = todas.filter((r) => !est.emp || r.emp === est.emp);
     const lista = empSel.filter((r) => !est.etapa || r.sit === est.etapa);
@@ -58,11 +61,29 @@
       <div class="card rc-lista">${linhas || `<p class="vazio">Nenhuma reserva nesta etapa.</p>`}${lista.length > 300 ? `<p class="rc-mais">Mostrando as 300 mais antigas de ${int(lista.length)}.</p>` : ""}</div>
       <details class="rk-regra"><summary>De onde vem</summary>Relatório de reservas do CV, lido ${em ? "em " + em : "a cada 2 horas"}. Entram as reservas sem venda e sem cancelamento. Dias = ${fonteCad ? "desde o cadastro da reserva (o CV não informou a data da etapa)" : "desde a entrada na etapa atual"}; âmbar acima de 7 dias, vermelho acima de 15. Sem nome nem documento do cliente.</details>`;
   }
+  // 13/12/2026: o administrador pode puxar a leitura na hora (em partes de ~40 s até terminar).
+  async function lerAgora() {
+    est.erroLer = ""; est.lendo = "Lendo as reservas no CV…"; pintar();
+    try {
+      for (let i = 0; i < 8; i++) {
+        const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+        const r = await fetch("/api/cv-estoque", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, token ? { "X-Integra-Token": token } : {}), body: JSON.stringify({ acao: "rodar", parte: "reservas" }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "Falha " + r.status);
+        if (j.erro) throw new Error("O CV respondeu com erro: " + j.erro);
+        if (j.emAndamento != null) break;
+        est.lendo = "Lendo as reservas no CV… página " + (j.reservas || "");
+        pintar();
+      }
+    } catch (e) { est.erroLer = (e && e.message) || String(e); }
+    est.lendo = ""; await carregar();
+  }
   function pintar() {
     const raiz = est.raiz;
     if (!raiz) return;
     raiz.innerHTML = html();
     const b = raiz.querySelector("#rc-de-novo"); if (b) b.onclick = carregar;
+    const lr = raiz.querySelector("#rc-ler"); if (lr) lr.onclick = lerAgora;
     raiz.querySelectorAll("[data-rc-et]").forEach((x) => { x.onclick = () => { const k = x.getAttribute("data-rc-et"); est.etapa = est.etapa === k ? "" : k; pintar(); }; });
     const l = raiz.querySelector("#rc-limpar"); if (l) l.onclick = () => { est.etapa = ""; pintar(); };
     const s = raiz.querySelector("#rc-emp"); if (s) s.onchange = () => { est.emp = s.value; est.etapa = ""; pintar(); };

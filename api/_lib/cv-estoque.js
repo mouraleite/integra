@@ -100,50 +100,51 @@ async function rodar(opcoes) {
   const log = { hoje };
   const salvar = () => (o.gravar || gravarDoc)(DOC_LEITURA, L);
 
-  // 1) unidades, uma vez por dia
-  if (!L.unidades || L.unidades.dia !== hoje) L.unidades = { dia: hoje, pagina: 0, total: null, m: {}, feito: false };
-  const U = L.unidades;
-  if (!U.feito) {
+  // 13/12/2026: reservas primeiro (leitura curta, a tela do app depende dela); depois as unidades do dia.
+  const R0 = L.reservas;
+  const reservasDevidas = o.parte === "reservas" || !R0 || !R0.feito || agora - new Date(R0.em || 0) >= RESERVAS_CADA_MS || (o.forcar && o.parte !== "unidades");
+  if (reservasDevidas && o.parte !== "unidades") {
+    if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], feito: false };
+    const R = L.reservas;
     try {
-      await lerPaginas("/v1/cvdw/unidades", U, (lista) => lista.forEach((u) => { const [k, v] = Core.compactarUnidade(u); U.m[k] = v; }), fim, o);
+      await lerPaginas("/v1/cvdw/reservas", R, (lista) => lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x)); }), fim, o);
     } catch (e) { log.erro = e.message; }
-    log.unidades = U.pagina + " de " + (U.total || "?");
-    if (U.feito) {
-      const lotes = o.lotes || (await lerLotes(o.sb || supabaseAdmin()));
-      const r = Core.comparar(lotes, U.m);
-      const antes = (o.divAnterior !== undefined ? o.divAnterior : await lerDoc(DOC_DIV)) || {};
-      const idsAntes = new Set(antes.ids || []);
-      const ids = r.itens.map(Core.idDiv);
-      const novos = r.itens.filter((i) => !idsAntes.has(Core.idDiv(i)) && (i.tipo === "cv_vendida" || i.tipo === "sienge_vendida"));
-      await (o.gravar || gravarDoc)(DOC_DIV, { em: agora.toISOString(), dia: hoje, totais: r.totais, porEmp: r.porEmp, empsComparados: r.empsComparados, itens: r.itens.slice(0, 2000), ids, novos: novos.length });
-      log.divergencias = r.totais; log.novos = novos.length;
-      if (novos.length && antes.ids) {
-        for (const email of (o.admins || (await admins()))) {
-          await (o.push || push).enviar(email, { titulo: novos.length + (novos.length === 1 ? " divergência nova" : " divergências novas") + " Sienge × CV", corpo: novos.slice(0, 3).map((i) => i.unidade + " (" + (i.tipo === "cv_vendida" ? "vendida no CV" : "vendida no Sienge") + ")").join(", "), url: "/vistoria-app/#estoque", tag: "cv-divergencia" });
-        }
-      }
-      U.m = {}; // o mapa não precisa ficar guardado depois da comparação
+    log.reservas = R.pagina + " de " + (R.total || "?");
+    if (R.feito) {
+      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l });
+      log.emAndamento = R.l.length;
+      R.l = [];
     }
-    await salvar();
-    return Object.assign(log, { etapa: "unidades" });
+    log.etapa = "reservas";
+    if (!R.feito || o.parte === "reservas" || Date.now() > fim - 10000) { await salvar(); return log; }
   }
 
-  // 2) reservas, a cada 2 horas
-  const R0 = L.reservas;
-  if (R0 && R0.feito && agora - new Date(R0.em || 0) < RESERVAS_CADA_MS && !o.forcar) return Object.assign(log, { nada: "Tudo lido." });
-  if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], feito: false };
-  const R = L.reservas;
+  // 2) unidades, uma vez por dia
+  if (!L.unidades || L.unidades.dia !== hoje) L.unidades = { dia: hoje, pagina: 0, total: null, m: {}, feito: false };
+  const U = L.unidades;
+  if (U.feito) { await salvar(); return Object.assign(log, log.etapa ? {} : { nada: "Tudo lido." }); }
   try {
-    await lerPaginas("/v1/cvdw/reservas", R, (lista) => lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x)); }), fim, o);
+    await lerPaginas("/v1/cvdw/unidades", U, (lista) => lista.forEach((u) => { const [k, v] = Core.compactarUnidade(u); U.m[k] = v; }), fim, o);
   } catch (e) { log.erro = e.message; }
-  log.reservas = R.pagina + " de " + (R.total || "?");
-  if (R.feito) {
-    await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l });
-    log.emAndamento = R.l.length;
-    R.l = [];
+  log.unidades = U.pagina + " de " + (U.total || "?");
+  if (U.feito) {
+    const lotes = o.lotes || (await lerLotes(o.sb || supabaseAdmin()));
+    const r = Core.comparar(lotes, U.m);
+    const antes = (o.divAnterior !== undefined ? o.divAnterior : await lerDoc(DOC_DIV)) || {};
+    const idsAntes = new Set(antes.ids || []);
+    const ids = r.itens.map(Core.idDiv);
+    const novos = r.itens.filter((i) => !idsAntes.has(Core.idDiv(i)) && (i.tipo === "cv_vendida" || i.tipo === "sienge_vendida"));
+    await (o.gravar || gravarDoc)(DOC_DIV, { em: agora.toISOString(), dia: hoje, totais: r.totais, porEmp: r.porEmp, empsComparados: r.empsComparados, itens: r.itens.slice(0, 2000), ids, novos: novos.length });
+    log.divergencias = r.totais; log.novos = novos.length;
+    if (novos.length && antes.ids) {
+      for (const email of (o.admins || (await admins()))) {
+        await (o.push || push).enviar(email, { titulo: novos.length + (novos.length === 1 ? " divergência nova" : " divergências novas") + " Sienge × CV", corpo: novos.slice(0, 3).map((i) => i.unidade + " (" + (i.tipo === "cv_vendida" ? "vendida no CV" : "vendida no Sienge") + ")").join(", "), url: "/vistoria-app/#estoque", tag: "cv-divergencia" });
+      }
+    }
+    U.m = {}; // o mapa não precisa ficar guardado depois da comparação
   }
   await salvar();
-  return Object.assign(log, { etapa: "reservas" });
+  return Object.assign(log, { etapa: "unidades" });
 }
 
 /** Nomes dos campos do CV e valores dos campos de situação (listas fixas do CV, não são dados pessoais). */
@@ -179,7 +180,7 @@ module.exports = async function handler(req, res) {
     const admin = await adminDoPedido(req, email).catch(() => false);
     if (!admin) return res.status(403).json({ error: "Só o administrador." });
     if (metodo === "GET" && acao === "campos") return res.status(200).json(await campos());
-    if (metodo === "POST") { const b = await lerBody(req); if (b.acao === "rodar") return res.status(200).json(await rodar({ forcar: true })); }
+    if (metodo === "POST") { const b = await lerBody(req); if (b.acao === "rodar") return res.status(200).json(await rodar({ forcar: true, parte: b.parte === "reservas" || b.parte === "unidades" ? b.parte : undefined, orcamentoMs: 40000 })); }
     return res.status(400).json({ error: "Ação desconhecida." });
   } catch (e) {
     console.error("[cv-estoque] " + ((e && e.message) || e));
