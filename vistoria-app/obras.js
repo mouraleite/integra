@@ -209,9 +209,12 @@
   function htmlLoteObra(o) {
     const pl = porLote(o);
     if (pl == null) return "";
-    return `<div class="card ob-lote"><div><small>Custo por lote construído</small><b>${mi(pl)}</b></div>
-      <div><small>Lotes</small><b>${o.lotes.toLocaleString("pt-BR")}</b></div>
-      <div><small>Pago por lote</small><b>${mi(o.pago / o.lotes)}</b></div></div>`;
+    // 13/12/2026: orçado por unidade (orçamento ÷ lotes) e estimado por unidade (tendência = realizado + a realizar ÷ lotes).
+    const estim = num(o.tendencia) > 0 ? o.tendencia / o.lotes : null;
+    const dif = estim != null ? estim - pl : 0;
+    return `<div class="card ob-lote"><div><small>Custo orçado por unidade</small><b>${mi(pl)}</b></div>
+      <div><small>Custo estimado por unidade</small><b class="${estim == null ? "" : dif > 0.5 ? "ruim" : "bom"}">${estim != null ? mi(estim) : "—"}</b>${estim != null && Math.abs(dif) >= 1 ? `<small class="${dif > 0 ? "ruim" : "bom"}">${dif > 0 ? "+" : "−"}${mi(Math.abs(dif))} por unidade</small>` : ""}</div>
+      <div><small>Unidades</small><b>${o.lotes.toLocaleString("pt-BR")}</b></div></div>`;
   }
 
   function prazoCorrido(o) {

@@ -1664,7 +1664,7 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .ob-item-lote { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; background: #f1f5f3; border-radius: 8px; padding: 5px 9px; margin: 6px 0 2px; font-size: .78rem; color: var(--suave); }
 .ob-item-lote b { color: var(--verde); margin-left: 4px; }
 .ob-item-lote small { font-size: .68rem; }
-.ob-lote { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 6px; padding: 10px 12px; border-left: 4px solid var(--verde); }
+.ob-lote { display: grid; grid-template-columns: 1fr 1.15fr .7fr; gap: 6px; padding: 10px 12px; border-left: 4px solid var(--verde); }
 .ob-lote small { display: block; font-size: .64rem; color: var(--suave); }
 .ob-lote b { display: block; font-size: 1rem; color: var(--texto); }
 .ob-lote div:first-child b { color: var(--verde); font-size: 1.15rem; }
@@ -1871,3 +1871,5 @@ button.rk-lote { width: 100%; border: 0; border-left: 4px solid transparent; bac
 .rk-faixa small { font-size: .78rem; color: var(--suave); text-align: right; }
 .rk-top-pe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
 .rk-top-pe button { border: 1px solid var(--borda); background: #f8fafc; color: var(--texto); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: .76rem; font-weight: 600; }
+
+.ob-lote b.ruim, .ob-lote small.ruim { color: #b91c1c; } .ob-lote b.bom { color: #15803d; } .ob-lote small.bom { color: #15803d; }
