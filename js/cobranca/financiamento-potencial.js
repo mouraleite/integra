@@ -158,7 +158,7 @@
           : l.fonte === "vistoria" ? "Vistoria de campo: " + (l.vistoria && l.vistoria.estagio) + (l.vistoria && l.vistoria.em ? " (" + dataBr(l.vistoria.em) + ")" : "")
           : l.fonte === "sem_imagem" ? "Sem imagem de satélite (" + (l.falha && l.falha.motivo ? l.falha.motivo : "erro") + "). Confira no mapa."
           : l.fonte === "foto_antiga" ? "Foto do satélite de " + mesBr(a && a.fotoEm) + " (antiga): " + ((a && CLASSE[a.classe]) || "lote vazio") + " na foto. Confira no mapa."
-          : a && a.classe ? (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") : "";
+          : a && a.classe ? (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") + (a.fotoEm ? " · foto de " + mesBr(a.fotoEm) : "") : "";
         const selo = l.fonte === "foto_antiga" ? `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot} · foto antiga</span>` : l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
         return `<tr><td><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub">título ${esc(l.titulo)}</span>` : ""}</td>
           <td><b>${esc(l.lote)}</b></td>
@@ -246,7 +246,7 @@
     ver(chave) {
       const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
       const mesesAte = (ym) => { const h = new Date(); const m = String(ym || "").match(/^(\d{4})-(\d{2})/); return m ? (h.getFullYear() - Number(m[1])) * 12 + (h.getMonth() + 1 - Number(m[2])) : 0; };
-      const fotoTxt = (ym, velha) => `<div class="fp-foto${velha ? " velha" : ""}">📅 Foto analisada (Esri) de <b>${mesBr(ym)}</b>${velha ? ` · <b>foto antiga</b>, por isso ela fica escondida. Olhe o Google abaixo e marque Tem ou Sem construção. <button type="button" class="fp-esri-ver" data-fpesri>Ver a foto da Esri mesmo assim</button>` : " · recente"}</div>`;
+      const fotoTxt = (ym, velha) => `<div class="fp-foto${velha ? " velha" : ""}">📅 Foto analisada (Esri) de <b>${mesBr(ym)}</b>${velha ? " · foto com mais de 1 ano: a classificação acima é o que aparece nela. Se o Google ao lado mostrar casa, marque Tem construção." : " · recente"}</div>`;
       const l = ((this.dados && this.dados.linhas) || []).find((x) => x.chave === chave); if (!l) return;
       const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise, m = a && a.metricas, pode = this.dados.podeEditar;
       const wrap = document.createElement("div"); wrap.className = "fp-modal";
@@ -256,8 +256,8 @@
         <div style="margin-top:8px"><span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>
           ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
           ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>
-        <div class="fp-foto" id="fp-foto">${a && a.fotoEm ? fotoTxt(a.fotoEm, l.fonte === "foto_antiga") : "📅 Conferindo a data da foto analisada…"}</div>
-        <div class="fp-mg${l.fonte === "foto_antiga" ? " so-google" : ""}" id="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
+        <div class="fp-foto" id="fp-foto">${a && a.fotoEm ? fotoTxt(a.fotoEm, mesesAte(a.fotoEm) > 12) : "📅 Conferindo a data da foto analisada…"}</div>
+        <div class="fp-mg" id="fp-mg"><div><div class="fp-img" id="fp-img">Carregando a imagem…</div>
             <div class="fp-meta" style="margin-top:6px" id="fp-img-leg">Foto da Esri (a que a análise usa), ${LADO_M} × ${LADO_M} m; círculo amarelo = raio de ${RAIO_M} m.${m ? `<br>Verde ${m.verde}% · arenoso ${m.arenoso}% · telha ${m.telha}% · cinza ${m.cinza}% · terra ${m.terra}%` : ""}</div></div>
           <div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google (costuma ser mais recente). Só para você conferir: a análise automática não usa esta imagem. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
@@ -268,7 +268,6 @@
       document.body.appendChild(wrap);
       api({ acao: "imagem", chave: l.chave }).then((o) => { const b = wrap.querySelector("#fp-img"); if (b) b.innerHTML = `<img alt="Imagem analisada" src="${o.png}">`;
         const velha = o.fotoEm && mesesAte(o.fotoEm) > (o.mesesValida || 12);
-        const mg = wrap.querySelector("#fp-mg"); if (mg && velha && !mg.classList.contains("so-google")) { mg.classList.add("so-google"); setTimeout(() => { try { this._mapa && this._mapa.invalidateSize(); } catch (e) {} }, 50); }
         const f = wrap.querySelector("#fp-foto"); if (f) f.outerHTML = o.fotoEm ? fotoTxt(o.fotoEm, velha) : `<div class="fp-foto">📅 Data da foto analisada não informada pela Esri. Se o Google ao lado mostrar casa, marque "Tem construção".</div>`;
         const lg = wrap.querySelector("#fp-img-leg"); if (lg && o.zoom) lg.insertAdjacentHTML("afterbegin", `<b>${o.zoom >= 20 ? "Alta definição" : o.zoom === 19 ? "Definição normal" : "Baixa definição (ampliada)"}</b> · `); },
         (e) => { const b = wrap.querySelector("#fp-img"); if (b) b.textContent = "Sem imagem da Esri agora: " + (e.message || e); });

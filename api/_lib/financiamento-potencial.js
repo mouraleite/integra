@@ -185,8 +185,8 @@ function grupoDaVistoria(estagio) {
   if (e === "terraplanagem") return "quente";
   return "construcao";
 }
-// 12/12/2026: a foto da Esri costuma ter 1 a 3 anos no interior. Lote vazio numa foto antiga não prova que
-// continua vazio: vai para "Confirmar". Telhado/obra numa foto antiga continua valendo (hoje tem mais ainda).
+// 12/12/2026: a foto da Esri costuma ter 1 a 3 anos no interior. fotoAntiga só marca o aviso na tela;
+// a classificação segue o que a análise enxerga (pedido do usuário).
 function mesesEntre(ym, iso) {
   const a = String(ym || "").match(/^(\d{4})-(\d{2})/), b = String(iso || "").match(/^(\d{4})-(\d{2})/);
   return a && b ? (Number(b[1]) - Number(a[1])) * 12 + (Number(b[2]) - Number(a[2])) : null;
@@ -202,7 +202,7 @@ function grupoFinal(analise, vistoria, hoje) {
   if (gv) return { grupo: gv, fonte: "vistoria" };
   if (analise && analise.classe) {
     const g = GRUPO_DA_CLASSE[analise.classe] || "confirmar";
-    if (g === "sem_construcao" && fotoAntiga(analise, hoje)) return { grupo: "confirmar", fonte: "foto_antiga" };
+    // 12/12/2026 (pedido): vale o que a análise enxerga, mesmo com foto antiga; a data só vira aviso na tela.
     return { grupo: g, fonte: "satelite" };
   }
   if (analise && analise.falha && analise.falha.n >= MAX_FALHAS) return { grupo: "confirmar", fonte: "sem_imagem" };

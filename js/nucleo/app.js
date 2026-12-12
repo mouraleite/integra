@@ -54395,37 +54395,61 @@ window.renderVizinhosTab = async function() {
   `;
   
   try {
-    const saleId = sessionStorage.getItem('currentSaleId') || (typeof AppState !== "undefined" && AppState.selectedSaleId);
-    if (!saleId) throw new Error("Venda atual não encontrada.");
-    
-    let sales = AppState.sales || [];
-    let sale = sales.find(s => String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId));
-    if (!sale) throw new Error("Venda não localizada no estado da aplicação.");
-    
-    let unitState = AppState.units && AppState.units[sale.unitId];
-    if (!unitState || !unitState.id) {
-      unitState = await SiengeApiService.getUnit(sale.unitId);
-    }
-    if (!unitState || !unitState.id) throw new Error("Unidade não localizada.");
-    
-    const contractObj = { ...(sale || {}), ...(unitState || {}) };
+    // 12/12/2026: ficha aberta sem venda (ex.: cliente só com distratos) ou venda fora do AppState:
+    // usa o lote do cliente no estoque (estoque_comercial) em vez de mostrar erro.
+    let saleId = sessionStorage.getItem('currentSaleId') || (typeof AppState !== "undefined" && AppState.selectedSaleId) || "";
+    const sales = (typeof AppState !== "undefined" && AppState.sales) || [];
+    let sale = saleId ? sales.find(s => String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId)) : null;
     let enterpriseId = "";
     let unitName = "";
-    if (window.ConstrucaoApp) {
-      if (typeof ConstrucaoApp.extractCostCenterId === "function") enterpriseId = ConstrucaoApp.extractCostCenterId(contractObj);
-      if (typeof ConstrucaoApp.extractUnitName === "function") unitName = ConstrucaoApp.extractUnitName(contractObj);
+    let seletorHtml = "";
+    if (!sale) {
+      const cid = typeof AppState !== "undefined" ? AppState.selectedCustomerId : null;
+      let lotes = [];
+      if (cid && window.sb) {
+        try {
+          const r = await window.sb.from("estoque_comercial").select("receivable_bill_id, enterprise_id, enterprise_name, name, rel_fin").eq("customer_id", String(cid));
+          lotes = ((r && r.data) || []).filter(x => x && x.enterprise_id && x.name && x.receivable_bill_id);
+        } catch (e) { lotes = []; }
+      }
+      if (!lotes.length) {
+        contentEl.innerHTML = `<div style="padding: 24px; color: #64748b; text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">Este cliente não tem lote em contrato hoje${saleId ? "" : " (contratos distratados)"}. Os vizinhos aparecem quando há um lote vinculado.</div>`;
+        return;
+      }
+      lotes.sort((x, y) => (x.rel_fin === "inadimplente" ? 1 : 0) - (y.rel_fin === "inadimplente" ? 1 : 0));
+      const escolhido = window._vizinhosLoteSel && lotes.find(x => String(x.receivable_bill_id) === String(window._vizinhosLoteSel));
+      const lt = (saleId && lotes.find(x => String(x.receivable_bill_id) === String(saleId))) || escolhido || lotes[0];
+      enterpriseId = String(lt.enterprise_id);
+      unitName = String(lt.name);
+      if (lotes.length > 1) {
+        const escO = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+        seletorHtml = `<div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;"><span style="font-size: .85rem; color: #475569;">Vizinhos do lote</span>
+          <select class="form-control" style="max-width: 320px; height: 36px;" onchange="window._vizinhosLoteSel=this.value; window.renderVizinhosTab();">${lotes.map(x => `<option value="${escO(x.receivable_bill_id)}"${x === lt ? " selected" : ""}>${escO(x.name)} · ${escO(x.enterprise_name || x.enterprise_id)}</option>`).join("")}</select></div>`;
+      }
+    } else {
+      let unitState = AppState.units && AppState.units[sale.unitId];
+      if (!unitState || !unitState.id) {
+        unitState = await SiengeApiService.getUnit(sale.unitId);
+      }
+      if (!unitState || !unitState.id) throw new Error("Unidade não localizada.");
+
+      const contractObj = { ...(sale || {}), ...(unitState || {}) };
+      if (window.ConstrucaoApp) {
+        if (typeof ConstrucaoApp.extractCostCenterId === "function") enterpriseId = ConstrucaoApp.extractCostCenterId(contractObj);
+        if (typeof ConstrucaoApp.extractUnitName === "function") unitName = ConstrucaoApp.extractUnitName(contractObj);
+      }
+      if (!enterpriseId) {
+        const parts = String(sale.unitId || "").split("-");
+        if (parts[0] === "U" && parts[1]) enterpriseId = parts[1];
+        else if (/^\d{4,5}$/.test(parts[0])) enterpriseId = parts[0];
+      }
+      if (!enterpriseId) enterpriseId = String(unitState.costCenterId || sale.enterpriseId || AppState.currentCostCenterId || "").trim();
+      if (!unitName) {
+        const parts = String(sale.unitId || "").split("-");
+        unitName = (parts[0] === "U" ? parts.slice(2).join("-") : parts.slice(1).join("-")) || sale.units || sale.unitName || "";
+      }
+      if (!unitName && unitState.block && unitState.lot) unitName = String(unitState.block) + "-" + String(unitState.lot);
     }
-    if (!enterpriseId) {
-      const parts = String(sale.unitId || "").split("-");
-      if (parts[0] === "U" && parts[1]) enterpriseId = parts[1];
-      else if (/^\d{4,5}$/.test(parts[0])) enterpriseId = parts[0];
-    }
-    if (!enterpriseId) enterpriseId = String(unitState.costCenterId || sale.enterpriseId || AppState.currentCostCenterId || "").trim();
-    if (!unitName) {
-      const parts = String(sale.unitId || "").split("-");
-      unitName = (parts[0] === "U" ? parts.slice(2).join("-") : parts.slice(1).join("-")) || sale.units || sale.unitName || "";
-    }
-    if (!unitName && unitState.block && unitState.lot) unitName = String(unitState.block) + "-" + String(unitState.lot);
 
     const realName = enterpriseId && unitName ? (enterpriseId + " - " + unitName) : (unitName || "N/D");
     const VIZINHOS_RAIO_M = 20;
@@ -54448,7 +54472,7 @@ window.renderVizinhosTab = async function() {
           <strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;"><i data-lucide="info" style="width:16px; margin-right: 5px; vertical-align: text-bottom;"></i> Observações do Lote Atual (${escapeHtml(realName)}):</strong>
           <span style="font-size: 0.85rem; color: #333; white-space: pre-wrap;">${escapeHtml(currentUnitNote)}</span>
         </div>` : "";
-      contentEl.innerHTML = `${notaHtml}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
+      contentEl.innerHTML = seletorHtml + `${notaHtml}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
       if (window.lucide) lucide.createIcons();
       return;
     }
@@ -54456,7 +54480,7 @@ window.renderVizinhosTab = async function() {
     const centerPoint = allPoints.find((p) => window.kmzLotMatches(p.lot_name, unitName, enterpriseId) || window.kmzLotMatches(p.lot_name, realName, enterpriseId));
     
     if (!centerPoint) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #c62828; text-align: center;">
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #c62828; text-align: center;">
         Lote <strong>${realName}</strong> não encontrado no KMZ do empreendimento ${enterpriseId}.
       </div>`;
       return;
@@ -54465,7 +54489,7 @@ window.renderVizinhosTab = async function() {
     const centerPts = window.parseKmzCoordPoints(centerPoint.coordinates);
     const center = window.kmzCentroid(centerPts);
     if (!center) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #c62828; text-align: center;">O ponto KMZ do lote ${realName} não tem coordenada válida.</div>`;
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #c62828; text-align: center;">O ponto KMZ do lote ${realName} não tem coordenada válida.</div>`;
       return;
     }
 
@@ -54490,7 +54514,7 @@ window.renderVizinhosTab = async function() {
     });
     
     if (neighborNumbers.length === 0) {
-      contentEl.innerHTML = `<div style="padding: 20px; color: #666; text-align: center;">Nenhum vizinho encontrado num raio de ${VIZINHOS_RAIO_M} metros a partir do ponto KMZ de ${realName}.</div>`;
+      contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: #666; text-align: center;">Nenhum vizinho encontrado num raio de ${VIZINHOS_RAIO_M} metros a partir do ponto KMZ de ${realName}.</div>`;
       return;
     }
     
@@ -54649,12 +54673,12 @@ window.renderVizinhosTab = async function() {
     if (!vizinhosData.length) html += `<tr><td colspan="8" class="is-center">Nenhum lote vizinho no raio de ${VIZINHOS_RAIO_M} m.</td></tr>`;
     html += `</tbody></table></div>`;
     
-    contentEl.innerHTML = html;
+    contentEl.innerHTML = seletorHtml + html;
     if (window.lucide) window.lucide.createIcons();
     
   } catch (err) {
     console.error("Erro renderizando aba de vizinhos", err);
-    contentEl.innerHTML = `<div style="padding: 20px; color: var(--color-danger); text-align: center;">Erro ao carregar os vizinhos: ${err.message}</div>`;
+    contentEl.innerHTML = seletorHtml + `<div style="padding: 20px; color: var(--color-danger); text-align: center;">Erro ao carregar os vizinhos: ${err.message}</div>`;
   }
 };
 
