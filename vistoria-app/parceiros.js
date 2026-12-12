@@ -106,7 +106,7 @@
     const G = window.IntegraCelularGraf;
     if (!G || !(t && t.total > 0)) return "";
     const p = t.V / t.total * 100;
-    return `<div class="pc-vel">${G.velocimetro(p, { texto: p.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", rotulo: "vendido · " + int(t.V) + " de " + int(t.total) + " lotes", cor: "#16a34a", trilho: "#e2e8f0", extremos: ["0%", "100%"], grande: true })}</div>`;
+    return `<div class="pc-vel">${G.velocimetro(p, { texto: p.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", rotulo: "vendido · " + int(t.V) + " de " + int(t.total) + " lotes", cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>`;
   }
 
   function htmlEstoque(e) {
@@ -189,11 +189,12 @@
         <div><small>Contratos em dia</small><b>${int(Math.max(0, (i.ativos || 0) - (i.lotes || 0)))}</b><span>${pc(Math.max(0, (i.ativos || 0) - (i.lotes || 0)), i.ativos)} dos ativos</span></div>
       </div>
       <div class="pc-grupo-t">Por tempo de atraso</div>
-      <div class="pc-aging">${fx.map((f, k) => `<div class="pc-ag">
-          <div class="pc-ag-top"><span><i style="background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}"></i>${esc(f.nome)}</span><b>${curto(f.valor)}</b></div>
-          <span class="pc-fbar"><i style="width:${(f.valor / max * 100).toFixed(1)}%;background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}"></i></span>
-          <small>${int(f.lotes)} ${f.lotes === 1 ? "contrato" : "contratos"} · ${pctTot(f.valor)} do vencido</small>
-        </div>`).join("")}</div>
+      ${totV > 0 ? `<div class="pc-ag-pilha" role="img" aria-label="Divisão do vencido por tempo de atraso">${fx.map((f, k) => f.valor > 0 ? `<i style="flex:${f.valor} 1 0;background:${COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)]}" title="${esc(f.nome)}">${f.valor / totV >= 0.12 ? pctTot(f.valor) : ""}</i>` : "").join("")}</div>` : ""}
+      <div class="pc-aging">${fx.map((f, k) => { const cor = COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)], zero = !(f.valor > 0); return `<div class="pc-ag${zero ? " zero" : ""}">
+          <div class="pc-ag-top"><span><i style="background:${cor}"></i>${esc(f.nome)}</span><b>${curto(f.valor)}</b><em>${pctTot(f.valor)}</em></div>
+          <div class="pc-ag-bar"><i style="width:${zero ? 0 : Math.max(2, f.valor / max * 100).toFixed(1)}%;background:${cor}"></i></div>
+          <small>${int(f.lotes)} ${f.lotes === 1 ? "contrato" : "contratos"}</small>
+        </div>`; }).join("")}</div>
       ${maior && maior.valor > 0 ? `<div class="pc-conc"><b>${pctTot(maior.valor)}</b><span>do vencido está na faixa <b>${esc(maior.nome)}</b>${acima90 > 0 ? ` · ${pctTot(acima90)} há mais de 90 dias` : " · nada acima de 90 dias"}</span></div>` : ""}
       ${(i.empreendimentos || []).length > 1 ? `<div class="pc-grupo-t">Por empreendimento</div><table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Contratos</th><th>Vencido</th><th>%</th></tr></thead><tbody>${i.empreendimentos.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.lotes)}</td><td>${curto(e.valor)}</td><td>${pctTot(e.valor)}</td></tr>`).join("")}</tbody></table>` : ""}
       <p class="pc-nota">Atraso = dias desde a parcela vencida mais antiga de cada contrato. Só totais, sem dados de clientes.</p>
@@ -325,7 +326,7 @@
     const seg = (n, cls) => (n ? `<i class="${cls}" style="width:${(n / tot * 100).toFixed(2)}%"></i>` : "");
     const G = window.IntegraCelularGraf;
     const pEmDia = ativos ? st.emDia / ativos * 100 : 0;
-    const vel = G && ativos ? `<div class="pc-vel">${G.velocimetro(pEmDia, { texto: pEmDia.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", rotulo: "dos contratos ativos pagando em dia", cor: "#16a34a", trilho: "#fee2e2", extremos: ["0%", "100%"], grande: true })}</div>` : "";
+    const vel = G && ativos ? `<div class="pc-vel">${G.velocimetro(pEmDia, { texto: pEmDia.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", rotulo: "dos contratos ativos pagando em dia", cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>` : "";
     const cartao = (cls, ic, n, nome, sub) => `<div class="pc-st ${cls}"><span class="pc-st-ic">${ic}</span><b>${int(n)}</b><span class="pc-st-nome">${nome}</span><small>${sub}</small></div>`;
     return `<section class="card pc-card">
       <h3>Situação dos contratos</h3>
@@ -352,7 +353,7 @@
     return (obras || []).map((o) => {
       const tem = o.fisReal != null;
       const st = !tem ? "" : o.atrasoPP == null ? "" : o.atrasoPP > 2 ? `<span class="pc-ob-st atr">Abaixo do planejado · ${String(o.atrasoPP).replace(".", ",")} p.p.</span>` : `<span class="pc-ob-st ok">No ritmo planejado</span>`;
-      const vel = tem && G ? `<div class="pc-vel">${G.velocimetro(Math.min(100, o.fisReal), { texto: String(o.fisReal).replace(".", ",") + "%", rotulo: "obra executada" + (o.fisPlan != null ? " · planejado " + String(o.fisPlan).replace(".", ",") + "%" : ""), cor: "#16a34a", trilho: "#e2e8f0", extremos: ["0%", "100%"], grande: true })}</div>` : "";
+      const vel = tem && G ? `<div class="pc-vel">${G.velocimetro(Math.min(100, o.fisReal), { texto: String(o.fisReal).replace(".", ",") + "%", rotulo: "obra executada" + (o.fisPlan != null ? " · planejado " + String(o.fisPlan).replace(".", ",") + "%" : ""), cor: "#1b8253", extremos: ["0%", "100%"], grande: true })}</div>` : "";
       const dias = o.diasEntrega;
       return `<section class="card pc-card">
         <h3>${esc(o.nome)}${o.ref ? ` <small>medição de ${esc(mesRot(o.ref))}</small>` : ""}</h3>

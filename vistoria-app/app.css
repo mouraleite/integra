@@ -1582,3 +1582,13 @@ button.u-lin-b { cursor: pointer; } button.u-lin-b:active { background: #f8fafc;
 .jr-fin-tit { border: 1px solid var(--borda); border-radius: 12px; padding: 10px; background: #fbfcfb; display: flex; flex-direction: column; gap: 8px; }
 .jr-fin-cab b { display: block; font-size: .88rem; color: var(--verde); } .jr-fin-cab span { font-size: .74rem; color: var(--suave); }
 .jr-fin-tit small { font-size: .7rem; color: var(--suave); font-weight: 500; }
+/* 12/12/2026: Parceiros › aging: barra empilhada do vencido + linhas com barra proporcional */
+.pc-ag-pilha { display: flex; height: 26px; border-radius: 8px; overflow: hidden; margin: 4px 0 12px; background: #f1f5f9; gap: 2px; }
+.pc-ag-pilha i { display: flex; align-items: center; justify-content: center; color: #fff; font-style: normal; font-size: .7rem; font-weight: 700; min-width: 4px; }
+.pc-aging { gap: 10px; }
+.pc-ag-top { gap: 8px; font-size: .8rem; }
+.pc-ag-top span { flex: 1; } .pc-ag-top b { font-size: .84rem; } .pc-ag-top em { font-style: normal; font-size: .72rem; color: var(--suave); min-width: 44px; text-align: right; }
+.pc-ag-bar { display: block; height: 10px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
+.pc-ag-bar i { display: block; height: 100%; border-radius: 99px; }
+.pc-ag small { display: block; margin-top: 2px; }
+.pc-ag.zero { opacity: .5; }

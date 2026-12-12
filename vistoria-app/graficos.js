@@ -8,6 +8,7 @@
  *   opts.cor      cor fixa do trecho único; sem ela usa opts.faixas [[até, cor], …] (padrão: verde até 85, laranja até 100, vermelho)
  *   opts.extremos [texto da esquerda, texto da direita] embaixo das pontas do arco (ex.: ["0%", "4%"])
  *   opts.grande   versão maior (tela do MKT)
+ * 12/12/2026: o visual do MKT é o padrão de todos (arco verde-escuro #1b8253, trilho em zonas suaves).
  */
 (function () {
   "use strict";
@@ -38,9 +39,9 @@
     const id = "gv" + (++seq);
     const partes = (o.partes && o.partes.length ? o.partes : [{ v: v || 0, cor: o.cor || corFaixa(v || 0) }]).filter((p) => num(p.v) > 0);
 
-    // Trilho com as zonas da escala bem suaves: verde até 85%, laranja no fim.
-    // opts.trilho: uma cor só no trilho inteiro (ex.: % vendido, onde chegar a 100% é bom).
-    const zonas = (o.trilho ? [[0, 1, o.trilho]] : [[0, 0.85, "#e3f1e8"], [0.85, 1, "#fde8c8"]])
+    // 12/12/2026: padrão do app (o mesmo do MKT): trilho com as zonas bem suaves, verde até 85% e laranja no fim.
+    // Não aceita mais cor de trilho por tela, para todos os velocímetros ficarem iguais.
+    const zonas = [[0, 0.85, "#e3f1e8"], [0.85, 1, "#fde8c8"]]
       .map((z) => `<path d="${arco(z[0], z[1], R)}" fill="none" stroke="${z[2]}" stroke-width="${ESP}"/>`).join("");
 
     // Trechos coloridos, um depois do outro (ex.: realizado e, em seguida, comprometido listrado).
