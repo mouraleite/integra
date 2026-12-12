@@ -223,6 +223,10 @@ Classes:
 - indefinido: imagem sem nitidez, nuvem, sombra forte ou não dá para afirmar.
 Diferencie telha de terra revolvida: telha tem cor uniforme, bordas retas, formas geométricas e sombra; terra revolvida é irregular, granulada, sem formas retas e sem sombra de volume.
 Diferencie terraplanagem de solo arenoso: terraplanagem tem superfície lisa e nivelada, com marcas de máquina e bordas de corte; solo arenoso natural é claro e não mostra sinais de máquina.
+Padrões ensinados pela equipe (exemplos conferidos no local):
+- SEM construção: terra mexida, irregular e granulada, sem forma reta e sem sombra; ou grama/mato baixo dentro do círculo. Casa no lote vizinho, FORA do círculo, não conta.
+- TERRAPLANAGEM: terra limpa e nivelada, com marca de máquina, valeta ou corte reto atravessando o lote, sem parede nem cobertura.
+- COM construção: cobertura de cor uniforme (telha laranja, laje ou telha cinza/branca) com bordas retas e sombra, ou paredes formando cômodos, ocupando parte do círculo. Se um telhado ou laje entra no círculo, é construção, mesmo que o resto do círculo seja grama ou quintal.
 Use também as métricas de cor do círculo (porcentagens de pixels), mas confie no que você vê na imagem.`;
 const SCHEMA_IMG = { type: "object", additionalProperties: false, required: ["classe", "confianca", "descricao"], properties: {
   classe: { type: "string", enum: CLASSES },
