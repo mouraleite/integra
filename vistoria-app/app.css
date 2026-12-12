@@ -2122,3 +2122,35 @@ button.pc-pl { margin-top: 12px; }
 .pc-pl-cab h3 { margin: 0; }
 .pc-pl-cab .mk-zip, .pc-pl-sub-z .mk-zip { width: auto; margin: 0; padding: 4px 10px; font-size: .72rem; text-transform: none; letter-spacing: 0; }
 .pc-pl-sub-z { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* 12/12/2026: Reservas CV — etapas com a cor do workflow e detalhe da reserva. */
+.rc-et { position: relative; overflow: hidden; }
+.rc-et i { position: absolute; left: 0; top: 0; right: 0; height: 4px; background: var(--cor, #105436); }
+.rc-et em { position: absolute; right: 8px; top: 8px; font-style: normal; font-size: .66rem; font-weight: 800; color: var(--cor, #105436); opacity: .8; }
+.rc-et b { color: var(--cor, #105436); }
+.rc-et.on { border-color: var(--cor, #105436) !important; box-shadow: 0 0 0 2px color-mix(in srgb, var(--cor, #105436) 25%, transparent); }
+.rc-selo { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: var(--cor, #105436); background: color-mix(in srgb, var(--cor, #105436) 12%, #fff); }
+.rc-lin { cursor: pointer; border-left: 3px solid var(--cor, transparent); padding-left: 10px; }
+.rc-lin.on { background: #f8faf9; }
+.rc-det { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #e3e8e4; border-radius: 12px; background: #fff; cursor: default; }
+.rc-det-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .76rem; color: #64748b; margin-bottom: 6px; }
+.rc-det-b h4 { margin: 10px 0 4px; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+.rc-det-l { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid #f1f5f2; font-size: .8rem; }
+.rc-det-l span { color: #64748b; }
+.rc-det-l b { text-align: right; color: #0f172a; font-weight: 600; word-break: break-word; }
+/* Check list de lotes: cidade › empreendimento fechados, um aberto por vez (13/12). */
+.ck-cid { margin-top: 10px; background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.05); overflow: hidden; }
+.ck-cid-cab, .ck-emp-cab { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; text-align: left; font: inherit; cursor: pointer; scroll-margin-top: 70px; }
+.ck-cid-cab { padding: 15px 16px; }
+.ck-cid-nome { flex: 1; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: .02em; font-size: .95rem; }
+.ck-cid-cab small, .ck-emp-cab small { color: #64748b; font-size: .76rem; white-space: nowrap; }
+.ck-seta { font-style: normal; color: #94a3b8; font-size: 1.2rem; transition: transform .2s; }
+.ck-cid.on > .ck-cid-cab .ck-seta, .ck-emp.on > .ck-emp-cab .ck-seta { transform: rotate(180deg); }
+.ck-cid.on > .ck-cid-cab { border-bottom: 1px solid #eef2ef; background: #f6faf7; }
+.ck-cid-corpo { padding: 4px 10px 10px; }
+.ck-cid-corpo .card.ck-emp { margin: 8px 0 0; padding: 0; overflow: hidden; }
+.ck-emp-cab { padding: 13px 14px; }
+.ck-emp-nome { flex: 1; font-weight: 700; color: #105436; font-size: .9rem; }
+.ck-emp.on { border-color: #86c5a4; }
+.ck-emp-corpo { padding: 0 14px 6px; border-top: 1px solid #f1f5f9; }
+.ck-cid-cab .ck-selo, .ck-emp-cab .ck-selo { font-size: .7rem; white-space: nowrap; }

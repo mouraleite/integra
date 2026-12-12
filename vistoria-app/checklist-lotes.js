@@ -6,7 +6,7 @@
  */
 (function () {
   "use strict";
-  const est = { raiz: null, dados: null, erro: "", carregando: false, filtro: "", msg: "" };
+  const est = { raiz: null, dados: null, erro: "", carregando: false, filtro: "", msg: "", cidAberta: null, empAberto: null };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
   const dataBr = (iso) => (iso ? String(iso).slice(8, 10) + "/" + String(iso).slice(5, 7) + "/" + String(iso).slice(0, 4) : "");
@@ -88,12 +88,26 @@
       (c[g] = c[g] || { emp, itens: [] }).itens.push(i);
     });
     const plural = (n) => int(n) + " lote" + (n > 1 ? "s" : "");
-    const lista = Object.keys(cidades).sort((a, b) => a === "Outras cidades" ? 1 : b === "Outras cidades" ? -1 : a.localeCompare(b, "pt")).map((cid) => {
+    const atrasos = (its) => its.filter((i) => i.sit === "atrasada").length;
+    const seloAtr = (n) => n ? `<span class="ck-selo ck-atr">${int(n)} atrasado${n > 1 ? "s" : ""}</span>` : "";
+    const nomesCid = Object.keys(cidades).sort((a, b) => a === "Outras cidades" ? 1 : b === "Outras cidades" ? -1 : a.localeCompare(b, "pt"));
+    // Cidades e empreendimentos fechados; um aberto por vez. Se só sobrar uma cidade (ex.: filtro), ela abre sozinha.
+    if (est.cidAberta && !cidades[est.cidAberta]) { est.cidAberta = null; est.empAberto = null; }
+    if (nomesCid.length === 1 && !est.cidAberta) est.cidAberta = nomesCid[0];
+    const lista = nomesCid.map((cid) => {
       const emps = cidades[cid];
       const nomes = Object.keys(emps).sort((a, b) => emps[a].emp.localeCompare(emps[b].emp, "pt", { numeric: true }) || a.localeCompare(b, "pt"));
-      const total = nomes.reduce((s, g) => s + emps[g].itens.length, 0);
-      return `<div class="ck-cid"><div class="ck-cid-tit">📍 ${esc(cid)} <small>${plural(total)}</small></div>
-        ${nomes.map((g) => { const its = emps[g].itens.sort(cmpUn); return `<div class="card ck-emp"><div class="ck-emp-tit">${esc(g)} <small>${plural(its.length)}</small></div>${its.map(htmlItem).join("")}</div>`; }).join("")}</div>`;
+      const todos = nomes.reduce((s, g) => s.concat(emps[g].itens), []);
+      const aberta = est.cidAberta === cid;
+      return `<div class="ck-cid${aberta ? " on" : ""}">
+        <button type="button" class="ck-cid-cab" data-ck-cid="${esc(cid)}"><span class="ck-cid-nome">📍 ${esc(cid)}</span><small>${plural(todos.length)}</small>${seloAtr(atrasos(todos))}<i class="ck-seta">▾</i></button>
+        <div class="ck-cid-corpo"${aberta ? "" : " hidden"}>
+        ${nomes.map((g) => {
+          const its = emps[g].itens.sort(cmpUn);
+          const on = aberta && est.empAberto === g;
+          return `<div class="card ck-emp${on ? " on" : ""}"><button type="button" class="ck-emp-cab" data-ck-emp="${esc(g)}"><span class="ck-emp-nome">${esc(g)}</span><small>${plural(its.length)}</small>${seloAtr(atrasos(its))}<i class="ck-seta">▾</i></button>
+            <div class="ck-emp-corpo"${on ? "" : " hidden"}>${its.map(htmlItem).join("")}</div></div>`;
+        }).join("")}</div></div>`;
     }).join("");
     return `${hero}
       ${est.msg ? `<div class="ck-msg">${esc(est.msg)}</div>` : ""}
@@ -109,7 +123,31 @@
     if (!raiz) return;
     raiz.innerHTML = html();
     const b = raiz.querySelector("#ck-de-novo"); if (b) b.onclick = carregar;
-    raiz.querySelectorAll("[data-ck-f]").forEach((x) => { x.onclick = () => { const f = x.getAttribute("data-ck-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
+    raiz.querySelectorAll("[data-ck-f]").forEach((x) => { x.onclick = () => { const f = x.getAttribute("data-ck-f"); est.filtro = est.filtro === f ? "" : f; est.cidAberta = null; est.empAberto = null; pintar(); }; });
+    // Toque só troca o que está aberto, sem repintar a tela.
+    raiz.querySelectorAll("[data-ck-cid]").forEach((b) => {
+      b.onclick = () => {
+        const cid = b.getAttribute("data-ck-cid"), abrir = est.cidAberta !== cid;
+        est.cidAberta = abrir ? cid : null; est.empAberto = null;
+        raiz.querySelectorAll(".ck-cid").forEach((c) => {
+          const on = abrir && c.querySelector("[data-ck-cid]") === b;
+          c.classList.toggle("on", on); c.querySelector(".ck-cid-corpo").hidden = !on;
+          c.querySelectorAll(".ck-emp").forEach((e) => { e.classList.remove("on"); e.querySelector(".ck-emp-corpo").hidden = true; });
+        });
+        if (abrir) b.scrollIntoView({ block: "start", behavior: "smooth" });
+      };
+    });
+    raiz.querySelectorAll("[data-ck-emp]").forEach((b) => {
+      b.onclick = () => {
+        const g = b.getAttribute("data-ck-emp"), abrir = est.empAberto !== g;
+        est.empAberto = abrir ? g : null;
+        b.closest(".ck-cid-corpo").querySelectorAll(".ck-emp").forEach((e) => {
+          const on = abrir && e.querySelector("[data-ck-emp]") === b;
+          e.classList.toggle("on", on); e.querySelector(".ck-emp-corpo").hidden = !on;
+        });
+        if (abrir) b.scrollIntoView({ block: "start", behavior: "smooth" });
+      };
+    });
   }
 
   function abrir(raiz) { est.raiz = raiz; if (est.dados) { pintar(); carregar(); } else carregar(); }

@@ -107,11 +107,16 @@ async function rodar(opcoes) {
     if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], feito: false };
     const R = L.reservas;
     try {
-      await lerPaginas("/v1/cvdw/reservas", R, (lista) => lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x)); }), fim, o);
+      // 12/12/2026: cada reserva leva o detalhe (campos do CV sem dados pessoais) e as cores de situação que vierem nela.
+      await lerPaginas("/v1/cvdw/reservas", R, (lista) => {
+        R.cores = Object.assign(R.cores || {}, Core.coresDasReservas(lista));
+        lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x).concat([Core.detalheReserva(x)])); });
+      }, fim, o);
     } catch (e) { log.erro = e.message; }
     log.reservas = R.pagina + " de " + (R.total || "?");
     if (R.feito) {
-      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l });
+      if (!L.workflow || L.workflow.dia !== hoje) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
+      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
       log.emAndamento = R.l.length;
       R.l = [];
     }
@@ -147,6 +152,23 @@ async function rodar(opcoes) {
   return Object.assign(log, { etapa: "unidades" });
 }
 
+/* 12/12/2026: situações do workflow de reservas (ordem e cor). A documentação do CV não estava acessível: tenta os
+   caminhos conhecidos e fica com o primeiro que devolver uma lista com id e nome. Sem nenhum, a tela usa o idsituacao. */
+const CAMINHOS_WORKFLOW = ["/v1/cadastros/reservas/situacoes", "/v1/comercial/reservas/situacoes", "/v1/cvdw/reservas/situacoes", "/v1/cadastros/situacoes?tipo=reserva"];
+async function workflow(o) {
+  const req = (o && o.cv) || cvRequest, tentativas = [];
+  for (const c of CAMINHOS_WORKFLOW) {
+    const [caminho, qs] = c.split("?");
+    try {
+      const r = await req(caminho, qs ? Object.fromEntries(new URLSearchParams(qs)) : {});
+      const lista = r.status >= 200 && r.status < 300 ? Core.lerWorkflow(r.json) : null;
+      tentativas.push({ caminho: c, status: r.status, itens: lista ? lista.length : 0, campos: r.json && typeof r.json === "object" ? Object.keys(Array.isArray(r.json) ? r.json[0] || {} : r.json).slice(0, 20) : [] });
+      if (lista) return { endpoint: c, lista, tentativas };
+    } catch (e) { tentativas.push({ caminho: c, erro: String(e.message || e).slice(0, 120) }); }
+  }
+  return { endpoint: "", lista: null, tentativas };
+}
+
 /** Nomes dos campos do CV e valores dos campos de situação (listas fixas do CV, não são dados pessoais). */
 async function campos(o) {
   const out = {};
@@ -161,6 +183,7 @@ async function campos(o) {
     });
     out[nome] = { campos: chaves, valoresSituacao: valores, paginas: j.total_de_paginas || null };
   }
+  try { const w = await workflow(o); out.workflow = { endpoint: w.endpoint, itens: w.lista || [], tentativas: w.tentativas }; } catch (e) { out.workflow = { erro: e.message }; }
   return out;
 }
 
