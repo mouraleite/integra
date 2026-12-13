@@ -15,6 +15,8 @@
   const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else alert(t); };
   // 13/12/2026: o potencial de financiamento conta só os lotes sem casa: sem construção e terraplanagem.
   const POTENCIAL = ["quente", "sem_construcao"];
+  // Já conferido por uma pessoa: marcação manual ou "Validado".
+  const precisaNao = (x) => !!(x && x.analise && (x.analise.manual || x.analise.validado));
   const GRUPOS = {
     quente: { rot: "🔥 Terraplanagem", cor: "#c2410c", fundo: "#ffedd5", texto: "Potencial quente: terreno preparado" },
     sem_construcao: { rot: "🌱 Sem construção", cor: "#15803d", fundo: "#dcfce7", texto: "Verde ou arenoso" },
@@ -273,20 +275,27 @@
         <div class="fp-mac">
           ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="quente">🔥 Terraplanagem</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button><button type="button" class="fp-bt${a && a.validado ? " fp-ok" : ""}" data-fpvalidar title="Só registra que você conferiu. Não muda a avaliação.">${a && a.validado ? "✓ Validado · desfazer" : "✓ Validado"}</button>` : ""}
           ${pode ? `<div class="fp-motivo" id="fp-motivo" hidden></div>` : ""}
-          ${pode && l.grupo === "confirmar" ? `<span class="fp-kbd">Teclas: <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · <kbd>P</kbd> terraplanagem · abre o próximo a confirmar</span>` : ""}
+          ${pode ? `<span class="fp-kbd">${(() => { const n = this.linhasFiltradas().filter((x) => !precisaNao(x)).length; return n ? `<b>${n}</b> a conferir nesta lista · ` : ""; })()}Teclas: <kbd>V</kbd> validado · <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · <kbd>P</kbd> terraplanagem · abre o próximo a conferir</span>` : ""}
           ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
         </div></div>`;
       document.body.appendChild(wrap);
       const fechar = () => { try { if (this._mapa) this._mapa.remove(); } catch (e) {} this._mapa = null; wrap.remove(); document.removeEventListener("keydown", teclas); };
-      // Próximo lote "Confirmar" da lista, para conferir em sequência.
-      const fila = ((this.dados && this.dados.linhas) || []).filter((x) => x.grupo === "confirmar").map((x) => x.chave);
-      const proximo = l.grupo === "confirmar" ? fila[fila.indexOf(l.chave) + 1] || "" : "";
+      // 13/12/2026: todo lote precisa da conferência humana. Depois de marcar ou validar, abre na hora o próximo da
+      // lista (na ordem e no filtro da tela) que ainda não foi conferido (sem marcação manual e sem "Validado").
+      const fila = this.linhasFiltradas().map((x) => x.chave);
+      const abrirProximo = () => {
+        const L = (this.dados && this.dados.linhas) || [], por = {};
+        L.forEach((x) => { por[x.chave] = x; });
+        const i = fila.indexOf(l.chave), ordem = fila.slice(i + 1).concat(fila.slice(0, Math.max(0, i)));
+        const prox = ordem.find((k) => por[k] && !precisaNao(por[k]));
+        if (prox) this.ver(prox); else toast("Todos os lotes desta lista já foram conferidos.");
+      };
       const teclas = (e) => {
         if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || "")) return;
         const k = String(e.key || "").toLowerCase();
         if (k === "escape") return fechar();
         if (!pode) return;
-        const b = k === "t" ? wrap.querySelector('[data-fpmarcar="construcao"]') : k === "s" ? wrap.querySelector('[data-fpmarcar="sem_construcao"]') : k === "p" ? wrap.querySelector('[data-fpmarcar="quente"]') : null;
+        const b = k === "t" ? wrap.querySelector('[data-fpmarcar="construcao"]') : k === "s" ? wrap.querySelector('[data-fpmarcar="sem_construcao"]') : k === "p" ? wrap.querySelector('[data-fpmarcar="quente"]') : k === "v" ? wrap.querySelector("[data-fpvalidar]") : null;
         if (b && !b.disabled) { e.preventDefault(); b.click(); }
       };
       document.addEventListener("keydown", teclas);
@@ -296,8 +305,7 @@
       // 13/12/2026: marcar o contrário do satélite pede o motivo (chips); o motivo treina as próximas análises.
       const gravarMarca = async (grupo, motivo, detalhe, bt) => {
         if (bt) bt.disabled = true;
-        try { await api({ acao: "marcar", chave: l.chave, grupo, motivo: motivo || "", detalhe: detalhe || "" }); toast("Marcação salva."); fechar(); await this.carregar();
-          if (proximo && ((this.dados && this.dados.linhas) || []).some((x) => x.chave === proximo)) this.ver(proximo); }
+        try { await api({ acao: "marcar", chave: l.chave, grupo, motivo: motivo || "", detalhe: detalhe || "" }); fechar(); await this.carregar(); if (grupo) abrirProximo(); }
         catch (e) { if (bt) bt.disabled = false; toast(e.message || String(e), "error"); }
       };
       const caixaMot = wrap.querySelector("#fp-motivo");
@@ -323,8 +331,7 @@
       }; });
       const va = wrap.querySelector("[data-fpvalidar]"); if (va) va.onclick = async () => {
         va.disabled = true;
-        try { await api({ acao: "validar", chave: l.chave, grupo: l.grupo, desfazer: !!(a && a.validado) }); fechar(); await this.carregar();
-          if (!(a && a.validado) && proximo && ((this.dados && this.dados.linhas) || []).some((x) => x.chave === proximo)) this.ver(proximo); }
+        try { await api({ acao: "validar", chave: l.chave, grupo: l.grupo, desfazer: !!(a && a.validado) }); fechar(); await this.carregar(); if (!(a && a.validado)) abrirProximo(); }
         catch (e) { va.disabled = false; toast(e.message || String(e), "error"); }
       };
       const re = wrap.querySelector("[data-fpreanalisar]"); if (re) re.onclick = async () => {
