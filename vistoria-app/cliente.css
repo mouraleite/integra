@@ -750,3 +750,21 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .casa-card .cc-wa { align-self: stretch; width: 100%; justify-content: center; text-align: center; }
 .casa-card > .cc-wa { flex: 0 0 100%; margin-top: 4px; }
 .casa-card > .cc-cred { flex: 0 0 100%; margin-top: 2px; text-align: center; }
+
+/* 13/12/2026: lote quitado: escritura e registro com pergunta e duas opções lado a lado. */
+.qc-varios .qc-reg-tit { text-align: left; font-size: .82rem; font-weight: 800; color: #0f172a; margin: 14px 0 8px; display: flex; align-items: center; gap: 8px; }
+.qc-varios .qc-reg-tit span { font-size: .7rem; font-weight: 700; color: #9a3412; background: #fff7ed; border: 1px solid #fdba74; border-radius: 99px; padding: 2px 8px; }
+.qc-varios .qc-lista li { background: #fff; border: 1px solid #d1fae5; border-radius: 14px; padding: 12px; gap: 10px; box-shadow: 0 1px 3px rgba(15,23,42,.05); }
+.qc-varios .qc-lt { display: flex; align-items: center; gap: 10px; }
+.qc-varios .qc-pin { flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; background: #ecfdf5; display: grid; place-items: center; font-size: 1rem; }
+.qc-varios .qc-lt b { font-size: .95rem; color: #0f172a; margin: 0; }
+.qc-varios .qc-lt em { font-size: .72rem; }
+.qc-varios .qc-perg { margin: 2px 0 0; font-size: .84rem; font-weight: 700; color: #334155; text-align: left; }
+.qc-varios .qc-opc { grid-template-columns: 1fr 1fr; gap: 8px; }
+.qc-varios .qc-opc .qc-op { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; border-radius: 12px; min-height: 86px; justify-content: center; }
+.qc-varios .qc-op > span { font-size: 1.35rem; line-height: 1; margin-bottom: 4px; }
+.qc-varios .qc-op b { font-size: .88rem; color: inherit; margin: 0; }
+.qc-varios .qc-op small { font-size: .72rem; font-weight: 500; margin: 0; color: inherit; opacity: .85; }
+.qc-varios .qc-tem { background: #f0fdf4; color: #15803d; border: 1.5px solid #86efac; }
+.qc-varios .qc-ajuda { background: #fff; color: #0f3d5e; border: 1.5px solid #bfdbfe; }
+.qc-varios .qc-tem:active, .qc-varios .qc-ajuda:active { transform: scale(.98); }

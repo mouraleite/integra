@@ -417,20 +417,23 @@
     const REG_OK = ["registrado", "financiado", "enviado"];
     const linha = (c) => {
       const r = c.registro || {};
-      const cab = `<div class="qc-lt"><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</div>`;
+      // 13/12/2026: lote em destaque (quadra e lote), uma pergunta clara e duas opções lado a lado.
+      const cab = `<div class="qc-lt"><span class="qc-pin" aria-hidden="true">📍</span><div><b>${esc(unidsTxt(c))}</b><em>${esc(c.empreendimento || "")}${c.quitadoEm ? ` · quitado em ${data(c.quitadoEm)}` : ""}</em></div></div>`;
       if (r.situacao === "registrado") return `<li class="qc-ok">${cab}<div class="qc-feito">✅ Registro ok</div></li>`;
       if (r.situacao === "financiado") return `<li class="qc-ok">${cab}<div class="qc-feito">🏦 Quitado por financiamento</div></li>`;
       if (r.situacao === "enviado") return `<li>${cab}<div class="qc-env">📄 Matrícula enviada · em análise pelo Relacionamento</div></li>`;
       return `<li>${cab}${r.refazer ? `<div class="qc-refazer">⚠️ Precisamos que envie de novo: ${esc(r.refazer)}</div>` : ""}
-        <div class="qc-opc"><button type="button" class="qc-tem" data-qc-reg="${esc(c.titulo)}">✅ Já possuo escritura e registro</button>
-          <a class="qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">🤝 Preciso de ajuda com escritura e registro</a></div></li>`;
+        <p class="qc-perg">Você já tem a escritura e o registro deste lote?</p>
+        <div class="qc-opc"><button type="button" class="qc-op qc-tem" data-qc-reg="${esc(c.titulo)}"><span aria-hidden="true">📄</span><b>Sim, já tenho</b><small>Envie a matrícula</small></button>
+          <a class="qc-op qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener"><span aria-hidden="true">🤝</span><b>Ainda não</b><small>Te ajudamos a fazer</small></a></div></li>`;
     };
     const faltam = quitados.filter((c) => !REG_OK.includes((c.registro || {}).situacao)).length;
     return `<div class="quitado-card qc-varios">
         <div class="qc-ic">🎉</div>
         <b>${nq > 1 ? `Parabéns! Você já quitou ${nq} lotes.` : "Parabéns! Seu lote está quitado."}</b>
         <small>Obrigado por confiar na Moura Leite!</small>
-        <details class="qc-mais"${est.qcAberto ? " open" : ""}><summary>${nq > 1 ? `Ver meus ${nq} lotes quitados` : "Ver meu lote quitado"}${faltam ? ` · ${faltam} sem escritura` : ""}</summary><ul class="qc-lista">${quitados.map(linha).join("")}</ul></details>
+        ${nq <= 2 ? `<div class="qc-reg-tit">🏠 Escritura e registro${faltam ? ` <span>${faltam} pendente${faltam > 1 ? "s" : ""}</span>` : ""}</div><ul class="qc-lista">${quitados.map(linha).join("")}</ul>`
+          : `<details class="qc-mais"${est.qcAberto ? " open" : ""}><summary>Ver meus ${nq} lotes quitados${faltam ? ` · ${faltam} sem escritura` : ""}</summary><ul class="qc-lista">${quitados.map(linha).join("")}</ul></details>`}
         ${convite(quitados[0])}
       </div>`;
   }
