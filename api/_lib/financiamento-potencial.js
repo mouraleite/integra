@@ -603,6 +603,8 @@ async function poligonos(corpo) {
   const raio = Math.min(80, Math.max(10, Number(corpo.raio) || 50));
   if (!cc || !Number.isFinite(lat) || !Number.isFinite(lng)) return { itens: [] };
   const itens = [];
+  // 13/12/2026: "todos" = a malha inteira do empreendimento (a vista continua abrindo nos 50 m do lote).
+  if (corpo.todos) return { raio, todos: true, itens: (await malhaDe(cc)).slice(0, 3000).map((p) => p.map((x) => [Math.round(x[0] * 1e7) / 1e7, Math.round(x[1] * 1e7) / 1e7])) };
   for (const p of await malhaDe(cc)) {
     let d = Infinity;
     for (let i = 0; i < p.length - 1 && d > raio; i++) d = Math.min(d, distSeg(lat, lng, p[i], p[i + 1]));

@@ -354,17 +354,21 @@
           const vista = [[l.lat - dLat50, l.lng - dLng50], [l.lat + dLat50, l.lng + dLng50]];
           map.fitBounds(vista, { padding: [4, 4], maxZoom: 22 });
           const dentro = (pt, anel) => { let c = false; for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) { const a = anel[i], b = anel[j]; if ((a[0] > pt[0]) !== (b[0] > pt[0]) && pt[1] < (b[1] - a[1]) * (pt[0] - a[0]) / (b[0] - a[0]) + a[1]) c = !c; } return c; };
-          api({ acao: "poligonos", chave: l.chave, lat: l.lat, lng: l.lng, raio: R50 }).then((o) => {
+          api({ acao: "poligonos", chave: l.chave, lat: l.lat, lng: l.lng, raio: R50, todos: true }).then((o) => {
             if (this._mapa !== map) return;
             const itens = (o && o.itens) || [];
+            // O lote do ponto é o menor polígono fechado que contém o ponto (a quadra também o contém, mas é maior).
+            const fechadoDe = (p) => p.length >= 4 && Math.abs(p[0][0] - p[p.length - 1][0]) < 1e-6 && Math.abs(p[0][1] - p[p.length - 1][1]) < 1e-6;
+            const area = (p) => { let a = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][1] + p[i][1]) * (p[j][0] - p[i][0]); return Math.abs(a); };
             let meu = null;
+            itens.forEach((p) => { if (fechadoDe(p) && dentro([l.lat, l.lng], p) && (!meu || area(p) < area(meu))) meu = p; });
             itens.forEach((p) => {
-              const fechado = p.length >= 4 && Math.abs(p[0][0] - p[p.length - 1][0]) < 1e-6 && Math.abs(p[0][1] - p[p.length - 1][1]) < 1e-6;
-              if (fechado && !meu && dentro([l.lat, l.lng], p)) { meu = p; return; }
+              const fechado = fechadoDe(p);
+              if (p === meu) return;
               (fechado ? window.L.polygon(p, { color: "#ffffff", weight: 1.5, opacity: 0.9, fill: false, interactive: false }) : window.L.polyline(p, { color: "#ffffff", weight: 1.5, opacity: 0.9, interactive: false })).addTo(map);
             });
             if (meu) window.L.polygon(meu, { color: "#facc15", weight: 3, fillColor: "#facc15", fillOpacity: 0.08, interactive: false }).addTo(map);
-            const leg = wrap.querySelector("#fp-malha"); if (leg) leg.textContent = itens.length ? ` · linhas brancas = demarcação dos lotes num raio de ${R50} m${meu ? " (o lote em amarelo)" : ""}` : " · sem demarcação do KMZ para este lote";
+            const leg = wrap.querySelector("#fp-malha"); if (leg) leg.textContent = itens.length ? ` · linhas brancas = demarcação dos lotes do empreendimento${meu ? " (o lote em amarelo)" : ""}` : " · sem demarcação do KMZ para este lote";
           }).catch(() => {});
           this._mapa = map; setTimeout(() => { try { map.invalidateSize(); map.fitBounds(vista, { padding: [4, 4], maxZoom: 22 }); } catch (e) {} }, 150);
         } catch (e) { console.warn("[Financiamentos em potencial] mapa:", e); }
