@@ -148,7 +148,7 @@
       <p>Como você quer entrar?</p>
       <div class="entrar-ops">
         ${op("entrar", "💼", "Sou funcionário", "Conta Microsoft da Moura Leite")}
-        ${op("", "🏡", "Sou cliente", "Boletos, extrato e atendimento", "/vistoria-app/cliente.html")}
+        ${op("", "🏡", "Sou cliente", "Boletos, extrato e atendimento", "/vistoria-app/cliente.html?entrada=app")}
         ${op("entrar-parceiro", "🤝", "Sou parceiro terrenista", "Conta Microsoft do convite da parceria")}
         ${op("", "🔑", "Sou corretor ou imobiliária", "Portal do corretor: espelho de vendas, reservas e propostas", PORTAL_CORRETOR)}
       </div>

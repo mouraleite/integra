@@ -38,6 +38,13 @@
   <script>
     (function () {
       var ab = document.getElementById("abertura"), t0 = Date.now(), visto = false;
+      // 13/12/2026: quem veio do "Sou cliente" do app já viu a abertura: vai direto para o CPF.
+      if (/[?&]entrada=app(&|$)/.test(location.search)) {
+        ab.parentNode.removeChild(ab);
+        try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+        window.fecharAbertura = function () {};
+        return;
+      }
       try { visto = sessionStorage.getItem("ml-abertura") === "1"; sessionStorage.setItem("ml-abertura", "1"); } catch (e) {}
       // 13/12/2026: Área do cliente: 2,5 s na abertura (o app já carrega por baixo); no máximo 6 s.
       var min = 2500, foi = false; void visto;
