@@ -33,7 +33,7 @@ async function acessoDe(email) {
   const cad = await cadastrosAtivos(email);
   if (cad === null) throw Object.assign(new Error("Não consegui conferir o seu cadastro no Integra. Tente de novo."), { http: 503 });
   if (!cad.length) throw Object.assign(new Error("Seu usuário não está cadastrado ou está inativo no Integra."), { http: 403 });
-  const admin = cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+  const admin = cad.some((x) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(x.perfil)));
   const nomes = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
   let perms = {};
   if (!admin && nomes.length) {

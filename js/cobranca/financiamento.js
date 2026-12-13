@@ -1985,8 +1985,9 @@ const FinanciamentoApp = {
     if (!u) return false;
     const imp = typeof window.crmImpersonacaoAtual === "function" ? window.crmImpersonacaoAtual() : null;
     const efetivo = imp || u;
-    if (!imp && typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u)) return true;
-    if (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(efetivo.profile_name || efetivo.profile || efetivo.role || "")) return true;
+    // 13/12/2026: do lado do administrador, só o ADMINISTRADOR PRINCIPAL recebe o alerta.
+    if (!imp && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal()) return true;
+    if (typeof window.isCrmAdminPrincipalProfileName === "function" && window.isCrmAdminPrincipalProfileName(efetivo.profile_name || efetivo.profile || efetivo.role || "")) return true;
     return typeof window.isCobrancaBackOfficeUser === "function" && window.isCobrancaBackOfficeUser(efetivo);
   },
 

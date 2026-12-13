@@ -6452,7 +6452,7 @@ window.mergeCrmUsers = function(localStr, cloudStr) {
     }
     const prevProf = String(prev.profile_name || "").trim();
     const nextProf = String(next.profile_name || "").trim();
-    const nomeAdmin = (nome) => String(nome || "").trim().toUpperCase() === "ADMINISTRADOR";
+    const nomeAdmin = (nome) => window.isCrmAdminProfileName(nome);
     if (nextProf && nextAt > prevAt) {
       const escolheuAdmin = Number(next.profileChosenAt) > prevAt;
       if (nomeAdmin(nextProf) && prevProf && !nomeAdmin(prevProf) && !escolheuAdmin) merged.profile_name = prevProf;
@@ -7563,7 +7563,7 @@ window.ensureLuceliaBackOfficeProfile = function() {
     users.forEach((u) => {
       if (!isLuceliaUser(u)) return;
       const n = window.normalizeCrmProfileName(u.profile_name);
-      if (n === "ADMINISTRADOR") return;
+      if (window.isCrmAdminProfileName(n)) return;
       if (n !== window.normalizeCrmProfileName(targetName)) {
         u.profile_name = targetName;
         changed = true;
@@ -7814,8 +7814,14 @@ window.getCrmUsersList = function() {
 };
 
 window.isCrmAdminProfileName = function(name) {
-  const n = String(name || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  return n === "ADMINISTRADOR";
+  const n = String(name || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+  // 13/12/2026: ADMINISTRADOR PRINCIPAL tem os mesmos acessos do ADMINISTRADOR.
+  return n === "ADMINISTRADOR" || n === "ADMINISTRADOR PRINCIPAL";
+};
+
+window.CRM_ADMIN_PRINCIPAL = "ADMINISTRADOR PRINCIPAL";
+window.isCrmAdminPrincipalProfileName = function(name) {
+  return String(name || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ") === "ADMINISTRADOR PRINCIPAL";
 };
 
 window.findCrmRegisteredUser = function(userOrEmail) {
@@ -7838,6 +7844,15 @@ window.crmAdminCadastrado = function() {
 
 // Administrador de fato: perfil ADMINISTRADOR ou quem pode e ligou "Assumir como administrador" (09/12/2026).
 // Enquanto ligado, a pessoa tem tudo do administrador, também no servidor (cabeçalho X-Integra-Admin).
+// 13/12/2026: só o ADMINISTRADOR PRINCIPAL (perfil do cadastro) recebe os pop-ups de alerta do administrador.
+// Não vale para "Assumir como administrador".
+window.crmAdminPrincipal = function() {
+  const u = window.AppState && AppState.currentUser;
+  if (!u) return false;
+  const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
+  return !!(rec && window.isCrmAdminPrincipalProfileName(rec.profile_name));
+};
+
 window.crmAdministradorReal = function() {
   if (window.crmAdminCadastrado()) return true;
   return typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin();

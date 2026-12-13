@@ -788,6 +788,7 @@ const ConfigUsersApp = {
     if (!Array.isArray(this.profiles) || !this.profiles.length) {
       this.profiles = [
         { id: "admin", name: "ADMINISTRADOR" },
+        { id: "admin_principal", name: "ADMINISTRADOR PRINCIPAL" },
         { id: "operador_cobranca", name: "OPERADOR COBRANÇA" },
         { id: "operador_cobranca_back_office", name: "OPERADOR COBRANÇA BACK OFFICE" },
         { id: "operador_cobranca_terceirizado", name: "OPERADOR COBRANÇA TERCEIRIZADO" },
@@ -1116,6 +1117,8 @@ const ConfigUsersApp = {
     if (!Array.isArray(this.profiles)) this.profiles = [];
     const norm = (name) => String(name || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/&/g, " E ").replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
     const extras = [
+      // 13/12/2026: mesmos acessos do ADMINISTRADOR; só ele recebe os pop-ups de alerta do administrador.
+      { id: "admin_principal", name: "ADMINISTRADOR PRINCIPAL", match: (n) => n === "ADMINISTRADOR PRINCIPAL" },
       { id: "operador_cobranca_back_office", name: "OPERADOR COBRANÇA BACK OFFICE", match: (n) => n.includes("OPERADOR COBRANCA") && (n.includes("BACK OFFICE") || n.includes("BACKOFFICE") || /\bBACK\b/.test(n)) },
       { id: "operador_cobranca_terceirizado", name: "OPERADOR COBRANÇA TERCEIRIZADO", match: (n) => n.includes("OPERADOR COBRANCA") && n.includes("TERCEIRIZ") },
       { id: "time_relacionamento", name: "TIME RELACIONAMENTO", match: (n) => n === "TIME RELACIONAMENTO" || (n.includes("TIME") && n.includes("RELACIONAMENTO")) },
@@ -1196,7 +1199,7 @@ const ConfigUsersApp = {
       const blob = String((u && u.name) || "") + " " + String((u && u.sienge_user) || "") + " " + String((u && u.email) || "");
       if (!/LUCELIA/i.test(blob)) return;
       const n = String(u.profile_name || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      if (n === "ADMINISTRADOR") return;
+      if (n === "ADMINISTRADOR" || n === "ADMINISTRADOR PRINCIPAL") return;
       if (u.profile_name !== targetName) {
         u.profile_name = targetName;
         changed = true;
@@ -1325,7 +1328,7 @@ const ConfigUsersApp = {
   },
 
   editProfile(id) {
-    if (id === "admin") return;
+    if (id === "admin" || id === "admin_principal") return;
     const profile = this.profiles.find(p => p.id === id);
     if (!profile) return;
 
@@ -1358,7 +1361,7 @@ const ConfigUsersApp = {
   },
 
   duplicateProfile(sourceId) {
-     if (sourceId === "admin") {
+     if (sourceId === "admin" || sourceId === "admin_principal") {
          alert("Operação bloqueada: Por medidas de segurança, não é permitido copiar o perfil de Administrador.");
          return;
      }
@@ -1407,7 +1410,7 @@ const ConfigUsersApp = {
   },
 
   async deleteProfile(id) {
-     if (id === "admin") {
+     if (id === "admin" || id === "admin_principal") {
          alert("Não é possível excluir o perfil de Administrador.");
          return;
      }
@@ -2192,7 +2195,7 @@ const ConfigUsersApp = {
     const name = String(profileName || "").trim();
     const profile = (this.profiles || []).find((p) => String(p && p.name || "").trim() === name);
     const id = profile ? profile.id : name;
-    const isAdmin = String(id) === "admin"
+    const isAdmin = String(id) === "admin" || String(id) === "admin_principal"
       || (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(name));
     let perms = {};
     try { perms = Object.assign({}, this.getProfilePermsObject(id) || {}); } catch (e) { perms = {}; }
@@ -2496,7 +2499,7 @@ const ConfigUsersApp = {
        return `<option value="${p.id}" ${isSelected ? 'selected' : ''}>${p.name}</option>`;
     }).join('');
     
-    const adminHidden = this.selectedProfile === 'admin' ? 'visibility: hidden;' : '';
+    const adminHidden = (this.selectedProfile === 'admin' || this.selectedProfile === 'admin_principal') ? 'visibility: hidden;' : '';
     const actionBtns = `
       <div style="display: flex; gap: 2px;">
          <button type="button" class="tvig-ico" onclick="ConfigUsersApp.duplicateProfile('${this.selectedProfile}')" title="Duplicar perfil (copiar permissões)">
@@ -2522,7 +2525,7 @@ const ConfigUsersApp = {
     let savedPerms = this.getProfilePermsObject(this.selectedProfile);
     this.hydrateSubmoduleFlags(savedPerms);
     
-    const isAdmin = this.selectedProfile === 'admin';
+    const isAdmin = this.selectedProfile === 'admin' || this.selectedProfile === 'admin_principal';
 
     // Admin always has all permissions forced
     if (isAdmin) {
@@ -2961,7 +2964,7 @@ const ConfigUsersApp = {
 
     window.syncConfiguracoesPermAliases(perms);
     
-    const isAdmin = this.selectedProfile === 'admin';
+    const isAdmin = this.selectedProfile === 'admin' || this.selectedProfile === 'admin_principal';
     if (isAdmin) return; // Se for admin, ignora a lógica de cascata no click pois já é bloqueado
     
     // Atualização visual das checkboxes e labels via DOM para evitar re-render da tela (que fecharia as sanfonas)
@@ -3037,7 +3040,7 @@ const ConfigUsersApp = {
       alert("As marcações da tela vieram vazias, então as permissões já salvas deste perfil foram mantidas. Abra o perfil de novo, marque os módulos e clique em Salvar Permissões.");
       return;
     }
-    if (this.selectedProfile !== "admin" && totalEdit > 0 && checkedEdit === totalEdit) {
+    if (this.selectedProfile !== "admin" && this.selectedProfile !== "admin_principal" && totalEdit > 0 && checkedEdit === totalEdit) {
       alert("Acesso Negado: Não é permitido criar um perfil com permissão de edição em todas as funcionalidades. Perfil com edição irrestrita é um privilégio exclusivo do Administrador.");
       return;
     }

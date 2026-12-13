@@ -282,7 +282,7 @@
   function deptosVisiveis(usuario, politica) {
     const u = usuario || {};
     const perfil = fold(u.profile_name || u.perfil || u.profile || u.role || "");
-    if (perfil === "ADMINISTRADOR" || perfil.indexOf("PAGADORIA") >= 0) return null;
+    if (perfil === "ADMINISTRADOR" || perfil === "ADMINISTRADOR PRINCIPAL" || perfil.indexOf("PAGADORIA") >= 0) return null;
     const pol = politica || lerPolitica({});
     if (perfil && pol.perfisTodos.some((p) => p && (perfil === p || perfil.indexOf(p) >= 0))) return null;
     const hoje = ymd(new Date());

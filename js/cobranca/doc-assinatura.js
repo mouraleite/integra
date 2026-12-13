@@ -341,7 +341,9 @@ const DocAssinaturaApp = {
   },
 
   async avisarBaixasAdmin() {
+    // 13/12/2026: o pop-up vai só para o ADMINISTRADOR PRINCIPAL; aprovar continua com todo administrador.
     if (!this.souAdmin() || this._avisandoBaixa) return;
+    if (typeof window.crmAdminPrincipal === "function" && !window.crmAdminPrincipal()) return;
     if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("baixa-documentos")) return;
     this._avisandoBaixa = true;
     try {

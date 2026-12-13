@@ -277,7 +277,7 @@ const normal = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/
 async function podeVerComoCliente(email) {
   const cad = await cadastrosAtivos(email);
   if (!Array.isArray(cad) || !cad.length) return false;
-  if (cad.some((x) => normal(x.perfil) === "ADMINISTRADOR")) return true;
+  if (cad.some((x) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(x.perfil)))) return true;
   const perfis = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
   if (!perfis.length) return false;
   const r = await supabaseAdmin().from("perfis").select("permissoes").in("nome", perfis);
@@ -290,7 +290,7 @@ async function podeVerComoCliente(email) {
 // 11/12/2026: administrador do Integra (simulador do app e Configurações gerais do app).
 async function ehAdmin(email) {
   const cad = await cadastrosAtivos(email);
-  return Array.isArray(cad) && cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+  return Array.isArray(cad) && cad.some((x) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(x.perfil)));
 }
 async function emailIntegra(req) {
   const tok = String((req.headers || {})["x-integra-token"] || "");

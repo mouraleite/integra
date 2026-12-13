@@ -496,7 +496,7 @@ async function ehAdmin(email) {
   try {
     const { cadastrosAtivos } = require("../../lib/integra-auth");
     const cad = await cadastrosAtivos(email);
-    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase() === "ADMINISTRADOR");
+    return Array.isArray(cad) && cad.some((x) => String(x.perfil || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase().replace(/\s+/g, " ").match(/^ADMINISTRADOR( PRINCIPAL)?$/));
   } catch (e) { return false; }
 }
 

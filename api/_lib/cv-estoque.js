@@ -75,8 +75,8 @@ async function lerLotes(sb) {
 }
 async function admins() {
   const lista = await VS.usuarios();
-  return [...new Set(lista.filter((u) => normal(u.profile_name || u.perfil) === "ADMINISTRADOR" && normal(u.status || "ATIVO") === "ATIVO")
-    .map((u) => String(u.email || u.login_email || "").trim().toLowerCase()).filter(Boolean))];
+  // 13/12/2026: avisos só para o ADMINISTRADOR PRINCIPAL (sem nenhum, todos os administradores).
+  return require("../../lib/integra-auth").emailsAvisoAdmin(lista);
 }
 
 /** Lê páginas de "caminho" a partir de est.pagina até acabar ou estourar o tempo. aoPagina(dados) junta o que serve. */

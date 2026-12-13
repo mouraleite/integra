@@ -36,7 +36,7 @@ async function quemProrroga(email, sb) {
     if (u.data && u.data[0] && u.data[0].nome) nome = String(u.data[0].nome).trim();
   } catch (e) {}
   const perfis = [...new Set(cad.map((x) => String(x.perfil || x.profile_name || "").trim()).filter(Boolean))];
-  if (perfis.some((p) => normal(p) === "ADMINISTRADOR" || (normal(p).includes("GERENTE") && normal(p).includes("COMERCIAL")))) return { pode: true, nome };
+  if (perfis.some((p) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(p)) || (normal(p).includes("GERENTE") && normal(p).includes("COMERCIAL")))) return { pode: true, nome };
   if (!perfis.length) return { pode: false, nome };
   const r = await sb.from("perfis").select("permissoes").in("nome", perfis);
   if (r.error) throw new Error(r.error.message);

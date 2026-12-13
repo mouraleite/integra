@@ -687,7 +687,7 @@ ComprasControleApp.veTituloSemDepartamento = function () {
   if (!u) return false;
   if (typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u)) return true;
   const n = this.perfilFold(u.profile_name || u.profile || u.role || "");
-  if (n === "ADMINISTRADOR") return true;
+  if (n === "ADMINISTRADOR" || n === "ADMINISTRADOR PRINCIPAL") return true;
   if (n.includes("GERENTE") && (n.includes("FP E A") || n.includes("FPA"))) return true;
   return n.includes("ANALISTA") && n.includes("PAGADORIA") && /\b(I|II|1|2)\b/.test(n);
 };

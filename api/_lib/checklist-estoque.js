@@ -99,8 +99,8 @@ const lerVistorias = async (T) => ((await (T || tabela)("vistorias").listar({ fi
 
 async function admins(T) {
   const lista = await VS.usuarios(T);
-  return [...new Set(lista.filter((u) => normal(u.profile_name || u.perfil) === "ADMINISTRADOR" && normal(u.status || "ATIVO") === "ATIVO")
-    .map((u) => String(u.email || u.login_email || "").trim().toLowerCase()).filter(Boolean))];
+  // 13/12/2026: avisos só para o ADMINISTRADOR PRINCIPAL (sem nenhum, todos os administradores).
+  return require("../../lib/integra-auth").emailsAvisoAdmin(lista);
 }
 async function destinatarios(resp, T) { return resp && resp !== "ADM" && resp.indexOf("@") > 0 ? [resp] : admins(T); }
 

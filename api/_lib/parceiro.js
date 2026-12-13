@@ -54,7 +54,7 @@ async function quemPode(login) {
     if (!acessoPermitidoNaFaseDeTeste(email)) return null;
     const cad = await cadastrosAtivos(email);
     if (!Array.isArray(cad) || !cad.length) return null;
-    const admin = cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+    const admin = cad.some((x) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(x.perfil)));
     if (admin) return { tipo: "interno", admin: true, parcerias: "todas" };
     const perfis = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
     if (!perfis.length) return null;

@@ -1288,7 +1288,7 @@
       }
       estado.usuario = Object.assign({}, u, { email: String(u.email || email).toLowerCase(), nome: u.name || estado.conta.name || email });
       const perfil = u.profile_name || u.perfil || "";
-      estado.admin = String(perfil).trim().toUpperCase() === "ADMINISTRADOR";
+      estado.admin = /^ADMINISTRADOR( PRINCIPAL)?$/.test(String(perfil).trim().toUpperCase().replace(/\s+/g, " "));
       try { estado.perms = await lerPermissoes(perfil); } catch (e) { estado.perms = {}; }
       // 11/12/2026: "Ver como funcionário" (só administrador): menus e telas com o perfil de outro usuário.
       const como = lerComo();
@@ -1298,7 +1298,7 @@
           const perfilAlvo = alvo.profile_name || alvo.perfil || "";
           estado.simulando = { por: estado.usuario.email, perfil: perfilAlvo };
           estado.usuario = Object.assign({}, alvo, { email: String(alvo.email || como).toLowerCase(), nome: alvo.name || alvo.nome || como });
-          estado.admin = String(perfilAlvo).trim().toUpperCase() === "ADMINISTRADOR";
+          estado.admin = /^ADMINISTRADOR( PRINCIPAL)?$/.test(String(perfilAlvo).trim().toUpperCase().replace(/\s+/g, " "));
           try { estado.perms = await lerPermissoes(perfilAlvo); } catch (e) { estado.perms = {}; }
         } else { try { sessionStorage.removeItem("integra-como"); } catch (e) {} }
       }

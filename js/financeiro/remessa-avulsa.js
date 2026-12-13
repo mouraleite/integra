@@ -155,7 +155,8 @@ const RemessaAvulsaApp = {
         vencidas: [{ parcela: "87", vencimento: "2026-11-30", valor: 812.5 }], linha: { empreendimento: "AVARÉ - RESERVA CENTRAL PARQUE", unidade: "Q3 L9" },
         promessa: { data: "2026-12-16", autor: "Operador de exemplo", canal: "Telefone", texto: "Vai pagar a parcela atrasada no dia 16.", ativa: true } }];
     } else {
-      const adm = typeof window.crmAdministradorReal === "function" ? window.crmAdministradorReal() : (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(((window.AppState || {}).currentUser || {}).profile_name));
+      // 13/12/2026: o pop-up do OK abre só para o ADMINISTRADOR PRINCIPAL (a lista continua para todo administrador).
+      const adm = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
       if (!adm) return;
       if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("remessa-vencida")) return;
       for (let i = 0; i < 20 && !(window.DadosNucleo && typeof window.DadosNucleo.listarDocs === "function"); i++) await new Promise((r) => setTimeout(r, 1000));

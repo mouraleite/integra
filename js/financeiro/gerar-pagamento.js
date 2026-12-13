@@ -204,9 +204,10 @@ const GerarPagamentoApp = {
     if (!efetivo) return false;
     const u = window.AppState && window.AppState.currentUser;
     const imp = typeof window.crmImpersonacaoAtual === "function" ? window.crmImpersonacaoAtual() : null;
-    if (!imp && u && typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u)) return true;
+    // 13/12/2026: do lado do administrador, só o ADMINISTRADOR PRINCIPAL recebe a conferência dos lotes.
+    if (!imp && u && typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal()) return true;
     const n = this.perfilFold(efetivo.profile_name || efetivo.profile || efetivo.role || "");
-    if (n === "ADMINISTRADOR" || (typeof window.isCrmAdminProfileName === "function" && window.isCrmAdminProfileName(efetivo.profile_name || n))) return true;
+    if (n === "ADMINISTRADOR" || n === "ADMINISTRADOR PRINCIPAL") return n === "ADMINISTRADOR PRINCIPAL";
     return n.includes("ANALISTA") && n.includes("TESOURARIA") && /\b(I|II|1|2)\b/.test(n);
   },
 
