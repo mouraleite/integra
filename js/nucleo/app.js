@@ -43568,13 +43568,70 @@ window.filaConstrucaoNome = function(client) {
   return sig.construction ? "Lote com construção" : "Sem construção";
 };
 
+/* 13/12/2026 (pedido): em Buscar Cliente, lote "Com construção" só pelo satélite trava Gestão, Extrato e Detalhes até
+   alguém abrir a imagem e dar o OK. O OK só atesta a conferência (grava "validado"); a avaliação não muda. */
+window.relPrecisaAtestar = function(client) {
+  if (!client) return false;
+  const sig = window.filaLookupSignals(client);
+  return !!(sig && sig.classif && sig.classif[0] === "construcao" && sig.classif[1] === "satelite" && !sig.classif[4]);
+};
+window.relPintarTravas = function() {
+  document.querySelectorAll("button[data-rel-key]").forEach((b) => {
+    const trava = window.relPrecisaAtestar((window._relSignalClients || {})[b.getAttribute("data-rel-key")]);
+    b.classList.toggle("rel-travado", trava);
+    if (trava) b.title = "Confira a construção no satélite primeiro (clique para abrir)"; else if (b.title && /satélite primeiro/.test(b.title)) b.removeAttribute("title");
+  });
+};
+window.relAbrirConferencia = function(key, depois) {
+  const td = document.querySelector('td.fila-signal-cell[data-fila-key="' + key + '"]');
+  window._relDepoisDoOk = depois || null;
+  window.openRelConstrucaoAlbum(td ? (td.querySelector("button") || td) : null, { chave: key });
+};
+document.addEventListener("click", function(ev) {
+  const b = ev.target && ev.target.closest ? ev.target.closest("button[data-rel-key]") : null;
+  if (!b) return;
+  if (b.dataset.relOk === "1") { b.dataset.relOk = ""; return; }
+  const key = b.getAttribute("data-rel-key");
+  const seguir = () => { b.dataset.relOk = "1"; b.click(); };
+  const decidir = () => {
+    if (window.relPrecisaAtestar((window._relSignalClients || {})[key])) window.relAbrirConferencia(key, seguir);
+    else seguir();
+  };
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if (window._filaSignals && window._filaSignals.ready) return decidir();
+  if (typeof window.showToast === "function") window.showToast("Conferindo a construção do lote…", "info");
+  Promise.race([Promise.resolve(window.ensureFilaSignalsIndex && window.ensureFilaSignalsIndex()), new Promise((r) => setTimeout(r, 8000))]).then(decidir, decidir);
+}, true);
+window.relAtestarConstrucao = async function(btn) {
+  const c = window._relAlbumCliente;
+  const k = c && window.ConstrucaoRegra ? window.ConstrucaoRegra.chave(c.costCenterId, c.unitName) : "";
+  if (!k) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Registrando…"; }
+  try {
+    const r = await fetch("/api/financiamento-potencial", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "atestar", chave: k }) });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(o.erro || "Não consegui registrar o OK.");
+    const idx = window._filaSignals;
+    if (idx && idx.classif && idx.classif[k]) idx.classif[k][4] = (o.validado && o.validado.em) || new Date().toISOString();
+    const depois = window._relDepoisDoOk; window._relDepoisDoOk = null;
+    window.closeRelConstrucaoAlbum();
+    window.paintFilaSignalCells();
+    if (typeof window.showToast === "function") window.showToast("OK registrado. A avaliação do satélite não mudou.", "success");
+    if (typeof depois === "function") depois();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = "✓ Conferi no satélite (OK)"; }
+    if (typeof window.showToast === "function") window.showToast(e.message || String(e), "error"); else alert(e.message || e);
+  }
+};
+
 window.relHouseSignalHtml = function(client) {
   const sig = window.filaLookupSignals(client);
   if (!(sig.construction || sig.vazio || sig.classif)) return "";
   const color = window.relFotoEntries(sig.construction).length || window.relFotoEntries(sig.vazio).length || (sig.classif && sig.classif[1] === "manual") ? "#105436" : "#c2410c";
   const title = sig.construction ? "Lote com construção" : sig.classif ? window.filaClassifTexto(sig.classif).replace(/"/g, "&quot;") : "Foto do lote sem construção";
   const nome = window.filaConstrucaoNome(client).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return `<button type="button" class="rel-casa" data-kind="house" title="${title}" onclick="window.openRelConstrucaoAlbum(this)" onmouseenter="window.showFilaSignalTip(event, this)" onmouseleave="window.hideFilaSignalTip()"><i data-lucide="house" style="width:18px;height:18px;color:${color};flex-shrink:0;"></i><span class="rel-casa-nome">${nome}</span></button>`;
+  if (window.relPrecisaAtestar(client)) return `<button type="button" class="rel-casa rel-casa-conferir" data-kind="house" title="Confira o lote no satélite e dê o OK para liberar Gestão, Extrato e Detalhes" onclick="window.openRelConstrucaoAlbum(this)"><i data-lucide="house" style="width:18px;height:18px;color:#c2410c;flex-shrink:0;"></i><span class="rel-casa-nome">${nome}<br><b>🔒 Conferir no satélite</b></span></button>`;
+  return `<button type="button" class="rel-casa" data-kind="house" title="${title}${sig.classif && sig.classif[4] ? " · conferido no satélite em " + String(sig.classif[4]).slice(0, 10).split("-").reverse().join("/") : ""}" onclick="window.openRelConstrucaoAlbum(this)" onmouseenter="window.showFilaSignalTip(event, this)" onmouseleave="window.hideFilaSignalTip()"><i data-lucide="house" style="width:18px;height:18px;color:${color};flex-shrink:0;"></i><span class="rel-casa-nome">${nome}</span></button>`;
 };
 
 window.closeRelConstrucaoAlbum = function() {
@@ -43662,9 +43719,10 @@ window.ampliarFotoConstrucao = function(i) {
   document.body.appendChild(box);
 };
 
-window.openRelConstrucaoAlbum = function(el) {
+window.openRelConstrucaoAlbum = function(el, opts) {
   const td = el && el.closest ? el.closest("td") : null;
-  const client = td ? window.filaClientFromKey(td.getAttribute("data-fila-key")) : null;
+  const client = td ? window.filaClientFromKey(td.getAttribute("data-fila-key")) : (opts && opts.chave ? window.filaClientFromKey(opts.chave) : null);
+  if (!(opts && opts.chave)) window._relDepoisDoOk = null;
   const album = window.relCollectAlbum(client);
   window.closeRelConstrucaoAlbum();
   window._relAlbumPhotos = album.photos;
@@ -43688,6 +43746,8 @@ window.openRelConstrucaoAlbum = function(el) {
   const sigCl = client ? window.filaLookupSignals(client) : null;
   const relCc = client ? String(client.costCenterId || "").split(",")[0].trim() : "";
   const relUn = client ? String(client.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim() : "";
+  const relAtestar = window.relPrecisaAtestar(client);
+  window._relAlbumCliente = client;
   if (sigCl && sigCl.classif) vistoriaTxt = (vistoriaTxt ? vistoriaTxt + " · " : "") + window.filaClassifTexto(sigCl.classif);
   const photosHtml = album.photos.length
     ? album.photos.map((p, i) => `
@@ -43713,9 +43773,11 @@ window.openRelConstrucaoAlbum = function(el) {
       </div>
       ${vistoriaTxt ? `<p style="margin:0 0 8px;font-weight:700;color:#105436;">${esc(vistoriaTxt)}</p>` : ""}
       ${stage ? `<p style="margin:0 0 14px;color:#334155;">Estágio: <strong>${esc(stage)}</strong></p>` : ""}
+      ${relAtestar ? `<div style="margin:0 0 12px;padding:10px 12px;border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;color:#92400e;font-size:.88rem;">🔒 Confira o lote no satélite e dê o OK para liberar Gestão, Extrato e Detalhes. Seu OK só registra que você conferiu; a avaliação continua a do satélite.</div>` : ""}
       ${relCc && relUn && typeof L !== "undefined" ? `<div style="margin:0 0 14px;"><div id="rel-constr-mapa" style="height:360px;border-radius:10px;border:1px solid #e2e8f0;background:#e2e8f0;"></div><div id="rel-constr-mapa-leg" style="margin-top:6px;font-size:.78rem;color:#64748b;">Satélite do Google · carregando o lote…</div></div>` : ""}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">${photosHtml}</div>
       ${baixarTodas ? `<div style="margin-top:16px;display:flex;justify-content:flex-end;">${baixarTodas}</div>` : ""}
+      ${relAtestar ? `<div style="margin-top:14px;display:flex;justify-content:flex-end;"><button type="button" class="btn btn-primary" id="rel-constr-ok" onclick="window.relAtestarConstrucao(this)">✓ Conferi no satélite (OK)</button></div>` : ""}
     </div>`;
   modal.addEventListener("click", (ev) => {
     if (ev.target === modal) window.closeRelConstrucaoAlbum();
@@ -43782,6 +43844,7 @@ window.paintFilaSignalCells = function() {
       ? window.relHouseSignalHtml(client)
       : window.filaSignalHtml(client);
   });
+  if (typeof window.relPintarTravas === "function") window.relPintarTravas();
   if (window.lucide) {
     document.querySelectorAll("#defaulters-table-body, #subjudice-table-body, #zeropaid-table-body").forEach((root) => {
       lucide.createIcons({ root: root });
@@ -56580,13 +56643,13 @@ window.searchRelacionamento = async function() {
           <td class="fila-signal-cell" data-signal="house" data-fila-key="${signalKey}" style="border-bottom: 1px solid var(--color-border); text-align: left; padding: 10px 8px; overflow: visible; white-space: normal;">${typeof window.relHouseSignalHtml === "function" ? window.relHouseSignalHtml(window._relSignalClients[signalKey]) : ""}</td>
           <td style="border-bottom: 1px solid var(--color-border); text-align: center; padding: 10px 10px;">${r.statusHTML.replace('font-size: 1rem;', 'font-size: 0.75rem;').replace('padding: 6px 14px;', 'padding: 4px 10px;')}</td>
           <td style="border-bottom: 1px solid var(--color-border); text-align: center; padding: 10px 10px; white-space: nowrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="openGestaoDocumentoMenu({customerId:'${r.openCustomerId || customerId}',contractId:'${r.contractId || ''}',titulo:'${String(r.titulo || '').replace(/'/g, "\\'")}',contractNumber:'${String(r.contrato || '').replace(/'/g, "\\'")}',customerName:'${String(r.nome || '').replace(/'/g, "\\'")}',unidade:'${String(r.unidade || '').replace(/'/g, "\\'")}',empreendimento:'${String(r.empreendimento || '').replace(/'/g, "\\'")}',status:'${String(r.statusText || '').replace(/'/g, "\\'")}'})" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
+            <button data-rel-key="${signalKey}" type="button" class="btn btn-primary btn-sm" onclick="openGestaoDocumentoMenu({customerId:'${r.openCustomerId || customerId}',contractId:'${r.contractId || ''}',titulo:'${String(r.titulo || '').replace(/'/g, "\\'")}',contractNumber:'${String(r.contrato || '').replace(/'/g, "\\'")}',customerName:'${String(r.nome || '').replace(/'/g, "\\'")}',unidade:'${String(r.unidade || '').replace(/'/g, "\\'")}',empreendimento:'${String(r.empreendimento || '').replace(/'/g, "\\'")}',status:'${String(r.statusText || '').replace(/'/g, "\\'")}'})" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
               <i data-lucide="briefcase" style="width:14px;height:14px; margin-right:4px;"></i> Gestão
             </button>
-            <button class="btn btn-secondary btn-sm" data-customer-id="${r.openCustomerId || customerId}" data-title="${r.titulo || ''}" data-name="${(r.nome || '').replace(/"/g, '&quot;')}" data-unit="${(r.unidade || '').replace(/"/g, '&quot;')}" data-cc="${String((r.unidade || '').split(' - ')[0] || '').replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
+            <button data-rel-key="${signalKey}" class="btn btn-secondary btn-sm" data-customer-id="${r.openCustomerId || customerId}" data-title="${r.titulo || ''}" data-name="${(r.nome || '').replace(/"/g, '&quot;')}" data-unit="${(r.unidade || '').replace(/"/g, '&quot;')}" data-cc="${String((r.unidade || '').split(' - ')[0] || '').replace(/"/g, '&quot;')}" onclick="visualizarExtratoDireto(this)" style="margin-right: 6px; padding: 6px 12px; font-size: 0.75rem; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; border-radius: 6px;">
               <i data-lucide="file-text" style="width:14px;height:14px; margin-right:4px;"></i> Extrato
             </button>
-            <button class="btn btn-sm" onclick="openCustomerFromRelacionamento('${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}')" style="background: var(--color-primary); color: white; border: none; border-radius: 6px; padding: 6px 12px; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; font-size: 0.75rem;">
+            <button data-rel-key="${signalKey}" class="btn btn-sm" onclick="openCustomerFromRelacionamento('${r.openCustomerId || customerId}', '${r.contractId || ''}', '${r.titulo || ''}')" style="background: var(--color-primary); color: white; border: none; border-radius: 6px; padding: 6px 12px; font-weight: 700; display: inline-flex; justify-content: center; align-items: center; transition: all 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: pointer; font-size: 0.75rem;">
               <i data-lucide="eye" style="width:14px;height:14px; margin-right:4px;"></i> Detalhes
             </button>
           </td>

@@ -625,6 +625,23 @@ async function validar(corpo, email) {
   return { ok: true, validado: a.validado || null };
 }
 
+// 13/12/2026: OK humano em Buscar Cliente. Qualquer usuário do Integra atesta que conferiu no satélite um lote que o
+// satélite classificou como construção; grava o mesmo "validado" (só conferência: não muda a avaliação nem ensina).
+async function atestar(corpo, email) {
+  const chave = String(corpo.chave || "").slice(0, 60);
+  if (!/^\d{3,6}\|[A-Z0-9-]{1,30}$/.test(chave)) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
+  const atual = (await lerConfig(CHAVE)) || {};
+  const lotes = atual.lotes || {};
+  const a = Object.assign({}, lotes[chave] || {});
+  if (a.validado) return { ok: true, validado: a.validado, ja: true };
+  if (a.manual || (GRUPO_DA_CLASSE[a.classe] || "") !== "construcao") throw Object.assign(new Error("Este lote não está como construção pelo satélite."), { http: 409 });
+  a.validado = { por: email, em: new Date().toISOString(), grupo: "construcao", origem: "buscar_cliente" };
+  lotes[chave] = a;
+  await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
+  gruposCache = null;
+  return { ok: true, validado: a.validado };
+}
+
 /* ---------------- Rota ---------------- */
 function responder(res, st, obj) {
   res.statusCode = st;
@@ -654,8 +671,9 @@ async function grupos() {
   const out = {};
   Object.keys(lotes).forEach((k) => {
     const a = lotes[k] || {};
-    if (a.manual && a.manual.grupo) out[k] = [a.manual.grupo, "manual", a.manual.por || "", a.manual.em || ""];
-    else if (a.classe) out[k] = [GRUPO_DA_CLASSE[a.classe] || "confirmar", "satelite", "", a.em || ""];
+    const ok = a.validado && a.validado.em ? a.validado.em : "";
+    if (a.manual && a.manual.grupo) out[k] = [a.manual.grupo, "manual", a.manual.por || "", a.manual.em || "", ok];
+    else if (a.classe) out[k] = [GRUPO_DA_CLASSE[a.classe] || "confirmar", "satelite", "", a.em || "", ok];
   });
   const r = { grupos: out, em: new Date().toISOString() };
   gruposCache = { em: Date.now(), r };
@@ -669,6 +687,7 @@ module.exports = async function handler(req, res) {
   try {
     const corpo = await lerCorpo(req);
     if (corpo.acao === "grupos") return responder(res, 200, await grupos());
+    if (corpo.acao === "atestar") return responder(res, 200, await atestar(corpo, email));
     const acesso = await require("./pergunte")._teste.acessoDe(email);
     if (!acesso.temBase(PERM)) return responder(res, 403, { erro: "Sem permissão para Financiamentos em potencial." });
     const edita = acesso.admin || acesso.temChave(PERM + "_editar");
@@ -685,4 +704,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, validar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos, MOTIVOS_MANUAL };
+module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, validar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos, MOTIVOS_MANUAL, atestar };

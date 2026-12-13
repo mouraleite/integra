@@ -15644,3 +15644,10 @@ body:has(.sim-fundo.sim-lateral) .main-content, body:has(.sim-fundo.sim-lateral)
 .var-ck { margin-top: 18px; padding-top: 14px; border-top: 1px solid #e2e8f0; }
 .var-ck-tit { margin: 0 0 10px; font-size: 1.02rem; color: #0f172a; }
 .var-ck .var-acoes { gap: 8px; }
+
+/* 13/12/2026: Buscar Cliente travado até o OK humano na construção do satélite */
+button.rel-travado { opacity: .5; filter: grayscale(1); }
+button.rel-travado::after { content: " 🔒"; }
+.rel-casa.rel-casa-conferir { border: 1px solid #f59e0b; border-radius: 8px; padding: 4px 6px; background: #fffbeb; animation: rel-conferir 1.8s infinite; }
+.rel-casa.rel-casa-conferir b { color: #b45309; font-size: .7rem; }
+@keyframes rel-conferir { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, .45); } 50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); } }
