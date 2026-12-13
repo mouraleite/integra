@@ -43568,13 +43568,9 @@ window.filaConstrucaoNome = function(client) {
   return sig.construction ? "Lote com construção" : "Sem construção";
 };
 
-/* 13/12/2026 (pedido): em Buscar Cliente, lote "Com construção" só pelo satélite trava Gestão, Extrato e Detalhes até
-   alguém abrir a imagem e dar o OK. O OK só atesta a conferência (grava "validado"); a avaliação não muda. */
-window.relPrecisaAtestar = function(client) {
-  if (!client) return false;
-  const sig = window.filaLookupSignals(client);
-  return !!(sig && sig.classif && sig.classif[0] === "construcao" && sig.classif[1] === "satelite" && !sig.classif[4]);
-};
+/* 13/12/2026: a trava de Buscar Cliente (OK no satélite antes de Gestão, Extrato e Detalhes) foi retirada a pedido:
+   muita gente conferindo viraria bagunça. A função fica (sempre falsa) para as chamadas que ainda existem. */
+window.relPrecisaAtestar = function() { return false; };
 window.relPintarTravas = function() {
   document.querySelectorAll("button[data-rel-key]").forEach((b) => {
     const trava = window.relPrecisaAtestar((window._relSignalClients || {})[b.getAttribute("data-rel-key")]);
@@ -43587,21 +43583,6 @@ window.relAbrirConferencia = function(key, depois) {
   window._relDepoisDoOk = depois || null;
   window.openRelConstrucaoAlbum(td ? (td.querySelector("button") || td) : null, { chave: key });
 };
-document.addEventListener("click", function(ev) {
-  const b = ev.target && ev.target.closest ? ev.target.closest("button[data-rel-key]") : null;
-  if (!b) return;
-  if (b.dataset.relOk === "1") { b.dataset.relOk = ""; return; }
-  const key = b.getAttribute("data-rel-key");
-  const seguir = () => { b.dataset.relOk = "1"; b.click(); };
-  const decidir = () => {
-    if (window.relPrecisaAtestar((window._relSignalClients || {})[key])) window.relAbrirConferencia(key, seguir);
-    else seguir();
-  };
-  ev.preventDefault(); ev.stopImmediatePropagation();
-  if (window._filaSignals && window._filaSignals.ready) return decidir();
-  if (typeof window.showToast === "function") window.showToast("Conferindo a construção do lote…", "info");
-  Promise.race([Promise.resolve(window.ensureFilaSignalsIndex && window.ensureFilaSignalsIndex()), new Promise((r) => setTimeout(r, 8000))]).then(decidir, decidir);
-}, true);
 window.relAtestarConstrucao = async function(btn) {
   const c = window._relAlbumCliente;
   const k = c && window.ConstrucaoRegra ? window.ConstrucaoRegra.chave(c.costCenterId, c.unitName) : "";
