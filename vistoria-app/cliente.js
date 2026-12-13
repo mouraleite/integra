@@ -1263,7 +1263,7 @@
         ${novo.tipo && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
         <div class="ag-passo"><i>2</i>Quando</div>
         <div class="ag-seg"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
-        ${novo.modo === "mes" ? `<div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}">dia ${d}</button>`).join("")}</div>`
+        ${novo.modo === "mes" ? `<p class="ag-q">Escolha o dia do mês:</p><div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}" aria-label="dia ${d}">${d}</button>`).join("")}</div><small class="ag-nota">Dias de 1 a 28, para o envio chegar em todos os meses.</small>`
           : `<div class="campo"><input type="date" id="ag-data" aria-label="Data" min="${hojeIso}" max="${limIso}" value="${esc(novo.data)}"></div>`}
         <div class="ag-passo"><i>3</i>Como avisar</div>
         <div class="chips ag-canais"><button type="button" data-agc="email" class="${novo.email ? "on" : ""}">✉️ E-mail</button>${temPush ? `<button type="button" data-agc="push" class="${novo.push ? "on" : ""}">📱 Celular</button>` : ""}</div>
@@ -1535,7 +1535,8 @@
   const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
   /* 13/12/2026: envios automáticos e lembretes (api/_lib/cliente-agenda.js). O cartão aparece pelo assistente
      (ferramenta agendar_envio) ou como oferta depois do 3º pedido do mesmo assunto; nada é gravado sem o toque. */
-  const AG_DIAS = [1, 5, 10, 15, 20, 25];
+  // 13/12/2026: qualquer dia de 1 a 28 (vale em todos os meses), numa grade de calendário.
+  const AG_DIAS = Array.from({ length: 28 }, (_, i) => i + 1);
   const agTitulo = (a) => a.tipoEnvio === "lembrete" ? "⏰ Lembrete: " + (a.assunto || "") : a.tipoEnvio === "extrato" ? "📄 Extrato por e-mail" : "🧾 Boleto por e-mail";
   const loteDe = (t) => { const c = ((est.dados && est.dados.contratos) || []).find((x) => String(x.titulo) === String(t)); return c ? ((c.empreendimento || "Contrato") + (c.unidades && c.unidades.length ? " · " + c.unidades.join(", ") : "")) : ""; };
   const podePush = () => "Notification" in window && "PushManager" in window && est.pushAtivo && !est.previa;

@@ -768,3 +768,7 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .qc-varios .qc-tem { background: #f0fdf4; color: #15803d; border: 1.5px solid #86efac; }
 .qc-varios .qc-ajuda { background: #fff; color: #0f3d5e; border: 1.5px solid #bfdbfe; }
 .qc-varios .qc-tem:active, .qc-varios .qc-ajuda:active { transform: scale(.98); }
+
+/* 13/12/2026: dias do envio em grade de calendário (1 a 28). */
+.ag-dias { display: grid !important; grid-template-columns: repeat(7, 1fr); gap: 6px; overflow: visible; }
+.ag-dias button { min-width: 0; width: 100%; height: 40px; padding: 0; border-radius: 10px; font-weight: 700; }
