@@ -21,6 +21,7 @@
     if (dinheiro) {
       const r = Math.floor(v), c = Math.round((v - r) * 100);
       const t = `${r} ${r === 1 ? "real" : "reais"}`;
+      if (!r && c) return `${c} ${c === 1 ? "centavo" : "centavos"}`;
       return c ? `${t} e ${c} ${c === 1 ? "centavo" : "centavos"}` : t;
     }
     return null;
@@ -41,7 +42,18 @@
     return t;
   }
 
-  const api = { falaNumeros };
+  // 13/12/2026 (Z67): Área do cliente: o valor exato, como está escrito ("R$ 50.809,07" → "50809 reais e 7 centavos").
+  // Sem o ponto de milhar, que a voz pode ler como "ponto". O resumo (falaNumeros) fica só no Pergunte ao Integra.
+  function falaExata(texto) {
+    return String(texto || "").replace(/(-?)R\$\s*(-?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?/g, (m, s1, s2, int, dec) => {
+      const r = Number(int.replace(/\./g, "")), c = dec ? Math.round(Number(dec.length === 1 ? dec + "0" : dec)) : 0;
+      let t = r || !c ? `${r} ${r === 1 ? "real" : "reais"}` : "";
+      if (c) t += (t ? " e " : "") + `${c} ${c === 1 ? "centavo" : "centavos"}`;
+      return (s1 || s2 ? "menos " : "") + t;
+    });
+  }
+
+  const api = { falaNumeros, falaExata };
   if (typeof module === "object" && module.exports) module.exports = api;
   else raiz.FalaNumeros = api;
 })(typeof window !== "undefined" ? window : globalThis);

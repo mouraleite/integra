@@ -1320,7 +1320,8 @@
   if (temFala()) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {} }
   // Texto para ouvir: sem emojis, negrito, links e símbolos que a voz lê errado.
   function textoParaFala(t) {
-    return String(t || "")
+    // 13/12/2026 (Z67): valores em reais falados exatos (fala-numeros.js).
+    return (window.FalaNumeros ? window.FalaNumeros.falaExata(String(t || "")) : String(t || ""))
       .replace(/https?:\/\/\S+/g, "")
       .replace(/\*\*([^*]+)\*\*/g, "$1")
       .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")

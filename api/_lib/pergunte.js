@@ -517,7 +517,7 @@ module.exports = async function handler(req, res) {
       const C = require("./cliente-config"), teste = acesso.admin && C.VOZES.some((x) => x.id === corpo.vozTeste);
       const voz = teste ? corpo.vozTeste : I.voz, vel = teste && Number.isFinite(Number(corpo.velocidade)) ? Math.max(-30, Math.min(30, Math.round(Number(corpo.velocidade)))) : I.velocidade;
       const fala = teste ? "Olá! Sou " + String(corpo.nome || I.nome).slice(0, 40) + ", o assistente interno da Moura Leite. Neste mês foram 32 lotes vendidos e 4 distratos." : String(corpo.texto || "");
-      const o = await V.sintetizar(fala.slice(0, V.MAX_TEXTO), { voz, velocidade: vel });
+      const o = await V.sintetizar(fala.slice(0, V.MAX_TEXTO), { voz, velocidade: vel, resumirNumeros: true });
       return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
     if (corpo.acao === "areas") {
