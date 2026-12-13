@@ -49,8 +49,13 @@ async function responsaveis() {
     return L.length ? L : PADRAO_RESPONDE.slice();
   } catch (e) { return PADRAO_RESPONDE.slice(); }
 }
-async function podeResponder(email) {
-  return (await responsaveis()).indexOf(String(email || "").toLowerCase()) >= 0;
+/** Quem vê e responde (Suporte › Suporte agente, 13/12/2026): administrador, perfil com a permissão do Suporte agente
+ *  (sub_seg_geral_roadmap) ou quem está em respondeLacunas. Aceita o acesso ou só o e-mail (uso antigo). */
+async function podeResponder(acesso) {
+  const a = acesso && typeof acesso === "object" ? acesso : { email: acesso };
+  if (a.admin) return true;
+  if (typeof a.temBase === "function" && a.temBase("sub_seg_geral_roadmap")) return true;
+  return (await responsaveis()).indexOf(String(a.email || "").toLowerCase()) >= 0;
 }
 const negar = () => Object.assign(new Error("Só quem responde as perguntas sem resposta do Pergunte pode ver esta lista."), { http: 403 });
 
@@ -81,7 +86,7 @@ async function registrar(acesso, pergunta, opcoes) {
     if (novo && o.avisar !== false) {
       const push = o.push || require("../../lib/push");
       for (const r of await responsaveis()) {
-        await push.enviar(r, { titulo: "Pergunta sem resposta no Pergunte ao Integra", corpo: (acesso.nome || email) + ": " + p.slice(0, 160), url: "/", tag: "pergunte-lacuna" });
+        await push.enviar(r, { titulo: "Pergunta sem resposta no Pergunte ao Integra", corpo: (acesso.nome || email) + ": " + p.slice(0, 160), url: "/?tab=roadmap", tag: "pergunte-lacuna" });
       }
     }
     return { item: it, novo };
@@ -94,7 +99,7 @@ async function registrar(acesso, pergunta, opcoes) {
 const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null, roadmap: x.roadmap || null });
 
 async function listar(acesso) {
-  if (!(await podeResponder(acesso.email))) throw negar();
+  if (!(await podeResponder(acesso))) throw negar();
   const itens = Array.isArray((await ler(DOC)).itens) ? (await ler(DOC)).itens : [];
   const abertas = itens.filter((x) => x && x.status === "aberta").sort((a, b) => String(a.em).localeCompare(String(b.em))).map(resumo);
   const respondidas = itens.filter((x) => x && x.status === "respondida").slice(-10).reverse().map(resumo);
@@ -112,7 +117,7 @@ function linkOk(u) {
 }
 
 async function responder(acesso, corpo, opcoes) {
-  if (!(await podeResponder(acesso.email))) throw negar();
+  if (!(await podeResponder(acesso))) throw negar();
   const o = opcoes || {};
   const id = s(corpo.id, 40);
   const como = s(corpo.como, 2000), falado = s(corpo.falado, 6000);
@@ -188,7 +193,7 @@ async function aprender(it, claude, ferramentas) {
 
 /** "Não tem nada mapeado": a pergunta vai para o Roadmap com a prioridade escolhida e sai da fila do pop-up. */
 async function paraRoadmap(acesso, corpo, opcoes) {
-  if (!(await podeResponder(acesso.email))) throw negar();
+  if (!(await podeResponder(acesso))) throw negar();
   const o = opcoes || {};
   const doc = await ler(DOC);
   const itens = Array.isArray(doc.itens) ? doc.itens : [];
@@ -208,7 +213,7 @@ async function paraRoadmap(acesso, corpo, opcoes) {
 }
 
 async function descartar(acesso, corpo) {
-  if (!(await podeResponder(acesso.email))) throw negar();
+  if (!(await podeResponder(acesso))) throw negar();
   const doc = await ler(DOC);
   const itens = Array.isArray(doc.itens) ? doc.itens : [];
   const it = itens.find((x) => x && x.id === s(corpo.id, 40));

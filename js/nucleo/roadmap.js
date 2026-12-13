@@ -1,4 +1,6 @@
-/* Segurança › Roadmap (13/12/2026): fila de melhorias do Integra.
+/* Suporte › Suporte agente (antigo Segurança › Roadmap; 13/12/2026): o Integra pedindo ajuda.
+   No topo, as perguntas que o Pergunte ao Integra não soube responder (acao "lacunas"), com Responder (abre a janela de
+   js/nucleo/pergunte-lacunas.js) e Descartar; abaixo, a fila de melhorias do Integra.
    Entram aqui as perguntas do Pergunte ao Integra que ainda não têm nada mapeado (enviadas pelo pop-up de quem responde
    as lacunas, padrão israel@), com o funcionário que perguntou, e os itens criados à mão.
    Prioridade (urgente / importante / irrelevante) e situação (novo / em andamento / feito / descartado).
@@ -21,12 +23,28 @@
   const App = {
     itens: null, filtroP: "", filtroS: "abertos", busca: "", erro: "",
     raiz() { return document.getElementById("roadmap-root"); },
+    lacunas: [], erroLac: "",
     async abrir() {
       const el = this.raiz(); if (!el) return;
-      if (!this.itens) el.innerHTML = `<div class="ml-load"><div class="loading-spinner"></div><span>Carregando o Roadmap…</span></div>`;
-      try { this.itens = (await api({ acao: "roadmap-listar" })).itens || []; this.erro = ""; }
-      catch (e) { this.erro = e.message; this.itens = this.itens || []; }
+      if (!this.itens) el.innerHTML = `<div class="ml-load"><div class="loading-spinner"></div><span>Carregando o Suporte agente…</span></div>`;
+      const [rm, lc] = await Promise.allSettled([api({ acao: "roadmap-listar" }), api({ acao: "lacunas" })]);
+      if (rm.status === "fulfilled") { this.itens = rm.value.itens || []; this.erro = ""; } else { this.erro = rm.reason.message; this.itens = this.itens || []; }
+      if (lc.status === "fulfilled") { this.lacunas = lc.value.abertas || []; this.erroLac = ""; } else { this.lacunas = []; this.erroLac = lc.reason.message; }
+      const PL = window.PergunteLacunas;
+      if (PL) { PL.badge(this.lacunas.length); PL.aoMudar = () => this.abrir(); }
       this.render();
+    },
+    htmlLacunas() {
+      const L = this.lacunas;
+      return `<div class="sa-lac">
+        <div class="sa-lac-cab"><h4>🤔 Perguntas que o bot não soube responder <span class="sa-n">${L.length}</span></h4>
+          <small>O Pergunte ao Integra não achou a resposta. Ensine onde está no Integra (print, passos ou áudio), descarte, ou mande para a fila de melhorias.</small></div>
+        ${this.erroLac ? `<div class="pl-erro">${esc(this.erroLac)}</div>` : ""}
+        ${L.length ? `<div class="table-responsive"><table class="cc-table is-confortavel"><thead><tr><th>Pergunta</th><th>Quem perguntou</th><th>Quando</th><th>Vezes</th><th></th></tr></thead><tbody>
+          ${L.map((x) => `<tr><td class="rm-tit"><b>“${esc(x.pergunta)}”</b></td><td>${esc(x.nome || x.por || "")}</td><td>${data(x.ultima || x.em)}</td><td>${x.vezes > 1 ? x.vezes + "×" : "1"}</td>
+            <td style="white-space:nowrap;text-align:right"><button type="button" class="btn btn-primary btn-sm" data-salresp="${esc(x.id)}">Responder</button> <button type="button" class="btn btn-outline btn-sm" data-saldesc="${esc(x.id)}">Descartar</button></td></tr>`).join("")}
+          </tbody></table></div>` : (this.erroLac ? "" : `<div class="sa-vazio">✅ Nenhuma pergunta pendente. Quando o bot não souber responder, ela aparece aqui.</div>`)}
+      </div>`;
     },
     filtrados() {
       const b = this.busca.toLowerCase();
@@ -43,7 +61,9 @@
       const chip = (grupo, v, rot) => `<button type="button" class="rm-chip${(grupo === "p" ? this.filtroP : this.filtroS) === v ? " on" : ""}" data-rmf="${grupo}:${v}">${rot}</button>`;
       const L = this.filtrados();
       el.innerHTML = `<div class="rm">
-        <div class="rm-topo"><div><h3>Roadmap de melhorias</h3><p>Perguntas que o Pergunte ao Integra ainda não sabe responder porque o dado não está mapeado, e outras melhorias. Quem perguntou é avisado quando o item fica pronto.</p></div>
+        <div class="rm-topo"><div><h3>Suporte agente: o Integra pedindo ajuda</h3><p>O que o assistente (Pergunte ao Integra) não soube responder, para você ensinar, e a fila de melhorias do Integra.</p></div></div>
+        ${this.htmlLacunas()}
+        <div class="rm-topo sa-sub"><div><h4>🗺️ Fila de melhorias</h4><p>Perguntas que dependem de algo ainda não mapeado no Integra, e outras melhorias. Quem perguntou é avisado quando o item fica pronto.</p></div>
           <button type="button" class="btn btn-primary" data-rmnovo>＋ Nova melhoria</button></div>
         ${this.erro ? `<div class="pl-erro">${esc(this.erro)}</div>` : ""}
         <div class="rm-kpis">${kpi(ab.length, "em aberto")}${kpi(ab.filter((x) => x.prioridade === "urgente").length, "urgentes", "urg")}${kpi(ab.filter((x) => x.prioridade === "importante").length, "importantes", "imp")}${kpi(this.itens.filter((x) => x.status === "feito" && String(x.feitoEm || "").slice(0, 7) === mes).length, "feitos no mês", "ok")}</div>
@@ -64,6 +84,16 @@
       el.querySelectorAll("[data-rmf]").forEach((b) => { b.onclick = () => { const [g, v] = b.getAttribute("data-rmf").split(":"); if (g === "p") this.filtroP = v; else this.filtroS = v; this.render(); }; });
       const bu = el.querySelector("#rm-busca"); bu.oninput = () => { this.busca = bu.value; clearTimeout(this._t); this._t = setTimeout(() => { this.render(); const n = this.raiz().querySelector("#rm-busca"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
       el.querySelector("[data-rmnovo]").onclick = () => this.modal(null);
+      el.querySelectorAll("[data-salresp]").forEach((b) => { b.onclick = () => {
+        const x = this.lacunas.find((l) => l.id === b.getAttribute("data-salresp"));
+        if (window.PergunteLacunas) window.PergunteLacunas.responder(x);
+      }; });
+      el.querySelectorAll("[data-saldesc]").forEach((b) => { b.onclick = async () => {
+        if (!confirm("Descartar esta pergunta? Ela sai da lista e não ensina o assistente.")) return;
+        b.disabled = true;
+        try { await window.PergunteLacunas.descartar(b.getAttribute("data-saldesc")); this.abrir(); }
+        catch (e) { b.disabled = false; alert(e.message); }
+      }; });
       el.querySelectorAll("[data-rmid]").forEach((tr) => { tr.onclick = () => this.modal(this.itens.find((x) => x.id === tr.getAttribute("data-rmid"))); });
     },
     modal(it) {

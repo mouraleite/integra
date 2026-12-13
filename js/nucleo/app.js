@@ -4215,7 +4215,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_registro": "Registro",
     "relacionamento_obras": "Previsão de obras",
     "relacionamento_pedidos_app": "Pedidos do app",
-    "roadmap": "Roadmap",
+    "roadmap": "Suporte agente",
     "app-cli-uso": "Uso e custos dos assistentes",
     "relacionamento_base_conhecimento": "MonitoriA",
     "relacionamento_quitacao": "Termo de quitação",
@@ -4242,7 +4242,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "marketing-eventos": "Eventos",
     "marketing-budget": "Budget",
     "marketing-config": "Configurações",
-    suporte: "Suporte",
+    suporte: "Suporte interno",
     auditoria: "Auditoria do Sistema",
     "auditoria-login": "Auditoria do Login Sienge",
     "consumo-api": "Consumo de API",
@@ -4349,7 +4349,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_registro": "scroll-text",
     "relacionamento_obras": "hard-hat",
     "relacionamento_pedidos_app": "smartphone",
-    "roadmap": "map",
+    "roadmap": "bot",
     "app-cli-uso": "bar-chart-3",
     "relacionamento_base_conhecimento": "message-circle",
     "relacionamento_quitacao": "badge-check",
@@ -8223,6 +8223,9 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Suporte (13/12/2026): vira grupo com Suporte interno (chamados; vale quem já tinha o módulo) e Suporte agente (antigo Roadmap).
+  if (modKey === "sub_suporte_geral_chamados_acessar" && perms.mod_suporte === true) return true;
+  if (modKey === "mod_suporte" && (perms.sub_seg_geral_roadmap_acessar === true || perms.sub_suporte_geral_chamados_acessar === true)) return true;
   // Módulo Viabilidade (09/12/2026): vale quem já tinha Viabilidades/Acompanhamento do Órion, o antigo menu Projetos
   // (Viabilidade) ou a permissão das Premissas da viabilidade (vira a das Configurações do módulo).
   // Orçamento › Acompanhamento por área (09/12/2026): vale também quem já abria a aba pelo Dashboard (Análise de orçamento).

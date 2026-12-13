@@ -1529,9 +1529,6 @@
             <li data-tab="auditoria" data-module="sub_seg_geral_auditoria_acessar">
               <a onclick="switchTab('auditoria', 'Auditoria do Sistema')">Auditoria do Sistema</a>
             </li>
-            <li data-tab="roadmap" data-module="sub_seg_geral_roadmap_acessar">
-              <a onclick="switchTab('roadmap', 'Roadmap')">Roadmap</a>
-            </li>
             <li data-tab="auditoria-login" data-module="sub_seg_geral_auditoria_login_acessar">
               <a onclick="switchTab('auditoria-login', 'Auditoria do Login Sienge')">Auditoria do Login Sienge</a>
             </li>
@@ -1546,11 +1543,20 @@
             </li>
           </ul>
         </li>
-        <li class="nav-item" data-tab="suporte" data-module="mod_suporte">
-          <a onclick="switchTab('suporte', 'Suporte')" title="Suporte">
+        <li class="nav-item nav-group" data-module="mod_suporte">
+          <a onclick="toggleNavMenu(event, 'submenu-suporte')" title="Suporte">
             <i data-lucide="headphones"></i>
             <span>Suporte</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
+          <ul class="nav-submenu" id="submenu-suporte" style="display: none;">
+            <li data-tab="suporte" data-module="sub_suporte_geral_chamados_acessar">
+              <a onclick="switchTab('suporte', 'Suporte interno')">Suporte interno</a>
+            </li>
+            <li data-tab="roadmap" data-module="sub_seg_geral_roadmap_acessar">
+              <a onclick="switchTab('roadmap', 'Suporte agente')">Suporte agente <span id="sup-agente-badge" class="sup-badge" style="display:none"></span></a>
+            </li>
+          </ul>
         </li>
         <!-- CONFIGURAÇÕES GERAIS DO APP (11/12/2026): só administrador (o servidor também confere) -->
         <li class="nav-item" data-tab="app-cli-seguranca" data-module="mod_cfg_app_cliente">

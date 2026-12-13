@@ -1,11 +1,12 @@
-/* Pop-up "Pergunta sem resposta no Pergunte ao Integra" (13/12/2026).
+/* Janela "Pergunta sem resposta no Pergunte ao Integra" (13/12/2026). Desde 13/12/2026 não abre mais sozinha ao entrar:
+   as perguntas ficam em Suporte › Suporte agente (js/nucleo/roadmap.js), que abre esta janela por PergunteLacunas.responder.
    Quando o assistente interno do app não sabe responder, a pergunta fica em settings/pergunte_lacunas. Ao entrar no
    Integra, quem responde (settings/pergunte_config.respondeLacunas; padrão israel@mouraleite.com.br) vê uma pergunta
    por vez e informa:
      - o print de onde a informação está no Integra (colar com Ctrl+V ou escolher, até 3 imagens);
      - o material de apoio (arquivo ou link);
      - como fazer a consulta (texto com o caminho da tela e os passos), escrito ou por áudio (13/12/2026);
-     - sem nada mapeado: manda para o Roadmap (Segurança › Roadmap) como urgente, importante ou irrelevante.
+     - sem nada mapeado: manda para a fila de melhorias (Suporte › Suporte agente) como urgente, importante ou irrelevante.
    Ao salvar, o Claude lê a explicação, o áudio e os prints e mostra o que aprendeu (e se ainda falta desenvolver).
    "Salvar e ensinar o bot" grava pelo /api/pergunte (acao lacuna-responder); o assistente passa a usar a resposta.
    Os arquivos vão para o armazenamento do Integra em pergunte-lacunas/<id>/ (bucket privado "arquivos").
@@ -189,7 +190,7 @@
             <input type="url" id="pl-link" class="form-control" placeholder="ou cole um link (https://…)" maxlength="500" style="flex:1"></div>
           <div id="pl-mat" class="pl-mat"></div>
           <div id="pl-erro" class="pl-erro" hidden></div>
-          <div id="pl-rm-box" hidden><div class="pl-falta"><b>🗺️ Ainda não tem nada mapeado no Integra?</b><small>A pergunta vai para o Roadmap (Segurança › Roadmap) com quem perguntou, e sai desta fila.</small></div>${this.htmlRoadmap()}</div>
+          <div id="pl-rm-box" hidden><div class="pl-falta"><b>🗺️ Ainda não tem nada mapeado no Integra?</b><small>A pergunta vai para a fila de melhorias (Suporte › Suporte agente) com quem perguntou, e sai desta fila.</small></div>${this.htmlRoadmap()}</div>
         </div>
         <div class="pl-rod">
           <button type="button" class="btn btn-outline" data-pldepois>Depois</button>
@@ -276,7 +277,23 @@
     proxima() {
       this.itens.splice(this.pos, 1);
       if (this.pos >= this.itens.length) this.pos = 0;
-      if (this.itens.length) this.abrir(); else this.fechar();
+      if (this.itens.length && !this.umaSo) this.abrir(); else this.fechar();
+      if (typeof this.aoMudar === "function") this.aoMudar();
+    },
+
+    /* Suporte › Suporte agente (13/12/2026): a tela lista as perguntas e abre a janela de uma escolhida. */
+    responder(item) {
+      if (!item) return;
+      this.itens = [item]; this.pos = 0; this.umaSo = true;
+      this.abrir();
+    },
+    async listar() { return (await api({ acao: "lacunas" })).abertas || []; },
+    async descartar(id) { await api({ acao: "lacuna-descartar", id }); },
+    badge(n) {
+      const b = document.getElementById("sup-agente-badge");
+      if (!b) return;
+      b.textContent = n > 99 ? "99+" : String(n || "");
+      b.style.display = n > 0 ? "" : "none";
     }
   };
   window.PergunteLacunas = App;
@@ -286,7 +303,12 @@
   const esperar = () => setTimeout(async () => {
     tentativas++;
     const u = window.AppState && AppState.currentUser;
-    if (window.sb && u && u.email) { await App.verificar(false); return; }
+    if (window.sb && u && u.email) {
+      // Sem pop-up (13/12/2026): só o contador no menu Suporte › Suporte agente (403 = não responde, nada aparece).
+      try { App.badge((await App.listar()).length); } catch (e) { /* sem permissão */ }
+      if (/[?&]tab=roadmap\b/.test(location.search) && typeof window.switchTab === "function") window.switchTab("roadmap", "Suporte agente");
+      return;
+    }
     if (tentativas < 60) esperar();
   }, 6000);
   if (typeof window !== "undefined" && !window.PERGUNTE_LACUNAS_SEM_AUTO) esperar();

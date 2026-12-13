@@ -271,17 +271,6 @@ const AlertasPopupApp = {
         <p><strong>Até lá, continue usando este endereço normalmente.</strong> Salve o endereço novo nos favoritos.</p>`
     },
     {
-      id: "pergunte-lacuna",
-      nome: "Pergunta sem resposta no Pergunte ao Integra",
-      quando: "No login, quando alguém fez uma pergunta ao assistente interno do app e ele não soube responder. Uma pergunta por vez; Depois adia aquela pergunta por 1 dia.",
-      logica: "O assistente marca que não sabe (ou responde que não encontrou) e a pergunta fica guardada; pergunta igual não repete, soma as vezes. Quem responde envia o print de onde a informação está no Integra, o material de apoio e como fazer a consulta. A resposta entra nas instruções do assistente, que passa a explicar o caminho e mostrar o print; quem perguntou recebe um aviso no celular.",
-      quem: "Quem está em respondeLacunas (configuração settings/pergunte_config); padrão israel@mouraleite.com.br.",
-      titulo: "O Pergunte ao Integra não soube responder",
-      corpo: `<div class="apa-item"><strong>“Onde vejo os lotes em reserva técnica por empreendimento?”</strong><span>Maria Souza · 13/12/2026 10:42 · perguntada 2 vezes</span></div>
-        <p>Envie o print de onde a informação está no Integra, o material de apoio (se houver) e como fazer essa consulta.</p>
-        <p style="color:#64748b;font-size:0.82rem;">Na tela real: colar o print (Ctrl+V), escolher arquivo ou link, Salvar e ensinar o bot, Não é do Integra e Depois.</p>`
-    },
-    {
       id: "repactuacao",
       nome: "Repactuação no virar do mês",
       quando: "No login, no primeiro e no último dia útil do mês. Uma vez por pessoa e por dia, ao fechar.",
@@ -304,7 +293,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "pergunte-lacuna"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,
