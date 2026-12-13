@@ -50,7 +50,7 @@
 
   const App = {
     dados: null, erro: "", carregando: false, analisando: null, calculandoVp: null, parar: false, regras: false,
-    filtro: { emp: "", sit: "", grupo: "potenciais", busca: "" },
+    filtro: { emp: "", sit: "", grupo: "potenciais", busca: "", aValidar: false },
     raiz() { return document.getElementById("financiamento-potencial-root"); },
 
     async carregar() {
@@ -67,6 +67,7 @@
         if (f.sit && l.situacao !== f.sit) return false;
         if (f.grupo === "potenciais" && !POTENCIAL.includes(l.grupo)) return false;
         if (f.grupo && f.grupo !== "potenciais" && l.grupo !== f.grupo) return false;
+        if (f.aValidar && precisaNao(l)) return false;
         if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
         return true;
       }).sort((a, z) => (ORDEM[a.grupo] - ORDEM[z.grupo]) || (z.valorPresente - a.valorPresente));
@@ -76,15 +77,18 @@
       const t = (this.dados && this.dados.totais) || {}, d = this.dados || {};
       const pot = POTENCIAL.reduce((s, g) => { const x = t[g] || {}; s.qtd += x.qtd || 0; s.v += x.valorPresente || 0; return s; }, { qtd: 0, v: 0 });
       const totalLinhas = (d.linhas || []).length, comVp = d.vpCalculados || 0;
+      // 13/12/2026: % validado por humano (marcação manual ou "✓ Validado") em cada cartão; "N a validar" filtra a tabela.
+      const val = (gs) => { const ls = (d.linhas || []).filter((l) => gs.includes(l.grupo)), ok = ls.filter(precisaNao).length, n = ls.length, pc = n ? Math.round(100 * ok / n) : 0, falta = n - ok, g = gs.length > 1 ? "potenciais" : gs[0];
+        return n ? `<span class="fp-val"><span class="fp-val-l"><b>${pc}%</b> validado por humano</span><span class="fp-val-b"><i style="width:${pc}%"></i></span>${falta ? `<span class="fp-val-f${this.filtro.aValidar && this.filtro.grupo === g ? " on" : ""}" role="button" tabindex="0" data-fpaval="${g}" title="Mostrar na tabela só os ${falta} lote(s) ainda não validados">${falta} a validar ›</span>` : `<span class="fp-val-ok">✓ todos validados</span>`}</span>` : ""; };
       const c = (g) => { const x = t[g] || { qtd: 0, valorPresente: 0 }, G = GRUPOS[g], K = KPI[g];
         const extra = g === "confirmar" && d.semImagem ? `<em>${d.semImagem} sem imagem</em>` : "";
         return `<button type="button" class="kpi-card fp-kpi${this.filtro.grupo === g ? " on" : ""}" data-fpgrupo="${g}" style="--fp-cor:${G.cor};--fp-fundo:${G.fundo}">
-          <div class="kpi-info"><h3>${K.rot}</h3><div class="kpi-value">${x.qtd}</div><span class="fp-kpi-vp">${brl(x.valorPresente)}</span>${extra}</div>
+          <div class="kpi-info"><h3>${K.rot}</h3><div class="kpi-value">${x.qtd}</div><span class="fp-kpi-vp">${brl(x.valorPresente)}</span>${extra}${val([g])}</div>
           <div class="kpi-icon-wrapper"><i data-lucide="${K.ic}"></i></div></button>`; };
       return `<div class="fp-kpis">
         <button type="button" class="kpi-card fp-kpi fp-kpi-pri${this.filtro.grupo === "potenciais" ? " on" : ""}" data-fpgrupo="potenciais" style="--fp-cor:#004E33;--fp-fundo:#e6f2ec">
           <div class="kpi-info"><h3>Potencial total</h3><div class="kpi-value">${pot.qtd} <small>lotes</small></div><span class="fp-kpi-vp">${brl(pot.v)}</span>
-            <em>só lotes sem construção e com terraplanagem · valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em></div>
+            <em>só lotes sem construção e com terraplanagem · valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em>${val(POTENCIAL)}</div>
           <div class="kpi-icon-wrapper"><i data-lucide="landmark"></i></div></button>
         ${c("quente")}${c("sem_construcao")}${c("confirmar")}${c("pendente")}${c("construcao")}</div>`;
     },
@@ -127,6 +131,7 @@
 .fp-kpi .kpi-info{min-width:0}.fp-kpi .kpi-info h3{font-size:.72rem;margin-bottom:4px}.fp-kpi .kpi-value{font-size:1.5rem;color:var(--fp-cor);line-height:1.1}.fp-kpi .kpi-value small{font-size:.8rem;font-weight:600;color:#64748b}
 .fp-kpi-vp{display:block;font-weight:700;color:#334155;font-size:.85rem;margin-top:2px}.fp-kpi em{display:block;font-style:normal;color:#64748b;font-size:.72rem;margin-top:2px}
 .fp-kpi .kpi-icon-wrapper{width:38px;height:38px;flex:none;background:var(--fp-fundo);color:var(--fp-cor)}.fp-kpi .kpi-icon-wrapper svg{width:20px;height:20px}
+.fp-val{display:block;margin-top:8px}.fp-val-l{display:block;font-size:.7rem;color:#475569}.fp-val-l b{color:var(--fp-cor);font-size:.78rem}.fp-val-b{display:block;height:4px;border-radius:99px;background:#e2e8f0;margin:3px 0 5px;overflow:hidden}.fp-val-b i{display:block;height:100%;background:var(--fp-cor);border-radius:99px}.fp-val-f{display:inline-block;font-size:.7rem;font-weight:700;color:var(--fp-cor);background:#fff;border:1px solid var(--fp-cor);border-radius:999px;padding:1px 8px;cursor:pointer}.fp-val-f:hover,.fp-val-f.on{background:var(--fp-cor);color:#fff}.fp-val-ok{font-size:.7rem;color:#15803d;font-weight:700}.fp-filtro-val{display:inline-flex;align-items:center;gap:6px;background:#fef3c7;color:#92400e;border-radius:999px;padding:3px 6px 3px 10px;font-size:.76rem;font-weight:700}.fp-filtro-val button{border:0;background:#fde68a;color:#92400e;border-radius:999px;width:20px;height:20px;cursor:pointer;font-weight:800;line-height:1}
 .fp-kpi.on{background:var(--fp-fundo);box-shadow:0 0 0 2px var(--fp-cor) inset}.fp-kpi-pri .kpi-value{font-size:1.9rem}.fp-kpi-pri .fp-kpi-vp{font-size:1.05rem;color:var(--color-primary,#004E33)}
 .fp-status{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:1000px){.fp-status{grid-template-columns:1fr}}
 .fp-st-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #e2e8f0;border-radius:var(--border-radius-md,10px);padding:10px 14px;box-shadow:var(--shadow-sm,none)}
@@ -197,7 +202,7 @@
           <select data-fpf="emp"><option value="">Todos os empreendimentos</option>${[...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => `<option value="${esc(cc)}"${this.filtro.emp === cc ? " selected" : ""}>${esc(cc)} · ${esc(n)}</option>`).join("")}</select>
           <select data-fpf="sit"><option value="">Adimplentes e inadimplentes</option><option value="adimplente"${this.filtro.sit === "adimplente" ? " selected" : ""}>Adimplentes</option><option value="inadimplente"${this.filtro.sit === "inadimplente" ? " selected" : ""}>Inadimplentes</option></select>
           <input type="search" data-fpf="busca" placeholder="Buscar cliente, lote ou título" value="${esc(this.filtro.busca)}">
-          <span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
+          ${this.filtro.aValidar ? `<span class="fp-filtro-val">Só os não validados <button type="button" data-fpavalx title="Mostrar todos">×</button></span>` : ""}<span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
         </div>
         ${L.length ? `<div class="cc-scroll fp-ccs"><table class="cc-table fp-cct"><colgroup><col style="width:27%"><col style="width:70px"><col style="width:100px"><col style="width:130px"><col style="width:110px"><col><col style="width:44px"></colgroup><thead><tr><th>Cliente</th><th>Lote</th><th>Situação</th><th class="n">Valor presente</th><th class="n">Vencido</th><th>Satélite</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>
           ${L.length > 600 ? `<p class="fp-meta">Mostrando 600 de ${L.length}. Use os filtros ou exporte o CSV.</p>` : ""}`
@@ -211,7 +216,12 @@
       const r = this.raiz(); if (!r) return;
       const on = (sel, ev, fn) => r.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, () => fn(el)));
       on("[data-fprecarregar]", "click", () => this.carregar());
-      on("[data-fpgrupo]", "click", (b) => { const g = b.getAttribute("data-fpgrupo"); this.filtro.grupo = this.filtro.grupo === g && g !== "potenciais" ? "potenciais" : g; this.render(); });
+      r.querySelectorAll("[data-fpgrupo]").forEach((b) => b.addEventListener("click", (ev) => {
+        const av = ev.target.closest("[data-fpaval]"), g = b.getAttribute("data-fpgrupo");
+        if (av) { const ja = this.filtro.aValidar && this.filtro.grupo === g; this.filtro.grupo = g; this.filtro.aValidar = !ja; }
+        else { this.filtro.grupo = this.filtro.grupo === g && g !== "potenciais" ? "potenciais" : g; this.filtro.aValidar = false; }
+        this.render(); }));
+      on("[data-fpavalx]", "click", () => { this.filtro.aValidar = false; this.render(); });
       on("select[data-fpf]", "change", (el) => { this.filtro[el.getAttribute("data-fpf")] = el.value; this.render(); });
       on("input[data-fpf=busca]", "input", (el) => { this.filtro.busca = el.value; clearTimeout(this._tb); this._tb = setTimeout(() => { this.render(); const i = this.raiz().querySelector("input[data-fpf=busca]"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
       on("[data-fpver]", "click", (b) => this.ver(b.getAttribute("data-fpver")));
