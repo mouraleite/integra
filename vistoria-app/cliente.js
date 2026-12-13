@@ -1667,7 +1667,10 @@
     const nota = (a) => (Number(meus[a.k]) || 0) * 1e6 + (Number(usoAtalhos[a.k]) || 0) + (a.ordem < ATALHOS_TOPO ? BONUS_PARTIDA : 0);
     return base.sort((a, b) => nota(b) - nota(a) || a.ordem - b.ordem);
   }
-  const htmlSug = () => {
+  // 13/12/2026 (Z66): a conversa abre só com a saudação. Os assuntos não viram botões na abertura (o cliente perguntava
+  // muita coisa desnecessária de cara); fica só o acesso às conversas anteriores, quando houver.
+  const htmlSug = () => chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "";
+  const htmlSugAssuntos = () => {
     const L = listaAtalhos();
     const bt = (a) => `<button type="button" data-sug="${esc(a.t)}" data-sugk="${esc(a.k)}">${esc(a.rotulo)}</button>`;
     const resto = L.slice(ATALHOS_TOPO);
@@ -1675,11 +1678,13 @@
       + (resto.length ? (maisAberto ? resto.map(bt).join("") + `<button type="button" class="ch-mais" data-chmais>➖ Menos assuntos</button>` : `<button type="button" class="ch-mais" data-chmais>➕ Mais assuntos (${resto.length})</button>`) : "")
       + (chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "");
   };
+  // Saudação configurada, sem pontuação dobrada (a apresentação já termina em ponto: "Moura Leite.." → "Moura Leite.").
+  const saudacaoChat = () => CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem").replace(/\s+([.!?,])/g, "$1").replace(/([.!?])\.+/g, "$1");
   function msgConfirmarDados() {
     const d = est.cadastro || {};
     const fones = (d.telefones || []).map((p) => foneFmt(p)).join(", ");
     return { papel: "assistant", confDados: true,
-      texto: CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem") + "\n\nAntes de começarmos, seus dados de contato continuam certos? Assim você recebe sempre as novidades e os comunicados importantes.\n\n"
+      texto: saudacaoChat() + "\n\nAntes de começarmos, seus dados de contato continuam certos? Assim você recebe sempre as novidades e os comunicados importantes.\n\n"
         + "**E-mail:** " + (d.email || "não informado") + "\n**Telefone:** " + (fones || "não informado") + "\n**Endereço:** " + (endTxt(d.endereco) || "não informado"),
       acoes: [{ tipo: "dados_ok" }, { tipo: "dados_mudou" }] };
   }
@@ -1693,7 +1698,7 @@
       ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
       : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}</div>`
         + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
-      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia" id="ch-ola">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
+      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia" id="ch-ola">${textoIa(saudacaoChat())}</div>`;
     painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
@@ -2090,7 +2095,7 @@
           agendaChat = { meus: o.meus || {}, oferta: o.oferta || null }; est.pushAtivo = !!o.pushAtivo;
           if (Array.isArray(o.agendamentos)) est.agenda = o.agendamentos;
           const ola = raiz.querySelector("#ch-ola"), fav = favorito();
-          if (ola && !C.msgs.length && fav) ola.insertAdjacentHTML("beforeend", `<p class="ch-fav-tx">Quer ${esc(fav.frase)} de novo? É só tocar abaixo. 👇</p>`);
+          void ola; void fav;
           const sug = raiz.querySelector("#ch-sug");
           if (sug && !C.msgs.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
         }).catch(() => { assuntosChat = null; });
