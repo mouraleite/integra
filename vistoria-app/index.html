@@ -97,7 +97,8 @@
       function sair() { setTimeout(some, Math.max(0, min - (Date.now() - t0))); }
       if (document.readyState === "complete") sair(); else window.addEventListener("load", sair);
       setTimeout(some, 9000);
-      window.fecharAbertura = some;
+      // 13/12/2026: a tela de entrar não derruba mais a abertura na hora: ela fica no mínimo 2,5 s (antes só piscava).
+      window.fecharAbertura = function () { min = Math.min(min, 2500); sair(); };
     })();
   </script>
   <div id="raiz"><div class="carregando"><div class="giro"></div>Carregando…</div></div>
