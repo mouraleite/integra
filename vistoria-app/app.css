@@ -2209,3 +2209,28 @@ button.pc-pl { margin-top: 12px; }
 .pc-gr-n { flex: 0 0 auto; min-width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; font-size: .72rem; color: #fff; background: var(--cor); }
 .pc-gr2.on { box-shadow: 0 4px 14px rgba(16, 84, 54, .12); }
 .pc-gr2 .pc-topicos { border-top: 1px solid #eef2ef; }
+
+/* 13/12/2026: Parceiro › Vendas e distratos: linha do saldo e coluna do mês escolhido no gráfico. */
+.pc-vd-tab tr.sal td { border-top: 2px solid #cfe3d8; background: #f2f8f4; }
+.pc-vd-tab tr.sal td:first-child { font-weight: 800; color: #0f172a; border-radius: 10px 0 0 10px; padding-left: 8px; }
+.pc-vd-tab tr.sal td:last-child { border-radius: 0 10px 10px 0; }
+.pc-vd-tab td b.pos { color: #15803d; }
+.pc-vd-tab td b.neg { color: #dc2626; }
+.pc-vd-tab td i.sal { background: #0f172a; height: 3px; border-radius: 2px; vertical-align: middle; }
+.pc-vd-tab th#pc-vd-c-cab { color: var(--verde); }
+.pc-vd-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 2px 0 4px; }
+.pc-vd-nav span { min-width: 74px; text-align: center; font-weight: 800; color: var(--verde); font-size: .95rem; }
+.pc-vd-nav .vd-nav-b { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; color: var(--verde); font-size: 1.2rem; font-weight: 800; line-height: 1; }
+.pc-vd-nav .vd-nav-b:disabled { opacity: .35; }
+.pc-tab td.bom { color: #15803d; font-weight: 700; }
+.pc-es-emps { margin: 2px 0 8px; }
+.pc-es-emps .f2-chip { font-size: .8rem; padding: 7px 12px; }
+.pc-es-emps .f2-chip.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.pc-es-emp-tit { font-weight: 800; color: var(--verde); font-size: .85rem; margin: 12px 0 4px; }
+/* 13/12/2026: escolha dos empreendimentos do relatório. */
+.pc-rel-emps { margin: 10px 0 4px; }
+.pc-rel-emps > span { display: block; font-size: .85rem; color: #334155; font-weight: 600; margin-bottom: 6px; }
+.pc-rel-emps > span small { color: #64748b; font-weight: 500; margin-left: 4px; }
+.pc-rel-emps .f2-chip { font-size: .8rem; padding: 7px 12px; }
+.pc-rel-emps .f2-chip.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.pc-rel-emps .f2-chips { flex-wrap: wrap; overflow: visible; }
