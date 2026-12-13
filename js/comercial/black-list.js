@@ -40,6 +40,9 @@
     return p;
   };
   const VER = { nao: "Não vender", cautela: "Cautela", sim: "Pode vender", novo: "Sem histórico", "?": "Sem consulta" };
+  // 13/12/2026: score interno Moura Leite (0 a 1000), não é o Serasa. Faixa e barra de 10 blocos na cor da faixa.
+  const faixaSc = (sc) => (sc == null || !window.ScoreCliente || !ScoreCliente.faixaDe) ? null : ScoreCliente.faixaDe(Number(sc));
+  const barraSc = (sc) => { const f = faixaSc(sc); if (!f) return ""; const n = Math.max(0, Math.min(10, Math.round(Number(sc) / 100))); return "▰".repeat(n) + "▱".repeat(10 - n) + " " + f.nome; };
   const lotesTxt = (x) => [[x.quitados, "quitado", "quitados"], [x.emDia, "em dia", "em dia"], [x.atraso, "em atraso", "em atraso"], [x.distratos, "distrato", "distratos"]]
     .filter((k) => k[0]).map((k) => k[0] + " " + (k[0] === 1 ? k[1] : k[2])).join(" · ");
   // Score de quem já foi diagnosticado (consulta ou relatório por cidade), guardado no navegador por 24 h.
@@ -169,6 +172,7 @@
   #bl-root .bl-acoes .bl-bt { height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: .82rem; }
   #bl-root .bl-acoes .bl-bt.blk { background: #111827; border-color: #111827; color: #fff; }
   #bl-root .bl-acoes .bl-bt[disabled] { opacity: .5; cursor: not-allowed; }
+  #bl-root .bl-scb { display: block; height: 4px; border-radius: 99px; background: #e2e8f0; margin: 3px auto 0; max-width: 56px; overflow: hidden; } #bl-root .bl-scb i { display: block; height: 100%; border-radius: 99px; }
   #bl-root .bl-nm { font-weight: 700; color: #0f172a; } #bl-root .bl-cd { color: #94a3b8; font-size: .72rem; margin-left: 6px; font-weight: 500; }
   #bl-root .bl-ord { background: none; border: 0; color: inherit; font: inherit; font-weight: 700; cursor: pointer; padding: 0; white-space: nowrap; } #bl-root .bl-ord.on { text-decoration: underline; }
   #bl-root table.bl-t1 .cc-selo-alerta { margin-right: 4px; }
@@ -549,7 +553,7 @@
         const fila = [];
         clientes.filter((x) => E[String(x.id)]).sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach((x) => {
           const id = String(x.id), e = E[id], bl = this.naLista(id);
-          const base = { id, name: x.name, cpf: x.cpf, cnpj: x.cnpj, blackList: !!bl, quitados: e.q, emDia: e.a, atraso: e.v, distratos: e.d };
+          const base = { id, name: x.name, cpf: x.cpf, cnpj: x.cnpj, blackList: !!bl, quitados: e.q, emDia: e.a, atraso: e.v, distratos: e.d, valorVencido: e.venc };
           if (bl || x.is_subjudice || e.v) {
             const mot = bl ? "está na black list do Comercial" + (bl.motivo ? ": " + bl.motivo : "") : x.is_subjudice ? "está no sub judice (cobrança judicial) hoje" : e.v + " contrato(s) com parcela em atraso hoje";
             C.rel.push(Object.assign(base, { nivel: "nao", veredito: "Não vender", principais: [mot], obs: [], pendencias: [], juridico: x.is_subjudice ? "sub_judice" : "", previo: true, valorVencido: e.venc }));
@@ -572,7 +576,7 @@
             try {
               const d = await this.diagnosticoRapido(row.id);
               guardarScore(row.id, row.name, d.score, d.nivel);
-              Object.assign(row, d, { blackList: row.blackList });
+              Object.assign(row, d, { blackList: row.blackList, valorVencido: row.valorVencido });
               if (d.nivel && d.nivel !== "?") { novos[row.id] = this.paraCache(d); desdeSalvo++; }
             } catch (e) { row.motivos = [String(e.message || e)]; }
             C.feitos++;
@@ -601,7 +605,8 @@
     },
     // 12/12/2026: exportação para análise, com cara de relatório (xlsx-js-style): faixa de título, resumo, cabeçalho
     // verde fixo com filtro, linhas zebradas, valores em R$, motivos coloridos e linha de total.
-    planilha(linhas, aba, arquivo, titulo) {
+    planilha(linhas, aba, arquivo, titulo, opts) {
+      const corFonte = (opts && opts.corFonte) || {};
       if (!linhas.length) return toast("Nada para exportar.", "warning");
       if (typeof XLSX === "undefined") return toast("Planilha indisponível nesta tela.", "error");
       const cab = Object.keys(linhas[0]), n = linhas.length, nc = cab.length;
@@ -613,7 +618,7 @@
       const moedas = cab.filter(ehMoeda);
       const resumo = [n + (n === 1 ? " cliente" : " clientes")].concat(moedas.map((k) => k.toLowerCase() + " " + brl(total(k)))).join(" · ") + " · gerado em " + agora;
       const aoa = [[titulo || aba], [resumo], []].concat([cab], linhas.map((l) => cab.map((k) => (l[k] == null ? "" : l[k]))));
-      const somaCols = cab.filter((k) => ehNum(k) && k !== "Código" && k !== "Score");
+      const somaCols = cab.filter((k) => ehNum(k) && k !== "Código" && !/^score/i.test(k));
       aoa.push(cab.map((k, c) => (c === 0 ? "Total" : somaCols.includes(k) ? Math.round(total(k) * 100) / 100 : "")));
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       const H = 3, VERDE = "1B8253", ESC = "105436";
@@ -631,6 +636,7 @@
         cab.forEach((k, c) => {
           const cel = set(H + 1 + r, c, { fill: { fgColor: { rgb: zebra } }, border: borda, alignment: { vertical: "center", horizontal: ehNum(k) && !ehMoeda(k) ? "center" : undefined }, font: { sz: 10, color: { rgb: "1C2E24" }, bold: c === 0 } });
           if (ehMoeda(k) && typeof cel.v === "number") { cel.z = '"R$" #,##0.00'; cel.s.font = { sz: 10, bold: true, color: { rgb: cel.v > 0 ? "B91C1C" : "1C2E24" } }; }
+          if (corFonte[k]) { const rgb = corFonte[k](linhas[r]); if (rgb) cel.s.font = { sz: 11, bold: true, color: { rgb } }; }
           if (/^(motivos|veredito|motivo principal)$/i.test(k)) { const cor = corDe(cel.v); if (cor) { cel.s.fill = { fgColor: { rgb: cor[0] } }; cel.s.font = { sz: 10, bold: true, color: { rgb: cor[1] } }; } }
         });
       }
@@ -654,13 +660,16 @@
     },
     baixarCidade() {
       const C = this.cid;
-      const JZ = { sub_judice: "Sub judice hoje", passou: "Já passou" };
       // 13/12/2026: Excel enxuto (8 colunas), por veredito e depois pelo nome.
       const o = { nao: 0, cautela: 1, novo: 2, sim: 3 };
       const L = this.visCidade().slice().sort((a, b) => (o[a.nivel] ?? 4) - (o[b.nivel] ?? 4) || String(a.name).localeCompare(String(b.name)));
-      this.planilha(L.map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), Score: x.score ?? "", Veredito: VER[x.nivel] || x.veredito || "",
-        "Motivo principal": (x.blackList ? "Na black list" : motivosCid(x)[0] || (x.obs || [])[0] || ""), Lotes: lotesTxt(x), "Parcelas vencidas": x.vencidas || 0,
-        "Jurídico": JZ[x.juridico] || "" })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"), "Black list · relatório de " + this.nomeCidade(C.cidade) + " · Moura Leite");
+      // 13/12/2026: score interno Moura Leite (não confundir com o Serasa) + barra na cor da faixa; valor vencido hoje (estoque);
+      // o jurídico fica só no motivo (o sub judice vem primeiro).
+      const SC = "Score interno Moura Leite (0 a 1000)", GR = "Score (gráfico)";
+      this.planilha(L.map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), [SC]: x.score ?? "", [GR]: barraSc(x.score), Veredito: VER[x.nivel] || x.veredito || "",
+        "Motivo principal": (x.blackList ? "Na black list" : motivosCid(x)[0] || (x.obs || [])[0] || ""), Lotes: lotesTxt(x),
+        "Valor vencido hoje": Math.round((Number(x.valorVencido) || 0) * 100) / 100 })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"), "Black list · relatório de " + this.nomeCidade(C.cidade) + " · Moura Leite",
+        { corFonte: { [GR]: (l) => { const f = faixaSc(l[SC] === "" ? null : l[SC]); return f ? f.cor.replace("#", "").toUpperCase() : null; } } });
     },
     ordenar(L) {
       // 12/12/2026: ordem pelo score (clique no cabeçalho Score: menor → maior, maior → menor, volta ao padrão).
@@ -689,12 +698,11 @@
         return `<tr class="bl-rl is-clicavel${x.nivel === "nao" ? " is-alerta" : ""}" tabindex="0" data-blcabrir="${esc(x.id)}" title="${esc(todos)}">
           ${ed ? `<td class="is-center bl-ac"><input type="checkbox" class="bl-ck" data-blck="${esc(x.id)}" ${C.sel.has(x.id) ? "checked" : ""} ${x.blackList ? "disabled title=\"Já está na black list\"" : ""}></td>` : ""}
           <td title="${esc(x.name + " · cód. " + x.id)}"><span class="bl-nm">${esc(x.name)}</span><span class="bl-doc">${esc(doc(x))}</span></td>
-          <td class="is-center" title="${esc(x.faixa || "")}">${x.score != null ? esc(x.score) : "—"}</td>
+          <td class="is-center" title="${esc(x.score != null ? "Score interno Moura Leite: " + x.score + " de 1000 · " + ((faixaSc(x.score) || {}).nome || "") : "Sem score (prévio)")}">${x.score != null ? `<b style="color:${(faixaSc(x.score) || {}).cor || "inherit"}">${esc(x.score)}</b><span class="bl-scb"><i style="width:${Math.max(0, Math.min(100, x.score / 10))}%;background:${(faixaSc(x.score) || {}).cor || "#94a3b8"}"></i></span>` : "—"}</td>
           <td>${x.nivel === "nao" ? `<span class="cc-selo-alerta">${ic} ${esc(vd)}</span>` : `${ic} ${esc(vd)}`}${x.previo ? ` <span class="bl-meta" title="Pelo que já está no banco, sem consultar o Sienge">· prévio</span>` : ""}</td>
           <td>${x.blackList ? "⛔ " : ""}${(x.pendencias || []).length ? "📌 " : ""}${esc(mot)}</td>
           <td title="${esc(lotesTxt(x))}">${esc(lotesTxt(x)) || "—"}</td>
-          <td class="is-center">${x.vencidas ? esc(x.vencidas) : "—"}</td>
-          <td>${x.juridico === "sub_judice" ? `<span class="cc-selo-alerta">Sub judice</span>` : x.juridico === "passou" ? "Passou" : ""}</td>
+          <td class="is-right">${x.valorVencido > 0 ? `<span class="bl-neg">${brl(x.valorVencido)}</span>` : "—"}</td>
           <td class="is-center bl-ac"><button type="button" class="bl-ext" data-blcext="${esc(x.id)}" title="Extrato do Sienge de todos os lotes do cliente">📄</button></td></tr>`;
       }).join("");
       return `<div class="bl-card">
@@ -710,8 +718,8 @@
         ${rel.length ? `<div class="bl-tb1" style="margin-top:12px">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont.novo ? chip("novo", "🆕 Sem histórico") : ""}${cont["?"] ? chip("?", "Sem consulta") : ""}
           <input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
           <div class="bl-acoes">${C.rodando ? "" : `<button type="button" class="bl-bt" data-blcforcar title="Consulta de novo no Sienge todos os clientes da cidade">↻ Atualizar tudo</button>`}${ed ? `<button type="button" class="bl-bt blk" data-blcgravar ${nSel ? "" : "disabled"} title="Grava os clientes marcados na black list">⛔ Gravar na black list${nSel ? ` (${nSel})` : ""}</button>` : ""}<button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div></div>
-          <div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup>${ed ? `<col style="width:34px">` : ""}<col><col style="width:62px"><col style="width:13%"><col style="width:22%"><col style="width:17%"><col style="width:70px"><col style="width:86px"><col style="width:56px"></colgroup>
-          <thead><tr>${ed ? `<th class="is-center"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th class="is-center"><button type="button" class="bl-ord${C.ord ? " on" : ""}" data-blord title="Ordenar pelo score">Score ${C.ord === "asc" ? "▲" : C.ord === "desc" ? "▼" : "⇅"}</button></th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="is-center">Vencidas</th><th>Jurídico</th><th class="is-center">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
+          <div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup>${ed ? `<col style="width:34px">` : ""}<col><col style="width:86px"><col style="width:13%"><col style="width:24%"><col style="width:17%"><col style="width:110px"><col style="width:56px"></colgroup>
+          <thead><tr>${ed ? `<th class="is-center"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th class="is-center"><button type="button" class="bl-ord${C.ord ? " on" : ""}" data-blord title="Score interno Moura Leite (0 a 1000), não é o Serasa · clique para ordenar">Score ML ${C.ord === "asc" ? "▲" : C.ord === "desc" ? "▼" : "⇅"}</button></th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="is-right">Valor vencido</th><th class="is-center">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${vis.length > (C.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blcmais>Mostrar mais (${vis.length - (C.lim || 300)})</button>` : ""}
           <div class="bl-meta" style="margin-top:6px">Passe o mouse na linha para ver todos os motivos. Clique para abrir o diagnóstico. "Prévio" = Não vender pelo que já está no banco (black list, sub judice ou atraso hoje), sem consultar o Sienge. A consulta no Sienge fica salva por 7 dias.</div>` : (!C.rodando && C.cidade && Array.isArray(C.rel) ? `<div class="bl-vazio" style="margin-top:8px">Nenhum cliente com lote mora em ${esc(this.nomeCidade(C.cidade))}.</div>` : "")}
       </div>`;
