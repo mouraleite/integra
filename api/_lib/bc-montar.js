@@ -6,6 +6,8 @@
  * - Login Microsoft pelo gateway (ROTAS_COM_LOGIN). Pode: ADMINISTRADOR ou perfil com mod_cfg_app_cliente.
  * - Os arquivos ficam no bucket "arquivos" em base-conhecimento/<assunto>/; o servidor só lê caminhos dessa pasta.
  * - acao "transcrever": áudio WAV de até 1 minuto (a tela manda em pedaços) pela Azure (cliente-voz.js).
+ * - acao "parecido" (13/12/2026): confere se o assunto novo repete um existente (igual / parecido / novo).
+ * - acao "diretriz" (13/12/2026): organiza a diretriz/orientação nova e confere conflitos e a regra máxima.
  * - Chave ANTHROPIC_API_KEY só na Vercel.
  */
 "use strict";
@@ -213,6 +215,158 @@ async function montar(corpo, api) {
   return saida;
 }
 
+/* ---------- 13/12/2026 (Z75): assunto repetido ----------
+   Antes de criar (e ao salvar) um assunto, compara o pedido com os assuntos que já existem (settings/ia_assuntos).
+   1º passo sem custo: palavras em comum (sem acento e sem palavras vazias) escolhem os mais próximos;
+   2º passo: o Claude decide igual / parecido / novo. */
+async function lerSettingJson(chave) {
+  const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
+  let v = r && r.data ? r.data.valor : null;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  return v && typeof v === "object" ? v : {};
+}
+const VAZIAS = new Set("a o as os um uma uns umas de da do das dos em no na nos nas para pra por pelo pela com sem que se e ou ao aos à às é ser ter tem quando como qual quais seu sua seus suas meu minha eu ele ela cliente clientes quer quero querer pedir pede pedido sobre isso esse essa este esta mais muito já não sim vai vou ver fazer feito todo toda tudo".split(" "));
+function palavras(t) {
+  return new Set(String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !VAZIAS.has(w)).map((w) => w.slice(0, 6)));
+}
+function textoDoAssunto(a) {
+  const et = (Array.isArray(a.etapas) ? a.etapas : []).map((e) => [e.texto, e.doc, e.obs].filter(Boolean).join(" ")).join(" ");
+  return [a.titulo, a.titulo, a.contexto, et].filter(Boolean).join(" ");
+}
+// Parte das palavras do pedido que aparece no assunto (o pedido costuma ser curto) + Jaccard para desempatar.
+function semelhanca(q, a) {
+  const P = palavras(q), A = palavras(textoDoAssunto(a));
+  if (!P.size || !A.size) return 0;
+  let n = 0; P.forEach((w) => { if (A.has(w)) n++; });
+  return 0.8 * (n / P.size) + 0.2 * (n / (P.size + A.size - n));
+}
+function candidatos(texto, itens, ignorar, max) {
+  const L = (Array.isArray(itens) ? itens : []).filter((a) => a && a.id && a.id !== ignorar && String(a.titulo || "").trim());
+  return L.map((a) => ({ a, s: semelhanca(texto, a) })).sort((x, y) => y.s - x.s).slice(0, max || 8);
+}
+const SAIDA_PARECIDO = {
+  type: "object", additionalProperties: false, required: ["veredito", "assuntoId", "motivo", "diferenca"],
+  properties: {
+    veredito: { type: "string", enum: ["igual", "parecido", "novo"], description: "igual = o pedido é o mesmo processo de um assunto existente; parecido = sobrepõe bastante, mas pode haver diferença real; novo = não há assunto que trate disso." },
+    assuntoId: { type: "string", description: "Id do assunto existente mais próximo (vazio quando novo)." },
+    motivo: { type: "string", description: "Em 1 frase curta, por que é igual/parecido (ou por que é novo)." },
+    diferenca: { type: "string", description: "Em parecido: o que o pedido traz de diferente do existente, em 1 frase. Vazio nos outros." }
+  }
+};
+const SISTEMA_PARECIDO = [
+  "Você confere se a equipe da Moura Leite Loteamentos está criando um ASSUNTO repetido no chat da Área do cliente.",
+  "Cada assunto é um processo que o cliente pede pelo chat (ex.: Termo de quitação, Troca de vencimento, Cessão de direitos).",
+  "Compare o PEDIDO NOVO com os ASSUNTOS EXISTENTES e decida:",
+  "- igual: o pedido resolve a mesma necessidade do cliente que um existente, mesmo com outras palavras (ex.: 'documento que prove que paguei tudo' = Termo de quitação). Assunto desativado também conta.",
+  "- parecido: a necessidade é próxima e o fluxo seria em grande parte o mesmo, mas há uma diferença que pode justificar outro assunto (outro público, outra etapa, outro documento).",
+  "- novo: nenhum existente trata disso.",
+  "Na dúvida entre igual e parecido, escolha parecido. Na dúvida entre parecido e novo, escolha parecido. Responda em português, curto."
+].join("\n");
+async function chamarClaude(api, pedido) {
+  let r;
+  try { r = await api.beta.messages.create(Object.assign({ speed: "fast" }, pedido)); }
+  catch (e) { if (!(e && (e.status === 400 || e.status === 429))) throw e; r = await api.beta.messages.create(pedido); }
+  if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") return null;
+  try { return JSON.parse(r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim()); } catch (e) { return null; }
+}
+const resumoAss = (a) => ({ id: a.id, titulo: curto((a.icone ? a.icone + " " : "") + a.titulo, 70), ativo: a.ativo !== false });
+async function parecido(corpo, api, lerAss) {
+  const texto = [corpo.titulo, corpo.texto, corpo.contexto].map((t) => String(t || "").trim()).filter(Boolean).join("\n").slice(0, 6000);
+  if (texto.length < 8) throw Object.assign(new Error("Explique o que o cliente vai pedir neste assunto."), { http: 400 });
+  const itens = ((await (lerAss || (() => lerSettingJson("settings/ia_assuntos")))()) || {}).itens || [];
+  const ignorar = curto(corpo.ignorarId, 60);
+  const L = candidatos(texto, itens, ignorar, 8);
+  if (!L.length) return { veredito: "novo", motivo: "Ainda não há outros assuntos.", candidatos: [] };
+  const lista = L.map(({ a }) => ({ id: a.id, titulo: curto(a.titulo, 60), ativo: a.ativo !== false, contexto: curto(a.contexto, 700),
+    etapas: (Array.isArray(a.etapas) ? a.etapas : []).slice(0, 15).map((e) => curto([e.texto, e.doc].filter(Boolean).join(" · "), 120)).filter(Boolean) }));
+  const etapasNovo = (Array.isArray(corpo.etapas) ? corpo.etapas : []).slice(0, 15).map((e) => curto(e && e.texto, 120)).filter(Boolean);
+  const o = await chamarClaude(api, {
+    model: MODELO, max_tokens: 2000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    thinking: { type: "adaptive" }, output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA_PARECIDO } },
+    system: SISTEMA_PARECIDO,
+    messages: [{ role: "user", content: "ASSUNTOS EXISTENTES (JSON):\n" + JSON.stringify(lista) + "\n\nPEDIDO NOVO:\n" + texto + (etapasNovo.length ? "\nEtapas do rascunho: " + etapasNovo.join(" | ") : "") }]
+  });
+  const cand = L.slice(0, 3).map(({ a }) => resumoAss(a));
+  if (!o) return { veredito: "novo", motivo: "", candidatos: cand, semConferencia: true };
+  const ex = itens.find((a) => a && a.id === o.assuntoId && a.id !== ignorar);
+  const veredito = ["igual", "parecido"].indexOf(o.veredito) >= 0 && ex ? o.veredito : "novo";
+  return { veredito, assunto: veredito !== "novo" ? resumoAss(ex) : null, motivo: curto(o.motivo, 300), diferenca: veredito === "parecido" ? curto(o.diferenca, 300) : "", candidatos: cand };
+}
+
+/* ---------- 13/12/2026 (Z76): diretriz nova por áudio ou texto ----------
+   O Claude organiza o que a pessoa disse ou escreveu, confere conflito com as diretrizes e orientações que já existem
+   e a REGRA MÁXIMA (api/_lib/cliente-ia.js). Nada é gravado aqui: a tela mostra e a pessoa aprova. */
+const SAIDA_DIRETRIZ = {
+  type: "object", additionalProperties: false,
+  required: ["titulo", "texto", "secao", "conflitos", "regraMaxima", "saudavel", "ajustes"],
+  properties: {
+    titulo: { type: "string", description: "Título curto da situação (até 60 caracteres). Em dica/orientação/correção, um resumo de 3 a 6 palavras." },
+    texto: { type: "string", description: "A instrução organizada, em frases curtas e claras, no tom de instrução ao assistente (ex.: 'Quando o cliente..., explique...'). Sem os erros da fala, sem repetir. Já corrigida para respeitar a regra máxima. Até 1500 caracteres." },
+    secao: { type: "string", description: "Id da diretriz (do sistema ou da equipe) onde isso se encaixa melhor, da lista; 'geral' se nenhuma." },
+    conflitos: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "titulo", "trecho", "explicacao"],
+      properties: { id: { type: "string" }, titulo: { type: "string" }, trecho: { type: "string", description: "O trecho da diretriz existente que conflita (até 200 caracteres)." }, explicacao: { type: "string", description: "Por que conflita, em 1 frase." } } } },
+    regraMaxima: { type: "object", additionalProperties: false, required: ["original_ok", "texto_ok", "problemas"],
+      properties: { original_ok: { type: "boolean", description: "O que a pessoa pediu respeita a regra máxima?" }, texto_ok: { type: "boolean", description: "O texto organizado (campo texto) respeita a regra máxima?" }, problemas: { type: "array", items: { type: "string" }, description: "O que violava a regra máxima e como foi tratado, 1 frase cada." } } },
+    saudavel: { type: "object", additionalProperties: false, required: ["ok", "motivo"], properties: { ok: { type: "boolean", description: "O texto organizado é uma orientação saudável para o atendimento (respeitosa, honesta, sem pressão)?" }, motivo: { type: "string" } } },
+    ajustes: { type: "array", items: { type: "string" }, description: "O que você mudou em relação ao original (até 5 itens, 1 frase cada)." }
+  }
+};
+const TIPOS_DIR = { diretriz: "diretriz (como o assistente deve se portar numa situação)", dica: "dica", orientacao: "orientação", correcao: "correção (algo que o assistente fez errado)" };
+function sistemaDiretriz(REGRA_MAXIMA) {
+  return [
+    "Você ajuda a equipe da Moura Leite Loteamentos a escrever instruções para o assistente virtual da Área do cliente (chat do app).",
+    "A pessoa da equipe explicou por texto ou por áudio transcrito (pode ter erros de fala, repetições e ideias soltas). Sua tarefa:",
+    "1. Organizar a ideia em texto claro, curto e escrito como instrução ao assistente, mantendo a intenção da pessoa. Não invente regra, valor, prazo ou procedimento que ela não disse.",
+    "2. Conferir se conflita com as DIRETRIZES e ORIENTAÇÕES EXISTENTES (listadas com id). Só aponte conflito real (instruções que não dá para seguir ao mesmo tempo), não sobreposição.",
+    "3. Conferir a REGRA MÁXIMA abaixo. Se o pedido violar, reescreva o texto numa versão saudável que preserve o que for legítimo (ex.: avisar com clareza de um prazo real em vez de pressionar) e explique em problemas. Se não houver versão saudável possível, texto_ok = false.",
+    "4. Sugerir a seção (id da lista) onde a instrução se encaixa.",
+    "",
+    REGRA_MAXIMA,
+    "",
+    "Responda em português do Brasil."
+  ].join("\n");
+}
+async function diretriz(corpo, api, ler) {
+  const texto = String(corpo.texto || "").trim().slice(0, 6000);
+  if (texto.length < 10) throw Object.assign(new Error("Explique a situação e como o assistente deve agir (pelo menos 10 letras)."), { http: 400 });
+  const tipo = TIPOS_DIR[corpo.tipo] ? corpo.tipo : "diretriz";
+  const IA = require("./cliente-ia");
+  const ori = (await (ler || (() => lerSettingJson("settings/ia_orientacoes")))()) || {};
+  const ed = curto(corpo.editandoId, 60);
+  const dirs = (Array.isArray(ori.diretrizes) ? ori.diretrizes : []).filter((d) => d && d.id !== ed && d.ativo !== false);
+  const itens = (Array.isArray(ori.itens) ? ori.itens : []).filter((x) => x && x.id !== ed && x.ativo !== false).slice(0, 80);
+  const existentes = IA.ROTEIRO.map((x) => ({ id: x.id, titulo: x.titulo, texto: curto(x.texto, 900), de: "sistema" }))
+    .concat(dirs.map((d) => ({ id: d.id, titulo: curto(d.titulo, 80), texto: curto(d.texto, 900), de: "equipe" })))
+    .concat(itens.map((x) => ({ id: x.id, titulo: (TIPOS_DIR[x.tipo] ? x.tipo : "orientacao") + " em " + (x.secao || "geral"), texto: curto(x.texto, 400), de: "orientacao" })));
+  const secoes = IA.ROTEIRO.map((x) => x.id).concat(dirs.map((d) => d.id), "geral");
+  const o = await chamarClaude(api, {
+    model: MODELO, max_tokens: 6000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    thinking: { type: "adaptive" }, output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA_DIRETRIZ } },
+    system: sistemaDiretriz(IA.REGRA_MAXIMA),
+    messages: [{ role: "user", content: "DIRETRIZES E ORIENTAÇÕES EXISTENTES (JSON):\n" + JSON.stringify(existentes) +
+      "\n\nTIPO DO QUE ESTÁ SENDO CRIADO: " + TIPOS_DIR[tipo] + (corpo.secao ? "\nSeção escolhida pela pessoa: " + curto(corpo.secao, 60) : "") +
+      (corpo.titulo ? "\nTítulo escrito pela pessoa: " + curto(corpo.titulo, 80) : "") + "\n\nO QUE A PESSOA DISSE/ESCREVEU:\n" + texto }]
+  });
+  if (!o) throw Object.assign(new Error("O Claude não conseguiu organizar este texto. Explique de outro jeito."), { http: 422 });
+  const porId = {}; existentes.forEach((x) => { porId[x.id] = x; });
+  const conflitos = (Array.isArray(o.conflitos) ? o.conflitos : []).filter((c) => c && porId[c.id]).slice(0, 5)
+    .map((c) => ({ id: c.id, titulo: porId[c.id].titulo, de: porId[c.id].de, trecho: curto(c.trecho, 220), explicacao: curto(c.explicacao, 300) }));
+  const rm = o.regraMaxima || {}, sd = o.saudavel || {};
+  const out = {
+    titulo: curto(o.titulo, 80), texto: String(o.texto || "").trim().slice(0, 1500),
+    secao: secoes.indexOf(o.secao) >= 0 ? o.secao : (secoes.indexOf(corpo.secao) >= 0 ? corpo.secao : "geral"),
+    conflitos,
+    regraMaxima: { original_ok: rm.original_ok !== false, texto_ok: rm.texto_ok !== false, problemas: (Array.isArray(rm.problemas) ? rm.problemas : []).map((p) => curto(p, 300)).filter(Boolean).slice(0, 5) },
+    saudavel: { ok: sd.ok !== false, motivo: curto(sd.motivo, 300) },
+    ajustes: (Array.isArray(o.ajustes) ? o.ajustes : []).map((p) => curto(p, 240)).filter(Boolean).slice(0, 5),
+    conferidoEm: new Date().toISOString()
+  };
+  if (!out.texto) throw Object.assign(new Error("O Claude não devolveu o texto organizado. Tente de novo."), { http: 422 });
+  out.bloqueado = !out.regraMaxima.texto_ok || !out.saudavel.ok;
+  return out;
+}
+
 const ultimas = new Map();
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
@@ -232,11 +386,13 @@ module.exports = async function handler(req, res) {
       if (t.indisponivel) return responder(res, 503, { erro: "A transcrição de áudio não está configurada. Escreva a explicação." });
       return responder(res, 200, { texto: t.texto || "" });
     }
-    if (corpo.acao === "montar") {
+    if (["montar", "parecido", "diretriz"].indexOf(corpo.acao) >= 0) {
       if (!process.env.ANTHROPIC_API_KEY) return responder(res, 503, { erro: "A chave do Claude não está configurada na Vercel." });
       const Anthropic = require("@anthropic-ai/sdk");
       const A = Anthropic.default || Anthropic;
       const api = new A({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 55000, maxRetries: 0 });
+      if (corpo.acao === "parecido") return responder(res, 200, await parecido(corpo, api));
+      if (corpo.acao === "diretriz") return responder(res, 200, await diretriz(corpo, api));
       return responder(res, 200, await montar(corpo, api));
     }
     return responder(res, 400, { erro: "Ação desconhecida." });
@@ -246,4 +402,4 @@ module.exports = async function handler(req, res) {
     return responder(res, st, { erro: st === 502 ? "O Claude não respondeu agora. Tente de novo." : String((e && e.message) || "Erro.").slice(0, 200) });
   }
 };
-module.exports._teste = { montar, validarEtapas, assuntoLimpo, historico, SAIDA };
+module.exports._teste = { montar, validarEtapas, assuntoLimpo, historico, SAIDA, parecido, diretriz, candidatos, semelhanca, palavras, SAIDA_PARECIDO, SAIDA_DIRETRIZ };

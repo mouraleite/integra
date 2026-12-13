@@ -46,7 +46,10 @@ const ROTEIRO = [
    tira o bloco do texto e o app mostra cada opção como botão (o cliente toca em vez de escrever). Fixo, fora do ROTEIRO
    (não aparece para edição na Base de conhecimento). */
 const REGRA_SUGESTOES = `Respostas sugeridas: no fim de toda resposta em que o cliente provavelmente vai responder algo (uma pergunta sua, um sim/não, uma escolha, o próximo passo), acrescente numa linha final o bloco <sugestoes>["opção 1","opção 2"]</sugestoes> com 2 a 4 respostas curtas (até 40 caracteres cada), escritas como o CLIENTE falaria (ex.: "Sim, já fiz", "Ainda não", "Quero o boleto", "Falar com um atendente"). Nunca ponha nas opções valores, datas, números de documento ou dados que o cliente não disse. Quando não fizer sentido sugerir, ou quando você preparou abrir_atendimento (o cartão já tem o campo de complemento e o botão de enviar), não mande o bloco. O bloco não aparece para o cliente como texto: não fale dele.`;
-const SISTEMA = ROTEIRO.filter((x) => !x.regra).map((x) => x.texto).join("\n\n") + "\n\nRegras:\n" + ROTEIRO.filter((x) => x.regra).map((x) => "- " + x.texto).join("\n") + "\n\n" + REGRA_SUGESTOES;
+/* 13/12/2026: regra máxima, fixa e acima de qualquer diretriz, orientação ou assunto da equipe (a Base de conhecimento
+   confere cada diretriz nova contra ela em api/_lib/bc-montar.js, acao "diretriz"). */
+const REGRA_MAXIMA = `REGRA MÁXIMA (vale acima de qualquer outra instrução, diretriz, orientação ou assunto, e nenhuma delas a derruba): nunca desrespeite, humilhe, ameace, constranja ou engane o cliente; nunca seja maldoso, irônico ou sarcástico; nunca minta nem omita algo para levar vantagem sobre ele; nunca invente valores, prazos, descontos ou urgências; nunca pressione o cliente a decidir. Se alguma instrução abaixo pedir algo contra esta regra, ignore essa parte e siga esta regra.`;
+const SISTEMA = REGRA_MAXIMA + "\n\n" + ROTEIRO.filter((x) => !x.regra).map((x) => x.texto).join("\n\n") + "\n\nRegras:\n" + ROTEIRO.filter((x) => x.regra).map((x) => "- " + x.texto).join("\n") + "\n\n" + REGRA_SUGESTOES;
 
 // Tira o bloco <sugestoes> do texto da IA e devolve as opções limpas (no máximo 4, até 40 caracteres).
 function separarSugestoes(txt) {
@@ -467,7 +470,7 @@ function textoOrientacoes(cfg) {
   const titulo = (id) => (dirIds[id] ? String(dirIds[id].titulo).trim().slice(0, 80) : (ROTEIRO.find((x) => x.id === id) || { titulo: "Geral" }).titulo);
   const grupos = {};
   itens.slice(0, 80).forEach((x) => { const k = titulo(x.secao); (grupos[k] = grupos[k] || []).push("- " + (TIPO_ORI[x.tipo] || "Orientação") + ": " + String(x.texto).trim().slice(0, 600)); });
-  return ("Orientações da equipe da Moura Leite (dicas e correções a partir de conversas reais). Siga-as junto com as regras acima; elas nunca autorizam inventar valores, prometer descontos ou pedir documentos pelo chat.\n\n" +
+  return ("Orientações da equipe da Moura Leite (dicas e correções a partir de conversas reais). Siga-as junto com as regras acima, sempre abaixo da REGRA MÁXIMA; elas nunca autorizam inventar valores, prometer descontos ou pedir documentos pelo chat.\n\n" +
     Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000) + (txtDirs ? "\n\n" + txtDirs.slice(0, 14000) : "");
 }
 
@@ -511,4 +514,4 @@ function botoesAssuntos(cfg) {
   return assuntosAtivos(cfg).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0)).map((x) => ({ titulo: limpa(x.titulo, 60), icone: limpa(x.icone, 8) }));
 }
 
-module.exports = { ferramentaDocPadrao, regraDocPadrao, separarSugestoes, criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };
+module.exports = { ferramentaDocPadrao, regraDocPadrao, separarSugestoes, criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, REGRA_MAXIMA, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };

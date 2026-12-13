@@ -46,6 +46,11 @@
     const nova = ini.slice(0, 1).concat(meio, fins); let mudou = nova.some((e, i) => e !== L[i]);
     L.splice(0, L.length, ...nova); return mudou;
   };
+  // 13/12/2026 (Z75): busca e semelhança de assuntos (sem acento, sem palavras vazias).
+  const semAcento = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const textoAss = (a) => [a.titulo, a.contexto].concat((a.etapas || []).map((e) => [e.texto, e.doc].filter(Boolean).join(" "))).join(" ");
+  const pals = (t) => new Set(semAcento(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 4).map((w) => w.slice(0, 6)));
+  const mudouMuito = (de, para) => { const A = pals(de), B = pals(para); if (!A.size) return !!B.size; let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return n / (A.size + B.size - n) < 0.6; };
   const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const TIPOS = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -237,6 +242,42 @@
   #bc-root .bc-cl-mic.on { background: #dc2626; color: #fff; border-color: #dc2626; animation: bcGrava 1.2s ease-in-out infinite; }
   @keyframes bcGrava { 50% { box-shadow: 0 0 0 6px rgba(220,38,38,.25); } }
   #bc-root .bc-cl-nota { font-size: .78rem; color: #475569; min-height: 1.1em; margin-top: 4px; }
+  #bc-root .bc-ent { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+  @media (max-width: 900px) { #bc-root .bc-ent { grid-template-columns: 1fr; } }
+  #bc-root .bc-ent-c { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  #bc-root .bc-ent-c h4 { margin: 0 0 4px; font-size: 1.05rem; color: #14532d; }
+  #bc-root .bc-ent-c p { margin: 0 0 12px; font-size: .84rem; color: #64748b; }
+  #bc-root .bc-ent-c.novo { border-color: #86efac; background: linear-gradient(180deg, #f0fdf4, #fff); }
+  #bc-root .bc-ent-c input[type=search] { width: 100%; box-sizing: border-box; height: 38px; border: 1px solid #94a3b8; border-radius: 8px; padding: 0 12px; font-size: .9rem; }
+  #bc-root .bc-ent-chips { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+  #bc-root .bc-ent-chips button { border: 1px solid #cbd5e1; background: #fff; border-radius: 99px; padding: 3px 10px; font-size: .78rem; cursor: pointer; }
+  #bc-root .bc-ent-chips button.on { border-color: #166534; background: #dcfce7; color: #14532d; font-weight: 600; }
+  #bc-root .bc-ent-res { display: grid; gap: 6px; max-height: 330px; overflow: auto; }
+  #bc-root .bc-ent-it { text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; }
+  #bc-root .bc-ent-it:hover { border-color: #166534; background: #f0fdf4; }
+  #bc-root .bc-ent-it b { font-size: .9rem; } #bc-root .bc-ent-it small { display: block; color: #64748b; font-size: .76rem; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bc-root .bc-ent-it.off { opacity: .6; }
+  #bc-root .bc-todos > summary { cursor: pointer; font-weight: 600; color: #334155; padding: 6px 0; }
+  #bc-root .bc-novo { max-width: 820px; }
+  #bc-root .bc-novo textarea { width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; padding: 10px; font: inherit; font-size: .92rem; }
+  #bc-root .bc-dup { background: #fffbeb; border: 1px solid #fcd34d; border-left: 4px solid #f59e0b; border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+  #bc-root .bc-dup.igual { background: #fef2f2; border-color: #fca5a5; border-left-color: #dc2626; }
+  #bc-root .bc-dup h4 { margin: 0 0 4px; font-size: .98rem; color: #92400e; } #bc-root .bc-dup.igual h4 { color: #991b1b; }
+  #bc-root .bc-dup p { margin: 2px 0; font-size: .86rem; color: #334155; }
+  #bc-root .bc-dup textarea { width: 100%; box-sizing: border-box; margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font: inherit; font-size: .86rem; }
+  #bc-root .bc-dc { border: 1px solid #c7d2fe; background: #f8faff; border-radius: 10px; padding: 12px; margin-top: 8px; }
+  #bc-root .bc-dc textarea, #bc-root .bc-dc input[type=text] { width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: .88rem; }
+  #bc-root .bc-dc-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+  @media (max-width: 900px) { #bc-root .bc-dc-lado { grid-template-columns: 1fr; } }
+  #bc-root .bc-dc-lado h5 { margin: 0 0 6px; font-size: .82rem; color: #475569; text-transform: uppercase; letter-spacing: .03em; }
+  #bc-root .bc-dc-orig { white-space: pre-wrap; background: #fff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 10px; font-size: .86rem; color: #475569; max-height: 260px; overflow: auto; }
+  #bc-root .bc-dc-aj { margin: 6px 0 0; padding-left: 18px; font-size: .8rem; color: #475569; }
+  #bc-root .bc-dc-faixa { border-radius: 8px; padding: 8px 12px; margin-top: 10px; font-size: .84rem; }
+  #bc-root .bc-dc-faixa.amb { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; }
+  #bc-root .bc-dc-faixa.verm { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+  #bc-root .bc-dc-faixa.ok { background: #f0fdf4; border: 1px solid #86efac; color: #14532d; }
+  #bc-root .bc-dc-faixa ul { margin: 4px 0 0; padding-left: 18px; }
+  #bc-root .bc-dc-faixa .bc-bt { margin: 4px 6px 0 0; }
   #bc-root .bc-cl-faixa { display: flex; gap: 8px; align-items: center; justify-content: space-between; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px; font-size: .82rem; margin-bottom: 8px; }`;
 
   const App = {
@@ -255,6 +296,8 @@
     rascunho: null,
     ass: { itens: [] },
     assEd: null,
+    novoAss: null, assEnt: null, assDup: null, assOrig: null,
+    dirConf: null,
 
     // 11/12/2026 (pedido do Israel): a Base de conhecimento (Avaliações, Assuntos do chat, Roteiro) fica em
     // Configurações gerais do app; o Monitor do Conecta virou o item MonitoriA do Relacionamento.
@@ -568,39 +611,149 @@
       </div>`;
     },
 
+    htmlDirConf() {
+      const D = this.dirConf, C = this.cl || (this.cl = {}), R = D.res;
+      const ehDir = D.alvo === "dir";
+      if (D.etapa !== "aprovar" || !R) {
+        return `<div class="bc-dc">
+          ${ehDir ? "" : `<select data-bcdctipo style="margin-bottom:6px">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}"${D.tipo === k ? " selected" : ""}>${v}</option>`).join("")}</select>`}
+          <div class="bc-meta" style="margin-bottom:6px">${ehDir ? "Explique a situação e como o assistente deve agir. Pode falar do seu jeito: o Claude organiza o texto, confere se conflita com outra diretriz e se respeita a regra máxima, e você aprova antes de salvar." : "Escreva ou fale a dica, orientação ou correção. O Claude organiza, confere conflitos e a regra máxima, e você aprova antes de salvar."}</div>
+          <textarea data-bccltxt rows="${ehDir ? 5 : 3}" maxlength="6000" placeholder="${ehDir ? "Ex.: quando o cliente reclamar da obra, peça desculpas, diga a data prevista do relatório e ofereça falar com a central…" : "Ex.: quando o cliente perguntar X, explique Y."}"${D.etapa === "conferindo" ? " disabled" : ""}>${esc(C.rascunho || "")}</textarea>
+          <div class="bc-bts"><button class="bc-bt bc-cl-mic${C.gravando ? " on" : ""}" data-bcclmic>${C.gravando ? "⏹ Parar" : "🎤 Falar"}</button>
+            <button class="bc-bt pri" data-bcdcconf${D.etapa === "conferindo" ? " disabled" : ""}>${D.etapa === "conferindo" ? "Organizando e conferindo…" : "Organizar e conferir"}</button>
+            <button class="bc-bt" data-bcdccancelar>Cancelar</button></div>
+          <div class="bc-cl-nota" id="bc-cl-nota">${esc(C.nota || "")}</div>
+        </div>`;
+      }
+      const nomeSecao = (id) => (this.roteiro.find((x) => x.id === id) || (this.ori.diretrizes || []).find((x) => x.id === id) || { titulo: "Geral" }).titulo;
+      const rm = R.regraMaxima || {}, bloq = !!R.bloqueado;
+      const faixaRegra = bloq ? `<div class="bc-dc-faixa verm"><b>⛔ Regra máxima: não dá para salvar assim.</b> O assistente nunca pode desrespeitar, enganar, pressionar ou ser maldoso com o cliente.${(rm.problemas || []).length ? `<ul>${rm.problemas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${R.saudavel && !R.saudavel.ok && R.saudavel.motivo ? `<div>${esc(R.saudavel.motivo)}</div>` : ""}<div style="margin-top:4px">Ajuste o texto ao lado e toque em <b>Conferir de novo</b>.</div></div>`
+        : !rm.original_ok ? `<div class="bc-dc-faixa amb"><b>⚠️ O que foi pedido ia contra a regra máxima; o texto ao lado já foi corrigido para uma versão saudável.</b>${(rm.problemas || []).length ? `<ul>${rm.problemas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`
+        : `<div class="bc-dc-faixa ok">✓ Respeita a regra máxima: sem desrespeito, sem mentira, sem pressão.</div>`;
+      const conf = (R.conflitos || []).length ? `<div class="bc-dc-faixa amb"><b>⚠️ Conflita com ${R.conflitos.length === 1 ? "uma instrução que já existe" : R.conflitos.length + " instruções que já existem"}:</b>${R.conflitos.map((c) => `<div style="margin-top:6px"><b>${esc(c.titulo)}</b>${c.trecho ? `: “${esc(c.trecho)}”` : ""}<div>${esc(c.explicacao)}</div>
+          <button class="bc-bt" data-bcdcabrirdir="${esc(c.id)}">Abrir a diretriz</button><button class="bc-bt" data-bcdcajustar>Ajustar a minha</button></div>`).join("")}</div>` : `<div class="bc-dc-faixa ok">✓ Não conflita com as diretrizes e orientações que já existem.</div>`;
+      const mudouSecao = !ehDir && R.secao && R.secao !== D.secao ? `<div class="bc-meta" style="margin-top:6px">O Claude sugere a seção <b>${esc(nomeSecao(R.secao))}</b>. <button class="bc-bt" data-bcdcsecao>Mover para lá</button></div>` : "";
+      return `<div class="bc-dc">
+        <b style="color:#3730a3">Confira antes de salvar</b>
+        <div class="bc-dc-lado">
+          <div><h5>O que você disse</h5><div class="bc-dc-orig">${esc(D.original || "")}</div></div>
+          <div><h5>Como vai ficar (pode editar)</h5>
+            ${ehDir ? `<input type="text" maxlength="80" data-bcdctit value="${esc(D.titulo || "")}" placeholder="Título da diretriz" style="margin-bottom:6px">` : ""}
+            <textarea data-bcdctxt rows="7" maxlength="1500">${esc(D.texto || "")}</textarea>
+            ${(R.ajustes || []).length ? `<div class="bc-meta" style="margin-top:4px">O que o Claude mudou:</div><ul class="bc-dc-aj">${R.ajustes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+            ${mudouSecao}
+          </div>
+        </div>
+        ${faixaRegra}${conf}
+        <div class="bc-bts" style="margin-top:10px"><button class="bc-bt pri" data-bcdcaprovar${bloq ? " disabled title=\"Ajuste o texto e confira de novo\"" : ""}>✓ Aprovar e salvar</button>
+          <button class="bc-bt" data-bcdcreconf>Conferir de novo</button><button class="bc-bt" data-bcdcvoltar>Voltar ao que eu disse</button><button class="bc-bt" data-bcdccancelar>Cancelar</button></div>
+      </div>`;
+    },
+    abrirDirConf(o) {
+      if (this.cl && this.cl.gravando) this.clPararGravacao();
+      this.dirConf = Object.assign({ etapa: "escrever" }, o); this.cl = { rascunho: o.rascunho || "" };
+      this.render();
+      setTimeout(() => { const t = document.querySelector("#bc-root [data-bccltxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50);
+    },
+    async conferirDir(textoEditado) {
+      const D = this.dirConf, C = this.cl || (this.cl = {});
+      if (C.gravando) await this.clPararGravacao();
+      if (C.transcrevendo) await C.transcrevendo;
+      const texto = String(textoEditado != null ? textoEditado : C.rascunho || "").trim();
+      if (texto.length < 10) { toast("Explique a situação e como o assistente deve agir (pelo menos 10 letras).", "warning"); return null; }
+      if (textoEditado == null) D.original = texto;
+      D.etapa = "conferindo"; this.render();
+      try {
+        const R = await this.clApi({ acao: "diretriz", texto, tipo: D.alvo === "dir" ? "diretriz" : D.tipo, secao: D.secao || "", titulo: D.titulo || "", editandoId: D.id || "" });
+        D.res = R; D.etapa = "aprovar"; D.texto = R.texto; D.textoConf = R.texto; if (D.alvo === "dir") D.titulo = R.titulo || D.titulo;
+        this.render(); return R;
+      } catch (e) { D.etapa = D.res ? "aprovar" : "escrever"; this.render(); toast("O Claude não conferiu agora: " + (e.message || e), "error"); return null; }
+    },
+    async aprovarDir(b) {
+      const D = this.dirConf; if (!D || !D.res) return;
+      const texto = String(D.texto || "").trim(), titulo = String(D.titulo || "").trim();
+      if (D.alvo === "dir" && titulo.length < 3) return toast("Dê um título à diretriz.", "warning");
+      if (texto.length < 10) return toast("O texto ficou curto demais.", "warning");
+      // Texto editado depois da conferência: confere de novo antes de gravar.
+      if (texto !== String(D.textoConf || "").trim()) {
+        b.disabled = true;
+        const R = await this.conferirDir(texto);
+        if (!R) return;
+        if (R.bloqueado || !(R.regraMaxima && R.regraMaxima.original_ok) || (R.conflitos || []).length) { D.texto = texto; this.render(); return toast("Conferi de novo o seu texto editado: veja os avisos antes de salvar.", "warning"); }
+        D.texto = texto; D.textoConf = texto;
+      }
+      if (D.res.bloqueado) return toast("Ajuste o texto: ele não respeita a regra máxima.", "warning");
+      const marca = { aprovadoPor: usuario(), aprovadoEm: new Date().toISOString(), original: String(D.original || "").slice(0, 6000), conferidoEm: D.res.conferidoEm || new Date().toISOString(), por: usuario(), em: new Date().toISOString() };
+      b.disabled = true;
+      try {
+        if (D.alvo === "dir") {
+          const L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x));
+          if (!D.id && L.length >= 30) { b.disabled = false; return toast("Limite de 30 diretrizes.", "warning"); }
+          if (D.id) { const d = L.find((x) => x.id === D.id); if (d) Object.assign(d, { titulo, texto }, marca); }
+          else L.push(Object.assign({ id: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo, texto, ativo: true }, marca));
+          await this.gravarOri(this.ori.itens || [], L);
+          this.dirConf = null; this.cl = null; this.render(); toast("Diretriz salva. O assistente passa a seguir em até 5 minutos.");
+        } else {
+          const itens = (this.ori.itens || []).map((x) => Object.assign({}, x));
+          const av = this.rascunho && this.rascunho.avaliacao;
+          if (D.id) { const x = itens.find((i) => i.id === D.id); if (x) Object.assign(x, { texto, tipo: D.tipo, secao: D.secao || x.secao }, marca); }
+          else itens.push(Object.assign({ id: "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), secao: D.secao || "geral", tipo: D.tipo, texto, ativo: true, avaliacao: av || null }, marca));
+          await this.gravarOri(itens);
+          this.dirConf = null; this.cl = null; this.rascunho = null;
+          if (av) await this.tratarAvaliacao(av, "Virou orientação: " + texto.slice(0, 120), true);
+          this.render(); toast("Orientação salva. O assistente passa a seguir em até 5 minutos.");
+        }
+      } catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+    ligarDirConf(r) {
+      const D = this.dirConf; if (!D) return;
+      const C = this.cl || (this.cl = {});
+      const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
+      const txt = r.querySelector("[data-bccltxt]"); if (txt) txt.oninput = () => { C.rascunho = txt.value; };
+      const tipo = r.querySelector("[data-bcdctipo]"); if (tipo) tipo.onchange = () => { D.tipo = tipo.value; };
+      const tt = r.querySelector("[data-bcdctit]"); if (tt) tt.oninput = () => { D.titulo = tt.value; };
+      const tx = r.querySelector("[data-bcdctxt]"); if (tx) tx.oninput = () => { D.texto = tx.value; };
+      on("[data-bcclmic]", () => (C.gravando ? this.clPararGravacao() : this.clGravar()));
+      on("[data-bcdcconf]", () => this.conferirDir());
+      on("[data-bcdcreconf]", () => this.conferirDir(D.texto));
+      on("[data-bcdcvoltar]", () => { D.etapa = "escrever"; D.res = null; C.rascunho = D.original || C.rascunho; this.render(); });
+      on("[data-bcdccancelar]", () => { if (C.gravando) this.clPararGravacao(); this.dirConf = null; this.cl = null; this.rascunho = null; this.render(); });
+      on("[data-bcdcaprovar]", (b) => this.aprovarDir(b));
+      on("[data-bcdcsecao]", () => { D.secao = D.res.secao; toast("A orientação vai para " + ((this.roteiro.find((x) => x.id === D.secao) || (this.ori.diretrizes || []).find((x) => x.id === D.secao) || { titulo: "Geral" }).titulo) + " ao salvar."); const bt = r.querySelector("[data-bcdcsecao]"); if (bt) bt.closest("div").remove(); });
+      on("[data-bcdcajustar]", () => { const t = r.querySelector("[data-bcdctxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } });
+      on("[data-bcdcabrirdir]", (b) => {
+        const id = b.getAttribute("data-bcdcabrirdir"), it = (this.ori.itens || []).find((x) => x.id === id);
+        const el = document.getElementById("bc-sec-" + (it ? it.secao || "geral" : id));
+        if (el) { el.scrollIntoView({ block: "start", behavior: "smooth" }); el.style.outline = "3px solid #f59e0b"; setTimeout(() => { el.style.outline = ""; }, 2500); }
+      });
+    },
     htmlRoteiro() {
       if (!this.roteiro.length) return `<div class="bc-vazio">Não foi possível carregar as diretrizes do assistente. Recarregue a página.</div>`;
       const itens = this.ori.itens || [];
-      const form = (secao, item) => `<div class="bc-form" data-bcform="${esc(secao)}">
-          <select data-bcftipo>${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}"${item && item.tipo === k ? " selected" : ""}>${v}</option>`).join("")}</select>
-          <textarea rows="3" maxlength="600" data-bcftxt placeholder="Ex.: Quando o cliente perguntar X, explique Y.">${esc(item ? item.texto : (this.rascunho && this.rascunho.secao === secao ? this.rascunho.texto : ""))}</textarea>
-          <div class="bc-bts"><button class="bc-bt pri" data-bcsalvar="${esc(secao)}"${item ? ` data-bcid="${esc(item.id)}"` : ""}>Salvar</button><button class="bc-bt" data-bccancelar>Cancelar</button></div>
-        </div>`;
+      // 13/12/2026 (Z76): diretrizes e orientações por texto ou áudio, organizadas e conferidas pelo Claude antes de salvar.
+      const D = this.dirConf;
+      const form = () => this.htmlDirConf();
       // 12/12/2026: diretrizes criadas pela equipe (título + como se portar), gravadas em ia_orientacoes.diretrizes.
       const dirs = (this.ori.diretrizes || []).map((d) => Object.assign({ custom: true }, d));
-      const dirForm = (d) => `<div class="bc-form" data-bcdirform="${esc(d ? d.id : "")}">
-          <input type="text" maxlength="80" data-bcdirtit placeholder="Título da diretriz (ex.: Cliente reclamando da obra)" value="${esc(d ? d.titulo : "")}">
-          <textarea rows="5" maxlength="1500" data-bcdirtxt placeholder="Como o assistente deve se portar nessa situação.">${esc(d ? d.texto : "")}</textarea>
-          <div class="bc-bts"><button class="bc-bt pri" data-bcdirsalvar>Salvar diretriz</button><button class="bc-bt" data-bcdircancelar>Cancelar</button></div>
-        </div>`;
+      const dirForm = () => this.htmlDirConf();
       const secoes = this.roteiro.concat(dirs, [{ id: "geral", titulo: "Geral (vale para qualquer assunto)", texto: "" }]);
-      const novaDir = this.dirEd && !this.dirEd.id;
+      const novaDir = D && D.alvo === "dir" && !D.id;
       return `<div class="bc-dir-topo"><p class="bc-aviso" style="margin:0">Estas são as diretrizes que o assistente segue para falar com o cliente. Crie diretrizes novas para outras situações e deixe dicas, orientações e correções em cada uma: o assistente passa a seguir as ativas em até 5 minutos. Elas nunca liberam inventar valores, prometer descontos ou pedir documentos pelo chat.</p>
         <button class="bc-bt pri" data-bcdirnova>+ Nova diretriz</button></div>
         ${novaDir ? `<div class="bc-card bc-sec" id="bc-dir-nova"><h4>Nova diretriz</h4>${dirForm(null)}</div>` : ""}
         ${secoes.map((s) => {
-          if (s.custom && this.dirEd && this.dirEd.id === s.id) return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}"><h4>Editar diretriz</h4>${dirForm(s)}</div>`;
+          if (s.custom && D && D.alvo === "dir" && D.id === s.id) return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}"><h4>Editar diretriz</h4>${dirForm(s)}</div>`;
           const minhas = itens.filter((x) => (x.secao || "geral") === s.id);
-          const abrindo = this.editando && this.editando.secao === s.id;
+          const abrindo = D && D.alvo === "ori" && !D.id && D.secao === s.id;
           return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}">
             <h4>${esc(s.titulo)}${s.custom ? ` <span class="bc-tag dir">Diretriz da equipe</span>${s.ativo === false ? ` <span class="bc-meta">· desativada</span>` : ""}` : ""}</h4>
             ${s.texto ? `<div class="bc-texto${s.custom && s.ativo === false ? " off" : ""}">${esc(s.texto)}</div>` : ""}
-            ${s.custom ? `<div class="bc-meta" style="margin-top:4px">${esc(s.por || "")} · ${esc(dataHora(s.em))}</div><div class="bc-bts"><button class="bc-bt" data-bcdireditar="${esc(s.id)}">Editar diretriz</button><button class="bc-bt" data-bcdirativo="${esc(s.id)}">${s.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcdirremover="${esc(s.id)}">Remover</button></div>` : ""}
-            ${minhas.map((x) => this.editando && this.editando.id === x.id ? form(s.id, x) : `<div class="bc-ori${x.ativo === false ? " off" : ""}">
-              <div><span class="bc-tag ${esc(x.tipo)}">${esc(TIPOS[x.tipo] || "Orientação")}</span>${esc(x.texto)}<div class="bc-meta">${esc(x.por || "")} · ${esc(dataHora(x.em))}${x.ativo === false ? " · desativada" : ""}</div></div>
+            ${s.custom ? `<div class="bc-meta" style="margin-top:4px">${esc(s.por || "")} · ${esc(dataHora(s.em))}${s.aprovadoPor ? " · ✓ conferida e aprovada" : ""}</div><div class="bc-bts"><button class="bc-bt" data-bcdireditar="${esc(s.id)}">Editar diretriz</button><button class="bc-bt" data-bcdirativo="${esc(s.id)}">${s.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcdirremover="${esc(s.id)}">Remover</button></div>` : ""}
+            ${minhas.map((x) => D && D.alvo === "ori" && D.id === x.id ? form() : `<div class="bc-ori${x.ativo === false ? " off" : ""}">
+              <div><span class="bc-tag ${esc(x.tipo)}">${esc(TIPOS[x.tipo] || "Orientação")}</span>${esc(x.texto)}<div class="bc-meta">${esc(x.por || "")} · ${esc(dataHora(x.em))}${x.aprovadoPor ? " · ✓ conferida e aprovada" : ""}${x.ativo === false ? " · desativada" : ""}</div></div>
               <div class="bc-bts" style="margin:0"><button class="bc-bt" data-bceditar="${esc(x.id)}">Editar</button><button class="bc-bt" data-bcativo="${esc(x.id)}">${x.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcremover="${esc(x.id)}">Remover</button></div>
             </div>`).join("")}
-            ${abrindo && !this.editando.id ? form(s.id, null) : `<div class="bc-bts"><button class="bc-bt" data-bcnova="${esc(s.id)}">+ Adicionar dica, orientação ou correção</button></div>`}
+            ${abrindo ? form() : `<div class="bc-bts"><button class="bc-bt" data-bcnova="${esc(s.id)}">+ Adicionar dica, orientação ou correção</button></div>`}
           </div>`;
         }).join("")}`;
     },
@@ -689,17 +842,94 @@
       });
       svg.innerHTML = partes.join("");
     },
+    // 13/12/2026 (Z75): entrada com "Criar novo" (começa pela explicação, com a conferência de assunto repetido) e
+    // "Consultar um existente" (busca). A lista completa fica recolhida embaixo.
     htmlAssuntos() {
       if (this.assEd) return this.htmlAssEditor();
-      const L = this.ass.itens || [];
-      return `<p class="bc-aviso">Cada assunto ativo vira um botão no chat da Área do cliente. Escreva o contexto como se estivesse treinando uma pessoa nova e desenhe um fluxo simples: o assistente segue o fluxo, uma etapa por vez, em até 5 minutos depois de salvar.</p>
-        <div class="bc-bts" style="margin:0 0 10px"><button class="bc-bt pri" data-bcassnovo>+ Novo assunto</button></div>
+      if (this.novoAss) return this.htmlNovoAss();
+      const L = this.ass.itens || [], E = this.assEnt || (this.assEnt = { busca: "", filtro: "ativos" });
+      const n = { ativos: L.filter((a) => a.ativo !== false).length, off: L.filter((a) => a.ativo === false).length, todos: L.length };
+      return `<p class="bc-aviso">Cada assunto ativo vira um botão no chat da Área do cliente: o assistente segue o contexto e o fluxo, uma etapa por vez, em até 5 minutos depois de salvar.</p>
+        <div class="bc-ent">
+          <div class="bc-ent-c novo"><h4>➕ Criar novo assunto</h4><p>Explique por texto ou áudio o que o cliente vai pedir. Antes de montar, eu confiro se já existe um processo igual ou parecido.</p>
+            <button class="bc-bt pri" data-bcassnovo style="font-size:.92rem;padding:9px 16px">Começar</button></div>
+          <div class="bc-ent-c"><h4>🔎 Consultar um existente</h4><p>Procure pelo nome, pelo contexto ou pelo documento gerado. Toque no assunto para abrir.</p>
+            <input type="search" data-bcassbusca placeholder="Ex.: quitação, vencimento, cessão…" value="${esc(E.busca)}">
+            <div class="bc-ent-chips">${[["ativos", "Ativos"], ["off", "Desativados"], ["todos", "Todos"]].map(([k, t]) => `<button data-bcassfil="${k}" class="${E.filtro === k ? "on" : ""}">${t} (${n[k]})</button>`).join("")}</div>
+            <div class="bc-ent-res" id="bc-ass-res">${this.htmlAssBusca()}</div></div>
+        </div>
+        <details class="bc-todos"${E.todos ? " open" : ""}><summary data-bcasstodos>Ver todos os assuntos (${L.length})</summary>
         ${L.length ? L.map((a) => `<div class="bc-card bc-ass-card${a.ativo === false ? " off" : ""}">
           <div style="min-width:0"><b style="font-size:1rem">${esc((a.icone ? a.icone + " " : "") + a.titulo)}</b>
             <div class="bc-meta">${(a.etapas || []).length} etapa(s) · ${esc(a.por || "")} · ${esc(dataHora(a.em))}${a.ativo === false ? " · desativado (não aparece no chat)" : " · aparece no chat"}</div>
             <div class="bc-texto" style="margin-top:6px;max-height:4.6em;overflow:hidden">${esc(a.contexto || "")}</div></div>
           <div class="bc-bts" style="margin:0;flex-shrink:0"><button class="bc-bt" data-bcasseditar="${esc(a.id)}">Editar</button><button class="bc-bt" data-bcassativo="${esc(a.id)}">${a.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcassremover="${esc(a.id)}">Remover</button></div>
-        </div>`).join("") : `<div class="bc-vazio">Nenhum assunto ainda. Crie o primeiro: ele aparece como botão no chat do cliente.</div>`}`;
+        </div>`).join("") : `<div class="bc-vazio">Nenhum assunto ainda. Crie o primeiro: ele aparece como botão no chat do cliente.</div>`}</details>`;
+    },
+    htmlAssBusca() {
+      const E = this.assEnt || {}, q = semAcento(E.busca).trim(), termos = q.split(/\s+/).filter(Boolean);
+      const L = (this.ass.itens || []).filter((a) => (E.filtro === "todos" || (E.filtro === "off" ? a.ativo === false : a.ativo !== false)) && termos.every((t) => semAcento(textoAss(a)).indexOf(t) >= 0));
+      if (!L.length) return `<div class="bc-meta">${q ? "Nenhum assunto com “" + esc(E.busca) + "”." : "Nenhum assunto nesse filtro."}</div>`;
+      return L.slice(0, 30).map((a) => `<button class="bc-ent-it${a.ativo === false ? " off" : ""}" data-bcasseditar="${esc(a.id)}"><b>${esc((a.icone ? a.icone + " " : "") + a.titulo)}</b>
+        <small>${(a.etapas || []).length} etapa(s)${a.ativo === false ? " · desativado" : ""} · ${esc(String(a.contexto || "").slice(0, 140))}</small></button>`).join("");
+    },
+    htmlNovoAss() {
+      const N = this.novoAss, C = this.cl || (this.cl = {}), R = N.res;
+      const dup = R && (R.veredito === "igual" || R.veredito === "parecido") ? `<div class="bc-dup ${R.veredito}">
+          <h4>${R.veredito === "igual" ? "Já existe um processo igual" : "Já existe um processo parecido"}: ${esc(R.assunto.titulo)}${R.assunto.ativo ? "" : " (desativado)"}</h4>
+          ${R.motivo ? `<p>${esc(R.motivo)}</p>` : ""}${R.diferenca ? `<p><b>Diferença:</b> ${esc(R.diferenca)}</p>` : ""}
+          <div class="bc-bts"><button class="bc-bt pri" data-bcnovoabrir>Abrir o existente</button><button class="bc-bt" data-bcnovoacres>Acrescentar ao existente</button>
+            ${R.veredito === "parecido" ? `<button class="bc-bt" data-bcnovodifabrir>É diferente, criar mesmo assim</button>` : ""}</div>
+          ${R.veredito === "parecido" && N.difAberta ? `<textarea data-bcnovodif rows="3" maxlength="600" placeholder="Explique o que este assunto tem de diferente do existente (mínimo de 20 letras).">${esc(N.dif || "")}</textarea>
+            <div class="bc-bts"><button class="bc-bt pri" data-bcnovocriar>Criar com esta diferença</button></div>` : ""}
+          ${R.veredito === "igual" ? `<p class="bc-meta" style="margin-top:6px">Como é o mesmo processo, não dá para criar outro: abra o existente ou acrescente nele o que faltar.</p>` : ""}
+        </div>` : "";
+      return `<div class="bc-novo"><div class="bc-card">
+        <h4 style="margin:0 0 4px;color:#14532d">➕ O que o cliente vai pedir neste assunto?</h4>
+        <div class="bc-meta" style="margin-bottom:8px">Explique como explicaria a uma pessoa nova: o que o cliente pede, quando, o que conferir, documentos, prazos e como termina. Pode falar: toque em 🎤.</div>
+        <textarea data-bccltxt rows="6" maxlength="12000" placeholder="Ex.: o cliente que já pagou tudo pede um documento que prove a quitação…"${N.etapa === "conferindo" ? " disabled" : ""}>${esc(C.rascunho || "")}</textarea>
+        <div class="bc-bts"><button class="bc-bt bc-cl-mic${C.gravando ? " on" : ""}" data-bcclmic>${C.gravando ? "⏹ Parar" : "🎤 Falar"}</button>
+          <button class="bc-bt pri" data-bcnovoconf${N.etapa === "conferindo" ? " disabled" : ""}>${N.etapa === "conferindo" ? "Conferindo se já existe…" : "Conferir e começar"}</button>
+          <button class="bc-bt" data-bcnovovoltar>Voltar</button>
+          <button class="bc-bt" data-bcnovomanual style="margin-left:auto" title="Abre o editor vazio; a conferência de repetido roda ao salvar">Montar à mão</button></div>
+        <div class="bc-cl-nota" id="bc-cl-nota">${esc(C.nota || "")}</div>
+        ${dup}
+      </div></div>`;
+    },
+    htmlAssDup() {
+      const R = this.assDup; if (!R || !R.assunto) return "";
+      return `<div class="bc-dup igual"><h4>Não salvei: já existe um processo igual: ${esc(R.assunto.titulo)}</h4>${R.motivo ? `<p>${esc(R.motivo)}</p>` : ""}
+        <div class="bc-bts"><button class="bc-bt pri" data-bcdupabrir="${esc(R.assunto.id)}">Abrir o existente</button><button class="bc-bt" data-bcdupfechar>Continuar editando</button></div></div>`;
+    },
+    assuntoVazio() { return { id: "", titulo: "", icone: "", contexto: "", ativo: true, etapas: [{ id: novoId("e"), tipo: "inicio", texto: "" }, { id: novoId("e"), tipo: "fim", texto: "" }] }; },
+    abrirAssunto(id, rascunho) {
+      const a = (this.ass.itens || []).find((x) => x.id === id); if (!a) return;
+      this.assEd = JSON.parse(JSON.stringify(a)); if (!Array.isArray(this.assEd.etapas)) this.assEd.etapas = [];
+      this.assOrig = { titulo: a.titulo || "", contexto: a.contexto || "" }; this.assDup = null; this.novoAss = null;
+      this.cl = rascunho ? { rascunho, aberto: true } : null; this.render();
+    },
+    async conferirNovo() {
+      const N = this.novoAss, C = this.cl || (this.cl = {});
+      if (C.gravando) await this.clPararGravacao();
+      if (C.transcrevendo) await C.transcrevendo;
+      const texto = String(C.rascunho || "").trim();
+      if (texto.length < 8) return toast("Explique o que o cliente vai pedir neste assunto.", "warning");
+      N.etapa = "conferindo"; N.res = null; N.difAberta = false; this.render();
+      let R = null;
+      try { R = await this.clApi({ acao: "parecido", texto }); }
+      catch (e) { toast("Não consegui conferir agora (" + (e.message || e) + "); sigo para o editor e confiro de novo ao salvar.", "warning"); }
+      N.etapa = "resultado"; N.texto = texto;
+      if (!R || R.veredito === "novo" || !R.assunto) return this.criarNovo(texto, null);
+      N.res = R; this.render();
+    },
+    criarNovo(texto, dif) {
+      const R = this.novoAss && this.novoAss.res;
+      this.assEd = this.assuntoVazio(); this.assOrig = null; this.assDup = null;
+      if (dif && R && R.assunto) this.assEd.diferenca = { texto: dif, de: R.assunto.id, titulo: R.assunto.titulo, por: usuario(), em: new Date().toISOString() };
+      this.assEd.conferido = { veredito: R ? R.veredito : "novo", em: new Date().toISOString() };
+      this.novoAss = null;
+      this.cl = { rascunho: texto + (dif && R ? "\n\nDiferença em relação ao assunto existente \"" + R.assunto.titulo + "\": " + dif : ""), aberto: true };
+      this.render(); this.clEnviar();
     },
     htmlAssEditor() {
       const a = this.assEd, L = a.etapas;
@@ -709,6 +939,7 @@
       const opcoes = (e, k) => `<option value="">Próxima etapa</option>` + L.map((x, j) => x.id === e.id ? "" : `<option value="${esc(x.id)}"${e[k] === x.id ? " selected" : ""}>${j + 1}. ${esc(ETAPAS[x.tipo].nome)}${x.texto ? ": " + esc(String(x.texto).slice(0, 30)) : ""}</option>`).join("");
       return `<div class="bc-ass-grid">
         <div>
+          ${this.htmlAssDup()}${a.diferenca ? `<div class="bc-meta" style="margin:0 0 8px">↔️ Criado como diferente de “${esc(a.diferenca.titulo)}”: ${esc(a.diferenca.texto)}</div>` : ""}
           <div class="bc-card">
             <div style="display:grid;grid-template-columns:90px 1fr;gap:10px">
               <label class="bc-campo">Ícone<input data-bcassf="icone" maxlength="4" value="${esc(a.icone || "")}" placeholder="📄"></label>
@@ -935,11 +1166,28 @@
     },
     ligarAssuntos(r) {
       const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
-      on("[data-bcassnovo]", () => {
-        this.assEd = { id: "", titulo: "", icone: "", contexto: "", ativo: true, etapas: [{ id: novoId("e"), tipo: "inicio", texto: "" }, { id: novoId("e"), tipo: "fim", texto: "" }] }; this.cl = null;
-        this.render();
-      });
-      on("[data-bcasseditar]", (b) => { const a = (this.ass.itens || []).find((x) => x.id === b.getAttribute("data-bcasseditar")); if (a) { this.assEd = JSON.parse(JSON.stringify(a)); if (!Array.isArray(this.assEd.etapas)) this.assEd.etapas = []; this.cl = null; this.render(); } });
+      on("[data-bcassnovo]", () => { this.novoAss = { etapa: "escrever" }; this.cl = { rascunho: "" }; this.render(); setTimeout(() => { const t = document.querySelector("#bc-root [data-bccltxt]"); if (t) t.focus(); }, 50); });
+      on("[data-bcasseditar]", (b) => this.abrirAssunto(b.getAttribute("data-bcasseditar")));
+      const busca = r.querySelector("[data-bcassbusca]");
+      if (busca) busca.oninput = () => { this.assEnt.busca = busca.value; const box = r.querySelector("#bc-ass-res"); if (box) { box.innerHTML = this.htmlAssBusca(); box.querySelectorAll("[data-bcasseditar]").forEach((x) => { x.onclick = (e) => { e.preventDefault(); this.abrirAssunto(x.getAttribute("data-bcasseditar")); }; }); } };
+      on("[data-bcassfil]", (b) => { this.assEnt.filtro = b.getAttribute("data-bcassfil"); this.render(); });
+      const todos = r.querySelector(".bc-todos"); if (todos) todos.addEventListener("toggle", () => { this.assEnt.todos = todos.open; });
+      if (this.novoAss) {
+        const C = this.cl || (this.cl = {}), txt = r.querySelector("[data-bccltxt]");
+        if (txt) txt.oninput = () => { C.rascunho = txt.value; };
+        on("[data-bcclmic]", () => (C.gravando ? this.clPararGravacao() : this.clGravar()));
+        on("[data-bcnovoconf]", () => this.conferirNovo());
+        on("[data-bcnovovoltar]", () => { if (C.gravando) this.clPararGravacao(); this.novoAss = null; this.cl = null; this.render(); });
+        on("[data-bcnovomanual]", () => { if (C.gravando) this.clPararGravacao(); const t = String(C.rascunho || "").trim(); this.novoAss = null; this.assEd = this.assuntoVazio(); this.assOrig = null; this.assDup = null; this.cl = t ? { rascunho: t, aberto: true } : null; this.render(); });
+        const R = this.novoAss.res;
+        on("[data-bcnovoabrir]", () => R && this.abrirAssunto(R.assunto.id));
+        on("[data-bcnovoacres]", () => R && this.abrirAssunto(R.assunto.id, this.novoAss.texto));
+        on("[data-bcnovodifabrir]", () => { this.novoAss.difAberta = true; this.render(); setTimeout(() => { const t = document.querySelector("#bc-root [data-bcnovodif]"); if (t) t.focus(); }, 50); });
+        const dif = r.querySelector("[data-bcnovodif]"); if (dif) dif.oninput = () => { this.novoAss.dif = dif.value; };
+        on("[data-bcnovocriar]", () => { const d = String(this.novoAss.dif || "").trim(); if (d.length < 20) return toast("Explique a diferença em pelo menos 20 letras.", "warning"); this.criarNovo(this.novoAss.texto, d); });
+      }
+      on("[data-bcdupabrir]", (b) => { if (this.assDup && confirm("Sair deste rascunho e abrir o assunto existente? O que não foi salvo aqui se perde.")) this.abrirAssunto(b.getAttribute("data-bcdupabrir")); });
+      on("[data-bcdupfechar]", () => { this.assDup = null; this.render(); });
       on("[data-bcassativo]", (b) => this.alterarAss(b.getAttribute("data-bcassativo"), (x) => { x.ativo = x.ativo === false; }));
       on("[data-bcassremover]", (b) => { if (confirm("Remover este assunto? Ele sai do chat do cliente.")) this.alterarAss(b.getAttribute("data-bcassremover"), null); });
       if (!this.assEd) return;
@@ -1006,7 +1254,7 @@
       });
       on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; const o = a.etapas[j]; if (e.tipo === "inicio" || o.tipo === "inicio" || (e.tipo === "fim") !== (o.tipo === "fim")) return; [a.etapas[i], a.etapas[j]] = [o, e]; this.render(); });
       on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e || e.tipo === "inicio") return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; if (x.prox === e.id) delete x.prox; }); this.render(); });
-      on("[data-bcasscancelar]", () => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.assEd = null; this.cl = null; this.etapaAtual = null; this.render(); });
+      on("[data-bcasscancelar]", () => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.assEd = null; this.cl = null; this.assDup = null; this.assOrig = null; this.etapaAtual = null; this.render(); });
       on("[data-bcasssalvar]", (b) => this.salvarAss(b));
     },
     async gravarAss(itens) {
@@ -1029,10 +1277,21 @@
       const outros = (this.ass.itens || []).filter((x) => x.id !== a.id);
       if (outros.some((x) => String(x.titulo || "").trim().toLowerCase() === a.titulo.toLowerCase())) return toast("Já existe um assunto com esse nome.", "warning");
       if (!a.id && outros.length >= 20) return toast("Use no máximo 20 assuntos.", "warning");
+      // 13/12/2026 (Z75): assunto novo, ou com nome/contexto bem mudados, passa de novo pela conferência de repetido.
+      const O = this.assOrig;
+      if (!a.id || !O || mudouMuito(O.titulo + " " + O.contexto, a.titulo + " " + a.contexto)) {
+        b.disabled = true; const t0 = b.textContent; b.textContent = "Conferindo se já existe…";
+        let R = null;
+        try { R = await this.clApi({ acao: "parecido", titulo: a.titulo, contexto: a.contexto, texto: a.etapas.map((e) => e.texto).filter(Boolean).join(" · "), etapas: a.etapas.map((e) => ({ texto: e.texto })), ignorarId: a.id || "" }); }
+        catch (e) { toast("Não consegui conferir se o assunto se repete (" + (e.message || e) + "); salvando assim mesmo.", "warning"); }
+        b.disabled = false; b.textContent = t0;
+        if (R && R.veredito === "igual" && R.assunto) { this.assDup = R; this.render(); window.scrollTo({ top: 0, behavior: "smooth" }); return toast("Já existe um processo igual: " + R.assunto.titulo + ". Não salvei.", "warning"); }
+        this.assDup = null;
+      }
       const item = Object.assign({}, a, { id: a.id || novoId("a"), por: usuario(), em: new Date().toISOString(), ordem: a.ordem != null ? a.ordem : outros.length });
       const itens = a.id ? (this.ass.itens || []).map((x) => (x.id === a.id ? item : x)) : outros.concat(item);
       b.disabled = true;
-      try { await this.gravarAss(itens); this.assEd = null; this.cl = null; this.render(); toast("Assunto salvo. Aparece no chat e o assistente segue em até 5 minutos."); }
+      try { await this.gravarAss(itens); this.assEd = null; this.cl = null; this.assOrig = null; this.assDup = null; this.render(); toast("Assunto salvo. Aparece no chat e o assistente segue em até 5 minutos."); }
       catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
     async alterarAss(id, fn) {
@@ -1133,18 +1392,15 @@
       on("[data-bcsimabrir]", (b) => { const id = b.getAttribute("data-bcsimabrir"); const c = (this.sim.lista || []).find((x) => String(x.id) === id) || {}; window.abrirSimuladorApp(id, c.name || ""); });
       const simInp = document.getElementById("bc-sim-termo");
       if (simInp) simInp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarSimular(); } };
-      on("[data-bcaba]", (b) => { this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.assEd = null; this.render(); });
+      on("[data-bcaba]", (b) => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.assEd = null; this.novoAss = null; this.assDup = null; this.dirConf = null; this.cl = null; this.render(); });
+      if (this.aba === "roteiro") this.ligarDirConf(r);
       if (this.aba === "assuntos") this.ligarAssuntos(r);
       on("[data-bcfav]", (b) => { this.filtroAv = b.getAttribute("data-bcfav"); this.render(); });
       on("[data-bcfmon]", (b) => { this.filtroMon = b.getAttribute("data-bcfmon"); this.render(); });
-      on("[data-bcnova]", (b) => { this.editando = { secao: b.getAttribute("data-bcnova") }; this.render(); this.focar(); });
-      on("[data-bceditar]", (b) => { const x = this.ori.itens.find((i) => i.id === b.getAttribute("data-bceditar")); if (x) { this.editando = { secao: x.secao || "geral", id: x.id }; this.render(); this.focar(); } });
-      on("[data-bccancelar]", () => { this.editando = null; this.rascunho = null; this.render(); });
-      on("[data-bcsalvar]", (b) => this.salvarOri(b));
-      on("[data-bcdirnova]", () => { this.dirEd = {}; this.editando = null; this.render(); setTimeout(() => { const t = document.querySelector("#bc-root [data-bcdirtit]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50); });
-      on("[data-bcdireditar]", (b) => { this.dirEd = { id: b.getAttribute("data-bcdireditar") }; this.editando = null; this.render(); });
-      on("[data-bcdircancelar]", () => { this.dirEd = null; this.render(); });
-      on("[data-bcdirsalvar]", (b) => this.salvarDiretriz(b));
+      on("[data-bcnova]", (b) => { const sec = b.getAttribute("data-bcnova"); this.abrirDirConf({ alvo: "ori", id: "", secao: sec, tipo: "orientacao", rascunho: this.rascunho && this.rascunho.secao === sec ? this.rascunho.texto : "" }); });
+      on("[data-bceditar]", (b) => { const x = this.ori.itens.find((i) => i.id === b.getAttribute("data-bceditar")); if (x) this.abrirDirConf({ alvo: "ori", id: x.id, secao: x.secao || "geral", tipo: x.tipo || "orientacao", rascunho: x.texto }); });
+      on("[data-bcdirnova]", () => this.abrirDirConf({ alvo: "dir", id: "" }));
+      on("[data-bcdireditar]", (b) => { const d = (this.ori.diretrizes || []).find((x) => x.id === b.getAttribute("data-bcdireditar")); if (d) this.abrirDirConf({ alvo: "dir", id: d.id, titulo: d.titulo, rascunho: d.texto }); });
       on("[data-bcdirativo]", (b) => this.alterarDiretriz(b.getAttribute("data-bcdirativo"), (d) => { d.ativo = d.ativo === false; }));
       on("[data-bcdirremover]", (b) => { if (confirm("Remover esta diretriz e as orientações dela?")) this.alterarDiretriz(b.getAttribute("data-bcdirremover"), null); });
       on("[data-bcativo]", (b) => this.alterarOri(b.getAttribute("data-bcativo"), (x) => { x.ativo = x.ativo === false; }));
@@ -1158,44 +1414,11 @@
       on("[data-bcvinc]", (b) => this.vincularAtendente(b));
       on("[data-bcacsalvar]", (b) => this.salvarAcessoMonitor(b));
     },
-    focar() { setTimeout(() => { const t = document.querySelector("#bc-root [data-bcftxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50); },
 
     async gravarOri(itens, diretrizes) {
       const novo = { itens, diretrizes: diretrizes || (this.ori.diretrizes || []), por: usuario(), em: new Date().toISOString() };
       await DadosNucleo.gravarSetting(CHAVE_ORI, novo);
       this.ori = novo;
-    },
-    async salvarOri(b) {
-      const caixa = b.closest("[data-bcform]");
-      const secao = caixa.getAttribute("data-bcform");
-      const texto = caixa.querySelector("[data-bcftxt]").value.trim();
-      const tipo = caixa.querySelector("[data-bcftipo]").value;
-      if (texto.length < 5) return toast("Escreva a orientação (pelo menos 5 letras).", "warning");
-      const id = b.getAttribute("data-bcid");
-      const itens = (this.ori.itens || []).map((x) => Object.assign({}, x));
-      if (id) { const x = itens.find((i) => i.id === id); if (x) Object.assign(x, { texto, tipo, por: usuario(), em: new Date().toISOString() }); }
-      else itens.push({ id: "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), secao, tipo, texto, ativo: true, por: usuario(), em: new Date().toISOString(), avaliacao: this.rascunho && this.rascunho.avaliacao || null });
-      b.disabled = true;
-      try {
-        await this.gravarOri(itens);
-        const av = this.rascunho && this.rascunho.avaliacao;
-        this.editando = null; this.rascunho = null;
-        if (av) await this.tratarAvaliacao(av, "Virou orientação: " + texto.slice(0, 120), true);
-        this.render(); toast("Orientação salva. O assistente passa a seguir em até 5 minutos.");
-      } catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
-    },
-    async salvarDiretriz(b) {
-      const caixa = b.closest("[data-bcdirform]"), id = caixa.getAttribute("data-bcdirform");
-      const titulo = caixa.querySelector("[data-bcdirtit]").value.trim(), texto = caixa.querySelector("[data-bcdirtxt]").value.trim();
-      if (titulo.length < 3) return toast("Escreva o título da diretriz.", "warning");
-      if (texto.length < 10) return toast("Escreva a orientação de como se portar (pelo menos 10 letras).", "warning");
-      const L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x));
-      if (!id && L.length >= 30) return toast("Limite de 30 diretrizes.", "warning");
-      if (id) { const d = L.find((x) => x.id === id); if (d) Object.assign(d, { titulo, texto, por: usuario(), em: new Date().toISOString() }); }
-      else L.push({ id: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo, texto, ativo: true, por: usuario(), em: new Date().toISOString() });
-      b.disabled = true;
-      try { await this.gravarOri(this.ori.itens || [], L); this.dirEd = null; this.render(); toast("Diretriz salva. O assistente passa a seguir em até 5 minutos."); }
-      catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
     async alterarDiretriz(id, fn) {
       let L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x)), itens = this.ori.itens || [];
@@ -1216,9 +1439,8 @@
       const f = (a.ferramentas || []).map((t) => mapa[t]).find(Boolean);
       const secao = f && this.roteiro.some((s) => s.id === f) ? f : "geral";
       this.rascunho = { secao, avaliacao: id, texto: (a.pergunta ? "Quando o cliente perguntar \"" + a.pergunta.slice(0, 120) + "\", " : "") + (a.comentario ? "lembre de: " + a.comentario.slice(0, 200) : "") };
-      this.aba = "roteiro"; this.editando = { secao };
-      this.render();
-      setTimeout(() => { const s = document.getElementById("bc-sec-" + secao); if (s) s.scrollIntoView({ block: "start", behavior: "smooth" }); this.focar(); }, 60);
+      this.aba = "roteiro"; this.editando = null;
+      this.abrirDirConf({ alvo: "ori", id: "", secao, tipo: "correcao", rascunho: this.rascunho.texto });
     },
     async tratarAvaliacao(id, nota, silencioso) {
       try {
