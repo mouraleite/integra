@@ -230,7 +230,30 @@
   }
 
   /* 13/12/2026: divergências Sienge × CV (rotina do servidor, api/_lib/cv-estoque.js), numa faixa no topo da posição. */
-  const TIPOS_DIV = { cv_vendida: "Vendida no CV e disponível no Sienge", sienge_vendida: "Vendida no Sienge e disponível no CV", so_sienge: "Só no Sienge", so_cv: "Só no CV" };
+  const TIPOS_DIV = {
+    cv_vendida: { t: "Vendida no CV, disponível no Sienge", cor: "#dc2626", faz: "Confira se houve distrato no Sienge e libere a unidade no CV, ou lance a venda no Sienge." },
+    sienge_vendida: { t: "Vendida no Sienge, disponível no CV", cor: "#ea580c", faz: "Marque a unidade como vendida no CV para não ser vendida de novo." },
+    outro_emp: { t: "Em outro empreendimento", cor: "#7c3aed", faz: "A unidade existe nos dois sistemas, mas em empreendimentos diferentes. Acerte o cadastro no CV." },
+    so_sienge: { t: "Só no Sienge", cor: "#0891b2", faz: "A unidade não existe no CV. Cadastre no CV ou confira o nome da unidade." },
+    so_cv: { t: "Só no CV", cor: "#64748b", faz: "A unidade não existe no Sienge com esse nome. Confira o nome ou apague do CV." }
+  };
+  const ESTADO = { vendida: "Vendida", disponivel: "Disponível", reservada: "Reservada", reserva_tecnica: "Reserva técnica", bloqueada: "Bloqueada", outro: "Outra situação" };
+  const chU = (u) => String(u || "").replace(/^Quadra-Lote:\s*/i, "").replace(/[\s-]+/g, "").toUpperCase();
+  /* 13/12/2026: a incorporação do 14800 só vende os lotes próprios pelo CV: o resto não é divergência. Mesma unidade
+     "só no Sienge" num empreendimento e "só no CV" em outro vira "Em outro empreendimento" (lib/cv-sienge-core.js faz o mesmo). */
+  function itensDiv(d) {
+    const it = (d.itens || []).filter((i) => !(i.tipo === "so_sienge" && String(i.emp) === "14800")).map((i) => Object.assign({}, i));
+    const soCv = {};
+    it.forEach((i, n) => { if (i.tipo === "so_cv") (soCv[chU(i.unidade)] = soCv[chU(i.unidade)] || []).push(n); });
+    const tirar = new Set();
+    it.forEach((i) => {
+      if (i.tipo !== "so_sienge") return;
+      const n = (soCv[chU(i.unidade)] || []).find((k) => !tirar.has(k) && it[k].emp !== i.emp);
+      if (n == null) return;
+      tirar.add(n); Object.assign(i, { tipo: "outro_emp", cv: it[n].cv, empCv: it[n].emp, empCvNome: it[n].empNome });
+    });
+    return it.filter((x, n) => !tirar.has(n));
+  }
   async function carregarDiv() {
     if (est.div !== undefined) return;
     est.div = null;
@@ -241,16 +264,43 @@
     } catch (e) { est.div = { erro: true }; }
     if (est.vista !== "check") pintar();
   }
+  const nomeEmp = (i) => (i.empNome && i.empNome !== i.emp ? i.empNome : "Empreendimento " + i.emp);
+  function linhaDiv(i) {
+    const s = ESTADO[i.sienge] || "—", c = ESTADO[i.cv] || "—";
+    const det = i.tipo === "outro_emp" ? `Sienge: ${esc(i.emp)} · CV: ${esc(i.empCv)}${i.empCvNome && i.empCvNome !== i.empCv ? " (" + esc(i.empCvNome) + ")" : ""}`
+      : i.tipo === "so_sienge" ? `Sienge: ${esc(s)} · não existe no CV` : i.tipo === "so_cv" ? `CV: ${esc(c)} · não existe no Sienge` : `Sienge: ${esc(s)} · CV: ${esc(c)}`;
+    return `<div class="es-dv-l" style="--cor:${TIPOS_DIV[i.tipo].cor}"><b>${esc(i.unidade)}</b><small>${det}</small></div>`;
+  }
   function htmlDiv() {
     const d = est.div;
-    if (!d || d.erro || d.vazio || !d.totais) return "";
-    const t = d.totais, graves = (t.cv_vendida || 0) + (t.sienge_vendida || 0), todos = graves + (t.so_sienge || 0) + (t.so_cv || 0);
-    if (!todos) return `<div class="es-div ok">✓ Sienge e CV batendo${d.dia ? " em " + d.dia.slice(8, 10) + "/" + d.dia.slice(5, 7) : ""}</div>`;
-    const lista = !est.divAberta ? "" : Object.keys(TIPOS_DIV).filter((k) => t[k]).map((k) => {
-      const it = (d.itens || []).filter((i) => i.tipo === k);
-      return `<div class="es-div-g"><b>${esc(TIPOS_DIV[k])} (${int(t[k])})</b>${it.slice(0, 80).map((i) => `<div class="es-div-l"><span>${esc(i.unidade)}</span><small>${esc(i.empNome)}${i.cvTexto ? " · CV: " + esc(i.cvTexto) : ""}</small></div>`).join("")}${it.length > 80 ? `<small>+ ${int(it.length - 80)} no Integra (Comercial › Estoque)</small>` : ""}</div>`;
+    if (!d || d.erro || d.vazio || !d.itens) return "";
+    const itens = itensDiv(d);
+    const tot = {}; itens.forEach((i) => { tot[i.tipo] = (tot[i.tipo] || 0) + 1; });
+    const graves = (tot.cv_vendida || 0) + (tot.sienge_vendida || 0), todos = itens.length;
+    const dia = d.dia ? " em " + d.dia.slice(8, 10) + "/" + d.dia.slice(5, 7) : "";
+    if (!todos) return `<div class="es-div ok">✓ Sienge e CV batendo${dia}</div>`;
+    const botao = `<button type="button" class="es-div${graves ? "" : " leve"}" id="es-div-btn">⚠️ <b>${int(todos)}</b> divergência${todos > 1 ? "s" : ""} com o CV${graves ? " · " + int(graves) + " de venda" : ""} <span>${est.divAberta ? "▴" : "▾"}</span></button>`;
+    if (!est.divAberta) return botao;
+    if (est.divTipo && !tot[est.divTipo]) est.divTipo = "";
+    const chips = Object.keys(TIPOS_DIV).filter((k) => tot[k]).map((k) => `<button type="button" class="es-dv-chip${est.divTipo === k ? " on" : ""}" style="--cor:${TIPOS_DIV[k].cor}" data-dv-tipo="${k}"><b>${int(tot[k])}</b><span>${esc(TIPOS_DIV[k].t)}</span></button>`).join("");
+    const vis = itens.filter((i) => !est.divTipo || i.tipo === est.divTipo);
+    const g = {}; vis.forEach((i) => { (g[i.emp] = g[i.emp] || []).push(i); });
+    const peso = (l) => l.reduce((t, i) => t + (i.tipo === "cv_vendida" || i.tipo === "sienge_vendida" ? 1000 : 1), 0);
+    const emps = Object.keys(g).sort((a, b) => peso(g[b]) - peso(g[a]) || nomeEmp(g[a][0]).localeCompare(nomeEmp(g[b][0]), "pt"));
+    if (est.divEmp && !g[est.divEmp]) est.divEmp = "";
+    const blocos = emps.map((e) => {
+      const l = g[e].slice().sort((a, b) => Object.keys(TIPOS_DIV).indexOf(a.tipo) - Object.keys(TIPOS_DIV).indexOf(b.tipo) || String(a.unidade).localeCompare(String(b.unidade), "pt", { numeric: true }));
+      const pt = {}; l.forEach((i) => { pt[i.tipo] = (pt[i.tipo] || 0) + 1; });
+      const on = est.divEmp === e;
+      return `<div class="es-dv-emp${on ? " on" : ""}"><button type="button" class="es-dv-cab" data-dv-emp="${esc(e)}"><span class="es-dv-nome">${esc(nomeEmp(l[0]))}<small>${esc(e)}</small></span><span class="es-dv-n">${int(l.length)} ${on ? "▴" : "▾"}</span>
+        <span class="es-dv-selos">${Object.keys(pt).map((k) => `<i style="--cor:${TIPOS_DIV[k].cor}">${int(pt[k])} ${esc(TIPOS_DIV[k].t.toLowerCase())}</i>`).join("")}</span></button>
+        ${on ? `<div class="es-dv-itens">${l.slice(0, 200).map(linhaDiv).join("")}${l.length > 200 ? `<small>+ ${int(l.length - 200)} no Integra (Comercial › Estoque)</small>` : ""}</div>` : ""}</div>`;
     }).join("");
-    return `<button type="button" class="es-div${graves ? "" : " leve"}" id="es-div-btn">⚠️ <b>${int(todos)}</b> divergência${todos > 1 ? "s" : ""} com o CV${graves ? " · " + int(graves) + " de venda" : ""} <span>${est.divAberta ? "▴" : "▾"}</span></button>${lista ? `<div class="card es-div-lista">${lista}</div>` : ""}`;
+    const faz = est.divTipo ? `<p class="es-dv-faz" style="--cor:${TIPOS_DIV[est.divTipo].cor}"><b>O que fazer:</b> ${esc(TIPOS_DIV[est.divTipo].faz)}</p>` : `<p class="es-dv-faz">Toque num tipo para filtrar e ver o que fazer. Por empreendimento, os com divergência de venda primeiro.</p>`;
+    return `${botao}<div class="card es-dv">
+      <div class="es-dv-chips">${chips}</div>${faz}
+      ${blocos}
+      <p class="es-dv-nota">Comparação do Sienge com o CV${dia}. Na incorporação do 14800 só os lotes próprios estão no CV: as demais unidades não contam como divergência.</p></div>`;
   }
 
   /* 13/12/2026: duas vistas no Estoque: a posição (espelho) e o Check list de lotes (vistoria de rotina a cada 90 dias). */
@@ -272,6 +322,8 @@
       const barra = raiz.querySelector(".vd-barra");
       if (barra) barra.insertAdjacentHTML("afterend", htmlDiv());
       const db = raiz.querySelector("#es-div-btn"); if (db) db.onclick = () => { est.divAberta = !est.divAberta; pintar(); };
+      raiz.querySelectorAll("[data-dv-tipo]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-dv-tipo"); est.divTipo = est.divTipo === k ? "" : k; est.divEmp = ""; pintar(); }; });
+      raiz.querySelectorAll("[data-dv-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-dv-emp"); est.divEmp = est.divEmp === k ? "" : k; pintar(); }; });
       carregarDiv();
     }
     if (temCheck) { raiz.insertAdjacentHTML("afterbegin", abas()); ligarAbas(raiz); }

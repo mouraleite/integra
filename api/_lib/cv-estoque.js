@@ -11,6 +11,7 @@
      GET ?acao=divergencias | ?acao=reservas      -> documento gravado
      GET ?acao=campos     (só administrador)      -> nomes dos campos do CV e valores das situações (sem dados pessoais)
      POST { acao: "rodar" } (só administrador)    -> roda uma parte da leitura agora
+     POST { acao: "atualizar" } (quem vê Reservas CV) -> lê as reservas agora (freio de 5 min e trava contra leitura dupla)
    Credenciais do CV só nas variáveis da Vercel (api/_lib/cvcrm-proxy.js). */
 const Core = require("../../lib/cv-sienge-core");
 const Cal = require("../../lib/br-calendar");
@@ -19,7 +20,7 @@ const push = require("../../lib/push");
 const { cvRequest } = require("./cvcrm-proxy");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { dados } = require("../../lib/dados-servidor");
-const { adminDoPedido } = require("../../lib/integra-auth");
+const { adminDoPedido, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const COL = "comercial";
 const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas";
@@ -98,7 +99,11 @@ async function rodar(opcoes) {
   const hoje = Cal.todayIsoSP(agora);
   const L = (o.leitura !== undefined ? o.leitura : await lerDoc(DOC_LEITURA)) || {};
   const log = { hoje };
-  const salvar = () => (o.gravar || gravarDoc)(DOC_LEITURA, L);
+  let soltar = false;
+  const salvar = () => { if (soltar) delete L.trava; return (o.gravar || gravarDoc)(DOC_LEITURA, L); };
+  // 13/12/2026: trava contra duas leituras ao mesmo tempo (rotina e botão Atualizar do app), que duplicariam reservas.
+  if (!o.semTrava && L.trava && Date.parse(L.trava.ate || 0) > agora.getTime()) return { hoje, travado: true, pagina: (L.reservas && L.reservas.pagina) || 0, total: (L.reservas && L.reservas.total) || null };
+  if (!o.semTrava) { L.trava = { ate: new Date(agora.getTime() + (o.orcamentoMs || ORCAMENTO_MS) + 10000).toISOString() }; await salvar(); soltar = true; }
 
   // 13/12/2026: reservas primeiro (leitura curta, a tela do app depende dela); depois as unidades do dia.
   const R0 = L.reservas;
@@ -114,10 +119,11 @@ async function rodar(opcoes) {
       }, fim, o);
     } catch (e) { log.erro = e.message; }
     log.reservas = R.pagina + " de " + (R.total || "?");
+    log.pagina = R.pagina; log.total = R.total; log.feito = !!R.feito;
     if (R.feito) {
       if (!L.workflow || L.workflow.dia !== hoje) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
       await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
-      log.emAndamento = R.l.length;
+      log.emAndamento = R.l.length; log.em = agora.toISOString();
       R.l = [];
     }
     log.etapa = "reservas";
@@ -187,6 +193,33 @@ async function campos(o) {
   return out;
 }
 
+/* 13/12/2026: botão Atualizar / atualização ao abrir a tela Reservas CV. Não chama o CV se a última leitura tem menos
+   de 5 minutos; com outra leitura em andamento (trava), só informa o progresso; senão lê (ou continua) as reservas. */
+const RECENTE_MS = 5 * 60 * 1000;
+async function atualizar(o) {
+  o = o || {};
+  const agora = o.agora || new Date();
+  const doc = o.doc !== undefined ? o.doc : await lerDoc(DOC_RES);
+  const L = (o.leitura !== undefined ? o.leitura : await lerDoc(DOC_LEITURA)) || {};
+  const R = L.reservas || {};
+  const lendo = R.pagina > 0 && !R.feito;
+  if (!lendo && doc && doc.em && agora - new Date(doc.em) < RECENTE_MS) return { recente: true, feito: true, em: doc.em };
+  if (L.trava && Date.parse(L.trava.ate || 0) > agora.getTime()) return { andamento: true, pagina: R.pagina || 0, total: R.total || null };
+  const r = await rodar(Object.assign({}, o, { leitura: L, forcar: true, parte: "reservas", orcamentoMs: o.orcamentoMs || 40000 }));
+  if (r.travado) return { andamento: true, pagina: r.pagina, total: r.total };
+  return { feito: !!r.feito, pagina: r.pagina || 0, total: r.total || null, em: r.em || null, erro: r.erro || undefined };
+}
+/** Quem vê a tela Reservas CV: administrador ou perfil com o Dashboard Comercial. */
+async function podeReservas(req, email, sb) {
+  if (await adminDoPedido(req, email).catch(() => false)) return true;
+  const cad = await cadastrosAtivos(email).catch(() => []);
+  const perfis = [...new Set((cad || []).map((x) => String(x.perfil || x.profile_name || "").trim()).filter(Boolean))];
+  if (!perfis.length) return false;
+  const r = await (sb || supabaseAdmin()).from("perfis").select("permissoes").in("nome", perfis);
+  if (r.error) throw new Error(r.error.message);
+  return (r.data || []).some((p) => p && p.permissoes && ["_acessar", "_visualizar", "_editar"].some((a) => p.permissoes["sub_com_geral_dashboard" + a] === true));
+}
+
 module.exports = async function handler(req, res) {
   const nome = String(req.url || "").split("?")[0].split("/")[2] || "";
   try {
@@ -200,10 +233,15 @@ module.exports = async function handler(req, res) {
     const acao = String((req.query && req.query.acao) || "");
     if (metodo === "GET" && acao === "divergencias") return res.status(200).json((await lerDoc(DOC_DIV)) || { vazio: true });
     if (metodo === "GET" && acao === "reservas") return res.status(200).json((await lerDoc(DOC_RES)) || { vazio: true });
+    const corpo = metodo === "POST" ? await lerBody(req) : {};
+    if (metodo === "POST" && corpo.acao === "atualizar") {
+      if (!(await podeReservas(req, email))) return res.status(403).json({ error: "Sem acesso às Reservas CV." });
+      return res.status(200).json(await atualizar());
+    }
     const admin = await adminDoPedido(req, email).catch(() => false);
     if (!admin) return res.status(403).json({ error: "Só o administrador." });
     if (metodo === "GET" && acao === "campos") return res.status(200).json(await campos());
-    if (metodo === "POST") { const b = await lerBody(req); if (b.acao === "rodar") return res.status(200).json(await rodar({ forcar: true, parte: b.parte === "reservas" || b.parte === "unidades" ? b.parte : undefined, orcamentoMs: 40000 })); }
+    if (metodo === "POST") { const b = corpo; if (b.acao === "rodar") return res.status(200).json(await rodar({ forcar: true, parte: b.parte === "reservas" || b.parte === "unidades" ? b.parte : undefined, orcamentoMs: 40000 })); }
     return res.status(400).json({ error: "Ação desconhecida." });
   } catch (e) {
     console.error("[cv-estoque] " + ((e && e.message) || e));
@@ -212,3 +250,5 @@ module.exports = async function handler(req, res) {
 };
 module.exports.rodar = rodar;
 module.exports.campos = campos;
+module.exports.atualizar = atualizar;
+module.exports.podeReservas = podeReservas;

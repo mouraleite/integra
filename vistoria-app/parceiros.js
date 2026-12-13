@@ -747,9 +747,16 @@
     const ts = topicos(d), grupos = [];
     ts.forEach((t) => { if (grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
     // 12/12/2026: grupos fechados (menos coisa na tela); tocar abre um e fecha o que estava aberto.
+    // 13/12/2026: entrada mais bonita: cartão verde com os números da parceria e grupos com ícone, cor e prévia.
     const ab = grupos.indexOf(est.grupoAberto) >= 0 ? est.grupoAberto : "";
-    return grupos.map((g) => { const itens = ts.filter((t) => t.grupo === g), on = g === ab;
-      return `<div class="pc-gr${on ? " on" : ""}" data-pc-gr="${esc(g)}"><button type="button" class="pc-gr-cab" aria-expanded="${on}"><span>${esc(g)}</span><small>${itens.length} ${itens.length === 1 ? "tópico" : "tópicos"}</small><i>›</i></button>
+    const GR = { "Comercial": ["📈", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["📣", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
+    const U = window.IntegraUI, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
+    const hero = U ? U.hero({ rotulo: "Lotes vendidos", valor: pc(e.V, e.total), sub: int(e.V) + " de " + int(e.total) + " lotes · " + int(e.D) + " disponíveis",
+      lado: { v: curto(r.aVencer), r: "carteira bruta a receber" },
+      kpis: [{ v: sinal((d.vendas.ano.vendas || 0) - (d.vendas.ano.distratos || 0)), r: "vendas líquidas no ano" }, { v: curto(i.valor), r: "vencido", cls: i.valor ? "neg" : "" }, { v: pctTxt(i.pctLotes), r: "contratos em atraso" }] }) : "";
+    return hero + grupos.map((g) => { const itens = ts.filter((t) => t.grupo === g), on = g === ab, gr = GR[g] || ["•", "#105436"];
+      return `<div class="pc-gr pc-gr2${on ? " on" : ""}" data-pc-gr="${esc(g)}" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" aria-expanded="${on}">
+        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${itens.map((t) => esc(t.tit)).join(" · ")}</small><em>${itens[0].resumo}</em></span><b class="pc-gr-n">${itens.length}</b><i>›</i></button>
         <div class="pc-topicos"${on ? "" : " hidden"}>${itens.map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
         <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div></div>`; }).join("")
       + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
