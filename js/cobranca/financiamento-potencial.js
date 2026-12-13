@@ -13,6 +13,8 @@
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const dataBr = (d) => d ? String(d).slice(0, 10).split("-").reverse().join("/") : "";
   const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else alert(t); };
+  // 13/12/2026: o potencial de financiamento conta só os lotes sem casa: sem construção e terraplanagem.
+  const POTENCIAL = ["quente", "sem_construcao"];
   const GRUPOS = {
     quente: { rot: "🔥 Terraplanagem", cor: "#c2410c", fundo: "#ffedd5", texto: "Potencial quente: terreno preparado" },
     sem_construcao: { rot: "🌱 Sem construção", cor: "#15803d", fundo: "#dcfce7", texto: "Verde ou arenoso" },
@@ -61,7 +63,7 @@
       return ((this.dados && this.dados.linhas) || []).filter((l) => {
         if (f.emp && l.cc !== f.emp) return false;
         if (f.sit && l.situacao !== f.sit) return false;
-        if (f.grupo === "potenciais" && l.grupo === "construcao") return false;
+        if (f.grupo === "potenciais" && !POTENCIAL.includes(l.grupo)) return false;
         if (f.grupo && f.grupo !== "potenciais" && l.grupo !== f.grupo) return false;
         if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
         return true;
@@ -70,7 +72,7 @@
 
     htmlCartoes() {
       const t = (this.dados && this.dados.totais) || {}, d = this.dados || {};
-      const pot = ["quente", "sem_construcao", "confirmar", "pendente"].reduce((s, g) => { const x = t[g] || {}; s.qtd += x.qtd || 0; s.v += x.valorPresente || 0; return s; }, { qtd: 0, v: 0 });
+      const pot = POTENCIAL.reduce((s, g) => { const x = t[g] || {}; s.qtd += x.qtd || 0; s.v += x.valorPresente || 0; return s; }, { qtd: 0, v: 0 });
       const totalLinhas = (d.linhas || []).length, comVp = d.vpCalculados || 0;
       const c = (g) => { const x = t[g] || { qtd: 0, valorPresente: 0 }, G = GRUPOS[g], K = KPI[g];
         const extra = g === "confirmar" && d.semImagem ? `<em>${d.semImagem} sem imagem</em>` : "";
@@ -80,7 +82,7 @@
       return `<div class="fp-kpis">
         <button type="button" class="kpi-card fp-kpi fp-kpi-pri${this.filtro.grupo === "potenciais" ? " on" : ""}" data-fpgrupo="potenciais" style="--fp-cor:#004E33;--fp-fundo:#e6f2ec">
           <div class="kpi-info"><h3>Potencial total</h3><div class="kpi-value">${pot.qtd} <small>lotes</small></div><span class="fp-kpi-vp">${brl(pot.v)}</span>
-            <em>valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em></div>
+            <em>só lotes sem construção e com terraplanagem · valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em></div>
           <div class="kpi-icon-wrapper"><i data-lucide="landmark"></i></div></button>
         ${c("quente")}${c("sem_construcao")}${c("confirmar")}${c("pendente")}${c("construcao")}</div>`;
     },
