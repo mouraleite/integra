@@ -67,7 +67,7 @@
       const r = await fetch("/api/cliente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "previa", customerId: atual.customerId, simulador: true }) });
       let j = {}; try { j = await r.json(); } catch (e) {}
       if (!r.ok || !j.token) throw new Error(j.erro || "Não foi possível abrir o simulador.");
-      fr.src = "/vistoria-app/cliente.html?sim=1#sim=" + encodeURIComponent(j.token);
+      fr.src = "/vistoria-app/cliente.html?sim=1" + (atual.chat ? "&chat=" + encodeURIComponent(atual.chat) : "") + "#sim=" + encodeURIComponent(j.token);
       st.textContent = "Sessão de teste de " + (j.minutos || 30) + " minutos.";
     } catch (e) { st.textContent = ""; fr.removeAttribute("src"); document.getElementById("sim-log").innerHTML = `<div class="sim-erro">${esc(e.message)}</div>`; }
   }
@@ -140,7 +140,7 @@
     if (typeof window.isCrmSuperAdmin === "function" && !window.isCrmSuperAdmin()) { alert("Simulador disponível só para administrador."); return; }
     if (!customerId) { alert("Escolha um cliente primeiro."); return; }
     fechar(true);
-    atual = { customerId: String(customerId), nome: String(nome || ""), embutir: opts.embutir || null };
+    atual = { customerId: String(customerId), nome: String(nome || ""), embutir: opts.embutir || null, chat: String(opts.chat || "").slice(0, 200) };
     const LOG_VAZIO = `<div class="sim-vazio">Abra o assistente (balão verde) no celular e faça uma pergunta. Aqui aparece o que a IA consultou, quanto tempo levou, as respostas sugeridas e o que iria para a central.</div>`;
     if (opts.embutir) {
       const el = opts.embutir;

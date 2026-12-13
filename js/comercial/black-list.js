@@ -102,7 +102,15 @@
   /* 12/12/2026: quadro Contratos no padrão de tabela do Integra; colunas de valores centralizadas. */
   #bl-root .bl-ct-box { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
   #bl-root .bl-cbar { align-items: flex-end; }
-  #bl-root .bl-cidf { flex: 0 1 460px; width: 460px; max-width: 100%; }
+  /* 13/12/2026: duas linhas alinhadas: 1ª cidade + Limpar à esquerda e busca + ações à direita; 2ª só os chips. */
+  #bl-root .bl-cbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  #bl-root .bl-cbar .ml-emp-filter-btn { height: 40px; min-height: 40px; }
+  #bl-root .bl-cbar .bl-limpar { height: 40px; display: inline-flex; align-items: center; }
+  #bl-root .bl-cdir { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+  #bl-root .bl-cdir .bl-fil { flex: 0 1 260px; width: 260px; font: inherit; font-size: .85rem; height: 40px; padding: 0 12px; border: 1.5px solid #94a3b8; border-radius: 8px; outline: none; }
+  #bl-root .bl-cdir .bl-fil:focus { border-color: #105436; box-shadow: 0 0 0 3px rgba(16,84,54,.12); }
+  #bl-root .bl-cdir .bl-acoes .bl-bt { height: 40px; }
+  #bl-root .bl-cidf { flex: 0 1 400px; width: 400px; max-width: 100%; }
   #bl-root .bl-cidf .ml-emp-filter-btn { height: 40px; border-color: #94a3b8; font: inherit; font-weight: 700; }
   #bl-root .bl-cidf .ml-emp-filter-btn .bl-cid-seta { flex: none; color: #64748b; }
   #bl-root .bl-cidf .ml-emp-filter-panel { width: 100%; max-width: 100%; }
@@ -388,20 +396,29 @@
       r.querySelectorAll("[data-blcid]").forEach((b) => { b.onclick = () => this.gerarCidade(b.getAttribute("data-blcid")); });
     },
     normCidade(x) { return String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(); },
-    async carregarCidades() {
-      if (this.cid.cidades) return;
-      this.cid.cidades = "carregando"; this.render();
+    // 13/12/2026: lê em paralelo (6 páginas por vez) e guarda no navegador por 12 h; com o guardado, abre na hora.
+    async carregarCidades(forcar) {
+      if (this.cid.cidades && !forcar) return;
+      const CH = "bl_cidades_v1";
+      if (!forcar) { try { const g = JSON.parse(localStorage.getItem(CH) || "null"); if (g && Array.isArray(g.l) && g.l.length) { this.cid.cidades = g.l; this.render(); if (Date.now() - g.em < 12 * 36e5) return; } } catch (e) {} }
+      const tinha = Array.isArray(this.cid.cidades);
+      if (!tinha) { this.cid.cidades = "carregando"; this.render(); }
       try {
         const cont = {};
-        for (let de = 0; de < 60000; de += 1000) {
-          progresso("bl-cload", "Lendo as cidades dos clientes…", Math.min(95, 10 + de / 400));
-          const r = await window.sb.from("sienge_customers").select("cidade:addresses->0->>city").range(de, de + 999);
+        const h = await window.sb.from("sienge_customers").select("id", { count: "exact", head: true });
+        const total = Math.min(60000, (h && h.count) || 60000), pags = [];
+        for (let de = 0; de < total; de += 1000) pags.push(de);
+        let feitas = 0;
+        const ler = async (de) => {
+          const r = await window.sb.from("sienge_customers").select("cidade:addresses->0->>city").order("id").range(de, de + 999);
           if (r.error) throw r.error;
           (r.data || []).forEach((x) => { const c = this.normCidade(x.cidade); if (c) cont[c] = (cont[c] || 0) + 1; });
-          if (!r.data || r.data.length < 1000) break;
-        }
+          feitas++; if (!tinha) progresso("bl-cload", "Lendo as cidades dos clientes…", Math.min(95, 10 + 85 * feitas / pags.length));
+        };
+        for (let i = 0; i < pags.length; i += 6) await Promise.all(pags.slice(i, i + 6).map(ler));
         this.cid.cidades = Object.keys(cont).sort().map((c) => ({ c, n: cont[c] }));
-      } catch (e) { this.cid.cidades = null; toast("Não consegui ler as cidades: " + (e.message || e), "error"); }
+        try { localStorage.setItem(CH, JSON.stringify({ em: Date.now(), l: this.cid.cidades })); } catch (e) {}
+      } catch (e) { if (!tinha) this.cid.cidades = null; toast("Não consegui ler as cidades: " + (e.message || e), "error"); }
       this.render();
     },
     async diagnosticoRapido(id) {
@@ -712,12 +729,12 @@
           <div class="ml-emp-filter-panel"><div class="ml-emp-filter-search"><input id="bl-cidade" placeholder="Buscar cidade…" autocomplete="off"></div>
             <div class="ml-emp-filter-sec">${lista.length.toLocaleString("pt-BR")} cidades · ${lista.reduce((t, x) => t + x.n, 0).toLocaleString("pt-BR")} clientes</div>
             <div class="ml-emp-filter-list" id="bl-clista"></div></div></div>
-          ${C.cidade || C.rodando ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</div>
+          ${C.cidade || C.rodando ? `<button type="button" class="bl-bt bl-limpar" data-bllimpar>✕ Limpar</button>` : ""}
+          ${rel.length ? `<div class="bl-cdir"><input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
+          <div class="bl-acoes">${C.rodando ? "" : `<button type="button" class="bl-bt" data-blcforcar title="Consulta de novo no Sienge todos os clientes da cidade">↻ Atualizar tudo</button>`}${ed ? `<button type="button" class="bl-bt blk" data-blcgravar ${nSel ? "" : "disabled"} title="Grava os clientes marcados na black list">⛔ Gravar na black list${nSel ? ` (${nSel})` : ""}</button>` : ""}<button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div></div>` : ""}</div>
         ${rel.length || C.rodando ? "" : `<div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")} ${x.n === 1 ? "cliente" : "clientes"}</b></button>`).join("")}</div>`}`}
         ${C.rodando ? carregando("bl-rload", this.txtCidade(), C.total ? C.feitos / C.total * 100 : 8, `<button type="button" class="bl-bt" data-blccancel>Cancelar</button>`) : ""}
-        ${rel.length ? `<div class="bl-tb1" style="margin-top:12px">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont.novo ? chip("novo", "🆕 Sem histórico") : ""}${cont["?"] ? chip("?", "Sem consulta") : ""}
-          <input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
-          <div class="bl-acoes">${C.rodando ? "" : `<button type="button" class="bl-bt" data-blcforcar title="Consulta de novo no Sienge todos os clientes da cidade">↻ Atualizar tudo</button>`}${ed ? `<button type="button" class="bl-bt blk" data-blcgravar ${nSel ? "" : "disabled"} title="Grava os clientes marcados na black list">⛔ Gravar na black list${nSel ? ` (${nSel})` : ""}</button>` : ""}<button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div></div>
+        ${rel.length ? `<div class="bl-tb1" style="margin-top:12px">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont.novo ? chip("novo", "🆕 Sem histórico") : ""}${cont["?"] ? chip("?", "Sem consulta") : ""}</div>
           <div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup>${ed ? `<col style="width:34px">` : ""}<col><col style="width:86px"><col style="width:13%"><col style="width:24%"><col style="width:17%"><col style="width:110px"><col style="width:56px"></colgroup>
           <thead><tr>${ed ? `<th class="is-center"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th class="is-center"><button type="button" class="bl-ord${C.ord ? " on" : ""}" data-blord title="Score interno Moura Leite (0 a 1000), não é o Serasa · clique para ordenar">Score ML ${C.ord === "asc" ? "▲" : C.ord === "desc" ? "▼" : "⇅"}</button></th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="is-right">Valor vencido</th><th class="is-center">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${vis.length > (C.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blcmais>Mostrar mais (${vis.length - (C.lim || 300)})</button>` : ""}

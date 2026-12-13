@@ -18,6 +18,8 @@
      página num iframe com #sim=<token>: a sessão vigiada da equipe (sem boleto, pedido nem atendimento de verdade) vive
      só nesta página, nada vai para o localStorage, e as respostas do assistente vão para os "bastidores" do Integra. */
   const SIM = (() => { const m = /[#&]sim=([A-Za-z0-9_-]{20,})/.exec(location.hash || ""); return m ? m[1] : ""; })();
+  // 13/12/2026: no teste do assunto (Base de conhecimento), o celular já abre o chat com o cliente pedindo o assunto.
+  const SIM_CHAT = SIM ? String(new URLSearchParams(location.search).get("chat") || "").slice(0, 200) : "";
   if (SIM) {
     est.token = SIM; est.previa = true; est.sim = true;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
@@ -619,6 +621,10 @@
     const gb = document.getElementById("g-boleto"); if (gb) gb.onclick = () => rapidoBoleto();
     const ge = document.getElementById("g-extrato"); if (ge) ge.onclick = () => rapidoExtrato(ge);
     const gia = document.getElementById("g-ia"); if (gia) gia.onclick = () => painelChat();
+    if (SIM_CHAT && est.sim && D && !est.simChatFeito) {
+      est.simChatFeito = true;
+      setTimeout(() => { painelChat(); const t = document.getElementById("ch-txt"), f = document.getElementById("ch-form"); if (t && f) { t.value = SIM_CHAT; if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event("submit", { cancelable: true })); } }, 500);
+    }
     const gso = document.getElementById("g-sonho"); if (gso) gso.onclick = () => iniciarSonho();
     app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
     app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });

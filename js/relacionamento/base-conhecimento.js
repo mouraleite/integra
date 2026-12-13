@@ -22,8 +22,8 @@
     inicio: { nome: "Início", ic: "▶", dica: "Ex.: Cliente quer saber como emitir a certidão" },
     campo: { nome: "Perguntar ao cliente", ic: "✎", dica: "Ex.: Qual o loteamento e o número do lote?" },
     decisao: { nome: "Decisão", ic: "◆", dica: "Ex.: O contrato está quitado?" },
-    doc_entrada: { nome: "Documento que o cliente envia", ic: "📥", dica: "Ex.: Comprovante de endereço atualizado" },
-    doc_gerado: { nome: "Documento gerado", ic: "📄", dica: "Ex.: Termo de quitação, enviado por e-mail em até 5 dias úteis" },
+    doc_entrada: { nome: "Documento recebido (o cliente envia)", ic: "📥", dica: "Ex.: Comprovante de endereço atualizado" },
+    doc_gerado: { nome: "Documento gerado (a empresa fornece)", ic: "📄", dica: "Ex.: Termo de quitação, enviado por e-mail em até 5 dias úteis" },
     passo: { nome: "Passo", ic: "▢", dica: "Ex.: Explicar que a análise leva até 2 dias úteis" },
     fim: { nome: "Fim", ic: "■", dica: "Ex.: Abrir atendimento para a central" }
   };
@@ -34,6 +34,18 @@
   // Documentos da Gestão de documentos (menu "O que deseja gerenciar?" da ficha, js/nucleo/app.js).
   const DOCS_GESTAO = ["Aditamento", "Alteração de vencimento", "Autorização de Escritura", "Autorização de terceiros", "Cessão de direitos", "Permuta de lote", "Termo de quitação", "Averbação de quitação em matrícula"];
   const docDaEtapa = (e) => { if (e.doc && DOCS_GESTAO.indexOf(e.doc) >= 0) return e.doc; const t = String(e.texto || "").toLowerCase(); return DOCS_GESTAO.find((d) => t.indexOf(d.toLowerCase()) >= 0) || ""; };
+  // 13/12/2026: Documento recebido: quais documentos o cliente envia nesta etapa (e.recebe + e.outro). O texto da etapa
+  // (o que o assistente lê) é a lista montada daqui.
+  const DOCS_CLIENTE = ["Documento com foto (RG ou CNH)", "CPF", "Comprovante de endereço", "Certidão de casamento ou nascimento", "Comprovante de renda", "Comprovante de pagamento", "Matrícula do imóvel", "Escritura", "CND da prefeitura (IPTU)", "CND da associação de moradores", "Procuração", "Contrato social (empresa)", "Foto do lote"];
+  const recebeDaEtapa = (e) => { if (Array.isArray(e.recebe)) return e.recebe.filter((d) => DOCS_CLIENTE.indexOf(d) >= 0); const t = String(e.texto || "").toLowerCase(); return DOCS_CLIENTE.filter((d) => t.indexOf(d.toLowerCase()) >= 0); };
+  const textoRecebe = (e) => recebeDaEtapa(e).concat(String(e.outro || "").trim() ? [String(e.outro).trim()] : []).join(", ");
+  // 13/12/2026: Início sempre a 1ª etapa (uma só) e Fim sempre no final; nunca no meio do processo.
+  const ordenarPontas = (L) => {
+    const ini = L.filter((e) => e.tipo === "inicio"), fins = L.filter((e) => e.tipo === "fim"), meio = L.filter((e) => e.tipo !== "inicio" && e.tipo !== "fim");
+    ini.slice(1).forEach((e) => { e.tipo = "passo"; meio.unshift(e); });
+    const nova = ini.slice(0, 1).concat(meio, fins); let mudou = nova.some((e, i) => e !== L[i]);
+    L.splice(0, L.length, ...nova); return mudou;
+  };
   const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const TIPOS = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -189,6 +201,10 @@
   #bc-root .bc-fx-n.passo { border-color: #64748b; }
   #bc-root .bc-fx-n.doc_entrada, #bc-root .bc-fx-n.doc_gerado { border-radius: 4px 4px 45% 45% / 4px 4px 14px 14px; padding-bottom: 14px; border-color: #7c3aed; background: #f5f3ff; }
   #bc-root .bc-fx-n.doc_gerado { border-color: #0891b2; background: #ecfeff; }
+  #bc-root .bc-rec { display: flex; flex-wrap: wrap; gap: 6px; }
+  #bc-root .bc-rec-op { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 99px; background: #fff; cursor: pointer; color: #334155; }
+  #bc-root .bc-rec-op.on { border-color: #7c3aed; background: #f5f3ff; color: #5b21b6; font-weight: 600; }
+  #bc-root .bc-rec-op input { margin: 0; accent-color: #7c3aed; }
   #bc-root .bc-fx-dz { margin: 0 auto; width: 210px; height: 110px; position: relative; }
   #bc-root .bc-fx-dz::before { content: ""; position: absolute; inset: 0; background: #f59e0b; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
   #bc-root .bc-fx-dz::after { content: ""; position: absolute; inset: 3px 5px; background: #fffbeb; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
@@ -413,7 +429,10 @@
       try { localStorage.setItem("bc-cli-teste", JSON.stringify({ id: String(id), nome: String(nome || "") })); } catch (e) {}
       const cel = document.getElementById("bc-cel");
       if (!cel) return toast("Abra um assunto para testar.", "warning");
-      window.abrirSimuladorApp(id, nome, { embutir: cel, assunto: this.assEd && this.assEd.titulo });
+      // 13/12/2026: o cliente já começa no chat pedindo o assunto (o texto do Início, ou o nome do assunto).
+      const ini = this.assEd && (this.assEd.etapas || []).find((x) => x.tipo === "inicio");
+      const fala = String((ini && ini.texto) || (this.assEd && this.assEd.titulo) || "").trim();
+      window.abrirSimuladorApp(id, nome, { embutir: cel, assunto: this.assEd && this.assEd.titulo, chat: fala });
       this.testando = { cliente: String(nome || id), aqui: null, mel: null };
       this.ouvirSimulador();
       this.render();
@@ -620,7 +639,7 @@
       const nos = L.map((e, i) => {
         const t = esc(e.texto || "") || `<span class="bc-meta">(sem texto)</span>`;
         const tempo = textoPrazo(e.prazo) ? `<span class="bc-fx-tempo">⏱ ${esc(textoPrazo(e.prazo))}</span>` : "";
-        const t2 = e.tipo === "doc_gerado" ? (docDaEtapa(e) ? `<b>${esc(docDaEtapa(e))}</b><span class="bc-fx-gd">Gestão de documentos</span>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(escolha o documento)</span>`) : t;
+        const t2 = e.tipo === "doc_entrada" ? (textoRecebe(e) ? `<b>${esc(textoRecebe(e))}</b>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(marque os documentos)</span>`) : e.tipo === "doc_gerado" ? (docDaEtapa(e) ? `<b>${esc(docDaEtapa(e))}</b><span class="bc-fx-gd">Gestão de documentos</span>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(escolha o documento)</span>`) : t;
         const forma = e.tipo === "decisao"
           ? `<div class="bc-fx-dz bc-fx-forma"><span class="num">${i + 1}</span><div>${t}</div></div>${tempo}`
           : `<div class="bc-fx-n bc-fx-forma ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t2}${tempo ? "<br>" + tempo : ""}</div>`;
@@ -684,6 +703,7 @@
     },
     htmlAssEditor() {
       const a = this.assEd, L = a.etapas;
+      ordenarPontas(L);
       if (!L.some((e) => e.id === this.etapaAtual)) { const sem = L.filter((e) => e.tipo !== "fim"); this.etapaAtual = sem.length ? sem[sem.length - 1].id : (L[0] && L[0].id); }
       const atual = this.etapaAtual;
       const opcoes = (e, k) => `<option value="">Próxima etapa</option>` + L.map((x, j) => x.id === e.id ? "" : `<option value="${esc(x.id)}"${e[k] === x.id ? " selected" : ""}>${j + 1}. ${esc(ETAPAS[x.tipo].nome)}${x.texto ? ": " + esc(String(x.texto).slice(0, 30)) : ""}</option>`).join("");
@@ -699,20 +719,24 @@
           ${this.htmlClaude()}
           <div class="bc-card">
             <h4 style="margin:0 0 4px;color:#14532d">Fluxo (etapas)</h4>
-            <div class="bc-meta">Comece no Início e termine no Fim. Clique numa etapa para adicionar a próxima logo abaixo dela. Na Decisão, escolha para onde vai o Sim e o Não.</div>
+            <div class="bc-meta">O Início fica sempre em primeiro e o Fim sempre no final. Clique numa etapa para adicionar a próxima logo abaixo dela. Na Decisão, escolha para onde vai o Sim e o Não.</div>
             <div style="height:8px"></div>
             ${L.map((e, i) => `<div class="bc-etapa${e.id === atual ? " atual" : ""}" data-bcetapa="${esc(e.id)}">
               <span class="n">${i + 1}</span>
               <div style="display:grid;gap:6px">
-                <div class="lin"><select data-bcetf="tipo">${Object.entries(ETAPAS).map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
+                <div class="lin"><select data-bcetf="tipo"${e.tipo === "inicio" ? ' disabled title="O Início é sempre a primeira etapa"' : ""}>${Object.entries(ETAPAS).filter(([k]) => k !== "inicio" || e.tipo === "inicio").map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
                 ${e.tipo === "doc_gerado" ? `<label class="bc-meta">Documento da Gestão de documentos<select data-bcetf="doc"><option value="">Escolha o documento</option>${DOCS_GESTAO.map((d) => `<option${docDaEtapa(e) === d ? " selected" : ""}>${esc(d)}</option>`).join("")}</select></label>
                 <input data-bcetf="obs" maxlength="200" value="${esc(e.obs || "")}" placeholder="Observação (opcional). Ex.: enviado por e-mail em até 5 dias úteis">`
+                : e.tipo === "doc_entrada" ? `<div class="bc-meta">Quais documentos o cliente envia nesta etapa?</div>
+                <div class="bc-rec">${DOCS_CLIENTE.map((d) => `<label class="bc-rec-op${recebeDaEtapa(e).indexOf(d) >= 0 ? " on" : ""}"><input type="checkbox" data-bcrec="${esc(d)}"${recebeDaEtapa(e).indexOf(d) >= 0 ? " checked" : ""}> ${esc(d)}</label>`).join("")}</div>
+                <input data-bcetf="outro" maxlength="120" value="${esc(e.outro || "")}" placeholder="Outro documento (opcional). Ex.: Laudo do engenheiro">
+                <input data-bcetf="obs" maxlength="200" value="${esc(e.obs || "")}" placeholder="Observação (opcional). Ex.: foto legível, frente e verso">`
                 : `<input data-bcetf="texto" maxlength="300" value="${esc(e.texto || "")}" placeholder="${esc(ETAPAS[e.tipo].dica)}">`}
                 ${e.tipo === "decisao" ? `<div class="lin"><label class="bc-meta">Se SIM, vai para<select data-bcetf="sim">${opcoes(e, "sim")}</select></label><label class="bc-meta">Se NÃO, vai para<select data-bcetf="nao">${opcoes(e, "nao")}</select></label></div>` : ""}
                 ${e.tipo !== "decisao" && e.tipo !== "fim" ? `<div class="lin"><label class="bc-meta">Depois, vai para<select data-bcetf="prox">${opcoes(e, "prox")}</select></label></div>` : ""}
                 ${e.tipo !== "inicio" && e.tipo !== "fim" ? `<div class="prazo bc-meta">⏱ Tempo para processar<input type="number" min="0" max="999" step="1" data-bcetf="prazo_n" value="${e.prazo && Number(e.prazo.n) > 0 ? esc(e.prazo.n) : ""}" placeholder="—"><select data-bcetf="prazo_un">${Object.entries(UN_PRAZO).map(([k, v]) => `<option value="${k}"${((e.prazo && e.prazo.un) || "du") === k ? " selected" : ""}>${v[1]}</option>`).join("")}</select></div>` : ""}
               </div>
-              <div style="display:grid;gap:4px"><button class="mini" data-bcetmov="-1" title="Subir"${i === 0 ? " disabled" : ""}>↑</button><button class="mini" data-bcetmov="1" title="Descer"${i === L.length - 1 ? " disabled" : ""}>↓</button><button class="mini" data-bcetrem title="Remover" style="color:#b91c1c">✕</button></div>
+              <div style="display:grid;gap:4px"><button class="mini" data-bcetmov="-1" title="Subir"${!(i > 0 && e.tipo !== "inicio" && L[i - 1].tipo !== "inicio" && (e.tipo !== "fim" || L[i - 1].tipo === "fim")) ? " disabled" : ""}>↑</button><button class="mini" data-bcetmov="1" title="Descer"${!(i < L.length - 1 && e.tipo !== "inicio" && (L[i + 1].tipo !== "fim" || e.tipo === "fim")) ? " disabled" : ""}>↓</button><button class="mini" data-bcetrem title="${e.tipo === "inicio" ? "O Início não sai do fluxo" : "Remover"}" style="color:#b91c1c"${e.tipo === "inicio" ? " disabled" : ""}>✕</button></div>
               ${e.tipo !== "fim" ? `<div class="bc-addbar">
                 <details class="bc-menu"><summary class="bc-bt add">+ Próxima etapa ▾</summary><div>${["passo", "campo", "fim"].map((k) => `<button data-bcassadd="${k}">${ETAPAS[k].ic} ${esc(ETAPAS[k].nome)}</button>`).join("")}</div></details>
                 <details class="bc-menu"><summary class="bc-bt add">+ Documento ▾</summary><div>${["doc_entrada", "doc_gerado"].map((k) => `<button data-bcassadd="${k}">${ETAPAS[k].ic} ${esc(ETAPAS[k].nome)}</button>`).join("")}</div></details>
@@ -929,6 +953,7 @@
         const k = el.getAttribute("data-bcetf");
         if (k === "texto") el.oninput = () => { const e = etapaDe(el); if (e) { e.texto = el.value; this.redesenharFluxo(); } };
         else if (k === "obs") el.oninput = () => { const e = etapaDe(el); if (e) { e.obs = el.value; this.redesenharFluxo(); } };
+        else if (k === "outro") el.oninput = () => { const e = etapaDe(el); if (e) { e.outro = el.value; e.recebe = recebeDaEtapa(e); e.texto = textoRecebe(e); this.redesenharFluxo(); } };
         else if (k === "doc") el.onchange = () => { const e = etapaDe(el); if (!e) return; e.doc = el.value; e.texto = el.value; this.redesenharFluxo(); };
         else if (k === "prazo_n" || k === "prazo_un") el.oninput = el.onchange = () => {
           const e = etapaDe(el); if (!e) return; const box = el.closest(".prazo");
@@ -939,9 +964,16 @@
         else el.onchange = () => {
           const e = etapaDe(el); if (!e) return; e[k] = el.value; if (!e[k]) delete e[k];
           if (k === "tipo") { if (e.tipo !== "decisao") { delete e.sim; delete e.nao; } if (e.tipo === "decisao" || e.tipo === "fim") delete e.prox; if (e.tipo === "inicio" || e.tipo === "fim") delete e.prazo; if (e.tipo === "doc_gerado") { e.doc = docDaEtapa(e); if (e.doc) e.texto = e.doc; } }
+          if (k === "tipo" && e.tipo === "doc_entrada") { e.recebe = recebeDaEtapa(e); }
+          if (k === "tipo" && e.tipo === "fim" && a.etapas.slice(a.etapas.indexOf(e) + 1).some((x) => x.tipo !== "fim")) toast("O Fim vai para o final do fluxo.", "info");
           k === "tipo" ? this.render() : this.redesenharFluxo();
         };
       });
+      r.querySelectorAll("[data-bcrec]").forEach((el) => { el.onchange = () => {
+        const e = etapaDe(el); if (!e) return; const d = el.getAttribute("data-bcrec"), atual = recebeDaEtapa(e);
+        e.recebe = el.checked ? DOCS_CLIENTE.filter((x) => x === d || atual.indexOf(x) >= 0) : atual.filter((x) => x !== d);
+        e.texto = textoRecebe(e); el.closest(".bc-rec-op").classList.toggle("on", el.checked); this.redesenharFluxo(); this.agendarTeste();
+      }; });
       r.querySelectorAll("[data-bcetapa]").forEach((box) => { box.addEventListener("focusin", () => this.marcarAtual(box.getAttribute("data-bcetapa"))); box.addEventListener("mousedown", () => this.marcarAtual(box.getAttribute("data-bcetapa"))); });
       const desenho = r.querySelector("#bc-fx-desenho");
       // mousedown: se um campo estava em edição, o change dele redesenha o fluxo antes do click (o nó clicado some).
@@ -972,8 +1004,8 @@
         this.render();
         setTimeout(() => { const i = document.querySelector(`[data-bcetapa="${nova.id}"] [data-bcetf="texto"]`); if (i) i.focus(); }, 30);
       });
-      on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; [a.etapas[i], a.etapas[j]] = [a.etapas[j], a.etapas[i]]; this.render(); });
-      on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e) return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; if (x.prox === e.id) delete x.prox; }); this.render(); });
+      on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; const o = a.etapas[j]; if (e.tipo === "inicio" || o.tipo === "inicio" || (e.tipo === "fim") !== (o.tipo === "fim")) return; [a.etapas[i], a.etapas[j]] = [o, e]; this.render(); });
+      on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e || e.tipo === "inicio") return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; if (x.prox === e.id) delete x.prox; }); this.render(); });
       on("[data-bcasscancelar]", () => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.assEd = null; this.cl = null; this.etapaAtual = null; this.render(); });
       on("[data-bcasssalvar]", (b) => this.salvarAss(b));
     },
@@ -985,7 +1017,11 @@
     async salvarAss(b) {
       const a = this.assEd;
       a.titulo = String(a.titulo || "").trim(); a.icone = String(a.icone || "").trim(); a.contexto = String(a.contexto || "").trim();
-      a.etapas = a.etapas.map((e) => { const x = Object.assign({}, e, { texto: String(e.texto || "").trim() }); if (x.tipo === "doc_gerado") { x.doc = docDaEtapa(x); if (x.doc) x.texto = x.doc; x.obs = String(x.obs || "").trim(); } return x; });
+      a.etapas = a.etapas.map((e) => { const x = Object.assign({}, e, { texto: String(e.texto || "").trim() }); if (x.tipo === "doc_gerado") { x.doc = docDaEtapa(x); if (x.doc) x.texto = x.doc; x.obs = String(x.obs || "").trim(); } if (x.tipo === "doc_entrada") { x.recebe = recebeDaEtapa(x); x.outro = String(x.outro || "").trim(); x.obs = String(x.obs || "").trim(); x.texto = textoRecebe(x); } return x; });
+      ordenarPontas(a.etapas);
+      if (a.etapas[0] && a.etapas[0].tipo !== "inicio") return toast("O fluxo precisa começar no Início.", "warning");
+      if (!a.etapas.some((e) => e.tipo === "fim")) return toast("O fluxo precisa terminar no Fim.", "warning");
+      if (a.etapas.some((e) => e.tipo === "doc_entrada" && !e.texto)) return toast("Na etapa Documento recebido, marque quais documentos o cliente envia.", "warning");
       if (a.etapas.some((e) => e.tipo === "doc_gerado" && !e.doc)) return toast("Na etapa Documento gerado, escolha o documento da Gestão de documentos.", "warning");
       if (a.titulo.length < 3) return toast("Dê um nome ao assunto (é o botão que aparece no chat).", "warning");
       if (a.contexto.length < 20) return toast("Escreva o contexto: explique o assunto como se treinasse uma pessoa nova.", "warning");

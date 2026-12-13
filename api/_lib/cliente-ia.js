@@ -483,7 +483,7 @@ function textoFluxo(etapas) {
   const num = {}; L.forEach((e, i) => { num[e.id] = i + 1; });
   return L.map((e, i) => {
     let t = (i + 1) + ". " + TIPO_ETAPA[e.tipo] + (e.tipo === "doc_gerado" && e.doc ? " (Gestão de documentos)" : "") + (limpa(e.texto, 300) ? ": " + limpa(e.texto, 300) : "")
-      + (e.tipo === "doc_gerado" && limpa(e.obs, 200) ? ". " + limpa(e.obs, 200) : "");
+      + ((e.tipo === "doc_gerado" || e.tipo === "doc_entrada") && limpa(e.obs, 200) ? ". " + limpa(e.obs, 200) : "");
     if (!/[.?!:]$/.test(t)) t += ".";
     if (e.tipo === "decisao") {
       const ir = (k) => (num[e[k]] ? "vá para a etapa " + num[e[k]] : (i + 2 <= L.length ? "siga para a etapa " + (i + 2) : "encerre"));
