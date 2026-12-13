@@ -554,12 +554,12 @@
     }).join("");
     return `${htmlAlertas()}
       ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
-      ${htmlQuitacoes()}
       <div class="sec-tit">Acesso rápido</div>
       <div class="geral">
         ${atalho('id="g-boleto"', "🧾", "Boleto", "2ª via ou atualizado")}
         ${atalho('id="g-extrato"', "📄", "Extrato", "PDF do contrato")}
-      </div>${htmlCasaPropria()}${htmlInvestidor()}`;
+      </div>
+      ${htmlQuitacoes()}${htmlCasaPropria()}${htmlInvestidor()}`;
   }
 
   function pintar() {
