@@ -324,9 +324,23 @@
   }
   // 10/12/2026: WhatsApp da central com a mensagem pronta sobre a escritura do lote quitado.
   function linkEscritura(c) {
-    const n1 = String(est.nome || "").trim().split(/\s+/)[0] || "";
-    const nome = n1 ? n1.charAt(0).toUpperCase() + n1.slice(1).toLowerCase() : "";
-    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e preciso de ajuda com a escritura e o registro.";
+    // 13/12/2026: mensagem com os dados que o atendente precisa (cliente, CPF, empreendimento, cidade, unidade, título e quitação).
+    const nome = titulo(String(est.nome || "").trim());
+    const d = String((est.dados && est.dados.documento) || est.cpf || "").replace(/\D/g, "");
+    const doc = d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : "";
+    const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
+    const cidade = partes.length > 1 ? titulo(partes[0]) : "";
+    const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
+    const linhas = ["Olá! 👋 Meu lote está quitado e preciso de ajuda com a *escritura e o registro*.", ""];
+    if (nome) linhas.push("👤 *Cliente:* " + nome);
+    if (doc) linhas.push("🪪 *CPF/CNPJ:* " + doc);
+    if (emp) linhas.push("🏘️ *Empreendimento:* " + emp);
+    if (cidade) linhas.push("📍 *Cidade:* " + cidade);
+    linhas.push("🏠 *Unidade:* " + unidsTxt(c));
+    linhas.push("📄 *Título:* " + c.titulo + (c.contrato ? " · contrato " + c.contrato : ""));
+    if (c.quitadoEm) linhas.push("✅ *Quitado em:* " + data(c.quitadoEm));
+    linhas.push("", "📱 Enviado pela Área do cliente");
+    const msg = linhas.join("\n");
     return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
   // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
