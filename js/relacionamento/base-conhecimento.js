@@ -329,7 +329,7 @@
           : `<div class="bc-meta" style="margin-top:8px">Nenhum cliente encontrado.</div>`) : "";
       return `<div id="bc-sim" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px;margin-bottom:14px">
         <div style="font-weight:700;margin-bottom:6px">📱 Simular o app de um cliente</div>
-        <div class="bc-meta" style="margin-bottom:8px">Abre a Área do cliente dele aqui dentro, para testar os assuntos e o roteiro do assistente. Nada é enviado ao cliente.</div>
+        <div class="bc-meta" style="margin-bottom:8px">Abre a Área do cliente dele aqui dentro, para testar os assuntos e as diretrizes do assistente. Nada é enviado ao cliente.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="bc-sim-termo" type="text" value="${esc(S.termo)}" placeholder="Nome, CPF, código ou título do cliente" style="flex:1;min-width:240px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px">
           <button class="bc-bt pri" data-bcsimbuscar>Buscar</button></div>${lista}</div>`;
     },
@@ -516,7 +516,7 @@
     },
 
     htmlRoteiro() {
-      if (!this.roteiro.length) return `<div class="bc-vazio">Não foi possível carregar o roteiro do assistente. Recarregue a página.</div>`;
+      if (!this.roteiro.length) return `<div class="bc-vazio">Não foi possível carregar as diretrizes do assistente. Recarregue a página.</div>`;
       const itens = this.ori.itens || [];
       const form = (secao, item) => `<div class="bc-form" data-bcform="${esc(secao)}">
           <select data-bcftipo>${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}"${item && item.tipo === k ? " selected" : ""}>${v}</option>`).join("")}</select>
@@ -532,7 +532,7 @@
         </div>`;
       const secoes = this.roteiro.concat(dirs, [{ id: "geral", titulo: "Geral (vale para qualquer assunto)", texto: "" }]);
       const novaDir = this.dirEd && !this.dirEd.id;
-      return `<div class="bc-dir-topo"><p class="bc-aviso" style="margin:0">Este é o roteiro que o assistente segue para falar com o cliente. Crie diretrizes novas para outras situações e deixe dicas, orientações e correções em cada uma: o assistente passa a seguir as ativas em até 5 minutos. Elas nunca liberam inventar valores, prometer descontos ou pedir documentos pelo chat.</p>
+      return `<div class="bc-dir-topo"><p class="bc-aviso" style="margin:0">Estas são as diretrizes que o assistente segue para falar com o cliente. Crie diretrizes novas para outras situações e deixe dicas, orientações e correções em cada uma: o assistente passa a seguir as ativas em até 5 minutos. Elas nunca liberam inventar valores, prometer descontos ou pedir documentos pelo chat.</p>
         <button class="bc-bt pri" data-bcdirnova>+ Nova diretriz</button></div>
         ${novaDir ? `<div class="bc-card bc-sec" id="bc-dir-nova"><h4>Nova diretriz</h4>${dirForm(null)}</div>` : ""}
         ${secoes.map((s) => {
