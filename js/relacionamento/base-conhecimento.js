@@ -64,6 +64,15 @@
 
   const CSS = `
   #bc-root { max-width: 1180px; }
+  /* 13/12/2026: editor do assunto com o celular de teste numa coluna fixa à direita (no espaço que sobrava) */
+  #bc-root.bc-com-cel { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 27vw, 500px); gap: 16px; align-items: start; }
+  #bc-root.bc-com-cel #bc-corpo { min-width: 0; }
+  #bc-cel { position: sticky; top: 8px; height: calc(100vh - 24px); min-height: 560px; }
+  @media (max-width: 1300px) { #bc-root.bc-com-cel { grid-template-columns: 1fr; } #bc-cel { position: static; height: 880px; width: 100%; max-width: 500px; margin: 0 auto; } }
+  #bc-root .bc-tst-sel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; border: 2px solid #22c55e; border-radius: 10px; padding: 8px 10px; }
+  #bc-root .bc-tst-sel > div { flex: 1 1 160px; min-width: 0; }
+  #bc-root .bc-tst-sel small { display: block; color: #64748b; font-size: .72rem; }
+  #bc-root .bc-tst-sel b { display: block; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 12/12/2026: modo teste: some o editor, fica o fluxo; a etapa em que a conversa está pisca; melhorias por etapa */
   #bc-root.bc-testando .bc-ass-grid { grid-template-columns: 1fr; }
   #bc-root.bc-testando .bc-ass-grid > :first-child, #bc-root.bc-testando #bc-tst-box { display: none; }
@@ -306,11 +315,21 @@
       // 12/12/2026: as sub-abas (Avaliações, Assuntos do chat, Roteiro) viraram abas das Configurações gerais do app
       // (js/configuracoes/app-cliente.js), e o "Simular no app" foi para a aba Simular.
       if (["avaliacoes", "assuntos", "roteiro"].indexOf(this.aba) < 0) this.aba = "roteiro";
-      const testando = !!(this.testando && this.aba === "assuntos" && this.assEd && document.getElementById("sim-app"));
+      // 13/12/2026: no editor do assunto, o celular de teste fica numa coluna fixa à direita, dentro da própria tela
+      // (sem janela por cima e sem empurrar o Integra). A coluna não é redesenhada, para a conversa não recomeçar.
+      const comCel = this.aba === "assuntos" && !!this.assEd && typeof window.simuladorVazio === "function";
+      const testando = !!(this.testando && comCel && document.querySelector("#bc-cel #sim-frame"));
       if (!testando) this.testando = null;
-      raiz.innerHTML = `<div id="bc-root"${testando ? ' class="bc-testando"' : ""}>
-        <div id="bc-corpo">${this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
-      </div>`;
+      const classe = (comCel ? "bc-com-cel" : "") + (testando ? " bc-testando" : "");
+      const corpo = this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes();
+      const root = document.getElementById("bc-root");
+      if (comCel && root && raiz.contains(root) && document.getElementById("bc-cel")) {
+        root.className = classe.trim();
+        document.getElementById("bc-corpo").innerHTML = corpo;
+      } else {
+        raiz.innerHTML = `<div id="bc-root" class="${classe.trim()}"><div id="bc-corpo">${corpo}</div>${comCel ? `<aside id="bc-cel"></aside>` : ""}</div>`;
+        if (comCel) window.simuladorVazio(document.getElementById("bc-cel"), this.textoCelVazio());
+      }
       this.ligar();
     },
 
@@ -373,7 +392,7 @@
     // ---------- Testar o assunto em desenho no simulador (12/12/2026) ----------
     // O rascunho vai para settings/ia_teste_<e-mail> (só de quem testa); o servidor usa esse rascunho só nas
     // sessões de simulação da própria pessoa (api/_lib/cliente-ia.js), por até 6 horas. O cliente não vê nada.
-    simA: { termo: "", buscando: false, lista: null, erro: "" },
+    simA: { termo: "", buscando: false, lista: null, erro: "", sel: null },
     chaveTeste() { const u = (window.AppState && AppState.currentUser) || {}; const e = String(u.email || (window.firebase && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.email) || "").toLowerCase(); return e ? "ia_teste_" + e.replace(/[^a-z0-9]/g, "_") : ""; },
     async salvarTeste() {
       const k = this.chaveTeste(), a = this.assEd; if (!k || !a) return false;
@@ -384,7 +403,7 @@
       return true;
     },
     agendarTeste() {
-      if (!document.getElementById("sim-app") || !this.assEd) return;
+      if (!document.querySelector("#bc-cel #sim-frame") || !this.assEd) return;
       clearTimeout(this._tTeste); this._tTeste = setTimeout(() => { this.salvarTeste().catch(() => {}); }, 1200);
     },
     async testarCom(id, nome) {
@@ -392,7 +411,9 @@
       try { if (!(await this.salvarTeste())) return toast("Não foi possível identificar o seu usuário para o teste.", "error"); }
       catch (e) { return toast("Não foi possível preparar o teste: " + (e.message || e), "error"); }
       try { localStorage.setItem("bc-cli-teste", JSON.stringify({ id: String(id), nome: String(nome || "") })); } catch (e) {}
-      window.abrirSimuladorApp(id, nome, { lateral: true, assunto: this.assEd && this.assEd.titulo });
+      const cel = document.getElementById("bc-cel");
+      if (!cel) return toast("Abra um assunto para testar.", "warning");
+      window.abrirSimuladorApp(id, nome, { embutir: cel, assunto: this.assEd && this.assEd.titulo });
       this.testando = { cliente: String(nome || id), aqui: null, mel: null };
       this.ouvirSimulador();
       this.render();
@@ -420,7 +441,7 @@
           <textarea id="bc-mel-txt" maxlength="600" placeholder="O que você simulou e o que deveria mudar neste ponto do processo"></textarea>
           <div class="bc-bts"><button class="bc-bt pri" data-bcmelsalvar>Guardar melhoria</button><button class="bc-bt" data-bcmelfechar>Fechar</button></div></div>` : "";
       return `<div id="bc-tbar-box"><div class="bc-tbar"><div><b>🧪 Testando com ${esc(T.cliente)}</b>
-          <small>${iAqui >= 0 ? "A conversa está na etapa " + (iAqui + 1) + "." : "Converse no celular ao lado: a etapa em que a conversa está acende no fluxo."} Clique numa etapa para anotar uma melhoria.</small></div>
+          <small>${iAqui >= 0 ? "A conversa está na etapa " + (iAqui + 1) + "." : "Converse no celular à direita: a etapa em que a conversa está acende no fluxo."} Clique numa etapa para anotar uma melhoria.</small></div>
           <button class="bc-bt" data-bctstsair>✏️ Voltar a editar</button></div>${mel}</div>`;
     },
     pintarBarraTeste(semFoco) {
@@ -457,12 +478,17 @@
         : S.lista ? (S.lista.length ? S.lista.slice(0, 8).map((c) => `<button class="bc-tst-cli" data-bctstabrir="${esc(c.id)}" data-nome="${esc(c.name || "")}"><b>${esc(c.id)} - ${esc(c.name || "Cliente")}</b>${c.titulo ? `<span>título ${esc(c.titulo)}${c.unidade ? " · " + esc(c.unidade) : ""}</span>` : ""}</button>`).join("") : `<div class="bc-meta">Nenhum cliente encontrado.</div>`) : "";
       return `<div class="bc-tst">
         <h5>🧪 Testar este assunto</h5>
-        <div class="bc-meta">Escolha um cliente pelo nome, CPF/CNPJ ou título: o app dele abre com este assunto do jeito que está aqui, mesmo sem salvar. Cada mudança no fluxo vai para o teste; toque em Reiniciar conversa no simulador para ver.</div>
+        <div class="bc-meta">Escolha um cliente pelo nome, CPF/CNPJ ou título e toque em ▶ Iniciar teste: o app dele abre no celular ao lado com este assunto do jeito que está aqui, mesmo sem salvar. Mudou o fluxo? Toque em ↻ Reiniciar no celular.</div>
+        ${S.sel ? `<div class="bc-tst-sel"><div><small>Cliente escolhido</small><b>${esc(S.sel.id)} - ${esc(S.sel.nome || "Cliente")}</b></div><button class="bc-bt pri" data-bctstiniciar>▶ Iniciar teste</button><button class="bc-bt" data-bctsttrocar>Trocar</button></div>` : ""}
         <div class="bc-tst-busca"><input id="bc-tst-termo" value="${esc(S.termo)}" placeholder="Nome, CPF/CNPJ ou título"><button class="bc-bt pri" data-bctstbuscar>Buscar</button></div>
         ${ult && ult.id ? `<button class="bc-tst-cli ult" data-bctstabrir="${esc(ult.id)}" data-nome="${esc(ult.nome || "")}"><b>↻ Último cliente de teste: ${esc(ult.id)} - ${esc(ult.nome || "Cliente")}</b></button>` : ""}
         ${lista}
         <div class="bc-meta" id="bc-tst-st"></div>
       </div>`;
+    },
+    textoCelVazio() {
+      const S = this.simA.sel;
+      return S ? "Cliente escolhido: " + S.id + " - " + (S.nome || "Cliente") + ". Toque em ▶ Iniciar teste." : "Escolha um cliente ou título em Testar este assunto e toque em ▶ Iniciar teste.";
     },
     async buscarTeste() {
       const inp = document.getElementById("bc-tst-termo"), t = String((inp && inp.value) || "").trim(), S = this.simA;
@@ -482,7 +508,15 @@
         inp.oninput = () => { const S = this.simA; if (!inp.value.trim() && (S.lista || S.erro)) { S.termo = ""; S.lista = null; S.erro = ""; this.pintarTeste(); const n = document.getElementById("bc-tst-termo"); if (n) n.focus(); } };
       }
       box.querySelectorAll("[data-bctstbuscar]").forEach((b) => { b.onclick = () => this.buscarTeste(); });
-      box.querySelectorAll("[data-bctstabrir]").forEach((b) => { b.onclick = () => this.testarCom(b.getAttribute("data-bctstabrir"), b.getAttribute("data-nome")); });
+      // 13/12/2026: tocar no cliente só escolhe; o teste começa no ▶ Iniciar teste, dentro do celular ao lado.
+      box.querySelectorAll("[data-bctstabrir]").forEach((b) => { b.onclick = () => {
+        this.simA.sel = { id: b.getAttribute("data-bctstabrir"), nome: b.getAttribute("data-nome") || "" };
+        this.pintarTeste();
+        const cel = document.getElementById("bc-cel");
+        if (cel && !cel.querySelector("#sim-frame") && typeof window.simuladorVazio === "function") window.simuladorVazio(cel, this.textoCelVazio());
+      }; });
+      box.querySelectorAll("[data-bctstiniciar]").forEach((b) => { b.onclick = () => { const S = this.simA.sel; if (S) this.testarCom(S.id, S.nome); }; });
+      box.querySelectorAll("[data-bctsttrocar]").forEach((b) => { b.onclick = () => { this.simA.sel = null; this.pintarTeste(); }; });
     },
 
     htmlAvaliacoes() {
