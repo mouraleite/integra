@@ -16,6 +16,8 @@ const zlib = require("zlib");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 
 const CHAVE = "settings/financiamento_potencial";
+const CHAVE_ROTINA = "settings/financiamento_potencial_rotina"; // 13/12/2026: estado da rotina diária do satélite
+const CHAVE_AVISO = "settings/financiamento_potencial_aviso";   // resumo do dia para o pop-up do administrador principal
 const PERM = "sub_fin_finan_potencial";
 const MODELO = "claude-opus-5-5";
 const RAIO_M = 5;
@@ -328,7 +330,7 @@ async function baixarImagem(lat, lng) {
 // 12/12/2026: data da foto da Esri no ponto (metadados do World Imagery, pela versão mais recente do Wayback).
 // Sem resposta, devolve "" e a análise segue como antes.
 const WAYBACK_CFG = "https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json";
-let metaUrl = null, metaEm = 0;
+let metaUrl = null, metaEm = 0, metaData = "";
 async function urlMetadados() {
   if (metaUrl && Date.now() - metaEm < 24 * 3600e3) return metaUrl;
   const r = await fetch(WAYBACK_CFG, { signal: AbortSignal.timeout(8000) });
@@ -338,8 +340,14 @@ async function urlMetadados() {
   const dataDe = (x) => ((String(cfg[x].itemTitle || "").match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || "");
   const k = Object.keys(cfg).filter((x) => cfg[x] && cfg[x].metadataLayerUrl).sort((a, b) => dataDe(b).localeCompare(dataDe(a)))[0];
   if (!k) throw new Error("Wayback sem metadados");
-  metaUrl = cfg[k].metadataLayerUrl; metaEm = Date.now();
+  metaUrl = cfg[k].metadataLayerUrl; metaEm = Date.now(); metaData = dataDe(k);
   return metaUrl;
+}
+// 13/12/2026: data da versão mais nova do World Imagery (Wayback). Muda quando a Esri publica fotos novas.
+async function versaoWayback(forcar) {
+  if (forcar) metaEm = 0;
+  await urlMetadados();
+  return metaData;
 }
 async function dataDaFoto(lat, lng, zoom) {
   try {
@@ -437,7 +445,7 @@ async function montar() {
       chave: k, cc, empreendimento: e.enterprise_name || cc, lote: e.name, clienteId: e.customer_id ? String(e.customer_id) : "", cliente: e.customer_name || "",
       situacao: e.rel_fin, valorPresente: vp ? r2(vp.valor) : r2(e.present_debit_balance), vpQuitacao: !!vp, vpEm: vp ? vp.em : "", saldoNominal: r2(e.present_debit_balance), doc: e.customer_doc || "", vencido: r2(e.kpi_vencidas), titulo: e.receivable_bill_id ? String(e.receivable_bill_id) : "",
       lat: p.lat, lng: p.lng, grupo: g.grupo, fonte: g.fonte,
-      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null, validado: a.validado || null, grupoSat: a.classe ? GRUPO_DA_CLASSE[a.classe] || "confirmar" : "", fotoEm: a.fotoEm || "", semData: !!(a.classe && !("fotoEm" in a)), zoom: a.zoom || 0 } : null,
+      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null, validado: a.validado || null, revisar: a.revisar || null, grupoSat: a.classe ? GRUPO_DA_CLASSE[a.classe] || "confirmar" : "", fotoEm: a.fotoEm || "", semData: !!(a.classe && !("fotoEm" in a)), zoom: a.zoom || 0 } : null,
       vpFalhouHoje: !!(a && a.vpFalha && a.vpFalha.em === hoje && !/no estoque/.test(a.vpFalha.motivo || "")),
       falha: a && a.falha ? { em: a.falha.em || "", n: a.falha.n || 0, motivo: a.falha.motivo || "" } : null,
       vistoria: v
@@ -462,7 +470,7 @@ function vencida(a, hoje) {
 }
 
 async function lista() {
-  const { hoje, emps, linhas, semPonto, salvo } = await montar();
+  const [{ hoje, emps, linhas, semPonto, salvo }, rot] = await Promise.all([montar(), lerConfig(CHAVE_ROTINA).catch(() => null)]);
   const tot = {};
   ["sem_construcao", "quente", "confirmar", "construcao", "pendente"].forEach((g) => { tot[g] = { qtd: 0, valorPresente: 0 }; });
   linhas.forEach((l) => { const t = tot[l.grupo] || (tot[l.grupo] = { qtd: 0, valorPresente: 0 }); t.qtd++; t.valorPresente = r2(t.valorPresente + l.valorPresente); });
@@ -474,7 +482,8 @@ async function lista() {
   return {
     hoje, linhas, totais: tot, semPonto, pendentes, semImagem, analisados, vpPendentes, vpCalculados: linhas.filter((l) => l.vpQuitacao).length,
     empreendimentos: emps.map((e) => ({ cc: e.cc, pode: e.pode, motivo: e.motivo })),
-    atualizadoEm: (salvo && salvo.atualizadoEm) || "", custoTotalUsd: (salvo && salvo.custoUsd) || 0, raioM: RAIO_M, ladoM: LADO_M
+    atualizadoEm: (salvo && salvo.atualizadoEm) || "", custoTotalUsd: (salvo && salvo.custoUsd) || 0, raioM: RAIO_M, ladoM: LADO_M,
+    rotina: rot ? { waybackData: rot.waybackData || "", conferidoEm: rot.conferidoEm || "", varrendo: !!rot.varrendo } : null
   };
 }
 
@@ -516,6 +525,7 @@ async function analisar(corpo, email, criarApi) {
   const atual = (await lerConfig(CHAVE)) || {};
   const lotes = atual.lotes || {};
   let ok = 0, erros = 0;
+  const mudancas = [];
   Object.keys(res).forEach((k) => {
     const ant = lotes[k] || {};
     if (res[k].erro) {
@@ -530,12 +540,23 @@ async function analisar(corpo, email, criarApi) {
     const novo = Object.assign({}, res[k]);
     if (ant.manual) novo.manual = ant.manual;
     if (ant.vp) novo.vp = ant.vp;
+    if (corpo.rotina) {
+      // 13/12/2026: foto nova da Esri (rotina diária). A conferência humana fica; se a leitura nova muda o grupo
+      // que valia, o lote volta para "a validar" com o selo "Foto nova".
+      if (ant.validado) novo.validado = ant.validado;
+      const antes = ant.manual && ant.manual.grupo ? ant.manual.grupo : ant.classe ? GRUPO_DA_CLASSE[ant.classe] || "confirmar" : "";
+      const depois = novo.grupo || "confirmar";
+      if (antes && antes !== depois) {
+        novo.revisar = { em: new Date().toISOString(), de: antes, para: depois, fotoEm: novo.fotoEm || "", fotoAntes: ant.fotoEm || "" };
+        mudancas.push({ chave: k, de: antes, para: depois, fotoEm: novo.fotoEm || "" });
+      } else if (ant.revisar) novo.revisar = ant.revisar;
+    }
     lotes[k] = novo;
   });
   await gravarConfig(CHAVE, { lotes, atualizadoEm: new Date().toISOString(), por: email, custoUsd: r2((Number(atual.custoUsd) || 0) + custo) });
   console.log("[financiamento-potencial] " + JSON.stringify({ email, analisados: ok, erros, custo_usd: Math.round(custo * 1e5) / 1e5 }));
   const primeiroErro = Object.values(res).map((x) => x.erro).find(Boolean) || "";
-  return { analisados: ok, erros, custoUsd: Math.round(custo * 1e4) / 1e4, erro: primeiroErro, falta: Math.max(0, linhas.filter((l) => naFila(l, hoje)).length - ok - erros) };
+  return { analisados: ok, erros, mudancas, custoUsd: Math.round(custo * 1e4) / 1e4, erro: primeiroErro, falta: Math.max(0, linhas.filter((l) => naFila(l, hoje)).length - ok - erros) };
 }
 
 // 11/12/2026: valor presente da quitação no Sienge, em lotes de até 25 (3 por vez); vale 30 dias.
@@ -648,6 +669,7 @@ async function marcar(corpo, email) {
     if (contraria) a.manual.de = gSist;
     if (inconc) a.manual.inconclusivo = true;
   } else delete a.manual;
+  delete a.revisar;
   lotes[chave] = a;
   await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
   gruposCache = null;
@@ -663,7 +685,7 @@ async function validar(corpo, email) {
   const lotes = atual.lotes || {};
   const a = Object.assign({}, lotes[chave] || {});
   if (corpo.desfazer) delete a.validado;
-  else a.validado = { por: email, em: new Date().toISOString(), grupo: String(corpo.grupo || "").slice(0, 30) };
+  else { a.validado = { por: email, em: new Date().toISOString(), grupo: String(corpo.grupo || "").slice(0, 30) }; delete a.revisar; }
   lotes[chave] = a;
   await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
   return { ok: true, validado: a.validado || null };
@@ -749,4 +771,5 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
+module.exports._rotina = { montar, analisar, criarApi, dataDaFoto, versaoWayback, lerConfig, gravarConfig, hojeSP, CHAVE, CHAVE_ROTINA, CHAVE_AVISO, ZOOM };
 module.exports._teste = { poligonos, distSeg, pontosDaMalha, fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, validar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos, MOTIVOS_MANUAL, atestar };

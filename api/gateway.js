@@ -89,6 +89,8 @@ const rotas = {
   "gp-analise": require("./_lib/gp-analise"),
   // Financiamento › Financiamentos em potencial (lotes sem construção pelo satélite): login do Integra, permissão na rota.
   "financiamento-potencial": require("./_lib/financiamento-potencial"),
+  // 13/12/2026: rotina diária do satélite (foto nova da Esri, a validar, aviso ao administrador principal); cron, CRON_SECRET.
+  "financiamento-potencial-rotina": require("./_lib/financiamento-potencial-rotina"),
   // Regra do app de vistoria: rotina diária (cron, CRON_SECRET) e push do app (login).
   "vistoria-ciclo": require("./_lib/vistoria-ciclo"),
   "vistoria-app": require("./_lib/vistoria-ciclo"),

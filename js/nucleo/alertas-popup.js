@@ -229,6 +229,17 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Não cobrar; a baixa acontece normalmente.</p>`
     },
     {
+      id: "satelite-validar",
+      nome: "Satélite: foto nova e lotes a validar",
+      quando: "Na entrada, uma vez por dia (ao fechar), depois da rotina das 6h20 a 8h20 que confere o satélite.",
+      logica: "Todo dia a rotina confere se a Esri publicou foto nova, reanalisa os lotes com foto mais recente (até 60 por dia) e conta quantos lotes de Financiamentos em potencial esperam validação humana. Lote validado cuja foto nova mudou a leitura volta para a validar. O mesmo resumo vai por push no celular.",
+      quem: "Administrador principal.",
+      titulo: "Satélite: conferência do dia",
+      corpo: `<p>Esri: versão de 18/11/2026. Foto nova em <strong>42</strong> lotes.</p>
+        <div class="apa-item"><strong>451 lotes esperam validação humana</strong><span>1 mudou de classificação com a foto nova</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Validar agora, que abre a tela em Só os não validados.</p>`
+    },
+    {
       id: "cidade-sem-operador",
       nome: "Cidade com carteira em atraso sem operador",
       quando: "Depois do login, assim que a base de inadimplentes carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; se aparecer outra cidade, abre de novo.",
@@ -293,7 +304,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

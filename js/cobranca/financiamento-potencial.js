@@ -16,7 +16,8 @@
   // 13/12/2026: o potencial de financiamento conta só os lotes sem casa: sem construção e terraplanagem.
   const POTENCIAL = ["quente", "sem_construcao"];
   // Já conferido por uma pessoa: marcação manual ou "Validado".
-  const precisaNao = (x) => !!(x && x.analise && (x.analise.manual || x.analise.validado));
+  // 13/12/2026: foto nova da Esri que mudou a leitura ("revisar") volta para "a validar".
+  const precisaNao = (x) => !!(x && x.analise && (x.analise.manual || x.analise.validado) && !x.analise.revisar);
   const GRUPOS = {
     quente: { rot: "🔥 Terraplanagem", cor: "#c2410c", fundo: "#ffedd5", texto: "Potencial quente: terreno preparado" },
     sem_construcao: { rot: "🌱 Sem construção", cor: "#15803d", fundo: "#dcfce7", texto: "Verde ou arenoso" },
@@ -101,7 +102,7 @@
         return `<div class="fp-st-item fp-st-prog"><i data-lucide="${ic}"></i><div class="fp-st-tx"><div class="fp-prog-l"><span><b>${rot}</b> ${X.feitos} de ${X.total || X.feitos + X.falta} · faltam ${X.falta}${X.erros ? ` · ${X.erros} com erro` : ""}</span><em>${pc}%</em></div>
         <div class="fp-barra"><i style="width:${pc}%"></i></div></div><button type="button" class="fp-bt" data-fpparar>Parar</button></div>`; };
       const sat = A ? barra(A, "Analisando o satélite…", "satellite") : `<div class="fp-st-item"><i data-lucide="satellite"></i><div class="fp-st-tx"><b>Satélite</b> ${d.analisados || 0} de ${total} analisados${d.pendentes ? ` · <b>${d.pendentes}</b> na fila` : ""}${d.semImagem ? ` · ${d.semImagem} sem imagem` : ""}
-          ${d.atualizadoEm ? `<span class="fp-meta">Última análise ${new Date(d.atualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · vale 180 dias</span>` : ""}</div>
+          ${d.atualizadoEm ? `<span class="fp-meta">Última análise ${new Date(d.atualizadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · vale 180 dias</span>` : ""}${d.rotina && d.rotina.conferidoEm ? `<span class="fp-meta">Esri: versão de ${dataBr(d.rotina.waybackData)} · conferido ${new Date(d.rotina.conferidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${d.rotina.varrendo ? " · conferindo fotos novas" : ""}</span>` : ""}</div>
         ${pode && d.pendentes ? `<button type="button" class="fp-bt fp-pri" data-fpanalisar>Analisar lotes</button>` : ""}</div>`;
       const vp = V ? barra(V, "Consultando o Sienge…", "calculator") : `<div class="fp-st-item"><i data-lucide="calculator"></i><div class="fp-st-tx"><b>Valor presente</b> ${d.vpCalculados || 0} de ${total} calculados no Sienge${d.vpPendentes ? ` · <b>${d.vpPendentes}</b> a calcular` : ""}
           <span class="fp-meta">Quitação (VP), o mesmo da ficha do cliente · vale 30 dias</span></div>
@@ -180,13 +181,15 @@
         // 12/12/2026: tabela no padrão do Centro de custo (cc-table), uma linha por lote, sem quebrar.
         const nomeTit = esc(l.cliente || "—") + (l.titulo ? " · título " + esc(l.titulo) : "");
         const vp = l.vpQuitacao ? `<b>${brl(l.valorPresente)}</b>` : `<span class="fp-nominal" title="Saldo nominal (vencidas + a vencer), até consultar o Sienge">${brl(l.valorPresente)} <small>nominal</small></span>`;
-        const okv = l.analise && l.analise.validado ? ` <span class="fp-selo" style="background:#dcfce7;color:#166534" title="Validado por ${esc(String(l.analise.validado.por || "").split("@")[0])} em ${dataBr(l.analise.validado.em)}">✓ Validado</span>` : "";
+        const rv = l.analise && l.analise.revisar;
+        const revSelo = rv ? ` <span class="fp-selo" style="background:#e0f2fe;color:#075985" title="Era ${esc((GRUPOS[rv.de] || {}).rot || rv.de)}; a foto de ${esc(String(rv.fotoEm || "").split("-").reverse().join("/"))} mostra ${esc((GRUPOS[rv.para] || {}).rot || rv.para)}">🛰️ Foto nova · reavaliar</span>` : "";
+        const okv = l.analise && l.analise.validado && !rv ? ` <span class="fp-selo" style="background:#dcfce7;color:#166534" title="Validado por ${esc(String(l.analise.validado.por || "").split("@")[0])} em ${dataBr(l.analise.validado.em)}">✓ Validado</span>` : "";
         return `<tr class="is-clicavel" data-fpver="${esc(l.chave)}"><td title="${nomeTit}"><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub"> · título ${esc(l.titulo)}</span>` : ""}</td>
           <td><b>${esc(l.lote)}</b></td>
           <td><span class="fp-sit ${esc(l.situacao)}">${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"}</span></td>
           <td class="n">${vp}</td>
           <td class="n">${l.vencido ? `<span style="color:#b91c1c;font-weight:600">${brl(l.vencido)}</span>` : "—"}</td>
-          <td title="${esc(desc)}">${selo}${okv}${desc ? `<span class="fp-desc">${esc(desc)}</span>` : ""}</td>
+          <td title="${esc(desc)}">${selo}${revSelo}${okv}${desc ? `<span class="fp-desc">${esc(desc)}</span>` : ""}</td>
           <td class="fp-c-ver"><button type="button" class="fp-olho" title="Ver no mapa"><i data-lucide="eye"></i></button></td></tr>`; };
       const corpo = blocos.map((bk) => {
         const ls = bk.ls.slice(0, Math.max(0, 600 - mostradas)); mostradas += ls.length;
@@ -397,6 +400,9 @@
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "financiamentos-em-potencial.csv"; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     },
+
+    // 13/12/2026: pop-up do satélite (alerta-satelite.js) abre a tela já em "Só os não validados".
+    abrirAValidar() { this.filtro = Object.assign({}, this.filtro, { grupo: "potenciais", aValidar: true, busca: "" }); if (this.dados) this.render(); },
 
     init() { if (!this.raiz()) return; if (!this.dados && !this.carregando) this.carregar(); else this.render(); }
   };
