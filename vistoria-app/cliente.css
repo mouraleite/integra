@@ -772,3 +772,13 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 /* 13/12/2026: dias do envio em grade de calendário (1 a 28). */
 .ag-dias { display: grid !important; grid-template-columns: repeat(7, 1fr); gap: 6px; overflow: visible; }
 .ag-dias button { min-width: 0; width: 100%; height: 40px; padding: 0; border-radius: 10px; font-weight: 700; }
+
+/* 13/12/2026 (Z64): documento padrão gerado pelo assistente no chat e o Baixar em Meus pedidos. */
+.ch-dp { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.ch-dp .btn { white-space: normal; height: auto; min-height: 48px; }
+.ch-dp small { display: block; color: var(--suave); font-size: .76rem; text-align: center; }
+.ch-dp-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.ch-dp-form b { font-size: .86rem; }
+.ch-dp-form label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; color: var(--suave); }
+.ch-dp-form input { height: 44px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 1rem; box-sizing: border-box; }
+.pedido .ped-baixar { margin-top: 8px; width: 100%; }

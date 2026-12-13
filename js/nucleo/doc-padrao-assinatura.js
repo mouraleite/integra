@@ -36,6 +36,15 @@
      A linha "Cônjuge" só aparece em configurações antigas que já a tinham. Tag do Sienge escolhida numa lista. */
   const PAPEL_TXT = { "Cliente": "Cliente e cônjuge" };
   const LISTA_TAGS = [...new Set(Object.values(TAGS).concat(["TERMO", "DECLARACAO", "DOC"]))].sort();
+  /* 13/12/2026 (Z64): o que o assistente da Área do cliente pode gerar sozinho, por modelo (mapa[tipo].app =
+     { modo: "nao" | "entrega" | "assinatura", conferir, testemunhas: [{nome, email}] }). A regra de quando pode é fixa
+     no servidor (api/_lib/cliente-docpadrao.js); os demais modelos dependem de dados que só a equipe tem. */
+  const APP_REGRA = {
+    quitacao: "Só para contrato quitado e fora do jurídico. Preenche a qualificação do cliente, o preâmbulo, a matrícula e o valor pago.",
+    terceiros: "Só para contrato ativo. O app pede nome, CPF, RG e telefone da pessoa autorizada.",
+    vencimento: "Já tem fluxo próprio no app (Trocar vencimento): o cliente escolhe o dia e o termo vai para assinatura."
+  };
+  const APP_LIBERA = { quitacao: 1, terceiros: 1 };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   const App = {
@@ -73,7 +82,7 @@
     async alternar(tipo, ligado) {
       const user = (window.AppState && AppState.currentUser) || {};
       const antes = this.mapa[tipo];
-      this.mapa[tipo] = { ativo: !!ligado, por: user.name || user.nome || user.email || "", em: new Date().toISOString() };
+      this.mapa[tipo] = Object.assign({}, antes || {}, { ativo: !!ligado, por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
       this.pintar(tipo);
       try {
         if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") {
@@ -342,6 +351,86 @@
       });
     },
 
+    appDe(tipo) {
+      const a = (this.mapa[tipo] && this.mapa[tipo].app) || {};
+      return { modo: ["entrega", "assinatura"].includes(a.modo) ? a.modo : "nao", conferir: !!a.conferir, testemunhas: Array.isArray(a.testemunhas) ? a.testemunhas : [] };
+    },
+
+    testemunhasDisponiveis() {
+      let users = [];
+      try { users = JSON.parse(localStorage.getItem("crm_users") || "[]"); } catch (e) {}
+      if ((!users || !users.length) && window.ConfigUsersApp && Array.isArray(ConfigUsersApp.users)) users = ConfigUsersApp.users;
+      return (users || []).filter((u) => u && u.assina_testemunha && String(u.status || "").toUpperCase() !== "INATIVO" && /@/.test(String(u.email || "")))
+        .map((u) => ({ nome: u.name || u.nome || u.email, email: String(u.email).trim().toLowerCase() }));
+    },
+
+    appHtml(tipo, rasc) {
+      const a = rasc || this.appDe(tipo);
+      const libera = !!APP_LIBERA[tipo];
+      const regra = APP_REGRA[tipo];
+      const cab = `<div class="dpa-app-cab"><span class="dpa-app-ic">🤖</span><div><strong>Pelo assistente do app</strong>
+        <span>O assistente da Área do cliente gera este documento sozinho quando o cliente pede.</span></div></div>`;
+      if (!libera) {
+        return cab + `<p class="dpa-app-trava">${regra ? esc(regra) : "🔒 Precisa de dados que só a equipe tem: este documento continua só pela equipe."}</p>`;
+      }
+      const assOk = this.ativo(tipo);
+      const op = (v, t, sub, off) => `<label class="dpa-app-op${a.modo === v ? " on" : ""}${off ? " off" : ""}"><input type="radio" name="dpa-app-${tipo}" value="${v}"${a.modo === v ? " checked" : ""}${off ? " disabled" : ""}><b>${t}</b><small>${sub}</small></label>`;
+      const ts = this.testemunhasDisponiveis();
+      const sel = (k) => {
+        const atual = (a.testemunhas[k] && a.testemunhas[k].email) || "";
+        return `<select class="dpa-app-test" data-k="${k}"><option value="">Escolha…</option>${ts.map((t) => `<option value="${esc(t.email)}"${t.email === atual ? " selected" : ""}>${esc(t.nome)}</option>`).join("")}${atual && !ts.some((t) => t.email === atual) ? `<option value="${esc(atual)}" selected>${esc(a.testemunhas[k].nome || atual)}</option>` : ""}</select>`;
+      };
+      const temTest = this.cfg(tipo).assinantes.some((x) => x.papel === "Testemunha");
+      return cab + `<p class="dpa-app-regra"><b>Quando pode:</b> ${esc(regra)}</p>
+        <div class="dpa-app-ops">
+          ${op("nao", "Não", "Só a equipe gera")}
+          ${op("entrega", "Entrega direto", "O cliente baixa o PDF no app")}
+          ${op("assinatura", "Gera e manda para assinar", assOk ? "Vai pela Clicksign com quem assina pela empresa" : "Ligue a assinatura digital acima para usar", !assOk)}
+        </div>
+        ${a.modo === "assinatura" && !assOk ? `<p class="dpa-app-regra"><b>Atenção:</b> com a assinatura digital desligada, o assistente entrega o PDF direto ao cliente.</p>` : ""}
+        <label class="dpa-app-conf"><input type="checkbox" class="dpa-app-conferir"${a.conferir ? " checked" : ""}> A equipe confere antes de liberar <small>(o documento entra em Relacionamento › Pedidos do app e só chega ao cliente depois do OK)</small></label>
+        ${a.modo === "assinatura" && temTest ? `<div class="dpa-app-tests"><span>Testemunhas fixas do fluxo do app</span>${sel(0)}${sel(1)}</div>` : ""}
+        <div class="dpa-cfg-rodape"><span class="dpa-app-msg"></span><button type="button" class="btn btn-primary btn-sm dpa-app-salvar">Salvar</button></div>`;
+    },
+
+    ligarApp(tipo, box) {
+      box.querySelectorAll(`input[name="dpa-app-${tipo}"]`).forEach((r) => (r.onchange = () => {
+        const salvo = this.appDe(tipo);
+        const rasc = { modo: r.value, conferir: !!(box.querySelector(".dpa-app-conferir") || {}).checked, testemunhas: salvo.testemunhas };
+        box.innerHTML = this.appHtml(tipo, rasc); this.ligarApp(tipo, box);
+        const m = box.querySelector(".dpa-app-msg"); if (m) { m.textContent = "Não salvo"; m.className = "dpa-app-msg"; }
+      }));
+      const b = box.querySelector(".dpa-app-salvar");
+      if (b) b.onclick = () => this.salvarApp(tipo, box);
+    },
+
+    async salvarApp(tipo, box) {
+      const msg = box.querySelector(".dpa-app-msg");
+      const modo = (box.querySelector(`input[name="dpa-app-${tipo}"]:checked`) || {}).value || "nao";
+      const ts = this.testemunhasDisponiveis();
+      const testemunhas = [...box.querySelectorAll(".dpa-app-test")].map((s) => s.value).filter(Boolean)
+        .map((e) => ts.find((t) => t.email === e) || ((this.appDe(tipo).testemunhas || []).find((t) => t.email === e)) || { nome: e, email: e });
+      if (testemunhas.length === 2 && testemunhas[0].email === testemunhas[1].email) { msg.textContent = "As testemunhas não podem ser a mesma pessoa."; msg.className = "dpa-app-msg is-erro"; return; }
+      if (modo === "assinatura" && box.querySelector(".dpa-app-test") && testemunhas.length < 2) { msg.textContent = "Escolha as 2 testemunhas."; msg.className = "dpa-app-msg is-erro"; return; }
+      const user = (window.AppState && AppState.currentUser) || {};
+      const v = this.mapa[tipo] || (this.mapa[tipo] = { ativo: false });
+      const antes = v.app;
+      v.app = { modo, conferir: !!(box.querySelector(".dpa-app-conferir") || {}).checked, testemunhas: modo === "assinatura" ? testemunhas : [], por: user.name || user.nome || user.email || "", em: new Date().toISOString() };
+      try {
+        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, this.mapa);
+        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        if (document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();
+        this.pintar(tipo);
+        const novo = document.querySelector("#editor-" + tipo + " > .dpa-app") || box;
+        if (!novo.innerHTML) { novo.innerHTML = this.appHtml(tipo); this.ligarApp(tipo, novo); }
+        const m2 = novo.querySelector(".dpa-app-msg");
+        if (m2) { m2.textContent = "✓ Salvo."; m2.className = "dpa-app-msg is-ok"; }
+      } catch (e) {
+        v.app = antes;
+        msg.textContent = "Não foi possível salvar. Tente de novo."; msg.className = "dpa-app-msg is-erro";
+      }
+    },
+
     tipoDoEditor(form) {
       return String(form.id || "").replace(/^editor-/, "");
     },
@@ -506,6 +595,11 @@
           if (!cfg) { cfg = document.createElement("div"); cfg.className = "dpa-cfg"; card.after(cfg); }
           if (!cfg.contains(document.activeElement)) { cfg.innerHTML = this.cfgHtml(tipo); this.ligarCfg(tipo, cfg); }
         } else if (cfg) cfg.remove();
+        let ap = form.querySelector(":scope > .dpa-app");
+        if (!ap) { ap = document.createElement("div"); ap.className = "dpa-app"; (form.querySelector(":scope > .dpa-cfg") || card).after(ap); }
+        else { const ref = form.querySelector(":scope > .dpa-cfg") || card; if (ref.nextSibling !== ap) ref.after(ap); }
+        ap.classList.toggle("is-on", !!(APP_LIBERA[tipo] && this.appDe(tipo).modo !== "nao"));
+        if (!ap.contains(document.activeElement)) { ap.innerHTML = this.appHtml(tipo); this.ligarApp(tipo, ap); }
       }
       const menu = document.getElementById("menu-doc-" + tipo);
       if (menu) {
@@ -521,6 +615,10 @@
         } else if (selo) {
           selo.remove();
         }
+        let robo = menu.querySelector(".dpa-selo-app");
+        const noApp = APP_LIBERA[tipo] && this.appDe(tipo).modo !== "nao";
+        if (noApp && !robo) { robo = document.createElement("span"); robo.className = "dpa-selo-app"; robo.title = "O assistente do app gera este documento"; robo.textContent = "🤖"; menu.appendChild(robo); }
+        else if (!noApp && robo) robo.remove();
       }
       if (window.lucide) lucide.createIcons();
     },

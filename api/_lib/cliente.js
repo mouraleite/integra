@@ -2118,6 +2118,12 @@ let _docs = null;
 function docs() {
   return _docs || (_docs = require("./cliente-documentos").criar({ supabaseAdmin, siengeGet, tituloDoCliente, registrar, contarLog, sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, MSG_PREVIA, so, sha, tipoArquivo, lerSettingJson, SIENGE }));
 }
+// 13/12/2026 (Z64): documentos padrões que o assistente fornece sozinho (Documentos padrões › Pelo assistente do app).
+let _dp = null;
+function dp() {
+  return _dp || (_dp = require("./cliente-docpadrao").criar({ supabaseAdmin, siengeGet, tituloDoCliente, lerParcelas, emJuridico, extratoDoCliente, pagoDoExtrato,
+    registrar, contarLog, clientesDoCpf, emailAtual, mascararEmail, lerSettingJson, sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, MSG_PREVIA, todayIsoSP }));
+}
 function ident() {
   return _ident || (_ident = require("./cliente-identidade").criar({ supabaseAdmin, sendMail, graphMailConfigured, sha, so, registrar, clientesDoCpf, emailAtual, EMAIL_RELACIONAMENTO }));
 }
@@ -2127,7 +2133,7 @@ async function gravarAvaliacao(linha) {
   if (r.error) throw new Error("Não foi possível registrar a avaliação.");
 }
 function ia() {
-  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao }));
+  return _ia || (_ia = require("./cliente-ia").criar({ contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao, docpadrao: () => dp() }));
 }
 // Equipe (login Microsoft + permissão de Cobrança): fila de verificações de primeiro acesso.
 async function equipe(req) {
@@ -2275,6 +2281,15 @@ module.exports = async function handler(req, res) {
     if (acao === "cessao-enviar") return responder(res, 200, await cessaoEnviar(s, corpo, ip));
     if (acao === "vencimento-opcoes") return responder(res, 200, await vencimentoOpcoes(s, corpo));
     if (acao === "vencimento-pedir") return responder(res, 200, await vencimentoPedir(s, corpo, ip));
+    if (acao === "docpadrao-opcoes") return responder(res, 200, await dp().opcoes(s, corpo));
+    if (acao === "docpadrao-gerar") {
+      if (passouLimite("dp:" + s.cpf, 4, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      return responder(res, 200, await dp().gerar(s, corpo, ip));
+    }
+    if (acao === "docpadrao-baixar") {
+      if (passouLimite("dpb:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      return responder(res, 200, await dp().baixar(s, corpo));
+    }
     return responder(res, 400, { erro: "Ação inválida." });
   } catch (e) {
     const st = e && e.http ? e.http : 500;

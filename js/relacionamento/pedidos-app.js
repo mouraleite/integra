@@ -4,7 +4,7 @@
    deixa usuário ativo ler e atualizar). "Confirmar registro" grava detalhe.registroOk: o app do cliente passa a
    mostrar "Registro ok" no lote quitado. "Pedir de novo" volta o pedido para o cliente reenviar a matrícula. */
 (function () {
-  const TIPOS = { registro: "📄 Matrícula", atendimento: "💬 Atendimento", cessao: "🔁 Cessão", renegociacao: "🤝 Renegociação", antecipacao: "⏩ Antecipação" };
+  const TIPOS = { registro: "📄 Matrícula", atendimento: "💬 Atendimento", cessao: "🔁 Cessão", renegociacao: "🤝 Renegociação", antecipacao: "⏩ Antecipação", documento: "🤖 Documento" };
   const ST = { novo: "Novo", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado", refazer: "Aguardando o cliente" };
   const ABERTOS = ["novo", "em_atendimento"];
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -44,7 +44,7 @@
       const L = this.filtrados();
       const linhas = L.map((p) => {
         const st = p.status || "novo";
-        const qtd = ((p.detalhe && (p.detalhe.arquivos || p.detalhe.documentos)) || []).length;
+        const qtd = ((p.detalhe && (p.detalhe.arquivos || p.detalhe.documentos || (p.detalhe.arquivo ? [p.detalhe.arquivo] : null))) || []).length;
         return `<tr class="is-clicavel${st === "novo" ? " is-alerta" : ""}" tabindex="0" role="button" data-pa-id="${esc(p.id)}">
           <td>${esc(dataHora(p.criado_em))}</td><td>${esc(TIPOS[p.tipo] || p.tipo)}</td>
           <td title="${esc(p.cliente)}">${esc(p.cliente || "—")}</td><td>${esc(p.titulo || "—")}</td>
@@ -74,10 +74,12 @@
       const p = this.lista.find((x) => String(x.id) === String(id)); if (!p) return;
       this.fechar();
       const d = p.detalhe || {};
-      const arqs = d.arquivos || d.documentos || [];
+      const arqs = d.arquivos || d.documentos || (d.arquivo ? [d.arquivo] : []);
       const img = (a) => /\.(jpe?g|png)$/i.test(a.caminho || "") ? `<a href="${esc(linkArq(a))}" target="_blank" rel="noopener"><img src="${esc(linkArq(a))}" alt="${esc(a.nome)}" loading="lazy"></a>` : `<a class="pa-pdf" href="${esc(linkArq(a))}" target="_blank" rel="noopener">📄 ${esc(a.nome || "Arquivo")}</a>`;
       const st = p.status || "novo";
-      const acoes = p.tipo === "registro"
+      const acoes = p.tipo === "documento" && !d.envelopeId
+        ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="concluido">Concluir com resposta</button><button type="button" class="btn btn-primary" data-pa-acao="liberar">✅ Liberar ao cliente</button>`
+        : p.tipo === "registro"
         ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="refazer">Pedir de novo</button><button type="button" class="btn btn-primary" data-pa-acao="confirmar">✅ Confirmar registro</button>`
         : `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-primary" data-pa-acao="concluido">Concluir com resposta</button>`;
       const m = document.createElement("div");
@@ -88,6 +90,9 @@
         <div class="pa-modal-corpo">
           <p class="pa-st">Situação: <b>${esc(ST[st] || st)}</b>${p.atendido_por ? " · por " + esc(p.atendido_por) : ""}${p.respondido_em ? " em " + esc(dataHora(p.respondido_em)) : ""}</p>
           ${p.tipo === "registro" ? `<p class="pa-dica">O cliente informou que o lote quitado já tem escritura e registro. Confira a matrícula: ao confirmar, o app do cliente passa a mostrar "Registro ok" e não pede mais o registro. Lembre de atualizar Relacionamento › Registro.</p>` : ""}
+          ${p.tipo === "documento" ? `<p class="pa-dica">${esc(d.nome || "Documento")} gerado pelo assistente do app${d.modo === "assinatura" ? " (fluxo com assinatura digital)" : ""}.
+            ${d.envelopeId ? "Enviado ao cliente pela Clicksign: acompanhe em Documentos em assinatura." : d.erroClicksign ? "A Clicksign não recebeu o envio: gere e mande para assinatura pelo Integra." : d.semEmail ? "O cliente não tem e-mail no cadastro para a assinatura." : (d.faltam || []).length ? "Faltou no modelo: " + esc(d.faltam.join(", ")) + ". Não libere este arquivo: gere o documento pelo Integra e responda com Concluir." : "Confira o PDF: ao liberar, o cliente baixa em Meus pedidos e recebe o aviso."}
+            ${d.terceiro ? "<br>Pessoa autorizada: " + esc(d.terceiro.nome) + " · CPF " + esc(d.terceiro.cpf) + " · " + esc(d.terceiro.telefone) : ""}</p>` : ""}
           ${p.mensagem ? `<div class="pa-msg"><small>Recado do cliente</small>${esc(p.mensagem)}</div>` : ""}
           ${arqs.length ? `<div class="pa-arqs">${arqs.map(img).join("")}</div>` : ""}
           ${p.resposta ? `<div class="pa-msg"><small>Resposta enviada</small>${esc(p.resposta)}</div>` : ""}
@@ -115,6 +120,10 @@
       } else if (acao === "confirmar") {
         upd = { status: "concluido", resposta: txt || "Registro do lote confirmado pelo Relacionamento. Obrigado!", atendido_por: quem(), respondido_em: agora,
           detalhe: Object.assign({}, p.detalhe || {}, { registroOk: true, confirmadoPor: quem(), confirmadoEm: agora }) };
+      } else if (acao === "liberar") {
+        if (((p.detalhe || {}).faltam || []).length) return falha("Faltou dado neste documento: gere pelo Integra e use Concluir com resposta.");
+        upd = { status: "concluido", resposta: txt || "Seu documento está pronto: toque em Baixar.", atendido_por: quem(), respondido_em: agora,
+          detalhe: Object.assign({}, p.detalhe || {}, { liberado: true, liberadoPor: quem(), liberadoEm: agora }) };
       } else {
         if (txt.length < 5) return falha("Escreva a resposta ao cliente.");
         upd = { status: "concluido", resposta: txt, atendido_por: quem(), respondido_em: agora };

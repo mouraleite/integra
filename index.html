@@ -2438,6 +2438,30 @@
           .dpa-chave input:checked + .dpa-trilho .dpa-bola { left: 21px; }
           .dpa-chave input:focus-visible + .dpa-trilho { box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.25); }
           .dpa-chave em { font-style: normal; font-size: 0.76rem; font-weight: 700; color: #475569; min-width: 62px; }
+          .dpa-app { margin: 0 0 16px; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; font-size: .8rem; color: #334155; }
+          .dpa-app.is-on { border-color: #bbf7d0; background: #f0fdf4; }
+          .dpa-app-cab { display: flex; gap: 10px; align-items: flex-start; }
+          .dpa-app-ic { font-size: 1.3rem; line-height: 1; }
+          .dpa-app-cab div { display: flex; flex-direction: column; gap: 2px; }
+          .dpa-app-cab strong { font-size: .9rem; color: #1e293b; }
+          .dpa-app-regra, .dpa-app-trava { margin: 8px 0 10px; color: #475569; }
+          .dpa-app-trava { margin-bottom: 0; color: #64748b; font-style: italic; }
+          .dpa-app-ops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+          .dpa-app-op { display: flex; flex-direction: column; gap: 2px; padding: 9px 10px 9px 30px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; cursor: pointer; position: relative; }
+          .dpa-app-op input { position: absolute; left: 10px; top: 11px; margin: 0; }
+          .dpa-app-op b { color: #1e293b; font-size: .82rem; }
+          .dpa-app-op small { color: #64748b; font-size: .72rem; }
+          .dpa-app-op.on { border-color: #16a34a; box-shadow: 0 0 0 2px rgba(22, 163, 74, .15); }
+          .dpa-app-op.off { opacity: .55; cursor: not-allowed; }
+          .dpa-app-conf { display: flex; gap: 6px; align-items: baseline; margin: 10px 0 0; cursor: pointer; }
+          .dpa-app-conf small { color: #64748b; }
+          .dpa-app-tests { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+          .dpa-app-tests span { font-weight: 600; color: #1e293b; }
+          .dpa-app-tests select { height: 32px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px; min-width: 200px; }
+          .dpa-app-msg { font-size: .76rem; color: #64748b; }
+          .dpa-app-msg.is-ok { color: #15803d; } .dpa-app-msg.is-erro { color: #b91c1c; }
+          .dpa-selo-app { margin-left: 4px; font-size: .8rem; }
+          @media (max-width: 900px) { .dpa-app-ops { grid-template-columns: 1fr; } }
           #doc-editor-area { padding: 22px 28px !important; background: #fff; }
           #doc-editor-area .doc-fmt-bar { background: #fff; border-style: dashed; }
           #doc-editor-area .doc-fmt-hint { line-height: 1.45; }

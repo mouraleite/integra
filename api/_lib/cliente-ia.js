@@ -83,6 +83,20 @@ const FERRAMENTAS = [
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
+/* 13/12/2026 (Z64): documentos padrões que o assistente gera sozinho. A ferramenta só entra quando algum modelo está
+   liberado em Documentos padrões › Pelo assistente do app; ela confere a regra do modelo e prepara o cartão (nada é
+   gerado sem o toque do cliente). */
+function ferramentaDocPadrao(lib) {
+  return { name: "documento_padrao", description: "Gera um documento padrão da Moura Leite para o cliente pelo app: " + lib.map((m) => m.tipo + " = " + m.nome).join("; ") +
+    ". Confere se o contrato permite (ex.: termo de quitação só com o contrato quitado) e mostra ao cliente o cartão para gerar" +
+    " (o cliente toca para gerar; nada sai sem o toque dele). Se não puder, devolve o motivo. Título vazio se o cliente só tem um contrato.", strict: true,
+    input_schema: obj({ tipo: { type: "string", enum: lib.map((m) => m.tipo) }, titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) };
+}
+function regraDocPadrao(lib) {
+  return "Documentos que você pode gerar pelo app (ferramenta documento_padrao): " + lib.map((m) => m.nome + (m.modo === "assinatura" ? " (vai para assinatura digital pelo celular)" : " (o cliente baixa na hora)") + (m.conferir ? ", conferido pela equipe antes de liberar" : "")).join("; ") +
+    ". Quando o cliente pedir um desses documentos (ex.: \"um documento que prove que paguei tudo\" = Termo de quitação; \"autorizar alguém a tratar do meu lote\" = Autorização de terceiros), use documento_padrao em vez de transferir para a central. Se a ferramenta disser que não pode, explique o motivo em 1 frase e ofereça a central. Para a Autorização de terceiros, o cartão pede nome, CPF, RG e telefone da pessoa: não pergunte esses dados no chat. Na resposta, 1 frase: diga que é só tocar no botão.";
+}
+
 /* 11/12/2026: "Realize seu sonho da casa própria". Quando o cliente toca no botão do card (ou na sugestão do chat), o app
    manda modo "financiamento": entra este 3º bloco de instruções e a ferramenta encaminhar_financiamento. O agente
    acolhe, pergunta uma coisa por vez e, no fim, prepara o botão "Falar com nosso time" (pedido + WhatsApp da central). */
@@ -125,7 +139,8 @@ function resumoFinanciamento(d, lote) {
 
 
 function criar(ctx) {
-  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao } = ctx;
+  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao, docpadrao } = ctx;
+  async function docsLiberados() { try { return docpadrao ? await docpadrao().liberados() : []; } catch (e) { return []; } }
 
   // Orientações da equipe (Base de conhecimento, settings/ia_orientacoes), com cache de 5 minutos.
   let _ori = { em: 0, txt: "" };
@@ -295,6 +310,18 @@ function criar(ctx) {
         regras: "o contrato precisa estar em dia, inclusive a parcela do mês; o cliente envia pelo app os documentos do novo titular para análise de crédito: CNH (substitui RG e CPF) ou RG e CPF, comprovante de endereço e certidão de casamento ou de nascimento; há a taxa de cessão do ano; depois da análise a equipe responde em Meus pedidos"
       };
     }
+    if (nome === "documento_padrao") {
+      const D = await lerContratos();
+      const lista = D.contratos || [];
+      const c = lista.find((x) => String(x.titulo) === String(input.titulo || "").replace(/\D/g, "")) || (lista.length === 1 ? lista[0] : null);
+      if (!c) return { erro: "informe o título: o cliente tem mais de um contrato", titulos: lista.map((x) => ({ titulo: x.titulo, lotes: x.unidades })) };
+      const o = await docpadrao().opcoes(s, { titulo: c.titulo });
+      const m = (o.modelos || []).find((x) => x.tipo === input.tipo);
+      if (!m) return { pode: false, motivo: "Este documento é emitido pela nossa central.", orientacao: "ofereça a central com abrir_atendimento" };
+      if (!m.pode) return { pode: false, motivo: m.motivo, orientacao: m.central ? "ofereça a central com abrir_atendimento" : "explique o motivo" };
+      acoes.push({ tipo: "docpadrao", doc: m.tipo, nome: m.nome, modo: m.modo, conferir: !!m.conferir, titulo: c.titulo, lote: (c.unidades || []).join(", ") });
+      return { pode: true, mostrado_ao_cliente: "cartão " + (m.modo === "assinatura" ? "Gerar e enviar para assinar" : "Gerar e baixar") + " do " + m.nome, conferido_pela_equipe: !!m.conferir };
+    }
     if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }
     if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }
     if (nome === "abrir_atendimento") {
@@ -362,14 +389,16 @@ function criar(ctx) {
     const ori = teste ? teste.txt : await orientacoes();
     const fin = corpo.modo === "financiamento";
     const voz = corpo.voz === true;
+    const libDoc = fin ? [] : await docsLiberados();
+    const ferramentas = fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : (libDoc.length ? FERRAMENTAS.concat(ferramentaDocPadrao(libDoc)) : FERRAMENTAS);
     let resposta = "", recusou = false;
     for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
       const r = await api.beta.messages.create({
         model: MODELO, max_tokens: 4000,
         betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         output_config: { effort: "low" },
-        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : []),
-        tools: fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : FERRAMENTAS,
+        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : [], libDoc.length ? [{ type: "text", text: regraDocPadrao(libDoc) }] : []),
+        tools: ferramentas,
         messages
       });
       uso.push(r.usage);
@@ -482,4 +511,4 @@ function botoesAssuntos(cfg) {
   return assuntosAtivos(cfg).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0)).map((x) => ({ titulo: limpa(x.titulo, 60), icone: limpa(x.icone, 8) }));
 }
 
-module.exports = { separarSugestoes, criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };
+module.exports = { ferramentaDocPadrao, regraDocPadrao, separarSugestoes, criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };

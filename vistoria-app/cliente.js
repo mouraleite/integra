@@ -1614,6 +1614,8 @@
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    // 13/12/2026 (Z64): documento padrão gerado pelo assistente (Documentos padrões › Pelo assistente do app).
+    if (a.tipo === "docpadrao") return htmlDocPadrao(a, i, j, b);
     // 13/12/2026: pergunta "Conseguiu…?" com Sim (finaliza o atendimento) e Não (o assistente ajuda).
     if (a.tipo === "fim_sim") return b("👍 Sim", "");
     if (a.tipo === "fim_nao") return b("Não");
@@ -1632,6 +1634,17 @@
       : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.</small></div>`;
     return "";
   }
+  const rotDocPadrao = (a) => (a.modo === "assinatura" ? "✍️ Gerar e enviar para assinar" : "📄 Gerar e baixar");
+  function htmlDocPadrao(a, i, j, b) {
+    if (a.feito) {
+      if (a.status === "concluido") return `<div class="ch-dp">${b("📄 Baixar " + esc(a.nome || "documento"), "")}<small>Fica também em Meus pedidos.</small></div>`;
+      return `<div class="ok">${esc(a.msg || "Pedido recebido.")}</div>`;
+    }
+    const campo = (k, rot, tipo, ph) => `<label><span>${rot}</span><input data-dpt="${i}|${j}|${k}" type="${tipo || "text"}" ${tipo === "tel" ? 'inputmode="numeric"' : ""} placeholder="${ph || ""}" autocomplete="off"></label>`;
+    const form = a.doc === "terceiros" ? `<div class="ch-dp-form"><b>Pessoa que você autoriza</b>${campo("nome", "Nome completo")}${campo("cpf", "CPF", "tel", "000.000.000-00")}${campo("rg", "RG")}${campo("telefone", "Telefone com DDD", "tel", "(14) 99999-9999")}</div>` : "";
+    return `<div class="ch-dp">${form}${b(rotDocPadrao(a), "")}<small><b>${esc(a.nome || "Documento")}${a.lote ? " · " + esc(a.lote) : ""}</b> · ${a.conferir ? "Nossa equipe confere antes de liberar para você." : a.modo === "assinatura" ? "Você recebe o link para assinar pelo celular no seu e-mail." : "O PDF abre na hora."}</small></div>`;
+  }
+  function abrirLink(o) { const w = window.open(o.url, "_blank"); if (!w) location.href = o.url; }
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
   // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
   let assuntosChat = null;
@@ -1909,6 +1922,23 @@
           if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
           if (a.tipo === "cessao") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "cessao"; return painelCessao(c); }
           if (a.tipo === "vencimento") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "vencimento"; return painelVencimento(c); }
+          if (a.tipo === "docpadrao") {
+            if (a.feito) {
+              if (a.status !== "concluido" || !a.pedido) return;
+              try { abrirLink(await api("docpadrao-baixar", { id: a.pedido })); } catch (e) { alert(e.message); }
+              return;
+            }
+            let terceiro;
+            if (a.doc === "terceiros") { const v = (k) => ((lista.querySelector(`[data-dpt="${i}|${j}|${k}"]`) || {}).value || "").trim(); terceiro = { nome: v("nome"), cpf: v("cpf"), rg: v("rg"), telefone: v("telefone") }; }
+            b.disabled = true; b.textContent = "Gerando…";
+            try {
+              const o = await api("docpadrao-gerar", { tipo: a.doc, titulo: a.titulo, terceiro });
+              Object.assign(a, { feito: true, status: o.status, pedido: o.pedido || null, msg: o.mensagem || "" });
+              est.pedidos = null; guardarChat(C); redesenhar();
+              if (o.url) abrirLink(o);
+            } catch (e) { b.disabled = false; b.innerHTML = rotDocPadrao(a); alert(e.message); }
+            return;
+          }
           if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
           if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
@@ -2689,9 +2719,14 @@
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado", refazer: "Envie de novo" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "documento" ? "🤖 " + esc((p.detalhe && p.detalhe.nome) || "Documento") : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
-          ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
+          ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}${p.tipo === "documento" && p.status === "concluido" && !(p.detalhe && p.detalhe.envelopeId) ? `<button type="button" class="btn sec ped-baixar" data-dpbaixar="${esc(p.id)}">📄 Baixar</button>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
+      document.querySelectorAll("[data-dpbaixar]").forEach((bt) => (bt.onclick = async () => {
+        bt.disabled = true;
+        try { abrirLink(await api("docpadrao-baixar", { id: Number(bt.getAttribute("data-dpbaixar")) || bt.getAttribute("data-dpbaixar") })); } catch (e) { alert(e.message); }
+        bt.disabled = false;
+      }));
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
   }
 
