@@ -321,7 +321,7 @@
       }; });
       const va = wrap.querySelector("[data-fpvalidar]"); if (va) va.onclick = async () => {
         va.disabled = true;
-        try { await api({ acao: "validar", chave: l.chave, grupo: l.grupo, desfazer: !!(a && a.validado) }); toast(a && a.validado ? "Validação desfeita." : "Validado. A avaliação não mudou."); fechar(); await this.carregar();
+        try { await api({ acao: "validar", chave: l.chave, grupo: l.grupo, desfazer: !!(a && a.validado) }); fechar(); await this.carregar();
           if (!(a && a.validado) && proximo && ((this.dados && this.dados.linhas) || []).some((x) => x.chave === proximo)) this.ver(proximo); }
         catch (e) { va.disabled = false; toast(e.message || String(e), "error"); }
       };
