@@ -271,7 +271,7 @@
           ${a && a.manual ? `<div class="fp-meta" style="margin-top:4px">Marcado por ${esc(String(a.manual.por || "").split("@")[0])} em ${dataBr(a.manual.em)}${a.manual.motivo ? " · motivo: " + esc(MOTIVO_ROT[a.manual.motivo] || a.manual.motivo) + (a.manual.detalhe ? " (" + esc(a.manual.detalhe) + ")" : "") : ""}</div>` : ""}
           ${a && a.validado ? `<div class="fp-meta" style="margin-top:4px;color:#166534"><b>✓ Validado</b> por ${esc(String(a.validado.por || "").split("@")[0])} em ${dataBr(a.validado.em)} · a avaliação continua a do ${a.manual ? "operador" : l.vistoria ? "vistoria/satélite" : "satélite"}; o OK é só conferência.</div>` : ""}</div>
         <!-- 12/12/2026 (pedido): o operador vê só o satélite do Google, grande; a foto da Esri (a da análise) não aparece. -->
-        <div class="fp-mg so-google" id="fp-mg"><div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google · quadrado = ${LADO_M} × ${LADO_M} m, círculo = raio de ${RAIO_M} m do ponto do lote. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
+        <div class="fp-mg so-google" id="fp-mg"><div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google · quadrado = ${LADO_M} × ${LADO_M} m, círculo = raio de ${RAIO_M} m do ponto do lote<span id="fp-malha"></span>. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
           ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="quente">🔥 Terraplanagem</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button><button type="button" class="fp-bt${a && a.validado ? " fp-ok" : ""}" data-fpvalidar title="Só registra que você conferiu. Não muda a avaliação.">${a && a.validado ? "✓ Validado · desfazer" : "✓ Validado"}</button>` : ""}
           ${pode ? `<div class="fp-motivo" id="fp-motivo" hidden></div>` : ""}
@@ -349,7 +349,24 @@
           window.L.circle([l.lat, l.lng], { radius: RAIO_M, color: "#facc15", weight: 2, fillOpacity: 0.05 }).addTo(map);
           window.L.circleMarker([l.lat, l.lng], { radius: 3, color: "#facc15", fillOpacity: 1 }).addTo(map);
           window.L.rectangle(quadro, { color: "#ffffff", weight: 1, dashArray: "4 4", fill: false }).addTo(map);
-          this._mapa = map; setTimeout(() => { try { map.invalidateSize(); map.fitBounds(quadro, { padding: [8, 8], maxZoom: 22 }); } catch (e) {} }, 150);
+          // 13/12/2026: demarcação dos lotes (malha do KMZ) num raio de 50 m; a vista abre nesse raio e o lote do ponto fica em amarelo.
+          const R50 = 50, dLat50 = R50 / 111320, dLng50 = R50 / (111320 * Math.cos(l.lat * Math.PI / 180));
+          const vista = [[l.lat - dLat50, l.lng - dLng50], [l.lat + dLat50, l.lng + dLng50]];
+          map.fitBounds(vista, { padding: [4, 4], maxZoom: 22 });
+          const dentro = (pt, anel) => { let c = false; for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) { const a = anel[i], b = anel[j]; if ((a[0] > pt[0]) !== (b[0] > pt[0]) && pt[1] < (b[1] - a[1]) * (pt[0] - a[0]) / (b[0] - a[0]) + a[1]) c = !c; } return c; };
+          api({ acao: "poligonos", chave: l.chave, lat: l.lat, lng: l.lng, raio: R50 }).then((o) => {
+            if (this._mapa !== map) return;
+            const itens = (o && o.itens) || [];
+            let meu = null;
+            itens.forEach((p) => {
+              const fechado = p.length >= 4 && Math.abs(p[0][0] - p[p.length - 1][0]) < 1e-6 && Math.abs(p[0][1] - p[p.length - 1][1]) < 1e-6;
+              if (fechado && !meu && dentro([l.lat, l.lng], p)) { meu = p; return; }
+              (fechado ? window.L.polygon(p, { color: "#ffffff", weight: 1.5, opacity: 0.9, fill: false, interactive: false }) : window.L.polyline(p, { color: "#ffffff", weight: 1.5, opacity: 0.9, interactive: false })).addTo(map);
+            });
+            if (meu) window.L.polygon(meu, { color: "#facc15", weight: 3, fillColor: "#facc15", fillOpacity: 0.08, interactive: false }).addTo(map);
+            const leg = wrap.querySelector("#fp-malha"); if (leg) leg.textContent = itens.length ? ` · linhas brancas = demarcação dos lotes num raio de ${R50} m${meu ? " (o lote em amarelo)" : ""}` : " · sem demarcação do KMZ para este lote";
+          }).catch(() => {});
+          this._mapa = map; setTimeout(() => { try { map.invalidateSize(); map.fitBounds(vista, { padding: [4, 4], maxZoom: 22 }); } catch (e) {} }, 150);
         } catch (e) { console.warn("[Financiamentos em potencial] mapa:", e); }
       }
     },

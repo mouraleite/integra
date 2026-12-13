@@ -573,6 +573,45 @@ async function calcularVp(corpo, email) {
 }
 
 // Imagem recortada (com o círculo de 5 m) para o 👁: a mesma que foi analisada.
+/* 13/12/2026: contorno dos lotes (malha do KMZ, campo "quadras") num raio de até 80 m do ponto do lote, para a
+   janela do lote mostrar a demarcação dos vizinhos por cima do satélite. Cache de 10 min por empreendimento. */
+const malhaCache = new Map();
+function pontosDaMalha(coords) {
+  return String(coords || "").trim().split(/\s+/).map((t) => { const [lng, lat] = t.split(",").map(Number); return [lat, lng]; })
+    .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+}
+async function malhaDe(cc) {
+  const c = malhaCache.get(cc);
+  if (c && Date.now() - c.t < 6e5) return c.itens;
+  const r = await db().from("kmz_coordinates").select("quadras").eq("id", cc).maybeSingle();
+  if (r.error) throw r.error;
+  const itens = (Array.isArray(r.data && r.data.quadras) ? r.data.quadras : []).map((q) => pontosDaMalha(q && (q.coords || q.coordinates))).filter((p) => p.length >= 2);
+  malhaCache.set(cc, { t: Date.now(), itens });
+  return itens;
+}
+// Distância em metros do ponto (lat0, lng0) até o segmento a-b (plano local, suficiente para dezenas de metros).
+function distSeg(lat0, lng0, a, b) {
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  const ax = (a[1] - lng0) * kx, ay = (a[0] - lat0) * ky, bx = (b[1] - lng0) * kx, by = (b[0] - lat0) * ky;
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+async function poligonos(corpo) {
+  const cc = String(corpo.chave || "").split("|")[0].replace(/\D/g, "");
+  const lat = Number(corpo.lat), lng = Number(corpo.lng);
+  const raio = Math.min(80, Math.max(10, Number(corpo.raio) || 50));
+  if (!cc || !Number.isFinite(lat) || !Number.isFinite(lng)) return { itens: [] };
+  const itens = [];
+  for (const p of await malhaDe(cc)) {
+    let d = Infinity;
+    for (let i = 0; i < p.length - 1 && d > raio; i++) d = Math.min(d, distSeg(lat, lng, p[i], p[i + 1]));
+    if (d <= raio) itens.push(p.map((x) => [Math.round(x[0] * 1e7) / 1e7, Math.round(x[1] * 1e7) / 1e7]));
+    if (itens.length >= 400) break;
+  }
+  return { raio, itens };
+}
+
 async function imagem(corpo) {
   const chave = String(corpo.chave || "").slice(0, 60);
   const { linhas } = await montar();
@@ -693,6 +732,7 @@ module.exports = async function handler(req, res) {
     const edita = acesso.admin || acesso.temChave(PERM + "_editar");
     if (corpo.acao === "lista") return responder(res, 200, Object.assign(await lista(), { podeEditar: edita }));
     if (corpo.acao === "imagem") return responder(res, 200, await imagem(corpo));
+    if (corpo.acao === "poligonos") return responder(res, 200, await poligonos(corpo));
     if (!edita) return responder(res, 403, { erro: "Sem permissão para editar (Financiamentos em potencial)." });
     if (corpo.acao === "analisar") return responder(res, 200, await analisar(corpo, email, criarApi));
     if (corpo.acao === "marcar") return responder(res, 200, await marcar(corpo, email));
@@ -704,4 +744,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, validar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos, MOTIVOS_MANUAL, atestar };
+module.exports._teste = { poligonos, distSeg, pontosDaMalha, fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, validar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos, MOTIVOS_MANUAL, atestar };
