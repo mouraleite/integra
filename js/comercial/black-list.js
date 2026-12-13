@@ -32,6 +32,16 @@
   };
   // Motivos da lista "Venda não recomendada" (mesma regra do selo Não vender: black list, sub judice, atraso hoje, score < 450).
   const MOT = { bl: ["Black list", "#111827", "⛔"], sj: ["Sub judice", "#7c2d12", "⚖️"], at: ["Atraso hoje", "#dc2626", "🔴"], sc: ["Score baixo", "#9333ea", "📉"] };
+  // 13/12/2026: sub judice já subentende o atraso: o motivo fica só "Sub judice".
+  const limparMot = (x) => { if (x && x.mot && x.mot.includes("sj")) x.mot = x.mot.filter((k) => k !== "at"); return x; };
+  const motivosCid = (x) => {
+    let p = (x.principais || []).slice();
+    if (x.juridico === "sub_judice") { p = p.filter((m) => !/em atraso hoje|vencida hoje/i.test(m)); if (!p.some((m) => /sub judice/i.test(m))) p.unshift("está no sub judice hoje"); }
+    return p;
+  };
+  const VER = { nao: "Não vender", cautela: "Cautela", sim: "Pode vender", novo: "Sem histórico", "?": "Sem consulta" };
+  const lotesTxt = (x) => [[x.quitados, "quitado", "quitados"], [x.emDia, "em dia", "em dia"], [x.atraso, "em atraso", "em atraso"], [x.distratos, "distrato", "distratos"]]
+    .filter((k) => k[0]).map((k) => k[0] + " " + (k[0] === 1 ? k[1] : k[2])).join(" · ");
   // Score de quem já foi diagnosticado (consulta ou relatório por cidade), guardado no navegador por 24 h.
   const SC_KEY = "crm_bl_scores_v1";
   const lerScores = () => { try { const o = JSON.parse(localStorage.getItem(SC_KEY) || "{}"); const lim = Date.now() - 864e5; Object.keys(o).forEach((k) => { if (!o[k] || o[k].t < lim) delete o[k]; }); return o; } catch (e) { return {}; } };
@@ -50,12 +60,7 @@
   #bl-root .bl-sl-it { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 10px; border: 0; background: none; border-radius: 8px; font: inherit; font-size: .9rem; color: #0f172a; cursor: pointer; text-align: left; }
   #bl-root .bl-sl-it:hover, #bl-root .bl-sl-it.on { background: #f0fdf4; }
   #bl-root .bl-pend { margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; font-size: .86rem; }
-  #bl-root tr.bl-rl { cursor: pointer; }
-  #bl-root tr.bl-rl:hover td { background: #f8fafc; }
-  #bl-root .bl-sc { display: inline-block; min-width: 40px; text-align: center; color: #fff; font-weight: 700; font-size: .8rem; border-radius: 999px; padding: 2px 8px; }
-  #bl-root .bl-vd { display: inline-block; font-weight: 700; font-size: .8rem; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
   #bl-root .bl-lotes { display: flex; flex-wrap: wrap; gap: 4px; }
-  #bl-root .bl-lote { font-size: .75rem; font-weight: 600; border: 1px solid; border-radius: 999px; padding: 1px 8px; white-space: nowrap; background: #fff; }
   #bl-root .bl-acess { margin-top: 8px; font-size: .8rem; color: #64748b; }
   #bl-root .bl-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
   #bl-root .bl-busca { display: flex; gap: 8px; }
@@ -89,7 +94,7 @@
   #bl-root .bl-comp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; }
   #bl-root details.bl-card > summary { cursor: pointer; font-weight: 700; color: #105436; list-style: none; }
   #bl-root details.bl-card > summary::before { content: "▸ "; } #bl-root details.bl-card[open] > summary::before { content: "▾ "; }
-  #bl-root td .bl-meta { display: block; }
+  #bl-root table:not(.cc-table) td .bl-meta { display: block; }
   #bl-root td.n, #bl-root th.n { text-align: right; white-space: nowrap; }
   /* 12/12/2026: quadro Contratos no padrão de tabela do Integra; colunas de valores centralizadas. */
   #bl-root .bl-ct-box { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
@@ -132,9 +137,9 @@
   #bl-root .bl-kpi { background: #f8fafc; border-radius: 9px; padding: 8px 10px; }
   #bl-root .bl-kpi b { display: block; font-size: 1.15rem; color: #0f172a; }
   #bl-root .bl-kpi span { font-size: .72rem; color: #64748b; }
-  #bl-root table { width: 100%; border-collapse: collapse; font-size: .84rem; }
-  #bl-root th { text-align: left; font-size: .72rem; color: #64748b; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; padding: 6px; }
-  #bl-root td { border-bottom: 1px solid #f1f5f9; padding: 6px; }
+  #bl-root table:not(.cc-table) { width: 100%; border-collapse: collapse; font-size: .84rem; }
+  #bl-root table:not(.cc-table) th { text-align: left; font-size: .72rem; color: #64748b; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; padding: 6px; }
+  #bl-root table:not(.cc-table) td { border-bottom: 1px solid #f1f5f9; padding: 6px; }
   #bl-root .bl-comp li { font-size: .84rem; margin: 2px 0; }
   #bl-root .bl-pos { color: #15803d; font-weight: 700; } #bl-root .bl-neg { color: #b91c1c; font-weight: 700; }
   #bl-root h4 { margin: 0 0 8px; color: #105436; }
@@ -150,14 +155,12 @@
   #bl-root .bl-fc:hover { border-color: #105436; }
   #bl-root .bl-fc.on { background: #105436; border-color: #105436; color: #fff; } #bl-root .bl-fc.on b { color: #d1fae5; }
   /* 12/12/2026: listas no padrão de tabela do Integra (cc-table: cabeçalho verde fixo, zebra, uma linha por cliente). */
-  #bl-root .bl-t1wrap.cc-scroll { max-height: calc(100vh - 250px); }
-  #bl-root table.bl-t1.cc-table { min-width: 1040px; font-size: .76rem; }
-  #bl-root table.bl-t1.cc-table thead th { white-space: nowrap; padding: 8px 8px; color: #fff; background: #1b8253; text-transform: none; letter-spacing: 0; font-size: .74rem; }
-  #bl-root table.bl-t1.cc-table td { padding: 6px 8px; height: 24px; }
-  #bl-root table.bl-t1 td .bl-meta { display: inline; }
-  #bl-root table.bl-t1 .c { text-align: center; } #bl-root table.bl-t1 th.n, #bl-root table.bl-t1 td.n { text-align: right; }
+  /* 13/12/2026: tabela padrão do centro de custo (cc-table): sem cor, padding ou fonte próprios; sem rolagem lateral. */
+  #bl-root .bl-t1wrap.cc-scroll { max-height: calc(100vh - 250px); overflow-x: hidden; }
+  #bl-root table.bl-t1 td .bl-doc { color: #64748b; margin-left: 6px; font-weight: 400; }
+  #bl-root table.bl-t1 td.bl-ac { overflow: visible; }
   #bl-root table.bl-t1 .bl-ck { width: 16px; height: 16px; accent-color: #105436; margin: 0; cursor: pointer; vertical-align: middle; }
-  #bl-root .bl-ext { border: 1px solid #b7d4c3; background: #fff; border-radius: 7px; width: 30px; height: 26px; padding: 0; font-size: .85rem; line-height: 1; cursor: pointer; }
+  #bl-root .bl-ext { border: 1px solid #b7d4c3; background: #fff; border-radius: 7px; width: 28px; height: 22px; padding: 0; font-size: .85rem; line-height: 1; cursor: pointer; }
   #bl-root .bl-ext:hover { background: #e7f6ee; } #bl-root .bl-ext[disabled] { opacity: .6; cursor: wait; }
   #bl-root .bl-lt { color: #334155; } #bl-root .bl-lt i { font-style: normal; color: #94a3b8; }
   /* Barra: filtros à esquerda, ações à direita, todas na mesma altura e sem encavalar. */
@@ -168,8 +171,7 @@
   #bl-root .bl-acoes .bl-bt[disabled] { opacity: .5; cursor: not-allowed; }
   #bl-root .bl-nm { font-weight: 700; color: #0f172a; } #bl-root .bl-cd { color: #94a3b8; font-size: .72rem; margin-left: 6px; font-weight: 500; }
   #bl-root .bl-ord { background: none; border: 0; color: inherit; font: inherit; font-weight: 700; cursor: pointer; padding: 0; white-space: nowrap; } #bl-root .bl-ord.on { text-decoration: underline; }
-  #bl-root .bl-mot { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; margin-right: 4px; color: #fff; }
-  #bl-root .bl-jz { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; }
+  #bl-root table.bl-t1 .cc-selo-alerta { margin-right: 4px; }
   #bl-root .bl-mais { display: block; margin: 10px auto 0; }
   #bl-root .bl-sub { font-size: .8rem; color: #64748b; margin: 0 0 8px; }`;
 
@@ -490,48 +492,111 @@
       } catch (e) { toast("Não foi possível salvar: " + (e.message || e), "error"); }
       this.render();
     },
-    async gerarCidade(cidade) {
+    /* 13/12/2026: cidade grande mais leve.
+       1) só os clientes da cidade vêm do banco (filtro no endereço), sem baixar a base inteira;
+       2) prévio na hora pelo estoque: black list, sub judice ou parcela vencida hoje já dão "Não vender" sem o Sienge;
+       3) o Sienge confere o resto, primeiro quem tem contrato em dia (5 por vez);
+       4) o resultado fica salvo por 7 dias (settings/black_list_cidade_*, sem nome nem CPF): reabrir é imediato. */
+    chaveCidade(c) { return "black_list_cidade_" + String(c || "").replace(/[^A-Z0-9]+/g, "_").toLowerCase(); },
+    async lerCacheCidade(cidade) {
+      try { const snap = await DadosNucleo.lerSetting(this.chaveCidade(cidade)); const d = snap && snap.exists && snap.exists() && snap.data(); return (d && d.itens) || {}; } catch (e) { return {}; }
+    },
+    async salvarCacheCidade(cidade, itens) {
+      try { await DadosNucleo.gravarSetting(this.chaveCidade(cidade), { cidade, em: new Date().toISOString(), por: usuario(), itens }); } catch (e) { console.warn("[Black list] cache da cidade", e); }
+    },
+    paraCache(d) {
+      return { t: Date.now(), sc: d.score ?? null, fx: d.faixa || "", nv: d.nivel, vd: d.veredito || "", pr: (d.principais || []).slice(0, 4), ob: (d.obs || []).slice(0, 3), pe: (d.pendencias || []).slice(0, 3),
+        q: d.quitados || 0, ed: d.emDia || 0, at: d.atraso || 0, di: d.distratos || 0, vc: d.vencidas || 0, jz: d.juridico || "", tit: (d.tit || []).slice(0, 6) };
+    },
+    deCache(s) {
+      return { score: s.sc, faixa: s.fx, nivel: s.nv, veredito: s.vd, principais: s.pr || [], obs: s.ob || [], pendencias: s.pe || [], motivos: (s.pr || []).concat(s.ob || []),
+        quitados: s.q, emDia: s.ed, atraso: s.at, distratos: s.di, vencidas: s.vc, juridico: s.jz, tit: s.tit || [], salvoEm: s.t };
+    },
+    async gerarCidade(cidade, forcar) {
       const C = this.cid;
       if (!cidade || C.rodando) return;
       C.cidade = cidade; C.filtro = ""; C.q = ""; C.lim = 300; C.sel = new Set();
-      if (C.cache[cidade]) { C.rel = C.cache[cidade]; return this.render(); }
-      C.rodando = true; C.cancelar = false; C.feitos = 0; C.total = 0; C.rel = []; this.render();
+      if (!forcar && C.cache[cidade]) { C.rel = C.cache[cidade]; return this.render(); }
+      C.rodando = true; C.cancelar = false; C.feitos = 0; C.total = 0; C.rel = []; C.salvos = 0; this.render();
       this.nr.em = 0; // a lista "Não recomendada" relê os scores guardados
       try {
-        // Clientes da cidade (o nome no cadastro pode ter acento: compara sem acento).
+        // 1) Clientes da cidade, filtrados no banco (vogais e C viram curinga por causa dos acentos; confere sem acento aqui).
+        const pad = "%" + cidade.replace(/[AEIOUC]/g, "_") + "%";
         const clientes = [];
         for (let de = 0; de < 60000; de += 1000) {
-          const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj, cidade:addresses->0->>city, bairro:addresses->0->>neighborhood").range(de, de + 999);
+          const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj, is_subjudice, cidade:addresses->0->>city").ilike("addresses->0->>city", pad).order("id").range(de, de + 999);
           if (r.error) throw r.error;
           (r.data || []).forEach((x) => { if (this.normCidade(x.cidade) === cidade) clientes.push(x); });
           if (!r.data || r.data.length < 1000) break;
         }
-        // Só quem tem lote no estoque (comprou alguma vez).
-        const comLote = new Set();
+        // 2) Lotes de cada cliente no estoque (só quem comprou alguma vez entra).
+        const E = {};
         const ids = clientes.map((x) => String(x.id));
         for (let i = 0; i < ids.length; i += 300) {
-          const r = await window.sb.from("estoque_comercial").select("customer_id").in("customer_id", ids.slice(i, i + 300)).limit(5000);
-          (r.data || []).forEach((x) => comLote.add(String(x.customer_id)));
+          const r = await window.sb.from("estoque_comercial").select("customer_id, kpi_vencidas, rel_fin, quitado").in("customer_id", ids.slice(i, i + 300)).limit(5000);
+          if (r.error) throw r.error;
+          (r.data || []).forEach((l) => {
+            const k = E[String(l.customer_id)] || (E[String(l.customer_id)] = { q: 0, a: 0, v: 0, d: 0, venc: 0 });
+            const rf = String(l.rel_fin || "");
+            if (/distrat/i.test(rf)) k.d++;
+            else if (l.quitado === true || /quitado/i.test(rf)) k.q++;
+            else if (Number(l.kpi_vencidas) > 0) { k.v++; k.venc += Number(l.kpi_vencidas) || 0; }
+            else k.a++;
+          });
         }
-        const fila = clientes.filter((x) => comLote.has(String(x.id))).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        const salvo = forcar ? {} : await this.lerCacheCidade(cidade);
+        const lim = Date.now() - 7 * 864e5;
+        const fila = [];
+        clientes.filter((x) => E[String(x.id)]).sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach((x) => {
+          const id = String(x.id), e = E[id], bl = this.naLista(id);
+          const base = { id, name: x.name, cpf: x.cpf, cnpj: x.cnpj, blackList: !!bl, quitados: e.q, emDia: e.a, atraso: e.v, distratos: e.d };
+          if (bl || x.is_subjudice || e.v) {
+            const mot = bl ? "está na black list do Comercial" + (bl.motivo ? ": " + bl.motivo : "") : x.is_subjudice ? "está no sub judice (cobrança judicial) hoje" : e.v + " contrato(s) com parcela em atraso hoje";
+            C.rel.push(Object.assign(base, { nivel: "nao", veredito: "Não vender", principais: [mot], obs: [], pendencias: [], juridico: x.is_subjudice ? "sub_judice" : "", previo: true, valorVencido: e.venc }));
+            return;
+          }
+          const s = salvo[id];
+          if (s && s.t >= lim && s.nv && s.nv !== "?") { C.rel.push(Object.assign(base, this.deCache(s))); C.salvos++; return; }
+          const row = Object.assign(base, { nivel: "?", veredito: "", principais: [], obs: [], pendencias: [] });
+          C.rel.push(row);
+          fila.push({ row, pri: e.a ? 0 : 1 });
+        });
+        fila.sort((a, b) => a.pri - b.pri);
         C.total = fila.length; this.render();
-        let i = 0;
+        // 3) Sienge só para quem ainda não tem resposta, 5 por vez; salva a cada 100.
+        const novos = Object.assign({}, salvo);
+        let i = 0, desdeSalvo = 0;
         const trab = async () => {
           while (i < fila.length && !C.cancelar) {
-            const x = fila[i++];
-            let d;
-            try { d = await this.diagnosticoRapido(String(x.id)); guardarScore(x.id, x.name, d.score, d.nivel); } catch (e) { d = { nivel: "?", veredito: "Não deu para consultar", motivos: [String(e.message || e)] }; }
-            C.rel.push(Object.assign({ id: String(x.id), name: x.name, cpf: x.cpf, cnpj: x.cnpj, bairro: x.bairro || "" }, d));
+            const { row } = fila[i++];
+            try {
+              const d = await this.diagnosticoRapido(row.id);
+              guardarScore(row.id, row.name, d.score, d.nivel);
+              Object.assign(row, d, { blackList: row.blackList });
+              if (d.nivel && d.nivel !== "?") { novos[row.id] = this.paraCache(d); desdeSalvo++; }
+            } catch (e) { row.motivos = [String(e.message || e)]; }
             C.feitos++;
-            if (C.feitos % 10 === 0 || C.feitos === fila.length) this.render();
-            else progresso("bl-rload", `Consultando no Sienge os clientes que moram em ${this.nomeCidade(C.cidade)}: ${C.feitos} de ${C.total}`, C.feitos / C.total * 100);
+            if (desdeSalvo >= 100) { desdeSalvo = 0; this.salvarCacheCidade(cidade, Object.assign({}, novos)); }
+            if (C.feitos % 10 === 0 || C.feitos === fila.length) this.renderSemFoco();
+            else progresso("bl-rload", this.txtCidade(), C.feitos / Math.max(1, C.total) * 100);
           }
         };
-        await Promise.all([trab(), trab(), trab()]);
-        C.rel.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        await Promise.all([trab(), trab(), trab(), trab(), trab()]);
+        if (fila.length) await this.salvarCacheCidade(cidade, novos);
         if (!C.cancelar) C.cache[cidade] = C.rel;
       } catch (e) { toast("Não consegui gerar o relatório: " + (e.message || e), "error"); }
       C.rodando = false;
+      this.render();
+    },
+    txtCidade() {
+      const C = this.cid, nm = this.nomeCidade(C.cidade);
+      if (!C.rel || (!C.rel.length && !C.total)) return "Procurando os clientes que moram em " + nm + "…";
+      return `Prévio pronto (${C.rel.length} clientes${C.salvos ? ", " + C.salvos + " já conferidos nos últimos 7 dias" : ""}) · conferindo no Sienge: ${C.feitos} de ${C.total}`;
+    },
+    // Repinta sem tirar o foco de quem está digitando no filtro.
+    renderSemFoco() {
+      const a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return progresso("bl-rload", this.txtCidade(), this.cid.feitos / Math.max(1, this.cid.total) * 100);
       this.render();
     },
     // 12/12/2026: exportação para análise, com cara de relatório (xlsx-js-style): faixa de título, resumo, cabeçalho
@@ -590,10 +655,12 @@
     baixarCidade() {
       const C = this.cid;
       const JZ = { sub_judice: "Sub judice hoje", passou: "Já passou" };
-      this.planilha(this.ordenar(this.visCidade()).map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), "Código": Number(x.id) || x.id, Bairro: x.bairro || "", Score: x.score ?? "", Faixa: x.faixa || "", Veredito: x.veredito || "",
-        "Motivo principal": (x.principais || [])[0] || "", "Todos os motivos": (x.principais || []).join("; "), "Observações": (x.obs || []).join("; "), "Pendências": (x.pendencias || []).join("; "),
-        "Lotes quitados": x.quitados || 0, "Lotes em dia": x.emDia || 0, "Lotes em atraso": x.atraso || 0, Distratos: x.distratos || 0, "Parcelas vencidas hoje": x.vencidas || 0,
-        "Jurídico": JZ[x.juridico] || "", "Black list": x.blackList ? "Sim" : "" })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"), "Black list · relatório de " + this.nomeCidade(C.cidade) + " · Moura Leite");
+      // 13/12/2026: Excel enxuto (8 colunas), por veredito e depois pelo nome.
+      const o = { nao: 0, cautela: 1, novo: 2, sim: 3 };
+      const L = this.visCidade().slice().sort((a, b) => (o[a.nivel] ?? 4) - (o[b.nivel] ?? 4) || String(a.name).localeCompare(String(b.name)));
+      this.planilha(L.map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), Score: x.score ?? "", Veredito: VER[x.nivel] || x.veredito || "",
+        "Motivo principal": (x.blackList ? "Na black list" : motivosCid(x)[0] || (x.obs || [])[0] || ""), Lotes: lotesTxt(x), "Parcelas vencidas": x.vencidas || 0,
+        "Jurídico": JZ[x.juridico] || "" })), "Clientes", "Black-list-" + C.cidade.replace(/[^A-Z0-9]+/g, "-"), "Black list · relatório de " + this.nomeCidade(C.cidade) + " · Moura Leite");
     },
     ordenar(L) {
       // 12/12/2026: ordem pelo score (clique no cabeçalho Score: menor → maior, maior → menor, volta ao padrão).
@@ -608,31 +675,27 @@
       rel.forEach((x) => { cont[x.nivel] = (cont[x.nivel] || 0) + 1; });
       const vis = this.ordenar(this.visCidade());
       const chip = (k, t) => `<button type="button" class="bl-fc${C.filtro === k ? " on" : ""}" data-blcf="${k}">${t}<b>${k ? cont[k] || 0 : rel.length}</b></button>`;
-      const JZ = { sub_judice: ["Sub judice", "#7c2d12", "#fff1f2"], passou: ["Passou", "#b45309", "#fffbeb"] };
       if (!(C.sel instanceof Set)) C.sel = new Set();
       const ed = podeEditar();
       const marcaveis = vis.filter((x) => !x.blackList);
       const nSel = marcaveis.filter((x) => C.sel.has(x.id)).length;
       const todosMarc = marcaveis.length > 0 && nSel === marcaveis.length;
       const linhas = vis.slice(0, C.lim || 300).map((x) => {
-        const [cor, fundo, ic] = COR[x.nivel] || ["#64748b", "#f1f5f9", "❔"];
-        const fx = (ScoreCliente.FAIXAS || []).find((f) => f.nome === x.faixa);
-        const lotes = [[x.emDia, "em dia", "#0d9488"], [x.atraso, "atraso", "#dc2626"], [x.quitados, "quitado", "#15803d"], [x.distratos, "distrato", "#64748b"]]
-          .filter((k) => k[0]).map((k) => `<span class="bl-lote" style="color:${k[2]};border-color:${k[2]}55">${k[0]} ${k[1]}</span>`).join(" ") || `<span class="bl-meta">—</span>`;
-        const mot = (x.principais || [])[0] || (x.obs || [])[0] || "";
-        const todos = (x.principais || []).concat(x.obs || [], (x.pendencias || []).map((p) => "Pendência: " + p)).join("\n");
-        const jz = JZ[x.juridico];
-        return `<tr class="bl-rl is-clicavel" data-blcabrir="${esc(x.id)}" title="${esc(todos)}">
-          ${ed ? `<td class="c"><input type="checkbox" class="bl-ck" data-blck="${esc(x.id)}" ${C.sel.has(x.id) ? "checked" : ""} ${x.blackList ? "disabled title=\"Já está na black list\"" : ""}></td>` : ""}
-          <td><span class="bl-nm">${esc(x.name)}</span><span class="bl-cd" title="Código do cliente no Sienge">cód. ${esc(x.id)}</span>${x.blackList ? ` <span class="bl-mot" style="background:#111827">⛔</span>` : ""}</td>
-          <td class="bl-meta">${esc(doc(x)) || "—"}</td>
-          <td class="c">${x.score != null ? `<span class="bl-sc" style="background:${fx ? fx.cor : "#64748b"}" title="${esc(x.faixa || "")}">${esc(x.score)}</span>` : "—"}</td>
-          <td><span class="bl-vd" style="color:${cor};background:${fundo}">${ic} ${esc({ nao: "Não recomendada", cautela: "Cautela", sim: "Pode vender", novo: "Sem histórico" }[x.nivel] || x.veredito || "")}</span></td>
-          <td class="bl-meta">${(x.pendencias || []).length ? "📌 " : ""}${esc(mot)}</td>
-          <td>${lotes}</td>
-          <td class="c">${x.vencidas ? `<span class="bl-neg">${x.vencidas}</span>` : "—"}</td>
-          <td>${jz ? `<span class="bl-jz" style="color:${jz[1]};background:${jz[2]}">${jz[0]}</span>` : ""}</td>
-          <td class="c"><button type="button" class="bl-ext" data-blcext="${esc(x.id)}" title="Extrato do Sienge de todos os lotes do cliente">📄</button></td></tr>`;
+        const ic = (COR[x.nivel] || [0, 0, "⏳"])[2];
+        const mp = motivosCid(x);
+        const mot = x.blackList && !mp.length ? "Na black list" : mp[0] || (x.obs || [])[0] || "";
+        const todos = mp.concat(x.obs || [], (x.pendencias || []).map((p) => "Pendência: " + p)).join("\n");
+        const vd = x.nivel === "?" ? (C.rodando ? "Conferindo…" : "Sem consulta") : (VER[x.nivel] || x.veredito || "");
+        return `<tr class="bl-rl is-clicavel${x.nivel === "nao" ? " is-alerta" : ""}" tabindex="0" data-blcabrir="${esc(x.id)}" title="${esc(todos)}">
+          ${ed ? `<td class="is-center bl-ac"><input type="checkbox" class="bl-ck" data-blck="${esc(x.id)}" ${C.sel.has(x.id) ? "checked" : ""} ${x.blackList ? "disabled title=\"Já está na black list\"" : ""}></td>` : ""}
+          <td title="${esc(x.name + " · cód. " + x.id)}"><span class="bl-nm">${esc(x.name)}</span><span class="bl-doc">${esc(doc(x))}</span></td>
+          <td class="is-center" title="${esc(x.faixa || "")}">${x.score != null ? esc(x.score) : "—"}</td>
+          <td>${x.nivel === "nao" ? `<span class="cc-selo-alerta">${ic} ${esc(vd)}</span>` : `${ic} ${esc(vd)}`}${x.previo ? ` <span class="bl-meta" title="Pelo que já está no banco, sem consultar o Sienge">· prévio</span>` : ""}</td>
+          <td>${x.blackList ? "⛔ " : ""}${(x.pendencias || []).length ? "📌 " : ""}${esc(mot)}</td>
+          <td title="${esc(lotesTxt(x))}">${esc(lotesTxt(x)) || "—"}</td>
+          <td class="is-center">${x.vencidas ? esc(x.vencidas) : "—"}</td>
+          <td>${x.juridico === "sub_judice" ? `<span class="cc-selo-alerta">Sub judice</span>` : x.juridico === "passou" ? "Passou" : ""}</td>
+          <td class="is-center bl-ac"><button type="button" class="bl-ext" data-blcext="${esc(x.id)}" title="Extrato do Sienge de todos os lotes do cliente">📄</button></td></tr>`;
       }).join("");
       return `<div class="bl-card">
         ${C.cidades === "carregando" ? carregando("bl-cload", "Lendo as cidades dos clientes…", 10) : !Array.isArray(C.cidades) ? carregando("bl-cload", "Carregando as cidades…", 6) : `
@@ -643,14 +706,14 @@
             <div class="ml-emp-filter-list" id="bl-clista"></div></div></div>
           ${C.cidade || C.rodando ? `<button type="button" class="bl-bt" data-bllimpar>✕ Limpar</button>` : ""}</div>
         ${rel.length || C.rodando ? "" : `<div class="bl-ctop"><span>Mais clientes:</span>${lista.slice().sort((a, b) => b.n - a.n).slice(0, 8).map((x) => `<button type="button" class="bl-cchip${C.cidade === x.c ? " on" : ""}" data-blcid="${esc(x.c)}">${esc(this.nomeCidade(x.c))} <b>${x.n.toLocaleString("pt-BR")} ${x.n === 1 ? "cliente" : "clientes"}</b></button>`).join("")}</div>`}`}
-        ${C.rodando ? carregando("bl-rload", C.total ? `Consultando no Sienge os clientes que moram em ${this.nomeCidade(C.cidade)}: ${C.feitos} de ${C.total}` : "Procurando os clientes que moram em " + this.nomeCidade(C.cidade) + "…", C.total ? C.feitos / C.total * 100 : 8, `<button type="button" class="bl-bt" data-blccancel>Cancelar</button>`) : ""}
+        ${C.rodando ? carregando("bl-rload", this.txtCidade(), C.total ? C.feitos / C.total * 100 : 8, `<button type="button" class="bl-bt" data-blccancel>Cancelar</button>`) : ""}
         ${rel.length ? `<div class="bl-tb1" style="margin-top:12px">${chip("", "Todos")}${chip("nao", "⛔ Não recomendada")}${chip("cautela", "⚠️ Cautela")}${chip("sim", "✅ Pode vender")}${cont.novo ? chip("novo", "🆕 Sem histórico") : ""}${cont["?"] ? chip("?", "Sem consulta") : ""}
           <input class="bl-fil" id="bl-cq" placeholder="Filtrar por nome, CPF ou código" value="${esc(C.q || "")}">
-          <div class="bl-acoes">${ed ? `<button type="button" class="bl-bt blk" data-blcgravar ${nSel ? "" : "disabled"} title="Grava os clientes marcados na black list">⛔ Gravar na black list${nSel ? ` (${nSel})` : ""}</button>` : ""}<button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div></div>
-          <div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup>${ed ? `<col style="width:36px">` : ""}<col style="width:24%"><col style="width:122px"><col style="width:58px"><col style="width:150px"><col><col style="width:190px"><col style="width:72px"><col style="width:88px"><col style="width:60px"></colgroup>
-          <thead><tr>${ed ? `<th class="c"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th>CPF/CNPJ</th><th class="c"><button type="button" class="bl-ord${C.ord ? " on" : ""}" data-blord title="Ordenar pelo score">Score ${C.ord === "asc" ? "▲" : C.ord === "desc" ? "▼" : "⇅"}</button></th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="c">Vencidas</th><th>Jurídico</th><th class="c">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
+          <div class="bl-acoes">${C.rodando ? "" : `<button type="button" class="bl-bt" data-blcforcar title="Consulta de novo no Sienge todos os clientes da cidade">↻ Atualizar tudo</button>`}${ed ? `<button type="button" class="bl-bt blk" data-blcgravar ${nSel ? "" : "disabled"} title="Grava os clientes marcados na black list">⛔ Gravar na black list${nSel ? ` (${nSel})` : ""}</button>` : ""}<button type="button" class="bl-bt pri" data-blcxls>⬇ Exportar para Excel${C.filtro || C.q ? ` (${vis.length})` : ""}</button></div></div>
+          <div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup>${ed ? `<col style="width:34px">` : ""}<col><col style="width:62px"><col style="width:13%"><col style="width:22%"><col style="width:17%"><col style="width:70px"><col style="width:86px"><col style="width:56px"></colgroup>
+          <thead><tr>${ed ? `<th class="is-center"><input type="checkbox" class="bl-ck" data-blcktodos title="Marcar todos${C.filtro || C.q ? " do filtro" : ""}" ${todosMarc ? "checked" : ""} ${marcaveis.length ? "" : "disabled"}></th>` : ""}<th>Cliente</th><th class="is-center"><button type="button" class="bl-ord${C.ord ? " on" : ""}" data-blord title="Ordenar pelo score">Score ${C.ord === "asc" ? "▲" : C.ord === "desc" ? "▼" : "⇅"}</button></th><th>Veredito</th><th>Motivo principal</th><th>Lotes</th><th class="is-center">Vencidas</th><th>Jurídico</th><th class="is-center">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${vis.length > (C.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blcmais>Mostrar mais (${vis.length - (C.lim || 300)})</button>` : ""}
-          <div class="bl-meta" style="margin-top:6px">Passe o mouse na linha para ver todos os motivos. Clique para abrir o diagnóstico.</div>` : (!C.rodando && C.cidade && Array.isArray(C.rel) ? `<div class="bl-vazio" style="margin-top:8px">Nenhum cliente com lote mora em ${esc(this.nomeCidade(C.cidade))}.</div>` : "")}
+          <div class="bl-meta" style="margin-top:6px">Passe o mouse na linha para ver todos os motivos. Clique para abrir o diagnóstico. "Prévio" = Não vender pelo que já está no banco (black list, sub judice ou atraso hoje), sem consultar o Sienge. A consulta no Sienge fica salva por 7 dias.</div>` : (!C.rodando && C.cidade && Array.isArray(C.rel) ? `<div class="bl-vazio" style="margin-top:8px">Nenhum cliente com lote mora em ${esc(this.nomeCidade(C.cidade))}.</div>` : "")}
       </div>`;
     },
 
@@ -709,6 +772,7 @@
         const G = window.GlobalCustomerCache && Array.isArray(window.GlobalCustomerCache.data) ? window.GlobalCustomerCache.data : [];
         if (G.length) { const ix = {}; G.forEach((c) => { if (c) ix[String(c.id)] = c; }); Object.values(M).forEach((x) => { const c = ix[x.id]; if (!c) return; if (!x.name) x.name = c.name; if (!x.cpf && !x.cnpj) { const d = so(c.cpf) || so(c.cnpj) || so(c.cpfCnpj); if (d.length === 14) x.cnpj = d; else x.cpf = d; } }); }
         const ordem = { bl: 0, sj: 1, at: 2, sc: 3 };
+        Object.values(M).forEach(limparMot);
         N.itens = Object.values(M).sort((a, b) => Math.min(...a.mot.map((k) => ordem[k])) - Math.min(...b.mot.map((k) => ordem[k])) || b.vencido - a.vencido || String(a.name).localeCompare(String(b.name)));
         N.em = Date.now();
       } catch (e) { toast("Não consegui montar a lista: " + (e.message || e), "error"); if (!N.itens) N.itens = []; }
@@ -739,7 +803,7 @@
           const venc = l && !dist && !quit ? Number(l.kpi_vencidas) || 0 : 0;
           x.tit.push({ t: String(t), u: (l && l.name) || "", e, s: dist ? "distratado" : quit ? "quitado" : venc > 0 ? "inadimplente" : "adimplente" });
           if (!dist && e && !x.emps.includes(e)) x.emps.push(e);
-          if (venc > 0) { x.lotes++; x.vencido += venc; if (!x.mot.includes("at")) x.mot.push("at"); }
+          if (venc > 0) { x.lotes++; x.vencido += venc; if (!x.mot.includes("at")) x.mot.push("at"); limparMot(x); }
           if (!l && rb.documentId && !x.tit[x.tit.length - 1].u) x.tit[x.tit.length - 1].u = "título";
         });
       };
@@ -757,9 +821,10 @@
       return L.filter((x) => (!N.filtro || x.mot.includes(N.filtro)) && (!q || this.normCidade(x.name).includes(q) || x.id === (N.q || "").trim() || (d.length >= 3 && (x.cpf + x.cnpj).includes(d))));
     },
     baixarNR() {
-      this.planilha(this.visNR().map((x) => ({ Cliente: x.name, "CPF/CNPJ": doc(x), "Código": Number(x.id) || x.id, Motivos: x.mot.map((k) => MOT[k][0]).join(", "),
-        "Lotes e títulos": (x.tit || []).map((k) => (k.u || "lote ?") + " · título " + k.t + (k.s === "distratado" ? " (distrato)" : k.s === "quitado" ? " (quitado)" : "")).join("; "),
-        "Lotes em atraso": x.lotes, "Valor vencido": Math.round(x.vencido * 100) / 100, Empreendimentos: x.emps.join(", "), Score: x.score ?? "", "Motivo da black list": x.blMotivo || "" })), "Não recomendada", "Venda-nao-recomendada", "Venda não recomendada · Moura Leite" + (this.nr.filtro ? " · só " + MOT[this.nr.filtro][0] : ""));
+      // 13/12/2026: Excel enxuto (6 colunas).
+      this.planilha(this.visNR().map((x) => ({ Cliente: x.name || "cliente " + x.id, "CPF/CNPJ": doc(x), Motivo: x.mot.map((k) => MOT[k][0] + (k === "sc" && x.score != null ? " (" + x.score + ")" : "") + (k === "bl" && x.blMotivo ? ": " + x.blMotivo : "")).join(", "),
+        Lotes: (x.tit || []).filter((k) => k.s !== "distratado").map((k) => (k.u || "lote ?") + " · título " + k.t + (k.s === "quitado" ? " (quitado)" : "")).join("; "),
+        "Valor vencido": Math.round(x.vencido * 100) / 100, Empreendimento: x.emps.join(", ") })), "Não recomendada", "Venda-nao-recomendada", "Venda não recomendada · Moura Leite" + (this.nr.filtro ? " · só " + MOT[this.nr.filtro][0] : ""));
     },
     htmlNR() {
       const N = this.nr, L = N.itens || [];
@@ -772,14 +837,14 @@
         const tit = (x.tit || []).slice().sort((a, b) => (a.s === "distratado") - (b.s === "distratado"));
         const lt = tit.map((k) => `${k.u || "lote ?"} · título ${k.t}${SITL[k.s] ? " (" + SITL[k.s] + ")" : ""}`);
         const p0 = tit[0];
-        return `<tr class="bl-rl is-clicavel" data-blnabrir="${esc(x.id)}"${x.blMotivo ? ` title="Black list: ${esc(x.blMotivo)}"` : ""}>
-          <td><span class="bl-nm">${esc(x.name || "cliente " + x.id)}</span><span class="bl-cd" title="Código do cliente no Sienge">cód. ${esc(x.id)}</span></td>
-          <td class="bl-meta">${esc(doc(x)) || "—"}</td>
-          <td>${x.mot.map((k) => `<span class="bl-mot" style="background:${MOT[k][1]}">${MOT[k][2]} ${MOT[k][0]}${k === "sc" && x.score != null ? " " + x.score : ""}</span>`).join("")}</td>
-          <td class="bl-lt" title="${esc(lt.join("\n"))}">${p0 ? `${esc(p0.u || "lote ?")} <i>· ${esc(p0.t)}${SITL[p0.s] ? " · " + SITL[p0.s] : ""}</i>${tit.length > 1 ? ` <b>+${tit.length - 1}</b>` : ""}` : `<span class="bl-meta">sem lote no estoque</span>`}</td>
-          <td class="c">${x.lotes || "—"}</td><td class="n">${x.vencido ? `<span class="bl-neg">${brl(x.vencido)}</span>` : "—"}</td>
-          <td class="bl-meta" title="${esc(x.emps.join(", "))}">${esc(x.emps.join(", ")) || (p0 && p0.e ? esc(p0.e) : x.blMotivo ? esc(x.blMotivo) : "")}</td>
-          <td class="c"><button type="button" class="bl-ext" data-blnext="${esc(x.id)}" title="Extrato do Sienge de todos os lotes do cliente">📄</button></td></tr>`;
+        const motTit = x.mot.map((k) => MOT[k][0] + (k === "bl" && x.blMotivo ? ": " + x.blMotivo : "")).join(" · ");
+        return `<tr class="bl-rl is-clicavel" tabindex="0" data-blnabrir="${esc(x.id)}">
+          <td title="${esc((x.name || "") + " · cód. " + x.id)}"><span class="bl-nm">${esc(x.name || "cliente " + x.id)}</span><span class="bl-doc">${esc(doc(x))}</span></td>
+          <td title="${esc(motTit)}">${x.mot.map((k) => `<span class="cc-selo-alerta">${MOT[k][2]} ${MOT[k][0]}${k === "sc" && x.score != null ? " " + x.score : ""}</span>`).join("")}</td>
+          <td title="${esc(lt.join("\n"))}">${p0 ? `${esc(p0.u || "lote ?")} · ${esc(p0.t)}${SITL[p0.s] ? " · " + SITL[p0.s] : ""}${tit.length > 1 ? ` +${tit.length - 1}` : ""}` : "sem lote no estoque"}</td>
+          <td class="is-center">${x.lotes || "—"}</td><td class="is-right">${x.vencido ? brl(x.vencido) : "—"}</td>
+          <td title="${esc(x.emps.join(", "))}">${esc(x.emps.join(", ")) || (p0 && p0.e ? esc(p0.e) : "")}</td>
+          <td class="is-center bl-ac"><button type="button" class="bl-ext" data-blnext="${esc(x.id)}" title="Extrato do Sienge de todos os lotes do cliente">📄</button></td></tr>`;
       }).join("");
       return `<div class="bl-card">
         <p class="bl-sub">Clientes com o selo ⛔ Venda não recomendada pelo que já está no banco: black list, sub judice e lote com parcela vencida hoje. Score abaixo de 450 entra depois que o cliente é diagnosticado (consulta ou relatório por cidade).${N.em ? ` Atualizado às ${new Date(N.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.` : ""}</p>
@@ -787,8 +852,8 @@
           <input class="bl-fil" id="bl-nq" placeholder="Filtrar por nome, CPF ou código" value="${esc(N.q || "")}">
           <div class="bl-acoes"><button type="button" class="bl-bt" data-blnatual ${N.carregando ? "disabled" : ""}>↻ Atualizar</button><button type="button" class="bl-bt pri" data-blnxls>⬇ Exportar para Excel${N.filtro || N.q ? ` (${vis.length})` : ""}</button></div></div>
         ${N.carregando ? carregando("bl-nload", N.txt, N.pct) : ""}
-        ${vis.length ? `<div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup><col style="width:25%"><col style="width:128px"><col style="width:220px"><col style="width:170px"><col style="width:80px"><col style="width:108px"><col><col style="width:60px"></colgroup>
-          <thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Motivo</th><th>Lote · título</th><th class="c">Em atraso</th><th class="n">Valor vencido</th><th>Empreendimento</th><th class="c">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
+        ${vis.length ? `<div class="bl-t1wrap cc-scroll"><table class="bl-t1 cc-table"><colgroup><col><col style="width:17%"><col style="width:16%"><col style="width:72px"><col style="width:110px"><col style="width:16%"><col style="width:56px"></colgroup>
+          <thead><tr><th>Cliente</th><th>Motivo</th><th>Lote · título</th><th class="is-center">Em atraso</th><th class="is-right">Valor vencido</th><th>Empreendimento</th><th class="is-center">Extrato</th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${vis.length > (N.lim || 300) ? `<button type="button" class="bl-bt bl-mais" data-blnmais>Mostrar mais (${vis.length - (N.lim || 300)})</button>` : ""}` : `<div class="bl-vazio">Nenhum cliente${N.filtro || N.q ? " com esse filtro" : ""}.</div>`}
       </div>`;
     },
@@ -926,6 +991,7 @@
       on("[data-blentrar]", () => this.incluir());
       on("[data-blcload]", () => this.carregarCidades());
       on("[data-blccancel]", () => { this.cid.cancelar = true; });
+      on("[data-blcforcar]", () => { const c = this.cid.cidade; if (c) { delete this.cid.cache[c]; this.gerarCidade(c, true); } });
       on("[data-blcxls]", () => this.baixarCidade());
       on("[data-blcgravar]", () => this.gravarSelecionados());
       r.querySelectorAll("[data-blcext],[data-blnext]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const id = b.getAttribute("data-blcext") || b.getAttribute("data-blnext"); const x = (b.hasAttribute("data-blcext") ? this.cid.rel || [] : this.nr.itens || []).find((y) => y.id === id); this.baixarExtratos(id, x && x.tit, b); }; });
