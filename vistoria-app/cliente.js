@@ -402,8 +402,6 @@
     // qualidade Moura Leite). O convite aparece uma vez só, no lote quitado mais recente.
     const quitados = (est.dados.contratos || []).filter(ehQuitado).sort((a, b) => String(b.quitadoEm || "").localeCompare(String(a.quitadoEm || "")));
     const nq = quitados.length;
-    // 13/12/2026 (Z65): convite numa faixa fina no fim do cartão.
-    const convite = (c) => `<a class="qc2-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">${nq >= 2 ? "🌟 Novas oportunidades para você" : "💼 Quer investir em outro lote?"} <b>Falar com um especialista ›</b></a>`;
     // 12/12/2026: um cartão só de parabéns; tocando, abre todos os lotes quitados. Em cada lote o cliente diz se já
     // tem a escritura e o registro (fica marcado no aparelho) ou se precisa de ajuda (WhatsApp da central).
     if (!nq) return "";
@@ -423,8 +421,16 @@
     return `<div class="qc2">
         <div class="qc2-cab">🎉 <b>${nq > 1 ? `Você já quitou ${nq} lotes` : "Lote quitado"}</b><span>Obrigado por confiar na Moura Leite!</span></div>
         ${nq <= 2 ? lista : `<details class="qc-mais qc2-mais"${est.qcAberto ? " open" : ""}><summary>Ver meus ${nq} lotes quitados${(() => { const f = quitados.filter((c) => !REG_OK.includes((c.registro || {}).situacao)).length; return f ? ` · ${f} sem escritura` : ""; })()}</summary>${lista}</details>`}
-        ${convite(quitados[0])}
       </div>`;
+  }
+  // 13/12/2026: o convite para virar investidor fica num cartão próprio, logo abaixo do "Realize seu sonho da casa própria".
+  function htmlInvestidor() {
+    const quitados = (est.dados.contratos || []).filter(ehQuitado).sort((a, b) => String(b.quitadoEm || "").localeCompare(String(a.quitadoEm || "")));
+    const nq = quitados.length;
+    if (!nq) return "";
+    return `<div class="inv-card"><b>${nq >= 2 ? "🌟 Hora de voltar a investir com a Moura Leite" : "💼 Que tal virar um investidor?"}</b>
+      <small>${nq >= 2 ? "Você conhece de perto a qualidade Moura Leite. Temos novas oportunidades para o seu próximo investimento." : "Agora que você quitou o seu lote, que tal adquirir outro? Fale com o nosso time de especialistas."}</small>
+      <a class="btn inv-bt" href="${esc(linkRecompra(quitados[0], nq))}" target="_blank" rel="noopener">💬 ${nq >= 2 ? "Ver as novas oportunidades" : "Falar com um especialista"}</a></div>`;
   }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
@@ -553,7 +559,7 @@
       <div class="geral">
         ${atalho('id="g-boleto"', "🧾", "Boleto", "2ª via ou atualizado")}
         ${atalho('id="g-extrato"', "📄", "Extrato", "PDF do contrato")}
-      </div>${htmlCasaPropria()}`;
+      </div>${htmlCasaPropria()}${htmlInvestidor()}`;
   }
 
   function pintar() {

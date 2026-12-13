@@ -806,3 +806,9 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .qc2-inv { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #bbf7d0; font-size: .78rem; color: #0f3d5e; text-decoration: none; }
 .qc2-inv b { color: #0f3d5e; white-space: nowrap; }
 .alerta small.al-1l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 13/12/2026: convite para virar investidor, num cartão próprio abaixo da casa própria. */
+.inv-card { text-align: center; background: linear-gradient(160deg, #eff6ff, #e0f2fe); border: 1px solid #bfdbfe; border-radius: 18px; padding: 16px; margin: 12px 0; }
+.inv-card b { display: block; color: #0f3d5e; font-size: 1rem; }
+.inv-card small { display: block; color: var(--suave); font-size: .8rem; margin: 6px 0 12px; }
+.inv-card .inv-bt { background: #0f3d5e; text-decoration: none; width: auto; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; }
