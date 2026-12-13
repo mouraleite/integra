@@ -402,38 +402,27 @@
     // qualidade Moura Leite). O convite aparece uma vez só, no lote quitado mais recente.
     const quitados = (est.dados.contratos || []).filter(ehQuitado).sort((a, b) => String(b.quitadoEm || "").localeCompare(String(a.quitadoEm || "")));
     const nq = quitados.length;
-    const convite = (c) => nq >= 2
-      ? `<div class="qc-invest"><b>🌟 Hora de voltar a investir com a Moura Leite</b>
-          <small>Você conhece de perto a qualidade Moura Leite. Temos novas oportunidades, e um especialista apresenta as que combinam com o seu próximo investimento.</small>
-          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Ver as novas oportunidades</a></div>`
-      : `<div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
-          <small>Agora que você quitou o seu lote, que tal aproveitar e adquirir outro? Fale com o nosso time de especialistas e torne-se um investidor Moura Leite.</small>
-          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>`;
+    // 13/12/2026 (Z65): convite numa faixa fina no fim do cartão.
+    const convite = (c) => `<a class="qc2-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">${nq >= 2 ? "🌟 Novas oportunidades para você" : "💼 Quer investir em outro lote?"} <b>Falar com um especialista ›</b></a>`;
     // 12/12/2026: um cartão só de parabéns; tocando, abre todos os lotes quitados. Em cada lote o cliente diz se já
     // tem a escritura e o registro (fica marcado no aparelho) ou se precisa de ajuda (WhatsApp da central).
     if (!nq) return "";
     // 12/12/2026 (Z39): a situação do registro vem do servidor (Relacionamento › Registro, financiamento concluído ou
     // matrícula enviada). Registrado ou financiado: só a linha de ok. "Já possuo" pede a matrícula (fotos ou PDF).
     const REG_OK = ["registrado", "financiado", "enviado"];
+    // 13/12/2026 (Z65): cartão compacto. Lote resolvido = só o selo; pendente = pergunta e dois botões pequenos.
+    const SELO = { registrado: "✅ Registro ok", financiado: "🏦 Financiado", enviado: "📄 Matrícula em análise" };
     const linha = (c) => {
       const r = c.registro || {};
-      // 13/12/2026: lote em destaque (quadra e lote), uma pergunta clara e duas opções lado a lado.
-      const cab = `<div class="qc-lt"><span class="qc-pin" aria-hidden="true">📍</span><div><b>${esc(unidsTxt(c))}</b><em>${esc(c.empreendimento || "")}${c.quitadoEm ? ` · quitado em ${data(c.quitadoEm)}` : ""}</em></div></div>`;
-      if (r.situacao === "registrado") return `<li class="qc-ok">${cab}<div class="qc-feito">✅ Registro ok</div></li>`;
-      if (r.situacao === "financiado") return `<li class="qc-ok">${cab}<div class="qc-feito">🏦 Quitado por financiamento</div></li>`;
-      if (r.situacao === "enviado") return `<li>${cab}<div class="qc-env">📄 Matrícula enviada · em análise pelo Relacionamento</div></li>`;
-      return `<li>${cab}${r.refazer ? `<div class="qc-refazer">⚠️ Precisamos que envie de novo: ${esc(r.refazer)}</div>` : ""}
-        <p class="qc-perg">Você já tem a escritura e o registro deste lote?</p>
-        <div class="qc-opc"><button type="button" class="qc-op qc-tem" data-qc-reg="${esc(c.titulo)}"><span aria-hidden="true">📄</span><b>Sim, já tenho</b><small>Envie a matrícula</small></button>
-          <a class="qc-op qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener"><span aria-hidden="true">🤝</span><b>Ainda não</b><small>Te ajudamos a fazer</small></a></div></li>`;
+      const cab = `<div class="qc2-lt"><b>${esc(unidsTxt(c))}</b>${SELO[r.situacao] ? `<span class="qc2-selo">${SELO[r.situacao]}</span>` : ""}</div><small>${esc(c.empreendimento || "")}${c.quitadoEm ? ` · quitado em ${data(c.quitadoEm)}` : ""}</small>`;
+      if (REG_OK.includes(r.situacao)) return `<li>${cab}</li>`;
+      return `<li>${cab}${r.refazer ? `<div class="qc2-refazer">⚠️ Envie de novo: ${esc(r.refazer)}</div>` : ""}
+        <div class="qc2-esc"><span>🏠 Já tem a escritura e o registro?</span><div><button type="button" class="qc2-bt sim" data-qc-reg="${esc(c.titulo)}">Sim, enviar matrícula</button><a class="qc2-bt" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">Ainda não</a></div></div></li>`;
     };
-    const faltam = quitados.filter((c) => !REG_OK.includes((c.registro || {}).situacao)).length;
-    return `<div class="quitado-card qc-varios">
-        <div class="qc-ic">🎉</div>
-        <b>${nq > 1 ? `Parabéns! Você já quitou ${nq} lotes.` : "Parabéns! Seu lote está quitado."}</b>
-        <small>Obrigado por confiar na Moura Leite!</small>
-        ${nq <= 2 ? `<div class="qc-reg-tit">🏠 Escritura e registro${faltam ? ` <span>${faltam} pendente${faltam > 1 ? "s" : ""}</span>` : ""}</div><ul class="qc-lista">${quitados.map(linha).join("")}</ul>`
-          : `<details class="qc-mais"${est.qcAberto ? " open" : ""}><summary>Ver meus ${nq} lotes quitados${faltam ? ` · ${faltam} sem escritura` : ""}</summary><ul class="qc-lista">${quitados.map(linha).join("")}</ul></details>`}
+    const lista = `<ul class="qc2-lista">${quitados.map(linha).join("")}</ul>`;
+    return `<div class="qc2">
+        <div class="qc2-cab">🎉 <b>${nq > 1 ? `Você já quitou ${nq} lotes` : "Lote quitado"}</b><span>Obrigado por confiar na Moura Leite!</span></div>
+        ${nq <= 2 ? lista : `<details class="qc-mais qc2-mais"${est.qcAberto ? " open" : ""}><summary>Ver meus ${nq} lotes quitados${(() => { const f = quitados.filter((c) => !REG_OK.includes((c.registro || {}).situacao)).length; return f ? ` · ${f} sem escritura` : ""; })()}</summary>${lista}</details>`}
         ${convite(quitados[0])}
       </div>`;
   }
@@ -501,7 +490,7 @@
       const ok = a.st === "pronto" || a.st === "gerado";
       const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos."
         : a.juridico ? "Contrato com o jurídico: fale com a nossa central." : a.atraso ? "Pague antes as parcelas em atraso." : a.podeGerar ? "O boleto ainda não foi emitido. Toque em Gerar boleto." : "O boleto ainda não está disponível.";
-      return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small>${esc(c.empreendimento || "título " + a.titulo)} · ${esc(txt)}</small></span>
+      return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small class="al-1l">${esc(c.titulo ? unidsTxt(c) : "título " + a.titulo)} · ${esc(txt)}</small></span>
         ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : a.st === "sem_boleto" && a.podeGerar ? `<button type="button" class="btn" data-al-gerar="${esc(a.titulo)}|${esc(a.parcela)}">Gerar boleto</button>` : ""}</div>`;
     }).join("");
   }
@@ -557,8 +546,9 @@
       const linha = atr ? `<b class="neg">${brl(c.totalVencido)}</b> em atraso` : prox ? `Próxima: <b>${brl(prox.valor)}</b> em ${data(prox.venc)}` : "Sem parcelas a vencer";
       return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(unidsTxt(c))}</b><small class="res-emp">${esc(c.empreendimento || "Contrato " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
     }).join("");
-    return `${htmlQuitacoes()}${htmlAlertas()}
+    return `${htmlAlertas()}
       ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
+      ${htmlQuitacoes()}
       <div class="sec-tit">Acesso rápido</div>
       <div class="geral">
         ${atalho('id="g-boleto"', "🧾", "Boleto", "2ª via ou atualizado")}
@@ -637,7 +627,7 @@
         b.disabled = false; b.textContent = txt;
       };
     });
-    const qcd = app.querySelector(".qc-varios .qc-mais"); if (qcd) qcd.ontoggle = () => { est.qcAberto = qcd.open; };
+    const qcd = app.querySelector(".qc2 .qc-mais"); if (qcd) qcd.ontoggle = () => { est.qcAberto = qcd.open; };
     app.querySelectorAll("[data-qc-reg]").forEach((b) => {
       b.onclick = () => { const c = D.contratos.find((x) => x.titulo === b.getAttribute("data-qc-reg")); if (c) { est.qcAberto = true; painelMatricula(c); } };
     });

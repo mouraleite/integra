@@ -782,3 +782,27 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .ch-dp-form label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; color: var(--suave); }
 .ch-dp-form input { height: 44px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 1rem; box-sizing: border-box; }
 .pedido .ped-baixar { margin-top: 8px; width: 100%; }
+
+/* 13/12/2026 (Z65): Início mais leve. Lote quitado num cartão compacto, depois dos avisos e dos contratos. */
+.qc2 { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 16px; padding: 12px 14px; margin: 4px 0 12px; }
+.qc2-cab { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: .95rem; }
+.qc2-cab b { color: var(--verde); }
+.qc2-cab span { font-size: .74rem; color: var(--suave); }
+.qc2-lista { list-style: none; margin: 8px 0 0; padding: 0; }
+.qc2-lista li { padding: 8px 0; border-top: 1px solid #dcfce7; }
+.qc2-lt { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qc2-lt b { font-size: .88rem; color: #0f172a; }
+.qc2-lista small { display: block; font-size: .72rem; color: var(--suave); margin-top: 1px; }
+.qc2-selo { flex-shrink: 0; font-size: .7rem; font-weight: 700; color: #15803d; background: #fff; border: 1px solid #bbf7d0; border-radius: 99px; padding: 2px 8px; }
+.qc2-esc { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.qc2-esc span { font-size: .8rem; font-weight: 700; color: #334155; }
+.qc2-esc > div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.qc2-bt { display: block; text-align: center; font: inherit; font-size: .78rem; font-weight: 700; padding: 8px 6px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #334155; text-decoration: none; cursor: pointer; }
+.qc2-bt.sim { border-color: #86efac; color: #15803d; }
+.qc2-refazer { margin-top: 6px; font-size: .74rem; color: #9a3412; background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 6px 8px; }
+.qc2-mais summary { cursor: pointer; font-size: .8rem; font-weight: 700; color: var(--verde); padding: 8px 0 0; list-style: none; }
+.qc2-mais summary::-webkit-details-marker { display: none; }
+.qc2-mais summary::after { content: " ▾"; } .qc2-mais[open] summary::after { content: " ▴"; }
+.qc2-inv { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #bbf7d0; font-size: .78rem; color: #0f3d5e; text-decoration: none; }
+.qc2-inv b { color: #0f3d5e; white-space: nowrap; }
+.alerta small.al-1l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
