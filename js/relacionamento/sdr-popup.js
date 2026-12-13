@@ -445,7 +445,9 @@
     },
 
     async verificar() {
-      if (!ehAdmin() || !window.sb) return false;
+      // 13/12/2026: o pop-up ao entrar vai só para o ADMINISTRADOR PRINCIPAL (a tela continua para todo administrador).
+      const principal = typeof window.crmAdminPrincipal === "function" ? window.crmAdminPrincipal() : ehAdmin();
+      if (!principal || !window.sb) return false;
       await this.lerRegra();
       try { await this.buscar(); } catch (e) { console.warn("[SDR]", e); return true; }
       if (this.itens.length) this.abrir();
