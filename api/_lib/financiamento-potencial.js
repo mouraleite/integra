@@ -217,19 +217,33 @@ const SCHEMA_IMG = { type: "object", additionalProperties: false, required: ["cl
 // uma lição para as próximas análises. Marcação "Tem construção" sobre foto antiga não entra: a foto não mostra a casa,
 // então ela ensinaria errado (o erro ali é a data da foto, não a leitura da imagem).
 const NOME_CLASSE = { vegetacao: "vegetação", solo_arenoso: "solo arenoso", terraplanagem: "terraplanagem", terra_revolvida: "terra revolvida", telhado_ceramica: "telhado cerâmico", cobertura_laje_metalica: "laje/cobertura metálica", construcao_em_andamento: "construção em andamento", indefinido: "indefinido" };
+const MOTIVOS_MANUAL = {
+  verde: { rot: "predominantemente verde (mato/grama) dentro do círculo", dica: "Se o verde predomina dentro do círculo, é Sem construção, mesmo com terra exposta nas bordas." },
+  so_terraplanagem: { rot: "somente terraplanagem / terra mexida, sem obra", dica: "Terra mexida ou terraplanagem sem parede nem cobertura não é construção." },
+  vizinho: { rot: "o raio de 5 m pegou a construção do lote vizinho", dica: "Olhe só o centro do círculo: telhado que só encosta na borda é do vizinho e não conta." },
+  foto_antiga: { rot: "foto do satélite antiga (a casa é mais nova)", dica: "" },
+  telhado: { rot: "telhado/laje visível dentro do círculo", dica: "Telhado ou laje dentro do círculo é construção, mesmo pequeno." },
+  maquina: { rot: "marca de máquina / corte de terra no lote", dica: "Marca de máquina e corte reto no lote indicam terraplanagem." },
+  outro: { rot: "outro motivo", dica: "" }
+};
 function licoesDaEquipe(lotes, hoje) {
-  const L = [];
+  const L = [], dicas = {};
   Object.values(lotes || {}).forEach((a) => {
     if (!a || !a.manual || !a.classe || !a.descricao) return;
     const g = a.manual.grupo, gAna = GRUPO_DA_CLASSE[a.classe] || "confirmar";
     if (g === gAna) return;
     if ((g === "construcao" || g === "quente") && fotoAntiga(a, hoje)) return;
-    L.push({ em: a.manual.em || "", t: "- Imagem descrita como \"" + String(a.descricao).slice(0, 140) + "\" (você classificou " + (NOME_CLASSE[a.classe] || a.classe) + ", métricas verde " + ((a.metricas || {}).verde ?? "?") + "%, arenoso " + ((a.metricas || {}).arenoso ?? "?") + "%, terra " + ((a.metricas || {}).terra ?? "?") + "%): a equipe conferiu e o lote " + (g === "construcao" ? "TEM construção" : g === "quente" ? "NÃO tem construção, mas está com TERRAPLANAGEM (preparo para construir)" : "NÃO tem construção") + "." });
+    if (a.manual.motivo === "foto_antiga") return;
+    const M = MOTIVOS_MANUAL[a.manual.motivo];
+    const porque = M ? " Motivo: " + (a.manual.motivo === "outro" ? "" : M.rot) + (a.manual.detalhe ? (a.manual.motivo === "outro" ? "" : " · ") + "\"" + String(a.manual.detalhe).slice(0, 160) + "\"" : "") + "." : "";
+    if (M && M.dica) dicas[a.manual.motivo] = M.dica;
+    L.push({ em: a.manual.em || "", t: "- Imagem descrita como \"" + String(a.descricao).slice(0, 140) + "\" (você classificou " + (NOME_CLASSE[a.classe] || a.classe) + ", métricas verde " + ((a.metricas || {}).verde ?? "?") + "%, arenoso " + ((a.metricas || {}).arenoso ?? "?") + "%, terra " + ((a.metricas || {}).terra ?? "?") + "%): a equipe conferiu e o lote " + (g === "construcao" ? "TEM construção" : g === "quente" ? "NÃO tem construção, mas está com TERRAPLANAGEM (preparo para construir)" : "NÃO tem construção") + "." + porque });
   });
   L.sort((x, y) => String(y.em).localeCompare(String(x.em)));
   if (!L.length) return "";
   return "Correções feitas pela equipe em lotes já analisados (aprenda com elas e use em casos parecidos):\n" + L.slice(0, 20).map((x) => x.t).join("\n") +
-    "\nQuando o caso for parecido com uma correção \"NÃO tem construção\", use vegetacao ou solo_arenoso; parecido com \"TERRAPLANAGEM\", use terraplanagem; parecido com \"TEM construção\", use a classe de cobertura ou construção.";
+    "\nQuando o caso for parecido com uma correção \"NÃO tem construção\", use vegetacao ou solo_arenoso; parecido com \"TERRAPLANAGEM\", use terraplanagem; parecido com \"TEM construção\", use a classe de cobertura ou construção." +
+    (Object.keys(dicas).length ? "\nRegras tiradas dos motivos da equipe:\n" + Object.values(dicas).map((d) => "- " + d).join("\n") : "");
 }
 
 async function classificarComClaude(api, pngComCirculo, m, licoes) {
@@ -423,7 +437,7 @@ async function montar() {
       chave: k, cc, empreendimento: e.enterprise_name || cc, lote: e.name, clienteId: e.customer_id ? String(e.customer_id) : "", cliente: e.customer_name || "",
       situacao: e.rel_fin, valorPresente: vp ? r2(vp.valor) : r2(e.present_debit_balance), vpQuitacao: !!vp, vpEm: vp ? vp.em : "", saldoNominal: r2(e.present_debit_balance), doc: e.customer_doc || "", vencido: r2(e.kpi_vencidas), titulo: e.receivable_bill_id ? String(e.receivable_bill_id) : "",
       lat: p.lat, lng: p.lng, grupo: g.grupo, fonte: g.fonte,
-      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null, fotoEm: a.fotoEm || "", semData: !!(a.classe && !("fotoEm" in a)), zoom: a.zoom || 0 } : null,
+      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null, validado: a.validado || null, grupoSat: a.classe ? GRUPO_DA_CLASSE[a.classe] || "confirmar" : "", fotoEm: a.fotoEm || "", semData: !!(a.classe && !("fotoEm" in a)), zoom: a.zoom || 0 } : null,
       vpFalhouHoje: !!(a && a.vpFalha && a.vpFalha.em === hoje && !/no estoque/.test(a.vpFalha.motivo || "")),
       falha: a && a.falha ? { em: a.falha.em || "", n: a.falha.n || 0, motivo: a.falha.motivo || "" } : null,
       vistoria: v
@@ -576,11 +590,39 @@ async function marcar(corpo, email) {
   const atual = (await lerConfig(CHAVE)) || {};
   const lotes = atual.lotes || {};
   const a = Object.assign({}, lotes[chave] || {});
-  if (grupo) a.manual = { grupo, por: email, em: new Date().toISOString() }; else delete a.manual;
+  if (grupo) {
+    // 13/12/2026: quem contraria a avaliação diz por quê; o motivo treina as próximas análises.
+    const motivo = MOTIVOS_MANUAL[corpo.motivo] ? corpo.motivo : "";
+    const detalhe = String(corpo.detalhe || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    // Contraria = o satélite tem uma leitura clara (não "confirmar") e a marcação é outra.
+    const gSist = a.classe ? GRUPO_DA_CLASSE[a.classe] || "confirmar" : "";
+    const contraria = !!gSist && gSist !== "confirmar" && gSist !== grupo;
+    if (contraria && !motivo) throw Object.assign(new Error("Diga por que mudou a classificação."), { http: 400 });
+    if (motivo === "outro" && detalhe.length < 5) throw Object.assign(new Error("Escreva o motivo (Outro)."), { http: 400 });
+    a.manual = { grupo, por: email, em: new Date().toISOString() };
+    if (motivo) a.manual.motivo = motivo;
+    if (detalhe) a.manual.detalhe = detalhe;
+    if (contraria) a.manual.de = gSist;
+  } else delete a.manual;
   lotes[chave] = a;
   await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
   gruposCache = null;
   return { ok: true, manual: a.manual || null };
+}
+
+// 13/12/2026 (pedido): "Validado" é só um check list de quem conferiu. Não muda a classificação
+// (satélite, vistoria ou marcação continuam mandando) e não vira lição para o satélite.
+async function validar(corpo, email) {
+  const chave = String(corpo.chave || "").slice(0, 60);
+  if (!/^\d{3,6}\|[A-Z0-9-]{1,30}$/.test(chave)) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
+  const atual = (await lerConfig(CHAVE)) || {};
+  const lotes = atual.lotes || {};
+  const a = Object.assign({}, lotes[chave] || {});
+  if (corpo.desfazer) delete a.validado;
+  else a.validado = { por: email, em: new Date().toISOString(), grupo: String(corpo.grupo || "").slice(0, 30) };
+  lotes[chave] = a;
+  await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
+  return { ok: true, validado: a.validado || null };
 }
 
 /* ---------------- Rota ---------------- */
@@ -635,6 +677,7 @@ module.exports = async function handler(req, res) {
     if (!edita) return responder(res, 403, { erro: "Sem permissão para editar (Financiamentos em potencial)." });
     if (corpo.acao === "analisar") return responder(res, 200, await analisar(corpo, email, criarApi));
     if (corpo.acao === "marcar") return responder(res, 200, await marcar(corpo, email));
+    if (corpo.acao === "validar") return responder(res, 200, await validar(corpo, email));
     if (corpo.acao === "vp") return responder(res, 200, await calcularVp(corpo, email));
     return responder(res, 400, { erro: "Ação desconhecida." });
   } catch (e) {
@@ -642,4 +685,4 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos };
+module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, validar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos, MOTIVOS_MANUAL };

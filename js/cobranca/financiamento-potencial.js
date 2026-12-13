@@ -29,6 +29,12 @@
     quente: { ic: "flame", rot: "Terraplanagem" }, sem_construcao: { ic: "sprout", rot: "Sem construção" },
     confirmar: { ic: "help-circle", rot: "Confirmar" }, pendente: { ic: "hourglass", rot: "Sem análise" }, construcao: { ic: "home", rot: "Com construção" }
   };
+  // 13/12/2026: motivos de quem contraria o satélite (as mesmas chaves de MOTIVOS_MANUAL no servidor).
+  const MOTIVOS = {
+    sem: [["verde", "🌿 Predominantemente verde"], ["so_terraplanagem", "🚜 Somente terraplanagem, sem obra"], ["vizinho", "🏘️ O raio pegou a construção vizinha"], ["outro", "✏️ Outro"]],
+    com: [["foto_antiga", "📅 Foto do satélite antiga"], ["telhado", "🏠 Telhado/laje dentro do círculo"], ["maquina", "🚜 Máquina/corte de terra no lote"], ["outro", "✏️ Outro"]]
+  };
+  const MOTIVO_ROT = { verde: "predominantemente verde", so_terraplanagem: "somente terraplanagem, sem obra", vizinho: "o raio pegou a construção vizinha", foto_antiga: "foto do satélite antiga", telhado: "telhado/laje dentro do círculo", maquina: "máquina/corte de terra no lote", outro: "outro" };
   const ORDEM = { quente: 0, sem_construcao: 1, confirmar: 2, pendente: 3, construcao: 4 };
   const LADO_M = 24, RAIO_M = 5;
   async function api(corpo) {
@@ -137,7 +143,7 @@
 .fp-nominal{color:#94a3b8;font-weight:600}.fp-nominal small{display:block;font-size:.68rem;font-weight:500}
 .fp-olho{border:none;background:#e6f2ec;border-radius:8px;width:32px;height:30px;cursor:pointer;color:var(--color-primary,#004E33);display:grid;place-items:center}.fp-olho svg{width:16px;height:16px}.fp-olho:hover{background:#cde6d8}
 .fp-vazio{padding:30px;text-align:center;color:#64748b;background:#f8fafc;border-radius:10px}.fp-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px}
-.fp-mc{background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:16px}.fp-mc h4{margin:0 0 4px;color:#004E33}.fp-mg{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-top:10px}.fp-mg.so-google{grid-template-columns:1fr}.fp-mg.so-google .fp-mapa{height:min(600px,66vh)}.fp-esri-ver{background:none;border:0;color:#1d4ed8;cursor:pointer;font-size:.76rem;padding:0;text-decoration:underline}.fp-kbd{font-size:.7rem;color:#64748b;margin-left:auto;align-self:center}.fp-kbd kbd{border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:inherit;background:#fff}
+.fp-mc{background:#fff;border-radius:14px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:16px}.fp-mc h4{margin:0 0 4px;color:#004E33}.fp-mg{display:grid;grid-template-columns:320px 1fr;gap:14px;margin-top:10px}.fp-mg.so-google{grid-template-columns:1fr}.fp-mg.so-google .fp-mapa{height:min(600px,66vh)}.fp-esri-ver{background:none;border:0;color:#1d4ed8;cursor:pointer;font-size:.76rem;padding:0;text-decoration:underline}.fp-motivo{flex-basis:100%;border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;padding:10px 12px;margin-top:4px}.fp-mot-t{font-size:.85rem;margin-bottom:8px}.fp-mot-ops{display:flex;flex-wrap:wrap;gap:6px}.fp-mot{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:7px 12px;font-weight:600;font-size:.8rem;cursor:pointer}.fp-mot:hover{border-color:#15803d;background:#f0fdf4}.fp-mot-d{display:flex;gap:6px;margin-top:8px}.fp-mot-d input{flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;font-size:.82rem}.fp-mot-d input.fp-mot-err{border-color:#dc2626}.fp-kbd{font-size:.7rem;color:#64748b;margin-left:auto;align-self:center}.fp-kbd kbd{border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:inherit;background:#fff}
 .fp-img{position:relative;width:320px;height:320px;border-radius:10px;overflow:hidden;background:#e2e8f0;display:grid;place-items:center;color:#64748b;font-size:.8rem;text-align:center}.fp-img img{width:100%;height:100%;display:block;image-rendering:auto}
 .fp-mapa{height:420px;border-radius:10px;background:#e2e8f0}.fp-mac{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:800px){.fp-mg{grid-template-columns:1fr}.fp-img{width:100%;height:auto;aspect-ratio:1}}`;
         document.head.appendChild(st);
@@ -164,12 +170,13 @@
         // 12/12/2026: tabela no padrão do Centro de custo (cc-table), uma linha por lote, sem quebrar.
         const nomeTit = esc(l.cliente || "—") + (l.titulo ? " · título " + esc(l.titulo) : "");
         const vp = l.vpQuitacao ? `<b>${brl(l.valorPresente)}</b>` : `<span class="fp-nominal" title="Saldo nominal (vencidas + a vencer), até consultar o Sienge">${brl(l.valorPresente)} <small>nominal</small></span>`;
+        const okv = l.analise && l.analise.validado ? ` <span class="fp-selo" style="background:#dcfce7;color:#166534" title="Validado por ${esc(String(l.analise.validado.por || "").split("@")[0])} em ${dataBr(l.analise.validado.em)}">✓ Validado</span>` : "";
         return `<tr class="is-clicavel" data-fpver="${esc(l.chave)}"><td title="${nomeTit}"><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub"> · título ${esc(l.titulo)}</span>` : ""}</td>
           <td><b>${esc(l.lote)}</b></td>
           <td><span class="fp-sit ${esc(l.situacao)}">${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"}</span></td>
           <td class="n">${vp}</td>
           <td class="n">${l.vencido ? `<span style="color:#b91c1c;font-weight:600">${brl(l.vencido)}</span>` : "—"}</td>
-          <td title="${esc(desc)}">${selo}${desc ? `<span class="fp-desc">${esc(desc)}</span>` : ""}</td>
+          <td title="${esc(desc)}">${selo}${okv}${desc ? `<span class="fp-desc">${esc(desc)}</span>` : ""}</td>
           <td class="fp-c-ver"><button type="button" class="fp-olho" title="Ver no mapa"><i data-lucide="eye"></i></button></td></tr>`; };
       const corpo = blocos.map((bk) => {
         const ls = bk.ls.slice(0, Math.max(0, 600 - mostradas)); mostradas += ls.length;
@@ -256,11 +263,14 @@
           <button type="button" class="btn btn-fechar" style="align-self:flex-start" data-fpfechar>Fechar</button></div>
         <div style="margin-top:8px"><span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>
           ${a && a.classe ? `<span class="fp-meta"> Satélite: ${esc(CLASSE[a.classe] || a.classe)}${a.confianca ? " (" + Math.round(a.confianca * 100) + "%)" : ""}${a.descricao ? " · " + esc(a.descricao) : ""}${a.em ? " · " + dataBr(a.em) : ""}</span>` : ""}
-          ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}</div>
+          ${l.vistoria ? `<span class="fp-meta"> · Vistoria: ${esc(l.vistoria.estagio)} ${dataBr(l.vistoria.em)}</span>` : ""}
+          ${a && a.manual ? `<div class="fp-meta" style="margin-top:4px">Marcado por ${esc(String(a.manual.por || "").split("@")[0])} em ${dataBr(a.manual.em)}${a.manual.motivo ? " · motivo: " + esc(MOTIVO_ROT[a.manual.motivo] || a.manual.motivo) + (a.manual.detalhe ? " (" + esc(a.manual.detalhe) + ")" : "") : ""}</div>` : ""}
+          ${a && a.validado ? `<div class="fp-meta" style="margin-top:4px;color:#166534"><b>✓ Validado</b> por ${esc(String(a.validado.por || "").split("@")[0])} em ${dataBr(a.validado.em)} · a avaliação continua a do ${a.manual ? "operador" : l.vistoria ? "vistoria/satélite" : "satélite"}; o OK é só conferência.</div>` : ""}</div>
         <!-- 12/12/2026 (pedido): o operador vê só o satélite do Google, grande; a foto da Esri (a da análise) não aparece. -->
         <div class="fp-mg so-google" id="fp-mg"><div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google · quadrado = ${LADO_M} × ${LADO_M} m, círculo = raio de ${RAIO_M} m do ponto do lote. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
-          ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="quente">🔥 Terraplanagem</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button>` : ""}
+          ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="quente">🔥 Terraplanagem</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button><button type="button" class="fp-bt${a && a.validado ? " fp-ok" : ""}" data-fpvalidar title="Só registra que você conferiu. Não muda a avaliação.">${a && a.validado ? "✓ Validado · desfazer" : "✓ Validado"}</button>` : ""}
+          ${pode ? `<div class="fp-motivo" id="fp-motivo" hidden></div>` : ""}
           ${pode && l.grupo === "confirmar" ? `<span class="fp-kbd">Teclas: <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · <kbd>P</kbd> terraplanagem · abre o próximo a confirmar</span>` : ""}
           ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
         </div></div>`;
@@ -281,12 +291,40 @@
       wrap.addEventListener("click", (e) => { if (e.target === wrap) fechar(); });
       wrap.querySelector("[data-fpfechar]").onclick = fechar;
       const fic = wrap.querySelector("[data-fpficha]"); if (fic) fic.onclick = () => { fechar(); window.viewCustomerCard(l.clienteId); };
-      wrap.querySelectorAll("[data-fpmarcar]").forEach((b) => { b.onclick = async () => {
-        b.disabled = true;
-        try { await api({ acao: "marcar", chave: l.chave, grupo: b.getAttribute("data-fpmarcar") }); toast("Marcação salva."); fechar(); await this.carregar();
+      // 13/12/2026: marcar o contrário do satélite pede o motivo (chips); o motivo treina as próximas análises.
+      const gravarMarca = async (grupo, motivo, detalhe, bt) => {
+        if (bt) bt.disabled = true;
+        try { await api({ acao: "marcar", chave: l.chave, grupo, motivo: motivo || "", detalhe: detalhe || "" }); toast("Marcação salva."); fechar(); await this.carregar();
           if (proximo && ((this.dados && this.dados.linhas) || []).some((x) => x.chave === proximo)) this.ver(proximo); }
-        catch (e) { b.disabled = false; toast(e.message || String(e), "error"); }
+        catch (e) { if (bt) bt.disabled = false; toast(e.message || String(e), "error"); }
+      };
+      const caixaMot = wrap.querySelector("#fp-motivo");
+      const pedirMotivo = (grupo) => {
+        const ops = MOTIVOS[grupo === "sem_construcao" ? "sem" : "com"];
+        caixaMot.hidden = false;
+        caixaMot.innerHTML = `<div class="fp-mot-t">Por que mudou para <b>${esc((GRUPOS[grupo] || {}).rot || grupo)}</b>? <span class="fp-meta">O satélite viu ${esc((GRUPOS[a.grupoSat] || {}).rot || a.grupoSat)}. Seu motivo ensina as próximas análises.</span></div>
+          <div class="fp-mot-ops">${ops.map(([k, r]) => `<button type="button" class="fp-mot" data-fpmot="${k}">${r}</button>`).join("")}</div>
+          <div class="fp-mot-d"><input type="text" id="fp-mot-det" maxlength="200" placeholder="Detalhe (opcional; obrigatório em Outro)"><button type="button" class="fp-bt" data-fpmotcanc>Cancelar</button></div>`;
+        const det = caixaMot.querySelector("#fp-mot-det");
+        caixaMot.querySelectorAll("[data-fpmot]").forEach((c) => { c.onclick = () => {
+          const k = c.getAttribute("data-fpmot"), d = det.value.trim();
+          if (k === "outro" && d.length < 5) { det.focus(); det.classList.add("fp-mot-err"); toast("Escreva o motivo no detalhe.", "warning"); return; }
+          gravarMarca(grupo, k, d, c);
+        }; });
+        caixaMot.querySelector("[data-fpmotcanc]").onclick = () => { caixaMot.hidden = true; caixaMot.innerHTML = ""; };
+        caixaMot.scrollIntoView({ block: "nearest" });
+      };
+      wrap.querySelectorAll("[data-fpmarcar]").forEach((b) => { b.onclick = () => {
+        const grupo = b.getAttribute("data-fpmarcar"), gs = a && a.grupoSat;
+        if (grupo && gs && gs !== "confirmar" && gs !== grupo) return pedirMotivo(grupo);
+        gravarMarca(grupo, "", "", b);
       }; });
+      const va = wrap.querySelector("[data-fpvalidar]"); if (va) va.onclick = async () => {
+        va.disabled = true;
+        try { await api({ acao: "validar", chave: l.chave, grupo: l.grupo, desfazer: !!(a && a.validado) }); toast(a && a.validado ? "Validação desfeita." : "Validado. A avaliação não mudou."); fechar(); await this.carregar();
+          if (!(a && a.validado) && proximo && ((this.dados && this.dados.linhas) || []).some((x) => x.chave === proximo)) this.ver(proximo); }
+        catch (e) { va.disabled = false; toast(e.message || String(e), "error"); }
+      };
       const re = wrap.querySelector("[data-fpreanalisar]"); if (re) re.onclick = async () => {
         re.disabled = true; re.textContent = "Analisando…";
         try { const o = await api({ acao: "analisar", chaves: [l.chave] }); toast(o.analisados ? "Lote analisado de novo." : "Não consegui analisar agora.", o.analisados ? "success" : "warning"); fechar(); await this.carregar(); }
