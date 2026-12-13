@@ -1583,6 +1583,44 @@ button.btn-fechar:hover,
   display: none;
 }
 #map-iframe-container { position: relative; }
+/* 13/12/2026: "Visualização do Lote" (ficha › Abrir lote) cabe na tela a 100%, sem barras de rolagem: a caixa ocupa
+   a altura da janela, o mapa estica no espaço que sobra e os avisos ficam numa linha só. */
+#map-modal-overlay:not(.is-kmz-cheio) > .modal-box {
+  width: min(1400px, 94vw) !important;
+  max-width: none !important;
+  height: 92vh;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+  padding: 16px 22px 16px;
+}
+#map-modal-overlay:not(.is-kmz-cheio) > .modal-box > .modal-header { flex: 0 0 auto; margin-bottom: 0; padding-bottom: 10px; }
+#map-modal-overlay:not(.is-kmz-cheio) > .modal-box > .map-modal-corpo {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px !important;
+  overflow: hidden;
+}
+#map-modal-overlay:not(.is-kmz-cheio) .map-modal-aviso { flex: 0 0 auto; margin-bottom: 0 !important; padding: 7px 12px !important; align-items: center !important; }
+#map-modal-overlay:not(.is-kmz-cheio) .map-modal-aviso p { font-size: 0.85rem !important; }
+#map-modal-overlay:not(.is-kmz-cheio) #map-iframe-container {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 260px;
+  margin-bottom: 0 !important;
+}
+#map-modal-overlay:not(.is-kmz-cheio) #leaflet-map-div,
+#map-modal-overlay:not(.is-kmz-cheio) .leaflet-container { width: 100% !important; height: 100% !important; }
+#map-modal-overlay:not(.is-kmz-cheio) #map-modal-ge-pro-container,
+#map-modal-overlay:not(.is-kmz-cheio) #map-modal-street-view-container { flex: 0 0 auto; padding: 8px 14px !important; gap: 10px !important; }
+#map-modal-overlay:not(.is-kmz-cheio) #map-modal-ge-pro-container h4,
+#map-modal-overlay:not(.is-kmz-cheio) #map-modal-street-view-container h4 { font-size: 0.9rem !important; }
+#map-modal-overlay:not(.is-kmz-cheio) #map-modal-ge-pro-container p,
+#map-modal-overlay:not(.is-kmz-cheio) #map-modal-street-view-container p { font-size: 0.8rem !important; margin-top: 2px !important; }
 .kmz-classifica {
   position: absolute;
   inset: 0;
