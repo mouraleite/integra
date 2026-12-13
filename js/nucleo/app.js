@@ -43686,6 +43686,8 @@ window.openRelConstrucaoAlbum = function(el) {
   const check = album.checks.slice().sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")))[0];
   const stage = check && check.stage ? String(check.stage) : "";
   const sigCl = client ? window.filaLookupSignals(client) : null;
+  const relCc = client ? String(client.costCenterId || "").split(",")[0].trim() : "";
+  const relUn = client ? String(client.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim() : "";
   if (sigCl && sigCl.classif) vistoriaTxt = (vistoriaTxt ? vistoriaTxt + " · " : "") + window.filaClassifTexto(sigCl.classif);
   const photosHtml = album.photos.length
     ? album.photos.map((p, i) => `
@@ -43711,6 +43713,7 @@ window.openRelConstrucaoAlbum = function(el) {
       </div>
       ${vistoriaTxt ? `<p style="margin:0 0 8px;font-weight:700;color:#105436;">${esc(vistoriaTxt)}</p>` : ""}
       ${stage ? `<p style="margin:0 0 14px;color:#334155;">Estágio: <strong>${esc(stage)}</strong></p>` : ""}
+      ${relCc && relUn && typeof L !== "undefined" ? `<div style="margin:0 0 14px;"><div id="rel-constr-mapa" style="height:360px;border-radius:10px;border:1px solid #e2e8f0;background:#e2e8f0;"></div><div id="rel-constr-mapa-leg" style="margin-top:6px;font-size:.78rem;color:#64748b;">Satélite do Google · carregando o lote…</div></div>` : ""}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">${photosHtml}</div>
       ${baixarTodas ? `<div style="margin-top:16px;display:flex;justify-content:flex-end;">${baixarTodas}</div>` : ""}
     </div>`;
@@ -43718,6 +43721,50 @@ window.openRelConstrucaoAlbum = function(el) {
     if (ev.target === modal) window.closeRelConstrucaoAlbum();
   });
   document.body.appendChild(modal);
+  if (relCc && relUn && typeof L !== "undefined") window.relConstrucaoMapa("rel-constr-mapa", relCc, relUn);
+};
+
+/* 13/12/2026 (pedido com print): a janela Construção mostra o lote no satélite do Google, como o "Abrir Lote" do
+   Relacionamento: quadras do KMZ, os lotes vizinhos com o nome e o lote do cliente em destaque (contorno/ponto
+   vermelho, rótulo grande e o círculo de 5 m que a análise do satélite usa). */
+window.relConstrucaoMapa = async function(boxId, cc, unit) {
+  const box = document.getElementById(boxId), leg = document.getElementById(boxId + "-leg");
+  const aviso = (t) => { if (leg) leg.textContent = t; };
+  if (!box || typeof L === "undefined") return;
+  let kmz = null;
+  try { kmz = window.DadosNucleo ? await window.DadosNucleo.tabela("kmz_coordinates").obter(String(cc)) : null; } catch (e) { kmz = null; }
+  if (!document.getElementById(boxId)) return;
+  const pms = (kmz && kmz.placemarks) || [];
+  const nomeDe = (p) => (p && (p.name || p.lot_name || p.lotName)) || "";
+  const ptsDe = (p) => (window.parseKmzCoordPoints ? window.parseKmzCoordPoints(p.coords || p.coordinates) : []).filter((q) => Number.isFinite(q.lat) && Number.isFinite(q.lng));
+  const alvo = pms.find((p) => nomeDe(p) && typeof window.kmzLotMatches === "function" && window.kmzLotMatches(nomeDe(p), unit, cc));
+  const pa = alvo ? ptsDe(alvo) : [];
+  if (!pa.length) { box.style.display = "none"; aviso(pms.length ? "Lote " + unit + " não encontrado no KMZ do empreendimento." : "O empreendimento ainda não tem KMZ: sem mapa do lote."); return; }
+  const centro = pa.length > 2
+    ? { lat: pa.reduce((a, q) => a + q.lat, 0) / pa.length, lng: pa.reduce((a, q) => a + q.lng, 0) / pa.length }
+    : pa[0];
+  const map = L.map(box, { zoomControl: true, attributionControl: false }).setView([centro.lat, centro.lng], 19);
+  L.tileLayer("http://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] }).addTo(map);
+  if (typeof window.desenharQuadrasKmz === "function") { try { window.desenharQuadrasKmz(map, cc); } catch (e) {} }
+  const esc = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const perto = (q) => Math.abs(q.lat - centro.lat) < 0.0009 && Math.abs(q.lng - centro.lng) < 0.0009;
+  pms.forEach((p) => {
+    if (p === alvo) return;
+    const q = ptsDe(p); if (!q.length || !perto(q[0])) return;
+    if (q.length > 2) L.polygon(q.map((x) => [x.lat, x.lng]), { color: "#ffffff", weight: 1, opacity: .7, fillOpacity: 0 }).addTo(map);
+    const c = q.length > 2 ? { lat: q.reduce((a, x) => a + x.lat, 0) / q.length, lng: q.reduce((a, x) => a + x.lng, 0) / q.length } : q[0];
+    L.marker([c.lat, c.lng], { interactive: false, icon: L.divIcon({ className: "", html: `<span style="transform:translate(-50%,-50%);display:inline-block;font-size:10px;font-weight:700;color:#fff;background:rgba(15,23,42,.55);border-radius:3px;padding:0 3px;white-space:nowrap;">${esc(nomeDe(p))}</span>` }) }).addTo(map);
+  });
+  if (pa.length > 2) {
+    const pol = L.polygon(pa.map((x) => [x.lat, x.lng]), { color: "#dc2626", weight: 3, fillColor: "#dc2626", fillOpacity: .12 }).addTo(map);
+    try { map.fitBounds(pol.getBounds().pad(0.9), { maxZoom: 20 }); } catch (e) {}
+  } else map.setZoom(20);
+  L.circle([centro.lat, centro.lng], { radius: 5, color: "#facc15", weight: 2, dashArray: "4 3", fillOpacity: 0 }).addTo(map);
+  L.circleMarker([centro.lat, centro.lng], { radius: 7, color: "#fff", weight: 3, fillColor: "#dc2626", fillOpacity: 1 }).addTo(map);
+  L.marker([centro.lat, centro.lng], { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: "", html: `<span style="position:relative;left:-50%;top:-34px;display:inline-block;font-size:13px;font-weight:800;color:#fff;background:#105436;border:2px solid #fff;border-radius:6px;padding:2px 8px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.4);">${esc(unit)}</span>` }) }).addTo(map);
+  setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 60);
+  aviso("Satélite do Google · lote " + unit + " em destaque (vermelho) · círculo amarelo = raio de 5 m que a análise do satélite usa. ");
+  if (leg) { const a = document.createElement("a"); a.href = "https://www.google.com/maps/@" + centro.lat + "," + centro.lng + ",40m/data=!3m1!1e3"; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Abrir no Google Maps"; leg.appendChild(a); }
 };
 
 window.filaSignalHtml = function(client) {
