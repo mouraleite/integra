@@ -229,7 +229,7 @@ const MOTIVOS_MANUAL = {
 function licoesDaEquipe(lotes, hoje) {
   const L = [], dicas = {};
   Object.values(lotes || {}).forEach((a) => {
-    if (!a || !a.manual || !a.classe || !a.descricao) return;
+    if (!a || !a.manual || !a.classe || !a.descricao || a.manual.inconclusivo || a.manual.grupo === "confirmar") return;
     const g = a.manual.grupo, gAna = GRUPO_DA_CLASSE[a.classe] || "confirmar";
     if (g === gAna) return;
     if ((g === "construcao" || g === "quente") && fotoAntiga(a, hoje)) return;
@@ -626,7 +626,9 @@ async function imagem(corpo) {
 
 async function marcar(corpo, email) {
   const chave = String(corpo.chave || "").slice(0, 60);
-  const grupo = corpo.grupo === "sem_construcao" || corpo.grupo === "construcao" || corpo.grupo === "quente" ? corpo.grupo : corpo.grupo === "" ? "" : null;
+  // 13/12/2026: "inconclusivo" = nem o humano nem o satélite conseguem dizer; fica em Confirmar, mas conta como conferido.
+  const inconc = corpo.grupo === "inconclusivo";
+  const grupo = inconc ? "confirmar" : corpo.grupo === "sem_construcao" || corpo.grupo === "construcao" || corpo.grupo === "quente" ? corpo.grupo : corpo.grupo === "" ? "" : null;
   if (!/^\d{3,6}\|[A-Z0-9-]{1,30}$/.test(chave) || grupo === null) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
   const atual = (await lerConfig(CHAVE)) || {};
   const lotes = atual.lotes || {};
@@ -637,13 +639,14 @@ async function marcar(corpo, email) {
     const detalhe = String(corpo.detalhe || "").replace(/\s+/g, " ").trim().slice(0, 200);
     // Contraria = o satélite tem uma leitura clara (não "confirmar") e a marcação é outra.
     const gSist = a.classe ? GRUPO_DA_CLASSE[a.classe] || "confirmar" : "";
-    const contraria = !!gSist && gSist !== "confirmar" && gSist !== grupo;
+    const contraria = !inconc && !!gSist && gSist !== "confirmar" && gSist !== grupo;
     if (contraria && !motivo) throw Object.assign(new Error("Diga por que mudou a classificação."), { http: 400 });
     if (motivo === "outro" && detalhe.length < 5) throw Object.assign(new Error("Escreva o motivo (Outro)."), { http: 400 });
     a.manual = { grupo, por: email, em: new Date().toISOString() };
     if (motivo) a.manual.motivo = motivo;
     if (detalhe) a.manual.detalhe = detalhe;
     if (contraria) a.manual.de = gSist;
+    if (inconc) a.manual.inconclusivo = true;
   } else delete a.manual;
   lotes[chave] = a;
   await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));

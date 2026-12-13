@@ -170,12 +170,13 @@
       let mostradas = 0;
       const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
       const linha = (l) => { const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise;
-        const desc = l.fonte === "manual" ? "Marcado à mão" + (a && a.manual && a.manual.por ? " por " + a.manual.por : "")
+        const desc = l.fonte === "manual" && a && a.manual && a.manual.inconclusivo ? "Inconclusivo: nem a equipe nem o satélite conseguiram definir" + (a.manual.por ? " · " + String(a.manual.por).split("@")[0] : "")
+          : l.fonte === "manual" ? "Marcado à mão" + (a && a.manual && a.manual.por ? " por " + a.manual.por : "")
           : l.fonte === "vistoria" ? "Vistoria de campo: " + (l.vistoria && l.vistoria.estagio) + (l.vistoria && l.vistoria.em ? " (" + dataBr(l.vistoria.em) + ")" : "")
           : l.fonte === "sem_imagem" ? "Sem imagem de satélite (" + (l.falha && l.falha.motivo ? l.falha.motivo : "erro") + "). Confira no mapa."
           : l.fonte === "foto_antiga" ? "Foto do satélite de " + mesBr(a && a.fotoEm) + " (antiga): " + ((a && CLASSE[a.classe]) || "lote vazio") + " na foto. Confira no mapa."
           : a && a.classe ? (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") + (a.fotoEm ? " · foto de " + mesBr(a.fotoEm) : "") : "";
-        const selo = l.fonte === "foto_antiga" ? `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot} · foto antiga</span>` : l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
+        const selo = l.fonte === "manual" && a && a.manual && a.manual.inconclusivo ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569" title="Nem a equipe nem o satélite conseguiram definir">❔ Inconclusivo</span>` : l.fonte === "foto_antiga" ? `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot} · foto antiga</span>` : l.fonte === "sem_imagem" ? `<span class="fp-selo" style="background:#f1f5f9;color:#475569">🛰️ Sem imagem</span>` : `<span class="fp-selo" style="background:${G.fundo};color:${G.cor}">${G.rot}</span>`;
         // 12/12/2026: tabela no padrão do Centro de custo (cc-table), uma linha por lote, sem quebrar.
         const nomeTit = esc(l.cliente || "—") + (l.titulo ? " · título " + esc(l.titulo) : "");
         const vp = l.vpQuitacao ? `<b>${brl(l.valorPresente)}</b>` : `<span class="fp-nominal" title="Saldo nominal (vencidas + a vencer), até consultar o Sienge">${brl(l.valorPresente)} <small>nominal</small></span>`;
@@ -283,9 +284,9 @@
         <!-- 12/12/2026 (pedido): o operador vê só o satélite do Google, grande; a foto da Esri (a da análise) não aparece. -->
         <div class="fp-mg so-google" id="fp-mg"><div><div class="fp-mapa" id="fp-mapa"></div><div class="fp-meta" style="margin-top:6px">Satélite do Google · quadrado = ${LADO_M} × ${LADO_M} m, círculo = raio de ${RAIO_M} m do ponto do lote<span id="fp-malha"></span>. <a href="https://www.google.com/maps/@${l.lat},${l.lng},40m/data=!3m1!1e3" target="_blank" rel="noopener">Abrir no Google Maps</a></div></div></div>
         <div class="fp-mac">
-          ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="quente">🔥 Terraplanagem</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button><button type="button" class="fp-bt${a && a.validado ? " fp-ok" : ""}" data-fpvalidar title="Só registra que você conferiu. Não muda a avaliação.">${a && a.validado ? "✓ Validado · desfazer" : "✓ Validado"}</button>` : ""}
+          ${pode ? `<button type="button" class="fp-bt" data-fpmarcar="sem_construcao">🌱 Sem construção</button><button type="button" class="fp-bt" data-fpmarcar="quente">🔥 Terraplanagem</button><button type="button" class="fp-bt" data-fpmarcar="construcao">🏠 Tem construção</button><button type="button" class="fp-bt${a && a.manual && a.manual.inconclusivo ? " fp-ok" : ""}" data-fpmarcar="inconclusivo" title="Nem você nem o satélite conseguem dizer se tem construção: fica em Confirmar, mas conta como conferido">❔ Inconclusivo</button>${a && a.manual ? `<button type="button" class="fp-bt" data-fpmarcar="">↺ Voltar para o satélite</button>` : ""}<button type="button" class="fp-bt" data-fpreanalisar>🛰️ Analisar de novo</button><button type="button" class="fp-bt${a && a.validado ? " fp-ok" : ""}" data-fpvalidar title="Só registra que você conferiu. Não muda a avaliação.">${a && a.validado ? "✓ Validado · desfazer" : "✓ Validado"}</button>` : ""}
           ${pode ? `<div class="fp-motivo" id="fp-motivo" hidden></div>` : ""}
-          ${pode ? `<span class="fp-kbd">${(() => { const n = this.linhasFiltradas().filter((x) => !precisaNao(x)).length; return n ? `<b>${n}</b> a conferir nesta lista · ` : ""; })()}Teclas: <kbd>V</kbd> validado · <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · <kbd>P</kbd> terraplanagem · abre o próximo a conferir</span>` : ""}
+          ${pode ? `<span class="fp-kbd">${(() => { const n = this.linhasFiltradas().filter((x) => !precisaNao(x)).length; return n ? `<b>${n}</b> a conferir nesta lista · ` : ""; })()}Teclas: <kbd>V</kbd> validado · <kbd>T</kbd> tem · <kbd>S</kbd> sem construção · <kbd>P</kbd> terraplanagem · <kbd>I</kbd> inconclusivo · abre o próximo a conferir</span>` : ""}
           ${typeof window.viewCustomerCard === "function" && l.clienteId ? `<button type="button" class="fp-bt fp-pri" data-fpficha>Abrir ficha do cliente</button>` : ""}
         </div></div>`;
       document.body.appendChild(wrap);
@@ -305,7 +306,7 @@
         const k = String(e.key || "").toLowerCase();
         if (k === "escape") return fechar();
         if (!pode) return;
-        const b = k === "t" ? wrap.querySelector('[data-fpmarcar="construcao"]') : k === "s" ? wrap.querySelector('[data-fpmarcar="sem_construcao"]') : k === "p" ? wrap.querySelector('[data-fpmarcar="quente"]') : k === "v" ? wrap.querySelector("[data-fpvalidar]") : null;
+        const b = k === "t" ? wrap.querySelector('[data-fpmarcar="construcao"]') : k === "s" ? wrap.querySelector('[data-fpmarcar="sem_construcao"]') : k === "p" ? wrap.querySelector('[data-fpmarcar="quente"]') : k === "i" ? wrap.querySelector('[data-fpmarcar="inconclusivo"]') : k === "v" ? wrap.querySelector("[data-fpvalidar]") : null;
         if (b && !b.disabled) { e.preventDefault(); b.click(); }
       };
       document.addEventListener("keydown", teclas);
@@ -336,7 +337,7 @@
       };
       wrap.querySelectorAll("[data-fpmarcar]").forEach((b) => { b.onclick = () => {
         const grupo = b.getAttribute("data-fpmarcar"), gs = a && a.grupoSat;
-        if (grupo && gs && gs !== "confirmar" && gs !== grupo) return pedirMotivo(grupo);
+        if (grupo && grupo !== "inconclusivo" && gs && gs !== "confirmar" && gs !== grupo) return pedirMotivo(grupo);
         gravarMarca(grupo, "", "", b);
       }; });
       const va = wrap.querySelector("[data-fpvalidar]"); if (va) va.onclick = async () => {
