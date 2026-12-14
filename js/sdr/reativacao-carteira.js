@@ -93,6 +93,12 @@
 #${ROOT} .rc-th { cursor: pointer; user-select: none; }
 #${ROOT} .rc-fx { display: inline-block; color: #fff; font-size: .7rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; }
 #${ROOT} .rc-como { color: #475569; font-size: .88rem; }
+#${ROOT} .rc-sbar { display: flex; flex: 1; max-width: 620px; height: 42px; border-radius: 8px; overflow: hidden; gap: 2px; }
+#${ROOT} .rc-sseg { border: 0; background: color-mix(in srgb, var(--cor) 20%, #fff); color: var(--cor); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 4px; cursor: pointer; min-width: 0; font: inherit; transition: opacity .15s; }
+#${ROOT} .rc-sseg span { font-size: .78rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#${ROOT} .rc-sseg small { font-size: .68rem; opacity: .9; }
+#${ROOT} .rc-sseg.on { background: var(--cor); color: #fff; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+#${ROOT} .rc-sseg.off { background: color-mix(in srgb, var(--cor) 10%, #fff); color: color-mix(in srgb, var(--cor) 60%, #fff); cursor: not-allowed; }
 #${ROOT} .rc-fgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 40%); gap: 18px; align-items: start; }
 #${ROOT} .rc-mapa { height: 330px; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
 #${ROOT} .rc-mapa-leg { font-size: .8rem; color: #475569; margin-top: 6px; }
@@ -371,7 +377,9 @@
               : `<select id="rc-emp" class="form-control rc-sel"><option value="">Escolha o empreendimento…</option>${emps.map((x) => `<option value="${esc(x.id)}"${x.id === g.emp ? " selected" : ""}>${esc(x.nome)} · ${x.d} disponíve${x.d === 1 ? "l" : "is"}</option>`).join("")}</select>`}
             ${e ? `<span class="rc-sub" style="margin:0">📍 ${esc(this.cidadeDoEmp(e) || "cidade não identificada")} · ${e.d} de ${e.total} lotes disponíveis</span>` : ""}</div>
           <div class="rc-linha"><span class="rc-rot">Raio</span><div class="rc-raio"><input type="range" id="rc-raio" min="5" max="200" step="5" value="${g.raio}"><b id="rc-raio-v">${g.raio} km</b></div></div>
-          <div class="rc-linha"><span class="rc-rot">Score</span><div class="rc-chips">${FAIXAS.map((f) => `<button type="button" class="rc-chip${g.faixas.includes(f[0]) ? " on" : ""}" data-fx="${f[0]}">${f[1]} <small>${f[2]}</small>${this.rel ? ` <em>${contaF(f[0])}</em>` : ""}</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Score</span><div class="rc-sbar">${[["", "Risco alto", "0–299", "#dc2626", 300], ["", "Atenção", "300–449", "#d97706", 150]].concat(FAIXAS.slice().reverse().map((f) => [f[0], f[1], f[2].replace(" a ", "–"), { exc: "#15803d", bom: "#0d9488", reg: "#2563eb" }[f[0]], f[4] > 1000 ? 200 : f[4] - f[3]])).map(([k, n, faixa, cor, larg]) =>
+            k ? `<button type="button" class="rc-sseg${g.faixas.includes(k) ? " on" : ""}" data-fx="${k}" style="flex:${larg};--cor:${cor}" title="Toque para incluir ou tirar"><span>${n}${this.rel ? ` · ${contaF(k)}` : ""}</span><small>${faixa}</small></button>`
+              : `<div class="rc-sseg off" style="flex:${larg};--cor:${cor}" title="Não entra na reativação"><span>${n}</span><small>${faixa}</small></div>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Quem</span><div class="rc-chips">${[["todos", "Todos com histórico"], ["quitaram", "Já quitaram"], ["emdia", "Com lote em dia"], ["semlote", "Sem lote ativo hoje"]].map(([k, n]) => `<button type="button" class="rc-chip${g.publico === k ? " on" : ""}" data-pub="${k}">${n}</button>`).join("")}</div></div>
           ${a && a.raio < g.raio ? `<div class="rc-aviso" style="margin-top:8px;">O raio aumentou depois da busca: toque em Buscar de novo para incluir as cidades novas.</div>` : ""}
         </div><div class="rc-mapa-col"><div id="rc-mapa-slot"></div><div class="rc-mapa-leg" id="rc-mapa-leg"></div></div></div>
