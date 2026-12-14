@@ -144,8 +144,35 @@
         evolucao_mensal: mensal,
         maiores_desvios: { regra: "só diferenças a partir de R$ 5 mil; acima = gastou mais que a referência", empresas: dims.empresa, produtos: dims.produto, centros_de_custo: dims.centro, planos_financeiros: dims.plano },
         centro_x_plano: centroXPlano,
-        maiores_orcados_por_plano: todosPlanos.filter((y) => y.ref).sort((p, q2) => Math.abs(q2.ref) - Math.abs(p.ref)).slice(0, 15).map((y) => item(y, "plano"))
+        maiores_orcados_por_plano: todosPlanos.filter((y) => y.ref).sort((p, q2) => Math.abs(q2.ref) - Math.abs(p.ref)).slice(0, 15).map((y) => item(y, "plano")),
+        // abas novas (15/12/2026): por área e versões do forecast, para responder "qual área" e "o que mudou no forecast"
+        ...this.extrasAbas(A, mil, pct)
       };
+    },
+    /** Por área (todas, de uma leitura) e versões do forecast, quando a tela já leu (abas Por área e Forecast). */
+    extrasAbas(A, mil, pct) {
+      const d = A.dados, out = {};
+      if (!d || typeof A.nums !== "function") return out;
+      const ate = A.corteTela() ? `jan a ${MESES[A.corteTela() - 1]}` : "nenhum mês";
+      if (d.areas) {
+        out.por_area = {
+          regra: `uma linha por departamento (área); orçado e pago de ${ate}; fechamento estimado = pago + orçado dos meses que faltam; saldo do ano = orçado do ano − pago`,
+          areas: d.areas.slice().sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).map((x) => ({
+            area: x.nome, orcado_ano: mil(x.n.orcAno), forecast_atual: x.n.fc == null ? undefined : mil(x.n.fc), orcado_ate_corte: mil(x.n.orcAte), pago_ate_corte: mil(x.n.pagoAte),
+            var: mil(x.n.v), pct: pct(x.n.v, x.n.orcAte), saldo_ano: mil(x.n.saldo), fechamento_estimado: mil(x.n.fech)
+          }))
+        };
+      } else if (d._areasLendo) out.por_area = { observacao: "A tela ainda está separando por área; peça para perguntar de novo em alguns instantes." };
+      if (d.versoes && d.versoes.length) {
+        const vs = d.versoes, pl = (v) => (typeof A.planosVersao === "function" ? A.planosVersao(v) : {});
+        const comp = (v, w) => { const a = pl(v), b = pl(w); return Object.keys(Object.assign({}, a, b)).map((k) => ({ plano: (a[k] || b[k]).nome, antes: mil((b[k] || {}).fc || 0), agora: mil((a[k] || {}).fc || 0), revisao: mil(((a[k] || {}).fc || 0) - ((b[k] || {}).fc || 0)) })).filter((x) => Math.abs(x.revisao) >= 5).sort((x, y) => Math.abs(y.revisao) - Math.abs(x.revisao)).slice(0, 10); };
+        out.forecast_versoes = {
+          regra: "forecast do ano (realizado até o mês da versão + previsão depois) em cada versão, no mesmo recorte de áreas da tela; a primeira é a atual",
+          versoes: vs.map((v) => ({ versao: v.rot, realizado_ate: v.kReal ? MESES[v.kReal - 1] : "nenhum", forecast_ano: mil(v.tot) })),
+          atual_x_anterior: vs[1] ? { atual: vs[0].rot, anterior: vs[1].rot, revisao_total: mil(vs[0].tot - vs[1].tot), maiores_revisoes_por_plano: comp(vs[0], vs[1]) } : undefined
+        };
+      } else out.forecast_versoes = { observacao: "As versões anteriores do forecast são lidas ao abrir a aba Forecast; sem abrir, só há o forecast atual." };
+      return out;
     },
     resumoFiltros() {
       const A = this.app();

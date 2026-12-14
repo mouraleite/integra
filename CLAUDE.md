@@ -269,3 +269,13 @@ Pedido do Marcelo depois do teste do assistente: o que o assistente precisava ca
 
 ## Padrões de tela
 - Botão de fechar de janela: sempre `btn btn-fechar` laranja com o texto "Fechar", no cabeçalho, uma vez só por janela; Cancelar e outros botões que fecham ficam `btn-outline`. Regra completa em `.cursor/rules/botao-fechar.mdc`.
+
+## Acompanhamento por área: abas com menos filtros (15/12/2026)
+- Pedido do Marcelo (plano e imagens aprovados em 14/12/2026): menos filtros para o usuário não errar a combinação, no modelo do Custo da obra. Arquivo `js/orcamento/orion-analise-abas.js` (estende `OrionAnaliseAreaApp`; gancho no começo do `render()` de `orion-analise.js`: `renderAbas(root)` desenha e devolve true; a aba **Análise livre** devolve false e a tela de antes desenha, com a barra das abas em cima via `htmlAbasArea`).
+- Em cima só **ano** e **área** (some quando a pessoa tem uma área só). Abas: Resumo, Por área, Empresas e obras, Centros e planos, Mês a mês, Forecast e Análise livre (só administrador, quem não tem restrição de departamento ou quem é do departamento Controladoria: `podeLivre()`).
+- Fora da Análise livre vale sempre: FY, Visão Individual, R$ mil, sem ano anterior, sem filtros, corte da tela pelo calendário (`fixarPadrao()`, chamado ao voltar da Análise livre). Orçado e forecast lado a lado: `baseAbas()` monta as duas árvores (`comModo`) uma vez por leitura; `nums(xo, xf)` = orçado do ano, orçado e pago até o corte, var., fechamento estimado (pago + orçado do que falta), forecast e saldo do ano (orçado do ano − pago).
+- **Por área**: `carregarAreas()` em segundo plano depois do cálculo: uma leitura de `buscarRapidoDept` + o pago por departamento (`dados.pagoPorDept`, a mesma leitura do pago da tela), e para cada departamento o orçado/forecast pelas `regrasDivisao` (`filtra(..., [id])` sobre `dados.brutos`). A tabela confere Todos = soma das áreas e avisa se não bater.
+- Desde 15/12/2026 o pago dos meses não fechados é lido sempre pelo departamento de cada título, também em Todos (com todos os departamentos do cadastro): antes, em Todos, vinha R$ 42 mil diferente em out e nov/26.
+- **Forecast**: `carregarVersoes()` ao abrir a aba lê cada versão (`versoesForecast`, 11+1 … 2+10) no recorte da tela; o realizado de cada versão vai até o primeiro número do rótulo (limitado ao fechamento). Comparar com o orçado ou com a versão anterior; revisões por plano (`planosVersao`) e por área (`versaoPorArea`). As versões 7+5 e 8+4 têm o mesmo total gravado (possível cópia; avisado ao Marcelo).
+- O assistente recebe `por_area` e `forecast_versoes` (`extrasAbas` em `orion-analise-ia.js`) quando a tela já leu.
+- Responsável por empresa/obra: fica fora (decisão do Marcelo, 14/12/2026).
