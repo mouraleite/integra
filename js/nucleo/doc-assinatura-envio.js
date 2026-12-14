@@ -38,8 +38,21 @@
       o = o || {};
       if (!this.disponivel(o.tipo)) return;
       let plano;
-      try { plano = DocPadraoAssinatura.montarAssinantes(o.tipo, { pessoas: o.pessoas || [], testemunhas: comEmail(o.testemunhas) }); }
+      try { plano = DocPadraoAssinatura.montarAssinantes(o.tipo, { pessoas: o.pessoas || [], testemunhas: comEmail(o.testemunhas), permitirRepetido: !!o.teste }); }
       catch (e) { alert("Não dá para enviar para assinatura: " + ((e && e.message) || e)); return; }
+      // 14/12/2026: documento de teste (título de teste da renegociação): todos assinam pelo e-mail de quem testa,
+      // com um apelido por papel (fulano+cliente@...), para a Clicksign aceitar e tudo chegar na mesma caixa. Sem CPF.
+      if (o.teste) {
+        const eu = String(((window.AppState && AppState.currentUser) || {}).email || "").toLowerCase();
+        const m = eu.match(/^([^@+]+)(?:\+[^@]*)?@(.+)$/);
+        const vistos = {};
+        if (m) plano.assinantes = plano.assinantes.map((a) => {
+          let tag = String(PAPEL[a.papel] || a.papel || "assinante").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+          vistos[tag] = (vistos[tag] || 0) + 1;
+          if (vistos[tag] > 1) tag += vistos[tag];
+          return Object.assign({}, a, { email: m[1] + "+" + tag + "@" + m[2], cpf: "" });
+        });
+      }
       document.getElementById("dae-ov")?.remove();
       const ov = document.createElement("div");
       ov.id = "dae-ov";
@@ -57,6 +70,7 @@
       ov.innerHTML = `<div class="dae-jan" role="dialog" aria-modal="true" aria-label="Enviar para assinatura">
         <div class="dae-cab"><div><b>Enviar para assinatura (Clicksign)</b><small>${esc(o.nome || o.nomeArquivo || "Documento")}</small></div><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div>
         <div class="dae-corpo">
+          ${o.teste ? '<p class="dae-dica" style="background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-weight:600;">🧪 Título de teste: todos os assinantes recebem no seu e-mail (um apelido por papel, ex.: +cliente, +testemunha). O CPF não é pedido.</p>' : ""}
           <p class="dae-dica">Cada passo só recebe o pedido quando o anterior termina. Confira os e-mails: quem estiver sem e-mail precisa de um para assinar.</p>
           ${linhas}
           <p class="dae-rodape-info">Prazo total: ${plano.prazoDias} dias corridos · ${plano.lembrete ? "lembrete a cada " + plano.lembrete + " dia(s)" : "sem lembrete"}</p>

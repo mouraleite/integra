@@ -26643,7 +26643,9 @@ function renegPedirTestemunhas() {
       return !!(atual.name && u.name && String(u.name).toUpperCase() === String(atual.name).toUpperCase());
     }) || atual;
     const w1 = renegTestemunhaDaPessoa(eu);
-    const outras = lista.filter(function(u) { return !w1.id || String(u.id) !== w1.id; });
+    // 14/12/2026: no título de teste, as duas testemunhas podem ser quem gera (todos assinam pelo e-mail de quem testa).
+    const emTeste = typeof window.renegTituloEmTeste === "function" && window.renegTituloEmTeste();
+    const outras = emTeste ? [eu].concat(lista.filter(function(u) { return u !== eu; })) : lista.filter(function(u) { return !w1.id || String(u.id) !== w1.id; });
     t1.value = w1.nome ? (w1.nome + (w1.rg ? " — RG " + w1.rg : "")) : "Quem está gerando o termo";
     t2.innerHTML = ['<option value="">Selecione a segunda testemunha...</option>'].concat(outras.map(function(u) {
       const pessoa = renegTestemunhaDaPessoa(u);
@@ -26668,7 +26670,7 @@ function renegPedirTestemunhas() {
       const u2 = outras.find(function(u) { return String(u.id) === String(id); });
       if (!u2) return;
       const w2 = renegTestemunhaDaPessoa(u2);
-      if ((w1.id && w2.id && w1.id === w2.id) || (w1.nome && w2.nome && w1.nome.toUpperCase() === w2.nome.toUpperCase())) {
+      if (!emTeste && ((w1.id && w2.id && w1.id === w2.id) || (w1.nome && w2.nome && w1.nome.toUpperCase() === w2.nome.toUpperCase()))) {
         alert("As duas testemunhas não podem ser a mesma pessoa. Escolha testemunhas diferentes.");
         return;
       }
@@ -27796,7 +27798,8 @@ function generateAgreementPDF() {
         unidade: unitName, centroId: String(unit.costCenterId || g_renegSale.costCenterId || g_renegSale.enterpriseId || ""), centroNome: unit.enterpriseName || "",
         titularId: String((g_renegCustomer && g_renegCustomer.id) || ""),
         pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(renegCustomerDoc) : [],
-        testemunhas: [ts.w1, ts.w2]
+        testemunhas: [ts.w1, ts.w2],
+        teste: typeof window.renegTituloEmTeste === "function" && window.renegTituloEmTeste()
       });
     }
     const concluida = renegPropostaAtual();

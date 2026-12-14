@@ -397,7 +397,7 @@
         if (NA_GERACAO[a.papel]) {
           const t = testemunhas[k++];
           if (!t || !t.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email)) throw new Error("Escolha a " + k + "ª testemunha (com e-mail no cadastro de usuários).");
-          if (usadas[t.email]) throw new Error("As testemunhas não podem ser a mesma pessoa.");
+          if (usadas[t.email] && !o.permitirRepetido) throw new Error("As testemunhas não podem ser a mesma pessoa.");
           usadas[t.email] = 1;
           lista.push(Object.assign(base, t));
         } else if (DA_FICHA[a.papel]) {
