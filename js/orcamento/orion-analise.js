@@ -164,6 +164,8 @@ function criarOrionAnalise(cfg) {
       .oan-res-t tr.vz td { color:#94a3b8; font-style:italic; text-align:left; }
       .oan-res-t tr.ft td { border-top:1px solid #e2e8f0; color:#64748b; text-align:left; font-size:0.72rem; white-space:normal; }
       .oan-res-3m { display:inline-block; margin-left:6px; padding:0 5px; border-radius:4px; background:#fee2e2; color:#991b1b; font-size:0.65rem; font-weight:700; flex-shrink:0; }
+      .oan-res-x { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:12px; margin-top:12px; align-items:start; }
+      .oan-res-vem { padding:8px 12px 2px; font-size:0.8rem; color:#475569; } .oan-res-vem b { font-size:1.05rem; color:#0f172a; }
       .oan-res-pl { font-size:0.68rem; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.2; }
       .oan-res-lei { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; margin:0 0 12px; padding:10px 14px; border:1px solid #c7e7d6; border-left:4px solid #1b8253; border-radius:0; background:#f6fbf8; font-size:0.82rem; line-height:1.55; color:#0f172a; }
       .oan-res-lei > b { color:#105436; font-size:0.8rem; } .oan-res-lei > span { flex:1 1 520px; } .oan-res-lei > i { font-style:normal; font-size:0.68rem; color:#64748b; }
@@ -1745,7 +1747,8 @@ function criarOrionAnalise(cfg) {
     if (L.length) {
       const soma = L.reduce((s, x) => s + x.v, 0), parte = soma / tv;
       const nomes = L.map((x) => `${this.esc(x.nome)} (${sg(x.v)})`).join(" e ");
-      fr.push(parte <= 1.0001 ? `${nomes} ${L.length > 1 ? "explicam" : "explica"} ${Math.round(parte * 100)}% da diferença.` : `Os maiores: ${nomes}, juntos ${sg(soma)}; outros itens vão no sentido contrário.`);
+      const daVar = `da variação ${this.fyPago(per) ? "pago × orçado do período" : "do período"} (${sg(tv)})`;
+      fr.push(parte <= 1.0001 ? `${nomes} ${L.length > 1 ? "explicam" : "explica"} ${Math.round(parte * 100)}% ${daVar}.` : `Os maiores ${daVar}: ${nomes}, juntos ${sg(soma)}; outros itens vão no sentido contrário.`);
     }
     // o que se repete e o que não tinha orçado
     const LIM = D.LIM, todos = D.dims.plano.todos;
@@ -1763,6 +1766,45 @@ function criarOrionAnalise(cfg) {
     }
     if (!fr.length) return "";
     return `<div class="oan-res-lei"><b>Leitura do período</b><span>${fr.join(" ")}</span><i title="Montada pela tela com os números dos cartões e das tabelas (sem IA). Os nomes e valores são os mesmos do Resumo.">contas da tela, sem IA</i></div>`;
+  },
+
+  /** Quadros "Pede atenção" e "O que ainda vem" do Resumo (14/12/2026, pedido do Marcelo depois do teste do assistente).
+   * Pede atenção: planos acima da referência há 3 meses, gastos sem orçado e estouros grandes em %. O que ainda vem:
+   * orçado (ou forecast) dos meses abertos do período e os planos com mais valor neles. Clicar leva ao Detalhamento. */
+  htmlAtencao(D) {
+    if (!cfg.grupoPermitido || D.semVar) return "";
+    const C = this.C(), LIM = D.LIM, todos = D.dims.plano.todos, mld = D.mld, fm = (v) => this.fmMil(v);
+    const kN = mld ? "n_mldu" : "n", kR = mld ? "ref_mldu" : "ref";
+    const base0 = (x) => Math.abs(C.reais(x.rb || 0)) < 500;
+    const item = (x, val, extra) => `<tr class="r" onclick="${NOME}.irDetalhe('plano', ${this.esc(JSON.stringify(String(x.nome)))})" title="${this.esc(`${x.codigo} - ${x.nome} · abrir no Detalhamento`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(x.nome)}</span>${extra || ""}</div></td><td class="oan-res-v">${val}</td></tr>`;
+    const grupo = (tit, l, cls, fmt, tag) => {
+      if (!l.length) return "";
+      const soma = l.reduce((s, x) => s + x.v, 0);
+      return `<tr class="fx up"><td colspan="2"><span>${this.esc(tit)}</span><span class="oan-res-sm" style="float:right">+${fm(soma)}</span></td></tr>` + l.slice(0, 6).map((x) => item(x, fmt(x), tag ? tag(x) : "")).join("") + (l.length > 6 ? `<tr class="vz"><td colspan="2">mais ${l.length - 6}</td></tr>` : "");
+    };
+    const novo = `<span class="oan-res-3m" style="background:#e0f2fe;color:#075985">novo</span>`;
+    const l3 = D.com3m ? todos.filter((x) => x.m3 && x.v > 0).sort((p, q) => q.v - p.v) : [];
+    const lN = todos.filter((x) => x.v >= LIM && base0(x)).sort((p, q) => q.v - p.v);
+    const lP = todos.filter((x) => x.v >= LIM && !base0(x) && !x.m3 && x.v / Math.abs(x.rb) >= 0.5).sort((p, q) => q.v / Math.abs(q.rb) - p.v / Math.abs(p.rb)).slice(0, 4);
+    const corpoA = grupo(`Acima do ${D.refNome} há 3 meses (${D.mesesTxt})`, l3, "", (x) => `▲ ${fm(x.v)}`, (x) => base0(x) ? novo : "")
+      + grupo(`Sem ${D.refNome}`, lN.filter((x) => l3.indexOf(x) < 0), "", (x) => `▲ ${fm(x.v)}`)
+      + grupo("Estouro alto em %", lP, "", (x) => `▲ ${fm(x.v)} · ${this.pctVar(x)}`);
+    const atencao = corpoA ? `<div class="oan-res-t"><div class="oan-res-cap"><b>Pede atenção</b><span class="oan-res-s">clique para abrir no Detalhamento</span></div><table><colgroup><col><col style="width:38%"></colgroup><tbody>${corpoA}</tbody></table></div>` : "";
+    // o que ainda vem: meses abertos do período (Orçado: orçado sem realizado; Forecast: o forecast desses meses)
+    const ab = this.mesesAbertosTela(), mf = this.mesesFechadosTela();
+    let vem = "";
+    if (ab.length && !this.orcXant() && (this.modoOrc() ? mf.length > 0 : true)) {
+      const k = this.modoOrc() ? kR : kN, rot = this.modoOrc() ? "de orçado" : "de forecast";
+      const soma = (no) => ab.reduce((s, m) => s + ((no[k] || [])[m - 1] || 0), 0);
+      const tot = soma(D.a.total);
+      const top = todos.map((x) => ({ x, s: soma(x.no) })).filter((y) => Math.abs(C.reais(y.s)) >= 500).sort((p, q) => q.s - p.s);
+      const meses = this.rotMeses(ab);
+      vem = `<div class="oan-res-t"><div class="oan-res-cap"><b>O que ainda vem<span class="oan-res-top">${this.esc(meses)}</span></b><span class="oan-res-s">${this.uTxt()}</span></div>
+        <div class="oan-res-vem"><b>R$ ${fm(tot)} ${this.uCurto()}</b> ${rot} nos meses abertos</div>
+        <table><colgroup><col><col style="width:30%"></colgroup><tbody>${top.slice(0, 5).map((y) => item(y.x, fm(y.s))).join("")}${top.length > 5 ? `<tr class="vz"><td colspan="2">mais ${top.length - 5} planos</td></tr>` : ""}
+        <tr class="ft"><td colspan="2">${this.modoOrc() ? "Gasto que ainda vai acontecer: não é economia. Na Variação, só os meses fechados contam como desvio." : "Forecast dos meses ainda não fechados."}</td></tr></tbody></table></div>`;
+    }
+    return atencao || vem ? `<div class="oan-res-x">${atencao}${vem}</div>` : "";
   },
 
   htmlResumo(a) {
@@ -1817,7 +1859,7 @@ function criarOrionAnalise(cfg) {
     // Orçado sem mês fechado no período (YTG ou ano futuro): sem realizado, sem desvios (decisão P2)
     const corpo = D.semVar
       ? `<div class="oan-res-vz2">– &nbsp;Sem realizado em ${this.esc(mp || "—")}/${String(this.ano).slice(2)}: os desvios aparecem só nos meses fechados${cMes >= 1 ? ` (até ${this.MESES[cMes - 1].toLowerCase()}/${aa2})` : ""}.${this.temForecast() ? `<br><span style="font-size:0.78rem">Para ver para onde o ano vai, escolha <b>Forecast</b>.</span>` : ""}</div>`
-      : `<div class="oan-res-g"><div class="oan-res-col">${tabela(T.empresa)}${tabela(T.centro)}</div>${tabela(T.produto)}${tabela(T.plano)}</div>`;
+      : `<div class="oan-res-g"><div class="oan-res-col">${tabela(T.empresa)}${tabela(T.centro)}</div>${tabela(T.produto)}${tabela(T.plano)}</div>${this.htmlAtencao(D)}`;
     return `${this.leituraResumo(D)}<div class="oan-res-h"><b>Maiores desvios</b>${pilula}
         <span class="oan-res-s" style="margin-left:auto">${this.uTxt()} · só diferenças a partir de R$ 5 mil${mld ? " · visão consolidada (MLDU)" : ""}</span></div>
       ${corpo}
