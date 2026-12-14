@@ -83,6 +83,7 @@ function criarOrionAnalise(cfg) {
       .oan-area td.oan-alt { box-shadow:inset 0 0 0 999px rgba(16,84,54,.04); }
       .oan-area td.oan-ab, .oan-area th.oan-ab { box-shadow:inset 0 0 0 999px rgba(100,116,139,.09); }
       .oan-area td.oan-ext, .oan-area th.oan-ext { color:#105436; }
+      .oan-area tr.oan-fora td { opacity:.5; }
       .oan-atalhos { display:inline-flex; flex-wrap:wrap; gap:4px 14px; padding-left:12px; border-left:1px solid #e2e8f0; }
       .oan-area td.oan-var { font-weight:700; }
       .oan-area .oan-cod { font-family:inherit; font-size:0.66rem; color:#94a3b8; }
@@ -1546,7 +1547,9 @@ function criarOrionAnalise(cfg) {
       // plano (tela por área, com realizado): clicar abre os meses e os títulos do Sienge (10/12/2026)
       const clicPlano = !tem && x.tipo === "plano" && cfg.grupoPermitido && /^E\|/.test(String(x.id || ""));
       const acao = tem ? `onclick="${NOME}.alternar('${this.esc(x.id)}')"` : clicPlano ? `onclick="${NOME}.abrirPlano(${this.esc(JSON.stringify(String(x.id)))}, ${this.esc(JSON.stringify(String(x.nome || "")))})" title="${d.modo === "real_fc" ? "Ver os títulos pagos" : "Ver os meses"}"` : "";
-      let out = `<tr class="${cls}${clicPlano ? " oan-plano-clic" : ""}" ${acao}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}${area && x.tipo !== "total" ? (() => { const y = yT(x); return (m3T(x) && y.v > 0 ? `<span class="oan-res-3m" title="Acima do orçado nos 3 últimos meses fechados">3m</span>` : "") + (novoT(y) ? `<span class="oan-res-3m" style="background:#e0f2fe;color:#075985" title="Sem orçado no período">novo</span>` : ""); })() : ""}${clicPlano ? `<span class="oan-lupa" aria-hidden="true">↗</span>` : ""}</td>${celulas(x)}</tr>`;
+      // com atalho de filtro: a linha que só está aí porque tem filhos que passam fica apagada
+      const fora = !!(ctx.visF && !passa(x));
+      let out = `<tr class="${cls}${clicPlano ? " oan-plano-clic" : ""}${fora ? " oan-fora" : ""}" ${acao}${fora ? ' title="Esta linha não passa no filtro: aparece porque tem linhas dentro dela que passam"' : ""}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}${area && x.tipo !== "total" ? (() => { const y = yT(x); return (m3T(x) && y.v > 0 ? `<span class="oan-res-3m" title="Acima do orçado nos 3 últimos meses fechados">3m</span>` : "") + (novoT(y) ? `<span class="oan-res-3m" style="background:#e0f2fe;color:#075985" title="Sem orçado no período">novo</span>` : ""); })() : ""}${clicPlano ? `<span class="oan-lupa" aria-hidden="true">↗</span>` : ""}</td>${celulas(x)}</tr>`;
       // com filtro: se a linha passa sozinha e nenhum filho passa, mostra todos os filhos dela
       const visF = ctx.visF && tem && !x.filhos.some((y) => ctx.visF.has(y.id)) ? null : ctx.visF;
       if (tem && ab) ordena(x.filhos).forEach((y) => { out += linha(y, nivel + 1, soRaiz, Object.assign({}, ctx, { dentro: ctx.dentro || proprio, conta: null, visF })); });
