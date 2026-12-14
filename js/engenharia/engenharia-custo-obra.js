@@ -72,6 +72,7 @@
     doc: "todos",
     cc: "todos",
     busca: { idd: "", ppc: "" },
+    abertos: {}, // 14/12/2026: grupos abertos no IDD por unidade ("UC4|12": true); o 1º nível já vem aberto
     ordem: {
       idd: { campo: "id", dir: 1 },
       ppc: { campo: "vencimento", dir: 1 }
@@ -312,6 +313,49 @@
     th: function(tabela, campo, rotulo, direita) {
       return '<th class="' + (direita ? "cob-num" : "") + '" onclick="CustoObraApp.ordenar(\'' + tabela + '\',\'' + campo + '\')">'
         + esc(rotulo) + ' <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>';
+    },
+
+    // 14/12/2026: níveis do documento. Os dados não trazem o nível; ele sai dos totais: cada grupo soma os itens
+    // logo abaixo dele (o grupo fecha quando os filhos completam o total).
+    niveisDe: function(itens) {
+      // Grupo com total zerado não tem como ser medido: um grupo logo depois de itens vira irmão dele, e os
+      // "LOTEAMENTO ..." ficam no mesmo nível do primeiro (dentro da INFRAESTRUTURA COMPLEMENTAR).
+      let pilha = [], antItem = false, lot = null;
+      const out = [];
+      (itens || []).forEach(function(it) {
+        const t = num(it.total);
+        const topo = function() { return pilha[pilha.length - 1]; };
+        // item zerado (ex.: RCP) fica no grupo de cima, mesmo que ele já tenha fechado o total
+        if (t > 0.05 || it.grupo) while (pilha.length && !topo().zero && topo().resta <= 0.05) pilha.pop();
+        while (pilha.length && t > 0.05 && (topo().zero || t > topo().resta + 0.05)) pilha.pop();
+        const ehLot = it.grupo && /^LOTEAMENTO\b/i.test(it.desc || "");
+        if (it.grupo && pilha.length && topo().zero) {
+          if (ehLot && lot) pilha = lot.slice();
+          else if (antItem) pilha.pop();
+        }
+        if (ehLot) { if (lot && !pilha.length) pilha = lot.slice(); lot = pilha.slice(); }
+        out.push({ nivel: pilha.length, pais: pilha.map(function(p) { return p.id; }) });
+        if (pilha.length && !topo().zero) topo().resta -= t;
+        if (it.grupo) pilha.push({ id: String(it.id), resta: t, zero: t <= 0.05 });
+        antItem = !it.grupo;
+      });
+      return out;
+    },
+    grupoAberto: function(uid, id, nivel) {
+      const k = uid + "|" + id;
+      return k in this.abertos ? !!this.abertos[k] : nivel === 0;
+    },
+    alternarGrupo: function(id) {
+      const u = this.unidadeAtual();
+      const niv = this.niveisDe(u.itens);
+      const i = (u.itens || []).findIndex(function(x) { return String(x.id) === String(id); });
+      this.abertos[u.id + "|" + id] = !this.grupoAberto(u.id, String(id), i >= 0 ? niv[i].nivel : 1);
+      this.render();
+    },
+    abrirTodos: function(abrir) {
+      const u = this.unidadeAtual(), self = this;
+      (u.itens || []).forEach(function(x) { if (x.grupo) self.abertos[u.id + "|" + x.id] = !!abrir; });
+      this.render();
     },
 
     linhaIdd: function(item, idx) {
@@ -763,13 +807,22 @@
       const i = this.indiceMes();
       const q = this.busca.idd.trim().toLowerCase();
       const meses = this.dados().meses || [];
-      const lista = this.ordenarLista((u.itens || []).map(function(item) { return self.linhaIdd(item, i); }).filter(function(item) {
+      const niv = this.niveisDe(u.itens);
+      const ordIdd = this.ordem.idd || {};
+      // Em árvore (abre e fecha) na ordem do documento; com busca ou outra ordenação, lista simples.
+      const arvore = !q && ordIdd.campo === "id" && (ordIdd.dir || 1) === 1;
+      const lista = this.ordenarLista((u.itens || []).map(function(item, k) { return Object.assign(self.linhaIdd(item, i), niv[k]); }).filter(function(item) {
+        if (arvore) return item.pais.every(function(p, n) { return self.grupoAberto(u.id, p, n); });
         if (!q) return true;
         return (item.desc || "").toLowerCase().indexOf(q) >= 0;
       }), "idd");
       const linhas = lista.map(function(item) {
         const cls = item.idd != null && item.idd < 1 ? "cob-idd is-baixo" : "cob-idd";
-        return '<tr class="' + (item.grupo ? "cob-grupo" : "") + '"><td>' + item.id + "</td><td>" + esc(item.desc) + "</td>"
+        const aberto = item.grupo && self.grupoAberto(u.id, String(item.id), item.nivel);
+        const seta = arvore && item.grupo ? '<span class="cob-seta">' + (aberto ? "▾" : "▸") + "</span>" : (arvore ? '<span class="cob-seta"></span>' : "");
+        const recuo = arvore ? ' style="padding-left:' + (8 + item.nivel * 18) + 'px"' : "";
+        const clique = arvore && item.grupo ? ' onclick="CustoObraApp.alternarGrupo(\'' + esc(String(item.id)) + '\')"' : "";
+        return '<tr class="' + (item.grupo ? "cob-grupo cob-n" + Math.min(item.nivel, 3) + (arvore ? " cob-clicavel" : "") : "") + '"' + clique + "><td>" + item.id + "</td><td" + recuo + ">" + seta + esc(item.desc) + "</td>"
           + '<td class="cob-num">' + brl(item.total) + "</td>"
           + '<td class="cob-num">' + brl(item.pMes) + "</td><td class=\"cob-num\">" + brl(item.cMes) + "</td>"
           + '<td class="cob-num">' + brl(item.pAc) + "</td><td class=\"cob-num\">" + brl(item.cAc) + "</td>"
@@ -787,7 +840,8 @@
         + '<div class="rao-filtro"><label>Mês</label><select id="cob-mes" class="form-control" onchange="CustoObraApp.setMes(this.value)">' + opcoes + "</select></div>"
         + '<div class="rao-filtro"><label>Buscar item</label><input id="cob-busca-idd" class="form-control" placeholder="Código ou nome do item" value="' + esc(this.busca.idd) + '" oninput="CustoObraApp.filtrar(\'idd\', this.value)"></div>'
         + "</div>"
-        + '<p class="cob-nota cob-nota-p">P = planejado, C = comprometido. O acumulado soma de janeiro/2023 até ' + esc(this.nomeMes()) + ". Grupos em destaque.</p>"
+        + '<p class="cob-nota cob-nota-p">P = planejado, C = comprometido. O acumulado soma de janeiro/2023 até ' + esc(this.nomeMes()) + ". Toque num grupo para abrir ou fechar os itens. "
+          + '<button type="button" class="cob-lnk" onclick="CustoObraApp.abrirTodos(true)">Abrir tudo</button> · <button type="button" class="cob-lnk" onclick="CustoObraApp.abrirTodos(false)">Fechar tudo</button></p>'
         + '<div class="cc-scroll cob-scroll"><table class="cc-table cob-cc"><colgroup><col style="width:60px"><col><col style="width:12%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:70px"></colgroup><thead><tr>'
         + this.th("idd", "id", "ID")
         + this.th("idd", "desc", "Item")

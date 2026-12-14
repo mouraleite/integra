@@ -15851,3 +15851,13 @@ button.rel-travado::after { content: " 🔒"; }
 .cc-table.cob-cc th.cob-num, .cc-table.cob-cc td.cob-num { text-align: right; font-variant-numeric: tabular-nums; }
 .cc-table.cob-cc tr.cob-grupo td { background: #e7f6ee !important; color: #105436; font-weight: 700; }
 .cob-page .cob-scroll { max-height: calc(100vh - 330px); }
+
+/* Z88 (14/12/2026): Custo da obra › IDD em níveis, abre e fecha */
+.cc-table.cob-cc tr.cob-clicavel { cursor: pointer; }
+.cc-table.cob-cc tr.cob-clicavel:hover td { filter: brightness(0.97); }
+.cob-seta { display: inline-block; width: 16px; color: #105436; font-size: 0.8rem; }
+.cc-table.cob-cc tr.cob-grupo.cob-n0 td { background: #cfeedd !important; font-weight: 800; }
+.cc-table.cob-cc tr.cob-grupo.cob-n1 td { background: #e7f6ee !important; }
+.cc-table.cob-cc tr.cob-grupo.cob-n2 td { background: #f3fbf6 !important; font-weight: 600; }
+.cc-table.cob-cc tr.cob-grupo.cob-n3 td { background: #fafdfb !important; font-weight: 600; }
+.cob-nota button.cob-lnk { background: none; border: 0; padding: 0; color: #105436; font-weight: 600; text-decoration: underline; cursor: pointer; font-size: inherit; }
