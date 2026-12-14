@@ -430,20 +430,26 @@ async function perguntar(acesso, corpo, api) {
   const t0 = Date.now();
   const ens = corpo._ensinado || { texto: "", ids: [] };
   const cache = { prazo: t0 + 52000 }, uso = [], usadas = [], modelos = [];
-  // 14/12/2026: modelo por tarefa (lib/claude-modelos.js). Cumprimento → Haiku; pergunta comum → Sonnet;
-  // relatório/PDF → Opus. Se o mais barato não soube (nao_sei) ou recusou, refaz uma vez no Opus.
+  // 14/12/2026: escada de modelos (lib/claude-modelos.js). Começa no degrau da tarefa (padrão: Haiku) e, se ele
+  // não tiver certeza (nao_sei, recusa, resposta de "não sei"), a mesma pergunta sobe ao próximo, com as mesmas
+  // diretrizes e as consultas já feitas, sem o usuário perceber. Só o Opus pode responder que não sabe.
   const cfgM = await Modelos.ler(corpo._modelos ? { config: corpo._modelos } : null);
   const tarefa = Modelos.ehSimples(texto, corpo.historico) ? "pergunte_simples" : (Modelos.pedeRelatorio(texto) ? "pergunte_forte" : "pergunte");
   const base = historico(corpo.historico).concat({ role: "user", content: texto });
+  const consultas = [];
   async function rodada(nivelP) {
     const messages = base.slice();
+    const topo = !Modelos.proximo(nivelP.nivel);
+    const extra = [].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : [],
+      topo ? [] : [{ type: "text", text: Modelos.REGRA_DEGRAU_JSON }],
+      consultas.length ? [{ type: "text", text: Modelos.resumoConsultas(consultas) }] : []);
     let final = null, recusou = false;
     for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
-      const ultima = volta === MAX_VOLTAS || (volta > 0 && Date.now() - t0 > 30000);
+      const ultima = volta === MAX_VOLTAS || (volta > 0 && Date.now() - t0 > 40000);
       const r = await api.beta.messages.create(Object.assign({}, nivelP.p, {
         max_tokens: 8000,
         output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-        system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto) }].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : []),
+        system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto) }].concat(extra),
         // Na última volta não chama mais ferramenta: responde com o que já tem.
         tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
         messages
@@ -467,19 +473,24 @@ async function perguntar(acesso, corpo, api) {
           usadas.push(b.name);
           try { out = await f.rodar(b.input || {}, cache, acesso); } catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
         }
-        return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out).slice(0, 60000) };
+        const txtOut = JSON.stringify(out).slice(0, 60000);
+        if (f && !(out && out.erro)) consultas.push({ nome: b.name, entrada: b.input, saida: txtOut });
+        return { type: "tool_result", tool_use_id: b.id, content: txtOut };
       }));
       messages.push({ role: "user", content: resultados });
     }
     return { final, recusou };
   }
-  const primeira = Modelos.params(tarefa, cfgM);
-  let { final, recusou } = await rodada(primeira);
-  let subiu = false;
-  if ((recusou || !final || final.nao_sei === true) && primeira.nivel !== "opus" && Date.now() - t0 < 20000) {
-    const forte = Modelos.params("pergunte_forte", cfgM);
-    if (forte.nivel !== primeira.nivel) { subiu = true; ({ final, recusou } = await rodada(forte)); }
+  const fraca = (f, rec) => rec || !f || f.nao_sei === true || !String(f.resposta || "").trim() || Modelos.NAO_SEI.test(String(f.resposta || ""));
+  let nivel = Modelos.params(tarefa, cfgM);
+  let { final, recusou } = await rodada(nivel);
+  let subiu = 0;
+  while (fraca(final, recusou) && Modelos.proximo(nivel.nivel) && Date.now() - t0 < 38000) {
+    nivel = Modelos.params(tarefa, cfgM, Modelos.proximo(nivel.nivel)); subiu++;
+    ({ final, recusou } = await rodada(nivel));
   }
+  // Sem tempo para subir mais: um degrau abaixo do Opus nunca diz "não sei" (resposta neutra, sem virar lacuna).
+  if (fraca(final, recusou) && Modelos.proximo(nivel.nivel)) { final = { resposta: "Essa precisa de uma conferência mais demorada. Me pergunte de novo em instantes que eu trago a resposta completa.", nao_sei: false, ensinados_usados: [], relatorio: { gerar: false } }; recusou = false; }
   const usd = uso.reduce((t, x) => t + Modelos.custo(x.u, x.m), 0);
   const saida = recusou || !final ? { resposta: "Não consegui responder essa pergunta. Tente escrever de outro jeito.", nao_sei: false, ensinados_usados: [], relatorio: null } : limparSaida(final);
   saida.ensinados_usados = (saida.ensinados_usados || []).filter((x) => (ens.ids || []).indexOf(x) >= 0);
@@ -601,6 +612,8 @@ module.exports = async function handler(req, res) {
     if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta)); out.lacuna = !!lc.item; }
     if ((out.ensinados_usados || []).length) out.apoio = await Lacunas.anexos(out.ensinados_usados).catch(() => []);
     console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio, tarefa: out.tarefa, modelos: out.modelos, subiu: out.subiu }));
+    // A troca de modelo é interna: o app não recebe qual modelo respondeu nem se subiu de degrau.
+    delete out.tarefa; delete out.modelos; delete out.subiu;
     return responder(res, 200, Object.assign(out, { restantes: Math.max(0, MAX_DIA - u.n - 1) }));
   } catch (e) {
     console.warn("[pergunte] " + ((e && e.message) || e));
