@@ -107,6 +107,7 @@ module.exports = async function handler(req, res) {
   let body;
   try { body = await lerBody(req); } catch (e) { return sendJson(res, 400, { error: "Pedido inválido." }); }
   if (body && (body.acao === "simular" || body.acao === "situacao")) return simulacao(req, res, body);
+  if (body && (body.acao === "enviar" || body.acao === "atualizar" || body.acao === "lembrar")) return documentoPadrao(req, res, body);
   const nome = String((body && body.nome) || "Cessão de direitos").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 180);
   let filename = String((body && body.filename) || (nome + ".pdf")).replace(/[\\/]/g, " ").trim();
   if (!/\.pdf$/i.test(filename)) filename += ".pdf";
@@ -348,6 +349,71 @@ async function simulacao(req, res, body) {
     return sendJson(res, 502, { error: e && e.message ? e.message : "Falha ao falar com a Clicksign." });
   }
 }
+/* 12/12/2026: documento gerado pelo Integra (Documentos padrões com a assinatura ligada).
+   - enviar: abre o envelope com todos os assinantes em etapas (compradores e cônjuges → empresa → testemunhas).
+   - atualizar: relê a Clicksign e grava o estado no documento (relacionamento_docs_assinatura.extra.clicksign).
+   - lembrar: a Clicksign reenvia o pedido para quem ainda não assinou. */
+const emailOk = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || ""));
+async function documentoPadrao(req, res, body) {
+  const quem = String(req.integraEmail || "").trim().toLowerCase();
+  if (!quem) return sendJson(res, 401, { error: "Faça login no Integra para enviar documentos para assinatura." });
+  const limpaId = (v) => String(v || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+  try {
+    if (body.acao === "atualizar") {
+      const acomp = require("../../lib/clicksign-acompanha");
+      const id = limpaId(body.envelopeId);
+      if (!id) return sendJson(res, 400, { error: "Envelope não informado." });
+      const r = await acomp.atualizarPorEnvelope(id, { avisar: body.avisar === false ? false : undefined });
+      const um = r.find(Boolean);
+      return sendJson(res, 200, { ok: true, status: um ? um.status : "", estado: um ? um.estado : null, documentos: r.length });
+    }
+    if (body.acao === "lembrar") {
+      const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
+      const id = limpaId(body.envelopeId);
+      if (!id) return sendJson(res, 400, { error: "Envelope não informado." });
+      const r = await click("POST", "/api/v3/envelopes/" + id + "/notifications", token, { data: { type: "notifications", attributes: { message: "Lembrete: o documento está aguardando a sua assinatura." } } });
+      if (r.status < 200 || r.status >= 300) return sendJson(res, 502, { error: detalhe(r.json, "A Clicksign não reenviou o lembrete.") });
+      return sendJson(res, 200, { ok: true });
+    }
+    const b64 = String(body.contentBase64 || "").replace(/^data:application\/pdf;base64,/, "").replace(/\s/g, "");
+    if (b64.length < 80 || b64.length > 6000000) return sendJson(res, 400, { error: "O PDF do documento não pôde ser enviado." });
+    const lista = Array.isArray(body.assinantes) ? body.assinantes.slice(0, 21) : [];
+    if (!lista.length || lista.length > 20) return sendJson(res, 400, { error: "Informe de 1 a 20 assinantes." });
+    const vistos = {};
+    const assinantes = [];
+    for (const a of lista) {
+      const email = String((a && a.email) || "").trim().toLowerCase();
+      const nome = String((a && a.nome) || "").replace(/[<>]/g, "").trim().slice(0, 120);
+      if (!nome || !emailOk(email)) return sendJson(res, 400, { error: "Assinante sem nome ou com e-mail inválido: " + (nome || email || "?") + "." });
+      if (vistos[email]) return sendJson(res, 400, { error: "O e-mail " + email + " aparece duas vezes. Cada assinante precisa de um e-mail próprio." });
+      vistos[email] = 1;
+      assinantes.push({ nome, email, papel: String(a.papel || "").slice(0, 40), etapa: Math.max(1, Math.min(9, Number(a.etapa) || 1)),
+        prazoDias: Number(a.prazoDias) || null, cpf: String(a.cpf || "").replace(/\D/g, "").slice(0, 14) });
+    }
+    const nome = String(body.nome || "Documento").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 180);
+    let filename = String(body.filename || nome + ".pdf").replace(/[\\/]/g, " ").trim();
+    if (!/\.pdf$/i.test(filename)) filename += ".pdf";
+    const r = await enviarEnvelope({ nome, filename, base64: b64, prazoDias: Math.max(1, Math.min(89, Number(body.prazoDias) || 15)),
+      lembrete: Number(body.lembrete) || null, assinantes,
+      mensagem: String(body.mensagem || "Moura Leite: documento para a sua assinatura digital.").slice(0, 400) });
+    return sendJson(res, 200, { ok: true, envelopeId: r.envelopeId, documentId: r.documentId, assinantes: r.assinantes, prazo: r.prazo, teste: r.teste, host: r.host, por: quem });
+  } catch (e) {
+    return sendJson(res, 502, { error: e && e.message ? e.message : "Falha ao falar com a Clicksign." });
+  }
+}
+
+/* Link do arquivo do documento (original ou assinado), para guardar o assinado no Sienge. */
+async function linkDocumento(envelopeId, documentId, tipo) {
+  const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
+  if (!token || !envelopeId || !documentId) return "";
+  const r = await click("GET", "/api/v3/envelopes/" + encodeURIComponent(envelopeId) + "/documents/" + encodeURIComponent(documentId), token);
+  const d = r.json && r.json.data;
+  const files = (d && d.links && d.links.files) || (d && d.attributes && d.attributes.links && d.attributes.links.files) || {};
+  return String(files[tipo || "signed"] || "");
+}
+
+module.exports.linkDocumento = linkDocumento;
+module.exports.click = click;
 module.exports.enviarParaAssinatura = enviarParaAssinatura;
 module.exports.situacaoEnvelope = situacaoEnvelope;
 module.exports.enviarEnvelope = enviarEnvelope;

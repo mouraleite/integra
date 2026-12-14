@@ -1,0 +1,121 @@
+/* 14/12/2026 (Z85): envio do documento gerado para a assinatura digital (Clicksign).
+   Aparece depois de gerar o PDF quando o modelo tem a assinatura ligada em Documentos padrões.
+   Quem assina sai do próprio documento (window.legalDocAssinantes: compradores e cônjuges), na ordem e nos prazos do
+   modelo (DocPadraoAssinatura.montarAssinantes). E-mail que faltar é digitado aqui. O envelope fica gravado em
+   relacionamento_docs_assinatura.extra.clicksign e é acompanhado em Relacionamento › Documentos em assinatura. */
+(function () {
+  "use strict";
+  const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const emailOk = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || "").trim());
+  const PAPEL = { "Cliente": "Comprador", "Cônjuge": "Cônjuge" };
+
+  function base64(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
+  // Testemunhas escolhidas na geração ({ id, nome } ou { email }): o e-mail vem do cadastro de usuários.
+  function comEmail(ts) {
+    let users = [];
+    try { users = JSON.parse(localStorage.getItem("crm_users") || "[]") || []; } catch (e) {}
+    if ((!users || !users.length) && window.ConfigUsersApp && Array.isArray(ConfigUsersApp.users)) users = ConfigUsersApp.users;
+    return (ts || []).filter(Boolean).map((t) => {
+      if (t.email) return { nome: t.nome || t.name || "", email: String(t.email).toLowerCase() };
+      const u = users.find((x) => (t.id && String(x.id) === String(t.id)) || (t.nome && String(x.name || x.nome || "").toUpperCase() === String(t.nome).toUpperCase())) || {};
+      return { nome: t.nome || u.name || u.nome || "", email: String(u.email || "").toLowerCase() };
+    });
+  }
+
+  const App = {
+    disponivel(tipo) {
+      return !!(window.DocPadraoAssinatura && DocPadraoAssinatura.ativo && DocPadraoAssinatura.ativo(tipo));
+    },
+
+    /* o: { tipo, bytes, nomeArquivo, nome, cliente, titulo, unidade, centroId, centroNome, titularId, pessoas, testemunhas } */
+    abrir(o) {
+      o = o || {};
+      if (!this.disponivel(o.tipo)) return;
+      let plano;
+      try { plano = DocPadraoAssinatura.montarAssinantes(o.tipo, { pessoas: o.pessoas || [], testemunhas: comEmail(o.testemunhas) }); }
+      catch (e) { alert("Não dá para enviar para assinatura: " + ((e && e.message) || e)); return; }
+      document.getElementById("dae-ov")?.remove();
+      const ov = document.createElement("div");
+      ov.id = "dae-ov";
+      ov.className = "dae-ov";
+      const etapas = [...new Set(plano.assinantes.map((a) => a.etapa))].sort((a, b) => a - b);
+      const linhas = etapas.map((et, k) => `<div class="dae-passo"><div class="dae-passo-n">${k + 1}</div><div class="dae-passo-c">
+          <div class="dae-passo-t">${k === 0 ? "Assinam primeiro" : k === etapas.length - 1 ? "Assinam por último" : "Depois assinam"}</div>
+          ${plano.assinantes.map((a, i) => [a, i]).filter((x) => x[0].etapa === et).map(([a, i]) => `<div class="dae-pes">
+            <span class="dae-papel">${esc(PAPEL[a.papel] || a.papel)}</span>
+            <b class="dae-nome" title="${esc(a.nome)}">${esc(a.nome || "—")}${a.de ? `<small> · de ${esc(a.de)}</small>` : ""}</b>
+            <input type="email" class="dae-email${emailOk(a.email) ? "" : " is-falta"}" data-i="${i}" value="${esc(a.email || "")}" placeholder="E-mail para a assinatura">
+            <small class="dae-prazo">até ${Number(a.prazoDias) || "-"} dia(s) útil(eis)</small>
+          </div>`).join("")}
+        </div></div>`).join('<div class="dae-seta">↓ quando todos acima assinarem</div>');
+      ov.innerHTML = `<div class="dae-jan" role="dialog" aria-modal="true" aria-label="Enviar para assinatura">
+        <div class="dae-cab"><div><b>Enviar para assinatura (Clicksign)</b><small>${esc(o.nome || o.nomeArquivo || "Documento")}</small></div><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div>
+        <div class="dae-corpo">
+          <p class="dae-dica">Cada passo só recebe o pedido quando o anterior termina. Confira os e-mails: quem estiver sem e-mail precisa de um para assinar.</p>
+          ${linhas}
+          <p class="dae-rodape-info">Prazo total: ${plano.prazoDias} dias corridos · ${plano.lembrete ? "lembrete a cada " + plano.lembrete + " dia(s)" : "sem lembrete"}</p>
+          <div class="dae-msg" role="status"></div>
+        </div>
+        <div class="dae-acoes"><button type="button" class="btn btn-primary" data-f="enviar">Enviar para assinatura</button></div>
+      </div>`;
+      document.body.appendChild(ov);
+      const msg = ov.querySelector(".dae-msg");
+      const fechar = () => ov.remove();
+      ov.querySelector('[data-f="fechar"]').onclick = fechar;
+      ov.querySelectorAll(".dae-email").forEach((inp) => { inp.oninput = () => inp.classList.toggle("is-falta", !emailOk(inp.value)); });
+      const bt = ov.querySelector('[data-f="enviar"]');
+      bt.onclick = async () => {
+        const assinantes = plano.assinantes.map((a, i) => Object.assign({}, a, { email: String((ov.querySelector(`.dae-email[data-i="${i}"]`) || {}).value || "").trim().toLowerCase() }));
+        const falta = assinantes.find((a) => !emailOk(a.email));
+        if (falta) { msg.className = "dae-msg is-erro"; msg.textContent = "Informe o e-mail de " + falta.nome + "."; return; }
+        const vistos = {};
+        for (const a of assinantes) { if (vistos[a.email]) { msg.className = "dae-msg is-erro"; msg.textContent = "O e-mail " + a.email + " aparece duas vezes: cada pessoa precisa de um e-mail próprio."; return; } vistos[a.email] = 1; }
+        bt.disabled = true; bt.textContent = "Enviando…"; msg.className = "dae-msg"; msg.textContent = "";
+        try {
+          const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+            acao: "enviar", contentBase64: base64(o.bytes), nome: o.nome || "Documento", filename: o.nomeArquivo || (o.nome || "Documento") + ".pdf",
+            prazoDias: plano.prazoDias, lembrete: plano.lembrete,
+            assinantes: assinantes.map((a) => ({ nome: a.nome, email: a.email, papel: a.papel, etapa: a.etapa, prazoDias: a.prazoDias, cpf: a.cpf || "" }))
+          }) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error(d.error || "A Clicksign não recebeu o documento.");
+          const eu = (window.AppState && AppState.currentUser) || {};
+          const clicksign = { envelopeId: d.envelopeId, documentId: d.documentId, host: d.host || "", teste: !!d.teste, tagSienge: plano.tagSienge,
+            enviadoEm: new Date().toISOString(), por: eu.name || eu.nome || "", porEmail: String(eu.email || d.por || "").toLowerCase(), prazo: d.prazo || "",
+            assinantes: assinantes.map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running" };
+          await this.registrar(o, clicksign);
+          msg.className = "dae-msg is-ok";
+          msg.innerHTML = "✓ Enviado. Os compradores recebem o pedido por e-mail agora; o acompanhamento fica em Relacionamento › Documentos em assinatura." + (d.teste ? " <b>(conta de teste da Clicksign)</b>" : "");
+          bt.remove();
+        } catch (e) {
+          bt.disabled = false; bt.textContent = "Tentar de novo";
+          msg.className = "dae-msg is-erro"; msg.textContent = (e && e.message) || "Falha no envio.";
+        }
+      };
+    },
+
+    async registrar(o, clicksign) {
+      const D = window.DocAssinaturaApp;
+      let row = null;
+      if (D && typeof D.registrar === "function") {
+        row = await D.registrar({ tipo: o.tipo, cliente: o.cliente, titulo: o.titulo, unidade: o.unidade, arquivo: o.nomeArquivo,
+          centroId: o.centroId, centroNome: o.centroNome, titularId: o.titularId, titularNome: o.cliente, bytes: o.bytes });
+      }
+      if (row && row.id && !String(row.id).startsWith("local-") && window.DadosCobranca) {
+        await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, { clicksign }, { merge: true });
+        row.clicksign = clicksign;
+        if (D && D.pintar && document.getElementById("tab-relacionamento_assinaturas")) { try { D.pintar(); } catch (e) {} }
+      } else {
+        throw new Error("O documento foi para a Clicksign, mas não consegui registrar o acompanhamento no Integra (envelope " + clicksign.envelopeId + ").");
+      }
+    }
+  };
+
+  window.DocAssinaturaEnvio = App;
+})();

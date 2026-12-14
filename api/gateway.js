@@ -29,6 +29,8 @@ const rotas = {
   "cvcrm-proxy": require("./_lib/cvcrm-proxy"),
   "scod-proxy": require("./_lib/scod-proxy"),
   "clicksign": require("./_lib/clicksign"),
+  // Notificações da Clicksign: fora do ROTAS_COM_LOGIN, protegidas pela assinatura HMAC (CLICKSIGN_WEBHOOK_SECRET).
+  "clicksign-webhook": require("./_lib/clicksign-webhook"),
   "proxy-download": require("./_lib/proxy-download"),
   "bcb-sgs": require("./_lib/bcb-sgs"),
   "cnpj": require("./_lib/bcb-sgs"),

@@ -27686,6 +27686,18 @@ function generateAgreementPDF() {
     window.atualizarBotaoReneg();
   } else {
     await renegConcluirProposta();
+    // 14/12/2026 (Z85): com a assinatura digital ligada no modelo, o termo segue para a Clicksign.
+    if (window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("reneg")) {
+      const ts = window._renegTestemunhasDoc || {};
+      window.DocAssinaturaEnvio.abrir({
+        tipo: "reneg", bytes: pack.bytes, nomeArquivo: nomeArq, nome: "Confissão de dívida",
+        cliente: (g_renegCustomer && g_renegCustomer.name) || "", titulo: String(g_renegSale.receivableBillId || g_renegSale.id || ""),
+        unidade: unitName, centroId: String(unit.costCenterId || g_renegSale.costCenterId || g_renegSale.enterpriseId || ""), centroNome: unit.enterpriseName || "",
+        titularId: String((g_renegCustomer && g_renegCustomer.id) || ""),
+        pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(renegCustomerDoc) : [],
+        testemunhas: [ts.w1, ts.w2]
+      });
+    }
     const concluida = renegPropostaAtual();
     renegMontarAvisoProposta(window.renegPropostaVale(concluida) ? concluida : null, !!concluida);
     window.atualizarBotaoReneg();

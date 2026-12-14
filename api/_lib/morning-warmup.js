@@ -56,7 +56,7 @@ async function siengePorCaminho(path) {
 async function runDistratoFollowup() {
   const docs = tabela("relacionamento_docs_assinatura");
   const anexos = tabela("anexos_mapa");
-  return marcarBaixados({
+  const out = await marcarBaixados({
     siengeFetch: siengePorCaminho,
     banco: {
       listarDocs: () => docs.listar({ filtros: [["tipo", "in", "(distrato,cessao,aditamento)"]] }),
@@ -64,6 +64,10 @@ async function runDistratoFollowup() {
       marcarLancado: (id, campos) => docs.gravar(id, campos, { merge: true })
     }
   });
+  // 12/12/2026: envelopes da Clicksign ainda abertos (reserva caso a notificação não chegue).
+  try { out.clicksign = await require("../../lib/clicksign-acompanha").atualizarAbertos({ tabela: docs }); }
+  catch (e) { out.clicksign = { erro: String((e && e.message) || e).slice(0, 160) }; }
+  return out;
 }
 
 async function distratoFollowupHandler(req, res) {

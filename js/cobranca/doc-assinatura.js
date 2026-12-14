@@ -7,7 +7,8 @@ const DocAssinaturaApp = {
     { id: "cessao", label: "Cessão de direitos" },
     { id: "aditamento", label: "Aditamento" },
     { id: "vencimento", label: "Alteração de vencimento" },
-    { id: "terceiros", label: "Autorização de terceiros" }
+    { id: "terceiros", label: "Autorização de terceiros" },
+    { id: "reneg", label: "Confissão de dívida" }
   ],
   itens: [],
   vista: "todos",
@@ -605,6 +606,7 @@ const DocAssinaturaApp = {
     } catch (e) {
       console.error("[Assinatura] registro", e);
     }
+    return row;
   },
 
   // O PDF continua no Storage do Firebase (arquivos migram na Fase 4); o pdfUrl é gravado no Supabase.
