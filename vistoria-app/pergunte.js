@@ -123,7 +123,18 @@
   }
   // Resposta falada com a voz do assistente interno (Azure); sem a voz da Azure, usa a do celular.
   // 13/12/2026: mostra "Parar a fala" enquanto toca e, ao terminar uma resposta a uma pergunta falada, convida a responder pelo microfone.
-  let tocando = null, falaId = 0;
+  let tocando = null, falaId = 0, player = null;
+  // 14/12/2026: o celular (sobretudo o iPhone) bloqueia som que toca sozinho depois de esperar a resposta.
+  // No toque do microfone, "destrava" um player único e a voz do celular; a resposta usa esse mesmo player.
+  const SILENCIO = "data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  function destravarAudio() {
+    try {
+      if (!player) { player = new Audio(); player.preload = "auto"; }
+      player.src = SILENCIO;
+      const p = player.play(); if (p && p.then) p.then(() => { try { player.pause(); } catch (e) {} }).catch(() => {});
+    } catch (e) {}
+    try { if (window.speechSynthesis && !destravarAudio.fala) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); destravarAudio.fala = true; } } catch (e) {}
+  }
   function pararFala() {
     falaId++;
     try { if (tocando) tocando.pause(); } catch (e) {}
@@ -152,15 +163,20 @@
       if (idx === "s" && o && o.audio) audioSaudacao(curto, o);
       if (id !== falaId) return;
       if (o && o.audio) {
-        const a = new Audio("data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio);
+        const a = player || new Audio();
+        a.src = "data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio;
         tocando = a; a.onended = acabou; a.onerror = acabou;
-        a.play().catch(acabou); return;
+        // Som bloqueado pelo celular: tenta a voz do próprio celular antes de desistir.
+        a.play().catch(() => { if (id !== falaId) return; tocando = null; if (!falarCelular()) acabou(); }); return;
       }
     } catch (e) { if (id !== falaId) return; }
-    try {
-      if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; u.onend = acabou; u.onerror = acabou; speechSynthesis.cancel(); speechSynthesis.speak(u); return; }
-    } catch (e) {}
-    acabou();
+    if (!falarCelular()) acabou();
+    function falarCelular() {
+      try {
+        if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; u.onend = acabou; u.onerror = acabou; speechSynthesis.cancel(); speechSynthesis.speak(u); return true; }
+      } catch (e) {}
+      return false;
+    }
   }
   const CHAVE_SAUD = "integra-pergunte-saudacao-audio";
   function audioSaudacao(texto, novo) {
@@ -473,6 +489,7 @@
       enviar(tudo, true);
     };
     mic.onclick = async () => {
+      destravarAudio();
       if (grav) return pararGravacao();
       if (est.ocupado) return;
       mic.classList.remove("convite");
