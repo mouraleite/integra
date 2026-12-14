@@ -525,11 +525,68 @@
         </div>
         <div class="iu-col"><h4>🛰️ Claude em outras telas</h4>${tab(["Onde", "Chamadas", "Custo"], O.origens.map((x) => `<tr><td>${esc(x.nome)}</td><td>${x.n}</td><td>${usdF(x.usd)}</td></tr>`).join(""))}
           <p class="iu-nota">Contado a partir de 14/12/2026. Antes disso, o satélite somou cerca de US$ 2,47 (Financiamentos em potencial), sem data por dia.</p></div>
+        ${this.blocoModelos(d.modelos || [])}
         <p class="iu-nota">${esc(d.precos)}${dol ? " Dólar do BC de " + esc(dol.data) + ": " + brlF(dol.valor) + "." : " Sem a cotação do dólar agora: valores só em dólar."}</p>
       </div>`;
       this.ligar(c);
     },
-    ligar(c) { c.querySelectorAll("[data-iuper]").forEach((b) => { b.onclick = () => { this.per = b.getAttribute("data-iuper"); this.pintar(this.el); }; }); }
+    ligar(c) {
+      c.querySelectorAll("[data-iuper]").forEach((b) => { b.onclick = () => { this.per = b.getAttribute("data-iuper"); this.pintar(this.el); }; });
+      this.ligarModelos(c);
+    },
+    // 14/12/2026: Modelo por tarefa (Haiku / Sonnet / Opus). Todo administrador vê; só o ADMINISTRADOR PRINCIPAL muda.
+    mod: null, modRasc: null, modMsg: "",
+    nomeModelo(id) { const M = (this.mod && this.mod.modelos) || {}; const k = Object.keys(M).find((x) => M[x].id === String(id || "").replace(/-\d{8}$/, "")); return k ? M[k].nome : String(id || "—"); },
+    blocoModelos(gastos) {
+      const m = this.mod;
+      const tabGasto = gastos.length ? `<div class="iu-mods">${gastos.map((x) => `<div class="iu-mod"><b>${esc(this.nomeModelo(x.modelo))}</b><span>${x.n} chamadas · ${usdF(x.usd)}</span></div>`).join("")}</div>`
+        : `<p class="iu-nota">O gasto por modelo começa a contar a partir de 14/12/2026.</p>`;
+      if (!m) return `<div class="iu-col" id="iu-modelos"><h4>🧠 Modelo por tarefa</h4>${tabGasto}<div class="ml-load"><div class="loading-spinner"></div><span>Lendo a escolha de cada tarefa…</span></div></div>`;
+      const M = m.modelos, R = this.modRasc;
+      const op = (t) => Object.keys(M).map((k) => `<option value="${k}"${(R[t] || m.tarefas[t].padrao) === k ? " selected" : ""}>${esc(M[k].nome)}${m.tarefas[t].padrao === k ? " (padrão)" : ""} · US$ ${String(M[k].in).replace(".", ",")} / ${String(M[k].out).replace(".", ",")}</option>`).join("");
+      const grupos = {}; Object.keys(m.tarefas).forEach((t) => { (grupos[m.tarefas[t].grupo] = grupos[m.tarefas[t].grupo] || []).push(t); });
+      const mudou = Object.keys(m.tarefas).some((t) => (R[t] || m.tarefas[t].padrao) !== ((m.config.tarefas || {})[t] || m.tarefas[t].padrao));
+      const cfg = m.config || {};
+      return `<div class="iu-col" id="iu-modelos"><h4>🧠 Modelo por tarefa</h4>
+        <p class="iu-nota" style="margin-top:0">O crédito pré-pago é um só e vale para os três modelos; cada chamada desconta pelo preço do modelo usado. O Haiku é cerca de 40× mais barato que o Opus; o Sonnet custa a metade. Se o modelo mais barato não souber responder no Pergunte, a mesma pergunta é refeita no modelo de "relatório".</p>
+        ${tabGasto}
+        ${Object.keys(grupos).map((g) => `<h5>${esc(g)}</h5><div class="table-responsive"><table class="cc-table"><colgroup><col style="width:60%"><col style="width:40%"></colgroup><thead><tr><th>Tarefa</th><th>Modelo</th></tr></thead><tbody>${grupos[g].map((t) => `<tr><td style="white-space:normal">${esc(m.tarefas[t].nome)}</td><td><select class="form-control" data-iumod="${t}"${m.podeEditar ? "" : " disabled"}>${op(t)}</select></td></tr>`).join("")}</tbody></table></div>`).join("")}
+        <div class="iu-mod-barra">${m.podeEditar
+          ? `<button type="button" class="btn btn-success" id="iu-mod-salvar"${mudou ? "" : " disabled"}>Salvar modelos</button><button type="button" class="btn btn-outline" id="iu-mod-padrao">Voltar ao padrão</button>`
+          : `<span class="iu-nota">Só o ADMINISTRADOR PRINCIPAL muda o modelo de cada tarefa.</span>`}
+          ${this.modMsg ? `<span class="iu-nota">${esc(this.modMsg)}</span>` : (cfg.em ? `<span class="iu-nota">Última alteração: ${esc(dataBr(String(cfg.em).slice(0, 10)))}${cfg.por ? " por " + esc(cfg.por) : ""}.</span>` : "")}</div>
+      </div>`;
+    },
+    async ligarModelos(c) {
+      if (!this.mod) {
+        try {
+          const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "modelos-ler" }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
+          this.mod = j; this.modRasc = Object.assign({}, (j.config && j.config.tarefas) || {});
+        } catch (e) { const b = c.querySelector("#iu-modelos .ml-load"); if (b) b.outerHTML = `<div class="acfg-aviso">${esc(e.message)}</div>`; return; }
+        return this.repintarModelos();
+      }
+      const box = c.querySelector("#iu-modelos"); if (!box) return;
+      box.querySelectorAll("[data-iumod]").forEach((s) => { s.onchange = () => { this.modRasc[s.getAttribute("data-iumod")] = s.value; this.modMsg = ""; this.repintarModelos(); }; });
+      const pd = box.querySelector("#iu-mod-padrao"); if (pd) pd.onclick = () => { this.modRasc = {}; this.modMsg = ""; this.repintarModelos(); };
+      const sv = box.querySelector("#iu-mod-salvar");
+      if (sv) sv.onclick = async () => {
+        sv.disabled = true; sv.textContent = "Salvando…";
+        try {
+          const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "modelos-salvar", config: this.modRasc }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
+          this.mod.config = j.config; this.modRasc = Object.assign({}, j.config.tarefas || {}); this.modMsg = "Salvo. Vale para as próximas chamadas em até 5 minutos.";
+        } catch (e) { this.modMsg = "Não salvou: " + e.message; }
+        this.repintarModelos();
+      };
+    },
+    repintarModelos() {
+      const c = this.el && this.el.querySelector("#iu-corpo"); const box = c && c.querySelector("#iu-modelos"); if (!box) return;
+      box.outerHTML = this.blocoModelos((this.dados && this.dados.modelos) || []);
+      this.ligarModelos(c);
+    }
   };
   const dataBr = (iso) => { const p = String(iso || "").slice(0, 10).split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : ""; };
 

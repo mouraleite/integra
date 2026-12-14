@@ -19,7 +19,7 @@ const CHAVE = "settings/financiamento_potencial";
 const CHAVE_ROTINA = "settings/financiamento_potencial_rotina"; // 13/12/2026: estado da rotina diária do satélite
 const CHAVE_AVISO = "settings/financiamento_potencial_aviso";   // resumo do dia para o pop-up do administrador principal
 const PERM = "sub_fin_finan_potencial";
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const RAIO_M = 5;
 const LADO_M = 24;            // imagem de 24 x 24 m centrada no lote
 const PX = 256;               // 256 x 256 px (~0,094 m/px): o raio de 5 m dá ~53 px
@@ -28,7 +28,6 @@ const VP_DIAS = 30;           // valor presente da quitação (Sienge) vale 30 d
 const MAX_FALHAS = 3;         // depois de 3 falhas o lote fica "Sem imagem" até alguém pedir de novo
 const ZOOM = 19;              // ladrilhos da Esri: z19 ~0,27 m/px no interior de SP (tenta z20 antes, onde houver)
 const MESES_FOTO = 12;        // 12/12/2026: "Sem construção" pelo satélite só com foto de até 12 meses
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 const db = () => supabaseAdmin();
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -249,9 +248,9 @@ function licoesDaEquipe(lotes, hoje) {
 }
 
 async function classificarComClaude(api, pngComCirculo, m, licoes) {
+  const mp = (await Modelos.para("satelite")).p;
   const r = await api.beta.messages.create({
-    model: MODELO, max_tokens: 1500,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...mp, max_tokens: 1500,
     output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_IMG } },
     system: [{ type: "text", text: SISTEMA_IMG, cache_control: { type: "ephemeral" } }].concat(licoes ? [{ type: "text", text: licoes }] : []),
     messages: [{ role: "user", content: [
@@ -260,7 +259,7 @@ async function classificarComClaude(api, pngComCirculo, m, licoes) {
     ] }]
   });
   const u = r.usage || {};
-  const custo = ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
+  const custo = Modelos.custo(u, r.model || mp.model);
   if (r.stop_reason === "refusal") return { classe: "indefinido", confianca: 0, descricao: "Análise recusada; confira no mapa.", custo };
   let o = {};
   try { o = JSON.parse((r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { o = {}; }

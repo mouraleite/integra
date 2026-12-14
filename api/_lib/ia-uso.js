@@ -144,9 +144,13 @@ async function clientes(de, ate) {
 const NOMES_OUTROS = { satelite: "Satélite (Financiamentos em potencial)", gerar_pagamento: "Gerar pagamento (análise do erro)", base_conhecimento: "Base de conhecimento (montar e conferir)", resumo_envio: "Resumo de envio para produção", conecta_monitor: "Monitor do Conecta" };
 async function outros(de, ate) {
   const docs = await todas(() => db().from("configuracoes").select("chave, valor").gte("chave", "settings/claude_uso_" + de).lte("chave", "settings/claude_uso_" + ate).order("chave"));
-  const por = {}, dias = {};
+  const por = {}, dias = {}, mods = {};
   docs.forEach((d) => {
     const dia = d.chave.slice(-10);
+    // 14/12/2026: gasto por modelo (Haiku / Sonnet / Opus), dos dois assistentes e das outras telas.
+    Object.entries((d.valor && d.valor.modelos) || {}).forEach(([m, v]) => {
+      const x = mods[m] || (mods[m] = { modelo: m, n: 0, usd: 0 }); x.n += Number(v && v.n) || 0; x.usd += Number(v && v.usd) || 0;
+    });
     Object.entries((d.valor && d.valor.origens) || {}).forEach(([k, v]) => {
       const x = por[k] || (por[k] = { origem: k, nome: NOMES_OUTROS[k] || k, n: 0, usd: 0 });
       x.n += Number(v && v.n) || 0; x.usd += Number(v && v.usd) || 0;
@@ -155,7 +159,8 @@ async function outros(de, ate) {
   });
   const lista = Object.values(por).map((x) => Object.assign(x, { usd: r5(x.usd) })).sort((a, b) => b.usd - a.usd);
   return { usd: r5(lista.reduce((t, x) => t + x.usd, 0)), chamadas: lista.reduce((t, x) => t + x.n, 0), origens: lista,
-    dias: Object.keys(dias).sort().map((d) => ({ dia: d, n: dias[d].n, usd: r5(dias[d].usd) })) };
+    dias: Object.keys(dias).sort().map((d) => ({ dia: d, n: dias[d].n, usd: r5(dias[d].usd) })),
+    modelos: Object.values(mods).map((x) => Object.assign(x, { usd: r5(x.usd) })).sort((a, b) => b.usd - a.usd) };
 }
 
 async function resumo(o) {
@@ -166,7 +171,8 @@ async function resumo(o) {
   const [I, C, O, dol] = await Promise.all([interno(de, ate, (o && o.ferramentas) || []), clientes(de, ate), outros(de, ate), dolar()]);
   const totalUsd = r5(I.usd + I.aprender.usd + C.usd + C.testes.usd + O.usd);
   return { de, ate, dolar: dol, totalUsd, totalBrl: dol ? Math.round(totalUsd * dol.valor * 100) / 100 : null, interno: I, clientes: C, outros: O,
-    precos: "Claude Opus 5.5: US$ 4 por milhão de tokens de entrada, US$ 20 de saída, US$ 0,20 de leitura de cache. Valores estimados pelos tokens de cada chamada (modo rápido conta em dobro). O Console da Anthropic soma tudo da organização, inclusive o que roda fora do Integra." };
+    modelos: O.modelos || [],
+    precos: "Preço por milhão de tokens (entrada / saída): Haiku 5.5 US$ 0,10 / 0,50 · Sonnet 5.5 US$ 2 / 10 · Opus 5.5 US$ 4 / 20. Valores estimados pelos tokens de cada chamada, pelo modelo que respondeu (modo rápido conta em dobro). O Console da Anthropic soma tudo da organização, inclusive o que roda fora do Integra." };
 }
 
 module.exports = { resumo, nomeAssuntoCli };

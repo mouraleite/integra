@@ -16,10 +16,9 @@ const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { cadastrosAtivos } = require("../../lib/integra-auth");
 const TELAS = require("../../lib/integra-telas.json");
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const MAX_DIA = 40;
 const MAX_VOLTAS = 4;
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 const AREA_BRUTA_M2 = 20000;
 const db = () => supabaseAdmin();
 
@@ -34,6 +33,7 @@ async function acessoDe(email) {
   if (cad === null) throw Object.assign(new Error("Não consegui conferir o seu cadastro no Integra. Tente de novo."), { http: 503 });
   if (!cad.length) throw Object.assign(new Error("Seu usuário não está cadastrado ou está inativo no Integra."), { http: 403 });
   const admin = cad.some((x) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(x.perfil)));
+  const principal = cad.some((x) => normal(x.perfil) === "ADMINISTRADOR PRINCIPAL");
   const nomes = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
   let perms = {};
   if (!admin && nomes.length) {
@@ -49,7 +49,7 @@ async function acessoDe(email) {
     const base = k.replace(/_(acessar|visualizar|editar)$/, "");
     return base !== k && temBase(base);
   };
-  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, temBase, temChave };
+  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, principal, temBase, temChave };
 }
 
 // Módulos do app (vistoria-app/app.js, MODULOS): o que cada um mostra e quem vê.
@@ -387,7 +387,6 @@ async function registrarUso(u, email, usd) {
     await db().from("configuracoes").upsert({ chave: u.chave, valor: v }, { onConflict: "chave" });
   } catch (e) { console.warn("[pergunte] uso: " + e.message); }
 }
-const custo = (u) => !u ? 0 : ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
 
 function historico(h) {
   const L = (Array.isArray(h) ? h : []).slice(-8)
@@ -426,51 +425,66 @@ async function perguntar(acesso, corpo, api) {
   if (!texto) throw Object.assign(new Error("Escreva a sua dúvida."), { http: 400 });
   const ferr = FERRAMENTAS.filter((f) => f.pode(acesso));
   const liberadas = ferr.filter((f) => f.def.name !== "telas_do_integra" && f.def.name !== "base_conhecimento").map((f) => f.area);
-  const messages = historico(corpo.historico).concat({ role: "user", content: texto });
   // 12/12/2026: prazo da pergunta toda (a rota tem 60 s). Passou de 30 s, a próxima volta já responde com o que tem,
   // em vez de chamar outra ferramenta e estourar o tempo.
   const t0 = Date.now();
   const ens = corpo._ensinado || { texto: "", ids: [] };
-  const cache = { prazo: t0 + 52000 }, uso = [], usadas = [];
-  let final = null, recusou = false;
-  for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
-    const ultima = volta === MAX_VOLTAS || (volta > 0 && Date.now() - t0 > 30000);
-    const r = await api.beta.messages.create({
-      model: MODELO, max_tokens: 8000,
-      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-      system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto) }].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : []),
-      // Na última volta não chama mais ferramenta: responde com o que já tem.
-      tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
-      messages
-    });
-    uso.push(r.usage);
-    if (r.stop_reason === "refusal") { recusou = true; break; }
-    const usos = r.content.filter((b) => b.type === "tool_use");
-    if (r.stop_reason !== "tool_use" || !usos.length) {
-      const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
-      try { final = JSON.parse(txt); } catch (e) { final = { resposta: txt, relatorio: { gerar: false } }; }
-      break;
-    }
-    messages.push({ role: "assistant", content: r.content });
-    const resultados = await Promise.all(usos.map(async (b) => {
-      const f = ferr.find((x) => x.def.name === b.name);
-      let out;
-      // Ferramenta que a pessoa não pode usar nunca chega aqui (não foi oferecida); se chegar, nega.
-      if (!f) out = { erro: "Sem permissão para esta área." };
-      else {
-        usadas.push(b.name);
-        try { out = await f.rodar(b.input || {}, cache, acesso); } catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
+  const cache = { prazo: t0 + 52000 }, uso = [], usadas = [], modelos = [];
+  // 14/12/2026: modelo por tarefa (lib/claude-modelos.js). Cumprimento → Haiku; pergunta comum → Sonnet;
+  // relatório/PDF → Opus. Se o mais barato não soube (nao_sei) ou recusou, refaz uma vez no Opus.
+  const cfgM = await Modelos.ler(corpo._modelos ? { config: corpo._modelos } : null);
+  const tarefa = Modelos.ehSimples(texto, corpo.historico) ? "pergunte_simples" : (Modelos.pedeRelatorio(texto) ? "pergunte_forte" : "pergunte");
+  const base = historico(corpo.historico).concat({ role: "user", content: texto });
+  async function rodada(nivelP) {
+    const messages = base.slice();
+    let final = null, recusou = false;
+    for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
+      const ultima = volta === MAX_VOLTAS || (volta > 0 && Date.now() - t0 > 30000);
+      const r = await api.beta.messages.create(Object.assign({}, nivelP.p, {
+        max_tokens: 8000,
+        output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
+        system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto) }].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : []),
+        // Na última volta não chama mais ferramenta: responde com o que já tem.
+        tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
+        messages
+      }));
+      uso.push({ u: r.usage, m: r.model || nivelP.p.model });
+      if (modelos.indexOf(r.model || nivelP.p.model) < 0) modelos.push(r.model || nivelP.p.model);
+      if (r.stop_reason === "refusal") { recusou = true; break; }
+      const usos = r.content.filter((b) => b.type === "tool_use");
+      if (r.stop_reason !== "tool_use" || !usos.length) {
+        const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+        try { final = JSON.parse(txt); } catch (e) { final = { resposta: txt, relatorio: { gerar: false } }; }
+        break;
       }
-      return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out).slice(0, 60000) };
-    }));
-    messages.push({ role: "user", content: resultados });
+      messages.push({ role: "assistant", content: r.content });
+      const resultados = await Promise.all(usos.map(async (b) => {
+        const f = ferr.find((x) => x.def.name === b.name);
+        let out;
+        // Ferramenta que a pessoa não pode usar nunca chega aqui (não foi oferecida); se chegar, nega.
+        if (!f) out = { erro: "Sem permissão para esta área." };
+        else {
+          usadas.push(b.name);
+          try { out = await f.rodar(b.input || {}, cache, acesso); } catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
+        }
+        return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out).slice(0, 60000) };
+      }));
+      messages.push({ role: "user", content: resultados });
+    }
+    return { final, recusou };
   }
-  const usd = uso.reduce((t, u) => t + custo(u), 0);
+  const primeira = Modelos.params(tarefa, cfgM);
+  let { final, recusou } = await rodada(primeira);
+  let subiu = false;
+  if ((recusou || !final || final.nao_sei === true) && primeira.nivel !== "opus" && Date.now() - t0 < 20000) {
+    const forte = Modelos.params("pergunte_forte", cfgM);
+    if (forte.nivel !== primeira.nivel) { subiu = true; ({ final, recusou } = await rodada(forte)); }
+  }
+  const usd = uso.reduce((t, x) => t + Modelos.custo(x.u, x.m), 0);
   const saida = recusou || !final ? { resposta: "Não consegui responder essa pergunta. Tente escrever de outro jeito.", nao_sei: false, ensinados_usados: [], relatorio: null } : limparSaida(final);
   saida.ensinados_usados = (saida.ensinados_usados || []).filter((x) => (ens.ids || []).indexOf(x) >= 0);
   if (!saida.resposta) saida.resposta = "Não encontrei a resposta no Integra.";
-  return Object.assign(saida, { ferramentas: [...new Set(usadas)], custo_usd: Math.round(usd * 1e5) / 1e5, areas: liberadas });
+  return Object.assign(saida, { ferramentas: [...new Set(usadas)], custo_usd: Math.round(usd * 1e5) / 1e5, areas: liberadas, tarefa, modelos, subiu, _usos: uso });
 }
 
 function responder(res, st, obj) {
@@ -549,6 +563,25 @@ module.exports = async function handler(req, res) {
       if (!acesso.admin) return responder(res, 403, { erro: "Só administrador." });
       return responder(res, 200, await require("./ia-uso").resumo({ de: corpo.de, ate: corpo.ate, ferramentas: FERRAMENTAS }));
     }
+    // 14/12/2026: modelo do Claude por tarefa (Uso e custos). Ver: administrador; mudar: só o ADMINISTRADOR PRINCIPAL.
+    if (corpo.acao === "modelos-ler") {
+      if (!acesso.admin) return responder(res, 403, { erro: "Só administrador." });
+      const M = require("../../lib/claude-modelos");
+      M.limparCache();
+      return responder(res, 200, { modelos: M.MODELOS, tarefas: M.TAREFAS, config: await M.ler(), podeEditar: !!acesso.principal });
+    }
+    if (corpo.acao === "modelos-salvar") {
+      if (!acesso.principal) return responder(res, 403, { erro: "Só o ADMINISTRADOR PRINCIPAL muda o modelo de cada tarefa." });
+      const M = require("../../lib/claude-modelos");
+      const ent = (corpo.config && typeof corpo.config === "object") ? corpo.config : {};
+      const limpo = {};
+      Object.keys(M.TAREFAS).forEach((t) => { const v = String(ent[t] || ""); if (M.MODELOS[v] && v !== M.TAREFAS[t].padrao) limpo[t] = v; });
+      const valor = { tarefas: limpo, por: email, em: new Date().toISOString() };
+      const w = await db().from("configuracoes").upsert({ chave: M.CHAVE, valor }, { onConflict: "chave" });
+      if (w.error) throw w.error;
+      M.limparCache();
+      return responder(res, 200, { ok: true, config: valor });
+    }
     if (corpo.acao === "lacuna-descartar") return responder(res, 200, await Lacunas.descartar(acesso, corpo));
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
     if (L.length >= 6) return responder(res, 429, { erro: "Muitas perguntas seguidas. Aguarde um minuto." });
@@ -562,10 +595,12 @@ module.exports = async function handler(req, res) {
     corpo._ensinado = await Lacunas.ensinado();
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);
+    await require("../../lib/claude-uso").porModelo(out._usos);
+    delete out._usos;
     await registrarPergunta(corpo.pergunta, out);
     if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta)); out.lacuna = !!lc.item; }
     if ((out.ensinados_usados || []).length) out.apoio = await Lacunas.anexos(out.ensinados_usados).catch(() => []);
-    console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio }));
+    console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio, tarefa: out.tarefa, modelos: out.modelos, subiu: out.subiu }));
     return responder(res, 200, Object.assign(out, { restantes: Math.max(0, MAX_DIA - u.n - 1) }));
   } catch (e) {
     console.warn("[pergunte] " + ((e && e.message) || e));

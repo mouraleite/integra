@@ -14,7 +14,7 @@
 
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const PASTA = "base-conhecimento/";
 const MAX_ARQ = 10, MAX_BYTES = 20 * 1024 * 1024, MAX_TOTAL = 30 * 1024 * 1024;
 const MAX_ETAPAS = 30;
@@ -191,17 +191,16 @@ async function montar(corpo, api) {
   // A rota tem 60 s: modo rápido (saída até 2,5x mais rápida) e esforço baixo; se o modo rápido não estiver
   // disponível (limite ou conta), repete no modo normal.
   const pedido = {
-    model: MODELO, max_tokens: 12000,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...(await Modelos.para("bc_montar")).p, max_tokens: 12000,
     thinking: { type: "adaptive" },
     output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
     system: SISTEMA,
     messages
   };
   let r;
-  try { r = await api.beta.messages.create(Object.assign({ speed: "fast" }, pedido)); }
+  try { r = await api.beta.messages.create(Object.assign(/opus/.test(pedido.model) ? { speed: "fast" } : {}, pedido)); }
   catch (e) { if (!(e && (e.status === 400 || e.status === 429))) throw e; r = await api.beta.messages.create(pedido); }
-  await require("../../lib/claude-uso").registrar("base_conhecimento", r.usage, MODELO);
+  await require("../../lib/claude-uso").registrar("base_conhecimento", r.usage, r.model || pedido.model);
   if (r.stop_reason === "refusal") return { resposta: "Não consegui ajudar com esse pedido. Explique de outro jeito.", perguntas: [], mudou: false, avisos };
   if (r.stop_reason === "max_tokens") return { resposta: "A resposta ficou longa demais. Tente explicar uma parte do processo por vez.", perguntas: [], mudou: false, avisos };
   const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
@@ -266,9 +265,10 @@ const SISTEMA_PARECIDO = [
 ].join("\n");
 async function chamarClaude(api, pedido) {
   let r;
-  try { r = await api.beta.messages.create(Object.assign({ speed: "fast" }, pedido)); }
+  pedido = Object.assign({}, (await Modelos.para("bc_montar")).p, pedido);
+  try { r = await api.beta.messages.create(Object.assign(/opus/.test(pedido.model) ? { speed: "fast" } : {}, pedido)); }
   catch (e) { if (!(e && (e.status === 400 || e.status === 429))) throw e; r = await api.beta.messages.create(pedido); }
-  await require("../../lib/claude-uso").registrar("base_conhecimento", r.usage, MODELO);
+  await require("../../lib/claude-uso").registrar("base_conhecimento", r.usage, r.model || pedido.model);
   if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") return null;
   try { return JSON.parse(r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim()); } catch (e) { return null; }
 }
@@ -284,7 +284,7 @@ async function parecido(corpo, api, lerAss) {
     etapas: (Array.isArray(a.etapas) ? a.etapas : []).slice(0, 15).map((e) => curto([e.texto, e.doc].filter(Boolean).join(" · "), 120)).filter(Boolean) }));
   const etapasNovo = (Array.isArray(corpo.etapas) ? corpo.etapas : []).slice(0, 15).map((e) => curto(e && e.texto, 120)).filter(Boolean);
   const o = await chamarClaude(api, {
-    model: MODELO, max_tokens: 2000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    max_tokens: 2000,
     thinking: { type: "adaptive" }, output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA_PARECIDO } },
     system: SISTEMA_PARECIDO,
     messages: [{ role: "user", content: "ASSUNTOS EXISTENTES (JSON):\n" + JSON.stringify(lista) + "\n\nPEDIDO NOVO:\n" + texto + (etapasNovo.length ? "\nEtapas do rascunho: " + etapasNovo.join(" | ") : "") }]
@@ -343,7 +343,7 @@ async function diretriz(corpo, api, ler) {
     .concat(itens.map((x) => ({ id: x.id, titulo: (TIPOS_DIR[x.tipo] ? x.tipo : "orientacao") + " em " + (x.secao || "geral"), texto: curto(x.texto, 400), de: "orientacao" })));
   const secoes = IA.ROTEIRO.map((x) => x.id).concat(dirs.map((d) => d.id), "geral");
   const o = await chamarClaude(api, {
-    model: MODELO, max_tokens: 6000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    max_tokens: 6000,
     thinking: { type: "adaptive" }, output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA_DIRETRIZ } },
     system: sistemaDiretriz(IA.REGRA_MAXIMA),
     messages: [{ role: "user", content: "DIRETRIZES E ORIENTAÇÕES EXISTENTES (JSON):\n" + JSON.stringify(existentes) +

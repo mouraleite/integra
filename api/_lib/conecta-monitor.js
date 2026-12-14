@@ -27,7 +27,7 @@ const crypto = require("crypto");
 const dommus = require("../../lib/dommus");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const MAX_CONVERSAS = 60;
 const LOTE = 10;
 const MIN_SEM_RESPOSTA = 30;
@@ -36,7 +36,6 @@ const COLUNAS_AREA = ["area", "responsavel_email", "nota_atendimento", "nota_cli
   "rascunho_ia", "texto_enviado", "respondido_por", "respondido_em"];
 const AREAS = ["cobranca", "relacionamento", "outros", "sem_area"];
 const JANELA_WHATS_MS = 24 * 3600 * 1000;
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const sb = () => supabaseAdmin();
 function responder_(res, status, obj) {
@@ -213,21 +212,23 @@ const SISTEMA = "Você analisa conversas de WhatsApp entre clientes compradores 
   "5b. categoria do assunto: financeiro (parcelas, valores, reajuste), boleto (2ª via, boleto não chegou), quitacao (antecipação ou quitação), contrato, obra (andamento, infraestrutura), escritura, distrato (desistência ou cancelamento), juridico (processo, Procon, advogado), venda (interesse em comprar), outros.\n" +
   "6. sugestao: o próximo passo prático para a equipe, sem repetir o que está em acoes_ja_feitas. Nunca invente valores, datas, descontos ou condições: se precisar de um número, mande conferir no Integra/Sienge. Se o cliente está sem resposta, a sugestão é responder já, dizendo o quê.";
 
-function custo(u) {
+let _modeloCusto = null;
+function custo(u, modelo) {
   if (!u) return 0;
-  return ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
+  return Modelos.custo(u, modelo || _modeloCusto);
 }
 
 async function analisarLote(itens, api) {
   const conteudo = itens.map((x) => "### Conversa " + x.id + (x.contato ? " (" + x.contato.split(" ")[0] + ")" : "") + "\n" + x.transcricao).join("\n\n");
+  const mp = (await Modelos.para("conecta")).p;
   const r = await api.beta.messages.create({
-    model: MODELO, max_tokens: 4000,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...mp, max_tokens: 4000,
     output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA } },
     system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: "Analise estas " + itens.length + " conversas de hoje e devolva uma entrada por conversa, com o mesmo id.\n\n" + conteudo }]
   });
-  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, MODELO);
+  _modeloCusto = r.model || mp.model;
+  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, _modeloCusto);
   if (r.stop_reason === "refusal") return { porId: {}, usd: custo(r.usage) };
   const txt = (r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
   let j = null;
@@ -462,14 +463,14 @@ async function rascunho(linha, o) {
   if (!st.L.length) { const e = new Error("A conversa não tem mensagens."); e.http = 400; throw e; }
   const [ori, ass] = await Promise.all([lerConfigJson(banco, "settings/ia_orientacoes"), lerConfigJson(banco, "settings/ia_assuntos")]);
   const api = o.api || clienteAnthropic();
+  const mp = (await Modelos.para("conecta_rascunho")).p;
   const r = await api.beta.messages.create({
-    model: MODELO, max_tokens: 2000,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...mp, max_tokens: 2000,
     output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA_RASCUNHO } },
     system: [{ type: "text", text: sistemaRascunho(ori, ass), cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: "Conversa (" + (linha.contato ? "cliente " + String(linha.contato).split(" ")[0] : "cliente") + (linha.area && linha.area !== "sem_area" ? ", área " + linha.area : "") + "):\n" + transcricao(st.L) + "\n\nEscreva o rascunho da próxima mensagem da empresa." }]
   });
-  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, MODELO);
+  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, r.model || mp.model);
   if (r.stop_reason === "refusal") { const e = new Error("A IA não escreveu um rascunho para esta conversa."); e.http = 422; throw e; }
   let j = null;
   try { j = JSON.parse((r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { j = null; }

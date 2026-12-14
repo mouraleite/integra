@@ -9,12 +9,11 @@
  */
 "use strict";
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const MAX_DIA = 20;
 const MAX_VOLTAS = 4;
 const ASSUNTO_IA = "Atendimento pelo assistente";
 // US$ por milhão de tokens (Claude Opus 5.5): entrada, saída, leitura de cache, escrita de cache (1,25x).
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109. E-mail: relacionamento@mouraleite.com.br. Portal do Cliente no site da Moura Leite. Também é possível ir a um dos escritórios da Moura Leite.";
 
@@ -351,12 +350,6 @@ function criar(ctx) {
     return { erro: "Ferramenta desconhecida." };
   }
 
-  function custo(u) {
-    if (!u) return 0;
-    const v = ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
-    return Math.round(v * 1e6) / 1e6;
-  }
-
   async function chat(s, corpo, ip) {
     const texto = String(corpo.mensagem || "").trim().slice(0, 1500);
     if (!texto) throw Object.assign(new Error("Escreva a sua mensagem."), { http: 400 });
@@ -396,16 +389,19 @@ function criar(ctx) {
     const libDoc = fin ? [] : await docsLiberados();
     const ferramentas = fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : (libDoc.length ? FERRAMENTAS.concat(ferramentaDocPadrao(libDoc)) : FERRAMENTAS);
     let resposta = "", recusou = false;
+    // 14/12/2026: modelo por tarefa (Configurações gerais do app › Uso e custos): cumprimento no Haiku, o resto no Sonnet.
+    const tarefaIA = Modelos.ehSimples(texto, corpo.historico) && !fin ? "cliente_simples" : "cliente";
+    const mod = Modelos.params(tarefaIA, await Modelos.ler());
+    const usosM = [];
     for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
-      const r = await api.beta.messages.create({
-        model: MODELO, max_tokens: 4000,
-        betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      const r = await api.beta.messages.create(Object.assign({}, mod.p, {
+        max_tokens: 4000,
         output_config: { effort: "low" },
         system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : [], libDoc.length ? [{ type: "text", text: regraDocPadrao(libDoc) }] : []),
         tools: ferramentas,
         messages
-      });
-      uso.push(r.usage);
+      }));
+      uso.push(r.usage); usosM.push({ u: r.usage, m: r.model || mod.p.model });
       if (r.stop_reason === "refusal") { recusou = true; break; }
       const usos = r.content.filter((b) => b.type === "tool_use");
       const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
@@ -433,8 +429,9 @@ function criar(ctx) {
       || messages.filter((m) => m.role === "user").length >= 4;
     if (!liberaHumano) sep.sugestoes = sep.sugestoes.filter((x) => !/atendente|humano|central/i.test(x));
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
-    const tok = uso.reduce((t, u) => { t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += custo(u); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
-    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined }, ip, s);
+    const tok = usosM.reduce((t, x) => { const u = x.u; t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += Modelos.custo(u, x.m); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
+    await require("../../lib/claude-uso").porModelo(usosM);
+    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined, tarefa: tarefaIA, modelos: usosM.map((x) => x.m).filter((x, i, l) => l.indexOf(x) === i) }, ip, s);
     // Ações sem repetição (o mesmo botão uma vez só).
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });

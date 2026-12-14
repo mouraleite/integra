@@ -11,7 +11,7 @@
 
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const MAX_DIA = 80;
 const db = () => supabaseAdmin();
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -134,16 +134,15 @@ async function analisar(corpo, api) {
   const hist = await historico(t);
   const msg = "Título com erro (JSON):\n" + JSON.stringify(t) + "\n\nHistórico de títulos pagos (JSON):\n" + JSON.stringify(Object.assign({}, hist, { credor: hist.credor && Object.assign({}, hist.credor, { ultimos: hist.credor.ultimos.slice(0, 12) }) }));
   const pedido = {
-    model: MODELO, max_tokens: 6000,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...(await Modelos.para("gp_analise")).p, max_tokens: 6000,
     output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
     system: SISTEMA,
     messages: [{ role: "user", content: msg }]
   };
   let r;
-  try { r = await api.beta.messages.create(Object.assign({ speed: "fast" }, pedido)); }
+  try { r = await api.beta.messages.create(Object.assign(/opus/.test(pedido.model) ? { speed: "fast" } : {}, pedido)); }
   catch (e) { if (!(e && (e.status === 400 || e.status === 429))) throw e; r = await api.beta.messages.create(pedido); }
-  await require("../../lib/claude-uso").registrar("gerar_pagamento", r.usage, MODELO);
+  await require("../../lib/claude-uso").registrar("gerar_pagamento", r.usage, r.model || pedido.model);
   const ultimos = hist.credor ? hist.credor.ultimos.slice(0, 8).map((x) => ({ titulo: x.titulo, venc: x.venc, doc: x.doc, valor: x.valor, empresa: x.empresa, cc: x.cats.map((c) => c.cc + (x.cats.length > 1 ? " (" + c.pct + "%)" : "")).join(" / "), plano: [...new Set(x.cats.map((c) => c.plano + " " + c.planoNome))].join(" / ") })) : [];
   const base = { historico: { credor: hist.credor ? { n: hist.credor.n, combos: hist.credor.combos.slice(0, 5), valor: hist.credor.valor, ultimos } : null, centros: hist.centros, planos: hist.planos } };
   if (r.stop_reason === "refusal") return Object.assign(base, { analise: null, erro: "O Claude não analisou este título. Tente de novo." });

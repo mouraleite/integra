@@ -16095,3 +16095,12 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-et-menu { position: fixed; z-index: 3000; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 6px 18px #0f172a22; padding: 4px; display: flex; flex-direction: column; min-width: 230px; }
 .rg-et-menu button { border: 0; background: none; text-align: left; padding: 6px 8px; border-radius: 6px; font: inherit; font-size: .78rem; color: #0f172a; cursor: pointer; white-space: nowrap; }
 .rg-et-menu button:hover { background: #f1f5f9; }
+
+/* 14/12/2026: Uso e custos › Modelo por tarefa */
+#iu-modelos { margin-top: 14px; }
+.iu-mods { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.iu-mod { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; background: #f8fafc; min-width: 150px; }
+.iu-mod b { display: block; color: #105436; font-size: .92rem; }
+.iu-mod span { color: #475569; font-size: .82rem; }
+#iu-modelos select.form-control { height: 34px; padding: 0 8px; font-size: .85rem; }
+.iu-mod-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }

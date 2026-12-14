@@ -178,8 +178,9 @@ async function aprender(it, claude, ferramentas) {
     conteudo.length ? "Os prints acima mostram onde a informação fica no Integra." : "",
     "Ferramentas que o assistente tem hoje:\n" + ferramentas.map((f) => "- " + f.name + ": " + String(f.description || "").slice(0, 200)).join("\n")
   ].filter(Boolean).join("\n\n") });
-  const r = await claude.messages.create({
-    model: "claude-opus-5-5", max_tokens: 3000,
+  const mp = (await require("../../lib/claude-modelos").para("lacunas")).p;
+  const r = await (claude.beta ? claude.beta.messages : claude.messages).create({
+    ...mp, max_tokens: 3000,
     output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_APRENDER } },
     system: "Você ajuda o assistente interno do Integra (sistema da Moura Leite Loteamentos) a aprender. Com a pergunta e a explicação de quem conhece o sistema (texto, áudio transcrito e prints), escreva a receita que o assistente vai seguir nas próximas vezes. Seja fiel à explicação: não invente telas, números nem regras. Português do Brasil.",
     messages: [{ role: "user", content: conteudo }]
@@ -187,7 +188,7 @@ async function aprender(it, claude, ferramentas) {
   if (r.stop_reason === "refusal") return null;
   const txt = (r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
   const j = JSON.parse(txt);
-  const custo = r.usage ? ((r.usage.input_tokens || 0) * 4 + (r.usage.output_tokens || 0) * 20 + (r.usage.cache_read_input_tokens || 0) * 0.2 + (r.usage.cache_creation_input_tokens || 0) * 5) / 1e6 : 0;
+  const custo = require("../../lib/claude-modelos").custo(r.usage, r.model || mp.model);
   return { receita: s(j.receita, 1200), ferramenta: s(j.ferramenta, 60), outras: (j.outras_formas || []).map((x) => s(x, 160)).filter(Boolean).slice(0, 5), consegue: j.consegue_hoje !== false, falta: s(j.falta, 400), custo_usd: Math.round(custo * 1e5) / 1e5, em: hojeIso() };
 }
 
