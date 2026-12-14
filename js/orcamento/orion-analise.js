@@ -1855,7 +1855,7 @@ function criarOrionAnalise(cfg) {
     if (this.modoOrc() && !this.orcXant() && mf.length && ab.length) {
       const soma = (k, ms) => ms.reduce((s, m) => s + ((a.total[k] || [])[m - 1] || 0), 0);
       const orcAb = soma(kR, ab), realF = soma(kN, mf);
-      fr.push(`Faltam ${rs(orcAb)} de orçado em ${this.esc(this.rotMeses(ab))}; se saírem como orçado, o período fecha em ${rs(realF + orcAb)} (orçado ${rs(t.ref)}).`);
+      fr.push(`Faltam ${rs(orcAb)} de orçado em ${this.esc(this.rotMeses(ab))}; se ${ab.length > 1 ? "saírem" : "sair"} como orçado, o período fecha em ${rs(realF + orcAb)} (orçado ${rs(t.ref)}).`);
     }
     if (!fr.length) return "";
     return `<div class="oan-res-lei"><b>Leitura do período</b><span>${fr.join(" ")}</span><i title="Montada pela tela com os números dos cartões e das tabelas (sem IA). Os nomes e valores são os mesmos do Resumo.">contas da tela, sem IA</i></div>`;
@@ -1893,9 +1893,9 @@ function criarOrionAnalise(cfg) {
       const top = todos.map((x) => ({ x, s: soma(x.no) })).filter((y) => Math.abs(C.reais(y.s)) >= 500).sort((p, q) => q.s - p.s);
       const meses = this.rotMeses(ab);
       vem = `<div class="oan-res-t"><div class="oan-res-cap"><b>O que ainda vem<span class="oan-res-top">${this.esc(meses)}</span></b><span class="oan-res-s">${this.uTxt()}</span></div>
-        <div class="oan-res-vem"><b>R$ ${fm(tot)} ${this.uCurto()}</b> ${rot} nos meses abertos</div>
+        <div class="oan-res-vem"><b>R$ ${fm(tot)} ${this.uCurto()}</b> ${rot} no que falta do período</div>
         <table><colgroup><col><col style="width:30%"></colgroup><tbody>${top.slice(0, 5).map((y) => item(y.x, fm(y.s))).join("")}${top.length > 5 ? `<tr class="vz"><td colspan="2">mais ${top.length - 5} planos</td></tr>` : ""}
-        <tr class="ft"><td colspan="2">${this.modoOrc() ? "Orçado de meses ainda não fechados: é gasto que ainda vai acontecer, não economia." : "Forecast dos meses ainda não fechados."}</td></tr></tbody></table></div>`;
+        <tr class="ft"><td colspan="2">${this.modoOrc() ? "Orçado de meses que ainda não aconteceram (ou estão em andamento): é gasto que ainda vai acontecer, não economia." : "Forecast dos meses ainda não fechados."}</td></tr></tbody></table></div>`;
     }
     return atencao || vem ? `<div class="oan-res-x">${atencao}${vem}</div>` : "";
   },
