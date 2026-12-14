@@ -25350,7 +25350,7 @@ window.renegDataBaseDaProposta = function(p) {
 };
 
 window.renegPropostaEstaAtiva = function(p) {
-  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada" || p.status === "aguardando_aceite") return false;
+  if (!p || p.sinalPago || p.status === "concluida" || p.status === "expirada" || p.status === "cancelada" || p.status === "aguardando_aceite") return false;
   const limite = String(p.expiraEm || renegIsoMaisDias(p.sinalDue, 2) || "");
   return !!limite && renegIsoHoje() <= limite;
 };
@@ -25387,7 +25387,7 @@ window.renegPropostaConcluidaRecente = function(p) {
 
 /** Proposta que vale na tela: ativa aguardando sinal, com sinal pago ou concluída há pouco (termo regerável). */
 window.renegPropostaVale = function(p) {
-  if (!p) return false;
+  if (!p || p.status === "cancelada") return false;
   if (window.renegPropostaConcluidaRecente(p)) return true;
   if (p.status === "aguardando_aceite") return window.renegPropostaGravadaVale(p);
   return p.status !== "concluida" && p.status !== "expirada" && (!!p.sinalPago || window.renegPropostaEstaAtiva(p));
@@ -25395,7 +25395,7 @@ window.renegPropostaVale = function(p) {
 
 window.renegPropostaProntaParaConfessao = function(p) {
   if (window.renegPropostaConcluidaRecente(p)) return true;
-  if (!p || p.status === "concluida" || p.status === "aguardando_aceite") return false;
+  if (!p || p.status === "concluida" || p.status === "cancelada" || p.status === "aguardando_aceite") return false;
   if (p.sinalPago) return true;
   if (p.status === "expirada") return false;
   if (!window.renegPropostaEstaAtiva(p)) return false;
@@ -25542,7 +25542,7 @@ window.carregarRenegPropostas = function(force) {
       try { await window.renegMarcarSinaisPagos(map); } catch (e) {}
     }
     map.forEach(function(data, id) {
-      if (!data || data.sinalPago || data.status === "concluida" || data.status === "expirada") return;
+      if (!data || data.sinalPago || data.status === "concluida" || data.status === "expirada" || data.status === "cancelada") return;
       const limite = String(data.expiraEm || renegIsoMaisDias(data.sinalDue, 2) || "");
       if (limite && hoje > limite) {
         data.status = "expirada";
@@ -25742,26 +25742,36 @@ window.atualizarBotaoReneg = function() {
   else label.textContent = "Gravar proposta";
 };
 
-/* 04/12/2026: descarta a proposta gravada (cliente recusou ou o operador quer gravar outra). */
-window.renegDescartarPropostaGravada = async function() {
-  const p = renegPropostaAtual();
-  if (!p || p.status !== "aguardando_aceite") return;
-  const ok = typeof window.mouraConfirm === "function"
-    ? await window.mouraConfirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "? A tela volta a calcular com os valores de hoje.")
-    : confirm("Descartar a proposta gravada em " + renegIsoBr(p.dataBase) + "?");
-  if (!ok) return;
-  p.status = "expirada";
-  p.expiradaEm = new Date().toISOString();
-  p.descartadaEm = p.expiradaEm;
-  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
-  if (tabReneg) {
-    try { await tabReneg.gravar(p.id, { status: "expirada", expiradaEm: p.expiradaEm, descartadaEm: p.descartadaEm }, { merge: true }); }
-    catch (e) { alert("Não consegui descartar a proposta: " + ((e && e.message) || e)); return; }
-  }
-  renegRegistrarOcorrenciaProposta(p, "descartada");
-  window._renegPropostaAvisada = null;
-  if (g_renegCustomer && g_renegSale && window._renegBillsOrig) showRenegotiationView(g_renegCustomer, g_renegSale, window._renegBillsOrig);
+/* 14/12/2026: proposta gravada não se exclui nem se edita: só é CANCELADA, com motivo, e só pelo ADMINISTRADOR ou
+   ADMINISTRADOR PRINCIPAL (perfil do cadastro). Cancelada, fica no histórico (ocorrência) e a tela sai da renegociação. */
+window.renegPodeCancelarProposta = function() {
+  return typeof window.crmAdminCadastrado === "function" && window.crmAdminCadastrado();
 };
+window.renegCancelarPropostaGravada = async function() {
+  const p = renegPropostaAtual();
+  if (!p || ["aguardando_aceite", "ativa"].indexOf(p.status) < 0 || p.sinalPago) return;
+  if (!window.renegPodeCancelarProposta()) { alert("Só o administrador pode cancelar uma proposta gravada."); return; }
+  const motivo = typeof window.renegPedirMotivoCancelamento === "function"
+    ? await window.renegPedirMotivoCancelamento(p)
+    : String(prompt("Motivo do cancelamento da proposta gravada em " + renegIsoBr(p.dataBase) + ":") || "").trim();
+  if (!motivo || motivo.length < 5) return;
+  const u = (window.AppState && AppState.currentUser) || {};
+  const campos = { status: "cancelada", canceladaEm: new Date().toISOString(), canceladaPor: u.name || u.nome || u.email || "", motivoCancelamento: motivo.slice(0, 300) };
+  const tabReneg = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  try {
+    if (!tabReneg) throw new Error("Supabase indisponível");
+    await tabReneg.gravar(p.id, campos, { merge: true });
+  } catch (e) { alert("Não consegui cancelar a proposta: " + ((e && e.message) || e)); return; }
+  Object.assign(p, campos);
+  try { renegGravarPropostasLocais(window._renegPropostasMap); } catch (e) {}
+  renegRegistrarOcorrenciaProposta(p, "cancelada");
+  window._renegPropostaAvisada = null;
+  alert("Proposta cancelada e registrada nas ocorrências.");
+  const voltar = document.getElementById("btn-back-to-details-reneg");
+  if (voltar) voltar.click();
+};
+// Nome antigo (botão de telas abertas antes da atualização): agora cancela, com as mesmas regras.
+window.renegDescartarPropostaGravada = window.renegCancelarPropostaGravada;
 
 function renegRegistrarOcorrenciaProposta(p, etapa) {
   try {
@@ -25784,6 +25794,8 @@ function renegRegistrarOcorrenciaProposta(p, etapa) {
         + "Prazo para o cliente dar o aceite: até " + renegIsoBr(p.aceiteAte) + " (2 dias úteis). Proposta válida até " + renegIsoBr(p.validaAte) + ".";
     } else if (etapa === "aceita") {
       texto = "Cliente aceitou a proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " - título " + (titulo || "—") + ". Proposta com QR Code gerada; sinal de " + brl(p.sinalValue) + " até " + renegIsoBr(p.sinalDue) + ".";
+    } else if (etapa === "cancelada") {
+      texto = "Proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " CANCELADA por " + (p.canceladaPor || "—") + " - título " + (titulo || "—") + ".\nMotivo: " + (p.motivoCancelamento || "—") + ".";
     } else {
       texto = "Proposta de acordo gravada em " + renegIsoBr(p.dataBase) + " descartada - título " + (titulo || "—") + ".";
     }
@@ -25889,12 +25901,15 @@ function renegMontarAvisoProposta(p, pago) {
       + "Sinal de " + valor + " até " + prazo + " + " + (Number(p.instQty) || 0) + "× de " + fmtR(p.installmentValue) + ". "
       + "Multa e juros estão congelados na data da gravação. A proposta vale até " + renegIsoBr(p.validaAte) + ". "
       + "Com o aceite, clique em \"Cliente aceitou: gerar proposta com QR Code\". "
-      + '<button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;" onclick="renegDescartarPropostaGravada()">Descartar proposta gravada</button>';
+      + (window.renegPodeCancelarProposta()
+        ? '<button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (administrador)</button>'
+        : '<span style="margin-left:6px;color:#64748b;font-size:0.85em;">A proposta gravada não pode ser alterada. Para cancelar, fale com o administrador.</span>');
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
     if (window.renegTituloEmTeste()) {
       box.innerHTML += ' <button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="renegConfirmarSinalTeste()">🧪 Confirmar pagamento do sinal (teste)</button>';
     }
+    if (window.renegPodeCancelarProposta()) box.innerHTML += ' <button type="button" class="btn btn-outline" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;border-color:#dc2626;color:#b91c1c;" onclick="renegCancelarPropostaGravada()">Cancelar proposta (administrador)</button>';
   }
   if (p.sinalSimulado) box.innerHTML += '<div style="margin-top:6px;color:#92400e;font-weight:600;">🧪 Título de teste: sinal confirmado manualmente. O lançamento no Sienge pede uma confirmação extra.</div>';
   if (window.RenegEtapas) window.RenegEtapas.pintarNoAviso(box, p);
@@ -25991,6 +26006,14 @@ async function renegSalvarProposta(results, extra) {
     createdBy: u.name || u.nome || "",
     createdByEmail: u.email || ""
   };
+  // 14/12/2026: gravar outra proposta no mesmo título guarda a anterior (cancelada ou expirada) em historico.
+  if (anteriorProp && ["cancelada", "expirada"].indexOf(anteriorProp.status) >= 0) {
+    const a = anteriorProp;
+    dados.historico = (Array.isArray(a.historico) ? a.historico : []).concat([{ status: a.status, dataBase: a.dataBase || "", gravadaEm: a.gravadaEm || a.createdAt || "",
+      sinalValue: a.sinalValue, instQty: a.instQty, installmentValue: a.installmentValue, canceladaEm: a.canceladaEm || "", canceladaPor: a.canceladaPor || "",
+      motivoCancelamento: a.motivoCancelamento || "", expiradaEm: a.expiradaEm || "" }]).slice(-20);
+    Object.assign(dados, { canceladaEm: null, canceladaPor: null, motivoCancelamento: null, expiradaEm: null, descartadaEm: null, codigoAuth: null });
+  }
   if (gravada) {
     dados.dataBase = extra.dataBase;
     dados.aceiteAte = extra.aceiteAte;
@@ -27632,7 +27655,7 @@ function generateAgreementPDF() {
       const difs = renegDiferencasDaGravada(results, proposta);
       if (difs.length) {
         alert("A tela está diferente da proposta gravada em " + renegIsoBr(proposta.dataBase) + ": " + difs.join("; ") + ".\n\n"
-          + "Os valores gravados foram restaurados. Confira e clique de novo. Para propor outra condição, descarte a proposta gravada.");
+          + "Os valores gravados foram restaurados. Confira e clique de novo. A proposta gravada não pode ser alterada: para outra condição, o administrador cancela a gravada.");
         renegAplicarPropostaNaTela(proposta, { silencioso: true });
         return;
       }

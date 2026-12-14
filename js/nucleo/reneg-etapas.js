@@ -43,7 +43,7 @@
     if (p.boletoEnviadoEm) ok(9, p.boletoEnviadoEm);
     let atual = 10;
     for (let n = 1; n <= 9; n++) if (!feito[n]) { atual = n; break; }
-    return { atual, feito, expirada: p.status === "expirada" };
+    return { atual, feito, expirada: p.status === "expirada", cancelada: p.status === "cancelada" };
   }
 
   function renegEtapasHtml(info) {
@@ -51,12 +51,12 @@
     const itens = ETAPAS.map((nome, i) => {
       const n = i + 1;
       const f = info.feito && info.feito[n];
-      const cls = f ? "ok" : (n === info.atual ? (info.expirada ? "exp" : "atual") : "");
+      const cls = f ? "ok" : (n === info.atual ? (info.expirada || info.cancelada ? "exp" : "atual") : "");
       const data = f && f !== "ok" ? br(f) : "";
       return '<li class="rg-et ' + cls + '" title="' + esc(nome) + '"><span class="rg-et-n">' + (f ? "✓" : n) + '</span>'
         + '<span class="rg-et-t">' + esc(nome) + "</span>" + (data ? '<span class="rg-et-d">' + data + "</span>" : "") + "</li>";
     }).join("");
-    const topo = info.atual > 9 ? "Renegociação concluída" : (info.expirada ? "Proposta expirada na etapa " + info.atual : "Estamos na etapa " + info.atual + " de 9: " + ETAPAS[info.atual - 1]);
+    const topo = info.atual > 9 ? "Renegociação concluída" : info.cancelada ? "Proposta cancelada na etapa " + info.atual : (info.expirada ? "Proposta expirada na etapa " + info.atual : "Estamos na etapa " + info.atual + " de 9: " + ETAPAS[info.atual - 1]);
     return '<div class="rg-etapas"><div class="rg-etapas-topo">' + esc(topo) + '</div><ol class="rg-etapas-lista">' + itens + "</ol></div>";
   }
 
@@ -138,6 +138,24 @@
         barra.querySelector(".rg-btn-final").onclick = () => concluir(pp, () => pintarNoAviso(box, p));
       }
     } catch (err) { /* sem a rota, fica a barra das etapas 1 a 4 */ }
+  }
+
+  /* Motivo do cancelamento da proposta gravada (só administrador; app.js renegCancelarPropostaGravada). */
+  function renegPedirMotivoCancelamento(p) {
+    return new Promise((resolve) => {
+      const corpo = '<div class="rg-alerta-vermelho">A proposta gravada em ' + esc(br(p.dataBase)) + " (sinal de " + brl(p.sinalValue) + " + " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue)
+        + ") será CANCELADA. Ela não pode ser excluída nem alterada: fica registrada nas ocorrências do cliente.</div>"
+        + '<label class="pa-rot" for="rg-motivo" style="display:block;margin-top:12px;font-weight:700;">Motivo do cancelamento</label><textarea id="rg-motivo" class="form-control" rows="3" maxlength="300" style="width:100%"></textarea>'
+        + '<div id="rg-motivo-erro" style="color:#b91c1c;margin-top:6px;" hidden>Escreva o motivo (pelo menos 5 letras).</div>';
+      let motivo = null;
+      const j = abrirJanela("Cancelar proposta gravada", corpo, '<button type="button" class="btn btn-primary" style="background:#dc2626" data-rg-cancelar>Cancelar a proposta</button>', () => resolve(motivo));
+      j.el.querySelector("[data-rg-cancelar]").onclick = () => {
+        const v = String(j.el.querySelector("#rg-motivo").value || "").trim();
+        if (v.length < 5) { j.el.querySelector("#rg-motivo-erro").hidden = false; return; }
+        motivo = v; j.fechar(true);
+      };
+      j.el.querySelector("#rg-motivo").focus();
+    });
   }
 
   async function renegConfirmarLancamentoTeste() {
@@ -240,7 +258,8 @@
     let prox = "";
     const a = info.atual;
     const teste = typeof window.renegTituloEmTeste === "function" && window.renegTituloEmTeste(titulo);
-    if (info.expirada) prox = '<div class="rg-prox">Proposta expirada. Para seguir, faça uma proposta nova na tela da renegociação.</div><button class="btn btn-outline" data-rg="abrir">Abrir a renegociação</button>';
+    if (info.cancelada) prox = '<div class="rg-prox">Cancelada' + (p.canceladaEm ? " em " + br(p.canceladaEm) : "") + (p.canceladaPor ? " por " + esc(p.canceladaPor) : "") + (p.motivoCancelamento ? ". Motivo: " + esc(p.motivoCancelamento) : "") + '.</div><button class="btn btn-outline" data-rg="abrir">Abrir a renegociação para uma proposta nova</button>';
+    else if (info.expirada) prox = '<div class="rg-prox">Proposta expirada. Para seguir, faça uma proposta nova na tela da renegociação.</div><button class="btn btn-outline" data-rg="abrir">Abrir a renegociação</button>';
     else if (a === 2) prox = '<button class="btn btn-primary" data-rg="abrir">Abrir a renegociação para gerar a proposta com QR Code</button>';
     else if (a === 3) prox = '<div class="rg-prox">O sinal ainda não aparece como pago.</div>' + (teste ? '<button class="btn btn-primary" data-rg="sinal-teste">🧪 Confirmar pagamento do sinal (teste)</button> ' : "") + '<button class="btn btn-outline" data-rg="abrir">Conferir o pagamento agora</button>';
     else if (a === 4) prox = '<button class="btn btn-primary" data-rg="abrir">Abrir a renegociação para gerar o termo</button>';
@@ -302,6 +321,7 @@
   window.renegEtapasHtml = renegEtapasHtml;
   window.renegModalGravar = renegModalGravar;
   window.renegConfirmarLancamentoTeste = renegConfirmarLancamentoTeste;
+  window.renegPedirMotivoCancelamento = renegPedirMotivoCancelamento;
   window.RenegEtapas = { ETAPAS, HUMANAS, pintarNoAviso, abrirStatus, atualizarBotaoStatus, concluir, ligar };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
 })();
