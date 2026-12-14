@@ -117,20 +117,69 @@ const ComprasDashboardApp = {
       .cdash-chip.on b { color: #fff; }
       .cdash-side { display: flex; align-items: center; gap: 12px; margin-left: auto; }
       .cdash-when { font-size: 0.75rem; color: #94a3b8; }
+      .cdash-filtros { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
+      .cdash-seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
+      .cdash-seg button { border: 0; background: transparent; padding: 0 14px; height: 34px; font: inherit; font-size: .82rem; font-weight: 600; color: #334155; cursor: pointer; }
+      .cdash-seg button + button { border-left: 1px solid #e2e8f0; }
+      .cdash-seg button.on { background: #105436; color: #fff; }
+      .cdash-hero { display: grid; grid-template-columns: minmax(220px, 1fr) 2.4fr; gap: 18px; align-items: center; background: linear-gradient(135deg, #105436, #1b8253); color: #fff; border-radius: 14px; padding: 16px 20px; margin-bottom: 14px; }
+      .cdash-hero-p span { display: block; font-size: .78rem; opacity: .85; }
+      .cdash-hero-p b { display: block; font-size: 1.9rem; font-weight: 800; line-height: 1.15; margin: 2px 0; }
+      .cdash-hero-p small { font-size: .76rem; opacity: .85; }
+      .cdash-hero-k { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .cdash-hk { background: rgba(255,255,255,.12); border-radius: 10px; padding: 10px 12px; }
+      .cdash-hk span { display: block; font-size: .72rem; opacity: .85; }
+      .cdash-hk b { display: block; font-size: 1.25rem; font-weight: 750; }
+      .cdash-hk small { font-size: .7rem; opacity: .8; }
+      .cdash-hk.ruim { background: rgba(254,202,202,.25); }
       .cdash-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-      .cdash-card { text-align: left; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 14px 16px; cursor: pointer; font: inherit; color: inherit; }
-      .cdash-card.on { border-color: #105436; box-shadow: 0 0 0 2px rgba(16,84,54,.15); }
-      .cdash-card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-      .cdash-card-top b { font-size: 1.15rem; color: #0f172a; }
-      .cdash-card-top span { font-size: 0.75rem; color: #64748b; }
-      .cdash-card-lin { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid #f1f5f9; font-size: 0.8rem; color: #64748b; }
-      .cdash-card-lin strong { font-size: 1.2rem; color: #0f172a; font-weight: 650; white-space: nowrap; }
-      .cdash-card-lin strong small { font-size: 0.7rem; color: #94a3b8; font-weight: 500; }
-      .cdash-card-lin.bom strong { color: #15803d; }
-      .cdash-card-lin.atencao strong { color: #b45309; }
-      .cdash-card-lin.ruim strong { color: #b91c1c; }
-      .cdash-card-pe { margin-top: 6px; font-size: 0.78rem; color: #15803d; font-weight: 600; }
+      .cdash-card { text-align: left; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 14px 16px; cursor: pointer; font: inherit; color: inherit; display: flex; flex-direction: column; gap: 10px; }
+      .cdash-card:hover { border-color: #94a3b8; }
+      .cdash-card.on { border-color: #105436; box-shadow: 0 0 0 2px rgba(16,84,54,.18); }
+      .cdash-card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+      .cdash-card-top b { font-size: 1.1rem; color: #105436; font-weight: 800; }
+      .cdash-card-top span { font-size: .76rem; color: #64748b; }
+      .cdash-card-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .cdash-card-nums > div { background: #f8fafc; border-radius: 8px; padding: 8px 10px; }
+      .cdash-card-nums span { display: block; font-size: .7rem; color: #64748b; }
+      .cdash-card-nums strong { display: block; font-size: 1.45rem; color: #0f172a; font-weight: 750; line-height: 1.2; }
+      .cdash-card-nums strong small { font-size: .8rem; color: #64748b; font-weight: 600; }
+      .cdash-card-nums .bom strong { color: #15803d; } .cdash-card-nums .atencao strong { color: #b45309; } .cdash-card-nums .ruim strong { color: #b91c1c; }
+      .cdash-tag { display: inline-block; font-style: normal; font-size: .66rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin-top: 2px; }
+      .cdash-tag.bom { background: #dcfce7; color: #166534; } .cdash-tag.atencao { background: #fef3c7; color: #92400e; } .cdash-tag.ruim { background: #fee2e2; color: #991b1b; }
+      .cdash-card-bar { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: .74rem; color: #64748b; }
+      .cdash-card-bar i, .cdash-mini i { display: block; height: 6px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+      .cdash-card-bar u, .cdash-mini u { display: block; height: 100%; background: #1b8253; border-radius: 99px; }
+      .cdash-card-bar b { color: #0f172a; }
+      .cdash-card-pe { font-size: .78rem; color: #15803d; font-weight: 600; }
       .cdash-card-pe.ruim { color: #b91c1c; }
+      .cdash-graf { padding: 8px 0 0 34px; }
+      .cdash-area { position: relative; height: 260px; margin-bottom: 40px; }
+      .cdash-gl { position: absolute; left: 0; right: 0; border-top: 1px solid #eef2f6; }
+      .cdash-gl span { position: absolute; left: -34px; top: -8px; width: 28px; text-align: right; font-size: 11px; color: #94a3b8; }
+      .cdash-alvo { position: absolute; left: 0; right: 0; border-top: 2px dashed #64748b; z-index: 2; pointer-events: none; }
+      .cdash-alvo span { position: absolute; right: 0; top: -18px; font-size: 11px; font-weight: 700; color: #475569; background: #fff; padding: 0 4px; }
+      .cdash-meses { position: absolute; inset: 0; display: flex; align-items: stretch; }
+      .cdash-mes { flex: 1; position: relative; cursor: pointer; border-radius: 8px; }
+      .cdash-mes:hover { background: #f8fafc; }
+      .cdash-mes.sel { background: #ecfdf3; }
+      .cdash-cols { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 6px; }
+      .cdash-bar { width: min(34px, 28%); border-radius: 6px 6px 0 0; position: relative; }
+      .cdash-bar.lanc { background: #257de0; } .cdash-bar.pag { background: #f47230; } .cdash-bar.pag.fora { background: #dc2626; }
+      .cdash-mes:not(.sel) .cdash-bar { opacity: .7; }
+      .cdash-bar b { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 3px; font-size: 11px; font-weight: 700; color: #334155; white-space: nowrap; }
+      .cdash-mes-rot { position: absolute; top: 100%; left: 0; right: 0; text-align: center; font-size: 12px; font-weight: 600; color: #475569; padding-top: 6px; }
+      .cdash-mes-rot small { display: block; font-size: 10.5px; color: #94a3b8; font-weight: 500; }
+      .cdash-mes.sel .cdash-mes-rot { color: #105436; font-weight: 800; }
+      .cdash-leg i.lanc { background: #257de0; } .cdash-leg i.pag { background: #f47230; } .cdash-leg i.pag.fora { background: #dc2626; }
+      .cdash-leg i { height: 10px !important; width: 10px !important; border-radius: 2px !important; }
+      .cdash-leg i.tr { height: 3px !important; width: 14px !important; }
+      .cdash-bloco h3 small { font-weight: 500; color: #94a3b8; font-size: .78rem; }
+      .cdash-mini { display: inline-grid; grid-template-columns: 70px auto; gap: 6px; align-items: center; font-size: .8rem; }
+      .cdash-num.bom { color: #15803d; font-weight: 700; } .cdash-num.atencao { color: #b45309; font-weight: 700; } .cdash-num.ruim { color: #b91c1c; font-weight: 700; }
+      .cdash-ruim { color: #b91c1c; font-weight: 650; }
+      .cdash-info summary { cursor: pointer; font-size: .78rem; color: #64748b; margin: 4px 0; }
+      @media (max-width: 1100px) { .cdash-hero { grid-template-columns: 1fr; } .cdash-hero-k { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       .cdash-bloco { border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 14px 16px; margin-bottom: 14px; }
       .cdash-bloco-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
       .cdash-bloco h3 { margin: 0; font-size: 0.95rem; font-weight: 650; color: #334155; }
@@ -501,25 +550,45 @@ const ComprasDashboardApp = {
   },
 
   /* ---------- pedaços da tela ---------- */
+  /* 14/12/2026 (Z91): cartão verde de resumo do mês e do filtro de tipo. */
+  heroHtml(docsMes) {
+    const I = window.ComprasIndicadores;
+    const g = this.state.grupo;
+    const r = I.resumo(g ? docsMes.filter((d) => d.grupo === g) : docsMes);
+    const alvo = g ? this.politica().grupos[g].prazo : null;
+    const k = (rot, val, sub, cls) => '<div class="cdash-hk' + (cls ? " " + cls : "") + '"><span>' + rot + "</span><b>" + val + "</b>" + (sub ? "<small>" + sub + "</small>" : "") + "</div>";
+    return '<div class="cdash-hero"><div class="cdash-hero-p"><span>PMP (prazo médio de pagamento) · ' + this.nomeMes(this.state.mes) + (g ? " · " + g : " · todos os tipos") + "</span>"
+      + "<b>" + (r.pag == null ? "—" : this.fmtDays(r.pag) + " dias") + "</b><small>" + (alvo != null ? "política " + alvo + " dias após a emissão" : "NFE " + this.politica().grupos.NFE.prazo + " d · NFS " + this.politica().grupos.NFS.prazo + " d · NFJ " + this.politica().grupos.NFJ.prazo + " d") + "</small></div>"
+      + '<div class="cdash-hero-k">'
+      + k("Documentos", this.fmtInt(r.n), this.esc(this.fmtBrl(r.valor)))
+      + k("Emissão → lançamento", r.lanc == null ? "—" : this.fmtDays(r.lanc) + " d", "média ponderada")
+      + k("Dentro da política", r.dentroPct == null ? "—" : Math.round(r.dentroPct) + "%", "dos documentos pagos")
+      + k("Pagos antes do mínimo", this.fmtInt(r.antes), r.antes ? "fora do procedimento" : "nenhum", r.antes ? "ruim" : "")
+      + "</div></div>";
+  },
+
   cardsHtml(docsMes) {
     const I = window.ComprasIndicadores;
     const pol = this.politica();
+    const SEL = { bom: "No prazo", atencao: "Perto do limite", ruim: "Abaixo da política" };
     return '<div class="cdash-cards">' + I.GRUPOS.map((g) => {
       const r = I.resumo(docsMes.filter((d) => d.grupo === g));
       const alvo = pol.grupos[g].prazo;
       const cor = this.corPrazo(r.pag, alvo);
       const on = this.state.grupo === g ? " on" : "";
+      const pct = r.dentroPct == null ? null : Math.round(r.dentroPct);
       return '<button type="button" class="cdash-card' + on + '" data-grupo="' + g + '">'
-        + '<div class="cdash-card-top"><b>' + g + '</b><span>' + this.fmtInt(r.n) + ' doc. · ' + this.esc(this.fmtBrl(r.valor)) + "</span></div>"
-        + '<div class="cdash-card-lin"><span>Emissão → lançamento</span><strong>' + this.fmtDays(r.lanc) + (r.lanc == null ? "" : " d") + "</strong></div>"
-        + '<div class="cdash-card-lin ' + cor + '"><span>PMP (prazo médio de pagamento)</span><strong>' + this.fmtDays(r.pag) + (r.pag == null ? "" : " d") + ' <small>política ' + alvo + " d</small></strong></div>"
-        + '<div class="cdash-card-pe' + (r.antes ? " ruim" : "") + '">' + (r.antes ? "⚠ " + this.fmtInt(r.antes) + " pago" + (r.antes > 1 ? "s" : "") + " antes do mínimo" : "✓ Nenhum pago antes do mínimo")
-        + (r.dentroPct != null ? " · " + Math.round(r.dentroPct) + "% dentro da política" : "") + "</div>"
+        + '<div class="cdash-card-top"><b>' + g + '</b><span>' + this.fmtInt(r.n) + " doc. · " + this.esc(this.fmtBrl(r.valor)) + "</span></div>"
+        + '<div class="cdash-card-nums"><div><span>Emissão → lançamento</span><strong>' + (r.lanc == null ? "—" : this.fmtDays(r.lanc) + "<small> d</small>") + "</strong></div>"
+        + '<div class="' + cor + '"><span>PMP · política ' + alvo + " d</span><strong>" + (r.pag == null ? "—" : this.fmtDays(r.pag) + "<small> d</small>") + "</strong>"
+        + (cor ? '<em class="cdash-tag ' + cor + '">' + SEL[cor] + "</em>" : "") + "</div></div>"
+        + '<div class="cdash-card-bar"><span>Dentro da política</span><i><u style="width:' + (pct || 0) + '%"></u></i><b>' + (pct == null ? "—" : pct + "%") + "</b></div>"
+        + '<div class="cdash-card-pe' + (r.antes ? " ruim" : "") + '">' + (r.antes ? "⚠ " + this.fmtInt(r.antes) + " pago" + (r.antes > 1 ? "s" : "") + " antes do mínimo" : "✓ Nenhum pago antes do mínimo") + "</div>"
         + "</button>";
     }).join("") + "</div>";
   },
 
-  /* Linhas dos dois prazos médios nos 7 meses (um eixo só, em dias), com a linha da política do grupo. */
+  /* 14/12/2026 (Z91): colunas agrupadas por mês (lançamento e PMP), em HTML: o tamanho do texto não muda com a largura. */
   graficoHtml(docs) {
     const I = window.ComprasIndicadores;
     const meses = this.mesesJanela();
@@ -531,55 +600,51 @@ const ComprasDashboardApp = {
     pontos.forEach((p) => { if (p.lanc != null) vals.push(p.lanc); if (p.pag != null) vals.push(p.pag); });
     if (alvo != null) vals.push(alvo);
     if (!vals.length) return "";
-    const W = 900, H = 230, L = 36, R = 16, T = 14, B = 30;
-    const max = Math.max(10, Math.ceil(Math.max.apply(null, vals) / 10) * 10);
-    const x = (i) => L + (W - L - R) * (meses.length === 1 ? 0.5 : i / (meses.length - 1));
-    const y = (v) => T + (H - T - B) * (1 - v / max);
-    const serie = (campo, cor, nome) => {
-      let d = "", pts = "";
-      pontos.forEach((p, i) => {
-        const v = p[campo];
-        if (v == null) return;
-        d += (d ? " L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
-        pts += '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="4" fill="' + cor + '" stroke="#fff" stroke-width="2"><title>'
-          + this.esc(nome + " · " + this.nomeMes(meses[i]) + ": " + this.fmtDays(v) + " dias (" + p.n + " doc.)") + "</title></circle>";
-      });
-      return '<path d="' + d + '" fill="none" stroke="' + cor + '" stroke-width="2" stroke-linejoin="round"/>' + pts;
-    };
+    const topo = Math.max.apply(null, vals);
+    const passo = topo <= 10 ? 2 : topo <= 25 ? 5 : topo <= 60 ? 10 : 20;
+    const max = Math.ceil(topo * 1.12 / passo) * passo;
+    const pc = (v) => Math.max(0, Math.min(100, v / max * 100));
     let grade = "";
-    for (let v = 0; v <= max; v += max / 4) {
-      grade += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#eef2f6"/>'
-        + '<text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end" class="cdash-ax">' + Math.round(v) + "</text>";
-    }
-    const rot = meses.map((m, i) => '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" class="cdash-ax">' + this.nomeMes(m, true) + "</text>").join("");
-    const linhaAlvo = alvo != null
-      ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(alvo) + '" y2="' + y(alvo) + '" stroke="#64748b" stroke-dasharray="5 4"/>'
-        + '<text x="' + (W - R) + '" y="' + (y(alvo) - 5) + '" text-anchor="end" class="cdash-ax">política ' + alvo + " d</text>"
-      : "";
-    return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Prazos médios nos últimos 7 meses' + (g ? " · " + g : " · todos os tipos") + "</h3>"
-      + '<div class="cdash-leg"><span><i style="background:#257de0"></i>Emissão → lançamento</span><span><i style="background:#f47230"></i>PMP (prazo médio de pagamento)</span>'
-      + (alvo != null ? '<span><i class="tr"></i>Política</span>' : "") + "</div></div>"
-      + '<svg class="cdash-chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Prazos médios por mês">' + grade + linhaAlvo
-      + serie("lanc", "#257de0", "Emissão → lançamento") + serie("pag", "#f47230", "PMP") + rot + "</svg>"
-      + '<details class="cdash-tab"><summary>Ver em tabela</summary><table class="cdash-table"><thead><tr><th>Mês</th><th class="num">Documentos</th><th class="num">Lançamento (d)</th><th class="num">PMP (d)</th><th class="num">Antes do mínimo</th></tr></thead><tbody>'
-      + pontos.map((p, i) => "<tr><td>" + this.nomeMes(meses[i]) + '</td><td class="num">' + this.fmtInt(p.n) + '</td><td class="num">' + this.fmtDays(p.lanc) + '</td><td class="num">' + this.fmtDays(p.pag) + '</td><td class="num">' + this.fmtInt(p.antes) + "</td></tr>").join("")
-      + "</tbody></table></details></div>";
+    for (let v = 0; v <= max; v += passo) grade += '<div class="cdash-gl" style="bottom:' + pc(v) + '%"><span>' + v + "</span></div>";
+    const col = (v, cls, nome, m, p) => '<div class="cdash-bar ' + cls + '" style="height:' + (v == null ? 0 : Math.max(pc(v), 0.8)) + '%" title="'
+      + this.esc(this.nomeMes(m) + " · " + nome + ": " + (v == null ? "sem dados" : this.fmtDays(v) + " dias") + " · " + p.n + " doc.") + '">'
+      + (v == null ? "" : "<b>" + this.fmtDays(v) + "</b>") + "</div>";
+    const grupos = meses.map((m, i) => {
+      const p = pontos[i];
+      const fora = alvo != null && p.pag != null && p.pag < alvo ? " fora" : "";
+      return '<div class="cdash-mes' + (m === this.state.mes ? " sel" : "") + '" data-mes="' + m + '"><div class="cdash-cols">'
+        + col(p.lanc, "lanc", "Emissão → lançamento", m, p) + col(p.pag, "pag" + fora, "PMP", m, p) + "</div>"
+        + '<div class="cdash-mes-rot">' + this.nomeMes(m, true) + "<small>" + this.fmtInt(p.n) + " doc.</small></div></div>";
+    }).join("");
+    const linhaAlvo = alvo != null ? '<div class="cdash-alvo" style="bottom:' + pc(alvo) + '%"><span>política ' + alvo + " d</span></div>" : "";
+    return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Prazos médios por mês' + (g ? " · " + g : " · todos os tipos") + " <small>(dias)</small></h3>"
+      + '<div class="cdash-leg"><span><i class="lanc"></i>Emissão → lançamento</span><span><i class="pag"></i>PMP</span>'
+      + (alvo != null ? '<span><i class="pag fora"></i>PMP abaixo da política</span><span><i class="tr"></i>Política</span>' : "") + "</div></div>"
+      + '<div class="cdash-graf"><div class="cdash-area">' + grade + linhaAlvo + '<div class="cdash-meses">' + grupos + "</div></div></div>"
+      + '<p class="cdash-cap">Toque num mês para ver os detalhes dele abaixo.</p>'
+      + '<details class="cdash-tab"><summary>Ver em tabela</summary><div class="cc-scroll"><table class="cc-table"><thead><tr><th>Mês</th><th class="is-right">Documentos</th><th class="is-right">Lançamento (d)</th><th class="is-right">PMP (d)</th><th class="is-right">Antes do mínimo</th></tr></thead><tbody>'
+      + pontos.map((p, i) => "<tr><td>" + this.nomeMes(meses[i]) + '</td><td class="is-right">' + this.fmtInt(p.n) + '</td><td class="is-right">' + this.fmtDays(p.lanc) + '</td><td class="is-right">' + this.fmtDays(p.pag) + '</td><td class="is-right">' + this.fmtInt(p.antes) + "</td></tr>").join("")
+      + "</tbody></table></div></details></div>";
   },
 
   deptHtml(docsMes) {
     const I = window.ComprasIndicadores;
     const g = this.state.grupo;
+    const alvo = g ? this.politica().grupos[g].prazo : null;
     const base = g ? docsMes.filter((d) => d.grupo === g) : docsMes;
     const linhas = I.porDepartamento(base).map((dp) => Object.assign({ nome: dp.nome }, I.resumo(dp.docs)))
       .sort((a, b) => b.antes - a.antes || (a.dentroPct == null ? 101 : a.dentroPct) - (b.dentroPct == null ? 101 : b.dentroPct) || a.nome.localeCompare(b.nome, "pt-BR"));
     if (!linhas.length) return "";
     const t = I.resumo(base);
-    const cel = (r) => '<td class="num">' + this.fmtInt(r.n) + '</td><td class="num">' + this.fmtDays(r.lanc) + '</td><td class="num">' + this.fmtDays(r.pag)
-      + '</td><td class="num">' + (r.dentroPct == null ? "—" : Math.round(r.dentroPct) + "%") + '</td><td class="num' + (r.antes ? " ruim" : "") + '">' + this.fmtInt(r.antes) + "</td>";
+    const barra = (v) => v == null ? "—" : '<span class="cdash-mini"><i><u style="width:' + Math.round(v) + '%"></u></i>' + Math.round(v) + "%</span>";
+    const pmp = (r) => { const c = alvo != null ? this.corPrazo(r.pag, alvo) : ""; return '<span class="cdash-num ' + c + '">' + this.fmtDays(r.pag) + "</span>"; };
+    const cel = (r) => '<td class="is-right">' + this.fmtInt(r.n) + '</td><td class="is-right">' + this.esc(this.fmtBrl(r.valor)) + '</td><td class="is-right">' + this.fmtDays(r.lanc) + '</td><td class="is-right">' + pmp(r)
+      + '</td><td>' + barra(r.dentroPct) + '</td><td class="is-right' + (r.antes ? " cdash-ruim" : "") + '">' + this.fmtInt(r.antes) + "</td>";
     return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Por departamento · ' + this.nomeMes(this.state.mes) + (g ? " · " + g : "") + "</h3></div>"
-      + '<div class="cdash-table-wrap"><table class="cdash-table"><thead><tr><th>Departamento</th><th class="num">Documentos</th><th class="num">Emissão → lançamento (d)</th><th class="num">PMP (d)</th><th class="num">Dentro da política</th><th class="num">Pagos antes do mínimo</th></tr></thead><tbody>'
-      + linhas.map((r) => "<tr><td>" + this.esc(r.nome) + "</td>" + cel(r) + "</tr>").join("")
-      + '<tr class="total"><td>Total</td>' + cel(t) + "</tr></tbody></table></div></div>";
+      + '<div class="cc-scroll"><table class="cc-table"><colgroup><col style="width:26%"><col style="width:10%"><col style="width:14%"><col style="width:13%"><col style="width:10%"><col style="width:16%"><col style="width:11%"></colgroup>'
+      + '<thead><tr><th>Departamento</th><th class="is-right">Documentos</th><th class="is-right">Valor</th><th class="is-right">Emissão → lanç. (d)</th><th class="is-right">PMP (d)</th><th>Dentro da política</th><th class="is-right">Antes do mínimo</th></tr></thead><tbody>'
+      + linhas.map((r) => '<tr><td title="' + this.esc(r.nome) + '">' + this.esc(r.nome) + "</td>" + cel(r) + "</tr>").join("")
+      + "</tbody><tfoot><tr><td>Total</td>" + cel(t) + "</tr></tfoot></table></div></div>";
   },
 
   foraDoProcedimento(docsMes) {
@@ -602,10 +667,10 @@ const ComprasDashboardApp = {
     return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Pagos antes do mínimo · ' + this.nomeMes(this.state.mes) + " <span>" + this.fmtInt(todos.length) + "</span></h3>"
       + (todos.length ? '<div class="cdash-acoes">' + sel + '<button type="button" class="cdash-btn sec" id="cdash-csv">Exportar CSV</button></div>' : "") + "</div>"
       + (todos.length ? '<div class="cdash-chips">' + chips + "</div>"
-        + '<div class="cdash-table-wrap"><table class="cdash-table"><thead><tr><th>Documento</th><th>Tipo</th><th>Credor</th><th>Departamento</th><th>Emissão</th><th>Lançamento</th><th>Mínimo</th><th>1º pagamento</th><th class="num">Dias antes</th><th class="num">Valor</th></tr></thead><tbody>'
+        + '<div class="cc-scroll"><table class="cc-table"><thead><tr><th>Documento</th><th>Tipo</th><th>Credor</th><th>Departamento</th><th>Emissão</th><th>Lançamento</th><th>Mínimo</th><th>1º pagamento</th><th class="is-right">Dias antes</th><th class="is-right">Valor</th></tr></thead><tbody>'
         + vis.map((d) => "<tr><td>" + this.esc(d.doc + (d.numero ? " " + d.numero : "")) + '<small class="cdash-sub">Título ' + this.esc(d.id) + "</small></td><td>" + d.grupo + "</td><td>" + this.esc(d.credor || "—") + "</td><td>" + this.esc(dep(d))
-          + "</td><td>" + this.fmtBr(d.issue) + "</td><td>" + this.fmtBr(d.registered) + "</td><td>" + this.fmtBr(d.minimo) + '</td><td class="ruim">' + this.fmtBr(d.pago1)
-          + '</td><td class="num ruim">' + this.fmtInt(d.diasAntes) + '</td><td class="num">' + this.esc(this.fmtBrl(d.valor)) + "</td></tr>").join("")
+          + "</td><td>" + this.fmtBr(d.issue) + "</td><td>" + this.fmtBr(d.registered) + "</td><td>" + this.fmtBr(d.minimo) + '</td><td class="cdash-ruim">' + this.fmtBr(d.pago1)
+          + '</td><td class="is-right cdash-ruim">' + this.fmtInt(d.diasAntes) + '</td><td class="is-right">' + this.esc(this.fmtBrl(d.valor)) + "</td></tr>").join("")
         + "</tbody></table></div>"
         : '<p class="cdash-ok">✓ Nenhuma nota paga antes do mínimo de 7 dias úteis neste mês.</p>')
       + "</div>";
@@ -643,7 +708,7 @@ const ComprasDashboardApp = {
       + "</select>";
     const mesesSel = window.ComprasIndicadores.meses(this.isoToday().slice(0, 7), 6).slice().reverse();
     const selMes = '<select id="cdash-mes">' + mesesSel.map((m) => '<option value="' + m + '"' + (m === this.state.mes ? " selected" : "") + ">" + this.nomeMes(m) + "</option>").join("") + "</select>";
-    const grupos = ["", "NFE", "NFS", "NFJ"].map((g) => '<button type="button" class="cdash-chip' + (this.state.grupo === g ? " on" : "") + '" data-grupo="' + g + '">' + (g || "Todos") + "</button>").join("");
+    const grupos = ["", "NFE", "NFS", "NFJ"].map((g) => '<button type="button" class="' + (this.state.grupo === g ? "on" : "") + '" data-grupo="' + g + '">' + (g || "Todos") + "</button>").join("");
     let body;
     if (this.state.loading) {
       const pct = Math.max(8, Math.min(96, Number(this.state.pct) || 12));
@@ -657,16 +722,16 @@ const ComprasDashboardApp = {
     } else {
       const docs = this.docsTodos();
       const docsMes = docs.filter((d) => d.mes === this.state.mes);
-      body = (docsMes.length ? this.cardsHtml(docsMes) : '<div class="cdash-msg">Nenhuma NFE, NFS ou NFJ lançada em ' + this.nomeMes(this.state.mes) + ".</div>")
+      body = (docsMes.length ? this.heroHtml(docsMes) + this.cardsHtml(docsMes) : '<div class="cdash-msg">Nenhuma NFE, NFS ou NFJ lançada em ' + this.nomeMes(this.state.mes) + ".</div>")
         + this.graficoHtml(docs)
         + (docsMes.length ? this.deptHtml(docsMes) + this.listaHtml(docsMes) : "")
-        + '<p class="cdash-cap">Mês = data de lançamento no Sienge. Médias em dias corridos, ponderadas pelo valor. Mínimo permitido = lançamento + mínimo do dia da semana, pulando os dias '
-        + this.prazo().semDe + " a " + this.prazo().semAte + " do mês (Compras › Configurações). Política: NFE " + this.politica().grupos.NFE.prazo + " d, NFS " + this.politica().grupos.NFS.prazo + " d, NFJ " + this.politica().grupos.NFJ.prazo + " d após a emissão.</p>"
+        + '<details class="cdash-info"><summary>ℹ Como é calculado</summary><p class="cdash-cap">Mês = data de lançamento no Sienge. Médias em dias corridos, ponderadas pelo valor. Mínimo permitido = lançamento + mínimo do dia da semana, pulando os dias '
+        + this.prazo().semDe + " a " + this.prazo().semAte + " do mês (Compras › Configurações). Política: NFE " + this.politica().grupos.NFE.prazo + " d, NFS " + this.politica().grupos.NFS.prazo + " d, NFJ " + this.politica().grupos.NFJ.prazo + " d após a emissão.</p></details>"
         + (this.state.aviso ? '<p class="cdash-cap">' + this.esc(this.state.aviso) + "</p>" : "");
     }
     root.innerHTML = '<div class="cdash">'
-      + '<div class="cdash-top"><label class="cdash-field">Mês ' + selMes + '</label><label class="cdash-field">Departamento ' + selDept + "</label>"
-      + '<div class="cdash-grupos">' + grupos + "</div>"
+      + '<div class="cdash-top"><div class="cdash-filtros"><label class="cdash-field">Mês ' + selMes + '</label><label class="cdash-field">Departamento ' + selDept + "</label>"
+      + '<div class="cdash-seg" role="group" aria-label="Tipo de nota">' + grupos + "</div></div>"
       + '<div class="cdash-side">' + this.posicaoHtml()
       + '<button type="button" class="cdash-btn" id="cdash-refresh">Atualizar</button></div></div>'
       + body + "</div>";
@@ -684,6 +749,10 @@ const ComprasDashboardApp = {
       const g = b.getAttribute("data-grupo");
       this.state.grupo = this.state.grupo === g ? "" : g;
       this.render();
+    }));
+    root.querySelectorAll(".cdash-mes[data-mes]").forEach((b) => b.addEventListener("click", () => {
+      const m = b.getAttribute("data-mes");
+      if (m && m !== this.state.mes) { this.state.mes = m; this.state.credor = ""; this.render(); }
     }));
     root.querySelectorAll("[data-credor]").forEach((b) => b.addEventListener("click", () => {
       const k = b.getAttribute("data-credor");
