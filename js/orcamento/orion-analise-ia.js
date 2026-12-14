@@ -133,6 +133,10 @@
           orcado_dos_meses_fechados: A.modoOrc() && x.n != null && x.rb !== x.ref ? mil(x.rb) : undefined,
           variacao: mil(x.v), variacao_pct: pct(x.v, x.rb),
           real_ano_anterior: D.comA ? mil(x.ant) : undefined,
+          // totais prontos (teste de 14/12/2026: o Haiku errou somando os meses de cabeça)
+          orcado_dos_meses_ainda_abertos: A.modoOrc() && x.n != null && x.rb !== x.ref ? mil(x.ref - x.rb) : undefined,
+          meses_ainda_abertos: A.modoOrc() && x.n != null && x.rb !== x.ref ? MESES.filter((_, i) => i >= (Number(d.corte) || 0) && (!ms || ms.indexOf(i + 1) >= 0)).join(", ") : undefined,
+          real_ano_anterior_nos_meses_fechados: D.comA && A.mesesFechadosTela().length ? mil(A.mesesFechadosTela().reduce((s, m) => s + ((t[kA] || [])[m - 1] || 0), 0)) : undefined,
           observacao: x.v == null ? "Sem mês fechado no período: não há realizado nem variação; para ver para onde o ano vai, use o modo Forecast." : ""
         },
         evolucao_mensal: mensal,
