@@ -93,6 +93,13 @@
 #${ROOT} .rc-th { cursor: pointer; user-select: none; }
 #${ROOT} .rc-fx { display: inline-block; color: #fff; font-size: .7rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; }
 #${ROOT} .rc-como { color: #475569; font-size: .88rem; }
+#${ROOT} .rc-fgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 40%); gap: 18px; align-items: start; }
+#${ROOT} .rc-mapa { height: 330px; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
+#${ROOT} .rc-mapa-leg { font-size: .8rem; color: #475569; margin-top: 6px; }
+#${ROOT} .rc-raio { display: flex; align-items: center; gap: 12px; flex: 1; max-width: 460px; }
+#${ROOT} .rc-raio input { flex: 1; accent-color: #105436; height: 6px; }
+#${ROOT} .rc-raio b { min-width: 64px; font-size: .95rem; color: #105436; }
+@media (max-width: 1250px) { #${ROOT} .rc-fgrid { grid-template-columns: 1fr; } }
 @media (max-width: 1100px) { #${ROOT} .rc-grid { grid-template-columns: 1fr; } #${ROOT} .rc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 `;
 
@@ -354,7 +361,7 @@
       const v = this.vis;
       const kpi = (rot, n, ver) => `<button type="button" class="rc-kpi${ver !== undefined ? " is-btn" : ""}${ver !== undefined && v.ver === ver ? " on" : ""}"${ver !== undefined ? ` data-ver="${ver}"` : ""}><span>${rot}</span><strong>${n}</strong></button>`;
       r.innerHTML = `
-        <div class="rc-card rc-filtros">
+        <div class="rc-card rc-filtros"><div class="rc-fgrid"><div class="rc-fcol">
           <div class="rc-topo"><div><h3>Reativação de carteira</h3>
             <p class="rc-sub">Clientes que já compraram da Moura Leite, moram perto do empreendimento e têm bom score. Black list, sub judice e atraso hoje nunca entram.</p></div>
             <div class="rc-acoes">${this.rodando ? `<button type="button" class="btn btn-outline" id="rc-parar">Parar</button>` : ""}
@@ -363,10 +370,11 @@
             ${emps === null ? `<span class="rc-sub" style="margin:0">Carregando os empreendimentos…</span>` : this.empsErro ? `<div class="rc-aviso">${esc(this.empsErro)}</div>`
               : `<select id="rc-emp" class="form-control rc-sel"><option value="">Escolha o empreendimento…</option>${emps.map((x) => `<option value="${esc(x.id)}"${x.id === g.emp ? " selected" : ""}>${esc(x.nome)} · ${x.d} disponíve${x.d === 1 ? "l" : "is"}</option>`).join("")}</select>`}
             ${e ? `<span class="rc-sub" style="margin:0">📍 ${esc(this.cidadeDoEmp(e) || "cidade não identificada")} · ${e.d} de ${e.total} lotes disponíveis</span>` : ""}</div>
-          <div class="rc-linha"><span class="rc-rot">Raio</span><div class="rc-chips">${RAIOS.map((k) => `<button type="button" class="rc-chip${g.raio === k ? " on" : ""}" data-raio="${k}">${k} km</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Raio</span><div class="rc-raio"><input type="range" id="rc-raio" min="5" max="200" step="5" value="${g.raio}"><b id="rc-raio-v">${g.raio} km</b></div></div>
           <div class="rc-linha"><span class="rc-rot">Score</span><div class="rc-chips">${FAIXAS.map((f) => `<button type="button" class="rc-chip${g.faixas.includes(f[0]) ? " on" : ""}" data-fx="${f[0]}">${f[1]} <small>${f[2]}</small>${this.rel ? ` <em>${contaF(f[0])}</em>` : ""}</button>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Quem</span><div class="rc-chips">${[["todos", "Todos com histórico"], ["quitaram", "Já quitaram"], ["emdia", "Com lote em dia"], ["semlote", "Sem lote ativo hoje"]].map(([k, n]) => `<button type="button" class="rc-chip${g.publico === k ? " on" : ""}" data-pub="${k}">${n}</button>`).join("")}</div></div>
           ${a && a.raio < g.raio ? `<div class="rc-aviso" style="margin-top:8px;">O raio aumentou depois da busca: toque em Buscar de novo para incluir as cidades novas.</div>` : ""}
+        </div><div class="rc-mapa-col"><div id="rc-mapa-slot"></div><div class="rc-mapa-leg" id="rc-mapa-leg"></div></div></div>
         </div>
         ${this.rodando ? (u.carregando ? u.carregando("rc-load", "Preparando…", 6) : "") : ""}
         ${a ? `
@@ -424,7 +432,12 @@
       const g = this.regras, v = this.vis;
       const sel = r.querySelector("#rc-emp");
       if (sel) sel.onchange = () => { g.emp = sel.value; this.salvarRegras(); this.render(); };
-      r.querySelectorAll("[data-raio]").forEach((b) => { b.onclick = () => { g.raio = Number(b.dataset.raio); v.cid = ""; this.salvarRegras(); this.render(); }; });
+      const rr = r.querySelector("#rc-raio");
+      if (rr) {
+        rr.oninput = () => { g.raio = Number(rr.value); const l = r.querySelector("#rc-raio-v"); if (l) l.textContent = g.raio + " km"; this.desenharMapa(true); };
+        rr.onchange = () => { v.cid = ""; this.salvarRegras(); this.render(); };
+      }
+      this.montarMapa();
       r.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => {
         const k = b.dataset.fx, i = g.faixas.indexOf(k);
         if (i >= 0) { if (g.faixas.length > 1) g.faixas.splice(i, 1); } else g.faixas.push(k);
@@ -437,6 +450,59 @@
       const bb = r.querySelector("#rc-buscar"); if (bb) bb.onclick = () => this.buscar();
       const bp = r.querySelector("#rc-parar"); if (bp) bp.onclick = () => { this.cancelar = true; bp.disabled = true; bp.textContent = "Parando…"; };
       const bx = r.querySelector("#rc-excel"); if (bx) bx.onclick = () => this.exportar();
+    },
+
+    /* 14/12/2026: mapa ao lado dos filtros: cidade do empreendimento, círculo do raio e a concentração de clientes
+       (bolha por cidade, do tamanho do nº de clientes com cadastro). O mapa é um nó fixo: o render só o recoloca. */
+    montarMapa() {
+      const slot = document.getElementById("rc-mapa-slot");
+      if (!slot || !window.L) return;
+      if (!this._mapEl) {
+        this._mapEl = document.createElement("div"); this._mapEl.className = "rc-mapa";
+        slot.appendChild(this._mapEl);
+        this._mapa = L.map(this._mapEl, { zoomControl: true, attributionControl: false }).setView([-22.9, -48.4], 7);
+        L.tileLayer("https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { maxZoom: 18 }).addTo(this._mapa);
+        this._camada = L.layerGroup().addTo(this._mapa);
+      } else slot.appendChild(this._mapEl);
+      setTimeout(() => { this._mapa.invalidateSize(); this.prepararMapa(); }, 30);
+    },
+    async prepararMapa() {
+      const e = this.empAtual(), leg = document.getElementById("rc-mapa-leg");
+      if (!e) { if (leg) leg.textContent = "Escolha o empreendimento para ver o mapa."; this._camada && this._camada.clearLayers(); return; }
+      const cid = this.cidadeDoEmp(e);
+      if (!cid) { if (leg) leg.textContent = "Não achei a cidade do empreendimento."; return; }
+      const chave = e.id + "|" + cid;
+      if (this._mapaPronto === chave) return this.desenharMapa(true);
+      if (this._mapaCarregando === chave) return;
+      this._mapaCarregando = chave;
+      try {
+        if (leg) leg.textContent = "Carregando os clientes no mapa…";
+        if (!this.cidades) await this.carregarCidades();
+        const kEmp = norm(cid) + "|SP";
+        await this.garantirGeo([kEmp].concat(this.cidades.map((x) => x.k)), (f, t) => { const l = document.getElementById("rc-mapa-leg"); if (l) l.textContent = "Localizando as cidades (" + f + " de " + t + ", só na primeira vez)…"; });
+        this._centro = this.geo[kEmp]; this._cidEmp = cid;
+        this._mapaPronto = chave;
+      } catch (x) { if (leg) leg.textContent = "Não consegui montar o mapa: " + (x.message || x); }
+      this._mapaCarregando = "";
+      this.desenharMapa(true);
+    },
+    desenharMapa(enquadrar) {
+      const M = this._mapa, c = this._centro, leg = document.getElementById("rc-mapa-leg");
+      if (!M || !c || !this.cidades || !this.empAtual()) return;
+      const raio = Number(this.regras.raio) || 50;
+      const cam = this._camada; cam.clearLayers();
+      const cids = this.cidades.filter((x) => this.geo[x.k]).map((x) => ({ x, p: this.geo[x.k], d: km(c, this.geo[x.k]) })).filter((o) => o.d <= raio * 1.6);
+      let nIn = 0, cIn = 0;
+      cids.sort((a, b) => b.x.n - a.x.n).forEach((o) => {
+        const dentro = o.d <= raio; if (dentro) { nIn += o.x.n; cIn++; }
+        L.circleMarker(o.p, { radius: Math.min(26, 4 + Math.sqrt(o.x.n) * 1.3), color: dentro ? "#105436" : "#94a3b8", weight: 1,
+          fillColor: dentro ? "#16a34a" : "#cbd5e1", fillOpacity: dentro ? .55 : .35 })
+          .bindTooltip(o.x.c + " · " + o.x.n + " cliente" + (o.x.n === 1 ? "" : "s") + " · " + Math.round(o.d) + " km").addTo(cam);
+      });
+      const circ = L.circle(c, { radius: raio * 1000, color: "#f37021", weight: 2, fillColor: "#f37021", fillOpacity: .06, dashArray: "6 4" }).addTo(cam);
+      L.circleMarker(c, { radius: 7, color: "#fff", weight: 2, fillColor: "#f37021", fillOpacity: 1 }).bindTooltip("📍 " + this._cidEmp + " (empreendimento)").addTo(cam);
+      if (enquadrar) M.fitBounds(circ.getBounds(), { padding: [12, 12], animate: false });
+      if (leg) leg.innerHTML = `<b>${nIn.toLocaleString("pt-BR")}</b> clientes com cadastro em <b>${cIn}</b> cidade${cIn === 1 ? "" : "s"} até ${raio} km de ${esc(this._cidEmp)} · bolha = nº de clientes da cidade`;
     },
 
     async init() {
