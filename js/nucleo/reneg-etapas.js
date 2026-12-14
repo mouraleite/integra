@@ -133,11 +133,48 @@
       const pp = Object.assign({}, p, (e && e.proposta) || {});
       const info = renegEtapaAtual(pp, e && e.tcd);
       barra.innerHTML = renegEtapasHtml(info);
+      // 14/12/2026: TCD já enviado e ainda em assinatura: a tela mostra o quadro da Clicksign (quem assinou, quem falta)
+      // e o botão de baixo deixa de ser "Gerar termo".
+      window._renegTcdAberto = (e && e.tcd && e.tcd.envelopeId && !tcdFechado(e.tcd)) ? { id: p.id, tcd: e.tcd } : null;
+      if (window._renegTcdAberto) pintarClicksign(barra, pp, e.tcd, () => pintarNoAviso(box, p));
+      if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
       if (info.atual >= 7 && info.atual <= 9 && tcdFechado(e && e.tcd)) {
         barra.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-primary rg-btn-final">Lançar renegociação no Sienge e enviar o boleto (etapas 8 e 9)</button>');
         barra.querySelector(".rg-btn-final").onclick = () => concluir(pp, () => pintarNoAviso(box, p));
       }
     } catch (err) { /* sem a rota, fica a barra das etapas 1 a 4 */ }
+  }
+
+  /* Quadro da assinatura na Clicksign, dentro da tela da renegociação (etapas 5 e 6). */
+  function pintarClicksign(barra, p, tcd, repintar) {
+    const pes = (tcd.pessoas || []).slice().sort((a, b) => (Number(a.etapa) || 0) - (Number(b.etapa) || 0));
+    const feitos = pes.filter((x) => x.situacao === "assinou").length;
+    const ico = (x) => x.situacao === "assinou" ? "✅" : x.situacao === "recusou" ? "⛔" : x.atrasado ? "⏰" : "⏳";
+    const sit = (x) => x.situacao === "assinou" ? "assinou" + (x.assinouEm ? " em " + br(x.assinouEm) : "") : x.situacao === "recusou" ? "recusou" : (x.prazo ? "aguardando · prazo " + br(x.prazo) : "aguardando");
+    const host = tcd.host || (tcd.teste ? "sandbox.clicksign.com" : "app.clicksign.com");
+    const div = document.createElement("div");
+    div.className = "rg-cs";
+    div.id = "rg-cs";
+    div.innerHTML = '<div class="rg-cs-cab"><b>✍️ Assinatura na Clicksign</b><span>' + feitos + " de " + pes.length + " assinaram"
+      + (tcd.enviadoEm ? " · enviado em " + br(tcd.enviadoEm) : "") + (tcd.teste ? ' · <em>conta de teste</em>' : "") + "</span></div>"
+      + (pes.length ? '<div class="rg-cs-barra"><u style="width:' + (pes.length ? Math.round(feitos / pes.length * 100) : 0) + '%"></u></div>'
+        + '<table class="rg-cs-tab"><tbody>' + pes.map((x) => '<tr class="' + (x.situacao === "assinou" ? "ok" : x.atrasado ? "atr" : "") + '"><td>' + ico(x) + '</td><td><b>' + esc(x.nome) + "</b></td><td>" + esc(x.papel)
+          + '</td><td>passo ' + esc(x.etapa || "-") + "</td><td>" + esc(sit(x)) + "</td></tr>").join("") + "</tbody></table>" : '<p class="rg-prox">Toque em Atualizar situação para ler os assinantes na Clicksign.</p>')
+      + '<div class="rg-cs-acoes"><button type="button" class="btn btn-primary" data-cs="atualizar">Atualizar situação</button>'
+      + '<button type="button" class="btn btn-outline" data-cs="lembrar">Reenviar lembrete</button>'
+      + '<a class="btn btn-outline" href="https://' + esc(host) + '" target="_blank" rel="noopener">Abrir a Clicksign ↗</a>'
+      + '<button type="button" class="btn btn-outline" data-cs="gerar">Gerar o termo de novo</button></div>';
+    barra.appendChild(div);
+    div.querySelectorAll("[data-cs]").forEach((b) => b.onclick = async () => {
+      const acao = b.getAttribute("data-cs");
+      if (acao === "gerar") { window._renegGerarDeNovo = true; try { window.handleRenegGenerateAction(); } finally { window._renegGerarDeNovo = false; } return; }
+      b.disabled = true;
+      try {
+        await clicksign(acao, tcd.envelopeId);
+        if (acao === "lembrar") { registrarOcorrencia(p, "lembrete da Clicksign reenviado", 6); alert("Lembrete reenviado pela Clicksign."); }
+        if (repintar) await repintar();
+      } catch (err) { alert((err && err.message) || err); b.disabled = false; }
+    });
   }
 
   /* Motivo do cancelamento da proposta gravada (só administrador; app.js renegCancelarPropostaGravada). */

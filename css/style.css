@@ -15966,3 +15966,16 @@ button.rel-travado::after { content: " 🔒"; }
 .dae-nome-in.is-falta { border-color: #f59e0b; background: #fffbeb; }
 .dae-pes { grid-template-columns: 120px minmax(0, 1fr) 280px 110px; }
 .dae-passo + .dae-seta + .dae-passo { margin-top: 0; }
+
+/* 14/12/2026: quadro da assinatura na Clicksign dentro da renegociação */
+.rg-cs { margin-top: 10px; background: #fff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 10px; padding: 12px 14px; }
+.rg-cs-cab { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.rg-cs-cab b { color: #1e3a8a; font-size: .95rem; } .rg-cs-cab span { font-size: .8rem; color: #475569; }
+.rg-cs-barra { height: 6px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 8px 0; }
+.rg-cs-barra u { display: block; height: 100%; background: #16a34a; }
+.rg-cs-tab { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.rg-cs-tab td { padding: 6px 8px; border-top: 1px solid #f1f5f9; } .rg-cs-tab td:first-child { width: 28px; }
+.rg-cs-tab tr.ok td { color: #166534; } .rg-cs-tab tr.atr td { color: #b45309; }
+.rg-cs-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.rg-cs-pisca { animation: rgCsPisca 1.2s ease 2; }
+@keyframes rgCsPisca { 50% { box-shadow: 0 0 0 4px rgba(37,99,235,.35); } }

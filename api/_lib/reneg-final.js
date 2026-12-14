@@ -76,7 +76,9 @@ async function estado(D, titulo) {
     tcd: cs ? {
       envelopeId: cs.envelopeId, status: cs.status || "", enviadoEm: cs.enviadoEm || (doc && doc.createdAt) || "",
       concluidoEm: cs.concluidoEm || "", siengeSalvoEm: cs.siengeSalvoEm || "", siengeErro: cs.siengeErro || "",
-      pessoas: (Array.isArray(cs.pessoas) ? cs.pessoas : []).map((x) => ({ nome: x.nome || "", papel: x.papel || "", etapa: x.etapa, situacao: x.situacao || "", assinouEm: x.assinouEm || "", prazo: x.prazo || "", atrasado: !!x.atrasado }))
+      host: cs.host || "", teste: !!cs.teste,
+      // Antes da primeira conferência na Clicksign, a lista vem dos assinantes do envio (todos aguardando).
+      pessoas: (Array.isArray(cs.pessoas) && cs.pessoas.length ? cs.pessoas : (Array.isArray(cs.assinantes) ? cs.assinantes : [])).map((x) => ({ nome: x.nome || "", papel: x.papel || "", etapa: x.etapa, situacao: x.situacao || "", assinouEm: x.assinouEm || "", prazo: x.prazo || "", atrasado: !!x.atrasado }))
     } : null
   };
 }

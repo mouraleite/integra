@@ -128,6 +128,7 @@
           msg.className = "dae-msg is-ok";
           msg.innerHTML = "✓ Enviado. Os compradores recebem o pedido por e-mail agora; o acompanhamento fica em Relacionamento › Documentos em assinatura." + (d.teste ? " <b>(conta de teste da Clicksign)</b>" : "");
           bt.remove();
+          if (o.tipo === "reneg" && typeof window.renegRepintarAviso === "function") setTimeout(window.renegRepintarAviso, 600);
         } catch (e) {
           bt.disabled = false; bt.textContent = "Tentar de novo";
           msg.className = "dae-msg is-erro"; msg.textContent = (e && e.message) || "Falha no envio.";

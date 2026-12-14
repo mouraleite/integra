@@ -25150,7 +25150,21 @@ function onRenegPaymentMethodChange() {
   calculateRenegotiation();
 }
 
+window.renegRepintarAviso = function() {
+  try { const c = renegPropostaAtual(); renegMontarAvisoProposta(window.renegPropostaVale(c) ? c : null, !!c); window.atualizarBotaoReneg(); } catch (e) {}
+};
+
 function handleRenegGenerateAction() {
+  // 14/12/2026: TCD já na Clicksign: o botão leva ao quadro da assinatura (gerar de novo fica no próprio quadro).
+  if (!window._renegGerarDeNovo && window._renegTcdAberto) {
+    const pAtual = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
+    const cs = document.getElementById("rg-cs");
+    if (cs && pAtual && String(window._renegTcdAberto.id) === String(pAtual.id)) {
+      cs.scrollIntoView({ block: "center", behavior: "smooth" });
+      cs.classList.remove("rg-cs-pisca"); void cs.offsetWidth; cs.classList.add("rg-cs-pisca");
+      return;
+    }
+  }
   const selMod = document.getElementById("reneg-payment-method");
   const optMod = selMod && selMod.selectedOptions[0];
   if (optMod && optMod.disabled) {
@@ -25759,7 +25773,9 @@ window.atualizarBotaoReneg = function() {
     label.textContent = "Verificando proposta…";
     return;
   }
-  if (pago) label.textContent = "Gerar termo de confissão de dívida";
+  const tcdAberto = window._renegTcdAberto && p && String(window._renegTcdAberto.id) === String(p.id);
+  if (tcdAberto) label.textContent = "Acompanhar a assinatura na Clicksign";
+  else if (pago) label.textContent = "Gerar termo de confissão de dívida";
   else if (window.renegPropostaGravadaVale(p)) label.textContent = "Cliente aceitou: gerar proposta com QR Code";
   else if (window.renegPropostaEstaAtiva(p)) label.textContent = "Gerar proposta de acordo";
   else label.textContent = "Gravar proposta";
