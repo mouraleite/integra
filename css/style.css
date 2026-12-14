@@ -16024,3 +16024,20 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-cs.fechado .rg-cs-cab b { color: #166534; }
 .rg-cs-prox { margin-top: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px; font-size: .84rem; color: #14532d; }
 .rg-cs-prox ol { margin: 6px 0 10px 18px; padding: 0; } .rg-cs-prox li { margin: 3px 0; } .rg-cs-prox li.ok { color: #166534; }
+
+/* 14/12/2026: documentos de cada etapa da renegociação */
+.rg-etapas-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rg-docs-btn { margin-left: auto; border: 1px solid #a7f3d0; background: #fff; color: #105436; border-radius: 8px; padding: 4px 10px; font-weight: 700; font-size: .8rem; cursor: pointer; }
+.rg-docs-btn:hover { background: #ecfdf5; }
+.rg-et.clic { cursor: pointer; }
+.rg-et.clic:hover { box-shadow: 0 0 0 2px #16a34a33; }
+.rg-docs { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.rg-doc-et { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #fff; }
+.rg-doc-et.sel { border-color: #16a34a; box-shadow: 0 0 0 2px #16a34a22; }
+.rg-doc-et h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: .92rem; color: #105436; }
+.rg-doc-et ul { list-style: none; margin: 0; padding: 0; }
+.rg-doc-et li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #f1f5f9; }
+.rg-doc-et li:first-child { border-top: 0; }
+.rg-doc-et li small { display: block; color: #64748b; font-size: .8rem; margin-top: 2px; }
+.rg-doc-et li .btn { white-space: nowrap; }
+.rg-doc-vazio { margin: 0; color: #94a3b8; font-size: .85rem; }

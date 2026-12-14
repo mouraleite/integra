@@ -264,6 +264,65 @@ async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
   return { ok: true, etapa: 10, siengeRenegEm: p.siengeRenegEm, boletoEnviadoEm: p.boletoEnviadoEm };
 }
 
+/* 14/12/2026: documentos de cada etapa (só os links do Integra; os PDFs de fora passam por acao=arquivo). */
+async function documentos(D, titulo) {
+  const p = await propostaDoTitulo(D, titulo);
+  const doc = await tcdDoTitulo(D, titulo);
+  const cs = (doc && doc.clicksign) || null;
+  const viaRota = (qual) => "/api/reneg-final?acao=arquivo&titulo=" + titulo + "&qual=" + qual;
+  const et = {};
+  const add = (n, item) => { (et[n] = et[n] || []).push(item); };
+  if (p) {
+    add(1, { nome: "Proposta gravada", texto: "Sinal de " + brl(p.sinalValue) + " · " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + (p.gravadaEm ? " · gravada em " + dataBr(p.gravadaEm) : "") });
+    if (p.propostaPdf) add(2, { nome: "Proposta de acordo com QR Code (PDF)", url: p.propostaPdf });
+    else add(2, { nome: "Proposta de acordo com QR Code", texto: "O PDF desta proposta não ficou guardado (gerada antes de 14/12/2026). As próximas ficam guardadas aqui." });
+    if (p.sinalComprovante) add(3, { nome: "Comprovante do sinal (PDF)", url: p.sinalComprovante });
+    add(3, { nome: "Sinal", texto: p.sinalPago ? (p.sinalSimulado ? "Confirmado manualmente (título de teste)" : "Pago") + (p.sinalPagoEm ? " em " + dataBr(p.sinalPagoEm) : "") : "Ainda não aparece como pago." });
+  }
+  if (doc && doc.pdfUrl) add(4, { nome: "Termo de confissão de dívida (PDF gerado)", url: doc.pdfUrl });
+  if (cs && cs.envelopeId) {
+    add(5, { nome: "TCD enviado à Clicksign (PDF original)", url: viaRota("original") });
+    const pes = Array.isArray(cs.pessoas) ? cs.pessoas : [];
+    add(6, { nome: "Assinaturas", texto: pes.filter((x) => x.situacao === "assinou").length + " de " + pes.length + " assinaram" });
+    if (tcdFechado(cs)) add(6, { nome: "TCD assinado por todos (PDF da Clicksign)", url: viaRota("assinado") });
+    if (cs.siengeSalvoEm) add(7, { nome: "TCD assinado na unidade do Sienge", texto: "Salvo em " + dataBr(cs.siengeSalvoEm) + (cs.siengeArquivo ? " · " + cs.siengeArquivo : "") + " (Sienge › Unidade " + (doc.unidade || "") + " › Anexos)", url: viaRota("assinado") });
+  }
+  if (p && p.codigoAuth) {
+    const prova = await D.tab("documentos_autenticados").obter(p.codigoAuth).catch(() => null);
+    const r = prova && prova.reparcelamento;
+    if (r) add(8, { nome: "Reparcelamento" + (prova.reparcelamentoEnviado ? " lançado no Sienge" + (prova.reparcelamentoEnviadoEm ? " em " + dataBr(prova.reparcelamentoEnviadoEm) : "") : " (ainda não lançado)"),
+      texto: String(r.installments || "").split(/[,/]/).filter(Boolean).length + " parcelas reparceladas · " + (r.paymentConditions || []).map((c) => (c.conditionTypeId === "SA" ? "sinal" : "condição " + c.conditionTypeId) + " " + c.installmentsNumber + "× a partir de " + dataBr(c.firstPayment) + " (total " + brl(c.totalValue) + ")").join(" · ") });
+  }
+  if (p && p.boletoParcela) add(9, { nome: "Boleto da 1ª parcela do acordo (PDF)", texto: "Vence " + dataBr(p.boletoVenc) + " · " + brl(p.boletoValor) + (p.boletoEnviadoEm ? " · enviado para " + (p.boletoEmail || "o cliente") : ""), url: viaRota("boleto") });
+  return { titulo, etapas: et };
+}
+
+/* PDF de fora (Clicksign ou boleto do Sienge), entregue pelo servidor: o link da Clicksign não sai daqui. */
+async function arquivo(D, titulo, qual, res) {
+  let buf = null, nome = "documento.pdf";
+  if (qual === "original" || qual === "assinado") {
+    const doc = await tcdDoTitulo(D, titulo);
+    const cs = doc && doc.clicksign;
+    if (!cs || !cs.envelopeId) return res.status(404).json({ error: "Sem TCD na Clicksign." });
+    const url = await require("./clicksign").linkDocumento(cs.envelopeId, cs.documentId, qual === "assinado" ? "signed" : "original");
+    if (!url) return res.status(404).json({ error: qual === "assinado" ? "A Clicksign ainda não liberou o PDF assinado." : "PDF não encontrado na Clicksign." });
+    const r = await fetch(url);
+    if (!r.ok) return res.status(502).json({ error: "A Clicksign não entregou o arquivo (" + r.status + ")." });
+    buf = Buffer.from(await r.arrayBuffer());
+    nome = "TCD-" + titulo + (qual === "assinado" ? "-assinado" : "") + ".pdf";
+  } else if (qual === "boleto") {
+    const p = await propostaDoTitulo(D, titulo);
+    if (!p || !p.boletoParcela) return res.status(404).json({ error: "O boleto ainda não foi gerado." });
+    const b = await D.bol.boletoPdf(titulo, p.boletoParcela);
+    buf = Buffer.from(b.buf);
+    nome = "boleto-" + titulo + "-" + p.boletoParcela + ".pdf";
+  } else return res.status(400).json({ error: "Arquivo inválido." });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", "inline; filename=\"" + nome + "\"");
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.status(200).send(buf);
+}
+
 async function handler(req, res, o) {
   const email = String(req.integraEmail || "").toLowerCase();
   if (!email) return res.status(401).json({ error: "Faça login no Integra." });
@@ -273,6 +332,8 @@ async function handler(req, res, o) {
     const titulo = billDe(b.titulo);
     if (!titulo) return res.status(400).json({ error: "Título não informado." });
     if ((b.acao || "estado") === "estado") return res.status(200).json(await estado(D, titulo));
+    if (b.acao === "documentos") return res.status(200).json(await documentos(D, titulo));
+    if (b.acao === "arquivo") return arquivo(D, titulo, String(b.qual || ""), res);
     if (b.acao === "concluir") {
       const r = await concluir(D, titulo, b, email, String(b.nomeUsuario || "").slice(0, 80));
       console.log("[reneg-final]", JSON.stringify({ por: email, titulo, ok: r.ok, etapa: r.etapa }));
@@ -286,4 +347,4 @@ async function handler(req, res, o) {
 }
 
 module.exports = handler;
-module.exports._t = { concluir, estado, parcelaDoAcordo, mascararEmail };
+module.exports._t = { concluir, estado, documentos, corpoSienge, parcelaDoAcordo, mascararEmail };

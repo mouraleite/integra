@@ -46,18 +46,19 @@
     return { atual, feito, expirada: p.status === "expirada", cancelada: p.status === "cancelada" };
   }
 
-  function renegEtapasHtml(info) {
+  function renegEtapasHtml(info, titulo) {
     info = info || { atual: 1, feito: {} };
+    const tit = billDe(titulo || info.titulo || "");
     const itens = ETAPAS.map((nome, i) => {
       const n = i + 1;
       const f = info.feito && info.feito[n];
       const cls = f ? "ok" : (n === info.atual ? (info.expirada || info.cancelada ? "exp" : "atual") : "");
       const data = f && f !== "ok" ? br(f) : "";
-      return '<li class="rg-et ' + cls + '" title="' + esc(nome) + '"><span class="rg-et-n">' + (f ? "✓" : n) + '</span>'
+      return '<li class="rg-et ' + cls + (tit ? " clic" : "") + '" data-et="' + n + '" title="' + esc(nome) + (tit ? " · toque para ver os documentos" : "") + '"><span class="rg-et-n">' + (f ? "✓" : n) + '</span>'
         + '<span class="rg-et-t">' + esc(nome) + "</span>" + (data ? '<span class="rg-et-d">' + data + "</span>" : "") + "</li>";
     }).join("");
     const topo = info.atual > 9 ? "Renegociação concluída" : info.cancelada ? "Proposta cancelada na etapa " + info.atual : (info.expirada ? "Proposta expirada na etapa " + info.atual : "Estamos na etapa " + info.atual + " de 9: " + ETAPAS[info.atual - 1]);
-    return '<div class="rg-etapas"><div class="rg-etapas-topo">' + esc(topo) + '</div><ol class="rg-etapas-lista">' + itens + "</ol></div>";
+    return '<div class="rg-etapas"><div class="rg-etapas-topo">' + esc(topo) + (tit ? ' <button type="button" class="rg-docs-btn" data-rg-docs="' + tit + '">📎 Documentos das etapas</button>' : "") + '</div><ol class="rg-etapas-lista"' + (tit ? ' data-rg-tit="' + tit + '"' : "") + ">" + itens + "</ol></div>";
   }
 
   async function api(acao, corpo) {
@@ -132,7 +133,7 @@
       const e = await estadoTitulo(titulo);
       const pp = Object.assign({}, p, (e && e.proposta) || {});
       const info = renegEtapaAtual(pp, e && e.tcd);
-      barra.innerHTML = renegEtapasHtml(info);
+      barra.innerHTML = renegEtapasHtml(info, titulo);
       // 14/12/2026: TCD já enviado e ainda em assinatura: a tela mostra o quadro da Clicksign (quem assinou, quem falta)
       // e o botão de baixo deixa de ser "Gerar termo".
       const temTcd = !!(e && e.tcd && e.tcd.envelopeId);
@@ -318,7 +319,7 @@
     else if (a === 8 || a === 9) prox = (pp.boletoPendente ? '<div class="rg-prox">' + esc(pp.boletoPendente) + "</div>" : "") + '<button class="btn btn-primary" data-rg="final">Lançar renegociação no Sienge e enviar o boleto</button>';
     else if (a > 9) prox = '<div class="rg-prox ok">✅ Concluída. Boleto da 1ª parcela enviado' + (pp.boletoEmail ? " para " + esc(pp.boletoEmail) : "") + (pp.boletoVenc ? " (vence " + br(pp.boletoVenc) + ")" : "") + ".</div>";
     return '<section class="rg-bloco" data-rg-id="' + esc(p.id) + '"><h4>Título ' + esc(titulo) + (teste ? ' <span class="rg-selo-teste">teste</span>' : "") + '</h4><div class="rg-resumo">' + esc(resumo) + "</div>"
-      + renegEtapasHtml(info) + (prox ? '<div class="rg-acoes">' + prox + "</div>" : "") + "</section>";
+      + renegEtapasHtml(info, titulo) + (prox ? '<div class="rg-acoes">' + prox + "</div>" : "") + "</section>";
   }
 
   async function abrirStatus() {
@@ -422,6 +423,48 @@
   });
   document.addEventListener("focusin", (ev) => { const el = ev.target && ev.target.closest && ev.target.closest("[data-reneg-tag]"); if (el) abrirPop(el); });
   window.addEventListener("scroll", fecharPop, true);
+  /* ---------- 14/12/2026: documentos de cada etapa (toque na etapa ou em "Documentos das etapas") ---------- */
+  async function abrirPdf(url, btn) {
+    if (!/^\/api\//.test(url)) { window.open(url, "_blank", "noopener"); return; }
+    // Rotas do Integra pedem o login no cabeçalho: baixa aqui e abre o PDF numa aba nova.
+    const aba = window.open("", "_blank");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch(url);
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j && j.error) || ("Erro " + r.status)); }
+      const blob = await r.blob();
+      const link = URL.createObjectURL(blob);
+      if (aba) aba.location.href = link; else window.open(link, "_blank");
+      setTimeout(() => URL.revokeObjectURL(link), 120000);
+    } catch (e) { if (aba) aba.close(); alert((e && e.message) || e); }
+    finally { if (btn) btn.disabled = false; }
+  }
+  async function abrirDocumentos(titulo, etapa) {
+    const j = abrirJanela("Documentos da renegociação · título " + titulo, '<div class="ml-load"><div class="loading-spinner"></div><span>Buscando os documentos…</span></div>');
+    const corpo = j.el.querySelector(".rg-modal-corpo");
+    let d;
+    try { d = await api("documentos", { titulo }); } catch (e) { corpo.innerHTML = '<p class="rg-prox">' + esc((e && e.message) || e) + "</p>"; return; }
+    const et = (d && d.etapas) || {};
+    corpo.innerHTML = '<div class="rg-docs">' + ETAPAS.map((nome, i) => {
+      const n = i + 1;
+      const itens = et[n] || [];
+      return '<section class="rg-doc-et' + (n === etapa ? " sel" : "") + '" data-doc-et="' + n + '"><h4><span class="rg-et-n">' + n + "</span>" + esc(nome) + "</h4>"
+        + (itens.length ? "<ul>" + itens.map((x) => "<li><div><b>" + esc(x.nome) + "</b>" + (x.texto ? "<small>" + esc(x.texto) + "</small>" : "") + "</div>"
+          + (x.url ? '<button type="button" class="btn btn-outline" data-doc-url="' + esc(x.url) + '">📄 Abrir PDF</button>' : "") + "</li>").join("") + "</ul>"
+          : '<p class="rg-doc-vazio">Nada gerado nesta etapa ainda.</p>') + "</section>";
+    }).join("") + "</div>";
+    corpo.querySelectorAll("[data-doc-url]").forEach((b) => { b.onclick = () => abrirPdf(b.getAttribute("data-doc-url"), b); });
+    const sel = etapa && corpo.querySelector('[data-doc-et="' + etapa + '"]');
+    if (sel) sel.scrollIntoView({ block: "center" });
+  }
+  document.addEventListener("click", (ev) => {
+    const t = ev.target;
+    const btn = t && t.closest && t.closest("[data-rg-docs]");
+    if (btn) { ev.preventDefault(); abrirDocumentos(btn.getAttribute("data-rg-docs"), 0); return; }
+    const li = t && t.closest && t.closest(".rg-etapas-lista[data-rg-tit] .rg-et");
+    if (li) abrirDocumentos(li.parentElement.getAttribute("data-rg-tit"), Number(li.getAttribute("data-et")) || 0);
+  });
+
   window.renegTagFilaHtml = renegTagFilaHtml;
 
   window.renegEtapaAtual = renegEtapaAtual;
@@ -429,6 +472,6 @@
   window.renegModalGravar = renegModalGravar;
   window.renegConfirmarLancamentoTeste = renegConfirmarLancamentoTeste;
   window.renegPedirMotivoCancelamento = renegPedirMotivoCancelamento;
-  window.RenegEtapas = { ETAPAS, HUMANAS, pintarNoAviso, abrirStatus, atualizarBotaoStatus, concluir, ligar };
+  window.RenegEtapas = { ETAPAS, HUMANAS, abrirDocumentos, pintarNoAviso, abrirStatus, atualizarBotaoStatus, concluir, ligar };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
 })();

@@ -27827,6 +27827,18 @@ function generateAgreementPDF() {
     let salva = null;
     try { salva = await renegSalvarProposta(results); }
     catch (e) { alert("O PDF da proposta foi baixado, mas não consegui gravar no banco: " + ((e && e.message) || e)); return; }
+    // 14/12/2026: o PDF da proposta com QR fica guardado para abrir depois em "Documentos das etapas".
+    try {
+      const fc = window.firebaseCollections;
+      if (salva && salva.id && fc && fc.ref && fc.uploadBytes) {
+        const caminho = "reneg/" + String(salva.id).replace(/[^\w\-]+/g, "_") + "/proposta-" + String(pack.codigo || Date.now()).replace(/[^\w\-]+/g, "_") + ".pdf";
+        const r = fc.ref(window.firebaseStorage, caminho);
+        await fc.uploadBytes(r, new Blob([pack.bytes], { type: "application/pdf" }), { contentType: "application/pdf" });
+        const url = await fc.getDownloadURL(r);
+        await window.DadosCobranca.tabela("reneg_propostas").gravar(salva.id, { propostaPdf: url }, { merge: true });
+        salva.propostaPdf = url;
+      }
+    } catch (e) { console.warn("[reneg] PDF da proposta não guardado", e && e.message); }
     renegMontarAvisoProposta(salva, false);
     window.atualizarBotaoReneg();
   } else {
