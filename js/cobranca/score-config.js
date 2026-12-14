@@ -40,7 +40,8 @@
     ["mesesJuridicoCautela", "Venda com cautela: passou pelo jurídico nos últimos N meses"],
     ["pctDistratoCautela", "Venda com cautela: lotes devolvidos (distrato) a partir de % dos lotes comprados"],
     ["mesesDistratoCautela", "Venda com cautela: distrato com parcela vencida nos últimos N meses"],
-    ["acessorioValorCautela", "Venda com cautela: título acessório (não é lote) vencido a partir de R$ (abaixo disso, ou com score 800+, vira pendência)"]
+    ["acessorioValorCautela", "Venda com cautela: título acessório (não é lote) vencido a partir de R$ (abaixo disso, ou com score 800+, vira pendência)"],
+    ["scoreDistratoObs", "Distrato recente vira só observação a partir deste score (quando os devolvidos são menos que o % de cautela)"]
   ];
 
   const DEC = ["fatorMin", "fatorMax", "multAVista", "fatorLoteMax", "pesoAtrasoRecente", "pesoAtraso3anos", "pesoAtrasoAntigo", "pctAtrasoCautela", "pctAtrasoBom"];

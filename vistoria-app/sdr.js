@@ -70,13 +70,21 @@
     if (a.erro) return `<div class="sd-card"><b>${esc((a.cli && a.cli.nome) || "")}</b><div class="sd-erro">${esc(a.erro)}</div><button type="button" class="btn" data-sd="tentar">Tentar de novo</button></div>`;
     const c = a.cliente || {}, n = NIVEL[a.nivel] || NIVEL.novo, k = a.contagem || {};
     const pct = a.score == null ? 0 : Math.max(0, Math.min(100, a.score / 10));
+    // 14/12/2026: a cor do cartão segue a faixa do score (cliente Excelente fica verde mesmo com "cautela");
+    // o veredito vai só no selo ao lado. KPIs zerados saem.
+    const sc = a.score, corFaixa = sc == null ? "neutro" : sc >= 650 ? "" : sc >= 450 ? "sd-reg" : sc >= 300 ? "sd-ate" : "ruim";
+    const kp = [[k.quitados, "quitado", "quitados"], [k.emDia, "em dia", "em dia"], [k.atraso, "em atraso", "em atraso"], [k.distratos, "distrato", "distratos"]]
+      .filter((x) => Number(x[0]) > 0).map((x) => ({ v: x[0], r: Number(x[0]) === 1 ? x[1] : x[2] }));
     const hero = window.IntegraUI ? window.IntegraUI.hero({
-      cls: n.cls, rotulo: "Score interno Moura Leite (0 a 1000)",
+      cls: corFaixa, rotulo: "Score interno Moura Leite (0 a 1000)",
       valor: a.score == null ? "—" : String(a.score), sub: a.score == null ? "sem histórico de pagamento" : esc(a.faixa),
       lado: { v: n.ic, r: a.veredito || "", cls: n.cor === "ok" ? "" : n.cor === "ru" ? "ruim" : "atencao" },
-      kpis: [{ v: k.quitados || 0, r: "quitados" }, { v: k.emDia || 0, r: "em dia" }, { v: k.atraso || 0, r: "em atraso" }, { v: k.distratos || 0, r: "distratos" }]
+      kpis: kp
     }) : "";
-    const motivos = (a.motivos || []).map((m) => `<li class="sd-m-ru">${esc(m)}</li>`).concat((a.pendencias || []).map((m) => `<li class="sd-m-at">📌 ${esc(m.texto || m)}</li>`)).concat((a.obs || []).map((m) => `<li class="sd-m-in">ℹ️ ${esc(m)}</li>`));
+    const corMot = a.nivel === "nao" ? "sd-m-ru" : "sd-m-at";
+    const motivos = (a.motivos || []).map((m) => `<li class="${corMot}">${esc(m)}</li>`).concat((a.pendencias || []).map((m) => `<li class="sd-m-in">📌 ${esc(m.texto || m)}</li>`)).concat((a.obs || []).map((m) => `<li class="sd-m-in">ℹ️ ${esc(m)}</li>`));
+    const atencao = motivos.length ? `<div class="sd-card"><div class="sd-rot">${a.nivel === "nao" ? "Por que não vender" : (a.motivos || []).length ? "Pontos de atenção" : "Observações"}</div><ul class="sd-mot">${motivos.join("")}</ul></div>` : "";
+    const favor = (a.bons || []).length ? `<div class="sd-card"><div class="sd-rot">A favor</div><ul class="sd-mot">${a.bons.map((m) => `<li class="sd-m-ok">✅ ${esc(m)}</li>`).join("")}</ul></div>` : "";
     const fone = so(c.fone);
     const contato = [
       fone ? `<a class="btn sec" href="tel:+55${fone}">📞 Ligar</a><a class="btn sec" target="_blank" rel="noopener" href="https://wa.me/55${fone}">💬 WhatsApp</a>` : "",
@@ -89,8 +97,7 @@
       ${hero}
       <div class="sd-pt"><span style="width:${pct}%"></span></div>
       ${a.texto ? `<div class="sd-texto ${n.cor}">${esc(a.texto)}</div>` : ""}
-      ${motivos.length ? `<div class="sd-card"><div class="sd-rot">Pontos de atenção</div><ul class="sd-mot">${motivos.join("")}</ul></div>` : ""}
-      ${(a.bons || []).length ? `<div class="sd-card"><div class="sd-rot">A favor</div><ul class="sd-mot">${a.bons.map((m) => `<li class="sd-m-ok">✅ ${esc(m)}</li>`).join("")}</ul></div>` : ""}
+      ${sc != null && sc >= 650 ? favor + atencao : atencao + favor}
       ${contratos ? `<div class="sd-card"><div class="sd-rot">Contratos</div>${contratos}</div>` : ""}
       ${contato ? `<div class="sd-acoes">${contato}</div>` : ""}
       <div class="sd-nota">Score calculado agora com o Sienge, o jurídico e a black list, pela mesma regra do Integra (Comercial › Black list). Não é o score do Serasa.</div>

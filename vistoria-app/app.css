@@ -2288,3 +2288,6 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .sd-load { text-align: center; color: #0f4c32; font-weight: 600; padding: 26px 14px; } .sd-load small { display: block; color: #64748b; font-weight: 400; margin-top: 4px; }
 .sd-spin { width: 34px; height: 34px; margin: 0 auto 10px; border: 3px solid #d1fae5; border-top-color: #17734a; border-radius: 50%; animation: sdgira .8s linear infinite; }
 @keyframes sdgira { to { transform: rotate(360deg); } }
+/* 14/12/2026: SDR — cor do cartão pela faixa do score */
+.u-hero.sd-reg { background: linear-gradient(135deg, #1e40af, #2563eb); }
+.u-hero.sd-ate { background: linear-gradient(135deg, #b45309, #d97706); }

@@ -45,7 +45,10 @@
     // comprados, ou se houver distrato com parcela vencida nos últimos mesesDistratoCautela meses. Título acessório (não é
     // lote) vencido pede cautela só com acessorioValorCautela reais ou mais vencidos (corrigido) ou score abaixo de 800;
     // senão vira "pendência a regularizar". Distrato também perde peso com a idade, como o atraso.
-    pctDistratoCautela: 34, mesesDistratoCautela: 24, acessorioValorCautela: 1000
+    pctDistratoCautela: 34, mesesDistratoCautela: 24, acessorioValorCautela: 1000,
+    // 14/12/2026: com score scoreDistratoObs+ e distrato minoritário (abaixo de pctDistratoCautela %), o distrato recente
+    // vira observação: cliente Excelente com 1 lote devolvido em vários comprados não pede cautela.
+    scoreDistratoObs: 800
   };
   const FAIXAS = [
     { min: 800, nome: "Excelente", cor: "#15803d", grad: "linear-gradient(135deg, #105436, #1a7a50)", risco: "low" },
@@ -546,6 +549,7 @@
       const emDiaTxt = n.distratoEmDia ? (n.distratoEmDia === distratos ? ", estava em dia" : ", " + n.distratoEmDia + " com o cliente em dia") : "";
       const txt = distratos + " de " + comprados + " lote(s) devolvido(s) (" + taxaTxt + ")" + quando + emDiaTxt;
       if (taxa >= (Number(P.pctDistratoCautela) || 34)) cautela.push(txt);
+      else if (n.distratoRecente && res && res.score >= (Number(P.scoreDistratoObs) || 800)) obs.push(n.distratoRecente + " distrato(s) com parcela vencida nos últimos " + (Number(P.mesesDistratoCautela) || 24) + " meses (" + txt + "): score alto e distrato minoritário, não pede cautela");
       else if (n.distratoRecente) cautela.push(n.distratoRecente + " distrato(s) com parcela vencida nos últimos " + (Number(P.mesesDistratoCautela) || 24) + " meses (" + txt + ")");
       else obs.push(txt);
     }
