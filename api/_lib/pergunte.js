@@ -270,7 +270,7 @@ const SAIDA = {
         gerar: { type: "boolean", description: "true quando a pessoa pediu relatório/PDF ou a resposta tem uma tabela que vale exportar" },
         titulo: { type: "string" },
         // 13/12/2026: relatório em formato de dashboard (indicadores e gráficos antes de texto).
-        kpis: { type: "array", description: "3 a 6 indicadores do topo, sempre com um saldo/líquido ou variação", items: { type: "object", additionalProperties: false, required: ["rotulo", "valor", "sub", "tom"],
+        kpis: { type: "array", description: "3 a 6 indicadores do topo, o mais importante primeiro (os 2 primeiros aparecem na conversa); sempre um saldo/líquido ou variação", items: { type: "object", additionalProperties: false, required: ["rotulo", "valor", "sub", "tom"],
           properties: { rotulo: { type: "string" }, valor: { type: "string", description: "Já formatado (R$ 1.234,56 / 57 / 12,5%)" }, sub: { type: "string", description: "Linha curta abaixo (ex.: '+12% sobre 2025'); vazio se não houver" }, tom: { type: "string", enum: ["neutro", "bom", "ruim", "destaque"] } } } },
         secoes: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "texto", "grafico", "colunas", "linhas"],
           properties: { titulo: { type: "string" }, texto: { type: "string", description: "No máximo 1 frase; vazio se o gráfico/tabela falam sozinhos" },
@@ -312,11 +312,14 @@ Regras:
 - Não há dados pessoais de clientes aqui; não peça nem cite CPF, nome de cliente ou telefone.
 - Resposta curta e direta (até 4 linhas; 1 ou 2 frases quando der). Não conte o que você consultou, quais ferramentas usou nem que menus olhou: dê só a resposta, em português do Brasil, texto simples com listas "- " quando ajudar. Valores em R$ com vírgula (R$ 1.234,56), datas dd/mm/aaaa, percentuais com vírgula.
 - relatorio: gerar=true quando a pessoa pedir relatório, PDF, tabela ou "me manda", ou quando a resposta tiver números por empreendimento/mês que valem uma tabela. Com gerar=false, mande titulo "", kpis [] e secoes [].
-- O relatório é um DASHBOARD de uma página (A4), para gestor ler em segundos. Sempre assim:
-  1) kpis: 3 a 6 indicadores com o valor já formatado. Inclua SEMPRE um saldo/líquido ou variação pronto, para ninguém fazer conta (ex.: vendas − distratos = vendas líquidas; 2026 × 2025 em R$ e %; verba − gasto = disponível). tom "bom"/"ruim" para o que melhora/piora, "destaque" para o principal.
-  2) seções com gráfico: evolução no tempo → "linha" ou "barras" (rótulos curtos: jan/26); ranking ou comparação entre itens → "barras_horizontais" (até 12 itens). Valores numéricos puros (sem R$). Até 3 séries (ex.: Vendas, Distratos, Líquido).
-  3) tabela curta (até 15 linhas, até 6 colunas) com uma coluna de saldo/total quando houver entradas e saídas, e linha "Total" no fim.
-  4) texto: no máximo 1 frase por seção. Nada de parágrafos: o que cabe num número vai para kpis.
+- Conversa x relatório (14/12/2026): com gerar=true, a resposta da conversa é só o essencial: 1 ou 2 frases com o número principal (no máximo 2 números), sem listas nem detalhamento, terminando com "Os detalhes estão no relatório em PDF logo abaixo." Todo o detalhe vai para o relatório.
+- O relatório (PDF de uma página, A4) precisa ser muito organizado, alinhado e sem informação repetida. Sempre nesta estrutura:
+  1) kpis: 3 a 6 indicadores com o valor já formatado, o mais importante primeiro (os 2 primeiros também aparecem na conversa). Inclua SEMPRE um saldo/líquido ou variação pronto, para ninguém fazer conta (ex.: vendas − distratos = vendas líquidas; 2026 × 2025 em R$ e %; verba − gasto = disponível). tom "destaque" só no 1º; "bom"/"ruim" para o que melhora/piora. Rótulos curtos (até 3 palavras) e "sub" curto, sem repetir o valor.
+  2) seções (2 a 4), da visão geral para o detalhe, cada uma com um assunto diferente e título curto sem numeração (ex.: "Evolução mensal", "Por empreendimento"). Cada seção tem um gráfico e/ou uma tabela:
+     - evolução no tempo → "linha" ou "barras" (rótulos curtos: jan/26); ranking ou comparação entre itens → "barras_horizontais" (até 12 itens). Valores numéricos puros (sem R$). Até 3 séries com nomes curtos (ex.: Vendas, Distratos, Líquido).
+     - tabela curta (até 15 linhas, até 5 colunas): 1ª coluna é o item (mês, empreendimento…), as demais são números no mesmo formato em todas as linhas (R$ com vírgula, ou quantidade, ou %), com coluna de saldo quando houver entradas e saídas e linha "Total" no fim. Mesmos nomes de coluna e mesma ordem em todas as tabelas do relatório.
+  3) Sem repetição: cada número aparece uma vez só no relatório. O que está nos kpis não volta em texto nem em outra tabela; duas seções não mostram o mesmo recorte; não crie uma seção só para repetir um total. A única repetição aceita é o gráfico mostrar os mesmos valores da tabela da mesma seção.
+  4) texto: vazio na maioria das seções; no máximo 1 frase curta quando trouxer algo que não está nos números (ex.: um aviso de período parcial). Nunca repita valores no texto.
 - nao_sei: true quando você não achou a resposta nas ferramentas nem no "Como achar no Integra" abaixo, ou não sabe em que tela a informação fica. Nesse caso responda em 1 ou 2 frases curtas, só isto: que ainda não tem essa informação e que vai trazer quando tiver mais detalhes (ex.: "Ainda não tenho esse dado, Israel. Vou trazer assim que tiver mais detalhes."). Não explique o motivo, não cite ferramentas, não sugira telas nem menus, não dê números parciais. Não é nao_sei quando só falta permissão (aí oriente pedir acesso).${ensinado ? `
 
 Como achar no Integra (ensinado pela equipe; vale como fonte, cite o caminho e marque o id em ensinados_usados quando usar):
@@ -418,7 +421,19 @@ function limparSaida(o) {
     linhas: (Array.isArray(x.linhas) ? x.linhas : []).slice(0, 200).map((l) => (Array.isArray(l) ? l : []).slice(0, 10).map((c) => s(c, 120)))
   }));
   const kpis = (Array.isArray(rel.kpis) ? rel.kpis : []).slice(0, 6).map((k) => ({ rotulo: s(k && k.rotulo, 40), valor: s(k && k.valor, 30), sub: s(k && k.sub, 60), tom: TONS.indexOf(k && k.tom) >= 0 ? k.tom : "neutro" })).filter((k) => k.rotulo && k.valor);
-  return { resposta: s(o && o.resposta, 4000), nao_sei: !!(o && o.nao_sei === true), ensinados_usados: (Array.isArray(o && o.ensinados_usados) ? o.ensinados_usados : []).slice(0, 5).map((x) => s(x, 40)).filter((x) => /^L[a-z0-9]+$/.test(x)), relatorio: rel.gerar && (secoes.length || kpis.length) ? { titulo: s(rel.titulo, 150) || "Relatório", kpis, secoes } : null };
+  // 14/12/2026: tira repetições (KPI igual, seção com o mesmo título, texto que só repete um valor dos KPIs).
+  const vistos = new Set();
+  const kpisU = kpis.filter((k) => { const c = (k.rotulo + "|" + k.valor).toLowerCase(); if (vistos.has(c)) return false; vistos.add(c); return true; });
+  const valoresKpi = kpisU.map((k) => k.valor.replace(/\s+/g, " ").trim()).filter((v) => /\d/.test(v));
+  const titulos = new Set();
+  const secoesU = secoes.filter((x) => {
+    const t = x.titulo.trim().toLowerCase();
+    if (t && titulos.has(t)) return false;
+    if (t) titulos.add(t);
+    return true;
+  }).map((x) => (x.texto && valoresKpi.some((v) => x.texto.indexOf(v) >= 0) ? Object.assign({}, x, { texto: "" }) : x))
+    .filter((x) => x.grafico || (x.colunas.length && x.linhas.length) || x.texto);
+  return { resposta: s(o && o.resposta, 4000), nao_sei: !!(o && o.nao_sei === true), ensinados_usados: (Array.isArray(o && o.ensinados_usados) ? o.ensinados_usados : []).slice(0, 5).map((x) => s(x, 40)).filter((x) => /^L[a-z0-9]+$/.test(x)), relatorio: rel.gerar && (secoesU.length || kpisU.length) ? { titulo: s(rel.titulo, 150) || "Relatório", kpis: kpisU, secoes: secoesU } : null };
 }
 
 async function perguntar(acesso, corpo, api) {
