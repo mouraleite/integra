@@ -107,7 +107,7 @@ module.exports = async function handler(req, res) {
   let body;
   try { body = await lerBody(req); } catch (e) { return sendJson(res, 400, { error: "Pedido inválido." }); }
   if (body && (body.acao === "simular" || body.acao === "situacao")) return simulacao(req, res, body);
-  if (body && (body.acao === "enviar" || body.acao === "atualizar" || body.acao === "lembrar")) return documentoPadrao(req, res, body);
+  if (body && (body.acao === "enviar" || body.acao === "atualizar" || body.acao === "lembrar" || body.acao === "arquivo")) return documentoPadrao(req, res, body);
   const nome = String((body && body.nome) || "Cessão de direitos").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 180);
   let filename = String((body && body.filename) || (nome + ".pdf")).replace(/[\\/]/g, " ").trim();
   if (!/\.pdf$/i.test(filename)) filename += ".pdf";
@@ -365,6 +365,25 @@ async function documentoPadrao(req, res, body) {
       const r = await acomp.atualizarPorEnvelope(id, { avisar: body.avisar === false ? false : undefined });
       const um = r.find(Boolean);
       return sendJson(res, 200, { ok: true, status: um ? um.status : "", estado: um ? um.estado : null, documentos: r.length });
+    }
+    // 14/12/2026: PDF do envelope (original ou assinado), entregue pelo servidor; o link da Clicksign não sai daqui.
+    if (body.acao === "arquivo") {
+      const id = limpaId(body.envelopeId);
+      if (!id) return sendJson(res, 400, { error: "Envelope não informado." });
+      const rows = await require("../../lib/dados-servidor").tabela("relacionamento_docs_assinatura").listar({ filtros: [["extra->clicksign->>envelopeId", "eq", id]] });
+      const cs = rows && rows[0] && rows[0].clicksign;
+      if (!cs) return sendJson(res, 404, { error: "Documento não encontrado no Integra." });
+      const qual = body.qual === "original" ? "original" : "signed";
+      const url = await linkDocumento(id, cs.documentId, qual);
+      if (!url) return sendJson(res, 404, { error: qual === "signed" ? "A Clicksign ainda não liberou o PDF assinado por todos." : "PDF não encontrado na Clicksign." });
+      const r = await fetch(url);
+      if (!r.ok) return sendJson(res, 502, { error: "A Clicksign não entregou o arquivo (" + r.status + ")." });
+      const buf = Buffer.from(await r.arrayBuffer());
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.end(buf);
+      return;
     }
     if (body.acao === "lembrar") {
       const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();

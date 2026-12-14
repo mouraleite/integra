@@ -1549,27 +1549,67 @@ const DocAssinaturaApp = {
     return p.map((x) => Object.assign({}, x, { situacao: x.situacao || (assin.has(String(x.email || "").toLowerCase()) ? "assinou" : "aguardando") }))
       .sort((a, b) => (Number(a.etapa) || 0) - (Number(b.etapa) || 0));
   },
+  /* 14/12/2026: coluna "Assinatura digital": mostra se o Integra enviou o documento para a Clicksign e o andamento. */
   csSeloHtml(r) {
     const cs = r && r.clicksign;
-    if (!cs || !cs.envelopeId) return "";
+    if (!cs || !cs.envelopeId) return `<span class="docs-cs-nao" title="Este documento não foi enviado para assinatura digital pelo Integra">— não enviado</span>`;
     const pes = this.csPessoas(cs);
     const n = pes.filter((x) => x.situacao === "assinou").length;
-    const cls = this.csFechado(cs) ? "ok" : (cs.status === "refused" || cs.status === "canceled") ? "erro" : (pes.some((x) => x.atrasado) ? "atr" : "");
-    const txt = this.csFechado(cs) ? "Assinado por todos" : cs.status === "refused" ? "Recusado" : cs.status === "canceled" ? "Cancelado" : n + " de " + pes.length + " assinaram";
-    return `<button type="button" class="docs-cs-selo ${cls}" title="Ver o andamento na Clicksign" onclick="event.stopPropagation();DocAssinaturaApp.toggleCs('${encodeURIComponent(String(r.id))}')">✍️ ${this.esc(txt)}<i><u style="width:${pes.length ? Math.round(n / pes.length * 100) : 0}%"></u></i></button>`;
+    const fechado = this.csFechado(cs);
+    const cls = fechado ? "ok" : (cs.status === "refused" || cs.status === "canceled") ? "erro" : (pes.some((x) => x.atrasado) ? "atr" : "");
+    const txt = fechado ? "Assinado por todos" : cs.status === "refused" ? "Recusado" : cs.status === "canceled" ? "Cancelado" : "Aguardando · " + n + " de " + pes.length;
+    const br = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] : ""; };
+    const aberto = this.csAberto === String(r.id);
+    return `<button type="button" class="docs-cs-col ${cls}${aberto ? " aberto" : ""}" title="Ver as assinaturas" onclick="event.stopPropagation();DocAssinaturaApp.toggleCs('${encodeURIComponent(String(r.id))}')">
+      <span class="docs-cs-via">Clicksign · enviado pelo Integra${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""}${cs.teste ? " · teste" : ""}</span>
+      <b>${fechado ? "✅" : cls === "erro" ? "⛔" : cls === "atr" ? "⏰" : "✍️"} ${this.esc(txt)}</b>
+      <i><u style="width:${pes.length ? Math.round(n / pes.length * 100) : 0}%"></u></i><span class="docs-cs-seta">${aberto ? "▲" : "▼"}</span></button>`;
   },
   csDetalheHtml(r) {
     const cs = r.clicksign || {};
     const pes = this.csPessoas(cs);
     const br = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
-    const sit = (x) => x.situacao === "assinou" ? "✅ assinou" + (x.assinouEm ? " em " + br(x.assinouEm) : "") : x.situacao === "recusou" ? "⛔ recusou" : (x.atrasado ? "⏰ atrasado" : "⏳ aguardando") + (x.prazo ? " · prazo " + br(x.prazo) : "");
+    const hora = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : ""; };
     const chave = encodeURIComponent(String(r.id));
-    const at = cs.atualizadoEm ? new Date(cs.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
-    return `<div class="docs-cs-box"><div class="docs-cs-cab"><b>✍️ Andamento na Clicksign</b><span>${cs.enviadoEm ? "enviado em " + br(cs.enviadoEm) : ""}${at ? " · lido da Clicksign às " + at : ""} · atualiza sozinho a cada 10 min</span></div>
-      <table class="docs-cs-tab"><thead><tr><th>Passo</th><th>Papel</th><th>Nome</th><th>Situação</th></tr></thead><tbody>${pes.map((x) => `<tr class="${x.situacao === "assinou" ? "ok" : x.atrasado ? "atr" : ""}"><td>${this.esc(x.etapa || "-")}</td><td>${this.esc(x.papel || "")}</td><td>${this.esc(x.nome || "")}</td><td>${sit(x)}</td></tr>`).join("")}</tbody></table>
-      <div class="docs-cs-acoes"><button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','atualizar',this)">Atualizar situação</button>
-      ${this.csFechado(cs) ? "" : `<button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','lembrar',this)">Reenviar lembrete</button>`}
-      <a class="btn btn-outline btn-sm" href="https://${this.esc(cs.host || "app.clicksign.com")}" target="_blank" rel="noopener">Abrir a Clicksign ↗</a></div></div>`;
+    const fechado = this.csFechado(cs);
+    const n = pes.filter((x) => x.situacao === "assinou").length;
+    const pct = pes.length ? Math.round(n / pes.length * 100) : 0;
+    const passos = new Map();
+    pes.forEach((x) => { const k = String(x.etapa || "-"); if (!passos.has(k)) passos.set(k, []); passos.get(k).push(x); });
+    const sit = (x) => x.situacao === "assinou"
+      ? `<span class="docs-cs-st ok">✓ Assinou${x.assinouEm ? " · " + br(x.assinouEm) + (hora(x.assinouEm) ? " " + hora(x.assinouEm) : "") : ""}</span>`
+      : x.situacao === "recusou" ? `<span class="docs-cs-st erro">⛔ Recusou</span>`
+      : `<span class="docs-cs-st ${x.atrasado ? "atr" : "esp"}">${x.atrasado ? "⏰ Atrasado" : "⏳ Aguardando"}${x.prazo ? " · prazo " + br(x.prazo) : ""}</span>`;
+    const passoHtml = [...passos.entries()].map(([k, lista]) => {
+      const tudo = lista.every((x) => x.situacao === "assinou");
+      return `<div class="docs-cs-passo${tudo ? " ok" : ""}"><div class="docs-cs-pn">${tudo ? "✓" : this.esc(k)}</div><div class="docs-cs-pc"><div class="docs-cs-pt">Passo ${this.esc(k)}</div>${lista.map((x) =>
+        `<div class="docs-cs-pessoa"><div><b>${this.esc(x.nome || "")}</b><span class="docs-cs-papel">${this.esc(x.papel || "")}</span></div>${sit(x)}</div>`).join("")}</div></div>`;
+    }).join("");
+    return `<div class="docs-cs-box${fechado ? " fechado" : ""}">
+      <div class="docs-cs-cab"><div><b>${fechado ? "✅ Assinado por todos na Clicksign" : "✍️ Assinatura digital na Clicksign"}</b>
+        <span>Enviado pelo Integra${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""}${cs.porEmail ? " · por " + this.esc(r.userName || cs.porEmail) : ""}${cs.atualizadoEm ? " · lido às " + hora(cs.atualizadoEm) : ""} · atualiza sozinho</span></div>
+        <div class="docs-cs-prog"><b>${n} de ${pes.length}</b> assinaram<i><u style="width:${pct}%"></u></i></div></div>
+      <div class="docs-cs-passos">${passoHtml || '<p class="docs-vazio">Toque em Atualizar situação para ler os assinantes.</p>'}</div>
+      <div class="docs-cs-acoes">
+        ${fechado ? `<button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csArquivo('${chave}','signed',this)">📄 Ver documento assinado por todos</button>` : ""}
+        <button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csArquivo('${chave}','original',this)">📄 Ver documento enviado</button>
+        <button type="button" class="btn ${fechado ? "btn-outline" : "btn-primary"} btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','atualizar',this)">Atualizar situação</button>
+        ${fechado ? "" : `<button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','lembrar',this)">Reenviar lembrete</button>`}
+        <a class="btn btn-outline btn-sm" href="https://${this.esc(cs.host || "app.clicksign.com")}" target="_blank" rel="noopener">Abrir a Clicksign ↗</a></div></div>`;
+  },
+  async csArquivo(chave, qual, bt) {
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    if (!r || !r.clicksign) return;
+    const aba = window.open("", "_blank");
+    if (bt) bt.disabled = true;
+    try {
+      const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "arquivo", envelopeId: r.clicksign.envelopeId, qual }) });
+      if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw new Error(j.error || "Erro " + resp.status); }
+      const link = URL.createObjectURL(await resp.blob());
+      if (aba) aba.location.href = link; else window.open(link, "_blank");
+      setTimeout(() => URL.revokeObjectURL(link), 120000);
+    } catch (e) { if (aba) aba.close(); alert((e && e.message) || e); }
+    if (bt) bt.disabled = false;
   },
   toggleCs(chave) {
     const id = decodeURIComponent(chave);
@@ -1692,19 +1732,20 @@ const DocAssinaturaApp = {
             <td>${this.esc(r.titulo || "—")}</td>
             <td>${this.esc(this.rotuloUnidade(r))}</td>
             <td title="${this.esc(r.userName || "")}">${this.esc(r.userName || "—")}${this.mesmoUsuario(r) ? ` <span class="docs-voce">você</span>` : ""}</td>
-            <td class="docs-sit-cel">${this.situacaoHtml(r)}${this.csSeloHtml(r)}</td>
+            <td class="docs-cs-cel">${this.csSeloHtml(r)}</td>
+            <td class="docs-sit-cel">${this.situacaoHtml(r)}</td>
             <td><div class="docs-acoes-box"><div class="docs-acoes-btns">${this.botoesBaixaHtml(r)}${distrato}</div><div class="docs-acoes-ico"><button type="button" class="tvig-ico" title="${tem ? "Consultar documento" : "PDF não salvo para consulta"}" style="${tem ? "" : "opacity:.35"}" onclick="DocAssinaturaApp.consultar('${chave}')"><i data-lucide="paperclip" style="width:15px;height:15px;"></i></button>${this.botaoLixeiraHtml(r)}</div></div></td>
-          </tr>${this.csAberto === String(r.id) ? `<tr class="docs-cs-det"><td colspan="8">${this.csDetalheHtml(r)}</td></tr>` : ""}`;
+          </tr>${this.csAberto === String(r.id) ? `<tr class="docs-cs-det"><td colspan="9">${this.csDetalheHtml(r)}</td></tr>` : ""}`;
     };
     const corpo = ordem.map((id) => {
       const lista = grupos.get(id) || [];
       const nome = id ? this.nomeCentro(id) : "";
       const rotulo = id ? (nome ? id + " - " + nome : id) : "Sem centro de custo";
-      return `<tr class="docs-obra"><td colspan="8">${this.esc(rotulo)} <span>${lista.length}</span></td></tr>${lista.map(linha).join("")}`;
+      return `<tr class="docs-obra"><td colspan="9">${this.esc(rotulo)} <span>${lista.length}</span></td></tr>${lista.map(linha).join("")}`;
     }).join("");
     const tabela = rows.length
       ? `<div class="cc-scroll"><table class="cc-table docs-cc-table">
-          <colgroup><col style="width:118px"><col style="width:118px"><col><col style="width:70px"><col style="width:110px"><col style="width:16%"><col style="width:170px"><col style="width:250px"></colgroup>
+          <colgroup><col style="width:112px"><col style="width:118px"><col><col style="width:62px"><col style="width:104px"><col style="width:13%"><col style="width:210px"><col style="width:120px"><col style="width:200px"></colgroup>
           <thead><tr>
             ${this.th("quando", "Quando")}
             ${this.th("tipo", "Documento")}
@@ -1712,6 +1753,7 @@ const DocAssinaturaApp = {
             ${this.th("titulo", "Título")}
             ${this.th("unidade", "Unidade")}
             ${this.th("quem", "Gerado por")}
+            <th title="Enviado pelo Integra para assinatura digital na Clicksign">Assinatura digital</th>
             <th>Situação</th>
             <th class="is-center">Ações</th>
           </tr></thead>

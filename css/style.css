@@ -16041,3 +16041,42 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-doc-et li small { display: block; color: #64748b; font-size: .8rem; margin-top: 2px; }
 .rg-doc-et li .btn { white-space: nowrap; }
 .rg-doc-vazio { margin: 0; color: #94a3b8; font-size: .85rem; }
+
+/* 14/12/2026: Documentos para assinar · coluna "Assinatura digital" e painel das assinaturas */
+.docs-cs-nao { color: #94a3b8; font-size: .76rem; }
+.docs-cs-col { position: relative; display: flex; flex-direction: column; gap: 3px; width: 100%; border: 1px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; border-radius: 8px; padding: 5px 22px 6px 8px; font: inherit; text-align: left; cursor: pointer; }
+.docs-cs-col b { font-size: .78rem; }
+.docs-cs-via { font-size: .66rem; font-weight: 600; opacity: .8; }
+.docs-cs-col i { display: block; height: 4px; background: #dbeafe; border-radius: 99px; overflow: hidden; }
+.docs-cs-col u { display: block; height: 100%; background: #2563eb; }
+.docs-cs-seta { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); font-size: .6rem; opacity: .7; }
+.docs-cs-col.ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; } .docs-cs-col.ok u { background: #16a34a; } .docs-cs-col.ok i { background: #d1fae5; }
+.docs-cs-col.atr { background: #fffbeb; border-color: #fde68a; color: #92400e; } .docs-cs-col.atr u { background: #f59e0b; }
+.docs-cs-col.erro { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.docs-cs-col.aberto { box-shadow: 0 0 0 2px #2563eb33; }
+.docs-cs-box { border: 1px solid #dbeafe; border-left: 4px solid #2563eb; border-radius: 10px; padding: 12px 14px; background: #fff; }
+.docs-cs-box.fechado { border-color: #a7f3d0; border-left-color: #16a34a; }
+.docs-cs-box.fechado .docs-cs-cab b { color: #065f46; }
+.docs-cs-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.docs-cs-cab > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.docs-cs-cab > div:first-child b { font-size: .92rem; }
+.docs-cs-cab > div:first-child span { font-size: .76rem; color: #64748b; }
+.docs-cs-prog { min-width: 180px; font-size: .78rem; color: #475569; text-align: right; }
+.docs-cs-prog b { font-size: .95rem; color: #0f172a; }
+.docs-cs-prog i { display: block; height: 6px; margin-top: 4px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+.docs-cs-prog u { display: block; height: 100%; background: #16a34a; }
+.docs-cs-passos { display: flex; flex-direction: column; gap: 8px; }
+.docs-cs-passo { display: flex; gap: 10px; align-items: flex-start; }
+.docs-cs-pn { flex: 0 0 26px; height: 26px; border-radius: 50%; background: #cbd5e1; color: #fff; font-weight: 700; font-size: .78rem; display: flex; align-items: center; justify-content: center; margin-top: 4px; }
+.docs-cs-passo.ok .docs-cs-pn { background: #16a34a; }
+.docs-cs-pc { flex: 1; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; background: #f8fafc; }
+.docs-cs-passo.ok .docs-cs-pc { background: #f0fdf4; border-color: #bbf7d0; }
+.docs-cs-pt { font-size: .68rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+.docs-cs-pessoa { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; border-top: 1px dashed #e2e8f0; }
+.docs-cs-pessoa:first-of-type { border-top: 0; }
+.docs-cs-pessoa b { font-size: .82rem; color: #0f172a; }
+.docs-cs-papel { margin-left: 8px; font-size: .7rem; font-weight: 600; color: #475569; background: #e2e8f0; border-radius: 99px; padding: 1px 8px; }
+.docs-cs-st { font-size: .76rem; font-weight: 700; border-radius: 99px; padding: 2px 9px; white-space: nowrap; }
+.docs-cs-st.ok { background: #dcfce7; color: #166534; } .docs-cs-st.esp { background: #eff6ff; color: #1e40af; }
+.docs-cs-st.atr { background: #fef3c7; color: #92400e; } .docs-cs-st.erro { background: #fee2e2; color: #991b1b; }
+.docs-cs-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
