@@ -562,6 +562,8 @@
   });
 
   // na Análise livre, a barra das abas novas fica em cima da tela de antes
+  if (A._abasOk) return; // carregado uma vez só (não embrulhar duas vezes)
+  A._abasOk = true;
   const htmlAbasAreaVelho = A.htmlAbasArea;
   A.htmlAbasArea = function () { this.estilosAbas(); return `<div class="oab">${this.topoAbas()}${this.barraAbas()}</div>` + htmlAbasAreaVelho.call(this); };
   // fora da Análise livre, "abrir no Detalhamento" vira a análise rápida
