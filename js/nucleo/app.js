@@ -20320,7 +20320,17 @@ function renderCustomerOccurrences() {
     const isDommus = String(occ.origem || "") === "dommus" || String(occ.canal || "") === "WhatsApp Dommus" || String(occ.id || "").indexOf("dommus-") === 0;
     const dommusFalha = isDommus && (String(occ.id || "").indexOf("dommus-falha-") === 0 || /^WHATSAPP DOMMUS N[ÃA]O ENVIADO/i.test(String(occ.text || "")));
     const dommusResposta = isDommus && !dommusFalha && occ.iniciativa === "Receptivo";
-    if (isDommus && !isNexLocked) {
+    // 14/12/2026: registros da renegociação (proposta, aceite, etapas, cancelamento, lançamento) com selo 🤝 e cor própria.
+    // São registros do sistema: não se editam nem se excluem.
+    const isReneg = String(occ.id || "").indexOf("reneg-") === 0 || String(occ.canal || "") === "Renegociação concluída";
+    const renegCancel = isReneg && /CANCELADA|descartada/i.test(String(occ.text || ""));
+    if (isReneg && !isNexLocked) {
+      card.style.setProperty('position', 'relative', 'important');
+      card.style.setProperty('background-color', renegCancel ? '#fef2f2' : '#fff7ed', 'important');
+      card.style.setProperty('border', '1px solid ' + (renegCancel ? '#fecaca' : '#fed7aa'), 'important');
+      card.style.setProperty('border-left', '5px solid ' + (renegCancel ? '#dc2626' : '#ea580c'), 'important');
+      tagsHtml += `<span style="background:${renegCancel ? '#fee2e2' : '#ffedd5'}; padding: 2px 6px; border-radius: 4px; font-size: 0.65rem; color:${renegCancel ? '#991b1b' : '#9a3412'}; font-weight: 700;"><i data-lucide="handshake" style="width: 10px; height: 10px; display: inline-block; margin-right: 2px;"></i>Renegociação${renegCancel ? " cancelada" : ""}</span>`;
+    } else if (isDommus && !isNexLocked) {
       card.style.setProperty('position', 'relative', 'important');
       card.style.setProperty('background-color', dommusFalha ? '#fef2f2' : '#effaf3', 'important');
       card.style.setProperty('border', '1px solid ' + (dommusFalha ? '#fecaca' : '#a7e8c0'), 'important');
@@ -20478,6 +20488,8 @@ function renderCustomerOccurrences() {
               <i data-lucide="mail" style="width:10px; height:10px;"></i> Abrir Notificações
             </button>
           `);
+      } else if (isReneg) {
+          // registro da renegociação: sem Editar/Excluir/Errata.
       } else if (isWithin24h && isAuthor) {
           btns.push(`
             <button class="btn btn-outline btn-sm" style="padding: 2px 6px; font-size: 0.65rem; display: inline-flex; align-items: center; gap: 2px;" onclick="editOccurrenceReal(${AppState.selectedCustomerId}, '${occ.date}')">
