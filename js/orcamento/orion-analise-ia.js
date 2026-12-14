@@ -94,7 +94,7 @@
       }));
       // evolução mensal (mesma série do gráfico do Resumo)
       const t = a.total, kN = mld ? "n_mldu" : "n", kR = mld ? "ref_mldu" : "ref", kA = mld ? "ant_mldu" : "ant";
-      const corte = A.modoOrc() ? (Number(d.corte) || 0) : A.corteFc();
+      const corte = A.modoOrc() ? A.corteTela() : A.corteFc(); // Orçado: corte da tela (calendário, com o pago dos meses não fechados)
       const ms = A.mesesSel();
       const mensal = MESES.map((m, i) => {
         const o = { mes: m, orcado: mil((t[kR] || [])[i] || 0) };
@@ -112,9 +112,11 @@
       const filtros = {
         departamento: dep || (perm ? "Todos os departamentos da pessoa" : "Todos os departamentos"),
         ano: Number(A.ano),
-        modo: A.modoOrc() ? "Orçado: orçado × realizado; só os meses fechados têm realizado e variação" : `Forecast ${A.rotForecast()}: realizado até ${MESES[corte - 1] || "–"} + forecast nos meses seguintes, comparado com o orçado`,
+        modo: A.modoOrc() ? "Orçado: orçado × realizado; só os meses com realizado (até o corte da tela) têm variação; o mês em andamento e os seguintes são só orçado" : `Forecast ${A.rotForecast()}: realizado até ${MESES[corte - 1] || "–"} + forecast nos meses seguintes, comparado com o orçado`,
         periodo: A.rotPerTela(),
-        ultimo_mes_fechado: d.corte ? `${MESES[d.corte - 1]}/${String(A.ano).slice(2)}` : "nenhum",
+        ultimo_mes_fechado: (A.modoOrc() ? A.corteTela() : d.corte) ? `${MESES[(A.modoOrc() ? A.corteTela() : d.corte) - 1]}/${String(A.ano).slice(2)}` : "nenhum",
+        fechado_em_configuracoes_ate: d.corte ? `${MESES[d.corte - 1]}/${String(A.ano).slice(2)}` : "nenhum",
+        meses_pagos_ainda_nao_fechados: A.modoOrc() && A.mesesNaoFechados().length ? A.rotMeses(A.mesesNaoFechados()) + " (realizado pelo pago no Sienge; pode mudar até o fechamento)" : undefined,
         meses_fechados_no_periodo: A.rotMeses(A.mesesFechadosTela(), "nenhum"),
         visao: mld ? "Consolidada (MLDU, % de consolidação de cada empresa)" : "Individual (100% da empresa)",
         referencia_da_variacao: D.refNome,
@@ -135,7 +137,7 @@
           real_ano_anterior: D.comA ? mil(x.ant) : undefined,
           // totais prontos (teste de 14/12/2026: o Haiku errou somando os meses de cabeça)
           orcado_dos_meses_ainda_abertos: A.modoOrc() && x.n != null && x.rb !== x.ref ? mil(x.ref - x.rb) : undefined,
-          meses_ainda_abertos: A.modoOrc() && x.n != null && x.rb !== x.ref ? MESES.filter((_, i) => i >= (Number(d.corte) || 0) && (!ms || ms.indexOf(i + 1) >= 0)).join(", ") : undefined,
+          meses_ainda_abertos: A.modoOrc() && x.n != null && x.rb !== x.ref ? MESES.filter((_, i) => i >= A.corteTela() && (!ms || ms.indexOf(i + 1) >= 0)).join(", ") : undefined,
           real_ano_anterior_nos_meses_fechados: D.comA && A.mesesFechadosTela().length ? mil(A.mesesFechadosTela().reduce((s, m) => s + ((t[kA] || [])[m - 1] || 0), 0)) : undefined,
           observacao: x.v == null ? "Sem mês fechado no período: não há realizado nem variação; para ver para onde o ano vai, use o modo Forecast." : ""
         },
