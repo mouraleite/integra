@@ -2291,3 +2291,17 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 /* 14/12/2026: SDR — cor do cartão pela faixa do score */
 .u-hero.sd-reg { background: linear-gradient(135deg, #1e40af, #2563eb); }
 .u-hero.sd-ate { background: linear-gradient(135deg, #b45309, #d97706); }
+/* 14/12/2026: Parceiros › Relatórios em lista (como o menu de tópicos) */
+.pc-rel-intro { margin: 2px 2px 10px; color: #475569; font-size: .86rem; }
+.pc-rel-lista { display: grid; gap: 10px; margin-bottom: 12px; }
+.pc-rel-item { display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; background: #fff; border: 1px solid #e2e8f0; border-left: 4px solid #475569; border-radius: 14px; padding: 14px; font: inherit; color: inherit; cursor: pointer; box-shadow: 0 2px 8px rgba(15,23,42,.05); }
+.pc-rel-item:active { background: #f8fafc; }
+.pc-rel-item .pc-rel-ic { flex: none; width: 44px; height: 44px; border-radius: 12px; background: #f1f5f9; display: grid; place-items: center; font-size: 1.4rem; }
+.pc-rel-item-tx { flex: 1; min-width: 0; }
+.pc-rel-item-tx b { display: block; font-size: 1rem; color: #0f172a; }
+.pc-rel-item-tx small { display: block; color: #475569; font-size: .82rem; margin: 2px 0 6px; }
+.pc-rel-item-tx ul { margin: 0 0 6px; padding-left: 18px; color: #334155; font-size: .8rem; }
+.pc-rel-item-tx li { margin: 2px 0; }
+.pc-rel-item-tx em { font-style: normal; font-size: .74rem; color: #105436; font-weight: 600; }
+.pc-rel-item .pc-topico-seta { align-self: center; color: #94a3b8; font-size: 1.4rem; }
+.pc-rel-volta { margin: 0 0 10px; }
