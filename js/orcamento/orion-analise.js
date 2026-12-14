@@ -1643,7 +1643,7 @@ function criarOrionAnalise(cfg) {
     const juntaPlano = (x) => {
       if (x.tipo !== "plano") return (x.filhos || []).forEach(juntaPlano);
       const k = String(x.codigo);
-      const SS = ["n", "ref", "n_mldu", "ref_mldu", "ant", "ant_mldu"];
+      const SS = ["n", "ref", "n_mldu", "ref_mldu", "ant", "ant_mldu", "pago", "pago_mldu"]; // pago: FY do Orçado (14/12/2026)
       if (!planos.has(k)) planos.set(k, Object.assign({ tipo: "plano_total", codigo: k, nome: nomePl(k, x.nome), folhas: [], per: { ytd: {}, ytg: {}, fy: {} } }, ...SS.map((q) => ({ [q]: new Array(12).fill(0) }))));
       const p = planos.get(k);
       p.folhas.push(x); // folha "E|centro|grupo|plano": a janela rápida desce por ela até os títulos
