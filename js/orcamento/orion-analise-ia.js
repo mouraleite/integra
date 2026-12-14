@@ -276,7 +276,11 @@
           if (k.tom === "destaque") { doc.setFillColor(236, 247, 241); doc.roundedRect(x, yy, bw, bh, 2, 2, "FD"); } else doc.roundedRect(x, yy, bw, bh, 2, 2, "S");
           doc.setFillColor(...c); doc.rect(x, yy + 2, 1.2, bh - 4, "F");
           doc.setTextColor(...CINZA); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.text(doc.splitTextToSize(T(k.rotulo), bw - 6)[0], x + 4, yy + 6);
-          doc.setTextColor(15, 23, 42); doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.text(doc.splitTextToSize(T(k.valor), bw - 6)[0], x + 4, yy + 13);
+          // valor longo (ex.: "Contratos PJ: -R$ 304 mil"): diminui a fonte até caber, em vez de cortar
+          doc.setTextColor(15, 23, 42); doc.setFont("helvetica", "bold");
+          let fs = 13; doc.setFontSize(fs);
+          while (fs > 8 && doc.getTextWidth(T(k.valor)) > bw - 6) { fs -= 0.5; doc.setFontSize(fs); }
+          doc.text(doc.splitTextToSize(T(k.valor), bw - 6)[0], x + 4, yy + 13);
           if (k.sub) { doc.setTextColor(...c); doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.text(doc.splitTextToSize(T(k.sub), bw - 6)[0], x + 4, yy + 18); }
         });
         y += Math.ceil(kp.length / por) * (bh + gap) + 3;
