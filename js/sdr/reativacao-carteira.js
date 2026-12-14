@@ -23,6 +23,9 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   };
   const FAIXAS = [["exc", "Excelente", "800+", 800, 1001], ["bom", "Bom", "650 a 799", 650, 800], ["reg", "Regular", "450 a 649", 450, 650]];
+  const ORDEM_FX = ["reg", "bom", "exc"]; // do pior para o melhor: escolher uma faixa inclui as melhores
+  const aPartirDe = (k) => { const i = ORDEM_FX.indexOf(k); return i < 0 ? ["bom", "exc"] : ORDEM_FX.slice(i); };
+  const faixaMin = (l) => ORDEM_FX.find((k) => (l || []).includes(k)) || "bom";
   const faixaDe = (s) => { const f = FAIXAS.find((x) => s >= x[3] && s < x[4]); return f ? f[0] : ""; };
   const RAIOS = [10, 20, 30, 50, 80, 120, 200];
   const UFS = { AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia", CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais", PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí", RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe", TO: "Tocantins" };
@@ -98,6 +101,8 @@
 #${ROOT} .rc-sseg span { font-size: .78rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 #${ROOT} .rc-sseg small { font-size: .68rem; opacity: .9; }
 #${ROOT} .rc-sseg.on { background: var(--cor); color: #fff; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+#${ROOT} .rc-sseg.min { box-shadow: inset 0 0 0 3px rgba(255,255,255,.85), inset 0 -3px 0 rgba(0,0,0,.25); }
+#${ROOT} .rc-sseg.min span::before { content: "≥ "; }
 #${ROOT} .rc-sseg.off { background: color-mix(in srgb, var(--cor) 10%, #fff); color: color-mix(in srgb, var(--cor) 60%, #fff); cursor: not-allowed; }
 #${ROOT} .rc-fgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 40%); gap: 18px; align-items: start; }
 #${ROOT} .rc-mapa { height: 330px; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
@@ -325,7 +330,7 @@
         "Score interno ML": x.score, Faixa: x.faixa && x.faixa.nome ? x.faixa.nome : (u.faixaSc && u.faixaSc(x.score) ? u.faixaSc(x.score).nome : ""), Veredito: x.veredito || "",
         Histórico: u.lotesTxt ? u.lotesTxt(x) : "", Observações: (x.obs || []).concat(x.pendencias || []).join(" | ") }));
       const ws = XLSX.utils.json_to_sheet(linhas, { origin: "A3" });
-      XLSX.utils.sheet_add_aoa(ws, [["Reativação de carteira · " + ((a.emp && a.emp.nome) || "") + " · raio de " + this.regras.raio + " km · score " + FAIXAS.filter((f) => this.regras.faixas.includes(f[0])).map((f) => f[1]).join(", ") + " · " + new Date().toLocaleDateString("pt-BR")]], { origin: "A1" });
+      XLSX.utils.sheet_add_aoa(ws, [["Reativação de carteira · " + ((a.emp && a.emp.nome) || "") + " · raio de " + this.regras.raio + " km · score a partir de " + ((FAIXAS.find((f) => f[0] === faixaMin(this.regras.faixas)) || [])[1] || "") + " · " + new Date().toLocaleDateString("pt-BR")]], { origin: "A1" });
       ws["!cols"] = [34, 18, 16, 22, 12, 12, 12, 16, 30, 50].map((w) => ({ wch: w }));
       ws["!autofilter"] = { ref: "A3:J" + (L.length + 3) };
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Reativação");
@@ -355,7 +360,7 @@
     render() {
       const r = this.raiz(); if (!r) return;
       const u = U(), g = this.regras;
-      if (!Array.isArray(g.faixas) || !g.faixas.length) g.faixas = ["exc", "bom"];
+      g.faixas = aPartirDe(faixaMin(Array.isArray(g.faixas) ? g.faixas : []));
       if (!document.getElementById("rc-css")) { const st = document.createElement("style"); st.id = "rc-css"; st.textContent = CSS; document.head.appendChild(st); }
       const emps = this.emps;
       const e = this.empAtual();
@@ -377,8 +382,8 @@
               : `<select id="rc-emp" class="form-control rc-sel"><option value="">Escolha o empreendimento…</option>${emps.map((x) => `<option value="${esc(x.id)}"${x.id === g.emp ? " selected" : ""}>${esc(x.nome)} · ${x.d} disponíve${x.d === 1 ? "l" : "is"}</option>`).join("")}</select>`}
             ${e ? `<span class="rc-sub" style="margin:0">📍 ${esc(this.cidadeDoEmp(e) || "cidade não identificada")} · ${e.d} de ${e.total} lotes disponíveis</span>` : ""}</div>
           <div class="rc-linha"><span class="rc-rot">Raio</span><div class="rc-raio"><input type="range" id="rc-raio" min="5" max="200" step="5" value="${g.raio}"><b id="rc-raio-v">${g.raio} km</b></div></div>
-          <div class="rc-linha"><span class="rc-rot">Score</span><div class="rc-sbar">${[["", "Risco alto", "0–299", "#dc2626", 300], ["", "Atenção", "300–449", "#d97706", 150]].concat(FAIXAS.slice().reverse().map((f) => [f[0], f[1], f[2].replace(" a ", "–"), { exc: "#15803d", bom: "#0d9488", reg: "#2563eb" }[f[0]], f[4] > 1000 ? 200 : f[4] - f[3]])).map(([k, n, faixa, cor, larg]) =>
-            k ? `<button type="button" class="rc-sseg${g.faixas.includes(k) ? " on" : ""}" data-fx="${k}" style="flex:${larg};--cor:${cor}" title="Toque para incluir ou tirar"><span>${n}${this.rel ? ` · ${contaF(k)}` : ""}</span><small>${faixa}</small></button>`
+          <div class="rc-linha"><span class="rc-rot">Score mínimo</span><div class="rc-sbar">${[["", "Risco alto", "0–299", "#dc2626", 300], ["", "Atenção", "300–449", "#d97706", 150]].concat(FAIXAS.slice().reverse().map((f) => [f[0], f[1], f[2].replace(" a ", "–"), { exc: "#15803d", bom: "#0d9488", reg: "#2563eb" }[f[0]], f[4] > 1000 ? 200 : f[4] - f[3]])).map(([k, n, faixa, cor, larg]) =>
+            k ? `<button type="button" class="rc-sseg${g.faixas.includes(k) ? " on" : ""}${k === faixaMin(g.faixas) ? " min" : ""}" data-fx="${k}" style="flex:${larg};--cor:${cor}" title="Toque para buscar a partir desta faixa (ela e as melhores)"><span>${n}${this.rel ? ` · ${contaF(k)}` : ""}</span><small>${faixa}</small></button>`
               : `<div class="rc-sseg off" style="flex:${larg};--cor:${cor}" title="Não entra na reativação"><span>${n}</span><small>${faixa}</small></div>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Quem</span><div class="rc-chips">${[["todos", "Todos com histórico"], ["quitaram", "Já quitaram"], ["emdia", "Com lote em dia"], ["semlote", "Sem lote ativo hoje"]].map(([k, n]) => `<button type="button" class="rc-chip${g.publico === k ? " on" : ""}" data-pub="${k}">${n}</button>`).join("")}</div></div>
           ${a && a.raio < g.raio ? `<div class="rc-aviso" style="margin-top:8px;">O raio aumentou depois da busca: toque em Buscar de novo para incluir as cidades novas.</div>` : ""}
@@ -402,7 +407,7 @@
             ${v.cid ? `<button type="button" class="rc-chip" data-cid="">× limpar cidade</button>` : ""}</div>
           ${a.semGeo ? `<p class="rc-sub" style="margin:6px 0 0;">${a.semGeo} cidade(s) de clientes não foram localizadas no mapa e ficaram de fora.</p>` : ""}
           <div id="rc-tab"></div>
-        </div>` : `<div class="rc-card rc-como"><b>Como usar:</b> 1) escolha o empreendimento · 2) o raio · 3) as faixas de score · 4) toque em <b>Buscar clientes</b>. Depois, filtre na hora por veredito, cidade ou nome, sem buscar de novo.</div>`}`;
+        </div>` : `<div class="rc-card rc-como"><b>Como usar:</b> 1) escolha o empreendimento · 2) o raio · 3) o score mínimo (a faixa escolhida e as melhores) · 4) toque em <b>Buscar clientes</b>. Depois, filtre na hora por veredito, cidade ou nome, sem buscar de novo.</div>`}`;
       this.pintarTabela();
       this.ligar();
       if (this.rodando) this.pintarProg();
@@ -447,8 +452,7 @@
       }
       this.montarMapa();
       r.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => {
-        const k = b.dataset.fx, i = g.faixas.indexOf(k);
-        if (i >= 0) { if (g.faixas.length > 1) g.faixas.splice(i, 1); } else g.faixas.push(k);
+        g.faixas = aPartirDe(b.dataset.fx);
         this.salvarRegras(); this.render(); }; });
       r.querySelectorAll("[data-pub]").forEach((b) => { b.onclick = () => { g.publico = b.dataset.pub; this.salvarRegras(); this.render(); }; });
       r.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => { v.ver = b.dataset.ver; this.render(); }; });
