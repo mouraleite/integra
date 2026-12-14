@@ -949,8 +949,9 @@
         </div>` : "";
       return `<div class="bc-novo"><div class="bc-card">
         <h4 style="margin:0 0 4px;color:#14532d">➕ O que o cliente vai pedir neste assunto?</h4>
-        <div class="bc-meta" style="margin-bottom:8px">Explique como explicaria a uma pessoa nova: o que o cliente pede, quando, o que conferir, documentos, prazos e como termina. Pode falar: toque em 🎤.</div>
+        <div class="bc-meta" style="margin-bottom:8px">Explique como explicaria a uma pessoa nova: o que o cliente pede, quando, o que conferir, documentos, prazos e como termina. Pode falar (🎤) ou subir o procedimento, manual ou planilha que já usam.</div>
         <textarea data-bccltxt rows="6" maxlength="12000" placeholder="Ex.: o cliente que já pagou tudo pede um documento que prove a quitação…"${N.etapa === "conferindo" ? " disabled" : ""}>${esc(C.rascunho || "")}</textarea>
+        ${this.htmlArqsNovo(N)}
         <div class="bc-bts"><button class="bc-bt bc-cl-mic${C.gravando ? " on" : ""}" data-bcclmic>${C.gravando ? "⏹ Parar" : "🎤 Falar"}</button>
           <button class="bc-bt pri" data-bcnovoconf${N.etapa === "conferindo" ? " disabled" : ""}>${N.etapa === "conferindo" ? "Conferindo se já existe…" : "Conferir e começar"}</button>
           <button class="bc-bt" data-bcnovovoltar>Voltar</button>
@@ -958,6 +959,13 @@
         <div class="bc-cl-nota" id="bc-cl-nota">${esc(C.nota || "")}</div>
         ${dup}
       </div></div>`;
+    },
+    // 14/12/2026: arquivos de apoio já na tela de entrada (vão junto para o assunto e para o Claude).
+    htmlArqsNovo(N) {
+      const arqs = N.arquivos || [], tam = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+      return `<div class="bc-cl-arqs">${arqs.map((f, i) => `<div class="bc-cl-arq">📎 <a href="#" data-bcnvabrir="${i}" title="Abrir">${esc(f.nome)}</a><small>${esc(tam(f.tam || 0))}</small><button data-bcnvrem="${i}" title="Remover">🗑️</button></div>`).join("")}</div>
+        <div class="bc-bts" style="margin:0 0 4px"><label class="bc-bt" style="cursor:pointer">📎 Subir arquivo de apoio<input type="file" data-bcnvarq multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.xlsx,.xls,application/pdf,image/*,text/plain" style="display:none"${N.etapa === "conferindo" ? " disabled" : ""}></label>
+          <span class="bc-meta" style="align-self:center">Opcional · PDF, imagem, planilha Excel, CSV ou TXT · até 10 arquivos de 20 MB${arqs.length ? " · " + arqs.length + " arquivo(s)" : ""}</span></div>`;
     },
     htmlAssDup() {
       const R = this.assDup; if (!R || !R.assunto) return "";
@@ -975,8 +983,10 @@
       const N = this.novoAss, C = this.cl || (this.cl = {});
       if (C.gravando) await this.clPararGravacao();
       if (C.transcrevendo) await C.transcrevendo;
-      const texto = String(C.rascunho || "").trim();
-      if (texto.length < 8) return toast("Explique o que o cliente vai pedir neste assunto.", "warning");
+      const arqs = N.arquivos || [];
+      let texto = String(C.rascunho || "").trim();
+      if (texto.length < 8 && !arqs.length) return toast("Explique o que o cliente vai pedir neste assunto ou suba um arquivo de apoio.", "warning");
+      if (texto.length < 8) texto = "Monte o assunto a partir dos arquivos anexados: " + arqs.map((f) => f.nome).join(", ") + ".";
       N.etapa = "conferindo"; N.res = null; N.difAberta = false; this.render();
       let R = null;
       try { R = await this.clApi({ acao: "parecido", texto }); }
@@ -988,11 +998,16 @@
     criarNovo(texto, dif) {
       const R = this.novoAss && this.novoAss.res;
       this.assEd = this.assuntoVazio(); this.assOrig = null; this.assDup = null;
+      this.levarArquivosNovo();
       if (dif && R && R.assunto) this.assEd.diferenca = { texto: dif, de: R.assunto.id, titulo: R.assunto.titulo, por: usuario(), em: new Date().toISOString() };
       this.assEd.conferido = { veredito: R ? R.veredito : "novo", em: new Date().toISOString() };
       this.novoAss = null;
       this.cl = { rascunho: texto + (dif && R ? "\n\nDiferença em relação ao assunto existente \"" + R.assunto.titulo + "\": " + dif : ""), aberto: true };
       this.render(); this.clEnviar();
+    },
+    levarArquivosNovo() {
+      const N = this.novoAss;
+      if (N && N.pasta && (N.arquivos || []).length) { this.assEd.pasta = N.pasta; this.assEd.arquivos = N.arquivos.slice(); }
     },
     htmlAssEditor() {
       const a = this.assEd, L = a.etapas;
@@ -1059,8 +1074,8 @@
         <summary><b>🤖 Montar com o Claude</b> <small>suba procedimentos e manuais, explique por texto ou áudio, e ele monta o contexto e o fluxo</small></summary>
         ${C.desfazer ? `<div class="bc-cl-faixa" style="margin-top:10px"><span>✨ O Claude atualizou o assunto: ${esc(C.desfazer.resumo)}. Confira e clique em <b>Salvar assunto</b>.</span><button class="bc-bt" data-bccldesfazer>Desfazer</button></div>` : ""}
         <div class="bc-cl-arqs">${arqs.map((f, i) => `<div class="bc-cl-arq">📎 <a href="#" data-bcclabrir="${i}" title="Abrir">${esc(f.nome)}</a><small>${esc(tam(f.tam || 0))} · ${esc(String(f.por || "").split(" ")[0])}</small><button data-bcclrem="${i}" title="Remover">🗑️</button></div>`).join("")}</div>
-        <div class="bc-bts" style="margin:0"><label class="bc-bt" style="cursor:pointer">📎 Subir arquivo<input type="file" data-bcclarq multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,application/pdf,image/*,text/plain" style="display:none"></label>
-          <span class="bc-meta" style="align-self:center">PDF, imagem ou TXT · até 10 arquivos de 20 MB${arqs.length ? " · " + arqs.length + " arquivo(s)" : ""}</span></div>
+        <div class="bc-bts" style="margin:0"><label class="bc-bt" style="cursor:pointer">📎 Subir arquivo<input type="file" data-bcclarq multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.xlsx,.xls,application/pdf,image/*,text/plain" style="display:none"></label>
+          <span class="bc-meta" style="align-self:center">PDF, imagem, Excel, CSV ou TXT · até 10 arquivos de 20 MB${arqs.length ? " · " + arqs.length + " arquivo(s)" : ""}</span></div>
         <div class="bc-cl-conv" id="bc-cl-conv">${msgs.length ? msgs.map((m) => `<div class="bc-cl-msg ${m.de === "claude" ? "claude" : "eu"}">${esc(m.texto)}${m.de === "claude" && m.perguntas && m.perguntas.length ? "\n\n" + m.perguntas.map((p) => "❓ " + esc(p)).join("\n") : ""}</div>`).join("")
           : `<div class="bc-meta">Explique o processo como explicaria a uma pessoa nova: quando o cliente pede, o que conferir, quais documentos, prazos e como termina. O Claude monta e faz perguntas quando faltar algo.</div>`}
           ${C.enviando ? `<div class="bc-cl-msg claude">✍️ Montando…</div>` : ""}</div>
@@ -1112,14 +1127,30 @@
       const inp = r.querySelector("[data-bcclarq]");
       if (inp) inp.onchange = () => { const L = Array.from(inp.files || []); inp.value = ""; this.clSubir(L); };
     },
-    async clSubir(L) {
-      const a = this.assEd; if (!a.arquivos) a.arquivos = [];
+    // 14/12/2026: Excel vira um CSV por aba (o Claude lê CSV como texto); o resto sobe como está.
+    async clExcelParaCsv(f) {
+      const X = window.XLSX; if (!X) throw new Error("o leitor de planilhas não carregou; salve como CSV ou PDF");
+      const wb = X.read(new Uint8Array(await f.arrayBuffer()), { type: "array" });
+      const base = f.name.replace(/\.xlsx?$/i, "");
+      return wb.SheetNames.map((aba) => {
+        const csv = X.utils.sheet_to_csv(wb.Sheets[aba], { blankrows: false }).slice(0, 200000);
+        return csv.trim() ? new File([csv], (wb.SheetNames.length > 1 ? base + " - " + aba : base) + ".csv", { type: "text/csv" }) : null;
+      }).filter(Boolean);
+    },
+    async clSubir(L0, alvo) {
+      const a = alvo || this.assEd; if (!a.arquivos) a.arquivos = [];
+      if (!a.pasta) a.pasta = a.id || novoId("a");
       const F = window.ArquivosIntegra; if (!F) return toast("O armazenamento de arquivos não carregou. Atualize a página.", "error");
+      const L = [];
+      for (const f of L0) {
+        if (/\.xlsx?$/i.test(f.name)) { try { L.push(...(await this.clExcelParaCsv(f))); } catch (e) { toast(f.name + ": " + (e.message || e), "warning"); } }
+        else L.push(f);
+      }
       for (const f of L) {
         if (a.arquivos.length >= 10) { toast("Use no máximo 10 arquivos por assunto.", "warning"); break; }
         if (f.size > 20 * 1024 * 1024) { toast(f.name + ": maior que 20 MB.", "warning"); continue; }
-        if (!/\.(pdf|png|jpe?g|webp|txt|md|csv)$/i.test(f.name)) { toast(f.name + ": envie em PDF, imagem ou TXT (Word e Excel: salve como PDF).", "warning"); continue; }
-        const caminho = "base-conhecimento/" + this.pastaAss() + "/" + Date.now().toString(36) + "-" + f.name.replace(/[^\w.\- ]+/g, "_").slice(-80);
+        if (!/\.(pdf|png|jpe?g|webp|txt|md|csv)$/i.test(f.name)) { toast(f.name + ": envie em PDF, imagem, planilha Excel, CSV ou TXT (Word: salve como PDF).", "warning"); continue; }
+        const caminho = "base-conhecimento/" + a.pasta + "/" + Date.now().toString(36) + "-" + f.name.replace(/[^\w.\- ]+/g, "_").slice(-80);
         this.clNota("Enviando " + f.name + "…");
         try {
           const ref = F.ref(window.firebaseStorage, caminho);
@@ -1241,7 +1272,19 @@
         on("[data-bcclmic]", () => (C.gravando ? this.clPararGravacao() : this.clGravar()));
         on("[data-bcnovoconf]", () => this.conferirNovo());
         on("[data-bcnovovoltar]", () => { if (C.gravando) this.clPararGravacao(); this.novoAss = null; this.cl = null; this.render(); });
-        on("[data-bcnovomanual]", () => { if (C.gravando) this.clPararGravacao(); const t = String(C.rascunho || "").trim(); this.novoAss = null; this.assEd = this.assuntoVazio(); this.assOrig = null; this.assDup = null; this.cl = t ? { rascunho: t, aberto: true } : null; this.render(); });
+        on("[data-bcnovomanual]", () => { if (C.gravando) this.clPararGravacao(); const t = String(C.rascunho || "").trim(); this.assEd = this.assuntoVazio(); this.levarArquivosNovo(); this.novoAss = null; this.assOrig = null; this.assDup = null; this.cl = t || (this.assEd.arquivos || []).length ? { rascunho: t, aberto: true } : null; this.render(); });
+        const N0 = this.novoAss;
+        on("[data-bcnvabrir]", async (b) => {
+          const f = (N0.arquivos || [])[Number(b.getAttribute("data-bcnvabrir"))]; if (!f) return;
+          try { const F = window.ArquivosIntegra; window.open(await F.getDownloadURL(F.ref(window.firebaseStorage, f.caminho)), "_blank"); } catch (e) { toast("Não foi possível abrir o arquivo.", "error"); }
+        });
+        on("[data-bcnvrem]", async (b) => {
+          const i = Number(b.getAttribute("data-bcnvrem")), f = (N0.arquivos || [])[i]; if (!f || !confirm("Remover o arquivo " + f.nome + "?")) return;
+          try { const F = window.ArquivosIntegra; await F.deleteObject(F.ref(window.firebaseStorage, f.caminho)); } catch (e) { /* já não existe */ }
+          N0.arquivos.splice(i, 1); this.render();
+        });
+        const nvi = r.querySelector("[data-bcnvarq]");
+        if (nvi) nvi.onchange = () => { const L = Array.from(nvi.files || []); nvi.value = ""; if (!N0.pasta) N0.pasta = novoId("a"); this.clSubir(L, N0); };
         const R = this.novoAss.res;
         on("[data-bcnovoabrir]", () => R && this.abrirAssunto(R.assunto.id));
         on("[data-bcnovoacres]", () => R && this.abrirAssunto(R.assunto.id, this.novoAss.texto));
