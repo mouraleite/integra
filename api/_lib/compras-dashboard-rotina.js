@@ -30,7 +30,7 @@ const isoDate = (v) => { const s = String(v == null ? "" : v).trim().slice(0, 10
 /* Mesmas regras de compras-dashboard.js (corte, compactar, expandir). */
 function corte(today) {
   const apiFrom = addDays(today, -89);
-  return { today, apiFrom, histEnd: addDays(apiFrom, -1), anoIni: shiftMonth(today, -7) };
+  return { today, apiFrom, histEnd: addDays(apiFrom, -1), anoIni: (Number(today.slice(0, 4)) - 1) + "-01-01" };
 }
 function compactar(row) {
   return [row.id, row.parcela || "", row.doc || "", row.docNome || "", row.issue || "", row.registered || "", row.due || "", Number(row.amount) || 0,
@@ -58,11 +58,14 @@ function mesesEntre(a, b) {
   return out;
 }
 
-/** Plano do dia a partir do que já está coberto (mesma conta do load() da tela, numa busca só). */
-function planoDoDia(today, cobertoAte) {
+/** Plano do dia a partir do que já está coberto (mesma conta do load() da tela, numa busca só).
+ *  14/12/2026 (Z93): o período começa em 1º de janeiro do ano anterior. Se o 1º mês salvo (inicio) é depois
+ *  disso, busca tudo desde o início do período (preenche os meses que faltam para trás). */
+function planoDoDia(today, cobertoAte, inicio) {
   const c = corte(today);
   const coberto = isoDate(cobertoAte);
-  const desde = !coberto || coberto < c.histEnd ? (coberto && coberto >= c.anoIni ? addDays(coberto, 1) : c.anoIni) : c.apiFrom;
+  const falta = !inicio || String(inicio).slice(0, 7) > c.anoIni.slice(0, 7);
+  const desde = falta ? c.anoIni : !coberto || coberto < c.histEnd ? (coberto && coberto >= c.anoIni ? addDays(coberto, 1) : c.anoIni) : c.apiFrom;
   return { desde, ate: today, fatias: fatiasDe(addDays(desde, -LOOKBACK), today) };
 }
 
@@ -78,6 +81,14 @@ async function ler(D, chave) {
 async function gravar(D, valores) {
   const r = await D.rpc("gravar_configuracoes", { p_valores: valores });
   if (r.error) throw new Error(r.error.message);
+}
+
+/* Menor AAAA-MM salvo (dados antigos, sem _meta.inicio). */
+async function primeiroMes(D) {
+  const r = await D.from("configuracoes").select("chave").like("chave", CACHE + "/2%").order("chave", { ascending: true }).limit(1);
+  if (r.error) throw new Error(r.error.message);
+  const k = r.data && r.data[0] ? String(r.data[0].chave).slice(CACHE.length + 1, CACHE.length + 8) : "";
+  return /^\d{4}-\d{2}$/.test(k) ? k : "";
 }
 
 /* ---------- Sienge ---------- */
@@ -132,7 +143,8 @@ async function gravarMeses(D, est) {
   }
   const meta = (await ler(D, CACHE + "/_meta")) || {};
   const agora = new Date().toISOString();
-  await gravar(D, { [CACHE + "/_meta"]: Object.assign(meta, { cobertoAte: est.ate, em: agora, posicao: agora, fonte: "rotina" }) });
+  const ini = [est.inicio, est.desde.slice(0, 7)].filter(Boolean).sort()[0];
+  await gravar(D, { [CACHE + "/_meta"]: Object.assign(meta, { cobertoAte: est.ate, inicio: ini, em: agora, posicao: agora, fonte: "rotina" }) });
   const del = await D.from("configuracoes").delete().like("chave", PREF + "novo_%");
   if (del && del.error) console.warn("[compras-dashboard-rotina] limpar área temporária: " + del.error.message);
 }
@@ -162,9 +174,10 @@ async function rodar(o) {
   if (est && est.lockAte && est.lockAte > Date.now() && !o.ignorarTrava) return Object.assign({ ocupado: true }, est);
   if (!est || est.dia !== hoje) {
     const meta = (await ler(D, CACHE + "/_meta")) || {};
-    const p = planoDoDia(hoje, meta.cobertoAte);
+    const inicio = meta.inicio || (await primeiroMes(D));
+    const p = planoDoDia(hoje, meta.cobertoAte, inicio);
     await D.from("configuracoes").delete().like("chave", PREF + "novo_%");
-    est = { dia: hoje, fase: "buscar", desde: p.desde, ate: p.ate, fatias: p.fatias, i: 0, tentativas: 0, iniciou: new Date().toISOString(), erro: "" };
+    est = { dia: hoje, fase: "buscar", inicio: inicio || "", desde: p.desde, ate: p.ate, fatias: p.fatias, i: 0, tentativas: 0, iniciou: new Date().toISOString(), erro: "" };
   }
   if (est.fase === "parado" && !o.cont) { est.fase = "buscar"; est.tentativas = 0; est.erro = ""; }
   if (est.fase === "parado") return est;

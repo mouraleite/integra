@@ -26507,16 +26507,20 @@ async function renegCarimbarAcordo(bytes, results, codigoPronto, opts) {
     const png = await pdf.embedPng(cru);
     const font = await pdf.embedFont(StandardFonts.Helvetica);
     const semAcento = function(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7E]/g, ""); };
-    const page = pdf.addPage([595.28, 841.89]);
     pdf.setSubject("INTEGRA|" + codigo);
     pdf.setKeywords(["INTEGRA", codigo]);
-    page.drawText("Autenticacao do documento", { x: 48, y: 760, size: 16, font: font, color: rgb(0.06, 0.2, 0.13) });
-    page.drawText("Codigo " + codigo, { x: 48, y: 732, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
-    page.drawText("Acordo", { x: 48, y: 708, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
-    page.drawText("Titulo: " + semAcento(info.titulo || "-").slice(0, 70), { x: 48, y: 686, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
-    page.drawText("Unidade: " + semAcento(info.unidade || "-").slice(0, 70), { x: 48, y: 668, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
-    page.drawText("Cliente: " + semAcento(info.cliente || "-").slice(0, 70), { x: 48, y: 650, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
-    page.drawImage(png, { x: 48, y: 460, width: 168, height: 168 });
+    if (typeof window.IntegraAutenticacaoPagina === "function") {
+      await window.IntegraAutenticacaoPagina(pdf, PDFLib, { codigo: codigo, tipo: "Acordo (termo de confissão de dívida)", titulo: info.titulo, unidade: info.unidade, cliente: info.cliente, qrPng: cru });
+    } else {
+      const page = pdf.addPage([595.28, 841.89]);
+      page.drawText("Autenticacao do documento", { x: 48, y: 760, size: 16, font: font, color: rgb(0.06, 0.2, 0.13) });
+      page.drawText("Codigo " + codigo, { x: 48, y: 732, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
+      page.drawText("Acordo", { x: 48, y: 708, size: 12, font: font, color: rgb(0.12, 0.16, 0.2) });
+      page.drawText("Titulo: " + semAcento(info.titulo || "-").slice(0, 70), { x: 48, y: 686, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
+      page.drawText("Unidade: " + semAcento(info.unidade || "-").slice(0, 70), { x: 48, y: 668, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
+      page.drawText("Cliente: " + semAcento(info.cliente || "-").slice(0, 70), { x: 48, y: 650, size: 11, font: font, color: rgb(0.2, 0.25, 0.3) });
+      page.drawImage(png, { x: 48, y: 460, width: 168, height: 168 });
+    }
     const out = new Uint8Array(await pdf.save());
     let aviso = "";
     try {

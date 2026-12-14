@@ -146,6 +146,10 @@
       "schedule": "*/10 0-1 * * *"
     },
     {
+      "path": "/api/clicksign-rotina",
+      "schedule": "*/30 2-9 * * *"
+    },
+    {
       "path": "/api/compras-dashboard-rotina",
       "schedule": "0 10 * * *"
     },

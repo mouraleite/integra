@@ -101,6 +101,25 @@ const saldoDe = (i) => Number(i.balanceDue != null ? i.balanceDue : (i.balance !
 const vencDe = (i) => String(i.dueDate || i.installmentDueDate || "").slice(0, 10);
 const idDe = (i) => Number(i.installmentId != null ? i.installmentId : i.id);
 
+/* Confere as parcelas do reparcelamento no título: existem, estão em aberto e quanto somam hoje. */
+async function conferirParcelasRemade(D, corpo) {
+  const ids = String(corpo.installments || "").split(",").map((x) => Number(String(x).replace(/\D/g, ""))).filter((n) => n > 0);
+  const parcelas = await parcelasDoTitulo(D, corpo.billReceivableId);
+  const porId = new Map(parcelas.map((i) => [idDe(i), i]));
+  const faltam = ids.filter((n) => !porId.has(n));
+  const leSaldo = parcelas.some((i) => saldoDe(i) > 0.009); // sem o campo de saldo, não conclui que estão pagas
+  const pagas = leSaldo ? ids.filter((n) => porId.has(n) && !(saldoDe(porId.get(n)) > 0.009)) : [];
+  const soma = ids.reduce((s, n) => s + (porId.has(n) ? saldoDe(porId.get(n)) : 0), 0);
+  const total = (corpo.paymentConditions || []).reduce((s, c) => s + (Number(c.totalValue) || 0), 0);
+  const resumo = ids.length + " parcelas no acordo; saldo delas no Sienge " + brl(soma) + "; total das condições " + brl(total)
+    + (faltam.length ? "; não existem no título: " + faltam.slice(0, 10).join(",") : "")
+    + (pagas.length ? "; já sem saldo: " + pagas.slice(0, 10).join(",") : "");
+  let bloqueio = "";
+  // Só bloqueia quando os ids casam com o título (se nenhum casar, o campo é outro: não conclui nada).
+  if (parcelas.length && faltam.length < ids.length && (faltam.length || pagas.length)) bloqueio = "O acordo inclui parcelas que não estão mais em aberto no Sienge (" + (faltam.concat(pagas)).slice(0, 10).join(", ") + "). Gere o acordo de novo com as parcelas atuais.";
+  return { resumo, bloqueio, soma, total };
+}
+
 /* 1ª parcela do acordo depois do sinal: a aberta com vencimento igual ao firstPayment da condição A1; sem ela, a 1ª
    aberta a partir de hoje. */
 function parcelaDoAcordo(parcelas, corpo, hoje) {
@@ -161,10 +180,14 @@ async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
       if (!(Number(corpo.billReceivableId) > 0) || !corpo.installments || !(corpo.paymentConditions || []).length) {
         return { ok: false, etapa: 8, motivo: "O acordo não tem parcelas suficientes para o reparcelamento." };
       }
+      // 14/12/2026: antes de lançar, confere as parcelas do acordo no Sienge; o 500 do Sienge vem sem motivo.
+      const conf = await conferirParcelasRemade(D, corpo).catch(() => null);
+      if (conf && conf.bloqueio) return { ok: false, etapa: 8, motivo: conf.bloqueio };
       try {
         await D.bol.sienge("/remade-installments", { method: "POST", body: corpo });
       } catch (e) {
-        return { ok: false, etapa: 8, motivo: "O Sienge recusou o reparcelamento: " + ((e && e.message) || e) };
+        try { console.log("[reneg-final] remade recusado", JSON.stringify({ titulo, status: e && e.status, conf: conf && conf.resumo, conds: (corpo.paymentConditions || []).map((c) => [c.conditionTypeId, c.installmentsNumber, c.firstPayment, c.totalValue]) })); } catch (x) {}
+        return { ok: false, etapa: 8, motivo: "O Sienge recusou o reparcelamento: " + ((e && e.message) || e) + (conf && conf.resumo ? " · Conferência: " + conf.resumo : "") };
       }
       await tabAuth.gravar(p.codigoAuth, { reparcelamentoEnviado: true, reparcelamentoEnviadoEm: new Date().toISOString() }, { merge: true });
     }
