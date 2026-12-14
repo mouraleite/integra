@@ -228,7 +228,7 @@
 .oab-tempo{margin-bottom:10px}.oab-tr,.oab-tl{display:flex;justify-content:space-between;font-size:11px;color:#64748b}.oab-tl{justify-content:flex-start;gap:16px}.oab-tl i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}.oab-tb{position:relative;height:14px;background:#f1f5f9;border-radius:7px;margin:3px 0}.oab-tb div{position:absolute;left:0;top:0;height:14px;border-radius:7px}
 .oab-bigs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.oab-big{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 12px}.oab-big span{display:block;font-size:12px;color:#64748b}.oab-big strong{display:block;font-size:20px;color:#0f172a}.oab-big small{font-size:11px;color:#64748b}.oab-big.bom small{color:#15803d;font-weight:600}.oab-big.ruim small{color:#b91c1c;font-weight:600}
 .oab-sec{font-weight:700;font-size:15px;margin:6px 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.oab-sec small,.oab-h small{font-weight:400;color:#64748b;font-size:12px}
-.oab-g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:12px}.oab-g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
+.oab-g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:12px}.oab-onde{grid-template-columns:repeat(auto-fit,minmax(440px,1fr))}.oab-g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
 .oab-c{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:12px;min-width:0}.oab-h{font-weight:700;margin-bottom:8px}.oab-lk{float:right;font-weight:500;font-size:12px;color:#1b8253;cursor:pointer;background:none;border:none}
 .oab-t{width:100%;border-collapse:collapse;font-size:12.5px}.oab-t th{text-align:right;color:#64748b;font-weight:600;padding:5px 6px;border-bottom:1px solid #e2e8f0;white-space:nowrap}.oab-t td{text-align:right;padding:5px 6px;border-bottom:1px solid #f1f5f9;white-space:nowrap}.oab-t th:first-child,.oab-t td:first-child{text-align:left;white-space:normal}.oab-t tr[onclick]{cursor:pointer}.oab-t tr[onclick]:hover td{background:#f0fdf4}
 .oab-t tr.g td{background:#f8fafc;font-weight:600}.oab-t tr.tot td{background:#105436;color:#fff;font-weight:700}.oab-t tr.tot td span{color:#fff!important}.oab-t tr.sub td:first-child{padding-left:22px}.oab-t tr.sub2 td:first-child{padding-left:40px}
@@ -309,7 +309,7 @@
       if (d.areas) areasT = this.tab(cab, d.areas.slice().sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).slice(0, 3).map((x) => Object.assign([this.esc(x.nome), this.fM(x.n.orcAte), this.fM(x.n.pagoAte), this.fV(x.n.v)], { on: `${NOME}.setAbaN('area', '${x.id}')` })));
       else areasT = `<div class="oab-mini">${d.areasErro ? "Não consegui separar por área: " + this.esc(d.areasErro) : "Separando por área… (só esta parte; o resto da tela já está pronto)"}</div>`;
       const onde = `<div class="oab-sec">Onde está a diferença <small>pago × orçado de ${this.rotAte()} · R$ mil · clique para abrir</small><button type="button" class="oab-btn" style="margin-left:auto" onclick="${NOME}.pautaReuniao()" title="O assistente monta os 3 itens para explicar na reunião de resultado; o PDF sai no botão do relatório">Pauta da reunião (PDF)</button></div>
-        <div class="oab-g4">${this.card("Áreas" + ver("area"), areasT)}${this.card("Empresas" + ver("empresas"), this.tab(cab, linhas(D.dims.empresa.todos, "empresa")))}${this.card("Obras / produtos" + ver("empresas"), this.tab(cab, linhas(D.dims.produto.todos, "produto")))}${this.card("Planos financeiros" + ver("centros"), this.tab(cab, linhas(D.dims.plano.todos, "plano")))}</div>`;
+        <div class="oab-g4 oab-onde">${this.card("Áreas" + ver("area"), areasT)}${this.card("Empresas" + ver("empresas"), this.tab(cab, linhas(D.dims.empresa.todos, "empresa")))}${this.card("Obras / produtos" + ver("empresas"), this.tab(cab, linhas(D.dims.produto.todos, "produto")))}${this.card("Planos financeiros" + ver("centros"), this.tab(cab, linhas(D.dims.plano.todos, "plano")))}</div>`;
       return hero + onde + `<div class="oab-g4">${this.cardObra(D)}${this.cardClassificacao(b)}</div>` + this.htmlAtencao(D);
     },
     /** Obra × despesa da área: obra abaixo do orçado costuma ser atraso (pode virar gasto depois). */
@@ -328,7 +328,7 @@
         if (!(p.n.orcAte > LIM) || p.n.pagoAte > p.n.orcAte * 0.3) return;
         const filhos = prods.filter((q) => q !== p && q.nome.indexOf(p.nome + " - ") === 0 && q.n.pagoAte > 0 && q.n.orcAte < LIM / 10);
         const pg = filhos.reduce((s, q) => s + q.n.pagoAte, 0);
-        if (filhos.length && pg > LIM / 5) it.push({ peso: p.n.orcAte, l: [[`${this.esc(p.nome)} <small>(principal)</small>`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], [`&nbsp;↳ ${filhos.map((q) => this.esc(q.nome.slice(p.nome.length + 3))).join(", ")}`, this.fM(filhos.reduce((s, q) => s + q.n.orcAte, 0)), this.fM(pg)]] });
+        if (filhos.length && pg > LIM / 5) it.push({ peso: p.n.orcAte, l: [[`${this.esc(p.nome)} <small>(principal)</small>`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], [`&nbsp;↳ ${[...new Set(filhos.map((q) => q.nome.slice(p.nome.length + 3)))].map((x) => this.esc(x)).join(", ")}`, this.fM(filhos.reduce((s, q) => s + q.n.orcAte, 0)), this.fM(pg)]] });
       });
       // mesmo plano: orçado em centros sem pagamento × pago em centros sem orçado
       const porPl = {};
@@ -345,7 +345,7 @@
         const l = porPl[k].l, semPg = l.filter((z) => z.n.orcAte > LIM && z.n.pagoAte < z.n.orcAte * 0.1), semOrc = l.filter((z) => z.n.pagoAte > LIM && z.n.orcAte < LIM / 10);
         if (!semPg.length || !semOrc.length) return;
         const o = semPg.reduce((s, z) => s + z.n.orcAte, 0), pg = semOrc.reduce((s, z) => s + z.n.pagoAte, 0);
-        it.push({ peso: Math.min(o, pg), l: [[`${this.esc(nomePl[k] || k)}: orçado em ${semPg.map((z) => this.esc(this.nomeCurto(z.cc))).join(", ")}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], [`&nbsp;↳ pago em ${semOrc.map((z) => this.esc(this.nomeCurto(z.cc))).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)]] });
+        it.push({ peso: Math.min(o, pg), l: [[`${this.esc(nomePl[k] || k)}: orçado em ${[...new Set(semPg.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], [`&nbsp;↳ pago em ${[...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)]] });
       });
       it.sort((x, y) => y.peso - x.peso);
       const rows = [];
