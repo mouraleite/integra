@@ -43,6 +43,9 @@
     // 13/12/2026: reservas em andamento no CV, por etapa do workflow (sem dados do cliente). Permissão do Dashboard Comercial.
     { id: "reservas", nome: "Reservas CV", icone: "📝", texto: "Reservas em andamento no CV, por etapa",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
+    // 14/12/2026: SDR: consultar um cliente por nome ou CPF/CNPJ e ver o score (mesma regra da Black list).
+    { id: "sdr", nome: "SDR", icone: "🎯", texto: "Consultar cliente por nome ou CPF/CNPJ e ver o score",
+      pode: (u, perms) => perms.mod_sdr === true || ["sub_sdr_geral_reativacao", "sub_sdr_geral_painel", "sub_com_geral_black_list"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
     { id: "compras", nome: "Compras", icone: "🛒", texto: "Pendências da área e prazos das notas fiscais",
       pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
@@ -931,7 +934,7 @@
     resumo.lendo = false;
   }
 
-  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", reservas: "Reservas CV", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
+  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", reservas: "Reservas CV", sdr: "SDR · consultar cliente", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
 
   /* 10/12/2026: a barra de baixo tem sempre 4 módulos (além do Início), ou todos se a pessoa tiver menos.
      Primeiro os que ela marcou com ★ no menu ☰ (na ordem do "Organizar"); as vagas que sobram são preenchidas
@@ -1119,6 +1122,7 @@
     else if (estado.tela === "mkt") conteudo = `<div id="mk-root"></div>`;
     else if (estado.tela === "estoque") conteudo = `<div id="es-root"></div>`;
     else if (estado.tela === "reservas") conteudo = `<div id="rc-root"></div>`;
+    else if (estado.tela === "sdr") conteudo = `<div id="sd-root"></div>`;
     else if (estado.tela === "compras") conteudo = `<div id="cp-root"></div>`;
     else if (estado.tela === "parceiros") conteudo = `<div id="pc-root"></div>`;
     else if (estado.tela === "financiamento") conteudo = `<div id="fi-root"></div>`;
@@ -1178,6 +1182,9 @@
     }
     if (estado.tela === "vendas" && window.IntegraCelularVendas) {
       window.IntegraCelularVendas.abrir(document.getElementById("vd-root"));
+    }
+    if (estado.tela === "sdr" && window.IntegraCelularSdr) {
+      window.IntegraCelularSdr.abrir(document.getElementById("sd-root"));
     }
     if (estado.tela === "reservas" && window.IntegraCelularReservasCv) {
       window.IntegraCelularReservasCv.abrir(document.getElementById("rc-root"));
