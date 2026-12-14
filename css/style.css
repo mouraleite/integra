@@ -16107,3 +16107,28 @@ button.rel-travado::after { content: " 🔒"; }
 .iu-degr { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #e2e8f0; }
 .iu-degr i { display: block; height: 100%; }
 .iu-degr i.h { background: #1b8253; } .iu-degr i.s { background: #0ea5e9; } .iu-degr i.o { background: #f59e0b; }
+
+/* 14/12/2026: Uso e custos organizado */
+.iu-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.iu-kpis2 { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 10px; }
+.iu-kpis2 .iu-kpi span { display: block; line-height: 1.35; }
+.iu-kpis2 .iu-kpi.tot b { font-size: 1.7rem; }
+.iu-graf { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; }
+.iu-graf-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.iu-graf-h h5 { margin: 0; color: #334155; }
+.iu-dias2 { display: flex; align-items: stretch; gap: 6px; height: 180px; }
+.iu-dia2 { flex: 1; min-width: 14px; max-width: 64px; display: flex; flex-direction: column; align-items: center; }
+.iu-dia-v { font-size: .72rem; font-weight: 700; color: #105436; height: 16px; white-space: nowrap; }
+.iu-dia-c { flex: 1; width: 100%; display: flex; flex-direction: column-reverse; border-bottom: 1px solid #cbd5e1; }
+.iu-dia-c i { display: block; } .iu-dia-c .n { background: #1b8253; } .iu-dia-c .c { background: #0ea5e9; } .iu-dia-c .o { background: #f59e0b; }
+.iu-dia2 small { font-size: .68rem; color: #64748b; margin-top: 3px; }
+.iu-abas { display: flex; gap: 4px; border-bottom: 2px solid #e2e8f0; flex-wrap: wrap; }
+.iu-aba { border: 0; background: none; padding: 9px 14px; font-weight: 700; font-size: .88rem; color: #475569; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.iu-aba.on { color: #105436; border-bottom-color: #105436; }
+.iu-conteudo { min-height: 120px; }
+.iu-conteudo h5 { margin: 14px 0 6px; color: #334155; font-size: .9rem; }
+.iu-g2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+.iu-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iu-selo { margin-top: 12px; background: #fef3c7; color: #92400e; border-radius: 8px; padding: 8px 12px; font-size: .82rem; font-weight: 600; }
+.iu-selo-info { background: #f1f5f9; color: #334155; }
+@media (max-width: 1200px) { .iu-kpis2 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .iu-g2 { grid-template-columns: 1fr; } }

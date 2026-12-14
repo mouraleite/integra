@@ -503,38 +503,48 @@
       const dias = {}; I.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).n += x.usd; }); C.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).c += x.usd; }); O.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).o = ((dias[x.dia].o) || 0) + x.usd; });
       const ks = Object.keys(dias).sort(), mx = Math.max(0.0001, ...ks.map((k) => dias[k].n + dias[k].c + (dias[k].o || 0)));
       const tab = (cab, linhas) => `<div class="table-responsive"><table class="cc-table"><thead><tr>${cab.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${linhas || `<tr><td colspan="${cab.length}" class="rm-vazio">Nada no período.</td></tr>`}</tbody></table></div>`;
-      c.innerHTML = `<div class="iu">${chips}
-        <div class="iu-kpis">
-          ${kpi("Total gasto com o Claude", usdF(d.totalUsd), (d.totalBrl != null ? "≈ " + brlF(d.totalBrl) + " · " : "") + esc(dataBr(d.de)) + " a " + esc(dataBr(d.ate)), "tot")}
-          ${kpi("🧑‍💼 Assistente interno", usdF(I.usd), I.perguntas + " perguntas · " + I.pessoas + " pessoas" + real(I.usd))}
-          ${kpi("🙋 Assistente dos clientes", usdF(C.usd), C.conversas + " mensagens · " + C.clientes + " clientes" + real(C.usd))}
-          ${kpi("🧪 Testes e aprendizado", usdF(C.testes.usd + I.aprender.usd), C.testes.n + " testes da equipe · " + I.aprender.n + " explicações ensinadas")}
-          ${kpi("🛰️ Outras telas", usdF(O.usd), O.chamadas + " chamadas · satélite, Gerar pagamento, Base de conhecimento" + real(O.usd))}
+      // 14/12/2026: tela organizada: resumo numa linha, gasto por dia na largura toda e o detalhe em abas.
+      const tot = d.totalUsd || 0, pcT = (v) => (tot ? Math.round((v / tot) * 100) + "% do total" : "");
+      const testes = C.testes.usd + I.aprender.usd;
+      const tabC = (cols, cab, linhas) => `<div class="cc-scroll"><table class="cc-table"><colgroup>${cols.map((w) => `<col style="width:${w}%">`).join("")}</colgroup><thead><tr>${cab.map((h) => `<th${/^(Perguntas|Mensagens|Custo|Vezes|Chamadas|%)/.test(h) ? ' class="is-right"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${linhas || `<tr><td colspan="${cab.length}" class="rm-vazio">Nada no período.</td></tr>`}</tbody></table></div>`;
+      const ell = (t) => `<div class="iu-ell" title="${esc(t)}">${esc(t)}</div>`;
+      const somaN = ks.reduce((s, k) => s + dias[k].n, 0), somaC = ks.reduce((s, k) => s + dias[k].c, 0), somaO = ks.reduce((s, k) => s + (dias[k].o || 0), 0);
+      const graf = ks.length ? `<div class="iu-dias2">${ks.map((k) => { const v = dias[k].n + dias[k].c + (dias[k].o || 0);
+          return `<div class="iu-dia2" title="${esc(dataBr(k))}: interno ${usdF(dias[k].n)} · clientes ${usdF(dias[k].c)} · outras telas ${usdF(dias[k].o || 0)}"><span class="iu-dia-v">${v >= mx * 0.999 ? usdF(v) : ""}</span><div class="iu-dia-c"><i class="n" style="height:${(dias[k].n / mx) * 100}%"></i><i class="c" style="height:${(dias[k].c / mx) * 100}%"></i><i class="o" style="height:${((dias[k].o || 0) / mx) * 100}%"></i></div><small>${esc(String(k).slice(8, 10) + "/" + String(k).slice(5, 7))}</small></div>`; }).join("")}</div>`
+        : `<p class="iu-nota">Nada no período.</p>`;
+      const abas = [["interno", "🧑‍💼 Assistente interno"], ["clientes", "🙋 Assistente dos clientes"], ["outras", "🛰️ Outras telas"], ["modelos", "🧠 Modelos"]];
+      const aba = abas.some((a) => a[0] === this.aba) ? this.aba : "interno";
+      const custoPc = (v, base) => (base ? (v / base * 100).toFixed(0) + "%" : "");
+      let conteudo = "";
+      if (aba === "interno") conteudo = `${I.semResposta ? `<div class="iu-selo">⚠️ ${I.semResposta} pergunta(s) sem resposta no período: vão para o Israel e, sem nada mapeado, para o Roadmap.</div>` : ""}
+        <div class="iu-g2"><div><h5>Quem mais pergunta</h5>${tabC([46, 18, 18, 18], ["Colaborador", "Perguntas", "Custo", "% custo"], I.topPessoas.map((p) => `<tr><td>${ell(p.nome || p.email)}</td><td class="is-right">${p.n}</td><td class="is-right">${usdF(p.usd)}</td><td class="is-right">${custoPc(p.usd, I.usd)}</td></tr>`).join(""))}</div>
+          <div><h5>Assuntos mais citados</h5>${barras(I.assuntos, "n")}${this.degrausHtml(I.degraus)}</div></div>
+        <h5>Perguntas mais feitas</h5>${tabC([85, 15], ["Pergunta", "Vezes"], I.topPerguntas.map((q) => `<tr><td style="white-space:normal">${esc(q.pergunta)}${q.semResposta ? ` <small class="rm-orig">${q.semResposta} sem resposta</small>` : ""}</td><td class="is-right">${q.n}</td></tr>`).join(""))}`;
+      else if (aba === "clientes") conteudo = `<div class="iu-selo iu-selo-info">🎤 ${C.porVoz} mensagem(ns) por voz · testes da equipe (prévia e simulador) ficam fora dos clientes.</div>
+        <div class="iu-g2"><div><h5>Clientes que mais conversam</h5>${tabC([34, 22, 14, 14, 16], ["Cliente", "CPF/CNPJ", "Mensagens", "Custo", "Última"], C.topClientes.map((x) => `<tr><td>${ell(x.nome || "—")}</td><td>${esc(x.doc)}</td><td class="is-right">${x.n}</td><td class="is-right">${usdF(x.usd)}</td><td>${esc(dataBr(String(x.ultima).slice(0, 10)))}</td></tr>`).join(""))}</div>
+          <div><h5>Assuntos mais citados</h5>${barras(C.assuntos, "n")}${this.degrausHtml(C.degraus)}</div></div>`;
+      else if (aba === "outras") conteudo = `${tabC([60, 20, 20], ["Onde", "Chamadas", "Custo"], O.origens.map((x) => `<tr><td>${ell(x.nome)}</td><td class="is-right">${x.n}</td><td class="is-right">${usdF(x.usd)}</td></tr>`).join(""))}
+        <p class="iu-nota">Contado a partir de 14/12/2026. Antes disso, o satélite somou cerca de US$ 2,47 (Financiamentos em potencial), sem data por dia.</p>`;
+      else conteudo = this.blocoModelos(d.modelos || []);
+      c.innerHTML = `<div class="iu">
+        <div class="iu-topo">${chips}<span class="iu-nota">${esc(dataBr(d.de))} a ${esc(dataBr(d.ate))}${dol ? " · dólar do BC " + brlF(dol.valor) : ""}</span></div>
+        <div class="iu-kpis2">
+          ${kpi("Total gasto com o Claude", usdF(tot), (d.totalBrl != null ? "≈ " + brlF(d.totalBrl) : "") , "tot")}
+          ${kpi("🧑‍💼 Assistente interno", usdF(I.usd), I.perguntas + " perguntas · " + I.pessoas + " pessoas<br>" + pcT(I.usd))}
+          ${kpi("🙋 Assistente dos clientes", usdF(C.usd), C.conversas + " mensagens · " + C.clientes + " clientes<br>" + pcT(C.usd))}
+          ${kpi("🧪 Testes e aprendizado", usdF(testes), C.testes.n + " testes · " + I.aprender.n + " explicações<br>" + pcT(testes))}
+          ${kpi("🛰️ Outras telas", usdF(O.usd), O.chamadas + " chamadas<br>" + pcT(O.usd))}
         </div>
-        <div><h5 style="margin:0 0 6px">Gasto por dia (US$)</h5><div class="iu-dias">${ks.map((k) => `<div class="iu-dia" title="${esc(dataBr(k))}: interno ${usdF(dias[k].n)} · clientes ${usdF(dias[k].c)} · outras telas ${usdF(dias[k].o || 0)}"><i class="n" style="height:${(dias[k].n / mx) * 100}%"></i><i class="c" style="height:${(dias[k].c / mx) * 100}%"></i><i class="o" style="height:${((dias[k].o || 0) / mx) * 100}%"></i></div>`).join("") || `<p class="iu-nota">Nada no período.</p>`}</div>
-          <div class="iu-leg"><span><i style="background:#1b8253"></i>Interno</span><span><i style="background:#0ea5e9"></i>Clientes</span><span><i style="background:#f59e0b"></i>Outras telas</span></div></div>
-        <div class="iu-cols">
-          <div class="iu-col"><h4>🧑‍💼 Assistente interno (Pergunte ao Integra)</h4>
-            <h5>Colaboradores que mais perguntam</h5>${tab(["Colaborador", "Perguntas", "Custo"], I.topPessoas.map((p) => `<tr><td>${esc(p.nome || p.email)}</td><td>${p.n}</td><td>${usdF(p.usd)}</td></tr>`).join(""))}
-            <h5>Assuntos mais citados</h5>${barras(I.assuntos, "n")}
-            <h5>Perguntas mais feitas</h5>${tab(["Pergunta", "Vezes"], I.topPerguntas.map((q) => `<tr><td style="white-space:normal">${esc(q.pergunta)}${q.semResposta ? ` <small class="rm-orig">${q.semResposta} sem resposta</small>` : ""}</td><td>${q.n}</td></tr>`).join(""))}
-            ${this.degrausHtml(I.degraus)}
-            <p class="iu-nota">${I.semResposta} pergunta(s) sem resposta no período (vão para o Israel e, sem nada mapeado, para o Roadmap).</p></div>
-          <div class="iu-col"><h4>🙋 Assistente dos clientes (Área do cliente)</h4>
-            <h5>Clientes que mais conversam</h5>${tab(["Cliente", "CPF/CNPJ", "Mensagens", "Custo", "Última"], C.topClientes.map((x) => `<tr><td>${esc(x.nome || "—")}</td><td>${esc(x.doc)}</td><td>${x.n}</td><td>${usdF(x.usd)}</td><td>${esc(dataBr(String(x.ultima).slice(0, 10)))}</td></tr>`).join(""))}
-            <h5>Assuntos mais citados</h5>${barras(C.assuntos, "n")}
-            ${this.degrausHtml(C.degraus)}
-            <p class="iu-nota">${C.porVoz} mensagem(ns) por voz. Testes da equipe (prévia e simulador) ficam fora dos clientes.</p></div>
-        </div>
-        <div class="iu-col"><h4>🛰️ Claude em outras telas</h4>${tab(["Onde", "Chamadas", "Custo"], O.origens.map((x) => `<tr><td>${esc(x.nome)}</td><td>${x.n}</td><td>${usdF(x.usd)}</td></tr>`).join(""))}
-          <p class="iu-nota">Contado a partir de 14/12/2026. Antes disso, o satélite somou cerca de US$ 2,47 (Financiamentos em potencial), sem data por dia.</p></div>
-        ${this.blocoModelos(d.modelos || [])}
+        <div class="iu-graf"><div class="iu-graf-h"><h5>Gasto por dia (US$)</h5><div class="iu-leg"><span><i style="background:#1b8253"></i>Interno ${usdF(somaN)}</span><span><i style="background:#0ea5e9"></i>Clientes ${usdF(somaC)}</span><span><i style="background:#f59e0b"></i>Outras telas ${usdF(somaO)}</span></div></div>${graf}</div>
+        <div class="iu-abas">${abas.map(([k, n]) => `<button type="button" class="iu-aba${aba === k ? " on" : ""}" data-iuaba="${k}">${n}</button>`).join("")}</div>
+        <div class="iu-conteudo">${conteudo}</div>
         <p class="iu-nota">${esc(d.precos)}${dol ? " Dólar do BC de " + esc(dol.data) + ": " + brlF(dol.valor) + "." : " Sem a cotação do dólar agora: valores só em dólar."}</p>
       </div>`;
       this.ligar(c);
     },
     ligar(c) {
       c.querySelectorAll("[data-iuper]").forEach((b) => { b.onclick = () => { this.per = b.getAttribute("data-iuper"); this.pintar(this.el); }; });
+      c.querySelectorAll("[data-iuaba]").forEach((b) => { b.onclick = () => { this.aba = b.getAttribute("data-iuaba"); this.corpo(); }; });
       this.ligarModelos(c);
     },
     // 14/12/2026: quem respondeu (o último degrau de cada mensagem) e quantas o Haiku resolveu com o que foi aprendido.
