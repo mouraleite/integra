@@ -61,25 +61,35 @@
       this.carregando = false; this.render();
     },
 
-    linhasFiltradas() {
+    // 14/12/2026: empreendimento, situação e busca valem para os cartões e para a tabela.
+    passaBase(l) {
       const f = this.filtro, b = f.busca.trim().toLowerCase();
-      return ((this.dados && this.dados.linhas) || []).filter((l) => {
-        if (f.emp && l.cc !== f.emp) return false;
-        if (f.sit && l.situacao !== f.sit) return false;
+      if (f.emp && l.cc !== f.emp) return false;
+      if (f.sit && l.situacao !== f.sit) return false;
+      if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
+      return true;
+    },
+    linhasBase() { return ((this.dados && this.dados.linhas) || []).filter((l) => this.passaBase(l)); },
+    filtroBaseAtivo() { const f = this.filtro; return !!(f.emp || f.sit || f.busca.trim()); },
+    linhasFiltradas() {
+      const f = this.filtro;
+      return this.linhasBase().filter((l) => {
         if (f.grupo === "potenciais" && !POTENCIAL.includes(l.grupo)) return false;
         if (f.grupo && f.grupo !== "potenciais" && l.grupo !== f.grupo) return false;
         if (f.aValidar && precisaNao(l)) return false;
-        if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
         return true;
       }).sort((a, z) => (ORDEM[a.grupo] - ORDEM[z.grupo]) || (z.valorPresente - a.valorPresente));
     },
 
     htmlCartoes() {
-      const t = (this.dados && this.dados.totais) || {}, d = this.dados || {};
+      const d = this.dados || {}, base = this.filtroBaseAtivo() ? this.linhasBase() : null;
+      let t = d.totais || {};
+      if (base) { t = {}; base.forEach((l) => { const x = t[l.grupo] || (t[l.grupo] = { qtd: 0, valorPresente: 0 }); x.qtd++; x.valorPresente += Number(l.valorPresente) || 0; }); }
+      const linhasCard = base || d.linhas || [];
       const pot = POTENCIAL.reduce((s, g) => { const x = t[g] || {}; s.qtd += x.qtd || 0; s.v += x.valorPresente || 0; return s; }, { qtd: 0, v: 0 });
       const totalLinhas = (d.linhas || []).length, comVp = d.vpCalculados || 0;
       // 13/12/2026: % validado por humano (marcação manual ou "✓ Validado") em cada cartão; "N a validar" filtra a tabela.
-      const val = (gs) => { const ls = (d.linhas || []).filter((l) => gs.includes(l.grupo)), ok = ls.filter(precisaNao).length, n = ls.length, pc = n ? Math.round(100 * ok / n) : 0, falta = n - ok, g = gs.length > 1 ? "potenciais" : gs[0];
+      const val = (gs) => { const ls = linhasCard.filter((l) => gs.includes(l.grupo)), ok = ls.filter(precisaNao).length, n = ls.length, pc = n ? Math.round(100 * ok / n) : 0, falta = n - ok, g = gs.length > 1 ? "potenciais" : gs[0];
         return n ? `<span class="fp-val"><span class="fp-val-l"><b>${pc}%</b> validado por humano</span><span class="fp-val-b"><i style="width:${pc}%"></i></span>${falta ? `<span class="fp-val-f${this.filtro.aValidar && this.filtro.grupo === g ? " on" : ""}" role="button" tabindex="0" data-fpaval="${g}" title="Mostrar na tabela só os ${falta} lote(s) ainda não validados">${falta} a validar ›</span>` : `<span class="fp-val-ok">✓ todos validados</span>`}</span>` : ""; };
       const c = (g) => { const x = t[g] || { qtd: 0, valorPresente: 0 }, G = GRUPOS[g], K = KPI[g];
         const extra = g === "confirmar" && d.semImagem ? `<em>${d.semImagem} sem imagem</em>` : "";
@@ -89,7 +99,7 @@
       return `<div class="fp-kpis">
         <button type="button" class="kpi-card fp-kpi fp-kpi-pri${this.filtro.grupo === "potenciais" ? " on" : ""}" data-fpgrupo="potenciais" style="--fp-cor:#004E33;--fp-fundo:#e6f2ec">
           <div class="kpi-info"><h3>Potencial total</h3><div class="kpi-value">${pot.qtd} <small>lotes</small></div><span class="fp-kpi-vp">${brl(pot.v)}</span>
-            <em>só lotes sem construção e com terraplanagem · valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em>${val(POTENCIAL)}</div>
+            <em>${base ? "<b>com o filtro abaixo</b> · " : ""}só lotes sem construção e com terraplanagem · valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em>${val(POTENCIAL)}</div>
           <div class="kpi-icon-wrapper"><i data-lucide="landmark"></i></div></button>
         ${c("quente")}${c("sem_construcao")}${c("confirmar")}${c("pendente")}${c("construcao")}</div>`;
     },
