@@ -15941,3 +15941,22 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-pop-cab { font-weight: 700; color: #9a3412; margin-bottom: 2px; }
 .rg-pop-res { font-size: .82rem; color: #475569; }
 .rg-pop .rg-etapas { margin-bottom: 0; }
+
+/* 14/12/2026 (Z30): Controle de comissão × Webro */
+.ccom-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.ccom-topo h2 { margin: 0; color: #105436; }
+.ccom-fonte { margin: 4px 0 0; color: #64748b; font-size: .85rem; }
+.ccom-acoes { display: flex; gap: 8px; }
+.ccom-kpis5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 12px 0; }
+.ccom-kpis5 .ccom-kpi { text-align: left; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 2px; }
+.ccom-kpis5 .ccom-kpi span { font-size: .78rem; color: #64748b; }
+.ccom-kpis5 .ccom-kpi strong { font-size: 1.15rem; color: #105436; }
+.ccom-kpis5 .ccom-kpi small { color: #94a3b8; }
+.ccom-kpis5 .ccom-kpi.on { border: 2px solid #105436; background: #f0fdf4; }
+.ccom-kpis5 .ccom-kpi.divergencia strong { color: #b91c1c; }
+.ccom-kpis5 .ccom-kpi.a_receber strong { color: #b45309; }
+.ccom-filtros { display: grid; grid-template-columns: 1fr 280px; gap: 10px; margin-bottom: 10px; }
+.ccom-sit td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-selo-ok { background: #dcfce7; color: #166534; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 600; }
+.cc-selo-aviso { background: #fef3c7; color: #92400e; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 600; }
+.cc-selo-neutro { background: #f1f5f9; color: #475569; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 600; }

@@ -56,6 +56,7 @@ const ControleComissaoApp = {
 
   onField(field, val) {
     this.state[field] = val;
+    if (field === "aba" || field === "emp") this.render();
   },
 
   isMouraNome(nome) {
@@ -480,61 +481,87 @@ const ControleComissaoApp = {
     if (!this.state.loading) this.render();
   },
 
+  /* 14/12/2026 (Z30): situação da comissão (recebidas · disponíveis · a receber · não devidas · divergências), cruzando o
+     CV com o último relatório da Webro (Contas a receber › Recebimentos Webro). Servidor: /api/controle-comissao?visao=situacao. */
+  SIT: [["disponivel", "Disponíveis na Webro"], ["a_receber", "A receber"], ["recebida", "Recebidas"], ["nao_devida", "Não devidas"], ["divergencia", "Divergências"]],
+  async carregarSituacao(forcar) {
+    const s = this.state;
+    s.loading = true; s.error = ""; s.consulted = true; this.render();
+    try {
+      const res = await fetch(this.apiUrl("/api/controle-comissao?visao=situacao" + (forcar ? "&atualizar=1" : "")));
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || ("Erro " + res.status + " ao consultar o CV."));
+      s.sit = d;
+    } catch (e) { s.error = (e && e.message) || String(e); s.sit = null; }
+    s.loading = false; this.render();
+  },
+  diasUteisDesde(iso) {
+    if (!iso) return 99;
+    const d = new Date(iso); let n = 0; const h = new Date();
+    for (const x = new Date(d); x < h; x.setDate(x.getDate() + 1)) { const w = x.getDay(); if (w && w < 6) n++; }
+    return Math.max(0, n - 1);
+  },
+  linhasSit() {
+    const s = this.state, d = s.sit || {};
+    const b = String(s.busca || "").toLowerCase().trim();
+    return (d.contratos || []).filter((c) => c.situacao === (s.aba || "disponivel")
+      && (!s.emp || c.empreendimento === s.emp)
+      && (!b || [c.contrato, c.pagador, c.unidade, c.empreendimento].some((x) => String(x || "").toLowerCase().includes(b))));
+  },
+  exportarSit() {
+    if (typeof XLSX === "undefined") { alert("A exportação para Excel não carregou. Atualize a página."); return; }
+    const nome = (this.SIT.find((x) => x[0] === (this.state.aba || "disponivel")) || [, ""])[1];
+    const linhas = this.linhasSit().map((c) => ({ Contrato: c.contrato, Empreendimento: c.empreendimento, Unidade: c.unidade, Pagador: c.pagador,
+      "Comissão Moura (CV)": c.mouraValor, "Valor na Webro": c.webroValor, "Recebido": c.recebido, "Disponível": c.disponivel, "A receber": c.aReceber,
+      "Situação": nome, "Data do repasse": c.dataRepasse || "", "Observação": c.motivo || "" }));
+    const ws = XLSX.utils.json_to_sheet(linhas);
+    ws["!cols"] = [12, 30, 14, 34, 16, 14, 14, 14, 14, 18, 14, 40].map((w) => ({ wch: w }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Comissões");
+    XLSX.writeFile(wb, "Comissoes-" + nome.replace(/\s+/g, "-") + "-" + new Date().toISOString().slice(0, 10) + ".xlsx");
+  },
   render() {
     const root = document.getElementById("controle-comissao-root");
     if (!root) return;
-    const s = this.state;
-    if (!s.competencia) s.competencia = this.defaultCompetencia();
-    const rows = s.contratos || [];
-    root.innerHTML = `
-      <div class="ccom-page">
-        <div class="search-filter-panel tvig-params ccom-params">
-          <h3 class="tvig-section-title">Parâmetros da consulta</h3>
-          <div class="ccom-filters">
-            <div class="tvig-filter-slot tvig-comp-slot">
-              <label class="tvig-comp-label" for="ccom-comp">Mês de referência</label>
-              <input type="month" id="ccom-comp" class="tvig-comp-input" value="${this.esc(s.competencia)}"
-                onchange="ControleComissaoApp.onField('competencia', this.value)">
-            </div>
-            <div class="tvig-filter-actions">
-              <button type="button" class="btn btn-primary ccom-consult" ${s.loading ? "disabled" : ""} onclick="ControleComissaoApp.consultar()">
-                <i data-lucide="search" style="width:14px;"></i> ${s.loading ? "Consultando…" : "Consultar"}
-              </button>
-            </div>
-          </div>
-        </div>
-        ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}</div>` : ""}
-        ${s.aviso && !s.error ? `<div class="ccom-aviso">${this.esc(s.aviso)}</div>` : ""}
-        ${s.loading ? `<div class="tvig-empty">Buscando comissões no CV CRM…</div>` : ""}
-        ${!s.loading && !s.error && rows.length ? `
-          <div class="ccom-kpis">
-            <div class="ccom-kpi"><span>Contratos</span><strong>${s.totais.contratos || 0}</strong></div>
-            <div class="ccom-kpi"><span>Moura Leite a receber</span><strong>${this.esc(this.money(s.totais.aReceber))}</strong></div>
-            <div class="ccom-kpi"><span>Moura Leite recebido</span><strong>${this.esc(this.money(s.totais.recebido))}</strong></div>
-          </div>
-          <h3 class="tvig-section-title">Comissão por contrato</h3>
-          <div class="crm-card ccom-card">
-            <div class="crm-scroll-table ccom-table-wrap">
-              <table class="custom-table ccom-table">
-                <thead>
-                  <tr>
-                    <th>Contrato / Reserva</th>
-                    <th>Empreendimento</th>
-                    <th>Unidade</th>
-                    <th>Pagador</th>
-                    <th class="ccom-num">Comissão</th>
-                    <th class="ccom-num">Moura Leite a receber</th>
-                    <th class="ccom-num">Moura Leite recebido</th>
-                  </tr>
-                </thead>
-                <tbody>${rows.map((r) => this.rowHtml(r)).join("")}</tbody>
-              </table>
-            </div>
-          </div>` : ""}
-        ${!s.loading && !s.error && !rows.length ? `<div class="tvig-empty">${s.consulted ? "Nenhuma comissão encontrada nesta competência." : "Use <strong>Consultar</strong> para ver a comissão a receber por contrato."}</div>` : ""}
-      </div>`;
-    if (window.lucide) lucide.createIcons();
+    const s = this.state, d = s.sit || {};
+    const t = d.totais || {};
+    const w = d.webro;
+    const brl = (v) => "R$ " + this.money(v);
+    const dataBr = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; };
+    const velho = w && this.diasUteisDesde(w.quando) > 1;
+    const aba = s.aba || "disponivel";
+    const emps = [...new Set((d.contratos || []).map((c) => c.empreendimento).filter(Boolean))].sort();
+    const L = this.linhasSit();
+    const selo = { disponivel: "cc-selo-ok", recebida: "cc-selo-neutro", a_receber: "cc-selo-aviso", nao_devida: "cc-selo-neutro", divergencia: "cc-selo-alerta" };
+    const nomeSit = Object.fromEntries(this.SIT);
+    root.innerHTML = `<div class="ccom-page">
+      <div class="ccom-topo"><div><h2>Controle de comissão</h2>
+        <p class="ccom-fonte">${w ? `Relatório da Webro de <b>${this.esc(dataBr(w.quando))} ${this.esc(String(w.quando || "").slice(11, 16))}</b>${w.arquivo ? " · " + this.esc(w.arquivo) : ""}${w.por ? " · enviado por " + this.esc(w.por) : ""}` : "Nenhum relatório da Webro enviado ainda."}
+        ${d.cvEm ? ` · CV lido às ${this.esc(new Date(d.cvEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))}` : ""}</p></div>
+        <div class="ccom-acoes"><button type="button" class="btn btn-outline" onclick="ControleComissaoApp.exportarSit()" ${L.length ? "" : "disabled"}>⬇ Exportar Excel</button>
+        <button type="button" class="btn btn-primary" ${s.loading ? "disabled" : ""} onclick="ControleComissaoApp.carregarSituacao(true)">${s.loading ? "Consultando…" : "↻ Atualizar do CV"}</button></div></div>
+      ${!w || velho ? `<div class="ccom-aviso">⚠️ ${w ? "O relatório da Webro tem mais de 1 dia útil." : "Sem relatório da Webro."} Suba o relatório de hoje em <a href="#" onclick="switchTab('recebimentos-webro');return false;">Contas a receber › Recebimentos Webro</a>.</div>` : ""}
+      ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}</div>` : ""}
+      ${s.loading ? `<div class="ml-load"><div class="loading-spinner"></div><div>Cruzando o CV com o relatório da Webro…</div></div>` : ""}
+      ${!s.loading && s.sit ? `
+      <div class="ccom-kpis ccom-kpis5">${this.SIT.map(([k, n]) => `<button type="button" class="ccom-kpi ${k}${aba === k ? " on" : ""}" onclick="ControleComissaoApp.onField('aba','${k}')"><span>${n}</span><strong>${brl((t[k] || {}).valor)}</strong><small>${(t[k] || {}).n || 0} contratos</small></button>`).join("")}</div>
+      <div class="ccom-filtros"><input type="search" class="form-control" placeholder="Buscar cliente, unidade ou contrato" value="${this.esc(s.busca || "")}" oninput="ControleComissaoApp.buscar(this.value)">
+        <select class="form-control" onchange="ControleComissaoApp.onField('emp', this.value)"><option value="">Todos os empreendimentos</option>${emps.map((e) => `<option${s.emp === e ? " selected" : ""}>${this.esc(e)}</option>`).join("")}</select></div>
+      <div class="cc-scroll"><table class="cc-table ccom-sit">
+        <colgroup><col style="width:9%"><col style="width:20%"><col style="width:10%"><col style="width:21%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:9%"></colgroup>
+        <thead><tr><th>Contrato</th><th>Empreendimento</th><th>Unidade</th><th>Pagador</th><th class="is-right">Comissão Moura (CV)</th><th class="is-right">Valor na Webro</th><th>Situação</th><th>Repasse</th></tr></thead>
+        <tbody>${L.map((c) => `<tr title="${this.esc(c.motivo || "")}"><td>${this.esc(c.contrato)}</td><td title="${this.esc(c.empreendimento)}">${this.esc(c.empreendimento || "—")}</td><td>${this.esc(c.unidade || "—")}</td>
+          <td title="${this.esc(c.pagador)}">${this.esc(c.pagador || "—")}</td><td class="is-right">${brl(c.mouraValor)}</td><td class="is-right">${c.webroValor ? brl(c.webroValor) : "—"}</td>
+          <td><span class="${selo[c.situacao] || ""}">${this.esc(nomeSit[c.situacao] || c.situacao)}</span></td><td>${c.dataRepasse ? this.esc(dataBr(c.dataRepasse)) : "—"}</td></tr>`).join("")
+          || '<tr><td colspan="8" style="text-align:center;padding:24px;white-space:normal;">Nenhum contrato nesta situação.</td></tr>'}</tbody>
+        ${L.length ? `<tfoot><tr><td colspan="4">Total (${L.length})</td><td class="is-right">${brl(L.reduce((a, c) => a + (c.mouraValor || 0), 0))}</td><td class="is-right">${brl(L.reduce((a, c) => a + (c.webroValor || 0), 0))}</td><td colspan="2"></td></tr></tfoot>` : ""}
+      </table></div>
+      ${aba === "divergencia" && (d.soWebro || []).length ? `<h3 class="tvig-section-title">Linhas Moura Leite na Webro sem contrato no CV (${d.soWebro.length})</h3>
+        <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Pagador</th><th>Empreendimento</th><th>Unidade</th><th class="is-right">Valor</th><th>Situação</th></tr></thead>
+        <tbody>${d.soWebro.map((x) => `<tr><td>${this.esc(x.pagador)}</td><td>${this.esc(x.empreendimento)}</td><td>${this.esc(x.unidade)}</td><td class="is-right">${brl(x.valor)}</td><td>${this.esc(x.status)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ` : ""}
+    </div>`;
   },
+  buscar(v) { this.state.busca = v; clearTimeout(this._tb); this._tb = setTimeout(() => { this.render(); const i = document.querySelector("#controle-comissao-root input[type=search]"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); },
 
   init() {
     const root = document.getElementById("controle-comissao-root");
@@ -544,6 +571,7 @@ const ControleComissaoApp = {
       this.state.inited = true;
     }
     this.render();
+    if (!this.state.sit && !this.state.loading) this.carregarSituacao(false);
   }
 };
 
