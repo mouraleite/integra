@@ -21,7 +21,7 @@ const AlertaSatelite = {
     if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("satelite-validar")) return;
     if (document.getElementById("sat-alerta")) return;
     const a = await this.ler();
-    if (!a) return;
+    if (!a || !(Number(a.aValidar) > 0)) return; // 14/12/2026: sem lote para validar, sem pop-up
     let visto = "";
     try { visto = localStorage.getItem(this.CHAVE + a.dia) || ""; } catch (e) {}
     if (visto === "1") return;

@@ -119,13 +119,16 @@ async function rodar(opcoes) {
     if (aviso.nMudaram) partes.push(plural(aviso.nMudaram, "mudou", "mudaram") + " de classificação");
     partes.push(plural(aviso.aValidar, "lote espera", "lotes esperam") + " validação humana");
     const msg = { titulo: "Satélite: " + plural(aviso.aValidar, "lote a validar", "lotes a validar"), corpo: partes.join(" · ") + ".", url: "/", tag: "satelite-validar" };
-    const lista = o.admins || (await destinatarios());
-    const push = o.push || require("../../lib/push");
-    let enviados = 0;
-    for (const email of lista) { const r = await push.enviar(email, msg); enviados += (r && r.enviados) || 0; }
+    // 14/12/2026: só avisa quando há lote para validar; com 0, nada de push (o resumo continua gravado).
+    if (aviso.aValidar > 0) {
+      const lista = o.admins || (await destinatarios());
+      const push = o.push || require("../../lib/push");
+      let enviados = 0;
+      for (const email of lista) { const r = await push.enviar(email, msg); enviados += (r && r.enviados) || 0; }
+      log.aviso = { para: lista.length, enviados };
+    } else log.aviso = { semLotes: true };
     est.avisadoEm = hoje;
     est.aValidarOntem = aviso.aValidar;
-    log.aviso = { para: lista.length, enviados };
   }
   await F.gravarConfig(F.CHAVE_ROTINA, est);
   log.aValidar = aviso.aValidar; log.nMudaram = aviso.nMudaram; log.ms = Date.now() - inicio;
