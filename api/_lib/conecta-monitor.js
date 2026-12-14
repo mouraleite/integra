@@ -279,7 +279,18 @@ async function rodar(opts) {
   const equipe = o.equipe || await carregarEquipe(banco);
   const campos = new Set();
   const lista = await D.atendimentos(hoje, hoje, {});
-  const ids = lista.map((a) => ({ a, id: idDe(a) })).filter((x) => x.id).slice(0, MAX_CONVERSAS);
+  // 14/12/2026: a API do Dommus não devolve o texto das conversas, mas filtra as que têm mensagem que a equipe
+  // ainda não leu. Não lida há mais de 30 min (pela última movimentação) = cliente esperando resposta.
+  // Inclui as de ontem que continuam sem leitura.
+  const naoLidas = new Set();
+  try {
+    const ontem = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(Date.parse(hoje + "T12:00:00-03:00") - 864e5));
+    const nl = await D.atendimentos(ontem, hoje, { somente_nao_lidas: "true" });
+    (nl || []).forEach((a) => { const id = idDe(a); if (!id) return; naoLidas.add(String(id)); if (!lista.some((x) => String(idDe(x)) === String(id))) lista.push(a); });
+    resumo.naoLidas = naoLidas.size;
+  } catch (e) { resumo.erroNaoLidas = String(e.message || e).slice(0, 120); }
+  const ids = lista.map((a) => ({ a, id: idDe(a) })).filter((x) => x.id)
+    .sort((x, y) => (naoLidas.has(String(y.id)) - naoLidas.has(String(x.id)))).slice(0, MAX_CONVERSAS);
   resumo.conversas = ids.length;
   if (!ids.length) return resumo;
   const IA_CAMPOS = ["sentimento", "auditoria", "auditoria_motivo", "categoria", "prova", "nota_atendimento"];
@@ -327,9 +338,14 @@ async function rodar(opts) {
         canal: String(b.meio_comunicacao || a.meio_comunicacao || "whatsapp").slice(0, 40),
         situacao: String((b.situacao && (b.situacao.nome || b.situacao.descricao)) || b.situacao_nome || b.situacao || "").slice(0, 60) || null,
         responsavel: String((b.atendente && (b.atendente.nome || b.atendente)) || b.nome_atendente || b.usuario_responsavel || "").slice(0, 120) || null,
-        ultima_msg_em: new Date(quando).toISOString(), ultima_direcao: null,
-        minutos_sem_resposta: null, sem_resposta: false, atendimento: "sem_texto", hash: "sem_texto", irritacao: 0
+        ultima_msg_em: new Date(quando).toISOString(), ultima_direcao: "sem_texto",
+        // A tabela só aceita os estados conhecidos em "atendimento": sem texto fica nulo e a marca vai em ultima_direcao.
+        minutos_sem_resposta: null, sem_resposta: false, atendimento: null, hash: "sem_texto", irritacao: 0
       };
+      const espera = Math.max(0, Math.round((agora - quando) / 60000));
+      if (naoLidas.has(String(id)) && espera >= MIN_SEM_RESPOSTA && !(b.finalizado_em)) {
+        Object.assign(sl, { ultima_direcao: "nao_lida", sem_resposta: true, minutos_sem_resposta: espera, atendimento: "sem_resposta" });
+      }
       const r2 = resolverResponsavel(sl.responsavel, equipe);
       sl.responsavel_email = r2.email; sl.area = r2.area;
       linhas.push(sl);
@@ -380,7 +396,8 @@ async function rodar(opts) {
     }));
   }
   linhas.forEach((l) => {
-    if (l.atendimento === "sem_texto") resumo.semTexto = (resumo.semTexto || 0) + 1;
+    if (l.ultima_direcao === "sem_texto" || l.ultima_direcao === "nao_lida") resumo.semTexto = (resumo.semTexto || 0) + 1;
+    if (l.ultima_direcao === "nao_lida") resumo.naoLidasEsperando = (resumo.naoLidasEsperando || 0) + 1;
     if (l.sem_resposta) resumo.semResposta++;
     if (l.atendimento === "sem_atendimento") resumo.semAtendimento++;
     if ((l.irritacao || 0) >= 2 || l.sentimento === "irritado") resumo.irritados++;
@@ -523,7 +540,14 @@ async function handler(req, res, opts) {
   if (/conecta-monitor-rotina/.test(String(req.url || ""))) {
     if (!cronAutorizado(req)) return responder_(res, 401, { error: "Rotina não autorizada." });
     if (!dommus.configurada()) return responder_(res, 200, { ok: true, pulado: "Dommus não configurado." });
-    try { return responder_(res, 200, { ok: true, resumo: await rodar() }); } catch (e) { return responder_(res, 502, { error: String(e.message || e).slice(0, 300) }); }
+    try { return responder_(res, 200, { ok: true, resumo: await rodar() }); }
+    catch (e) {
+      // 14/12/2026: o erro da rotina fica no log e na tela (antes sumia no 502).
+      const msg = String(e.message || e).slice(0, 300);
+      console.warn("[conecta-monitor] rotina falhou: " + msg);
+      try { await sb().from("configuracoes").upsert({ chave: "conecta_monitor_ultima", valor: { em: new Date().toISOString(), erro: msg } }, { onConflict: "chave" }); } catch (x) {}
+      return responder_(res, 502, { error: msg });
+    }
   }
   if (String(req.method || "").toUpperCase() !== "POST") return responder_(res, 405, { error: "Use POST." });
   let corpo;
@@ -541,7 +565,7 @@ async function handler(req, res, opts) {
       if (r && r.error) throw new Error(r.error.message);
       // Linhas gravadas antes da migration 202612112100 (sem área): calcula na hora.
       const todas = ((r && r.data) || []).map((l) => { if (!l.area) { const x = resolverResponsavel(l.responsavel, equipe); l.area = x.area; l.responsavel_email = l.responsavel_email || x.email; } return l; });
-      const linhas = todas.filter((l) => podeLinha(papel, l)).map((l) => { const c = Object.assign({}, l); delete c.hash; return c; });
+      const linhas = todas.filter((l) => podeLinha(papel, l)).map((l) => { const c = Object.assign({}, l); delete c.hash; if (c.ultima_direcao === "sem_texto") c.atendimento = "sem_texto"; return c; });
       const u = await lerConfigJson(banco, "conecta_monitor_ultima");
       const saida = { ok: true, data, linhas, ultima: u && u.em ? u : null, papel: { admin: papel.admin, areas: papel.areas } };
       if (papel.admin) {
