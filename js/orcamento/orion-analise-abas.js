@@ -542,8 +542,8 @@
       // revisões por plano: versão escolhida × orçado ou × forecast anterior
       const ps = this.planosVersao(sel), pc = comp ? this.planosVersao(comp) : null;
       const rev = Object.keys(Object.assign({}, ps, pc || {})).map((k) => { const a = ps[k] || { nome: (pc[k] || {}).nome, fc: 0, orc: 0 }, r = pc ? ((pc[k] || {}).fc || 0) : a.orc; return { nome: a.nome || (pc && pc[k] && pc[k].nome) || k, r, fc: a.fc, v: a.fc - r }; })
-        .sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 12);
-      const revT = this.tab(["Plano", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão"], rev.map((x) => [this.esc(x.nome), this.fM(x.r), this.fM(x.fc), this.fV(x.v)]));
+        .filter((x) => Math.abs(this.kR(x.v)) >= 0.5).sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 12);
+      const revT = !rev.length ? `<div class="oab-mini">Nenhum plano mudou entre as duas versões.</div>` : this.tab(["Plano", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão"], rev.map((x) => [this.esc(x.nome), this.fM(x.r), this.fM(x.fc), this.fV(x.v)]));
       // por área
       const pa = this.versaoPorArea(sel), pac = comp && pa ? this.versaoPorArea(comp) : null;
       let areaT;
