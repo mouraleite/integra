@@ -172,7 +172,10 @@ async function lerCorpo(req) {
 }
 
 const usoDia = new Map();
+// 14/12/2026: desligado a pedido (custo); para religar, true (e IA_GP_LIGADA em js/financeiro/gerar-pagamento.js).
+const LIGADA = false;
 module.exports = async function handler(req, res) {
+  if (!LIGADA) return responder(res, 503, { erro: "Análise do Claude desligada no Gerar pagamento." });
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
   const email = String(req.integraEmail || "").toLowerCase();
   if (!email) return responder(res, 401, { erro: "Entre com a sua conta Microsoft da Moura Leite." });

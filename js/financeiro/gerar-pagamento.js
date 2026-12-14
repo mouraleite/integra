@@ -1,6 +1,8 @@
 /* Financeiro · Contas a pagar · Gerar Pagamento
    Agrupa títulos a pagar (sem previsões) em lotes.
    Título com centro de custo de parceiro sai pela conta de parceria do CC. */
+// 14/12/2026: Análise do Claude desligada a pedido; para religar, true (e LIGADA em api/_lib/gp-analise.js).
+const IA_GP_LIGADA = false;
 const GerarPagamentoApp = {
   state: {
     loading: false,
@@ -2291,11 +2293,11 @@ const GerarPagamentoApp = {
       _gpChave: chave,
       etapaExtra: (() => {
         const it = this.itemPorChave(chave);
-        if (!it || it.emLote || !this.bloqueioVisivel(it)) return null;
+        if (!IA_GP_LIGADA || !it || it.emLote || !this.bloqueioVisivel(it)) return null;
         return { id: "ia", label: "Análise do Claude", icon: "sparkles", nivel: "", abrir: !!(opts && opts.ia), html: () => this.iaHtml(chave) };
       })()
     });
-    if (opts && opts.analisar && !(this.iaEstado()[chave] && this.iaEstado()[chave].analise)) this.iaAnalisar(chave);
+    if (IA_GP_LIGADA && opts && opts.analisar && !(this.iaEstado()[chave] && this.iaEstado()[chave].analise)) this.iaAnalisar(chave);
   },
 
   /* ===== Análise do Claude (12/12/2026): título com erro × histórico do credor, do centro de custo e do plano ===== */
@@ -2342,6 +2344,7 @@ const GerarPagamentoApp = {
   },
 
   async iaAnalisar(chave, opts) {
+    if (!IA_GP_LIGADA) return;
     const st = this.iaEstado();
     const it = this.itemPorChave(chave);
     if (!it || (st[chave] && st[chave].carregando)) return st[chave];
@@ -2402,6 +2405,7 @@ const GerarPagamentoApp = {
   },
 
   iaSeloHtml(it) {
+    if (!IA_GP_LIGADA) return "";
     if (!it || it.emLote || !this.bloqueioVisivel(it)) return "";
     const a = this.iaEstado()[it.chave];
     const k = this.esc(it.chave);
@@ -2414,6 +2418,7 @@ const GerarPagamentoApp = {
   },
 
   iaBarraHtml(grupos) {
+    if (!IA_GP_LIGADA) return "";
     const com = [];
     (grupos || []).forEach((g) => (g.itens || []).forEach((it) => { if (!it.emLote && this.bloqueioVisivel(it)) com.push(it); }));
     if (!com.length) return "";
@@ -2427,6 +2432,7 @@ const GerarPagamentoApp = {
   },
 
   async iaAnalisarTodos() {
+    if (!IA_GP_LIGADA) return;
     if (this.state.iaLote) return;
     const com = [];
     this.gruposLote().forEach((g) => (g.itens || []).forEach((it) => {
