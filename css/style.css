@@ -15649,7 +15649,7 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .iu-bar b { text-align: right; }
 .iu-dias { display: flex; align-items: flex-end; gap: 3px; height: 110px; border-bottom: 1px solid #cbd5e1; padding-top: 6px; }
 .iu-dia { flex: 1; display: flex; flex-direction: column-reverse; min-width: 4px; max-width: 28px; height: 100%; }
-.iu-dia i { display: block; } .iu-dia .c { background: #0ea5e9; } .iu-dia .n { background: #1b8253; }
+.iu-dia i { display: block; } .iu-dia .c { background: #0ea5e9; } .iu-dia .n { background: #1b8253; } .iu-dia .o { background: #f59e0b; }
 .iu-leg { font-size: .8rem; color: #475569; display: flex; gap: 14px; } .iu-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .iu-nota { color: #64748b; font-size: .8rem; }
 @media (max-width: 1000px) { .iu-cols { grid-template-columns: 1fr; } .iu-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

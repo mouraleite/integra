@@ -553,6 +553,7 @@ async function analisar(corpo, email, criarApi) {
     }
     lotes[k] = novo;
   });
+  if (custo) await require("../../lib/claude-uso").registrar("satelite", { usd: custo });
   await gravarConfig(CHAVE, { lotes, atualizadoEm: new Date().toISOString(), por: email, custoUsd: r2((Number(atual.custoUsd) || 0) + custo) });
   console.log("[financiamento-potencial] " + JSON.stringify({ email, analisados: ok, erros, custo_usd: Math.round(custo * 1e5) / 1e5 }));
   const primeiroErro = Object.values(res).map((x) => x.erro).find(Boolean) || "";

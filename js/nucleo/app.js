@@ -22862,6 +22862,33 @@ window.renegTituloAtual = function() {
   return String((sale && (sale.receivableBillId || sale.id)) || "");
 };
 
+// 14/12/2026: títulos de teste da renegociação (só administrador). Neles a proposta sai sem o PDF do PIX,
+// o pagamento do sinal é confirmado por um botão (sinalSimulado) e o reparcelamento nunca vai ao Sienge.
+window.RENEG_TITULOS_TESTE = ["4868"];
+window.renegTituloEmTeste = function(titulo) {
+  const t = String(titulo || window.renegTituloAtual() || "");
+  const adm = typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal();
+  return !!(t && adm && window.RENEG_TITULOS_TESTE.indexOf(t) >= 0);
+};
+window.renegConfirmarSinalTeste = async function() {
+  const p = renegPropostaAtual();
+  if (!p || !window.renegTituloEmTeste()) return;
+  const valor = (Number(p.sinalValue) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const ok = typeof window.mouraConfirm === "function"
+    ? await window.mouraConfirm("TESTE: confirmar que o sinal de " + valor + " foi pago?\n\nSó para simular o termo de confissão e as assinaturas. Nada vai para o Sienge.")
+    : confirm("TESTE: confirmar que o sinal de " + valor + " foi pago?");
+  if (!ok) return;
+  const em = new Date().toISOString();
+  p.sinalPago = true; p.sinalPagoEm = em; p.sinalSimulado = true;
+  const tab = window.DadosCobranca ? window.DadosCobranca.tabela("reneg_propostas") : null;
+  try {
+    if (tab) await tab.gravar(p.id || renegPropostaId(p.customerId, p.saleId), { sinalPago: true, sinalPagoEm: em, sinalSimulado: true }, { merge: true });
+  } catch (e) { alert("Não consegui gravar a confirmação: " + ((e && e.message) || e)); return; }
+  renegAplicarPropostaNaTela(p, { silencioso: true });
+  renegMontarAvisoProposta(p, true);
+  if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
+};
+
 window.renegModalidadeFoiLiberada = function(mod) {
   const titulo = window.renegTituloAtual();
   if (!titulo || !mod) return false;
@@ -25844,7 +25871,11 @@ function renegMontarAvisoProposta(p, pago) {
       + '<button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;" onclick="renegDescartarPropostaGravada()">Descartar proposta gravada</button>';
   } else {
     box.textContent = "Proposta ativa restaurada. O acordo só vale se o sinal de " + valor + " for pago até " + prazo + ". Sem esse pagamento, a proposta expira em " + expira + ".";
+    if (window.renegTituloEmTeste()) {
+      box.innerHTML += ' <button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="renegConfirmarSinalTeste()">🧪 Confirmar pagamento do sinal (teste)</button>';
+    }
   }
+  if (p.sinalSimulado) box.innerHTML += '<div style="margin-top:6px;color:#92400e;font-weight:600;">🧪 Título de teste: sinal confirmado manualmente. O reparcelamento não vai para o Sienge.</div>';
 };
 
 window.renegChecarPropostaAtiva = async function() {
@@ -26678,6 +26709,9 @@ window.conferirReparcelamentoPorCodigo = async function(codigo) {
     if (window.DadosCobranca) {
       const lista = await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 });
       const p = lista && lista[0];
+      if (p && p.sinalSimulado) {
+        return { ok: false, motivo: "teste", detalhe: "Acordo de teste (título " + corpo.billReceivableId + "): o sinal foi confirmado manualmente e o reparcelamento não vai para o Sienge." };
+      }
       if (p && !p.sinalPago && p.status !== "concluida") {
         return { ok: false, motivo: "sinal-pendente", detalhe: "O sinal deste acordo ainda não aparece como pago. O lançamento no Sienge fica liberado depois do sinal." };
       }
@@ -26705,6 +26739,11 @@ window.subirReparcelamentoPorCodigo = async function(codigo) {
   const prova = await docsAuth.obter(codigo);
   if (!prova) return vazio;
   if (prova.tipo !== "acordo" || !prova.reparcelamento) return vazio;
+  // 14/12/2026: acordo de teste (sinal confirmado à mão) nunca vai ao Sienge.
+  try {
+    const lt = window.DadosCobranca ? await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 }) : [];
+    if (lt && lt[0] && lt[0].sinalSimulado) return { ok: false, motivo: "teste", detalhe: "Acordo de teste: o reparcelamento não vai para o Sienge." };
+  } catch (e) {}
   if (prova.substituido) return { ok: false, motivo: "substituido" };
   if (prova.reparcelamentoEnviado) return { ok: false, motivo: "ja-enviado" };
   const corpo = prova.reparcelamento;
@@ -27574,8 +27613,10 @@ function generateAgreementPDF() {
         return;
       }
     }
-    const pix = await renegPedirPdfPix();
-    if (!pix) return;
+    // 14/12/2026: no título de teste a proposta sai sem o PDF do PIX.
+    const emTeste = window.renegTituloEmTeste();
+    const pix = emTeste ? null : await renegPedirPdfPix();
+    if (!pix && !emTeste) return;
     const unitProp = (g_renegSale && AppState.units && AppState.units[g_renegSale.unitId]) || {};
     const unitNameProp = unitProp.name || unitProp.unitName || (g_renegSale && g_renegSale.unitName) || "";
     const nomeProp = typeof window.buildFichaPdfFilename === "function"

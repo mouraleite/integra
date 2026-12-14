@@ -58,6 +58,7 @@
   const estrelas = (n) => "★".repeat(n) + "☆".repeat(5 - n);
   const hojeIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const ehAdmin = () => { try { return typeof window.isCrmSuperAdmin === "function" && !!window.isCrmSuperAdmin(); } catch (e) { return false; } };
+  const podeDesligar = () => typeof window.crmAdminCadastrado === "function" && window.crmAdminCadastrado();
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
   const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else alert(t); };
   // Áudio do microfone → WAV PCM 16 bits, 16 kHz, mono (o formato que a Azure aceita), até 60 s (igual ao app).
@@ -748,10 +749,10 @@
           return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}">
             <h4>${esc(s.titulo)}${s.custom ? ` <span class="bc-tag dir">Diretriz da equipe</span>${s.ativo === false ? ` <span class="bc-meta">· desativada</span>` : ""}` : ""}</h4>
             ${s.texto ? `<div class="bc-texto${s.custom && s.ativo === false ? " off" : ""}">${esc(s.texto)}</div>` : ""}
-            ${s.custom ? `<div class="bc-meta" style="margin-top:4px">${esc(s.por || "")} · ${esc(dataHora(s.em))}${s.aprovadoPor ? " · ✓ conferida e aprovada" : ""}</div><div class="bc-bts"><button class="bc-bt" data-bcdireditar="${esc(s.id)}">Editar diretriz</button><button class="bc-bt" data-bcdirativo="${esc(s.id)}">${s.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcdirremover="${esc(s.id)}">Remover</button></div>` : ""}
+            ${s.custom ? `<div class="bc-meta" style="margin-top:4px">${esc(s.por || "")} · ${esc(dataHora(s.em))}${s.aprovadoPor ? " · ✓ conferida e aprovada" : ""}</div><div class="bc-bts"><button class="bc-bt" data-bcdireditar="${esc(s.id)}">Editar diretriz</button>${podeDesligar() ? `<button class="bc-bt" data-bcdirativo="${esc(s.id)}">${s.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcdirremover="${esc(s.id)}">Remover</button>` : `<span class="bc-meta" title="Só o administrador desativa ou remove diretrizes">🔒 Desativar e remover: só administrador</span>`}</div>` : ""}
             ${minhas.map((x) => D && D.alvo === "ori" && D.id === x.id ? form() : `<div class="bc-ori${x.ativo === false ? " off" : ""}">
               <div><span class="bc-tag ${esc(x.tipo)}">${esc(TIPOS[x.tipo] || "Orientação")}</span>${esc(x.texto)}<div class="bc-meta">${esc(x.por || "")} · ${esc(dataHora(x.em))}${x.aprovadoPor ? " · ✓ conferida e aprovada" : ""}${x.ativo === false ? " · desativada" : ""}</div></div>
-              <div class="bc-bts" style="margin:0"><button class="bc-bt" data-bceditar="${esc(x.id)}">Editar</button><button class="bc-bt" data-bcativo="${esc(x.id)}">${x.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcremover="${esc(x.id)}">Remover</button></div>
+              <div class="bc-bts" style="margin:0"><button class="bc-bt" data-bceditar="${esc(x.id)}">Editar</button>${podeDesligar() ? `<button class="bc-bt" data-bcativo="${esc(x.id)}">${x.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcremover="${esc(x.id)}">Remover</button>` : ""}</div>
             </div>`).join("")}
             ${abrindo ? form() : `<div class="bc-bts"><button class="bc-bt" data-bcnova="${esc(s.id)}">+ Adicionar dica, orientação ou correção</button></div>`}
           </div>`;
@@ -1416,6 +1417,14 @@
     },
 
     async gravarOri(itens, diretrizes) {
+      // 14/12/2026: só ADMINISTRADOR e ADMINISTRADOR PRINCIPAL desativam ou removem diretriz, dica, orientação ou correção.
+      if (!podeDesligar()) {
+        const ativosAntes = (L) => (L || []).filter((x) => x && x.ativo !== false).map((x) => x.id);
+        const vivos = (L) => { const m = {}; (L || []).forEach((x) => { if (x && x.ativo !== false) m[x.id] = 1; }); return m; };
+        const dNovo = vivos(diretrizes || this.ori.diretrizes), iNovo = vivos(itens);
+        if (ativosAntes(this.ori.diretrizes).some((id) => !dNovo[id]) || ativosAntes(this.ori.itens).some((id) => !iNovo[id]))
+          throw new Error("Só o administrador pode desativar ou remover diretrizes e orientações.");
+      }
       const novo = { itens, diretrizes: diretrizes || (this.ori.diretrizes || []), por: usuario(), em: new Date().toISOString() };
       await DadosNucleo.gravarSetting(CHAVE_ORI, novo);
       this.ori = novo;

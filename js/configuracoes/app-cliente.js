@@ -495,12 +495,12 @@
       const per = [["mes", "Este mês"], ["mesant", "Mês passado"], ["90", "Últimos 90 dias"], ["ano", "Este ano"]];
       const chips = `<div class="iu-per">${per.map(([k, n]) => `<button type="button" class="rm-chip${this.per === k ? " on" : ""}" data-iuper="${k}">${n}</button>`).join("")}</div>`;
       if (!this.dados) { c.innerHTML = chips + `<div class="acfg-aviso">${esc(this.erro || "Sem dados.")}</div>`; return this.ligar(c); }
-      const d = this.dados, I = d.interno, C = d.clientes, dol = d.dolar;
+      const d = this.dados, I = d.interno, C = d.clientes, O = d.outros || { usd: 0, chamadas: 0, origens: [], dias: [] }, dol = d.dolar;
       const real = (usd) => (dol ? " · " + brlF(usd * dol.valor) : "");
       const kpi = (rot, val, sub, cls) => `<div class="iu-kpi ${cls || ""}"><small>${rot}</small><b>${val}</b><span>${sub}</span></div>`;
       const barras = (L, chave) => { const mx = Math.max(1, ...L.map((x) => x[chave])); return L.map((x) => `<div class="iu-bar"><span title="${esc(x.nome)}">${esc(x.nome)}</span><i style="width:${Math.max(4, Math.round((x[chave] / mx) * 120))}px"></i><b>${x[chave]}</b></div>`).join("") || `<p class="iu-nota">Nada no período.</p>`; };
-      const dias = {}; I.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).n += x.usd; }); C.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).c += x.usd; });
-      const ks = Object.keys(dias).sort(), mx = Math.max(0.0001, ...ks.map((k) => dias[k].n + dias[k].c));
+      const dias = {}; I.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).n += x.usd; }); C.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).c += x.usd; }); O.dias.forEach((x) => { (dias[x.dia] = dias[x.dia] || { n: 0, c: 0 }).o = ((dias[x.dia].o) || 0) + x.usd; });
+      const ks = Object.keys(dias).sort(), mx = Math.max(0.0001, ...ks.map((k) => dias[k].n + dias[k].c + (dias[k].o || 0)));
       const tab = (cab, linhas) => `<div class="table-responsive"><table class="cc-table"><thead><tr>${cab.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${linhas || `<tr><td colspan="${cab.length}" class="rm-vazio">Nada no período.</td></tr>`}</tbody></table></div>`;
       c.innerHTML = `<div class="iu">${chips}
         <div class="iu-kpis">
@@ -508,9 +508,10 @@
           ${kpi("🧑‍💼 Assistente interno", usdF(I.usd), I.perguntas + " perguntas · " + I.pessoas + " pessoas" + real(I.usd))}
           ${kpi("🙋 Assistente dos clientes", usdF(C.usd), C.conversas + " mensagens · " + C.clientes + " clientes" + real(C.usd))}
           ${kpi("🧪 Testes e aprendizado", usdF(C.testes.usd + I.aprender.usd), C.testes.n + " testes da equipe · " + I.aprender.n + " explicações ensinadas")}
+          ${kpi("🛰️ Outras telas", usdF(O.usd), O.chamadas + " chamadas · satélite, Gerar pagamento, Base de conhecimento" + real(O.usd))}
         </div>
-        <div><h5 style="margin:0 0 6px">Gasto por dia (US$)</h5><div class="iu-dias">${ks.map((k) => `<div class="iu-dia" title="${esc(dataBr(k))}: interno ${usdF(dias[k].n)} · clientes ${usdF(dias[k].c)}"><i class="n" style="height:${(dias[k].n / mx) * 100}%"></i><i class="c" style="height:${(dias[k].c / mx) * 100}%"></i></div>`).join("") || `<p class="iu-nota">Nada no período.</p>`}</div>
-          <div class="iu-leg"><span><i style="background:#1b8253"></i>Interno</span><span><i style="background:#0ea5e9"></i>Clientes</span></div></div>
+        <div><h5 style="margin:0 0 6px">Gasto por dia (US$)</h5><div class="iu-dias">${ks.map((k) => `<div class="iu-dia" title="${esc(dataBr(k))}: interno ${usdF(dias[k].n)} · clientes ${usdF(dias[k].c)} · outras telas ${usdF(dias[k].o || 0)}"><i class="n" style="height:${(dias[k].n / mx) * 100}%"></i><i class="c" style="height:${(dias[k].c / mx) * 100}%"></i><i class="o" style="height:${((dias[k].o || 0) / mx) * 100}%"></i></div>`).join("") || `<p class="iu-nota">Nada no período.</p>`}</div>
+          <div class="iu-leg"><span><i style="background:#1b8253"></i>Interno</span><span><i style="background:#0ea5e9"></i>Clientes</span><span><i style="background:#f59e0b"></i>Outras telas</span></div></div>
         <div class="iu-cols">
           <div class="iu-col"><h4>🧑‍💼 Assistente interno (Pergunte ao Integra)</h4>
             <h5>Colaboradores que mais perguntam</h5>${tab(["Colaborador", "Perguntas", "Custo"], I.topPessoas.map((p) => `<tr><td>${esc(p.nome || p.email)}</td><td>${p.n}</td><td>${usdF(p.usd)}</td></tr>`).join(""))}
@@ -522,7 +523,9 @@
             <h5>Assuntos mais citados</h5>${barras(C.assuntos, "n")}
             <p class="iu-nota">${C.porVoz} mensagem(ns) por voz. Testes da equipe (prévia e simulador) ficam fora dos clientes.</p></div>
         </div>
-        <p class="iu-nota">${esc(d.precos)}${dol ? " Dólar do BC de " + esc(dol.data) + ": " + brlF(dol.valor) + "." : " Sem a cotação do dólar agora: valores só em dólar."} Os gastos do Claude em outras telas (análise de satélite, Gerar pagamento, montar assuntos) ainda não entram aqui.</p>
+        <div class="iu-col"><h4>🛰️ Claude em outras telas</h4>${tab(["Onde", "Chamadas", "Custo"], O.origens.map((x) => `<tr><td>${esc(x.nome)}</td><td>${x.n}</td><td>${usdF(x.usd)}</td></tr>`).join(""))}
+          <p class="iu-nota">Contado a partir de 14/12/2026. Antes disso, o satélite somou cerca de US$ 2,47 (Financiamentos em potencial), sem data por dia.</p></div>
+        <p class="iu-nota">${esc(d.precos)}${dol ? " Dólar do BC de " + esc(dol.data) + ": " + brlF(dol.valor) + "." : " Sem a cotação do dólar agora: valores só em dólar."}</p>
       </div>`;
       this.ligar(c);
     },

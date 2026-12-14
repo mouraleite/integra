@@ -143,6 +143,7 @@ async function analisar(corpo, api) {
   let r;
   try { r = await api.beta.messages.create(Object.assign({ speed: "fast" }, pedido)); }
   catch (e) { if (!(e && (e.status === 400 || e.status === 429))) throw e; r = await api.beta.messages.create(pedido); }
+  await require("../../lib/claude-uso").registrar("gerar_pagamento", r.usage, MODELO);
   const ultimos = hist.credor ? hist.credor.ultimos.slice(0, 8).map((x) => ({ titulo: x.titulo, venc: x.venc, doc: x.doc, valor: x.valor, empresa: x.empresa, cc: x.cats.map((c) => c.cc + (x.cats.length > 1 ? " (" + c.pct + "%)" : "")).join(" / "), plano: [...new Set(x.cats.map((c) => c.plano + " " + c.planoNome))].join(" / ") })) : [];
   const base = { historico: { credor: hist.credor ? { n: hist.credor.n, combos: hist.credor.combos.slice(0, 5), valor: hist.credor.valor, ultimos } : null, centros: hist.centros, planos: hist.planos } };
   if (r.stop_reason === "refusal") return Object.assign(base, { analise: null, erro: "O Claude não analisou este título. Tente de novo." });

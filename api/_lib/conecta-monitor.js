@@ -227,6 +227,7 @@ async function analisarLote(itens, api) {
     system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: "Analise estas " + itens.length + " conversas de hoje e devolva uma entrada por conversa, com o mesmo id.\n\n" + conteudo }]
   });
+  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, MODELO);
   if (r.stop_reason === "refusal") return { porId: {}, usd: custo(r.usage) };
   const txt = (r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
   let j = null;
@@ -468,6 +469,7 @@ async function rascunho(linha, o) {
     system: [{ type: "text", text: sistemaRascunho(ori, ass), cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: "Conversa (" + (linha.contato ? "cliente " + String(linha.contato).split(" ")[0] : "cliente") + (linha.area && linha.area !== "sem_area" ? ", área " + linha.area : "") + "):\n" + transcricao(st.L) + "\n\nEscreva o rascunho da próxima mensagem da empresa." }]
   });
+  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, MODELO);
   if (r.stop_reason === "refusal") { const e = new Error("A IA não escreveu um rascunho para esta conversa."); e.http = 422; throw e; }
   let j = null;
   try { j = JSON.parse((r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { j = null; }

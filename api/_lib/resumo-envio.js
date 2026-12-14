@@ -80,6 +80,7 @@ module.exports = async function handler(req, res) {
       system: SISTEMA,
       messages: [{ role: "user", content: texto.slice(0, 60000) }]
     });
+    await require("../../lib/claude-uso").registrar("resumo_envio", resp.usage, MODELO);
     if (resp.stop_reason === "refusal") return responder(res, 422, { error: "A IA não resumiu este pedido." });
     let j = null;
     try { j = JSON.parse((resp.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { j = null; }

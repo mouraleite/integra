@@ -201,6 +201,7 @@ async function montar(corpo, api) {
   let r;
   try { r = await api.beta.messages.create(Object.assign({ speed: "fast" }, pedido)); }
   catch (e) { if (!(e && (e.status === 400 || e.status === 429))) throw e; r = await api.beta.messages.create(pedido); }
+  await require("../../lib/claude-uso").registrar("base_conhecimento", r.usage, MODELO);
   if (r.stop_reason === "refusal") return { resposta: "Não consegui ajudar com esse pedido. Explique de outro jeito.", perguntas: [], mudou: false, avisos };
   if (r.stop_reason === "max_tokens") return { resposta: "A resposta ficou longa demais. Tente explicar uma parte do processo por vez.", perguntas: [], mudou: false, avisos };
   const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
@@ -267,6 +268,7 @@ async function chamarClaude(api, pedido) {
   let r;
   try { r = await api.beta.messages.create(Object.assign({ speed: "fast" }, pedido)); }
   catch (e) { if (!(e && (e.status === 400 || e.status === 429))) throw e; r = await api.beta.messages.create(pedido); }
+  await require("../../lib/claude-uso").registrar("base_conhecimento", r.usage, MODELO);
   if (r.stop_reason === "refusal" || r.stop_reason === "max_tokens") return null;
   try { return JSON.parse(r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim()); } catch (e) { return null; }
 }
