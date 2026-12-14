@@ -15979,3 +15979,19 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-cs-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .rg-cs-pisca { animation: rgCsPisca 1.2s ease 2; }
 @keyframes rgCsPisca { 50% { box-shadow: 0 0 0 4px rgba(37,99,235,.35); } }
+
+/* 14/12/2026: pop-up da etiqueta da renegociação na fila: etapas em grade (3 × 3), sem rolagem lateral */
+.rg-pop { width: 620px; padding: 14px 16px; }
+.rg-pop-cab { font-size: 1rem; }
+.rg-pop-res { margin: 2px 0 8px; }
+.rg-pop-prog { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; font-size: .76rem; color: #475569; margin-bottom: 6px; }
+.rg-pop-prog i { display: block; height: 7px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+.rg-pop-prog u { display: block; height: 100%; background: #16a34a; }
+.rg-pop .rg-etapas-lista { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; overflow: visible; padding: 0; }
+.rg-pop .rg-et { min-width: 0; flex-direction: row; align-items: center; text-align: left; gap: 8px; padding: 7px 8px; }
+.rg-pop .rg-et-n { flex: none; margin: 0; }
+.rg-pop .rg-et-t { flex: 1; font-size: .74rem; line-height: 1.2; }
+.rg-pop .rg-et-d { font-size: .66rem; white-space: nowrap; }
+.rg-pop-cs { margin-top: 10px; font-size: .82rem; font-weight: 600; color: #1e3a8a; background: #eff6ff; border-radius: 8px; padding: 8px 10px; }
+.rg-pop-cs ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; font-weight: 500; color: #334155; }
+.rg-pop-cs small { color: #64748b; }

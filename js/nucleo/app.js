@@ -5697,7 +5697,7 @@ async function processSuccessfulLogin(loggedUser) {
     // 11/12/2026: a árvore do Integra fica por cima até o sistema terminar de carregar (no máximo 8 s) e aí cai na Home.
     document.documentElement.classList.add("crm-retomando");
     // 14/12/2026: reabrindo uma ficha do cliente, a capa espera a ficha carregar (até 25 s), para não piscar a tela.
-    const capaLimite = setTimeout(() => { if (typeof window.crmFimRetomada === "function") window.crmFimRetomada(); }, window._crmFichaAoCarregar ? 25000 : 8000);
+    const capaLimite = setTimeout(() => { if (typeof window.crmFimRetomada === "function") window.crmFimRetomada(); }, (window._crmFichaAoCarregar || (window.TrilhaTelas && window.TrilhaTelas.temPassos())) ? 30000 : 8000);
     if (overlay) overlay.classList.remove("active");
     const loginVideo = document.getElementById("login-bg-video");
     if (loginVideo) loginVideo.pause();
@@ -5750,6 +5750,8 @@ async function processSuccessfulLogin(loggedUser) {
             while (Date.now() < ate && carregando()) await new Promise((r) => setTimeout(r, 200));
           } catch (e) { console.warn("[Integra] Reabrir a ficha depois do F5:", e); }
         }
+        // 14/12/2026: repete os cliques de navegação (abas, sub-abas, renegociação) que a pessoa tinha feito.
+        if (!window._crmAcessoSoHome && window.TrilhaTelas) { try { await window.TrilhaTelas.reproduzir(); } catch (e) {} }
       }
     } catch (e) {}
     if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
@@ -15256,6 +15258,8 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
               ${typeof window.renegTagFilaHtml === "function" ? window.renegTagFilaHtml(client) : ""}
               ${(() => {
+                  // 14/12/2026: em renegociação, a etiqueta da renegociação fica sozinha na célula (sobrepõe as outras).
+                  if (typeof window.renegTagFilaHtml === "function" && window.renegTagFilaHtml(client)) return "";
                   const agingInner = (typeof window.clientTemPropostaPermuta === "function" && window.clientTemPropostaPermuta(client))
                   ? window.getPropostaPermutaAgingHtml(client)
                   : (typeof window.clientTemPropostaParaConfessao === "function" && window.clientTemPropostaParaConfessao(client) && typeof window.getPropostaConfissaoAgingHtml === "function")
@@ -20340,7 +20344,7 @@ function renderCustomerOccurrences() {
       card.style.setProperty('background-color', renegCancel ? '#fef2f2' : '#fff7ed', 'important');
       card.style.setProperty('border', '1px solid ' + (renegCancel ? '#fecaca' : '#fed7aa'), 'important');
       card.style.setProperty('border-left', '5px solid ' + (renegCancel ? '#dc2626' : '#ea580c'), 'important');
-      tagsHtml += `<span style="background:${renegCancel ? '#fee2e2' : '#ffedd5'}; padding: 2px 6px; border-radius: 4px; font-size: 0.65rem; color:${renegCancel ? '#991b1b' : '#9a3412'}; font-weight: 700;"><i data-lucide="handshake" style="width: 10px; height: 10px; display: inline-block; margin-right: 2px;"></i>Renegociação${renegCancel ? " cancelada" : ""}</span>`;
+
     } else if (isDommus && !isNexLocked) {
       card.style.setProperty('position', 'relative', 'important');
       card.style.setProperty('background-color', dommusFalha ? '#fef2f2' : '#effaf3', 'important');
@@ -20386,6 +20390,8 @@ function renderCustomerOccurrences() {
     
     // Tags visuais
     let tagsHtml = "";
+    // 14/12/2026: selo da renegociação (antes de "let tagsHtml" quebrava a lista toda).
+    if (isReneg && !isNexLocked) tagsHtml += `<span style="background:${renegCancel ? '#fee2e2' : '#ffedd5'}; padding: 2px 6px; border-radius: 4px; font-size: 0.65rem; color:${renegCancel ? '#991b1b' : '#9a3412'}; font-weight: 700;"><i data-lucide="handshake" style="width: 10px; height: 10px; display: inline-block; margin-right: 2px;"></i>Renegociação${renegCancel ? " cancelada" : ""}</span>`;
     if (occ.canal) {
       let canalIcon = 'phone';
       if (occ.canal.toLowerCase() === 'whatsapp') canalIcon = 'message-circle';

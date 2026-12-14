@@ -384,15 +384,22 @@
     pop = document.createElement("div");
     pop.className = "rg-pop";
     const r = el.getBoundingClientRect();
-    pop.style.top = Math.min(window.innerHeight - 260, r.bottom + 6) + "px";
-    pop.style.left = Math.max(8, Math.min(window.innerWidth - 760, r.left - 300)) + "px";
+    pop.style.top = Math.max(8, Math.min(window.innerHeight - 440, r.bottom + 6)) + "px";
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - 640, r.left - 260)) + "px";
     const titulo = billDe(p.saleId);
     const pinta = (e) => {
       if (!pop) return;
       const pp = Object.assign({}, p, (e && e.proposta) || {});
+      const info = renegEtapaAtual(pp, e && e.tcd);
+      const feitas = Math.min(9, Math.max(0, info.atual - 1));
+      const pes = (e && e.tcd && e.tcd.pessoas) || [];
+      const ass = pes.filter((x) => x.situacao === "assinou").length;
       pop.innerHTML = '<div class="rg-pop-cab">🤝 Renegociação em andamento · título ' + esc(titulo) + "</div>"
-        + '<div class="rg-pop-res">Sinal de ' + brl(p.sinalValue) + (p.sinalDue ? " até " + br(p.sinalDue) : "") + " · " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + "</div>"
-        + renegEtapasHtml(renegEtapaAtual(pp, e && e.tcd));
+        + '<div class="rg-pop-res">Sinal de <b>' + brl(p.sinalValue) + "</b>" + (p.sinalDue ? " até " + br(p.sinalDue) : "") + " · <b>" + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + "</b></div>"
+        + '<div class="rg-pop-prog"><i><u style="width:' + Math.round(feitas / 9 * 100) + '%"></u></i><span>' + feitas + " de 9 etapas</span></div>"
+        + renegEtapasHtml(info)
+        + (pes.length ? '<div class="rg-pop-cs">✍️ Clicksign: ' + ass + " de " + pes.length + " assinaram"
+          + '<ul>' + pes.map((x) => "<li>" + (x.situacao === "assinou" ? "✅" : x.atrasado ? "⏰" : "⏳") + " " + esc(x.nome) + " <small>· " + esc(x.papel) + "</small></li>").join("") + "</ul></div>" : "");
     };
     pinta(null);
     document.body.appendChild(pop);
