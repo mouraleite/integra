@@ -2240,3 +2240,10 @@ button.pc-pl { margin-top: 12px; }
 .pg-rel .btn.pg-rel-pdf { justify-self: stretch; display: grid; gap: 2px; text-align: left; background: #105436; color: #fff; border: 0; border-radius: 12px; padding: 10px 14px; min-height: 50px; }
 .pg-rel-pdf span { font-weight: 700; font-size: 0.92rem; }
 .pg-rel-pdf small { font-size: 0.7rem; color: #d1fae5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 14/12/2026: Pergunte: os 3 pontinhos do bot do cliente e o "Toque para ouvir" em destaque */
+.pg-dig { display: flex; gap: 4px; padding: 12px 14px; width: max-content; }
+.pg-dig i { width: 7px; height: 7px; border-radius: 50%; background: #1b8253; opacity: .4; animation: pgdig 1s infinite; }
+.pg-dig i:nth-child(2) { animation-delay: .2s; } .pg-dig i:nth-child(3) { animation-delay: .4s; }
+@keyframes pgdig { 50% { opacity: 1; transform: translateY(-3px); } }
+.pg-ouvir.pg-ouvir-forte { background: #1b8253 !important; color: #fff !important; border-color: #1b8253 !important; animation: pgdig 1.4s infinite; }

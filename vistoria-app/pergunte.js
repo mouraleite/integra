@@ -63,8 +63,8 @@
     }
     // 13/12/2026: conversa por áudio: a mensagem falada aparece como áudio, e toda resposta pode ser ouvida.
     return est.msgs.map((m, i) => m.papel === "user" ? (m.voz ? `<div class="pg-msg eu pg-voz"><span class="pg-voz-cab">🎤 Mensagem de voz</span><small>${esc(m.texto)}</small></div>` : `<div class="pg-msg eu">${esc(m.texto)}</div>`)
-      : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlApoio(m)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes">${est.falando === i ? `<button type="button" class="pg-ouvir on" data-pgouvir="${i}">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="${i}">🔊 ${m.ouvida ? "Ouvir de novo" : "Ouvir"}</button>`}<button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
-      (est.ocupado ? `<div class="pg-msg ia pg-pensando">Procurando no Integra<span>.</span><span>.</span><span>.</span></div>` : "");
+      : `<div class="pg-msg ia${m.erro ? " erro" : ""}">${texto(m.texto)}${htmlApoio(m)}${htmlRel(m.relatorio, i)}${m.erro ? "" : `<div class="pg-acoes">${est.falando === i ? `<button type="button" class="pg-ouvir on" data-pgouvir="${i}">⏹ Parar a fala</button>` : (m.audioFalhou ? `<button type="button" class="pg-ouvir pg-ouvir-forte" data-pgouvir="${i}">🔊 Toque para ouvir a resposta</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="${i}">🔊 ${m.ouvida ? "Ouvir de novo" : "Ouvir"}</button>`)}<button type="button" data-pgcopiar="${i}">Copiar</button></div>`}</div>`).join("") +
+      (est.ocupado ? `<div class="pg-msg ia pg-dig" title="Procurando no Integra"><i></i><i></i><i></i></div>` : "");
   }
 
   function pintar() {
@@ -146,7 +146,9 @@
     pararFala();
     const id = falaId;
     const m = idx != null && idx !== "s" ? est.msgs[idx] : null;
-    if (m) m.ouvida = true;
+    if (m) { m.ouvida = true; m.audioFalhou = false; }
+    // 14/12/2026: se o celular não deixar tocar sozinho, mostra "Toque para ouvir a resposta" em destaque.
+    const falhou = () => { if (id !== falaId) return; if (m && conversa) m.audioFalhou = true; acabou(); };
     if (idx === "s") est.saudOuvida = true;
     if (m || idx === "s") { est.falando = idx; pintar(); }
     const acabou = () => {
@@ -159,7 +161,7 @@
     try {
       // 13/12/2026: o áudio da saudação fica guardado na sessão, para não chamar a Azure a cada abertura.
       let o = idx === "s" ? audioSaudacao(curto) : null;
-      if (!o) o = await Promise.race([api({ acao: "voz", texto: curto }), new Promise((ok) => setTimeout(() => ok(null), 8000))]);
+      if (!o) o = await Promise.race([api({ acao: "voz", texto: curto }), new Promise((ok) => setTimeout(() => ok(null), 20000))]);
       if (idx === "s" && o && o.audio) audioSaudacao(curto, o);
       if (id !== falaId) return;
       if (o && o.audio) {
@@ -167,13 +169,13 @@
         a.src = "data:" + (o.tipo || "audio/mpeg") + ";base64," + o.audio;
         tocando = a; a.onended = acabou; a.onerror = acabou;
         // Som bloqueado pelo celular: tenta a voz do próprio celular antes de desistir.
-        a.play().catch(() => { if (id !== falaId) return; tocando = null; if (!falarCelular()) acabou(); }); return;
+        a.play().catch(() => { if (id !== falaId) return; tocando = null; if (!falarCelular()) falhou(); }); return;
       }
     } catch (e) { if (id !== falaId) return; }
-    if (!falarCelular()) acabou();
+    if (!falarCelular()) falhou();
     function falarCelular() {
       try {
-        if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; u.onend = acabou; u.onerror = acabou; speechSynthesis.cancel(); speechSynthesis.speak(u); return true; }
+        if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(curto); u.lang = "pt-BR"; u.onend = acabou; u.onerror = (e) => ((e && e.error) === "not-allowed" ? falhou() : acabou()); speechSynthesis.cancel(); speechSynthesis.speak(u); return true; }
       } catch (e) {}
       return false;
     }
