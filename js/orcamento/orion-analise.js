@@ -2362,6 +2362,8 @@ function criarOrionAnalise(cfg) {
       root.innerHTML = `<div style="padding:18px 20px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:12px;font-size:0.9rem"><b>Seu usuário não está em nenhum departamento.</b><br>Peça à Controladoria para incluir seu e-mail no cadastro de Departamentos. Esta tela mostra só os números do seu departamento.</div>`;
       return;
     }
+    // abas novas (15/12/2026, orion-analise-abas.js): Resumo, Por área… desenham sozinhas; a Análise livre segue aqui
+    if (cfg.grupoPermitido && typeof this.renderAbas === "function" && this.renderAbas(root)) return;
     const C = this.C();
     const todos = (this.cabs.orcamentos || []).concat(this.cabs.forecasts || []);
     const anos = [...new Set(todos.map((c) => c.ano))].sort((a, b) => b - a);
