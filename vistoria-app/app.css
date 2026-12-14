@@ -1211,6 +1211,9 @@ body.pg-aberto { overflow: hidden; }
 @keyframes pgPisca { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
 .pg-form { display: flex; gap: 8px; padding: 8px 12px; background: #fff; border-top: 1px solid var(--borda); }
 .pg-form textarea { flex: 1; resize: none; border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 0.95rem; }
+.pg-form textarea { min-width: 0; scrollbar-width: none; overflow-y: auto; }
+.pg-form textarea::-webkit-scrollbar { display: none; }
+.pg-form textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pg-form .btn { width: 48px; padding: 0; }
 .pg-nota { margin: 0; padding: 2px 12px calc(8px + env(safe-area-inset-bottom)); background: #fff; font-size: 0.7rem; color: var(--suave); }
 
@@ -1991,3 +1994,249 @@ button.pc-pl { margin-top: 12px; }
 .pc-rel-ag-tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .pc-rel-ag-tx small { color: #64748b; font-size: .78rem; overflow-wrap: anywhere; }
 .pc-rel-filtro { margin-top: 0; }
+
+/* 13/12/2026: Pergunte: pergunta enviada à equipe e print/material ensinados */
+.pg-lacuna { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.82rem; }
+.pg-lacuna .pg-avisos { display: block; margin-top: 8px; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 0; background: #166534; color: #fff; font-weight: 700; font-size: 0.85rem; }
+.pg-apoio { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pg-apoio small { color: #64748b; font-size: 0.75rem; }
+.pg-apoio img { width: 100%; max-height: 220px; object-fit: contain; border: 1px solid var(--borda); border-radius: 8px; background: #f8fafc; }
+.pg-apoio-mat { display: inline-block; font-size: 0.85rem; color: #105436; font-weight: 600; text-decoration: none; }
+/* 12/12/2026: quadro do mês escolhido travado: mês sempre em cima, números embaixo, altura fixa e algarismos de
+   largura igual. Antes, nov/26 quebrava em 2 linhas e dez/26 cabia em 1, e o gráfico pulava. */
+.vd-nav .vd-sel { flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 1px; height: 56px; min-width: 0; padding: 6px 8px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.vd-nav .vd-sel b, .vd-nav .vd-sel span { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.vd-nav .vd-nav-b { height: 56px; }
+
+/* 13/12/2026: quitado em cinza-escuro, bem diferente do disponível (cinza-claro). */
+.pc-pbar i.qt, .es-u.v.qt, .es-leg i.v.qt, .pc-es-sub .qt::before { background: #475569; }
+.pc-st.qt { border-top-color: #475569; }
+.pc-st.qt .pc-st-ic { background: #475569; }
+.es-barra i.d, .es-u.d, .es-leg i.d { background: #e2e8f0; }
+.es-u.d { color: #334155; box-shadow: inset 0 0 0 1px #cbd5e1; }
+
+/* 13/12/2026: botão de compartilhar com toque novo (o Android recusa quando o arquivo demora a ficar pronto). */
+.pc-rel-enviar { width: 100%; margin-top: 10px; height: 48px; border-radius: 12px; border: 0; background: #25d366; color: #fff; font-weight: 700; font-size: 1rem; }
+
+/* 13/12/2026: Pergunte ao Integra, conversa por áudio */
+.pg-msg.eu.pg-voz { display: flex; flex-direction: column; gap: 3px; }
+.pg-voz-cab { font-weight: 700; }
+.pg-msg.eu.pg-voz small { opacity: .85; font-size: .8rem; line-height: 1.35; }
+.pg-acoes { display: flex; gap: 14px; align-items: center; }
+.pg-acoes .pg-ouvir { color: #105436; }
+.pg-acoes .pg-ouvir.on { color: #b91c1c; }
+.pg-form .pg-mic.convite { border-color: #16a34a; background: #ecfdf5; animation: pgConvite 1.4s ease-in-out infinite; }
+@keyframes pgConvite { 0%, 100% { box-shadow: 0 0 0 0 rgba(22,163,74,.45); } 50% { box-shadow: 0 0 0 7px rgba(22,163,74,0); } }
+@media (prefers-reduced-motion: reduce) { .pg-form .pg-mic.convite { animation: none; } }
+
+/* 13/12/2026: Relatórios do parceiro, um relatório por vez */
+.pc-rel-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 12px; }
+.pc-rel-chips button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; font: inherit; color: #334155; cursor: pointer; }
+.pc-rel-chips button b { font-size: .85rem; font-weight: 600; }
+.pc-rel-chip-ic { font-size: 1.35rem; line-height: 1; }
+.pc-rel-chips button.on { border: 2px solid #16a34a; background: #f0fdf4; color: #105436; padding: 11px 5px; }
+.pc-rel-chips button.on b { font-weight: 700; }
+.pc-rel-op { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; font-size: .85rem; color: #475569; }
+.pc-rel-vis { margin-top: 12px; }
+.pc-rel-ver { margin-top: 4px; }
+.pc-rel-ver summary { cursor: pointer; font-size: .85rem; font-weight: 600; color: #105436; padding: 6px 0; }
+.pc-rel-baixar { width: 100%; height: 52px; border-radius: 12px; font-size: 1.02rem; font-weight: 700; margin-top: 4px; }
+.pc-rel-mais { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.pc-rel-mais button { height: 44px; border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; font: inherit; font-size: .85rem; color: #0f172a; white-space: nowrap; }
+.pc-rel-mais button.on { border-color: #16a34a; background: #f0fdf4; }
+.pc-rel-mais button:disabled { opacity: .55; }
+.pc-rel .pc-rel-msg { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: #f0fdf4; }
+.pc-rel .pc-rel-msg.erro { background: #fef2f2; }
+.pc-rel-agbox summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; }
+.pc-rel-agbox summary::after { content: "▾"; color: #64748b; }
+.pc-rel-agbox[open] summary { margin-bottom: 8px; }
+.pc-rel-agbox[open] summary::after { content: "▴"; }
+
+/* 13/12/2026: Estoque › Check list de lotes */
+.es-vistas { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #f1f5f9; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.es-vistas button { border: 0; background: none; border-radius: 9px; padding: 10px 6px; font: inherit; font-size: .86rem; color: #475569; }
+.es-vistas button.on { background: #fff; color: #105436; font-weight: 700; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
+.u-hero-kpis button.on { outline: 2px solid #fff; }
+.ck-aviso { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; font-size: .88rem; }
+.ck-msg { margin: 10px 0; padding: 8px 12px; border-radius: 10px; background: #f0fdf4; color: #15803d; font-size: .88rem; }
+.ck-cfg-btn { border: 0; background: none; color: #105436; font-weight: 700; font: inherit; padding: 8px 0; }
+.ck-cfg { display: grid; gap: 10px; }
+.ck-liga { display: flex; gap: 8px; align-items: center; }
+.ck-cfg-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ck-cfg-g label { display: grid; gap: 4px; font-size: .78rem; color: #475569; }
+.ck-cfg-g input { height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 10px; font: inherit; width: 100%; box-sizing: border-box; }
+.ck-nota { color: #64748b; font-size: .78rem; }
+.ck-cfg-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.ck-emp-tit { font-weight: 700; color: #105436; margin-bottom: 4px; }
+.ck-emp-tit small { color: #64748b; font-weight: 500; }
+.ck-cid { margin-top: 14px; }
+.ck-cid-tit { font-weight: 800; color: #0f172a; font-size: 1.05rem; margin: 0 4px 8px; text-transform: uppercase; letter-spacing: .02em; }
+.ck-cid-tit small { color: #64748b; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.ck-item { padding: 10px 0; border-top: 1px solid #f1f5f9; }
+.ck-item:first-of-type { border-top: 0; }
+.ck-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ck-item-pe { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.ck-item-pe small { color: #64748b; font-size: .78rem; }
+.ck-foto { height: 38px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; text-decoration: none; }
+.ck-selo { font-size: .74rem; font-weight: 700; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.ck-vis { background: #eff6ff; color: #1d4ed8; }
+.ck-atr { background: #fef2f2; color: #b91c1c; }
+.ck-env { background: #f1f5f9; color: #475569; }
+.ck-ok { background: #ecfdf5; color: #047857; }
+.ck-prob { background: #fff7ed; color: #c2410c; }
+.ck-prob-txt { margin-top: 4px; font-size: .84rem; color: #c2410c; }
+.ck-obs { margin-top: 2px; font-size: .8rem; color: #475569; }
+
+/* 13/12/2026: Sienge × CV no Estoque e Reservas CV */
+.es-div { display: flex; align-items: center; gap: 6px; width: 100%; margin: 8px 0 10px; padding: 10px 12px; border: 1px solid #fca5a5; background: #fef2f2; color: #991b1b; border-radius: 12px; font: inherit; font-size: .88rem; text-align: left; }
+.es-div span { margin-left: auto; }
+.es-div.leve { border-color: #fdba74; background: #fff7ed; color: #9a3412; }
+.es-div.ok { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.es-div-g { display: grid; gap: 4px; margin-bottom: 10px; }
+.es-div-l { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid #f1f5f9; font-size: .85rem; }
+.es-div-l small { color: #64748b; text-align: right; }
+.rc-sel { width: 100%; height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 12px; font: inherit; margin: 10px 0 0; background: #fff; }
+.rc-esteira { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0; -webkit-overflow-scrolling: touch; }
+.rc-et { flex: 0 0 auto; min-width: 112px; display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; font: inherit; }
+.rc-et b { font-size: 1.15rem; color: #105436; }
+.rc-et span { font-size: .78rem; color: #334155; line-height: 1.2; }
+.rc-et small { font-size: .74rem; color: #64748b; }
+.rc-et.on { border: 2px solid #16a34a; background: #f0fdf4; padding: 9px 11px; }
+.rc-filtro { font-size: .85rem; color: #475569; margin: 0 0 8px; }
+.rc-lin { padding: 10px 0; border-top: 1px solid #f1f5f9; }
+.rc-lin:first-child { border-top: 0; }
+.rc-lin-top, .rc-lin-pe { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rc-lin-emp { font-size: .8rem; color: #475569; margin: 2px 0; }
+.rc-lin-pe small { color: #64748b; font-size: .76rem; }
+.rc-dias { font-size: .74rem; font-weight: 700; border-radius: 999px; padding: 3px 9px; }
+.rc-d1 { background: #ecfdf5; color: #047857; } .rc-d2 { background: #fffbeb; color: #b45309; } .rc-d3 { background: #fef2f2; color: #b91c1c; }
+.rc-mais { font-size: .8rem; color: #64748b; }
+
+/* 12/12/2026: portal do parceiro — grupos em sanfona (um aberto por vez) e ZIP das notas. */
+.pc-gr { background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; margin: 10px 0; box-shadow: 0 1px 3px rgba(0,0,0,.05); overflow: hidden; }
+.pc-gr-cab { display: flex; align-items: center; gap: 8px; width: 100%; padding: 15px 16px; background: #fff; border: 0; text-align: left; font: inherit; cursor: pointer; }
+.pc-gr-cab span { flex: 1; font-size: .92rem; font-weight: 800; color: var(--verde); }
+.pc-gr-cab small { font-size: .74rem; color: #64748b; }
+.pc-gr-cab i { font-style: normal; color: #94a3b8; font-size: 1.2rem; transition: transform .2s; }
+.pc-gr.on .pc-gr-cab i { transform: rotate(90deg); }
+.pc-gr.on .pc-gr-cab { border-bottom: 1px solid #eef2ef; }
+.pc-gr .pc-topicos { border: 0; border-radius: 0; box-shadow: none; }
+.pc-pl-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pc-pl-cab h3 { margin: 0; }
+.pc-pl-cab .mk-zip, .pc-pl-sub-z .mk-zip { width: auto; margin: 0; padding: 4px 10px; font-size: .72rem; text-transform: none; letter-spacing: 0; }
+.pc-pl-sub-z { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* 12/12/2026: Reservas CV — etapas com a cor do workflow e detalhe da reserva. */
+.rc-et { position: relative; overflow: hidden; }
+.rc-et i { position: absolute; left: 0; top: 0; right: 0; height: 4px; background: var(--cor, #105436); }
+.rc-et em { position: absolute; right: 8px; top: 8px; font-style: normal; font-size: .66rem; font-weight: 800; color: var(--cor, #105436); opacity: .8; }
+.rc-et b { color: var(--cor, #105436); }
+.rc-et.on { border-color: var(--cor, #105436) !important; box-shadow: 0 0 0 2px color-mix(in srgb, var(--cor, #105436) 25%, transparent); }
+.rc-selo { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: var(--cor, #105436); background: color-mix(in srgb, var(--cor, #105436) 12%, #fff); }
+.rc-lin { cursor: pointer; border-left: 3px solid var(--cor, transparent); padding-left: 10px; }
+.rc-lin.on { background: #f8faf9; }
+.rc-det { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #e3e8e4; border-radius: 12px; background: #fff; cursor: default; }
+.rc-det-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .76rem; color: #64748b; margin-bottom: 6px; }
+.rc-det-b h4 { margin: 10px 0 4px; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+.rc-det-l { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid #f1f5f2; font-size: .8rem; }
+.rc-det-l span { color: #64748b; }
+.rc-det-l b { text-align: right; color: #0f172a; font-weight: 600; word-break: break-word; }
+/* Check list de lotes: cidade › empreendimento fechados, um aberto por vez (13/12). */
+.ck-cid { margin-top: 10px; background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.05); overflow: hidden; }
+.ck-cid-cab, .ck-emp-cab { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; text-align: left; font: inherit; cursor: pointer; scroll-margin-top: 70px; }
+.ck-cid-cab { padding: 15px 16px; }
+.ck-cid-nome { flex: 1; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: .02em; font-size: .95rem; }
+.ck-cid-cab small, .ck-emp-cab small { color: #64748b; font-size: .76rem; white-space: nowrap; }
+.ck-seta { font-style: normal; color: #94a3b8; font-size: 1.2rem; transition: transform .2s; }
+.ck-cid.on > .ck-cid-cab .ck-seta, .ck-emp.on > .ck-emp-cab .ck-seta { transform: rotate(180deg); }
+.ck-cid.on > .ck-cid-cab { border-bottom: 1px solid #eef2ef; background: #f6faf7; }
+.ck-cid-corpo { padding: 4px 10px 10px; }
+.ck-cid-corpo .card.ck-emp { margin: 8px 0 0; padding: 0; overflow: hidden; }
+.ck-emp-cab { padding: 13px 14px; }
+.ck-emp-nome { flex: 1; font-weight: 700; color: #105436; font-size: .9rem; }
+.ck-emp.on { border-color: #86c5a4; }
+.ck-emp-corpo { padding: 0 14px 6px; border-top: 1px solid #f1f5f9; }
+.ck-cid-cab .ck-selo, .ck-emp-cab .ck-selo { font-size: .7rem; white-space: nowrap; }
+/* 13/12/2026: Reservas CV por empreendimento (fechados, um aberto por vez) + barra Atualizado/Atualizar */
+.rc-atu { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: #f1f5f3; font-size: .82rem; color: #475569; }
+.rc-atu.erro { background: #fef2f2; color: #b91c1c; }
+.rc-atu button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 6px 12px; font: inherit; font-weight: 700; color: #105436; white-space: nowrap; }
+.rc-atu-giro { width: 14px; height: 14px; border: 2px solid #cbd5e1; border-top-color: #105436; border-radius: 50%; animation: rcGiro .8s linear infinite; flex: 0 0 auto; }
+.rc-atu-giro + span { flex: 1; }
+@keyframes rcGiro { to { transform: rotate(360deg); } }
+.rc-emp { padding: 0; margin: 0 0 10px; overflow: hidden; }
+.rc-emp-cab { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; width: 100%; text-align: left; padding: 12px 14px; border: 0; background: #fff; font: inherit; cursor: pointer; }
+.rc-emp-nome { font-weight: 700; color: #0f172a; font-size: .92rem; line-height: 1.25; }
+.rc-emp-seta { grid-column: 2; grid-row: 1; color: #64748b; font-size: .9rem; }
+.rc-emp-num { grid-column: 1 / 3; font-size: .8rem; color: #475569; }
+.rc-emp-num b { color: #105436; }
+.rc-emp-num em { font-style: normal; color: #b91c1c; font-weight: 700; }
+.rc-emp-barra { grid-column: 1 / 3; display: flex; gap: 2px; height: 6px; border-radius: 999px; overflow: hidden; background: #f1f5f9; }
+.rc-emp-barra i { display: block; }
+.rc-emp.on { border-color: #105436; }
+.rc-emp .rc-lista { padding: 0 14px 6px; border-top: 1px solid #eef2ef; }
+/* 13/12/2026: divergências Sienge × CV por tipo e por empreendimento (fechados, um aberto por vez) */
+.es-dv { padding: 12px; margin: 0 0 12px; }
+.es-dv-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.es-dv-chip { flex: 0 0 auto; display: grid; gap: 2px; min-width: 110px; text-align: left; padding: 9px 11px; border: 1px solid #e2e8f0; border-top: 4px solid var(--cor); border-radius: 12px; background: #fff; font: inherit; }
+.es-dv-chip b { font-size: 1.15rem; color: var(--cor); }
+.es-dv-chip span { font-size: .74rem; color: #334155; line-height: 1.2; }
+.es-dv-chip.on { background: color-mix(in srgb, var(--cor) 8%, #fff); border-color: var(--cor); }
+.es-dv-faz { margin: 10px 0; padding: 8px 10px; border-radius: 10px; background: #f8fafc; border-left: 3px solid var(--cor, #cbd5e1); font-size: .8rem; color: #475569; }
+.es-dv-emp { border: 1px solid #e8ece9; border-radius: 12px; margin-top: 8px; overflow: hidden; }
+.es-dv-emp.on { border-color: #105436; }
+.es-dv-cab { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; width: 100%; padding: 10px 12px; border: 0; background: #fff; font: inherit; text-align: left; }
+.es-dv-nome { font-weight: 700; font-size: .86rem; color: #0f172a; line-height: 1.25; }
+.es-dv-nome small { display: block; font-weight: 500; color: #94a3b8; font-size: .72rem; }
+.es-dv-n { font-weight: 800; color: #105436; white-space: nowrap; }
+.es-dv-selos { grid-column: 1 / 3; display: flex; flex-wrap: wrap; gap: 4px; }
+.es-dv-selos i { font-style: normal; font-size: .7rem; font-weight: 700; color: var(--cor); background: color-mix(in srgb, var(--cor) 10%, #fff); border-radius: 999px; padding: 2px 8px; }
+.es-dv-itens { border-top: 1px solid #eef2ef; padding: 4px 12px 8px; }
+.es-dv-l { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0 7px 10px; border-bottom: 1px solid #f3f5f4; border-left: 3px solid var(--cor); font-size: .84rem; }
+.es-dv-l small { color: #64748b; text-align: right; font-size: .74rem; }
+.es-dv-nota { margin: 10px 0 0; font-size: .74rem; color: #94a3b8; }
+/* 13/12/2026: entrada do portal do parceiro com cartão verde e grupos com ícone e prévia */
+.pc-gr2 { border-left: 4px solid var(--cor); }
+.pc-gr2 .pc-gr-cab { align-items: center; gap: 12px; padding: 14px 14px 14px 12px; }
+.pc-gr2 .pc-gr-cab .pc-gr-ic { flex: 0 0 auto; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 1.3rem; background: color-mix(in srgb, var(--cor) 12%, #fff); }
+.pc-gr2 .pc-gr-tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pc-gr2 .pc-gr-tx > span { font-size: .95rem; font-weight: 800; color: #0f172a; }
+.pc-gr2 .pc-gr-tx small { font-size: .72rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-gr2 .pc-gr-tx em { font-style: normal; font-size: .76rem; color: #334155; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-gr2 .pc-gr-tx em b { color: var(--cor); }
+.pc-gr2 .pc-gr-tx em .ruim { color: #dc2626; }
+.pc-gr2.on .pc-gr-tx em { display: none; }
+.pc-gr-n { flex: 0 0 auto; min-width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; font-size: .72rem; color: #fff; background: var(--cor); }
+.pc-gr2.on { box-shadow: 0 4px 14px rgba(16, 84, 54, .12); }
+.pc-gr2 .pc-topicos { border-top: 1px solid #eef2ef; }
+
+/* 13/12/2026: Parceiro › Vendas e distratos: linha do saldo e coluna do mês escolhido no gráfico. */
+.pc-vd-tab tr.sal td { border-top: 2px solid #cfe3d8; background: #f2f8f4; }
+.pc-vd-tab tr.sal td:first-child { font-weight: 800; color: #0f172a; border-radius: 10px 0 0 10px; padding-left: 8px; }
+.pc-vd-tab tr.sal td:last-child { border-radius: 0 10px 10px 0; }
+.pc-vd-tab td b.pos { color: #15803d; }
+.pc-vd-tab td b.neg { color: #dc2626; }
+.pc-vd-tab td i.sal { background: #0f172a; height: 3px; border-radius: 2px; vertical-align: middle; }
+.pc-vd-tab th#pc-vd-c-cab { color: var(--verde); }
+.pc-vd-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 2px 0 4px; }
+.pc-vd-nav span { min-width: 74px; text-align: center; font-weight: 800; color: var(--verde); font-size: .95rem; }
+.pc-vd-nav .vd-nav-b { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; color: var(--verde); font-size: 1.2rem; font-weight: 800; line-height: 1; }
+.pc-vd-nav .vd-nav-b:disabled { opacity: .35; }
+.pc-tab td.bom { color: #15803d; font-weight: 700; }
+.pc-es-emps { margin: 2px 0 8px; }
+.pc-es-emps .f2-chip { font-size: .8rem; padding: 7px 12px; }
+.pc-es-emps .f2-chip.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.pc-es-emp-tit { font-weight: 800; color: var(--verde); font-size: .85rem; margin: 12px 0 4px; }
+/* 13/12/2026: escolha dos empreendimentos do relatório. */
+.pc-rel-emps { margin: 10px 0 4px; }
+.pc-rel-emps > span { display: block; font-size: .85rem; color: #334155; font-weight: 600; margin-bottom: 6px; }
+.pc-rel-emps > span small { color: #64748b; font-weight: 500; margin-left: 4px; }
+.pc-rel-emps .f2-chip { font-size: .8rem; padding: 7px 12px; }
+.pc-rel-emps .f2-chip.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.pc-rel-emps .f2-chips { flex-wrap: wrap; overflow: visible; }
+/* 14/12/2026: Pergunte: na conversa só o essencial; o botão do PDF em destaque. */
+.pg-rel { border-top: 0; padding-top: 4px; gap: 8px; }
+.pg-rel .pg-kpis { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.pg-rel .btn.pg-rel-pdf { justify-self: stretch; display: grid; gap: 2px; text-align: left; background: #105436; color: #fff; border: 0; border-radius: 12px; padding: 10px 14px; min-height: 50px; }
+.pg-rel-pdf span { font-weight: 700; font-size: 0.92rem; }
+.pg-rel-pdf small { font-size: 0.7rem; color: #d1fae5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

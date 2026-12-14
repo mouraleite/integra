@@ -40,6 +40,9 @@
     // 10/12/2026: lotes disponíveis, em reserva técnica e reservados. Mesma permissão da Posição de estoque.
     { id: "estoque", nome: "Estoque", icone: "🗺️", texto: "Lotes disponíveis, em reserva técnica e reservados",
       pode: (u, perms) => temAcao(perms, "sub_com_geral_estoque") || temAcao(perms, "sub_com_geral_dashboard") },
+    // 13/12/2026: reservas em andamento no CV, por etapa do workflow (sem dados do cliente). Permissão do Dashboard Comercial.
+    { id: "reservas", nome: "Reservas CV", icone: "📝", texto: "Reservas em andamento no CV, por etapa",
+      pode: (u, perms) => temAcao(perms, "sub_com_geral_dashboard") },
     // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
     { id: "compras", nome: "Compras", icone: "🛒", texto: "Pendências da área e prazos das notas fiscais",
       pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
@@ -62,7 +65,10 @@
     pode: (base) => !!(estado.admin || temAcao(estado.perms || {}, base)),
     podeAcao: (chave) => !!(estado.admin || (estado.perms || {})[chave] === true),
     resumoVelho: () => { resumo.quando = 0; },
-    usuario: () => estado.usuario || {}
+    usuario: () => estado.usuario || {},
+    // 13/12/2026: avisos no celular para outras telas (ex.: Pergunte, resposta da equipe a uma dúvida).
+    avisosAtivos: async () => { await conferirPush(); return estado.pushStatus === "inscrito"; },
+    ativarAvisos: () => inscreverAvisos()
   };
   const liberados = () => (estado.parceiro ? MODULOS.filter((m) => m.id === "parceiros")
     : MODULOS.filter((m) => estado.admin || m.pode(estado.usuario, estado.perms)));
@@ -142,7 +148,7 @@
       <p>Como você quer entrar?</p>
       <div class="entrar-ops">
         ${op("entrar", "💼", "Sou funcionário", "Conta Microsoft da Moura Leite")}
-        ${op("", "🏡", "Sou cliente", "Boletos, extrato e atendimento", "/vistoria-app/cliente.html")}
+        ${op("", "🏡", "Sou cliente", "Boletos, extrato e atendimento", "/vistoria-app/cliente.html?entrada=app")}
         ${op("entrar-parceiro", "🤝", "Sou parceiro terrenista", "Conta Microsoft do convite da parceria")}
         ${op("", "🔑", "Sou corretor ou imobiliária", "Portal do corretor: espelho de vendas, reservas e propostas", PORTAL_CORRETOR)}
       </div>
@@ -226,13 +232,19 @@
     }
   }
 
+  // 13/12/2026: "Sair" volta direto para a tela "Como você quer entrar?". Antes ia para a página de saída da
+  // Microsoft, que às vezes ficava parada lá e não voltava ao app. Agora só limpa a conta deste aparelho
+  // (onRedirectNavigate: false, sem abrir a Microsoft); o próximo login já pede para escolher a conta.
   async function sair() {
     try { if (typeof window.sbLimparToken === "function") window.sbLimparToken(); } catch (e) {}
+    ["integra-entrada", "integra-como"].forEach((k) => { try { sessionStorage.removeItem(k); } catch (e) {} });
     try {
-      await msalApp.logoutRedirect({ account: estado.conta, postLogoutRedirectUri: URL_APP });
-    } catch (e) {
-      telaEntrar();
-    }
+      if (msalApp) await msalApp.logoutRedirect({ account: estado.conta, onRedirectNavigate: () => false });
+    } catch (e) { /* segue: a tela de entrada aparece de qualquer jeito */ }
+    limparLoginPendente();
+    estado.conta = null; estado.usuario = null; estado.parceiro = false; estado.simulando = null;
+    try { history.replaceState(null, "", URL_APP); } catch (e) {}
+    telaEntrar();
   }
 
   /** Cadastro de usuários do Integra (tabela usuarios no Supabase; antes config/crm_users).
@@ -404,6 +416,15 @@
     const btn = document.getElementById("vs-avisos");
     if (btn) { btn.disabled = true; btn.textContent = "Ativando…"; }
     try {
+      await inscreverAvisos();
+      pintar();
+    } catch (e) {
+      alert((e && e.message) || String(e));
+      if (btn) { btn.disabled = false; btn.textContent = "🔔 Receber avisos de vistoria"; }
+    }
+  }
+  async function inscreverAvisos() {
+    {
       const cfg = await apiVistoriaApp("GET");
       if (!cfg.ativo || !cfg.chave) throw new Error("Os avisos no celular ainda não foram configurados no Integra.");
       const perm = await Notification.requestPermission();
@@ -414,10 +435,6 @@
       if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveBytes(cfg.chave) });
       await apiVistoriaApp("POST", { acao: "inscrever", inscricao: sub.toJSON(), aparelho: navigator.userAgent.slice(0, 150) });
       estado.pushStatus = "inscrito";
-      pintar();
-    } catch (e) {
-      alert((e && e.message) || String(e));
-      if (btn) { btn.disabled = false; btn.textContent = "🔔 Receber avisos de vistoria"; }
     }
   }
 
@@ -914,7 +931,7 @@
     resumo.lendo = false;
   }
 
-  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
+  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", reservas: "Reservas CV", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
 
   /* 10/12/2026: a barra de baixo tem sempre 4 módulos (além do Início), ou todos se a pessoa tiver menos.
      Primeiro os que ela marcou com ★ no menu ☰ (na ordem do "Organizar"); as vagas que sobram são preenchidas
@@ -1074,7 +1091,13 @@
     if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true, simular: !!simular, aoSairSimulacao: sairSimulacaoParceiro });
   }
   /** 12/12/2026: ADM vendo como parceiro (entrada "Sou parceiro terrenista" ou "Ver como parceiro" em Parceiros). */
-  function entradaParceiro() { try { return sessionStorage.getItem("integra-entrada") === "parceiro"; } catch (e) { return false; } }
+  function entradaParceiro() {
+    try {
+      // 14/12/2026: ?entrada=parceiro (Configurações gerais do app › Simular abre o portal no celular embutido).
+      if (new URLSearchParams(window.location.search).get("entrada") === "parceiro") sessionStorage.setItem("integra-entrada", "parceiro");
+      return sessionStorage.getItem("integra-entrada") === "parceiro";
+    } catch (e) { return false; }
+  }
   function sairSimulacaoParceiro() {
     try { sessionStorage.removeItem("integra-entrada"); } catch (e) {}
     window.location.href = window.location.pathname;
@@ -1095,6 +1118,7 @@
     else if (estado.tela === "obras") conteudo = `<div id="ob-root"></div>`;
     else if (estado.tela === "mkt") conteudo = `<div id="mk-root"></div>`;
     else if (estado.tela === "estoque") conteudo = `<div id="es-root"></div>`;
+    else if (estado.tela === "reservas") conteudo = `<div id="rc-root"></div>`;
     else if (estado.tela === "compras") conteudo = `<div id="cp-root"></div>`;
     else if (estado.tela === "parceiros") conteudo = `<div id="pc-root"></div>`;
     else if (estado.tela === "financiamento") conteudo = `<div id="fi-root"></div>`;
@@ -1154,6 +1178,9 @@
     }
     if (estado.tela === "vendas" && window.IntegraCelularVendas) {
       window.IntegraCelularVendas.abrir(document.getElementById("vd-root"));
+    }
+    if (estado.tela === "reservas" && window.IntegraCelularReservasCv) {
+      window.IntegraCelularReservasCv.abrir(document.getElementById("rc-root"));
     }
     if (estado.tela === "risco" && window.IntegraCelularRisco) {
       window.IntegraCelularRisco.abrir(document.getElementById("rk-root"));
@@ -1267,7 +1294,7 @@
       }
       estado.usuario = Object.assign({}, u, { email: String(u.email || email).toLowerCase(), nome: u.name || estado.conta.name || email });
       const perfil = u.profile_name || u.perfil || "";
-      estado.admin = String(perfil).trim().toUpperCase() === "ADMINISTRADOR";
+      estado.admin = /^ADMINISTRADOR( PRINCIPAL)?$/.test(String(perfil).trim().toUpperCase().replace(/\s+/g, " "));
       try { estado.perms = await lerPermissoes(perfil); } catch (e) { estado.perms = {}; }
       // 11/12/2026: "Ver como funcionário" (só administrador): menus e telas com o perfil de outro usuário.
       const como = lerComo();
@@ -1277,7 +1304,7 @@
           const perfilAlvo = alvo.profile_name || alvo.perfil || "";
           estado.simulando = { por: estado.usuario.email, perfil: perfilAlvo };
           estado.usuario = Object.assign({}, alvo, { email: String(alvo.email || como).toLowerCase(), nome: alvo.name || alvo.nome || como });
-          estado.admin = String(perfilAlvo).trim().toUpperCase() === "ADMINISTRADOR";
+          estado.admin = /^ADMINISTRADOR( PRINCIPAL)?$/.test(String(perfilAlvo).trim().toUpperCase().replace(/\s+/g, " "));
           try { estado.perms = await lerPermissoes(perfilAlvo); } catch (e) { estado.perms = {}; }
         } else { try { sessionStorage.removeItem("integra-como"); } catch (e) {} }
       }

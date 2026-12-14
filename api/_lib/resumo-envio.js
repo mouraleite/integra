@@ -8,7 +8,7 @@
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { adminDoPedido } = require("../../lib/integra-auth");
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 
 function responder(res, status, data) {
   res.statusCode = status;
@@ -73,13 +73,14 @@ module.exports = async function handler(req, res) {
     const Anthropic = require("@anthropic-ai/sdk");
     const A = Anthropic.default || Anthropic;
     const api = new A({ maxRetries: 1, timeout: 45000 });
+    const mp = (await Modelos.para("resumo_envio")).p;
     const resp = await api.beta.messages.create({
-      model: MODELO, max_tokens: 4000,
-      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      ...mp, max_tokens: 4000,
       output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA } },
       system: SISTEMA,
       messages: [{ role: "user", content: texto.slice(0, 60000) }]
     });
+    await require("../../lib/claude-uso").registrar("resumo_envio", resp.usage, resp.model || mp.model);
     if (resp.stop_reason === "refusal") return responder(res, 422, { error: "A IA não resumiu este pedido." });
     let j = null;
     try { j = JSON.parse((resp.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { j = null; }

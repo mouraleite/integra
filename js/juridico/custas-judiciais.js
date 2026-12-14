@@ -532,7 +532,7 @@ const CustasJudiciaisApp = {
       </div>
       <div id="cj-chips"></div>
       <div class="cj-pop-acoes">
-        <button type="button" class="btn btn-cancel" id="cj-cancelar">Cancelar</button>
+        <button type="button" class="btn btn-outline" id="cj-cancelar">Cancelar</button>
         <button type="button" class="btn btn-primary" id="cj-salvar">Salvar</button>
       </div>
     </div>`;

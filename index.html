@@ -26,13 +26,15 @@
       padding-top: 210px; box-sizing: border-box; pointer-events: all;
       background: linear-gradient(rgba(244,246,245,.86), rgba(244,246,245,.86)), url("assets/integra/arvore.png") center calc(50% - 64px) / 440px 272px no-repeat, #f4f6f5;
       font: 600 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; color: #105436; letter-spacing: .02em;
-      animation: crmTexto 1.8s ease-in-out infinite; }
+      animation: crmTexto 1.8s ease-in-out infinite; opacity: 1; }
+    /* 14/12/2026: enquanto a capa está por cima, a tela por baixo fica escondida (sem piscar a ficha carregando). */
+    html.crm-retomando body > *:not(script):not(style) { visibility: hidden !important; }
     html.crm-retomando body::after { content: ""; position: fixed; z-index: 2147483647; left: 50%; top: 50%; width: 440px; height: 272px; margin: -200px 0 0 -220px; max-width: 86vw;
       background: url("assets/integra/arvore.png") center / contain no-repeat; pointer-events: none;
       animation: crmCresce 1.8s cubic-bezier(.45,.05,.35,1) infinite, crmBrilho 1.8s ease-in-out infinite; }
     @keyframes crmCresce { 0% { clip-path: inset(100% 0 0 0); opacity: 1; } 70% { clip-path: inset(0 0 0 0); opacity: 1; } 88% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
     @keyframes crmBrilho { 0%, 55% { filter: drop-shadow(0 0 0 rgba(34,197,94,0)); } 78% { filter: drop-shadow(0 0 10px rgba(34,197,94,.55)); } 100% { filter: drop-shadow(0 0 0 rgba(34,197,94,0)); } }
-    @keyframes crmTexto { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+    @keyframes crmTexto { 0%, 100% { color: rgba(16,84,54,.5); } 50% { color: rgba(16,84,54,1); } }
     @media (prefers-reduced-motion: reduce) { html.crm-retomando body::after, html.crm-retomando body::before { animation: none; } }
   </style>
   <meta charset="UTF-8">
@@ -42,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=2f7a7a555d">
+  <link rel="stylesheet" href="css/style.css?v=941233cffb">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1466,6 +1468,9 @@
             <li data-tab="relacionamento_registro" data-module="sub_rel_geral_registro_acessar">
               <a onclick="switchTab('relacionamento_registro', 'Registro')">Registro</a>
             </li>
+            <li data-tab="relacionamento_pedidos_app" data-module="sub_rel_geral_pedidos_app_acessar">
+              <a onclick="switchTab('relacionamento_pedidos_app', 'Pedidos do app')">Pedidos do app</a>
+            </li>
             <li data-tab="relacionamento_obras" data-module="sub_rel_geral_previsao_obras_acessar">
               <a onclick="switchTab('relacionamento_obras', 'Previsão de obras')">Previsão de obras</a>
             </li>
@@ -1540,11 +1545,20 @@
             </li>
           </ul>
         </li>
-        <li class="nav-item" data-tab="suporte" data-module="mod_suporte">
-          <a onclick="switchTab('suporte', 'Suporte')" title="Suporte">
+        <li class="nav-item nav-group" data-module="mod_suporte">
+          <a onclick="toggleNavMenu(event, 'submenu-suporte')" title="Suporte">
             <i data-lucide="headphones"></i>
             <span>Suporte</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
+          <ul class="nav-submenu" id="submenu-suporte" style="display: none;">
+            <li data-tab="suporte" data-module="sub_suporte_geral_chamados_acessar">
+              <a onclick="switchTab('suporte', 'Suporte interno')">Suporte interno</a>
+            </li>
+            <li data-tab="roadmap" data-module="sub_seg_geral_roadmap_acessar">
+              <a onclick="switchTab('roadmap', 'Suporte agente')">Suporte agente <span id="sup-agente-badge" class="sup-badge" style="display:none"></span></a>
+            </li>
+          </ul>
         </li>
         <!-- CONFIGURAÇÕES GERAIS DO APP (11/12/2026): só administrador (o servidor também confere) -->
         <li class="nav-item" data-tab="app-cli-seguranca" data-module="mod_cfg_app_cliente">
@@ -1643,7 +1657,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2608 &nbsp;&middot;&nbsp; 12/12/2026
+            v1.0.2711 &nbsp;&middot;&nbsp; 14/12/2026
           </span>
         </div>
       </div>
@@ -2426,6 +2440,30 @@
           .dpa-chave input:checked + .dpa-trilho .dpa-bola { left: 21px; }
           .dpa-chave input:focus-visible + .dpa-trilho { box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.25); }
           .dpa-chave em { font-style: normal; font-size: 0.76rem; font-weight: 700; color: #475569; min-width: 62px; }
+          .dpa-app { margin: 0 0 16px; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; font-size: .8rem; color: #334155; }
+          .dpa-app.is-on { border-color: #bbf7d0; background: #f0fdf4; }
+          .dpa-app-cab { display: flex; gap: 10px; align-items: flex-start; }
+          .dpa-app-ic { font-size: 1.3rem; line-height: 1; }
+          .dpa-app-cab div { display: flex; flex-direction: column; gap: 2px; }
+          .dpa-app-cab strong { font-size: .9rem; color: #1e293b; }
+          .dpa-app-regra, .dpa-app-trava { margin: 8px 0 10px; color: #475569; }
+          .dpa-app-trava { margin-bottom: 0; color: #64748b; font-style: italic; }
+          .dpa-app-ops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+          .dpa-app-op { display: flex; flex-direction: column; gap: 2px; padding: 9px 10px 9px 30px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; cursor: pointer; position: relative; }
+          .dpa-app-op input { position: absolute; left: 10px; top: 11px; margin: 0; }
+          .dpa-app-op b { color: #1e293b; font-size: .82rem; }
+          .dpa-app-op small { color: #64748b; font-size: .72rem; }
+          .dpa-app-op.on { border-color: #16a34a; box-shadow: 0 0 0 2px rgba(22, 163, 74, .15); }
+          .dpa-app-op.off { opacity: .55; cursor: not-allowed; }
+          .dpa-app-conf { display: flex; gap: 6px; align-items: baseline; margin: 10px 0 0; cursor: pointer; }
+          .dpa-app-conf small { color: #64748b; }
+          .dpa-app-tests { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+          .dpa-app-tests span { font-weight: 600; color: #1e293b; }
+          .dpa-app-tests select { height: 32px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px; min-width: 200px; }
+          .dpa-app-msg { font-size: .76rem; color: #64748b; }
+          .dpa-app-msg.is-ok { color: #15803d; } .dpa-app-msg.is-erro { color: #b91c1c; }
+          .dpa-selo-app { margin-left: 4px; font-size: .8rem; }
+          @media (max-width: 900px) { .dpa-app-ops { grid-template-columns: 1fr; } }
           #doc-editor-area { padding: 22px 28px !important; background: #fff; }
           #doc-editor-area .doc-fmt-bar { background: #fff; border-style: dashed; }
           #doc-editor-area .doc-fmt-hint { line-height: 1.45; }
@@ -3584,6 +3622,7 @@ Promitente comprador(a)</textarea>
       <section id="tab-app-cli-limites" class="tab-pane" style="display: none;"><div id="root-app-cli-limites"></div></section>
       <section id="tab-app-cli-boletos" class="tab-pane" style="display: none;"><div id="root-app-cli-boletos"></div></section>
       <section id="tab-app-cli-simulador" class="tab-pane" style="display: none;"><div id="root-app-cli-simulador"></div></section>
+      <section id="tab-app-cli-uso" class="tab-pane" style="display: none;"><div id="root-app-cli-uso"></div></section>
       <section id="tab-app-cli-base-conhecimento" class="tab-pane" style="display: none;"><div class="acfg-abas" data-acfg-abas="app-cli-base-conhecimento"></div><div id="base-conhecimento-root"></div></section>
       <section id="tab-relacionamento_gestao" class="tab-pane" style="display: none;">
         <style>
@@ -4449,12 +4488,12 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div id="esc-cartorio-novo-box" class="esc-cartorio-row" style="display: none;">
                   <input type="text" class="form-control" id="esc-cartorio-novo-nome" placeholder="Nome completo do novo cartório (ex.: TABELIÃO DE NOTAS DE BOITUVA/SP)" onkeydown="RelacionamentoApp.onNovoCartorioKey(event)">
-                  <button type="button" class="btn btn-cancel" onclick="RelacionamentoApp.cancelarNovoCartorio()">Cancelar</button>
+                  <button type="button" class="btn btn-outline" onclick="RelacionamentoApp.cancelarNovoCartorio()">Cancelar</button>
                   <button type="button" class="btn btn-primary" onclick="RelacionamentoApp.salvarNovoCartorio()">Salvar</button>
                 </div>
               </div>
               <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px;">
-                <button type="button" class="btn btn-cancel" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharEscrituraModal()">Cancelar</button>
+                <button type="button" class="btn btn-outline" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharEscrituraModal()">Cancelar</button>
                 <button type="button" class="btn btn-primary" style="width: 200px; height: 44px; justify-content: center;" id="esc-btn-gerar" disabled onclick="RelacionamentoApp.gerarEscrituraPdf()">
                   <i data-lucide="file-text" style="width:16px;"></i> Gerar autorização
                 </button>
@@ -4543,7 +4582,7 @@ Promitente comprador(a)</textarea>
                 </div>
               </div>
               <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px;">
-                <button type="button" class="btn btn-cancel" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharDocModal('terceiros')">Cancelar</button>
+                <button type="button" class="btn btn-outline" style="width: 200px; height: 44px; justify-content: center;" onclick="RelacionamentoApp.fecharDocModal('terceiros')">Cancelar</button>
                 <button type="button" class="btn btn-primary" style="width: 200px; height: 44px; justify-content: center;" id="ter-btn-gerar" onclick="RelacionamentoApp.gerarDocSimplesPdf('terceiros')">
                   <i data-lucide="file-text" style="width:16px;"></i> Gerar autorização
                 </button>
@@ -4632,7 +4671,7 @@ Promitente comprador(a)</textarea>
                   <button type="button" class="btn btn-secondary" id="ven-btn-extrato" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.abrirExtratoDoc('vencimento')">
                     <i data-lucide="file-text" style="width:16px;"></i> Extrato
                   </button>
-                  <button type="button" class="btn btn-cancel" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('vencimento')">Cancelar</button>
+                  <button type="button" class="btn btn-outline" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('vencimento')">Cancelar</button>
                   <button type="button" class="btn btn-primary" id="ven-btn-gerar" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.gerarDocSimplesPdf('vencimento')">
                     <i data-lucide="file-text" style="width:16px;"></i> Gerar documento
                   </button>
@@ -4658,7 +4697,7 @@ Promitente comprador(a)</textarea>
               <div class="adi-rodape">
                 <p id="adi-aviso" class="adi-aviso"></p>
                 <div style="display: flex; gap: 10px; flex-shrink: 0; margin-left: auto;">
-                  <button type="button" class="btn btn-cancel" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('aditamento')">Cancelar</button>
+                  <button type="button" class="btn btn-outline" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.fecharDocModal('aditamento')">Cancelar</button>
                   <button type="button" class="btn btn-primary" id="adi-btn-gerar" style="width: 185px; height: 44px; justify-content: center; white-space: nowrap;" onclick="RelacionamentoApp.gerarAditamentoPdf()">
                     <i data-lucide="file-check" style="width:16px;"></i> Gerar aditamento
                   </button>
@@ -4676,6 +4715,9 @@ Promitente comprador(a)</textarea>
       </section>
       <section id="tab-relacionamento_registro" class="tab-pane" style="display: none;">
         <div id="registro-root"></div>
+      </section>
+      <section id="tab-relacionamento_pedidos_app" class="tab-pane" style="display: none;">
+        <div id="relacionamento-pedidos-app-root"></div>
       </section>
       <section id="tab-relacionamento_obras" class="tab-pane" style="display: none;">
         <div id="relacionamento-obras-root"></div>
@@ -4856,6 +4898,10 @@ Promitente comprador(a)</textarea>
               </div>
             </div>
           </div>
+        </section>
+
+        <section id="tab-roadmap" class="tab-pane" style="display: none;">
+          <div id="roadmap-root"></div>
         </section>
 
         <section id="tab-consumo-api" class="tab-pane" style="display: none;">
@@ -5897,7 +5943,7 @@ Promitente comprador(a)</textarea>
                 <button type="button" class="btn btn-danger" id="btn-delete-preamble" onclick="deletePreamble()" style="display: none; white-space: nowrap;">
                   <i data-lucide="trash-2" style="width: 16px;"></i> Excluir
                 </button>
-                <button class="btn btn-cancel" onclick="cancelPreambleEdit()">
+                <button class="btn btn-outline" onclick="cancelPreambleEdit()">
                   Cancelar
                 </button>
               </div>
@@ -7145,6 +7191,9 @@ Promitente comprador(a)</textarea>
                         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
                         <button type="button" class="btn btn-sm btn-secondary" onclick="window.DommusWhats && window.DommusWhats.abrirDaFicha()" title="WhatsApp oficial pelo Conecta Dommus" style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;font-size:0.75rem;">
                           <i data-lucide="message-circle" style="width:14px;"></i> WhatsApp Dommus
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline" id="btn-reneg-status" style="display:none;align-items:center;gap:4px;" title="Etapas da renegociação deste cliente">
+                          📋 Status da renegociação
                         </button>
                         <button class="btn btn-sm" id="btn-ocorrencia-back-agenda" onclick="goToAgendaFromDetails()" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; font-size: 0.75rem; background-color: #f97316; color: white; border: none; font-weight: 600; border-radius: 4px; cursor: pointer; transition: background-color 0.2s;" onmouseover="this.style.backgroundColor='#ea580c'" onmouseout="this.style.backgroundColor='#f97316'">
                           <i data-lucide="calendar" id="btn-ocorrencia-back-agenda-icon" style="width: 14px;"></i> 
@@ -8631,7 +8680,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
         <span id="pdf-overlay-status" role="status" style="margin-right: auto; color: #64748b; font-size: 0.82rem; line-height: 1.35;"></span>
-        <button type="button" class="btn btn-fechar" onclick="closePdfModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" onclick="closePdfModal()">Fechar</button>
         <button type="button" class="btn btn-primary" id="pdf-overlay-imprimir" onclick="pdfOverlayImprimir()"><i data-lucide="printer" style="width: 16px;"></i>
           Imprimir / Salvar PDF</button>
       </div>
@@ -8650,7 +8699,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div id="reneg-paylink-body" style="margin-top: 12px; font-size: 0.9rem; color: #334155;"></div>
       <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 1.25rem;">
-        <button type="button" class="btn btn-fechar" onclick="closeRenegPayLinkModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" onclick="closeRenegPayLinkModal()">Fechar</button>
         <button type="button" class="btn btn-outline" id="reneg-paylink-copy-msg" onclick="copyRenegPayLinkMessage()">
           <i data-lucide="message-circle" style="width:14px;"></i> Copiar mensagem
         </button>
@@ -8688,7 +8737,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       <input type="file" id="reneg-pix-arquivo" class="form-control" accept="application/pdf,.pdf">
       <p id="reneg-pix-nome" style="margin:8px 0 0; font-size:0.82rem; color:#64748b;">Nenhum arquivo selecionado.</p>
       <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:1.25rem;">
-        <button type="button" class="btn btn-cancel" id="reneg-pix-cancelar">Cancelar</button>
+        <button type="button" class="btn btn-outline" id="reneg-pix-cancelar">Cancelar</button>
         <button type="button" class="btn btn-primary" id="reneg-pix-gerar" disabled>Gerar proposta</button>
       </div>
     </div>
@@ -8791,7 +8840,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
-          <button class="btn btn-cancel" onclick="closeReprocessModal()">Cancelar</button>
+          <button class="btn btn-outline" onclick="closeReprocessModal()">Cancelar</button>
           <button id="btn-submit-reprocess" class="btn btn-primary" onclick="submitReprocessBoleto()" disabled style="opacity: 0.5; cursor: not-allowed;"><i
               data-lucide="check-circle" style="width: 16px;"></i> Gerar Boleto e Salvar Promessa</button>
         </div>
@@ -8883,7 +8932,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       
       <div style="display: flex; justify-content: flex-end; margin-top: 20px; gap: 10px;">
-        <button type="button" class="btn btn-cancel" onclick="closeShareAgendaModal()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="closeShareAgendaModal()">Cancelar</button>
         <button type="button" class="btn btn-primary" onclick="saveShareAgendaNote(); closeShareAgendaModal();" style="display: flex; align-items: center; gap: 6px;">
           <i data-lucide="check" style="width: 16px; margin: 0;"></i> Salvar Compartilhamento
         </button>
@@ -9074,7 +9123,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div id="secondary-buyer-modal-body" style="padding: 20px;"></div>
       <div style="padding: 12px 20px; border-top: 1px solid #e5e7eb; display: flex; justify-content: flex-end;">
-        <button type="button" class="btn btn-fechar" onclick="closeSecondaryBuyerModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" onclick="closeSecondaryBuyerModal()">Fechar</button>
       </div>
     </div>
   </div>
@@ -9410,46 +9459,51 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2608"></script>
-  <script defer src="js/nucleo/sienge-api.js?v=e43c0283e9"></script>
+  <script defer src="js/nucleo/data.js?v=2711"></script>
+  <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=219dcb6dbc"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=e2a835cfe8"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=2a42e7dacc"></script>
+  <script defer src="js/nucleo/pergunte-lacunas.js?v=60c96bb084"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=9c9133c049"></script>
+  <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
+  <script defer src="js/nucleo/app.js?v=0bb00f7eba"></script>
+<script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
+<script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
-  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=e3c49f8c5c"></script>
+  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=21501cf19e"></script>
+  <script defer src="js/nucleo/doc-assinatura-envio.js?v=91a2004465"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=c0e8b4484f"></script>
-  <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
+  <script defer src="js/cobranca/followup-gestor.js?v=db489d462c"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=2bef231f10"></script>
-  <script defer src="js/nucleo/central-email.js?v=a9dd9e84da"></script>
+  <script defer src="js/nucleo/central-email.js?v=071402d6b4"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
-  <script defer src="js/juridico/custas-judiciais.js?v=1f68dbea53"></script>
+  <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
-  <script defer src="js/juridico/processo-contra.js?v=23e9593791"></script>
+  <script defer src="js/juridico/processo-contra.js?v=ae7a56c84f"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=eedcc8c5e6"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
   <script defer src="js/cobranca/alcada-desconto.js?v=e8826f2636"></script>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
-  <script defer src="js/nucleo/caixa-respostas.js?v=76584dc0d5"></script>
-  <script defer src="js/nucleo/dommus-whats.js?v=5ccc005de5"></script>
+  <script defer src="js/nucleo/caixa-respostas.js?v=543ee53532"></script>
+  <script defer src="js/nucleo/dommus-whats.js?v=48bb8fec69"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=d2c4c0cf4f"></script>
-  <script defer src="js/nucleo/home-geral.js?v=c1164fe449"></script>
+  <script defer src="js/nucleo/home-geral.js?v=5d0c3e6b6f"></script>
   <script defer src="js/cobranca/anexos.js?v=0b8fe7b03b"></script>
-  <script defer src="js/cobranca/boletos-baixa.js?v=a3bba8c442"></script>
-  <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=3f6d4ddbf5"></script>
+  <script defer src="js/cobranca/boletos-baixa.js?v=e2a59ac031"></script>
+  <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=c0f1e89a1d"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=2795e63f89"></script>
-    <script defer src="js/financeiro/gerar-pagamento.js?v=9af2874c8d"></script>
+    <script defer src="js/financeiro/gerar-pagamento.js?v=5cd258c024"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=3f910a9f14"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2608"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2711"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9457,93 +9511,98 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/titulos-incompletos.js?v=01a16dd8a3"></script>
   <script defer src="js/financeiro/adiantamentos.js?v=b119dbb0fa"></script>
   <script defer src="js/financeiro/mutuo-aviso.js?v=656fa07ba6"></script>
-  <script defer src="js/compras/compras-previsoes.js?v=09b4d6a9c7"></script>
-  <script defer src="js/compras/compras-controle-financeiro.js?v=3788b13e95"></script>
-  <script defer src="js/compras/compras-indicadores.js?v=5999604b17"></script>
+  <script defer src="js/compras/compras-previsoes.js?v=6ed51038f6"></script>
+  <script defer src="js/compras/compras-controle-financeiro.js?v=19e8893b5b"></script>
+  <script defer src="js/compras/compras-indicadores.js?v=e38b9f6270"></script>
   <script defer src="js/compras/compras-politica.js?v=fcbf782b32"></script>
-  <script defer src="js/compras/compras-dashboard.js?v=007e4c811e"></script>
+  <script defer src="js/compras/compras-dashboard.js?v=dc4f3418a7"></script>
   <script defer src="js/engenharia/caucao-core.js?v=43733f7412"></script>
   <script defer src="js/engenharia/engenharia-caucao.js?v=6eb59eee04"></script>
   <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra-dados.js?v=0fdc296e64"></script>
-  <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-rao.js?v=f97607be06"></script>
+  <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-rao.js?v=5720a6d220"></script>
   <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/clima-obra.js?v=0ba195748e"></script>
-  <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra.js?v=b8b84f98a7"></script>
+  <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra.js?v=6f6f8f29aa"></script>
   <script type="text/x-sob-demanda" data-grupo="acompanhamento-obra" data-src="js/engenharia/engenharia-acompanhamento.js?v=e6e9d7bb80"></script>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
+  <script type="text/x-sob-demanda" data-grupo="roadmap" data-src="js/nucleo/roadmap.js?v=5b9ea4963e"></script>
+  <script type="text/x-sob-demanda" data-grupo="pedidos-app" data-src="js/relacionamento/pedidos-app.js?v=dd642994d2"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
-  <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=993bf15456"></script>
-  <script defer src="js/nucleo/suporte.js?v=0a04a2a673"></script>
-  <script defer src="js/nucleo/aviso-develop.js?v=d2aa498774"></script>
+  <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
+  <script defer src="js/nucleo/config-users.js?v=9d1c7d3445"></script>
+  <script defer src="js/nucleo/suporte.js?v=d7058b5d1c"></script>
+  <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
-  <script defer src="js/nucleo/ml-detalhe.js?v=fa6d298cfa"></script>
+  <script defer src="js/nucleo/ml-detalhe.js?v=c65edb25bb"></script>
   <script defer src="js/nucleo/ml-titulo-pagar.js?v=efc7afed07"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=5079077e6e"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
-  <script defer src="js/engenharia/construcao.js?v=800be8a32b"></script>
+  <script defer src="js/engenharia/construcao-regra.js?v=f39b915cec"></script>
+  <script defer src="js/engenharia/construcao.js?v=66425baf9c"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
-  <script defer src="js/cobranca/relacionamento.js?v=7088bae237"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2608"></script>
-  <script defer src="js/cobranca/cessao-direitos.js?v=74a083ff85"></script>
+  <script defer src="js/cobranca/relacionamento.js?v=76e64cf559"></script>
+  <script defer src="js/cobranca/aditamento.js?v=2711"></script>
+  <script defer src="js/cobranca/cessao-direitos.js?v=b0fe68c396"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
-  <script defer src="js/relacionamento/base-conhecimento.js?v=ac86279956"></script>
-  <script defer src="js/relacionamento/simulador-app.js?v=201cfc9074"></script>
-  <script defer src="js/configuracoes/app-cliente.js?v=0a3ede4f14"></script>
+  <script defer src="js/relacionamento/base-conhecimento.js?v=2901054bce"></script>
+  <script defer src="js/relacionamento/simulador-app.js?v=e714793e73"></script>
+  <script defer src="js/configuracoes/app-cliente.js?v=a802392c37"></script>
   <script defer src="js/nucleo/score-cliente.js?v=9bc12439ea"></script>
-  <script defer src="js/comercial/black-list.js?v=fb99a0c349"></script>
+  <script defer src="js/comercial/black-list.js?v=0eec452780"></script>
   <script defer src="js/cobranca/score-config.js?v=a055520cef"></script>
-  <script defer src="js/relacionamento/sdr-popup.js?v=cf1ef76cc9"></script>
-  <script defer src="js/cobranca/permuta-lote.js?v=c10be02302"></script>
-  <script defer src="js/cobranca/doc-assinatura.js?v=e4ce8db074"></script>
-  <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=6ae89f5bd1"></script>
+  <script defer src="js/relacionamento/sdr-popup.js?v=553f3acd57"></script>
+  <script defer src="js/cobranca/permuta-lote.js?v=d0c3085a1c"></script>
+  <script defer src="js/cobranca/doc-assinatura.js?v=65d56fd967"></script>
+  <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=7f064839c6"></script>
+  <script defer src="js/cobranca/alerta-satelite.js?v=20b2b848ea"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
-  <script defer src="js/cobranca/compromissario.js?v=a17c9d1f55"></script>
+  <script defer src="js/cobranca/compromissario.js?v=d4a906cc80"></script>
   <script defer src="js/comercial/comercial.js?v=26df4f9e4e"></script>
-  <script defer src="js/comercial/comercial-abas.js?v=ef45a03e0f"></script>
+  <script defer src="js/comercial/comercial-abas.js?v=e36f235a1c"></script>
   <script defer src="js/comercial/comercial-perfil.js?v=c034de9352"></script>
-  <script defer src="js/comercial/estoque-comercial.js?v=b218430fd6"></script>
+  <script defer src="js/comercial/estoque-comercial.js?v=aab5c92a04"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=00f740025a"></script>
-  <script defer src="js/comercial/controle-comissao.js?v=1a559ba01b"></script>
-  <script defer src="js/comercial/recebimentos-webro.js?v=a970d9a7e3"></script>
-  <script defer src="js/financeiro/remessa-avulsa.js?v=eccdd8b71a"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=a727d485f2"></script>
+  <script defer src="js/comercial/controle-comissao.js?v=438c119c63"></script>
+  <script defer src="js/comercial/recebimentos-webro.js?v=741ac38661"></script>
+  <script defer src="js/financeiro/remessa-avulsa.js?v=f9841e1c18"></script>
   <script defer src="js/financeiro/honorarios-externos.js?v=d6ff40d615"></script>
   <script defer src="js/cobranca/scod.js?v=c0f33f5516"></script>
-  <script defer src="js/comercial/inscricao-unidades.js?v=ec776cc98c"></script>
+  <script defer src="js/comercial/inscricao-unidades.js?v=4cdf846509"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=4501de8761"></script>
   <script defer src="js/financeiro/centros-custo.js?v=7f5f82019a"></script>
   <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing.js?v=bf1e6d6bdb"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
   <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=570124721f"></script>
-  <script defer src="js/financeiro/plano-financeiro.js?v=27ecbfbd53"></script>
+  <script defer src="js/financeiro/plano-financeiro.js?v=4b0db7366c"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-data.js?v=8871c60b44"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-origem.js?v=69402af372"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-2026.js?v=ebc6b252b1"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento.js?v=e68228ab84"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-modulo.js?v=f60e7e6138"></script>
-  <script defer src="js/financeiro/prestacao-contas.js?v=911e6bc3d8"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-modulo.js?v=19242fbae5"></script>
+  <script defer src="js/financeiro/prestacao-contas.js?v=565279e60f"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script defer src="js/nucleo/xlsx-sem-grade.js?v=a9f5c0768f"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-2027.js?v=eceb14cc8f"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=fd21ab8923"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
-  <script defer src="js/financeiro/caixa-diario.js?v=a4c38bdc8a"></script>
+  <script defer src="js/financeiro/caixa-diario.js?v=89bfd2f2ee"></script>
   <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=ab2b2323ec"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=67c8341244"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=f3605969c8"></script>
-  <script defer src="js/parceiros/portal-parceiro.js?v=fc10e7f615"></script>
+  <script defer src="js/parceiros/portal-parceiro.js?v=1e9a177b7c"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
-  <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=70fed9c815"></script>
-  <script defer src="js/fiscal/fiscal.js?v=51cb4836fd"></script>
+  <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=33112a8323"></script>
+  <script defer src="js/fiscal/fiscal.js?v=dadb1bdfa7"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-estimativas.js?v=b2b19ecc42"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-forecast.js?v=41df866642"></script>
   <!-- Viabilidade (vinda do Órion): grava em configuracoes pelo orion-banco.js -->
@@ -9567,15 +9626,15 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/fiscal/fiscal-inserir-nota.js?v=5cce74098b"></script>
   <script defer src="js/fiscal/fiscal-enviar-nota.js?v=cae3411087"></script>
   <script defer src="js/fiscal/fiscal-rastrear-pedido.js?v=faee274af1"></script>
-  <script defer src="js/nucleo/indexadores.js?v=c875968a7a"></script>
+  <script defer src="js/nucleo/indexadores.js?v=979fb290a3"></script>
   <script defer src="js/nucleo/br-calendar.js?v=cae2890bd9"></script>
-  <script defer src="js/engenharia/vistoria-regra.js?v=04ef7ed63b"></script>
-  <script defer src="js/engenharia/vistoria-app-ui.js?v=09ed6cab5b"></script>
-  <script defer src="js/engenharia/verificar-construcao.js?v=7e6ecdc933"></script>
-  <script defer src="js/cobranca/financiamento.js?v=446f2db43a"></script>
+  <script defer src="js/engenharia/vistoria-regra.js?v=d607c76a73"></script>
+  <script defer src="js/engenharia/vistoria-app-ui.js?v=712f48a63f"></script>
+  <script defer src="js/engenharia/verificar-construcao.js?v=4903079a6d"></script>
+  <script defer src="js/cobranca/financiamento.js?v=3f14e61949"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
-  <script defer src="js/cobranca/financiamento-potencial.js?v=f8a8a6fea6"></script>
+  <script defer src="js/cobranca/financiamento-potencial.js?v=66a3294193"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>
@@ -9609,7 +9668,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-acompanhamento.js?v=e595254b25"></script>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=9296a35830"></script>
   <script defer src="js/orcamento/orion-obras.js?v=db4e6ce568"></script>
-  <script defer src="js/orcamento/orion-obras-tela.js?v=2608"></script>
+  <script defer src="js/orcamento/orion-obras-tela.js?v=2711"></script>
   <script defer src="js/orcamento/viabilidade-config.js?v=88683b6cfe"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=ff9f59751f"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=d2c9dc4adb"></script>
@@ -9656,7 +9715,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
         </div>
       </div>
       <div style="padding: 1rem 1.5rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px;">
-        <button class="btn btn-cancel" onclick="closeShareAgendaModal()">Cancelar</button>
+        <button class="btn btn-outline" onclick="closeShareAgendaModal()">Cancelar</button>
         <button class="btn btn-primary" onclick="saveShareAgendaNote()">Salvar Compartilhamento</button>
       </div>
     </div>

@@ -144,7 +144,7 @@ async function tratarGet(req, res) {
   const db = supabaseAdmin();
   // Lista branca de colunas: nada de cliente, contrato, solicitante etc.
   const r = await db.from("vistorias")
-    .select("id, status, cidade, empreendimento, unidade, cost_center_id, titulo, titulo_key, criado_em")
+    .select("id, status, cidade, empreendimento, unidade, cost_center_id, titulo, titulo_key, criado_em, origem, extra")
     .in("id", ids);
   if (r.error) throw r.error;
   const linhas = r.data || [];
@@ -170,6 +170,10 @@ async function tratarGet(req, res) {
         cidade: l.cidade || "", empreendimento: l.empreendimento || "", unidade: l.unidade || "",
         costCenterId: l.cost_center_id || "", titulo: l.titulo || "", tituloKey: l.titulo_key || "",
         createdAt: l.criado_em || null,
+        // 13/12/2026: vistoria de rotina do estoque (Check list de lotes): a página mostra as perguntas de mato, lixo e divisas.
+        rotina: l.origem === "checklist_estoque",
+        // Só o prazo do vistoriador (extra.app.prazo); o resto do extra não sai.
+        prazo: (l.extra && l.extra.app && /^\d{4}-\d{2}-\d{2}/.test(String(l.extra.app.prazo || ""))) ? String(l.extra.app.prazo).slice(0, 10) : null,
         loteCoords: aberta && l.cost_center_id
           ? acharCoordenadas(kmz.get(String(l.cost_center_id)), l.unidade, l.cost_center_id)
           : null
@@ -234,7 +238,14 @@ async function tratarPost(req, res) {
 
   if (corpo.acao === "upload") return prepararUpload(res, id, corpo.caminho);
 
-  const respostas = validarRespostas(corpo.respostas);
+  const db = supabaseAdmin();
+  const r = await db.from("vistorias").select("id, status, origem").eq("id", id).maybeSingle();
+  if (r.error) throw r.error;
+  if (!r.data) return responder(res, 404, { error: "Vistoria não encontrada." });
+  if (!STATUS_ABERTOS.has(r.data.status)) return responder(res, 409, { error: "Esta vistoria já foi enviada." });
+  const rotina = r.data.origem === "checklist_estoque";
+
+  const respostas = rotina ? require("../../lib/checklist-estoque-core").validarRespostas(corpo.respostas) : validarRespostas(corpo.respostas);
   if (!respostas) return responder(res, 400, { error: "Preencha todas as perguntas do questionário." });
 
   const fotos = {};
@@ -244,12 +255,6 @@ async function tratarPost(req, res) {
     fotos[campo] = v.valor;
   }
   if (!fotos.fotoFrente) return responder(res, 400, { error: "A foto da frente do lote é obrigatória." });
-
-  const db = supabaseAdmin();
-  const r = await db.from("vistorias").select("id, status").eq("id", id).maybeSingle();
-  if (r.error) throw r.error;
-  if (!r.data) return responder(res, 404, { error: "Vistoria não encontrada." });
-  if (!STATUS_ABERTOS.has(r.data.status)) return responder(res, 409, { error: "Esta vistoria já foi enviada." });
 
   const rpc = await db.rpc("enviar_vistoria", {
     p_id: id, p_respostas: respostas, p_foto_frente: fotos.fotoFrente,
@@ -261,7 +266,9 @@ async function tratarPost(req, res) {
   // Qualquer falha aqui não desfaz o envio: a vistoria fica aguardando_validacao e a rotina diária tenta de novo.
   try {
     const VS = require("../../lib/vistoria-servidor");
-    if ((await VS.lerRegra()).ligada) await VS.concluirVistoria(id);
+    // Rotina do estoque: conclui sempre (fotos ao Sienge como vistoria de rotina, sem construction_checks).
+    if (rotina) await require("./checklist-estoque").concluir(id);
+    else if ((await VS.lerRegra()).ligada) await VS.concluirVistoria(id);
   } catch (e) {
     console.error("[vistoria-publica] conclusão automática: " + ((e && e.message) || e));
   }

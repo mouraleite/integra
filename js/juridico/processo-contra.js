@@ -2561,7 +2561,7 @@ const ProcessoContraApp = {
     wrap.id = "pc-imp";
     wrap.className = "pc-imp-fundo";
     wrap.innerHTML = `<div class="pc-imp-box" role="dialog" aria-label="Importar processos">
-      <div class="pc-imp-head"><h3>Importar processos</h3><button type="button" class="tvig-ico" data-pc-imp-fechar title="Fechar"><i data-lucide="x"></i></button></div>
+      <div class="pc-imp-head"><h3>Importar processos</h3><button type="button" class="btn btn-fechar" data-pc-imp-fechar>Fechar</button></div>
       <p class="cj-nota">Suba a planilha inteira (Excel ou CSV) ou cole as linhas abaixo. As colunas são reconhecidas pelo cabeçalho, em qualquer ordem: <b>Título</b>, <b>Autor</b>, <b>Motivo</b>, <b>Processo</b> e <b>Valor da causa</b> (as outras são ignoradas). Sem cabeçalho, vale essa ordem. Cada processo entra na etapa 1 do fluxo do motivo, sem PDF, marcado como <b>importado</b>.</p>
       <div class="pc-imp-arq"><label class="btn btn-outline" for="pc-imp-arq"><i data-lucide="upload" style="width:15px;height:15px;"></i> Escolher planilha</label><input type="file" id="pc-imp-arq" accept=".xlsx,.xls,.csv" hidden><span id="pc-imp-arq-nome" class="cj-nota"></span><select id="pc-imp-aba" class="form-control" hidden></select></div>
       <textarea id="pc-imp-txt" class="form-control" rows="9" placeholder="Ou cole aqui as linhas copiadas da planilha (com o cabeçalho, se tiver).&#10;Ex.: 10277	ALINE …	Processos contra - outros	1007492-46.2024.8.26.0079	R$ 37.835,48"></textarea>

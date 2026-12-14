@@ -18,6 +18,8 @@
      página num iframe com #sim=<token>: a sessão vigiada da equipe (sem boleto, pedido nem atendimento de verdade) vive
      só nesta página, nada vai para o localStorage, e as respostas do assistente vão para os "bastidores" do Integra. */
   const SIM = (() => { const m = /[#&]sim=([A-Za-z0-9_-]{20,})/.exec(location.hash || ""); return m ? m[1] : ""; })();
+  // 13/12/2026: no teste do assunto (Base de conhecimento), o celular já abre o chat com o cliente pedindo o assunto.
+  const SIM_CHAT = SIM ? String(new URLSearchParams(location.search).get("chat") || "").slice(0, 200) : "";
   if (SIM) {
     est.token = SIM; est.previa = true; est.sim = true;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
@@ -324,9 +326,23 @@
   }
   // 10/12/2026: WhatsApp da central com a mensagem pronta sobre a escritura do lote quitado.
   function linkEscritura(c) {
-    const n1 = String(est.nome || "").trim().split(/\s+/)[0] || "";
-    const nome = n1 ? n1.charAt(0).toUpperCase() + n1.slice(1).toLowerCase() : "";
-    const msg = "Olá! " + (nome ? "Sou " + nome + ". " : "") + "Meu lote " + nomeLote(c) + " (título " + c.titulo + ") está quitado e preciso de ajuda com a escritura e o registro.";
+    // 13/12/2026: mensagem com os dados que o atendente precisa (cliente, CPF, empreendimento, cidade, unidade, título e quitação).
+    const nome = titulo(String(est.nome || "").trim());
+    const d = String((est.dados && est.dados.documento) || est.cpf || "").replace(/\D/g, "");
+    const doc = d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : "";
+    const partes = String(c.empreendimento || "").split(/\s+[-–]\s+/);
+    const cidade = partes.length > 1 ? titulo(partes[0]) : "";
+    const emp = titulo(partes.length > 1 ? partes.slice(1).join(" - ") : partes[0]);
+    const linhas = ["Olá! 👋 Meu lote está quitado e preciso de ajuda com a *escritura e o registro*.", ""];
+    if (nome) linhas.push("👤 *Cliente:* " + nome);
+    if (doc) linhas.push("🪪 *CPF/CNPJ:* " + doc);
+    if (emp) linhas.push("🏘️ *Empreendimento:* " + emp);
+    if (cidade) linhas.push("📍 *Cidade:* " + cidade);
+    linhas.push("🏠 *Unidade:* " + unidsTxt(c));
+    linhas.push("📄 *Título:* " + c.titulo + (c.contrato ? " · contrato " + c.contrato : ""));
+    if (c.quitadoEm) linhas.push("✅ *Quitado em:* " + data(c.quitadoEm));
+    linhas.push("", "📱 Enviado pela Área do cliente");
+    const msg = linhas.join("\n");
     return "https://wa.me/5540202109?text=" + encodeURIComponent(msg);
   }
   // 10/12/2026: convite para quitar o lote e financiar a casa própria (só para quem tem lote em aberto).
@@ -337,13 +353,13 @@
   // servidor: construcaoDoLote) não recebe o convite de financiar a casa.
   const semConstrucao = (c) => !(c.construcao && c.construcao.tem);
   function htmlCasaPropria() {
-    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro && semConstrucao(c));
+    const abertos = (est.dados.contratos || []).filter((c) => !ehQuitado(c) && !c.erro && semConstrucao(c) && !c.juridico);
     if (!abertos.length) return "";
     const credito = `<small class="cc-cred">Sujeito à aprovação de crédito pelas instituições financeiras.</small>`;
     const atr = abertos.find((c) => (c.vencidas || []).length);
     if (atr) return `<div class="casa-card cc-atr"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Regularize seu contrato para realizar seu sonho da casa própria</b>
       <small>Com as parcelas em dia, você pode financiar a construção da sua casa. Comece regularizando o que está em atraso.</small>
-      <button type="button" class="btn cc-wa" data-regularizar="${esc(atr.titulo)}">Regularizar agora</button>${credito}</div></div>`;
+      </div><button type="button" class="btn cc-wa" data-regularizar="${esc(atr.titulo)}">Regularizar agora</button>${credito}</div>`;
     const prontos = abertos.filter((c) => !c.obra || c.obra.concluida || (c.obra.tvo && c.obra.tvo.entregue));
     if (!prontos.length) {
       const c = abertos.find((x) => x.obra) || abertos[0];
@@ -354,7 +370,7 @@
     }
     return `<div class="casa-card"><div class="cc-ic">🏡</div><div class="cc-txt"><b>Quite seu lote e financie sua casa própria</b>
       <small>Você sabia que pode quitar o seu lote e fazer o financiamento da sua casa própria? A gente te orienta em cada passo.</small>
-      <button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button>${credito}</div></div>`;
+      </div><button type="button" class="btn cc-wa" id="g-sonho">🏡 Realize seu sonho da casa própria</button>${credito}</div>`;
   }
   // 10/12/2026: convite de recompra para quem quitou (WhatsApp da Morada IA). O valor é o ORIGINAL da última parcela
   // (c.ultimaParcela, do servidor), não o valor pago: quem quitou várias parcelas de uma vez distorceria a conta.
@@ -402,35 +418,36 @@
     // qualidade Moura Leite). O convite aparece uma vez só, no lote quitado mais recente.
     const quitados = (est.dados.contratos || []).filter(ehQuitado).sort((a, b) => String(b.quitadoEm || "").localeCompare(String(a.quitadoEm || "")));
     const nq = quitados.length;
-    const convite = (c) => nq >= 2
-      ? `<div class="qc-invest"><b>🌟 Hora de voltar a investir com a Moura Leite</b>
-          <small>Você conhece de perto a qualidade Moura Leite. Temos novas oportunidades, e um especialista apresenta as que combinam com o seu próximo investimento.</small>
-          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Ver as novas oportunidades</a></div>`
-      : `<div class="qc-invest"><b>💼 Que tal virar um investidor?</b>
-          <small>Agora que você quitou o seu lote, que tal aproveitar e adquirir outro? Fale com o nosso time de especialistas e torne-se um investidor Moura Leite.</small>
-          <a class="btn qc-inv" href="${esc(linkRecompra(c, nq))}" target="_blank" rel="noopener">💬 Falar com um especialista</a></div>`;
     // 12/12/2026: um cartão só de parabéns; tocando, abre todos os lotes quitados. Em cada lote o cliente diz se já
     // tem a escritura e o registro (fica marcado no aparelho) ou se precisa de ajuda (WhatsApp da central).
     if (!nq) return "";
-    const esc2 = lerEscr();
+    // 12/12/2026 (Z39): a situação do registro vem do servidor (Relacionamento › Registro, financiamento concluído ou
+    // matrícula enviada). Registrado ou financiado: só a linha de ok. "Já possuo" pede a matrícula (fotos ou PDF).
+    const REG_OK = ["registrado", "financiado", "enviado"];
+    // 13/12/2026 (Z65): cartão compacto. Lote resolvido = só o selo; pendente = pergunta e dois botões pequenos.
+    const SELO = { registrado: "✅ Registro ok", financiado: "🏦 Financiado", enviado: "📄 Matrícula em análise" };
     const linha = (c) => {
-      const tem = esc2[c.titulo];
-      return `<li class="${tem ? "qc-ok" : ""}"><div class="qc-lt"><b>${esc(nomeLote(c))}</b>${c.quitadoEm ? `<em>quitado em ${data(c.quitadoEm)}</em>` : ""}</div>
-        ${tem ? `<div class="qc-feito">✅ Já possui escritura e registro <button type="button" class="qc-desf" data-qc-escr="${esc(c.titulo)}" data-v="0">desfazer</button></div>`
-          : `<div class="qc-opc"><button type="button" class="qc-tem" data-qc-escr="${esc(c.titulo)}" data-v="1">✅ Já possuo escritura e registro</button>
-            <a class="qc-ajuda" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">🤝 Preciso de ajuda com escritura e registro</a></div>`}</li>`;
+      const r = c.registro || {};
+      const cab = `<div class="qc2-lt"><b>${esc(unidsTxt(c))}</b>${SELO[r.situacao] ? `<span class="qc2-selo">${SELO[r.situacao]}</span>` : ""}</div><small>${esc(c.empreendimento || "")}${c.quitadoEm ? ` · quitado em ${data(c.quitadoEm)}` : ""}</small>`;
+      if (REG_OK.includes(r.situacao)) return `<li>${cab}</li>`;
+      return `<li>${cab}${r.refazer ? `<div class="qc2-refazer">⚠️ Envie de novo: ${esc(r.refazer)}</div>` : ""}
+        <div class="qc2-esc"><span>🏠 Já tem a escritura e o registro?</span><div><button type="button" class="qc2-bt sim" data-qc-reg="${esc(c.titulo)}">Sim, enviar matrícula</button><a class="qc2-bt" href="${esc(linkEscritura(c))}" target="_blank" rel="noopener">Ainda não</a></div></div></li>`;
     };
-    const faltam = quitados.filter((c) => !esc2[c.titulo]).length;
-    return `<div class="quitado-card qc-varios">
-        <div class="qc-ic">🎉</div>
-        <b>${nq > 1 ? `Parabéns! Você já quitou ${nq} lotes.` : "Parabéns! Seu lote está quitado."}</b>
-        <small>Obrigado por confiar na Moura Leite!</small>
-        <details class="qc-mais"${est.qcAberto ? " open" : ""}><summary>${nq > 1 ? `Ver meus ${nq} lotes quitados` : "Ver meu lote quitado"}${faltam ? ` · ${faltam} sem escritura` : ""}</summary><ul class="qc-lista">${quitados.map(linha).join("")}</ul></details>
-        ${convite(quitados[0])}
+    const lista = `<ul class="qc2-lista">${quitados.map(linha).join("")}</ul>`;
+    return `<div class="qc2">
+        <div class="qc2-cab">🎉 <b>${nq > 1 ? `Você já quitou ${nq} lotes` : "Lote quitado"}</b><span>Obrigado por confiar na Moura Leite!</span></div>
+        ${nq <= 2 ? lista : `<details class="qc-mais qc2-mais"${est.qcAberto ? " open" : ""}><summary>Ver meus ${nq} lotes quitados${(() => { const f = quitados.filter((c) => !REG_OK.includes((c.registro || {}).situacao)).length; return f ? ` · ${f} sem escritura` : ""; })()}</summary>${lista}</details>`}
       </div>`;
   }
-  const CHAVE_ESCR = "integra-cliente-escritura-v1";
-  function lerEscr() { try { return JSON.parse(localStorage.getItem(CHAVE_ESCR) || "{}") || {}; } catch (e) { return {}; } }
+  // 13/12/2026: o convite para virar investidor fica num cartão próprio, logo abaixo do "Realize seu sonho da casa própria".
+  function htmlInvestidor() {
+    const quitados = (est.dados.contratos || []).filter(ehQuitado).sort((a, b) => String(b.quitadoEm || "").localeCompare(String(a.quitadoEm || "")));
+    const nq = quitados.length;
+    if (!nq) return "";
+    return `<div class="inv-card"><b>${nq >= 2 ? "🌟 Hora de voltar a investir com a Moura Leite" : "💼 Que tal virar um investidor?"}</b>
+      <small>${nq >= 2 ? "Você conhece de perto a qualidade Moura Leite. Temos novas oportunidades para o seu próximo investimento." : "Agora que você quitou o seu lote, que tal adquirir outro? Fale com o nosso time de especialistas."}</small>
+      <a class="btn inv-bt" href="${esc(linkRecompra(quitados[0], nq))}" target="_blank" rel="noopener">💬 ${nq >= 2 ? "Ver as novas oportunidades" : "Falar com um especialista"}</a></div>`;
+  }
 
   // Monitor de vencimento: parcelas dos próximos dias; sem boleto, o servidor gera e avisa.
   async function carregarAlertas() {
@@ -446,7 +463,16 @@
   // antiga), com o botão Regularizar. Sem vencidas, o alerta de vencimento; sem boleto emitido, o botão Gerar boleto.
   // 12/12/2026: tom mais leve, mesmo nos casos graves (a cor ainda diferencia a gravidade, em tons claros).
   const GRAV = { atencao: ["Parcela em aberto", "📌"], atraso: ["Parcelas em aberto", "🗓️"], grave: ["Vamos colocar seu contrato em dia?", "💬"], critico: ["Vamos colocar seu contrato em dia?", "💬"] };
+  // 13/12/2026: contrato sub judice (com o jurídico) recebe aviso formal, pedindo contato com a central com a maior
+  // brevidade possível (o boleto desse contrato não é gerado pelo app).
+  function htmlJuridico(c) {
+    const n = (c.vencidas || []).length;
+    return `<div class="alerta jur-formal"><span class="ic">⚖️</span><span><b>Aviso importante sobre o seu contrato</b>
+      <small>O contrato ${esc(unidsTxt(c))} (${esc(c.empreendimento || "título " + c.titulo)}) encontra-se sob acompanhamento do nosso Departamento Jurídico${n ? ", com " + n + " parcela" + (n === 1 ? "" : "s") + " em aberto, no total de " + brl(c.totalVencido) : ""}. Solicitamos que entre em contato com a nossa central com a maior brevidade possível, para tratarmos da regularização.</small></span>
+      <button type="button" class="btn" data-regularizar="${esc(c.titulo)}">Entrar em contato</button></div>`;
+  }
   function htmlGravidade(c, a) {
+    if (c.juridico) return htmlJuridico(c);
     const g = c.gravidade || "atencao", n = c.vencidas.length, [tit, ic] = GRAV[g] || GRAV.atencao;
     const prox = a || null;
     const soma = prox ? ` A parcela de ${brl(prox.valor)} que ${prox.dias === 0 ? "vence hoje" : prox.dias === 1 ? "vence amanhã" : "vence em " + prox.dias + " dias"} soma ${n + 1}.` : "";
@@ -486,7 +512,7 @@
       const ok = a.st === "pronto" || a.st === "gerado";
       const txt = a.st === "pronto" ? "O boleto já está disponível." : a.st === "gerado" ? "Geramos o boleto para você agora." : a.st === "gerando" ? "Geramos o boleto; ele fica disponível em alguns minutos."
         : a.juridico ? "Contrato com o jurídico: fale com a nossa central." : a.atraso ? "Pague antes as parcelas em atraso." : a.podeGerar ? "O boleto ainda não foi emitido. Toque em Gerar boleto." : "O boleto ainda não está disponível.";
-      return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small>${esc(c.empreendimento || "título " + a.titulo)} · ${esc(txt)}</small></span>
+      return `<div class="alerta ${a.dias <= 2 ? "urg" : ""}"><span class="ic">🔔</span><span><b>Parcela de ${brl(a.valor)} ${quando}</b><small class="al-1l">${esc(c.titulo ? unidsTxt(c) : "título " + a.titulo)} · ${esc(txt)}</small></span>
         ${ok ? `<button type="button" class="btn" data-al-bol="${esc(a.titulo)}|${esc(a.parcela)}">Boleto</button>` : a.st === "sem_boleto" && a.podeGerar ? `<button type="button" class="btn" data-al-gerar="${esc(a.titulo)}|${esc(a.parcela)}">Gerar boleto</button>` : ""}</div>`;
     }).join("");
   }
@@ -538,17 +564,18 @@
     const ord = D.contratos.slice().sort((a, b) => peso(a) - peso(b));
     const resumo = ord.map((c) => {
       const atr = (c.vencidas || []).length, prox = (c.aVencer || [])[0];
-      const st = atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
+      const st = c.juridico ? `<span class="st k-jur">⚖️ Jurídico</span>` : atr ? `<span class="st k-atr">${atr} em atraso</span>` : c.qtdAVencer ? `<span class="st k-ok">Em dia</span>` : `<span class="st k-qt">Quitado</span>`;
       const linha = atr ? `<b class="neg">${brl(c.totalVencido)}</b> em atraso` : prox ? `Próxima: <b>${brl(prox.valor)}</b> em ${data(prox.venc)}` : "Sem parcelas a vencer";
       return `<button type="button" class="res-ct" data-aba="contratos" data-t="${esc(c.titulo)}"><span class="res-tx"><b>${esc(unidsTxt(c))}</b><small class="res-emp">${esc(c.empreendimento || "Contrato " + c.titulo)}</small><small>${linha}</small></span>${st}</button>`;
     }).join("");
-    return `${htmlQuitacoes()}${htmlAlertas()}
+    return `${htmlAlertas()}
       ${D.contratos.length ? `<div class="sec-tit">Seus contratos</div><div class="res-lista">${resumo}</div>` : semContrato}
       <div class="sec-tit">Acesso rápido</div>
       <div class="geral">
         ${atalho('id="g-boleto"', "🧾", "Boleto", "2ª via ou atualizado")}
         ${atalho('id="g-extrato"', "📄", "Extrato", "PDF do contrato")}
-      </div>${htmlCasaPropria()}`;
+      </div>
+      ${htmlQuitacoes()}${htmlCasaPropria()}${htmlInvestidor()}`;
   }
 
   function pintar() {
@@ -594,6 +621,10 @@
     const gb = document.getElementById("g-boleto"); if (gb) gb.onclick = () => rapidoBoleto();
     const ge = document.getElementById("g-extrato"); if (ge) ge.onclick = () => rapidoExtrato(ge);
     const gia = document.getElementById("g-ia"); if (gia) gia.onclick = () => painelChat();
+    if (SIM_CHAT && est.sim && D && !est.simChatFeito) {
+      est.simChatFeito = true;
+      setTimeout(() => { painelChat(); const t = document.getElementById("ch-txt"), f = document.getElementById("ch-form"); if (t && f) { t.value = SIM_CHAT; if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event("submit", { cancelable: true })); } }, 500);
+    }
     const gso = document.getElementById("g-sonho"); if (gso) gso.onclick = () => iniciarSonho();
     app.querySelectorAll("[data-ia]").forEach((b) => { b.onclick = painelChat; });
     app.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => irAba(b.getAttribute("data-aba"), b.getAttribute("data-t")); });
@@ -622,14 +653,9 @@
         b.disabled = false; b.textContent = txt;
       };
     });
-    const qcd = app.querySelector(".qc-varios .qc-mais"); if (qcd) qcd.ontoggle = () => { est.qcAberto = qcd.open; };
-    app.querySelectorAll("[data-qc-escr]").forEach((b) => {
-      b.onclick = () => {
-        const o = lerEscr(), t = b.getAttribute("data-qc-escr");
-        if (b.getAttribute("data-v") === "1") o[t] = new Date().toISOString(); else delete o[t];
-        try { localStorage.setItem(CHAVE_ESCR, JSON.stringify(o)); } catch (e) {}
-        est.qcAberto = true; pintar();
-      };
+    const qcd = app.querySelector(".qc2 .qc-mais"); if (qcd) qcd.ontoggle = () => { est.qcAberto = qcd.open; };
+    app.querySelectorAll("[data-qc-reg]").forEach((b) => {
+      b.onclick = () => { const c = D.contratos.find((x) => x.titulo === b.getAttribute("data-qc-reg")); if (c) { est.qcAberto = true; painelMatricula(c); } };
     });
     app.querySelectorAll("[data-regularizar]").forEach((b) => {
       b.onclick = () => {
@@ -653,6 +679,7 @@
         else if (ac === "mapa") painelMapas(c);
         else if (ac === "obra") painelObra(c);
         else if (ac === "transf") painelTransferencia(c);
+        else if (ac === "docs") painelDocs(c);
       };
     });
   }
@@ -780,6 +807,7 @@
         ${c.temMapa !== false ? `<button type="button" class="acao" data-ac="mapa" data-t="${esc(c.titulo)}" ${podeTransferir() && !ehQuitado(c) ? "" : 'style="grid-column:1/-1"'}><span class="ic">🗺️</span><b>Mapa</b><small>Ver o loteamento e a sua quadra</small></button>` : ""}
         ${podeTransferir() && !ehQuitado(c) ? `<button type="button" class="acao" data-ac="transf" data-t="${esc(c.titulo)}" ${c.temMapa !== false ? "" : 'style="grid-column:1/-1"'}><span class="ic">🔄</span><b>Transferir saldo</b><small>De outro lote para este</small></button>` : ""}
       </div>
+      <button type="button" class="obra-bt doc-bt" data-ac="docs" data-t="${esc(c.titulo)}"><span class="ob-ic">📂</span><span class="ob-tx"><b>Documentos do contrato</b><small>Contrato, cessão, confissão de dívida e aditamentos</small></span><span class="al-seta">›</span></button>
     </div>`;
   }
 
@@ -1251,8 +1279,8 @@
         ${novo.tipo && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
         <div class="ag-passo"><i>2</i>Quando</div>
         <div class="ag-seg"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
-        ${novo.modo === "mes" ? `<div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}">dia ${d}</button>`).join("")}</div>`
-          : `<div class="campo"><input type="date" id="ag-data" aria-label="Data" min="${hojeIso}" max="${limIso}" value="${esc(novo.data)}"></div>`}
+        ${novo.modo === "mes" ? `<p class="ag-q">Escolha o dia do mês:</p><div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}" aria-label="dia ${d}">${d}</button>`).join("")}</div><small class="ag-nota">Dias de 1 a 28, para o envio chegar em todos os meses.</small>${novo.tipo === "boleto" ? AG_NOTA_BOLETO : ""}`
+          : `<div class="campo"><input type="date" id="ag-data" aria-label="Data" min="${hojeIso}" max="${limIso}" value="${esc(novo.data)}"></div>${novo.tipo === "boleto" ? AG_NOTA_BOLETO : ""}`}
         <div class="ag-passo"><i>3</i>Como avisar</div>
         <div class="chips ag-canais"><button type="button" data-agc="email" class="${novo.email ? "on" : ""}">✉️ E-mail</button>${temPush ? `<button type="button" data-agc="push" class="${novo.push ? "on" : ""}">📱 Celular</button>` : ""}</div>
         <button type="button" class="btn lg ag-salvar" id="ag-salvar"${f ? " disabled" : ""}>${f ? esc(f) : "Agendar · " + esc(resumoBt())}</button>`;
@@ -1312,7 +1340,8 @@
   if (temFala()) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {} }
   // Texto para ouvir: sem emojis, negrito, links e símbolos que a voz lê errado.
   function textoParaFala(t) {
-    return String(t || "")
+    // 13/12/2026 (Z67): valores em reais falados exatos (fala-numeros.js).
+    return (window.FalaNumeros ? window.FalaNumeros.falaExata(String(t || "")) : String(t || ""))
       .replace(/https?:\/\/\S+/g, "")
       .replace(/\*\*([^*]+)\*\*/g, "$1")
       .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
@@ -1523,7 +1552,10 @@
   const ctDe = (t) => ((est.dados && est.dados.contratos) || []).find((c) => String(c.titulo) === String(t)) || ((est.dados && est.dados.contratos) || [])[0];
   /* 13/12/2026: envios automáticos e lembretes (api/_lib/cliente-agenda.js). O cartão aparece pelo assistente
      (ferramenta agendar_envio) ou como oferta depois do 3º pedido do mesmo assunto; nada é gravado sem o toque. */
-  const AG_DIAS = [1, 5, 10, 15, 20, 25];
+  // 13/12/2026: qualquer dia de 1 a 28 (vale em todos os meses), numa grade de calendário.
+  const AG_DIAS = Array.from({ length: 28 }, (_, i) => i + 1);
+  // Boleto (14/12): é gerado no 1º dia útil do mês e só pode ser enviado depois dele (o servidor ajusta a data).
+  const AG_NOTA_BOLETO = `<small class="ag-nota ag-nota-bol">O boleto é gerado no 1º dia útil do mês. Se o dia escolhido cair até ele, o envio vai no dia útil seguinte (ex.: dia 1 num sábado → 1º dia útil na segunda, dia 3 → envio no dia 4).</small>`;
   const agTitulo = (a) => a.tipoEnvio === "lembrete" ? "⏰ Lembrete: " + (a.assunto || "") : a.tipoEnvio === "extrato" ? "📄 Extrato por e-mail" : "🧾 Boleto por e-mail";
   const loteDe = (t) => { const c = ((est.dados && est.dados.contratos) || []).find((x) => String(x.titulo) === String(t)); return c ? ((c.empreendimento || "Contrato") + (c.unidades && c.unidades.length ? " · " + c.unidades.join(", ") : "")) : ""; };
   const podePush = () => "Notification" in window && "PushManager" in window && est.pushAtivo && !est.previa;
@@ -1532,7 +1564,7 @@
     if (a.recusado) return "";
     const k = i + "|" + j;
     const quando = a.data ? `<p class="ag-q">Em <b>${data(a.data)}</b></p>`
-      : `<p class="ag-q">${a.tipoEnvio === "lembrete" ? "Todo mês, no dia:" : "Todo mês, no dia:"}</p><div class="chips ag-dias">${AG_DIAS.concat(a.dia && !AG_DIAS.includes(a.dia) ? [a.dia] : []).sort((x, y) => x - y).map((d) => `<button type="button" data-agdia="${k}|${d}" class="${a.dia === d ? "on" : ""}">${d}</button>`).join("")}</div>`;
+      : `<p class="ag-q">${a.tipoEnvio === "lembrete" ? "Todo mês, no dia:" : "Todo mês, no dia:"}</p><div class="chips ag-dias">${AG_DIAS.concat(a.dia && !AG_DIAS.includes(a.dia) ? [a.dia] : []).sort((x, y) => x - y).map((d) => `<button type="button" data-agdia="${k}|${d}" class="${a.dia === d ? "on" : ""}">${d}</button>`).join("")}</div>${a.tipoEnvio === "boleto" ? AG_NOTA_BOLETO : ""}`;
     return `<div class="ag-card"><b>${esc(agTitulo(a))}</b>${a.titulo && loteDe(a.titulo) ? `<small>${esc(loteDe(a.titulo))}</small>` : ""}
       ${quando}
       ${podePush() ? `<label class="ag-push"><input type="checkbox" data-agpush="${k}"${a.push ? " checked" : ""}> Avisar também no celular</label>` : ""}
@@ -1593,6 +1625,7 @@
     if (a.tipo === "boleto") return b("📄 Abrir boleto" + (a.vencimento ? " · vence " + data(a.vencimento) : ""), "") + htmlSenhaBoleto();
     if (a.tipo === "boletos_vencidos") return b("Gerar boleto das vencidas", "");
     if (a.tipo === "antecipar") return b("Antecipar ou quitar");
+    if (a.tipo === "documentos") return b("📂 Ver documentos do contrato" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "extrato") return b("📄 Baixar extrato" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "bol_dia") return b("📅 " + esc(a.rot), a.k === 0 ? "" : "sec");
     if (a.tipo === "bol_av") return b("📄 Gerar o boleto · vence " + data(a.venc), "");
@@ -1600,6 +1633,8 @@
     if (a.tipo === "informe") return b("📑 Informe de rendimentos");
     if (a.tipo === "cessao") return b("🔁 Transferir titularidade" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.tipo === "vencimento") return b("📅 Trocar vencimento" + (a.lote ? " · " + esc(a.lote) : ""), "");
+    // 13/12/2026 (Z64): documento padrão gerado pelo assistente (Documentos padrões › Pelo assistente do app).
+    if (a.tipo === "docpadrao") return htmlDocPadrao(a, i, j, b);
     // 13/12/2026: pergunta "Conseguiu…?" com Sim (finaliza o atendimento) e Não (o assistente ajuda).
     if (a.tipo === "fim_sim") return b("👍 Sim", "");
     if (a.tipo === "fim_nao") return b("Não");
@@ -1618,6 +1653,17 @@
       : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.</small></div>`;
     return "";
   }
+  const rotDocPadrao = (a) => (a.modo === "assinatura" ? "✍️ Gerar e enviar para assinar" : "📄 Gerar e baixar");
+  function htmlDocPadrao(a, i, j, b) {
+    if (a.feito) {
+      if (a.status === "concluido") return `<div class="ch-dp">${b("📄 Baixar " + esc(a.nome || "documento"), "")}<small>Fica também em Meus pedidos.</small></div>`;
+      return `<div class="ok">${esc(a.msg || "Pedido recebido.")}</div>`;
+    }
+    const campo = (k, rot, tipo, ph) => `<label><span>${rot}</span><input data-dpt="${i}|${j}|${k}" type="${tipo || "text"}" ${tipo === "tel" ? 'inputmode="numeric"' : ""} placeholder="${ph || ""}" autocomplete="off"></label>`;
+    const form = a.doc === "terceiros" ? `<div class="ch-dp-form"><b>Pessoa que você autoriza</b>${campo("nome", "Nome completo")}${campo("cpf", "CPF", "tel", "000.000.000-00")}${campo("rg", "RG")}${campo("telefone", "Telefone com DDD", "tel", "(14) 99999-9999")}</div>` : "";
+    return `<div class="ch-dp">${form}${b(rotDocPadrao(a), "")}<small><b>${esc(a.nome || "Documento")}${a.lote ? " · " + esc(a.lote) : ""}</b> · ${a.conferir ? "Nossa equipe confere antes de liberar para você." : a.modo === "assinatura" ? "Você recebe o link para assinar pelo celular no seu e-mail." : "O PDF abre na hora."}</small></div>`;
+  }
+  function abrirLink(o) { const w = window.open(o.url, "_blank"); if (!w) location.href = o.url; }
   const textoIa = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
   // 11/12/2026: assuntos criados pela equipe na Base de conhecimento viram botões no início da conversa.
   let assuntosChat = null;
@@ -1644,7 +1690,10 @@
     const nota = (a) => (Number(meus[a.k]) || 0) * 1e6 + (Number(usoAtalhos[a.k]) || 0) + (a.ordem < ATALHOS_TOPO ? BONUS_PARTIDA : 0);
     return base.sort((a, b) => nota(b) - nota(a) || a.ordem - b.ordem);
   }
-  const htmlSug = () => {
+  // 13/12/2026 (Z66): a conversa abre só com a saudação. Os assuntos não viram botões na abertura (o cliente perguntava
+  // muita coisa desnecessária de cara); fica só o acesso às conversas anteriores, quando houver.
+  const htmlSug = () => chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "";
+  const htmlSugAssuntos = () => {
     const L = listaAtalhos();
     const bt = (a) => `<button type="button" data-sug="${esc(a.t)}" data-sugk="${esc(a.k)}">${esc(a.rotulo)}</button>`;
     const resto = L.slice(ATALHOS_TOPO);
@@ -1652,11 +1701,13 @@
       + (resto.length ? (maisAberto ? resto.map(bt).join("") + `<button type="button" class="ch-mais" data-chmais>➖ Menos assuntos</button>` : `<button type="button" class="ch-mais" data-chmais>➕ Mais assuntos (${resto.length})</button>`) : "")
       + (chatsAnteriores().length ? `<button type="button" class="ch-ant-bt" data-chant>🕘 Conversas anteriores (${chatsAnteriores().length})</button>` : "");
   };
+  // Saudação configurada, sem pontuação dobrada (a apresentação já termina em ponto: "Moura Leite.." → "Moura Leite.").
+  const saudacaoChat = () => CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem").replace(/\s+([.!?,])/g, "$1").replace(/([.!?])\.+/g, "$1");
   function msgConfirmarDados() {
     const d = est.cadastro || {};
     const fones = (d.telefones || []).map((p) => foneFmt(p)).join(", ");
     return { papel: "assistant", confDados: true,
-      texto: CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem") + "\n\nAntes de começarmos, seus dados de contato continuam certos? Assim você recebe sempre as novidades e os comunicados importantes.\n\n"
+      texto: saudacaoChat() + "\n\nAntes de começarmos, seus dados de contato continuam certos? Assim você recebe sempre as novidades e os comunicados importantes.\n\n"
         + "**E-mail:** " + (d.email || "não informado") + "\n**Telefone:** " + (fones || "não informado") + "\n**Endereço:** " + (endTxt(d.endereco) || "não informado"),
       acoes: [{ tipo: "dados_ok" }, { tipo: "dados_mudou" }] };
   }
@@ -1670,7 +1721,7 @@
       ? `<div class="ch-msg eu">${m.voz ? `<span class="ch-voz" title="Mensagem por voz">🎤</span> ` : ""}${esc(m.texto)}</div>`
       : `<div class="ch-msg ia${m.erro ? " ch-erro" : ""}">${textoIa(m.texto)}${(m.acoes || []).length ? `<div class="ch-acoes">${m.acoes.map((a, j) => htmlAcao(a, i, j)).join("")}</div>` : ""}${btOuvir(m, i)}</div>`
         + (i === C.msgs.length - 1 && (m.sugestoes || []).length && !(m.acoes || []).some((a) => a.tipo === "atendimento" && !a.feito) ? `<div class="ch-sug ch-sug-ia">${m.sugestoes.map((t) => `<button type="button" data-sugia="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : "")).join("")
-      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia" id="ch-ola">${textoIa(CONF.assistente.boasVindas.replace(/\{nome\}/g, primeiro(est.nome) || "tudo bem"))}</div>`;
+      : (encerrado ? `<div class="ch-msg ia ch-enc">${esc(MSG_ENCERRADO)}</div>` : "") + `<div class="ch-msg ia" id="ch-ola">${textoIa(saudacaoChat())}</div>`;
     painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
@@ -1826,6 +1877,7 @@
           if (a.tipo === "boleto") { abrirPdf(a); return depois("Conseguiu abrir o boleto? A senha é o seu CPF ou CNPJ, só os números.", "Não consegui abrir o boleto"); }
           // 12/12/2026: depois do extrato, a situação do contrato: quitado, vencidas (boleto no dia que o cliente escolher,
           // pelas regras do boleto) ou a próxima parcela com a 2ª via já emitida (ou o boleto para gerar).
+          if (a.tipo === "documentos") { const c = ctDe(a.titulo); if (c) painelDocs(c); return; }
           if (a.tipo === "extrato") {
             const c = ctDe(a.titulo); if (!c) return; await baixarExtrato(c, b);
             if (C.msgs.some((m, k) => k > i && m.papel === "user")) return;
@@ -1894,6 +1946,23 @@
           if (a.tipo === "reneg") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "boletos_vencidos"; return painelReneg(c); }
           if (a.tipo === "cessao") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "cessao"; return painelCessao(c); }
           if (a.tipo === "vencimento") { const c = ctDe(a.titulo); if (!c) return; est.voltarChat = "vencimento"; return painelVencimento(c); }
+          if (a.tipo === "docpadrao") {
+            if (a.feito) {
+              if (a.status !== "concluido" || !a.pedido) return;
+              try { abrirLink(await api("docpadrao-baixar", { id: a.pedido })); } catch (e) { alert(e.message); }
+              return;
+            }
+            let terceiro;
+            if (a.doc === "terceiros") { const v = (k) => ((lista.querySelector(`[data-dpt="${i}|${j}|${k}"]`) || {}).value || "").trim(); terceiro = { nome: v("nome"), cpf: v("cpf"), rg: v("rg"), telefone: v("telefone") }; }
+            b.disabled = true; b.textContent = "Gerando…";
+            try {
+              const o = await api("docpadrao-gerar", { tipo: a.doc, titulo: a.titulo, terceiro });
+              Object.assign(a, { feito: true, status: o.status, pedido: o.pedido || null, msg: o.mensagem || "" });
+              est.pedidos = null; guardarChat(C); redesenhar();
+              if (o.url) abrirLink(o);
+            } catch (e) { b.disabled = false; b.innerHTML = rotDocPadrao(a); alert(e.message); }
+            return;
+          }
           if (["boletos_vencidos", "antecipar", "canais", "informe"].includes(a.tipo)) est.voltarChat = a.tipo;
           if (a.tipo === "boletos_vencidos") { const c = ctDe(a.titulo); return c && painelBoletos(c); }
           if (a.tipo === "antecipar") { const c = ctDe(a.titulo); return c && painelAntecipar(c); }
@@ -2049,7 +2118,7 @@
           agendaChat = { meus: o.meus || {}, oferta: o.oferta || null }; est.pushAtivo = !!o.pushAtivo;
           if (Array.isArray(o.agendamentos)) est.agenda = o.agendamentos;
           const ola = raiz.querySelector("#ch-ola"), fav = favorito();
-          if (ola && !C.msgs.length && fav) ola.insertAdjacentHTML("beforeend", `<p class="ch-fav-tx">Quer ${esc(fav.frase)} de novo? É só tocar abaixo. 👇</p>`);
+          void ola; void fav;
           const sug = raiz.querySelector("#ch-sug");
           if (sug && !C.msgs.length && sug.isConnected) { sug.innerHTML = htmlSug(); ligarSug(); }
         }).catch(() => { assuntosChat = null; });
@@ -2284,6 +2353,77 @@
       rd.readAsDataURL(file);
     });
   }
+  /* 12/12/2026 (Z39): documentos do contrato que já passaram pelo Integra (anexos do Sienge e termos lançados). */
+  const DOC_IC = { contrato: "📜", cessao: "🔁", confissao: "🤝", aditamento: "✍️" };
+  async function painelDocs(c) {
+    painel("Documentos do contrato", `<div class="giro"></div><p class="sub" style="text-align:center">Procurando os documentos…</p>`);
+    let o;
+    try { o = await api("documentos", { titulo: c.titulo }); }
+    catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
+    const L = o.documentos || [];
+    const podeComp = !!(navigator.share && navigator.canShare);
+    const html = `<p class="sub">${esc(unidsTxt(c))}${c.empreendimento ? " · " + esc(c.empreendimento) : ""}</p>
+      ${L.length ? L.map((d) => `<div class="cs-doc dc-doc" data-doc="${esc(d.id)}"><span>${DOC_IC[d.tipo] || "📄"}</span><span class="cs-tx"><b>${esc(d.nome)}</b><small>${d.data ? "de " + data(d.data) : "PDF"}</small></span>
+        <button type="button" class="btn sec cs-bt" data-baixar="${esc(d.id)}">Baixar</button>${podeComp ? `<button type="button" class="btn sec cs-bt" data-comp="${esc(d.id)}" aria-label="Compartilhar">↗</button>` : ""}</div>`).join("")
+      : `<div class="vazio-doc">📂 Ainda não há documentos digitais deste contrato. Peça ao nosso time pelo Atendimento.</div>`}
+      <div id="dc-res"></div>`;
+    const pegar = async (id, bt) => {
+      const txt = bt.textContent; bt.disabled = true; bt.textContent = "…";
+      try { return await api("documento-baixar", { titulo: c.titulo, id }); }
+      catch (e) { const r = document.getElementById("dc-res"); if (r) r.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return null; }
+      finally { bt.disabled = false; bt.textContent = txt; }
+    };
+    const blobDe = (x) => { const bin = atob(x.base64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Blob([u8], { type: x.tipo || "application/pdf" }); };
+    corpoPainel(html, (raiz) => {
+      raiz.querySelectorAll("[data-baixar]").forEach((b) => { b.onclick = async () => {
+        const x = await pegar(b.getAttribute("data-baixar"), b); if (!x) return;
+        if (x.url) { const w = window.open(x.url, "_blank"); if (!w) location.href = x.url; return; }
+        const u = URL.createObjectURL(blobDe(x)); const a = document.createElement("a"); a.href = u; a.download = x.nome || "documento.pdf"; a.click();
+      }; });
+      raiz.querySelectorAll("[data-comp]").forEach((b) => { b.onclick = async () => {
+        const x = await pegar(b.getAttribute("data-comp"), b); if (!x) return;
+        try {
+          const blob = x.base64 ? blobDe(x) : await (await fetch(x.url)).blob();
+          const f = new File([blob], x.nome || "documento.pdf", { type: blob.type || "application/pdf" });
+          if (navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: x.nome });
+          else { const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); }
+        } catch (e) { /* compartilhamento cancelado */ }
+      }; });
+    });
+  }
+  /* 12/12/2026 (Z39): lote quitado com registro: o cliente envia fotos ou o PDF da matrícula para o Relacionamento. */
+  async function painelMatricula(c) {
+    painel("Envie a matrícula", `<div class="giro"></div>`);
+    let R;
+    try { R = await api("registro-rascunho", {}); } catch (e) { return corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
+    const st = { n: 0, arqs: [], msg: "" };
+    const html = () => `<p class="sub">Que bom que o lote <b>${esc(nomeLote(c))}</b> já está registrado! Para atualizarmos o seu cadastro, envie <b>fotos de todas as páginas da matrícula</b> ou o <b>PDF</b> da matrícula.</p>
+      ${st.arqs.map((a, k) => `<div class="cs-doc ok"><span>✅</span><span class="cs-tx"><b>Arquivo ${k + 1}</b><small>${esc(a)}</small></span></div>`).join("")}
+      ${st.arqs.length < 5 ? `<div class="mt-add"><label class="btn sec">📷 Tirar foto<input type="file" accept="image/*" capture="environment" data-mt hidden></label>
+        <label class="btn sec">📎 Escolher arquivo<input type="file" accept="image/*,application/pdf" data-mt hidden></label></div>
+        <p class="sub" style="font-size:.8rem;margin-top:6px">Até 5 arquivos (fotos ou PDF de até 3,4 MB).</p>` : ""}
+      <div id="mt-st"></div>
+      <div class="campo"><label for="mt-msg">Recado (opcional)</label><textarea id="mt-msg" rows="2" maxlength="500">${esc(st.msg)}</textarea></div>
+      <button type="button" class="btn lg" id="mt-env" ${st.arqs.length ? "" : "disabled"}>Enviar para o Relacionamento</button><div id="mt-res"></div>`;
+    const ligar = (raiz) => {
+      raiz.querySelectorAll("[data-mt]").forEach((inp) => { inp.onchange = async () => {
+        const f = inp.files && inp.files[0]; if (!f) return;
+        const box = raiz.querySelector("#mt-st"); box.innerHTML = `<p class="sub">Enviando…</p>`;
+        st.msg = (raiz.querySelector("#mt-msg") || {}).value || "";
+        try { const b64 = await reduzirArquivo(f); await api("registro-arquivo", { rascunho: R.rascunho, n: st.arqs.length + 1, base64: b64 }); st.arqs.push(f.name || "foto"); corpoPainel(html(), ligar); }
+        catch (e) { box.innerHTML = `<div class="erro">${esc(e.message || "Não foi possível enviar.")}</div>`; }
+      }; });
+      raiz.querySelector("#mt-env").onclick = async (ev) => {
+        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Enviando…";
+        try {
+          const o = await api("registro-enviar", { titulo: c.titulo, rascunho: R.rascunho, mensagem: (raiz.querySelector("#mt-msg") || {}).value || "" });
+          c.registro = { situacao: "enviado" }; est.pedidos = null; pintar();
+          corpoPainel(`<div class="ok">Recebemos a matrícula! ✅ Protocolo <b>${esc(o.protocolo)}</b>.</div><p class="sub">O Relacionamento confere e atualiza o seu cadastro. Você acompanha em <b>Meus pedidos</b>.</p>`);
+        } catch (e) { bt.disabled = false; bt.textContent = "Enviar para o Relacionamento"; raiz.querySelector("#mt-res").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+    };
+    corpoPainel(html(), ligar);
+  }
   async function painelCessao(c) {
     painel("Transferir titularidade", `<div class="giro"></div><p class="sub" style="text-align:center">Vendo as condições do seu contrato…</p>`);
     let R;
@@ -2364,21 +2504,34 @@
       });
     }
     let dia = R.dias[0];
-    const html = () => `<p class="sub">Hoje a sua parcela vence todo dia <b>${R.diaAtual}</b>. Escolha o novo dia:</p>
+    // 13/12/2026: de/para em dois blocos, sem a frase do lançamento; linha do tempo depois de confirmar.
+    const mesAno = (iso) => { const m = String(iso).slice(5, 7), a = String(iso).slice(0, 4); return (R.mes || "") + "/" + a; };
+    const du = (n) => n + (n === 1 ? " dia útil" : " dias úteis");
+    const passos = (o) => `<ol class="vc-passos">
+        <li class="ok"><b>Pedido registrado</b></li>
+        <li class="agora"><b>Assinar o termo</b><small>${o.assinatura === "clicksign" ? "pelo e-mail da Clicksign, até " + data(o.ateAssinar) : "a equipe envia o termo para você"}</small></li>
+        <li><b>Análise da equipe</b><small>até ${du(o.prazoResolucao || 3)} depois da assinatura</small></li>
+        <li><b>Troca concluída</b><small>você recebe o aviso aqui e no e-mail</small></li></ol>`;
+    const html = () => `<p class="sub">Escolha o novo dia de vencimento:</p>
       <div class="chips">${R.dias.map((d) => `<button type="button" data-dia="${d}" class="${d === dia ? "on" : ""}">Dia ${d}</button>`).join("")}</div>
-      <div class="resumo"><div><span>Parcela de ${esc(R.mes)}</span><b>${data(R.original)} → ${data(R.novoPor[dia])}</b></div>
-        <div><span>Parcela deste mês</span><b>não muda</b></div></div>
-      <p class="sub">${R.assinatura === "clicksign" ? "Você vai receber o documento no e-mail <b>" + esc(R.email) + "</b> para assinar pelo celular (Clicksign)." : "A nossa equipe vai te enviar o documento para assinar."} Depois de assinado, a equipe lança o novo dia no sistema.</p>
+      <div class="vc-de-para">
+        <div class="vc-dia"><span>Hoje</span><b>${R.diaAtual}</b><small>todo mês</small></div>
+        <i aria-hidden="true">→</i>
+        <div class="vc-dia novo"><span>Novo</span><b>${dia}</b><small>todo mês</small></div>
+      </div>
+      <p class="vc-frase">A partir de <b>${esc(mesAno(R.original))}</b>: a parcela de ${data(R.original)} passa para <b>${data(R.novoPor[dia])}</b>. A parcela deste mês não muda.</p>
+      <p class="sub">${R.assinatura === "clicksign" ? "Você recebe o termo no e-mail <b>" + esc(R.email) + "</b> para assinar pelo celular, em até " + du(R.prazoAssinatura || 2) + "." : "A nossa equipe vai te enviar o termo para assinar."}</p>
       <button type="button" class="btn lg" id="vc-ok">Confirmar e assinar</button><div id="vc-res"></div>`;
     const ligar = (raiz) => {
       raiz.querySelectorAll("[data-dia]").forEach((b) => { b.onclick = () => { dia = Number(b.getAttribute("data-dia")); corpoPainel(html(), ligar); }; });
       raiz.querySelector("#vc-ok").onclick = async (ev) => {
-        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Preparando o documento…";
+        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Preparando o termo…";
         try {
           const o = await api("vencimento-pedir", { titulo: c.titulo, dia });
           est.pedidos = null;
-          corpoPainel(`<div class="ok">Pronto! ✅ Pedido de troca para o dia <b>${dia}</b> registrado: a parcela de ${data(o.original)} passa para <b>${data(o.novo)}</b>.</div>
-            <p class="sub">${o.assinatura === "clicksign" ? "Enviamos o documento para o seu e-mail <b>" + esc(o.email) + "</b>. Abra o e-mail da Clicksign e assine pelo celular. Depois de assinado, a equipe lança o novo dia no sistema." : "A nossa equipe vai te enviar o documento para assinar e, depois, lançar o novo dia no sistema."} Acompanhe em Meus pedidos.</p>`);
+          corpoPainel(`<div class="ok">Pronto! ✅ Pedido de troca para o dia <b>${dia}</b> registrado.</div>
+            ${o.assinatura === "clicksign" ? `<p class="sub">Enviamos o termo para o e-mail <b>${esc(o.email)}</b>. Abra o e-mail da Clicksign e assine pelo celular até <b>${data(o.ateAssinar)}</b>.</p>` : ""}
+            ${passos(o)}<p class="sub">Acompanhe em Meus pedidos.</p>`);
         } catch (e) { bt.disabled = false; bt.textContent = "Confirmar e assinar"; raiz.querySelector("#vc-res").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
       };
     };
@@ -2602,10 +2755,16 @@
     painel("Meus pedidos", `<div class="giro"></div>`);
     try {
       const o = await api("pedidos");
-      const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado", refazer: "Envie de novo" };
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "documento" ? "🤖 " + esc((p.detalhe && p.detalhe.nome) || "Documento") : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
-          ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
+          ${p.tipo === "vencimento" && p.detalhe && p.detalhe.passo ? `<div class="vc-barra" title="Etapa ${p.detalhe.passo} de 4">${["Pedido", "Assinatura", "Análise", "Concluída"].map((t, i) => `<span class="${i < p.detalhe.passo ? "ok" : ""}">${t}</span>`).join("")}</div>` : ""}
+          ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}${p.tipo === "documento" && p.status === "concluido" && !(p.detalhe && p.detalhe.envelopeId) ? `<button type="button" class="btn sec ped-baixar" data-dpbaixar="${esc(p.id)}">📄 Baixar</button>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
+      document.querySelectorAll("[data-dpbaixar]").forEach((bt) => (bt.onclick = async () => {
+        bt.disabled = true;
+        try { abrirLink(await api("docpadrao-baixar", { id: Number(bt.getAttribute("data-dpbaixar")) || bt.getAttribute("data-dpbaixar") })); } catch (e) { alert(e.message); }
+        bt.disabled = false;
+      }));
     } catch (e) { corpoPainel(`<div class="erro">${esc(e.message)}</div>`); }
   }
 

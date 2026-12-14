@@ -587,7 +587,7 @@ const RecebimentosWebroApp = {
       const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
       const linhas = this.lerRelatorioWebro(matriz);
       const u = (window.AppState && AppState.currentUser) || {};
-      this.state.repasse = { arquivo: file.name, quando: new Date().toISOString(), por: u.name || u.nome || u.email || "", total: linhas.total, linhas: linhas.linhas };
+      this.state.repasse = { arquivo: file.name, quando: new Date().toISOString(), por: u.name || u.nome || u.email || "", total: linhas.total, linhas: linhas.linhas, versao: 2 };
       try { localStorage.setItem(this.REPASSE_KEY, JSON.stringify(this.state.repasse)); } catch (e) {}
       WebroPagamentos.definir(this.state.repasse);
       // 11/12/2026: o relatório vai para a nuvem para valer para toda a equipe (pagamento Webro passa na frente da
@@ -616,7 +616,9 @@ const RecebimentosWebroApp = {
       contrato: col("IDCONTRATO"), emp: col("EMPREENDIMENTO"), unidade: col("UNIDADE"), parcela: col("NUMEROPARCELA"),
       statusParcela: col("STATUSPARCELA"), venc: col("DATADEVENCIMENTOPARCELA"), pago: col("DATADEPAGAMENTOPARCELA"),
       comissao: col("COMISSAOORIGINAL"), disponivel: col("COMISSAODISPONIVEL"), status: col("STATUSCOMISSAO"),
-      corretor: col("CORRETOR"), pagador: col("PAGADOR"), idExterno: col("IDEXTERNO")
+      corretor: col("CORRETOR"), pagador: col("PAGADOR"), idExterno: col("IDEXTERNO"),
+      // 14/12/2026 (Z30): CPF do pagador, para o Controle de comissão casar sem depender só do nome.
+      cpf: cab.findIndex((h) => h.indexOf("CPF") >= 0 && h.indexOf("PAGADOR") >= 0)
     };
     ["emp", "unidade", "comissao", "status", "corretor", "pagador"].forEach((k) => {
       if (c[k] < 0) throw new Error("O relatório não tem a coluna " + ({ emp: "Empreendimento", unidade: "Unidade", comissao: "Comissão_original", status: "Status_comissão", corretor: "Corretor", pagador: "Pagador" })[k] + ".");
@@ -647,6 +649,9 @@ const RecebimentosWebroApp = {
         vencimento: this.dataIso(v(r, "venc")),
         pagamento: this.dataIso(v(r, "pago")),
         comissao: this.numero(v(r, "comissao")),
+        disponivel: c.disponivel >= 0 ? this.numero(v(r, "disponivel")) : null,
+        status: st === "PAGO" ? "pago" : "disponivel",
+        cpfPagador: String(v(r, "cpf") || "").replace(/\D/g, ""),
         pagador: String(v(r, "pagador") || "").trim(),
         idExterno: String(v(r, "idExterno") || "").trim()
       });

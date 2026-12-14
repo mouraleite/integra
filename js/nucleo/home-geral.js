@@ -75,6 +75,7 @@
   // 12/12/2026: nomes de empreendimento ("AVARÉ - CENTRAL PARQUE II" → "Central Parque II", cidade "Avaré").
   const tituloEmp = (t) => String(t).toLowerCase().split(" ").map((w, i) => /^(i|ii|iii|iv|v|vi|vii|viii|ix|x)$/.test(w) ? w.toUpperCase() : (i && /^(de|do|da|dos|das|e)$/.test(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   const curtoEmp = (n) => tituloEmp(String(n).replace(/^[A-ZÀ-Ú ]+ - /, ""));
+  const normEmp = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
   const cidadeEmp = (n) => (/^([A-ZÀ-Ú ]+) - /.exec(String(n)) || [])[1] || "";
   const SPIN = (t) => `<div class="hg-carr"><i class="hg-spin"></i><span>${t}</span></div>`;
   const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -306,10 +307,19 @@
       try { sessionStorage.setItem(this.CACHE, JSON.stringify(c)); } catch (e) {}
       this.pintar(c);
     },
+    // 13/12/2026: lotes disponíveis (D) por nome de empreendimento normalizado, para o ranking de vendas.
+    disponiveis() {
+      const c = this._c;
+      if (!c || !c.por) return null;
+      const m = {};
+      Object.entries(c.por).forEach(([n, x]) => { const k = normEmp(n); m[k] = (m[k] || 0) + (x.D || 0); });
+      return m;
+    },
     pintar(c) {
       const box = document.getElementById("hg-est");
       if (!box) return;
       this._c = c;
+      if (HomeGeral._rk) { try { HomeGeral.ranking(...HomeGeral._rk); } catch (e) {} }
       const lista = Object.entries(c.por || {}).map(([n, x]) => [n, x.D || 0, x]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
       const total = lista.reduce((t, x) => t + x[1], 0);
       if (!total) { box.innerHTML = `<p class="hg-mu">Nenhum lote disponível no estoque.</p>`; return; }
@@ -355,7 +365,7 @@
       const ov = document.createElement("div");
       ov.id = "hg-mp"; ov.className = "hg-mp-fundo";
       const cid = outros ? "" : tituloEmp(cidadeEmp(nome));
-      ov.innerHTML = `<div class="hg-mp" role="dialog" aria-modal="true"><div class="hg-mp-cab"><div><b>${esc(outros ? nome : curtoEmp(nome))}</b>${cid ? `<small>${esc(cid)}</small>` : ""}</div><button type="button" class="hg-mp-x" aria-label="Fechar">✕</button></div>
+      ov.innerHTML = `<div class="hg-mp" role="dialog" aria-modal="true"><div class="hg-mp-cab"><div><b>${esc(outros ? nome : curtoEmp(nome))}</b>${cid ? `<small>${esc(cid)}</small>` : ""}</div><button type="button" class="btn btn-fechar hg-mp-x">Fechar</button></div>
         <div class="hg-mp-corpo">${this.quadro(x)}<div class="hg-mp-mapa">${outros ? `<p class="hg-mu">Escolha um empreendimento da lista para ver o mapa das quadras.</p>` : `${SPIN("Carregando o mapa das quadras…")}`}</div></div></div>`;
       document.body.appendChild(ov);
       const fechar = () => { ov.remove(); document.removeEventListener("keydown", esc_); };
@@ -503,9 +513,27 @@
       const lin = (nome, sub, x, cls, pos) => `<tr class="${cls || ""}"><td class="n">${pos ? `<span class="hg-rk-pos p${pos}">${pos}</span>` : `<span class="hg-rk-pos vazio"></span>`}<span class="hg-rk-nm"><b>${esc(nome)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></td><td class="v">${cls ? `<span class="hg-rk-num">${fmt(x.v)}</span>` : barra(x.v, "v")}</td><td class="d">${cls ? `<span class="hg-rk-num">${fmt(x.d)}</span>` : barra(x.d, "d")}</td><td class="s"><span class="hg-rk-sal ${x.s < 0 ? "neg" : x.s > 0 ? "pos" : "zero"}">${x.s > 0 ? "+" : ""}${fmt(x.s)}</span></td></tr>`;
       const th = (k, rot) => `<th class="${k}"><button type="button" data-hg-ord="${k}" class="${ord === k ? "on" : ""}">${rot}<i>▼</i></button></th>`;
       const o = soma(resto), t = soma(L);
+      // 13/12/2026: lotes ainda disponíveis no estoque, discreto ao lado da cidade (mesmo nome de empreendimento do estoque).
+      this._rk = [R, ano];
+      const est = Estoque.disponiveis();
+      const sub = (nomes, cid) => {
+        if (!est) return cid;
+        const ks = Object.keys(est);
+        const de = (x) => {
+          const k = normEmp(x);
+          if (k in est) return est[k];
+          const parecidos = ks.filter((e) => e.includes(k) || k.includes(e));
+          return parecidos.length === 1 ? est[parecidos[0]] : null;
+        };
+        const vals = nomes.map(de);
+        if (vals.some((v) => v === null)) return cid;
+        const n = vals.reduce((tt, v) => tt + v, 0);
+        const txt = n === 1 ? "1 lote em estoque" : fmt(n) + " lotes em estoque";
+        return cid ? cid + " · " + txt : txt;
+      };
       box.innerHTML = `<div class="hg-rk-tit"><span><span class="hg-rk-ic">🏆</span>Por empreendimento · ${ano ? "últimos 12 meses" : "mês atual"}</span><small>clique em Vendas, Distratos ou Saldo para ordenar</small></div>
         <table class="hg-rk-t"><colgroup><col><col style="width:22%"><col style="width:22%"><col style="width:96px"></colgroup><thead><tr><th>Empreendimento</th>${th("v", "Vendas")}${th("d", "Distratos")}${th("s", "Saldo")}</tr></thead>
-        <tbody>${top.map((x, i) => lin(curtoEmp(x.n), tituloEmp(cidadeEmp(x.n)), x, "", i + 1)).join("")}${resto.length ? lin("Outros (" + resto.length + ")", "", o, "outros") : ""}</tbody>
+        <tbody>${top.map((x, i) => lin(curtoEmp(x.n), sub([x.n], tituloEmp(cidadeEmp(x.n))), x, "", i + 1)).join("")}${resto.length ? lin("Outros (" + resto.length + ")", sub(resto.map((x) => x.n), ""), o, "outros") : ""}</tbody>
         <tfoot>${lin("Total", "", t, "total")}</tfoot></table>`;
       box.querySelectorAll("[data-hg-ord]").forEach((b) => { b.onclick = () => { this._ord = b.getAttribute("data-hg-ord"); this.ranking(R, ano); }; });
     },

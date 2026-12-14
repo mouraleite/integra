@@ -169,7 +169,7 @@
     const fundo = document.createElement("div");
     fundo.className = "avdev-fundo";
     fundo.innerHTML = `<div class="avdev-modal" role="dialog" aria-modal="true">
-      <header><h2>Alterações nos ambientes de teste (ainda fora da produção)</h2><button type="button" class="avdev-btn" data-fechar>Fechar</button></header>
+      <header><h2>Alterações nos ambientes de teste (ainda fora da produção)</h2><button type="button" class="btn btn-fechar" data-fechar>Fechar</button></header>
       <div class="avdev-corpo">
         ${blocos}
         <div class="avdev-passos">
@@ -1042,7 +1042,7 @@
     const fundo = document.createElement("div");
     fundo.className = "avdev-fundo";
     fundo.innerHTML = `<div class="avdev-modal" role="dialog" aria-modal="true">
-      <header><h2>${esc(titulo)}</h2><button type="button" class="avdev-btn" data-fechar>Fechar</button></header>
+      <header><h2>${esc(titulo)}</h2><button type="button" class="btn btn-fechar" data-fechar>Fechar</button></header>
       <div class="avdev-corpo">${corpo}</div></div>`;
     fundo.addEventListener("click", (e) => {
       if (e.target === fundo || (e.target && e.target.hasAttribute && e.target.hasAttribute("data-fechar"))) fundo.remove();

@@ -27,7 +27,7 @@ const crypto = require("crypto");
 const dommus = require("../../lib/dommus");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const MAX_CONVERSAS = 60;
 const LOTE = 10;
 const MIN_SEM_RESPOSTA = 30;
@@ -36,7 +36,6 @@ const COLUNAS_AREA = ["area", "responsavel_email", "nota_atendimento", "nota_cli
   "rascunho_ia", "texto_enviado", "respondido_por", "respondido_em"];
 const AREAS = ["cobranca", "relacionamento", "outros", "sem_area"];
 const JANELA_WHATS_MS = 24 * 3600 * 1000;
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const sb = () => supabaseAdmin();
 function responder_(res, status, obj) {
@@ -213,20 +212,23 @@ const SISTEMA = "Você analisa conversas de WhatsApp entre clientes compradores 
   "5b. categoria do assunto: financeiro (parcelas, valores, reajuste), boleto (2ª via, boleto não chegou), quitacao (antecipação ou quitação), contrato, obra (andamento, infraestrutura), escritura, distrato (desistência ou cancelamento), juridico (processo, Procon, advogado), venda (interesse em comprar), outros.\n" +
   "6. sugestao: o próximo passo prático para a equipe, sem repetir o que está em acoes_ja_feitas. Nunca invente valores, datas, descontos ou condições: se precisar de um número, mande conferir no Integra/Sienge. Se o cliente está sem resposta, a sugestão é responder já, dizendo o quê.";
 
-function custo(u) {
+let _modeloCusto = null;
+function custo(u, modelo) {
   if (!u) return 0;
-  return ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
+  return Modelos.custo(u, modelo || _modeloCusto);
 }
 
 async function analisarLote(itens, api) {
   const conteudo = itens.map((x) => "### Conversa " + x.id + (x.contato ? " (" + x.contato.split(" ")[0] + ")" : "") + "\n" + x.transcricao).join("\n\n");
+  const mp = (await Modelos.para("conecta")).p;
   const r = await api.beta.messages.create({
-    model: MODELO, max_tokens: 4000,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...mp, max_tokens: 4000,
     output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA } },
     system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: "Analise estas " + itens.length + " conversas de hoje e devolva uma entrada por conversa, com o mesmo id.\n\n" + conteudo }]
   });
+  _modeloCusto = r.model || mp.model;
+  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, _modeloCusto);
   if (r.stop_reason === "refusal") return { porId: {}, usd: custo(r.usage) };
   const txt = (r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
   let j = null;
@@ -277,7 +279,18 @@ async function rodar(opts) {
   const equipe = o.equipe || await carregarEquipe(banco);
   const campos = new Set();
   const lista = await D.atendimentos(hoje, hoje, {});
-  const ids = lista.map((a) => ({ a, id: idDe(a) })).filter((x) => x.id).slice(0, MAX_CONVERSAS);
+  // 14/12/2026: a API do Dommus não devolve o texto das conversas, mas filtra as que têm mensagem que a equipe
+  // ainda não leu. Não lida há mais de 30 min (pela última movimentação) = cliente esperando resposta.
+  // Inclui as de ontem que continuam sem leitura.
+  const naoLidas = new Set();
+  try {
+    const ontem = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(Date.parse(hoje + "T12:00:00-03:00") - 864e5));
+    const nl = await D.atendimentos(ontem, hoje, { somente_nao_lidas: "true" });
+    (nl || []).forEach((a) => { const id = idDe(a); if (!id) return; naoLidas.add(String(id)); if (!lista.some((x) => String(idDe(x)) === String(id))) lista.push(a); });
+    resumo.naoLidas = naoLidas.size;
+  } catch (e) { resumo.erroNaoLidas = String(e.message || e).slice(0, 120); }
+  const ids = lista.map((a) => ({ a, id: idDe(a) })).filter((x) => x.id)
+    .sort((x, y) => (naoLidas.has(String(y.id)) - naoLidas.has(String(x.id)))).slice(0, MAX_CONVERSAS);
   resumo.conversas = ids.length;
   if (!ids.length) return resumo;
   const IA_CAMPOS = ["sentimento", "auditoria", "auditoria_motivo", "categoria", "prova", "nota_atendimento"];
@@ -325,9 +338,14 @@ async function rodar(opts) {
         canal: String(b.meio_comunicacao || a.meio_comunicacao || "whatsapp").slice(0, 40),
         situacao: String((b.situacao && (b.situacao.nome || b.situacao.descricao)) || b.situacao_nome || b.situacao || "").slice(0, 60) || null,
         responsavel: String((b.atendente && (b.atendente.nome || b.atendente)) || b.nome_atendente || b.usuario_responsavel || "").slice(0, 120) || null,
-        ultima_msg_em: new Date(quando).toISOString(), ultima_direcao: null,
-        minutos_sem_resposta: null, sem_resposta: false, atendimento: "sem_texto", hash: "sem_texto", irritacao: 0
+        ultima_msg_em: new Date(quando).toISOString(), ultima_direcao: "sem_texto",
+        // A tabela só aceita os estados conhecidos em "atendimento": sem texto fica nulo e a marca vai em ultima_direcao.
+        minutos_sem_resposta: null, sem_resposta: false, atendimento: null, hash: "sem_texto", irritacao: 0
       };
+      const espera = Math.max(0, Math.round((agora - quando) / 60000));
+      if (naoLidas.has(String(id)) && espera >= MIN_SEM_RESPOSTA && !(b.finalizado_em)) {
+        Object.assign(sl, { ultima_direcao: "nao_lida", sem_resposta: true, minutos_sem_resposta: espera, atendimento: "sem_resposta" });
+      }
       const r2 = resolverResponsavel(sl.responsavel, equipe);
       sl.responsavel_email = r2.email; sl.area = r2.area;
       linhas.push(sl);
@@ -378,7 +396,8 @@ async function rodar(opts) {
     }));
   }
   linhas.forEach((l) => {
-    if (l.atendimento === "sem_texto") resumo.semTexto = (resumo.semTexto || 0) + 1;
+    if (l.ultima_direcao === "sem_texto" || l.ultima_direcao === "nao_lida") resumo.semTexto = (resumo.semTexto || 0) + 1;
+    if (l.ultima_direcao === "nao_lida") resumo.naoLidasEsperando = (resumo.naoLidasEsperando || 0) + 1;
     if (l.sem_resposta) resumo.semResposta++;
     if (l.atendimento === "sem_atendimento") resumo.semAtendimento++;
     if ((l.irritacao || 0) >= 2 || l.sentimento === "irritado") resumo.irritados++;
@@ -461,13 +480,14 @@ async function rascunho(linha, o) {
   if (!st.L.length) { const e = new Error("A conversa não tem mensagens."); e.http = 400; throw e; }
   const [ori, ass] = await Promise.all([lerConfigJson(banco, "settings/ia_orientacoes"), lerConfigJson(banco, "settings/ia_assuntos")]);
   const api = o.api || clienteAnthropic();
+  const mp = (await Modelos.para("conecta_rascunho")).p;
   const r = await api.beta.messages.create({
-    model: MODELO, max_tokens: 2000,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...mp, max_tokens: 2000,
     output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA_RASCUNHO } },
     system: [{ type: "text", text: sistemaRascunho(ori, ass), cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: "Conversa (" + (linha.contato ? "cliente " + String(linha.contato).split(" ")[0] : "cliente") + (linha.area && linha.area !== "sem_area" ? ", área " + linha.area : "") + "):\n" + transcricao(st.L) + "\n\nEscreva o rascunho da próxima mensagem da empresa." }]
   });
+  await require("../../lib/claude-uso").registrar("conecta_monitor", r.usage, r.model || mp.model);
   if (r.stop_reason === "refusal") { const e = new Error("A IA não escreveu um rascunho para esta conversa."); e.http = 422; throw e; }
   let j = null;
   try { j = JSON.parse((r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { j = null; }
@@ -520,7 +540,14 @@ async function handler(req, res, opts) {
   if (/conecta-monitor-rotina/.test(String(req.url || ""))) {
     if (!cronAutorizado(req)) return responder_(res, 401, { error: "Rotina não autorizada." });
     if (!dommus.configurada()) return responder_(res, 200, { ok: true, pulado: "Dommus não configurado." });
-    try { return responder_(res, 200, { ok: true, resumo: await rodar() }); } catch (e) { return responder_(res, 502, { error: String(e.message || e).slice(0, 300) }); }
+    try { return responder_(res, 200, { ok: true, resumo: await rodar() }); }
+    catch (e) {
+      // 14/12/2026: o erro da rotina fica no log e na tela (antes sumia no 502).
+      const msg = String(e.message || e).slice(0, 300);
+      console.warn("[conecta-monitor] rotina falhou: " + msg);
+      try { await sb().from("configuracoes").upsert({ chave: "conecta_monitor_ultima", valor: { em: new Date().toISOString(), erro: msg } }, { onConflict: "chave" }); } catch (x) {}
+      return responder_(res, 502, { error: msg });
+    }
   }
   if (String(req.method || "").toUpperCase() !== "POST") return responder_(res, 405, { error: "Use POST." });
   let corpo;
@@ -538,7 +565,7 @@ async function handler(req, res, opts) {
       if (r && r.error) throw new Error(r.error.message);
       // Linhas gravadas antes da migration 202612112100 (sem área): calcula na hora.
       const todas = ((r && r.data) || []).map((l) => { if (!l.area) { const x = resolverResponsavel(l.responsavel, equipe); l.area = x.area; l.responsavel_email = l.responsavel_email || x.email; } return l; });
-      const linhas = todas.filter((l) => podeLinha(papel, l)).map((l) => { const c = Object.assign({}, l); delete c.hash; return c; });
+      const linhas = todas.filter((l) => podeLinha(papel, l)).map((l) => { const c = Object.assign({}, l); delete c.hash; if (c.ultima_direcao === "sem_texto") c.atendimento = "sem_texto"; return c; });
       const u = await lerConfigJson(banco, "conecta_monitor_ultima");
       const saida = { ok: true, data, linhas, ultima: u && u.em ? u : null, papel: { admin: papel.admin, areas: papel.areas } };
       if (papel.admin) {

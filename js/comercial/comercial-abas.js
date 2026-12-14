@@ -999,7 +999,34 @@
           <div class="com-vel-card"><h3>Situação dos lotes</h3><p>${N(T.total)} lotes nas obras filtradas. À venda = disponível + reservada + proposta; reserva técnica, permuta, mútuo, locado e transferido ficam fora.${!cvOk && !this.state.cvUnErro ? ' <b>Lendo o CV…</b>' : ''}</p>
             <div class="com-vel-planos">${this.barrasHtml(sit, T.total)}</div>
             ${this.rodapeDet([['Como o estoque e o VSO são calculados', 'detEstoqueRegra()']])}</div>
-        </div>`;
+        </div>
+        ${this.htmlSiengeCv()}`;
+    },
+    /* Sienge × CV: vendida num sistema e disponível no outro (rotina do servidor, comercial/cv_divergencias). */
+    htmlSiengeCv() {
+      const d = this.state.cvDiv;
+      if (d === undefined && !this._lendoCvDiv) {
+        this._lendoCvDiv = true;
+        fetch('/api/cv-estoque?acao=divergencias').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+          this._lendoCvDiv = false; this.state.cvDiv = j || null;
+          const box = document.getElementById('com-sienge-cv'); if (box) box.outerHTML = this.htmlSiengeCv();
+        });
+      }
+      const TIPOS = [['cv_vendida', 'Vendida no CV e disponível no Sienge', 'possível distrato que não chegou ao CV'], ['sienge_vendida', 'Vendida no Sienge e disponível no CV', 'venda que não chegou ao CV'], ['so_sienge', 'Só no Sienge', 'unidade sem par no CV'], ['so_cv', 'Só no CV', 'unidade sem par no Sienge']];
+      const cab = '<h3>Sienge × CV</h3>';
+      if (d === undefined) return `<div class="com-vel-card" id="com-sienge-cv" style="margin-top:12px">${cab}<p>Lendo a comparação…</p></div>`;
+      if (!d || d.vazio || !Array.isArray(d.itens)) return `<div class="com-vel-card" id="com-sienge-cv" style="margin-top:12px">${cab}<p>A comparação ainda não rodou. A rotina lê as unidades do CV uma vez por dia e compara com a Posição de estoque do Sienge.</p></div>`;
+      const filtro = this.state.cvDivTipo || '';
+      const em = d.em ? new Date(d.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      const chips = TIPOS.map(([t, nome, dica]) => `<button type="button" class="com-kpi ${filtro === t ? 'com-kpi--venda' : ''}" style="cursor:pointer;text-align:left" title="${this.esc(dica)}" onclick="ComercialApp.state.cvDivTipo=ComercialApp.state.cvDivTipo==='${t}'?'':'${t}';document.getElementById('com-sienge-cv').outerHTML=ComercialApp.htmlSiengeCv()"><h4>${nome}</h4><div class="com-kpi-val" style="margin-top:6px">${this.fmtInt((d.totais || {})[t] || 0)}</div><div class="com-kpi-avg">${dica}</div></button>`).join('');
+      const SIT = { vendida: 'Vendida', disponivel: 'Disponível', reservada: 'Reservada', reserva_tecnica: 'Reserva técnica', bloqueada: 'Bloqueada', outro: 'Outra' };
+      const lista = d.itens.filter((i) => !filtro || i.tipo === filtro);
+      const linhas = lista.slice(0, 300).map((i) => `<tr><td class="l">${this.esc(i.empNome)}</td><td>${this.esc(i.unidade)}</td><td>${this.esc(SIT[i.sienge] || '—')}</td><td title="${this.esc(i.cvTexto || '')}">${this.esc(SIT[i.cv] || (i.cv ? i.cv : '—'))}</td><td class="l">${this.esc((TIPOS.find((x) => x[0] === i.tipo) || [])[1] || i.tipo)}</td></tr>`).join('');
+      return `<div class="com-vel-card" id="com-sienge-cv" style="margin-top:12px">${cab}
+        <p>Unidade vendida num sistema e disponível no outro, nos empreendimentos que existem nos dois (${this.fmtInt(d.empsComparados || 0)} comparados)${em ? '. Leitura de ' + em : ''}. Toque num quadro para filtrar.</p>
+        <div class="com-dash-kpis com-dash-kpis--4" style="margin:10px 0">${chips}</div>
+        ${lista.length ? `<div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Empreendimento</th><th>Unidade</th><th>Sienge</th><th>CV</th><th class="l">Divergência</th></tr></thead><tbody>${linhas}</tbody></table></div>${lista.length > 300 ? `<p class="com-kpi-avg">Mostrando 300 de ${this.fmtInt(lista.length)}.</p>` : ''}` : '<p>Nenhuma divergência.</p>'}
+      </div>`;
     },
     detEstoqueCols() {
       const c = (rot, larg) => ({ rot, cls: 'is-right', larg });

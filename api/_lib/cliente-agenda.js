@@ -26,7 +26,7 @@ const primeiro = (n) => { const p = String(n || "").trim().split(/\s+/)[0] || ""
 
 function publico(r) {
   const a = { id: r.id, tipo: r.tipo, titulo: r.titulo || "", regra: r.regra || {}, email: !!r.email, push: !!r.push,
-    ativo: !!r.ativo, proximo: r.proximo || null, ultimoEnvio: r.ultimo_envio || null, ultimoStatus: r.ultimo_status || "" };
+    ativo: !!r.ativo, proximo: r.proximo ? (r.tipo === "boleto" ? A.ajustarBoleto(String(r.proximo).slice(0, 10)) : r.proximo) : null, ultimoEnvio: r.ultimo_envio || null, ultimoStatus: r.ultimo_status || "" };
   a.descricao = A.descrever(a);
   return a;
 }
@@ -94,7 +94,7 @@ async function acao(nome, s, corpo, ip) {
     let upd;
     if (nome === "agendamento-excluir") upd = { ativo: false, cancelado_em: new Date().toISOString() };
     else if (corpo.ativo === true) {
-      const proximo = A.proximaData(atual.regra, hoje);
+      const proximo = A.proximaData(atual.regra, hoje, false, atual.tipo);
       if (!proximo) throw erro("A data deste lembrete já passou. Crie um novo.");
       upd = { ativo: true, proximo, falhas: 0 };
     } else upd = { ativo: false };
@@ -193,6 +193,12 @@ async function rotina(opts) {
   const out = { fila: (r.data || []).length, enviados: 0, falhas: 0, restantes: 0 };
   for (const a of r.data || []) {
     if (Date.now() - ini > (o.orcamentoMs || ORCAMENTO_MS)) { out.restantes++; continue; }
+    // Boleto agendado antes da regra do 1º dia útil (14/12): se a data cair até o 1º dia útil do mês, regrava a data
+    // ajustada e não envia hoje.
+    if (a.tipo === "boleto" && a.proximo) {
+      const aj = A.ajustarBoleto(String(a.proximo).slice(0, 10));
+      if (aj > hoje) { await db.from(TABELA).update({ proximo: aj }).eq("id", a.id); out.adiados = (out.adiados || 0) + 1; continue; }
+    }
     let res;
     try {
       const s = sessoes[a.cpf] || (sessoes[a.cpf] = await C().sessaoDoCpf(a.cpf));

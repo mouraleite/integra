@@ -4768,7 +4768,9 @@ const SiengeApiService = {
          }
       });
 
-      const todayStr = new Date().toISOString();
+      // 14/12/2026: data de Brasília (antes UTC: depois das 21h gravava o dia seguinte). Meio-dia de Brasília
+      // mantém o formato ISO e cai no mesmo dia em qualquer fuso de leitura do Brasil.
+      const todayStr = filaLocalTodayStr() + "T12:00:00-03:00";
       const batchPromises = [];
 
       for (const cId of siengeSubjudice) {

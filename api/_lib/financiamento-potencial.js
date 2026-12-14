@@ -6,7 +6,7 @@
  *   métricas de cor no círculo e, quando não é só verde, o Claude classifica (vegetação, solo arenoso,
  *   terraplanagem, terra revolvida, telhado, laje/cobertura, construção em andamento).
  * - Grupos: sem_construcao (potencial), quente (terraplanagem), confirmar (terra revolvida / indefinido),
- *   construcao (sai da lista). Vistoria de campo e a marcação manual mandam sobre o satélite.
+ *   construcao (sai da lista). Ordem: vistoria de campo > marcação manual > satélite.
  * - Resultado em configuracoes "settings/financiamento_potencial" (sem migração).
  * - Permissão conferida aqui: sub_fin_finan_potencial (acessar vê; editar marca à mão e roda a análise).
  */
@@ -16,8 +16,10 @@ const zlib = require("zlib");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 
 const CHAVE = "settings/financiamento_potencial";
+const CHAVE_ROTINA = "settings/financiamento_potencial_rotina"; // 13/12/2026: estado da rotina diária do satélite
+const CHAVE_AVISO = "settings/financiamento_potencial_aviso";   // resumo do dia para o pop-up do administrador principal
 const PERM = "sub_fin_finan_potencial";
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const RAIO_M = 5;
 const LADO_M = 24;            // imagem de 24 x 24 m centrada no lote
 const PX = 256;               // 256 x 256 px (~0,094 m/px): o raio de 5 m dá ~53 px
@@ -26,7 +28,6 @@ const VP_DIAS = 30;           // valor presente da quitação (Sienge) vale 30 d
 const MAX_FALHAS = 3;         // depois de 3 falhas o lote fica "Sem imagem" até alguém pedir de novo
 const ZOOM = 19;              // ladrilhos da Esri: z19 ~0,27 m/px no interior de SP (tenta z20 antes, onde houver)
 const MESES_FOTO = 12;        // 12/12/2026: "Sem construção" pelo satélite só com foto de até 12 meses
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 const db = () => supabaseAdmin();
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -173,18 +174,9 @@ function regraRapida(m) {
 
 /* ---------------- Classes e grupos ---------------- */
 const CLASSES = ["vegetacao", "solo_arenoso", "terraplanagem", "terra_revolvida", "telhado_ceramica", "cobertura_laje_metalica", "construcao_em_andamento", "indefinido"];
-const GRUPO_DA_CLASSE = {
-  vegetacao: "sem_construcao", solo_arenoso: "sem_construcao", terraplanagem: "quente", terra_revolvida: "confirmar",
-  telhado_ceramica: "construcao", cobertura_laje_metalica: "construcao", construcao_em_andamento: "construcao", indefinido: "confirmar"
-};
-// Estágio da vistoria de campo (vistoria.html) para o grupo.
-function grupoDaVistoria(estagio) {
-  const e = String(estagio || "").trim().toLowerCase();
-  if (!e) return "";
-  if (e === "sem construção" || e === "sem construcao") return "sem_construcao";
-  if (e === "terraplanagem") return "quente";
-  return "construcao";
-}
+// 13/12/2026: regra única em js/engenharia/construcao-regra.js (servidor e navegador).
+const ConstrucaoRegra = require("../../js/engenharia/construcao-regra.js");
+const { GRUPO_DA_CLASSE, grupoDaVistoria } = ConstrucaoRegra;
 // 12/12/2026: a foto da Esri costuma ter 1 a 3 anos no interior. fotoAntiga só marca o aviso na tela;
 // a classificação segue o que a análise enxerga (pedido do usuário).
 function mesesEntre(ym, iso) {
@@ -196,18 +188,7 @@ function fotoAntiga(analise, hoje) {
   const m = mesesEntre(analise.fotoEm, hoje || analise.em);
   return m != null && m > MESES_FOTO;
 }
-function grupoFinal(analise, vistoria, hoje) {
-  if (analise && analise.manual && analise.manual.grupo) return { grupo: analise.manual.grupo, fonte: "manual" };
-  const gv = vistoria ? grupoDaVistoria(vistoria.estagio) : "";
-  if (gv) return { grupo: gv, fonte: "vistoria" };
-  if (analise && analise.classe) {
-    const g = GRUPO_DA_CLASSE[analise.classe] || "confirmar";
-    // 12/12/2026 (pedido): vale o que a análise enxerga, mesmo com foto antiga; a data só vira aviso na tela.
-    return { grupo: g, fonte: "satelite" };
-  }
-  if (analise && analise.falha && analise.falha.n >= MAX_FALHAS) return { grupo: "confirmar", fonte: "sem_imagem" };
-  return { grupo: "pendente", fonte: "" };
-}
+function grupoFinal(analise, vistoria) { return ConstrucaoRegra.grupoFinal(analise, vistoria, MAX_FALHAS); }
 
 /* ---------------- Claude: classifica a imagem ---------------- */
 const SISTEMA_IMG = `Você analisa imagens de satélite (vista de cima) de lotes de loteamentos no interior de São Paulo para saber se o lote já tem construção.
@@ -237,25 +218,39 @@ const SCHEMA_IMG = { type: "object", additionalProperties: false, required: ["cl
 // uma lição para as próximas análises. Marcação "Tem construção" sobre foto antiga não entra: a foto não mostra a casa,
 // então ela ensinaria errado (o erro ali é a data da foto, não a leitura da imagem).
 const NOME_CLASSE = { vegetacao: "vegetação", solo_arenoso: "solo arenoso", terraplanagem: "terraplanagem", terra_revolvida: "terra revolvida", telhado_ceramica: "telhado cerâmico", cobertura_laje_metalica: "laje/cobertura metálica", construcao_em_andamento: "construção em andamento", indefinido: "indefinido" };
+const MOTIVOS_MANUAL = {
+  verde: { rot: "predominantemente verde (mato/grama) dentro do círculo", dica: "Se o verde predomina dentro do círculo, é Sem construção, mesmo com terra exposta nas bordas." },
+  so_terraplanagem: { rot: "somente terraplanagem / terra mexida, sem obra", dica: "Terra mexida ou terraplanagem sem parede nem cobertura não é construção." },
+  vizinho: { rot: "o raio de 5 m pegou a construção do lote vizinho", dica: "Olhe só o centro do círculo: telhado que só encosta na borda é do vizinho e não conta." },
+  foto_antiga: { rot: "foto do satélite antiga (a casa é mais nova)", dica: "" },
+  telhado: { rot: "telhado/laje visível dentro do círculo", dica: "Telhado ou laje dentro do círculo é construção, mesmo pequeno." },
+  maquina: { rot: "marca de máquina / corte de terra no lote", dica: "Marca de máquina e corte reto no lote indicam terraplanagem." },
+  outro: { rot: "outro motivo", dica: "" }
+};
 function licoesDaEquipe(lotes, hoje) {
-  const L = [];
+  const L = [], dicas = {};
   Object.values(lotes || {}).forEach((a) => {
-    if (!a || !a.manual || !a.classe || !a.descricao) return;
+    if (!a || !a.manual || !a.classe || !a.descricao || a.manual.inconclusivo || a.manual.grupo === "confirmar") return;
     const g = a.manual.grupo, gAna = GRUPO_DA_CLASSE[a.classe] || "confirmar";
     if (g === gAna) return;
     if ((g === "construcao" || g === "quente") && fotoAntiga(a, hoje)) return;
-    L.push({ em: a.manual.em || "", t: "- Imagem descrita como \"" + String(a.descricao).slice(0, 140) + "\" (você classificou " + (NOME_CLASSE[a.classe] || a.classe) + ", métricas verde " + ((a.metricas || {}).verde ?? "?") + "%, arenoso " + ((a.metricas || {}).arenoso ?? "?") + "%, terra " + ((a.metricas || {}).terra ?? "?") + "%): a equipe conferiu e o lote " + (g === "construcao" ? "TEM construção" : g === "quente" ? "NÃO tem construção, mas está com TERRAPLANAGEM (preparo para construir)" : "NÃO tem construção") + "." });
+    if (a.manual.motivo === "foto_antiga") return;
+    const M = MOTIVOS_MANUAL[a.manual.motivo];
+    const porque = M ? " Motivo: " + (a.manual.motivo === "outro" ? "" : M.rot) + (a.manual.detalhe ? (a.manual.motivo === "outro" ? "" : " · ") + "\"" + String(a.manual.detalhe).slice(0, 160) + "\"" : "") + "." : "";
+    if (M && M.dica) dicas[a.manual.motivo] = M.dica;
+    L.push({ em: a.manual.em || "", t: "- Imagem descrita como \"" + String(a.descricao).slice(0, 140) + "\" (você classificou " + (NOME_CLASSE[a.classe] || a.classe) + ", métricas verde " + ((a.metricas || {}).verde ?? "?") + "%, arenoso " + ((a.metricas || {}).arenoso ?? "?") + "%, terra " + ((a.metricas || {}).terra ?? "?") + "%): a equipe conferiu e o lote " + (g === "construcao" ? "TEM construção" : g === "quente" ? "NÃO tem construção, mas está com TERRAPLANAGEM (preparo para construir)" : "NÃO tem construção") + "." + porque });
   });
   L.sort((x, y) => String(y.em).localeCompare(String(x.em)));
   if (!L.length) return "";
   return "Correções feitas pela equipe em lotes já analisados (aprenda com elas e use em casos parecidos):\n" + L.slice(0, 20).map((x) => x.t).join("\n") +
-    "\nQuando o caso for parecido com uma correção \"NÃO tem construção\", use vegetacao ou solo_arenoso; parecido com \"TERRAPLANAGEM\", use terraplanagem; parecido com \"TEM construção\", use a classe de cobertura ou construção.";
+    "\nQuando o caso for parecido com uma correção \"NÃO tem construção\", use vegetacao ou solo_arenoso; parecido com \"TERRAPLANAGEM\", use terraplanagem; parecido com \"TEM construção\", use a classe de cobertura ou construção." +
+    (Object.keys(dicas).length ? "\nRegras tiradas dos motivos da equipe:\n" + Object.values(dicas).map((d) => "- " + d).join("\n") : "");
 }
 
 async function classificarComClaude(api, pngComCirculo, m, licoes) {
+  const mp = (await Modelos.para("satelite")).p;
   const r = await api.beta.messages.create({
-    model: MODELO, max_tokens: 1500,
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    ...mp, max_tokens: 1500,
     output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_IMG } },
     system: [{ type: "text", text: SISTEMA_IMG, cache_control: { type: "ephemeral" } }].concat(licoes ? [{ type: "text", text: licoes }] : []),
     messages: [{ role: "user", content: [
@@ -264,7 +259,7 @@ async function classificarComClaude(api, pngComCirculo, m, licoes) {
     ] }]
   });
   const u = r.usage || {};
-  const custo = ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
+  const custo = Modelos.custo(u, r.model || mp.model);
   if (r.stop_reason === "refusal") return { classe: "indefinido", confianca: 0, descricao: "Análise recusada; confira no mapa.", custo };
   let o = {};
   try { o = JSON.parse((r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { o = {}; }
@@ -334,7 +329,7 @@ async function baixarImagem(lat, lng) {
 // 12/12/2026: data da foto da Esri no ponto (metadados do World Imagery, pela versão mais recente do Wayback).
 // Sem resposta, devolve "" e a análise segue como antes.
 const WAYBACK_CFG = "https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json";
-let metaUrl = null, metaEm = 0;
+let metaUrl = null, metaEm = 0, metaData = "";
 async function urlMetadados() {
   if (metaUrl && Date.now() - metaEm < 24 * 3600e3) return metaUrl;
   const r = await fetch(WAYBACK_CFG, { signal: AbortSignal.timeout(8000) });
@@ -344,8 +339,14 @@ async function urlMetadados() {
   const dataDe = (x) => ((String(cfg[x].itemTitle || "").match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || "");
   const k = Object.keys(cfg).filter((x) => cfg[x] && cfg[x].metadataLayerUrl).sort((a, b) => dataDe(b).localeCompare(dataDe(a)))[0];
   if (!k) throw new Error("Wayback sem metadados");
-  metaUrl = cfg[k].metadataLayerUrl; metaEm = Date.now();
+  metaUrl = cfg[k].metadataLayerUrl; metaEm = Date.now(); metaData = dataDe(k);
   return metaUrl;
+}
+// 13/12/2026: data da versão mais nova do World Imagery (Wayback). Muda quando a Esri publica fotos novas.
+async function versaoWayback(forcar) {
+  if (forcar) metaEm = 0;
+  await urlMetadados();
+  return metaData;
 }
 async function dataDaFoto(lat, lng, zoom) {
   try {
@@ -443,7 +444,7 @@ async function montar() {
       chave: k, cc, empreendimento: e.enterprise_name || cc, lote: e.name, clienteId: e.customer_id ? String(e.customer_id) : "", cliente: e.customer_name || "",
       situacao: e.rel_fin, valorPresente: vp ? r2(vp.valor) : r2(e.present_debit_balance), vpQuitacao: !!vp, vpEm: vp ? vp.em : "", saldoNominal: r2(e.present_debit_balance), doc: e.customer_doc || "", vencido: r2(e.kpi_vencidas), titulo: e.receivable_bill_id ? String(e.receivable_bill_id) : "",
       lat: p.lat, lng: p.lng, grupo: g.grupo, fonte: g.fonte,
-      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null, fotoEm: a.fotoEm || "", semData: !!(a.classe && !("fotoEm" in a)), zoom: a.zoom || 0 } : null,
+      analise: a ? { classe: a.classe || "", confianca: a.confianca || 0, descricao: a.descricao || "", em: a.em || "", metricas: a.metricas || null, manual: a.manual || null, validado: a.validado || null, revisar: a.revisar || null, grupoSat: a.classe ? GRUPO_DA_CLASSE[a.classe] || "confirmar" : "", fotoEm: a.fotoEm || "", semData: !!(a.classe && !("fotoEm" in a)), zoom: a.zoom || 0 } : null,
       vpFalhouHoje: !!(a && a.vpFalha && a.vpFalha.em === hoje && !/no estoque/.test(a.vpFalha.motivo || "")),
       falha: a && a.falha ? { em: a.falha.em || "", n: a.falha.n || 0, motivo: a.falha.motivo || "" } : null,
       vistoria: v
@@ -468,7 +469,7 @@ function vencida(a, hoje) {
 }
 
 async function lista() {
-  const { hoje, emps, linhas, semPonto, salvo } = await montar();
+  const [{ hoje, emps, linhas, semPonto, salvo }, rot] = await Promise.all([montar(), lerConfig(CHAVE_ROTINA).catch(() => null)]);
   const tot = {};
   ["sem_construcao", "quente", "confirmar", "construcao", "pendente"].forEach((g) => { tot[g] = { qtd: 0, valorPresente: 0 }; });
   linhas.forEach((l) => { const t = tot[l.grupo] || (tot[l.grupo] = { qtd: 0, valorPresente: 0 }); t.qtd++; t.valorPresente = r2(t.valorPresente + l.valorPresente); });
@@ -480,7 +481,8 @@ async function lista() {
   return {
     hoje, linhas, totais: tot, semPonto, pendentes, semImagem, analisados, vpPendentes, vpCalculados: linhas.filter((l) => l.vpQuitacao).length,
     empreendimentos: emps.map((e) => ({ cc: e.cc, pode: e.pode, motivo: e.motivo })),
-    atualizadoEm: (salvo && salvo.atualizadoEm) || "", custoTotalUsd: (salvo && salvo.custoUsd) || 0, raioM: RAIO_M, ladoM: LADO_M
+    atualizadoEm: (salvo && salvo.atualizadoEm) || "", custoTotalUsd: (salvo && salvo.custoUsd) || 0, raioM: RAIO_M, ladoM: LADO_M,
+    rotina: rot ? { waybackData: rot.waybackData || "", conferidoEm: rot.conferidoEm || "", varrendo: !!rot.varrendo } : null
   };
 }
 
@@ -522,6 +524,7 @@ async function analisar(corpo, email, criarApi) {
   const atual = (await lerConfig(CHAVE)) || {};
   const lotes = atual.lotes || {};
   let ok = 0, erros = 0;
+  const mudancas = [];
   Object.keys(res).forEach((k) => {
     const ant = lotes[k] || {};
     if (res[k].erro) {
@@ -536,12 +539,24 @@ async function analisar(corpo, email, criarApi) {
     const novo = Object.assign({}, res[k]);
     if (ant.manual) novo.manual = ant.manual;
     if (ant.vp) novo.vp = ant.vp;
+    if (corpo.rotina) {
+      // 13/12/2026: foto nova da Esri (rotina diária). A conferência humana fica; se a leitura nova muda o grupo
+      // que valia, o lote volta para "a validar" com o selo "Foto nova".
+      if (ant.validado) novo.validado = ant.validado;
+      const antes = ant.manual && ant.manual.grupo ? ant.manual.grupo : ant.classe ? GRUPO_DA_CLASSE[ant.classe] || "confirmar" : "";
+      const depois = novo.grupo || "confirmar";
+      if (antes && antes !== depois) {
+        novo.revisar = { em: new Date().toISOString(), de: antes, para: depois, fotoEm: novo.fotoEm || "", fotoAntes: ant.fotoEm || "" };
+        mudancas.push({ chave: k, de: antes, para: depois, fotoEm: novo.fotoEm || "" });
+      } else if (ant.revisar) novo.revisar = ant.revisar;
+    }
     lotes[k] = novo;
   });
+  if (custo) await require("../../lib/claude-uso").registrar("satelite", { usd: custo });
   await gravarConfig(CHAVE, { lotes, atualizadoEm: new Date().toISOString(), por: email, custoUsd: r2((Number(atual.custoUsd) || 0) + custo) });
   console.log("[financiamento-potencial] " + JSON.stringify({ email, analisados: ok, erros, custo_usd: Math.round(custo * 1e5) / 1e5 }));
   const primeiroErro = Object.values(res).map((x) => x.erro).find(Boolean) || "";
-  return { analisados: ok, erros, custoUsd: Math.round(custo * 1e4) / 1e4, erro: primeiroErro, falta: Math.max(0, linhas.filter((l) => naFila(l, hoje)).length - ok - erros) };
+  return { analisados: ok, erros, mudancas, custoUsd: Math.round(custo * 1e4) / 1e4, erro: primeiroErro, falta: Math.max(0, linhas.filter((l) => naFila(l, hoje)).length - ok - erros) };
 }
 
 // 11/12/2026: valor presente da quitação no Sienge, em lotes de até 25 (3 por vez); vale 30 dias.
@@ -579,6 +594,47 @@ async function calcularVp(corpo, email) {
 }
 
 // Imagem recortada (com o círculo de 5 m) para o 👁: a mesma que foi analisada.
+/* 13/12/2026: contorno dos lotes (malha do KMZ, campo "quadras") num raio de até 80 m do ponto do lote, para a
+   janela do lote mostrar a demarcação dos vizinhos por cima do satélite. Cache de 10 min por empreendimento. */
+const malhaCache = new Map();
+function pontosDaMalha(coords) {
+  return String(coords || "").trim().split(/\s+/).map((t) => { const [lng, lat] = t.split(",").map(Number); return [lat, lng]; })
+    .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+}
+async function malhaDe(cc) {
+  const c = malhaCache.get(cc);
+  if (c && Date.now() - c.t < 6e5) return c.itens;
+  const r = await db().from("kmz_coordinates").select("quadras").eq("id", cc).maybeSingle();
+  if (r.error) throw r.error;
+  const itens = (Array.isArray(r.data && r.data.quadras) ? r.data.quadras : []).map((q) => pontosDaMalha(q && (q.coords || q.coordinates))).filter((p) => p.length >= 2);
+  malhaCache.set(cc, { t: Date.now(), itens });
+  return itens;
+}
+// Distância em metros do ponto (lat0, lng0) até o segmento a-b (plano local, suficiente para dezenas de metros).
+function distSeg(lat0, lng0, a, b) {
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  const ax = (a[1] - lng0) * kx, ay = (a[0] - lat0) * ky, bx = (b[1] - lng0) * kx, by = (b[0] - lat0) * ky;
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}
+async function poligonos(corpo) {
+  const cc = String(corpo.chave || "").split("|")[0].replace(/\D/g, "");
+  const lat = Number(corpo.lat), lng = Number(corpo.lng);
+  const raio = Math.min(80, Math.max(10, Number(corpo.raio) || 50));
+  if (!cc || !Number.isFinite(lat) || !Number.isFinite(lng)) return { itens: [] };
+  const itens = [];
+  // 13/12/2026: "todos" = a malha inteira do empreendimento (a vista continua abrindo nos 50 m do lote).
+  if (corpo.todos) return { raio, todos: true, itens: (await malhaDe(cc)).slice(0, 3000).map((p) => p.map((x) => [Math.round(x[0] * 1e7) / 1e7, Math.round(x[1] * 1e7) / 1e7])) };
+  for (const p of await malhaDe(cc)) {
+    let d = Infinity;
+    for (let i = 0; i < p.length - 1 && d > raio; i++) d = Math.min(d, distSeg(lat, lng, p[i], p[i + 1]));
+    if (d <= raio) itens.push(p.map((x) => [Math.round(x[0] * 1e7) / 1e7, Math.round(x[1] * 1e7) / 1e7]));
+    if (itens.length >= 400) break;
+  }
+  return { raio, itens };
+}
+
 async function imagem(corpo) {
   const chave = String(corpo.chave || "").slice(0, 60);
   const { linhas } = await montar();
@@ -591,15 +647,65 @@ async function imagem(corpo) {
 
 async function marcar(corpo, email) {
   const chave = String(corpo.chave || "").slice(0, 60);
-  const grupo = corpo.grupo === "sem_construcao" || corpo.grupo === "construcao" || corpo.grupo === "quente" ? corpo.grupo : corpo.grupo === "" ? "" : null;
+  // 13/12/2026: "inconclusivo" = nem o humano nem o satélite conseguem dizer; fica em Confirmar, mas conta como conferido.
+  const inconc = corpo.grupo === "inconclusivo";
+  const grupo = inconc ? "confirmar" : corpo.grupo === "sem_construcao" || corpo.grupo === "construcao" || corpo.grupo === "quente" ? corpo.grupo : corpo.grupo === "" ? "" : null;
   if (!/^\d{3,6}\|[A-Z0-9-]{1,30}$/.test(chave) || grupo === null) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
   const atual = (await lerConfig(CHAVE)) || {};
   const lotes = atual.lotes || {};
   const a = Object.assign({}, lotes[chave] || {});
-  if (grupo) a.manual = { grupo, por: email, em: new Date().toISOString() }; else delete a.manual;
+  if (grupo) {
+    // 13/12/2026: quem contraria a avaliação diz por quê; o motivo treina as próximas análises.
+    const motivo = MOTIVOS_MANUAL[corpo.motivo] ? corpo.motivo : "";
+    const detalhe = String(corpo.detalhe || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    // Contraria = o satélite tem uma leitura clara (não "confirmar") e a marcação é outra.
+    const gSist = a.classe ? GRUPO_DA_CLASSE[a.classe] || "confirmar" : "";
+    const contraria = !inconc && !!gSist && gSist !== "confirmar" && gSist !== grupo;
+    if (contraria && !motivo) throw Object.assign(new Error("Diga por que mudou a classificação."), { http: 400 });
+    if (motivo === "outro" && detalhe.length < 5) throw Object.assign(new Error("Escreva o motivo (Outro)."), { http: 400 });
+    a.manual = { grupo, por: email, em: new Date().toISOString() };
+    if (motivo) a.manual.motivo = motivo;
+    if (detalhe) a.manual.detalhe = detalhe;
+    if (contraria) a.manual.de = gSist;
+    if (inconc) a.manual.inconclusivo = true;
+  } else delete a.manual;
+  delete a.revisar;
   lotes[chave] = a;
   await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
+  gruposCache = null;
   return { ok: true, manual: a.manual || null };
+}
+
+// 13/12/2026 (pedido): "Validado" é só um check list de quem conferiu. Não muda a classificação
+// (satélite, vistoria ou marcação continuam mandando) e não vira lição para o satélite.
+async function validar(corpo, email) {
+  const chave = String(corpo.chave || "").slice(0, 60);
+  if (!/^\d{3,6}\|[A-Z0-9-]{1,30}$/.test(chave)) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
+  const atual = (await lerConfig(CHAVE)) || {};
+  const lotes = atual.lotes || {};
+  const a = Object.assign({}, lotes[chave] || {});
+  if (corpo.desfazer) delete a.validado;
+  else { a.validado = { por: email, em: new Date().toISOString(), grupo: String(corpo.grupo || "").slice(0, 30) }; delete a.revisar; }
+  lotes[chave] = a;
+  await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
+  return { ok: true, validado: a.validado || null };
+}
+
+// 13/12/2026: OK humano em Buscar Cliente. Qualquer usuário do Integra atesta que conferiu no satélite um lote que o
+// satélite classificou como construção; grava o mesmo "validado" (só conferência: não muda a avaliação nem ensina).
+async function atestar(corpo, email) {
+  const chave = String(corpo.chave || "").slice(0, 60);
+  if (!/^\d{3,6}\|[A-Z0-9-]{1,30}$/.test(chave)) throw Object.assign(new Error("Pedido inválido."), { http: 400 });
+  const atual = (await lerConfig(CHAVE)) || {};
+  const lotes = atual.lotes || {};
+  const a = Object.assign({}, lotes[chave] || {});
+  if (a.validado) return { ok: true, validado: a.validado, ja: true };
+  if (a.manual || (GRUPO_DA_CLASSE[a.classe] || "") !== "construcao") throw Object.assign(new Error("Este lote não está como construção pelo satélite."), { http: 409 });
+  a.validado = { por: email, em: new Date().toISOString(), grupo: "construcao", origem: "buscar_cliente" };
+  lotes[chave] = a;
+  await gravarConfig(CHAVE, Object.assign({}, atual, { lotes }));
+  gruposCache = null;
+  return { ok: true, validado: a.validado };
 }
 
 /* ---------------- Rota ---------------- */
@@ -622,20 +728,42 @@ function criarApi() {
   return new A({ maxRetries: 1, timeout: 30000 });
 }
 
+// 13/12/2026: mapa compacto { "cc|LOTE": [grupo, fonte, por, em] } para a fila de cobrança, Buscar cliente, ficha
+// e filas de vistoria. Só chave do lote e grupo, sem dados do cliente. Cache de 10 min.
+let gruposCache = null;
+async function grupos() {
+  if (gruposCache && Date.now() - gruposCache.em < 10 * 60e3) return gruposCache.r;
+  const lotes = ((await lerConfig(CHAVE)) || {}).lotes || {};
+  const out = {};
+  Object.keys(lotes).forEach((k) => {
+    const a = lotes[k] || {};
+    const ok = a.validado && a.validado.em ? a.validado.em : "";
+    if (a.manual && a.manual.grupo) out[k] = [a.manual.grupo, "manual", a.manual.por || "", a.manual.em || "", ok];
+    else if (a.classe) out[k] = [GRUPO_DA_CLASSE[a.classe] || "confirmar", "satelite", "", a.em || "", ok];
+  });
+  const r = { grupos: out, em: new Date().toISOString() };
+  gruposCache = { em: Date.now(), r };
+  return r;
+}
+
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
   const email = String(req.integraEmail || "").toLowerCase();
   if (!email) return responder(res, 401, { erro: "Entre com a sua conta Microsoft da Moura Leite." });
   try {
     const corpo = await lerCorpo(req);
+    if (corpo.acao === "grupos") return responder(res, 200, await grupos());
+    if (corpo.acao === "atestar") return responder(res, 200, await atestar(corpo, email));
     const acesso = await require("./pergunte")._teste.acessoDe(email);
     if (!acesso.temBase(PERM)) return responder(res, 403, { erro: "Sem permissão para Financiamentos em potencial." });
     const edita = acesso.admin || acesso.temChave(PERM + "_editar");
     if (corpo.acao === "lista") return responder(res, 200, Object.assign(await lista(), { podeEditar: edita }));
     if (corpo.acao === "imagem") return responder(res, 200, await imagem(corpo));
+    if (corpo.acao === "poligonos") return responder(res, 200, await poligonos(corpo));
     if (!edita) return responder(res, 403, { erro: "Sem permissão para editar (Financiamentos em potencial)." });
     if (corpo.acao === "analisar") return responder(res, 200, await analisar(corpo, email, criarApi));
     if (corpo.acao === "marcar") return responder(res, 200, await marcar(corpo, email));
+    if (corpo.acao === "validar") return responder(res, 200, await validar(corpo, email));
     if (corpo.acao === "vp") return responder(res, 200, await calcularVp(corpo, email));
     return responder(res, 400, { erro: "Ação desconhecida." });
   } catch (e) {
@@ -643,4 +771,5 @@ module.exports = async function handler(req, res) {
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui carregar agora. Tente de novo." });
   }
 };
-module.exports._teste = { fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe };
+module.exports._rotina = { montar, analisar, criarApi, dataDaFoto, versaoWayback, lerConfig, gravarConfig, hojeSP, CHAVE, CHAVE_ROTINA, CHAVE_AVISO, ZOOM };
+module.exports._teste = { poligonos, distSeg, pontosDaMalha, fotoAntiga, mesesEntre, dataDaFoto, chaveLote, pontosDoKmz, liberados, lerPng, gravarPng, comCirculo, metricas, regraRapida, grupoFinal, grupoDaVistoria, GRUPO_DA_CLASSE, pixelGlobal, imagemEm, baixarImagem, semDados, naFila, vpDoSienge, calcularVp, imagem, lista, analisar, marcar, validar, classificarComClaude, SCHEMA_IMG, licoesDaEquipe, grupos, MOTIVOS_MANUAL, atestar };

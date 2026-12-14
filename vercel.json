@@ -66,6 +66,10 @@
   ],
   "crons": [
     {
+      "path": "/api/financiamento-potencial-rotina",
+      "schedule": "20 9,10,11 * * *"
+    },
+    {
       "path": "/api/morning-warmup",
       "schedule": "0 10 * * *"
     },
@@ -118,12 +122,48 @@
       "schedule": "40 12,16 * * 1-5"
     },
     {
+      "path": "/api/checklist-estoque-rotina",
+      "schedule": "25 11 * * 1-5"
+    },
+    {
+      "path": "/api/cv-estoque-rotina",
+      "schedule": "10,40 10-23 * * *"
+    },
+    {
       "path": "/api/parceiro?acao=rel-rotina",
       "schedule": "30 10 * * *"
     },
     {
       "path": "/api/diagnostico-semanal",
       "schedule": "20 10 * * 1"
+    },
+    {
+      "path": "/api/clicksign-rotina",
+      "schedule": "*/10 10-23 * * *"
+    },
+    {
+      "path": "/api/clicksign-rotina",
+      "schedule": "*/10 0-1 * * *"
+    },
+    {
+      "path": "/api/clicksign-rotina",
+      "schedule": "*/30 2-9 * * *"
+    },
+    {
+      "path": "/api/compras-dashboard-rotina",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/compras-dashboard-rotina?seg=1",
+      "schedule": "20,40 10 * * *"
+    },
+    {
+      "path": "/api/compras-dashboard-rotina?seg=2",
+      "schedule": "0,30 11 * * *"
+    },
+    {
+      "path": "/api/solicitacoes-app-rotina",
+      "schedule": "17 11-23 * * *"
     }
   ]
 }

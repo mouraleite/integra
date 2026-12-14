@@ -3484,7 +3484,7 @@ const ParticipacoesApp = {
       <div class="pcm-card" role="dialog" aria-modal="true" aria-labelledby="part-catml-tit">
         <div class="pcm-head">
           <h3 id="part-catml-tit">Categoria Moura Leite</h3>
-          <button type="button" class="pcm-x" data-acao="fechar" aria-label="Fechar"><i data-lucide="x" style="width:18px;height:18px;"></i></button>
+          <button type="button" class="btn btn-fechar" data-acao="fechar">Fechar</button>
         </div>
         <div class="pcm-body">
           <div class="pcm-credor">
@@ -3498,7 +3498,7 @@ const ParticipacoesApp = {
         <div class="pcm-foot">
           ${atual ? `<button type="button" class="pcm-remover" data-acao="remover">Remover categoria</button>` : ""}
           <span class="pcm-espaco"></span>
-          <button type="button" class="btn btn-secondary" data-acao="fechar">Cancelar</button>
+          <button type="button" class="btn btn-outline" data-acao="fechar">Cancelar</button>
           <button type="button" class="btn btn-primary" id="pcm-salvar" disabled><i data-lucide="check" style="width:14px;height:14px;"></i> Salvar</button>
         </div>
       </div>`;

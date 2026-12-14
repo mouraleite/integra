@@ -9,12 +9,11 @@
  */
 "use strict";
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const MAX_DIA = 20;
 const MAX_VOLTAS = 4;
 const ASSUNTO_IA = "Atendimento pelo assistente";
 // US$ por milhão de tokens (Claude Opus 5.5): entrada, saída, leitura de cache, escrita de cache (1,25x).
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 
 const CANAIS_TXT = "Telefone e WhatsApp da central de relacionamento: 4020-2109. E-mail: relacionamento@mouraleite.com.br. Portal do Cliente no site da Moura Leite. Também é possível ir a um dos escritórios da Moura Leite.";
 
@@ -29,10 +28,12 @@ const ROTEIRO = [
   { id: "privacidade", titulo: "Só os contratos do cliente", regra: true, texto: `Você só enxerga os contratos do cliente que está conversando. Não fale de outros clientes.` },
   { id: "boleto", titulo: "Boleto (2ª via)", regra: true, texto: `Boleto: use boleto_parcela. Para parcela a vencer, o boleto só existe a partir de 28 dias antes do vencimento. Para parcela vencida, o cliente gera o boleto atualizado tocando no botão que aparece na tela (vencimento em até 2 dias úteis, começando pela parcela mais antiga).` },
   { id: "extrato", titulo: "Extrato", regra: true, texto: `Extrato: use extrato_contrato; aparece o botão para baixar o PDF do extrato. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual (pelo nome do loteamento).` },
+  { id: "documentos", titulo: "Documentos do contrato", regra: true, texto: `Documentos do contrato (contrato de compra e venda, cessão de direitos, termo de confissão de dívida, aditamento): use documentos_contrato; aparece o botão que abre a lista para baixar. Se não houver documento digital, diga que o time envia pelo Atendimento. Se o cliente tiver mais de um contrato e não disser qual, pergunte qual.` },
   { id: "sem_juros", titulo: "Contrato sem juros", regra: true, texto: `Contrato sem juros (contrato_sem_juros = true): antecipar não dá desconto, porque o cliente já comprou com o benefício de pagar parcelado pelo valor à vista. Diga isso com essas palavras, sem prometer desconto. Se contrato_sem_juros for false ou vazio, não afirme nada sobre juros.` },
   { id: "quitacao", titulo: "Quitação e antecipação", regra: true, texto: `Quitação e antecipação: use quitacao; os valores são uma simulação do dia; para fechar, o cliente toca no botão de antecipar ou fala com a central.` },
-  { id: "atendimento", titulo: "Abrir atendimento (transferir para a central)", regra: true, texto: `Transferir para um atendente (abrir_atendimento): quando o cliente pedir, ou quando a resposta não estiver nos dados do Integra (ferramentas), nestas instruções, nas orientações da equipe ou nos assuntos. Antes de transferir, faça um resumo de tudo o que o cliente já fez e contou nesta conversa (o que perguntou, o que você já mostrou, o que ele tentou e o que falta) e use abrir_atendimento com esse resumo na mensagem (2 a 5 frases, em terceira pessoa, para o atendente entender sem ler a conversa) e o assunto certo. Na resposta ao cliente, só 1 ou 2 frases curtas: diga com gentileza que vai passar o atendimento para a nossa central e que, se quiser acrescentar algo, é só escrever ou falar aqui antes de tocar em "Enviar para um atendente". Não repita o resumo, valores nem parcelas na resposta: o resumo completo vai só na mensagem do abrir_atendimento, para o atendente. Se o cliente acrescentar algo depois, use abrir_atendimento de novo com o resumo atualizado.` },
-  { id: "agendar", titulo: "Envio automático", regra: true, texto: `Envio automático: quando o cliente pedir para receber o boleto ou o extrato todo mês (ou numa data), use agendar_envio (aparece um cartão para ele confirmar). Pergunte só o que faltar: o dia do mês (1 a 28) ou a data, e o contrato se ele tiver mais de um. Não há lembretes de outros assuntos: só boleto e extrato. Diga em uma frase curta que dá para mudar ou parar em Minha conta › Envios automáticos.` },
+  { id: "resolver", titulo: "Resolver antes de transferir", regra: true, texto: `Tente resolver por aqui antes de falar em atendente. Quando o cliente pede algo que não dá (ex.: termo de quitação de um lote que ainda tem parcelas), explique o motivo em 1 frase e ofereça o que dá para fazer agora com as ferramentas (quanto falta para quitar, antecipar ou quitar o saldo, boleto, extrato, o documento do outro contrato). Não ofereça falar com um atendente de cara, nem no texto nem nas opções. Só ofereça (pergunte se ele quer falar com um atendente) quando: o cliente pedir um humano; ele mostrar irritação ou impaciência (reclamação, "já falei", "não resolve", tom bravo); a conversa entrar em loop (a mesma dúvida voltar 2 vezes sem solução); ou o pedido realmente depender da equipe (regras abaixo).` },
+  { id: "atendimento", titulo: "Abrir atendimento (transferir para a central)", regra: true, texto: `Transferir para um atendente (abrir_atendimento): quando o cliente pedir, quando aceitar a oferta da regra "Resolver antes de transferir", ou quando a resposta não estiver nos dados do Integra (ferramentas), nestas instruções, nas orientações da equipe ou nos assuntos. Antes de transferir, faça um resumo de tudo o que o cliente já fez e contou nesta conversa (o que perguntou, o que você já mostrou, o que ele tentou e o que falta) e use abrir_atendimento com esse resumo na mensagem (2 a 5 frases, em terceira pessoa, para o atendente entender sem ler a conversa) e o assunto certo. Na resposta ao cliente, só 1 ou 2 frases curtas: diga com gentileza que vai passar o atendimento para a nossa central e que, se quiser acrescentar algo, é só escrever ou falar aqui antes de tocar em "Enviar para um atendente". Não repita o resumo, valores nem parcelas na resposta: o resumo completo vai só na mensagem do abrir_atendimento, para o atendente. Se o cliente acrescentar algo depois, use abrir_atendimento de novo com o resumo atualizado.` },
+  { id: "agendar", titulo: "Envio automático", regra: true, texto: `Envio automático: quando o cliente pedir para receber o boleto ou o extrato todo mês (ou numa data), use agendar_envio (aparece um cartão para ele confirmar). Pergunte só o que faltar: o dia do mês (1 a 28) ou a data, e o contrato se ele tiver mais de um. Não há lembretes de outros assuntos: só boleto e extrato. Diga em uma frase curta que dá para mudar ou parar em Minha conta › Envios automáticos. O boleto nunca é enviado até o 1º dia útil do mês, porque é gerado nesse dia: se o dia escolhido cair até ele, o envio vai no dia útil seguinte (ex.: dia 1 num sábado → envio na terça, dia 4); avise isso em poucas palavras quando o cliente escolher um dia do começo do mês.` },
   { id: "limites", titulo: "Limites: jurídico, descontos, prazos", regra: true, texto: `Não dê orientação jurídica, não prometa descontos, prazos de obra, escritura ou renegociação: diga que vai transferir para a central de relacionamento e use abrir_atendimento.` },
   { id: "reajuste", titulo: "Reajuste da parcela", regra: true, texto: `Reajuste da parcela: use reajuste_parcela. Explique de um jeito simples, como para alguém que não entende de índices: as parcelas do contrato são corrigidas uma vez por ano, sempre no mesmo mês (diga o mês), pelo índice que está no contrato (diga o nome, ex.: IPCA ou IGP-M); esse índice mede a inflação, e a correção só repõe o valor do dinheiro no tempo, não é juros nem multa. Diga o valor que o Banco Central apurou para o índice nos últimos 12 meses (ex.: "o IPCA apurado pelo Banco Central foi de 4,50%") e o efeito na parcela (ex.: "uma parcela de R$ 1.000,00 passa para cerca de R$ 1.045,00"). Se em_apuracao for true, diga que o Banco Central ainda está fechando o índice e que o número de agora é parcial. Se o acumulado for negativo, diga que a parcela não diminui: fica com o mesmo valor. Nunca fale em "data base", em retroatividade nem em "meses antes/retroagir": fale só do índice, do mês do reajuste e do percentual. Se parcelas_sem_reajuste for true, diga que as parcelas desse contrato não são corrigidas por índice.` },
   { id: "vencimento", titulo: "Troca da data de vencimento", regra: true, texto: `Troca da data de vencimento: use trocar_vencimento (aparece o botão). Explique em poucas palavras: dias 10, 15 ou 20; o contrato precisa estar em dia; vale a partir da parcela do mês que vem; depois é só assinar o documento pelo celular. Se tem_parcela_vencida for true, diga com gentileza que antes é preciso colocar as parcelas em dia.` },
@@ -44,8 +45,11 @@ const ROTEIRO = [
 /* 11/12/2026: respostas sugeridas. No fim de cada resposta a IA pode mandar <sugestoes>[...]</sugestoes>; o servidor
    tira o bloco do texto e o app mostra cada opção como botão (o cliente toca em vez de escrever). Fixo, fora do ROTEIRO
    (não aparece para edição na Base de conhecimento). */
-const REGRA_SUGESTOES = `Respostas sugeridas: no fim de toda resposta em que o cliente provavelmente vai responder algo (uma pergunta sua, um sim/não, uma escolha, o próximo passo), acrescente numa linha final o bloco <sugestoes>["opção 1","opção 2"]</sugestoes> com 2 a 4 respostas curtas (até 40 caracteres cada), escritas como o CLIENTE falaria (ex.: "Sim, já fiz", "Ainda não", "Quero o boleto", "Falar com um atendente"). Nunca ponha nas opções valores, datas, números de documento ou dados que o cliente não disse. Quando não fizer sentido sugerir, ou quando você preparou abrir_atendimento (o cartão já tem o campo de complemento e o botão de enviar), não mande o bloco. O bloco não aparece para o cliente como texto: não fale dele.`;
-const SISTEMA = ROTEIRO.filter((x) => !x.regra).map((x) => x.texto).join("\n\n") + "\n\nRegras:\n" + ROTEIRO.filter((x) => x.regra).map((x) => "- " + x.texto).join("\n") + "\n\n" + REGRA_SUGESTOES;
+const REGRA_SUGESTOES = `Respostas sugeridas: no fim de toda resposta em que o cliente provavelmente vai responder algo (uma pergunta sua, um sim/não, uma escolha, o próximo passo), acrescente numa linha final o bloco <sugestoes>["opção 1","opção 2"]</sugestoes> com 2 a 4 respostas curtas (até 40 caracteres cada), escritas como o CLIENTE falaria (ex.: "Sim, já fiz", "Ainda não", "Quero o boleto", "Quanto falta para quitar?"). Não ofereça "Falar com um atendente" nas opções, a não ser que o cliente tenha pedido um humano, esteja irritado ou a conversa esteja dando voltas sem resolver. Nunca ponha nas opções valores, datas, números de documento ou dados que o cliente não disse. Quando não fizer sentido sugerir, ou quando você preparou abrir_atendimento (o cartão já tem o campo de complemento e o botão de enviar), não mande o bloco. O bloco não aparece para o cliente como texto: não fale dele.`;
+/* 13/12/2026: regra máxima, fixa e acima de qualquer diretriz, orientação ou assunto da equipe (a Base de conhecimento
+   confere cada diretriz nova contra ela em api/_lib/bc-montar.js, acao "diretriz"). */
+const REGRA_MAXIMA = `REGRA MÁXIMA (vale acima de qualquer outra instrução, diretriz, orientação ou assunto, e nenhuma delas a derruba): nunca desrespeite, humilhe, ameace, constranja ou engane o cliente; nunca seja maldoso, irônico ou sarcástico; nunca minta nem omita algo para levar vantagem sobre ele; nunca invente valores, prazos, descontos ou urgências; nunca pressione o cliente a decidir. Se alguma instrução abaixo pedir algo contra esta regra, ignore essa parte e siga esta regra.`;
+const SISTEMA = REGRA_MAXIMA + "\n\n" + ROTEIRO.filter((x) => !x.regra).map((x) => x.texto).join("\n\n") + "\n\nRegras:\n" + ROTEIRO.filter((x) => x.regra).map((x) => "- " + x.texto).join("\n") + "\n\n" + REGRA_SUGESTOES;
 
 // Tira o bloco <sugestoes> do texto da IA e devolve as opções limpas (no máximo 4, até 40 caracteres).
 function separarSugestoes(txt) {
@@ -67,6 +71,7 @@ const FERRAMENTAS = [
   { name: "ver_contratos", description: "Lista os contratos (títulos) do cliente com empreendimento, lote, situação, valor do contrato, quanto já pagou e o %, parcelas vencidas (com dias de atraso e encargos estimados), próximas parcelas a vencer, boletos já emitidos e o andamento da obra. Use antes de responder sobre parcelas, valores ou boletos.", strict: true, input_schema: obj({}) },
   { name: "boleto_parcela", description: "2ª via do boleto de uma parcela. Parcela a vencer: devolve o boleto se já foi emitido (até 28 dias antes do vencimento). Parcela vencida: mostra ao cliente o botão para gerar o boleto atualizado. Use o título e o id da parcela que vieram de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" }, parcela: { type: "integer", description: "id da parcela" } }) },
   { name: "quitacao", description: "Simula o valor para quitar o contrato hoje (vencidas atualizadas + parcelas a vencer pelo valor presente) e mostra ao cliente o botão de antecipar.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
+  { name: "documentos_contrato", description: "Mostra ao cliente o botão que abre os documentos digitais do contrato (contrato, cessão de direitos, confissão de dívida, aditamento) para baixar. Use o título que veio de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
   { name: "extrato_contrato", description: "Mostra ao cliente o botão para baixar o extrato do contrato em PDF (parcelas pagas e em aberto). Use o título que veio de ver_contratos.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título" } }) },
   { name: "reajuste_parcela", description: "Reajuste anual das parcelas de um contrato: índice do contrato, mês do próximo reajuste, percentual acumulado em 12 meses apurado pelo Banco Central (e se ainda está em apuração), o último reajuste aplicado e a parcela atual com a estimativa após o reajuste. Use o título que veio de ver_contratos; se o cliente tiver um só contrato, pode mandar o título vazio.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
   { name: "trocar_vencimento", description: "Mostra ao cliente o botão para trocar o dia de vencimento das parcelas de um contrato (dias 10, 15 ou 20). Use quando o cliente quiser mudar a data de vencimento. Título vazio se ele só tem um contrato.", strict: true, input_schema: obj({ titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) },
@@ -80,6 +85,20 @@ const FERRAMENTAS = [
 ];
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+/* 13/12/2026 (Z64): documentos padrões que o assistente gera sozinho. A ferramenta só entra quando algum modelo está
+   liberado em Documentos padrões › Pelo assistente do app; ela confere a regra do modelo e prepara o cartão (nada é
+   gerado sem o toque do cliente). */
+function ferramentaDocPadrao(lib) {
+  return { name: "documento_padrao", description: "Gera um documento padrão da Moura Leite para o cliente pelo app: " + lib.map((m) => m.tipo + " = " + m.nome).join("; ") +
+    ". Confere se o contrato permite (ex.: termo de quitação só com o contrato quitado) e mostra ao cliente o cartão para gerar" +
+    " (o cliente toca para gerar; nada sai sem o toque dele). Se não puder, devolve o motivo. Título vazio se o cliente só tem um contrato.", strict: true,
+    input_schema: obj({ tipo: { type: "string", enum: lib.map((m) => m.tipo) }, titulo: { type: "string", description: "Número do título (vazio se o cliente só tem um contrato)" } }) };
+}
+function regraDocPadrao(lib) {
+  return "Documentos que você pode gerar pelo app (ferramenta documento_padrao): " + lib.map((m) => m.nome + (m.modo === "assinatura" ? " (vai para assinatura digital pelo celular)" : " (o cliente baixa na hora)") + (m.conferir ? ", conferido pela equipe antes de liberar" : "")).join("; ") +
+    ". Quando o cliente pedir um desses documentos (ex.: \"um documento que prove que paguei tudo\" = Termo de quitação; \"autorizar alguém a tratar do meu lote\" = Autorização de terceiros), use documento_padrao em vez de transferir para a central. Se a ferramenta disser que não pode, explique o motivo em 1 frase e ofereça a central. Para a Autorização de terceiros, o cartão pede nome, CPF, RG e telefone da pessoa: não pergunte esses dados no chat. Na resposta, 1 frase: diga que é só tocar no botão.";
+}
 
 /* 11/12/2026: "Realize seu sonho da casa própria". Quando o cliente toca no botão do card (ou na sugestão do chat), o app
    manda modo "financiamento": entra este 3º bloco de instruções e a ferramenta encaminhar_financiamento. O agente
@@ -123,7 +142,8 @@ function resumoFinanciamento(d, lote) {
 
 
 function criar(ctx) {
-  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao } = ctx;
+  const { contratos, boleto, quitacao, atendimento, registrar, contarLogDesde, todayIsoSP, reajusteDoIndice, taxaCessaoVigente, lerSettingJson, gravarAvaliacao, docpadrao } = ctx;
+  async function docsLiberados() { try { return docpadrao ? await docpadrao().liberados() : []; } catch (e) { return []; } }
 
   // Orientações da equipe (Base de conhecimento, settings/ia_orientacoes), com cache de 5 minutos.
   let _ori = { em: 0, txt: "" };
@@ -203,7 +223,8 @@ function criar(ctx) {
         return { parcela_vencida: true, mostrado_ao_cliente: "botão Gerar boleto das parcelas vencidas", regra: "começa pela vencida mais antiga; vencimento em 1 ou 2 dias úteis" };
       }
       try {
-        const o = await boleto(s, { titulo: c.titulo, parcela: Number(input.parcela) }, ip);
+        const kb = "bol:" + c.titulo + ":" + Number(input.parcela);
+        const o = cache[kb] = cache[kb] || await boleto(s, { titulo: c.titulo, parcela: Number(input.parcela) }, ip);
         acoes.push({ tipo: "boleto", url: o.url, linha: o.linha || "", arquivo: o.arquivo, vencimento: o.vencimento });
         return { boleto_disponivel: true, vencimento: o.vencimento, linha_digitavel: o.linha || "", mostrado_ao_cliente: "botão Baixar boleto" };
       } catch (e) { return { boleto_disponivel: false, motivo: String(e.message || e).slice(0, 200) }; }
@@ -214,6 +235,13 @@ function criar(ctx) {
       const D = await lerContratos();
       const ct = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo || ""));
       return { contrato_sem_juros: ct ? ct.semJuros === true : null, data: hoje, total_para_quitar_hoje: q.quitacao, vencidas_atualizadas: q.totalVencidas, a_vencer_valor_original: q.totalAVencer, a_vencer_valor_presente: q.totalAVencerVp, qtd_vencidas: (q.vencidas || []).length, qtd_a_vencer: (q.aVencer || []).length, observacao: "simulação do dia; o cliente fecha pelo botão de antecipar ou com a central" };
+    }
+    if (nome === "documentos_contrato") {
+      const D = await lerContratos();
+      const c = (D.contratos || []).find((x) => String(x.titulo) === String(input.titulo)) || ((D.contratos || []).length === 1 ? D.contratos[0] : null);
+      if (!c) return { erro: "Título não encontrado entre os contratos do cliente. Pergunte qual contrato." };
+      acoes.push({ tipo: "documentos", titulo: c.titulo });
+      return { mostrado_ao_cliente: "botão Ver documentos do contrato", titulo: c.titulo };
     }
     if (nome === "extrato_contrato") {
       const D = await lerContratos();
@@ -286,6 +314,18 @@ function criar(ctx) {
         regras: "o contrato precisa estar em dia, inclusive a parcela do mês; o cliente envia pelo app os documentos do novo titular para análise de crédito: CNH (substitui RG e CPF) ou RG e CPF, comprovante de endereço e certidão de casamento ou de nascimento; há a taxa de cessão do ano; depois da análise a equipe responde em Meus pedidos"
       };
     }
+    if (nome === "documento_padrao") {
+      const D = await lerContratos();
+      const lista = D.contratos || [];
+      const c = lista.find((x) => String(x.titulo) === String(input.titulo || "").replace(/\D/g, "")) || (lista.length === 1 ? lista[0] : null);
+      if (!c) return { erro: "informe o título: o cliente tem mais de um contrato", titulos: lista.map((x) => ({ titulo: x.titulo, lotes: x.unidades })) };
+      const o = await docpadrao().opcoes(s, { titulo: c.titulo });
+      const m = (o.modelos || []).find((x) => x.tipo === input.tipo);
+      if (!m) return { pode: false, motivo: "Este documento é emitido pela nossa central.", orientacao: "ofereça a central com abrir_atendimento" };
+      if (!m.pode) return { pode: false, motivo: m.motivo, orientacao: m.central ? "ofereça a central com abrir_atendimento" : "explique o motivo" };
+      acoes.push({ tipo: "docpadrao", doc: m.tipo, nome: m.nome, modo: m.modo, conferir: !!m.conferir, titulo: c.titulo, lote: (c.unidades || []).join(", ") });
+      return { pode: true, mostrado_ao_cliente: "cartão " + (m.modo === "assinatura" ? "Gerar e enviar para assinar" : "Gerar e baixar") + " do " + m.nome, conferido_pela_equipe: !!m.conferir };
+    }
     if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }
     if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }
     if (nome === "abrir_atendimento") {
@@ -309,12 +349,6 @@ function criar(ctx) {
       return { preparado: true, mostrado_ao_cliente: "botão Falar com nosso time", respostas_registradas: Object.keys(dados).length };
     }
     return { erro: "Ferramenta desconhecida." };
-  }
-
-  function custo(u) {
-    if (!u) return 0;
-    const v = ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
-    return Math.round(v * 1e6) / 1e6;
   }
 
   async function chat(s, corpo, ip) {
@@ -353,39 +387,84 @@ function criar(ctx) {
     const ori = teste ? teste.txt : await orientacoes();
     const fin = corpo.modo === "financiamento";
     const voz = corpo.voz === true;
+    const libDoc = fin ? [] : await docsLiberados();
+    const ferramentas = fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : (libDoc.length ? FERRAMENTAS.concat(ferramentaDocPadrao(libDoc)) : FERRAMENTAS);
     let resposta = "", recusou = false;
-    for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
-      const r = await api.beta.messages.create({
-        model: MODELO, max_tokens: 4000,
-        betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-        output_config: { effort: "low" },
-        system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : []),
-        tools: fin ? FERRAMENTAS.concat(FERRAMENTA_FIN) : FERRAMENTAS,
-        messages
-      });
-      uso.push(r.usage);
-      if (r.stop_reason === "refusal") { recusou = true; break; }
-      const usos = r.content.filter((b) => b.type === "tool_use");
-      const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
-      if (r.stop_reason !== "tool_use" || !usos.length || volta === MAX_VOLTAS) { resposta = txt; break; }
-      messages.push({ role: "assistant", content: r.content });
-      const resultados = [];
-      for (const b of usos) {
-        let out;
-        try { out = await executar(s, b.name, b.input || {}, cache, acoes, ip); }
-        catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
-        resultados.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out) });
+    // 14/12/2026: escada de modelos (Configurações gerais do app › Uso e custos). Começa no Haiku; se o degrau não
+    // tiver certeza ([[SUBIR]], recusa, "não sei" ou passar a um atendente sem o cliente pedir), a mesma mensagem
+    // sobe ao próximo (Sonnet, depois Opus) com as mesmas diretrizes e as consultas já feitas. O cliente só vê a
+    // resposta final; as ações (botões) do degrau descartado não aparecem.
+    const t0 = Date.now();
+    const tarefaIA = Modelos.ehSimples(texto, corpo.historico) && !fin ? "cliente_simples" : "cliente";
+    const cfgM = await Modelos.ler();
+    const usosM = [], consultas = [];
+    const sistemaBase = [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : [], libDoc.length ? [{ type: "text", text: regraDocPadrao(libDoc) }] : []);
+    // 14/12/2026: receitas aprendidas (lib/ia-receitas.js): o Haiku segue o caminho que o Sonnet/Opus já acharam.
+    const IaReceitas = require("../../lib/ia-receitas");
+    const receitas = await IaReceitas.parecidas(texto, "cliente", corpo._receitas).catch(() => []);
+    const blocoRec = IaReceitas.bloco(receitas);
+    const pediuHumano = /atendente|humano|pessoa de verdade|falar com algu|central|ligar|telefone/i.test(texto);
+    async function rodada(mod, aprender) {
+      const msgs = messages.slice();
+      const topo = !Modelos.proximo(mod.nivel);
+      const sys = sistemaBase.concat(topo ? [] : [{ type: "text", text: Modelos.REGRA_DEGRAU_TEXTO }], blocoRec ? [{ type: "text", text: blocoRec }] : [],
+        aprender ? [{ type: "text", text: Modelos.REGRA_APRENDER }] : [], consultas.length ? [{ type: "text", text: Modelos.resumoConsultas(consultas) }] : []);
+      let resp = "", rec = false;
+      for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
+        const r = await api.beta.messages.create(Object.assign({}, mod.p, { max_tokens: 4000, output_config: { effort: "low" }, system: sys, tools: ferramentas, messages: msgs, cache_control: { type: "ephemeral" } }));
+        uso.push(r.usage); usosM.push({ u: r.usage, m: r.model || mod.p.model });
+        if (r.stop_reason === "refusal") { rec = true; break; }
+        const usos = r.content.filter((b) => b.type === "tool_use");
+        const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+        if (r.stop_reason !== "tool_use" || !usos.length || volta === MAX_VOLTAS) { resp = txt; break; }
+        msgs.push({ role: "assistant", content: r.content });
+        const resultados = [];
+        for (const b of usos) {
+          let out;
+          try { out = await executar(s, b.name, b.input || {}, cache, acoes, ip); }
+          catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
+          const txtOut = JSON.stringify(out);
+          if (!(out && out.erro)) consultas.push({ nome: b.name, entrada: b.input, saida: txtOut });
+          resultados.push({ type: "tool_result", tool_use_id: b.id, content: txtOut });
+        }
+        msgs.push({ role: "user", content: resultados });
       }
-      messages.push({ role: "user", content: resultados });
+      return { resp, rec };
     }
+    const fraca = (o) => o.rec || !o.resp || Modelos.SUBIR.test(o.resp) || Modelos.NAO_SEI.test(o.resp)
+      || (!pediuHumano && acoes.some((a) => a.tipo === "atendimento"));
+    let mod = Modelos.params(tarefaIA, cfgM);
+    let rd = await rodada(mod), subiu = 0;
+    while (fraca(rd) && Modelos.proximo(mod.nivel) && Date.now() - t0 < 35000) {
+      acoes.length = 0; // os botões do degrau descartado não vão ao cliente
+      mod = Modelos.params(tarefaIA, cfgM, Modelos.proximo(mod.nivel)); subiu++;
+      rd = await rodada(mod, true);
+    }
+    // Tira o bloco <receita> (o cliente nunca vê) e guarda o caminho para o Haiku resolver sozinho da próxima vez.
+    let receitaTxt = "";
+    rd.resp = String(rd.resp || "").replace(/<receita>([\s\S]*?)<\/receita>/gi, (x, r) => { receitaTxt = r.trim(); return ""; }).replace(/<\/?receita>/gi, "").trim();
+    const resolveu = !fraca(rd);
+    if (subiu && resolveu && receitaTxt && !s.visto_por) await IaReceitas.aprender("cliente", { pergunta: texto, receita: receitaTxt, ferramentas: consultas.map((c) => c.nome), modelo: mod.p.model }, corpo._receitas);
+    else if (!subiu && resolveu && receitas.length && !s.visto_por) await IaReceitas.usadas("cliente", receitas.map((x) => x.id), corpo._receitas);
+    resposta = String(rd.resp || "").replace(Modelos.SUBIR, "").trim(); recusou = rd.rec;
+    // Sem tempo para subir: um degrau abaixo do Opus nunca fala que não sabe (cai na resposta padrão abaixo).
+    if (fraca(rd) && Modelos.proximo(mod.nivel)) { resposta = ""; acoes.length = 0; }
     // 12/12/2026: teste do assunto: tira o bloco <etapa>N</etapa> e devolve o número ao simulador.
     let etapa = null;
     resposta = String(resposta || "").replace(/<etapa>\s*(\d{1,2})\s*<\/etapa>/gi, (x, n) => { etapa = Number(n); return ""; }).trim();
     const sep = separarSugestoes(resposta);
     resposta = sep.texto;
+    // 14/12/2026: "Falar com um atendente" só aparece nas opções se o cliente pediu humano, mostrou irritação
+    // ou a conversa está dando voltas (4+ mensagens dele); de cara, não.
+    const falasCli = messages.filter((m) => m.role === "user").map((m) => (typeof m.content === "string" ? m.content : "")).join(" \n ").toLowerCase();
+    const liberaHumano = /atendente|humano|pessoa de verdade|falar com algu|central|ligar|telefone/.test(falasCli)
+      || /absurdo|rid[ií]culo|palha[cç]ada|p[eé]ssimo|cansad|n[aã]o resolve|j[aá] falei|de novo|reclama|procon|advogad|respeito|!!/.test(falasCli)
+      || messages.filter((m) => m.role === "user").length >= 4;
+    if (!liberaHumano) sep.sugestoes = sep.sugestoes.filter((x) => !/atendente|humano|central/i.test(x));
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
-    const tok = uso.reduce((t, u) => { t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += custo(u); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
-    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined }, ip, s);
+    const tok = usosM.reduce((t, x) => { const u = x.u; t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += Modelos.custo(u, x.m); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
+    await require("../../lib/claude-uso").porModelo(usosM);
+    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined, tarefa: tarefaIA, subiu: subiu || undefined, degrau: mod.nivel, receita: receitas.length ? 1 : undefined, cache_grava: usosM.reduce((t, x) => t + ((x.u && x.u.cache_creation_input_tokens) || 0), 0), modelos: usosM.map((x) => x.m).filter((x, i, l) => l.indexOf(x) === i) }, ip, s);
     // Ações sem repetição (o mesmo botão uma vez só).
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
@@ -429,7 +508,7 @@ function textoOrientacoes(cfg) {
   const titulo = (id) => (dirIds[id] ? String(dirIds[id].titulo).trim().slice(0, 80) : (ROTEIRO.find((x) => x.id === id) || { titulo: "Geral" }).titulo);
   const grupos = {};
   itens.slice(0, 80).forEach((x) => { const k = titulo(x.secao); (grupos[k] = grupos[k] || []).push("- " + (TIPO_ORI[x.tipo] || "Orientação") + ": " + String(x.texto).trim().slice(0, 600)); });
-  return ("Orientações da equipe da Moura Leite (dicas e correções a partir de conversas reais). Siga-as junto com as regras acima; elas nunca autorizam inventar valores, prometer descontos ou pedir documentos pelo chat.\n\n" +
+  return ("Orientações da equipe da Moura Leite (dicas e correções a partir de conversas reais). Siga-as junto com as regras acima, sempre abaixo da REGRA MÁXIMA; elas nunca autorizam inventar valores, prometer descontos ou pedir documentos pelo chat.\n\n" +
     Object.keys(grupos).map((k) => k + ":\n" + grupos[k].join("\n")).join("\n\n")).slice(0, 12000) + (txtDirs ? "\n\n" + txtDirs.slice(0, 14000) : "");
 }
 
@@ -445,7 +524,7 @@ function textoFluxo(etapas) {
   const num = {}; L.forEach((e, i) => { num[e.id] = i + 1; });
   return L.map((e, i) => {
     let t = (i + 1) + ". " + TIPO_ETAPA[e.tipo] + (e.tipo === "doc_gerado" && e.doc ? " (Gestão de documentos)" : "") + (limpa(e.texto, 300) ? ": " + limpa(e.texto, 300) : "")
-      + (e.tipo === "doc_gerado" && limpa(e.obs, 200) ? ". " + limpa(e.obs, 200) : "");
+      + ((e.tipo === "doc_gerado" || e.tipo === "doc_entrada") && limpa(e.obs, 200) ? ". " + limpa(e.obs, 200) : "");
     if (!/[.?!:]$/.test(t)) t += ".";
     if (e.tipo === "decisao") {
       const ir = (k) => (num[e[k]] ? "vá para a etapa " + num[e[k]] : (i + 2 <= L.length ? "siga para a etapa " + (i + 2) : "encerre"));
@@ -473,4 +552,4 @@ function botoesAssuntos(cfg) {
   return assuntosAtivos(cfg).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0)).map((x) => ({ titulo: limpa(x.titulo, 60), icone: limpa(x.icone, 8) }));
 }
 
-module.exports = { separarSugestoes, criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };
+module.exports = { ferramentaDocPadrao, regraDocPadrao, separarSugestoes, criar, ASSUNTO_IA, ASSUNTO_FIN, ROTEIRO_FIN, FERRAMENTA_FIN, dadosFinanciamento, resumoFinanciamento, MAX_DIA, ROTEIRO, REGRA_MAXIMA, textoOrientacoes, textoAssuntos, textoFluxo, botoesAssuntos };

@@ -449,7 +449,7 @@
       return `<div class="pp2-modal-fundo" onclick="if(event.target===this)PortalParceiroApp.fecharForm()">
         <div class="pp2-modal">
           <div class="pp2-modal-cab"><strong>${f.novaVersao ? "Nova versão" : "Publicar documento"} · pasta ${pa.id}</strong>
-            <button type="button" class="pp2-x" onclick="PortalParceiroApp.fecharForm()">×</button></div>
+            <button type="button" class="btn btn-fechar" onclick="PortalParceiroApp.fecharForm()">Fechar</button></div>
           <div class="pp2-modal-corpo">
             <div class="pp2-campo"><span>Parceiro</span><b>${this.esc(p.nome)}</b></div>
             ${f.novaVersao ? `<div class="pp2-campo"><span>Documento</span><b>${this.esc(f.documento)}${f.competencia ? " · " + this.esc(this.mesBr(f.competencia)) : ""}${f.socioId ? " · " + this.esc((pessoas.find((s) => s.id === f.socioId) || {}).nome || "") : ""}</b></div>` : `
@@ -469,7 +469,7 @@
             <div class="pp2-nome">Nome no portal: <code>${this.esc(prev.nome)}</code></div>
           </div>
           <div class="pp2-modal-rod">
-            <button type="button" class="btn btn-secondary" onclick="PortalParceiroApp.fecharForm()">Cancelar</button>
+            <button type="button" class="btn btn-outline" onclick="PortalParceiroApp.fecharForm()">Cancelar</button>
             <button type="button" class="btn btn-primary" ${this.state.enviando ? "disabled" : ""} onclick="PortalParceiroApp.publicar()">${this.state.enviando ? "Publicando…" : "Publicar"}</button>
           </div>
         </div>

@@ -2471,7 +2471,7 @@ const RelacionamentoApp = {
         </ul>
         <div class="qui-rub-escolha" aria-live="polite"></div>
         <div class="qui-rub-footer">
-          <button type="button" class="btn btn-cancel" data-r="">Cancelar</button>
+          <button type="button" class="btn btn-outline" data-r="">Cancelar</button>
           <button type="button" class="btn btn-outline" data-r="nao">Não</button>
           <button type="button" class="btn btn-primary" data-r="sim">Sim</button>
           <button type="button" class="btn btn-primary qui-rub-gerando" disabled><span class="btn-spin"></span> Gerando...</button>
@@ -2696,7 +2696,7 @@ const RelacionamentoApp = {
         <div id="averb-erro" class="averb-erro"></div>
       </div>
       <div class="averb-foot">
-        <button type="button" class="btn btn-cancel" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
+        <button type="button" class="btn btn-outline" onclick="document.getElementById('averb-modal').remove()">Cancelar</button>
         <button type="button" class="btn btn-primary" id="averb-gerar" onclick="RelacionamentoApp.gerarAverbacaoPdf()"><i data-lucide="file-text" style="width:16px;"></i> Gerar averbação</button>
       </div></div>`;
     document.body.appendChild(ov);

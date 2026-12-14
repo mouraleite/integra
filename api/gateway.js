@@ -29,6 +29,9 @@ const rotas = {
   "cvcrm-proxy": require("./_lib/cvcrm-proxy"),
   "scod-proxy": require("./_lib/scod-proxy"),
   "clicksign": require("./_lib/clicksign"),
+  // Notificações da Clicksign: fora do ROTAS_COM_LOGIN, protegidas pela assinatura HMAC (CLICKSIGN_WEBHOOK_SECRET).
+  "clicksign-webhook": require("./_lib/clicksign-webhook"),
+  "clicksign-rotina": require("./_lib/clicksign-rotina"),
   "proxy-download": require("./_lib/proxy-download"),
   "bcb-sgs": require("./_lib/bcb-sgs"),
   "cnpj": require("./_lib/bcb-sgs"),
@@ -77,6 +80,12 @@ const rotas = {
   "cliente": require("./_lib/cliente"),
   // Envios automáticos e lembretes que o cliente agenda: rotina diária (cron, CRON_SECRET).
   "cliente-agenda-rotina": require("./_lib/cliente-agenda"),
+  // 13/12/2026: Relacionamento › Solicitações pelo app (login do Integra) e a rotina que confere assinaturas e o
+  // Sienge (cron, CRON_SECRET dentro da própria rota; fora do ROTAS_COM_LOGIN).
+  "solicitacoes-app": require("./_lib/solicitacoes-app"),
+  "solicitacoes-app-rotina": require("./_lib/solicitacoes-app"),
+  // 14/12/2026: Compras › Dashboard: batimento diário das notas (cron às 7h + rede de segurança; CRON_SECRET na rota).
+  "compras-dashboard-rotina": require("./_lib/compras-dashboard-rotina"),
   // Base de conhecimento do assistente (roteiro): login do Integra.
   "ia-base": require("./_lib/ia-base"),
   // Monitor do Conecta (Claude lê as conversas do dia): rotina (cron, CRON_SECRET) e "Rodar agora" (só administrador,
@@ -85,11 +94,22 @@ const rotas = {
   "conecta-monitor-rotina": require("./_lib/conecta-monitor"),
   // Pergunte ao Integra (app de gestão): Claude responde com as telas e os números que o perfil da pessoa libera.
   "pergunte": require("./_lib/pergunte"),
+  "bc-montar": require("./_lib/bc-montar"),
+  "gp-analise": require("./_lib/gp-analise"),
+  "reneg-final": require("./_lib/reneg-final"),
   // Financiamento › Financiamentos em potencial (lotes sem construção pelo satélite): login do Integra, permissão na rota.
   "financiamento-potencial": require("./_lib/financiamento-potencial"),
+  // 13/12/2026: rotina diária do satélite (foto nova da Esri, a validar, aviso ao administrador principal); cron, CRON_SECRET.
+  "financiamento-potencial-rotina": require("./_lib/financiamento-potencial-rotina"),
   // Regra do app de vistoria: rotina diária (cron, CRON_SECRET) e push do app (login).
   "vistoria-ciclo": require("./_lib/vistoria-ciclo"),
-  "vistoria-app": require("./_lib/vistoria-ciclo")
+  "vistoria-app": require("./_lib/vistoria-ciclo"),
+  // Check list de lotes do estoque: rotina diária (cron, CRON_SECRET) e tela do app (login).
+  "checklist-estoque-rotina": require("./_lib/checklist-estoque"),
+  "checklist-estoque": require("./_lib/checklist-estoque"),
+  // Sienge × CV e Reservas CV: rotina (cron, CRON_SECRET) e leitura no app/Integra (login).
+  "cv-estoque-rotina": require("./_lib/cv-estoque"),
+  "cv-estoque": require("./_lib/cv-estoque")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -101,7 +121,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "financiamento-potencial", "resumo-envio", "vistoria-app"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app"
 ]);
 
 module.exports.config = {

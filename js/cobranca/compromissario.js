@@ -4341,7 +4341,7 @@ const CompromissarioApp = {
               </div>` : ''}
           </div>
           <div class="tvig-editor-foot">
-            <button type="button" class="btn btn-cancel" id="comp-portal-proto-cancel2">Cancelar</button>
+            <button type="button" class="btn btn-outline" id="comp-portal-proto-cancel2">Cancelar</button>
             <button type="button" class="btn btn-primary" id="comp-portal-proto-ok">Confirmar</button>
           </div>
         </div>
@@ -4409,7 +4409,7 @@ const CompromissarioApp = {
             </div>
           </div>
           <div class="tvig-editor-foot">
-            <button type="button" class="btn btn-cancel" id="comp-manual-cancel">Cancelar</button>
+            <button type="button" class="btn btn-outline" id="comp-manual-cancel">Cancelar</button>
             <button type="button" class="btn btn-primary" id="comp-manual-ok">Confirmar</button>
           </div>
         </div>

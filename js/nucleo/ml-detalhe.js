@@ -81,7 +81,7 @@ window.MlDetalhe = {
             <button type="button" class="ml-det-voltar" onclick="MlDetalhe.voltar()"><i data-lucide="arrow-left"></i> Voltar</button>
             <div class="ml-det-acoes">
               <button type="button" class="btn btn-excel ml-det-excel" onclick="MlDetalhe.exportar()"><i data-lucide="download"></i> Excel</button>
-              <button type="button" class="ml-det-fechar" aria-label="Fechar" onclick="MlDetalhe.fechar()"><i data-lucide="x"></i></button>
+              <button type="button" class="btn btn-fechar" onclick="MlDetalhe.fechar()">Fechar</button>
             </div>
           </div>
           <nav class="ml-det-trilha" id="ml-det-trilha"></nav>

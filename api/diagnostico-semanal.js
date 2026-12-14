@@ -221,7 +221,7 @@ async function rodar(o) {
 async function ehAdministrador(email) {
   const r = await supabaseAdmin().from("usuarios").select("perfil, status").or("email.eq." + email + ",login_email.eq." + email).limit(1);
   const u = r && r.data && r.data[0];
-  return !!(u && fold(u.status) === "ATIVO" && fold(u.perfil) === "ADMINISTRADOR");
+  return !!(u && fold(u.status) === "ATIVO" && /^ADMINISTRADOR( PRINCIPAL)?$/.test(fold(u.perfil)));
 }
 
 module.exports = async function handler(req, res) {

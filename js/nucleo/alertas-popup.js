@@ -37,7 +37,7 @@ const AlertasPopupApp = {
       nome: "Boleto da parcela em aberto (OK do administrador)",
       quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Decidir mais tarde esconde até a próxima entrada.",
       logica: "O título apto (parcela do mês sem boleto) que tem parcela vencida em aberto não recebe o boleto do mês. Com até 30 dias de atraso, o Integra propõe um boleto só das vencidas, com vencimento em até 7 dias úteis e no máximo no 31º dia de atraso. Aprovar e enviar gera no Sienge e manda o e-mail com o texto da parcela em aberto (aba Configurações).",
-      quem: "Administrador.",
+      quem: "Administrador principal.",
       titulo: "Boleto da parcela em aberto: aguardando seu OK",
       corpo: `<p>O envio automático das 7h achou <b>1 cliente</b> com parcela vencida em aberto.</p>
         <div class="apa-item"><strong>Cliente de exemplo</strong><span>Título 10426 · parcela 218 venceu 15/11 · boleto proposto vence 17/12</span></div>
@@ -121,7 +121,7 @@ const AlertasPopupApp = {
       nome: "Situação dos lotes",
       quando: "Às 15:30. Se a pessoa entra depois disso, abre na hora. Uma vez no dia, ao fechar.",
       logica: "Pede para atualizar os lotes. A busca separa títulos do dia ou vencidos que ainda não foram processados (até 60 dias) e títulos a vencer que saíram do lote porque o banco recusou.",
-      quem: "Administrador, Analista de Tesouraria I e Analista de Tesouraria II. Supervisor e Analista III não recebem.",
+      quem: "Administrador principal, Analista de Tesouraria I e Analista de Tesouraria II. Supervisor e Analista III não recebem.",
       titulo: "Situação dos lotes",
       corpo: `<p>Atualize a situação dos lotes para checar se algum pagamento do dia ainda não foi processado ou se algum título saiu de lote por recusa do banco.</p>
         <p><button type="button" class="btn btn-primary" disabled>Buscar atualizações</button></p>
@@ -202,12 +202,21 @@ const AlertasPopupApp = {
       nome: "Etapas vencidas na esteira",
       quando: "Todo dia às 08:00, enquanto a etapa continuar vencida. Se a pessoa entra depois, abre na hora. Fechar dispensa só aquele dia, inclusive depois de atualizar a página.",
       logica: "Lista financiamento em aberto cuja etapa atual da esteira está com o prazo estourado. No mesmo aviso, mostra cliente de financiamento com parcela vencida, a vencer neste mês ou no mês seguinte. O batimento das 7h grava essas parcelas; se ainda não houver batimento do dia, a consulta é feita na hora.",
-      quem: "Administrador e operador de cobrança back office.",
+      quem: "Administrador principal e operador de cobrança back office.",
       titulo: "Etapas vencidas na esteira",
       corpo: `<p>Estes financiamentos estão com a etapa atual fora do prazo.</p>
         <div class="apa-item"><strong>Bruna Alves · título 6526</strong><span>Validar minuta · atrasada</span></div>
         <p style="margin-top:12px;">Clientes de financiamento com parcela vencida, a vencer neste mês ou no mês seguinte.</p>
         <div class="apa-item"><strong>Erick Henrique · título 9336</strong><span>8 parcelas vencidas · 1 a vencer neste mês · 1 a vencer no mês seguinte</span></div>`
+    },
+    {
+      id: "clicksign-andamento",
+      nome: "Andamento da assinatura na Clicksign",
+      quando: "Enquanto o Integra está aberto, conferido a cada minuto. O servidor lê a Clicksign de 10 em 10 minutos (7h às 23h).",
+      logica: "Cada assinatura nova e a conclusão (assinado por todos) de um documento enviado à Clicksign aparecem uma vez, num aviso no canto da tela, com o botão Abrir.",
+      quem: "Quem enviou o documento para a Clicksign.",
+      titulo: "✍️ ISRAEL assinou como Representante da empresa",
+      corpo: `<p>Confissão de dívida · SONIA MARIA LEITE MACEDO · título 4868</p>`
     },
     {
       id: "documentos",
@@ -229,11 +238,22 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Não cobrar; a baixa acontece normalmente.</p>`
     },
     {
+      id: "satelite-validar",
+      nome: "Satélite: foto nova e lotes a validar",
+      quando: "Na entrada, uma vez por dia (ao fechar), depois da rotina das 6h20 a 8h20 que confere o satélite.",
+      logica: "Todo dia a rotina confere se a Esri publicou foto nova, reanalisa os lotes com foto mais recente (até 60 por dia) e conta quantos lotes de Financiamentos em potencial esperam validação humana. Lote validado cuja foto nova mudou a leitura volta para a validar. O mesmo resumo vai por push no celular.",
+      quem: "Administrador principal.",
+      titulo: "Satélite: conferência do dia",
+      corpo: `<p>Esri: versão de 18/11/2026. Foto nova em <strong>42</strong> lotes.</p>
+        <div class="apa-item"><strong>451 lotes esperam validação humana</strong><span>1 mudou de classificação com a foto nova</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Validar agora, que abre a tela em Só os não validados.</p>`
+    },
+    {
       id: "cidade-sem-operador",
       nome: "Cidade com carteira em atraso sem operador",
       quando: "Depois do login, assim que a base de inadimplentes carrega, e de novo a cada 30 minutos. Fechar dispensa no dia; se aparecer outra cidade, abre de novo.",
       logica: "Cruza os títulos em atraso com a Atribuição por Cidades (cidade tirada do centro de custo). Entra a cidade que não tem parametrização de cobrança ou que está sem operador. Esses títulos não caem na fila de nenhum operador.",
-      quem: "Administrador.",
+      quem: "Administrador principal.",
       titulo: "Cidade com carteira em atraso sem operador",
       corpo: `<div class="apa-item"><strong>ITU</strong><span>Cidade sem operador responsável</span><span>35 título(s) em atraso · R$ 906.382,84</span><span>15300 - ITU - RESERVA ALTAVISTA I</span></div>
         <p style="color:#64748b;font-size:0.82rem;">Na tela real há Abrir Atribuição de Operadores.</p>`
@@ -243,7 +263,7 @@ const AlertasPopupApp = {
       nome: "Pedido de baixa de documento",
       quando: "No login e a cada 5 minutos, enquanto houver pedido de baixa aguardando. Fechar esconde os pedidos mostrados até a próxima entrada no Integra; pedido novo abre o aviso de novo.",
       logica: "Em Documentos para assinar, só quem gerou o documento pode pedir a baixa (lixeira), sempre com justificativa. O pedido aguarda o administrador, que aprova ou recusa direto no pop-up (a recusa pede o motivo). Aprovada, o documento fica como Baixado, com quem pediu, quem decidiu e o porquê.",
-      quem: "Administrador.",
+      quem: "Administrador principal.",
       titulo: "Pedidos de baixa de documento",
       corpo: `<div class="apa-item"><strong>Distrato · GABRIELA FRANCIELE PIRES DA ROCHA · título 17183</strong><span>Pedido por LETICIA PEREIRA DE OLIVEIRA em 01/12/2026 09:10</span><span>Justificativa: cliente desistiu do distrato</span></div>
         <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Aprovar baixa e Recusar.</p>`
@@ -293,7 +313,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

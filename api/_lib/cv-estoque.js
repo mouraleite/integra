@@ -1,0 +1,254 @@
+/* Sienge × CV e Reservas CV (13/12/2026). Contas em lib/cv-sienge-core.js.
+
+   /api/cv-estoque-rotina  (cron a cada 30 min nos dias úteis e sábado, CRON_SECRET)
+     O CV limita as consultas por minuto: a leitura é feita em partes (até ~45 s por execução) e continua na seguinte.
+       1) unidades (cvdw/unidades), uma vez por dia -> compara com estoque_comercial -> configuracoes
+          comercial/cv_divergencias (avisa os administradores quando aparece divergência nova);
+       2) reservas (cvdw/reservas), a cada 2 horas -> só as em andamento, sem dados do cliente -> comercial/cv_reservas.
+     Progresso da leitura em comercial/cv_leitura.
+
+   /api/cv-estoque  (login do Integra, conferido no gateway)
+     GET ?acao=divergencias | ?acao=reservas      -> documento gravado
+     GET ?acao=campos     (só administrador)      -> nomes dos campos do CV e valores das situações (sem dados pessoais)
+     POST { acao: "rodar" } (só administrador)    -> roda uma parte da leitura agora
+     POST { acao: "atualizar" } (quem vê Reservas CV) -> lê as reservas agora (freio de 5 min e trava contra leitura dupla)
+   Credenciais do CV só nas variáveis da Vercel (api/_lib/cvcrm-proxy.js). */
+const Core = require("../../lib/cv-sienge-core");
+const Cal = require("../../lib/br-calendar");
+const VS = require("../../lib/vistoria-servidor");
+const push = require("../../lib/push");
+const { cvRequest } = require("./cvcrm-proxy");
+const { supabaseAdmin } = require("../../lib/supabase-admin");
+const { dados } = require("../../lib/dados-servidor");
+const { adminDoPedido, cadastrosAtivos } = require("../../lib/integra-auth");
+
+const COL = "comercial";
+const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas";
+const ORCAMENTO_MS = 45000;
+const RESERVAS_CADA_MS = 2 * 3600 * 1000;
+const POR_PAGINA = 500;
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
+
+function authorized(req) {
+  const secret = process.env.CRON_SECRET || process.env.WARMUP_SECRET;
+  if (!secret) return true;
+  const auth = String(req.headers.authorization || "");
+  const q = req.query && (req.query.secret || req.query.token);
+  return auth === "Bearer " + secret || String(q || "") === secret;
+}
+function lerBody(req) {
+  if (req.body && typeof req.body === "object") return Promise.resolve(req.body);
+  return new Promise((ok, falha) => {
+    let s = ""; req.on("data", (c) => { s += c; if (s.length > 8192) req.destroy(); });
+    req.on("end", () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { falha(Object.assign(new Error("JSON inválido."), { status: 400 })); } });
+    req.on("error", falha);
+  });
+}
+async function lerDoc(doc) {
+  const snap = await dados().DadosNucleo.lerConfig(doc, COL);
+  return snap && snap.exists && snap.exists() ? snap.data() || null : null;
+}
+const gravarDoc = (doc, v) => dados().DadosNucleo.gravarConfig(doc, v, {}, COL);
+
+/** Uma página do CVDW, esperando quando o CV pede (429). */
+async function pagina(caminho, n, o) {
+  const req = (o && o.cv) || cvRequest;
+  for (let t = 0; t < 6; t++) {
+    const r = await req(caminho, { pagina: n, registros_por_pagina: POR_PAGINA });
+    if (r.status >= 200 && r.status < 300 && r.json) return r.json;
+    if (r.status !== 429 && r.status < 500) throw new Error("CV respondeu " + r.status + " em " + caminho);
+    await esperar((o && o.espera) != null ? o.espera : 3000 * (t + 1));
+  }
+  throw new Error("O CV não respondeu (limite de consultas).");
+}
+
+async function lerLotes(sb) {
+  const out = [];
+  for (let de = 0; de < 60000; de += 1000) {
+    const r = await sb.from("estoque_comercial").select("enterprise_id, enterprise_name, name, commercial_stock, area, rel_fin, quitado").order("id").range(de, de + 999);
+    if (r.error) throw new Error(r.error.message);
+    out.push(...(r.data || []));
+    if (!r.data || r.data.length < 1000) break;
+  }
+  return out;
+}
+async function admins() {
+  const lista = await VS.usuarios();
+  // 13/12/2026: avisos só para o ADMINISTRADOR PRINCIPAL (sem nenhum, todos os administradores).
+  return require("../../lib/integra-auth").emailsAvisoAdmin(lista);
+}
+
+/** Lê páginas de "caminho" a partir de est.pagina até acabar ou estourar o tempo. aoPagina(dados) junta o que serve. */
+async function lerPaginas(caminho, est, aoPagina, fim, o) {
+  while (Date.now() < fim) {
+    const n = (est.pagina || 0) + 1;
+    const j = await pagina(caminho, n, o);
+    aoPagina(j.dados || []);
+    est.pagina = n;
+    est.total = Number(j.total_de_paginas) || n;
+    if (n >= est.total) { est.feito = true; return true; }
+  }
+  return false;
+}
+
+async function rodar(opcoes) {
+  const o = opcoes || {};
+  const agora = o.agora || new Date();
+  const fim = Date.now() + (o.orcamentoMs || ORCAMENTO_MS);
+  const hoje = Cal.todayIsoSP(agora);
+  const L = (o.leitura !== undefined ? o.leitura : await lerDoc(DOC_LEITURA)) || {};
+  const log = { hoje };
+  let soltar = false;
+  const salvar = () => { if (soltar) delete L.trava; return (o.gravar || gravarDoc)(DOC_LEITURA, L); };
+  // 13/12/2026: trava contra duas leituras ao mesmo tempo (rotina e botão Atualizar do app), que duplicariam reservas.
+  if (!o.semTrava && L.trava && Date.parse(L.trava.ate || 0) > agora.getTime()) return { hoje, travado: true, pagina: (L.reservas && L.reservas.pagina) || 0, total: (L.reservas && L.reservas.total) || null };
+  if (!o.semTrava) { L.trava = { ate: new Date(agora.getTime() + (o.orcamentoMs || ORCAMENTO_MS) + 10000).toISOString() }; await salvar(); soltar = true; }
+
+  // 13/12/2026: reservas primeiro (leitura curta, a tela do app depende dela); depois as unidades do dia.
+  const R0 = L.reservas;
+  const reservasDevidas = o.parte === "reservas" || !R0 || !R0.feito || agora - new Date(R0.em || 0) >= RESERVAS_CADA_MS || (o.forcar && o.parte !== "unidades");
+  if (reservasDevidas && o.parte !== "unidades") {
+    if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], feito: false };
+    const R = L.reservas;
+    try {
+      // 12/12/2026: cada reserva leva o detalhe (campos do CV sem dados pessoais) e as cores de situação que vierem nela.
+      await lerPaginas("/v1/cvdw/reservas", R, (lista) => {
+        R.cores = Object.assign(R.cores || {}, Core.coresDasReservas(lista));
+        lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x).concat([Core.detalheReserva(x)])); });
+      }, fim, o);
+    } catch (e) { log.erro = e.message; }
+    log.reservas = R.pagina + " de " + (R.total || "?");
+    log.pagina = R.pagina; log.total = R.total; log.feito = !!R.feito;
+    if (R.feito) {
+      if (!L.workflow || L.workflow.dia !== hoje) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
+      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
+      log.emAndamento = R.l.length; log.em = agora.toISOString();
+      R.l = [];
+    }
+    log.etapa = "reservas";
+    if (!R.feito || o.parte === "reservas" || Date.now() > fim - 10000) { await salvar(); return log; }
+  }
+
+  // 2) unidades, uma vez por dia
+  if (!L.unidades || L.unidades.dia !== hoje) L.unidades = { dia: hoje, pagina: 0, total: null, m: {}, feito: false };
+  const U = L.unidades;
+  if (U.feito) { await salvar(); return Object.assign(log, log.etapa ? {} : { nada: "Tudo lido." }); }
+  try {
+    await lerPaginas("/v1/cvdw/unidades", U, (lista) => lista.forEach((u) => { const [k, v] = Core.compactarUnidade(u); U.m[k] = v; }), fim, o);
+  } catch (e) { log.erro = e.message; }
+  log.unidades = U.pagina + " de " + (U.total || "?");
+  if (U.feito) {
+    const lotes = o.lotes || (await lerLotes(o.sb || supabaseAdmin()));
+    const r = Core.comparar(lotes, U.m);
+    const antes = (o.divAnterior !== undefined ? o.divAnterior : await lerDoc(DOC_DIV)) || {};
+    const idsAntes = new Set(antes.ids || []);
+    const ids = r.itens.map(Core.idDiv);
+    const novos = r.itens.filter((i) => !idsAntes.has(Core.idDiv(i)) && (i.tipo === "cv_vendida" || i.tipo === "sienge_vendida"));
+    await (o.gravar || gravarDoc)(DOC_DIV, { em: agora.toISOString(), dia: hoje, totais: r.totais, porEmp: r.porEmp, empsComparados: r.empsComparados, itens: r.itens.slice(0, 2000), ids, novos: novos.length });
+    log.divergencias = r.totais; log.novos = novos.length;
+    if (novos.length && antes.ids) {
+      for (const email of (o.admins || (await admins()))) {
+        await (o.push || push).enviar(email, { titulo: novos.length + (novos.length === 1 ? " divergência nova" : " divergências novas") + " Sienge × CV", corpo: novos.slice(0, 3).map((i) => i.unidade + " (" + (i.tipo === "cv_vendida" ? "vendida no CV" : "vendida no Sienge") + ")").join(", "), url: "/vistoria-app/#estoque", tag: "cv-divergencia" });
+      }
+    }
+    U.m = {}; // o mapa não precisa ficar guardado depois da comparação
+  }
+  await salvar();
+  return Object.assign(log, { etapa: "unidades" });
+}
+
+/* 12/12/2026: situações do workflow de reservas (ordem e cor). A documentação do CV não estava acessível: tenta os
+   caminhos conhecidos e fica com o primeiro que devolver uma lista com id e nome. Sem nenhum, a tela usa o idsituacao. */
+const CAMINHOS_WORKFLOW = ["/v1/cadastros/reservas/situacoes", "/v1/comercial/reservas/situacoes", "/v1/cvdw/reservas/situacoes", "/v1/cadastros/situacoes?tipo=reserva"];
+async function workflow(o) {
+  const req = (o && o.cv) || cvRequest, tentativas = [];
+  for (const c of CAMINHOS_WORKFLOW) {
+    const [caminho, qs] = c.split("?");
+    try {
+      const r = await req(caminho, qs ? Object.fromEntries(new URLSearchParams(qs)) : {});
+      const lista = r.status >= 200 && r.status < 300 ? Core.lerWorkflow(r.json) : null;
+      tentativas.push({ caminho: c, status: r.status, itens: lista ? lista.length : 0, campos: r.json && typeof r.json === "object" ? Object.keys(Array.isArray(r.json) ? r.json[0] || {} : r.json).slice(0, 20) : [] });
+      if (lista) return { endpoint: c, lista, tentativas };
+    } catch (e) { tentativas.push({ caminho: c, erro: String(e.message || e).slice(0, 120) }); }
+  }
+  return { endpoint: "", lista: null, tentativas };
+}
+
+/** Nomes dos campos do CV e valores dos campos de situação (listas fixas do CV, não são dados pessoais). */
+async function campos(o) {
+  const out = {};
+  for (const [nome, caminho] of [["unidades", "/v1/cvdw/unidades"], ["reservas", "/v1/cvdw/reservas"]]) {
+    const j = await pagina(caminho, 1, o);
+    const lista = j.dados || [];
+    const chaves = lista.length ? Object.keys(lista[0]) : [];
+    const valores = {};
+    chaves.filter((k) => /situa|status|etapa|aprovad|bloque/i.test(k)).forEach((k) => {
+      const vs = new Set(); lista.forEach((x) => { const v = x[k]; if (v != null && String(v).length <= 40) vs.add(String(v)); });
+      valores[k] = [...vs].slice(0, 30);
+    });
+    out[nome] = { campos: chaves, valoresSituacao: valores, paginas: j.total_de_paginas || null };
+  }
+  try { const w = await workflow(o); out.workflow = { endpoint: w.endpoint, itens: w.lista || [], tentativas: w.tentativas }; } catch (e) { out.workflow = { erro: e.message }; }
+  return out;
+}
+
+/* 13/12/2026: botão Atualizar / atualização ao abrir a tela Reservas CV. Não chama o CV se a última leitura tem menos
+   de 5 minutos; com outra leitura em andamento (trava), só informa o progresso; senão lê (ou continua) as reservas. */
+const RECENTE_MS = 5 * 60 * 1000;
+async function atualizar(o) {
+  o = o || {};
+  const agora = o.agora || new Date();
+  const doc = o.doc !== undefined ? o.doc : await lerDoc(DOC_RES);
+  const L = (o.leitura !== undefined ? o.leitura : await lerDoc(DOC_LEITURA)) || {};
+  const R = L.reservas || {};
+  const lendo = R.pagina > 0 && !R.feito;
+  if (!lendo && doc && doc.em && agora - new Date(doc.em) < RECENTE_MS) return { recente: true, feito: true, em: doc.em };
+  if (L.trava && Date.parse(L.trava.ate || 0) > agora.getTime()) return { andamento: true, pagina: R.pagina || 0, total: R.total || null };
+  const r = await rodar(Object.assign({}, o, { leitura: L, forcar: true, parte: "reservas", orcamentoMs: o.orcamentoMs || 40000 }));
+  if (r.travado) return { andamento: true, pagina: r.pagina, total: r.total };
+  return { feito: !!r.feito, pagina: r.pagina || 0, total: r.total || null, em: r.em || null, erro: r.erro || undefined };
+}
+/** Quem vê a tela Reservas CV: administrador ou perfil com o Dashboard Comercial. */
+async function podeReservas(req, email, sb) {
+  if (await adminDoPedido(req, email).catch(() => false)) return true;
+  const cad = await cadastrosAtivos(email).catch(() => []);
+  const perfis = [...new Set((cad || []).map((x) => String(x.perfil || x.profile_name || "").trim()).filter(Boolean))];
+  if (!perfis.length) return false;
+  const r = await (sb || supabaseAdmin()).from("perfis").select("permissoes").in("nome", perfis);
+  if (r.error) throw new Error(r.error.message);
+  return (r.data || []).some((p) => p && p.permissoes && ["_acessar", "_visualizar", "_editar"].some((a) => p.permissoes["sub_com_geral_dashboard" + a] === true));
+}
+
+module.exports = async function handler(req, res) {
+  const nome = String(req.url || "").split("?")[0].split("/")[2] || "";
+  try {
+    if (nome !== "cv-estoque") {
+      if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
+      return res.status(200).json(await rodar());
+    }
+    const email = String(req.integraEmail || "").trim().toLowerCase();
+    if (!email) return res.status(401).json({ error: "Faça login no Integra." });
+    const metodo = String(req.method || "").toUpperCase();
+    const acao = String((req.query && req.query.acao) || "");
+    if (metodo === "GET" && acao === "divergencias") return res.status(200).json((await lerDoc(DOC_DIV)) || { vazio: true });
+    if (metodo === "GET" && acao === "reservas") return res.status(200).json((await lerDoc(DOC_RES)) || { vazio: true });
+    const corpo = metodo === "POST" ? await lerBody(req) : {};
+    if (metodo === "POST" && corpo.acao === "atualizar") {
+      if (!(await podeReservas(req, email))) return res.status(403).json({ error: "Sem acesso às Reservas CV." });
+      return res.status(200).json(await atualizar());
+    }
+    const admin = await adminDoPedido(req, email).catch(() => false);
+    if (!admin) return res.status(403).json({ error: "Só o administrador." });
+    if (metodo === "GET" && acao === "campos") return res.status(200).json(await campos());
+    if (metodo === "POST") { const b = corpo; if (b.acao === "rodar") return res.status(200).json(await rodar({ forcar: true, parte: b.parte === "reservas" || b.parte === "unidades" ? b.parte : undefined, orcamentoMs: 40000 })); }
+    return res.status(400).json({ error: "Ação desconhecida." });
+  } catch (e) {
+    console.error("[cv-estoque] " + ((e && e.message) || e));
+    return res.status(e.status || 500).json({ error: e.status ? e.message : "Não foi possível ler o CV agora." });
+  }
+};
+module.exports.rodar = rodar;
+module.exports.campos = campos;
+module.exports.atualizar = atualizar;
+module.exports.podeReservas = podeReservas;

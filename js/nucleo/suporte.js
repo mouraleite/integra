@@ -1260,7 +1260,7 @@
       </div>
       <div class="suporte-modal-body" id="suporte-mine-body"><p class="suporte-hint">Carregando…</p></div>
       <div class="suporte-modal-foot">
-        <button type="button" class="btn btn-fechar" id="suporte-cancel">Fechar</button>
+        <button type="button" class="btn btn-outline" id="suporte-cancel">Fechar</button>
       </div>`;
     openModal();
     document.getElementById("suporte-close-x").onclick = closeModal;

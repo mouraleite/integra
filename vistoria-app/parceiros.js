@@ -157,7 +157,20 @@
   function mesesVendas(v) {
     // 13/12/2026: sempre os últimos 12 meses até o mês atual (padrão do app).
     const ym = new Date().toISOString().slice(0, 7);
-    return (v.meses || []).filter((x) => String(x.mes).slice(0, 7) <= ym).slice(-12);
+    const m = (v.meses || []).filter((x) => String(x.mes).slice(0, 7) <= ym).slice(-12);
+    // 13/12/2026: começa no 1º mês com venda ou distrato (mínimo de 6 meses), sem a faixa vazia no início.
+    const i0 = m.findIndex((x) => x.vendas || x.distratos);
+    return i0 < 0 ? m.slice(-6) : m.slice(Math.min(i0, Math.max(0, m.length - 6)));
+  }
+  // Células da coluna do mês escolhido (a tabela acompanha o gráfico).
+  function celulasMes(x) {
+    const v = x.vendas || 0, d = x.distratos || 0, sl = v - d, vl = (x.vgv || 0) - (x.valorDistratos || 0);
+    return {
+      cab: esc(mesRot(x.mes)),
+      ven: `<b>${int(v)}</b><small>${curto(x.vgv)}</small>`,
+      dis: `<b>${int(d)}</b><small>${curto(x.valorDistratos)}</small>`,
+      sal: `<b class="${sl < 0 ? "neg" : sl > 0 ? "pos" : ""}">${sinal(sl)}</b><small>${sinalR(vl)}</small>`
+    };
   }
   function htmlVendas(v) {
     const ano = new Date().getFullYear();
@@ -165,31 +178,32 @@
     const sm = (v.mes.vendas || 0) - (v.mes.distratos || 0), sa = (v.ano.vendas || 0) - (v.ano.distratos || 0);
     const vm = (v.mes.vgv || 0) - (v.mes.valorDistratos || 0), va = (v.ano.vgv || 0) - (v.ano.valorDistratos || 0);
     const m = mesesVendas(v), ult = m[m.length - 1] || { vendas: 0, distratos: 0 };
-    const ls = (ult.vendas || 0) - (ult.distratos || 0);
+    const cm = celulasMes(Object.assign({ mes: new Date().toISOString().slice(0, 7) }, ult));
     // 13/12/2026: cartão verde com as vendas líquidas (vendas − distratos) no mês, no ano e o acumulado total.
     const U = window.IntegraUI;
     const heroV = U && U.hero ? U.hero({
       rotulo: "Vendas líquidas em " + ano,
       valor: sinal(sa) + (Math.abs(sa) === 1 ? " lote" : " lotes"),
       sub: `${int(v.ano.vendas)} vendas − ${int(v.ano.distratos)} distratos · ${sinalR(va)}`,
-      lado: { v: sinal(sm), r: "no mês" },
-      kpis: [
-        v.vendidosTotal != null ? { v: int(v.vendidosTotal), r: "vendidos no total" } : null,
-        { v: pctTxt(v.taxaDistrato || 0), r: "de distratos no ano" }
-      ]
+      // 12/12/2026: sem o saldo do mês e a taxa de distrato (confundiam); o total vendido é a posição do estoque hoje.
+      kpis: v.est ? [
+        { v: int(v.est.V) + " de " + int(v.est.total), r: "lotes vendidos hoje · " + pc(v.est.V, v.est.total) },
+        { v: int(v.est.D), r: "lotes disponíveis" }
+      ] : []
     }) : "";
     return `${heroV}<section class="card pc-card">
       <h3>Vendas e distratos</h3>
       ${v.aviso ? `<p class="pc-aviso">${esc(v.aviso)}</p>` : ""}
-      <table class="pc-vd-tab"><thead><tr><th></th><th>No mês</th><th>Em ${ano}</th></tr></thead><tbody>
-        <tr><td><i class="ven"></i>Vendas</td><td><b>${int(v.mes.vendas)}</b><small>${curto(v.mes.vgv)}</small></td><td><b>${int(v.ano.vendas)}</b><small>${curto(v.ano.vgv)}</small></td></tr>
-        <tr><td><i class="dis"></i>Distratos</td><td><b>${int(v.mes.distratos)}</b><small>${curto(v.mes.valorDistratos)}</small></td><td><b>${int(v.ano.distratos)}</b><small>${curto(v.ano.valorDistratos)}</small></td></tr>
+      <table class="pc-vd-tab"><thead><tr><th></th><th id="pc-vd-c-cab">${cm.cab}</th><th>Em ${ano}</th></tr></thead><tbody>
+        <tr><td><i class="ven"></i>Vendas</td><td id="pc-vd-c-ven">${cm.ven}</td><td><b>${int(v.ano.vendas)}</b><small>${curto(v.ano.vgv)}</small></td></tr>
+        <tr><td><i class="dis"></i>Distratos</td><td id="pc-vd-c-dis">${cm.dis}</td><td><b>${int(v.ano.distratos)}</b><small>${curto(v.ano.valorDistratos)}</small></td></tr>
+        <tr class="sal"><td><i class="sal"></i>Saldo</td><td id="pc-vd-c-sal">${cm.sal}</td><td><b class="${sa < 0 ? "neg" : sa > 0 ? "pos" : ""}">${sinal(sa)}</b><small>${sinalR(va)}</small></td></tr>
       </tbody></table>
-      ${m.length ? `<div class="vd-nav"><button type="button" class="vd-nav-b" data-pc-mes="-1" aria-label="Mês anterior">‹</button><div class="vd-sel" id="pc-vd-sel"><b>${esc(mesRot(ult.mes))}</b><span>${int(ult.vendas)} vendas · ${int(ult.distratos)} distratos · saldo ${sinal(ls)}</span></div><button type="button" class="vd-nav-b" data-pc-mes="1" aria-label="Próximo mês" disabled>›</button></div>
-      <small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo para os lados.</small>
+      ${m.length ? `<div class="pc-vd-nav"><button type="button" class="vd-nav-b" data-pc-mes="-1" aria-label="Mês anterior">‹</button><span id="pc-vd-sel">${esc(mesRot(ult.mes))}</span><button type="button" class="vd-nav-b" data-pc-mes="1" aria-label="Próximo mês" disabled>›</button></div>
+      <small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo: a tabela mostra o mês escolhido.</small>
       <div class="vd-graf-box"><canvas id="pc-g-vendas"></canvas></div>` : ""}
       ${emps.length > 1 ? `<table class="pc-tab"><thead><tr><th>Empreendimento</th><th>Vend. mês</th><th>Vend. ano</th><th>Distr. ano</th><th>Saldo</th></tr></thead>
-        <tbody>${emps.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.vendasMes)}</td><td>${int(e.vendasAno)}</td><td class="${e.distratosAno ? "ruim" : ""}">${int(e.distratosAno)}</td><td>${sinal((e.vendasAno || 0) - (e.distratosAno || 0))}</td></tr>`).join("")}</tbody></table>` : ""}
+        <tbody>${emps.map((e) => `<tr><td>${esc(e.nome)}</td><td>${int(e.vendasMes)}</td><td>${int(e.vendasAno)}</td><td class="${e.distratosAno ? "ruim" : ""}">${int(e.distratosAno)}</td><td class="${(e.vendasAno || 0) - (e.distratosAno || 0) < 0 ? "ruim" : "bom"}">${sinal((e.vendasAno || 0) - (e.distratosAno || 0))}</td></tr>`).join("")}</tbody></table>` : ""}
     </section>`;
   }
 
@@ -203,12 +217,24 @@
 
   // 13/12/2026: topo do estoque em 3 cartões (vendidos com em dia/atrasados/quitados, disponíveis com área, reservas); sem a barra.
   const m2 = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + " m²";
+  // 13/12/2026: empreendimento escolhido no topo do Estoque ("*" = todos); vale para o velocímetro, os cartões e o espelho.
+  const nomeCurtoEmp = (x) => String(x || "").replace(/^[A-ZÀ-Ú ]+ - /, "").trim() || x;
+  function empsEstoque(e) { return (e.empreendimentos || []).filter((x) => Array.isArray(x.lotes) && x.lotes.length); }
+  function empEscolhido(e) {
+    const emps = empsEstoque(e);
+    if (emps.length < 2) return emps[0] || null;
+    if (est.espEmp === "*") return null;
+    return emps.find((x) => x.id === est.espEmp) || emps[0];
+  }
   function htmlEstoque(e) {
-    const t = e.total;
+    const emps = empsEstoque(e), sel = empEscolhido(e);
+    const t = sel || e.total;
+    const chips = emps.length > 1 ? `<div class="f2-chips pc-es-emps">${emps.map((y) => `<button type="button" class="f2-chip${sel && y.id === sel.id ? " on" : ""}" data-pc-esp="${esc(y.id)}" title="${esc(y.nome)}">${esc(nomeCurtoEmp(y.nome))}</button>`).join("")}<button type="button" class="f2-chip${sel ? "" : " on"}" data-pc-esp="*">Todos (${int(emps.length)})</button></div>` : "";
     const res = (t.R || 0) + (t.C || 0);
     const temRel = (t.emDia || 0) + (t.atr || 0) + (t.qt || 0) > 0;
     return `<section class="card pc-card">
       <h3>Posição do estoque <small>${int(t.total)} lotes</small></h3>
+      ${chips}
       ${velVendido(t)}
       <div class="pc-es">
         <div class="pc-es-c v"><span class="pc-es-ic">✓</span><b>${int(t.V)}</b><span class="pc-es-n">Vendidos</span><small>${pc(t.V, t.total)} dos lotes</small>
@@ -216,7 +242,6 @@
         <div class="pc-es-c d${t.D ? "" : " zero"}"><span class="pc-es-ic">◻</span><b>${int(t.D)}</b><span class="pc-es-n">Disponíveis</span><small>${pc(t.D, t.total)} · ${m2(t.areaD)}</small></div>
         <div class="pc-es-c r${res ? "" : " zero"}"><span class="pc-es-ic">⏸</span><b>${int(res)}</b><span class="pc-es-n">Reservados</span><small>${int(t.C)} reservados · ${int(t.R)} reserva técnica</small></div>
       </div>
-      ${(e.empreendimentos || []).length > 1 ? `<div class="pc-emps">${e.empreendimentos.map((x) => `<div class="pc-emp"><div class="pc-emp-tit"><b>${esc(x.nome)}</b><span>${int(x.V)} vendidos · ${int(x.D)} disp. de ${int(x.total)}</span></div></div>`).join("")}</div>` : ""}
     </section>
     ${htmlEspelhoPc(e)}`;
   }
@@ -237,7 +262,7 @@
     const v$ = (n) => (Math.abs(Number(n) || 0) < 10000 ? brl(n) : curto(n));
     const cel = (rot, val, cls) => `<div${cls ? ` class="${cls}"` : ""}><small>${rot}</small><b>${val}</b></div>`;
     return `<div class="pc-lt ${clsLote(t, d)}">
-      <div class="pc-lt-top"><b>Lote ${esc(nome)}</b><span class="pc-lt-st">${esc(st)}</span><button type="button" class="pc-lt-x" data-pc-lote="${esc(nome)}" aria-label="Fechar">✕</button></div>
+      <div class="pc-lt-top"><b>Lote ${esc(nome)}</b><span class="pc-lt-st">${esc(st)}</span><button type="button" class="pc-lt-x" data-pc-lote="${esc(est.espLote || nome)}" aria-label="Fechar">✕</button></div>
       ${d.venda || d.plano ? `<p class="pc-lt-sub">${d.venda ? "Vendido em " + dataBr(d.venda) : ""}${d.venda && d.plano ? " · " : ""}${d.plano ? esc(d.plano) : ""}</p>` : ""}
       ${pago != null ? `<div class="pc-lt-pg"><span style="width:${pago.toFixed(1)}%"></span></div><p class="pc-lt-pgt">${pago.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}% do contrato já recebido</p>` : ""}
       <div class="pc-lt-g">
@@ -252,28 +277,32 @@
   }
   const LEG_ESP = `<div class="es-leg"><span><i class="v"></i>Em dia</span><span><i class="v atr"></i>Atrasado</span><span><i class="v qt"></i>Quitado</span><span><i class="d"></i>Disponível</span><span><i class="r"></i>Reserva técnica</span><span><i class="c"></i>Reservado</span></div>`;
   function htmlEspelhoPc(e) {
-    const emps = (e.empreendimentos || []).filter((x) => Array.isArray(x.lotes) && x.lotes.length);
+    const emps = empsEstoque(e);
     if (!emps.length) return "";
-    const emp = emps.find((x) => x.id === est.espEmp) || emps[0];
+    const sel0 = empEscolhido(e), lista = sel0 ? [sel0] : emps;
+    const ls = est.espLote || "";
+    const [selEmp, sel] = ls.indexOf("|") > 0 ? ls.split("|") : ["", ""];
+    const empX = lista.find((y) => y.id === selEmp);
+    const x = empX && sel && empX.lotes.find((l) => l[0] === sel);
+    const grades = lista.map((emp) => (lista.length > 1 ? `<div class="pc-es-emp-tit">${esc(emp.nome)}</div>` : "") + gradeEmp(emp, selEmp === emp.id ? sel : "")).join("");
+    return `<section class="card pc-card">
+      <h3>Espelho dos lotes${sel0 && emps.length > 1 ? ` <small>${esc(nomeCurtoEmp(sel0.nome))}</small>` : ""}</h3>
+      ${LEG_ESP}
+      <div id="pc-lt-box">${htmlLoteDet(x)}</div>
+      <div class="es-espelho">${grades}</div>
+    </section>`;
+  }
+  function gradeEmp(emp, sel) {
     const quadras = {};
     emp.lotes.forEach(([nome, t, det]) => {
       const i = nome.lastIndexOf("-");
       const q = i > 0 ? nome.slice(0, i) : "", n = i > 0 ? nome.slice(i + 1) : nome;
       (quadras[q] = quadras[q] || []).push({ nome, n, t, det });
     });
-    const sel = est.espLote || "";
-    const x = sel && emp.lotes.find((l) => l[0] === sel);
-    const grade = Object.keys(quadras).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="es-quadra">
+    return Object.keys(quadras).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })).map((q) => `<div class="es-quadra">
         <div class="es-q-nome">${q ? "Quadra " + esc(q) : "Lotes"} <small>${int(quadras[q].filter((y) => y.t === "D").length)} disp. de ${int(quadras[q].length)}</small></div>
-        <div class="es-grade">${quadras[q].map((y) => `<button type="button" class="es-u ${clsLote(y.t, y.det)}${sel === y.nome ? " sel" : ""}" data-pc-lote="${esc(y.nome)}">${esc(y.n)}</button>`).join("")}</div>
+        <div class="es-grade">${quadras[q].map((y) => `<button type="button" class="es-u ${clsLote(y.t, y.det)}${sel === y.nome ? " sel" : ""}" data-pc-lote="${esc(emp.id + "|" + y.nome)}">${esc(y.n)}</button>`).join("")}</div>
       </div>`).join("");
-    return `<section class="card pc-card">
-      <h3>Espelho dos lotes</h3>
-      ${emps.length > 1 ? `<div class="f2-chips">${emps.map((y) => `<button type="button" class="f2-chip${y.id === emp.id ? " on" : ""}" data-pc-esp="${esc(y.id)}">${esc(y.nome)}</button>`).join("")}</div>` : ""}
-      ${LEG_ESP}
-      <div id="pc-lt-box">${htmlLoteDet(x)}</div>
-      <div class="es-espelho">${grade}</div>
-    </section>`;
   }
 
   function htmlRecebiveis(r) {
@@ -331,8 +360,8 @@
     const tem12 = !!r.proximos12;
     const lista = [
       { grupo: "Comercial", id: "vendas", ic: "📈", tit: "Vendas e distratos",
-        resumo: `líquidas <b>${sinal((v.mes.vendas || 0) - (v.mes.distratos || 0))}</b> no mês · <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b> em ${ano} · <b>${int(e.V)}</b> vendidos no total`,
-        html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, vendidosTotal: e.V })) },
+        resumo: `líquidas <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b> em ${ano} · <b>${int(e.V)}</b> de ${int(e.total)} lotes vendidos`,
+        html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, est: e })) },
       { grupo: "Comercial", id: "perfil", ic: "🧭", tit: "Perfil das vendas", se: !!(v.perfil && v.perfil.vendas),
         resumo: v.perfil && v.perfil.vendas ? v.perfil.faixas.map((f) => `${esc(f.nome)} <b>${pctTxt(f.pct)}</b>`).join(" · ") : "",
         html: () => htmlPerfil(v.perfil, "Perfil das vendas de " + ano) + htmlPerfil(v.perfilMes, "Perfil das vendas do mês") },
@@ -415,19 +444,20 @@
       return `<div class="pc-vb-l"><div class="pc-vb-top"><span>${esc(nomeCurtoObra(e.nome))}</span><span><b>${pct2(e.usadoPctVgv)}</b> de ${pct2(e.pct)} do VGV</span></div>
         <div class="pc-vb-bar"><i style="width:${Math.min(100, p)}%;background:${corVerba(p)}"></i></div></div>`; }).join("")}</section>` : "";
     const planos = b.planos || [], maior = Math.max(1, ...planos.map((x) => (x.realizado || 0) + (x.comprometido || 0)));
-    const planosH = planos.length ? `<section class="card pc-card"><h3>Por plano financeiro</h3><small class="pc-nota">Toque num plano para ver as compras e as notas.</small>
+    const temPago = planos.some((x) => (x.pagamentos || []).length);
+    const planosH = planos.length ? `<section class="card pc-card"><div class="pc-pl-cab"><h3>Por plano financeiro</h3>${temPago ? `<button type="button" class="mk-zip" data-pc-zip="todas">⬇ Todas as notas (.zip)</button>` : ""}</div><small class="pc-nota">Toque num plano para ver as compras e baixar as notas.</small>
       ${planos.map((x, i) => { const u = (x.realizado || 0) + (x.comprometido || 0);
         return `<button type="button" class="pc-vb-l pc-pl" data-pc-pl="${i}"><div class="pc-vb-top"><span>${esc(x.nome)}</span><span><b>${curto(u)}</b> ›</span></div>
           <div class="pc-vb-bar"><i style="width:${u / maior * 100}%;background:#105436"></i></div></button><div class="pc-pl-det" id="pc-pl-${i}" hidden></div>`; }).join("")}</section>` : "";
     return topo + vel + empsH + planosH;
   }
-  function htmlPlanoDet(x) {
+  function htmlPlanoDet(x, i) {
     const linha = (p, pend) => `<div class="mk-pag"><div class="mk-pag-top"><b>${esc(p[3] || "Sem fornecedor")}</b><b>${brl(p[5])}</b></div>
       <div class="mk-pag-inf"><span>${pend ? (p[7] ? "Venceu " : "Vence ") : "Pago "}${dataBr(p[2])} · ${esc(nomeCurtoObra(p[6]))}<br>Título ${esc(p[0])}${p[1] ? "/" + esc(p[1]) : ""}${p[4] ? " · " + esc(p[4]) : ""}</span>
       ${pend ? `<em class="pc-pend">a pagar</em>` : `<button type="button" class="mk-nota" data-pc-nota="${esc(p[0])}">Nota</button>`}</div></div>`;
     const pg = x.pagamentos || [], pd = x.pendentes || [];
     return `${pd.length ? `<div class="pc-pl-sub">A pagar (${pd.length})</div>${pd.map((p) => linha(p, true)).join("")}` : ""}
-      <div class="pc-pl-sub">Pagos (${x.qtdPagamentos || pg.length})</div>${pg.length ? pg.map((p) => linha(p, false)).join("") : `<p class="pc-nota">Sem pagamentos neste plano.</p>`}
+      <div class="pc-pl-sub pc-pl-sub-z"><span>Pagos (${x.qtdPagamentos || pg.length})</span>${pg.length ? `<button type="button" class="mk-zip" data-pc-zip="${i}">⬇ Notas (.zip)</button>` : ""}</div>${pg.length ? pg.map((p) => linha(p, false)).join("") : `<p class="pc-nota">Sem pagamentos neste plano.</p>`}
       ${(x.qtdPagamentos || 0) > pg.length ? `<p class="pc-nota">Mostrando os ${pg.length} mais recentes.</p>` : ""}`;
   }
   function ligarVerba(raiz) {
@@ -437,96 +467,189 @@
       const i = Number(bt.getAttribute("data-pc-pl")), box = raiz.querySelector("#pc-pl-" + i), x = b && b.planos[i];
       if (!box || !x) return;
       box.hidden = !box.hidden; bt.classList.toggle("on", !box.hidden);
-      if (!box.hidden && !box.innerHTML) { box.innerHTML = htmlPlanoDet(x); ligarNotas(box); }
+      if (!box.hidden && !box.innerHTML) { box.innerHTML = htmlPlanoDet(x, i); ligarNotas(box); }
     }; });
+    ligarZip(raiz);
+  }
+  /* 12/12/2026: notas da verba (MKT e Comercial) como no MKT do app: "Nota" baixa a do título e "Notas (.zip)" junta
+     todas as do plano (ou de todos os planos) num arquivo só, com o nome "NFS 123 - FORNECEDOR". A rota só entrega
+     título que está na verba da própria parceria. */
+  const limpaArq = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\\/:*?"<>|]+/g, " ").replace(/[^\x20-\x7e]+/g, " ").replace(/\s+/g, " ").trim();
+  async function notasDoTitulo(t) {
+    const o = await api("?acao=nota&parceria=" + encodeURIComponent(est.sel) + "&titulo=" + encodeURIComponent(t));
+    return ((o && o.arquivos) || []).map((a) => {
+      const bin = atob(a.b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+      return { nome: a.nome, blob: new Blob([u8], { type: a.tipo }) };
+    });
+  }
+  function salvarArquivo(nome, blob) {
+    const url = URL.createObjectURL(blob);
+    const l = document.createElement("a"); l.href = url; l.download = nome; document.body.appendChild(l); l.click();
+    setTimeout(() => { l.remove(); URL.revokeObjectURL(url); }, 60000);
   }
   function ligarNotas(box) {
     box.querySelectorAll("[data-pc-nota]").forEach((bt) => { bt.onclick = async () => {
       const t = bt.getAttribute("data-pc-nota"); bt.disabled = true; bt.textContent = "…";
       try {
-        const o = await api("?acao=nota&parceria=" + encodeURIComponent(est.sel) + "&titulo=" + encodeURIComponent(t));
-        const arq = (o && o.arquivos) || [];
+        const arq = await notasDoTitulo(t);
         if (!arq.length) { bt.textContent = "sem nota"; return; }
-        arq.forEach((a) => {
-          const bin = atob(a.b64), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
-          const url = URL.createObjectURL(new Blob([u8], { type: a.tipo }));
-          const l = document.createElement("a"); l.href = url; l.download = a.nome; document.body.appendChild(l); l.click();
-          setTimeout(() => { l.remove(); URL.revokeObjectURL(url); }, 60000);
-        });
+        arq.forEach((a) => salvarArquivo(a.nome, a.blob));
         bt.textContent = "Nota ✓"; bt.disabled = false;
       } catch (e) { bt.disabled = false; bt.textContent = "tentar de novo"; }
     }; });
+    ligarZip(box);
+  }
+  function carregarJsZip() {
+    if (window.JSZip) return Promise.resolve();
+    return new Promise((ok, falha) => {
+      const sc = document.createElement("script");
+      sc.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+      sc.onload = ok; sc.onerror = () => falha(new Error("Não foi possível carregar o compactador."));
+      document.head.appendChild(sc);
+    });
+  }
+  let zipOcupado = false;
+  function ligarZip(raiz) {
+    raiz.querySelectorAll("[data-pc-zip]").forEach((bt) => { bt.onclick = (ev) => { ev.stopPropagation(); baixarZipNotas(bt); }; });
+  }
+  async function baixarZipNotas(bt) {
+    if (zipOcupado) return;
+    const d = (est.dados[est.sel] || {}).d; if (!d) return;
+    const com = est.aba === "vcom", b = com ? d.verbas.comercial : d.verbas.mkt;
+    if (!b) return;
+    const qual = bt.getAttribute("data-pc-zip");
+    const planos = qual === "todas" ? (b.planos || []) : [(b.planos || [])[Number(qual)]].filter(Boolean);
+    const porTit = new Map();
+    planos.forEach((pl) => (pl.pagamentos || []).forEach((p) => { if (!porTit.has(String(p[0]))) porTit.set(String(p[0]), p); }));
+    const lista = [...porTit.values()];
+    if (!lista.length) return;
+    if (lista.length > 60 && !confirm(lista.length + " títulos: o download pode demorar alguns minutos. Continuar?")) return;
+    const txt0 = bt.textContent;
+    zipOcupado = true; bt.disabled = true; bt.textContent = "Preparando…";
+    try {
+      await carregarJsZip();
+      const zip = new window.JSZip(), usados = new Set();
+      let feitos = 0, sem = 0, falhas = 0;
+      for (const p of lista) {
+        bt.textContent = `Baixando… ${feitos} de ${lista.length}`;
+        const arq = await notasDoTitulo(p[0]).catch(() => null);
+        if (arq == null) falhas++; else if (!arq.length) sem++;
+        (arq || []).forEach((a, k) => {
+          const ext = (/\.[a-z0-9]{2,5}$/i.exec(a.nome) || [".pdf"])[0];
+          const base = (limpaArq(p[4]) || "Titulo " + p[0]) + " - " + (limpaArq(p[3]) || "sem fornecedor") + (k ? " (" + (k + 1) + ")" : "");
+          let n = base + ext, i = 2;
+          while (usados.has(n.toLowerCase())) n = base + " (" + i++ + ")" + ext;
+          usados.add(n.toLowerCase());
+          zip.file(n, a.blob);
+        });
+        feitos++;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      if (!Object.keys(zip.files).length) { alert("Nenhuma nota anexada nesses títulos."); return; }
+      const blob = await zip.generateAsync({ type: "blob" });
+      const nomeP = (((est.eu && est.eu.parcerias) || []).find((x) => String(x.id) === String(est.sel)) || {}).nome || "";
+      salvarArquivo(limpaArq("Notas " + (com ? "Comercial" : "MKT") + (nomeP ? " - " + nomeP : "") + " - " + (qual === "todas" ? "todas" : planos[0].nome)) + ".zip", blob);
+      if (sem || falhas) alert((sem ? sem + " título(s) sem nota anexada. " : "") + (falhas ? falhas + " não baixaram (Sienge ocupado); tente de novo." : ""));
+    } catch (e) {
+      alert("Não foi possível baixar as notas: " + ((e && e.message) || e));
+    } finally {
+      zipOcupado = false; bt.disabled = false; bt.textContent = txt0;
+    }
   }
 
   /* 13/12/2026: Relatórios do parceiro. Arquivos gerados no servidor (planilha e PDF; cliente e documento mascarados);
      baixar, compartilhar no WhatsApp, mandar por e-mail ou agendar todo mês. Respeita o filtro de empreendimentos. */
   const REL_CARTOES = [
-    { tipo: "unidades", ic: "🏘️", tit: "A receber por unidade", desc: "Cada lote com cliente e documento mascarados, data da compra, plano, valor, recebido, a receber e situação.", formatos: ["xlsx", "pdf"] },
-    { tipo: "mensal", ic: "📆", tit: "A receber por mês", desc: "Parcelas a vencer mês a mês, pela divisão escolhida (carteira, terrenista, empreendedor ou sócio).", formatos: ["xlsx", "pdf"] },
-    { tipo: "mapa", ic: "🗺️", tit: "Mapa dos lotes", desc: "Quadras e lotes com a situação de cada um (em dia, inadimplente, quitado, disponível, reserva).", formatos: ["pdf"] }
+    { tipo: "unidades", ic: "🏘️", curto: "Por unidade", tit: "A receber por unidade", desc: "Cada lote com cliente e documento mascarados, data da compra, plano, valor, recebido, a receber e situação.", formatos: ["xlsx", "pdf"] },
+    { tipo: "mensal", ic: "📆", curto: "Por mês", tit: "A receber por mês", desc: "Parcelas a vencer mês a mês, pela divisão escolhida (carteira, terrenista, empreendedor ou sócio).", formatos: ["xlsx", "pdf"] },
+    { tipo: "mapa", ic: "🗺️", curto: "Mapa", tit: "Mapa dos lotes", desc: "Quadras e lotes com a situação de cada um (em dia, inadimplente, quitado, disponível, reserva).", formatos: ["pdf"] }
   ];
   const FMT_NOME = { xlsx: "Excel", pdf: "PDF" };
   const relEst = () => { if (!est.rel || est.rel.sel !== est.sel) est.rel = { sel: est.sel, fmt: {}, painel: {}, msg: {}, ocupado: {}, visao: "", previa: null, previaChave: "", previaErro: "", agendas: null }; return est.rel; };
-  const empsQs = () => { const f = filtroDe(est.sel); return f.length ? "&emps=" + f.map(encodeURIComponent).join(",") : ""; };
+  // 13/12/2026: o relatório tem a própria escolha de empreendimentos (começa no filtro da entrada; [] = todos).
+  const relEmps = () => { const R = relEst(); return R.emps ? R.emps : filtroDe(est.sel); };
+  const relMulti = () => ((((est.dados[est.sel] || {}).d || {}).empreendimentos) || []).length > 1;
+  const empsQs = () => { const f = relEmps(); return f.length ? "&emps=" + f.map(encodeURIComponent).join(",") : ""; };
   function relPedido(tipo) {
     const R = relEst(), c = REL_CARTOES.find((x) => x.tipo === tipo);
     const formato = R.fmt[tipo] && c.formatos.indexOf(R.fmt[tipo]) >= 0 ? R.fmt[tipo] : c.formatos[0];
-    return { parceria: est.sel, tipo, formato, visao: tipo === "mensal" ? R.visao : "", emps: filtroDe(est.sel) };
+    return { parceria: est.sel, tipo, formato, visao: tipo === "mensal" ? R.visao : "", emps: relEmps() };
   }
   const relDiaTxt = (a) => "todo dia " + a.dia;
   function htmlRelPrevia(R) {
     if (R.previaErro) return `<p class="cp-erro">${esc(R.previaErro)}</p>`;
     if (!R.previa) return `<p class="muted">Carregando a prévia…</p>`;
     const m = R.previa.mensal, vs = R.previa.visoes || [];
-    const sel = vs.length > 1 ? `<label class="pc-rel-vis"><span>Divisão</span><select id="pc-rel-visao">${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === m.visao.id ? "selected" : ""}>${esc(v.nome)} · ${pctTxt(v.pct)}</option>`).join("")}</select></label>` : "";
+    const sel = vs.length > 1 ? `<label class="pc-rel-vis"><span>${relMulti() ? "②" : "①"} Divisão</span><select id="pc-rel-visao">${vs.map((v) => `<option value="${esc(v.id)}" ${v.id === m.visao.id ? "selected" : ""}>${esc(v.nome)} · ${pctTxt(v.pct)}</option>`).join("")}</select></label>` : "";
     const meses = m.meses.slice(0, 12), resto = m.meses.slice(12).reduce((t, x) => t + x.valor, 0);
+    const temN = m.meses.some((x) => x.titulos != null);
     return `${sel}
       <div class="pc-rel-kpis"><div><small>Vencido</small><b class="ruim">${curto(m.vencido)}</b></div><div><small>A vencer</small><b>${curto(m.total)}</b></div><div><small>Próximos 12 meses</small><b>${curto(meses.reduce((t, x) => t + x.valor, 0))}</b></div></div>
-      <table class="pc-rel-tab"><thead><tr><th>Mês</th><th>${esc(m.visao.nome)}</th></tr></thead><tbody>
-        ${meses.map((x) => `<tr><td>${mesRot(x.mes)}</td><td>${brl(x.valor)}</td></tr>`).join("")}
-        ${resto ? `<tr class="pc-rel-resto"><td>Depois (${m.meses.length - 12} meses)</td><td>${brl(resto)}</td></tr>` : ""}
-      </tbody></table>
+      <details class="pc-rel-ver" ${R.verPrevia ? "open" : ""}><summary>Ver prévia mês a mês</summary>
+      <table class="pc-rel-tab"><thead><tr><th>Mês</th>${temN ? "<th>Títulos</th>" : ""}<th>${esc(m.visao.nome)}</th></tr></thead><tbody>
+        ${meses.map((x) => `<tr><td>${mesRot(x.mes)}</td>${temN ? `<td>${x.titulos == null ? "—" : int(x.titulos)}</td>` : ""}<td>${brl(x.valor)}</td></tr>`).join("")}
+        ${resto ? `<tr class="pc-rel-resto"><td>Depois (${m.meses.length - 12} meses)</td>${temN ? "<td></td>" : ""}<td>${brl(resto)}</td></tr>` : ""}
+      </tbody></table></details>
       ${m.completo === false && m.faltam && m.faltam.length ? `<p class="pc-nota">Fluxo completo de ${esc(m.faltam.join(", "))} ainda não carregado; aparece após a próxima atualização.</p>` : ""}`;
+  }
+  /* 13/12/2026: navegação mais simples: escolhe o relatório em cima (um por vez), depois formato e o botão principal Baixar;
+     WhatsApp, e-mail e agendar ficam numa linha abaixo; os envios agendados ficam recolhidos. */
+  const REL_CHAVE = "pc-rel-tipo";
+  function relTipoSel() {
+    const R = relEst();
+    if (!R.tsel) { let v = ""; try { v = sessionStorage.getItem(REL_CHAVE) || ""; } catch (e) {} R.tsel = REL_CARTOES.some((c) => c.tipo === v) ? v : REL_CARTOES[0].tipo; }
+    return R.tsel;
   }
   function htmlRel(d) {
     const R = relEst();
-    const nf = filtroDe(est.sel).length;
+    const todosE = d.empreendimentos || [], escE = relEmps().filter((x) => todosE.some((e) => String(e.id) === x));
+    const multi = todosE.length > 1;
     const meuEmail = (est.eu && est.eu.email) || "";
-    const cartao = (c) => {
-      const t = c.tipo, pn = R.painel[t] || "", fmt = relPedido(t).formato, oc = R.ocupado[t] || "";
-      const fmts = c.formatos.length > 1 ? `<div class="pc-rel-fmt" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}">${FMT_NOME[f]}</button>`).join("")}</div>` : `<span class="pc-rel-fmt1">${FMT_NOME[c.formatos[0]]}</span>`;
-      const painel = pn === "email" ? `<div class="pc-rel-pn"><label>Enviar para<input type="email" id="pc-rel-para-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail (até 5, separados por vírgula)" autocomplete="off"></label>
-          <button type="button" class="btn" data-rel-ok="email:${t}" ${oc ? "disabled" : ""}>${oc === "email" ? "Enviando…" : "Enviar por e-mail"}</button></div>`
-        : pn === "agendar" ? `<div class="pc-rel-pn"><div class="pc-rel-2"><label>Todo dia<select id="pc-rel-dia-${t}">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (R.dia || 5) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
-          <label>Para<input type="email" id="pc-rel-ag-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail" autocomplete="off"></label></div>
-          <button type="button" class="btn" data-rel-ok="agendar:${t}" ${oc ? "disabled" : ""}>${oc === "agendar" ? "Agendando…" : "Agendar envio mensal"}</button>
-          <small class="pc-nota">O arquivo sai por e-mail às 7h30 do dia escolhido, com a posição do dia${t === "mensal" ? " e a divisão escolhida acima" : ""}.</small></div>` : "";
-      return `<section class="card pc-card pc-rel" data-rel-card="${t}">
+    const ts = relTipoSel();
+    const chips = `<div class="pc-rel-chips" role="tablist" aria-label="Escolha o relatório">${REL_CARTOES.map((c) => `<button type="button" role="tab" aria-selected="${c.tipo === ts}" class="${c.tipo === ts ? "on" : ""}" data-rel-tipo="${c.tipo}"><span class="pc-rel-chip-ic">${c.ic}</span><b>${esc(c.curto)}</b></button>`).join("")}</div>`;
+    const c = REL_CARTOES.find((x) => x.tipo === ts);
+    const t = c.tipo, pn = R.painel[t] || "", fmt = relPedido(t).formato, oc = R.ocupado[t] || "";
+    const N = ["①", "②", "③"], nEmp = multi ? 1 : 0, nFmt = N[nEmp + (t === "mensal" && R.previa && (R.previa.visoes || []).length > 1 ? 1 : 0)];
+    const nomeE = (x) => String(x || "").replace(/^[A-ZÀ-Ú ]+ - /, "").trim() || x;
+    const empsH = multi ? `<div class="pc-rel-emps"><span>① Empreendimentos <small>${escE.length ? int(escE.length) + " de " + int(todosE.length) : "todos juntos"}</small></span>
+        <div class="f2-chips"><button type="button" class="f2-chip${escE.length ? "" : " on"}" data-rel-emp="*">Todos juntos</button>${todosE.map((e) => `<button type="button" class="f2-chip${escE.indexOf(String(e.id)) >= 0 ? " on" : ""}" data-rel-emp="${esc(e.id)}" title="${esc(e.nome)}">${esc(nomeE(e.nome))}</button>`).join("")}</div></div>` : "";
+    const fmts = c.formatos.length > 1 ? `<div class="pc-rel-op"><span>${nFmt} Formato</span><div class="pc-rel-fmt" role="group" aria-label="Formato">${c.formatos.map((f) => `<button type="button" class="${f === fmt ? "on" : ""}" data-rel-fmt="${t}:${f}">${FMT_NOME[f]}</button>`).join("")}</div></div>`
+      : `<div class="pc-rel-op"><span>${nFmt} Formato</span><span class="pc-rel-fmt1">${FMT_NOME[c.formatos[0]]}</span></div>`;
+    const painel = pn === "email" ? `<div class="pc-rel-pn"><label>Enviar para<input type="email" id="pc-rel-para-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail (até 5, separados por vírgula)" autocomplete="off"></label>
+        <button type="button" class="btn" data-rel-ok="email:${t}" ${oc ? "disabled" : ""}>${oc === "email" ? "Enviando…" : "Enviar por e-mail"}</button></div>`
+      : pn === "agendar" ? `<div class="pc-rel-pn"><div class="pc-rel-2"><label>Todo dia<select id="pc-rel-dia-${t}">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (R.dia || 5) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
+        <label>Para<input type="email" id="pc-rel-ag-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail" autocomplete="off"></label></div>
+        <button type="button" class="btn" data-rel-ok="agendar:${t}" ${oc ? "disabled" : ""}>${oc === "agendar" ? "Agendando…" : "Agendar envio mensal"}</button>
+        <small class="pc-nota">O arquivo sai por e-mail às 7h30 do dia escolhido, com a posição do dia${t === "mensal" ? " e a divisão escolhida acima" : ""}.</small></div>` : "";
+    const msg = R.msg[t] ? `<p class="pc-rel-msg ${R.msg[t].erro ? "erro" : ""}">${esc(R.msg[t].txt)}</p>` : "";
+    const cartao = `<section class="card pc-card pc-rel" data-rel-card="${t}">
         <div class="pc-rel-cab"><span class="pc-rel-ic">${c.ic}</span><div><h3>${esc(c.tit)}</h3><small>${esc(c.desc)}</small></div></div>
+        ${msg}
+        ${empsH}
         ${t === "mensal" ? `<div class="pc-rel-previa">${htmlRelPrevia(R)}</div>` : ""}
-        <div class="pc-rel-linha">${fmts}</div>
-        <div class="pc-rel-acoes">
-          <button type="button" data-rel-acao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "…" : "⬇️"}<span>Baixar</span></button>
-          <button type="button" data-rel-acao="whats:${t}" ${oc ? "disabled" : ""}>${oc === "whats" ? "…" : "💬"}<span>WhatsApp</span></button>
-          <button type="button" class="${pn === "email" ? "on" : ""}" data-rel-acao="email:${t}">✉️<span>E-mail</span></button>
-          <button type="button" class="${pn === "agendar" ? "on" : ""}" data-rel-acao="agendar:${t}">🗓️<span>Agendar</span></button>
+        ${fmts}
+        ${R.pronto && R.pronto[t] ? `<button type="button" class="btn pc-rel-enviar" data-rel-acao="enviar:${t}">💬 Enviar agora pelo WhatsApp</button>` : ""}
+        <button type="button" class="btn pc-rel-baixar" data-rel-acao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "Gerando o arquivo…" : "⬇️ Baixar " + FMT_NOME[fmt]}</button>
+        <div class="pc-rel-mais">
+          <button type="button" data-rel-acao="whats:${t}" ${oc ? "disabled" : ""}>${oc === "whats" ? "…" : "💬"} WhatsApp</button>
+          <button type="button" class="${pn === "email" ? "on" : ""}" data-rel-acao="email:${t}">✉️ E-mail</button>
+          <button type="button" class="${pn === "agendar" ? "on" : ""}" data-rel-acao="agendar:${t}">🗓️ Agendar</button>
         </div>
         ${painel}
-        ${R.msg[t] ? `<p class="pc-rel-msg ${R.msg[t].erro ? "erro" : ""}">${esc(R.msg[t].txt)}</p>` : ""}
       </section>`;
-    };
     const ags = R.agendas;
-    const agH = `<section class="card pc-card" id="pc-rel-ags"><h3>Envios agendados</h3>
-      ${ags === null ? `<p class="muted">Carregando…</p>` : !ags.length ? `<p class="pc-nota">Nenhum envio agendado. Use "Agendar" num relatório para receber todo mês por e-mail.</p>`
-        : `<ul class="pc-rel-ags">${ags.map((a) => { const c = REL_CARTOES.find((x) => x.tipo === a.tipo) || { tit: a.tipo, ic: "📑" };
-          return `<li><span class="pc-rel-ic">${c.ic}</span><span class="pc-rel-ag-tx"><b>${esc(c.tit)}${a.visaoNome ? " · " + esc(a.visaoNome) : ""}</b>
+    const nAg = ags ? ags.length : 0;
+    const agH = `<details class="card pc-card pc-rel-agbox" id="pc-rel-ags" ${R.verAgendas ? "open" : ""}><summary><span>🗓️ ${ags === null ? "Envios agendados" : nAg ? `${nAg} envio${nAg > 1 ? "s" : ""} agendado${nAg > 1 ? "s" : ""}` : "Nenhum envio agendado"}</span></summary>
+      ${ags === null ? `<p class="muted">Carregando…</p>` : !ags.length ? `<p class="pc-nota">Use "Agendar" num relatório para receber todo mês por e-mail.</p>`
+        : `<ul class="pc-rel-ags">${ags.map((a) => { const c2 = REL_CARTOES.find((x) => x.tipo === a.tipo) || { tit: a.tipo, ic: "📑" };
+          return `<li><span class="pc-rel-ic">${c2.ic}</span><span class="pc-rel-ag-tx"><b>${esc(c2.tit)}${a.visaoNome ? " · " + esc(a.visaoNome) : ""}</b>
             <small>${FMT_NOME[a.formato] || ""} · ${relDiaTxt(a)} · ${esc((a.para || []).join(", "))}${a.emps && a.emps.length ? " · " + a.emps.length + " empreend." : ""}</small>
             ${a.ultimo ? `<small>último envio ${dataBr(a.ultimo)}</small>` : ""}${a.erro ? `<small class="ruim">${esc(a.erro)}</small>` : ""}</span>
             <button type="button" class="vd-link" data-rel-del="${esc(a.id)}" aria-label="Excluir agendamento">Excluir</button></li>`; }).join("")}</ul>`}
       ${R.msg.agendas ? `<p class="pc-rel-msg ${R.msg.agendas.erro ? "erro" : ""}">${esc(R.msg.agendas.txt)}</p>` : ""}
-    </section>`;
-    return `${nf ? `<p class="pc-nota pc-rel-filtro">Os relatórios saem com o filtro atual: ${nf} de ${(d.empreendimentos || []).length} empreendimentos.</p>` : ""}
-      ${REL_CARTOES.map(cartao).join("")}${agH}
+    </details>`;
+    return `${chips}
+      ${cartao}${agH}
       <p class="pc-nota">Valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra. Clientes e documentos saem mascarados.</p>`;
   }
   function relRepintar() {
@@ -542,7 +665,7 @@
   }
   function relMsg(tipo, txt, erro) { relEst().msg[tipo] = txt ? { txt, erro: !!erro } : null; }
   async function relPrevia() {
-    const R = relEst(), chave = est.sel + "|" + R.visao + "|" + filtroDe(est.sel).join(",");
+    const R = relEst(), chave = est.sel + "|" + R.visao + "|" + relEmps().join(",");
     if (R.previaChave === chave) return;
     R.previaChave = chave; R.previa = null; R.previaErro = "";
     try {
@@ -573,23 +696,48 @@
     const l = document.createElement("a"); l.href = url; l.download = a.nome; document.body.appendChild(l); l.click();
     setTimeout(() => { l.remove(); URL.revokeObjectURL(url); }, 60000);
   }
+  function relWhatsBaixado(a, nomeP, tipo) {
+    relSalvar(a);
+    window.open("https://wa.me/?text=" + encodeURIComponent(a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") + " (arquivo " + a.nome + " baixado no aparelho; anexe na conversa)"), "_blank", "noopener");
+    relMsg(tipo, "Este celular não deixa compartilhar este tipo de arquivo direto. O arquivo foi baixado: no WhatsApp que abriu, toque no clipe 📎 › Documento e escolha " + a.nome + ".");
+  }
+  /* "ok" | "cancelou" | "toque" (perdeu o toque, tentar de novo com um toque novo) | "nao" (aparelho não aceita o arquivo) */
+  async function relCompartilhar(a, nomeP) {
+    const f = typeof File === "function" ? new File([a.blob], a.nome, { type: a.mime }) : null;
+    if (!(f && navigator.share && navigator.canShare && navigator.canShare({ files: [f] }))) return "nao";
+    try { await navigator.share({ files: [f], title: a.titulo, text: a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") }); return "ok"; }
+    catch (e) {
+      if (e && e.name === "AbortError") return "cancelou";
+      if (e && e.name === "NotAllowedError" && !a._tentou) { a._tentou = true; return "toque"; }
+      return "nao";
+    }
+  }
   async function relAcao(acao, tipo) {
     const R = relEst();
+    if (acao === "enviar") {
+      const a = (R.pronto || {})[tipo];
+      if (!a) return;
+      const nomeP = ((est.dados[est.sel] || {}).d || {}).parceria;
+      const r = await relCompartilhar(a, nomeP); // chamado direto no toque, sem esperar nada antes
+      R.pronto[tipo] = null;
+      if (r === "ok") relMsg(tipo, "Escolha o WhatsApp na lista para mandar o arquivo.");
+      else if (r === "cancelou") relMsg(tipo, "");
+      else relWhatsBaixado(a, nomeP, tipo);
+      relRepintar(); return;
+    }
     if (acao === "email" || acao === "agendar") { R.painel[tipo] = R.painel[tipo] === acao ? "" : acao; relMsg(tipo, ""); relRepintar(); return; }
     R.ocupado[tipo] = acao; relMsg(tipo, acao === "baixar" ? "Gerando o arquivo…" : "Preparando o arquivo…"); relRepintar();
     try {
       const a = await relArquivo(tipo);
       const nomeP = ((est.dados[est.sel] || {}).d || {}).parceria;
       if (acao === "whats") {
-        const f = typeof File === "function" ? new File([a.blob], a.nome, { type: a.mime }) : null;
-        if (f && navigator.canShare && navigator.canShare({ files: [f] })) {
-          try { await navigator.share({ files: [f], title: a.titulo, text: a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") }); relMsg(tipo, "Escolha o WhatsApp na lista para mandar o arquivo."); }
-          catch (e) { relMsg(tipo, e && e.name === "AbortError" ? "" : "Não foi possível compartilhar. O arquivo foi baixado.", false); if (!(e && e.name === "AbortError")) relSalvar(a); }
-        } else {
-          relSalvar(a);
-          window.open("https://wa.me/?text=" + encodeURIComponent(a.titulo + (nomeP && nomeP.nome ? " · " + nomeP.nome : "") + " (arquivo " + a.nome + " baixado no aparelho; anexe na conversa)"), "_blank", "noopener");
-          relMsg(tipo, "Arquivo baixado. Anexe-o na conversa do WhatsApp que abriu.");
-        }
+        // O compartilhamento exige um toque "recente": como o arquivo leva alguns segundos para ficar pronto,
+        // o Android pode recusar. Nesse caso o arquivo fica guardado e o botão "Enviar agora" compartilha na hora.
+        const r = await relCompartilhar(a, nomeP);
+        if (r === "ok") relMsg(tipo, "Escolha o WhatsApp na lista para mandar o arquivo.");
+        else if (r === "cancelou") relMsg(tipo, "");
+        else if (r === "toque") { (R.pronto || (R.pronto = {}))[tipo] = a; relMsg(tipo, "Arquivo pronto. Toque em “Enviar agora pelo WhatsApp”."); }
+        else relWhatsBaixado(a, nomeP, tipo);
       } else { relSalvar(a); relMsg(tipo, "Arquivo baixado: " + a.nome); }
     } catch (e) { relMsg(tipo, e.message, true); }
     R.ocupado[tipo] = ""; relRepintar();
@@ -619,21 +767,43 @@
   function ligarRel(raiz) {
     if (est.aba !== "rel" || !raiz.querySelector("[data-rel-card]")) return;
     const R = relEst();
+    raiz.querySelectorAll("[data-rel-tipo]").forEach((b) => { b.onclick = () => { R.tsel = b.getAttribute("data-rel-tipo"); try { sessionStorage.setItem(REL_CHAVE, R.tsel); } catch (e) {} relRepintar(); }; });
+    const ver = raiz.querySelector(".pc-rel-ver"); if (ver) ver.ontoggle = () => { R.verPrevia = ver.open; };
+    const agb = raiz.querySelector(".pc-rel-agbox"); if (agb) agb.ontoggle = () => { R.verAgendas = agb.open; };
     raiz.querySelectorAll("[data-rel-fmt]").forEach((b) => { b.onclick = () => { const [t, f] = b.getAttribute("data-rel-fmt").split(":"); R.fmt[t] = f; relRepintar(); }; });
     raiz.querySelectorAll("[data-rel-acao]").forEach((b) => { b.onclick = () => { const [a, t] = b.getAttribute("data-rel-acao").split(":"); relAcao(a, t); }; });
     raiz.querySelectorAll("[data-rel-ok]").forEach((b) => { b.onclick = () => { const [a, t] = b.getAttribute("data-rel-ok").split(":"); relConfirmar(a, t); }; });
     raiz.querySelectorAll("[data-rel-del]").forEach((b) => { b.onclick = () => relExcluir(b.getAttribute("data-rel-del"), b); });
+    raiz.querySelectorAll("[data-rel-emp]").forEach((b) => { b.onclick = () => {
+      const v = b.getAttribute("data-rel-emp"), atual = relEmps().slice();
+      if (v === "*") R.emps = [];
+      else { const i = atual.indexOf(v); if (i >= 0) atual.splice(i, 1); else atual.push(v); R.emps = atual.sort(); }
+      const n = ((((est.dados[est.sel] || {}).d || {}).empreendimentos) || []).length;
+      if (R.emps.length >= n) R.emps = [];
+      R.pronto = {}; relRepintar(); if (relTipoSel() === "mensal") relPrevia();
+    }; });
     const vs = raiz.querySelector("#pc-rel-visao");
     if (vs) vs.onchange = () => { R.visao = vs.value; relPrevia(); };
-    relPrevia();
+    if (relTipoSel() === "mensal") relPrevia();
     relAgendas();
   }
 
   function htmlInicio(d) {
     const ts = topicos(d), grupos = [];
     ts.forEach((t) => { if (grupos.indexOf(t.grupo) < 0) grupos.push(t.grupo); });
-    return grupos.map((g) => `<div class="pc-grupo">${esc(g)}</div><div class="pc-topicos">${ts.filter((t) => t.grupo === g).map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
-        <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`).join("")
+    // 12/12/2026: grupos fechados (menos coisa na tela); tocar abre um e fecha o que estava aberto.
+    // 13/12/2026: entrada mais bonita: cartão verde com os números da parceria e grupos com ícone, cor e prévia.
+    const ab = grupos.indexOf(est.grupoAberto) >= 0 ? est.grupoAberto : "";
+    const GR = { "Comercial": ["📈", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["📣", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
+    const U = window.IntegraUI, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
+    const hero = U ? U.hero({ rotulo: "Lotes vendidos", valor: pc(e.V, e.total), sub: int(e.V) + " de " + int(e.total) + " lotes · " + int(e.D) + " disponíveis",
+      lado: { v: curto(r.aVencer), r: "carteira bruta a receber" },
+      kpis: [{ v: sinal((d.vendas.ano.vendas || 0) - (d.vendas.ano.distratos || 0)), r: "vendas líquidas no ano" }, { v: curto(i.valor), r: "vencido", cls: i.valor ? "neg" : "" }, { v: pctTxt(i.pctLotes), r: "contratos em atraso" }] }) : "";
+    return hero + grupos.map((g) => { const itens = ts.filter((t) => t.grupo === g), on = g === ab, gr = GR[g] || ["•", "#105436"];
+      return `<div class="pc-gr pc-gr2${on ? " on" : ""}" data-pc-gr="${esc(g)}" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" aria-expanded="${on}">
+        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${itens.map((t) => esc(t.tit)).join(" · ")}</small><em>${itens[0].resumo}</em></span><b class="pc-gr-n">${itens.length}</b><i>›</i></button>
+        <div class="pc-topicos"${on ? "" : " hidden"}>${itens.map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
+        <span class="pc-topico-ic">${t.ic}</span><span class="pc-topico-tx"><b>${esc(t.tit)}</b><small>${t.resumo}</small></span><span class="pc-topico-seta">›</span></button>`).join("")}</div></div>`; }).join("")
       + `<details class="rk-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h (Comercial › Posição de estoque), dos empreendimentos desta parceria.</details>`;
   }
   function htmlTopico(d) {
@@ -731,7 +901,7 @@
         ${cartao("qt", "★", st.quitados, "Quitados", pc(st.quitados, tot) + " do total")}
       </div>
       <span class="pc-pbar">${seg(st.emDia, "ok")}${seg(st.inadimplentes, "atr")}${seg(st.quitados, "qt")}</span>
-      <div class="pc-pleg"><span><i style="background:#16a34a"></i>Em dia</span><span><i style="background:#dc2626"></i>Inadimplentes</span><span><i style="background:#94a3b8"></i>Quitados</span></div>
+      <div class="pc-pleg"><span><i style="background:#16a34a"></i>Em dia</span><span><i style="background:#dc2626"></i>Inadimplentes</span><span><i style="background:#475569"></i>Quitados</span></div>
       <div class="pc-rod">
         <div><small>Contratos no total</small><b>${int(tot)}</b></div>
         <div><small>Carteira bruta a receber</small><b>${curto(i.carteira)}</b></div>
@@ -916,27 +1086,35 @@
         ch.getDatasetMeta(k).data.forEach((el, i) => { const v = Number(d.data[i]) || 0; if (!v) return; c.fillStyle = d.label === "Distratos" ? "#be123c" : "#0f5a37"; c.fillText(v.toLocaleString("pt-BR"), el.x, el.y - 2); });
       });
       c.restore(); } };
-    const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
+    // 13/12/2026: valor do saldo no ponto do mês escolhido.
+    const rotuloSaldo = { id: "rotuloSaldo", afterDatasetsDraw(ch) {
+      const k = ch.data.datasets.findIndex((d) => d.type === "line"); if (k < 0 || selI < 0) return;
+      const el = ch.getDatasetMeta(k).data[selI]; if (!el) return;
+      const v = Number(ch.data.datasets[k].data[selI]) || 0, t = "saldo " + (v > 0 ? "+" : "") + fmt(v), c = ch.ctx;
+      c.save(); c.font = "800 10px system-ui, sans-serif"; const w = c.measureText(t).width + 10, x = Math.min(Math.max(el.x, ch.chartArea.left + w / 2), ch.chartArea.right - w / 2), y = el.y - 14;
+      c.fillStyle = "#0f172a"; c.beginPath(); if (c.roundRect) c.roundRect(x - w / 2, y - 8, w, 16, 8); else c.rect(x - w / 2, y - 8, w, 16); c.fill();
+      c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y); c.restore(); } };
+    const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 18, minBarLength: 3, order: 1 };
     const ch = new window.Chart(ctx, {
-      type: "bar", plugins: [faixaSel, rotulosBarras],
+      type: "bar", plugins: [faixaSel, rotulosBarras, rotuloSaldo],
       data: {
         labels: s.map((x) => mesRot(x.mes)),
         datasets: [
           { label: "Saldo", data: s.map((x) => (x.vendas || 0) - (x.distratos || 0)), type: "line", order: 0, borderColor: "#0f172a", borderWidth: 2.5,
             tension: 0.3, cubicInterpolationMode: "monotone", pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: "#fff", pointBorderColor: "#0f172a", pointBorderWidth: 2 },
-          Object.assign({ label: "Vendas", data: s.map((x) => x.vendas || 0), backgroundColor: grad("#146c44", "#2fa36b"), hoverBackgroundColor: "#0f5a37" }, barra),
-          Object.assign({ label: "Distratos", data: s.map((x) => x.distratos || 0), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra)
+          Object.assign({ label: "Vendas", data: s.map((x) => x.vendas || null), backgroundColor: grad("#146c44", "#2fa36b"), hoverBackgroundColor: "#0f5a37" }, barra),
+          Object.assign({ label: "Distratos", data: s.map((x) => x.distratos || null), backgroundColor: grad("#e11d48", "#f43f5e"), hoverBackgroundColor: "#be123c" }, barra)
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 4 } },
         interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
+          legend: { position: "top", align: "end", onClick: null, labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: "600" }, color: "#475569",
             generateLabels: (c) => c.data.datasets.map((d, i) => ({ text: d.label, datasetIndex: i, hidden: !c.isDatasetVisible(i), fontColor: "#475569",
               pointStyle: d.type === "line" ? "line" : "rectRounded", strokeStyle: d.type === "line" ? "#0f172a" : "transparent", lineWidth: d.type === "line" ? 2 : 0,
               fillStyle: d.label === "Vendas" ? "#1b8253" : d.label === "Distratos" ? "#e11d48" : "#0f172a" })) } },
-          tooltip: { backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true,
+          tooltip: { enabled: false, backgroundColor: "#0f172a", padding: 10, cornerRadius: 8, boxPadding: 4, usePointStyle: true,
             itemSort: (a, b) => (a.dataset.type === "line") - (b.dataset.type === "line"),
             callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.label === "Saldo" ? (c.raw > 0 ? "+" : "") + fmt(c.raw) : fmt(c.raw)}` } }
         },
@@ -952,9 +1130,10 @@
       if (i === selI || !s[i]) return;
       selI = i;
       ch.update("none");
-      const b = est.raiz && est.raiz.querySelector("#pc-vd-sel");
-      const v = s[i].vendas || 0, dd = s[i].distratos || 0;
-      if (b) b.innerHTML = `<b>${esc(mesRot(s[i].mes))}</b><span>${int(v)} vendas · ${int(dd)} distratos · saldo ${sinal(v - dd)}</span>`;
+      const q = (id) => est.raiz && est.raiz.querySelector(id);
+      const cm = celulasMes(s[i]);
+      if (q("#pc-vd-sel")) q("#pc-vd-sel").textContent = mesRot(s[i].mes);
+      [["cab", "cab"], ["ven", "ven"], ["dis", "dis"], ["sal", "sal"]].forEach(([id, k]) => { const el = q("#pc-vd-c-" + id); if (el) el.innerHTML = cm[k]; });
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
     };
     const idxDe = (ev) => {
@@ -1050,6 +1229,13 @@
     ligarVerba(raiz);
     ligarRel(raiz);
     if (d) ligarFiltroEmps(raiz, d);
+    raiz.querySelectorAll("[data-pc-gr] > .pc-gr-cab").forEach((b) => { b.onclick = () => {
+      const gr = b.parentNode, abrir = !gr.classList.contains("on");
+      raiz.querySelectorAll("[data-pc-gr]").forEach((o) => { o.classList.remove("on"); o.querySelector(".pc-topicos").hidden = true; o.querySelector(".pc-gr-cab").setAttribute("aria-expanded", "false"); });
+      est.grupoAberto = abrir ? gr.getAttribute("data-pc-gr") : "";
+      if (abrir) { gr.classList.add("on"); gr.querySelector(".pc-topicos").hidden = false; b.setAttribute("aria-expanded", "true");
+        setTimeout(() => { try { gr.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {} }, 30); }
+    }; });
     raiz.querySelectorAll("[data-pc-aba]").forEach((b) => { b.onclick = () => irTopico(b.getAttribute("data-pc-aba"), b.hasAttribute("data-pc-troca")); });
     const vt = raiz.querySelector("#pc-voltar");
     if (vt) vt.onclick = () => { if (history.state && history.state.pcTopico) history.back(); else { est.aba = "inicio"; pintar(); } };
@@ -1065,9 +1251,9 @@
       est.espLote = est.espLote === v ? "" : v;
       const d = (est.dados[est.sel] || {}).d, box = raiz.querySelector("#pc-lt-box");
       if (!d || !box) { pintar(); return; }
-      const emps = (d.estoque.empreendimentos || []).filter((x) => Array.isArray(x.lotes) && x.lotes.length);
-      const emp = emps.find((x) => x.id === est.espEmp) || emps[0];
-      box.innerHTML = htmlLoteDet(est.espLote && emp && emp.lotes.find((l) => l[0] === est.espLote));
+      const [eid, nome] = String(est.espLote || "").split("|");
+      const emp = empsEstoque(d.estoque).find((x) => x.id === eid);
+      box.innerHTML = htmlLoteDet(est.espLote && emp && emp.lotes.find((l) => l[0] === nome));
       raiz.querySelectorAll(".es-u.sel").forEach((u) => u.classList.remove("sel"));
       if (est.espLote) raiz.querySelectorAll(".es-u[data-pc-lote]").forEach((u) => { if (u.getAttribute("data-pc-lote") === est.espLote) u.classList.add("sel"); });
       ligarLotes(box);

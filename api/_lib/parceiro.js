@@ -54,7 +54,7 @@ async function quemPode(login) {
     if (!acessoPermitidoNaFaseDeTeste(email)) return null;
     const cad = await cadastrosAtivos(email);
     if (!Array.isArray(cad) || !cad.length) return null;
-    const admin = cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+    const admin = cad.some((x) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(x.perfil)));
     if (admin) return { tipo: "interno", admin: true, parcerias: "todas" };
     const perfis = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
     if (!perfis.length) return null;
@@ -257,7 +257,7 @@ async function montarResumo(parceria, hoje, filtro) {
     if (r.error) throw r.error;
     const set = new Set(emps.map(String));
     ((r.data && r.data.dados && r.data.dados.ccs) || []).forEach((c) => {
-      if (c && set.has(String(c.ccId)) && c.carteiraMes) carteira[String(c.ccId)] = { meses: c.carteiraMes, em: c.carteiraEm || null };
+      if (c && set.has(String(c.ccId)) && c.carteiraMes) carteira[String(c.ccId)] = { meses: c.carteiraMes, titulos: c.carteiraTit || null, em: c.carteiraEm || null };
     });
   } catch (e) { console.warn("[parceiro] carteira: " + (e && e.message)); }
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
@@ -321,13 +321,23 @@ async function lerLotesRel(ids) {
   for (const id of ids) {
     for (let de = 0; de < 50000; de += 1000) {
       const r = await supabaseAdmin().from("estoque_comercial")
-        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, contract_number, contract_id, date, contract_value, received_amount, customer_name, customer_doc")
+        .select("id, name, enterprise_id, enterprise_name, commercial_stock, area, rel_fin, quitado, kpi_vencidas, kpi_a_vencer, open_parcelas, contract_number, contract_id, date, contract_value, received_amount, customer_name, customer_doc, customer_id")
         .eq("enterprise_id", id).order("id").range(de, de + 999);
       if (r.error) throw r.error;
       out.push(...(r.data || []));
       if (!r.data || r.data.length < 1000) break;
     }
   }
+  // 12/12/2026: o estoque não guarda o CPF/CNPJ (customer_doc vazio); vem do cadastro do cliente. Sai mascarado
+  // pelo mascararDoc dos relatórios; o documento completo nunca deixa o servidor.
+  const semDoc = [...new Set(out.filter((l) => l.customer_id != null && !l.customer_doc).map((l) => String(l.customer_id)))];
+  const docs = new Map();
+  for (let i = 0; i < semDoc.length; i += 500) {
+    const r = await supabaseAdmin().from("sienge_customers").select("id, cpf, cnpj").in("id", semDoc.slice(i, i + 500));
+    if (r.error) { console.warn("[parceiro] documentos: " + r.error.message); break; }
+    (r.data || []).forEach((c) => docs.set(String(c.id), String(c.cnpj || "").replace(/\D/g, "") || String(c.cpf || "").replace(/\D/g, "")));
+  }
+  out.forEach((l) => { if (!l.customer_doc && l.customer_id != null) l.customer_doc = docs.get(String(l.customer_id)) || ""; });
   return out;
 }
 async function lerCcRows(parceria) {
@@ -360,7 +370,7 @@ async function gerarRelatorio(p, o, hoje) {
   const formato = REL.TIPOS[tipo].formatos.includes(o.formato) ? o.formato : REL.TIPOS[tipo].formatos[0];
   const filtro = filtroDe(o.emps);
   const nomeP = core.nomeParceria(p);
-  let buf, titulo = REL.TIPOS[tipo].nome, posicao = hoje;
+  let buf, titulo = REL.TIPOS[tipo].nome, posicao = hoje, numeros = [], empsNomes = [];
   if (tipo === "unidades") {
     const centros = core.centrosDaParceria(p).map((c) => c.id);
     const todos = await lerLotesRel(centros);
@@ -372,28 +382,64 @@ async function gerarRelatorio(p, o, hoje) {
     posicao = (lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "") || hoje).slice(0, 10);
     const linhas = REL.linhasUnidades(lotes, contratos, hoje);
     buf = formato === "pdf" ? REL.pdfUnidades(linhas, { parceria: nomeP, posicao }) : REL.xlsxUnidades(linhas, { parceria: nomeP, posicao });
+    const vend = linhas.filter((l) => l.valor != null), soma = (k) => vend.reduce((t, l) => t + (Number(l[k]) || 0), 0);
+    const cont = (sit) => linhas.filter((l) => l.sit === sit).length;
+    empsNomes = [...new Set(linhas.map((l) => l.emp))];
+    numeros = [["Unidades no relatório", String(linhas.length)], ["Vendidas", `${vend.length} (em dia ${cont("Em dia")} · inadimplentes ${cont("Inadimplente")} · quitadas ${cont("Quitado")})`],
+      ["Disponíveis", String(cont("Disponível"))], ["Valor dos contratos", REL.brl(soma("valor"))], ["Já recebido", REL.brl(soma("recebido"))],
+      ["A receber", REL.brl(soma("aReceber"))], ["Vencido", REL.brl(soma("vencido"))]];
   } else if (tipo === "mensal") {
     const pr = await previaMensal(p, hoje, filtro, o.visao);
     posicao = pr.posicao || hoje;
     titulo += " · " + pr.mensal.visao.nome;
+    const m = pr.mensal, prox12 = m.meses.slice(0, 12).reduce((t, x) => t + x.valor, 0);
+    numeros = [["Visão", `${m.visao.nome} (${String(m.visao.pct).replace(".", ",")}%)`], ["Vencido até hoje", REL.brl(m.vencido)],
+      ["Próximos 12 meses", REL.brl(prox12)], ["Total a vencer", REL.brl(m.total)],
+      ["Período", m.meses.length ? `${REL.mesRot(m.meses[0].mes)} a ${REL.mesRot(m.meses[m.meses.length - 1].mes)}` : "—"]];
     buf = formato === "pdf" ? REL.pdfMensal(pr.mensal, { parceria: nomeP, posicao }) : REL.xlsxMensal(pr.mensal, { parceria: nomeP, posicao });
   } else {
     const dados = await resumoCache(p, hoje, filtro);
     posicao = dados.posicaoEm || hoje;
     buf = REL.pdfMapa(dados.estoque, { parceria: nomeP, posicao });
+    const c = { V: 0, emDia: 0, atr: 0, qt: 0, D: 0, R: 0, C: 0, n: 0 };
+    ((dados.estoque && dados.estoque.empreendimentos) || []).forEach((e) => {
+      if (!Array.isArray(e.lotes) || !e.lotes.length) return;
+      empsNomes.push(e.nome);
+      e.lotes.forEach(([, k, det]) => { c.n++; if (k === "V") { c.V++; c[det && det.rel === "Q" ? "qt" : det && det.rel === "I" ? "atr" : "emDia"]++; } else if (c[k] != null) c[k]++; });
+    });
+    const pc = (v) => (c.n ? " (" + String(Math.round((v / c.n) * 1000) / 10).replace(".", ",") + "%)" : "");
+    numeros = [["Lotes no mapa", String(c.n)], ["Vendidos", c.V + pc(c.V)], ["Em dia", String(c.emDia)], ["Inadimplentes", String(c.atr)],
+      ["Quitados", String(c.qt)], ["Disponíveis", c.D + pc(c.D)], ["Reserva técnica / reservados", `${c.R} / ${c.C}`]];
   }
   const nome = REL.nomeArq(titulo + "-" + (p.partner_name || p.company_name || p.id) + "-" + hoje) + "." + formato;
-  return { nome, mime: REL.MIME[formato], buf, titulo, formato, parceria: nomeP };
+  return { nome, mime: REL.MIME[formato], buf, titulo, formato, parceria: nomeP, tipo, posicao, numeros, empsNomes,
+    sobre: REL.TIPOS[tipo].sobre, comoLer: REL.TIPOS[tipo].comoLer || [] };
 }
 
 function htmlEmailRel(r, extra) {
   const e = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  return `<div style="font-family:Arial,sans-serif;max-width:560px;color:#0f172a">
-    <div style="background:#2b5d49;color:#fff;padding:16px 20px;border-radius:12px 12px 0 0"><div style="font-size:11px;letter-spacing:.08em;opacity:.85">MOURA LEITE · PORTAL DO PARCEIRO</div><div style="font-size:18px;font-weight:bold;margin-top:4px">${e(r.titulo)}</div></div>
-    <div style="border:1px solid #e2e8f0;border-top:0;padding:16px 20px;border-radius:0 0 12px 12px">
-      <p style="margin:0 0 10px">Segue em anexo o relatório <b>${e(r.titulo)}</b> de <b>${e(r.parceria)}</b>.</p>
-      ${extra ? `<p style="margin:0 0 10px;color:#475569">${e(extra)}</p>` : ""}
-      <p style="margin:0;color:#64748b;font-size:12px">Valores brutos, pela posição do Integra. Nomes e documentos de clientes saem mascarados. Para dúvidas, responda este e-mail.</p>
+  const tit = (t) => `<div style="font-size:12px;font-weight:bold;color:#2b5d49;text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">${t}</div>`;
+  const pos = r.posicao ? String(r.posicao).slice(0, 10).split("-").reverse().join("/") : "";
+  const sobre = r.sobre ? r.sobre.charAt(0).toUpperCase() + r.sobre.slice(1) : "";
+  const fmt = r.formato === "xlsx" ? "planilha do Excel (.xlsx)" : "PDF";
+  const nums = (r.numeros || []).map(([k, v], i) => `<tr style="background:${i % 2 ? "#f8faf9" : "#fff"}"><td style="padding:7px 10px;color:#475569">${e(k)}</td><td style="padding:7px 10px;text-align:right;font-weight:bold;white-space:nowrap">${e(v)}</td></tr>`).join("");
+  const emps = (r.empsNomes || []).slice(0, 12);
+  return `<div style="font-family:Arial,sans-serif;max-width:600px;color:#0f172a;font-size:14px;line-height:1.5">
+    <div style="background:#2b5d49;color:#fff;padding:16px 20px;border-radius:12px 12px 0 0"><div style="font-size:11px;letter-spacing:.08em;opacity:.85">MOURA LEITE · PORTAL DO PARCEIRO</div><div style="font-size:19px;font-weight:bold;margin-top:4px">${e(r.titulo)}</div><div style="font-size:13px;opacity:.9;margin-top:2px">${e(r.parceria)}${pos ? " · posição de " + pos : ""}</div></div>
+    <div style="border:1px solid #e2e8f0;border-top:0;padding:4px 20px 18px;border-radius:0 0 12px 12px">
+      <p style="margin:14px 0 0">Olá! Segue em anexo (${fmt}) o relatório <b>${e(r.titulo)}</b> da parceria <b>${e(r.parceria)}</b>.</p>
+      ${sobre ? tit("O que é este documento") + `<p style="margin:0">${e(sobre)}</p>` : ""}
+      ${nums ? tit("Números principais") + `<table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;font-size:13px">${nums}</table>` : ""}
+      ${r.comoLer && r.comoLer.length ? tit("Como ler") + `<ul style="margin:0;padding-left:18px;color:#334155">${r.comoLer.map((t) => `<li style="margin:2px 0">${e(t)}</li>`).join("")}</ul>` : ""}
+      ${emps.length ? tit("Empreendimentos") + `<p style="margin:0;color:#334155">${emps.map(e).join(" · ")}${r.empsNomes.length > emps.length ? " · e mais " + (r.empsNomes.length - emps.length) : ""}</p>` : ""}
+      ${tit("Observações")}
+      <ul style="margin:0;padding-left:18px;color:#475569;font-size:13px">
+        <li>Posição${pos ? " de " + pos : ""}, com os dados do Sienge consolidados no Integra.</li>
+        <li>Valores brutos (valor de face), sem juros, multa ou correção.</li>
+        <li>Nomes e documentos dos clientes saem mascarados, para proteger os dados pessoais.</li>
+      </ul>
+      ${extra ? `<p style="margin:14px 0 0;color:#475569">${e(extra)}</p>` : ""}
+      <p style="margin:14px 0 0;color:#64748b;font-size:12px">Dúvidas? É só responder este e-mail que a equipe da Moura Leite recebe.</p>
     </div></div>`;
 }
 async function enviarRelatorio(r, para, rotulo, extra) {
@@ -634,4 +680,4 @@ module.exports = async function handler(req, res) {
   }
 };
 
-module.exports._interno = { quemPode, montarResumo };
+module.exports._interno = { quemPode, montarResumo, htmlEmailRel };

@@ -12,8 +12,10 @@ const configurada = () => !!(process.env.AZURE_SPEECH_KEY && process.env.AZURE_S
 const escXml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
 // Texto bom de ouvir: sem links, markdown e emojis.
-function limpar(texto) {
-  return String(texto || "")
+// 13/12/2026 (Z67): valores em reais falados exatos (Área do cliente); resumir = true só no Pergunte ao Integra.
+function limpar(texto, resumir) {
+  const F = require("../../vistoria-app/fala-numeros.js");
+  return (resumir ? F.falaNumeros : F.falaExata)(String(texto || ""))
     .replace(/<sugest(?:o|õ)es>[\s\S]*?(?:<\/sugest(?:o|õ)es>|$)/gi, "")
     .replace(/https?:\/\/\S+/g, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/[*_`#>]/g, "")
@@ -25,8 +27,8 @@ function limpar(texto) {
 
 // SSML pt-BR; datas dd/mm/aaaa lidas como data ("quinze de janeiro de dois mil e vinte e sete").
 // velocidade: % sobre o normal (−30 a +30), das Configurações gerais do app; padrão +5%.
-function ssml(texto, voz, velocidade) {
-  const partes = limpar(texto).split(/(\b\d{2}\/\d{2}\/\d{4}\b)/);
+function ssml(texto, voz, velocidade, jaLimpo) {
+  const partes = (jaLimpo ? String(texto) : limpar(texto)).split(/(\b\d{2}\/\d{2}\/\d{4}\b)/);
   const corpo = partes.map((p, i) => (i % 2 ? `<say-as interpret-as="date" format="dmy">${escXml(p)}</say-as>` : escXml(p))).join("");
   const v = /^[a-z]{2}-[A-Z]{2}-[A-Za-z]+Neural$/.test(String(voz || "")) ? voz : VOZ_PADRAO;
   const n = Number.isFinite(Number(velocidade)) && velocidade !== "" && velocidade != null ? Math.max(-30, Math.min(30, Math.round(Number(velocidade)))) : 5;
@@ -37,7 +39,7 @@ async function sintetizar(texto, opts) {
   const o = opts || {};
   const chave = o.chave || process.env.AZURE_SPEECH_KEY, regiao = o.regiao || process.env.AZURE_SPEECH_REGION;
   if (!chave || !regiao) return { indisponivel: true };
-  const limpo = limpar(texto);
+  const limpo = limpar(texto, !!o.resumirNumeros);
   if (!limpo) throw Object.assign(new Error("Nada para falar."), { http: 400 });
   const reg = String(regiao).toLowerCase().replace(/[^a-z0-9]/g, "");
   const f = o.fetch || fetch;
@@ -53,7 +55,7 @@ async function sintetizar(texto, opts) {
         "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
         "User-Agent": "integra-area-cliente"
       },
-      body: ssml(limpo, o.voz || process.env.AZURE_SPEECH_VOICE, o.velocidade)
+      body: ssml(limpo, o.voz || process.env.AZURE_SPEECH_VOICE, o.velocidade, true)
     });
   } catch (e) {
     throw Object.assign(new Error(e && e.name === "AbortError" ? "A voz demorou para responder." : "Não foi possível gerar a voz agora."), { http: 502 });

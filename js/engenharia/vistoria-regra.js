@@ -176,13 +176,15 @@
    * clientes: vistoria_batimento do dia; pmp: { contractId: pmp3m }.
    * Devolve { gatilho: [...], breve: [...] } (cada item = { cliente, chaves, atraso, pmp, cc, cidade }).
    */
-  function avaliar({ clientes, idx, regra, hoje, pmp }) {
+  // 13/12/2026: comConstrucaoLote(c) opcional (marcação manual / satélite, js/engenharia/construcao-regra.js).
+  function avaliar({ clientes, idx, regra, hoje, pmp, comConstrucaoLote }) {
     const r = regra || PADRAO;
     const gatilho = [], breve = [];
     (clientes || []).forEach((c) => {
       if (!c || c.subjudice) return;
       const s = situacao(c, idx, r, hoje);
       if (s.comConstrucao || s.aberta || s.recente) return;
+      if (typeof comConstrucaoLote === "function" && comConstrucaoLote(c)) return;
       const cc = ccDoCliente(c);
       const info = r.ccs[cc] || {};
       const contrato = String(c.saleId || c.contractId || c.id || "");

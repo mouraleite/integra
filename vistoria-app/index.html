@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="Moura Leite">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="/vistoria-app/app.css?v=713ebeea5d">
+  <link rel="stylesheet" href="/vistoria-app/app.css?v=6aa58252b4">
   <style>
     :root { --verde: #105436; --verde2: #1b8253; --claro: #e7f6ee; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0; --fundo: #f4f7f5; --laranja: #d97706; --roxo: #7c3aed; }
     * { box-sizing: border-box; }
@@ -97,7 +97,8 @@
       function sair() { setTimeout(some, Math.max(0, min - (Date.now() - t0))); }
       if (document.readyState === "complete") sair(); else window.addEventListener("load", sair);
       setTimeout(some, 9000);
-      window.fecharAbertura = some;
+      // 13/12/2026: a tela de entrar não derruba mais a abertura na hora: ela fica no mínimo 2,5 s (antes só piscava).
+      window.fecharAbertura = function () { min = Math.min(min, 2500); sair(); };
     })();
   </script>
   <div id="raiz"><div class="carregando"><div class="giro"></div>Carregando…</div></div>
@@ -115,12 +116,14 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script defer src="/js/comercial/comercial.js?v=26df4f9e4e"></script>
   <script defer src="/js/comercial/comercial-abas.js?v=ef45a03e0f"></script>
-  <script defer src="/vistoria-app/vendas.js?v=c496e0385c"></script>
+  <script defer src="/vistoria-app/vendas.js?v=c417b1c4b8"></script>
   <script defer src="/vistoria-app/risco.js?v=2065c69c1e"></script>
   <script defer src="/vistoria-app/graficos.js?v=b4a93a1112"></script>
   <script defer src="/vistoria-app/obras.js?v=0c12623bb6"></script>
   <script defer src="/vistoria-app/mkt.js?v=b03534170e"></script>
-  <script defer src="/vistoria-app/estoque.js?v=219c1ec7f3"></script>
+  <script defer src="/vistoria-app/estoque.js?v=81402b9f04"></script>
+  <script defer src="/vistoria-app/checklist-lotes.js?v=2376f9e0d5"></script>
+  <script defer src="/vistoria-app/reservas-cv.js?v=4af7ec3d77"></script>
   <script defer src="/js/compras/compras-indicadores.js?v=67308b1fc6"></script>
   <script defer src="/js/nucleo/br-calendar.js?v=cae2890bd9"></script>
   <script defer src="/js/engenharia/vistoria-regra.js?v=04ef7ed63b"></script>
@@ -129,8 +132,9 @@
   <script defer src="/vistoria-app/financiamento.js?v=27692bcbf9"></script>
   <script defer src="/vistoria-app/cobranca.js?v=8e6bbc728b"></script>
   <script defer src="/vistoria-app/juridico.js?v=c9d6e8c788"></script>
-  <script defer src="/vistoria-app/parceiros.js?v=17e96ca53a"></script>
-  <script defer src="/vistoria-app/pergunte.js?v=96d41e2c78"></script>
-  <script defer src="/vistoria-app/app.js?v=f4db99c91a"></script>
+  <script defer src="/vistoria-app/parceiros.js?v=65d821613c"></script>
+  <script defer src="/vistoria-app/fala-numeros.js?v=2"></script>
+  <script defer src="/vistoria-app/pergunte.js?v=61c8d56b3e"></script>
+  <script defer src="/vistoria-app/app.js?v=90bd4c91ea"></script>
 </body>
 </html>

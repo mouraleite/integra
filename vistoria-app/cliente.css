@@ -718,6 +718,29 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .ag-salvar { margin-top: 18px; width: 100%; }
 .ag-item.novo { border-color: #16a34a; background: #f0fdf4; }
 
+/* 13/12/2026: troca de vencimento — de/para em dois blocos, linha do tempo e barra de etapas em Meus pedidos. */
+.vc-de-para { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin: 14px 0 8px; }
+.vc-de-para > i { font-style: normal; font-size: 1.5rem; color: #94a3b8; text-align: center; }
+.vc-dia { background: #f6f8f7; border: 1px solid #e2e8f0; border-radius: var(--raio, 12px); padding: 10px 8px; text-align: center; }
+.vc-dia span { display: block; font-size: .78rem; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+.vc-dia b { display: block; font-size: 2.2rem; line-height: 1.1; color: #334155; }
+.vc-dia small { color: #64748b; font-size: .78rem; }
+.vc-dia.novo { background: #ecfdf3; border-color: #86c9a3; }
+.vc-dia.novo b, .vc-dia.novo span { color: #105436; }
+.vc-frase { margin: 6px 0 12px; font-size: .95rem; color: #334155; line-height: 1.45; }
+.vc-passos { list-style: none; margin: 12px 0; padding: 0 0 0 4px; }
+.vc-passos li { position: relative; padding: 0 0 14px 26px; }
+.vc-passos li::before { content: ""; position: absolute; left: 0; top: 3px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #cbd5e1; background: #fff; }
+.vc-passos li::after { content: ""; position: absolute; left: 8px; top: 20px; bottom: 0; width: 2px; background: #e2e8f0; }
+.vc-passos li:last-child::after { display: none; }
+.vc-passos li.ok::before { background: #16a34a; border-color: #16a34a; }
+.vc-passos li.agora::before { border-color: #16a34a; box-shadow: 0 0 0 3px #dcfce7; }
+.vc-passos li b { display: block; color: #0f172a; }
+.vc-passos li small { color: #64748b; }
+.vc-barra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 0 4px; }
+.vc-barra span { font-size: .7rem; text-align: center; color: #94a3b8; padding-top: 6px; border-top: 4px solid #e2e8f0; }
+.vc-barra span.ok { color: #105436; border-top-color: #16a34a; font-weight: 600; }
+
 /* 12/12/2026: lotes quitados: parabéns único, lista ao tocar e as duas opções da escritura por lote. */
 .qc-varios .qc-mais summary { list-style: none; display: inline-block; background: #fff; border: 1px solid #86efac; border-radius: 99px; padding: 8px 16px; margin: 2px 0 10px; }
 .qc-varios .qc-mais summary::-webkit-details-marker { display: none; }
@@ -730,3 +753,85 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .qc-varios .qc-ajuda { background: #128c4a; color: #fff; border: 1px solid #128c4a; }
 .qc-varios .qc-feito { font-size: .78rem; font-weight: 700; color: #15803d; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .qc-varios .qc-desf { border: 0; background: none; color: var(--suave); font: inherit; font-size: .72rem; text-decoration: underline; cursor: pointer; padding: 0; }
+/* 12/12/2026 (Z39): documentos do contrato e matrícula do lote quitado. */
+.doc-bt { margin-top: 8px; }
+.dc-doc .cs-bt + .cs-bt { padding: 8px 10px; }
+.vazio-doc { border: 1px dashed #cbd5e1; border-radius: 12px; padding: 16px; text-align: center; color: #475569; font-size: .9rem; background: #f8fafc; }
+.mt-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.mt-add .btn { display: flex; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; }
+.qc-varios .qc-env { font-size: .78rem; font-weight: 700; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 8px 10px; }
+.qc-varios .qc-refazer { font-size: .76rem; color: #9a3412; background: #fff7ed; border: 1px solid #fdba74; border-radius: 10px; padding: 7px 10px; margin-bottom: 6px; }
+
+/* 13/12/2026: contrato com o jurídico, aviso formal. Botão do financiamento alinhado à largura do cartão. */
+.alerta.jur-formal { background: #fef2f2; border: 1px solid #fca5a5; border-left: 5px solid #b91c1c; align-items: flex-start; flex-wrap: wrap; }
+.alerta.jur-formal b { color: #7f1d1d; }
+.alerta.jur-formal small { color: #450a0a; line-height: 1.4; }
+.alerta.jur-formal .btn { width: 100%; height: 42px; margin-top: 4px; background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.st.k-jur { background: #fee2e2; color: #991b1b; }
+.casa-card { flex-wrap: wrap; }
+.casa-card .cc-txt { flex: 1; min-width: 0; }
+.casa-card .cc-wa { align-self: stretch; width: 100%; justify-content: center; text-align: center; }
+.casa-card > .cc-wa { flex: 0 0 100%; margin-top: 4px; }
+.casa-card > .cc-cred { flex: 0 0 100%; margin-top: 2px; text-align: center; }
+
+/* 13/12/2026: lote quitado: escritura e registro com pergunta e duas opções lado a lado. */
+.qc-varios .qc-reg-tit { text-align: left; font-size: .82rem; font-weight: 800; color: #0f172a; margin: 14px 0 8px; display: flex; align-items: center; gap: 8px; }
+.qc-varios .qc-reg-tit span { font-size: .7rem; font-weight: 700; color: #9a3412; background: #fff7ed; border: 1px solid #fdba74; border-radius: 99px; padding: 2px 8px; }
+.qc-varios .qc-lista li { background: #fff; border: 1px solid #d1fae5; border-radius: 14px; padding: 12px; gap: 10px; box-shadow: 0 1px 3px rgba(15,23,42,.05); }
+.qc-varios .qc-lt { display: flex; align-items: center; gap: 10px; }
+.qc-varios .qc-pin { flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; background: #ecfdf5; display: grid; place-items: center; font-size: 1rem; }
+.qc-varios .qc-lt b { font-size: .95rem; color: #0f172a; margin: 0; }
+.qc-varios .qc-lt em { font-size: .72rem; }
+.qc-varios .qc-perg { margin: 2px 0 0; font-size: .84rem; font-weight: 700; color: #334155; text-align: left; }
+.qc-varios .qc-opc { grid-template-columns: 1fr 1fr; gap: 8px; }
+.qc-varios .qc-opc .qc-op { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; border-radius: 12px; min-height: 86px; justify-content: center; }
+.qc-varios .qc-op > span { font-size: 1.35rem; line-height: 1; margin-bottom: 4px; }
+.qc-varios .qc-op b { font-size: .88rem; color: inherit; margin: 0; }
+.qc-varios .qc-op small { font-size: .72rem; font-weight: 500; margin: 0; color: inherit; opacity: .85; }
+.qc-varios .qc-tem { background: #f0fdf4; color: #15803d; border: 1.5px solid #86efac; }
+.qc-varios .qc-ajuda { background: #fff; color: #0f3d5e; border: 1.5px solid #bfdbfe; }
+.qc-varios .qc-tem:active, .qc-varios .qc-ajuda:active { transform: scale(.98); }
+
+/* 13/12/2026: dias do envio em grade de calendário (1 a 28). */
+.ag-dias { display: grid !important; grid-template-columns: repeat(7, 1fr); gap: 6px; overflow: visible; }
+.ag-dias button { min-width: 0; width: 100%; height: 40px; padding: 0; border-radius: 10px; font-weight: 700; }
+
+/* 13/12/2026 (Z64): documento padrão gerado pelo assistente no chat e o Baixar em Meus pedidos. */
+.ch-dp { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.ch-dp .btn { white-space: normal; height: auto; min-height: 48px; }
+.ch-dp small { display: block; color: var(--suave); font-size: .76rem; text-align: center; }
+.ch-dp-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.ch-dp-form b { font-size: .86rem; }
+.ch-dp-form label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; color: var(--suave); }
+.ch-dp-form input { height: 44px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 1rem; box-sizing: border-box; }
+.pedido .ped-baixar { margin-top: 8px; width: 100%; }
+
+/* 13/12/2026 (Z65): Início mais leve. Lote quitado num cartão compacto, depois dos avisos e dos contratos. */
+.qc2 { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 16px; padding: 12px 14px; margin: 4px 0 12px; }
+.qc2-cab { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: .95rem; }
+.qc2-cab b { color: var(--verde); }
+.qc2-cab span { font-size: .74rem; color: var(--suave); }
+.qc2-lista { list-style: none; margin: 8px 0 0; padding: 0; }
+.qc2-lista li { padding: 8px 0; border-top: 1px solid #dcfce7; }
+.qc2-lt { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qc2-lt b { font-size: .88rem; color: #0f172a; }
+.qc2-lista small { display: block; font-size: .72rem; color: var(--suave); margin-top: 1px; }
+.qc2-selo { flex-shrink: 0; font-size: .7rem; font-weight: 700; color: #15803d; background: #fff; border: 1px solid #bbf7d0; border-radius: 99px; padding: 2px 8px; }
+.qc2-esc { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.qc2-esc span { font-size: .8rem; font-weight: 700; color: #334155; }
+.qc2-esc > div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.qc2-bt { display: block; text-align: center; font: inherit; font-size: .78rem; font-weight: 700; padding: 8px 6px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #334155; text-decoration: none; cursor: pointer; }
+.qc2-bt.sim { border-color: #86efac; color: #15803d; }
+.qc2-refazer { margin-top: 6px; font-size: .74rem; color: #9a3412; background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 6px 8px; }
+.qc2-mais summary { cursor: pointer; font-size: .8rem; font-weight: 700; color: var(--verde); padding: 8px 0 0; list-style: none; }
+.qc2-mais summary::-webkit-details-marker { display: none; }
+.qc2-mais summary::after { content: " ▾"; } .qc2-mais[open] summary::after { content: " ▴"; }
+.qc2-inv { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #bbf7d0; font-size: .78rem; color: #0f3d5e; text-decoration: none; }
+.qc2-inv b { color: #0f3d5e; white-space: nowrap; }
+.alerta small.al-1l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 13/12/2026: convite para virar investidor, num cartão próprio abaixo da casa própria. */
+.inv-card { text-align: center; background: linear-gradient(160deg, #eff6ff, #e0f2fe); border: 1px solid #bfdbfe; border-radius: 18px; padding: 16px; margin: 12px 0; }
+.inv-card b { display: block; color: #0f3d5e; font-size: 1rem; }
+.inv-card small { display: block; color: var(--suave); font-size: .8rem; margin: 6px 0 12px; }
+.inv-card .inv-bt { background: #0f3d5e; text-decoration: none; width: auto; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; }

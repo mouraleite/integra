@@ -16,10 +16,9 @@ const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { cadastrosAtivos } = require("../../lib/integra-auth");
 const TELAS = require("../../lib/integra-telas.json");
 
-const MODELO = "claude-opus-5-5";
+const Modelos = require("../../lib/claude-modelos");
 const MAX_DIA = 40;
 const MAX_VOLTAS = 4;
-const PRECO = { in: 4, out: 20, cacheLe: 0.2, cacheGrava: 5 };
 const AREA_BRUTA_M2 = 20000;
 const db = () => supabaseAdmin();
 
@@ -33,7 +32,8 @@ async function acessoDe(email) {
   const cad = await cadastrosAtivos(email);
   if (cad === null) throw Object.assign(new Error("Não consegui conferir o seu cadastro no Integra. Tente de novo."), { http: 503 });
   if (!cad.length) throw Object.assign(new Error("Seu usuário não está cadastrado ou está inativo no Integra."), { http: 403 });
-  const admin = cad.some((x) => normal(x.perfil) === "ADMINISTRADOR");
+  const admin = cad.some((x) => /^ADMINISTRADOR( PRINCIPAL)?$/.test(normal(x.perfil)));
+  const principal = cad.some((x) => normal(x.perfil) === "ADMINISTRADOR PRINCIPAL");
   const nomes = [...new Set(cad.map((x) => String(x.perfil || "").trim()).filter(Boolean))];
   let perms = {};
   if (!admin && nomes.length) {
@@ -49,7 +49,7 @@ async function acessoDe(email) {
     const base = k.replace(/_(acessar|visualizar|editar)$/, "");
     return base !== k && temBase(base);
   };
-  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, temBase, temChave };
+  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, principal, temBase, temChave };
 }
 
 // Módulos do app (vistoria-app/app.js, MODULOS): o que cada um mostra e quem vê.
@@ -256,16 +256,21 @@ const FERRAMENTAS = [
 const TODAS_AREAS = ["Estoque de lotes", "Vendas e distratos", "Carteira e cobrança", "Evolução da inadimplência", "Jurídico", "Gastos pagos (contas pagas)", "Obras", "Compras", "Marketing", "Financiamento", "Parceiros"];
 
 const SAIDA = {
-  type: "object", additionalProperties: false, required: ["resposta", "relatorio"],
+  type: "object", additionalProperties: false, required: ["resposta", "nao_sei", "ensinados_usados", "receita", "relatorio"],
   properties: {
+    // 14/12/2026: caminho genérico para o Haiku repetir em perguntas parecidas (só quando o sistema pedir MODO APRENDER).
+    receita: { type: "string", description: "Vazio, a não ser que as instruções peçam MODO APRENDER." },
     resposta: { type: "string", description: "Resposta curta em português, texto simples (listas com '- ')." },
+    // 13/12/2026: true quando não achou a informação nas ferramentas nem sabe onde fica no Integra (vira pergunta para a equipe).
+    nao_sei: { type: "boolean", description: "true quando você não achou a informação nas ferramentas nem no 'Como achar no Integra', ou não sabe em que tela ela fica. false quando respondeu, ou quando só faltou permissão da pessoa." },
+    ensinados_usados: { type: "array", items: { type: "string" }, description: "Ids [L...] do 'Como achar no Integra' que você usou na resposta; [] se nenhum" },
     relatorio: {
       type: "object", additionalProperties: false, required: ["gerar", "titulo", "kpis", "secoes"],
       properties: {
         gerar: { type: "boolean", description: "true quando a pessoa pediu relatório/PDF ou a resposta tem uma tabela que vale exportar" },
         titulo: { type: "string" },
         // 13/12/2026: relatório em formato de dashboard (indicadores e gráficos antes de texto).
-        kpis: { type: "array", description: "3 a 6 indicadores do topo, sempre com um saldo/líquido ou variação", items: { type: "object", additionalProperties: false, required: ["rotulo", "valor", "sub", "tom"],
+        kpis: { type: "array", description: "3 a 6 indicadores do topo, o mais importante primeiro (os 2 primeiros aparecem na conversa); sempre um saldo/líquido ou variação", items: { type: "object", additionalProperties: false, required: ["rotulo", "valor", "sub", "tom"],
           properties: { rotulo: { type: "string" }, valor: { type: "string", description: "Já formatado (R$ 1.234,56 / 57 / 12,5%)" }, sub: { type: "string", description: "Linha curta abaixo (ex.: '+12% sobre 2025'); vazio se não houver" }, tom: { type: "string", enum: ["neutro", "bom", "ruim", "destaque"] } } } },
         secoes: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "texto", "grafico", "colunas", "linhas"],
           properties: { titulo: { type: "string" }, texto: { type: "string", description: "No máximo 1 frase; vazio se o gráfico/tabela falam sozinhos" },
@@ -278,12 +283,25 @@ const SAIDA = {
   }
 };
 
-function sistema(acesso, liberadas, nomeBot) {
+// 13/12/2026: primeiro nome de quem está logado (sem nome cadastrado, a parte do e-mail antes do ponto).
+function primeiroNome(acesso) {
+  const base = String((acesso && acesso.nome) || "").trim().split(/\s+/)[0] || String((acesso && acesso.email) || "").split("@")[0].split(/[._-]/)[0] || "";
+  return base ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase() : "";
+}
+
+function sistema(acesso, liberadas, nomeBot, ensinado) {
+  const pessoa = primeiroNome(acesso);
   const sem = TODAS_AREAS.filter((x) => liberadas.indexOf(x) < 0);
-  return `Você é o "Pergunte ao Integra"${nomeBot ? ` e se chama ${nomeBot} (use esse nome quando se apresentar)` : ""}, assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
+  return `Você é o "Pergunte ao Integra"${nomeBot ? ` e se chama ${nomeBot}` : ""}, assistente interno da Moura Leite Loteamentos no app de gestão. Responde dúvidas de quem trabalha na empresa sobre o Integra (o sistema), o app de gestão, os processos e os números das áreas.
 Quem pergunta: ${acesso.nome || acesso.email} (perfil: ${acesso.admin ? "ADMINISTRADOR" : acesso.perfil || "sem perfil"}). Hoje é ${hojeSP()}.
 Áreas de números liberadas para esta pessoa (pelas permissões do Integra): ${liberadas.length ? liberadas.join(", ") : "nenhuma"}.
 Áreas sem acesso para esta pessoa: ${sem.length ? sem.join(", ") : "nenhuma"}.
+
+Jeito de falar (13/12/2026):
+- Nunca se apresente nem diga seu nome: a pessoa já sabe que fala com o Integra. Só diga o nome se perguntarem.
+- Fale como um colega de trabalho próximo: informal, simpático e respeitoso, ainda no ambiente corporativo. Sem gírias e no máximo 1 emoji.
+- Deixe a pessoa pedir (13/12/2026): a um cumprimento sem pergunta ("oi", "bom dia", "tudo bem?") responda em 1 frase, só cumprimentando e perguntando em que pode ajudar (ex.: "Oi, Israel! Em que posso te ajudar?"). Não liste áreas, telas nem o que você sabe fazer, a não ser que a pessoa pergunte o que você faz ou o que pode perguntar. Também não termine respostas oferecendo outras opções ("posso ver também X, Y…"): responda só o que foi pedido.
+- ${pessoa ? `Chame a pessoa pelo primeiro nome, ${pessoa}, em toda resposta, uma vez e de forma natural (ex.: "Oi, ${pessoa}! …", "${pessoa}, achei aqui: …").` : "Trate a pessoa com proximidade, sem formalidade excessiva."}
 
 Regras:
 - Só afirme números, nomes de telas e regras que vieram das ferramentas. Nunca invente nem estime.
@@ -292,18 +310,26 @@ Regras:
 - Quem pergunta é gerente ou diretor, no app de gestão: foque em números, resultados e onde ver cada coisa. Não oriente atendimento ao cliente (boleto, troca de vencimento, extrato…); se perguntarem, diga que isso é tratado pela equipe de Relacionamento no Integra.
 - Gastos, despesas, custos, "quanto pagamos/gastamos": use gastos_pagos (se estiver liberada) com o centro de custo, o plano financeiro e/ou o departamento da pergunta. Se ela devolver opções (pergunte_qual), pergunte qual. Dê o total de cada ano e a diferença (R$ e %), e repita os avisos de período parcial. Ao comparar anos, compare o mesmo período (ex.: jan–dez/2026 parcial com jan–dez/2025 até o mesmo dia) e explique a diferença pelos grupos que mais mudaram (por_ano de cada grupo). Uma chamada só basta.
 - Não há dados pessoais de clientes aqui; não peça nem cite CPF, nome de cliente ou telefone.
-- Resposta curta e direta (até 8 linhas), em português do Brasil, texto simples com listas "- " quando ajudar. Valores em R$ com vírgula (R$ 1.234,56), datas dd/mm/aaaa, percentuais com vírgula.
+- Resposta curta e direta (até 4 linhas; 1 ou 2 frases quando der). Não conte o que você consultou, quais ferramentas usou nem que menus olhou: dê só a resposta, em português do Brasil, texto simples com listas "- " quando ajudar. Valores em R$ com vírgula (R$ 1.234,56), datas dd/mm/aaaa, percentuais com vírgula.
 - relatorio: gerar=true quando a pessoa pedir relatório, PDF, tabela ou "me manda", ou quando a resposta tiver números por empreendimento/mês que valem uma tabela. Com gerar=false, mande titulo "", kpis [] e secoes [].
-- O relatório é um DASHBOARD de uma página (A4), para gestor ler em segundos. Sempre assim:
-  1) kpis: 3 a 6 indicadores com o valor já formatado. Inclua SEMPRE um saldo/líquido ou variação pronto, para ninguém fazer conta (ex.: vendas − distratos = vendas líquidas; 2026 × 2025 em R$ e %; verba − gasto = disponível). tom "bom"/"ruim" para o que melhora/piora, "destaque" para o principal.
-  2) seções com gráfico: evolução no tempo → "linha" ou "barras" (rótulos curtos: jan/26); ranking ou comparação entre itens → "barras_horizontais" (até 12 itens). Valores numéricos puros (sem R$). Até 3 séries (ex.: Vendas, Distratos, Líquido).
-  3) tabela curta (até 15 linhas, até 6 colunas) com uma coluna de saldo/total quando houver entradas e saídas, e linha "Total" no fim.
-  4) texto: no máximo 1 frase por seção. Nada de parágrafos: o que cabe num número vai para kpis.`;
+- Conversa x relatório (14/12/2026): com gerar=true, a resposta da conversa é só o essencial: 1 ou 2 frases com o número principal (no máximo 2 números), sem listas nem detalhamento, terminando com "Os detalhes estão no relatório em PDF logo abaixo." Todo o detalhe vai para o relatório.
+- O relatório (PDF de uma página, A4) precisa ser muito organizado, alinhado e sem informação repetida. Sempre nesta estrutura:
+  1) kpis: 3 a 6 indicadores com o valor já formatado, o mais importante primeiro (os 2 primeiros também aparecem na conversa). Inclua SEMPRE um saldo/líquido ou variação pronto, para ninguém fazer conta (ex.: vendas − distratos = vendas líquidas; 2026 × 2025 em R$ e %; verba − gasto = disponível). tom "destaque" só no 1º; "bom"/"ruim" para o que melhora/piora. Rótulos curtos (até 3 palavras) e "sub" curto, sem repetir o valor.
+  2) seções (2 a 4), da visão geral para o detalhe, cada uma com um assunto diferente e título curto sem numeração (ex.: "Evolução mensal", "Por empreendimento"). Cada seção tem um gráfico e/ou uma tabela:
+     - evolução no tempo → "linha" ou "barras" (rótulos curtos: jan/26); ranking ou comparação entre itens → "barras_horizontais" (até 12 itens). Valores numéricos puros (sem R$). Até 3 séries com nomes curtos (ex.: Vendas, Distratos, Líquido).
+     - tabela curta (até 15 linhas, até 5 colunas): 1ª coluna é o item (mês, empreendimento…), as demais são números no mesmo formato em todas as linhas (R$ com vírgula, ou quantidade, ou %), com coluna de saldo quando houver entradas e saídas e linha "Total" no fim. Mesmos nomes de coluna e mesma ordem em todas as tabelas do relatório.
+  3) Sem repetição: cada número aparece uma vez só no relatório. O que está nos kpis não volta em texto nem em outra tabela; duas seções não mostram o mesmo recorte; não crie uma seção só para repetir um total. A única repetição aceita é o gráfico mostrar os mesmos valores da tabela da mesma seção.
+  4) texto: vazio na maioria das seções; no máximo 1 frase curta quando trouxer algo que não está nos números (ex.: um aviso de período parcial). Nunca repita valores no texto.
+- nao_sei: true quando você não achou a resposta nas ferramentas nem no "Como achar no Integra" abaixo, ou não sabe em que tela a informação fica. Nesse caso responda em 1 ou 2 frases curtas, só isto: que ainda não tem essa informação e que vai trazer quando tiver mais detalhes (ex.: "Ainda não tenho esse dado, Israel. Vou trazer assim que tiver mais detalhes."). Não explique o motivo, não cite ferramentas, não sugira telas nem menus, não dê números parciais. Não é nao_sei quando só falta permissão (aí oriente pedir acesso).${ensinado ? `
+
+Como achar no Integra (ensinado pela equipe; vale como fonte, cite o caminho e marque o id em ensinados_usados quando usar):
+${ensinado}` : ""}`;
 }
 
 // 11/12/2026: dúvida falada (até 1 minuto), transcrita automaticamente.
-const VOZ = `Esta pergunta foi FALADA (até 1 minuto) e transcrita automaticamente: pode ter palavras trocadas pelo som, repetições e o raciocínio da pessoa montado aos poucos.
-- Antes de responder, organize o racional: comece a resposta com "Entendi: " e a dúvida em uma frase (ou em até 3 itens "- " se forem várias).
+const regraVoz = (nome) => `Esta pergunta foi FALADA (até 1 minuto) e transcrita automaticamente: pode ter palavras trocadas pelo som, repetições e o raciocínio da pessoa montado aos poucos.
+- Antes de responder, organize o racional: comece a resposta com "Entendi${nome ? ", " + nome : ""}: " e a dúvida em poucas palavras.
+- A resposta vai ser lida em voz alta: até 3 frases curtas, sem listas longas. Números grandes podem vir completos no texto (a fala resume sozinha).
 - Se uma palavra parecer errada pela transcrição, use o sentido mais provável pelo contexto do Integra; se mudar a resposta, diga qual entendeu.
 - As demais regras continuam: só números das ferramentas, nada inventado.`;
 
@@ -314,12 +340,14 @@ const VOZ = `Esta pergunta foi FALADA (até 1 minuto) e transcrita automaticamen
 const LACUNA = /n[aã]o (tenho|consigo|encontrei|est[aã]o? liberad|h[aá] (dados|ferramenta))/i;
 const chaveHist = (d) => "settings/pergunte_historico_" + (d || hojeSP()).slice(0, 7);
 const limparTexto = (t) => String(t || "").replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, "***").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "***").replace(/\s+/g, " ").trim().slice(0, 300);
+// 13/12/2026: o Claude marca nao_sei; o regex fica de reserva (resposta "não tenho/não encontrei" sem ferramenta de números).
+const ehLacuna = (out) => !!(out && (out.nao_sei || (!(out.ferramentas || []).some((f) => f !== "telas_do_integra") && LACUNA.test(out.resposta || ""))));
 async function registrarPergunta(texto, out) {
   try {
     const chave = chaveHist();
     const v = await lerSetting(chave);
     const itens = Array.isArray(v.itens) ? v.itens : [];
-    itens.push({ d: hojeSP(), p: limparTexto(texto), f: out.ferramentas || [], r: !!out.relatorio, l: !(out.ferramentas || []).some((f) => f !== "telas_do_integra") && LACUNA.test(out.resposta || "") });
+    itens.push({ d: hojeSP(), p: limparTexto(texto), f: out.ferramentas || [], r: !!out.relatorio, l: ehLacuna(out), m: String(out.degrau || "").slice(0, 1), rc: out.comReceita ? 1 : 0 });
     await db().from("configuracoes").upsert({ chave, valor: { itens: itens.slice(-3000) } }, { onConflict: "chave" });
   } catch (e) { console.warn("[pergunte] histórico: " + e.message); }
 }
@@ -337,7 +365,14 @@ async function aprendizado(acesso) {
     c.n++;
   });
   const sugestoes = Object.values(cont).filter((c) => c.n >= 2).sort((x, y) => y.n - x.n).slice(0, 4).map((c) => c.p);
-  const lacunas = acesso.admin ? lst.filter((x) => x && x.l).slice(-8).reverse().map((x) => x.d.slice(8, 10) + "/" + x.d.slice(5, 7) + " · " + x.p) : [];
+  let lacunas = [];
+  if (acesso.admin) {
+    // 13/12/2026: com a situação (aberta / respondida pela equipe), vinda das perguntas sem resposta.
+    const doc = await lerSetting(Lacunas.DOC).catch(() => ({}));
+    const L = (Array.isArray(doc.itens) ? doc.itens : []).filter((x) => x && x.status !== "descartada").slice(-8).reverse();
+    lacunas = L.length ? L.map((x) => String(x.em || "").slice(8, 10) + "/" + String(x.em || "").slice(5, 7) + " · " + x.pergunta + (x.status === "respondida" ? " · ✓ respondida" : " · aberta") + ((x.vezes || 1) > 1 ? " (" + x.vezes + "×)" : ""))
+      : lst.filter((x) => x && x.l).slice(-8).reverse().map((x) => x.d.slice(8, 10) + "/" + x.d.slice(5, 7) + " · " + x.p);
+  }
   return { sugestoes, lacunas, total_mes: lst.filter((x) => x && String(x.d || "").slice(0, 7) === hoje.slice(0, 7)).length };
 }
 
@@ -357,7 +392,6 @@ async function registrarUso(u, email, usd) {
     await db().from("configuracoes").upsert({ chave: u.chave, valor: v }, { onConflict: "chave" });
   } catch (e) { console.warn("[pergunte] uso: " + e.message); }
 }
-const custo = (u) => !u ? 0 : ((u.input_tokens || 0) * PRECO.in + (u.output_tokens || 0) * PRECO.out + (u.cache_read_input_tokens || 0) * PRECO.cacheLe + (u.cache_creation_input_tokens || 0) * PRECO.cacheGrava) / 1e6;
 
 function historico(h) {
   const L = (Array.isArray(h) ? h : []).slice(-8)
@@ -387,7 +421,19 @@ function limparSaida(o) {
     linhas: (Array.isArray(x.linhas) ? x.linhas : []).slice(0, 200).map((l) => (Array.isArray(l) ? l : []).slice(0, 10).map((c) => s(c, 120)))
   }));
   const kpis = (Array.isArray(rel.kpis) ? rel.kpis : []).slice(0, 6).map((k) => ({ rotulo: s(k && k.rotulo, 40), valor: s(k && k.valor, 30), sub: s(k && k.sub, 60), tom: TONS.indexOf(k && k.tom) >= 0 ? k.tom : "neutro" })).filter((k) => k.rotulo && k.valor);
-  return { resposta: s(o && o.resposta, 4000), relatorio: rel.gerar && (secoes.length || kpis.length) ? { titulo: s(rel.titulo, 150) || "Relatório", kpis, secoes } : null };
+  // 14/12/2026: tira repetições (KPI igual, seção com o mesmo título, texto que só repete um valor dos KPIs).
+  const vistos = new Set();
+  const kpisU = kpis.filter((k) => { const c = (k.rotulo + "|" + k.valor).toLowerCase(); if (vistos.has(c)) return false; vistos.add(c); return true; });
+  const valoresKpi = kpisU.map((k) => k.valor.replace(/\s+/g, " ").trim()).filter((v) => /\d/.test(v));
+  const titulos = new Set();
+  const secoesU = secoes.filter((x) => {
+    const t = x.titulo.trim().toLowerCase();
+    if (t && titulos.has(t)) return false;
+    if (t) titulos.add(t);
+    return true;
+  }).map((x) => (x.texto && valoresKpi.some((v) => x.texto.indexOf(v) >= 0) ? Object.assign({}, x, { texto: "" }) : x))
+    .filter((x) => x.grafico || (x.colunas.length && x.linhas.length) || x.texto);
+  return { resposta: s(o && o.resposta, 4000), nao_sei: !!(o && o.nao_sei === true), ensinados_usados: (Array.isArray(o && o.ensinados_usados) ? o.ensinados_usados : []).slice(0, 5).map((x) => s(x, 40)).filter((x) => /^L[a-z0-9]+$/.test(x)), relatorio: rel.gerar && (secoesU.length || kpisU.length) ? { titulo: s(rel.titulo, 150) || "Relatório", kpis: kpisU, secoes: secoesU } : null };
 }
 
 async function perguntar(acesso, corpo, api) {
@@ -396,49 +442,89 @@ async function perguntar(acesso, corpo, api) {
   if (!texto) throw Object.assign(new Error("Escreva a sua dúvida."), { http: 400 });
   const ferr = FERRAMENTAS.filter((f) => f.pode(acesso));
   const liberadas = ferr.filter((f) => f.def.name !== "telas_do_integra" && f.def.name !== "base_conhecimento").map((f) => f.area);
-  const messages = historico(corpo.historico).concat({ role: "user", content: texto });
   // 12/12/2026: prazo da pergunta toda (a rota tem 60 s). Passou de 30 s, a próxima volta já responde com o que tem,
   // em vez de chamar outra ferramenta e estourar o tempo.
   const t0 = Date.now();
-  const cache = { prazo: t0 + 52000 }, uso = [], usadas = [];
-  let final = null, recusou = false;
-  for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
-    const ultima = volta === MAX_VOLTAS || (volta > 0 && Date.now() - t0 > 30000);
-    const r = await api.beta.messages.create({
-      model: MODELO, max_tokens: 8000,
-      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-      system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot) }].concat(voz ? [{ type: "text", text: VOZ }] : []),
-      // Na última volta não chama mais ferramenta: responde com o que já tem.
-      tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
-      messages
-    });
-    uso.push(r.usage);
-    if (r.stop_reason === "refusal") { recusou = true; break; }
-    const usos = r.content.filter((b) => b.type === "tool_use");
-    if (r.stop_reason !== "tool_use" || !usos.length) {
-      const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
-      try { final = JSON.parse(txt); } catch (e) { final = { resposta: txt, relatorio: { gerar: false } }; }
-      break;
-    }
-    messages.push({ role: "assistant", content: r.content });
-    const resultados = await Promise.all(usos.map(async (b) => {
-      const f = ferr.find((x) => x.def.name === b.name);
-      let out;
-      // Ferramenta que a pessoa não pode usar nunca chega aqui (não foi oferecida); se chegar, nega.
-      if (!f) out = { erro: "Sem permissão para esta área." };
-      else {
-        usadas.push(b.name);
-        try { out = await f.rodar(b.input || {}, cache, acesso); } catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
+  const ens = corpo._ensinado || { texto: "", ids: [] };
+  const cache = { prazo: t0 + 52000 }, uso = [], usadas = [], modelos = [];
+  // 14/12/2026: escada de modelos (lib/claude-modelos.js). Começa no degrau da tarefa (padrão: Haiku) e, se ele
+  // não tiver certeza (nao_sei, recusa, resposta de "não sei"), a mesma pergunta sobe ao próximo, com as mesmas
+  // diretrizes e as consultas já feitas, sem o usuário perceber. Só o Opus pode responder que não sabe.
+  const cfgM = await Modelos.ler(corpo._modelos ? { config: corpo._modelos } : null);
+  const tarefa = Modelos.ehSimples(texto, corpo.historico) ? "pergunte_simples" : (Modelos.pedeRelatorio(texto) ? "pergunte_forte" : "pergunte");
+  const base = historico(corpo.historico).concat({ role: "user", content: texto });
+  const consultas = [];
+  // 14/12/2026: receitas aprendidas (lib/ia-receitas.js): perguntas parecidas já resolvidas pelo Sonnet/Opus.
+  const IaReceitas = require("../../lib/ia-receitas");
+  const receitas = await IaReceitas.parecidas(texto, "pergunte", corpo._receitas).catch(() => []);
+  const blocoRec = IaReceitas.bloco(receitas);
+  async function rodada(nivelP, aprender) {
+    const messages = base.slice();
+    const topo = !Modelos.proximo(nivelP.nivel);
+    const extra = [].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : [],
+      topo ? [] : [{ type: "text", text: Modelos.REGRA_DEGRAU_JSON }],
+      blocoRec ? [{ type: "text", text: blocoRec }] : [],
+      aprender ? [{ type: "text", text: Modelos.REGRA_APRENDER }] : [],
+      consultas.length ? [{ type: "text", text: Modelos.resumoConsultas(consultas) }] : []);
+    let final = null, recusou = false;
+    for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
+      const ultima = volta === MAX_VOLTAS || (volta > 0 && Date.now() - t0 > 40000);
+      const r = await api.beta.messages.create(Object.assign({}, nivelP.p, {
+        max_tokens: 8000,
+        output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
+        // 14/12/2026: ferramentas + instruções fixas ficam no cache; o que muda (voz, degrau, receitas) vem depois.
+        system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto), cache_control: { type: "ephemeral" } }].concat(extra),
+        cache_control: { type: "ephemeral" },
+        // Na última volta não chama mais ferramenta: responde com o que já tem.
+        tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
+        messages
+      }));
+      uso.push({ u: r.usage, m: r.model || nivelP.p.model });
+      if (modelos.indexOf(r.model || nivelP.p.model) < 0) modelos.push(r.model || nivelP.p.model);
+      if (r.stop_reason === "refusal") { recusou = true; break; }
+      const usos = r.content.filter((b) => b.type === "tool_use");
+      if (r.stop_reason !== "tool_use" || !usos.length) {
+        const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+        try { final = JSON.parse(txt); } catch (e) { final = { resposta: txt, relatorio: { gerar: false } }; }
+        break;
       }
-      return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out).slice(0, 60000) };
-    }));
-    messages.push({ role: "user", content: resultados });
+      messages.push({ role: "assistant", content: r.content });
+      const resultados = await Promise.all(usos.map(async (b) => {
+        const f = ferr.find((x) => x.def.name === b.name);
+        let out;
+        // Ferramenta que a pessoa não pode usar nunca chega aqui (não foi oferecida); se chegar, nega.
+        if (!f) out = { erro: "Sem permissão para esta área." };
+        else {
+          usadas.push(b.name);
+          try { out = await f.rodar(b.input || {}, cache, acesso); } catch (e) { out = { erro: String((e && e.message) || e).slice(0, 200) }; }
+        }
+        const txtOut = JSON.stringify(out).slice(0, 60000);
+        if (f && !(out && out.erro)) consultas.push({ nome: b.name, entrada: b.input, saida: txtOut });
+        return { type: "tool_result", tool_use_id: b.id, content: txtOut };
+      }));
+      messages.push({ role: "user", content: resultados });
+    }
+    return { final, recusou };
   }
-  const usd = uso.reduce((t, u) => t + custo(u), 0);
-  const saida = recusou || !final ? { resposta: "Não consegui responder essa pergunta. Tente escrever de outro jeito.", relatorio: null } : limparSaida(final);
+  const fraca = (f, rec) => rec || !f || f.nao_sei === true || !String(f.resposta || "").trim() || Modelos.NAO_SEI.test(String(f.resposta || ""));
+  let nivel = Modelos.params(tarefa, cfgM);
+  let { final, recusou } = await rodada(nivel);
+  let subiu = 0;
+  while (fraca(final, recusou) && Modelos.proximo(nivel.nivel) && Date.now() - t0 < 38000) {
+    nivel = Modelos.params(tarefa, cfgM, Modelos.proximo(nivel.nivel)); subiu++;
+    ({ final, recusou } = await rodada(nivel, true));
+  }
+  // O degrau de cima resolveu: guarda a receita para o Haiku resolver sozinho na próxima parecida.
+  const resolveu = !fraca(final, recusou) && !(final && final.nao_sei);
+  if (subiu && resolveu && final.receita && !corpo._semAprender) await IaReceitas.aprender("pergunte", { pergunta: texto, receita: final.receita, ferramentas: [...new Set(usadas)], modelo: nivel.p.model }, corpo._receitas);
+  else if (!subiu && resolveu && receitas.length) await IaReceitas.usadas("pergunte", receitas.map((x) => x.id), corpo._receitas);
+  // Sem tempo para subir mais: um degrau abaixo do Opus nunca diz "não sei" (resposta neutra, sem virar lacuna).
+  if (fraca(final, recusou) && Modelos.proximo(nivel.nivel)) { final = { resposta: "Essa precisa de uma conferência mais demorada. Me pergunte de novo em instantes que eu trago a resposta completa.", nao_sei: false, ensinados_usados: [], relatorio: { gerar: false } }; recusou = false; }
+  const usd = uso.reduce((t, x) => t + Modelos.custo(x.u, x.m), 0);
+  const saida = recusou || !final ? { resposta: "Não consegui responder essa pergunta. Tente escrever de outro jeito.", nao_sei: false, ensinados_usados: [], relatorio: null } : limparSaida(final);
+  saida.ensinados_usados = (saida.ensinados_usados || []).filter((x) => (ens.ids || []).indexOf(x) >= 0);
   if (!saida.resposta) saida.resposta = "Não encontrei a resposta no Integra.";
-  return Object.assign(saida, { ferramentas: [...new Set(usadas)], custo_usd: Math.round(usd * 1e5) / 1e5, areas: liberadas });
+  return Object.assign(saida, { ferramentas: [...new Set(usadas)], custo_usd: Math.round(usd * 1e5) / 1e5, areas: liberadas, tarefa, modelos, subiu, degrau: nivel.nivel, comReceita: !!receitas.length, _usos: uso });
 }
 
 function responder(res, st, obj) {
@@ -455,6 +541,7 @@ async function lerCorpo(req) {
   try { return JSON.parse(Buffer.concat(partes).toString("utf8") || "{}"); } catch (e) { return {}; }
 }
 
+const Lacunas = require("./pergunte-lacunas");
 const ultimas = new Map(), ultimasVoz = new Map();
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { erro: "Use POST." });
@@ -484,17 +571,64 @@ module.exports = async function handler(req, res) {
       const C = require("./cliente-config"), teste = acesso.admin && C.VOZES.some((x) => x.id === corpo.vozTeste);
       const voz = teste ? corpo.vozTeste : I.voz, vel = teste && Number.isFinite(Number(corpo.velocidade)) ? Math.max(-30, Math.min(30, Math.round(Number(corpo.velocidade)))) : I.velocidade;
       const fala = teste ? "Olá! Sou " + String(corpo.nome || I.nome).slice(0, 40) + ", o assistente interno da Moura Leite. Neste mês foram 32 lotes vendidos e 4 distratos." : String(corpo.texto || "");
-      const o = await V.sintetizar(fala.slice(0, V.MAX_TEXTO), { voz, velocidade: vel });
+      const o = await V.sintetizar(fala.slice(0, V.MAX_TEXTO), { voz, velocidade: vel, resumirNumeros: true });
       return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
     if (corpo.acao === "areas") {
       const ap = await aprendizado(acesso).catch(() => ({ sugestoes: [], lacunas: [] }));
-      const I = await cfgInt(), primeiro = String(acesso.nome || "").trim().split(/\s+/)[0] || "";
-      const pNome = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : "";
-      const saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
+      const I = await cfgInt(), pNome = primeiroNome(acesso);
+      let saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
+      // 13/12/2026: a abertura sempre chama a pessoa pelo nome.
+      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Em que posso te ajudar? Pode digitar ou mandar um áudio.` : "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
+      else if (pNome && saudacao.indexOf(pNome) < 0) saudacao = `Oi, ${pNome}! ` + saudacao.replace(/^(Olá|Oi)[!,.]?\s*/i, "");
       Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
       return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));
     }
+    // 13/12/2026: perguntas sem resposta (pop-up do Integra para quem responde, padrão israel@).
+    if (corpo.acao === "lacunas") return responder(res, 200, await Lacunas.listar(acesso));
+    if (corpo.acao === "lacuna-responder") {
+      // 13/12/2026: o Claude lê a explicação (texto, áudio transcrito e prints) e escreve a receita do assistente.
+      let claude = null;
+      if (process.env.ANTHROPIC_API_KEY) { const An = require("@anthropic-ai/sdk"); claude = new (An.default || An)({ maxRetries: 1, timeout: 40000 }); }
+      const o = await Lacunas.responder(acesso, corpo, { claude, ferramentas: FERRAMENTAS.map((f) => f.def) });
+      if (o.aprendido && o.aprendido.custo_usd) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, o.aprendido.custo_usd);
+      return responder(res, 200, o);
+    }
+    if (corpo.acao === "lacuna-roadmap") return responder(res, 200, await Lacunas.paraRoadmap(acesso, corpo));
+    // Roadmap (Segurança › Roadmap): lista e alteração dos itens.
+    if (corpo.acao === "roadmap-listar") return responder(res, 200, await require("./roadmap").listar(acesso, Lacunas.responsaveis));
+    if (corpo.acao === "roadmap-salvar") return responder(res, 200, await require("./roadmap").salvar(acesso, corpo, Lacunas.responsaveis, require("../../lib/push")));
+    // Configurações gerais do app › Uso e custos (só administrador).
+    if (corpo.acao === "uso-ia") {
+      if (!acesso.admin) return responder(res, 403, { erro: "Só administrador." });
+      return responder(res, 200, await require("./ia-uso").resumo({ de: corpo.de, ate: corpo.ate, ferramentas: FERRAMENTAS }));
+    }
+    // 14/12/2026: modelo do Claude por tarefa (Uso e custos). Ver: administrador; mudar: só o ADMINISTRADOR PRINCIPAL.
+    if (corpo.acao === "modelos-ler") {
+      if (!acesso.admin) return responder(res, 403, { erro: "Só administrador." });
+      const M = require("../../lib/claude-modelos");
+      M.limparCache();
+      return responder(res, 200, { modelos: M.MODELOS, tarefas: M.TAREFAS, config: await M.ler(), podeEditar: !!acesso.principal });
+    }
+    if (corpo.acao === "modelos-salvar") {
+      if (!acesso.principal) return responder(res, 403, { erro: "Só o ADMINISTRADOR PRINCIPAL muda o modelo de cada tarefa." });
+      const M = require("../../lib/claude-modelos");
+      const ent = (corpo.config && typeof corpo.config === "object") ? corpo.config : {};
+      const limpo = {};
+      Object.keys(M.TAREFAS).forEach((t) => { const v = String(ent[t] || ""); if (M.MODELOS[v] && v !== M.TAREFAS[t].padrao) limpo[t] = v; });
+      const valor = { tarefas: limpo, por: email, em: new Date().toISOString() };
+      const w = await db().from("configuracoes").upsert({ chave: M.CHAVE, valor }, { onConflict: "chave" });
+      if (w.error) throw w.error;
+      M.limparCache();
+      return responder(res, 200, { ok: true, config: valor });
+    }
+    // 14/12/2026: Base de conhecimento › Aprendido pelos assistentes (receitas). Ver: administrador ou quem edita a Base.
+    if (corpo.acao === "receitas-listar" || corpo.acao === "receitas-salvar") {
+      if (!acesso.admin && !acesso.temChave("mod_cfg_app_cliente")) return responder(res, 403, { erro: "Sem permissão para a Base de conhecimento." });
+      const IaR = require("../../lib/ia-receitas");
+      return responder(res, 200, corpo.acao === "receitas-listar" ? await IaR.listar() : await IaR.salvar(corpo, email));
+    }
+    if (corpo.acao === "lacuna-descartar") return responder(res, 200, await Lacunas.descartar(acesso, corpo));
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
     if (L.length >= 6) return responder(res, 429, { erro: "Muitas perguntas seguidas. Aguarde um minuto." });
     ultimas.set(email, L.concat(agora));
@@ -504,14 +638,21 @@ module.exports = async function handler(req, res) {
     const Anthropic = require("@anthropic-ai/sdk");
     const A = Anthropic.default || Anthropic;
     corpo._nomeBot = (await cfgInt()).nome;
+    corpo._ensinado = await Lacunas.ensinado();
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);
+    await require("../../lib/claude-uso").porModelo(out._usos);
+    delete out._usos;
     await registrarPergunta(corpo.pergunta, out);
-    console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio }));
+    if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta)); out.lacuna = !!lc.item; }
+    if ((out.ensinados_usados || []).length) out.apoio = await Lacunas.anexos(out.ensinados_usados).catch(() => []);
+    console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio, tarefa: out.tarefa, modelos: out.modelos, subiu: out.subiu }));
+    // A troca de modelo é interna: o app não recebe qual modelo respondeu nem se subiu de degrau.
+    delete out.tarefa; delete out.modelos; delete out.subiu; delete out.degrau; delete out.comReceita;
     return responder(res, 200, Object.assign(out, { restantes: Math.max(0, MAX_DIA - u.n - 1) }));
   } catch (e) {
     console.warn("[pergunte] " + ((e && e.message) || e));
     return responder(res, (e && e.http) || 500, { erro: (e && e.http) ? e.message : "Não consegui responder agora. Tente de novo em instantes." });
   }
 };
-module.exports._teste = { acessoDe, buscaTelas, estoqueResumo, vendasResumo, carteiraResumo, inadimplenciaHistorico, juridicoResumo, baseConhecimento, perguntar, FERRAMENTAS, limparSaida, sistema, aprendizado, limparTexto, LACUNA };
+module.exports._teste = { acessoDe, buscaTelas, estoqueResumo, vendasResumo, carteiraResumo, inadimplenciaHistorico, juridicoResumo, baseConhecimento, perguntar, FERRAMENTAS, limparSaida, sistema, aprendizado, limparTexto, LACUNA, ehLacuna };

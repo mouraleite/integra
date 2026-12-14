@@ -22,8 +22,8 @@
     inicio: { nome: "Início", ic: "▶", dica: "Ex.: Cliente quer saber como emitir a certidão" },
     campo: { nome: "Perguntar ao cliente", ic: "✎", dica: "Ex.: Qual o loteamento e o número do lote?" },
     decisao: { nome: "Decisão", ic: "◆", dica: "Ex.: O contrato está quitado?" },
-    doc_entrada: { nome: "Documento que o cliente envia", ic: "📥", dica: "Ex.: Comprovante de endereço atualizado" },
-    doc_gerado: { nome: "Documento gerado", ic: "📄", dica: "Ex.: Termo de quitação, enviado por e-mail em até 5 dias úteis" },
+    doc_entrada: { nome: "Documento recebido (o cliente envia)", ic: "📥", dica: "Ex.: Comprovante de endereço atualizado" },
+    doc_gerado: { nome: "Documento gerado (a empresa fornece)", ic: "📄", dica: "Ex.: Termo de quitação, enviado por e-mail em até 5 dias úteis" },
     passo: { nome: "Passo", ic: "▢", dica: "Ex.: Explicar que a análise leva até 2 dias úteis" },
     fim: { nome: "Fim", ic: "■", dica: "Ex.: Abrir atendimento para a central" }
   };
@@ -34,6 +34,23 @@
   // Documentos da Gestão de documentos (menu "O que deseja gerenciar?" da ficha, js/nucleo/app.js).
   const DOCS_GESTAO = ["Aditamento", "Alteração de vencimento", "Autorização de Escritura", "Autorização de terceiros", "Cessão de direitos", "Permuta de lote", "Termo de quitação", "Averbação de quitação em matrícula"];
   const docDaEtapa = (e) => { if (e.doc && DOCS_GESTAO.indexOf(e.doc) >= 0) return e.doc; const t = String(e.texto || "").toLowerCase(); return DOCS_GESTAO.find((d) => t.indexOf(d.toLowerCase()) >= 0) || ""; };
+  // 13/12/2026: Documento recebido: quais documentos o cliente envia nesta etapa (e.recebe + e.outro). O texto da etapa
+  // (o que o assistente lê) é a lista montada daqui.
+  const DOCS_CLIENTE = ["Documento com foto (RG ou CNH)", "CPF", "Comprovante de endereço", "Certidão de casamento ou nascimento", "Comprovante de renda", "Comprovante de pagamento", "Matrícula do imóvel", "Escritura", "CND da prefeitura (IPTU)", "CND da associação de moradores", "Procuração", "Contrato social (empresa)", "Foto do lote"];
+  const recebeDaEtapa = (e) => { if (Array.isArray(e.recebe)) return e.recebe.filter((d) => DOCS_CLIENTE.indexOf(d) >= 0); const t = String(e.texto || "").toLowerCase(); return DOCS_CLIENTE.filter((d) => t.indexOf(d.toLowerCase()) >= 0); };
+  const textoRecebe = (e) => recebeDaEtapa(e).concat(String(e.outro || "").trim() ? [String(e.outro).trim()] : []).join(", ");
+  // 13/12/2026: Início sempre a 1ª etapa (uma só) e Fim sempre no final; nunca no meio do processo.
+  const ordenarPontas = (L) => {
+    const ini = L.filter((e) => e.tipo === "inicio"), fins = L.filter((e) => e.tipo === "fim"), meio = L.filter((e) => e.tipo !== "inicio" && e.tipo !== "fim");
+    ini.slice(1).forEach((e) => { e.tipo = "passo"; meio.unshift(e); });
+    const nova = ini.slice(0, 1).concat(meio, fins); let mudou = nova.some((e, i) => e !== L[i]);
+    L.splice(0, L.length, ...nova); return mudou;
+  };
+  // 13/12/2026 (Z75): busca e semelhança de assuntos (sem acento, sem palavras vazias).
+  const semAcento = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const textoAss = (a) => [a.titulo, a.contexto].concat((a.etapas || []).map((e) => [e.texto, e.doc].filter(Boolean).join(" "))).join(" ");
+  const pals = (t) => new Set(semAcento(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 4).map((w) => w.slice(0, 6)));
+  const mudouMuito = (de, para) => { const A = pals(de), B = pals(para); if (!A.size) return !!B.size; let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return n / (A.size + B.size - n) < 0.6; };
   const novoId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const TIPOS = { dica: "Dica", orientacao: "Orientação", correcao: "Correção" };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -41,11 +58,39 @@
   const estrelas = (n) => "★".repeat(n) + "☆".repeat(5 - n);
   const hojeIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const ehAdmin = () => { try { return typeof window.isCrmSuperAdmin === "function" && !!window.isCrmSuperAdmin(); } catch (e) { return false; } };
+  const podeDesligar = () => typeof window.crmAdminCadastrado === "function" && window.crmAdminCadastrado();
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
   const toast = (t, tipo) => { if (typeof window.showToast === "function") window.showToast(t, tipo || "success"); else alert(t); };
+  // Áudio do microfone → WAV PCM 16 bits, 16 kHz, mono (o formato que a Azure aceita), até 60 s (igual ao app).
+  function paraWav(pedacos, taxa) {
+    const total = pedacos.reduce((t, p) => t + p.length, 0);
+    const bruto = new Float32Array(total); let o = 0; pedacos.forEach((p) => { bruto.set(p, o); o += p.length; });
+    const alvo = 16000, passo = taxa / alvo;
+    const n = Math.min(Math.floor(bruto.length / passo), alvo * 60);
+    const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (i, t) => { for (let k = 0; k < t.length; k++) v.setUint8(i + k, t.charCodeAt(k)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, alvo, true); v.setUint32(28, alvo * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      // média simples da janela (reduz o chiado ao baixar a taxa)
+      const a = Math.floor(i * passo), b = Math.max(a + 1, Math.floor((i + 1) * passo)); let s = 0; for (let k = a; k < b && k < bruto.length; k++) s += bruto[k];
+      const x = Math.max(-1, Math.min(1, s / (b - a)));
+      v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+    }
+    return new Uint8Array(buf);
+  }  function base64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 
   const CSS = `
   #bc-root { max-width: 1180px; }
+  /* 13/12/2026: editor do assunto com o celular de teste numa coluna fixa à direita (no espaço que sobrava) */
+  #bc-root.bc-com-cel { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 27vw, 500px); gap: 16px; align-items: start; }
+  #bc-root.bc-com-cel #bc-corpo { min-width: 0; }
+  #bc-cel { position: sticky; top: 8px; height: calc(100vh - 24px); min-height: 560px; }
+  @media (max-width: 1300px) { #bc-root.bc-com-cel { grid-template-columns: 1fr; } #bc-cel { position: static; height: 880px; width: 100%; max-width: 500px; margin: 0 auto; } }
+  #bc-root .bc-tst-sel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fff; border: 2px solid #22c55e; border-radius: 10px; padding: 8px 10px; }
+  #bc-root .bc-tst-sel > div { flex: 1 1 160px; min-width: 0; }
+  #bc-root .bc-tst-sel small { display: block; color: #64748b; font-size: .72rem; }
+  #bc-root .bc-tst-sel b { display: block; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 12/12/2026: modo teste: some o editor, fica o fluxo; a etapa em que a conversa está pisca; melhorias por etapa */
   #bc-root.bc-testando .bc-ass-grid { grid-template-columns: 1fr; }
   #bc-root.bc-testando .bc-ass-grid > :first-child, #bc-root.bc-testando #bc-tst-box { display: none; }
@@ -162,6 +207,10 @@
   #bc-root .bc-fx-n.passo { border-color: #64748b; }
   #bc-root .bc-fx-n.doc_entrada, #bc-root .bc-fx-n.doc_gerado { border-radius: 4px 4px 45% 45% / 4px 4px 14px 14px; padding-bottom: 14px; border-color: #7c3aed; background: #f5f3ff; }
   #bc-root .bc-fx-n.doc_gerado { border-color: #0891b2; background: #ecfeff; }
+  #bc-root .bc-rec { display: flex; flex-wrap: wrap; gap: 6px; }
+  #bc-root .bc-rec-op { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 99px; background: #fff; cursor: pointer; color: #334155; }
+  #bc-root .bc-rec-op.on { border-color: #7c3aed; background: #f5f3ff; color: #5b21b6; font-weight: 600; }
+  #bc-root .bc-rec-op input { margin: 0; accent-color: #7c3aed; }
   #bc-root .bc-fx-dz { margin: 0 auto; width: 210px; height: 110px; position: relative; }
   #bc-root .bc-fx-dz::before { content: ""; position: absolute; inset: 0; background: #f59e0b; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
   #bc-root .bc-fx-dz::after { content: ""; position: absolute; inset: 3px 5px; background: #fffbeb; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
@@ -169,7 +218,68 @@
   #bc-root .bc-fx-dz .num { position: absolute; left: 50px; top: 8px; z-index: 2; background: #0f172a; color: #fff; border-radius: 99px; font-size: .65rem; width: 20px; height: 20px; line-height: 20px; text-align: center; }
   #bc-root .bc-ass-card { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
   #bc-root .bc-ass-card.off { opacity: .55; }
-  #bc-root .bc-vazio { color: #64748b; padding: 18px; text-align: center; background: #f8fafc; border-radius: 10px; }`;
+  #bc-root .bc-vazio { color: #64748b; padding: 18px; text-align: center; background: #f8fafc; border-radius: 10px; }
+  /* 12/12/2026: Montar com o Claude (arquivos de apoio + conversa por texto ou áudio) */
+  #bc-root .bc-cl { border: 1px solid #a7f3d0; background: #f0fdf4; }
+  #bc-root .bc-cl > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; font-weight: 700; color: #14532d; }
+  #bc-root .bc-cl > summary::-webkit-details-marker { display: none; }
+  #bc-root .bc-cl > summary b { white-space: nowrap; }
+  #bc-root .bc-cl > summary small { flex: 1; font-weight: 400; color: #475569; }
+  #bc-root .bc-cl-entrada textarea:focus { outline: none; border-color: #1b8253; box-shadow: 0 0 0 3px rgba(27,130,83,.15); }
+  #bc-root .bc-cl-arqs { display: grid; gap: 4px; margin: 10px 0 6px; }
+  #bc-root .bc-cl-arq { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 5px 8px; font-size: .82rem; }
+  #bc-root .bc-cl-arq a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0f172a; text-decoration: none; }
+  #bc-root .bc-cl-arq small { color: #64748b; white-space: nowrap; }
+  #bc-root .bc-cl-arq button { border: 0; background: none; cursor: pointer; color: #b91c1c; }
+  #bc-root .bc-cl-conv { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 4px 2px; }
+  #bc-root .bc-cl-msg { max-width: 88%; padding: 7px 11px; border-radius: 12px; font-size: .86rem; line-height: 1.4; white-space: pre-wrap; }
+  #bc-root .bc-cl-msg.claude { background: #fff; border: 1px solid #e2e8f0; align-self: flex-start; border-bottom-left-radius: 3px; }
+  #bc-root .bc-cl-msg.eu { background: #1b8253; color: #fff; align-self: flex-end; border-bottom-right-radius: 3px; }
+  #bc-root .bc-cl-perg { display: flex; flex-wrap: wrap; gap: 6px; }
+  #bc-root .bc-cl-perg button { border: 1px solid #86efac; background: #fff; color: #14532d; border-radius: 99px; padding: 4px 10px; font-size: .8rem; cursor: pointer; text-align: left; }
+  #bc-root .bc-cl-entrada { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+  #bc-root .bc-cl-entrada textarea { width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 10px; font: inherit; resize: vertical; min-height: 60px; }
+  #bc-root .bc-cl-bts { display: grid; gap: 6px; }
+  #bc-root .bc-cl-mic.on { background: #dc2626; color: #fff; border-color: #dc2626; animation: bcGrava 1.2s ease-in-out infinite; }
+  @keyframes bcGrava { 50% { box-shadow: 0 0 0 6px rgba(220,38,38,.25); } }
+  #bc-root .bc-cl-nota { font-size: .78rem; color: #475569; min-height: 1.1em; margin-top: 4px; }
+  #bc-root .bc-ent { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+  @media (max-width: 900px) { #bc-root .bc-ent { grid-template-columns: 1fr; } }
+  #bc-root .bc-ent-c { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  #bc-root .bc-ent-c h4 { margin: 0 0 4px; font-size: 1.05rem; color: #14532d; }
+  #bc-root .bc-ent-c p { margin: 0 0 12px; font-size: .84rem; color: #64748b; }
+  #bc-root .bc-ent-c.novo { border-color: #86efac; background: linear-gradient(180deg, #f0fdf4, #fff); }
+  #bc-root .bc-ent-c input[type=search] { width: 100%; box-sizing: border-box; height: 38px; border: 1px solid #94a3b8; border-radius: 8px; padding: 0 12px; font-size: .9rem; }
+  #bc-root .bc-ent-chips { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+  #bc-root .bc-ent-chips button { border: 1px solid #cbd5e1; background: #fff; border-radius: 99px; padding: 3px 10px; font-size: .78rem; cursor: pointer; }
+  #bc-root .bc-ent-chips button.on { border-color: #166534; background: #dcfce7; color: #14532d; font-weight: 600; }
+  #bc-root .bc-ent-res { display: grid; gap: 6px; max-height: 330px; overflow: auto; }
+  #bc-root .bc-ent-it { text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; }
+  #bc-root .bc-ent-it:hover { border-color: #166534; background: #f0fdf4; }
+  #bc-root .bc-ent-it b { font-size: .9rem; } #bc-root .bc-ent-it small { display: block; color: #64748b; font-size: .76rem; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bc-root .bc-ent-it.off { opacity: .6; }
+  #bc-root .bc-todos > summary { cursor: pointer; font-weight: 600; color: #334155; padding: 6px 0; }
+  #bc-root .bc-novo { max-width: 820px; }
+  #bc-root .bc-novo textarea { width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; padding: 10px; font: inherit; font-size: .92rem; }
+  #bc-root .bc-dup { background: #fffbeb; border: 1px solid #fcd34d; border-left: 4px solid #f59e0b; border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+  #bc-root .bc-dup.igual { background: #fef2f2; border-color: #fca5a5; border-left-color: #dc2626; }
+  #bc-root .bc-dup h4 { margin: 0 0 4px; font-size: .98rem; color: #92400e; } #bc-root .bc-dup.igual h4 { color: #991b1b; }
+  #bc-root .bc-dup p { margin: 2px 0; font-size: .86rem; color: #334155; }
+  #bc-root .bc-dup textarea { width: 100%; box-sizing: border-box; margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font: inherit; font-size: .86rem; }
+  #bc-root .bc-dc { border: 1px solid #c7d2fe; background: #f8faff; border-radius: 10px; padding: 12px; margin-top: 8px; }
+  #bc-root .bc-dc textarea, #bc-root .bc-dc input[type=text] { width: 100%; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: .88rem; }
+  #bc-root .bc-dc-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+  @media (max-width: 900px) { #bc-root .bc-dc-lado { grid-template-columns: 1fr; } }
+  #bc-root .bc-dc-lado h5 { margin: 0 0 6px; font-size: .82rem; color: #475569; text-transform: uppercase; letter-spacing: .03em; }
+  #bc-root .bc-dc-orig { white-space: pre-wrap; background: #fff; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 10px; font-size: .86rem; color: #475569; max-height: 260px; overflow: auto; }
+  #bc-root .bc-dc-aj { margin: 6px 0 0; padding-left: 18px; font-size: .8rem; color: #475569; }
+  #bc-root .bc-dc-faixa { border-radius: 8px; padding: 8px 12px; margin-top: 10px; font-size: .84rem; }
+  #bc-root .bc-dc-faixa.amb { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; }
+  #bc-root .bc-dc-faixa.verm { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+  #bc-root .bc-dc-faixa.ok { background: #f0fdf4; border: 1px solid #86efac; color: #14532d; }
+  #bc-root .bc-dc-faixa ul { margin: 4px 0 0; padding-left: 18px; }
+  #bc-root .bc-dc-faixa .bc-bt { margin: 4px 6px 0 0; }
+  #bc-root .bc-cl-faixa { display: flex; gap: 8px; align-items: center; justify-content: space-between; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px; font-size: .82rem; margin-bottom: 8px; }`;
 
   const App = {
     aba: "avaliacoes",
@@ -187,6 +297,8 @@
     rascunho: null,
     ass: { itens: [] },
     assEd: null,
+    novoAss: null, assEnt: null, assDup: null, assOrig: null,
+    dirConf: null,
 
     // 11/12/2026 (pedido do Israel): a Base de conhecimento (Avaliações, Assuntos do chat, Roteiro) fica em
     // Configurações gerais do app; o Monitor do Conecta virou o item MonitoriA do Relacionamento.
@@ -262,13 +374,85 @@
       if (this.aba === "monitor") this.aba = "avaliacoes";
       // 12/12/2026: as sub-abas (Avaliações, Assuntos do chat, Roteiro) viraram abas das Configurações gerais do app
       // (js/configuracoes/app-cliente.js), e o "Simular no app" foi para a aba Simular.
-      if (["avaliacoes", "assuntos", "roteiro"].indexOf(this.aba) < 0) this.aba = "roteiro";
-      const testando = !!(this.testando && this.aba === "assuntos" && this.assEd && document.getElementById("sim-app"));
+      if (["avaliacoes", "assuntos", "roteiro", "aprendido"].indexOf(this.aba) < 0) this.aba = "roteiro";
+      // 13/12/2026: no editor do assunto, o celular de teste fica numa coluna fixa à direita, dentro da própria tela
+      // (sem janela por cima e sem empurrar o Integra). A coluna não é redesenhada, para a conversa não recomeçar.
+      const comCel = this.aba === "assuntos" && !!this.assEd && typeof window.simuladorVazio === "function";
+      const testando = !!(this.testando && comCel && document.querySelector("#bc-cel #sim-frame"));
       if (!testando) this.testando = null;
-      raiz.innerHTML = `<div id="bc-root"${testando ? ' class="bc-testando"' : ""}>
-        <div id="bc-corpo">${this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes()}</div>
-      </div>`;
+      const classe = (comCel ? "bc-com-cel" : "") + (testando ? " bc-testando" : "");
+      const corpo = this.aba === "aprendido" ? this.htmlAprendido() : this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes();
+      const root = document.getElementById("bc-root");
+      if (comCel && root && raiz.contains(root) && document.getElementById("bc-cel")) {
+        root.className = classe.trim();
+        document.getElementById("bc-corpo").innerHTML = corpo;
+      } else {
+        raiz.innerHTML = `<div id="bc-root" class="${classe.trim()}"><div id="bc-corpo">${corpo}</div>${comCel ? `<aside id="bc-cel"></aside>` : ""}</div>`;
+        if (comCel) window.simuladorVazio(document.getElementById("bc-cel"), this.textoCelVazio());
+      }
       this.ligar();
+    },
+
+    // ---------- Aprendido pelos assistentes (14/12/2026) ----------
+    // Receitas que o Sonnet/Opus escreveram quando a pergunta subiu de degrau (lib/ia-receitas.js); o Haiku as segue.
+    apr: { lista: null, erro: "", filtro: "todos", busca: "", editando: null, carregando: false },
+    async aprCarregar() {
+      const A = this.apr; A.carregando = true; A.erro = "";
+      try {
+        const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "receitas-listar" }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
+        A.lista = j.itens || [];
+      } catch (e) { A.erro = e.message; A.lista = A.lista || []; }
+      A.carregando = false;
+      if (this.aba === "aprendido") this.render();
+    },
+    async aprSalvar(corpo) {
+      try {
+        const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ acao: "receitas-salvar" }, corpo)) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
+        this.apr.editando = null;
+      } catch (e) { this.apr.erro = e.message; }
+      return this.aprCarregar();
+    },
+    htmlAprendido() {
+      const A = this.apr;
+      if (!A.lista) { if (!A.carregando) this.aprCarregar(); return `<div class="ml-load"><div class="loading-spinner"></div><span>Lendo o que os assistentes aprenderam…</span></div>`; }
+      const q = A.busca.toLowerCase();
+      const L = A.lista.filter((x) => (A.filtro === "todos" || x.tipo === A.filtro) && (!q || (x.pergunta + " " + x.receita).toLowerCase().indexOf(q) >= 0))
+        .sort((a, b) => (b.usos + b.n) - (a.usos + a.n) || String(b.ultimaEm).localeCompare(String(a.ultimaEm)));
+      const tot = A.lista.reduce((t, x) => t + (x.usos || 0), 0);
+      const dt = (d) => d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—";
+      const chip = (k, n) => `<button type="button" class="rm-chip${A.filtro === k ? " on" : ""}" data-bcaprf="${k}">${n}</button>`;
+      const linha = (x) => {
+        const ed = A.editando === x.tipo + ":" + x.id;
+        return `<tr${x.ativo ? "" : ' style="opacity:.55"'}><td>${x.tipo === "cliente" ? "Cliente" : "Pergunte"}</td>
+          <td style="white-space:normal">${esc(x.pergunta)}</td>
+          <td style="white-space:normal">${ed ? `<textarea id="bc-apr-tx" rows="3" style="width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:6px">${esc(x.receita)}</textarea>` : esc(x.receita) + (x.editadaPor ? ` <small class="bc-meta">(corrigida)</small>` : "")}</td>
+          <td class="is-center">${x.n}</td><td class="is-center">${x.usos}</td><td>${dt(x.ultimaEm)}</td>
+          <td style="white-space:nowrap;overflow:visible">${ed ? `<button class="bc-bt pri" data-bcaprok="${x.tipo}:${x.id}">Salvar</button> <button class="bc-bt" data-bcaprcan>Cancelar</button>`
+            : `<button class="bc-bt" data-bcapred="${x.tipo}:${x.id}" title="Corrigir o caminho">✏️</button> <button class="bc-bt" data-bcapron="${x.tipo}:${x.id}" title="${x.ativo ? "Desativar" : "Ativar"}">${x.ativo ? "⏸" : "▶"}</button> <button class="bc-bt" data-bcaprdel="${x.tipo}:${x.id}" title="Apagar">🗑</button>`}</td></tr>`;
+      };
+      return `<div id="bc-apr">
+        <p class="bc-meta" style="margin:0 0 10px">Quando uma pergunta é difícil para o Haiku, ela sobe ao Sonnet ou ao Opus sem a pessoa perceber. O modelo de cima deixa aqui o caminho que usou (sem nomes, CPF nem valores) e, nas próximas perguntas parecidas, o Haiku segue esse caminho e responde sozinho. As diretrizes continuam acima de tudo.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">${chip("todos", "Todos (" + A.lista.length + ")")}${chip("cliente", "Assistente do cliente")}${chip("pergunte", "Pergunte ao Integra")}
+          <input id="bc-apr-busca" type="search" value="${esc(A.busca)}" placeholder="Buscar pergunta ou caminho" style="flex:1;min-width:200px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px">
+          <span class="bc-meta">${tot} resposta(s) do Haiku usando o que foi aprendido</span></div>
+        ${A.erro ? `<div style="color:#b91c1c;margin-bottom:8px">${esc(A.erro)}</div>` : ""}
+        <div class="cc-scroll"><table class="cc-table"><colgroup><col style="width:8%"><col style="width:24%"><col style="width:34%"><col style="width:6%"><col style="width:6%"><col style="width:8%"><col style="width:14%"></colgroup>
+          <thead><tr><th>Assistente</th><th>Pergunta</th><th>Caminho que o Haiku segue</th><th class="is-center" title="Quantas vezes a pergunta subiu ao Sonnet/Opus">Subiu</th><th class="is-center" title="Quantas vezes o Haiku resolveu sozinho com este caminho">Haiku</th><th>Última</th><th></th></tr></thead>
+          <tbody>${L.map(linha).join("") || `<tr><td colspan="7" class="rm-vazio">Nada aprendido ainda. Aparece aqui quando uma pergunta subir ao Sonnet ou ao Opus.</td></tr>`}</tbody></table></div></div>`;
+    },
+    ligarAprendido(r) {
+      const A = this.apr, sep = (v) => { const i = v.indexOf(":"); return { tipo: v.slice(0, i), id: v.slice(i + 1) }; };
+      r.querySelectorAll("[data-bcaprf]").forEach((b) => { b.onclick = () => { A.filtro = b.getAttribute("data-bcaprf"); this.render(); }; });
+      const bu = r.querySelector("#bc-apr-busca"); if (bu) bu.oninput = () => { A.busca = bu.value; clearTimeout(this._aprT); this._aprT = setTimeout(() => { this.render(); const n = document.getElementById("bc-apr-busca"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+      r.querySelectorAll("[data-bcapred]").forEach((b) => { b.onclick = () => { A.editando = b.getAttribute("data-bcapred"); this.render(); }; });
+      r.querySelectorAll("[data-bcaprcan]").forEach((b) => { b.onclick = () => { A.editando = null; this.render(); }; });
+      r.querySelectorAll("[data-bcaprok]").forEach((b) => { b.onclick = () => { const t = document.getElementById("bc-apr-tx"); this.aprSalvar(Object.assign(sep(b.getAttribute("data-bcaprok")), { receita: t ? t.value : "" })); }; });
+      r.querySelectorAll("[data-bcapron]").forEach((b) => { b.onclick = () => { const k = sep(b.getAttribute("data-bcapron")); const x = A.lista.find((y) => y.tipo === k.tipo && y.id === k.id); this.aprSalvar(Object.assign(k, { ativo: !(x && x.ativo) })); }; });
+      r.querySelectorAll("[data-bcaprdel]").forEach((b) => { b.onclick = async () => { const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Apagar este caminho aprendido?") : window.confirm("Apagar este caminho aprendido?"); if (ok) this.aprSalvar(Object.assign(sep(b.getAttribute("data-bcaprdel")), { apagar: true })); }; });
     },
 
     // ---------- Simulador do App (11/12/2026) ----------
@@ -286,7 +470,7 @@
           : `<div class="bc-meta" style="margin-top:8px">Nenhum cliente encontrado.</div>`) : "";
       return `<div id="bc-sim" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px;margin-bottom:14px">
         <div style="font-weight:700;margin-bottom:6px">📱 Simular o app de um cliente</div>
-        <div class="bc-meta" style="margin-bottom:8px">Abre a Área do cliente dele aqui dentro, para testar os assuntos e o roteiro do assistente. Nada é enviado ao cliente.</div>
+        <div class="bc-meta" style="margin-bottom:8px">Abre a Área do cliente dele aqui dentro, para testar os assuntos e as diretrizes do assistente. Nada é enviado ao cliente.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="bc-sim-termo" type="text" value="${esc(S.termo)}" placeholder="Nome, CPF, código ou título do cliente" style="flex:1;min-width:240px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px">
           <button class="bc-bt pri" data-bcsimbuscar>Buscar</button></div>${lista}</div>`;
     },
@@ -330,7 +514,7 @@
     // ---------- Testar o assunto em desenho no simulador (12/12/2026) ----------
     // O rascunho vai para settings/ia_teste_<e-mail> (só de quem testa); o servidor usa esse rascunho só nas
     // sessões de simulação da própria pessoa (api/_lib/cliente-ia.js), por até 6 horas. O cliente não vê nada.
-    simA: { termo: "", buscando: false, lista: null, erro: "" },
+    simA: { termo: "", buscando: false, lista: null, erro: "", sel: null },
     chaveTeste() { const u = (window.AppState && AppState.currentUser) || {}; const e = String(u.email || (window.firebase && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.email) || "").toLowerCase(); return e ? "ia_teste_" + e.replace(/[^a-z0-9]/g, "_") : ""; },
     async salvarTeste() {
       const k = this.chaveTeste(), a = this.assEd; if (!k || !a) return false;
@@ -341,7 +525,7 @@
       return true;
     },
     agendarTeste() {
-      if (!document.getElementById("sim-app") || !this.assEd) return;
+      if (!document.querySelector("#bc-cel #sim-frame") || !this.assEd) return;
       clearTimeout(this._tTeste); this._tTeste = setTimeout(() => { this.salvarTeste().catch(() => {}); }, 1200);
     },
     async testarCom(id, nome) {
@@ -349,7 +533,12 @@
       try { if (!(await this.salvarTeste())) return toast("Não foi possível identificar o seu usuário para o teste.", "error"); }
       catch (e) { return toast("Não foi possível preparar o teste: " + (e.message || e), "error"); }
       try { localStorage.setItem("bc-cli-teste", JSON.stringify({ id: String(id), nome: String(nome || "") })); } catch (e) {}
-      window.abrirSimuladorApp(id, nome, { lateral: true, assunto: this.assEd && this.assEd.titulo });
+      const cel = document.getElementById("bc-cel");
+      if (!cel) return toast("Abra um assunto para testar.", "warning");
+      // 13/12/2026: o cliente já começa no chat pedindo o assunto (o texto do Início, ou o nome do assunto).
+      const ini = this.assEd && (this.assEd.etapas || []).find((x) => x.tipo === "inicio");
+      const fala = String((ini && ini.texto) || (this.assEd && this.assEd.titulo) || "").trim();
+      window.abrirSimuladorApp(id, nome, { embutir: cel, assunto: this.assEd && this.assEd.titulo, chat: fala });
       this.testando = { cliente: String(nome || id), aqui: null, mel: null };
       this.ouvirSimulador();
       this.render();
@@ -377,7 +566,7 @@
           <textarea id="bc-mel-txt" maxlength="600" placeholder="O que você simulou e o que deveria mudar neste ponto do processo"></textarea>
           <div class="bc-bts"><button class="bc-bt pri" data-bcmelsalvar>Guardar melhoria</button><button class="bc-bt" data-bcmelfechar>Fechar</button></div></div>` : "";
       return `<div id="bc-tbar-box"><div class="bc-tbar"><div><b>🧪 Testando com ${esc(T.cliente)}</b>
-          <small>${iAqui >= 0 ? "A conversa está na etapa " + (iAqui + 1) + "." : "Converse no celular ao lado: a etapa em que a conversa está acende no fluxo."} Clique numa etapa para anotar uma melhoria.</small></div>
+          <small>${iAqui >= 0 ? "A conversa está na etapa " + (iAqui + 1) + "." : "Converse no celular à direita: a etapa em que a conversa está acende no fluxo."} Clique numa etapa para anotar uma melhoria.</small></div>
           <button class="bc-bt" data-bctstsair>✏️ Voltar a editar</button></div>${mel}</div>`;
     },
     pintarBarraTeste(semFoco) {
@@ -414,12 +603,17 @@
         : S.lista ? (S.lista.length ? S.lista.slice(0, 8).map((c) => `<button class="bc-tst-cli" data-bctstabrir="${esc(c.id)}" data-nome="${esc(c.name || "")}"><b>${esc(c.id)} - ${esc(c.name || "Cliente")}</b>${c.titulo ? `<span>título ${esc(c.titulo)}${c.unidade ? " · " + esc(c.unidade) : ""}</span>` : ""}</button>`).join("") : `<div class="bc-meta">Nenhum cliente encontrado.</div>`) : "";
       return `<div class="bc-tst">
         <h5>🧪 Testar este assunto</h5>
-        <div class="bc-meta">Escolha um cliente pelo nome, CPF/CNPJ ou título: o app dele abre com este assunto do jeito que está aqui, mesmo sem salvar. Cada mudança no fluxo vai para o teste; toque em Reiniciar conversa no simulador para ver.</div>
+        <div class="bc-meta">Escolha um cliente pelo nome, CPF/CNPJ ou título e toque em ▶ Iniciar teste: o app dele abre no celular ao lado com este assunto do jeito que está aqui, mesmo sem salvar. Mudou o fluxo? Toque em ↻ Reiniciar no celular.</div>
+        ${S.sel ? `<div class="bc-tst-sel"><div><small>Cliente escolhido</small><b>${esc(S.sel.id)} - ${esc(S.sel.nome || "Cliente")}</b></div><button class="bc-bt pri" data-bctstiniciar>▶ Iniciar teste</button><button class="bc-bt" data-bctsttrocar>Trocar</button></div>` : ""}
         <div class="bc-tst-busca"><input id="bc-tst-termo" value="${esc(S.termo)}" placeholder="Nome, CPF/CNPJ ou título"><button class="bc-bt pri" data-bctstbuscar>Buscar</button></div>
         ${ult && ult.id ? `<button class="bc-tst-cli ult" data-bctstabrir="${esc(ult.id)}" data-nome="${esc(ult.nome || "")}"><b>↻ Último cliente de teste: ${esc(ult.id)} - ${esc(ult.nome || "Cliente")}</b></button>` : ""}
         ${lista}
         <div class="bc-meta" id="bc-tst-st"></div>
       </div>`;
+    },
+    textoCelVazio() {
+      const S = this.simA.sel;
+      return S ? "Cliente escolhido: " + S.id + " - " + (S.nome || "Cliente") + ". Toque em ▶ Iniciar teste." : "Escolha um cliente ou título em Testar este assunto e toque em ▶ Iniciar teste.";
     },
     async buscarTeste() {
       const inp = document.getElementById("bc-tst-termo"), t = String((inp && inp.value) || "").trim(), S = this.simA;
@@ -433,9 +627,21 @@
       const box = document.getElementById("bc-tst-box"); if (!box) return;
       box.innerHTML = this.htmlTesteAssunto();
       const inp = box.querySelector("#bc-tst-termo");
-      if (inp) { inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarTeste(); } }; }
+      if (inp) {
+        inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarTeste(); } };
+        // 12/12/2026: apagou a busca: some a lista do resultado anterior.
+        inp.oninput = () => { const S = this.simA; if (!inp.value.trim() && (S.lista || S.erro)) { S.termo = ""; S.lista = null; S.erro = ""; this.pintarTeste(); const n = document.getElementById("bc-tst-termo"); if (n) n.focus(); } };
+      }
       box.querySelectorAll("[data-bctstbuscar]").forEach((b) => { b.onclick = () => this.buscarTeste(); });
-      box.querySelectorAll("[data-bctstabrir]").forEach((b) => { b.onclick = () => this.testarCom(b.getAttribute("data-bctstabrir"), b.getAttribute("data-nome")); });
+      // 13/12/2026: tocar no cliente só escolhe; o teste começa no ▶ Iniciar teste, dentro do celular ao lado.
+      box.querySelectorAll("[data-bctstabrir]").forEach((b) => { b.onclick = () => {
+        this.simA.sel = { id: b.getAttribute("data-bctstabrir"), nome: b.getAttribute("data-nome") || "" };
+        this.pintarTeste();
+        const cel = document.getElementById("bc-cel");
+        if (cel && !cel.querySelector("#sim-frame") && typeof window.simuladorVazio === "function") window.simuladorVazio(cel, this.textoCelVazio());
+      }; });
+      box.querySelectorAll("[data-bctstiniciar]").forEach((b) => { b.onclick = () => { const S = this.simA.sel; if (S) this.testarCom(S.id, S.nome); }; });
+      box.querySelectorAll("[data-bctsttrocar]").forEach((b) => { b.onclick = () => { this.simA.sel = null; this.pintarTeste(); }; });
     },
 
     htmlAvaliacoes() {
@@ -468,39 +674,149 @@
       </div>`;
     },
 
-    htmlRoteiro() {
-      if (!this.roteiro.length) return `<div class="bc-vazio">Não foi possível carregar o roteiro do assistente. Recarregue a página.</div>`;
-      const itens = this.ori.itens || [];
-      const form = (secao, item) => `<div class="bc-form" data-bcform="${esc(secao)}">
-          <select data-bcftipo>${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}"${item && item.tipo === k ? " selected" : ""}>${v}</option>`).join("")}</select>
-          <textarea rows="3" maxlength="600" data-bcftxt placeholder="Ex.: Quando o cliente perguntar X, explique Y.">${esc(item ? item.texto : (this.rascunho && this.rascunho.secao === secao ? this.rascunho.texto : ""))}</textarea>
-          <div class="bc-bts"><button class="bc-bt pri" data-bcsalvar="${esc(secao)}"${item ? ` data-bcid="${esc(item.id)}"` : ""}>Salvar</button><button class="bc-bt" data-bccancelar>Cancelar</button></div>
+    htmlDirConf() {
+      const D = this.dirConf, C = this.cl || (this.cl = {}), R = D.res;
+      const ehDir = D.alvo === "dir";
+      if (D.etapa !== "aprovar" || !R) {
+        return `<div class="bc-dc">
+          ${ehDir ? "" : `<select data-bcdctipo style="margin-bottom:6px">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}"${D.tipo === k ? " selected" : ""}>${v}</option>`).join("")}</select>`}
+          <div class="bc-meta" style="margin-bottom:6px">${ehDir ? "Explique a situação e como o assistente deve agir. Pode falar do seu jeito: o Claude organiza o texto, confere se conflita com outra diretriz e se respeita a regra máxima, e você aprova antes de salvar." : "Escreva ou fale a dica, orientação ou correção. O Claude organiza, confere conflitos e a regra máxima, e você aprova antes de salvar."}</div>
+          <textarea data-bccltxt rows="${ehDir ? 5 : 3}" maxlength="6000" placeholder="${ehDir ? "Ex.: quando o cliente reclamar da obra, peça desculpas, diga a data prevista do relatório e ofereça falar com a central…" : "Ex.: quando o cliente perguntar X, explique Y."}"${D.etapa === "conferindo" ? " disabled" : ""}>${esc(C.rascunho || "")}</textarea>
+          <div class="bc-bts"><button class="bc-bt bc-cl-mic${C.gravando ? " on" : ""}" data-bcclmic>${C.gravando ? "⏹ Parar" : "🎤 Falar"}</button>
+            <button class="bc-bt pri" data-bcdcconf${D.etapa === "conferindo" ? " disabled" : ""}>${D.etapa === "conferindo" ? "Organizando e conferindo…" : "Organizar e conferir"}</button>
+            <button class="bc-bt" data-bcdccancelar>Cancelar</button></div>
+          <div class="bc-cl-nota" id="bc-cl-nota">${esc(C.nota || "")}</div>
         </div>`;
+      }
+      const nomeSecao = (id) => (this.roteiro.find((x) => x.id === id) || (this.ori.diretrizes || []).find((x) => x.id === id) || { titulo: "Geral" }).titulo;
+      const rm = R.regraMaxima || {}, bloq = !!R.bloqueado;
+      const faixaRegra = bloq ? `<div class="bc-dc-faixa verm"><b>⛔ Regra máxima: não dá para salvar assim.</b> O assistente nunca pode desrespeitar, enganar, pressionar ou ser maldoso com o cliente.${(rm.problemas || []).length ? `<ul>${rm.problemas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${R.saudavel && !R.saudavel.ok && R.saudavel.motivo ? `<div>${esc(R.saudavel.motivo)}</div>` : ""}<div style="margin-top:4px">Ajuste o texto ao lado e toque em <b>Conferir de novo</b>.</div></div>`
+        : !rm.original_ok ? `<div class="bc-dc-faixa amb"><b>⚠️ O que foi pedido ia contra a regra máxima; o texto ao lado já foi corrigido para uma versão saudável.</b>${(rm.problemas || []).length ? `<ul>${rm.problemas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`
+        : `<div class="bc-dc-faixa ok">✓ Respeita a regra máxima: sem desrespeito, sem mentira, sem pressão.</div>`;
+      const conf = (R.conflitos || []).length ? `<div class="bc-dc-faixa amb"><b>⚠️ Conflita com ${R.conflitos.length === 1 ? "uma instrução que já existe" : R.conflitos.length + " instruções que já existem"}:</b>${R.conflitos.map((c) => `<div style="margin-top:6px"><b>${esc(c.titulo)}</b>${c.trecho ? `: “${esc(c.trecho)}”` : ""}<div>${esc(c.explicacao)}</div>
+          <button class="bc-bt" data-bcdcabrirdir="${esc(c.id)}">Abrir a diretriz</button><button class="bc-bt" data-bcdcajustar>Ajustar a minha</button></div>`).join("")}</div>` : `<div class="bc-dc-faixa ok">✓ Não conflita com as diretrizes e orientações que já existem.</div>`;
+      const mudouSecao = !ehDir && R.secao && R.secao !== D.secao ? `<div class="bc-meta" style="margin-top:6px">O Claude sugere a seção <b>${esc(nomeSecao(R.secao))}</b>. <button class="bc-bt" data-bcdcsecao>Mover para lá</button></div>` : "";
+      return `<div class="bc-dc">
+        <b style="color:#3730a3">Confira antes de salvar</b>
+        <div class="bc-dc-lado">
+          <div><h5>O que você disse</h5><div class="bc-dc-orig">${esc(D.original || "")}</div></div>
+          <div><h5>Como vai ficar (pode editar)</h5>
+            ${ehDir ? `<input type="text" maxlength="80" data-bcdctit value="${esc(D.titulo || "")}" placeholder="Título da diretriz" style="margin-bottom:6px">` : ""}
+            <textarea data-bcdctxt rows="7" maxlength="1500">${esc(D.texto || "")}</textarea>
+            ${(R.ajustes || []).length ? `<div class="bc-meta" style="margin-top:4px">O que o Claude mudou:</div><ul class="bc-dc-aj">${R.ajustes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+            ${mudouSecao}
+          </div>
+        </div>
+        ${faixaRegra}${conf}
+        <div class="bc-bts" style="margin-top:10px"><button class="bc-bt pri" data-bcdcaprovar${bloq ? " disabled title=\"Ajuste o texto e confira de novo\"" : ""}>✓ Aprovar e salvar</button>
+          <button class="bc-bt" data-bcdcreconf>Conferir de novo</button><button class="bc-bt" data-bcdcvoltar>Voltar ao que eu disse</button><button class="bc-bt" data-bcdccancelar>Cancelar</button></div>
+      </div>`;
+    },
+    abrirDirConf(o) {
+      if (this.cl && this.cl.gravando) this.clPararGravacao();
+      this.dirConf = Object.assign({ etapa: "escrever" }, o); this.cl = { rascunho: o.rascunho || "" };
+      this.render();
+      setTimeout(() => { const t = document.querySelector("#bc-root [data-bccltxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50);
+    },
+    async conferirDir(textoEditado) {
+      const D = this.dirConf, C = this.cl || (this.cl = {});
+      if (C.gravando) await this.clPararGravacao();
+      if (C.transcrevendo) await C.transcrevendo;
+      const texto = String(textoEditado != null ? textoEditado : C.rascunho || "").trim();
+      if (texto.length < 10) { toast("Explique a situação e como o assistente deve agir (pelo menos 10 letras).", "warning"); return null; }
+      if (textoEditado == null) D.original = texto;
+      D.etapa = "conferindo"; this.render();
+      try {
+        const R = await this.clApi({ acao: "diretriz", texto, tipo: D.alvo === "dir" ? "diretriz" : D.tipo, secao: D.secao || "", titulo: D.titulo || "", editandoId: D.id || "" });
+        D.res = R; D.etapa = "aprovar"; D.texto = R.texto; D.textoConf = R.texto; if (D.alvo === "dir") D.titulo = R.titulo || D.titulo;
+        this.render(); return R;
+      } catch (e) { D.etapa = D.res ? "aprovar" : "escrever"; this.render(); toast("O Claude não conferiu agora: " + (e.message || e), "error"); return null; }
+    },
+    async aprovarDir(b) {
+      const D = this.dirConf; if (!D || !D.res) return;
+      const texto = String(D.texto || "").trim(), titulo = String(D.titulo || "").trim();
+      if (D.alvo === "dir" && titulo.length < 3) return toast("Dê um título à diretriz.", "warning");
+      if (texto.length < 10) return toast("O texto ficou curto demais.", "warning");
+      // Texto editado depois da conferência: confere de novo antes de gravar.
+      if (texto !== String(D.textoConf || "").trim()) {
+        b.disabled = true;
+        const R = await this.conferirDir(texto);
+        if (!R) return;
+        if (R.bloqueado || !(R.regraMaxima && R.regraMaxima.original_ok) || (R.conflitos || []).length) { D.texto = texto; this.render(); return toast("Conferi de novo o seu texto editado: veja os avisos antes de salvar.", "warning"); }
+        D.texto = texto; D.textoConf = texto;
+      }
+      if (D.res.bloqueado) return toast("Ajuste o texto: ele não respeita a regra máxima.", "warning");
+      const marca = { aprovadoPor: usuario(), aprovadoEm: new Date().toISOString(), original: String(D.original || "").slice(0, 6000), conferidoEm: D.res.conferidoEm || new Date().toISOString(), por: usuario(), em: new Date().toISOString() };
+      b.disabled = true;
+      try {
+        if (D.alvo === "dir") {
+          const L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x));
+          if (!D.id && L.length >= 30) { b.disabled = false; return toast("Limite de 30 diretrizes.", "warning"); }
+          if (D.id) { const d = L.find((x) => x.id === D.id); if (d) Object.assign(d, { titulo, texto }, marca); }
+          else L.push(Object.assign({ id: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo, texto, ativo: true }, marca));
+          await this.gravarOri(this.ori.itens || [], L);
+          this.dirConf = null; this.cl = null; this.render(); toast("Diretriz salva. O assistente passa a seguir em até 5 minutos.");
+        } else {
+          const itens = (this.ori.itens || []).map((x) => Object.assign({}, x));
+          const av = this.rascunho && this.rascunho.avaliacao;
+          if (D.id) { const x = itens.find((i) => i.id === D.id); if (x) Object.assign(x, { texto, tipo: D.tipo, secao: D.secao || x.secao }, marca); }
+          else itens.push(Object.assign({ id: "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), secao: D.secao || "geral", tipo: D.tipo, texto, ativo: true, avaliacao: av || null }, marca));
+          await this.gravarOri(itens);
+          this.dirConf = null; this.cl = null; this.rascunho = null;
+          if (av) await this.tratarAvaliacao(av, "Virou orientação: " + texto.slice(0, 120), true);
+          this.render(); toast("Orientação salva. O assistente passa a seguir em até 5 minutos.");
+        }
+      } catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
+    },
+    ligarDirConf(r) {
+      const D = this.dirConf; if (!D) return;
+      const C = this.cl || (this.cl = {});
+      const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
+      const txt = r.querySelector("[data-bccltxt]"); if (txt) txt.oninput = () => { C.rascunho = txt.value; };
+      const tipo = r.querySelector("[data-bcdctipo]"); if (tipo) tipo.onchange = () => { D.tipo = tipo.value; };
+      const tt = r.querySelector("[data-bcdctit]"); if (tt) tt.oninput = () => { D.titulo = tt.value; };
+      const tx = r.querySelector("[data-bcdctxt]"); if (tx) tx.oninput = () => { D.texto = tx.value; };
+      on("[data-bcclmic]", () => (C.gravando ? this.clPararGravacao() : this.clGravar()));
+      on("[data-bcdcconf]", () => this.conferirDir());
+      on("[data-bcdcreconf]", () => this.conferirDir(D.texto));
+      on("[data-bcdcvoltar]", () => { D.etapa = "escrever"; D.res = null; C.rascunho = D.original || C.rascunho; this.render(); });
+      on("[data-bcdccancelar]", () => { if (C.gravando) this.clPararGravacao(); this.dirConf = null; this.cl = null; this.rascunho = null; this.render(); });
+      on("[data-bcdcaprovar]", (b) => this.aprovarDir(b));
+      on("[data-bcdcsecao]", () => { D.secao = D.res.secao; toast("A orientação vai para " + ((this.roteiro.find((x) => x.id === D.secao) || (this.ori.diretrizes || []).find((x) => x.id === D.secao) || { titulo: "Geral" }).titulo) + " ao salvar."); const bt = r.querySelector("[data-bcdcsecao]"); if (bt) bt.closest("div").remove(); });
+      on("[data-bcdcajustar]", () => { const t = r.querySelector("[data-bcdctxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } });
+      on("[data-bcdcabrirdir]", (b) => {
+        const id = b.getAttribute("data-bcdcabrirdir"), it = (this.ori.itens || []).find((x) => x.id === id);
+        const el = document.getElementById("bc-sec-" + (it ? it.secao || "geral" : id));
+        if (el) { el.scrollIntoView({ block: "start", behavior: "smooth" }); el.style.outline = "3px solid #f59e0b"; setTimeout(() => { el.style.outline = ""; }, 2500); }
+      });
+    },
+    htmlRoteiro() {
+      if (!this.roteiro.length) return `<div class="bc-vazio">Não foi possível carregar as diretrizes do assistente. Recarregue a página.</div>`;
+      const itens = this.ori.itens || [];
+      // 13/12/2026 (Z76): diretrizes e orientações por texto ou áudio, organizadas e conferidas pelo Claude antes de salvar.
+      const D = this.dirConf;
+      const form = () => this.htmlDirConf();
       // 12/12/2026: diretrizes criadas pela equipe (título + como se portar), gravadas em ia_orientacoes.diretrizes.
       const dirs = (this.ori.diretrizes || []).map((d) => Object.assign({ custom: true }, d));
-      const dirForm = (d) => `<div class="bc-form" data-bcdirform="${esc(d ? d.id : "")}">
-          <input type="text" maxlength="80" data-bcdirtit placeholder="Título da diretriz (ex.: Cliente reclamando da obra)" value="${esc(d ? d.titulo : "")}">
-          <textarea rows="5" maxlength="1500" data-bcdirtxt placeholder="Como o assistente deve se portar nessa situação.">${esc(d ? d.texto : "")}</textarea>
-          <div class="bc-bts"><button class="bc-bt pri" data-bcdirsalvar>Salvar diretriz</button><button class="bc-bt" data-bcdircancelar>Cancelar</button></div>
-        </div>`;
+      const dirForm = () => this.htmlDirConf();
       const secoes = this.roteiro.concat(dirs, [{ id: "geral", titulo: "Geral (vale para qualquer assunto)", texto: "" }]);
-      const novaDir = this.dirEd && !this.dirEd.id;
-      return `<div class="bc-dir-topo"><p class="bc-aviso" style="margin:0">Este é o roteiro que o assistente segue para falar com o cliente. Crie diretrizes novas para outras situações e deixe dicas, orientações e correções em cada uma: o assistente passa a seguir as ativas em até 5 minutos. Elas nunca liberam inventar valores, prometer descontos ou pedir documentos pelo chat.</p>
+      const novaDir = D && D.alvo === "dir" && !D.id;
+      return `<div class="bc-dir-topo"><p class="bc-aviso" style="margin:0">Estas são as diretrizes que o assistente segue para falar com o cliente. Crie diretrizes novas para outras situações e deixe dicas, orientações e correções em cada uma: o assistente passa a seguir as ativas em até 5 minutos. Elas nunca liberam inventar valores, prometer descontos ou pedir documentos pelo chat.</p>
         <button class="bc-bt pri" data-bcdirnova>+ Nova diretriz</button></div>
         ${novaDir ? `<div class="bc-card bc-sec" id="bc-dir-nova"><h4>Nova diretriz</h4>${dirForm(null)}</div>` : ""}
         ${secoes.map((s) => {
-          if (s.custom && this.dirEd && this.dirEd.id === s.id) return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}"><h4>Editar diretriz</h4>${dirForm(s)}</div>`;
+          if (s.custom && D && D.alvo === "dir" && D.id === s.id) return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}"><h4>Editar diretriz</h4>${dirForm(s)}</div>`;
           const minhas = itens.filter((x) => (x.secao || "geral") === s.id);
-          const abrindo = this.editando && this.editando.secao === s.id;
+          const abrindo = D && D.alvo === "ori" && !D.id && D.secao === s.id;
           return `<div class="bc-card bc-sec" id="bc-sec-${esc(s.id)}">
             <h4>${esc(s.titulo)}${s.custom ? ` <span class="bc-tag dir">Diretriz da equipe</span>${s.ativo === false ? ` <span class="bc-meta">· desativada</span>` : ""}` : ""}</h4>
             ${s.texto ? `<div class="bc-texto${s.custom && s.ativo === false ? " off" : ""}">${esc(s.texto)}</div>` : ""}
-            ${s.custom ? `<div class="bc-meta" style="margin-top:4px">${esc(s.por || "")} · ${esc(dataHora(s.em))}</div><div class="bc-bts"><button class="bc-bt" data-bcdireditar="${esc(s.id)}">Editar diretriz</button><button class="bc-bt" data-bcdirativo="${esc(s.id)}">${s.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcdirremover="${esc(s.id)}">Remover</button></div>` : ""}
-            ${minhas.map((x) => this.editando && this.editando.id === x.id ? form(s.id, x) : `<div class="bc-ori${x.ativo === false ? " off" : ""}">
-              <div><span class="bc-tag ${esc(x.tipo)}">${esc(TIPOS[x.tipo] || "Orientação")}</span>${esc(x.texto)}<div class="bc-meta">${esc(x.por || "")} · ${esc(dataHora(x.em))}${x.ativo === false ? " · desativada" : ""}</div></div>
-              <div class="bc-bts" style="margin:0"><button class="bc-bt" data-bceditar="${esc(x.id)}">Editar</button><button class="bc-bt" data-bcativo="${esc(x.id)}">${x.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcremover="${esc(x.id)}">Remover</button></div>
+            ${s.custom ? `<div class="bc-meta" style="margin-top:4px">${esc(s.por || "")} · ${esc(dataHora(s.em))}${s.aprovadoPor ? " · ✓ conferida e aprovada" : ""}</div><div class="bc-bts"><button class="bc-bt" data-bcdireditar="${esc(s.id)}">Editar diretriz</button>${podeDesligar() ? `<button class="bc-bt" data-bcdirativo="${esc(s.id)}">${s.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcdirremover="${esc(s.id)}">Remover</button>` : `<span class="bc-meta" title="Só o administrador desativa ou remove diretrizes">🔒 Desativar e remover: só administrador</span>`}</div>` : ""}
+            ${minhas.map((x) => D && D.alvo === "ori" && D.id === x.id ? form() : `<div class="bc-ori${x.ativo === false ? " off" : ""}">
+              <div><span class="bc-tag ${esc(x.tipo)}">${esc(TIPOS[x.tipo] || "Orientação")}</span>${esc(x.texto)}<div class="bc-meta">${esc(x.por || "")} · ${esc(dataHora(x.em))}${x.aprovadoPor ? " · ✓ conferida e aprovada" : ""}${x.ativo === false ? " · desativada" : ""}</div></div>
+              <div class="bc-bts" style="margin:0"><button class="bc-bt" data-bceditar="${esc(x.id)}">Editar</button>${podeDesligar() ? `<button class="bc-bt" data-bcativo="${esc(x.id)}">${x.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcremover="${esc(x.id)}">Remover</button>` : ""}</div>
             </div>`).join("")}
-            ${abrindo && !this.editando.id ? form(s.id, null) : `<div class="bc-bts"><button class="bc-bt" data-bcnova="${esc(s.id)}">+ Adicionar dica, orientação ou correção</button></div>`}
+            ${abrindo ? form() : `<div class="bc-bts"><button class="bc-bt" data-bcnova="${esc(s.id)}">+ Adicionar dica, orientação ou correção</button></div>`}
           </div>`;
         }).join("")}`;
     },
@@ -539,7 +855,7 @@
       const nos = L.map((e, i) => {
         const t = esc(e.texto || "") || `<span class="bc-meta">(sem texto)</span>`;
         const tempo = textoPrazo(e.prazo) ? `<span class="bc-fx-tempo">⏱ ${esc(textoPrazo(e.prazo))}</span>` : "";
-        const t2 = e.tipo === "doc_gerado" ? (docDaEtapa(e) ? `<b>${esc(docDaEtapa(e))}</b><span class="bc-fx-gd">Gestão de documentos</span>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(escolha o documento)</span>`) : t;
+        const t2 = e.tipo === "doc_entrada" ? (textoRecebe(e) ? `<b>${esc(textoRecebe(e))}</b>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(marque os documentos)</span>`) : e.tipo === "doc_gerado" ? (docDaEtapa(e) ? `<b>${esc(docDaEtapa(e))}</b><span class="bc-fx-gd">Gestão de documentos</span>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(escolha o documento)</span>`) : t;
         const forma = e.tipo === "decisao"
           ? `<div class="bc-fx-dz bc-fx-forma"><span class="num">${i + 1}</span><div>${t}</div></div>${tempo}`
           : `<div class="bc-fx-n bc-fx-forma ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t2}${tempo ? "<br>" + tempo : ""}</div>`;
@@ -589,25 +905,104 @@
       });
       svg.innerHTML = partes.join("");
     },
+    // 13/12/2026 (Z75): entrada com "Criar novo" (começa pela explicação, com a conferência de assunto repetido) e
+    // "Consultar um existente" (busca). A lista completa fica recolhida embaixo.
     htmlAssuntos() {
       if (this.assEd) return this.htmlAssEditor();
-      const L = this.ass.itens || [];
-      return `<p class="bc-aviso">Cada assunto ativo vira um botão no chat da Área do cliente. Escreva o contexto como se estivesse treinando uma pessoa nova e desenhe um fluxo simples: o assistente segue o fluxo, uma etapa por vez, em até 5 minutos depois de salvar.</p>
-        <div class="bc-bts" style="margin:0 0 10px"><button class="bc-bt pri" data-bcassnovo>+ Novo assunto</button></div>
+      if (this.novoAss) return this.htmlNovoAss();
+      const L = this.ass.itens || [], E = this.assEnt || (this.assEnt = { busca: "", filtro: "ativos" });
+      const n = { ativos: L.filter((a) => a.ativo !== false).length, off: L.filter((a) => a.ativo === false).length, todos: L.length };
+      return `<p class="bc-aviso">Cada assunto ativo vira um botão no chat da Área do cliente: o assistente segue o contexto e o fluxo, uma etapa por vez, em até 5 minutos depois de salvar.</p>
+        <div class="bc-ent">
+          <div class="bc-ent-c novo"><h4>➕ Criar novo assunto</h4><p>Explique por texto ou áudio o que o cliente vai pedir. Antes de montar, eu confiro se já existe um processo igual ou parecido.</p>
+            <button class="bc-bt pri" data-bcassnovo style="font-size:.92rem;padding:9px 16px">Começar</button></div>
+          <div class="bc-ent-c"><h4>🔎 Consultar um existente</h4><p>Procure pelo nome, pelo contexto ou pelo documento gerado. Toque no assunto para abrir.</p>
+            <input type="search" data-bcassbusca placeholder="Ex.: quitação, vencimento, cessão…" value="${esc(E.busca)}">
+            <div class="bc-ent-chips">${[["ativos", "Ativos"], ["off", "Desativados"], ["todos", "Todos"]].map(([k, t]) => `<button data-bcassfil="${k}" class="${E.filtro === k ? "on" : ""}">${t} (${n[k]})</button>`).join("")}</div>
+            <div class="bc-ent-res" id="bc-ass-res">${this.htmlAssBusca()}</div></div>
+        </div>
+        <details class="bc-todos"${E.todos ? " open" : ""}><summary data-bcasstodos>Ver todos os assuntos (${L.length})</summary>
         ${L.length ? L.map((a) => `<div class="bc-card bc-ass-card${a.ativo === false ? " off" : ""}">
           <div style="min-width:0"><b style="font-size:1rem">${esc((a.icone ? a.icone + " " : "") + a.titulo)}</b>
             <div class="bc-meta">${(a.etapas || []).length} etapa(s) · ${esc(a.por || "")} · ${esc(dataHora(a.em))}${a.ativo === false ? " · desativado (não aparece no chat)" : " · aparece no chat"}</div>
             <div class="bc-texto" style="margin-top:6px;max-height:4.6em;overflow:hidden">${esc(a.contexto || "")}</div></div>
           <div class="bc-bts" style="margin:0;flex-shrink:0"><button class="bc-bt" data-bcasseditar="${esc(a.id)}">Editar</button><button class="bc-bt" data-bcassativo="${esc(a.id)}">${a.ativo === false ? "Ativar" : "Desativar"}</button><button class="bc-bt rem" data-bcassremover="${esc(a.id)}">Remover</button></div>
-        </div>`).join("") : `<div class="bc-vazio">Nenhum assunto ainda. Crie o primeiro: ele aparece como botão no chat do cliente.</div>`}`;
+        </div>`).join("") : `<div class="bc-vazio">Nenhum assunto ainda. Crie o primeiro: ele aparece como botão no chat do cliente.</div>`}</details>`;
+    },
+    htmlAssBusca() {
+      const E = this.assEnt || {}, q = semAcento(E.busca).trim(), termos = q.split(/\s+/).filter(Boolean);
+      const L = (this.ass.itens || []).filter((a) => (E.filtro === "todos" || (E.filtro === "off" ? a.ativo === false : a.ativo !== false)) && termos.every((t) => semAcento(textoAss(a)).indexOf(t) >= 0));
+      if (!L.length) return `<div class="bc-meta">${q ? "Nenhum assunto com “" + esc(E.busca) + "”." : "Nenhum assunto nesse filtro."}</div>`;
+      return L.slice(0, 30).map((a) => `<button class="bc-ent-it${a.ativo === false ? " off" : ""}" data-bcasseditar="${esc(a.id)}"><b>${esc((a.icone ? a.icone + " " : "") + a.titulo)}</b>
+        <small>${(a.etapas || []).length} etapa(s)${a.ativo === false ? " · desativado" : ""} · ${esc(String(a.contexto || "").slice(0, 140))}</small></button>`).join("");
+    },
+    htmlNovoAss() {
+      const N = this.novoAss, C = this.cl || (this.cl = {}), R = N.res;
+      const dup = R && (R.veredito === "igual" || R.veredito === "parecido") ? `<div class="bc-dup ${R.veredito}">
+          <h4>${R.veredito === "igual" ? "Já existe um processo igual" : "Já existe um processo parecido"}: ${esc(R.assunto.titulo)}${R.assunto.ativo ? "" : " (desativado)"}</h4>
+          ${R.motivo ? `<p>${esc(R.motivo)}</p>` : ""}${R.diferenca ? `<p><b>Diferença:</b> ${esc(R.diferenca)}</p>` : ""}
+          <div class="bc-bts"><button class="bc-bt pri" data-bcnovoabrir>Abrir o existente</button><button class="bc-bt" data-bcnovoacres>Acrescentar ao existente</button>
+            ${R.veredito === "parecido" ? `<button class="bc-bt" data-bcnovodifabrir>É diferente, criar mesmo assim</button>` : ""}</div>
+          ${R.veredito === "parecido" && N.difAberta ? `<textarea data-bcnovodif rows="3" maxlength="600" placeholder="Explique o que este assunto tem de diferente do existente (mínimo de 20 letras).">${esc(N.dif || "")}</textarea>
+            <div class="bc-bts"><button class="bc-bt pri" data-bcnovocriar>Criar com esta diferença</button></div>` : ""}
+          ${R.veredito === "igual" ? `<p class="bc-meta" style="margin-top:6px">Como é o mesmo processo, não dá para criar outro: abra o existente ou acrescente nele o que faltar.</p>` : ""}
+        </div>` : "";
+      return `<div class="bc-novo"><div class="bc-card">
+        <h4 style="margin:0 0 4px;color:#14532d">➕ O que o cliente vai pedir neste assunto?</h4>
+        <div class="bc-meta" style="margin-bottom:8px">Explique como explicaria a uma pessoa nova: o que o cliente pede, quando, o que conferir, documentos, prazos e como termina. Pode falar: toque em 🎤.</div>
+        <textarea data-bccltxt rows="6" maxlength="12000" placeholder="Ex.: o cliente que já pagou tudo pede um documento que prove a quitação…"${N.etapa === "conferindo" ? " disabled" : ""}>${esc(C.rascunho || "")}</textarea>
+        <div class="bc-bts"><button class="bc-bt bc-cl-mic${C.gravando ? " on" : ""}" data-bcclmic>${C.gravando ? "⏹ Parar" : "🎤 Falar"}</button>
+          <button class="bc-bt pri" data-bcnovoconf${N.etapa === "conferindo" ? " disabled" : ""}>${N.etapa === "conferindo" ? "Conferindo se já existe…" : "Conferir e começar"}</button>
+          <button class="bc-bt" data-bcnovovoltar>Voltar</button>
+          <button class="bc-bt" data-bcnovomanual style="margin-left:auto" title="Abre o editor vazio; a conferência de repetido roda ao salvar">Montar à mão</button></div>
+        <div class="bc-cl-nota" id="bc-cl-nota">${esc(C.nota || "")}</div>
+        ${dup}
+      </div></div>`;
+    },
+    htmlAssDup() {
+      const R = this.assDup; if (!R || !R.assunto) return "";
+      return `<div class="bc-dup igual"><h4>Não salvei: já existe um processo igual: ${esc(R.assunto.titulo)}</h4>${R.motivo ? `<p>${esc(R.motivo)}</p>` : ""}
+        <div class="bc-bts"><button class="bc-bt pri" data-bcdupabrir="${esc(R.assunto.id)}">Abrir o existente</button><button class="bc-bt" data-bcdupfechar>Continuar editando</button></div></div>`;
+    },
+    assuntoVazio() { return { id: "", titulo: "", icone: "", contexto: "", ativo: true, etapas: [{ id: novoId("e"), tipo: "inicio", texto: "" }, { id: novoId("e"), tipo: "fim", texto: "" }] }; },
+    abrirAssunto(id, rascunho) {
+      const a = (this.ass.itens || []).find((x) => x.id === id); if (!a) return;
+      this.assEd = JSON.parse(JSON.stringify(a)); if (!Array.isArray(this.assEd.etapas)) this.assEd.etapas = [];
+      this.assOrig = { titulo: a.titulo || "", contexto: a.contexto || "" }; this.assDup = null; this.novoAss = null;
+      this.cl = rascunho ? { rascunho, aberto: true } : null; this.render();
+    },
+    async conferirNovo() {
+      const N = this.novoAss, C = this.cl || (this.cl = {});
+      if (C.gravando) await this.clPararGravacao();
+      if (C.transcrevendo) await C.transcrevendo;
+      const texto = String(C.rascunho || "").trim();
+      if (texto.length < 8) return toast("Explique o que o cliente vai pedir neste assunto.", "warning");
+      N.etapa = "conferindo"; N.res = null; N.difAberta = false; this.render();
+      let R = null;
+      try { R = await this.clApi({ acao: "parecido", texto }); }
+      catch (e) { toast("Não consegui conferir agora (" + (e.message || e) + "); sigo para o editor e confiro de novo ao salvar.", "warning"); }
+      N.etapa = "resultado"; N.texto = texto;
+      if (!R || R.veredito === "novo" || !R.assunto) return this.criarNovo(texto, null);
+      N.res = R; this.render();
+    },
+    criarNovo(texto, dif) {
+      const R = this.novoAss && this.novoAss.res;
+      this.assEd = this.assuntoVazio(); this.assOrig = null; this.assDup = null;
+      if (dif && R && R.assunto) this.assEd.diferenca = { texto: dif, de: R.assunto.id, titulo: R.assunto.titulo, por: usuario(), em: new Date().toISOString() };
+      this.assEd.conferido = { veredito: R ? R.veredito : "novo", em: new Date().toISOString() };
+      this.novoAss = null;
+      this.cl = { rascunho: texto + (dif && R ? "\n\nDiferença em relação ao assunto existente \"" + R.assunto.titulo + "\": " + dif : ""), aberto: true };
+      this.render(); this.clEnviar();
     },
     htmlAssEditor() {
       const a = this.assEd, L = a.etapas;
+      ordenarPontas(L);
       if (!L.some((e) => e.id === this.etapaAtual)) { const sem = L.filter((e) => e.tipo !== "fim"); this.etapaAtual = sem.length ? sem[sem.length - 1].id : (L[0] && L[0].id); }
       const atual = this.etapaAtual;
       const opcoes = (e, k) => `<option value="">Próxima etapa</option>` + L.map((x, j) => x.id === e.id ? "" : `<option value="${esc(x.id)}"${e[k] === x.id ? " selected" : ""}>${j + 1}. ${esc(ETAPAS[x.tipo].nome)}${x.texto ? ": " + esc(String(x.texto).slice(0, 30)) : ""}</option>`).join("");
       return `<div class="bc-ass-grid">
         <div>
+          ${this.htmlAssDup()}${a.diferenca ? `<div class="bc-meta" style="margin:0 0 8px">↔️ Criado como diferente de “${esc(a.diferenca.titulo)}”: ${esc(a.diferenca.texto)}</div>` : ""}
           <div class="bc-card">
             <div style="display:grid;grid-template-columns:90px 1fr;gap:10px">
               <label class="bc-campo">Ícone<input data-bcassf="icone" maxlength="4" value="${esc(a.icone || "")}" placeholder="📄"></label>
@@ -615,22 +1010,27 @@
             </div>
             <label class="bc-campo">Contexto: explique como se estivesse treinando uma pessoa nova<textarea data-bcassf="contexto" rows="7" maxlength="3000" placeholder="O que é este assunto, quando o cliente pede, regras, prazos, o que pode e o que não pode prometer, para onde encaminhar...">${esc(a.contexto || "")}</textarea></label>
           </div>
+          ${this.htmlClaude()}
           <div class="bc-card">
             <h4 style="margin:0 0 4px;color:#14532d">Fluxo (etapas)</h4>
-            <div class="bc-meta">Comece no Início e termine no Fim. Clique numa etapa para adicionar a próxima logo abaixo dela. Na Decisão, escolha para onde vai o Sim e o Não.</div>
+            <div class="bc-meta">O Início fica sempre em primeiro e o Fim sempre no final. Clique numa etapa para adicionar a próxima logo abaixo dela. Na Decisão, escolha para onde vai o Sim e o Não.</div>
             <div style="height:8px"></div>
             ${L.map((e, i) => `<div class="bc-etapa${e.id === atual ? " atual" : ""}" data-bcetapa="${esc(e.id)}">
               <span class="n">${i + 1}</span>
               <div style="display:grid;gap:6px">
-                <div class="lin"><select data-bcetf="tipo">${Object.entries(ETAPAS).map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
+                <div class="lin"><select data-bcetf="tipo"${e.tipo === "inicio" ? ' disabled title="O Início é sempre a primeira etapa"' : ""}>${Object.entries(ETAPAS).filter(([k]) => k !== "inicio" || e.tipo === "inicio").map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
                 ${e.tipo === "doc_gerado" ? `<label class="bc-meta">Documento da Gestão de documentos<select data-bcetf="doc"><option value="">Escolha o documento</option>${DOCS_GESTAO.map((d) => `<option${docDaEtapa(e) === d ? " selected" : ""}>${esc(d)}</option>`).join("")}</select></label>
                 <input data-bcetf="obs" maxlength="200" value="${esc(e.obs || "")}" placeholder="Observação (opcional). Ex.: enviado por e-mail em até 5 dias úteis">`
+                : e.tipo === "doc_entrada" ? `<div class="bc-meta">Quais documentos o cliente envia nesta etapa?</div>
+                <div class="bc-rec">${DOCS_CLIENTE.map((d) => `<label class="bc-rec-op${recebeDaEtapa(e).indexOf(d) >= 0 ? " on" : ""}"><input type="checkbox" data-bcrec="${esc(d)}"${recebeDaEtapa(e).indexOf(d) >= 0 ? " checked" : ""}> ${esc(d)}</label>`).join("")}</div>
+                <input data-bcetf="outro" maxlength="120" value="${esc(e.outro || "")}" placeholder="Outro documento (opcional). Ex.: Laudo do engenheiro">
+                <input data-bcetf="obs" maxlength="200" value="${esc(e.obs || "")}" placeholder="Observação (opcional). Ex.: foto legível, frente e verso">`
                 : `<input data-bcetf="texto" maxlength="300" value="${esc(e.texto || "")}" placeholder="${esc(ETAPAS[e.tipo].dica)}">`}
                 ${e.tipo === "decisao" ? `<div class="lin"><label class="bc-meta">Se SIM, vai para<select data-bcetf="sim">${opcoes(e, "sim")}</select></label><label class="bc-meta">Se NÃO, vai para<select data-bcetf="nao">${opcoes(e, "nao")}</select></label></div>` : ""}
                 ${e.tipo !== "decisao" && e.tipo !== "fim" ? `<div class="lin"><label class="bc-meta">Depois, vai para<select data-bcetf="prox">${opcoes(e, "prox")}</select></label></div>` : ""}
                 ${e.tipo !== "inicio" && e.tipo !== "fim" ? `<div class="prazo bc-meta">⏱ Tempo para processar<input type="number" min="0" max="999" step="1" data-bcetf="prazo_n" value="${e.prazo && Number(e.prazo.n) > 0 ? esc(e.prazo.n) : ""}" placeholder="—"><select data-bcetf="prazo_un">${Object.entries(UN_PRAZO).map(([k, v]) => `<option value="${k}"${((e.prazo && e.prazo.un) || "du") === k ? " selected" : ""}>${v[1]}</option>`).join("")}</select></div>` : ""}
               </div>
-              <div style="display:grid;gap:4px"><button class="mini" data-bcetmov="-1" title="Subir"${i === 0 ? " disabled" : ""}>↑</button><button class="mini" data-bcetmov="1" title="Descer"${i === L.length - 1 ? " disabled" : ""}>↓</button><button class="mini" data-bcetrem title="Remover" style="color:#b91c1c">✕</button></div>
+              <div style="display:grid;gap:4px"><button class="mini" data-bcetmov="-1" title="Subir"${!(i > 0 && e.tipo !== "inicio" && L[i - 1].tipo !== "inicio" && (e.tipo !== "fim" || L[i - 1].tipo === "fim")) ? " disabled" : ""}>↑</button><button class="mini" data-bcetmov="1" title="Descer"${!(i < L.length - 1 && e.tipo !== "inicio" && (L[i + 1].tipo !== "fim" || e.tipo === "fim")) ? " disabled" : ""}>↓</button><button class="mini" data-bcetrem title="${e.tipo === "inicio" ? "O Início não sai do fluxo" : "Remover"}" style="color:#b91c1c"${e.tipo === "inicio" ? " disabled" : ""}>✕</button></div>
               ${e.tipo !== "fim" ? `<div class="bc-addbar">
                 <details class="bc-menu"><summary class="bc-bt add">+ Próxima etapa ▾</summary><div>${["passo", "campo", "fim"].map((k) => `<button data-bcassadd="${k}">${ETAPAS[k].ic} ${esc(ETAPAS[k].nome)}</button>`).join("")}</div></details>
                 <details class="bc-menu"><summary class="bc-bt add">+ Documento ▾</summary><div>${["doc_entrada", "doc_gerado"].map((k) => `<button data-bcassadd="${k}">${ETAPAS[k].ic} ${esc(ETAPAS[k].nome)}</button>`).join("")}</div></details>
@@ -644,6 +1044,183 @@
         <div class="bc-fx"><div id="bc-tst-box">${this.htmlTesteAssunto()}</div>${this.htmlBarraTeste()}<h5>Desenho do fluxo</h5><div id="bc-fx-desenho">${this.htmlFluxo(L)}</div></div>
       </div>`;
     },
+    /* 12/12/2026: Montar com o Claude. Arquivos de apoio (PDF, imagem, TXT) em arquivos/base-conhecimento/<pasta>/,
+       conversa por texto ou áudio com a rota /api/bc-montar. A proposta entra no rascunho do editor (com Desfazer);
+       só vai para o assistente do cliente quando a pessoa clica em Salvar assunto. */
+    htmlClaude() {
+      const a = this.assEd, C = this.cl || (this.cl = { aberto: false });
+      const arqs = Array.isArray(a.arquivos) ? a.arquivos : [];
+      const msgs = (a.montagem && Array.isArray(a.montagem.msgs)) ? a.montagem.msgs : [];
+      const tam = (n) => n >= 1048576 ? (n / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+      const ultima = msgs[msgs.length - 1];
+      const perg = ultima && ultima.de === "claude" && Array.isArray(ultima.perguntas) && ultima.perguntas.length && !C.enviando
+        ? `<div class="bc-cl-perg">${ultima.perguntas.map((p, i) => `<button data-bcclperg="${i}" title="Responder esta pergunta">❓ ${esc(p)}</button>`).join("")}</div>` : "";
+      return `<details class="bc-card bc-cl" data-bccl${C.aberto || msgs.length ? " open" : ""}>
+        <summary><b>🤖 Montar com o Claude</b> <small>suba procedimentos e manuais, explique por texto ou áudio, e ele monta o contexto e o fluxo</small></summary>
+        ${C.desfazer ? `<div class="bc-cl-faixa" style="margin-top:10px"><span>✨ O Claude atualizou o assunto: ${esc(C.desfazer.resumo)}. Confira e clique em <b>Salvar assunto</b>.</span><button class="bc-bt" data-bccldesfazer>Desfazer</button></div>` : ""}
+        <div class="bc-cl-arqs">${arqs.map((f, i) => `<div class="bc-cl-arq">📎 <a href="#" data-bcclabrir="${i}" title="Abrir">${esc(f.nome)}</a><small>${esc(tam(f.tam || 0))} · ${esc(String(f.por || "").split(" ")[0])}</small><button data-bcclrem="${i}" title="Remover">🗑️</button></div>`).join("")}</div>
+        <div class="bc-bts" style="margin:0"><label class="bc-bt" style="cursor:pointer">📎 Subir arquivo<input type="file" data-bcclarq multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,application/pdf,image/*,text/plain" style="display:none"></label>
+          <span class="bc-meta" style="align-self:center">PDF, imagem ou TXT · até 10 arquivos de 20 MB${arqs.length ? " · " + arqs.length + " arquivo(s)" : ""}</span></div>
+        <div class="bc-cl-conv" id="bc-cl-conv">${msgs.length ? msgs.map((m) => `<div class="bc-cl-msg ${m.de === "claude" ? "claude" : "eu"}">${esc(m.texto)}${m.de === "claude" && m.perguntas && m.perguntas.length ? "\n\n" + m.perguntas.map((p) => "❓ " + esc(p)).join("\n") : ""}</div>`).join("")
+          : `<div class="bc-meta">Explique o processo como explicaria a uma pessoa nova: quando o cliente pede, o que conferir, quais documentos, prazos e como termina. O Claude monta e faz perguntas quando faltar algo.</div>`}
+          ${C.enviando ? `<div class="bc-cl-msg claude">✍️ Montando…</div>` : ""}</div>
+        ${perg}
+        <div class="bc-cl-entrada" style="margin-top:8px">
+          <textarea data-bccltxt rows="3" maxlength="12000" placeholder="Escreva aqui ou toque em 🎤 para explicar falando…">${esc(C.rascunho || "")}</textarea>
+          <div class="bc-cl-bts"><button class="bc-bt bc-cl-mic${C.gravando ? " on" : ""}" data-bcclmic title="Gravar áudio">${C.gravando ? "⏹ Parar" : "🎤 Falar"}</button><button class="bc-bt pri" data-bcclenviar${C.enviando ? " disabled" : ""}>Enviar</button></div>
+        </div>
+        <div class="bc-cl-nota" id="bc-cl-nota">${esc(C.nota || "")}</div>
+      </details>`;
+    },
+    clNota(t) { const C = this.cl || (this.cl = {}); C.nota = t || ""; const n = document.getElementById("bc-cl-nota"); if (n) n.textContent = C.nota; },
+    async clApi(corpo) {
+      const r = await fetch("/api/bc-montar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.erro || ("HTTP " + r.status));
+      return j;
+    },
+    pastaAss() { const a = this.assEd; if (!a.pasta) a.pasta = a.id || novoId("a"); return a.pasta; },
+    ligarClaude(r) {
+      const a = this.assEd, C = this.cl || (this.cl = {});
+      const box = r.querySelector("[data-bccl]"); if (!box) return;
+      // Guarda aberto/fechado na hora do clique (o render seguinte recria o painel).
+      const sm = box.querySelector("summary"); if (sm) sm.addEventListener("click", () => { C.aberto = !box.open; });
+      const conv = r.querySelector("#bc-cl-conv"); if (conv) conv.scrollTop = conv.scrollHeight;
+      const txt = r.querySelector("[data-bccltxt]");
+      if (txt) txt.oninput = () => { C.rascunho = txt.value; };
+      const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
+      on("[data-bcclenviar]", () => this.clEnviar());
+      on("[data-bcclmic]", () => (C.gravando ? this.clPararGravacao() : this.clGravar()));
+      on("[data-bccldesfazer]", () => {
+        const d = C.desfazer; if (!d) return;
+        Object.assign(a, JSON.parse(JSON.stringify(d.antes))); C.desfazer = null; this.render();
+      });
+      on("[data-bcclperg]", (b) => {
+        const msgs = (a.montagem && a.montagem.msgs) || [], u = msgs[msgs.length - 1];
+        const p = u && u.perguntas && u.perguntas[Number(b.getAttribute("data-bcclperg"))]; if (!p || !txt) return;
+        txt.value = (txt.value ? txt.value + "\n" : "") + p + "\nR: "; C.rascunho = txt.value; txt.focus(); txt.setSelectionRange(txt.value.length, txt.value.length);
+      });
+      on("[data-bcclabrir]", async (b) => {
+        const f = (a.arquivos || [])[Number(b.getAttribute("data-bcclabrir"))]; if (!f) return;
+        try { const F = window.ArquivosIntegra; window.open(await F.getDownloadURL(F.ref(window.firebaseStorage, f.caminho)), "_blank"); } catch (e) { toast("Não foi possível abrir o arquivo.", "error"); }
+      });
+      on("[data-bcclrem]", async (b) => {
+        const i = Number(b.getAttribute("data-bcclrem")), f = (a.arquivos || [])[i]; if (!f || !confirm("Remover o arquivo " + f.nome + "?")) return;
+        try { const F = window.ArquivosIntegra; await F.deleteObject(F.ref(window.firebaseStorage, f.caminho)); } catch (e) { /* já não existe */ }
+        a.arquivos.splice(i, 1); this.render();
+      });
+      const inp = r.querySelector("[data-bcclarq]");
+      if (inp) inp.onchange = () => { const L = Array.from(inp.files || []); inp.value = ""; this.clSubir(L); };
+    },
+    async clSubir(L) {
+      const a = this.assEd; if (!a.arquivos) a.arquivos = [];
+      const F = window.ArquivosIntegra; if (!F) return toast("O armazenamento de arquivos não carregou. Atualize a página.", "error");
+      for (const f of L) {
+        if (a.arquivos.length >= 10) { toast("Use no máximo 10 arquivos por assunto.", "warning"); break; }
+        if (f.size > 20 * 1024 * 1024) { toast(f.name + ": maior que 20 MB.", "warning"); continue; }
+        if (!/\.(pdf|png|jpe?g|webp|txt|md|csv)$/i.test(f.name)) { toast(f.name + ": envie em PDF, imagem ou TXT (Word e Excel: salve como PDF).", "warning"); continue; }
+        const caminho = "base-conhecimento/" + this.pastaAss() + "/" + Date.now().toString(36) + "-" + f.name.replace(/[^\w.\- ]+/g, "_").slice(-80);
+        this.clNota("Enviando " + f.name + "…");
+        try {
+          const ref = F.ref(window.firebaseStorage, caminho);
+          await F.uploadBytes(ref, f, { contentType: f.type || "application/octet-stream" });
+          a.arquivos.push({ nome: f.name, caminho, chave: F.chave(caminho), tipo: f.type || "", tam: f.size, por: usuario(), em: new Date().toISOString() });
+        } catch (e) { toast("Não foi possível enviar " + f.name + ": " + (e.message || e), "error"); }
+      }
+      this.clNota(""); this.render();
+    },
+    async clEnviar() {
+      const a = this.assEd, C = this.cl;
+      if (C.enviando) return;
+      if (C.gravando) await this.clPararGravacao();
+      if (C.transcrevendo) await C.transcrevendo;
+      const texto = String(C.rascunho || "").trim();
+      if (!texto) return toast("Escreva ou grave a explicação.", "warning");
+      if (!a.montagem) a.montagem = { msgs: [] };
+      const anteriores = a.montagem.msgs.slice();
+      a.montagem.msgs.push({ de: "eu", texto, em: new Date().toISOString(), por: usuario() });
+      C.rascunho = ""; C.enviando = true; C.aberto = true; this.render();
+      try {
+        const o = await this.clApi({ acao: "montar", assuntoId: this.pastaAss(), texto, msgs: anteriores.map((m) => ({ de: m.de, texto: m.texto })), arquivos: (a.arquivos || []).map((f) => ({ chave: f.chave, nome: f.nome, tipo: f.tipo })),
+          assunto: { titulo: a.titulo, icone: a.icone, contexto: a.contexto, etapas: a.etapas } });
+        let resp = o.resposta || "Pronto.";
+        if (o.avisos && o.avisos.length) resp += "\n\n⚠️ " + o.avisos.join("; ");
+        if (o.mudou && Array.isArray(o.etapas)) {
+          const antes = JSON.parse(JSON.stringify({ titulo: a.titulo, icone: a.icone, contexto: a.contexto, etapas: a.etapas }));
+          const partes = [o.etapas.length + " etapas"];
+          if (o.contexto && o.contexto !== a.contexto) { a.contexto = o.contexto; partes.push("contexto reescrito"); }
+          if (!String(a.titulo || "").trim() && o.titulo) { a.titulo = o.titulo; partes.push("nome sugerido"); }
+          if (!String(a.icone || "").trim() && o.icone) a.icone = o.icone;
+          a.etapas = o.etapas; this.etapaAtual = null;
+          C.desfazer = { antes, resumo: partes.join(", ") };
+        }
+        a.montagem.msgs.push({ de: "claude", texto: resp, perguntas: o.perguntas || [], em: new Date().toISOString() });
+        a.montagem.msgs = a.montagem.msgs.slice(-30);
+      } catch (e) {
+        a.montagem.msgs.pop(); C.rascunho = texto;
+        toast("O Claude não respondeu: " + (e.message || e), "error");
+      }
+      C.enviando = false; this.render();
+    },
+    // Gravação: no Chrome do computador usa o reconhecimento de voz do navegador (ao vivo); sem ele, grava e
+    // transcreve no servidor (Azure) em pedaços de 55 s. Até 10 minutos.
+    async clGravar() {
+      const C = this.cl, MAX_MS = 10 * 60 * 1000, ini = Date.now();
+      const base = String(C.rascunho || "").trim(); let final = "";
+      const escrever = (parcial) => { C.rascunho = [base, (final + " " + (parcial || "")).trim()].filter(Boolean).join("\n"); const t = document.querySelector("#bc-root [data-bccltxt]"); if (t) t.value = C.rascunho; };
+      const relogio = () => { const s = Math.floor((Date.now() - ini) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        const rec = new SR(); rec.lang = "pt-BR"; rec.continuous = true; rec.interimResults = true;
+        let ativo = true;
+        rec.onresult = (ev) => { let parcial = ""; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) final = (final + " " + t).trim(); else parcial += t; } escrever(parcial); };
+        rec.onerror = (ev) => { if (ev.error === "not-allowed" || ev.error === "service-not-allowed") { ativo = false; toast("Permita o uso do microfone para o Integra no navegador.", "warning"); this.clPararGravacao(); } };
+        rec.onend = () => { if (ativo && C.gravando) { try { rec.start(); } catch (e) { /* já reiniciou */ } } };
+        try { rec.start(); } catch (e) { return toast("Não foi possível usar o microfone.", "error"); }
+        const tick = setInterval(() => { this.clNota("🔴 Gravando " + relogio() + " · fale normalmente; o texto aparece no campo. Toque em ⏹ para terminar."); if (Date.now() - ini > MAX_MS) this.clPararGravacao(); }, 500);
+        C.gravando = { parar: async () => { ativo = false; clearInterval(tick); try { rec.stop(); } catch (e) {} escrever(""); } };
+        this.render(); return;
+      }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+      catch (e) { return toast("Permita o uso do microfone para o Integra no navegador.", "warning"); }
+      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+      const fonte = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+      let pedacos = [], amostras = 0, n = 0, feitos = 0;
+      const textos = [];
+      let fila = Promise.resolve();
+      const mandar = (lista, taxa) => {
+        const i = n++; const wav = paraWav(lista, taxa);
+        fila = fila.then(async () => {
+          try { const o = await this.clApi({ acao: "transcrever", audio: "data:audio/wav;base64," + base64(wav) }); textos[i] = o.texto || ""; }
+          catch (e) { textos[i] = ""; toast("Um trecho do áudio não foi transcrito: " + (e.message || e), "warning"); }
+          feitos++; final = textos.filter(Boolean).join(" "); escrever("");
+        });
+        C.transcrevendo = fila;
+      };
+      proc.onaudioprocess = (ev) => {
+        pedacos.push(new Float32Array(ev.inputBuffer.getChannelData(0))); amostras += ev.inputBuffer.length;
+        if (amostras >= ctx.sampleRate * 55) { mandar(pedacos, ctx.sampleRate); pedacos = []; amostras = 0; }
+      };
+      fonte.connect(proc); proc.connect(ctx.destination);
+      const tick = setInterval(() => { this.clNota("🔴 Gravando " + relogio() + (n > feitos ? " · transcrevendo " + (feitos + 1) + " de " + n + "…" : "") + " · toque em ⏹ para terminar."); if (Date.now() - ini > MAX_MS) this.clPararGravacao(); }, 500);
+      C.gravando = { parar: async () => {
+        clearInterval(tick);
+        try { proc.disconnect(); fonte.disconnect(); } catch (e) {}
+        stream.getTracks().forEach((t) => t.stop());
+        const taxa = ctx.sampleRate; ctx.close().catch(() => {});
+        if (amostras > taxa * 0.7) mandar(pedacos, taxa);
+        this.clNota("Transcrevendo o áudio…");
+        await fila; C.transcrevendo = null; this.clNota(final ? "Confira o texto e toque em Enviar." : "Não entendi o áudio. Tente falar mais perto do microfone.");
+      } };
+      this.render();
+    },
+    async clPararGravacao() {
+      const C = this.cl, g = C.gravando; if (!g) return;
+      C.gravando = null; this.render();
+      await g.parar();
+      if (!C.nota || /Gravando/.test(C.nota)) this.clNota("Confira o texto e toque em Enviar.");
+    },
     redesenharFluxo() { const d = document.getElementById("bc-fx-desenho"); if (d && this.assEd) { d.innerHTML = this.htmlFluxo(this.assEd.etapas); this.desenharSetas(); } },
     marcarAtual(id) {
       this.etapaAtual = id;
@@ -652,11 +1229,28 @@
     },
     ligarAssuntos(r) {
       const on = (sel, fn) => r.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => { e.preventDefault(); fn(b); }; });
-      on("[data-bcassnovo]", () => {
-        this.assEd = { id: "", titulo: "", icone: "", contexto: "", ativo: true, etapas: [{ id: novoId("e"), tipo: "inicio", texto: "" }, { id: novoId("e"), tipo: "fim", texto: "" }] };
-        this.render();
-      });
-      on("[data-bcasseditar]", (b) => { const a = (this.ass.itens || []).find((x) => x.id === b.getAttribute("data-bcasseditar")); if (a) { this.assEd = JSON.parse(JSON.stringify(a)); if (!Array.isArray(this.assEd.etapas)) this.assEd.etapas = []; this.render(); } });
+      on("[data-bcassnovo]", () => { this.novoAss = { etapa: "escrever" }; this.cl = { rascunho: "" }; this.render(); setTimeout(() => { const t = document.querySelector("#bc-root [data-bccltxt]"); if (t) t.focus(); }, 50); });
+      on("[data-bcasseditar]", (b) => this.abrirAssunto(b.getAttribute("data-bcasseditar")));
+      const busca = r.querySelector("[data-bcassbusca]");
+      if (busca) busca.oninput = () => { this.assEnt.busca = busca.value; const box = r.querySelector("#bc-ass-res"); if (box) { box.innerHTML = this.htmlAssBusca(); box.querySelectorAll("[data-bcasseditar]").forEach((x) => { x.onclick = (e) => { e.preventDefault(); this.abrirAssunto(x.getAttribute("data-bcasseditar")); }; }); } };
+      on("[data-bcassfil]", (b) => { this.assEnt.filtro = b.getAttribute("data-bcassfil"); this.render(); });
+      const todos = r.querySelector(".bc-todos"); if (todos) todos.addEventListener("toggle", () => { this.assEnt.todos = todos.open; });
+      if (this.novoAss) {
+        const C = this.cl || (this.cl = {}), txt = r.querySelector("[data-bccltxt]");
+        if (txt) txt.oninput = () => { C.rascunho = txt.value; };
+        on("[data-bcclmic]", () => (C.gravando ? this.clPararGravacao() : this.clGravar()));
+        on("[data-bcnovoconf]", () => this.conferirNovo());
+        on("[data-bcnovovoltar]", () => { if (C.gravando) this.clPararGravacao(); this.novoAss = null; this.cl = null; this.render(); });
+        on("[data-bcnovomanual]", () => { if (C.gravando) this.clPararGravacao(); const t = String(C.rascunho || "").trim(); this.novoAss = null; this.assEd = this.assuntoVazio(); this.assOrig = null; this.assDup = null; this.cl = t ? { rascunho: t, aberto: true } : null; this.render(); });
+        const R = this.novoAss.res;
+        on("[data-bcnovoabrir]", () => R && this.abrirAssunto(R.assunto.id));
+        on("[data-bcnovoacres]", () => R && this.abrirAssunto(R.assunto.id, this.novoAss.texto));
+        on("[data-bcnovodifabrir]", () => { this.novoAss.difAberta = true; this.render(); setTimeout(() => { const t = document.querySelector("#bc-root [data-bcnovodif]"); if (t) t.focus(); }, 50); });
+        const dif = r.querySelector("[data-bcnovodif]"); if (dif) dif.oninput = () => { this.novoAss.dif = dif.value; };
+        on("[data-bcnovocriar]", () => { const d = String(this.novoAss.dif || "").trim(); if (d.length < 20) return toast("Explique a diferença em pelo menos 20 letras.", "warning"); this.criarNovo(this.novoAss.texto, d); });
+      }
+      on("[data-bcdupabrir]", (b) => { if (this.assDup && confirm("Sair deste rascunho e abrir o assunto existente? O que não foi salvo aqui se perde.")) this.abrirAssunto(b.getAttribute("data-bcdupabrir")); });
+      on("[data-bcdupfechar]", () => { this.assDup = null; this.render(); });
       on("[data-bcassativo]", (b) => this.alterarAss(b.getAttribute("data-bcassativo"), (x) => { x.ativo = x.ativo === false; }));
       on("[data-bcassremover]", (b) => { if (confirm("Remover este assunto? Ele sai do chat do cliente.")) this.alterarAss(b.getAttribute("data-bcassremover"), null); });
       if (!this.assEd) return;
@@ -670,6 +1264,7 @@
         const k = el.getAttribute("data-bcetf");
         if (k === "texto") el.oninput = () => { const e = etapaDe(el); if (e) { e.texto = el.value; this.redesenharFluxo(); } };
         else if (k === "obs") el.oninput = () => { const e = etapaDe(el); if (e) { e.obs = el.value; this.redesenharFluxo(); } };
+        else if (k === "outro") el.oninput = () => { const e = etapaDe(el); if (e) { e.outro = el.value; e.recebe = recebeDaEtapa(e); e.texto = textoRecebe(e); this.redesenharFluxo(); } };
         else if (k === "doc") el.onchange = () => { const e = etapaDe(el); if (!e) return; e.doc = el.value; e.texto = el.value; this.redesenharFluxo(); };
         else if (k === "prazo_n" || k === "prazo_un") el.oninput = el.onchange = () => {
           const e = etapaDe(el); if (!e) return; const box = el.closest(".prazo");
@@ -680,9 +1275,16 @@
         else el.onchange = () => {
           const e = etapaDe(el); if (!e) return; e[k] = el.value; if (!e[k]) delete e[k];
           if (k === "tipo") { if (e.tipo !== "decisao") { delete e.sim; delete e.nao; } if (e.tipo === "decisao" || e.tipo === "fim") delete e.prox; if (e.tipo === "inicio" || e.tipo === "fim") delete e.prazo; if (e.tipo === "doc_gerado") { e.doc = docDaEtapa(e); if (e.doc) e.texto = e.doc; } }
+          if (k === "tipo" && e.tipo === "doc_entrada") { e.recebe = recebeDaEtapa(e); }
+          if (k === "tipo" && e.tipo === "fim" && a.etapas.slice(a.etapas.indexOf(e) + 1).some((x) => x.tipo !== "fim")) toast("O Fim vai para o final do fluxo.", "info");
           k === "tipo" ? this.render() : this.redesenharFluxo();
         };
       });
+      r.querySelectorAll("[data-bcrec]").forEach((el) => { el.onchange = () => {
+        const e = etapaDe(el); if (!e) return; const d = el.getAttribute("data-bcrec"), atual = recebeDaEtapa(e);
+        e.recebe = el.checked ? DOCS_CLIENTE.filter((x) => x === d || atual.indexOf(x) >= 0) : atual.filter((x) => x !== d);
+        e.texto = textoRecebe(e); el.closest(".bc-rec-op").classList.toggle("on", el.checked); this.redesenharFluxo(); this.agendarTeste();
+      }; });
       r.querySelectorAll("[data-bcetapa]").forEach((box) => { box.addEventListener("focusin", () => this.marcarAtual(box.getAttribute("data-bcetapa"))); box.addEventListener("mousedown", () => this.marcarAtual(box.getAttribute("data-bcetapa"))); });
       const desenho = r.querySelector("#bc-fx-desenho");
       // mousedown: se um campo estava em edição, o change dele redesenha o fluxo antes do click (o nó clicado some).
@@ -695,6 +1297,7 @@
         box.classList.add("alvo"); setTimeout(() => box.classList.remove("alvo"), 1500);
         const inp = box.querySelector('[data-bcetf="texto"]'); if (inp) setTimeout(() => inp.focus({ preventScroll: true }), 350);
       };
+      this.ligarClaude(r);
       requestAnimationFrame(() => this.desenharSetas());
       if (this.testando) this.pintarBarraTeste(true);
       this.pintarTeste(); this.agendarTeste();
@@ -712,9 +1315,9 @@
         this.render();
         setTimeout(() => { const i = document.querySelector(`[data-bcetapa="${nova.id}"] [data-bcetf="texto"]`); if (i) i.focus(); }, 30);
       });
-      on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; [a.etapas[i], a.etapas[j]] = [a.etapas[j], a.etapas[i]]; this.render(); });
-      on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e) return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; if (x.prox === e.id) delete x.prox; }); this.render(); });
-      on("[data-bcasscancelar]", () => { this.assEd = null; this.etapaAtual = null; this.render(); });
+      on("[data-bcetmov]", (b) => { const e = etapaDe(b), i = a.etapas.indexOf(e), j = i + Number(b.getAttribute("data-bcetmov")); if (i < 0 || j < 0 || j >= a.etapas.length) return; const o = a.etapas[j]; if (e.tipo === "inicio" || o.tipo === "inicio" || (e.tipo === "fim") !== (o.tipo === "fim")) return; [a.etapas[i], a.etapas[j]] = [o, e]; this.render(); });
+      on("[data-bcetrem]", (b) => { const e = etapaDe(b); if (!e || e.tipo === "inicio") return; a.etapas = a.etapas.filter((x) => x !== e); a.etapas.forEach((x) => { if (x.sim === e.id) delete x.sim; if (x.nao === e.id) delete x.nao; if (x.prox === e.id) delete x.prox; }); this.render(); });
+      on("[data-bcasscancelar]", () => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.assEd = null; this.cl = null; this.assDup = null; this.assOrig = null; this.etapaAtual = null; this.render(); });
       on("[data-bcasssalvar]", (b) => this.salvarAss(b));
     },
     async gravarAss(itens) {
@@ -725,7 +1328,11 @@
     async salvarAss(b) {
       const a = this.assEd;
       a.titulo = String(a.titulo || "").trim(); a.icone = String(a.icone || "").trim(); a.contexto = String(a.contexto || "").trim();
-      a.etapas = a.etapas.map((e) => { const x = Object.assign({}, e, { texto: String(e.texto || "").trim() }); if (x.tipo === "doc_gerado") { x.doc = docDaEtapa(x); if (x.doc) x.texto = x.doc; x.obs = String(x.obs || "").trim(); } return x; });
+      a.etapas = a.etapas.map((e) => { const x = Object.assign({}, e, { texto: String(e.texto || "").trim() }); if (x.tipo === "doc_gerado") { x.doc = docDaEtapa(x); if (x.doc) x.texto = x.doc; x.obs = String(x.obs || "").trim(); } if (x.tipo === "doc_entrada") { x.recebe = recebeDaEtapa(x); x.outro = String(x.outro || "").trim(); x.obs = String(x.obs || "").trim(); x.texto = textoRecebe(x); } return x; });
+      ordenarPontas(a.etapas);
+      if (a.etapas[0] && a.etapas[0].tipo !== "inicio") return toast("O fluxo precisa começar no Início.", "warning");
+      if (!a.etapas.some((e) => e.tipo === "fim")) return toast("O fluxo precisa terminar no Fim.", "warning");
+      if (a.etapas.some((e) => e.tipo === "doc_entrada" && !e.texto)) return toast("Na etapa Documento recebido, marque quais documentos o cliente envia.", "warning");
       if (a.etapas.some((e) => e.tipo === "doc_gerado" && !e.doc)) return toast("Na etapa Documento gerado, escolha o documento da Gestão de documentos.", "warning");
       if (a.titulo.length < 3) return toast("Dê um nome ao assunto (é o botão que aparece no chat).", "warning");
       if (a.contexto.length < 20) return toast("Escreva o contexto: explique o assunto como se treinasse uma pessoa nova.", "warning");
@@ -733,10 +1340,21 @@
       const outros = (this.ass.itens || []).filter((x) => x.id !== a.id);
       if (outros.some((x) => String(x.titulo || "").trim().toLowerCase() === a.titulo.toLowerCase())) return toast("Já existe um assunto com esse nome.", "warning");
       if (!a.id && outros.length >= 20) return toast("Use no máximo 20 assuntos.", "warning");
+      // 13/12/2026 (Z75): assunto novo, ou com nome/contexto bem mudados, passa de novo pela conferência de repetido.
+      const O = this.assOrig;
+      if (!a.id || !O || mudouMuito(O.titulo + " " + O.contexto, a.titulo + " " + a.contexto)) {
+        b.disabled = true; const t0 = b.textContent; b.textContent = "Conferindo se já existe…";
+        let R = null;
+        try { R = await this.clApi({ acao: "parecido", titulo: a.titulo, contexto: a.contexto, texto: a.etapas.map((e) => e.texto).filter(Boolean).join(" · "), etapas: a.etapas.map((e) => ({ texto: e.texto })), ignorarId: a.id || "" }); }
+        catch (e) { toast("Não consegui conferir se o assunto se repete (" + (e.message || e) + "); salvando assim mesmo.", "warning"); }
+        b.disabled = false; b.textContent = t0;
+        if (R && R.veredito === "igual" && R.assunto) { this.assDup = R; this.render(); window.scrollTo({ top: 0, behavior: "smooth" }); return toast("Já existe um processo igual: " + R.assunto.titulo + ". Não salvei.", "warning"); }
+        this.assDup = null;
+      }
       const item = Object.assign({}, a, { id: a.id || novoId("a"), por: usuario(), em: new Date().toISOString(), ordem: a.ordem != null ? a.ordem : outros.length });
       const itens = a.id ? (this.ass.itens || []).map((x) => (x.id === a.id ? item : x)) : outros.concat(item);
       b.disabled = true;
-      try { await this.gravarAss(itens); this.assEd = null; this.render(); toast("Assunto salvo. Aparece no chat e o assistente segue em até 5 minutos."); }
+      try { await this.gravarAss(itens); this.assEd = null; this.cl = null; this.assOrig = null; this.assDup = null; this.render(); toast("Assunto salvo. Aparece no chat e o assistente segue em até 5 minutos."); }
       catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
     async alterarAss(id, fn) {
@@ -783,7 +1401,7 @@
       const soSemTexto = L.length > 0 && L.every((x) => x.atendimento === "sem_texto");
       const kIa = (n) => (soSemTexto ? "—" : n);
       return `<p class="bc-aviso">Conversas de hoje no Dommus Conecta, lidas pela IA (Claude) a cada 2 horas no horário comercial (8h às 18h, segunda a sábado). Sem resposta = a última mensagem é do cliente há mais de 30 minutos; sem atendimento = a empresa ainda não respondeu nada na conversa. A auditoria e a nota do atendimento (0 a 10) avaliam a equipe (pergunta ignorada, informação financeira duvidosa, resposta mecânica, demora), separadas do humor do cliente. A nota do cliente vem da pesquisa de satisfação do Conecta, quando o cliente responde. A área vem do perfil do atendente no cadastro do Integra. ${papel.admin ? "Você vê todas as áreas." : "Você vê a área: " + papel.areas.map((a) => AREA[a]).join(" e ") + "."}
-          ${u ? `<br>Última rodada: <b>${esc(dataHora(u.em))}</b> · ${u.conversas || 0} conversas, ${u.analisadas || 0} lidas pela IA${papel.admin && u.custo_usd ? " · custo US$ " + Number(u.custo_usd).toFixed(3) : ""}${u.erros ? " · " + u.erros + " erro(s)" : ""}${u.semMensagens ? `<br><b style="color:#b45309">⚠ O Dommus ainda não libera a leitura das mensagens pela API (${u.semMensagens} de ${u.conversas || 0} conversa(s) sem texto).</b> As conversas aparecem abaixo com atendente, situação e última movimentação, mas a IA não consegue avaliar nem apontar quem está sem resposta. Pedido ao Dommus: liberar GET /atendimento/{id}/conteudo (histórico) ou um webhook de mensagens.${papel.admin && u.tentativasMensagens ? `<br><span class="bc-meta">Rotas tentadas: ${esc(Object.entries(u.tentativasMensagens).map(([r, st]) => r + " → " + st).join(" · "))}</span>` : ""}` : ""}` : "<br>Ainda não rodou hoje."}</p>
+          ${u && u.erro ? `<br><b style="color:#b91c1c">⚠ A última leitura falhou (${esc(dataHora(u.em))}): ${esc(u.erro)}</b>` : ""}${u && !u.erro ? `<br>Última rodada: <b>${esc(dataHora(u.em))}</b> · ${u.conversas || 0} conversas, ${u.analisadas || 0} lidas pela IA${papel.admin && u.custo_usd ? " · custo US$ " + Number(u.custo_usd).toFixed(3) : ""}${u.erros ? " · " + u.erros + " erro(s)" : ""}${u.semMensagens ? `<br><b style="color:#b45309">⚠ O Dommus ainda não libera a leitura das mensagens pela API (${u.semMensagens} de ${u.conversas || 0} conversa(s) sem texto).</b> As conversas aparecem abaixo com atendente, situação e última movimentação. Sem o texto, a IA não avalia a irritação; o "Sem resposta" vem das conversas com mensagem do cliente ainda não lida no Conecta há mais de 30 minutos${u.naoLidas != null ? " (" + u.naoLidas + " não lida(s) agora)" : ""}. Pedido ao Dommus: liberar GET /atendimento/{id}/conteudo (histórico) ou um webhook de mensagens.${papel.admin && u.tentativasMensagens ? `<br><span class="bc-meta">Rotas tentadas: ${esc(Object.entries(u.tentativasMensagens).map(([r, st]) => r + " → " + st).join(" · "))}</span>` : ""}` : ""}` : "<br>Ainda não rodou hoje."}</p>
         ${areasVis.length > 1 ? `<div class="bc-filtros">${["todas"].concat(areasVis).map((a) => `<button class="bc-filtro${this.filtroArea === a ? " on" : ""}" data-bcfarea="${a}">${a === "todas" ? "Todas as áreas" : AREA[a]} <span class="bc-meta">(${a === "todas" ? TODAS.length : TODAS.filter((x) => areaDe(x) === a).length})</span></button>`).join("")}</div>` : ""}
         <div class="bc-kpis">
           <div class="bc-kpi"><b>${L.length}</b><span>Conversas hoje</span></div>
@@ -817,8 +1435,8 @@
           ${papel.admin ? `<button class="bc-bt pri" data-bcrodar style="margin-left:auto">Rodar agora</button>` : ""}
         </div>
         ${lista.length ? lista.map((x) => `<div class="bc-card bc-n${x.irritacao || 0}${x.tratado ? " tratado" : ""}">
-          <div><b>${esc(x.contato || "Contato")}</b> <span class="bc-meta">${esc(x.telefone || "")}${x.responsavel ? " · com " + esc(x.responsavel) : ""} · ${AREA[areaDe(x)]}${x.situacao ? " · " + esc(x.situacao) : ""} · ${x.atendimento === "sem_texto" ? "última movimentação " + esc(dataHora(x.ultima_msg_em)) : "última mensagem " + esc(dataHora(x.ultima_msg_em)) + " (" + (x.ultima_direcao === "cliente" ? "cliente" : "empresa") + ")"}</span></div>
-          ${x.atendimento === "sem_texto" ? `<div style="margin-top:4px"><span style="display:inline-block;background:#f1f5f9;color:#64748b;border-radius:6px;padding:1px 8px;font-size:.8rem;font-weight:600">⚪ Sem texto (API do Dommus)</span></div>` : `<div style="margin-top:4px">${semAt(x) ? `<span class="bc-semresp">⚪ Sem atendimento${x.minutos_sem_resposta ? " há " + espera(x.minutos_sem_resposta) : ""}</span> · ` : x.sem_resposta ? `<span class="bc-semresp">🔴 Sem resposta há ${espera(x.minutos_sem_resposta || 0)}</span> · ` : x.atendimento === "encerrado" ? "🏁 Encerrado · " : ""}<b>${x.sentimento ? SENT[x.sentimento] || esc(x.sentimento) : NIVEL[x.irritacao || 0]}</b>${x.motivo ? ": " + esc(x.motivo) : ""}</div>`}
+          <div><b>${esc(x.contato || "Contato")}</b> <span class="bc-meta">${esc(x.telefone || "")}${x.responsavel ? " · com " + esc(x.responsavel) : ""} · ${AREA[areaDe(x)]}${x.situacao ? " · " + esc(x.situacao) : ""} · ${x.atendimento === "sem_texto" || x.ultima_direcao === "nao_lida" ? "última movimentação " + esc(dataHora(x.ultima_msg_em)) : "última mensagem " + esc(dataHora(x.ultima_msg_em)) + " (" + (x.ultima_direcao === "cliente" ? "cliente" : "empresa") + ")"}</span></div>
+          ${x.atendimento === "sem_texto" ? `<div style="margin-top:4px"><span style="display:inline-block;background:#f1f5f9;color:#64748b;border-radius:6px;padding:1px 8px;font-size:.8rem;font-weight:600">⚪ Sem texto (API do Dommus)</span></div>` : `<div style="margin-top:4px">${semAt(x) ? `<span class="bc-semresp">⚪ Sem atendimento${x.minutos_sem_resposta ? " há " + espera(x.minutos_sem_resposta) : ""}</span> · ` : x.ultima_direcao === "nao_lida" ? `<span class="bc-semresp">🔴 Mensagem do cliente não lida há ${espera(x.minutos_sem_resposta || 0)}</span> · ` : x.sem_resposta ? `<span class="bc-semresp">🔴 Sem resposta há ${espera(x.minutos_sem_resposta || 0)}</span> · ` : x.atendimento === "encerrado" ? "🏁 Encerrado · " : ""}<b>${x.sentimento ? SENT[x.sentimento] || esc(x.sentimento) : NIVEL[x.irritacao || 0]}</b>${x.motivo ? ": " + esc(x.motivo) : ""}</div>`}
           ${x.prova ? `<div class="bc-meta" style="margin-top:4px;font-style:italic">“${esc(x.prova)}”</div>` : ""}
           ${x.auditoria && AUD[x.auditoria] ? `<div style="margin-top:4px;font-size:.84rem;color:${AUD[x.auditoria][1]}">${AUD[x.auditoria][0]}${x.nota_atendimento != null ? ` · <b>nota ${x.nota_atendimento}/10</b>` : ""}${x.auditoria_motivo ? ": " + esc(x.auditoria_motivo) : ""}</div>` : ""}
           ${x.nota_cliente != null ? `<div style="margin-top:4px;font-size:.84rem">⭐ Nota do cliente: <b style="color:${corNota(nc10(x))}">${num(x.nota_cliente).replace(",0", "")}/${x.nota_cliente_escala || 5}</b>${x.nota_cliente_origem === "ia" ? ` <span class="bc-meta">(lida pela IA na conversa)</span>` : ""}</div>` : ""}
@@ -837,18 +1455,16 @@
       on("[data-bcsimabrir]", (b) => { const id = b.getAttribute("data-bcsimabrir"); const c = (this.sim.lista || []).find((x) => String(x.id) === id) || {}; window.abrirSimuladorApp(id, c.name || ""); });
       const simInp = document.getElementById("bc-sim-termo");
       if (simInp) simInp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.buscarSimular(); } };
-      on("[data-bcaba]", (b) => { this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.assEd = null; this.render(); });
+      on("[data-bcaba]", (b) => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.assEd = null; this.novoAss = null; this.assDup = null; this.dirConf = null; this.cl = null; this.render(); });
+      if (this.aba === "roteiro") this.ligarDirConf(r);
       if (this.aba === "assuntos") this.ligarAssuntos(r);
+      if (this.aba === "aprendido") this.ligarAprendido(r);
       on("[data-bcfav]", (b) => { this.filtroAv = b.getAttribute("data-bcfav"); this.render(); });
       on("[data-bcfmon]", (b) => { this.filtroMon = b.getAttribute("data-bcfmon"); this.render(); });
-      on("[data-bcnova]", (b) => { this.editando = { secao: b.getAttribute("data-bcnova") }; this.render(); this.focar(); });
-      on("[data-bceditar]", (b) => { const x = this.ori.itens.find((i) => i.id === b.getAttribute("data-bceditar")); if (x) { this.editando = { secao: x.secao || "geral", id: x.id }; this.render(); this.focar(); } });
-      on("[data-bccancelar]", () => { this.editando = null; this.rascunho = null; this.render(); });
-      on("[data-bcsalvar]", (b) => this.salvarOri(b));
-      on("[data-bcdirnova]", () => { this.dirEd = {}; this.editando = null; this.render(); setTimeout(() => { const t = document.querySelector("#bc-root [data-bcdirtit]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50); });
-      on("[data-bcdireditar]", (b) => { this.dirEd = { id: b.getAttribute("data-bcdireditar") }; this.editando = null; this.render(); });
-      on("[data-bcdircancelar]", () => { this.dirEd = null; this.render(); });
-      on("[data-bcdirsalvar]", (b) => this.salvarDiretriz(b));
+      on("[data-bcnova]", (b) => { const sec = b.getAttribute("data-bcnova"); this.abrirDirConf({ alvo: "ori", id: "", secao: sec, tipo: "orientacao", rascunho: this.rascunho && this.rascunho.secao === sec ? this.rascunho.texto : "" }); });
+      on("[data-bceditar]", (b) => { const x = this.ori.itens.find((i) => i.id === b.getAttribute("data-bceditar")); if (x) this.abrirDirConf({ alvo: "ori", id: x.id, secao: x.secao || "geral", tipo: x.tipo || "orientacao", rascunho: x.texto }); });
+      on("[data-bcdirnova]", () => this.abrirDirConf({ alvo: "dir", id: "" }));
+      on("[data-bcdireditar]", (b) => { const d = (this.ori.diretrizes || []).find((x) => x.id === b.getAttribute("data-bcdireditar")); if (d) this.abrirDirConf({ alvo: "dir", id: d.id, titulo: d.titulo, rascunho: d.texto }); });
       on("[data-bcdirativo]", (b) => this.alterarDiretriz(b.getAttribute("data-bcdirativo"), (d) => { d.ativo = d.ativo === false; }));
       on("[data-bcdirremover]", (b) => { if (confirm("Remover esta diretriz e as orientações dela?")) this.alterarDiretriz(b.getAttribute("data-bcdirremover"), null); });
       on("[data-bcativo]", (b) => this.alterarOri(b.getAttribute("data-bcativo"), (x) => { x.ativo = x.ativo === false; }));
@@ -862,44 +1478,19 @@
       on("[data-bcvinc]", (b) => this.vincularAtendente(b));
       on("[data-bcacsalvar]", (b) => this.salvarAcessoMonitor(b));
     },
-    focar() { setTimeout(() => { const t = document.querySelector("#bc-root [data-bcftxt]"); if (t) { t.focus(); t.scrollIntoView({ block: "center", behavior: "smooth" }); } }, 50); },
 
     async gravarOri(itens, diretrizes) {
+      // 14/12/2026: só ADMINISTRADOR e ADMINISTRADOR PRINCIPAL desativam ou removem diretriz, dica, orientação ou correção.
+      if (!podeDesligar()) {
+        const ativosAntes = (L) => (L || []).filter((x) => x && x.ativo !== false).map((x) => x.id);
+        const vivos = (L) => { const m = {}; (L || []).forEach((x) => { if (x && x.ativo !== false) m[x.id] = 1; }); return m; };
+        const dNovo = vivos(diretrizes || this.ori.diretrizes), iNovo = vivos(itens);
+        if (ativosAntes(this.ori.diretrizes).some((id) => !dNovo[id]) || ativosAntes(this.ori.itens).some((id) => !iNovo[id]))
+          throw new Error("Só o administrador pode desativar ou remover diretrizes e orientações.");
+      }
       const novo = { itens, diretrizes: diretrizes || (this.ori.diretrizes || []), por: usuario(), em: new Date().toISOString() };
       await DadosNucleo.gravarSetting(CHAVE_ORI, novo);
       this.ori = novo;
-    },
-    async salvarOri(b) {
-      const caixa = b.closest("[data-bcform]");
-      const secao = caixa.getAttribute("data-bcform");
-      const texto = caixa.querySelector("[data-bcftxt]").value.trim();
-      const tipo = caixa.querySelector("[data-bcftipo]").value;
-      if (texto.length < 5) return toast("Escreva a orientação (pelo menos 5 letras).", "warning");
-      const id = b.getAttribute("data-bcid");
-      const itens = (this.ori.itens || []).map((x) => Object.assign({}, x));
-      if (id) { const x = itens.find((i) => i.id === id); if (x) Object.assign(x, { texto, tipo, por: usuario(), em: new Date().toISOString() }); }
-      else itens.push({ id: "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), secao, tipo, texto, ativo: true, por: usuario(), em: new Date().toISOString(), avaliacao: this.rascunho && this.rascunho.avaliacao || null });
-      b.disabled = true;
-      try {
-        await this.gravarOri(itens);
-        const av = this.rascunho && this.rascunho.avaliacao;
-        this.editando = null; this.rascunho = null;
-        if (av) await this.tratarAvaliacao(av, "Virou orientação: " + texto.slice(0, 120), true);
-        this.render(); toast("Orientação salva. O assistente passa a seguir em até 5 minutos.");
-      } catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
-    },
-    async salvarDiretriz(b) {
-      const caixa = b.closest("[data-bcdirform]"), id = caixa.getAttribute("data-bcdirform");
-      const titulo = caixa.querySelector("[data-bcdirtit]").value.trim(), texto = caixa.querySelector("[data-bcdirtxt]").value.trim();
-      if (titulo.length < 3) return toast("Escreva o título da diretriz.", "warning");
-      if (texto.length < 10) return toast("Escreva a orientação de como se portar (pelo menos 10 letras).", "warning");
-      const L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x));
-      if (!id && L.length >= 30) return toast("Limite de 30 diretrizes.", "warning");
-      if (id) { const d = L.find((x) => x.id === id); if (d) Object.assign(d, { titulo, texto, por: usuario(), em: new Date().toISOString() }); }
-      else L.push({ id: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titulo, texto, ativo: true, por: usuario(), em: new Date().toISOString() });
-      b.disabled = true;
-      try { await this.gravarOri(this.ori.itens || [], L); this.dirEd = null; this.render(); toast("Diretriz salva. O assistente passa a seguir em até 5 minutos."); }
-      catch (e) { b.disabled = false; toast("Não foi possível salvar: " + (e.message || e), "error"); }
     },
     async alterarDiretriz(id, fn) {
       let L = (this.ori.diretrizes || []).map((x) => Object.assign({}, x)), itens = this.ori.itens || [];
@@ -920,9 +1511,8 @@
       const f = (a.ferramentas || []).map((t) => mapa[t]).find(Boolean);
       const secao = f && this.roteiro.some((s) => s.id === f) ? f : "geral";
       this.rascunho = { secao, avaliacao: id, texto: (a.pergunta ? "Quando o cliente perguntar \"" + a.pergunta.slice(0, 120) + "\", " : "") + (a.comentario ? "lembre de: " + a.comentario.slice(0, 200) : "") };
-      this.aba = "roteiro"; this.editando = { secao };
-      this.render();
-      setTimeout(() => { const s = document.getElementById("bc-sec-" + secao); if (s) s.scrollIntoView({ block: "start", behavior: "smooth" }); this.focar(); }, 60);
+      this.aba = "roteiro"; this.editando = null;
+      this.abrirDirConf({ alvo: "ori", id: "", secao, tipo: "correcao", rascunho: this.rascunho.texto });
     },
     async tratarAvaliacao(id, nota, silencioso) {
       try {

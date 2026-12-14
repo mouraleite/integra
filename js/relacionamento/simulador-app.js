@@ -13,10 +13,12 @@
   };
   let atual = null; // { customerId, nome }
 
-  function fechar() {
-    const m = document.getElementById("sim-app"); if (m) m.remove();
+  function fechar(reabrindo) {
+    const m = document.getElementById("sim-app");
+    const emb = atual && atual.embutir;
+    if (emb && document.body.contains(emb)) window.simuladorVazio(emb); else if (m) m.remove();
     document.body.classList.remove("sim-com-lateral");
-    if (m) window.dispatchEvent(new CustomEvent("integra-sim-fechou"));
+    if (m && !reabrindo) window.dispatchEvent(new CustomEvent("integra-sim-fechou"));
     window.removeEventListener("message", aoMensagem);
     atual = null;
   }
@@ -25,6 +27,7 @@
     const L = document.getElementById("sim-log"); if (!L) return;
     const vazio = L.querySelector(".sim-vazio"); if (vazio) vazio.remove();
     L.insertAdjacentHTML("beforeend", html); L.scrollTop = L.scrollHeight;
+    const n = document.getElementById("sim-n"); if (n) n.textContent = String(L.querySelectorAll(".sim-item").length);
   }
   function aoMensagem(ev) {
     if (ev.origin !== location.origin || !ev.data || typeof ev.data !== "object") return;
@@ -64,7 +67,7 @@
       const r = await fetch("/api/cliente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "previa", customerId: atual.customerId, simulador: true }) });
       let j = {}; try { j = await r.json(); } catch (e) {}
       if (!r.ok || !j.token) throw new Error(j.erro || "Não foi possível abrir o simulador.");
-      fr.src = "/vistoria-app/cliente.html?sim=1#sim=" + encodeURIComponent(j.token);
+      fr.src = "/vistoria-app/cliente.html?sim=1" + (atual.chat ? "&chat=" + encodeURIComponent(atual.chat) : "") + "#sim=" + encodeURIComponent(j.token);
       st.textContent = "Sessão de teste de " + (j.minutos || 30) + " minutos.";
     } catch (e) { st.textContent = ""; fr.removeAttribute("src"); document.getElementById("sim-log").innerHTML = `<div class="sim-erro">${esc(e.message)}</div>`; }
   }
@@ -77,7 +80,8 @@
     const ajustar = () => {
       const cel = m.querySelector(".sim-cel"), mol = m.querySelector(".sim-cel-moldura"); if (!cel || !mol || !document.body.contains(m)) return;
       const altura = cel.clientHeight - 44;
-      const cabe = Math.max(0.4, Math.min(1.6, altura / (CEL_H + BORDA)));
+      // 13/12/2026: cabe na altura e também na largura (celular embutido numa coluna da tela).
+      const cabe = Math.max(0.4, Math.min(1.6, altura / (CEL_H + BORDA), (cel.clientWidth - 8) / (CEL_W + BORDA)));
       const fator = Math.max(0.6, Math.min(1, Number(localStorage.getItem(CH)) || 1));
       const z = cabe * fator;
       mol.style.width = CEL_W + "px"; mol.style.height = CEL_H + "px"; mol.style.zoom = z.toFixed(3);
@@ -91,6 +95,9 @@
     }; });
     const aoRedim = () => { if (!document.body.contains(m)) window.removeEventListener("resize", aoRedim); else ajustar(); };
     window.addEventListener("resize", aoRedim);
+    // 13/12/2026: embutido na tela, a altura muda quando os bastidores abrem ou a coluna muda; acompanha.
+    const cel = m.querySelector(".sim-cel");
+    if (cel && window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!document.body.contains(m)) ro.disconnect(); else ajustar(); }); ro.observe(cel); }
     requestAnimationFrame(ajustar);
   }
   const ZOOM_HTML = `<div class="sim-zoom"><button type="button" data-simzoom="-1" title="Diminuir">−</button><span></span><button type="button" data-simzoom="1" title="Aumentar">+</button><button type="button" data-simzoom="0" title="Tamanho que cabe na tela" style="padding:0 10px">Ajustar</button></div>`;
@@ -105,7 +112,7 @@
     m.id = "sim-func"; m.className = "sim-fundo";
     m.innerHTML = `<div class="sim-janela sim-janela-cel" role="dialog" aria-label="App como funcionário">
       <div class="sim-cab"><div><b>📱 App do Integra como funcionário</b><small>${esc(nome || email)}</small></div>
-        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" data-f="janela" title="Se o login da Microsoft não abrir aqui">Abrir em janela</button><button type="button" class="btn btn-outline btn-sm" data-f="fechar">Fechar</button></div></div>
+        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" data-f="janela" title="Se o login da Microsoft não abrir aqui">Abrir em janela</button><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div></div>
       <div class="sim-aviso">🧪 Menus e telas do perfil deste funcionário, com os dados do seu acesso de administrador.</div>
       <div class="sim-corpo"><div class="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura"><div class="sim-cel-notch"></div><iframe title="App do Integra" src="${esc(url)}" allow="microphone; autoplay; geolocation; camera"></iframe></div></div></div></div>`;
     document.body.appendChild(m);
@@ -116,32 +123,71 @@
     ligarCelular(m);
   };
 
+  /* 13/12/2026: celular embutido na própria tela (Base de conhecimento › Assuntos e processos): sem janela por cima
+     e sem empurrar o Integra. Antes de iniciar, o celular fica vazio esperando o cliente. */
+  window.simuladorVazio = function (el, texto, titulo, sub) {
+    if (!el) return;
+    el.innerHTML = `<div class="sim-emb sim-emb-vazio">
+      <div class="sim-emb-cab"><div><b>📱 Celular de teste</b><small>${esc(sub || "Simulação do app do cliente")}</small></div></div>
+      <div class="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura"><div class="sim-cel-notch"></div>
+        <div class="sim-emb-espera"><div class="ic">📱</div><b>${esc(titulo || "O app do cliente abre aqui")}</b><span>${esc(texto || "Escolha um cliente ou título ao lado e toque em ▶ Iniciar teste.")}</span></div></div></div>
+    </div>`;
+    ligarCelular(el.firstElementChild);
+  };
+
+  /* 14/12/2026: app do Integra (funcionário ou portal do parceiro) no celular embutido da tela Simular. */
+  window.abrirAppEmbutido = function (el, url, titulo, sub) {
+    if (!el) return;
+    fechar(true);
+    const vazio = el.dataset.simVazio || "";
+    el.innerHTML = `<div class="sim-emb">
+      <div class="sim-emb-cab"><div><b>📱 ${esc(titulo)}</b><small>${esc(sub || "")}</small></div>
+        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" data-f="janela" title="Se o login da Microsoft não abrir aqui">Abrir em janela</button><button type="button" class="btn btn-outline btn-sm" data-f="fechar">Encerrar</button></div></div>
+      <div class="sim-emb-aviso">🧪 Com os dados do seu acesso de administrador</div>
+      <div class="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura"><div class="sim-cel-notch"></div><iframe title="${esc(titulo)}" src="${esc(url)}" allow="microphone; autoplay; geolocation; camera"></iframe></div></div>
+    </div>`;
+    const limpar = () => { ["integra-como", "integra-entrada"].forEach((k) => { try { sessionStorage.removeItem(k); } catch (e) {} }); };
+    el.querySelector('[data-f="fechar"]').onclick = () => { limpar(); window.simuladorVazio(el, vazio || "Escolha ao lado quem simular: um cliente, um funcionário ou o portal do parceiro.", "O app abre aqui", "Cliente, funcionário ou parceiro"); };
+    el.querySelector('[data-f="janela"]').onclick = () => { window.open(url, "integra-como-func", "width=420,height=880"); };
+    ligarCelular(el.firstElementChild);
+  };
+
   window.abrirSimuladorApp = function (customerId, nome, opts) {
     opts = opts || {};
     if (typeof window.isCrmSuperAdmin === "function" && !window.isCrmSuperAdmin()) { alert("Simulador disponível só para administrador."); return; }
     if (!customerId) { alert("Escolha um cliente primeiro."); return; }
-    fechar();
-    atual = { customerId: String(customerId), nome: String(nome || "") };
-    const m = document.createElement("div");
-    // 12/12/2026: lateral = encaixado à direita, sem cobrir a tela (teste do assunto em desenho na Base de conhecimento).
-    m.id = "sim-app"; m.className = "sim-fundo" + (opts.lateral ? " sim-lateral" : "");
-    m.innerHTML = `<div class="sim-janela" role="dialog" aria-label="Simulador do App">
-      <div class="sim-cab"><div><b>📱 Simulador do App</b><small>${esc(atual.nome || "Cliente " + atual.customerId)} · <span id="sim-st"></span></small></div>
-        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" id="sim-reiniciar">Reiniciar conversa</button><button type="button" class="btn btn-outline btn-sm" id="sim-fechar">Fechar</button></div></div>
-      ${opts.lateral ? `<div class="sim-aviso">🧪 Testando o assunto <b>${esc(opts.assunto || "em desenho")}</b> do jeito que está no editor. Mudou o fluxo? Toque em Reiniciar conversa.</div>` : ""}<div class="sim-aviso">🧪 Simulação: nada é enviado ao cliente. Boleto, pedidos e atendimento ficam só aqui. O chat usa a IA de verdade (com custo), sem gastar o limite diário do cliente.</div>
-      <div class="sim-corpo">
+    fechar(true);
+    atual = { customerId: String(customerId), nome: String(nome || ""), embutir: opts.embutir || null, chat: String(opts.chat || "").slice(0, 200) };
+    const LOG_VAZIO = `<div class="sim-vazio">Abra o assistente (balão verde) no celular e faça uma pergunta. Aqui aparece o que a IA consultou, quanto tempo levou, as respostas sugeridas e o que iria para a central.</div>`;
+    if (opts.embutir) {
+      const el = opts.embutir;
+      el.innerHTML = `<div class="sim-emb" id="sim-app">
+        <div class="sim-emb-cab"><div><b>📱 ${esc(atual.nome || "Cliente " + atual.customerId)}</b><small id="sim-st"></small></div>
+          <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" id="sim-reiniciar" title="Começa a conversa de novo com o fluxo atual do editor">↻ Reiniciar</button><button type="button" class="btn btn-outline btn-sm" id="sim-fechar">Encerrar teste</button></div></div>
+        <div class="sim-emb-aviso" title="Nada é enviado ao cliente: boleto, pedidos e atendimento ficam só aqui. O chat usa a IA de verdade (com custo), sem gastar o limite diário do cliente.">🧪 Simulação: nada vai para o cliente · usa a IA de verdade</div>
         <div class="sim-cel" id="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura" id="sim-moldura"><div class="sim-cel-notch"></div><iframe id="sim-frame" title="App do cliente" allow="microphone; autoplay"></iframe></div></div>
-        <div class="sim-bast"><div class="sim-bast-tit">Bastidores do assistente</div>
-          <div class="sim-log" id="sim-log"><div class="sim-vazio">Abra o assistente (balão verde) no celular ao lado e faça uma pergunta. Aqui aparece o que a IA consultou, quanto tempo levou, as respostas sugeridas e o que iria para a central.</div></div></div>
-      </div></div>`;
-    document.body.appendChild(m);
-    // 12/12/2026: na Base de conhecimento o simulador fica fixo no espaço livre à direita; a tela encolhe para não ficar por baixo.
-    if (opts.lateral) document.body.classList.add("sim-com-lateral");
-    m.onclick = (e) => { if (e.target === m) fechar(); };
-    document.getElementById("sim-fechar").onclick = fechar;
-    document.getElementById("sim-reiniciar").onclick = () => { document.getElementById("sim-log").innerHTML = `<div class="sim-vazio">Conversa reiniciada.</div>`; iniciar(); };
+        <details class="sim-emb-bast"><summary>🤖 Bastidores do assistente · <span id="sim-n">0</span> respostas</summary><div class="sim-log" id="sim-log">${LOG_VAZIO}</div></details>
+      </div>`;
+    } else {
+      const m = document.createElement("div");
+      m.id = "sim-app"; m.className = "sim-fundo";
+      m.innerHTML = `<div class="sim-janela" role="dialog" aria-label="Simulador do App">
+        <div class="sim-cab"><div><b>📱 Simulador do App</b><small>${esc(atual.nome || "Cliente " + atual.customerId)} · <span id="sim-st"></span></small></div>
+          <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" id="sim-reiniciar">Reiniciar conversa</button><button type="button" class="btn btn-fechar" id="sim-fechar">Fechar</button></div></div>
+        <div class="sim-aviso">🧪 Simulação: nada é enviado ao cliente. Boleto, pedidos e atendimento ficam só aqui. O chat usa a IA de verdade (com custo), sem gastar o limite diário do cliente.</div>
+        <div class="sim-corpo">
+          <div class="sim-cel" id="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura" id="sim-moldura"><div class="sim-cel-notch"></div><iframe id="sim-frame" title="App do cliente" allow="microphone; autoplay"></iframe></div></div>
+          <div class="sim-bast"><div class="sim-bast-tit">Bastidores do assistente</div>
+            <div class="sim-log" id="sim-log">${LOG_VAZIO}</div></div>
+        </div></div>`;
+      document.body.appendChild(m);
+      m.onclick = (e) => { if (e.target === m) fechar(); };
+    }
+    const raiz = document.getElementById("sim-app");
+    document.getElementById("sim-fechar").onclick = () => fechar();
+    document.getElementById("sim-reiniciar").onclick = () => { document.getElementById("sim-log").innerHTML = `<div class="sim-vazio">Conversa reiniciada.</div>`; const n = document.getElementById("sim-n"); if (n) n.textContent = "0"; iniciar(); };
     window.addEventListener("message", aoMensagem);
-    ligarCelular(m);
+    ligarCelular(raiz);
     iniciar();
   };
 })();
