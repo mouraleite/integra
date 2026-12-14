@@ -26,6 +26,15 @@
   const ORDEM_FX = ["reg", "bom", "exc"]; // do pior para o melhor: escolher uma faixa inclui as melhores
   const aPartirDe = (k) => { const i = ORDEM_FX.indexOf(k); return i < 0 ? ["bom", "exc"] : ORDEM_FX.slice(i); };
   const faixaMin = (l) => ORDEM_FX.find((k) => (l || []).includes(k)) || "bom";
+  // 15/12/2026: perfil do público (idade, sexo e estado civil do cadastro do Sienge).
+  const IDADES = [["18-29", "18 a 29", 0, 29], ["30-39", "30 a 39", 30, 39], ["40-49", "40 a 49", 40, 49], ["50-59", "50 a 59", 50, 59], ["60+", "60 ou mais", 60, 200]];
+  const SEXOS = [["", "Todos"], ["F", "Feminino"], ["M", "Masculino"]];
+  const CIVIS = [["solteiro", "Solteiro(a)"], ["casado", "Casado(a) / união estável"], ["divorciado", "Divorciado(a) / separado(a)"], ["viuvo", "Viúvo(a)"]];
+  const idadeDe = (d) => { if (!d) return null; const n = new Date(String(d).slice(0, 10) + "T12:00:00"); if (isNaN(n)) return null; const h = new Date(); let a = h.getFullYear() - n.getFullYear(); if (h.getMonth() < n.getMonth() || (h.getMonth() === n.getMonth() && h.getDate() < n.getDate())) a--; return a >= 0 && a < 120 ? a : null; };
+  const sexoDe = (s) => { const t = String(s || "").trim().toUpperCase(); return t.startsWith("F") ? "F" : t.startsWith("M") ? "M" : ""; };
+  const civilDe = (s) => { const t = String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); return /casad|uniao/.test(t) ? "casado" : /solteir/.test(t) ? "solteiro" : /divorc|separad/.test(t) ? "divorciado" : /viuv/.test(t) ? "viuvo" : ""; };
+  const perfilTxt = (x) => [x.idade != null ? x.idade + " anos" : "", x.sexo === "F" ? "feminino" : x.sexo === "M" ? "masculino" : "", (CIVIS.find((c) => c[0] === x.civil) || [])[1] || ""].filter(Boolean).join(" · ");
+  const faixaIdade = (a) => { if (a == null) return ""; const f = IDADES.find((x) => a >= x[2] && a <= x[3]); return f ? f[0] : ""; };
   const faixaDe = (s) => { const f = FAIXAS.find((x) => s >= x[3] && s < x[4]); return f ? f[0] : ""; };
   const RAIOS = [10, 20, 30, 50, 80, 120, 200];
   const UFS = { AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia", CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais", PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí", RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe", TO: "Tocantins" };
@@ -116,7 +125,7 @@
 
   const App = {
     emps: null, empsErro: "", cidades: null, geo: null,
-    regras: { emp: "", raio: 50, faixas: ["exc", "bom"], publico: "todos" },
+    regras: { emp: "", raio: 50, faixas: ["exc", "bom"], publico: "todos", idades: [], sexo: "", civis: [] },
     vis: { q: "", ver: "", cid: "", ord: "score", desc: true },
     rodando: false, cancelar: false, rel: null, alvo: null, prog: { cid: 0, cids: 0, feitos: 0, total: 0, atual: "" },
 
@@ -245,7 +254,7 @@
       const pad = "%" + cx.c.replace(/[AEIOUC]/g, "_") + "%";
       const clientes = [];
       for (let de = 0; de < 60000; de += 1000) {
-        const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj, is_subjudice, phones, cidade:addresses->0->>city, uf:addresses->0->>state").ilike("addresses->0->>city", pad).order("id").range(de, de + 999);
+        const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj, is_subjudice, phones, birth_date, sex, civil_status, cidade:addresses->0->>city, uf:addresses->0->>state").ilike("addresses->0->>city", pad).order("id").range(de, de + 999);
         if (r.error) throw r.error;
         (r.data || []).forEach((x) => { if (norm(x.cidade) === cx.c && norm(x.uf).slice(0, 2) === cx.uf) clientes.push(x); });
         if (!r.data || r.data.length < 1000) break;
@@ -272,7 +281,7 @@
         if (!e) return; // só quem já comprou
         // Não vender direto: fica de fora sem consultar o Sienge.
         if (B.naLista(id) || x.is_subjudice || e.v) return;
-        const row = { id, name: x.name, cpf: x.cpf, cnpj: x.cnpj, fone: fone(x.phones), cidade: cx.c, uf: cx.uf, km: cx.km, quitados: e.q, emDia: e.a, atraso: e.v, distratos: e.d };
+        const row = { id, name: x.name, cpf: x.cpf, cnpj: x.cnpj, fone: fone(x.phones), cidade: cx.c, uf: cx.uf, km: cx.km, quitados: e.q, emDia: e.a, atraso: e.v, distratos: e.d, idade: idadeDe(x.birth_date), sexo: sexoDe(x.sex), civil: civilDe(x.civil_status) };
         const s = salvo[id];
         if (s && s.t >= lim && s.nv && s.nv !== "?") { Object.assign(row, B.deCache(s)); this.rel.push(row); return; }
         row.nivel = "?"; this.rel.push(row); fila.push(row);
@@ -307,6 +316,9 @@
         if (g.publico === "quitaram" && !(x.quitados > 0)) return false;
         if (g.publico === "emdia" && !(x.emDia > 0)) return false;
         if (g.publico === "semlote" && (x.emDia > 0 || x.atraso > 0)) return false;
+        if ((g.idades || []).length && !g.idades.includes(faixaIdade(x.idade))) return false;
+        if (g.sexo && x.sexo !== g.sexo) return false;
+        if ((g.civis || []).length && !g.civis.includes(x.civil)) return false;
         if (x.nivel === "?") return false;
         if (x.score == null) return false;
         return (g.faixas || []).includes(faixaDe(x.score));
@@ -326,13 +338,13 @@
       if (typeof XLSX === "undefined") return toast("A exportação para Excel não carregou. Atualize a página.", "error");
       const u = U(), L = this.visiveis(), a = this.alvo || {};
       if (!L.length) return;
-      const linhas = L.map((x) => ({ Cliente: x.name, "CPF/CNPJ": u.doc ? u.doc(x) : "", Telefone: x.fone || "", Cidade: x.cidade + (x.uf ? "/" + x.uf : ""), "Distância (km)": Math.round(x.km),
+      const linhas = L.map((x) => ({ Cliente: x.name, "CPF/CNPJ": u.doc ? u.doc(x) : "", Telefone: x.fone || "", Cidade: x.cidade + (x.uf ? "/" + x.uf : ""), "Distância (km)": Math.round(x.km), Idade: x.idade != null ? x.idade : "", Sexo: x.sexo === "F" ? "Feminino" : x.sexo === "M" ? "Masculino" : "", "Estado civil": (CIVIS.find((c) => c[0] === x.civil) || [])[1] || "",
         "Score interno ML": x.score, Faixa: x.faixa && x.faixa.nome ? x.faixa.nome : (u.faixaSc && u.faixaSc(x.score) ? u.faixaSc(x.score).nome : ""), Veredito: x.veredito || "",
         Histórico: u.lotesTxt ? u.lotesTxt(x) : "", Observações: (x.obs || []).concat(x.pendencias || []).join(" | ") }));
       const ws = XLSX.utils.json_to_sheet(linhas, { origin: "A3" });
       XLSX.utils.sheet_add_aoa(ws, [["Reativação de carteira · " + ((a.emp && a.emp.nome) || "") + " · raio de " + this.regras.raio + " km · score a partir de " + ((FAIXAS.find((f) => f[0] === faixaMin(this.regras.faixas)) || [])[1] || "") + " · " + new Date().toLocaleDateString("pt-BR")]], { origin: "A1" });
-      ws["!cols"] = [34, 18, 16, 22, 12, 12, 12, 16, 30, 50].map((w) => ({ wch: w }));
-      ws["!autofilter"] = { ref: "A3:J" + (L.length + 3) };
+      ws["!cols"] = [34, 18, 16, 22, 12, 8, 12, 24, 12, 12, 16, 30, 50].map((w) => ({ wch: w }));
+      ws["!autofilter"] = { ref: "A3:M" + (L.length + 3) };
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Reativação");
       XLSX.writeFile(wb, "Reativacao-carteira-" + String((a.emp && a.emp.nome) || "").replace(/[^\w]+/g, "-").slice(0, 40) + "-" + new Date().toISOString().slice(0, 10) + ".xlsx");
     },
@@ -361,6 +373,9 @@
       const r = this.raiz(); if (!r) return;
       const u = U(), g = this.regras;
       g.faixas = aPartirDe(faixaMin(Array.isArray(g.faixas) ? g.faixas : []));
+      if (!Array.isArray(g.idades)) g.idades = [];
+      if (!Array.isArray(g.civis)) g.civis = [];
+      if (typeof g.sexo !== "string") g.sexo = "";
       if (!document.getElementById("rc-css")) { const st = document.createElement("style"); st.id = "rc-css"; st.textContent = CSS; document.head.appendChild(st); }
       const emps = this.emps;
       const e = this.empAtual();
@@ -386,6 +401,9 @@
             k ? `<button type="button" class="rc-sseg${g.faixas.includes(k) ? " on" : ""}${k === faixaMin(g.faixas) ? " min" : ""}" data-fx="${k}" style="flex:${larg};--cor:${cor}" title="Toque para buscar a partir desta faixa (ela e as melhores)"><span>${n}${this.rel ? ` · ${contaF(k)}` : ""}</span><small>${faixa}</small></button>`
               : `<div class="rc-sseg off" style="flex:${larg};--cor:${cor}" title="Não entra na reativação"><span>${n}</span><small>${faixa}</small></div>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Quem</span><div class="rc-chips">${[["todos", "Todos com histórico"], ["quitaram", "Já quitaram"], ["emdia", "Com lote em dia"], ["semlote", "Sem lote ativo hoje"]].map(([k, n]) => `<button type="button" class="rc-chip${g.publico === k ? " on" : ""}" data-pub="${k}">${n}</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Idade</span><div class="rc-chips"><button type="button" class="rc-chip${g.idades.length ? "" : " on"}" data-ida="">Todas</button>${IDADES.map(([k, n]) => `<button type="button" class="rc-chip${g.idades.includes(k) ? " on" : ""}" data-ida="${k}">${n}</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Sexo</span><div class="rc-chips">${SEXOS.map(([k, n]) => `<button type="button" class="rc-chip${g.sexo === k ? " on" : ""}" data-sx="${k}">${n}</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Estado civil</span><div class="rc-chips"><button type="button" class="rc-chip${g.civis.length ? "" : " on"}" data-civ="">Todos</button>${CIVIS.map(([k, n]) => `<button type="button" class="rc-chip${g.civis.includes(k) ? " on" : ""}" data-civ="${k}">${n}</button>`).join("")}</div></div>
           ${a && a.raio < g.raio ? `<div class="rc-aviso" style="margin-top:8px;">O raio aumentou depois da busca: toque em Buscar de novo para incluir as cidades novas.</div>` : ""}
         </div><div class="rc-mapa-col"><div id="rc-mapa-slot"></div><div class="rc-mapa-leg" id="rc-mapa-leg"></div></div></div>
         </div>
@@ -407,7 +425,7 @@
             ${v.cid ? `<button type="button" class="rc-chip" data-cid="">× limpar cidade</button>` : ""}</div>
           ${a.semGeo ? `<p class="rc-sub" style="margin:6px 0 0;">${a.semGeo} cidade(s) de clientes não foram localizadas no mapa e ficaram de fora.</p>` : ""}
           <div id="rc-tab"></div>
-        </div>` : `<div class="rc-card rc-como"><b>Como usar:</b> 1) escolha o empreendimento · 2) o raio · 3) o score mínimo (a faixa escolhida e as melhores) · 4) toque em <b>Buscar clientes</b>. Depois, filtre na hora por veredito, cidade ou nome, sem buscar de novo.</div>`}`;
+        </div>` : `<div class="rc-card rc-como"><b>Como usar:</b> 1) escolha o empreendimento · 2) o raio · 3) o score mínimo (a faixa escolhida e as melhores) · 4) se quiser, o perfil (idade, sexo, estado civil) · 5) toque em <b>Buscar clientes</b>. Depois, filtre na hora por veredito, cidade ou nome, sem buscar de novo.</div>`}`;
       this.pintarTabela();
       this.ligar();
       if (this.rodando) this.pintarProg();
@@ -423,7 +441,7 @@
         const c = cor[x.nivel] || ["#334155", "#f8fafc", ""];
         const f = u.faixaSc ? u.faixaSc(x.score) : null;
         return `<tr class="is-clicavel" onclick="SdrReativacaoApp.diagnostico('${esc(x.id)}')" title="Abrir o diagnóstico na Black list">
-          <td><div class="rc-nome" title="${esc(x.name)}">${esc(x.name)}<small>${esc(u.doc ? u.doc(x) : "")}</small></div></td>
+          <td><div class="rc-nome" title="${esc(x.name)}">${esc(x.name)}<small>${esc([u.doc ? u.doc(x) : "", perfilTxt(x)].filter(Boolean).join(" · "))}</small></div></td>
           <td>${esc(x.fone || "—")}</td>
           <td>${esc(x.cidade)}${x.uf ? "/" + esc(x.uf) : ""}</td>
           <td class="is-right">${Math.round(x.km)} km</td>
@@ -455,6 +473,10 @@
         g.faixas = aPartirDe(b.dataset.fx);
         this.salvarRegras(); this.render(); }; });
       r.querySelectorAll("[data-pub]").forEach((b) => { b.onclick = () => { g.publico = b.dataset.pub; this.salvarRegras(); this.render(); }; });
+      const alterna = (l, k) => { if (!k) return []; const i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); return l; };
+      r.querySelectorAll("[data-ida]").forEach((b) => { b.onclick = () => { g.idades = alterna(g.idades, b.dataset.ida); this.salvarRegras(); this.render(); }; });
+      r.querySelectorAll("[data-sx]").forEach((b) => { b.onclick = () => { g.sexo = b.dataset.sx; this.salvarRegras(); this.render(); }; });
+      r.querySelectorAll("[data-civ]").forEach((b) => { b.onclick = () => { g.civis = alterna(g.civis, b.dataset.civ); this.salvarRegras(); this.render(); }; });
       r.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => { v.ver = b.dataset.ver; this.render(); }; });
       r.querySelectorAll("[data-cid]").forEach((b) => { b.onclick = () => { v.cid = v.cid === b.dataset.cid ? "" : b.dataset.cid; this.render(); }; });
       const q = r.querySelector("#rc-q");
