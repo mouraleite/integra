@@ -487,12 +487,17 @@ const ControleComissaoApp = {
   async carregarSituacao(forcar) {
     const s = this.state;
     s.loading = true; s.error = ""; s.consulted = true; this.render();
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const prazo = ctl ? setTimeout(() => ctl.abort(), 90e3) : null;
     try {
-      const res = await fetch(this.apiUrl("/api/controle-comissao?visao=situacao" + (forcar ? "&atualizar=1" : "")));
+      const res = await fetch(this.apiUrl("/api/controle-comissao?visao=situacao" + (forcar ? "&atualizar=1" : "")), ctl ? { signal: ctl.signal } : undefined);
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || ("Erro " + res.status + " ao consultar o CV."));
+      if (!res.ok) throw new Error(d.error || (res.status === 504 ? "O CV demorou para responder. Tente Atualizar de novo." : "Erro " + res.status + " ao consultar o CV."));
       s.sit = d;
-    } catch (e) { s.error = (e && e.message) || String(e); s.sit = null; }
+    } catch (e) {
+      s.error = e && e.name === "AbortError" ? "O CV demorou para responder. Tente Atualizar de novo." : ((e && e.message) || String(e));
+      s.sit = null;
+    } finally { if (prazo) clearTimeout(prazo); }
     s.loading = false; this.render();
   },
   diasUteisDesde(iso) {
@@ -540,6 +545,7 @@ const ControleComissaoApp = {
         <div class="ccom-acoes"><button type="button" class="btn btn-outline" onclick="ControleComissaoApp.exportarSit()" ${L.length ? "" : "disabled"}>⬇ Exportar Excel</button>
         <button type="button" class="btn btn-primary" ${s.loading ? "disabled" : ""} onclick="ControleComissaoApp.carregarSituacao(true)">${s.loading ? "Consultando…" : "↻ Atualizar do CV"}</button></div></div>
       ${!w || velho ? `<div class="ccom-aviso">⚠️ ${w ? "O relatório da Webro tem mais de 1 dia útil." : "Sem relatório da Webro."} Suba o relatório de hoje em <a href="#" onclick="switchTab('recebimentos-webro');return false;">Contas a receber › Recebimentos Webro</a>.</div>` : ""}
+      ${d.parcial ? `<div class="ccom-aviso">⚠️ Leitura parcial do CV (${this.esc(String(d.cvLidas || 0))} comissões lidas): o CV demorou. Toque em Atualizar do CV para completar.</div>` : ""}
       ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}</div>` : ""}
       ${s.loading ? `<div class="ml-load"><div class="loading-spinner"></div><div>Cruzando o CV com o relatório da Webro…</div></div>` : ""}
       ${!s.loading && s.sit ? `
