@@ -60,7 +60,8 @@ async function tcdDoTitulo(D, titulo) {
   return com[0] || null;
 }
 
-const tcdFechado = (cs) => !!(cs && (cs.status === "closed" || cs.concluidoEm));
+const todosAssinaram = (cs) => { const p = cs && Array.isArray(cs.pessoas) ? cs.pessoas : []; return p.length > 0 && p.every((x) => x.situacao === "assinou"); };
+const tcdFechado = (cs) => !!(cs && (cs.status === "closed" || cs.concluidoEm || todosAssinaram(cs)));
 
 async function estado(D, titulo) {
   const p = await propostaDoTitulo(D, titulo);

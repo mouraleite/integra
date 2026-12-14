@@ -25,7 +25,7 @@
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const br = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
   const billDe = (v) => String(v || "").replace(/^B-/i, "").split("-")[0].replace(/\D/g, "");
-  const tcdFechado = (t) => !!(t && (t.status === "closed" || t.concluidoEm));
+  const tcdFechado = (t) => !!(t && (t.status === "closed" || t.concluidoEm || ((t.pessoas || []).length > 0 && t.pessoas.every((x) => x.situacao === "assinou"))));
 
   /* Etapa atual (1 a 9; 10 = tudo feito) e as datas de cada etapa feita. */
   function renegEtapaAtual(p, tcd) {
@@ -135,36 +135,45 @@
       barra.innerHTML = renegEtapasHtml(info);
       // 14/12/2026: TCD já enviado e ainda em assinatura: a tela mostra o quadro da Clicksign (quem assinou, quem falta)
       // e o botão de baixo deixa de ser "Gerar termo".
-      window._renegTcdAberto = (e && e.tcd && e.tcd.envelopeId && !tcdFechado(e.tcd)) ? { id: p.id, tcd: e.tcd } : null;
-      if (window._renegTcdAberto) pintarClicksign(barra, pp, e.tcd, () => pintarNoAviso(box, p));
+      const temTcd = !!(e && e.tcd && e.tcd.envelopeId);
+      window._renegTcdAberto = (temTcd && info.atual <= 9) ? { id: p.id, tcd: e.tcd, fechado: tcdFechado(e.tcd) } : null;
+      if (temTcd && info.atual <= 9) pintarClicksign(barra, pp, e.tcd, () => pintarNoAviso(box, p), info, () => concluir(pp, () => pintarNoAviso(box, p)));
       if (typeof window.atualizarBotaoReneg === "function") window.atualizarBotaoReneg();
-      if (info.atual >= 7 && info.atual <= 9 && tcdFechado(e && e.tcd)) {
-        barra.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-primary rg-btn-final">Lançar renegociação no Sienge e enviar o boleto (etapas 8 e 9)</button>');
-        barra.querySelector(".rg-btn-final").onclick = () => concluir(pp, () => pintarNoAviso(box, p));
-      }
+      // 14/12/2026 (Z92): enquanto o quadro está na tela, relê o estado a cada 60 s (o servidor lê a Clicksign de 10 em 10 min).
+      clearTimeout(box._rgTimer);
+      if (temTcd && info.atual <= 9) box._rgTimer = setTimeout(() => { if (box.isConnected && box.offsetParent) pintarNoAviso(box, p); }, 60000);
     } catch (err) { /* sem a rota, fica a barra das etapas 1 a 4 */ }
   }
 
   /* Quadro da assinatura na Clicksign, dentro da tela da renegociação (etapas 5 e 6). */
-  function pintarClicksign(barra, p, tcd, repintar) {
+  function pintarClicksign(barra, p, tcd, repintar, info, lancar) {
     const pes = (tcd.pessoas || []).slice().sort((a, b) => (Number(a.etapa) || 0) - (Number(b.etapa) || 0));
     const feitos = pes.filter((x) => x.situacao === "assinou").length;
     const ico = (x) => x.situacao === "assinou" ? "✅" : x.situacao === "recusou" ? "⛔" : x.atrasado ? "⏰" : "⏳";
     const sit = (x) => x.situacao === "assinou" ? "assinou" + (x.assinouEm ? " em " + br(x.assinouEm) : "") : x.situacao === "recusou" ? "recusou" : (x.prazo ? "aguardando · prazo " + br(x.prazo) : "aguardando");
     const host = tcd.host || (tcd.teste ? "sandbox.clicksign.com" : "app.clicksign.com");
+    const fechado = tcdFechado(tcd);
     const div = document.createElement("div");
-    div.className = "rg-cs";
+    div.className = "rg-cs" + (fechado ? " fechado" : "");
     div.id = "rg-cs";
-    div.innerHTML = '<div class="rg-cs-cab"><b>✍️ Assinatura na Clicksign</b><span>' + feitos + " de " + pes.length + " assinaram"
+    const at = tcd.atualizadoEm ? new Date(tcd.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+    const proximo = fechado ? '<div class="rg-cs-prox"><b>Próximo passo</b><ol>'
+      + '<li class="' + (tcd.siengeSalvoEm ? "ok" : "") + '"><b>Etapa 7 · TCD assinado na unidade do Sienge.</b> ' + (tcd.siengeSalvoEm ? "✅ Salvo em " + br(tcd.siengeSalvoEm) + "." : (tcd.siengeErro ? "⚠️ Ainda não salvou: " + esc(tcd.siengeErro) + " O botão abaixo tenta de novo." : "Vai sozinho; o botão abaixo também salva.")) + "</li>"
+      + "<li><b>Etapas 8 e 9 · Lançar no Sienge e enviar o boleto.</b> Lança o reparcelamento no título, gera o boleto da 1ª parcela do acordo e envia para o e-mail do cliente." + (tcd.teste || (typeof window.renegTituloEmTeste === "function" && window.renegTituloEmTeste(billDe(p.saleId))) ? " <em>Título de teste: pede uma confirmação extra.</em>" : "") + "</li></ol>"
+      + '<button type="button" class="btn btn-primary rg-btn-final">Lançar renegociação no Sienge e enviar o boleto (etapas 8 e 9)</button></div>' : "";
+    div.innerHTML = '<div class="rg-cs-cab"><b>' + (fechado ? "✅ Assinado por todos na Clicksign" : "✍️ Assinatura na Clicksign") + "</b><span>" + feitos + " de " + pes.length + " assinaram"
+      + (at ? " · lido às " + at + " (atualiza sozinho)" : "")
       + (tcd.enviadoEm ? " · enviado em " + br(tcd.enviadoEm) : "") + (tcd.teste ? ' · <em>conta de teste</em>' : "") + "</span></div>"
       + (pes.length ? '<div class="rg-cs-barra"><u style="width:' + (pes.length ? Math.round(feitos / pes.length * 100) : 0) + '%"></u></div>'
         + '<table class="rg-cs-tab"><tbody>' + pes.map((x) => '<tr class="' + (x.situacao === "assinou" ? "ok" : x.atrasado ? "atr" : "") + '"><td>' + ico(x) + '</td><td><b>' + esc(x.nome) + "</b></td><td>" + esc(x.papel)
           + '</td><td>passo ' + esc(x.etapa || "-") + "</td><td>" + esc(sit(x)) + "</td></tr>").join("") + "</tbody></table>" : '<p class="rg-prox">Toque em Atualizar situação para ler os assinantes na Clicksign.</p>')
-      + '<div class="rg-cs-acoes"><button type="button" class="btn btn-primary" data-cs="atualizar">Atualizar situação</button>'
-      + '<button type="button" class="btn btn-outline" data-cs="lembrar">Reenviar lembrete</button>'
+      + proximo + '<div class="rg-cs-acoes"><button type="button" class="btn ' + (fechado ? "btn-outline" : "btn-primary") + '" data-cs="atualizar">Atualizar situação</button>'
+      + (fechado ? "" : '<button type="button" class="btn btn-outline" data-cs="lembrar">Reenviar lembrete</button>')
       + '<a class="btn btn-outline" href="https://' + esc(host) + '" target="_blank" rel="noopener">Abrir a Clicksign ↗</a>'
       + '<button type="button" class="btn btn-outline" data-cs="gerar">Gerar o termo de novo</button></div>';
     barra.appendChild(div);
+    const bf = div.querySelector(".rg-btn-final");
+    if (bf && lancar) bf.onclick = () => lancar();
     div.querySelectorAll("[data-cs]").forEach((b) => b.onclick = async () => {
       const acao = b.getAttribute("data-cs");
       if (acao === "gerar") { window._renegGerarDeNovo = true; try { window.handleRenegGenerateAction(); } finally { window._renegGerarDeNovo = false; } return; }

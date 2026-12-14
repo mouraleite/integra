@@ -210,6 +210,15 @@ const AlertasPopupApp = {
         <div class="apa-item"><strong>Erick Henrique · título 9336</strong><span>8 parcelas vencidas · 1 a vencer neste mês · 1 a vencer no mês seguinte</span></div>`
     },
     {
+      id: "clicksign-andamento",
+      nome: "Andamento da assinatura na Clicksign",
+      quando: "Enquanto o Integra está aberto, conferido a cada minuto. O servidor lê a Clicksign de 10 em 10 minutos (7h às 23h).",
+      logica: "Cada assinatura nova e a conclusão (assinado por todos) de um documento enviado à Clicksign aparecem uma vez, num aviso no canto da tela, com o botão Abrir.",
+      quem: "Quem enviou o documento para a Clicksign.",
+      titulo: "✍️ ISRAEL assinou como Representante da empresa",
+      corpo: `<p>Confissão de dívida · SONIA MARIA LEITE MACEDO · título 4868</p>`
+    },
+    {
       id: "documentos",
       nome: "Documento não concluído no Sienge",
       quando: "No login, em dia útil contado depois da emissão. Nos dias úteis 5 e 6, só para quem gerou. A partir do 7º, nos dias 7, 9, 11 e assim por diante, para o perfil de quem gerou. Cada marco é visto uma vez, ao fechar.",
@@ -304,7 +313,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

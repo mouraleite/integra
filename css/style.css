@@ -15995,3 +15995,32 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-pop-cs { margin-top: 10px; font-size: .82rem; font-weight: 600; color: #1e3a8a; background: #eff6ff; border-radius: 8px; padding: 8px 10px; }
 .rg-pop-cs ul { margin: 4px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; font-weight: 500; color: #334155; }
 .rg-pop-cs small { color: #64748b; }
+
+/* 14/12/2026 (Z92): andamento da Clicksign em Documentos para assinar + aviso no canto */
+.docs-cs-selo { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; border-radius: 6px; padding: 3px 7px; font: inherit; font-size: .7rem; font-weight: 700; cursor: pointer; text-align: left; }
+.docs-cs-selo i { display: block; height: 4px; background: #dbeafe; border-radius: 99px; overflow: hidden; }
+.docs-cs-selo u { display: block; height: 100%; background: #2563eb; }
+.docs-cs-selo.ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; } .docs-cs-selo.ok u { background: #16a34a; }
+.docs-cs-selo.atr { background: #fffbeb; border-color: #fde68a; color: #92400e; } .docs-cs-selo.atr u { background: #f59e0b; }
+.docs-cs-selo.erro { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.docs-cs-det > td { background: #f8fafc; padding: 8px 12px !important; }
+.docs-cs-box { border-left: 4px solid #2563eb; background: #fff; border-radius: 8px; padding: 10px 12px; }
+.docs-cs-cab { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: .8rem; color: #475569; margin-bottom: 6px; }
+.docs-cs-cab b { color: #1e3a8a; }
+.docs-cs-tab { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.docs-cs-tab th { text-align: left; color: #64748b; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #e2e8f0; background: none !important; }
+.docs-cs-tab td { padding: 5px 6px; border-top: 1px solid #f1f5f9; }
+.docs-cs-tab tr.ok td { color: #166534; } .docs-cs-tab tr.atr td { color: #b45309; }
+.docs-cs-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.docs-cs-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.docs-cs-chips button { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; }
+.docs-cs-chips button.on { background: #105436; border-color: #105436; color: #fff; }
+#cs-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 10070; display: flex; flex-direction: column; gap: 8px; width: 340px; }
+.cs-toast { background: #fff; border: 1px solid #bfdbfe; border-left: 5px solid #2563eb; border-radius: 10px; box-shadow: 0 10px 30px rgba(15,23,42,.2); padding: 10px 12px; font-size: .82rem; }
+.cs-toast b { display: block; color: #1e3a8a; } .cs-toast span { display: block; color: #475569; margin: 2px 0 8px; }
+.cs-toast div { display: flex; gap: 6px; justify-content: flex-end; }
+
+.rg-cs.fechado { border-color: #a7f3d0; border-left-color: #16a34a; }
+.rg-cs.fechado .rg-cs-cab b { color: #166534; }
+.rg-cs-prox { margin-top: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px; font-size: .84rem; color: #14532d; }
+.rg-cs-prox ol { margin: 6px 0 10px 18px; padding: 0; } .rg-cs-prox li { margin: 3px 0; } .rg-cs-prox li.ok { color: #166534; }

@@ -25780,7 +25780,7 @@ window.atualizarBotaoReneg = function() {
     return;
   }
   const tcdAberto = window._renegTcdAberto && p && String(window._renegTcdAberto.id) === String(p.id);
-  if (tcdAberto) label.textContent = "Acompanhar a assinatura na Clicksign";
+  if (tcdAberto) label.textContent = window._renegTcdAberto.fechado ? "Lançar renegociação no Sienge (etapas 8 e 9)" : "Acompanhar a assinatura na Clicksign";
   else if (pago) label.textContent = "Gerar termo de confissão de dívida";
   else if (window.renegPropostaGravadaVale(p)) label.textContent = "Cliente aceitou: gerar proposta com QR Code";
   else if (window.renegPropostaEstaAtiva(p)) label.textContent = "Gerar proposta de acordo";
