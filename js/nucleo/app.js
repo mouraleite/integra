@@ -23949,15 +23949,32 @@ function renegSituacaoContrato(sale) {
   };
 }
 
+function renegContratoSemFuturas() {
+  const bills = typeof g_renegBills !== "undefined" ? g_renegBills : [];
+  return Array.isArray(bills) && bills.length > 0 && renegFuturasOrdenadas(bills).length === 0;
+}
+
 function renegAplicarFaixaModalidade() {
   const mods = window.renegModalidadesConfig();
   const parcelasContrato = renegParcelasDoContrato(g_renegSale);
   const pctPago = renegPctPagoContrato(g_renegSale);
   const pmp = window.currentCustomerStats ? (window.currentCustomerStats.pmp || 0) : 0;
   const acordos = window.renegContarAcordos(parcelasContrato.length ? { installments: parcelasContrato } : g_renegSale);
-  const perm = window.renegModalidadePermitida(mods, pctPago, pmp, acordos);
+  let perm = window.renegModalidadePermitida(mods, pctPago, pmp, acordos);
+  // 14/12/2026: contrato sem nenhuma parcela a vencer: não há onde somar, diluir ou deslocar. O saldo depois do sinal
+  // é parcelado num acordo separado, na taxa do contrato (Tabela Price), sem o teto da parcela atual. O sinal mínimo
+  // é o menor da alçada que o cliente já tinha.
+  const semFuturas = renegContratoSemFuturas();
+  if (semFuturas) {
+    const mins = ["somar", "diluir", "deslocar"].filter((k) => perm[k]).map((k) => Number(mods[k].sinalMin) || 0);
+    mods.deslocar = Object.assign({}, mods.deslocar, { sinalMin: mins.length ? Math.min.apply(null, mins) : (Number(mods.deslocar.sinalMin) || 0) });
+    perm = Object.assign({}, perm, { deslocar: true, somar: false, diluir: false });
+  }
   const sel = document.getElementById("reneg-payment-method");
   if (sel) {
+    Array.from(sel.options).forEach((opt) => { if (opt.value === "deslocar") opt.textContent = semFuturas ? "Acordo interno - parcelar" : "Acordo interno - deslocar"; });
+    const liDesl = document.querySelector('.rmod-lista li[data-value="deslocar"]');
+    if (liDesl && liDesl.firstChild && liDesl.firstChild.nodeType === 3) liDesl.firstChild.nodeValue = semFuturas ? "Acordo interno - parcelar" : "Acordo interno - deslocar";
     const motivo = {
       diluir: "Diluir exige nenhum acordo anterior, mais de " + mods.diluir.pctPagoMin + "% pago e PMP de até " + mods.diluir.pmpMax + " dias. Quem pagou mais de " + mods.deslocar.pctPagoMin + "% e tem no máximo " + mods.deslocar.maxAcordos + " acordo também pode diluir.",
       deslocar: "Deslocar exige mais de " + mods.deslocar.pctPagoMin + "% pago e no máximo " + mods.deslocar.maxAcordos + " acordo.",
@@ -23966,6 +23983,11 @@ function renegAplicarFaixaModalidade() {
     const adminEscolhe = (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
     const sinalJaPago = !!window._renegSinalJaPago;
     Array.from(sel.options).forEach((opt) => {
+      if (semFuturas && (opt.value === "somar" || opt.value === "diluir")) {
+        opt.disabled = true;
+        opt.title = "O contrato não tem mais parcelas a vencer: o saldo é parcelado num acordo (Acordo interno - parcelar).";
+        return;
+      }
       if (opt.value === "cartao" || adminEscolhe || (sinalJaPago && opt.value === sel.value)) {
         opt.disabled = false;
         opt.title = adminEscolhe && opt.value !== "cartao" ? "O administrador pode escolher qualquer plano." : "";
@@ -23981,7 +24003,7 @@ function renegAplicarFaixaModalidade() {
     }
     if (typeof window.sincronizarSeletorModalidade === "function") window.sincronizarSeletorModalidade();
   }
-  const faixa = { mods: mods, pctPago: pctPago, pmp: pmp, acordos: acordos, perm: perm };
+  const faixa = { mods: mods, pctPago: pctPago, pmp: pmp, acordos: acordos, perm: perm, semFuturas: semFuturas };
   window._renegFaixa = faixa;
   if (typeof window.atualizarAlertaModalidadeReneg === "function") window.atualizarAlertaModalidadeReneg();
   return faixa;
@@ -24395,7 +24417,9 @@ function calculateRenegotiation() {
       ? "Depois do sinal, o saldo das parcelas marcadas é repartido nas que ainda vão vencer. Cada uma delas fica um pouco maior."
       : (cenario === "somar"
         ? "Depois do sinal, o saldo vira até 6 parcelas e cada uma é somada à próxima que vai vencer. O restante do contrato não muda."
-        : (cenario === "deslocar"
+        : (cenario === "deslocar" && faixaReneg.semFuturas
+          ? "O contrato não tem mais parcelas a vencer. Depois do sinal, o saldo é parcelado num acordo, na taxa do contrato (Tabela Price), a partir do 1º vencimento escolhido."
+          : cenario === "deslocar"
           ? "Depois do sinal, o saldo vira um acordo separado. As parcelas que ainda vão vencer passam para depois dele. Cada parcela nova fica em até " + (Number(faixaMod.tetoParcelaPct) || 110) + "% da parcela atual."
           : "O saldo vai para o cartão, na bandeira e no número de parcelas escolhidos."));
   }
@@ -24425,7 +24449,10 @@ function calculateRenegotiation() {
   let maxInstallments = Math.min(maxInstallmentsCalc, ruleMaxParcelas, isCartao ? 12 : 9999);
   if (cenario === "somar") maxInstallments = Math.min(ruleMaxParcelas, Math.max(1, futurasDestino.length));
   if (cenario === "diluir") maxInstallments = Math.max(1, futurasDestino.length);
-  if (cenario === "deslocar") {
+  if (cenario === "deslocar" && faixaReneg.semFuturas) {
+    minInstallments = 1;
+    maxInstallments = Math.max(1, Math.min(Number(faixaMod.parcelarMax) || 36, 360));
+  } else if (cenario === "deslocar") {
     const parcelaAtual = renegValorParcelaAtual(g_renegBills);
     const tetoPct = Number(faixaMod.tetoParcelaPct) || 110;
     const provPrincipal = selectedBills.reduce((acc, b) => acc + (b.value || 0), 0);
