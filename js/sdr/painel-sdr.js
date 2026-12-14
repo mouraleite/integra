@@ -48,7 +48,28 @@
 #${ROOT} .sp-lista { position: absolute; top: 100%; left: 0; right: 120px; background: #fff; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 6px 16px rgba(0,0,0,.08); max-height: 240px; overflow: auto; z-index: 20; }
 #${ROOT} .sp-lista div { padding: 8px 12px; font-size: .85rem; border-bottom: 1px solid #f3f4f6; cursor: pointer; }
 #${ROOT} .sp-lista div:hover, #${ROOT} .sp-lista div.on { background: #f3f4f6; }
-#${ROOT} .sp-emps { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+#${ROOT} .sp-topo { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+#${ROOT} .sp-topo > div:first-child { flex: 1 1 320px; } #${ROOT} .sp-topo .sp-busca { flex: 1 1 420px; }
+#${ROOT} .sp-topo h3 { margin: 0; } #${ROOT} .sp-topo .sp-sub { margin: 2px 0 0; }
+#${ROOT} .sp-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+#${ROOT} .sp-cab h3 { margin: 0; }
+#${ROOT} .sp-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+#${ROOT} .sp-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 4px 11px; font-size: .78rem; cursor: pointer; color: #334155; }
+#${ROOT} .sp-chip.on { background: #105436; border-color: #105436; color: #fff; }
+#${ROOT} .sp-chip em { font-style: normal; font-weight: 800; margin-left: 3px; }
+#${ROOT} .sp-emps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+#${ROOT} .sp-emp .sp-cid { display: block; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; color: #64748b; font-weight: 700; margin-top: 4px; }
+#${ROOT} .sp-emp .sp-nome { display: block; font-size: .86rem; font-weight: 700; color: #0f172a; line-height: 1.25; text-transform: capitalize; min-height: 2.5em; }
+#${ROOT} .sp-emp .sp-pb { height: 5px; border-radius: 99px; background: #e2e8f0; margin-top: 8px; overflow: hidden; }
+#${ROOT} .sp-emp .sp-pb i { display: block; height: 100%; background: #1b8253; }
+#${ROOT} .sp-emp .sp-ft { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+#${ROOT} .sp-dhero { background: linear-gradient(135deg, #105436, #1b8253); color: #fff; border-radius: 10px; padding: 12px 14px; margin: -2px 0 10px; }
+#${ROOT} .sp-dhero h3 { color: #fff; margin: 0; font-size: 1.15rem; } #${ROOT} .sp-dhero small { opacity: .85; font-size: .78rem; }
+#${ROOT} .sp-dhero .sp-kv { margin: 10px 0 0; } #${ROOT} .sp-dhero .sp-kv div span { color: #d1fae5; } #${ROOT} .sp-dhero .sp-kv div strong { color: #fff; font-size: 1.05rem; }
+#${ROOT} .sp-nota { background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; border-radius: 8px; padding: 7px 10px; font-size: .78rem; }
+#${ROOT} details.sp-mais summary { cursor: pointer; color: #105436; font-size: .8rem; font-weight: 700; margin-top: 8px; }
+#${ROOT} .sp-lote span.sp-preco { display: inline-block; margin-top: 3px; background: #105436; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; }
+#${ROOT} .sp-lote.sem { background: #f8fafc; border-color: #e2e8f0; }
 #${ROOT} .sp-emp { text-align: left; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 12px 14px; cursor: pointer; }
 #${ROOT} .sp-emp:hover { border-color: #1b8253; }
 #${ROOT} .sp-emp.on { border: 2px solid #105436; background: #f0f9f4; }
@@ -347,9 +368,9 @@
               <tbody>${planos.slice(0, 30).map((p) => `<tr>${cols.map((k) => `<td>${esc(val(p[k], k))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}</div>`;
         }).join("") + `<p class="sp-sub">Fonte: CV (${esc(cv.caminho)}).</p>`;
       }
-      return `<div class="sp-aviso">O CV não devolveu tabela de preço vigente para este empreendimento${cv.caminho ? "" : " (nenhum caminho da API respondeu com tabelas)"}.</div>
-        ${cv.series && cv.series.length ? `<div style="margin-top:8px;"><b>Séries de pagamento cadastradas no CV</b>
-          <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Série</th><th>Sigla</th></tr></thead><tbody>${cv.series.slice(0, 30).map((s) => `<tr><td>${esc(s.nome || s.descricao || "—")}</td><td>${esc(s.sigla || "—")}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
+      return `<div class="sp-nota">ℹ️ O CV não tem tabela vigente para este empreendimento: vale a tabela do Integra abaixo.</div>
+        ${cv.series && cv.series.length ? `<details class="sp-mais"><summary>Séries de pagamento cadastradas no CV (${cv.series.length})</summary>
+          <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Série</th><th>Sigla</th></tr></thead><tbody>${cv.series.slice(0, 30).map((s) => `<tr><td>${esc(s.nome || s.descricao || "—")}</td><td>${esc(s.sigla || "—")}</td></tr>`).join("")}</tbody></table></div></details>` : ""}`;
     },
     htmlTabelaIntegra(ti) {
       if (ti === undefined) return "";
@@ -364,16 +385,15 @@
       if (!l) return `<div class="sp-card sp-det"><h3>Lote</h3><p class="sp-sub">Toque num lote para ver o preço, a tabela vigente e os planos.</p></div>`;
       const p = this.precoDe(e, l);
       const tl = this._tabsLote || {};
-      return `<div class="sp-card sp-det"><h3>Lote ${esc(l.nome)}</h3>
+      return `<div class="sp-card sp-det"><div class="sp-dhero"><h3>Lote ${esc(l.nome)}</h3><small>${esc(e.nome)}</small>
         <div class="sp-kv">
-          <div><span>Empreendimento</span><strong>${esc(e.nome)}</strong></div>
           <div><span>Área</span><strong>${l.area ? num(l.area) + " m²" : "—"}</strong></div>
-          <div><span>Preço de tabela (CV)</span><strong>${p && p.valor ? brl(p.valor) : this._cv === null ? "—" : "—"}</strong></div>
+          <div><span>Preço de tabela (CV)</span><strong>${p && p.valor ? brl(p.valor) : "sem preço no CV"}</strong></div>
           <div><span>R$ por m²</span><strong>${p && p.valor && l.area ? brl(p.valor / l.area) : "—"}</strong></div>
-        </div>
+          <div><span>Competência</span><strong>${esc(ymBr(hojeYm()))}</strong></div>
+        </div></div>
         ${p && p.bloqueio ? `<div class="sp-aviso">Bloqueado no CV: ${esc(p.bloqueio)}</div>` : ""}
-        ${!p && this._cv ? `<div class="sp-aviso">Este lote não tem preço no CV.</div>` : ""}
-        <div class="sp-sec"><h4>Tabela vigente no CV · ${esc(ymBr(hojeYm()))}</h4>${this.htmlTabelaCv(tl.cv)}</div>
+        <div class="sp-sec"><h4>Tabela vigente no CV</h4>${this.htmlTabelaCv(tl.cv)}</div>
         <div class="sp-sec"><h4>Tabela vigente no Integra</h4>${this.htmlTabelaIntegra(tl.cv ? tl.ti : undefined)}</div>
       </div>`;
     },
@@ -384,23 +404,31 @@
       const e = this.empAtual();
       const q = norm(this.qLote);
       const lotes = e ? e.lotes.filter((l) => !q || norm(l.nome).indexOf(q) >= 0) : [];
+      const partes = (n) => { const i = String(n).indexOf(" - "); return i > 0 ? [n.slice(0, i), n.slice(i + 3)] : ["", n]; };
+      const contaC = {}; (this.emps || []).forEach((x) => { const c = partes(x.nome)[0] || "Outros"; contaC[c] = (contaC[c] || 0) + 1; });
+      const cids = Object.entries(contaC).sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
+      const empsV = (this.emps || []).filter((x) => !this.cidF || (partes(x.nome)[0] || "Outros") === this.cidF);
       r.innerHTML = `
-        <div class="sp-card"><h3>Painel do SDR</h3>
-          <p class="sp-sub">Busque o cliente (CPF/CNPJ ou nome) para ver o score e os dados dele; escolha o empreendimento e o lote para ver o preço, a tabela vigente e os planos.</p>
+        <div class="sp-card sp-topo"><div><h3>Painel do SDR</h3>
+          <p class="sp-sub">Cliente: score e dados · Empreendimento e lote: preço, tabela vigente e planos.</p></div>
           <div class="sp-busca"><input type="search" id="sp-cli" class="form-control" placeholder="Cliente: CPF/CNPJ, nome ou código" autocomplete="off">
             <button type="button" class="btn btn-primary" id="sp-cli-btn">Consultar</button><div class="sp-lista" id="sp-sug" hidden></div></div>
         </div>
         ${this.htmlCliente()}
-        <div class="sp-card"><h3>Empreendimentos com estoque</h3>
+        <div class="sp-card"><div class="sp-cab"><h3>Empreendimentos com estoque${this.emps && this.emps.length ? ` · ${this.emps.reduce((t, x) => t + x.lotes.length, 0)} lotes disponíveis` : ""}</h3>
+          ${cids.length > 1 ? `<div class="sp-chips"><button type="button" class="sp-chip${!this.cidF ? " on" : ""}" data-cidf="">Todas</button>${cids.map(([c, n]) => `<button type="button" class="sp-chip${this.cidF === c ? " on" : ""}" data-cidf="${esc(c)}">${esc(c)}<em>${n}</em></button>`).join("")}</div>` : ""}</div>
           ${this.emps === null ? `<p class="sp-sub">Carregando o estoque…</p>` : this.empsErro ? `<div class="sp-aviso">${esc(this.empsErro)}</div>`
             : !this.emps.length ? `<p class="sp-sub">Nenhum empreendimento com lote disponível.</p>`
-            : `<div class="sp-emps">${this.emps.map((x) => `<button type="button" class="sp-emp${x.id === this.empSel ? " on" : ""}" data-emp="${esc(x.id)}"><span class="sp-n">${x.lotes.length}</span> <small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}</small><b>${esc(x.nome)}</b></button>`).join("")}</div>`}
+            : `<div class="sp-emps">${empsV.map((x) => { const [cid, nome] = partes(x.nome); return `<button type="button" class="sp-emp${x.id === this.empSel ? " on" : ""}" data-emp="${esc(x.id)}" title="${esc(x.nome)}">
+                <span class="sp-cid">${esc(cid)}</span><span class="sp-nome">${esc(nome.toLowerCase())}</span>
+                <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}</small></div>
+                <div class="sp-pb"><i style="width:${x.total ? Math.max(2, Math.round(x.lotes.length / x.total * 100)) : 0}%"></i></div></button>`; }).join("")}</div>`}
         </div>
         ${e ? `<div class="sp-dois">
           <div class="sp-card"><h3>${esc(e.nome)} · ${e.lotes.length} lote(s) disponível(is)</h3>
             <div class="sp-filtro"><input type="search" id="sp-qlote" class="form-control" placeholder="Buscar lote (ex.: A7-99)" value="${esc(this.qLote)}">
               ${this._cv === null ? `<span class="sp-sub" id="sp-cvprog" style="margin:0;">Lendo os preços no CV…</span>` : ""}</div>
-            <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small><small class="sp-preco">${p && p.valor ? brl(p.valor) : ""}</small></button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
+            <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}${p && p.valor ? "" : " sem"}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small>${p && p.valor ? `<span class="sp-preco">${brl(p.valor)}</span>` : ""}</button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
           </div>
           ${this.htmlLote(e)}
         </div>` : ""}`;
@@ -422,6 +450,7 @@
         inp.onblur = () => setTimeout(() => { this.sug = []; this.pintarSug(); }, 150);
       }
       const bc = r.querySelector("#sp-cli-btn"); if (bc) bc.onclick = () => this.buscarCliente(inp ? inp.value : "");
+      r.querySelectorAll("[data-cidf]").forEach((b) => { b.onclick = () => { this.cidF = b.dataset.cidf; this.render(); }; });
       r.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = async () => { await this.abrirEmp(b.dataset.emp); if (this.cliRes && !this.cliRes.erro) { await this.distanciaCliente(); this.render(); } }; });
       r.querySelectorAll("[data-lote]").forEach((b) => { b.onclick = () => this.abrirLote(b.dataset.lote); });
       const ql = r.querySelector("#sp-qlote");

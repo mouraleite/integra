@@ -22,6 +22,9 @@
     const h = Math.sin(dLa / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLo / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(h));
   };
+  const FAIXAS = [["exc", "Excelente", "800+", 800, 1001], ["bom", "Bom", "650 a 799", 650, 800], ["reg", "Regular", "450 a 649", 450, 650]];
+  const faixaDe = (s) => { const f = FAIXAS.find((x) => s >= x[3] && s < x[4]); return f ? f[0] : ""; };
+  const RAIOS = [10, 20, 30, 50, 80, 120, 200];
   const UFS = { AC: "Acre", AL: "Alagoas", AP: "Amapá", AM: "Amazonas", BA: "Bahia", CE: "Ceará", DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão", MT: "Mato Grosso", MS: "Mato Grosso do Sul", MG: "Minas Gerais", PA: "Pará", PB: "Paraíba", PR: "Paraná", PE: "Pernambuco", PI: "Piauí", RJ: "Rio de Janeiro", RN: "Rio Grande do Norte", RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina", SP: "São Paulo", SE: "Sergipe", TO: "Tocantins" };
   const fone = (p) => {
     const l = Array.isArray(p) ? p : [];
@@ -65,12 +68,30 @@
 #${ROOT} .rc-nome small { display: block; color: #64748b; font-size: .74rem; }
 #${ROOT} .rc-vazio { color: #64748b; padding: 14px; text-align: center; }
 #${ROOT} .rc-aviso { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 10px; padding: 9px 12px; font-size: .82rem; }
+#${ROOT} .rc-topo { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 4px; }
+#${ROOT} .rc-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid #f1f5f9; }
+#${ROOT} .rc-rot { width: 110px; flex: none; font-weight: 700; font-size: .8rem; color: #334155; }
+#${ROOT} .rc-sel { max-width: 520px; height: 38px; }
+#${ROOT} .rc-chip small { opacity: .7; font-size: .72rem; } #${ROOT} .rc-chip em { font-style: normal; font-weight: 800; margin-left: 2px; }
+#${ROOT} button.rc-kpi { text-align: left; font: inherit; cursor: default; }
+#${ROOT} .rc-kpi.is-btn { cursor: pointer; } #${ROOT} .rc-kpi.is-btn:hover { border-color: #105436; }
+#${ROOT} .rc-kpi.on { background: #e8f5ee; border-color: #105436; box-shadow: inset 0 0 0 1px #105436; }
+#${ROOT} .rc-barra { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+#${ROOT} .rc-barra input { max-width: 340px; height: 36px; }
+#${ROOT} .rc-cids { margin-bottom: 10px; }
+#${ROOT} button.rc-cid { border: 1px solid transparent; cursor: pointer; font: inherit; font-size: .78rem; }
+#${ROOT} button.rc-cid b { margin-left: 4px; color: #105436; } #${ROOT} button.rc-cid:disabled { opacity: .45; cursor: default; }
+#${ROOT} button.rc-cid.on { background: #105436; color: #fff; } #${ROOT} button.rc-cid.on b { color: #fff; }
+#${ROOT} .rc-th { cursor: pointer; user-select: none; }
+#${ROOT} .rc-fx { display: inline-block; color: #fff; font-size: .7rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; }
+#${ROOT} .rc-como { color: #475569; font-size: .88rem; }
 @media (max-width: 1100px) { #${ROOT} .rc-grid { grid-template-columns: 1fr; } #${ROOT} .rc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 `;
 
   const App = {
     emps: null, empsErro: "", cidades: null, geo: null,
-    regras: { emp: "", raio: 50, scMin: 650, scMax: 1000, publico: "todos" },
+    regras: { emp: "", raio: 50, faixas: ["exc", "bom"], publico: "todos" },
+    vis: { q: "", ver: "", cid: "", ord: "score", desc: true },
     rodando: false, cancelar: false, rel: null, alvo: null, prog: { cid: 0, cids: 0, feitos: 0, total: 0, atual: "" },
 
     raiz() { return document.getElementById(ROOT); },
@@ -163,7 +184,7 @@
       const cidEmp = this.cidadeDoEmp(e);
       if (!cidEmp) return toast("Não achei a cidade do empreendimento pelo nome (" + e.nome + ").", "error");
       this.salvarRegras();
-      this.rodando = true; this.cancelar = false; this.rel = []; this.alvo = null;
+      this.rodando = true; this.cancelar = false; this.rel = []; this.alvo = null; this.vis = { q: "", ver: "", cid: "", ord: "score", desc: true };
       this.prog = { cid: 0, cids: 0, feitos: 0, total: 0, atual: "Localizando as cidades…" };
       this.render();
       try {
@@ -260,19 +281,28 @@
         if (g.publico === "semlote" && (x.emDia > 0 || x.atraso > 0)) return false;
         if (x.nivel === "?") return false;
         if (x.score == null) return false;
-        return x.score >= g.scMin && x.score <= g.scMax;
+        return (g.faixas || []).includes(faixaDe(x.score));
       }).sort((a, b) => (b.score - a.score) || (a.km - b.km));
+    },
+    // 14/12/2026: filtros da tabela (busca, veredito, cidade e ordem) agem na hora sobre o resultado, sem nova consulta.
+    visiveis() {
+      const v = this.vis, q = norm(v.q);
+      const L = this.filtrados().filter((x) => (!v.ver || x.nivel === v.ver) && (!v.cid || norm(x.cidade) === v.cid)
+        && (!q || norm(x.name + " " + (x.fone || "") + " " + x.cidade).includes(q) || String(x.fone || "").replace(/\D/g, "").includes(q.replace(/\D/g, "") || "##")));
+      const k = v.ord, f = v.desc ? -1 : 1;
+      const val = (x) => (k === "nome" ? norm(x.name) : k === "cidade" ? norm(x.cidade) : k === "km" ? x.km : x.score);
+      return L.sort((a, b) => { const A = val(a), B = val(b); return (A < B ? -1 : A > B ? 1 : 0) * f; });
     },
 
     exportar() {
       if (typeof XLSX === "undefined") return toast("A exportação para Excel não carregou. Atualize a página.", "error");
-      const u = U(), L = this.filtrados(), a = this.alvo || {};
+      const u = U(), L = this.visiveis(), a = this.alvo || {};
       if (!L.length) return;
       const linhas = L.map((x) => ({ Cliente: x.name, "CPF/CNPJ": u.doc ? u.doc(x) : "", Telefone: x.fone || "", Cidade: x.cidade + (x.uf ? "/" + x.uf : ""), "Distância (km)": Math.round(x.km),
         "Score interno ML": x.score, Faixa: x.faixa && x.faixa.nome ? x.faixa.nome : (u.faixaSc && u.faixaSc(x.score) ? u.faixaSc(x.score).nome : ""), Veredito: x.veredito || "",
         Histórico: u.lotesTxt ? u.lotesTxt(x) : "", Observações: (x.obs || []).concat(x.pendencias || []).join(" | ") }));
       const ws = XLSX.utils.json_to_sheet(linhas, { origin: "A3" });
-      XLSX.utils.sheet_add_aoa(ws, [["Reativação de carteira · " + ((a.emp && a.emp.nome) || "") + " · raio de " + this.regras.raio + " km · score " + this.regras.scMin + " a " + this.regras.scMax + " · " + new Date().toLocaleDateString("pt-BR")]], { origin: "A1" });
+      XLSX.utils.sheet_add_aoa(ws, [["Reativação de carteira · " + ((a.emp && a.emp.nome) || "") + " · raio de " + this.regras.raio + " km · score " + FAIXAS.filter((f) => this.regras.faixas.includes(f[0])).map((f) => f[1]).join(", ") + " · " + new Date().toLocaleDateString("pt-BR")]], { origin: "A1" });
       ws["!cols"] = [34, 18, 16, 22, 12, 12, 12, 16, 30, 50].map((w) => ({ wch: w }));
       ws["!autofilter"] = { ref: "A3:J" + (L.length + 3) };
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Reativação");
@@ -302,13 +332,62 @@
     render() {
       const r = this.raiz(); if (!r) return;
       const u = U(), g = this.regras;
+      if (!Array.isArray(g.faixas) || !g.faixas.length) g.faixas = ["exc", "bom"];
       if (!document.getElementById("rc-css")) { const st = document.createElement("style"); st.id = "rc-css"; st.textContent = CSS; document.head.appendChild(st); }
       const emps = this.emps;
       const e = this.empAtual();
-      const L = this.rel ? this.filtrados() : [];
       const a = this.alvo;
+      const base = this.rel ? this.filtrados() : [];
       const aguard = (this.rel || []).filter((x) => x.nivel === "?").length;
-      const cor = u.COR || {};
+      const noRaio = (this.rel || []).filter((x) => x.km <= g.raio && x.score != null && x.nivel !== "nao" && x.nivel !== "?");
+      const contaF = (k) => noRaio.filter((x) => faixaDe(x.score) === k).length;
+      const v = this.vis;
+      const kpi = (rot, n, ver) => `<button type="button" class="rc-kpi${ver !== undefined ? " is-btn" : ""}${ver !== undefined && v.ver === ver ? " on" : ""}"${ver !== undefined ? ` data-ver="${ver}"` : ""}><span>${rot}</span><strong>${n}</strong></button>`;
+      r.innerHTML = `
+        <div class="rc-card rc-filtros">
+          <div class="rc-topo"><div><h3>Reativação de carteira</h3>
+            <p class="rc-sub">Clientes que já compraram da Moura Leite, moram perto do empreendimento e têm bom score. Black list, sub judice e atraso hoje nunca entram.</p></div>
+            <div class="rc-acoes">${this.rodando ? `<button type="button" class="btn btn-outline" id="rc-parar">Parar</button>` : ""}
+              <button type="button" class="btn btn-primary" id="rc-buscar" ${this.rodando || !e ? "disabled" : ""}>🔎 ${a ? "Buscar de novo" : "Buscar clientes"}</button></div></div>
+          <div class="rc-linha"><span class="rc-rot">Empreendimento</span>
+            ${emps === null ? `<span class="rc-sub" style="margin:0">Carregando os empreendimentos…</span>` : this.empsErro ? `<div class="rc-aviso">${esc(this.empsErro)}</div>`
+              : `<select id="rc-emp" class="form-control rc-sel"><option value="">Escolha o empreendimento…</option>${emps.map((x) => `<option value="${esc(x.id)}"${x.id === g.emp ? " selected" : ""}>${esc(x.nome)} · ${x.d} disponíve${x.d === 1 ? "l" : "is"}</option>`).join("")}</select>`}
+            ${e ? `<span class="rc-sub" style="margin:0">📍 ${esc(this.cidadeDoEmp(e) || "cidade não identificada")} · ${e.d} de ${e.total} lotes disponíveis</span>` : ""}</div>
+          <div class="rc-linha"><span class="rc-rot">Raio</span><div class="rc-chips">${RAIOS.map((k) => `<button type="button" class="rc-chip${g.raio === k ? " on" : ""}" data-raio="${k}">${k} km</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Score</span><div class="rc-chips">${FAIXAS.map((f) => `<button type="button" class="rc-chip${g.faixas.includes(f[0]) ? " on" : ""}" data-fx="${f[0]}">${f[1]} <small>${f[2]}</small>${this.rel ? ` <em>${contaF(f[0])}</em>` : ""}</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Quem</span><div class="rc-chips">${[["todos", "Todos com histórico"], ["quitaram", "Já quitaram"], ["emdia", "Com lote em dia"], ["semlote", "Sem lote ativo hoje"]].map(([k, n]) => `<button type="button" class="rc-chip${g.publico === k ? " on" : ""}" data-pub="${k}">${n}</button>`).join("")}</div></div>
+          ${a && a.raio < g.raio ? `<div class="rc-aviso" style="margin-top:8px;">O raio aumentou depois da busca: toque em Buscar de novo para incluir as cidades novas.</div>` : ""}
+        </div>
+        ${this.rodando ? (u.carregando ? u.carregando("rc-load", "Preparando…", 6) : "") : ""}
+        ${a ? `
+        <div class="rc-hero"><div><h2>${esc(a.emp.nome)}</h2><p>Até ${g.raio} km de ${esc(a.cidade)}${aguard ? " · " + aguard + " ainda sendo consultados no Sienge" : ""}</p></div>
+          <div class="rc-n">${base.length}<small>clientes em potencial</small></div></div>
+        <div class="rc-kpis">
+          ${kpi("Todos", base.length, "")}${kpi("✅ Pode vender", base.filter((x) => x.nivel === "sim").length, "sim")}${kpi("⚠️ Cautela", base.filter((x) => x.nivel === "cautela").length, "cautela")}
+          ${kpi("Já quitaram", base.filter((x) => x.quitados > 0).length)}${kpi("Cidades no raio", a.cids.filter((x) => x.km <= g.raio).length)}
+        </div>
+        <div class="rc-card">
+          <div class="rc-barra">
+            <input type="search" id="rc-q" class="form-control" placeholder="Buscar por nome, telefone ou cidade" value="${esc(v.q)}">
+            <span class="rc-sub" id="rc-cont" style="margin:0"></span><span style="flex:1"></span>
+            <button type="button" class="btn btn-outline" id="rc-excel">⬇ Exportar para Excel</button></div>
+          <div class="rc-cids">${a.cids.filter((x) => x.km <= g.raio).map((x) => { const n = base.filter((c) => norm(c.cidade) === norm(x.c)).length;
+            return `<button type="button" class="rc-cid ${x.st || ""}${v.cid === norm(x.c) ? " on" : ""}" data-cid="${esc(norm(x.c))}" ${n ? "" : "disabled"}>${esc(x.c)} · ${Math.round(x.km)} km <b>${n}</b></button>`; }).join("") || `<span class="rc-sub">Nenhuma cidade de cliente dentro de ${g.raio} km. Aumente o raio.</span>`}
+            ${v.cid ? `<button type="button" class="rc-chip" data-cid="">× limpar cidade</button>` : ""}</div>
+          ${a.semGeo ? `<p class="rc-sub" style="margin:6px 0 0;">${a.semGeo} cidade(s) de clientes não foram localizadas no mapa e ficaram de fora.</p>` : ""}
+          <div id="rc-tab"></div>
+        </div>` : `<div class="rc-card rc-como"><b>Como usar:</b> 1) escolha o empreendimento · 2) o raio · 3) as faixas de score · 4) toque em <b>Buscar clientes</b>. Depois, filtre na hora por veredito, cidade ou nome, sem buscar de novo.</div>`}`;
+      this.pintarTabela();
+      this.ligar();
+      if (this.rodando) this.pintarProg();
+    },
+
+    pintarTabela() {
+      const box = document.getElementById("rc-tab"); if (!box) return;
+      const u = U(), cor = u.COR || {}, v = this.vis;
+      const L = this.visiveis();
+      const cont = document.getElementById("rc-cont"); if (cont) cont.textContent = L.length + " cliente(s)";
+      const th = (k, n, cls) => `<th class="rc-th ${cls || ""}" data-ord="${k}">${n}${v.ord === k ? (v.desc ? " ▼" : " ▲") : ""}</th>`;
       const linha = (x) => {
         const c = cor[x.nivel] || ["#334155", "#f8fafc", ""];
         const f = u.faixaSc ? u.faixaSc(x.score) : null;
@@ -317,79 +396,34 @@
           <td>${esc(x.fone || "—")}</td>
           <td>${esc(x.cidade)}${x.uf ? "/" + esc(x.uf) : ""}</td>
           <td class="is-right">${Math.round(x.km)} km</td>
-          <td><b>${esc(x.score)}</b> <span class="rc-bar" style="color:${f ? f.cor : "#334155"}">${esc(u.barraSc ? u.barraSc(x.score) : "")}</span></td>
+          <td><b>${esc(x.score)}</b> <span class="rc-fx" style="background:${f ? f.cor : "#94a3b8"}">${esc(f ? f.nome : "")}</span></td>
           <td><span style="color:${c[0]};font-weight:700;">${c[2] || ""} ${esc(x.veredito || "")}</span></td>
           <td title="${esc((x.obs || []).concat(x.pendencias || []).join(" · "))}">${esc(u.lotesTxt ? u.lotesTxt(x) : "")}</td></tr>`;
       };
-      r.innerHTML = `
-        <div class="rc-card">
-          <h3>Reativação de carteira</h3>
-          <p class="rc-sub">Escolha um empreendimento com lotes disponíveis e o raio: o Integra traz os clientes que já compraram da Moura Leite, moram na região e têm o score na faixa escolhida. Quem está na black list, no sub judice ou com atraso hoje nunca entra.</p>
-          <div class="rc-grid">
-            <div class="rc-campo"><label for="rc-emp">1. Empreendimento com estoque</label>
-              ${emps === null ? `<div class="rc-sub">Carregando os empreendimentos…</div>` : this.empsErro ? `<div class="rc-aviso">${esc(this.empsErro)}</div>`
-                : `<select id="rc-emp" class="form-control"><option value="">Escolha…</option>${emps.map((x) => `<option value="${esc(x.id)}"${x.id === g.emp ? " selected" : ""}>${esc(x.nome)} · ${x.d} disponíve${x.d === 1 ? "l" : "is"}</option>`).join("")}</select>`}
-              ${e ? `<div class="rc-sub" style="margin:6px 0 0;">Cidade: <b>${esc(this.cidadeDoEmp(e) || "não identificada")}</b> · ${e.d} lote(s) disponível(is) de ${e.total}</div>` : ""}</div>
-            <div class="rc-campo"><label for="rc-raio">2. Raio <span class="rc-val" id="rc-raio-v">${g.raio} km</span></label>
-              <input type="range" id="rc-raio" min="5" max="300" step="5" value="${g.raio}"><div class="rc-escala"><span>5 km</span><span>300 km</span></div></div>
-            <div class="rc-campo"><label>3. Score interno ML <span class="rc-val" id="rc-sc-v">${g.scMin} a ${g.scMax}</span></label>
-              <input type="range" id="rc-scmin" min="0" max="1000" step="10" value="${g.scMin}" title="Score mínimo">
-              <input type="range" id="rc-scmax" min="0" max="1000" step="10" value="${g.scMax}" title="Score máximo"><div class="rc-escala"><span>mínimo / máximo</span><span>0 a 1000</span></div></div>
-          </div>
-          <div class="rc-acoes">
-            <span class="rc-sub" style="margin:0;">Quem:</span>
-            <div class="rc-chips">${[["todos", "Todos com histórico"], ["quitaram", "Já quitaram"], ["emdia", "Com lote em dia"], ["semlote", "Sem lote ativo hoje"]].map(([k, n]) => `<button type="button" class="rc-chip${g.publico === k ? " on" : ""}" data-pub="${k}">${n}</button>`).join("")}</div>
-            <span style="flex:1"></span>
-            ${this.rodando ? `<button type="button" class="btn btn-outline" id="rc-parar">Parar</button>` : ""}
-            <button type="button" class="btn btn-primary" id="rc-buscar" ${this.rodando || !e ? "disabled" : ""}>🔎 Buscar clientes na região</button>
-          </div>
-        </div>
-        ${this.rodando ? (u.carregando ? u.carregando("rc-load", "Preparando…", 6) : "") : ""}
-        ${a ? `
-        <div class="rc-hero"><div><h2>${esc(a.emp.nome)}</h2><p>Clientes em até ${g.raio} km de ${esc(a.cidade)} · score ${g.scMin} a ${g.scMax}${aguard ? " · " + aguard + " ainda sendo consultados no Sienge" : ""}</p></div>
-          <div class="rc-n">${L.length}<small>clientes em potencial</small></div></div>
-        <div class="rc-kpis">
-          <div class="rc-kpi"><span>Cidades no raio</span><strong>${a.cids.filter((x) => x.km <= g.raio).length}</strong></div>
-          <div class="rc-kpi"><span>Já compraram (região)</span><strong>${(this.rel || []).filter((x) => x.km <= g.raio).length}</strong></div>
-          <div class="rc-kpi"><span>Pode vender</span><strong>${L.filter((x) => x.nivel === "sim").length}</strong></div>
-          <div class="rc-kpi"><span>Cautela</span><strong>${L.filter((x) => x.nivel === "cautela").length}</strong></div>
-          <div class="rc-kpi"><span>Já quitaram</span><strong>${L.filter((x) => x.quitados > 0).length}</strong></div>
-        </div>
-        <div class="rc-card"><h3>Cidades no raio</h3>
-          ${a.cids.length ? `<div class="rc-cids">${a.cids.filter((x) => x.km <= g.raio).map((x) => `<span class="rc-cid ${x.st || ""}">${esc(x.c)} · ${Math.round(x.km)} km</span>`).join("")}</div>` : `<div class="rc-vazio">Nenhuma cidade de cliente dentro de ${g.raio} km. Aumente o raio.</div>`}
-          ${a.semGeo ? `<p class="rc-sub" style="margin:8px 0 0;">${a.semGeo} cidade(s) de clientes não foram localizadas no mapa e ficaram de fora.</p>` : ""}
-          ${a.raio < g.raio ? `<div class="rc-aviso" style="margin-top:8px;">O raio aumentou depois da busca: toque em Buscar de novo para incluir as cidades novas.</div>` : ""}</div>
-        <div class="rc-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-            <h3 style="margin:0;">Clientes em potencial (${L.length})</h3>
-            <button type="button" class="btn btn-outline" id="rc-excel" ${L.length ? "" : "disabled"}>⬇ Exportar para Excel</button></div>
-          ${L.length ? `<div class="cc-scroll"><table class="cc-table">
-            <colgroup><col style="width:26%"><col style="width:12%"><col style="width:14%"><col style="width:8%"><col style="width:16%"><col style="width:10%"><col style="width:14%"></colgroup>
-            <thead><tr><th>Cliente</th><th>Telefone</th><th>Cidade</th><th class="is-right">Distância</th><th>Score ML</th><th>Veredito</th><th>Histórico</th></tr></thead>
-            <tbody>${L.slice(0, 500).map(linha).join("")}</tbody></table></div>${L.length > 500 ? `<p class="rc-sub">Mostrando 500 de ${L.length}: o Excel leva todos.</p>` : ""}`
-            : `<div class="rc-vazio">${this.rodando ? "Consultando…" : "Nenhum cliente nessa faixa de score e raio. Ajuste as réguas."}</div>`}
-        </div>` : ""}`;
-      this.ligar();
-      if (this.rodando) this.pintarProg();
+      box.innerHTML = L.length ? `<div class="cc-scroll"><table class="cc-table">
+        <colgroup><col style="width:26%"><col style="width:12%"><col style="width:14%"><col style="width:8%"><col style="width:16%"><col style="width:10%"><col style="width:14%"></colgroup>
+        <thead><tr>${th("nome", "Cliente")}<th>Telefone</th>${th("cidade", "Cidade")}${th("km", "Distância", "is-right")}${th("score", "Score ML")}<th>Veredito</th><th>Histórico</th></tr></thead>
+        <tbody>${L.slice(0, 500).map(linha).join("")}</tbody></table></div>${L.length > 500 ? `<p class="rc-sub">Mostrando 500 de ${L.length}: o Excel leva todos.</p>` : ""}`
+        : `<div class="rc-vazio">${this.rodando ? "Consultando…" : "Nenhum cliente com esses filtros."}</div>`;
+      box.querySelectorAll("[data-ord]").forEach((t) => { t.onclick = () => { const k = t.dataset.ord; if (v.ord === k) v.desc = !v.desc; else { v.ord = k; v.desc = k === "score"; } this.pintarTabela(); }; });
+      const bx = document.getElementById("rc-excel"); if (bx) bx.disabled = !L.length;
     },
 
     ligar() {
       const r = this.raiz(); if (!r) return;
-      const g = this.regras;
+      const g = this.regras, v = this.vis;
       const sel = r.querySelector("#rc-emp");
       if (sel) sel.onchange = () => { g.emp = sel.value; this.salvarRegras(); this.render(); };
-      const raio = r.querySelector("#rc-raio");
-      if (raio) {
-        raio.oninput = () => { r.querySelector("#rc-raio-v").textContent = raio.value + " km"; };
-        raio.onchange = () => { g.raio = Number(raio.value); this.salvarRegras(); this.render(); };
-      }
-      const mn = r.querySelector("#rc-scmin"), mx = r.querySelector("#rc-scmax");
-      const sc = () => { let a = Number(mn.value), b = Number(mx.value); if (a > b) [a, b] = [b, a]; return [a, b]; };
-      if (mn && mx) {
-        const vivo = () => { const [a, b] = sc(); r.querySelector("#rc-sc-v").textContent = a + " a " + b; };
-        mn.oninput = vivo; mx.oninput = vivo;
-        mn.onchange = mx.onchange = () => { const [a, b] = sc(); g.scMin = a; g.scMax = b; this.salvarRegras(); this.render(); };
-      }
+      r.querySelectorAll("[data-raio]").forEach((b) => { b.onclick = () => { g.raio = Number(b.dataset.raio); v.cid = ""; this.salvarRegras(); this.render(); }; });
+      r.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => {
+        const k = b.dataset.fx, i = g.faixas.indexOf(k);
+        if (i >= 0) { if (g.faixas.length > 1) g.faixas.splice(i, 1); } else g.faixas.push(k);
+        this.salvarRegras(); this.render(); }; });
       r.querySelectorAll("[data-pub]").forEach((b) => { b.onclick = () => { g.publico = b.dataset.pub; this.salvarRegras(); this.render(); }; });
+      r.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => { v.ver = b.dataset.ver; this.render(); }; });
+      r.querySelectorAll("[data-cid]").forEach((b) => { b.onclick = () => { v.cid = v.cid === b.dataset.cid ? "" : b.dataset.cid; this.render(); }; });
+      const q = r.querySelector("#rc-q");
+      if (q) q.oninput = () => { v.q = q.value; clearTimeout(this._tq); this._tq = setTimeout(() => this.pintarTabela(), 150); };
       const bb = r.querySelector("#rc-buscar"); if (bb) bb.onclick = () => this.buscar();
       const bp = r.querySelector("#rc-parar"); if (bp) bp.onclick = () => { this.cancelar = true; bp.disabled = true; bp.textContent = "Parando…"; };
       const bx = r.querySelector("#rc-excel"); if (bx) bx.onclick = () => this.exportar();
