@@ -115,7 +115,7 @@ async function rodar(opcoes) {
       // 12/12/2026: cada reserva leva o detalhe (campos do CV sem dados pessoais) e as cores de situação que vierem nela.
       await lerPaginas("/v1/cvdw/reservas", R, (lista) => {
         R.cores = Object.assign(R.cores || {}, Core.coresDasReservas(lista));
-        lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x).concat([Core.detalheReserva(x)])); });
+        lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x).concat([Core.detalheReserva(x), String(x.tipovenda || "").slice(0, 60), String(x.midia || "").slice(0, 60)])); });
       }, fim, o);
     } catch (e) { log.erro = e.message; }
     log.reservas = R.pagina + " de " + (R.total || "?");

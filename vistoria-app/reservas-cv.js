@@ -72,6 +72,9 @@
       ${Object.keys(d).length ? "" : `<p class="rc-mais">Toque em ⟳ Atualizar para trazer o detalhe do CV.</p>`}</div>`;
   }
 
+  const ORIGENS = [["SDR", "#7c3aed", /SDR/i], ["Imobiliária", "#0891b2", /IMOBILI/i], ["Time Moura Leite", "#15803d", /TIME|MOURA/i], ["Interna", "#d97706", /INTERN/i], ["Não informado", "#94a3b8", /^$/]];
+  function origemDe(tv) { const t = String(tv || "").trim(); if (!t) return "Não informado"; const o = ORIGENS.find((x) => x[2].test(t)); return o ? o[0] : t.slice(0, 30); }
+  function corOrig(k) { const o = ORIGENS.find((x) => x[0] === k); return o ? o[1] : "#64748b"; }
   function html() {
     const d = est.dados;
     if (!d) return est.carregando ? `<div class="carregando"><div class="giro"></div>Buscando as reservas…</div>`
@@ -79,12 +82,18 @@
     if (d.vazio || !Array.isArray(d.l)) {
       return `<div class="vazio">${est.atuando ? `<div class="giro"></div>${esc(est.atu)}` : `A primeira leitura das reservas do CV ainda não terminou.${est.atuErro ? `<br><br><b>${esc(est.atuErro)}</b>` : ""}<br><br><button type="button" class="btn" id="rc-ler">Ler agora</button>`}</div>`;
     }
-    const todas = d.l.map((r) => ({ id: r[0], cad: r[1], desde: r[2], fonte: r[3], sit: r[4] || "Sem etapa", ord: r[5], emp: r[7] || r[6] || "—", un: r[8], cor: r[9], imob: r[10], valor: r[11], apr: r[12] === 1, det: r[13] || null, dias: dias(r[2]) }))
+    const todas = d.l.map((r) => ({ id: r[0], cad: r[1], desde: r[2], fonte: r[3], sit: r[4] || "Sem etapa", ord: r[5], emp: r[7] || r[6] || "—", un: r[8], cor: r[9], imob: r[10], valor: r[11], apr: r[12] === 1, det: r[13] || null, dias: dias(r[2]),
+        tv: r[14] || (r[13] && r[13].tipovenda) || "", midia: r[15] || (r[13] && r[13].midia) || "" }))
       .filter((r) => !ehVencida(r.sit));
+    // 14/12/2026 (Z124): origem da venda pelo campo tipovenda do CV (SDR × imobiliária × time × interna).
+    todas.forEach((r) => { r.orig = origemDe(r.tv); });
+    const porOrig = {};
+    todas.forEach((r) => { const o = porOrig[r.orig] || (porOrig[r.orig] = { n: 0, v: 0, d: 0 }); o.n++; o.v += r.valor; o.d += r.dias || 0; });
+    if (est.origem && !porOrig[est.origem]) est.origem = "";
     const wf = workflowDe(d, todas);
     todas.forEach((r) => { const w = wf(r); r.pos = w.pos; r.corEt = w.cor; });
     // 13/12/2026: organizado por empreendimento; cada um fechado, abre um por vez. A esteira filtra a etapa em todos.
-    const empSel = todas;
+    const empSel = est.origem ? todas.filter((r) => r.orig === est.origem) : todas;
     const lista = empSel.filter((r) => !est.etapa || r.sit === est.etapa);
     const tot = empSel.reduce((t, r) => t + r.valor, 0);
     const media = empSel.length ? empSel.reduce((t, r) => t + (r.dias || 0), 0) / empSel.length : 0;
@@ -95,6 +104,15 @@
     const paradas = empSel.filter((r) => r.dias > 15).length;
     const hero = UI ? UI.hero({ rotulo: "Reservas em andamento no CV", valor: int(empSel.length), sub: curto(tot) + " em contratos · média de " + int(media) + " dias na etapa",
       lado: { v: int(paradas), r: "paradas há +15 dias", cls: paradas ? "ruim" : "" } }) : "";
+    const ORD = ORIGENS.map((o) => o[0]).filter((k) => porOrig[k]);
+    const chipsOrig = ORD.length > 1 ? `<div class="rc-orig-chips"><span>Origem</span><button type="button" class="${est.origem ? "" : "on"}" data-rc-or="">Todas <em>${int(todas.length)}</em></button>${ORD.map((k) =>
+      `<button type="button" class="${est.origem === k ? "on" : ""}" data-rc-or="${esc(k)}" style="--cor:${corOrig(k)}">${esc(k)} <em>${int(porOrig[k].n)}</em></button>`).join("")}</div>` : "";
+    const totN = todas.length || 1, totV = todas.reduce((t, r) => t + r.valor, 0) || 1;
+    const blocoOrig = ORD.length ? `<details class="card rc-orig" ${est.origAberto ? "open" : ""}><summary>Por origem <small>SDR × imobiliária</small></summary>${ORD.map((k) => { const o = porOrig[k];
+      return `<div class="rc-orig-l"><div class="rc-orig-top"><b style="color:${corOrig(k)}">${esc(k)}</b><span>${int(o.n)} · ${Math.round(o.n / totN * 100)}% · ${curto(o.v)}</span></div>
+        <div class="rc-orig-barra"><i style="width:${Math.max(2, Math.round(o.v / totV * 100))}%;background:${corOrig(k)}"></i></div><small>média de ${int(o.d / o.n)} dias na etapa · ticket ${curto(o.v / o.n)}</small></div>`; }).join("")}
+      ${(() => { const m = {}; empSel.forEach((r) => { if (r.midia) m[r.midia] = (m[r.midia] || 0) + 1; }); const ks = Object.keys(m).sort((a, c) => m[c] - m[a]).slice(0, 8);
+        return ks.length ? `<p class="rc-midias"><b>Por mídia:</b> ${ks.map((k) => esc(k) + " " + int(m[k])).join(" · ")}</p>` : ""; })()}</details>` : "";
     const esteira = `<div class="rc-esteira">${ordEt.map((k, i) => `<button type="button" class="rc-et${est.etapa === k ? " on" : ""}" style="--cor:${etapas[k].cor}" data-rc-et="${esc(k)}"><i></i><em>${i + 1}</em><b>${int(etapas[k].n)}</b><span>${esc(k)}</span><small>${curto(etapas[k].v)}</small></button>`).join("")}</div>`;
     const grupos = {};
     lista.forEach((r) => { (grupos[r.emp] || (grupos[r.emp] = [])).push(r); });
@@ -102,7 +120,7 @@
     if (est.empAberto && !grupos[est.empAberto]) est.empAberto = "";
     const linha = (r) => `<div class="rc-lin${est.aberta === r.id ? " on" : ""}" data-rc-id="${esc(r.id)}" style="--cor:${r.corEt}">
         <div class="rc-lin-top"><b>${esc(r.un || "—")}</b><span class="rc-dias ${corDias(r.dias)}">${r.dias == null ? "—" : int(r.dias) + " dia" + (r.dias === 1 ? "" : "s")}</span></div>
-        <div class="rc-lin-emp"><span class="rc-selo" style="--cor:${r.corEt}">${esc(r.sit)}</span></div>
+        <div class="rc-lin-emp"><span class="rc-selo" style="--cor:${r.corEt}">${esc(r.sit)}</span>${r.orig !== "Não informado" ? `<span class="rc-selo rc-selo-or" style="--cor:${corOrig(r.orig)}">${esc(r.orig)}</span>` : ""}</div>
         <div class="rc-lin-pe"><small>${esc(r.cor || "sem corretor")}${r.imob ? " · " + esc(r.imob) : ""}</small><b>${curto(r.valor)}</b></div>
         ${est.aberta === r.id ? htmlDetalhe(r, r.corEt) : ""}
       </div>`;
@@ -123,7 +141,7 @@
     const dia = d.em && new Date(d.em).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) !== hojeIso() ? " de " + new Date(d.em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "";
     const barraAtu = `<div class="rc-atu${est.atuErro ? " erro" : ""}">${est.atuando ? `<span class="rc-atu-giro"></span><span>${esc(est.atu)}</span>`
       : `<span>${est.atuErro ? esc(est.atuErro) : "Atualizado às " + hora + dia}</span><button type="button" id="rc-atualizar">⟳ Atualizar</button>`}</div>`;
-    return `${hero}${barraAtu}${esteira}
+    return `${hero}${barraAtu}${chipsOrig}${blocoOrig}${esteira}
       ${est.etapa ? `<p class="rc-filtro">Etapa: <b>${esc(est.etapa)}</b> · <button type="button" class="vd-link" id="rc-limpar">ver todas</button></p>` : ""}
       ${blocos || `<div class="card"><p class="vazio">Nenhuma reserva em andamento${est.etapa ? " nesta etapa" : ""}.</p></div>`}
       <details class="rk-regra"><summary>De onde vem</summary>Relatório de reservas do CV, lido ${em ? "em " + em : "a cada 2 horas"} (sozinho a cada 2 horas, ao abrir a tela se a leitura tiver mais de 15 minutos, ou pelo ⟳ Atualizar). Entram as reservas sem venda, sem cancelamento e não vencidas. Etapas ${d.workflowFonte ? "na ordem e nas cores do workflow de reservas do CV" : "na ordem do número da etapa no CV"}. Toque numa reserva para ver o detalhe (do cliente, só o nome). Dias = ${fonteCad ? "desde o cadastro da reserva (o CV não informou a data da etapa)" : "desde a entrada na etapa atual"}; âmbar acima de 7 dias, vermelho acima de 15.</details>`;
@@ -160,6 +178,8 @@
     raiz.querySelectorAll("[data-rc-emp]").forEach((x) => { x.onclick = () => { const e = x.getAttribute("data-rc-emp"); est.empAberto = est.empAberto === e ? "" : e; est.aberta = ""; pintar(); if (est.empAberto) { const n = raiz.querySelector('[data-rc-emp="' + (window.CSS && CSS.escape ? CSS.escape(e) : e) + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); } }; });
     raiz.querySelectorAll("[data-rc-id]").forEach((x) => { x.onclick = (ev) => { if (ev.target.closest(".rc-det")) return; const id = x.getAttribute("data-rc-id"); est.aberta = est.aberta === id ? "" : id; pintar(); const n = raiz.querySelector('[data-rc-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]'); if (n && est.aberta) n.scrollIntoView({ block: "nearest" }); }; });
     raiz.querySelectorAll("[data-rc-et]").forEach((x) => { x.onclick = () => { const k = x.getAttribute("data-rc-et"); est.etapa = est.etapa === k ? "" : k; pintar(); }; });
+    raiz.querySelectorAll("[data-rc-or]").forEach((x) => { x.onclick = () => { est.origem = x.getAttribute("data-rc-or"); est.etapa = ""; pintar(); }; });
+    const dor = raiz.querySelector(".rc-orig"); if (dor) dor.ontoggle = () => { est.origAberto = dor.open; };
     const l = raiz.querySelector("#rc-limpar"); if (l) l.onclick = () => { est.etapa = ""; pintar(); };
   }
   async function abrir(raiz) {

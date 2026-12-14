@@ -2345,3 +2345,17 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .pc-dfc-t tr.sub td:first-child{padding-left:14px;color:#475569}
 .pc-dfc-t tr.tot td{font-weight:800;border-top:2px solid #cbd5e1}
 .pc-dfc-t .bom{color:#15803d}.pc-dfc-t .ruim{color:#b91c1c}
+
+/* 14/12/2026 (Z124): Reservas CV por origem */
+.rc-orig-chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;align-items:center}
+.rc-orig-chips>span{font-size:.75rem;color:#64748b;font-weight:700;text-transform:uppercase;flex:none}
+.rc-orig-chips button{flex:none;border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:7px 12px;font-weight:600;font-size:.85rem;color:#0f172a}
+.rc-orig-chips button em{font-style:normal;color:#64748b;margin-left:3px}
+.rc-orig-chips button.on{background:var(--cor,#105436);border-color:var(--cor,#105436);color:#fff}
+.rc-orig-chips button.on em{color:#e2e8f0}
+.rc-orig summary{font-weight:700;cursor:pointer}.rc-orig summary small{color:#64748b;font-weight:500;margin-left:4px}
+.rc-orig-l{margin-top:10px}.rc-orig-top{display:flex;justify-content:space-between;gap:8px;font-size:.88rem}
+.rc-orig-top span{color:#475569}.rc-orig-l small{color:#64748b;font-size:.75rem}
+.rc-orig-barra{height:8px;background:#eef2f0;border-radius:6px;overflow:hidden;margin:4px 0}.rc-orig-barra i{display:block;height:100%}
+.rc-midias{font-size:.8rem;color:#475569;margin:10px 0 0}
+.rc-selo-or{margin-left:6px}
