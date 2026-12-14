@@ -16132,3 +16132,15 @@ button.rel-travado::after { content: " 🔒"; }
 .iu-selo { margin-top: 12px; background: #fef3c7; color: #92400e; border-radius: 8px; padding: 8px 12px; font-size: .82rem; font-weight: 600; }
 .iu-selo-info { background: #f1f5f9; color: #334155; }
 @media (max-width: 1200px) { .iu-kpis2 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .iu-g2 { grid-template-columns: 1fr; } }
+
+/* 14/12/2026: Simular › Apresentar (celular em tela cheia) */
+.sim-apresentar { position: fixed !important; inset: 0 !important; z-index: 100000 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; margin: 0 !important; border-radius: 0 !important; border: 0 !important; padding: 18px 24px !important; box-sizing: border-box; display: flex !important; flex-direction: column; background: radial-gradient(circle at 50% 30%, #1b8253 0%, #105436 55%, #0b3a26 100%) !important; }
+.sim-apresentar .sim-emb-cab, .sim-apresentar .sim-cab, .sim-apresentar .sim-emb-cab b, .sim-apresentar .sim-cab b { color: #fff !important; }
+.sim-apresentar .sim-emb-cab small, .sim-apresentar .sim-cab small { color: #d1fae5; }
+.sim-apresentar .sim-emb-aviso, .sim-apresentar .sim-aviso, .sim-apresentar .sim-emb-bast, .sim-apresentar .sim-bast { display: none !important; }
+.sim-apresentar .sim-corpo { flex: 1; min-height: 0; display: flex; justify-content: center; }
+.sim-apresentar .sim-cel { flex: 1 1 auto !important; min-height: 0; align-self: stretch; justify-content: flex-start; width: 100%; }
+.sim-apresentar .sim-zoom { color: #ecfdf5; }
+.sim-apresentar .sim-zoom button { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
+.sim-apresentar .sim-cel-moldura { box-shadow: 0 25px 60px rgba(0,0,0,.45); }
+.sim-apresentar .btn-outline { background: #fff; }

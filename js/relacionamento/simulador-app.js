@@ -93,6 +93,20 @@
       else localStorage.setItem(CH, String(Math.max(0.6, Math.min(1, (Number(localStorage.getItem(CH)) || 1) + d * 0.1))));
       ajustar();
     }; });
+    // 14/12/2026: "Apresentar": o celular ocupa a tela toda (tela cheia do navegador quando permitido), sem recarregar o app.
+    const ap = m.querySelector("[data-simapres]");
+    if (ap) {
+      const sair = () => { m.classList.remove("sim-apresentar"); ap.textContent = "⛶ Apresentar"; document.removeEventListener("keydown", esc); document.removeEventListener("fullscreenchange", fs); try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {} requestAnimationFrame(ajustar); };
+      const esc = (e) => { if (e.key === "Escape") sair(); };
+      const fs = () => { if (!document.fullscreenElement && m.classList.contains("sim-apresentar")) sair(); };
+      ap.onclick = () => {
+        if (m.classList.contains("sim-apresentar")) return sair();
+        m.classList.add("sim-apresentar"); ap.textContent = "✕ Sair da apresentação";
+        document.addEventListener("keydown", esc);
+        try { const r = m.requestFullscreen && m.requestFullscreen(); if (r && r.then) r.then(() => document.addEventListener("fullscreenchange", fs)).catch(() => {}); } catch (e) {}
+        requestAnimationFrame(ajustar); setTimeout(ajustar, 250);
+      };
+    }
     const aoRedim = () => { if (!document.body.contains(m)) window.removeEventListener("resize", aoRedim); else ajustar(); };
     window.addEventListener("resize", aoRedim);
     // 13/12/2026: embutido na tela, a altura muda quando os bastidores abrem ou a coluna muda; acompanha.
@@ -100,7 +114,7 @@
     if (cel && window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!document.body.contains(m)) ro.disconnect(); else ajustar(); }); ro.observe(cel); }
     requestAnimationFrame(ajustar);
   }
-  const ZOOM_HTML = `<div class="sim-zoom"><button type="button" data-simzoom="-1" title="Diminuir">−</button><span></span><button type="button" data-simzoom="1" title="Aumentar">+</button><button type="button" data-simzoom="0" title="Tamanho que cabe na tela" style="padding:0 10px">Ajustar</button></div>`;
+  const ZOOM_HTML = `<div class="sim-zoom"><button type="button" data-simzoom="-1" title="Diminuir">−</button><span></span><button type="button" data-simzoom="1" title="Aumentar">+</button><button type="button" data-simzoom="0" title="Tamanho que cabe na tela" style="padding:0 10px">Ajustar</button><button type="button" data-simapres title="Celular em tela cheia, para apresentar (Esc sai)" style="padding:0 10px">⛶ Apresentar</button></div>`;
 
   /* 12/12/2026: "Ver o app como funcionário" (Configurações gerais do app › Simular) abre o app do Integra no mesmo
      celular simulado, e não numa janela do navegador. O login é o mesmo do Integra (mesma conta Microsoft guardada). */
