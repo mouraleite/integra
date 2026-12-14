@@ -135,6 +135,16 @@ async function diagnosticoRemade(D, corpo) {
     const curtos = Object.entries(bill).filter(([k, v]) => (typeof v === "boolean" || typeof v === "number" || (typeof v === "string" && v.length <= 12)) && !/name|nome|cpf|cnpj|document|email|phone|address/i.test(k))
       .slice(0, 40).map(([k, v]) => k + "=" + v).join(" ");
     partes.push("título: " + curtos);
+    // Reparcelamentos já feitos na empresa: quais condições o Sienge gerou neles (só códigos e quantidades).
+    const rem = await D.bol.sienge("/remade-installments?companyId=" + encodeURIComponent(bill.companyId || "") + "&limit=20").catch(() => null);
+    const lista = ((rem && rem.results) || []).filter((x) => x && x.receivableBillId && x.receivableBillId !== corpo.billReceivableId).slice(0, 3);
+    for (const x of lista) {
+      const ger = new Set(String(x.generatedInstallmentsDescription || "").split(/[,\s]+/).map((n) => Number(n)).filter((n) => n > 0));
+      const ps = await parcelasDoTitulo(D, x.receivableBillId).catch(() => []);
+      const geradas = ps.filter((i) => ger.has(idDe(i)) || ger.has(Number(i.installmentNumber)));
+      partes.push("reparcelamento do título " + x.receivableBillId + " em " + x.remadeDate + " gerou: " + cont(geradas, tipo));
+    }
+    if (!lista.length) partes.push("nenhum reparcelamento anterior encontrado na empresa " + (bill.companyId || ""));
   }
   return partes.join(" | ");
 }
