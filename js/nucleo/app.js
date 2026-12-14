@@ -5696,7 +5696,8 @@ async function processSuccessfulLogin(loggedUser) {
     const overlay = document.getElementById("login-modal-overlay");
     // 11/12/2026: a árvore do Integra fica por cima até o sistema terminar de carregar (no máximo 8 s) e aí cai na Home.
     document.documentElement.classList.add("crm-retomando");
-    const capaLimite = setTimeout(() => { if (typeof window.crmFimRetomada === "function") window.crmFimRetomada(); }, 8000);
+    // 14/12/2026: reabrindo uma ficha do cliente, a capa espera a ficha carregar (até 25 s), para não piscar a tela.
+    const capaLimite = setTimeout(() => { if (typeof window.crmFimRetomada === "function") window.crmFimRetomada(); }, window._crmFichaAoCarregar ? 25000 : 8000);
     if (overlay) overlay.classList.remove("active");
     const loginVideo = document.getElementById("login-bg-video");
     if (loginVideo) loginVideo.pause();
@@ -5738,6 +5739,15 @@ async function processSuccessfulLogin(loggedUser) {
           try {
             await viewCustomerCard(ficha.c, ficha.s || undefined, ficha.t || null);
             if (ficha.aba && document.getElementById(ficha.aba) && typeof switchCustomerTab === "function") switchCustomerTab(ficha.aba);
+            // 14/12/2026: a capa do Integra só sai quando a ficha terminou de preencher (sem "Carregando…"), até 15 s.
+            const ate = Date.now() + 15000;
+            const carregando = () => {
+              const tit = document.getElementById("current-page-title");
+              if (tit && /Carregando/i.test(tit.textContent || "")) return true;
+              return [...document.querySelectorAll("#tab-customer-details .val, #tab-customer-details .detail-item span")]
+                .some((el) => el.offsetParent !== null && /^\s*Carregando/i.test(el.textContent || ""));
+            };
+            while (Date.now() < ate && carregando()) await new Promise((r) => setTimeout(r, 200));
           } catch (e) { console.warn("[Integra] Reabrir a ficha depois do F5:", e); }
         }
       }
