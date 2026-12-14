@@ -739,6 +739,81 @@ function criarOrionAnalise(cfg) {
     return this.C().juntarBlocos(blocos).itens;
   },
 
+  /** Regras que dividem o orçado e o forecast por departamento (2026: regra da Controladoria + rateio das contas comuns
+   * pelos pesos do realizado; 2027: compilação). Separado do calcular (15/12/2026) para a aba Por área montar todos os
+   * departamentos de uma leitura só: filtra(ano, cabeçalho, linhas, [departamentos]) usa os mesmos pesos. */
+  /** Contas comuns de 2026: peso de cada departamento = o que ele pagou da conta ÷ o total pago da conta (jan até o corte). */
+  pesosRateio(alocacoes, r26, dDo, pesos) {
+    const soma = {};
+    alocacoes.forEach((a) => {
+      const pl = String(a.plano == null ? "" : a.plano).replace(/\D/g, "");
+      if (!r26.rateadas.has(pl)) return;
+      const d = dDo(a), x = soma[pl] = soma[pl] || {};
+      x[d] = (x[d] || 0) - (Number(a.valor) || 0);
+    });
+    Object.keys(soma).forEach((pl) => {
+      const pos = Object.entries(soma[pl]).filter(([, v]) => v > 0), t = pos.reduce((s, [, v]) => s + v, 0);
+      if (t > 0) { pesos[pl] = {}; pos.forEach(([d, v]) => { pesos[pl][d] = v / t; }); }
+    });
+    return pesos;
+  },
+  regrasDivisao(depts) {
+    const C = this.C();
+    // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
+    const r26 = depts && this.cadDep ? this.regra2026() : null;
+    // 2027: o orçamento do Integra (V2) também está num documento só ("Orçamento do Integra"); o departamento de cada
+    // linha vem do cadastro departamento_orcamento_2027 (planilha de compilação com departamentos), senão da regra de 2026
+    const porLinha = (a) => !!r26 && (a === 2026 || a === 2027);
+    const mapa27 = {};
+    const deptosDoCc27 = {}; // centro de custo → departamentos que ele tem na compilação
+    (((this.dep2027 && this.dep2027.itens) || {}).pares || []).forEach((x) => {
+      const cc = String(x.cc).replace(/\D/g, "");
+      mapa27[`${cc}|${String(x.conta).replace(/\D/g, "")}`] = x.deptos || {};
+      const s = deptosDoCc27[cc] = deptosDoCc27[cc] || new Set();
+      Object.keys(x.deptos || {}).forEach((d) => s.add(String(d)));
+    });
+    const idsCad = new Set(((this.cadDep && this.cadDep.departamentos) || []).map((d) => String(d.id)));
+    const nomeId = {};
+    ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => { nomeId[String(d.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] = String(d.id); });
+    const idDe = (n) => nomeId[String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] || "";
+    const time27 = {}, dir27 = {};
+    Object.keys(this.TIMES_2027).forEach((cc) => { const id = idDe(this.TIMES_2027[cc]); if (id) time27[cc] = id; });
+    this.DIRETORES_2027.forEach((cc) => { const id = idDe(this.REGRA_2026.resto); if (id) dir27[cc] = id; });
+    // documento de um departamento (não Corporativo) fica inteiro nele; o do Corporativo vai pela regra
+    // pesos[conta] = { depto: fração } do realizado de 2026 (contas comuns rateadas, decisão do Marcelo de 10/12/2026)
+    const pesos = {};
+    const escala = (l, w) => { const n = Object.assign({}, l); if (Array.isArray(l.m)) n.m = l.m.map((v) => (Number(v) || 0) * w); ["total", "total_orion"].forEach((k) => { if (typeof l[k] === "number") n[k] = l[k] * w; }); return n; };
+    const filtra = (a, c, ls, dl) => {
+      dl = dl || depts;
+      if (!porLinha(a)) return ls;
+      const dd = String(c.departamento ? c.departamento.id : "");
+      // documento de um departamento do cadastro fica inteiro nele; o residual e o do Integra (departamento fora do cadastro) vão linha a linha
+      if (dd && !r26.residual.has(dd) && !c.integra && idsCad.has(dd)) return dl.indexOf(dd) >= 0 ? ls : [];
+      const out = [];
+      ls.forEach((l) => {
+        const pl = String(l.plano == null ? "" : l.plano).replace(/\D/g, "");
+        const cc27 = String(l.cc).replace(/\D/g, "");
+        if (a === 2027) {
+          // orçado 2027 (decisões do Marcelo, 10/12/2026); os valores são sempre os da V2, só o departamento muda
+          const m27 = mapa27[`${cc27}|${pl}`];
+          const so = (d) => { if (d && dl.indexOf(d) >= 0) out.push(l); };
+          const ids27 = m27 ? Object.keys(m27).filter((d) => Number(m27[d]) > 0) : [];
+          if (ids27.length === 1) return so(ids27[0]); // 1) par da compilação com um departamento
+          if (time27[cc27]) return so(time27[cc27]); // 2) centro "TIME | X" → X (o 70116 era o pote de todos na compilação)
+          if (ids27.length > 1) { const w = dl.reduce((s, d) => s + (Number(m27[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; } // 3) proporção da compilação
+          if (deptosDoCc27[cc27] && deptosDoCc27[cc27].size === 1) return so([...deptosDoCc27[cc27]][0]); // 4) centro de um só departamento
+          if (dir27[cc27]) return so(dir27[cc27]); // 5) diretores → Controladoria
+          return so(r26.dept(l.plano)); // 6) regra de 2026, sem o rateio pelo realizado (contas comuns → Controladoria)
+        }
+        const p = r26.rateadas.has(pl) ? pesos[pl] : null;
+        if (p) { const w = dl.reduce((s, d) => s + (p[d] || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
+        if (dl.indexOf(r26.dept(l.plano)) >= 0) out.push(l);
+      });
+      return out;
+    };
+    return { r26, porLinha, filtra, pesos, escala };
+  },
+
   async calcular() {
     const C = this.C(), R = this.R();
     const req = ++this._req; // vale o último pedido (a tela por área recalcula a cada escolha)
@@ -765,26 +840,7 @@ function criarOrionAnalise(cfg) {
       const ano = Number(this.ano), anoRef = cfg.grupoPermitido && this.anoRefSel ? Number(this.anoRefSel) : base === "orcamento_ano" ? ano : base === "realizado_ant" ? ano - 1 : ano + 1, tipo = this.tipo === "RECEITAS" ? "RECEITAS" : "DESPESAS", nomeT = tipo === "RECEITAS" ? "receitas" : "despesas";
       const depts = this.deptsFiltro();
       const doDept = (c) => !depts || depts.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
-      // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
-      const r26 = depts && this.cadDep ? this.regra2026() : null;
-      // 2027: o orçamento do Integra (V2) também está num documento só ("Orçamento do Integra"); o departamento de cada
-      // linha vem do cadastro departamento_orcamento_2027 (planilha de compilação com departamentos), senão da regra de 2026
-      const porLinha = (a) => !!r26 && (a === 2026 || a === 2027);
-      const mapa27 = {};
-      const deptosDoCc27 = {}; // centro de custo → departamentos que ele tem na compilação
-      (((this.dep2027 && this.dep2027.itens) || {}).pares || []).forEach((x) => {
-        const cc = String(x.cc).replace(/\D/g, "");
-        mapa27[`${cc}|${String(x.conta).replace(/\D/g, "")}`] = x.deptos || {};
-        const s = deptosDoCc27[cc] = deptosDoCc27[cc] || new Set();
-        Object.keys(x.deptos || {}).forEach((d) => s.add(String(d)));
-      });
-      const idsCad = new Set(((this.cadDep && this.cadDep.departamentos) || []).map((d) => String(d.id)));
-      const nomeId = {};
-      ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => { nomeId[String(d.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] = String(d.id); });
-      const idDe = (n) => nomeId[String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()] || "";
-      const time27 = {}, dir27 = {};
-      Object.keys(this.TIMES_2027).forEach((cc) => { const id = idDe(this.TIMES_2027[cc]); if (id) time27[cc] = id; });
-      this.DIRETORES_2027.forEach((cc) => { const id = idDe(this.REGRA_2026.resto); if (id) dir27[cc] = id; });
+      const RG = this.regrasDivisao(depts), r26 = RG.r26, porLinha = RG.porLinha, filtra = RG.filtra, pesos = RG.pesos;
       const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
       // versão anterior do forecast escolhida na tela por área (14/12/2026): lida à parte, só para o modo Forecast
       const vsA = cfg.grupoPermitido && this.versaoA ? C.versoesForecast(this.cabs.forecasts || [], ano, [tipo]) : [];
@@ -796,37 +852,6 @@ function criarOrionAnalise(cfg) {
       if (base === "realizado_ant") { ref = { docs: [] }; refDesc = `realizado ${anoRef}`; }
       else if (base === "forecast") { ref = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "forecast", versao: fcN.versao, tipos: [tipo] }); refDesc = `forecast ${anoRef} (${ref.versao || "—"})`; }
       else { ref = C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(anoRef) ? () => true : doDept), { ano: anoRef, base: "orcamento", tipos: [tipo] }); refDesc = `orçado ${anoRef}${base === "orcamento_ano" ? " (mesmo ano)" : ""}`; }
-      // documento de um departamento (não Corporativo) fica inteiro nele; o do Corporativo vai pela regra
-      // pesos[conta] = { depto: fração } do realizado de 2026 (contas comuns rateadas, decisão do Marcelo de 10/12/2026)
-      let pesos = {};
-      const escala = (l, w) => { const n = Object.assign({}, l); if (Array.isArray(l.m)) n.m = l.m.map((v) => (Number(v) || 0) * w); ["total", "total_orion"].forEach((k) => { if (typeof l[k] === "number") n[k] = l[k] * w; }); return n; };
-      const filtra = (a, c, ls) => {
-        if (!porLinha(a)) return ls;
-        const dd = String(c.departamento ? c.departamento.id : "");
-        // documento de um departamento do cadastro fica inteiro nele; o residual e o do Integra (departamento fora do cadastro) vão linha a linha
-        if (dd && !r26.residual.has(dd) && !c.integra && idsCad.has(dd)) return depts.indexOf(dd) >= 0 ? ls : [];
-        const out = [];
-        ls.forEach((l) => {
-          const pl = String(l.plano == null ? "" : l.plano).replace(/\D/g, "");
-          const cc27 = String(l.cc).replace(/\D/g, "");
-          if (a === 2027) {
-            // orçado 2027 (decisões do Marcelo, 10/12/2026); os valores são sempre os da V2, só o departamento muda
-            const m27 = mapa27[`${cc27}|${pl}`];
-            const so = (d) => { if (d && depts.indexOf(d) >= 0) out.push(l); };
-            const ids27 = m27 ? Object.keys(m27).filter((d) => Number(m27[d]) > 0) : [];
-            if (ids27.length === 1) return so(ids27[0]); // 1) par da compilação com um departamento
-            if (time27[cc27]) return so(time27[cc27]); // 2) centro "TIME | X" → X (o 70116 era o pote de todos na compilação)
-            if (ids27.length > 1) { const w = depts.reduce((s, d) => s + (Number(m27[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; } // 3) proporção da compilação
-            if (deptosDoCc27[cc27] && deptosDoCc27[cc27].size === 1) return so([...deptosDoCc27[cc27]][0]); // 4) centro de um só departamento
-            if (dir27[cc27]) return so(dir27[cc27]); // 5) diretores → Controladoria
-            return so(r26.dept(l.plano)); // 6) regra de 2026, sem o rateio pelo realizado (contas comuns → Controladoria)
-          }
-          const p = r26.rateadas.has(pl) ? pesos[pl] : null;
-          if (p) { const w = depts.reduce((s, d) => s + (p[d] || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
-          if (depts.indexOf(r26.dept(l.plano)) >= 0) out.push(l);
-        });
-        return out;
-      };
       const avisos = [];
       if (r26 && r26.faltam.length && (porLinha(ano) || porLinha(anoRef))) avisos.push(`Departamento(s) da regra de 2026 não achado(s) no cadastro: ${r26.faltam.join(", ")} — as contas deles ficam na Controladoria.`);
       if (!fcN.docs.length) avisos.push(`Não há forecast de ${nomeT} de ${ano} — o YTG fica zerado.`);
@@ -859,20 +884,7 @@ function criarOrionAnalise(cfg) {
           const r = await R.buscarRapidoDept(ano, corte, empresas);
           const deptDe = this.deptDoRealizado(), memo = new Map();
           const dDo = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
-          if (r26 && ano === 2026) {
-            // contas comuns: peso de cada departamento = o que ele pagou da conta ÷ o total pago da conta (jan até o corte)
-            const soma = {};
-            r.alocacoes.forEach((a) => {
-              const pl = String(a.plano == null ? "" : a.plano).replace(/\D/g, "");
-              if (!r26.rateadas.has(pl)) return;
-              const d = dDo(a), x = soma[pl] = soma[pl] || {};
-              x[d] = (x[d] || 0) - (Number(a.valor) || 0);
-            });
-            Object.keys(soma).forEach((pl) => {
-              const pos = Object.entries(soma[pl]).filter(([, v]) => v > 0), t = pos.reduce((s, [, v]) => s + v, 0);
-              if (t > 0) { pesos[pl] = {}; pos.forEach(([d, v]) => { pesos[pl][d] = v / t; }); }
-            });
-          }
+          if (r26 && ano === 2026) this.pesosRateio(r.alocacoes, r26, dDo, pesos);
           const al = r.alocacoes.filter((a) => {
             const d = dDo(a);
             return depts.indexOf(d) >= 0;
@@ -903,7 +915,9 @@ function criarOrionAnalise(cfg) {
       if (cfg.grupoPermitido && corte < 12 && ano <= new Date().getFullYear() && req === this._req) pagoL = await this.lerRealizadoAno(ano, empresas, depts, tipo);
       if (cfg.grupoPermitido) { for (let i = avisos.length - 1; i >= 0; i--) if (/^Não há forecast/.test(avisos[i])) avisos.splice(i, 1); } // o botão Forecast já avisa
       if (req !== this._req) return; // outro cálculo começou depois deste
-      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, pagoL, anoAnt: antL ? ano - 1 : null };
+      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, pagoL, anoAnt: antL ? ano - 1 : null,
+        // linhas lidas sem divisão (abas da tela por área, 15/12/2026: Por área e versões do forecast sem ler de novo)
+        brutos: { fc: brutoFc, ref: brutoRef }, regras: RG, depts, ano };
       this.calcEm = new Date();
     } catch (e) { if (req !== this._req) return; this.erro = e.message || String(e); }
     if (req !== this._req) return;
@@ -913,7 +927,7 @@ function criarOrionAnalise(cfg) {
 
   /** Realizado de um ano inteiro em linhas { cc, plano, m[12] } (centavos, valor positivo), pela mesma regra do realizado
    * da tela (Sienge, Visão DFC, contas que começam com 2); com departamento, pelo departamento do título (resumo gravado). */
-  async lerRealizadoAno(anoRef, empresas, depts, tipo) {
+  async lerRealizadoAno(anoRef, empresas, depts, tipo, porDept) {
     const R = this.R(), out = [];
     if (!empresas || !empresas.length) return out;
     const comDept = !!(depts && this.cadDep && typeof R.buscarRapidoDept === "function");
@@ -921,8 +935,17 @@ function criarOrionAnalise(cfg) {
     let al;
     if (comDept) {
       const r = await R.buscarRapidoDept(anoRef, 12, empresas), deptDe = this.deptDoRealizado(), memo = new Map();
-      al = r.alocacoes.filter((a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return depts.indexOf(memo.get(k)) >= 0; });
+      const dDe = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
+      al = r.alocacoes.filter((a) => depts.indexOf(dDe(a)) >= 0);
+      // aba Por área (15/12/2026): as mesmas linhas separadas por departamento, numa leitura só
+      if (porDept) { const m = {}; al.forEach((a) => { const d = dDe(a); (m[d] = m[d] || []).push(a); }); out.porDept = {}; Object.keys(m).forEach((d) => { out.porDept[d] = this.linhasRealizado(m[d], tipo); }); }
     } else al = (await (typeof R.buscarRapido === "function" ? R.buscarRapido(anoRef, 12, empresas) : R.buscar(anoRef, 12, empresas))).alocacoes;
+    this.linhasRealizado(al, tipo).forEach((l) => out.push(l));
+    return out;
+  },
+  /** Alocações do realizado → linhas { cc, plano, m[12] } (centavos, valor positivo). */
+  linhasRealizado(al, tipo) {
+    const out = [];
     const sinal = tipo === "RECEITAS" ? 1 : -1, contaOk = tipo === "RECEITAS" ? /^1/ : /^2/, mapaRef = new Map();
     al.forEach((a) => {
       const cc = String(a.cc).replace(/\D/g, ""), pl = String(a.plano).replace(/\D/g, ""), m = Number(a.mes);
