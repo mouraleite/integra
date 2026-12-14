@@ -2572,7 +2572,7 @@ const ProcessoContraApp = {
     const fechar = () => wrap.remove();
     wrap.querySelector("[data-pc-imp-fechar]").onclick = fechar;
     wrap.addEventListener("click", (e) => { if (e.target === wrap) fechar(); });
-    wrap.querySelector("#pc-imp-ver").onclick = () => { this._impMatriz = null; this.importarConferir(); };
+    wrap.querySelector("#pc-imp-ver").onclick = () => { if (String((wrap.querySelector("#pc-imp-txt") || {}).value || "").trim()) this._impMatriz = null; this.importarConferir(); };
     wrap.querySelector("#pc-imp-txt").addEventListener("input", () => { this._impMatriz = null; });
     wrap.querySelector("#pc-imp-arq").onchange = (e) => this.importarArquivo(e.target.files && e.target.files[0]);
     wrap.querySelector("#pc-imp-so").onchange = () => this.importarDesenhar();
@@ -2651,14 +2651,13 @@ const ProcessoContraApp = {
     return linhas;
   },
 
+  // 14/12/2026: uma consulta só (siengeFetchWithRetry já repete no 429/5xx), sempre com prazo: a conferência nunca trava.
+  importarComPrazo(promessa, ms, msg) {
+    let t;
+    return Promise.race([promessa, new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(msg || "O Sienge não respondeu a tempo."), { prazo: true })), ms); })]).finally(() => clearTimeout(t));
+  },
   async importarGet(caminho) {
-    for (let t = 0; ; t++) {
-      try { return await window.relSiengeGet(caminho); } catch (e) {
-        const lim = (e && e.status === 429) || /429|rate limit/i.test(String((e && e.message) || e));
-        if (!lim || t >= 3) throw e;
-        await new Promise((r) => setTimeout(r, 1500 * (t + 1)));
-      }
-    }
+    return this.importarComPrazo(window.relSiengeGet(caminho), 40000, "O Sienge não respondeu a tempo; tente Conferir de novo.");
   },
 
   /** O autor da planilha bate com o nome? Primeiro nome igual e, havendo, mais um nome em comum. */
@@ -2672,9 +2671,18 @@ const ProcessoContraApp = {
 
   /** Cônjuge do cliente do título ou outro comprador do contrato com o nome do autor: { tipo, nome } ou null. */
   async importarVinculo(l, bill, get, api) {
+    return this.importarComPrazo(this.importarVinculoSemPrazo(l, bill, get, api), 25000).catch(() => null);
+  },
+  async importarCliente(api, id) {
+    if (!api || typeof api.getCustomer !== "function" || !id) return null;
+    const c = this._impClientes || (this._impClientes = new Map());
+    if (!c.has(String(id))) c.set(String(id), this.importarComPrazo(Promise.resolve(api.getCustomer(id)), 20000).catch(() => null));
+    return c.get(String(id));
+  },
+  async importarVinculoSemPrazo(l, bill, get, api) {
     try {
       if (api && typeof api.getCustomer === "function") {
-        const c = await api.getCustomer(l.customerId);
+        const c = await this.importarCliente(api, l.customerId);
         const sp = c && (typeof window.legalSpouseRecord === "function" ? window.legalSpouseRecord(c) : (c.spouse || null));
         if (sp && sp.name && this.importarNomeBate(l.autor, sp.name)) return { tipo: "conjuge", nome: sp.name };
       }
@@ -2694,7 +2702,7 @@ const ProcessoContraApp = {
           for (const p of pessoas) {
             if (String(p.id) === String(l.customerId)) continue;
             try {
-              const c = await api.getCustomer(p.id);
+              const c = await this.importarCliente(api, p.id);
               const sp = c && typeof window.legalSpouseRecord === "function" ? window.legalSpouseRecord(c) : null;
               if (sp && sp.name && this.importarNomeBate(l.autor, sp.name)) return { tipo: "conjuge", nome: sp.name + ", cônjuge de " + (p.name || "outro comprador") };
             } catch (e) {}
@@ -2717,27 +2725,35 @@ const ProcessoContraApp = {
     if (!linhas.length) { box.innerHTML = `<p class="cj-nota">Nenhuma linha reconhecida. Suba a planilha ou cole as linhas com as colunas Título, Autor, Motivo, Processo e Valor da causa (o título e o número do processo com 20 dígitos são obrigatórios).</p>`; return; }
     if (!this.motivos || !this.motivos.length) { try { await this.carregarMotivosFluxos(); } catch (e) {} }
     ver.disabled = true; btn.disabled = true;
-    box.innerHTML = `<p class="cj-nota">Conferindo ${linhas.length} linha(s) no Sienge…</p>`;
+    this._impClientes = new Map();
     const existentes = new Set((this.itens || []).map((it) => String(it.processo || "").replace(/\D/g, "")));
     const get = (c) => this.importarGet(c), api = window.SiengeApiService;
-    const vistos = new Set();
-    let i = 0;
+    const vistos = new Set(), inicio = Date.now();
+    let i = 0, feitas = 0, parar = false;
+    // 14/12/2026: progresso a cada linha, com o tempo, e botão para parar e ver o que já foi conferido.
+    const progresso = () => {
+      const seg = Math.round((Date.now() - inicio) / 1000);
+      box.innerHTML = `<p class="cj-nota">Conferindo ${feitas} de ${linhas.length} no Sienge… · ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, "0")} <button type="button" class="btn btn-outline btn-sm" id="pc-imp-parar">Parar e mostrar o que já conferiu</button></p>`;
+      const b = document.getElementById("pc-imp-parar"); if (b) b.onclick = () => { parar = true; b.disabled = true; b.textContent = "Parando…"; };
+    };
+    const relogio = setInterval(progresso, 1000);
+    progresso();
     const um = async (l) => {
-      const d = l.processo.replace(/\D/g, "");
-      if (existentes.has(d)) { l.status = "pula"; l.aviso = "Já está em Processos."; return; }
-      if (vistos.has(d)) { l.status = "pula"; l.aviso = "Repetido na planilha."; return; }
-      vistos.add(d);
-      const fl = this.importarFluxo(l.motivoTxt);
-      if (!fl) { l.status = "erro"; l.aviso = "Motivo sem fluxo: " + l.motivoTxt; return; }
-      l.fluxo = fl;
-      l.etapa = this.etapasDoFluxo(fl.id)[0] || null;
       try {
+        const d = l.processo.replace(/\D/g, "");
+        if (existentes.has(d)) { l.status = "pula"; l.aviso = "Já está em Processos."; return; }
+        if (vistos.has(d)) { l.status = "pula"; l.aviso = "Repetido na planilha."; return; }
+        vistos.add(d);
+        const fl = this.importarFluxo(l.motivoTxt);
+        if (!fl) { l.status = "erro"; l.aviso = "Motivo sem fluxo: " + l.motivoTxt; return; }
+        l.fluxo = fl;
+        l.etapa = this.etapasDoFluxo(fl.id)[0] || null;
         const bill = await get("/accounts-receivable/receivable-bills/" + encodeURIComponent(l.titulo));
         if (!bill || !bill.customerId) throw new Error("Título sem cliente no Sienge.");
         l.customerId = String(bill.customerId);
         l.companyId = String(bill.companyId || bill.debtorId || "").replace(/\D/g, "");
         let nome = bill.customerName || "";
-        if (!nome && api && typeof api.getCustomer === "function") { try { const c = await api.getCustomer(l.customerId); nome = (c && c.name) || ""; } catch (e) {} }
+        if (!nome) { const c = await this.importarCliente(api, l.customerId); nome = (c && c.name) || ""; }
         l.cliente = nome;
         if (!l.companyId) throw new Error("Título sem empresa no Sienge.");
         // Confere o nome: o primeiro nome do autor na planilha tem que estar no cadastro do título.
@@ -2753,12 +2769,17 @@ const ProcessoContraApp = {
         if (l.valor == null) l.aviso = (l.aviso ? l.aviso + " " : "") + "Sem valor da causa (" + (l.valorTxt || "vazio") + ").";
       } catch (e) { l.status = "erro"; l.aviso = (e && e.message) || String(e); }
     };
-    let feitas = 0;
-    const trab = async () => { while (i < linhas.length) { await um(linhas[i++]); feitas++; if (feitas % 5 === 0) box.innerHTML = `<p class="cj-nota">Conferindo ${feitas} de ${linhas.length} no Sienge…</p>`; } };
-    await Promise.all([trab(), trab(), trab()]);
-    this._imp = linhas;
-    ver.disabled = false;
-    this.importarDesenhar();
+    const trab = async () => { while (i < linhas.length && !parar) { await um(linhas[i++]); feitas++; progresso(); } };
+    try {
+      await Promise.all([trab(), trab()]);
+    } catch (e) { console.warn("[processos] conferência:", e); }
+    finally {
+      clearInterval(relogio);
+      linhas.forEach((l) => { if (!l.status) { l.status = "erro"; l.aviso = "Não conferida (parada antes). Toque em Conferir de novo."; } });
+      this._imp = linhas;
+      ver.disabled = false;
+      this.importarDesenhar();
+    }
   },
 
   importarDesenhar() {
