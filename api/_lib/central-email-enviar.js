@@ -550,7 +550,8 @@ module.exports = async function handler(req, res) {
   // Laudo da WeSend já gravado na unidade do Sienge pelo navegador (suspensão): marca o envio para não subir de novo.
   // 08/12/2026: para onde o envio de um cliente vai (e-mail e celular do cadastro do Sienge, lidos agora). Só o administrador.
   if (corpo.contato != null && corpo.contato !== "") {
-    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador." });
+    // 14/12/2026: o back office também lê, para a confirmação do teste de um cliente.
+    if (!(await souAdminDe(req)) && !(await souBackOfficeDe(req))) return responder(res, 403, { error: "Só o administrador." });
     const cid = String(corpo.contato).replace(/\D/g, "");
     if (!cid) return responder(res, 400, { error: "Cliente inválido." });
     let emails = [];
@@ -659,7 +660,11 @@ module.exports = async function handler(req, res) {
   if (corpo.forcar === true) {
     if (!(await souAdmin())) {
       const umTeste = corpo.reenviar === true && corpo.teste === true && itens.length === 1 && corpo.semBatimento !== true;
-      if (!umTeste || !(await souBackOfficeDe(req))) return responder(res, 403, { error: "Só o administrador pode forçar o envio. O back office manda só o teste de um cliente." });
+      const bo = await souBackOfficeDe(req);
+      if (!umTeste || !bo) {
+        console.warn("[central-email-enviar] teste recusado " + JSON.stringify({ motivo: !bo ? "perfil" : "nao-e-teste-de-um-cliente", itens: itens.length, reenviar: corpo.reenviar === true, teste: corpo.teste === true, backOffice: bo }));
+        return responder(res, 403, { error: "Só o administrador pode forçar o envio. O back office manda só o teste de um cliente." });
+      }
       testeBackOffice = true;
     }
     forcado = true;
@@ -957,6 +962,7 @@ module.exports = async function handler(req, res) {
     }
     resultados.push(r);
   }
+  if (testeBackOffice) console.log("[central-email-enviar] teste back office " + JSON.stringify(resultados.map((x) => ({ templateId: x.templateId, status: x.status, erro: String(x.erro || "").slice(0, 160), whats: x.whats || "" }))));
   return responder(res, 200, { dia, resultados });
 };
 

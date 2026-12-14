@@ -2247,3 +2247,7 @@ button.pc-pl { margin-top: 12px; }
 .pg-dig i:nth-child(2) { animation-delay: .2s; } .pg-dig i:nth-child(3) { animation-delay: .4s; }
 @keyframes pgdig { 50% { opacity: 1; transform: translateY(-3px); } }
 .pg-ouvir.pg-ouvir-forte { background: #1b8253 !important; color: #fff !important; border-color: #1b8253 !important; animation: pgdig 1.4s infinite; }
+
+/* 14/12/2026: dentro do celular da apresentação (iframe), sem a barra de rolagem lateral; a rolagem continua. */
+html.embutido, html.embutido body { scrollbar-width: none; }
+html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { display: none; width: 0; }
