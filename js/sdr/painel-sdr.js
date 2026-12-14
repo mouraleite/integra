@@ -74,6 +74,12 @@
 #${ROOT} .sp-dhero { background: linear-gradient(135deg, #105436, #1b8253); color: #fff; border-radius: 10px; padding: 12px 14px; margin: -2px 0 10px; }
 #${ROOT} .sp-dhero h3 { color: #fff; margin: 0; font-size: 1.15rem; } #${ROOT} .sp-dhero small { opacity: .85; font-size: .78rem; }
 #${ROOT} .sp-dhero .sp-kv { margin: 10px 0 0; } #${ROOT} .sp-dhero .sp-kv div span { color: #d1fae5; } #${ROOT} .sp-dhero .sp-kv div strong { color: #fff; font-size: 1.05rem; }
+#${ROOT} .sp-dtopo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#${ROOT} .sp-mapa { display: inline-flex; align-items: center; gap: 5px; background: #fff; color: #105436; border: none; border-radius: 999px; padding: 4px 11px; font-size: .76rem; font-weight: 800; cursor: pointer; white-space: nowrap; }
+#${ROOT} .sp-mapa:hover { background: #dcfce7; } #${ROOT} .sp-mapa svg { width: 14px; height: 14px; }
+#${ROOT} .sp-mapa-info { font-size: .72rem; color: #d1fae5; white-space: nowrap; }
+#${ROOT} .sp-lote b { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+#${ROOT} .sp-lote .sp-lote-geo, #${ROOT} .sp-lote svg.sp-lote-geo { width: 12px; height: 12px; color: #1b8253; flex: none; }
 #${ROOT} .sp-nota { background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; border-radius: 8px; padding: 7px 10px; font-size: .78rem; }
 #${ROOT} details.sp-mais summary { cursor: pointer; color: #105436; font-size: .8rem; font-weight: 700; margin-top: 8px; }
 #${ROOT} .sp-lote span.sp-preco { display: inline-block; margin-top: 3px; background: #105436; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; }
@@ -110,7 +116,7 @@
 `;
 
   const App = {
-    emps: null, empsErro: "", empSel: "", lotes: null, loteSel: "", qLote: "",
+    emps: null, empsErro: "", empSel: "", lotes: null, loteSel: "", qLote: "", kmz: {},
     tabCv: {}, tabInt: null, cli: null, cliRes: null, cliCarregando: false, sug: [], sugI: -1,
 
     raiz() { return document.getElementById(ROOT); },
@@ -155,8 +161,41 @@
       return x ? { valor: x[0], bloqueio: x[1] } : null;
     },
 
+    /* KMZ do empreendimento (Cadastros › Mapas): lotes com coordenadas abrem no mapa, como o "Abrir Lote" da ficha. */
+    async carregarKmz(id) {
+      if (this.kmz[id] !== undefined) return;
+      this.kmz[id] = null; // lendo
+      let marcas = [];
+      try { if (typeof window.loadKmzPlacemarks === "function") marcas = await window.loadKmzPlacemarks(id); } catch (e) { marcas = []; }
+      this.kmz[id] = Array.isArray(marcas) ? marcas : [];
+      if (this.empSel === id) this.render();
+    },
+    kmzDoLote(e, l) {
+      const marcas = this.kmz[e.id];
+      if (!marcas || !marcas.length || !l) return null;
+      const memo = this._kmzMemo || (this._kmzMemo = {});
+      const chave = e.id + "|" + l.id;
+      if (chave in memo) return memo[chave];
+      return (memo[chave] = this.kmzAcharLote(marcas, e, l));
+    },
+    kmzAcharLote(marcas, e, l) {
+      const nk =window.normKmzLotKey || ((v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, ""));
+      const alvo = nk(l.nome), emp = nk(e.id);
+      const exato = marcas.find((p) => { const k = nk(p.lot_name); return k === alvo || k === emp + alvo; });
+      if (exato) return exato;
+      return typeof window.kmzLotMatches === "function" ? (marcas.find((p) => window.kmzLotMatches(p.lot_name, l.nome, e.id)) || null) : null;
+    },
+    abrirLoteMapa(id) {
+      const e = this.empAtual(); if (!e) return;
+      const l = e.lotes.find((x) => x.id === id);
+      const p = this.kmzDoLote(e, l);
+      if (!p || typeof window.abrirLoteGoogleEarth !== "function") { toast("Este lote não está no mapa (KMZ) do empreendimento.", "warning"); return; }
+      window.abrirLoteGoogleEarth(e.id + " - " + l.nome, p.coordinates, e.id);
+    },
+
     async abrirEmp(id) {
       this.empSel = id; this.loteSel = ""; this.qLote = ""; this._tabsLote = null;
+      this.carregarKmz(id);
       this.render();
       if (this._cv === undefined) {
         this._cv = null;
@@ -395,7 +434,13 @@
       if (!l) return `<div class="sp-card sp-det"><h3>Lote</h3><p class="sp-sub">Toque num lote para ver o preço, a tabela vigente e os planos.</p></div>`;
       const p = this.precoDe(e, l);
       const tl = this._tabsLote || {};
-      return `<div class="sp-card sp-det"><div class="sp-dhero"><h3>Lote ${esc(l.nome)}</h3><small>${esc(e.nome)}</small>
+      const marcas = this.kmz[e.id];
+      const noMapa = this.kmzDoLote(e, l);
+      const mapaHtml = noMapa
+        ? `<button type="button" class="sp-mapa" data-mapa="${esc(l.id)}" title="Ver o lote no mapa do empreendimento (KMZ)"><i data-lucide="globe"></i> Ver no mapa</button>`
+        : marcas === null ? `<span class="sp-mapa-info">Lendo o mapa…</span>`
+        : marcas && marcas.length ? `<span class="sp-mapa-info">Fora do mapa (KMZ)</span>` : "";
+      return `<div class="sp-card sp-det"><div class="sp-dhero"><div class="sp-dtopo"><h3>Lote ${esc(l.nome)}</h3>${mapaHtml}</div><small>${esc(e.nome)}</small>
         <div class="sp-kv">
           <div><span>Área</span><strong>${l.area ? num(l.area) + " m²" : "—"}</strong></div>
           <div><span>Preço de tabela (CV)</span><strong>${p && p.valor ? brl(p.valor) : "sem preço no CV"}</strong></div>
@@ -438,7 +483,7 @@
           <div class="sp-card"><h3>${esc(e.nome)} · ${e.lotes.length} lote(s) disponível(is)</h3>
             <div class="sp-filtro"><input type="search" id="sp-qlote" class="form-control" placeholder="Buscar lote (ex.: A7-99)" value="${esc(this.qLote)}">
               ${this._cv === null ? `<span class="sp-sub" id="sp-cvprog" style="margin:0;">Lendo os preços no CV…</span>` : ""}</div>
-            <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}${p && p.valor ? "" : " sem"}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small>${p && p.valor ? `<span class="sp-preco">${brl(p.valor)}</span>` : ""}</button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
+            <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}${p && p.valor ? "" : " sem"}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}${this.kmzDoLote(e, l) ? `<i data-lucide="globe" class="sp-lote-geo" title="Tem no mapa (KMZ)"></i>` : ""}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small>${p && p.valor ? `<span class="sp-preco">${brl(p.valor)}</span>` : ""}</button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
           </div>
           ${this.htmlLote(e)}
         </div>` : ""}`;
@@ -463,6 +508,8 @@
       r.querySelectorAll("[data-cidf]").forEach((b) => { b.onclick = () => { this.cidF = b.dataset.cidf; this.render(); }; });
       r.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = async () => { await this.abrirEmp(b.dataset.emp); if (this.cliRes && !this.cliRes.erro) { await this.distanciaCliente(); this.render(); } }; });
       r.querySelectorAll("[data-lote]").forEach((b) => { b.onclick = () => this.abrirLote(b.dataset.lote); });
+      r.querySelectorAll("[data-mapa]").forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); this.abrirLoteMapa(b.dataset.mapa); }; });
+      if (window.lucide) { try { window.lucide.createIcons({ root: r }); } catch (e) {} }
       const ql = r.querySelector("#sp-qlote");
       if (ql) ql.oninput = () => { this.qLote = ql.value; const pos = ql.selectionStart; this.render(); const n = this.raiz().querySelector("#sp-qlote"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
     },
