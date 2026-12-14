@@ -1223,6 +1223,10 @@ window.fichaAbaOcultaPerfil = function(tabId) {
 
 function switchCustomerTab(tabId) {
   if (window.fichaAbaOcultaPerfil(tabId)) tabId = "tab-contrato";
+  try {
+    const fa = JSON.parse(sessionStorage.getItem("crm_ficha_aberta") || "null");
+    if (fa) { fa.aba = tabId; sessionStorage.setItem("crm_ficha_aberta", JSON.stringify(fa)); }
+  } catch (e) {}
   if (tabId === 'tab-quitacao' && AppState.isCurrentContractPaid) {
     alert(AppState.currentPayoffMsg);
     return;
@@ -3926,6 +3930,8 @@ window.bootEngenhariaCaucao = function () {
 
 // 11/12/2026: última tela antes do F5 (lida antes do boot, que pode passar pela Home e sobrescrever).
 try { window._crmTelaAoCarregar = sessionStorage.getItem("crm_ultima_tela"); } catch (e) {}
+// 14/12/2026: ficha do cliente aberta antes do F5 (reaberta depois da última tela).
+try { window._crmFichaAoCarregar = sessionStorage.getItem("crm_ficha_aberta"); } catch (e) {}
 function switchTab(tabId, titleOverride, showLoader = false) {
   // 07/12/2026: o RAO da obra entrou no Custo da obra (link ou favorito antigo cai lá).
   if (tabId === "engenharia-rao") { tabId = "engenharia-custo-obra"; titleOverride = "Custo da obra"; }
@@ -4054,6 +4060,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   try { sessionStorage.removeItem("currentSubView"); } catch (e) {}
   if (typeof window.leaveDistratoSimulation === "function") window.leaveDistratoSimulation();
   document.querySelectorAll("#view-customer-details, #view-renegotiation, #view-distrato").forEach(view => view.style.display = "none");
+  try { sessionStorage.removeItem("crm_ficha_aberta"); } catch (e) {}
   document.querySelectorAll(".nav-item.active").forEach(item => item.classList.remove("active"));
 
   // Fechar só os dropdowns que estão abertos
@@ -5723,6 +5730,16 @@ async function processSuccessfulLogin(loggedUser) {
         if (ult && document.getElementById("tab-" + (ult.tab || "")) && ult.tab !== "construcao-home" && !window._crmAcessoSoHome && visivel) {
           try { switchTab(ult.tab, ult.titulo || undefined); } catch (e) { switchTab("construcao-home", "Home"); }
         } else switchTab("construcao-home", "Home");
+        // 14/12/2026: a pessoa estava numa ficha do cliente: reabre a mesma ficha (e a aba de baixo em que estava).
+        let ficha = null;
+        try { ficha = JSON.parse(window._crmFichaAoCarregar || "null"); } catch (e) {}
+        window._crmFichaAoCarregar = null;
+        if (ficha && ficha.c && !window._crmAcessoSoHome && typeof viewCustomerCard === "function") {
+          try {
+            await viewCustomerCard(ficha.c, ficha.s || undefined, ficha.t || null);
+            if (ficha.aba && document.getElementById(ficha.aba) && typeof switchCustomerTab === "function") switchCustomerTab(ficha.aba);
+          } catch (e) { console.warn("[Integra] Reabrir a ficha depois do F5:", e); }
+        }
       }
     } catch (e) {}
     if (typeof window.crmFimRetomada === "function") window.crmFimRetomada();
@@ -16310,6 +16327,7 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   sessionStorage.setItem('currentSaleId', AppState.selectedSaleId || '');
   if (specificTitulo) sessionStorage.setItem('currentTitulo', specificTitulo);
   else sessionStorage.removeItem('currentTitulo');
+  try { sessionStorage.setItem("crm_ficha_aberta", JSON.stringify({ c: customerId, s: saleId || null, t: specificTitulo || null })); } catch (e) {}
 
     if (window.subscribeCustomerNotes) window.subscribeCustomerNotes(customerId);
     if (window.subscribeCustomerJudNotes) window.subscribeCustomerJudNotes(customerId);
@@ -20173,7 +20191,7 @@ function formatCpfCnpj(val) {
 window.viewCustomerCard = viewCustomerCard;
 
 function goBackToDashboard() {
-  try { sessionStorage.removeItem("currentSubView"); } catch (e) {}
+  try { sessionStorage.removeItem("currentSubView"); sessionStorage.removeItem("crm_ficha_aberta"); } catch (e) {}
   if (typeof window.leaveDistratoSimulation === "function") window.leaveDistratoSimulation();
   if (window._kmzMapaReturn && typeof window.voltarMapaKmz === "function") {
     window.voltarMapaKmz();
