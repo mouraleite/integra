@@ -38,6 +38,14 @@
     "/v1/cadastros/tabelasdepreco", "/v1/cadastros/tabelas-de-preco", "/v1/cvdw/tabelas-de-preco", "/v1/cvdw/tabelas_de_preco", "/v1/cvdw/tabelasdepreco"
   ];
 
+  // Centros de custo do tipo Incorporação (Financeiro › Centros de custo), lidos uma vez.
+  let _incorp = null;
+  const incorporacoes = async () => {
+    if (_incorp) return _incorp;
+    try { const r = await window.sb.from("centros_custo").select("id, tipo_cc").ilike("tipo_cc", "incorpora%"); _incorp = new Set(((r && r.data) || []).map((x) => String(x.id))); }
+    catch (e) { _incorp = new Set(); }
+    return _incorp;
+  };
   const CSS = `
 #${ROOT} { display: flex; flex-direction: column; gap: 14px; }
 #${ROOT} .sp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 3px rgba(15,23,42,.05); }
@@ -124,7 +132,9 @@
         });
         if (!r.data || r.data.length < 1000) break;
       }
-      this.emps = Object.values(por).filter((e) => e.lotes.length).sort((a, b) => b.lotes.length - a.lotes.length || a.nome.localeCompare(b.nome, "pt-BR"));
+      // 14/12/2026: incorporação (tipo do centro de custo) não entra: o SDR só oferece lotes de loteamento.
+      const incorp = await incorporacoes();
+      this.emps = Object.values(por).filter((e) => e.lotes.length && !incorp.has(e.id)).sort((a, b) => b.lotes.length - a.lotes.length || a.nome.localeCompare(b.nome, "pt-BR"));
       this.emps.forEach((e) => e.lotes.sort(ordemLote));
     },
     empAtual() { return (this.emps || []).find((e) => e.id === this.empSel) || null; },
