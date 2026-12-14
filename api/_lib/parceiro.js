@@ -73,7 +73,7 @@ async function quemPode(login) {
 }
 
 async function lerParcerias(ids) {
-  let q = supabaseAdmin().from("parcerias").select("id, company_id, company_name, partner_name, kind, obra_code, obras, cost_centers, ordem").order("ordem");
+  let q = supabaseAdmin().from("parcerias").select("id, company_id, company_name, partner_name, kind, obra_code, obras, cost_centers, ordem, socios").order("ordem");
   if (Array.isArray(ids)) q = q.in("id", ids);
   const r = await q;
   if (r.error) throw r.error;
@@ -291,8 +291,17 @@ async function registrarAuditoria(por, detalhe) {
 
 /* 13/12/2026: o que cada parceria vê no portal (configuracoes "parceiros/visibilidade" = { <parceriaId>: [ids ocultos] }).
    Só o administrador muda. Para quem entra como parceiro, os blocos ocultos de verba, perfil e obra nem saem do servidor. */
-const TOPICOS_OCULTAVEIS = ["vendas", "perfil", "estoque", "receb", "anos", "carteira", "inad", "vmkt", "vcom", "obras", "rel"];
+const TOPICOS_OCULTAVEIS = ["vendas", "perfil", "estoque", "receb", "anos", "carteira", "inad", "vmkt", "vcom", "obras", "rel", "docs"];
 const CHAVE_VIS = "parceiros/visibilidade";
+const CHAVE_ACESSO_SOCIO = "parceiros/acesso_socio";
+async function lerAcessoSocio() {
+  const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", CHAVE_ACESSO_SOCIO).maybeSingle();
+  if (r.error) throw r.error;
+  return (r.data && r.data.valor && typeof r.data.valor === "object") ? r.data.valor : {};
+}
+async function socioDoEmail(email, parceria) {
+  try { const m = await lerAcessoSocio(); return String(((m[String(email || "").toLowerCase()] || {})[parceria]) || ""); } catch (e) { return ""; }
+}
 async function lerVisibilidade() {
   const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", CHAVE_VIS).maybeSingle();
   if (r.error) throw r.error;
@@ -634,6 +643,46 @@ module.exports = async function handler(req, res) {
       }
       return responder(res, 400, { error: "Pedido inválido." });
     }
+    // 14/12/2026: biblioteca de documentos (Portal do parceiro): as 7 pastas com o que já foi publicado.
+    if (metodo === "GET" && (acao === "documentos" || acao === "documento-baixar")) {
+      const id = String(q.get("parceria") || "");
+      if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });
+      const db = supabaseAdmin();
+      const interno = pode.tipo === "interno";
+      const socioId = interno ? "" : await socioDoEmail(login.email, id);
+      if (acao === "documentos") {
+        const r = await db.from("portal_documentos").select("id, pasta, documento, competencia, versao, chave_doc, visibilidade, socio_id, socio_nome, arquivo_nome, tamanho, publicado_em, observacao").eq("parceria_id", id).limit(2000);
+        if (r.error) throw r.error;
+        return responder(res, 200, { pastas: core.bibliotecaParceria(require("../../lib/portal-pastas").PASTAS, r.data || [], socioId, interno) });
+      }
+      const docId = String(q.get("id") || "");
+      const r = await db.from("portal_documentos").select("id, parceria_id, visibilidade, socio_id, arquivo_path, arquivo_nome").eq("id", docId).maybeSingle();
+      if (r.error) throw r.error;
+      const d = r.data;
+      if (!d || String(d.parceria_id) !== id) return responder(res, 404, { error: "Documento não encontrado." });
+      if (d.visibilidade === "individual" && !interno && String(d.socio_id || "") !== String(socioId || "")) return responder(res, 403, { error: "Este documento é de outro sócio." });
+      const u = await db.storage.from("arquivos").createSignedUrl(String(d.arquivo_path).replace(/^\/+/, ""), 600, { download: d.arquivo_nome || true });
+      if (u.error || !u.data) return responder(res, 502, { error: "Não foi possível abrir o arquivo agora." });
+      try { await registrarAuditoria(login.email, { documento: docId, parceria: id, acao: "baixou" }); } catch (e) {}
+      return responder(res, 200, { url: u.data.signedUrl, nome: d.arquivo_nome || "" });
+    }
+    // 14/12/2026: qual sócio da parceria é cada e-mail de acesso (documentos individuais e repasses).
+    if (acao === "acesso-socio") {
+      if (!(pode.tipo === "interno" && pode.admin)) return responder(res, 403, { error: "Só o administrador do Integra muda isso." });
+      if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
+      const b = await lerCorpo(req);
+      const email = String(b.email || "").toLowerCase().trim(), id = String(b.parceria || ""), socio = String(b.socio || "");
+      if (!emailOk(email) || !id) return responder(res, 400, { error: "Informe o e-mail e a parceria." });
+      const [pp] = await lerParcerias([id]);
+      if (!pp) return responder(res, 404, { error: "Parceria não encontrada." });
+      if (socio && !(Array.isArray(pp.socios) ? pp.socios : []).some((x) => String(x && x.id) === socio)) return responder(res, 400, { error: "Sócio não é desta parceria." });
+      const mapa = await lerAcessoSocio();
+      mapa[email] = Object.assign({}, mapa[email] || {});
+      if (socio) mapa[email][id] = socio; else delete mapa[email][id];
+      const w = await supabaseAdmin().from("configuracoes").upsert({ chave: CHAVE_ACESSO_SOCIO, valor: mapa }, { onConflict: "chave" });
+      if (w.error) throw w.error;
+      return responder(res, 200, { ok: true });
+    }
     if (acao === "visibilidade") {
       if (!(pode.tipo === "interno" && pode.admin)) return responder(res, 403, { error: "Só o administrador do Integra muda o que o parceiro vê." });
       if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
@@ -654,7 +703,10 @@ module.exports = async function handler(req, res) {
         const id = String(q.get("parceria") || "");
         const r = await db.from("parceiros_acesso").select("email, ativo, criado_por, criado_em").eq("parceria_id", id).order("email");
         if (r.error) throw r.error;
-        return responder(res, 200, { acessos: r.data || [] });
+        let mapa = {}; try { mapa = await lerAcessoSocio(); } catch (e) {}
+        const [pp] = await lerParcerias([id]).catch(() => []);
+        const socios = (pp && Array.isArray(pp.socios) ? pp.socios : []).filter((x) => x && x.id).map((x) => ({ id: String(x.id), nome: String(x.name || x.nome || "Credor " + x.id), papel: x.papel || "" }));
+        return responder(res, 200, { acessos: (r.data || []).map((x) => Object.assign({}, x, { socio: ((mapa[x.email] || {})[id]) || "" })), socios });
       }
       if (metodo === "POST") {
         const b = await lerCorpo(req);

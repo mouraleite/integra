@@ -136,7 +136,7 @@
 
   async function carregarAcessos() {
     if (!est.sel) return;
-    try { est.acessos = (await api("?acao=acessos&parceria=" + encodeURIComponent(est.sel))).acessos || []; }
+    try { const j = await api("?acao=acessos&parceria=" + encodeURIComponent(est.sel)); est.acessos = j.acessos || []; est.socios = j.socios || []; }
     catch (e) { est.acessos = null; est.msgAcesso = e.message; }
     pintarAcessos();
   }
@@ -358,7 +358,12 @@
     const v = d.vendas, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
     const st = i.situacao || { emDia: 0, inadimplentes: 0, quitados: 0 };
     const tem12 = !!r.proximos12;
+    const bib = (est.docs || {})[est.sel];
+    const nPub = bib && bib.pastas ? bib.pastas.reduce((t, p) => t + p.docs.length, 0) : null;
     const lista = [
+      { grupo: "Documentos", id: "docs", ic: "📁", tit: "Biblioteca de documentos",
+        resumo: nPub == null ? "Contratos, projeto, vendas, prestação de contas, obras e reuniões" : nPub ? `<b>${int(nPub)}</b> ${nPub === 1 ? "documento publicado" : "documentos publicados"} em 7 pastas` : "7 pastas · nada publicado ainda",
+        html: () => htmlDocs() },
       { grupo: "Comercial", id: "vendas", ic: "📈", tit: "Vendas e distratos",
         resumo: `líquidas <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b> em ${ano} · <b>${int(e.V)}</b> de ${int(e.total)} lotes vendidos`,
         html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, est: e })) },
@@ -806,7 +811,7 @@
     // 12/12/2026: grupos fechados (menos coisa na tela); tocar abre um e fecha o que estava aberto.
     // 13/12/2026: entrada mais bonita: cartão verde com os números da parceria e grupos com ícone, cor e prévia.
     const ab = grupos.indexOf(est.grupoAberto) >= 0 ? est.grupoAberto : "";
-    const GR = { "Comercial": ["📈", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["📣", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
+    const GR = { "Documentos": ["📁", "#0f766e"], "Comercial": ["📈", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["📣", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
     const U = window.IntegraUI, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
     const hero = U ? U.hero({ rotulo: "Lotes vendidos", valor: pc(e.V, e.total), sub: int(e.V) + " de " + int(e.total) + " lotes · " + int(e.D) + " disponíveis",
       lado: { v: curto(r.aVencer), r: "carteira bruta a receber" },
@@ -988,12 +993,59 @@
     }; });
   }
 
+  /* 14/12/2026 (Z121): biblioteca de documentos (as 7 pastas do Portal do parceiro), publicada pelo Integra. */
+  const ICO_PASTA = { "01": "📜", "02": "📐", "03": "🎨", "04": "📈", "05": "🧾", "06": "🏗️", "07": "🗓️" };
+  const tamTxt = (b) => (b >= 1048576 ? (b / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " MB" : b ? Math.max(1, Math.round(b / 1024)) + " KB" : "");
+  const compTxt = (c) => (/^\d{4}-\d{2}/.test(c || "") ? MESES[Number(c.slice(5, 7)) - 1] + "/" + c.slice(0, 4) : esc(c || ""));
+  async function carregarDocs() {
+    est.docs = est.docs || {};
+    const id = est.sel; if (!id) return;
+    est.docs[id] = { carregando: true };
+    try { est.docs[id] = { pastas: (await api("?acao=documentos&parceria=" + encodeURIComponent(id))).pastas || [] }; }
+    catch (e) { est.docs[id] = { erro: e.message }; }
+    if (est.aba === "docs" || est.aba === "inicio") pintar();
+  }
+  function htmlDocs() {
+    const b = (est.docs || {})[est.sel];
+    if (!b || b.carregando) return `<div class="carregando"><div class="giro"></div>Abrindo a biblioteca…</div>`;
+    if (b.erro) return `<div class="aviso"><b>Não foi possível abrir a biblioteca</b>${esc(b.erro)}<br><br><button type="button" class="btn" id="pc-docs-novo">Tentar de novo</button></div>`;
+    const ps = b.pastas || [], tot = ps.reduce((t, p) => t + p.docs.length, 0);
+    const aberta = ps.find((p) => p.id === est.docPasta);
+    if (aberta) {
+      const pub = (nome) => aberta.docs.filter((d) => d.documento === nome);
+      const linhaDoc = (d) => `<li class="pc-dc-doc"><span><b>${esc(d.documento)}</b><small>${[d.competencia ? compTxt(d.competencia) : "", d.data ? "publicado em " + dataBr(d.data) : "", d.versao > 1 ? "versão " + d.versao : "", tamTxt(d.tamanho), d.individual ? "só para " + esc(d.socio || "você") : ""].filter(Boolean).join(" · ")}</small>${d.obs ? `<em>${esc(d.obs)}</em>` : ""}</span><button type="button" class="btn" data-pc-doc="${esc(d.id)}">Baixar</button></li>`;
+      return `<button type="button" class="vd-link pc-dc-volta" id="pc-dc-volta">‹ Todas as pastas</button>
+        <section class="card pc-card"><h3>${ICO_PASTA[aberta.id] || "📁"} ${esc(aberta.nome)}</h3><p class="pc-nota">${esc(aberta.quando)} · publica: ${esc(aberta.area)}</p>
+        <ul class="pc-dc-lista">${aberta.esperados.map((x) => { const L = pub(x.nome);
+          return L.length ? L.map(linhaDoc).join("") : `<li class="pc-dc-doc vazio"><span><b>${esc(x.nome)}</b><small>ainda não publicado</small></span></li>`; }).join("")}
+        ${aberta.docs.filter((d) => !aberta.esperados.some((x) => x.nome === d.documento)).map(linhaDoc).join("")}</ul>
+        ${est.msgDoc ? `<p class="pc-nota">${esc(est.msgDoc)}</p>` : ""}</section>`;
+    }
+    return `${tot ? "" : `<p class="pc-dc-vazio">Os documentos aparecem aqui assim que a Moura Leite publicar. A estrutura já está pronta.</p>`}
+      <div class="pc-dc-pastas">${ps.map((p) => { const esp = p.esperados.length, feitos = p.esperados.filter((x) => x.publicados).length;
+        return `<button type="button" class="pc-dc-pasta" data-pc-pasta="${esc(p.id)}"><span class="pc-dc-ic">${ICO_PASTA[p.id] || "📁"}</span>
+          <span class="pc-dc-tx"><b>${esc(p.nome)}</b><small>${esc(p.quando)}</small></span><span class="pc-dc-n${p.docs.length ? " on" : ""}">${feitos} de ${esp}</span></button>`; }).join("")}</div>
+      <p class="pc-nota">Documentos publicados pela Moura Leite no Portal do parceiro. Documentos individuais (ex.: memória de cálculo do repasse) só aparecem para o sócio a que pertencem.</p>`;
+  }
+  function ligarDocs(raiz) {
+    if (est.sel && (est.dados[est.sel] || {}).d && !((est.docs || {})[est.sel])) carregarDocs();
+    raiz.querySelectorAll("[data-pc-pasta]").forEach((b) => { b.onclick = () => { est.docPasta = b.getAttribute("data-pc-pasta"); est.msgDoc = ""; pintar(); window.scrollTo(0, 0); }; });
+    const v = raiz.querySelector("#pc-dc-volta"); if (v) v.onclick = () => { est.docPasta = ""; pintar(); };
+    const n = raiz.querySelector("#pc-docs-novo"); if (n) n.onclick = carregarDocs;
+    raiz.querySelectorAll("[data-pc-doc]").forEach((b) => { b.onclick = async () => {
+      b.disabled = true; const t = b.textContent; b.textContent = "Abrindo…";
+      try { const j = await api("?acao=documento-baixar&parceria=" + encodeURIComponent(est.sel) + "&id=" + encodeURIComponent(b.getAttribute("data-pc-doc"))); window.open(j.url, "_blank", "noopener"); }
+      catch (e) { est.msgDoc = e.message; pintar(); return; }
+      b.disabled = false; b.textContent = t;
+    }; });
+  }
+
   function htmlAcessos() {
     if (!(est.eu && est.eu.admin) || !est.sel) return "";
     const lista = est.acessos;
     return `<section class="card pc-card" id="pc-acessos">
       <h3>Acessos dos parceiros <small>só administrador</small></h3>
-      ${lista === null ? `<p class="muted">Carregando…</p>` : lista.length ? `<ul class="pc-acs">${lista.map((a) => `<li class="${a.ativo ? "" : "off"}"><span>${esc(a.email)}<small>${a.ativo ? "liberado" : "desligado"}${a.criado_por ? " · por " + esc(a.criado_por) : ""}</small></span><button type="button" class="vd-link" data-ac="${esc(a.email)}" data-on="${a.ativo ? "0" : "1"}">${a.ativo ? "Desligar" : "Religar"}</button></li>`).join("")}</ul>` : `<p class="muted">Nenhum parceiro liberado nesta parceria.</p>`}
+      ${lista === null ? `<p class="muted">Carregando…</p>` : lista.length ? `<ul class="pc-acs">${lista.map((a) => `<li class="${a.ativo ? "" : "off"}"><span>${esc(a.email)}<small>${a.ativo ? "liberado" : "desligado"}${a.criado_por ? " · por " + esc(a.criado_por) : ""}</small>${(est.socios || []).length ? `<label class="pc-ac-socio">Quem é<select data-ac-socio="${esc(a.email)}"><option value="">— sócio não definido —</option>${est.socios.map((x) => `<option value="${esc(x.id)}"${String(a.socio) === String(x.id) ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>` : ""}</span><button type="button" class="vd-link" data-ac="${esc(a.email)}" data-on="${a.ativo ? "0" : "1"}">${a.ativo ? "Desligar" : "Religar"}</button></li>`).join("")}</ul>` : `<p class="muted">Nenhum parceiro liberado nesta parceria.</p>`}
       ${htmlVisibilidade()}
       <div class="pc-novo"><input type="email" id="pc-email" placeholder="e-mail do parceiro" autocomplete="off"><button type="button" class="btn" id="pc-liberar">Liberar</button></div>
       ${est.msgAcesso ? `<p class="pc-nota">${esc(est.msgAcesso)}</p>` : ""}
@@ -1001,7 +1053,7 @@
     </section>`;
   }
   const TOPICOS_VIS = [["vendas", "Vendas e distratos"], ["perfil", "Perfil das vendas"], ["estoque", "Estoque de lotes"], ["receb", "Recebimento nos próximos 12 meses"],
-    ["anos", "Recebíveis ao longo dos anos"], ["carteira", "Situação dos contratos"], ["inad", "Inadimplência"], ["vmkt", "Verba de marketing"], ["vcom", "Verba comercial"], ["obras", "Andamento da obra"], ["rel", "Relatórios"]];
+    ["anos", "Recebíveis ao longo dos anos"], ["carteira", "Situação dos contratos"], ["inad", "Inadimplência"], ["vmkt", "Verba de marketing"], ["vcom", "Verba comercial"], ["obras", "Andamento da obra"], ["rel", "Relatórios"], ["docs", "Biblioteca de documentos"]];
   function htmlVisibilidade() {
     const d = (est.dados[est.sel] || {}).d;
     if (!d) return "";
@@ -1034,6 +1086,11 @@
     if (b) b.onclick = () => { const e = String((r.querySelector("#pc-email") || {}).value || "").trim().toLowerCase(); if (e) gravarAcesso(e, true); };
     r.querySelectorAll("[data-pc-vis]").forEach((x) => { x.onchange = gravarVisibilidade; });
     r.querySelectorAll("[data-ac]").forEach((x) => { x.onclick = () => gravarAcesso(x.getAttribute("data-ac"), x.getAttribute("data-on") === "1"); });
+    r.querySelectorAll("[data-ac-socio]").forEach((x) => { x.onchange = async () => {
+      est.msgAcesso = "Gravando…"; pintarAcessos();
+      try { await api("?acao=acesso-socio", { email: x.getAttribute("data-ac-socio"), parceria: est.sel, socio: x.value }); est.msgAcesso = "Sócio do acesso gravado: os documentos individuais e o repasse seguem essa escolha."; await carregarAcessos(); }
+      catch (e) { est.msgAcesso = e.message; pintarAcessos(); }
+    }; });
   }
 
   function graficos(d) {
@@ -1244,6 +1301,7 @@
     ligarObras(raiz);
     ligarVerba(raiz);
     ligarRel(raiz);
+    ligarDocs(raiz);
     if (d) ligarFiltroEmps(raiz, d);
     raiz.querySelectorAll("[data-pc-gr] > .pc-gr-cab").forEach((b) => { b.onclick = () => {
       const gr = b.parentNode, abrir = !gr.classList.contains("on");

@@ -2305,3 +2305,25 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .pc-rel-item-tx em { font-style: normal; font-size: .74rem; color: #105436; font-weight: 600; }
 .pc-rel-item .pc-topico-seta { align-self: center; color: #94a3b8; font-size: 1.4rem; }
 .pc-rel-volta { margin: 0 0 10px; }
+
+/* 14/12/2026 (Z121): biblioteca de documentos do parceiro */
+.pc-dc-vazio { background: #f0fdfa; border: 1px dashed #5eead4; color: #0f766e; border-radius: 12px; padding: 12px 14px; font-size: .9rem; margin: 0 0 12px; }
+.pc-dc-pastas { display: grid; gap: 8px; }
+.pc-dc-pasta { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; font: inherit; color: inherit; cursor: pointer; }
+.pc-dc-pasta:active { background: #f8fafc; }
+.pc-dc-ic { font-size: 1.5rem; width: 40px; height: 40px; border-radius: 12px; background: #f0fdfa; display: grid; place-items: center; flex-shrink: 0; }
+.pc-dc-tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pc-dc-tx b { font-size: .95rem; }
+.pc-dc-tx small { color: #64748b; font-size: .78rem; }
+.pc-dc-n { font-size: .75rem; font-weight: 700; color: #64748b; background: #f1f5f9; border-radius: 99px; padding: 3px 9px; white-space: nowrap; }
+.pc-dc-n.on { background: #ccfbf1; color: #0f766e; }
+.pc-dc-volta { margin: 0 0 8px; }
+.pc-dc-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.pc-dc-doc { display: flex; align-items: center; gap: 10px; justify-content: space-between; border-top: 1px solid #f1f5f9; padding: 9px 0; }
+.pc-dc-doc span { display: grid; gap: 2px; min-width: 0; }
+.pc-dc-doc small { color: #64748b; font-size: .78rem; }
+.pc-dc-doc em { color: #475569; font-size: .78rem; }
+.pc-dc-doc.vazio b { color: #94a3b8; font-weight: 600; }
+.pc-dc-doc .btn { flex-shrink: 0; min-height: 36px; padding: 0 14px; }
+.pc-ac-socio { display: flex; gap: 6px; align-items: center; font-size: .75rem; color: #475569; margin-top: 4px; }
+.pc-ac-socio select { font-size: .8rem; padding: 3px 6px; border-radius: 8px; border: 1px solid #cbd5e1; max-width: 220px; }
