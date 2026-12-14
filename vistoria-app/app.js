@@ -1091,7 +1091,13 @@
     if (window.IntegraCelularParceiros) window.IntegraCelularParceiros.abrir(document.getElementById("pc-root"), { parceiro: true, simular: !!simular, aoSairSimulacao: sairSimulacaoParceiro });
   }
   /** 12/12/2026: ADM vendo como parceiro (entrada "Sou parceiro terrenista" ou "Ver como parceiro" em Parceiros). */
-  function entradaParceiro() { try { return sessionStorage.getItem("integra-entrada") === "parceiro"; } catch (e) { return false; } }
+  function entradaParceiro() {
+    try {
+      // 14/12/2026: ?entrada=parceiro (Configurações gerais do app › Simular abre o portal no celular embutido).
+      if (new URLSearchParams(window.location.search).get("entrada") === "parceiro") sessionStorage.setItem("integra-entrada", "parceiro");
+      return sessionStorage.getItem("integra-entrada") === "parceiro";
+    } catch (e) { return false; }
+  }
   function sairSimulacaoParceiro() {
     try { sessionStorage.removeItem("integra-entrada"); } catch (e) {}
     window.location.href = window.location.pathname;

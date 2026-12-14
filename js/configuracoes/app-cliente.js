@@ -16,7 +16,7 @@
     ["app-cli-interno", "Assistente interno", "Quem atende a equipe no Pergunte ao Integra, no app de gestão: nome, saudação e voz."],
     ["bc", "Base de conhecimento", "O que o assistente sabe e segue: as diretrizes, os assuntos com o processo de cada um e as notas dos clientes."],
     ["app-cli-tempos", "Tempos e notificações", "Quando a conversa parada é encerrada e o aviso que o cliente recebe no celular."],
-    ["app-cli-simulador", "Simular", "Teste a conversa como se fosse um cliente, ou veja o app como um funcionário, antes de liberar."],
+    ["app-cli-simulador", "Simular", "Veja o app como um cliente, um funcionário ou um parceiro, no celular ao lado, para testar e demonstrar antes de liberar."],
     ["app-cli-uso", "Uso e custos", "Quanto já gastamos com o Claude nos dois assistentes (interno e clientes), quem mais usa e os assuntos mais pedidos."]
   ];
   // 14/12/2026 (Z74): abas em 3 grupos rotulados, com ícone; a numeração continua a de PASSOS.
@@ -37,10 +37,12 @@
     const ks = camposDe(id).map((c) => c.g + "." + c.k).concat(EXTRAS_ABA[id] || []);
     return ks.some((k) => { const [g, n] = k.split("."); return JSON.stringify(rascunho[g][n]) !== JSON.stringify(dados.config[g][n]); });
   }
+  // 14/12 (Z80): barra no padrão das demais telas (.ml-tabs), sem ícones, sem números e sem rótulos de grupo.
   function barraAbas(atual) {
-    const bt = (id) => `<button type="button" role="tab" class="ml-tab${id === atual ? " is-active" : ""}" aria-selected="${id === atual}" data-acfg-ir="${id}"><span class="acfg-n">${INFO[id].n}</span><span class="acfg-ic">${ICONE[id] || ""}</span>${esc(INFO[id].nome)}<i class="acfg-ab-sujo"${sujo(id) ? "" : " hidden"} title="Alteração não salva"></i></button>`;
-    return `<div class="acfg-tabs-g" role="tablist">${GRUPOS.map(([nome, ids]) => `<div class="acfg-tg"><span class="acfg-tg-n">${esc(nome)}</span><div class="ml-tabs acfg-tabs">${ids.map(bt).join("")}</div></div>`).join("")}</div>`;
+    const bt = (id) => `<button type="button" role="tab" class="ml-tab${id === atual ? " is-active" : ""}" aria-selected="${id === atual}" data-acfg-ir="${id}">${esc(INFO[id].nome)}<i class="acfg-ab-sujo"${sujo(id) ? "" : " hidden"} title="Alteração não salva"></i></button>`;
+    return `<div class="ml-tabs acfg-tabs" role="tablist">${GRUPOS.map((g) => g[1].map(bt).join("")).join("")}</div>`;
   }
+
   // Campos alterados e ainda não salvos na aba.
   function nSujos(id) {
     if (!dados || !rascunho) return 0;
@@ -83,7 +85,7 @@
     ligarAbas(b);
   }
   // Cada aba: seções na ordem em que se configura; cada item com uma explicação curta do que é.
-  const SIMC_D = "Busque o cliente pelo nome, CPF/CNPJ ou título: o app dele abre aqui, com as configurações salvas.";
+  const SIMC_D = "Busque o cliente pelo nome (como em Relacionamento › Buscar Cliente), pelo título a receber ou pelo CPF/CNPJ: o app dele abre aqui, com as configurações salvas.";
   const SECOES = {
     "app-cli-seguranca": [
       { t: "Entrada no app", ic: "🫆", d: "Como o cliente prova que é ele.", resumo: (r) => (r.seguranca.digital ? "Digital ligada" : "Digital desligada") + " · código " + r.seguranca.codigoMin + " min", itens: [
@@ -138,8 +140,7 @@
       { t: "Áudio do cliente", ic: "🎙️", resumo: (r) => (r.voz.respostaEmAudio ? "Responde em áudio" : "Só texto") + " · até " + r.voz.maxAudioSeg + " s", itens: [
         { g: "voz", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando o cliente fala no microfone, a resposta também vem falada, com o botão Ouvir." },
         { g: "voz", k: "maxAudioSeg", rot: "Tempo máximo do áudio do cliente", tipo: "num", un: "segundos", ajuda: "Quanto o cliente pode gravar de uma vez no microfone." }
-      ] },
-      { t: "Testar uma conversa", ic: "🧪", larga: true, d: SIMC_D, itens: [{ tipo: "simc" }] }
+      ] }
     ],
     // 12/12/2026: assistente da equipe (Pergunte ao Integra), separado do assistente dos clientes.
     "app-cli-interno": [
@@ -163,8 +164,9 @@
       ] }
     ],
     "app-cli-simulador": [
-      { t: "Como cliente", ic: "👤", larga: true, d: SIMC_D + " Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
-      { t: "Como funcionário", ic: "🧑‍💼", larga: true, d: "Abre o app do Integra (celular) com os menus do perfil escolhido, com o seu acesso de administrador. Se o login da Microsoft não aparecer, toque em Abrir em janela.", itens: [{ tipo: "func" }] }
+      { t: "Como cliente", ic: "👤", larga: true, d: "Nome, título a receber ou CPF/CNPJ. Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
+      { t: "Como funcionário", ic: "🧑‍💼", larga: true, d: "Menus do perfil escolhido, com o seu acesso de administrador.", itens: [{ tipo: "func" }] },
+      { t: "Como parceiro", ic: "🤝", larga: true, d: "Portal do parceiro terrenista, como ele vê. Troque a parceria no topo do celular.", itens: [{ tipo: "parc" }] }
     ]
   };
   const nomeVoz = (id) => { const v = dados && (dados.vozes || []).find((x) => x.id === id); return v ? v.nome : String(id || "").replace(/^pt-BR-|Neural$/g, ""); };
@@ -209,6 +211,7 @@
     if (c.tipo === "vozes") return htmlVozes(c.g || "voz");
     if (c.tipo === "simc") return htmlSimConversa();
     if (c.tipo === "func") return htmlFuncionario();
+    if (c.tipo === "parc") return soControle(`<div class="acfg-func"><button type="button" class="btn btn-primary" id="acfg-parc-abrir">Abrir o portal do parceiro</button></div>`);
     if (c.tipo === "tabelaVenc") {
       const lin = [["1 vencida", "min1", "prazo1"], ["2 vencidas", "min2", "prazo2"], ["3 vencidas", "min3", "prazo3"], ["4 ou mais", null, "prazo4"]];
       return `<div class="acfg-tab-venc"><table><thead><tr><th>Parcelas vencidas</th><th>Mínimo de parcelas no boleto</th><th>Prazo máximo do vencimento</th></tr></thead><tbody>${lin.map(([n, m, p]) => `<tr><td><b>${n}</b></td>
@@ -261,7 +264,7 @@
 
   // 12/12/2026: simular a conversa direto daqui (Voz, Assistente e Simular), sem ir até Buscar Cliente.
   function htmlSimConversa() {
-    return soControle(`<div class="acfg-simc-busca"><input type="search" id="acfg-simc-q" placeholder="Nome do cliente, CPF/CNPJ ou nº do título" autocomplete="off">
+    return soControle(`<div class="acfg-simc-busca"><input type="search" id="acfg-simc-q" placeholder="Nome, título ou CPF/CNPJ" autocomplete="off">
         <div class="acfg-simc-lista" id="acfg-simc-lista" hidden></div></div>
       <small id="acfg-simc-st" class="acfg-st">Digite pelo menos 3 letras ou números.</small>`);
   }
@@ -274,7 +277,9 @@
     const abrir = (id, nome) => {
       L.hidden = true;
       if (typeof window.abrirSimuladorApp !== "function") { st.textContent = "O simulador não carregou. Recarregue a página."; return; }
-      window.abrirSimuladorApp(id, nome);
+      const cel = document.getElementById("acfg-sim-cel");
+      if (cel && document.body.contains(cel) && el.contains(cel)) { simLimpar(); window.abrirSimuladorApp(id, nome, { embutir: cel }); }
+      else window.abrirSimuladorApp(id, nome);
     };
     const buscar = async () => {
       const t = q.value.trim(), d = so(t), n = ++seq;
@@ -306,7 +311,13 @@
           }
         } catch (e) {}
         if (n !== seq) return;
-        if (doTitulo) { const c = base.find((y) => y && String(y.id) === doTitulo.id) || {}; Object.assign(doTitulo, { name: c.name || "", cpf: c.cpf, cnpj: c.cnpj, cpfCnpj: c.cpfCnpj, titulo: t }); }
+        if (doTitulo) {
+          let c = base.find((y) => y && String(y.id) === doTitulo.id);
+          // 14/12 (Z80): cliente fora da base carregada → nome direto do cadastro do Sienge no banco.
+          if (!c && window.sb) { try { const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj").eq("id", Number(doTitulo.id)).limit(1); c = r && r.data && r.data[0]; } catch (e) {} }
+          c = c || {};
+          Object.assign(doTitulo, { name: c.name || "", cpf: c.cpf, cnpj: c.cnpj, cpfCnpj: c.cpfCnpj, titulo: t });
+        }
       }
       let R;
       if (numero) R = doTitulo ? [doTitulo] : base.filter((c) => c && String(c.id) === d).slice(0, 1);
@@ -348,10 +359,22 @@
     bt.onclick = () => {
       if (!sel.value) return;
       const nome = (sel.options[sel.selectedIndex] || {}).text || sel.value;
+      const cel = el.querySelector("#acfg-sim-cel");
+      if (cel && typeof window.abrirAppEmbutido === "function") { simLimpar(); return window.abrirAppEmbutido(cel, "/vistoria-app/?como=" + encodeURIComponent(sel.value), "Funcionário · " + nome.split(" · ")[0], "App do Integra com o perfil " + (nome.split(" · ")[1] || "")); }
       if (typeof window.abrirAppFuncionario === "function") return window.abrirAppFuncionario(sel.value, nome);
       const w = window.open("/vistoria-app/?como=" + encodeURIComponent(sel.value), "integra-como-func", "width=420,height=880");
       if (!w) st.textContent = "O navegador bloqueou a janela: libere os pop-ups do Integra e toque de novo.";
     };
+  }
+
+  // 14/12/2026: o celular dos três modos fica na mesma tela (como em Assuntos e processos); antes de abrir outro modo,
+  // limpa a escolha anterior guardada na aba (funcionário simulado / entrada de parceiro).
+  function simLimpar() { ["integra-como", "integra-entrada"].forEach((k) => { try { sessionStorage.removeItem(k); } catch (e) {} }); }
+  function ligarSimCelular(el) {
+    const cel = el.querySelector("#acfg-sim-cel"); if (!cel) return;
+    if (typeof window.simuladorVazio === "function") window.simuladorVazio(cel, "Escolha ao lado quem simular: um cliente, um funcionário ou o portal do parceiro.", "O app abre aqui", "Cliente, funcionário ou parceiro");
+    const bp = el.querySelector("#acfg-parc-abrir");
+    if (bp) bp.onclick = () => { simLimpar(); if (typeof window.abrirAppEmbutido === "function") window.abrirAppEmbutido(cel, "/vistoria-app/?entrada=parceiro", "Portal do parceiro", "Como o parceiro terrenista vê"); };
   }
 
   function desenhar(aba) {
@@ -360,7 +383,8 @@
     const salva = aba !== "app-cli-simulador";
     el.setAttribute("data-acfg-aba", aba);
     el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg">${cabecalho(aba, salva)}
-      <div class="acfg-corpo acfg-grade">${(SECOES[aba] || []).map(secaoHtml).join("")}</div>
+      ${aba === "app-cli-simulador" ? `<div class="acfg-corpo acfg-simg"><div class="acfg-sim-esq">${(SECOES[aba] || []).map(secaoHtml).join("")}</div><div class="acfg-sim-cel" id="acfg-sim-cel"></div></div>`
+        : `<div class="acfg-corpo acfg-grade">${(SECOES[aba] || []).map(secaoHtml).join("")}</div>`}
       ${salva ? `<div class="acfg-rodape"><span id="acfg-sujos" class="acfg-sujos">Tudo salvo</span><span class="acfg-msg-salvo" id="acfg-st"></span>
         <div class="acfg-acoes"><button type="button" class="btn btn-outline" id="acfg-desfazer">Desfazer</button><button type="button" class="btn btn-primary" id="acfg-salvar">Salvar</button></div></div>` : ""}</div>`;
     ligarAbas(el);
@@ -368,7 +392,7 @@
   }
 
   function ligar(el, aba) {
-    if (aba === "app-cli-simulador") ligarFuncionarios(el);
+    if (aba === "app-cli-simulador") { ligarFuncionarios(el); ligarSimCelular(el); }
     ligarSimConversa(el);
     const atu = () => setTimeout(() => pontos(el), 0);
     el.addEventListener("input", atu); el.addEventListener("change", atu); el.addEventListener("click", atu);

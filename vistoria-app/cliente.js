@@ -1279,8 +1279,8 @@
         ${novo.tipo && L.length > 1 ? `<div class="campo"><label>Contrato</label><select id="ag-ct"><option value="">Escolha</option>${L.map((c) => `<option value="${esc(c.titulo)}"${String(c.titulo) === novo.titulo ? " selected" : ""}>${esc(loteDe(c.titulo))}</option>`).join("")}</select></div>` : ""}
         <div class="ag-passo"><i>2</i>Quando</div>
         <div class="ag-seg"><button type="button" data-agm="mes" class="${novo.modo === "mes" ? "on" : ""}">Todo mês</button><button type="button" data-agm="data" class="${novo.modo === "data" ? "on" : ""}">Uma vez</button></div>
-        ${novo.modo === "mes" ? `<p class="ag-q">Escolha o dia do mês:</p><div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}" aria-label="dia ${d}">${d}</button>`).join("")}</div><small class="ag-nota">Dias de 1 a 28, para o envio chegar em todos os meses.</small>`
-          : `<div class="campo"><input type="date" id="ag-data" aria-label="Data" min="${hojeIso}" max="${limIso}" value="${esc(novo.data)}"></div>`}
+        ${novo.modo === "mes" ? `<p class="ag-q">Escolha o dia do mês:</p><div class="chips ag-dias">${AG_DIAS.map((d) => `<button type="button" data-agd="${d}" class="${d === novo.dia ? "on" : ""}" aria-label="dia ${d}">${d}</button>`).join("")}</div><small class="ag-nota">Dias de 1 a 28, para o envio chegar em todos os meses.</small>${novo.tipo === "boleto" ? AG_NOTA_BOLETO : ""}`
+          : `<div class="campo"><input type="date" id="ag-data" aria-label="Data" min="${hojeIso}" max="${limIso}" value="${esc(novo.data)}"></div>${novo.tipo === "boleto" ? AG_NOTA_BOLETO : ""}`}
         <div class="ag-passo"><i>3</i>Como avisar</div>
         <div class="chips ag-canais"><button type="button" data-agc="email" class="${novo.email ? "on" : ""}">✉️ E-mail</button>${temPush ? `<button type="button" data-agc="push" class="${novo.push ? "on" : ""}">📱 Celular</button>` : ""}</div>
         <button type="button" class="btn lg ag-salvar" id="ag-salvar"${f ? " disabled" : ""}>${f ? esc(f) : "Agendar · " + esc(resumoBt())}</button>`;
@@ -1554,6 +1554,8 @@
      (ferramenta agendar_envio) ou como oferta depois do 3º pedido do mesmo assunto; nada é gravado sem o toque. */
   // 13/12/2026: qualquer dia de 1 a 28 (vale em todos os meses), numa grade de calendário.
   const AG_DIAS = Array.from({ length: 28 }, (_, i) => i + 1);
+  // Boleto (14/12): é gerado no 1º dia útil do mês e só pode ser enviado depois dele (o servidor ajusta a data).
+  const AG_NOTA_BOLETO = `<small class="ag-nota ag-nota-bol">O boleto é gerado no 1º dia útil do mês. Se o dia escolhido cair até ele, o envio vai no dia útil seguinte (ex.: dia 1 num sábado → 1º dia útil na segunda, dia 3 → envio no dia 4).</small>`;
   const agTitulo = (a) => a.tipoEnvio === "lembrete" ? "⏰ Lembrete: " + (a.assunto || "") : a.tipoEnvio === "extrato" ? "📄 Extrato por e-mail" : "🧾 Boleto por e-mail";
   const loteDe = (t) => { const c = ((est.dados && est.dados.contratos) || []).find((x) => String(x.titulo) === String(t)); return c ? ((c.empreendimento || "Contrato") + (c.unidades && c.unidades.length ? " · " + c.unidades.join(", ") : "")) : ""; };
   const podePush = () => "Notification" in window && "PushManager" in window && est.pushAtivo && !est.previa;
@@ -1562,7 +1564,7 @@
     if (a.recusado) return "";
     const k = i + "|" + j;
     const quando = a.data ? `<p class="ag-q">Em <b>${data(a.data)}</b></p>`
-      : `<p class="ag-q">${a.tipoEnvio === "lembrete" ? "Todo mês, no dia:" : "Todo mês, no dia:"}</p><div class="chips ag-dias">${AG_DIAS.concat(a.dia && !AG_DIAS.includes(a.dia) ? [a.dia] : []).sort((x, y) => x - y).map((d) => `<button type="button" data-agdia="${k}|${d}" class="${a.dia === d ? "on" : ""}">${d}</button>`).join("")}</div>`;
+      : `<p class="ag-q">${a.tipoEnvio === "lembrete" ? "Todo mês, no dia:" : "Todo mês, no dia:"}</p><div class="chips ag-dias">${AG_DIAS.concat(a.dia && !AG_DIAS.includes(a.dia) ? [a.dia] : []).sort((x, y) => x - y).map((d) => `<button type="button" data-agdia="${k}|${d}" class="${a.dia === d ? "on" : ""}">${d}</button>`).join("")}</div>${a.tipoEnvio === "boleto" ? AG_NOTA_BOLETO : ""}`;
     return `<div class="ag-card"><b>${esc(agTitulo(a))}</b>${a.titulo && loteDe(a.titulo) ? `<small>${esc(loteDe(a.titulo))}</small>` : ""}
       ${quando}
       ${podePush() ? `<label class="ag-push"><input type="checkbox" data-agpush="${k}"${a.push ? " checked" : ""}> Avisar também no celular</label>` : ""}

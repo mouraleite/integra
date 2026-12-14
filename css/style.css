@@ -15498,18 +15498,7 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .acfg-acoes .btn { min-width: 112px; justify-content: center; text-align: center; box-sizing: border-box; }
 .acfg-acoes #acfg-salvar { min-width: 120px; }
 
-/* 12/12/2026: aba Simular em dois cartões lado a lado (cliente | funcionário) */
-#root-app-cli-simulador .acfg-corpo { max-width: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: stretch; }
-#root-app-cli-simulador .acfg-bloco { border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin: 0; background: #fff; display: flex; flex-direction: column; gap: 12px; }
-#root-app-cli-simulador .acfg-bloco + .acfg-bloco { border-top: 1px solid #e2e8f0; }
-#root-app-cli-simulador .acfg-bloco-t b { font-size: 1.05rem; color: #1b8253; }
-#root-app-cli-simulador .acfg-bloco-t small { display: block; margin-top: 4px; min-height: 2.6em; }
-#root-app-cli-simulador .acfg-item, #root-app-cli-simulador .acfg-item-so { padding: 0; border: 0; margin: 0; }
-#root-app-cli-simulador .acfg-item-so .acfg-simc-busca, #root-app-cli-simulador .acfg-item-so .acfg-func { max-width: none; }
-#root-app-cli-simulador .acfg-simc-busca input { width: 100%; height: 42px; box-sizing: border-box; }
-#root-app-cli-simulador .acfg-bloco > * { min-width: 0; }
-#root-app-cli-simulador .acfg-func { flex-wrap: nowrap; width: 100%; }
-#root-app-cli-simulador .acfg-func select { flex: 1 1 auto; min-width: 0; height: 42px; }
+/* 14/12/2026: o antigo layout da aba Simular (dois cartões) saiu; ver o bloco Z82 no fim. */
 #root-app-cli-simulador .acfg-func .btn { flex: none; height: 42px; white-space: nowrap; }
 @media (max-width: 600px) { #root-app-cli-simulador .acfg-func { flex-wrap: wrap; } }
 
@@ -15739,3 +15728,51 @@ button.rel-travado::after { content: " 🔒"; }
 .acfg-grade .acfg-item:has(textarea) { grid-template-columns: 1fr; }
 .acfg-grade .acfg-item:has(textarea) .acfg-it-c { align-items: stretch; }
 .acfg-grade .acfg-item:has(textarea) textarea { max-width: none; }
+
+/* 14/12/2026 (Z80): Configurações gerais do app: cartões lado a lado com a mesma altura e campos numéricos alinhados
+   (mesma largura, unidade e faixa embaixo do campo). */
+@media (min-width: 1400px) { .acfg-corpo.acfg-grade { align-items: stretch; } }
+.acfg-grade .acfg-bloco { display: flex; flex-direction: column; }
+.acfg-grade .acfg-bloco-c { flex: 1; }
+.acfg-grade .acfg-num { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.acfg-grade .acfg-num input { width: 140px; box-sizing: border-box; }
+.acfg-grade .acfg-num .acfg-un { text-align: right; white-space: nowrap; }
+@media (max-width: 900px) { .acfg-grade .acfg-num { align-items: flex-start; } .acfg-grade .acfg-num .acfg-un { text-align: left; } }
+/* 14/12 (Z80): lista da busca do simulador dentro do cartão (a lista flutuante ficava cortada no fim da tela). */
+.acfg-simc-lista { position: static; margin-top: 6px; box-shadow: none; max-height: 360px; }
+
+/* Z81 · Custo da obra / RAO: barra de filtros alinhada numa linha */
+.rao-toolbar { align-items: flex-end; }
+.rao-toolbar .rao-filtro > .ml-emp-filter { flex: none; width: 320px; min-width: 240px; }
+.rao-toolbar .ml-emp-filter-label { font-size: 11px; font-weight: 600; color: #64748b; letter-spacing: .03em; margin-bottom: 4px; }
+.rao-toolbar .rao-filtro { gap: 4px; }
+.rao-toolbar .rao-filtro:has(> .ml-emp-filter) { gap: 0; }
+.rao-toolbar .ml-emp-filter-btn,
+.rao-toolbar .rao-filtro .form-control { height: 38px; min-height: 38px; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; }
+.rao-toolbar .rao-filtro .form-control { width: 260px; padding: 0 12px; }
+.rao-toolbar .rao-acoes { align-self: flex-end; flex-wrap: nowrap; }
+.rao-toolbar .rao-acoes .btn { height: 38px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 0 14px; }
+@media (max-width: 900px) {
+  .rao-toolbar .rao-filtro, .rao-toolbar .rao-filtro > .ml-emp-filter, .rao-toolbar .rao-filtro .form-control { width: 100%; }
+  .rao-toolbar .rao-acoes { margin-left: 0; flex-wrap: wrap; }
+}
+
+/* Z82 · Configurações gerais do app › Simular: cliente, funcionário e parceiro na mesma tela, celular ao lado */
+#root-app-cli-simulador .acfg-corpo.acfg-simg { max-width: none; padding: 14px 20px 18px; display: grid; grid-template-columns: minmax(0, 560px) minmax(380px, 460px); gap: 18px; align-items: start; justify-content: start; }
+.acfg-sim-esq { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.acfg-sim-esq .acfg-bloco { margin: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 3px rgba(15,23,42,.06); padding: 0; min-width: 0; }
+.acfg-sim-esq .acfg-bloco-t { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px 4px; border: 0; }
+.acfg-sim-esq .acfg-bloco-ic { width: 30px; height: 30px; font-size: .95rem; }
+.acfg-sim-esq .acfg-bloco-tt b { font-size: .95rem; }
+.acfg-sim-esq .acfg-bloco-tt small { display: block; font-size: .78rem; margin-top: 1px; color: #64748b; }
+.acfg-sim-esq .acfg-bloco-tt b { color: #1b8253; }
+.acfg-sim-esq .acfg-bloco-c { padding: 4px 14px 12px; }
+.acfg-sim-esq .acfg-item, .acfg-sim-esq .acfg-item-so { display: block; padding: 4px 0 0; margin: 0; border: 0; min-height: 0; }
+.acfg-sim-esq .acfg-st { display: block; margin-top: 4px; font-size: .76rem; }
+.acfg-sim-esq input[type=search], .acfg-sim-esq select { height: 38px; font-size: .9rem; padding: 0 12px; border: 1px solid #94a3b8; border-radius: 8px; box-sizing: border-box; width: 100%; }
+.acfg-sim-esq .acfg-func { display: flex; gap: 8px; align-items: center; }
+.acfg-sim-esq .acfg-func select { flex: 1 1 auto; min-width: 0; }
+.acfg-sim-esq .acfg-func .btn { height: 38px; white-space: nowrap; flex: none; padding: 0 14px; }
+.acfg-sim-esq .acfg-simc-lista { max-height: 260px; }
+.acfg-sim-cel { position: sticky; top: 8px; height: calc(100vh - 140px); min-height: 640px; }
+@media (max-width: 1100px) { #root-app-cli-simulador .acfg-corpo.acfg-simg { grid-template-columns: 1fr; } .acfg-sim-cel { position: static; height: 760px; } }

@@ -125,13 +125,30 @@
 
   /* 13/12/2026: celular embutido na própria tela (Base de conhecimento › Assuntos e processos): sem janela por cima
      e sem empurrar o Integra. Antes de iniciar, o celular fica vazio esperando o cliente. */
-  window.simuladorVazio = function (el, texto) {
+  window.simuladorVazio = function (el, texto, titulo, sub) {
     if (!el) return;
     el.innerHTML = `<div class="sim-emb sim-emb-vazio">
-      <div class="sim-emb-cab"><div><b>📱 Celular de teste</b><small>Simulação do app do cliente</small></div></div>
+      <div class="sim-emb-cab"><div><b>📱 Celular de teste</b><small>${esc(sub || "Simulação do app do cliente")}</small></div></div>
       <div class="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura"><div class="sim-cel-notch"></div>
-        <div class="sim-emb-espera"><div class="ic">📱</div><b>O app do cliente abre aqui</b><span>${esc(texto || "Escolha um cliente ou título ao lado e toque em ▶ Iniciar teste.")}</span></div></div></div>
+        <div class="sim-emb-espera"><div class="ic">📱</div><b>${esc(titulo || "O app do cliente abre aqui")}</b><span>${esc(texto || "Escolha um cliente ou título ao lado e toque em ▶ Iniciar teste.")}</span></div></div></div>
     </div>`;
+    ligarCelular(el.firstElementChild);
+  };
+
+  /* 14/12/2026: app do Integra (funcionário ou portal do parceiro) no celular embutido da tela Simular. */
+  window.abrirAppEmbutido = function (el, url, titulo, sub) {
+    if (!el) return;
+    fechar(true);
+    const vazio = el.dataset.simVazio || "";
+    el.innerHTML = `<div class="sim-emb">
+      <div class="sim-emb-cab"><div><b>📱 ${esc(titulo)}</b><small>${esc(sub || "")}</small></div>
+        <div class="sim-bts"><button type="button" class="btn btn-outline btn-sm" data-f="janela" title="Se o login da Microsoft não abrir aqui">Abrir em janela</button><button type="button" class="btn btn-outline btn-sm" data-f="fechar">Encerrar</button></div></div>
+      <div class="sim-emb-aviso">🧪 Com os dados do seu acesso de administrador</div>
+      <div class="sim-cel">${ZOOM_HTML}<div class="sim-cel-moldura"><div class="sim-cel-notch"></div><iframe title="${esc(titulo)}" src="${esc(url)}" allow="microphone; autoplay; geolocation; camera"></iframe></div></div>
+    </div>`;
+    const limpar = () => { ["integra-como", "integra-entrada"].forEach((k) => { try { sessionStorage.removeItem(k); } catch (e) {} }); };
+    el.querySelector('[data-f="fechar"]').onclick = () => { limpar(); window.simuladorVazio(el, vazio || "Escolha ao lado quem simular: um cliente, um funcionário ou o portal do parceiro.", "O app abre aqui", "Cliente, funcionário ou parceiro"); };
+    el.querySelector('[data-f="janela"]').onclick = () => { window.open(url, "integra-como-func", "width=420,height=880"); };
     ligarCelular(el.firstElementChild);
   };
 
