@@ -643,6 +643,7 @@ const ConfigUsersApp = {
     {
       name: "SDR", icon: "radar", key: "mod_sdr",
       submodules: [
+        { name: "Painel do SDR", key: "sub_sdr_painel", actions: [{ id: "painel", label: "Painel do SDR", permBase: "sub_sdr_geral_painel" }] },
         { name: "Reativação de carteira", key: "sub_sdr_reativacao", actions: [{ id: "reativacao", label: "Reativação de carteira", permBase: "sub_sdr_geral_reativacao" }] },
         { name: "Black list", key: "sub_com_black_list", actions: [{ id: "black_list", label: "Black list (diagnóstico do cliente)", permBase: "sub_com_geral_black_list" }] }
       ]

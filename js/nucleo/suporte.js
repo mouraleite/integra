@@ -119,6 +119,7 @@
       { id: "tabelas", label: "Tabelas vigentes" }
     ]},
     { id: "sdr", label: "SDR", subs: [
+      { id: "painel", label: "Painel do SDR" },
       { id: "reativacao", label: "Reativação de carteira" },
       { id: "black_list", label: "Black list" }
     ]},
@@ -217,6 +218,7 @@
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
     "comercial-black-list": { modulo: "sdr", subitem: "black_list" },
     "sdr-reativacao": { modulo: "sdr", subitem: "reativacao" },
+    "sdr-painel": { modulo: "sdr", subitem: "painel" },
     "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },

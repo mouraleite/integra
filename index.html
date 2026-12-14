@@ -1032,6 +1032,9 @@
             <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
           <ul class="nav-submenu" id="submenu-sdr" style="display: none;">
+            <li data-tab="sdr-painel" data-module="sub_sdr_geral_painel_acessar">
+              <a onclick="switchTab('sdr-painel', 'Painel do SDR')">Painel do SDR</a>
+            </li>
             <li data-tab="sdr-reativacao" data-module="sub_sdr_geral_reativacao_acessar">
               <a onclick="switchTab('sdr-reativacao', 'Reativação de carteira')">Reativação de carteira</a>
             </li>
@@ -3936,6 +3939,9 @@ Promitente comprador(a)</textarea>
       <!-- TAB: CONDIÇÕES DE PAGAMENTO (COMERCIAL) -->
       <section id="tab-condicoes-pagamento" class="tab-pane" style="display: none;">
         <div id="condicoes-pagamento-root"></div>
+      </section>
+      <section id="tab-sdr-painel" class="tab-pane" style="display: none;">
+        <div id="sdr-painel-root"></div>
       </section>
       <section id="tab-sdr-reativacao" class="tab-pane" style="display: none;">
         <div id="sdr-reativacao-root"></div>
@@ -9537,6 +9543,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/score-cliente.js?v=9bc12439ea"></script>
   <script defer src="js/comercial/black-list.js?v=1e4c9b489a"></script>
   <script defer src="js/sdr/reativacao-carteira.js?v=92be08c2b0"></script>
+  <script defer src="js/sdr/painel-sdr.js?v=1"></script>
   <script defer src="js/cobranca/score-config.js?v=a055520cef"></script>
   <script defer src="js/relacionamento/sdr-popup.js?v=553f3acd57"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=d0c3085a1c"></script>
