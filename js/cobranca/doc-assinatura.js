@@ -1560,10 +1560,8 @@ const DocAssinaturaApp = {
     const txt = fechado ? "Assinado por todos" : cs.status === "refused" ? "Recusado" : cs.status === "canceled" ? "Cancelado" : "Aguardando · " + n + " de " + pes.length;
     const br = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] : ""; };
     const aberto = this.csAberto === String(r.id);
-    return `<button type="button" class="docs-cs-col ${cls}${aberto ? " aberto" : ""}" title="Ver as assinaturas" onclick="event.stopPropagation();DocAssinaturaApp.toggleCs('${encodeURIComponent(String(r.id))}')">
-      <span class="docs-cs-via">Clicksign · enviado pelo Integra${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""}${cs.teste ? " · teste" : ""}</span>
-      <b>${fechado ? "✅" : cls === "erro" ? "⛔" : cls === "atr" ? "⏰" : "✍️"} ${this.esc(txt)}</b>
-      <i><u style="width:${pes.length ? Math.round(n / pes.length * 100) : 0}%"></u></i><span class="docs-cs-seta">${aberto ? "▲" : "▼"}</span></button>`;
+    const n2 = fechado ? "Assinado por todos" : cs.status === "refused" ? "Recusado" : cs.status === "canceled" ? "Cancelado" : "Aguardando";
+    return `<button type="button" class="docs-cs-col ${cls}${aberto ? " aberto" : ""}" title="Enviado pelo Integra para a Clicksign${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""} · ${n} de ${pes.length} assinaram · toque para ver as assinaturas" onclick="event.stopPropagation();DocAssinaturaApp.toggleCs('${encodeURIComponent(String(r.id))}')"><span>${fechado ? "✅" : cls === "erro" ? "⛔" : cls === "atr" ? "⏰" : "✍️"} ${this.esc(n2)}</span><em>${n}/${pes.length}</em><i><u style="width:${pes.length ? Math.round(n / pes.length * 100) : 0}%"></u></i><span class="docs-cs-seta">${aberto ? "▲" : "▼"}</span></button>`;
   },
   csDetalheHtml(r) {
     const cs = r.clicksign || {};
@@ -1753,7 +1751,7 @@ const DocAssinaturaApp = {
             ${this.th("titulo", "Título")}
             ${this.th("unidade", "Unidade")}
             ${this.th("quem", "Gerado por")}
-            <th title="Enviado pelo Integra para assinatura digital na Clicksign">Assinatura digital</th>
+            <th title="Enviado pelo Integra para assinatura digital na Clicksign">Clicksign</th>
             <th>Situação</th>
             <th class="is-center">Ações</th>
           </tr></thead>

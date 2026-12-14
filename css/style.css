@@ -16080,3 +16080,9 @@ button.rel-travado::after { content: " 🔒"; }
 .docs-cs-st.ok { background: #dcfce7; color: #166534; } .docs-cs-st.esp { background: #eff6ff; color: #1e40af; }
 .docs-cs-st.atr { background: #fef3c7; color: #92400e; } .docs-cs-st.erro { background: #fee2e2; color: #991b1b; }
 .docs-cs-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+/* 14/12/2026: coluna Clicksign em uma linha só */
+.docs-cs-col { flex-direction: row; align-items: center; gap: 6px; padding: 4px 20px 4px 8px; white-space: nowrap; overflow: hidden; }
+.docs-cs-col > span:first-child { font-size: .76rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.docs-cs-col em { font-style: normal; font-size: .72rem; font-weight: 700; opacity: .8; }
+.docs-cs-col i { flex: 0 0 34px; }
+.docs-cs-nao { white-space: nowrap; }
