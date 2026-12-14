@@ -101,6 +101,21 @@ const saldoDe = (i) => Number(i.balanceDue != null ? i.balanceDue : (i.balance !
 const vencDe = (i) => String(i.dueDate || i.installmentDueDate || "").slice(0, 10);
 const idDe = (i) => Number(i.installmentId != null ? i.installmentId : i.id);
 
+/* 14/12/2026: corpo no formato da documentação do Sienge (remade-installments v1): parcelas separadas por "/",
+   datas do dia do lançamento, diferença a maior como juros e vencimentos que podem coincidir com as parcelas
+   originais (o acordo corre junto com elas). */
+function corpoSienge(corpo, hoje) {
+  const ids = String(corpo.installments || "").split(/[,/;\s]+/).map((x) => String(x).replace(/\D/g, "")).filter(Boolean);
+  return Object.assign({}, corpo, {
+    installments: ids.join("/"),
+    remadeDate: hoje,
+    calculationDate: hoje,
+    operationType: corpo.operationType || "R",
+    differenceType: corpo.differenceType || "J",
+    paymentConditions: (corpo.paymentConditions || []).map((c) => Object.assign({ matchMaturities: "S" }, c))
+  });
+}
+
 /* Confere as parcelas do reparcelamento no título: existem, estão em aberto e quanto somam hoje. */
 async function conferirParcelasRemade(D, corpo) {
   const ids = String(corpo.installments || "").split(",").map((x) => Number(String(x).replace(/\D/g, ""))).filter((n) => n > 0);
@@ -184,9 +199,9 @@ async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
       const conf = await conferirParcelasRemade(D, corpo).catch(() => null);
       if (conf && conf.bloqueio) return { ok: false, etapa: 8, motivo: conf.bloqueio };
       try {
-        await D.bol.sienge("/remade-installments", { method: "POST", body: corpo });
+        await D.bol.sienge("/remade-installments", { method: "POST", body: corpoSienge(corpo, hoje) });
       } catch (e) {
-        try { console.log("[reneg-final] remade recusado", JSON.stringify({ titulo, status: e && e.status, conf: conf && conf.resumo, conds: (corpo.paymentConditions || []).map((c) => [c.conditionTypeId, c.installmentsNumber, c.firstPayment, c.totalValue]) })); } catch (x) {}
+        try { console.log("[reneg-final] remade recusado", JSON.stringify({ titulo, status: e && e.status, conf: conf && conf.resumo, enviado: Object.assign({}, corpoSienge(corpo, hoje), { installments: undefined }), conds: (corpo.paymentConditions || []).map((c) => [c.conditionTypeId, c.installmentsNumber, c.firstPayment, c.totalValue]) })); } catch (x) {}
         return { ok: false, etapa: 8, motivo: "O Sienge recusou o reparcelamento: " + ((e && e.message) || e) + (conf && conf.resumo ? " · Conferência: " + conf.resumo : "") };
       }
       await tabAuth.gravar(p.codigoAuth, { reparcelamentoEnviado: true, reparcelamentoEnviadoEm: new Date().toISOString() }, { merge: true });
