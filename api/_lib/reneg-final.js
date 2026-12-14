@@ -104,7 +104,8 @@ const idDe = (i) => Number(i.installmentId != null ? i.installmentId : i.id);
 /* 14/12/2026: corpo no formato da documentação do Sienge (remade-installments v1): parcelas separadas por "/",
    datas do dia do lançamento, diferença a maior como juros e vencimentos que podem coincidir com as parcelas
    originais (o acordo corre junto com elas). */
-function corpoSienge(corpo, hoje) {
+function corpoSienge(corpo, hoje, opcoes) {
+  opcoes = opcoes || {};
   const ids = String(corpo.installments || "").split(/[,/;\s]+/).map((x) => String(x).replace(/\D/g, "")).filter(Boolean);
   return Object.assign({}, corpo, {
     installments: ids.join("/"),
@@ -112,7 +113,11 @@ function corpoSienge(corpo, hoje) {
     calculationDate: hoje,
     operationType: corpo.operationType || "R",
     differenceType: corpo.differenceType || "J",
-    paymentConditions: (corpo.paymentConditions || []).map((c) => Object.assign({ matchMaturities: "S" }, c))
+    // Os reparcelamentos já feitos no Sienge geram as parcelas como PM; "A1", "A2"… (faixas do acordo no Integra)
+    // não existem lá. O sinal segue como SA (cadastrado); sinalPM troca também o sinal por PM.
+    paymentConditions: (corpo.paymentConditions || []).map((c) => Object.assign({ matchMaturities: "S" }, c, {
+      conditionTypeId: c.conditionTypeId === "SA" && !opcoes.sinalPM ? "SA" : "PM"
+    }))
   });
 }
 
@@ -238,8 +243,9 @@ async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
         } catch (e1) {
           // 14/12/2026: o Sienge pede confirmLastReadjustmentDateChange em título com correção anual (parâmetro 291);
           // sem ele pode responder 500 sem motivo. Tenta mais uma vez sem alterar a data do último reajuste.
-          if (!(e1 && e1.status === 500)) throw e1;
-          await D.bol.sienge("/remade-installments", { method: "POST", body: Object.assign({}, env, { confirmLastReadjustmentDateChange: "N" }) });
+          // 14/12/2026: se o Sienge não aceitar o sinal como SA, tenta com o sinal também como PM.
+          if (!(e1 && e1.status === 500) || !(corpo.paymentConditions || []).some((c) => c.conditionTypeId === "SA")) throw e1;
+          await D.bol.sienge("/remade-installments", { method: "POST", body: corpoSienge(corpo, hoje, { sinalPM: true }) });
         }
       } catch (e) {
         const diag = await diagnosticoRemade(D, corpo).catch((x) => "diagnóstico falhou: " + ((x && x.message) || x));
