@@ -46,7 +46,7 @@
     comDados(dd, fn) { const k = this.dados; this.dados = dd; try { return fn(); } finally { this.dados = k; } },
 
     /** Árvores do cálculo da tela nos dois jeitos (Orçado e Forecast), uma vez por leitura. */
-    base() {
+    baseAbas() {
       const d = this.dados;
       if (!d) return null;
       if (this._base && this._base.d === d) return this._base;
@@ -206,7 +206,7 @@
     mesAte() { const c = this.corteTela(); return c ? MES[c - 1] : ""; },
     /** Abre a janela rápida de um item (plano, centro, produto, empresa) pelo nome. */
     abrirItem(qual, nome) {
-      const b = this.base();
+      const b = this.baseAbas();
       if (!b) return;
       const dm = b.o.D.dims[qual];
       if (!dm) return;
@@ -282,7 +282,7 @@
 
     /* ---------------- Resumo ---------------- */
     abaResumo() {
-      const b = this.base(), d = this.dados, t = this.nums(b.o.a.total, b.f && b.f.a.total), D = b.o.D;
+      const b = this.baseAbas(), d = this.dados, t = this.nums(b.o.a.total, b.f && b.f.a.total), D = b.o.D;
       const c = this.corteTela(), ano = Number(this.ano), hoje = new Date();
       const restante = c < 12 ? (c === 11 ? "dez" : `${MES[c]} a dez`) : "";
       const sentido = t.fech <= t.orcAno ? "abaixo" : "acima";
@@ -363,7 +363,7 @@
     abaArea() {
       const d = this.dados;
       if (!d.areas) return `<div class="oab-car">${d.areasErro ? "Não consegui separar por área: " + this.esc(d.areasErro) : "Separando por área… Na primeira vez do dia pode levar alguns minutos (lê o departamento de cada título no Sienge)."}</div>`;
-      const b = this.base(), t = this.nums(b.o.a.total, b.f && b.f.a.total);
+      const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total);
       const temFc = !!b.f;
       const cab = ["Área", "Orçado do ano"].concat(temFc ? ["Forecast"] : []).concat([`Orçado até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%", "Saldo do ano", "Fechamento estimado"]);
       const lin = (nome, n) => [nome, this.fM(n.orcAno)].concat(temFc ? [this.fM(n.fc)] : []).concat([this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte), this.fM(n.saldo), this.fM(n.fech)]);
@@ -389,7 +389,7 @@
 
     /* ---------------- Empresas e obras ---------------- */
     abaEmpresas() {
-      const b = this.base(), F = window.OrionFiltros, mapa = F ? F.mapaCcEmpresa() : {};
+      const b = this.baseAbas(), F = window.OrionFiltros, mapa = F ? F.mapaCcEmpresa() : {};
       const prods = (b.o.a.produtos || []).map((x) => ({ x, n: this.nums(x, b.idxF[x.id]), cc: String(x.id).split("|").pop(), nome: String(x.nome || "") }));
       // subproduto = "PRODUTO - PARTE" de um produto que também existe: fica embaixo dele e soma nele
       const pai = {};
@@ -419,7 +419,7 @@
         + this.card("Empresas e obras", this.tab(cab, rows), `R$ mil · ${(b.o.a.empresas || []).length} empresas · ${prods.length} produtos`);
     },
     abrirEmp(id) {
-      const b = this.base();
+      const b = this.baseAbas();
       if (id === "*") { const todas = (b.o.a.empresas || []).every((e) => this.empAbertas[e.id]); this.empAbertas = {}; if (!todas) (b.o.a.empresas || []).forEach((e) => { this.empAbertas[e.id] = true; }); }
       else this.empAbertas = Object.assign({}, this.empAbertas, { [id]: !this.empAbertas[id] });
       this.render();
@@ -427,7 +427,7 @@
 
     /* ---------------- Centros e planos ---------------- */
     abaCentros() {
-      const b = this.base(), D = b.o.D, gasto = this.ordCentros === "gasto";
+      const b = this.baseAbas(), D = b.o.D, gasto = this.ordCentros === "gasto";
       const ord = (l) => l.slice().sort((x, y) => gasto ? (y.n || 0) - (x.n || 0) : Math.abs(y.v) - Math.abs(x.v));
       const cab = (t) => [t, `Orç. até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%"];
       const rowsC = [];
@@ -446,21 +446,21 @@
     planosDoNo(no) {
       const out = {};
       const anda = (l) => (l || []).forEach((y) => {
-        if (y.tipo === "plano") { const n = this.nums(y, null), k = y.codigo || y.nome; const o = out[k] = out[k] || { nome: this.nomePlano(k), o: 0, n: 0 }; o.o += n.orcAte; o.n += n.pagoAte; return; }
+        if (y.tipo === "plano") { const n = this.nums(y, null), k = y.codigo || y.nome; const o = out[k] = out[k] || { nome: this.nomePlanoAbas(k), o: 0, n: 0 }; o.o += n.orcAte; o.n += n.pagoAte; return; }
         anda(y.filhos);
       });
       anda(no && no.filhos ? no.filhos : []);
       return Object.values(out).sort((x, y) => Math.abs(y.n - y.o) - Math.abs(x.n - x.o));
     },
-    nomePlano(cod) {
-      if (!this._nomesPl || this._nomesPl.d !== this.dados) { const m = {}; const b = this.base(); (b.o.D.dims.plano.todos || []).forEach((x) => { m[x.codigo] = x.nome; }); this._nomesPl = { d: this.dados, m }; }
+    nomePlanoAbas(cod) {
+      if (!this._nomesPl || this._nomesPl.d !== this.dados) { const m = {}; const b = this.baseAbas(); (b.o.D.dims.plano.todos || []).forEach((x) => { m[x.codigo] = x.nome; }); this._nomesPl = { d: this.dados, m }; }
       return this._nomesPl.m[cod] || cod;
     },
 
     /* ---------------- Mês a mês ---------------- */
     /** Linhas do mês a mês: { nome, o[12], n[12] (null depois do corte da tela) }. */
     linhasMes(qual) {
-      const b = this.base(), c = this.corteTela();
+      const b = this.baseAbas(), c = this.corteTela();
       const mk = (nome, o, n, extra) => Object.assign({ nome, o: o.slice(), n: n.map((v, i) => (i < c ? v : null)) }, extra || {});
       const arr = (x, k) => (x && Array.isArray(x[k]) ? x[k] : new Array(12).fill(0));
       if (qual === "area") return (this.dados.areas || []).map((ar) => mk(ar.nome, arr(ar.o, "ref"), arr(ar.o, "n")));
@@ -473,7 +473,7 @@
       });
     },
     abaMes() {
-      const b = this.base(), tot = b.o.a.total, c = this.corteTela(), cOf = Number(this.dados.corte) || 0, mA = this.mesAndamento();
+      const b = this.baseAbas(), tot = b.o.a.total, c = this.corteTela(), cOf = Number(this.dados.corte) || 0, mA = this.mesAndamento();
       const O = (tot.ref || []).slice(), N = (tot.n || []).map((v, i) => (i < c ? v : null));
       const mx = Math.max(1, ...O, ...N.filter((v) => v != null));
       const graf = `<div class="oab-gr" style="height:260px">${O.map((v, i) => `<div class="oab-col"><div class="oab-bars"><div class="oab-bo" style="height:${(v / mx) * 100}%" title="Orçado ${this.fM(v)}"><em>${this.fM(v)}</em></div><div class="oab-bn" style="height:${((N[i] || 0) / mx) * 100}%" title="Pago ${N[i] == null ? "–" : this.fM(N[i])}">${N[i] ? `<em>${this.fM(N[i])}</em>` : ""}</div></div><div class="oab-m ${i >= cOf && i < c ? "oab-nf" : ""}${i === mA ? " oab-and" : ""}">${MES[i]}</div></div>`).join("")}</div>
@@ -524,7 +524,7 @@
 
     /* ---------------- Forecast ---------------- */
     abaForecast() {
-      const d = this.dados, b = this.base();
+      const d = this.dados, b = this.baseAbas();
       if (!b.f) return `<div class="oab-car">Não há forecast de ${this.esc(this.ano)}.</div>`;
       if (!d.versoes) return `<div class="oab-car">${d.versoesErro ? "Não consegui ler as versões: " + this.esc(d.versoesErro) : this.esc(this._versPasso || "Lendo as versões do forecast…")}</div>`;
       const vs = d.versoes;
