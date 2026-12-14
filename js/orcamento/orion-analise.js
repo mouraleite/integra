@@ -164,6 +164,7 @@ function criarOrionAnalise(cfg) {
       .oan-res-t tr.vz td { color:#94a3b8; font-style:italic; text-align:left; }
       .oan-res-t tr.ft td { border-top:1px solid #e2e8f0; color:#64748b; text-align:left; font-size:0.72rem; white-space:normal; }
       .oan-res-3m { display:inline-block; margin-left:6px; padding:0 5px; border-radius:4px; background:#fee2e2; color:#991b1b; font-size:0.65rem; font-weight:700; flex-shrink:0; }
+      .oan-res-pl { font-size:0.68rem; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.2; }
       .oan-res-lei { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; margin:0 0 12px; padding:10px 14px; border:1px solid #c7e7d6; border-left:4px solid #1b8253; border-radius:0; background:#f6fbf8; font-size:0.82rem; line-height:1.55; color:#0f172a; }
       .oan-res-lei > b { color:#105436; font-size:0.8rem; } .oan-res-lei > span { flex:1 1 520px; } .oan-res-lei > i { font-style:normal; font-size:0.68rem; color:#64748b; }
       .oan-res-pe { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; font-size:0.75rem; color:#64748b; }
@@ -1664,9 +1665,17 @@ function criarOrionAnalise(cfg) {
       const n = x.per[per][kN] || 0, ref = x.per[per][kR] || 0;
       return { nome, codigo: x.codigo, n, ref, rb: ref, v: n - ref, m3, no: x };
     };
+    // centro → planos (14/12/2026): os 2 planos que mais pesam no centro, no mesmo sentido da variação dele
+    const planosDo = (cx) => {
+      const g = new Map();
+      const anda = (x) => { if (x.tipo !== "plano") return (x.filhos || []).forEach(anda); const y = conv(x); if (y.v == null) return; const k = String(x.codigo); const o = g.get(k) || { nome: y.nome, codigo: k, v: 0 }; o.v += y.v; g.set(k, o); };
+      (cx.no.filhos || []).forEach(anda);
+      return [...g.values()].filter((p) => Math.sign(p.v) === Math.sign(cx.v) && Math.abs(p.v) >= LIM).sort((p, q) => Math.abs(q.v) - Math.abs(p.v)).slice(0, 2);
+    };
     const dim = (titulo, qual, itens) => {
       const N = this.RES_QTD[qual] || 3;
       const lista = itens.map(conv);
+      if (qual === "centro") { const r = { titulo, qual, todos: lista.filter((x) => x.v != null), acima: lista.filter((x) => x.v != null && x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, N), abaixo: lista.filter((x) => x.v != null && x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, N) }; r.acima.concat(r.abaixo).forEach((x) => { x.pl = planosDo(x); }); return r; }
       return { titulo, qual, todos: lista.filter((x) => x.v != null), acima: lista.filter((x) => x.v != null && x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, N), abaixo: lista.filter((x) => x.v != null && x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, N) };
     };
     const t = a.total.per[per], tv = cfg.grupoPermitido ? this.valPer(a.total, per, mld).v : (t[kN] || 0) - (t[kR] || 0);
@@ -1774,7 +1783,7 @@ function criarOrionAnalise(cfg) {
       const peso = D.totalV && Math.sign(x.v) === Math.sign(D.totalV) ? x.v / D.totalV : null;
       const pesoTxt = peso != null ? ` · ${Math.round(peso * 100)}% da variação total` : "";
       const barra = peso != null ? ` style="background:linear-gradient(to left, rgba(100,116,139,0.16) ${Math.min(100, Math.round(peso * 100))}%, transparent 0)"` : "";
-      return `<tr class="r" onclick="${NOME}.abrirRapida('${qual}', '${lado}', ${i})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colRc} ${fm(orcV)}${orcComp ? ` · ${colR} do período ${fm(x.ref)}` : ""}${comA ? ` · ${colA} ${fm(x.ant)}` : ""} (${this.uTxt()})${pesoTxt} · clique para a análise rápida`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? this.curtoEmpresa(x.nome) : x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(orcV)}</td>${comA ? `<td>${fm(x.ant)}</td>` : ""}<td class="oan-res-v oan-c-${s.cor}"${barra}>${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${this.pctVar(x)}</td></tr>`;
+      return `<tr class="r" onclick="${NOME}.abrirRapida('${qual}', '${lado}', ${i})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colRc} ${fm(orcV)}${orcComp ? ` · ${colR} do período ${fm(x.ref)}` : ""}${comA ? ` · ${colA} ${fm(x.ant)}` : ""} (${this.uTxt()})${pesoTxt} · clique para a análise rápida`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? this.curtoEmpresa(x.nome) : x.nome)}</span>${tag}</div>${x.pl && x.pl.length ? `<div class="oan-res-pl">${x.pl.map((p) => `${this.esc(p.nome)} ${this.sinTela(p.v)}`).join(" · ")}</div>` : ""}</td><td>${fm(x.n)}</td><td>${fm(orcV)}</td>${comA ? `<td>${fm(x.ant)}</td>` : ""}<td class="oan-res-v oan-c-${s.cor}"${barra}>${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${this.pctVar(x)}</td></tr>`;
     };
     // faixa = botão da janela rápida; à direita, a soma dos itens da faixa (o "desvio" do Top N, pedido do Marcelo 11/12/2026)
     const faixa = (qual, lado, l) => {
