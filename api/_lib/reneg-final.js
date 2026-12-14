@@ -1,0 +1,248 @@
+/**
+ * 14/12/2026: fim da renegociação (etapas 7 a 9 da barra de etapas).
+ *  - estado {titulo}: proposta, TCD na Clicksign, TCD salvo no Sienge, reparcelamento e boleto (só datas e números);
+ *  - concluir {titulo, confirmoTeste}: com o TCD assinado por todos, salva o PDF assinado na unidade (se faltar),
+ *    lança o reparcelamento no Sienge (POST /remade-installments), gera o boleto da 1ª parcela do acordo depois do
+ *    sinal e manda ao e-mail do cliente pela caixa recebimentos@. Chamar de novo continua de onde parou.
+ * Regra de 09/12: o lançamento sai só com o OK do operador (este botão). Título de teste (sinalSimulado) exige
+ * confirmoTeste. Credenciais do Sienge e do Graph só nas variáveis da Vercel.
+ */
+const { tabela } = require("../../lib/dados-servidor");
+const { supabaseAdmin } = require("../../lib/supabase-admin");
+const { todayIsoSP } = require("../../lib/br-calendar");
+
+const CAIXA_RECEBIMENTOS = "recebimentos@mouraleite.com.br";
+const ESPERA_BOLETO_MS = 4000;
+const so = (v) => String(v == null ? "" : v).replace(/\D/g, "");
+const billDe = (v) => so(String(v || "").replace(/^B-/i, "").split("-")[0]);
+const dataBr = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : String(iso || ""); };
+const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const mascararEmail = (e) => String(e || "").replace(/^(.{2})[^@]*(@.).*?(\.[^.]+)$/, "$1***$2***$3");
+
+function lerCorpo(req) {
+  if (req.body && typeof req.body === "object") return Promise.resolve(req.body);
+  return new Promise((resolve, reject) => {
+    const partes = [];
+    let total = 0;
+    req.on("data", (c) => { total += c.length; if (total > 64 * 1024) { reject(new Error("Pedido grande demais.")); req.destroy(); return; } partes.push(c); });
+    req.on("end", () => { try { resolve(JSON.parse(Buffer.concat(partes).toString("utf8") || "{}")); } catch (e) { reject(new Error("JSON inválido.")); } });
+    req.on("error", reject);
+  });
+}
+
+function deps(o) {
+  o = o || {};
+  return {
+    tab: o.tabela || tabela,
+    bol: o.boleto || require("../../lib/boleto-cobranca"),
+    acomp: o.acompanha || require("../../lib/clicksign-acompanha"),
+    mail: o.mail || require("../../lib/graph-mail"),
+    sb: o.sb || (() => supabaseAdmin()),
+    hoje: o.hoje || todayIsoSP,
+    esperar: o.esperar || ((ms) => new Promise((ok) => setTimeout(ok, ms)))
+  };
+}
+
+/* Proposta do título: a concluída mais recente; sem ela, a mais recente de qualquer situação. */
+async function propostaDoTitulo(D, titulo) {
+  const lista = await D.tab("reneg_propostas").listar({ filtros: [["sale_id", "like", "%" + titulo + "%"]], limite: 50 });
+  const doTit = (lista || []).filter((p) => billDe(p.saleId) === titulo);
+  const ord = (p) => String(p.concluidaEm || p.createdAt || "");
+  doTit.sort((a, b) => ord(b).localeCompare(ord(a)));
+  return doTit.find((p) => p.status === "concluida") || doTit[0] || null;
+}
+
+/* TCD do título em relacionamento_docs_assinatura (tipo reneg), o mais recente com envelope. */
+async function tcdDoTitulo(D, titulo) {
+  const lista = await D.tab("relacionamento_docs_assinatura").listar({ filtros: [["tipo", "eq", "reneg"], ["titulo", "eq", titulo]], limite: 20 });
+  const com = (lista || []).filter((r) => r && r.clicksign && r.clicksign.envelopeId);
+  com.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  return com[0] || null;
+}
+
+const tcdFechado = (cs) => !!(cs && (cs.status === "closed" || cs.concluidoEm));
+
+async function estado(D, titulo) {
+  const p = await propostaDoTitulo(D, titulo);
+  const doc = await tcdDoTitulo(D, titulo);
+  const cs = (doc && doc.clicksign) || null;
+  return {
+    titulo,
+    proposta: p ? {
+      id: p.id, status: p.status, sinalPago: !!p.sinalPago, sinalSimulado: !!p.sinalSimulado,
+      concluidaEm: p.concluidaEm || "", siengeRenegEm: p.siengeRenegEm || "", boletoEnviadoEm: p.boletoEnviadoEm || "",
+      boletoVenc: p.boletoVenc || "", boletoEmail: p.boletoEmail || "", boletoPendente: p.boletoPendente || ""
+    } : null,
+    tcd: cs ? {
+      envelopeId: cs.envelopeId, status: cs.status || "", enviadoEm: cs.enviadoEm || (doc && doc.createdAt) || "",
+      concluidoEm: cs.concluidoEm || "", siengeSalvoEm: cs.siengeSalvoEm || "", siengeErro: cs.siengeErro || "",
+      pessoas: (Array.isArray(cs.pessoas) ? cs.pessoas : []).map((x) => ({ nome: x.nome || "", papel: x.papel || "", etapa: x.etapa, situacao: x.situacao || "", assinouEm: x.assinouEm || "", prazo: x.prazo || "", atrasado: !!x.atrasado }))
+    } : null
+  };
+}
+
+/* Parcelas do título no Sienge (paginado). */
+async function parcelasDoTitulo(D, billId) {
+  const todas = [];
+  for (let off = 0; off < 4000; off += 200) {
+    const j = await D.bol.sienge("/accounts-receivable/receivable-bills/" + billId + "/installments?limit=200&offset=" + off);
+    const rows = (j && (j.results || (Array.isArray(j) ? j : null))) || [];
+    if (!rows.length) break;
+    todas.push(...rows);
+    if (rows.length < 200) break;
+  }
+  return todas;
+}
+
+const saldoDe = (i) => Number(i.balanceDue != null ? i.balanceDue : (i.balance != null ? i.balance : i.openValue)) || 0;
+const vencDe = (i) => String(i.dueDate || i.installmentDueDate || "").slice(0, 10);
+const idDe = (i) => Number(i.installmentId != null ? i.installmentId : i.id);
+
+/* 1ª parcela do acordo depois do sinal: a aberta com vencimento igual ao firstPayment da condição A1; sem ela, a 1ª
+   aberta a partir de hoje. */
+function parcelaDoAcordo(parcelas, corpo, hoje) {
+  const conds = (corpo && Array.isArray(corpo.paymentConditions)) ? corpo.paymentConditions : [];
+  const a1 = conds.find((c) => c && c.conditionTypeId === "A1") || conds.find((c) => c && c.conditionTypeId !== "SA");
+  const alvo = a1 && String(a1.firstPayment || "").slice(0, 10);
+  const abertas = parcelas.filter((i) => saldoDe(i) > 0.009 && vencDe(i)).sort((a, b) => vencDe(a).localeCompare(vencDe(b)));
+  return (alvo && abertas.find((i) => vencDe(i) === alvo)) || abertas.find((i) => vencDe(i) >= hoje) || null;
+}
+
+function htmlEmail(nome, venc, valor, linha) {
+  return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">'
+    + '<div style="background:#2b5d49;color:#fff;padding:18px 22px;font-size:18px;font-weight:bold">Moura Leite Loteamentos</div>'
+    + '<div style="padding:22px;color:#1f2937;font-size:15px;line-height:1.5">'
+    + "<p>Olá" + (nome ? ", " + nome.split(" ")[0] : "") + "!</p>"
+    + "<p>Sua renegociação foi concluída. Segue em anexo o boleto da <b>1ª parcela do acordo</b>, com vencimento em <b>" + dataBr(venc) + "</b>, no valor de <b>" + brl(valor) + "</b>.</p>"
+    + (linha ? '<p style="background:#f1f5f3;border-radius:8px;padding:10px 12px;font-family:monospace;font-size:13px;word-break:break-all">' + linha + "</p>" : "")
+    + "<p>Qualquer dúvida, fale com a nossa central: 4020-2109.</p></div></div>";
+}
+
+async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
+  const hoje = D.hoje();
+  const p = await propostaDoTitulo(D, titulo);
+  if (!p) return { ok: false, etapa: 1, motivo: "Não há proposta de renegociação deste título." };
+  if (p.status !== "concluida") return { ok: false, etapa: 4, motivo: "O termo de confissão (TCD) ainda não foi gerado." };
+  let doc = await tcdDoTitulo(D, titulo);
+  if (!doc) return { ok: false, etapa: 5, motivo: "O TCD ainda não foi enviado para a Clicksign." };
+  let cs = doc.clicksign;
+  if (!tcdFechado(cs)) {
+    try { await D.acomp.atualizar(doc); } catch (e) {}
+    doc = await tcdDoTitulo(D, titulo);
+    cs = doc && doc.clicksign;
+    if (!tcdFechado(cs)) return { ok: false, etapa: 6, motivo: "O TCD ainda não foi assinado por todos na Clicksign." };
+  }
+  const tabDocs = D.tab("relacionamento_docs_assinatura");
+  if (!cs.siengeSalvoEm) {
+    try {
+      await D.acomp.salvarAssinadoSienge(doc, cs);
+      cs = Object.assign({}, cs, { siengeSalvoEm: new Date().toISOString(), siengeErro: "" });
+      await tabDocs.gravar(doc.id, { clicksign: cs }, { merge: true });
+    } catch (e) {
+      return { ok: false, etapa: 7, motivo: "Não consegui salvar o TCD assinado na unidade do Sienge: " + ((e && e.message) || e) };
+    }
+  }
+  const tabProp = D.tab("reneg_propostas");
+  const propId = p.id;
+  if (!p.siengeRenegEm) {
+    if (p.sinalSimulado && corpoReq.confirmoTeste !== true) {
+      return { ok: false, etapa: 8, http: 409, teste: true, motivo: "Título de TESTE: confirme que é para lançar de verdade no Sienge e enviar o boleto ao e-mail do cliente." };
+    }
+    if (!p.codigoAuth) return { ok: false, etapa: 8, motivo: "A proposta não tem o código do acordo autenticado." };
+    const tabAuth = D.tab("documentos_autenticados");
+    const prova = await tabAuth.obter(p.codigoAuth);
+    if (!prova || prova.tipo !== "acordo" || !prova.reparcelamento) return { ok: false, etapa: 8, motivo: "Acordo autenticado sem o reparcelamento." };
+    if (prova.substituido) return { ok: false, etapa: 8, motivo: "Este acordo foi substituído por outro." };
+    if (!prova.reparcelamentoEnviado) {
+      const corpo = prova.reparcelamento;
+      if (!(Number(corpo.billReceivableId) > 0) || !corpo.installments || !(corpo.paymentConditions || []).length) {
+        return { ok: false, etapa: 8, motivo: "O acordo não tem parcelas suficientes para o reparcelamento." };
+      }
+      try {
+        await D.bol.sienge("/remade-installments", { method: "POST", body: corpo });
+      } catch (e) {
+        return { ok: false, etapa: 8, motivo: "O Sienge recusou o reparcelamento: " + ((e && e.message) || e) };
+      }
+      await tabAuth.gravar(p.codigoAuth, { reparcelamentoEnviado: true, reparcelamentoEnviadoEm: new Date().toISOString() }, { merge: true });
+    }
+    p.siengeRenegEm = new Date().toISOString();
+    p.siengeRenegPor = email;
+    await tabProp.gravar(propId, { siengeRenegEm: p.siengeRenegEm, siengeRenegPor: email }, { merge: true });
+    p._reparcelamento = prova.reparcelamento;
+  }
+  if (!p.boletoEnviadoEm) {
+    let corpo = p._reparcelamento;
+    if (!corpo && p.codigoAuth) { const pv = await D.tab("documentos_autenticados").obter(p.codigoAuth); corpo = pv && pv.reparcelamento; }
+    const parcelas = await parcelasDoTitulo(D, titulo);
+    const parc = parcelaDoAcordo(parcelas, corpo || p.reparcelamento, hoje);
+    if (!parc) return { ok: false, etapa: 9, motivo: "Não achei a 1ª parcela do acordo em aberto no Sienge." };
+    const instId = idDe(parc);
+    let sv = await D.bol.segundaVia(titulo, instId).catch(() => null);
+    if (!(sv && sv.url)) {
+      const bill = await D.bol.sienge("/accounts-receivable/receivable-bills/" + titulo).catch(() => null);
+      const cc = String((bill && (bill.costCenterId || (bill.costCentersId && bill.costCentersId[0]))) || doc.centroId || "");
+      if (!cc) return { ok: false, etapa: 9, motivo: "Título sem centro de custo para gerar o boleto." };
+      const { companyId, conta } = await D.bol.contaDoCentroCusto(cc);
+      await D.bol.sienge("/prepayment-slip-register/", { method: "POST", body: {
+        companyId: String(companyId), installments: [{ billId: String(titulo), installmentId: instId }], accountNumber: conta,
+        newDueDate: vencDe(parc), groupBy: "CUSTOMER", matchDueDate: "ALL", percentPresentValue: 0, calculatePresentValue: false, correctAnnualInstallment: false
+      } });
+      for (let k = 0; k < 5 && !(sv && sv.url); k++) { await D.esperar(ESPERA_BOLETO_MS); sv = await D.bol.segundaVia(titulo, instId).catch(() => null); }
+      if (!(sv && sv.url)) {
+        await tabProp.gravar(propId, { boletoPendente: "Boleto gerado; o banco ainda não liberou. Clique de novo em alguns minutos." }, { merge: true });
+        return { ok: false, etapa: 9, motivo: "Boleto gerado no Sienge; ele leva alguns minutos para ficar disponível. Clique de novo daqui a pouco." };
+      }
+    }
+    const pdf = await D.bol.boletoPdf(titulo, instId);
+    const cli = await D.bol.sienge("/customers/" + so(p.customerId)).catch(() => null);
+    const emailCli = String((cli && (cli.email || (Array.isArray(cli.emails) && cli.emails[0]) || "")) || "").trim();
+    const valor = saldoDe(parc);
+    const base = { boletoParcela: instId, boletoVenc: vencDe(parc), boletoValor: valor };
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailCli)) {
+      await tabProp.gravar(propId, Object.assign({}, base, { boletoPendente: "Cliente sem e-mail no cadastro do Sienge: baixe o boleto e envie por outro canal." }), { merge: true });
+      return { ok: false, etapa: 9, semEmail: true, motivo: "O cliente não tem e-mail no cadastro do Sienge. O boleto foi gerado: baixe e envie por outro canal.", boletoUrl: sv.url };
+    }
+    await D.mail.sendMail({
+      from: CAIXA_RECEBIMENTOS, to: emailCli,
+      subject: "Renegociação concluída · boleto da 1ª parcela do acordo",
+      html: htmlEmail(String((cli && cli.name) || p.customerName || ""), vencDe(parc), valor, pdf.linha),
+      attachments: [{ name: "boleto-" + titulo + "-" + instId + ".pdf", contentType: "application/pdf", contentBytes: Buffer.from(pdf.buf).toString("base64") }]
+    });
+    p.boletoEnviadoEm = new Date().toISOString();
+    await tabProp.gravar(propId, Object.assign({}, base, { boletoEnviadoEm: p.boletoEnviadoEm, boletoEmail: mascararEmail(emailCli), boletoPendente: "" }), { merge: true });
+    try {
+      const sb = D.sb();
+      await sb.from("customer_notes").upsert({
+        id: "reneg-final-" + so(p.customerId) + "-" + titulo + "-" + Date.now(), customer_id: String(p.customerId), date: p.boletoEnviadoEm,
+        author: nomeUsuario || email, canal: "Renegociação concluída", iniciativa: "Ativo", reminder: "", promise_status: null,
+        text: "RENEGOCIAÇÃO DO TÍTULO " + titulo + " LANÇADA NO SIENGE. BOLETO DA 1ª PARCELA DO ACORDO (" + dataBr(vencDe(parc)) + ", " + brl(valor) + ") ENVIADO A " + mascararEmail(emailCli).toUpperCase() + ".",
+        sale_id: titulo, receivable_bill_id: titulo, pinned: false, origem: "reneg-final", updated_at: p.boletoEnviadoEm
+      }, { onConflict: "id" });
+    } catch (e) { console.warn("[reneg-final] ocorrência", e && e.message); }
+  }
+  return { ok: true, etapa: 10, siengeRenegEm: p.siengeRenegEm, boletoEnviadoEm: p.boletoEnviadoEm };
+}
+
+async function handler(req, res, o) {
+  const email = String(req.integraEmail || "").toLowerCase();
+  if (!email) return res.status(401).json({ error: "Faça login no Integra." });
+  try {
+    const D = deps(o);
+    const b = req.method === "GET" ? (req.query || {}) : await lerCorpo(req);
+    const titulo = billDe(b.titulo);
+    if (!titulo) return res.status(400).json({ error: "Título não informado." });
+    if ((b.acao || "estado") === "estado") return res.status(200).json(await estado(D, titulo));
+    if (b.acao === "concluir") {
+      const r = await concluir(D, titulo, b, email, String(b.nomeUsuario || "").slice(0, 80));
+      console.log("[reneg-final]", JSON.stringify({ por: email, titulo, ok: r.ok, etapa: r.etapa }));
+      return res.status(r.http || 200).json(r);
+    }
+    return res.status(400).json({ error: "Ação inválida." });
+  } catch (e) {
+    console.error("[reneg-final]", e);
+    return res.status(500).json({ error: String((e && e.message) || e) });
+  }
+}
+
+module.exports = handler;
+module.exports._t = { concluir, estado, parcelaDoAcordo, mascararEmail };

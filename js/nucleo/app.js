@@ -25818,7 +25818,10 @@ async function renegGravarPropostaAceite(results) {
   const msg = "Gravar a proposta: sinal de " + fmtR(results.sinalValue) + " + " + (Number(results.instQty) || 0) + "× de " + fmtR(results.installmentValue) + "?\n\n"
     + "Os valores (inclusive multa e juros de hoje) ficam congelados. O cliente tem até " + renegIsoBr(aceiteAte) + " para dar o aceite; "
     + "a proposta vale até " + renegIsoBr(jan.fimDoMes) + ". Com o aceite, gere a proposta com o QR Code.";
-  const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+  // 14/12/2026 (Z89): pop-up da etapa 1 com a proposta, os prazos e a barra de etapas (reneg-etapas.js).
+  const ok = typeof window.renegModalGravar === "function"
+    ? await window.renegModalGravar(results, { aceiteAte: aceiteAte, validaAte: jan.fimDoMes, hoje: hoje })
+    : (typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg));
   if (!ok) return null;
   let salva;
   try {
@@ -25832,7 +25835,7 @@ async function renegGravarPropostaAceite(results) {
   renegRegistrarOcorrenciaProposta(salva, "gravada");
   renegMontarAvisoProposta(salva, false);
   window.atualizarBotaoReneg();
-  alert("Proposta gravada e registrada nas ocorrências. Prazo para o aceite do cliente: " + renegIsoBr(aceiteAte) + ".");
+  alert("Proposta gravada (etapa 1 de 9). Aceite do cliente até " + renegIsoBr(aceiteAte) + ".");
   return salva;
 }
 
@@ -25893,7 +25896,8 @@ function renegMontarAvisoProposta(p, pago) {
       box.innerHTML += ' <button type="button" class="btn btn-secondary" style="margin-left:6px;padding:2px 10px;font-size:0.8rem;background:#fef3c7;border-color:#f59e0b;color:#92400e;" onclick="renegConfirmarSinalTeste()">🧪 Confirmar pagamento do sinal (teste)</button>';
     }
   }
-  if (p.sinalSimulado) box.innerHTML += '<div style="margin-top:6px;color:#92400e;font-weight:600;">🧪 Título de teste: sinal confirmado manualmente. O reparcelamento não vai para o Sienge.</div>';
+  if (p.sinalSimulado) box.innerHTML += '<div style="margin-top:6px;color:#92400e;font-weight:600;">🧪 Título de teste: sinal confirmado manualmente. O lançamento no Sienge pede uma confirmação extra.</div>';
+  if (window.RenegEtapas) window.RenegEtapas.pintarNoAviso(box, p);
 };
 
 window.renegChecarPropostaAtiva = async function() {
@@ -26727,9 +26731,8 @@ window.conferirReparcelamentoPorCodigo = async function(codigo) {
     if (window.DadosCobranca) {
       const lista = await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 });
       const p = lista && lista[0];
-      if (p && p.sinalSimulado) {
-        return { ok: false, motivo: "teste", detalhe: "Acordo de teste (título " + corpo.billReceivableId + "): o sinal foi confirmado manualmente e o reparcelamento não vai para o Sienge." };
-      }
+      // 14/12/2026: acordo de teste não é mais bloqueado; o lançamento pede uma confirmação extra (subir…).
+      var ehTeste = !!(p && p.sinalSimulado);
       if (p && !p.sinalPago && p.status !== "concluida") {
         return { ok: false, motivo: "sinal-pendente", detalhe: "O sinal deste acordo ainda não aparece como pago. O lançamento no Sienge fica liberado depois do sinal." };
       }
@@ -26747,7 +26750,7 @@ window.conferirReparcelamentoPorCodigo = async function(codigo) {
     "Título " + corpo.billReceivableId + (prova.unidade ? " · " + prova.unidade : ""),
     "Parcelas reparceladas: " + String(corpo.installments).split(",").length + " (" + corpo.installments + ")"
   ].concat(linhas).join("\n");
-  return { ok: true, resumo: resumo, corpo: corpo, prova: prova };
+  return { ok: true, resumo: (typeof ehTeste !== "undefined" && ehTeste ? "🧪 TÍTULO DE TESTE: o lançamento é REAL no Sienge.\n" : "") + resumo, corpo: corpo, prova: prova };
 };
 
 window.subirReparcelamentoPorCodigo = async function(codigo) {
@@ -26757,10 +26760,13 @@ window.subirReparcelamentoPorCodigo = async function(codigo) {
   const prova = await docsAuth.obter(codigo);
   if (!prova) return vazio;
   if (prova.tipo !== "acordo" || !prova.reparcelamento) return vazio;
-  // 14/12/2026: acordo de teste (sinal confirmado à mão) nunca vai ao Sienge.
+  // 14/12/2026: acordo de teste (sinal confirmado à mão) só vai ao Sienge com uma confirmação extra, em vermelho.
   try {
     const lt = window.DadosCobranca ? await window.DadosCobranca.tabela("reneg_propostas").listar({ filtros: [["codigo_auth", "eq", codigo]], limite: 1 }) : [];
-    if (lt && lt[0] && lt[0].sinalSimulado) return { ok: false, motivo: "teste", detalhe: "Acordo de teste: o reparcelamento não vai para o Sienge." };
+    if (lt && lt[0] && lt[0].sinalSimulado) {
+      const ok = typeof window.renegConfirmarLancamentoTeste === "function" ? await window.renegConfirmarLancamentoTeste() : false;
+      if (!ok) return { ok: false, motivo: "teste", detalhe: "Lançamento do título de teste cancelado." };
+    }
   } catch (e) {}
   if (prova.substituido) return { ok: false, motivo: "substituido" };
   if (prova.reparcelamentoEnviado) return { ok: false, motivo: "ja-enviado" };

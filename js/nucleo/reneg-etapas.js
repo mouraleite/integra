@@ -1,0 +1,307 @@
+/* 14/12/2026 (Z89): a renegociação em 9 etapas.
+   - renegEtapaAtual(p, tcd) / renegEtapasHtml(info): a barra de etapas (feitas com ✓ e data, atual em destaque);
+   - renegModalGravar(results, ctx): pop-up da etapa 1 (no lugar do confirm de "Gravar a proposta");
+   - a barra no aviso da proposta (tela da renegociação), com o botão das etapas 8 e 9 quando o TCD está assinado;
+   - Ocorrências e Promessas › "Status da renegociação": uma janela com cada proposta do cliente, a barra e o botão
+     do próximo passo quando ele depende de uma pessoa.
+   O fim (Sienge + boleto + e-mail) roda no servidor: /api/reneg-final (estado / concluir). */
+(function () {
+  "use strict";
+
+  const ETAPAS = [
+    "Gravar a proposta",
+    "Aceite do cliente e proposta com QR Code",
+    "Pagamento do sinal confirmado",
+    "Termo de confissão de dívida (TCD) gerado",
+    "TCD enviado para a Clicksign",
+    "Assinado por todos",
+    "TCD assinado salvo na unidade do Sienge",
+    "Renegociação lançada no Sienge",
+    "Boleto da 1ª parcela do acordo enviado ao cliente"
+  ];
+  const HUMANAS = { 2: true, 3: true, 4: true, 5: true, 6: true, 8: true, 9: true };
+
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const br = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
+  const billDe = (v) => String(v || "").replace(/^B-/i, "").split("-")[0].replace(/\D/g, "");
+  const tcdFechado = (t) => !!(t && (t.status === "closed" || t.concluidoEm));
+
+  /* Etapa atual (1 a 9; 10 = tudo feito) e as datas de cada etapa feita. */
+  function renegEtapaAtual(p, tcd) {
+    p = p || {};
+    const feito = {};
+    const ok = (n, data) => { feito[n] = data || "ok"; };
+    if (p.id || p.customerId) ok(1, p.gravadaEm || p.dataBase || p.createdAt);
+    if (p.status === "ativa" || p.status === "concluida" || p.aceitaEm) ok(2, p.aceitaEm || p.createdAt);
+    if (p.sinalPago) ok(3, p.sinalPagoEm);
+    if (p.status === "concluida") ok(4, p.concluidaEm);
+    if (tcd && tcd.envelopeId) ok(5, tcd.enviadoEm);
+    if (tcdFechado(tcd)) ok(6, tcd.concluidoEm);
+    if (tcd && tcd.siengeSalvoEm) ok(7, tcd.siengeSalvoEm);
+    if (p.siengeRenegEm || p.reparcelamentoEnviado) ok(8, p.siengeRenegEm || p.reparcelamentoEnviadoEm);
+    if (p.boletoEnviadoEm) ok(9, p.boletoEnviadoEm);
+    let atual = 10;
+    for (let n = 1; n <= 9; n++) if (!feito[n]) { atual = n; break; }
+    return { atual, feito, expirada: p.status === "expirada" };
+  }
+
+  function renegEtapasHtml(info) {
+    info = info || { atual: 1, feito: {} };
+    const itens = ETAPAS.map((nome, i) => {
+      const n = i + 1;
+      const f = info.feito && info.feito[n];
+      const cls = f ? "ok" : (n === info.atual ? (info.expirada ? "exp" : "atual") : "");
+      const data = f && f !== "ok" ? br(f) : "";
+      return '<li class="rg-et ' + cls + '" title="' + esc(nome) + '"><span class="rg-et-n">' + (f ? "✓" : n) + '</span>'
+        + '<span class="rg-et-t">' + esc(nome) + "</span>" + (data ? '<span class="rg-et-d">' + data + "</span>" : "") + "</li>";
+    }).join("");
+    const topo = info.atual > 9 ? "Renegociação concluída" : (info.expirada ? "Proposta expirada na etapa " + info.atual : "Estamos na etapa " + info.atual + " de 9: " + ETAPAS[info.atual - 1]);
+    return '<div class="rg-etapas"><div class="rg-etapas-topo">' + esc(topo) + '</div><ol class="rg-etapas-lista">' + itens + "</ol></div>";
+  }
+
+  async function api(acao, corpo) {
+    const r = await fetch("/api/reneg-final", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ acao }, corpo || {})) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok && !(j && j.etapa)) throw new Error((j && j.error) || ("Erro " + r.status));
+    return j;
+  }
+  const estadoTitulo = (titulo) => api("estado", { titulo });
+
+  /* Janela padrão: um "Fechar" laranja no cabeçalho. Devolve { el, fechar }. */
+  function abrirJanela(titulo, corpo, rodape, aoFechar) {
+    const ov = document.createElement("div");
+    ov.className = "rg-modal-fundo";
+    ov.innerHTML = '<div class="rg-modal" role="dialog" aria-modal="true"><div class="rg-modal-cab"><h3>' + esc(titulo) + '</h3>'
+      + '<button type="button" class="btn btn-fechar" data-rg-fechar>Fechar</button></div><div class="rg-modal-corpo">' + corpo + "</div>"
+      + (rodape ? '<div class="rg-modal-rod">' + rodape + "</div>" : "") + "</div>";
+    document.body.appendChild(ov);
+    const fechar = (v) => { ov.remove(); if (aoFechar) aoFechar(v); };
+    ov.querySelector("[data-rg-fechar]").onclick = () => fechar(false);
+    ov.addEventListener("keydown", (e) => { if (e.key === "Escape") fechar(false); });
+    return { el: ov, fechar };
+  }
+
+  /* Etapa 1: pop-up de gravar a proposta. ctx = { aceiteAte, validaAte, hoje }. */
+  function renegModalGravar(results, ctx) {
+    results = results || {};
+    ctx = ctx || {};
+    const qtd = Number(results.instQty) || 0;
+    const parc = Number(results.installmentValue) || 0;
+    const sinal = Number(results.sinalValue) || 0;
+    const forma = results.cenario === "somar" ? "Somar às próximas parcelas" : (results.cenario === "diluir" ? "Diluir nas parcelas a vencer" : (results.cenario === "cartao" ? "Cartão de crédito" : "Acordo separado"));
+    const prim = String(results.firstDueDate || results.firstDueDateStr || "").slice(0, 10);
+    let ult = "";
+    if (prim && qtd > 0) { const d = new Date(prim + "T12:00:00"); d.setMonth(d.getMonth() + qtd - 1); ult = d.toISOString().slice(0, 10); }
+    const sinalDue = String(results.sinalDueStr || "").slice(0, 10);
+    const total = results.grossDebt != null ? Number(results.grossDebt) : null;
+    const linha = (r, v, forte) => '<div class="rg-l"><span>' + esc(r) + "</span><b" + (forte ? ' class="rg-forte"' : "") + ">" + v + "</b></div>";
+    const corpo = renegEtapasHtml({ atual: 1, feito: {} })
+      + '<div class="rg-cards"><div class="rg-card"><h4>A proposta</h4>'
+      + linha("Forma", esc(forma))
+      + (total != null && total > 0 ? linha("Valor renegociado", brl(total)) : "")
+      + linha("Sinal", brl(sinal) + (sinalDue ? " · vence " + br(sinalDue) : ""))
+      + linha("Parcelas", qtd + "× de " + brl(parc))
+      + (prim ? linha("1º vencimento", br(prim)) : "")
+      + (ult ? linha("Último vencimento", br(ult)) : "")
+      + linha("Total do acordo", brl(sinal + qtd * parc), true)
+      + '</div><div class="rg-card"><h4>Prazos</h4>'
+      + linha("Multa e juros", "congelados em " + br(ctx.hoje))
+      + linha("Aceite do cliente até", br(ctx.aceiteAte) + " (2 dias úteis)")
+      + linha("Proposta vale até", br(ctx.validaAte))
+      + (sinalDue ? linha("Sinal pago até", br(sinalDue)) : "")
+      + "</div></div>"
+      + '<div class="rg-prox">➡️ <b>Próximo passo:</b> com o aceite do cliente, gere a proposta com QR Code (etapa 2).</div>';
+    return new Promise((resolve) => {
+      const j = abrirJanela("Renegociação · Etapa 1 de 9: gravar a proposta", corpo,
+        '<button type="button" class="btn btn-primary" data-rg-gravar>Gravar proposta</button>', resolve);
+      j.el.querySelector("[data-rg-gravar]").onclick = () => j.fechar(true);
+      j.el.querySelector("[data-rg-gravar]").focus();
+    });
+  }
+
+  /* ---------- barra no aviso da proposta (tela da renegociação) ---------- */
+  async function pintarNoAviso(box, p) {
+    if (!box || !p) return;
+    let barra = box.querySelector(".rg-etapas-aviso");
+    if (!barra) { barra = document.createElement("div"); barra.className = "rg-etapas-aviso"; box.insertBefore(barra, box.firstChild); }
+    barra.innerHTML = renegEtapasHtml(renegEtapaAtual(p, null));
+    if (p.status !== "concluida") return;
+    const titulo = billDe(p.saleId);
+    try {
+      const e = await estadoTitulo(titulo);
+      const pp = Object.assign({}, p, (e && e.proposta) || {});
+      const info = renegEtapaAtual(pp, e && e.tcd);
+      barra.innerHTML = renegEtapasHtml(info);
+      if (info.atual >= 7 && info.atual <= 9 && tcdFechado(e && e.tcd)) {
+        barra.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-primary rg-btn-final">Lançar renegociação no Sienge e enviar o boleto (etapas 8 e 9)</button>');
+        barra.querySelector(".rg-btn-final").onclick = () => concluir(pp, () => pintarNoAviso(box, p));
+      }
+    } catch (err) { /* sem a rota, fica a barra das etapas 1 a 4 */ }
+  }
+
+  async function renegConfirmarLancamentoTeste() {
+    const msg = "Título de TESTE: isto lança a renegociação DE VERDADE no Sienge e envia o boleto ao e-mail do cliente. Confirmar?";
+    return new Promise((resolve) => {
+      const j = abrirJanela("Confirmar lançamento real", '<div class="rg-alerta-vermelho">' + esc(msg) + "</div>",
+        '<button type="button" class="btn btn-primary" style="background:#dc2626" data-rg-sim>Sim, lançar de verdade</button>', resolve);
+      j.el.querySelector("[data-rg-sim]").onclick = () => j.fechar(true);
+    });
+  }
+
+  async function concluir(p, depois) {
+    const titulo = billDe(p.saleId);
+    const u = (window.AppState && AppState.currentUser) || {};
+    const nomeUsuario = u.name || u.nome || "";
+    let r;
+    try {
+      r = await api("concluir", { titulo, nomeUsuario });
+      if (r && r.teste) {
+        if (!(await renegConfirmarLancamentoTeste())) return;
+        r = await api("concluir", { titulo, nomeUsuario, confirmoTeste: true });
+      }
+    } catch (e) { alert("Não consegui concluir: " + ((e && e.message) || e)); return; }
+    if (r && r.ok) alert("Renegociação lançada no Sienge e boleto da 1ª parcela enviado ao cliente.");
+    else if (r) {
+      alert("Parou na etapa " + r.etapa + ": " + (r.motivo || ""));
+      if (r.boletoUrl) window.open(r.boletoUrl, "_blank");
+    }
+    if (window.carregarRenegPropostas) { try { await window.carregarRenegPropostas(true); } catch (e) {} }
+    if (depois) depois();
+  }
+
+  /* ---------- Ocorrências e Promessas › Status da renegociação ---------- */
+  function propostasDoCliente(cid) {
+    const out = [];
+    const map = window._renegPropostasMap;
+    if (!map || !cid) return out;
+    map.forEach((p) => { if (p && String(p.customerId || "") === String(cid)) out.push(p); });
+    out.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    return out;
+  }
+
+  function atualizarBotaoStatus() {
+    const btn = document.getElementById("btn-reneg-status");
+    if (!btn) return;
+    const cid = window.AppState && AppState.selectedCustomerId;
+    btn.style.display = propostasDoCliente(cid).length ? "inline-flex" : "none";
+  }
+
+  function registrarOcorrencia(p, texto, etapa) {
+    try {
+      if (!window.AppState || !p.customerId) return;
+      const cid = String(p.customerId);
+      AppState.notes = AppState.notes || {};
+      const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+      const u = AppState.currentUser || {};
+      lista.unshift({ id: "reneg-etapa-" + p.id + "-" + etapa + "-" + Date.now(), date: new Date().toISOString(), author: u.name || u.nome || u.email || "",
+        canal: "Integra", iniciativa: "Ativo", text: "Renegociação título " + billDe(p.saleId) + ": " + texto + " (etapa " + etapa + ").", saleId: billDe(p.saleId), promiseStatus: null });
+      if (window.saveNotesToFirebase) window.saveNotesToFirebase(cid);
+      if (typeof window.renderCustomerOccurrences === "function") window.renderCustomerOccurrences();
+    } catch (e) {}
+  }
+
+  async function abrirReneg(p) {
+    const saleId = billDe(p.saleId);
+    const cid = p.customerId;
+    const atual = window.AppState && String(AppState.selectedSaleId || "");
+    if (billDe(atual) !== saleId && typeof window.viewCustomerCard === "function") await window.viewCustomerCard(cid, saleId);
+    const b = document.getElementById("btn-renegotiate-page");
+    if (b) b.click();
+  }
+
+  async function confirmarSinalTesteDe(p) {
+    const ok = typeof window.mouraConfirm === "function"
+      ? await window.mouraConfirm("TESTE: confirmar que o sinal de " + brl(p.sinalValue) + " foi pago?")
+      : confirm("TESTE: confirmar que o sinal foi pago?");
+    if (!ok) return false;
+    const em = new Date().toISOString();
+    const tab = window.DadosCobranca && window.DadosCobranca.tabela("reneg_propostas");
+    if (tab) await tab.gravar(p.id, { sinalPago: true, sinalPagoEm: em, sinalSimulado: true }, { merge: true });
+    Object.assign(p, { sinalPago: true, sinalPagoEm: em, sinalSimulado: true });
+    registrarOcorrencia(p, "sinal confirmado (teste)", 3);
+    return true;
+  }
+
+  async function clicksign(acao, envelopeId) {
+    const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao, envelopeId }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j && j.error) || ("Erro " + r.status));
+    return j;
+  }
+
+  function blocoProposta(p, e) {
+    const pp = Object.assign({}, p, (e && e.proposta) || {});
+    const tcd = e && e.tcd;
+    const info = renegEtapaAtual(pp, tcd);
+    const titulo = billDe(p.saleId);
+    const resumo = "Sinal de " + brl(p.sinalValue) + (p.sinalDue ? " até " + br(p.sinalDue) : "") + " · " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue)
+      + (p.aceiteAte && info.atual <= 2 ? " · aceite até " + br(p.aceiteAte) : "") + (p.validaAte ? " · vale até " + br(p.validaAte) : "");
+    let prox = "";
+    const a = info.atual;
+    const teste = typeof window.renegTituloEmTeste === "function" && window.renegTituloEmTeste(titulo);
+    if (info.expirada) prox = '<div class="rg-prox">Proposta expirada. Para seguir, faça uma proposta nova na tela da renegociação.</div><button class="btn btn-outline" data-rg="abrir">Abrir a renegociação</button>';
+    else if (a === 2) prox = '<button class="btn btn-primary" data-rg="abrir">Abrir a renegociação para gerar a proposta com QR Code</button>';
+    else if (a === 3) prox = '<div class="rg-prox">O sinal ainda não aparece como pago.</div>' + (teste ? '<button class="btn btn-primary" data-rg="sinal-teste">🧪 Confirmar pagamento do sinal (teste)</button> ' : "") + '<button class="btn btn-outline" data-rg="abrir">Conferir o pagamento agora</button>';
+    else if (a === 4) prox = '<button class="btn btn-primary" data-rg="abrir">Abrir a renegociação para gerar o termo</button>';
+    else if (a === 5) prox = '<button class="btn btn-primary" data-rg="abrir">Abrir a renegociação para enviar o TCD à Clicksign</button>';
+    else if (a === 6) {
+      const pes = (tcd && tcd.pessoas) || [];
+      prox = (pes.length ? '<ul class="rg-pessoas">' + pes.map((x) => "<li>" + (x.situacao === "assinou" ? "✅" : (x.atrasado ? "⏰" : "⏳")) + " " + esc(x.nome) + ' <small>' + esc(x.papel) + (x.assinouEm ? " · assinou " + br(x.assinouEm) : (x.prazo ? " · prazo " + br(x.prazo) : "")) + "</small></li>").join("") + "</ul>" : "")
+        + '<button class="btn btn-outline" data-rg="cs-atualizar">Atualizar situação</button> <button class="btn btn-outline" data-rg="cs-lembrar">Reenviar lembrete</button>';
+    } else if (a === 7) prox = '<div class="rg-prox">Salvando o TCD assinado na unidade do Sienge (automático).' + (tcd && tcd.siengeErro ? " Último erro: " + esc(tcd.siengeErro) : "") + '</div><button class="btn btn-primary" data-rg="final">Lançar renegociação no Sienge e enviar o boleto</button>';
+    else if (a === 8 || a === 9) prox = (pp.boletoPendente ? '<div class="rg-prox">' + esc(pp.boletoPendente) + "</div>" : "") + '<button class="btn btn-primary" data-rg="final">Lançar renegociação no Sienge e enviar o boleto</button>';
+    else if (a > 9) prox = '<div class="rg-prox ok">✅ Concluída. Boleto da 1ª parcela enviado' + (pp.boletoEmail ? " para " + esc(pp.boletoEmail) : "") + (pp.boletoVenc ? " (vence " + br(pp.boletoVenc) + ")" : "") + ".</div>";
+    return '<section class="rg-bloco" data-rg-id="' + esc(p.id) + '"><h4>Título ' + esc(titulo) + (teste ? ' <span class="rg-selo-teste">teste</span>' : "") + '</h4><div class="rg-resumo">' + esc(resumo) + "</div>"
+      + renegEtapasHtml(info) + (prox ? '<div class="rg-acoes">' + prox + "</div>" : "") + "</section>";
+  }
+
+  async function abrirStatus() {
+    const cid = window.AppState && AppState.selectedCustomerId;
+    try { if (window.carregarRenegPropostas) await window.carregarRenegPropostas(true); } catch (e) {}
+    const lista = propostasDoCliente(cid);
+    const j = abrirJanela("Status da renegociação", '<div class="ml-load"><div class="loading-spinner"></div><span>Lendo as etapas…</span></div>');
+    const corpo = j.el.querySelector(".rg-modal-corpo");
+    const pintar = async () => {
+      const ests = await Promise.all(lista.map((p) => (p.status === "concluida" ? estadoTitulo(billDe(p.saleId)).catch(() => null) : Promise.resolve(null))));
+      corpo.innerHTML = lista.length ? lista.map((p, i) => blocoProposta(p, ests[i])).join("") : "<p>Este cliente não tem proposta de renegociação.</p>";
+      corpo.querySelectorAll("[data-rg]").forEach((b) => {
+        const sec = b.closest(".rg-bloco");
+        const p = lista.find((x) => String(x.id) === sec.getAttribute("data-rg-id"));
+        const e = ests[lista.indexOf(p)];
+        b.onclick = async () => {
+          const acao = b.getAttribute("data-rg");
+          b.disabled = true;
+          try {
+            if (acao === "abrir") { j.fechar(); await abrirReneg(p); return; }
+            if (acao === "sinal-teste") { await confirmarSinalTesteDe(p); }
+            if (acao === "cs-atualizar") { await clicksign("atualizar", e.tcd.envelopeId); }
+            if (acao === "cs-lembrar") { await clicksign("lembrar", e.tcd.envelopeId); registrarOcorrencia(p, "lembrete da Clicksign reenviado", 6); alert("Lembrete reenviado pela Clicksign."); }
+            if (acao === "final") { await concluir(p); }
+          } catch (err) { alert((err && err.message) || err); }
+          await pintar();
+        };
+      });
+    };
+    await pintar();
+  }
+
+  /* Liga o botão e repinta a barra quando a ficha troca de ocorrências. */
+  function ligar() {
+    const btn = document.getElementById("btn-reneg-status");
+    if (btn && !btn._rg) { btn._rg = true; btn.onclick = abrirStatus; }
+    const orig = window.renderCustomerOccurrences;
+    if (typeof orig === "function" && !orig._rg) {
+      const novo = function () { const r = orig.apply(this, arguments); try { atualizarBotaoStatus(); } catch (e) {} return r; };
+      novo._rg = true;
+      window.renderCustomerOccurrences = novo;
+    }
+  }
+
+  window.renegEtapaAtual = renegEtapaAtual;
+  window.renegEtapasHtml = renegEtapasHtml;
+  window.renegModalGravar = renegModalGravar;
+  window.renegConfirmarLancamentoTeste = renegConfirmarLancamentoTeste;
+  window.RenegEtapas = { ETAPAS, HUMANAS, pintarNoAviso, abrirStatus, atualizarBotaoStatus, concluir, ligar };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
+})();

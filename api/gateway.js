@@ -89,6 +89,7 @@ const rotas = {
   "pergunte": require("./_lib/pergunte"),
   "bc-montar": require("./_lib/bc-montar"),
   "gp-analise": require("./_lib/gp-analise"),
+  "reneg-final": require("./_lib/reneg-final"),
   // Financiamento › Financiamentos em potencial (lotes sem construção pelo satélite): login do Integra, permissão na rota.
   "financiamento-potencial": require("./_lib/financiamento-potencial"),
   // 13/12/2026: rotina diária do satélite (foto nova da Esri, a validar, aviso ao administrador principal); cron, CRON_SECRET.
@@ -113,7 +114,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque"
 ]);
 
 module.exports.config = {
