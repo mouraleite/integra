@@ -966,6 +966,16 @@ function criarOrionAnalise(cfg) {
       const guarda = (l) => (l || []).forEach((x) => { if (x && x.id != null && !porId.has(x.id)) porId.set(x.id, x); guarda(x && x.filhos); });
       guarda(B.empresas); guarda(B.produtos); guarda(B.centros);
       const z = () => new Array(12).fill(0);
+      // itens só com realizado do ano anterior (sem orçado nem realizado no ano; ex.: Rescisões em Pessoas 2027) entram com
+      // zero no ano, para as linhas somarem o total (antes só o total trazia esses valores; correção de 14/12/2026)
+      const soAnt = (y) => Object.assign({}, y, { n: z(), ref: z(), n_mldu: z(), ref_mldu: z(), filhos: (y.filhos || []).map(soAnt),
+        per: { ytd: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, ytg: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 }, fy: { n: 0, ref: 0, n_mldu: 0, ref_mldu: 0 } } });
+      const junta = (la, lb) => (lb || []).forEach((y) => {
+        if (!y || y.id == null) return;
+        const x = la.find((q) => q && q.id === y.id);
+        if (x) { if (!x.filhos) x.filhos = []; junta(x.filhos, y.filhos); } else la.push(soAnt(y));
+      });
+      ["empresas", "produtos", "centros"].forEach((k) => { if (Array.isArray(A[k])) junta(A[k], B[k]); });
       const liga = (x, y) => {
         x.ant = y ? (y.ref || []).slice() : z(); x.ant_mldu = y ? (y.ref_mldu || []).slice() : z();
         ["ytd", "ytg", "fy"].forEach((k) => { const p = x.per && x.per[k]; if (!p) return; const q = y && y.per ? y.per[k] || {} : {}; p.ant = q.ref || 0; p.ant_mldu = q.ref_mldu || 0; });
