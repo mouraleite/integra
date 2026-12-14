@@ -54,11 +54,11 @@
       const f = info.feito && info.feito[n];
       const cls = f ? "ok" : (n === info.atual ? (info.expirada || info.cancelada ? "exp" : "atual") : "");
       const data = f && f !== "ok" ? br(f) : "";
-      return '<li class="rg-et ' + cls + (tit ? " clic" : "") + '" data-et="' + n + '" title="' + esc(nome) + (tit ? " · toque para ver os documentos" : "") + '"><span class="rg-et-n">' + (f ? "✓" : n) + '</span>'
+      return '<li class="rg-et ' + cls + '" data-et="' + n + '" title="' + esc(nome) + '"><span class="rg-et-n">' + (f ? "✓" : n) + '</span>'
         + '<span class="rg-et-t">' + esc(nome) + "</span>" + (data ? '<span class="rg-et-d">' + data + "</span>" : "") + "</li>";
     }).join("");
     const topo = info.atual > 9 ? "Renegociação concluída" : info.cancelada ? "Proposta cancelada na etapa " + info.atual : (info.expirada ? "Proposta expirada na etapa " + info.atual : "Estamos na etapa " + info.atual + " de 9: " + ETAPAS[info.atual - 1]);
-    return '<div class="rg-etapas"><div class="rg-etapas-topo">' + esc(topo) + (tit ? ' <button type="button" class="rg-docs-btn" data-rg-docs="' + tit + '">📎 Documentos das etapas</button>' : "") + '</div><ol class="rg-etapas-lista"' + (tit ? ' data-rg-tit="' + tit + '"' : "") + ">" + itens + "</ol></div>";
+    return '<div class="rg-etapas"><div class="rg-etapas-topo">' + esc(topo) + "" + '</div><ol class="rg-etapas-lista"' + (tit ? ' data-rg-tit="' + tit + '"' : "") + ">" + itens + "</ol></div>";
   }
 
   async function api(acao, corpo) {
@@ -457,13 +457,50 @@
     const sel = etapa && corpo.querySelector('[data-doc-et="' + etapa + '"]');
     if (sel) sel.scrollIntoView({ block: "center" });
   }
-  document.addEventListener("click", (ev) => {
-    const t = ev.target;
-    const btn = t && t.closest && t.closest("[data-rg-docs]");
-    if (btn) { ev.preventDefault(); abrirDocumentos(btn.getAttribute("data-rg-docs"), 0); return; }
-    const li = t && t.closest && t.closest(".rg-etapas-lista[data-rg-tit] .rg-et");
-    if (li) abrirDocumentos(li.parentElement.getAttribute("data-rg-tit"), Number(li.getAttribute("data-et")) || 0);
-  });
+  /* 14/12/2026: ícone 📄 em cada etapa que tem documento gerado; o toque abre o documento daquela etapa. */
+  const cacheDocs = {};
+  function docsDoTitulo(titulo) {
+    const c = cacheDocs[titulo];
+    if (c && Date.now() - c.em < 60000) return c.p;
+    const pr = api("documentos", { titulo }).then((d) => (d && d.etapas) || {}).catch(() => ({}));
+    cacheDocs[titulo] = { em: Date.now(), p: pr };
+    return pr;
+  }
+  async function decorarDocs(ol) {
+    if (!ol || ol._rgDocs) return;
+    ol._rgDocs = true;
+    const et = await docsDoTitulo(ol.getAttribute("data-rg-tit"));
+    ol.querySelectorAll(".rg-et[data-et]").forEach((li) => {
+      const itens = et[li.getAttribute("data-et")] || [];
+      const textos = itens.filter((x) => x.texto).map((x) => x.nome + ": " + x.texto);
+      if (textos.length) li.title = li.title + "\n" + textos.join("\n");
+      const pdfs = itens.filter((x) => x.url);
+      if (!pdfs.length || li.querySelector(".rg-et-doc")) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "rg-et-doc";
+      b.title = "Abrir: " + pdfs.map((x) => x.nome).join(" · ");
+      b.innerHTML = "📄" + (pdfs.length > 1 ? "<sup>" + pdfs.length + "</sup>" : "");
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        document.querySelectorAll(".rg-et-menu").forEach((m) => m.remove());
+        if (pdfs.length === 1) { abrirPdf(pdfs[0].url, b); return; }
+        const m = document.createElement("div");
+        m.className = "rg-et-menu";
+        m.innerHTML = pdfs.map((x, k) => '<button type="button" data-k="' + k + '">📄 ' + esc(x.nome) + "</button>").join("");
+        m.querySelectorAll("button").forEach((mb) => { mb.onclick = (e2) => { e2.stopPropagation(); m.remove(); abrirPdf(pdfs[Number(mb.getAttribute("data-k"))].url); }; });
+        const rc = b.getBoundingClientRect();
+        m.style.top = (rc.bottom + 4) + "px";
+        m.style.left = Math.max(8, Math.min(window.innerWidth - 260, rc.left - 100)) + "px";
+        document.body.appendChild(m);
+      };
+      li.classList.add("tem-doc");
+      li.appendChild(b);
+    });
+  }
+  new MutationObserver(() => document.querySelectorAll(".rg-etapas-lista[data-rg-tit]").forEach((ol) => { if (!ol._rgDocs) decorarDocs(ol); }))
+    .observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("click", (ev) => { if (!(ev.target.closest && ev.target.closest(".rg-et-menu"))) document.querySelectorAll(".rg-et-menu").forEach((m) => m.remove()); });
 
   window.renegTagFilaHtml = renegTagFilaHtml;
 
