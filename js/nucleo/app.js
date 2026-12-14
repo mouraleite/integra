@@ -10318,24 +10318,38 @@ window.cancelamentoLerConstrucao = async function(client) {
   return { temConstrucao: false, incerta: true, texto: "A consulta de construção ainda não retornou." };
 };
 
+/** 14/12/2026: regra única de "obra em andamento dispensa a CND" (suspensão e cancelamento).
+ * Vale a chave de Engenharia > Verificar construção OU a "Previsão término obras Cliente" do
+ * Acompanhamento de obra ainda não ter passado (mesmo centro de custo; senão o prefixo de 3 dígitos). */
+window.obraDispensaCnd = function(ccEntrada) {
+  const cc = String(Array.isArray(ccEntrada) ? (ccEntrada[0] || "") : (ccEntrada || "")).split(",")[0].trim();
+  const obras = (typeof window.distratoObrasMap === "function") ? window.distratoObrasMap() : {};
+  const obra = obras[cc];
+  const chave = obra === true || !!(obra && obra.isOn);
+  const prev = (window._cancelPrevObras && window._cancelPrevObras.mapa) || {};
+  let linha = prev[cc];
+  if (!linha && cc.length >= 3) {
+    const pre = cc.slice(0, 3);
+    Object.keys(prev).some(function(k) { if (k.slice(0, 3) === pre && prev[k] && prev[k].cliente) { linha = prev[k]; return true; } return false; });
+  }
+  const fim = linha ? String(linha.cliente || "").slice(0, 10) : "";
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const naoTerminou = /^\d{4}-\d{2}-\d{2}$/.test(fim) && hoje <= fim;
+  const br = fim ? fim.split("-").reverse().join("/") : "";
+  const motivo = chave ? "Obra em andamento (Engenharia)" : (naoTerminou ? "Obra em andamento: término previsto para o cliente em " + br + " (Acompanhamento de obra)" : "");
+  return { dispensa: chave || naoTerminou, chave: chave, naoTerminou: naoTerminou, fim: fim, motivo: motivo };
+};
+
 window.cancelamentoExigencias = function(client) {
   const ccRaw = client && client.costCenterId;
   const cc = String(Array.isArray(ccRaw) ? (ccRaw[0] || "") : (ccRaw || "")).split(",")[0].trim();
   const unit = (client && (client.unitName || client.unitLabel)) || "";
   const cfg = (typeof window.nexCcConfig === "function") ? window.nexCcConfig(cc, unit) : {};
   const loteamentoFechado = cc !== "14304" && String((cfg && cfg.tipo_cc) || "") === "Loteamento Fechado";
-  const obras = (typeof window.distratoObrasMap === "function") ? window.distratoObrasMap() : {};
-  const obra = obras[cc];
-  const obraAndamento = obra === true || !!(obra && obra.isOn);
   const webro = typeof window.suspenderClientePagaWebro === "function" && window.suspenderClientePagaWebro(client);
-  // Obra do cliente ainda não terminou (Engenharia > Acompanhamento de obra, "Previsão término obras Cliente"):
-  // a prefeitura ainda não emite CND para o lote, então a CND fica dispensada.
-  const prev = (window._cancelPrevObras && window._cancelPrevObras.mapa) || {};
-  const linhaObra = prev[cc];
-  const fimObra = linhaObra ? String(linhaObra.cliente || "").slice(0, 10) : "";
-  const hoje = new Date();
-  const hojeIso = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
-  const obraNaoTerminou = /^\d{4}-\d{2}-\d{2}$/.test(fimObra) && hojeIso <= fimObra;
+  // Obra do cliente ainda não terminou: a prefeitura ainda não emite CND para o lote (regra única obraDispensaCnd).
+  const ob = window.obraDispensaCnd(cc);
+  const obraAndamento = ob.chave, obraNaoTerminou = ob.naoTerminou, fimObra = ob.fim;
   return {
     obraAndamento: obraAndamento,
     obraNaoTerminou: obraNaoTerminou,
@@ -51012,9 +51026,8 @@ window.suspenderContexto = function(customerId, saleId) {
   const unit = (client && (client.unitName || client.unitLabel)) || "";
   const cfg = (typeof window.nexCcConfig === "function") ? window.nexCcConfig(cc, unit) : {};
   const loteamentoFechado = cc !== "14304" && String((cfg && cfg.tipo_cc) || "") === "Loteamento Fechado";
-  const obras = (typeof window.distratoObrasMap === "function") ? window.distratoObrasMap() : {};
-  const obra = obras[cc];
-  const obraAndamento = obra === true || !!(obra && obra.isOn);
+  const ob = window.obraDispensaCnd(cc);
+  const obraAndamento = ob.dispensa;
   const naFilaZero = (window.zeroPaidList || []).some(function(c) {
     return c && String(c.customerId) === String(customerId) && String(c.saleId) === String(saleId);
   });
@@ -51032,6 +51045,7 @@ window.suspenderContexto = function(customerId, saleId) {
     name: (client && client.customerName) || "",
     loteamentoFechado: loteamentoFechado,
     obraAndamento: obraAndamento,
+    obraMotivo: ob.motivo,
     zero: zero,
     webro: zero || !!pagaWebro
   };
@@ -51233,6 +51247,12 @@ window.openSuspenderContratoModal = function(customerId, saleId) {
     if (typeof window.mouraAlert === "function") window.mouraAlert(msg); else alert(msg);
     return;
   }
+  // 14/12/2026: carrega antes o Acompanhamento de obra (guardado 10 min), para a dispensa da CND valer na hora.
+  if (!window._cancelPrevObras && typeof window.cancelamentoCarregarPrevisaoObras === "function" && !window._suspPrevCarregando) {
+    window._suspPrevCarregando = true;
+    window.cancelamentoCarregarPrevisaoObras().catch(function() {}).then(function() { window._suspPrevCarregando = false; window.openSuspenderContratoModal(customerId, saleId); });
+    return;
+  }
   const overlay = window.ensureSuspenderContratoModal();
   const ctx = window.suspenderContexto(customerId, saleId);
   window._suspenderContrato = ctx;
@@ -51240,7 +51260,7 @@ window.openSuspenderContratoModal = function(customerId, saleId) {
   const esc = window.suspenderEsc;
   const detalhe = [ctx.unit ? ("Unidade " + ctx.unit) : "", "Título " + saleId].filter(Boolean).join(" · ");
   const iptuBloco = ctx.obraAndamento
-    ? `<p class="susp-ok">Obra em andamento: IPTU e CND dispensados.</p>`
+    ? `<p class="susp-ok">${esc(ctx.obraMotivo || "Obra em andamento")}: IPTU e CND dispensados.</p>`
     : `<div class="susp-bloco">
         <h4>IPTU e CND</h4>
         <label class="moura-switch" style="margin-bottom:8px;">
