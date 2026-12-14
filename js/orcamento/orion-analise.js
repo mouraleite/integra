@@ -912,12 +912,20 @@ function criarOrionAnalise(cfg) {
       // FY no modo Orçado (pedido do Marcelo, 14/12/2026): o realizado é tudo o que já foi pago no ano, inclusive os meses
       // ainda não fechados (mesma regra do realizado do ano anterior); só no ano com meses fechados e abertos
       let pagoL = null;
-      if (cfg.grupoPermitido && corte < 12 && ano <= new Date().getFullYear() && req === this._req) pagoL = await this.lerRealizadoAno(ano, empresas, depts, tipo);
+      let pagoPorDept = null;
+      if (cfg.grupoPermitido && corte < 12 && ano <= new Date().getFullYear() && req === this._req) {
+        // sempre pelo departamento de cada título (15/12/2026): em "Todos" com todos os departamentos do cadastro, para
+        // Todos = soma das áreas (a leitura sem departamento vinha R$ 42 mil diferente em out e nov/26) e a aba Por área
+        // reaproveitar as mesmas linhas separadas por departamento
+        const idsP = depts || ((this.cadDep && this.cadDep.departamentos) || []).map((x) => String(x.id));
+        pagoL = await this.lerRealizadoAno(ano, empresas, idsP.length ? idsP : depts, tipo, true);
+        pagoPorDept = pagoL.porDept || null;
+      }
       if (cfg.grupoPermitido) { for (let i = avisos.length - 1; i >= 0; i--) if (/^Não há forecast/.test(avisos[i])) avisos.splice(i, 1); } // o botão Forecast já avisa
       if (req !== this._req) return; // outro cálculo começou depois deste
       this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, pagoL, anoAnt: antL ? ano - 1 : null,
         // linhas lidas sem divisão (abas da tela por área, 15/12/2026: Por área e versões do forecast sem ler de novo)
-        brutos: { fc: brutoFc, ref: brutoRef }, regras: RG, depts, ano };
+        brutos: { fc: brutoFc, ref: brutoRef }, regras: RG, depts, ano, pagoPorDept };
       this.calcEm = new Date();
     } catch (e) { if (req !== this._req) return; this.erro = e.message || String(e); }
     if (req !== this._req) return;

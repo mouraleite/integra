@@ -86,7 +86,7 @@
           al = r.alocacoes || [];
           if (RG.r26 && ano === 2026) this.pesosRateio(al, RG.r26, dDo, RG.pesos);
         }
-        const pg = d.pagoL ? ((await this.lerRealizadoAno(ano, d.empresas, ids, d.tipo, true)).porDept || {}) : null;
+        const pg = d.pagoL ? (d.pagoPorDept || (await this.lerRealizadoAno(ano, d.empresas, ids, d.tipo, true)).porDept || {}) : null;
         if (this.dados !== d) return;
         const porD = {};
         al.forEach((a) => { const k = dDo(a); (porD[k] = porD[k] || []).push(a); });
@@ -548,7 +548,8 @@
       let areaT;
       if (!pa) areaT = `<div class="oab-mini">Separando por área…</div>`;
       else {
-        const rows = pa.map((x, i) => { const r = pac ? pac[i].fc : x.orc; return [this.esc(x.nome), this.fM(r), this.fM(x.fc), this.fV(x.fc - r), this.fP(x.fc - r, r)]; });
+        const rows = pa.map((x, i) => ({ x, r: pac ? pac[i].fc : x.orc })).filter((z) => Math.abs(this.kR(z.r)) >= 0.5 || Math.abs(this.kR(z.x.fc)) >= 0.5).sort((p, q) => Math.abs(q.x.fc - q.r) - Math.abs(p.x.fc - p.r))
+          .map(({ x, r }) => [this.esc(x.nome), this.fM(r), this.fM(x.fc), this.fV(x.fc - r), this.fP(x.fc - r, r)]);
         const sr = pa.reduce((s, x, i) => s + (pac ? pac[i].fc : x.orc), 0), sf = pa.reduce((s, x) => s + x.fc, 0);
         rows.push(Object.assign(["<b>Total</b>", this.fM(sr), this.fM(sf), this.fV(sf - sr), this.fP(sf - sr, sr)], { cls: "tot" }));
         areaT = this.tab(["Área", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão", "%"], rows);
