@@ -271,7 +271,7 @@ function criarOrionAnalise(cfg) {
       const okAnos = this.anosLista().map(String), atual = String(this.anoAtual());
       this.ano = okAnos.indexOf(atual) >= 0 ? atual : String(okAnos[0] || this.ano);
       this.anos = [this.ano]; this.ver = "real_fc"; this.base = "orcamento_ano"; this.versao = "";
-      this.modoA = "orcado"; this.per = "fy"; this.unid = "mil"; this.comAnt = false; this.meses = [];
+      this.modoA = "orcado"; this.versaoA = ""; this.per = "fy"; this.unid = "mil"; this.comAnt = false; this.meses = [];
       this.escondeZero = pr.escondeZero !== false;
       this.aba = pr.aba === "detalhe" ? "detalhe" : "resumo";
       this.corte = null;
@@ -298,16 +298,27 @@ function criarOrionAnalise(cfg) {
     if (!a || String(a) === String(this.ano)) return;
     this.ano = String(a); this.versao = ""; this.corte = null;
     if (cfg.grupoPermitido) {
-      this.anos = [this.ano];
+      this.anos = [this.ano]; this.versaoA = "";
       // ano sem forecast (ex.: ano futuro): volta para o Orçado
       if (!this.temForecast()) this.modoA = "orcado";
     }
     this.guardarPrefs(); this.calcular();
   },
-  /** Remodelagem da tela por área (12/12/2026): o forecast do ano é sempre a versão mais recente (decisão do Marcelo). */
+  /** Remodelagem da tela por área (12/12/2026): o forecast abre na versão mais recente; desde 14/12/2026 (pedido do
+   * Marcelo, para ver os cenários do ano) dá para escolher uma versão anterior (versaoA). */
   temForecast() { return this.C().versoesForecast(this.cabs.forecasts || [], this.ano, [this.tipo]).length > 0; },
+  /** Versão anterior escolhida e já lida: { versao, corte, nfc }; null = a mais recente. Só vale no modo Forecast. */
+  fcVelha() { const d = this.dados; return cfg.grupoPermitido && !this.modoOrc() && d && d.fcV ? d.fcV : null; },
+  /** Último mês com realizado no modo Forecast: o corte da versão escolhida (ex.: 3+9 → mar) ou o último mês fechado. */
+  corteFc() { const v = this.fcVelha(); return v ? v.corte : (Number(this.dados && this.dados.corte) || 0); },
+  setVersaoA(v) {
+    const vs = this.C().versoesForecast(this.cabs.forecasts || [], this.ano, [this.tipo]);
+    this.versaoA = v && vs.length && vs[0].descricao !== v && vs.some((x) => x.descricao === v) ? v : "";
+    this.calcular();
+  },
   rotForecast() {
-    const v = (this.dados && this.dados.versao) || ((this.C().versoesForecast(this.cabs.forecasts || [], this.ano, [this.tipo])[0] || {}).descricao) || "";
+    const fv = this.fcVelha();
+    const v = (fv && fv.versao) || (this.dados && this.dados.versao) || ((this.C().versoesForecast(this.cabs.forecasts || [], this.ano, [this.tipo])[0] || {}).descricao) || "";
     const m = String(v).match(/(\d+)\s*\+\s*(\d+)/);
     return m ? `${m[1]}+${m[2]}` : "";
   },
@@ -732,6 +743,11 @@ function criarOrionAnalise(cfg) {
       Object.keys(this.TIMES_2027).forEach((cc) => { const id = idDe(this.TIMES_2027[cc]); if (id) time27[cc] = id; });
       this.DIRETORES_2027.forEach((cc) => { const id = idDe(this.REGRA_2026.resto); if (id) dir27[cc] = id; });
       const fcN = C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: this.versao, tipos: [tipo] });
+      // versão anterior do forecast escolhida na tela por área (14/12/2026): lida à parte, só para o modo Forecast
+      const vsA = cfg.grupoPermitido && this.versaoA ? C.versoesForecast(this.cabs.forecasts || [], ano, [tipo]) : [];
+      const vEsc = vsA.length && vsA[0].descricao !== this.versaoA ? vsA.find((v) => v.descricao === this.versaoA) : null;
+      if (cfg.grupoPermitido && !vEsc) this.versaoA = "";
+      const fcVd = vEsc ? C.documentosVigentes((this.cabs.forecasts || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: vEsc.descricao, tipos: [tipo] }) : null;
       const principal = modo === "orcamento" ? C.documentosVigentes((this.cabs.orcamentos || []).filter(porLinha(ano) ? () => true : doDept), { ano, base: "orcamento", tipos: [tipo] }) : fcN;
       let ref, refDesc;
       if (base === "realizado_ant") { ref = { docs: [] }; refDesc = `realizado ${anoRef}`; }
@@ -776,6 +792,8 @@ function criarOrionAnalise(cfg) {
       // lê as linhas sem filtrar; a divisão por departamento vem depois do realizado (pesos das contas comuns)
       const brutoFc = [], brutoRef = [];
       for (const c of principal.docs) brutoFc.push({ c, ls: await this.lerLinhas(modo === "orcamento" ? "orcamentos" : "forecasts", c) });
+      const brutoV = [];
+      if (fcVd) for (const c of fcVd.docs) brutoV.push({ c, ls: await this.lerLinhas("forecasts", c) });
       for (const c of ref.docs) brutoRef.push({ c, ls: await this.lerLinhas(base === "forecast" ? "forecasts" : "orcamentos", c) });
       const corte = this.corteAtual();
       // empresas: as de todos os documentos lidos (com departamento, o realizado dele pode estar em centros sem orçado
@@ -825,6 +843,8 @@ function criarOrionAnalise(cfg) {
       if (modo !== "real_fc") { real = { alocacoes: [], movimentos: 0 }; realDept = false; }
       const nfc = [], refL = [];
       brutoFc.forEach((x) => nfc.push(...filtra(ano, x.c, x.ls)));
+      let fcV = null;
+      if (fcVd) { const nv = []; brutoV.forEach((x) => nv.push(...filtra(ano, x.c, x.ls))); fcV = { versao: fcVd.versao, corte: Math.min(Number(vEsc.corte) || 0, corte), nfc: nv }; }
       if (base === "realizado_ant") {
         // referência = realizado do ano anterior (pedido do Marcelo, 10/12/2026), pela mesma regra do realizado da tela;
         // com departamento, pelo departamento do título no Sienge (resumo gravado)
@@ -835,7 +855,7 @@ function criarOrionAnalise(cfg) {
       if (cfg.grupoPermitido && this.comAnt && req === this._req) antL = await this.lerRealizadoAno(ano - 1, empresas, depts, tipo);
       if (cfg.grupoPermitido) { for (let i = avisos.length - 1; i >= 0; i--) if (/^Não há forecast/.test(avisos[i])) avisos.splice(i, 1); } // o botão Forecast já avisa
       if (req !== this._req) return; // outro cálculo começou depois deste
-      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, refDesc, anoRef, avisos, antL, anoAnt: antL ? ano - 1 : null };
+      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, anoAnt: antL ? ano - 1 : null };
       this.calcEm = new Date();
     } catch (e) { if (req !== this._req) return; this.erro = e.message || String(e); }
     if (req !== this._req) return;
@@ -877,7 +897,8 @@ function criarOrionAnalise(cfg) {
   montar() {
     const C = this.C(), R = this.R(), F = window.OrionFiltros;
     const d = this.dados;
-    let nfc = d.nfc, refL = d.refL, al = d.real.alocacoes;
+    const fv = this.fcVelha();
+    let nfc = fv ? fv.nfc : d.nfc, refL = d.refL, al = d.real.alocacoes;
     let antL = cfg.grupoPermitido && this.comAnt && d.antL ? d.antL : null; // realizado do ano anterior (só valor)
     if (this.empresas.length) { const a = F.filtrarEmpresas(this, nfc, al); nfc = a.linhas; al = a.alocacoes; refL = F.filtrarEmpresas(this, refL, []).linhas; if (antL) antL = F.filtrarEmpresas(this, antL, []).linhas; }
     // filtro de empreendimentos (vários): vazio = todos
@@ -894,6 +915,17 @@ function criarOrionAnalise(cfg) {
       al = [];
       nfc.forEach((l) => (l.m || []).forEach((v, i) => {
         if (i >= d.corte || !Number(v)) return;
+        const cc = String(l.cc).replace(/\D/g, "");
+        al.push({ cc, plano: String(l.plano == null ? "" : l.plano).replace(/\D/g, ""), mes: i + 1, valor: (sg * Number(v)) / 100, empresa: mapaE[cc] || "" });
+      }));
+    }
+    // versão anterior do forecast (ex.: 3+9 com o corte em nov): realizado até o corte dela; do mês seguinte até o
+    // último mês fechado entra o forecast dela (como foi feito), e depois o forecast dela também. Orçado não muda.
+    if (fv && d.modo === "real_fc" && fv.corte < d.corte) {
+      const mapaE = F.mapaCcEmpresa(), sg = d.tipo === "RECEITAS" ? 1 : -1;
+      al = al.filter((a) => Number(a.mes) <= fv.corte);
+      nfc.forEach((l) => (l.m || []).forEach((v, i) => {
+        if (i < fv.corte || i >= d.corte || !Number(v)) return;
         const cc = String(l.cc).replace(/\D/g, "");
         al.push({ cc, plano: String(l.plano == null ? "" : l.plano).replace(/\D/g, ""), mes: i + 1, valor: (sg * Number(v)) / 100, empresa: mapaE[cc] || "" });
       }));
@@ -1056,7 +1088,8 @@ function criarOrionAnalise(cfg) {
    * Clicar no mês com títulos abre os títulos; clicar no Real do ano anterior abre os títulos pagos daquele mês do ano anterior. */
   mesesPlanoArea(D, no, tits, titPlano, abrirMes, abrirAnt) {
     const mm = this.MESES.map((m) => m.toLowerCase()), aa = String(this.ano).slice(2), aaA = String(Number(this.ano) - 1).slice(2);
-    const qt = {}; (tits || []).forEach((t) => { qt[t.mes] = (qt[t.mes] || 0) + 1; });
+    const qt = {}, cFc = this.modoOrc() ? 12 : this.corteFc();
+    (tits || []).forEach((t) => { if (t.mes <= cFc) qt[t.mes] = (qt[t.mes] || 0) + 1; });
     const ls = this.listaMesesPeriodo(D).map((m) => Object.assign({ m }, this.valMes(no, m - 1, D.mld)))
       .filter((y) => this.fmMil(y.n) !== "–" || this.fmMil(y.ref) !== "–" || (D.comA && this.fmMil(y.ant) !== "–") || qt[y.m]);
     this._antMes = {};
@@ -1068,7 +1101,7 @@ function criarOrionAnalise(cfg) {
     });
     const comV = ls.filter((y) => y.v != null);
     const tot = { n: ls.some((y) => y.n != null) ? ls.reduce((t, y) => t + (y.n || 0), 0) : null, ref: ls.reduce((t, y) => t + (y.ref || 0), 0), ant: ls.reduce((t, y) => t + (y.ant || 0), 0), rb: comV.reduce((t, y) => t + (y.rb || 0), 0), v: comV.length ? comV.reduce((t, y) => t + y.v, 0) : null };
-    const totC = this.celsRapida(D, tot, "Total"); totC.push(String((tits || []).filter((t) => ls.some((y) => y.m === t.mes)).length));
+    const totC = this.celsRapida(D, tot, "Total"); totC.push(String((tits || []).filter((t) => t.mes <= cFc && ls.some((y) => y.m === t.mes)).length));
     const cols = this.colunasRapida(D, "Mês", false); cols.push({ rot: "Títulos", cls: "is-right", larg: "80px" });
     const dica = "Clique num mês com realizado para ver os títulos pagos" + (D.comA ? ` · clique no ${D.colA} para ver os títulos de 20${aaA}` : "") + (this.modoOrc() ? " · meses sem realizado mostram o orçado e \"–\"" : "");
     return {
@@ -1161,9 +1194,13 @@ function criarOrionAnalise(cfg) {
         + varCard(mf.length ? "meses fechados" : "");
     } else {
       const real = this.valPer(a.total, "ytd", mld);
-      const mf = this.mesesFechadosTela();
-      h = card(`Forecast ${this.esc(this.rotForecast())}`, perT, selo(x.n, x.rb), vR(x.n), `<div class="r">${this.comAnt ? antTxt(null, rotAntPer) : "realizado nos meses fechados + forecast nos seguintes"}</div>`)
-        + card(`Orçado ${aa}`, perT, "", vR(x.ref), `<div class="r">${mf.length && k !== "ytg" ? `realizado (${this.esc(mfT)}): ${vR(this.mesesSel() ? mf.reduce((t, m) => t + ((a.total[mld ? "n_mldu" : "n"] || [])[m - 1] || 0), 0) : real.n)}` : "sem mês fechado no período"}</div>`)
+      const fv = this.fcVelha();
+      // versão anterior: o realizado vai só até o corte dela (o resto é o forecast dela)
+      const mf = fv ? this.mesesFechadosTela().filter((m) => m <= fv.corte) : this.mesesFechadosTela();
+      const mfV = fv ? (mf.length ? this.rotMeses(mf) : "") : mfT;
+      const somaMf = mf.reduce((t, m) => t + ((a.total[mld ? "n_mldu" : "n"] || [])[m - 1] || 0), 0);
+      h = card(`Forecast ${this.esc(this.rotForecast())}`, perT, selo(x.n, x.rb), vR(x.n), `<div class="r">${this.comAnt ? antTxt(null, rotAntPer) : fv ? `realizado até ${this.MESES[fv.corte - 1] ? this.MESES[fv.corte - 1].slice(0, 3).toLowerCase() : "–"} + forecast ${this.esc(this.rotForecast())} depois` : "realizado nos meses fechados + forecast nos seguintes"}</div>`)
+        + card(`Orçado ${aa}`, perT, "", vR(x.ref), `<div class="r">${mf.length && k !== "ytg" ? `realizado (${this.esc(mfV)}): ${vR(this.mesesSel() || fv ? somaMf : real.n)}` : "sem mês fechado no período"}</div>`)
         + varCard("forecast × orçado");
     }
     return `<div class="oan-cards">${h}</div>`;
@@ -1234,7 +1271,7 @@ function criarOrionAnalise(cfg) {
     const kN = mld ? "n_mldu" : "n", kR = mld ? "ref_mldu" : "ref", kA = mld ? "ant_mldu" : "ant";
     const reais = (v) => C.reais(v || 0);
     const yy = (x) => String(x).slice(2);
-    const ms = this.mesesSel(), corte = Number(d.corte) || 0;
+    const ms = this.mesesSel(), corte = this.modoOrc() ? (Number(d.corte) || 0) : this.corteFc();
     const z = (arr, f) => Array.from({ length: 12 }, (_, i) => f(i, reais((t[arr] || [])[i])));
     const orc = { label: "Orçado " + yy(this.ano), data: z(kR, (i, v) => v || null), cor: () => "#c9c7bf", leg: "#c9c7bf", corRot: "#78716c" };
     const ds = [];
@@ -1922,7 +1959,9 @@ function criarOrionAnalise(cfg) {
     const segB = (on, t, js, extra) => `<button type="button" class="${on ? "on" : ""}" ${extra || ""} onclick="${js}">${t}</button>`;
     const perSeg = `<span class="oan-seg oaf-seg" title="YTD = janeiro até o último mês fechado; YTG = os meses seguintes; FY = o ano inteiro">${["ytd", "ytg", "fy"].map((p) => segB(!msSel && this.per === p, p.toUpperCase(), `${NOME}.setPer('${p}')`)).join("")}</span>`;
     const temFc = this.temForecast(), rotFc = this.rotForecast();
-    const modoSeg = `<span class="oan-seg oaf-seg">${segB(this.modoA !== "forecast", "Orçado", `${NOME}.setModoA('orcado')`, `title="Orçado × Realizado: o realizado e a variação só nos meses fechados"`)}${segB(this.modoA === "forecast", `Forecast${rotFc ? ` <small>${esc(rotFc)}</small>` : ""}`, `${NOME}.setModoA('forecast')`, temFc ? `title="Forecast ${esc(rotFc)} (a versão mais recente do ano): meses fechados = realizado, meses seguintes = forecast; comparado com o orçado"` : `disabled title="Ainda não há forecast de ${ano}"`)}</span>`;
+    const modoSeg = `<span class="oan-seg oaf-seg">${segB(this.modoA !== "forecast", "Orçado", `${NOME}.setModoA('orcado')`, `title="Orçado × Realizado: o realizado e a variação só nos meses fechados"`)}${segB(this.modoA === "forecast", `Forecast${rotFc ? ` <small>${esc(rotFc)}</small>` : ""}`, `${NOME}.setModoA('forecast')`, temFc ? `title="Forecast ${esc(rotFc)} (a ${this.versaoA ? "versão escolhida" : "versão mais recente do ano"}): meses fechados = realizado, meses seguintes = forecast; comparado com o orçado"` : `disabled title="Ainda não há forecast de ${ano}"`)}</span>`;
+    const vsA = this.C().versoesForecast(this.cabs.forecasts || [], ano, [this.tipo]);
+    const verSel = this.modoA === "forecast" && vsA.length > 1 ? `<select class="oaf-sel oaf-ver" title="Versão do forecast: a mais recente ou uma anterior, para ver os cenários do ano. Numa versão anterior, o realizado vai até o corte dela e, depois, o forecast dela." onchange="${NOME}.setVersaoA(this.value)">${vsA.map((v, i) => `<option value="${esc(v.descricao)}" ${(this.versaoA || vsA[0].descricao) === v.descricao ? "selected" : ""}>${esc(this.C().rotuloVersao(v.descricao, "forecast").replace(/^Forecast\s*[-—]\s*/, ""))}${i === 0 ? " (atual)" : ""}</option>`).join("")}</select>` : "";
     const unidSeg = `<span class="oan-seg oaf-seg" title="Só muda a exibição dos valores">${segB(this.unid !== "mi", "Mil", `${NOME}.setUnid('mil')`)}${segB(this.unid === "mi", "Milhões", `${NOME}.setUnid('mi')`)}</span>`;
     const antSw = `<label class="moura-switch oaf-ant" title="Mostra o realizado de ${ano - 1} nos mesmos meses do período, só como valor (sem variação)"><input type="checkbox" ${this.comAnt ? "checked" : ""} onchange="${NOME}.setComAnt(this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">Comparar com ${ano - 1}${this.carregandoAnt ? " · lendo…" : ""}</span></label>`;
     // plano financeiro (vários, com busca, Marcar todos e Limpar)
@@ -1963,7 +2002,7 @@ function criarOrionAnalise(cfg) {
     return `<div class="oaf">
       <div class="oaf-topo">
         <div class="oaf-frase">
-          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${anoSel}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${modoSeg}</div>
+          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${anoSel}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${modoSeg}${verSel}</div>
           <div class="oaf-linha"><span class="oaf-w">Período</span>${perSeg}${mesHtml}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select><span class="oaf-w">·</span>${unidSeg}<span class="oaf-w">·</span>${antSw}</div>
         </div>
         <div class="oaf-acao">${maisBtn}${atualizar}</div>
