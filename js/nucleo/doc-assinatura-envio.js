@@ -73,7 +73,7 @@
           ${plano.assinantes.map((a, i) => [a, i]).filter((x) => x[0].etapa === et).map(([a, i]) => `<div class="dae-pes">
             <span class="dae-papel">${esc(PAPEL[a.papel] || a.papel)}</span>
             ${String(a.nome || "").trim() ? `<b class="dae-nome" title="${esc(a.nome)}">${esc(a.nome)}${a.de ? `<small> · de ${esc(a.de)}</small>` : ""}</b>` : `<input type="text" class="dae-nome-in is-falta" data-i="${i}" placeholder="Nome de quem assina">`}
-            <input type="email" class="dae-email${emailOk(a.email) ? "" : " is-falta"}" data-i="${i}" value="${esc(a.email || "")}" placeholder="E-mail para a assinatura">
+            <input type="email" autocomplete="off" name="dae-email-${i}" class="dae-email${emailOk(a.email) ? "" : " is-falta"}" data-i="${i}" value="${esc(a.email || "")}" placeholder="E-mail para a assinatura">
             <small class="dae-prazo">até ${Number(a.prazoDias) || "-"} dia(s) útil(eis)</small>
           </div>`).join("")}
         </div></div>`).join('<div class="dae-seta">↓ quando todos acima assinarem</div>');

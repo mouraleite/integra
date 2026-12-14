@@ -259,14 +259,13 @@ async function enviarEnvelope(o) {
   const saida = [];
   for (const a of assinantes) {
     const cpf = String(a.cpf || "").replace(/\D/g, "");
-    const attrs = { name: String(a.nome).slice(0, 120), email: String(a.email).trim().toLowerCase(), refusable: true,
+    // 14/12/2026: a ordem (group) vai na criação do signatário, como no envio de um assinante só; o PATCH
+    // separado do group era recusado pela Clicksign ("não gravou a ordem").
+    const grupo = etapas.indexOf(Number(a.etapa) || 1) + 1;
+    const attrs = { name: String(a.nome).slice(0, 120), email: String(a.email).trim().toLowerCase(), refusable: true, group: grupo,
       communicate_events: { signature_request: "email", signature_reminder: "email", document_signed: "email" } };
     if (cpf.length === 11) Object.assign(attrs, { has_documentation: true, documentation: cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") });
     const sig = ok(await click("POST", "/api/v3/envelopes/" + id + "/signers", token, { data: { type: "signers", attributes: attrs } }), "A ClickSign não cadastrou " + a.nome + ".");
-    const grupo = etapas.indexOf(Number(a.etapa) || 1) + 1;
-    if (etapas.length > 1) {
-      ok(await click("PATCH", "/api/v3/envelopes/" + id + "/signers/" + sig.id, token, { data: { id: sig.id, type: "signers", attributes: { group: grupo } } }), "A ClickSign não gravou a ordem de " + a.nome + ".");
-    }
     const rel = { document: { data: { type: "documents", id: doc.id } }, signer: { data: { type: "signers", id: sig.id } } };
     ok(await click("POST", "/api/v3/envelopes/" + id + "/requirements", token, { data: { type: "requirements", attributes: { action: "agree", role: papelApi(a.papel) }, relationships: rel } }), "A ClickSign não gravou o papel de " + a.nome + ".");
     ok(await click("POST", "/api/v3/envelopes/" + id + "/requirements", token, { data: { type: "requirements", attributes: { action: "provide_evidence", auth: "email" }, relationships: rel } }), "A ClickSign não gravou a autenticação de " + a.nome + ".");
