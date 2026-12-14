@@ -15704,3 +15704,38 @@ button.rel-travado::after { content: " 🔒"; }
 .sim-emb-bast { flex: none; border: 1px solid #e5e7eb; border-radius: 10px; background: #f8fafc; }
 .sim-emb-bast summary { cursor: pointer; padding: 6px 10px; font-size: .8rem; font-weight: 700; color: #334155; }
 .sim-emb-bast .sim-log { max-height: 260px; border-top: 1px solid #e5e7eb; font-size: .82rem; }
+/* 14/12/2026 (Z74): Configurações gerais do app em blocos: abas em 3 grupos rotulados, cada seção num cartão com
+   ícone e selo de resumo, grade de 2 colunas em telas largas e barra de salvar fixa no rodapé. */
+.acfg-tabs-g { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 0 0 14px; padding: 10px 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; }
+.acfg-tg { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.acfg-tg-n { font-size: .66rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #94a3b8; padding-left: 4px; }
+.acfg-tabs-g .acfg-tabs { margin: 0; border-bottom: 0; flex-wrap: wrap; }
+.acfg-ic { font-size: 1rem; line-height: 1; }
+.acfg-corpo.acfg-grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: none; padding: 16px 22px 18px; background: #f8fafc; }
+@media (min-width: 1400px) { .acfg-corpo.acfg-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.acfg-grade .acfg-bloco { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 3px rgba(15,23,42,.06); padding: 0; min-width: 0; }
+.acfg-grade .acfg-bloco:first-child { border-top: 1px solid #e2e8f0; }
+.acfg-grade .acfg-bloco.larga { grid-column: 1 / -1; }
+.acfg-grade .acfg-bloco-t { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 16px; border-bottom: 1px solid #eef2f7; }
+.acfg-bloco-ic { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #dcfce7; display: grid; place-items: center; font-size: 1.1rem; }
+.acfg-bloco-tt { flex: 1; min-width: 0; }
+.acfg-res { flex: none; max-width: 46%; background: #ecfdf3; color: #14532d; border: 1px solid #bbf7d0; border-radius: 999px; padding: 3px 10px; font-size: .74rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acfg-bloco-c { padding: 0 16px 4px; }
+.acfg-grade .acfg-item { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 20px; padding: 12px 0; border-top: 1px solid #f1f5f9; }
+.acfg-grade .acfg-bloco-c > .acfg-item:first-child { border-top: 0; }
+.acfg-grade .acfg-item-larga, .acfg-grade .acfg-item-so { grid-template-columns: 1fr; }
+.acfg-grade .acfg-it-c { align-items: flex-end; }
+.acfg-grade .acfg-item-larga .acfg-it-c, .acfg-grade .acfg-bloco.larga .acfg-it-c { align-items: flex-start; }
+.acfg-grade .acfg-it-c:has(textarea), .acfg-grade .acfg-it-c:has(input[type=text]) { align-items: stretch; min-width: 260px; }
+.acfg-un { color: #94a3b8 !important; font-size: .76rem !important; }
+.acfg-sw input:checked ~ .acfg-sw-t { color: #15803d; }
+.acfg-rodape { position: sticky; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 14px; padding: 12px 22px; background: #fff; border-top: 1px solid #e2e8f0; border-radius: 0 0 12px 12px; box-shadow: 0 -6px 16px rgba(15,23,42,.06); }
+.acfg-rodape .acfg-acoes { margin-left: auto; display: flex; gap: 8px; }
+.acfg-sujos { font-size: .84rem; color: #64748b; }
+.acfg-sujos.on { color: #c2410c; font-weight: 700; }
+.acfg-sujos.on::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f97316; margin-right: 6px; vertical-align: middle; }
+.acfg-rodape .acfg-msg-salvo { padding: 0; }
+@media (max-width: 900px) { .acfg-grade .acfg-item { grid-template-columns: 1fr; } .acfg-grade .acfg-it-c { align-items: flex-start; } .acfg-res { display: none; } }
+.acfg-grade .acfg-item:has(textarea) { grid-template-columns: 1fr; }
+.acfg-grade .acfg-item:has(textarea) .acfg-it-c { align-items: stretch; }
+.acfg-grade .acfg-item:has(textarea) textarea { max-width: none; }

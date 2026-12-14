@@ -19,6 +19,11 @@
     ["app-cli-simulador", "Simular", "Teste a conversa como se fosse um cliente, ou veja o app como um funcionário, antes de liberar."],
     ["app-cli-uso", "Uso e custos", "Quanto já gastamos com o Claude nos dois assistentes (interno e clientes), quem mais usa e os assuntos mais pedidos."]
   ];
+  // 14/12/2026 (Z74): abas em 3 grupos rotulados, com ícone; a numeração continua a de PASSOS.
+  const GRUPOS = [["App do cliente", ["app-cli-seguranca", "app-cli-boletos", "app-cli-limites", "app-cli-tempos"]],
+    ["Assistentes", ["app-cli-assistente", "app-cli-interno", "bc"]], ["Teste e custos", ["app-cli-simulador", "app-cli-uso"]]];
+  const ICONE = { "app-cli-seguranca": "🔐", "app-cli-boletos": "🧾", "app-cli-limites": "🔢", "app-cli-assistente": "🤖", "app-cli-interno": "💬", bc: "📘", "app-cli-tempos": "⏱️", "app-cli-simulador": "📱", "app-cli-uso": "📊" };
+  const grupoDe = (id) => (GRUPOS.find((g) => g[1].indexOf(id) >= 0) || [""])[0];
   const INFO = {}; PASSOS.forEach((p, i) => { INFO[p[0]] = { n: i + 1, nome: p[1], desc: p[2] }; });
   const ABAS = {}; PASSOS.forEach((p) => { if (p[0] !== "bc") ABAS[p[0]] = p[1]; });
   const ORDEM_ABAS = Object.keys(ABAS);
@@ -33,17 +38,28 @@
     return ks.some((k) => { const [g, n] = k.split("."); return JSON.stringify(rascunho[g][n]) !== JSON.stringify(dados.config[g][n]); });
   }
   function barraAbas(atual) {
-    return `<div class="ml-tabs acfg-tabs" role="tablist">${PASSOS.map(([id, nome], i) => `<button type="button" role="tab" class="ml-tab${id === atual ? " is-active" : ""}" aria-selected="${id === atual}" data-acfg-ir="${id}"><span class="acfg-n">${i + 1}</span>${esc(nome)}<i class="acfg-ab-sujo"${sujo(id) ? "" : " hidden"} title="Alteração não salva"></i></button>`).join("")}</div>`;
+    const bt = (id) => `<button type="button" role="tab" class="ml-tab${id === atual ? " is-active" : ""}" aria-selected="${id === atual}" data-acfg-ir="${id}"><span class="acfg-n">${INFO[id].n}</span><span class="acfg-ic">${ICONE[id] || ""}</span>${esc(INFO[id].nome)}<i class="acfg-ab-sujo"${sujo(id) ? "" : " hidden"} title="Alteração não salva"></i></button>`;
+    return `<div class="acfg-tabs-g" role="tablist">${GRUPOS.map(([nome, ids]) => `<div class="acfg-tg"><span class="acfg-tg-n">${esc(nome)}</span><div class="ml-tabs acfg-tabs">${ids.map(bt).join("")}</div></div>`).join("")}</div>`;
+  }
+  // Campos alterados e ainda não salvos na aba.
+  function nSujos(id) {
+    if (!dados || !rascunho) return 0;
+    const ks = camposDe(id).map((c) => c.g + "." + c.k).concat(EXTRAS_ABA[id] || []);
+    return ks.filter((k) => { const [g, n] = k.split("."); return JSON.stringify(rascunho[g][n]) !== JSON.stringify(dados.config[g][n]); }).length;
   }
   function cabecalho(aba, acoes) {
     const I = INFO[aba] || { n: "", nome: aba, desc: "" }, alt = dados && dados.alterado;
     const st = acoes ? `<small class="acfg-alt">${alt && alt.por ? "Última alteração: " + esc(alt.por) + " em " + esc(dataHora(alt.em)) + "." : "Usando os valores padrão."}</small>` : "";
-    return `<div class="acfg-topo"><div><span class="acfg-passo">Passo ${I.n} de ${PASSOS.length}</span><h3>${esc(I.nome)}</h3><p>${esc(I.desc)}</p>${st}</div>
-      ${acoes ? `<div class="acfg-acoes"><button type="button" class="btn btn-outline" id="acfg-desfazer">Desfazer</button><button type="button" class="btn btn-primary" id="acfg-salvar">Salvar</button></div>` : ""}</div>`;
+    return `<div class="acfg-topo"><div><span class="acfg-passo">${esc(grupoDe(aba))} · ${I.n} de ${PASSOS.length}</span><h3>${ICONE[aba] ? ICONE[aba] + " " : ""}${esc(I.nome)}</h3><p>${esc(I.desc)}</p>${st}</div></div>`;
   }
   function pontos(el) {
     el.querySelectorAll("[data-acfg-ir]").forEach((b) => { const i = b.querySelector(".acfg-ab-sujo"); if (i) i.hidden = !sujo(b.getAttribute("data-acfg-ir")); });
     const sal = el.querySelector("#acfg-salvar"); if (sal) sal.classList.toggle("acfg-sal-on", ORDEM_ABAS.some(sujo));
+    const aba = el.getAttribute("data-acfg-aba");
+    // Selo de resumo de cada seção e aviso da barra de salvar.
+    if (aba && dados && rascunho) (SECOES[aba] || []).forEach((sec, i) => { const r = el.querySelector('[data-acfg-res="' + i + '"]'); if (r && sec.resumo) { let t = ""; try { t = sec.resumo(rascunho) || ""; } catch (e) {} r.textContent = t; r.hidden = !t; } });
+    const av = el.querySelector("#acfg-sujos");
+    if (av && aba) { const n = nSujos(aba), outras = ORDEM_ABAS.filter((x) => x !== aba && sujo(x)).length; av.textContent = n ? "Alterações não salvas em " + n + (n === 1 ? " campo" : " campos") + (outras ? " (e em " + outras + (outras === 1 ? " outra aba)" : " outras abas)") : "") : outras ? "Alterações não salvas em " + outras + (outras === 1 ? " outra aba" : " outras abas") : "Tudo salvo"; av.classList.toggle("on", !!(n || outras)); }
   }
   function ir(id) {
     if (id === "bc" || id.indexOf("bc:") === 0) {
@@ -70,87 +86,88 @@
   const SIMC_D = "Busque o cliente pelo nome, CPF/CNPJ ou título: o app dele abre aqui, com as configurações salvas.";
   const SECOES = {
     "app-cli-seguranca": [
-      { t: "Entrada no app", d: "Como o cliente prova que é ele.", itens: [
+      { t: "Entrada no app", ic: "🫆", d: "Como o cliente prova que é ele.", resumo: (r) => (r.seguranca.digital ? "Digital ligada" : "Digital desligada") + " · código " + r.seguranca.codigoMin + " min", itens: [
         { g: "seguranca", k: "digital", rot: "Entrar com a digital (ou o rosto)", tipo: "bool", ajuda: "Depois do primeiro acesso, o cliente entra com a digital ou o rosto do celular, sem esperar o código." },
         { g: "seguranca", k: "codigoMin", rot: "Validade do código por e-mail", tipo: "num", un: "minutos", ajuda: "Tempo para usar o código de 6 números que chega no e-mail do cliente." },
         { g: "seguranca", k: "selfie", rot: "Selfie com documento no primeiro acesso", tipo: "bool", ajuda: "O cliente tira uma foto segurando o documento. Só funciona depois que a tabela de verificação for criada no banco." }
       ] },
-      { t: "Tempo conectado", d: "Por segurança, a sessão fecha sozinha, sem avisar o cliente.", itens: [
+      { t: "Tempo conectado", ic: "⏳", resumo: (r) => r.seguranca.sessaoInativaMin + " min sem uso · máx. " + r.seguranca.sessaoMaxMin + " min", d: "Por segurança, a sessão fecha sozinha, sem avisar o cliente.", itens: [
         { g: "seguranca", k: "sessaoInativaMin", rot: "Fechar sem uso depois de", tipo: "num", un: "minutos", ajuda: "Sem mexer no app por esse tempo, o cliente entra de novo pela digital ou pelo código." },
         { g: "seguranca", k: "sessaoMaxMin", rot: "Duração máxima da sessão", tipo: "num", un: "minutos", ajuda: "Mesmo usando, depois desse tempo o cliente precisa entrar de novo." }
       ] },
-      { t: "Acesso da equipe", itens: [
+      { t: "Acesso da equipe", ic: "👥", resumo: (r) => r.seguranca.previaMin + " min por acesso", itens: [
         { g: "seguranca", k: "previaMin", rot: "Duração do \"Ver como cliente\" e do Simular", tipo: "num", un: "minutos", ajuda: "Quanto tempo a equipe fica dentro do app de um cliente para ver ou testar." }
       ] }
     ],
     "app-cli-boletos": [
-      { t: "Boleto das parcelas vencidas", d: "O boleto junta as vencidas mais antigas, em sequência. O vencimento padrão é o próximo dia útil; o cliente pode escolher até o prazo máximo.", itens: [
+      { t: "Boleto das parcelas vencidas", ic: "🧾", larga: true, resumo: (r) => { const L = [r.boletos.prazo1, r.boletos.prazo2, r.boletos.prazo3, r.boletos.prazo4].map(Number); return "prazo de " + Math.min.apply(null, L) + " a " + Math.max.apply(null, L) + " dias úteis" + (r.boletos.bloqueiaJuridico ? " · jurídico bloqueado" : ""); }, d: "O boleto junta as vencidas mais antigas, em sequência. O vencimento padrão é o próximo dia útil; o cliente pode escolher até o prazo máximo.", itens: [
         { tipo: "tabelaVenc", campos: [["min1", "prazo1"], ["min2", "prazo2"], ["min3", "prazo3"], [null, "prazo4"]].reduce((L, [m, p]) => L.concat(m ? [{ g: "boletos", k: m }] : [], [{ g: "boletos", k: p }]), []) },
         { g: "boletos", k: "bloqueiaJuridico", rot: "Não gerar boleto de contrato no jurídico", tipo: "bool", ajuda: "Contrato sub judice (no Sienge ou no Integra) é tratado pelo jurídico; o app mostra o contato da central." },
         { g: "boletos", k: "textoRegistro", rot: "Aviso do registro no banco", tipo: "area", max: 200, ajuda: "Aparece abaixo do botão de gerar o boleto, porque o banco leva um tempo para registrar." }
       ] },
-      { t: "Próximas parcelas", itens: [
+      { t: "Próximas parcelas", ic: "📅", resumo: (r) => r.boletos.gerarAVencer ? "Cliente gera a vencer" : "Não gera a vencer", itens: [
         { g: "boletos", k: "gerarAVencer", rot: "O cliente gera o boleto da parcela a vencer", tipo: "bool", ajuda: "Quando o boleto da parcela ainda não foi emitido. Com parcela vencida no contrato, o app não gera." }
       ] },
-      { t: "Alerta de atraso na tela inicial", d: "O nível vem da quantidade de vencidas (2 = atraso, 3 = grave, 4 ou mais = crítico) ou dos dias da parcela mais antiga, o que for pior.", itens: [
+      { t: "Alerta de atraso na tela inicial", ic: "⚠️", resumo: (r) => r.boletos.gravAtrasoDias + " / " + r.boletos.gravGraveDias + " / " + r.boletos.gravCriticoDias + " dias", d: "O nível vem da quantidade de vencidas (2 = atraso, 3 = grave, 4 ou mais = crítico) ou dos dias da parcela mais antiga, o que for pior.", itens: [
         { tipo: "trio", rot: "Dias da parcela mais antiga", ajuda: "A partir de quantos dias o alerta muda de nível.", campos: [{ g: "boletos", k: "gravAtrasoDias", un: "Atraso" }, { g: "boletos", k: "gravGraveDias", un: "Grave" }, { g: "boletos", k: "gravCriticoDias", un: "Crítico" }] }
       ] },
-      { t: "Antecipação e quitação", itens: [
+      { t: "Antecipação e quitação", ic: "💰", resumo: (r) => { const n = [r.boletos.antecipaBloqueia1oDiaUtil, r.boletos.antecipaBloqueiaUltimoDiaUtil].filter(Boolean).length; return n ? n + (n === 1 ? " dia bloqueado" : " dias bloqueados") : "Sem bloqueio"; }, itens: [
         { g: "boletos", k: "antecipaBloqueia1oDiaUtil", rot: "Não calcular no 1º dia útil do mês", tipo: "bool", ajuda: "Nesse dia os contratos estão sendo atualizados no Sienge e o valor pode sair errado." },
         { g: "boletos", k: "antecipaBloqueiaUltimoDiaUtil", rot: "Não gerar no último dia útil do mês", tipo: "bool", ajuda: "O valor calculado vale até o penúltimo dia útil." }
       ] }
     ],
     "app-cli-limites": [
-      { t: "Por cliente, por dia", itens: [
+      { t: "Por cliente, por dia", ic: "🔢", resumo: (r) => r.limites.boletosDia + " boletos · " + r.limites.pedidosDia + " pedidos · " + r.assistente.mensagensDia + " mensagens", itens: [
         { g: "limites", k: "boletosDia", rot: "Boletos novos", tipo: "num", un: "boletos", ajuda: "Boletos gerados no app: vencidas, a vencer, antecipação e quitação." },
         { g: "limites", k: "pedidosDia", rot: "Pedidos à equipe", tipo: "num", un: "pedidos", ajuda: "Atendimento, transferência, renegociação, troca de vencimento e outros pedidos." },
         { g: "assistente", k: "mensagensDia", rot: "Mensagens ao assistente", tipo: "num", un: "mensagens", ajuda: "Passando do limite, o cliente é encaminhado para um atendente." }
       ] }
     ],
     "app-cli-assistente": [
-      { t: "Identidade", itens: [
+      { t: "Identidade", ic: "🪪", resumo: (r) => r.assistente.nome + (r.assistente.avatar ? " · com foto" : ""), itens: [
         { g: "assistente", k: "nome", rot: "Nome do assistente", tipo: "texto", max: 40, ajuda: "Aparece no topo da conversa e no balão. Ex.: Ana." },
         { g: "assistente", k: "apresentacao", rot: "Como se apresenta", tipo: "texto", max: 160, ajuda: "Frase que ele usa para se apresentar, por escrito e na voz. Ex.: Eu sou a Ana, daqui da Moura Leite." },
         { tipo: "avatar" }
       ] },
-      { t: "Início da conversa", itens: [
+      { t: "Início da conversa", ic: "👋", resumo: (r) => r.assistente.sugestoes ? "Com respostas sugeridas" : "Sem respostas sugeridas", itens: [
         { g: "assistente", k: "boasVindas", rot: "Mensagem de boas-vindas", tipo: "area", max: 400, ajuda: "Primeira mensagem do chat. {nome} vira o primeiro nome do cliente; {apresentacao} vira a frase de apresentação." },
         { g: "assistente", k: "sugestoes", rot: "Respostas sugeridas", tipo: "bool", ajuda: "Depois de cada resposta, mostra botões com as próximas perguntas mais prováveis." }
       ] },
       // 12/12/2026: a antiga aba Voz entrou aqui (Assistente e voz).
-      { t: "Voz do assistente", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes" }] },
-      { t: "Áudio do cliente", itens: [
+      { t: "Voz do assistente", ic: "🔊", larga: true, resumo: (r) => nomeVoz(r.voz.padrao) + " · " + (r.voz.velocidade > 0 ? "+" : "") + r.voz.velocidade + "%", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes" }] },
+      { t: "Áudio do cliente", ic: "🎙️", resumo: (r) => (r.voz.respostaEmAudio ? "Responde em áudio" : "Só texto") + " · até " + r.voz.maxAudioSeg + " s", itens: [
         { g: "voz", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando o cliente fala no microfone, a resposta também vem falada, com o botão Ouvir." },
         { g: "voz", k: "maxAudioSeg", rot: "Tempo máximo do áudio do cliente", tipo: "num", un: "segundos", ajuda: "Quanto o cliente pode gravar de uma vez no microfone." }
       ] },
-      { t: "Testar uma conversa", d: SIMC_D, itens: [{ tipo: "simc" }] }
+      { t: "Testar uma conversa", ic: "🧪", larga: true, d: SIMC_D, itens: [{ tipo: "simc" }] }
     ],
     // 12/12/2026: assistente da equipe (Pergunte ao Integra), separado do assistente dos clientes.
     "app-cli-interno": [
-      { t: "Identidade", d: "Vale só para o Pergunte ao Integra, no app de gestão. O assistente dos clientes não muda.", itens: [
+      { t: "Identidade", ic: "🪪", resumo: (r) => r.interno.nome, d: "Vale só para o Pergunte ao Integra, no app de gestão. O assistente dos clientes não muda.", itens: [
         { g: "interno", k: "nome", rot: "Nome do assistente interno", tipo: "texto", max: 40, ajuda: "Como ele se chama para a equipe. Ex.: Integra." },
         { g: "interno", k: "saudacao", rot: "Saudação", tipo: "area", max: 300, ajuda: "Primeira mensagem ao abrir o Pergunte, também falada em áudio. Curta e sem se apresentar: a pessoa já sabe que fala com o Integra. {nome} vira o primeiro nome de quem abriu." }
       ] },
-      { t: "Voz do assistente interno", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes", g: "interno" }] },
-      { t: "Áudio", itens: [
+      { t: "Voz do assistente interno", ic: "🔊", larga: true, resumo: (r) => nomeVoz(r.interno.voz) + " · " + (r.interno.velocidade > 0 ? "+" : "") + r.interno.velocidade + "%", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes", g: "interno" }] },
+      { t: "Áudio", ic: "🎙️", resumo: (r) => r.interno.respostaEmAudio ? "Responde em áudio" : "Só texto", itens: [
         { g: "interno", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando a pessoa fala no microfone, a resposta também vem falada." }
       ] }
     ],
     "app-cli-tempos": [
-      { t: "Conversa parada", d: "Quando o cliente para de responder no chat.", itens: [
+      { t: "Conversa parada", ic: "💤", resumo: (r) => "encerra em " + r.tempos.chatInativoMin + " min" + (r.tempos.avisoAntesMin ? " · avisa " + r.tempos.avisoAntesMin + " min antes" : ""), d: "Quando o cliente para de responder no chat.", itens: [
         { g: "tempos", k: "chatInativoMin", rot: "Encerrar a conversa depois de", tipo: "num", un: "minutos sem interação", ajuda: "A conversa fecha e o próximo contato começa do zero." },
         { g: "tempos", k: "avisoAntesMin", rot: "Perguntar \"Ainda está por aí?\"", tipo: "num", un: "minutos antes (0 = não pergunta)", ajuda: "Uma última mensagem antes de encerrar." }
       ] },
-      { t: "Aviso ao cliente", itens: [
+      { t: "Aviso ao cliente", ic: "🔔", resumo: (r) => r.tempos.notificarEncerramento ? "Notifica no celular" : "Não notifica", itens: [
         { g: "tempos", k: "notificarEncerramento", rot: "Notificar quando encerrar", tipo: "bool", ajuda: "Manda uma notificação no celular dizendo que o atendimento foi encerrado por falta de interação." },
         { g: "tempos", k: "textoNotificacao", rot: "Texto da notificação", tipo: "area", max: 200, ajuda: "Curto: aparece na tela de bloqueio do celular." }
       ] }
     ],
     "app-cli-simulador": [
-      { t: "👤 Como cliente", d: SIMC_D + " Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
-      { t: "🧑‍💼 Como funcionário", d: "Abre o app do Integra (celular) com os menus do perfil escolhido, com o seu acesso de administrador. Se o login da Microsoft não aparecer, toque em Abrir em janela.", itens: [{ tipo: "func" }] }
+      { t: "Como cliente", ic: "👤", larga: true, d: SIMC_D + " Nada é enviado ao cliente.", itens: [{ tipo: "simc" }] },
+      { t: "Como funcionário", ic: "🧑‍💼", larga: true, d: "Abre o app do Integra (celular) com os menus do perfil escolhido, com o seu acesso de administrador. Se o login da Microsoft não aparecer, toque em Abrir em janela.", itens: [{ tipo: "func" }] }
     ]
   };
+  const nomeVoz = (id) => { const v = dados && (dados.vozes || []).find((x) => x.id === id); return v ? v.nome : String(id || "").replace(/^pt-BR-|Neural$/g, ""); };
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   let dados = null; // { config, padrao, faixas, vozes, vozAzure, alterado }
   let rascunho = null;
@@ -201,12 +218,13 @@
     if (c.tipo === "trio") return item(c.rot, c.ajuda, `<div class="acfg-trio">${c.campos.map((x) => `<label class="acfg-trio-i"><span>${esc(x.un)}</span><div class="acfg-num">${numInput(x.g, x.k)}<em>dias</em></div>${volta(x.g, x.k)}</label>`).join("")}</div>`);
     const v = rascunho[c.g][c.k], id = "acfg-" + c.g + "-" + c.k;
     if (c.tipo === "bool") return item(c.rot, c.ajuda, `<label class="acfg-sw"><input type="checkbox" id="${id}" data-c="${c.g}.${c.k}" ${v ? "checked" : ""}><span class="acfg-sw-b"></span><span class="acfg-sw-t">${v ? "Ligado" : "Desligado"}</span></label>${volta(c.g, c.k)}`, id);
-    const ctrl = c.tipo === "num" ? `<div class="acfg-num">${numInput(c.g, c.k)}<span>${esc(c.un || "")}</span><em>${faixaTxt(c.g, c.k)}</em></div>`
+    const ctrl = c.tipo === "num" ? `<div class="acfg-num">${numInput(c.g, c.k)}<span class="acfg-un">${esc([c.un, faixaTxt(c.g, c.k)].filter(Boolean).join(" · "))}</span></div>`
       : c.tipo === "area" ? `<textarea id="${id}" data-c="${c.g}.${c.k}" rows="3" maxlength="${c.max || 200}">${esc(v)}</textarea>`
       : `<input type="text" id="${id}" data-c="${c.g}.${c.k}" value="${esc(v)}" maxlength="${c.max || 200}">`;
     return item(c.rot, c.ajuda, ctrl + volta(c.g, c.k), id);
   }
-  const secaoHtml = (s) => `<section class="acfg-bloco"><div class="acfg-bloco-t"><b>${esc(s.t)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ""}</div>${(s.itens || []).map(itemHtml).join("")}</section>`;
+  // 14/12/2026 (Z74): cada seção é um cartão com ícone, título, descrição e um selo com o resumo do valor atual.
+  const secaoHtml = (s, i) => `<section class="acfg-bloco${s.larga ? " larga" : ""}"><div class="acfg-bloco-t">${s.ic ? `<span class="acfg-bloco-ic">${s.ic}</span>` : ""}<div class="acfg-bloco-tt"><b>${esc(s.t)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ""}</div>${s.resumo ? `<span class="acfg-res" data-acfg-res="${i}" hidden></span>` : ""}</div><div class="acfg-bloco-c">${(s.itens || []).map(itemHtml).join("")}</div></section>`;
 
   function htmlAvatar() {
     const a = rascunho.assistente.avatar;
@@ -340,9 +358,11 @@
     const el = raiz(aba); if (!el) return;
     if (aba === "app-cli-uso") return Uso.pintar(el);
     const salva = aba !== "app-cli-simulador";
+    el.setAttribute("data-acfg-aba", aba);
     el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg">${cabecalho(aba, salva)}
-      <div class="acfg-corpo">${(SECOES[aba] || []).map(secaoHtml).join("")}</div>
-      ${salva ? `<div class="acfg-msg-salvo" id="acfg-st"></div>` : ""}</div>`;
+      <div class="acfg-corpo acfg-grade">${(SECOES[aba] || []).map(secaoHtml).join("")}</div>
+      ${salva ? `<div class="acfg-rodape"><span id="acfg-sujos" class="acfg-sujos">Tudo salvo</span><span class="acfg-msg-salvo" id="acfg-st"></span>
+        <div class="acfg-acoes"><button type="button" class="btn btn-outline" id="acfg-desfazer">Desfazer</button><button type="button" class="btn btn-primary" id="acfg-salvar">Salvar</button></div></div>` : ""}</div>`;
     ligarAbas(el);
     ligar(el, aba);
   }
