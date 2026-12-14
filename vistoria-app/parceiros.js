@@ -382,6 +382,11 @@
       { grupo: "Financeiro", id: "carteira", ic: "📋", tit: "Situação dos contratos",
         resumo: `<b>${int(st.emDia)}</b> em dia · <b class="ruim">${int(st.inadimplentes)}</b> inadimplentes · <b>${int(st.quitados)}</b> quitados`,
         html: () => htmlCarteira(i) },
+      { grupo: "Financeiro", id: "dfc", ic: "🧾", tit: "DFC do projeto e repasses",
+        resumo: (() => { const f = (est.dfc || {})[est.sel]; if (!f || !f.meses) return "Entradas, saídas e repasses de cada mês publicado";
+          if (!f.meses.length) return "Aparece quando a prestação de contas for publicada";
+          return f.socioLigado ? `<b>${curto(f.recebido)}</b> recebidos${f.ultimoRepasse ? " · último em " + compTxt(f.ultimoRepasse.mes) : ""}` : `${f.meses.length} ${f.meses.length === 1 ? "mês publicado" : "meses publicados"}`; })(),
+        html: () => htmlDfc() },
       { grupo: "Financeiro", id: "inad", ic: "⚠️", tit: "Inadimplência",
         resumo: `<b class="ruim">${curto(i.valor)}</b> vencido · ${pctTxt(i.pctLotes)} dos contratos`,
         html: () => htmlInad(i) },
@@ -997,6 +1002,59 @@
   const ICO_PASTA = { "01": "📜", "02": "📐", "03": "🎨", "04": "📈", "05": "🧾", "06": "🏗️", "07": "🗓️" };
   const tamTxt = (b) => (b >= 1048576 ? (b / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " MB" : b ? Math.max(1, Math.round(b / 1024)) + " KB" : "");
   const compTxt = (c) => (/^\d{4}-\d{2}/.test(c || "") ? MESES[Number(c.slice(5, 7)) - 1] + "/" + c.slice(0, 4) : esc(c || ""));
+  /* 14/12/2026 (Z122): DFC do projeto, mês a mês, publicado pela Prestação de contas do Integra. */
+  async function carregarDfc() {
+    est.dfc = est.dfc || {};
+    const id = est.sel; if (!id) return;
+    est.dfc[id] = { carregando: true };
+    try { est.dfc[id] = await api("?acao=dfc&parceria=" + encodeURIComponent(id)); }
+    catch (e) { est.dfc[id] = { erro: e.message }; }
+    if (est.aba === "dfc" || est.aba === "inicio") pintar();
+  }
+  function htmlDfc() {
+    const f = (est.dfc || {})[est.sel];
+    if (!f || f.carregando) return `<div class="carregando"><div class="giro"></div>Abrindo o DFC…</div>`;
+    if (f.erro) return `<div class="aviso"><b>Não foi possível abrir o DFC</b>${esc(f.erro)}<br><br><button type="button" class="btn" id="pc-dfc-novo">Tentar de novo</button></div>`;
+    const M = f.meses || [];
+    if (!M.length) return `<p class="pc-dc-vazio">O DFC aparece aqui quando a prestação de contas do mês for publicada pela Moura Leite.</p>`;
+    const sel = est.dfcMes === "acum" ? null : (M.find((m) => m.mes === est.dfcMes) || M[M.length - 1]);
+    const v = sel || Object.assign({ mes: "", repasse: f.recebido, repasses: [] }, f.acumulado);
+    const iSel = sel ? M.indexOf(sel) : -1;
+    const maxR = Math.max(1, ...M.map((m) => m.repasse));
+    const U = window.IntegraUI;
+    const hero = f.socioLigado && U ? U.hero({ rotulo: "Você já recebeu de repasse", valor: brl(f.recebido),
+        sub: (f.ultimoRepasse ? "último " + brl(f.ultimoRepasse.valor) + " (" + compTxt(f.ultimoRepasse.mes) + ")" : "nenhum repasse ainda"),
+        kpis: [{ v: String(M.length), r: M.length === 1 ? "mês publicado" : "meses publicados" }, { v: curto(f.acumulado.resultado), r: "resultado acumulado" }, { v: curto(f.acumulado.entrada), r: "entradas acumuladas" }] })
+      : `<p class="pc-nota">Seu e-mail ainda não está ligado a um sócio da parceria: o DFC mostra o projeto, sem o repasse individual.</p>`;
+    const barras = f.socioLigado ? `<section class="card pc-card"><h3>Repasse por mês</h3><div class="pc-dfc-barras">${M.map((m) =>
+        `<button type="button" class="pc-dfc-b${sel && m.mes === sel.mes ? " on" : ""}" data-dfc-mes="${esc(m.mes)}"><i style="height:${Math.max(2, Math.round(m.repasse / maxR * 100))}%"></i><small>${esc(compTxt(m.mes).replace(/\/\d\d(\d\d)$/, "/$1"))}</small></button>`).join("")}</div>
+        <p class="pc-nota">Acumulado: ${brl(f.recebido)}. Toque no mês para ver o DFC dele.</p></section>` : "";
+    const linhas = (lista, cls) => lista.map((g) => `<tr class="${cls}"><td>${esc(g.grupo)}</td><td class="n">${brl(g.valor)}</td></tr>`).join("");
+    const tab = `<section class="card pc-card"><div class="pc-dfc-nav"><button type="button" class="btn" id="pc-dfc-ant" ${iSel === 0 ? "disabled" : ""}>‹</button>
+        <b>${sel ? esc(compTxt(sel.mes)) : "Acumulado"}</b><button type="button" class="btn" id="pc-dfc-prox" ${!sel ? "disabled" : ""}>›</button>
+        <button type="button" class="btn pc-dfc-ac${sel ? "" : " on"}" id="pc-dfc-acum">Acumulado</button></div>
+      <table class="pc-dfc-t"><tbody>
+        <tr class="cab"><td>Entradas</td><td class="n">${brl(v.entrada)}</td></tr>${linhas(v.entradas || [], "sub")}
+        <tr class="cab"><td>Saídas</td><td class="n">${brl(-Math.abs(v.saida))}</td></tr>${linhas(v.saidas || [], "sub")}
+        <tr class="tot"><td>Resultado</td><td class="n ${v.resultado < 0 ? "ruim" : "bom"}">${brl(v.resultado)}</td></tr>
+        ${sel && sel.saldoFinal != null ? `<tr class="sub"><td>Saldo da conta no fim do mês</td><td class="n">${brl(sel.saldoFinal)}</td></tr>` : ""}
+        ${f.socioLigado ? `<tr class="tot"><td>${sel ? "Seu repasse" : "Seus repasses"}</td><td class="n">${brl(sel ? sel.repasse : f.recebido)}</td></tr>` : ""}
+      </tbody></table>
+      ${sel && sel.repasses.length > 1 ? `<p class="pc-nota">${sel.repasses.map((r) => esc(r.nome) + " " + brl(r.valor)).join(" · ")}</p>` : ""}
+      <p class="pc-nota">Caixa e banco do Sienge, pela visão DFC da prestação de contas${sel ? " publicada em " + dataBr(sel.publicadoEm) + (sel.versao > 1 ? " (versão " + sel.versao + ")" : "") : ""}. Mês fechado, como foi prestado.</p></section>`;
+    return hero + barras + tab;
+  }
+  function ligarDfc(raiz) {
+    if (est.sel && (est.dados[est.sel] || {}).d && !((est.dfc || {})[est.sel])) carregarDfc();
+    const f = (est.dfc || {})[est.sel] || {}; const M = f.meses || [];
+    const ir = (mes) => { est.dfcMes = mes; pintar(); };
+    raiz.querySelectorAll("[data-dfc-mes]").forEach((b) => { b.onclick = () => ir(b.getAttribute("data-dfc-mes")); });
+    const cur = () => { const i = M.findIndex((m) => m.mes === est.dfcMes); return i < 0 ? M.length - 1 : i; };
+    const a = raiz.querySelector("#pc-dfc-ant"); if (a) a.onclick = () => { if (est.dfcMes === "acum") return ir(M[M.length - 1].mes); const i = cur(); if (i > 0) ir(M[i - 1].mes); };
+    const p = raiz.querySelector("#pc-dfc-prox"); if (p) p.onclick = () => { const i = cur(); if (i < M.length - 1) ir(M[i + 1].mes); };
+    const c = raiz.querySelector("#pc-dfc-acum"); if (c) c.onclick = () => ir("acum");
+    const n = raiz.querySelector("#pc-dfc-novo"); if (n) n.onclick = carregarDfc;
+  }
   async function carregarDocs() {
     est.docs = est.docs || {};
     const id = est.sel; if (!id) return;
@@ -1052,7 +1110,7 @@
       <p class="pc-nota">O parceiro precisa ser convidado como usuário externo no Entra ID da Moura Leite. Depois ele entra em integra-mouraleite.vercel.app/vistoria-app com o e-mail dele e vê só esta parceria.</p>
     </section>`;
   }
-  const TOPICOS_VIS = [["vendas", "Vendas e distratos"], ["perfil", "Perfil das vendas"], ["estoque", "Estoque de lotes"], ["receb", "Recebimento nos próximos 12 meses"],
+  const TOPICOS_VIS = [["dfc", "DFC do projeto e repasses"], ["vendas", "Vendas e distratos"], ["perfil", "Perfil das vendas"], ["estoque", "Estoque de lotes"], ["receb", "Recebimento nos próximos 12 meses"],
     ["anos", "Recebíveis ao longo dos anos"], ["carteira", "Situação dos contratos"], ["inad", "Inadimplência"], ["vmkt", "Verba de marketing"], ["vcom", "Verba comercial"], ["obras", "Andamento da obra"], ["rel", "Relatórios"], ["docs", "Biblioteca de documentos"]];
   function htmlVisibilidade() {
     const d = (est.dados[est.sel] || {}).d;
@@ -1302,6 +1360,7 @@
     ligarVerba(raiz);
     ligarRel(raiz);
     ligarDocs(raiz);
+    ligarDfc(raiz);
     if (d) ligarFiltroEmps(raiz, d);
     raiz.querySelectorAll("[data-pc-gr] > .pc-gr-cab").forEach((b) => { b.onclick = () => {
       const gr = b.parentNode, abrir = !gr.classList.contains("on");

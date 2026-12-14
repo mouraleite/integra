@@ -7214,7 +7214,7 @@ const PrestacaoContasApp = {
       if (!p) return;
     }
     const comp = this.year + "-" + String(this.month).padStart(2, "0");
-    if (!confirm("Publicar a prestação de " + comp.split("-").reverse().join("/") + " de " + p.nome + " na pasta 05 do Portal do parceiro?\nSai como nova versão; as anteriores ficam no histórico.")) return;
+    if (!confirm("Publicar a prestação de " + comp.split("-").reverse().join("/") + " de " + p.nome + " na pasta 05 do Portal do parceiro?\nSai como nova versão; as anteriores ficam no histórico.\nO DFC do mês também passa a aparecer no app do parceiro.")) return;
     const btn = document.getElementById("pcx-portal-btn");
     this._gerandoPdf = true;
     if (btn) { btn.disabled = true; btn.textContent = "Gerando e publicando…"; }
@@ -7227,11 +7227,14 @@ const PrestacaoContasApp = {
       const blob = new Blob([pdf.bytes], { type: "application/pdf" });
       const gravado = await P.gravarArquivo(p, { pasta: "05", documento: "Resumo mensal da prestação de contas", competencia: comp, visibilidade: "comum",
         observacao: "Publicado pela Prestação de contas do Integra.", extra: { origem: "prestacao-contas", companyId: String(this.companyId), centros: this.costCenterIds.slice(0, 30) } }, blob);
+      let dfcOk = "";
+      try { dfcOk = await this.publicarDfcApp(p, comp); } catch (e) { console.warn("[Prestação de Contas] DFC no app:", e); dfcOk = "erro"; }
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = gravado.arquivo_nome;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      if (dfcOk === "erro") alert("O PDF foi publicado, mas o DFC do app do parceiro não foi gravado. Tente publicar de novo.");
       if (window.showToast) window.showToast("Publicado no portal: " + gravado.arquivo_nome, "success");
       else alert("Publicado no portal: " + gravado.arquivo_nome);
     } catch (e) {
@@ -7244,6 +7247,33 @@ const PrestacaoContasApp = {
       if (b2) { b2.disabled = !!this.loading; b2.innerHTML = '<i data-lucide="library" style="width:14px;height:14px;"></i> Publicar no portal'; }
       if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
     }
+  },
+
+  /* 14/12/2026 (Z122): junto com o PDF, grava o DFC do mês para o app do parceiro (configuracoes
+     "parceiros/dfc_<parceria>_<AAAA-MM>"): só totais por plano financeiro, resultado, saldos e a distribuição por
+     sócio. Sem fornecedor, cliente nem documento. Republicar substitui o mês (versao + 1). */
+  async publicarDfcApp(p, comp) {
+    const d = this.pdfColetarDados();
+    const cx = d.caixa || {};
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const linhas = (l) => (l || []).filter((g) => Math.abs(Number(g.valor) || 0) > 0.004)
+      .map((g) => ({ grupo: String(g.nome || g.codigo || "—").slice(0, 80), valor: r2(g.valor) }));
+    let dist = null;
+    try { dist = this.distribuicaoApurada(d); } catch (e) { dist = null; }
+    const repasses = (dist && dist.socios ? dist.socios : []).filter((s) => s.tipo !== "holding")
+      .map((s) => ({ socioId: String((s.socio && s.socio.id) || ""), nome: String(s.nome || "").slice(0, 80), pct: Number(s.pct) || 0, valor: r2(s.valor), empresa: s.tipo === "empresa" }));
+    const id = "dfc_" + p.id + "_" + comp;
+    let versao = 1;
+    try { const ant = await window.DadosNucleo.lerConfig(id, "parceiros"); if (ant && ant.exists()) versao = (Number(ant.data().versao) || 0) + 1; } catch (e) { /* primeira vez */ }
+    const doc = {
+      mes: comp, versao, publicadoEm: new Date().toISOString(), por: String((window.currentUser && window.currentUser.email) || ""),
+      entradas: linhas(cx.entradasPlanos), saidas: linhas(cx.planos),
+      entrada: r2(cx.entrada), saida: r2(cx.saida), resultado: r2(cx.saldo), repasseAnterior: r2(cx.repasses),
+      saldoAnterior: cx.saldoCcAnterior == null ? null : r2(cx.saldoCcAnterior), saldoFinal: cx.saldoCcAtual == null ? null : r2(cx.saldoCcAtual),
+      aDistribuir: dist && dist.saldoDist != null ? r2(dist.saldoDist) : null, dataRepasse: String(d.dataRepasse || ""), repasses
+    };
+    await window.DadosNucleo.gravarConfig(id, doc, {}, "parceiros");
+    return "ok";
   },
 
   async exportar() {

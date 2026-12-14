@@ -291,7 +291,7 @@ async function registrarAuditoria(por, detalhe) {
 
 /* 13/12/2026: o que cada parceria vê no portal (configuracoes "parceiros/visibilidade" = { <parceriaId>: [ids ocultos] }).
    Só o administrador muda. Para quem entra como parceiro, os blocos ocultos de verba, perfil e obra nem saem do servidor. */
-const TOPICOS_OCULTAVEIS = ["vendas", "perfil", "estoque", "receb", "anos", "carteira", "inad", "vmkt", "vcom", "obras", "rel", "docs"];
+const TOPICOS_OCULTAVEIS = ["vendas", "perfil", "estoque", "receb", "anos", "carteira", "inad", "vmkt", "vcom", "obras", "rel", "docs", "dfc"];
 const CHAVE_VIS = "parceiros/visibilidade";
 const CHAVE_ACESSO_SOCIO = "parceiros/acesso_socio";
 async function lerAcessoSocio() {
@@ -644,6 +644,16 @@ module.exports = async function handler(req, res) {
       return responder(res, 400, { error: "Pedido inválido." });
     }
     // 14/12/2026: biblioteca de documentos (Portal do parceiro): as 7 pastas com o que já foi publicado.
+    if (metodo === "GET" && acao === "dfc") {
+      const id = String(q.get("parceria") || "");
+      if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });
+      const interno = pode.tipo === "interno";
+      const socioId = interno ? "" : await socioDoEmail(login.email, id);
+      const pref = "parceiros/dfc_" + id.replace(/[%_]/g, "\\$&") + "\\_";
+      const r = await supabaseAdmin().from("configuracoes").select("chave, valor").like("chave", pref + "%").limit(240);
+      if (r.error) throw r.error;
+      return responder(res, 200, core.montarDfc((r.data || []).map((l) => l.valor), socioId, interno));
+    }
     if (metodo === "GET" && (acao === "documentos" || acao === "documento-baixar")) {
       const id = String(q.get("parceria") || "");
       if (!id || (pode.parcerias !== "todas" && pode.parcerias.indexOf(id) < 0)) return responder(res, 403, { error: "Parceria não liberada para você." });

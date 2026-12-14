@@ -2327,3 +2327,21 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .pc-dc-doc .btn { flex-shrink: 0; min-height: 36px; padding: 0 14px; }
 .pc-ac-socio { display: flex; gap: 6px; align-items: center; font-size: .75rem; color: #475569; margin-top: 4px; }
 .pc-ac-socio select { font-size: .8rem; padding: 3px 6px; border-radius: 8px; border: 1px solid #cbd5e1; max-width: 220px; }
+
+/* 14/12/2026 (Z122): DFC do projeto no app do parceiro */
+.pc-dfc-barras{display:flex;align-items:flex-end;gap:6px;height:120px;overflow-x:auto;padding:4px 0}
+.pc-dfc-b{flex:1 0 34px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;background:none;border:0;padding:0;cursor:pointer}
+.pc-dfc-b i{display:block;width:70%;background:#86c5a4;border-radius:4px 4px 0 0}
+.pc-dfc-b.on i{background:#105436}
+.pc-dfc-b small{font-size:.68rem;color:#64748b;margin-top:3px;white-space:nowrap}
+.pc-dfc-nav{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.pc-dfc-nav b{flex:1;text-align:center}
+.pc-dfc-nav .btn{min-width:40px;height:38px}
+.pc-dfc-ac.on{background:#105436;color:#fff}
+.pc-dfc-t{width:100%;border-collapse:collapse;font-size:.92rem}
+.pc-dfc-t td{padding:7px 4px;border-bottom:1px solid #eef2f0}
+.pc-dfc-t td.n{text-align:right;white-space:nowrap}
+.pc-dfc-t tr.cab td{font-weight:700;background:#f4f7f5}
+.pc-dfc-t tr.sub td:first-child{padding-left:14px;color:#475569}
+.pc-dfc-t tr.tot td{font-weight:800;border-top:2px solid #cbd5e1}
+.pc-dfc-t .bom{color:#15803d}.pc-dfc-t .ruim{color:#b91c1c}
