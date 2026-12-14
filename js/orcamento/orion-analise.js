@@ -844,7 +844,8 @@ function criarOrionAnalise(cfg) {
       const nfc = [], refL = [];
       brutoFc.forEach((x) => nfc.push(...filtra(ano, x.c, x.ls)));
       let fcV = null;
-      if (fcVd) { const nv = []; brutoV.forEach((x) => nv.push(...filtra(ano, x.c, x.ls))); fcV = { versao: fcVd.versao, corte: Math.min(Number(vEsc.corte) || 0, corte), nfc: nv }; }
+      if (fcVd) { const nv = []; brutoV.forEach((x) => nv.push(...filtra(ano, x.c, x.ls))); const mN = String(vEsc.descricao).match(/(\d+)\s*\+\s*(\d+)/); // "3+9" = realizado até mar; o mês da versão é o 1º do forecast
+        fcV = { versao: fcVd.versao, corte: Math.min(mN ? Number(mN[1]) : Math.max(0, (Number(vEsc.corte) || 1) - 1), corte), nfc: nv }; }
       if (base === "realizado_ant") {
         // referência = realizado do ano anterior (pedido do Marcelo, 10/12/2026), pela mesma regra do realizado da tela;
         // com departamento, pelo departamento do título no Sienge (resumo gravado)
