@@ -116,6 +116,29 @@ function corpoSienge(corpo, hoje) {
   });
 }
 
+/* Só leitura: o que o título tem no Sienge que possa travar o reparcelamento (sem dados pessoais). */
+async function diagnosticoRemade(D, corpo) {
+  const ids = new Set(String(corpo.installments || "").split(/[,/]/).map((x) => Number(String(x).replace(/\D/g, ""))).filter((n) => n > 0));
+  const parcelas = await parcelasDoTitulo(D, corpo.billReceivableId);
+  const sel = parcelas.filter((i) => ids.has(idDe(i)));
+  const cont = (lista, f) => { const m = {}; lista.forEach((i) => { const k = String(f(i)); m[k] = (m[k] || 0) + 1; }); return Object.entries(m).map(([k, v]) => k + "×" + v).join(",") || "-"; };
+  const tipo = (i) => i.conditionType || i.conditionTypeId || i.paymentConditionTypeId || i.paymentTerm || "?";
+  const partes = [
+    "condições no título: " + cont(parcelas, tipo),
+    "condições das reparceladas: " + cont(sel, tipo),
+    "com boleto gerado: " + sel.filter((i) => i.generatedBillet === true).length,
+    "indexadores: " + cont(sel, (i) => i.indexerId != null ? i.indexerId : (i.indexer || "-")),
+    "campos da parcela: " + Object.keys(parcelas[0] || {}).slice(0, 30).join("/")
+  ];
+  const bill = await D.bol.sienge("/accounts-receivable/receivable-bills/" + corpo.billReceivableId).catch(() => null);
+  if (bill && typeof bill === "object") {
+    const curtos = Object.entries(bill).filter(([k, v]) => (typeof v === "boolean" || typeof v === "number" || (typeof v === "string" && v.length <= 12)) && !/name|nome|cpf|cnpj|document|email|phone|address/i.test(k))
+      .slice(0, 40).map(([k, v]) => k + "=" + v).join(" ");
+    partes.push("título: " + curtos);
+  }
+  return partes.join(" | ");
+}
+
 /* Confere as parcelas do reparcelamento no título: existem, estão em aberto e quanto somam hoje. */
 async function conferirParcelasRemade(D, corpo) {
   const ids = String(corpo.installments || "").split(",").map((x) => Number(String(x).replace(/\D/g, ""))).filter((n) => n > 0);
@@ -199,8 +222,19 @@ async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
       const conf = await conferirParcelasRemade(D, corpo).catch(() => null);
       if (conf && conf.bloqueio) return { ok: false, etapa: 8, motivo: conf.bloqueio };
       try {
-        await D.bol.sienge("/remade-installments", { method: "POST", body: corpoSienge(corpo, hoje) });
+        const env = corpoSienge(corpo, hoje);
+        try {
+          await D.bol.sienge("/remade-installments", { method: "POST", body: env });
+        } catch (e1) {
+          // 14/12/2026: o Sienge pede confirmLastReadjustmentDateChange em título com correção anual (parâmetro 291);
+          // sem ele pode responder 500 sem motivo. Tenta mais uma vez sem alterar a data do último reajuste.
+          if (!(e1 && e1.status === 500)) throw e1;
+          await D.bol.sienge("/remade-installments", { method: "POST", body: Object.assign({}, env, { confirmLastReadjustmentDateChange: "N" }) });
+        }
       } catch (e) {
+        const diag = await diagnosticoRemade(D, corpo).catch((x) => "diagnóstico falhou: " + ((x && x.message) || x));
+        try { console.log("[reneg-final] remade diagnostico", JSON.stringify({ titulo, diag })); } catch (x) {}
+        if (conf) conf.resumo = (conf.resumo || "") + " · " + diag;
         try { console.log("[reneg-final] remade recusado", JSON.stringify({ titulo, status: e && e.status, conf: conf && conf.resumo, enviado: Object.assign({}, corpoSienge(corpo, hoje), { installments: undefined }), conds: (corpo.paymentConditions || []).map((c) => [c.conditionTypeId, c.installmentsNumber, c.firstPayment, c.totalValue]) })); } catch (x) {}
         return { ok: false, etapa: 8, motivo: "O Sienge recusou o reparcelamento: " + ((e && e.message) || e) + (conf && conf.resumo ? " · Conferência: " + conf.resumo : "") };
       }
