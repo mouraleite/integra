@@ -172,7 +172,9 @@
       const mesBr = (ym) => ym ? String(ym).slice(5, 7) + "/" + String(ym).slice(0, 4) : "";
       const linha = (l) => { const G = GRUPOS[l.grupo] || GRUPOS.pendente, a = l.analise;
         const desc = l.fonte === "manual" && a && a.manual && a.manual.inconclusivo ? "Inconclusivo: nem a equipe nem o satélite conseguiram definir" + (a.manual.por ? " · " + String(a.manual.por).split("@")[0] : "")
-          : l.fonte === "manual" ? "Marcado à mão" + (a && a.manual && a.manual.por ? " por " + a.manual.por : "")
+          // 13/12/2026: marcado à mão mostra a avaliação do satélite (como os demais) e o selo ✓ Validado; se o satélite
+          // viu outra coisa, o texto começa com "Satélite dizia".
+          : l.fonte === "manual" ? (a && a.classe ? (a.grupoSat && a.grupoSat !== l.grupo ? "Satélite dizia: " : "") + (CLASSE[a.classe] || a.classe) + (a.confianca ? " · " + Math.round(a.confianca * 100) + "%" : "") + (a.descricao ? " · " + a.descricao : "") + (a.fotoEm ? " · foto de " + mesBr(a.fotoEm) : "") : "Sem análise do satélite")
           : l.fonte === "vistoria" ? "Vistoria de campo: " + (l.vistoria && l.vistoria.estagio) + (l.vistoria && l.vistoria.em ? " (" + dataBr(l.vistoria.em) + ")" : "")
           : l.fonte === "sem_imagem" ? "Sem imagem de satélite (" + (l.falha && l.falha.motivo ? l.falha.motivo : "erro") + "). Confira no mapa."
           : l.fonte === "foto_antiga" ? "Foto do satélite de " + mesBr(a && a.fotoEm) + " (antiga): " + ((a && CLASSE[a.classe]) || "lote vazio") + " na foto. Confira no mapa."
@@ -183,7 +185,9 @@
         const vp = l.vpQuitacao ? `<b>${brl(l.valorPresente)}</b>` : `<span class="fp-nominal" title="Saldo nominal (vencidas + a vencer), até consultar o Sienge">${brl(l.valorPresente)} <small>nominal</small></span>`;
         const rv = l.analise && l.analise.revisar;
         const revSelo = rv ? ` <span class="fp-selo" style="background:#e0f2fe;color:#075985" title="Era ${esc((GRUPOS[rv.de] || {}).rot || rv.de)}; a foto de ${esc(String(rv.fotoEm || "").split("-").reverse().join("/"))} mostra ${esc((GRUPOS[rv.para] || {}).rot || rv.para)}">🛰️ Foto nova · reavaliar</span>` : "";
-        const okv = l.analise && l.analise.validado && !rv ? ` <span class="fp-selo" style="background:#dcfce7;color:#166534" title="Validado por ${esc(String(l.analise.validado.por || "").split("@")[0])} em ${dataBr(l.analise.validado.em)}">✓ Validado</span>` : "";
+        const man = a && a.manual && !a.manual.inconclusivo && l.fonte === "manual" ? a.manual : null;
+        const okv = l.analise && l.analise.validado && !rv ? ` <span class="fp-selo" style="background:#dcfce7;color:#166534" title="Validado por ${esc(String(l.analise.validado.por || "").split("@")[0])} em ${dataBr(l.analise.validado.em)}">✓ Validado</span>`
+          : man && !rv ? ` <span class="fp-selo" style="background:#dcfce7;color:#166534" title="Marcado à mão por ${esc(String(man.por || "").split("@")[0])}${man.em ? " em " + dataBr(man.em) : ""}">✓ Validado</span>` : "";
         return `<tr class="is-clicavel" data-fpver="${esc(l.chave)}"><td title="${nomeTit}"><span class="fp-nome">${esc(l.cliente || "—")}</span>${l.titulo ? `<span class="fp-sub"> · título ${esc(l.titulo)}</span>` : ""}</td>
           <td><b>${esc(l.lote)}</b></td>
           <td><span class="fp-sit ${esc(l.situacao)}">${l.situacao === "inadimplente" ? "Inadimplente" : "Adimplente"}</span></td>
