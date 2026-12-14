@@ -27756,6 +27756,12 @@ function generateAgreementPDF() {
     ? window.buildLegalDocVarMap(renegCustomerDoc, g_renegSale, unit, { preambleText, map: extraMap })
     : extraMap;
   textTemplate = applyDistratoTemplateVars(textTemplate, legalMap);
+  // 14/12/2026: contrato sem parcela a vencer (todas já venceram): a alínea do saldo vincendo sai sem "R$ 0,00"
+  // e sem a data em branco.
+  if (String(extraMap.QTD_PARCELAS_VINCENDAS) === "0") {
+    textTemplate = textTemplate.replace(/o saldo contratual vincendo importa em R\$\s*0,00[\s\S]*?(;|\.(?=\s|<|$))/i,
+      "não há saldo contratual vincendo, pois todas as parcelas do contrato já se encontram vencidas e estão incluídas no montante acima$1");
+  }
   if (modo === "proposta") {
     textTemplate = textTemplate
       .replace(/termo de confiss[aã]o de d[ií]vida/gi, "proposta de acordo")

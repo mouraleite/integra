@@ -40,10 +40,20 @@
       let plano;
       try { plano = DocPadraoAssinatura.montarAssinantes(o.tipo, { pessoas: o.pessoas || [], testemunhas: comEmail(o.testemunhas), permitirRepetido: !!o.teste }); }
       catch (e) { alert("Não dá para enviar para assinatura: " + ((e && e.message) || e)); return; }
+      // 14/12/2026: o modelo sem linha de testemunha (ex.: confissão de dívida) recebe as 2 escolhidas na geração
+      // como último passo, para quem assina ver e receber o pedido.
+      const tsGer = comEmail(o.testemunhas).filter((t) => t.nome && emailOk(t.email));
+      if (tsGer.length && !plano.assinantes.some((a) => a.papel === "Testemunha")) {
+        const ult = Math.max(0, ...plano.assinantes.map((a) => Number(a.etapa) || 1)) + 1;
+        tsGer.forEach((t) => plano.assinantes.push({ papel: "Testemunha", etapa: ult, prazoDias: 2, nome: t.nome, email: t.email, cpf: "" }));
+      }
+      // Representante sem nome no modelo: usa quem está enviando (a Clicksign exige o nome).
+      const euU = (window.AppState && AppState.currentUser) || {};
+      plano.assinantes.forEach((a) => { if (!String(a.nome || "").trim() && /representante/i.test(a.papel || "")) a.nome = euU.name || euU.nome || ""; });
       // 14/12/2026: documento de teste (título de teste da renegociação): todos assinam pelo e-mail de quem testa,
       // com um apelido por papel (fulano+cliente@...), para a Clicksign aceitar e tudo chegar na mesma caixa. Sem CPF.
       if (o.teste) {
-        const eu = String(((window.AppState && AppState.currentUser) || {}).email || "").toLowerCase();
+        const eu = String(euU.email || (window.AppState && AppState.userEmail) || localStorage.getItem("crm_user_email") || plano.assinantes.map((a) => a.email).find(emailOk) || "").toLowerCase();
         const m = eu.match(/^([^@+]+)(?:\+[^@]*)?@(.+)$/);
         const vistos = {};
         if (m) plano.assinantes = plano.assinantes.map((a) => {
@@ -62,7 +72,7 @@
           <div class="dae-passo-t">${k === 0 ? "Assinam primeiro" : k === etapas.length - 1 ? "Assinam por último" : "Depois assinam"}</div>
           ${plano.assinantes.map((a, i) => [a, i]).filter((x) => x[0].etapa === et).map(([a, i]) => `<div class="dae-pes">
             <span class="dae-papel">${esc(PAPEL[a.papel] || a.papel)}</span>
-            <b class="dae-nome" title="${esc(a.nome)}">${esc(a.nome || "—")}${a.de ? `<small> · de ${esc(a.de)}</small>` : ""}</b>
+            ${String(a.nome || "").trim() ? `<b class="dae-nome" title="${esc(a.nome)}">${esc(a.nome)}${a.de ? `<small> · de ${esc(a.de)}</small>` : ""}</b>` : `<input type="text" class="dae-nome-in is-falta" data-i="${i}" placeholder="Nome de quem assina">`}
             <input type="email" class="dae-email${emailOk(a.email) ? "" : " is-falta"}" data-i="${i}" value="${esc(a.email || "")}" placeholder="E-mail para a assinatura">
             <small class="dae-prazo">até ${Number(a.prazoDias) || "-"} dia(s) útil(eis)</small>
           </div>`).join("")}
@@ -83,11 +93,22 @@
       const fechar = () => ov.remove();
       ov.querySelector('[data-f="fechar"]').onclick = fechar;
       ov.querySelectorAll(".dae-email").forEach((inp) => { inp.oninput = () => inp.classList.toggle("is-falta", !emailOk(inp.value)); });
+      ov.querySelectorAll(".dae-nome-in").forEach((inp) => { inp.oninput = () => inp.classList.toggle("is-falta", !inp.value.trim()); });
       const bt = ov.querySelector('[data-f="enviar"]');
       bt.onclick = async () => {
-        const assinantes = plano.assinantes.map((a, i) => Object.assign({}, a, { email: String((ov.querySelector(`.dae-email[data-i="${i}"]`) || {}).value || "").trim().toLowerCase() }));
+        const assinantes = plano.assinantes.map((a, i) => {
+          const nomeIn = ov.querySelector(`.dae-nome-in[data-i="${i}"]`);
+          return Object.assign({}, a, { nome: nomeIn ? String(nomeIn.value || "").trim() : a.nome,
+            email: String((ov.querySelector(`.dae-email[data-i="${i}"]`) || {}).value || "").trim().toLowerCase() });
+        });
+        const semNome = assinantes.find((a) => !String(a.nome || "").trim());
+        if (semNome) { msg.className = "dae-msg is-erro"; msg.textContent = "Informe o nome de quem assina como " + (PAPEL[semNome.papel] || semNome.papel) + "."; return; }
         const falta = assinantes.find((a) => !emailOk(a.email));
         if (falta) { msg.className = "dae-msg is-erro"; msg.textContent = "Informe o e-mail de " + falta.nome + "."; return; }
+        if (o.teste) { // no teste, e-mail repetido ganha um apelido (+2, +3) em vez de travar o envio
+          const ja = {};
+          assinantes.forEach((a) => { let e = a.email, n = 1; while (ja[e]) { n++; e = a.email.replace("@", (a.email.includes("+") ? "" : "+") + "x" + n + "@"); } ja[e] = 1; a.email = e; });
+        }
         const vistos = {};
         for (const a of assinantes) { if (vistos[a.email]) { msg.className = "dae-msg is-erro"; msg.textContent = "O e-mail " + a.email + " aparece duas vezes: cada pessoa precisa de um e-mail próprio."; return; } vistos[a.email] = 1; }
         bt.disabled = true; bt.textContent = "Enviando…"; msg.className = "dae-msg"; msg.textContent = "";

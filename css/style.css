@@ -15960,3 +15960,9 @@ button.rel-travado::after { content: " 🔒"; }
 .cc-selo-ok { background: #dcfce7; color: #166534; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 600; }
 .cc-selo-aviso { background: #fef3c7; color: #92400e; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 600; }
 .cc-selo-neutro { background: #f1f5f9; color: #475569; border-radius: 999px; padding: 1px 8px; font-size: .75rem; font-weight: 600; }
+
+/* 14/12/2026: envio para assinatura — nome editável e testemunhas */
+.dae-nome-in { height: 32px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px; font-size: .8rem; width: 100%; box-sizing: border-box; }
+.dae-nome-in.is-falta { border-color: #f59e0b; background: #fffbeb; }
+.dae-pes { grid-template-columns: 120px minmax(0, 1fr) 280px 110px; }
+.dae-passo + .dae-seta + .dae-passo { margin-top: 0; }
