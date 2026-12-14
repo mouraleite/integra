@@ -1133,6 +1133,13 @@
     });
   }
   function resultadoDados(d, o) {
+    // 14/12/2026 (Z128): confirmação no e-mail atual → termo pela Clicksign → cadastro atualizado.
+    if (o.confirmarEmail) {
+      est.pedidos = null;
+      return dadosVer(d, `<div class="ok">✉️ <b>Confirme no seu e-mail.</b> Enviamos um link para <b>${esc(o.email)}</b> (vale 30 minutos).
+        <ol class="dd-passos"><li class="on">Confirmar no e-mail</li><li>Assinar o termo (chega no mesmo e-mail)</li><li>Cadastro atualizado</li></ol>
+        <small>Por segurança, a alteração só vale depois que você confirmar e assinar.</small></div>`);
+    }
     const aviso = o.gravado ? `<div class="ok">✓ Pronto! Seu cadastro foi atualizado.</div>` : `<div class="ok">✓ Pedido enviado. A equipe confere e atualiza o seu cadastro; a resposta aparece em <b>Meus pedidos</b>.</div>`;
     if (est.sim) est.confirmouSim = true;
     if (o.gravado) return api("cadastro").then((n) => { est.cadastro = n; contaDados(); dadosVer(n, aviso); }).catch(() => dadosVer(d, aviso));

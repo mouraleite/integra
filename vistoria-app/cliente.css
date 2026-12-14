@@ -839,3 +839,6 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 /* 14/12/2026: dentro do celular da apresentação (iframe), sem a barra de rolagem lateral; a rolagem continua. */
 html.embutido, html.embutido body { scrollbar-width: none; }
 html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { display: none; width: 0; }
+
+/* 14/12/2026 (Z128): etapas da alteração cadastral */
+.dd-passos{margin:8px 0 4px;padding-left:20px;font-size:.9rem}.dd-passos li{color:#64748b;margin:2px 0}.dd-passos li.on{color:#105436;font-weight:700}

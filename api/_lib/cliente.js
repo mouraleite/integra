@@ -1518,12 +1518,13 @@ function lerComprovante(c) {
   if (!t) throw Object.assign(new Error("Envie uma foto (JPG ou PNG) ou um PDF do comprovante."), { http: 415 });
   return { buf, ext: t[0], mime: t[1] };
 }
-async function anexarComprovante(customerId, arq) {
+async function anexarComprovante(customerId, arq) { return anexarNoCliente(customerId, arq, "COMPROVANTE DE RESIDÊNCIA", "ENVIADO PELO CLIENTE NO APP"); }
+// 14/12/2026 (Z128): o mesmo envio serve para o termo assinado da alteração cadastral.
+async function anexarNoCliente(customerId, arq, tag, compl) {
   const hoje = todayIsoSP();
   const [a, m, d] = hoje.split("-");
-  const tag = "COMPROVANTE DE RESIDÊNCIA";
   const nome = ("[" + customerId + "] - " + tag + " " + d + "." + m + "." + a + "." + arq.ext).replace(/[\\/:*?"<>|\r\n]+/g, "-");
-  const descricao = a + "." + m + "." + d + " - " + tag + " - ENVIADO PELO CLIENTE NO APP";
+  const descricao = a + "." + m + "." + d + " - " + tag + " - " + compl;
   const boundary = "----ClienteApp" + Date.now().toString(16);
   const corpo = Buffer.concat([
     Buffer.from("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + nome + "\"\r\nContent-Type: " + arq.mime + "\r\n\r\n", "utf8"),
@@ -1557,6 +1558,10 @@ async function salvarCadastro(s, corpo, ip) {
   if (bloco === "endereco") anexo = await anexarComprovante(id, lerComprovante(corpo.comprovante));
   const txtAnexo = anexo ? (anexo.ok ? "\nComprovante de endereço anexado no cadastro do cliente no Sienge (" + anexo.nome + ")."
     : "\nComprovante de endereço: o Sienge não aceitou o anexo (" + anexo.motivo + ")." + (anexo.guardado ? " Arquivo guardado no Integra: /arquivo?p=" + encodeURIComponent(anexo.guardado) : "")) : "";
+  // 14/12/2026 (Z128): confirmação pelo e-mail cadastrado hoje + termo pela Clicksign + Sienge automático.
+  // Sem e-mail cadastrado, segue o caminho de antes (pedido para a equipe).
+  const fluxo = await require("./cliente-cadastro-fluxo").pedir(s, bloco, novo, anexo, ip);
+  if (fluxo) return fluxo;
   if (bloco === "email") {
     const codigoMin = (await cfg()).seguranca.codigoMin;
     const exp = Date.now() + minMs(codigoMin);
@@ -2308,6 +2313,8 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports._docpadrao = () => dp(); // Z126: Pedidos do app libera um documento para a Clicksign
+module.exports._cadastro = { siengeGet, siengeEscrever, CADASTRO_SIENGE, corpoSienge, textoCadastro, lerCadastro, emailAtual, clientesDoCpf, mascararEmail, registrar,
+  sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, anexarNoCliente };
 module.exports._agenda = { sessaoDoCpf, boletoParaEnvio, extrato, baixarPdfSienge, preferencias, registrar, emailAtual, tituloDoCliente, lerParcelas };
 module.exports._teste = { construcaoDoLote, cpfValido, mascararEmail, encargos, avaliarReneg, pmtReneg, acumulado12, serieDoIndice, regraVencimento, regraCessao, taxaDoAno, precisaConferir, abaterTransferencia, calcCartao, puladasDe, diasUteisDoMes, janelaAntecipacao };
 module.exports.limparFotosVerificacao = () => ident().limparFotosAntigas();
