@@ -66,6 +66,7 @@ async function analisar(acesso, corpo, api, h) {
   if (!ctx) throw Object.assign(new Error("A tela ainda não terminou de calcular. Espere os números aparecerem e pergunte de novo."), { http: 400 });
 
   const t0 = Date.now(), uso = [], modelos = [];
+  let ultimo = null; // diagnóstico da última chamada (só administrador vê)
   const cfgM = await Modelos.ler(corpo._modelos ? { config: corpo._modelos } : null);
   const fixo = acesso.admin && Modelos.MODELOS[corpo.nivel] ? corpo.nivel : null;
   const pediuPdf = Modelos.pedeRelatorio(texto) || /diretoria|conselho|apresenta/i.test(texto);
@@ -91,6 +92,7 @@ async function analisar(acesso, corpo, api, h) {
     if (modelos.indexOf(m) < 0) modelos.push(m);
     if (r.stop_reason === "refusal") return { final: null, recusou: true };
     const txt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    ultimo = { stop: r.stop_reason, modelo: m, blocos: r.content.map((b) => b.type).join(","), inicio: txt.slice(0, 600) };
     let final;
     try { final = JSON.parse(txt); } catch (e) { final = r.stop_reason === "max_tokens" ? null : { resposta: txt, relatorio: { gerar: false } }; }
     return { final, recusou: false };
@@ -113,7 +115,7 @@ async function analisar(acesso, corpo, api, h) {
   return {
     resposta: saida.resposta, relatorio: saida.relatorio,
     custo_usd: Math.round(usd * 1e5) / 1e5, _usos: uso,
-    _interno: { degrau: nivel.nivel, modelos, subiu, segundos: Math.round((Date.now() - t0) / 100) / 10 }
+    _interno: { degrau: nivel.nivel, modelos, subiu, segundos: Math.round((Date.now() - t0) / 100) / 10, diag: ultimo }
   };
 }
 

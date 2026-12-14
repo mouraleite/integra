@@ -646,7 +646,7 @@ module.exports = async function handler(req, res) {
       console.log("[pergunte-orcamento] " + JSON.stringify(Object.assign({ email, custo_usd: o.custo_usd, relatorio: !!o.relatorio }, o._interno)));
       const r = { resposta: o.resposta, relatorio: o.relatorio, restantes: Math.max(0, MAX_DIA - u.n - 1) };
       // degrau, tempo e custo só para administrador (teste da escada Haiku × Sonnet × Opus)
-      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd });
+      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd, diag: o._interno.diag });
       return responder(res, 200, r);
     }
     corpo._ensinado = await Lacunas.ensinado();
