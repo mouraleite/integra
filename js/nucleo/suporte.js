@@ -116,7 +116,10 @@
       { id: "estoque", label: "Posição de estoque" },
       { id: "anexos", label: "Assistente de Anexos" },
       { id: "condicoes", label: "Condições de Pagamento" },
-      { id: "tabelas", label: "Tabelas vigentes" },
+      { id: "tabelas", label: "Tabelas vigentes" }
+    ]},
+    { id: "sdr", label: "SDR", subs: [
+      { id: "reativacao", label: "Reativação de carteira" },
       { id: "black_list", label: "Black list" }
     ]},
     { id: "marketing", label: "Marketing", subs: [
@@ -212,7 +215,8 @@
     anexos: { modulo: "comercial", subitem: "anexos" },
     "condicoes-pagamento": { modulo: "comercial", subitem: "condicoes" },
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
-    "comercial-black-list": { modulo: "comercial", subitem: "black_list" },
+    "comercial-black-list": { modulo: "sdr", subitem: "black_list" },
+    "sdr-reativacao": { modulo: "sdr", subitem: "reativacao" },
     "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },

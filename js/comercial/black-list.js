@@ -1099,6 +1099,8 @@
     }
   };
 
+  // 14/12/2026: SDR › Reativação de carteira usa as mesmas contas e o mesmo cache por cidade.
+  App.util = { esc, doc, brl, toast, usuario, carregando, progresso, guardarScore, barraSc, faixaSc, lotesTxt, COR, VER };
   window.BlackListApp = App;
   document.addEventListener("tabChanged", (e) => { if (e.detail === "comercial-black-list") App.init(); });
 })();

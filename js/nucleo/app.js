@@ -4229,6 +4229,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
     "comercial-black-list": "Black list",
+    "sdr-reativacao": "Reativação de carteira",
     "comercial-budget": "Budget comercial",
     "comercial-budget-config": "Configurações do budget",
     "vistoria": "Vistoria (link)",
@@ -4363,6 +4364,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "condicoes-pagamento": "file-text",
     "tabelas-vigentes": "table",
     "comercial-black-list": "user-x",
+    "sdr-reativacao": "radar",
     "comercial-budget": "wallet",
     "comercial-budget-config": "settings",
     "vistoria": "camera",
@@ -8252,6 +8254,8 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // SDR (14/12/2026): vale quem já tinha a Black list; a Reativação de carteira também.
+  if ((modKey === "mod_sdr" || modKey === "sub_sdr_geral_reativacao_acessar") && (perms.sub_com_geral_black_list_acessar === true || perms.mod_sdr === true || perms.sub_sdr_geral_reativacao_acessar === true)) return true;
   // Suporte (13/12/2026): vira grupo com Suporte interno (chamados; vale quem já tinha o módulo) e Suporte agente (antigo Roadmap).
   if (modKey === "sub_suporte_geral_chamados_acessar" && perms.mod_suporte === true) return true;
   if (modKey === "mod_suporte" && (perms.sub_seg_geral_roadmap_acessar === true || perms.sub_suporte_geral_chamados_acessar === true)) return true;
