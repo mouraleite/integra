@@ -2504,21 +2504,34 @@
       });
     }
     let dia = R.dias[0];
-    const html = () => `<p class="sub">Hoje a sua parcela vence todo dia <b>${R.diaAtual}</b>. Escolha o novo dia:</p>
+    // 13/12/2026: de/para em dois blocos, sem a frase do lançamento; linha do tempo depois de confirmar.
+    const mesAno = (iso) => { const m = String(iso).slice(5, 7), a = String(iso).slice(0, 4); return (R.mes || "") + "/" + a; };
+    const du = (n) => n + (n === 1 ? " dia útil" : " dias úteis");
+    const passos = (o) => `<ol class="vc-passos">
+        <li class="ok"><b>Pedido registrado</b></li>
+        <li class="agora"><b>Assinar o termo</b><small>${o.assinatura === "clicksign" ? "pelo e-mail da Clicksign, até " + data(o.ateAssinar) : "a equipe envia o termo para você"}</small></li>
+        <li><b>Análise da equipe</b><small>até ${du(o.prazoResolucao || 3)} depois da assinatura</small></li>
+        <li><b>Troca concluída</b><small>você recebe o aviso aqui e no e-mail</small></li></ol>`;
+    const html = () => `<p class="sub">Escolha o novo dia de vencimento:</p>
       <div class="chips">${R.dias.map((d) => `<button type="button" data-dia="${d}" class="${d === dia ? "on" : ""}">Dia ${d}</button>`).join("")}</div>
-      <div class="resumo"><div><span>Parcela de ${esc(R.mes)}</span><b>${data(R.original)} → ${data(R.novoPor[dia])}</b></div>
-        <div><span>Parcela deste mês</span><b>não muda</b></div></div>
-      <p class="sub">${R.assinatura === "clicksign" ? "Você vai receber o documento no e-mail <b>" + esc(R.email) + "</b> para assinar pelo celular (Clicksign)." : "A nossa equipe vai te enviar o documento para assinar."} Depois de assinado, a equipe lança o novo dia no sistema.</p>
+      <div class="vc-de-para">
+        <div class="vc-dia"><span>Hoje</span><b>${R.diaAtual}</b><small>todo mês</small></div>
+        <i aria-hidden="true">→</i>
+        <div class="vc-dia novo"><span>Novo</span><b>${dia}</b><small>todo mês</small></div>
+      </div>
+      <p class="vc-frase">A partir de <b>${esc(mesAno(R.original))}</b>: a parcela de ${data(R.original)} passa para <b>${data(R.novoPor[dia])}</b>. A parcela deste mês não muda.</p>
+      <p class="sub">${R.assinatura === "clicksign" ? "Você recebe o termo no e-mail <b>" + esc(R.email) + "</b> para assinar pelo celular, em até " + du(R.prazoAssinatura || 2) + "." : "A nossa equipe vai te enviar o termo para assinar."}</p>
       <button type="button" class="btn lg" id="vc-ok">Confirmar e assinar</button><div id="vc-res"></div>`;
     const ligar = (raiz) => {
       raiz.querySelectorAll("[data-dia]").forEach((b) => { b.onclick = () => { dia = Number(b.getAttribute("data-dia")); corpoPainel(html(), ligar); }; });
       raiz.querySelector("#vc-ok").onclick = async (ev) => {
-        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Preparando o documento…";
+        const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Preparando o termo…";
         try {
           const o = await api("vencimento-pedir", { titulo: c.titulo, dia });
           est.pedidos = null;
-          corpoPainel(`<div class="ok">Pronto! ✅ Pedido de troca para o dia <b>${dia}</b> registrado: a parcela de ${data(o.original)} passa para <b>${data(o.novo)}</b>.</div>
-            <p class="sub">${o.assinatura === "clicksign" ? "Enviamos o documento para o seu e-mail <b>" + esc(o.email) + "</b>. Abra o e-mail da Clicksign e assine pelo celular. Depois de assinado, a equipe lança o novo dia no sistema." : "A nossa equipe vai te enviar o documento para assinar e, depois, lançar o novo dia no sistema."} Acompanhe em Meus pedidos.</p>`);
+          corpoPainel(`<div class="ok">Pronto! ✅ Pedido de troca para o dia <b>${dia}</b> registrado.</div>
+            ${o.assinatura === "clicksign" ? `<p class="sub">Enviamos o termo para o e-mail <b>${esc(o.email)}</b>. Abra o e-mail da Clicksign e assine pelo celular até <b>${data(o.ateAssinar)}</b>.</p>` : ""}
+            ${passos(o)}<p class="sub">Acompanhe em Meus pedidos.</p>`);
         } catch (e) { bt.disabled = false; bt.textContent = "Confirmar e assinar"; raiz.querySelector("#vc-res").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
       };
     };
@@ -2745,6 +2758,7 @@
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado", refazer: "Envie de novo" };
       corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "documento" ? "🤖 " + esc((p.detalhe && p.detalhe.nome) || "Documento") : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
+          ${p.tipo === "vencimento" && p.detalhe && p.detalhe.passo ? `<div class="vc-barra" title="Etapa ${p.detalhe.passo} de 4">${["Pedido", "Assinatura", "Análise", "Concluída"].map((t, i) => `<span class="${i < p.detalhe.passo ? "ok" : ""}">${t}</span>`).join("")}</div>` : ""}
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}${p.tipo === "documento" && p.status === "concluido" && !(p.detalhe && p.detalhe.envelopeId) ? `<button type="button" class="btn sec ped-baixar" data-dpbaixar="${esc(p.id)}">📄 Baixar</button>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
       document.querySelectorAll("[data-dpbaixar]").forEach((bt) => (bt.onclick = async () => {
         bt.disabled = true;

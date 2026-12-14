@@ -79,6 +79,10 @@ const rotas = {
   "cliente": require("./_lib/cliente"),
   // Envios automáticos e lembretes que o cliente agenda: rotina diária (cron, CRON_SECRET).
   "cliente-agenda-rotina": require("./_lib/cliente-agenda"),
+  // 13/12/2026: Relacionamento › Solicitações pelo app (login do Integra) e a rotina que confere assinaturas e o
+  // Sienge (cron, CRON_SECRET dentro da própria rota; fora do ROTAS_COM_LOGIN).
+  "solicitacoes-app": require("./_lib/solicitacoes-app"),
+  "solicitacoes-app-rotina": require("./_lib/solicitacoes-app"),
   // Base de conhecimento do assistente (roteiro): login do Integra.
   "ia-base": require("./_lib/ia-base"),
   // Monitor do Conecta (Claude lê as conversas do dia): rotina (cron, CRON_SECRET) e "Rodar agora" (só administrador,
@@ -114,7 +118,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app"
 ]);
 
 module.exports.config = {

@@ -109,7 +109,10 @@
         assinantes,
         prazoDias: this._draft && this._draft[tipo] ? (Number(v.prazoDias) || 15) : Math.max(Number(v.prazoDias) || 15, prazoMin),
         lembrete: LEMBRETES.indexOf(Number(v.lembrete)) >= 0 ? Number(v.lembrete) : 3,
-        tagSienge: String(v.tagSienge || TAGS[tipo] || "DOC")
+        tagSienge: String(v.tagSienge || TAGS[tipo] || "DOC"),
+        // 14/12/2026 (Z14): troca de vencimento pelo app: prazos do fluxo (lib/vencimento-fluxo-core.js).
+        prazoAssinatura: Math.max(1, Math.min(30, parseInt(v.prazoAssinatura, 10) || 2)),
+        prazoResolucao: Math.max(1, Math.min(30, parseInt(v.prazoResolucao, 10) || 3))
       };
     },
 
@@ -233,6 +236,7 @@
           <div class="dpa-cfg-geral">
             <label>Lembrete automático <select class="dpa-cfg-lembrete">${LEMBRETES.map((d) => `<option value="${d}"${d === c.lembrete ? " selected" : ""}>${d ? "A cada " + d + " dia" + (d > 1 ? "s" : "") : "Sem lembrete"}</option>`).join("")}</select><small>A Clicksign lembra quem ainda não assinou.</small></label>
             <label>Prazo total <span><input type="number" class="dpa-cfg-prazo-geral" min="${min}" max="90" value="${prazoTotal}"> dias corridos</span><small>Calculado pelos passos (mínimo ${min}). Depois disso a Clicksign encerra o pedido.</small></label>
+            ${tipo === "vencimento" ? `<label>Fluxo pelo app (Área do cliente) <span>assinar em <input type="number" class="dpa-cfg-pz-ass" min="1" max="30" value="${c.prazoAssinatura}"> dias úteis · equipe resolve em <input type="number" class="dpa-cfg-pz-res" min="1" max="30" value="${c.prazoResolucao}"> dias úteis</span><small>Prazo do cliente para assinar o termo e da equipe para validar, lançar no Sienge e finalizar (Relacionamento › Pedidos do app).</small></label>` : ""}
             <label>Tag no Sienge <select class="dpa-cfg-tag">${[...new Set(LISTA_TAGS.concat(c.tagSienge ? [c.tagSienge] : []))].map((t) => `<option value="${esc(t)}"${t === c.tagSienge ? " selected" : ""}>${esc(t)}</option>`).join("")}</select><small>Nome do anexo ao salvar o documento assinado no Sienge.</small></label>
           </div>
         </details>
@@ -258,7 +262,9 @@
         assinantes,
         prazoDias: parseInt(box.querySelector(".dpa-cfg-prazo-geral").value, 10) || 15,
         lembrete: Number(box.querySelector(".dpa-cfg-lembrete").value) || 0,
-        tagSienge: box.querySelector(".dpa-cfg-tag").value.trim().toUpperCase()
+        tagSienge: box.querySelector(".dpa-cfg-tag").value.trim().toUpperCase(),
+        prazoAssinatura: parseInt((box.querySelector(".dpa-cfg-pz-ass") || {}).value, 10) || 2,
+        prazoResolucao: parseInt((box.querySelector(".dpa-cfg-pz-res") || {}).value, 10) || 3
       };
     },
 

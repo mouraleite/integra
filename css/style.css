@@ -15903,3 +15903,30 @@ button.rel-travado::after { content: " 🔒"; }
 .rg-alerta-vermelho { background: #fef2f2; border: 2px solid #dc2626; color: #991b1b; border-radius: 10px; padding: 14px; font-weight: 700; }
 .rg-etapas-aviso { margin-bottom: 8px; }
 .rg-btn-final { margin-top: 6px; }
+
+/* 14/12/2026 (Z14): Pedidos do app › Troca de vencimento (painel por etapa) */
+.pa-prazo { display: inline-block; font-size: .72rem; border-radius: 999px; padding: 1px 8px; background: #ecfdf5; color: #065f46; white-space: nowrap; }
+.pa-prazo.hoje { background: #fef3c7; color: #92400e; }
+.pa-prazo.atrasado { background: #fee2e2; color: #991b1b; font-weight: 700; }
+.pa-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0; }
+.pa-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; }
+.pa-kpi b { display: block; font-size: 1.5rem; color: #105436; }
+.pa-kpi span { font-size: .8rem; color: #64748b; }
+.pa-kpi.hoje b { color: #b45309; } .pa-kpi.atrasado b { color: #dc2626; }
+.pa-kanban { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+.pa-col { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; min-height: 120px; }
+.pa-col h4 { margin: 0 0 8px; font-size: .82rem; color: #334155; display: flex; justify-content: space-between; }
+.pa-col h4 span { background: #e2e8f0; border-radius: 999px; padding: 0 8px; }
+.pa-card { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; background: #fff; border: 1px solid #e2e8f0; border-left: 4px solid #16a34a; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; cursor: pointer; font: inherit; }
+.pa-card.hoje { border-left-color: #f59e0b; } .pa-card.atrasado { border-left-color: #dc2626; }
+.pa-card b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .85rem; }
+.pa-card small { color: #64748b; font-size: .74rem; }
+.pa-de-para { font-size: .8rem; color: #334155; }
+.pa-vazio { color: #94a3b8; text-align: center; font-size: .8rem; }
+.pa-vc { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin: 8px 0 12px; }
+.pa-vc > div { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; text-align: center; }
+.pa-vc > div.novo { background: #ecfdf3; border-color: #86c9a3; }
+.pa-vc small { display: block; color: #64748b; font-size: .75rem; } .pa-vc b { font-size: 1.15rem; }
+.pa-vc > i { font-style: normal; color: #94a3b8; font-size: 1.3rem; }
+.pa-hist { font-size: .82rem; padding-left: 18px; color: #334155; }
+.pa-hist small { color: #64748b; }
