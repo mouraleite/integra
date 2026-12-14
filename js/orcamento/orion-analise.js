@@ -1683,7 +1683,8 @@ function criarOrionAnalise(cfg) {
   pctVar(x) {
     if (x.v == null) return "–";
     const rb = x.rb != null ? x.rb : x.ref;
-    if (this.orcXant() && Math.abs(this.C().reais(rb || 0)) < 500) return x.v ? "novo" : "–"; // ano anterior "–" (menos de R$ 500)
+    // base quase zero (menos de R$ 500): "novo" em vez de % sem sentido, como +66.743% (14/12/2026, antes só no orçado × ano anterior)
+    if (Math.abs(this.C().reais(rb || 0)) < 500) return x.v ? "novo" : "–";
     if (rb && !Math.round(Math.abs(x.v / rb) * 100)) return "0%"; // igual ao orçado: "0%", sem sinal (Fase 4, 14/12/2026)
     return rb ? `${x.v > 0 ? "+" : "−"}${Math.round(Math.abs(x.v / rb) * 100).toLocaleString("pt-BR")}%` : (x.v ? "novo" : "–");
   },
@@ -1760,11 +1761,20 @@ function criarOrionAnalise(cfg) {
     const { per, rotP, refNome, colN, colR, colA, comA, com3m, mesesTxt, mld } = D;
     const fm = (v) => this.fmMil(v);
     // clique na linha ou na faixa: janela de análise rápida sobre o Resumo (pedido do Marcelo, 11/12/2026)
+    const mfR = this.mesesFechadosTela();
+    const orcComp = !!cfg.grupoPermitido && this.modoOrc() && !this.orcXant() && D.tot && D.tot.n != null && D.tot.ref !== D.tot.rb && mfR.length > 0;
+    const colRc = orcComp ? `${colR.replace(/\s*\d+$/, "")} ${this.MESES[mfR[0] - 1].slice(0, 3).toLowerCase()}${mfR.length > 1 ? "–" + this.MESES[mfR[mfR.length - 1] - 1].slice(0, 3).toLowerCase() : ""}` : colR;
     const linha = (qual, lado, x, i) => {
       const s = C.semaforo(x.c != null ? x.c : x.n, x.rb != null ? x.rb : x.ref, d.tipo);
       const tit = (qual === "empresa" ? "" : x.codigo + " - ") + x.nome;
       const tag = x.m3 && x.v > 0 ? `<span class="oan-res-3m" title="Acima do ${this.esc(refNome)} em ${this.esc(mesesTxt)}">3m</span>` : "";
-      return `<tr class="r" onclick="${NOME}.abrirRapida('${qual}', '${lado}', ${i})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colR} ${fm(x.ref)}${comA ? ` · ${colA} ${fm(x.ant)}` : ""} (${this.uTxt()}) · clique para a análise rápida`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? this.curtoEmpresa(x.nome) : x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(x.ref)}</td>${comA ? `<td>${fm(x.ant)}</td>` : ""}<td class="oan-res-v oan-c-${s.cor}">${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${this.pctVar(x)}</td></tr>`;
+      // orçado comparável (14/12/2026): com meses fechados e abertos no período, a coluna mostra o orçado dos meses fechados
+      // (a base da variação); o do período inteiro fica na dica. Peso = parte da variação total (mesmo sentido), na barrinha.
+      const orcV = orcComp ? x.rb : x.ref;
+      const peso = D.totalV && Math.sign(x.v) === Math.sign(D.totalV) ? x.v / D.totalV : null;
+      const pesoTxt = peso != null ? ` · ${Math.round(peso * 100)}% da variação total` : "";
+      const barra = peso != null ? ` style="background:linear-gradient(to left, rgba(100,116,139,0.16) ${Math.min(100, Math.round(peso * 100))}%, transparent 0)"` : "";
+      return `<tr class="r" onclick="${NOME}.abrirRapida('${qual}', '${lado}', ${i})" title="${this.esc(`${tit} · ${colN} ${fm(x.n)} · ${colRc} ${fm(orcV)}${orcComp ? ` · ${colR} do período ${fm(x.ref)}` : ""}${comA ? ` · ${colA} ${fm(x.ant)}` : ""} (${this.uTxt()})${pesoTxt} · clique para a análise rápida`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(qual === "empresa" ? this.curtoEmpresa(x.nome) : x.nome)}</span>${tag}</div></td><td>${fm(x.n)}</td><td>${fm(orcV)}</td>${comA ? `<td>${fm(x.ant)}</td>` : ""}<td class="oan-res-v oan-c-${s.cor}"${barra}>${x.v > 0 ? "▲" : "▼"} ${fm(x.v)}</td><td class="oan-res-v oan-c-${s.cor}">${this.pctVar(x)}</td></tr>`;
     };
     // faixa = botão da janela rápida; à direita, a soma dos itens da faixa (o "desvio" do Top N, pedido do Marcelo 11/12/2026)
     const faixa = (qual, lado, l) => {
@@ -1779,7 +1789,7 @@ function criarOrionAnalise(cfg) {
       const N = this.RES_QTD[qual] || 3;
       return `<div class="oan-res-t${comA ? " oan-res-a" : ""}"><div class="oan-res-cap"><b>${titulo}<span class="oan-res-top" title="Até ${N} acima e ${N} abaixo do ${this.esc(refNome)}">Top ${N}</span></b><button type="button" onclick="${NOME}.irDetalhe('${qual}', null)">ver todas ›</button></div>
         <table><colgroup><col><col class="cn"><col class="cr">${comA ? `<col class="ca">` : ""}<col class="cv"><col class="cp"></colgroup>
-        <thead><tr><th></th><th>${this.esc(colN)}</th><th>${this.esc(colR)}</th>${comA ? `<th>${this.esc(colA)}</th>` : ""}<th>Var</th><th>%</th></tr></thead>
+        <thead><tr><th></th><th>${this.esc(colN)}</th><th${orcComp ? ` title="${this.esc(`Orçado dos meses fechados (${this.rotMeses(mfR)}), a base da variação; o orçado do período inteiro fica na dica da linha`)}"` : ""}>${this.esc(colRc)}</th>${comA ? `<th>${this.esc(colA)}</th>` : ""}<th title="A barrinha cinza mostra quanto o item pesa na variação total (mesmo sentido)">Var</th><th>%</th></tr></thead>
         <tbody>${faixa(qual, "acima", acima)}${acima.map((x, i) => linha(qual, "acima", x, i)).join("") || vazio}
         ${faixa(qual, "abaixo", abaixo)}${abaixo.map((x, i) => linha(qual, "abaixo", x, i)).join("") || vazio}</tbody></table></div>`;
     };
