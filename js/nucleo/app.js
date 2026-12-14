@@ -15243,7 +15243,8 @@ async function _loadDashboardData_Impl(forceRefresh = false) {
             <span class="badge" style="${getOperatorBadgeStyle(client.assignedOperator)}">${client.assignedOperator}</span>
           </td>
           <td style="white-space: nowrap; text-align: center; width: 1%;" data-aging-fila="${String(client.customerId)}-${String(client.saleId)}">
-            <div style="display: flex; align-items: center; justify-content: center;">
+            <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+              ${typeof window.renegTagFilaHtml === "function" ? window.renegTagFilaHtml(client) : ""}
               ${(() => {
                   const agingInner = (typeof window.clientTemPropostaPermuta === "function" && window.clientTemPropostaPermuta(client))
                   ? window.getPropostaPermutaAgingHtml(client)

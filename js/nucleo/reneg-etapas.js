@@ -317,6 +317,60 @@
     }
   }
 
+  /* ---------- Fila: tag "Em renegociação" e quadro com a etapa ao passar o mouse ---------- */
+  function propostaEmProcesso(p) {
+    if (!p || p.status === "cancelada" || p.status === "expirada") return false;
+    if (p.status === "concluida") return !p.boletoEnviadoEm;
+    return typeof window.renegPropostaVale === "function" ? window.renegPropostaVale(p) : true;
+  }
+  function renegTagFilaHtml(client) {
+    const p = typeof window.renegPropostaDeCliente === "function" ? window.renegPropostaDeCliente(client) : null;
+    if (!propostaEmProcesso(p)) return "";
+    const info = renegEtapaAtual(p, null);
+    return '<span class="rg-tag-fila" data-reneg-tag="' + esc(p.id) + '" tabindex="0" aria-label="Em renegociação: etapa ' + info.atual + ' de 9">🤝 Reneg · ' + (p.status === "concluida" ? "TCD" : Math.min(info.atual, 9) + "/9") + "</span>";
+  }
+  const cacheEstado = {};
+  async function estadoCache(titulo) {
+    const c = cacheEstado[titulo];
+    if (c && Date.now() - c.em < 300000) return c.v;
+    const v = await estadoTitulo(titulo).catch(() => null);
+    cacheEstado[titulo] = { em: Date.now(), v };
+    return v;
+  }
+  let pop = null;
+  function fecharPop() { if (pop) { pop.remove(); pop = null; } }
+  async function abrirPop(el) {
+    const id = el.getAttribute("data-reneg-tag");
+    const p = window._renegPropostasMap && window._renegPropostasMap.get(id);
+    if (!p) return;
+    fecharPop();
+    pop = document.createElement("div");
+    pop.className = "rg-pop";
+    const r = el.getBoundingClientRect();
+    pop.style.top = Math.min(window.innerHeight - 260, r.bottom + 6) + "px";
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - 760, r.left - 300)) + "px";
+    const titulo = billDe(p.saleId);
+    const pinta = (e) => {
+      if (!pop) return;
+      const pp = Object.assign({}, p, (e && e.proposta) || {});
+      pop.innerHTML = '<div class="rg-pop-cab">🤝 Renegociação em andamento · título ' + esc(titulo) + "</div>"
+        + '<div class="rg-pop-res">Sinal de ' + brl(p.sinalValue) + (p.sinalDue ? " até " + br(p.sinalDue) : "") + " · " + (Number(p.instQty) || 0) + "× de " + brl(p.installmentValue) + "</div>"
+        + renegEtapasHtml(renegEtapaAtual(pp, e && e.tcd));
+    };
+    pinta(null);
+    document.body.appendChild(pop);
+    if (p.status === "concluida") { const e = await estadoCache(titulo); if (pop && pop._id === id) pinta(e); }
+    if (pop) pop._id = id;
+  }
+  document.addEventListener("mouseover", (ev) => {
+    const el = ev.target && ev.target.closest && ev.target.closest("[data-reneg-tag]");
+    if (el) { if (!pop || pop._id !== el.getAttribute("data-reneg-tag")) { abrirPop(el); if (pop) pop._id = el.getAttribute("data-reneg-tag"); } }
+    else if (pop && !(ev.target.closest && ev.target.closest(".rg-pop"))) fecharPop();
+  });
+  document.addEventListener("focusin", (ev) => { const el = ev.target && ev.target.closest && ev.target.closest("[data-reneg-tag]"); if (el) abrirPop(el); });
+  window.addEventListener("scroll", fecharPop, true);
+  window.renegTagFilaHtml = renegTagFilaHtml;
+
   window.renegEtapaAtual = renegEtapaAtual;
   window.renegEtapasHtml = renegEtapasHtml;
   window.renegModalGravar = renegModalGravar;

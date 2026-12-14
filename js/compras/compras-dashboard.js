@@ -250,7 +250,7 @@ const ComprasDashboardApp = {
       try { cru = JSON.parse(texto || "[]"); } catch (e) { cru = []; }
       meses[id] = (Array.isArray(cru) ? cru : []).map((item) => this.expandir(item)).filter((r) => r && r.registered);
     });
-    return { cobertoAte: this.isoDate(meta.cobertoAte), meses };
+    return { cobertoAte: this.isoDate(meta.cobertoAte), posicao: meta.posicao || meta.em || "", meses };
   },
 
   async salvarMes(mes, rows) {
@@ -272,7 +272,9 @@ const ComprasDashboardApp = {
     if (!fb) return;
     await fb.gravarConfig("_meta", {
       cobertoAte: cobertoAte,
-      em: new Date().toISOString()
+      em: new Date().toISOString(),
+      posicao: new Date().toISOString(),
+      fonte: "tela"
     }, { merge: true }, this.CACHE);
   },
 
@@ -665,14 +667,18 @@ const ComprasDashboardApp = {
     root.innerHTML = '<div class="cdash">'
       + '<div class="cdash-top"><label class="cdash-field">Mês ' + selMes + '</label><label class="cdash-field">Departamento ' + selDept + "</label>"
       + '<div class="cdash-grupos">' + grupos + "</div>"
-      + '<div class="cdash-side"><span class="cdash-when">Atualizado em ' + this.esc(this.stamp(this.state.updatedAt)) + "</span>"
+      + '<div class="cdash-side">' + this.posicaoHtml()
       + '<button type="button" class="cdash-btn" id="cdash-refresh">Atualizar</button></div></div>'
       + body + "</div>";
     const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
     on("cdash-dept", "change", (e) => { this.state.deptKey = e.target.value; this.render(); });
     on("cdash-mes", "change", (e) => { this.state.mes = e.target.value; this.state.credor = ""; this.render(); });
     on("cdash-credor", "change", (e) => { this.state.credor = e.target.value; this.render(); });
-    on("cdash-refresh", "click", () => this.load());
+    on("cdash-refresh", "click", async () => {
+      const msg = "Buscar agora no Sienge? Pode levar alguns minutos. A posição é atualizada todo dia às 7h.";
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
+      if (ok) this.load();
+    });
     on("cdash-csv", "click", () => this.exportarCsv());
     root.querySelectorAll("[data-grupo]").forEach((b) => b.addEventListener("click", () => {
       const g = b.getAttribute("data-grupo");
@@ -690,8 +696,51 @@ const ComprasDashboardApp = {
     this.state.inited = true;
     if (!this.state.politica) this.carregarPolitica();
     this.render();
-    if (!this.state.loaded && !this.state.loading) this.load();
-  }
+    // 14/12/2026 (Z90): ao entrar, só lê o histórico salvo (batimento das 7h no servidor). O Sienge só com "Atualizar".
+    if (!this.state.loaded && !this.state.loading) this.carregarDaNuvem();
+  },
+
+  /* Lê o histórico salvo pela rotina das 7h (api/_lib/compras-dashboard-rotina.js), sem consultar o Sienge. */
+  async carregarDaNuvem() {
+    this.state.loading = true;
+    this.state.error = "";
+    this.state.aviso = "";
+    this.state.etapa = "Lendo a posição salva…";
+    this.state.pct = 40;
+    this.render();
+    try {
+      const corte = this.corte();
+      const cache = await this.lerTudo();
+      this._cacheMeses = (cache && cache.meses) || {};
+      const linhas = [];
+      Object.keys(this._cacheMeses).forEach((mes) => this._cacheMeses[mes].forEach((r) => { if (r.registered >= corte.anoIni && r.registered <= corte.today) linhas.push(r); }));
+      this.state.titles = this.dedupe(linhas);
+      let rot = null;
+      try { rot = await this.fb().lerConfiguracao("compras_dashboard_rotina/estado"); if (typeof rot === "string") rot = JSON.parse(rot); } catch (e) { rot = null; }
+      this.state.rotina = rot || null;
+      this.state.posicao = (cache && cache.posicao) || null;
+      this.state.updatedAt = this.state.posicao ? new Date(this.state.posicao) : null;
+      this.state.loaded = true;
+      if (!this.state.titles.length) this.state.error = "Ainda não há posição salva. A primeira sai na atualização das 7h; se precisar agora, clique em Atualizar.";
+    } catch (e) {
+      this.state.error = "Não consegui ler a posição salva: " + ((e && e.message) || e);
+    }
+    this.state.loading = false;
+    this.render();
+  },
+
+  /* Linha da posição: "Posição de dd/mm às hh:mm" + selo da rotina de hoje. */
+  posicaoHtml() {
+    const d = this.state.updatedAt;
+    const txt = d ? "Posição de " + d.toLocaleDateString("pt-BR") + " às " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "Sem posição salva";
+    const r = this.state.rotina;
+    const hoje = this.isoToday();
+    const agoraH = new Date().getHours();
+    let selo = "";
+    if (r && r.dia === hoje && (r.fase === "buscar" || r.fase === "gravar")) selo = '<span class="cdash-selo andamento">Atualização das 7h em andamento (parte ' + (Math.min((r.i || 0) + 1, (r.fatias || []).length || 1)) + " de " + ((r.fatias || []).length || 1) + ")</span>";
+    else if ((!d || this.isoDate(this.state.posicao) < hoje) && agoraH >= 9) selo = '<span class="cdash-selo erro" title="' + this.esc((r && r.erro) || "") + '">A atualização das 7h não concluiu' + (r && r.erro ? ": " + this.esc(r.erro) : "") + "</span>";
+    return '<span class="cdash-when">' + this.esc(txt) + "</span>" + selo;
+  },
 };
 
 window.ComprasDashboardApp = ComprasDashboardApp;

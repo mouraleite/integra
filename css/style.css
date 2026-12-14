@@ -15930,3 +15930,14 @@ button.rel-travado::after { content: " 🔒"; }
 .pa-vc > i { font-style: normal; color: #94a3b8; font-size: 1.3rem; }
 .pa-hist { font-size: .82rem; padding-left: 18px; color: #334155; }
 .pa-hist small { color: #64748b; }
+
+/* 14/12/2026 (Z90): Compras › Dashboard — posição salva e situação da atualização das 7h */
+.cdash-selo { display: inline-block; margin-left: 8px; border-radius: 999px; padding: 2px 10px; font-size: .75rem; font-weight: 600; }
+.cdash-selo.andamento { background: #fef3c7; color: #92400e; }
+.cdash-selo.erro { background: #fee2e2; color: #991b1b; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+/* 14/12/2026: fila — tag "Em renegociação" e quadro da etapa ao passar o mouse (reneg-etapas.js) */
+.rg-tag-fila { display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 12px; font-size: .72rem; font-weight: 700; background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; cursor: help; white-space: nowrap; }
+.rg-pop { position: fixed; z-index: 10060; width: 740px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 16px 40px rgba(15,23,42,.22); padding: 12px 14px; }
+.rg-pop-cab { font-weight: 700; color: #9a3412; margin-bottom: 2px; }
+.rg-pop-res { font-size: .82rem; color: #475569; }
+.rg-pop .rg-etapas { margin-bottom: 0; }
