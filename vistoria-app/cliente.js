@@ -1956,7 +1956,7 @@
             if (a.doc === "terceiros") { const v = (k) => ((lista.querySelector(`[data-dpt="${i}|${j}|${k}"]`) || {}).value || "").trim(); terceiro = { nome: v("nome"), cpf: v("cpf"), rg: v("rg"), telefone: v("telefone") }; }
             b.disabled = true; b.textContent = "Gerando…";
             try {
-              const o = await api("docpadrao-gerar", { tipo: a.doc, titulo: a.titulo, terceiro });
+              const o = await api("docpadrao-gerar", { tipo: a.doc, titulo: a.titulo, terceiro, assunto: a.assunto || "" });
               Object.assign(a, { feito: true, status: o.status, pedido: o.pedido || null, msg: o.mensagem || "" });
               est.pedidos = null; guardarChat(C); redesenhar();
               if (o.url) abrirLink(o);

@@ -274,6 +274,8 @@ async function lerUm(db, id) {
 }
 
 async function acao(db, corpo, quem, deps) {
+  // Z126: documento do assistente validado pela equipe que vai pela Clicksign (etapa do fluxo ou Documentos padrões).
+  if (corpo.acao === "doc-assinar") return ((deps && deps.docpadrao) || C()._docpadrao()).enviarDoPedido(corpo.id, quem);
   const a = String(corpo.acao || "");
   const hoje = (deps && deps.hoje) || todayIsoSP();
   if (a === "pedido") {

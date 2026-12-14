@@ -111,6 +111,30 @@ function regra(tipo, ctx) {
   return { pode: false, motivo: "Este documento é emitido pela nossa central.", central: true };
 }
 
+/* 14/12/2026 (Z126): a etapa "Documento gerado" de um fluxo em Assuntos e processos (settings/ia_assuntos) pode dizer
+   como o assistente entrega: e.entrega = { clicksign, salvarUnidade, conferir }. Mapa tipo -> [{ assunto, entrega }]. */
+const TIPO_DO_DOC = { "Termo de quitação": "quitacao", "Autorização de terceiros": "terceiros" };
+function entregasDosFluxos(cfg) {
+  const out = {};
+  (cfg && Array.isArray(cfg.itens) ? cfg.itens : []).filter((a) => a && a.ativo !== false).forEach((a) => {
+    (Array.isArray(a.etapas) ? a.etapas : []).forEach((e) => {
+      const tipo = e && e.tipo === "doc_gerado" && TIPO_DO_DOC[e.doc];
+      if (!tipo || !e.entrega) return;
+      const cs = !!e.entrega.clicksign;
+      (out[tipo] = out[tipo] || []).push({ assunto: String(a.id || ""), entrega: { clicksign: cs, salvarUnidade: cs && !!e.entrega.salvarUnidade, conferir: !!e.entrega.conferir } });
+    });
+  });
+  return out;
+}
+// Config final: a etapa do assunto (ou a 1ª etapa de qualquer fluxo, se Documentos padrões não liberou) manda; sem etapa, Documentos padrões.
+function appFinal(mapa, tipo, fluxos, assunto) {
+  const base = appDe(mapa, tipo);
+  const lista = (fluxos && fluxos[tipo]) || [];
+  const f = lista.find((x) => assunto && x.assunto === String(assunto)) || (base.modo === "nao" ? lista[0] : null);
+  if (!f || !MODELOS[tipo]) return Object.assign(base, { salvarUnidade: true, fonte: "docpadrao" });
+  return Object.assign(base, { modo: f.entrega.clicksign ? "assinatura" : "entrega", conferir: f.entrega.conferir, salvarUnidade: f.entrega.salvarUnidade, fonte: "fluxo", assunto: f.assunto });
+}
+
 // Configuração do app de um modelo (lida de settings/docpadrao_assinatura).
 function appDe(mapa, tipo) {
   const v = (mapa && mapa[tipo]) || {};
@@ -131,11 +155,12 @@ function criar(d) {
   const pdfTexto = (o) => (d.pdfTexto || require("../../lib/pdf-texto").pdfTexto)(o);
 
   async function config() { return (await lerSettingJson("settings/docpadrao_assinatura")) || {}; }
+  async function fluxos() { try { return entregasDosFluxos(await lerSettingJson("settings/ia_assuntos")); } catch (e) { return {}; } }
 
   // Os modelos liberados no app (para o assistente saber o que pode oferecer).
-  async function liberados() {
-    const m = await config();
-    return Object.keys(MODELOS).map((t) => Object.assign({ tipo: t, nome: MODELOS[t].nome }, appDe(m, t))).filter((x) => x.modo !== "nao")
+  async function liberados(assunto) {
+    const m = await config(), fx = await fluxos();
+    return Object.keys(MODELOS).map((t) => Object.assign({ tipo: t, nome: MODELOS[t].nome }, appFinal(m, t, fx, assunto))).filter((x) => x.modo !== "nao")
       .map((x) => ({ tipo: x.tipo, nome: x.nome, modo: x.modo, conferir: x.conferir }));
   }
 
@@ -153,7 +178,7 @@ function criar(d) {
 
   async function opcoes(s, corpo) {
     const titulo = so(corpo.titulo);
-    const lib = await liberados();
+    const lib = await liberados(corpo.assunto);
     if (!titulo) return { modelos: lib };
     const ctx = await contexto(s, titulo);
     return { titulo, modelos: lib.map((m) => Object.assign({}, m, regra(m.tipo, ctx))) };
@@ -222,12 +247,63 @@ function criar(d) {
     return (u && u.data && u.data.signedUrl) || "";
   }
 
+  // Envio pela Clicksign: cliente (etapa 1), representantes de Documentos padrões (2), testemunhas fixas do app (3).
+  async function enviarAssinatura(o) {
+    const app = o.app;
+    const rep = (Array.isArray(app.cfg && app.cfg.assinantes) ? app.cfg.assinantes : []).filter((a) => a && a.papel === "Representante da empresa" && a.nome && /@/.test(String(a.email || "")));
+    const assinantes = [{ papel: "Cliente", etapa: 1, nome: o.nome, email: o.email, cpf: o.cpf, prazoDias: 5 }]
+      .concat(rep.map((a) => ({ papel: a.papel, etapa: 2, nome: a.nome, email: a.email, prazoDias: Number(a.prazoDias) || 3 })))
+      .concat((app.testemunhas || []).map((t) => ({ papel: "Testemunha", etapa: 3, nome: t.nome, email: t.email, prazoDias: 2 })));
+    return clicksign().enviarEnvelope({ nome: o.tituloDoc + " · Título " + o.titulo, filename: o.arquivo, base64: Buffer.from(o.pdf).toString("base64"), assinantes,
+      prazoDias: Number(app.cfg && app.cfg.prazoDias) || 15, lembrete: app.cfg && app.cfg.lembrete != null ? app.cfg.lembrete : 3,
+      mensagem: "Olá! Este é o documento que você pediu no app da Moura Leite. É só assinar pelo celular." });
+  }
+  async function registrarAssinatura(o) {
+    const agora = new Date().toISOString();
+    try {
+      await supabaseAdmin().from("relacionamento_docs_assinatura").insert({ id: o.id, tipo: o.tipo, tipo_label: MODELOS[o.tipo].nome, status: "aguardando", cliente: o.cliente, titulo: o.titulo, unidade: o.unidade,
+        arquivo: o.arquivo, pdf_url: await urlAssinada(o.caminho, 180 * 86400), user_id: "area-cliente", user_name: "Assistente da Área do cliente", user_email: "", created_at: agora,
+        extra: { origem: "area_cliente", pedidoId: o.pedidoId, customerId: String(o.customerId || ""), clicksign: { envelopeId: o.envio.envelopeId, documentId: o.envio.documentId, host: o.envio.host, teste: o.envio.teste,
+          assinantes: o.envio.assinantes, prazo: o.envio.prazo, enviadoEm: agora, por: o.por, tagSienge: MODELOS[o.tipo].tag, salvarUnidade: o.salvarUnidade !== false } } });
+    } catch (e) { console.warn("[docpadrao] registro da assinatura: " + e.message); }
+  }
+
+  /* Z126: a equipe validou (Pedidos do app) um documento que vai por assinatura: manda o PDF gerado para a Clicksign. */
+  async function enviarDoPedido(idPedido, quem) {
+    const r = await supabaseAdmin().from("cliente_pedidos").select("*").eq("id", idPedido).maybeSingle();
+    const p = r && r.data;
+    if (!p || p.tipo !== "documento") throw erro("Pedido não encontrado.", 404);
+    const d0 = p.detalhe || {};
+    if (d0.envelopeId) throw erro("Este documento já foi enviado para assinatura.", 409);
+    if ((d0.faltam || []).length) throw erro("Faltou dado neste documento: gere pelo Integra.", 409);
+    const tipo = d0.doc;
+    if (!MODELOS[tipo]) throw erro("Documento sem envio pela Clicksign.", 400);
+    const arq = d0.arquivo || {};
+    if (!/^cliente-docpadrao\//.test(String(arq.caminho || ""))) throw erro("Arquivo do documento não encontrado.", 404);
+    const dl = await supabaseAdmin().storage.from("arquivos").download(arq.caminho);
+    if (!dl || dl.error || !dl.data) throw erro("Não consegui ler o PDF gerado.", 502);
+    const pdf = Buffer.from(await dl.data.arrayBuffer());
+    const email = await emailAtual(await clientesDoCpf(p.cpf)).catch(() => "");
+    if (!email) throw erro("O cliente não tem e-mail cadastrado para a assinatura.", 409);
+    const app = appFinal(await config(), tipo, await fluxos(), d0.assunto);
+    const modelo = await lerSettingJson("settings/docpadrao_" + tipo);
+    const tituloDoc = String(modelo["doc-" + tipo + "-title"] || MODELOS[tipo].padraoTitulo);
+    const envio = await enviarAssinatura({ app, pdf, arquivo: arq.nome, tituloDoc, titulo: p.titulo, nome: p.cliente, email, cpf: p.cpf });
+    const agora = new Date().toISOString();
+    const detalhe = Object.assign({}, d0, { envelopeId: envio.envelopeId, documentId: envio.documentId, clicksignTeste: !!envio.teste, enviadoEm: agora, liberadoPor: quem, liberadoEm: agora });
+    const resposta = "Documento conferido pela equipe e enviado para você assinar pelo e-mail " + mascararEmail(email) + ".";
+    await supabaseAdmin().from("cliente_pedidos").update({ status: "em_atendimento", detalhe, resposta, atendido_por: quem, respondido_em: agora, atualizado_em: agora }).eq("id", p.id);
+    await registrarAssinatura({ id: "cli-" + tipo + "-" + p.titulo + "-" + Date.now().toString(36) + crypto.randomBytes(2).toString("hex"), tipo, cliente: p.cliente, titulo: p.titulo, unidade: p.unidade,
+      arquivo: arq.nome, caminho: arq.caminho, pedidoId: p.id, customerId: p.customer_id, envio, salvarUnidade: d0.salvarUnidade !== false, por: quem });
+    return { ok: true, status: "em_atendimento", resposta, detalhe };
+  }
+
   async function gerar(s, corpo, ip) {
     if (s.visto_por) throw erro(MSG_PREVIA, 403);
     const tipo = String(corpo.tipo || ""), titulo = so(corpo.titulo);
     if (!MODELOS[tipo]) throw erro("Este documento é emitido pela nossa central.", 403);
     const mapa = await config();
-    const app = appDe(mapa, tipo);
+    const app = appFinal(mapa, tipo, await fluxos(), corpo.assunto);
     if (app.modo === "nao") throw erro("Este documento é emitido pela nossa central.", 403);
     if (await contarLog(s.cpf, "docpadrao", 864e5) >= MAX_DIA) throw erro("Você já pediu vários documentos hoje. Tente amanhã ou fale com a nossa central.", 429);
     const ctx = await contexto(s, titulo);
@@ -253,18 +329,14 @@ function criar(d) {
     const detalhe = { doc: tipo, nome: MODELOS[tipo].nome, modo: app.modo, arquivo: { nome: arquivo, caminho }, faltam, origem: "assistente" };
     if (terceiro) detalhe.terceiro = { nome: terceiro.nome, cpf: mascaraDoc(terceiro.cpf).replace(/^\d{3}\.\d{3}/, "***.***"), telefone: terceiro.telefone };
     let status = equipe ? "novo" : "concluido", resposta = "", email = "", envio = null;
+    detalhe.salvarUnidade = app.salvarUnidade !== false;
+    if (app.fonte === "fluxo") detalhe.assunto = app.assunto;
     if (!equipe && app.modo === "assinatura") {
       email = await emailAtual(await clientesDoCpf(s.cpf)).catch(() => "");
       if (!email) { status = "novo"; detalhe.semEmail = true; }
       else {
-        const rep = (Array.isArray(app.cfg.assinantes) ? app.cfg.assinantes : []).filter((a) => a && a.papel === "Representante da empresa" && a.nome && /@/.test(String(a.email || "")));
-        const assinantes = [{ papel: "Cliente", etapa: 1, nome: v.NOME_CLIENTE, email, cpf: s.cpf, prazoDias: 5 }]
-          .concat(rep.map((a) => ({ papel: a.papel, etapa: 2, nome: a.nome, email: a.email, prazoDias: Number(a.prazoDias) || 3 })))
-          .concat(app.testemunhas.map((t) => ({ papel: "Testemunha", etapa: 3, nome: t.nome, email: t.email, prazoDias: 2 })));
         try {
-          envio = await clicksign().enviarEnvelope({ nome: tituloDoc + " · Título " + titulo, filename: arquivo, base64: pdf.toString("base64"), assinantes,
-            prazoDias: Number(app.cfg.prazoDias) || 15, lembrete: app.cfg.lembrete != null ? app.cfg.lembrete : 3,
-            mensagem: "Olá! Este é o documento que você pediu no app da Moura Leite. É só assinar pelo celular." });
+          envio = await enviarAssinatura({ app, pdf, arquivo, tituloDoc, titulo, nome: v.NOME_CLIENTE, email, cpf: s.cpf });
           Object.assign(detalhe, { envelopeId: envio.envelopeId, documentId: envio.documentId, clicksignTeste: !!envio.teste, enviadoEm: new Date().toISOString() });
           status = "em_atendimento";
           resposta = "Enviamos o documento para você assinar pelo e-mail " + mascararEmail(email) + ".";
@@ -282,13 +354,7 @@ function criar(d) {
     }).select("id").maybeSingle();
     if (ins && ins.error) throw ins.error;
     const pedidoId = ins && ins.data ? ins.data.id : null;
-    if (envio) {
-      try {
-        await supabaseAdmin().from("relacionamento_docs_assinatura").insert({ id, tipo, tipo_label: MODELOS[tipo].nome, status: "aguardando", cliente: v.NOME_CLIENTE, titulo, unidade: v.UNIDADE,
-          arquivo, pdf_url: await urlAssinada(caminho, 180 * 86400), user_id: "area-cliente", user_name: "Assistente da Área do cliente", user_email: "", created_at: agora,
-          extra: { origem: "area_cliente", pedidoId, customerId: String(ctx.b.customerId), clicksign: { envelopeId: envio.envelopeId, documentId: envio.documentId, host: envio.host, teste: envio.teste, assinantes: envio.assinantes, prazo: envio.prazo, enviadoEm: agora, por: "assistente" } } });
-      } catch (e) { console.warn("[docpadrao] registro da assinatura: " + e.message); }
-    }
+    if (envio) await registrarAssinatura({ id, tipo, cliente: v.NOME_CLIENTE, titulo, unidade: v.UNIDADE, arquivo, caminho, pedidoId, customerId: ctx.b.customerId, envio, salvarUnidade: detalhe.salvarUnidade, por: "assistente" });
     await registrar(s.cpf, "docpadrao", titulo, { tipo, modo: app.modo, status, faltam: faltam.length || undefined, pedido: pedidoId }, ip);
     if (graphMailConfigured() && status !== "concluido") {
       const esc = (x) => String(x || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -318,7 +384,7 @@ function criar(d) {
     return { url: await urlAssinada(arq.caminho, 600, arq.nome), arquivo: arq.nome };
   }
 
-  return { liberados, opcoes, gerar, baixar };
+  return { liberados, opcoes, gerar, baixar, enviarDoPedido };
 }
 
-module.exports = { criar, MODELOS, regra, appDe, preencher, extenso, quadraLote, MODOS };
+module.exports = { criar, MODELOS, regra, appDe, appFinal, entregasDosFluxos, preencher, extenso, quadraLote, MODOS };

@@ -33,6 +33,11 @@
   const CSS_ESC = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"'));
   // Documentos da Gestão de documentos (menu "O que deseja gerenciar?" da ficha, js/nucleo/app.js).
   const DOCS_GESTAO = ["Aditamento", "Alteração de vencimento", "Autorização de Escritura", "Autorização de terceiros", "Cessão de direitos", "Permuta de lote", "Termo de quitação", "Averbação de quitação em matrícula"];
+  // 14/12/2026 (Z126): como o assistente entrega o documento gerado nesta etapa (Clicksign, anexo da unidade, validação humana).
+  // Só Termo de quitação e Autorização de terceiros o assistente gera sozinho (api/_lib/cliente-docpadrao.js MODELOS).
+  const DOCS_BOT = ["Termo de quitação", "Autorização de terceiros"];
+  const entregaDe = (e) => { const x = (e && e.entrega) || {}; const cs = !!x.clicksign; return { clicksign: cs, salvarUnidade: cs && !!x.salvarUnidade, conferir: !!x.conferir }; };
+  const selosEntrega = (e) => { const x = entregaDe(e); return [x.clicksign ? "✍️ Clicksign" : "", x.salvarUnidade ? "📎 Unidade" : "", x.conferir ? "👤 Validação" : ""].filter(Boolean); };
   const docDaEtapa = (e) => { if (e.doc && DOCS_GESTAO.indexOf(e.doc) >= 0) return e.doc; const t = String(e.texto || "").toLowerCase(); return DOCS_GESTAO.find((d) => t.indexOf(d.toLowerCase()) >= 0) || ""; };
   // 13/12/2026: Documento recebido: quais documentos o cliente envia nesta etapa (e.recebe + e.outro). O texto da etapa
   // (o que o assistente lê) é a lista montada daqui.
@@ -196,6 +201,13 @@
   #bc-root .bc-fx-item.on .bc-fx-n { box-shadow: 0 0 0 3px #bbf7d0; }
   #bc-root .bc-fx-item:hover .bc-fx-dz::before, #bc-root .bc-fx-item.on .bc-fx-dz::before { background: #d97706; }
   #bc-root .bc-fx-tempo { display: inline-block; margin-top: 4px; font-size: .68rem; font-weight: 600; color: #92400e; background: #fef3c7; border-radius: 99px; padding: 1px 8px; }
+  #bc-root .bc-fx-ent { display: block; width: max-content; margin: 2px auto 0; font-size: .6rem; font-weight: 700; color: #1b8253; background: #dcfce7; border-radius: 99px; padding: 0 7px; }
+  #bc-root .bc-ent { display: flex !important; flex-direction: column; gap: 6px; border: 1px solid #a5f3fc; background: #f0fdff; border-radius: 8px; padding: 8px 10px; }
+  #bc-root .bc-ent.off { opacity: .6; }
+  #bc-root .bc-ent label { display: block !important; font-size: .82rem; font-weight: 600; color: #0f172a; cursor: pointer; line-height: 1.35; }
+  #bc-root .bc-ent label input { display: inline-block !important; width: auto !important; margin: 0 6px 0 0; vertical-align: -2px; }
+  #bc-root .bc-ent label .bc-meta { display: block; font-weight: 400; margin-left: 22px; }
+  #bc-root .bc-ent label.apagado { opacity: .5; }
   #bc-root .bc-fx-gd { display: block; width: max-content; margin: 2px auto 0; font-size: .62rem; font-weight: 700; color: #0e7490; background: #cffafe; border-radius: 99px; padding: 0 7px; }
   #bc-root .bc-fx-total { margin-top: 10px; text-align: center; font-size: .76rem; color: #334155; border-top: 1px solid #e2e8f0; padding-top: 8px; }
   #bc-root .bc-fx-n { width: 230px; box-sizing: border-box; margin: 0 auto; max-width: 250px; padding: 8px 12px; text-align: center; font-size: .8rem; color: #0f172a; border: 2px solid #94a3b8; background: #fff; border-radius: 6px; position: relative; }
@@ -855,7 +867,7 @@
       const nos = L.map((e, i) => {
         const t = esc(e.texto || "") || `<span class="bc-meta">(sem texto)</span>`;
         const tempo = textoPrazo(e.prazo) ? `<span class="bc-fx-tempo">⏱ ${esc(textoPrazo(e.prazo))}</span>` : "";
-        const t2 = e.tipo === "doc_entrada" ? (textoRecebe(e) ? `<b>${esc(textoRecebe(e))}</b>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(marque os documentos)</span>`) : e.tipo === "doc_gerado" ? (docDaEtapa(e) ? `<b>${esc(docDaEtapa(e))}</b><span class="bc-fx-gd">Gestão de documentos</span>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(escolha o documento)</span>`) : t;
+        const t2 = e.tipo === "doc_entrada" ? (textoRecebe(e) ? `<b>${esc(textoRecebe(e))}</b>${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(marque os documentos)</span>`) : e.tipo === "doc_gerado" ? (docDaEtapa(e) ? `<b>${esc(docDaEtapa(e))}</b><span class="bc-fx-gd">Gestão de documentos</span>${selosEntrega(e).length ? `<span class="bc-fx-ent">${selosEntrega(e).map(esc).join(" · ")}</span>` : ""}${e.obs ? `<br><span class="bc-meta">${esc(e.obs)}</span>` : ""}` : `<span class="bc-meta" style="color:#b91c1c">(escolha o documento)</span>`) : t;
         const forma = e.tipo === "decisao"
           ? `<div class="bc-fx-dz bc-fx-forma"><span class="num">${i + 1}</span><div>${t}</div></div>${tempo}`
           : `<div class="bc-fx-n bc-fx-forma ${e.tipo}"><span class="num">${i + 1}</span><small>${ETAPAS[e.tipo].ic} ${esc(ETAPAS[e.tipo].nome)}</small>${t2}${tempo ? "<br>" + tempo : ""}</div>`;
@@ -1035,7 +1047,12 @@
               <div style="display:grid;gap:6px">
                 <div class="lin"><select data-bcetf="tipo"${e.tipo === "inicio" ? ' disabled title="O Início é sempre a primeira etapa"' : ""}>${Object.entries(ETAPAS).filter(([k]) => k !== "inicio" || e.tipo === "inicio").map(([k, v]) => `<option value="${k}"${e.tipo === k ? " selected" : ""}>${v.ic} ${esc(v.nome)}</option>`).join("")}</select></div>
                 ${e.tipo === "doc_gerado" ? `<label class="bc-meta">Documento da Gestão de documentos<select data-bcetf="doc"><option value="">Escolha o documento</option>${DOCS_GESTAO.map((d) => `<option${docDaEtapa(e) === d ? " selected" : ""}>${esc(d)}</option>`).join("")}</select></label>
-                <input data-bcetf="obs" maxlength="200" value="${esc(e.obs || "")}" placeholder="Observação (opcional). Ex.: enviado por e-mail em até 5 dias úteis">`
+                <input data-bcetf="obs" maxlength="200" value="${esc(e.obs || "")}" placeholder="Observação (opcional). Ex.: enviado por e-mail em até 5 dias úteis">
+                ${(() => { const x = entregaDe(e), bot = DOCS_BOT.indexOf(docDaEtapa(e)) >= 0, d = bot ? "" : " disabled";
+                  return `<div class="bc-ent${bot ? "" : " off"}"><div class="bc-meta"><b>Como o assistente entrega</b>${bot ? "" : " · a equipe gera este documento; o assistente abre o pedido"}</div>
+                  <label><input type="checkbox" data-bcent="clicksign"${x.clicksign ? " checked" : ""}${d}> ✍️ Enviar para assinatura (Clicksign) <span class="bc-meta">o cliente recebe o termo no e-mail e assina pelo celular</span></label>
+                  <label${x.clicksign ? "" : ' class="apagado"'}><input type="checkbox" data-bcent="salvarUnidade"${x.salvarUnidade ? " checked" : ""}${bot && x.clicksign ? "" : " disabled"}> 📎 Salvar o assinado no anexo da unidade <span class="bc-meta">no Sienge, com a tag do documento</span></label>
+                  <label><input type="checkbox" data-bcent="conferir"${x.conferir ? " checked" : ""}${d}> 👤 Precisa de validação humana <span class="bc-meta">vai para Relacionamento › Pedidos do app; só segue depois do OK</span></label></div>`; })()}`
                 : e.tipo === "doc_entrada" ? `<div class="bc-meta">Quais documentos o cliente envia nesta etapa?</div>
                 <div class="bc-rec">${DOCS_CLIENTE.map((d) => `<label class="bc-rec-op${recebeDaEtapa(e).indexOf(d) >= 0 ? " on" : ""}"><input type="checkbox" data-bcrec="${esc(d)}"${recebeDaEtapa(e).indexOf(d) >= 0 ? " checked" : ""}> ${esc(d)}</label>`).join("")}</div>
                 <input data-bcetf="outro" maxlength="120" value="${esc(e.outro || "")}" placeholder="Outro documento (opcional). Ex.: Laudo do engenheiro">
@@ -1308,7 +1325,7 @@
         if (k === "texto") el.oninput = () => { const e = etapaDe(el); if (e) { e.texto = el.value; this.redesenharFluxo(); } };
         else if (k === "obs") el.oninput = () => { const e = etapaDe(el); if (e) { e.obs = el.value; this.redesenharFluxo(); } };
         else if (k === "outro") el.oninput = () => { const e = etapaDe(el); if (e) { e.outro = el.value; e.recebe = recebeDaEtapa(e); e.texto = textoRecebe(e); this.redesenharFluxo(); } };
-        else if (k === "doc") el.onchange = () => { const e = etapaDe(el); if (!e) return; e.doc = el.value; e.texto = el.value; this.redesenharFluxo(); };
+        else if (k === "doc") el.onchange = () => { const e = etapaDe(el); if (!e) return; e.doc = el.value; e.texto = el.value; if (DOCS_BOT.indexOf(e.doc) < 0) delete e.entrega; this.render(); };
         else if (k === "prazo_n" || k === "prazo_un") el.oninput = el.onchange = () => {
           const e = etapaDe(el); if (!e) return; const box = el.closest(".prazo");
           const n = Number(box.querySelector('[data-bcetf="prazo_n"]').value), un = box.querySelector('[data-bcetf="prazo_un"]').value;
@@ -1323,6 +1340,12 @@
           k === "tipo" ? this.render() : this.redesenharFluxo();
         };
       });
+      r.querySelectorAll("[data-bcent]").forEach((el) => { el.onchange = () => {
+        const e = etapaDe(el); if (!e) return; const x = entregaDe(e); x[el.getAttribute("data-bcent")] = el.checked;
+        if (!x.clicksign) x.salvarUnidade = false;
+        if (x.clicksign || x.conferir) e.entrega = { clicksign: x.clicksign, salvarUnidade: x.clicksign && x.salvarUnidade, conferir: x.conferir }; else delete e.entrega;
+        this.render();
+      }; });
       r.querySelectorAll("[data-bcrec]").forEach((el) => { el.onchange = () => {
         const e = etapaDe(el); if (!e) return; const d = el.getAttribute("data-bcrec"), atual = recebeDaEtapa(e);
         e.recebe = el.checked ? DOCS_CLIENTE.filter((x) => x === d || atual.indexOf(x) >= 0) : atual.filter((x) => x !== d);
@@ -1371,7 +1394,7 @@
     async salvarAss(b) {
       const a = this.assEd;
       a.titulo = String(a.titulo || "").trim(); a.icone = String(a.icone || "").trim(); a.contexto = String(a.contexto || "").trim();
-      a.etapas = a.etapas.map((e) => { const x = Object.assign({}, e, { texto: String(e.texto || "").trim() }); if (x.tipo === "doc_gerado") { x.doc = docDaEtapa(x); if (x.doc) x.texto = x.doc; x.obs = String(x.obs || "").trim(); } if (x.tipo === "doc_entrada") { x.recebe = recebeDaEtapa(x); x.outro = String(x.outro || "").trim(); x.obs = String(x.obs || "").trim(); x.texto = textoRecebe(x); } return x; });
+      a.etapas = a.etapas.map((e) => { const x = Object.assign({}, e, { texto: String(e.texto || "").trim() }); if (x.tipo === "doc_gerado") { x.doc = docDaEtapa(x); if (x.doc) x.texto = x.doc; x.obs = String(x.obs || "").trim(); const en = entregaDe(x); if (DOCS_BOT.indexOf(x.doc) >= 0 && (en.clicksign || en.conferir)) x.entrega = en; else delete x.entrega; } else delete x.entrega; if (x.tipo === "doc_entrada") { x.recebe = recebeDaEtapa(x); x.outro = String(x.outro || "").trim(); x.obs = String(x.obs || "").trim(); x.texto = textoRecebe(x); } return x; });
       ordenarPontas(a.etapas);
       if (a.etapas[0] && a.etapas[0].tipo !== "inicio") return toast("O fluxo precisa começar no Início.", "warning");
       if (!a.etapas.some((e) => e.tipo === "fim")) return toast("O fluxo precisa terminar no Fim.", "warning");
