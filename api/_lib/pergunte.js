@@ -638,6 +638,17 @@ module.exports = async function handler(req, res) {
     const Anthropic = require("@anthropic-ai/sdk");
     const A = Anthropic.default || Anthropic;
     corpo._nomeBot = (await cfgInt()).nome;
+    // 14/12/2026: assistente no Acompanhamento por área (analisa só o que está na tela; api/_lib/pergunte-orcamento.js).
+    if (corpo.acao === "analise-orcamento") {
+      const o = await require("./pergunte-orcamento").analisar(acesso, corpo, new A({ maxRetries: 1, timeout: 50000 }), { SAIDA, limparSaida });
+      await registrarUso(u, email, o.custo_usd || 0);
+      await require("../../lib/claude-uso").porModelo(o._usos);
+      console.log("[pergunte-orcamento] " + JSON.stringify(Object.assign({ email, custo_usd: o.custo_usd, relatorio: !!o.relatorio }, o._interno)));
+      const r = { resposta: o.resposta, relatorio: o.relatorio, restantes: Math.max(0, MAX_DIA - u.n - 1) };
+      // degrau, tempo e custo só para administrador (teste da escada Haiku × Sonnet × Opus)
+      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd });
+      return responder(res, 200, r);
+    }
     corpo._ensinado = await Lacunas.ensinado();
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);

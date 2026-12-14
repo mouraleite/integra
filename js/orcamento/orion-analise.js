@@ -2025,7 +2025,7 @@ function criarOrionAnalise(cfg) {
           <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${anoSel}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${modoSeg}${verSel}</div>
           <div class="oaf-linha"><span class="oaf-w">Período</span>${perSeg}${mesHtml}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select><span class="oaf-w">·</span>${unidSeg}<span class="oaf-w">·</span>${antSw}</div>
         </div>
-        <div class="oaf-acao">${maisBtn}${atualizar}</div>
+        <div class="oaf-acao">${window.OrionAnaliseIA && d ? window.OrionAnaliseIA.botao() : ""}${maisBtn}${atualizar}</div>
       </div>
       ${maisCompacto ? "" : `<div class="oaf-sanf">
         <button type="button" class="oaf-sanf-cab" onclick="${NOME}.alternarMais()" aria-expanded="${this.maisAberto ? "true" : "false"}"><span class="oaf-seta">${this.maisAberto ? "▾" : "▸"}</span><b>Mais filtros</b><span>Diretoria · Empresa · Grupo · Empreendimento</span>${nMais ? `<span class="oaf-badge">${nMais} ativo${nMais > 1 ? "s" : ""}</span>` : ""}</button>
