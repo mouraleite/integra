@@ -107,6 +107,10 @@ async function analisar(acesso, corpo, api, h) {
     nivel = Modelos.params("analise_orcamento", cfgM, Modelos.proximo(nivel.nivel)); subiu++;
     ({ final, recusou } = await rodada(nivel, false));
   }
+  // 14/12/2026 (teste na tela): o modelo às vezes devolve o JSON com a resposta vazia (visto no Opus, 2 de 4 vezes);
+  // pergunta de novo uma vez no mesmo degrau antes de desistir.
+  const vazia = (f) => !recusou && (!f || !String(f.resposta || "").trim());
+  if (vazia(final) && Date.now() - t0 < 35000) { console.warn("[pergunte-orcamento] resposta vazia, repetindo: " + JSON.stringify(ultimo)); ({ final, recusou } = await rodada(nivel, false)); }
   if (!fixo && fraca(final, recusou) && final && String(final.resposta || "").trim() && !final.nao_sei) recusou = false; // texto sem PDF: fica o texto
   else if (!fixo && fraca(final, recusou) && Modelos.proximo(nivel.nivel)) { final = { resposta: "Essa análise precisa de uma conferência mais demorada. Pergunte de novo em instantes que eu trago a resposta completa.", relatorio: { gerar: false } }; recusou = false; }
   const usd = uso.reduce((t, x) => t + Modelos.custo(x.u, x.m), 0);

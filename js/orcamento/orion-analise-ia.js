@@ -54,8 +54,9 @@
       let D;
       A.RES_QTD = { empresa: 10, produto: 20, centro: 20, plano: 25 }; // mais itens que a tabela do Resumo
       try { D = A.desviosResumo(a); } finally { A.RES_QTD = q; }
+      const limpo = (n) => String(n == null ? "" : n).replace(/\s+/g, " ").trim(); // alguns nomes de centro vêm com tabulações
       const item = (x, qual) => {
-        const o = { nome: x.nome };
+        const o = { nome: limpo(x.nome) };
         if (qual !== "empresa" && x.codigo != null) o.codigo = String(x.codigo);
         Object.assign(o, { real: mil(x.n), orcado: mil(x.ref), var: mil(x.v), pct: pct(x.v, x.rb) });
         if (x.rb != null && x.rb !== x.ref && x.n != null) o.orcado_meses_fechados = mil(x.rb);
@@ -88,7 +89,7 @@
       const absV = (x) => Math.abs(x.v || 0);
       const centros = (a.centros || []).map((no) => ({ no, x: D.conv(no) })).filter((c) => c.x.v != null).sort((p, q2) => absV(q2.x) - absV(p.x)).slice(0, 10);
       const centroXPlano = centros.map((c) => ({
-        centro: c.x.nome, codigo: String(c.x.codigo || ""), var_centro: mil(c.x.v),
+        centro: limpo(c.x.nome), codigo: String(c.x.codigo || ""), var_centro: mil(c.x.v),
         planos: agrega(folhasDe(c.no), (f) => String(f.codigo), (f) => f.nome).map(D.conv).filter((x) => x.v != null && Math.abs(C.reais(x.v)) >= 1000).sort((p, q2) => absV(q2) - absV(p)).slice(0, 8).map((x) => item(x, "plano"))
       }));
       // evolução mensal (mesma série do gráfico do Resumo)
