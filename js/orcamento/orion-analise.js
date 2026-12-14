@@ -1180,7 +1180,7 @@ function criarOrionAnalise(cfg) {
       const t = s.cor === "verde" ? ((despesa ? v <= 0 : v >= 0) ? (oxa ? (despesa ? "Abaixo de " : "Acima de ") + ant : despesa ? "Abaixo do orçado" : "Acima do orçado") : "Dentro da tolerância") : s.titulo;
       return `<span class="oan-selo ${s.cor}">${this.esc(t)}</span>`;
     };
-    const pct = (v, rb) => rb ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs((v / Math.abs(rb)) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : (v ? "novo" : "–");
+    const pct = (v, rb) => this.orcXant() && Math.abs(C.reais(rb || 0)) < 500 ? (v ? "novo" : "–") : rb ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs((v / Math.abs(rb)) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : (v ? "novo" : "–");
     // ano anterior nos mesmos meses (no cartão Realizado do modo Orçado: os mesmos meses fechados do realizado)
     const somaAnt = (ms) => ms.reduce((t, m) => t + (((a.total[mld ? "ant_mldu" : "ant"]) || [])[m - 1] || 0), 0);
     const antTxt = (ms, rot) => !this.comAnt ? "" : `<span class="oan-ant">${ant} (${this.esc(rot)}): ${d.antL ? vR(ms ? somaAnt(ms) : x.ant) : "lendo…"}</span>`;
@@ -1650,6 +1650,7 @@ function criarOrionAnalise(cfg) {
   pctVar(x) {
     if (x.v == null) return "–";
     const rb = x.rb != null ? x.rb : x.ref;
+    if (this.orcXant() && Math.abs(this.C().reais(rb || 0)) < 500) return x.v ? "novo" : "–"; // ano anterior "–" (menos de R$ 500)
     if (rb && !Math.round(Math.abs(x.v / rb) * 100)) return "0%"; // igual ao orçado: "0%", sem sinal (Fase 4, 14/12/2026)
     return rb ? `${x.v > 0 ? "+" : "−"}${Math.round(Math.abs(x.v / rb) * 100).toLocaleString("pt-BR")}%` : (x.v ? "novo" : "–");
   },
