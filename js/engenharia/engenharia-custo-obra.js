@@ -334,11 +334,12 @@
 
     abasHtml: function() {
       const est = this.temEstatico(this.obraSel);
+      const self0 = this;
       const tabs = [
         { id: "resumo", label: "Resumo", icon: "layout-dashboard" },
         { id: "mes", label: "Mês a mês", icon: "table" },
         { id: "idd", label: "Desembolso", icon: "wallet" },
-        { id: "ppc", label: "Caução", icon: "file-text", count: est ? (this.dados().compromissos || []).filter(function(c) { return c.doc !== "PPC" && c.doc !== "PCT"; }).length : null }
+        { id: "ppc", label: "Caução", icon: "file-text", count: est ? (this.dados().compromissos || []).filter(function(c) { return c.doc !== "PPC" && c.doc !== "PCT" && (!self0.obraSel || String(c.ccId || "") === String(self0.obraSel)); }).length : null }
       ];
       const atual = this.aba;
       return '<div class="ml-tabs cob-tabs" role="tablist">' + tabs.map(function(t) {
@@ -802,10 +803,12 @@
     htmlPpc: function() {
       const self = this;
       const q = this.busca.ppc.trim().toLowerCase();
-      const ccs = ["todos"].concat([...new Set((this.dados().compromissos || []).filter(function(c) { return c.doc !== "PPC" && c.doc !== "PCT"; }).map(function(c) { return c.ccId; }).filter(Boolean))]);
+      // 14/12/2026: só a caução da obra aberta (a planilha do IDD traz outros centros de custo junto).
+      const obra = String(this.obraSel || "");
+      const daObra = function(c) { return !obra || String(c.ccId || "") === obra; };
       const lista = this.ordenarLista((this.dados().compromissos || []).filter(function(c) {
         if (c.doc === "PPC" || c.doc === "PCT") return false;
-        if (self.cc !== "todos" && c.ccId !== self.cc) return false;
+        if (!daObra(c)) return false;
         if (!q) return true;
         return (c.credor + " " + c.titulo + " " + c.numero + " " + c.nota).toLowerCase().indexOf(q) >= 0;
       }), "ppc");
@@ -814,16 +817,10 @@
         total += num(c.valor);
         return "<tr><td>" + esc(c.ccId) + "</td><td>" + dataBr(c.vencimento) + "</td><td>" + esc(c.titulo) + " / " + esc(c.parcela) + "</td><td>" + esc(c.credor) + "</td><td>" + esc(c.doc) + " " + esc(c.numero) + "</td><td class=\"cob-num\">" + brl(c.valor) + "</td><td>" + esc(c.nota || "—") + "</td></tr>";
       }).join("");
-      const botoes = function(atual, lista, fn) {
-        return lista.map(function(id) {
-          const on = atual === id;
-          return '<button type="button" class="cob-pill' + (on ? " is-ok" : "") + '" onclick="CustoObraApp.' + fn + '(\'' + id + '\')">' + esc(id === "todos" ? "Todos" : id) + "</button>";
-        }).join("");
-      };
-      return '<div class="cob-toolbar">' + botoes(this.cc, ccs, "setCc")
+      return '<div class="cob-toolbar">'
         + '<input id="cob-busca-ppc" class="cob-busca" placeholder="Buscar credor ou título" value="' + esc(this.busca.ppc) + '" oninput="CustoObraApp.filtrar(\'ppc\', this.value)">'
         + "</div>"
-        + '<p class="cob-nota">Títulos de caução de outubro a dezembro de 2026, da planilha do IDD. O total desta seleção é ' + brl(total) + ".</p>"
+        + '<p class="cob-nota">Títulos de caução da obra ' + esc(obra) + ' (outubro a dezembro de 2026, da planilha do IDD). Total: ' + brl(total) + ".</p>"
         + '<div class="cob-table-wrap cob-scroll"><table class="cob-table"><thead><tr>'
         + this.th("ppc", "ccId", "Centro")
         + this.th("ppc", "vencimento", "Vencimento")

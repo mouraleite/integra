@@ -15218,8 +15218,6 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .hg-mp { background: #fff; border-radius: 16px; width: min(880px, 100%); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(15,23,42,.3); overflow: hidden; }
 .hg-mp-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 18px; background: linear-gradient(135deg, #105436, #1a7a50); color: #fff; }
 .hg-mp-cab b { font-size: 1.05rem; display: block; } .hg-mp-cab small { opacity: .8; font-size: .78rem; }
-.hg-mp-x { border: 0; background: rgba(255,255,255,.15); color: #fff; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: .95rem; }
-.hg-mp-x:hover { background: rgba(255,255,255,.28); }
 .hg-mp-corpo { padding: 14px 18px 18px; overflow-y: auto; }
 .hg-mp-mapa { margin-top: 12px; }
 .hg-spin-l { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: .85rem; padding: 12px 0; }
