@@ -16144,3 +16144,10 @@ button.rel-travado::after { content: " 🔒"; }
 .sim-apresentar .sim-zoom button { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
 .sim-apresentar .sim-cel-moldura { box-shadow: 0 25px 60px rgba(0,0,0,.45); }
 .sim-apresentar .btn-outline { background: #fff; }
+
+/* 14/12/2026: Controle de comissão, filtro de empreendimento no topo */
+.ccom-empbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.ccom-empbar label { font-weight: 700; color: #105436; font-size: .9rem; }
+.ccom-empbar select { max-width: 460px; flex: 1 1 320px; }
+.ccom-empnota { color: #64748b; font-size: .8rem; }
+.ccom-filtros.ccom-filtros1 { grid-template-columns: 1fr; }

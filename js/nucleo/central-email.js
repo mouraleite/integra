@@ -164,6 +164,19 @@ const CentralEmailApp = {
     return typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u);
   },
 
+  /* 14/12/2026: operador de cobrança back office (perfil com BACK OFFICE) pode mandar o TESTE de um template para um
+     cliente só (botão da prévia). Envio em massa, Forçar envio e Disparar agora continuam só do administrador.
+     O servidor confere o perfil de novo e marca o envio como teste. */
+  souBackOffice() {
+    const u = (window.AppState && window.AppState.currentUser) || null;
+    if (!u || this.souAdmin()) return false;
+    const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
+    const p = String((rec && rec.profile_name) || u.profile_name || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return p.includes("BACK OFFICE") || p.includes("BACKOFFICE");
+  },
+
+  podeTestar() { return this.souAdmin() || this.souBackOffice(); },
+
   /* Caixas de onde o e-mail pode sair. Vazio = caixa padrão do Integra (GRAPH_MAILBOX na Vercel).
      Cada caixa extra também precisa estar em GRAPH_MAILBOXES_EXTRAS na Vercel; sem isso o servidor recusa o envio. */
   CAIXAS_ENVIO: [
@@ -4019,7 +4032,10 @@ const CentralEmailApp = {
 
   /** Administrador: manda o e-mail deste template agora só para este cliente (no e-mail do Sienge). */
   botaoEnviarUm(t, c) {
-    if (!t || !c || !this.souAdmin() || (t.status !== "aprovado" && t.status !== "pendente")) return "";
+    if (!t || !c || !this.podeTestar() || (t.status !== "aprovado" && t.status !== "pendente")) return "";
+    // Back office: só o teste de um cliente (nunca o envio em massa).
+    if (!this.souAdmin() && this.soManual(t)) return "";
+    if (!this.souAdmin()) return `<button type="button" class="btn btn-secondary" title="Envia um TESTE deste template só para este cliente, no e-mail (e WhatsApp) do Sienge. Não conta como notificação." onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar teste para este cliente</button>`;
     // Aguardando aprovação: o administrador pode testar com um cliente antes de aprovar (WeSend e WhatsApp incluídos).
     if (t.status === "pendente") return `<button type="button" class="btn btn-secondary" title="Template aguardando aprovação: envia um teste só para este cliente, no e-mail (e WhatsApp) do Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar teste para este cliente</button>`;
     return `<button type="button" class="btn btn-secondary" title="Enviar este e-mail agora só para este cliente, no e-mail cadastrado no Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar agora para este cliente</button>`;
@@ -4407,7 +4423,8 @@ const CentralEmailApp = {
      O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
   // soCliente: { customerId, saleId } = envia só para esse cliente da fila (botão da prévia do cliente).
   async forcarEnvio(id, soCliente) {
-    if (!this.souAdmin()) return;
+    if (!this.souAdmin() && !(soCliente && this.souBackOffice())) return;
+    const soTeste = !this.souAdmin();
     const t = this.achar(id);
     if (!t) return;
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
@@ -4437,7 +4454,7 @@ const CentralEmailApp = {
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
     const comCanais = !!(soCliente && t.wesend && t.wesendWhats);
     const pergunta = soCliente
-      ? "Enviar agora \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + ")"
+      ? (soTeste ? "TESTE (não conta como notificação). " : "") + "Enviar agora \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + ")"
         + (comCanais ? ", nos canais marcados abaixo (e-mail e celular do cadastro no Sienge)?" : ", no e-mail cadastrado no Sienge?")
         + (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "") + regua
         + "\n\nDeseja continuar?"
@@ -4485,7 +4502,7 @@ const CentralEmailApp = {
       for (let i = 0; i < itens.length; i += lote) {
         this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(Object.assign({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }, canais ? { canais } : {})) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(Object.assign({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }, soTeste ? { teste: true } : {}, canais ? { canais } : {})) });
           const body = await res.json().catch(() => null);
           if (!res.ok) {
             cont.erro += itens.slice(i, i + lote).length;

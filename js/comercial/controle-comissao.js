@@ -528,13 +528,26 @@ const ControleComissaoApp = {
     const root = document.getElementById("controle-comissao-root");
     if (!root) return;
     const s = this.state, d = s.sit || {};
-    const t = d.totais || {};
+    const t = Object.assign({}, d.totais || {});
     const w = d.webro;
     const brl = (v) => "R$ " + this.money(v);
     const dataBr = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; };
     const velho = w && this.diasUteisDesde(w.quando) > 1;
     const aba = s.aba || "disponivel";
-    const emps = [...new Set((d.contratos || []).map((c) => c.empreendimento).filter(Boolean))].sort();
+    const contEmp = {};
+    (d.contratos || []).forEach((c) => { if (c.empreendimento) contEmp[c.empreendimento] = (contEmp[c.empreendimento] || 0) + 1; });
+    const emps = Object.keys(contEmp).sort();
+    if (s.emp && !contEmp[s.emp]) s.emp = "";
+    // 14/12/2026: com um empreendimento escolhido, os cartões somam só os contratos dele (mesma conta do servidor).
+    const campoSit = { recebida: "recebido", disponivel: "disponivel", a_receber: "aReceber" };
+    if (s.emp) {
+      const tf = {};
+      this.SIT.forEach(([k]) => {
+        const l = (d.contratos || []).filter((c) => c.situacao === k && c.empreendimento === s.emp);
+        tf[k] = { n: l.length, valor: l.reduce((a, c) => a + (Number(c[campoSit[k] || "mouraValor"]) || 0), 0) };
+      });
+      Object.assign(t, tf);
+    }
     const L = this.linhasSit();
     const selo = { disponivel: "cc-selo-ok", recebida: "cc-selo-neutro", a_receber: "cc-selo-aviso", nao_devida: "cc-selo-neutro", divergencia: "cc-selo-alerta" };
     const nomeSit = Object.fromEntries(this.SIT);
@@ -549,9 +562,11 @@ const ControleComissaoApp = {
       ${s.error ? `<div class="tvig-empty">${this.esc(s.error)}</div>` : ""}
       ${s.loading ? `<div class="ml-load"><div class="loading-spinner"></div><div>Cruzando o CV com o relatório da Webro…</div></div>` : ""}
       ${!s.loading && s.sit ? `
+      <div class="ccom-empbar"><label for="ccom-emp">Empreendimento</label>
+        <select id="ccom-emp" class="form-control" onchange="ControleComissaoApp.onField('emp', this.value)"><option value="">Todos os empreendimentos (${(d.contratos || []).length} contratos)</option>${emps.map((e) => `<option value="${this.esc(e)}"${s.emp === e ? " selected" : ""}>${this.esc(e)} (${contEmp[e]})</option>`).join("")}</select>
+        ${s.emp ? `<button type="button" class="btn btn-outline" onclick="ControleComissaoApp.onField('emp','')">Limpar</button><span class="ccom-empnota">Os cartões mostram só este empreendimento.</span>` : ""}</div>
       <div class="ccom-kpis ccom-kpis5">${this.SIT.map(([k, n]) => `<button type="button" class="ccom-kpi ${k}${aba === k ? " on" : ""}" onclick="ControleComissaoApp.onField('aba','${k}')"><span>${n}</span><strong>${brl((t[k] || {}).valor)}</strong><small>${(t[k] || {}).n || 0} contratos</small></button>`).join("")}</div>
-      <div class="ccom-filtros"><input type="search" class="form-control" placeholder="Buscar cliente, unidade ou contrato" value="${this.esc(s.busca || "")}" oninput="ControleComissaoApp.buscar(this.value)">
-        <select class="form-control" onchange="ControleComissaoApp.onField('emp', this.value)"><option value="">Todos os empreendimentos</option>${emps.map((e) => `<option${s.emp === e ? " selected" : ""}>${this.esc(e)}</option>`).join("")}</select></div>
+      <div class="ccom-filtros ccom-filtros1"><input type="search" class="form-control" placeholder="Buscar cliente, unidade ou contrato" value="${this.esc(s.busca || "")}" oninput="ControleComissaoApp.buscar(this.value)"></div>
       <div class="cc-scroll"><table class="cc-table ccom-sit">
         <colgroup><col style="width:9%"><col style="width:20%"><col style="width:10%"><col style="width:21%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:9%"></colgroup>
         <thead><tr><th>Contrato</th><th>Empreendimento</th><th>Unidade</th><th>Pagador</th><th class="is-right">Comissão Moura (CV)</th><th class="is-right">Valor na Webro</th><th>Situação</th><th>Repasse</th></tr></thead>
