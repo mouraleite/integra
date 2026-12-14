@@ -481,8 +481,9 @@
       const totP = c.ant.previsto + c.meses.reduce((t, k) => t + c.mapa.get(k).previsto, 0);
       const totV = c.ant.valor + c.meses.reduce((t, k) => t + c.mapa.get(k).valor, 0);
       corpo += `<tr class="rao-total"><td>Total</td><td class="n">${money(totP)}</td><td class="n">${money(totV)}</td><td class="n">${dif(totV, totP)}</td><td></td></tr>`;
-      const tabela = `<div class="rao-box"><h3>Mês a mês · ${nomeVisao}</h3>
-          <table class="rao-t"><thead><tr><th>Mês</th><th class="n">Previsto (Sienge)</th><th class="n">Realizado / projetado</th><th class="n">Diferença</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>`;
+      // 14/12/2026: tabela no padrão do Integra (cc-table) e o Exportar no cabeçalho do quadro.
+      const tabela = `<div class="rao-box rao-box-mm"><div class="rao-box-cab"><h3>Mês a mês · ${nomeVisao}</h3><button class="btn btn-outline btn-sm" onclick="RaoObraApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button></div>
+          <div class="cc-scroll rao-mm-scroll"><table class="cc-table rao-mm"><colgroup><col><col style="width:22%"><col style="width:22%"><col style="width:20%"><col style="width:110px"></colgroup><thead><tr><th>Mês</th><th class="is-right">Previsto (Sienge)</th><th class="is-right">Realizado / projetado</th><th class="is-right">Diferença</th><th class="is-center">Tipo</th></tr></thead><tbody>${corpo}</tbody></table></div></div>`;
       const grafico = `<div class="rao-box"><h3>Previsto x realizado · ${nomeVisao}</h3><div class="rao-chart"><canvas id="rao-canvas"></canvas></div>
           <p class="rao-nota">Barras: previsto (Sienge) e realizado; nos meses depois do RAO, o projetado (tom mais claro). Linhas: acumulados.</p></div>`;
       const porObra = `<div class="rao-box"><h3>Visão geral das obras · ${nomeVisao}</h3><table class="rao-t"><thead><tr><th>Obra</th><th>RAO</th><th class="n">Total (Sienge)</th><th class="n">Realizado</th><th class="n">% físico</th><th class="n">Ano ${c.anoAtual}</th><th class="n">Anos seguintes</th><th></th></tr></thead><tbody>

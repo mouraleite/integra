@@ -15824,3 +15824,30 @@ button.rel-travado::after { content: " 🔒"; }
 .dae-msg.is-erro { color: #b91c1c; font-weight: 600; } .dae-msg.is-ok { color: #105436; font-weight: 600; }
 .dae-acoes { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid #e2e8f0; background: #fff; }
 @media (max-width: 760px) { .dae-pes { grid-template-columns: 1fr; } .dae-prazo { text-align: left; } }
+
+/* Z86 · Custo da obra: Mês a mês, Desembolso e Caução no padrão do Integra (cc-table) com barra de filtros */
+.cob-page .rao-box-mm { padding: 14px 16px; }
+.rao-box-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.rao-box-cab h3 { margin: 0; }
+.rao-box-cab .btn i { width: 15px; height: 15px; }
+.rao-mm-scroll { max-height: calc(100vh - 300px); }
+.cc-table.rao-mm td.n, .cc-table.rao-mm th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.cc-table.rao-mm td:last-child { text-align: center; }
+.cc-table.rao-mm tr.rao-ano td { background: #e7f6ee !important; color: #105436; font-weight: 700; cursor: pointer; }
+.cc-table.rao-mm tr.rao-ano i { width: 14px; height: 14px; vertical-align: -2px; }
+.cc-table.rao-mm tr.rao-mes td:first-child { padding-left: 26px; }
+.cc-table.rao-mm tr.rao-mes.proj td { font-style: italic; color: #64748b; }
+.cc-table.rao-mm tr.rao-total td { background: #105436 !important; color: #fff !important; font-weight: 700; }
+.cc-table.rao-mm tr.rao-total td * { color: #fff !important; }
+.cob-filtros { margin: 4px 0 6px; }
+.cob-filtros .rao-seg button { padding: 0 14px; height: 38px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cob-filtros .form-control { height: 38px; min-height: 38px; box-sizing: border-box; border: 1px solid #94a3b8; border-radius: 8px; }
+.cob-filtros select.form-control { width: 180px; }
+.cob-filtros input.form-control { width: 260px; padding: 0 12px; }
+.cob-filtros-tot { margin-left: auto; text-align: right; display: flex; flex-direction: column; gap: 2px; }
+.cob-filtros-tot span { font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .03em; }
+.cob-filtros-tot b { font-size: 1.15rem; color: #105436; }
+.cc-table.cob-cc th { cursor: pointer; }
+.cc-table.cob-cc th.cob-num, .cc-table.cob-cc td.cob-num { text-align: right; font-variant-numeric: tabular-nums; }
+.cc-table.cob-cc tr.cob-grupo td { background: #e7f6ee !important; color: #105436; font-weight: 700; }
+.cob-page .cob-scroll { max-height: calc(100vh - 330px); }

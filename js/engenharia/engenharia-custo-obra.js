@@ -472,7 +472,7 @@
       const semRao = '<div class="rao-vazio">Esta obra ainda não tem RAO.' + (this.podeEditar() ? " Volte em <b>Obras</b> e use <b>Subir RAO</b>." : "") + "</div>";
       let corpo = "";
       if (this.aba === "mes") {
-        corpo = pc && !pc.vazio ? '<div class="cob-geral-cab"><span></span><button class="btn btn-outline" onclick="RaoObraApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button></div>' + pc.tabela : semRao;
+        corpo = pc && !pc.vazio ? pc.tabela : semRao;
       } else if (this.aba === "idd" || this.aba === "ppc") {
         const tipo = this.aba === "idd" ? "idd" : "titulos";
         if (est) corpo = (this.aba === "idd" ? this.htmlIdd() : this.htmlPpc());
@@ -777,18 +777,18 @@
       }).join("");
       const unidades = (this.dados().unidades || []).map(function(un) {
         const on = un.id === u.id;
-        return '<button type="button" class="cob-pill' + (on ? " is-ok" : "") + '" onclick="CustoObraApp.setUnidade(\'' + un.id + '\')">' + esc(un.id) + " · " + esc(un.nome) + "</button>";
+        return '<button type="button" class="' + (on ? "on" : "") + '" title="' + esc(un.nome) + '" onclick="CustoObraApp.setUnidade(\'' + un.id + '\')">' + esc(un.id) + " · " + esc(un.nome) + "</button>";
       }).join("");
       const opcoes = meses.map(function(nome) {
         return '<option value="' + esc(nome) + '"' + (nome === self.nomeMes() ? " selected" : "") + ">" + esc(nome) + "</option>";
       }).join("");
-      return '<div class="cob-toolbar">'
-        + unidades
-        + '<label class="cob-field">Mês<select id="cob-mes" onchange="CustoObraApp.setMes(this.value)">' + opcoes + "</select></label>"
-        + '<input id="cob-busca-idd" class="cob-busca" placeholder="Buscar item" value="' + esc(this.busca.idd) + '" oninput="CustoObraApp.filtrar(\'idd\', this.value)">'
+      return '<div class="rao-toolbar cob-filtros">'
+        + '<div class="rao-filtro"><label>Unidade de custo</label><div class="rao-seg">' + unidades + "</div></div>"
+        + '<div class="rao-filtro"><label>Mês</label><select id="cob-mes" class="form-control" onchange="CustoObraApp.setMes(this.value)">' + opcoes + "</select></div>"
+        + '<div class="rao-filtro"><label>Buscar item</label><input id="cob-busca-idd" class="form-control" placeholder="Código ou nome do item" value="' + esc(this.busca.idd) + '" oninput="CustoObraApp.filtrar(\'idd\', this.value)"></div>'
         + "</div>"
-        + '<p class="cob-nota">Cada linha do relatório tem o planejado (P) e o comprometido (C). O acumulado soma de janeiro/2023 até ' + esc(this.nomeMes()) + ". Grupo em negrito.</p>"
-        + '<div class="cob-table-wrap cob-scroll"><table class="cob-table"><thead><tr>'
+        + '<p class="cob-nota cob-nota-p">P = planejado, C = comprometido. O acumulado soma de janeiro/2023 até ' + esc(this.nomeMes()) + ". Grupos em destaque.</p>"
+        + '<div class="cc-scroll cob-scroll"><table class="cc-table cob-cc"><colgroup><col style="width:60px"><col><col style="width:12%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:70px"></colgroup><thead><tr>'
         + this.th("idd", "id", "ID")
         + this.th("idd", "desc", "Item")
         + this.th("idd", "total", "Planejado total", true)
@@ -817,11 +817,12 @@
         total += num(c.valor);
         return "<tr><td>" + esc(c.ccId) + "</td><td>" + dataBr(c.vencimento) + "</td><td>" + esc(c.titulo) + " / " + esc(c.parcela) + "</td><td>" + esc(c.credor) + "</td><td>" + esc(c.doc) + " " + esc(c.numero) + "</td><td class=\"cob-num\">" + brl(c.valor) + "</td><td>" + esc(c.nota || "—") + "</td></tr>";
       }).join("");
-      return '<div class="cob-toolbar">'
-        + '<input id="cob-busca-ppc" class="cob-busca" placeholder="Buscar credor ou título" value="' + esc(this.busca.ppc) + '" oninput="CustoObraApp.filtrar(\'ppc\', this.value)">'
+      return '<div class="rao-toolbar cob-filtros">'
+        + '<div class="rao-filtro"><label>Buscar</label><input id="cob-busca-ppc" class="form-control" placeholder="Credor ou título" value="' + esc(this.busca.ppc) + '" oninput="CustoObraApp.filtrar(\'ppc\', this.value)"></div>'
+        + '<div class="cob-filtros-tot"><span>Total da caução</span><b>' + brl(total) + "</b></div>"
         + "</div>"
-        + '<p class="cob-nota">Títulos de caução da obra ' + esc(obra) + ' (outubro a dezembro de 2026, da planilha do IDD). Total: ' + brl(total) + ".</p>"
-        + '<div class="cob-table-wrap cob-scroll"><table class="cob-table"><thead><tr>'
+        + '<p class="cob-nota cob-nota-p">Títulos de caução da obra ' + esc(obra) + ', de outubro a dezembro de 2026 (planilha do IDD).</p>'
+        + '<div class="cc-scroll cob-scroll"><table class="cc-table cob-cc"><colgroup><col style="width:80px"><col style="width:100px"><col style="width:110px"><col><col style="width:110px"><col style="width:120px"><col style="width:90px"></colgroup><thead><tr>'
         + this.th("ppc", "ccId", "Centro")
         + this.th("ppc", "vencimento", "Vencimento")
         + this.th("ppc", "titulo", "Título")
