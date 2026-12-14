@@ -374,14 +374,14 @@
       if (this.aba === "monitor") this.aba = "avaliacoes";
       // 12/12/2026: as sub-abas (Avaliações, Assuntos do chat, Roteiro) viraram abas das Configurações gerais do app
       // (js/configuracoes/app-cliente.js), e o "Simular no app" foi para a aba Simular.
-      if (["avaliacoes", "assuntos", "roteiro"].indexOf(this.aba) < 0) this.aba = "roteiro";
+      if (["avaliacoes", "assuntos", "roteiro", "aprendido"].indexOf(this.aba) < 0) this.aba = "roteiro";
       // 13/12/2026: no editor do assunto, o celular de teste fica numa coluna fixa à direita, dentro da própria tela
       // (sem janela por cima e sem empurrar o Integra). A coluna não é redesenhada, para a conversa não recomeçar.
       const comCel = this.aba === "assuntos" && !!this.assEd && typeof window.simuladorVazio === "function";
       const testando = !!(this.testando && comCel && document.querySelector("#bc-cel #sim-frame"));
       if (!testando) this.testando = null;
       const classe = (comCel ? "bc-com-cel" : "") + (testando ? " bc-testando" : "");
-      const corpo = this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes();
+      const corpo = this.aba === "aprendido" ? this.htmlAprendido() : this.aba === "assuntos" ? this.htmlAssuntos() : this.aba === "roteiro" ? this.htmlRoteiro() : this.aba === "monitor" ? this.htmlMonitor() : this.htmlAvaliacoes();
       const root = document.getElementById("bc-root");
       if (comCel && root && raiz.contains(root) && document.getElementById("bc-cel")) {
         root.className = classe.trim();
@@ -391,6 +391,68 @@
         if (comCel) window.simuladorVazio(document.getElementById("bc-cel"), this.textoCelVazio());
       }
       this.ligar();
+    },
+
+    // ---------- Aprendido pelos assistentes (14/12/2026) ----------
+    // Receitas que o Sonnet/Opus escreveram quando a pergunta subiu de degrau (lib/ia-receitas.js); o Haiku as segue.
+    apr: { lista: null, erro: "", filtro: "todos", busca: "", editando: null, carregando: false },
+    async aprCarregar() {
+      const A = this.apr; A.carregando = true; A.erro = "";
+      try {
+        const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "receitas-listar" }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
+        A.lista = j.itens || [];
+      } catch (e) { A.erro = e.message; A.lista = A.lista || []; }
+      A.carregando = false;
+      if (this.aba === "aprendido") this.render();
+    },
+    async aprSalvar(corpo) {
+      try {
+        const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ acao: "receitas-salvar" }, corpo)) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
+        this.apr.editando = null;
+      } catch (e) { this.apr.erro = e.message; }
+      return this.aprCarregar();
+    },
+    htmlAprendido() {
+      const A = this.apr;
+      if (!A.lista) { if (!A.carregando) this.aprCarregar(); return `<div class="ml-load"><div class="loading-spinner"></div><span>Lendo o que os assistentes aprenderam…</span></div>`; }
+      const q = A.busca.toLowerCase();
+      const L = A.lista.filter((x) => (A.filtro === "todos" || x.tipo === A.filtro) && (!q || (x.pergunta + " " + x.receita).toLowerCase().indexOf(q) >= 0))
+        .sort((a, b) => (b.usos + b.n) - (a.usos + a.n) || String(b.ultimaEm).localeCompare(String(a.ultimaEm)));
+      const tot = A.lista.reduce((t, x) => t + (x.usos || 0), 0);
+      const dt = (d) => d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—";
+      const chip = (k, n) => `<button type="button" class="rm-chip${A.filtro === k ? " on" : ""}" data-bcaprf="${k}">${n}</button>`;
+      const linha = (x) => {
+        const ed = A.editando === x.tipo + ":" + x.id;
+        return `<tr${x.ativo ? "" : ' style="opacity:.55"'}><td>${x.tipo === "cliente" ? "Cliente" : "Pergunte"}</td>
+          <td style="white-space:normal">${esc(x.pergunta)}</td>
+          <td style="white-space:normal">${ed ? `<textarea id="bc-apr-tx" rows="3" style="width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:6px">${esc(x.receita)}</textarea>` : esc(x.receita) + (x.editadaPor ? ` <small class="bc-meta">(corrigida)</small>` : "")}</td>
+          <td class="is-center">${x.n}</td><td class="is-center">${x.usos}</td><td>${dt(x.ultimaEm)}</td>
+          <td style="white-space:nowrap;overflow:visible">${ed ? `<button class="bc-bt pri" data-bcaprok="${x.tipo}:${x.id}">Salvar</button> <button class="bc-bt" data-bcaprcan>Cancelar</button>`
+            : `<button class="bc-bt" data-bcapred="${x.tipo}:${x.id}" title="Corrigir o caminho">✏️</button> <button class="bc-bt" data-bcapron="${x.tipo}:${x.id}" title="${x.ativo ? "Desativar" : "Ativar"}">${x.ativo ? "⏸" : "▶"}</button> <button class="bc-bt" data-bcaprdel="${x.tipo}:${x.id}" title="Apagar">🗑</button>`}</td></tr>`;
+      };
+      return `<div id="bc-apr">
+        <p class="bc-meta" style="margin:0 0 10px">Quando uma pergunta é difícil para o Haiku, ela sobe ao Sonnet ou ao Opus sem a pessoa perceber. O modelo de cima deixa aqui o caminho que usou (sem nomes, CPF nem valores) e, nas próximas perguntas parecidas, o Haiku segue esse caminho e responde sozinho. As diretrizes continuam acima de tudo.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">${chip("todos", "Todos (" + A.lista.length + ")")}${chip("cliente", "Assistente do cliente")}${chip("pergunte", "Pergunte ao Integra")}
+          <input id="bc-apr-busca" type="search" value="${esc(A.busca)}" placeholder="Buscar pergunta ou caminho" style="flex:1;min-width:200px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px">
+          <span class="bc-meta">${tot} resposta(s) do Haiku usando o que foi aprendido</span></div>
+        ${A.erro ? `<div style="color:#b91c1c;margin-bottom:8px">${esc(A.erro)}</div>` : ""}
+        <div class="cc-scroll"><table class="cc-table"><colgroup><col style="width:8%"><col style="width:24%"><col style="width:34%"><col style="width:6%"><col style="width:6%"><col style="width:8%"><col style="width:14%"></colgroup>
+          <thead><tr><th>Assistente</th><th>Pergunta</th><th>Caminho que o Haiku segue</th><th class="is-center" title="Quantas vezes a pergunta subiu ao Sonnet/Opus">Subiu</th><th class="is-center" title="Quantas vezes o Haiku resolveu sozinho com este caminho">Haiku</th><th>Última</th><th></th></tr></thead>
+          <tbody>${L.map(linha).join("") || `<tr><td colspan="7" class="rm-vazio">Nada aprendido ainda. Aparece aqui quando uma pergunta subir ao Sonnet ou ao Opus.</td></tr>`}</tbody></table></div></div>`;
+    },
+    ligarAprendido(r) {
+      const A = this.apr, sep = (v) => { const i = v.indexOf(":"); return { tipo: v.slice(0, i), id: v.slice(i + 1) }; };
+      r.querySelectorAll("[data-bcaprf]").forEach((b) => { b.onclick = () => { A.filtro = b.getAttribute("data-bcaprf"); this.render(); }; });
+      const bu = r.querySelector("#bc-apr-busca"); if (bu) bu.oninput = () => { A.busca = bu.value; clearTimeout(this._aprT); this._aprT = setTimeout(() => { this.render(); const n = document.getElementById("bc-apr-busca"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+      r.querySelectorAll("[data-bcapred]").forEach((b) => { b.onclick = () => { A.editando = b.getAttribute("data-bcapred"); this.render(); }; });
+      r.querySelectorAll("[data-bcaprcan]").forEach((b) => { b.onclick = () => { A.editando = null; this.render(); }; });
+      r.querySelectorAll("[data-bcaprok]").forEach((b) => { b.onclick = () => { const t = document.getElementById("bc-apr-tx"); this.aprSalvar(Object.assign(sep(b.getAttribute("data-bcaprok")), { receita: t ? t.value : "" })); }; });
+      r.querySelectorAll("[data-bcapron]").forEach((b) => { b.onclick = () => { const k = sep(b.getAttribute("data-bcapron")); const x = A.lista.find((y) => y.tipo === k.tipo && y.id === k.id); this.aprSalvar(Object.assign(k, { ativo: !(x && x.ativo) })); }; });
+      r.querySelectorAll("[data-bcaprdel]").forEach((b) => { b.onclick = async () => { const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm("Apagar este caminho aprendido?") : window.confirm("Apagar este caminho aprendido?"); if (ok) this.aprSalvar(Object.assign(sep(b.getAttribute("data-bcaprdel")), { apagar: true })); }; });
     },
 
     // ---------- Simulador do App (11/12/2026) ----------
@@ -1396,6 +1458,7 @@
       on("[data-bcaba]", (b) => { if (this.cl && this.cl.gravando) this.clPararGravacao(); this.aba = b.getAttribute("data-bcaba"); this.editando = null; this.assEd = null; this.novoAss = null; this.assDup = null; this.dirConf = null; this.cl = null; this.render(); });
       if (this.aba === "roteiro") this.ligarDirConf(r);
       if (this.aba === "assuntos") this.ligarAssuntos(r);
+      if (this.aba === "aprendido") this.ligarAprendido(r);
       on("[data-bcfav]", (b) => { this.filtroAv = b.getAttribute("data-bcfav"); this.render(); });
       on("[data-bcfmon]", (b) => { this.filtroMon = b.getAttribute("data-bcfmon"); this.render(); });
       on("[data-bcnova]", (b) => { const sec = b.getAttribute("data-bcnova"); this.abrirDirConf({ alvo: "ori", id: "", secao: sec, tipo: "orientacao", rascunho: this.rascunho && this.rascunho.secao === sec ? this.rascunho.texto : "" }); });

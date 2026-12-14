@@ -16104,3 +16104,6 @@ button.rel-travado::after { content: " 🔒"; }
 .iu-mod span { color: #475569; font-size: .82rem; }
 #iu-modelos select.form-control { height: 34px; padding: 0 8px; font-size: .85rem; }
 .iu-mod-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.iu-degr { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #e2e8f0; }
+.iu-degr i { display: block; height: 100%; }
+.iu-degr i.h { background: #1b8253; } .iu-degr i.s { background: #0ea5e9; } .iu-degr i.o { background: #f59e0b; }

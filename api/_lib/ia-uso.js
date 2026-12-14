@@ -81,12 +81,15 @@ async function interno(de, ate, ferramentas) {
   for (let m = de.slice(0, 7); m <= ate.slice(0, 7);) { meses.push(m); const [a, mm] = m.split("-").map(Number); m = mm === 12 ? (a + 1) + "-01" : a + "-" + String(mm + 1).padStart(2, "0"); }
   const assuntos = {}, perguntas = {};
   let semResposta = 0, total = 0;
+  const degraus = { h: 0, s: 0, o: 0, rc: 0 };
   for (const m of meses) {
     const r = await db().from("configuracoes").select("valor").eq("chave", "settings/pergunte_historico_" + m).maybeSingle();
     const itens = (r.data && r.data.valor && r.data.valor.itens) || [];
     itens.filter((x) => x && x.d >= de && x.d <= ate).forEach((x) => {
       total++;
       if (x.l) semResposta++;
+      if (x.m && degraus[x.m] != null) degraus[x.m]++;
+      if (x.rc) degraus.rc++;
       const fs = (x.f || []).map((f) => area[f] || f).filter((a) => a && !/telas|base de conhecimento/i.test(a));
       (fs.length ? [...new Set(fs)] : ["Sem consulta a dados (conversa, telas)"]).forEach((a) => { assuntos[a] = (assuntos[a] || 0) + 1; });
       const k = dobra(x.p).replace(/^(oi|ola|bom dia|boa tarde|boa noite) /, "");
@@ -100,7 +103,7 @@ async function interno(de, ate, ferramentas) {
     topPessoas: lista.slice(0, 15).map((p) => ({ email: p.email, nome: p.nome || "", n: p.n, usd: r5(p.usd) })),
     assuntos: Object.entries(assuntos).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([nome, n]) => ({ nome, n })),
     topPerguntas: Object.values(perguntas).sort((a, b) => b.n - a.n).slice(0, 10),
-    semResposta, historico: total,
+    semResposta, historico: total, degraus,
     dias: Object.keys(dias).sort().map((d) => ({ dia: d, n: dias[d].n, usd: r5(dias[d].usd) }))
   };
 }
@@ -111,6 +114,7 @@ async function clientes(de, ate) {
   const porCpf = {}, dias = {}, assuntos = {};
   const testes = { n: 0, usd: 0 };
   let n = 0, usd = 0, voz = 0;
+  const degraus = { h: 0, s: 0, o: 0, rc: 0 };
   rows.forEach((r) => {
     const d = r.detalhe || {};
     const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(r.criado_em));
@@ -118,6 +122,8 @@ async function clientes(de, ate) {
     const c = Number(d.custo_usd) || 0;
     if (d.visto_por) { testes.n++; testes.usd += c; return; }
     n++; usd += c; if (d.voz) voz++;
+    if (d.degrau) { const k = String(d.degrau).slice(0, 1); if (degraus[k] != null) degraus[k]++; }
+    if (d.receita) degraus.rc++;
     const x = porCpf[r.cpf] || (porCpf[r.cpf] = { cpf: r.cpf, n: 0, usd: 0, ultima: "" });
     x.n++; x.usd += c; x.ultima = r.criado_em;
     const dd = dias[dia] || (dias[dia] = { n: 0, usd: 0 }); dd.n++; dd.usd += c;
@@ -133,7 +139,7 @@ async function clientes(de, ate) {
   if (cnpjs.length) { const r = await db().from("sienge_customers").select("cnpj, name").in("cnpj", cnpjs); (r.data || []).forEach((c) => { nomes[c.cnpj] = c.name; }); }
   const mascara = (c) => (/^\d{11}$/.test(c) ? `***.${c.slice(3, 6)}.${c.slice(6, 9)}-**` : /^\d{14}$/.test(c) ? `**.${c.slice(2, 5)}.${c.slice(5, 8)}/****-**` : "teste");
   return {
-    conversas: n, usd: r5(usd), clientes: lista.length, porVoz: voz, testes: { n: testes.n, usd: r5(testes.usd) },
+    conversas: n, usd: r5(usd), clientes: lista.length, porVoz: voz, degraus, testes: { n: testes.n, usd: r5(testes.usd) },
     topClientes: top.map((x) => ({ nome: nomes[x.cpf] || "", doc: mascara(x.cpf), n: x.n, usd: r5(x.usd), ultima: x.ultima })),
     assuntos: Object.entries(assuntos).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([nome, q]) => ({ nome, n: q })),
     dias: Object.keys(dias).sort().map((d) => ({ dia: d, n: dias[d].n, usd: r5(dias[d].usd) }))

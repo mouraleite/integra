@@ -256,8 +256,10 @@ const FERRAMENTAS = [
 const TODAS_AREAS = ["Estoque de lotes", "Vendas e distratos", "Carteira e cobrança", "Evolução da inadimplência", "Jurídico", "Gastos pagos (contas pagas)", "Obras", "Compras", "Marketing", "Financiamento", "Parceiros"];
 
 const SAIDA = {
-  type: "object", additionalProperties: false, required: ["resposta", "nao_sei", "ensinados_usados", "relatorio"],
+  type: "object", additionalProperties: false, required: ["resposta", "nao_sei", "ensinados_usados", "receita", "relatorio"],
   properties: {
+    // 14/12/2026: caminho genérico para o Haiku repetir em perguntas parecidas (só quando o sistema pedir MODO APRENDER).
+    receita: { type: "string", description: "Vazio, a não ser que as instruções peçam MODO APRENDER." },
     resposta: { type: "string", description: "Resposta curta em português, texto simples (listas com '- ')." },
     // 13/12/2026: true quando não achou a informação nas ferramentas nem sabe onde fica no Integra (vira pergunta para a equipe).
     nao_sei: { type: "boolean", description: "true quando você não achou a informação nas ferramentas nem no 'Como achar no Integra', ou não sabe em que tela ela fica. false quando respondeu, ou quando só faltou permissão da pessoa." },
@@ -342,7 +344,7 @@ async function registrarPergunta(texto, out) {
     const chave = chaveHist();
     const v = await lerSetting(chave);
     const itens = Array.isArray(v.itens) ? v.itens : [];
-    itens.push({ d: hojeSP(), p: limparTexto(texto), f: out.ferramentas || [], r: !!out.relatorio, l: ehLacuna(out) });
+    itens.push({ d: hojeSP(), p: limparTexto(texto), f: out.ferramentas || [], r: !!out.relatorio, l: ehLacuna(out), m: String(out.degrau || "").slice(0, 1), rc: out.comReceita ? 1 : 0 });
     await db().from("configuracoes").upsert({ chave, valor: { itens: itens.slice(-3000) } }, { onConflict: "chave" });
   } catch (e) { console.warn("[pergunte] histórico: " + e.message); }
 }
@@ -437,11 +439,17 @@ async function perguntar(acesso, corpo, api) {
   const tarefa = Modelos.ehSimples(texto, corpo.historico) ? "pergunte_simples" : (Modelos.pedeRelatorio(texto) ? "pergunte_forte" : "pergunte");
   const base = historico(corpo.historico).concat({ role: "user", content: texto });
   const consultas = [];
-  async function rodada(nivelP) {
+  // 14/12/2026: receitas aprendidas (lib/ia-receitas.js): perguntas parecidas já resolvidas pelo Sonnet/Opus.
+  const IaReceitas = require("../../lib/ia-receitas");
+  const receitas = await IaReceitas.parecidas(texto, "pergunte", corpo._receitas).catch(() => []);
+  const blocoRec = IaReceitas.bloco(receitas);
+  async function rodada(nivelP, aprender) {
     const messages = base.slice();
     const topo = !Modelos.proximo(nivelP.nivel);
     const extra = [].concat(voz ? [{ type: "text", text: regraVoz(primeiroNome(acesso)) }] : [],
       topo ? [] : [{ type: "text", text: Modelos.REGRA_DEGRAU_JSON }],
+      blocoRec ? [{ type: "text", text: blocoRec }] : [],
+      aprender ? [{ type: "text", text: Modelos.REGRA_APRENDER }] : [],
       consultas.length ? [{ type: "text", text: Modelos.resumoConsultas(consultas) }] : []);
     let final = null, recusou = false;
     for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
@@ -449,7 +457,9 @@ async function perguntar(acesso, corpo, api) {
       const r = await api.beta.messages.create(Object.assign({}, nivelP.p, {
         max_tokens: 8000,
         output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA } },
-        system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto) }].concat(extra),
+        // 14/12/2026: ferramentas + instruções fixas ficam no cache; o que muda (voz, degrau, receitas) vem depois.
+        system: [{ type: "text", text: sistema(acesso, liberadas, corpo._nomeBot, ens.texto), cache_control: { type: "ephemeral" } }].concat(extra),
+        cache_control: { type: "ephemeral" },
         // Na última volta não chama mais ferramenta: responde com o que já tem.
         tools: ferr.map((f) => f.def), tool_choice: { type: ultima ? "none" : "auto" },
         messages
@@ -487,15 +497,19 @@ async function perguntar(acesso, corpo, api) {
   let subiu = 0;
   while (fraca(final, recusou) && Modelos.proximo(nivel.nivel) && Date.now() - t0 < 38000) {
     nivel = Modelos.params(tarefa, cfgM, Modelos.proximo(nivel.nivel)); subiu++;
-    ({ final, recusou } = await rodada(nivel));
+    ({ final, recusou } = await rodada(nivel, true));
   }
+  // O degrau de cima resolveu: guarda a receita para o Haiku resolver sozinho na próxima parecida.
+  const resolveu = !fraca(final, recusou) && !(final && final.nao_sei);
+  if (subiu && resolveu && final.receita && !corpo._semAprender) await IaReceitas.aprender("pergunte", { pergunta: texto, receita: final.receita, ferramentas: [...new Set(usadas)], modelo: nivel.p.model }, corpo._receitas);
+  else if (!subiu && resolveu && receitas.length) await IaReceitas.usadas("pergunte", receitas.map((x) => x.id), corpo._receitas);
   // Sem tempo para subir mais: um degrau abaixo do Opus nunca diz "não sei" (resposta neutra, sem virar lacuna).
   if (fraca(final, recusou) && Modelos.proximo(nivel.nivel)) { final = { resposta: "Essa precisa de uma conferência mais demorada. Me pergunte de novo em instantes que eu trago a resposta completa.", nao_sei: false, ensinados_usados: [], relatorio: { gerar: false } }; recusou = false; }
   const usd = uso.reduce((t, x) => t + Modelos.custo(x.u, x.m), 0);
   const saida = recusou || !final ? { resposta: "Não consegui responder essa pergunta. Tente escrever de outro jeito.", nao_sei: false, ensinados_usados: [], relatorio: null } : limparSaida(final);
   saida.ensinados_usados = (saida.ensinados_usados || []).filter((x) => (ens.ids || []).indexOf(x) >= 0);
   if (!saida.resposta) saida.resposta = "Não encontrei a resposta no Integra.";
-  return Object.assign(saida, { ferramentas: [...new Set(usadas)], custo_usd: Math.round(usd * 1e5) / 1e5, areas: liberadas, tarefa, modelos, subiu, _usos: uso });
+  return Object.assign(saida, { ferramentas: [...new Set(usadas)], custo_usd: Math.round(usd * 1e5) / 1e5, areas: liberadas, tarefa, modelos, subiu, degrau: nivel.nivel, comReceita: !!receitas.length, _usos: uso });
 }
 
 function responder(res, st, obj) {
@@ -593,6 +607,12 @@ module.exports = async function handler(req, res) {
       M.limparCache();
       return responder(res, 200, { ok: true, config: valor });
     }
+    // 14/12/2026: Base de conhecimento › Aprendido pelos assistentes (receitas). Ver: administrador ou quem edita a Base.
+    if (corpo.acao === "receitas-listar" || corpo.acao === "receitas-salvar") {
+      if (!acesso.admin && !acesso.temChave("mod_cfg_app_cliente")) return responder(res, 403, { erro: "Sem permissão para a Base de conhecimento." });
+      const IaR = require("../../lib/ia-receitas");
+      return responder(res, 200, corpo.acao === "receitas-listar" ? await IaR.listar() : await IaR.salvar(corpo, email));
+    }
     if (corpo.acao === "lacuna-descartar") return responder(res, 200, await Lacunas.descartar(acesso, corpo));
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
     if (L.length >= 6) return responder(res, 429, { erro: "Muitas perguntas seguidas. Aguarde um minuto." });
@@ -613,7 +633,7 @@ module.exports = async function handler(req, res) {
     if ((out.ensinados_usados || []).length) out.apoio = await Lacunas.anexos(out.ensinados_usados).catch(() => []);
     console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio, tarefa: out.tarefa, modelos: out.modelos, subiu: out.subiu }));
     // A troca de modelo é interna: o app não recebe qual modelo respondeu nem se subiu de degrau.
-    delete out.tarefa; delete out.modelos; delete out.subiu;
+    delete out.tarefa; delete out.modelos; delete out.subiu; delete out.degrau; delete out.comReceita;
     return responder(res, 200, Object.assign(out, { restantes: Math.max(0, MAX_DIA - u.n - 1) }));
   } catch (e) {
     console.warn("[pergunte] " + ((e && e.message) || e));

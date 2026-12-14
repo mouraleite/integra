@@ -7,7 +7,8 @@
   // 12/12/2026 (3): a Base de conhecimento volta a ser uma aba só ("bc"), com as sub-abas Roteiro, Assuntos e processos e Avaliações.
   const SUBS_BC = [["roteiro", "Diretrizes", "As regras que o assistente segue em cada assunto, com as orientações que a equipe acrescenta."],
     ["assuntos", "Assuntos e processos", "Os assuntos do chat e o passo a passo (processo) que o assistente segue em cada um."],
-    ["avaliacoes", "Avaliações", "As notas que os clientes dão às respostas do assistente, para corrigir o que faltou."]];
+    ["avaliacoes", "Avaliações", "As notas que os clientes dão às respostas do assistente, para corrigir o que faltou."],
+    ["aprendido", "Aprendido pelos assistentes", "O caminho que o Sonnet e o Opus acharam nas perguntas difíceis. O Haiku segue essas receitas nas perguntas parecidas e resolve sozinho, mais barato. Corrija ou desative o que não servir."]];
   const PASSOS = [
     ["app-cli-seguranca", "Segurança e acesso", "Como o cliente entra no app e por quanto tempo fica conectado."],
     ["app-cli-boletos", "Boletos e antecipação", "O que o cliente gera sozinho no app: boleto das vencidas, das próximas parcelas, antecipação e quitação."],
@@ -517,10 +518,12 @@
             <h5>Colaboradores que mais perguntam</h5>${tab(["Colaborador", "Perguntas", "Custo"], I.topPessoas.map((p) => `<tr><td>${esc(p.nome || p.email)}</td><td>${p.n}</td><td>${usdF(p.usd)}</td></tr>`).join(""))}
             <h5>Assuntos mais citados</h5>${barras(I.assuntos, "n")}
             <h5>Perguntas mais feitas</h5>${tab(["Pergunta", "Vezes"], I.topPerguntas.map((q) => `<tr><td style="white-space:normal">${esc(q.pergunta)}${q.semResposta ? ` <small class="rm-orig">${q.semResposta} sem resposta</small>` : ""}</td><td>${q.n}</td></tr>`).join(""))}
+            ${this.degrausHtml(I.degraus)}
             <p class="iu-nota">${I.semResposta} pergunta(s) sem resposta no período (vão para o Israel e, sem nada mapeado, para o Roadmap).</p></div>
           <div class="iu-col"><h4>🙋 Assistente dos clientes (Área do cliente)</h4>
             <h5>Clientes que mais conversam</h5>${tab(["Cliente", "CPF/CNPJ", "Mensagens", "Custo", "Última"], C.topClientes.map((x) => `<tr><td>${esc(x.nome || "—")}</td><td>${esc(x.doc)}</td><td>${x.n}</td><td>${usdF(x.usd)}</td><td>${esc(dataBr(String(x.ultima).slice(0, 10)))}</td></tr>`).join(""))}
             <h5>Assuntos mais citados</h5>${barras(C.assuntos, "n")}
+            ${this.degrausHtml(C.degraus)}
             <p class="iu-nota">${C.porVoz} mensagem(ns) por voz. Testes da equipe (prévia e simulador) ficam fora dos clientes.</p></div>
         </div>
         <div class="iu-col"><h4>🛰️ Claude em outras telas</h4>${tab(["Onde", "Chamadas", "Custo"], O.origens.map((x) => `<tr><td>${esc(x.nome)}</td><td>${x.n}</td><td>${usdF(x.usd)}</td></tr>`).join(""))}
@@ -533,6 +536,15 @@
     ligar(c) {
       c.querySelectorAll("[data-iuper]").forEach((b) => { b.onclick = () => { this.per = b.getAttribute("data-iuper"); this.pintar(this.el); }; });
       this.ligarModelos(c);
+    },
+    // 14/12/2026: quem respondeu (o último degrau de cada mensagem) e quantas o Haiku resolveu com o que foi aprendido.
+    degrausHtml(g) {
+      if (!g) return "";
+      const t = (g.h || 0) + (g.s || 0) + (g.o || 0);
+      if (!t) return `<p class="iu-nota">Quem respondeu (Haiku / Sonnet / Opus) começa a contar a partir de 14/12/2026.</p>`;
+      const pc = (n) => Math.round((n / t) * 100);
+      return `<h5>Quem respondeu</h5><div class="iu-degr"><i class="h" style="width:${pc(g.h)}%"></i><i class="s" style="width:${pc(g.s)}%"></i><i class="o" style="width:${pc(g.o)}%"></i></div>
+        <p class="iu-nota" style="margin-top:4px"><b>Haiku ${pc(g.h)}%</b> · Sonnet ${pc(g.s)}% · Opus ${pc(g.o)}% de ${t} resposta(s) · ${g.rc || 0} com o que os assistentes aprenderam.</p>`;
     },
     // 14/12/2026: Modelo por tarefa (Haiku / Sonnet / Opus). Todo administrador vê; só o ADMINISTRADOR PRINCIPAL muda.
     mod: null, modRasc: null, modMsg: "",

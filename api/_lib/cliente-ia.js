@@ -399,14 +399,19 @@ function criar(ctx) {
     const cfgM = await Modelos.ler();
     const usosM = [], consultas = [];
     const sistemaBase = [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : [], libDoc.length ? [{ type: "text", text: regraDocPadrao(libDoc) }] : []);
+    // 14/12/2026: receitas aprendidas (lib/ia-receitas.js): o Haiku segue o caminho que o Sonnet/Opus já acharam.
+    const IaReceitas = require("../../lib/ia-receitas");
+    const receitas = await IaReceitas.parecidas(texto, "cliente", corpo._receitas).catch(() => []);
+    const blocoRec = IaReceitas.bloco(receitas);
     const pediuHumano = /atendente|humano|pessoa de verdade|falar com algu|central|ligar|telefone/i.test(texto);
-    async function rodada(mod) {
+    async function rodada(mod, aprender) {
       const msgs = messages.slice();
       const topo = !Modelos.proximo(mod.nivel);
-      const sys = sistemaBase.concat(topo ? [] : [{ type: "text", text: Modelos.REGRA_DEGRAU_TEXTO }], consultas.length ? [{ type: "text", text: Modelos.resumoConsultas(consultas) }] : []);
+      const sys = sistemaBase.concat(topo ? [] : [{ type: "text", text: Modelos.REGRA_DEGRAU_TEXTO }], blocoRec ? [{ type: "text", text: blocoRec }] : [],
+        aprender ? [{ type: "text", text: Modelos.REGRA_APRENDER }] : [], consultas.length ? [{ type: "text", text: Modelos.resumoConsultas(consultas) }] : []);
       let resp = "", rec = false;
       for (let volta = 0; volta <= MAX_VOLTAS; volta++) {
-        const r = await api.beta.messages.create(Object.assign({}, mod.p, { max_tokens: 4000, output_config: { effort: "low" }, system: sys, tools: ferramentas, messages: msgs }));
+        const r = await api.beta.messages.create(Object.assign({}, mod.p, { max_tokens: 4000, output_config: { effort: "low" }, system: sys, tools: ferramentas, messages: msgs, cache_control: { type: "ephemeral" } }));
         uso.push(r.usage); usosM.push({ u: r.usage, m: r.model || mod.p.model });
         if (r.stop_reason === "refusal") { rec = true; break; }
         const usos = r.content.filter((b) => b.type === "tool_use");
@@ -433,8 +438,14 @@ function criar(ctx) {
     while (fraca(rd) && Modelos.proximo(mod.nivel) && Date.now() - t0 < 35000) {
       acoes.length = 0; // os botões do degrau descartado não vão ao cliente
       mod = Modelos.params(tarefaIA, cfgM, Modelos.proximo(mod.nivel)); subiu++;
-      rd = await rodada(mod);
+      rd = await rodada(mod, true);
     }
+    // Tira o bloco <receita> (o cliente nunca vê) e guarda o caminho para o Haiku resolver sozinho da próxima vez.
+    let receitaTxt = "";
+    rd.resp = String(rd.resp || "").replace(/<receita>([\s\S]*?)<\/receita>/gi, (x, r) => { receitaTxt = r.trim(); return ""; }).replace(/<\/?receita>/gi, "").trim();
+    const resolveu = !fraca(rd);
+    if (subiu && resolveu && receitaTxt && !s.visto_por) await IaReceitas.aprender("cliente", { pergunta: texto, receita: receitaTxt, ferramentas: consultas.map((c) => c.nome), modelo: mod.p.model }, corpo._receitas);
+    else if (!subiu && resolveu && receitas.length && !s.visto_por) await IaReceitas.usadas("cliente", receitas.map((x) => x.id), corpo._receitas);
     resposta = String(rd.resp || "").replace(Modelos.SUBIR, "").trim(); recusou = rd.rec;
     // Sem tempo para subir: um degrau abaixo do Opus nunca fala que não sabe (cai na resposta padrão abaixo).
     if (fraca(rd) && Modelos.proximo(mod.nivel)) { resposta = ""; acoes.length = 0; }
@@ -453,7 +464,7 @@ function criar(ctx) {
     if (recusou || !resposta) resposta = "Não consegui responder isso por aqui. Posso abrir um atendimento com a central de relacionamento, ou você pode falar pelos canais de atendimento.";
     const tok = usosM.reduce((t, x) => { const u = x.u; t.in += (u && u.input_tokens) || 0; t.out += (u && u.output_tokens) || 0; t.cache += (u && u.cache_read_input_tokens) || 0; t.usd += Modelos.custo(u, x.m); return t; }, { in: 0, out: 0, cache: 0, usd: 0 });
     await require("../../lib/claude-uso").porModelo(usosM);
-    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined, tarefa: tarefaIA, subiu: subiu || undefined, modelos: usosM.map((x) => x.m).filter((x, i, l) => l.indexOf(x) === i) }, ip, s);
+    await registrar(s.cpf, "chat", null, { chamadas: uso.length, tokens_in: tok.in, tokens_out: tok.out, cache: tok.cache, custo_usd: Math.round(tok.usd * 1e5) / 1e5, ferramentas: acoes.map((a) => a.tipo), modo: fin ? "financiamento" : undefined, voz: voz || undefined, tarefa: tarefaIA, subiu: subiu || undefined, degrau: mod.nivel, receita: receitas.length ? 1 : undefined, cache_grava: usosM.reduce((t, x) => t + ((x.u && x.u.cache_creation_input_tokens) || 0), 0), modelos: usosM.map((x) => x.m).filter((x, i, l) => l.indexOf(x) === i) }, ip, s);
     // Ações sem repetição (o mesmo botão uma vez só).
     const vistas = new Set();
     const unicas = acoes.filter((a) => { const k = a.tipo + "|" + (a.titulo || "") + "|" + (a.url || ""); if (vistas.has(k)) return false; vistas.add(k); return true; });
