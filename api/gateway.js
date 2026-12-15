@@ -9,6 +9,7 @@ const rotas = {
   "compromissario-prefeitura-email": require("./_lib/compromissario-prefeitura-email"),
   "tag-aprovada-email": require("./_lib/tag-aprovada-email"),
   "reneg-liberacao-email": require("./_lib/reneg-liberacao-email"),
+  "reneg-liberacao-conversa": require("./_lib/reneg-liberacao-conversa"),
   "central-email-confirmacoes": require("./_lib/central-email-confirmacoes"),
   // Público adimplentes/quitados da Central de e-mail (Posição de Estoque do Comercial).
   "central-email-publico": require("./_lib/central-email-publico"),
@@ -131,7 +132,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa"
 ]);
 
 module.exports.config = {

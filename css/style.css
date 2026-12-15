@@ -16698,3 +16698,28 @@ button.rel-travado::after { content: " 🔒"; }
   .fm-miolo { overflow: auto; }
   .fm-miolo > .fm-painel { height: max-content; }
 }
+
+/* 15/12/2026: Liberação de acordo › conversa gestor × operador (Recusar argumenta antes de fechar). */
+.rl-conv { margin-top: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
+.rl-conv-tit { font-size: .74rem; font-weight: 800; text-transform: uppercase; color: #105436; letter-spacing: .03em; margin-bottom: 6px; }
+.rl-conv-aguarda { display: inline-block; margin: 8px 0 6px; padding: 3px 10px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: .76rem; font-weight: 700; }
+.rl-msg { border-radius: 8px; padding: 7px 10px; margin-top: 6px; font-size: .84rem; line-height: 1.45; }
+.rl-msg.is-gest { background: #fff7ed; border-left: 4px solid #f37021; }
+.rl-msg.is-op { background: #f0f7f3; border-left: 4px solid #105436; }
+.rl-msg-quem { font-size: .72rem; color: #64748b; font-weight: 700; margin-bottom: 2px; }
+.rl-msg-txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rl-arg { margin-top: 12px; background: #fff; border: 1px solid #fdba74; border-radius: 8px; padding: 10px 12px; }
+.rl-arg[hidden] { display: none; }
+.rl-arg label, .rl-resp-lab { display: block; font-size: .78rem; font-weight: 700; color: #475569; margin: 10px 0 4px; }
+.rl-arg label { margin-top: 0; }
+.rl-arg textarea, .rl-resp-txt { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; font: inherit; font-size: .85rem; resize: vertical; }
+.rl-arg-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.rl-arg-msg { margin-right: auto; font-size: .8rem; }
+.rl-resp-caixa { background: #fff; border-radius: 14px; width: min(860px, 100%); max-height: 92vh; display: flex; flex-direction: column; box-shadow: 0 18px 40px rgba(0,0,0,.25); }
+.rl-resp-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid #e2e8f0; }
+.rl-resp-cab strong { color: #105436; font-size: 1.02rem; }
+.rl-resp-corpo { overflow: auto; padding: 14px 18px; }
+.rl-resp-card { border: 1px solid #cfe0d6; border-radius: 12px; padding: 14px; background: #f8fbf9; margin-bottom: 14px; }
+.rl-resp-topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 6px; }
+.rl-resp-topo strong { color: #105436; }
+.rl-resp-sub { font-size: .8rem; color: #475569; margin-top: 2px; }

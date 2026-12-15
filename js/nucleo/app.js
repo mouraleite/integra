@@ -23421,6 +23421,7 @@ window.renegKpisDoPedido = function(p) {
 };
 
 window.pintarPedidosLiberacaoReneg = function() {
+  if (typeof window.pintarRespostasLiberacaoReneg === "function") { try { window.pintarRespostasLiberacaoReneg(); } catch (e) {} }
   // Pedido de exceção decidido com a ficha aberta: destrava (ou mantém) o botão Renegociar na hora.
   if (typeof window.renegAplicarBloqueioBotao === "function") { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }
   const fab = document.getElementById("reneg-pedido-fab");
@@ -23429,7 +23430,8 @@ window.pintarPedidosLiberacaoReneg = function() {
   const admin = pendentes.length > 0 || (typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal()) || (typeof window.crmVerComoAdmin === "function" && window.crmVerComoAdmin());
   if (fab) {
     fab.hidden = !(admin && pendentes.length);
-    fab.classList.toggle("is-pisca", !!(admin && pendentes.length));
+    // 15/12/2026: pedido aguardando a resposta do operador não pisca para o gestor.
+    fab.classList.toggle("is-pisca", !!(admin && pendentes.some((p) => p.aguardando !== "operador")));
     fab.textContent = pendentes.length === 1 ? "1 liberação de acordo" : (pendentes.length + " liberações de acordo");
   }
   if (!painel || painel.hidden) return;
@@ -23502,8 +23504,18 @@ window.pintarPedidosLiberacaoReneg = function() {
         </div>
       </div>
       <div style="margin-top:12px;background:#fff;border-left:4px solid #105436;border-radius:6px;padding:10px 12px;font-size:0.84rem;line-height:1.45;white-space:pre-wrap;"><b>Justificativa</b><br>${esc(p.justificativa || "")}</div>
+      ${window.renegConversaHtml(p)}
+      <div class="rl-arg" id="rl-arg-${id}" hidden>
+        <label for="rl-arg-txt-${id}">Argumente com o operador ou escreva o motivo da recusa</label>
+        <textarea id="rl-arg-txt-${id}" rows="3" placeholder="Ex.: tente um sinal maior; o cliente já quebrou acordo antes…"></textarea>
+        <div class="rl-arg-acoes">
+          <span class="rl-arg-msg" id="rl-arg-msg-${id}"></span>
+          <button type="button" class="btn btn-outline" onclick="window.renegConversaEnviar('${id}','argumentar')" title="O pedido continua aberto e o operador responde">Enviar ao operador</button>
+          <button type="button" class="btn btn-cancel" onclick="window.renegConversaEnviar('${id}','recusar')">Recusar de vez</button>
+        </div>
+      </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-        <button type="button" class="btn btn-cancel" onclick="window.decidirLiberacaoReneg('${id}','recusada')">Recusar</button>
+        <button type="button" class="btn btn-cancel" onclick="window.renegArgumentoAbrir('${id}')">Recusar</button>
         <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
       </div>
     </article>`;
@@ -23551,6 +23563,119 @@ window.fichaPedidoLiberacao = function(id) {
   const painel = document.getElementById("reneg-pedido-painel");
   if (painel) painel.hidden = true;
   window.viewCustomerCard(p.customerId, p.titulo);
+};
+
+/* 15/12/2026: Recusar abre a conversa com o operador. "Enviar ao operador" mantém o pedido aberto e o operador
+   responde (botão "Resposta do gestor"); "Recusar de vez" fecha com o motivo. Grava pelo servidor
+   (api/_lib/reneg-liberacao-conversa.js), que confere quem é o gestor e quem é o operador do pedido. */
+window.renegConversaHtml = function(p) {
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const conv = Array.isArray(p && p.conversa) ? p.conversa : [];
+  const aviso = p && p.status === "pendente" && p.aguardando
+    ? `<div class="rl-conv-aguarda">${p.aguardando === "operador" ? "Aguardando a resposta do operador" : "O operador respondeu: falta a decisão do gestor"}</div>` : "";
+  if (!conv.length) return aviso;
+  return `<div class="rl-conv"><div class="rl-conv-tit">Conversa com o operador</div>${aviso}${conv.map((m) => `<div class="rl-msg is-${m.papel === "operador" ? "op" : "gest"}">
+      <div class="rl-msg-quem">${esc(m.nome || m.email || "")} · ${m.papel === "operador" ? "operador" : "gestor"}${m.tipo === "recusar" ? " · recusou" : ""} · ${m.em ? new Date(m.em).toLocaleString("pt-BR") : ""}</div>
+      <div class="rl-msg-txt">${esc(m.texto || "(sem motivo escrito)")}</div></div>`).join("")}</div>`;
+};
+
+window.renegArgumentoAbrir = function(id) {
+  const box = document.getElementById("rl-arg-" + id);
+  if (!box) return;
+  box.hidden = !box.hidden;
+  if (!box.hidden) { const t = document.getElementById("rl-arg-txt-" + id); if (t) t.focus(); }
+};
+
+window.renegConversaEnviar = async function(id, acao) {
+  const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
+  if (!p) return;
+  const txt = document.getElementById((acao === "responder" ? "rl-resp-txt-" : "rl-arg-txt-") + id);
+  const msgEl = document.getElementById((acao === "responder" ? "rl-resp-msg-" : "rl-arg-msg-") + id);
+  const texto = String((txt && txt.value) || "").trim();
+  const dizer = (m, erro) => { if (msgEl) { msgEl.textContent = m; msgEl.style.color = erro ? "#b91c1c" : "#105436"; } };
+  if (acao !== "recusar" && texto.length < 5) { dizer("Escreva a mensagem.", true); if (txt) txt.focus(); return; }
+  if (acao === "recusar" && !texto && !confirm("Recusar sem escrever o motivo para o operador?")) return;
+  if (window._renegConversaEnviando) return;
+  window._renegConversaEnviando = true;
+  dizer("Enviando…");
+  try {
+    const auth = window.MouraAuth;
+    const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["X-Integra-Token"] = token;
+    const r = await fetch("/api/reneg-liberacao-conversa", { method: "POST", headers, body: JSON.stringify({ id, acao, texto }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error((j && j.error) || ("Erro " + r.status));
+    p.conversa = (Array.isArray(p.conversa) ? p.conversa : []).concat([j.mensagem]);
+    p.aguardando = j.aguardando || "";
+    if (j.status === "recusada") {
+      const u = (window.AppState && AppState.currentUser) || {};
+      p.status = "recusada"; p.decididoEm = Date.now(); p.decididoPor = u.name || u.email || "";
+      window.registrarOcorrenciaLiberacaoReneg(p, "recusada");
+      if (typeof renegAplicarFaixaModalidade === "function" && document.getElementById("reneg-payment-method")) { try { renegAplicarFaixaModalidade(); } catch (e) {} }
+    }
+    window.gravarPedidosLiberacaoLocal();
+    window.pintarPedidosLiberacaoReneg();
+    window.pintarRespostasLiberacaoReneg();
+    const ok = acao === "argumentar" ? "Mensagem enviada ao operador. O pedido continua aberto." : (acao === "responder" ? "Resposta enviada ao gestor." : "Pedido recusado e o operador avisado.");
+    if (window.showToast) window.showToast(ok, "success");
+  } catch (e) {
+    dizer("Não foi possível enviar: " + ((e && e.message) || e), true);
+  } finally {
+    window._renegConversaEnviando = false;
+  }
+};
+
+/** Lado do operador: pedidos dele em que o gestor escreveu e aguarda resposta. */
+window.renegRespostasPendentes = function() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  const eu = String(u.email || "").trim().toLowerCase();
+  if (!eu) return [];
+  return (window._renegPedidos || []).filter((p) => p && p.status === "pendente" && p.aguardando === "operador" && String(p.operadorEmail || "").toLowerCase() === eu)
+    .sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+};
+
+window.pintarRespostasLiberacaoReneg = function() {
+  const lista = window.renegRespostasPendentes();
+  const fab = document.getElementById("reneg-resposta-fab");
+  if (fab) {
+    fab.hidden = !lista.length;
+    fab.classList.toggle("is-pisca", lista.length > 0);
+    fab.textContent = lista.length === 1 ? "1 resposta do gestor" : (lista.length + " respostas do gestor");
+  }
+  const painel = document.getElementById("reneg-resposta-painel");
+  if (!painel || painel.hidden) return;
+  if (!lista.length) { painel.hidden = true; return; }
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cards = lista.map((p) => {
+    const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const pr = p.proposta;
+    const resumo = pr ? `Sinal ${renegDinheiro(pr.sinal)} · ${pr.parcelas || 0}× de ${renegDinheiro(pr.valorParcela)}${pr.totalAcordo ? " · total " + renegDinheiro(pr.totalAcordo) : ""}` : "";
+    return `<article class="rl-resp-card">
+      <div class="rl-resp-topo"><div><strong>${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</strong>
+        <div class="rl-resp-sub">${esc(p.modalidadeNome || p.modalidade || "")}${p.criadoEm ? " · pedido em " + new Date(p.criadoEm).toLocaleString("pt-BR") : ""}${p.gestorNome ? " · gestor " + esc(p.gestorNome) : ""}</div>
+        ${resumo ? `<div class="rl-resp-sub">${esc(resumo)}</div>` : ""}</div>
+        <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}'); document.getElementById('reneg-resposta-painel').hidden=true">Abrir ficha</button></div>
+      <div class="rl-msg is-op"><div class="rl-msg-quem">Sua justificativa</div><div class="rl-msg-txt">${esc(p.justificativa || "")}</div></div>
+      ${window.renegConversaHtml(Object.assign({}, p, { aguardando: "" }))}
+      <label class="rl-resp-lab" for="rl-resp-txt-${id}">Sua resposta ao gestor</label>
+      <textarea id="rl-resp-txt-${id}" class="rl-resp-txt" rows="3" placeholder="Explique ao gestor, traga o novo combinado com o cliente…"></textarea>
+      <div class="rl-arg-acoes"><span class="rl-arg-msg" id="rl-resp-msg-${id}"></span>
+        <button type="button" class="btn btn-primary" onclick="window.renegConversaEnviar('${id}','responder')">Responder ao gestor</button></div>
+    </article>`;
+  }).join("");
+  painel.innerHTML = `<div role="dialog" aria-modal="true" class="rl-resp-caixa">
+      <div class="rl-resp-cab"><strong>Respostas do gestor sobre seus pedidos de liberação (${lista.length})</strong>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-resposta-painel').hidden=true">Fechar</button></div>
+      <div class="rl-resp-corpo">${cards}</div></div>`;
+};
+
+window.abrirRespostasLiberacaoReneg = function() {
+  const painel = document.getElementById("reneg-resposta-painel");
+  if (!painel) return;
+  if (painel.parentElement !== document.body) document.body.appendChild(painel);
+  painel.hidden = false;
+  window.pintarRespostasLiberacaoReneg();
 };
 
 window.abrirPainelLiberacaoReneg = function() {
