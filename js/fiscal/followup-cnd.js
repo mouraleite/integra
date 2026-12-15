@@ -549,6 +549,18 @@ const FollowupCndApp = {
 
   nomeUnidade(it) { return this.semAcento(String(it.unidade || "").replace(/^\d{4,6}\s*[-–]\s*/, "")).replace(/\s+/g, ""); },
 
+  /** Nome da unidade pelo código interno do Sienge (guardado na memória). */
+  async nomeDaUnidade(id) {
+    const k = String(id == null ? "" : id).trim();
+    if (!/^\d+$/.test(k)) return "";
+    this._unidNome = this._unidNome || {};
+    if (k in this._unidNome) return this._unidNome[k];
+    let nome = "";
+    try { const u = await this.sienge("/units/" + encodeURIComponent(k)); nome = String((u && (u.name || u.unitName)) || ""); } catch (e) { nome = ""; }
+    this._unidNome[k] = nome;
+    return nome;
+  },
+
   /** Credor é prefeitura/município? (nome do credor no Sienge; guardado na memória). */
   async credorPrefeitura(id) {
     if (!id) return false;
@@ -569,7 +581,7 @@ const FollowupCndApp = {
   mesmaUnidade(x, it) {
     const so = (v) => this.semAcento(String(v || "")).replace(/[^A-Z0-9]/g, "");
     const alvo = so(String(it.unidade || "").replace(/^\s*\d{4,6}\s*[-–]\s*/, ""));
-    const u = so(x.unitId), n = so(x.unitName || x.name);
+    const u = so(x.unitId), n = so(x.unitName);
     if (it.siengeUnitId && String(x.unitId) === String(it.siengeUnitId)) return true;
     if (!alvo) return false;
     if (u === alvo || n === alvo) return true;
@@ -606,7 +618,15 @@ const FollowupCndApp = {
     for (const b of cands.slice(0, 60)) {
       const u = await this.sienge("/bills/" + encodeURIComponent(b.id) + "/units").catch(() => null);
       const us = (u && u.results) || [];
-      const bate = us.some((x) => (x.costCenterId == null || String(x.costCenterId) === cc) && this.mesmaUnidade(x, it));
+      let bate = us.some((x) => (x.costCenterId == null || String(x.costCenterId) === cc) && this.mesmaUnidade(x, it));
+      // 15/12/2026: a aba Unidades do título traz o código interno da unidade (unitId) e, em "name", o empreendimento;
+      // sem bater pelo texto, lê o nome da unidade no Sienge (/units/{id}) e compara ("I-251").
+      for (const x of us) {
+        if (bate) break;
+        if (x.costCenterId != null && String(x.costCenterId) !== cc) continue;
+        const nome = await this.nomeDaUnidade(x.unitId);
+        if (nome && this.mesmaUnidade({ unitName: nome }, it)) { bate = true; it.siengeUnitId = String(x.unitId); }
+      }
       if (bate) return { id: String(b.id), doc: [b.documentIdentificationId, b.documentNumber].filter(Boolean).join(" ") };
     }
     return null;
