@@ -2421,3 +2421,27 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .ini-apr-l { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; background: #f6f8f7; border-radius: 10px; padding: 9px 12px; font-size: .84rem; }
 .ini-apr-l b { font-size: 1rem; }
 .ini-apr-l em { font-style: normal; color: var(--suave); min-width: 70px; text-align: right; }
+
+/* 15/12/2026: lista de Obras mais visual (anel do físico + barra do pago) */
+.ob-h-pago { display: block; margin-top: 6px; font-size: .82rem; }
+.ob-h-pago b { font-size: .95rem; }
+.ob-h-barra { display: block; height: 6px; background: rgba(255,255,255,.22); border-radius: 99px; overflow: hidden; margin-top: 7px; }
+.ob-h-barra i { display: block; height: 100%; background: #86efac; border-radius: 99px; }
+.ob-h-pct { display: block; font-size: .7rem; opacity: .8; margin-top: 4px; }
+.ob-lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-bottom: 76px; }
+.u-hero-top > div:has(.ob-h-barra) { flex: 1; }
+.ob-cartao { box-sizing: border-box; display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; font: inherit; color: var(--texto); background: #fff; border: 1px solid #e6ece9; border-radius: 16px; padding: 14px; box-shadow: 0 2px 8px rgba(15,23,42,.04); }
+.ob-cartao:active { transform: scale(.99); }
+.ob-anel { --cor: #16a34a; flex: none; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(closest-side, #fff 78%, transparent 80% 100%), conic-gradient(var(--cor) calc(var(--p) * 1%), #e8eeeb 0); }
+.ob-anel span { font-size: .8rem; font-weight: 800; color: var(--cor); text-align: center; line-height: 1.05; }
+.ob-anel.fim { --cor: #15803d; } .ob-anel.meio { --cor: #22a35a; } .ob-anel.inicio { --cor: #d97706; }
+.ob-anel.zero, .ob-anel.sem { --cor: #94a3b8; } .ob-anel.zero span { font-size: .6rem; font-weight: 700; }
+.ob-cartao-tx { flex: 1; min-width: 0; }
+.ob-cartao-tx > b { display: block; font-size: .9rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ob-cartao-tx > small { display: block; font-size: .72rem; color: var(--suave); margin-top: 2px; }
+.ob-cartao-din { display: flex; justify-content: space-between; gap: 8px; margin-top: 9px; font-size: .74rem; color: var(--suave); }
+.ob-cartao-din b { color: var(--texto); font-size: .82rem; }
+.ob-cartao-barra { height: 5px; background: #edf1ef; border-radius: 99px; overflow: hidden; margin-top: 5px; }
+.ob-cartao-barra i { display: block; height: 100%; background: linear-gradient(90deg, #17734a, #22a35a); border-radius: 99px; }
+.ob-cartao-seta { flex: none; color: #b6c2bc; font-size: 1.4rem; line-height: 1; }

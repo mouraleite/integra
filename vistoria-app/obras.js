@@ -175,35 +175,51 @@
   const porLote = (o) => (o.lotes > 0 ? o.orcado / o.lotes : null);
   const lotesTxt = (o) => (!est.lotesOk ? "…" : o.lotes > 0 ? o.lotes.toLocaleString("pt-BR") + " lotes" + (o.lotesEmp ? " (empreend. " + o.lotesEmp + ")" : "") : "sem lotes no estoque");
 
-  // 13/12/2026: resumo no topo (cartão verde, padrão IntegraUI.hero): obras, custo total, lotes e custo médio por lote (sem o físico médio, a pedido).
+  /* 15/12/2026: lista mais visual. Topo: obras, "pago de custo" com barra, lotes e custo médio por lote.
+     Cada obra: anel do físico (cor pela fase), nome, "centro · lotes" e a barra do pago sobre o custo.
+     Custo por lote, % realizado e a data do RAO ficam na ficha da obra. */
   function htmlResumoObras(l) {
     const UI = window.IntegraUI;
     if (!UI || !l.length) return "";
     const custo = l.reduce((t, o) => t + num(o.orcado), 0), pago = l.reduce((t, o) => t + num(o.pago), 0);
     const comLote = l.filter((o) => o.lotes > 0);
     const lotes = comLote.reduce((t, o) => t + o.lotes, 0), custoComLote = comLote.reduce((t, o) => t + num(o.orcado), 0);
-    return UI.hero({ rotulo: "Obras em andamento", valor: String(l.length), sub: `pago ${mi(pago)} · ${pct(custo ? pago / custo * 100 : 0, 0)} do custo`,
+    const pp = custo ? pago / custo * 100 : 0;
+    return UI.hero({ rotulo: "Obras em andamento", valor: String(l.length),
+      sub: `<span class="ob-h-pago"><b>${mi(pago)}</b> pagos de ${mi(custo)}</span><span class="ob-h-barra"><i style="width:${Math.max(0, Math.min(100, pp))}%"></i></span><span class="ob-h-pct">${pct(pp, 0)} do custo total</span>`,
       kpis: [
-        { v: mi(custo), r: "custo total" },
         { v: est.lotesOk ? lotes.toLocaleString("pt-BR") : "…", r: "lotes" },
         { v: est.lotesOk && lotes ? mi(custoComLote / lotes) : "…", r: "custo médio por lote" }
       ],
       nota: est.lotesOk && comLote.length < l.length ? "Custo médio por lote só das obras com lotes no estoque (" + comLote.length + " de " + l.length + ")." : "" });
   }
+  const faseObra = (f) => (f == null ? "sem" : f <= 0 ? "zero" : f >= 90 ? "fim" : f >= 50 ? "meio" : "inicio");
+  // Nome sem o código do centro de custo na frente.
+  const nomeObra = (o) => String(o.nome || "").replace(new RegExp("^\\s*" + String(o.cc).replace(/[^0-9a-z]/gi, "") + "\\s*[-·]\\s*", "i"), "");
+  function anel(f) {
+    const fase = faseObra(f), v = Math.max(0, Math.min(100, num(f)));
+    const txt = fase === "sem" ? "—" : fase === "zero" ? "A iniciar" : Math.round(v) + "%";
+    return `<div class="ob-anel ${fase}" style="--p:${v}"><span>${txt}</span></div>`;
+  }
 
   function htmlLista() {
     const l = est.obras.slice().sort((a, b) => a.cc.localeCompare(b.cc));
     if (!l.length) return `<div class="aviso"><b>Nenhuma obra com RAO</b>Os RAOs são enviados em Engenharia › Custo da obra no computador.</div>`;
-    return htmlResumoObras(l) + `<p class="ob-dica">Toque numa obra para ver custo, pagamentos, prazo e etapas.</p>` + l.map((o) => {
-      const pc = o.orcado ? o.realizado / o.orcado * 100 : 0;
-      const pl = porLote(o);
-      return `<button type="button" class="card ob-item" data-obra="${esc(o.cc)}">
-        <div class="ob-item-top"><b>${esc(o.cc)} · ${esc(o.nome)}</b><span>›</span></div>
-        <div class="ob-item-num"><span>Custo <b>${mi(o.orcado)}</b></span><span>Pago <b>${mi(o.pago)}</b></span>${o.fisReal != null ? `<span>Físico <b>${pct(o.fisReal, 0)}</b></span>` : ""}</div>
-        <div class="ob-item-lote"><span>Custo por lote <b>${pl != null ? mi(pl) : "—"}</b></span><small>${lotesTxt(o)}</small></div>
-        ${barra(pc)}<small>${pct(pc, 0)} do custo realizado · RAO de ${ym(o.ref)}</small>
+    const refs = [...new Set(l.map((o) => o.ref).filter(Boolean))].sort();
+    const raoTxt = !refs.length ? "" : refs.length === 1 ? "Custos do RAO de " + ym(refs[0]) : "RAOs de " + ym(refs[0]) + " a " + ym(refs[refs.length - 1]);
+    return htmlResumoObras(l) + (raoTxt ? `<p class="ob-dica">${raoTxt} · toque numa obra para ver os detalhes</p>` : "") + `<div class="ob-lista">` + l.map((o) => {
+      const pp = o.orcado ? Math.max(0, Math.min(100, o.pago / o.orcado * 100)) : 0;
+      const lotes = est.lotesOk && o.lotes > 0 ? " · " + o.lotes.toLocaleString("pt-BR") + " lotes" : "";
+      return `<button type="button" class="ob-cartao" data-obra="${esc(o.cc)}">
+        ${anel(o.fisReal)}
+        <div class="ob-cartao-tx">
+          <b>${esc(nomeObra(o) || o.nome)}</b><small>${esc(o.cc)}${lotes}</small>
+          <div class="ob-cartao-din"><span>Pago <b>${mi(o.pago)}</b></span><span>de ${mi(o.orcado)}</span></div>
+          <div class="ob-cartao-barra"><i style="width:${pp}%"></i></div>
+        </div>
+        <span class="ob-cartao-seta" aria-hidden="true">›</span>
       </button>`;
-    }).join("");
+    }).join("") + `</div>`;
   }
 
   function htmlLoteObra(o) {
