@@ -212,6 +212,7 @@ const CartaoConfigApp = {
       .ccfg-mais{background:none;border:none;color:#1b8253;font-size:.78rem;font-weight:600;cursor:pointer;padding:2px 0;display:inline-flex;align-items:center;gap:4px;}
       .ccfg-mais svg{width:14px;height:14px;}
       .ccfg-email{display:block;width:100%;max-width:260px;height:32px;box-sizing:border-box;margin-top:4px;font-size:.8rem;}
+      .ccfg-falta{display:block;margin-top:2px;font-size:.72rem;font-weight:600;color:#b45309;}
       .ccfg-lemb{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end;margin:8px 0;}
       .ccfg-lemb .ml-sel{width:200px;}
       .ccfg-lemb .btn{height:40px;margin:0;display:inline-flex;align-items:center;gap:6px;}
@@ -233,16 +234,21 @@ const CartaoConfigApp = {
       open: !!s.aberto[k], query: s.consulta[k] || "", emptyMeansAll: true, emptyLabel: "Todas as empresas", literalAll: true
     }) : ""}</div>`).join("");
     const lista = this.colaboradores();
+    // E-mail sugerido pelo CSV da Clara (só @mouraleite.com.br), mesmo com a lista recolhida; grava ao salvar.
+    lista.forEach((m) => {
+      if (!m.email) return;
+      if (!s.colaboradores[m.chave]) s.colaboradores[m.chave] = { nome: m.nome, departamentos: [], cartoes: [] };
+      const c = s.colaboradores[m.chave];
+      if (!c.email && !c.emailTirado) c.email = m.email;
+    });
     const linhas = lista.map((m, i) => {
       const deps = (s.colaboradores[m.chave] && s.colaboradores[m.chave].departamentos) || [];
       const ch = this.esc(m.chave).replace(/'/g, "&#39;");
       const col = s.colaboradores[m.chave];
-      // E-mail sugerido pela fatura da Clara (só @mouraleite.com.br); grava ao salvar.
-      if (col && !col.email && m.email && !col.emailTirado) col.email = m.email;
       const email = (col && col.email) || "";
       return `<tr>
         <td>${this.esc(m.nome)}<input type="email" class="ccla-campo ccfg-email" placeholder="E-mail para o lembrete" value="${this.esc(email)}"
-          oninput="CartaoConfigApp.setEmail('${ch}', this.value)"></td>
+          oninput="CartaoConfigApp.setEmail('${ch}', this.value)">${email ? "" : `<small class="ccfg-falta">Falta o e-mail</small>`}</td>
         <td class="ccfg-dep" style="overflow:visible;">${window.MlEmpresaFilter ? MlEmpresaFilter.html({
           id: "ccfg-dep-" + i, label: "Departamentos", items: (s.listaDep || []).map((d) => ({ id: d.id, label: d.id + " - " + d.nome })),
           selectedIds: deps.map((d) => d.id), open: s.depAberto === m.chave, query: s.depAberto === m.chave ? s.depConsulta : "",
@@ -513,7 +519,7 @@ const CartaoConfigApp = {
   lembreteHtml(lista) {
     const s = this.state;
     const lb = s.lembrete || { ativo: false, diaSemana: 1, cartoes: ["clara"] };
-    const semEmail = lista.filter((m) => !((s.colaboradores[m.chave] || {}).email)).length;
+    const semEmail = lista.filter((m) => !((s.colaboradores[m.chave] || {}).email)).map((m) => m.nome);
     const st = s.lembreteStatus || {};
     const ultimo = st.ultimoEnvioEm ? "Último envio: " + new Date(st.ultimoEnvioEm).toLocaleString("pt-BR") + (st.ultimoResumo ? " · " + st.ultimoResumo : "") : "";
     const dia = window.MlSelectUnico ? MlSelectUnico.html({ id: "ccfg-lemb-dia", label: "Dia do envio", items: this.DIAS.map((d, i) => ({ id: String(i), label: d })), selectedId: String(lb.diaSemana), semId: true, semSeta: true }) : "";
@@ -528,10 +534,19 @@ const CartaoConfigApp = {
         <button type="button" class="btn btn-secondary" id="ccfg-lemb-teste" onclick="CartaoConfigApp.testarLembrete()"><i data-lucide="send"></i> Enviar teste para mim</button>
         <button type="button" class="btn btn-primary" onclick="CartaoConfigApp.salvar()"><i data-lucide="check"></i> Salvar</button>
       </div>
-      ${semEmail ? `<p class="ccla-aviso">${semEmail} colaborador(es) sem e-mail: não recebem o lembrete até o e-mail ser cadastrado.</p>` : ""}
+      ${this.csvSemEmail() ? `<p class="ccla-aviso">A fatura atual da Clara foi importada antes de o Integra ler a coluna "E-mail do titular". Para preencher os e-mails pelo CSV, importe de novo o CSV da fatura atual na conciliação (as conferências feitas continuam).</p>` : ""}
+      ${semEmail.length ? `<p class="ccla-aviso">Falta o e-mail de ${semEmail.length} colaborador(es): ${this.esc(semEmail.join(", "))}. Sem e-mail, a pessoa não recebe o lembrete. Preencha em Colaboradores, abaixo, e clique em Salvar.</p>` : ""}
       ${s.lembreteMsg ? `<p class="ccfg-lemb-msg">${s.lembreteMsg}</p>` : ""}
       ${ultimo ? `<p class="ccla-nota">${this.esc(ultimo)}</p>` : ""}
     </section>`;
+  },
+
+  /** Fatura atual da Clara importada antes da leitura do e-mail do titular (as linhas não têm o campo email). */
+  csvSemEmail() {
+    const app = window.CartaoConciliacaoApp;
+    const f = app && app.state && app.state.fatura;
+    const compras = f && Array.isArray(f.linhas) ? f.linhas.filter((l) => l.tipo === "compra") : [];
+    return compras.length > 0 && compras.every((l) => l.email === undefined);
   },
 
   setLembrete(campo, valor) {
