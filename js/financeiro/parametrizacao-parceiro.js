@@ -3090,7 +3090,8 @@ const ParametrizacaoParceiroApp = {
       { id: "geral", label: "Dados gerais", icon: "sliders-horizontal" },
       { id: "credor", label: sociedade ? "Sócios" : (this.isMista(p) ? "Quem recebe" : "Parceiros"), icon: "user" },
       { id: "obras", label: "Obras e centros", icon: "building-2" },
-      { id: "rateio", label: sociedade ? "Participação" : "Rateio DFC", icon: sociedade ? "users" : "pie-chart" }
+      { id: "rateio", label: sociedade ? "Participação" : "Rateio DFC", icon: sociedade ? "users" : "pie-chart" },
+      { id: "portal", label: "Portal do parceiro", icon: "key-round" }
     ];
   },
 
@@ -3412,6 +3413,7 @@ const ParametrizacaoParceiroApp = {
     this.ligarFiltroEmpresa();
     this.ligarSelUnicos();
     if (this._novaObraCc && document.getElementById("pp-add-obra-share")) this.preencherRateioParceiro(this._novaObraCc);
+    if (this.detailTab === "portal" && p && window.PortalAcessosConfigApp) PortalAcessosConfigApp.montar(p);
     if (this.rateioBusca && (this.detailTab === "rateio") && document.getElementById("pp-tree-scroll")) this.filtrarRateio(this.rateioBusca);
     if (this._keepScrollPos) {
       const pos = this._keepScrollPos;
@@ -3468,6 +3470,7 @@ const ParametrizacaoParceiroApp = {
       ? "Quem são os sócios, quanto cada um tem e em qual conta recebe."
       : (this.isMista(p) ? "Quem recebe (empreendedores e terrenistas), em quais contas e em que dia." : "Quem recebe o dinheiro, em qual conta e em que dia.");
     if (id === "obras") return "Quais obras e centros de custo entram na conta da prestação.";
+    if (id === "portal") return "Quem acessa o portal do parceiro e o que esta parceria vê no app.";
     if (id === "rateio") return sociedade
       ? "Na sociedade não há rateio por conta: o resultado é todo dos sócios."
       : "Quanto de cada conta do DFC é do parceiro, obra por obra.";
@@ -3501,6 +3504,7 @@ const ParametrizacaoParceiroApp = {
     if (tab === "credor") body = this.credorTabHtml(p);
     else if (tab === "obras") body = this.obrasTabHtml(p, obra, sociedade, inAccount);
     else if (tab === "rateio") body = (obra || sociedade) ? this.matrixHtml(p) : this.needObraHtml();
+    else if (tab === "portal") body = window.PortalAcessosConfigApp ? PortalAcessosConfigApp.html(p) : "";
     else body = this.geralTabHtml(p, sociedade);
     const faltasHtml = !faltas.length ? "" : `<div class="pp-falta-strip" role="status">
         <span class="pp-falta-strip-rot"><i data-lucide="alert-triangle"></i> Falta:</span>

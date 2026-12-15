@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=f65e5879ee">
+  <link rel="stylesheet" href="css/style.css?v=c823c7b7d2">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1416,6 +1416,9 @@
             <li data-tab="processo-contra" data-module="sub_jur_geral_processo_contra_acessar">
               <a onclick="switchTab('processo-contra', 'Processos')">Processos</a>
             </li>
+            <li data-tab="circularizacao-juridica" data-module="sub_jur_geral_circularizacao_acessar">
+              <a onclick="switchTab('circularizacao-juridica', 'Circularização auditoria')">Circularização auditoria</a>
+            </li>
             <li data-tab="pagar-reembolso" data-module="sub_fin_cr_pagar_reembolso_acessar">
               <a onclick="switchTab('pagar-reembolso', 'Pagar reembolso')">Pagar reembolso</a>
             </li>
@@ -1682,7 +1685,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2774 &nbsp;&middot;&nbsp; 15/12/2026
+            v1.0.2776 &nbsp;&middot;&nbsp; 15/12/2026
           </span>
         </div>
       </div>
@@ -1814,6 +1817,9 @@
       </section>
       <section id="tab-processo-contra" class="tab-pane" style="display: none;">
         <div id="processo-contra-root"></div>
+      </section>
+      <section id="tab-circularizacao-juridica" class="tab-pane" style="display: none;">
+        <div id="circularizacao-root"></div>
       </section>
       <section id="tab-mapa-juridico" class="tab-pane" style="display: none;">
         <div class="ml-load" style="padding: 28px 0;">
@@ -8735,7 +8741,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
         <span id="pdf-overlay-status" role="status" style="margin-right: auto; color: #64748b; font-size: 0.82rem; line-height: 1.35;"></span>
-        <button type="button" class="btn btn-outline" onclick="closePdfModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" id="pdf-overlay-fechar" onclick="closePdfModal()">Fechar</button>
+        <button type="button" class="btn btn-primary" id="pdf-overlay-conferido" style="display: none;" onclick="distratoConferido()">✓ Conferido</button>
         <button type="button" class="btn btn-primary" id="pdf-overlay-imprimir" onclick="pdfOverlayImprimir()"><i data-lucide="printer" style="width: 16px;"></i>
           Imprimir / Salvar PDF</button>
       </div>
@@ -9514,7 +9521,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2774"></script>
+  <script defer src="js/nucleo/data.js?v=2776"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=f485dbf7bf"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9525,14 +9532,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=4ab40fff43"></script>
-<script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
-<script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
-  <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
+  <script defer src="js/nucleo/app.js?v=eddb7df915"></script>
+<script defer src="js/nucleo/trilha-telas.js?v=0b0a7af3ad"></script>
+<script defer src="js/nucleo/reneg-etapas.js?v=4c0f409dc8"></script>
+  <script defer src="js/nucleo/mapa-empreendimentos.js?v=2ce8dd4343"></script>
   <script defer src="js/nucleo/ficha-mapas.js?v=5497e84621"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=591d2f8d39"></script>
-  <script defer src="js/nucleo/doc-assinatura-envio.js?v=c7f8ca4ef8"></script>
-  <script defer src="js/fiscal/followup-cnd.js?v=c0e8b4484f"></script>
+  <script defer src="js/nucleo/doc-assinatura-envio.js?v=05a5c7e5c3"></script>
+  <script defer src="js/fiscal/followup-cnd.js?v=294c050dc3"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=db489d462c"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
@@ -9542,6 +9549,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
   <script defer src="js/juridico/processo-contra.js?v=88688996c9"></script>
+  <script defer src="js/juridico/circularizacao.js?v=05f5324fc0"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=eedcc8c5e6"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
@@ -9559,7 +9567,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/gerar-pagamento.js?v=5cd258c024"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=3f910a9f14"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2774"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2776"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9588,8 +9596,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=c2901ace7d"></script>
-  <script defer src="js/nucleo/suporte.js?v=88e5c220c8"></script>
+  <script defer src="js/nucleo/config-users.js?v=468fadb131"></script>
+  <script defer src="js/nucleo/suporte.js?v=62fd998586"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4c46403d44"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=4903a256d5"></script>
@@ -9659,9 +9667,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
-  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=3743b365a6"></script>
+  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=4f10b4f59f"></script>
+  <script defer src="js/financeiro/portal-acessos-config.js?v=d1640de31c"></script>
   <script defer src="js/parceiros/portal-painel.js?v=e94c553d0e"></script>
-  <script defer src="js/parceiros/portal-parceiro.js?v=f0afa82181"></script>
+  <script defer src="js/parceiros/portal-parceiro.js?v=331e142ddb"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
   <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=33112a8323"></script>
   <script defer src="js/fiscal/fiscal.js?v=dadb1bdfa7"></script>

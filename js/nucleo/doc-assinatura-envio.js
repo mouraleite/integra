@@ -125,6 +125,7 @@
             enviadoEm: new Date().toISOString(), por: eu.name || eu.nome || "", porEmail: String(eu.email || d.por || "").toLowerCase(), prazo: d.prazo || "",
             assinantes: assinantes.map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running" };
           await this.registrar(o, clicksign);
+          if (typeof o.aoEnviar === "function") { try { await o.aoEnviar(clicksign); } catch (eAo) { console.warn("[Clicksign] aoEnviar", eAo); } }
           msg.className = "dae-msg is-ok";
           msg.innerHTML = "✓ Enviado. Os compradores recebem o pedido por e-mail agora; o acompanhamento fica em Relacionamento › Documentos em assinatura." + (d.teste ? " <b>(conta de teste da Clicksign)</b>" : "");
           bt.remove();

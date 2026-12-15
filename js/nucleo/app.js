@@ -4130,6 +4130,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     rydoo: "Rydoo",
     "pagar-reembolso": "Pagar reembolso",
     "processo-contra": "Processos",
+    "circularizacao-juridica": "Circularização auditoria",
     "reintegracao-posse": "Reintegração de posse",
     "titulos-incompletos": "Títulos incompletos",
     adiantamentos: "Adiantamentos",
@@ -4284,6 +4285,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     rydoo: "receipt",
     "pagar-reembolso": "wallet",
     "processo-contra": "scale",
+    "circularizacao-juridica": "file-spreadsheet",
     "reintegracao-posse": "key",
     "titulos-incompletos": "file-warning",
     adiantamentos: "banknote",
@@ -20607,7 +20609,7 @@ function renderCustomerOccurrences() {
     }
 
     let repliesHtml = "";
-    const isPedidoLiberacao = String(occ.id || "").indexOf("reneg-lib-") === 0;
+    const isPedidoLiberacao = String(occ.id || "").indexOf("reneg-lib-") === 0 || String(occ.id || "").indexOf("distrato-doc-") === 0;
     if ((isNotaInterna || isFollowupGestor || isPedidoLiberacao) && occ.replies && occ.replies.length > 0) {
       repliesHtml = `<div style="margin-top: 8px; border-left: 2px solid ${isFollowupGestor ? 'rgba(162,28,175,0.4)' : 'rgba(245,158,11,0.4)'}; padding-left: 8px; margin-left: 4px; display: flex; flex-direction: column; gap: 6px;">`;
       const escR = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -28064,10 +28066,106 @@ function closePdfModal() {
   if (aviso) aviso.textContent = "";
   const imprimir = document.getElementById("pdf-overlay-imprimir");
   if (imprimir) imprimir.disabled = false;
+  if (typeof window.pdfOverlayModoConferir === "function") window.pdfOverlayModoConferir(false, false);
   if (window.FinanciamentoApp && typeof window.FinanciamentoApp.aoFecharPrevia === "function") {
     window.FinanciamentoApp.aoFecharPrevia();
   }
 }
+
+/* 15/12/2026: modo "Conferido" da pré-visualização (distrato). Com a Clicksign ligada, o rodapé fica só com
+   "Conferido"; sem ela, "Conferido" grava a ocorrência e o "Imprimir / Salvar PDF" continua. */
+window.pdfOverlayModoConferir = function(ligado, semImprimir) {
+  const conf = document.getElementById("pdf-overlay-conferido");
+  const fechar = document.getElementById("pdf-overlay-fechar");
+  const imprimir = document.getElementById("pdf-overlay-imprimir");
+  if (conf) { conf.style.display = ligado ? "" : "none"; conf.disabled = false; }
+  if (fechar) fechar.style.display = ligado && semImprimir ? "none" : "";
+  if (imprimir) imprimir.style.display = ligado && semImprimir ? "none" : "";
+  if (!ligado) window._distratoConferir = null;
+};
+
+/** Grava em Ocorrências e promessas o documento gerado (PDF anexo). Devolve a ocorrência criada. */
+window.registrarOcorrenciaDocumentoGerado = async function(o) {
+  const cid = String(o.customerId || "");
+  if (!cid || !window.AppState) return null;
+  if (!AppState.notes) AppState.notes = {};
+  const lista = AppState.notes[cid] || (AppState.notes[cid] = []);
+  const user = AppState.currentUser || {};
+  const agora = new Date().toISOString();
+  const occ = {
+    id: String(o.prefixo || "doc-") + String(o.titulo || "x").replace(/[^\w-]+/g, "") + "-" + Date.now().toString(36),
+    date: agora, updatedAt: agora,
+    author: user.name || user.email || "",
+    canal: "Integra", iniciativa: "Ativo",
+    text: o.texto,
+    saleId: String(o.titulo || "") || null,
+    promiseStatus: null, promiseDate: null,
+    attachments: [], replies: []
+  };
+  if (o.bytes && typeof window.uploadOccurrenceAnexosToFirebase === "function") {
+    try {
+      const arq = new File([o.bytes], o.nomeArquivo || "documento.pdf", { type: "application/pdf" });
+      occ.attachments = await window.uploadOccurrenceAnexosToFirebase(cid, occ.id, [arq]);
+    } catch (e) {
+      console.warn("[documento] anexo da ocorrência", e);
+      occ.text += "\n(O PDF não foi anexado: " + ((e && e.message) || e) + ")";
+    }
+  }
+  lista.unshift(occ);
+  if (window.saveNotesToFirebase) await Promise.resolve(window.saveNotesToFirebase(cid)).catch(() => {});
+  if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === cid) renderCustomerOccurrences();
+  return occ;
+};
+
+/** Acrescenta uma resposta numa ocorrência já gravada (ex.: envio para a Clicksign). */
+window.responderOcorrenciaDocumento = function(cid, occId, texto, extra) {
+  const lista = (window.AppState && AppState.notes && AppState.notes[String(cid)]) || [];
+  const occ = lista.find((n) => n && n.id === occId);
+  if (!occ) return;
+  const user = AppState.currentUser || {};
+  const agora = new Date().toISOString();
+  occ.replies = (occ.replies || []).concat([{ text: texto, author: user.name || user.email || "", date: agora, tipo: "resposta" }]);
+  if (extra) Object.assign(occ, extra);
+  occ.updatedAt = agora;
+  if (window.saveNotesToFirebase) window.saveNotesToFirebase(String(cid));
+  if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === String(cid)) renderCustomerOccurrences();
+};
+
+window.distratoConferido = async function() {
+  const c = window._distratoConferir;
+  if (!c) return;
+  const btn = document.getElementById("pdf-overlay-conferido");
+  if (btn) { btn.disabled = true; btn.textContent = "Gravando…"; }
+  const a = c.args || {};
+  const user = (window.AppState && AppState.currentUser) || {};
+  let occ = null;
+  try {
+    occ = await window.registrarOcorrenciaDocumentoGerado({
+      customerId: c.customerId, titulo: a.titulo, prefixo: "distrato-doc-", bytes: c.bytes, nomeArquivo: a.nomeArquivo,
+      texto: "Distrato gerado e conferido por " + (user.name || user.email || "—") + " - título " + (a.titulo || "—") + (a.unidade ? ", unidade " + a.unidade : "") + "."
+        + (c.csLigada ? "\nSegue para assinatura na Clicksign." : "")
+    });
+  } catch (e) { console.warn("[distrato] ocorrência", e); }
+  if (btn) btn.innerHTML = "✓ Conferido";
+  if (!c.csLigada) {
+    if (window.showToast) window.showToast("Distrato conferido e gravado nas ocorrências.", "success");
+    window.pdfOverlayModoConferir(false, false);
+    return;
+  }
+  const cid = c.customerId, occId = occ && occ.id;
+  window._distratoConferir = null;
+  closePdfModal();
+  window.DocAssinaturaEnvio.abrir(Object.assign({}, a, {
+    aoEnviar: (cs) => {
+      if (!occId) return;
+      const porEtapa = {};
+      (cs.assinantes || []).forEach((x) => { (porEtapa[x.etapa] = porEtapa[x.etapa] || []).push((x.papel ? x.papel + ": " : "") + x.nome + (x.email ? " <" + x.email + ">" : "")); });
+      const linhas = Object.keys(porEtapa).sort((x, y) => x - y).map((k) => k + ") " + porEtapa[k].join("; "));
+      window.responderOcorrenciaDocumento(cid, occId, "Enviado para assinatura na Clicksign" + (cs.prazo ? " (prazo " + new Date(cs.prazo).toLocaleDateString("pt-BR") + ")" : "") + ":\n" + linhas.join("\n"),
+        { clicksign: { envelopeId: cs.envelopeId || "", enviadoEm: cs.enviadoEm, por: cs.por || "" } });
+    }
+  }));
+};
 
 function pdfOverlayImprimir() {
   if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
@@ -34438,31 +34536,34 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     console.error(eUp);
     alert("O termo foi gerado, mas não consegui gravar o distrato na unidade. " + ((eUp && eUp.message) || eUp));
   }
-  // 15/12/2026: com a assinatura digital ligada no modelo do distrato, o termo segue para a Clicksign
-  // (cliente e cônjuge do documento, representante e as 2 testemunhas escolhidas no simulador).
+  // 15/12/2026: a pré-visualização do distrato termina em "Conferido": grava a ocorrência com o PDF e, com a
+  // assinatura digital ligada no modelo, abre o envio para a Clicksign (cliente e cônjuge, representante, testemunhas).
   try {
-    if (window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("distrato")) {
-      if (!distBytes && typeof baixarHtmlComoPdf === "function") distBytes = await baixarHtmlComoPdf(docHtml, distNomeArq, { devolver: true });
-      if (distBytes) {
-        const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
-        const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
-        window.DocAssinaturaEnvio.abrir({
-          tipo: "distrato", bytes: distBytes, nomeArquivo: distNomeArq, nome: "Distrato",
-          cliente: (g_distCustomer && g_distCustomer.name) || "", titulo: String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || ""),
-          unidade: nomeUnidade, centroId: String((unit && (unit.costCenterId || unit.enterpriseId)) || (g_distSale && (g_distSale.costCenterId || g_distSale.enterpriseId)) || "").split(",")[0].trim(),
-          centroNome: (unit && unit.enterpriseName) || "",
-          titularId: String((g_distCustomer && g_distCustomer.id) || ""),
-          pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(distCustomerDoc) : [],
-          testemunhas: [sel("dist-testemunha-1"), sel("dist-testemunha-2")],
-          registro: distRegistro
-        });
+    const csLigada = !!(window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("distrato"));
+    if (!distBytes && typeof baixarHtmlComoPdf === "function") distBytes = await baixarHtmlComoPdf(docHtml, distNomeArq, { devolver: true });
+    const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
+    const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
+    window._distratoConferir = {
+      csLigada,
+      bytes: distBytes,
+      customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
+      args: {
+        tipo: "distrato", bytes: distBytes, nomeArquivo: distNomeArq, nome: "Distrato",
+        cliente: (g_distCustomer && g_distCustomer.name) || "", titulo: String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || ""),
+        unidade: nomeUnidade, centroId: String((unit && (unit.costCenterId || unit.enterpriseId)) || (g_distSale && (g_distSale.costCenterId || g_distSale.enterpriseId)) || "").split(",")[0].trim(),
+        centroNome: (unit && unit.enterpriseName) || "",
+        titularId: String((g_distCustomer && g_distCustomer.id) || ""),
+        pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(distCustomerDoc) : [],
+        testemunhas: [sel("dist-testemunha-1"), sel("dist-testemunha-2")],
+        registro: distRegistro
       }
-    }
-  } catch (eCs) { console.warn("[distrato] Clicksign", eCs); }
+    };
+  } catch (eCs) { console.warn("[distrato] conferência", eCs); window._distratoConferir = null; }
   document.getElementById("pdf-modal-title").textContent = "Termo de Rescisão e Distrato - PDF";
   document.getElementById("pdf-document-content").innerHTML = docHtml;
   if (typeof setPdfPrintLogo === "function") setPdfPrintLogo(false);
   document.getElementById("pdf-view-overlay").classList.add("active");
+  if (typeof window.pdfOverlayModoConferir === "function") window.pdfOverlayModoConferir(!!window._distratoConferir, !!(window._distratoConferir && window._distratoConferir.csLigada));
   try { if (window.lucide) lucide.createIcons(); } catch (e) {}
   } catch (err) {
     console.error("Erro ao gerar termo de distrato", err);

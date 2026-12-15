@@ -386,7 +386,7 @@ const FollowupCndApp = {
 
   situacao(it) {
     if (it.cndEntregue) return { txt: "CND na unidade", cls: "fcnd-ok" };
-    if (String(it.prazo || "") <= this.hoje()) return { txt: "CND pendente", cls: "fcnd-pendente" };
+    if (this.liberado(it)) return { txt: "CND pendente", cls: "fcnd-pendente" };
     return { txt: "No prazo", cls: "" };
   },
 
@@ -472,8 +472,174 @@ const FollowupCndApp = {
   },
 
   // Estado de controle de cada item: atrasada, vence logo (até 3 dias), no prazo ou entregue.
+  /** Data a partir da qual a CND é cobrada (prazo de 10 dias, ou baixa do título + 3 dias úteis). */
+  prazoCnd(it) {
+    if (it && it.tituloPagar) return it.tituloBaixaEm ? String(it.tituloLiberaEm || "") : "";
+    return String((it && it.prazo) || "");
+  },
+
+  liberado(it) {
+    const p = this.prazoCnd(it);
+    return !!p && p <= this.hoje();
+  },
+
+  diasUteis(iso, n) {
+    if (typeof window.addBusinessDaysIso === "function") return window.addBusinessDaysIso(iso, n);
+    let d = String(iso || "").slice(0, 10), k = 0, guarda = 0;
+    while (k < n && guarda < 30) {
+      d = this.somaDias(d, 1); guarda++;
+      const p = d.split("-"); const w = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay();
+      if (w !== 0 && w !== 6) k++;
+    }
+    return d;
+  },
+
+  sienge(path) {
+    const get = window.siengeFetchWithRetry;
+    if (typeof get !== "function") return Promise.reject(new Error("Conexão com o Sienge não carregada."));
+    return get(path, 1);
+  },
+
+  /** O título a pagar foi baixado? Devolve { pago, data } pela bulk-data de parcelas (data do último pagamento). */
+  async baixaDoTitulo(billId) {
+    const r = await this.sienge("/bulk-data/v1/outcome/by-bills?billsIds=" + encodeURIComponent(billId));
+    const parc = (r && (r.data || r.results)) || (Array.isArray(r) ? r : []);
+    if (!parc.length) {
+      const inst = await this.sienge("/bills/" + encodeURIComponent(billId) + "/installments").catch(() => null);
+      const lista = (inst && inst.results) || (Array.isArray(inst) ? inst : []);
+      if (!lista.length) return { pago: false, data: "", achou: false };
+      const pago = lista.every((p) => /totalmente paga/i.test(String(p.situation || "")));
+      return { pago, data: pago ? this.hoje() : "", achou: true };
+    }
+    let ultima = "";
+    const pago = parc.every((p) => {
+      (Array.isArray(p.payments) ? p.payments : []).forEach((pay) => { const d = String((pay && (pay.paymentDate || pay.calculationDate)) || "").slice(0, 10); if (d > ultima) ultima = d; });
+      const saldo = Number(p.balanceAmount != null ? p.balanceAmount : p.correctedBalanceAmount);
+      return Number.isFinite(saldo) && saldo <= 0.01;
+    });
+    return { pago, data: pago ? (ultima || this.hoje()) : "", achou: true };
+  },
+
+  /** Confere a baixa dos títulos informados (uma vez por dia por título; agora=true força). */
+  async acompanharTitulos(agora) {
+    const hoje = this.hoje();
+    const alvo = this.itens.filter((it) => it && !it.cndEntregue && it.tituloPagar && !it.tituloBaixaEm && (agora || it.tituloConferidoEm !== hoje));
+    let mudou = false;
+    for (const it of alvo.slice(0, 25)) {
+      try {
+        const b = await this.baixaDoTitulo(it.tituloPagar);
+        it.tituloConferidoEm = hoje; it.tituloErro = b.achou ? "" : "Título não encontrado no Sienge";
+        if (b.pago) { it.tituloBaixaEm = b.data; it.tituloLiberaEm = this.diasUteis(b.data, 3); }
+        mudou = true;
+      } catch (e) { it.tituloErro = (e && e.message) || "Falha ao consultar o Sienge"; }
+    }
+    return mudou;
+  },
+
+  nomeUnidade(it) { return this.semAcento(String(it.unidade || "").replace(/^\d{4,6}\s*[-–]\s*/, "")).replace(/\s+/g, ""); },
+
+  /** Procura no Contas a pagar o título de IPTU com a unidade apropriada (aba Unidades do título). */
+  async procurarTitulo(it) {
+    const cc = String(it.costCenterId || "").replace(/\D/g, "");
+    const alvo = this.nomeUnidade(it);
+    if (!cc || !alvo) return null;
+    const ini = this.somaDias(it.dataDistrato || this.hoje(), -365), fim = this.hoje();
+    const cands = [];
+    for (let off = 0; off < 1000; off += 200) {
+      const r = await this.sienge("/bills?startDate=" + ini + "&endDate=" + fim + "&costCenterId=" + cc + "&limit=200&offset=" + off);
+      const lista = (r && r.results) || [];
+      lista.forEach((b) => {
+        const txt = this.semAcento([b.documentIdentificationId, b.documentIdentificationName, b.documentNumber, b.notes].join(" "));
+        if (/IPTU/.test(txt)) cands.push(b);
+      });
+      if (lista.length < 200) break;
+    }
+    cands.sort((a, b) => String(b.issueDate || "").localeCompare(String(a.issueDate || "")));
+    for (const b of cands.slice(0, 30)) {
+      const u = await this.sienge("/bills/" + encodeURIComponent(b.id) + "/units").catch(() => null);
+      const us = (u && u.results) || [];
+      const bate = us.some((x) => {
+        if (x.costCenterId != null && String(x.costCenterId) !== cc) return false;
+        const n = this.semAcento(String(x.unitId || "")).replace(/\s+/g, "");
+        return n === alvo || (it.siengeUnitId && String(x.unitId) === String(it.siengeUnitId));
+      });
+      if (bate) return { id: String(b.id), doc: [b.documentIdentificationId, b.documentNumber].filter(Boolean).join(" ") };
+    }
+    return null;
+  },
+
+  /** Busca automática do título de IPTU para os distratos em aberto sem título (uma vez por dia por item). */
+  async procurarTitulos(agora) {
+    const hoje = this.hoje();
+    const alvo = this.itens.filter((it) => it && !it.cndEntregue && !it.tituloPagar && (agora || it.tituloBuscaEm !== hoje));
+    let mudou = false;
+    for (const it of alvo.slice(0, 10)) {
+      try {
+        const t = await this.procurarTitulo(it);
+        it.tituloBuscaEm = hoje;
+        if (t) { it.tituloPagar = t.id; it.tituloDoc = t.doc; it.tituloOrigem = "automatico"; it.tituloInformadoEm = new Date().toISOString(); }
+        mudou = true;
+      } catch (e) { /* Sienge fora: tenta de novo na próxima abertura */ }
+    }
+    return mudou;
+  },
+
+  /** Busca e acompanhamento em segundo plano; redesenha e grava se algo mudou. */
+  async sincronizarTitulos(agora) {
+    if (this._sincronizando) return;
+    this._sincronizando = true;
+    try {
+      const a = await this.procurarTitulos(agora);
+      const b = await this.acompanharTitulos(agora);
+      if (a || b) { await this.persistir(); if (document.getElementById("followup-cnd-root")) this.render(); }
+    } finally { this._sincronizando = false; }
+  },
+
+  /** O usuário informa o nº do título a pagar do IPTU. */
+  async informarTitulo(id) {
+    const it = this.itens.find((x) => String(x.id) === String(id));
+    const el = document.getElementById("fcnd-tit-" + id);
+    const v = String((el && el.value) || "").replace(/\D/g, "");
+    if (!it || !v) return;
+    it.tituloPagar = v; it.tituloOrigem = "manual"; it.tituloInformadoEm = new Date().toISOString();
+    it.tituloBaixaEm = ""; it.tituloLiberaEm = ""; it.tituloErro = ""; it.tituloConferidoEm = "";
+    this.render();
+    try { await this.acompanharTitulos(true); } catch (e) {}
+    await this.persistir();
+    this.render();
+  },
+
+  trocarTitulo(id) {
+    const it = this.itens.find((x) => String(x.id) === String(id));
+    if (!it) return;
+    ["tituloPagar", "tituloDoc", "tituloBaixaEm", "tituloLiberaEm", "tituloErro", "tituloConferidoEm", "tituloOrigem"].forEach((k) => { it[k] = ""; });
+    it.tituloBuscaEm = this.hoje();
+    this.persistir();
+    this.render();
+  },
+
+  tituloHtml(it, pode) {
+    const id = this.esc(String(it.id).replace(/'/g, ""));
+    if (it.cndEntregue) return it.tituloPagar ? `<span class="fcnd-mini">${this.esc(it.tituloPagar)}</span>` : "—";
+    if (!it.tituloPagar) {
+      return pode ? `<div class="fcnd-tit-in"><input type="text" inputmode="numeric" id="fcnd-tit-${id}" placeholder="nº do título" onkeydown="if(event.key==='Enter')FollowupCndApp.informarTitulo('${id}')"><button type="button" class="btn btn-outline btn-sm" onclick="FollowupCndApp.informarTitulo('${id}')">Acompanhar</button></div>` : `<span class="fcnd-mini">não informado</span>`;
+    }
+    const sit = it.tituloErro ? `<small class="fcnd-tit-erro">${this.esc(it.tituloErro)}</small>`
+      : it.tituloBaixaEm ? `<small>baixado em ${this.esc(this.fmt(it.tituloBaixaEm))}</small>`
+      : `<small>aguardando baixa${it.tituloConferidoEm ? " · conferido " + this.esc(this.fmt(it.tituloConferidoEm)) : ""}</small>`;
+    return `<div class="fcnd-tit"><span><b>${this.esc(it.tituloPagar)}</b>${it.tituloOrigem === "automatico" ? ` <span class="fcnd-tit-auto" title="Achado no Contas a pagar pela unidade apropriada">auto</span>` : ""}</span>${sit}${pode ? `<a href="javascript:void(0)" onclick="FollowupCndApp.trocarTitulo('${id}')">trocar</a>` : ""}</div>`;
+  },
+
   estado(it) {
     if (it.cndEntregue) return { chave: "entregue", txt: "CND na unidade", cls: "ok", dias: null };
+    // 15/12/2026: com o título a pagar do IPTU informado, a CND só é cobrada depois da baixa + 3 dias úteis.
+    if (it.tituloPagar) {
+      if (!it.tituloBaixaEm) return { chave: "prazo", txt: "Aguardando baixa", cls: "prazo", dias: null, aguarda: true };
+      const dl = this.diasDe(this.hoje(), it.tituloLiberaEm);
+      if (dl > 0) return { chave: "prazo", txt: "Prefeitura processando", cls: "prazo", dias: dl };
+      if (dl >= -5) return { chave: "vence", txt: "Tirar a CND", cls: "alerta", dias: dl };
+      return { chave: "atrasada", txt: "Atrasada", cls: "atraso", dias: dl };
+    }
     const d = this.diasDe(this.hoje(), it.prazo);
     if (d < 0) return { chave: "atrasada", txt: "Atrasada", cls: "atraso", dias: d };
     if (d <= 3) return { chave: "vence", txt: d === 0 ? "Vence hoje" : "Vence logo", cls: "alerta", dias: d };
@@ -548,15 +714,16 @@ const FollowupCndApp = {
         <td>${this.esc(this.fmt(it.dataDistrato))}</td>
         <td><span class="fcnd-doc" title="${this.esc(doc)}">${this.esc(docCurto)}</span></td>
         <td title="${this.esc(it.responsavelEmail)}">${this.esc(it.responsavelNome || "—")}</td>
-        <td><div class="fcnd-prz"><b>${this.esc(this.fmt(it.prazo))}</b>${e.dias != null ? `<small>${this.prazoTexto(e)}</small>` : ""}</div></td>
+        <td>${this.tituloHtml(it, !it.cndEntregue && (this.souEu(it) || sup))}</td>
+        <td><div class="fcnd-prz">${e.aguarda ? `<b>—</b><small>depois da baixa + 3 dias úteis</small>` : `<b>${this.esc(this.fmt(this.prazoCnd(it) || it.prazo))}</b>${e.dias != null ? `<small>${this.prazoTexto(e)}</small>` : ""}`}</div></td>
         <td><span class="fcnd-pill ${e.cls}">${e.txt}</span></td>
         <td class="is-center">${acao}</td>
       </tr>`;
-    }).join("") : `<tr><td colspan="7" class="fcnd-vazio">${base.length ? "Nada com esses filtros." : "Nenhum distrato aguardando CND."}</td></tr>`;
+    }).join("") : `<tr><td colspan="8" class="fcnd-vazio">${base.length ? "Nada com esses filtros." : "Nenhum distrato aguardando CND."}</td></tr>`;
     const statusRot = { abertas: "em aberto", atrasada: "atrasadas", vence: "vencendo", prazo: "no prazo", entregue: "entregues" }[this.status] || "";
     root.innerHTML = `<div class="cc-page fcnd-page">
       <div class="fcnd-topo">
-        <p>Distrato sem restituição com CPD, extrato ou boleto de IPTU: o operador tem <b>10 dias</b> para anexar a CND na unidade, para o lote não voltar ao comercial com dívida.</p>
+        <p>Distrato sem restituição com CPD, extrato ou boleto de IPTU: o operador tem <b>10 dias</b> para anexar a CND na unidade, para o lote não voltar ao comercial com dívida. Com o <b>título a pagar do IPTU</b> (informado ou achado pela unidade no Contas a pagar), o Integra acompanha a baixa e só cobra a CND <b>3 dias úteis</b> depois dela, o tempo de a prefeitura processar.</p>
         <button type="button" class="btn btn-primary cc-atualizar" onclick="FollowupCndApp.abrir()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar</button>
       </div>
       <div class="fcnd-kpis">
@@ -582,6 +749,7 @@ const FollowupCndApp = {
             ${this.th("dataDistrato", "Distrato")}
             ${this.th("documento", "Documento")}
             ${this.th("responsavelNome", "Responsável")}
+            ${this.th("tituloPagar", "Título IPTU")}
             ${this.th("prazo", "Prazo da CND")}
             ${this.th("cndEntregue", "Situação")}
             <th class="is-center is-acao"></th>
@@ -603,6 +771,7 @@ const FollowupCndApp = {
     }
     await this.carregar();
     this.render();
+    this.sincronizarTitulos(false).catch(function() {});
   },
 
   popupVisto(id) {
@@ -629,7 +798,7 @@ const FollowupCndApp = {
     const mail = String((user && user.email) || "").trim().toLowerCase();
     const nome = this.semAcento((user && user.name) || "");
     return (this.itens || []).filter((it) => {
-      if (!it || it.cndEntregue || String(it.prazo || "") > hoje) return false;
+      if (!it || it.cndEntregue || !this.liberado(it)) return false;
       const m = String(it.responsavelEmail || "").toLowerCase();
       if (mail && m) return m === mail;
       return !!nome && this.semAcento(it.responsavelNome) === nome;
@@ -641,8 +810,10 @@ const FollowupCndApp = {
     const hoje = this.hoje();
     const app = this;
     const pend = this.itens.filter(function(it) {
-      return it && !it.cndEntregue && String(it.prazo || "") <= hoje && app.souEu(it) && !app.popupVisto(it.id);
+      return it && !it.cndEntregue && app.liberado(it) && app.souEu(it) && !app.popupVisto(it.id);
     });
+    // 15/12/2026: procura e confere os títulos de IPTU em segundo plano (o pop-up só abre depois da baixa + 3 dias úteis).
+    this.sincronizarTitulos(false).catch(function() {});
     if (!pend.length) return;
     this.abrirPopup(pend.map(function(it) { return it.id; }), true);
   },
@@ -659,12 +830,12 @@ const FollowupCndApp = {
   /** Um cartão por lote no pop-up "Providenciar a CND": quem, onde, prazo e o anexo da certidão. */
   linhaPopup(it, previa) {
     const hoje = this.hoje();
-    const atraso = this.diasDe(it.prazo, hoje);
+    const atraso = this.diasDe(this.prazoCnd(it) || it.prazo, hoje);
     const doc = String(it.documento || "documento de IPTU");
     const ehCpd = /\bCPD\b|POSITIVA/i.test(doc);
     const cc = String(it.empreendimento || "").match(/^\s*(\d{4,6})/);
     const empNome = String(it.empreendimento || "—").replace(/^\s*\d{4,6}\s*[-–]\s*/, "");
-    const prazoTxt = atraso > 0 ? "Atrasada há " + atraso + (atraso === 1 ? " dia" : " dias") : atraso === 0 ? "Vence hoje" : "Vence em " + this.fmt(it.prazo);
+    const prazoTxt = atraso > 0 ? "Atrasada há " + atraso + (atraso === 1 ? " dia" : " dias") : atraso === 0 ? "Vence hoje" : "Vence em " + this.fmt(this.prazoCnd(it) || it.prazo);
     const chip = (cls, ico, txt) => `<span class="fcnd-chip ${cls}"><i data-lucide="${ico}"></i>${this.esc(txt)}</span>`;
     return `<div class="fcnd-card${atraso > 0 ? " is-atraso" : ""}">
       <div class="fcnd-card-top">
@@ -677,6 +848,7 @@ const FollowupCndApp = {
       <div class="fcnd-chips">
         ${chip("", "file-x", "Distrato em " + this.fmt(it.dataDistrato))}
         ${chip(ehCpd ? "verm" : "", "receipt", ehCpd ? "Apresentou CPD (certidão positiva)" : "Apresentou " + doc)}
+        ${it.tituloPagar && it.tituloBaixaEm ? chip("verde", "badge-check", "IPTU pago: título " + it.tituloPagar + " baixado em " + this.fmt(it.tituloBaixaEm) + ". Já pode tirar a CND") : ""}
       </div>
       <div class="fcnd-pop-grade">
         <span><i data-lucide="map-pin"></i>Cidade</span><strong>${this.esc(it.cidade || "não identificada")}</strong>

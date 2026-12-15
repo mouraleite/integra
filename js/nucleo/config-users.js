@@ -584,6 +584,7 @@ const ConfigUsersApp = {
         { id: "cobranca_sub_judice", label: "Cobrança Sub judice", permBase: "sub_fin_cr_sub_judice" },
         { id: "mapa_juridico", label: "Mapa Jurídico", permBase: "sub_jur_geral_mapa_juridico" },
         { id: "processo_contra", label: "Processos", permBase: "sub_jur_geral_processo_contra" },
+        { id: "circularizacao", label: "Circularização auditoria", permBase: "sub_jur_geral_circularizacao" },
         { id: "pagar_reembolso", label: "Pagar reembolso", permBase: "sub_fin_cr_pagar_reembolso" },
         { id: "reintegracao_posse", label: "Reintegração de posse", permBase: "sub_jur_geral_reintegracao_posse" },
         { id: "configuracoes", label: "Configurações", permBase: "sub_jur_geral_configuracoes" }

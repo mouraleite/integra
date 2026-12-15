@@ -16944,3 +16944,51 @@ button.rel-travado::after { content: " 🔒"; }
 .cs-pop-acoes { display: flex; gap: 6px; flex-shrink: 0; }
 .cs-pop-rodape { padding: 12px 18px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; }
 @media (max-width: 560px) { .cs-pop-item { flex-direction: column; align-items: stretch; } }
+
+/* 15/12/2026: Prestação de contas › Configurações › Portal do parceiro (js/financeiro/portal-acessos-config.js) */
+.pac-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .pac-grid { grid-template-columns: 1fr; } }
+.pac-card { padding: 16px; }
+.pac-tit { margin: 0 0 6px; font-size: 0.95rem; color: var(--color-primary); }
+.pac-nota { margin: 6px 0 10px; font-size: 0.78rem; color: #64748b; line-height: 1.45; }
+.pac-msg { margin: 8px 0 0; font-size: 0.8rem; color: #0f766e; }
+.pac-tab td { vertical-align: middle; }
+.pac-tab tr.pac-off td { color: #94a3b8; }
+.pac-socio { height: 32px; padding: 2px 8px; font-size: 0.8rem; min-width: 180px; }
+.pac-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; background: #f1f5f9; color: #64748b; }
+.pac-tag.is-on { background: #dcfce7; color: #166534; }
+.pac-novo { display: flex; gap: 8px; margin-top: 12px; }
+.pac-novo .form-control { max-width: 320px; height: 36px; }
+.pac-vis { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 0.84rem; color: #334155; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+.pac-vis input { width: 16px; height: 16px; }
+
+/* 15/12/2026: Jurídico › Circularização auditoria (js/juridico/circularizacao.js) */
+#circularizacao-root .circ-topo { padding: 16px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
+#circularizacao-root .circ-tit { margin: 0; font-size: 1rem; color: var(--color-primary); }
+#circularizacao-root .circ-sub { margin: 4px 0 0; font-size: 0.8rem; color: #64748b; }
+#circularizacao-root .circ-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#circularizacao-root .circ-filtros .form-control { height: 36px; width: auto; min-width: 180px; }
+#circularizacao-root .circ-filtros input[type=search] { min-width: 280px; }
+#circularizacao-root .circ-filtros .btn-primary { margin-left: auto; }
+#circularizacao-root .circ-chk { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; }
+#circularizacao-root .circ-resumo { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; font-size: 0.82rem; color: #475569; margin: 0 2px 10px; }
+#circularizacao-root .circ-aviso { flex-basis: 100%; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; }
+#circularizacao-root .circ-tab td { font-size: 0.8rem; vertical-align: top; }
+#circularizacao-root .circ-tab .is-right { text-align: right; white-space: nowrap; }
+#circularizacao-root .circ-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#circularizacao-root .circ-falta { color: #b45309; font-size: 0.74rem; }
+#circularizacao-root .circ-enc td { color: #94a3b8; }
+#circularizacao-root .circ-org { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; white-space: nowrap; }
+#circularizacao-root .circ-org.is-cob { background: #e0f2fe; color: #075985; }
+#circularizacao-root .circ-org.is-rel { background: #ede9fe; color: #5b21b6; }
+
+/* 15/12/2026: Follow-up CND › título a pagar do IPTU */
+.fcnd-chip.verde { background: #dcfce7; color: #166534; }
+.fcnd-tit-in { display: flex; gap: 4px; align-items: center; }
+.fcnd-tit-in .btn { padding: 4px 8px; font-size: 0.74rem; white-space: nowrap; }
+.fcnd-tit-in input { width: 84px; height: 30px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.8rem; }
+.fcnd-tit { display: flex; flex-direction: column; gap: 1px; font-size: 0.8rem; }
+.fcnd-tit small { color: #64748b; font-size: 0.72rem; }
+.fcnd-tit .fcnd-tit-erro { color: #b42318; }
+.fcnd-tit a { font-size: 0.7rem; color: #64748b; }
+.fcnd-tit-auto { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #e0f2fe; color: #075985; font-size: 0.65rem; font-weight: 600; }

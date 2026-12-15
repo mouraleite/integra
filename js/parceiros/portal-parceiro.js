@@ -4,7 +4,7 @@
    Banco: public.portal_documentos (um registro por versão; nada é apagado nem substituído).
    Arquivo: bucket privado "arquivos", em portal-parceiro/<parceria>/<pasta>/<arquivo>.pdf, aberto por /arquivo?p=...
    Quem publica: a área dona da pasta (sub_parc_portal_pub_<area>_editar). Quem só vê: sub_parc_portal_biblioteca.
-   Próxima etapa: login externo do parceiro, aviso por e-mail na publicação e registro de acessos. */
+   15/12/2026: só Painel e Biblioteca (a visão do app). Os acessos ficam na parametrização da prestação de contas. */
 (function () {
   "use strict";
   const TABELA = "portal_documentos";
@@ -143,7 +143,7 @@
       this.render();
       this.carregarDocs();
     },
-    setAba(aba) { this.state.aba = aba; this.state.form = null; this.render(); },
+    setAba(aba) { this.state.aba = aba === "biblioteca" ? "biblioteca" : "painel"; this.state.form = null; this.render(); },
     abrirPasta(pid) { this.state.pasta = pid; this.state.historico = ""; this.state.form = null; this.render(); },
     verHistorico(chave) { this.state.historico = this.state.historico === chave ? "" : chave; this.render(); },
     link(d, baixar) {
@@ -345,22 +345,17 @@
       const aba = (id, label, icone, prox) => `<button type="button" class="ml-tab${st.aba === id ? " is-active" : ""}" onclick="PortalParceiroApp.setAba('${id}')"><i data-lucide="${icone}"></i> ${label}${prox ? ` <span class="pp2-prox">próxima etapa</span>` : ""}</button>`;
       let corpo = "";
       if (st.aba === "painel") corpo = window.PortalPainelApp ? `<div id="ppn-host"></div>` : `<div class="crm-card" style="padding:20px;color:#64748b;">Painel indisponível. Recarregue a página.</div>`;
-      else if (st.aba === "usuarios") corpo = this.usuariosHtml(p);
-      else if (st.aba === "acessos") corpo = this.acessosHtml(p);
       else corpo = st.pasta ? this.pastaHtml(p, this.pasta(st.pasta)) : this.bibliotecaHtml(p);
       return `<div class="pp2-cab">
           <div>
             <div class="pp2-cab-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName)}</div>
             <div class="pp2-cab-nome">${this.esc(p.nome)}</div>
-            <div class="pp2-cab-meta"><span class="pp2-tag">${this.tipoLabel(p.kind)}</span> ${this.pessoas(p).length} pessoas com acesso previsto · ${(p.obras || []).length} obras</div>
+            <div class="pp2-cab-meta"><span class="pp2-tag">${this.tipoLabel(p.kind)}</span> ${(p.obras || []).length} obras <span class="pp2-cfg-dica">· acessos em Prestação de contas › Configurações › Portal do parceiro</span></div>
           </div>
-          <div class="pp2-aviso-int"><i data-lucide="lock"></i> Uso interno. O parceiro ainda não acessa.</div>
         </div>
         <div class="ml-tabs" role="tablist" style="margin-bottom:14px;">
           ${aba("painel", "Painel do parceiro", "layout-dashboard")}
           ${aba("biblioteca", "Biblioteca", "library")}
-          ${aba("usuarios", "Parceiros e usuários", "users", true)}
-          ${aba("acessos", "Acessos", "activity", true)}
         </div>
         ${corpo}`;
     },
@@ -478,26 +473,6 @@
             <button type="button" class="btn btn-primary" ${this.state.enviando ? "disabled" : ""} onclick="PortalParceiroApp.publicar()">${this.state.enviando ? "Publicando…" : "Publicar"}</button>
           </div>
         </div>
-      </div>`;
-    },
-    usuariosHtml(p) {
-      const pessoas = this.pessoas(p);
-      return `<div class="crm-card" style="padding:16px;">
-        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Parceiros e usuários</h3>
-        <p class="pp2-intro" style="margin:0 0 12px;">Na próxima etapa cada pessoa terá o próprio login (e-mail ou CPF, senha e código no celular), liberado só para este empreendimento. Estas são as pessoas cadastradas na prestação de contas:</p>
-        <div class="pp2-tabela-wrap"><table class="pp2-tabela"><thead><tr><th>Pessoa</th><th>Papel</th><th>E-mail</th><th>Celular</th><th>Acesso</th></tr></thead><tbody>
-        ${pessoas.map((s) => `<tr><td><strong>${this.esc(s.nome)}</strong><span class="pp2-arq">Credor ${this.esc(s.id)}${s.doc ? " · " + this.esc(s.doc) : ""}</span></td>
-          <td>${this.esc(s.papel === "terrenista" ? "Terrenista" : (s.papel === "empreendedor" ? "Empreendedor" : (p.kind === "sociedade" ? "Sócio" : "Parceiro")))}</td>
-          <td><span class="pp2-falta">a cadastrar</span></td><td><span class="pp2-falta">a cadastrar</span></td><td><span class="pp2-tag">Próxima etapa</span></td></tr>`).join("")
-          || `<tr><td colspan="5" class="pp2-vazio">Nenhuma pessoa na configuração desta prestação de contas.</td></tr>`}
-        </tbody></table></div>
-      </div>`;
-    },
-    acessosHtml() {
-      return `<div class="crm-card" style="padding:24px;color:#64748b;line-height:1.5;">
-        <h3 style="margin:0 0 6px;font-size:0.95rem;color:var(--color-primary);">Acessos</h3>
-        Quando o parceiro tiver login, aqui aparecem os acessos, os códigos enviados e os documentos abertos e baixados, por pessoa e por empreendimento.
-        O gerente de conta acompanha, e o administrador revê quem está sem acesso há mais de 12 meses.
       </div>`;
     }
   };
