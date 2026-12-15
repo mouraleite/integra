@@ -48,7 +48,7 @@
       pode: (u, perms) => perms.mod_sdr === true || ["sub_sdr_geral_reativacao", "sub_sdr_geral_painel", "sub_com_geral_black_list"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: follow-up de Compras: pedidos autorizados no Sienge ainda sem nota. Quem tem algum menu de Compras.
     { id: "compras", nome: "Compras", icone: "🛒", texto: "Pendências da área e prazos das notas fiscais",
-      pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some((b) => temAcao(perms, b)) },
+      pode: (u, perms) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes", "sub_compras_geral_aprovacoes"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: processos de financiamento bancário: etapas vencidas, liberação dos recursos, parcelas do cliente.
     { id: "financiamento", nome: "Financiamento", icone: "🏦", texto: "Processos em andamento, etapas vencidas, liberação dos recursos e parcelas",
       pode: (u, perms) => perms.mod_financiamento === true || ["sub_fin_finan_financiamento", "sub_financiamento_geral_config", "sub_financiamento_geral"].some((b) => temAcao(perms, b)) },

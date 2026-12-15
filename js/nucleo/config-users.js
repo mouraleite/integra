@@ -476,6 +476,7 @@ const ConfigUsersApp = {
         { id: "dashboard", label: "Dashboard", permBase: "sub_compras_geral_dashboard" },
         { id: "controle_financeiro", label: "Controle financeiro", permBase: "sub_compras_geral_controle_financeiro" },
         { id: "previsoes", label: "Follow-up de previsões", permBase: "sub_compras_geral_previsoes" },
+        { id: "aprovacoes", label: "Aprovações (pedidos e medições)", permBase: "sub_compras_geral_aprovacoes" },
         { id: "config", label: "Configurações", permBase: "sub_compras_geral_config" }
       ] }]
     },

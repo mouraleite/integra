@@ -516,6 +516,7 @@
         ${blocoInd}
       </section>
 
+      ${aprLink()}
       <button type="button" class="cx-link" id="ci-pedidos"><span class="cx-link-ic">📦</span><span class="cx-link-tx"><b>Pedidos de compra sem nota</b><small>Autorizados e ainda não atendidos</small></span><i>›</i></button>
 
       <details class="cx-regra"><summary>Como é calculado</summary>
@@ -523,6 +524,8 @@
       </details>`;
 
     raiz.querySelector("#ci-atualizar").onclick = () => carregarInicio(true);
+    const bap = raiz.querySelector("#ci-aprovar");
+    if (bap) bap.onclick = () => { est.vista = "aprovar"; window.scrollTo(0, 0); pintar(); if (!apr.dados) aprCarregar(false); };
     raiz.querySelector("#ci-pedidos").onclick = () => { est.vista = "pedidos"; window.scrollTo(0, 0); if (est.pedidos) pintar(); else carregar(false); };
     raiz.querySelector("#ci-mes").onchange = (e) => { ini.mes = e.target.value; ini.docs = null; ini.credor = ""; if (ini.ver === "antes") ini.ver = ""; carregarInicio(false); };
     raiz.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-ver"); ini.ver = ini.ver === v ? "" : v; pintar(); }; });
@@ -530,13 +533,118 @@
     if (cr) cr.onchange = () => { ini.credor = cr.value; pintar(); };
   }
 
+  // 15/12/2026: aprovar pedidos de compra e medições (rota /api/aprovacoes; o servidor confere as obras do aprovador).
+  const apr = { eu: null, dados: null, carregando: false, erro: "", aba: "pedido" };
+  async function aprApi(qs, corpo) {
+    const token = window.MouraAuth ? await window.MouraAuth.getIntegraToken() : "";
+    const h = token ? { "X-Integra-Token": token } : {};
+    if (corpo) h["Content-Type"] = "application/json";
+    const r = await fetch("/api/aprovacoes" + (qs || ""), corpo ? { method: "POST", headers: h, body: JSON.stringify(corpo) } : { headers: h });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("Erro " + r.status));
+    return j;
+  }
+  async function aprCarregar(novo) {
+    apr.carregando = true; apr.erro = "";
+    if (est.vista === "aprovar") pintar();
+    try { apr.dados = await aprApi("?acao=lista" + (novo ? "&novo=1" : "")); } catch (e) { apr.erro = e.message; }
+    apr.carregando = false; pintar();
+  }
+  async function aprIniciar() {
+    if (apr.eu) return;
+    try { apr.eu = await aprApi("?acao=eu"); } catch (e) { apr.eu = { aprova: false }; }
+    if (apr.eu.aprova) aprCarregar(false);
+  }
+  const aprSoma = (l) => (l || []).reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  function aprLink() {
+    if (!apr.eu || !apr.eu.aprova) return "";
+    const n = apr.dados ? (apr.dados.pedidos || []).length + (apr.dados.medicoes || []).length : null;
+    return `<button type="button" class="cx-link${n ? " cx-link-apr" : ""}" id="ci-aprovar"><span class="cx-link-ic">✅</span><span class="cx-link-tx"><b>Aprovar pedidos e medições</b><small>${n == null ? "Consultando o Sienge…" : n ? plural(n, "item aguardando", "itens aguardando") + " · " + brlCurto(aprSoma([...(apr.dados.pedidos || []), ...(apr.dados.medicoes || [])])) : "Nada aguardando aprovação"}</small></span><i>›</i></button>`;
+  }
+  function pintarAprovar() {
+    const raiz = est.raiz; if (!raiz) return;
+    const d = apr.dados || {};
+    const P = d.pedidos || [], M = d.medicoes || [];
+    const L = apr.aba === "pedido" ? P : M;
+    raiz.innerHTML = `<button type="button" class="ci-voltar" id="ca-voltar">‹ Compras</button>
+      <div class="cx-hero"><div class="cx-hero-top"><div><small>Aguardando sua aprovação</small><b>${brlCurto(aprSoma(P) + aprSoma(M))}</b></div>
+        <button type="button" class="cx-hero-at" id="ca-atual" aria-label="Atualizar">${apr.carregando ? "…" : "↻"}</button></div>
+        <div class="cx-hero-num"><div><span>Pedidos</span><b>${P.length}</b><small>${brlCurto(aprSoma(P))}</small></div><div><span>Medições</span><b>${M.length}</b><small>${brlCurto(aprSoma(M))}</small></div></div></div>
+      <div class="ca-abas"><button type="button" class="${apr.aba === "pedido" ? "on" : ""}" data-ca-aba="pedido">Pedidos (${P.length})</button><button type="button" class="${apr.aba === "medicao" ? "on" : ""}" data-ca-aba="medicao">Medições (${M.length})</button></div>
+      ${apr.erro ? `<p class="cx-erro">${esc(apr.erro)}</p>` : ""}
+      ${apr.carregando && !apr.dados ? `<div class="cx-esq"><i></i><i></i><i></i></div>` : L.length ? `<div class="cx-lista">${L.map((x, i) => `<button type="button" class="ca-card" data-ca-i="${i}">
+          <div class="ca-card-tx"><b>${esc(x.credor || "Fornecedor " + (x.credorId || ""))}</b><small>${esc(x.obraNome || "Obra " + x.obra)}</small>
+          <small>${x.tipo === "pedido" ? "Pedido " + esc(x.num) : "Contrato " + esc(x.contrato) + " · medição " + esc(x.num)} · ${dataBr(x.data)}</small></div>
+          <div class="ca-card-v"><b>${brlCurto(x.valor)}</b><small class="${(x.dias || 0) > 7 ? "ruim" : ""}">${x.dias == null ? "" : plural(x.dias, "dia", "dias")}</small></div></button>`).join("")}</div>`
+        : `<div class="cx-ok">Nada aguardando aprovação.</div>`}`;
+    raiz.querySelector("#ca-voltar").onclick = () => { est.vista = "inicio"; window.scrollTo(0, 0); pintar(); };
+    raiz.querySelector("#ca-atual").onclick = () => aprCarregar(true);
+    raiz.querySelectorAll("[data-ca-aba]").forEach((b) => { b.onclick = () => { apr.aba = b.getAttribute("data-ca-aba"); pintar(); }; });
+    raiz.querySelectorAll("[data-ca-i]").forEach((b) => { b.onclick = () => aprFolha(L[Number(b.getAttribute("data-ca-i"))]); });
+  }
+  const aprQs = (x) => x.tipo === "pedido" ? `&tipo=pedido&id=${encodeURIComponent(x.id)}`
+    : `&tipo=medicao&doc=${encodeURIComponent(x.doc)}&contrato=${encodeURIComponent(x.contrato)}&obra=${encodeURIComponent(x.obra)}&num=${encodeURIComponent(x.num)}`;
+  async function aprFolha(x) {
+    if (!x) return;
+    const velha = document.getElementById("ca-folha"); if (velha) velha.remove();
+    const f = document.createElement("div");
+    f.id = "ca-folha"; f.className = "rk-folha-fundo";
+    const ped = x.tipo === "pedido";
+    f.innerHTML = `<div class="rk-folha" role="dialog">
+      <b class="rk-folha-tit">${ped ? "Pedido " + esc(x.num) : "Medição " + esc(x.num) + " · contrato " + esc(x.contrato)}</b>
+      <p class="rk-folha-sub">${esc(x.credor)}<br>${esc(x.obraNome || "Obra " + x.obra)}</p>
+      <div class="ca-res"><div><span>Valor</span><b>${brlCurto(x.valor)}</b></div><div><span>Data</span><b>${dataBr(x.data)}</b></div>
+        <div><span>${ped ? "Comprador" : "Responsável"}</span><b>${esc(x.quem || "—")}</b></div>${ped ? `<div><span>Condição</span><b>${esc(x.condicao || "—")}</b></div>` : `<div><span>Vencimento</span><b>${dataBr(x.venc) || "—"}</b></div>`}</div>
+      ${x.obs ? `<p class="ca-obs">${esc(x.obs)}</p>` : ""}
+      <div id="ca-det"><div class="cx-esq"><i></i><i></i></div></div>
+      <textarea id="ca-mot" rows="2" maxlength="250" placeholder="Observação (obrigatória para reprovar)"></textarea>
+      <p class="rk-folha-erro" id="ca-err"></p>
+      <div class="rk-folha-bts"><button type="button" class="btn sec ca-repr" id="ca-repr">Reprovar</button><button type="button" class="btn" id="ca-ok">Aprovar</button></div>
+      <button type="button" class="ca-fechar" id="ca-x">Fechar</button></div>`;
+    document.body.appendChild(f);
+    const $ = (s) => f.querySelector(s);
+    $("#ca-x").onclick = () => f.remove();
+    f.onclick = (e) => { if (e.target === f) f.remove(); };
+    const decidir = async (acao) => {
+      const motivo = $("#ca-mot").value.trim();
+      if (acao === "reprovar" && motivo.length < 3) { $("#ca-err").textContent = "Escreva o motivo da reprovação."; return; }
+      if (!confirm((acao === "aprovar" ? "Aprovar" : "Reprovar") + " no Sienge? " + brlCurto(x.valor))) return;
+      $("#ca-ok").disabled = $("#ca-repr").disabled = true;
+      try {
+        await aprApi("", Object.assign({ acao, motivo }, x));
+        f.remove();
+        const lista = ped ? apr.dados.pedidos : apr.dados.medicoes;
+        const i = lista.indexOf(x); if (i >= 0) lista.splice(i, 1);
+        pintar();
+        aprCarregar(true);
+      } catch (e) { $("#ca-err").textContent = e.message; $("#ca-ok").disabled = $("#ca-repr").disabled = false; }
+    };
+    $("#ca-ok").onclick = () => decidir("aprovar");
+    $("#ca-repr").onclick = () => decidir("reprovar");
+    try {
+      const d = await aprApi("?acao=detalhe" + aprQs(x));
+      const it = d.itens || [];
+      $("#ca-det").innerHTML = (it.length ? `<div class="ca-itens"><b>Itens (${it.length})</b>${it.slice(0, 40).map((i) => `<div><span>${esc(i.desc)}</span><em>${ped ? int(i.qtd) + (i.un ? " " + esc(i.un) : "") + " · " + brlCurto(i.qtd * i.unit) : brlCurto(i.valor)}</em></div>`).join("")}${it.length > 40 ? `<small>+ ${it.length - 40} itens</small>` : ""}</div>` : "")
+        + ((d.anexos || []).length ? `<div class="ca-anexos">${d.anexos.map((a) => `<button type="button" data-anx="${esc(a.n)}">📎 ${esc(a.nome)}</button>`).join("")}</div>` : "");
+      f.querySelectorAll("[data-anx]").forEach((b) => { b.onclick = async () => {
+        try {
+          const a = await aprApi("?acao=anexo" + aprQs(x) + "&n=" + encodeURIComponent(b.getAttribute("data-anx")));
+          const bin = atob(a.base64); const u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+          window.open(URL.createObjectURL(new Blob([u], { type: a.tipo })), "_blank");
+        } catch (e) { $("#ca-err").textContent = e.message; }
+      }; });
+    } catch (e) { $("#ca-det").innerHTML = `<p class="cx-erro">${esc(e.message)}</p>`; }
+  }
+
   function pintar() {
-    if (est.vista === "pedidos") pintarPedidos(); else pintarInicio();
+    if (est.vista === "aprovar") pintarAprovar(); else if (est.vista === "pedidos") pintarPedidos(); else pintarInicio();
   }
 
   function abrir(raiz) {
     est.raiz = raiz;
     lerNomes();
+    aprIniciar();
+    if (est.vista === "aprovar") { pintar(); return; }
     if (est.vista === "pedidos") { if (est.pedidos) pintar(); else carregar(false); return; }
     if (!window.ComprasIndicadores) { raiz.innerHTML = `<div class="aviso"><b>Não foi possível carregar</b>Atualize o app.</div>`; return; }
     if (ini.docs || ini.pend) pintar();

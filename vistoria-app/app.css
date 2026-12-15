@@ -2386,3 +2386,30 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .rk-graf-filtro button { border: 0; background: transparent; color: #b91c1c; font: inherit; padding: 0 4px; }
 .rk-emps-filtro { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #fef2f2; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: .82rem; }
 .rk-emps-filtro button { border: 1px solid #fecaca; background: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: .76rem; font-weight: 700; color: #b91c1c; }
+
+/* 15/12/2026: Compras › Aprovar pedidos e medições */
+.cx-link-apr { border-color: #1b8253; background: #f0f9f4; }
+.ca-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #eef2ef; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.ca-abas button { border: 0; background: transparent; border-radius: 9px; padding: 9px 6px; font: inherit; font-size: .82rem; font-weight: 700; color: var(--suave); }
+.ca-abas button.on { background: #fff; color: var(--verde); box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+.ca-card { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; background: #fff; border: 1px solid var(--borda); border-radius: 14px; padding: 12px; margin-bottom: 8px; font: inherit; color: var(--texto); }
+.ca-card-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ca-card-tx b { font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-card-tx small { font-size: .72rem; color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-card-v { text-align: right; display: flex; flex-direction: column; padding-right: 4px; }
+.ca-card-v b { font-size: .92rem; }
+.ca-card-v small { font-size: .7rem; color: var(--suave); }
+.ca-card-v small.ruim { color: #b91c1c; font-weight: 700; }
+.ca-res { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.ca-res > div { background: #f8fafc; border-radius: 10px; padding: 8px 10px; }
+.ca-res span { display: block; font-size: .68rem; color: var(--suave); }
+.ca-res b { font-size: .9rem; }
+.ca-obs { font-size: .78rem; background: #f8fafc; border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; }
+.ca-itens { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: .78rem; }
+.ca-itens > div { display: flex; gap: 8px; justify-content: space-between; border-bottom: 1px solid var(--borda); padding: 5px 0; }
+.ca-itens em { font-style: normal; font-weight: 700; white-space: nowrap; }
+.ca-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ca-anexos button { border: 1px solid var(--borda); background: #fff; border-radius: 999px; padding: 6px 10px; font: inherit; font-size: .76rem; }
+#ca-folha textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px 12px; font: inherit; font-size: .9rem; }
+.ca-repr { color: #b91c1c !important; }
+.ca-fechar { display: block; margin: 10px auto 0; border: 0; background: #f37021; color: #fff; border-radius: 10px; padding: 9px 22px; font: inherit; font-weight: 800; }
