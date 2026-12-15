@@ -157,7 +157,27 @@ const CartaoConciliacaoBase = {
 
   /** Chave do colaborador nas Configurações: nome sem acento e minúsculo (Clara e Itaú escrevem diferente). */
   chaveColaborador(nome) {
-    return this.chave(nome);
+    const k = this.chave(nome);
+    const cols = (window.CONFIG_CARTOES && CONFIG_CARTOES.dados && CONFIG_CARTOES.dados.colaboradores) || {};
+    if (!k || cols[k]) return k;
+    // Mesmo colaborador com o nome escrito de outro jeito (ex.: Clara "Paulo Moura Leite", Itaú "PAULO JOSE FONSECA MOURA L").
+    return Object.keys(cols).find((x) => this.mesmaPessoa(x, k)) || k;
+  },
+
+  /**
+   * Dois nomes da mesma pessoa: mesmo primeiro nome, os nomes do meio do mais curto aparecem no mais longo
+   * e o último sobrenome de um começa com o do outro (o Itaú corta o nome: "MOURA L").
+   */
+  mesmaPessoa(a, b) {
+    const wa = this.chave(a).split(" ").filter(Boolean);
+    const wb = this.chave(b).split(" ").filter(Boolean);
+    if (wa.length < 2 || wb.length < 2 || wa[0] !== wb[0]) return wa.join(" ") === wb.join(" ");
+    const [curto, longo] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+    const meio = curto.slice(1, -1);
+    if (!meio.every((w) => longo.slice(1, -1).indexOf(w) >= 0)) return false;
+    const u1 = curto[curto.length - 1];
+    const u2 = longo[longo.length - 1];
+    return u1.indexOf(u2) === 0 || u2.indexOf(u1) === 0;
   },
 
   /** Departamentos do colaborador gravados nas Configurações (lista; aceita o formato antigo, com um só). */

@@ -42,8 +42,9 @@ const CartaoConfigApp = {
     const b = this.base();
     const mapa = new Map();
     const pegar = (nome) => {
-      const k = b.chaveColaborador(nome);
+      let k = b.chaveColaborador(nome);
       if (!k) return null;
+      if (!mapa.has(k)) k = [...mapa.keys()].find((x) => b.mesmaPessoa(x, k)) || k;
       if (!mapa.has(k)) mapa.set(k, { chave: k, nome: "", cartoes: new Map() });
       const m = mapa.get(k);
       const bonito = this.nomeBonito(nome);
@@ -76,11 +77,23 @@ const CartaoConfigApp = {
       colaboradores[k] = {
         nome: c.nome || k,
         departamentos: b.depsDoColaborador(c).map((d) => ({ id: String(d.id), nome: d.nome || "" })),
+        tirados: (Array.isArray(c.tirados) ? c.tirados : []).map(String),
         cartoes: (Array.isArray(c.cartoes) ? c.cartoes : []).map((x) => ({
           final: String(x.final || ""), nome: String(x.nome || ""),
           centros: (Array.isArray(x.centros) ? x.centros : []).map((cc) => ({ id: String(cc.id), nome: String(cc.nome || "") }))
         }))
       };
+    });
+    // Mesmo colaborador gravado com dois nomes (Clara e Itaú): junta no primeiro.
+    Object.keys(colaboradores).forEach((k) => {
+      const outro = Object.keys(colaboradores).find((x) => x !== k && colaboradores[x] && colaboradores[k] && b.mesmaPessoa(x, k));
+      if (!outro || !colaboradores[k]) return;
+      const a = colaboradores[outro];
+      const c = colaboradores[k];
+      c.departamentos.forEach((d) => { if (!a.departamentos.some((x) => x.id === d.id)) a.departamentos.push(d); });
+      c.cartoes.forEach((x) => { if (!a.cartoes.some((y) => y.final && y.final === x.final)) a.cartoes.push(x); });
+      a.tirados = [...new Set(a.tirados.concat(c.tirados))];
+      delete colaboradores[k];
     });
     const empresas = {};
     Object.keys(CARTOES_CONCILIACAO).forEach((k) => {
@@ -322,7 +335,7 @@ const CartaoConfigApp = {
     const c = s.colaboradores[m.chave];
     if (!Array.isArray(c.cartoes)) c.cartoes = [];
     m.cartoes.forEach((info) => info.finais.forEach((f) => {
-      if (!c.cartoes.some((x) => x.final === f)) c.cartoes.push({ final: f, nome: "" });
+      if (!c.cartoes.some((x) => x.final === f) && (c.tirados || []).indexOf(f) < 0) c.cartoes.push({ final: f, nome: "" });
     }));
     return c.cartoes;
   },
@@ -374,6 +387,7 @@ const CartaoConfigApp = {
     const c = this.state.colaboradores[chave];
     if (!c || !c.cartoes[j]) return;
     c.cartoes[j][campo] = campo === "final" ? String(valor || "").replace(/\D/g, "").slice(0, 4) : String(valor || "");
+    if (campo === "final" && c.tirados) c.tirados = c.tirados.filter((t) => t !== c.cartoes[j].final);
     // Sem redesenhar a tela a cada letra (o cursor não sai do campo); só mostra o botão Descartar.
     if (!this.state.alterado) { this.state.alterado = true; const foco = document.activeElement; this.render(); this.refocar(foco, chave, j, campo); }
   },
@@ -397,6 +411,9 @@ const CartaoConfigApp = {
   tirarCartao(chave, j) {
     const c = this.state.colaboradores[chave];
     if (!c || !c.cartoes[j]) return;
+    // O final tirado não volta sozinho pela fatura importada (fica gravado em "tirados").
+    const f = String(c.cartoes[j].final || "");
+    if (f) c.tirados = [...new Set((c.tirados || []).concat([f]))];
     c.cartoes.splice(j, 1);
     this.state.alterado = true;
     this.render();
@@ -471,7 +488,8 @@ const CartaoConfigApp = {
         final: String(x.final || "").trim(), nome: String(x.nome || "").trim(),
         centros: (x.centros || []).filter((cc) => cc && cc.id).map((cc) => ({ id: String(cc.id), nome: cc.nome || "" }))
       })).filter((x) => x.final && (x.nome || x.centros.length));
-      if (deps.length || cartoes.length) colaboradores[k] = { nome: c.nome, departamentos: deps, cartoes };
+      const tirados = (c && c.tirados || []).filter(Boolean);
+      if (deps.length || cartoes.length || tirados.length) colaboradores[k] = Object.assign({ nome: c.nome, departamentos: deps, cartoes }, tirados.length ? { tirados } : {});
     });
     dados.colaboradores = colaboradores;
     dados.por = b.usuario();
