@@ -100,6 +100,7 @@ function corpoPessoa(pe) {
   return `<div style="font-family:Arial,sans-serif;font-size:13px;color:#1c2e24;line-height:1.5;">
     <p>Olá${primeiro ? ", " + esc(primeiro) : ""},</p>
     <p>As despesas abaixo, pagas com o cartão de crédito corporativo, ainda não têm título lançado no Sienge. Por favor, lance a nota fiscal em sistema, com a forma de pagamento cartão de crédito${prazo ? " até <b>" + esc(dataBr(prazo)) + "</b>" : ""}.</p>
+    <p>Se algum título já foi lançado, responda por favor esse e-mail com a compra e o título do Sienge.</p>
     ${blocos}
     <p style="margin-top:14px;">Obrigado!<br>Financeiro · Moura Leite</p>
     <p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · lista da última conferência da fatura.</p>
