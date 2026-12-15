@@ -81,7 +81,7 @@
       const x = this.r(parte), ro = this.leitura(), e = (s) => this.esc(s);
       const j = idxExtra == null ? x[campo] : ((x[campo] || [])[idxExtra] || {}).curva_json;
       const tem = j && Array.isArray(j.meses) && j.meses.length > 0;
-      const curvas = ((this.apoio || {}).curvas || []).filter((c) => { if (!filtro || filtro === "all") return true; const t1 = semAcento(c.tipo), t2 = semAcento(filtro); if (!t1 || !t2) return false; return t1.indexOf(t2) >= 0 || t2.indexOf(t1) >= 0; });
+      const curvas = ((this.apoio || {}).curvas || []).filter((c) => this.curvaDaFamilia(c)).filter((c) => { if (!filtro || filtro === "all") return true; const t1 = semAcento(c.tipo), t2 = semAcento(filtro); if (!t1 || !t2) return false; return t1.indexOf(t2) >= 0 || t2.indexOf(t1) >= 0; });
       const atual = j && j.curve_id != null ? String(j.curve_id) : "";
       const conhecida = curvas.some((c) => String(this.curvaId(c)) === atual);
       return `<div style="border:1px solid #cfe0d6;border-radius:8px;padding:12px 14px;margin-bottom:12px;background:#fff">
