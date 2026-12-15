@@ -1123,7 +1123,17 @@
         const topo = `<div style="font-family:'Times New Roman',serif;font-size:11pt;color:#111;margin:0 0 24px;">Título: ${this._escDoc(titulo)} | Unidade: ${this._escDoc(unidade || "____")}</div>
           <h2 style="text-align:center;color:#111;font-size:13pt;font-weight:bold;letter-spacing:0.04em;margin:0 0 26px;font-family:'Times New Roman',serif;">${docTitle}</h2>`;
         const corpoCss = "font-family:'Times New Roman',serif;font-size:11pt;line-height:1.5;text-align:justify;white-space:pre-wrap;color:#111;";
-        const paginas = this._paginarDoc(topo, blocos, corpoCss);
+        // 15/12/2026: o bloco de assinaturas não quebra; quando ele não cabia no fim da página 2, pulava inteiro
+        // para a 3ª e deixava meia página em branco. Tenta versões mais compactas (entrelinha, espaço das
+        // assinaturas e, por último, fonte 10,5) e fica com a primeira que economiza uma página.
+        const compacto = (lh, ass, fs) => this._paginarDoc(topo,
+          blocos.map((b) => String(b).replace(/margin-top: 72px/g, "margin-top: " + ass + "px")),
+          corpoCss.replace("line-height:1.5", "line-height:" + lh).replace("font-size:11pt", "font-size:" + fs));
+        let paginas = this._paginarDoc(topo, blocos, corpoCss);
+        for (const nivel of [[1.42, 56, "11pt"], [1.35, 44, "11pt"], [1.3, 40, "10.5pt"]]) {
+          const tentativa = compacto(nivel[0], nivel[1], nivel[2]);
+          if (tentativa.length < paginas.length) { paginas = tentativa; break; }
+        }
         const nome = (ctx.customer && ctx.customer.name) || ctx.sale.customerName || "";
         const fileName = typeof window.buildFichaPdfFilename === "function"
           ? window.buildFichaPdfFilename(cfg.title, { contrato: unidade, costCenterId: codEmp, titulo, nome })
