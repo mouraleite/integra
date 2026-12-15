@@ -159,6 +159,23 @@
           } catch (e) { /* sem as datas: entra na posição */ }
         }
       }
+      // 15/12/2026: fase pelas ocorrências do Jurídico da ficha do cliente (tabela jud_notes), não só pelo que está no navegador.
+      if (window.sb && ids.length) {
+        const porCli = {};
+        for (let i = 0; i < ids.length; i += 200) {
+          try {
+            const r = await window.sb.from("jud_notes").select("customer_id, date, fase, type").in("customer_id", ids.slice(i, i + 200)).limit(5000);
+            (r.data || []).forEach((n) => { if (!n.fase || n.fase === "Nota Interna" || (n.type && n.type !== "Judicial")) return; (porCli[String(n.customer_id)] = porCli[String(n.customer_id)] || []).push({ data: String(n.date || "").slice(0, 10), fase: String(n.fase) }); });
+          } catch (e) { /* sem acesso: fica a fase local */ }
+        }
+        out.forEach((o) => {
+          const loc = ((notas[o.cid] || []).filter((n) => n && n.type === "Judicial" && n.fase && n.fase !== "Nota Interna" && n.status !== "Cancelada").map((n) => ({ data: String(n.date || "").slice(0, 10), fase: String(n.fase) })));
+          const L = (porCli[o.cid] || []).concat(loc).filter((n) => n.data);
+          L.sort((a, b) => b.data.localeCompare(a.data));
+          o.fases = L;
+          if (L.length) o.fase = L[0].fase;
+        });
+      }
       out.forEach((o) => { o.faseAtual = o.fase; if (o.fimEm) o.encerrado = true; });
       return out;
     },
@@ -168,6 +185,11 @@
       const ref = this.ref;
       if (l.desde && l.desde > ref) return null;
       const enc = !!(l.fimEm && l.fimEm <= ref);
+      // Cobrança: a última ocorrência do Jurídico registrada até a data de referência.
+      if (l.origem === "Cobrança" && Array.isArray(l.fases) && l.fases.length && !enc) {
+        const f = l.fases.find((n) => n.data <= ref);
+        return Object.assign({}, l, { encerrado: false, fase: f ? f.fase : "Sem ocorrência até a data" });
+      }
       return Object.assign({}, l, { encerrado: enc, fase: enc ? (l.origem === "Cobrança" ? "Saiu do sub judice" : "Encerrado") : (l.fimEm ? (l.origem === "Cobrança" ? "Sub judice na data" : "Em andamento na data") : l.faseAtual) });
     },
 
