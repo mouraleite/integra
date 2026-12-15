@@ -127,4 +127,82 @@ async function analisar(acesso, corpo, api, h) {
   };
 }
 
-module.exports = { analisar, sistema, PERMISSAO };
+/* ---------------- Relatório para a diretoria (aba Relatório, 15/12/2026) ----------------
+ * Mesmo assistente, mesmo contexto da tela e mesma escada de modelos; muda só o pedido: o texto vem em campos fixos,
+ * que a tela encaixa no documento (as tabelas e os números grandes são montados na tela, não aqui).
+ * Teste de 15/12/2026: o documento inteiro como pergunta livre subia até o Opus e voltava vazio; em campos fixos sai certo. */
+// sem maxLength/maxItems (o formato estruturado não aceita); o tamanho é cortado depois, em relatorioDiretoria
+const T = () => ({ type: "string" });
+const L = () => ({ type: "array", items: T() });
+const SAIDA_REL = {
+  type: "object", additionalProperties: false,
+  required: ["resumo", "area_frase", "desvios", "forecast_frase", "riscos", "proximos"],
+  properties: {
+    resumo: L(320, 4), area_frase: T(320),
+    desvios: { type: "array", items: { type: "object", additionalProperties: false, required: ["plano", "causa"], properties: { plano: T(120), causa: T(200) } } },
+    forecast_frase: T(360), riscos: L(300, 3), proximos: L(200, 4)
+  }
+};
+function sistemaRel(nomeBot) {
+  return `Você é ${nomeBot ? `${nomeBot}, ` : ""}o assistente do Integra. Escreva, como o analista de Controladoria da Moura Leite Loteamentos, o texto de um documento de 2 páginas para a DIRETORIA sobre a situação do orçamento, a partir do CONTEXTO DA TELA (JSON, valores em R$ mil). As tabelas e os números grandes do documento já são montados pela tela; você escreve só as frases.
+
+Regras:
+- Só números que estão no contexto (cartões, por_area, maiores_desvios, forecast_versoes, evolucao_mensal). Nunca invente nem estime. Valores como R$ 1.234 mil ou R$ 1,2 mi; percentuais com vírgula.
+- Curto e claro, para quem não é de finanças. Frases de no máximo 2 linhas. Use <b>…</b> para destacar no máximo 1 trecho por frase; nenhuma outra marcação.
+- Meses pagos e ainda não fechados (filtros.meses_pagos_ainda_nao_fechados) podem mudar: diga isso no resumo quando existirem.
+- Plano de obra abaixo do orçado em geral é obra atrasada (gasto adiado), não economia.
+- Causa provável: hipótese curta e plausível a partir do contexto (atraso de obra, classificação em outro centro/plano, distrato, gasto sem orçado…). Não afirme como fato.
+
+Campos:
+- resumo: 3 a 4 frases: o ano fecha dentro do orçado? quanto foi pago × orçado até o corte; fechamento estimado e forecast atual; o principal motivo; aviso dos meses não fechados.
+- area_frase: 1 frase sobre a tabela por área (qual área concentra o desvio, quais passaram do orçado). Se por_area não vier, fale das empresas.
+- desvios: um item para CADA plano da lista PLANOS_DA_TABELA, na mesma ordem e com o mesmo nome em "plano"; "causa" em 1 frase.
+- forecast_frase: 1 a 2 frases: forecast atual × orçado e × versão anterior, e as maiores revisões. Se forecast_versoes não vier, fale só do forecast atual × orçado.
+- riscos: até 3, cada um começando com <b>título curto:</b> e 1 frase.
+- proximos: 2 a 4 ações ou pedidos à diretoria, 1 frase cada, com quem faz (Engenharia, Comercial, Controladoria…).`;
+}
+async function relatorioDiretoria(acesso, corpo, api) {
+  if (!acesso.admin && !acesso.temChave(PERMISSAO)) throw Object.assign(new Error("Você não tem acesso ao Acompanhamento por área."), { http: 403 });
+  const ctx = corpo.contexto && typeof corpo.contexto === "object" ? corpo.contexto : null;
+  if (!ctx) throw Object.assign(new Error("A tela ainda não terminou de calcular. Espere os números aparecerem e gere de novo."), { http: 400 });
+  const planos = (Array.isArray(corpo.planos) ? corpo.planos : []).slice(0, 6).map((x) => String(x || "").slice(0, 120)).filter(Boolean);
+  const t0 = Date.now(), uso = [], modelos = [];
+  const cfgM = await Modelos.ler(corpo._modelos ? { config: corpo._modelos } : null);
+  const fixo = acesso.admin && Modelos.MODELOS[corpo.nivel] ? corpo.nivel : null;
+  const pedido = "Escreva o texto do documento para a diretoria. PLANOS_DA_TABELA: " + JSON.stringify(planos);
+  async function rodada(nivelP) {
+    const r = await api.beta.messages.create(Object.assign({}, nivelP.p, {
+      max_tokens: 4000,
+      output_config: { effort: "low", format: { type: "json_schema", schema: SAIDA_REL } },
+      system: [{ type: "text", text: sistemaRel(corpo._nomeBot), cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: [{ type: "text", text: "CONTEXTO DA TELA (JSON, valores em R$ mil):\n" + textoContexto(ctx), cache_control: { type: "ephemeral" } }, { type: "text", text: pedido }] }]
+    }));
+    const m = r.model || nivelP.p.model;
+    uso.push({ u: r.usage, m });
+    if (modelos.indexOf(m) < 0) modelos.push(m);
+    if (r.stop_reason === "refusal") return null;
+    try { return JSON.parse(r.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim()); } catch (e) { return null; }
+  }
+  const fraco = (f) => !f || !(f.resumo || []).filter((x) => String(x).trim()).length || !(f.riscos || []).length || !(f.proximos || []).length;
+  let nivel = Modelos.params("analise_orcamento", cfgM, fixo || undefined);
+  let final = await rodada(nivel), subiu = 0;
+  while (!fixo && fraco(final) && Modelos.proximo(nivel.nivel) && Date.now() - t0 < 30000) {
+    nivel = Modelos.params("analise_orcamento", cfgM, Modelos.proximo(nivel.nivel)); subiu++;
+    final = await rodada(nivel);
+  }
+  const usd = uso.reduce((t, x) => t + Modelos.custo(x.u, x.m), 0);
+  if (fraco(final)) throw Object.assign(new Error("Não consegui escrever o relatório agora. Tente de novo em instantes."), { http: 502, custo_usd: usd, _usos: uso });
+  // só <b> passa; o resto vira texto
+  const limpa = (x, n) => String(x || "").replace(/<(?!\/?b>)[^>]*>/gi, "").replace(/\s+/g, " ").trim().slice(0, n);
+  const texto = {
+    resumo: (final.resumo || []).map((x) => limpa(x, 320)).filter(Boolean).slice(0, 4),
+    area_frase: limpa(final.area_frase, 320),
+    desvios: (final.desvios || []).map((x) => ({ plano: limpa(x && x.plano, 120), causa: limpa(x && x.causa, 200) })).filter((x) => x.plano).slice(0, 6),
+    forecast_frase: limpa(final.forecast_frase, 360),
+    riscos: (final.riscos || []).map((x) => limpa(x, 300)).filter(Boolean).slice(0, 3),
+    proximos: (final.proximos || []).map((x) => limpa(x, 200)).filter(Boolean).slice(0, 4)
+  };
+  return { texto, custo_usd: Math.round(usd * 1e5) / 1e5, _usos: uso, _interno: { degrau: nivel.nivel, modelos, subiu, segundos: Math.round((Date.now() - t0) / 100) / 10 } };
+}
+
+module.exports = { analisar, relatorioDiretoria, sistema, PERMISSAO };

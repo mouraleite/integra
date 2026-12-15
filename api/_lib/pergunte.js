@@ -649,6 +649,18 @@ module.exports = async function handler(req, res) {
       if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd, diag: o._interno.diag });
       return responder(res, 200, r);
     }
+    // 15/12/2026: texto do relatório para a diretoria (aba Relatório do Acompanhamento por área), mesmo assistente em campos fixos.
+    if (corpo.acao === "relatorio-diretoria") {
+      let o;
+      try { o = await require("./pergunte-orcamento").relatorioDiretoria(acesso, corpo, new A({ maxRetries: 1, timeout: 50000 })); }
+      catch (e) { if (e._usos) { await registrarUso(u, email, e.custo_usd || 0); await require("../../lib/claude-uso").porModelo(e._usos); } throw e; }
+      await registrarUso(u, email, o.custo_usd || 0);
+      await require("../../lib/claude-uso").porModelo(o._usos);
+      console.log("[relatorio-diretoria] " + JSON.stringify(Object.assign({ email, custo_usd: o.custo_usd }, o._interno)));
+      const r = { texto: o.texto, restantes: Math.max(0, MAX_DIA - u.n - 1) };
+      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd });
+      return responder(res, 200, r);
+    }
     corpo._ensinado = await Lacunas.ensinado();
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);

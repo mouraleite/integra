@@ -8,7 +8,7 @@
   const A = window.OrionAnaliseAreaApp;
   if (!A) return;
   const NOME = "OrionAnaliseAreaApp";
-  const ABAS = [["resumo", "Resumo"], ["area", "Por área"], ["empresas", "Empresas e obras"], ["centros", "Centros e planos"], ["mes", "Mês a mês"], ["forecast", "Forecast"], ["livre", "Análise livre"]];
+  const ABAS = [["resumo", "Resumo"], ["area", "Por área"], ["empresas", "Empresas e obras"], ["centros", "Centros e planos"], ["mes", "Mês a mês"], ["forecast", "Forecast"], ["relatorio", "Relatório"], ["livre", "Análise livre"]];
   const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
   const ehObra = (nome) => /\bobras?\b/i.test(String(nome || ""));
@@ -267,7 +267,7 @@
       else if (this.carregando || !this.dados) corpo = `<div class="oab-car">${this.esc(this.passo || "Calculando…")}</div>`;
       else {
         try {
-          const f = { resumo: "abaResumo", area: "abaArea", empresas: "abaEmpresas", centros: "abaCentros", mes: "abaMes", forecast: "abaForecast" }[this.abaN] || "abaResumo";
+          const f = { resumo: "abaResumo", area: "abaArea", empresas: "abaEmpresas", centros: "abaCentros", mes: "abaMes", forecast: "abaForecast", relatorio: "abaRelatorio" }[this.abaN] || "abaResumo";
           corpo = this[f]();
         } catch (e) { corpo = `<div class="oab-car" style="color:#991b1b">Não consegui montar esta aba: ${this.esc(e.message || String(e))}</div>`; console.error(e); }
       }
@@ -558,6 +558,203 @@
       return this.card("Qual forecast ver?", `<div class="oab-chips">${chips}</div><div style="margin-top:10px;font-size:13px;color:#475569">Comparar com: ${cb("orcado", `Orçado ${this.esc(this.ano)}`, true)}${cb("anterior", ant ? `Forecast anterior (${this.esc(ant.rot)})` : "Forecast anterior", !!ant)}</div>`)
         + cards + `<div class="oab-g2">${this.card("Como o forecast do ano mudou", ev, "uma barra por versão")}${this.card(`Maiores revisões por plano <small>forecast ${this.esc(sel.rot)} × ${this.esc(refRot)}</small>`, revT, "R$ mil")}</div>`
         + this.card(`Forecast ${this.esc(sel.rot)} por área <small>× ${this.esc(refRot)}</small>`, areaT, "R$ mil");
+    }
+  });
+
+  /* ---------------- Relatório para a diretoria (15/12/2026, plano aprovado pelo Marcelo) ----------------
+     Documento de 2 páginas (no máximo 3 com o que o usuário acrescentar): números e tabelas montados aqui, frases do
+     IntegrA (/api/pergunte, acao "relatorio-diretoria", o mesmo assistente da tela). O texto se edita na folha; tabelas e
+     números ficam travados. Rascunho só neste navegador (localStorage), nada no banco. PDF = cada folha como imagem A4. */
+  const REL_CSS = `.rd-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin-bottom:12px}.rd-bar .info{font-size:12px;color:#64748b;margin-left:auto;text-align:right}.rd-b{padding:7px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-size:13px;cursor:pointer}.rd-b:disabled{opacity:.5;cursor:default}.rd-b.p{background:#105436;color:#fff;border-color:#105436;font-weight:600}.rd-b.o{background:#f97316;color:#fff;border-color:#f97316;font-weight:600}.rd-b.on{background:#e8f5ee;border-color:#1b8253;color:#105436;font-weight:600}
+.rd-aviso{background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.rd-doc{background:#e5e7eb;padding:24px;border-radius:12px;display:flex;flex-direction:column;align-items:center;gap:20px;overflow-x:auto}.rd-pg{width:794px;min-width:794px;height:1123px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15);padding:46px 52px 40px;position:relative;font-family:Inter,Arial,sans-serif;color:#1e293b;font-size:12.5px;line-height:1.5;overflow:hidden}.rd-pg.cheia{outline:3px solid #f59e0b}
+.rd-cab{display:flex;justify-content:space-between;border-bottom:3px solid #105436;padding-bottom:10px;margin-bottom:14px}.rd-cab h1{font-size:22px;margin:2px 0;color:#105436}.rd-mini{font-size:10px;letter-spacing:.08em;color:#64748b;font-weight:700}.rd-sub{font-size:11px;color:#64748b}.rd-data{font-size:12px;color:#475569;font-weight:600;white-space:nowrap}
+.rd-ks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.rd-k{border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;background:#f8fafc}.rd-k span{display:block;font-size:10.5px;color:#64748b}.rd-k b{display:block;font-size:18px;color:#0f172a}.rd-k small{font-size:10px;color:#64748b}.rd-k.bom small{color:#15803d;font-weight:600}.rd-k.ruim small{color:#b91c1c;font-weight:600}
+.rd-sec{margin-bottom:12px;position:relative}.rd-sec h2{font-size:14.5px;color:#105436;margin:0 0 6px;border-bottom:1px solid #e2e8f0;padding-bottom:3px;display:flex;justify-content:space-between;align-items:center}.rd-sec p{margin:0 0 8px}.rd-ul,.rd-ol{margin:0;padding-left:18px}.rd-ul li,.rd-ol li{margin-bottom:6px}
+.rd-t{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px}.rd-t th{background:#f1f5f9;color:#475569;text-align:right;padding:4px 6px;font-weight:600;white-space:nowrap}.rd-t td{text-align:right;padding:3.5px 6px;border-bottom:1px solid #f1f5f9;white-space:nowrap}.rd-t th:first-child,.rd-t td:first-child{text-align:left;white-space:normal}.rd-t tr.tot td{background:#105436;color:#fff;font-weight:700}.rd-t tr.tot td span{color:#fff!important}.rd-td td.rd-ct{text-align:left;white-space:normal;color:#334155}.rd-td th:last-child{text-align:left}
+.rd-gr{display:flex;gap:6px;height:90px;align-items:stretch}.rd-gc{flex:1;display:flex;flex-direction:column}.rd-gb{flex:1;display:flex;gap:2px;align-items:flex-end}.rd-gb i{flex:1;display:block;border-radius:2px 2px 0 0}.rd-gc span{text-align:center;font-size:10px;color:#64748b}.rd-leg{font-size:10px;color:#64748b;margin-top:4px}.rd-leg i{display:inline-block;width:9px;height:9px;margin:0 3px 0 8px;vertical-align:-1px}
+.rd-2{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;align-items:end}.rd-ev{display:flex;gap:4px;height:110px;align-items:flex-end;padding-top:14px}.rd-evc{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center}.rd-evc div{position:relative;border-radius:3px 3px 0 0}.rd-evc em{position:absolute;top:-13px;left:50%;transform:translateX(-50%);font-size:8.5px;font-style:normal;color:#334155;white-space:nowrap}.rd-evc span{font-size:8.5px;color:#64748b}
+.rd-rod{position:absolute;left:52px;right:52px;bottom:22px;display:flex;justify-content:space-between;gap:12px;font-size:9.5px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:6px}
+.rd-x,.rd-sx,.rd-add{display:none}.rd-edit .rd-ed{outline:1px dashed #93c5fd;border-radius:3px;padding:1px 22px 1px 3px;position:relative;background:#f8fbff}.rd-edit .rd-ed:focus{outline:2px solid #2563eb;background:#fff}.rd-edit .rd-x{display:block;position:absolute;right:3px;top:0;color:#dc2626;cursor:pointer;font-weight:700;user-select:none}.rd-edit .rd-sx{display:inline;font-size:10.5px;color:#dc2626;font-weight:500;cursor:pointer;user-select:none}.rd-edit .rd-add{display:inline-block;font-size:11px;color:#1d4ed8;border:1px dashed #93c5fd;border-radius:4px;padding:1px 8px;margin-top:4px;cursor:pointer;user-select:none}
+.rd-tb{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:#475569;padding-left:8px;border-left:1px solid #e2e8f0}.rd-tb button{border:1px solid #cbd5e1;border-radius:4px;padding:2px 8px;background:#fff;cursor:pointer;font-size:12px}.rd-lock{font-size:11px;color:#64748b}
+.rd-ini{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;text-align:center;color:#475569}.rd-ini h3{margin:0 0 6px;color:#105436}.rd-ini ul{display:inline-block;text-align:left;margin:10px 0 16px;font-size:13px}`;
+  const H_PG = 1123, TOPO = 46, LIM_PG = H_PG - 76; // altura útil da folha (sem o rodapé)
+  const escB = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/&lt;(\/?)b&gt;/g, "<$1b>");
+
+  Object.assign(A, {
+    relChave() { return `orc-relatorio|${this.ano}|${this.dept || "TODOS"}`; },
+    relLer() { try { return JSON.parse(localStorage.getItem(this.relChave()) || "null"); } catch (e) { return null; } },
+    relGravar(r) { try { localStorage.setItem(this.relChave(), JSON.stringify(r)); } catch (e) { /* navegador sem espaço: segue sem rascunho */ } },
+    nomeAreaRel() {
+      if (this.dept && this.dept !== "TODOS") return ((this.cadDep && this.cadDep.departamentos || []).find((y) => String(y.id) === String(this.dept)) || {}).nome || "Área";
+      return this.deptsPermitidos() ? "Todas as minhas áreas" : "Todas as áreas";
+    },
+    /** Os 5 planos com maior desvio até o corte (a tabela do documento e a lista que vai para o IntegrA). */
+    planosRel() { const b = this.baseAbas(); return (b.o.D.dims.plano.todos || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 5); },
+
+    async gerarRelatorio() {
+      const r0 = this.relLer();
+      if (r0 && r0.editado && !confirm("Gerar de novo apaga as suas edições deste relatório. Continuar?")) return;
+      const IA = window.OrionAnaliseIA, ctx = IA && IA.contexto();
+      if (!ctx) return;
+      this._relGerando = true; this._relErro = ""; this.render();
+      try {
+        const planos = this.planosRel().map((x) => x.nome);
+        const resp = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "relatorio-diretoria", contexto: ctx, planos }) });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j.texto) throw new Error(j.erro || "Não consegui escrever o relatório agora.");
+        const html = this.montarRelatorio(j.texto);
+        this.relGravar({ texto: j.texto, html, original: html, geradoEm: new Date().toISOString(), corte: this.corteTela(), editado: false, info: j.custo_usd != null ? `${j.segundos} s · US$ ${String(j.custo_usd).replace(".", ",")}` : "" });
+        this._relHist = [];
+      } catch (e) { this._relErro = e.message || String(e); }
+      this._relGerando = false;
+      if (this.abaN === "relatorio") this.render();
+    },
+    /** Monta as páginas (a paginação fina é feita depois, na tela, por paginarRel). */
+    montarRelatorio(tx) {
+      const b = this.baseAbas(), d = this.dados, C = this.C(), t = this.nums(b.o.a.total, b.f && b.f.a.total), fM = (c) => this.fM(c), fV = (c) => this.fV(c);
+      const mi = (c) => (C.reais(c || 0) / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const c = this.corteTela(), cOf = Number(d.corte) || 0, aa = String(this.ano).slice(2);
+      const ed = (h) => `<div class="rd-ed">${escB(h)}<span class="rd-x" contenteditable="false" title="Tirar este trecho">×</span></div>`;
+      const sec = (k, tit, corpo, lista) => `<section class="rd-sec" data-k="${k}"><h2>${tit}<span class="rd-sx" contenteditable="false" title="Tirar a seção inteira">× tirar seção</span></h2>${corpo}<span class="rd-add" contenteditable="false" data-lista="${lista ? 1 : 0}">+ parágrafo</span></section>`;
+      const li = (l, tag) => `<${tag} class="rd-${tag}">${(l || []).map((x) => `<li>${ed(x)}</li>`).join("")}</${tag}>`;
+      const kpi = (r, v, s, cl) => `<div class="rd-k ${cl || ""}"><span>${r}</span><b>${v}</b><small>${s}</small></div>`;
+      const nf = c > cOf ? ` (${MES[cOf]}–${MES[c - 1]} ainda não fechados)` : "";
+      const cab = `<div class="rd-cab"><div><div class="rd-mini">MOURA LEITE · CONTROLADORIA</div><h1>Situação do orçamento ${this.esc(this.ano)}</h1><div class="rd-sub">${this.esc(this.nomeAreaRel())} · pago até ${c ? MES[c - 1] + "/" + aa : "–"}${nf} · R$ mil quando não indicado</div></div><div class="rd-data">${new Date().toLocaleDateString("pt-BR")}</div></div>`;
+      const ks = `<div class="rd-ks">${kpi("Orçado do ano", "R$ " + mi(t.orcAno) + " mi", "jan a dez")}${kpi(`Pago até ${this.mesAte() || "–"}`, "R$ " + mi(t.pagoAte) + " mi", `de R$ ${mi(t.orcAte)} mi orçados (${t.orcAte ? Math.round(t.pagoAte / t.orcAte * 100) : 0}%)`)}${t.fc != null ? kpi(`Forecast ${this.esc(this.rotForecast())}`, "R$ " + mi(t.fc) + " mi", `${this.fP(t.fc - t.orcAno, t.orcAno)} contra o orçado`) : ""}${kpi("Fechamento estimado", "R$ " + mi(t.fech) + " mi", `R$ ${mi(Math.abs(t.orcAno - t.fech))} mi ${t.fech <= t.orcAno ? "abaixo" : "acima"} do orçado`, t.fech <= t.orcAno ? "bom" : "ruim")}</div>`;
+      const O = b.o.a.total.ref || [], N = b.o.a.total.n || [], mx = Math.max(1, ...O, ...N.slice(0, c));
+      const graf = `<div class="rd-gr">${O.map((o, i) => `<div class="rd-gc"><div class="rd-gb"><i style="height:${(o / mx * 100).toFixed(1)}%;background:#cfccc4"></i><i style="height:${i < c ? (N[i] / mx * 100).toFixed(1) : 0}%;background:#1b8253"></i></div><span>${MES[i]}</span></div>`).join("")}</div><div class="rd-leg"><i style="background:#cfccc4"></i>Orçado <i style="background:#1b8253"></i>Pago (R$ mil por mês${nf ? "; " + nf.replace(/[()]/g, "").trim() : ""})</div>`;
+      // por área (ou por empresa, quando o recorte é uma área só)
+      let tabA;
+      const linhaN = (nome, n) => `<tr><td>${this.esc(nome)}</td><td>${fM(n.orcAno)}</td>${t.fc != null ? `<td>${fM(n.fc)}</td>` : ""}<td>${fM(n.orcAte)}</td><td>${fM(n.pagoAte)}</td><td>${fV(n.v)}</td><td>${this.fP(n.v, n.orcAte)}</td></tr>`;
+      const porArea = d.areas && d.areas.length > 1;
+      const itens = porArea ? d.areas.map((x) => ({ nome: x.nome, n: x.n })) : (b.o.a.empresas || []).map((e) => ({ nome: this.nomeCurto(e.nome), n: this.nums(e, b.idxF[e.id]) }));
+      const lst = itens.filter((x) => Math.abs(C.reais(x.n.orcAte)) >= 500 || Math.abs(C.reais(x.n.pagoAte)) >= 500 || Math.abs(C.reais(x.n.orcAno)) >= 500).sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).slice(0, 15);
+      tabA = `<table class="rd-t"><thead><tr><th>${porArea ? "Área" : "Empresa"}</th><th>Orçado do ano</th>${t.fc != null ? `<th>Forecast</th>` : ""}<th>Orç. até ${this.mesAte()}</th><th>Pago até ${this.mesAte()}</th><th>Var.</th><th>%</th></tr></thead><tbody>${lst.map((x) => linhaN(x.nome, x.n)).join("")}<tr class="tot">${linhaN("Total", t).slice(4, -5)}</tr></tbody></table>`;
+      const pls = this.planosRel(), causas = tx.desvios || [];
+      const causa = (x, i) => { const k = causas.find((z) => norm(z.plano) === norm(x.nome)) || causas[i] || {}; return k.causa || ""; };
+      const tabD = `<table class="rd-t rd-td"><thead><tr><th>Plano</th><th>Var. até ${this.mesAte()}</th><th>%</th><th>Causa provável <small>(confirmar com a área)</small></th></tr></thead><tbody>${pls.map((x, i) => `<tr><td><b>${this.esc(x.nome)}</b></td><td>${fV(x.v)}</td><td>${this.fP(x.v, x.rb)}</td><td class="rd-ct">${ed(causa(x, i))}</td></tr>`).join("")}</tbody></table>`;
+      // forecast
+      let fc = "";
+      if (t.fc != null) {
+        const vs = d.versoes || [];
+        let tabF = "", evo = "";
+        if (vs.length > 1) {
+          const v0 = vs[0], v1 = vs[1], p0 = this.planosVersao(v0), p1 = this.planosVersao(v1);
+          const rev = Object.keys(Object.assign({}, p0, p1)).map((k) => ({ n: (p0[k] || p1[k]).nome, a: (p1[k] || {}).fc || 0, f: (p0[k] || {}).fc || 0 })).map((x) => Object.assign(x, { v: x.f - x.a })).filter((x) => Math.abs(this.kR(x.v)) >= 0.5).sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 3);
+          if (rev.length) tabF = `<table class="rd-t"><thead><tr><th>Plano</th><th>Forecast ${this.esc(v1.rot)}</th><th>Forecast ${this.esc(v0.rot)}</th><th>Revisão</th></tr></thead><tbody>${rev.map((x) => `<tr><td>${this.esc(x.n)}</td><td>${fM(x.a)}</td><td>${fM(x.f)}</td><td>${fV(x.v)}</td></tr>`).join("")}</tbody></table>`;
+          const mxv = Math.max(t.orcAno, ...vs.map((v) => v.tot));
+          evo = `<div><div class="rd-ev">${[{ rot: "Orçado", tot: t.orcAno, o: 1 }].concat(vs.slice().reverse()).map((v) => `<div class="rd-evc"><div style="height:${(v.tot / mxv * 100).toFixed(1)}%;background:${v.o ? "#cfccc4" : v === v0 ? "#1b8253" : "#94a3b8"}"><em>${mi(v.tot)}</em></div><span>${this.esc(v.rot)}</span></div>`).join("")}</div><div class="rd-leg">Forecast do ano em cada versão (R$ mi)</div></div>`;
+        }
+        fc = sec("forecast", "4. Forecast", ed(tx.forecast_frase) + (tabF || evo ? `<div class="rd-2">${tabF || "<div></div>"}${evo}</div>` : ""));
+      }
+      const rod = `<div class="rd-rod"><span>Gerado pelo Integra (Orçamento › Acompanhamento por área) com os números de ${this.calcEm ? this.calcEm.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : new Date().toLocaleDateString("pt-BR")} · texto preparado com o IntegrA; as causas são hipóteses a confirmar</span><span class="rd-np"></span></div>`;
+      const corpo = cab + ks
+        + sec("resumo", "1. Resumo executivo", li(tx.resumo, "ul"), true)
+        + `<section class="rd-sec" data-k="grafico"><h2>Orçado × pago por mês<span class="rd-sx" contenteditable="false">× tirar seção</span></h2>${graf}</section>`
+        + sec("area", `2. Onde está o desvio (por ${porArea ? "área" : "empresa"})`, ed(tx.area_frase) + tabA)
+        + sec("desvios", "3. Os 5 maiores desvios por plano", tabD)
+        + fc
+        + sec("riscos", (fc ? "5" : "4") + ". Riscos", li(tx.riscos, "ul"), true)
+        + sec("proximos", (fc ? "6" : "5") + ". Próximos passos e pedidos à diretoria", li(tx.proximos, "ol"), true);
+      return `<div class="rd-pg">${corpo}${rod}</div>`;
+    },
+    /** Redistribui cabeçalho e seções pelas folhas (até 3); marca a última se passar. */
+    paginarRel(doc) {
+      if (!doc) return 0;
+      const blocos = [];
+      doc.querySelectorAll(".rd-pg").forEach((p) => [...p.children].forEach((c) => { if (!c.classList.contains("rd-rod")) blocos.push(c); }));
+      const rodHtml = (doc.querySelector(".rd-rod") || {}).outerHTML || "";
+      doc.innerHTML = "";
+      const nova = () => { const p = document.createElement("div"); p.className = "rd-pg"; p.innerHTML = rodHtml; doc.appendChild(p); return p; };
+      let pg = nova();
+      blocos.forEach((bk) => {
+        pg.insertBefore(bk, pg.querySelector(".rd-rod"));
+        if (bk.offsetTop + bk.offsetHeight > LIM_PG && bk.offsetTop > TOPO + 5) { pg = nova(); pg.insertBefore(bk, pg.querySelector(".rd-rod")); }
+      });
+      const pgs = [...doc.querySelectorAll(".rd-pg")];
+      pgs.forEach((p, i) => { const s = p.querySelector(".rd-np"); if (s) s.textContent = `${i + 1} / ${pgs.length}`; const ult = [...p.children].filter((c) => !c.classList.contains("rd-rod")).pop(); p.classList.toggle("cheia", !!ult && ult.offsetTop + ult.offsetHeight > LIM_PG); });
+      return pgs.length;
+    },
+    abaRelatorio() {
+      if (!document.getElementById("rd-css")) { const s = document.createElement("style"); s.id = "rd-css"; s.textContent = REL_CSS; document.head.appendChild(s); }
+      const d = this.dados, b = this.baseAbas(), r = this.relLer();
+      const faltam = [!d.areas && !d.areasErro ? "a separação por área" : "", b.f && !d.versoes && !d.versoesErro ? "as versões do forecast" : ""].filter(Boolean);
+      if (b.f && !d.versoes && !d._versLendo && !d.versoesErro) setTimeout(() => this.carregarVersoes(), 50);
+      const prep = faltam.length ? `Preparando ${faltam.join(" e ")}…` : "";
+      const btGerar = `<button type="button" class="rd-b o" ${this._relGerando || prep ? "disabled" : ""} onclick="${NOME}.gerarRelatorio()">${this._relGerando ? "Escrevendo… (até 30 s)" : r ? "✦ Gerar de novo" : "✦ Gerar relatório"}</button>`;
+      const erro = this._relErro ? `<div class="rd-aviso" style="background:#fee2e2;border-color:#fca5a5;color:#991b1b">${this.esc(this._relErro)}</div>` : "";
+      if (!r) return erro + `<div class="rd-ini"><h3>Relatório para a diretoria</h3><div>O IntegrA escreve, com os números desta tela, um documento de 2 páginas:</div><ul><li>resumo executivo e os 4 números do ano</li><li>onde está o desvio (por área) e os 5 maiores desvios com a causa provável</li><li>forecast, riscos e próximos passos</li></ul><div style="margin-bottom:12px">Depois você edita o texto, tira ou acrescenta trechos e baixa em PDF.</div>${btGerar}<div class="oab-mini" style="margin-top:8px">${prep || "Conta como 1 pergunta ao IntegrA."}</div></div>`;
+      const ed = !!this._relEditando, hist = (this._relHist || []).length;
+      const mudou = r.corte !== this.corteTela();
+      const quando = new Date(r.geradoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const tb = ed ? `<span class="rd-tb"><button type="button" onmousedown="event.preventDefault();document.execCommand('bold')"><b>B</b></button><button type="button" onmousedown="event.preventDefault();document.execCommand('italic')"><i>I</i></button><span class="rd-lock">🔒 tabelas e números vêm da tela</span></span>` : "";
+      setTimeout(() => this.ligarRel(), 0);
+      return erro + (mudou ? `<div class="rd-aviso">Os números da tela mudaram desde este relatório (gerado em ${quando}). Gere de novo para atualizar as tabelas e o texto.</div>` : "")
+        + `<div class="rd-bar">${btGerar}<button type="button" class="rd-b ${ed ? "on" : ""}" onclick="${NOME}.editarRel()">${ed ? "✓ Concluir edição" : "✎ Editar"}</button>${tb}<button type="button" class="rd-b" ${hist ? "" : "disabled"} onclick="${NOME}.desfazerRel()">↶ Desfazer</button><button type="button" class="rd-b" ${r.editado ? "" : "disabled"} onclick="${NOME}.originalRel()">Voltar ao texto gerado</button><button type="button" class="rd-b p" onclick="${NOME}.pdfRelatorio()">${this._relPdf ? "Gerando PDF…" : "⬇ Baixar PDF"}</button>
+          <span class="info">Texto do IntegrA de ${quando}${r.info && this.ehAdmin() ? " · " + this.esc(r.info) : ""} · <span id="rd-npag"></span> · rascunho salvo neste navegador</span></div>
+          <div class="rd-doc ${ed ? "rd-edit" : ""}" id="rd-doc">${r.html}</div>`;
+    },
+    /** Liga edição, paginação e gravação do rascunho na folha desenhada. */
+    ligarRel() {
+      const doc = document.getElementById("rd-doc");
+      if (!doc || doc._lig) return;
+      doc._lig = true;
+      const ed = !!this._relEditando;
+      doc.querySelectorAll(".rd-ed").forEach((e) => { e.contentEditable = ed ? "true" : "false"; });
+      const np = this.paginarRel(doc), info = document.getElementById("rd-npag");
+      if (info) info.innerHTML = np > 3 ? `<b style="color:#b45309">${np} páginas: passou de 3, tire algum trecho</b>` : `${np} de no máximo 3 páginas`;
+      if (!ed) return;
+      let tm = null;
+      const salvar = (estrutura) => {
+        const r = this.relLer(); if (!r) return;
+        if (estrutura) { (this._relHist = this._relHist || []).push(r.html); if (this._relHist.length > 30) this._relHist.shift(); }
+        doc.querySelectorAll(".rd-ed").forEach((e) => e.removeAttribute("contenteditable"));
+        r.html = doc.innerHTML; r.editado = r.html !== r.original;
+        doc.querySelectorAll(".rd-ed").forEach((e) => { e.contentEditable = "true"; });
+        this.relGravar(r);
+      };
+      doc.addEventListener("focusin", (ev) => { if (ev.target.classList && ev.target.classList.contains("rd-ed")) { const r = this.relLer(); if (r) { (this._relHist = this._relHist || []).push(r.html); } } });
+      doc.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { salvar(false); const n = this.paginarRel(doc); if (info) info.innerHTML = n > 3 ? `<b style="color:#b45309">${n} páginas: passou de 3, tire algum trecho</b>` : `${n} de no máximo 3 páginas`; }, 700); });
+      doc.addEventListener("click", (ev) => {
+        const el = ev.target;
+        if (el.classList.contains("rd-x")) { const blk = el.closest("li") || el.closest(".rd-ed"); salvar(true); if (el.closest("td")) el.closest(".rd-ed").innerHTML = '<span class="rd-x" contenteditable="false">×</span>'; else blk.remove(); salvar(false); this.render(); }
+        else if (el.classList.contains("rd-sx")) { salvar(true); el.closest(".rd-sec").remove(); salvar(false); this.render(); }
+        else if (el.classList.contains("rd-add")) {
+          salvar(true);
+          const sec = el.closest(".rd-sec"), lista = sec.querySelector(".rd-ul,.rd-ol"), novo = '<div class="rd-ed">Escreva aqui<span class="rd-x" contenteditable="false">×</span></div>';
+          if (lista) lista.insertAdjacentHTML("beforeend", `<li>${novo}</li>`); else el.insertAdjacentHTML("beforebegin", novo);
+          salvar(false); this.render();
+          setTimeout(() => { const e = [...document.querySelectorAll("#rd-doc .rd-ed")].filter((x) => x.textContent.startsWith("Escreva aqui")).pop(); if (e) { e.focus(); const s = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(e.firstChild); s.removeAllRanges(); s.addRange(rg); } }, 30);
+        }
+      });
+    },
+    editarRel() { this._relEditando = !this._relEditando; this.render(); },
+    desfazerRel() { const r = this.relLer(), h = this._relHist || []; if (!r || !h.length) return; r.html = h.pop(); r.editado = r.html !== r.original; this.relGravar(r); this.render(); },
+    originalRel() { const r = this.relLer(); if (!r || !confirm("Voltar ao texto que o IntegrA escreveu? As suas edições serão perdidas.")) return; (this._relHist = this._relHist || []).push(r.html); r.html = r.original; r.editado = false; this.relGravar(r); this.render(); },
+    async pdfRelatorio() {
+      const doc = document.getElementById("rd-doc");
+      if (!doc || this._relPdf) return;
+      this._relPdf = true;
+      const estava = doc.classList.contains("rd-edit");
+      try {
+        if (!window.html2canvas) throw new Error("O gerador de PDF não carregou. Recarregue a página.");
+        if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("O gerador de PDF não carregou. Recarregue a página.");
+        doc.classList.remove("rd-edit");
+        const pdf = new window.jspdf.jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+        const pgs = [...doc.querySelectorAll(".rd-pg")];
+        for (let i = 0; i < pgs.length; i++) {
+          pgs[i].classList.remove("cheia");
+          const cv = await window.html2canvas(pgs[i], { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+          if (i) pdf.addPage();
+          pdf.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 210, 297);
+        }
+        const area = this.nomeAreaRel().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        pdf.save(`Orcamento-${this.ano}-${area}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      } catch (e) { alert(e.message || String(e)); }
+      if (estava) doc.classList.add("rd-edit");
+      this._relPdf = false;
+      this.paginarRel(doc);
     }
   });
 
