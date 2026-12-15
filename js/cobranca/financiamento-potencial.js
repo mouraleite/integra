@@ -149,8 +149,8 @@
 .fp-st-item>svg{width:20px;height:20px;color:var(--color-primary,#004E33);flex:none}.fp-st-tx{flex:1;min-width:0;font-size:.85rem}.fp-st-tx .fp-meta{display:block;margin-top:2px}
 .fp-meta{color:#64748b;font-size:.76rem}.fp-foto{margin-top:8px;font-size:.82rem;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px}.fp-foto.velha{background:#fffbeb;border-color:#fcd34d;color:#78350f}.fp-st-prog .fp-st-tx{display:flex;flex-direction:column;gap:6px}.fp-prog-l{display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}.fp-prog-l span{overflow:hidden;text-overflow:ellipsis}.fp-prog-l em{font-style:normal;font-weight:700;color:var(--color-primary,#004E33)}.fp-st-prog .fp-barra{flex:none;width:100%;min-width:0}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
 .fp-bt{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:.82rem;white-space:nowrap}.fp-pri{background:var(--color-primary,#004E33);color:#fff;border-color:var(--color-primary,#004E33)}
-.fp-filtros{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
-.fp-filtros select,.fp-filtros input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros input{flex:1;min-width:220px}
+.fp-filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
+.fp-filtros select,.fp-filtros>input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros>input{flex:1;min-width:220px;height:40px;box-sizing:border-box}
 .fp-filtros .fp-qtd{align-self:center;color:#64748b;font-size:.8rem;margin-left:auto;white-space:nowrap}
 .fp-tabw{background:#fff;border-radius:var(--border-radius-md,10px);box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef;overflow:auto;max-height:70vh}
 .fp-tab{width:100%;border-collapse:collapse}.fp-tab th{position:sticky;top:0;z-index:2;background:#f1f5f3;text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.03em;color:#475569;padding:9px 10px}
@@ -217,8 +217,8 @@
         ${this.regras ? this.htmlRegras() : ""}
         ${this.htmlCartoes()}${this.htmlAnalise()}
         <div class="fp-filtros">
-          <select data-fpf="emp"><option value="">Todos os empreendimentos</option>${[...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => `<option value="${esc(cc)}"${this.filtro.emp === cc ? " selected" : ""}>${esc(cc)} · ${esc(n)}</option>`).join("")}</select>
-          <select data-fpf="sit"><option value="">Adimplentes e inadimplentes</option><option value="adimplente"${this.filtro.sit === "adimplente" ? " selected" : ""}>Adimplentes</option><option value="inadimplente"${this.filtro.sit === "inadimplente" ? " selected" : ""}>Inadimplentes</option></select>
+          ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: "fp-f-emp", label: "Empreendimento", items: [...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => ({ id: cc, label: n })), selectedId: this.filtro.emp || "TODOS", todos: { id: "TODOS", label: "Todos os empreendimentos" }, largura: "340px" }) : ""}
+          ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: "fp-f-sit", label: "Situação", semId: true, items: [{ id: "adimplente", label: "Adimplentes" }, { id: "inadimplente", label: "Inadimplentes" }], selectedId: this.filtro.sit || "TODOS", todos: { id: "TODOS", label: "Adimplentes e inadimplentes" }, largura: "260px" }) : ""}
           <input type="search" data-fpf="busca" placeholder="Buscar cliente, lote ou título" value="${esc(this.filtro.busca)}">
           ${this.filtro.aValidar ? `<span class="fp-filtro-val">Só os não validados <button type="button" data-fpavalx title="Mostrar todos">×</button></span>` : ""}<span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
         </div>
@@ -241,6 +241,11 @@
         this.render(); }));
       on("[data-fpavalx]", "click", () => { this.filtro.aValidar = false; this.render(); });
       on("select[data-fpf]", "change", (el) => { this.filtro[el.getAttribute("data-fpf")] = el.value; this.render(); });
+      // Filtros no padrão do Integra (mesmo campo do filtro de empresas: busca + seta + lista com o código).
+      if (window.MlSelectUnico) {
+        window.MlSelectUnico.bind("fp-f-emp", { onSelect: (id) => { this.filtro.emp = id === "TODOS" ? "" : id; this.render(); } });
+        window.MlSelectUnico.bind("fp-f-sit", { onSelect: (id) => { this.filtro.sit = id === "TODOS" ? "" : id; this.render(); } });
+      }
       on("input[data-fpf=busca]", "input", (el) => { this.filtro.busca = el.value; clearTimeout(this._tb); this._tb = setTimeout(() => { this.render(); const i = this.raiz().querySelector("input[data-fpf=busca]"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
       on("[data-fpver]", "click", (b) => this.ver(b.getAttribute("data-fpver")));
       on("[data-fpanalisar]", "click", () => this.analisarTudo());
