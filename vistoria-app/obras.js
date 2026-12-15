@@ -476,35 +476,48 @@
     const k = String(r.titulo);
     let cache = {};
     try { cache = JSON.parse(localStorage.getItem(CH_ORIG) || "{}") || {}; } catch (e) { cache = {}; }
-    if (cache[k] && cache[k].v === 1) { est.cauOrig[k] = cache[k]; pintar(); return; }
+    if (cache[k] && cache[k].v === 2) { est.cauOrig[k] = cache[k]; pintar(); return; }
     est.cauOrig[k] = { lendo: true }; pintar();
     try {
       if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível no app.");
-      const cau = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(k), 2);
-      const credor = cau && cau.creditorId != null ? cau.creditorId : r.creditorId;
-      const emissao = String((cau && cau.issueDate) || r.emissao || "").slice(0, 10);
+      /* 15/12/2026: /bills dá 403 para o usuário da API; o título da CAU é só tentativa (contrato e medição),
+         e a nota vem do bulk outcome (o mesmo do Dashboard de compras), filtrada pelo credor. */
+      let cau = null;
+      try { cau = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(k), 1); } catch (e) { cau = null; }
+      const credor = r.creditorId != null && r.creditorId !== "" ? r.creditorId : (cau && cau.creditorId);
+      const emissao = String(r.emissao || (cau && cau.issueDate) || "").slice(0, 10);
       const contrato = contratoDe(cau), medicao = cau && cau.measurementNumber != null ? String(cau.measurementNumber) : "";
-      if (!credor || !emissao) throw new Error("título sem credor ou emissão");
-      const ini = somaDias(emissao, -45), fim = somaDias(emissao, 45);
-      const L = [];
-      for (let off = 0; off < 1000; off += 200) {
-        const d = await window.siengeFetchWithRetry(`/bills?startDate=${ini}&endDate=${fim}&creditorId=${encodeURIComponent(credor)}&limit=200&offset=${off}`, 2);
-        const rs_ = (d && d.results) || [];
-        L.push(...rs_);
-        if (rs_.length < 200) break;
-      }
-      const cands = L.filter((b) => b && String(b.id) !== k && !NAO_NOTA[codDoc(b)]);
+      if (!emissao) throw new Error("título sem data de emissão");
+      const ini = somaDias(emissao, -3), fim = somaDias(emissao, 3);
+      let d;
+      try {
+        d = await window.siengeFetchWithRetry("/bulk-data/v1/outcome?startDate=" + encodeURIComponent(ini) + "&endDate=" + encodeURIComponent(fim)
+          + "&selectionType=I&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false", 2);
+      } catch (e) { throw new Error("O Sienge não liberou a consulta da nota para o usuário da API"); }
+      const L = (d && d.data) || (d && d.results) || (Array.isArray(d) ? d : []);
+      const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const mesmoCredor = (b) => (credor != null && b.creditorId != null) ? String(b.creditorId) === String(credor)
+        : (!!r.credor && norm(b.creditorName) === norm(r.credor));
+      const vistos = {};
+      const cands = L.filter((b) => {
+        if (!b) return false;
+        const id = String(b.billId != null ? b.billId : b.id);
+        if (id === k || vistos[id] || NAO_NOTA[codDoc(b)] || !mesmoCredor(b)) return false;
+        vistos[id] = 1; return true;
+      });
+      const emiDe = (b) => String(b.issueDate || "").slice(0, 10);
       const pontos = (b) => {
         let p = 0;
         if (contrato && contratoDe(b) === contrato) p += 4;
-        if (medicao && String(b.measurementNumber) === medicao) p += 4;
-        if (String(b.issueDate || "").slice(0, 10) === emissao) p += 2;
+        if (medicao && b.measurementNumber != null && String(b.measurementNumber) === medicao) p += 4;
+        if (emiDe(b) === emissao) p += 2;
         return p;
       };
-      const melhor = cands.map((b) => ({ b, p: pontos(b) })).filter((x) => x.p >= (contrato && medicao ? 8 : 2))
-        .sort((a, b) => b.p - a.p || Math.abs(new Date(a.b.issueDate) - new Date(emissao)) - Math.abs(new Date(b.b.issueDate) - new Date(emissao)))[0];
-      const o = melhor ? { v: 1, id: String(melhor.b.id), doc: codDoc(melhor.b), num: String(melhor.b.documentNumber || ""), valor: Number(melhor.b.totalInvoiceAmount) || 0,
-        emissao: String(melhor.b.issueDate || "").slice(0, 10), contrato, medicao, certeza: melhor.p >= 8 ? "medicao" : "data" } : { v: 1, nada: true, contrato, medicao };
+      const dist = (b) => Math.abs(new Date(emiDe(b) + "T12:00:00") - new Date(emissao + "T12:00:00"));
+      const melhor = cands.map((b) => ({ b, p: pontos(b) })).sort((a, b) => b.p - a.p || dist(a.b) - dist(b.b))[0];
+      const o = melhor ? { v: 2, id: String(melhor.b.billId != null ? melhor.b.billId : melhor.b.id), doc: codDoc(melhor.b), num: String(melhor.b.documentNumber || ""),
+        valor: Number(melhor.b.originalAmount != null ? melhor.b.originalAmount : (melhor.b.amount != null ? melhor.b.amount : melhor.b.totalInvoiceAmount)) || 0,
+        emissao: emiDe(melhor.b), contrato, medicao, certeza: melhor.p >= 8 ? "medicao" : "data" } : { v: 2, nada: true, contrato, medicao };
       est.cauOrig[k] = o;
       cache[k] = o;
       try { localStorage.setItem(CH_ORIG, JSON.stringify(cache)); } catch (e) {}

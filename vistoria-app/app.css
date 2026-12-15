@@ -545,7 +545,7 @@ button.vd-pf-lin.off { opacity: .45; }
 .ob-cau-res b { display: block; font-size: 1.15rem; color: #c2410c; }
 .ob-cau-res b.ok { color: #15803d; }
 .ob-cau-res span { font-size: .7rem; color: var(--suave); }
-.ob-cau-lista { max-height: 420px; overflow-y: auto; border-top: 1px solid var(--borda); }
+.ob-cau-lista { border-top: 1px solid var(--borda); }
 .ob-cau-lin { display: flex; gap: 10px; align-items: flex-start; padding: 9px 2px; border-bottom: 1px solid #eef2f0; }
 .ob-cau-lin input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--verde); }
 .ob-cau-tx { flex: 1; min-width: 0; }
@@ -558,7 +558,7 @@ button.vd-pf-lin.off { opacity: .45; }
 .ob-cau-tag.alerta { background: #fef2f2; color: #b91c1c; }
 .ob-cau-v { font-weight: 800; font-size: .85rem; white-space: nowrap; }
 .ob-cau-sep { font-size: .7rem; font-weight: 800; text-transform: uppercase; color: var(--suave); padding: 10px 2px 2px; }
-.ob-cau-acoes { display: flex; gap: 8px; margin: 10px 0 6px; }
+.ob-cau-acoes { display: flex; gap: 8px; margin: 10px 0 6px; position: sticky; bottom: calc(86px + env(safe-area-inset-bottom)); background: #fff; z-index: 2; padding: 10px 0; }
 .ob-cau-acoes .btn { flex: 1; }
 .ob-cau-acoes .btn:disabled { opacity: .45; }
 .btn.sec { background: #fff; color: var(--verde); border: 1px solid var(--verde); }
@@ -1019,7 +1019,7 @@ html, body { overscroll-behavior-y: contain; }
 .ob-cau-cab small { font-size: .68rem; color: var(--suave); font-weight: 600; }
 .ob-cau-lin { flex-wrap: wrap; }
 .ob-cau-corpo { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: flex-start; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
-.ob-cau-v { display: flex; flex-direction: column; align-items: flex-end; }
+.ob-cau-v { display: flex; flex-direction: column; align-items: flex-end; padding-right: 4px; }
 .ob-cau-v i { font-style: normal; font-size: .7rem; color: var(--suave); font-weight: 400; margin-top: 2px; }
 .ob-cau-lin.aberta { background: #f8fafc; }
 .ob-cau-orig { flex-basis: 100%; margin: 6px 0 2px 30px; padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid var(--borda); display: flex; align-items: center; gap: 10px; font-size: .75rem; }
