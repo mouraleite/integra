@@ -155,7 +155,7 @@
         d.versoes = out;
       } catch (e) { d.versoesErro = e.message || String(e); }
       d._versLendo = false; this._versPasso = "";
-      if (this.dados === d && this.abaN === "forecast") this.render();
+      if (this.dados === d && (this.abaN === "forecast" || this.abaN === "relatorio")) this.render();
     },
     /** Forecast de uma versão por área (precisa das áreas lidas), guardado na versão. */
     versaoPorArea(v) {
@@ -648,7 +648,7 @@
         }
         fc = sec("forecast", "4. Forecast", ed(tx.forecast_frase) + (tabF || evo ? `<div class="rd-2">${tabF || "<div></div>"}${evo}</div>` : ""));
       }
-      const rod = `<div class="rd-rod"><span>Gerado pelo Integra (Orçamento › Acompanhamento por área) com os números de ${this.calcEm ? this.calcEm.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : new Date().toLocaleDateString("pt-BR")} · texto preparado com o IntegrA; as causas são hipóteses a confirmar</span><span class="rd-np"></span></div>`;
+      const rod = `<div class="rd-rod"><span>Gerado pelo Integra (Orçamento › Acompanhamento por área) com os números de ${this.calcEm ? this.calcEm.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : new Date().toLocaleDateString("pt-BR")} · texto com o IntegrA</span><span class="rd-np"></span></div>`;
       const corpo = cab + ks
         + sec("resumo", "1. Resumo executivo", li(tx.resumo, "ul"), true)
         + `<section class="rd-sec" data-k="grafico"><h2>Orçado × pago por mês<span class="rd-sx" contenteditable="false">× tirar seção</span></h2>${graf}</section>`
