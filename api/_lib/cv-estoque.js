@@ -175,6 +175,28 @@ async function workflow(o) {
   return { endpoint: "", lista: null, tentativas };
 }
 
+/* 15/12/2026: cadastro de corretores (acesso do corretor pelo app). Só nomes de campos, valores de situação e
+   quantos registros têm CPF e e-mail preenchidos; nenhum valor pessoal sai daqui. */
+async function camposCorretores(o) {
+  const out = [];
+  for (const caminho of ["/v1/cvdw/corretores", "/v1/cadastros/corretores", "/v1/comercial/corretores", "/v1/cvdw/imobiliarias"]) {
+    try {
+      const j = await pagina(caminho, 1, Object.assign({}, o, { espera: 500 }));
+      const lista = Array.isArray(j) ? j : (j.dados || j.data || []);
+      const chaves = lista.length ? Object.keys(lista[0]) : [];
+      const valores = {};
+      chaves.filter((k) => /situa|status|ativo|bloque|restri|inativ/i.test(k)).forEach((k) => {
+        const vs = new Set(); lista.forEach((x) => { const v = x[k]; if (v != null && String(v).length <= 30) vs.add(String(v)); });
+        valores[k] = [...vs].slice(0, 20);
+      });
+      const preenchidos = {};
+      chaves.filter((k) => /cpf|documento|email|e_mail/i.test(k)).forEach((k) => { preenchidos[k] = lista.filter((x) => x[k] != null && String(x[k]).trim() !== "").length; });
+      out.push({ caminho, registros: lista.length, paginas: j.total_de_paginas || null, campos: chaves, valoresSituacao: valores, preenchidos });
+    } catch (e) { out.push({ caminho, erro: String(e.message || e).slice(0, 120) }); }
+  }
+  return out;
+}
+
 /** Nomes dos campos do CV e valores dos campos de situação (listas fixas do CV, não são dados pessoais). */
 async function campos(o) {
   const out = {};
@@ -189,24 +211,7 @@ async function campos(o) {
     });
     out[nome] = { campos: chaves, valoresSituacao: valores, paginas: j.total_de_paginas || null };
   }
-  // 15/12/2026: cadastro de corretores (acesso do corretor pelo app). Só nomes de campos, valores de situação e
-  // quantos registros têm CPF e e-mail preenchidos; nenhum valor pessoal sai daqui.
-  out.corretores = [];
-  for (const caminho of ["/v1/cvdw/corretores", "/v1/cadastros/corretores", "/v1/comercial/corretores", "/v1/cvdw/imobiliarias"]) {
-    try {
-      const j = await pagina(caminho, 1, Object.assign({}, o, { espera: 500 }));
-      const lista = Array.isArray(j) ? j : (j.dados || j.data || []);
-      const chaves = lista.length ? Object.keys(lista[0]) : [];
-      const valores = {};
-      chaves.filter((k) => /situa|status|ativo|bloque|restri|inativ/i.test(k)).forEach((k) => {
-        const vs = new Set(); lista.forEach((x) => { const v = x[k]; if (v != null && String(v).length <= 30) vs.add(String(v)); });
-        valores[k] = [...vs].slice(0, 20);
-      });
-      const preenchidos = {};
-      chaves.filter((k) => /cpf|documento|email|e_mail/i.test(k)).forEach((k) => { preenchidos[k] = lista.filter((x) => x[k] != null && String(x[k]).trim() !== "").length; });
-      out.corretores.push({ caminho, registros: lista.length, paginas: j.total_de_paginas || null, campos: chaves, valoresSituacao: valores, preenchidos });
-    } catch (e) { out.corretores.push({ caminho, erro: String(e.message || e).slice(0, 120) }); }
-  }
+  out.corretores = await camposCorretores(o);
   try { const w = await workflow(o); out.workflow = { endpoint: w.endpoint, itens: w.lista || [], tentativas: w.tentativas }; } catch (e) { out.workflow = { erro: e.message }; }
   return out;
 }
@@ -243,7 +248,14 @@ module.exports = async function handler(req, res) {
   try {
     if (nome !== "cv-estoque") {
       if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
-      return res.status(200).json(await rodar());
+      const t0 = Date.now();
+      const r = await rodar();
+      // 15/12/2026: uma vez por semana grava os campos do cadastro de corretores (sem dados pessoais) para conferência.
+      try {
+        const c = await lerDoc("cv_campos_corretores");
+        if (Date.now() - t0 < 35000 && (!c || Date.now() - Date.parse(c.em || 0) > 7 * 864e5)) await gravarDoc("cv_campos_corretores", { em: new Date().toISOString(), corretores: await camposCorretores({}) });
+      } catch (e) { console.warn("[cv-estoque] campos corretores: " + e.message); }
+      return res.status(200).json(r);
     }
     const email = String(req.integraEmail || "").trim().toLowerCase();
     if (!email) return res.status(401).json({ error: "Faça login no Integra." });
