@@ -150,7 +150,7 @@ function criarOrionAnalise(cfg) {
       .oan-res-g { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; align-items:start; }
       .oan-res-col { display:grid; gap:12px; align-content:start; min-width:0; } /* Empresas com Centros de custo embaixo */
       .oan-res-t col.cv { width:76px; } .oan-res-t col.cp { width:52px; } .oan-res-t col.cn, .oan-res-t col.cr, .oan-res-t col.ca { width:68px; } .oan-res-t.oan-res-a th:nth-child(4), .oan-res-t.oan-res-a tr.r td:nth-child(4) { color:#64748b; }
-      /* abaixo de 1600 px (notebook): só nome, Var e % (Real+FC e Orç ficam na dica da linha), para o nome não cortar */
+      /* abaixo de 1600 px (notebook): só nome, Var e % (Real+FCST e Orç ficam na dica da linha), para o nome não cortar */
       @media (max-width: 1599px) { .oan-res-t col.cn, .oan-res-t col.cr, .oan-res-t col.ca { width:0; } .oan-res-t.oan-res-a th:nth-child(4), .oan-res-t.oan-res-a tr.r td:nth-child(4) { padding:0 !important; font-size:0; overflow:hidden; visibility:hidden; border:0; } .oan-res-t th:nth-child(2), .oan-res-t th:nth-child(3), .oan-res-t tr.r td:nth-child(2), .oan-res-t tr.r td:nth-child(3) { padding:0 !important; font-size:0; overflow:hidden; visibility:hidden; border:0; } .oan-res-t col.cv { width:66px; } .oan-res-t col.cp { width:44px; } .oan-res-t td, .oan-res-t th { padding-left:6px; padding-right:6px; } }
       @media (max-width: 1199px) { .oan-res-g { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
       .oan-res-t { border:1px solid #e2e8f0; border-radius:12px; background:#fff; overflow:hidden; min-width:0; }
@@ -378,12 +378,12 @@ function criarOrionAnalise(cfg) {
   /** Orçado × realizado do ano anterior (pedido do Marcelo, 14/12/2026): no modo Orçado, com "Comparar com ano−1" ligado
    * e nenhum mês fechado no período (ano futuro ou YTG), a variação é Orçado − Real aa, sobre o Real aa. Fora disso, nada muda. */
   orcXant() { return !!cfg.grupoPermitido && this.modoOrc() && this.comAnt && !!(this.dados && this.dados.antL) && !this.mesesFechadosTela().length; },
-  /** Nome do ano anterior na comparação: "2026 real+FC" quando as abas compararam com o fechamento do ano anterior (pago até
-   * o corte + último forecast; decisão do Marcelo, 15/12/2026), senão "realizado 2026". curto = "26 real+FC" / "Real 26". */
+  /** Nome do ano anterior na comparação: "2026 real+FCST" quando as abas compararam com o fechamento do ano anterior (pago até
+   * o corte + último forecast; decisão do Marcelo, 15/12/2026), senão "realizado 2026". curto = "26 real+FCST" / "Real 26". */
   rotAnt(curto) {
     const a = Number(this.ano) - 1, aa = String(a).slice(2), d = this.dados;
     const f = !!(d && d.antFech && d.antL && d.antL === d.antFech.total && d.antFech.corte < 12);
-    return f ? `${curto ? aa : a} real+FC` : curto ? "Real " + aa : "realizado " + a;
+    return f ? `${curto ? aa : a} real+FCST` : curto ? "Real " + aa : "realizado " + a;
   },
   /** FY (ou meses escolhidos) no modo Orçado com meses fechados e abertos no período e o pago do ano já lido. */
   /** Corte da tela (14/12/2026, decisão do Marcelo): no modo Orçado da tela por área, o realizado vai até o último mês
@@ -1267,8 +1267,8 @@ function criarOrionAnalise(cfg) {
   R$(c) { const C = this.C(); const v = C.reais(c); const t = Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 }); return `${v < -0.5 ? "-" : ""}R$ ${t}`; },
 
   /** Nomes curtos do que se vê e da referência (cartões e cabeçalho da tabela). */
-  rotRef(d) { return (d.base === "forecast" ? "FC " : d.base === "realizado_ant" ? "REAL " : "ORÇ ") + d.anoRef; },
-  rotN(d) { return d.modo === "forecast" ? "FC " + this.ano : d.modo === "orcamento" ? "ORÇ " + this.ano : "REAL " + this.ano; },
+  rotRef(d) { return (d.base === "forecast" ? "FCST " : d.base === "realizado_ant" ? "REAL " : "ORÇ ") + d.anoRef; },
+  rotN(d) { return d.modo === "forecast" ? "FCST " + this.ano : d.modo === "orcamento" ? "ORÇ " + this.ano : "REAL " + this.ano; },
 
   /** Rótulo do período da tela: "YTD jan a jul", "FY jan a dez" ou os meses escolhidos ("mai a jul"). */
   rotPerTela() {
@@ -1527,10 +1527,10 @@ function criarOrionAnalise(cfg) {
     const S = this.series;
     const refT = this.rotRef(d);
     const blocos = [];
-    // tela por área (remodelagem, 12/12/2026): Real (Orçado) ou Real+FC (Forecast) × Orç e, com o botão, Real do ano anterior
+    // tela por área (remodelagem, 12/12/2026): Real (Orçado) ou Real+FCST (Forecast) × Orç e, com o botão, Real do ano anterior
     const yy2 = String(this.ano).slice(2), yyA = String(Number(this.ano) - 1).slice(2);
     const comA = !!cfg.grupoPermitido && this.comAnt && !!d.antL;
-    const tnA = this.modoOrc() ? "Real " + yy2 : "Real+FC " + yy2;
+    const tnA = this.modoOrc() ? "Real " + yy2 : "Real+FCST " + yy2;
     if (S.n || S.ref) blocos.push(cfg.grupoPermitido ? { n: "n", r: "ref", a: "ant", tn: tnA, tr: "Orç " + yy2, tv: "Var", ta: "Real " + yyA } : { n: "n", r: "ref", tn: this.rotN(d), tr: refT, tv: "VAR" });
     if (S.n_mldu || S.ref_mldu) blocos.push(cfg.grupoPermitido ? { n: "n_mldu", r: "ref_mldu", a: "ant_mldu", tn: "MLDU " + tnA, tr: "MLDU Orç " + yy2, tv: "Var MLDU", ta: "MLDU Real " + yyA } : { n: "n_mldu", r: "ref_mldu", tn: "MLDU " + this.rotN(d), tr: "MLDU " + refT, tv: "VAR MLDU" });
     const colsMes = blocos.reduce((s, b) => s + (S[b.n] ? 1 : 0) + (S[b.r] ? 1 : 0) + 1 + (comA ? 1 : 0), 0);
@@ -1544,7 +1544,7 @@ function criarOrionAnalise(cfg) {
       : this.MESES.map((m, i) => ({ t: m, i })).concat([{ t: "FY", k: "fy" }]);
     const areaCab = !!cfg.grupoPermitido;
     // tela por área (10/12/2026): "Real 26 / Orç 27 / Var" e meses "Jan", como na imagem aprovada
-    const curto = (t) => !areaCab ? t : String(t).replace(/\b(\d{2})(\d{2})\b/g, "$2").toLowerCase().replace(/(^|\s)(\S)/g, (m, a, c) => a + c.toUpperCase()).replace(/Mldu/g, "MLDU").replace(/\bFc\b/g, "FC");
+    const curto = (t) => !areaCab ? t : String(t).replace(/\b(\d{2})(\d{2})\b/g, "$2").toLowerCase().replace(/(^|\s)(\S)/g, (m, a, c) => a + c.toUpperCase()).replace(/Mldu/g, "MLDU").replace(/\bFc\b/g, "FCST");
     // Detalhamento (14/12/2026, pedido do Marcelo): no período da tela, "Orç fech." (orçado dos meses fechados, a base da
     // variação, quando difere do orçado do período) e "Peso" (parte da variação total); meses abertos do Orçado em cinza
     const mldT = this.visao === "consolidada";
@@ -1759,8 +1759,8 @@ function criarOrionAnalise(cfg) {
     const refNome = this.orcXant() ? this.rotAnt(false) : d.base === "realizado_ant" ? "ano anterior" : d.base === "forecast" ? "forecast" : "orçado";
     const LIM = C.SEMAFORO_IMATERIAL || 500000;
     const yy = (x) => String(x).slice(2);
-    const colN = cfg.grupoPermitido ? (this.modoOrc() ? "Real " + yy(this.ano) : "Real+FC") : d.modo === "forecast" ? "FC " + yy(this.ano) : d.modo === "orcamento" ? "Orç " + yy(this.ano) : "Real+FC";
-    const colR = (d.base === "realizado_ant" ? "Real " : d.base === "forecast" ? "FC " : "Orç ") + yy(d.anoRef);
+    const colN = cfg.grupoPermitido ? (this.modoOrc() ? "Real " + yy(this.ano) : "Real+FCST") : d.modo === "forecast" ? "FCST " + yy(this.ano) : d.modo === "orcamento" ? "Orç " + yy(this.ano) : "Real+FCST";
+    const colR = (d.base === "realizado_ant" ? "Real " : d.base === "forecast" ? "FCST " : "Orç ") + yy(d.anoRef);
     const colA = this.rotAnt(true), comA = !!cfg.grupoPermitido && this.comAnt && !!d.antL;
     const com3m = d.modo === "real_fc" && c >= 3;
     const mesesTxt = com3m ? [c - 3, c - 2, c - 1].map((i) => this.MESES[i].toLowerCase()).join(", ") : "";
@@ -2127,7 +2127,7 @@ function criarOrionAnalise(cfg) {
       return [...m.values()];
     };
     const folhasDe = (no) => { const out = []; const anda = (y) => { if (y.tipo === "plano") out.push(y); else (y.filhos || []).forEach(anda); }; anda(no); return out; };
-    // só os que têm valor no período (Real+FC, a partir de R$ 500); os só com orçado ficam de fora (pedido do Marcelo, 11/12/2026)
+    // só os que têm valor no período (Real+FCST, a partir de R$ 500); os só com orçado ficam de fora (pedido do Marcelo, 11/12/2026)
     // tela por área (Fase 4, 14/12/2026): os só com orçado aparecem no fim, em cinza, numa faixa própria
     let semReal = 0;
     const soOrc = [];

@@ -121,7 +121,7 @@
        cada nó e valPer, sem mês fechado, dá a variação orçado − ano anterior (orcXant). */
     podeCmp() { return !!(this.dados && !this.carregando && this.corteTela() === 0 && this.abaN !== "livre"); },
     cmp() { const d = this.dados; return !!(this.comAnt && d && d.antFech && d.antL === d.antFech.total && this.orcXant()); },
-    colAnt() { const a = Number(this.ano) - 1, d = this.dados; return d && d.antFech && d.antFech.corte < 12 ? `${a} real+FC` : `Real ${a}`; },
+    colAnt() { const a = Number(this.ano) - 1, d = this.dados; return d && d.antFech && d.antFech.corte < 12 ? `${a} real+FCST` : `Real ${a}`; },
     setCmpAnt(v) {
       const d = this.dados;
       if (!d) return;
