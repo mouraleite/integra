@@ -199,9 +199,8 @@
   }
   // Ao abrir sem conversa em andamento, fala a saudação (se a resposta em áudio estiver ligada) e convida a responder pelo microfone.
   let saudouNaAbertura = false;
-  // 15/12/2026: ninguém mandou áudio ainda, então a saudação não é falada (economiza a voz). Só resposta a áudio vira áudio.
+  // 15/12/2026: a saudação é falada ao abrir, mas sem convidar a pessoa a gravar (o microfone não pisca); espera ela digitar ou falar.
   function saudarFalando() {
-    return;
     if (saudouNaAbertura || est.msgs.length || !document.getElementById("pg-folha")) return;
     if (est.interno && est.interno.respostaEmAudio === false) return;
     saudouNaAbertura = true;
