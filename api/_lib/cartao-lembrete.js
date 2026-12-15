@@ -81,6 +81,9 @@ async function montar(cfg, hoje) {
 
 function corpoPessoa(pe) {
   const primeiro = String(pe.nome || "").trim().split(/\s+/)[0] || "";
+  // Prazo: 5 dias antes do vencimento da fatura (o mais cedo, se a pessoa tiver compras em mais de um cartão).
+  const vencs = [...pe.grupos.values()].map((g) => g.vencimento).filter(Boolean).sort();
+  const prazo = vencs.length ? new Date(Date.parse(vencs[0] + "T12:00:00Z") - 5 * 86400000).toISOString().slice(0, 10) : "";
   const td = 'style="padding:6px 10px;border-bottom:1px solid #e2e8f0;"';
   const blocos = [...pe.grupos.values()].map((g) => {
     const linhas = g.compras.slice().sort((a, b) => String(a.data).localeCompare(String(b.data))).map((c) => `<tr>
@@ -96,7 +99,7 @@ function corpoPessoa(pe) {
   }).join("");
   return `<div style="font-family:Arial,sans-serif;font-size:13px;color:#1c2e24;line-height:1.5;">
     <p>Olá${primeiro ? ", " + esc(primeiro) : ""},</p>
-    <p>As despesas abaixo, pagas com o cartão de crédito da empresa, ainda não têm título lançado no Sienge. Por favor, lance a nota fiscal de cada uma no Sienge, com a forma de pagamento cartão de crédito.</p>
+    <p>As despesas abaixo, pagas com o cartão de crédito corporativo, ainda não têm título lançado no Sienge. Por favor, lance a nota fiscal em sistema, com a forma de pagamento cartão de crédito${prazo ? " até <b>" + esc(dataBr(prazo)) + "</b>" : ""}.</p>
     ${blocos}
     <p style="margin-top:14px;">Obrigado!<br>Financeiro · Moura Leite</p>
     <p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · lista da última conferência da fatura.</p>
