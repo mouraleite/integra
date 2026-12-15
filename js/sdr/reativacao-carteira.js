@@ -94,6 +94,9 @@
 #${ROOT} .rc-topo { flex-wrap: nowrap; }
 #${ROOT} .rc-topo > div:first-child { flex: 1; min-width: 0; }
 #${ROOT} .rc-topo > .rc-acoes { margin-top: 0; flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-end; }
+/* 15/12/2026: lugar fixo para "Última busca"/Parar e largura fixa no botão: nada se mexe ao buscar. */
+#${ROOT} .rc-acoes .rc-slot { display: inline-flex; justify-content: flex-end; align-items: center; width: 170px; }
+#${ROOT} #rc-buscar { min-width: 172px; justify-content: center; }
 #${ROOT} .rc-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid #f1f5f9; }
 #${ROOT} .rc-rot { width: 110px; flex: none; font-weight: 700; font-size: .8rem; color: #334155; }
 #${ROOT} .rc-sel { max-width: 520px; height: 38px; }
@@ -419,7 +422,7 @@
         <div class="rc-card rc-filtros"><div class="rc-fgrid"><div class="rc-fcol">
           <div class="rc-topo"><div><h3>Reativação de carteira</h3>
             <p class="rc-sub">Clientes que já compraram da Moura Leite, moram perto do empreendimento e têm bom score. Black list, sub judice e atraso hoje nunca entram.</p></div>
-            <div class="rc-acoes">${!this.rodando && a && this.buscaEm ? `<span class="rc-sub" style="margin:0;white-space:nowrap" title="A última busca fica guardada neste navegador">Última busca: ${esc(new Date(this.buscaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</span>` : ""}${this.rodando ? `<button type="button" class="btn btn-outline" id="rc-parar">Parar</button>` : ""}
+            <div class="rc-acoes"><span class="rc-slot">${this.rodando ? `<button type="button" class="btn btn-outline" id="rc-parar">Parar</button>` : (a && this.buscaEm ? `<span class="rc-sub" style="margin:0;white-space:nowrap" title="A última busca fica guardada neste navegador">Última busca: ${esc(new Date(this.buscaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</span>` : "")}</span>
               <button type="button" class="btn btn-primary" id="rc-buscar" ${this.rodando || !e ? "disabled" : ""}>🔎 ${a ? "Buscar de novo" : "Buscar clientes"}</button></div></div>
           <div class="rc-linha"><span class="rc-rot">Empreendimento</span>
             ${emps === null ? `<span class="rc-sub" style="margin:0">Carregando os empreendimentos…</span>` : this.empsErro ? `<div class="rc-aviso">${esc(this.empsErro)}</div>`
