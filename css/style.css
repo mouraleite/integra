@@ -16714,7 +16714,11 @@ button.rel-travado::after { content: " 🔒"; }
 .rl-arg label, .rl-resp-lab { display: block; font-size: .78rem; font-weight: 700; color: #475569; margin: 10px 0 4px; }
 .rl-arg label { margin-top: 0; }
 .rl-arg textarea, .rl-resp-txt { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; font: inherit; font-size: .85rem; resize: vertical; }
-.rl-arg-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.rl-arg-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.rl-arg-acoes .btn, .rl-dec .btn { min-width: 132px; height: 40px; justify-content: center; }
+.rl-arg textarea { min-height: 76px; }
+.rl-dec { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.rl-dec[hidden] { display: none; }
 .rl-arg-msg { margin-right: auto; font-size: .8rem; }
 .rl-resp-caixa { background: #fff; border-radius: 14px; width: min(860px, 100%); max-height: 92vh; display: flex; flex-direction: column; box-shadow: 0 18px 40px rgba(0,0,0,.25); }
 .rl-resp-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid #e2e8f0; }

@@ -23510,11 +23510,12 @@ window.pintarPedidosLiberacaoReneg = function() {
         <textarea id="rl-arg-txt-${id}" rows="3" placeholder="Ex.: tente um sinal maior; o cliente já quebrou acordo antes…"></textarea>
         <div class="rl-arg-acoes">
           <span class="rl-arg-msg" id="rl-arg-msg-${id}"></span>
+          <button type="button" class="btn btn-outline rl-arg-voltar" onclick="window.renegArgumentoAbrir('${id}')" title="Fechar sem enviar">Voltar</button>
           <button type="button" class="btn btn-outline" onclick="window.renegConversaEnviar('${id}','argumentar')" title="O pedido continua aberto e o operador responde">Enviar ao operador</button>
           <button type="button" class="btn btn-cancel" onclick="window.renegConversaEnviar('${id}','recusar')">Recusar de vez</button>
         </div>
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+      <div class="rl-dec" id="rl-dec-${id}">
         <button type="button" class="btn btn-cancel" onclick="window.renegArgumentoAbrir('${id}')">Recusar</button>
         <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
       </div>
@@ -23583,6 +23584,9 @@ window.renegArgumentoAbrir = function(id) {
   const box = document.getElementById("rl-arg-" + id);
   if (!box) return;
   box.hidden = !box.hidden;
+  // 15/12/2026: com a caixa aberta, os botões dela substituem Recusar/Liberar (uma fileira só).
+  const dec = document.getElementById("rl-dec-" + id);
+  if (dec) dec.hidden = !box.hidden;
   if (!box.hidden) { const t = document.getElementById("rl-arg-txt-" + id); if (t) t.focus(); }
 };
 
