@@ -62,22 +62,206 @@
   }
   function visualizar(i) {
     const ctx = window._fichaMapasAtual; const it = ctx && ctx.itens[i]; if (!it) return;
-    if (typeof window.showProjectMap === "function") window.showProjectMap(it.url); else window.open(it.url, "_blank", "noopener");
+    const v = document.createElement("div");
+    v.className = "fm-modal fm-modal-cheio";
+    v.innerHTML = `<div class="fm-caixa"><div class="fm-topo"><div><h3>${esc(it.rot)}</h3><p>${esc([ctx.empId, ctx.empNome].filter(Boolean).join(" - "))}</p></div>
+      <button type="button" class="btn btn-fechar">Fechar</button></div><div class="fm-zoom fm-zoom-cheio"></div></div>`;
+    const sair = () => { v.remove(); document.removeEventListener("keydown", tecla, true); };
+    const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); sair(); } };
+    v.querySelector(".btn-fechar").onclick = sair;
+    v.addEventListener("mousedown", (e) => { if (e.target === v) sair(); });
+    document.addEventListener("keydown", tecla, true);
+    document.body.appendChild(v);
+    montarVisor(v.querySelector(".fm-zoom"), it);
   }
   function novaAba(i) {
     const ctx = window._fichaMapasAtual; const it = ctx && ctx.itens[i]; if (it) window.open(it.url, "_blank", "noopener");
   }
 
-  // Conteúdo do visualizador do mapa do projeto (lado direito).
+  // Conteúdo do visualizador do mapa do projeto (lado direito). 15/12/2026: visor próprio (pdf.js → imagem com zoom e arrastar).
   function visorHtml(ctx) {
     if (!ctx.itens.length) {
       return `<div class="fm-vazio"><i data-lucide="map-off"></i><strong>Nenhum mapa no Projeto urbanístico para este empreendimento.</strong><span>Envie em Configurações › Projeto urbanístico.</span></div>`;
     }
-    const it = ctx.itens[ctx.sel] || ctx.itens[0];
-    return ehImagem(it.nome)
-      ? `<div class="fm-img"><img src="${esc(it.url)}" alt="${esc(it.rot)}"></div>`
-      : `<iframe src="${esc(it.url)}" title="${esc(it.rot)}"></iframe>`;
+    return `<div class="fm-zoom" data-fmvisor="${ctx.sel}"><div class="fm-carregando">Abrindo o mapa…</div></div>`;
   }
+
+  /* ---------- visor com zoom (roda do mouse), arrastar e "Ajustar" ---------- */
+  const cacheImg = new Map(); // url → Promise<{src, w, h}>
+  function pdfjs() { return window.pdfjsLib || window["pdfjs-dist/build/pdf"] || null; }
+  function rasterizar(url, nome) {
+    if (cacheImg.has(url)) return cacheImg.get(url);
+    const pr = (async () => {
+      if (ehImagem(nome)) {
+        const img = new Image();
+        await new Promise((ok, erro) => { img.onload = ok; img.onerror = () => erro(new Error("Não abriu a imagem.")); img.src = url; });
+        return { src: url, w: img.naturalWidth, h: img.naturalHeight };
+      }
+      const lib = pdfjs();
+      if (!lib) throw new Error("Leitor de PDF indisponível.");
+      const doc = await lib.getDocument({ url }).promise;
+      const pg = await doc.getPage(1);
+      const v1 = pg.getViewport({ scale: 1 });
+      // Alta resolução para dar zoom sem borrar, com teto de ~36 milhões de pixels.
+      let esc_ = Math.min(8000 / Math.max(v1.width, v1.height), Math.sqrt(36e6 / (v1.width * v1.height)));
+      esc_ = Math.max(1, esc_);
+      const vp = pg.getViewport({ scale: esc_ });
+      const cv = document.createElement("canvas");
+      cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+      const c2 = cv.getContext("2d");
+      c2.fillStyle = "#fff"; c2.fillRect(0, 0, cv.width, cv.height);
+      await pg.render({ canvasContext: c2, viewport: vp }).promise;
+      const blob = await new Promise((ok) => cv.toBlob(ok, "image/png"));
+      return { src: URL.createObjectURL(blob), w: cv.width, h: cv.height };
+    })();
+    cacheImg.set(url, pr);
+    pr.catch(() => cacheImg.delete(url));
+    return pr;
+  }
+  async function montarVisor(el, it) {
+    if (!el || !it) return;
+    el.innerHTML = `<div class="fm-carregando">Abrindo o mapa…</div>`;
+    let r;
+    try { r = await rasterizar(it.url, it.nome); }
+    catch (e) {
+      el.innerHTML = `<iframe src="${esc(it.url)}#view=Fit&navpanes=0&pagemode=none" title="${esc(it.rot)}"></iframe>`;
+      return;
+    }
+    el.innerHTML = `<img class="fm-zimg" src="${esc(r.src)}" alt="${esc(it.rot)}" draggable="false">
+      <div class="fm-zbar">
+        <button type="button" data-fmz="-" title="Diminuir">−</button>
+        <span data-fmzp>100%</span>
+        <button type="button" data-fmz="+" title="Aumentar">+</button>
+        <button type="button" data-fmz="fit" title="Ver o mapa inteiro">Ajustar</button>
+      </div>
+      <div class="fm-zdica">Roda do mouse: zoom · arraste para mover · duplo clique: aproximar</div>`;
+    const img = el.querySelector(".fm-zimg");
+    const st = { k: 1, x: 0, y: 0, fit: 1 };
+    const aplicar = () => {
+      img.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.k})`;
+      const p = el.querySelector("[data-fmzp]"); if (p) p.textContent = Math.round(st.k / st.fit * 100) + "%";
+    };
+    const ajustar = () => {
+      const W = el.clientWidth, H = el.clientHeight;
+      if (!W || !H) return;
+      st.fit = Math.min(W / r.w, H / r.h) * 0.98;
+      st.k = st.fit; st.x = (W - r.w * st.k) / 2; st.y = (H - r.h * st.k) / 2;
+      aplicar();
+    };
+    const zoom = (f, cx, cy) => {
+      const W = el.clientWidth, H = el.clientHeight;
+      if (cx == null) { cx = W / 2; cy = H / 2; }
+      const nk = Math.max(st.fit * 0.5, Math.min(st.fit * 40, st.k * f));
+      const f2 = nk / st.k;
+      st.x = cx - (cx - st.x) * f2; st.y = cy - (cy - st.y) * f2; st.k = nk;
+      aplicar();
+    };
+    img.style.transformOrigin = "0 0";
+    img.style.width = r.w + "px"; img.style.height = r.h + "px";
+    ajustar();
+    el.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const b = el.getBoundingClientRect();
+      zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - b.left, e.clientY - b.top);
+    }, { passive: false });
+    el.addEventListener("dblclick", (e) => { const b = el.getBoundingClientRect(); zoom(2, e.clientX - b.left, e.clientY - b.top); });
+    let arr = null;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".fm-zbar")) return;
+      arr = { px: e.clientX, py: e.clientY, x: st.x, y: st.y }; el.setPointerCapture(e.pointerId); el.classList.add("is-arrastando");
+    });
+    el.addEventListener("pointermove", (e) => { if (!arr) return; st.x = arr.x + e.clientX - arr.px; st.y = arr.y + e.clientY - arr.py; aplicar(); });
+    const solta = () => { arr = null; el.classList.remove("is-arrastando"); };
+    el.addEventListener("pointerup", solta); el.addEventListener("pointercancel", solta);
+    el.querySelector(".fm-zbar").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-fmz]"); if (!b) return;
+      const v = b.dataset.fmz;
+      if (v === "fit") ajustar(); else zoom(v === "+" ? 1.4 : 1 / 1.4);
+    });
+    if (window.ResizeObserver) { let w0 = el.clientWidth; new ResizeObserver(() => { if (Math.abs(el.clientWidth - w0) > 4) { w0 = el.clientWidth; ajustar(); } }).observe(el); }
+  }
+  function montarVisores(raiz) {
+    const ctx = window._fichaMapasAtual; if (!ctx) return;
+    (raiz || document).querySelectorAll("[data-fmvisor]").forEach((el) => {
+      if (el.dataset.fmok) return; el.dataset.fmok = "1";
+      montarVisor(el, ctx.itens[+el.dataset.fmvisor] || ctx.itens[0]);
+    });
+  }
+
+  /* ---------- Google Maps do bairro com o contorno (OpenStreetMap) ---------- */
+  const normTxt = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+  function partesEmp(empNome, empId) {
+    let n = String(empNome || (typeof window.knownCostCenterName === "function" ? window.knownCostCenterName(empId) : "") || "").trim();
+    n = n.replace(/^\s*\d{3,6}\s*-\s*/, "").replace(/_/g, " ").trim();
+    const p = n.split(/\s*-\s*/).map((x) => x.trim()).filter(Boolean);
+    return p.length >= 2 ? { cidade: p[0], bairro: p.slice(1).join(" ") } : { cidade: "", bairro: n };
+  }
+  const cacheBairro = new Map();
+  function acharBairro(bairro, cidade) {
+    const chave = normTxt(bairro + "|" + cidade);
+    if (cacheBairro.has(chave)) return cacheBairro.get(chave);
+    const pr = (async () => {
+      const busca = async (q) => {
+        const u = "https://nominatim.openstreetmap.org/search?format=jsonv2&polygon_geojson=1&addressdetails=1&countrycodes=br&limit=8&q=" + encodeURIComponent(q);
+        const r = await fetch(u, { headers: { "Accept-Language": "pt-BR" } });
+        return r.ok ? r.json() : [];
+      };
+      const cid = normTxt(cidade);
+      const daCidade = (x) => !cid || normTxt(x.display_name).includes(cid);
+      let lista = (await busca([bairro, cidade, "São Paulo", "Brasil"].filter(Boolean).join(", "))).filter(daCidade);
+      // Evita pegar a cidade de mesmo nome do bairro (ex.: bairro Novo Horizonte × cidade Novo Horizonte).
+      const ehCidade = (x) => ["city", "town", "municipality"].includes(x.addresstype) && normTxt(x.name) !== cid;
+      lista = lista.filter((x) => !ehCidade(x));
+      const poli = lista.find((x) => x.geojson && /Polygon/.test(x.geojson.type));
+      if (poli) return { tipo: "poligono", geo: poli.geojson, lat: +poli.lat, lon: +poli.lon };
+      const pt = lista[0];
+      if (pt) return { tipo: "ponto", lat: +pt.lat, lon: +pt.lon, bb: (pt.boundingbox || []).map(Number) };
+      if (cidade) {
+        const c = (await busca(cidade + ", São Paulo, Brasil"))[0];
+        if (c) return { tipo: "cidade", lat: +c.lat, lon: +c.lon };
+      }
+      return null;
+    })();
+    cacheBairro.set(chave, pr);
+    pr.catch(() => cacheBairro.delete(chave));
+    return pr;
+  }
+  async function montarGoogle(el) {
+    const q = el.dataset.fmq || "";
+    const embed = () => { el.innerHTML = `<iframe src="${esc(urlGoogle(q, true))}" title="Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`; };
+    if (!window.L) return embed();
+    let achado = null;
+    try { achado = await acharBairro(el.dataset.fmbairro || "", el.dataset.fmcidade || ""); } catch (e) {}
+    if (!achado) return embed();
+    el.innerHTML = `<div class="fm-gmap"></div><div class="fm-gleg"></div>`;
+    const box = el.querySelector(".fm-gmap");
+    const map = L.map(box, { zoomControl: true, attributionControl: false });
+    const ruas = L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] });
+    const sat = L.tileLayer("https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] });
+    map.setView([achado.lat, achado.lon], 15);
+    ruas.addTo(map);
+    L.control.layers({ "Mapa": ruas, "Satélite": sat }, {}, { position: "topright" }).addTo(map);
+    const estilo = { color: "#dc2626", weight: 3, fillColor: "#dc2626", fillOpacity: 0.08, dashArray: "6 4" };
+    let forma, leg;
+    if (achado.tipo === "poligono") {
+      forma = L.geoJSON(achado.geo, { style: estilo }).addTo(map);
+      leg = "Contorno do bairro (OpenStreetMap)";
+    } else {
+      let raio = achado.tipo === "cidade" ? 2500 : 700;
+      const bb = achado.bb;
+      if (bb && bb.length === 4) raio = Math.max(raio, Math.min(3000, map.distance([bb[0], bb[2]], [bb[1], bb[3]]) / 2));
+      forma = L.circle([achado.lat, achado.lon], Object.assign({ radius: raio }, estilo)).addTo(map);
+      leg = achado.tipo === "cidade" ? "Bairro não localizado: círculo na cidade" : "Área aproximada do bairro";
+    }
+    map.fitBounds(forma.getBounds(), { padding: [30, 30] });
+    el.querySelector(".fm-gleg").textContent = leg;
+    if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(box);
+  }
+  function montarGoogles(raiz) {
+    (raiz || document).querySelectorAll("[data-fmq]").forEach((el) => { if (el.dataset.fmok) return; el.dataset.fmok = "1"; montarGoogle(el); });
+  }
+  function montar(raiz) { montarGoogles(raiz); montarVisores(raiz); icones(); }
+
   function chipsHtml(ctx) {
     if (!ctx.itens.length) return "";
     const i = ctx.sel;
@@ -91,8 +275,9 @@
   // Painel lado a lado: Google Maps do bairro | mapa do projeto.
   function painelHtml(ctx) {
     const q = buscaGoogle(ctx.empNome, ctx.empId);
+    const pe = partesEmp(ctx.empNome, ctx.empId);
     const google = q
-      ? `<iframe src="${esc(urlGoogle(q, true))}" title="Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`
+      ? `<div class="fm-gbox" data-fmq="${esc(q)}" data-fmbairro="${esc(pe.bairro)}" data-fmcidade="${esc(pe.cidade)}"><div class="fm-carregando">Localizando o bairro…</div></div>`
       : `<div class="fm-vazio"><strong>Sem nome do empreendimento para buscar no Google Maps.</strong></div>`;
     return `<div class="fm-painel">
       <section class="fm-col">
@@ -115,7 +300,7 @@
       col.querySelector("header").insertAdjacentHTML("beforeend", chipsHtml(ctx));
       col.querySelector(".fm-visor").innerHTML = visorHtml(ctx);
     });
-    icones();
+    montar();
   }
   function selecionar(i) { const ctx = window._fichaMapasAtual; if (!ctx || !ctx.itens[i]) return; ctx.sel = i; repintar(); }
 
@@ -139,7 +324,7 @@
     const ctx = await carregar(empId, unidade, bloco, empNome);
     const miolo = m.querySelector(".fm-miolo"); if (!miolo) return;
     miolo.innerHTML = painelHtml(ctx);
-    icones();
+    montar(miolo);
   }
 
   // Cartão da aba Vizinhos: lista com Visualizar e Baixar.
@@ -150,7 +335,7 @@
       <button type="button" class="btn btn-outline btn-sm" onclick="FichaMapas.baixar(${k})"><i data-lucide="download"></i> Baixar</button></td></tr>`).join("");
     return `<div class="fm-cartao">
       <div class="fm-cartao-topo"><strong><i data-lucide="map"></i> Mapa do empreendimento</strong>
-        <button type="button" class="btn btn-primary btn-sm" onclick="FichaMapas.abrirJanela(${JSON.stringify(ctx.empId).replace(/"/g, "&quot;")}, ${JSON.stringify(ctx.unidade).replace(/"/g, "&quot;")}, ${JSON.stringify(ctx.empNome || "").replace(/"/g, "&quot;")}, ${JSON.stringify(String(bloco || "")).replace(/"/g, "&quot;")})"><i data-lucide="columns-2"></i> Ver com Google Maps</button></div>
+        ${ctx.itens.length ? `<button type="button" class="btn btn-primary btn-sm" onclick="FichaMapas.visualizar(0)"><i data-lucide="map"></i> Ver mapa</button>` : ""}</div>
       ${ctx.itens.length ? `<table class="cc-table fm-tabela"><thead><tr><th>Mapa</th><th>Arquivo</th><th class="is-center">Ações</th></tr></thead><tbody>${linhas}</tbody></table>`
         : `<p class="fm-sem">Nenhum mapa no Projeto urbanístico para este empreendimento${ctx.erro ? " (" + esc(ctx.erro) + ")" : ""}.</p>`}
     </div>`;
@@ -168,13 +353,13 @@
       }
       const ctx = await carregar(lote.enterpriseId, lote.unitName, lote.blocoUnidade, lote.enterpriseName);
       el.innerHTML = (lote.seletorHtml || "") + `<div class="fm-aba-info">${esc([ctx.empId, ctx.empNome].filter(Boolean).join(" - "))}${ctx.unidade ? " · lote " + esc(ctx.unidade) : ""}</div>` + painelHtml(ctx);
-      icones();
+      montar(el);
     } catch (e) {
       el.innerHTML = `<div class="fm-sem" style="color:#b91c1c">Não foi possível carregar os mapas: ${esc(e && e.message)}</div>`;
     }
   }
 
-  window.FichaMapas = { buscaGoogle, carregar, painelHtml, cartaoHtml, abrirJanela, fechar, selecionar, sel: () => (window._fichaMapasAtual ? window._fichaMapasAtual.sel : 0), visualizar, baixar, novaAba, renderAba };
+  window.FichaMapas = { buscaGoogle, carregar, painelHtml, cartaoHtml, abrirJanela, fechar, selecionar, sel: () => (window._fichaMapasAtual ? window._fichaMapasAtual.sel : 0), visualizar, baixar, novaAba, renderAba, montar };
   window.fichaMapasSemKmz = abrirJanela;
   window.renderMapaEmpTab = renderAba;
 })();

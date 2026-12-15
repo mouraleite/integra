@@ -16855,3 +16855,19 @@ button.rel-travado::after { content: " 🔒"; }
 #portal-parceiro-root .pp2-filtro label svg { width: 14px; height: 14px; }
 #portal-parceiro-root .pp2-filtro select { width: auto; min-width: 320px; max-width: 520px; height: 36px; font-size: 0.85rem; font-weight: 600; }
 #portal-parceiro-root .pp2-filtro-n { font-size: 0.74rem; color: #94a3b8; }
+
+/* Mapas do empreendimento (15/12/2026): contorno do bairro e visor com zoom */
+.fm-gbox { position: absolute; inset: 0; }
+.fm-gmap { position: absolute; inset: 0; }
+.fm-gleg { position: absolute; left: 10px; bottom: 10px; z-index: 500; background: rgba(255,255,255,.92); border: 1px solid #fecaca; color: #b91c1c; font-size: .74rem; font-weight: 700; padding: 4px 9px; border-radius: 6px; }
+.fm-gleg:empty { display: none; }
+.fm-zoom { position: absolute; inset: 0; overflow: hidden; background: #eef2f7; cursor: grab; touch-action: none; user-select: none; }
+.fm-zoom.is-arrastando { cursor: grabbing; }
+.fm-zimg { position: absolute; left: 0; top: 0; max-width: none; box-shadow: 0 2px 10px rgba(15,23,42,.15); background: #fff; image-rendering: auto; }
+.fm-zbar { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: flex; align-items: center; gap: 2px; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 3px; box-shadow: 0 2px 8px rgba(15,23,42,.12); }
+.fm-zbar button { border: 0; background: transparent; min-width: 30px; height: 28px; border-radius: 6px; font-weight: 700; color: #105436; cursor: pointer; font-size: .85rem; padding: 0 8px; }
+.fm-zbar button:hover { background: #e8f5ee; }
+.fm-zbar span { min-width: 46px; text-align: center; font-size: .76rem; color: #475569; font-weight: 600; }
+.fm-zdica { position: absolute; left: 10px; bottom: 12px; z-index: 2; font-size: .72rem; color: #64748b; background: rgba(255,255,255,.85); padding: 3px 8px; border-radius: 6px; }
+.fm-modal-cheio { z-index: 9995; }
+.fm-zoom-cheio { position: relative; flex: 1; }
