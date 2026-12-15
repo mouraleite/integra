@@ -1001,7 +1001,14 @@
   if (A._abasOk) return; // carregado uma vez só (não embrulhar duas vezes)
   A._abasOk = true;
   const htmlAbasAreaVelho = A.htmlAbasArea;
-  A.htmlAbasArea = function () { this.estilosAbas(); return `<div class="oab">${this.topoAbas()}${this.barraAbas()}</div>` + htmlAbasAreaVelho.call(this); };
+  A.htmlAbasArea = function () {
+    this.estilosAbas();
+    // Análise livre só com o Detalhamento (pedido do Marcelo, 15/12/2026): o Resumo das abas já faz esse papel
+    if (this.abaN === "livre") this.aba = "detalhe";
+    let h = htmlAbasAreaVelho.call(this);
+    if (this.abaN === "livre") h = h.replace(/<button[^>]*setAba\('resumo'\)[^>]*>Resumo<\/button>/, "");
+    return `<div class="oab">${this.topoAbas()}${this.barraAbas()}</div>` + h;
+  };
   // Atualizar ou trocar de ano nas abas desliga o "Comparar com" (a comparação das abas é lida à parte, carregarAntFech)
   const calcularVelho = A.calcular;
   A.calcular = function () {
