@@ -130,30 +130,56 @@
       if (d.antFech) { d.antL = d.antFech.total; return this.render(); }
       this.carregarAntFech();
     },
+    /** Chave do que foi lido: ano + departamentos + tipo (o recorte da tela; as empresas são as que cada ano tem). */
+    chaveLida(ano, depts, tipo) { return [ano, (depts || []).map(String).sort().join(","), tipo].join("|"); },
+    /** "Atualizar" das abas: lê tudo de novo, sem reaproveitar o ano anterior guardado (15/12/2026). */
+    atualizarTudo() { this._anosLidos = null; this._antCache = {}; this.calcular(); },
     async carregarAntFech() {
       const d = this.dados;
       if (!d || d._antLendo) return;
-      d._antLendo = true; d.antErro = ""; this.render();
+      const ano = Number(d.ano) - 1, chave = this.chaveLida(ano, d.depts, d.tipo, d.empresas);
+      const pronto = (this._antCache || {})[chave];
+      if (pronto) { d.antFech = pronto; d.antL = this.comAnt ? pronto.total : null; d.antReuso = pronto.reuso || "guardado"; this._base = null; this._nomesPl = null; return this.render(); }
+      // ano anterior já aberto nesta sessão, com o mesmo recorte: reaproveita o pago, o forecast e o rateio (pedido do Marcelo, 15/12/2026)
+      const lidos = this._anosLidos || {}, prev = lidos[chave] || null;
+      d._antLendo = true; d.antErro = ""; d._antIni = Date.now(); d._antN = 1; d._antPasso = prev ? "" : `pago de ${ano} por área no Sienge`;
+      this.render(); this.relogioAnt();
       try {
-        const C = this.C(), R = this.R(), ano = Number(d.ano) - 1, hoje = new Date(), y = hoje.getFullYear();
+        const C = this.C(), R = this.R(), hoje = new Date(), y = hoje.getFullYear();
         const corte = ano < y ? 12 : ano > y ? 0 : hoje.getMonth(); // meses pagos do ano anterior: a mesma regra do corte da tela
         const lista = ((this.cadDep && this.cadDep.departamentos) || []).filter((x) => x.ativo !== false), perm = this.deptsPermitidos();
         const ids = (d.depts || perm || lista.map((x) => String(x.id))).map(String);
-        const pg = corte >= 1 ? await this.lerRealizadoAno(ano, d.empresas, ids, d.tipo, true) : Object.assign([], { porDept: {} });
         const v = C.versoesForecast(this.cabs.forecasts || [], ano, [d.tipo])[0];
-        let RG = null; const bruto = [];
+        // 1) pago do ano anterior por departamento
+        let pgD;
+        if (corte < 1) pgD = {};
+        else if (prev && prev.pagoL && prev.pagoL.porDept) pgD = prev.pagoL.porDept;
+        else pgD = (await this.lerRealizadoAno(ano, d.empresas, ids, d.tipo, true)).porDept || {};
+        if (this.dadosOrig() !== d) return;
+        // 2) regras e pesos do rateio das contas comuns (2026: realizado dos meses fechados, como a tela de 2026)
+        let RG = null, bruto = [];
         if (corte < 12 && v) {
-          RG = this.regrasDivisao(ids);
-          // contas comuns de 2026: pesos pelo realizado dos meses fechados, como a tela de 2026 faz
-          const cF = C.corteForecast(this.fechamento || [], ano);
-          if (RG.r26 && ano === 2026 && cF >= 1 && typeof R.buscarRapidoDept === "function") {
-            const r = await R.buscarRapidoDept(ano, cF, d.empresas), deptDe = this.deptDoRealizado(), memo = new Map();
-            const dDo = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
-            this.pesosRateio(r.alocacoes || [], RG.r26, dDo, RG.pesos);
+          if (prev && prev.areasRG) RG = prev.areasRG;
+          else {
+            d._antN = 2; d._antPasso = "rateio das contas comuns"; this.render();
+            RG = this.regrasDivisao(ids);
+            const cF = C.corteForecast(this.fechamento || [], ano);
+            if (RG.r26 && ano === 2026 && cF >= 1 && typeof R.buscarRapidoDept === "function") {
+              const r = await R.buscarRapidoDept(ano, cF, d.empresas), deptDe = this.deptDoRealizado(), memo = new Map();
+              const dDo = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
+              this.pesosRateio(r.alocacoes || [], RG.r26, dDo, RG.pesos);
+            }
           }
-          const doDept = (c) => ids.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
-          const docs = C.documentosVigentes((this.cabs.forecasts || []).filter(RG.porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: v.descricao, tipos: [d.tipo] });
-          for (const c of docs.docs) bruto.push({ c, ls: await this.lerLinhas("forecasts", c) });
+          if (this.dadosOrig() !== d) return;
+          // 3) última versão do forecast do ano anterior
+          if (prev && prev.brutos && prev.brutos.fc && String(prev.versao || "") === String(v.descricao)) bruto = prev.brutos.fc;
+          else {
+            const mv = String(v.descricao).match(/(\d+)\s*\+\s*(\d+)/);
+            d._antN = 3; d._antPasso = `forecast ${mv ? mv[1] + "+" + mv[2] : v.descricao}`; this.render();
+            const doDept = (c) => ids.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
+            const docs = C.documentosVigentes((this.cabs.forecasts || []).filter(RG.porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: v.descricao, tipos: [d.tipo] });
+            for (const c of docs.docs) bruto.push({ c, ls: await this.lerLinhas("forecasts", c) });
+          }
         }
         if (this.dadosOrig() !== d) return;
         const corta = (ls, de, ate) => (ls || []).map((l) => Object.assign({}, l, { m: (l.m || []).map((x, i) => (i >= de && i < ate ? Number(x) || 0 : 0)) }));
@@ -167,15 +193,39 @@
           });
           return corta(out, corte, 12);
         };
-        const porDept = {};
-        ids.forEach((id) => { porDept[id] = corta((pg.porDept || {})[id], 0, corte).concat(fcDe(id)); });
-        const total = corta(Array.from(pg), 0, corte).concat(fcDe(null));
+        const porDept = {}, pagoTot = [];
+        ids.forEach((id) => { const pl = corta(pgD[id], 0, corte); pl.forEach((l) => pagoTot.push(l)); porDept[id] = pl.concat(fcDe(id)); });
+        const total = pagoTot.concat(fcDe(null)); // total = soma das áreas (mesmas linhas)
         const m = v ? String(v.descricao).match(/(\d+)\s*\+\s*(\d+)/) : null;
-        d.antFech = { total, porDept, corte, versao: m ? `${m[1]}+${m[2]}` : (v ? v.descricao : "") };
+        const reuso = prev ? `${ano} aproveitado da tela já aberta` : "";
+        d.antFech = { total, porDept, corte, versao: m ? `${m[1]}+${m[2]}` : (v ? v.descricao : ""), reuso };
+        d.antReuso = reuso;
+        (this._antCache = this._antCache || {})[chave] = d.antFech;
         d.antL = this.comAnt ? total : null;
       } catch (e) { d.antErro = e.message || String(e); console.error(e); }
       d._antLendo = false; this._base = null; this._nomesPl = null; this.passo = "";
       if (this.dadosOrig() === d) this.render();
+    },
+    /** Tempo decorrido da leitura do ano anterior: atualiza só o texto da faixa, a cada segundo. */
+    relogioAnt() {
+      clearInterval(this._antRel);
+      this._antRel = setInterval(() => {
+        const d = this.dados, el = document.getElementById("oab-ant-t");
+        if (!d || !d._antLendo) { clearInterval(this._antRel); return; }
+        if (el) el.textContent = this.tempoAnt(d);
+      }, 1000);
+    },
+    tempoAnt(d) { const s = Math.max(0, Math.round((Date.now() - (d._antIni || Date.now())) / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; },
+    /** Faixa embaixo das abas enquanto o ano anterior é lido (ou se deu erro). */
+    faixaAnt() {
+      const d = this.dados, a = Number(this.ano) - 1;
+      if (!d || !this.comAnt) return "";
+      if (d.antErro) return `<div class="oab-fx err"><b>Não consegui ler ${a} para comparar.</b> ${this.esc(d.antErro)} <button type="button" class="oab-btn" onclick="${NOME}.dados.antErro='';${NOME}.carregarAntFech()">Tentar de novo</button></div>`;
+      if (!d._antLendo) return "";
+      const n = d._antN || 1;
+      return `<div class="oab-fx"><div class="oab-fx-l"><b>Lendo ${a} para comparar</b> · passo ${n} de 3: ${this.esc(d._antPasso || "")} · <span id="oab-ant-t">${this.tempoAnt(d)}</span></div>
+        <div class="oab-fx-b"><i style="width:${Math.round(((n - 0.5) / 3) * 100)}%"></i></div>
+        <div class="oab-mini">Na primeira vez pode levar alguns minutos. Pode usar a tela; os números de ${a} entram sozinhos quando terminar.</div></div>`;
     },
     /** Áreas com o ano anterior (fechamento) em cada uma; inclui as que só existiram no ano anterior. */
     areasN() {
@@ -321,7 +371,7 @@
 .oab-gr{display:flex;gap:10px;align-items:stretch;padding-top:30px}.oab-col{flex:1;display:flex;flex-direction:column;min-width:0}.oab-bars{flex:1;display:flex;gap:3px;align-items:flex-end}.oab-bo,.oab-bn{flex:1;position:relative;border-radius:3px 3px 0 0;min-height:1px}.oab-bo{background:#cfccc4}.oab-bn{background:#1b8253}.oab-bars em{position:absolute;top:-15px;left:50%;transform:translateX(-50%);font-size:10px;font-style:normal;color:#475569;white-space:nowrap}.oab-bn em{top:-28px;color:#105436;font-weight:700}.oab-m{text-align:center;font-size:12px;color:#64748b;padding:3px 0;border-radius:4px}.oab-nf{background:#fef3c7;color:#92400e}.oab-and{background:#f1f5f9;font-style:italic}.oab-leg{font-size:11px;color:#64748b;margin-top:6px}.oab-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px;vertical-align:-1px}
 .oab-mat td,.oab-mat th{font-size:11px;padding:3px 4px}.oab-mc{line-height:1.15}.oab-mc small{color:#94a3b8}.oab-cr{background:#fee2e2}.oab-cg{background:#dcfce7}.oab-cn{background:#fef3c7}.oab-c0{background:#f1f5f9}.oab-mc.f{color:#94a3b8;font-style:italic}.oab-nfh{background:#fef3c7;color:#92400e!important}.oab-spark{display:flex;gap:1px;align-items:flex-end;height:24px;width:66px}.oab-spark i{flex:1;display:block;min-height:1px}
 .oab-chips{display:flex;gap:6px;flex-wrap:wrap}.oab-chip{padding:7px 14px;border:1px solid #cbd5e1;border-radius:20px;font-size:13px;background:#fff;cursor:pointer}.oab-chip.on{background:#105436;color:#fff;border-color:#105436;font-weight:600}.oab-ev{display:flex;gap:8px;align-items:flex-end;height:200px;padding-top:20px}.oab-evc{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;cursor:pointer}.oab-evb{position:relative;border-radius:4px 4px 0 0;background:#94a3b8;min-height:1px}.oab-evb.on{background:#1b8253}.oab-evb.cp{background:#64748b}.oab-evb em{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:11px;font-style:normal;color:#334155;white-space:nowrap}.oab-evc span{font-size:11px;color:#64748b;margin-top:3px}
-.oab-seta{display:inline-block;width:18px;text-align:center;border-radius:4px;color:#105436}.oab-seta:hover{background:#dcfce7}.oab-car{padding:24px;text-align:center;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.oab-mini{font-size:12px;color:#64748b}`;
+.oab-fx{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:13px}.oab-fx.err{background:#fef2f2;border-color:#fecaca;color:#991b1b}.oab-fx-b{height:6px;background:#dbeafe;border-radius:4px;margin:8px 0 6px;overflow:hidden}.oab-fx-b i{display:block;height:100%;background:#3b82f6;border-radius:4px;transition:width .4s}.oab-seta{display:inline-block;width:18px;text-align:center;border-radius:4px;color:#105436}.oab-seta:hover{background:#dcfce7}.oab-car{padding:24px;text-align:center;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.oab-mini{font-size:12px;color:#64748b}`;
       document.head.appendChild(s);
     },
     barraAbas() {
@@ -338,9 +388,10 @@
       if (this.abaN === "livre") return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="r">Análise livre: a tela com todos os filtros. As outras abas voltam sempre ao padrão (ano e área).</span></div>`;
       const ia = window.OrionAnaliseIA && d ? window.OrionAnaliseIA.botao() : "";
       const aA = Number(this.ano) - 1, lendoA = d && d._antLendo;
-      const cmpSw = this.podeCmp() ? `<label class="moura-switch oaf-ant" style="margin-left:6px" title="Compara o orçado de ${this.esc(this.ano)} com ${aA}: pago até o último mês de ${aA} + o último forecast de ${aA} nos meses que faltam"><input type="checkbox" ${this.comAnt ? "checked" : ""} ${lendoA ? "disabled" : ""} onchange="${NOME}.setCmpAnt(this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">Comparar com ${aA}${lendoA ? " · lendo…" : ""}</span></label>` : "";
+      const dicaA = d && d.antReuso && this.comAnt ? `${d.antReuso}. ` : "";
+      const cmpSw = this.podeCmp() ? `<label class="moura-switch oaf-ant" style="margin-left:6px" title="${this.esc(dicaA)}Compara o orçado de ${this.esc(this.ano)} com ${aA}: pago até o último mês de ${aA} + o último forecast de ${aA} nos meses que faltam"><input type="checkbox" ${this.comAnt ? "checked" : ""} ${lendoA ? "disabled" : ""} onchange="${NOME}.setCmpAnt(this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">Comparar com ${aA}${lendoA ? ` · lendo ${d._antN || 1} de 3` : ""}</span></label>` : "";
       return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="oab-mini">Ano</span><select onchange="${NOME}.setAno(this.value)">${this.anosLista().map((a) => op(a, a, this.ano)).join("")}</select>${areaSel}${cmpSw}
-        <span class="r">${this.esc(info)}</span>${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.calcular()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
+        <span class="r">${this.esc(info)}</span>${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.atualizarTudo()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
     },
     /** Desenha as abas novas; false = Análise livre (a tela de antes desenha). */
     renderAbas(root) {
@@ -360,7 +411,7 @@
           corpo = this[f]();
         } catch (e) { corpo = `<div class="oab-car" style="color:#991b1b">Não consegui montar esta aba: ${this.esc(e.message || String(e))}</div>`; console.error(e); }
       }
-      root.innerHTML = `<div class="oab">${this.topoAbas()}${this.barraAbas()}${corpo}</div>`;
+      root.innerHTML = `<div class="oab">${this.topoAbas()}${this.barraAbas()}${this.faixaAnt()}${corpo}</div>`;
       if (window.lucide && lucide.createIcons) try { lucide.createIcons(); } catch (e) { /* ícones */ }
       if (this.dados && !this.carregando) {
         if (!this.dados.areas && !this.dados._areasLendo && !this.dados.areasErro) setTimeout(() => this.carregarAreas(), 50);
@@ -947,7 +998,14 @@
   A.htmlAbasArea = function () { this.estilosAbas(); return `<div class="oab">${this.topoAbas()}${this.barraAbas()}</div>` + htmlAbasAreaVelho.call(this); };
   // Atualizar ou trocar de ano nas abas desliga o "Comparar com" (a comparação das abas é lida à parte, carregarAntFech)
   const calcularVelho = A.calcular;
-  A.calcular = function () { if (this.abaN !== "livre") this.comAnt = false; return calcularVelho.apply(this, arguments); };
+  A.calcular = function () {
+    if (this.abaN !== "livre") this.comAnt = false;
+    // guarda o ano que sai (só o último), para a comparação do ano seguinte reaproveitar (15/12/2026)
+    const d = this.dados;
+    if (d && !this.carregando && d.pagoL && d.brutos && this._anosLidos !== null) this._anosLidos = { [this.chaveLida(Number(d.ano), d.depts, d.tipo, d.empresas)]: d };
+    else if (this._anosLidos === null) this._anosLidos = {};
+    return calcularVelho.apply(this, arguments);
+  };
   // fora da Análise livre, "abrir no Detalhamento" vira a análise rápida
   const irDetalheVelho = A.irDetalhe;
   A.irDetalhe = function (qual, termo) { if (this.abaN === "livre") return irDetalheVelho.call(this, qual, termo); return this.abrirItem(qual === "plano" ? "plano" : qual, termo); };
