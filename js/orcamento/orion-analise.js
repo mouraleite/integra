@@ -2020,12 +2020,14 @@ function criarOrionAnalise(cfg) {
     if (soma != null) cels.push(soma && x.v != null ? Math.round((x.v / soma) * 100) + "%" : "–");
     // "Comparar com o ano anterior" ligado: Real do ano anterior depois do orçado, só valor (Fase 4, 14/12/2026)
     if (D.comA) cels.splice(3, 0, `<span class="oan-ant">${fm(x.ant)}</span>`);
+    if (this.orcXant()) cels.splice(1, 1); // ano sem realizado comparado com o ano anterior: a coluna do realizado ficaria vazia
     return cels;
   },
   colunasRapida(D, nomeCol, comDesvio) {
     const c = [{ rot: nomeCol }, { rot: D.colN, cls: "is-right", larg: "110px" }, { rot: D.colR, cls: "is-right", larg: "110px" }, { rot: "Var", cls: "is-right", larg: "110px" }, { rot: "%", cls: "is-right", larg: "80px" }];
     if (comDesvio) c.push({ rot: "Do desvio", cls: "is-right", larg: "90px" });
     if (D.comA) c.splice(3, 0, { rot: D.colA, cls: "is-right", larg: "100px" });
+    if (this.orcXant()) c.splice(1, 1);
     return c;
   },
   /** Cabeçalho da janela em duas linhas: os filtros em cima e, menor, a dica do clique (Fase 4, 14/12/2026). */
@@ -2075,7 +2077,7 @@ function criarOrionAnalise(cfg) {
     if (cfg.grupoPermitido) {
       // remodelagem (12/12/2026): a janela recebe os filtros novos (modo, período, unidade, ano anterior)
       const modo = this.orcXant() ? `Orçado ${this.ano} × ${this.rotAnt(false).replace(/^realizado/, "Realizado")}` : this.modoOrc() ? `Orçado ${this.ano} × Realizado` : `Forecast ${this.rotForecast()} × Orçado ${this.ano}`;
-      return `${modo} · ${this.mesesSel() ? "" : D.rotP[D.per] + " "}${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""} · ${D.mld ? "Consolidada (MLDU)" : "Individual"} · ${this.uTxt()}${this.comAnt ? ` · com Realizado ${Number(this.ano) - 1}` : ""}`;
+      return `${modo} · ${this.mesesSel() ? "" : D.rotP[D.per] + " "}${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""} · ${D.mld ? "Consolidada (MLDU)" : "Individual"} · ${this.uTxt()}${this.comAnt && !this.orcXant() ? ` · com Realizado ${Number(this.ano) - 1}` : ""}`;
     }
     return `${D.rotP[D.per]} ${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""}${D.mld ? " · consolidada (MLDU)" : ""} · R$ mil`;
   },
@@ -2156,7 +2158,7 @@ function criarOrionAnalise(cfg) {
     }
     const titulo = qual === "empresa" ? x.nome : `${x.codigo} - ${x.nome}`;
     const fim = qual === "empresa" ? " · clique num centro para ver os planos" : real ? ` · clique num ${qual === "plano" ? "centro" : "plano"} para ver os meses e os títulos pagos` : ` · clique num ${qual === "plano" ? "centro" : "plano"} para ver os meses (títulos só com "Realizado + forecast")`;
-    const varTxt = this.celsRapida(D, x, "")[D.comA ? 4 : 3];
+    const varTxt = this.celsRapida(D, x, "")[(D.comA ? 4 : 3) - (this.orcXant() ? 1 : 0)];
     const area = !!cfg.grupoPermitido;
     soOrc.sort((p, q) => (q.ref || 0) - (p.ref || 0));
     const nCol = this.colunasRapida(D, nomeCol, false).length;
