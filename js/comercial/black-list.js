@@ -150,6 +150,14 @@
   #bl-root .bl-ver h3 { margin: 0 0 4px; font-size: 1.25rem; }
   #bl-root .bl-ver ul { margin: 8px 0 0 18px; padding: 0; font-size: .88rem; }
   #bl-root .bl-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+  #bl-root .bl-contato { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 10px 16px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; font-size: .84rem; }
+  #bl-root .bl-contato > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  #bl-root .bl-contato b { font-size: .7rem; text-transform: uppercase; color: #64748b; letter-spacing: .02em; }
+  #bl-root .bl-contato .bl-ct-it { color: #0f172a; overflow-wrap: anywhere; }
+  #bl-root .bl-contato a { color: #14532d; font-weight: 600; text-decoration: none; }
+  #bl-root .bl-contato a:hover { text-decoration: underline; }
+  #bl-root .bl-contato small { color: #64748b; }
+  @media (max-width: 760px) { #bl-root .bl-contato { grid-template-columns: 1fr; } }
   #bl-root .bl-kpi { background: #f8fafc; border-radius: 9px; padding: 8px 10px; }
   #bl-root .bl-kpi b { display: block; font-size: 1.15rem; color: #0f172a; }
   #bl-root .bl-kpi span { font-size: .72rem; color: #64748b; }
@@ -303,6 +311,8 @@
       // Barra por etapa: anda sozinha até a resposta do Sienge, depois jurídico, IPCA e score.
       let pct = 12; const passo = (t, p) => { pct = Math.max(pct, p); progresso("bl-dload", t, pct); };
       const tick = setInterval(() => { if (pct < 28) passo("", pct + 2); }, 400);
+      // 15/12/2026: endereço e contatos do cliente (para o SDR ligar ou visitar sem abrir a ficha).
+      const pContato = window.sb ? Promise.resolve(window.sb.from("sienge_customers").select("phones, email, addresses").eq("id", id).maybeSingle()).then((r) => (r && r.data) || null).catch(() => null) : Promise.resolve(null);
       try {
         if (!this._listaLida && !(this.lista.itens || []).length) { this._listaLida = true; await this.carregarLista(); }
         const [bills, fin] = await Promise.all([
@@ -330,7 +340,7 @@
         const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
         passo("Pronto", 100);
         guardarScore(id, cli.name, res.semHistorico ? null : res.score, ver.nivel);
-        return { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
+        return { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length), contato: await pContato };
       } catch (e) {
         clearInterval(tick);
         console.warn("[Black list] diagnóstico", e);
@@ -920,6 +930,38 @@
       </div>`;
     },
 
+    htmlContato(k) {
+      if (!k) return "";
+      const fmt = (n) => { const d = String(n || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); return d.length === 11 ? d.replace(/(\d{2})(\d{5})(\d{4})/, "($1) $2-$3") : d.length === 10 ? d.replace(/(\d{2})(\d{4})(\d{4})/, "($1) $2-$3") : d; };
+      const vistos = new Set();
+      const fones = (Array.isArray(k.phones) ? k.phones : []).map((p) => {
+        const n = String((p && (p.number || p.phoneNumber || p.phone)) || "").replace(/\D/g, "");
+        if (!n || vistos.has(n)) return "";
+        vistos.add(n);
+        const tipo = String((p && (p.type || p.phoneType)) || "").toLowerCase();
+        const cel = n.replace(/^55/, "").length === 11;
+        const wa = cel ? ` <a href="https://wa.me/55${n.replace(/^55/, "")}" target="_blank" rel="noopener" title="Abrir no WhatsApp">WhatsApp</a>` : "";
+        return `<span class="bl-ct-it"><a href="tel:${n}">📞 ${esc(fmt(n))}</a>${tipo ? ` <small>${esc(tipo)}</small>` : ""}${p && (p.main === true || p.main === "true") ? " <small>principal</small>" : ""}${wa}</span>`;
+      }).filter(Boolean);
+      const emails = String(k.email || "").split(/[;,\s]+/).filter((e) => /@/.test(e));
+      const ends = (Array.isArray(k.addresses) ? k.addresses : []).slice(0, 2).map((a) => {
+        if (!a) return "";
+        const rua = [a.streetName || a.street || a.address, a.number].filter(Boolean).join(", ");
+        const cid = [a.city, a.state].filter(Boolean).join("/");
+        const cep = String(a.zipCode || a.zipcode || a.cep || "").replace(/\D/g, "").replace(/^(\d{5})(\d{3})$/, "$1-$2");
+        const txt = [rua, a.complement, a.neighborhood || a.district, cid, cep && "CEP " + cep].filter(Boolean).join(" · ");
+        if (!txt) return "";
+        const mapa = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([rua, a.neighborhood, cid, cep].filter(Boolean).join(", "));
+        return `<span class="bl-ct-it">📍 ${esc(txt)} <a href="${mapa}" target="_blank" rel="noopener">mapa</a></span>`;
+      }).filter(Boolean);
+      if (!fones.length && !emails.length && !ends.length) return `<div class="bl-contato"><b>Contato</b><span class="bl-meta">Sem telefone, e-mail ou endereço no cadastro do Sienge.</span></div>`;
+      return `<div class="bl-contato">
+        <div><b>Telefones</b>${fones.length ? fones.join("") : '<span class="bl-meta">—</span>'}</div>
+        <div><b>E-mail</b>${emails.length ? emails.map((e) => `<span class="bl-ct-it"><a href="mailto:${esc(e)}">✉️ ${esc(e)}</a></span>`).join("") : '<span class="bl-meta">—</span>'}</div>
+        <div><b>Endereço</b>${ends.length ? ends.join("") : '<span class="bl-meta">—</span>'}</div>
+      </div>`;
+    },
+
     htmlDiagnostico(Ap, opts) {
       const A = Ap || this.atual;
       const popup = !!(opts && opts.popup);
@@ -985,7 +1027,7 @@
       const JUR = { sub_judice: ["🚨 No sub judice hoje", "#b91c1c"], passou: ["⚠️ Já passou pelo jurídico", "#b45309"], "": ["Sem registro no jurídico", "#15803d"] };
       const [jt, jc] = JUR[jur.status] || JUR[""];
       const comp = ScoreCliente.composicaoHtml(res);
-      return `<div class="bl-card">${cab}
+      return `<div class="bl-card">${cab}${this.htmlContato(A.contato)}
         <div class="bl-ver" style="border-color:${cor};background:${fundo}">
           <h3 style="color:${cor}">${ic} ${esc(ver.titulo)}</h3><div>${esc(ver.texto)}</div>
           ${ver.motivos.length ? `<ul>${ver.motivos.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
