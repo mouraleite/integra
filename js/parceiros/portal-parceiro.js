@@ -299,7 +299,7 @@
       const arqAntes = document.getElementById("pp2-f-arquivo");
       const arquivos = arqAntes && arqAntes.files && arqAntes.files.length ? arqAntes.files : null;
       root.innerHTML = `<div class="pp2-tela"><div class="pp2-shell">
-        <div class="pp2-detalhe">${this.seletorHtml()}${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
+        <div class="pp2-detalhe">${p ? "" : this.seletorHtml()}${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
       </div></div>${st.form && p ? this.formHtml(p) : ""}`;
       if (arquivos) { const novo = document.getElementById("pp2-f-arquivo"); if (novo) { try { novo.files = arquivos; } catch (e) {} } }
       // 15/12/2026: aba Painel do parceiro (o mesmo painel do app), desenhada por js/parceiros/portal-painel.js.
@@ -320,7 +320,7 @@
       return `<div class="pp2-filtro">
           <label for="pp2-sel"><i data-lucide="users"></i> Parceiro</label>
           <select id="pp2-sel" class="form-control" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>
-          <span class="pp2-filtro-n">${grupos.parceria.length} parcerias · ${grupos.sociedade.length} sociedades${grupos.mista.length ? " · " + grupos.mista.length + " mistas" : ""}</span>
+          <span class="pp2-filtro-n">${[[grupos.parceria.length, "parceria", "parcerias"], [grupos.sociedade.length, "sociedade", "sociedades"], [grupos.mista.length, "mista", "mistas"]].filter((x) => x[0]).map((x) => x[0] + " " + (x[0] === 1 ? x[1] : x[2])).join(" · ")}</span>
         </div>`;
     },
     detalheHtml(p) {
@@ -329,12 +329,18 @@
       let corpo = "";
       if (st.aba === "painel") corpo = window.PortalPainelApp ? `<div id="ppn-host"></div>` : `<div class="crm-card" style="padding:20px;color:#64748b;">Painel indisponível. Recarregue a página.</div>`;
       else corpo = st.pasta ? this.pastaHtml(p, this.pasta(st.pasta)) : this.bibliotecaHtml(p);
+      const ini = String(p.nome || "?").replace(/[^A-Za-zÀ-ú0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+      const n = this.pessoas(p).length;
       return `<div class="pp2-cab">
-          <div>
-            <div class="pp2-cab-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName)}</div>
-            <div class="pp2-cab-nome">${this.esc(p.nome)}</div>
-            <div class="pp2-cab-meta"><span class="pp2-tag">${this.tipoLabel(p.kind)}</span> ${(p.obras || []).length} obras <span class="pp2-cfg-dica">· acessos em Prestação de contas › Configurações › Portal do parceiro</span></div>
+          <div class="pp2-cab-id">
+            <span class="pp2-avatar">${this.esc(ini)}</span>
+            <div>
+              <div class="pp2-cab-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName)}</div>
+              <div class="pp2-cab-nome">${this.esc(p.nome)}</div>
+              <div class="pp2-cab-meta"><span class="pp2-tag">${this.tipoLabel(p.kind)}</span> ${(p.obras || []).length} ${(p.obras || []).length === 1 ? "obra" : "obras"} · ${n} ${n === 1 ? "pessoa" : "pessoas"} <span class="pp2-cfg-dica">· acessos em Prestação de contas › Configurações › Portal do parceiro</span></div>
+            </div>
           </div>
+          ${this.seletorHtml()}
         </div>
         <div class="ml-tabs" role="tablist" style="margin-bottom:14px;">
           ${aba("painel", "Painel do parceiro", "layout-dashboard")}

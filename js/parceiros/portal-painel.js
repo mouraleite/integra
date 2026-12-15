@@ -162,8 +162,16 @@
         <span class="ppn-resumo-ic"><i data-lucide="${s.ic}"></i></span>
         <span class="ppn-resumo-tx"><b>${esc(s.tit)}${s.ocTodos && !S.simular ? ` <span class="ppn-oc">oculto</span>` : s.ocAlgum && !S.simular ? ` <span class="ppn-oc">parcial</span>` : ""}</b><small>${rs[s.id] || ""}</small></span>
         <span class="ppn-resumo-seta">›</span></button>`).join("");
-    return hero + `<div class="ppn-resumos">${cards}</div>`
+    // 15/12/2026: resumos (2/3) e, ao lado (1/3), os empreendimentos da parceria com o % vendido de cada um.
+    const emps = empsEstoque(d.estoque).map((x) => ({ nome: x.nome, V: Number(x.V) || 0, D: Number(x.D) || 0, total: Number(x.total) || 0, id: x.id }))
+      .sort((a, b) => b.total - a.total);
+    const lado = card(`Empreendimentos <small>${int(emps.length || (d.empreendimentos || []).length)}</small>`, emps.length
+      ? `<ul class="ppn-emps">${emps.map((x) => `<li><button type="button" data-ppn-esp-ir="${esc(x.id)}" title="${esc(x.nome)}"><span class="ppn-emps-n">${esc(nomeCurto(x.nome))}</span>
+          <span class="ppn-emps-b"><i style="width:${x.total ? (x.V / x.total * 100).toFixed(1) : 0}%"></i></span>
+          <small><b>${pc(x.V, x.total)}</b> vendido · ${int(x.D)} disp. de ${int(x.total)}</small></button></li>`).join("")}</ul>`
+      : nota("Sem lotes no estoque desta parceria."), { cls: "ppn-emps-card" })
       + `<details class="ppn-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h, dos empreendimentos desta parceria. O parceiro vê o mesmo painel no app.</details>`;
+    return hero + `<div class="ppn-geral-g"><div class="ppn-resumos">${cards}</div><aside class="ppn-geral-lado">${lado}</aside></div>`;
   }
 
   /* ---------- Vendas e distratos ---------- */
@@ -768,6 +776,7 @@
     if (a("data-ppn-sec") != null) { S.sec = a("data-ppn-sec"); pintar(); return; }
     if (a("data-ppn-lote") != null) { trocarLote(alvo); return; }
     if (a("data-ppn-esp") != null) { S.espEmp = a("data-ppn-esp"); S.espLote = ""; pintar(); return; }
+    if (a("data-ppn-esp-ir") != null) { S.espEmp = a("data-ppn-esp-ir"); S.espLote = ""; S.sec = "estoque"; pintar(); return; }
     if (a("data-ppn-pfper") != null) { S.perfilPer = a("data-ppn-pfper"); pintar(); return; }
     if (a("data-ppn-obra") != null) { S.obraSel = a("data-ppn-obra"); pintar(); return; }
     if (a("data-ppn-verba") != null) { S.verba = a("data-ppn-verba"); S.plAberto = ""; pintar(); return; }
