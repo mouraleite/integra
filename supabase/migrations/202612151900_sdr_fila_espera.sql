@@ -30,9 +30,9 @@ create policy "sdr_fila_espera: sdr grava" on public.sdr_fila_espera
 create policy "sdr_fila_espera: sdr altera" on public.sdr_fila_espera
   for update to authenticated using ((select privado.tem_permissao('sub_sdr_geral_fila_acessar')))
   with check ((select privado.tem_permissao('sub_sdr_geral_fila_acessar')));
-revoke all on public.sdr_fila_espera from anon;
+-- O Supabase dá todos os privilégios por padrão (inclusive TRUNCATE, que ignora o RLS): tira tudo e concede só o necessário.
+revoke all on public.sdr_fila_espera from anon, authenticated;
 grant select, insert, update on public.sdr_fila_espera to authenticated;
-revoke delete on public.sdr_fila_espera from authenticated;
 
 create table public.sdr_fila_alertas (
   id             uuid primary key default gen_random_uuid(),
@@ -58,7 +58,6 @@ create policy "sdr_fila_alertas: sdr le" on public.sdr_fila_alertas
 create policy "sdr_fila_alertas: sdr altera" on public.sdr_fila_alertas
   for update to authenticated using ((select privado.tem_permissao('sub_sdr_geral_fila_acessar')))
   with check ((select privado.tem_permissao('sub_sdr_geral_fila_acessar')));
-revoke all on public.sdr_fila_alertas from anon;
+revoke all on public.sdr_fila_alertas from anon, authenticated;
 grant select on public.sdr_fila_alertas to authenticated;
 grant update (status, visto_por, visto_em, decidido_por, decidido_em) on public.sdr_fila_alertas to authenticated;
-revoke insert, delete on public.sdr_fila_alertas from authenticated;
