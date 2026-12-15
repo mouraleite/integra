@@ -16800,3 +16800,13 @@ button.rel-travado::after { content: " 🔒"; }
 .docs-permuta-selo { display:inline-block; margin-top:4px; border-radius:999px; padding:1px 8px; font-size:0.7rem; font-weight:700; white-space:nowrap; background:#f1f5f9; color:#475569; }
 .docs-permuta-selo.pend { background:#fef3c7; color:#92400e; }
 .docs-permuta-selo.ok { background:#dcfce7; color:#14532d; }
+
+/* 15/12/2026: renegociação em modo pedido de liberação e OK único do gestor */
+.reneg-modo-pedido-faixa { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-size: .85rem; line-height: 1.45; }
+.reneg-modo-pedido-faixa b { color: #92400e; }
+.reneg-modo-pedido-faixa div { color: #92400e; margin-top: 2px; }
+.reneg-modo-pedido-faixa.is-ok { background: #f0fdf4; border-color: #86efac; color: #14532d; }
+.reneg-modo-pedido-faixa[hidden] { display: none; }
+.rl-dec .rl-dec-dica { flex: 1; align-self: center; font-size: .8rem; color: #475569; }
+.leaflet-tooltip.lote-mapa-rotulo { background: #105436; color: #fff; border: 2px solid #fff; border-radius: 8px; padding: 4px 10px; font-size: 1.05rem; font-weight: 800; letter-spacing: .02em; box-shadow: 0 4px 12px rgba(0,0,0,.45); }
+.leaflet-tooltip.lote-mapa-rotulo::before { border-top-color: #fff; }

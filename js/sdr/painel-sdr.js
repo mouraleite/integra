@@ -12,6 +12,12 @@
   const ROOT = "sdr-painel-root";
   const CH_CV = "integra-sdr-cv-tabelas-caminho";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // 15/12/2026: nome do empreendimento com as iniciais maiúsculas, mas II, III, IV… continuam em algarismo romano.
+  const nomeEmp = (t) => String(t || "").toLowerCase().split(/(\s+|-)/).map((w, i) => {
+    if (/^(i{1,3}|iv|vi{0,3}|ix|x{1,3})$/.test(w)) return w.toUpperCase();
+    if (i > 0 && /^(da|das|de|do|dos|e)$/.test(w)) return w;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join("");
   const so = (v) => String(v || "").replace(/\D/g, "");
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const num = (v, d) => (Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: d == null ? 2 : d });
@@ -67,7 +73,7 @@
 #${ROOT} .sp-chip em { font-style: normal; font-weight: 800; margin-left: 3px; }
 #${ROOT} .sp-emps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 #${ROOT} .sp-emp .sp-cid { display: block; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; color: #64748b; font-weight: 700; margin-top: 4px; }
-#${ROOT} .sp-emp .sp-nome { display: block; font-size: .86rem; font-weight: 700; color: #0f172a; line-height: 1.25; text-transform: capitalize; min-height: 2.5em; }
+#${ROOT} .sp-emp .sp-nome { display: block; font-size: .86rem; font-weight: 700; color: #0f172a; line-height: 1.25; min-height: 2.5em; }
 #${ROOT} .sp-emp .sp-pb { height: 5px; border-radius: 99px; background: #e2e8f0; margin-top: 8px; overflow: hidden; }
 #${ROOT} .sp-emp .sp-pb i { display: block; height: 100%; background: #1b8253; }
 #${ROOT} .sp-emp .sp-ft { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -477,7 +483,7 @@
           ${this.emps === null ? `<p class="sp-sub">Carregando o estoque…</p>` : this.empsErro ? `<div class="sp-aviso">${esc(this.empsErro)}</div>`
             : !this.emps.length ? `<p class="sp-sub">Nenhum empreendimento com lote disponível.</p>`
             : `<div class="sp-emps">${empsV.map((x) => { const [cid, nome] = partes(x.nome); return `<button type="button" class="sp-emp${x.id === this.empSel ? " on" : ""}" data-emp="${esc(x.id)}" title="${esc(x.nome)}">
-                <span class="sp-cid">${esc(cid)}</span><span class="sp-nome">${esc(nome.toLowerCase())}</span>
+                <span class="sp-cid">${esc(cid)}</span><span class="sp-nome">${esc(nomeEmp(nome))}</span>
                 <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}</small></div>
                 <div class="sp-pb"><i style="width:${x.total ? Math.max(2, Math.round(x.lotes.length / x.total * 100)) : 0}%"></i></div></button>`; }).join("")}</div>`}
         </div>

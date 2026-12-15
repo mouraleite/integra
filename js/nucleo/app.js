@@ -20099,6 +20099,7 @@ function formatCpfCnpj(val) {
   }
   document.getElementById("btn-distrato-page").onclick = () => showDistratoView(customer, sale, clientUnpaid);
   document.getElementById("btn-back-to-details-reneg").onclick = () => {
+    window._renegModoPedido = null;
     sessionStorage.removeItem('currentSubView');
     viewCustomerCard(customerId, saleId);
   };
@@ -22412,10 +22413,16 @@ function renegAplicarSinalDescoberto() {
 }
 
 function showRenegotiationView(customer, sale, allUnpaidBills) {
-  if (window._renegotiationBlockedMsg) {
+  // 15/12/2026: modo pedido — o título está bloqueado e o operador simula aqui para pedir a liberação ao gestor.
+  const modoPedido = window._renegModoPedidoProximo || null;
+  window._renegModoPedidoProximo = null;
+  window._renegModoPedido = modoPedido;
+  if (window._renegotiationBlockedMsg && !modoPedido) {
     alert(window._renegotiationBlockedMsg);
     return;
   }
+  setTimeout(() => { if (typeof window.renegModoPedidoUi === "function") window.renegModoPedidoUi(); }, 0);
+  if (!modoPedido) setTimeout(() => { if (typeof window.renegPreencherSimulacaoAprovada === "function") window.renegPreencherSimulacaoAprovada(sale); }, 900);
   window._renegSinalJaPago = false;
   window._renegPropostaCongelada = null;
   g_renegCustomer = customer;
@@ -23071,6 +23078,22 @@ window.pedirLiberacaoRenegociar = function() {
     alert(ctx.msg + "\n\nO pedido de liberação deste título já está com " + quem + ". Quando ele liberar, o botão Renegociar destrava.");
     return;
   }
+  // 15/12/2026: em vez de digitar a proposta à mão, abre a tela de renegociação para escolher a modalidade e simular.
+  const btnR = document.getElementById("btn-renegotiate-page");
+  if (btnR && typeof btnR._renegOnclickOriginal === "function") {
+    window._renegModoPedidoProximo = { saleId: String(ctx.saleId), customerId: String(ctx.customerId || ""), msg: ctx.msg,
+      recusada: !!(ped && ped.status === "recusada"), recusadaPor: (ped && ped.decididoPor) || "" };
+    const telaAberta = () => { const v = document.getElementById("view-renegotiation"); return !!(v && v.style.display === "block"); };
+    try {
+      btnR._renegOnclickOriginal();
+      if (window._renegModoPedido && telaAberta()) return;
+    } catch (e) {
+      console.warn("[Liberação] erro ao abrir a tela de renegociação:", e);
+      if (window._renegModoPedido && telaAberta()) { window.renegModoPedidoUi(); return; }
+    }
+    window._renegModoPedidoProximo = null;
+    window._renegModoPedido = null;
+  }
   let caixa = document.getElementById("reneg-excecao-justificativa");
   if (!caixa) {
     caixa = document.createElement("div");
@@ -23211,6 +23234,139 @@ window.pedirLiberacaoRenegociar = function() {
     window.renegAplicarBloqueioBotao();
     alert("Pedido enviado " + (pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador") + ". Quando ele liberar, o botão Renegociar deste título destrava.");
   };
+};
+
+/* 15/12/2026: modo pedido da tela de renegociação. Faixa no topo, botão "Enviar simulação ao gestor" no lugar de
+   gravar/gerar a proposta, e o pedido leva a simulação feita (AppState.currentRenegResult). */
+window.renegModoPedidoUi = function() {
+  const view = document.getElementById("view-renegotiation");
+  if (!view) return;
+  let faixa = document.getElementById("reneg-modo-pedido-faixa");
+  const m = window._renegModoPedido;
+  if (!m) { if (faixa) faixa.hidden = true; return; }
+  if (!faixa) {
+    faixa = document.createElement("div");
+    faixa.id = "reneg-modo-pedido-faixa";
+    faixa.className = "reneg-modo-pedido-faixa";
+    view.insertBefore(faixa, view.firstChild);
+  }
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  faixa.innerHTML = `<b>Simulação para pedir liberação</b> · ${esc(m.msg || "Renegociação bloqueada.")}`
+    + (m.recusada ? ` <span>O pedido anterior foi recusado${m.recusadaPor ? " por " + esc(m.recusadaPor) : ""}.</span>` : "")
+    + `<div>Escolha a modalidade e simule o acordo. Nada é gravado nem enviado ao cliente: a simulação vai para ${esc(gestor.nome ? "o gestor " + gestor.nome : "o administrador")} aprovar.</div>`;
+  faixa.hidden = false;
+  const label = document.getElementById("reneg-generate-label");
+  if (label) label.textContent = "Enviar simulação ao gestor";
+  const icon = document.getElementById("reneg-generate-icon");
+  if (icon && icon.getAttribute("data-lucide") !== "send") { icon.setAttribute("data-lucide", "send"); if (window.lucide) { try { lucide.createIcons(); } catch (e) {} } }
+  const btn = document.getElementById("reneg-generate-btn");
+  if (btn) { btn.style.background = "linear-gradient(135deg, #105436, #1a7a4c)"; btn.style.color = "#fff"; }
+};
+
+window.enviarSimulacaoLiberacaoReneg = function() {
+  const m = window._renegModoPedido;
+  if (!m) return;
+  const r = (window.AppState && AppState.currentRenegResult) || null;
+  if (!r || !(Number(r.instQty) > 0) || !(Number(r.installmentValue) > 0)) {
+    alert("Simule o acordo antes de enviar: escolha a modalidade, a entrada e o número de parcelas.");
+    return;
+  }
+  const gestor = window.renegGestorDe((window.AppState && AppState.currentUser) || {});
+  let caixa = document.getElementById("reneg-simulacao-pedido");
+  if (!caixa) {
+    caixa = document.createElement("div");
+    caixa.id = "reneg-simulacao-pedido";
+    caixa.className = "reneg-pedido-justificativa";
+    caixa.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;width:min(560px,100%);border-radius:12px;padding:16px 18px;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;">
+        <strong style="font-size:1.02rem;color:#105436;">Enviar simulação ao gestor</strong>
+        <button type="button" class="btn btn-fechar" data-sp-fechar>Fechar</button>
+      </div>
+      <div data-sp-resumo style="font-size:0.84rem;color:#0f172a;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 10px;margin-bottom:10px;"></div>
+      <label style="font-size:0.8rem;color:#475569;">O que o cliente quer e por quê
+        <textarea data-sp-texto rows="5" placeholder="Ex.: perdeu o emprego, conseguiu trabalho novo e paga a entrada em 10/12..." style="width:100%;border:1px solid #cbd5e1;border-radius:6px;padding:8px;margin-top:3px;font-size:0.85rem;"></textarea></label>
+      <p data-sp-ajuda style="margin:8px 0 0;color:#64748b;font-size:0.8rem;"></p>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px;"><button type="button" class="btn btn-primary" data-sp-enviar>Enviar ao gestor</button></div>
+    </div>`;
+    document.body.appendChild(caixa);
+    caixa.querySelector("[data-sp-fechar]").onclick = () => { caixa.hidden = true; };
+  }
+  const nomes = { diluir: "Acordo interno - diluir", somar: "Acordo interno - somar", deslocar: "Acordo interno - deslocar", cartao: "Cartão de crédito" };
+  const cen = r.cenario || (typeof renegCenarioAtual === "function" ? renegCenarioAtual() : "");
+  caixa.querySelector("[data-sp-resumo]").innerHTML = "<b>" + (nomes[cen] || cen || "Acordo") + "</b><br>"
+    + "Entrada " + renegDinheiro(r.sinalValue) + (r.sinalDueStr ? " em " + r.sinalDueStr : "")
+    + " · " + Number(r.instQty) + "× " + renegDinheiro(r.installmentValue)
+    + (r.totalAcordo ? " · total " + renegDinheiro(r.totalAcordo) : "");
+  const area = caixa.querySelector("[data-sp-texto]");
+  const ajuda = caixa.querySelector("[data-sp-ajuda]");
+  area.value = "";
+  ajuda.textContent = (gestor.nome ? "O gestor " + gestor.nome : "O administrador") + " recebe a simulação e o resumo do cliente por e-mail e no Integra e decide se libera.";
+  caixa.hidden = false;
+  const enviar = caixa.querySelector("[data-sp-enviar]");
+  enviar.disabled = false;
+  enviar.onclick = async () => {
+    const texto = String(area.value || "").trim();
+    if (texto.length < 8) { ajuda.textContent = "Escreva a justificativa, com pelo menos uma frase, para o gestor avaliar."; area.focus(); return; }
+    enviar.disabled = true;
+    let pedido;
+    try {
+      pedido = await window.montarResumoLiberacaoReneg(cen || window.RENEG_EXCECAO_MOD, texto);
+    } catch (e) {
+      console.warn("[Liberação] resumo:", e);
+      enviar.disabled = false;
+      ajuda.textContent = "Não foi possível montar o pedido: " + ((e && e.message) || e);
+      return;
+    }
+    pedido.modalidade = window.RENEG_EXCECAO_MOD;
+    pedido.modalidadeNome = "Renegociação como exceção (acordo quebrado)";
+    pedido.modalidadeSimulada = cen;
+    pedido.motivoBloqueio = m.msg;
+    pedido.titulo = m.saleId;
+    if (pedido.proposta) pedido.proposta.simuladaNoIntegra = true;
+    pedido.simulacao = { cenario: cen, sinal: Number(r.sinalValue) || 0, sinalData: r.sinalDueStr || "", parcelas: Number(r.instQty) || 0,
+      valorParcela: Number(r.installmentValue) || 0, primeiraData: r.firstDueDate || "" };
+    try { await window.salvarPedidoLiberacaoReneg(pedido); } catch (e) { console.warn("Pedido gravado só neste navegador:", e); }
+    window.avisarGestorLiberacaoReneg(pedido.id);
+    caixa.hidden = true;
+    window._renegModoPedido = null;
+    const voltar = document.getElementById("btn-back-to-details-reneg");
+    if (voltar) voltar.click();
+    setTimeout(() => { try { window.renegAplicarBloqueioBotao(); } catch (e) {} }, 400);
+    alert("Simulação enviada " + (pedido.gestorNome ? "ao gestor " + pedido.gestorNome : "ao administrador") + ". Quando ele liberar, o botão Renegociar deste título destrava com esta simulação.");
+  };
+  setTimeout(() => area.focus(), 50);
+};
+
+/* 15/12/2026: liberada a exceção, a tela abre com a simulação que o gestor aprovou (uma vez por título nesta sessão). */
+window.renegPreencherSimulacaoAprovada = function(sale) {
+  const t = String((sale && (sale.receivableBillId || sale.id)) || "");
+  const ped = t ? window.renegExcecaoBloqueio(t) : null;
+  const sim = ped && ped.status === "liberada" && ped.simulacao;
+  if (!sim) return;
+  window._renegSimAplicada = window._renegSimAplicada || {};
+  if (window._renegSimAplicada[ped.id]) return;
+  window._renegSimAplicada[ped.id] = true;
+  try {
+    const sel = document.getElementById("reneg-payment-method");
+    if (sel && sim.cenario && [...sel.options].some((o) => o.value === sim.cenario && !o.disabled) && sel.value !== sim.cenario) {
+      sel.value = sim.cenario;
+      if (typeof onRenegPaymentMethodChange === "function") onRenegPaymentMethodChange();
+    }
+    const qtd = document.getElementById("reneg-installments-qty");
+    if (qtd && sim.parcelas && [...qtd.options].some((o) => String(o.value) === String(sim.parcelas))) qtd.value = String(sim.parcelas);
+    const sv = document.getElementById("reneg-sinal-valor");
+    if (sv && sim.sinal > 0) { sv.value = renegNumBr(sim.sinal, 2); window._renegSinalModo = "valor"; }
+    if (typeof calculateRenegotiation === "function") calculateRenegotiation();
+    const view = document.getElementById("view-renegotiation");
+    if (view) {
+      let aviso = document.getElementById("reneg-sim-aprovada");
+      if (!aviso) { aviso = document.createElement("div"); aviso.id = "reneg-sim-aprovada"; aviso.className = "reneg-modo-pedido-faixa is-ok"; view.insertBefore(aviso, view.firstChild); }
+      aviso.textContent = "Liberado por " + (ped.decididoPor || "o gestor") + " com a simulação: entrada " + renegDinheiro(sim.sinal)
+        + (sim.sinalData ? " em " + sim.sinalData : "") + " · " + sim.parcelas + "× " + renegDinheiro(sim.valorParcela) + ". Confira os valores antes de gravar a proposta.";
+      aviso.hidden = false;
+    }
+  } catch (e) { console.warn("[Liberação] preencher simulação aprovada:", e); }
 };
 
 window.atualizarAlertaModalidadeReneg = function() {
@@ -23482,7 +23638,7 @@ window.pintarPedidosLiberacaoReneg = function() {
     const motivoBloq = p.modalidade === window.RENEG_EXCECAO_MOD
       ? `<p style="margin:0 0 8px;font-size:0.8rem;color:#b91c1c;font-weight:600;">${esc(p.motivoBloqueio || "Renegociação bloqueada pela regra de acordo quebrado.")}</p>` : "";
     const proposta = pr ? motivoBloq + tab([
-      ["Forma", pr.informadaPeloOperador ? "Proposta do cliente (informada pelo operador)" : "Acordo interno - " + esc(nomesMod[pr.cenario] || pr.cenario || p.modalidade)],
+      ["Forma", pr.informadaPeloOperador ? "Proposta do cliente (informada pelo operador)" : esc(nomesMod[pr.cenario] || ("Acordo interno - " + (pr.cenario || p.modalidade))) + (pr.simuladaNoIntegra ? " · simulada no Integra" : "")],
       ["Total a renegociar", pr.totalRenegociar ? renegDinheiro(pr.totalRenegociar) : "—"],
       ["Sinal", renegDinheiro(pr.sinal) + (pr.sinalData ? " até " + dataBr(pr.sinalData) : "")],
       ["Parcelas do acordo", (pr.parcelas || 0) + "× de " + renegDinheiro(pr.valorParcela)],
@@ -23534,8 +23690,12 @@ window.pintarPedidosLiberacaoReneg = function() {
         </div>
       </div>
       <div class="rl-dec" id="rl-dec-${id}">
-        <button type="button" class="btn btn-cancel" onclick="window.renegArgumentoAbrir('${id}')">Recusar</button>
-        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>
+        ${p.aguardando === "gestor" && (p.conversa || []).some((m) => m && m.tipo === "argumentar")
+          // 15/12/2026: o gestor já combinou a condição e o operador respondeu: um OK só, que libera e encerra a conversa.
+          ? `<span class="rl-dec-dica">O operador respondeu ao que você combinou. OK libera o acordo nessa condição e encerra a conversa.</span>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">OK</button>`
+          : `<button type="button" class="btn btn-cancel" onclick="window.renegArgumentoAbrir('${id}')">Recusar</button>
+        <button type="button" class="btn btn-primary" onclick="window.decidirLiberacaoReneg('${id}','liberada')">Liberar</button>`}
       </div>
     </article>`;
   }).join("");
@@ -23660,6 +23820,13 @@ window.renegConversaEnviar = async function(id, acao) {
   }
 };
 
+/* 15/12/2026: OK do operador ao combinado do gestor (resposta curta; do lado do gestor aparece um OK só). */
+window.renegConversaOk = function(id) {
+  const txt = document.getElementById("rl-resp-txt-" + id);
+  if (txt && String(txt.value || "").trim().length < 5) txt.value = "OK, de acordo.";
+  return window.renegConversaEnviar(id, "responder");
+};
+
 /** Lado do operador: pedidos dele em que o gestor escreveu e aguarda resposta. */
 window.renegRespostasPendentes = function() {
   const u = (window.AppState && AppState.currentUser) || {};
@@ -23740,6 +23907,7 @@ window.pintarRespostasLiberacaoReneg = function() {
       <label class="rl-resp-lab" for="rl-resp-txt-${id}">Sua resposta ao gestor</label>
       <textarea id="rl-resp-txt-${id}" class="rl-resp-txt" rows="3" placeholder="Explique ao gestor, traga o novo combinado com o cliente…"></textarea>
       <div class="rl-arg-acoes"><span class="rl-arg-msg" id="rl-resp-msg-${id}"></span>
+        <button type="button" class="btn btn-outline" onclick="window.renegConversaOk('${id}')" title="Responde OK ao gestor; ele só confirma e encerra">OK</button>
         <button type="button" class="btn btn-primary" onclick="window.renegConversaEnviar('${id}','responder')">Responder ao gestor</button></div>
     </article>`;
   }).join("");
@@ -25008,6 +25176,7 @@ function calculateRenegotiation() {
     }
   }
   if (typeof lucide !== "undefined" && lucide.createIcons) lucide.createIcons();
+  if (window._renegModoPedido && typeof window.renegModoPedidoUi === "function") window.renegModoPedidoUi();
 
   if (mathNoInterestEl && mathWithInterestEl) {
     if (instQty > 0 && selectedCount > 0) {
@@ -25433,6 +25602,7 @@ window.renegRepintarAviso = function() {
 };
 
 function handleRenegGenerateAction() {
+  if (window._renegModoPedido) { window.enviarSimulacaoLiberacaoReneg(); return; }
   // 14/12/2026: TCD já na Clicksign: o botão leva ao quadro da assinatura (gerar de novo fica no próprio quadro).
   if (!window._renegGerarDeNovo && window._renegTcdAberto) {
     const pAtual = typeof renegPropostaAtual === "function" ? renegPropostaAtual() : null;
@@ -26039,6 +26209,7 @@ function renegPropostaAtual() {
 window.atualizarBotaoReneg = function() {
   const label = document.getElementById("reneg-generate-label");
   if (!label) return;
+  if (window._renegModoPedido) { window.renegModoPedidoUi(); return; }
   const method = typeof renegCenarioAtual === "function" ? renegCenarioAtual() : "deslocar";
   if (method === "cartao") {
     label.textContent = "Gerar link de pagamento";
@@ -54375,7 +54546,10 @@ function abrirLoteGoogleEarth(lotName, coordinatesStr, empId = null) {
         fillColor: '#ff0000',
         fillOpacity: 1,
         radius: 8
-      }).addTo(map);
+      }).addTo(map)
+        // 15/12/2026: número da unidade em destaque sobre o ponto do lote.
+        .bindTooltip(String(lotName || "").split(" - ").slice(1).join(" - ") || String(lotName || ""),
+          { permanent: true, direction: "top", offset: [0, -10], className: "lote-mapa-rotulo" });
 
       if (empId && typeof window.desenharQuadrasKmz === "function") window.desenharQuadrasKmz(map, empId);
 
