@@ -64,7 +64,7 @@
       const fy = this.comModo("orcado", () => this.valPer(xo, "fy", false)), ytd = this.comModo("orcado", () => this.valPer(xo, "ytd", false)), ytg = this.comModo("orcado", () => this.valPer(xo, "ytg", false));
       const fc = xf ? this.comModo("forecast", () => this.valPer(xf, "fy", false)).n : null;
       const pago = ytd.n || 0;
-      return { orcAno: fy.ref || 0, orcAte: ytd.ref || 0, pagoAte: pago, v: pago - (ytd.ref || 0), orcFalta: ytg.ref || 0, fech: pago + (ytg.ref || 0), fc, saldo: (fy.ref || 0) - pago };
+      return { orcAno: fy.ref || 0, orcAte: ytd.ref || 0, pagoAte: pago, v: pago - (ytd.ref || 0), orcFalta: ytg.ref || 0, fech: pago + (ytg.ref || 0), fc, saldo: (fy.ref || 0) - pago, ant: fy.ant || 0, vAnt: (fy.ref || 0) - (fy.ant || 0) };
     },
 
     /* ---------------- leitura de todas as áreas (uma vez) ---------------- */
@@ -108,11 +108,95 @@
           await new Promise((ok) => setTimeout(ok, 0)); // deixa a tela responder entre uma área e outra
           if (this.dadosOrig() !== d) return;
         }
+        d.areasTodas = areas;
         d.areas = areas.filter((x) => x.n && (x.n.orcAno || x.n.pagoAte || x.n.fc));
         d.areasRG = RG;
       } catch (e) { d.areasErro = e.message || String(e); }
       d._areasLendo = false;
       if (this.dadosOrig() === d && this.abaN !== "livre") this.render();
+    },
+    /* ---------- "Comparar com o ano anterior" no ano sem mês pago (pedido do Marcelo, plano aprovado em 15/12/2026) ----------
+       Base decidida pelo Marcelo: o ano anterior "real + o último forecast" = pago até o corte daquele ano + a última versão
+       do forecast nos meses depois. Entra como antL (o mesmo campo do "Comparar com" da tela de antes): montar() põe ant em
+       cada nó e valPer, sem mês fechado, dá a variação orçado − ano anterior (orcXant). */
+    podeCmp() { return !!(this.dados && !this.carregando && this.corteTela() === 0 && this.abaN !== "livre"); },
+    cmp() { const d = this.dados; return !!(this.comAnt && d && d.antFech && d.antL === d.antFech.total && this.orcXant()); },
+    colAnt() { const a = Number(this.ano) - 1, d = this.dados; return d && d.antFech && d.antFech.corte < 12 ? `${a} real+FC` : `Real ${a}`; },
+    setCmpAnt(v) {
+      const d = this.dados;
+      if (!d) return;
+      this.comAnt = !!v; this._base = null; this._nomesPl = null;
+      if (!v) { d.antL = null; return this.render(); }
+      if (d.antFech) { d.antL = d.antFech.total; return this.render(); }
+      this.carregarAntFech();
+    },
+    async carregarAntFech() {
+      const d = this.dados;
+      if (!d || d._antLendo) return;
+      d._antLendo = true; d.antErro = ""; this.render();
+      try {
+        const C = this.C(), R = this.R(), ano = Number(d.ano) - 1, hoje = new Date(), y = hoje.getFullYear();
+        const corte = ano < y ? 12 : ano > y ? 0 : hoje.getMonth(); // meses pagos do ano anterior: a mesma regra do corte da tela
+        const lista = ((this.cadDep && this.cadDep.departamentos) || []).filter((x) => x.ativo !== false), perm = this.deptsPermitidos();
+        const ids = (d.depts || perm || lista.map((x) => String(x.id))).map(String);
+        const pg = corte >= 1 ? await this.lerRealizadoAno(ano, d.empresas, ids, d.tipo, true) : Object.assign([], { porDept: {} });
+        const v = C.versoesForecast(this.cabs.forecasts || [], ano, [d.tipo])[0];
+        let RG = null; const bruto = [];
+        if (corte < 12 && v) {
+          RG = this.regrasDivisao(ids);
+          // contas comuns de 2026: pesos pelo realizado dos meses fechados, como a tela de 2026 faz
+          const cF = C.corteForecast(this.fechamento || [], ano);
+          if (RG.r26 && ano === 2026 && cF >= 1 && typeof R.buscarRapidoDept === "function") {
+            const r = await R.buscarRapidoDept(ano, cF, d.empresas), deptDe = this.deptDoRealizado(), memo = new Map();
+            const dDo = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
+            this.pesosRateio(r.alocacoes || [], RG.r26, dDo, RG.pesos);
+          }
+          const doDept = (c) => ids.indexOf(String(c.departamento ? c.departamento.id : "")) >= 0;
+          const docs = C.documentosVigentes((this.cabs.forecasts || []).filter(RG.porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: v.descricao, tipos: [d.tipo] });
+          for (const c of docs.docs) bruto.push({ c, ls: await this.lerLinhas("forecasts", c) });
+        }
+        if (this.dadosOrig() !== d) return;
+        const corta = (ls, de, ate) => (ls || []).map((l) => Object.assign({}, l, { m: (l.m || []).map((x, i) => (i >= de && i < ate ? Number(x) || 0 : 0)) }));
+        const fcDe = (id) => {
+          if (!RG) return [];
+          const out = [];
+          bruto.forEach((x) => {
+            const dc = String(x.c.departamento ? x.c.departamento.id : "");
+            if (id != null && !RG.porLinha(ano) && dc !== id) return;
+            out.push(...RG.filtra(ano, x.c, x.ls, id != null ? [id] : ids));
+          });
+          return corta(out, corte, 12);
+        };
+        const porDept = {};
+        ids.forEach((id) => { porDept[id] = corta((pg.porDept || {})[id], 0, corte).concat(fcDe(id)); });
+        const total = corta(Array.from(pg), 0, corte).concat(fcDe(null));
+        const m = v ? String(v.descricao).match(/(\d+)\s*\+\s*(\d+)/) : null;
+        d.antFech = { total, porDept, corte, versao: m ? `${m[1]}+${m[2]}` : (v ? v.descricao : "") };
+        d.antL = this.comAnt ? total : null;
+      } catch (e) { d.antErro = e.message || String(e); console.error(e); }
+      d._antLendo = false; this._base = null; this._nomesPl = null; this.passo = "";
+      if (this.dadosOrig() === d) this.render();
+    },
+    /** Áreas com o ano anterior (fechamento) em cada uma; inclui as que só existiram no ano anterior. */
+    areasN() {
+      const d = this.dados;
+      if (!this.cmp() || !d.areas) return d.areas;
+      if (d._areasCmp && d._areasCmp.f === d.antFech) return d._areasCmp.l;
+      const l = (d.areasTodas || d.areas).map((ar) => {
+        const la = d.antFech.porDept[ar.id] || [];
+        const dd = Object.assign({}, ar.dd, { antL: la, antFech: { total: la, corte: d.antFech.corte } });
+        const o = this.comDados(dd, () => this.comModo("orcado", () => this.montar().total));
+        return Object.assign({}, ar, { dd, o, f: null, n: this.comDados(dd, () => this.nums(o, null)), _D: null });
+      }).filter((x) => Math.abs(this.kR(x.n.orcAno)) >= 0.5 || Math.abs(this.kR(x.n.ant)) >= 0.5);
+      d._areasCmp = { f: d.antFech, l };
+      return l;
+    },
+    /** Rodapé dos cartões quando a comparação está ligada: de onde vem o ano anterior. */
+    origemAnt() {
+      const f = this.dados && this.dados.antFech, a = Number(this.ano) - 1;
+      if (!f) return "";
+      if (f.corte >= 12) return `pago de jan a dez/${String(a).slice(2)}`;
+      return `pago até ${MES[f.corte - 1]}/${String(a).slice(2)} + forecast ${f.versao} em ${f.corte === 11 ? "dez" : MES[f.corte] + " a dez"}`;
     },
     /** Planos de uma área (aba Por área, ao clicar), guardado por área. */
     planosArea(ar) {
@@ -253,7 +337,9 @@
       const info = d && !this.carregando ? (c ? `Pago até ${MES[c - 1]}/${aa}${c > cOf ? ` (Sienge) · fechado até ${cOf ? MES[cOf - 1] + "/" + aa : "–"}` : ""}` : "Ano sem mês pago") + ` · R$ mil${this.calcEm ? " · atualizado às " + this.calcEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : ""}` : "";
       if (this.abaN === "livre") return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="r">Análise livre: a tela com todos os filtros. As outras abas voltam sempre ao padrão (ano e área).</span></div>`;
       const ia = window.OrionAnaliseIA && d ? window.OrionAnaliseIA.botao() : "";
-      return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="oab-mini">Ano</span><select onchange="${NOME}.setAno(this.value)">${this.anosLista().map((a) => op(a, a, this.ano)).join("")}</select>${areaSel}
+      const aA = Number(this.ano) - 1, lendoA = d && d._antLendo;
+      const cmpSw = this.podeCmp() ? `<label class="moura-switch oaf-ant" style="margin-left:6px" title="Compara o orçado de ${this.esc(this.ano)} com ${aA}: pago até o último mês de ${aA} + o último forecast de ${aA} nos meses que faltam"><input type="checkbox" ${this.comAnt ? "checked" : ""} ${lendoA ? "disabled" : ""} onchange="${NOME}.setCmpAnt(this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">Comparar com ${aA}${lendoA ? " · lendo…" : ""}</span></label>` : "";
+      return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="oab-mini">Ano</span><select onchange="${NOME}.setAno(this.value)">${this.anosLista().map((a) => op(a, a, this.ano)).join("")}</select>${areaSel}${cmpSw}
         <span class="r">${this.esc(info)}</span>${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.calcular()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
     },
     /** Desenha as abas novas; false = Análise livre (a tela de antes desenha). */
@@ -263,6 +349,8 @@
       if (this.abaN === "livre") this.abaN = "resumo";
       this.estilosAbas();
       if (!this._padraoOk) { this._padraoOk = true; if (this.fixarPadrao()) return true; }
+      if (this.comAnt && this.dados && !this.carregando && !this.podeCmp()) { this.comAnt = false; this.dados.antL = null; this._base = null; }
+      if (this.comAnt && this.dados && !this.carregando && !this.dados.antFech && !this.dados._antLendo && !this.dados.antErro) setTimeout(() => this.carregarAntFech(), 50);
       let corpo = "";
       if (this.erro) corpo = `<div class="oab-car" style="color:#991b1b">${this.esc(this.erro)}</div>`;
       else if (this.carregando || !this.dados) corpo = `<div class="oab-car">${this.esc(this.passo || "Calculando…")}</div>`;
@@ -290,7 +378,9 @@
       const top = (D.dims.plano.todos || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v))[0];
       const pctPago = t.orcAte ? Math.round((t.pagoAte / t.orcAte) * 100) : 0;
       let frase;
-      if (!c) frase = `${ano} ainda não tem mês pago. O orçado do ano é <b>${this.fMi(t.orcAno)}</b>.`;
+      const cmp = this.cmp(), cA = this.colAnt();
+      if (!c && cmp) frase = `${ano} ainda não tem mês pago. O orçado do ano é <b>${this.fMi(t.orcAno)}</b>, ${this.fMi(Math.abs(t.vAnt))} ${t.vAnt > 0 ? "acima" : "abaixo"} de ${this.esc(cA)} (${this.fMi(t.ant)}; ${this.fP(t.vAnt, t.ant)}).`;
+      else if (!c) frase = `${ano} ainda não tem mês pago. O orçado do ano é <b>${this.fMi(t.orcAno)}</b>.${this.comAnt && this.dados._antLendo ? ` Lendo ${ano - 1}…` : this.dados.antErro ? ` Não consegui ler ${ano - 1}: ${this.esc(this.dados.antErro)}` : ""}`;
       else frase = `Em ${ano} foram pagos <b>${this.fMi(t.pagoAte)}</b> de ${this.fMi(t.orcAte)} orçados até ${MES[c - 1]} (${pctPago}%).`
         + (restante ? ` Faltam ${this.fMi(t.orcFalta)} orçados em ${restante}; se ${c === 11 ? "sair" : "saírem"} como orçado, o ano fecha em <b>${this.fMi(t.fech)}</b>, ${this.fMi(Math.abs(t.orcAno - t.fech))} ${sentido} do orçado.` : ` O ano fechou ${this.fMi(Math.abs(t.v))} ${t.v <= 0 ? "abaixo" : "acima"} do orçado.`)
         + (top && Math.abs(this.kR(top.v)) >= 1 ? ` O maior desvio é ${this.esc(top.nome)} (${this.fV(top.v).replace(/<[^>]+>/g, "")}).` : "");
@@ -300,25 +390,29 @@
       const hero = `<div class="oab-hero"><div class="oab-ring"><svg viewBox="0 0 120 120" width="120" height="120"><circle cx="60" cy="60" r="50" fill="none" stroke="#e5e7eb" stroke-width="14"/><circle cx="60" cy="60" r="50" fill="none" stroke="#1b8253" stroke-width="14" stroke-dasharray="${(pAno / 100) * 314} 314" transform="rotate(-90 60 60)"/></svg><div><strong>${Math.round(pAno)}%</strong><span>do orçado do ano<br>já pago</span></div></div>
         <div class="oab-hi"><p class="oab-fr">${frase}</p>
         <div class="oab-tempo"><div class="oab-tr"><span>01/01/${ano}</span><span>31/12/${ano}</span></div><div class="oab-tb"><div style="width:${corrido.toFixed(1)}%;background:#cbd5e1"></div><div style="width:${pAno.toFixed(1)}%;background:#1b8253;height:8px;top:3px"></div></div><div class="oab-tl"><span><i style="background:#cbd5e1"></i>Ano corrido ${Math.round(corrido)}%</span><span><i style="background:#1b8253"></i>Orçado do ano já pago ${Math.round(pAno)}%</span></div></div>
-        <div class="oab-bigs">${this.big("Orçado do ano", this.fMi(t.orcAno), `jan a dez · saldo ${this.fMi(t.saldo)}`)}${fcTxt}${this.big(`Pago até ${this.mesAte() || "–"}`, this.fMi(t.pagoAte), `de ${this.fMi(t.orcAte)} orçados`)}${this.big("Fechamento estimado", this.fMi(t.fech), `${sentido} ${this.fMi(Math.abs(t.orcAno - t.fech))}`, sentido === "abaixo" ? "bom" : "ruim")}</div></div></div>`;
+        <div class="oab-bigs">${cmp ? this.big(`Orçado ${ano}`, this.fMi(t.orcAno), "jan a dez") + this.big(this.esc(cA), this.fMi(t.ant), this.esc(this.origemAnt())) + this.big(`Orçado ${ano} × ${ano - 1}`, `${t.vAnt > 0 ? "▲" : t.vAnt < 0 ? "▼" : ""} ${this.fMi(Math.abs(t.vAnt))}`, this.fP(t.vAnt, t.ant), t.vAnt > 0 ? "ruim" : "bom")
+          : this.big("Orçado do ano", this.fMi(t.orcAno), `jan a dez · saldo ${this.fMi(t.saldo)}`) + fcTxt + this.big(`Pago até ${this.mesAte() || "–"}`, this.fMi(t.pagoAte), `de ${this.fMi(t.orcAte)} orçados`) + this.big("Fechamento estimado", this.fMi(t.fech), `${sentido} ${this.fMi(Math.abs(t.orcAno - t.fech))}`, sentido === "abaixo" ? "bom" : "ruim")}</div></div></div>`;
       // onde está a diferença
       const top3 = (l) => (l || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 3);
-      const linhas = (l, qual) => top3(l).map((x) => Object.assign([this.esc(this.nomeCurto(x.nome)) + this.tags(x), this.fM(x.rb), this.fM(x.n), this.fV(x.v)], { on: `${NOME}.abrirItem('${qual}', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Abrir a análise rápida" }));
-      const cab = ["", `Orç. até ${this.mesAte()}`, "Pago", "Var."];
+      const linhas = (l, qual) => top3(l).map((x) => Object.assign([this.esc(this.nomeCurto(x.nome)) + this.tags(x)].concat(cmp ? [this.fM(x.ref), this.fM(x.rb)] : [this.fM(x.rb), this.fM(x.n)]).concat([this.fV(x.v)]), { on: `${NOME}.abrirItem('${qual}', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Abrir a análise rápida" }));
+      const cab = cmp ? ["", `Orç. ${String(ano).slice(2)}`, this.esc(this.rotAnt(true)), "Var."] : ["", `Orç. até ${this.mesAte()}`, "Pago", "Var."];
       const ver = (k) => `<button class="oab-lk" onclick="${NOME}.setAbaN('${k}')">ver tudo ›</button>`;
       let areasT;
-      if (d.areas) areasT = this.tab(cab, d.areas.slice().sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).slice(0, 3).map((x) => Object.assign([this.esc(x.nome), this.fM(x.n.orcAte), this.fM(x.n.pagoAte), this.fV(x.n.v)], { on: `${NOME}.setAbaN('area', '${x.id}')` })));
+      if (d.areas && cmp) areasT = this.tab(cab, this.areasN().slice().sort((x, y) => Math.abs(y.n.vAnt) - Math.abs(x.n.vAnt)).slice(0, 3).map((x) => Object.assign([this.esc(x.nome), this.fM(x.n.orcAno), this.fM(x.n.ant), this.fV(x.n.vAnt)], { on: `${NOME}.setAbaN('area', '${x.id}')` })));
+      else if (d.areas) areasT = this.tab(cab, d.areas.slice().sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).slice(0, 3).map((x) => Object.assign([this.esc(x.nome), this.fM(x.n.orcAte), this.fM(x.n.pagoAte), this.fV(x.n.v)], { on: `${NOME}.setAbaN('area', '${x.id}')` })));
       else areasT = `<div class="oab-mini">${d.areasErro ? "Não consegui separar por área: " + this.esc(d.areasErro) : "Separando por área… (só esta parte; o resto da tela já está pronto)"}</div>`;
-      const onde = `<div class="oab-sec">Onde está a diferença <small>pago × orçado de ${this.rotAte()} · R$ mil · clique para abrir</small><button type="button" class="oab-btn" style="margin-left:auto" onclick="${NOME}.pautaReuniao()" title="O assistente monta os 3 itens para explicar na reunião de resultado; o PDF sai no botão do relatório">Pauta da reunião (PDF)</button></div>
+      const onde = `<div class="oab-sec">Onde está a diferença <small>${cmp ? `orçado ${ano} × ${this.esc(cA)}` : `pago × orçado de ${this.rotAte()}`} · R$ mil · clique para abrir</small><button type="button" class="oab-btn" style="margin-left:auto" onclick="${NOME}.pautaReuniao()" title="O assistente monta os 3 itens para explicar na reunião de resultado; o PDF sai no botão do relatório">Pauta da reunião (PDF)</button></div>
         <div class="oab-g4 oab-onde">${this.card("Áreas" + ver("area"), areasT)}${this.card("Empresas" + ver("empresas"), this.tab(cab, linhas(D.dims.empresa.todos, "empresa")))}${this.card("Obras / produtos" + ver("empresas"), this.tab(cab, linhas(D.dims.produto.todos, "produto")))}${this.card("Planos financeiros" + ver("centros"), this.tab(cab, linhas(D.dims.plano.todos, "plano")))}</div>`;
       return hero + onde + `<div class="oab-g4">${this.cardObra(D)}${this.cardClassificacao(b)}</div>` + this.htmlAtencao(D);
     },
     /** Obra × despesa da área: obra abaixo do orçado costuma ser atraso (pode virar gasto depois). */
     cardObra(D) {
       const s = { obra: { o: 0, n: 0 }, desp: { o: 0, n: 0 } };
-      (D.dims.plano.todos || []).forEach((x) => { const k = ehObra(x.nome) ? "obra" : "desp"; s[k].o += x.rb || 0; s[k].n += x.n || 0; });
-      const lin = (t, x) => [t, this.fM(x.o), this.fM(x.n), this.fV(x.n - x.o), this.fP(x.n - x.o, x.o)];
+      const cmp = this.cmp();
+      (D.dims.plano.todos || []).forEach((x) => { const k = ehObra(x.nome) ? "obra" : "desp"; s[k].o += x.rb || 0; s[k].n += (cmp ? x.ref : x.n) || 0; });
+      const lin = (t, x) => [t].concat(cmp ? [this.fM(x.n), this.fM(x.o)] : [this.fM(x.o), this.fM(x.n)]).concat([this.fV(x.n - x.o), this.fP(x.n - x.o, x.o)]);
       const vo = s.obra.n - s.obra.o;
+      if (cmp) return this.card("Obra × despesa", this.tab(["", `Orçado ${this.ano}`, this.esc(this.colAnt()), "Var.", "%"], [lin("Planos de obra", s.obra), lin("Demais despesas", s.desp)]) + `<p class="oab-mini" style="margin:8px 0 0">Obra ${this.fMi(Math.abs(vo))} ${vo > 0 ? "acima" : "abaixo"} de ${this.esc(this.colAnt())}.</p>`, "planos com “obra” no nome");
       return this.card("Obra × despesa", this.tab(["", `Orç. até ${this.mesAte()}`, "Pago", "Var.", "%"], [lin("Planos de obra", s.obra), lin("Demais despesas", s.desp)]) + `<p class="oab-mini" style="margin:8px 0 0">${vo < 0 ? `Obra ${this.fMi(Math.abs(vo))} abaixo do orçado: em geral é obra atrasada, não economia, e pode virar gasto depois (inclusive no ano seguinte).` : "Obra no orçado ou acima."}</p>`, "planos com “obra” no nome");
     },
     /** Possível classificação: orçado num lugar e pago noutro (produto principal × subprodutos; mesmo plano em centros diferentes). */
@@ -364,25 +458,29 @@
     abaArea() {
       const d = this.dados;
       if (!d.areas) return `<div class="oab-car">${d.areasErro ? "Não consegui separar por área: " + this.esc(d.areasErro) : "Separando por área… Na primeira vez do dia pode levar alguns minutos (lê o departamento de cada título no Sienge)."}</div>`;
-      const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total);
-      const temFc = !!b.f;
-      const cab = ["Área", "Orçado do ano"].concat(temFc ? ["Forecast"] : []).concat([`Orçado até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%", "Saldo do ano", "Fechamento estimado"]);
-      const lin = (nome, n) => [nome, this.fM(n.orcAno)].concat(temFc ? [this.fM(n.fc)] : []).concat([this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte), this.fM(n.saldo), this.fM(n.fech)]);
-      const rows = [];
-      d.areas.slice().sort((x, y) => y.n.orcAno - x.n.orcAno).forEach((ar) => {
+      const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total), cmp = this.cmp();
+      const temFc = !!b.f && !cmp;
+      const cab = cmp ? ["Área", `Orçado ${this.ano}`, this.esc(this.colAnt()), "Var.", "%"] : ["Área", "Orçado do ano"].concat(temFc ? ["Forecast"] : []).concat([`Orçado até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%", "Saldo do ano", "Fechamento estimado"]);
+      const lin = cmp ? (nome, n) => [nome, this.fM(n.orcAno), this.fM(n.ant), this.fV(n.vAnt), this.fP(n.vAnt, n.ant)]
+        : (nome, n) => [nome, this.fM(n.orcAno)].concat(temFc ? [this.fM(n.fc)] : []).concat([this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte), this.fM(n.saldo), this.fM(n.fech)]);
+      const rows = [], areas = this.areasN();
+      areas.slice().sort((x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.ant - x.n.ant)).forEach((ar) => {
         const ab = this.areaAberta === ar.id;
         rows.push(Object.assign(lin(`<span class="oab-seta" title="Ver os planos na tabela" onclick="event.stopPropagation();${NOME}.abrirArea('${ar.id}')">${ab ? "▾" : "▸"}</span> ${this.esc(ar.nome)}`, ar.n), { on: `${NOME}.janelaArea('${ar.id}')`, cls: ab ? "g" : "", tit: "Abrir a análise rápida da área (planos › centros › meses › títulos)" }));
         if (ab) {
           const D = this.planosArea(ar);
           (D.dims.plano.todos || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 12).forEach((x) => {
-            rows.push(Object.assign([this.esc(x.nome) + this.tags(x), ""].concat(temFc ? [""] : []).concat([this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb), "", ""]), { cls: "sub", on: `${NOME}.janelaArea('${ar.id}', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros, meses e títulos deste plano na área" }));
+            rows.push(Object.assign(cmp ? [this.esc(x.nome) + this.tags(x), this.fM(x.ref), this.fM(x.rb), this.fV(x.v), this.fP(x.v, x.rb)] : [this.esc(x.nome) + this.tags(x), ""].concat(temFc ? [""] : []).concat([this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb), "", ""]), { cls: "sub", on: `${NOME}.janelaArea('${ar.id}', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros, meses e títulos deste plano na área" }));
           });
         }
       });
-      const soma = d.areas.reduce((s, ar) => { Object.keys(ar.n).forEach((k) => { s[k] = (s[k] || 0) + (ar.n[k] || 0); }); return s; }, {});
+      const soma = areas.reduce((s, ar) => { Object.keys(ar.n).forEach((k) => { s[k] = (s[k] || 0) + (ar.n[k] || 0); }); return s; }, {});
       rows.push(Object.assign(lin("<b>Total</b>", t), { cls: "tot" }));
-      const dif = Math.abs(this.kR(soma.orcAno - t.orcAno)) + Math.abs(this.kR(soma.pagoAte - t.pagoAte));
-      const conf = dif >= 1 ? `<p class="oab-mini" style="color:#b45309">Atenção: a soma das áreas difere do total em R$ ${Math.round(dif).toLocaleString("pt-BR")} mil (orçado ${this.fM(soma.orcAno)} × ${this.fM(t.orcAno)}; pago ${this.fM(soma.pagoAte)} × ${this.fM(t.pagoAte)}).</p>` : `<p class="oab-mini">Soma das áreas = total ✓</p>`;
+      const k2 = cmp ? "ant" : "pagoAte", r2 = cmp ? this.colAnt() : "pago";
+      const dif = Math.abs(this.kR(soma.orcAno - t.orcAno)) + Math.abs(this.kR(soma[k2] - t[k2]));
+      const conf = dif >= 1 ? `<p class="oab-mini" style="color:#b45309">Atenção: a soma das áreas difere do total em R$ ${Math.round(dif).toLocaleString("pt-BR")} mil (orçado ${this.fM(soma.orcAno)} × ${this.fM(t.orcAno)}; ${this.esc(r2)} ${this.fM(soma[k2])} × ${this.fM(t[k2])}).</p>` : `<p class="oab-mini">Soma das áreas = total ✓</p>`;
+      if (cmp) return `<div class="oab-nota">Uma linha por área: orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}). Clique na área para a análise rápida; a seta ▸ mostra os planos aqui na tabela. Áreas sem orçado em ${this.esc(this.ano)} aparecem com “–”.</div>`
+        + this.card("Áreas", this.tab(cab, rows) + conf, "R$ mil");
       return `<div class="oab-nota">Uma linha por área. Clique na área para abrir a análise rápida (planos › centros › meses › títulos, só da área); a seta ▸ mostra os planos aqui na tabela. <b>Saldo do ano</b> = orçado do ano − pago; quando o saldo vem de obra atrasada, não é folga para gastar.</div>`
         + this.card("Áreas", this.tab(cab, rows) + conf, "R$ mil");
     },
@@ -416,9 +514,10 @@
       this.abrirRapida(qual, ladoPadrao || (D.totalV > 0 ? "acima" : "abaixo"));
     },
     janelaArea(id, plano) {
-      const ar = (this.dados.areas || []).find((x) => x.id === String(id));
+      const ar = (this.areasN() || []).find((x) => x.id === String(id));
       if (!ar) return;
-      this.abrirEscopo(ar.dd, "orcado", () => this.abrirNoD("plano", plano == null ? null : plano, ar.n.v > 0 ? "acima" : "abaixo"), ar.id);
+      const v = this.cmp() ? ar.n.vAnt : ar.n.v;
+      this.abrirEscopo(ar.dd, "orcado", () => this.abrirNoD("plano", plano == null ? null : plano, v > 0 ? "acima" : "abaixo"), ar.id);
     },
     janelaCentroPlano(centro, plano) {
       this.comModo("orcado", () => this.abrirItem("centro", centro));
@@ -446,21 +545,23 @@
       // subproduto = "PRODUTO - PARTE" de um produto que também existe: fica embaixo dele e soma nele
       const pai = {};
       prods.forEach((p) => { const q = prods.filter((z) => z !== p && p.nome.indexOf(z.nome + " - ") === 0).sort((a, c) => c.nome.length - a.nome.length)[0]; if (q) pai[p.x.id] = q.x.id; });
-      const rows = [], temFc = !!b.f;
-      const cab = ["Empresa / produto", "Orçado do ano"].concat(temFc ? ["Forecast"] : []).concat([`Orçado até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%"]);
-      const lin = (nome, n, cls, on) => Object.assign([nome, this.fM(n.orcAno)].concat(temFc ? [this.fM(n.fc)] : []).concat([this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte)]), { cls, on });
+      const cmp = this.cmp(), rows = [], temFc = !!b.f && !cmp;
+      const cab = cmp ? ["Empresa / produto", `Orçado ${this.ano}`, this.esc(this.colAnt()), "Var.", "%"] : ["Empresa / produto", "Orçado do ano"].concat(temFc ? ["Forecast"] : []).concat([`Orçado até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%"]);
+      const lin = cmp ? (nome, n, cls, on) => Object.assign([nome, this.fM(n.orcAno), this.fM(n.ant), this.fV(n.vAnt), this.fP(n.vAnt, n.ant)], { cls, on })
+        : (nome, n, cls, on) => Object.assign([nome, this.fM(n.orcAno)].concat(temFc ? [this.fM(n.fc)] : []).concat([this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte)]), { cls, on });
+      const vK = cmp ? "vAnt" : "v";
       const somaN = (l) => l.reduce((s, z) => { Object.keys(z).forEach((k) => { s[k] = (s[k] || 0) + (z[k] || 0); }); return s; }, {});
-      (b.o.a.empresas || []).map((e) => ({ e, n: this.nums(e, b.idxF[e.id]) })).sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).forEach(({ e, n }) => {
+      (b.o.a.empresas || []).map((e) => ({ e, n: this.nums(e, b.idxF[e.id]) })).sort((x, y) => Math.abs(y.n[vK]) - Math.abs(x.n[vK])).forEach(({ e, n }) => {
         const ab = !!this.empAbertas[e.id];
         const meus = prods.filter((p) => String(mapa[p.cc] || "") === String(e.id) && !pai[p.x.id]);
         rows.push(lin(`${meus.length ? (ab ? "▾ " : "▸ ") : ""}<b>${this.esc(this.nomeCurto(e.nome))}</b>`, n, "g", meus.length ? `${NOME}.abrirEmp('${this.esc(e.id)}')` : ""));
         if (!ab) return;
         meus.map((p) => { const fil = prods.filter((z) => pai[z.x.id] === p.x.id); return { p, fil, n: fil.length ? somaN([p.n].concat(fil.map((z) => z.n))) : p.n }; })
-          .sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).forEach(({ p, fil, n: np }) => {
+          .sort((x, y) => Math.abs(y.n[vK]) - Math.abs(x.n[vK])).forEach(({ p, fil, n: np }) => {
             rows.push(lin(`${this.esc(p.nome)}${fil.length ? ` <small class="oab-mini">(com ${fil.length} subproduto${fil.length > 1 ? "s" : ""})</small>` : ""}`, np, "sub", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(p.nome))})`));
             if (fil.length) {
               rows.push(lin(`${this.esc(p.nome)} <small class="oab-mini">(principal)</small>`, p.n, "sub2", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(p.nome))})`));
-              fil.sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).forEach((z) => rows.push(lin(`${this.esc(z.nome.slice(p.nome.length + 3))}${z.n.orcAte < 100000 && z.n.pagoAte > 0 ? ' <span class="oab-tag oab-tn">sem orçado</span>' : ""}`, z.n, "sub2", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(z.nome))})`)));
+              fil.sort((x, y) => Math.abs(y.n[vK]) - Math.abs(x.n[vK])).forEach((z) => rows.push(lin(`${this.esc(z.nome.slice(p.nome.length + 3))}${z.n.orcAte < 100000 && z.n.pagoAte > 0 ? ' <span class="oab-tag oab-tn">sem orçado</span>' : ""}`, z.n, "sub2", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(z.nome))})`)));
             }
           });
       });
@@ -479,16 +580,17 @@
 
     /* ---------------- Centros e planos ---------------- */
     abaCentros() {
-      const b = this.baseAbas(), D = b.o.D, gasto = this.ordCentros === "gasto";
-      const ord = (l) => l.slice().sort((x, y) => gasto ? (y.n || 0) - (x.n || 0) : Math.abs(y.v) - Math.abs(x.v));
-      const cab = (t) => [t, `Orç. até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%"];
+      const b = this.baseAbas(), D = b.o.D, gasto = this.ordCentros === "gasto", cmp = this.cmp();
+      const ord = (l) => l.slice().sort((x, y) => gasto ? ((cmp ? y.ref : y.n) || 0) - ((cmp ? x.ref : x.n) || 0) : Math.abs(y.v) - Math.abs(x.v));
+      const cab = (t) => cmp ? [t, `Orç. ${String(this.ano).slice(2)}`, this.esc(this.rotAnt(true)), "Var.", "%"] : [t, `Orç. até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%"];
+      const vals = (x) => cmp ? [this.fM(x.ref), this.fM(x.rb)] : [this.fM(x.rb), this.fM(x.n)];
       const rowsC = [];
       ord(D.dims.centro.todos || []).slice(0, 40).forEach((x) => {
         const ab = !!this.ctAbertos[x.nome];
-        rowsC.push(Object.assign([`<span class="oab-seta" title="Ver os planos na tabela" onclick="event.stopPropagation();${NOME}.abrirCt(${this.esc(JSON.stringify(String(x.nome)))})">${ab ? "▾" : "▸"}</span> ${this.esc(this.nomeCurto(x.nome))}${this.tags(x)}`, this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb)], { on: `${NOME}.abrirItem('centro', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Abrir a análise rápida do centro", cls: ab ? "g" : "" }));
-        if (ab) this.planosDoNo(x.no).slice(0, 10).forEach((p) => rowsC.push(Object.assign([this.esc(p.nome), this.fM(p.o), this.fM(p.n), this.fV(p.n - p.o), this.fP(p.n - p.o, p.o)], { cls: "sub", on: `${NOME}.janelaCentroPlano(${this.esc(JSON.stringify(String(x.nome)))}, ${this.esc(JSON.stringify(String(p.nome)))})`, tit: "Meses e títulos deste plano no centro" })));
+        rowsC.push(Object.assign([`<span class="oab-seta" title="Ver os planos na tabela" onclick="event.stopPropagation();${NOME}.abrirCt(${this.esc(JSON.stringify(String(x.nome)))})">${ab ? "▾" : "▸"}</span> ${this.esc(this.nomeCurto(x.nome))}${this.tags(x)}`].concat(vals(x)).concat([this.fV(x.v), this.fP(x.v, x.rb)]), { on: `${NOME}.abrirItem('centro', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Abrir a análise rápida do centro", cls: ab ? "g" : "" }));
+        if (ab) this.planosDoNo(x.no).slice(0, 10).forEach((p) => rowsC.push(Object.assign([this.esc(p.nome)].concat(cmp ? [this.fM(p.n), this.fM(p.o)] : [this.fM(p.o), this.fM(p.n)]).concat([this.fV(p.n - p.o), this.fP(p.n - p.o, p.o)]), { cls: "sub", on: `${NOME}.janelaCentroPlano(${this.esc(JSON.stringify(String(x.nome)))}, ${this.esc(JSON.stringify(String(p.nome)))})`, tit: "Meses e títulos deste plano no centro" })));
       });
-      const rowsP = ord(D.dims.plano.todos || []).slice(0, 40).map((x) => Object.assign([this.esc(x.nome) + this.tags(x), this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb)], { on: `${NOME}.abrirItem('plano', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros e títulos deste plano" }));
+      const rowsP = ord(D.dims.plano.todos || []).slice(0, 40).map((x) => Object.assign([this.esc(x.nome) + this.tags(x)].concat(vals(x)).concat([this.fV(x.v), this.fP(x.v, x.rb)]), { on: `${NOME}.abrirItem('plano', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros e títulos deste plano" }));
       const bt = (k, t) => `<button type="button" class="oab-btn ${this.ordCentros === k ? "on" : ""}" onclick="${NOME}.ordCentros='${k}';${NOME}.render()">${t}</button>`;
       return `<div class="oab-nota">${bt("desvio", "Maior desvio")}${bt("gasto", "Maior gasto")} &nbsp; Clique no centro ou no plano para abrir a análise rápida (até os títulos pagos); a seta ▸ mostra os planos do centro aqui na tabela.</div>`
         + `<div class="oab-g2">${this.card("Centros de custo", this.tab(cab("Centro"), rowsC), `${(D.dims.centro.todos || []).length} centros · os 40 primeiros`)}${this.card("Planos financeiros", this.tab(cab("Plano"), rowsP), `${(D.dims.plano.todos || []).length} planos · os 40 primeiros`)}</div>`;
@@ -498,7 +600,7 @@
     planosDoNo(no) {
       const out = {};
       const anda = (l) => (l || []).forEach((y) => {
-        if (y.tipo === "plano") { const n = this.nums(y, null), k = y.codigo || y.nome; const o = out[k] = out[k] || { nome: this.nomePlanoAbas(k), o: 0, n: 0 }; o.o += n.orcAte; o.n += n.pagoAte; return; }
+        if (y.tipo === "plano") { const n = this.nums(y, null), k = y.codigo || y.nome, cmp = this.cmp(); const o = out[k] = out[k] || { nome: this.nomePlanoAbas(k), o: 0, n: 0 }; o.o += cmp ? n.ant : n.orcAte; o.n += cmp ? n.orcAno : n.pagoAte; return; }
         anda(y.filhos);
       });
       anda(no && no.filhos ? no.filhos : []);
@@ -524,9 +626,27 @@
         return mk(x.nome, o, n, { m3: x.m3 });
       });
     },
+    /** Mês a mês com a comparação ligada: orçado do ano × ano anterior (pago até o corte dele + forecast depois). */
+    abaMesCmp(O, A) {
+      const f = this.dados.antFech, cA = f.corte, ano = Number(this.ano), aa = String(ano - 1).slice(2);
+      const mx = Math.max(1, ...O, ...A);
+      const corA = (i) => (i < cA ? "#5b7f9e" : "#b9cbdb");
+      const graf = `<div class="oab-gr" style="height:260px">${O.map((v, i) => `<div class="oab-col"><div class="oab-bars"><div class="oab-bo" style="height:${(v / mx) * 100}%" title="Orçado ${ano}: ${this.fM(v)}"><em>${this.fM(v)}</em></div><div class="oab-bn" style="height:${((A[i] || 0) / mx) * 100}%;background:${corA(i)}" title="${ano - 1} (${i < cA ? "pago" : "forecast " + this.esc(f.versao)}): ${this.fM(A[i])}">${A[i] ? `<em>${this.fM(A[i])}</em>` : ""}</div></div><div class="oab-m">${MES[i]}</div></div>`).join("")}</div>
+        <div class="oab-leg"><i style="background:#cfccc4"></i>Orçado ${ano} <i style="background:#5b7f9e"></i>${ano - 1} pago${cA < 12 ? ` <i style="background:#b9cbdb"></i>${ano - 1} forecast ${this.esc(f.versao)} (${cA === 11 ? "dez" : MES[cA] + " a dez"})` : ""}</div>`;
+      const soma = (a) => a.reduce((s, v) => s + (v || 0), 0);
+      const tabT = this.tab([""].concat(MES).concat(["Total"]), [
+        [`Orçado ${ano}`].concat(O.map((v) => this.fM(v))).concat([this.fM(soma(O))]),
+        [this.esc(this.colAnt())].concat(A.map((v) => this.fM(v))).concat([this.fM(soma(A))]),
+        ["Var."].concat(O.map((v, i) => this.fV(v - (A[i] || 0)))).concat([this.fV(soma(O) - soma(A))]),
+        ["%"].concat(O.map((v, i) => this.fP(v - (A[i] || 0), A[i]))).concat([this.fP(soma(O) - soma(A), soma(A))])
+      ], "oab-mat");
+      return this.card(`Evolução mensal <small>R$ mil · orçado ${ano} × ${this.esc(this.colAnt())}</small>`, graf)
+        + this.card("Mês a mês", tabT, `${aa}: ${this.esc(this.origemAnt())}`);
+    },
     abaMes() {
       const b = this.baseAbas(), tot = b.o.a.total, c = this.corteTela(), cOf = Number(this.dados.corte) || 0, mA = this.mesAndamento();
       const O = (tot.ref || []).slice(), N = (tot.n || []).map((v, i) => (i < c ? v : null));
+      if (this.cmp()) return this.abaMesCmp(O, (tot.ant || []).slice());
       const mx = Math.max(1, ...O, ...N.filter((v) => v != null));
       const graf = `<div class="oab-gr" style="height:260px">${O.map((v, i) => `<div class="oab-col"><div class="oab-bars"><div class="oab-bo" style="height:${(v / mx) * 100}%" title="Orçado ${this.fM(v)}"><em>${this.fM(v)}</em></div><div class="oab-bn" style="height:${((N[i] || 0) / mx) * 100}%" title="Pago ${N[i] == null ? "–" : this.fM(N[i])}">${N[i] ? `<em>${this.fM(N[i])}</em>` : ""}</div></div><div class="oab-m ${i >= cOf && i < c ? "oab-nf" : ""}${i === mA ? " oab-and" : ""}">${MES[i]}</div></div>`).join("")}</div>
         <div class="oab-leg"><i style="background:#cfccc4"></i>Orçado <i style="background:#1b8253"></i>Pago <i style="background:#fef3c7;border:1px solid #f59e0b"></i>pago, ainda não fechado${mA >= 0 ? ` · ${MES[mA]} em andamento (só o orçado)` : ""}</div>`;
@@ -825,6 +945,9 @@
   A._abasOk = true;
   const htmlAbasAreaVelho = A.htmlAbasArea;
   A.htmlAbasArea = function () { this.estilosAbas(); return `<div class="oab">${this.topoAbas()}${this.barraAbas()}</div>` + htmlAbasAreaVelho.call(this); };
+  // Atualizar ou trocar de ano nas abas desliga o "Comparar com" (a comparação das abas é lida à parte, carregarAntFech)
+  const calcularVelho = A.calcular;
+  A.calcular = function () { if (this.abaN !== "livre") this.comAnt = false; return calcularVelho.apply(this, arguments); };
   // fora da Análise livre, "abrir no Detalhamento" vira a análise rápida
   const irDetalheVelho = A.irDetalhe;
   A.irDetalhe = function (qual, termo) { if (this.abaN === "livre") return irDetalheVelho.call(this, qual, termo); return this.abrirItem(qual === "plano" ? "plano" : qual, termo); };

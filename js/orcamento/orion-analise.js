@@ -378,6 +378,13 @@ function criarOrionAnalise(cfg) {
   /** Orçado × realizado do ano anterior (pedido do Marcelo, 14/12/2026): no modo Orçado, com "Comparar com ano−1" ligado
    * e nenhum mês fechado no período (ano futuro ou YTG), a variação é Orçado − Real aa, sobre o Real aa. Fora disso, nada muda. */
   orcXant() { return !!cfg.grupoPermitido && this.modoOrc() && this.comAnt && !!(this.dados && this.dados.antL) && !this.mesesFechadosTela().length; },
+  /** Nome do ano anterior na comparação: "2026 real+FC" quando as abas compararam com o fechamento do ano anterior (pago até
+   * o corte + último forecast; decisão do Marcelo, 15/12/2026), senão "realizado 2026". curto = "26 real+FC" / "Real 26". */
+  rotAnt(curto) {
+    const a = Number(this.ano) - 1, aa = String(a).slice(2), d = this.dados;
+    const f = !!(d && d.antFech && d.antL && d.antL === d.antFech.total && d.antFech.corte < 12);
+    return f ? `${curto ? aa : a} real+FC` : curto ? "Real " + aa : "realizado " + a;
+  },
   /** FY (ou meses escolhidos) no modo Orçado com meses fechados e abertos no período e o pago do ano já lido. */
   /** Corte da tela (14/12/2026, decisão do Marcelo): no modo Orçado da tela por área, o realizado vai até o último mês
    * completo do calendário (ano atual: o mês anterior ao de hoje; ano passado: dez; ano futuro: nenhum), com o pago no
@@ -1749,12 +1756,12 @@ function criarOrionAnalise(cfg) {
     // remodelagem (12/12/2026): o período é o da tela toda (YTD/YTG/FY ou os meses escolhidos)
     const per = cfg.grupoPermitido ? this.perK() : (["ytd", "ytg", "fy"].indexOf(this.resPer) >= 0 ? this.resPer : "ytd");
     const rotP = { ytd: "YTD", ytg: "YTG", fy: ms ? "Período" : "FY" };
-    const refNome = this.orcXant() ? `realizado ${Number(this.ano) - 1}` : d.base === "realizado_ant" ? "ano anterior" : d.base === "forecast" ? "forecast" : "orçado";
+    const refNome = this.orcXant() ? this.rotAnt(false) : d.base === "realizado_ant" ? "ano anterior" : d.base === "forecast" ? "forecast" : "orçado";
     const LIM = C.SEMAFORO_IMATERIAL || 500000;
     const yy = (x) => String(x).slice(2);
     const colN = cfg.grupoPermitido ? (this.modoOrc() ? "Real " + yy(this.ano) : "Real+FC") : d.modo === "forecast" ? "FC " + yy(this.ano) : d.modo === "orcamento" ? "Orç " + yy(this.ano) : "Real+FC";
     const colR = (d.base === "realizado_ant" ? "Real " : d.base === "forecast" ? "FC " : "Orç ") + yy(d.anoRef);
-    const colA = "Real " + yy(Number(this.ano) - 1), comA = !!cfg.grupoPermitido && this.comAnt && !!d.antL;
+    const colA = this.rotAnt(true), comA = !!cfg.grupoPermitido && this.comAnt && !!d.antL;
     const com3m = d.modo === "real_fc" && c >= 3;
     const mesesTxt = com3m ? [c - 3, c - 2, c - 1].map((i) => this.MESES[i].toLowerCase()).join(", ") : "";
     // plano financeiro: soma das folhas "plano" das tabelas Por produto e Por centro de custo, pelo código
@@ -1972,7 +1979,7 @@ function criarOrionAnalise(cfg) {
     // pílula com os meses do período (pedido do Marcelo, 11/12/2026); o período vem dos filtros (remodelagem, 12/12/2026)
     const mp = this.mesesPeriodo(D), real = this.dados.modo === "real_fc";
     const ms = this.mesesSel();
-    const tipo = this.modoOrc() ? (this.orcXant() ? ` · orçado × realizado ${Number(this.ano) - 1}` : D.semVar ? " · só orçado (sem mês fechado)" : this.fyPago(per) ? " · orçado × pago até hoje" : " · orçado × realizado") : per === "ytd" && !ms ? " · realizado" : per === "ytg" ? " · forecast" : " · realizado + forecast";
+    const tipo = this.modoOrc() ? (this.orcXant() ? ` · orçado × ${this.rotAnt(false)}` : D.semVar ? " · só orçado (sem mês fechado)" : this.fyPago(per) ? " · orçado × pago até hoje" : " · orçado × realizado") : per === "ytd" && !ms ? " · realizado" : per === "ytg" ? " · forecast" : " · realizado + forecast";
     const rotPil = ms ? "" : rotP[per] + " · ";
     // de onde vem o corte (pedido do Marcelo, 11/12/2026): o YTD vai até o último mês fechado em Fechamento de meses
     const cMes = this.corteTela(), cOf = Number(this.dados.corte) || 0, aa2 = String(this.ano).slice(2);
@@ -2067,7 +2074,7 @@ function criarOrionAnalise(cfg) {
     const dep = this.dept && this.dept !== "TODOS" ? (((this.cadDep && this.cadDep.departamentos) || []).find((x) => String(x.id) === String(this.dept)) || {}).nome || "" : "Todos os departamentos";
     if (cfg.grupoPermitido) {
       // remodelagem (12/12/2026): a janela recebe os filtros novos (modo, período, unidade, ano anterior)
-      const modo = this.orcXant() ? `Orçado ${this.ano} × Realizado ${Number(this.ano) - 1}` : this.modoOrc() ? `Orçado ${this.ano} × Realizado` : `Forecast ${this.rotForecast()} × Orçado ${this.ano}`;
+      const modo = this.orcXant() ? `Orçado ${this.ano} × ${this.rotAnt(false).replace(/^realizado/, "Realizado")}` : this.modoOrc() ? `Orçado ${this.ano} × Realizado` : `Forecast ${this.rotForecast()} × Orçado ${this.ano}`;
       return `${modo} · ${this.mesesSel() ? "" : D.rotP[D.per] + " "}${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""} · ${D.mld ? "Consolidada (MLDU)" : "Individual"} · ${this.uTxt()}${this.comAnt ? ` · com Realizado ${Number(this.ano) - 1}` : ""}`;
     }
     return `${D.rotP[D.per]} ${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""}${D.mld ? " · consolidada (MLDU)" : ""} · R$ mil`;
