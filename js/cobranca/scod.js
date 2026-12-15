@@ -30,6 +30,9 @@ const ScodApp = {
     q: "",
     sit: "",
     classe: "",
+    cidade: "",
+    stLote: "",
+    titular: "",
     emp: "",
     emps: [],
     sort: { key: "total", dir: -1 },
@@ -218,6 +221,74 @@ const ScodApp = {
       : { key: "diverge", label: "Nome diverge", crmNome: c.nome, customerId: c.customerId };
   },
 
+  /* 15/12/2026: status do lote no Sienge (estoque_comercial) por "empreendimento|UNIDADE", para a coluna
+     Status do lote e para conferir se o titular do contrato é o proprietário que consta na prefeitura. */
+  carregarStatusSienge() {
+    if (this._idxLote) return Promise.resolve(this._idxLote);
+    if (this._idxLoteP) return this._idxLoteP;
+    const un = (u) => String(u || "").replace(/^\s*\d{4,6}\s*[-–]\s*/, "").trim().toUpperCase().replace(/\s+/g, "");
+    // Mais de uma linha por unidade (ex.: distrato e nova venda): fica a venda ativa.
+    const peso = (l) => (/distrat/i.test(String(l.rel_fin || "")) ? 1 : (l.customer_id ? 2 : 0));
+    this._idxLoteP = (async () => {
+      const idx = new Map();
+      if (!window.sb) return idx;
+      for (let de = 0; de < 100000; de += 1000) {
+        const r = await window.sb.from("estoque_comercial").select("enterprise_id, name, customer_id, customer_name, rel_fin, quitado, kpi_vencidas").order("id").range(de, de + 999);
+        if (r.error) throw r.error;
+        const d = r.data || [];
+        d.forEach((l) => {
+          const k = String(l.enterprise_id) + "|" + un(l.name);
+          const at = idx.get(k);
+          if (!at || peso(l) > peso(at)) idx.set(k, l);
+        });
+        if (d.length < 1000) break;
+      }
+      this._idxLote = idx;
+      return idx;
+    })().catch((e) => { console.warn("[Scod] status do lote", e); this._idxLoteP = null; return null; });
+    return this._idxLoteP;
+  },
+
+  LOTE: {
+    quitado: { label: "Quitado", cls: "ok" },
+    adimplente: { label: "Adimplente", cls: "unid" },
+    inadimplente: { label: "Inadimplente", cls: "nao" },
+    distratado: { label: "Distratado", cls: "diverge" },
+    estoque: { label: "Estoque", cls: "estoque" },
+    semreg: { label: "Sem registro", cls: "estoque" },
+    semunid: { label: "Sem unidade", cls: "estoque" }
+  },
+
+  aplicarLote(i) {
+    const g = i.sienge;
+    const idx = this._idxLote;
+    if (!g || !idx) { i.lote = null; return; }
+    const l = idx.get(String(g.empId) + "|" + String(g.unidade).toUpperCase().replace(/\s+/g, ""));
+    if (!l) { i.lote = { status: "semreg", titular: "", confere: null }; return; }
+    const rf = String(l.rel_fin || "");
+    const status = /distrat/i.test(rf) ? "distratado"
+      : (l.quitado === true || /quitado/i.test(rf)) ? "quitado"
+      : !l.customer_id ? "estoque"
+      : Number(l.kpi_vencidas) > 0 ? "inadimplente" : "adimplente";
+    const titular = status === "estoque" ? "" : String(l.customer_name || "").trim();
+    let confere = null;
+    if (titular && (i.dono.nome || i.comp.nome)) {
+      confere = (!!i.dono.nome && this.nomesBatem(i.dono.nome, titular)) || (!!i.comp.nome && this.nomesBatem(i.comp.nome, titular));
+    }
+    i.lote = { status, titular, confere, customerId: titular && l.customer_id ? String(l.customer_id) : "" };
+  },
+
+  loteKey(i) {
+    if (!i.sienge) return "semunid";
+    return (i.lote && i.lote.status) || "semreg";
+  },
+
+  setFiltro(k, v) {
+    this.state[k] = v;
+    this.state.page = 0;
+    this.renderBody();
+  },
+
   classeChave(i) {
     if (i.comp.codigo || i.dono.codigo) return "codigo";
     return i.crm.key === "unid" ? "unid" : i.crm.key === "diverge" ? "diverge" : i.crm.key === "estoque" ? "estoque" : "sem";
@@ -271,6 +342,7 @@ const ScodApp = {
       }
       // Base do Relatório de Unidades do Sienge (Excel): cruza a inscrição da SCOD com a unidade do Sienge.
       const IU = window.InscricaoUnidades;
+      const pLote = this.carregarStatusSienge();
       if (IU) { try { await IU.carregarBase(); } catch (e) {} }
       this.state.imoveis = lista.map((im) => {
         const dono = this.splitNome(im.proprietario);
@@ -300,6 +372,8 @@ const ScodApp = {
       });
       const idxCli = this.indiceClientesUnidade();
       this.state.imoveis.forEach((i) => this.classificar(i, idxCli));
+      await pLote;
+      this.state.imoveis.forEach((i) => this.aplicarLote(i));
       const byDono = new Map();
       this.state.imoveis.forEach((i) => {
         const k = String(i.raw.id_proprietario || "");
@@ -343,7 +417,7 @@ const ScodApp = {
     return s.imoveis.filter((i) => {
       if (empSet && !empSet.has(i.emp)) return false;
       if (!q) return true;
-      const blob = this.fold(`${i.emp} ${i.quadraLote} ${i.inscricao} ${i.identificador} ${i.dono.nome} ${i.dono.codigo} ${i.comp.nome} ${i.comp.codigo} ${i.cidade} ${this.siengeTexto(i)}`);
+      const blob = this.fold(`${i.emp} ${i.quadraLote} ${i.inscricao} ${i.identificador} ${i.dono.nome} ${i.dono.codigo} ${i.comp.nome} ${i.comp.codigo} ${i.cidade} ${this.siengeTexto(i)} ${(i.lote && i.lote.titular) || ""}`);
       if (blob.includes(q)) return true;
       return !!(qd && qd.length >= 4 && this.digits(i.documento).includes(qd));
     });
@@ -351,14 +425,21 @@ const ScodApp = {
 
   filteredImoveis() {
     const sit = this.state.sit;
-    const cl = this.state.classe;
-    const rows = this.baseImoveis().filter((i) => (!sit || i.sit === sit) && (!cl || this.classeChave(i) === cl));
+    const { cidade, stLote, titular } = this.state;
+    const rows = this.baseImoveis().filter((i) => (!sit || i.sit === sit)
+      && (!cidade || i.cidade === cidade)
+      && (!stLote || this.loteKey(i) === stLote)
+      && (!titular || (titular === "confere" ? i.lote && i.lote.confere === true : i.lote && i.lote.confere === false)));
     const { key, dir } = this.state.sort;
     const val = (i) => {
       if (key === "dono") return this.fold(i.dono.nome);
       if (key === "comp") return this.fold(i.comp.nome);
       if (key === "emp") return this.fold(i.emp);
       if (key === "quadraLote") return this.fold(i.quadraLote);
+      if (key === "unidade") return i.sienge ? String(i.sienge.unidade) : "~";
+      if (key === "titular") return this.fold((i.lote && i.lote.titular) || "~");
+      if (key === "lote") return this.LOTE[this.loteKey(i)].label;
+      if (key === "emp") return this.fold(i.sienge ? i.sienge.empId + " " + i.sienge.empNome : i.emp);
       if (key === "sit") return this.sitInfo(i.sit).label;
       if (key === "atualizado") return i.atualizado;
       return i[key];
@@ -538,6 +619,9 @@ const ScodApp = {
       "Total": i.total,
       "Valor venal": i.venal,
       "Atualizado em": this.dateBr(i.atualizado),
+      "Status do lote": this.LOTE[this.loteKey(i)].label,
+      "Titular no Sienge": (i.lote && i.lote.titular) || "",
+      "Titular confere?": i.lote && i.lote.confere != null ? (i.lote.confere ? "Sim" : "Não") : "",
       "CRM": i.crm.label,
       "Cliente Sienge (pela unidade)": i.cliente ? i.cliente.nome + " (" + i.cliente.customerId + ")" : ""
     }));
@@ -554,6 +638,12 @@ const ScodApp = {
 
   th(label, key, num) {
     return `<th class="${num ? "ccom-num" : ""}" onclick="ScodApp.toggleSort('${key}')" style="cursor:pointer;user-select:none;">${label} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
+  },
+
+  thc(label, key, cls) {
+    const s = this.state.sort;
+    const seta = s.key === key ? (s.dir > 0 ? " ▲" : " ▼") : "";
+    return `<th class="${cls || ""}" onclick="ScodApp.toggleSort('${key}')" style="cursor:pointer;user-select:none;">${label}${seta}</th>`;
   },
 
   pessoa(p) {
@@ -644,7 +734,10 @@ const ScodApp = {
     const porQL = ims.filter((i) => i.sienge && /quadra\/lote/.test(i.sienge.por)).length;
     const sem = ims.length - porInsc - porIm - porQL;
     const comCli = ims.filter((i) => i.cliente).length;
-    return `<div class="scod-aviso scod-aviso-info">Cruzamento com o Sienge: <strong>${porInsc}</strong> imóvel(is) pela inscrição${porIm ? `, <strong>${porIm}</strong> pelo nº do imóvel` : ""}, <strong>${porQL}</strong> pelo empreendimento + quadra/lote e <strong>${sem}</strong> sem unidade (de ${ims.length}). Cliente achado pela unidade: <strong>${comCli}</strong>.</div>`;
+    const com = porInsc + porIm + porQL;
+    const det = [`${porInsc} pela inscrição`, porIm ? `${porIm} pelo nº do imóvel` : "", porQL ? `${porQL} por quadra/lote` : ""].filter(Boolean).join(", ");
+    const lote = this._idxLote ? "" : " · status do lote no Sienge indisponível";
+    return `<div class="scod-linha" title="Cruzamento da SCOD com o Relatório de Unidades do Sienge. Cliente achado pela unidade: ${comCli}.">Cruzamento com o Sienge: <strong>${com}</strong> de ${ims.length} imóveis com unidade (${det}) · <strong>${sem}</strong> sem unidade${lote}</div>`;
   },
 
   // Chamado depois de salvar a base do Excel: refaz o cruzamento sem consultar a SCOD de novo.
@@ -652,7 +745,7 @@ const ScodApp = {
     const IU = window.InscricaoUnidades;
     if (!IU || !this.state.imoveis.length) return;
     const idxCli = this.indiceClientesUnidade();
-    this.state.imoveis.forEach((i) => { i.sienge = IU.cruzarScod(i.raw); this.classificar(i, idxCli); });
+    this.state.imoveis.forEach((i) => { i.sienge = IU.cruzarScod(i.raw); this.classificar(i, idxCli); this.aplicarLote(i); });
     this.render();
   },
 
@@ -662,34 +755,49 @@ const ScodApp = {
     const pages = Math.max(1, Math.ceil(rows.length / this.PAGE_UI));
     const page = Math.min(this.state.page, pages - 1);
     const slice = rows.slice(page * this.PAGE_UI, (page + 1) * this.PAGE_UI);
-    return `<div class="crm-card ccom-card"><div class="crm-scroll-table ccom-table-wrap">
-      <table class="custom-table ccom-table">
+    const e = (x) => this.esc(x);
+    const num = (v, neg) => `<td class="is-right${neg && v > 0 ? " scod-neg" : ""}">${e(this.money(v))}</td>`;
+    return `<div class="cc-scroll scod-scroll">
+      <table class="cc-table scod-table">
+        <colgroup><col style="width:28px"><col style="width:160px"><col style="width:84px"><col style="width:130px"><col style="width:200px"><col style="width:210px"><col style="width:100px"><col style="width:140px"><col style="width:92px"><col style="width:92px"><col style="width:92px"><col style="width:100px"><col style="width:84px"><col style="width:64px"></colgroup>
         <thead><tr>
-          <th></th>${this.th("Empreendimento", "emp")}${this.th("Quadra/Lote", "quadraLote")}<th>Inscrição</th>
-          ${this.th("Proprietário", "dono")}${this.th("Compromissário", "comp")}${this.th("Situação", "sit")}
-          ${this.th("Ano corrente", "anoCorrente", true)}${this.th("Anos anteriores", "anosAnteriores", true)}${this.th("Em dia", "emDia", true)}${this.th("Total", "total", true)}
-          ${this.th("Atualizado", "atualizado")}<th>CRM</th><th>CND</th>
+          <th></th>${this.thc("Empreendimento", "emp")}${this.thc("Unidade Sienge", "unidade")}<th>Inscrição</th>
+          ${this.thc("Proprietário (prefeitura)", "dono")}${this.thc("Titular no Sienge", "titular")}${this.thc("Status do lote", "lote")}${this.thc("Situação IPTU", "sit")}
+          ${this.thc("Ano corrente", "anoCorrente", "is-right")}${this.thc("Anteriores", "anosAnteriores", "is-right")}${this.thc("Em dia", "emDia", "is-right")}${this.thc("Total", "total", "is-right")}
+          ${this.thc("Atualizado", "atualizado")}<th class="is-center">CND</th>
         </tr></thead>
         <tbody>${slice.map((i) => {
           const open = !!this.state.open[i.id];
+          const g = i.sienge;
+          const empTxt = g ? `${g.empId} · ${g.empNome || i.emp}` : (i.emp || "—");
+          const empDica = [i.emp && `SCOD: ${i.emp}`, i.cidade, g && `Unidade achada pela ${g.por}${g.ambiguo ? " (inscrição em mais de uma unidade)" : ""}`].filter(Boolean).join(" · ");
+          const donoTxt = i.dono.nome || i.comp.nome || "";
+          const donoDica = [i.dono.nome && `Proprietário: ${i.dono.nome}${i.dono.codigo ? " (" + i.dono.codigo + ")" : ""}`, i.comp.nome && `Compromissário: ${i.comp.nome}${i.comp.codigo ? " (" + i.comp.codigo + ")" : ""}`].filter(Boolean).join(" · ");
+          const lt = i.lote;
+          const lk = this.loteKey(i);
+          const li = this.LOTE[lk];
+          const selo = !lt || lt.confere == null ? "" : lt.confere
+            ? '<span class="scod-selo scod-selo-ok" title="O titular no Sienge é o mesmo da prefeitura">✓ confere</span>'
+            : '<span class="scod-selo scod-selo-dif" title="O titular no Sienge é diferente do proprietário da prefeitura">≠ diverge</span>';
+          const titTxt = lt && lt.titular
+            ? (lt.customerId ? `<a href="javascript:void(0)" onclick="event.stopPropagation();ScodApp.abrirCliente('${e(lt.customerId)}')">${e(lt.titular)}</a>` : e(lt.titular))
+            : '<span class="scod-muted">—</span>';
           return `<tr class="scod-row" onclick="ScodApp.toggleImovel(${Number(i.id)})">
-            <td><i data-lucide="${open ? "chevron-down" : "chevron-right"}" style="width:14px;height:14px;"></i></td>
-            <td>${this.esc(i.emp || "—")}<div class="scod-muted">${this.esc(i.cidade)}</div>${this.siengeHtml(i)}</td>
-            <td><strong>${this.esc(i.quadraLote || "—")}</strong></td>
-            <td class="ccom-td-id">${this.esc(i.inscricao || "—")}</td>
-            <td>${this.pessoa(i.dono)}</td>
-            <td>${this.pessoa(i.comp)}</td>
+            <td class="is-center"><i data-lucide="${open ? "chevron-down" : "chevron-right"}" style="width:14px;height:14px;"></i></td>
+            <td title="${e(empDica)}">${e(empTxt)}</td>
+            <td>${g ? `<strong>${e(g.unidade)}</strong>` : '<span class="scod-muted">—</span>'}</td>
+            <td title="${e(i.inscricao)}">${e(i.inscricao || "—")}</td>
+            <td title="${e(donoDica)}">${e(donoTxt || "—")}</td>
+            <td title="${e(lt && lt.titular ? lt.titular : "")}">${selo}${titTxt}</td>
+            <td>${g && !lt ? '<span class="scod-muted">—</span>' : `<span class="scod-tag scod-tag-${li.cls}">${e(li.label)}</span>`}</td>
             <td>${this.sitTag(i.sit)}</td>
-            <td class="ccom-num${i.anoCorrente > 0 ? " scod-neg" : ""}">${this.esc(this.money(i.anoCorrente))}</td>
-            <td class="ccom-num${i.anosAnteriores > 0 ? " scod-neg" : ""}">${this.esc(this.money(i.anosAnteriores))}</td>
-            <td class="ccom-num">${this.esc(this.money(i.emDia))}</td>
-            <td class="ccom-num"><strong>${this.esc(this.money(i.total))}</strong></td>
-            <td>${this.esc(this.dateBr(i.atualizado))}</td>
-            <td><span class="scod-tag scod-tag-${i.crm.key}">${this.esc(i.crm.label)}</span>${i.cliente ? `<div class="scod-muted" style="margin-top:2px"><a href="javascript:void(0)" onclick="event.stopPropagation();ScodApp.abrirCliente('${this.esc(i.cliente.customerId)}')">${this.esc(i.cliente.nome || "Cliente " + i.cliente.customerId)} (${this.esc(i.cliente.customerId)})</a></div>` : ""}</td>
-            <td>${this.cndBtn(i)}</td>
-          </tr>${open ? `<tr class="scod-detail"><td></td><td colspan="13">${this.debitosHtml(i.id)}</td></tr>` : ""}`;
+            ${num(i.anoCorrente, true)}${num(i.anosAnteriores, true)}${num(i.emDia)}
+            <td class="is-right"><strong>${e(this.money(i.total))}</strong></td>
+            <td>${e(this.dateBr(i.atualizado))}</td>
+            <td class="is-center scod-cnd">${this.cndBtn(i)}</td>
+          </tr>${open ? `<tr class="scod-detail"><td></td><td colspan="13" class="scod-det">${this.debitosHtml(i.id)}</td></tr>` : ""}`;
         }).join("")}</tbody>
-      </table></div></div>
+      </table></div>
       ${this.pager(rows.length, page, pages, "imóvel(is)")}`;
   },
 
@@ -748,12 +856,25 @@ const ScodApp = {
     base.forEach((i) => { counts[i.sit] = (counts[i.sit] || 0) + 1; });
     const codes = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
     const chip = (code, label, n) => `<button type="button" class="scod-chip${this.state.sit === code ? " active" : ""}" onclick="ScodApp.setSit('${code}')">${this.esc(label)} <b>${n}</b></button>`;
-    const cc = {};
-    base.forEach((i) => { const k = this.classeChave(i); cc[k] = (cc[k] || 0) + 1; });
-    const CL = [["codigo", "🔗 Código Sienge na SCOD"], ["unid", "👤 Cliente pela unidade"], ["diverge", "⚠️ Nome diverge"], ["estoque", "🏷️ Unidade sem cliente"], ["sem", "❓ Sem unidade"]];
-    const chipCl = ([k, rot]) => cc[k] ? `<button type="button" class="scod-chip${this.state.classe === k ? " active" : ""}" onclick="ScodApp.setClasse('${k}')">${rot} <b>${cc[k]}</b></button>` : "";
-    return `<div class="scod-chips">${chip("", "Todas", base.length)}${codes.map((c) => chip(c, this.sitInfo(c).label, counts[c])).join("")}</div>
-      <div class="scod-chips" style="margin-top:-4px"><span style="font-size:.72rem;font-weight:700;color:#64748b;text-transform:uppercase;align-self:center;margin-right:4px">Cliente</span>${CL.map(chipCl).join("")}</div>`;
+    const st = this.state;
+    const opt = (v, label, sel) => `<option value="${this.esc(v)}"${sel === v ? " selected" : ""}>${this.esc(label)}</option>`;
+    const cidades = [...new Set(st.imoveis.map((i) => i.cidade).filter(Boolean))].sort((x, y) => x.localeCompare(y, "pt"));
+    const nl = {};
+    base.forEach((i) => { const k = this.loteKey(i); nl[k] = (nl[k] || 0) + 1; });
+    const ordem = ["quitado", "adimplente", "inadimplente", "distratado", "estoque", "semreg", "semunid"];
+    const nt = { confere: base.filter((i) => i.lote && i.lote.confere === true).length, diverge: base.filter((i) => i.lote && i.lote.confere === false).length };
+    return `<div class="scod-filtros">
+        <label>Cidade<select onchange="ScodApp.setFiltro('cidade', this.value)">${opt("", "Todas", st.cidade)}${cidades.map((c) => opt(c, c, st.cidade)).join("")}</select></label>
+        <label>Situação no Sienge<select onchange="ScodApp.setFiltro('stLote', this.value)">${opt("", "Todas", st.stLote)}${ordem.filter((k) => nl[k] || st.stLote === k).map((k) => opt(k, `${this.LOTE[k].label} (${nl[k] || 0})`, st.stLote)).join("")}</select></label>
+        <label>Titular × prefeitura<select onchange="ScodApp.setFiltro('titular', this.value)">${opt("", "Todos", st.titular)}${opt("confere", `Confere (${nt.confere})`, st.titular)}${opt("diverge", `Diverge (${nt.diverge})`, st.titular)}</select></label>
+        ${st.cidade || st.stLote || st.titular ? '<button type="button" class="btn btn-outline btn-sm" onclick="ScodApp.limparFiltros()">Limpar filtros</button>' : ""}
+      </div>
+      <div class="scod-chips">${chip("", "Todas", base.length)}${codes.map((c) => chip(c, this.sitInfo(c).label, counts[c])).join("")}</div>`;
+  },
+
+  limparFiltros() {
+    Object.assign(this.state, { cidade: "", stLote: "", titular: "", page: 0 });
+    this.renderBody();
   },
 
   renderBody() {
@@ -795,6 +916,24 @@ const ScodApp = {
         #scod-root .scod-sit-erro { background: #fef3c7; color: #92400e; }
         #scod-root .scod-sit-vencer { background: #dbeafe; color: #1d4ed8; }
         #scod-root .scod-sit-andamento { background: #e2e8f0; color: #334155; }
+        #scod-root .scod-scroll { max-height: calc(100vh - 260px); }
+        #scod-root .scod-table { min-width: 1576px; }
+        #scod-root .scod-table td a { color: #14532d; text-decoration: none; font-weight: 600; }
+        #scod-root .scod-table td a:hover { text-decoration: underline; }
+        #scod-root .scod-table td.scod-det { white-space: normal; overflow: visible; padding: 8px 12px; }
+        #scod-root .scod-table .scod-sub thead th { position: static; background: #f1f5f9; color: #334155; }
+        #scod-root .scod-table .scod-sub td { overflow: visible; }
+        #scod-root .scod-table td.scod-cnd { overflow: visible; }
+        #scod-root .scod-table td.scod-cnd .btn { padding: 2px 8px; font-size: 0.7rem; }
+        #scod-root .scod-table .scod-tag { font-size: 0.66rem; padding: 1px 7px; }
+        #scod-root .scod-selo { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.64rem; font-weight: 700; }
+        #scod-root .scod-selo-ok { background: #dcfce7; color: #166534; }
+        #scod-root .scod-selo-dif { background: #ffedd5; color: #c2410c; }
+        #scod-root .scod-linha { margin: 0 0 10px; font-size: 0.76rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #scod-root .scod-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 4px 0 8px; }
+        #scod-root .scod-filtros label { display: flex; flex-direction: column; gap: 3px; font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; }
+        #scod-root .scod-filtros select { height: 34px; min-width: 180px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; font-size: 0.82rem; background: #fff; color: #1e293b; text-transform: none; font-weight: 500; }
+        #scod-root .tvig-filter-actions .btn { height: 38px; }
         #scod-root .scod-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
         #scod-root .scod-chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 4px 12px; font-size: 0.78rem; cursor: pointer; }
         #scod-root .scod-chip.active { background: #105436; border-color: #105436; color: #fff; }
@@ -814,7 +953,7 @@ const ScodApp = {
           <div class="ccom-filters" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
             <div class="scod-views">${tab("imoveis", "Imóveis")}${tab("proprietarios", "Proprietários")}</div>
             <div id="scod-emp-slot" style="width:280px;min-width:220px;"></div>
-            <input type="search" class="scod-search" placeholder="Buscar empreendimento, quadra/lote, inscrição, proprietário, compromissário ou CPF/CNPJ" value="${this.esc(s.q)}" oninput="ScodApp.setQuery(this.value)" ${s.consulted ? "" : "disabled"}>
+            <input type="search" class="scod-search" placeholder="Buscar empreendimento, unidade, inscrição, proprietário, titular ou CPF/CNPJ" value="${this.esc(s.q)}" oninput="ScodApp.setQuery(this.value)" ${s.consulted ? "" : "disabled"}>
             <div class="tvig-filter-actions" style="display:flex;gap:8px;">
               <button type="button" class="btn btn-excel" onclick="ScodApp.exportExcel()" title="Exportar tabela atual para Excel" ${s.consulted ? "" : "disabled"}>
                 <i data-lucide="download" style="width:14px;height:14px;"></i> Exportar em Excel
