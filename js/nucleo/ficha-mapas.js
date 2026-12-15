@@ -87,20 +87,78 @@
   }
 
   /* ---------- visor com zoom (roda do mouse), arrastar e "Ajustar" ---------- */
-  const cacheImg = new Map(); // url → Promise<{src, w, h}>
+  const cacheImg = new Map(); // url → Promise<{src, w, h, escala}>
   function pdfjs() { return window.pdfjsLib || window["pdfjs-dist/build/pdf"] || null; }
+  const cachePag = new Map(); // url → Promise<página 1 do PDF>
+  function pagina(url) {
+    if (cachePag.has(url)) return cachePag.get(url);
+    const lib = pdfjs();
+    if (!lib) return Promise.reject(new Error("Leitor de PDF indisponível."));
+    const pr = lib.getDocument({ url }).promise.then((d) => d.getPage(1));
+    cachePag.set(url, pr); pr.catch(() => cachePag.delete(url));
+    return pr;
+  }
+  /* 15/12/2026: texto do PDF com posição (escala 1, em pixels da página, origem no canto de cima).
+     Cada item: { t, x, y (centro), fh (altura da letra) }. Imagem ou PDF escaneado → lista vazia. */
+  const cacheTxt = new Map();
+  function textoDoPdf(url, nome) {
+    if (ehImagem(nome)) return Promise.resolve([]);
+    if (cacheTxt.has(url)) return cacheTxt.get(url);
+    const pr = (async () => {
+      const pg = await pagina(url);
+      const vp = pg.getViewport({ scale: 1 });
+      const tc = await pg.getTextContent();
+      const lib = pdfjs();
+      const mult = (a, b) => (lib.Util && lib.Util.transform) ? lib.Util.transform(a, b)
+        : [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+      return (tc.items || []).filter((i) => i && typeof i.str === "string" && i.str.trim()).map((i) => {
+        const m = mult(vp.transform, i.transform);
+        const fh = Math.hypot(m[2], m[3]) || 1;
+        const n = Math.hypot(m[0], m[1]) || 1;
+        const ux = m[0] / n, uy = m[1] / n;
+        const w = (i.width || 0) * (vp.scale || 1);
+        return { t: i.str, x: m[4] + ux * w / 2 + uy * fh / 2, y: m[5] + uy * w / 2 - ux * fh / 2, fh, w };
+      });
+    })();
+    cacheTxt.set(url, pr); pr.catch(() => cacheTxt.delete(url));
+    return pr;
+  }
+  // Nomes de rua escritos no projeto ("RUA DAS PEROBAS"), sem repetir, até 8.
+  const PARA = new Set(["QUADRA", "QD", "LOTE", "LOTES", "AREA", "SISTEMA", "LAZER", "VERDE", "INSTITUCIONAL", "APP", "RUA", "AV", "AVENIDA", "ALAMEDA", "TRAVESSA", "ESTRADA", "VIELA", "PRACA", "LARGURA", "M", "M2", "CALCADA", "LEITO", "N", "S", "E", "W"]);
+  function ruasDoProjeto(itens) {
+    // Junta os pedaços na ordem do PDF: letra solta com letra solta sem espaço (rótulos desenhados letra a letra).
+    let txt = "", ant = "";
+    (itens || []).forEach((i) => { const t = i.t.trim(); txt += (ant.length === 1 && t.length === 1 ? "" : " ") + t; ant = t; });
+    const palavras = normTxt(txt).replace(/[^A-Z0-9 .']/g, " ").replace(/\s+/g, " ").split(" ");
+    const KW = { RUA: "Rua", "R.": "Rua", AV: "Avenida", "AV.": "Avenida", AVENIDA: "Avenida", ALAMEDA: "Alameda", "AL.": "Alameda", TRAVESSA: "Travessa", ESTRADA: "Estrada" };
+    const out = [], vistos = new Set();
+    for (let k = 0; k < palavras.length && out.length < 8; k++) {
+      const tipo = KW[palavras[k]]; if (!tipo) continue;
+      const nome = [];
+      for (let j = k + 1; j < palavras.length && nome.length < 5; j++) {
+        const w = palavras[j].replace(/\.$/, "");
+        if (!w || PARA.has(w) || KW[palavras[j]] || /\d/.test(w)) break;
+        nome.push(w);
+      }
+      while (nome.length && /^D[AEO]S?$|^E$/.test(nome[nome.length - 1])) nome.pop();
+      if (!nome.length || nome.some((w) => /^PROJETAD/.test(w))) continue;
+      if (nome.filter((w) => !/^D[AEO]S?$/.test(w)).join("").length < 3) continue;
+      const cheio = tipo + " " + nome.map((w) => /^D[AEO]S?$/.test(w) ? w.toLowerCase() : w.charAt(0) + w.slice(1).toLowerCase()).join(" ");
+      const ch = normTxt(cheio);
+      if (vistos.has(ch)) continue;
+      vistos.add(ch); out.push(cheio);
+    }
+    return out;
+  }
   function rasterizar(url, nome) {
     if (cacheImg.has(url)) return cacheImg.get(url);
     const pr = (async () => {
       if (ehImagem(nome)) {
         const img = new Image();
         await new Promise((ok, erro) => { img.onload = ok; img.onerror = () => erro(new Error("Não abriu a imagem.")); img.src = url; });
-        return { src: url, w: img.naturalWidth, h: img.naturalHeight };
+        return { src: url, w: img.naturalWidth, h: img.naturalHeight, escala: 1 };
       }
-      const lib = pdfjs();
-      if (!lib) throw new Error("Leitor de PDF indisponível.");
-      const doc = await lib.getDocument({ url }).promise;
-      const pg = await doc.getPage(1);
+      const pg = await pagina(url);
       const v1 = pg.getViewport({ scale: 1 });
       // Alta resolução para dar zoom sem borrar, com teto de ~36 milhões de pixels.
       let esc_ = Math.min(8000 / Math.max(v1.width, v1.height), Math.sqrt(36e6 / (v1.width * v1.height)));
@@ -112,12 +170,39 @@
       c2.fillStyle = "#fff"; c2.fillRect(0, 0, cv.width, cv.height);
       await pg.render({ canvasContext: c2, viewport: vp }).promise;
       const blob = await new Promise((ok) => cv.toBlob(ok, "image/png"));
-      return { src: URL.createObjectURL(blob), w: cv.width, h: cv.height };
+      return { src: URL.createObjectURL(blob), w: cv.width, h: cv.height, escala: vp.width / v1.width };
     })();
     cacheImg.set(url, pr);
     pr.catch(() => cacheImg.delete(url));
     return pr;
   }
+  /* 15/12/2026: quadra e lote no texto do PDF. "N-355" → quadra N, lote 355. Mais de um "355": o mais perto do
+     rótulo da quadra ("QUADRA N", "QD N" ou "N" sozinho). Devolve { lote:{x,y,fh}, quadra:{x,y,fh}|null } ou null. */
+  function numeroDoLote(unidade) {
+    const u = normTxt(unidade).replace(/^\d{4,5}\s*-\s*/, "");
+    const m = u.match(/[-\s/]\s*0*(\d{1,4})\s*[A-Z]?$/) || u.match(/LOTE\s*0*(\d{1,4})/) || u.match(/^0*(\d{1,4})$/);
+    return m ? m[1] : "";
+  }
+  function acharLote(itens, quadra, lote) {
+    if (!lote || !itens || !itens.length) return null;
+    const q = normTxt(quadra), n = String(+lote);
+    const limpa = (t) => normTxt(t).replace(/\s+/g, "");
+    const ehLote = (t) => {
+      const c = limpa(t);
+      return c.replace(/^0+/, "") === n || c === "L" + n || c === "LOTE" + n || c.replace(/^LT\.?/, "").replace(/^0+/, "") === n
+        || (q && (c === q + "-" + n || c === q + n || c === q + "-0" + n || c === q + "/" + n));
+    };
+    const lotes = itens.filter((i) => ehLote(i.t));
+    if (!lotes.length) return null;
+    const rotQ = q ? itens.filter((i) => { const c = limpa(i.t); return c === "QUADRA" + q || c === "QD" + q || c === "QD." + q || c === "Q" + q || c === "Q-" + q || c === q; }) : [];
+    // Rótulo por extenso vale mais que a letra sozinha (o "N" da rosa dos ventos).
+    const fortes = rotQ.filter((i) => limpa(i.t).length > q.length);
+    const rots = fortes.length ? fortes : rotQ;
+    let melhor = lotes[0], quad = null, dm = Infinity;
+    if (rots.length) lotes.forEach((l) => rots.forEach((r) => { const d = Math.hypot(l.x - r.x, l.y - r.y); if (d < dm) { dm = d; melhor = l; quad = r; } }));
+    return { lote: melhor, quadra: quad, varios: lotes.length > 1 };
+  }
+
   async function montarVisor(el, it) {
     if (!el || !it) return;
     el.innerHTML = `<div class="fm-carregando">Abrindo o mapa…</div>`;
@@ -136,9 +221,15 @@
       </div>
       <div class="fm-zdica">Roda do mouse: zoom · arraste para mover · duplo clique: aproximar</div>`;
     const img = el.querySelector(".fm-zimg");
+    const camada = document.createElement("div");
+    camada.className = "fm-zcamada";
+    camada.style.width = r.w + "px"; camada.style.height = r.h + "px"; camada.style.transformOrigin = "0 0";
+    img.after(camada);
     const st = { k: 1, x: 0, y: 0, fit: 1 };
     const aplicar = () => {
       img.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.k})`;
+      camada.style.transform = img.style.transform;
+      camada.style.setProperty("--fmk", String(st.k));
       const p = el.querySelector("[data-fmzp]"); if (p) p.textContent = Math.round(st.k / st.fit * 100) + "%";
     };
     const ajustar = () => {
@@ -176,9 +267,43 @@
     el.querySelector(".fm-zbar").addEventListener("click", (e) => {
       const b = e.target.closest("[data-fmz]"); if (!b) return;
       const v = b.dataset.fmz;
-      if (v === "fit") ajustar(); else zoom(v === "+" ? 1.4 : 1 / 1.4);
+      if (v === "fit") ajustar(); else if (v === "lote") verLote(); else zoom(v === "+" ? 1.4 : 1 / 1.4);
     });
-    if (window.ResizeObserver) { let w0 = el.clientWidth; new ResizeObserver(() => { if (Math.abs(el.clientWidth - w0) > 4) { w0 = el.clientWidth; ajustar(); } }).observe(el); }
+    // Quadra e lote do cliente destacados, já aproximado no lote.
+    let alvo = null;
+    const verLote = () => {
+      if (!alvo) return;
+      const W = el.clientWidth, H = el.clientHeight;
+      st.k = st.fit * 3;
+      st.x = W / 2 - alvo.x * r.escala * st.k; st.y = H / 2 - alvo.y * r.escala * st.k;
+      aplicar();
+    };
+    const ctx = window._fichaMapasAtual || {};
+    const lote = numeroDoLote(ctx.unidade);
+    if (lote) {
+      let achado = null;
+      try { achado = acharLote(await textoDoPdf(it.url, it.nome), ctx.quadra, lote); } catch (e) {}
+      const rotulo = (ctx.quadra ? ctx.quadra + "-" : "") + lote;
+      if (achado) {
+        alvo = achado.lote;
+        const px = (p) => ({ x: p.x * r.escala, y: p.y * r.escala, fh: p.fh * r.escala });
+        const L = px(achado.lote);
+        const raio = Math.max(L.fh * 1.9, 14);
+        let html = `<div class="fm-marca-lote" style="left:${L.x}px;top:${L.y}px;width:${raio * 2}px;height:${raio * 2}px"></div>
+          <div class="fm-marca-rot" style="left:${L.x}px;top:${L.y - raio}px">Lote ${esc(rotulo)}</div>`;
+        if (achado.quadra) {
+          const Q = px(achado.quadra);
+          const rq = Math.max(Q.fh * 2.2, 16);
+          html += `<div class="fm-marca-quadra" style="left:${Q.x}px;top:${Q.y}px;width:${rq * 2}px;height:${rq * 2}px"></div>`;
+        }
+        camada.innerHTML = html;
+        el.querySelector(".fm-zbar").insertAdjacentHTML("afterbegin", `<button type="button" data-fmz="lote" class="fm-zlote" title="Centralizar no lote do cliente">Ver lote</button>`);
+        verLote();
+      } else {
+        el.insertAdjacentHTML("beforeend", `<div class="fm-zaviso">Não achei o lote ${esc(rotulo)} no texto deste mapa${ehImagem(it.nome) ? " (imagem)" : ""}.</div>`);
+      }
+    }
+    if (window.ResizeObserver) { let w0 = el.clientWidth; new ResizeObserver(() => { if (Math.abs(el.clientWidth - w0) > 4) { w0 = el.clientWidth; ajustar(); if (alvo) verLote(); } }).observe(el); }
   }
   function montarVisores(raiz) {
     const ctx = window._fichaMapasAtual; if (!ctx) return;
@@ -230,45 +355,154 @@
     pr.catch(() => cacheBairro.delete(chave));
     return pr;
   }
-  async function montarGoogle(el) {
+  /* 15/12/2026: bairro digitado pelo usuário, gravado por empreendimento (vale para todos). */
+  const CFG_BAIRRO = "mapas_bairro_emp";
+  let bairrosSalvos = null;
+  async function lerBairros() {
+    if (bairrosSalvos) return bairrosSalvos;
+    let d = {};
+    try { const s = window.DadosNucleo && await window.DadosNucleo.lerSetting(CFG_BAIRRO); d = (s && s.exists && s.exists() && s.data()) || {}; } catch (e) {}
+    bairrosSalvos = d;
+    return d;
+  }
+  async function gravarBairro(empId, nome) {
+    if (!empId) return;
+    (bairrosSalvos = bairrosSalvos || {})[empId] = nome;
+    try { if (window.DadosNucleo) await window.DadosNucleo.gravarSetting(CFG_BAIRRO, { [empId]: nome }, { merge: true }); } catch (e) {}
+  }
+
+  /* 15/12/2026: acha o loteamento pelas ruas escritas no projeto: procura cada rua na cidade (OpenStreetMap) e
+     fica com o grupo de ruas que ficam juntas (a menos de 1 km). Precisa de pelo menos 2 ruas no mesmo lugar. */
+  const cacheRuas = new Map();
+  const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  function acharPelasRuas(ruas, cidade, aviso) {
+    const chave = normTxt(cidade + "|" + ruas.join("|"));
+    if (cacheRuas.has(chave)) return cacheRuas.get(chave);
+    const pr = (async () => {
+      const cid = normTxt(cidade);
+      const achadas = [];
+      for (let k = 0; k < ruas.length; k++) {
+        if (aviso) aviso("Procurando as ruas do projeto na cidade (" + (k + 1) + "/" + ruas.length + ")…");
+        if (k) await espera(1100); // regra do OpenStreetMap: 1 consulta por segundo
+        const u = "https://nominatim.openstreetmap.org/search?format=jsonv2&polygon_geojson=1&countrycodes=br&limit=6"
+          + "&street=" + encodeURIComponent(ruas[k]) + "&city=" + encodeURIComponent(cidade) + "&state=" + encodeURIComponent("São Paulo");
+        let l = [];
+        try { const r = await fetch(u, { headers: { "Accept-Language": "pt-BR" } }); l = r.ok ? await r.json() : []; } catch (e) {}
+        (Array.isArray(l) ? l : []).filter((x) => (!cid || normTxt(x.display_name).includes(cid)) && (x.category === "highway" || x.class === "highway" || x.addresstype === "road"))
+          .forEach((x) => achadas.push({ rua: ruas[k], lat: +x.lat, lon: +x.lon, geo: x.geojson || null }));
+      }
+      const dist = (a, b) => { const R = 6371000, f = Math.PI / 180; const dx = (b.lon - a.lon) * f * Math.cos(((a.lat + b.lat) / 2) * f), dy = (b.lat - a.lat) * f; return Math.hypot(dx, dy) * R; };
+      let melhor = [];
+      achadas.forEach((a) => {
+        const grupo = achadas.filter((b) => dist(a, b) <= 1000);
+        const nomes = new Set(grupo.map((g) => g.rua));
+        if (nomes.size > new Set(melhor.map((g) => g.rua)).size) melhor = grupo;
+      });
+      const nomes = Array.from(new Set(melhor.map((g) => g.rua)));
+      if (nomes.length < 2) return null;
+      return { tipo: "ruas", ruas: nomes, itens: melhor };
+    })();
+    cacheRuas.set(chave, pr);
+    pr.catch(() => cacheRuas.delete(chave));
+    return pr;
+  }
+  async function ruasDosMapas() {
+    const ctx = window._fichaMapasAtual; if (!ctx || !ctx.itens.length) return [];
+    const nomes = [];
+    for (const it of ctx.itens.slice(0, 3)) {
+      try { ruasDoProjeto(await textoDoPdf(it.url, it.nome)).forEach((n) => { if (!nomes.some((x) => normTxt(x) === normTxt(n))) nomes.push(n); }); } catch (e) {}
+    }
+    return nomes.slice(0, 8);
+  }
+
+  async function montarGoogle(el, opt) {
+    opt = opt || {};
     const cidade = el.dataset.fmcidade || "";
+    const empId = el.dataset.fmemp || "";
     const qCidade = cidade ? cidade + ", SP, Brasil" : (el.dataset.fmq || "");
-    const linkGoogle = (q) => { const col = el.closest(".fm-col"); const a = col && col.querySelector("header a"); if (a && q) a.href = urlGoogle(q, false); };
+    const col = el.closest(".fm-col");
+    const linkGoogle = (q) => { const a = col && col.querySelector("header a.fm-glink"); if (a && q) a.href = urlGoogle(q, false); };
     const embed = (q) => { linkGoogle(q); el.innerHTML = `<iframe src="${esc(urlGoogle(q, true))}" title="Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`; };
-    let achado = null;
-    if (window.L) { try { achado = await acharBairro(el.dataset.fmbairro || "", cidade); } catch (e) {} }
-    if (!achado || !window.L) return embed(achado && achado.tipo !== "cidade" ? (el.dataset.fmq || qCidade) : qCidade);
+    const inp = col && col.querySelector(".fm-bairro input");
+    const salvos = await lerBairros();
+    const digitado = opt.bairro || salvos[empId] || "";
+    if (inp && digitado && !inp.value) inp.value = digitado;
+    const carreg = el.querySelector(".fm-carregando");
+    const aviso = (t) => { const c = el.querySelector(".fm-carregando") || carreg; if (c) c.textContent = t; else { const g = el.querySelector(".fm-gleg"); if (g) g.textContent = t; } };
+    let achado = null, bairroUsado = "";
+    if (window.L) {
+      if (digitado) { try { const a = await acharBairro(digitado, cidade); if (a && a.tipo !== "cidade") { achado = a; bairroUsado = digitado; } } catch (e) {} }
+      if (!achado) { try { achado = await acharBairro(el.dataset.fmbairro || "", cidade); if (achado && achado.tipo !== "cidade") bairroUsado = el.dataset.fmbairro || ""; } catch (e) {} }
+      // Ponto aproximado ou só a cidade (e nada digitado que tenha achado): as ruas do projeto localizam melhor.
+      if (cidade && !(digitado && bairroUsado === digitado) && (!achado || achado.tipo !== "poligono")) {
+        try {
+          const ruas = await ruasDosMapas();
+          if (ruas.length >= 2) { const pr = await acharPelasRuas(ruas, cidade, aviso); if (pr) { achado = pr; bairroUsado = ""; } }
+        } catch (e) {}
+      }
+    }
+    if (!achado || !window.L) return embed(digitado ? digitado + ", " + qCidade : achado && achado.tipo !== "cidade" ? (el.dataset.fmq || qCidade) : qCidade);
     if (achado.tipo === "cidade") linkGoogle(qCidade);
+    else if (achado.tipo === "ruas") linkGoogle(achado.ruas[0] + ", " + qCidade);
+    else linkGoogle(bairroUsado ? bairroUsado + ", " + qCidade : el.dataset.fmq || qCidade);
+    const velho = el.querySelector(".fm-gmap"); if (velho) { if (velho._fmRO) velho._fmRO.disconnect(); if (velho._fmMap) { velho._fmMap.stop(); velho._fmMap.remove(); } }
     el.innerHTML = `<div class="fm-gmap"></div><div class="fm-gleg"></div>`;
     const box = el.querySelector(".fm-gmap");
     // Zoom pela roda do mouse, sem Ctrl.
     const map = L.map(box, { zoomControl: true, attributionControl: false, scrollWheelZoom: true, wheelPxPerZoomLevel: 80 });
-    const ruas = L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] });
+    const tRuas = L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] });
     const sat = L.tileLayer("https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] });
     box._fmMap = map;
-    map.setView([achado.lat, achado.lon], achado.tipo === "cidade" ? 13 : 15);
-    ruas.addTo(map);
-    L.control.layers({ "Mapa": ruas, "Satélite": sat }, {}, { position: "topright" }).addTo(map);
+    const c0 = achado.tipo === "ruas" ? achado.itens[0] : achado;
+    map.setView([c0.lat, c0.lon], achado.tipo === "cidade" ? 13 : 15);
+    tRuas.addTo(map);
+    L.control.layers({ "Mapa": tRuas, "Satélite": sat }, {}, { position: "topright" }).addTo(map);
     const estilo = { color: "#dc2626", weight: 3, fillColor: "#dc2626", fillOpacity: 0.08, dashArray: "6 4" };
     let leg;
-    if (achado.tipo === "poligono") {
+    if (achado.tipo === "ruas") {
+      const grupo = L.featureGroup().addTo(map);
+      achado.itens.forEach((g) => {
+        if (g.geo) L.geoJSON(g.geo, { style: { color: "#dc2626", weight: 6, opacity: 0.75 } }).bindTooltip(g.rua).addTo(grupo);
+        else L.circleMarker([g.lat, g.lon], { radius: 6, color: "#dc2626" }).bindTooltip(g.rua).addTo(grupo);
+      });
+      const b = grupo.getBounds();
+      if (b.isValid()) { map.fitBounds(b.pad(0.25), { maxZoom: 17 }); L.rectangle(b.pad(0.2), Object.assign({}, estilo, { weight: 2 })).addTo(map); }
+      leg = "Localizado pelas ruas do projeto: " + achado.ruas.join(", ");
+    } else if (achado.tipo === "poligono") {
       const forma = L.geoJSON(achado.geo, { style: estilo }).addTo(map);
       map.fitBounds(forma.getBounds(), { padding: [30, 30] });
-      leg = "Contorno do bairro (OpenStreetMap)";
+      leg = "Contorno do bairro" + (bairroUsado && bairroUsado === digitado ? " " + bairroUsado : "") + " (OpenStreetMap)";
     } else if (achado.tipo === "ponto") {
       let raio = 700;
       const bb = achado.bb;
       if (bb && bb.length === 4) raio = Math.max(raio, Math.min(3000, map.distance([bb[0], bb[2]], [bb[1], bb[3]]) / 2));
       const forma = L.circle([achado.lat, achado.lon], Object.assign({ radius: raio }, estilo)).addTo(map);
       map.fitBounds(forma.getBounds(), { padding: [30, 30] });
-      leg = "Área aproximada do bairro";
+      leg = "Área aproximada do bairro" + (bairroUsado && bairroUsado === digitado ? " " + bairroUsado : "");
     } else {
       const bb = achado.bb;
       if (bb && bb.length === 4) map.fitBounds([[bb[0], bb[2]], [bb[1], bb[3]]], { padding: [10, 10], maxZoom: 14 });
-      leg = "Bairro não localizado: mostrando a cidade";
+      leg = "Bairro não localizado: mostrando a cidade. Digite o nome do bairro acima.";
     }
     el.querySelector(".fm-gleg").textContent = leg;
-    if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(box);
+    if (window.ResizeObserver) { box._fmRO = new ResizeObserver(() => { if (box.isConnected) map.invalidateSize(); }); box._fmRO.observe(box); }
+    return achado;
+  }
+  // Campo "Bairro": procura o nome digitado na cidade; achou → redesenha e grava para o empreendimento.
+  async function procurarBairro(form) {
+    const col = form.closest(".fm-col"); const el = col && col.querySelector(".fm-gbox");
+    const inp = form.querySelector("input"); const msg = form.querySelector(".fm-bairro-msg");
+    const nome = String(inp.value || "").trim();
+    if (!el || nome.length < 3) { if (msg) msg.textContent = "Digite o nome do bairro."; return; }
+    const cidade = el.dataset.fmcidade || "";
+    const btn = form.querySelector("button"); btn.disabled = true; if (msg) msg.textContent = "Procurando…";
+    let a = null;
+    try { a = await acharBairro(nome, cidade); } catch (e) {}
+    btn.disabled = false;
+    if (!a || a.tipo === "cidade") { if (msg) msg.textContent = "Não achei esse bairro" + (cidade ? " em " + cidade : "") + "."; return; }
+    if (msg) msg.textContent = "";
+    await gravarBairro(el.dataset.fmemp || "", nome);
+    await montarGoogle(el, { bairro: nome });
   }
   function montarGoogles(raiz) {
     (raiz || document).querySelectorAll("[data-fmq]").forEach((el) => { if (el.dataset.fmok) return; el.dataset.fmok = "1"; montarGoogle(el); });
@@ -290,11 +524,13 @@
     const q = buscaGoogle(ctx.empNome, ctx.empId);
     const pe = partesEmp(ctx.empNome, ctx.empId);
     const google = q
-      ? `<div class="fm-gbox" data-fmq="${esc(q)}" data-fmbairro="${esc(pe.bairro)}" data-fmcidade="${esc(pe.cidade)}"><div class="fm-carregando">Localizando o bairro…</div></div>`
+      ? `<div class="fm-gbox" data-fmq="${esc(q)}" data-fmemp="${esc(ctx.empId)}" data-fmbairro="${esc(pe.bairro)}" data-fmcidade="${esc(pe.cidade)}"><div class="fm-carregando">Localizando o bairro…</div></div>`
       : `<div class="fm-vazio"><strong>Sem nome do empreendimento para buscar no Google Maps.</strong></div>`;
     return `<div class="fm-painel">
       <section class="fm-col">
-        <header><span><i data-lucide="map-pinned"></i> Bairro no Google Maps</span>${q ? `<a class="btn btn-outline btn-sm" href="${esc(urlGoogle(q, false))}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Abrir no Google Maps</a>` : ""}</header>
+        <header><span><i data-lucide="map-pinned"></i> Bairro no Google Maps</span>
+          ${q ? `<form class="fm-bairro" onsubmit="event.preventDefault();FichaMapas.procurarBairro(this)"><input type="text" placeholder="Nome do bairro" aria-label="Nome do bairro"><button type="submit" class="btn btn-outline btn-sm"><i data-lucide="search"></i> Procurar</button><span class="fm-bairro-msg"></span></form>
+          <a class="btn btn-outline btn-sm fm-glink" href="${esc(urlGoogle(q, false))}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Abrir no Google Maps</a>` : ""}</header>
         <div class="fm-corpo">${google}</div>
       </section>
       <section class="fm-col">
@@ -372,7 +608,7 @@
     }
   }
 
-  window.FichaMapas = { buscaGoogle, carregar, painelHtml, cartaoHtml, abrirJanela, fechar, selecionar, sel: () => (window._fichaMapasAtual ? window._fichaMapasAtual.sel : 0), visualizar, baixar, novaAba, renderAba, montar };
+  window.FichaMapas = { buscaGoogle, carregar, painelHtml, cartaoHtml, abrirJanela, fechar, selecionar, sel: () => (window._fichaMapasAtual ? window._fichaMapasAtual.sel : 0), visualizar, baixar, novaAba, renderAba, montar, procurarBairro, _ruasDoProjeto: ruasDoProjeto, _acharLote: acharLote, _numeroDoLote: numeroDoLote };
   window.fichaMapasSemKmz = abrirJanela;
   window.renderMapaEmpTab = renderAba;
 })();
