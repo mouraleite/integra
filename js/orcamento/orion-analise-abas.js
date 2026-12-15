@@ -348,7 +348,13 @@
         const i = (dm[lado] || []).findIndex((x) => String(x.nome) === String(nome));
         if (i >= 0) return this.comModo("orcado", () => this.abrirRapida(qual, lado, i));
       }
-      this.comModo("orcado", () => this.abrirRapida(qual, "abaixo"));
+      // fora das listas Top (ex.: um subproduto PARCERIA): abre só aquele item, não a lista inteira (15/12/2026)
+      const igual = (x) => String(x.nome) === String(nome);
+      if (!(dm.todos || []).some(igual)) { if (window.showToast) window.showToast(`Sem valores em "${nome}" neste período.`, "info"); return; }
+      this.comModo("orcado", () => {
+        const D = this.desviosResumo(this.montar()), x = ((D.dims[qual] || {}).todos || []).find(igual);
+        if (x && window.MlDetalhe) MlDetalhe.abrir(this.nivelItemRapido(D, qual, x, (x.v || 0) < 0 ? "abaixo" : "acima"), { centro: true });
+      });
     },
 
     /* ---------------- tela ---------------- */
@@ -612,7 +618,7 @@
             rows.push(lin(`${this.esc(p.nome)}${fil.length ? ` <small class="oab-mini">(com ${fil.length} subproduto${fil.length > 1 ? "s" : ""})</small>` : ""}`, np, "sub", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(p.nome))})`));
             if (fil.length) {
               rows.push(lin(`${this.esc(p.nome)} <small class="oab-mini">(principal)</small>`, p.n, "sub2", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(p.nome))})`));
-              fil.sort((x, y) => Math.abs(y.n[vK]) - Math.abs(x.n[vK])).forEach((z) => rows.push(lin(`${this.esc(z.nome.slice(p.nome.length + 3))}${z.n.orcAte < 100000 && z.n.pagoAte > 0 ? ' <span class="oab-tag oab-tn">sem orçado</span>' : ""}`, z.n, "sub2", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(z.nome))})`)));
+              fil.sort((x, y) => Math.abs(y.n[vK]) - Math.abs(x.n[vK])).forEach((z) => rows.push(lin(`${this.esc(/^PARCERIA\b/i.test(z.nome.slice(p.nome.length + 3)) ? z.nome : z.nome.slice(p.nome.length + 3))}${z.n.orcAte < 100000 && z.n.pagoAte > 0 ? ' <span class="oab-tag oab-tn">sem orçado</span>' : ""}`, z.n, "sub2", `${NOME}.abrirItem('produto', ${this.esc(JSON.stringify(z.nome))})`)));
             }
           });
       });
