@@ -299,6 +299,21 @@ async function emailIntegra(req) {
   if (!login.ok) throw Object.assign(new Error("Login da Moura Leite não confirmado."), { http: 401 });
   return String(login.email || "").toLowerCase();
 }
+// 16/12/2026: Configurações gerais do app também para o perfil com a permissão "Configurações gerais do app".
+async function podeCfgApp(email) {
+  if (await ehAdmin(email)) return true;
+  const cad = await cadastrosAtivos(email);
+  const nomes = (Array.isArray(cad) ? cad : []).map((x) => String(x.perfil || "").trim()).filter(Boolean);
+  if (!nomes.length) return false;
+  const r = await supabaseAdmin().from("perfis").select("permissoes").in("nome", nomes);
+  if (r.error) throw r.error;
+  return (r.data || []).some((x) => { const q = (x && x.permissoes) || {}; return q.mod_cfg_app_cliente === true || q.sub_cfg_app_geral_acessar === true; });
+}
+async function adminCfg(req) {
+  const email = await emailIntegra(req);
+  if (!(await podeCfgApp(email))) throw Object.assign(new Error("Sem permissão para as Configurações gerais do app."), { http: 403 });
+  return email;
+}
 async function admin(req) {
   const email = await emailIntegra(req);
   if (!(await ehAdmin(email))) throw Object.assign(new Error("Disponível só para administrador."), { http: 403 });
@@ -2196,19 +2211,19 @@ module.exports = async function handler(req, res) {
     // 11/12/2026: Configurações gerais do app. O app lê o essencial (sem sessão); o Integra edita (só administrador).
     if (acao === "app-config") return responder(res, 200, Object.assign(CFG.paraApp(await cfg()), { vozAzure: require("./cliente-voz").configurada() }));
     if (acao === "config-ler") {
-      await admin(req);
+      await adminCfg(req);
       const c = await cfg();
       return responder(res, 200, { config: c, padrao: CFG.PADRAO, faixas: CFG.FAIXAS, vozes: CFG.VOZES, vozAzure: require("./cliente-voz").configurada(), alterado: c._alterado || null });
     }
     if (acao === "config-salvar") {
-      const em = await admin(req);
+      const em = await adminCfg(req);
       if (passouLimite("cfg:" + em, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas alterações seguidas. Aguarde alguns minutos." });
       const v = await CFG.salvar(corpo.config, em);
       registrar("equipe", "config_app", null, { por: em }, ip).catch(() => {});
       return responder(res, 200, { ok: true, config: v, alterado: v._alterado });
     }
     if (acao === "config-ouvir-voz") {
-      const em = await admin(req);
+      const em = await adminCfg(req);
       if (passouLimite("cfgv:" + em, 30, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
       const V = require("./cliente-voz");
       if (!V.configurada()) return responder(res, 200, { indisponivel: true });

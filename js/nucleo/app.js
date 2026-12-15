@@ -8272,6 +8272,8 @@ window.permCoversMenuKey = function(perms, modKey) {
   if (perms[modKey] === true) return true;
   // Central de Comunicados (16/12/2026): menu de topo para quem já abria a Central de e-mail.
   if (modKey === "mod_comunicados" && perms.sub_fin_cr_central_email_acessar === true) return true;
+  // Configurações gerais do app (16/12/2026): permissão própria nos perfis.
+  if (modKey === "mod_cfg_app_cliente" && perms.sub_cfg_app_geral_acessar === true) return true;
   // SDR › Oportunidades de revenda (15/12/2026): o menu SDR aparece para quem tem só essa tela.
   if (modKey === "mod_sdr" && perms.sub_sdr_geral_revenda_acessar === true) return true;
   // SDR › Fila de espera (15/12/2026): idem.

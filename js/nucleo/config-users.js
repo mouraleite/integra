@@ -701,6 +701,13 @@ const ConfigUsersApp = {
       ] }]
     },
     {
+      // 16/12/2026: o menu "Configurações gerais do app" (app de gestão e do cliente) passa a ter permissão própria.
+      name: "Configurações gerais do app", icon: "smartphone", key: "mod_cfg_app_cliente",
+      submodules: [{ name: "App", key: "sub_cfg_app_geral", actions: [
+        { id: "geral", label: "Configurações gerais do app (segurança, assistente, base de conhecimento)" }
+      ] }]
+    },
+    {
       name: "Configurações gerais", icon: "settings-2", key: "mod_cfg",
       submodules: [
         {

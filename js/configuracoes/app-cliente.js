@@ -191,7 +191,7 @@
 
   async function abrir(aba) {
     const el = raiz(aba); if (!el) return;
-    if (typeof window.isCrmSuperAdmin === "function" && !window.isCrmSuperAdmin()) { el.innerHTML = `<div class="acfg-aviso">Disponível só para administrador.</div>`; return; }
+    // 16/12/2026: quem pode é o servidor que decide (administrador ou perfil com "Configurações gerais do app").
     if (aba === "app-cli-uso") return Uso.pintar(el); // não precisa das configurações
     if (!dados) {
       el.innerHTML = `<div class="acfg-carregando">Carregando…</div>`;

@@ -46,6 +46,7 @@ async function acessoDe(email) {
     if (admin || !k) return true;
     if (perms.mod_rel !== true && (k === "mod_rel" || k.indexOf("sub_rel_") === 0)) return false;
     if (perms[k] === true) return true;
+    if (k === "mod_cfg_app_cliente" && perms.sub_cfg_app_geral_acessar === true) return true;
     const base = k.replace(/_(acessar|visualizar|editar)$/, "");
     return base !== k && temBase(base);
   };
