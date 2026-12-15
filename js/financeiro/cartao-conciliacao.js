@@ -1266,6 +1266,8 @@ const CartaoConciliacaoBase = {
     if (file.size > 20 * 1024 * 1024) { s.erro = "O arquivo passa de 20 MB."; this.render(); return; }
     s.lendo = true;
     s.erro = "";
+    // Arquivo novo: começa sem filtro, para mostrar todas as compras importadas.
+    s.filtro = { situacao: "", portador: "", busca: "" };
     this.render();
     try {
       const fatura = this.lerPlanilha(await file.arrayBuffer(), file.name);
@@ -2758,6 +2760,8 @@ const CartaoConciliacaoBase = {
     this._ultimo = u;
     // Os cards seguem os filtros escolhidos (situação, portador e busca).
     const f = s.filtro;
+    // Portador escolhido que não tem compra nesta fatura (ex.: veio de outra fatura) deixaria a lista vazia.
+    if (f.portador && !u.compras.some((l) => l.portador === f.portador)) f.portador = "";
     const filtrado = !!(f.situacao || f.portador || String(f.busca || "").trim());
     const compras = u.compras.filter((l) => this.passaFiltro(l, u.res[l.id]));
     const conta = (pred) => compras.filter((l) => pred(u.res[l.id]));
