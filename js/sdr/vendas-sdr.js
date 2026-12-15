@@ -11,6 +11,11 @@
   const dataBr = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; };
   const isoDe = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
+  const curto = (v) => { v = Number(v) || 0; const a = Math.abs(v); return "R$ " + (a >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : a >= 1e3 ? Math.round(v / 1e3).toLocaleString("pt-BR") + " mil" : int(v)); };
+  const PALETA = ["#2563eb", "#0891b2", "#7c3aed", "#db2777", "#ea580c", "#d97706", "#65a30d", "#16a34a", "#0f766e", "#475569"];
+  const corDias = (n) => (n == null ? "" : n > 15 ? "d3" : n > 7 ? "d2" : "d1");
+  const nomeCurto = (n) => String(n || "").replace(/^ESPECIALISTA\s*-\s*/i, "");
   const ehSdr = (t) => /SDR/i.test(String(t || ""));
   const diasDesde = (iso) => { const t = Date.parse(String(iso || "").slice(0, 10) + "T12:00:00"); return isFinite(t) ? Math.max(0, Math.floor((Date.now() - t) / 864e5)) : null; };
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return { nome: u.name || u.nome || "", email: String(u.email || "").toLowerCase() }; };
@@ -49,9 +54,53 @@
 #${ROOT} .vs-bloco { padding: 14px 16px; margin-bottom: 14px; }
 #${ROOT} .vs-bloco h4 { margin: 0 0 10px; font-size: .95rem; color: #105436; display: flex; gap: 8px; align-items: baseline; }
 #${ROOT} .vs-bloco h4 small { color: #64748b; font-weight: 600; font-size: .78rem; }
-#${ROOT} .vs-tab td { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
-#${ROOT} .vs-tab .is-right { text-align: right; }
-#${ROOT} .vs-canc td { color: #94a3b8; text-decoration: line-through; }
+#${ROOT} .vs-hero { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+#${ROOT} .vs-h { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; }
+#${ROOT} .vs-h.prin { background: linear-gradient(135deg, #105436, #0b3d27); color: #fff; border: 0; }
+#${ROOT} .vs-h span { display: block; font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+#${ROOT} .vs-h.prin span, #${ROOT} .vs-h.prin small { color: #bbf7d0; }
+#${ROOT} .vs-h strong { display: block; font-size: 2rem; line-height: 1.1; margin: 6px 0 4px; color: #0f172a; }
+#${ROOT} .vs-h.prin strong { color: #fff; font-size: 2.3rem; }
+#${ROOT} .vs-h small { font-size: .8rem; color: #475569; font-weight: 600; }
+#${ROOT} .vs-sec { font-size: .78rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 4px 0 8px; display: flex; gap: 8px; align-items: baseline; }
+#${ROOT} .vs-sec em { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 600; color: #94a3b8; }
+#${ROOT} .vs-esteira { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+#${ROOT} .vs-et { border: 1px solid #e2e8f0; border-top: 4px solid var(--cor); background: #fff; border-radius: 10px; padding: 8px 12px; min-width: 130px; text-align: left; cursor: pointer; font: inherit; }
+#${ROOT} .vs-et b { font-size: 1.2rem; color: #0f172a; margin-right: 6px; }
+#${ROOT} .vs-et small { color: #64748b; font-weight: 700; }
+#${ROOT} .vs-et span { display: block; font-size: .74rem; color: #334155; font-weight: 700; margin-top: 2px; }
+#${ROOT} .vs-et.on { background: color-mix(in srgb, var(--cor) 10%, #fff); border-color: var(--cor); }
+#${ROOT} .vs-grupo { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 8px; overflow: hidden; }
+#${ROOT} .vs-gcab { width: 100%; display: flex; gap: 12px; align-items: center; padding: 11px 14px; background: none; border: 0; cursor: pointer; font: inherit; text-align: left; }
+#${ROOT} .vs-gcab b { flex: 1; min-width: 0; color: #0f172a; font-size: .88rem; }
+#${ROOT} .vs-gcab span { color: #475569; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+#${ROOT} .vs-gcab i { font-style: normal; color: #94a3b8; }
+#${ROOT} .vs-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; padding: 0 14px 14px; }
+#${ROOT} .vs-c { border: 1px solid #e2e8f0; border-left: 4px solid var(--cor, #105436); border-radius: 10px; padding: 9px 11px; background: #fff; display: flex; flex-direction: column; gap: 5px; }
+#${ROOT} .vs-c.canc { opacity: .6; border-left-color: #94a3b8; }
+#${ROOT} .vs-c-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+#${ROOT} .vs-c-top b { font-size: .9rem; color: #0f172a; }
+#${ROOT} .vs-c small { color: #64748b; font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${ROOT} .vs-c-pe { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+#${ROOT} .vs-c-pe b { color: #105436; font-size: .88rem; white-space: nowrap; }
+#${ROOT} .vs-selo { align-self: flex-start; font-size: .68rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; color: var(--cor); background: color-mix(in srgb, var(--cor) 12%, #fff); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${ROOT} .vs-dias { font-size: .7rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+#${ROOT} .vs-dias.d1 { background: #dcfce7; color: #166534; } #${ROOT} .vs-dias.d2 { background: #fef3c7; color: #92400e; } #${ROOT} .vs-dias.d3 { background: #fee2e2; color: #991b1b; }
+#${ROOT} .vs-rank { display: flex; flex-direction: column; gap: 6px; }
+#${ROOT} .vs-r { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+#${ROOT} .vs-rcab { width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; background: none; border: 0; cursor: pointer; font: inherit; text-align: left; }
+#${ROOT} .vs-rpos { width: 26px; height: 26px; border-radius: 50%; background: #f1f5f9; color: #334155; font-weight: 800; font-size: .78rem; display: flex; align-items: center; justify-content: center; }
+#${ROOT} .vs-r:nth-child(-n+3) .vs-rpos { background: #105436; color: #fff; }
+#${ROOT} .vs-rnome { min-width: 0; }
+#${ROOT} .vs-rnome b { display: block; font-size: .86rem; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${ROOT} .vs-rbar { display: block; height: 6px; background: #f1f5f9; border-radius: 4px; margin-top: 5px; overflow: hidden; }
+#${ROOT} .vs-rbar i { display: block; height: 100%; background: #16a34a; border-radius: 4px; }
+#${ROOT} .vs-rnum { text-align: right; white-space: nowrap; }
+#${ROOT} .vs-rnum b { display: block; font-size: .95rem; color: #105436; }
+#${ROOT} .vs-rnum small { color: #64748b; font-size: .74rem; font-weight: 600; }
+#${ROOT} .vs-dica { color: #94a3b8; font-size: .76rem; margin: 6px 2px 0; }
+#${ROOT} .vs-duas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { #${ROOT} .vs-duas, #${ROOT} .vs-hero { grid-template-columns: 1fr; } }
 #${ROOT} .vs-abas { display: flex; gap: 0; margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; width: max-content; }
 #${ROOT} .vs-abas button { border: 0; background: #fff; padding: 9px 16px; font-weight: 700; font-size: .84rem; color: #334155; cursor: pointer; }
 #${ROOT} .vs-abas button.on { background: #105436; color: #fff; }
@@ -71,7 +120,7 @@
   const hoje = new Date();
   const App = {
     doc: null, carregando: false, erro: "", atualizando: false,
-    aba: "vendas", pct: PCT_PADRAO,
+    aba: "vendas", pct: PCT_PADRAO, sit: "", empAb: "", corAb: "",
     // Competência do fechamento: mês de apuração (a folha do dia 15 paga o mês anterior).
     comp: mesAnterior(isoDe(hoje).slice(0, 7)),
     f: { de: isoDe(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), ate: isoDe(hoje), atalho: "mes", corretor: "", minhas: false, canceladas: false },
@@ -161,7 +210,7 @@
       r.innerHTML = `<div class="crm-card vs-topo">
           <div class="vs-cab">
             <div><h3 class="vs-tit">Vendas SDR</h3>
-              <p class="vs-sub">Reservas em andamento no CV e vendas do período cuja origem é SDR (tipo de venda do CV). Use para acompanhar quantas vendas cada um já fez.</p></div>
+              <p class="vs-sub">Vendas e reservas de origem SDR no CV, num resumo rápido. O detalhe completo sai no Excel.</p></div>
             <div class="vs-acoes">
               <button type="button" class="btn btn-outline" id="vs-atualizar" title="Lê as reservas do CV agora"><i data-lucide="refresh-cw" style="width:14px;"></i> Atualizar do CV</button>
               <button type="button" class="btn btn-primary" id="vs-excel"><i data-lucide="file-spreadsheet" style="width:15px;"></i> Excel</button>
@@ -173,7 +222,14 @@
         <div id="vs-corpo"></div>`;
       r.querySelector("#vs-atualizar").onclick = () => this.atualizarCv();
       r.querySelector("#vs-excel").onclick = () => (this.aba === "metas" ? this.excelMetas() : this.excel());
-      r.querySelectorAll("[data-vsaba]").forEach((b) => b.addEventListener("click", () => { this.aba = b.dataset.vsaba; this.render(); }));
+      r.querySelectorAll("[data-vsaba]").forEach((b) => b.addEventListener("click", () => { this.aba = b.dataset.vsaba; this.corAb = ""; this.render(); }));
+      r.querySelector("#vs-corpo").addEventListener("click", (ev) => {
+        const b = ev.target.closest("[data-vssit],[data-vsemp],[data-vscor]"); if (!b) return;
+        if (b.dataset.vssit != null) this.sit = this.sit === b.dataset.vssit ? "" : b.dataset.vssit;
+        else if (b.dataset.vsemp != null) this.empAb = this.empAb === b.dataset.vsemp ? "" : b.dataset.vsemp;
+        else this.corAb = this.corAb === b.dataset.vscor ? "" : b.dataset.vscor;
+        this.pintar();
+      });
       this.pintar();
       if (window.lucide) lucide.createIcons();
     },
@@ -208,25 +264,50 @@
       const semVendas = !Array.isArray(d.vsdr);
       const D = this.dados(), F = this.f;
       const soma = (L) => L.reduce((t, x) => t + x.valor, 0);
-      const kpi = (rot, n, v) => `<div class="vs-kpi"><span>${rot}</span><strong>${n}</strong>${v != null ? `<small>${esc(brl(v))}</small>` : ""}</div>`;
       const ticket = D.validas.length ? soma(D.validas) / D.validas.length : 0;
-      box.innerHTML = `<div class="vs-kpis">
-          ${kpi("Reservas em andamento", D.res.length, soma(D.res))}
-          ${kpi("Vendas no período", D.validas.length, soma(D.validas))}
-          ${kpi("Ticket médio", D.validas.length ? esc(brl(ticket)) : "—", null)}
-          ${kpi("Canceladas no período", D.canc, null)}
+      // Situações das reservas, na ordem em que aparecem no funil (mais antigas primeiro) e com cor fixa.
+      const sits = {};
+      D.res.forEach((x) => { const k = x.situacao || "Sem etapa"; const e = sits[k] || (sits[k] = { n: 0, v: 0 }); e.n++; e.v += x.valor; });
+      const ordS = Object.keys(sits).sort((a, b) => sits[b].n - sits[a].n || a.localeCompare(b, "pt"));
+      const corS = {}; ordS.forEach((k, i) => { corS[k] = PALETA[i % PALETA.length]; });
+      if (this.sit && !sits[this.sit]) this.sit = "";
+      const resF = D.res.filter((x) => !this.sit || (x.situacao || "Sem etapa") === this.sit);
+      const porEmp = {};
+      resF.forEach((x) => { const k = x.emp || x.empCod || "—"; (porEmp[k] = porEmp[k] || []).push(x); });
+      const emps = Object.keys(porEmp).sort((a, b) => porEmp[b].length - porEmp[a].length || a.localeCompare(b, "pt"));
+      if (emps.length === 1) this.empAb = emps[0];
+      const cardRes = (x) => { const dd = diasDesde(x.desde), c = corS[x.situacao || "Sem etapa"];
+        return `<div class="vs-c" style="--cor:${c}"><div class="vs-c-top"><b>${esc(x.unidade || "—")}</b><span class="vs-dias ${corDias(dd)}">${dd == null ? "—" : dd + (dd === 1 ? " dia" : " dias")}</span></div>
+          <span class="vs-selo" style="--cor:${c}" title="${esc(x.situacao)}">${esc(x.situacao || "Sem etapa")}</span>
+          <div class="vs-c-pe"><small title="${esc(x.corretor)}${x.imob ? " · " + esc(x.imob) : ""}">${esc(nomeCurto(x.corretor) || "sem corretor")}${x.imob ? " · " + esc(x.imob) : ""}</small><b>${esc(curto(x.valor))}</b></div></div>`; };
+      const reservasHtml = !D.res.length ? `<p class="vs-dica">Nenhuma reserva SDR em andamento agora.</p>`
+        : `<div class="vs-esteira">${ordS.map((k) => `<button type="button" class="vs-et${this.sit === k ? " on" : ""}" style="--cor:${corS[k]}" data-vssit="${esc(k)}"><b>${sits[k].n}</b><small>${esc(curto(sits[k].v))}</small><span>${esc(k)}</span></button>`).join("")}</div>
+          ${emps.map((k) => { const L = porEmp[k], on = this.empAb === k; const par = L.filter((x) => (diasDesde(x.desde) || 0) > 15).length;
+            return `<div class="vs-grupo"><button type="button" class="vs-gcab" data-vsemp="${esc(k)}"><b>${esc(k)}</b><span>${L.length} reserva${L.length === 1 ? "" : "s"} · ${esc(curto(soma(L)))}${par ? ` · <span style="color:#b91c1c">${par} parada${par === 1 ? "" : "s"}</span>` : ""}</span><i>${on ? "▴" : "▾"}</i></button>
+              ${on ? `<div class="vs-cards">${L.map(cardRes).join("")}</div>` : ""}</div>`; }).join("")}`;
+      // Ranking: vendas do período por corretor; tocar abre as vendas dele.
+      const max = Math.max(1, ...D.ranking.map((p) => p.valor));
+      const vendasDe = (k) => D.vendas.filter((v) => (v.corretor || "(sem corretor)") === k);
+      const cardVenda = (v) => `<div class="vs-c${v.canc ? " canc" : ""}"><div class="vs-c-top"><b>${esc(v.unidade || "—")}</b><small>${esc(dataBr(v.data))}</small></div>
+          <small title="${esc(v.emp)}">${esc(v.emp)} · reserva ${esc(v.id)}</small>
+          <div class="vs-c-pe"><small>${v.canc ? "Cancelada em " + esc(dataBr(v.canc)) : "Vendida"}</small><b>${esc(curto(v.valor))}</b></div></div>`;
+      const ranking = D.ranking.filter((p) => p.n || p.res || (F.canceladas && p.canc));
+      const rankHtml = !ranking.length ? `<p class="vs-dica">Sem vendas nem reservas no período.</p>`
+        : `<div class="vs-rank">${ranking.map((p, i) => { const on = this.corAb === p.corretor;
+            return `<div class="vs-r"><button type="button" class="vs-rcab" data-vscor="${esc(p.corretor)}"><span class="vs-rpos">${i + 1}</span>
+              <span class="vs-rnome"><b title="${esc(p.corretor)}">${esc(nomeCurto(p.corretor))}</b><span class="vs-rbar"><i style="width:${Math.max(2, Math.round(p.valor / max * 100))}%"></i></span></span>
+              <span class="vs-rnum"><b>${p.n} venda${p.n === 1 ? "" : "s"}</b><small>${esc(curto(p.valor))}${p.res ? " · " + p.res + " em reserva" : ""}${p.canc ? " · " + p.canc + " canc." : ""}</small></span></button>
+              ${on ? `<div class="vs-cards">${vendasDe(p.corretor).map(cardVenda).join("") || `<p class="vs-dica">Sem vendas no período.</p>`}</div>` : ""}</div>`; }).join("")}</div>`;
+      box.innerHTML = `<div class="vs-hero">
+          <div class="vs-h prin"><span>Vendas SDR · ${esc(dataBr(F.de))} a ${esc(dataBr(F.ate))}</span><strong>${int(D.validas.length)}</strong><small>${esc(curto(soma(D.validas)))} vendidos${D.validas.length ? " · ticket médio " + esc(curto(ticket)) : ""}${D.canc ? " · " + D.canc + " cancelada" + (D.canc === 1 ? "" : "s") : ""}</small></div>
+          <div class="vs-h"><span>Reservas em andamento</span><strong>${int(D.res.length)}</strong><small>${esc(curto(soma(D.res)))} em contratos</small></div>
+          <div class="vs-h"><span>Paradas há +15 dias</span><strong style="color:${D.res.some((x) => (diasDesde(x.desde) || 0) > 15) ? "#b91c1c" : "#0f172a"}">${int(D.res.filter((x) => (diasDesde(x.desde) || 0) > 15).length)}</strong><small>reservas sem mudar de etapa</small></div>
         </div>
-        <div class="crm-card vs-bloco"><h4>Reservas em andamento <small>${D.res.length} no CV agora${d.em ? " · lido em " + esc(new Date(d.em).toLocaleString("pt-BR")) : ""}</small></h4>
-          <div class="cc-scroll"><table class="cc-table vs-tab"><thead><tr><th>Reserva</th><th>Empreendimento</th><th>Unidade</th><th>Situação</th><th>Na situação desde</th><th>Dias</th><th>Corretor</th><th>Imobiliária</th><th class="is-right">Valor</th></tr></thead>
-          <tbody>${D.res.map((x) => `<tr><td>${esc(x.id)}</td><td title="${esc(x.emp)}">${esc(x.empCod ? x.empCod + " - " : "")}${esc(x.emp)}</td><td>${esc(x.unidade)}</td><td title="${esc(x.situacao)}">${esc(x.situacao)}</td><td>${esc(dataBr(x.desde))}</td><td>${diasDesde(x.desde) ?? "—"}</td><td title="${esc(x.corretor)}">${esc(x.corretor || "—")}</td><td title="${esc(x.imob)}">${esc(x.imob || "—")}</td><td class="is-right">${esc(brl(x.valor))}</td></tr>`).join("") || `<tr><td colspan="9" class="vs-vazio">Nenhuma reserva SDR em andamento.</td></tr>`}</tbody></table></div></div>
-        <div class="crm-card vs-bloco"><h4>Vendas no período <small>${esc(dataBr(F.de))} a ${esc(dataBr(F.ate))} · data da venda no CV</small></h4>
-          ${semVendas ? `<div class="vs-aviso">As vendas do SDR passam a vir na próxima leitura do CV (clique em Atualizar do CV).</div>` : ""}
-          <div class="cc-scroll"><table class="cc-table vs-tab"><thead><tr><th>Reserva</th><th>Data da venda</th><th>Empreendimento</th><th>Unidade</th><th>Corretor</th><th>Situação</th><th class="is-right">Valor</th></tr></thead>
-          <tbody>${D.vendas.map((x) => `<tr${x.canc ? ' class="vs-canc"' : ""}><td>${esc(x.id)}</td><td>${esc(dataBr(x.data))}</td><td title="${esc(x.emp)}">${esc(x.empCod ? x.empCod + " - " : "")}${esc(x.emp)}</td><td>${esc(x.unidade)}</td><td title="${esc(x.corretor)}">${esc(x.corretor || "—")}</td><td>${x.canc ? "Cancelada em " + esc(dataBr(x.canc)) : "Vendida"}</td><td class="is-right">${esc(brl(x.valor))}</td></tr>`).join("") || `<tr><td colspan="7" class="vs-vazio">Nenhuma venda SDR no período.</td></tr>`}</tbody>
-          ${D.vendas.length ? `<tfoot><tr><td colspan="6"><b>Total · ${D.validas.length} venda(s)${D.canc && F.canceladas ? " (sem as canceladas)" : ""}</b></td><td class="is-right"><b>${esc(brl(soma(D.validas)))}</b></td></tr></tfoot>` : ""}</table></div></div>
-        <div class="crm-card vs-bloco"><h4>Por corretor <small>vendas do período e reservas em andamento</small></h4>
-          <div class="cc-scroll"><table class="cc-table vs-tab"><thead><tr><th>Corretor</th><th class="is-right">Vendas</th><th class="is-right">Valor vendido</th><th class="is-right">Canceladas</th><th class="is-right">Reservas em andamento</th><th class="is-right">Valor em reserva</th></tr></thead>
-          <tbody>${D.ranking.map((p) => `<tr><td title="${esc(p.corretor)}">${esc(p.corretor)}</td><td class="is-right"><b>${p.n}</b></td><td class="is-right">${esc(brl(p.valor))}</td><td class="is-right">${p.canc || "—"}</td><td class="is-right">${p.res || "—"}</td><td class="is-right">${p.res ? esc(brl(p.resValor)) : "—"}</td></tr>`).join("") || `<tr><td colspan="6" class="vs-vazio">Sem movimento no período.</td></tr>`}</tbody></table></div></div>
+        ${semVendas ? `<div class="vs-aviso">As vendas do SDR passam a vir na próxima leitura do CV (clique em Atualizar do CV).</div>` : ""}
+        <div class="vs-duas">
+          <div><div class="vs-sec">Reservas em andamento <em>${d.em ? "lidas em " + esc(new Date(d.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) : ""}</em></div>${reservasHtml}</div>
+          <div><div class="vs-sec">Quem mais vendeu <em>toque no nome para ver as vendas</em></div>${rankHtml}</div>
+        </div>
         ${this.msg ? `<div class="vs-aviso">${esc(this.msg)}</div>` : ""}`;
     },
 
@@ -273,26 +354,26 @@
     pintarMetas(box) {
       const M = this.metas(), pct = this.pct;
       const pctTxt = pct.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
-      const kpi = (rot, n, v) => `<div class="vs-kpi"><span>${rot}</span><strong>${n}</strong>${v != null ? `<small>${esc(v)}</small>` : ""}</div>`;
       const [y, m] = M.ym.split("-").map(Number), fim = new Date(y, m, 0).getDate();
       const semVendas = !Array.isArray((this.doc || {}).vsdr);
-      box.innerHTML = `<div class="vs-kpis">
-          ${kpi("Vendas SDR no mês", M.tot.n, brl(M.tot.valor))}
-          ${kpi("Comissão do mês", esc(brl(M.tot.com)), pctTxt + " do valor da venda")}
-          ${kpi("Estornos (canceladas)", M.estornos.length, M.estornos.length ? brl(M.tot.est) : null)}
-          ${kpi("Líquido para a folha", esc(brl(M.tot.com - M.tot.est)), "folha do dia 15")}
+      const max = Math.max(1, ...M.por.map((p) => p.com));
+      const linhasDe = (k) => M.linhas.filter((l) => (l.corretor || "(sem corretor)") === k);
+      const estDe = (k) => M.estornos.filter((l) => (l.corretor || "(sem corretor)") === k);
+      const cardCom = (l, est) => `<div class="vs-c${est ? " canc" : ""}"><div class="vs-c-top"><b>${esc(l.unidade || "—")}</b><small>${esc(dataBr(l.data))}</small></div>
+          <small title="${esc(l.emp)}">${esc(l.emp)} · reserva ${esc(l.id)}</small>
+          <div class="vs-c-pe"><small>${est ? "Estorno: cancelada em " + esc(dataBr(l.canc)) : esc(curto(l.valor)) + " vendido"}</small><b${est ? ' style="color:#b91c1c"' : ""}>${esc(brl(est ? -l.com : l.com))}</b></div></div>`;
+      box.innerHTML = `<div class="vs-hero">
+          <div class="vs-h prin"><span>Líquido para a folha do dia 15 · ${esc(nomeMes(M.ym))}</span><strong>${esc(brl(M.tot.com - M.tot.est))}</strong><small>${pctTxt} do valor de cada venda · apuração de 01/${String(m).padStart(2, "0")} a ${fim}/${String(m).padStart(2, "0")}/${y}</small></div>
+          <div class="vs-h"><span>Vendas SDR no mês</span><strong>${int(M.tot.n)}</strong><small>${esc(curto(M.tot.valor))} vendidos · comissão ${esc(brl(M.tot.com))}</small></div>
+          <div class="vs-h"><span>Estornos</span><strong style="color:${M.estornos.length ? "#b91c1c" : "#0f172a"}">${int(M.estornos.length)}</strong><small>${M.estornos.length ? esc(brl(-M.tot.est)) + " de vendas antigas canceladas" : "nenhuma venda antiga cancelada"}</small></div>
         </div>
-        ${semVendas ? `<div class="crm-card vs-bloco vs-aviso">As vendas do SDR passam a vir na próxima leitura do CV (clique em Atualizar do CV).</div>` : ""}
-        <div class="crm-card vs-bloco"><h4>Por corretor <small>apuração de 01/${String(m).padStart(2, "0")} a ${fim}/${String(m).padStart(2, "0")}/${y}</small></h4>
-          <div class="cc-scroll"><table class="cc-table vs-tab"><thead><tr><th>Corretor</th><th class="is-right">Vendas</th><th class="is-right">Valor vendido</th><th class="is-right">Comissão</th><th class="is-right">Estorno</th><th class="is-right">Líquido</th></tr></thead>
-          <tbody>${M.por.map((p) => `<tr><td title="${esc(p.corretor)}">${esc(p.corretor)}</td><td class="is-right"><b>${p.n}</b></td><td class="is-right">${esc(brl(p.valor))}</td><td class="is-right">${esc(brl(p.com))}</td><td class="is-right">${p.est ? esc(brl(-p.est)) : "—"}</td><td class="is-right"><b>${esc(brl(p.com - p.est))}</b></td></tr>`).join("") || `<tr><td colspan="6" class="vs-vazio">Nenhuma venda SDR nesta competência.</td></tr>`}</tbody></table></div></div>
-        <div class="crm-card vs-bloco"><h4>Vendas da competência <small>${esc(nomeMes(M.ym))} · data da venda no CV, sem as canceladas</small></h4>
-          <div class="cc-scroll"><table class="cc-table vs-tab"><thead><tr><th>Reserva</th><th>Data da venda</th><th>Produto</th><th>Unidade</th><th>Corretor</th><th class="is-right">Valor</th><th class="is-right">%</th><th class="is-right">Comissão</th></tr></thead>
-          <tbody>${M.linhas.map((l) => `<tr><td>${esc(l.id)}</td><td>${esc(dataBr(l.data))}</td><td title="${esc(l.emp)}">${esc(l.emp)}</td><td>${esc(l.unidade)}</td><td title="${esc(l.corretor)}">${esc(l.corretor || "—")}</td><td class="is-right">${esc(brl(l.valor))}</td><td class="is-right">${esc(pctTxt)}</td><td class="is-right">${esc(brl(l.com))}</td></tr>`).join("") || `<tr><td colspan="8" class="vs-vazio">Nenhuma venda SDR nesta competência.</td></tr>`}</tbody>
-          ${M.linhas.length ? `<tfoot><tr><td colspan="5"><b>Total · ${M.tot.n} venda(s)</b></td><td class="is-right"><b>${esc(brl(M.tot.valor))}</b></td><td></td><td class="is-right"><b>${esc(brl(M.tot.com))}</b></td></tr></tfoot>` : ""}</table></div></div>
-        ${M.estornos.length ? `<div class="crm-card vs-bloco"><h4>Estornos <small>vendas de meses anteriores canceladas em ${esc(nomeMes(M.ym))}</small></h4>
-          <div class="cc-scroll"><table class="cc-table vs-tab"><thead><tr><th>Reserva</th><th>Data da venda</th><th>Cancelada em</th><th>Produto</th><th>Unidade</th><th>Corretor</th><th class="is-right">Comissão a estornar</th></tr></thead>
-          <tbody>${M.estornos.map((l) => `<tr class="vs-canc-alerta"><td>${esc(l.id)}</td><td>${esc(dataBr(l.data))}</td><td>${esc(dataBr(l.canc))}</td><td title="${esc(l.emp)}">${esc(l.emp)}</td><td>${esc(l.unidade)}</td><td>${esc(l.corretor || "—")}</td><td class="is-right">${esc(brl(-l.com))}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
+        ${semVendas ? `<div class="vs-aviso">As vendas do SDR passam a vir na próxima leitura do CV (clique em Atualizar do CV).</div>` : ""}
+        <div class="vs-sec">Comissão por corretor <em>toque no nome para ver as vendas · conferência completa no Excel</em></div>
+        ${!M.por.length ? `<p class="vs-dica">Nenhuma venda SDR nesta competência.</p>` : `<div class="vs-rank">${M.por.map((p, i) => { const on = this.corAb === p.corretor;
+          return `<div class="vs-r"><button type="button" class="vs-rcab" data-vscor="${esc(p.corretor)}"><span class="vs-rpos">${i + 1}</span>
+            <span class="vs-rnome"><b title="${esc(p.corretor)}">${esc(nomeCurto(p.corretor))}</b><span class="vs-rbar"><i style="width:${Math.max(2, Math.round(p.com / max * 100))}%"></i></span></span>
+            <span class="vs-rnum"><b>${esc(brl(p.com - p.est))}</b><small>${p.n} venda${p.n === 1 ? "" : "s"} · ${esc(curto(p.valor))}${p.est ? " · estorno " + esc(brl(-p.est)) : ""}</small></span></button>
+            ${on ? `<div class="vs-cards">${linhasDe(p.corretor).map((l) => cardCom(l, false)).join("")}${estDe(p.corretor).map((l) => cardCom(l, true)).join("")}</div>` : ""}</div>`; }).join("")}</div>`}`;
     },
     async excelMetas() {
       if (!window.ExcelJS) { alert("O gerador de Excel não carregou. Atualize a página e tente de novo."); return; }
