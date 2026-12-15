@@ -2262,6 +2262,17 @@ module.exports = async function handler(req, res) {
       if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
       return responder(res, 200, await ia().chat(s, corpo, ip));
     }
+    // 15/12/2026: mensagem falada do cliente gravada no celular e transcrita pela Azure (o áudio não fica guardado).
+    if (acao === "transcrever") {
+      if (passouLimite("stt:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      const m = /^data:audio\/wav;base64,([A-Za-z0-9+/=]+)$/.exec(String(corpo.audio || ""));
+      if (!m) return responder(res, 400, { erro: "Áudio inválido. Grave de novo." });
+      const buf = Buffer.from(m[1], "base64"), t0 = Date.now();
+      const t = await require("./cliente-voz").transcrever(buf);
+      console.log("[cliente] transcrever", JSON.stringify({ kb: Math.round(buf.length / 1024), ms: Date.now() - t0, chars: String(t.texto || "").length, status: t.status || (t.indisponivel ? "indisponivel" : "ok") }));
+      if (t.indisponivel) return responder(res, 503, { erro: "A transcrição de áudio não está disponível agora. Escreva a sua mensagem." });
+      return responder(res, 200, { texto: t.texto || "" });
+    }
     // 11/12/2026: voz humana (Azure) para as respostas do assistente; sem chave, o app usa a voz do celular.
     if (acao === "voz") {
       if (passouLimite("voz:" + s.cpf, 20, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });

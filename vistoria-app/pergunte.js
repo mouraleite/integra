@@ -471,8 +471,9 @@
 
   /* ---------- Dúvida falada (11/12/2026): até 1 minuto ----------
      A pessoa fala a dúvida; ao parar, a mensagem de voz é enviada sozinha e a resposta volta falada (13/12/2026).
-     1) Reconhecimento de voz do próprio celular (texto aparece enquanto fala);
-     2) sem ele, grava (WAV 16 kHz) e o Integra transcreve pela Azure (/api/pergunte, acao transcrever). O áudio não fica guardado. */
+     15/12/2026: o reconhecimento do próprio celular parou de devolver texto em alguns aparelhos ("falo e nada volta").
+     Agora a ordem é: 1) grava (WAV 16 kHz) e o Integra transcreve pela Azure (/api/pergunte, acao transcrever; o áudio
+     não fica guardado); 2) só sem gravação, o reconhecimento do celular. Sem texto, avisa em vez de ficar calado. */
   const MAX_S = 60;
   const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
   let grav = null; // { parar(cancelar), relogio }
@@ -494,7 +495,7 @@
     const pronto = (dito) => {
       fim();
       dito = String(dito || "").trim();
-      if (!dito) return;
+      if (!dito) { alert("Não entendi o áudio. Tente falar mais perto do celular ou escreva a sua dúvida."); return; }
       const tudo = (txt.value.trim() ? txt.value.trim() + " " : "") + dito;
       txt.value = ""; txt.oninput();
       enviar(tudo, true);
@@ -505,7 +506,7 @@
       if (est.ocupado) return;
       mic.classList.remove("convite");
       pararFala();
-      if (Reconhecimento) {
+      if (Reconhecimento && !podeGravar) {
         let final = "", parcial = "", parou = false, cancelado = false;
         const base = txt.value.trim();
         const rec = new Reconhecimento();
@@ -520,14 +521,14 @@
           if (e === "not-allowed" || e === "service-not-allowed") alert("Para falar a dúvida, permita o uso do microfone para este app nas configurações do celular.");
           else if (e === "network") alert("O reconhecimento de voz precisa de internet. Tente de novo ou escreva a sua dúvida.");
         };
-        rec.onend = () => { if (parou) return; parou = true; const g = grav; grav = null; if (g && g.relogio) g.relogio(); txt.value = base; if (!cancelado) pronto((final + parcial).trim()); else fim(); };
+        rec.onend = () => { if (parou) return; parou = true; const g = grav; grav = null; if (g && g.relogio) g.relogio(); txt.value = base; if (!cancelado) pronto((final + parcial).trim() || " "); else fim(); };
         try { rec.start(); } catch (e) { alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); return; }
         mic.classList.add("on"); nota("Ouvindo… toque em ⏹ para enviar");
         const gr = { parar: (c) => { cancelado = c; try { rec.stop(); } catch (e) {} }, relogio: null };
         grav = gr; gr.relogio = relogio(mic, () => { if (grav === gr) pararGravacao(); });
         return;
       }
-      // Sem reconhecimento no celular: grava e transcreve no servidor.
+      // Grava e transcreve no servidor (Azure).
       let stream;
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
       catch (e) { alert("Para falar a dúvida, permita o uso do microfone para este app nas configurações do celular."); return; }

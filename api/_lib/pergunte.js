@@ -558,7 +558,12 @@ module.exports = async function handler(req, res) {
       // 11/12/2026: áudio de até 1 minuto, quando o celular não transcreve sozinho. Só o texto volta; o áudio não fica guardado.
       const m = /^data:audio\/wav;base64,([A-Za-z0-9+/=]+)$/.exec(String(corpo.audio || ""));
       if (!m) return responder(res, 400, { erro: "Áudio inválido. Grave de novo." });
-      const t = await require("./cliente-voz").transcrever(Buffer.from(m[1], "base64"));
+      const t0 = Date.now(), buf = Buffer.from(m[1], "base64");
+      let t;
+      try { t = await require("./cliente-voz").transcrever(buf); }
+      catch (e) { console.warn("[pergunte] transcrever falhou", JSON.stringify({ email, kb: Math.round(buf.length / 1024), ms: Date.now() - t0, erro: String(e && e.message || e).slice(0, 160) })); throw e; }
+      // 15/12/2026: registro sem o texto, para enxergar falhas do microfone nos logs.
+      console.log("[pergunte] transcrever", JSON.stringify({ email, kb: Math.round(buf.length / 1024), ms: Date.now() - t0, chars: String(t.texto || "").length, status: t.status || (t.indisponivel ? "indisponivel" : "ok") }));
       if (t.indisponivel) return responder(res, 503, { erro: "A transcrição de áudio não está configurada. Escreva a sua dúvida." });
       return responder(res, 200, { texto: t.texto || "", status: t.status || "ok" });
     }

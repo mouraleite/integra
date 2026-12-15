@@ -1434,6 +1434,49 @@
   }
   /* 11/12/2026: a fala do cliente vai até 1 minuto. O botão mostra o tempo que falta e, aos 60 s, para sozinho
      (o que foi dito até ali é enviado). Devolve a função que desliga o relógio. */
+  // 15/12/2026: o reconhecimento do celular parou de devolver texto em alguns aparelhos ("falo e nada volta").
+  // Agora o app grava (WAV 16 kHz) e o Integra transcreve pela Azure (/api/cliente, acao transcrever); o áudio não fica guardado.
+  const podeGravarCli = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
+  const temMicCli = podeGravarCli || !!Reconhecimento;
+  function wavCli(pedacos, taxa, maxS) {
+    const total = pedacos.reduce((t, p) => t + p.length, 0);
+    const bruto = new Float32Array(total); let o = 0; pedacos.forEach((p) => { bruto.set(p, o); o += p.length; });
+    const alvo = 16000, passo = taxa / alvo;
+    const n = Math.min(Math.floor(bruto.length / passo), alvo * maxS);
+    const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (i, t) => { for (let k = 0; k < t.length; k++) v.setUint8(i + k, t.charCodeAt(k)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, alvo, true); v.setUint32(28, alvo * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * passo), b = Math.max(a + 1, Math.floor((i + 1) * passo)); let sm = 0; for (let k = a; k < b && k < bruto.length; k++) sm += bruto[k];
+      const x = Math.max(-1, Math.min(1, sm / (b - a)));
+      v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+    }
+    return new Uint8Array(buf);
+  }
+  function b64Cli(bytes) { let b = ""; for (let i = 0; i < bytes.length; i += 0x8000) b += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(b); }
+  /** Grava até CONF.voz.maxAudioSeg. Devolve { stop() } (para o relógio) e chama aoTexto(texto) ou aoErro(msg). */
+  async function gravarCli(aoTexto, aoErro, aoTranscrever) {
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { aoErro("Para falar com o assistente, permita o uso do microfone para este app nas configurações do celular."); return null; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC(), fonte = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), pedacos = [];
+    proc.onaudioprocess = (ev) => { pedacos.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+    fonte.connect(proc); proc.connect(ctx.destination);
+    let parado = false;
+    return { stop: async () => {
+      if (parado) return; parado = true;
+      try { proc.disconnect(); fonte.disconnect(); } catch (e) {}
+      stream.getTracks().forEach((t) => t.stop());
+      const taxa = ctx.sampleRate; ctx.close().catch(() => {});
+      if (aoTranscrever) aoTranscrever();
+      try {
+        const o = await api("transcrever", { audio: "data:audio/wav;base64," + b64Cli(wavCli(pedacos, taxa, Math.min(60, CONF.voz.maxAudioSeg || 60))) });
+        aoTexto(String((o && o.texto) || "").trim());
+      } catch (e) { aoErro((e && e.message) || "Não foi possível transcrever agora. Escreva a sua mensagem."); }
+    } };
+  }
   function limitarFala(rec, bt) {
     const MAX_FALA_S = CONF.voz.maxAudioSeg; // 11/12/2026: das Configurações gerais do app
     const ini = Date.now();
@@ -1732,7 +1775,7 @@
     painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
-      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="${Reconhecimento ? "Escreva ou fale 🎤" : "Escreva a sua dúvida"}"></textarea>${Reconhecimento ? `<button type="button" class="btn sec ch-mic" id="ch-mic" aria-label="Falar">🎤</button>` : ""}<button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
+      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="${temMicCli ? "Escreva ou fale 🎤" : "Escreva a sua dúvida"}"></textarea>${temMicCli ? `<button type="button" class="btn sec ch-mic" id="ch-mic" aria-label="Falar">🎤</button>` : ""}<button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
       <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
       document.getElementById("painel").classList.add("chat");
       if (CONF.assistente.avatar) { const cab = document.querySelector("#painel .painel-cab b"); if (cab) cab.insertAdjacentHTML("afterbegin", `<img class="ch-avatar" src="${esc(CONF.assistente.avatar)}" alt="">`); }
@@ -2044,15 +2087,28 @@
       raiz.querySelector("#ch-form").onsubmit = (e) => { e.preventDefault(); enviar(txt.value); };
       // Microfone: toca para falar, toca de novo para parar. O texto aparece enquanto fala e vai sozinho no fim.
       const mic = raiz.querySelector("#ch-mic");
-      if (mic && Reconhecimento) {
+      if (mic && temMicCli) {
         let rec = null, final = "", parcial = "";
         let relogio = null;
         const fimMic = () => { if (relogio) relogio(); relogio = null; rec = null; mic.classList.remove("on"); mic.textContent = "🎤"; txt.placeholder = "Escreva ou fale 🎤"; };
-        mic.onclick = () => {
+        mic.onclick = async () => {
           tocar(C);
           if (rec) { try { rec.stop(); } catch (e) {} return; }
           if (ocupado) return;
           pararFala(); destravarFala();
+          // 15/12/2026: grava e o Integra transcreve (o reconhecimento do celular fica só de reserva).
+          if (podeGravarCli) {
+            txt.value = "";
+            const g = await gravarCli(
+              (dito) => { fimMic(); txt.placeholder = "Escreva ou fale 🎤"; if (dito) enviar(dito, { voz: true }); else alert("Não entendi o áudio. Tente falar mais perto do celular ou escreva a sua mensagem."); },
+              (msg) => { fimMic(); alert(msg); },
+              () => { if (relogio) relogio(); relogio = null; mic.textContent = "…"; txt.placeholder = "Transcrevendo…"; }
+            );
+            if (!g) return fimMic();
+            rec = g; mic.classList.add("on"); relogio = limitarFala(g, mic);
+            txt.placeholder = "Gravando… toque em ⏹ para enviar";
+            return;
+          }
           final = ""; parcial = ""; txt.value = "";
           rec = new Reconhecimento();
           rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
@@ -2073,6 +2129,7 @@
             const dito = (final || parcial || txt.value).trim();
             fimMic();
             if (dito) enviar(dito, { voz: true });
+            else alert("Não entendi o áudio. Tente falar mais perto do celular ou escreva a sua mensagem.");
           };
           try { rec.start(); mic.classList.add("on"); relogio = limitarFala(rec, mic); txt.placeholder = "Ouvindo… toque em ⏹ para enviar (até " + (CONF.voz.maxAudioSeg % 60 ? CONF.voz.maxAudioSeg + " segundos" : CONF.voz.maxAudioSeg / 60 + (CONF.voz.maxAudioSeg === 60 ? " minuto" : " minutos")) + ")"; }
           catch (e) { fimMic(); alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); }
