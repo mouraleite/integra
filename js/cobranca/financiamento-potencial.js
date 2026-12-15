@@ -51,7 +51,7 @@
 
   const App = {
     dados: null, erro: "", carregando: false, analisando: null, calculandoVp: null, parar: false, regras: false,
-    filtro: { emp: "", sit: "", grupo: "potenciais", busca: "", aValidar: false },
+    filtro: { emp: [], sit: "", grupo: "potenciais", busca: "", aValidar: false },
     raiz() { return document.getElementById("financiamento-potencial-root"); },
 
     async carregar() {
@@ -64,13 +64,13 @@
     // 14/12/2026: empreendimento, situação e busca valem para os cartões e para a tabela.
     passaBase(l) {
       const f = this.filtro, b = f.busca.trim().toLowerCase();
-      if (f.emp && l.cc !== f.emp) return false;
+      if (f.emp.length && f.emp.indexOf(String(l.cc)) < 0) return false;
       if (f.sit && l.situacao !== f.sit) return false;
       if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
       return true;
     },
     linhasBase() { return ((this.dados && this.dados.linhas) || []).filter((l) => this.passaBase(l)); },
-    filtroBaseAtivo() { const f = this.filtro; return !!(f.emp || f.sit || f.busca.trim()); },
+    filtroBaseAtivo() { const f = this.filtro; return !!(f.emp.length || f.sit || f.busca.trim()); },
     linhasFiltradas() {
       const f = this.filtro;
       return this.linhasBase().filter((l) => {
@@ -217,7 +217,7 @@
         ${this.regras ? this.htmlRegras() : ""}
         ${this.htmlCartoes()}${this.htmlAnalise()}
         <div class="fp-filtros">
-          ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: "fp-f-emp", label: "Empreendimento", items: [...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => ({ id: cc, label: n })), selectedId: this.filtro.emp || "TODOS", todos: { id: "TODOS", label: "Todos os empreendimentos" }, largura: "340px" }) : ""}
+          ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: "fp-f-emp", label: "Empreendimento", items: [...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => ({ id: cc, label: n })), multi: true, selectedIds: this.filtro.emp, todos: { id: "TODOS", label: "Todos os empreendimentos" }, largura: "340px" }) : ""}
           ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: "fp-f-sit", label: "Situação", semId: true, items: [{ id: "adimplente", label: "Adimplentes" }, { id: "inadimplente", label: "Inadimplentes" }], selectedId: this.filtro.sit || "TODOS", todos: { id: "TODOS", label: "Adimplentes e inadimplentes" }, largura: "260px" }) : ""}
           <input type="search" data-fpf="busca" placeholder="Buscar cliente, lote ou título" value="${esc(this.filtro.busca)}">
           ${this.filtro.aValidar ? `<span class="fp-filtro-val">Só os não validados <button type="button" data-fpavalx title="Mostrar todos">×</button></span>` : ""}<span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
@@ -243,7 +243,7 @@
       on("select[data-fpf]", "change", (el) => { this.filtro[el.getAttribute("data-fpf")] = el.value; this.render(); });
       // Filtros no padrão do Integra (mesmo campo do filtro de empresas: busca + seta + lista com o código).
       if (window.MlSelectUnico) {
-        window.MlSelectUnico.bind("fp-f-emp", { onSelect: (id) => { this.filtro.emp = id === "TODOS" ? "" : id; this.render(); } });
+        window.MlSelectUnico.bind("fp-f-emp", { onSelect: (ids) => { this.filtro.emp = ids; this.render(); } });
         window.MlSelectUnico.bind("fp-f-sit", { onSelect: (id) => { this.filtro.sit = id === "TODOS" ? "" : id; this.render(); } });
       }
       on("input[data-fpf=busca]", "input", (el) => { this.filtro.busca = el.value; clearTimeout(this._tb); this._tb = setTimeout(() => { this.render(); const i = this.raiz().querySelector("input[data-fpf=busca]"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
