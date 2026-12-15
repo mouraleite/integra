@@ -16940,3 +16940,14 @@ button.rel-travado::after { content: " 🔒"; }
 .rv-acoes .btn-sm { height: 32px; padding: 0 12px; font-size: .8rem; display: inline-flex; align-items: center; }
 .rv-acoes .remav-venc-ext { order: -1; }
 @media (max-width: 680px) { .rv-fluxo { grid-template-columns: minmax(0, 1fr); } .rv-seta { display: none; } }
+
+/* Follow-up CND (15/12/2026): larguras por coluna, sem texto encavalado nem botão saindo da tela */
+.fcnd-tabela td { white-space: normal; overflow: hidden; text-overflow: clip; }
+.fcnd-tabela .fcnd-un { min-width: 0; }
+.fcnd-tabela .fcnd-un b, .fcnd-tabela .fcnd-un span, .fcnd-tabela .fcnd-un small { overflow-wrap: anywhere; }
+.fcnd-tabela .fcnd-pill { white-space: normal; line-height: 1.25; }
+.fcnd-tabela .fcnd-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.fcnd-tabela .fcnd-tit-in { flex-wrap: wrap; }
+.fcnd-tabela .fcnd-tit-in input { width: 92px; flex: 1 1 80px; min-width: 70px; }
+.fcnd-tit-busca { display: block; margin-top: 3px; font-size: .7rem; color: #64748b; line-height: 1.25; }
+.fcnd-tit-busca a { color: #1e7d52; font-weight: 600; }

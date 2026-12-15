@@ -549,31 +549,64 @@ const FollowupCndApp = {
 
   nomeUnidade(it) { return this.semAcento(String(it.unidade || "").replace(/^\d{4,6}\s*[-–]\s*/, "")).replace(/\s+/g, ""); },
 
-  /** Procura no Contas a pagar o título de IPTU com a unidade apropriada (aba Unidades do título). */
+  /** Credor é prefeitura/município? (nome do credor no Sienge; guardado na memória). */
+  async credorPrefeitura(id) {
+    if (!id) return false;
+    this._credPref = this._credPref || {};
+    const k = String(id);
+    if (k in this._credPref) return this._credPref[k];
+    let ok = false;
+    try {
+      const c = await this.sienge("/creditors/" + encodeURIComponent(k));
+      const nome = this.semAcento([c && c.name, c && c.tradeName, c && c.creditorName].filter(Boolean).join(" "));
+      ok = /PREFEITURA|MUNICIPIO|FAZENDA PUBLICA MUNICIPAL/.test(nome);
+    } catch (e) { ok = false; }
+    this._credPref[k] = ok;
+    return ok;
+  },
+
+  /** A unidade apropriada no título é a do distrato? Compara só letras e números ("I-251" = "I 251" = "QD I LT 251"). */
+  mesmaUnidade(x, it) {
+    const so = (v) => this.semAcento(String(v || "")).replace(/[^A-Z0-9]/g, "");
+    const alvo = so(String(it.unidade || "").replace(/^\s*\d{4,6}\s*[-–]\s*/, ""));
+    const u = so(x.unitId), n = so(x.unitName || x.name);
+    if (it.siengeUnitId && String(x.unitId) === String(it.siengeUnitId)) return true;
+    if (!alvo) return false;
+    if (u === alvo || n === alvo) return true;
+    // "QDILT251" / "QUADRAILOTE251" contra "I251": quadra e lote batem
+    const m = alvo.match(/^([A-Z]+)0*(\d+)$/);
+    if (m) {
+      const q = m[1], l = m[2];
+      const re = new RegExp("^(QD|QUADRA|Q)?" + q + "(LT|LOTE|L)?0*" + l + "$");
+      if (re.test(u) || re.test(n)) return true;
+    }
+    return false;
+  },
+
+  /** Procura no Contas a pagar o título de IPTU com a unidade apropriada (aba Unidades do título).
+      15/12/2026: além de "IPTU" no documento/observação, aceita título de credor prefeitura; casa a unidade só por letras e números. */
   async procurarTitulo(it) {
     const cc = String(it.costCenterId || "").replace(/\D/g, "");
-    const alvo = this.nomeUnidade(it);
-    if (!cc || !alvo) return null;
+    if (!cc || !String(it.unidade || "").trim()) return null;
     const ini = this.somaDias(it.dataDistrato || this.hoje(), -365), fim = this.hoje();
-    const cands = [];
-    for (let off = 0; off < 1000; off += 200) {
+    const todos = [];
+    for (let off = 0; off < 2000; off += 200) {
       const r = await this.sienge("/bills?startDate=" + ini + "&endDate=" + fim + "&costCenterId=" + cc + "&limit=200&offset=" + off);
       const lista = (r && r.results) || [];
-      lista.forEach((b) => {
-        const txt = this.semAcento([b.documentIdentificationId, b.documentIdentificationName, b.documentNumber, b.notes].join(" "));
-        if (/IPTU/.test(txt)) cands.push(b);
-      });
+      todos.push(...lista);
       if (lista.length < 200) break;
     }
+    const porTexto = (b) => /IPTU|PREDIAL|TERRITORIAL/.test(this.semAcento([b.documentIdentificationId, b.documentIdentificationName, b.documentNumber, b.notes].join(" ")));
+    const cands = todos.filter(porTexto);
+    const credores = [...new Set(todos.filter((b) => !porTexto(b)).map((b) => String(b.creditorId || "")).filter(Boolean))].slice(0, 40);
+    for (const cr of credores) {
+      if (await this.credorPrefeitura(cr)) todos.forEach((b) => { if (String(b.creditorId) === cr && cands.indexOf(b) < 0) cands.push(b); });
+    }
     cands.sort((a, b) => String(b.issueDate || "").localeCompare(String(a.issueDate || "")));
-    for (const b of cands.slice(0, 30)) {
+    for (const b of cands.slice(0, 60)) {
       const u = await this.sienge("/bills/" + encodeURIComponent(b.id) + "/units").catch(() => null);
       const us = (u && u.results) || [];
-      const bate = us.some((x) => {
-        if (x.costCenterId != null && String(x.costCenterId) !== cc) return false;
-        const n = this.semAcento(String(x.unitId || "")).replace(/\s+/g, "");
-        return n === alvo || (it.siengeUnitId && String(x.unitId) === String(it.siengeUnitId));
-      });
+      const bate = us.some((x) => (x.costCenterId == null || String(x.costCenterId) === cc) && this.mesmaUnidade(x, it));
       if (bate) return { id: String(b.id), doc: [b.documentIdentificationId, b.documentNumber].filter(Boolean).join(" ") };
     }
     return null;
@@ -622,6 +655,25 @@ const FollowupCndApp = {
     this.render();
   },
 
+  /** Procura o título de IPTU desta unidade agora (botão "procurar agora"). */
+  async procurarAgora(id) {
+    const it = this.itens.find((x) => String(x.id) === String(id));
+    if (!it || this._procurando) return;
+    this._procurando = String(id);
+    this.render();
+    let t = null, erro = "";
+    try { t = await this.procurarTitulo(it); } catch (e) { erro = (e && e.message) || "Sienge não respondeu"; }
+    this._procurando = "";
+    if (!erro) it.tituloBuscaEm = this.hoje();
+    if (t) {
+      it.tituloPagar = t.id; it.tituloDoc = t.doc; it.tituloOrigem = "automatico"; it.tituloInformadoEm = new Date().toISOString();
+      try { await this.acompanharTitulos(true); } catch (e) {}
+    }
+    await this.persistir();
+    this.render();
+    if (window.showToast) window.showToast(t ? "Título " + t.id + " achado no Contas a pagar." : erro ? "Não deu para procurar: " + erro : "Nenhum título de IPTU com esta unidade no Contas a pagar. Informe o nº do título.", t ? "success" : "warning");
+  },
+
   trocarTitulo(id) {
     const it = this.itens.find((x) => String(x.id) === String(id));
     if (!it) return;
@@ -635,7 +687,9 @@ const FollowupCndApp = {
     const id = this.esc(String(it.id).replace(/'/g, ""));
     if (it.cndEntregue) return it.tituloPagar ? `<span class="fcnd-mini">${this.esc(it.tituloPagar)}</span>` : "—";
     if (!it.tituloPagar) {
-      return pode ? `<div class="fcnd-tit-in"><input type="text" inputmode="numeric" id="fcnd-tit-${id}" placeholder="nº do título" onkeydown="if(event.key==='Enter')FollowupCndApp.informarTitulo('${id}')"><button type="button" class="btn btn-outline btn-sm" onclick="FollowupCndApp.informarTitulo('${id}')">Acompanhar</button></div>` : `<span class="fcnd-mini">não informado</span>`;
+      const busca = this._procurando === String(it.id) ? `<small class="fcnd-tit-busca">procurando no Contas a pagar…</small>`
+        : `<small class="fcnd-tit-busca">${it.tituloBuscaEm ? "não achado no Contas a pagar em " + this.esc(this.fmt(it.tituloBuscaEm)).slice(0, 5) + " · " : ""}${pode ? `<a href="javascript:void(0)" onclick="FollowupCndApp.procurarAgora('${id}')">procurar agora</a>` : ""}</small>`;
+      return pode ? `<div class="fcnd-tit-in"><input type="text" inputmode="numeric" id="fcnd-tit-${id}" placeholder="nº do título" onkeydown="if(event.key==='Enter')FollowupCndApp.informarTitulo('${id}')"><button type="button" class="btn btn-outline btn-sm" onclick="FollowupCndApp.informarTitulo('${id}')">Acompanhar</button></div>${busca}` : `<span class="fcnd-mini">não informado</span>`;
     }
     const sit = it.tituloErro ? `<small class="fcnd-tit-erro">${this.esc(it.tituloErro)}</small>`
       : it.tituloBaixaEm ? `<small>baixado em ${this.esc(this.fmt(it.tituloBaixaEm))}</small>`
@@ -873,7 +927,8 @@ const FollowupCndApp = {
       </div>
       <div class="fcnd-conta">${linhas.length} de ${base.length} distrato${base.length === 1 ? "" : "s"}${statusRot ? " · " + statusRot : ""}${resp ? " · " + this.esc(resp) : ""}${(this.status || resp || busca) ? ` · <a href="javascript:void(0)" onclick="FollowupCndApp.status='';FollowupCndApp.resp='';FollowupCndApp.busca='';FollowupCndApp.render()">limpar</a>` : ""}</div>
       <div class="cc-scroll">
-        <table class="cc-table">
+        <table class="cc-table fcnd-tabela">
+          <colgroup><col style="width:19%"><col style="width:7%"><col style="width:7%"><col style="width:12%"><col style="width:15%"><col style="width:9%"><col style="width:13%"><col style="width:18%"></colgroup>
           <thead><tr>
             ${this.th("unidade", "Unidade")}
             ${this.th("dataDistrato", "Distrato")}
