@@ -25,6 +25,11 @@
     const cod = String(cc == null ? "" : cc).replace(/\D/g, "");
     return n ? (cod ? cod + " - " : "") + n.toUpperCase() : "";
   }
+  /* 15/12/2026: coluna Unidade = centro de custo + unidade ("13200 - 01-01"). */
+  // 15/12/2026: empresa do grupo ("1 - MOURA LEITE …") aparece só com o ID; nome completo no título da célula.
+  const idEmpresa = (t) => { const m = /^(\d+)\s*-\s*\S/.exec(String(t || "").trim()); return m ? m[1] : t; };
+  const ccDe = (l) => String(l.cc || (String(l.emp || "").match(/^\d+/) || [""])[0] || "");
+  const unidadeTxt = (l) => { const cc = ccDe(l), u = String(l.unidade || "").trim(); return cc && u ? cc + " - " + u : u || cc; };
   function infoCnj(numero) {
     const d = String(numero || "").replace(/\D/g, "");
     if (d.length !== 20) return { uf: "", natureza: "" };
@@ -57,25 +62,43 @@
 
     /** Empreendimento a partir do título (contrato de venda no Sienge), para as linhas que vieram sem ele. Guarda no navegador. */
     async completarEmps() {
-      const K = "circ_emp_por_titulo";
+      // 15/12/2026: unidade e centro de custo pelo título: estoque (em lote) e, faltando, contrato de venda no Sienge.
+      const K = "circ_unid_por_titulo";
       let cache = {};
       try { cache = JSON.parse(localStorage.getItem(K) || "{}") || {}; } catch (e) { cache = {}; }
       const tit = (l) => String(l.titulo || "").split(/[,\s]+/)[0];
-      const pend = (this.linhas || []).filter((l) => !l.emp && tit(l));
-      let mudou = false;
-      pend.forEach((l) => { if (cache[tit(l)]) { l.emp = cache[tit(l)]; mudou = true; } });
-      if (mudou) this.render();
+      const falta = (l) => tit(l) && (!ccDe(l) || !l.unidade);
+      const aplica = (l, x) => { if (!x) return; if (!l.cc && x.cc) l.cc = String(x.cc); if (!l.unidade && x.unidade) l.unidade = x.unidade; if (!l.emp && x.emp) l.emp = x.emp; };
+      (this.linhas || []).filter(falta).forEach((l) => aplica(l, cache[tit(l)]));
+      this.render();
+      const pend = [...new Set((this.linhas || []).filter(falta).map(tit).filter((t) => /^\d+$/.test(t)))];
+      if (window.sb && pend.length) {
+        for (let k = 0; k < pend.length; k += 200) {
+          try {
+            const r = await window.sb.from("estoque_comercial").select("receivable_bill_id, name, enterprise_id, enterprise_name").in("receivable_bill_id", pend.slice(k, k + 200));
+            (r.data || []).forEach((x) => {
+              const t = String(x.receivable_bill_id);
+              const v = { cc: String(x.enterprise_id || ""), unidade: String(x.name || "").trim(), emp: nomeEmp(x.enterprise_name, x.enterprise_id) };
+              cache[t] = v;
+              (this.linhas || []).forEach((l) => { if (tit(l) === t) aplica(l, v); });
+            });
+          } catch (e) { /* sem o estoque: tenta o Sienge */ }
+        }
+        this.render();
+      }
       const get = window.siengeFetchWithRetry;
-      if (typeof get !== "function") return;
-      const faltam = [...new Set(pend.filter((l) => !l.emp).map(tit).filter((t) => /^\d+$/.test(t)))].slice(0, 150);
-      let n = 0;
-      for (const t of faltam) {
-        try {
-          const sc = await get("/sales-contracts/" + encodeURIComponent(t), 1);
-          const nm = nomeEmp(sc && (sc.enterpriseName || sc.costCenterName), sc && (sc.enterpriseId || sc.costCenterId));
-          if (nm) { cache[t] = nm; (this.linhas || []).forEach((l) => { if (!l.emp && tit(l) === t) l.emp = nm; }); n++; }
-        } catch (e) { /* sem acesso ao contrato: fica em branco */ }
-        if (n && n % 10 === 0) this.render();
+      if (typeof get === "function") {
+        const faltam = [...new Set((this.linhas || []).filter((l) => tit(l) && !ccDe(l)).map(tit).filter((t) => /^\d+$/.test(t)))].slice(0, 150);
+        let n = 0;
+        for (const t of faltam) {
+          try {
+            const sc = await get("/sales-contracts/" + encodeURIComponent(t), 1);
+            const cc = String((sc && (sc.enterpriseId || sc.costCenterId)) || "");
+            const unid = sc && Array.isArray(sc.salesContractUnits) && sc.salesContractUnits[0] ? String(sc.salesContractUnits[0].name || "") : "";
+            if (cc) { const v = { cc, unidade: unid, emp: nomeEmp(sc.enterpriseName || sc.costCenterName, cc) }; cache[t] = v; (this.linhas || []).forEach((l) => { if (tit(l) === t) aplica(l, v); }); n++; }
+          } catch (e) { /* sem acesso ao contrato: fica em branco */ }
+          if (n && n % 10 === 0) this.render();
+        }
       }
       try { localStorage.setItem(K, JSON.stringify(cache)); } catch (e) {}
       this._empsFeito = true;
@@ -118,13 +141,15 @@
         else { try { const info = PC.etapaInfo(item); fase = info && info.etapa ? info.etapa.nome || "" : ""; } catch (e) {} }
         let tits = [];
         try { tits = PC.tituloLista(item) || []; } catch (e) {}
+        // 15/12/2026: só o título do processo (o primeiro da lista) e a unidade dele, cada um na sua coluna.
+        const t0 = tits[0] || null;
         const cnj = infoCnj(item.processo);
         return {
           origem: "Relacionamento", id: "pc-" + item.id, encerrado: fim,
           desde: String(item.createdAt || "").slice(0, 10), fimEm: fim ? String(item.encerradoEm || "").slice(0, 10) : "", faseAtual: fase,
           autor: lados.autor, reu: lados.reu, uf: cnj.uf, processo: formatarCnj(item.processo),
           assunto: (PC.nomeMotivoItem ? PC.nomeMotivoItem(item) : item.motivo) || "", fase, natureza: cnj.natureza,
-          valor: num(item.valorCausa), unidade: tits.map((x) => x.u).filter(Boolean).join(", "), titulo: tits.map((x) => x.t).filter(Boolean).join(", ")
+          valor: num(item.valorCausa), unidade: t0 ? t0.u || "" : "", titulo: t0 ? t0.t || "" : "", cc: ""
         };
       });
     },
@@ -161,8 +186,9 @@
         const cnj = infoCnj(numero);
         const empId = c.companyId || (rec && rec.companyId) || "";
         const emp = [empId, empresaNome(empId)].filter(Boolean).join(" - ") || "Empresa";
+        const ccId = String(c.costCenterId || c.enterpriseId || (rec && (rec.costCenterId || rec.enterpriseId)) || "").replace(/\D/g, "");
         out.push({
-          origem: "Cobrança", id: "cb-" + chave, encerrado: false, cid,
+          origem: "Cobrança", id: "cb-" + chave, encerrado: false, cid, cc: ccId, autorId: String(empId || ""),
           autor: emp, reu: c.customerName || (rec && rec.customerName) || ("Cliente " + cid), uf: cnj.uf, processo: formatarCnj(numero),
           assunto: (c.distratado || (rec && rec.distratado)) ? "Cobrança de contrato distratado" : "Cobrança de parcelas em atraso",
           fase: faseDe(cid), natureza: cnj.natureza || "Cível", valor: num(c.overdueValue),
@@ -233,14 +259,14 @@
     base() {
       const f = this.filtro, b = fold(f.busca);
       return this.linhas.map((l) => this.naData(l)).filter(Boolean).filter((l) => (f.encerrados || !l.encerrado)
-        && (!b || fold([l.autor, l.reu, l.processo, l.assunto, l.unidade, l.titulo, l.emp].join(" ")).indexOf(b) >= 0));
+        && (!b || fold([l.autor, l.reu, l.processo, l.assunto, unidadeTxt(l), l.titulo, l.emp].join(" ")).indexOf(b) >= 0));
     },
 
     filtradas() {
       const f = this.filtro;
       const L = this.base().filter((l) => (!f.origem || l.origem === f.origem) && (f.kpi !== "semnum" || !l.processo));
       const { k, desc } = this.ordem;
-      const val = (l) => (k === "valor" ? l.valor : k === "desde" ? (l.desde || "") : fold(l[k] || ""));
+      const val = (l) => (k === "valor" ? l.valor : k === "desde" ? (l.desde || "") : k === "unidade" ? fold(unidadeTxt(l)) : fold(l[k] || ""));
       return L.sort((a, b2) => { const x = val(a), y = val(b2); const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), "pt"); return desc ? -c : c; });
     },
 
@@ -302,17 +328,17 @@
         </div>
         <div class="circ-linha">Posição em <b>${esc(this.refBr())}</b> · ${L.length} processo(s) na tabela${this.semCarteira ? ` · <span class="circ-falta">a carteira da Cobrança não carregou hoje; entram só os sub judice marcados no Integra</span>` : ""}</div>
         <div class="cc-scroll circ-scroll"><table class="cc-table circ-tab">
-          <colgroup><col style="width:40px"><col style="width:118px"><col style="width:17%"><col style="width:17%"><col style="width:44px"><col style="width:190px"><col style="width:15%"><col style="width:12%"><col style="width:12%"><col style="width:80px"><col style="width:64px"><col style="width:86px"><col style="width:120px"></colgroup>
-          <thead><tr><th>#</th>${th("", "Origem")}${th("autor", "Autor")}${th("reu", "Réu")}<th>UF</th><th>Processo</th>${th("assunto", "Assunto")}<th>Fase na data</th>${th("emp", "Empreendimento")}${th("unidade", "Unidade")}${th("titulo", "Título")}${th("desde", "Desde")}${th("valor", "Valor envolvido", "is-right")}</tr></thead>
+          <colgroup><col style="width:40px"><col style="width:118px"><col style="width:16%"><col style="width:20%"><col style="width:44px"><col style="width:190px"><col style="width:18%"><col style="width:14%"><col style="width:130px"><col style="width:80px"><col style="width:86px"><col style="width:120px"></colgroup>
+          <thead><tr><th>#</th>${th("", "Origem")}${th("autor", "Autor")}${th("reu", "Réu")}<th>UF</th><th>Processo</th>${th("assunto", "Assunto")}<th>Fase na data</th>${th("unidade", "Unidade")}${th("titulo", "Título")}${th("desde", "Desde")}${th("valor", "Valor envolvido", "is-right")}</tr></thead>
           <tbody>${L.map((l, i) => {
             return `<tr${l.encerrado ? ' class="circ-enc"' : ""}>
             <td>${i + 1}</td><td><span class="circ-org ${l.origem === "Cobrança" ? "is-cob" : "is-rel"}">${esc(l.origem)}</span></td>
-            <td title="${esc(l.autor)}">${esc(l.autor)}</td><td title="${esc(l.reu)}">${esc(l.reu)}</td><td>${esc(l.uf || "—")}</td>
+            <td title="${esc(l.autor)}">${esc(l.autorId || l.autor)}</td><td title="${esc(l.reu)}">${esc(idEmpresa(l.reu))}</td><td>${esc(l.uf || "—")}</td>
             <td class="circ-num" title="${esc(l.processo)}">${l.processo ? esc(l.processo) : `<span class="circ-falta">sem número</span>`}</td>
-            <td title="${esc(l.assunto)}">${esc(l.assunto)}</td><td title="${esc(l.fase || "")}">${esc(l.fase || "—")}</td><td title="${esc(l.emp || "")}">${esc(l.emp || (l.titulo && !this._empsFeito ? "…" : "—"))}</td><td title="${esc(l.unidade || "")}">${esc(l.unidade || "—")}</td><td title="${esc(l.titulo || "")}">${esc(l.titulo || "—")}</td>
+            <td title="${esc(l.assunto)}">${esc(l.assunto)}</td><td title="${esc(l.fase || "")}">${esc(l.fase || "—")}</td><td title="${esc(l.emp || "")}">${esc(unidadeTxt(l) || (l.titulo && !this._empsFeito ? "…" : "—"))}</td><td title="${esc(l.titulo || "")}">${esc(l.titulo || "—")}</td>
             <td>${esc(dt(l.desde))}</td><td class="is-right">${esc(brl(l.valor))}</td>
-          </tr>`; }).join("") || `<tr><td colspan="13" style="color:#64748b;text-align:center;padding:20px;">Nenhum processo com estes filtros na posição de ${esc(this.refBr())}.</td></tr>`}</tbody>
-          ${L.length ? `<tfoot><tr><td colspan="12"><b>Total · ${L.length} processo(s)</b></td><td class="is-right"><b>${esc(brl(soma(L)))}</b></td></tr></tfoot>` : ""}
+          </tr>`; }).join("") || `<tr><td colspan="12" style="color:#64748b;text-align:center;padding:20px;">Nenhum processo com estes filtros na posição de ${esc(this.refBr())}.</td></tr>`}</tbody>
+          ${L.length ? `<tfoot><tr><td colspan="11"><b>Total · ${L.length} processo(s)</b></td><td class="is-right"><b>${esc(brl(soma(L)))}</b></td></tr></tfoot>` : ""}
         </table></div>`;
       box.querySelectorAll("[data-circkpi]").forEach((b) => b.addEventListener("click", () => {
         const k = b.dataset.circkpi;
@@ -348,7 +374,7 @@
       const ws = wb.addWorksheet("Processos", { views: [{ state: "frozen", ySplit: 5, showGridLines: false }] });
       const cols = [["Item", 6], ["Autor", 30], ["Réu", 30], ["UF", 6], ["Processo", 28], ["Assunto", 32], ["Fase do processo", 28], ["Natureza", 14],
         ["Valor envolvido", 16], ["Valor estimado", 16], ["Depósito judicial", 16], ["Valor de Success fee/Sucumbência em caso de ganho", 20], ["Probabilidade Perda", 18],
-        ["Origem", 15], ["Empreendimento", 34], ["Unidade", 22], ["Título", 14], ["Desde", 12], ["Observação do advogado", 36]];
+        ["Origem", 15], ["Unidade", 22], ["Título", 14], ["Desde", 12], ["Observação do advogado", 36]];
       cols.forEach(([, w], i) => { ws.getColumn(i + 1).width = w; });
       const ult = cols.length;
       const borda = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
@@ -379,14 +405,14 @@
       const amarelo = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF9DB" } };
       L.forEach((l, i) => {
         const r = ws.getRow(R0 + i);
-        const v = [i + 1, l.autor, l.reu, l.uf, l.processo, l.assunto, l.fase, l.natureza, l.valor, null, null, null, null, l.origem, l.emp || "", l.unidade, l.titulo, l.desde ? l.desde.split("-").reverse().join("/") : "", null];
+        const v = [i + 1, l.autor, l.reu, l.uf, l.processo, l.assunto, l.fase, l.natureza, l.valor, null, null, null, null, l.origem, unidadeTxt(l), l.titulo, l.desde ? l.desde.split("-").reverse().join("/") : "", null];
         v.forEach((x, k) => {
           const c = r.getCell(k + 1);
           c.value = x === "" ? null : x;
           c.border = borda;
-          c.alignment = { vertical: "middle", wrapText: k === 5 || k === 6 || k === 18, horizontal: k === 0 || k === 3 ? "center" : undefined };
+          c.alignment = { vertical: "middle", wrapText: k === 5 || k === 6 || k === 17, horizontal: k === 0 || k === 3 ? "center" : undefined };
           if (k >= 8 && k <= 11) c.numFmt = moeda;
-          if (k >= 9 && k <= 12 || k === 18) c.fill = amarelo;
+          if (k >= 9 && k <= 12 || k === 17) c.fill = amarelo;
         });
         r.getCell(13).dataValidation = { type: "list", allowBlank: true, formulae: ['"Remota,Possível,Provável"'], showErrorMessage: true, errorTitle: "Probabilidade", error: "Escolha Remota, Possível ou Provável." };
       });
