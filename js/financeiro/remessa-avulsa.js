@@ -148,7 +148,7 @@ const RemessaAvulsaApp = {
   async avisarVencidas(previa) {
     let lista;
     if (previa) {
-      lista = [{ id: "10426_219", titulo: "10426", parcela: "219", cliente: "CLIENTE DE EXEMPLO", vencimento: "2026-12-15", atrasoDias: 24, vencimentoProposto: "2026-12-17",
+      lista = [{ id: "10426_219", titulo: "10426", clienteId: "1", parcela: "219", cliente: "CLIENTE DE EXEMPLO", vencimento: "2026-12-15", atrasoDias: 24, vencimentoProposto: "2026-12-17",
         vencidas: [{ parcela: "218", vencimento: "2026-11-15", valor: 998.04 }], linha: { empreendimento: "AVARÉ - RESERVA CENTRAL PARQUE", unidade: "Q1 L5" },
         promessa: { data: "2026-12-05", autor: "Operador de exemplo", canal: "WhatsApp", texto: "Cliente disse que paga dia 05 quando receber o salário.", quebrada: true } },
         { id: "10427_88", status: "promessa_ativa", titulo: "10427", parcela: "88", cliente: "OUTRO CLIENTE DE EXEMPLO", vencimento: "2026-12-20", atrasoDias: 10, vencimentoProposto: "2026-12-17",
@@ -189,11 +189,24 @@ const RemessaAvulsaApp = {
         <div><small>Em aberto (${this.esc(x.atrasoDias)} dias de atraso)</small><b>${venc}</b></div>
         <div><small>${segurado ? "Boleto (se propuser)" : "Boleto proposto"}</small><b>vence ${br(x.vencimentoProposto)}</b><span>multa 2% + juros 1% a.m.</span></div>
       </div>${promessa}
-      <div class="remav-venc-acoes"><span class="remav-venc-msg"></span>
+      <div class="remav-venc-acoes">${this.botaoExtrato(x)}<span class="remav-venc-msg"></span>
         <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.decidirVencida(this, false, ${pv})">Não enviar</button>
         ${segurado ? `<button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.decidirVencida(this, 'propor', ${pv})">Propor mesmo assim</button>`
           : `<button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.decidirVencida(this, true, ${pv})">Aprovar e enviar</button>`}</div>
     </div>`;
+  },
+
+  // 15/12/2026: extrato do cliente (PDF do Sienge) direto no pop-up, para decidir na hora.
+  botaoExtrato(x) {
+    const L = x.linha || {};
+    const cli = x.clienteId || L.clienteId;
+    if (!cli || !x.titulo) return "";
+    return `<button type="button" class="btn btn-outline remav-venc-ext" data-customer-id="${this.esc(cli)}" data-title="${this.esc(x.titulo)}" data-name="${this.esc(x.cliente || L.cliente || "")}" data-unit="${this.esc(L.unidade || "")}" data-cc="${this.esc(L.cc || "")}" onclick="RemessaAvulsaApp.verExtrato(this)" title="Abre o extrato do título no Sienge (PDF)">📄 Ver extrato</button>`;
+  },
+
+  verExtrato(btn) {
+    if (typeof window.visualizarExtratoDireto !== "function") { alert("O extrato não está disponível nesta tela. Recarregue a página."); return; }
+    window.visualizarExtratoDireto(btn);
   },
 
   abrirVencidas(lista, previa) {
