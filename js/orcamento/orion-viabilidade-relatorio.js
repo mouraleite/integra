@@ -24,8 +24,9 @@
   const fmtR = (v) => (v == null || isNaN(v) ? "–" : Number(Math.abs(v) < 0.005 ? 0 : v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const fmtP = (v) => (v == null || isNaN(v) ? "–" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%");
   const fmtA = (v) => (v == null || isNaN(v) ? "–" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
-  const fmtMil = (v) => (v == null || isNaN(v) ? "" : (v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-  const neg = (s) => `(${s})`;
+  const fmtMil = (v) => (v == null || isNaN(v) ? "" : (Math.abs(v) < 5 ? 0 : v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  // valor de saída entre parênteses; zero fica "–" (sem "(0,00)" nem "(-0,00)")
+  const neg = (s) => (/^-?0,00$/.test(String(s)) ? "–" : `(${s})`);
   const lotesDe = (ph) => n0(ph.qtde_lotes_residenciais) + n0(ph.qtde_lotes_comerciais) + n0(ph.qtde_lotes_mistos);
   const condicoes = (rev) => {
     let c = (rev || {}).condicoes_pagamento_json;
@@ -320,7 +321,7 @@
               ${this.relGrafico(gr, pais)}
               <table class="t mini dfc"><thead>
                 <tr><th rowspan="3">${g.gran === "year" ? "ANO" : "PERÍODO"}</th><th colspan="${temCap ? 5 : 4}" class="c">ENTRADAS</th><th colspan="${temTerr ? 9 : 8}" class="c">SAÍDAS</th><th rowspan="3" class="n">FCF</th><th rowspan="3" class="n">SALDO INICIAL</th><th rowspan="3" class="n">SALDO FINAL</th></tr>
-                <tr><th rowspan="2" class="n">ENTRADA</th><th rowspan="2" class="n">PARCELA</th><th rowspan="2" class="n">JUROS</th>${temCap ? `<th rowspan="2" class="n">CAPTAÇÃO</th>` : ""}<th class="n">TOTAL</th><th rowspan="2" class="n">TRIBUTOS</th><th rowspan="2" class="n">OBRAS</th><th rowspan="2" class="n">PROJETO</th>${temTerr ? `<th rowspan="2" class="n">TERRENO</th>` : ""}<th rowspan="2" class="n">CAPTAÇÃO (juros e amortização)</th><th rowspan="2" class="n">MKT</th><th rowspan="2" class="n">COMERCIAL</th><th rowspan="2" class="n">G&amp;A</th><th class="n">TOTAL</th></tr>
+                <tr><th rowspan="2" class="n">ENTRADA</th><th rowspan="2" class="n">PARCELA</th><th rowspan="2" class="n">JUROS</th>${temCap ? `<th rowspan="2" class="n">CAPTAÇÃO</th>` : ""}<th class="n">TOTAL</th><th rowspan="2" class="n">TRIBUTOS</th><th rowspan="2" class="n">OBRAS</th><th rowspan="2" class="n">PROJETO</th>${temTerr ? `<th rowspan="2" class="n">TERRENO</th>` : ""}<th rowspan="2" class="n" title="Juros e amortização da captação">CAPTAÇÃO</th><th rowspan="2" class="n">MKT</th><th rowspan="2" class="n">COMERCIAL</th><th rowspan="2" class="n">G&amp;A</th><th class="n">TOTAL</th></tr>
                 <tr><th class="n">ENTRADAS</th><th class="n">SAÍDAS</th></tr></thead><tbody>${linhas}
                 <tr class="tot"><td>TOTAL</td><td class="n">${fmtMil(tot.Receitas_Entrada)}</td><td class="n">${fmtMil(tot.Receitas_Parcelas)}</td><td class="n">${fmtMil(tot.Receitas_Juros)}</td>${temCap ? `<td class="n">${fmtMil(tot.Funding_Entrada)}</td>` : ""}<td class="n">${fmtMil(tot.entradas)}</td><td class="n">${neg(fmtMil(tot.Impostos))}</td><td class="n">${neg(fmtMil(tot.Obras - tot.Obras_Proj))}</td><td class="n">${neg(fmtMil(tot.Obras_Proj))}</td>${temTerr ? `<td class="n">${neg(fmtMil(tot.Terreno))}</td>` : ""}<td class="n">${neg(fmtMil(tot.Funding_Despesas))}</td><td class="n">${neg(fmtMil(tot.Despesas_Mkt))}</td><td class="n">${neg(fmtMil(tot.Despesas_Com))}</td><td class="n">${neg(fmtMil(tot.Despesas - tot.Despesas_Mkt - tot.Despesas_Com))}</td><td class="n">${neg(fmtMil(tot.saidas))}</td><td class="n">${fmtMil(tot.Fluxo)}</td><td></td><td></td></tr></tbody></table></section>`);
           });
@@ -350,7 +351,8 @@
         .t td { padding: 4px 6px; border-bottom: 1px solid #eef2f0; } .t td.at { background: #f0fdf4; } .t .n { text-align: right; white-space: nowrap; }
         .t tr.s td { background: #e7f6ee; color: #105436; font-weight: 800; text-transform: uppercase; font-size: .9em; } .t tr.b td { font-weight: 700; } .t tr.tot td { font-weight: 800; background: #e7f6ee; }
         .t td.sub { padding-left: 16px; color: #334155; } .t td.b { font-weight: 700; } .vm { color: #b91c1c; }
-        .mini { font-size: ${pais ? ".86em" : ".8em"}; } .mini td, .mini th { padding: 3px 4px; } .dfc th { font-size: .82em; }
+        .mini { font-size: ${pais ? ".86em" : ".8em"}; } .mini td, .mini th { padding: 3px 4px; } .dfc th { font-size: .82em; white-space: normal; }
+        .dfc { font-size: ${pais ? ".8em" : ".62em"}; } .dfc td, .dfc th { padding: ${pais ? "2px 3px" : "2px 2px"}; }
         .dfc-tit { font-weight: 800; color: #0f2e1f; font-size: 12px; } .dfc-sub { color: #64748b; margin: 2px 0 6px; }
         .graf { width: 100%; height: ${pais ? "62mm" : "70mm"}; margin-bottom: 8px; }
         @media print { body { background: #fff; zoom: 1 !important; } .pg { margin: 0; box-shadow: none; break-before: page; page-break-before: always; width: auto; min-height: 0; } .pg.primeira { break-before: auto; page-break-before: auto; } .capa { height: ${H}; } tr, .g2 { break-inside: avoid; } thead { display: table-header-group; } }
