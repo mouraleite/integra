@@ -1824,7 +1824,7 @@ const ConfigUsersApp = {
             <div style="display: flex; gap: 16px; margin-bottom: 16px;">
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">Nome Completo</label>
-                  <input type="text" id="umodal-name" value="${user ? user.name : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
+                  <input type="text" id="umodal-name" value="${user ? user.name : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="text-transform: uppercase; width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
                </div>
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">E-mail Corporativo</label>
@@ -1976,7 +1976,7 @@ const ConfigUsersApp = {
             <div style="margin-bottom: 16px; display: flex; gap: 16px;">
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">Gestor Imediato (Nome)</label>
-                  <input type="text" id="umodal-manager-name" placeholder="Ex: Joao Silva" value="${user ? (user.manager_name||'') : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
+                  <input type="text" id="umodal-manager-name" placeholder="Ex: Joao Silva" value="${user ? (user.manager_name||'') : ''}" oninput="this.value = this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');" style="text-transform: uppercase; width: 100%; padding: 10px; border: 1px solid #e8eaed; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='#105436'" onblur="this.style.borderColor='#e8eaed'">
                </div>
                <div style="flex: 1;">
                   <label style="display: block; font-weight: 600; color: #5f6368; margin-bottom: 6px; font-size: 0.85rem;">Gestor Imediato (E-mail)</label>
@@ -2031,7 +2031,8 @@ const ConfigUsersApp = {
   },
 
   async saveUserModal(userId, userEmail = null) {
-      const name = document.getElementById('umodal-name').value.trim();
+      // 15/12/2026: nome sempre em MAIÚSCULA ao salvar (mesmo se digitado em minúscula).
+      const name = document.getElementById('umodal-name').value.trim().replace(/\s+/g, ' ').toUpperCase();
       const email = document.getElementById('umodal-email').value.trim();
       const loginEmailEl = document.getElementById('umodal-login-email');
       const loginEmail = loginEmailEl ? loginEmailEl.value.trim().toLowerCase() : '';
@@ -2042,12 +2043,12 @@ const ConfigUsersApp = {
       if (profileName) {
         try { await this.ensureProfileNamed(profileName); } catch (e) {}
       }
-      let managerName = document.getElementById('umodal-manager-name').value.trim();
+      let managerName = document.getElementById('umodal-manager-name').value.trim().replace(/\s+/g, ' ').toUpperCase();
       let managerEmail = document.getElementById('umodal-manager-email').value.trim();
       if (this.ehTimeRelacionamento(profileName)) {
         const sup = this.supervisorRelacionamento();
         if (sup) {
-          if (!managerName) managerName = String(sup.name || "").trim();
+          if (!managerName) managerName = String(sup.name || "").trim().toUpperCase();
           if (!managerEmail) managerEmail = String(sup.email || "").trim();
         }
       }
