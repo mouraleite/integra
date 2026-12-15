@@ -43,15 +43,18 @@ async function quem(email, sb, deps) {
   const cad = await ((deps && deps.cadastrosAtivos) || cadastrosAtivos)(email);
   const ativos = Array.isArray(cad) ? cad : [];
   const nome = String((ativos[0] && (ativos[0].nome || ativos[0].name)) || email);
-  if (ativos.some((x) => ehPerfilAdmin(x.perfil || x.profile_name))) return { admin: true, nome, pedidos: true, medicoes: true, obras: null };
-  if (!ativos.length) return { admin: false, nome, pedidos: false, medicoes: false, obras: new Set() };
+  if (ativos.some((x) => ehPerfilAdmin(x.perfil || x.profile_name))) return { admin: true, nome, pedidos: true, medicoes: true, contratos: true, obras: null };
+  if (!ativos.length) return { admin: false, nome, pedidos: false, medicoes: false, contratos: false, obras: new Set() };
   const mapa = (await lerCfg(sb, CH_APROV)) || {};
   const c = mapa[email] || null;
-  if (!c) return { admin: false, nome, pedidos: false, medicoes: false, obras: new Set() };
+  if (!c) return { admin: false, nome, pedidos: false, medicoes: false, contratos: false, obras: new Set() };
   const obras = c.obras === "todas" ? null : new Set((Array.isArray(c.obras) ? c.obras : []).map(String));
-  return { admin: false, nome, pedidos: c.pedidos !== false, medicoes: c.medicoes !== false, obras };
+  return { admin: false, nome, pedidos: c.pedidos !== false, medicoes: c.medicoes !== false, contratos: c.contratos !== false, obras };
 }
 const podeObra = (q, obra) => q.obras === null || q.obras.has(String(obra));
+// 15/12/2026: contrato de suprimento pode ter várias obras; basta uma estar liberada.
+const obrasDoContrato = (c) => (Array.isArray(c && c.buildings) ? c.buildings : []).map((b) => String(b && (b.buildingId != null ? b.buildingId : b.id != null ? b.id : b))).filter((x) => /^\d+$/.test(x));
+const podeContrato = (q, c) => q.obras === null || obrasDoContrato(c).some((o) => q.obras.has(o));
 
 // ---------- nomes (cache em memória) ----------
 const CACHE = { obras: null, obrasEm: 0, credores: {} };
@@ -100,7 +103,7 @@ async function todas(S, caminho, max) {
 const diasDesde = (iso, hoje) => { const t = Date.parse(String(iso || "").slice(0, 10) + "T12:00:00Z"); return Number.isFinite(t) ? Math.max(0, Math.round((Date.parse(hoje + "T12:00:00Z") - t) / 86400000)) : null; };
 
 async function montarLista(q, S, hoje) {
-  const out = { pedidos: [], medicoes: [], erros: [] };
+  const out = { pedidos: [], medicoes: [], contratos: [], erros: [] };
   const obrasN = await nomesObras(S);
   if (q.pedidos) {
     try {
@@ -127,8 +130,22 @@ async function montarLista(q, S, hoje) {
       }));
     } catch (e) { out.erros.push("medições: " + e.message); }
   }
-  const credN = await nomesCredores(S, [...out.pedidos, ...out.medicoes].map((x) => x.credorId).filter((x) => x != null));
-  [...out.pedidos, ...out.medicoes].forEach((x) => { x.credor = credN[String(x.credorId)] || ""; });
+  if (q.contratos) {
+    try {
+      const rs = await todas(S, `/supply-contracts/all?authorization=N`);
+      out.contratos = rs.filter((c) => c && c.isAuthorized !== true && podeContrato(q, c)).map((c) => {
+        const ob = obrasDoContrato(c);
+        return { tipo: "contrato", doc: String(c.documentId || ""), contrato: String(c.contractNumber || ""), obra: ob[0] || "", obras: ob,
+          obraNome: ob.map((o) => obrasN[o] || ("Obra " + o)).join(", "), credorId: c.supplierId, credor: String(c.supplierName || ""),
+          data: String(c.contractDate || c.startDate || "").slice(0, 10), venc: String(c.endDate || "").slice(0, 10),
+          valor: (Number(c.totalLaborValue) || 0) + (Number(c.totalMaterialValue) || 0), maoObra: Number(c.totalLaborValue) || 0, material: Number(c.totalMaterialValue) || 0,
+          quem: String(c.responsibleName || ""), consistente: c.consistent !== false, obs: String(c.object || c.internalNotes || "").slice(0, 300), dias: diasDesde(c.contractDate || c.startDate, hoje) };
+      });
+    } catch (e) { out.erros.push("contratos: " + e.message); }
+  }
+  const credN = await nomesCredores(S, [...out.pedidos, ...out.medicoes].filter((x) => !x.credor).map((x) => x.credorId).filter((x) => x != null));
+  [...out.pedidos, ...out.medicoes].forEach((x) => { if (!x.credor) x.credor = credN[String(x.credorId)] || ""; });
+  out.contratos.sort((a, b) => (b.dias || 0) - (a.dias || 0));
   out.pedidos.sort((a, b) => (b.dias || 0) - (a.dias || 0));
   out.medicoes.sort((a, b) => (b.dias || 0) - (a.dias || 0));
   return out;
@@ -153,6 +170,16 @@ async function detalhe(q, S, b) {
         qtd: Number(i.quantity) || 0, unit: Number(i.netPrice != null ? i.netPrice : i.unitPrice) || 0, obs: i.notes || "" })),
       total: tot, anexos: anexos.map((a) => ({ n: a.attachmentNumber, nome: a.name || a.description || ("Anexo " + a.attachmentNumber), desc: a.description || "" }))
     };
+  }
+  if (b.tipo === "contrato") {
+    if (!b.doc || !b.contrato) throw Object.assign(new Error("Contrato não informado."), { http: 400 });
+    const qs = `documentId=${encodeURIComponent(b.doc)}&contractNumber=${encodeURIComponent(b.contrato)}`;
+    const cab = await S(`/supply-contracts?${qs}`);
+    const c = Array.isArray(cab) ? cab[0] : (lista(cab)[0] || cab);
+    if (!podeContrato(q, c)) throw Object.assign(new Error("Esta obra não está liberada para você aprovar."), { http: 403 });
+    const anexos = await S(`/supply-contracts/attachments/all?${qs}`).then(lista).catch(() => []);
+    return { tipo: "contrato", cabecalho: c, itens: [], objeto: String((c && (c.object || c.internalNotes)) || ""),
+      anexos: anexos.map((a) => ({ n: a.attachmentNumber, nome: a.name || a.description || ("Anexo " + a.attachmentNumber), desc: a.description || "" })) };
   }
   if (!b.doc || !b.contrato || !so(b.obra) || !so(b.num)) throw Object.assign(new Error("Medição não informada."), { http: 400 });
   if (!podeObra(q, so(b.obra))) throw Object.assign(new Error("Esta obra não está liberada para você aprovar."), { http: 403 });
@@ -212,6 +239,19 @@ async function decidir(q, S, sb, b, email) {
     if (!podeObra(q, obra)) throw Object.assign(new Error("Esta obra não está liberada para você aprovar."), { http: 403 });
     await S(`/supply-contracts/measurements/${aprovar ? "authorize" : "disapprove"}?${qsMed(b)}`, { method: "PATCH", body: { observation: obs.slice(0, 300) } });
     ref = "medição " + b.num + " do contrato " + b.contrato;
+  } else if (b.tipo === "contrato") {
+    if (!q.contratos) throw Object.assign(new Error("Você não aprova contratos."), { http: 403 });
+    if (!b.doc || !b.contrato) throw Object.assign(new Error("Contrato não informado."), { http: 400 });
+    const qs = `documentId=${encodeURIComponent(b.doc)}&contractNumber=${encodeURIComponent(b.contrato)}`;
+    const cab = await S(`/supply-contracts?${qs}`);
+    const c = Array.isArray(cab) ? cab[0] : (lista(cab)[0] || cab);
+    if (!c) throw Object.assign(new Error("Contrato não encontrado."), { http: 404 });
+    if (!podeContrato(q, c)) throw Object.assign(new Error("Esta obra não está liberada para você aprovar."), { http: 403 });
+    if (c.isAuthorized === true) throw Object.assign(new Error("Este contrato já está autorizado."), { http: 409 });
+    obra = obrasDoContrato(c).join(",");
+    valor = (Number(c.totalLaborValue) || 0) + (Number(c.totalMaterialValue) || 0) || valor;
+    await S(`/supply-contracts/${aprovar ? "authorize" : "disapprove"}?${qs}`, { method: "PATCH", body: { observation: obs.slice(0, 300) } });
+    ref = "contrato " + b.doc + " " + b.contrato;
   } else throw Object.assign(new Error("Tipo desconhecido."), { http: 400 });
   const item = { em: new Date().toISOString(), por: email, nome: q.nome, tipo: b.tipo, ref, obra: String(obra), valor, resultado: aprovar ? "aprovado" : "reprovado", motivo };
   await registrar(sb, item);
@@ -238,14 +278,14 @@ async function handler(req, res, deps) {
         Object.entries(b.mapa || {}).forEach(([em, c]) => {
           const e = String(em || "").toLowerCase().trim();
           if (!/^[^@\s]+@[^@\s]+$/.test(e) || !c) return;
-          limpo[e] = { obras: c.obras === "todas" ? "todas" : (Array.isArray(c.obras) ? c.obras.map(String).filter((x) => /^\d+$/.test(x)) : []), pedidos: c.pedidos !== false, medicoes: c.medicoes !== false };
+          limpo[e] = { obras: c.obras === "todas" ? "todas" : (Array.isArray(c.obras) ? c.obras.map(String).filter((x) => /^\d+$/.test(x)) : []), pedidos: c.pedidos !== false, medicoes: c.medicoes !== false, contratos: c.contratos !== false };
         });
         await gravarCfg(sb, CH_APROV, limpo);
         Object.keys(CACHE_LISTA).forEach((k) => delete CACHE_LISTA[k]);
         return res.status(200).json({ ok: true });
       }
       if (b.acao === "aprovar" || b.acao === "reprovar") {
-        if (!q.admin && !q.pedidos && !q.medicoes) return res.status(403).json({ error: "Você não está como aprovador." });
+        if (!q.admin && !q.pedidos && !q.medicoes && !q.contratos) return res.status(403).json({ error: "Você não está como aprovador." });
         const item = await decidir(q, S, sb, b, email);
         Object.keys(CACHE_LISTA).forEach((k) => delete CACHE_LISTA[k]);
         return res.status(200).json({ ok: true, item });
@@ -253,17 +293,17 @@ async function handler(req, res, deps) {
       return res.status(400).json({ error: "Ação desconhecida." });
     }
     const acao = url.searchParams.get("acao") || "lista";
-    if (acao === "eu") return res.status(200).json({ aprova: q.admin || q.pedidos || q.medicoes, admin: q.admin, pedidos: q.pedidos, medicoes: q.medicoes });
+    if (acao === "eu") return res.status(200).json({ aprova: q.admin || q.pedidos || q.medicoes || q.contratos, admin: q.admin, pedidos: q.pedidos, medicoes: q.medicoes, contratos: q.contratos });
     if (acao === "aprovadores") {
       if (!q.admin) return res.status(403).json({ error: "Só o administrador define quem aprova." });
       return res.status(200).json({ mapa: (await lerCfg(sb, CH_APROV)) || {}, obras: await nomesObras(S) });
     }
-    if (!q.admin && !q.pedidos && !q.medicoes) return res.status(403).json({ error: "Você não está como aprovador de pedidos ou medições." });
+    if (!q.admin && !q.pedidos && !q.medicoes && !q.contratos) return res.status(403).json({ error: "Você não está como aprovador de pedidos, medições ou contratos." });
     if (acao === "lista") {
       const ck = email;
       const c = CACHE_LISTA[ck];
       if (c && Date.now() - c.em < 2 * 60 * 1000 && url.searchParams.get("novo") !== "1") return res.status(200).json(c.v);
-      const v = Object.assign(await montarLista(q, S, hoje), { em: new Date().toISOString(), pode: { pedidos: q.pedidos, medicoes: q.medicoes, admin: q.admin } });
+      const v = Object.assign(await montarLista(q, S, hoje), { em: new Date().toISOString(), pode: { pedidos: q.pedidos, medicoes: q.medicoes, contratos: q.contratos, admin: q.admin } });
       CACHE_LISTA[ck] = { em: Date.now(), v };
       return res.status(200).json(v);
     }
@@ -272,7 +312,8 @@ async function handler(req, res, deps) {
     if (acao === "anexo") {
       const n = so(url.searchParams.get("n"));
       await detalhe(q, S, b); // confere a obra
-      const caminho = b.tipo === "pedido" ? `/purchase-orders/${so(b.id)}/attachments/${n}` : `/supply-contracts/measurements/attachments?${qsMed(b)}&attachmentNumber=${n}`;
+      const caminho = b.tipo === "pedido" ? `/purchase-orders/${so(b.id)}/attachments/${n}`
+        : b.tipo === "contrato" ? `/supply-contracts/attachments?documentId=${encodeURIComponent(b.doc)}&contractNumber=${encodeURIComponent(b.contrato)}&attachmentNumber=${n}` : `/supply-contracts/measurements/attachments?${qsMed(b)}&attachmentNumber=${n}`;
       return res.status(200).json(await ((deps && deps.anexoBinario) || anexoBinario)(caminho));
     }
     return res.status(400).json({ error: "Ação desconhecida." });

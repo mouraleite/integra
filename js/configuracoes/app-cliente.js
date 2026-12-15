@@ -31,12 +31,14 @@
   const NOME_ABA = (id) => (INFO[id] ? INFO[id].nome : id);
   const TITULO = "Configurações gerais do app";
   const BC = () => window.BaseConhecimentoApp;
-  const EXTRAS_ABA = { "app-cli-assistente": ["assistente.avatar", "voz.padrao", "voz.velocidade"], "app-cli-interno": ["interno.voz", "interno.velocidade"] };
+  const EXTRAS_ABA = { "app-cli-assistente": ["assistente.avatar", "voz.padrao", "voz.velocidade"], "app-cli-interno": ["interno.voz", "interno.velocidade"], "app-cli-tempos": ["calendario"] };
+  // 15/12/2026: "calendario" é um grupo inteiro (sem ponto): compara o objeto todo.
+  const difere = (k) => { const [g, n] = k.split("."); const a = n ? (rascunho[g] || {})[n] : rascunho[g], b = n ? ((dados.config || {})[g] || {})[n] : (dados.config || {})[g]; return JSON.stringify(a) !== JSON.stringify(b); };
   function camposDe(id) { const L = []; (SECOES[id] || []).forEach((s) => (s.itens || []).forEach((c) => { if (c.campos) c.campos.forEach((x) => L.push(x)); else if (c.g) L.push(c); })); return L; }
   function sujo(id) {
     if (!dados || !rascunho) return false;
     const ks = camposDe(id).map((c) => c.g + "." + c.k).concat(EXTRAS_ABA[id] || []);
-    return ks.some((k) => { const [g, n] = k.split("."); return JSON.stringify(rascunho[g][n]) !== JSON.stringify(dados.config[g][n]); });
+    return ks.some(difere);
   }
   // 14/12 (Z80): barra no padrão das demais telas (.ml-tabs), sem ícones, sem números e sem rótulos de grupo.
   function barraAbas(atual) {
@@ -48,7 +50,7 @@
   function nSujos(id) {
     if (!dados || !rascunho) return 0;
     const ks = camposDe(id).map((c) => c.g + "." + c.k).concat(EXTRAS_ABA[id] || []);
-    return ks.filter((k) => { const [g, n] = k.split("."); return JSON.stringify(rascunho[g][n]) !== JSON.stringify(dados.config[g][n]); }).length;
+    return ks.filter(difere).length;
   }
   function cabecalho(aba, acoes) {
     const I = INFO[aba] || { n: "", nome: aba, desc: "" }, alt = dados && dados.alterado;
@@ -230,6 +232,10 @@
     if (aba !== "app-cli-tempos" || !el.querySelector("[data-cal-add]")) return;
     const cal = rascunho.calendario;
     const redesenhar = () => desenhar(aba);
+    // 15/12/2026: mudança no calendário acende o "não salvo" como os outros campos.
+    if (!el._calOuve) { el._calOuve = true;
+    el.addEventListener("input", (e) => { if (e.target.closest && e.target.closest("[data-cal-h],[data-cal-fer],[data-cal-a]")) setTimeout(() => pontos(el), 0); });
+    el.addEventListener("change", (e) => { if (e.target.closest && e.target.closest("[data-cal-h]")) setTimeout(() => pontos(el), 0); }); }
     el.querySelectorAll("[data-cal-dia]").forEach((c) => { c.onchange = () => { const d = c.getAttribute("data-cal-dia"); cal.horario[d] = c.checked ? ["08:00", "18:00"] : null; redesenhar(); }; });
     el.querySelectorAll("[data-cal-h]").forEach((i) => { i.onchange = () => { const [d, k] = i.getAttribute("data-cal-h").split("|"); if (cal.horario[d]) cal.horario[d][Number(k)] = i.value; }; });
     const fer = el.querySelector("[data-cal-fer]"); if (fer) fer.oninput = () => { cal.feriados = fer.value.split("\n").map((x) => x.trim()).filter(Boolean); };

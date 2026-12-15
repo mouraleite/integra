@@ -647,12 +647,28 @@
     return m.itens.slice(0, 3).map((x) => `${esc(String(x.nome).replace(/\s*\(.*\)/, ""))} <b>${x.valor == null ? "—" : esc(x.valor)}</b>`).join(" · ");
   }
 
+  function resumoAprovarTxt() {
+    const a = resumo.aprovar;
+    if (!a) return carregandoTxt;
+    if (a.erro) return "Não foi possível ler o Sienge agora";
+    return a.n ? `<b>${a.n}</b> para aprovar · ${curtoR(a.valor)}` : "Nada aguardando aprovação";
+  }
+  function htmlAprovarHome() {
+    const a = resumo.aprovar;
+    if (!a || a.erro) return "";
+    const lin = (t, x) => `<div class="ini-apr-l"><span>${t}</span><b>${x[0]}</b><em>${curtoR(x[1])}</em></div>`;
+    return `<div class="ini-apr">${lin("Pedidos de compra", a.pedidos)}${lin("Medições de contrato", a.medicoes)}${lin("Contratos de suprimento", a.contratos)}</div>
+      <button type="button" class="ini-sec-mais" data-ir="compras" data-apr-ir="1">Abrir aprovações <span>›</span></button>`;
+  }
+
   function htmlResumo() {
     const L = [];
     if (podeMod("vendas")) L.push(["vendas", () => secao("vendas", "🏷️", "Vendas e distratos", resumoVendas(), htmlVendasHome(), "vendas")]);
     if (podeMod("cobranca")) L.push(["cobranca", () => secao("cobranca", "💸", "Contratos e inadimplência", resumoCob(), htmlCobrancaHome(), "cobranca")]);
     if (podeMod("risco")) L.push(["risco", () => secao("risco", "⚠️", "Risco de distrato", resumoRisco(), htmlRiscoHome(), "risco")]);
     if (podeMod("obras")) L.push(["obras", () => secao("obras", "🚜", "Obras e entrega ao cliente", resumoObras(), htmlObrasHome(), "obras")]);
+    // 15/12/2026: aprovações do Sienge (pedidos, medições e contratos) — só para quem aprova.
+    if (podeMod("compras") && resumo.aprovar) L.push(["aprovar", () => secao("aprovar", "✅", "Aprovações", resumoAprovarTxt(), htmlAprovarHome(), "")]);
     L.push(["macro", () => secao("macro", "📊", "Indicadores", resumoMacro(), htmlMacro(), "")]);
     // 12/12/2026: na ordem que a pessoa escolheu; assunto novo (ainda fora da ordem) vai para o fim, na ordem padrão.
     const ord = ordemSecoes(), pos = (id) => { const i = ord.indexOf(id); return i < 0 ? 999 : i; };
@@ -926,6 +942,10 @@
       const d = await window.DadosNucleo.lerConfig("risco_cancelamento", "comercial");
       return d && d.exists() ? d.data() : { itens: [] };
     })().then((d) => { resumo.risco = d; const R = window.IntegraCelularRisco; if (R && R._est && d && !d.erro) { R._est.dados = d; R._est.lidoEm = Date.now(); } }, () => { if (!resumo.risco) resumo.risco = { erro: true }; }).then(pinta));
+    if (podeMod("compras") && window.IntegraCelularCompras && window.IntegraCelularCompras.resumoAprovar) {
+      if (resumo.aprovar === undefined) resumo.aprovar = false;
+      tarefas.push(window.IntegraCelularCompras.resumoAprovar().then((a) => { resumo.aprovar = a; }, () => { resumo.aprovar = { erro: true }; }).then(pinta));
+    }
     if (podeMod("obras")) tarefas.push((async () => {
       if (!window.sb) await new Promise((ok) => window.addEventListener("supabase-pronto", ok, { once: true }));
       return lerEntregas();
@@ -1157,7 +1177,10 @@
     document.getElementById("menu-abrir").onclick = () => menu(true);
     document.getElementById("gav-fechar").onclick = () => menu(false);
     fundo.onclick = () => menu(false);
-    raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => irPara(b.getAttribute("data-ir")); });
+    raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => {
+      if (b.hasAttribute("data-apr-ir") && window.IntegraCelularCompras) window.IntegraCelularCompras.abrirAprovar();
+      irPara(b.getAttribute("data-ir"));
+    }; });
     ligarMenus();
     const ini = raiz.querySelector(".ini"); if (ini) ini.style.setProperty("--ini-topo", Math.round(ini.getBoundingClientRect().top + window.scrollY) + "px");
     if (estado.tela === "inicio") carregarResumo();

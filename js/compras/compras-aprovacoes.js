@@ -15,8 +15,9 @@ const ComprasAprovacoesApp = (function () {
     if (!r.ok) throw new Error(j.error || ("Erro " + r.status));
     return j;
   }
-  const chave = (x) => x.tipo === "pedido" ? "p" + x.id : ["m", x.doc, x.contrato, x.obra, x.num].join("|");
+  const chave = (x) => x.tipo === "pedido" ? "p" + x.id : x.tipo === "contrato" ? ["c", x.doc, x.contrato].join("|") : ["m", x.doc, x.contrato, x.obra, x.num].join("|");
   const qsItem = (x) => x.tipo === "pedido" ? `&tipo=pedido&id=${encodeURIComponent(x.id)}`
+    : x.tipo === "contrato" ? `&tipo=contrato&doc=${encodeURIComponent(x.doc)}&contrato=${encodeURIComponent(x.contrato)}`
     : `&tipo=medicao&doc=${encodeURIComponent(x.doc)}&contrato=${encodeURIComponent(x.contrato)}&obra=${encodeURIComponent(x.obra)}&num=${encodeURIComponent(x.num)}`;
 
   async function carregar(novo) {
@@ -28,9 +29,9 @@ const ComprasAprovacoesApp = (function () {
 
   function itensVisiveis() {
     const d = st.dados || {};
-    const L = (st.aba === "pedido" ? d.pedidos : d.medicoes) || [];
+    const L = (st.aba === "pedido" ? d.pedidos : st.aba === "contrato" ? d.contratos : d.medicoes) || [];
     const b = st.busca.trim().toUpperCase();
-    return L.filter((x) => (!st.obra || String(x.obra) === st.obra)
+    return L.filter((x) => (!st.obra || String(x.obra) === st.obra || (x.obras || []).indexOf(st.obra) >= 0)
       && (!b || [x.credor, x.obraNome, x.num, x.contrato, x.quem].join(" ").toUpperCase().includes(b)));
   }
 
@@ -38,11 +39,12 @@ const ComprasAprovacoesApp = (function () {
     const el = root(); if (!el) return;
     if (st.aba === "cfg") { pintarCfg(el); return; }
     const d = st.dados || {};
-    const P = d.pedidos || [], M = d.medicoes || [];
+    const P = d.pedidos || [], M = d.medicoes || [], K = d.contratos || [];
     const soma = (L) => L.reduce((s, x) => s + (Number(x.valor) || 0), 0);
     const L = itensVisiveis();
     const obras = {};
     [...P, ...M].forEach((x) => { obras[String(x.obra)] = x.obraNome || ("Obra " + x.obra); });
+    K.forEach((x) => (x.obras || []).forEach((o) => { if (!obras[o]) obras[o] = "Obra " + o; }));
     const nsel = Object.keys(st.sel).length;
     el.innerHTML = `<div class="capr">
       <div class="capr-topo"><div><h2>Aprovações</h2><p>Pedidos de compra e medições aguardando autorização no Sienge${d.pode && !d.pode.admin ? " · só das obras liberadas para você" : ""}.</p></div>
@@ -51,6 +53,7 @@ const ComprasAprovacoesApp = (function () {
       <div class="capr-kpis">
         <button class="capr-kpi${st.aba === "pedido" ? " on" : ""}" data-ca-aba="pedido"><span>Pedidos de compra</span><b>${P.length}</b><em>${brl(soma(P))}</em></button>
         <button class="capr-kpi${st.aba === "medicao" ? " on" : ""}" data-ca-aba="medicao"><span>Medições de contrato</span><b>${M.length}</b><em>${brl(soma(M))}</em></button>
+        <button class="capr-kpi${st.aba === "contrato" ? " on" : ""}" data-ca-aba="contrato"><span>Contratos de suprimento</span><b>${K.length}</b><em>${brl(soma(K))}</em></button>
       </div>
       ${st.erro ? `<div class="capr-erro">${esc(st.erro)}</div>` : ""}
       ${(d.erros || []).length ? `<div class="capr-erro">O Sienge não respondeu: ${esc(d.erros.join(" · "))}</div>` : ""}
@@ -65,10 +68,10 @@ const ComprasAprovacoesApp = (function () {
   function tabela(L) {
     const ped = st.aba === "pedido";
     return `<div class="cc-scroll"><table class="cc-table"><colgroup><col style="width:4%"><col style="width:${ped ? 9 : 12}%"><col style="width:26%"><col style="width:22%"><col style="width:10%"><col style="width:12%"><col style="width:${ped ? 11 : 8}%"><col style="width:6%"></colgroup>
-      <thead><tr><th><input type="checkbox" data-ca-todos${L.length && L.every((x) => st.sel[chave(x)]) ? " checked" : ""}></th><th>${ped ? "Pedido" : "Contrato / med."}</th><th>Fornecedor</th><th>Obra</th><th>Data</th><th class="is-right">Valor</th><th>${ped ? "Comprador" : "Responsável"}</th><th class="is-center">Dias</th></tr></thead>
+      <thead><tr><th><input type="checkbox" data-ca-todos${L.length && L.every((x) => st.sel[chave(x)]) ? " checked" : ""}></th><th>${ped ? "Pedido" : st.aba === "contrato" ? "Contrato" : "Contrato / med."}</th><th>Fornecedor</th><th>Obra</th><th>Data</th><th class="is-right">Valor</th><th>${ped ? "Comprador" : "Responsável"}</th><th class="is-center">Dias</th></tr></thead>
       <tbody>${L.map((x) => `<tr class="is-clicavel" data-ca-k="${esc(chave(x))}">
         <td data-ca-nao><input type="checkbox" data-ca-sel="${esc(chave(x))}"${st.sel[chave(x)] ? " checked" : ""}></td>
-        <td>${ped ? esc(x.num) : `${esc(x.doc)} ${esc(x.contrato)} · nº ${esc(x.num)}`}${x.consistente ? "" : ` <span class="capr-selo">inconsistente</span>`}</td>
+        <td>${ped ? esc(x.num) : x.tipo === "contrato" ? `${esc(x.doc)} ${esc(x.contrato)}` : `${esc(x.doc)} ${esc(x.contrato)} · nº ${esc(x.num)}`}${x.consistente ? "" : ` <span class="capr-selo">inconsistente</span>`}</td>
         <td title="${esc(x.credor)}">${esc(x.credor || ("Fornecedor " + (x.credorId || "")))}</td>
         <td title="${esc(x.obraNome)}">${esc(x.obraNome || ("Obra " + x.obra))}</td>
         <td>${dt(x.data)}</td><td class="is-right"><b>${brl(x.valor)}</b></td>
@@ -109,14 +112,14 @@ const ComprasAprovacoesApp = (function () {
     m.className = "pl-ov";
     const ped = x.tipo === "pedido";
     m.innerHTML = `<div class="pl-box capr-box" role="dialog" aria-modal="true">
-      <div class="pl-cab"><div style="flex:1;min-width:0"><h3>${ped ? "Pedido de compra " + esc(x.num) : "Medição nº " + esc(x.num) + " · contrato " + esc(x.doc + " " + x.contrato)}</h3>
+      <div class="pl-cab"><div style="flex:1;min-width:0"><h3>${ped ? "Pedido de compra " + esc(x.num) : x.tipo === "contrato" ? "Contrato de suprimento " + esc(x.doc + " " + x.contrato) : "Medição nº " + esc(x.num) + " · contrato " + esc(x.doc + " " + x.contrato)}</h3>
         <div class="pl-sub">${esc(x.credor)} · ${esc(x.obraNome || ("Obra " + x.obra))}</div></div>
         <button type="button" class="btn btn-fechar" data-cx>Fechar</button></div>
       <div class="pl-corpo">
         <div class="capr-res">
           <div><span>Valor</span><b>${brl(x.valor)}</b></div>
-          <div><span>${ped ? "Data do pedido" : "Data da medição"}</span><b>${dt(x.data)}</b></div>
-          ${ped ? `<div><span>Condição</span><b>${esc(x.condicao || "—")}</b></div>` : `<div><span>Vencimento</span><b>${dt(x.venc) || "—"}</b></div>`}
+          <div><span>${ped ? "Data do pedido" : x.tipo === "contrato" ? "Data do contrato" : "Data da medição"}</span><b>${dt(x.data)}</b></div>
+          ${ped ? `<div><span>Condição</span><b>${esc(x.condicao || "—")}</b></div>` : `<div><span>${x.tipo === "contrato" ? "Término" : "Vencimento"}</span><b>${dt(x.venc) || "—"}</b></div>`}
           <div><span>${ped ? "Comprador" : "Responsável"}</span><b>${esc(x.quem || "—")}</b></div>
           ${ped ? "" : `<div><span>Mão de obra</span><b>${brl(x.maoObra)}</b></div><div><span>Material</span><b>${brl(x.material)}</b></div>`}
         </div>
@@ -134,7 +137,7 @@ const ComprasAprovacoesApp = (function () {
     const decidir = async (acao) => {
       const motivo = $("#capr-mot").value.trim();
       if (acao === "reprovar" && motivo.length < 3) { erro("Escreva o motivo da reprovação."); return; }
-      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(`${acao === "aprovar" ? "Aprovar" : "Reprovar"} no Sienge: ${ped ? "pedido " + x.num : "medição " + x.num} de ${brl(x.valor)}?`) : true;
+      const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(`${acao === "aprovar" ? "Aprovar" : "Reprovar"} no Sienge: ${ped ? "pedido " + x.num : x.tipo === "contrato" ? "contrato " + x.contrato : "medição " + x.num} de ${brl(x.valor)}?`) : true;
       if (!ok) return;
       m.querySelectorAll(".pl-rod .btn").forEach((b) => { b.disabled = true; });
       try {

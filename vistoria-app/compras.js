@@ -558,23 +558,24 @@
   const aprSoma = (l) => (l || []).reduce((s, x) => s + (Number(x.valor) || 0), 0);
   function aprLink() {
     if (!apr.eu || !apr.eu.aprova) return "";
-    const n = apr.dados ? (apr.dados.pedidos || []).length + (apr.dados.medicoes || []).length : null;
-    return `<button type="button" class="cx-link${n ? " cx-link-apr" : ""}" id="ci-aprovar"><span class="cx-link-ic">✅</span><span class="cx-link-tx"><b>Aprovar pedidos e medições</b><small>${n == null ? "Consultando o Sienge…" : n ? plural(n, "item aguardando", "itens aguardando") + " · " + brlCurto(aprSoma([...(apr.dados.pedidos || []), ...(apr.dados.medicoes || [])])) : "Nada aguardando aprovação"}</small></span><i>›</i></button>`;
+    const tudo = apr.dados ? [...(apr.dados.pedidos || []), ...(apr.dados.medicoes || []), ...(apr.dados.contratos || [])] : null;
+    const n = tudo ? tudo.length : null;
+    return `<button type="button" class="cx-link${n ? " cx-link-apr" : ""}" id="ci-aprovar"><span class="cx-link-ic">✅</span><span class="cx-link-tx"><b>Aprovar pedidos, medições e contratos</b><small>${n == null ? "Consultando o Sienge…" : n ? plural(n, "item aguardando", "itens aguardando") + " · " + brlCurto(aprSoma(tudo)) : "Nada aguardando aprovação"}</small></span><i>›</i></button>`;
   }
   function pintarAprovar() {
     const raiz = est.raiz; if (!raiz) return;
     const d = apr.dados || {};
-    const P = d.pedidos || [], M = d.medicoes || [];
-    const L = apr.aba === "pedido" ? P : M;
+    const P = d.pedidos || [], M = d.medicoes || [], K = d.contratos || [];
+    const L = apr.aba === "pedido" ? P : apr.aba === "contrato" ? K : M;
     raiz.innerHTML = `<button type="button" class="ci-voltar" id="ca-voltar">‹ Compras</button>
-      <div class="cx-hero"><div class="cx-hero-top"><div><small>Aguardando sua aprovação</small><b>${brlCurto(aprSoma(P) + aprSoma(M))}</b></div>
+      <div class="cx-hero"><div class="cx-hero-top"><div><small>Aguardando sua aprovação</small><b>${brlCurto(aprSoma(P) + aprSoma(M) + aprSoma(K))}</b></div>
         <button type="button" class="cx-hero-at" id="ca-atual" aria-label="Atualizar">${apr.carregando ? "…" : "↻"}</button></div>
-        <div class="cx-hero-num"><div><span>Pedidos</span><b>${P.length}</b><small>${brlCurto(aprSoma(P))}</small></div><div><span>Medições</span><b>${M.length}</b><small>${brlCurto(aprSoma(M))}</small></div></div></div>
-      <div class="ca-abas"><button type="button" class="${apr.aba === "pedido" ? "on" : ""}" data-ca-aba="pedido">Pedidos (${P.length})</button><button type="button" class="${apr.aba === "medicao" ? "on" : ""}" data-ca-aba="medicao">Medições (${M.length})</button></div>
+        <div class="cx-hero-num ca-num3"><div><span>Pedidos</span><b>${P.length}</b><small>${brlCurto(aprSoma(P))}</small></div><div><span>Medições</span><b>${M.length}</b><small>${brlCurto(aprSoma(M))}</small></div><div><span>Contratos</span><b>${K.length}</b><small>${brlCurto(aprSoma(K))}</small></div></div></div>
+      <div class="ca-abas"><button type="button" class="${apr.aba === "pedido" ? "on" : ""}" data-ca-aba="pedido">Pedidos (${P.length})</button><button type="button" class="${apr.aba === "medicao" ? "on" : ""}" data-ca-aba="medicao">Medições (${M.length})</button><button type="button" class="${apr.aba === "contrato" ? "on" : ""}" data-ca-aba="contrato">Contratos (${K.length})</button></div>
       ${apr.erro ? `<p class="cx-erro">${esc(apr.erro)}</p>` : ""}
       ${apr.carregando && !apr.dados ? `<div class="cx-esq"><i></i><i></i><i></i></div>` : L.length ? `<div class="cx-lista">${L.map((x, i) => `<button type="button" class="ca-card" data-ca-i="${i}">
-          <div class="ca-card-tx"><b>${esc(x.credor || "Fornecedor " + (x.credorId || ""))}</b><small>${esc(x.obraNome || "Obra " + x.obra)}</small>
-          <small>${x.tipo === "pedido" ? "Pedido " + esc(x.num) : "Contrato " + esc(x.contrato) + " · medição " + esc(x.num)} · ${dataBr(x.data)}</small></div>
+          <div class="ca-card-tx"><b>${esc(x.credor || "Fornecedor " + (x.credorId || ""))}</b><small>${esc(x.obraNome || (x.obra ? "Obra " + x.obra : ""))}</small>
+          <small>${x.tipo === "pedido" ? "Pedido " + esc(x.num) : x.tipo === "contrato" ? "Contrato " + esc(x.doc + " " + x.contrato) : "Contrato " + esc(x.contrato) + " · medição " + esc(x.num)} · ${dataBr(x.data)}</small></div>
           <div class="ca-card-v"><b>${brlCurto(x.valor)}</b><small class="${(x.dias || 0) > 7 ? "ruim" : ""}">${x.dias == null ? "" : plural(x.dias, "dia", "dias")}</small></div></button>`).join("")}</div>`
         : `<div class="cx-ok">Nada aguardando aprovação.</div>`}`;
     raiz.querySelector("#ca-voltar").onclick = () => { est.vista = "inicio"; window.scrollTo(0, 0); pintar(); };
@@ -583,18 +584,19 @@
     raiz.querySelectorAll("[data-ca-i]").forEach((b) => { b.onclick = () => aprFolha(L[Number(b.getAttribute("data-ca-i"))]); });
   }
   const aprQs = (x) => x.tipo === "pedido" ? `&tipo=pedido&id=${encodeURIComponent(x.id)}`
+    : x.tipo === "contrato" ? `&tipo=contrato&doc=${encodeURIComponent(x.doc)}&contrato=${encodeURIComponent(x.contrato)}`
     : `&tipo=medicao&doc=${encodeURIComponent(x.doc)}&contrato=${encodeURIComponent(x.contrato)}&obra=${encodeURIComponent(x.obra)}&num=${encodeURIComponent(x.num)}`;
   async function aprFolha(x) {
     if (!x) return;
     const velha = document.getElementById("ca-folha"); if (velha) velha.remove();
     const f = document.createElement("div");
     f.id = "ca-folha"; f.className = "rk-folha-fundo";
-    const ped = x.tipo === "pedido";
+    const ped = x.tipo === "pedido", ctr = x.tipo === "contrato";
     f.innerHTML = `<div class="rk-folha" role="dialog">
-      <b class="rk-folha-tit">${ped ? "Pedido " + esc(x.num) : "Medição " + esc(x.num) + " · contrato " + esc(x.contrato)}</b>
-      <p class="rk-folha-sub">${esc(x.credor)}<br>${esc(x.obraNome || "Obra " + x.obra)}</p>
+      <b class="rk-folha-tit">${ped ? "Pedido " + esc(x.num) : ctr ? "Contrato de suprimento " + esc(x.doc + " " + x.contrato) : "Medição " + esc(x.num) + " · contrato " + esc(x.contrato)}</b>
+      <p class="rk-folha-sub">${esc(x.credor)}<br>${esc(x.obraNome || (x.obra ? "Obra " + x.obra : ""))}</p>
       <div class="ca-res"><div><span>Valor</span><b>${brlCurto(x.valor)}</b></div><div><span>Data</span><b>${dataBr(x.data)}</b></div>
-        <div><span>${ped ? "Comprador" : "Responsável"}</span><b>${esc(x.quem || "—")}</b></div>${ped ? `<div><span>Condição</span><b>${esc(x.condicao || "—")}</b></div>` : `<div><span>Vencimento</span><b>${dataBr(x.venc) || "—"}</b></div>`}</div>
+        <div><span>${ped ? "Comprador" : "Responsável"}</span><b>${esc(x.quem || "—")}</b></div>${ped ? `<div><span>Condição</span><b>${esc(x.condicao || "—")}</b></div>` : `<div><span>${ctr ? "Término" : "Vencimento"}</span><b>${dataBr(x.venc) || "—"}</b></div>`}</div>
       ${x.obs ? `<p class="ca-obs">${esc(x.obs)}</p>` : ""}
       <div id="ca-det"><div class="cx-esq"><i></i><i></i></div></div>
       <textarea id="ca-mot" rows="2" maxlength="250" placeholder="Observação (obrigatória para reprovar)"></textarea>
@@ -613,7 +615,7 @@
       try {
         await aprApi("", Object.assign({ acao, motivo }, x));
         f.remove();
-        const lista = ped ? apr.dados.pedidos : apr.dados.medicoes;
+        const lista = (ped ? apr.dados.pedidos : ctr ? apr.dados.contratos : apr.dados.medicoes) || [];
         const i = lista.indexOf(x); if (i >= 0) lista.splice(i, 1);
         pintar();
         aprCarregar(true);
@@ -625,7 +627,7 @@
       const d = await aprApi("?acao=detalhe" + aprQs(x));
       const it = d.itens || [];
       $("#ca-det").innerHTML = (it.length ? `<div class="ca-itens"><b>Itens (${it.length})</b>${it.slice(0, 40).map((i) => `<div><span>${esc(i.desc)}</span><em>${ped ? int(i.qtd) + (i.un ? " " + esc(i.un) : "") + " · " + brlCurto(i.qtd * i.unit) : brlCurto(i.valor)}</em></div>`).join("")}${it.length > 40 ? `<small>+ ${it.length - 40} itens</small>` : ""}</div>` : "")
-        + ((d.anexos || []).length ? `<div class="ca-anexos">${d.anexos.map((a) => `<button type="button" data-anx="${esc(a.n)}">📎 ${esc(a.nome)}</button>`).join("")}</div>` : "");
+        + (d.objeto ? `<p class="ca-obs">${esc(d.objeto)}</p>` : "") + ((d.anexos || []).length ? `<div class="ca-anexos">${d.anexos.map((a) => `<button type="button" data-anx="${esc(a.n)}">📎 ${esc(a.nome)}</button>`).join("")}</div>` : "");
       f.querySelectorAll("[data-anx]").forEach((b) => { b.onclick = async () => {
         try {
           const a = await aprApi("?acao=anexo" + aprQs(x) + "&n=" + encodeURIComponent(b.getAttribute("data-anx")));
@@ -651,5 +653,16 @@
     carregarInicio(false);
   }
 
-  window.IntegraCelularCompras = { abrir, _est: est, _ini: ini, _faixaDe: faixaDe };
+  /* 15/12/2026: resumo para a tela inicial do app ("N para aprovar · R$ X"). null = a pessoa não aprova. */
+  async function resumoAprovar() {
+    if (!apr.eu) { try { apr.eu = await aprApi("?acao=eu"); } catch (e) { apr.eu = { aprova: false }; } }
+    if (!apr.eu.aprova) return null;
+    if (!apr.dados) apr.dados = await aprApi("?acao=lista");
+    const d = apr.dados, P = d.pedidos || [], M = d.medicoes || [], K = d.contratos || [];
+    return { n: P.length + M.length + K.length, valor: aprSoma(P) + aprSoma(M) + aprSoma(K),
+      pedidos: [P.length, aprSoma(P)], medicoes: [M.length, aprSoma(M)], contratos: [K.length, aprSoma(K)] };
+  }
+  const abrirAprovar = () => { est.vista = "aprovar"; };
+
+  window.IntegraCelularCompras = { abrir, resumoAprovar, abrirAprovar, _est: est, _ini: ini, _faixaDe: faixaDe };
 })();

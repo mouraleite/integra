@@ -2389,8 +2389,10 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 
 /* 15/12/2026: Compras › Aprovar pedidos e medições */
 .cx-link-apr { border-color: #1b8253; background: #f0f9f4; }
-.ca-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #eef2ef; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.ca-abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #eef2ef; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
 .ca-abas button { border: 0; background: transparent; border-radius: 9px; padding: 9px 6px; font: inherit; font-size: .82rem; font-weight: 700; color: var(--suave); }
+.cx-hero-num.ca-num3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cx-hero-num.ca-num3 b { font-size: 1.1rem; }
 .ca-abas button.on { background: #fff; color: var(--verde); box-shadow: 0 1px 3px rgba(15,23,42,.08); }
 .ca-card { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; background: #fff; border: 1px solid var(--borda); border-radius: 14px; padding: 12px; margin-bottom: 8px; font: inherit; color: var(--texto); }
 .ca-card-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -2413,3 +2415,9 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 #ca-folha textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px 12px; font: inherit; font-size: .9rem; }
 .ca-repr { color: #b91c1c !important; }
 .ca-fechar { display: block; margin: 10px auto 0; border: 0; background: #f37021; color: #fff; border-radius: 10px; padding: 9px 22px; font: inherit; font-weight: 800; }
+
+/* 15/12/2026: Aprovações na tela inicial */
+.ini-apr { display: grid; gap: 6px; }
+.ini-apr-l { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; background: #f6f8f7; border-radius: 10px; padding: 9px 12px; font-size: .84rem; }
+.ini-apr-l b { font-size: 1rem; }
+.ini-apr-l em { font-style: normal; color: var(--suave); min-width: 70px; text-align: right; }
