@@ -107,6 +107,7 @@
 .fe-emp-nm { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.2; }
 .fe-emp-nm b { font-size: .8rem; color: #0f172a; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fe-emp-nm small { font-size: .68rem; color: #94a3b8; }
+.fe-emp em.fe-esg { color: #92400e; background: #fef3c7; }
 .fe-emp em { font-style: normal; font-size: .68rem; font-weight: 700; color: #105436; background: #e6f4ec; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
 @media (max-width: 640px) { .fe-grid, .fe-emps { grid-template-columns: 1fr; } }
 .fe-dica { font-size: .76rem; color: #64748b; }
@@ -147,6 +148,15 @@
     if (P && typeof P.carregarEmps === "function") {
       if (!P.emps) await P.carregarEmps();
       return P.emps || [];
+    }
+    return [];
+  }
+  // 15/12/2026: empreendimentos sem estoque (nenhum lote disponível): só eles entram no formulário da fila.
+  async function empsEsgotados() {
+    const P = window.SdrPainelApp;
+    if (P && typeof P.carregarEmps === "function") {
+      if (!P.emps || !P.empsEsgotados) await P.carregarEmps();
+      return P.empsEsgotados || [];
     }
     return [];
   }
@@ -298,6 +308,7 @@
       this.form = f ? { id: f.id, cli: { id: f.cliente_id, name: f.cliente_nome, doc: f.cliente_doc, cidade: f.cidade, uf: f.uf }, pedido_em: f.pedido_em, ate: f.ate || "", emps: (f.empreendimentos || []).map(String), raio: f.raio_km || "", obs: f.obs || "", sug: [], qEmp: "" }
         : { id: null, cli: null, pedido_em: hojeIso(), ate: "", emps: [], raio: "", obs: "", sug: [], qEmp: "" };
       if (!this.emps.length) { try { this.emps = await empsDisponiveis(); } catch (e) {} }
+      try { this.esgotados = await empsEsgotados(); } catch (e) { this.esgotados = []; }
       this.pintarForm();
     },
     /** Abre o formulário já com o cliente escolhido (ex.: do diagnóstico/score do SDR). */
@@ -314,8 +325,12 @@
       let ov = document.getElementById("fe-form");
       if (!ov) { ov = document.createElement("div"); ov.id = "fe-form"; ov.className = "fe-ov"; document.body.appendChild(ov); }
       const q = norm(F.qEmp);
-      const lista = (this.emps || []).filter((e) => !q || norm(e.nome + " " + e.id).includes(q) || F.emps.includes(String(e.id)));
-      const fora = F.emps.filter((id) => !(this.emps || []).some((e) => String(e.id) === id));
+      const esg = this.esgotados || [];
+      const lista = esg.filter((e) => !q || norm(e.nome + " " + e.id).includes(q) || F.emps.includes(String(e.id)));
+      // Escolhidos que voltaram a ter lote: continuam marcados, com o aviso.
+      const fora = F.emps.filter((id) => !esg.some((e) => String(e.id) === id));
+      const nomeEmp = (id) => { const e = (this.emps || []).find((x) => String(x.id) === id); return e ? e.nome : id; };
+      const dispDe = (id) => { const e = (this.emps || []).find((x) => String(x.id) === id); return e ? e.lotes.length : 0; };
       ov.innerHTML = `<div class="fe-pop" role="dialog" aria-modal="true">
         <div class="fe-pop-cab"><div><strong>${F.id ? "Editar cliente na fila" : "Incluir cliente na fila de espera"}</strong><p>Escolha o cliente do Sienge e o que interessa a ele: empreendimentos, um raio a partir da cidade dele, ou os dois.</p></div>
           <button type="button" class="btn btn-fechar" data-fex>Fechar</button></div>
@@ -337,10 +352,10 @@
           <section class="fe-sec">
             <div class="fe-sec-tit"><span class="fe-n">3</span>Empreendimentos de interesse<span class="fe-cont" id="fe-nemp">${F.emps.length} escolhido${F.emps.length === 1 ? "" : "s"}</span></div>
             <input id="fe-qemp" class="fe-filtro" placeholder="🔎 Filtrar empreendimento" value="${esc(F.qEmp)}">
-            <div class="fe-emps">${lista.map((e) => `<label class="fe-emp${F.emps.includes(String(e.id)) ? " on" : ""}"><input type="checkbox" data-feemp="${esc(e.id)}" ${F.emps.includes(String(e.id)) ? "checked" : ""}><span class="fe-emp-nm"><b>${esc(e.nome)}</b><small>${esc(e.id)}</small></span><em>${e.lotes.length} disp.</em></label>`).join("")}
-              ${fora.map((id) => `<label class="fe-emp on"><input type="checkbox" data-feemp="${esc(id)}" checked><span class="fe-emp-nm"><b>${esc(id)}</b><small>sem lote disponível hoje</small></span></label>`).join("")}
-              ${!lista.length && !fora.length ? `<div class="fe-dica" style="padding:6px 0">${(this.emps || []).length ? "Nenhum com esse nome." : "Lendo o estoque…"}</div>` : ""}</div>
-            <small class="fe-hint">Sem empreendimento marcado, vale só o raio.</small>
+            <div class="fe-emps">${lista.map((e) => `<label class="fe-emp${F.emps.includes(String(e.id)) ? " on" : ""}"><input type="checkbox" data-feemp="${esc(e.id)}" ${F.emps.includes(String(e.id)) ? "checked" : ""}><span class="fe-emp-nm"><b>${esc(e.nome)}</b><small>${esc(e.id)}</small></span><em class="fe-esg">sem estoque</em></label>`).join("")}
+              ${fora.map((id) => `<label class="fe-emp on"><input type="checkbox" data-feemp="${esc(id)}" checked><span class="fe-emp-nm"><b>${esc(nomeEmp(id))}</b><small>${esc(id)}</small></span>${dispDe(id) ? `<em>${dispDe(id)} disp. hoje</em>` : ""}</label>`).join("")}
+              ${!lista.length && !fora.length ? `<div class="fe-dica" style="padding:6px 0">${esg.length || (this.emps || []).length ? (q ? "Nenhum com esse nome." : "Todos os empreendimentos têm lote disponível hoje.") : "Lendo o estoque…"}</div>` : ""}</div>
+            <small class="fe-hint">Só aparecem empreendimentos sem estoque (nenhum lote disponível). Sem empreendimento marcado, vale só o raio.</small>
           </section>
           <section class="fe-sec">
             <div class="fe-sec-tit"><span class="fe-n">4</span>Observação</div>

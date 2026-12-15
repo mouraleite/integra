@@ -148,6 +148,8 @@
       const incorp = await incorporacoes();
       this.emps = Object.values(por).filter((e) => e.lotes.length && !incorp.has(e.id)).sort((a, b) => b.lotes.length - a.lotes.length || a.nome.localeCompare(b.nome, "pt-BR"));
       this.emps.forEach((e) => e.lotes.sort(ordemLote));
+      // 15/12/2026: loteamentos sem nenhum lote disponível (esgotados): são os que vão para a Fila de espera.
+      this.empsEsgotados = Object.values(por).filter((e) => !e.lotes.length && !incorp.has(e.id)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     },
     empAtual() { return (this.emps || []).find((e) => e.id === this.empSel) || null; },
     cidadeDoEmp(e) { const p = String((e && e.nome) || "").split(" - "); return p.length > 1 ? p[0].trim() : ""; },
