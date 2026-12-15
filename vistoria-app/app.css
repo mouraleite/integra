@@ -1870,7 +1870,7 @@ button.rk-lote { width: 100%; border: 0; border-left: 4px solid transparent; bac
 .rk-top-barra .d90, .rk-faixa.d90 .rk-faixa-bola { background: #facc15; }
 .rk-top-barra .dmais, .rk-faixa.dmais .rk-faixa-bola { background: #94a3b8; }
 .rk-top-faixas { display: flex; flex-direction: column; }
-.rk-faixa { display: grid; grid-template-columns: 12px 1fr auto 86px; align-items: center; gap: 10px; width: 100%; border: 0; border-top: 1px solid #f1f5f9; background: transparent; padding: 9px 4px; font: inherit; color: var(--texto); text-align: left; border-radius: 8px; }
+.rk-faixa { display: grid; grid-template-columns: 12px 1fr auto 86px 12px; cursor: pointer; align-items: center; gap: 10px; width: 100%; border: 0; border-top: 1px solid #f1f5f9; background: transparent; padding: 9px 4px; font: inherit; color: var(--texto); text-align: left; border-radius: 8px; }
 .rk-faixa:first-child { border-top: 0; }
 .rk-faixa:disabled { opacity: .45; }
 .rk-faixa.on { background: #fef2f2; }
@@ -2377,3 +2377,12 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .pc-pf2-l p { grid-column: 2 / 4; margin: 2px 0 0; font-size: .76rem; color: var(--suave); }
 .pc-pf2-l.zero { grid-template-columns: 12px 1fr; opacity: .55; font-size: .82rem; }
 .pc-pf2-como { margin-top: 8px; font-size: .78rem; color: var(--suave); } .pc-pf2-como summary { cursor: pointer; }
+
+/* 15/12/2026: faixas do Risco clicáveis, com seta e filtro na lista */
+.rk-faixa-seta { color: #94a3b8; font-size: 1.1rem; text-align: right; }
+.rk-faixa:not(:disabled):active { background: #f1f5f9; }
+.rk-emps, .rk-graf { scroll-margin-top: 80px; }
+.rk-graf-filtro { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; background: #fef2f2; color: #b91c1c; border-radius: 999px; padding: 2px 4px 2px 10px; font-size: .74rem; font-weight: 700; }
+.rk-graf-filtro button { border: 0; background: transparent; color: #b91c1c; font: inherit; padding: 0 4px; }
+.rk-emps-filtro { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #fef2f2; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: .82rem; }
+.rk-emps-filtro button { border: 1px solid #fecaca; background: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: .76rem; font-weight: 700; color: #b91c1c; }
