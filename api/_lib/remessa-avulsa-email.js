@@ -512,7 +512,10 @@ const valorParcela = (i) => {
 async function vencidasSemBoletoValido(titulo, hoje) {
   const l = await bol.parcelasVencidas(titulo, hoje);
   const validos = [];
-  const consultar = l.filter((i) => i.generatedBillet === true).slice(0, 4);
+  // 15/12/2026: boleto avulso gerado no Sienge nem sempre marca generatedBillet na parcela: sem marcação nenhuma,
+  // consulta a 2ª via das vencidas mesmo assim (como o boletoValido da Central de e-mail).
+  const marcadas = l.filter((i) => i.generatedBillet === true);
+  const consultar = (marcadas.length ? marcadas : l).slice(0, 4);
   for (const i of consultar) {
     let sv = null;
     try { sv = await bol.segundaVia(titulo, i.installmentId); } catch (e) { if (!(e && (e.status === 422 || e.status === 404))) throw e; }
