@@ -1023,7 +1023,8 @@ const CartaoConciliacaoBase = {
       r.divisao = { compras: somaCompras, notas: somaNotas };
       r.motivo = "Nota dividida entre " + grupo.size + " compras";
     });
-    const livres = () => titulos.filter((t) => !usados.has(t.chave));
+    // Previsão só entra nos vínculos automáticos com "Mostrar também previsões" marcado.
+    const livres = () => titulos.filter((t) => !usados.has(t.chave) && (s.mostrarPrevisoes || !(t.tipo === "previsao" || t.docPrevisao)));
     // 1b) reembolso de viagem: todas as compras do portador (ex.: Alisson) contra um título REEM no nome dele
     const reembolsos = [];
     this.reembolsosDaFatura(fatura).forEach((rb) => {
