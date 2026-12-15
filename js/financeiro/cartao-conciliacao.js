@@ -220,6 +220,8 @@ const CartaoConciliacaoBase = {
    * desta compra, não casa automaticamente (ex.: nota de Taguaí não vai para compra do cartão de Avaré).
    */
   ccBate(l, t) {
+    // Itaú: um cartão só (do Paulo) usado por todos os departamentos e centros de custo, então não trava.
+    if (this.cfg().banco === "itau") return true;
     const tIds = ((t && t.centrosCusto) || []).map((c) => String(c.id)).filter(Boolean);
     if (!tIds.length) return true;
     const cartoes = this._cartoesCc || this.cartoesComCentros();
