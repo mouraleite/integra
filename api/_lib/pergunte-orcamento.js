@@ -157,7 +157,7 @@ Regras:
 
 Campos:
 - resumo: 3 a 4 frases: o ano fecha dentro do orçado? quanto foi pago × orçado até o corte; fechamento estimado e forecast atual; o principal motivo; aviso dos meses não fechados.
-- area_frase: 1 frase sobre a tabela por área (qual área concentra o desvio, quais passaram do orçado). Se por_area não vier, fale das empresas.
+- area_frase: 1 frase sobre a tabela da seção 2, que é a de numeros_do_documento.tabela_da_secao_2: por área (qual área concentra o desvio, quais passaram do orçado) ou por empresa (qual empresa concentra o desvio, quais passaram do orçado; use maiores_desvios.empresas).
 - desvios: um item para CADA plano da lista PLANOS_DA_TABELA, na mesma ordem e com o mesmo nome em "plano"; "causa" em 1 frase curta (até 20 palavras), sem repetir os valores da tabela (a tabela já mostra a variação e o %).
 - forecast_frase: 1 a 2 frases: forecast atual × orçado e × versão anterior, e as maiores revisões. Se forecast_versoes não vier, fale só do forecast atual × orçado.
 - riscos: até 3, cada um começando com <b>título curto:</b> e 1 frase.

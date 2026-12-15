@@ -601,10 +601,11 @@
       try {
         const planos = this.planosRel().map((x) => x.nome);
         // números grandes do documento já calculados (teste de 15/12/2026: somando de cabeça, o IntegrA errou o fechamento por R$ 0,1 mi)
-        const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total), mil = (c) => Math.round(this.C().reais(c || 0) / 100) / 10;
+        const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total), mil = (c) => Math.round(this.C().reais(c || 0) / 1000); // inteiro, como na tabela do documento
         ctx.numeros_do_documento = { unidade: "R$ mil", ate: this.mesAte() || "nenhum mês", orcado_do_ano: mil(t.orcAno), orcado_ate_o_corte: mil(t.orcAte), pago_ate_o_corte: mil(t.pagoAte),
           variacao_ate_o_corte: mil(t.v), variacao_pct: t.orcAte ? Math.round(t.v / Math.abs(t.orcAte) * 1000) / 10 : null, orcado_que_falta_no_ano: mil(t.orcFalta),
-          fechamento_estimado: mil(t.fech), fechamento_menos_orcado_do_ano: mil(t.fech - t.orcAno), forecast_atual: t.fc == null ? null : mil(t.fc), forecast_menos_orcado_do_ano: t.fc == null ? null : mil(t.fc - t.orcAno), saldo_do_ano: mil(t.saldo) };
+          fechamento_estimado: mil(t.fech), fechamento_menos_orcado_do_ano: mil(t.fech - t.orcAno), forecast_atual: t.fc == null ? null : mil(t.fc), forecast_menos_orcado_do_ano: t.fc == null ? null : mil(t.fc - t.orcAno), saldo_do_ano: mil(t.saldo),
+          tabela_da_secao_2: this.dados.areas && this.dados.areas.length > 1 ? "por área (departamento)" : "por empresa (a tela está numa área só)" };
         const resp = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "relatorio-diretoria", contexto: ctx, planos }) });
         const j = await resp.json().catch(() => ({}));
         if (!resp.ok || !j.texto) throw new Error(j.erro || "Não consegui escrever o relatório agora.");
