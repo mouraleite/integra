@@ -51,7 +51,7 @@
 
   const App = {
     dados: null, erro: "", carregando: false, analisando: null, calculandoVp: null, parar: false, regras: false,
-    filtro: { emp: "", sit: "", grupo: "potenciais", busca: "", aValidar: false },
+    filtro: { emp: [], sit: "", grupo: "potenciais", busca: "", aValidar: false },
     raiz() { return document.getElementById("financiamento-potencial-root"); },
 
     async carregar() {
@@ -61,25 +61,35 @@
       this.carregando = false; this.render();
     },
 
-    linhasFiltradas() {
+    // 14/12/2026: empreendimento, situação e busca valem para os cartões e para a tabela.
+    passaBase(l) {
       const f = this.filtro, b = f.busca.trim().toLowerCase();
-      return ((this.dados && this.dados.linhas) || []).filter((l) => {
-        if (f.emp && l.cc !== f.emp) return false;
-        if (f.sit && l.situacao !== f.sit) return false;
+      if (f.emp.length && f.emp.indexOf(String(l.cc)) < 0) return false;
+      if (f.sit && l.situacao !== f.sit) return false;
+      if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
+      return true;
+    },
+    linhasBase() { return ((this.dados && this.dados.linhas) || []).filter((l) => this.passaBase(l)); },
+    filtroBaseAtivo() { const f = this.filtro; return !!(f.emp.length || f.sit || f.busca.trim()); },
+    linhasFiltradas() {
+      const f = this.filtro;
+      return this.linhasBase().filter((l) => {
         if (f.grupo === "potenciais" && !POTENCIAL.includes(l.grupo)) return false;
         if (f.grupo && f.grupo !== "potenciais" && l.grupo !== f.grupo) return false;
         if (f.aValidar && precisaNao(l)) return false;
-        if (b && !(String(l.cliente).toLowerCase().includes(b) || String(l.lote).toLowerCase().includes(b) || String(l.titulo).includes(b))) return false;
         return true;
       }).sort((a, z) => (ORDEM[a.grupo] - ORDEM[z.grupo]) || (z.valorPresente - a.valorPresente));
     },
 
     htmlCartoes() {
-      const t = (this.dados && this.dados.totais) || {}, d = this.dados || {};
+      const d = this.dados || {}, base = this.filtroBaseAtivo() ? this.linhasBase() : null;
+      let t = d.totais || {};
+      if (base) { t = {}; base.forEach((l) => { const x = t[l.grupo] || (t[l.grupo] = { qtd: 0, valorPresente: 0 }); x.qtd++; x.valorPresente += Number(l.valorPresente) || 0; }); }
+      const linhasCard = base || d.linhas || [];
       const pot = POTENCIAL.reduce((s, g) => { const x = t[g] || {}; s.qtd += x.qtd || 0; s.v += x.valorPresente || 0; return s; }, { qtd: 0, v: 0 });
       const totalLinhas = (d.linhas || []).length, comVp = d.vpCalculados || 0;
       // 13/12/2026: % validado por humano (marcação manual ou "✓ Validado") em cada cartão; "N a validar" filtra a tabela.
-      const val = (gs) => { const ls = (d.linhas || []).filter((l) => gs.includes(l.grupo)), ok = ls.filter(precisaNao).length, n = ls.length, pc = n ? Math.round(100 * ok / n) : 0, falta = n - ok, g = gs.length > 1 ? "potenciais" : gs[0];
+      const val = (gs) => { const ls = linhasCard.filter((l) => gs.includes(l.grupo)), ok = ls.filter(precisaNao).length, n = ls.length, pc = n ? Math.round(100 * ok / n) : 0, falta = n - ok, g = gs.length > 1 ? "potenciais" : gs[0];
         return n ? `<span class="fp-val"><span class="fp-val-l"><b>${pc}%</b> validado por humano</span><span class="fp-val-b"><i style="width:${pc}%"></i></span>${falta ? `<span class="fp-val-f${this.filtro.aValidar && this.filtro.grupo === g ? " on" : ""}" role="button" tabindex="0" data-fpaval="${g}" title="Mostrar na tabela só os ${falta} lote(s) ainda não validados">${falta} a validar ›</span>` : `<span class="fp-val-ok">✓ todos validados</span>`}</span>` : ""; };
       const c = (g) => { const x = t[g] || { qtd: 0, valorPresente: 0 }, G = GRUPOS[g], K = KPI[g];
         const extra = g === "confirmar" && d.semImagem ? `<em>${d.semImagem} sem imagem</em>` : "";
@@ -89,7 +99,7 @@
       return `<div class="fp-kpis">
         <button type="button" class="kpi-card fp-kpi fp-kpi-pri${this.filtro.grupo === "potenciais" ? " on" : ""}" data-fpgrupo="potenciais" style="--fp-cor:#004E33;--fp-fundo:#e6f2ec">
           <div class="kpi-info"><h3>Potencial total</h3><div class="kpi-value">${pot.qtd} <small>lotes</small></div><span class="fp-kpi-vp">${brl(pot.v)}</span>
-            <em>só lotes sem construção e com terraplanagem · valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em>${val(POTENCIAL)}</div>
+            <em>${base ? "<b>com o filtro abaixo</b> · " : ""}só lotes sem construção e com terraplanagem · valor presente da quitação · ${totalLinhas ? Math.round(100 * comVp / totalLinhas) : 0}% calculado no Sienge</em>${val(POTENCIAL)}</div>
           <div class="kpi-icon-wrapper"><i data-lucide="landmark"></i></div></button>
         ${c("quente")}${c("sem_construcao")}${c("confirmar")}${c("pendente")}${c("construcao")}</div>`;
     },
@@ -139,8 +149,8 @@
 .fp-st-item>svg{width:20px;height:20px;color:var(--color-primary,#004E33);flex:none}.fp-st-tx{flex:1;min-width:0;font-size:.85rem}.fp-st-tx .fp-meta{display:block;margin-top:2px}
 .fp-meta{color:#64748b;font-size:.76rem}.fp-foto{margin-top:8px;font-size:.82rem;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px}.fp-foto.velha{background:#fffbeb;border-color:#fcd34d;color:#78350f}.fp-st-prog .fp-st-tx{display:flex;flex-direction:column;gap:6px}.fp-prog-l{display:flex;justify-content:space-between;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}.fp-prog-l span{overflow:hidden;text-overflow:ellipsis}.fp-prog-l em{font-style:normal;font-weight:700;color:var(--color-primary,#004E33)}.fp-st-prog .fp-barra{flex:none;width:100%;min-width:0}.fp-barra{flex:1;min-width:120px;height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden}.fp-barra i{display:block;height:100%;background:var(--color-primary,#004E33);transition:width .3s}
 .fp-bt{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;font-size:.82rem;white-space:nowrap}.fp-pri{background:var(--color-primary,#004E33);color:#fff;border-color:var(--color-primary,#004E33)}
-.fp-filtros{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
-.fp-filtros select,.fp-filtros input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros input{flex:1;min-width:220px}
+.fp-filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;background:#fff;border-radius:var(--border-radius-md,10px);padding:10px;box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef}
+.fp-filtros select,.fp-filtros>input{border:1.5px solid rgba(16,84,54,.1);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--color-bg-light,#f8fafc);font-family:inherit}.fp-filtros>input{flex:1;min-width:220px;height:40px;box-sizing:border-box}
 .fp-filtros .fp-qtd{align-self:center;color:#64748b;font-size:.8rem;margin-left:auto;white-space:nowrap}
 .fp-tabw{background:#fff;border-radius:var(--border-radius-md,10px);box-shadow:var(--shadow-sm,none);border:1px solid #eef2ef;overflow:auto;max-height:70vh}
 .fp-tab{width:100%;border-collapse:collapse}.fp-tab th{position:sticky;top:0;z-index:2;background:#f1f5f3;text-align:left;font-size:.7rem;text-transform:uppercase;letter-spacing:.03em;color:#475569;padding:9px 10px}
@@ -207,8 +217,8 @@
         ${this.regras ? this.htmlRegras() : ""}
         ${this.htmlCartoes()}${this.htmlAnalise()}
         <div class="fp-filtros">
-          <select data-fpf="emp"><option value="">Todos os empreendimentos</option>${[...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => `<option value="${esc(cc)}"${this.filtro.emp === cc ? " selected" : ""}>${esc(cc)} · ${esc(n)}</option>`).join("")}</select>
-          <select data-fpf="sit"><option value="">Adimplentes e inadimplentes</option><option value="adimplente"${this.filtro.sit === "adimplente" ? " selected" : ""}>Adimplentes</option><option value="inadimplente"${this.filtro.sit === "inadimplente" ? " selected" : ""}>Inadimplentes</option></select>
+          ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: "fp-f-emp", label: "Empreendimento", items: [...emps].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([cc, n]) => ({ id: cc, label: n })), multi: true, selectedIds: this.filtro.emp, todos: { id: "TODOS", label: "Todos os empreendimentos" }, largura: "340px" }) : ""}
+          ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: "fp-f-sit", label: "Situação", semId: true, items: [{ id: "adimplente", label: "Adimplentes" }, { id: "inadimplente", label: "Inadimplentes" }], selectedId: this.filtro.sit || "TODOS", todos: { id: "TODOS", label: "Adimplentes e inadimplentes" }, largura: "260px" }) : ""}
           <input type="search" data-fpf="busca" placeholder="Buscar cliente, lote ou título" value="${esc(this.filtro.busca)}">
           ${this.filtro.aValidar ? `<span class="fp-filtro-val">Só os não validados <button type="button" data-fpavalx title="Mostrar todos">×</button></span>` : ""}<span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
         </div>
@@ -231,6 +241,11 @@
         this.render(); }));
       on("[data-fpavalx]", "click", () => { this.filtro.aValidar = false; this.render(); });
       on("select[data-fpf]", "change", (el) => { this.filtro[el.getAttribute("data-fpf")] = el.value; this.render(); });
+      // Filtros no padrão do Integra (mesmo campo do filtro de empresas: busca + seta + lista com o código).
+      if (window.MlSelectUnico) {
+        window.MlSelectUnico.bind("fp-f-emp", { onSelect: (ids) => { this.filtro.emp = ids; this.render(); } });
+        window.MlSelectUnico.bind("fp-f-sit", { onSelect: (id) => { this.filtro.sit = id === "TODOS" ? "" : id; this.render(); } });
+      }
       on("input[data-fpf=busca]", "input", (el) => { this.filtro.busca = el.value; clearTimeout(this._tb); this._tb = setTimeout(() => { this.render(); const i = this.raiz().querySelector("input[data-fpf=busca]"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
       on("[data-fpver]", "click", (b) => this.ver(b.getAttribute("data-fpver")));
       on("[data-fpanalisar]", "click", () => this.analisarTudo());

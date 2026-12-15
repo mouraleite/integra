@@ -521,19 +521,79 @@ const HomeDashboard = {
     return Math.max(1, n);
   },
 
+  // Resumo (Dia/Semana/Mês) conta pelo banco: lê as notas desde o início da semana/mês e guarda por 1 min.
+  // Antes contava só o que estava na memória do navegador (carga inicial), e o número parava (ex.: 7 com 28 gravados).
+  _notasBanco: null,
+  _notasBancoTentativa: 0,
+  _notasBancoCarregando: false,
+
+  inicioResumoStr() {
+    const today = this.localDateStr();
+    const monday = this.weekMondayStr();
+    const monthStart = today.slice(0, 8) + '01';
+    return monday < monthStart ? monday : monthStart;
+  },
+
+  atualizarNotasBanco(forcar) {
+    if (!window.DadosCobranca || typeof DadosCobranca.lerNotasDesde !== 'function') return;
+    if (this._notasBancoCarregando) return;
+    const de = this.inicioResumoStr();
+    const c = this._notasBanco;
+    if (!forcar && Date.now() - this._notasBancoTentativa < 60000 && (!c || c.de === de)) return;
+    this._notasBancoCarregando = true;
+    this._notasBancoTentativa = Date.now();
+    const desdeIso = new Date(de + 'T00:00:00').toISOString();
+    Promise.all([
+      DadosCobranca.lerNotasDesde('cob', desdeIso),
+      DadosCobranca.lerNotasDesde('jud', desdeIso).catch(() => [])
+    ]).then(([cob, jud]) => {
+      this._notasBanco = { de, at: Date.now(), lista: (cob || []).concat(jud || []) };
+      const box = document.getElementById('home-op-insights-container');
+      if (box && box.style.display !== 'none') this.renderInsights();
+    }).catch(e => {
+      console.warn('[Resumo] contagem pelo banco falhou; usando a memória', e);
+    }).finally(() => {
+      this._notasBancoCarregando = false;
+    });
+  },
+
   forEachOperatorNote(opName, fn) {
+    const autorOk = n => {
+      if (!n || n.status === 'Cancelada') return false;
+      if (opName && typeof window.occurrenceAuthorMatchesOperator === 'function') {
+        if (!window.occurrenceAuthorMatchesOperator(n.author, opName)) return false;
+      }
+      return true;
+    };
     const stores = [
       (window.AppState && AppState.notes) || {},
       (window.AppState && AppState.judNotes) || {}
     ];
+    const banco = this._notasBanco && this._notasBanco.de === this.inicioResumoStr() ? this._notasBanco : null;
+    if (!banco) {
+      stores.forEach(store => {
+        Object.values(store).forEach(list => {
+          (list || []).forEach(n => { if (autorOk(n)) fn(n); });
+        });
+      });
+      return;
+    }
+    // Banco é a fonte; da memória entram só as notas de hoje ainda não vistas no banco (gravadas no último minuto).
+    const chave = n => (n.id ? 'id:' + n.id : 'dt:' + String(n.date || '') + '|' + String(n.author || ''));
+    const vistas = new Set();
+    banco.lista.forEach(n => {
+      if (!n) return;
+      vistas.add(chave(n));
+      vistas.add('dt:' + String(n.date || '') + '|' + String(n.author || ''));
+      if (autorOk(n)) fn(n);
+    });
+    const today = this.localDateStr();
     stores.forEach(store => {
       Object.values(store).forEach(list => {
         (list || []).forEach(n => {
-          if (!n || n.status === 'Cancelada') return;
-          if (opName && typeof window.occurrenceAuthorMatchesOperator === 'function') {
-            if (!window.occurrenceAuthorMatchesOperator(n.author, opName)) return;
-          }
-          fn(n);
+          if (!n || this.noteLocalDay(n) !== today) return;
+          if (vistas.has(chave(n)) || vistas.has('dt:' + String(n.date || '') + '|' + String(n.author || ''))) return;
+          if (autorOk(n)) fn(n);
         });
       });
     });
@@ -682,6 +742,7 @@ const HomeDashboard = {
     }
     const firstName = (user?.name || 'Operador').split(' ')[0].toUpperCase();
     const openIdx = this._insightOpenIdx;
+    this.atualizarNotasBanco(false);
     const periods = this.getPeriodSummaries();
     const bar = (val, max, color) => {
       const pct = max > 0 ? Math.min(100, Math.round((val / max) * 100)) : 0;
@@ -931,6 +992,9 @@ const HomeDashboard = {
       this.intervalId = setInterval(() => {
           this.speak(false, false); // false para apenas mostrar balão, não correr
           this.updateGreeting();
+          // Resumo: recontar pelo banco enquanto a Home estiver na tela (pega registros feitos em outra aba).
+          const ins = document.getElementById('home-op-insights-container');
+          if (ins && ins.style.display !== 'none' && ins.offsetParent !== null) this.atualizarNotasBanco(true);
       }, 60000); // 1 minuto
 
     } else {

@@ -37,6 +37,7 @@
     carteira: "", ficha: {}, topico: "", consulta: null, pedindo: "", enviando: false, meusPedidos: null, pedAberto: "", ordemEmp: "pct", ordemCli: "valor", busca: "", cliAberto: "", mostrar: 20, mostrarEmp: 15 };
   try { est.quitados = localStorage.getItem(CHAVE_QUIT) === "1"; est.aging = localStorage.getItem(CHAVE_AGING) || ""; } catch (e) {}
   if (!FILTROS_AGING.some((f) => f.id === est.aging)) est.aging = "";
+  const nomeSj = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
   const CARTEIRAS = [{ id: "", nome: "Todas" }, { id: "i", nome: "Cobrança interna" }, { id: "s", nome: "Sub judice" }];
   const passaCarteira = (c) => !est.carteira || (est.carteira === "s" ? c.sj : !c.sj);
   const passaAging = (faixa) => !est.aging || (est.aging === "31" ? (faixa !== "f1" && faixa !== "sd") : faixa === est.aging);
@@ -112,7 +113,10 @@
       ].map((p) => Promise.resolve(p).catch(() => ({ data: null }))));
       const sjClientes = new Set();
       const snap = snapR && Array.isArray(snapR.data) ? snapR.data[0] : null;
-      ((snap && snap.subjudice_detail && snap.subjudice_detail.clients) || []).forEach((x) => { if (x && x.id != null) sjClientes.add(String(x.id)); });
+      // 15/12/2026: também pelo nome. Em ~30 clientes o código do cliente no estoque não é o mesmo do título sub judice
+      // no Sienge (cadastro duplicado); só pelo código o app mostrava R$ 0,6 mi do sub judice como cobrança interna.
+      const sjNomes = new Set();
+      ((snap && snap.subjudice_detail && snap.subjudice_detail.clients) || []).forEach((x) => { if (x && x.id != null) sjClientes.add(String(x.id)); if (x && x.name) sjNomes.add(nomeSj(x.name)); });
       let sji = sjiR && sjiR.data && sjiR.data.valor;
       if (typeof sji === "string") { try { sji = JSON.parse(sji); } catch (e) { sji = null; } }
       const sjTitulos = new Set();
@@ -168,7 +172,7 @@
         const dias = mais ? Math.round((new Date(hoje + "T12:00:00") - new Date(mais + "T12:00:00")) / 864e5) : 0;
         const f = faixaDe(dias);
         const cid = String(r.customer_id || "");
-        cli[k] = { k, cid, sj: sjClientes.has(cid) || sjTitulos.has(cid + "-" + String(r.receivable_bill_id || "")), empNome: String(r.enterprise_name || "").trim(), emp: String(r.enterprise_id), cliente: String(r.customer_name || "Cliente " + (r.customer_id || "")).trim(), unidades: r.name ? [r.name] : [],
+        cli[k] = { k, cid, sj: sjClientes.has(cid) || sjNomes.has(nomeSj(r.customer_name)) || sjTitulos.has(cid + "-" + String(r.receivable_bill_id || "")), empNome: String(r.enterprise_name || "").trim(), emp: String(r.enterprise_id), cliente: String(r.customer_name || "Cliente " + (r.customer_id || "")).trim(), unidades: r.name ? [r.name] : [],
           titulo: String(r.receivable_bill_id || ""), contrato: String(r.contract_number || ""), valor: num(r.kpi_vencidas), dias, faixa: f ? f.id : "sd", parcelas, res: resumoDe(r, hoje) };
         E(String(r.enterprise_id), r.enterprise_name);
       });
@@ -180,7 +184,7 @@
       const lista = Object.keys(emp).map((k) => emp[k]).filter((e) => e.contratos || e.recebidoQuit || e.recebidoDist);
       lista.forEach((e) => { if (!e.nome) e.nome = "Empreendimento " + e.id; });
       lista.forEach((e) => { if (!e.fx) e.fx = { i: {}, s: {} }; });
-      return { lidoEm: Date.now(), em, emp: lista, clientes, quitDatas, hoje, sjData: snap ? String(snap.date || "").slice(0, 10) : "", sjClientes, sjTitulos };
+      return { lidoEm: Date.now(), em, emp: lista, clientes, quitDatas, hoje, sjData: snap ? String(snap.date || "").slice(0, 10) : "", sjClientes, sjTitulos, sjNomes };
     }
   }
 
@@ -840,14 +844,14 @@
       if (r.error) throw new Error(r.error.message);
       if (est.consulta.q !== q) return;
       const hoje = hojeIso(), D = est.dados || {}, por = {};
-      const sjC = D.sjClientes || new Set(), sjT = D.sjTitulos || new Set();
+      const sjC = D.sjClientes || new Set(), sjT = D.sjTitulos || new Set(), sjN = D.sjNomes || new Set();
       (r.data || []).forEach((x) => {
         const k = chaveContrato(x);
         if (!k) return;
         if (por[k]) { if (x.name && por[k].unidades.indexOf(x.name) < 0) por[k].unidades.push(x.name); return; }
         const res = resumoDe(x, hoje);
         const cid = String(x.customer_id || "");
-        por[k] = { k: "q" + k, cid, sj: sjC.has(cid) || sjT.has(cid + "-" + String(x.receivable_bill_id || "")), emp: String(x.enterprise_id || ""), empNome: String(x.enterprise_name || "").trim(),
+        por[k] = { k: "q" + k, cid, sj: sjC.has(cid) || sjN.has(nomeSj(x.customer_name)) || sjT.has(cid + "-" + String(x.receivable_bill_id || "")), emp: String(x.enterprise_id || ""), empNome: String(x.enterprise_name || "").trim(),
           cliente: String(x.customer_name || "Cliente " + cid).trim(), unidades: x.name ? [x.name] : [], titulo: String(x.receivable_bill_id || ""), contrato: String(x.contract_number || ""),
           valor: res.vencido, dias: 0, faixa: "sd", parcelas: [], res };
       });

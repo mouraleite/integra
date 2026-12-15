@@ -44,7 +44,11 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
+<<<<<<< HEAD
   <link rel="stylesheet" href="css/style.css?v=941233cffb">
+=======
+  <link rel="stylesheet" href="css/style.css?v=f1995b4455">
+>>>>>>> origin/main
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1016,14 +1020,30 @@
             <li data-tab="tabelas-vigentes" data-module="sub_com_geral_tabelas_vigentes_acessar">
               <a onclick="switchTab('tabelas-vigentes', 'Tabelas vigentes')">Tabelas vigentes</a>
             </li>
-            <li data-tab="comercial-black-list" data-module="sub_com_geral_black_list_acessar">
-              <a onclick="switchTab('comercial-black-list', 'Black list')">Black list</a>
-            </li>
             <li data-tab="comercial-budget" data-module="sub_com_geral_budget_acessar">
               <a onclick="switchTab('comercial-budget', 'Budget comercial')">Budget comercial</a>
             </li>
             <li data-tab="comercial-budget-config" data-module="sub_com_geral_budget_config_acessar">
               <a onclick="switchTab('comercial-budget-config', 'Configurações do budget')">Configurações do budget</a>
+            </li>
+          </ul>
+        </li>
+        <!-- SDR (14/12/2026): Black list (saiu do Comercial) e Reativação de carteira -->
+        <li class="nav-item nav-group" data-module="mod_sdr">
+          <a onclick="toggleNavMenu(event, 'submenu-sdr')" title="SDR">
+            <i data-lucide="radar"></i>
+            <span>SDR</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-sdr" style="display: none;">
+            <li data-tab="sdr-painel" data-module="sub_sdr_geral_painel_acessar">
+              <a onclick="switchTab('sdr-painel', 'Painel do SDR')">Painel do SDR</a>
+            </li>
+            <li data-tab="sdr-reativacao" data-module="sub_sdr_geral_reativacao_acessar">
+              <a onclick="switchTab('sdr-reativacao', 'Reativação de carteira')">Reativação de carteira</a>
+            </li>
+            <li data-tab="comercial-black-list" data-module="sub_com_geral_black_list_acessar">
+              <a onclick="switchTab('comercial-black-list', 'Black list')">Black list</a>
             </li>
           </ul>
         </li>
@@ -1043,6 +1063,9 @@
             </li>
             <li data-tab="compras-previsoes" data-module="sub_compras_geral_previsoes_acessar">
               <a onclick="switchTab('compras-previsoes', 'Follow-up de previsões')">Follow-up de previsões</a>
+            </li>
+            <li data-tab="compras-aprovacoes" data-module="sub_compras_geral_aprovacoes_acessar">
+              <a onclick="switchTab('compras-aprovacoes', 'Aprovações')">Aprovações</a>
             </li>
             <li data-tab="compras-config" data-module="sub_compras_geral_config_acessar">
               <a onclick="switchTab('compras-config', 'Calendário de vencimento e política de documentos')">Configurações</a>
@@ -1077,6 +1100,9 @@
             </li>
             <li data-tab="estrutura-societaria" data-module="sub_contabil_geral_organograma_acessar">
               <a onclick="switchTab('estrutura-societaria', 'Organograma Societário')">Organograma Societário</a>
+            </li>
+            <li data-tab="carteira-societaria" data-module="sub_contabil_geral_carteira_acessar">
+              <a onclick="switchTab('carteira-societaria', 'Mapa societário (carteira)')">Mapa societário (carteira)</a>
             </li>
             <li data-tab="contabil-config" data-module="sub_contabil_geral_config_acessar">
               <a onclick="switchTab('contabil-config', 'Configurações')">Configurações</a>
@@ -1370,6 +1396,9 @@
             <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
           <ul class="nav-submenu" id="submenu-gerencial" style="display: none;">
+            <li data-tab="carteira-recebiveis" data-module="sub_ger_geral_carteira_acessar">
+              <a onclick="switchTab('carteira-recebiveis', 'Carteira de recebíveis')">Carteira de recebíveis</a>
+            </li>
             <li data-tab="participacoes" data-module="sub_part_geral_participacoes_acessar">
               <a onclick="switchTab('participacoes', 'Prestação contas Ellenco')">Prestação contas Ellenco</a>
             </li>
@@ -1657,7 +1686,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2711 &nbsp;&middot;&nbsp; 14/12/2026
+            v1.0.2774 &nbsp;&middot;&nbsp; 15/12/2026
           </span>
         </div>
       </div>
@@ -1703,6 +1732,8 @@
           </div>
           <button type="button" class="reneg-pedido-fab" id="reneg-pedido-fab" hidden onclick="window.abrirPainelLiberacaoReneg()">Liberação de acordo</button>
           <div class="reneg-pedido-painel" id="reneg-pedido-painel" hidden></div>
+          <button type="button" class="reneg-pedido-fab" id="reneg-resposta-fab" hidden onclick="window.abrirRespostasLiberacaoReneg()">Resposta do gestor</button>
+          <div class="reneg-pedido-painel" id="reneg-resposta-painel" hidden></div>
           <div class="suporte-widget">
             <button type="button" class="suporte-fab" id="suporte-btn" title="Suporte" aria-label="Suporte">
               <i data-lucide="life-buoy"></i>
@@ -1960,6 +1991,10 @@
             <div class="kmz-arquivo">
               <label for="mapa-file-input">Arquivo do projeto (PDF)</label>
               <input type="file" id="mapa-file-input" class="form-control" accept="application/pdf,.pdf,image/jpeg,image/png">
+            </div>
+            <div class="kmz-arquivo mapa-busca-campo">
+              <label for="mapa-busca">Buscar</label>
+              <input type="search" id="mapa-busca" class="form-control" placeholder="ID ou nome do empreendimento" oninput="window.MapasEmp && MapasEmp.buscar(this.value)">
             </div>
             <div class="cc-toolbar-actions">
               <button type="button" class="btn btn-primary cc-atualizar" onclick="window.uploadMapa()">
@@ -3954,6 +3989,12 @@ Promitente comprador(a)</textarea>
       <section id="tab-condicoes-pagamento" class="tab-pane" style="display: none;">
         <div id="condicoes-pagamento-root"></div>
       </section>
+      <section id="tab-sdr-painel" class="tab-pane" style="display: none;">
+        <div id="sdr-painel-root"></div>
+      </section>
+      <section id="tab-sdr-reativacao" class="tab-pane" style="display: none;">
+        <div id="sdr-reativacao-root"></div>
+      </section>
       <section id="tab-comercial-black-list" class="tab-pane" style="display: none;">
         <div id="black-list-root"></div>
       </section>
@@ -4376,6 +4417,15 @@ Promitente comprador(a)</textarea>
       </section>
       <section id="tab-compras-controle" class="tab-pane" style="display: none;">
         <div id="compras-controle-root"></div>
+      </section>
+      <section id="tab-carteira-societaria" class="tab-pane" style="display: none;">
+        <div id="carteira-societaria-root"></div>
+      </section>
+      <section id="tab-carteira-recebiveis" class="tab-pane" style="display: none;">
+        <div id="carteira-recebiveis-root"></div>
+      </section>
+      <section id="tab-compras-aprovacoes" class="tab-pane" style="display: none;">
+        <div id="compras-aprovacoes-root"></div>
       </section>
       <section id="tab-compras-previsoes" class="tab-pane" style="display: none;">
         <div id="compras-previsoes-root"></div>
@@ -6813,6 +6863,7 @@ Promitente comprador(a)</textarea>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-boletos" onclick="switchCustomerTab('tab-boletos')"><i data-lucide="receipt"></i> Boletos do Contrato</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-historico-renegociacoes" onclick="switchCustomerTab('tab-historico-renegociacoes')"><i data-lucide="history"></i> Histórico de Renegociações</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-vizinhos" onclick="switchCustomerTab('tab-vizinhos'); if(typeof renderVizinhosTab === 'function') renderVizinhosTab();"><i data-lucide="map-pin"></i> Vizinhos</button>
+              <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-mapa-emp" onclick="switchCustomerTab('tab-mapa-emp'); if(typeof window.renderMapaEmpTab === 'function') window.renderMapaEmpTab();"><i data-lucide="map"></i> Mapa do Empreendimento</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-comportamento" onclick="switchCustomerTab('tab-comportamento')"><i data-lucide="activity"></i> Comportamento de Pgto</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-repactuacoes" onclick="switchCustomerTab('tab-repactuacoes'); if(typeof loadRepactuacoes === 'function') loadRepactuacoes();"><i data-lucide="refresh-cw"></i> Repactuações</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-construcao" onclick="switchCustomerTab('tab-construcao'); if(typeof window.loadConstrucoes === 'function') window.loadConstrucoes();"><i data-lucide="hard-hat"></i> Construção</button>
@@ -7589,6 +7640,14 @@ Promitente comprador(a)</textarea>
                   </div>
                 </div>
               </div> <!-- FIM TAB VIZINHOS -->
+
+              <!-- TAB MAPA DO EMPREENDIMENTO (15/12/2026): Google Maps do bairro + Projeto urbanístico, com visualizar e baixar -->
+              <div id="tab-mapa-emp" class="customer-tab-pane" style="display: none;">
+                <div class="crm-card" style="margin-top: 10px;">
+                  <h3 style="font-size: 1.1rem; color: var(--color-primary); margin-bottom: 15px;">Mapa do Empreendimento</h3>
+                  <div id="mapa-emp-content" style="min-height: 100px;"></div>
+                </div>
+              </div>
 
               <!-- TAB COMPORTAMENTO DE PAGAMENTO -->
               <div id="tab-comportamento" class="customer-tab-pane" style="display: none;">
@@ -9448,7 +9507,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/mapas-nucleo.js?v=f51f560b07"></script>
   <script defer src="js/nucleo/dados-nucleo.js?v=2b3212f08c"></script>
   <script defer src="js/cobranca/mapas-cobranca.js?v=be957b0d26"></script>
-  <script defer src="js/cobranca/dados-cobranca.js?v=580a64cfef"></script>
+  <script defer src="js/cobranca/dados-cobranca.js?v=c20217e028"></script>
   <script defer src="js/engenharia/mapas-engenharia.js?v=9ec5a07927"></script>
   <script defer src="js/engenharia/dados-engenharia.js?v=bf1c8c9161"></script>
   <script defer src="js/engenharia/tvo-entregue.js?v=9c7aa6752a"></script>
@@ -9459,33 +9518,34 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2711"></script>
+  <script defer src="js/nucleo/data.js?v=2774"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
-  <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=5721a8e930"></script>
+  <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=219dcb6dbc"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=2a42e7dacc"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=fd0a16f47b"></script>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=60c96bb084"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=0bb00f7eba"></script>
+  <script defer src="js/nucleo/app.js?v=419a8a4c25"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
-  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=21501cf19e"></script>
-  <script defer src="js/nucleo/doc-assinatura-envio.js?v=91a2004465"></script>
+  <script defer src="js/nucleo/ficha-mapas.js?v=ca9b395060"></script>
+  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=5553544abf"></script>
+  <script defer src="js/nucleo/doc-assinatura-envio.js?v=9736f3961c"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=c0e8b4484f"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=db489d462c"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=2bef231f10"></script>
-  <script defer src="js/nucleo/central-email.js?v=071402d6b4"></script>
+  <script defer src="js/nucleo/central-email.js?v=564b4b8012"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
-  <script defer src="js/juridico/processo-contra.js?v=ae7a56c84f"></script>
+  <script defer src="js/juridico/processo-contra.js?v=8c4013ceb6"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=eedcc8c5e6"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
@@ -9493,7 +9553,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
   <script defer src="js/nucleo/caixa-respostas.js?v=543ee53532"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=48bb8fec69"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=d2c4c0cf4f"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=c1e26f9b13"></script>
   <script defer src="js/nucleo/home-geral.js?v=5d0c3e6b6f"></script>
   <script defer src="js/cobranca/anexos.js?v=0b8fe7b03b"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=e2a59ac031"></script>
@@ -9503,7 +9563,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/gerar-pagamento.js?v=5cd258c024"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=3f910a9f14"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2711"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2774"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9512,6 +9572,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/adiantamentos.js?v=b119dbb0fa"></script>
   <script defer src="js/financeiro/mutuo-aviso.js?v=656fa07ba6"></script>
   <script defer src="js/compras/compras-previsoes.js?v=6ed51038f6"></script>
+  <script defer src="js/compras/compras-aprovacoes.js?v=d6e5eb91e2"></script>
+  <script defer src="js/compras/painel-semanal-config.js?v=3a48fb54fb"></script>
   <script defer src="js/compras/compras-controle-financeiro.js?v=19e8893b5b"></script>
   <script defer src="js/compras/compras-indicadores.js?v=e38b9f6270"></script>
   <script defer src="js/compras/compras-politica.js?v=fcbf782b32"></script>
@@ -9525,15 +9587,15 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="acompanhamento-obra" data-src="js/engenharia/engenharia-acompanhamento.js?v=e6e9d7bb80"></script>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
   <script type="text/x-sob-demanda" data-grupo="roadmap" data-src="js/nucleo/roadmap.js?v=5b9ea4963e"></script>
-  <script type="text/x-sob-demanda" data-grupo="pedidos-app" data-src="js/relacionamento/pedidos-app.js?v=dd642994d2"></script>
+  <script type="text/x-sob-demanda" data-grupo="pedidos-app" data-src="js/relacionamento/pedidos-app.js?v=69d2a25ebd"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=9d1c7d3445"></script>
-  <script defer src="js/nucleo/suporte.js?v=d7058b5d1c"></script>
+  <script defer src="js/nucleo/config-users.js?v=a8362e0955"></script>
+  <script defer src="js/nucleo/suporte.js?v=5b41137854"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
-  <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>
+  <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=c65edb25bb"></script>
   <script defer src="js/nucleo/ml-titulo-pagar.js?v=efc7afed07"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=5079077e6e"></script>
@@ -9542,18 +9604,20 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao.js?v=66425baf9c"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=76e64cf559"></script>
-  <script defer src="js/cobranca/aditamento.js?v=2711"></script>
+  <script defer src="js/cobranca/aditamento.js?v=d875a9f5a4"></script>
   <script defer src="js/cobranca/cessao-direitos.js?v=b0fe68c396"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
-  <script defer src="js/relacionamento/base-conhecimento.js?v=2901054bce"></script>
-  <script defer src="js/relacionamento/simulador-app.js?v=e714793e73"></script>
-  <script defer src="js/configuracoes/app-cliente.js?v=a802392c37"></script>
-  <script defer src="js/nucleo/score-cliente.js?v=9bc12439ea"></script>
-  <script defer src="js/comercial/black-list.js?v=0eec452780"></script>
-  <script defer src="js/cobranca/score-config.js?v=a055520cef"></script>
+  <script defer src="js/relacionamento/base-conhecimento.js?v=4b77668857"></script>
+  <script defer src="js/relacionamento/simulador-app.js?v=83a275608e"></script>
+  <script defer src="js/configuracoes/app-cliente.js?v=ecc9904b54"></script>
+  <script defer src="js/nucleo/score-cliente.js?v=4fac2f6236"></script>
+  <script defer src="js/comercial/black-list.js?v=55acefd395"></script>
+  <script defer src="js/sdr/reativacao-carteira.js?v=0a9378fc8b"></script>
+  <script defer src="js/sdr/painel-sdr.js?v=4d0b391777"></script>
+  <script defer src="js/cobranca/score-config.js?v=6a10318b01"></script>
   <script defer src="js/relacionamento/sdr-popup.js?v=553f3acd57"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=d0c3085a1c"></script>
-  <script defer src="js/cobranca/doc-assinatura.js?v=65d56fd967"></script>
+  <script defer src="js/cobranca/doc-assinatura.js?v=e21af9f759"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=7f064839c6"></script>
   <script defer src="js/cobranca/alerta-satelite.js?v=20b2b848ea"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
@@ -9567,8 +9631,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=a727d485f2"></script>
-  <script defer src="js/comercial/controle-comissao.js?v=438c119c63"></script>
-  <script defer src="js/comercial/recebimentos-webro.js?v=741ac38661"></script>
+  <script defer src="js/comercial/controle-comissao.js?v=b7484bda7f"></script>
+  <script defer src="js/comercial/recebimentos-webro.js?v=550b8c88d5"></script>
   <script defer src="js/financeiro/remessa-avulsa.js?v=f9841e1c18"></script>
   <script defer src="js/financeiro/honorarios-externos.js?v=d6ff40d615"></script>
   <script defer src="js/cobranca/scod.js?v=c0f33f5516"></script>
@@ -9582,9 +9646,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-data.js?v=8871c60b44"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-origem.js?v=69402af372"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-2026.js?v=ebc6b252b1"></script>
-  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento.js?v=e68228ab84"></script>
+  <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento.js?v=8df283d5fd"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-modulo.js?v=19242fbae5"></script>
-  <script defer src="js/financeiro/prestacao-contas.js?v=565279e60f"></script>
+  <script defer src="js/financeiro/prestacao-contas.js?v=b1325aa1d6"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script defer src="js/nucleo/xlsx-sem-grade.js?v=a9f5c0768f"></script>
   <script defer src="js/financeiro/fluxo-caixa.js?v=44f77ad16f"></script>
@@ -9592,14 +9656,16 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=fd21ab8923"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
-  <script defer src="js/financeiro/caixa-diario.js?v=89bfd2f2ee"></script>
+  <script defer src="js/financeiro/caixa-diario.js?v=1bdb4e6a2f"></script>
+  <script defer src="js/financeiro/transf-avare.js?v=c14ebc0629"></script>
   <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=ab2b2323ec"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=67c8341244"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
-  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=f3605969c8"></script>
-  <script defer src="js/parceiros/portal-parceiro.js?v=1e9a177b7c"></script>
+  <script defer src="js/financeiro/parametrizacao-parceiro.js?v=10df16fb1d"></script>
+  <script defer src="js/parceiros/portal-painel.js?v=026eb143f7"></script>
+  <script defer src="js/parceiros/portal-parceiro.js?v=e1b868f30b"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
   <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=33112a8323"></script>
   <script defer src="js/fiscal/fiscal.js?v=dadb1bdfa7"></script>
@@ -9634,7 +9700,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/financiamento.js?v=3f14e61949"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
-  <script defer src="js/cobranca/financiamento-potencial.js?v=66a3294193"></script>
+  <script defer src="js/cobranca/financiamento-potencial.js?v=690651e268"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>
@@ -9670,7 +9736,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-acompanhamento.js?v=e595254b25"></script>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=9296a35830"></script>
   <script defer src="js/orcamento/orion-obras.js?v=db4e6ce568"></script>
-  <script defer src="js/orcamento/orion-obras-tela.js?v=2711"></script>
+  <script defer src="js/orcamento/orion-obras-tela.js?v=2774"></script>
   <script defer src="js/orcamento/viabilidade-config.js?v=88683b6cfe"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=ff9f59751f"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=d2c9dc4adb"></script>

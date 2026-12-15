@@ -372,6 +372,15 @@ async function souAdminDe(req) {
   try { return await require("../../lib/integra-auth").adminDoPedido(req); } catch (e) { return false; }
 }
 
+// 14/12/2026: operador de cobrança back office (perfil com BACK OFFICE no cadastro do login). Só manda TESTE de um cliente.
+async function souBackOfficeDe(req) {
+  try {
+    const cad = await require("../../lib/integra-auth").cadastrosAtivos((req && req.integraEmail) || "");
+    if (!Array.isArray(cad)) return false;
+    return cad.some((x) => { const p = String((x && (x.perfil || x.profile_name)) || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return p.includes("BACK OFFICE") || p.includes("BACKOFFICE"); });
+  } catch (e) { return false; }
+}
+
 /* ---------- WhatsApp da WeSend ---------- */
 // 08/12/2026: o celular vem do cadastro do Sienge na hora do envio (a cópia do banco podia estar desatualizada).
 // O telefone principal vem primeiro. A cópia do banco é atualizada; só é usada se o Sienge não responder.
@@ -541,7 +550,8 @@ module.exports = async function handler(req, res) {
   // Laudo da WeSend já gravado na unidade do Sienge pelo navegador (suspensão): marca o envio para não subir de novo.
   // 08/12/2026: para onde o envio de um cliente vai (e-mail e celular do cadastro do Sienge, lidos agora). Só o administrador.
   if (corpo.contato != null && corpo.contato !== "") {
-    if (!(await souAdminDe(req))) return responder(res, 403, { error: "Só o administrador." });
+    // 14/12/2026: o back office também lê, para a confirmação do teste de um cliente.
+    if (!(await souAdminDe(req)) && !(await souBackOfficeDe(req))) return responder(res, 403, { error: "Só o administrador." });
     const cid = String(corpo.contato).replace(/\D/g, "");
     if (!cid) return responder(res, 400, { error: "Cliente inválido." });
     let emails = [];
@@ -645,8 +655,18 @@ module.exports = async function handler(req, res) {
   // Envio forçado (botões "Forçar envio" e "Enviar agora para este cliente"): só administrador, conferido aqui
   // pelo cadastro do login. Com ele, template aprovado sai mesmo com a régua desligada.
   let forcado = false;
+  // Back office: só o teste de um cliente só (reenviar + teste), nunca em lote, Disparar agora nem sem batimento.
+  let testeBackOffice = false;
   if (corpo.forcar === true) {
-    if (!(await souAdmin())) return responder(res, 403, { error: "Só o administrador pode forçar o envio." });
+    if (!(await souAdmin())) {
+      const umTeste = corpo.reenviar === true && corpo.teste === true && itens.length === 1 && corpo.semBatimento !== true;
+      const bo = await souBackOfficeDe(req);
+      if (!umTeste || !bo) {
+        console.warn("[central-email-enviar] teste recusado " + JSON.stringify({ motivo: !bo ? "perfil" : "nao-e-teste-de-um-cliente", itens: itens.length, reenviar: corpo.reenviar === true, teste: corpo.teste === true, backOffice: bo }));
+        return responder(res, 403, { error: "Só o administrador pode forçar o envio. O back office manda só o teste de um cliente." });
+      }
+      testeBackOffice = true;
+    }
     forcado = true;
   }
   // Reenvio (botão "Enviar agora para este cliente", só administrador): manda de novo mesmo se o cliente já recebeu
@@ -703,7 +723,7 @@ module.exports = async function handler(req, res) {
       if (!templateId || !customerId || !titulo) throw new Error("Dados do cliente incompletos.");
       const t = templates.find((x) => x && String(x.id) === templateId);
       // Teste do administrador com um cliente só (reenviar): vale também para template aguardando aprovação.
-      const testePendente = !!(t && reenviar && itens.length === 1 && (t.status === "pendente" || clientesTeste.has(String(customerId))));
+      const testePendente = !!(t && reenviar && itens.length === 1 && (testeBackOffice || t.status === "pendente" || clientesTeste.has(String(customerId))));
       if (!t || (t.status !== "aprovado" && !testePendente) || (!t.ativo && !forcado)) throw new Error("Template não aprovado ou régua desligada.");
       // Suspensão: só pela suspensão do contrato (qualquer usuário logado que efetiva); fora dela, recusado.
       const suspensao = gatilhoDe(t) === "suspensao";
@@ -942,6 +962,7 @@ module.exports = async function handler(req, res) {
     }
     resultados.push(r);
   }
+  if (testeBackOffice) console.log("[central-email-enviar] teste back office " + JSON.stringify(resultados.map((x) => ({ templateId: x.templateId, status: x.status, erro: String(x.erro || "").slice(0, 160), whats: x.whats || "" }))));
   return responder(res, 200, { dia, resultados });
 };
 

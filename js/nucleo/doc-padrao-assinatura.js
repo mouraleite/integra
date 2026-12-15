@@ -454,6 +454,7 @@
       };
       const temTest = this.cfg(tipo).assinantes.some((x) => x.papel === "Testemunha");
       return cab + `<p class="dpa-app-regra"><b>Quando pode:</b> ${esc(regra)}</p>
+        <p class="dpa-app-regra">Este é o padrão. Num fluxo da Base de conhecimento › Assuntos e processos, a etapa <b>Documento gerado</b> pode definir outra forma (Clicksign, anexo na unidade, validação humana), e ela vale para aquele assunto.</p>
         <div class="dpa-app-ops">
           ${op("nao", "Não", "Só a equipe gera")}
           ${op("entrega", "Entrega direto", "O cliente baixa o PDF no app")}

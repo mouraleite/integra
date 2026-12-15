@@ -136,7 +136,7 @@
 
   async function carregarAcessos() {
     if (!est.sel) return;
-    try { est.acessos = (await api("?acao=acessos&parceria=" + encodeURIComponent(est.sel))).acessos || []; }
+    try { const j = await api("?acao=acessos&parceria=" + encodeURIComponent(est.sel)); est.acessos = j.acessos || []; est.socios = j.socios || []; }
     catch (e) { est.acessos = null; est.msgAcesso = e.message; }
     pintarAcessos();
   }
@@ -358,13 +358,18 @@
     const v = d.vendas, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
     const st = i.situacao || { emDia: 0, inadimplentes: 0, quitados: 0 };
     const tem12 = !!r.proximos12;
+    const bib = (est.docs || {})[est.sel];
+    const nPub = bib && bib.pastas ? bib.pastas.reduce((t, p) => t + p.docs.length, 0) : null;
     const lista = [
+      { grupo: "Documentos", id: "docs", ic: "📁", tit: "Biblioteca de documentos",
+        resumo: nPub == null ? "Contratos, projeto, vendas, prestação de contas, obras e reuniões" : nPub ? `<b>${int(nPub)}</b> ${nPub === 1 ? "documento publicado" : "documentos publicados"} em 7 pastas` : "7 pastas · nada publicado ainda",
+        html: () => htmlDocs() },
       { grupo: "Comercial", id: "vendas", ic: "📈", tit: "Vendas e distratos",
         resumo: `líquidas <b>${sinal((v.ano.vendas || 0) - (v.ano.distratos || 0))}</b> em ${ano} · <b>${int(e.V)}</b> de ${int(e.total)} lotes vendidos`,
         html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, est: e })) },
       { grupo: "Comercial", id: "perfil", ic: "🧭", tit: "Perfil das vendas", se: !!(v.perfil && v.perfil.vendas),
         resumo: v.perfil && v.perfil.vendas ? v.perfil.faixas.map((f) => `${esc(f.nome)} <b>${pctTxt(f.pct)}</b>`).join(" · ") : "",
-        html: () => htmlPerfil(v.perfil, "Perfil das vendas de " + ano) + htmlPerfil(v.perfilMes, "Perfil das vendas do mês") },
+        html: () => htmlPerfis(v, ano) },
       { grupo: "Comercial", id: "estoque", ic: "🗺️", tit: "Estoque de lotes",
         resumo: `<b>${int(e.D)}</b> disponíveis de ${int(e.total)} · <b>${pc(e.V, e.total)}</b> vendido`,
         html: () => htmlEstoque(d.estoque) },
@@ -377,6 +382,11 @@
       { grupo: "Financeiro", id: "carteira", ic: "📋", tit: "Situação dos contratos",
         resumo: `<b>${int(st.emDia)}</b> em dia · <b class="ruim">${int(st.inadimplentes)}</b> inadimplentes · <b>${int(st.quitados)}</b> quitados`,
         html: () => htmlCarteira(i) },
+      { grupo: "Financeiro", id: "dfc", ic: "🧾", tit: "DFC do projeto e repasses",
+        resumo: (() => { const f = (est.dfc || {})[est.sel]; if (!f || !f.meses) return "Entradas, saídas e repasses de cada mês publicado";
+          if (!f.meses.length) return "Aparece quando a prestação de contas for publicada";
+          return f.socioLigado ? `<b>${curto(f.recebido)}</b> recebidos${f.ultimoRepasse ? " · último em " + compTxt(f.ultimoRepasse.mes) : ""}` : `${f.meses.length} ${f.meses.length === 1 ? "mês publicado" : "meses publicados"}`; })(),
+        html: () => htmlDfc() },
       { grupo: "Financeiro", id: "inad", ic: "⚠️", tit: "Inadimplência",
         resumo: `<b class="ruim">${curto(i.valor)}</b> vencido · ${pctTxt(i.pctLotes)} dos contratos`,
         html: () => htmlInad(i) },
@@ -390,7 +400,7 @@
         resumo: resumoObrasTopico(d.obras),
         html: () => htmlObras(d.obras) },
       { grupo: "Relatórios", id: "rel", ic: "📑", tit: "Relatórios",
-        resumo: "A receber por unidade e por mês, mapa dos lotes · baixar, WhatsApp, e-mail ou agendar",
+        resumo: "A receber por unidade e por mês, mapa dos lotes e despesas pagas · baixar, WhatsApp, e-mail ou agendar",
         html: () => htmlRel(d) },
       { grupo: "Administração", id: "acessos", ic: "🔐", tit: "Acessos dos parceiros", se: !!(est.eu && est.eu.admin) && !est.opts.simular,
         resumo: "Liberar e desligar os e-mails que veem esta parceria",
@@ -560,10 +570,48 @@
   /* 13/12/2026: Relatórios do parceiro. Arquivos gerados no servidor (planilha e PDF; cliente e documento mascarados);
      baixar, compartilhar no WhatsApp, mandar por e-mail ou agendar todo mês. Respeita o filtro de empreendimentos. */
   const REL_CARTOES = [
-    { tipo: "unidades", ic: "🏘️", curto: "Por unidade", tit: "A receber por unidade", desc: "Cada lote com cliente e documento mascarados, data da compra, plano, valor, recebido, a receber e situação.", formatos: ["xlsx", "pdf"] },
-    { tipo: "mensal", ic: "📆", curto: "Por mês", tit: "A receber por mês", desc: "Parcelas a vencer mês a mês, pela divisão escolhida (carteira, terrenista, empreendedor ou sócio).", formatos: ["xlsx", "pdf"] },
-    { tipo: "mapa", ic: "🗺️", curto: "Mapa", tit: "Mapa dos lotes", desc: "Quadras e lotes com a situação de cada um (em dia, inadimplente, quitado, disponível, reserva).", formatos: ["pdf"] }
+    { tipo: "unidades", ic: "🏘️", curto: "Por unidade", tit: "A receber por unidade", desc: "Cada lote com cliente e documento mascarados, data da compra, plano, valor, recebido, a receber e situação.", formatos: ["xlsx", "pdf"], usa: "Para conferir lote a lote quem comprou, quanto já pagou e quanto falta.", cols: ["Unidade e empreendimento", "Cliente e CPF/CNPJ mascarados", "Data da compra e plano", "Valor, recebido e a receber", "Situação: em dia, atrasado, quitado ou disponível"] },
+    { tipo: "mensal", ic: "📆", curto: "Por mês", tit: "A receber por mês", desc: "Parcelas a vencer mês a mês, pela divisão escolhida (carteira, terrenista, empreendedor ou sócio).", formatos: ["xlsx", "pdf"], usa: "Para saber quanto deve entrar de dinheiro em cada mês e qual é a sua parte.", cols: ["Valor a receber em cada mês", "Vencido até hoje", "Divisão: carteira toda, terrenista, empreendedor ou um sócio", "Totais por ano"] },
+    { tipo: "mapa", ic: "🗺️", curto: "Mapa", tit: "Mapa dos lotes", desc: "Quadras e lotes com a situação de cada um (em dia, inadimplente, quitado, disponível, reserva).", formatos: ["pdf"], usa: "Para ver de relance como está cada quadra do empreendimento.", cols: ["Quadras e lotes desenhados", "Cor por situação: em dia, inadimplente, quitado, disponível, reserva", "Totais no topo"] },
+    // 15/12/2026: despesas pagas nos centros de custo da parceria, em período fechado (até o fim do mês anterior).
+    { tipo: "despesas", ic: "💸", curto: "Despesas", tit: "Despesas pagas", desc: "Pagamentos de marketing, comercial, administrativas e demais despesas, com credor, nota e plano financeiro.", formatos: ["xlsx", "pdf"], usa: "Para consultar o que foi gasto na parceria num período, pagamento a pagamento.", cols: ["Grupo da visão e plano financeiro", "Data, credor e nº da nota", "Valor pago, juros e acréscimos", "Data do pagamento", "Período até o fim do mês anterior"] }
   ];
+  // Período das despesas: sempre fechado no último dia do mês anterior (o mês corrente ainda está em apuração).
+  const DESP_AT = [["mes_anterior", "Mês passado"], ["ult3", "3 meses"], ["ano", "Ano"]];
+  const isoL = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  function despLimite() { const h = new Date(); return isoL(new Date(h.getFullYear(), h.getMonth(), 0)); }
+  function despPeriodo(at) {
+    const lim = despLimite(), a = Number(lim.slice(0, 4)), m = Number(lim.slice(5, 7));
+    if (at === "ult3") return { de: isoL(new Date(a, m - 3, 1)), ate: lim };
+    if (at === "ano") return { de: a + "-01-01", ate: lim };
+    return { de: isoL(new Date(a, m - 1, 1)), ate: lim };
+  }
+  function despEst() {
+    const R = relEst();
+    if (!R.desp) { const p = despPeriodo("mes_anterior"); R.desp = { at: "mes_anterior", de: p.de, ate: p.ate, grupos: null, opc: null, agPer: "mes_anterior" }; }
+    return R.desp;
+  }
+  function htmlDespFiltros() {
+    const D = despEst(), lim = despLimite();
+    const opc = D.opc || [];
+    const marc = (id) => !D.grupos || D.grupos.indexOf(id) >= 0;
+    const nG = opc.length ? (D.grupos ? D.grupos.length : opc.length) : 0;
+    return `<div class="pc-rel-op pc-desp-per"><span>Período <small>até ${dataBr(lim)}</small></span>
+        <div class="pc-rel-fmt" role="group" aria-label="Período">${DESP_AT.map(([k, n]) => `<button type="button" class="${D.at === k ? "on" : ""}" data-desp-at="${k}">${n}</button>`).join("")}</div>
+        <div class="pc-rel-2"><label>De<input type="date" id="pc-desp-de" value="${esc(D.de)}" max="${lim}"></label><label>Até<input type="date" id="pc-desp-ate" value="${esc(D.ate)}" max="${lim}"></label></div>
+        <small class="pc-nota">O mês corrente ainda está em apuração: o período vai no máximo até ${dataBr(lim)}.</small></div>
+      <div class="pc-rel-emps"><span>Grupos de despesa <small>${opc.length ? (nG === opc.length ? "todos" : int(nG) + " de " + int(opc.length)) : "carregando…"}</small></span>
+        <div class="f2-chips">${opc.map((g) => `<button type="button" class="f2-chip${marc(g.id) ? " on" : ""}" data-desp-g="${esc(g.id)}">${esc(String(g.nome).replace(/^\d+(\.\d+)*\s*/, ""))}</button>`).join("")}</div></div>
+      ${D.erro ? `<p class="cp-erro">${esc(D.erro)}</p>` : ""}`;
+  }
+  async function despGrupos() {
+    const D = despEst();
+    if (D.opc || D.lendo) return;
+    D.lendo = true;
+    try { const o = await api("?acao=rel-grupos&parceria=" + encodeURIComponent(est.sel)); D.opc = o.grupos || []; D.erro = ""; }
+    catch (e) { D.erro = e.message; D.opc = []; }
+    D.lendo = false; relRepintar();
+  }
   const FMT_NOME = { xlsx: "Excel", pdf: "PDF" };
   const relEst = () => { if (!est.rel || est.rel.sel !== est.sel) est.rel = { sel: est.sel, fmt: {}, painel: {}, msg: {}, ocupado: {}, visao: "", previa: null, previaChave: "", previaErro: "", agendas: null }; return est.rel; };
   // 13/12/2026: o relatório tem a própria escolha de empreendimentos (começa no filtro da entrada; [] = todos).
@@ -573,7 +621,9 @@
   function relPedido(tipo) {
     const R = relEst(), c = REL_CARTOES.find((x) => x.tipo === tipo);
     const formato = R.fmt[tipo] && c.formatos.indexOf(R.fmt[tipo]) >= 0 ? R.fmt[tipo] : c.formatos[0];
-    return { parceria: est.sel, tipo, formato, visao: tipo === "mensal" ? R.visao : "", emps: relEmps() };
+    const out = { parceria: est.sel, tipo, formato, visao: tipo === "mensal" ? R.visao : "", emps: relEmps() };
+    if (tipo === "despesas") { const D = despEst(); Object.assign(out, { de: D.de, ate: D.ate, periodo: "", grupos: D.grupos || [] }); }
+    return out;
   }
   const relDiaTxt = (a) => "todo dia " + a.dia;
   function htmlRelPrevia(R) {
@@ -605,7 +655,7 @@
     const todosE = d.empreendimentos || [], escE = relEmps().filter((x) => todosE.some((e) => String(e.id) === x));
     const multi = todosE.length > 1;
     const meuEmail = (est.eu && est.eu.email) || "";
-    const ts = relTipoSel();
+    const ts = R.aberto || relTipoSel();
     const chips = `<div class="pc-rel-chips" role="tablist" aria-label="Escolha o relatório">${REL_CARTOES.map((c) => `<button type="button" role="tab" aria-selected="${c.tipo === ts}" class="${c.tipo === ts ? "on" : ""}" data-rel-tipo="${c.tipo}"><span class="pc-rel-chip-ic">${c.ic}</span><b>${esc(c.curto)}</b></button>`).join("")}</div>`;
     const c = REL_CARTOES.find((x) => x.tipo === ts);
     const t = c.tipo, pn = R.painel[t] || "", fmt = relPedido(t).formato, oc = R.ocupado[t] || "";
@@ -620,13 +670,15 @@
       : pn === "agendar" ? `<div class="pc-rel-pn"><div class="pc-rel-2"><label>Todo dia<select id="pc-rel-dia-${t}">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (R.dia || 5) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
         <label>Para<input type="email" id="pc-rel-ag-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail" autocomplete="off"></label></div>
         <button type="button" class="btn" data-rel-ok="agendar:${t}" ${oc ? "disabled" : ""}>${oc === "agendar" ? "Agendando…" : "Agendar envio mensal"}</button>
-        <small class="pc-nota">O arquivo sai por e-mail às 7h30 do dia escolhido, com a posição do dia${t === "mensal" ? " e a divisão escolhida acima" : ""}.</small></div>` : "";
+        ${t === "despesas" ? `<label>Período de cada envio<select id="pc-desp-agper">${DESP_AT.map(([k]) => `<option value="${k}" ${despEst().agPer === k ? "selected" : ""}>${{ mes_anterior: "Mês anterior", ult3: "Últimos 3 meses", ano: "Ano até o mês anterior" }[k]}</option>`).join("")}</select></label>` : ""}
+        <small class="pc-nota">O arquivo sai por e-mail às 7h30 do dia escolhido, ${t === "despesas" ? "sempre até o fim do mês anterior, com os grupos escolhidos acima" : "com a posição do dia" + (t === "mensal" ? " e a divisão escolhida acima" : "")}.</small></div>` : "";
     const msg = R.msg[t] ? `<p class="pc-rel-msg ${R.msg[t].erro ? "erro" : ""}">${esc(R.msg[t].txt)}</p>` : "";
     const cartao = `<section class="card pc-card pc-rel" data-rel-card="${t}">
         <div class="pc-rel-cab"><span class="pc-rel-ic">${c.ic}</span><div><h3>${esc(c.tit)}</h3><small>${esc(c.desc)}</small></div></div>
         ${msg}
         ${empsH}
         ${t === "mensal" ? `<div class="pc-rel-previa">${htmlRelPrevia(R)}</div>` : ""}
+        ${t === "despesas" ? htmlDespFiltros() : ""}
         ${fmts}
         ${R.pronto && R.pronto[t] ? `<button type="button" class="btn pc-rel-enviar" data-rel-acao="enviar:${t}">💬 Enviar agora pelo WhatsApp</button>` : ""}
         <button type="button" class="btn pc-rel-baixar" data-rel-acao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "Gerando o arquivo…" : "⬇️ Baixar " + FMT_NOME[fmt]}</button>
@@ -642,15 +694,25 @@
     const agH = `<details class="card pc-card pc-rel-agbox" id="pc-rel-ags" ${R.verAgendas ? "open" : ""}><summary><span>🗓️ ${ags === null ? "Envios agendados" : nAg ? `${nAg} envio${nAg > 1 ? "s" : ""} agendado${nAg > 1 ? "s" : ""}` : "Nenhum envio agendado"}</span></summary>
       ${ags === null ? `<p class="muted">Carregando…</p>` : !ags.length ? `<p class="pc-nota">Use "Agendar" num relatório para receber todo mês por e-mail.</p>`
         : `<ul class="pc-rel-ags">${ags.map((a) => { const c2 = REL_CARTOES.find((x) => x.tipo === a.tipo) || { tit: a.tipo, ic: "📑" };
-          return `<li><span class="pc-rel-ic">${c2.ic}</span><span class="pc-rel-ag-tx"><b>${esc(c2.tit)}${a.visaoNome ? " · " + esc(a.visaoNome) : ""}</b>
+          return `<li><span class="pc-rel-ic">${c2.ic}</span><span class="pc-rel-ag-tx"><b>${esc(c2.tit)}${a.visaoNome ? " · " + esc(a.visaoNome) : ""}${a.periodoNome ? " · " + esc(a.periodoNome) : ""}</b>
             <small>${FMT_NOME[a.formato] || ""} · ${relDiaTxt(a)} · ${esc((a.para || []).join(", "))}${a.emps && a.emps.length ? " · " + a.emps.length + " empreend." : ""}</small>
             ${a.ultimo ? `<small>último envio ${dataBr(a.ultimo)}</small>` : ""}${a.erro ? `<small class="ruim">${esc(a.erro)}</small>` : ""}</span>
             <button type="button" class="vd-link" data-rel-del="${esc(a.id)}" aria-label="Excluir agendamento">Excluir</button></li>`; }).join("")}</ul>`}
       ${R.msg.agendas ? `<p class="pc-rel-msg ${R.msg.agendas.erro ? "erro" : ""}">${esc(R.msg.agendas.txt)}</p>` : ""}
     </details>`;
-    return `${chips}
-      ${cartao}${agH}
+    // 14/12/2026: primeiro a lista dos relatórios com o que cada um traz (como o menu de tópicos); tocar abre a
+    // configuração daquele relatório.
+    if (!R.aberto) {
+      const lista = `<div class="pc-rel-lista">${REL_CARTOES.map((x) => `<button type="button" class="pc-rel-item" data-rel-abrir="${x.tipo}">
+          <span class="pc-rel-ic">${x.ic}</span><span class="pc-rel-item-tx"><b>${esc(x.tit)}</b><small>${esc(x.usa)}</small>
+          <ul>${x.cols.map((cc) => `<li>${esc(cc)}</li>`).join("")}</ul>
+          <em>${x.formatos.map((f) => FMT_NOME[f]).join(" ou ")} · baixar, WhatsApp, e-mail ou agendar</em></span><span class="pc-topico-seta">›</span></button>`).join("")}</div>`;
+      return `<p class="pc-rel-intro">Escolha o relatório. Depois você escolhe o formato e como quer receber.</p>${lista}${agH}
       <p class="pc-nota">Valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra. Clientes e documentos saem mascarados.</p>`;
+    }
+    return `<button type="button" class="pc-voltar pc-rel-volta" data-rel-voltar="1">‹ Todos os relatórios</button>
+      ${cartao}
+      <p class="pc-nota">${t === "despesas" ? "Pagamentos pela data do pagamento, valor líquido + impostos retidos, com os dados do Sienge." : "Valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra. Clientes e documentos saem mascarados."}</p>`;
   }
   function relRepintar() {
     const d = (est.dados[est.sel] || {}).d;
@@ -686,7 +748,8 @@
   }
   async function relArquivo(tipo) {
     const p = relPedido(tipo);
-    const o = await api("?acao=rel&parceria=" + encodeURIComponent(p.parceria) + "&tipo=" + p.tipo + "&formato=" + p.formato + "&visao=" + encodeURIComponent(p.visao || "") + empsQs());
+    const extra = p.tipo === "despesas" ? "&de=" + encodeURIComponent(p.de) + "&ate=" + encodeURIComponent(p.ate) + (p.grupos.length ? "&grupos=" + p.grupos.map(encodeURIComponent).join(",") : "") : "";
+    const o = await api("?acao=rel&parceria=" + encodeURIComponent(p.parceria) + "&tipo=" + p.tipo + "&formato=" + p.formato + "&visao=" + encodeURIComponent(p.visao || "") + empsQs() + extra);
     const bin = atob(o.b64), u8 = new Uint8Array(bin.length);
     for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
     return { nome: o.nome, mime: o.mime, titulo: o.titulo, blob: new Blob([u8], { type: o.mime }) };
@@ -750,6 +813,7 @@
     R.para = para.join(", ");
     const corpo = Object.assign(relPedido(tipo), { para });
     if (acao === "agendar") { const ds = raiz.querySelector("#pc-rel-dia-" + tipo); corpo.dia = Number(ds && ds.value) || 5; R.dia = corpo.dia; }
+    if (acao === "agendar" && tipo === "despesas") { const ap = raiz.querySelector("#pc-desp-agper"); corpo.periodo = (ap && ap.value) || "mes_anterior"; despEst().agPer = corpo.periodo; }
     R.ocupado[tipo] = acao; relMsg(tipo, ""); relRepintar();
     try {
       if (acao === "email") { await api("?acao=rel-enviar", corpo); relMsg(tipo, "Enviado para " + para.join(", ") + "."); R.painel[tipo] = ""; }
@@ -765,8 +829,10 @@
     relRepintar();
   }
   function ligarRel(raiz) {
-    if (est.aba !== "rel" || !raiz.querySelector("[data-rel-card]")) return;
+    if (est.aba !== "rel" || !raiz.querySelector("[data-rel-card], [data-rel-abrir]")) return;
     const R = relEst();
+    raiz.querySelectorAll("[data-rel-abrir]").forEach((b) => { b.onclick = () => { R.aberto = b.getAttribute("data-rel-abrir"); R.tsel = R.aberto; try { sessionStorage.setItem(REL_CHAVE, R.tsel); } catch (e) {} relRepintar(); try { window.scrollTo({ top: 0 }); } catch (e) {} }; });
+    raiz.querySelectorAll("[data-rel-voltar]").forEach((b) => { b.onclick = () => { R.aberto = ""; relRepintar(); }; });
     raiz.querySelectorAll("[data-rel-tipo]").forEach((b) => { b.onclick = () => { R.tsel = b.getAttribute("data-rel-tipo"); try { sessionStorage.setItem(REL_CHAVE, R.tsel); } catch (e) {} relRepintar(); }; });
     const ver = raiz.querySelector(".pc-rel-ver"); if (ver) ver.ontoggle = () => { R.verPrevia = ver.open; };
     const agb = raiz.querySelector(".pc-rel-agbox"); if (agb) agb.ontoggle = () => { R.verAgendas = agb.open; };
@@ -784,7 +850,28 @@
     }; });
     const vs = raiz.querySelector("#pc-rel-visao");
     if (vs) vs.onchange = () => { R.visao = vs.value; relPrevia(); };
-    if (relTipoSel() === "mensal") relPrevia();
+    if (R.aberto === "mensal") relPrevia();
+    if (R.aberto === "despesas") {
+      const D = despEst();
+      despGrupos();
+      raiz.querySelectorAll("[data-desp-at]").forEach((b) => { b.onclick = () => { D.at = b.getAttribute("data-desp-at"); Object.assign(D, despPeriodo(D.at)); R.pronto = {}; relRepintar(); }; });
+      const lim = despLimite();
+      const de = raiz.querySelector("#pc-desp-de"), ate = raiz.querySelector("#pc-desp-ate");
+      const muda = () => {
+        let a = (ate && ate.value) || lim, d = (de && de.value) || "";
+        if (a > lim) a = lim;
+        if (!d || d > a) d = a.slice(0, 8) + "01";
+        D.de = d; D.ate = a; D.at = ""; R.pronto = {}; relRepintar();
+      };
+      if (de) de.onchange = muda; if (ate) ate.onchange = muda;
+      raiz.querySelectorAll("[data-desp-g]").forEach((b) => { b.onclick = () => {
+        const id = b.getAttribute("data-desp-g"), todos = (D.opc || []).map((g) => g.id);
+        const atual = D.grupos ? D.grupos.slice() : todos.slice();
+        const i = atual.indexOf(id); if (i >= 0) atual.splice(i, 1); else atual.push(id);
+        D.grupos = !atual.length || atual.length >= todos.length ? null : atual;
+        R.pronto = {}; relRepintar();
+      }; });
+    }
     relAgendas();
   }
 
@@ -794,12 +881,16 @@
     // 12/12/2026: grupos fechados (menos coisa na tela); tocar abre um e fecha o que estava aberto.
     // 13/12/2026: entrada mais bonita: cartão verde com os números da parceria e grupos com ícone, cor e prévia.
     const ab = grupos.indexOf(est.grupoAberto) >= 0 ? est.grupoAberto : "";
-    const GR = { "Comercial": ["📈", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["📣", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
+    const GR = { "Documentos": ["📁", "#0f766e"], "Comercial": ["🏷️", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["🎯", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
     const U = window.IntegraUI, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
     const hero = U ? U.hero({ rotulo: "Lotes vendidos", valor: pc(e.V, e.total), sub: int(e.V) + " de " + int(e.total) + " lotes · " + int(e.D) + " disponíveis",
       lado: { v: curto(r.aVencer), r: "carteira bruta a receber" },
       kpis: [{ v: sinal((d.vendas.ano.vendas || 0) - (d.vendas.ano.distratos || 0)), r: "vendas líquidas no ano" }, { v: curto(i.valor), r: "vencido", cls: i.valor ? "neg" : "" }, { v: pctTxt(i.pctLotes), r: "contratos em atraso" }] }) : "";
     return hero + grupos.map((g) => { const itens = ts.filter((t) => t.grupo === g), on = g === ab, gr = GR[g] || ["•", "#105436"];
+      // 14/12/2026: grupo com um tópico só abre o tópico direto (sem a lista de um item).
+      if (itens.length === 1) { const t = itens[0];
+        return `<div class="pc-gr pc-gr2" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" data-pc-aba="${t.id}">
+        <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${t.resumo || esc(t.tit)}</small></span><i>›</i></button></div>`; }
       return `<div class="pc-gr pc-gr2${on ? " on" : ""}" data-pc-gr="${esc(g)}" style="--cor:${gr[1]}"><button type="button" class="pc-gr-cab" aria-expanded="${on}">
         <span class="pc-gr-ic">${gr[0]}</span><span class="pc-gr-tx"><span>${esc(g)}</span><small>${itens.map((t) => esc(t.tit)).join(" · ")}</small><em>${itens[0].resumo}</em></span><b class="pc-gr-n">${itens.length}</b><i>›</i></button>
         <div class="pc-topicos"${on ? "" : " hidden"}>${itens.map((t) => `<button type="button" class="pc-topico" data-pc-aba="${t.id}">
@@ -834,19 +925,42 @@
     return `<span class="pc-pbar">${p.faixas.map((f) => (f.vendas ? `<i style="width:${f.pct}%;background:${COR_PERFIL[f.id]}"></i>` : "")).join("")}</span>
       <div class="pc-pleg">${p.faixas.map((f) => `<span><i style="background:${COR_PERFIL[f.id]}"></i>${esc(f.nome)} <b>${pctTxt(f.pct)}</b></span>`).join("")}</div>`;
   }
-  function htmlPerfil(p, titulo) {
-    if (!p || !p.vendas) return "";
-    return `<section class="card pc-card">
-      <h3>${titulo}</h3>
+  /* 15/12/2026: um cartão só, com o período escolhido (ano ou mês), resumo no topo e uma linha por faixa. */
+  function htmlPerfis(v, ano) {
+    const pers = [["ano", "Em " + ano, v.perfil], ["mes", "Este mês", v.perfilMes]].filter((x) => x[2] && x[2].vendas);
+    if (!pers.length) return `<section class="card pc-card"><p class="pc-nota">Ainda não há vendas para mostrar o perfil.</p></section>`;
+    if (!pers.some((x) => x[0] === est.perfilPer)) est.perfilPer = pers[0][0];
+    const seg = pers.length > 1 ? `<div class="pc-pf2-seg">${pers.map(([k, n]) => `<button type="button" class="${k === est.perfilPer ? "on" : ""}" data-pc-pfper="${k}">${n}</button>`).join("")}</div>` : "";
+    return `<section class="card pc-card">${seg}<div id="pc-pf2-box">${htmlPerfil((pers.find((x) => x[0] === est.perfilPer) || pers[0])[2])}</div>
+      <details class="pc-pf2-como"><summary>ℹ Como é calculado</summary><p>Prazo = maior número de parcelas entre as condições de pagamento do contrato. Curto prazo: até 36 meses; longo prazo: mais de 36. VGV pelo valor do contrato.</p></details></section>`;
+  }
+  function ligarPerfis(raiz) {
+    raiz.querySelectorAll("[data-pc-pfper]").forEach((b) => { b.onclick = () => {
+      est.perfilPer = b.getAttribute("data-pc-pfper");
+      const d = (est.dados[est.sel] || {}).d, v = d && d.vendas, box = raiz.querySelector("#pc-pf2-box");
+      const p = v && (est.perfilPer === "mes" ? v.perfilMes : v.perfil);
+      if (!p || !box) { pintar(); return; }
+      raiz.querySelectorAll("[data-pc-pfper]").forEach((x) => x.classList.toggle("on", x === b));
+      box.innerHTML = htmlPerfil(p);
+    }; });
+  }
+  function htmlPerfil(p) {
+    const linha = (f) => {
+      if (!f.vendas) return `<div class="pc-pf2-l zero"><i style="background:${COR_PERFIL[f.id]}"></i><span><b>${esc(f.nome)}</b> · nenhuma venda no período</span></div>`;
+      const det = ["VGV " + curto(f.vgv), "ticket " + curto(f.ticket)];
+      if (f.id !== "avista") { if (f.prazoMedio) det.push("prazo " + int(f.prazoMedio) + " meses"); det.push(pc(f.comJuros, f.vendas) + " com juros"); }
+      return `<div class="pc-pf2-l"><i style="background:${COR_PERFIL[f.id]}"></i>
+        <div class="pc-pf2-nome"><b>${esc(f.nome)}</b>${f.sub ? `<small>${esc(f.sub)}</small>` : ""}</div>
+        <div class="pc-pf2-n"><b>${int(f.vendas)} ${f.vendas === 1 ? "lote" : "lotes"}</b><small>${pctTxt(f.pct)}</small></div>
+        <p>${det.join(" · ")}</p></div>`;
+    };
+    return `<div class="pc-pf2-res">
+        <div><small>Lotes vendidos</small><b>${int(p.vendas)}</b></div>
+        <div><small>VGV</small><b>${curto(p.vgv != null ? p.vgv : p.faixas.reduce((a, f) => a + (f.vgv || 0), 0))}</b></div>
+        <div><small>Ticket médio</small><b>${curto(p.ticket)}</b></div></div>
+      ${p.prazoMedio ? `<p class="pc-pf2-prazo">Prazo médio dos parcelados: <b>${int(p.prazoMedio)} meses</b></p>` : ""}
       ${htmlPerfilBarra(p)}
-      <div class="pc-perfis">${p.faixas.map((f) => `<div class="pc-perfil" style="border-top-color:${COR_PERFIL[f.id]}">
-        <div class="pc-perfil-tit"><b>${esc(f.nome)}</b>${f.sub ? `<small>${esc(f.sub)}</small>` : ""}</div>
-        <div class="pc-perfil-n"><b>${int(f.vendas)}</b><span>${f.vendas === 1 ? "lote" : "lotes"} · ${pctTxt(f.pct)}</span></div>
-        <dl><dt>VGV</dt><dd>${curto(f.vgv)}</dd><dt>Ticket médio</dt><dd>${curto(f.ticket)}</dd>${f.id !== "avista" ? `<dt>Prazo médio</dt><dd>${f.prazoMedio ? int(f.prazoMedio) + " meses" : "—"}</dd><dt>Com juros</dt><dd>${f.vendas ? pc(f.comJuros, f.vendas) : "—"}</dd>` : ""}</dl>
-      </div>`).join("")}</div>
-      <div class="pc-linha"><span>Ticket médio geral <b>${curto(p.ticket)}</b></span><span>Prazo médio (parcelados) <b>${p.prazoMedio ? int(p.prazoMedio) + " meses" : "—"}</b></span></div>
-      <p class="pc-nota">Prazo = maior número de parcelas entre as condições de pagamento do contrato. Curto prazo: até 36 meses; longo prazo: mais de 36.</p>
-    </section>`;
+      <div class="pc-pf2-lista">${p.faixas.map(linha).join("")}</div>`;
   }
 
   function htmlReceb12(r) {
@@ -972,20 +1086,120 @@
     }; });
   }
 
+  /* 14/12/2026 (Z121): biblioteca de documentos (as 7 pastas do Portal do parceiro), publicada pelo Integra. */
+  const ICO_PASTA = { "01": "📜", "02": "📐", "03": "🎨", "04": "📈", "05": "🧾", "06": "🏗️", "07": "🗓️" };
+  const tamTxt = (b) => (b >= 1048576 ? (b / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " MB" : b ? Math.max(1, Math.round(b / 1024)) + " KB" : "");
+  const compTxt = (c) => (/^\d{4}-\d{2}/.test(c || "") ? MESES[Number(c.slice(5, 7)) - 1] + "/" + c.slice(0, 4) : esc(c || ""));
+  /* 14/12/2026 (Z122): DFC do projeto, mês a mês, publicado pela Prestação de contas do Integra. */
+  async function carregarDfc() {
+    est.dfc = est.dfc || {};
+    const id = est.sel; if (!id) return;
+    est.dfc[id] = { carregando: true };
+    try { est.dfc[id] = await api("?acao=dfc&parceria=" + encodeURIComponent(id)); }
+    catch (e) { est.dfc[id] = { erro: e.message }; }
+    if (est.aba === "dfc" || est.aba === "inicio") pintar();
+  }
+  function htmlDfc() {
+    const f = (est.dfc || {})[est.sel];
+    if (!f || f.carregando) return `<div class="carregando"><div class="giro"></div>Abrindo o DFC…</div>`;
+    if (f.erro) return `<div class="aviso"><b>Não foi possível abrir o DFC</b>${esc(f.erro)}<br><br><button type="button" class="btn" id="pc-dfc-novo">Tentar de novo</button></div>`;
+    const M = f.meses || [];
+    if (!M.length) return `<p class="pc-dc-vazio">O DFC aparece aqui quando a prestação de contas do mês for publicada pela Moura Leite.</p>`;
+    const sel = est.dfcMes === "acum" ? null : (M.find((m) => m.mes === est.dfcMes) || M[M.length - 1]);
+    const v = sel || Object.assign({ mes: "", repasse: f.recebido, repasses: [] }, f.acumulado);
+    const iSel = sel ? M.indexOf(sel) : -1;
+    const maxR = Math.max(1, ...M.map((m) => m.repasse));
+    const U = window.IntegraUI;
+    const hero = f.socioLigado && U ? U.hero({ rotulo: "Você já recebeu de repasse", valor: brl(f.recebido),
+        sub: (f.ultimoRepasse ? "último " + brl(f.ultimoRepasse.valor) + " (" + compTxt(f.ultimoRepasse.mes) + ")" : "nenhum repasse ainda"),
+        kpis: [{ v: String(M.length), r: M.length === 1 ? "mês publicado" : "meses publicados" }, { v: curto(f.acumulado.resultado), r: "resultado acumulado" }, { v: curto(f.acumulado.entrada), r: "entradas acumuladas" }] })
+      : `<p class="pc-nota">Seu e-mail ainda não está ligado a um sócio da parceria: o DFC mostra o projeto, sem o repasse individual.</p>`;
+    const barras = f.socioLigado ? `<section class="card pc-card"><h3>Repasse por mês</h3><div class="pc-dfc-barras">${M.map((m) =>
+        `<button type="button" class="pc-dfc-b${sel && m.mes === sel.mes ? " on" : ""}" data-dfc-mes="${esc(m.mes)}"><i style="height:${Math.max(2, Math.round(m.repasse / maxR * 100))}%"></i><small>${esc(compTxt(m.mes).replace(/\/\d\d(\d\d)$/, "/$1"))}</small></button>`).join("")}</div>
+        <p class="pc-nota">Acumulado: ${brl(f.recebido)}. Toque no mês para ver o DFC dele.</p></section>` : "";
+    const linhas = (lista, cls) => lista.map((g) => `<tr class="${cls}"><td>${esc(g.grupo)}</td><td class="n">${brl(g.valor)}</td></tr>`).join("");
+    const tab = `<section class="card pc-card"><div class="pc-dfc-nav"><button type="button" class="btn" id="pc-dfc-ant" ${iSel === 0 ? "disabled" : ""}>‹</button>
+        <b>${sel ? esc(compTxt(sel.mes)) : "Acumulado"}</b><button type="button" class="btn" id="pc-dfc-prox" ${!sel ? "disabled" : ""}>›</button>
+        <button type="button" class="btn pc-dfc-ac${sel ? "" : " on"}" id="pc-dfc-acum">Acumulado</button></div>
+      <table class="pc-dfc-t"><tbody>
+        <tr class="cab"><td>Entradas</td><td class="n">${brl(v.entrada)}</td></tr>${linhas(v.entradas || [], "sub")}
+        <tr class="cab"><td>Saídas</td><td class="n">${brl(-Math.abs(v.saida))}</td></tr>${linhas(v.saidas || [], "sub")}
+        <tr class="tot"><td>Resultado</td><td class="n ${v.resultado < 0 ? "ruim" : "bom"}">${brl(v.resultado)}</td></tr>
+        ${sel && sel.saldoFinal != null ? `<tr class="sub"><td>Saldo da conta no fim do mês</td><td class="n">${brl(sel.saldoFinal)}</td></tr>` : ""}
+        ${f.socioLigado ? `<tr class="tot"><td>${sel ? "Seu repasse" : "Seus repasses"}</td><td class="n">${brl(sel ? sel.repasse : f.recebido)}</td></tr>` : ""}
+      </tbody></table>
+      ${sel && sel.repasses.length > 1 ? `<p class="pc-nota">${sel.repasses.map((r) => esc(r.nome) + " " + brl(r.valor)).join(" · ")}</p>` : ""}
+      <p class="pc-nota">Caixa e banco do Sienge, pela visão DFC da prestação de contas${sel ? " publicada em " + dataBr(sel.publicadoEm) + (sel.versao > 1 ? " (versão " + sel.versao + ")" : "") : ""}. Mês fechado, como foi prestado.</p></section>`;
+    return hero + barras + tab;
+  }
+  function ligarDfc(raiz) {
+    if (est.sel && (est.dados[est.sel] || {}).d && !((est.dfc || {})[est.sel])) carregarDfc();
+    const f = (est.dfc || {})[est.sel] || {}; const M = f.meses || [];
+    const ir = (mes) => { est.dfcMes = mes; pintar(); };
+    raiz.querySelectorAll("[data-dfc-mes]").forEach((b) => { b.onclick = () => ir(b.getAttribute("data-dfc-mes")); });
+    const cur = () => { const i = M.findIndex((m) => m.mes === est.dfcMes); return i < 0 ? M.length - 1 : i; };
+    const a = raiz.querySelector("#pc-dfc-ant"); if (a) a.onclick = () => { if (est.dfcMes === "acum") return ir(M[M.length - 1].mes); const i = cur(); if (i > 0) ir(M[i - 1].mes); };
+    const p = raiz.querySelector("#pc-dfc-prox"); if (p) p.onclick = () => { const i = cur(); if (i < M.length - 1) ir(M[i + 1].mes); };
+    const c = raiz.querySelector("#pc-dfc-acum"); if (c) c.onclick = () => ir("acum");
+    const n = raiz.querySelector("#pc-dfc-novo"); if (n) n.onclick = carregarDfc;
+  }
+  async function carregarDocs() {
+    est.docs = est.docs || {};
+    const id = est.sel; if (!id) return;
+    est.docs[id] = { carregando: true };
+    try { est.docs[id] = { pastas: (await api("?acao=documentos&parceria=" + encodeURIComponent(id))).pastas || [] }; }
+    catch (e) { est.docs[id] = { erro: e.message }; }
+    if (est.aba === "docs" || est.aba === "inicio") pintar();
+  }
+  function htmlDocs() {
+    const b = (est.docs || {})[est.sel];
+    if (!b || b.carregando) return `<div class="carregando"><div class="giro"></div>Abrindo a biblioteca…</div>`;
+    if (b.erro) return `<div class="aviso"><b>Não foi possível abrir a biblioteca</b>${esc(b.erro)}<br><br><button type="button" class="btn" id="pc-docs-novo">Tentar de novo</button></div>`;
+    const ps = b.pastas || [], tot = ps.reduce((t, p) => t + p.docs.length, 0);
+    const aberta = ps.find((p) => p.id === est.docPasta);
+    if (aberta) {
+      const pub = (nome) => aberta.docs.filter((d) => d.documento === nome);
+      const linhaDoc = (d) => `<li class="pc-dc-doc"><span><b>${esc(d.documento)}</b><small>${[d.competencia ? compTxt(d.competencia) : "", d.data ? "publicado em " + dataBr(d.data) : "", d.versao > 1 ? "versão " + d.versao : "", tamTxt(d.tamanho), d.individual ? "só para " + esc(d.socio || "você") : ""].filter(Boolean).join(" · ")}</small>${d.obs ? `<em>${esc(d.obs)}</em>` : ""}</span><button type="button" class="btn" data-pc-doc="${esc(d.id)}">Baixar</button></li>`;
+      return `<button type="button" class="vd-link pc-dc-volta" id="pc-dc-volta">‹ Todas as pastas</button>
+        <section class="card pc-card"><h3>${ICO_PASTA[aberta.id] || "📁"} ${esc(aberta.nome)}</h3><p class="pc-nota">${esc(aberta.quando)} · publica: ${esc(aberta.area)}</p>
+        <ul class="pc-dc-lista">${aberta.esperados.map((x) => { const L = pub(x.nome);
+          return L.length ? L.map(linhaDoc).join("") : `<li class="pc-dc-doc vazio"><span><b>${esc(x.nome)}</b><small>ainda não publicado</small></span></li>`; }).join("")}
+        ${aberta.docs.filter((d) => !aberta.esperados.some((x) => x.nome === d.documento)).map(linhaDoc).join("")}</ul>
+        ${est.msgDoc ? `<p class="pc-nota">${esc(est.msgDoc)}</p>` : ""}</section>`;
+    }
+    return `${tot ? "" : `<p class="pc-dc-vazio">Os documentos aparecem aqui assim que a Moura Leite publicar. A estrutura já está pronta.</p>`}
+      <div class="pc-dc-pastas">${ps.map((p) => { const esp = p.esperados.length, feitos = p.esperados.filter((x) => x.publicados).length;
+        return `<button type="button" class="pc-dc-pasta" data-pc-pasta="${esc(p.id)}"><span class="pc-dc-ic">${ICO_PASTA[p.id] || "📁"}</span>
+          <span class="pc-dc-tx"><b>${esc(p.nome)}</b><small>${esc(p.quando)}</small></span><span class="pc-dc-n${p.docs.length ? " on" : ""}">${feitos} de ${esp}</span></button>`; }).join("")}</div>
+      <p class="pc-nota">Documentos publicados pela Moura Leite no Portal do parceiro. Documentos individuais (ex.: memória de cálculo do repasse) só aparecem para o sócio a que pertencem.</p>`;
+  }
+  function ligarDocs(raiz) {
+    if (est.sel && (est.dados[est.sel] || {}).d && !((est.docs || {})[est.sel])) carregarDocs();
+    raiz.querySelectorAll("[data-pc-pasta]").forEach((b) => { b.onclick = () => { est.docPasta = b.getAttribute("data-pc-pasta"); est.msgDoc = ""; pintar(); window.scrollTo(0, 0); }; });
+    const v = raiz.querySelector("#pc-dc-volta"); if (v) v.onclick = () => { est.docPasta = ""; pintar(); };
+    const n = raiz.querySelector("#pc-docs-novo"); if (n) n.onclick = carregarDocs;
+    raiz.querySelectorAll("[data-pc-doc]").forEach((b) => { b.onclick = async () => {
+      b.disabled = true; const t = b.textContent; b.textContent = "Abrindo…";
+      try { const j = await api("?acao=documento-baixar&parceria=" + encodeURIComponent(est.sel) + "&id=" + encodeURIComponent(b.getAttribute("data-pc-doc"))); window.open(j.url, "_blank", "noopener"); }
+      catch (e) { est.msgDoc = e.message; pintar(); return; }
+      b.disabled = false; b.textContent = t;
+    }; });
+  }
+
   function htmlAcessos() {
     if (!(est.eu && est.eu.admin) || !est.sel) return "";
     const lista = est.acessos;
     return `<section class="card pc-card" id="pc-acessos">
       <h3>Acessos dos parceiros <small>só administrador</small></h3>
-      ${lista === null ? `<p class="muted">Carregando…</p>` : lista.length ? `<ul class="pc-acs">${lista.map((a) => `<li class="${a.ativo ? "" : "off"}"><span>${esc(a.email)}<small>${a.ativo ? "liberado" : "desligado"}${a.criado_por ? " · por " + esc(a.criado_por) : ""}</small></span><button type="button" class="vd-link" data-ac="${esc(a.email)}" data-on="${a.ativo ? "0" : "1"}">${a.ativo ? "Desligar" : "Religar"}</button></li>`).join("")}</ul>` : `<p class="muted">Nenhum parceiro liberado nesta parceria.</p>`}
+      ${lista === null ? `<p class="muted">Carregando…</p>` : lista.length ? `<ul class="pc-acs">${lista.map((a) => `<li class="${a.ativo ? "" : "off"}"><span>${esc(a.email)}<small>${a.ativo ? "liberado" : "desligado"}${a.criado_por ? " · por " + esc(a.criado_por) : ""}</small>${(est.socios || []).length ? `<label class="pc-ac-socio">Quem é<select data-ac-socio="${esc(a.email)}"><option value="">— sócio não definido —</option>${est.socios.map((x) => `<option value="${esc(x.id)}"${String(a.socio) === String(x.id) ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>` : ""}</span><button type="button" class="vd-link" data-ac="${esc(a.email)}" data-on="${a.ativo ? "0" : "1"}">${a.ativo ? "Desligar" : "Religar"}</button></li>`).join("")}</ul>` : `<p class="muted">Nenhum parceiro liberado nesta parceria.</p>`}
       ${htmlVisibilidade()}
       <div class="pc-novo"><input type="email" id="pc-email" placeholder="e-mail do parceiro" autocomplete="off"><button type="button" class="btn" id="pc-liberar">Liberar</button></div>
       ${est.msgAcesso ? `<p class="pc-nota">${esc(est.msgAcesso)}</p>` : ""}
       <p class="pc-nota">O parceiro precisa ser convidado como usuário externo no Entra ID da Moura Leite. Depois ele entra em integra-mouraleite.vercel.app/vistoria-app com o e-mail dele e vê só esta parceria.</p>
     </section>`;
   }
-  const TOPICOS_VIS = [["vendas", "Vendas e distratos"], ["perfil", "Perfil das vendas"], ["estoque", "Estoque de lotes"], ["receb", "Recebimento nos próximos 12 meses"],
-    ["anos", "Recebíveis ao longo dos anos"], ["carteira", "Situação dos contratos"], ["inad", "Inadimplência"], ["vmkt", "Verba de marketing"], ["vcom", "Verba comercial"], ["obras", "Andamento da obra"], ["rel", "Relatórios"]];
+  const TOPICOS_VIS = [["dfc", "DFC do projeto e repasses"], ["vendas", "Vendas e distratos"], ["perfil", "Perfil das vendas"], ["estoque", "Estoque de lotes"], ["receb", "Recebimento nos próximos 12 meses"],
+    ["anos", "Recebíveis ao longo dos anos"], ["carteira", "Situação dos contratos"], ["inad", "Inadimplência"], ["vmkt", "Verba de marketing"], ["vcom", "Verba comercial"], ["obras", "Andamento da obra"], ["rel", "Relatórios"], ["docs", "Biblioteca de documentos"]];
   function htmlVisibilidade() {
     const d = (est.dados[est.sel] || {}).d;
     if (!d) return "";
@@ -1018,6 +1232,11 @@
     if (b) b.onclick = () => { const e = String((r.querySelector("#pc-email") || {}).value || "").trim().toLowerCase(); if (e) gravarAcesso(e, true); };
     r.querySelectorAll("[data-pc-vis]").forEach((x) => { x.onchange = gravarVisibilidade; });
     r.querySelectorAll("[data-ac]").forEach((x) => { x.onclick = () => gravarAcesso(x.getAttribute("data-ac"), x.getAttribute("data-on") === "1"); });
+    r.querySelectorAll("[data-ac-socio]").forEach((x) => { x.onchange = async () => {
+      est.msgAcesso = "Gravando…"; pintarAcessos();
+      try { await api("?acao=acesso-socio", { email: x.getAttribute("data-ac-socio"), parceria: est.sel, socio: x.value }); est.msgAcesso = "Sócio do acesso gravado: os documentos individuais e o repasse seguem essa escolha."; await carregarAcessos(); }
+      catch (e) { est.msgAcesso = e.message; pintarAcessos(); }
+    }; });
   }
 
   function graficos(d) {
@@ -1226,8 +1445,11 @@
     raiz.querySelectorAll("[data-pc-esp]").forEach((b) => { b.onclick = () => { est.espEmp = b.getAttribute("data-pc-esp"); est.espLote = ""; pintar(); }; });
     ligarLotes(raiz);
     ligarObras(raiz);
+    ligarPerfis(raiz);
     ligarVerba(raiz);
     ligarRel(raiz);
+    ligarDocs(raiz);
+    ligarDfc(raiz);
     if (d) ligarFiltroEmps(raiz, d);
     raiz.querySelectorAll("[data-pc-gr] > .pc-gr-cab").forEach((b) => { b.onclick = () => {
       const gr = b.parentNode, abrir = !gr.classList.contains("on");

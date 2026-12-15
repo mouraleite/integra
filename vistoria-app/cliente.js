@@ -1133,6 +1133,13 @@
     });
   }
   function resultadoDados(d, o) {
+    // 14/12/2026 (Z128): confirmação no e-mail atual → termo pela Clicksign → cadastro atualizado.
+    if (o.confirmarEmail) {
+      est.pedidos = null;
+      return dadosVer(d, `<div class="ok">✉️ <b>Confirme no seu e-mail.</b> Enviamos um link para <b>${esc(o.email)}</b> (vale 30 minutos).
+        <ol class="dd-passos"><li class="on">Confirmar no e-mail</li><li>Assinar o termo (chega no mesmo e-mail)</li><li>Cadastro atualizado</li></ol>
+        <small>Por segurança, a alteração só vale depois que você confirmar e assinar.</small></div>`);
+    }
     const aviso = o.gravado ? `<div class="ok">✓ Pronto! Seu cadastro foi atualizado.</div>` : `<div class="ok">✓ Pedido enviado. A equipe confere e atualiza o seu cadastro; a resposta aparece em <b>Meus pedidos</b>.</div>`;
     if (est.sim) est.confirmouSim = true;
     if (o.gravado) return api("cadastro").then((n) => { est.cadastro = n; contaDados(); dadosVer(n, aviso); }).catch(() => dadosVer(d, aviso));
@@ -1649,8 +1656,8 @@
       ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
       : b("💬 Falar com nosso time", "");
     // 13/12/2026: só o botão de enviar; o resumo vai na mensagem para o atendente, sem repetir na tela.
-    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. A resposta chega em Meus pedidos e no seu e-mail.</div>`
-      : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.</small></div>`;
+    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. ${a.retorno ? " Nossa equipe retorna " + esc(a.retorno) + "." : ""} A resposta chega em Meus pedidos e no seu e-mail.</div>`
+      : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.${a.retorno ? ` <b>Nossa equipe retorna ${esc(a.retorno)}.</b>` : ""}</small></div>`;
     return "";
   }
   const rotDocPadrao = (a) => (a.modo === "assinatura" ? "✍️ Gerar e enviar para assinar" : "📄 Gerar e baixar");
@@ -1956,7 +1963,7 @@
             if (a.doc === "terceiros") { const v = (k) => ((lista.querySelector(`[data-dpt="${i}|${j}|${k}"]`) || {}).value || "").trim(); terceiro = { nome: v("nome"), cpf: v("cpf"), rg: v("rg"), telefone: v("telefone") }; }
             b.disabled = true; b.textContent = "Gerando…";
             try {
-              const o = await api("docpadrao-gerar", { tipo: a.doc, titulo: a.titulo, terceiro });
+              const o = await api("docpadrao-gerar", { tipo: a.doc, titulo: a.titulo, terceiro, assunto: a.assunto || "" });
               Object.assign(a, { feito: true, status: o.status, pedido: o.pedido || null, msg: o.mensagem || "" });
               est.pedidos = null; guardarChat(C); redesenhar();
               if (o.url) abrirLink(o);

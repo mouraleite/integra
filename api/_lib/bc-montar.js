@@ -29,6 +29,7 @@ const TIPOS = {
 };
 const DOCS_GESTAO = ["Aditamento", "Alteração de vencimento", "Autorização de Escritura", "Autorização de terceiros", "Cessão de direitos", "Permuta de lote", "Termo de quitação", "Averbação de quitação em matrícula"];
 const UN = ["min", "h", "du", "d"];
+const DOCS_BOT = ["Termo de quitação", "Autorização de terceiros"]; // os que o assistente gera sozinho (cliente-docpadrao.js)
 
 const SAIDA = {
   type: "object", additionalProperties: false,
@@ -44,7 +45,7 @@ const SAIDA = {
       type: "array",
       items: {
         type: "object", additionalProperties: false,
-        required: ["id", "tipo", "texto", "sim", "nao", "prox", "doc", "prazo_n", "prazo_un"],
+        required: ["id", "tipo", "texto", "sim", "nao", "prox", "doc", "prazo_n", "prazo_un", "clicksign", "salvar_unidade", "conferir"],
         properties: {
           id: { type: "string", description: "Id curto e único da etapa (ex.: e1, e2). Mantenha o id das etapas que já existiam." },
           tipo: { type: "string", enum: Object.keys(TIPOS) },
@@ -54,7 +55,10 @@ const SAIDA = {
           prox: { type: "string", description: "Id da próxima etapa quando não for a seguinte da lista; vazio = a seguinte." },
           doc: { type: "string", description: "Só em doc_gerado: um nome da lista de documentos; vazio nos outros tipos." },
           prazo_n: { type: "number", description: "Tempo para processar esta etapa (0 = sem prazo)." },
-          prazo_un: { type: "string", enum: UN.concat("") }
+          prazo_un: { type: "string", enum: UN.concat("") },
+          clicksign: { type: "boolean", description: "Só em doc_gerado: true se o documento vai para assinatura eletrônica (Clicksign) no e-mail do cliente." },
+          salvar_unidade: { type: "boolean", description: "Só em doc_gerado com clicksign: true se o documento assinado é salvo no anexo da unidade no Sienge." },
+          conferir: { type: "boolean", description: "Só em doc_gerado: true se uma pessoa da equipe valida o documento antes de seguir." }
         }
       }
     }
@@ -78,7 +82,8 @@ const SISTEMA = [
   "5. Pergunte no máximo 3 coisas por vez, as mais importantes para o processo funcionar. Se nada faltar, perguntas vazio.",
   "6. A resposta é curta e direta, em português, falando com a pessoa da equipe.",
   "7. Se a mensagem não tiver informação nova sobre o processo (ex.: só um oi), devolva o assunto como está, mudou = false.",
-  "8. Nada de dados pessoais de clientes no contexto ou nas etapas."
+  "8. Nada de dados pessoais de clientes no contexto ou nas etapas.",
+  "9. Em doc_gerado, marque clicksign só quando a pessoa falar em assinatura eletrônica/digital; salvar_unidade só quando falar em guardar o assinado na unidade; conferir quando alguém da equipe precisar validar antes. Só " + DOCS_BOT.join(" e ") + " o assistente gera sozinho; nos outros, deixe os três false. Mantenha os valores que já existiam."
 ].join("\n");
 
 function responder(res, st, obj) {
@@ -102,7 +107,7 @@ function assuntoLimpo(a) {
   a = a || {};
   const etapas = (Array.isArray(a.etapas) ? a.etapas : []).slice(0, MAX_ETAPAS).map((e) => ({
     id: curto(e.id, 40), tipo: TIPOS[e.tipo] ? e.tipo : "passo", texto: curto(e.texto, 300),
-    sim: curto(e.sim, 40), nao: curto(e.nao, 40), prox: curto(e.prox, 40), doc: curto(e.doc, 60), obs: curto(e.obs, 200),
+    sim: curto(e.sim, 40), nao: curto(e.nao, 40), prox: curto(e.prox, 40), doc: curto(e.doc, 60), obs: curto(e.obs, 200), entrega: e.tipo === "doc_gerado" && e.entrega ? { clicksign: !!e.entrega.clicksign, salvar_unidade: !!e.entrega.salvarUnidade, conferir: !!e.entrega.conferir } : undefined,
     prazo: e.prazo && Number(e.prazo.n) > 0 && UN.includes(e.prazo.un) ? { n: Number(e.prazo.n), un: e.prazo.un } : undefined
   }));
   return { titulo: curto(a.titulo, 60), icone: curto(a.icone, 4), contexto: String(a.contexto || "").slice(0, 3000), etapas };
@@ -125,6 +130,8 @@ function validarEtapas(L) {
       const d = DOCS_GESTAO.find((n) => n.toLowerCase() === String(e.doc || "").trim().toLowerCase());
       if (!d) return null;
       x.doc = d; x.obs = x.texto; x.texto = d;
+      const cs = !!e.clicksign, en = { clicksign: cs, salvarUnidade: cs && !!e.salvar_unidade, conferir: !!e.conferir };
+      if (DOCS_BOT.includes(d) && (en.clicksign || en.conferir)) x.entrega = en;
     }
     if (e.tipo !== "inicio" && e.tipo !== "fim" && Number(e.prazo_n) > 0 && UN.includes(e.prazo_un)) x.prazo = { n: Math.min(999, Math.round(Number(e.prazo_n) * 10) / 10), un: e.prazo_un };
     if (e.tipo !== "inicio" && e.tipo !== "fim" && !x.texto) return null;

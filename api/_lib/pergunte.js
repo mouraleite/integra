@@ -60,7 +60,7 @@ const MODULOS_APP = [
   { nome: "Obras", texto: "Custo da obra, quanto já foi pago, prazo e etapas", pode: (a) => ["sub_eng_geral_custo_obra", "sub_eng_geral_acompanhamento", "sub_eng_geral_rao"].some(a.temBase) },
   { nome: "MKT", texto: "Budget de marketing: verba disponível, comprometido e custo por venda", pode: (a) => a.temBase("sub_mkt_geral_budget") },
   { nome: "Estoque", texto: "Lotes disponíveis, em reserva técnica e reservados", pode: (a) => a.temBase("sub_com_geral_estoque") || a.temBase("sub_com_geral_dashboard") },
-  { nome: "Compras", texto: "Pedidos de compra autorizados que ainda não receberam nota", pode: (a) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes"].some(a.temBase) },
+  { nome: "Compras", texto: "Pedidos de compra autorizados que ainda não receberam nota; aprovar ou reprovar pedidos de compra, medições e contratos de suprimento do Sienge (aprovação)", pode: (a) => ["sub_compras_geral_dashboard", "sub_compras_geral_controle_financeiro", "sub_compras_geral_previsoes", "sub_compras_geral_aprovacoes"].some(a.temBase) },
   { nome: "Financiamento", texto: "Processos de financiamento em andamento, etapas vencidas, liberação dos recursos e parcelas", pode: (a) => a.temChave("mod_financiamento") || ["sub_fin_finan_financiamento", "sub_financiamento_geral_config", "sub_financiamento_geral"].some(a.temBase) },
   { nome: "Cobrança", texto: "Total em atraso, aging e % de atraso por empreendimento", pode: (a) => ["sub_fin_cr_dashboard", "sub_fin_cr_fila_cobranca"].some(a.temBase) },
   { nome: "Jurídico", texto: "Cobrança judicial por fase, prazos vencidos, processos e custas", pode: (a) => a.temChave("mod_juridico") || ["sub_fin_cr_sub_judice", "sub_jur_geral_processo_contra", "sub_jur_geral_mapa_juridico", "sub_fin_cr_pagar_reembolso", "sub_jur_geral_reintegracao_posse"].some(a.temBase) },
@@ -187,7 +187,8 @@ async function juridicoResumo() {
 
 /* ---------------- Telas e Base de conhecimento ---------------- */
 function buscaTelas(acesso, busca) {
-  const termos = dobra(busca).split(/\s+/).filter((t) => t.length > 2);
+  // 15/12/2026: palavras longas sem as 2 últimas letras ("aprovar" acha "Aprovações", "contratos" acha "contrato").
+  const termos = dobra(busca).split(/\s+/).filter((t) => t.length > 2).map((t) => t.length > 5 ? t.slice(0, -2) : t);
   // Mais palavras em comum primeiro.
   const pontos = (txt) => !termos.length ? 1 : termos.filter((t) => dobra(txt).indexOf(t) >= 0).length;
   const pode = [], sem = [];
@@ -571,7 +572,11 @@ module.exports = async function handler(req, res) {
       const C = require("./cliente-config"), teste = acesso.admin && C.VOZES.some((x) => x.id === corpo.vozTeste);
       const voz = teste ? corpo.vozTeste : I.voz, vel = teste && Number.isFinite(Number(corpo.velocidade)) ? Math.max(-30, Math.min(30, Math.round(Number(corpo.velocidade)))) : I.velocidade;
       const fala = teste ? "Olá! Sou " + String(corpo.nome || I.nome).slice(0, 40) + ", o assistente interno da Moura Leite. Neste mês foram 32 lotes vendidos e 4 distratos." : String(corpo.texto || "");
-      const o = await V.sintetizar(fala.slice(0, V.MAX_TEXTO), { voz, velocidade: vel, resumirNumeros: true });
+      const t0 = Date.now();
+      let o;
+      try { o = await V.sintetizar(fala.slice(0, V.MAX_TEXTO), { voz, velocidade: vel, resumirNumeros: true }); }
+      catch (e) { console.warn("[pergunte] voz falhou", JSON.stringify({ email, chars: fala.length, ms: Date.now() - t0, erro: String(e && e.message || e).slice(0, 160) })); throw e; }
+      console.log("[pergunte] voz", JSON.stringify({ email, chars: fala.length, ms: Date.now() - t0, kb: Math.round(String(o.audio || "").length * 0.75 / 1024) }));
       return responder(res, 200, { audio: o.audio, tipo: o.tipo });
     }
     if (corpo.acao === "areas") {

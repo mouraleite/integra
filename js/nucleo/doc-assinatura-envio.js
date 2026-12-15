@@ -139,7 +139,9 @@
     async registrar(o, clicksign) {
       const D = window.DocAssinaturaApp;
       let row = null;
-      if (D && typeof D.registrar === "function") {
+      // 15/12/2026: a tela que já registrou o documento (ex.: aditamento) manda o registro; não duplica a linha.
+      if (o.registro) { try { row = await o.registro; } catch (e) { row = null; } }
+      if (!row && D && typeof D.registrar === "function") {
         row = await D.registrar({ tipo: o.tipo, cliente: o.cliente, titulo: o.titulo, unidade: o.unidade, arquivo: o.nomeArquivo,
           centroId: o.centroId, centroNome: o.centroNome, titularId: o.titularId, titularNome: o.cliente, bytes: o.bytes });
       }

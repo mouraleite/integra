@@ -330,7 +330,7 @@
         <div class="rk-top-num"><b>${int(lista.length)}</b><span>${lista.length === 1 ? "lote" : "lotes"}</span><em>${rs(valor)} em atraso</em></div></div></div>
       <div class="rk-top-barra">${faixas.filter((x) => x.n).map((x) => `<i class="${x.cls}" style="width:${(x.n / totN * 100).toFixed(1)}%"></i>`).join("")}</div>
       <div class="rk-top-faixas">${faixas.map((x) => `<button type="button" class="rk-faixa ${x.cls}${est.prazo === x.id ? " on" : ""}" data-prazo="${x.id}"${x.n ? "" : " disabled"}>
-        <span class="rk-faixa-bola"></span><span class="rk-faixa-nome">${x.nome}</span><b>${int(x.n)}</b><small>${x.n ? rs(x.v) : "—"}</small></button>`).join("")}</div>
+        <span class="rk-faixa-bola"></span><span class="rk-faixa-nome">${x.nome}</span><b>${int(x.n)}</b><small>${x.n ? rs(x.v) : "—"}</small><span class="rk-faixa-seta">${x.n ? "›" : ""}</span></button>`).join("")}</div>
       ${nSusp || nProrr ? `<div class="rk-top-pe">${nSusp ? `<button type="button" data-f="susp">${int(nSusp)} com cláusula suspensiva</button>` : ""}${nProrr ? `<button type="button" data-f="prorr">${int(nProrr)} ${nProrr === 1 ? "prorrogado" : "prorrogados"}</button>` : ""}</div>` : ""}
     </section>`;
     const chips = FILTROS.map((f) => `<button type="button" class="rk-chip${est.filtro === f.id ? " on" : ""}" data-f="${f.id}">${esc(f.nome)} <b>${int(base0.filter(f.f).length)}</b></button>`).join("");
@@ -362,22 +362,25 @@
         <input type="range" id="rk-min" min="0" max="180" step="5" value="${est.minAtraso}">
         <small>${est.minAtraso ? `${int(comAtraso.length)} lotes com mais de ${int(est.minAtraso)} dias de atraso` : "Arraste para ver só quem tem mais dias de atraso"}</small>
       </div>
-      <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
+      <div class="card rk-graf"><div class="vd-tit">Quantos podem cair por mês${fPrazo ? ` <small class="rk-graf-filtro">${esc(fPrazo.nome)} <button type="button" data-prazo="${fPrazo.id}">✕</button></small>` : ""}</div><div class="rk-graf-box"><canvas id="rk-chart"></canvas></div>
         <small class="rk-graf-dica">${colMes ? `Mostrando só ${esc(colMes.nome)}. <button type="button" id="rk-mes-x">Ver todos os meses</button>` : ""}</small></div>
-      <div class="card rk-emps">${linhas || `<p class="rk-vazio">Nenhum lote com esse filtro.</p>`}</div>
+      <div class="card rk-emps" id="rk-emps">${fPrazo ? `<div class="rk-emps-filtro"><span>Mostrando: <b>${esc(fPrazo.nome)}</b> · ${int(listaPrazo.length)} ${listaPrazo.length === 1 ? "lote" : "lotes"}</span><button type="button" data-prazo="${fPrazo.id}">✕ Ver todos</button></div>` : ""}${linhas || `<p class="rk-vazio">Nenhum lote com esse filtro.</p>`}</div>
       <details class="rk-regra"><summary>Como a data é prevista</summary>
         0% pago = sinal não pago. Entrada = parcela de entrada Webro em atraso. NEX (notificação extrajudicial) entregue: cai 30 dias depois da entrega; NEX enviada: ≈ 45 dias depois do envio; sem NEX: a carta sai aos 31 dias de atraso e cai ≈ 45 dias depois. Cláusula suspensiva: suspende quando o atraso do sinal chega ao prazo do contrato. Sub judice fica fora. Prorrogação: o gerente comercial adia a suspensão por 7 dias úteis, com motivo. Mesma regra do relatório de início de contratos.<br>NEX = notificação extrajudicial: a carta que avisa o cliente que o contrato será cancelado se a dívida não for paga no prazo.
       </details>`;
 
     raiz.querySelector("#rk-recalc").onclick = recalcular;
-    desenharGrafico(base, cols);
+    desenharGrafico(fPrazo ? base.filter(fPrazo.f) : base, cols);
     const mesX = raiz.querySelector("#rk-mes-x");
     if (mesX) mesX.onclick = () => { est.mes = ""; pintar(); };
     const min = raiz.querySelector("#rk-min");
     min.oninput = () => { const v = raiz.querySelector("#rk-min-v"); if (v) v.textContent = +min.value ? int(+min.value) + " dias" : "todos"; };
     min.onchange = () => { est.minAtraso = +min.value || 0; pintar(); };
     raiz.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { const f = b.getAttribute("data-f"); est.filtro = est.filtro === f ? "" : f; pintar(); }; });
-    raiz.querySelectorAll("[data-prazo]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-prazo"); est.prazo = est.prazo === v ? "" : v; pintar(); }; });
+    raiz.querySelectorAll("[data-prazo]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-prazo"); est.prazo = est.prazo === v ? "" : v; pintar();
+      // 15/12/2026: o toque na faixa leva direto à lista filtrada.
+      if (est.prazo) { const l = raiz.querySelector(".rk-graf"); if (l) l.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    }; });
     raiz.querySelectorAll("[data-motivo]").forEach((b) => { b.onclick = () => { const m = b.getAttribute("data-motivo"); est.motivo = est.motivo === m ? "" : m; pintar(); }; });
     ligarLotes(raiz, todos);
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.abertos[k] = !est.abertos[k]; pintar(); }; });

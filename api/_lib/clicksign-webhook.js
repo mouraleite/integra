@@ -33,7 +33,10 @@ function envelopeDe(json) {
     j.data && j.data.relationships && j.data.relationships.envelope && j.data.relationships.envelope.data && j.data.relationships.envelope.data.id,
     j.event && j.event.data && j.event.data.envelope && (j.event.data.envelope.id || j.event.data.envelope.key),
     j.document && (j.document.envelope_id || j.document.envelopeId),
-    j.envelope_id, j.envelopeId
+    j.envelope_id, j.envelopeId,
+    // 15/12/2026: o formato documentado (evento sign) traz só o documento: a chave dele também serve de busca.
+    j.document && typeof j.document === "object" && j.document.key,
+    j.data && j.data.document && (j.data.document.key || j.data.document.id)
   ].filter(Boolean).map(String);
   return c[0] || "";
 }

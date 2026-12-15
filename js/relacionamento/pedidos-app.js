@@ -97,7 +97,7 @@
       const img = (a) => /\.(jpe?g|png)$/i.test(a.caminho || "") ? `<a href="${esc(linkArq(a))}" target="_blank" rel="noopener"><img src="${esc(linkArq(a))}" alt="${esc(a.nome)}" loading="lazy"></a>` : `<a class="pa-pdf" href="${esc(linkArq(a))}" target="_blank" rel="noopener">📄 ${esc(a.nome || "Arquivo")}</a>`;
       const st = p.status || "novo";
       const acoes = p.tipo === "documento" && !d.envelopeId
-        ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="concluido">Concluir com resposta</button><button type="button" class="btn btn-primary" data-pa-acao="liberar">✅ Liberar ao cliente</button>`
+        ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="concluido">Concluir com resposta</button><button type="button" class="btn btn-primary" data-pa-acao="liberar">${d.modo === "assinatura" ? "✍️ Validar e enviar para assinatura" : "✅ Liberar ao cliente"}</button>`
         : p.tipo === "registro"
         ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="refazer">Pedir de novo</button><button type="button" class="btn btn-primary" data-pa-acao="confirmar">✅ Confirmar registro</button>`
         : `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-primary" data-pa-acao="concluido">Concluir com resposta</button>`;
@@ -213,6 +213,13 @@
           detalhe: Object.assign({}, p.detalhe || {}, { registroOk: true, confirmadoPor: quem(), confirmadoEm: agora }) };
       } else if (acao === "liberar") {
         if (((p.detalhe || {}).faltam || []).length) return falha("Faltou dado neste documento: gere pelo Integra e use Concluir com resposta.");
+        // Z126: documento que vai pela Clicksign (etapa do fluxo ou Documentos padrões): o servidor envia e registra.
+        if ((p.detalhe || {}).modo === "assinatura") {
+          bt.disabled = true;
+          try { const j = await apiSol({ acao: "doc-assinar", id: p.id }); Object.assign(p, { status: j.status, resposta: j.resposta, detalhe: j.detalhe }); this.fechar(); this.pintar(); }
+          catch (e) { bt.disabled = false; falha(e.message || String(e)); }
+          return;
+        }
         upd = { status: "concluido", resposta: txt || "Seu documento está pronto: toque em Baixar.", atendido_por: quem(), respondido_em: agora,
           detalhe: Object.assign({}, p.detalhe || {}, { liberado: true, liberadoPor: quem(), liberadoEm: agora }) };
       } else {

@@ -11,6 +11,7 @@ const { tabela } = require("../../lib/dados-servidor");
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { todayIsoSP } = require("../../lib/br-calendar");
 
+const Remade = require("../../lib/reneg-remade-core");
 const CAIXA_RECEBIMENTOS = "recebimentos@mouraleite.com.br";
 const ESPERA_BOLETO_MS = 4000;
 const so = (v) => String(v == null ? "" : v).replace(/\D/g, "");
@@ -119,6 +120,35 @@ function corpoSienge(corpo, hoje, opcoes) {
       conditionTypeId: c.conditionTypeId === "SA" && !opcoes.sinalPM ? "SA" : "PM"
     }))
   });
+}
+
+/* 14/12/2026: corpo no formato da equipe (lib/reneg-remade-core.js): lê o contrato de venda (indexador, tipo de juros
+   e taxa da condição PM, data do contrato) e a retroatividade do indexador no Sienge. Só leitura. */
+async function corpoEquipe(D, corpo, p, conf, hoje) {
+  const bill = Number(corpo.billReceivableId);
+  const j = await D.bol.sienge("/sales-contracts?receivableBillId=" + bill + "&limit=10").catch(() => null);
+  const lista = (j && (j.results || j.data)) || (Array.isArray(j) ? j : []);
+  const ct = lista.find((c) => Number(c.receivableBillId) === bill) || lista[0] || null;
+  if (!ct) throw new Error("Não achei o contrato de venda do título no Sienge para copiar o indexador e o juros.");
+  const k = Remade.condicaoDoContrato(ct);
+  let retro = 0;
+  if (k.indexerId != null) {
+    const ix = await D.bol.sienge("/indexers/" + encodeURIComponent(k.indexerId)).catch(() => null);
+    let r = ix && ix.revenueRetroactivity;
+    if (r == null) {
+      const todos = await D.bol.sienge("/indexers?limit=200").catch(() => null);
+      const achado = ((todos && todos.results) || []).find((x) => String(x.id) === String(k.indexerId));
+      r = achado && achado.revenueRetroactivity;
+    }
+    retro = Number(r) || 0;
+  }
+  let numero = 1;
+  try {
+    const props = await D.tab("reneg_propostas").listar({ filtros: [["customer_id", "eq", String(p.customerId)]], limite: 100 });
+    numero = (props || []).filter((x) => x && x.siengeRenegEm).length + 1;
+  } catch (e) {}
+  const qtd = String(corpo.installments || "").split(/[,/]/).filter(Boolean).length;
+  return Remade.montarRemade(corpo, k, retro, { hoje, numeroAcordo: numero, valorAtraso: conf && conf.soma, qtdParcelas: qtd, codigo: p.codigoAuth });
 }
 
 /* Só leitura: o que o título tem no Sienge que possa travar o reparcelamento (sem dados pessoais). */
@@ -236,22 +266,16 @@ async function concluir(D, titulo, corpoReq, email, nomeUsuario) {
       // 14/12/2026: antes de lançar, confere as parcelas do acordo no Sienge; o 500 do Sienge vem sem motivo.
       const conf = await conferirParcelasRemade(D, corpo).catch(() => null);
       if (conf && conf.bloqueio) return { ok: false, etapa: 8, motivo: conf.bloqueio };
+      let env = null;
       try {
-        const env = corpoSienge(corpo, hoje);
-        try {
-          await D.bol.sienge("/remade-installments", { method: "POST", body: env });
-        } catch (e1) {
-          // 14/12/2026: o Sienge pede confirmLastReadjustmentDateChange em título com correção anual (parâmetro 291);
-          // sem ele pode responder 500 sem motivo. Tenta mais uma vez sem alterar a data do último reajuste.
-          // 14/12/2026: se o Sienge não aceitar o sinal como SA, tenta com o sinal também como PM.
-          if (!(e1 && e1.status === 500) || !(corpo.paymentConditions || []).some((c) => c.conditionTypeId === "SA")) throw e1;
-          await D.bol.sienge("/remade-installments", { method: "POST", body: corpoSienge(corpo, hoje, { sinalPM: true }) });
-        }
+        env = await corpoEquipe(D, corpo, p, conf, hoje);
+        if (!env.paymentConditions.length) return { ok: false, etapa: 8, motivo: "O acordo não tem parcelas depois do sinal para reparcelar." };
+        await D.bol.sienge("/remade-installments", { method: "POST", body: Remade.paraEnvio(env) });
       } catch (e) {
         const diag = await diagnosticoRemade(D, corpo).catch((x) => "diagnóstico falhou: " + ((x && x.message) || x));
         try { console.log("[reneg-final] remade diagnostico", JSON.stringify({ titulo, diag })); } catch (x) {}
         if (conf) conf.resumo = (conf.resumo || "") + " · " + diag;
-        try { console.log("[reneg-final] remade recusado", JSON.stringify({ titulo, status: e && e.status, conf: conf && conf.resumo, enviado: Object.assign({}, corpoSienge(corpo, hoje), { installments: undefined }), conds: (corpo.paymentConditions || []).map((c) => [c.conditionTypeId, c.installmentsNumber, c.firstPayment, c.totalValue]) })); } catch (x) {}
+        try { console.log("[reneg-final] remade recusado", JSON.stringify({ titulo, status: e && e.status, conf: conf && conf.resumo, enviado: env ? Object.assign({}, Remade.paraEnvio(env), { installments: undefined, remadeDescription: undefined }) : null, conds: (corpo.paymentConditions || []).map((c) => [c.conditionTypeId, c.installmentsNumber, c.firstPayment, c.totalValue]) })); } catch (x) {}
         return { ok: false, etapa: 8, motivo: "O Sienge recusou o reparcelamento: " + ((e && e.message) || e) + (conf && conf.resumo ? " · Conferência: " + conf.resumo : "") };
       }
       await tabAuth.gravar(p.codigoAuth, { reparcelamentoEnviado: true, reparcelamentoEnviadoEm: new Date().toISOString() }, { merge: true });
@@ -397,4 +421,4 @@ async function handler(req, res, o) {
 }
 
 module.exports = handler;
-module.exports._t = { concluir, estado, documentos, corpoSienge, parcelaDoAcordo, mascararEmail };
+module.exports._t = { concluir, estado, documentos, corpoSienge, corpoEquipe, parcelaDoAcordo, mascararEmail };

@@ -52,6 +52,11 @@
 
   const CH_EST = "integra-black-list-estado-v1";
   const CSS = `
+  .bl-pop-ov { position: fixed; inset: 0; background: rgba(15,23,42,.5); z-index: 10060; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .bl-pop { background: #f8fafc; border-radius: 14px; width: min(1180px, 100%); max-height: 94vh; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15,23,42,.35); overflow: hidden; }
+  .bl-pop-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 18px; background: #fff; border-bottom: 1px solid #e2e8f0; }
+  .bl-pop-cab strong { color: #105436; font-size: 1.05rem; }
+  .bl-pop-corpo { overflow: auto; padding: 14px 18px; }
   #bl-root .bl-hist { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: .78rem; color: #64748b; }
   #bl-root .bl-hist button { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #bl-root .bl-hist button:hover { border-color: #1b8253; color: #1b8253; }
@@ -285,11 +290,21 @@
       this.atual = { cli, carregando: true };
       this.render();
       const id = String(cli.id);
+      const A = await this.diagnosticar(cli);
+      if (this.atual && String(this.atual.cli.id) === id) this.atual = A;
+      this.render();
+    },
+
+    /* Monta o diagnóstico do cliente (Sienge, estoque, jurídico, IPCA e score). Usado pela tela da Black list e pelo
+       pop-up do Painel SDR (15/12/2026). Devolve { cli, contratos, jur, res, ver, estoque, semSienge } ou { cli, erro }. */
+    async diagnosticar(cli) {
+      const id = String(cli.id);
       const S = typeof SiengeApiService !== "undefined" ? SiengeApiService : null;
       // Barra por etapa: anda sozinha até a resposta do Sienge, depois jurídico, IPCA e score.
       let pct = 12; const passo = (t, p) => { pct = Math.max(pct, p); progresso("bl-dload", t, pct); };
       const tick = setInterval(() => { if (pct < 28) passo("", pct + 2); }, 400);
       try {
+        if (!this._listaLida && !(this.lista.itens || []).length) { this._listaLida = true; await this.carregarLista(); }
         const [bills, fin] = await Promise.all([
           S ? S.getReceivableBills(id).catch(() => ({ results: [] })) : { results: [] },
           S ? S.getCustomerFinancialStatements(id).catch(() => ({ results: [] })) : { results: [] }
@@ -315,14 +330,36 @@
         const ver = ScoreCliente.vereditoVenda(res, { juridico: jur.status, juridicoData: jur.ultimaData, processosContra: jur.processosContra, blackList: this.naLista(id), contratos });
         passo("Pronto", 100);
         guardarScore(id, cli.name, res.semHistorico ? null : res.score, ver.nivel);
-        if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
+        return { cli, contratos, jur, res, ver, estoque: (est && est.data) || [], semSienge: !S || (!rbs.length && !deb.length) };
       } catch (e) {
         clearInterval(tick);
         console.warn("[Black list] diagnóstico", e);
-        if (this.atual && String(this.atual.cli.id) === id) this.atual = { cli, erro: e.message || String(e) };
+        return { cli, erro: e.message || String(e) };
       }
-      this.render();
     },
+
+    /* 15/12/2026: diagnóstico completo num pop-up, sem sair da tela (Painel SDR). */
+    async abrirPopup(cli) {
+      if (!cli || cli.id == null) return;
+      if (!document.getElementById("bl-css")) { const st = document.createElement("style"); st.id = "bl-css"; st.textContent = CSS; document.head.appendChild(st); }
+      let ov = document.getElementById("bl-pop");
+      if (!ov) { ov = document.createElement("div"); ov.id = "bl-pop"; ov.className = "bl-pop-ov"; document.body.appendChild(ov); }
+      const id = String(cli.id);
+      this._popId = id;
+      const pintar = (A) => {
+        ov.innerHTML = `<div class="bl-pop" role="dialog" aria-modal="true" aria-label="Diagnóstico do cliente">
+          <div class="bl-pop-cab"><strong>Diagnóstico completo</strong><button type="button" class="btn btn-fechar" data-blpopfechar>Fechar</button></div>
+          <div class="bl-pop-corpo" id="bl-root">${this.htmlDiagnostico(A, { popup: true })}</div></div>`;
+        ov.querySelectorAll("[data-blpopfechar]").forEach((b) => { b.onclick = () => this.fecharPopup(); });
+        ov.querySelectorAll("[data-blficha]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.fecharPopup(); window.viewCustomerCard(b.getAttribute("data-blficha")); }; });
+      };
+      ov.onclick = (e) => { if (e.target === ov) this.fecharPopup(); };
+      if (!this._popEsc) { this._popEsc = (e) => { if (e.key === "Escape" && document.getElementById("bl-pop")) this.fecharPopup(); }; document.addEventListener("keydown", this._popEsc); }
+      pintar({ cli, carregando: true });
+      const A = await this.diagnosticar(cli);
+      if (this._popId === id && document.getElementById("bl-pop")) pintar(A);
+    },
+    fecharPopup() { const ov = document.getElementById("bl-pop"); if (ov) ov.remove(); this._popId = null; },
 
     /* 11/12/2026: relatório por cidade de residência (sienge_customers.addresses[0].city). Só entram clientes que têm
        algum lote no estoque; cada um passa pelo mesmo diagnóstico (Sienge: score e veredito), 3 consultas por vez. */
@@ -883,15 +920,16 @@
       </div>`;
     },
 
-    htmlDiagnostico() {
-      const A = this.atual;
+    htmlDiagnostico(Ap, opts) {
+      const A = Ap || this.atual;
+      const popup = !!(opts && opts.popup);
       if (!A) return "";
       const c = A.cli;
       const cab = `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
         <div><h3 style="margin:0">${esc(c.name)}</h3><div class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</div></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${typeof window.viewCustomerCard === "function" ? `<button class="bl-bt" data-blficha="${esc(c.id)}">Abrir ficha completa</button>` : ""}
-          ${podeEditar() ? (this.naLista(c.id) ? `<button class="bl-bt rem" data-blsair="${esc(c.id)}">Retirar da black list</button>` : `<button class="bl-bt rem" data-blentrar="${esc(c.id)}">⛔ Incluir na black list</button>`) : ""}
+          ${podeEditar() && !popup ? (this.naLista(c.id) ? `<button class="bl-bt rem" data-blsair="${esc(c.id)}">Retirar da black list</button>` : `<button class="bl-bt rem" data-blentrar="${esc(c.id)}">⛔ Incluir na black list</button>`) : ""}
         </div></div>`;
       if (A.carregando) return `<div class="bl-card">${cab}${carregando("bl-dload", "Consultando contratos e parcelas no Sienge…", 12, "Montando o diagnóstico: Sienge, estoque, jurídico e score")}</div>`;
       if (A.erro) return `<div class="bl-card">${cab}<div class="bl-vazio">Não foi possível montar o diagnóstico: ${esc(A.erro)}</div></div>`;
@@ -1099,6 +1137,8 @@
     }
   };
 
+  // 14/12/2026: SDR › Reativação de carteira usa as mesmas contas e o mesmo cache por cidade.
+  App.util = { esc, doc, brl, toast, usuario, carregando, progresso, guardarScore, barraSc, faixaSc, lotesTxt, COR, VER };
   window.BlackListApp = App;
   document.addEventListener("tabChanged", (e) => { if (e.detail === "comercial-black-list") App.init(); });
 })();

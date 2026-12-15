@@ -198,6 +198,19 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real os botões são Ciente e Checar repasse.</p>`
     },
     {
+      id: "transf-avare",
+      nome: "Transferência Avaré pendente",
+      quando: "No login, em dia útil, quando há pagamento da parceria de Avaré pela conta final 1-6 sem a transferência de acerto depois de 2 dias úteis. No último dia útil do mês, abre com qualquer título do mês ainda aberto. Ciente dispensa o restante do dia.",
+      logica: "Lê os movimentos de caixa e banco da empresa 1 no Sienge. Título com o centro do parceiro (13701/13801 na Fase 1, 13901/14001 na Fase 2) pago pela 1-6 precisa de transferência de mesmo valor (diferença de até R$ 1,00) da conta da fase (final 6-6 ou 6-2) para a 1-6. A transferência pode cobrir um título, vários do mesmo dia ou tudo o que estava aberto. Abrir controle leva ao Fluxo de caixa diário, aba Transferência Avaré x MLDU.",
+      quem: "Analista de Pagadoria I.",
+      titulo: "Transferência Avaré pendente",
+      faixa: true,
+      corpo: `<p>Há pagamentos da parceria de Avaré feitos pela conta da MLDU (final 1-6) sem a transferência de acerto depois de 2 dias úteis.</p>
+        <div class="apa-item"><strong>Fase 2: a conta 98746-2 (final 6-2) precisa transferir R$ 401,58 para a 1-6</strong></div>
+        <div class="apa-item"><strong>Fase 2 · pago em 10/12/2026 · R$ 401,58</strong><span>Título 90441 · FORNECEDOR EXEMPLO · Atrasado</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real os botões são Ciente e Abrir controle.</p>`
+    },
+    {
       id: "esteira",
       nome: "Etapas vencidas na esteira",
       quando: "Todo dia às 08:00, enquanto a etapa continuar vencida. Se a pessoa entra depois, abre na hora. Fechar dispensa só aquele dia, inclusive depois de atualizar a página.",
@@ -313,7 +326,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

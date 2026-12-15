@@ -476,6 +476,7 @@ const ConfigUsersApp = {
         { id: "dashboard", label: "Dashboard", permBase: "sub_compras_geral_dashboard" },
         { id: "controle_financeiro", label: "Controle financeiro", permBase: "sub_compras_geral_controle_financeiro" },
         { id: "previsoes", label: "Follow-up de previsões", permBase: "sub_compras_geral_previsoes" },
+        { id: "aprovacoes", label: "Aprovações (pedidos e medições)", permBase: "sub_compras_geral_aprovacoes" },
         { id: "config", label: "Configurações", permBase: "sub_compras_geral_config" }
       ] }]
     },
@@ -573,6 +574,7 @@ const ConfigUsersApp = {
       submodules: [{ name: "Contábil", key: "sub_contabil_geral", actions: [
         { id: "demonstracoes", label: "DRE e Balanço", permBase: "sub_contabil_geral_demonstracoes" },
         { id: "organograma", label: "Organograma Societário", permBase: "sub_contabil_geral_organograma" },
+        { id: "carteira", label: "Mapa societário (carteira)", permBase: "sub_contabil_geral_carteira" },
         { id: "config", label: "Configurações", permBase: "sub_contabil_geral_config" }
       ] }]
     },
@@ -624,7 +626,8 @@ const ConfigUsersApp = {
     {
       name: "Gerencial", icon: "briefcase", key: "mod_gerencial",
       submodules: [
-        { name: "Prestação contas Ellenco", key: "sub_part_geral", actions: [{ id: "participacoes", label: "Prestação contas Ellenco" }] }
+        { name: "Prestação contas Ellenco", key: "sub_part_geral", actions: [{ id: "participacoes", label: "Prestação contas Ellenco" }] },
+        { name: "Carteira de recebíveis", key: "sub_ger_carteira", actions: [{ id: "carteira", label: "Carteira de recebíveis", permBase: "sub_ger_geral_carteira" }] }
       ]
     },
     {
@@ -636,9 +639,16 @@ const ConfigUsersApp = {
         { name: "Controle de comissão", key: "sub_com_comissao", actions: [{ id: "controle_comissao", label: "Controle de comissão", permBase: "sub_com_geral_controle_comissao" }] },
         { name: "Posição de estoque", key: "sub_com_estoque", actions: [{ id: "estoque", label: "Posição de estoque", permBase: "sub_com_geral_estoque" }] },
         { name: "Tabelas vigentes", key: "sub_com_tabelas", actions: [{ id: "tabelas_vigentes", label: "Tabelas vigentes", permBase: "sub_com_geral_tabelas_vigentes" }] },
-        { name: "Black list", key: "sub_com_black_list", actions: [{ id: "black_list", label: "Black list (diagnóstico do cliente)", permBase: "sub_com_geral_black_list" }] },
         { name: "Budget comercial", key: "sub_com_budget", actions: [{ id: "budget", label: "Budget comercial", permBase: "sub_com_geral_budget" }] },
         { name: "Configurações do budget", key: "sub_com_budget_config", actions: [{ id: "budget_config", label: "Configurações do budget comercial", permBase: "sub_com_geral_budget_config" }] }
+      ]
+    },
+    {
+      name: "SDR", icon: "radar", key: "mod_sdr",
+      submodules: [
+        { name: "Painel do SDR", key: "sub_sdr_painel", actions: [{ id: "painel", label: "Painel do SDR", permBase: "sub_sdr_geral_painel" }] },
+        { name: "Reativação de carteira", key: "sub_sdr_reativacao", actions: [{ id: "reativacao", label: "Reativação de carteira", permBase: "sub_sdr_geral_reativacao" }] },
+        { name: "Black list", key: "sub_com_black_list", actions: [{ id: "black_list", label: "Black list (diagnóstico do cliente)", permBase: "sub_com_geral_black_list" }] }
       ]
     },
     {

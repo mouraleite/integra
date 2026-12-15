@@ -9,6 +9,7 @@ const rotas = {
   "compromissario-prefeitura-email": require("./_lib/compromissario-prefeitura-email"),
   "tag-aprovada-email": require("./_lib/tag-aprovada-email"),
   "reneg-liberacao-email": require("./_lib/reneg-liberacao-email"),
+  "reneg-liberacao-conversa": require("./_lib/reneg-liberacao-conversa"),
   "central-email-confirmacoes": require("./_lib/central-email-confirmacoes"),
   // Público adimplentes/quitados da Central de e-mail (Posição de Estoque do Comercial).
   "central-email-publico": require("./_lib/central-email-publico"),
@@ -78,6 +79,7 @@ const rotas = {
   // Área do cliente (comprador): fica FORA do ROTAS_COM_LOGIN de propósito. Login por CPF + código enviado ao
   // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
   "cliente": require("./_lib/cliente"),
+  "cliente-confirmar": require("./_lib/cliente-cadastro-fluxo"),
   // Envios automáticos e lembretes que o cliente agenda: rotina diária (cron, CRON_SECRET).
   "cliente-agenda-rotina": require("./_lib/cliente-agenda"),
   // 13/12/2026: Relacionamento › Solicitações pelo app (login do Integra) e a rotina que confere assinaturas e o
@@ -86,6 +88,12 @@ const rotas = {
   "solicitacoes-app-rotina": require("./_lib/solicitacoes-app"),
   // 14/12/2026: Compras › Dashboard: batimento diário das notas (cron às 7h + rede de segurança; CRON_SECRET na rota).
   "compras-dashboard-rotina": require("./_lib/compras-dashboard-rotina"),
+  "carteira-rotina": require("./_lib/carteira-rotina"),
+  // Estimativa de repasse aos parceiros: rotina (cron, CRON_SECRET) e consulta/rodar pelo administrador (login).
+  "repasse-estimativa-rotina": require("./_lib/repasse-estimativa"),
+  "repasse-estimativa": require("./_lib/repasse-estimativa"),
+  "painel-pagamentos": require("./_lib/painel-pagamentos"),
+  "painel-pagamentos-rotina": require("./_lib/painel-pagamentos"),
   // Base de conhecimento do assistente (roteiro): login do Integra.
   "ia-base": require("./_lib/ia-base"),
   // Monitor do Conecta (Claude lê as conversas do dia): rotina (cron, CRON_SECRET) e "Rodar agora" (só administrador,
@@ -109,7 +117,10 @@ const rotas = {
   "checklist-estoque": require("./_lib/checklist-estoque"),
   // Sienge × CV e Reservas CV: rotina (cron, CRON_SECRET) e leitura no app/Integra (login).
   "cv-estoque-rotina": require("./_lib/cv-estoque"),
-  "cv-estoque": require("./_lib/cv-estoque")
+  "cv-estoque": require("./_lib/cv-estoque"),
+  // SDR no app de gestão: buscar cliente por nome ou CPF/CNPJ e ver o score (login + menu SDR).
+  "sdr-cliente": require("./_lib/sdr-cliente"),
+  "aprovacoes": require("./_lib/aprovacoes")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -121,7 +132,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa"
 ]);
 
 module.exports.config = {

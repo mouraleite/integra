@@ -61,12 +61,48 @@
 ]
 },
 {
-"tab": "comercial-black-list",
-"titulo": "Black list",
-"menu": "Comercial › Black list",
-"permissao": "sub_com_geral_black_list_acessar",
+"tab": "comercial-budget",
+"titulo": "Budget comercial",
+"menu": "Comercial › Budget comercial",
+"permissao": "sub_com_geral_budget_acessar",
 "grupos": [
 "mod_comercial"
+]
+},
+{
+"tab": "comercial-budget-config",
+"titulo": "Configurações do budget",
+"menu": "Comercial › Configurações do budget",
+"permissao": "sub_com_geral_budget_config_acessar",
+"grupos": [
+"mod_comercial"
+]
+},
+{
+"tab": "sdr-painel",
+"titulo": "Painel do SDR",
+"menu": "SDR › Painel do SDR",
+"permissao": "sub_sdr_geral_painel_acessar",
+"grupos": [
+"mod_sdr"
+]
+},
+{
+"tab": "sdr-reativacao",
+"titulo": "Reativação de carteira",
+"menu": "SDR › Reativação de carteira",
+"permissao": "sub_sdr_geral_reativacao_acessar",
+"grupos": [
+"mod_sdr"
+]
+},
+{
+"tab": "comercial-black-list",
+"titulo": "Black list",
+"menu": "SDR › Black list",
+"permissao": "sub_com_geral_black_list_acessar",
+"grupos": [
+"mod_sdr"
 ]
 },
 {
@@ -97,8 +133,17 @@
 ]
 },
 {
+"tab": "compras-aprovacoes",
+"titulo": "Aprovações",
+"menu": "Compras › Aprovações",
+"permissao": "sub_compras_geral_aprovacoes_acessar",
+"grupos": [
+"mod_compras"
+]
+},
+{
 "tab": "compras-config",
-"titulo": "Calendário de vencimento de títulos a pagar",
+"titulo": "Calendário de vencimento e política de documentos",
 "menu": "Compras › Configurações",
 "permissao": "sub_compras_geral_config_acessar",
 "grupos": [
@@ -137,6 +182,15 @@
 "titulo": "Organograma Societário",
 "menu": "Contábil › Organograma Societário",
 "permissao": "sub_contabil_geral_organograma_acessar",
+"grupos": [
+"mod_contabil"
+]
+},
+{
+"tab": "carteira-societaria",
+"titulo": "Mapa societário (carteira)",
+"menu": "Contábil › Mapa societário (carteira)",
+"permissao": "sub_contabil_geral_carteira_acessar",
 "grupos": [
 "mod_contabil"
 ]
@@ -688,6 +742,15 @@
 ]
 },
 {
+"tab": "carteira-recebiveis",
+"titulo": "Carteira de recebíveis",
+"menu": "Gerencial › Carteira de recebíveis",
+"permissao": "sub_ger_geral_carteira_acessar",
+"grupos": [
+"mod_gerencial"
+]
+},
+{
 "tab": "participacoes",
 "titulo": "Prestação contas Ellenco",
 "menu": "Gerencial › Prestação contas Ellenco",
@@ -716,8 +779,8 @@
 },
 {
 "tab": "processo-contra",
-"titulo": "Novo processo",
-"menu": "Jurídico › Novo processo",
+"titulo": "Processos",
+"menu": "Jurídico › Processos",
 "permissao": "sub_jur_geral_processo_contra_acessar",
 "grupos": [
 "mod_juridico"
@@ -841,6 +904,15 @@
 ]
 },
 {
+"tab": "relacionamento_pedidos_app",
+"titulo": "Pedidos do app",
+"menu": "Relacionamento › Pedidos do app",
+"permissao": "sub_rel_geral_pedidos_app_acessar",
+"grupos": [
+"mod_rel"
+]
+},
+{
 "tab": "relacionamento_obras",
 "titulo": "Previsão de obras",
 "menu": "Relacionamento › Previsão de obras",
@@ -851,8 +923,8 @@
 },
 {
 "tab": "relacionamento_base_conhecimento",
-"titulo": "Base de conhecimento",
-"menu": "Relacionamento › Base de conhecimento",
+"titulo": "MonitoriA",
+"menu": "Relacionamento › MonitoriA",
 "permissao": "sub_rel_geral_base_conhecimento_acessar",
 "grupos": [
 "mod_rel"
@@ -968,9 +1040,27 @@
 },
 {
 "tab": "suporte",
-"titulo": "Suporte",
-"menu": "Suporte",
-"permissao": "mod_suporte",
+"titulo": "Suporte interno",
+"menu": "Suporte › Suporte interno",
+"permissao": "sub_suporte_geral_chamados_acessar",
+"grupos": [
+"mod_suporte"
+]
+},
+{
+"tab": "roadmap",
+"titulo": "Suporte agente",
+"menu": "Suporte › Suporte agente",
+"permissao": "sub_seg_geral_roadmap_acessar",
+"grupos": [
+"mod_suporte"
+]
+},
+{
+"tab": "app-cli-seguranca",
+"titulo": "Configurações gerais do app",
+"menu": "Configurações gerais do app",
+"permissao": "mod_cfg_app_cliente",
 "grupos": []
 },
 {
