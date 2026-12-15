@@ -8,7 +8,7 @@
      Progresso da leitura em comercial/cv_leitura.
 
    /api/cv-estoque  (login do Integra, conferido no gateway)
-     GET ?acao=divergencias | ?acao=reservas      -> documento gravado
+     GET ?acao=divergencias | ?acao=reservas      -> documento gravado (reservas: em andamento em l; vendas do SDR em vsdr)
      GET ?acao=campos     (só administrador)      -> nomes dos campos do CV e valores das situações (sem dados pessoais)
      POST { acao: "rodar" } (só administrador)    -> roda uma parte da leitura agora
      POST { acao: "atualizar" } (quem vê Reservas CV) -> lê as reservas agora (freio de 5 min e trava contra leitura dupla)
@@ -109,12 +109,15 @@ async function rodar(opcoes) {
   const R0 = L.reservas;
   const reservasDevidas = o.parte === "reservas" || !R0 || !R0.feito || agora - new Date(R0.em || 0) >= RESERVAS_CADA_MS || (o.forcar && o.parte !== "unidades");
   if (reservasDevidas && o.parte !== "unidades") {
-    if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], feito: false };
+    if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], v: [], feito: false };
     const R = L.reservas;
     try {
       // 12/12/2026: cada reserva leva o detalhe (campos do CV sem dados pessoais) e as cores de situação que vierem nela.
       await lerPaginas("/v1/cvdw/reservas", R, (lista) => {
         R.cores = Object.assign(R.cores || {}, Core.coresDasReservas(lista));
+        // 15/12/2026: vendas do SDR dos últimos 24 meses (tela SDR › Vendas SDR), na mesma leitura.
+        const desdeSdr = (Number(hoje.slice(0, 4)) - 2) + hoje.slice(4, 7) + "-01";
+        lista.forEach((x) => { const v = Core.compactarVendaSdr(x, desdeSdr); if (v) (R.v = R.v || []).push(v); });
         lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x).concat([Core.detalheReserva(x), String(x.tipovenda || "").slice(0, 60), String(x.midia || "").slice(0, 60)])); });
       }, fim, o);
     } catch (e) { log.erro = e.message; }
@@ -122,9 +125,9 @@ async function rodar(opcoes) {
     log.pagina = R.pagina; log.total = R.total; log.feito = !!R.feito;
     if (R.feito) {
       if (!L.workflow || L.workflow.dia !== hoje) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
-      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
+      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, vsdr: R.v || [], cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
       log.emAndamento = R.l.length; log.em = agora.toISOString();
-      R.l = [];
+      R.l = []; R.v = [];
     }
     log.etapa = "reservas";
     if (!R.feito || o.parte === "reservas" || Date.now() > fim - 10000) { await salvar(); return log; }
@@ -240,7 +243,7 @@ async function podeReservas(req, email, sb) {
   if (!perfis.length) return false;
   const r = await (sb || supabaseAdmin()).from("perfis").select("permissoes").in("nome", perfis);
   if (r.error) throw new Error(r.error.message);
-  return (r.data || []).some((p) => p && p.permissoes && ["_acessar", "_visualizar", "_editar"].some((a) => p.permissoes["sub_com_geral_dashboard" + a] === true));
+  return (r.data || []).some((p) => p && p.permissoes && ["_acessar", "_visualizar", "_editar"].some((a) => (p.permissoes["sub_com_geral_dashboard" + a] === true || p.permissoes["sub_sdr_geral_vendas" + a] === true)));
 }
 
 module.exports = async function handler(req, res) {
