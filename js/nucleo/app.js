@@ -13173,14 +13173,26 @@ window.handleZeropaidAutocomplete = function() {
   window.scheduleFilaTextSearch("zeropaid");
 };
 
+/** 15/12/2026: passo que não é essencial para montar a fila não segura a carga mais que ms. */
+window.filaComLimite = function(promessa, ms, nome) {
+  let t;
+  return Promise.race([Promise.resolve(promessa).finally(() => clearTimeout(t)), new Promise((res) => { t = setTimeout(() => { console.warn("[Fila] " + nome + " passou de " + Math.round(ms / 1000) + " s: segue sem esperar."); res(null); }, ms); })]);
+};
 async function loadDashboardData(forceRefresh = false) {
     const filterOnly = AppState.defaultersLoaded && !forceRefresh;
+    // 15/12/2026: carga presa (ex.: banco fora do ar no meio) destrava depois de 90 s; antes o clique só marcava pendente.
+    if (window._isDefaultersLoading && window._filaCargaDesde && Date.now() - window._filaCargaDesde > 90000) {
+      console.warn("[Fila] Carga anterior presa há " + Math.round((Date.now() - window._filaCargaDesde) / 1000) + " s: destravando.");
+      window._isDefaultersLoading = false;
+    }
     if (window._isDefaultersLoading) {
       if (forceRefresh) window._filaForcePending = true;
       else window._filaSearchPending = true;
       return;
     }
     window._isDefaultersLoading = true;
+    window._filaCargaDesde = Date.now();
+    window._filaUltimoErro = "";
     try {
       if (window.EmpresasApp && typeof EmpresasApp.ensureDefaultCobrancaFlags === "function") {
         EmpresasApp.ensureDefaultCobrancaFlags();
@@ -13195,7 +13207,7 @@ async function loadDashboardData(forceRefresh = false) {
         } catch (e) {}
       }
       if (!filaJaPronta && typeof window.carregarRenegPropostas === "function") {
-        await window.carregarRenegPropostas().catch(() => null);
+        await window.filaComLimite(window.carregarRenegPropostas().catch(() => null), 15000, "propostas de renegociação");
       } else if (typeof window.carregarRenegPropostas === "function") {
         window.carregarRenegPropostas().then(() => {
           if (window._filaRenegRepintou || window._isDefaultersLoading || !AppState.dashboardRendered) return;
@@ -13205,6 +13217,7 @@ async function loadDashboardData(forceRefresh = false) {
       }
       await _loadDashboardData_Impl(force);
     } catch (e) {
+      window._filaUltimoErro = String((e && e.message) || e).slice(0, 200);
       console.error("[Fila] Não terminou de montar", e);
       const body = document.getElementById("defaulters-table-body");
       if (body && body.querySelector(".loading-spinner")) {
@@ -13547,7 +13560,7 @@ window.applyAdvFiltersTo = (sourceList) => {
 
 async function _loadDashboardData_Impl(forceRefresh = false) {
   if (typeof window.loadSubjudiceIntegra === "function") {
-    try { await window.loadSubjudiceIntegra(); } catch (e) {}
+    try { await window.filaComLimite(window.loadSubjudiceIntegra(), 15000, "lista de sub judice do Integra"); } catch (e) {}
   }
   window._dashboardForceRefresh = forceRefresh;
   let filaPronta = null;
@@ -23937,9 +23950,10 @@ function renegFuturasOrdenadas(bills) {
 }
 
 window.RENEG_MODALIDADE_PADRAO = {
-  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30 },
-  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110 },
-  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6 }
+  // 15/12/2026: sinalMinValor = piso da entrada em R$ (vale o maior entre o percentual e este valor).
+  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30, sinalMinValor: 500 },
+  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110, sinalMinValor: 500 },
+  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6, sinalMinValor: 500 }
 };
 
 window.renegModalidadesConfig = function() {
@@ -24001,18 +24015,37 @@ function renegFmtPct(p) {
   return n.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
 
-/** Valor fechado do sinal: fica na alçada e pode baixar até 1 ponto percentual do mínimo, para arredondar. */
-function renegLerSinal(grossDebt, minPct, maxPct) {
+/** 15/12/2026: percentual mínimo efetivo da entrada: o maior entre o % da alçada e o piso em R$ (limitado à dívida).
+    Arredonda para cima em 2 casas, para a lista cair no valor do piso (ex.: R$ 500 de R$ 1.200 = 41,67%). */
+function renegSinalMinEfetivo(grossDebt, minPct, valorMin) {
+  const bruto = Number(grossDebt) || 0;
+  const pct = Math.max(0, Number(minPct) || 0);
+  const v = Math.max(0, Number(valorMin) || 0);
+  if (!(bruto > 0.009) || !(v > 0.009)) return pct;
+  const pctValor = Math.min(100, Math.ceil(v / bruto * 10000 - 1e-6) / 100);
+  return Math.max(pct, pctValor);
+}
+window.renegSinalMinEfetivo = renegSinalMinEfetivo;
+
+/** Valor fechado do sinal: fica na alçada e pode baixar até 1 ponto percentual do mínimo, para arredondar.
+    15/12/2026: com o piso em R$ (opts.valorMin) mandando, o mínimo é o próprio valor (sem a folga de 1%). */
+function renegLerSinal(grossDebt, minPct, maxPct, opts) {
+  opts = opts || {};
   const bruto = Number(grossDebt) || 0;
   const minimo = Math.max(0, Number(minPct) || 0);
   const maximo = Math.max(minimo, Number(maxPct) || 100);
-  const piso = Math.max(0, minimo - 1);
+  const pctAlcada = opts.pctAlcada != null ? Math.max(0, Number(opts.pctAlcada) || 0) : minimo;
+  const valorPiso = Math.min(bruto, Math.max(0, Number(opts.valorMin) || 0));
+  const pisoManda = valorPiso > 0.009 && valorPiso > Math.round(bruto * (pctAlcada / 100) * 100) / 100 + 0.004;
+  const piso = pisoManda ? minimo : Math.max(0, minimo - 1);
   const sel = document.getElementById("reneg-sinal-pct");
   const inp = document.getElementById("reneg-sinal-valor");
   const faixa = document.getElementById("reneg-sinal-faixa");
   const pctLista = Number(sel && sel.value);
   let pct = Number.isFinite(pctLista) ? pctLista : minimo;
   let valor = Math.round(bruto * (pct / 100) * 100) / 100;
+  // Na opção mínima com o piso em R$ mandando, a entrada é o próprio piso (41,67% de R$ 1.200 daria R$ 500,04).
+  if (pisoManda && pct <= minimo + 0.001) valor = Math.round(valorPiso * 100) / 100;
   let aviso = "";
   let ok = true;
   if (window._renegSinalModo === "valor" && inp && bruto > 0.009) {
@@ -24022,11 +24055,13 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
       aviso = "Informe o valor do sinal.";
     } else {
       const centavos = Math.round(digitado * 100) / 100;
-      const minVal = Math.round(bruto * (piso / 100) * 100) / 100;
+      const minVal = pisoManda ? Math.round(valorPiso * 100) / 100 : Math.round(bruto * (piso / 100) * 100) / 100;
       const maxVal = Math.round(bruto * (maximo / 100) * 100) / 100;
       if (centavos + 0.001 < minVal || centavos - 0.001 > maxVal) {
         ok = false;
-        aviso = "Esse valor sai da alçada. O sinal precisa ser de pelo menos " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%)" + (maximo < 100 ? " e no máximo " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%)" : "") + ". O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
+        aviso = pisoManda
+          ? "Esse valor sai da alçada. A entrada mínima é de " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + ": o percentual da alçada (" + renegFmtPct(pctAlcada) + "%) daria só " + (Math.round(bruto * pctAlcada) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + "."
+          : "Esse valor sai da alçada. O sinal precisa ser de pelo menos " + minVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(piso) + "%)" + (maximo < 100 ? " e no máximo " + maxVal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " (" + renegFmtPct(maximo) + "%)" : "") + ". O mínimo da alçada é " + renegFmtPct(minimo) + "% e há 1% de folga para arredondar.";
       } else {
         valor = centavos;
         pct = bruto > 0.009 ? (valor / bruto) * 100 : 0;
@@ -24040,6 +24075,9 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
     if (aviso) {
       faixa.textContent = aviso;
       faixa.style.color = "#b91c1c";
+    } else if (pisoManda) {
+      faixa.textContent = "Entrada mínima de " + valorPiso.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + (valorPiso + 0.009 < bruto ? "" : " (a dívida inteira)") + ": o percentual da alçada (" + renegFmtPct(pctAlcada) + "%) daria só " + (Math.round(bruto * pctAlcada) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + "." + (window._renegSinalModo === "valor" ? " Equivale a " + renegFmtPct(pct) + "% do total." : "");
+      faixa.style.color = "#92400e";
     } else if (window._renegSinalModo === "valor" && bruto > 0.009) {
       faixa.textContent = "Equivale a " + renegFmtPct(pct) + "% do total. Alçada a partir de " + renegFmtPct(minimo) + "%, com folga até " + renegFmtPct(piso) + "% para valor fechado.";
       faixa.style.color = "#64748b";
@@ -24053,6 +24091,7 @@ function renegLerSinal(grossDebt, minPct, maxPct) {
   if (!ok && window._renegSinalModo === "valor") {
     pct = Number.isFinite(pctLista) ? pctLista : minimo;
     valor = Math.round(bruto * (pct / 100) * 100) / 100;
+    if (pisoManda && pct <= minimo + 0.001) valor = Math.round(valorPiso * 100) / 100;
   }
   return { pct: pct, valor: valor, ok: ok };
 }
@@ -24082,11 +24121,13 @@ function renegPreencherSinal(min, max) {
   const cur = Number(sel.value);
   const values = [];
   for (let p = Math.ceil(lo); p <= Math.floor(hi); p += 5) values.push(p);
-  if (!values.length || values[0] !== Math.round(lo)) values.unshift(Math.round(lo));
+  // 15/12/2026: mínimo quebrado (piso em R$, ex.: 41,67%) entra exato, para a entrada cair no piso.
+  const loOpt = Math.abs(lo - Math.round(lo)) > 0.001 ? Math.round(lo * 100) / 100 : Math.round(lo);
+  if (!values.length || values[0] !== loOpt) values.unshift(loOpt);
   if (values[values.length - 1] !== Math.round(hi)) values.push(Math.round(hi));
   const uniq = [...new Set(values)].filter((v) => v + 0.001 >= lo && v - 0.001 <= hi).sort((a, b) => a - b);
   if (!uniq.length) uniq.push(Math.round(lo));
-  sel.innerHTML = uniq.map((v) => `<option value="${v}">${v}%</option>`).join("");
+  sel.innerHTML = uniq.map((v) => `<option value="${v}">${renegFmtPct(v)}%</option>`).join("");
   let pick = uniq.find((v) => v === cur);
   if (pick == null) pick = uniq.find((v) => v >= cur) || uniq[uniq.length - 1];
   sel.value = String(pick);
@@ -24217,7 +24258,9 @@ function renegAplicarFaixaModalidade() {
   const semFuturas = renegContratoSemFuturas();
   if (semFuturas) {
     const mins = ["somar", "diluir", "deslocar"].filter((k) => perm[k]).map((k) => Number(mods[k].sinalMin) || 0);
-    mods.deslocar = Object.assign({}, mods.deslocar, { sinalMin: mins.length ? Math.min.apply(null, mins) : (Number(mods.deslocar.sinalMin) || 0) });
+    const pisosR = ["somar", "diluir", "deslocar"].filter((k) => perm[k]).map((k) => Number(mods[k].sinalMinValor) || 0);
+    mods.deslocar = Object.assign({}, mods.deslocar, { sinalMin: mins.length ? Math.min.apply(null, mins) : (Number(mods.deslocar.sinalMin) || 0),
+      sinalMinValor: pisosR.length ? Math.min.apply(null, pisosR) : (Number(mods.deslocar.sinalMinValor) || 0) });
     perm = Object.assign({}, perm, { deslocar: true, somar: false, diluir: false });
   }
   const sel = document.getElementById("reneg-payment-method");
@@ -24632,7 +24675,15 @@ function calculateRenegotiation() {
   const discountPct = Number(document.getElementById("reneg-discount-pct").value) || 0;
   const cenario = renegCenarioAtual();
   const faixaMod = modsReneg[cenario] || {};
-  const ruleSinalMin = cenario === "cartao" ? 0 : (Number(faixaMod.sinalMin) || 0);
+  const ruleSinalMinPct = cenario === "cartao" ? 0 : (Number(faixaMod.sinalMin) || 0);
+  // 15/12/2026: piso da entrada em R$ (Regras de negociação): vale o maior entre o percentual e o valor.
+  const ruleSinalMinValor = cenario === "cartao" ? 0 : Math.max(0, Number(faixaMod.sinalMinValor) || 0);
+  const grossPiso = (() => {
+    const pr = selectedBills.reduce((acc, b) => acc + (b.value || 0), 0);
+    const co = selectedBills.reduce((acc, b) => acc + (b.computedCorrected || b.value || 0), 0);
+    return pr + (co - pr) * (1 - discountPct / 100);
+  })();
+  const ruleSinalMin = renegSinalMinEfetivo(grossPiso, ruleSinalMinPct, ruleSinalMinValor);
   // Sinal sem teto: acima do mínimo da alçada, qualquer valor é liberado.
   const ruleSinalMax = 100;
   const ruleMaxParcelas = cenario === "somar" ? Math.max(1, Number(faixaMod.maxParcelas) || 6) : 360;
@@ -24682,7 +24733,7 @@ function calculateRenegotiation() {
   const principalCedo = selectedBills.reduce((acc, b) => acc + (b.value || 0), 0);
   const corrigidoCedo = selectedBills.reduce((acc, b) => acc + (b.computedCorrected || b.value || 0), 0);
   const grossCedo = principalCedo + (corrigidoCedo - principalCedo) * (1 - discountPct / 100);
-  const sinalLido = isCartao ? { pct: 0, valor: 0, ok: true } : renegLerSinal(grossCedo, ruleSinalMin, ruleSinalMax);
+  const sinalLido = isCartao ? { pct: 0, valor: 0, ok: true } : renegLerSinal(grossCedo, ruleSinalMin, ruleSinalMax, { pctAlcada: ruleSinalMinPct, valorMin: ruleSinalMinValor });
   let sinalPct = sinalLido.pct;
   const sinalValorInformado = isCartao ? 0 : sinalLido.valor;
   if (isCartao) {

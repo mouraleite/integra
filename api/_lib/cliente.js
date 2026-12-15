@@ -1118,9 +1118,10 @@ async function simularAntecipacao(s, corpo) {
    renegModalidadePermitida, renegContarAcordos, renegContractMonthlyRate, renegPricePmt), lidas de
    configuracoes.crm_moura_negotiation_rules. O cliente simula e manda o pedido; a cobrança confirma. */
 const RENEG_PADRAO = {
-  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30 },
-  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110 },
-  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6 }
+  // 15/12/2026: sinalMinValor = piso da entrada em R$ (vale o maior entre o percentual e este valor).
+  diluir: { pctPagoMin: 40, pmpMax: 15, sinalMin: 30, sinalMinValor: 500 },
+  deslocar: { pctPagoMin: 50, maxAcordos: 1, sinalMin: 30, tetoParcelaPct: 110, sinalMinValor: 500 },
+  somar: { pctPagoMax: 30, sinalMin: 30, maxParcelas: 6, sinalMinValor: 500 }
 };
 const RENEG_TAXA_SEM_JUROS = 0.009489;
 async function regrasReneg() {
@@ -1254,6 +1255,14 @@ function avaliarReneg({ todas, abertas, extratoB, regras, hoje, qtdPagas, dataCo
   perm.diluir = (acordos === 0 && pctPago > m.diluir.pctPagoMin && pmp <= m.diluir.pmpMax) || perm.deslocar;
   const parcelaAtual = futuras.length ? futuras[0].valor : (vencidas[vencidas.length - 1].valor || 0);
   const propostas = [];
+  // 15/12/2026: entrada mínima = o maior entre o % da modalidade e o piso em R$ (convertido em %, sem passar de 100).
+  const totalDivida = r2(totalVencido + enc);
+  const pisoPct = (k) => {
+    const pct = Number(m[k].sinalMin) || 0, v = Number(m[k].sinalMinValor) || 0;
+    if (!(totalDivida > 0.009) || !(v > 0.009)) return pct;
+    return Math.max(pct, Math.min(100, Math.ceil(v / totalDivida * 10000 - 1e-6) / 100));
+  };
+  ["somar", "diluir", "deslocar"].forEach((k) => { m[k] = Object.assign({}, m[k], { sinalMin: pisoPct(k) }); });
   if (perm.somar && futuras.length) propostas.push({ mod: "somar", sinalMin: m.somar.sinalMin || 0, sinalMax: m.somar.sinalMax || 100, maxParcelas: Math.max(1, Math.min(m.somar.maxParcelas || 6, futuras.length)) });
   if (perm.diluir && futuras.length) propostas.push({ mod: "diluir", sinalMin: m.diluir.sinalMin || 0, sinalMax: m.diluir.sinalMax || 100, parcelas: futuras.length });
   if (perm.deslocar) propostas.push({ mod: "deslocar", sinalMin: m.deslocar.sinalMin || 0, sinalMax: m.deslocar.sinalMax || 100, tetoPct: m.deslocar.tetoParcelaPct || 110 });
