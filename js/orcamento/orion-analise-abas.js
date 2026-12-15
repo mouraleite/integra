@@ -26,7 +26,7 @@
     /** As abas novas valem sempre com o mesmo jeito de ver (o que a Análise livre mudar volta ao padrão). true = recalcula. */
     fixarPadrao() {
       const recalc = !!((this.diretorias || []).length || this.diretoria || this.versaoA);
-      this.per = "fy"; this.meses = []; this.comAnt = false; // a unidade (Mil | Milhões) vale para todas as abas this.modoA = "orcado";
+      this.per = "fy"; this.meses = []; this.comAnt = false; this.modoA = "orcado"; // a unidade (Mil | Milhões) vale para todas as abas
       this.empresas = []; this.ccs = []; this.cc = ""; this.planos = []; this.grupos = []; this.grupo = "";
       this.soAcima = false; this.so3m = false; this.soNovo = false; this.ordVar = false;
       if (this.visao !== "individual") this.aplicarVisao("individual");
