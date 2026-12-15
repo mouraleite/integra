@@ -94,6 +94,7 @@
 .fe-hint { font-size: .7rem; color: #94a3b8; }
 .fe-busca { display: flex; gap: 8px; }
 .fe-busca input { flex: 1; }
+.fe-sug-msg { font-size: .78rem; color: #64748b; font-style: italic; margin-top: 6px; }
 .fe-sug { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 200px; overflow: auto; }
 .fe-sug button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 7px 10px; cursor: pointer; font-size: .84rem; }
 .fe-sug button:hover { background: #f0fdf4; }
@@ -338,8 +339,8 @@
           <section class="fe-sec">
             <div class="fe-sec-tit"><span class="fe-n">1</span>Cliente</div>
             ${F.cli ? `<div class="fe-cli"><span><b>${esc(F.cli.name)}</b><small>código ${esc(F.cli.id)}${F.cli.cidade ? " · " + esc(F.cli.cidade) + (F.cli.uf ? "/" + esc(F.cli.uf) : "") : " · sem cidade no cadastro (o raio não funciona)"}</small></span>${F.id ? "" : `<button type="button" class="btn btn-outline btn-sm" data-fetroca>Trocar</button>`}</div>`
-              : `<div class="fe-busca"><input id="fe-q" placeholder="Nome, CPF/CNPJ ou código do Sienge" autocomplete="off"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div>
-                 ${F.sug.length ? `<div class="fe-sug">${F.sug.map((c, i) => `<button type="button" data-fesug="${i}">${esc(c.name)} <small>· ${esc(c.id)}${c.cpf || c.cnpj ? " · " + esc(c.cpf || c.cnpj) : ""}</small></button>`).join("")}</div>` : ""}`}
+              : `<div class="fe-busca"><input id="fe-q" placeholder="Digite o nome, CPF/CNPJ ou código do Sienge" autocomplete="off" value="${esc(F.q || "")}"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div>
+                 <div id="fe-sugbox">${this.sugHtml()}</div>`}
           </section>
           <section class="fe-sec">
             <div class="fe-sec-tit"><span class="fe-n">2</span>Período e distância</div>
@@ -371,7 +372,13 @@
       const qe = ov.querySelector("#fe-qemp");
       if (qe) qe.oninput = () => { guarda(); F.qEmp = qe.value; clearTimeout(this._te); this._te = setTimeout(() => { this.pintarForm(); const i = document.getElementById("fe-qemp"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); };
       const qc = ov.querySelector("#fe-q");
-      if (qc) { qc.focus(); qc.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); guarda(); this.buscarCliente(qc.value); } }; }
+      if (qc) {
+        qc.focus(); qc.setSelectionRange(qc.value.length, qc.value.length);
+        qc.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); guarda(); if (F.sug.length === 1) this.escolherCliente(F.sug[0]); else this.buscarCliente(qc.value); } };
+        // 15/12/2026: busca enquanto digita, como no Relacionamento (base de clientes carregada em segundo plano).
+        qc.oninput = () => { F.q = qc.value; clearTimeout(this._tq); this._tq = setTimeout(() => this.filtrarBase(), 180); };
+        if (F.q) this.filtrarBase();
+      }
       ov.onclick = (ev) => {
         if (ev.target === ov) return;
         const t = ev.target.closest("button, input[type=checkbox]"); if (!t) return;
@@ -384,6 +391,39 @@
           const lb = t.closest(".fe-emp"); if (lb) lb.classList.toggle("on", t.checked); return; }
         if (t.hasAttribute("data-fesalva")) { guarda(); return this.salvar(); }
       };
+    },
+    sugHtml() {
+      const F = this.form || {}, L = F.sug || [];
+      const fmt = (d) => { d = so(d); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d; };
+      const msg = F.sugMsg ? `<div class="fe-sug-msg">${esc(F.sugMsg)}</div>` : "";
+      if (!L.length) return msg;
+      return `<div class="fe-sug">${L.map((c, i) => `<button type="button" data-fesug="${i}"><b>${esc(c.id)}</b> - ${esc(c.name)}${c.cpf || c.cnpj ? " - " + esc(fmt(c.cpf || c.cnpj)) : ""}</button>`).join("")}</div>${msg}`;
+    },
+    pintarSug() { const b = document.getElementById("fe-sugbox"); if (b) b.innerHTML = this.sugHtml(); },
+    filtrarBase() {
+      const F = this.form; if (!F || F.cli) return;
+      clearTimeout(this._tbase);
+      const q = String(F.q || "").trim();
+      this.erroForm("");
+      if (!q) { F.sug = []; F.sugMsg = ""; return this.pintarSug(); }
+      const C = window.GlobalCustomerCache || {};
+      const base = Array.isArray(C.data) ? C.data : [];
+      if (!base.length && C.status !== "loading" && C.status !== "error" && typeof window.startCustomerBackgroundSync === "function") window.startCustomerBackgroundSync(false, true);
+      const nrm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const dig = so(q), soNum = /^[\d.\-\/\s]+$/.test(q);
+      let L;
+      if (soNum) L = base.filter((c) => String(c.id) === dig || (dig.length >= 4 && so(c.cpf || c.cnpj || c.cpfCnpj).startsWith(dig)));
+      else { const ts = nrm(q).split(/\s+/).filter(Boolean); L = base.filter((c) => { const n = nrm(c.name); return ts.every((t) => n.includes(t)); }); }
+      L.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+      F.sug = L.slice(0, 50).map((c) => ({ id: c.id, name: c.name, cpf: c.cpf || c.cpfCnpj || "", cnpj: c.cnpj || "" }));
+      const carregando = C.status === "loading" || (!base.length && C.status !== "error");
+      const tot = C.totalCount || 0, lidos = C.loadedCount || base.length;
+      F.sugMsg = carregando ? `Varrendo a base de clientes… ${lidos ? lidos.toLocaleString("pt-BR") + (tot ? " de " + tot.toLocaleString("pt-BR") : "") : ""}`.trim()
+        : C.status === "error" && !base.length ? "Não foi possível carregar a base de clientes. Use o botão Buscar."
+        : !L.length ? "Nenhum cliente encontrado." : L.length > 50 ? `Mostrando 50 de ${L.length.toLocaleString("pt-BR")}. Digite mais para refinar.` : "";
+      this.pintarSug();
+      // Base ainda carregando: refaz a busca até terminar (os nomes vão aparecendo).
+      if (carregando) this._tbase = setTimeout(() => this.filtrarBase(), 1000);
     },
     erroForm(t) { const e = document.getElementById("fe-erro"); if (e) { e.hidden = !t; e.textContent = t || ""; } },
     async buscarCliente(t) {
@@ -399,7 +439,7 @@
         const L = r.data || [];
         if (!L.length) return this.erroForm("Nenhum cliente encontrado.");
         if (L.length === 1) return this.escolherCliente(L[0]);
-        F.sug = L.slice(0, 12); this.pintarForm();
+        F.sug = L.slice(0, 12); F.sugMsg = ""; this.pintarSug();
       } catch (e) { this.erroForm("Não foi possível buscar: " + ((e && e.message) || e)); }
     },
     async escolherCliente(c) {
@@ -410,7 +450,7 @@
         if (r && r.data) { cidade = String(r.data.cidade || "").trim(); uf = String(r.data.uf || "").trim().toUpperCase(); }
       } catch (e) {}
       F.cli = { id: String(c.id), name: String(c.name || "").toUpperCase(), doc: c.cpf || c.cnpj || "", cidade: cidade.toUpperCase(), uf };
-      F.sug = [];
+      F.sug = []; F.sugMsg = ""; F.q = "";
       this.pintarForm();
     },
     async salvar() {
