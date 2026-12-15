@@ -993,7 +993,15 @@ const CartaoConciliacaoBase = {
     // 1b) reembolso de viagem: todas as compras do portador (ex.: Alisson) contra um título REEM no nome dele
     const reembolsos = [];
     this.reembolsosDaFatura(fatura).forEach((rb) => {
-      const linhas = compras.filter((l) => l.portador === rb.portador);
+      // Fora do REEM: compra que já tem nota no Sienge (vinculada à mão a um título que não é o REEM,
+      // ou com título do cartão de mesmo valor e fornecedor parecido). Ela segue a conciliação normal.
+      const temNota = (l) => {
+        const r = res[l.id];
+        if (r && r.como === "manual") return r.titulos.some((t) => !t.reembolso);
+        return livres().some((t) => !t.reembolso && t.tipo === "cartao" && this.bateValor(l, t.valor) && this.parecido(l.estabelecimento, t.credor) >= 0.34);
+      };
+      const linhas = compras.filter((l) => l.portador === rb.portador && !temNota(l));
+      if (!linhas.length) return;
       const estornos = fatura.linhas.filter((l) => l.tipo === "estorno" && l.portador === rb.portador);
       const bruto = linhas.reduce((n, l) => n + l.valor + (l.iof || 0), 0);
       const liquido = bruto + estornos.reduce((n, l) => n + l.valor, 0);
