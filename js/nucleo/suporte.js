@@ -223,6 +223,7 @@
     "comercial-black-list": { modulo: "sdr", subitem: "black_list" },
     "sdr-reativacao": { modulo: "sdr", subitem: "reativacao" },
     "sdr-revenda": { modulo: "sdr", subitem: "revenda" },
+    "sdr-fila": { modulo: "sdr", subitem: "fila" },
     "sdr-painel": { modulo: "sdr", subitem: "painel" },
     "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },

@@ -650,6 +650,7 @@ const ConfigUsersApp = {
         { name: "Painel do SDR", key: "sub_sdr_painel", actions: [{ id: "painel", label: "Painel do SDR", permBase: "sub_sdr_geral_painel" }] },
         { name: "Reativação de carteira", key: "sub_sdr_reativacao", actions: [{ id: "reativacao", label: "Reativação de carteira", permBase: "sub_sdr_geral_reativacao" }] },
         { name: "Oportunidades de revenda", key: "sub_sdr_revenda", actions: [{ id: "revenda", label: "Oportunidades de revenda (quitaram o lote)", permBase: "sub_sdr_geral_revenda" }] },
+        { name: "Fila de espera", key: "sub_sdr_fila", actions: [{ id: "fila", label: "Fila de espera (aviso de lote disponível)", permBase: "sub_sdr_geral_fila" }] },
         { name: "Black list", key: "sub_com_black_list", actions: [{ id: "black_list", label: "Black list (diagnóstico do cliente)", permBase: "sub_com_geral_black_list" }] }
       ]
     },

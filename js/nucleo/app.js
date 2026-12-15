@@ -4232,6 +4232,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "comercial-black-list": "Black list",
     "sdr-reativacao": "Reativação de carteira",
     "sdr-revenda": "Oportunidades de revenda",
+    "sdr-fila": "Fila de espera",
     "sdr-painel": "Painel do SDR",
     "comercial-budget": "Budget comercial",
     "comercial-budget-config": "Configurações do budget",
@@ -4373,6 +4374,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "comercial-black-list": "user-x",
     "sdr-reativacao": "radar",
     "sdr-revenda": "repeat",
+    "sdr-fila": "list-ordered",
     "sdr-painel": "layout-dashboard",
     "comercial-budget": "wallet",
     "comercial-budget-config": "settings",
@@ -8268,6 +8270,8 @@ window.permCoversMenuKey = function(perms, modKey) {
   if (perms[modKey] === true) return true;
   // SDR › Oportunidades de revenda (15/12/2026): o menu SDR aparece para quem tem só essa tela.
   if (modKey === "mod_sdr" && perms.sub_sdr_geral_revenda_acessar === true) return true;
+  // SDR › Fila de espera (15/12/2026): idem.
+  if (modKey === "mod_sdr" && perms.sub_sdr_geral_fila_acessar === true) return true;
   // SDR (14/12/2026): vale quem já tinha a Black list; a Reativação de carteira também.
   if ((modKey === "mod_sdr" || modKey === "sub_sdr_geral_reativacao_acessar" || modKey === "sub_sdr_geral_painel_acessar") && (perms.sub_com_geral_black_list_acessar === true || perms.mod_sdr === true || (modKey !== "sub_sdr_geral_painel_acessar" && perms.sub_sdr_geral_reativacao_acessar === true) || (modKey !== "sub_sdr_geral_reativacao_acessar" && perms.sub_sdr_geral_painel_acessar === true))) return true;
   // Suporte (13/12/2026): vira grupo com Suporte interno (chamados; vale quem já tinha o módulo) e Suporte agente (antigo Roadmap).

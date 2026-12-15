@@ -282,6 +282,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Aprovar baixa e Recusar.</p>`
     },
     {
+      id: "sdr-fila",
+      nome: "SDR: lote disponível para cliente da fila de espera",
+      quando: "No login e a cada 15 minutos, enquanto houver aviso sem decisão. Decidir depois esconde até a próxima entrada no Integra.",
+      logica: "O batimento do estoque compara o antes e o depois: lote que volta a ficar Disponível (reserva técnica não conta) é cruzado com a Fila de espera do SDR, pelo empreendimento escolhido ou pelo raio em km a partir da cidade do cliente. Cada casamento vira um aviso, marcado como visto quando o pop-up abre. Contatado e Não serve encerram o aviso.",
+      quem: "Quem cadastrou o cliente na fila. Se não for visto em 7 dias, todos do SDR (permissão Fila de espera).",
+      titulo: "Lote disponível para cliente da fila de espera",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO · AVARÉ</strong><span>13200 - CERQUEIRA CÉSAR - NOVO HORIZONTE · lote N-355 · 12,4 km</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Contatado, Não serve, Ver diagnóstico e Decidir depois.</p>`
+    },
+    {
       id: "reneg-resposta-operador",
       nome: "Resposta do gestor ao pedido de liberação",
       quando: "Assim que o gestor escreve ao operador ou decide (libera ou recusa) um pedido de liberação de acordo dele. Abre uma vez por resposta.",
@@ -346,7 +356,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar"],
+  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,
