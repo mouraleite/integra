@@ -1,7 +1,7 @@
 // Service worker do Integra no celular (/vistoria-app/).
 // Guarda só a "casca" do app para abrir rápido e mostrar um aviso sem internet. Os dados vêm sempre da rede.
 // Estratégia: rede primeiro; se falhar, usa a cópia guardada. Nada de /api/ nem de outros sites passa por aqui.
-const CACHE = "integra-celular-v232";
+const CACHE = "integra-celular-v233";
 const CASCA = ["/vistoria-app/", "/vistoria-app/logo-ml.png?v=1", "/vistoria-app/icone-192.png?v=2", "/vistoria-app/badge-96.png?v=2"];
 
 self.addEventListener("install", (event) => {
@@ -36,6 +36,8 @@ self.addEventListener("notificationclick", (event) => {
   const alvo = (event.notification.data && event.notification.data.url) || "/vistoria-app/";
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((lista) => {
     const caminho = new URL(alvo, self.location.origin).pathname;
+    // 15/12/2026: link fora do app (PDF de aviso) abre numa janela nova, mesmo com o app aberto.
+    if (caminho.indexOf("/vistoria-app/") !== 0) return self.clients.openWindow(alvo);
     const cliente = caminho.indexOf("/cliente.html") >= 0;
     const aberto = lista.find((c) => (c.url.indexOf("/cliente.html") >= 0) === cliente && c.url.indexOf("/vistoria-app/") >= 0);
     if (aberto && cliente) return aberto.focus().catch(() => null);

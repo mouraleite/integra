@@ -2713,3 +2713,4 @@ async function handler(req, res) {
 
 handler.runDistratoFollowup = runDistratoFollowup;
 module.exports = handler;
+module.exports._risco = { runRiscoCancelamento };

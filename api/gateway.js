@@ -123,7 +123,11 @@ const rotas = {
   "cv-estoque": require("./_lib/cv-estoque"),
   // SDR no app de gestão: buscar cliente por nome ou CPF/CNPJ e ver o score (login + menu SDR).
   "sdr-cliente": require("./_lib/sdr-cliente"),
-  "aprovacoes": require("./_lib/aprovacoes")
+  "aprovacoes": require("./_lib/aprovacoes"),
+  // 15/12/2026: relatório em PDF avisado pelo push do app. "aviso-pdf" abre pelo token do link (sem login);
+  // "aviso-pdf-rotina" (cron, CRON_SECRET) manda o push e prepara os dados do Sienge pedidos.
+  "aviso-pdf": require("./_lib/aviso-pdf"),
+  "aviso-pdf-rotina": require("./_lib/aviso-pdf")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
