@@ -49,6 +49,22 @@
   const C = () => window.ComercialApp;
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
+  /* 16/12/2026: botão "Unidades | VGV". No VGV, a mesma conta do painel (ComercialApp.aggregate) soma o valor de venda
+     de cada contrato (ComercialApp.vgvDe, o VGV do Dashboard Comercial) no lugar da quantidade de lotes. */
+  const CHAVE_MODO = "integra-celular-vendas-modo";
+  let modo = "un";
+  try { modo = localStorage.getItem(CHAVE_MODO) === "vgv" ? "vgv" : "un"; } catch (e) {}
+  const ehVgv = () => modo === "vgv";
+  const rCurto = (v) => { v = Number(v) || 0; const a = Math.abs(v), s = v < 0 ? "-" : "";
+    return a >= 1e6 ? s + "R$ " + (a / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mi"
+      : a >= 1e3 ? s + "R$ " + Math.round(a / 1e3).toLocaleString("pt-BR") + " mil" : s + "R$ " + Math.round(a).toLocaleString("pt-BR"); };
+  const fv = (n) => (ehVgv() ? rCurto(n) : int(n));
+  function agregar(A) {
+    if (!ehVgv() || typeof A.vgvDe !== "function") return A.aggregate();
+    const orig = A.contractQty;
+    A.contractQty = (c) => A.vgvDe(c);
+    try { return A.aggregate(); } finally { A.contractQty = orig; }
+  }
 
   // inverter: para distratos, subir é ruim (vermelho).
   function variacao(atual, anterior, inverter) {
@@ -56,7 +72,7 @@
     const pct = anterior > 0 ? ((dif / anterior) * 100).toFixed(1).replace(".", ",") : (dif > 0 ? "100,0" : "0,0");
     const bom = inverter ? dif < 0 : dif > 0;
     const cls = dif === 0 ? "neutro" : bom ? "sobe" : "desce";
-    return `<span class="var ${cls}">${dif > 0 ? "+" : ""}${pct}%</span> vs ano ant. (${int(anterior)})`;
+    return `<span class="var ${cls}">${dif > 0 ? "+" : ""}${pct}%</span> vs ano ant. (${fv(anterior)})`;
   }
 
   // Mesmo caminho do ComercialApp.fetchData, sem mexer na tela do computador.
@@ -225,7 +241,7 @@
     A.state.fTexto = est.busca;
     A.state.fEmpresa = est.fEmpresa; A.state.fCidade = est.fCidade; A.state.fEmpreendimento = est.fEmp;
     if (est.perfil) { pintarPerfil(); return; }
-    const g = A.aggregate();
+    const g = agregar(A);
     const periodo = A.periodLabel(g.months) + "/" + String(g.year).slice(2);
     const ytd = A.ytdLabel(g.maxMonth);
     const liq = g.vendasPeriodo - g.distratosPeriodo;
@@ -247,15 +263,15 @@
 
     // 13/12/2026: cartão verde no topo (padrão das outras telas); os filtros vêm logo abaixo dele.
     const UI = window.IntegraUI;
-    const sn = (n) => (n > 0 ? "+" : "") + int(n);
+    const sn = (n) => (n > 0 ? "+" : "") + fv(n);
     const dif = liq - liqAnt;
     const hero = UI ? UI.hero({ rotulo: "Saldo de vendas · " + periodo, valor: sn(liq),
-      sub: `${int(g.vendasPeriodo)} ${g.vendasPeriodo === 1 ? "venda" : "vendas"} · ${int(g.distratosPeriodo)} ${g.distratosPeriodo === 1 ? "distrato" : "distratos"}`,
+      sub: ehVgv() ? `VGV · ${fv(g.vendasPeriodo)} em vendas · ${fv(g.distratosPeriodo)} em distratos` : `${fv(g.vendasPeriodo)} ${g.vendasPeriodo === 1 ? "venda" : "vendas"} · ${fv(g.distratosPeriodo)} ${g.distratosPeriodo === 1 ? "distrato" : "distratos"}`,
       lado: { v: sn(liqAno), r: "saldo no ano", cls: liqAno < 0 ? "ruim" : "" },
-      kpis: [{ v: int(g.vendasAno), r: "vendas no ano" }, { v: int(g.distratosAno), r: "distratos no ano" },
+      kpis: [{ v: fv(g.vendasAno), r: "vendas no ano" }, { v: fv(g.distratosAno), r: "distratos no ano" },
         { v: sn(dif), r: "saldo vs " + (g.year - 1), cls: dif < 0 ? "neg" : "" }] }) : "";
     raiz.innerHTML = `${hero}
-      <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="vd-atualizar">Atualizar</button></div>
+      <div class="vd-barra"><span>Atualizado às ${est.atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><div class="vd-modo" role="group" aria-label="Mostrar em"><button type="button" class="${ehVgv() ? "" : "on"}" data-vd-modo="un">Unidades</button><button type="button" class="${ehVgv() ? "on" : ""}" data-vd-modo="vgv">VGV</button></div><button type="button" id="vd-atualizar">Atualizar</button></div>
       ${filtrosHtml()}
       ${est.aviso ? `<p class="cp-erro">${esc(est.aviso)}</p>` : ""}
       <div class="vd-kpis">
@@ -266,22 +282,31 @@
           { t: "Saldo (vendas − distratos)", p: liq, pa: liqAnt, a: liqAno, aa: liqAnoAnt, cls: "", destaque: true }
         ].map((k) => `<div class="vd-kpi vd-kpi2${k.destaque ? " destaque" : ""}"><small>${k.t}</small>
           <div class="vd-kpi-lados">
-            <div><em>${esc(periodo)}</em><b class="${k.cls}">${int(k.p)}</b><span>${variacao(k.p, k.pa, k.inv)}</span></div>
-            <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${int(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
+            <div><em>${esc(periodo)}</em><b class="${k.cls}">${fv(k.p)}</b><span>${variacao(k.p, k.pa, k.inv)}</span></div>
+            <div><em>No ano · ${esc(ytd)}</em><b class="${k.cls}">${fv(k.a)}</b><span>${variacao(k.a, k.aa, k.inv)}</span></div>
           </div></div>`).join("")}
       </div>
       <div class="card vd-graf"><div class="vd-graf-cab"><div class="vd-tit">Vendas, distratos e saldo por mês</div>
-        </div><div class="vd-nav"><button type="button" class="vd-nav-b" id="vd-mes-ant" aria-label="Mês anterior">‹</button><div class="vd-sel" id="vd-sel"><b>${esc(rotSel)}</b><span>${int(g.vendasPeriodo)} vendas · ${int(g.distratosPeriodo)} distratos · saldo ${liq > 0 ? "+" : ""}${int(liq)}</span></div><button type="button" class="vd-nav-b" id="vd-mes-prox" aria-label="Próximo mês"${ehAtual ? " disabled" : ""}>›</button></div><small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo para os lados.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
-      <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">Toque no número de vendas ou distratos para ver o perfil.</small>
-        ${prods.length ? `<table class="vd-tab"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
-          ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${int(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${int(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${int(p.vendas - p.distratos)}</b></td></tr>`).join("")}
-        </tbody></table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
+        </div><div class="vd-nav"><button type="button" class="vd-nav-b" id="vd-mes-ant" aria-label="Mês anterior">‹</button><div class="vd-sel" id="vd-sel"><b>${esc(rotSel)}</b><span>${fv(g.vendasPeriodo)} ${ehVgv() ? "em vendas" : "vendas"} · ${fv(g.distratosPeriodo)} ${ehVgv() ? "em distratos" : "distratos"} · saldo ${liq > 0 ? "+" : ""}${fv(liq)}</span></div><button type="button" class="vd-nav-b" id="vd-mes-prox" aria-label="Próximo mês"${ehAtual ? " disabled" : ""}>›</button></div><small class="vd-dica">Toque numa coluna, use ‹ › ou arraste o dedo para os lados.</small><div class="vd-graf-box"><canvas id="vd-chart"></canvas></div></div>
+      <div class="card" id="vd-tab-card"><div class="vd-tit vd-tit-per"><span>Por empreendimento · ${esc(periodo)}</span>${ehAtual ? "" : `<button type="button" class="vd-link" id="vd-volta-atual">Ver mês atual</button>`}</div><small class="vd-dica">${ehVgv() ? "Valores em VGV. " : ""}Toque no número de vendas ou distratos para ver o perfil.</small>
+        ${prods.length ? `<table class="vd-tab${ehVgv() ? " vd-tab-vgv" : ""}"><colgroup><col class="vd-col-emp"><col><col><col></colgroup><thead><tr><th>Empreendimento</th>${th("vendas", "Vend.")}${th("distratos", "Dist.")}${th("saldo", "Saldo")}</tr></thead><tbody>
+          ${prods.map((p) => `<tr><td class="vd-emp" title="${esc(A.prodLabel(p.id, p.nome))}">${esc(A.prodLabel(p.id, p.nome))}</td><td>${p.vendas ? `<button type="button" class="vd-num" data-perfil="v" data-nome="${esc(p.nome)}">${fv(p.vendas)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${p.distratos ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="${esc(p.nome)}">${fv(p.distratos)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${fv(p.vendas - p.distratos)}</b></td></tr>`).join("")}
+        </tbody>${(() => {
+          // 16/12/2026: linha de total; tocar no total abre o perfil de todos os empreendimentos (data-nome="*").
+          const tv = prods.reduce((t, p) => t + (Number(p.vendas) || 0), 0), td = prods.reduce((t, p) => t + (Number(p.distratos) || 0), 0);
+          return `<tfoot><tr class="vd-total"><td>Total</td><td>${tv ? `<button type="button" class="vd-num" data-perfil="v" data-nome="*">${fv(tv)}</button>` : `<span class="vd-num zero">0</span>`}</td><td class="neg">${td ? `<button type="button" class="vd-num neg" data-perfil="d" data-nome="*">${fv(td)}</button>` : `<span class="vd-num zero">0</span>`}</td><td><b>${fv(tv - td)}</b></td></tr></tfoot>`;
+        })()}</table>` : `<div class="vazio">Nenhuma venda ou distrato no período.</div>`}
       </div>`;
 
     raiz.querySelector("#vd-ano").onchange = (ev) => { est.ano = Number(ev.target.value); est.meses = A.normalizeMonths(est.ano, est.meses); recarregar(false); };
     raiz.querySelector("#vd-todos").onclick = () => { est.meses = A.availableMonths(est.ano); recarregar(false); };
     raiz.querySelector("#vd-atual").onclick = () => { const { yNow, mNow } = A.todayParts(); est.meses = [est.ano === yNow ? mNow : 12]; recarregar(false); };
     raiz.querySelector("#vd-atualizar").onclick = () => recarregar(true);
+    raiz.querySelectorAll("[data-vd-modo]").forEach((b) => { b.onclick = () => {
+      const m = b.getAttribute("data-vd-modo"); if (m === modo) return;
+      modo = m; try { localStorage.setItem(CHAVE_MODO, m); } catch (e) {}
+      pintar();
+    }; });
     const va = raiz.querySelector("#vd-volta-atual");
     if (va) va.onclick = () => raiz.querySelector("#vd-atual").click();
     ligarFiltros(raiz, A);
@@ -401,7 +426,7 @@
     const out = [];
     A.mesesTratados().forEach((r) => {
       if (r.year !== year || !sel.has(r.month)) return;
-      (est.perfil.tipo === "v" ? r.vendas : r.distratos).forEach((c) => { if (A.resolveEnterprise(c).name === est.perfil.nome) out.push(c); });
+      (est.perfil.tipo === "v" ? r.vendas : r.distratos).forEach((c) => { if (est.perfil.nome === "*" || A.resolveEnterprise(c).name === est.perfil.nome) out.push(c); });
     });
     return out;
   }
@@ -568,7 +593,7 @@
     const chips = Object.keys(sel).map((k) => `<button type="button" class="vd-pf-chip" data-tira="${k}">${esc(sel[k])} ✕</button>`).join("");
     raiz.innerHTML = `<button type="button" class="ob-voltar" id="vd-voltar">‹ Voltar para vendas e distratos</button>
       <h2 class="ob-tit">${venda ? "Perfil das vendas" : "Perfil dos distratos"}</h2>
-      <div class="card vd-pf-topo"><b>${int(filtradas.length)}</b><span>${chips ? `de ${int(lista.length)} ` : ""}${venda ? "vendas" : "distratos"} · ${esc(A.prodLabel(A.resolveEnterprise(lista[0] || {}).enterpriseId, est.perfil.nome))} · ${esc(periodo)}</span></div>
+      <div class="card vd-pf-topo"><b>${int(filtradas.length)}</b><span>${chips ? `de ${int(lista.length)} ` : ""}${venda ? "vendas" : "distratos"} · ${est.perfil.nome === "*" ? "Todos os empreendimentos" : esc(A.prodLabel(A.resolveEnterprise(lista[0] || {}).enterpriseId, est.perfil.nome))} · ${esc(periodo)}${ehVgv() && typeof A.vgvDe === "function" ? ` · VGV ${rCurto(filtradas.reduce((t, l) => t + (Number(A.vgvDe(l.c)) || 0), 0))}` : ""}</span></div>
       ${chips ? `<div class="vd-pf-chips">${chips}<button type="button" class="vd-pf-chip limpar" id="vd-pf-limpar">Limpar filtros</button></div>` : `<small class="vd-dica">Toque numa linha para filtrar os outros gráficos.</small>`}
       ${est.lendoPerfil ? `<div class="carregando"><div class="giro"></div>Lendo o cadastro dos clientes…</div>` : ""}
       ${est.erroPerfil ? `<p class="mk-aviso">Não consegui ler tudo: ${esc(est.erroPerfil)}</p>` : ""}
@@ -618,7 +643,7 @@
     const antY = A.state.year, antM = A.state.months;
     try {
       A.state.year = jf.y; A.state.months = [jf.m];
-      return A.aggregate().serie;
+      return agregar(A).serie;
     } catch (e) { return g.serie; } finally { A.state.year = antY; A.state.months = antM; }
   }
 
@@ -637,7 +662,7 @@
       g.addColorStop(0, base); g.addColorStop(1, topo);
       return g;
     };
-    const fmt = (v) => (Number(v) || 0).toLocaleString("pt-BR");
+    const fmt = (v) => fv(v);
     const sel = (i) => (est.arrIdx != null ? i === est.arrIdx : s[i] && s[i].year === est.ano && est.meses.includes(s[i].month));
     // 12/12/2026: barras sempre na cor cheia; o mês escolhido ganha uma faixa de fundo (plugin faixaSel).
     const faixaSel = { id: "faixaSel", beforeDatasetsDraw(ch) {
@@ -652,7 +677,7 @@
       const c = ch.ctx; c.save(); c.font = "700 10px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "bottom";
       ch.data.datasets.forEach((d, k) => {
         if (d.type === "line" || !ch.isDatasetVisible(k)) return;
-        ch.getDatasetMeta(k).data.forEach((el, i) => { const v = Number(d.data[i]) || 0; if (!v) return; c.fillStyle = d.label === "Distratos" ? "#be123c" : "#0f5a37"; c.fillText(v.toLocaleString("pt-BR"), el.x, el.y - 2); });
+        ch.getDatasetMeta(k).data.forEach((el, i) => { const v = Number(d.data[i]) || 0; if (!v) return; c.fillStyle = d.label === "Distratos" ? "#be123c" : "#0f5a37"; c.fillText(ehVgv() ? rCurto(v).replace("R$ ", "") : v.toLocaleString("pt-BR"), el.x, el.y - 2); });
       });
       c.restore(); } };
     const barra = { borderRadius: { topLeft: 6, topRight: 6 }, borderSkipped: "bottom", categoryPercentage: 0.72, barPercentage: 0.9, maxBarThickness: 16, order: 1 };
@@ -694,7 +719,7 @@
         scales: {
           x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 10 }, color: "#64748b", maxRotation: 0, autoSkip: true } },
           y: { beginAtZero: true, grace: "8%", grid: { color: (c) => (c.tick && c.tick.value === 0 ? "#cbd5e1" : "#f1f5f9") }, border: { display: false },
-            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => fmt(v) } }
+            ticks: { precision: 0, font: { size: 10 }, color: "#94a3b8", maxTicksLimit: 6, callback: (v) => (ehVgv() ? rCurto(v).replace("R$ ", "") : fmt(v)) } }
         }
       }
     });
@@ -720,7 +745,7 @@
       ch.update("none");
       const b = est.raiz && est.raiz.querySelector("#vd-sel");
       if (b && s[i]) { const v = Number(s[i].vendas) || 0, d = Number(s[i].distratos) || 0, l = v - d;
-        b.innerHTML = `<b>${NM_ARR[s[i].month - 1]}/${String(s[i].year).slice(2)}</b><span>${v.toLocaleString("pt-BR")} vendas · ${d.toLocaleString("pt-BR")} distratos · saldo ${l > 0 ? "+" : ""}${l.toLocaleString("pt-BR")}</span>`; }
+        b.innerHTML = `<b>${NM_ARR[s[i].month - 1]}/${String(s[i].year).slice(2)}</b><span>${fv(v)} ${ehVgv() ? "em vendas" : "vendas"} · ${fv(d)} ${ehVgv() ? "em distratos" : "distratos"} · saldo ${l > 0 ? "+" : ""}${fv(l)}</span>`; }
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
     };
     // 13/12/2026: no celular usa os eventos de toque (o navegador cancelava os de ponteiro e o arraste falhava).

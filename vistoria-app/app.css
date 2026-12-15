@@ -2445,3 +2445,14 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .ob-cartao-barra { height: 5px; background: #edf1ef; border-radius: 99px; overflow: hidden; margin-top: 5px; }
 .ob-cartao-barra i { display: block; height: 100%; background: linear-gradient(90deg, #17734a, #22a35a); border-radius: 99px; }
 .ob-cartao-seta { flex: none; color: #b6c2bc; font-size: 1.4rem; line-height: 1; }
+
+/* 16/12/2026: linha de total do quadro Por empreendimento (Vendas) */
+.vd-tab tfoot tr.vd-total td { border-top: 2px solid var(--borda); border-bottom: 0; padding-top: 9px; font-weight: 800; }
+.vd-tab tfoot tr.vd-total td:first-child { font-size: .8rem; color: var(--texto); }
+.vd-tab tfoot tr.vd-total td b { font-size: .95rem; }
+.vd-barra .vd-modo { display: inline-flex; background: #eef2ef; border-radius: 10px; padding: 3px; margin-left: auto; margin-right: 8px; }
+.vd-barra .vd-modo button { border: 0; background: transparent; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: .76rem; font-weight: 700; color: var(--suave); }
+.vd-barra .vd-modo button.on { background: #fff; color: var(--verde); box-shadow: 0 1px 3px rgba(15,23,42,.1); }
+.vd-tab.vd-tab-vgv col.vd-col-emp { width: 40%; }
+.vd-tab.vd-tab-vgv td .vd-num { min-width: 0; padding-left: 4px; padding-right: 4px; font-size: .72rem; }
+.vd-tab.vd-tab-vgv td b { font-size: .74rem; white-space: nowrap; }
