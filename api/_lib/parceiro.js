@@ -147,7 +147,8 @@ async function lerVendasDistratos(emps, hoje) {
   const doEmp = (c) => set.has(empDoContrato(c));
   const marca = (c) => Object.assign({}, c, { enterpriseId: empDoContrato(c) });
   // 13/12/2026: últimos 12 meses (o gráfico do app mostra sempre 12 meses, inclusive do ano anterior).
-  const ini12 = (() => { const d = new Date(hoje.slice(0, 7) + "-15T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 12); return d.toISOString().slice(0, 7); })();
+  // 15/12/2026: 24 meses, para comparar com o mesmo período do ano passado (só o que já está no batimento).
+  const ini12 = (() => { const d = new Date(hoje.slice(0, 7) + "-15T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 24); return d.toISOString().slice(0, 7); })();
   const r = await supabaseAdmin().from("comercial_batimento").select("id, vendas, distratos").like("id", "____-__").gte("id", ini12);
   const linhas = (r && !r.error && r.data) || [];
   const meses = new Set(linhas.map((l) => l.id));
@@ -237,7 +238,7 @@ async function montarResumo(parceria, hoje, filtro) {
   const nomes = {};
   lotes.forEach((l) => { nomes[String(l.enterprise_id)] = String(l.enterprise_name || l.enterprise_id).trim(); });
   const vd = core.vendasDistratos(vendas.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })),
-    distratos.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })), hoje);
+    distratos.map((x) => Object.assign(x, { enterpriseName: nomes[String(x.enterpriseId)] || x.enterpriseName })), hoje, core.areaPorContrato(lotes));
   let contratos = [];
   try { contratos = await lerContratosVenda(emps); } catch (e) { console.warn("[parceiro] contratos: " + (e && e.message)); }
   let obras = [];
@@ -261,13 +262,15 @@ async function montarResumo(parceria, hoje, filtro) {
     });
   } catch (e) { console.warn("[parceiro] carteira: " + (e && e.message)); }
   const posicao = lotes.reduce((m, l) => (l.date && String(l.date) > m ? String(l.date) : m), "");
+  const estoque = core.resumoEstoque(lotes, hoje, contratos.concat(vendas));
+  vd.indicadores = core.indicadores(vd, estoque.total);
   return {
     parceria: { id: parceria.id, nome: core.nomeParceria(parceria), empresa: parceria.company_name || "" },
     empreendimentos: todos.map((id) => ({ id, nome: nomesTodos[id] })),
     filtro: sel || [],
     vendas: vd,
     avisoVendas: aviso || "",
-    estoque: core.resumoEstoque(lotes, hoje, contratos.concat(vendas)),
+    estoque,
     recebiveis: core.recebiveis(lotes, hoje, carteira),
     inadimplencia: core.inadimplencia(lotes, hoje),
     obras: core.obrasComConcluidas(obras, emps.filter((id) => lotes.some((l) => String(l.enterprise_id) === id && core.codigoEstoque(l) === "V")).map((id) => ({ id, nome: nomes[id] }))),

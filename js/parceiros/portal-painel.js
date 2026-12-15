@@ -85,7 +85,7 @@
     S.dfc[id] = { carregando: true };
     try { S.dfc[id] = await api("?acao=dfc&parceria=" + encodeURIComponent(id)); }
     catch (e) { S.dfc[id] = { erro: e.message }; }
-    if (S.sel === id && (S.sec === "dfc" || S.sec === "geral")) pintar();
+    if (S.sel === id && (S.sec === "dfc" || S.sec === "geral" || S.sec === "receb")) pintar();
   }
 
   /* ---------- tópicos e visibilidade ---------- */
@@ -146,17 +146,114 @@
     o.rel = "A receber por unidade e por mês, mapa dos lotes · baixar, e-mail ou agendar";
     return o;
   }
+  /* 15/12/2026: indicadores de gestão (servidor: vendas.indicadores). Sem base para a conta: "—". */
+  const indDe = (d) => (d.vendas && d.vendas.indicadores) || {};
+  const varTxt = (v) => (v == null ? "sem base no ano anterior" : `<span class="${v < 0 ? "ruim" : "bom"}">${v > 0 ? "▲ +" : v < 0 ? "▼ " : ""}${pct2(v)}</span> vs ${anoAtual() - 1}`);
+  function htmlIndicadores(d) {
+    const v = d.vendas, e = d.estoque.total, i = d.inadimplencia, I = indDe(d), ano = anoAtual();
+    const sa = (v.ano.vendas || 0) - (v.ano.distratos || 0);
+    const vVen = ve(d, "vendas"), vEst = ve(d, "estoque"), vInad = ve(d, "inad") || ve(d, "carteira");
+    const L = [];
+    if (vVen) {
+      L.push(kpi("VGV vendido em " + ano, curto(v.ano.vgv), varTxt(I.varVgvAno), "ppn-ik"));
+      L.push(kpi("Vendas líquidas em " + ano, sinal(sa) + " lotes", int(v.ano.vendas) + " vendas − " + int(v.ano.distratos) + " distratos", "ppn-ik"));
+      L.push(kpi("Velocidade de vendas (VSO)", I.vsoMedio == null ? "—" : pct2(I.vsoMedio) + " /mês", I.vendasMediaMes != null ? "média de " + String(I.vendasMediaMes).replace(".", ",") + " lote(s) líquidos por mês" : "", "ppn-ik"));
+      L.push(kpi("Ticket médio", I.ticketMedio ? curto(I.ticketMedio) : "—", "por lote vendido em " + ano, "ppn-ik"));
+      L.push(kpi("Preço médio por m²", I.precoM2 ? brl(I.precoM2) : "—", "das vendas de " + ano, "ppn-ik"));
+    }
+    if (vEst) {
+      L.push(kpi("Vendido", pc(e.V, e.total), int(e.V) + " de " + int(e.total) + " lotes · " + int(e.D) + " disponíveis", "ppn-ik"));
+      if (vVen) L.push(kpi("Estoque esgota em", I.mesesEsgotar == null ? "—" : String(Math.round(I.mesesEsgotar)) + " meses", "no ritmo dos últimos 6 meses", "ppn-ik"));
+    }
+    if (vInad) L.push(kpi("Inadimplência", curto(i.valor), pctTxt(i.pctLotes) + " dos contratos em atraso", "ppn-ik" + (i.valor ? " ruim" : "")));
+    return L.length ? `<div class="ppn-ind">${L.join("")}</div>` : "";
+  }
+  // Parte do parceiro: repasses da DFC publicada (o parceiro vê só a dele; o interno vê todos os sócios).
+  function htmlParte(d) {
+    if (!ve(d, "dfc")) return "";
+    const f = S.dfc[S.sel], interno = !!(S.eu && S.eu.tipo === "interno");
+    const tit = interno ? "Repasses aos sócios" : "Sua parte no projeto";
+    if (!f || f.carregando) return card(tit, LOAD("Lendo a prestação de contas…"), { cls: "ppn-parte" });
+    if (f.erro) return card(tit, nota("Não foi possível ler a prestação de contas agora."), { cls: "ppn-parte" });
+    const M = f.meses || [];
+    if (!M.length) return card(tit, nota("Aparece quando a prestação de contas do projeto for publicada."), { cls: "ppn-parte" });
+    const ult = M[M.length - 1], u = f.ultimoRepasse;
+    const pcts = (ult.repasses || []).filter((x) => x.pct != null);
+    const part = !interno && pcts.length ? pcts.map((x) => pct2(x.pct)).join(" + ") : "";
+    return card(tit, `<div class="ppn-parte-g">
+        ${kpi(interno ? "Repassado no total" : "Recebido por você", curto(f.recebido), M.length + (M.length === 1 ? " mês publicado" : " meses publicados"))}
+        ${kpi("Último repasse", u ? curto(u.valor) : "—", u ? mesRot(u.mes) + (u.data ? " · pago em " + dataBr(u.data) : "") : "nenhum repasse ainda")}
+        ${part ? kpi("Sua participação", part, "no último mês publicado") : kpi("Entradas do projeto", curto((f.acumulado || {}).entrada), "nos meses publicados")}
+        ${kpi("Resultado do projeto", curto((f.acumulado || {}).resultado), "entradas − saídas, acumulado", (f.acumulado || {}).resultado < 0 ? "ruim" : "")}
+      </div>
+      ${interno && (ult.repasses || []).length ? `<ul class="ppn-parte-l">${ult.repasses.map((x) => `<li><span>${esc(x.nome)}</span><small>${x.pct != null ? pct2(x.pct) : ""}</small><b>${curto(x.valor)}</b></li>`).join("")}</ul><small class="ppn-parte-rod">Divisão de ${esc(mesRot(ult.mes))}</small>` : ""}
+      <button type="button" class="ppn-link" data-ppn-sec="dfc">Ver a DFC do projeto ›</button>`, { cls: "ppn-parte" });
+  }
+  function htmlGraficosGeral(d) {
+    const G = [];
+    const box = (id, tit, sub) => `<section class="ppn-card ppn-gcard"><div class="ppn-card-cab"><h3>${tit}</h3>${sub ? `<small class="ppn-gsub">${sub}</small>` : ""}</div><div class="ppn-graf ppn-graf-m"><canvas id="${id}"></canvas></div></section>`;
+    if (!window.Chart) return "";
+    if (ve(d, "vendas")) G.push(box("ppn-gg-vendas", "Vendas por mês", "lotes vendidos e distratados · linha: mesmo mês do ano anterior"));
+    if (ve(d, "receb") || ve(d, "dfc")) G.push(box("ppn-gg-receb", "Recebido × a receber", "recebido: entradas da DFC publicada · a receber: carteira bruta dos próximos 12 meses"));
+    if (ve(d, "estoque")) G.push(box("ppn-gg-est", "Estoque de lotes", "situação de todos os lotes da parceria"));
+    if (ve(d, "carteira") || ve(d, "inad")) G.push(box("ppn-gg-cart", "Contratos e atraso", "contratos por situação e vencido por tempo de atraso"));
+    return G.length ? `<div class="ppn-gg">${G.join("")}</div>` : "";
+  }
+  function graficosGeral(d) {
+    if (typeof window.Chart !== "function" || !S.root) return;
+    const q = (id) => S.root.querySelector("#" + id);
+    const base = { responsive: true, maintainAspectRatio: false, animation: false };
+    const leg = { position: "top", align: "end", labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } };
+    const fmtR = (v) => (!v ? "0" : Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mi" : Math.round(v / 1e3) + " mil");
+    let cv = q("ppn-gg-vendas");
+    if (cv) {
+      const m = (d.vendas.meses || []).slice(-12), ant = d.vendas.mesesAnt || [];
+      const antDe = (ym) => { const a = ant.find((x) => x.mes === (Number(ym.slice(0, 4)) - 1) + ym.slice(4)); return a ? (a.vendas || 0) - (a.distratos || 0) : null; };
+      S.graficos.push(new window.Chart(cv.getContext("2d"), { type: "bar",
+        data: { labels: m.map((x) => mesRot(x.mes)), datasets: [
+          { label: "Ano anterior (líquidas)", type: "line", data: m.map((x) => antDe(x.mes)), borderColor: "#94a3b8", borderDash: [5, 4], borderWidth: 2, pointRadius: 2, tension: 0.3, order: 0, spanGaps: true },
+          { label: "Vendas", data: m.map((x) => x.vendas || 0), backgroundColor: "#1b8253", borderRadius: 4, maxBarThickness: 26, order: 1 },
+          { label: "Distratos", data: m.map((x) => x.distratos || 0), backgroundColor: "#e11d48", borderRadius: 4, maxBarThickness: 26, order: 1 }] },
+        options: Object.assign({}, base, { interaction: { mode: "index", intersect: false }, plugins: { legend: leg },
+          scales: { x: { grid: { display: false }, ticks: { font: { size: 10 } } }, y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } } } }) }));
+    }
+    cv = q("ppn-gg-receb");
+    if (cv) {
+      const f = S.dfc[S.sel], recM = ((f && f.meses) || []).slice(-6);
+      const futuros = ve(d, "receb") ? (d.recebiveis.proximos12 || (d.recebiveis.meses || []).slice(0, 12)) : [];
+      const labels = recM.map((x) => x.mes).concat(futuros.map((x) => String(x.mes).slice(0, 7)).filter((ym) => !recM.some((r) => r.mes === ym)));
+      S.graficos.push(new window.Chart(cv.getContext("2d"), { type: "bar",
+        data: { labels: labels.map(mesRot), datasets: [
+          { label: "Recebido (DFC)", data: labels.map((ym) => { const r = recM.find((x) => x.mes === ym); return r ? r.entrada : null; }), backgroundColor: "#105436", borderRadius: 4, maxBarThickness: 26 },
+          { label: "A receber (bruto)", data: labels.map((ym) => { const r = futuros.find((x) => String(x.mes).slice(0, 7) === ym); return r ? r.valor : null; }), backgroundColor: "#86efac", borderRadius: 4, maxBarThickness: 26 }] },
+        options: Object.assign({}, base, { plugins: { legend: leg, tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${brl(c.raw)}` } } },
+          scales: { x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } }, y: { stacked: true, beginAtZero: true, ticks: { font: { size: 10 }, callback: fmtR } } } }) }));
+    }
+    const rosca = (id, rot, val, cores) => {
+      const el = q(id); if (!el) return;
+      const lab = rot.filter((_, k) => val[k] > 0), dat = val.filter((x) => x > 0), cor = cores.filter((_, k) => val[k] > 0);
+      S.graficos.push(new window.Chart(el.getContext("2d"), { type: "doughnut",
+        data: { labels: lab, datasets: [{ data: dat, backgroundColor: cor, borderWidth: 2, borderColor: "#fff" }] },
+        options: Object.assign({}, base, { cutout: "62%", plugins: { legend: { position: "right", labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 },
+          generateLabels: (ch) => ch.data.labels.map((l, k) => ({ text: l + ": " + int(ch.data.datasets[0].data[k]) + " (" + pc(ch.data.datasets[0].data[k], dat.reduce((a, b) => a + b, 0)) + ")", fillStyle: cor[k], strokeStyle: cor[k], pointStyle: "circle", index: k })) } } } }) }));
+    };
+    const e = d.estoque.total;
+    rosca("ppn-gg-est", ["Vendidos", "Disponíveis", "Reservados", "Outros"], [e.V, e.D, e.R, (e.C || 0) + (e.outros || 0)], ["#1b8253", "#38bdf8", "#f59e0b", "#cbd5e1"]);
+    cv = q("ppn-gg-cart");
+    if (cv) {
+      const st = d.inadimplencia.situacao || { emDia: 0, inadimplentes: 0, quitados: 0 };
+      const fx = d.inadimplencia.faixas || [];
+      S.graficos.push(new window.Chart(cv.getContext("2d"), { type: "bar",
+        data: { labels: ["Em dia", "Inadimplentes", "Quitados"].concat(fx.map((x) => x.nome)), datasets: [
+          { label: "Contratos", data: [st.emDia, st.inadimplentes, st.quitados].concat(fx.map((x) => x.lotes || 0)),
+            backgroundColor: ["#1b8253", "#dc2626", "#0ea5e9"].concat(fx.map((_, k) => COR_ATRASO[Math.min(k, COR_ATRASO.length - 1)])), borderRadius: 4, maxBarThickness: 30 }] },
+        options: Object.assign({}, base, { indexAxis: "y", plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => { const k = c.dataIndex - 3; return " " + int(c.raw) + " contratos" + (k >= 0 && fx[k] ? " · " + brl(fx[k].valor) + " vencido" : ""); } } } },
+          scales: { x: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } }, y: { grid: { display: false }, ticks: { font: { size: 11 } } } } }) }));
+    }
+  }
   function htmlGeral(d) {
     const v = d.vendas, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia, ano = anoAtual();
     const sa = (v.ano.vendas || 0) - (v.ano.distratos || 0), va = (v.ano.vgv || 0) - (v.ano.valorDistratos || 0);
-    const hero = `<section class="ppn-hero">
-      <div class="ppn-hero-main"><small>Vendas líquidas em ${ano}</small><b>${sinal(sa)} ${Math.abs(sa) === 1 ? "lote" : "lotes"}</b>
-        <span>${int(v.ano.vendas)} vendas − ${int(v.ano.distratos)} distratos · ${sinalR(va)}</span></div>
-      <div class="ppn-hero-k"><small>VGV vendido em ${ano}</small><b>${curto(v.ano.vgv)}</b><span>${int(v.ano.vendas)} contratos</span></div>
-      <div class="ppn-hero-k"><small>Vendido</small><b>${pc(e.V, e.total)}</b><span>${int(e.V)} de ${int(e.total)} lotes</span></div>
-      <div class="ppn-hero-k"><small>Carteira a receber</small><b>${curto(r.aVencer)}</b><span>valor bruto até ${ultimaTxt(r)}</span></div>
-      <div class="ppn-hero-k${i.valor ? " neg" : ""}"><small>Inadimplência</small><b>${curto(i.valor)}</b><span>${pctTxt(i.pctLotes)} dos contratos em atraso</span></div>
-    </section>`;
     const rs = resumos(d);
     const cards = secoes(d).filter((s) => s.id !== "geral").map((s) => `<button type="button" class="ppn-resumo" data-ppn-sec="${s.id}">
         <span class="ppn-resumo-ic"><i data-lucide="${s.ic}"></i></span>
@@ -171,7 +268,9 @@
           <small><b>${pc(x.V, x.total)}</b> vendido · ${int(x.D)} disp. de ${int(x.total)}</small></button></li>`).join("")}</ul>`
       : nota("Sem lotes no estoque desta parceria."), { cls: "ppn-emps-card" })
       + `<details class="ppn-regra"><summary>De onde vêm os números</summary>Vendas e distratos: contratos do Sienge no ano (vendas pela data do contrato; distratos pela data do cancelamento), em lotes. Estoque, recebíveis e inadimplência: posição do Sienge gravada todo dia às 7h, dos empreendimentos desta parceria. O parceiro vê o mesmo painel no app.</details>`;
-    return hero + `<div class="ppn-geral-g"><div class="ppn-resumos">${cards}</div><aside class="ppn-geral-lado">${lado}</aside></div>`;
+    // 15/12/2026: indicadores, gráficos e parte do parceiro em cima; atalhos das abas e empreendimentos embaixo.
+    return htmlIndicadores(d) + `<div class="ppn-geral-top">${htmlGraficosGeral(d)}<aside class="ppn-geral-lado">${htmlParte(d)}${lado}</aside></div>`
+      + `<div class="ppn-sub-t ppn-atalhos-t">Abrir um tópico</div><div class="ppn-resumos ppn-resumos-c">${cards}</div>`;
   }
 
   /* ---------- Vendas e distratos ---------- */
@@ -201,11 +300,11 @@
     const graf = m.length ? card("Vendas e distratos por mês", `<div class="ppn-graf ppn-graf-vd">${window.Chart ? `<canvas id="ppn-g-vendas"></canvas>` : `<p class="ppn-nota">Gráfico indisponível.</p>`}</div>
         <small class="ppn-dica">Clique numa coluna para ver o mês ao lado.</small>`, { dir: selo(d, "vendas") }) : "";
     const lado = card("Vendas, distratos e saldo", htmlVendasMes(v) + (d.avisoVendas ? `<p class="ppn-aviso">${esc(d.avisoVendas)}</p>` : ""));
-    const tab = emps.length ? card("Por empreendimento", tabela(["", "120px", "120px", "120px", "120px", "120px"],
-      [["Empreendimento"], ["Vendas no mês", "is-right"], ["Vendas em " + ano, "is-right"], ["Distratos em " + ano, "is-right"], ["Saldo em " + ano, "is-right"], ["% distrato", "is-right"]],
+    const tab = emps.length ? card("Por empreendimento", tabela(["", "9%", "9%", "11%", "11%", "10%", "9%", "8%"],
+      [["Empreendimento"], ["Vendas no mês", "is-right"], ["Vendas em " + ano, "is-right"], ["VGV em " + ano, "is-right"], ["Ticket médio", "is-right"], ["Distratos em " + ano, "is-right"], ["Saldo em " + ano, "is-right"], ["% distrato", "is-right"]],
       emps.map((e) => { const s = (e.vendasAno || 0) - (e.distratosAno || 0);
-        return `<tr><td title="${esc(e.nome)}">${esc(e.nome)}</td><td class="is-right">${int(e.vendasMes)}</td><td class="is-right">${int(e.vendasAno)}</td><td class="is-right${e.distratosAno ? " ruim" : ""}">${int(e.distratosAno)}</td><td class="is-right ${s < 0 ? "ruim" : "bom"}">${sinal(s)}</td><td class="is-right">${pc(e.distratosAno || 0, e.vendasAno || 0)}</td></tr>`; }).join(""))) : "";
-    return `<div class="ppn-g2 ppn-g-21">${graf}${lado}</div>${tab}`;
+        return `<tr><td title="${esc(e.nome)}">${esc(e.nome)}</td><td class="is-right">${int(e.vendasMes)}</td><td class="is-right">${int(e.vendasAno)}</td><td class="is-right">${curto(e.vgvAno || 0)}</td><td class="is-right">${e.vendasAno ? curto((e.vgvAno || 0) / e.vendasAno) : "—"}</td><td class="is-right${e.distratosAno ? " ruim" : ""}">${int(e.distratosAno)}</td><td class="is-right ${s < 0 ? "ruim" : "bom"}">${sinal(s)}</td><td class="is-right">${pc(e.distratosAno || 0, e.vendasAno || 0)}</td></tr>`; }).join(""))) : "";
+    return htmlIndicadores(d) + `<div class="ppn-g2 ppn-g-21">${graf}${lado}</div>${tab}`;
   }
   function graficoVendas(d) {
     const cv = S.root && S.root.querySelector("#ppn-g-vendas");
@@ -366,7 +465,9 @@
         ${kpi("Carteira bruta a receber", curto(r.aVencer), "última parcela " + ultimaTxt(r))}
         ${kpi("Contratos na carteira", int(r.contratos), int((r.meses || []).length) + " meses de fluxo")}</div>
         <div class="ppn-anos">${(r.anos || []).map((a) => `<div class="ppn-ano"><span>${esc(a.ano)}</span><span class="ppn-fbar"><i style="width:${(a.valor / maxA * 100).toFixed(1)}%"></i></span><b>${curto(a.valor)}</b><small>${pc(a.valor, tot)}</small></div>`).join("")}</div>`) : "";
-    return `<div class="ppn-g2">${c12}${cAnos}</div>${notaFluxo(r)}`;
+    // 15/12/2026: recebido de fato (entradas da DFC publicada) ao lado do que ainda vai entrar.
+    const cReal = window.Chart && (ve(d, "receb") || ve(d, "dfc")) ? `<section class="ppn-card ppn-gcard"><div class="ppn-card-cab"><h3>Recebido de fato × a receber</h3><small class="ppn-gsub">recebido: entradas da DFC publicada · a receber: valor bruto dos próximos 12 meses</small></div><div class="ppn-graf ppn-graf-m"><canvas id="ppn-gg-receb"></canvas></div></section>` : "";
+    return cReal + `<div class="ppn-g2">${c12}${cAnos}</div>${notaFluxo(r)}`;
   }
 
   /* ---------- Situação dos contratos e inadimplência ---------- */
@@ -739,9 +840,10 @@
     if (window.lucide && typeof window.lucide.createIcons === "function") { try { window.lucide.createIcons(); } catch (e) {} }
     if (d) {
       if (S.sec === "vendas") graficoVendas(d);
-      if (S.sec === "receb") grafico12(d);
+      if (S.sec === "geral") graficosGeral(d);
+      if (S.sec === "receb") { grafico12(d); graficosGeral(d); }
       if (S.sec === "rel") { if (relEst().agendas === null) relAgendas(); relPrevia(); despGrupos(); }
-      if ((S.sec === "dfc" || S.sec === "geral") && !S.dfc[S.sel]) carregarDfc();
+      if ((S.sec === "dfc" || S.sec === "geral" || S.sec === "receb") && !S.dfc[S.sel]) carregarDfc();
     }
   }
   function grafico12(d) {
