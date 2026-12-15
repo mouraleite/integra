@@ -7485,16 +7485,16 @@ Promitente comprador(a)</textarea>
                         <h4 style="font-size: 0.85rem; font-weight: 700; color: var(--color-primary); margin: 0 0 10px 0; display: flex; align-items: center; gap: 6px;">
                           <i data-lucide="folder-open" style="width: 14px; height: 14px;"></i> Dados do Processo
                         </h4>
-                        <div style="display: flex; gap: 8px; align-items: flex-end;">
-                          <div style="flex: 1;">
-                            <label style="font-size: 0.7rem; font-weight: 700; color: var(--color-text-muted); margin-bottom: 4px; display: block;">Número do Processo</label>
-                            <input type="text" id="jud-process-number" class="form-control" placeholder="" autocomplete="off" style="font-size: 0.85rem; padding: 8px 10px; border-radius: 4px; border: 1px solid #ccc; width: 100%;" onchange="saveProcessNumber(this.value)" onblur="saveProcessNumber(this.value)">
-                            <p id="jud-process-status" style="display:block; margin:6px 0 0; font-size:0.75rem; font-weight:700; color:#9a3412;">Sem número de processo neste cadastro.</p>
+                        <label for="jud-process-number" style="font-size: 0.7rem; font-weight: 700; color: var(--color-text-muted); margin-bottom: 4px; display: block;">Número do Processo</label>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                          <div style="flex: 1; min-width: 0;">
+                            <input type="text" id="jud-process-number" class="form-control" placeholder="" autocomplete="off" style="font-size: 0.85rem; padding: 0 10px; height: 38px; box-sizing: border-box; margin: 0; border-radius: 4px; border: 1px solid #ccc; width: 100%;" onchange="saveProcessNumber(this.value)" onblur="saveProcessNumber(this.value)">
                           </div>
-                          <button onclick="copiarEConsultarProcesso()" class="btn btn-outline" style="padding: 8px 12px; font-size: 0.8rem; height: 35px; display: flex; align-items: center; justify-content: center; gap: 6px; border-color: var(--color-primary); color: var(--color-primary); font-weight: 600;" title="Copiar e Consultar no TJSP">
+                          <button onclick="copiarEConsultarProcesso()" class="btn btn-outline" style="padding: 8px 12px; font-size: 0.8rem; height: 38px; box-sizing: border-box; margin: 0; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; border-color: var(--color-primary); color: var(--color-primary); font-weight: 600;" title="Copiar e Consultar no TJSP">
                             <i data-lucide="external-link" style="width: 14px; height: 14px;"></i> Consulta
                           </button>
                         </div>
+                        <p id="jud-process-status" style="display:block; margin:6px 0 0; font-size:0.75rem; font-weight:700; color:#9a3412;">Sem número de processo neste cadastro.</p>
                       </div>
 
                       <div id="jud-occurrence-form-fields" style="display: flex; flex-direction: column; gap: 1rem; flex: 1; min-height: 0;">
