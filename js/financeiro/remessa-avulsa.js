@@ -253,6 +253,8 @@ const RemessaAvulsaApp = {
       </div>
     </div>`;
     document.body.appendChild(pop);
+    // 15/12/2026: ao abrir, já reconfere no Sienge: quem tem boleto ainda válido (28 dias) ou já pagou sai sozinho.
+    if (!previa) { const b = pop.querySelector('button[onclick^="RemessaAvulsaApp.reconferirVencidas"]'); if (b) this.reconferirVencidas(b, false); }
   },
 
   // 11/12/2026: reconfere as pendências no Sienge (boleto ainda válido ou parcela paga saem da lista).
