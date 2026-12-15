@@ -79,7 +79,7 @@
 #${ROOT} .sp-mapa:hover { background: #dcfce7; } #${ROOT} .sp-mapa svg { width: 14px; height: 14px; }
 #${ROOT} .sp-mapa-info { font-size: .72rem; color: #d1fae5; white-space: nowrap; }
 #${ROOT} .sp-lote b { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-#${ROOT} .sp-lote .sp-lote-geo, #${ROOT} .sp-lote svg.sp-lote-geo { width: 12px; height: 12px; color: #1b8253; flex: none; }
+#${ROOT} .sp-lote .sp-lote-geo, #${ROOT} .sp-lote svg.sp-lote-geo { position: absolute; top: 7px; right: 7px; width: 10px; height: 10px; color: #94a3b8; opacity: .75; flex: none; }
 #${ROOT} .sp-nota { background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; border-radius: 8px; padding: 7px 10px; font-size: .78rem; }
 #${ROOT} details.sp-mais summary { cursor: pointer; color: #105436; font-size: .8rem; font-weight: 700; margin-top: 8px; }
 #${ROOT} .sp-lote span.sp-preco { display: inline-block; margin-top: 3px; background: #105436; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; }
@@ -92,7 +92,7 @@
 #${ROOT} .sp-emp .sp-n { font-size: 1.4rem; font-weight: 800; color: #105436; }
 #${ROOT} .sp-dois { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 14px; align-items: start; }
 #${ROOT} .sp-lotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; max-height: 560px; overflow: auto; padding: 2px; }
-#${ROOT} .sp-lote { border: 1px solid #cfe3d8; background: #f0fdf4; border-radius: 8px; padding: 8px 10px; text-align: left; cursor: pointer; }
+#${ROOT} .sp-lote { position: relative; border: 1px solid #cfe3d8; background: #f0fdf4; border-radius: 8px; padding: 8px 10px; text-align: left; cursor: pointer; }
 #${ROOT} .sp-lote b { display: block; font-size: .88rem; color: #0f172a; }
 #${ROOT} .sp-lote small { display: block; color: #475569; font-size: .74rem; }
 #${ROOT} .sp-lote.on { border: 2px solid #105436; background: #dcfce7; }
@@ -389,12 +389,14 @@
             <div><b style="color:${cor[0]}">${cor[2] || ""} ${esc(x.veredito || "")}</b> · ${esc(u.lotesTxt ? u.lotesTxt(x) : "")}</div>
             ${(x.principais || []).length || (x.obs || []).length ? `<ul class="sp-mot">${(x.principais || []).concat(x.obs || []).concat(x.pendencias || []).slice(0, 6).map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}
             ${!this.empSel ? `<p class="sp-sub" style="margin:8px 0 0;">Escolha um empreendimento e um lote abaixo para ver se o produto faz sentido para este cliente.</p>` : ""}
-            <p class="sp-sub" style="margin:8px 0 0;"><a href="#" onclick="SdrPainelApp.abrirBlackList();return false;">Ver o diagnóstico completo na Black list ›</a></p>
+            <p class="sp-sub" style="margin:8px 0 0;"><a href="#" onclick="SdrPainelApp.abrirBlackList();return false;">Ver o diagnóstico completo ›</a></p>
           </div></div></div>`;
     },
     fecharCliente() { this.cli = null; this.cliRes = null; this.render(); },
     abrirBlackList() {
       const B = BL(), c = this.cli; if (!B || !c) return;
+      // 15/12/2026: abre o diagnóstico completo num pop-up, sem sair do painel.
+      if (typeof B.abrirPopup === "function") return B.abrirPopup(c);
       if (typeof window.switchTab === "function") window.switchTab("comercial-black-list", "Black list");
       setTimeout(() => { B.aba = "cliente"; B.abrir(c); }, 300);
     },
@@ -483,7 +485,7 @@
           <div class="sp-card"><h3>${esc(e.nome)} · ${e.lotes.length} lote(s) disponível(is)</h3>
             <div class="sp-filtro"><input type="search" id="sp-qlote" class="form-control" placeholder="Buscar lote (ex.: A7-99)" value="${esc(this.qLote)}">
               ${this._cv === null ? `<span class="sp-sub" id="sp-cvprog" style="margin:0;">Lendo os preços no CV…</span>` : ""}</div>
-            <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}${p && p.valor ? "" : " sem"}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}${this.kmzDoLote(e, l) ? `<i data-lucide="globe" class="sp-lote-geo" title="Tem no mapa (KMZ)"></i>` : ""}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small>${p && p.valor ? `<span class="sp-preco">${brl(p.valor)}</span>` : ""}</button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
+            <div class="sp-lotes">${lotes.map((l) => { const p = this.precoDe(e, l); return `<button type="button" class="sp-lote${l.id === this.loteSel ? " on" : ""}${p && p.valor ? "" : " sem"}" data-lote="${esc(l.id)}"><b>${esc(l.nome)}${this.kmzDoLote(e, l) ? `<i data-lucide="map-pin" class="sp-lote-geo" title="Tem no mapa (KMZ)"></i>` : ""}</b><small>${l.area ? num(l.area, 0) + " m²" : "—"}</small>${p && p.valor ? `<span class="sp-preco">${brl(p.valor)}</span>` : ""}</button>`; }).join("") || `<p class="sp-sub">Nenhum lote com esse nome.</p>`}</div>
           </div>
           ${this.htmlLote(e)}
         </div>` : ""}`;
