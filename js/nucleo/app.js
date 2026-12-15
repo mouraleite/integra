@@ -39516,7 +39516,14 @@ window.travarBotaoRelatorioInicio = function(texto) {
     if (bx) {
         if (!bx.dataset.htmlOriginal) bx.dataset.htmlOriginal = bx.innerHTML;
         bx.disabled = !!texto;
-        if (!texto) { bx.innerHTML = bx.dataset.htmlOriginal; }
+        // 15/12/2026: o Excel usa os mesmos dados preparados; mostra o mesmo "Carregando…" e libera junto com o PDF.
+        if (texto) {
+            bx.innerHTML = `<span style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;display:inline-block;flex-shrink:0;"></span> ${texto}`;
+            bx.title = "Aguarde: preparando os dados do relatório de início de contratos.";
+        } else {
+            bx.innerHTML = bx.dataset.htmlOriginal;
+            bx.title = "Relatório de início de contratos (Excel): empresa › empreendimento › cliente, com as parcelas vencidas, o corretor e a previsão de cancelamento";
+        }
     }
     const b = document.getElementById("btn-gerar-mapa-zeropaid");
     if (!b) return;
