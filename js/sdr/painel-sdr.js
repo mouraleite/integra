@@ -314,12 +314,21 @@
       return ult ? { t: ult, mes: false } : null;
     },
 
+    /** 16/12/2026: uma frase só sobre a origem dos lotes. */
+    fonteTxt() {
+      const f = this.fonteCv || {}, em = (d) => esc(new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
+      const n = { CV: 0, Sienge: 0 }; (this.emps || []).forEach((e) => { n[e.fonte === "CV" ? "CV" : "Sienge"]++; });
+      const origem = !n.Sienge ? `Lotes do <b>CV</b>${f.disponiveis ? " (atualizado " + em(f.disponiveis) + ")" : ""}`
+        : !n.CV ? `Lotes do <b>Sienge</b> (o CV ainda não mandou a situação das unidades)`
+        : `Lotes do <b>CV</b>${f.disponiveis ? " (atualizado " + em(f.disponiveis) + ")" : ""}; os marcados “Sienge” vêm do Sienge`;
+      const res = f.reservas ? `já sem os lotes com reserva em andamento no CV` : `<b style="color:#b45309">reservas do CV não lidas: pode haver lote reservado na lista</b>`;
+      return origem + ", " + res + ".";
+    },
+
     async abrirLote(id) {
       this.loteSel = id; this._tabsLote = null;
       const e = this.empAtual(); if (!e) return;
-      this.render();
-      const [cv, ti] = await Promise.all([this.tabelasCv(e), this.tabelaIntegra(e)]);
-      this._tabsLote = { cv, ti };
+      // 16/12/2026: sem as tabelas vigentes (CV e Integra) no lote: o preço vem da unidade no CV.
       this.render();
     },
 
@@ -468,9 +477,8 @@
     },
     htmlLote(e) {
       const l = e.lotes.find((x) => x.id === this.loteSel);
-      if (!l) return `<div class="sp-card sp-det"><h3>Lote</h3><p class="sp-sub">Toque num lote para ver o preço, a tabela vigente e os planos.</p></div>`;
+      if (!l) return `<div class="sp-card sp-det"><h3>Lote</h3><p class="sp-sub">Toque num lote para ver a área e o preço.</p></div>`;
       const p = this.precoDe(e, l);
-      const tl = this._tabsLote || {};
       const marcas = this.kmz[e.id];
       const noMapa = this.kmzDoLote(e, l);
       const mapaHtml = noMapa
@@ -485,8 +493,6 @@
           <div><span>Competência</span><strong>${esc(ymBr(hojeYm()))}</strong></div>
         </div></div>
         ${p && p.bloqueio ? `<div class="sp-aviso">Bloqueado no CV: ${esc(p.bloqueio)}</div>` : ""}
-        <div class="sp-sec"><h4>Tabela vigente no CV</h4>${this.htmlTabelaCv(tl.cv)}</div>
-        <div class="sp-sec"><h4>Tabela vigente no Integra</h4>${this.htmlTabelaIntegra(tl.cv ? tl.ti : undefined)}</div>
       </div>`;
     },
 
@@ -497,24 +503,25 @@
       const q = norm(this.qLote);
       const lotes = e ? e.lotes.filter((l) => !q || norm(l.nome).indexOf(q) >= 0) : [];
       const partes = (n) => { const i = String(n).indexOf(" - "); return i > 0 ? [n.slice(0, i), n.slice(i + 3)] : ["", n]; };
+      const misto = (this.emps || []).some((x) => x.fonte === "CV") && (this.emps || []).some((x) => x.fonte !== "CV");
       const contaC = {}; (this.emps || []).forEach((x) => { const c = partes(x.nome)[0] || "Outros"; contaC[c] = (contaC[c] || 0) + 1; });
       const cids = Object.entries(contaC).sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
       const empsV = (this.emps || []).filter((x) => !this.cidF || (partes(x.nome)[0] || "Outros") === this.cidF);
       r.innerHTML = `
         <div class="sp-card sp-topo"><div><h3>Painel do SDR</h3>
-          <p class="sp-sub">Cliente: score e dados · Empreendimento e lote: preço, tabela vigente e planos.</p></div>
+          <p class="sp-sub">Cliente: score e dados · Empreendimento e lote: área e preço.</p></div>
           <div class="sp-busca"><input type="search" id="sp-cli" class="form-control" placeholder="Cliente: CPF/CNPJ, nome ou código" autocomplete="off">
             <button type="button" class="btn btn-primary" id="sp-cli-btn">Consultar</button><div class="sp-lista" id="sp-sug" hidden></div></div>
         </div>
         ${this.htmlCliente()}
         <div class="sp-card"><div class="sp-cab"><h3>Empreendimentos com estoque${this.emps && this.emps.length ? ` · ${this.emps.reduce((t, x) => t + x.lotes.length, 0)} lotes disponíveis` : ""}</h3>
           ${cids.length > 1 ? `<div class="sp-chips"><button type="button" class="sp-chip${!this.cidF ? " on" : ""}" data-cidf="">Todas</button>${cids.map(([c, n]) => `<button type="button" class="sp-chip${this.cidF === c ? " on" : ""}" data-cidf="${esc(c)}">${esc(c)}<em>${n}</em></button>`).join("")}</div>` : ""}</div>
-          ${this.emps ? `<p class="sp-sub sp-fonte">${this.fonteCv && this.fonteCv.disponiveis ? "Fonte: CV (situação das unidades lida em " + esc(new Date(this.fonteCv.disponiveis).toLocaleString("pt-BR")) + ")" : "Fonte: Sienge até a primeira leitura das unidades do CV"} · sem os lotes com reserva em andamento no CV${this.fonteCv && this.fonteCv.reservas ? " (lidas em " + esc(new Date(this.fonteCv.reservas).toLocaleString("pt-BR")) + ")" : " — <b style=\"color:#b45309\">reservas do CV não lidas</b>"}.</p>` : ""}
+          ${this.emps ? `<p class="sp-sub sp-fonte">${this.fonteTxt()}</p>` : ""}
           ${this.emps === null ? `<p class="sp-sub">Carregando o estoque…</p>` : this.empsErro ? `<div class="sp-aviso">${esc(this.empsErro)}</div>`
             : !this.emps.length ? `<p class="sp-sub">Nenhum empreendimento com lote disponível.</p>`
             : `<div class="sp-emps">${empsV.map((x) => { const [cid, nome] = partes(x.nome); return `<button type="button" class="sp-emp${x.id === this.empSel ? " on" : ""}" data-emp="${esc(x.id)}" title="${esc(x.nome)}">
                 <span class="sp-cid">${esc(cid)}</span><span class="sp-nome">${esc(nomeEmp(nome))}</span>
-                <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}${x.fonte === "Sienge" ? ` <b title="Empreendimento sem unidades no CV: estoque do Sienge, sem os lotes reservados no CV">· Sienge</b>` : ""}</small></div>
+                <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}${misto && x.fonte === "Sienge" ? ` <b title="Este empreendimento não tem unidades no CV: os lotes vêm do Sienge">· Sienge</b>` : ""}</small></div>
                 <div class="sp-pb"><i style="width:${x.total ? Math.max(2, Math.round(x.lotes.length / x.total * 100)) : 0}%"></i></div></button>`; }).join("")}</div>`}
         </div>
         ${e ? `<div class="sp-dois">
