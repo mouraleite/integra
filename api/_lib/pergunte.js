@@ -588,6 +588,8 @@ module.exports = async function handler(req, res) {
       if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Em que posso te ajudar? Pode digitar ou mandar um áudio.` : "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
       else if (pNome && saudacao.indexOf(pNome) < 0) saudacao = `Oi, ${pNome}! ` + saudacao.replace(/^(Olá|Oi)[!,.]?\s*/i, "");
       Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
+      // 16/12/2026: retornos das perguntas que o assistente não soube (mesmo para quem não tem push).
+      try { ap.retornos = await Lacunas.retornosDe(email); } catch (e) { ap.retornos = []; }
       return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));
     }
     // 13/12/2026: perguntas sem resposta (pop-up do Integra para quem responde, padrão israel@).
@@ -597,10 +599,20 @@ module.exports = async function handler(req, res) {
       let claude = null;
       if (process.env.ANTHROPIC_API_KEY) { const An = require("@anthropic-ai/sdk"); claude = new (An.default || An)({ maxRetries: 1, timeout: 40000 }); }
       const o = await Lacunas.responder(acesso, corpo, { claude, ferramentas: FERRAMENTAS.map((f) => f.def) });
-      if (o.aprendido && o.aprendido.custo_usd) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, o.aprendido.custo_usd);
+      const custoAp = ((o.aprendido && o.aprendido.custo_usd) || 0) + (o.retorno_custo_usd || 0);
+      if (custoAp) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, custoAp);
       return responder(res, 200, o);
     }
-    if (corpo.acao === "lacuna-roadmap") return responder(res, 200, await Lacunas.paraRoadmap(acesso, corpo));
+    if (corpo.acao === "lacuna-roadmap") {
+      // 16/12/2026: o Claude organiza a nota para o retorno de quem perguntou (sem termos técnicos).
+      let claude = null;
+      if (process.env.ANTHROPIC_API_KEY) { const An = require("@anthropic-ai/sdk"); claude = new (An.default || An)({ maxRetries: 1, timeout: 30000 }); }
+      const o = await Lacunas.paraRoadmap(acesso, corpo, { claude });
+      if (o.retorno_custo_usd) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, o.retorno_custo_usd);
+      return responder(res, 200, o);
+    }
+    // 16/12/2026: retorno lido por quem perguntou.
+    if (corpo.acao === "lacuna-retorno-lido") return responder(res, 200, await Lacunas.retornoLido(email, corpo.id));
     // Roadmap (Segurança › Roadmap): lista e alteração dos itens.
     if (corpo.acao === "roadmap-listar") return responder(res, 200, await require("./roadmap").listar(acesso, Lacunas.responsaveis));
     if (corpo.acao === "roadmap-salvar") return responder(res, 200, await require("./roadmap").salvar(acesso, corpo, Lacunas.responsaveis, require("../../lib/push")));

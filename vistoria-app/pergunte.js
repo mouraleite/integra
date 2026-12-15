@@ -54,11 +54,15 @@
     const n = primeiroNomeUsuario();
     return (n ? "Oi, " + n + "! " : "") + "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
   }
+  // 16/12/2026: retornos das perguntas que o assistente não soube responder (o texto da equipe, organizado).
+  function htmlRetornos() {
+    return (est.retornos || []).map((x, k) => `<div class="pg-msg ia pg-ret"><small>📬 Sobre sua pergunta “${esc(String(x.pergunta || "").slice(0, 120))}”</small>${texto(x.texto)}<div class="pg-acoes">${est.falando === "r" + k ? `<button type="button" class="pg-ouvir on" data-pgouvir="r${k}">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="r${k}">🔊 Ouvir</button>`}<button type="button" data-pgret="${esc(x.id)}">Ok, entendi</button></div></div>`).join("");
+  }
   function htmlMsgs() {
     if (!est.msgs.length) {
       // 12/12/2026: só a saudação do assistente interno (Configurações gerais do app › Assistente interno), pedindo para a pessoa falar.
       // 13/12/2026: a saudação também é falada ao abrir; o balão tem o Ouvir / Parar a fala.
-      return `<div class="pg-msg ia">${esc(saudacaoTexto())}<div class="pg-acoes">${est.falando === "s" ? `<button type="button" class="pg-ouvir on" data-pgouvir="s">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="s">🔊 ${est.saudOuvida ? "Ouvir de novo" : "Ouvir"}</button>`}</div></div>
+      return htmlRetornos() + `<div class="pg-msg ia">${esc(saudacaoTexto())}<div class="pg-acoes">${est.falando === "s" ? `<button type="button" class="pg-ouvir on" data-pgouvir="s">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="s">🔊 ${est.saudOuvida ? "Ouvir de novo" : "Ouvir"}</button>`}</div></div>
         <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
     // 13/12/2026: conversa por áudio: a mensagem falada aparece como áudio, e toda resposta pode ser ouvida.
@@ -88,7 +92,12 @@
       };
     });
     lista.querySelectorAll("[data-pgouvir]").forEach((b) => {
-      b.onclick = () => { const v = b.getAttribute("data-pgouvir"), i = v === "s" ? "s" : Number(v); if (est.falando === i) pararFala(); else if (i === "s") falar(saudacaoTexto(), "s", true); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
+      b.onclick = () => { const v = b.getAttribute("data-pgouvir");
+        if (/^r\d+$/.test(v)) { const x = (est.retornos || [])[Number(v.slice(1))]; if (est.falando === v) pararFala(); else if (x) falar(x.texto, v); return; }
+        const i = v === "s" ? "s" : Number(v); if (est.falando === i) pararFala(); else if (i === "s") falar(saudacaoTexto(), "s", true); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
+    });
+    lista.querySelectorAll("[data-pgret]").forEach((b) => {
+      b.onclick = () => { const id = b.getAttribute("data-pgret"); est.retornos = (est.retornos || []).filter((x) => x.id !== id); pintar(); api({ acao: "lacuna-retorno-lido", id }).catch(() => {}); };
     });
     lista.querySelectorAll("[data-pgcopiar]").forEach((b) => {
       b.onclick = () => { const m = est.msgs[Number(b.getAttribute("data-pgcopiar"))]; if (navigator.clipboard) navigator.clipboard.writeText(m.texto).then(() => { b.textContent = "Copiado ✓"; }, () => {}); };
@@ -455,7 +464,7 @@
     txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
     pintar();
     saudouNaAbertura = false;
-    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); saudarFalando(); }).catch(() => saudarFalando());
+    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; est.retornos = o.retornos || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); saudarFalando(); }).catch(() => saudarFalando());
     else saudarFalando();
   }
   function fechar() { pararGravacao(true); pararFala(); const el = document.getElementById("pg-folha"); if (el) el.remove(); document.body.classList.remove("pg-aberto"); }

@@ -16703,3 +16703,7 @@ button.rel-travado::after { content: " 🔒"; }
 .ppn-app.em-inicio .ppn-app-corpo > * { grid-column: 1 / -1; }
 .ppn-app.em-inicio .ppn-app-corpo > .pc-gr { grid-column: auto; }
 @media (max-width: 900px) { .ppn-app.em-inicio .ppn-app-corpo { grid-template-columns: minmax(0, 1fr); } }
+
+/* 16/12/2026: retorno enviado para quem perguntou (Pergunte › lacunas) */
+.pl-ret { padding: 12px 14px; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; }
+.pl-ret p { margin: 6px 0 0; color: #1e293b; line-height: 1.45; }

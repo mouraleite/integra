@@ -100,7 +100,7 @@ async function registrar(acesso, pergunta, opcoes) {
   }
 }
 
-const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null, roadmap: x.roadmap || null, contexto: x.contexto || null });
+const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null, roadmap: x.roadmap || null, contexto: x.contexto || null, retorno: x.retorno ? { texto: x.retorno.texto, tipo: x.retorno.tipo, lidos: (x.retorno.lidoPor || []).length } : null });
 
 async function listar(acesso) {
   if (!(await podeResponder(acesso))) throw negar();
@@ -141,14 +141,14 @@ async function responder(acesso, corpo, opcoes) {
     try { aprendido = await aprender(it, o.claude, o.ferramentas || []); } catch (e) { console.warn("[pergunte-lacunas] aprender: " + e.message); }
     if (aprendido) it.resposta.aprendido = aprendido;
   }
+  // 16/12/2026: retorno organizado para quem perguntou (push + balão no Pergunte do app).
+  const base = [it.resposta.tela ? "Tela: " + it.resposta.tela : "", it.resposta.como, it.resposta.falado].filter(Boolean).join("\n");
+  const ret = await textoRetorno(o.claude, it, "respondida", base);
+  it.retorno = { texto: ret.texto, tipo: "respondida", em: hojeIso(), lidoPor: [] };
   await gravar(DOC, Object.assign({}, doc, { itens }));
   limparCache();
-  // Avisa quem perguntou.
-  const push = o.push || require("../../lib/push");
-  for (const e of (it.quem || []).filter((x) => x && x !== acesso.email)) {
-    await push.enviar(e, { titulo: "Sua pergunta foi respondida", corpo: (acesso.nome ? acesso.nome.split(/\s+/)[0] : "A equipe") + " explicou onde achar: " + it.pergunta.slice(0, 140), url: "/vistoria-app/", tag: "pergunte-lacuna-" + it.id });
-  }
-  return { ok: true, item: resumo(it), aprendido };
+  await avisarQuemPerguntou(it, acesso, o, "Sua pergunta foi respondida");
+  return { ok: true, item: resumo(it), aprendido, retorno: it.retorno.texto, retorno_custo_usd: ret.custo_usd };
 }
 
 const SCHEMA_APRENDER = {
@@ -196,6 +196,67 @@ async function aprender(it, claude, ferramentas) {
   return { receita: s(j.receita, 1200), ferramenta: s(j.ferramenta, 60), outras: (j.outras_formas || []).map((x) => s(x, 160)).filter(Boolean).slice(0, 5), consegue: j.consegue_hoje !== false, falta: s(j.falta, 400), custo_usd: Math.round(custo * 1e5) / 1e5, em: hojeIso() };
 }
 
+/* 16/12/2026: retorno para quem perguntou. O Claude reescreve o que o responsável escreveu em poucas frases simples,
+   sem termos técnicos; sem o Claude (ou com erro) sai um texto padrão. Fica em it.retorno e aparece no Pergunte do app. */
+const SCHEMA_RETORNO = { type: "object", additionalProperties: false, required: ["texto"], properties: { texto: { type: "string", description: "De 2 a 4 frases curtas, em português do Brasil, falando direto com quem perguntou." } } };
+const TECNICO = /\b(api|apis|branch|endpoint|banco de dados|supabase|vercel|json|sql|deploy|backend|frontend|token|webhook)\b/gi;
+function retornoPadrao(it, tipo, base) {
+  const limpo = String(base || "").replace(TECNICO, "").replace(/\s{2,}/g, " ").trim();
+  // A nota do Roadmap costuma ser técnica: no texto padrão ela não vai.
+  if (tipo === "roadmap") return "Ainda não temos essa informação no Integra. Sua pergunta entrou na lista de melhorias e você será avisado quando estiver pronta.";
+  return "Já dá para achar essa informação no Integra." + (limpo ? " " + limpo.slice(0, 400).replace(/([^.!?])$/, "$1.") : "") + " Pode perguntar de novo ao assistente que ele já sabe responder.";
+}
+async function textoRetorno(claude, it, tipo, base) {
+  if (!claude || !String(base || "").trim()) return { texto: retornoPadrao(it, tipo, base), custo_usd: 0 };
+  try {
+    const mp = (await require("../../lib/claude-modelos").para("lacunas")).p;
+    const r = await (claude.beta ? claude.beta.messages : claude.messages).create({
+      ...mp, max_tokens: 1200,
+      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_RETORNO } },
+      system: "Você escreve o retorno para um colaborador da Moura Leite Loteamentos que fez uma pergunta ao assistente do Integra (o sistema da empresa) e ficou sem resposta. Use o que o responsável escreveu, de forma organizada e amigável, em 2 a 4 frases curtas. Sem termos técnicos: não fale em API, branch, banco de dados, sistema de terceiros por sigla técnica, código ou desenvolvimento interno; diga em linguagem de negócio o que vai acontecer ou onde achar. Não invente prazos, telas nem números. Não use nomes de pessoas além de quem perguntou.",
+      messages: [{ role: "user", content: [
+        "Pergunta feita: " + it.pergunta,
+        tipo === "roadmap" ? "Situação: a informação ainda não existe no Integra e a pergunta entrou na lista de melhorias." : "Situação: a informação já existe no Integra; o responsável explicou onde achar.",
+        "O que o responsável escreveu: " + String(base).slice(0, 3000)
+      ].join("\n\n") }]
+    });
+    if (r.stop_reason === "refusal") throw new Error("recusa");
+    const j = JSON.parse((r.content || []).filter((b) => b.type === "text").map((b) => b.text).join(""));
+    const texto = s(j.texto, 900);
+    if (!texto) throw new Error("vazio");
+    return { texto, custo_usd: require("../../lib/claude-modelos").custo(r.usage, r.model || mp.model) };
+  } catch (e) {
+    console.warn("[pergunte-lacunas] retorno: " + e.message);
+    return { texto: retornoPadrao(it, tipo, base), custo_usd: 0 };
+  }
+}
+async function avisarQuemPerguntou(it, acesso, o, titulo) {
+  const push = o.push || require("../../lib/push");
+  for (const e of (it.quem || []).filter((x) => x && x !== acesso.email)) {
+    try { await push.enviar(e, { titulo, corpo: it.retorno.texto.slice(0, 220), url: "/vistoria-app/", tag: "pergunte-lacuna-" + it.id }); } catch (x) {}
+  }
+}
+
+/** Retornos ainda não lidos de quem perguntou (aparecem no Pergunte do app, mesmo sem push). */
+async function retornosDe(email) {
+  const e = String(email || "").toLowerCase();
+  if (!e) return [];
+  const doc = await ler(DOC);
+  return (Array.isArray(doc.itens) ? doc.itens : [])
+    .filter((x) => x && x.retorno && x.retorno.texto && (x.quem || []).map((q) => String(q).toLowerCase()).includes(e) && !(x.retorno.lidoPor || []).includes(e))
+    .slice(-5).map((x) => ({ id: x.id, pergunta: x.pergunta, texto: x.retorno.texto, tipo: x.retorno.tipo, em: x.retorno.em }));
+}
+async function retornoLido(email, id) {
+  const e = String(email || "").toLowerCase();
+  const doc = await ler(DOC);
+  const itens = Array.isArray(doc.itens) ? doc.itens : [];
+  const it = itens.find((x) => x && x.id === s(id, 40));
+  if (!it || !it.retorno || !(it.quem || []).map((q) => String(q).toLowerCase()).includes(e)) return { ok: true };
+  it.retorno.lidoPor = Array.from(new Set([...(it.retorno.lidoPor || []), e])).slice(-50);
+  await gravar(DOC, Object.assign({}, doc, { itens }));
+  return { ok: true };
+}
+
 /** "Não tem nada mapeado": a pergunta vai para o Roadmap com a prioridade escolhida e sai da fila do pop-up. */
 async function paraRoadmap(acesso, corpo, opcoes) {
   if (!(await podeResponder(acesso))) throw negar();
@@ -209,12 +270,16 @@ async function paraRoadmap(acesso, corpo, opcoes) {
   // Respondida continua ensinando o assistente (ao menos a tela); só a aberta sai da fila como "roadmap".
   if (it.status !== "respondida") it.status = "roadmap";
   it.roadmap = { id: item.id, prioridade: item.prioridade, por: acesso.email, em: hojeIso() };
-  await gravar(DOC, Object.assign({}, doc, { itens }));
-  const push = o.push || require("../../lib/push");
-  for (const e of (it.quem || []).filter((x) => x && x !== acesso.email)) {
-    try { await push.enviar(e, { titulo: "Sua pergunta virou uma melhoria do Integra", corpo: "Ainda não temos essa informação mapeada. Ela entrou na fila de melhorias: " + it.pergunta.slice(0, 120), url: "/vistoria-app/", tag: "pergunte-lacuna-" + it.id }); } catch (x) {}
+  // 16/12/2026: retorno organizado (sem termos técnicos) para quem perguntou. Se já foi respondida, o retorno de lá vale.
+  let custo = 0;
+  if (it.status !== "respondida") {
+    const ret = await textoRetorno(o.claude, it, "roadmap", s(corpo.nota, 2000));
+    custo = ret.custo_usd;
+    it.retorno = { texto: ret.texto, tipo: "roadmap", em: hojeIso(), lidoPor: [] };
   }
-  return { ok: true, roadmap: item };
+  await gravar(DOC, Object.assign({}, doc, { itens }));
+  if (it.status !== "respondida") await avisarQuemPerguntou(it, acesso, o, "Sua pergunta virou uma melhoria do Integra");
+  return { ok: true, roadmap: item, retorno: it.retorno ? it.retorno.texto : "", retorno_custo_usd: custo };
 }
 
 async function descartar(acesso, corpo) {
@@ -271,4 +336,4 @@ async function anexos(ids) {
   return out;
 }
 
-module.exports = { registrar, listar, responder, descartar, paraRoadmap, aprender, ensinado, anexos, responsaveis, podeResponder, limparCache, caminhoOk, DOC, CFG, PADRAO_RESPONDE };
+module.exports = { registrar, listar, responder, descartar, paraRoadmap, aprender, textoRetorno, retornoPadrao, retornosDe, retornoLido, ensinado, anexos, responsaveis, podeResponder, limparCache, caminhoOk, DOC, CFG, PADRAO_RESPONDE };

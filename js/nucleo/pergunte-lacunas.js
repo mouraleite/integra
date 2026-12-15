@@ -121,7 +121,8 @@
       m.querySelector(".pl-corpo").innerHTML = `<div class="pl-perg"><b>“${esc(x.pergunta)}”</b></div>
         ${a ? `<div class="pl-ok"><b>✅ O assistente aprendeu</b><p>${esc(a.receita)}</p>${a.outras && a.outras.length ? `<small>Também vai reconhecer: ${a.outras.map(esc).join(" · ")}</small>` : ""}</div>
           ${a.consegue === false ? `<div class="pl-falta"><b>⚠️ Para responder com os números, ainda falta desenvolver</b><p>${esc(a.falta || "acesso a esses dados")}</p><small>Até lá, o assistente indica a tela. Quer mandar para o Roadmap?</small></div>` + this.htmlRoadmap() : ""}`
-          : `<div class="pl-ok"><b>✅ Resposta salva</b><p>O assistente já usa a sua explicação nas próximas perguntas.</p></div>`}`;
+          : `<div class="pl-ok"><b>✅ Resposta salva</b><p>O assistente já usa a sua explicação nas próximas perguntas.</p></div>`}
+        ${o.retorno ? `<div class="pl-ret"><b>📬 Enviado para quem perguntou</b><p>${esc(o.retorno)}</p></div>` : ""}`;
       const rod = m.querySelector(".pl-rod");
       rod.innerHTML = `<span style="flex:1"></span><button type="button" class="btn btn-primary" data-plprox>${this.itens.length > 1 ? "Próxima pergunta" : "Concluir"}</button>`;
       rod.querySelector("[data-plprox]").onclick = () => this.proxima();
@@ -141,9 +142,15 @@
         const t = ev.target, st = box.querySelector("#pl-rm-st");
         t.disabled = true; st.textContent = "Enviando…";
         try {
-          await api({ acao: "lacuna-roadmap", id: x.id, prioridade: prio, nota: box.querySelector("#pl-rm-nota").value.trim() });
+          const o = await api({ acao: "lacuna-roadmap", id: x.id, prioridade: prio, nota: box.querySelector("#pl-rm-nota").value.trim() });
           if (typeof window.showToast === "function") window.showToast("Enviado para o Roadmap. Quem perguntou foi avisado.", "success");
-          this.proxima();
+          // 16/12/2026: mostra o retorno (texto organizado, sem termos técnicos) que foi para quem perguntou.
+          const m2 = document.getElementById("pl-popup");
+          if (!o || !o.retorno || !m2) return this.proxima();
+          m2.querySelector(".pl-corpo").innerHTML = `<div class="pl-perg"><b>“${esc(x.pergunta)}”</b></div><div class="pl-ok"><b>🗺️ Enviado para o Roadmap</b></div><div class="pl-ret"><b>📬 Enviado para quem perguntou</b><p>${esc(o.retorno)}</p></div>`;
+          const rod = m2.querySelector(".pl-rod");
+          rod.innerHTML = `<span style="flex:1"></span><button type="button" class="btn btn-primary" data-plprox>${this.itens.length > 1 ? "Próxima pergunta" : "Concluir"}</button>`;
+          rod.querySelector("[data-plprox]").onclick = () => this.proxima();
         } catch (e) { st.textContent = e.message; t.disabled = false; }
       };
     },
