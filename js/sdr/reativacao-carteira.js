@@ -10,6 +10,7 @@
 (function () {
   const ROOT = "sdr-reativacao-root";
   const CH_REGRAS = "integra-sdr-reativacao-regras-v1";
+  const CH_BUSCA = "integra-sdr-reativacao-ultima-v1";
   const GEO = "sdr_cidades_geo";
   const BL = () => window.BlackListApp;
   const U = () => (BL() && BL().util) || {};
@@ -136,6 +137,26 @@
     raiz() { return document.getElementById(ROOT); },
     lerRegras() { try { const g = JSON.parse(localStorage.getItem(CH_REGRAS) || "null"); if (g) Object.assign(this.regras, g); } catch (e) {} },
     salvarRegras() { try { localStorage.setItem(CH_REGRAS, JSON.stringify(this.regras)); } catch (e) {} },
+    /* 15/12/2026: a última busca fica guardada neste navegador e volta ao abrir a tela (sem buscar todo mundo de novo). */
+    guardarBusca() {
+      try {
+        if (!this.alvo || !Array.isArray(this.rel)) return;
+        const enxuto = (x) => { const o = {}; Object.keys(x).forEach((k) => { const v = x[k]; if (v == null) return; const t = typeof v; if (t !== "object") { o[k] = v; return; } const j = JSON.stringify(v); if (j.length <= 1500) o[k] = v; }); return o; };
+        const a = this.alvo;
+        const dados = { em: Date.now(), alvo: { emp: a.emp, cidade: a.cidade, raio: a.raio, semGeo: a.semGeo, cids: (a.cids || []).map((c) => Object.assign({}, c, { st: c.st === "run" ? "" : c.st })) }, rel: this.rel.map(enxuto) };
+        const txt = JSON.stringify(dados);
+        if (txt.length > 4500000) return;
+        localStorage.setItem(CH_BUSCA, txt);
+        this.buscaEm = dados.em;
+      } catch (e) { console.warn("[Reativação] não guardei a busca:", e && e.message); }
+    },
+    lerBusca() {
+      try {
+        const d = JSON.parse(localStorage.getItem(CH_BUSCA) || "null");
+        if (!d || !d.alvo || !Array.isArray(d.rel)) return;
+        this.alvo = d.alvo; this.rel = d.rel; this.buscaEm = d.em || 0;
+      } catch (e) {}
+    },
 
     /* Empreendimentos com lote disponível hoje (mesma regra da Home: D sem contrato, sem área bruta). */
     async carregarEmps() {
@@ -250,6 +271,7 @@
         }
       } catch (err) { toast("Não consegui buscar: " + (err.message || err), "error"); }
       this.rodando = false;
+      this.guardarBusca();
       this.render();
     },
 
@@ -357,8 +379,11 @@
       const x = (this.rel || []).find((r) => r.id === String(id));
       const B = BL();
       if (!x || !B) return;
+      // 15/12/2026: o diagnóstico abre em pop-up aqui mesmo (antes ia para a tela da Black list).
+      const cli = { id: x.id, name: x.name, cpf: x.cpf, cnpj: x.cnpj };
+      if (typeof B.abrirPopup === "function") { B.abrirPopup(cli); return; }
       if (typeof window.switchTab === "function") window.switchTab("comercial-black-list", "Black list");
-      setTimeout(() => { B.aba = "cliente"; B.abrir({ id: x.id, name: x.name, cpf: x.cpf, cnpj: x.cnpj }); }, 300);
+      setTimeout(() => { B.aba = "cliente"; B.abrir(cli); }, 300);
     },
 
     pintarProg() {
@@ -394,7 +419,7 @@
         <div class="rc-card rc-filtros"><div class="rc-fgrid"><div class="rc-fcol">
           <div class="rc-topo"><div><h3>Reativação de carteira</h3>
             <p class="rc-sub">Clientes que já compraram da Moura Leite, moram perto do empreendimento e têm bom score. Black list, sub judice e atraso hoje nunca entram.</p></div>
-            <div class="rc-acoes">${this.rodando ? `<button type="button" class="btn btn-outline" id="rc-parar">Parar</button>` : ""}
+            <div class="rc-acoes">${!this.rodando && a && this.buscaEm ? `<span class="rc-sub" style="margin:0;white-space:nowrap" title="A última busca fica guardada neste navegador">Última busca: ${esc(new Date(this.buscaEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</span>` : ""}${this.rodando ? `<button type="button" class="btn btn-outline" id="rc-parar">Parar</button>` : ""}
               <button type="button" class="btn btn-primary" id="rc-buscar" ${this.rodando || !e ? "disabled" : ""}>🔎 ${a ? "Buscar de novo" : "Buscar clientes"}</button></div></div>
           <div class="rc-linha"><span class="rc-rot">Empreendimento</span>
             ${emps === null ? `<span class="rc-sub" style="margin:0">Carregando os empreendimentos…</span>` : this.empsErro ? `<div class="rc-aviso">${esc(this.empsErro)}</div>`
@@ -444,7 +469,7 @@
       const linha = (x) => {
         const c = cor[x.nivel] || ["#334155", "#f8fafc", ""];
         const f = u.faixaSc ? u.faixaSc(x.score) : null;
-        return `<tr class="is-clicavel" onclick="SdrReativacaoApp.diagnostico('${esc(x.id)}')" title="Abrir o diagnóstico na Black list">
+        return `<tr class="is-clicavel" onclick="SdrReativacaoApp.diagnostico('${esc(x.id)}')" title="Abrir o diagnóstico do cliente">
           <td><div class="rc-nome" title="${esc(x.name)}">${esc(x.name)}<small>${esc([u.doc ? u.doc(x) : "", perfilTxt(x)].filter(Boolean).join(" · "))}</small></div></td>
           <td>${esc(x.fone || "—")}</td>
           <td>${esc(x.cidade)}${x.uf ? "/" + esc(x.uf) : ""}</td>
@@ -546,6 +571,7 @@
     async init() {
       if (!this.raiz()) return;
       this.lerRegras();
+      if (!this.rel && !this.rodando) this.lerBusca();
       this.render();
       if (this.emps === null || this.empsErro) {
         this.empsErro = "";
