@@ -282,6 +282,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Aprovar baixa e Recusar.</p>`
     },
     {
+      id: "reneg-resposta-operador",
+      nome: "Resposta do gestor ao pedido de liberação",
+      quando: "Assim que o gestor escreve ao operador ou decide (libera ou recusa) um pedido de liberação de acordo dele. Abre uma vez por resposta.",
+      logica: "O pedido de liberação de acordo fica em reneg_liberacao. Quando o gestor manda uma mensagem (o pedido passa a aguardar o operador) ou decide, o operador que pediu recebe o pop-up com a conversa, a decisão e o botão Abrir ficha. Mensagem aguardando resposta tem o campo para responder ao gestor ali mesmo.",
+      quem: "Operador que fez o pedido.",
+      titulo: "Respostas do gestor sobre seus pedidos de liberação",
+      corpo: `<div class="apa-item"><strong>CLIENTE EXEMPLO · título 7889</strong><span>Gestor: valor muito baixo do sinal; vamos pedir no mínimo R$ 750,00.</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Responder ao gestor e Abrir ficha.</p>`
+    },
+    {
       id: "permuta-transferencia",
       nome: "Distrato permuta: transferência de valores",
       quando: "No login e a cada 5 minutos, quando os clientes e cônjuges já assinaram um distrato permuta na Clicksign e a transferência ainda não foi marcada como feita. Lembrar depois esconde até a próxima entrada.",

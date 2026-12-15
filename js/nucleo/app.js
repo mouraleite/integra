@@ -23669,8 +23669,42 @@ window.renegRespostasPendentes = function() {
     .sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
 };
 
+/** 15/12/2026: decisões (liberada/recusada) dos pedidos do operador nos últimos 7 dias. */
+window.renegDecisoesRecentes = function() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  const eu = String(u.email || "").trim().toLowerCase();
+  if (!eu) return [];
+  const desde = Date.now() - 7 * 864e5;
+  return (window._renegPedidos || []).filter((p) => p && (p.status === "liberada" || p.status === "recusada") && String(p.operadorEmail || "").toLowerCase() === eu && (Number(p.decididoEm) || 0) > desde)
+    .sort((a, b) => (b.decididoEm || 0) - (a.decididoEm || 0));
+};
+
+/* 15/12/2026: resposta nova do gestor (mensagem ou decisão) abre o pop-up sozinho para o operador que pediu.
+   Visto = id + tamanho da conversa + status; a 1ª leitura do navegador só marca, sem abrir. */
+window.renegAutoAbrirRespostas = function() {
+  const u = (window.AppState && AppState.currentUser) || {};
+  if (!String(u.email || "").trim()) return;
+  const pend = window.renegRespostasPendentes();
+  const dec = window.renegDecisoesRecentes();
+  const chave = (p) => String(p.id) + "|" + (Array.isArray(p.conversa) ? p.conversa.length : 0) + "|" + p.status;
+  let vistos = null;
+  try { vistos = JSON.parse(localStorage.getItem("crm_reneg_resp_vistos") || "null"); } catch (e) { vistos = null; }
+  const primeira = !Array.isArray(vistos);
+  const set = new Set(primeira ? [] : vistos);
+  // 1ª vez neste navegador: abre só o que aguarda a resposta do operador (decisões antigas ficam como vistas).
+  const novos = (primeira ? pend : pend.concat(dec)).filter((p) => !set.has(chave(p)));
+  pend.concat(dec).forEach((p) => set.add(chave(p)));
+  try { localStorage.setItem("crm_reneg_resp_vistos", JSON.stringify([...set].slice(-300))); } catch (e) {}
+  if (!novos.length) return;
+  if (typeof window.PopupAtivo === "function" && window.PopupAtivo("reneg-resposta-operador") === false) return;
+  window._renegDecisoesMostrar = dec.filter((p) => novos.includes(p)).map((p) => p.id);
+  window.abrirRespostasLiberacaoReneg();
+};
+
 window.pintarRespostasLiberacaoReneg = function() {
+  if (!window._renegAutoAbrindo) { window._renegAutoAbrindo = true; try { window.renegAutoAbrirRespostas(); } catch (e) {} window._renegAutoAbrindo = false; }
   const lista = window.renegRespostasPendentes();
+  const decs = (window.renegDecisoesRecentes() || []).filter((p) => (window._renegDecisoesMostrar || []).includes(p.id));
   const fab = document.getElementById("reneg-resposta-fab");
   if (fab) {
     fab.hidden = !lista.length;
@@ -23679,8 +23713,19 @@ window.pintarRespostasLiberacaoReneg = function() {
   }
   const painel = document.getElementById("reneg-resposta-painel");
   if (!painel || painel.hidden) return;
-  if (!lista.length) { painel.hidden = true; return; }
+  if (!lista.length && !decs.length) { painel.hidden = true; return; }
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cardsDec = decs.map((p) => {
+    const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const ok = p.status === "liberada";
+    return `<article class="rl-resp-card">
+      <div class="rl-resp-topo"><div><strong>${esc(p.cliente || "Cliente")} · título ${esc(p.titulo || "—")}</strong>
+        <div class="rl-resp-sub">${esc(p.modalidadeNome || p.modalidade || "")}${p.decididoPor ? " · " + (ok ? "liberado" : "recusado") + " por " + esc(p.decididoPor) : ""}${p.decididoEm ? " em " + new Date(p.decididoEm).toLocaleString("pt-BR") : ""}</div></div>
+        <button type="button" class="btn btn-outline" onclick="window.fichaPedidoLiberacao('${id}'); document.getElementById('reneg-resposta-painel').hidden=true">Abrir ficha</button></div>
+      <div class="rl-conv-aguarda" style="background:${ok ? "#dcfce7;color:#14532d" : "#fee2e2;color:#991b1b"}">${ok ? "✓ Acordo liberado pelo gestor: pode seguir com a renegociação." : "Pedido recusado pelo gestor."}</div>
+      ${window.renegConversaHtml(Object.assign({}, p, { aguardando: "" }))}
+    </article>`;
+  }).join("");
   const cards = lista.map((p) => {
     const id = String(p.id || "").replace(/[^a-zA-Z0-9_-]/g, "");
     const pr = p.proposta;
@@ -23699,9 +23744,9 @@ window.pintarRespostasLiberacaoReneg = function() {
     </article>`;
   }).join("");
   painel.innerHTML = `<div role="dialog" aria-modal="true" class="rl-resp-caixa">
-      <div class="rl-resp-cab"><strong>Respostas do gestor sobre seus pedidos de liberação (${lista.length})</strong>
-        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-resposta-painel').hidden=true">Fechar</button></div>
-      <div class="rl-resp-corpo">${cards}</div></div>`;
+      <div class="rl-resp-cab"><strong>Respostas do gestor sobre seus pedidos de liberação (${lista.length + decs.length})</strong>
+        <button type="button" class="btn btn-fechar" onclick="document.getElementById('reneg-resposta-painel').hidden=true; window._renegDecisoesMostrar=[];">Fechar</button></div>
+      <div class="rl-resp-corpo">${cardsDec}${cards}</div></div>`;
 };
 
 window.abrirRespostasLiberacaoReneg = function() {
