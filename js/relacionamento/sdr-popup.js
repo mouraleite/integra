@@ -461,7 +461,8 @@
   const esperar = () => setTimeout(async () => {
     tentativas++;
     const pronto = window.sb && window.AppState && AppState.currentUser && typeof window.isCrmSuperAdmin === "function";
-    if (pronto) { await App.verificar(); return; }
+    // 15/12/2026: as oportunidades viraram a tela SDR › Oportunidades de revenda; o pop-up não abre mais ao entrar.
+    if (pronto) return;
     if (tentativas < 60) esperar();
   }, 5000);
   if (typeof window !== "undefined") esperar();
