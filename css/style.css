@@ -16723,3 +16723,18 @@ button.rel-travado::after { content: " 🔒"; }
 .rl-resp-topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 6px; }
 .rl-resp-topo strong { color: #105436; }
 .rl-resp-sub { font-size: .8rem; color: #475569; margin-top: 2px; }
+
+/* 15/12/2026: pop-up "assinado por todos" (Clicksign) */
+.cs-pop-ov { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 10080; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.cs-pop { background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.35); width: min(560px, 100%); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
+.cs-pop-topo { display: flex; gap: 12px; align-items: center; padding: 16px 18px; background: #ecfdf5; border-bottom: 1px solid #a7f3d0; }
+.cs-pop-ico { font-size: 1.8rem; }
+.cs-pop-topo h3 { margin: 0; font-size: 1.05rem; color: #065f46; }
+.cs-pop-topo p { margin: 2px 0 0; font-size: .82rem; color: #047857; }
+.cs-pop-lista { padding: 8px 18px; overflow: auto; }
+.cs-pop-item { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #e2e8f0; font-size: .88rem; }
+.cs-pop-item:last-child { border-bottom: 0; }
+.cs-pop-item small { color: #64748b; } .cs-pop-item .cs-pop-passo { color: #b45309; font-weight: 600; }
+.cs-pop-acoes { display: flex; gap: 6px; flex-shrink: 0; }
+.cs-pop-rodape { padding: 12px 18px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; }
+@media (max-width: 560px) { .cs-pop-item { flex-direction: column; align-items: stretch; } }

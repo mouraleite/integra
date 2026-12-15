@@ -1596,7 +1596,7 @@ const DocAssinaturaApp = {
         <a class="btn btn-outline btn-sm" href="https://${this.esc(cs.host || "app.clicksign.com")}" target="_blank" rel="noopener">Abrir a Clicksign ↗</a></div></div>`;
   },
   async csArquivo(chave, qual, bt) {
-    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave)) || (this._csPopRows || []).find((x) => String(x.id) === decodeURIComponent(chave));
     if (!r || !r.clicksign) return;
     const aba = window.open("", "_blank");
     if (bt) bt.disabled = true;
@@ -1653,6 +1653,7 @@ const DocAssinaturaApp = {
     try { vistos = JSON.parse(localStorage.getItem("crm_cs_vistos") || "{}") || {}; } catch (e) {}
     const primeira = !localStorage.getItem("crm_cs_vistos");
     const avisos = [];
+    const concluidos = [];
     rows.forEach((r) => {
       const cs = r.clicksign || {};
       if (!cs.envelopeId) return;
@@ -1661,11 +1662,54 @@ const DocAssinaturaApp = {
       const k = cs.envelopeId;
       const antes = vistos[k] || { n: 0, fim: false };
       if (!primeira && ass.length > antes.n) ass.slice(antes.n).forEach((x) => avisos.push({ r, txt: "✍️ " + (x.nome || "Alguém") + " assinou" + (x.papel ? " como " + x.papel : "") }));
-      if (!primeira && this.csFechado(cs) && !antes.fim) avisos.push({ r, txt: "✅ Assinado por todos" });
+      if (!primeira && this.csFechado(cs) && !antes.fim) concluidos.push(r);
       vistos[k] = { n: ass.length, fim: this.csFechado(cs) };
     });
     try { localStorage.setItem("crm_cs_vistos", JSON.stringify(vistos)); } catch (e) {}
     avisos.slice(0, 4).forEach((a, i) => setTimeout(() => this.toastCs(a.r, a.txt), i * 400));
+    if (concluidos.length) this.popupCsConcluido(concluidos);
+  },
+  /* 15/12/2026: assinado por todos → janela no meio da tela (fica até a pessoa fechar), com o PDF assinado. */
+  popupCsConcluido(rows) {
+    const atuais = this._csPopRows || [];
+    rows.forEach((r) => { if (!atuais.some((x) => String(x.id) === String(r.id))) atuais.push(r); });
+    this._csPopRows = atuais;
+    let ov = document.getElementById("cs-concluido-pop");
+    if (!ov) {
+      ov = document.createElement("div");
+      ov.id = "cs-concluido-pop";
+      ov.className = "cs-pop-ov";
+      document.body.appendChild(ov);
+    }
+    const linhas = atuais.map((r) => {
+      const chave = encodeURIComponent(String(r.id));
+      const reneg = r.tipo === "reneg";
+      return `<div class="cs-pop-item">
+        <div><b>${this.esc(this.tipoLabel(r.tipo))}</b> · ${this.esc(this.nomeExibido(r))}${r.titulo ? " · título " + this.esc(r.titulo) : ""}${r.unidade ? "<br><small>" + this.esc(String(r.unidade).replace(/^Quadra-Lote:\s*/i, "")) + "</small>" : ""}
+        ${reneg ? `<br><small class="cs-pop-passo">Próximo passo: lançar a renegociação no Sienge.</small>` : ""}</div>
+        <div class="cs-pop-acoes">
+          <button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csArquivo('${chave}','signed',this)">Baixar assinado</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csPopAbrir('${chave}')">Abrir</button>
+        </div></div>`;
+    }).join("");
+    ov.innerHTML = `<div class="cs-pop" role="dialog" aria-modal="true" aria-labelledby="cs-pop-tit">
+      <div class="cs-pop-topo"><span class="cs-pop-ico">✅</span><div><h3 id="cs-pop-tit">${atuais.length > 1 ? "Documentos assinados por todos" : "Documento assinado por todos"}</h3>
+      <p>O PDF assinado também foi enviado para o seu e-mail.</p></div></div>
+      <div class="cs-pop-lista">${linhas}</div>
+      <div class="cs-pop-rodape"><button type="button" class="btn btn-fechar" onclick="DocAssinaturaApp.csPopFechar()">Fechar</button></div></div>`;
+    ov.onclick = (e) => { if (e.target === ov) this.csPopFechar(); };
+    ov.style.display = "flex";
+  },
+  csPopFechar() {
+    const ov = document.getElementById("cs-concluido-pop");
+    if (ov) ov.remove();
+    this._csPopRows = [];
+  },
+  csPopAbrir(chave) {
+    this.csPopFechar();
+    this.csAberto = decodeURIComponent(chave);
+    if (typeof window.switchTab === "function") window.switchTab("relacionamento_assinaturas");
+    setTimeout(() => this.pintar(), 600);
   },
   toastCs(r, txt) {
     let box = document.getElementById("cs-toasts");
