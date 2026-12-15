@@ -763,7 +763,7 @@ const ScodApp = {
     const num = (v, neg) => `<td class="is-right${neg && v > 0 ? " scod-neg" : ""}">${e(this.money(v))}</td>`;
     return `<div class="cc-scroll scod-scroll">
       <table class="cc-table scod-table">
-        <colgroup><col style="width:24px"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:13%"><col style="width:14%"><col style="width:7%"><col style="width:9%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:8%"><col style="width:6%"><col style="width:62px"></colgroup>
+        <colgroup><col style="width:24px"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:13%"><col style="width:14%"><col style="width:7%"><col style="width:9%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:8%"><col style="width:6%"><col style="width:72px"></colgroup>
         <thead><tr>
           <th></th>${this.thc("Empreendimento", "emp")}${this.thc("Unidade Sienge", "unidade")}<th>Inscrição</th>
           ${this.thc("Proprietário (prefeitura)", "dono")}${this.thc("Titular no Sienge", "titular")}${this.thc("Status do lote", "lote")}${this.thc("Situação IPTU", "sit")}
@@ -953,7 +953,7 @@ const ScodApp = {
         #scod-root .scod-table .scod-sub thead th { position: static; background: #f1f5f9; color: #334155; }
         #scod-root .scod-table .scod-sub td { overflow: visible; }
         #scod-root .scod-table td.scod-cnd { overflow: visible; }
-        #scod-root .scod-table td.scod-cnd .btn { padding: 2px 8px; font-size: 0.7rem; }
+        #scod-root .scod-table td.scod-cnd .btn { padding: 2px 6px; font-size: 0.68rem; min-width: 0; max-width: 100%; }
         #scod-root .scod-table .scod-tag { font-size: 0.66rem; padding: 1px 7px; }
         #scod-root .scod-selo { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.64rem; font-weight: 700; }
         #scod-root .scod-selo-ok { background: #dcfce7; color: #166534; }

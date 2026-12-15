@@ -16951,3 +16951,19 @@ button.rel-travado::after { content: " 🔒"; }
 .fcnd-tabela .fcnd-tit-in input { width: 92px; flex: 1 1 80px; min-width: 70px; }
 .fcnd-tit-busca { display: block; margin-top: 3px; font-size: .7rem; color: #64748b; line-height: 1.25; }
 .fcnd-tit-busca a { color: #1e7d52; font-weight: 600; }
+
+/* Pergunte › lacuna (15/12/2026): janela maior, duas colunas, nada espremido */
+.pl-box { max-width: 1120px; width: min(1120px, 96vw); max-height: 94vh; }
+.pl-corpo { gap: 10px; padding: 16px 22px; }
+.pl-corpo > * { flex-shrink: 0; }
+.pl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.pl-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pl-col > * { flex-shrink: 0; }
+.pl-col .pl-rot { margin-top: 4px; }
+.pl-prints { min-height: 150px; align-content: flex-start; }
+#pl-como { min-height: 130px; resize: vertical; }
+#pl-falado { min-height: 90px; }
+.pl-menu .pl-msel { min-width: 160px; max-width: 100%; flex: 1 1 160px; }
+.pl-rod { gap: 10px; flex-wrap: nowrap; }
+.pl-rod .btn { white-space: nowrap; }
+@media (max-width: 900px) { .pl-cols { grid-template-columns: 1fr; } .pl-rod { flex-wrap: wrap; } }

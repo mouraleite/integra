@@ -177,9 +177,11 @@
           <div class="pl-perg"><b>“${esc(x.pergunta)}”</b>
             <small>${esc(x.nome || x.por)} · ${esc(dataBr(x.em))}${x.vezes > 1 ? ` · perguntada ${x.vezes} vezes por ${x.quem} pessoa(s)` : ""}</small></div>
           ${this.htmlContexto(x)}
+          <div class="pl-cols"><div class="pl-col">
           <label class="pl-rot">📸 Print de onde a informação está no Integra <span>cole com Ctrl+V ou escolha (até 3)</span></label>
           <div class="pl-prints" id="pl-prints"></div>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plprint>Escolher imagem</button><input type="file" id="pl-fprint" accept="image/*" multiple hidden></div>
+          </div><div class="pl-col">
           <label class="pl-rot">🗂️ Tela no menu <span>opcional: vá escolhendo o menu até chegar na tela</span></label>
           <div class="pl-menu" id="pl-menu"></div>
           <input type="hidden" id="pl-tela">
@@ -191,6 +193,7 @@
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plmat>Escolher arquivo</button><input type="file" id="pl-fmat" accept="application/pdf,image/*" hidden>
             <input type="url" id="pl-link" class="form-control" placeholder="ou cole um link (https://…)" maxlength="500" style="flex:1"></div>
           <div id="pl-mat" class="pl-mat"></div>
+          </div></div>
           <div id="pl-erro" class="pl-erro" hidden></div>
           <div id="pl-rm-box" hidden><div class="pl-falta"><b>🗺️ Ainda não tem nada mapeado no Integra?</b><small>A pergunta vai para a fila de melhorias (Suporte › Suporte agente) com quem perguntou, e sai desta fila.</small></div>${this.htmlRoadmap()}</div>
         </div>
