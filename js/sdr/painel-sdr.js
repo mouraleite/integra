@@ -36,6 +36,8 @@
     const d = n.length > 11 ? n.slice(-11) : n;
     return d.length === 11 ? d.replace(/(\d{2})(\d{5})(\d{4})/, "($1) $2-$3") : d.length === 10 ? d.replace(/(\d{2})(\d{4})(\d{4})/, "($1) $2-$3") : d;
   };
+  // Mesma chave de unidade da leitura do CV (lib/cv-sienge-core.js chaveUnidade).
+  const chaveUn = (u) => String(u || "").replace(/^Quadra-Lote:\s*/i, "").replace(/[\s-]+/g, "").toUpperCase();
   const ordemLote = (a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR", { numeric: true });
 
   // Caminhos tentados para as tabelas de preço do CV (o primeiro que devolver uma lista fica guardado).
@@ -144,6 +146,31 @@
         });
         if (!r.data || r.data.length < 1000) break;
       }
+      // 15/12/2026: o estoque vem do CV (unidades à venda na leitura do dia) e sai todo lote com reserva em andamento
+      // no CV, para o SDR não oferecer lote que já está reservado. Empreendimento que não está no CV fica com o Sienge
+      // (também sem os lotes reservados no CV).
+      const [disp, res] = await Promise.all([
+        fetch("/api/cv-estoque?acao=disponiveis", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch("/api/cv-estoque?acao=reservas", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      ]);
+      const resL = (res && Array.isArray(res.l)) ? res.l : [];
+      const reserv = new Set(resL.map((x) => String(x[6] || "") + "|" + chaveUn(x[8])));
+      // Reserva cujo código do empreendimento não é o do Sienge: casa pelo nome do empreendimento.
+      const ids = new Set(Object.keys(por));
+      const semId = resL.filter((x) => !ids.has(String(x[6] || ""))).map((x) => [norm(x[7]).replace(/[^A-Z0-9]+/g, " ").trim(), chaveUn(x[8])]).filter((x) => x[0].length > 4);
+      const reservadoPorNome = (e, k) => { const n = norm(e.nome).replace(/[^A-Z0-9]+/g, " "); return semId.some(([en, uk]) => uk === k && (n.indexOf(en) >= 0 || en.indexOf(n.split(" ").slice(-3).join(" ")) >= 0)); };
+      const cvE = disp && disp.e && !disp.vazio ? disp.e : null;
+      this.fonteCv = { disponiveis: cvE ? disp.em : null, reservas: res && res.em ? res.em : null };
+      Object.values(por).forEach((e) => {
+        const c = cvE && cvE[e.id];
+        if (c) {
+          const siengeId = {}; e.lotes.forEach((l) => { siengeId[chaveUn(l.nome)] = l; });
+          e.lotes = c.d.map(([k, nome]) => { const s0 = siengeId[k]; return { id: s0 ? s0.id : e.id + "|" + k, nome: nome || (s0 && s0.nome) || k, area: s0 ? s0.area : 0, cv: true }; });
+          e.total = Math.max(e.total, c.t || 0);
+        }
+        e.lotes = e.lotes.filter((l) => { const k = chaveUn(l.nome); return !reserv.has(e.id + "|" + k) && !reservadoPorNome(e, k); });
+        e.fonte = c ? "CV" : "Sienge";
+      });
       // 14/12/2026: incorporação (tipo do centro de custo) não entra: o SDR só oferece lotes de loteamento.
       const incorp = await incorporacoes();
       this.emps = Object.values(por).filter((e) => e.lotes.length && !incorp.has(e.id)).sort((a, b) => b.lotes.length - a.lotes.length || a.nome.localeCompare(b.nome, "pt-BR"));
@@ -482,11 +509,12 @@
         ${this.htmlCliente()}
         <div class="sp-card"><div class="sp-cab"><h3>Empreendimentos com estoque${this.emps && this.emps.length ? ` · ${this.emps.reduce((t, x) => t + x.lotes.length, 0)} lotes disponíveis` : ""}</h3>
           ${cids.length > 1 ? `<div class="sp-chips"><button type="button" class="sp-chip${!this.cidF ? " on" : ""}" data-cidf="">Todas</button>${cids.map(([c, n]) => `<button type="button" class="sp-chip${this.cidF === c ? " on" : ""}" data-cidf="${esc(c)}">${esc(c)}<em>${n}</em></button>`).join("")}</div>` : ""}</div>
+          ${this.emps ? `<p class="sp-sub sp-fonte">${this.fonteCv && this.fonteCv.disponiveis ? "Fonte: CV (situação das unidades lida em " + esc(new Date(this.fonteCv.disponiveis).toLocaleString("pt-BR")) + ")" : "Fonte: Sienge até a primeira leitura das unidades do CV"} · sem os lotes com reserva em andamento no CV${this.fonteCv && this.fonteCv.reservas ? " (lidas em " + esc(new Date(this.fonteCv.reservas).toLocaleString("pt-BR")) + ")" : " — <b style=\"color:#b45309\">reservas do CV não lidas</b>"}.</p>` : ""}
           ${this.emps === null ? `<p class="sp-sub">Carregando o estoque…</p>` : this.empsErro ? `<div class="sp-aviso">${esc(this.empsErro)}</div>`
             : !this.emps.length ? `<p class="sp-sub">Nenhum empreendimento com lote disponível.</p>`
             : `<div class="sp-emps">${empsV.map((x) => { const [cid, nome] = partes(x.nome); return `<button type="button" class="sp-emp${x.id === this.empSel ? " on" : ""}" data-emp="${esc(x.id)}" title="${esc(x.nome)}">
                 <span class="sp-cid">${esc(cid)}</span><span class="sp-nome">${esc(nomeEmp(nome))}</span>
-                <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}</small></div>
+                <div class="sp-ft"><span class="sp-n">${x.lotes.length}</span><small>disponíve${x.lotes.length === 1 ? "l" : "is"} de ${x.total}${x.fonte === "Sienge" ? ` <b title="Empreendimento sem unidades no CV: estoque do Sienge, sem os lotes reservados no CV">· Sienge</b>` : ""}</small></div>
                 <div class="sp-pb"><i style="width:${x.total ? Math.max(2, Math.round(x.lotes.length / x.total * 100)) : 0}%"></i></div></button>`; }).join("")}</div>`}
         </div>
         ${e ? `<div class="sp-dois">

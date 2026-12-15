@@ -8,6 +8,7 @@
      Progresso da leitura em comercial/cv_leitura.
 
    /api/cv-estoque  (login do Integra, conferido no gateway)
+     GET ?acao=disponiveis                        -> unidades à venda no CV por empreendimento (Painel do SDR)
      GET ?acao=divergencias | ?acao=reservas      -> documento gravado (reservas: em andamento em l; vendas do SDR em vsdr)
      GET ?acao=campos     (só administrador)      -> nomes dos campos do CV e valores das situações (sem dados pessoais)
      POST { acao: "rodar" } (só administrador)    -> roda uma parte da leitura agora
@@ -23,7 +24,7 @@ const { dados } = require("../../lib/dados-servidor");
 const { adminDoPedido, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const COL = "comercial";
-const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas";
+const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas", DOC_DISP = "cv_disponiveis";
 const ORCAMENTO_MS = 45000;
 const RESERVAS_CADA_MS = 2 * 3600 * 1000;
 const POR_PAGINA = 500;
@@ -155,6 +156,8 @@ async function rodar(opcoes) {
         await (o.push || push).enviar(email, { titulo: novos.length + (novos.length === 1 ? " divergência nova" : " divergências novas") + " Sienge × CV", corpo: novos.slice(0, 3).map((i) => i.unidade + " (" + (i.tipo === "cv_vendida" ? "vendida no CV" : "vendida no Sienge") + ")").join(", "), url: "/vistoria-app/#estoque", tag: "cv-divergencia" });
       }
     }
+    // 15/12/2026: unidades à venda no CV (fonte do estoque do Painel do SDR).
+    try { await (o.gravar || gravarDoc)(DOC_DISP, { em: agora.toISOString(), dia: hoje, e: Core.disponiveisCv(U.m) }); } catch (e) { log.erroDisp = e.message; }
     U.m = {}; // o mapa não precisa ficar guardado depois da comparação
   }
   await salvar();
@@ -265,6 +268,7 @@ module.exports = async function handler(req, res) {
     const metodo = String(req.method || "").toUpperCase();
     const acao = String((req.query && req.query.acao) || "");
     if (metodo === "GET" && acao === "divergencias") return res.status(200).json((await lerDoc(DOC_DIV)) || { vazio: true });
+    if (metodo === "GET" && acao === "disponiveis") return res.status(200).json((await lerDoc(DOC_DISP)) || { vazio: true });
     if (metodo === "GET" && acao === "reservas") return res.status(200).json((await lerDoc(DOC_RES)) || { vazio: true });
     const corpo = metodo === "POST" ? await lerBody(req) : {};
     if (metodo === "POST" && corpo.acao === "atualizar") {
