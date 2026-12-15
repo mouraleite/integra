@@ -4672,31 +4672,42 @@ const CentralEmailApp = {
     const lista = id ? this.pendentes().filter((t) => t.id === id) : this.pendentes();
     if (!lista.length) return;
     this.fecharModal();
-    // Cada template pendente com a prévia do e-mail (cliente real da tag) e o botão de aprovar logo acima.
-    const blocos = lista.map((t, i) => `<section class="cem-bloco">
-      <div class="cem-aprova-topo">
-        <div>
+    // 15/12/2026: lista sanfonada. Cada template numa linha; clicar abre a prévia (e fecha a anterior).
+    // A prévia (cliente real da tag) só é montada ao abrir, para a lista abrir rápido.
+    const blocos = lista.map((t, i) => `<section class="cem-bloco cem-acc" id="cem-acc-${i}">
+      <div class="cem-aprova-topo cem-acc-head" role="button" tabindex="0" aria-expanded="false" data-i="${i}">
+        <i data-lucide="chevron-right" class="cem-acc-ico" style="width:16px;height:16px;flex:0 0 auto;"></i>
+        <div style="flex:1;min-width:0;">
           <h4>${this.esc(t.nome)}</h4>
           <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? " · " + Number(t.diasPagamento) + " dia(s) depois do pagamento" : ""}${t.criadoPorNome ? " · " + this.esc(t.criadoPorNome) : ""}</p>
         </div>
-        <div class="cem-aprova-botoes">
+        <div class="cem-aprova-botoes" onclick="event.stopPropagation()">
           <span id="cem-aprova-extrato-${i}"></span>
           ${this.podeEditar() ? `<button type="button" class="btn btn-outline" title="Abrir o editor deste template para corrigir o texto antes de aprovar" onclick="CentralEmailApp.editarDaAprovacao('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Editar</button>` : ""}
           <button type="button" class="btn btn-primary" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
         </div>
       </div>
-      <div id="cem-aprova-previa-${i}" class="cem-previa cem-aprova-previa">Carregando a prévia com um cliente da fila…</div>
+      <div id="cem-aprova-previa-${i}" class="cem-previa cem-aprova-previa" hidden>Carregando a prévia com um cliente da fila…</div>
     </section>`).join("");
     const pop = document.createElement("div");
     pop.id = "cem-modal";
     pop.className = "cem-modal";
     pop.innerHTML = `<div class="cem-card cem-card-aviso cem-card-aprova" role="dialog" aria-modal="true" aria-labelledby="cem-titulo">
+      <style>
+        .cem-acc{border:1px solid #e2e8f0;border-radius:10px;margin:0 0 8px;padding:0;overflow:hidden;}
+        .cem-acc-head{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;margin:0;}
+        .cem-acc-head:hover{background:#f8fafc;}
+        .cem-acc.is-open .cem-acc-head{background:#f0fdf4;border-bottom:1px solid #e2e8f0;}
+        .cem-acc-head h4{margin:0;}
+        .cem-acc-head p{margin:2px 0 0;}
+        .cem-acc .cem-aprova-previa{margin:10px 12px 12px;}
+      </style>
       <div class="cem-head">
-        <h3 id="cem-titulo">Aprovar template</h3>
+        <h3 id="cem-titulo">Aprovar template <small style="font-weight:500;color:#64748b;">${lista.length} pendente(s)</small></h3>
         <button type="button" class="btn btn-fechar" id="cem-aprov-fechar">Fechar</button>
       </div>
       <div class="cem-body">
-        <p class="cem-legenda"><strong>Passo 1 de 2: aprovar o texto.</strong> Depois de aprovado, o template aparece com "✓ Aprovado" e o interruptor da coluna <strong>2. Régua</strong> libera: é nele que você liga a régua para os e-mails começarem a sair.</p>
+        <p class="cem-legenda"><strong>Passo 1 de 2: aprovar o texto.</strong> Clique no template para ver a prévia. Depois de aprovado, ele aparece com "✓ Aprovado" e o interruptor da coluna <strong>2. Régua</strong> libera: é nele que você liga a régua para os e-mails começarem a sair.</p>
         ${blocos}
       </div>
     </div>`;
@@ -4705,8 +4716,11 @@ const CentralEmailApp = {
       try { sessionStorage.setItem("crm_cem_aprov_sessao", "1"); } catch (e) {}
       this.fecharModal();
     });
-    if (window.lucide && lucide.createIcons) lucide.createIcons();
-    lista.forEach(async (t, i) => {
+    const carregados = {};
+    const carregar = async (i) => {
+      if (carregados[i]) return;
+      carregados[i] = true;
+      const t = lista[i];
       let html;
       let cliente = null;
       try { const p = await this.previaTemplate(t); html = p.html; cliente = p.cliente; } catch (e) { html = "Não foi possível montar a prévia agora."; }
@@ -4718,7 +4732,29 @@ const CentralEmailApp = {
         ext.innerHTML = this.botaoExtrato(cliente);
         if (window.lucide && lucide.createIcons) lucide.createIcons();
       }
+    };
+    const alternar = (i) => {
+      pop.querySelectorAll(".cem-acc").forEach((sec) => {
+        const j = Number(sec.id.replace("cem-acc-", ""));
+        const abrir = j === i && !sec.classList.contains("is-open");
+        sec.classList.toggle("is-open", abrir);
+        const head = sec.querySelector(".cem-acc-head");
+        if (head) head.setAttribute("aria-expanded", abrir ? "true" : "false");
+        const prev = sec.querySelector(".cem-aprova-previa");
+        if (prev) prev.hidden = !abrir;
+        const ico = sec.querySelector(".cem-acc-ico");
+        if (ico) ico.style.transform = abrir ? "rotate(90deg)" : "";
+        if (abrir) { carregar(j); sec.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+      });
+    };
+    pop.querySelectorAll(".cem-acc-head").forEach((h) => {
+      const i = Number(h.getAttribute("data-i"));
+      h.addEventListener("click", () => alternar(i));
+      h.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); alternar(i); } });
     });
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+    // Um só pendente: já abre.
+    if (lista.length === 1) alternar(0);
   },
 
   async aprovar(id) {
