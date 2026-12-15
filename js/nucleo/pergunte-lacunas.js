@@ -180,8 +180,9 @@
           <label class="pl-rot">📸 Print de onde a informação está no Integra <span>cole com Ctrl+V ou escolha (até 3)</span></label>
           <div class="pl-prints" id="pl-prints"></div>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plprint>Escolher imagem</button><input type="file" id="pl-fprint" accept="image/*" multiple hidden></div>
-          <label class="pl-rot" for="pl-tela">🗂️ Tela no menu <span>opcional, ex.: Financeiro › Contas a pagar › Gerar pagamento</span></label>
-          <input type="text" id="pl-tela" class="form-control" maxlength="200">
+          <label class="pl-rot">🗂️ Tela no menu <span>opcional: vá escolhendo o menu até chegar na tela</span></label>
+          <div class="pl-menu" id="pl-menu"></div>
+          <input type="hidden" id="pl-tela">
           <label class="pl-rot" for="pl-como">🧭 Como fazer essa consulta <span>passos para achar a informação</span></label>
           <textarea id="pl-como" class="form-control" rows="4" maxlength="2000" placeholder="Ex.: Abra Comercial › Estoque, filtre o empreendimento e veja a coluna Reserva técnica."></textarea>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plaudio>🎤 Explicar por áudio</button><span id="pl-aud-st" class="pl-sub">Prefere falar? Grave a explicação; o Claude transcreve e aprende junto com os prints.</span></div>
@@ -219,6 +220,37 @@
           ${c.resposta ? msg({ papel: "assistant", texto: c.resposta }) : ""}</div></details>`;
     },
 
+    /* 15/12/2026: a árvore do menu lateral (módulo › submenu › tela), lida do próprio menu do Integra. */
+    arvoreMenu() {
+      const nome = (a) => (a && ((a.querySelector("span") || a).textContent || "")).replace(/\s+/g, " ").trim();
+      const ler = (ul) => [...ul.children].filter((li) => li.tagName === "LI").map((li) => {
+        const a = li.querySelector(":scope > a");
+        const sub = li.querySelector(":scope > ul.nav-submenu");
+        const n = nome(a);
+        if (!n) return null;
+        return sub ? { nome: n, filhos: ler(sub).filter(Boolean) } : (li.dataset.tab ? { nome: n } : null);
+      }).filter((x) => x && (!x.filhos || x.filhos.length));
+      const um = document.querySelector("li.nav-item");
+      return um && um.parentElement ? ler(um.parentElement) : [];
+    },
+    pintarMenu(m, esc_) {
+      const caixa = m.querySelector("#pl-menu");
+      if (!caixa) return;
+      const raiz = this.arvoreMenu();
+      const sel = this.menuSel || (this.menuSel = []);
+      let nivel = raiz, html = "", caminho = [];
+      for (let i = 0; nivel && nivel.length; i++) {
+        const v = sel[i];
+        html += `<select class="form-control pl-msel" data-plnivel="${i}"><option value="">${i ? "Escolha…" : "Escolha o módulo…"}</option>${nivel.map((n, k) => `<option value="${k}" ${String(v) === String(k) ? "selected" : ""}>${esc_(n.nome)}${n.filhos ? " ›" : ""}</option>`).join("")}</select>`;
+        if (v === undefined || v === "" || !nivel[v]) break;
+        caminho.push(nivel[v].nome);
+        nivel = nivel[v].filhos;
+      }
+      const fim = caminho.length && !nivel;
+      caixa.innerHTML = html + (caminho.length ? `<div class="pl-mcam ${fim ? "pl-mok" : ""}">${fim ? "✓ " : ""}${esc_(caminho.join(" › "))}</div>` : "");
+      m.querySelector("#pl-tela").value = caminho.join(" › ");
+    },
+
     pintarPrints() {
       const el = document.getElementById("pl-prints");
       if (!el) return;
@@ -239,6 +271,16 @@
       const $ = (s) => m.querySelector(s);
       const erro = (t) => { const e = $("#pl-erro"); e.hidden = !t; e.textContent = t || ""; };
       this.pintarPrints();
+      this.menuSel = [];
+      this.pintarMenu(m, esc);
+      m.addEventListener("change", (ev) => {
+        const t = ev.target.closest("[data-plnivel]");
+        if (!t) return;
+        const i = +t.dataset.plnivel;
+        this.menuSel = this.menuSel.slice(0, i);
+        if (t.value !== "") this.menuSel[i] = t.value;
+        this.pintarMenu(m, esc);
+      });
       // Ctrl+V em qualquer ponto da janela (fora dos campos de texto, onde vale só se for imagem).
       App._colar = (ev) => {
         if (!document.getElementById("pl-popup")) return;
