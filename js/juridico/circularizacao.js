@@ -29,6 +29,9 @@
   // 15/12/2026: empresa do grupo ("1 - MOURA LEITE …") aparece só com o ID; nome completo no título da célula.
   const idEmpresa = (t) => { const m = /^(\d+)\s*-\s*\S/.exec(String(t || "").trim()); return m ? m[1] : t; };
   const ccDe = (l) => String(l.cc || (String(l.emp || "").match(/^\d+/) || [""])[0] || "");
+  // 15/12/2026: ID da nossa empresa no processo (Cobrança: autor; Relacionamento: o lado que tem o código da empresa).
+  const empresaId = (l) => { if (l.autorId) return l.autorId; const r = idEmpresa(l.reu), a = idEmpresa(l.autor); return /^\d+$/.test(r) ? r : /^\d+$/.test(a) ? a : ""; };
+  const CFG_EXCL = "circularizacao_excluidos";
   const unidadeTxt = (l) => { const cc = ccDe(l), u = String(l.unidade || "").trim(); return cc && u ? cc + " - " + u : u || cc; };
   function infoCnj(numero) {
     const d = String(numero || "").replace(/\D/g, "");
@@ -47,7 +50,8 @@
     linhas: [],
     carregando: false,
     erro: "",
-    filtro: { origem: "", busca: "", encerrados: false, kpi: "" },
+    filtro: { origem: "", busca: "", encerrados: false, kpi: "", verExcl: false },
+    excl: {},
     // 15/12/2026: data de referência da posição (padrão: último dia do ano corrente).
     ref: new Date().getFullYear() + "-12-31",
     ordem: { k: "valor", desc: true },
@@ -109,6 +113,7 @@
       if (this.carregando) return;
       this.carregando = true; this.erro = ""; this.etapa = "Lendo os processos e a carteira da Cobrança…"; this.pintar();
       try {
+        try { const st = window.DadosNucleo && await window.DadosNucleo.lerSetting(CFG_EXCL); const d = (st && st.exists && st.exists() && st.data()) || {}; this.excl = d.ids || {}; } catch (e) { this.excl = {}; }
         // 15/12/2026: carrega a carteira da Cobrança (fila pronta do dia) quando ela ainda não está na memória.
         if (!(Array.isArray(window.rawClientList) && window.rawClientList.length) && typeof window.carregarFilaProntaDoDia === "function") {
           this.etapa = "Lendo a carteira da Cobrança…"; this.pintar();
@@ -258,7 +263,7 @@
 
     base() {
       const f = this.filtro, b = fold(f.busca);
-      return this.linhas.map((l) => this.naData(l)).filter(Boolean).filter((l) => (f.encerrados || !l.encerrado)
+      return this.linhas.map((l) => this.naData(l)).filter(Boolean).filter((l) => (f.encerrados || !l.encerrado) && (!this.excl[l.id]) === !f.verExcl
         && (!b || fold([l.autor, l.reu, l.processo, l.assunto, unidadeTxt(l), l.titulo, l.emp].join(" ")).indexOf(b) >= 0));
     },
 
@@ -266,7 +271,7 @@
       const f = this.filtro;
       const L = this.base().filter((l) => (!f.origem || l.origem === f.origem) && (f.kpi !== "semnum" || !l.processo));
       const { k, desc } = this.ordem;
-      const val = (l) => (k === "valor" ? l.valor : k === "desde" ? (l.desde || "") : k === "unidade" ? fold(unidadeTxt(l)) : fold(l[k] || ""));
+      const val = (l) => (k === "empresa" ? Number(empresaId(l)) || 0 : k === "valor" ? l.valor : k === "desde" ? (l.desde || "") : k === "unidade" ? fold(unidadeTxt(l)) : fold(l[k] || ""));
       return L.sort((a, b2) => { const x = val(a), y = val(b2); const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), "pt"); return desc ? -c : c; });
     },
 
@@ -276,7 +281,6 @@
       const root = this.root();
       if (!root) return;
       const f = this.filtro;
-      const seg = (v, t) => `<button type="button" class="circ-seg${f.origem === v ? " on" : ""}" data-circorg="${v}">${t}</button>`;
       root.innerHTML = `<div class="crm-card circ-topo">
           <div class="circ-cab">
             <div style="min-width:0">
@@ -290,14 +294,12 @@
             </div>
           </div>
           <div class="circ-filtros">
-            <div class="circ-segs">${seg("", "Todas")}${seg("Cobrança", "Cobrança")}${seg("Relacionamento", "Relacionamento")}</div>
             <input type="search" class="form-control" id="circ-busca" placeholder="Buscar autor, réu, processo, unidade…" value="${esc(f.busca)}">
             <label class="circ-chk"><input type="checkbox" id="circ-enc"${f.encerrados ? " checked" : ""}> Incluir encerrados até a data</label>
           </div>
         </div>
         <div id="circ-lista"></div>`;
       const on = (id, ev, fn) => { const el = root.querySelector("#" + id); if (el) el.addEventListener(ev, fn); };
-      root.querySelectorAll("[data-circorg]").forEach((b) => b.addEventListener("click", () => { this.filtro.origem = b.dataset.circorg; this.filtro.kpi = ""; this.render(); }));
       on("circ-busca", "input", (e) => { this.filtro.busca = e.target.value; this.pintar(); });
       on("circ-enc", "change", (e) => { this.filtro.encerrados = e.target.checked; this.pintar(); });
       on("circ-ref", "change", (e) => { if (e.target.value) { this.ref = e.target.value; this.pintar(); } });
@@ -317,6 +319,7 @@
       const soma = (arr) => arr.reduce((t, l) => t + l.valor, 0);
       const cob = B.filter((l) => l.origem === "Cobrança"), rel = B.filter((l) => l.origem === "Relacionamento"), sem = B.filter((l) => !l.processo);
       const f = this.filtro;
+      const nExcl = Object.keys(this.excl || {}).length;
       const kpi = (k, rot, n, v, cls) => `<button type="button" class="circ-kpi${cls ? " " + cls : ""}${(k === "cob" && f.origem === "Cobrança") || (k === "rel" && f.origem === "Relacionamento") || (k === f.kpi && k) || (k === "tot" && !f.origem && !f.kpi) ? " on" : ""}" data-circkpi="${k}"><span>${rot}</span><strong>${n}</strong>${v != null ? `<small>${esc(brl(v))}</small>` : ""}</button>`;
       const th = (k, t, cls) => `<th class="${cls || ""}${k ? " circ-ord" : ""}"${k ? ` data-circord="${k}"` : ""}>${t}${k && this.ordem.k === k ? (this.ordem.desc ? " ▼" : " ▲") : ""}</th>`;
       const dt = (d) => (d ? String(d).split("-").reverse().join("/") : "—");
@@ -326,19 +329,21 @@
           ${kpi("rel", "Relacionamento", rel.length, soma(rel))}
           ${kpi("semnum", "Sem número de processo", sem.length, null, sem.length ? "is-alerta" : "")}
         </div>
-        <div class="circ-linha">Posição em <b>${esc(this.refBr())}</b> · ${L.length} processo(s) na tabela${this.semCarteira ? ` · <span class="circ-falta">a carteira da Cobrança não carregou hoje; entram só os sub judice marcados no Integra</span>` : ""}</div>
+        <div class="circ-linha">Posição em <b>${esc(this.refBr())}</b> · ${L.length} processo(s) ${f.verExcl ? "excluídos" : "na tabela"}${nExcl || f.verExcl ? ` · <button type="button" class="circ-link" data-circverexcl>${f.verExcl ? "Voltar para a lista" : "Ver excluídos (" + nExcl + ")"}</button>` : ""}${this.semCarteira ? ` · <span class="circ-falta">a carteira da Cobrança não carregou hoje; entram só os sub judice marcados no Integra</span>` : ""}</div>
         <div class="cc-scroll circ-scroll"><table class="cc-table circ-tab">
-          <colgroup><col style="width:40px"><col style="width:118px"><col style="width:16%"><col style="width:20%"><col style="width:44px"><col style="width:190px"><col style="width:18%"><col style="width:14%"><col style="width:130px"><col style="width:80px"><col style="width:86px"><col style="width:120px"></colgroup>
-          <thead><tr><th>#</th>${th("", "Origem")}${th("autor", "Autor")}${th("reu", "Réu")}<th>UF</th><th>Processo</th>${th("assunto", "Assunto")}<th>Fase na data</th>${th("unidade", "Unidade")}${th("titulo", "Título")}${th("desde", "Desde")}${th("valor", "Valor envolvido", "is-right")}</tr></thead>
+          <colgroup><col style="width:64px"><col style="width:130px"><col style="width:112px"><col style="width:15%"><col style="width:17%"><col style="width:44px"><col style="width:186px"><col style="width:15%"><col style="width:13%"><col style="width:72px"><col style="width:84px"><col style="width:116px"><col style="width:36px"></colgroup>
+          <thead><tr>${th("empresa", "Empresa")}${th("unidade", "Unidade")}${th("", "Origem")}${th("autor", "Autor")}${th("reu", "Réu")}<th>UF</th><th>Processo</th>${th("assunto", "Assunto")}<th>Fase na data</th>${th("titulo", "Título")}${th("desde", "Desde")}${th("valor", "Valor envolvido", "is-right")}</tr></thead>
           <tbody>${L.map((l, i) => {
             return `<tr${l.encerrado ? ' class="circ-enc"' : ""}>
-            <td>${i + 1}</td><td><span class="circ-org ${l.origem === "Cobrança" ? "is-cob" : "is-rel"}">${esc(l.origem)}</span></td>
-            <td title="${esc(l.autor)}">${esc(l.autorId || l.autor)}</td><td title="${esc(l.reu)}">${esc(idEmpresa(l.reu))}</td><td>${esc(l.uf || "—")}</td>
+            <td><b>${esc(empresaId(l) || "—")}</b></td><td title="${esc(l.emp || "")}">${esc(unidadeTxt(l) || (l.titulo && !this._empsFeito ? "…" : "—"))}</td>
+            <td><span class="circ-org ${l.origem === "Cobrança" ? "is-cob" : "is-rel"}">${esc(l.origem)}</span></td>
+            <td title="${esc(l.autor)}">${esc(l.autor)}</td><td title="${esc(l.reu)}">${esc(l.reu)}</td><td>${esc(l.uf || "—")}</td>
             <td class="circ-num" title="${esc(l.processo)}">${l.processo ? esc(l.processo) : `<span class="circ-falta">sem número</span>`}</td>
-            <td title="${esc(l.assunto)}">${esc(l.assunto)}</td><td title="${esc(l.fase || "")}">${esc(l.fase || "—")}</td><td title="${esc(l.emp || "")}">${esc(unidadeTxt(l) || (l.titulo && !this._empsFeito ? "…" : "—"))}</td><td title="${esc(l.titulo || "")}">${esc(l.titulo || "—")}</td>
+            <td title="${esc(l.assunto)}">${esc(l.assunto)}</td><td title="${esc(l.fase || "")}">${esc(l.fase || "—")}</td><td title="${esc(l.titulo || "")}">${esc(l.titulo || "—")}</td>
             <td>${esc(dt(l.desde))}</td><td class="is-right">${esc(brl(l.valor))}</td>
-          </tr>`; }).join("") || `<tr><td colspan="12" style="color:#64748b;text-align:center;padding:20px;">Nenhum processo com estes filtros na posição de ${esc(this.refBr())}.</td></tr>`}</tbody>
-          ${L.length ? `<tfoot><tr><td colspan="11"><b>Total · ${L.length} processo(s)</b></td><td class="is-right"><b>${esc(brl(soma(L)))}</b></td></tr></tfoot>` : ""}
+            <td class="circ-x">${f.verExcl ? `<button type="button" data-circvolta="${esc(l.id)}" title="Voltar para a circularização">↺</button>` : `<button type="button" data-circexcl="${esc(l.id)}" title="Excluir da circularização">×</button>`}</td>
+          </tr>`; }).join("") || `<tr><td colspan="13" style="color:#64748b;text-align:center;padding:20px;">Nenhum processo com estes filtros na posição de ${esc(this.refBr())}.</td></tr>`}</tbody>
+          ${L.length ? `<tfoot><tr><td colspan="11"><b>Total · ${L.length} processo(s)</b></td><td class="is-right"><b>${esc(brl(soma(L)))}</b></td><td></td></tr></tfoot>` : ""}
         </table></div>`;
       box.querySelectorAll("[data-circkpi]").forEach((b) => b.addEventListener("click", () => {
         const k = b.dataset.circkpi;
@@ -348,6 +353,9 @@
         else Object.assign(this.filtro, { kpi: this.filtro.kpi === k ? "" : k });
         this.render();
       }));
+      box.querySelectorAll("[data-circexcl],[data-circvolta]").forEach((b) => b.addEventListener("click", () => this.excluir(b.dataset.circexcl || b.dataset.circvolta, !!b.dataset.circexcl)));
+      const ve = box.querySelector("[data-circverexcl]");
+      if (ve) ve.addEventListener("click", () => { this.filtro.verExcl = !this.filtro.verExcl; this.pintar(); });
       box.querySelectorAll("[data-circord]").forEach((h) => h.addEventListener("click", () => {
         const k = h.dataset.circord;
         this.ordem = this.ordem.k === k ? { k, desc: !this.ordem.desc } : { k, desc: k === "valor" || k === "desde" };
@@ -355,7 +363,22 @@
       }));
     },
 
+    /** 15/12/2026: tira (ou devolve) o processo da circularização; fica gravado para todos. */
+    async excluir(id, sai) {
+      if (!id) return;
+      const l = this.linhas.find((x) => x.id === id);
+      if (sai && !confirm("Excluir da circularização o processo de " + ((l && (l.origem === "Cobrança" ? l.reu : l.autor)) || id) + "?")) return;
+      const ant = Object.assign({}, this.excl);
+      if (sai) this.excl[id] = { em: new Date().toISOString(), por: (window.currentUser && (window.currentUser.nome || window.currentUser.email)) || "" };
+      else delete this.excl[id];
+      if (!sai && !Object.keys(this.excl).length) this.filtro.verExcl = false;
+      this.pintar();
+      try { await window.DadosNucleo.gravarSetting(CFG_EXCL, { ids: this.excl, atualizadoEm: new Date().toISOString() }); }
+      catch (e) { this.excl = ant; this.pintar(); alert("Não foi possível gravar: " + ((e && e.message) || e)); }
+    },
+
     async gerarExcel() {
+      if (this.filtro.verExcl) { this.filtro.verExcl = false; this.pintar(); }
       const L = this.filtradas();
       if (!L.length) { alert("Nenhum processo para gerar."); return; }
       if (!window.ExcelJS) { alert("O gerador de Excel não carregou. Atualize a página e tente de novo."); return; }

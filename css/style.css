@@ -16468,6 +16468,11 @@ button.rel-travado::after { content: " 🔒"; }
 #circularizacao-root .circ-tab td { font-size: 0.76rem; }
 #circularizacao-root .circ-tab .is-right { text-align: right; }
 #circularizacao-root .circ-tab th.circ-ord { cursor: pointer; user-select: none; }
+#circularizacao-root .circ-tab td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#circularizacao-root .circ-tab td.circ-x { text-align: center; padding: 0 4px; }
+#circularizacao-root .circ-x button { border: 0; background: none; color: #94a3b8; font-size: 1.05rem; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+#circularizacao-root .circ-x button:hover { background: #fee2e2; color: #b91c1c; }
+#circularizacao-root .circ-link { border: 0; background: none; padding: 0; color: #105436; font-weight: 700; text-decoration: underline; cursor: pointer; font-size: inherit; }
 #circularizacao-root .circ-tab tfoot td { position: sticky; bottom: 0; background: #f0fdf4; border-top: 2px solid #105436; }
 #circularizacao-root .circ-num { font-variant-numeric: tabular-nums; }
 #circularizacao-root .circ-falta { color: #b45309; }
