@@ -383,7 +383,8 @@ module.exports = async function handler(req, res) {
   if (!email) return responder(res, 401, { erro: "Entre com a sua conta Microsoft da Moura Leite." });
   try {
     const acesso = await require("./pergunte")._teste.acessoDe(email);
-    if (!acesso.admin && !acesso.temChave("mod_cfg_app_cliente")) return responder(res, 403, { erro: "Sem permissão para editar a Base de conhecimento." });
+    // 16/12/2026: montar texto da Base é edição: exige "Editar" nas Configurações gerais do app.
+    if (!acesso.admin && !acesso.temExata("sub_cfg_app_geral_editar")) return responder(res, 403, { erro: "Seu perfil não tem Editar nas Configurações gerais do app." });
     const corpo = await lerCorpo(req);
     const agora = Date.now(), L = (ultimas.get(email) || []).filter((t) => agora - t < 60000);
     if (L.length >= 30) return responder(res, 429, { erro: "Aguarde um minuto." });

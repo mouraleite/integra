@@ -50,7 +50,9 @@ async function acessoDe(email) {
     const base = k.replace(/_(acessar|visualizar|editar)$/, "");
     return base !== k && temBase(base);
   };
-  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, principal, temBase, temChave };
+  // 16/12/2026: temExata = a chave marcada no perfil (sem cair para "acessar"), usada para "Editar".
+  const temExata = (k) => admin || perms[k] === true;
+  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, principal, temBase, temChave, temExata };
 }
 
 // Módulos do app (vistoria-app/app.js, MODULOS): o que cada um mostra e quem vê.
@@ -643,6 +645,8 @@ module.exports = async function handler(req, res) {
     // 14/12/2026: Base de conhecimento › Aprendido pelos assistentes (receitas). Ver: administrador ou quem edita a Base.
     if (corpo.acao === "receitas-listar" || corpo.acao === "receitas-salvar") {
       if (!acesso.admin && !acesso.temChave("mod_cfg_app_cliente")) return responder(res, 403, { erro: "Sem permissão para a Base de conhecimento." });
+      // 16/12/2026: salvar exige "Editar" nas Configurações gerais do app.
+      if (corpo.acao === "receitas-salvar" && !acesso.admin && !acesso.temExata("sub_cfg_app_geral_editar")) return responder(res, 403, { erro: "Seu perfil não tem Editar nas Configurações gerais do app." });
       const IaR = require("../../lib/ia-receitas");
       return responder(res, 200, corpo.acao === "receitas-listar" ? await IaR.listar() : await IaR.salvar(corpo, email));
     }

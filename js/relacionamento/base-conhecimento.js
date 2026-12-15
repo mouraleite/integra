@@ -384,6 +384,9 @@
         return;
       }
       if (this.aba === "monitor") this.aba = "avaliacoes";
+      // 16/12/2026: sem "Editar" nas Configurações gerais do app, fica só para ler (botões de gravar somem).
+      const soLer = typeof window.AppClienteCfgPodeEditar === "function" && !window.AppClienteCfgPodeEditar();
+      raiz.classList.toggle("bc-so-ler", soLer);
       // 12/12/2026: as sub-abas (Avaliações, Assuntos do chat, Roteiro) viraram abas das Configurações gerais do app
       // (js/configuracoes/app-cliente.js), e o "Simular no app" foi para a aba Simular.
       if (["avaliacoes", "assuntos", "roteiro", "aprendido"].indexOf(this.aba) < 0) this.aba = "roteiro";
@@ -421,6 +424,7 @@
     },
     async aprSalvar(corpo) {
       try {
+        if (typeof window.AppClienteCfgPodeEditar === "function" && !window.AppClienteCfgPodeEditar()) throw new Error("Seu perfil não tem Editar nas Configurações gerais do app.");
         const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ acao: "receitas-salvar" }, corpo)) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.erro || "Falha " + r.status);
@@ -1106,6 +1110,7 @@
     },
     clNota(t) { const C = this.cl || (this.cl = {}); C.nota = t || ""; const n = document.getElementById("bc-cl-nota"); if (n) n.textContent = C.nota; },
     async clApi(corpo) {
+      if (typeof window.AppClienteCfgPodeEditar === "function" && !window.AppClienteCfgPodeEditar()) throw new Error("Seu perfil não tem Editar nas Configurações gerais do app.");
       const r = await fetch("/api/bc-montar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || ("HTTP " + r.status));
@@ -1387,6 +1392,8 @@
       on("[data-bcasssalvar]", (b) => this.salvarAss(b));
     },
     async gravarAss(itens) {
+      // 16/12/2026: sem "Editar" nas Configurações gerais do app, não grava.
+      if (typeof window.AppClienteCfgPodeEditar === "function" && !window.AppClienteCfgPodeEditar()) throw new Error("Seu perfil não tem Editar nas Configurações gerais do app.");
       const novo = { itens, por: usuario(), em: new Date().toISOString() };
       await DadosNucleo.gravarSetting(CHAVE_ASS, novo);
       this.ass = novo;
@@ -1546,6 +1553,7 @@
     },
 
     async gravarOri(itens, diretrizes) {
+      if (typeof window.AppClienteCfgPodeEditar === "function" && !window.AppClienteCfgPodeEditar()) throw new Error("Seu perfil não tem Editar nas Configurações gerais do app.");
       // 14/12/2026: só ADMINISTRADOR e ADMINISTRADOR PRINCIPAL desativam ou removem diretriz, dica, orientação ou correção.
       if (!podeDesligar()) {
         const ativosAntes = (L) => (L || []).filter((x) => x && x.ativo !== false).map((x) => x.id);

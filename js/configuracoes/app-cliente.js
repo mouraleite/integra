@@ -189,6 +189,13 @@
   const clonar = (o) => JSON.parse(JSON.stringify(o));
   const dataHora = (iso) => { try { return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }); } catch (e) { return iso; } };
 
+  // 16/12/2026: "Editar" do perfil. Sem ele, a tela fica só para ler (o servidor também recusa gravar).
+  // Usa o perfil em uso na tela (também quando o administrador está simulando outra pessoa).
+  function podeEditar() {
+    try { return (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin()) || (typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_cfg_app_geral_editar")); }
+    catch (e) { return false; }
+  }
+  window.AppClienteCfgPodeEditar = podeEditar;
   async function abrir(aba) {
     const el = raiz(aba); if (!el) return;
     // 16/12/2026: quem pode é o servidor que decide (administrador ou perfil com "Configurações gerais do app").
@@ -423,10 +430,15 @@
     el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg">${cabecalho(aba, salva)}
       ${aba === "app-cli-simulador" ? `<div class="acfg-corpo acfg-simg"><div class="acfg-sim-esq">${(SECOES[aba] || []).map(secaoHtml).join("")}</div><div class="acfg-sim-cel" id="acfg-sim-cel"></div></div>`
         : `<div class="acfg-corpo acfg-grade">${(SECOES[aba] || []).map(secaoHtml).join("")}</div>`}
-      ${salva ? `<div class="acfg-rodape"><span id="acfg-sujos" class="acfg-sujos">Tudo salvo</span><span class="acfg-msg-salvo" id="acfg-st"></span>
+      ${salva && !podeEditar() ? `<div class="acfg-rodape acfg-so-ler-aviso"><span>🔒 Somente leitura: seu perfil não tem <b>Editar</b> nas Configurações gerais do app.</span></div>` : salva ? `<div class="acfg-rodape"><span id="acfg-sujos" class="acfg-sujos">Tudo salvo</span><span class="acfg-msg-salvo" id="acfg-st"></span>
         <div class="acfg-acoes"><button type="button" class="btn btn-outline" id="acfg-desfazer">Desfazer</button><button type="button" class="btn btn-primary" id="acfg-salvar">Salvar</button></div></div>` : ""}</div>`;
     ligarAbas(el);
     ligar(el, aba);
+    if (salva && !podeEditar()) {
+      el.classList.add("acfg-so-ler");
+      el.querySelectorAll(".acfg-corpo input, .acfg-corpo select, .acfg-corpo textarea, .acfg-corpo button").forEach((c) => { if (!c.hasAttribute("data-ouvir")) c.disabled = true; });
+      el.querySelectorAll(".acfg-padrao").forEach((b) => { b.hidden = true; });
+    } else el.classList.remove("acfg-so-ler");
   }
 
   function ligar(el, aba) {
