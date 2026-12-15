@@ -362,6 +362,7 @@
           <div class="bl-pop-corpo" id="bl-root">${this.htmlDiagnostico(A, { popup: true })}</div></div>`;
         ov.querySelectorAll("[data-blpopfechar]").forEach((b) => { b.onclick = () => this.fecharPopup(); });
         ov.querySelectorAll("[data-blficha]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.fecharPopup(); window.viewCustomerCard(b.getAttribute("data-blficha")); }; });
+        ov.querySelectorAll("[data-blfila]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.fecharPopup(); window.SdrFilaApp.incluirCliente({ id: cli.id, name: cli.name, cpf: cli.cpf, cnpj: cli.cnpj }); }; });
       };
       ov.onclick = (e) => { if (e.target === ov) this.fecharPopup(); };
       if (!this._popEsc) { this._popEsc = (e) => { if (e.key === "Escape" && document.getElementById("bl-pop")) this.fecharPopup(); }; document.addEventListener("keydown", this._popEsc); }
@@ -970,7 +971,8 @@
       const cab = `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
         <div><h3 style="margin:0">${esc(c.name)}</h3><div class="bl-meta">${esc(doc(c))} · código ${esc(c.id)}</div></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          ${typeof window.viewCustomerCard === "function" ? `<button class="bl-bt" data-blficha="${esc(c.id)}">Abrir ficha completa</button>` : ""}
+          ${popup && window.SdrFilaApp ? `<button class="bl-bt" data-blfila="${esc(c.id)}">⏳ Colocar na fila de espera</button>` : ""}
+          ${!popup && typeof window.viewCustomerCard === "function" ? `<button class="bl-bt" data-blficha="${esc(c.id)}">Abrir ficha completa</button>` : ""}
           ${podeEditar() && !popup ? (this.naLista(c.id) ? `<button class="bl-bt rem" data-blsair="${esc(c.id)}">Retirar da black list</button>` : `<button class="bl-bt rem" data-blentrar="${esc(c.id)}">⛔ Incluir na black list</button>`) : ""}
         </div></div>`;
       if (A.carregando) return `<div class="bl-card">${cab}${carregando("bl-dload", "Consultando contratos e parcelas no Sienge…", 12, "Montando o diagnóstico: Sienge, estoque, jurídico e score")}</div>`;

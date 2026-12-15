@@ -79,20 +79,36 @@
 .fe-pop-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 14px 18px; border-bottom: 1px solid #e2e8f0; }
 .fe-pop-cab strong { color: #105436; font-size: 1.02rem; }
 .fe-pop-cab p { margin: 2px 0 0; color: #64748b; font-size: .8rem; }
-.fe-pop-corpo { overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
-.fe-pop-rod { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid #e2e8f0; }
-.fe-pop label { font-size: .78rem; color: #475569; display: flex; flex-direction: column; gap: 3px; }
-.fe-pop input, .fe-pop textarea, .fe-pop select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 9px; font-size: .86rem; font-family: inherit; }
-.fe-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fe-pop-corpo { overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; background: #f8fafc; }
+.fe-pop-rod { display: flex; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid #e2e8f0; }
+.fe-sec { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.fe-sec-tit { display: flex; align-items: center; gap: 8px; font-size: .84rem; font-weight: 700; color: #0f172a; }
+.fe-n { width: 20px; height: 20px; border-radius: 50%; background: #105436; color: #fff; font-size: .7rem; display: grid; place-items: center; flex: none; }
+.fe-cont { margin-left: auto; font-size: .72rem; font-weight: 700; color: #105436; background: #e6f4ec; border-radius: 999px; padding: 2px 9px; }
+.fe-pop input, .fe-pop textarea, .fe-pop select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 10px; height: 38px; font-size: .86rem; font-family: inherit; box-sizing: border-box; width: 100%; background: #fff; }
+.fe-pop textarea { height: auto; padding: 8px 10px; resize: vertical; }
+.fe-pop input[type=checkbox] { width: 16px; height: 16px; padding: 0; flex: none; accent-color: #105436; }
+.fe-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.fe-campo { display: flex; flex-direction: column; gap: 4px; }
+.fe-rot { font-size: .76rem; font-weight: 600; color: #475569; }
+.fe-hint { font-size: .7rem; color: #94a3b8; }
 .fe-busca { display: flex; gap: 8px; }
 .fe-busca input { flex: 1; }
 .fe-sug { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 200px; overflow: auto; }
 .fe-sug button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; padding: 7px 10px; cursor: pointer; font-size: .84rem; }
 .fe-sug button:hover { background: #f0fdf4; }
 .fe-cli { border: 1px solid #bbf7d0; background: #f0fdf4; border-radius: 8px; padding: 8px 11px; font-size: .85rem; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.fe-emps { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 210px; overflow: auto; padding: 4px 8px; }
-.fe-emps label { flex-direction: row; align-items: center; gap: 7px; padding: 3px 0; font-size: .82rem; color: #0f172a; }
-.fe-emps small { color: #64748b; }
+.fe-cli span { display: flex; flex-direction: column; line-height: 1.25; }
+.fe-cli small { color: #64748b; font-size: .74rem; }
+.fe-emps { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 230px; overflow: auto; padding: 6px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.fe-emp { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; border: 1px solid transparent; cursor: pointer; }
+.fe-emp:hover { background: #f1f5f9; }
+.fe-emp.on { background: #effaf4; border-color: #bbe5cc; }
+.fe-emp-nm { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.2; }
+.fe-emp-nm b { font-size: .8rem; color: #0f172a; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fe-emp-nm small { font-size: .68rem; color: #94a3b8; }
+.fe-emp em { font-style: normal; font-size: .68rem; font-weight: 700; color: #105436; background: #e6f4ec; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+@media (max-width: 640px) { .fe-grid, .fe-emps { grid-template-columns: 1fr; } }
 .fe-dica { font-size: .76rem; color: #64748b; }
 .fe-erro { color: #b91c1c; font-size: .82rem; }
 .fe-al { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -284,6 +300,14 @@
       if (!this.emps.length) { try { this.emps = await empsDisponiveis(); } catch (e) {} }
       this.pintarForm();
     },
+    /** Abre o formulário já com o cliente escolhido (ex.: do diagnóstico/score do SDR). */
+    async incluirCliente(cli) {
+      if (!cli || cli.id == null) return;
+      if (!this.fila.length) { try { const r = await window.sb.from("sdr_fila_espera").select("*").eq("status", "ativo"); if (!r.error) this.fila = r.data || []; } catch (e) {} }
+      const ja = this.fila.find((f) => f.status === "ativo" && String(f.cliente_id) === String(cli.id));
+      await this.abrirForm(ja || null);
+      if (!ja) await this.escolherCliente({ id: cli.id, name: cli.name, cpf: cli.cpf, cnpj: cli.cnpj });
+    },
     fecharForm() { const o = document.getElementById("fe-form"); if (o) o.remove(); this.form = null; },
     pintarForm() {
       const F = this.form; if (!F) return;
@@ -296,23 +320,34 @@
         <div class="fe-pop-cab"><div><strong>${F.id ? "Editar cliente na fila" : "Incluir cliente na fila de espera"}</strong><p>Escolha o cliente do Sienge e o que interessa a ele: empreendimentos, um raio a partir da cidade dele, ou os dois.</p></div>
           <button type="button" class="btn btn-fechar" data-fex>Fechar</button></div>
         <div class="fe-pop-corpo">
-          ${F.cli ? `<div class="fe-cli"><span><b>${esc(F.cli.name)}</b> · ${esc(F.cli.id)}${F.cli.cidade ? " · " + esc(F.cli.cidade) + (F.cli.uf ? "/" + esc(F.cli.uf) : "") : " · <i>sem cidade no cadastro (o raio não funciona)</i>"}</span>${F.id ? "" : `<button type="button" class="btn btn-outline btn-sm" data-fetroca>Trocar</button>`}</div>`
-            : `<label>Cliente do Sienge<div class="fe-busca"><input id="fe-q" placeholder="Nome, CPF/CNPJ ou código" autocomplete="off"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div></label>
-               ${F.sug.length ? `<div class="fe-sug">${F.sug.map((c, i) => `<button type="button" data-fesug="${i}">${esc(c.name)} <small>· ${esc(c.id)}${c.cpf || c.cnpj ? " · " + esc(c.cpf || c.cnpj) : ""}</small></button>`).join("")}</div>` : ""}`}
-          <div class="fe-grid">
-            <label>Pedido em<input type="date" id="fe-ped" value="${esc(F.pedido_em)}"></label>
-            <label>Interesse até <small style="color:#94a3b8">(vazio = sem limite)</small><input type="date" id="fe-ate" value="${esc(F.ate)}"></label>
-            <label>Raio a partir da cidade (km)<input type="number" id="fe-raio" min="1" max="500" step="1" value="${esc(F.raio)}" placeholder="opcional"></label>
-          </div>
-          <label>Empreendimentos de interesse <small style="color:#94a3b8" id="fe-nemp">(${F.emps.length} escolhido${F.emps.length === 1 ? "" : "s"}; vazio = só pelo raio)</small>
-            <input id="fe-qemp" placeholder="Filtrar empreendimento" value="${esc(F.qEmp)}"></label>
-          <div class="fe-emps">${lista.map((e) => `<label><input type="checkbox" data-feemp="${esc(e.id)}" ${F.emps.includes(String(e.id)) ? "checked" : ""}> ${esc(e.id)} · ${esc(e.nome)} <small>${e.lotes.length} disponíve${e.lotes.length === 1 ? "l" : "is"} hoje</small></label>`).join("")}
-            ${fora.map((id) => `<label><input type="checkbox" data-feemp="${esc(id)}" checked> ${esc(id)} <small>sem lote disponível hoje</small></label>`).join("")}
-            ${!lista.length && !fora.length ? `<div class="fe-dica" style="padding:6px 0">${(this.emps || []).length ? "Nenhum com esse nome." : "Lendo o estoque…"}</div>` : ""}</div>
-          <label>Observação<textarea id="fe-obs" rows="2" maxlength="500" placeholder="Ex.: quer esquina, até R$ 120 mil, prefere financiar">${esc(F.obs)}</textarea></label>
-          <div class="fe-erro" id="fe-erro" hidden></div>
+          <section class="fe-sec">
+            <div class="fe-sec-tit"><span class="fe-n">1</span>Cliente</div>
+            ${F.cli ? `<div class="fe-cli"><span><b>${esc(F.cli.name)}</b><small>código ${esc(F.cli.id)}${F.cli.cidade ? " · " + esc(F.cli.cidade) + (F.cli.uf ? "/" + esc(F.cli.uf) : "") : " · sem cidade no cadastro (o raio não funciona)"}</small></span>${F.id ? "" : `<button type="button" class="btn btn-outline btn-sm" data-fetroca>Trocar</button>`}</div>`
+              : `<div class="fe-busca"><input id="fe-q" placeholder="Nome, CPF/CNPJ ou código do Sienge" autocomplete="off"><button type="button" class="btn btn-outline" data-febusca>Buscar</button></div>
+                 ${F.sug.length ? `<div class="fe-sug">${F.sug.map((c, i) => `<button type="button" data-fesug="${i}">${esc(c.name)} <small>· ${esc(c.id)}${c.cpf || c.cnpj ? " · " + esc(c.cpf || c.cnpj) : ""}</small></button>`).join("")}</div>` : ""}`}
+          </section>
+          <section class="fe-sec">
+            <div class="fe-sec-tit"><span class="fe-n">2</span>Período e distância</div>
+            <div class="fe-grid">
+              <label class="fe-campo"><span class="fe-rot">Pedido em</span><input type="date" id="fe-ped" value="${esc(F.pedido_em)}"><small class="fe-hint">quando o cliente pediu</small></label>
+              <label class="fe-campo"><span class="fe-rot">Interesse até</span><input type="date" id="fe-ate" value="${esc(F.ate)}"><small class="fe-hint">vazio = sem data limite</small></label>
+              <label class="fe-campo"><span class="fe-rot">Raio (km)</span><input type="number" id="fe-raio" min="1" max="500" step="1" value="${esc(F.raio)}" placeholder="opcional"><small class="fe-hint">a partir da cidade do cliente</small></label>
+            </div>
+          </section>
+          <section class="fe-sec">
+            <div class="fe-sec-tit"><span class="fe-n">3</span>Empreendimentos de interesse<span class="fe-cont" id="fe-nemp">${F.emps.length} escolhido${F.emps.length === 1 ? "" : "s"}</span></div>
+            <input id="fe-qemp" class="fe-filtro" placeholder="🔎 Filtrar empreendimento" value="${esc(F.qEmp)}">
+            <div class="fe-emps">${lista.map((e) => `<label class="fe-emp${F.emps.includes(String(e.id)) ? " on" : ""}"><input type="checkbox" data-feemp="${esc(e.id)}" ${F.emps.includes(String(e.id)) ? "checked" : ""}><span class="fe-emp-nm"><b>${esc(e.nome)}</b><small>${esc(e.id)}</small></span><em>${e.lotes.length} disp.</em></label>`).join("")}
+              ${fora.map((id) => `<label class="fe-emp on"><input type="checkbox" data-feemp="${esc(id)}" checked><span class="fe-emp-nm"><b>${esc(id)}</b><small>sem lote disponível hoje</small></span></label>`).join("")}
+              ${!lista.length && !fora.length ? `<div class="fe-dica" style="padding:6px 0">${(this.emps || []).length ? "Nenhum com esse nome." : "Lendo o estoque…"}</div>` : ""}</div>
+            <small class="fe-hint">Sem empreendimento marcado, vale só o raio.</small>
+          </section>
+          <section class="fe-sec">
+            <div class="fe-sec-tit"><span class="fe-n">4</span>Observação</div>
+            <textarea id="fe-obs" rows="2" maxlength="500" placeholder="Ex.: quer esquina, até R$ 120 mil, prefere financiar">${esc(F.obs)}</textarea>
+          </section>
         </div>
-        <div class="fe-pop-rod"><button type="button" class="btn btn-outline" data-fex>Cancelar</button><button type="button" class="btn btn-primary" data-fesalva>${F.id ? "Salvar" : "Incluir na fila"}</button></div>
+        <div class="fe-pop-rod"><div class="fe-erro" id="fe-erro" hidden></div><span style="flex:1"></span><button type="button" class="btn btn-outline" data-fex>Cancelar</button><button type="button" class="btn btn-primary" data-fesalva>${F.id ? "Salvar" : "Incluir na fila"}</button></div>
       </div>`;
       const guarda = () => {
         const v = (s) => { const x = ov.querySelector(s); return x ? x.value : ""; };
@@ -330,7 +365,8 @@
         if (t.dataset.fesug !== undefined) { guarda(); return this.escolherCliente(F.sug[+t.dataset.fesug]); }
         if (t.hasAttribute("data-fetroca")) { guarda(); F.cli = null; return this.pintarForm(); }
         if (t.dataset.feemp) { const id = String(t.dataset.feemp); F.emps = t.checked ? Array.from(new Set(F.emps.concat(id))) : F.emps.filter((x) => x !== id); guarda();
-          const n = document.getElementById("fe-nemp"); if (n) n.textContent = "(" + F.emps.length + " escolhido" + (F.emps.length === 1 ? "" : "s") + "; vazio = só pelo raio)"; return; }
+          const n = document.getElementById("fe-nemp"); if (n) n.textContent = F.emps.length + " escolhido" + (F.emps.length === 1 ? "" : "s");
+          const lb = t.closest(".fe-emp"); if (lb) lb.classList.toggle("on", t.checked); return; }
         if (t.hasAttribute("data-fesalva")) { guarda(); return this.salvar(); }
       };
     },
