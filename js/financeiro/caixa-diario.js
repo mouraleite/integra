@@ -1468,6 +1468,7 @@ const FluxoCaixaDiarioApp = {
     this.outras = [];
     this.movs = [];
     this.payItems = [];
+    this.estimativas = [];
     this.openingDate = "";
     this.progress = "Lendo as previsões de recebimento…";
     this.render();
@@ -1495,6 +1496,8 @@ const FluxoCaixaDiarioApp = {
       if (b.end >= hoje) await this.loadPayables(gen, b, hoje);
       if (this._gen !== gen) return;
       if (b.end >= hoje) await this.loadOutrasEntradas(gen, b, hoje);
+      if (this._gen !== gen) return;
+      if (b.end >= hoje) await this.loadEstimativas(gen, b, hoje);
       if (this._gen !== gen) return;
       this.progress = "";
       this.render();
@@ -1852,6 +1855,65 @@ const FluxoCaixaDiarioApp = {
     this.render();
   },
 
+  /**
+   * Estimativa de repasse/distribuição calculada pela rotina diária (configuracoes "repasse_estimativa/AAAA-MM").
+   * A competência paga no mês seguinte: para ver um mês, lê as duas competências anteriores.
+   * Título já gerado na Prestação de contas fica de fora (ele já está no contas a pagar).
+   */
+  async loadEstimativas(gen, b, hoje) {
+    const DN = window.DadosNucleo;
+    if (!DN || typeof DN.lerConfiguracao !== "function") return;
+    const ymMenos = (iso, n) => { const d = new Date(iso.slice(0, 7) + "-15T12:00:00"); d.setMonth(d.getMonth() - n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+    const inicio = hoje > b.start ? hoje : b.start;
+    const lista = [];
+    try {
+      for (const ym of [ymMenos(b.start, 2), ymMenos(b.start, 1)]) {
+        let v = await DN.lerConfiguracao("repasse_estimativa/" + ym);
+        if (v && v.valor !== undefined && v.itens === undefined) v = v.valor;
+        if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+        ((v && v.itens) || []).forEach((e) => {
+          if (!e || e.tituloGerado) return;
+          const valor = Math.round((Number(e.saldoDist) || 0) * 100) / 100;
+          if (!(valor > 0.009)) return;
+          const data = String(e.dataRepasse || "").slice(0, 10);
+          if (!data || data < inicio || data > b.end) return;
+          if (e.companyId && !this.companyWanted(e.companyId)) return;
+          const sociedade = e.kind === "sociedade";
+          lista.push({
+            key: "est|" + e.id + "|" + e.ym,
+            estimativa: true,
+            natureza: "estimativa",
+            date: data,
+            valor,
+            credor: (sociedade ? "Estimativa de distribuição" : "Estimativa de repasse") + " · " + String(e.nome || ""),
+            titulo: "",
+            documento: "Competência " + e.ym.slice(5, 7) + "/" + e.ym.slice(0, 4),
+            docId: "EST",
+            companyId: String(e.companyId || ""),
+            conta: String(e.conta || ""),
+            shares: [],
+            calculadoEm: (v && v.em) || "",
+            est: e
+          });
+        });
+      }
+    } catch (err) {
+      console.warn("[Caixa diário] estimativa de repasse", err);
+    }
+    if (this._gen !== gen) return;
+    this.estimativas = lista;
+    this.rebuild();
+    this.render();
+  },
+
+  /** PRV/PRVR/PRVC do Sienge na mesma empresa e mês de uma estimativa: aparece, mas não soma no saldo. */
+  prvSubstituido(p) {
+    const doc = String((p && p.docId) || "").toUpperCase();
+    if (doc !== "PRV" && doc !== "PRVR" && doc !== "PRVC") return false;
+    const mes = String(p.date || "").slice(0, 7);
+    return (this.estimativas || []).some((e) => String(e.companyId) === String(p.companyId || "") && String(e.date).slice(0, 7) === mes);
+  },
+
   /** Recebimentos que não são contrato de venda (CT): distribuição, taxa, aluguel e demais previsões em aberto. */
   async loadOutrasEntradas(gen, b, hoje) {
     if (typeof window.siengeFetchWithRetry !== "function") return;
@@ -1965,7 +2027,7 @@ const FluxoCaixaDiarioApp = {
     const days = [];
     const byDay = {};
     for (let iso = b.start; iso <= b.end; iso = caixaAddDays(iso, 1)) {
-      const day = { date: iso, real: iso < hoje, entrar: 0, pagar: 0, entrarCc: 0, sairCc: 0, entrarInv: 0, sairInv: 0, itens: [], pagarItens: [] };
+      const day = { date: iso, real: iso < hoje, entrar: 0, pagar: 0, entrarCc: 0, sairCc: 0, entrarInv: 0, sairInv: 0, itens: [], pagarItens: [], prvFora: [] };
       days.push(day);
       byDay[iso] = day;
     }
@@ -2035,10 +2097,25 @@ const FluxoCaixaDiarioApp = {
       const lado = this.ladoConta(p.companyId, p.conta);
       if (lado === "mutuo") return;
       const inv = lado === "investimento";
+      if (this.prvSubstituido(p)) {
+        day.prvFora.push(Object.assign({}, p, { valor: v }));
+        return;
+      }
       day.pagar += v;
       lanca(day, v, inv, true);
       const item = fora > 0 ? Object.assign({}, p, { valor: v }) : p;
       day.pagarItens.push(Object.assign({}, item, { tipoConta: inv ? "investimento" : "corrente" }));
+    });
+    (this.estimativas || []).forEach((p) => {
+      const day = byDay[p.date];
+      if (!day || day.real) return;
+      if (p.conta && !this.movContaEntra(p)) return;
+      const lado = this.ladoConta(p.companyId, p.conta);
+      if (lado === "mutuo") return;
+      const inv = lado === "investimento";
+      day.pagar += p.valor;
+      lanca(day, p.valor, inv, true);
+      day.pagarItens.push(Object.assign({}, p, { tipoConta: inv ? "investimento" : "corrente" }));
     });
     this.days = days;
     this.totals.entrar = days.reduce((s, x) => s + x.entrar, 0);
@@ -2854,6 +2931,84 @@ const FluxoCaixaDiarioApp = {
     </div>`;
   },
 
+  abrirEstimativa(key) {
+    this.estAberta = String(key || "");
+    this.render();
+  },
+
+  async recalcularEstimativa() {
+    const bt = document.getElementById("cxd-est-rodar");
+    if (bt) { bt.disabled = true; bt.textContent = "Calculando…"; }
+    try {
+      const r = await fetch("/api/repasse-estimativa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "rodar" }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || ("Erro " + r.status));
+      const msg = j.fase === "concluido" ? "Estimativa recalculada." : "Estimativa em cálculo (" + (j.empresa || 0) + " de " + (j.de || 0) + " empresas). Atualize o fluxo em alguns minutos.";
+      if (typeof window.showToast === "function") window.showToast(msg); else alert(msg);
+      if (j.fase === "concluido") { this.estAberta = ""; this.load(); }
+    } catch (e) {
+      alert("Não consegui recalcular: " + ((e && e.message) || e));
+    } finally {
+      if (bt) { bt.disabled = false; bt.textContent = "Recalcular agora"; }
+    }
+  },
+
+  fecharEstimativa() {
+    this.estAberta = "";
+    this.render();
+  },
+
+  /** Conta da estimativa: realizado, previsto, retenção, saldo e o valor de cada sócio ou terrenista. */
+  estimativaHtml() {
+    if (!this.estAberta) return "";
+    const it = (this.estimativas || []).find((x) => x.key === this.estAberta);
+    if (!it) return "";
+    const e = it.est || {};
+    const R = e.realizado || {};
+    const P = e.previsto || {};
+    const ret = e.retencao;
+    const ehParc = e.kind === "parceria";
+    const linha = (rot, total, parte, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td>${rot}</td><td class="cxd-num">${caixaMoney(total)}</td>${ehParc ? `<td class="cxd-num">${parte == null ? "" : caixaMoney(parte)}</td>` : ""}</tr>`;
+    const tipoRot = { parceiro: "Parceiro", holding: "Holding do parceiro", empresa: "Empresa", terrenista: "Terrenista", socio: "Sócio" };
+    const socios = (e.socios || []).map((s) => `<tr>
+        <td>${caixaEsc(s.nome || "—")}</td>
+        <td>${caixaEsc(tipoRot[s.tipo] || "Sócio")}${s.tipo === "empresa" && s.modo === "transferencia" ? " · transferência" : ""}</td>
+        <td class="cxd-num">${(Number(s.pct) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}%</td>
+        <td class="cxd-num">${caixaMoney(s.valor)}</td>
+      </tr>`).join("");
+    const quando = it.calculadoEm ? new Date(it.calculadoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
+    const titulo = (e.kind === "sociedade" ? "Estimativa de distribuição" : "Estimativa de repasse") + " · " + (e.nome || "");
+    return `<div style="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)FluxoCaixaDiarioApp.fecharEstimativa()">
+      <div style="background:#fff;border-radius:12px;width:min(820px,96vw);max-height:86vh;overflow:auto;padding:18px 20px;" role="dialog" aria-label="${caixaEsc(titulo)}">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;">
+          <h3 style="margin:0;color:#0f766e;">${caixaEsc(titulo)}</h3>
+          <span style="display:flex;gap:8px;align-items:center;">
+            ${typeof window.crmAdministradorReal === "function" && window.crmAdministradorReal() ? `<button type="button" class="btn btn-outline btn-sm" id="cxd-est-rodar" onclick="FluxoCaixaDiarioApp.recalcularEstimativa()" title="Roda a estimativa de todas as parcerias agora (leva alguns minutos)">Recalcular agora</button>` : ""}
+            <button type="button" class="btn btn-fechar" onclick="FluxoCaixaDiarioApp.fecharEstimativa()">Fechar</button>
+          </span>
+        </div>
+        <p style="margin:8px 0 12px;color:#64748b;font-size:0.84rem;">Competência ${caixaEsc(String(e.ym || "").slice(5, 7) + "/" + String(e.ym || "").slice(0, 4))} · repasse em ${caixaFmtDate(it.date)}${it.conta ? " · sai da C/C " + caixaEsc(it.conta) : ""}${e.fechado ? " · mês fechado" : " · até o último dia do mês"}${quando ? " · calculado em " + caixaEsc(quando) : ""}.</p>
+        <table class="cc-table">
+          <thead><tr><th>Conta</th><th class="cxd-num">Total</th>${ehParc ? `<th class="cxd-num">Parte do parceiro</th>` : ""}</tr></thead>
+          <tbody>
+            ${linha("Entradas realizadas", R.entradas, R.parteEntradas)}
+            ${linha("Saídas realizadas", -(Number(R.saidas) || 0), -(Number(R.parteSaidas) || 0))}
+            ${e.fechado ? "" : linha("A receber até o fim do mês" + (P.taxaRecebimento != null && P.taxaRecebimento < 100 ? " (" + String(P.taxaRecebimento).replace(".", ",") + "% de recebimento)" : ""), P.receber, P.parteReceber)}
+            ${e.fechado ? "" : linha("A pagar até o fim do mês", -(Number(P.pagar) || 0), -(Number(P.partePagar) || 0))}
+            ${ret ? linha("Retenção de saldo<div class=\"cxd-muted\">Impostos " + caixaMoney((ret.pis || 0) + (ret.cofins || 0) + (ret.irpj || 0) + (ret.csll || 0)) + " · despesas " + caixaMoney(ret.despesas) + "</div>", -ret.total, null) : ""}
+            <tr class="cxd-total"><td><b>Saldo estimado a distribuir</b><div class="cxd-muted">${caixaEsc(e.base || "")}</div></td><td class="cxd-num"><b>${caixaMoney(e.saldoDist)}</b></td>${ehParc ? "<td></td>" : ""}</tr>
+          </tbody>
+        </table>
+        <h4 style="margin:16px 0 6px;">Valor de cada sócio ou terrenista</h4>
+        <table class="cc-table">
+          <thead><tr><th>Quem recebe</th><th>Tipo</th><th class="cxd-num">%</th><th class="cxd-num">Valor</th></tr></thead>
+          <tbody>${socios || `<tr><td colspan="4">Sem sócios cadastrados na parceria.</td></tr>`}</tbody>
+        </table>
+        ${(e.avisos || []).length ? `<p style="margin:10px 0 0;color:#92400e;font-size:0.8rem;">${(e.avisos || []).map(caixaEsc).join(" ")}</p>` : ""}
+      </div>
+    </div>`;
+  },
+
   /** Prazo mínimo da compromissada e piso que fica na conta corrente. */
   parametrosComp() {
     let prazo = 10;
@@ -3382,6 +3537,7 @@ const FluxoCaixaDiarioApp = {
     const linhasReais = this.linhasRecebidas(reais, d.date);
     const saidas = (d.pagarItens || []).slice().sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0));
     const linhaSaida = (it) => {
+      if (it.estimativa) return this.linhaDetalhe(it, "cxd-det-out", `onclick="FluxoCaixaDiarioApp.abrirEstimativa('${caixaEsc(it.key)}')" title="Ver a conta da estimativa e o valor de cada sócio ou terrenista"`);
       const abre = !!it.titulo;
       return this.linhaDetalhe(it, "cxd-det-out", abre ? `onclick="FluxoCaixaDiarioApp.openTitulo('${caixaEsc(it.key)}')"` : "");
     };
@@ -3400,14 +3556,23 @@ const FluxoCaixaDiarioApp = {
         ${abertoGrp ? this.tabelaLinhas(lista.map(linhaSaida).join("")) : ""}
       </div>`;
     };
-    const comprometidas = saidas.filter((it) => it.natureza !== "previsao");
+    const comprometidas = saidas.filter((it) => it.natureza !== "previsao" && it.natureza !== "estimativa");
     const previsoes = saidas.filter((it) => it.natureza === "previsao");
-    const corpoSaidas = grupoSaida("comprometido", "Comprometido", comprometidas) + grupoSaida("previsao", "Previsões", previsoes);
+    const estimadas = saidas.filter((it) => it.natureza === "estimativa");
+    const corpoSaidas = grupoSaida("comprometido", "Comprometido", comprometidas) + grupoSaida("previsao", "Previsões", previsoes)
+      + grupoSaida("estimativa", "Estimativa de repasse ou distribuição", estimadas);
+    const prvFora = (d.prvFora || []).slice().sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0));
     const blocos = [];
     if (carteira.length) blocos.push(this.grupoDetalhe("carteira", "Carteira Prevista", carteira.length, totalCarteira, subs, "in"));
     if (outros.length) blocos.push(this.grupoDetalhe("outros", "Outros Recebimentos", outros.length, totalOutros, this.tabelaLinhas(linhasOutros), "outros"));
     if (reais.length) blocos.push(this.grupoDetalhe("reais", "Entradas", reais.length, totalReais, this.tabelaLinhas(linhasReais), "in"));
     if (saidas.length) blocos.push(this.grupoDetalhe("saidas", "Saídas", saidas.length, aberto.sair, corpoSaidas, "out"));
+    if (prvFora.length) {
+      const totPrv = prvFora.reduce((s, it) => s + (Number(it.valor) || 0), 0);
+      const corpoPrv = `<p class="cxd-muted" style="margin:6px 10px;">PRV do Sienge, avaliar baixa: a estimativa do Integra já cobre este repasse. Fica fora do saldo para não contar em dobro.</p>`
+        + this.tabelaLinhas(prvFora.map((it) => this.linhaDetalhe(it, "cxd-det-out cxd-prv-fora", it.titulo ? `onclick="FluxoCaixaDiarioApp.openTitulo('${caixaEsc(it.key)}')"` : "")).join(""));
+      blocos.push(this.grupoDetalhe("prvfora", "PRV do Sienge, avaliar baixa (fora do saldo)", prvFora.length, totPrv, corpoPrv, "outros"));
+    }
     const al = this.alertasMov([d]);
     return `<div class="cxd-daydet">
       <div class="cxd-daydet-head">
@@ -3450,7 +3615,7 @@ const FluxoCaixaDiarioApp = {
     const app = Object.create(FluxoCaixaDiarioApp);
     Object.assign(app, {
       companyIds: [id],
-      days: [], accounts: [], recItems: [], outras: [], movs: [], payItems: [],
+      days: [], accounts: [], recItems: [], outras: [], movs: [], payItems: [], estimativas: [],
       totals: { saldo: 0, entrar: 0, pagar: 0 },
       openingDate: "", progress: "", error: "", loading: false,
       detOpen: {}, flags: {}, tipos: {}, ccExcl: {},
@@ -3819,6 +3984,7 @@ const FluxoCaixaDiarioApp = {
       ${this.detailHtml()}
       ${this.compModalHtml()}
       ${this.semConcHtml()}
+      ${this.estimativaHtml()}
       ${this.avisoHtml()}`;
     const wrap = root.querySelector(".cxd-wrap-mx");
     if (wrap) {

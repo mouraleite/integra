@@ -154,6 +154,10 @@
       "schedule": "20 11 * * *"
     },
     {
+      "path": "/api/repasse-estimativa-rotina",
+      "schedule": "15,45 9 * * *"
+    },
+    {
       "path": "/api/carteira-rotina",
       "schedule": "10,40 12 * * *"
     },
