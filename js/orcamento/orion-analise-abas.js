@@ -87,7 +87,7 @@
           if (RG.r26 && ano === 2026) this.pesosRateio(al, RG.r26, dDo, RG.pesos);
         }
         const pg = d.pagoL ? (d.pagoPorDept || (await this.lerRealizadoAno(ano, d.empresas, ids, d.tipo, true)).porDept || {}) : null;
-        if (this.dados !== d) return;
+        if (this.dadosOrig() !== d) return;
         const porD = {};
         al.forEach((a) => { const k = dDo(a); (porD[k] = porD[k] || []).push(a); });
         const doDept = (id) => (x) => String(x.c.departamento ? x.c.departamento.id : "") === id;
@@ -106,13 +106,13 @@
           const cad = lista.find((x) => String(x.id) === id) || {};
           areas.push({ id, nome: cad.nome || ("Departamento " + id), dd, o: t.o, f: t.f, n: this.nums(t.o, t.f) });
           await new Promise((ok) => setTimeout(ok, 0)); // deixa a tela responder entre uma área e outra
-          if (this.dados !== d) return;
+          if (this.dadosOrig() !== d) return;
         }
         d.areas = areas.filter((x) => x.n && (x.n.orcAno || x.n.pagoAte || x.n.fc));
         d.areasRG = RG;
       } catch (e) { d.areasErro = e.message || String(e); }
       d._areasLendo = false;
-      if (this.dados === d && this.abaN !== "livre") this.render();
+      if (this.dadosOrig() === d && this.abaN !== "livre") this.render();
     },
     /** Planos de uma área (aba Por área, ao clicar), guardado por área. */
     planosArea(ar) {
@@ -143,7 +143,7 @@
           const docs = C.documentosVigentes((this.cabs.forecasts || []).filter(RG.porLinha(ano) ? () => true : doDept), { ano, base: "forecast", versao: v.desc, tipos: [d.tipo] });
           const bruto = [];
           for (const c of docs.docs) bruto.push({ c, ls: await this.lerLinhas("forecasts", c) });
-          if (this.dados !== d) return;
+          if (this.dadosOrig() !== d) return;
           const nfc = [];
           bruto.forEach((x) => nfc.push(...RG.filtra(ano, x.c, x.ls)));
           const k = Math.min(v.k, Number(d.corte) || 0);
@@ -155,7 +155,7 @@
         d.versoes = out;
       } catch (e) { d.versoesErro = e.message || String(e); }
       d._versLendo = false; this._versPasso = "";
-      if (this.dados === d && (this.abaN === "forecast" || this.abaN === "relatorio")) this.render();
+      if (this.dadosOrig() === d && (this.abaN === "forecast" || this.abaN === "relatorio")) this.render();
     },
     /** Forecast de uma versão por área (precisa das áreas lidas), guardado na versão. */
     versaoPorArea(v) {
@@ -170,7 +170,7 @@
         const dd = Object.assign({}, ar.dd, { nfc, fcV: v === d.versoes[0] ? null : { versao: v.desc, corte: v.kReal, nfc } });
         if (v === d.versoes[0]) dd.nfc = ar.dd.nfc;
         const t = this.comDados(dd, () => this.comModo("forecast", () => this.montar().total));
-        return { id: ar.id, nome: ar.nome, orc: ar.n.orcAno, fc: this.comModo("forecast", () => this.valPer(t, "fy", false)).n || 0 };
+        return { id: ar.id, nome: ar.nome, dd, orc: ar.n.orcAno, fc: this.comModo("forecast", () => this.valPer(t, "fy", false)).n || 0 };
       });
       return v._areas;
     },
@@ -237,7 +237,7 @@
 .oab-gr{display:flex;gap:10px;align-items:stretch;padding-top:30px}.oab-col{flex:1;display:flex;flex-direction:column;min-width:0}.oab-bars{flex:1;display:flex;gap:3px;align-items:flex-end}.oab-bo,.oab-bn{flex:1;position:relative;border-radius:3px 3px 0 0;min-height:1px}.oab-bo{background:#cfccc4}.oab-bn{background:#1b8253}.oab-bars em{position:absolute;top:-15px;left:50%;transform:translateX(-50%);font-size:10px;font-style:normal;color:#475569;white-space:nowrap}.oab-bn em{top:-28px;color:#105436;font-weight:700}.oab-m{text-align:center;font-size:12px;color:#64748b;padding:3px 0;border-radius:4px}.oab-nf{background:#fef3c7;color:#92400e}.oab-and{background:#f1f5f9;font-style:italic}.oab-leg{font-size:11px;color:#64748b;margin-top:6px}.oab-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px;vertical-align:-1px}
 .oab-mat td,.oab-mat th{font-size:11px;padding:3px 4px}.oab-mc{line-height:1.15}.oab-mc small{color:#94a3b8}.oab-cr{background:#fee2e2}.oab-cg{background:#dcfce7}.oab-cn{background:#fef3c7}.oab-c0{background:#f1f5f9}.oab-mc.f{color:#94a3b8;font-style:italic}.oab-nfh{background:#fef3c7;color:#92400e!important}.oab-spark{display:flex;gap:1px;align-items:flex-end;height:24px;width:66px}.oab-spark i{flex:1;display:block;min-height:1px}
 .oab-chips{display:flex;gap:6px;flex-wrap:wrap}.oab-chip{padding:7px 14px;border:1px solid #cbd5e1;border-radius:20px;font-size:13px;background:#fff;cursor:pointer}.oab-chip.on{background:#105436;color:#fff;border-color:#105436;font-weight:600}.oab-ev{display:flex;gap:8px;align-items:flex-end;height:200px;padding-top:20px}.oab-evc{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;cursor:pointer}.oab-evb{position:relative;border-radius:4px 4px 0 0;background:#94a3b8;min-height:1px}.oab-evb.on{background:#1b8253}.oab-evb.cp{background:#64748b}.oab-evb em{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:11px;font-style:normal;color:#334155;white-space:nowrap}.oab-evc span{font-size:11px;color:#64748b;margin-top:3px}
-.oab-car{padding:24px;text-align:center;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.oab-mini{font-size:12px;color:#64748b}`;
+.oab-seta{display:inline-block;width:18px;text-align:center;border-radius:4px;color:#105436}.oab-seta:hover{background:#dcfce7}.oab-car{padding:24px;text-align:center;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.oab-mini{font-size:12px;color:#64748b}`;
       document.head.appendChild(s);
     },
     barraAbas() {
@@ -258,6 +258,7 @@
     },
     /** Desenha as abas novas; false = Análise livre (a tela de antes desenha). */
     renderAbas(root) {
+      if (this._escopo) { this._renderPend = true; return true; } // janela de uma área/versão aberta: redesenha ao fechar
       if (this.abaN === "livre" && this.podeLivre()) return false;
       if (this.abaN === "livre") this.abaN = "resumo";
       this.estilosAbas();
@@ -370,11 +371,11 @@
       const rows = [];
       d.areas.slice().sort((x, y) => y.n.orcAno - x.n.orcAno).forEach((ar) => {
         const ab = this.areaAberta === ar.id;
-        rows.push(Object.assign(lin(`${ab ? "▾" : "▸"} ${this.esc(ar.nome)}`, ar.n), { on: `${NOME}.abrirArea('${ar.id}')`, cls: ab ? "g" : "", tit: "Ver os planos desta área" }));
+        rows.push(Object.assign(lin(`<span class="oab-seta" title="Ver os planos na tabela" onclick="event.stopPropagation();${NOME}.abrirArea('${ar.id}')">${ab ? "▾" : "▸"}</span> ${this.esc(ar.nome)}`, ar.n), { on: `${NOME}.janelaArea('${ar.id}')`, cls: ab ? "g" : "", tit: "Abrir a análise rápida da área (planos › centros › meses › títulos)" }));
         if (ab) {
           const D = this.planosArea(ar);
           (D.dims.plano.todos || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 12).forEach((x) => {
-            rows.push(Object.assign([this.esc(x.nome) + this.tags(x), ""].concat(temFc ? [""] : []).concat([this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb), "", ""]), { cls: "sub" }));
+            rows.push(Object.assign([this.esc(x.nome) + this.tags(x), ""].concat(temFc ? [""] : []).concat([this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb), "", ""]), { cls: "sub", on: `${NOME}.janelaArea('${ar.id}', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros, meses e títulos deste plano na área" }));
           });
         }
       });
@@ -382,8 +383,58 @@
       rows.push(Object.assign(lin("<b>Total</b>", t), { cls: "tot" }));
       const dif = Math.abs(this.kR(soma.orcAno - t.orcAno)) + Math.abs(this.kR(soma.pagoAte - t.pagoAte));
       const conf = dif >= 1 ? `<p class="oab-mini" style="color:#b45309">Atenção: a soma das áreas difere do total em R$ ${Math.round(dif).toLocaleString("pt-BR")} mil (orçado ${this.fM(soma.orcAno)} × ${this.fM(t.orcAno)}; pago ${this.fM(soma.pagoAte)} × ${this.fM(t.pagoAte)}).</p>` : `<p class="oab-mini">Soma das áreas = total ✓</p>`;
-      return `<div class="oab-nota">Uma linha por área. Clique na área para ver os planos com maior desvio. <b>Saldo do ano</b> = orçado do ano − pago; quando o saldo vem de obra atrasada, não é folga para gastar.</div>`
+      return `<div class="oab-nota">Uma linha por área. Clique na área para abrir a análise rápida (planos › centros › meses › títulos, só da área); a seta ▸ mostra os planos aqui na tabela. <b>Saldo do ano</b> = orçado do ano − pago; quando o saldo vem de obra atrasada, não é folga para gastar.</div>`
         + this.card("Áreas", this.tab(cab, rows) + conf, "R$ mil");
+    },
+    /* ---------- janela rápida num recorte (área ou versão do forecast), 15/12/2026 ----------
+       A janela monta os níveis seguintes no clique, lendo this.dados/modoA: enquanto ela está aberta, a tela usa os números
+       do recorte e volta ao normal quando ela fecha (MlDetalhe aoFechar). */
+    dadosOrig() { return this._escopo ? this._escopo.dados : this.dados; },
+    abrirEscopo(dd, modo, fn) {
+      if (!window.MlDetalhe || !dd) return;
+      if (this._escopo) this.fecharEscopo();
+      this._escopo = { dados: this.dados, modoA: this.modoA };
+      this.dados = dd; this.modoA = modo === "forecast" ? "forecast" : "orcado";
+      try { fn(); } catch (e) { console.error(e); }
+      if (document.getElementById("ml-det")) MlDetalhe._aoFechar = () => this.fecharEscopo();
+      else this.fecharEscopo();
+    },
+    fecharEscopo() {
+      const k = this._escopo; if (!k) return;
+      this._escopo = null; this.dados = k.dados; this.modoA = k.modoA;
+      if (this._renderPend) { this._renderPend = false; this.render(); }
+    },
+    /** Abre a janela num item pelo nome (no modo e nos números atuais); sem o item, abre a lista do lado indicado. */
+    abrirNoD(qual, nome, ladoPadrao) {
+      const D = this.desviosResumo(this.montar()), dm = D.dims[qual];
+      if (!dm) return;
+      if (nome != null) for (const lado of ["acima", "abaixo"]) {
+        const i = (dm[lado] || []).findIndex((x) => String(x.nome) === String(nome));
+        if (i >= 0) return this.abrirRapida(qual, lado, i);
+      }
+      this.abrirRapida(qual, ladoPadrao || (D.totalV > 0 ? "acima" : "abaixo"));
+    },
+    janelaArea(id, plano) {
+      const ar = (this.dados.areas || []).find((x) => x.id === String(id));
+      if (!ar) return;
+      this.abrirEscopo(ar.dd, "orcado", () => this.abrirNoD("plano", plano == null ? null : plano, ar.n.v > 0 ? "acima" : "abaixo"));
+    },
+    janelaCentroPlano(centro, plano) {
+      this.comModo("orcado", () => this.abrirItem("centro", centro));
+      const top = window.MlDetalhe && MlDetalhe.pilha && MlDetalhe.pilha[MlDetalhe.pilha.length - 1];
+      const ls = top && top.conteudo && top.conteudo.linhas;
+      const l = (ls || []).find((z) => z.abrir && String((z.cels || [])[0] || "").replace(/<[^>]+>/g, "").indexOf(plano) >= 0);
+      if (l) l.abrir();
+    },
+    janelaForecast(plano, areaId) {
+      const d = this.dados, vs = d.versoes || [], sel = vs.find((v) => v.desc === this.fcSel) || vs[0];
+      if (!sel) return;
+      if (areaId != null) {
+        const pa = this.versaoPorArea(sel), x = (pa || []).find((z) => z.id === String(areaId));
+        if (x) this.abrirEscopo(x.dd, "forecast", () => this.abrirNoD("plano", null, x.fc > x.orc ? "acima" : "abaixo"));
+        return;
+      }
+      this.abrirEscopo(sel.dd, "forecast", () => this.abrirNoD("plano", plano));
     },
     abrirArea(id) { this.areaAberta = this.areaAberta === String(id) ? "" : String(id); this.render(); },
 
@@ -433,12 +484,12 @@
       const rowsC = [];
       ord(D.dims.centro.todos || []).slice(0, 40).forEach((x) => {
         const ab = !!this.ctAbertos[x.nome];
-        rowsC.push(Object.assign([`${ab ? "▾" : "▸"} ${this.esc(this.nomeCurto(x.nome))}${this.tags(x)}`, this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb)], { on: `${NOME}.abrirCt(${this.esc(JSON.stringify(String(x.nome)))})`, cls: ab ? "g" : "" }));
-        if (ab) this.planosDoNo(x.no).slice(0, 10).forEach((p) => rowsC.push(Object.assign([this.esc(p.nome), this.fM(p.o), this.fM(p.n), this.fV(p.n - p.o), this.fP(p.n - p.o, p.o)], { cls: "sub" })));
+        rowsC.push(Object.assign([`<span class="oab-seta" title="Ver os planos na tabela" onclick="event.stopPropagation();${NOME}.abrirCt(${this.esc(JSON.stringify(String(x.nome)))})">${ab ? "▾" : "▸"}</span> ${this.esc(this.nomeCurto(x.nome))}${this.tags(x)}`, this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb)], { on: `${NOME}.abrirItem('centro', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Abrir a análise rápida do centro", cls: ab ? "g" : "" }));
+        if (ab) this.planosDoNo(x.no).slice(0, 10).forEach((p) => rowsC.push(Object.assign([this.esc(p.nome), this.fM(p.o), this.fM(p.n), this.fV(p.n - p.o), this.fP(p.n - p.o, p.o)], { cls: "sub", on: `${NOME}.janelaCentroPlano(${this.esc(JSON.stringify(String(x.nome)))}, ${this.esc(JSON.stringify(String(p.nome)))})`, tit: "Meses e títulos deste plano no centro" })));
       });
       const rowsP = ord(D.dims.plano.todos || []).slice(0, 40).map((x) => Object.assign([this.esc(x.nome) + this.tags(x), this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb)], { on: `${NOME}.abrirItem('plano', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros e títulos deste plano" }));
       const bt = (k, t) => `<button type="button" class="oab-btn ${this.ordCentros === k ? "on" : ""}" onclick="${NOME}.ordCentros='${k}';${NOME}.render()">${t}</button>`;
-      return `<div class="oab-nota">${bt("desvio", "Maior desvio")}${bt("gasto", "Maior gasto")} &nbsp; Clique no centro para ver os planos dele; no plano, os centros e os títulos pagos.</div>`
+      return `<div class="oab-nota">${bt("desvio", "Maior desvio")}${bt("gasto", "Maior gasto")} &nbsp; Clique no centro ou no plano para abrir a análise rápida (até os títulos pagos); a seta ▸ mostra os planos do centro aqui na tabela.</div>`
         + `<div class="oab-g2">${this.card("Centros de custo", this.tab(cab("Centro"), rowsC), `${(D.dims.centro.todos || []).length} centros · os 40 primeiros`)}${this.card("Planos financeiros", this.tab(cab("Plano"), rowsP), `${(D.dims.plano.todos || []).length} planos · os 40 primeiros`)}</div>`;
     },
     abrirCt(nome) { this.ctAbertos = Object.assign({}, this.ctAbertos, { [nome]: !this.ctAbertos[nome] }); this.render(); },
@@ -543,14 +594,14 @@
       const ps = this.planosVersao(sel), pc = comp ? this.planosVersao(comp) : null;
       const rev = Object.keys(Object.assign({}, ps, pc || {})).map((k) => { const a = ps[k] || { nome: (pc[k] || {}).nome, fc: 0, orc: 0 }, r = pc ? ((pc[k] || {}).fc || 0) : a.orc; return { nome: a.nome || (pc && pc[k] && pc[k].nome) || k, r, fc: a.fc, v: a.fc - r }; })
         .filter((x) => Math.abs(this.kR(x.v)) >= 0.5).sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 12);
-      const revT = !rev.length ? `<div class="oab-mini">Nenhum plano mudou entre as duas versões.</div>` : this.tab(["Plano", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão"], rev.map((x) => [this.esc(x.nome), this.fM(x.r), this.fM(x.fc), this.fV(x.v)]));
+      const revT = !rev.length ? `<div class="oab-mini">Nenhum plano mudou entre as duas versões.</div>` : this.tab(["Plano", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão"], rev.map((x) => Object.assign([this.esc(x.nome), this.fM(x.r), this.fM(x.fc), this.fV(x.v)], { on: `${NOME}.janelaForecast(${this.esc(JSON.stringify(String(x.nome)))})`, tit: `Centros e meses deste plano no forecast ${sel.rot}` })));
       // por área
       const pa = this.versaoPorArea(sel), pac = comp && pa ? this.versaoPorArea(comp) : null;
       let areaT;
       if (!pa) areaT = `<div class="oab-mini">Separando por área…</div>`;
       else {
         const rows = pa.map((x, i) => ({ x, r: pac ? pac[i].fc : x.orc })).filter((z) => Math.abs(this.kR(z.r)) >= 0.5 || Math.abs(this.kR(z.x.fc)) >= 0.5).sort((p, q) => Math.abs(q.x.fc - q.r) - Math.abs(p.x.fc - p.r))
-          .map(({ x, r }) => [this.esc(x.nome), this.fM(r), this.fM(x.fc), this.fV(x.fc - r), this.fP(x.fc - r, r)]);
+          .map(({ x, r }) => Object.assign([this.esc(x.nome), this.fM(r), this.fM(x.fc), this.fV(x.fc - r), this.fP(x.fc - r, r)], { on: `${NOME}.janelaForecast(null, '${x.id}')`, tit: `Planos desta área no forecast ${sel.rot}` }));
         const sr = pa.reduce((s, x, i) => s + (pac ? pac[i].fc : x.orc), 0), sf = pa.reduce((s, x) => s + x.fc, 0);
         rows.push(Object.assign(["<b>Total</b>", this.fM(sr), this.fM(sf), this.fV(sf - sr), this.fP(sf - sr, sr)], { cls: "tot" }));
         areaT = this.tab(["Área", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão", "%"], rows);
@@ -568,8 +619,8 @@
   const REL_CSS = `.rd-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;margin-bottom:12px}.rd-bar .info{font-size:12px;color:#64748b;margin-left:auto;text-align:right}.rd-b{padding:7px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-size:13px;cursor:pointer}.rd-b:disabled{opacity:.5;cursor:default}.rd-b.p{background:#105436;color:#fff;border-color:#105436;font-weight:600}.rd-b.o{background:#f97316;color:#fff;border-color:#f97316;font-weight:600}.rd-b.on{background:#e8f5ee;border-color:#1b8253;color:#105436;font-weight:600}
 .rd-aviso{background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:13px}
 .rd-doc{background:#e5e7eb;padding:24px;border-radius:12px;display:flex;flex-direction:column;align-items:center;gap:20px;overflow-x:auto}.rd-pg{width:794px;min-width:794px;height:1123px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15);padding:46px 52px 40px;position:relative;font-family:Inter,Arial,sans-serif;color:#1e293b;font-size:12.5px;line-height:1.5;overflow:hidden}.rd-pg.cheia{outline:3px solid #f59e0b}
-.rd-cab{display:flex;justify-content:space-between;border-bottom:3px solid #105436;padding-bottom:10px;margin-bottom:14px}.rd-cab h1{font-size:22px;margin:2px 0;color:#105436}.rd-mini{font-size:10px;letter-spacing:.08em;color:#64748b;font-weight:700}.rd-sub{font-size:11px;color:#64748b}.rd-data{font-size:12px;color:#475569;font-weight:600;white-space:nowrap}
-.rd-ks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.rd-k{border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;background:#f8fafc}.rd-k span{display:block;font-size:10.5px;color:#64748b}.rd-k b{display:block;font-size:18px;color:#0f172a}.rd-k small{font-size:10px;color:#64748b}.rd-k.bom small{color:#15803d;font-weight:600}.rd-k.ruim small{color:#b91c1c;font-weight:600}
+.rd-cab{display:flex;justify-content:space-between;align-items:flex-start;background:#105436;color:#fff;margin:-46px -52px 16px;padding:16px 52px 14px}.rd-cab h1{font-size:21px;margin:1px 0 3px;color:#fff}.rd-mini{font-size:10px;letter-spacing:.08em;color:#bbf7d0;font-weight:700}.rd-sub{font-size:11px;color:#dcfce7}.rd-data{font-size:11px;color:#dcfce7;white-space:nowrap;padding-top:2px}
+.rd-ks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.rd-k{border:1px solid #e2e8f0;border-left:4px solid #94a3b8;border-radius:6px;padding:8px 10px;background:#fff}.rd-k.bom{border-left-color:#1b8253;background:#ecf7f1}.rd-k.ruim{border-left-color:#dc2626}.rd-k span{display:block;font-size:10.5px;color:#64748b}.rd-k b{display:block;font-size:18px;color:#0f172a}.rd-k small{font-size:10px;color:#64748b}.rd-k.bom small{color:#15803d;font-weight:600}.rd-k.ruim small{color:#b91c1c;font-weight:600}
 .rd-sec{margin-bottom:12px;position:relative}.rd-sec h2{font-size:14.5px;color:#105436;margin:0 0 6px;border-bottom:1px solid #e2e8f0;padding-bottom:3px;display:flex;justify-content:space-between;align-items:center}.rd-sec p{margin:0 0 8px}.rd-ul,.rd-ol{margin:0;padding-left:18px}.rd-ul li,.rd-ol li{margin-bottom:6px}
 .rd-t{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px}.rd-t th{background:#f1f5f9;color:#475569;text-align:right;padding:4px 6px;font-weight:600;white-space:nowrap}.rd-t td{text-align:right;padding:3.5px 6px;border-bottom:1px solid #f1f5f9;white-space:nowrap}.rd-t th:first-child,.rd-t td:first-child{text-align:left;white-space:normal}.rd-t tr.tot td{background:#105436;color:#fff;font-weight:700}.rd-t tr.tot td span{color:#fff!important}.rd-td td.rd-ct{text-align:left;white-space:normal;color:#334155}.rd-td th:last-child{text-align:left}
 .rd-gr{display:flex;gap:6px;height:90px;align-items:stretch}.rd-gc{flex:1;display:flex;flex-direction:column}.rd-gb{flex:1;display:flex;gap:2px;align-items:flex-end}.rd-gb i{flex:1;display:block;border-radius:2px 2px 0 0}.rd-gc span{text-align:center;font-size:10px;color:#64748b}.rd-leg{font-size:10px;color:#64748b;margin-top:4px}.rd-leg i{display:inline-block;width:9px;height:9px;margin:0 3px 0 8px;vertical-align:-1px}
@@ -654,7 +705,7 @@
         }
         fc = sec("forecast", "4. Forecast", ed(tx.forecast_frase) + (tabF || evo ? `<div class="rd-2">${tabF || "<div></div>"}${evo}</div>` : ""));
       }
-      const rod = `<div class="rd-rod"><span>Gerado pelo Integra (Orçamento › Acompanhamento por área) com os números de ${this.calcEm ? this.calcEm.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : new Date().toLocaleDateString("pt-BR")} · texto com o IntegrA</span><span class="rd-np"></span></div>`;
+      const rod = `<div class="rd-rod"><span>Integra · Acompanhamento por área · números de ${this.calcEm ? this.calcEm.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : new Date().toLocaleDateString("pt-BR")} · texto com o IntegrA</span><span class="rd-np"></span></div>`;
       const corpo = cab + ks
         + sec("resumo", "1. Resumo executivo", li(tx.resumo, "ul"), true)
         + `<section class="rd-sec" data-k="grafico"><h2>Orçado × pago por mês<span class="rd-sx" contenteditable="false">× tirar seção</span></h2>${graf}</section>`
