@@ -89,6 +89,10 @@
 #${ROOT} .rc-vazio { color: #64748b; padding: 14px; text-align: center; }
 #${ROOT} .rc-aviso { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 10px; padding: 9px 12px; font-size: .82rem; }
 #${ROOT} .rc-topo { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 4px; }
+/* 15/12/2026: o Buscar fica sempre no mesmo lugar (canto direito); o Parar entra à esquerda dele, sem quebrar a linha. */
+#${ROOT} .rc-topo { flex-wrap: nowrap; }
+#${ROOT} .rc-topo > div:first-child { flex: 1; min-width: 0; }
+#${ROOT} .rc-topo > .rc-acoes { margin-top: 0; flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-end; }
 #${ROOT} .rc-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid #f1f5f9; }
 #${ROOT} .rc-rot { width: 110px; flex: none; font-weight: 700; font-size: .8rem; color: #334155; }
 #${ROOT} .rc-sel { max-width: 520px; height: 38px; }
