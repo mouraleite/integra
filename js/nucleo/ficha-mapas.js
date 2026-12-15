@@ -117,7 +117,7 @@
         const n = Math.hypot(m[0], m[1]) || 1;
         const ux = m[0] / n, uy = m[1] / n;
         const w = (i.width || 0) * (vp.scale || 1);
-        return { t: i.str, x: m[4] + ux * w / 2 + uy * fh / 2, y: m[5] + uy * w / 2 - ux * fh / 2, fh, w };
+        return { t: i.str, x: m[4] + ux * w / 2 + uy * fh / 2, y: m[5] + uy * w / 2 - ux * fh / 2, fh, w, ux, uy };
       });
     })();
     cacheTxt.set(url, pr); pr.catch(() => cacheTxt.delete(url));
@@ -415,6 +415,190 @@
     return nomes.slice(0, 8);
   }
 
+  /* 15/12/2026: lote no mapa pela posição dele no projeto. No PDF, cada nome de rua é um ponto da rua com a direção
+     do texto; o lote fica entre duas ruas paralelas e duas transversais (frações s e t). No mapa, as mesmas ruas
+     (OpenStreetMap) dão os cantos do quarteirão; o lote vai para o mesmo lugar entre eles. Posição aproximada. */
+  const TIPO_RUA = "(?:RUA|R\\.?|AVENIDA|AV\\.?|ALAMEDA|AL\\.?|TRAVESSA|ESTRADA)";
+  function ruasComPosicao(itens, nomes) {
+    let txt = "", ant = "";
+    const pos = [];
+    (itens || []).forEach((i, k) => {
+      const t = normTxt(i.t).replace(/[^A-Z0-9 .']/g, " ");
+      if (!t.trim()) return;
+      txt += (ant.length === 1 && t.trim().length === 1 ? "" : " ");
+      pos.push([txt.length, txt.length + t.length, k]);
+      txt += t; ant = t.trim();
+    });
+    const out = [];
+    (nomes || []).forEach((nome) => {
+      const ws = normTxt(nome).split(" ").slice(1).filter(Boolean);
+      if (!ws.length) return;
+      const re = new RegExp(TIPO_RUA + "\\s*" + ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*") + "(?![A-Z])", "g");
+      let m;
+      while ((m = re.exec(txt))) {
+        const a = m.index, b = m.index + m[0].length;
+        const its = pos.filter((p) => p[1] > a && p[0] < b).map((p) => itens[p[2]]);
+        if (!its.length) continue;
+        const x = its.reduce((t, i) => t + i.x, 0) / its.length, y = its.reduce((t, i) => t + i.y, 0) / its.length;
+        const f = its[0], l = its[its.length - 1], fh = Math.max(...its.map((i) => i.fh || 1));
+        let ux = f.ux == null ? 1 : f.ux, uy = f.uy == null ? 0 : f.uy;
+        const dx = l.x - f.x, dy = l.y - f.y, d = Math.hypot(dx, dy);
+        if (its.length > 1 && d > fh * 1.5) { ux = dx / d; uy = dy / d; }
+        out.push({ rua: nome, x, y, ux, uy });
+      }
+    });
+    return out;
+  }
+  const cruz = (ax, ay, bx, by) => ax * by - ay * bx;
+  /** Lote entre as ruas do PDF: { A, B (paralelas), C, D (transversais), s, t } ou null. */
+  function loteEntreRuas(P, rotulos) {
+    const porRua = {};
+    rotulos.forEach((r) => { const d = Math.hypot(r.x - P.x, r.y - P.y); if (!porRua[r.rua] || d < porRua[r.rua].d) porRua[r.rua] = Object.assign({ d }, r); });
+    const ruas = Object.values(porRua);
+    if (ruas.length < 3) return null;
+    // Direção de referência: a rua mais perto do lote (distância perpendicular).
+    const perp = (r) => Math.abs(cruz(r.ux, r.uy, P.x - r.x, P.y - r.y));
+    const ref = ruas.slice().sort((a, b) => perp(a) - perp(b))[0];
+    const u0 = { x: ref.ux, y: ref.uy }, n0 = { x: -u0.y, y: u0.x };
+    // Distância, a partir do lote e ao longo do eixo, até a reta da rua (com sinal).
+    const ate = (r, ax) => { const den = cruz(ax.x, ax.y, r.ux, r.uy); return Math.abs(den) < 0.2 ? null : cruz(r.x - P.x, r.y - P.y, r.ux, r.uy) / den; };
+    const par = [], tra = [];
+    ruas.forEach((r) => { const c = Math.abs(r.ux * u0.x + r.uy * u0.y); if (c > 0.82) { const l = ate(r, n0); if (l != null) par.push(Object.assign({ l }, r)); } else if (c < 0.57) { const l = ate(r, u0); if (l != null) tra.push(Object.assign({ l }, r)); } });
+    // Duas de cada: uma de cada lado; sem um dos lados, as duas mais perto (o lote fica fora delas, por extrapolação).
+    const par2 = (lista) => {
+      const neg = lista.filter((r) => r.l < 0).sort((a, b) => b.l - a.l), pos = lista.filter((r) => r.l > 0).sort((a, b) => a.l - b.l);
+      if (neg.length && pos.length) return [neg[0], pos[0]];
+      const um = (neg.length ? neg : pos);
+      return um.length >= 2 ? [um[0], um[1]] : um.length ? [um[0]] : null;
+    };
+    const p = par2(par), q = par2(tra);
+    if (!p || !q || p.length + q.length < 3) return null;
+    const fr = (x) => (x.length === 2 ? (0 - x[0].l) / (x[1].l - x[0].l) : null);
+    return { A: p[0], B: p[1] || null, C: q[0], D: q[1] || null, s: fr(p), t: fr(q), P: { x: P.x, y: P.y } };
+  }
+  // Mapa: linhas das ruas em metros (projeção local) e cruzamentos.
+  function projetor(lat0, lon0) {
+    const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+    return { xy: (lat, lon) => ({ x: (lon - lon0) * kx, y: (lat - lat0) * ky }), ll: (p) => [lat0 + p.y / ky, lon0 + p.x / kx] };
+  }
+  function linhasDe(geos, pr) {
+    const out = [];
+    const add = (cs) => { if (cs.length >= 2) out.push(cs.map((c) => pr.xy(c[1], c[0]))); };
+    geos.forEach((g) => {
+      if (!g) return;
+      if (g.type === "LineString") add(g.coordinates);
+      else if (g.type === "MultiLineString") g.coordinates.forEach(add);
+      else if (g.type === "Polygon") add(g.coordinates[0]);
+    });
+    // Ponta de cada linha estendida em 60 m (rua que termina um pouco antes do cruzamento no OpenStreetMap).
+    return out.map((l) => {
+      const ext = (a, b) => { const d = Math.hypot(a.x - b.x, a.y - b.y) || 1; return { x: a.x + (a.x - b.x) / d * 60, y: a.y + (a.y - b.y) / d * 60 }; };
+      return [ext(l[0], l[1])].concat(l, [ext(l[l.length - 1], l[l.length - 2])]);
+    });
+  }
+  function cruzamento(L1, L2, perto) {
+    let melhor = null, dm = Infinity;
+    L1.forEach((a) => L2.forEach((b) => {
+      for (let i = 0; i < a.length - 1; i++) for (let j = 0; j < b.length - 1; j++) {
+        const p = a[i], r = { x: a[i + 1].x - p.x, y: a[i + 1].y - p.y }, q = b[j], s = { x: b[j + 1].x - q.x, y: b[j + 1].y - q.y };
+        const den = cruz(r.x, r.y, s.x, s.y); if (Math.abs(den) < 1e-9) continue;
+        const t = cruz(q.x - p.x, q.y - p.y, s.x, s.y) / den, u = cruz(q.x - p.x, q.y - p.y, r.x, r.y) / den;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const X = { x: p.x + t * r.x, y: p.y + t * r.y }, d = perto ? Math.hypot(X.x - perto.x, X.y - perto.y) : 0;
+        if (d < dm) { dm = d; melhor = X; }
+      }
+    }));
+    return melhor;
+  }
+  /** Ponto do lote no mapa (metros): bilinear entre os 4 cantos do quarteirão. ruasMapa: { nome normalizado → [linhas] }. */
+  function pontoNoMapa(sit, ruasMapa, centro) {
+    const L = (r) => (r ? ruasMapa[normTxt(r.rua)] : null);
+    const X = (a, b) => { const la = L(a), lb = L(b); return la && lb ? cruzamento(la, lb, centro) : null; };
+    const AC = X(sit.A, sit.C), AD = X(sit.A, sit.D), BC = X(sit.B, sit.C), BD = X(sit.B, sit.D);
+    const lerp = (p, q, k) => ({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k });
+    if (AC && AD && BC && BD) return lerp(lerp(AC, AD, sit.t), lerp(BC, BD, sit.t), sit.s);
+    // Faltou um canto (só 3 ruas): semelhança projeto → mapa pelos cruzamentos que existem (escala e giro, sem espelhar:
+    // no PDF o y cresce para baixo, no mapa para o norte).
+    const xp = (a, b) => { if (!a || !b) return null; const den = cruz(a.ux, a.uy, b.ux, b.uy); if (Math.abs(den) < 1e-6) return null;
+      const k = cruz(b.x - a.x, b.y - a.y, b.ux, b.uy) / den; return { x: a.x + k * a.ux, y: -(a.y + k * a.uy) }; };
+    const pares = [[sit.A, sit.C, AC], [sit.A, sit.D, AD], [sit.B, sit.C, BC], [sit.B, sit.D, BD]].map((c) => [xp(c[0], c[1]), c[2]]).filter((c) => c[0] && c[1]);
+    if (pares.length < 2 || !sit.P) return null;
+    const n = pares.length, mz = { x: 0, y: 0 }, mw = { x: 0, y: 0 };
+    pares.forEach(([z, w]) => { mz.x += z.x / n; mz.y += z.y / n; mw.x += w.x / n; mw.y += w.y / n; });
+    let ar = 0, ai = 0, nz = 0;
+    pares.forEach(([z, w]) => { const zx = z.x - mz.x, zy = z.y - mz.y, wx = w.x - mw.x, wy = w.y - mw.y; ar += wx * zx + wy * zy; ai += wy * zx - wx * zy; nz += zx * zx + zy * zy; });
+    if (nz < 1e-9) return null;
+    ar /= nz; ai /= nz;
+    const zx = sit.P.x - mz.x, zy = -sit.P.y - mz.y;
+    return { x: mw.x + ar * zx - ai * zy, y: mw.y + ai * zx + ar * zy };
+  }
+  // Ruas inteiras no OpenStreetMap (Overpass) dentro da área achada; sem resposta, fica a geometria do Nominatim.
+  const cacheOver = new Map();
+  function ruasOverpass(bb) {
+    const k = bb.map((v) => v.toFixed(4)).join(",");
+    if (cacheOver.has(k)) return cacheOver.get(k);
+    const q = `[out:json][timeout:20];way["highway"]["name"](${bb[0]},${bb[1]},${bb[2]},${bb[3]});out geom;`;
+    const pr = fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } })
+      .then((r) => (r.ok ? r.json() : { elements: [] }))
+      .then((j) => (j.elements || []).filter((e) => e.geometry && e.tags && e.tags.name).map((e) => ({ nome: e.tags.name, geo: { type: "LineString", coordinates: e.geometry.map((g) => [g.lon, g.lat]) } })))
+      .catch(() => []);
+    cacheOver.set(k, pr);
+    return pr;
+  }
+  /** Acha o lote do cliente no mapa: { lat, lon, rotulo, ruas:{A,B,C,D} } ou { erro }. */
+  async function loteNoMapa(achadoRuas) {
+    const ctx = window._fichaMapasAtual || {};
+    const lote = numeroDoLote(ctx.unidade);
+    if (!lote || !achadoRuas || !achadoRuas.itens || !achadoRuas.itens.length) return null;
+    let sit = null;
+    for (const it of (ctx.itens || []).slice(0, 3)) {
+      let itens = [];
+      try { itens = await textoDoPdf(it.url, it.nome); } catch (e) { continue; }
+      const ach = acharLote(itens, ctx.quadra, lote);
+      if (!ach) continue;
+      const nomes = ruasDoProjeto(itens).concat(achadoRuas.ruas || []).filter((n, i, a) => a.findIndex((x) => normTxt(x) === normTxt(n)) === i);
+      sit = loteEntreRuas(ach.lote, ruasComPosicao(itens, nomes));
+      if (sit) break;
+    }
+    if (!sit) return { erro: "não deu para posicionar o lote (o projeto não mostra as ruas em volta dele)" };
+    const its = achadoRuas.itens, lat0 = its.reduce((t, g) => t + g.lat, 0) / its.length, lon0 = its.reduce((t, g) => t + g.lon, 0) / its.length;
+    const pr = projetor(lat0, lon0);
+    const geos = {};
+    const junta = (nome, geo) => { const k = normTxt(nome); if (geo) (geos[k] = geos[k] || []).push(geo); };
+    // Overpass: ruas com o mesmo nome (sem acento) dentro de ~1,5 km do centro.
+    const dLat = 1500 / 110540, dLon = 1500 / (111320 * Math.cos(lat0 * Math.PI / 180));
+    const over = await ruasOverpass([lat0 - dLat, lon0 - dLon, lat0 + dLat, lon0 + dLon]);
+    const querem = [sit.A, sit.B, sit.C, sit.D].filter(Boolean).map((r) => normTxt(r.rua));
+    over.forEach((w) => { const k = normTxt(w.nome); if (querem.indexOf(k) >= 0) junta(k, w.geo); });
+    its.forEach((g) => { const k = normTxt(g.rua); if (!geos[k]) junta(k, g.geo); });
+    const ruasMapa = {};
+    Object.keys(geos).forEach((k) => { ruasMapa[k] = linhasDe(geos[k], pr); });
+    const P = pontoNoMapa(sit, ruasMapa, { x: 0, y: 0 });
+    if (!P) return { erro: "não deu para posicionar o lote (faltam ruas em volta dele no mapa)" };
+    const [lat, lon] = pr.ll(P);
+    return { lat, lon, rotulo: (ctx.quadra ? ctx.quadra + "-" : "") + lote, ruas: sit };
+  }
+  async function marcarLoteNoMapa(map, achadoRuas, legEl) {
+    let r = null;
+    try { r = await loteNoMapa(achadoRuas); } catch (e) { r = { erro: "não deu para posicionar o lote" }; }
+    if (!r || !map._loaded) return;
+    if (r.erro) { if (legEl) legEl.textContent += " · " + r.erro; return; }
+    const ll = [r.lat, r.lon];
+    L.circle(ll, { radius: 25, color: "#ea580c", weight: 2, fillColor: "#fb923c", fillOpacity: 0.3, dashArray: "5 4" }).addTo(map);
+    L.circleMarker(ll, { radius: 6, color: "#fff", weight: 2, fillColor: "#ea580c", fillOpacity: 1 }).addTo(map)
+      .bindTooltip("Lote " + r.rotulo + " (posição aproximada)", { permanent: true, direction: "top", className: "fm-glote-rot", offset: [0, -8] });
+    const ver = () => { map.stop(); map.setView(ll, 18, { animate: false }); };
+    const Bt = L.Control.extend({ options: { position: "bottomright" }, onAdd: () => {
+      const b = L.DomUtil.create("button", "fm-glote-bt"); b.type = "button"; b.textContent = "Ver lote"; b.title = "Centralizar no lote do cliente";
+      L.DomEvent.disableClickPropagation(b); L.DomEvent.on(b, "click", ver); return b; } });
+    new Bt().addTo(map);
+    // Zoom ainda animando (fitBounds das ruas): espera terminar, senão ele volta ao zoom anterior.
+    if (map._animatingZoom) map.once("zoomend", () => setTimeout(ver, 0)); else ver();
+    const S = r.ruas;
+    const lista = (a, b) => (b ? a.rua + " e " + b.rua : a.rua);
+    if (legEl) legEl.textContent = "Lote " + r.rotulo + " (aproximado, pela posição no projeto): " + (S.B ? "entre " : "na ") + lista(S.A, S.B) + ", perto da " + lista(S.C, S.D);
+  }
+
   async function montarGoogle(el, opt) {
     opt = opt || {};
     const cidade = el.dataset.fmcidade || "";
@@ -485,6 +669,12 @@
       leg = "Bairro não localizado: mostrando a cidade. Digite o nome do bairro acima.";
     }
     el.querySelector(".fm-gleg").textContent = leg;
+    // 15/12/2026: lote do cliente no mapa (pelas ruas em volta dele no projeto). Com o bairro achado, procura as ruas também.
+    (async () => {
+      let pr = achado.tipo === "ruas" ? achado : null;
+      if (!pr && cidade && achado.tipo !== "cidade") { try { const ruas = await ruasDosMapas(); if (ruas.length >= 3) pr = await acharPelasRuas(ruas, cidade); } catch (e) {} }
+      if (pr) await marcarLoteNoMapa(map, pr, el.querySelector(".fm-gleg"));
+    })();
     if (window.ResizeObserver) { box._fmRO = new ResizeObserver(() => { if (box.isConnected) map.invalidateSize(); }); box._fmRO.observe(box); }
     return achado;
   }
@@ -608,7 +798,7 @@
     }
   }
 
-  window.FichaMapas = { buscaGoogle, carregar, painelHtml, cartaoHtml, abrirJanela, fechar, selecionar, sel: () => (window._fichaMapasAtual ? window._fichaMapasAtual.sel : 0), visualizar, baixar, novaAba, renderAba, montar, procurarBairro, _ruasDoProjeto: ruasDoProjeto, _acharLote: acharLote, _numeroDoLote: numeroDoLote };
+  window.FichaMapas = { buscaGoogle, carregar, painelHtml, cartaoHtml, abrirJanela, fechar, selecionar, sel: () => (window._fichaMapasAtual ? window._fichaMapasAtual.sel : 0), visualizar, baixar, novaAba, renderAba, montar, procurarBairro, _ruasDoProjeto: ruasDoProjeto, _acharLote: acharLote, _numeroDoLote: numeroDoLote, _ruasComPosicao: ruasComPosicao, _loteEntreRuas: loteEntreRuas, _pontoNoMapa: pontoNoMapa, _linhasDe: linhasDe, _projetor: projetor, _textoDoPdf: textoDoPdf };
   window.fichaMapasSemKmz = abrirJanela;
   window.renderMapaEmpTab = renderAba;
 })();

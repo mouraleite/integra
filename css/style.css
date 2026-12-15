@@ -16535,6 +16535,10 @@ button.rel-travado::after { content: " 🔒"; }
 .fm-gmap { position: absolute; inset: 0; }
 .fm-gleg { position: absolute; left: 10px; bottom: 10px; z-index: 500; background: rgba(255,255,255,.92); border: 1px solid #fecaca; color: #b91c1c; font-size: .74rem; font-weight: 700; padding: 4px 9px; border-radius: 6px; }
 .fm-gleg:empty { display: none; }
+.fm-glote-bt { background: #ea580c; color: #fff; border: 0; border-radius: 8px; padding: 7px 12px; font: 700 .78rem inherit; font-family: inherit; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.fm-glote-bt:hover { background: #c2410c; }
+.leaflet-tooltip.fm-glote-rot { background: #ea580c; color: #fff; border: 0; font-weight: 700; font-size: .74rem; padding: 3px 8px; border-radius: 6px; }
+.leaflet-tooltip.fm-glote-rot::before { border-top-color: #ea580c; }
 .fm-zoom { position: absolute; inset: 0; overflow: hidden; background: #eef2f7; cursor: grab; touch-action: none; user-select: none; }
 .fm-zoom.is-arrastando { cursor: grabbing; }
 .fm-zimg { position: absolute; left: 0; top: 0; max-width: none; box-shadow: 0 2px 10px rgba(15,23,42,.15); background: #fff; image-rendering: auto; }
