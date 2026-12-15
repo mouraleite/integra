@@ -181,6 +181,10 @@
           <label class="pl-rot">📸 Print de onde a informação está no Integra <span>cole com Ctrl+V ou escolha (até 3)</span></label>
           <div class="pl-prints" id="pl-prints"></div>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plprint>Escolher imagem</button><input type="file" id="pl-fprint" accept="image/*" multiple hidden></div>
+          <label class="pl-rot">📎 Material de apoio <span>opcional: arquivo (PDF ou imagem) ou link</span></label>
+          <div class="pl-linha"><button type="button" class="btn btn-outline" data-plmat>Escolher arquivo</button><input type="file" id="pl-fmat" accept="application/pdf,image/*" hidden>
+            <input type="url" id="pl-link" class="form-control" placeholder="ou cole um link (https://…)" maxlength="500" style="flex:1"></div>
+          <div id="pl-mat" class="pl-mat"></div>
           </div><div class="pl-col">
           <label class="pl-rot">🗂️ Tela no menu <span>opcional: vá escolhendo o menu até chegar na tela</span></label>
           <div class="pl-menu" id="pl-menu"></div>
@@ -189,10 +193,6 @@
           <textarea id="pl-como" class="form-control" rows="4" maxlength="2000" placeholder="Ex.: Abra Comercial › Estoque, filtre o empreendimento e veja a coluna Reserva técnica."></textarea>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plaudio>🎤 Explicar por áudio</button><span id="pl-aud-st" class="pl-sub">Prefere falar? Grave a explicação; o Claude transcreve e aprende junto com os prints.</span></div>
           <textarea id="pl-falado" class="form-control" rows="3" maxlength="6000" hidden placeholder="Texto do áudio"></textarea>
-          <label class="pl-rot">📎 Material de apoio <span>opcional: arquivo (PDF ou imagem) ou link</span></label>
-          <div class="pl-linha"><button type="button" class="btn btn-outline" data-plmat>Escolher arquivo</button><input type="file" id="pl-fmat" accept="application/pdf,image/*" hidden>
-            <input type="url" id="pl-link" class="form-control" placeholder="ou cole um link (https://…)" maxlength="500" style="flex:1"></div>
-          <div id="pl-mat" class="pl-mat"></div>
           </div></div>
           <div id="pl-erro" class="pl-erro" hidden></div>
           <div id="pl-rm-box" hidden><div class="pl-falta"><b>🗺️ Ainda não tem nada mapeado no Integra?</b><small>A pergunta vai para a fila de melhorias (Suporte › Suporte agente) com quem perguntou, e sai desta fila.</small></div>${this.htmlRoadmap()}</div>

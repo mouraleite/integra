@@ -16590,6 +16590,16 @@ button.rel-travado::after { content: " 🔒"; }
 #portal-parceiro-root .pp2-cab .pp2-filtro { margin: 0; padding: 0; border: 0; margin-left: auto; }
 #portal-parceiro-root .pp2-cab .pp2-filtro-n { flex-basis: 100%; text-align: right; }
 #portal-parceiro-root .pp2-cab .pp2-filtro select { min-width: 280px; max-width: 380px; }
+/* 16/12/2026: cabeçalho numa linha só */
+#portal-parceiro-root .pp2-cab-linha { flex-wrap: nowrap; padding: 8px 12px; margin-bottom: 12px; gap: 16px; }
+#portal-parceiro-root .pp2-cab-linha .pp2-avatar { width: 34px; height: 34px; border-radius: 9px; font-size: .85rem; }
+#portal-parceiro-root .pp2-cab-linha .pp2-cab-id { gap: 10px; flex: 0 1 auto; }
+#portal-parceiro-root .pp2-cab-txt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+#portal-parceiro-root .pp2-cab-linha .pp2-cab-nome { font-size: 1.05rem; white-space: nowrap; }
+#portal-parceiro-root .pp2-cab-linha .pp2-cab-meta { margin: 0; font-size: .76rem; color: #64748b; white-space: nowrap; }
+#portal-parceiro-root .pp2-cab-abas { margin: 0 0 0 8px; border-bottom: 0; flex: 1; min-width: 0; }
+#portal-parceiro-root .pp2-sel-mini { width: 240px; max-width: 30%; height: 34px; font-size: .8rem; font-weight: 600; margin-left: auto; flex-shrink: 1; }
+@media (max-width: 1100px) { #portal-parceiro-root .pp2-cab-linha { flex-wrap: wrap; } }
 
 /* Boleto da parcela em aberto (15/12/2026): pop-up reorganizado */
 .rv-pop .rv-head { display: block; }
@@ -16660,10 +16670,21 @@ button.rel-travado::after { content: " 🔒"; }
 .pl-rod { gap: 10px; flex-wrap: nowrap; }
 .pl-rod .btn { white-space: nowrap; }
 @media (max-width: 900px) { .pl-cols { grid-template-columns: 1fr; } .pl-rod { flex-wrap: wrap; } }
+/* 16/12/2026: janela maior e mais alta, sem campo cortado */
+.pl-box { max-width: 1360px; width: min(1360px, 97vw); max-height: 97vh; height: auto; }
+.pl-ov { padding: 10px; }
+.pl-corpo { min-height: 0; padding: 14px 24px 18px; }
+.pl-cols { gap: 26px; }
+.pl-prints { min-height: 170px; }
+#pl-como { min-height: 120px; }
+.pl-col .pl-linha { flex-wrap: wrap; align-items: center; gap: 8px; }
+.pl-col .pl-linha .form-control { min-width: 220px; }
+.pl-col .pl-linha .pl-sub { flex: 1 1 220px; min-width: 0; }
+.pl-mat:empty { display: none; }
 
 /* 15/12/2026: Painel do parceiro = a mesma tela do app (vistoria-app/parceiros.js, estilo do app restrito a .ppn-app
    por js/parceiros/portal-painel.js). Aqui só a barra do Integra e os ajustes de tela larga. */
-.ppn-app { max-width: 1180px; margin: 0 auto; font-size: 16px; }
+.ppn-app { max-width: none; margin: 0; font-size: 16px; }
 .ppn-app-barra { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .ppn-app-abas { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
 .ppn-app-aba { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff;

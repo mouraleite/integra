@@ -308,7 +308,7 @@
       if (window.lucide) lucide.createIcons();
     },
     /* 15/12/2026: no lugar da lista lateral, um seletor simples no topo (agrupado por tipo). */
-    seletorHtml() {
+    seletorHtml(compacto) {
       const lista = this.state.parcerias || [];
       if (!lista.length) return "";
       const grupos = { parceria: [], sociedade: [], mista: [] };
@@ -317,6 +317,7 @@
       const opts = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
         `<optgroup label="${nomes[k]} (${grupos[k].length})">${grupos[k].map((p) =>
           `<option value="${this.esc(p.id)}" ${String(p.id) === String(this.state.selId) ? "selected" : ""}>${this.esc(p.nome)} · ${this.esc(p.companyName || ("Empresa " + p.companyId))}</option>`).join("")}</optgroup>`).join("");
+      if (compacto) return `<select id="pp2-sel" class="form-control pp2-sel-mini" title="Trocar de parceiro" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>`;
       return `<div class="pp2-filtro">
           <label for="pp2-sel"><i data-lucide="users"></i> Parceiro</label>
           <select id="pp2-sel" class="form-control" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>
@@ -331,20 +332,20 @@
       else corpo = st.pasta ? this.pastaHtml(p, this.pasta(st.pasta)) : this.bibliotecaHtml(p);
       const ini = String(p.nome || "?").replace(/[^A-Za-zÀ-ú0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
       const n = this.pessoas(p).length;
-      return `<div class="pp2-cab">
-          <div class="pp2-cab-id">
+      // 16/12/2026: cabeçalho numa linha só (identificação curta · abas · seletor); o resto fica na dica do nome.
+      const no = (p.obras || []).length;
+      const dica = "Empresa " + p.companyId + " · " + (p.companyName || "") + " · " + no + (no === 1 ? " obra" : " obras") + " · " + n + (n === 1 ? " pessoa" : " pessoas") + " · acessos em Prestação de contas › Configurações › Portal do parceiro";
+      return `<div class="pp2-cab pp2-cab-linha">
+          <div class="pp2-cab-id" title="${this.esc(dica)}">
             <span class="pp2-avatar">${this.esc(ini)}</span>
-            <div>
-              <div class="pp2-cab-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName)}</div>
-              <div class="pp2-cab-nome">${this.esc(p.nome)}</div>
-              <div class="pp2-cab-meta"><span class="pp2-tag">${this.tipoLabel(p.kind)}</span> ${(p.obras || []).length} ${(p.obras || []).length === 1 ? "obra" : "obras"} · ${n} ${n === 1 ? "pessoa" : "pessoas"} <span class="pp2-cfg-dica">· acessos em Prestação de contas › Configurações › Portal do parceiro</span></div>
-            </div>
+            <div class="pp2-cab-txt"><span class="pp2-cab-nome">${this.esc(p.nome)}</span><span class="pp2-tag">${this.tipoLabel(p.kind)}</span>
+              <span class="pp2-cab-meta">Empresa ${this.esc(p.companyId)} · ${no} ${no === 1 ? "obra" : "obras"} · ${n} ${n === 1 ? "pessoa" : "pessoas"}</span></div>
           </div>
-          ${this.seletorHtml()}
-        </div>
-        <div class="ml-tabs" role="tablist" style="margin-bottom:14px;">
-          ${aba("painel", "Painel do parceiro", "layout-dashboard")}
-          ${aba("biblioteca", "Biblioteca", "library")}
+          <div class="ml-tabs pp2-cab-abas" role="tablist">
+            ${aba("painel", "Painel do parceiro", "layout-dashboard")}
+            ${aba("biblioteca", "Biblioteca", "library")}
+          </div>
+          ${this.seletorHtml(true)}
         </div>
         ${corpo}`;
     },
