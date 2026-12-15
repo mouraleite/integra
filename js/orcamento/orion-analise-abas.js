@@ -575,7 +575,7 @@
 .rd-gr{display:flex;gap:6px;height:90px;align-items:stretch}.rd-gc{flex:1;display:flex;flex-direction:column}.rd-gb{flex:1;display:flex;gap:2px;align-items:flex-end}.rd-gb i{flex:1;display:block;border-radius:2px 2px 0 0}.rd-gc span{text-align:center;font-size:10px;color:#64748b}.rd-leg{font-size:10px;color:#64748b;margin-top:4px}.rd-leg i{display:inline-block;width:9px;height:9px;margin:0 3px 0 8px;vertical-align:-1px}
 .rd-2{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;align-items:end}.rd-ev{display:flex;gap:4px;height:110px;align-items:flex-end;padding-top:14px}.rd-evc{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;text-align:center}.rd-evc div{position:relative;border-radius:3px 3px 0 0}.rd-evc em{position:absolute;top:-13px;left:50%;transform:translateX(-50%);font-size:8.5px;font-style:normal;color:#334155;white-space:nowrap}.rd-evc span{font-size:8.5px;color:#64748b}
 .rd-rod{position:absolute;left:52px;right:52px;bottom:22px;display:flex;justify-content:space-between;gap:12px;font-size:9.5px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:6px}
-.rd-x,.rd-sx,.rd-add{display:none}.rd-edit .rd-ed{outline:1px dashed #93c5fd;border-radius:3px;padding:1px 22px 1px 3px;position:relative;background:#f8fbff}.rd-edit .rd-ed:focus{outline:2px solid #2563eb;background:#fff}.rd-edit .rd-x{display:block;position:absolute;right:3px;top:0;color:#dc2626;cursor:pointer;font-weight:700;user-select:none}.rd-edit .rd-sx{display:inline;font-size:10.5px;color:#dc2626;font-weight:500;cursor:pointer;user-select:none}.rd-edit .rd-add{display:inline-block;font-size:11px;color:#1d4ed8;border:1px dashed #93c5fd;border-radius:4px;padding:1px 8px;margin-top:4px;cursor:pointer;user-select:none}
+.rd-x,.rd-sx,.rd-add{display:none}.rd-edit .rd-pg{height:auto;min-height:1123px;padding-bottom:70px}.rd-edit .rd-ed{outline:1px dashed #93c5fd;border-radius:3px;padding:1px 22px 1px 3px;position:relative;background:#f8fbff}.rd-edit .rd-ed:focus{outline:2px solid #2563eb;background:#fff}.rd-edit .rd-x{display:block;position:absolute;right:3px;top:0;color:#dc2626;cursor:pointer;font-weight:700;user-select:none}.rd-edit .rd-sx{display:inline;font-size:10.5px;color:#dc2626;font-weight:500;cursor:pointer;user-select:none}.rd-edit .rd-add{display:inline-block;font-size:11px;color:#1d4ed8;border:1px dashed #93c5fd;border-radius:4px;padding:1px 8px;margin-top:4px;cursor:pointer;user-select:none}
 .rd-tb{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:#475569;padding-left:8px;border-left:1px solid #e2e8f0}.rd-tb button{border:1px solid #cbd5e1;border-radius:4px;padding:2px 8px;background:#fff;cursor:pointer;font-size:12px}.rd-lock{font-size:11px;color:#64748b}
 .rd-ini{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;text-align:center;color:#475569}.rd-ini h3{margin:0 0 6px;color:#105436}.rd-ini ul{display:inline-block;text-align:left;margin:10px 0 16px;font-size:13px}`;
   const H_PG = 1123, TOPO = 46, LIM_PG = H_PG - 76; // altura útil da folha (sem o rodapé)
@@ -667,6 +667,9 @@
     /** Redistribui cabeçalho e seções pelas folhas (até 3); marca a última se passar. */
     paginarRel(doc) {
       if (!doc) return 0;
+      // mede no jeito do PDF (sem os botões e contornos da edição); na edição a folha cresce para caber os botões
+      const edit = doc.classList.contains("rd-edit");
+      doc.classList.remove("rd-edit");
       const blocos = [];
       doc.querySelectorAll(".rd-pg").forEach((p) => [...p.children].forEach((c) => { if (!c.classList.contains("rd-rod")) blocos.push(c); }));
       const rodHtml = (doc.querySelector(".rd-rod") || {}).outerHTML || "";
@@ -679,6 +682,7 @@
       });
       const pgs = [...doc.querySelectorAll(".rd-pg")];
       pgs.forEach((p, i) => { const s = p.querySelector(".rd-np"); if (s) s.textContent = `${i + 1} / ${pgs.length}`; const ult = [...p.children].filter((c) => !c.classList.contains("rd-rod")).pop(); p.classList.toggle("cheia", !!ult && ult.offsetTop + ult.offsetHeight > LIM_PG); });
+      if (edit) doc.classList.add("rd-edit");
       return pgs.length;
     },
     abaRelatorio() {
