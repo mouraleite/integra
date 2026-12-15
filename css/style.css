@@ -16810,3 +16810,16 @@ button.rel-travado::after { content: " 🔒"; }
 .rl-dec .rl-dec-dica { flex: 1; align-self: center; font-size: .8rem; color: #475569; }
 .leaflet-tooltip.lote-mapa-rotulo { background: #105436; color: #fff; border: 2px solid #fff; border-radius: 8px; padding: 4px 10px; font-size: 1.05rem; font-weight: 800; letter-spacing: .02em; box-shadow: 0 4px 12px rgba(0,0,0,.45); }
 .leaflet-tooltip.lote-mapa-rotulo::before { border-top-color: #fff; }
+/* Pergunte › lacunas: contexto da conversa (15/12/2026) */
+.pl-ctx { border: 1px solid #e2e8f0; border-radius: 10px; margin: 4px 0 8px; background: #fff; }
+.pl-ctx summary { cursor: pointer; padding: 8px 12px; font-weight: 700; font-size: .85rem; color: #0f172a; }
+.pl-ctx summary small { font-weight: 500; color: #64748b; margin-left: 6px; }
+.pl-ctx-vazio { padding: 0 12px 10px; font-size: .8rem; color: #64748b; }
+.pl-ctx-lista { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 10px; max-height: 260px; overflow-y: auto; }
+.pl-msg { max-width: 88%; padding: 6px 10px; border-radius: 10px; font-size: .8rem; line-height: 1.35; white-space: pre-wrap; }
+.pl-msg span { display: block; font-size: .66rem; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 2px; }
+.pl-msg-user { align-self: flex-end; background: #ecfdf5; border: 1px solid #bbf7d0; }
+.pl-msg-bot { align-self: flex-start; background: #f8fafc; border: 1px solid #e2e8f0; }
+.pl-prints, .pl-ctx, .pl-perg { flex-shrink: 0; }
+.pl-prints:focus { outline: 2px solid #1b8253; outline-offset: 2px; }
+.pl-prints.pl-colou { background: #dcfce7; }

@@ -73,7 +73,7 @@
   const App = {
     itens: [], pos: 0, prints: [], material: null,
 
-    fechar() { if (App.grav) App.pararAudio(true); const m = document.getElementById("pl-popup"); if (m) m.remove(); document.removeEventListener("paste", App._colar); },
+    fechar() { if (App.grav) App.pararAudio(true); const m = document.getElementById("pl-popup"); if (m) m.remove(); document.removeEventListener("paste", App._colar, true); },
 
     // Grava a explicação falada; cada pedaço de 55 s vai para a transcrição e o texto aparece no campo.
     async gravarAudio(m) {
@@ -176,6 +176,7 @@
         <div class="pl-corpo">
           <div class="pl-perg"><b>“${esc(x.pergunta)}”</b>
             <small>${esc(x.nome || x.por)} · ${esc(dataBr(x.em))}${x.vezes > 1 ? ` · perguntada ${x.vezes} vezes por ${x.quem} pessoa(s)` : ""}</small></div>
+          ${this.htmlContexto(x)}
           <label class="pl-rot">📸 Print de onde a informação está no Integra <span>cole com Ctrl+V ou escolha (até 3)</span></label>
           <div class="pl-prints" id="pl-prints"></div>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plprint>Escolher imagem</button><input type="file" id="pl-fprint" accept="image/*" multiple hidden></div>
@@ -205,11 +206,24 @@
       this.ligarRoadmap(m, x);
     },
 
+    /* 15/12/2026: a conversa até a pergunta e o que o bot respondeu, para quem ensina entender o contexto. */
+    htmlContexto(x) {
+      const c = x.contexto;
+      if (!c || (!(c.msgs || []).length && !c.resposta)) {
+        return `<details class="pl-ctx"><summary>💬 Contexto da conversa</summary><div class="pl-ctx-vazio">Esta pergunta foi feita antes de o Integra guardar a conversa. As próximas já vêm com o que foi falado antes e a resposta do bot.</div></details>`;
+      }
+      const msg = (m) => `<div class="pl-msg ${m.papel === "assistant" ? "pl-msg-bot" : "pl-msg-user"}"><span>${m.papel === "assistant" ? "Bot" : "Pessoa"}</span>${esc(m.texto)}</div>`;
+      return `<details class="pl-ctx" open><summary>💬 Contexto da conversa <small>${(c.msgs || []).length} mensagem(ns) antes da pergunta</small></summary>
+        <div class="pl-ctx-lista">${(c.msgs || []).map(msg).join("")}
+          ${msg({ papel: "user", texto: x.pergunta })}
+          ${c.resposta ? msg({ papel: "assistant", texto: c.resposta }) : ""}</div></details>`;
+    },
+
     pintarPrints() {
       const el = document.getElementById("pl-prints");
       if (!el) return;
       el.innerHTML = this.prints.length ? this.prints.map((p, i) => `<div class="pl-th"><img src="${p.url}" alt="Print ${i + 1}"><button type="button" data-plrm="${i}" aria-label="Remover">✕</button></div>`).join("")
-        : `<div class="pl-vazio">Nenhum print ainda. Tire o print da tela (Win+Shift+S) e cole aqui com Ctrl+V.</div>`;
+        : `<div class="pl-vazio">Nenhum print ainda. Tire o print (Win+Shift+S) e aperte Ctrl+V aqui na janela.</div>`;
     },
     async addImagens(files) {
       for (const f of files) {
@@ -225,11 +239,23 @@
       const $ = (s) => m.querySelector(s);
       const erro = (t) => { const e = $("#pl-erro"); e.hidden = !t; e.textContent = t || ""; };
       this.pintarPrints();
+      // Ctrl+V em qualquer ponto da janela (fora dos campos de texto, onde vale só se for imagem).
       App._colar = (ev) => {
-        const fs = [...((ev.clipboardData && ev.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
-        if (fs.length) { ev.preventDefault(); this.addImagens(fs); }
+        if (!document.getElementById("pl-popup")) return;
+        const cd = ev.clipboardData;
+        let fs = [...((cd && cd.files) || [])];
+        if (!fs.length && cd && cd.items) fs = [...cd.items].filter((it) => it.kind === "file").map((it) => it.getAsFile()).filter(Boolean);
+        fs = fs.filter((f) => /^image\//.test(f.type));
+        if (!fs.length) return;
+        ev.preventDefault(); ev.stopPropagation();
+        if (this.prints.length >= 3) { erro("Já tem 3 prints. Remova um para colar outro."); return; }
+        erro("");
+        this.addImagens(fs);
+        const z = document.getElementById("pl-prints"); if (z) { z.classList.add("pl-colou"); setTimeout(() => z.classList.remove("pl-colou"), 600); }
       };
-      document.addEventListener("paste", App._colar);
+      document.addEventListener("paste", App._colar, true);
+      const zona = $("#pl-prints");
+      if (zona) { zona.tabIndex = 0; zona.title = "Clique aqui e aperte Ctrl+V para colar o print"; }
       m.addEventListener("click", async (ev) => {
         const t = ev.target.closest("button");
         if (!t) return;
@@ -258,7 +284,7 @@
             let material = link ? { link, nome: "Material de apoio" } : null;
             if (this.material) material = { caminho: await subir(x.id, this.material.name, this.material), nome: this.material.name };
             const o = await api({ acao: "lacuna-responder", id: x.id, como, falado, tela: $("#pl-tela").value.trim(), prints, material });
-            document.removeEventListener("paste", App._colar);
+            document.removeEventListener("paste", App._colar, true);
             this.mostrarAprendido(x, o);
           } catch (e) { erro(e.message || String(e)); t.disabled = false; t.textContent = "Salvar e ensinar o bot"; }
         }

@@ -649,7 +649,7 @@ module.exports = async function handler(req, res) {
     await require("../../lib/claude-uso").porModelo(out._usos);
     delete out._usos;
     await registrarPergunta(corpo.pergunta, out);
-    if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta)); out.lacuna = !!lc.item; }
+    if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta), { contexto: (Array.isArray(corpo.historico) ? corpo.historico : []).slice(-6), resposta: out.resposta }); out.lacuna = !!lc.item; }
     if ((out.ensinados_usados || []).length) out.apoio = await Lacunas.anexos(out.ensinados_usados).catch(() => []);
     console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio, tarefa: out.tarefa, modelos: out.modelos, subiu: out.subiu }));
     // A troca de modelo é interna: o app não recebe qual modelo respondeu nem se subiu de degrau.

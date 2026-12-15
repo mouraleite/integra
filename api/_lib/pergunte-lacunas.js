@@ -82,6 +82,10 @@ async function registrar(acesso, pergunta, opcoes) {
       it = { id: "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em: hojeIso(), ultima: hojeIso(), por: email, nome: s(acesso.nome, 80), pergunta: p, chave, vezes: 1, quem: [email], status: "aberta" };
       itens.push(it);
     }
+    // 15/12/2026: guarda a conversa até a pergunta (últimas mensagens) e a resposta do bot, para quem ensina ver o contexto.
+    const ctx = (Array.isArray(o.contexto) ? o.contexto : []).slice(-6)
+      .map((m) => ({ papel: m && m.papel === "assistant" ? "assistant" : "user", texto: s(m && m.texto, 700) })).filter((m) => m.texto);
+    if (ctx.length || o.resposta) it.contexto = { msgs: ctx, resposta: s(o.resposta, 700), em: hojeIso() };
     await gravar(DOC, Object.assign({}, doc, { itens: itens.slice(-MAX_ITENS) }));
     if (novo && o.avisar !== false) {
       const push = o.push || require("../../lib/push");
@@ -96,7 +100,7 @@ async function registrar(acesso, pergunta, opcoes) {
   }
 }
 
-const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null, roadmap: x.roadmap || null });
+const resumo = (x) => ({ id: x.id, em: x.em, ultima: x.ultima || x.em, por: x.por, nome: x.nome || "", pergunta: x.pergunta, vezes: x.vezes || 1, quem: (x.quem || []).length, status: x.status, resposta: x.resposta || null, roadmap: x.roadmap || null, contexto: x.contexto || null });
 
 async function listar(acesso) {
   if (!(await podeResponder(acesso))) throw negar();
