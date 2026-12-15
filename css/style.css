@@ -16897,3 +16897,46 @@ button.rel-travado::after { content: " 🔒"; }
 .ppn-emps small { grid-column: 1 / -1; color: #64748b; font-size: .72rem; }
 .ppn-emps small b { color: #105436; }
 @container ppn (max-width: 900px) { .ppn-geral-g { grid-template-columns: minmax(0, 1fr); } }
+
+/* Boleto da parcela em aberto (15/12/2026): pop-up reorganizado */
+.rv-pop .rv-head { display: block; }
+.rv-pop .rv-head h3 { display: flex; align-items: center; gap: 8px; }
+.rv-pop .rv-n { background: #105436; color: #fff; border-radius: 999px; font-size: .78rem; padding: 1px 9px; }
+.rv-pop .rv-head p { margin: 4px 0 0; color: #475569; font-size: .84rem; line-height: 1.45; }
+.rv-pop .rv-body { background: #f8fafc; }
+.rv-email { margin: 0 0 10px; font-size: .82rem; }
+.rv-email summary { cursor: pointer; color: #105436; font-weight: 600; }
+.rv-email div { white-space: pre-wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-top: 6px; color: #334155; }
+.rv-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; background: #fff; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+.rv-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.rv-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rv-id b { color: #0f172a; font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-id span { color: #64748b; font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-atraso { flex-shrink: 0; background: #fef3c7; color: #92400e; border-radius: 999px; font-size: .74rem; font-weight: 700; padding: 3px 10px; }
+.rv-atraso.alto { background: #fee2e2; color: #b91c1c; }
+.rv-fluxo { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1.25fr) 14px minmax(0, 1fr); align-items: stretch; gap: 6px; margin: 10px 0 8px; }
+.rv-seta { display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 1.2rem; font-weight: 700; }
+.rv-b { border-radius: 9px; padding: 8px 10px; font-size: .8rem; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rv-b small { color: #64748b; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.rv-b > b { color: #0f172a; font-size: .88rem; }
+.rv-b > span { color: #64748b; font-size: .74rem; }
+.rv-mes { background: #f1f5f9; }
+.rv-mes > b, .rv-mes > span { color: #64748b; }
+.rv-aberto { background: #fff7ed; border: 1px solid #fed7aa; }
+.rv-l { display: flex; justify-content: space-between; gap: 8px; color: #7c2d12; }
+.rv-l b { white-space: nowrap; color: #9a3412; }
+.rv-tot { border-top: 1px dashed #fdba74; padding-top: 3px; margin-top: 2px; font-weight: 700; }
+.rv-prop { background: #ecfdf5; border: 1px solid #a7f3d0; }
+.rv-prop > b { color: #065f46; }
+.rv-prom { margin: 0 0 8px; border-radius: 8px; background: #fef3c7; border: 1px solid #fcd34d; color: #78350f; font-size: .8rem; }
+.rv-prom.ativa { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+.rv-prom summary { cursor: pointer; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; list-style: none; }
+.rv-prom summary::-webkit-details-marker { display: none; }
+.rv-prom summary span { opacity: .8; }
+.rv-prom summary em { margin-left: auto; font-style: normal; text-decoration: underline; font-size: .76rem; }
+.rv-prom[open] summary em { display: none; }
+.rv-prom p { margin: 0; padding: 0 10px 8px; font-style: italic; }
+.rv-acoes { gap: 8px; }
+.rv-acoes .btn-sm { height: 32px; padding: 0 12px; font-size: .8rem; display: inline-flex; align-items: center; }
+.rv-acoes .remav-venc-ext { order: -1; }
+@media (max-width: 680px) { .rv-fluxo { grid-template-columns: minmax(0, 1fr); } .rv-seta { display: none; } }

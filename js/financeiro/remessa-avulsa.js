@@ -177,22 +177,30 @@ const RemessaAvulsaApp = {
     const L = x.linha || {};
     const br = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join("/");
     const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-    const venc = (x.vencidas || []).map((v) => `parcela ${this.esc(v.parcela)} · venceu ${br(v.vencimento)} · ${brl(v.valor)}`).join("<br>");
+    const vs = x.vencidas || [];
+    const totalAberto = vs.reduce((t, v) => t + (Number(v.valor) || 0), 0);
+    const venc = vs.map((v) => `<div class="rv-l"><span>Parcela ${this.esc(v.parcela)} · venceu ${br(v.vencimento)}</span><b>${brl(v.valor)}</b></div>`).join("");
     const p = x.promessa, segurado = x.status === "promessa_ativa";
-    const promessa = p ? `<div class="remav-venc-prom${p.ativa ? " ativa" : ""}">📞 <b>Promessa do operador: ${br(p.data)}</b>${p.ativa ? "" : " · <b>não cumprida</b>"}
-      <span>${this.esc([p.autor, p.canal].filter(Boolean).join(" · "))}</span>${p.texto ? `<i>“${this.esc(p.texto)}”</i>` : ""}</div>` : "";
+    const promessa = p ? `<details class="rv-prom${p.ativa ? " ativa" : ""}"><summary>📞 <b>Promessa do operador para ${br(p.data)}</b>${p.ativa ? " · aguardando a data" : " · <b>não cumprida</b>"}
+        <span>${this.esc([p.autor, p.canal].filter(Boolean).join(" · "))}</span>${p.texto ? `<em>ver o que foi registrado</em>` : ""}</summary>${p.texto ? `<p>“${this.esc(p.texto)}”</p>` : ""}</details>` : "";
     const id = this.esc(x.id), pv = previa ? "true" : "false";
-    return `<div class="remav-venc-item" data-id="${id}"${segurado ? ' data-segurado="1"' : ""}>
-      <div class="remav-venc-top"><b>${this.esc(x.cliente || "Cliente")}</b><span>Título ${this.esc(x.titulo)} · ${this.esc([L.empreendimento, L.unidade].filter(Boolean).join(" · "))}</span></div>
-      <div class="remav-venc-grid">
-        <div><small>Parcela do mês (não enviada)</small><b>${this.esc(x.parcela)} · vence ${br(x.vencimento)}</b></div>
-        <div><small>Em aberto (${this.esc(x.atrasoDias)} dias de atraso)</small><b>${venc}</b></div>
-        <div><small>${segurado ? "Boleto (se propuser)" : "Boleto proposto"}</small><b>vence ${br(x.vencimentoProposto)}</b><span>multa 2% + juros 1% a.m.</span></div>
+    const dias = Number(x.atrasoDias) || 0;
+    return `<div class="remav-venc-item rv-card" data-id="${id}"${segurado ? ' data-segurado="1"' : ""}>
+      <div class="rv-cab">
+        <div class="rv-id"><b>${this.esc(x.cliente || "Cliente")}</b><span>Título ${this.esc(x.titulo)} · ${this.esc([L.empreendimento, L.unidade].filter(Boolean).join(" · "))}</span></div>
+        <span class="rv-atraso${dias > 20 ? " alto" : ""}">${dias} dias de atraso</span>
+      </div>
+      <div class="rv-fluxo">
+        <div class="rv-b rv-mes"><small>Parcela do mês · não enviada</small><b>Parcela ${this.esc(x.parcela)}</b><span>vence ${br(x.vencimento)}</span></div>
+        <div class="rv-seta">›</div>
+        <div class="rv-b rv-aberto"><small>Em aberto</small>${venc}${vs.length > 1 ? `<div class="rv-l rv-tot"><span>Total</span><b>${brl(totalAberto)}</b></div>` : ""}</div>
+        <div class="rv-seta">›</div>
+        <div class="rv-b rv-prop"><small>${segurado ? "Boleto (se propuser)" : "Boleto proposto"}</small><b>vence ${br(x.vencimentoProposto)}</b><span>multa 2% + juros 1% a.m.</span></div>
       </div>${promessa}
-      <div class="remav-venc-acoes">${this.botaoExtrato(x)}<span class="remav-venc-msg"></span>
-        <button type="button" class="btn btn-outline" onclick="RemessaAvulsaApp.decidirVencida(this, false, ${pv})">Não enviar</button>
-        ${segurado ? `<button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.decidirVencida(this, 'propor', ${pv})">Propor mesmo assim</button>`
-          : `<button type="button" class="btn btn-primary" onclick="RemessaAvulsaApp.decidirVencida(this, true, ${pv})">Aprovar e enviar</button>`}</div>
+      <div class="remav-venc-acoes rv-acoes">${this.botaoExtrato(x)}<span class="remav-venc-msg"></span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="RemessaAvulsaApp.decidirVencida(this, false, ${pv})">Não enviar</button>
+        ${segurado ? `<button type="button" class="btn btn-primary btn-sm" onclick="RemessaAvulsaApp.decidirVencida(this, 'propor', ${pv})">Propor mesmo assim</button>`
+          : `<button type="button" class="btn btn-primary btn-sm" onclick="RemessaAvulsaApp.decidirVencida(this, true, ${pv})">Aprovar e enviar</button>`}</div>
     </div>`;
   },
 
@@ -201,7 +209,7 @@ const RemessaAvulsaApp = {
     const L = x.linha || {};
     const cli = x.clienteId || L.clienteId;
     if (!cli || !x.titulo) return "";
-    return `<button type="button" class="btn btn-outline remav-venc-ext" data-customer-id="${this.esc(cli)}" data-title="${this.esc(x.titulo)}" data-name="${this.esc(x.cliente || L.cliente || "")}" data-unit="${this.esc(L.unidade || "")}" data-cc="${this.esc(L.cc || "")}" onclick="RemessaAvulsaApp.verExtrato(this)" title="Abre o extrato do título no Sienge (PDF)">📄 Ver extrato</button>`;
+    return `<button type="button" class="btn btn-outline btn-sm remav-venc-ext" data-customer-id="${this.esc(cli)}" data-title="${this.esc(x.titulo)}" data-name="${this.esc(x.cliente || L.cliente || "")}" data-unit="${this.esc(L.unidade || "")}" data-cc="${this.esc(L.cc || "")}" onclick="RemessaAvulsaApp.verExtrato(this)" title="Abre o extrato do título no Sienge (PDF)">📄 Ver extrato</button>`;
   },
 
   verExtrato(btn) {
@@ -227,12 +235,12 @@ const RemessaAvulsaApp = {
         .remav-venc-promsec > summary { cursor: pointer; font-weight: 600; color: #065f46; margin-bottom: 8px; }`;
       document.head.appendChild(st);
     }
-    pop.innerHTML = `<div class="cem-card" role="dialog" aria-modal="true" aria-labelledby="remav-venc-tit" style="max-width:760px;width:96vw;">
-      <div class="cem-head"><h3 id="remav-venc-tit">Boleto da parcela em aberto: aguardando seu OK (${lista.length})</h3></div>
-      <div class="cem-body" style="max-height:66vh;overflow:auto;">
-        <p style="margin:0 0 10px;color:#334155;font-size:.9rem;">O envio automático das 7h achou ${lista.length === 1 ? "um cliente" : lista.length + " clientes"} com parcela vencida em aberto. Em vez da parcela do mês, sai o boleto da(s) vencida(s), com vencimento em até 7 dias úteis e sem passar do 31º dia de atraso. Nada foi gerado no Sienge ainda.</p>
-        <details style="margin:0 0 10px;"><summary style="cursor:pointer;color:#0f5132;font-weight:600;">Ver o texto do e-mail</summary>
-          <div style="white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;font-size:.82rem;margin-top:6px;">${this.esc(cfg.assuntoVencida || this.CFG_PADRAO.assuntoVencida)}\n\n${this.esc(cfg.corpoVencida || this.CFG_PADRAO.corpoVencida)}</div></details>
+    pop.innerHTML = `<div class="cem-card rv-pop" role="dialog" aria-modal="true" aria-labelledby="remav-venc-tit" style="max-width:900px;width:96vw;">
+      <div class="cem-head rv-head"><div><h3 id="remav-venc-tit">Boleto da parcela em aberto <span class="rv-n">${lista.length}</span></h3>
+        <p>Aguardando seu OK · o envio das 7h achou ${lista.length === 1 ? "um cliente" : lista.length + " clientes"} com parcela vencida. Em vez da parcela do mês, sai o boleto da vencida (até 7 dias úteis, sem passar do 31º dia de atraso). <b>Nada foi gerado no Sienge ainda.</b></p></div></div>
+      <div class="cem-body rv-body" style="max-height:66vh;overflow:auto;">
+        <details class="rv-email"><summary>✉️ Ver o texto do e-mail que o cliente recebe</summary>
+          <div>${this.esc(cfg.assuntoVencida || this.CFG_PADRAO.assuntoVencida)}\n\n${this.esc(cfg.corpoVencida || this.CFG_PADRAO.corpoVencida)}</div></details>
         ${lista.map((x) => this.vencidaItemHtml(x, previa)).join("")}
         ${comProm.length ? `<details class="remav-venc-promsec"${lista.length ? "" : " open"}><summary>📞 Com promessa de pagamento do operador (${comProm.length}): o boleto espera a data prometida</summary>
           <p style="margin:0 0 8px;color:#475569;font-size:.84rem;">O operador registrou nas ocorrências que o cliente vai pagar numa data que ainda não passou. Se a data passar sem pagamento, o cliente volta para a lista acima com o aviso "não cumprida".</p>
