@@ -341,7 +341,7 @@
         .cab { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1b8253; padding-bottom: 8px; margin-bottom: 14px; }
         .cab img { height: 13mm; } .cab-d { text-align: right; } .cab-d b { display: block; color: #0f2e1f; font-size: 13px; } .cab-d span { color: #64748b; font-size: 11px; }
         .t1 { font-size: 22px; color: #1a502e; margin: 4px 0 6px; font-weight: 900; } .t2 { font-size: 15px; color: #f37021; margin: 0 0 14px; }
-        .md p, .md li { font-size: 11.5px; } .md table { font-size: 10.5px !important; } .nota { margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-style: italic; color: #64748b; }
+        .md p, .md li { font-size: 11.5px; } .md table { font-size: 10px !important; width: 100% !important; table-layout: fixed; } .md td, .md th { white-space: normal !important; overflow-wrap: anywhere; padding: 3px 4px !important; } .nota { margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-style: italic; color: #64748b; }
         .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 8px; }
         .h { font-size: 15px; color: #0f2e1f; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin: 0 0 8px; }
         .h3 { font-size: 12.5px; color: #105436; margin: 14px 0 6px; text-transform: none; } .h3 small, .dfc-tit small { font-weight: 400; color: #64748b; }
