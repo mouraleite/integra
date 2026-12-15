@@ -16755,6 +16755,23 @@ function formatCpfCnpj(val) {
   // Reset context bar — dados do contrato são populados mais tarde (após blockLotFromName)
   const ctxBar = document.getElementById('client-context-bar');
   if (ctxBar) { ctxBar.style.display = 'none'; }
+  // 15/12/2026: mostra já o título e a unidade que se sabe (fila/contratos em memória), no mesmo padrão das demais fichas;
+  // se a leitura do contrato no Sienge falhar depois, o cabeçalho não fica sem título.
+  try {
+    const vendaMem = (AppState.sales || []).find((s) => window.saleBelongsToCustomer && window.saleBelongsToCustomer(s, customerId)
+      && (!saleId || String(s.receivableBillId) === String(saleId) || String(s.id) === String(saleId)));
+    const tIni = (saleId && saleId !== 'undefined' && saleId !== 'null' ? saleId : "")
+      || (filaMatch && String(filaMatch.saleId || "").replace(/^B-/i, "").split("-")[0])
+      || (vendaMem && (vendaMem.receivableBillId || vendaMem.id)) || "";
+    const ccIni = (filaMatch && (filaMatch.costCenterId || filaMatch.enterpriseId)) || (vendaMem && (vendaMem.enterpriseId || vendaMem.costCenterId)) || "";
+    const unIni = String((filaMatch && (filaMatch.unitName || filaMatch.unitLabel)) || (vendaMem && (vendaMem.unitName || vendaMem.units)) || "").replace(/^\s*\d{4,6}\s*[-–]\s*/, "");
+    const tEl = document.getElementById('ctx-titulo-val'), eEl = document.getElementById('ctx-empreend-val');
+    if (ctxBar && tIni && tEl && eEl) {
+      tEl.textContent = tIni;
+      eEl.textContent = unIni ? (ccIni ? ccIni + " - " : "") + unIni : (ccIni || "—");
+      ctxBar.style.display = 'inline-flex';
+    }
+  } catch (e) { /* o bloco do contrato preenche depois */ }
   const ctxBadge = document.getElementById('ctx-page-badge');
   if (ctxBadge) { ctxBadge.style.display = 'none'; }
 
