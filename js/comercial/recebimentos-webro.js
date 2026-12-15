@@ -1277,12 +1277,13 @@ const WebroPagamentos = {
     if (!p) return "";
     const days = Number(client && client.maxDaysDelay) || 0;
     const fmt = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
-    const rotulo = p.repassado ? "Pago na Webro · aguardando baixa financeiro" : "Pago na Webro · aguardando repasse";
+    // 15/12/2026: texto curto para caber na coluna Atraso; o detalhe fica no título (passar o mouse).
+    const rotulo = p.repassado ? "Webro pago · falta baixa" : "Webro pago · falta repasse";
     const tip = "Pagamento" + (p.pagamento ? " de " + fmt(p.pagamento) : "") + " no relatório da Webro"
       + (p.repassado ? " (a Webro já repassou: falta a baixa do financeiro)" : " (a Webro ainda não repassou)")
       + ". Tem prioridade sobre a cláusula suspensiva. Registre a Baixa Webro nas ocorrências.";
     const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-    return `<div class="delay-badge" title="${esc(tip)}" style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #86efac; background-color: #dcfce7; color: #166534; font-weight: 600; cursor: help; white-space: nowrap;"><i data-lucide="banknote" style="width: 14px; height: 14px; flex-shrink: 0;"></i><span>${rotulo} · ${days} dia${days === 1 ? "" : "s"}</span></div>`;
+    return `<div class="delay-badge" title="${esc(tip)}" style="padding: 3px 10px; font-size: 0.75rem; line-height: 1.2; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #86efac; background-color: #dcfce7; color: #166534; font-weight: 600; cursor: help; white-space: nowrap; max-width: 100%; box-sizing: border-box;"><i data-lucide="banknote" style="width: 14px; height: 14px; flex-shrink: 0;"></i><span style="overflow: hidden; text-overflow: ellipsis;">${rotulo} · ${days} dia${days === 1 ? "" : "s"}</span></div>`;
   }
 };
 window.WebroPagamentos = WebroPagamentos;
