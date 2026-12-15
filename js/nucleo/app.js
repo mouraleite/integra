@@ -34397,11 +34397,14 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     docHtml = docHtmlOld;
   }
 
+  let distRegistro = null;
+  let distBytes = null;
+  const distNomeArq = "Distrato " + String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || "titulo").replace(/[^\w.-]+/g, "") + ".pdf";
   if (window.DocAssinaturaApp && typeof DocAssinaturaApp.registrar === "function") {
     const sale = g_distSale || {};
     const cli = g_distCustomer || {};
     const ccDist = String((unit && (unit.costCenterId || unit.enterpriseId)) || (sale.costCenterId || sale.enterpriseId) || "").replace(/\D/g, "");
-    DocAssinaturaApp.registrar({
+    distRegistro = DocAssinaturaApp.registrar({
       tipo: "distrato",
       cliente: cli.name || "",
       titulo: sale.receivableBillId || sale.id || "",
@@ -34412,9 +34415,9 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
   }
   try {
     if (typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {
-      const tituloArq = String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || "titulo").replace(/[^\w.-]+/g, "");
-      const nomeArq = "Distrato " + tituloArq + ".pdf";
+      const nomeArq = distNomeArq;
       const bytes = await baixarHtmlComoPdf(docHtml, nomeArq, { devolver: true });
+      distBytes = bytes;
       const arquivo = new File([bytes], nomeArq, { type: "application/pdf" });
       const ccDistUpload = String((unit && (unit.costCenterId || unit.enterpriseId)) || (g_distSale && (g_distSale.costCenterId || g_distSale.enterpriseId)) || "").split(",")[0].trim();
       const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
@@ -34435,6 +34438,27 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     console.error(eUp);
     alert("O termo foi gerado, mas não consegui gravar o distrato na unidade. " + ((eUp && eUp.message) || eUp));
   }
+  // 15/12/2026: com a assinatura digital ligada no modelo do distrato, o termo segue para a Clicksign
+  // (cliente e cônjuge do documento, representante e as 2 testemunhas escolhidas no simulador).
+  try {
+    if (window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("distrato")) {
+      if (!distBytes && typeof baixarHtmlComoPdf === "function") distBytes = await baixarHtmlComoPdf(docHtml, distNomeArq, { devolver: true });
+      if (distBytes) {
+        const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
+        const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
+        window.DocAssinaturaEnvio.abrir({
+          tipo: "distrato", bytes: distBytes, nomeArquivo: distNomeArq, nome: "Distrato",
+          cliente: (g_distCustomer && g_distCustomer.name) || "", titulo: String((g_distSale && (g_distSale.receivableBillId || g_distSale.id)) || ""),
+          unidade: nomeUnidade, centroId: String((unit && (unit.costCenterId || unit.enterpriseId)) || (g_distSale && (g_distSale.costCenterId || g_distSale.enterpriseId)) || "").split(",")[0].trim(),
+          centroNome: (unit && unit.enterpriseName) || "",
+          titularId: String((g_distCustomer && g_distCustomer.id) || ""),
+          pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(distCustomerDoc) : [],
+          testemunhas: [sel("dist-testemunha-1"), sel("dist-testemunha-2")],
+          registro: distRegistro
+        });
+      }
+    }
+  } catch (eCs) { console.warn("[distrato] Clicksign", eCs); }
   document.getElementById("pdf-modal-title").textContent = "Termo de Rescisão e Distrato - PDF";
   document.getElementById("pdf-document-content").innerHTML = docHtml;
   if (typeof setPdfPrintLogo === "function") setPdfPrintLogo(false);
