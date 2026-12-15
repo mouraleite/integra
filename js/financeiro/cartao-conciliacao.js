@@ -165,6 +165,35 @@ const CartaoConciliacaoBase = {
   },
 
   /**
+   * Compras "Sem título" da fatura atual, para o lembrete semanal por e-mail (api/_lib/cartao-lembrete.js).
+   * Grava em cartao_clara/lembrete_pendentes_<cartão> só quando a lista muda. Fica de fora: compra marcada
+   * "sem título (confirmado)", reembolso do Alisson (o Financeiro gera o REEM) e compra que não veio no último
+   * arquivo. Só grava com a busca no Sienge feita para o vencimento da fatura e sem as previsões ligadas.
+   */
+  gravarPendencias(u) {
+    const s = this.state;
+    const f = s.fatura;
+    if (!u || !f || s.vendo || s.mostrarPrevisoes || !f.vencimento || s.sienge.vencimento !== f.vencimento) return;
+    const compras = u.compras.filter((l) => {
+      const r = u.res[l.id];
+      return r && r.situacao === "sem" && r.como !== "semTitulo" && r.como !== "reembolsoFalta" && !l.ausente;
+    }).map((l) => ({
+      chave: this.chaveColaborador(l.portador), portador: l.portador, email: l.email || "", final: l.final || "",
+      data: l.data, estabelecimento: l.estabelecimento, valor: l.valor + (l.iof || 0)
+    }));
+    const assinatura = f.vencimento + "|" + JSON.stringify(compras);
+    if (this._pendAssinatura === assinatura) return;
+    this._pendAssinatura = assinatura;
+    const base = { cartao: this.CARTAO, rotulo: this.cfg().rotulo, vencimento: f.vencimento, compras, atualizadoEm: new Date().toISOString(), por: this.usuario() };
+    clearTimeout(this._pendTimer);
+    this._pendTimer = setTimeout(() => {
+      if (!window.DadosNucleo) return;
+      window.DadosNucleo.gravarConfig("lembrete_pendentes_" + this.CARTAO, base, {}, this.DOC[0])
+        .catch((e) => { this._pendAssinatura = ""; console.warn("[Cartão] pendências do lembrete", e); });
+    }, 1500);
+  },
+
+  /**
    * Portador sem cadastro em Cartão de crédito › Configurações (nem departamento nem cartão gravados, nem o
    * departamento antigo por cartão físico): a compra mostra "Usuário novo, atualizar configurações".
    */
@@ -423,6 +452,8 @@ const CartaoConciliacaoBase = {
       valorMoeda: achar((x) => x.indexOf("valor") === 0 && (x.indexOf("estrang") >= 0 || x === "valor original")),
       moeda: achar((x) => (x.indexOf("da moeda") >= 0 || x === "moeda original") && x.indexOf("valor") !== 0),
       periodo: achar((x) => x.indexOf("periodo de fat") === 0),
+      // CSV da Clara: e-mail de quem tem o cartão (só serve de sugestão para o lembrete de despesas sem título).
+      email: achar((x) => x.indexOf("email do titular") === 0 || x === "email"),
       cambio: achar((x) => x.indexOf("taxa de c") === 0),
       valor: (() => {
         const i = achar((x) => x.indexOf("valor em r") === 0 || x === "valor");
@@ -648,6 +679,7 @@ const CartaoConciliacaoBase = {
         aprovacao: this.dataIso(pegar(r, c.aprovacao)),
         final,
         portador: String(pegar(r, c.usuario) || "").trim() || "Não informado",
+        email: String(pegar(r, c.email) || "").trim().toLowerCase(),
         estabelecimento: estab,
         tipo,
         tipoTexto: String(pegar(r, c.tipo) || "").trim(),
@@ -2290,6 +2322,7 @@ const CartaoConciliacaoBase = {
     // Cruzamento feito uma vez por desenho: o topo (código de barras) e o corpo usam o mesmo resultado.
     this._pre = f && s.sienge.titulos && !s.sienge.buscando && s.carregado && !s.carregando ? this.conciliar() : null;
     if (this._pre) this._ultimo = this._pre;
+    if (this._pre) this.gravarPendencias(this._pre);
     const upload = `<label class="btn btn-primary" style="cursor:pointer;">
         <i data-lucide="${s.lendo ? "loader-2" : "upload"}"></i> ${s.lendo ? "Lendo a fatura..." : "Importar fatura " + this.esc(this.cfg().rotulo) + " (Excel ou CSV)"}
         <input type="file" accept=".xlsx,.xls,.csv,.txt" hidden ${s.lendo ? "disabled" : ""} onchange="${this.NOME}.aoArquivo(this)">

@@ -1698,6 +1698,22 @@ async function dispararRelatorioInicioSemanal(req) {
   }
 }
 
+/** Cartão de crédito: lembrete semanal de despesas sem título (api/_lib/cartao-lembrete.js). Só envia no dia
+    escolhido nas Configurações do cartão; nos outros dias a rota só responde "não é o dia do envio". */
+async function dispararCartaoLembrete(req) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    await fetch(`${originFromReq(req)}/api/cartao-lembrete-semanal`, {
+      headers: { Authorization: req.headers.authorization || "" },
+      signal: ctrl.signal
+    });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handler(req, res) {
   if (String(req.url || "").indexOf("relatorio-envio-teste") >= 0) return relatorioEnvioTesteHandler(req, res);
   if (String(req.url || "").indexOf("relatorio-inicio-semanal") >= 0) return relatorioInicioSemanalHandler(req, res);
@@ -1726,6 +1742,7 @@ async function handler(req, res) {
   await dispararAntecipacoes(req);
   await dispararRemessaAvulsa(req);
   await dispararRelatorioInicioSemanal(req);
+  await dispararCartaoLembrete(req);
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();
