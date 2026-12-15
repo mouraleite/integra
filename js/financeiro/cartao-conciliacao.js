@@ -2789,7 +2789,6 @@ const CartaoConciliacaoBase = {
     const portadores = [...new Set(u.compras.map((l) => l.portador))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((p) => ({ id: p, label: p }));
     return `
       ${reembolsosHtml ? `<div class="ccon-reemb">${reembolsosHtml}</div>` : ""}
-      ${naAnterior.length ? `<p class="ccla-aviso">${naAnterior.length} compra(s) desta fatura foram lançadas no Sienge com o vencimento da fatura anterior${naAnterior.some((l) => u.res[l.id].titulos[0].pago) ? " e já constam como pagas" : ""}. Confira e confirme cada uma (filtro "Lançadas na fatura anterior").</p>` : ""}
       ${ausentes.length ? `<p class="ccla-aviso">${ausentes.length} compra(s) estavam no arquivo anterior desta fatura e não vieram no último importado (marcadas "não veio no último arquivo").</p>` : ""}
       <div class="ccon-kpis">
         <div class="ccom-kpi"><span>Compras na fatura${filtrado ? " (filtro)" : ""}</span><strong>${compras.length}</strong><small>${this.esc(this.brl(soma(compras)))}${tarifas.length ? " · " + tarifas.length + " IOF/tarifa(s) de " + this.esc(this.brl(soma(tarifas))) + " à parte" : ""}</small></div>
