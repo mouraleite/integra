@@ -229,6 +229,7 @@ const FluxoCaixaDiarioApp = {
     this.render();
     this.load();
     if (this.aba === "receber") this.carregarVr();
+    if (this.aba === "avare" && window.TransfAvareApp) setTimeout(() => TransfAvareApp.carregar(), 0);
   },
 
   hoje() {
@@ -250,9 +251,10 @@ const FluxoCaixaDiarioApp = {
   },
 
   setAba(id) {
-    this.aba = id === "receber" ? "receber" : "movimento";
+    this.aba = id === "receber" || id === "avare" ? id : "movimento";
     this.render();
     if (this.aba === "receber" && !(this.vr && (this.vr.carregando || this.vr.atualizando))) this.carregarVr();
+    if (this.aba === "avare" && window.TransfAvareApp) TransfAvareApp.carregar();
   },
 
   setRadarYm(ym) {
@@ -533,9 +535,10 @@ const FluxoCaixaDiarioApp = {
   abasHtml() {
     const tabs = [
       { id: "movimento", label: "Fluxo de caixa diário", icon: "calendar-days" },
-      { id: "receber", label: "Valor a Receber", icon: "banknote" }
+      { id: "receber", label: "Valor a Receber", icon: "banknote" },
+      { id: "avare", label: "Transferência Avaré x MLDU", icon: "arrow-left-right" }
     ];
-    const atual = this.aba === "receber" ? "receber" : "movimento";
+    const atual = this.aba === "receber" || this.aba === "avare" ? this.aba : "movimento";
     return `<div class="ml-tabs cxd-abas" role="tablist">${tabs.map((t) => `
       <button type="button" role="tab" aria-selected="${atual === t.id ? "true" : "false"}"
         class="ml-tab${atual === t.id ? " is-active" : ""}"
@@ -3774,13 +3777,14 @@ const FluxoCaixaDiarioApp = {
         <div class="cxd-body">
           ${this.abasHtml()}
           <div class="cxd-tools">
-            ${filtro}
-            ${this.aba === "receber" ? "" : filtroCc}
+            ${this.aba === "avare" ? "" : filtro}
+            ${this.aba === "receber" || this.aba === "avare" ? "" : filtroCc}
           </div>
           <p id="cxd-progress" style="margin:0 0 10px;color:#105436;font-size:0.8rem;font-weight:600;" ${this.progress ? "" : "hidden"}>${caixaEsc(this.progress || "")}</p>
           ${this.error ? `<div style="margin-bottom:10px;padding:10px;background:#fff7ed;color:#9a3412;border-radius:8px;font-size:0.82rem;">${caixaEsc(this.error)}</div>` : ""}
           ${this.aba === "receber" ? this.valorAReceberHtml() : ""}
-          <div class="cxd-miolo-mov" ${this.aba === "receber" ? "hidden" : ""}>
+          ${this.aba === "avare" ? `<div id="txav-root">${window.TransfAvareApp ? TransfAvareApp.html() : ""}</div>` : ""}
+          <div class="cxd-miolo-mov" ${this.aba !== "movimento" ? "hidden" : ""}>
           ${this.disponivelBarHtml()}
           ${this.contasHtml()}
           <div class="cxd-saldo-ini"><span>${iniLabel}</span><span>${caixaMoney(saldoInicial)}</span></div>
