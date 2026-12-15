@@ -2359,3 +2359,21 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .rc-orig-barra{height:8px;background:#eef2f0;border-radius:6px;overflow:hidden;margin:4px 0}.rc-orig-barra i{display:block;height:100%}
 .rc-midias{font-size:.8rem;color:#475569;margin:10px 0 0}
 .rc-selo-or{margin-left:6px}
+
+/* 15/12/2026: Parceiros › Perfil das vendas em um cartão só */
+.pc-pf2-seg { display: flex; background: #eef2f0; border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+.pc-pf2-seg button { flex: 1; border: 0; background: transparent; padding: 8px 6px; border-radius: 8px; font: inherit; font-weight: 700; font-size: .85rem; color: var(--suave); }
+.pc-pf2-seg button.on { background: #fff; color: #105436; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.pc-pf2-res { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pc-pf2-res div { background: #f4f7f5; border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.pc-pf2-res small { display: block; font-size: .7rem; color: var(--suave); }
+.pc-pf2-res b { font-size: 1.05rem; color: #105436; white-space: nowrap; }
+.pc-pf2-prazo { margin: 8px 0 2px; font-size: .8rem; color: var(--suave); }
+.pc-pf2-lista { margin-top: 10px; }
+.pc-pf2-l { display: grid; grid-template-columns: 12px 1fr auto; gap: 2px 10px; align-items: center; padding: 10px 0; border-top: 1px solid #eef2f0; }
+.pc-pf2-l > i { width: 12px; height: 12px; border-radius: 4px; }
+.pc-pf2-nome b { display: block; font-size: .95rem; } .pc-pf2-nome small { color: var(--suave); font-size: .72rem; }
+.pc-pf2-n { text-align: right; } .pc-pf2-n b { display: block; font-size: 1rem; } .pc-pf2-n small { color: var(--suave); font-size: .75rem; }
+.pc-pf2-l p { grid-column: 2 / 4; margin: 2px 0 0; font-size: .76rem; color: var(--suave); }
+.pc-pf2-l.zero { grid-template-columns: 12px 1fr; opacity: .55; font-size: .82rem; }
+.pc-pf2-como { margin-top: 8px; font-size: .78rem; color: var(--suave); } .pc-pf2-como summary { cursor: pointer; }

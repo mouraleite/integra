@@ -369,7 +369,7 @@
         html: () => htmlVendas(Object.assign({}, v, { aviso: d.avisoVendas, est: e })) },
       { grupo: "Comercial", id: "perfil", ic: "🧭", tit: "Perfil das vendas", se: !!(v.perfil && v.perfil.vendas),
         resumo: v.perfil && v.perfil.vendas ? v.perfil.faixas.map((f) => `${esc(f.nome)} <b>${pctTxt(f.pct)}</b>`).join(" · ") : "",
-        html: () => htmlPerfil(v.perfil, "Perfil das vendas de " + ano) + htmlPerfil(v.perfilMes, "Perfil das vendas do mês") },
+        html: () => htmlPerfis(v, ano) },
       { grupo: "Comercial", id: "estoque", ic: "🗺️", tit: "Estoque de lotes",
         resumo: `<b>${int(e.D)}</b> disponíveis de ${int(e.total)} · <b>${pc(e.V, e.total)}</b> vendido`,
         html: () => htmlEstoque(d.estoque) },
@@ -816,7 +816,7 @@
     // 12/12/2026: grupos fechados (menos coisa na tela); tocar abre um e fecha o que estava aberto.
     // 13/12/2026: entrada mais bonita: cartão verde com os números da parceria e grupos com ícone, cor e prévia.
     const ab = grupos.indexOf(est.grupoAberto) >= 0 ? est.grupoAberto : "";
-    const GR = { "Documentos": ["📁", "#0f766e"], "Comercial": ["📈", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["📣", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
+    const GR = { "Documentos": ["📁", "#0f766e"], "Comercial": ["🏷️", "#16a34a"], "Financeiro": ["💰", "#0891b2"], "Marketing e comercial": ["🎯", "#d97706"], "Obra": ["🏗️", "#7c3aed"], "Relatórios": ["📑", "#475569"], "Administração": ["🔐", "#64748b"] };
     const U = window.IntegraUI, e = d.estoque.total, r = d.recebiveis, i = d.inadimplencia;
     const hero = U ? U.hero({ rotulo: "Lotes vendidos", valor: pc(e.V, e.total), sub: int(e.V) + " de " + int(e.total) + " lotes · " + int(e.D) + " disponíveis",
       lado: { v: curto(r.aVencer), r: "carteira bruta a receber" },
@@ -860,19 +860,42 @@
     return `<span class="pc-pbar">${p.faixas.map((f) => (f.vendas ? `<i style="width:${f.pct}%;background:${COR_PERFIL[f.id]}"></i>` : "")).join("")}</span>
       <div class="pc-pleg">${p.faixas.map((f) => `<span><i style="background:${COR_PERFIL[f.id]}"></i>${esc(f.nome)} <b>${pctTxt(f.pct)}</b></span>`).join("")}</div>`;
   }
-  function htmlPerfil(p, titulo) {
-    if (!p || !p.vendas) return "";
-    return `<section class="card pc-card">
-      <h3>${titulo}</h3>
+  /* 15/12/2026: um cartão só, com o período escolhido (ano ou mês), resumo no topo e uma linha por faixa. */
+  function htmlPerfis(v, ano) {
+    const pers = [["ano", "Em " + ano, v.perfil], ["mes", "Este mês", v.perfilMes]].filter((x) => x[2] && x[2].vendas);
+    if (!pers.length) return `<section class="card pc-card"><p class="pc-nota">Ainda não há vendas para mostrar o perfil.</p></section>`;
+    if (!pers.some((x) => x[0] === est.perfilPer)) est.perfilPer = pers[0][0];
+    const seg = pers.length > 1 ? `<div class="pc-pf2-seg">${pers.map(([k, n]) => `<button type="button" class="${k === est.perfilPer ? "on" : ""}" data-pc-pfper="${k}">${n}</button>`).join("")}</div>` : "";
+    return `<section class="card pc-card">${seg}<div id="pc-pf2-box">${htmlPerfil((pers.find((x) => x[0] === est.perfilPer) || pers[0])[2])}</div>
+      <details class="pc-pf2-como"><summary>ℹ Como é calculado</summary><p>Prazo = maior número de parcelas entre as condições de pagamento do contrato. Curto prazo: até 36 meses; longo prazo: mais de 36. VGV pelo valor do contrato.</p></details></section>`;
+  }
+  function ligarPerfis(raiz) {
+    raiz.querySelectorAll("[data-pc-pfper]").forEach((b) => { b.onclick = () => {
+      est.perfilPer = b.getAttribute("data-pc-pfper");
+      const d = (est.dados[est.sel] || {}).d, v = d && d.vendas, box = raiz.querySelector("#pc-pf2-box");
+      const p = v && (est.perfilPer === "mes" ? v.perfilMes : v.perfil);
+      if (!p || !box) { pintar(); return; }
+      raiz.querySelectorAll("[data-pc-pfper]").forEach((x) => x.classList.toggle("on", x === b));
+      box.innerHTML = htmlPerfil(p);
+    }; });
+  }
+  function htmlPerfil(p) {
+    const linha = (f) => {
+      if (!f.vendas) return `<div class="pc-pf2-l zero"><i style="background:${COR_PERFIL[f.id]}"></i><span><b>${esc(f.nome)}</b> · nenhuma venda no período</span></div>`;
+      const det = ["VGV " + curto(f.vgv), "ticket " + curto(f.ticket)];
+      if (f.id !== "avista") { if (f.prazoMedio) det.push("prazo " + int(f.prazoMedio) + " meses"); det.push(pc(f.comJuros, f.vendas) + " com juros"); }
+      return `<div class="pc-pf2-l"><i style="background:${COR_PERFIL[f.id]}"></i>
+        <div class="pc-pf2-nome"><b>${esc(f.nome)}</b>${f.sub ? `<small>${esc(f.sub)}</small>` : ""}</div>
+        <div class="pc-pf2-n"><b>${int(f.vendas)} ${f.vendas === 1 ? "lote" : "lotes"}</b><small>${pctTxt(f.pct)}</small></div>
+        <p>${det.join(" · ")}</p></div>`;
+    };
+    return `<div class="pc-pf2-res">
+        <div><small>Lotes vendidos</small><b>${int(p.vendas)}</b></div>
+        <div><small>VGV</small><b>${curto(p.vgv != null ? p.vgv : p.faixas.reduce((a, f) => a + (f.vgv || 0), 0))}</b></div>
+        <div><small>Ticket médio</small><b>${curto(p.ticket)}</b></div></div>
+      ${p.prazoMedio ? `<p class="pc-pf2-prazo">Prazo médio dos parcelados: <b>${int(p.prazoMedio)} meses</b></p>` : ""}
       ${htmlPerfilBarra(p)}
-      <div class="pc-perfis">${p.faixas.map((f) => `<div class="pc-perfil" style="border-top-color:${COR_PERFIL[f.id]}">
-        <div class="pc-perfil-tit"><b>${esc(f.nome)}</b>${f.sub ? `<small>${esc(f.sub)}</small>` : ""}</div>
-        <div class="pc-perfil-n"><b>${int(f.vendas)}</b><span>${f.vendas === 1 ? "lote" : "lotes"} · ${pctTxt(f.pct)}</span></div>
-        <dl><dt>VGV</dt><dd>${curto(f.vgv)}</dd><dt>Ticket médio</dt><dd>${curto(f.ticket)}</dd>${f.id !== "avista" ? `<dt>Prazo médio</dt><dd>${f.prazoMedio ? int(f.prazoMedio) + " meses" : "—"}</dd><dt>Com juros</dt><dd>${f.vendas ? pc(f.comJuros, f.vendas) : "—"}</dd>` : ""}</dl>
-      </div>`).join("")}</div>
-      <div class="pc-linha"><span>Ticket médio geral <b>${curto(p.ticket)}</b></span><span>Prazo médio (parcelados) <b>${p.prazoMedio ? int(p.prazoMedio) + " meses" : "—"}</b></span></div>
-      <p class="pc-nota">Prazo = maior número de parcelas entre as condições de pagamento do contrato. Curto prazo: até 36 meses; longo prazo: mais de 36.</p>
-    </section>`;
+      <div class="pc-pf2-lista">${p.faixas.map(linha).join("")}</div>`;
   }
 
   function htmlReceb12(r) {
@@ -1357,6 +1380,7 @@
     raiz.querySelectorAll("[data-pc-esp]").forEach((b) => { b.onclick = () => { est.espEmp = b.getAttribute("data-pc-esp"); est.espLote = ""; pintar(); }; });
     ligarLotes(raiz);
     ligarObras(raiz);
+    ligarPerfis(raiz);
     ligarVerba(raiz);
     ligarRel(raiz);
     ligarDocs(raiz);
