@@ -492,6 +492,41 @@
       if (!s.length) s.push("Este cenário apresenta indicadores muito saudáveis! O equilíbrio entre margem, TIR e exposição está excelente.");
       return s;
     },
+    /** 15/12/2026 (pedido do Marcelo): análise do comparativo pelo assistente do Responde Integra (mesma rota do parecer,
+     *  tipo "comparativo"). O texto fica na viabilidade aberta (comparativo_ia, comparativo_ia_em, comparativo_ia_cenarios);
+     *  quem só lê vê o último texto. Os cards e o score do comparador continuam iguais. */
+    htmlComparativoIA(itens) {
+      const d = this.aberto.doc, e = (s) => this.esc(s), ro = this.leitura(), nome = this.nomeAssistente();
+      if (itens.length < 2) return "";
+      const txt = d.comparativo_ia || "";
+      const em = d.comparativo_ia_em ? new Date(d.comparativo_ia_em) : null;
+      const ids = itens.map((x) => x.id).sort().join(",");
+      const velho = txt && d.comparativo_ia_cenarios && d.comparativo_ia_cenarios !== ids;
+      return `<div style="border:1px solid #dfe9e3;border-radius:12px;margin:-12px 0 28px;background:#fff;overflow:hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;background:#f4f7f5;border-bottom:1px solid #dfe9e3">
+            <div><b style="color:#105436">✨ Análise do ${e(nome)}</b><span style="font-size:0.78rem;color:#6b8474;margin-left:8px">${em ? `gerada em ${em.toLocaleDateString("pt-BR")} às ${em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "qual cenário seguir, o que muda entre eles e o que fazer"}</span></div>
+            ${ro ? "" : `<button type="button" class="ovt-btn" style="height:36px;padding:0 16px;color:#fff;background:#f37021" ${this.ov.gerandoComp ? "disabled" : ""} onclick="OrionViabilidadesApp.gerarComparativoIA()">${this.ov.gerandoComp ? "✨ Analisando… (até 1 minuto)" : txt ? "✨ Analisar de novo" : "✨ Analisar os cenários com o " + e(nome)}</button>`}</div>
+          ${this.ov.erroComp ? `<div style="margin:12px 18px 0;padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;font-size:0.85rem">${e(this.ov.erroComp)}</div>` : ""}
+          ${velho ? `<div style="margin:12px 18px 0;padding:8px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;font-size:0.8rem">Os cenários mudaram desde esta análise. ${ro ? "" : "Clique em \"Analisar de novo\"."}</div>` : ""}
+          <div style="padding:${txt ? "8px 24px 16px" : "14px 18px"}">${txt ? this.markdown(txt) : `<span style="font-size:0.85rem;color:#9bb0a3">${ro ? "Ainda não há análise do assistente para estes cenários." : `Clique no botão para o ${e(nome)} comparar os cenários com os números desta viabilidade.`}</span>`}</div></div>`;
+    },
+    async gerarComparativoIA() {
+      if (this.leitura()) return;
+      this.ov.gerandoComp = true; this.ov.erroComp = ""; this.render();
+      try {
+        const dados = this.dadosParaParecer();
+        const raiz = this.aberto.doc.versao_de || this.aberto.doc._id;
+        const fam = this.familiaToda(this.aberto.doc);
+        dados.cenarios.forEach((c, i) => { const x = fam[i]; const ind = c.indicadores || {}; c.score = this.pontuacao(ind); c.original = !!(x && x._id === raiz); });
+        const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "parecer-viabilidade", tipo: "comparativo", dados }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.texto) throw new Error(j.erro || "Não consegui analisar agora. Tente de novo em instantes.");
+        if (j.degrau) console.info("[Comparativo] " + j.degrau + (j.subiu ? " (subiu " + j.subiu + ")" : "") + ", " + j.segundos + " s, US$ " + j.custo_usd);
+        const ids = fam.map((x) => x._id).sort().join(",");
+        await this.gravarDoc(() => ({ comparativo_ia: j.texto, comparativo_ia_em: new Date().toISOString(), comparativo_ia_cenarios: ids }));
+      } catch (err) { this.ov.erroComp = err.message || String(err); }
+      this.ov.gerandoComp = false; this.render();
+    },
     htmlComparativoOrion() {
       const e = (s) => this.esc(s), d = this.aberto.doc, raiz = d.versao_de || d._id;
       const fam = this.familiaToda(d);
@@ -504,6 +539,7 @@
       const pct = (v) => (v == null || isNaN(v) ? "n/d" : (Number(v) / 100).toLocaleString("pt-BR", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }));
       return `<div class="ovt-pad"><div style="position:relative;overflow:hidden;background:linear-gradient(90deg,#0c291d,#105436);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:32px"><div style="position:absolute;right:24px;top:12px;font-size:6rem;opacity:.08">🏆</div>
           <h2 style="font-size:1.5rem;font-weight:700;margin:0 0 8px;display:flex;align-items:center;gap:8px">💡 Comparador Inteligente de Cenários</h2><p style="color:#cbd5e1;max-width:680px;margin:0">Nosso motor algorítmico avaliou ${itens.length} cenário(s) para este projeto. Descubra qual apresenta o melhor equilíbrio entre Margem, TIR e Exposição de Caixa.</p></div>
+        ${this.htmlComparativoIA(itens)}
         <div style="display:grid;gap:24px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">${itens.map((x) => { const w = venc && venc.id === x.id; return `<div style="position:relative;display:flex;flex-direction:column;background:#fff;border-radius:12px;box-shadow:0 8px 20px rgba(15,23,42,.08);border:1px solid ${w ? "#fbbf24" : "#dfe9e3"};${w ? "box-shadow:0 0 0 2px #fbbf24,0 8px 20px rgba(15,23,42,.08);" : ""}">
             ${w ? `<div style="position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:linear-gradient(90deg,#fbbf24,#f59e0b);color:#fff;font-size:0.75rem;font-weight:700;padding:4px 14px;border-radius:999px">🏆 VENCEDOR</div>` : ""}
             <div style="padding:24px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><h3 style="font-size:1.1rem;font-weight:700;color:#1c2e24;margin:0">${e(x.nome)}</h3>${x.raiz ? `<span style="display:inline-block;margin-top:6px;font-size:0.72rem;background:#eef4f0;color:#4a6355;padding:2px 8px;border-radius:999px">Projeto Original</span>` : ""}</div>
