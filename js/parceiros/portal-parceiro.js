@@ -29,7 +29,7 @@
 
   const App = {
     PASTAS,
-    state: { carregado: false, carregando: false, erro: "", parcerias: [], selId: "", aba: "biblioteca", pasta: "", busca: "",
+    state: { carregado: false, carregando: false, erro: "", parcerias: [], selId: "", aba: "painel", pasta: "", busca: "",
       docs: [], docsDe: "", docsCarregando: false, historico: "", form: null, enviando: false },
 
     esc(s) {
@@ -311,6 +311,9 @@
         <div class="pp2-detalhe">${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
       </div></div>${st.form && p ? this.formHtml(p) : ""}`;
       if (arquivos) { const novo = document.getElementById("pp2-f-arquivo"); if (novo) { try { novo.files = arquivos; } catch (e) {} } }
+      // 15/12/2026: aba Painel do parceiro (o mesmo painel do app), desenhada por js/parceiros/portal-painel.js.
+      const host = document.getElementById("ppn-host");
+      if (host && p && window.PortalPainelApp) window.PortalPainelApp.render(host, p.id);
       if (window.lucide) lucide.createIcons();
     },
     pintarLista() {
@@ -341,7 +344,8 @@
       const st = this.state;
       const aba = (id, label, icone, prox) => `<button type="button" class="ml-tab${st.aba === id ? " is-active" : ""}" onclick="PortalParceiroApp.setAba('${id}')"><i data-lucide="${icone}"></i> ${label}${prox ? ` <span class="pp2-prox">próxima etapa</span>` : ""}</button>`;
       let corpo = "";
-      if (st.aba === "usuarios") corpo = this.usuariosHtml(p);
+      if (st.aba === "painel") corpo = window.PortalPainelApp ? `<div id="ppn-host"></div>` : `<div class="crm-card" style="padding:20px;color:#64748b;">Painel indisponível. Recarregue a página.</div>`;
+      else if (st.aba === "usuarios") corpo = this.usuariosHtml(p);
       else if (st.aba === "acessos") corpo = this.acessosHtml(p);
       else corpo = st.pasta ? this.pastaHtml(p, this.pasta(st.pasta)) : this.bibliotecaHtml(p);
       return `<div class="pp2-cab">
@@ -353,6 +357,7 @@
           <div class="pp2-aviso-int"><i data-lucide="lock"></i> Uso interno. O parceiro ainda não acessa.</div>
         </div>
         <div class="ml-tabs" role="tablist" style="margin-bottom:14px;">
+          ${aba("painel", "Painel do parceiro", "layout-dashboard")}
           ${aba("biblioteca", "Biblioteca", "library")}
           ${aba("usuarios", "Parceiros e usuários", "users", true)}
           ${aba("acessos", "Acessos", "activity", true)}

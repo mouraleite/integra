@@ -574,6 +574,7 @@ const ConfigUsersApp = {
       submodules: [{ name: "Contábil", key: "sub_contabil_geral", actions: [
         { id: "demonstracoes", label: "DRE e Balanço", permBase: "sub_contabil_geral_demonstracoes" },
         { id: "organograma", label: "Organograma Societário", permBase: "sub_contabil_geral_organograma" },
+        { id: "carteira", label: "Mapa societário (carteira)", permBase: "sub_contabil_geral_carteira" },
         { id: "config", label: "Configurações", permBase: "sub_contabil_geral_config" }
       ] }]
     },
@@ -625,7 +626,8 @@ const ConfigUsersApp = {
     {
       name: "Gerencial", icon: "briefcase", key: "mod_gerencial",
       submodules: [
-        { name: "Prestação contas Ellenco", key: "sub_part_geral", actions: [{ id: "participacoes", label: "Prestação contas Ellenco" }] }
+        { name: "Prestação contas Ellenco", key: "sub_part_geral", actions: [{ id: "participacoes", label: "Prestação contas Ellenco" }] },
+        { name: "Carteira de recebíveis", key: "sub_ger_carteira", actions: [{ id: "carteira", label: "Carteira de recebíveis", permBase: "sub_ger_geral_carteira" }] }
       ]
     },
     {

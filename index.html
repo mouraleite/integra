@@ -1097,6 +1097,9 @@
             <li data-tab="estrutura-societaria" data-module="sub_contabil_geral_organograma_acessar">
               <a onclick="switchTab('estrutura-societaria', 'Organograma Societário')">Organograma Societário</a>
             </li>
+            <li data-tab="carteira-societaria" data-module="sub_contabil_geral_carteira_acessar">
+              <a onclick="switchTab('carteira-societaria', 'Mapa societário (carteira)')">Mapa societário (carteira)</a>
+            </li>
             <li data-tab="contabil-config" data-module="sub_contabil_geral_config_acessar">
               <a onclick="switchTab('contabil-config', 'Configurações')">Configurações</a>
             </li>
@@ -1389,6 +1392,9 @@
             <i data-lucide="chevron-down" class="nav-chevron"></i>
           </a>
           <ul class="nav-submenu" id="submenu-gerencial" style="display: none;">
+            <li data-tab="carteira-recebiveis" data-module="sub_ger_geral_carteira_acessar">
+              <a onclick="switchTab('carteira-recebiveis', 'Carteira de recebíveis')">Carteira de recebíveis</a>
+            </li>
             <li data-tab="participacoes" data-module="sub_part_geral_participacoes_acessar">
               <a onclick="switchTab('participacoes', 'Prestação contas Ellenco')">Prestação contas Ellenco</a>
             </li>
@@ -4371,6 +4377,12 @@ Promitente comprador(a)</textarea>
       </section>
       <section id="tab-compras-controle" class="tab-pane" style="display: none;">
         <div id="compras-controle-root"></div>
+      </section>
+      <section id="tab-carteira-societaria" class="tab-pane" style="display: none;">
+        <div id="carteira-societaria-root"></div>
+      </section>
+      <section id="tab-carteira-recebiveis" class="tab-pane" style="display: none;">
+        <div id="carteira-recebiveis-root"></div>
       </section>
       <section id="tab-compras-aprovacoes" class="tab-pane" style="display: none;">
         <div id="compras-aprovacoes-root"></div>
@@ -9600,6 +9612,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=f3605969c8"></script>
+  <script defer src="js/parceiros/portal-painel.js?v=1"></script>
   <script defer src="js/parceiros/portal-parceiro.js?v=1e9a177b7c"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>
   <script type="text/x-sob-demanda" data-grupo="participacoes" data-src="js/financeiro/participacoes.js?v=33112a8323"></script>

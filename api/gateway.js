@@ -87,6 +87,7 @@ const rotas = {
   "solicitacoes-app-rotina": require("./_lib/solicitacoes-app"),
   // 14/12/2026: Compras › Dashboard: batimento diário das notas (cron às 7h + rede de segurança; CRON_SECRET na rota).
   "compras-dashboard-rotina": require("./_lib/compras-dashboard-rotina"),
+  "carteira-rotina": require("./_lib/carteira-rotina"),
   // Base de conhecimento do assistente (roteiro): login do Integra.
   "ia-base": require("./_lib/ia-base"),
   // Monitor do Conecta (Claude lê as conversas do dia): rotina (cron, CRON_SECRET) e "Rodar agora" (só administrador,

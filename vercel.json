@@ -150,6 +150,14 @@
       "schedule": "*/30 2-9 * * *"
     },
     {
+      "path": "/api/carteira-rotina",
+      "schedule": "10,40 12 * * *"
+    },
+    {
+      "path": "/api/carteira-rotina?seg=1",
+      "schedule": "10 13 * * *"
+    },
+    {
       "path": "/api/compras-dashboard-rotina",
       "schedule": "0 10 * * *"
     },
