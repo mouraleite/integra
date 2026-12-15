@@ -350,8 +350,8 @@
       const txt = this.ov.parecer != null ? this.ov.parecer : (d.parecer_executivo || "");
       const ed = this.ov.parecerEditando;
       const sim = d.parecer_original_ia ? this.semelhancaIA(d.parecer_original_ia, txt) : null;
-      return `<div class="ovt-pad"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:20px;flex-wrap:wrap"><div style="max-width:680px"><h2 class="ovt-h2">Parecer Executivo</h2><p class="ovt-sub">Digite um resumo analítico sobre o projeto ou utilize a Inteligência Artificial (Gemini) para gerar um texto automaticamente comparando os cenários.</p></div>
-          ${ro ? "" : `<button type="button" class="ovt-btn" style="height:40px;padding:0 18px;color:#fff;background:#f37021" ${this.ov.gerandoIA ? "disabled" : ""} onclick="OrionViabilidadesApp.gerarParecerIA()">${this.ov.gerandoIA ? "✨ Gerando análise..." : "✨ Gerar Análise com IA"}</button>`}</div>
+      return `<div class="ovt-pad"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:20px;flex-wrap:wrap"><div style="max-width:680px"><h2 class="ovt-h2">Parecer Executivo</h2><p class="ovt-sub">Digite um resumo analítico sobre o projeto ou peça ao ${e(this.nomeAssistente())}, o assistente do Responde Integra, para escrever o parecer comparando os cenários (com os números calculados aqui).</p></div>
+          ${ro ? "" : `<button type="button" class="ovt-btn" style="height:40px;padding:0 18px;color:#fff;background:#f37021" ${this.ov.gerandoIA ? "disabled" : ""} onclick="OrionViabilidadesApp.gerarParecerIA()">${this.ov.gerandoIA ? "✨ Escrevendo o parecer… (até 1 minuto)" : "✨ Gerar parecer com o " + e(this.nomeAssistente())}</button>`}</div>
         ${this.ov.erroIA ? `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;margin-bottom:12px;font-size:0.85rem">${e(this.ov.erroIA)}</div>` : ""}
         <div style="border:1px solid #dfe9e3;border-radius:10px;overflow:hidden">
           <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f4f7f5;border-bottom:1px solid #dfe9e3;gap:8px;flex-wrap:wrap">
@@ -359,7 +359,7 @@
             <div style="display:flex;align-items:center;gap:8px">${ed && !ro ? `<button type="button" class="ovt-btn prim" ${this.ov.salvandoParecer ? "disabled" : ""} onclick="OrionViabilidadesApp.salvarParecer()">${this.ov.salvandoParecer ? "Salvando..." : "Salvar Parecer"}</button>` : ""}
               <div style="display:flex;background:#dfe9e3;border-radius:8px;padding:3px">${[["Visualizar", false], ["Editar Código", true]].map(([t, v]) => `<button type="button" style="border:none;border-radius:6px;padding:6px 14px;font-size:0.85rem;font-weight:500;cursor:pointer;${ed === v ? "background:#fff;color:#1f2937;box-shadow:0 1px 2px rgba(0,0,0,.1)" : "background:transparent;color:#6b7280"}" onclick="OrionViabilidadesApp.ov.parecerEditando=${v};OrionViabilidadesApp.render()">${t}</button>`).join("")}</div></div></div>
           ${ed ? `<textarea id="ovt-parecer" data-k="parecer" style="width:100%;min-height:520px;box-sizing:border-box;border:none;padding:16px;font-family:ui-monospace,monospace;font-size:0.85rem;line-height:1.6;resize:vertical;outline:none" placeholder="Escreva seu resumo executivo aqui..." ${ro ? "disabled" : ""} oninput="OrionViabilidadesApp.parecerDigitado(this.value)">${e(txt)}</textarea>`
-            : `<div style="padding:24px 32px;min-height:300px">${txt ? this.markdown(txt) : `<div style="text-align:center;color:#9bb0a3;padding:48px">Nenhum parecer gerado ainda. Clique em "Gerar Análise com IA" ou mude para o modo "Editar Código".</div>`}</div>`}</div>
+            : `<div style="padding:24px 32px;min-height:300px">${txt ? this.markdown(txt) : `<div style="text-align:center;color:#9bb0a3;padding:48px">Nenhum parecer gerado ainda. Clique em "Gerar parecer com o ${e(this.nomeAssistente())}" ou mude para o modo "Editar Código".</div>`}</div>`}</div>
         <div style="display:flex;gap:10px;margin-top:16px;padding:12px 16px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;color:#1e40af;font-size:0.85rem"><span>ⓘ</span><div><b>Dica:</b> Se o relatório possuir conteúdo neste campo, ele será automaticamente impresso como a primeira seção do PDF do Estudo de Viabilidade (seguindo o padrão do relatório Moura Leite).</div></div></div>`;
     },
     parecerDigitado(v) {
@@ -373,16 +373,32 @@
       catch (e) { this.ov.erroIA = "Erro ao salvar o parecer."; }
       this.ov.salvandoParecer = false; this.render();
     },
+    /** Nome do assistente interno (Configurações gerais do app › Assistente interno), lido uma vez por sessão. */
+    nomeAssistente() {
+      if (!this._nomeBotLido) {
+        this._nomeBotLido = true;
+        fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "areas" }) })
+          .then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+            const n = j && j.interno && String(j.interno.nome || "").trim();
+            if (n && n !== this._nomeBot) { this._nomeBot = n; if (this.aberto && this.ov) this.render(); }
+          });
+      }
+      return this._nomeBot || (window.OrionAnaliseIA && window.OrionAnaliseIA.nomeBot) || "IntegrA";
+    },
+    /** 15/12/2026 (pedido do Marcelo): o parecer é escrito pelo mesmo assistente do Responde Integra (Claude), no lugar
+     *  do Gemini do Órion: /api/pergunte, acao "parecer-viabilidade" (api/_lib/pergunte-viabilidade.js), mesma estrutura
+     *  do parecer do Órion e mesmo limite diário de perguntas. */
     async gerarParecerIA() {
       if (this.leitura()) return;
       this.ov.gerandoIA = true; this.ov.erroIA = ""; this.render();
       try {
-        const corpo = this.dadosParaParecer();
+        const dados = this.dadosParaParecer();
         // o login do Integra vai junto automaticamente (X-Integra-Token, colocado pelo app.js nas chamadas /api)
-        const r = await fetch("/api/orion-parecer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+        const r = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "parecer-viabilidade", dados }) });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok || !j.summary) throw new Error(j.detail || j.error || "Ocorreu um erro ao gerar o resumo.");
-        await this.gravarDoc(() => ({ parecer_executivo: j.summary, parecer_original_ia: j.summary }));
+        if (!r.ok || !j.texto) throw new Error(j.erro || "Não consegui escrever o parecer agora. Tente de novo em instantes.");
+        if (j.degrau) console.info("[Parecer] " + j.degrau + (j.subiu ? " (subiu " + j.subiu + ")" : "") + ", " + j.segundos + " s, US$ " + j.custo_usd);
+        await this.gravarDoc(() => ({ parecer_executivo: j.texto, parecer_original_ia: j.texto, parecer_ia_em: new Date().toISOString() }));
         this.ov.parecer = null; this.ov.parecerEditando = false;
       } catch (e) { this.ov.erroIA = e.message || String(e); }
       this.ov.gerandoIA = false; this.render();
@@ -390,7 +406,7 @@
     /** Números que vão para a IA: os mesmos que o Órion mandava (indicadores e premissas do cenário e das outras versões). */
     dadosParaParecer() {
       const fam = this.familiaToda(this.aberto.doc);
-      const um = (d) => { const r = this.resultados(d); const f = r.fases && r.fases[0]; const fs = this.fasesDe(d)[0] || {}; return { nome: d.project_name, cidade: d.city || "", status: d.status, atual: d._id === this.aberto.doc._id, indicadores: f ? f.r.indicators : null, dre: f ? this.V().dre(f.r.monthly_cashflow).map((l) => ({ nome: l.nome, valor: Math.round(l.valor) })) : [], fisico: fs.physical_data || {}, datas: fs.dates || {}, impostos: fs.taxes || {}, permuta: { modalidade: (fs.exchanges || {}).modalidade, perc_parceria_terrenista: (fs.exchanges || {}).perc_parceria_terrenista, perc_parceria_empreendedor: (fs.exchanges || {}).perc_parceria_empreendedor }, funding: { tipo: (fs.funding || {}).tipo_funding } }; };
+      const um = (d) => { const r = this.resultados(d); const f = r.fases && r.fases[0]; const fs = this.fasesDe(d)[0] || {}; return { nome: d.project_name, cidade: d.city || "", status: d.status, atual: d._id === this.aberto.doc._id, indicadores: f ? f.r.indicators : null, dre: f ? this.V().dre(f.r.monthly_cashflow).map((l) => ({ nome: l.nome, valor: Math.round(l.valor) })) : [], fisico: fs.physical_data || {}, datas: fs.dates || {}, impostos: fs.taxes || {}, permuta: { modalidade: (fs.exchanges || {}).modalidade, perc_parceria_terrenista: (fs.exchanges || {}).perc_parceria_terrenista, perc_parceria_empreendedor: (fs.exchanges || {}).perc_parceria_empreendedor }, funding: { tipo: (fs.funding || {}).tipo_funding }, empreendedor: f && f.r.indicators_empreendedor ? f.r.indicators_empreendedor : null, parceiros: f && f.r.indicators_parceiros ? f.r.indicators_parceiros : null }; };
       return { projeto: this.aberto.doc.project_name, cenarios: fam.map(um) };
     },
 
