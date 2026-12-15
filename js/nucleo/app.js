@@ -4119,7 +4119,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     agenda: "Agenda do Operador",
     zeropaid: "Clientes 0% Pago (Sem Receita)",
     wesend: "Notificações",
-    "central-email": "Central de e-mail",
+    "central-email": "Central de Comunicados",
     preambles: "Preâmbulos",
     anexos: "Assistente de Anexos",
     "contas-pagar": "Assistente de Contas a Pagar",
@@ -4277,7 +4277,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     agenda: "calendar",
     zeropaid: "percent",
     wesend: "mail",
-    "central-email": "mail",
+    "central-email": "megaphone",
     preambles: "settings",
     anexos: "paperclip",
     "contas-pagar": "landmark",
@@ -8270,6 +8270,8 @@ window.crmIniciarTesteConta = function() {
 window.permCoversMenuKey = function(perms, modKey) {
   if (!perms || !modKey) return false;
   if (perms[modKey] === true) return true;
+  // Central de Comunicados (16/12/2026): menu de topo para quem já abria a Central de e-mail.
+  if (modKey === "mod_comunicados" && perms.sub_fin_cr_central_email_acessar === true) return true;
   // SDR › Oportunidades de revenda (15/12/2026): o menu SDR aparece para quem tem só essa tela.
   if (modKey === "mod_sdr" && perms.sub_sdr_geral_revenda_acessar === true) return true;
   // SDR › Fila de espera (15/12/2026): idem.

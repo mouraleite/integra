@@ -1024,6 +1024,19 @@
             </li>
           </ul>
         </li>
+        <!-- Central de Comunicados (16/12/2026): absorve a Central de e-mail (saiu de Financeiro › Contas a Receber) -->
+        <li class="nav-item nav-group" data-module="mod_comunicados">
+          <a onclick="toggleNavMenu(event, 'submenu-comunicados')" title="Central de Comunicados">
+            <i data-lucide="megaphone"></i>
+            <span>Central de Comunicados</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-comunicados" style="display: none;">
+            <li data-tab="central-email" data-module="sub_fin_cr_central_email_acessar">
+              <a onclick="switchTab('central-email', 'Central de Comunicados')">Central de Comunicados</a>
+            </li>
+          </ul>
+        </li>
         <!-- SDR (14/12/2026): Black list (saiu do Comercial) e Reativação de carteira -->
         <li class="nav-item nav-group" data-module="mod_sdr">
           <a onclick="toggleNavMenu(event, 'submenu-sdr')" title="SDR">
@@ -1159,9 +1172,6 @@
                 </li>
                 <li data-tab="importar-acionamentos" data-module="sub_fin_cr_importar_acionamentos_acessar">
                   <a onclick="switchTab('importar-acionamentos', 'Importar acionamentos')">Importar acionamentos</a>
-                </li>
-                <li data-tab="central-email" data-module="sub_fin_cr_central_email_acessar">
-                  <a onclick="switchTab('central-email', 'Central de e-mail')">Central de e-mail</a>
                 </li>
                 <li data-tab="agenda" data-module="sub_fin_cr_agenda_acessar">
                   <a onclick="switchTab('agenda', 'Agenda do Operador', true)" style="display: flex; align-items: center;">
@@ -6032,7 +6042,7 @@ Promitente comprador(a)</textarea>
                   <div style="position: absolute; top: 50%; left: 0; right: 0; height: 4px; background: #cbd5e1; z-index: 0; transform: translateY(-50%); border-radius: 2px;"></div>
                 </div>
               </div>
-              <div id="regua-email-templates" style="margin-top: 18px;"></div>
+              <div id="regua-email-templates" style="margin-top: 18px;"></div><!-- só o link para a Central de Comunicados › Réguas -->
             </div>
 
               <!-- ABA 4: Negociação -->
@@ -9536,6 +9546,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=2bef231f10"></script>
   <script defer src="js/nucleo/central-email.js?v=ea1bba54e2"></script>
+  <script defer src="js/nucleo/central-email-reguas.js?v=1"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
