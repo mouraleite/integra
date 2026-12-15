@@ -64,6 +64,21 @@
       this.vvLendoTaxas = false;
       this.render();
     },
+    /** Cálculo de cada fase da viabilidade, com o fluxo mês a mês na visão de parceria (índice 0 = mês 1). */
+    vvFluxos(doc, visao) {
+      const V = window.OrionViabilidadeCalc;
+      if (!V || !this.vvTaxas) return null;
+      const fases = this.vvFases(doc);
+      const d = Object.assign({}, doc, { fases });
+      // 07/12/2026: visão de parceria — fluxo do empreendedor (cálculo da viabilidade) ou do parceiro (consolidado − empreendedor)
+      return fases.map((f, i) => {
+        const r0 = V.calcular(V.faseDoDoc(d, i), null, this.vvTaxas);
+        if (visao === "consolidado") return r0;
+        const cons = r0.monthly_cashflow || [], emp = r0.monthly_cashflow_empreendedor || cons;
+        const fl = visao === "empreendedor" ? emp : cons.map((c, j) => { const e = emp[j] || {}, o = {}; Object.keys(c).forEach((kk) => { o[kk] = typeof c[kk] === "number" ? c[kk] - (Number(e[kk]) || 0) : c[kk]; }); return o; });
+        return Object.assign({}, r0, { monthly_cashflow: fl });
+      });
+    },
     /** Viabilidade: totais por categoria (todas as fases) e fluxo por mês (índice 0 = mês 1). */
     vvPrevisto(doc, visaoForcada) {
       const V = window.OrionViabilidadeCalc;
@@ -72,15 +87,7 @@
       const k = doc._id + "|" + (doc.versao || 0) + "|" + (doc.atualizado_em || "") + "|" + visao;
       if (this.vvMemo[k]) return this.vvMemo[k];
       const fases = this.vvFases(doc);
-      const d = Object.assign({}, doc, { fases });
-      // 07/12/2026: visão de parceria — fluxo do empreendedor (cálculo da viabilidade) ou do parceiro (consolidado − empreendedor)
-      const rs = fases.map((f, i) => {
-        const r0 = V.calcular(V.faseDoDoc(d, i), null, this.vvTaxas);
-        if (visao === "consolidado") return r0;
-        const cons = r0.monthly_cashflow || [], emp = r0.monthly_cashflow_empreendedor || cons;
-        const fl = visao === "empreendedor" ? emp : cons.map((c, j) => { const e = emp[j] || {}, o = {}; Object.keys(c).forEach((kk) => { o[kk] = typeof c[kk] === "number" ? c[kk] - (Number(e[kk]) || 0) : c[kk]; }); return o; });
-        return Object.assign({}, r0, { monthly_cashflow: fl });
-      });
+      const rs = this.vvFluxos(doc, visao);
       const S = (c) => rs.reduce((s, r) => s + (r.monthly_cashflow || []).reduce((x, m) => x + (Number(m[c]) || 0), 0), 0);
       const obras = S("Obras"), desp = S("Despesas");
       const cat = {
