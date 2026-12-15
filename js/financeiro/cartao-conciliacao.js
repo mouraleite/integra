@@ -165,6 +165,18 @@ const CartaoConciliacaoBase = {
   },
 
   /**
+   * Portador sem cadastro em Cartão de crédito › Configurações (nem departamento nem cartão gravados, nem o
+   * departamento antigo por cartão físico): a compra mostra "Usuário novo, atualizar configurações".
+   */
+  usuarioNovo(l) {
+    if (!l || !l.portador) return false;
+    const cols = (CONFIG_CARTOES.dados && CONFIG_CARTOES.dados.colaboradores) || {};
+    if (cols[this.chaveColaborador(l.portador)]) return false;
+    const antigo = (this.cfg().departamentos || {})[this.chaveCartao(l)];
+    return !(antigo && antigo.id);
+  },
+
+  /**
    * Dois nomes da mesma pessoa: mesmo primeiro nome, os nomes do meio do mais curto aparecem no mais longo
    * e o último sobrenome de um começa com o do outro (o Itaú corta o nome: "MOURA L").
    */
@@ -1759,7 +1771,7 @@ const CartaoConciliacaoBase = {
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
         <td class="is-right">${l.iof ? this.esc(this.brl(l.iof)) : `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
-        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}</td>
+        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
       </tr>`;
@@ -2259,6 +2271,7 @@ const CartaoConciliacaoBase = {
       .ccon-sobra h4{margin:0;font-size:.85rem;color:#105436;}
       .ccon-sobra h4 small{font-weight:500;color:#64748b;margin-left:6px;}
       .ccon-capa{margin:8px 0 0;font-size:.78rem;color:#64748b;}
+      .ccon-usuario-novo{display:table;margin-top:3px;white-space:normal;}
       .ccon-capa.is-alerta{color:#b45309;}
       @media (max-width:1200px){.ccon-kpis{grid-template-columns:repeat(3,minmax(0,1fr));}}
       @media (max-width:900px){.ccon-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}

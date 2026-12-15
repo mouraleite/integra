@@ -489,7 +489,8 @@ const CartaoConfigApp = {
         centros: (x.centros || []).filter((cc) => cc && cc.id).map((cc) => ({ id: String(cc.id), nome: cc.nome || "" }))
       })).filter((x) => x.final && (x.nome || x.centros.length));
       const tirados = (c && c.tirados || []).filter(Boolean);
-      if (deps.length || cartoes.length || tirados.length) colaboradores[k] = Object.assign({ nome: c.nome, departamentos: deps, cartoes }, tirados.length ? { tirados } : {});
+      // Todos os que estão na lista ficam gravados (mesmo sem departamento): deixam de ser "Usuário novo" na conciliação.
+      if (c) colaboradores[k] = Object.assign({ nome: c.nome, departamentos: deps, cartoes }, tirados.length ? { tirados } : {});
     });
     dados.colaboradores = colaboradores;
     dados.por = b.usuario();
