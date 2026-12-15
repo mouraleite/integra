@@ -26487,13 +26487,16 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
       const natural = pdf.getTextWidth(w.t);
       const alvo = w.width * escala;
       let espaco = 0;
+      // 15/12/2026: a largura medida na tela (alvo) já inclui o espaço entre letras do CSS (letter-spacing),
+      // inclusive depois da última letra. Somar o letter-spacing de novo alargava a palavra e ela invadia
+      // a seguinte ("TERMODE ADITAMENTOCONTRATUAL" nos títulos espaçados). Agora só o ajuste pela largura medida.
       const ls = parseFloat(st.letterSpacing);
-      if (isFinite(ls)) espaco += ls * escala;
+      const lsPdf = isFinite(ls) && ls > 0 ? ls * escala : 0;
       if (w.t.length > 1 && natural > 0) {
-        let ajuste = (alvo - natural) / (w.t.length - 1);
+        let ajuste = (alvo - lsPdf - natural) / (w.t.length - 1);
         // Times: o leitor de PDF desenha com a Times New Roman, que já ocupa a largura medida na tela.
         // Esticar as letras comia o espaço entre as palavras ("AVERBAÇÃODE"); aqui só aperta quando sobra.
-        if (fonte.nome === "times" && ajuste > 0) ajuste = 0;
+        if (fonte.nome === "times" && ajuste > 0) ajuste = Math.min(ajuste, lsPdf);
         espaco += ajuste;
       }
       if (espaco < -0.35) espaco = -0.35;
