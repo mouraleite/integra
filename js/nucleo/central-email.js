@@ -1587,16 +1587,48 @@ const CentralEmailApp = {
     const remoto = await this.lerRemoto();
     this.state.templates = remoto || local;
     this.state.pronto = true;
+    this.marcarBase(remoto);
     try { localStorage.setItem("crm_central_email", JSON.stringify({ templates: this.state.templates })); } catch (e) {}
+  },
+
+  /* 16/12/2026: foto do que veio do banco. Na gravação, só os templates que esta tela mudou vão por cima do banco;
+     os outros ficam como estão lá (aprovação e régua ligada por outra pessoa não voltam para trás). */
+  marcarBase(lista) {
+    this._base = null;
+    if (!Array.isArray(lista)) return;
+    this._base = {};
+    lista.forEach((t) => { if (t && t.id != null) this._base[String(t.id)] = this.fotoTpl(t); });
+  },
+  fotoTpl(t) { try { return JSON.stringify(t, (k, v) => (k && k.charAt(0) === "_" ? undefined : v)); } catch (e) { return ""; } },
+  /** Junta a lista da tela com a do banco: mudado/criado aqui vale o daqui; apagado aqui sai; o resto, o do banco. */
+  juntarComBanco(local, banco, base) {
+    const ids = new Set(local.map((t) => String(t.id)));
+    const meu = {};
+    local.forEach((t) => { const id = String(t.id); if (!base || !(id in base) || base[id] !== this.fotoTpl(t)) meu[id] = t; });
+    const out = [];
+    const vistos = new Set();
+    (banco || []).forEach((t) => {
+      const id = String(t.id);
+      vistos.add(id);
+      if (meu[id]) { out.push(meu[id]); return; }
+      if (base && id in base && !ids.has(id)) return; // apagado nesta tela
+      out.push(t);
+    });
+    local.forEach((t) => { const id = String(t.id); if (!vistos.has(id) && meu[id]) out.push(t); });
+    return out;
   },
 
   async gravar() {
     // Devolve "" quando gravou; senão, o motivo (para a tela mostrar ao usuário).
+    const banco = await this.lerRemoto();
+    if (!banco && this._base) return "não consegui reler os templates do banco antes de gravar; tente de novo";
+    if (banco) this.state.templates = this.juntarComBanco(this.state.templates, banco, this._base);
     const dados = { templates: this.state.templates };
     try { localStorage.setItem("crm_central_email", JSON.stringify(dados)); } catch (e) {}
     if (!window.DadosNucleo) return "o banco de dados não carregou (atualize a página com Ctrl+F5)";
     try {
       await window.DadosNucleo.gravarConfig("central_email", dados, { merge: true });
+      this.marcarBase(this.state.templates);
       return "";
     } catch (e) {
       console.warn("[Central e-mail] gravação", e);
@@ -3768,7 +3800,9 @@ const CentralEmailApp = {
       this.aviso("Informe o e-mail de destino ou escolha E-mails do contrato.");
       return;
     }
-    const anterior = id ? this.achar(id) : null;
+    // 16/12/2026: a aprovação e a régua vêm do banco (outra pessoa pode ter aprovado/ligado depois que esta tela abriu).
+    let anterior = id ? this.achar(id) : null;
+    if (id) { try { const b = await this.lerRemoto(); const x = b && b.find((t) => String(t.id) === String(id)); if (x) anterior = x; } catch (e) {} }
     const quem = this.eu();
     const retornoN = Math.round(Number((document.getElementById("cem-retorno") || {}).value));
     const item = {
