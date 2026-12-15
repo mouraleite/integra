@@ -1485,6 +1485,26 @@ const ProcessoContraApp = {
       this.pintarLista();
     } catch (e) { console.warn("[Processos] títulos", e); }
   },
+  /** 15/12/2026: títulos do cliente (o do processo primeiro) com a unidade de cada um, para as colunas Título e Unidade. */
+  tituloLista(item) {
+    const prop = String(item.titulo || item.tituloImportado || "").replace(/\D/g, "");
+    const L = (this.titulosCli[String(item.customerId || "").replace(/\D/g, "")] || []).slice();
+    if (prop && !L.some((x) => x.t === prop)) L.unshift({ t: prop, u: "" });
+    if (prop) L.sort((a, b) => (b.t === prop) - (a.t === prop));
+    return L;
+  },
+  /** 15/12/2026: quando o autor da causa não é o cliente do título, diz quem é o cliente e a relação entre os dois. */
+  divergenciaAutor(item) {
+    if (item.poloEmpresa === "autor" || item.autorTipo === "empresa") return null;
+    const cliente = String(item.parteNome || "").trim();
+    const autor = String(item.autorNome || "").replace(/^\d+\s*-\s*/, "").trim();
+    if (!cliente || !autor) return null;
+    const rel = { conjuge: "cônjuge do cliente", secundario: "comprador secundário do contrato" }[item.autorVinculo || ""] || "";
+    const p1 = this.fold(autor).split(/\s+/)[0] || "";
+    const igual = this.fold(cliente) === this.fold(autor) || (!item.autorVinculo && p1 && this.fold(cliente).indexOf(p1) >= 0);
+    if (igual && !rel) return null;
+    return { cliente, relacao: rel };
+  },
   tituloTxt(item) {
     const prop = String(item.titulo || item.tituloImportado || "").replace(/\D/g, "");
     const L = (this.titulosCli[String(item.customerId || "").replace(/\D/g, "")] || []).slice();
@@ -1504,7 +1524,7 @@ const ProcessoContraApp = {
     const q = this.fold(this.filtro).trim();
     const visiveis = !q ? this.itens : this.itens.filter((item) => {
       const lados = this.nomesPartes(item);
-      const blob = this.fold((item.processo || "") + " " + (item.motivo || "") + " " + lados.autor + " " + lados.reu);
+      const blob = this.fold((item.processo || "") + " " + (item.motivo || "") + " " + lados.autor + " " + lados.reu + " " + (item.parteNome || "") + " " + this.tituloLista(item).map((x) => x.t + " " + x.u).join(" "));
       return blob.indexOf(q) >= 0;
     });
     if (!visiveis.length) {
@@ -1532,11 +1552,16 @@ const ProcessoContraApp = {
       const lados = this.nomesPartes(item);
       const etapaTxt = fim ? `<span class="pc-chip is-fim">Encerrado</span>`
         : (info.etapa ? `${this.esc((info.pos ? info.pos + ". " : "") + (info.etapa.nome || ""))}${info.vencida ? ` <span class="pc-chip is-venc">VENCIDA</span>` : ""}` : `<span style="color:#94a3b8;">Fluxo sem etapas</span>`);
-      const tit = this.tituloTxt(item);
+      const tits = this.tituloLista(item);
+      const tVis = tits.slice(0, 3);
+      const mais = tits.length > 3 ? `<div class="pc-sub">+${tits.length - 3} título(s)</div>` : "";
+      const div = this.divergenciaAutor(item);
+      const divHtml = div ? `<div class="pc-rel${div.relacao ? "" : " is-sem"}" title="O autor da causa não é o cliente do título">Cliente do título: <b>${this.esc(div.cliente)}</b> · ${div.relacao ? "autor é " + this.esc(div.relacao) : "relação não identificada"}</div>` : "";
       return `<tr class="pc-linha${info.vencida && !fim ? " is-venc" : ""}" data-pc-abrir="${this.esc(item.id)}" title="Abrir o processo">
-        <td><strong>${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? ` <span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}</td>
+        <td><strong>${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? ` <span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}${divHtml}</td>
         <td>${this.esc(lados.reu)}</td>
-        <td>${tit ? `<span class="pc-tit">${this.esc(tit)}</span>` : `<span style="color:#94a3b8">—</span>`}</td>
+        <td>${tVis.length ? tVis.map((x) => `<div class="pc-tit">${this.esc(x.t)}</div>`).join("") + mais : `<span style="color:#94a3b8">—</span>`}</td>
+        <td>${tVis.length ? tVis.map((x) => `<div>${this.esc(x.u || "—")}</div>`).join("") : `<span style="color:#94a3b8">—</span>`}</td>
         <td class="pc-num">${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
         <td>${this.esc(this.nomeMotivoItem(item))}</td>
         <td>${etapaTxt}</td>
@@ -1548,8 +1573,8 @@ const ProcessoContraApp = {
     box.innerHTML = `<div class="crm-card" style="padding:0;overflow:hidden;">
       <div class="pc-esteira-head"><h3>Processos em andamento</h3><span>${nAnd} em andamento${nVenc ? ` · <b style="color:#b91c1c;">${nVenc} vencido(s)</b>` : ""}</span></div>
       <div style="border:0;border-radius:0;"><table class="cc-table pc-est">
-      <colgroup><col style="width:19%"><col style="width:16%"><col style="width:9%"><col style="width:12%"><col style="width:13%"><col><col style="width:88px"><col style="width:100px">${edita ? `<col style="width:44px">` : `<col style="width:0">`}</colgroup>
-      <thead><tr><th>Autor</th><th>Réu</th><th>Título</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th class="is-center">${edita ? "" : ""}</th></tr></thead>
+      <colgroup><col style="width:19%"><col style="width:14%"><col style="width:64px"><col style="width:84px"><col style="width:12%"><col style="width:13%"><col><col style="width:88px"><col style="width:100px">${edita ? `<col style="width:44px">` : `<col style="width:0">`}</colgroup>
+      <thead><tr><th>Autor</th><th>Réu</th><th>Título</th><th>Unidade</th><th>Processo</th><th>Motivo</th><th>Etapa</th><th>Prazo</th><th class="is-right">Valor da causa</th><th class="is-center">${edita ? "" : ""}</th></tr></thead>
       <tbody>${linhas}</tbody>
     </table></div></div>`;
     box.querySelectorAll("[data-pc-del]").forEach((btn) => {
