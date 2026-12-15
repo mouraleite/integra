@@ -54,6 +54,9 @@ const rotas = {
   "marketing-budget-celular": require("./_lib/morning-warmup"),
   // 10/12/2026: batimento de vendas e distratos (comercial_batimento): rotina das 7h e pedido do app (login).
   "comercial-batimento": require("./_lib/morning-warmup"),
+  // Cartão de crédito: lembrete semanal de despesas sem título (o semanal pelo batimento das 7h; o teste com login).
+  "cartao-lembrete-semanal": require("./_lib/cartao-lembrete"),
+  "cartao-lembrete-teste": require("./_lib/cartao-lembrete"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
@@ -132,7 +135,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa"
 ]);
 
 module.exports.config = {

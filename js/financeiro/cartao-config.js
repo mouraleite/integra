@@ -42,8 +42,9 @@ const CartaoConfigApp = {
     const b = this.base();
     const mapa = new Map();
     const pegar = (nome) => {
-      const k = b.chaveColaborador(nome);
+      let k = b.chaveColaborador(nome);
       if (!k) return null;
+      if (!mapa.has(k)) k = [...mapa.keys()].find((x) => b.mesmaPessoa(x, k)) || k;
       if (!mapa.has(k)) mapa.set(k, { chave: k, nome: "", cartoes: new Map() });
       const m = mapa.get(k);
       const bonito = this.nomeBonito(nome);
@@ -57,6 +58,7 @@ const CartaoConfigApp = {
         const m = pegar(l.portador);
         if (!m) return;
         if (!m.cartoes.has(k)) m.cartoes.set(k, { rotulo: c.rotulo, finais: new Set() });
+        if (!m.email && /@mouraleite\.com\.br$/.test(String(l.email || ""))) m.email = String(l.email);
         if (l.final) m.cartoes.get(k).finais.add(String(l.final));
       });
     });
@@ -76,11 +78,25 @@ const CartaoConfigApp = {
       colaboradores[k] = {
         nome: c.nome || k,
         departamentos: b.depsDoColaborador(c).map((d) => ({ id: String(d.id), nome: d.nome || "" })),
+        tirados: (Array.isArray(c.tirados) ? c.tirados : []).map(String),
+        email: String(c.email || ""),
         cartoes: (Array.isArray(c.cartoes) ? c.cartoes : []).map((x) => ({
           final: String(x.final || ""), nome: String(x.nome || ""),
           centros: (Array.isArray(x.centros) ? x.centros : []).map((cc) => ({ id: String(cc.id), nome: String(cc.nome || "") }))
         }))
       };
+    });
+    // Mesmo colaborador gravado com dois nomes (Clara e Itaú): junta no primeiro.
+    Object.keys(colaboradores).forEach((k) => {
+      const outro = Object.keys(colaboradores).find((x) => x !== k && colaboradores[x] && colaboradores[k] && b.mesmaPessoa(x, k));
+      if (!outro || !colaboradores[k]) return;
+      const a = colaboradores[outro];
+      const c = colaboradores[k];
+      c.departamentos.forEach((d) => { if (!a.departamentos.some((x) => x.id === d.id)) a.departamentos.push(d); });
+      c.cartoes.forEach((x) => { if (!a.cartoes.some((y) => y.final && y.final === x.final)) a.cartoes.push(x); });
+      a.tirados = [...new Set(a.tirados.concat(c.tirados))];
+      if (!a.email) a.email = c.email;
+      delete colaboradores[k];
     });
     const empresas = {};
     Object.keys(CARTOES_CONCILIACAO).forEach((k) => {
@@ -95,7 +111,13 @@ const CartaoConfigApp = {
         if (!lista.some((x) => x.id === String(d.id))) lista.push({ id: String(d.id), nome: d.nome || "" });
       });
     });
-    return { empresas, colaboradores };
+    const lb = dados.lembrete || {};
+    const lembrete = {
+      ativo: !!lb.ativo,
+      diaSemana: lb.diaSemana != null ? Number(lb.diaSemana) : 1,
+      cartoes: Array.isArray(lb.cartoes) ? lb.cartoes.map(String) : ["clara"]
+    };
+    return { empresas, colaboradores, lembrete };
   },
 
   async init() {
@@ -110,6 +132,7 @@ const CartaoConfigApp = {
     await b.carregarConfig();
     await Promise.all(this.apps().map(({ app }) => (app.state.carregado || app.state.carregando ? null : app.carregar())));
     Object.assign(this.state, this.montarRascunho(), { carregando: false });
+    await this.lerStatusLembrete();
     this.render();
     if (!this.state.listaEmp || !this.state.listaDep || !this.state.listaCc) await this.carregarListas();
   },
@@ -188,6 +211,13 @@ const CartaoConfigApp = {
       .ccfg-cc .ml-emp-filter-btn{height:34px;}
       .ccfg-mais{background:none;border:none;color:#1b8253;font-size:.78rem;font-weight:600;cursor:pointer;padding:2px 0;display:inline-flex;align-items:center;gap:4px;}
       .ccfg-mais svg{width:14px;height:14px;}
+      .ccfg-email{display:block;width:100%;max-width:260px;height:32px;box-sizing:border-box;margin-top:4px;font-size:.8rem;}
+      .ccfg-falta{display:block;margin-top:2px;font-size:.72rem;font-weight:600;color:#b45309;}
+      .ccfg-lemb{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end;margin:8px 0;}
+      .ccfg-lemb .ml-sel{width:200px;}
+      .ccfg-lemb .btn{height:40px;margin:0;display:inline-flex;align-items:center;gap:6px;}
+      .ccfg-lemb-cart{display:flex;gap:12px;align-items:center;height:40px;}
+      .ccfg-lemb-msg{margin:6px 0 0;font-size:.82rem;}
       @media (max-width:900px){.ccfg-emp{grid-template-columns:1fr;}}
     </style>`;
   },
@@ -204,10 +234,21 @@ const CartaoConfigApp = {
       open: !!s.aberto[k], query: s.consulta[k] || "", emptyMeansAll: true, emptyLabel: "Todas as empresas", literalAll: true
     }) : ""}</div>`).join("");
     const lista = this.colaboradores();
+    // E-mail sugerido pelo CSV da Clara (só @mouraleite.com.br), mesmo com a lista recolhida; grava ao salvar.
+    lista.forEach((m) => {
+      if (!m.email) return;
+      if (!s.colaboradores[m.chave]) s.colaboradores[m.chave] = { nome: m.nome, departamentos: [], cartoes: [] };
+      const c = s.colaboradores[m.chave];
+      if (!c.email && !c.emailTirado) c.email = m.email;
+    });
     const linhas = lista.map((m, i) => {
       const deps = (s.colaboradores[m.chave] && s.colaboradores[m.chave].departamentos) || [];
+      const ch = this.esc(m.chave).replace(/'/g, "&#39;");
+      const col = s.colaboradores[m.chave];
+      const email = (col && col.email) || "";
       return `<tr>
-        <td>${this.esc(m.nome)}</td>
+        <td>${this.esc(m.nome)}<input type="email" class="ccla-campo ccfg-email" placeholder="E-mail para o lembrete" value="${this.esc(email)}"
+          oninput="CartaoConfigApp.setEmail('${ch}', this.value)">${email ? "" : `<small class="ccfg-falta">Falta o e-mail</small>`}</td>
         <td class="ccfg-dep" style="overflow:visible;">${window.MlEmpresaFilter ? MlEmpresaFilter.html({
           id: "ccfg-dep-" + i, label: "Departamentos", items: (s.listaDep || []).map((d) => ({ id: d.id, label: d.id + " - " + d.nome })),
           selectedIds: deps.map((d) => d.id), open: s.depAberto === m.chave, query: s.depAberto === m.chave ? s.depConsulta : "",
@@ -226,6 +267,7 @@ const CartaoConfigApp = {
           <div class="ccfg-emp">${empresas}</div>
           <p class="ccla-nota">Só os títulos dessas empresas entram na busca da conciliação e nos alertas "pode ser do cartão". Nenhuma marcada = todas as empresas.</p>
         </section>
+        ${this.lembreteHtml(lista)}
         <section class="search-filter-panel tvig-params ccon-config">
           <div class="ccfg-titulo" onclick="CartaoConfigApp.alternarColab()" title="${s.colabAberto ? "Recolher" : "Mostrar"} os colaboradores">
             <h3 class="tvig-section-title">Colaboradores: departamentos e nome dos cartões<small>${lista.length} colaborador(es)</small></h3>
@@ -240,7 +282,7 @@ const CartaoConfigApp = {
           ${lista.length ? `<div class="cc-scroll" style="max-height:none;overflow:visible;">
             <table class="cc-table ccon-table">
               <colgroup><col style="width:24%"><col style="width:38%"><col></colgroup>
-              <thead><tr><th>Colaborador</th><th>Departamento</th><th>Cartões (final · nome · centros de custo)</th></tr></thead>
+              <thead><tr><th>Colaborador e e-mail</th><th>Departamento</th><th>Cartões (final · nome · centros de custo)</th></tr></thead>
               <tbody>${linhas}</tbody>
             </table>
           </div>` : `<div class="tvig-empty">Nenhum colaborador ainda. Importe uma fatura na tela Cartão de crédito ou inclua o nome acima.</div>`}` : ""}
@@ -259,6 +301,9 @@ const CartaoConfigApp = {
 
   ligar(lista) {
     const s = this.state;
+    if (window.MlSelectUnico && document.getElementById("ccfg-lemb-dia")) {
+      MlSelectUnico.bind("ccfg-lemb-dia", { onSelect: (v) => { s.lembrete.diaSemana = Number(v); s.alterado = true; this.render(); } });
+    }
     if (window.MlEmpresaFilter) {
       const todos = () => (s.listaEmp || []).map((e) => e.id);
       Object.keys(CARTOES_CONCILIACAO).forEach((k) => {
@@ -322,7 +367,7 @@ const CartaoConfigApp = {
     const c = s.colaboradores[m.chave];
     if (!Array.isArray(c.cartoes)) c.cartoes = [];
     m.cartoes.forEach((info) => info.finais.forEach((f) => {
-      if (!c.cartoes.some((x) => x.final === f)) c.cartoes.push({ final: f, nome: "" });
+      if (!c.cartoes.some((x) => x.final === f) && (c.tirados || []).indexOf(f) < 0) c.cartoes.push({ final: f, nome: "" });
     }));
     return c.cartoes;
   },
@@ -374,6 +419,7 @@ const CartaoConfigApp = {
     const c = this.state.colaboradores[chave];
     if (!c || !c.cartoes[j]) return;
     c.cartoes[j][campo] = campo === "final" ? String(valor || "").replace(/\D/g, "").slice(0, 4) : String(valor || "");
+    if (campo === "final" && c.tirados) c.tirados = c.tirados.filter((t) => t !== c.cartoes[j].final);
     // Sem redesenhar a tela a cada letra (o cursor não sai do campo); só mostra o botão Descartar.
     if (!this.state.alterado) { this.state.alterado = true; const foco = document.activeElement; this.render(); this.refocar(foco, chave, j, campo); }
   },
@@ -397,6 +443,9 @@ const CartaoConfigApp = {
   tirarCartao(chave, j) {
     const c = this.state.colaboradores[chave];
     if (!c || !c.cartoes[j]) return;
+    // O final tirado não volta sozinho pela fatura importada (fica gravado em "tirados").
+    const f = String(c.cartoes[j].final || "");
+    if (f) c.tirados = [...new Set((c.tirados || []).concat([f]))];
     c.cartoes.splice(j, 1);
     this.state.alterado = true;
     this.render();
@@ -444,6 +493,105 @@ const CartaoConfigApp = {
     this.render();
   },
 
+  setEmail(chave, valor) {
+    const s = this.state;
+    const c = s.colaboradores[chave];
+    if (!c) return;
+    c.email = String(valor || "").trim();
+    // E-mail apagado à mão não volta pela sugestão da fatura.
+    c.emailTirado = !c.email;
+    if (!s.alterado) {
+      s.alterado = true;
+      const foco = document.activeElement;
+      const pos = foco && foco.selectionStart;
+      this.render();
+      const el = [...document.querySelectorAll(".ccfg-email")].find((x) => String(x.getAttribute("oninput") || "").indexOf("'" + chave + "'") >= 0);
+      if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) { /* campo de e-mail sem cursor */ } }
+    }
+  },
+
+  DIAS: ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"],
+
+  /**
+   * Lembrete semanal por e-mail (api/_lib/cartao-lembrete.js): no dia escolhido, às 7h, cada colaborador recebe pela
+   * financeiro@ a lista das compras dele com a situação "Sem título" (a última conferência de cada cartão marcado).
+   */
+  lembreteHtml(lista) {
+    const s = this.state;
+    const lb = s.lembrete || { ativo: false, diaSemana: 1, cartoes: ["clara"] };
+    const semEmail = lista.filter((m) => !((s.colaboradores[m.chave] || {}).email)).map((m) => m.nome);
+    const st = s.lembreteStatus || {};
+    const ultimo = st.ultimoEnvioEm ? "Último envio: " + new Date(st.ultimoEnvioEm).toLocaleString("pt-BR") + (st.ultimoResumo ? " · " + st.ultimoResumo : "") : "";
+    const dia = window.MlSelectUnico ? MlSelectUnico.html({ id: "ccfg-lemb-dia", label: "Dia do envio", items: this.DIAS.map((d, i) => ({ id: String(i), label: d })), selectedId: String(lb.diaSemana), semId: true, semSeta: true }) : "";
+    const cartoes = Object.keys(CARTOES_CONCILIACAO).map((k) => `<label class="ccla-chip"><input type="checkbox" ${lb.cartoes.indexOf(k) >= 0 ? "checked" : ""} onchange="CartaoConfigApp.setLembreteCartao('${k}', this.checked)"> ${this.esc(CARTOES_CONCILIACAO[k].rotulo)}</label>`).join("");
+    return `<section class="search-filter-panel tvig-params ccon-config">
+      <h3 class="tvig-section-title">Lembrete semanal de despesas sem título</h3>
+      <p class="ccla-nota">Toda semana, no dia escolhido (às 7h), cada colaborador recebe pela financeiro@mouraleite.com.br a lista das compras dele que estão "Sem título" no Sienge, conforme a última conferência de cada cartão marcado. Ficam de fora as compras marcadas "sem título (confirmado)" e as do reembolso do Alisson. Quem não tem e-mail cadastrado (abaixo, em Colaboradores) não recebe.</p>
+      <div class="ccfg-lemb">
+        <label class="ccla-chip" style="height:40px;"><input type="checkbox" ${lb.ativo ? "checked" : ""} onchange="CartaoConfigApp.setLembrete('ativo', this.checked)"> Enviar toda semana</label>
+        ${dia}
+        <div><div class="ml-emp-filter-label">Cartões</div><div class="ccfg-lemb-cart">${cartoes}</div></div>
+        <button type="button" class="btn btn-secondary" id="ccfg-lemb-teste" onclick="CartaoConfigApp.testarLembrete()"><i data-lucide="send"></i> Enviar teste para mim</button>
+        <button type="button" class="btn btn-primary" onclick="CartaoConfigApp.salvar()"><i data-lucide="check"></i> Salvar</button>
+      </div>
+      ${this.csvSemEmail() ? `<p class="ccla-aviso">A fatura atual da Clara foi importada antes de o Integra ler a coluna "E-mail do titular". Para preencher os e-mails pelo CSV, importe de novo o CSV da fatura atual na conciliação (as conferências feitas continuam).</p>` : ""}
+      ${semEmail.length ? `<p class="ccla-aviso">Falta o e-mail de ${semEmail.length} colaborador(es): ${this.esc(semEmail.join(", "))}. Sem e-mail, a pessoa não recebe o lembrete. Preencha em Colaboradores, abaixo, e clique em Salvar.</p>` : ""}
+      ${s.lembreteMsg ? `<p class="ccfg-lemb-msg">${s.lembreteMsg}</p>` : ""}
+      ${ultimo ? `<p class="ccla-nota">${this.esc(ultimo)}</p>` : ""}
+    </section>`;
+  },
+
+  /** Fatura atual da Clara importada antes da leitura do e-mail do titular (as linhas não têm o campo email). */
+  csvSemEmail() {
+    const app = window.CartaoConciliacaoApp;
+    const f = app && app.state && app.state.fatura;
+    const compras = f && Array.isArray(f.linhas) ? f.linhas.filter((l) => l.tipo === "compra") : [];
+    return compras.length > 0 && compras.every((l) => l.email === undefined);
+  },
+
+  setLembrete(campo, valor) {
+    this.state.lembrete[campo] = valor;
+    this.state.alterado = true;
+    this.render();
+  },
+
+  setLembreteCartao(k, marcado) {
+    const lista = this.state.lembrete.cartoes.filter((x) => x !== k);
+    if (marcado) lista.push(k);
+    this.state.lembrete.cartoes = lista;
+    this.state.alterado = true;
+    this.render();
+  },
+
+  async lerStatusLembrete() {
+    try {
+      const snap = await window.DadosNucleo.lerConfig("lembrete_status", CONFIG_CARTOES.DOC[0]);
+      const ok = snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists);
+      this.state.lembreteStatus = ok ? (snap.data() || {}) : {};
+    } catch (e) { this.state.lembreteStatus = {}; }
+  },
+
+  /** Manda para quem está logado uma prévia de todos os lembretes (com as configurações já salvas). */
+  async testarLembrete() {
+    const s = this.state;
+    const btn = document.getElementById("ccfg-lemb-teste");
+    if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === "function" ? await auth.getIntegraToken() : "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-Integra-Token"] = token;
+      const res = await fetch("/api/cartao-lembrete-teste", { method: "POST", headers, body: "{}" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.erro || j.error) s.lembreteMsg = `<span style="color:#b91c1c;">Teste falhou: ${this.esc(j.erro || j.error || ("HTTP " + res.status))}</span>`;
+      else if (j.pulou) s.lembreteMsg = `<span style="color:#b45309;">Teste não enviado: ${this.esc(j.pulou)}.</span>`;
+      else s.lembreteMsg = `<span style="color:${j.financeiroLiberada ? "#105436" : "#b45309"};font-weight:700;">Teste enviado para ${this.esc(j.para || "")} com ${j.pessoas || 0} lembrete(s) e ${j.compras || 0} compra(s)${j.financeiroLiberada ? ", pela financeiro@mouraleite.com.br." : ", mas pela caixa padrão (" + this.esc(j.remetente || "") + "): a financeiro@ ainda não está liberada para o Integra."}</span>`;
+    } catch (e) {
+      s.lembreteMsg = `<span style="color:#b91c1c;">Teste falhou: ${this.esc((e && e.message) || e)}</span>`;
+    }
+    this.render();
+  },
+
   descartar() {
     Object.assign(this.state, this.montarRascunho(), { alterado: false, aviso: "" });
     this.render();
@@ -471,9 +619,13 @@ const CartaoConfigApp = {
         final: String(x.final || "").trim(), nome: String(x.nome || "").trim(),
         centros: (x.centros || []).filter((cc) => cc && cc.id).map((cc) => ({ id: String(cc.id), nome: cc.nome || "" }))
       })).filter((x) => x.final && (x.nome || x.centros.length));
-      if (deps.length || cartoes.length) colaboradores[k] = { nome: c.nome, departamentos: deps, cartoes };
+      const tirados = (c && c.tirados || []).filter(Boolean);
+      // Todos os que estão na lista ficam gravados (mesmo sem departamento): deixam de ser "Usuário novo" na conciliação.
+      const email = String(c && c.email || "").trim().toLowerCase();
+      if (c) colaboradores[k] = Object.assign({ nome: c.nome, departamentos: deps, cartoes }, tirados.length ? { tirados } : {}, email ? { email } : {});
     });
     dados.colaboradores = colaboradores;
+    dados.lembrete = { ativo: !!s.lembrete.ativo, diaSemana: Number(s.lembrete.diaSemana), cartoes: s.lembrete.cartoes.slice() };
     dados.por = b.usuario();
     dados.em = new Date().toISOString();
     const nuvem = await b.gravarConfig();
