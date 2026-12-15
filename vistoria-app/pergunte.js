@@ -52,7 +52,7 @@
   function saudacaoTexto() {
     if (est.interno && est.interno.saudacao) return est.interno.saudacao;
     const n = primeiroNomeUsuario();
-    return (n ? "Oi, " + n + "! " : "") + "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
+    return (n ? "Oi, " + n + "! " : "") + "Em que posso te ajudar?";
   }
   // 16/12/2026: retornos das perguntas que o assistente não soube responder (o texto da equipe, organizado).
   function htmlRetornos() {
@@ -164,7 +164,7 @@
       if (id !== falaId) return;
       tocando = null;
       if (est.falando != null) { est.falando = null; pintar(); }
-      if (conversa) convidar();
+      if (conversa && idx !== "s") convidar();
     };
     const curto = (window.FalaNumeros ? window.FalaNumeros.falaNumeros(String(texto)) : String(texto)).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
     try {
@@ -199,7 +199,9 @@
   }
   // Ao abrir sem conversa em andamento, fala a saudação (se a resposta em áudio estiver ligada) e convida a responder pelo microfone.
   let saudouNaAbertura = false;
+  // 15/12/2026: ninguém mandou áudio ainda, então a saudação não é falada (economiza a voz). Só resposta a áudio vira áudio.
   function saudarFalando() {
+    return;
     if (saudouNaAbertura || est.msgs.length || !document.getElementById("pg-folha")) return;
     if (est.interno && est.interno.respostaEmAudio === false) return;
     saudouNaAbertura = true;
@@ -209,7 +211,7 @@
     const mic = document.getElementById("pg-mic"), txt = document.getElementById("pg-txt");
     if (!mic || grav || est.ocupado) return;
     mic.classList.add("convite");
-    if (txt) txt.placeholder = "Toque no 🎤 para responder";
+    if (txt) txt.placeholder = "Digite ou fale no microfone";
   }
 
   /* ---------- PDF (jsPDF + autotable, os mesmos do Integra, carregados só quando pedir) ---------- */
@@ -451,7 +453,7 @@
     el.id = "pg-folha"; el.className = "pg-folha";
     el.innerHTML = `<div class="pg-cab"><b>✨ <span id="pg-nome">${esc((est.interno && est.interno.nome) || "Pergunte ao Integra")}</span></b><button type="button" id="pg-limpar" class="pg-limpar">Nova conversa</button><button type="button" id="pg-fechar" class="pg-fechar" aria-label="Fechar">✕</button></div>
       <div class="pg-lista" id="pg-lista"></div>
-      <form class="pg-form" id="pg-form"><button type="button" class="pg-mic" id="pg-mic" aria-label="Falar a dúvida (até 1 minuto)">🎤</button><textarea id="pg-txt" rows="1" maxlength="3000" placeholder="Escreva ou fale sua dúvida"></textarea><button type="submit" class="btn" id="pg-env" aria-label="Enviar">➤</button></form>
+      <form class="pg-form" id="pg-form"><button type="button" class="pg-mic" id="pg-mic" aria-label="Falar a dúvida (até 1 minuto)">🎤</button><textarea id="pg-txt" rows="1" maxlength="3000" placeholder="Digite ou fale no microfone"></textarea><button type="submit" class="btn" id="pg-env" aria-label="Enviar">➤</button></form>
       <p class="pg-nota">Resposta por IA (Claude), com os dados que o seu perfil do Integra libera. Pode errar: confira antes de repassar. <span id="pg-rest"></span></p>`;
     document.body.appendChild(el);
     document.body.classList.add("pg-aberto");
@@ -490,7 +492,7 @@
     const podeGravar = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
     if (!Reconhecimento && !podeGravar) { mic.hidden = true; return; }
     const nota = (t) => { txt.placeholder = t; };
-    const fim = () => { mic.classList.remove("on"); mic.textContent = "🎤"; nota("Escreva ou fale sua dúvida"); };
+    const fim = () => { mic.classList.remove("on"); mic.textContent = "🎤"; nota("Digite ou fale no microfone"); };
     // 13/12/2026: ao parar a gravação, a mensagem de voz já vai (conversa por áudio); o que estava escrito vai junto.
     const pronto = (dito) => {
       fim();

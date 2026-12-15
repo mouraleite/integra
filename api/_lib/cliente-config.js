@@ -25,7 +25,7 @@ const PADRAO = {
   // 12/12/2026: assistente interno (Pergunte ao Integra, no app de gestão), separado do assistente do cliente.
   interno: {
     nome: "Integra",
-    saudacao: "Oi, {nome}! Em que posso te ajudar? Pode digitar ou mandar um áudio.",
+    saudacao: "Oi, {nome}! Em que posso te ajudar?",
     voz: "pt-BR-AntonioNeural", velocidade: 5, respostaEmAudio: true
   },
   tempos: {

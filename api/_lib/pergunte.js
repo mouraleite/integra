@@ -592,7 +592,7 @@ module.exports = async function handler(req, res) {
       const I = await cfgInt(), pNome = primeiroNome(acesso);
       let saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
       // 13/12/2026: a abertura sempre chama a pessoa pelo nome.
-      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Em que posso te ajudar? Pode digitar ou mandar um áudio.` : "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
+      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Em que posso te ajudar?` : "Em que posso te ajudar?";
       else if (pNome && saudacao.indexOf(pNome) < 0) saudacao = `Oi, ${pNome}! ` + saudacao.replace(/^(Olá|Oi)[!,.]?\s*/i, "");
       Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
       // 16/12/2026: retornos das perguntas que o assistente não soube (mesmo para quem não tem push).
