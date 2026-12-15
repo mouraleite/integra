@@ -53,8 +53,10 @@
 #${ROOT} .or-tab-wrap { overflow-x: auto; }
 #${ROOT} table.cc-table { min-width: 1120px; font-size: .78rem; }
 #${ROOT} table.cc-table th { white-space: nowrap; }
-#${ROOT} table.cc-table td { vertical-align: top; padding: 7px 6px; }
-#${ROOT} table.cc-table td.or-w { white-space: normal; }
+#${ROOT} table.cc-table td { vertical-align: middle; padding: 7px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#${ROOT} table.cc-table td.or-w { white-space: nowrap; }
+#${ROOT} .or-nome-a { color: inherit; text-decoration: none; } #${ROOT} .or-nome-a:hover { text-decoration: underline; }
+#${ROOT} td .or-mini { display: inline; margin-left: 6px; }
 #${ROOT} table.cc-table td.or-a { overflow: visible; }
 #${ROOT} .or-nome { font-weight: 700; color: #0f172a; }
 #${ROOT} .or-mini { font-size: .76rem; color: #64748b; }
@@ -180,7 +182,7 @@
       if (!a) return this.analisando ? `<span class="or-mini">analisando…</span>` : `<span class="or-mini">—</span>`;
       if (a.nivel === "?") return `<span class="or-mini" title="${esc(a.erro || "")}">sem score</span>`;
       const cor = a.nivel === "sim" ? "#15803d" : a.nivel === "cautela" ? "#b45309" : "#475569";
-      return `<span class="or-chip" style="background:${cor}">${esc(a.titulo || "")}</span><div class="or-mini">${a.score == null ? "sem histórico" : "score " + esc(a.score) + " · " + esc(a.faixa || "")}</div>`;
+      return `<span class="or-chip" style="background:${cor}">${esc(a.titulo || "")}</span><span class="or-mini">${a.score == null ? "sem histórico" : esc(a.score) + " · " + esc(a.faixa || "")}</span>`;
     },
 
     render() {
@@ -206,18 +208,18 @@
       const hoje = hojeIso();
       const linha = (g) => {
         const s = sitInfo(g.contato);
-        const prox = g.prox ? `<span class="${g.fu === "vencido" ? "or-venc" : g.fu === "hoje" ? "or-hoje" : ""}">${esc(dataBr(g.prox))}</span>${g.fu === "vencido" ? `<div class="or-mini or-venc">${Math.round((new Date(hoje + "T12:00:00") - new Date(g.prox + "T12:00:00")) / 864e5)} dia(s) de atraso</div>` : g.fu === "hoje" ? `<div class="or-mini">hoje</div>` : ""}` : `<span class="or-mini">${g.aberto ? "—" : "encerrado"}</span>`;
-        const ult = g.ultima ? `${esc(dataBr(String(g.ultima.criado_em).slice(0, 10)))}<div class="or-mini">${g.ultima.houve_contato ? "falou" : "não falou"}${g.ultima.canal ? " · " + esc(canalNome(g.ultima.canal)) : ""}</div>` : `<span class="or-mini">nenhum</span>`;
+        const prox = g.prox ? `<span class="${g.fu === "vencido" ? "or-venc" : g.fu === "hoje" ? "or-hoje" : ""}">${esc(dataBr(g.prox))}</span>${g.fu === "vencido" ? `<span class="or-mini or-venc">${Math.round((new Date(hoje + "T12:00:00") - new Date(g.prox + "T12:00:00")) / 864e5)}d atraso</span>` : g.fu === "hoje" ? `<span class="or-mini">hoje</span>` : ""}` : `<span class="or-mini">${g.aberto ? "—" : "encerrado"}</span>`;
+        const ult = g.ultima ? `${esc(dataBr(String(g.ultima.criado_em).slice(0, 10)))}<span class="or-mini">${g.ultima.houve_contato ? "falou" : "não falou"}${g.ultima.canal ? " · " + esc(canalNome(g.ultima.canal)) : ""}</span>` : `<span class="or-mini">nenhum</span>`;
         return `<tr>
-          <td class="or-w"><span class="or-nome">${esc(g.nome)}</span>${g.qtd > 1 ? `<span class="or-qtd">${g.qtd} lotes quitados</span>` : ""}${g.clienteId ? `<div class="or-mini">código ${esc(g.clienteId)}</div>` : ""}</td>
-          <td class="or-w">${g.lotes.map(esc).join("<br>") || "—"}</td>
+          <td class="or-w" title="${esc(g.nome + (g.clienteId ? " · código " + g.clienteId : "") + (g.qtd > 1 ? " · " + g.qtd + " lotes quitados" : ""))}">${g.clienteId ? `<a href="javascript:void(0)" class="or-nome or-nome-a" data-orficha="${esc(g.k)}" title="Abrir a ficha do cliente">${esc(g.nome)}</a>` : `<span class="or-nome">${esc(g.nome)}</span>`}${g.qtd > 1 ? `<span class="or-qtd">${g.qtd}</span>` : ""}${g.clienteId ? `<span class="or-mini">${esc(g.clienteId)}</span>` : ""}</td>
+          <td class="or-w" title="${esc(g.lotes.join("\n"))}">${g.lotes.length ? esc(g.lotes[0]) + (g.lotes.length > 1 ? ` <span class="or-qtd">+${g.lotes.length - 1}</span>` : "") : "—"}</td>
           <td>${esc(dataBr(g.quitouEm))}</td>
           <td class="or-w">${this.selo(g.analise)}</td>
           <td><span class="or-chip" style="background:${s[2]}">${esc(s[1])}</span></td>
           <td class="or-w">${ult}</td>
           <td class="or-w">${prox}</td>
           <td>${esc(g.responsavel || "—")}</td>
-          <td class="or-a"><div class="or-btns">${g.clienteId ? `<button type="button" data-orficha="${esc(g.k)}">Ficha</button>` : ""}<button type="button" class="is-reg" data-orreg="${esc(g.k)}">Registrar contato</button><button type="button" class="is-desc" data-ordesc="${esc(g.k)}" title="Tira o cliente da lista">Descartar</button></div></td>
+          <td class="or-a"><div class="or-btns"><button type="button" class="is-reg" data-orreg="${esc(g.k)}">Registrar contato</button><button type="button" class="is-desc" data-ordesc="${esc(g.k)}" title="Tira o cliente da lista">Descartar</button></div></td>
         </tr>`;
       };
       const opt = (v, t, cur) => `<option value="${v}"${cur === v ? " selected" : ""}>${t}</option>`;
@@ -235,7 +237,7 @@
           </div>
         </div>
         <div class="or-card">
-          ${L.length ? `<div class="or-tab-wrap"><table class="cc-table"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:7%"><col style="width:11%"><col style="width:10%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:236px"></colgroup><thead><tr><th>Cliente</th><th>Empreendimento · lote</th><th>Quitou em</th><th>Score</th><th>Situação</th><th>Último contato</th><th>Próximo contato</th><th>Responsável</th><th></th></tr></thead>
+          ${L.length ? `<div class="or-tab-wrap"><table class="cc-table"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:7%"><col style="width:11%"><col style="width:10%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:200px"></colgroup><thead><tr><th>Cliente</th><th>Empreendimento · lote</th><th>Quitou em</th><th>Score</th><th>Situação</th><th>Último contato</th><th>Próximo contato</th><th>Responsável</th><th></th></tr></thead>
             <tbody>${L.map(linha).join("")}</tbody></table></div>` : `<div class="or-vazio">${vis.length ? "Nenhum cliente com esses filtros." : "Nenhuma oportunidade de revenda no momento."}</div>`}
           <div class="or-rodape"><span>${L.length} de ${vis.length} cliente(s)${this.analisando ? " · conferindo o score no Sienge…" : ""}</span>
             ${nOc ? `<span>· ${nOc} ocultado(s) pela regra (black list, sub judice, atraso ou score baixo) <a href="#" data-orocultos>ver</a></span>` : ""}
