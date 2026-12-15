@@ -20607,16 +20607,19 @@ function renderCustomerOccurrences() {
     }
 
     let repliesHtml = "";
-    if ((isNotaInterna || isFollowupGestor) && occ.replies && occ.replies.length > 0) {
+    const isPedidoLiberacao = String(occ.id || "").indexOf("reneg-lib-") === 0;
+    if ((isNotaInterna || isFollowupGestor || isPedidoLiberacao) && occ.replies && occ.replies.length > 0) {
       repliesHtml = `<div style="margin-top: 8px; border-left: 2px solid ${isFollowupGestor ? 'rgba(162,28,175,0.4)' : 'rgba(245,158,11,0.4)'}; padding-left: 8px; margin-left: 4px; display: flex; flex-direction: column; gap: 6px;">`;
+      const escR = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       occ.replies.forEach(reply => {
         const rDate = new Date(reply.date).toLocaleString('pt-BR');
+        const recusa = reply.tipo === "recusar";
         repliesHtml += `
-          <div style="background: rgba(255,255,255,0.6); padding: 6px 8px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.05); font-size: 0.75rem;">
+          <div style="background: ${recusa ? "#fef2f2" : "rgba(255,255,255,0.6)"}; padding: 6px 8px; border-radius: 4px; border: 1px solid ${recusa ? "#fecaca" : "rgba(0,0,0,0.05)"}; font-size: 0.75rem;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 0.7rem; color: var(--color-text-muted);">
-              <strong>${reply.tipo === "resposta" ? "Resposta · " : ""}${reply.author}</strong> <span>${rDate}</span>
+              <strong>${reply.tipo === "resposta" ? "Resposta · " : ""}${escR(reply.author)}</strong> <span>${rDate}</span>
             </div>
-            <div style="color: #1e293b; white-space: pre-wrap;">${reply.text}</div>
+            <div style="color: ${recusa ? "#991b1b" : "#1e293b"}; white-space: pre-wrap;">${escR(reply.text)}</div>
           </div>
         `;
       });
@@ -23612,10 +23615,22 @@ window.renegConversaEnviar = async function(id, acao) {
     if (!r.ok || !j.ok) throw new Error((j && j.error) || ("Erro " + r.status));
     p.conversa = (Array.isArray(p.conversa) ? p.conversa : []).concat([j.mensagem]);
     p.aguardando = j.aguardando || "";
+    // 15/12/2026: a mensagem já foi gravada pelo servidor como resposta na ocorrência do pedido; aqui só atualiza a tela.
+    if (j.resposta && window.AppState && AppState.notes) {
+      const lst = AppState.notes[j.resposta.customerId] || [];
+      const occ = lst.find((n) => n && n.id === j.resposta.notaId);
+      if (occ) {
+        occ.replies = (occ.replies || []).concat([j.resposta.reply]);
+        occ.updatedAt = j.resposta.updatedAt;
+        try { localStorage.setItem("crm_moura_notes", JSON.stringify(AppState.notes)); } catch (e) {}
+        if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === j.resposta.customerId) renderCustomerOccurrences();
+      }
+    }
     if (j.status === "recusada") {
       const u = (window.AppState && AppState.currentUser) || {};
       p.status = "recusada"; p.decididoEm = Date.now(); p.decididoPor = u.name || u.email || "";
-      window.registrarOcorrenciaLiberacaoReneg(p, "recusada");
+      // A recusa fica na própria ocorrência do pedido (resposta "RECUSADO"); só cria registro separado se não achou o pedido.
+      if (!j.resposta) window.registrarOcorrenciaLiberacaoReneg(p, "recusada");
       if (typeof renegAplicarFaixaModalidade === "function" && document.getElementById("reneg-payment-method")) { try { renegAplicarFaixaModalidade(); } catch (e) {} }
     }
     window.gravarPedidosLiberacaoLocal();
