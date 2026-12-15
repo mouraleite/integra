@@ -16794,3 +16794,4 @@ button.rel-travado::after { content: " 🔒"; }
 .fcnd-tit .fcnd-tit-erro { color: #b42318; }
 .fcnd-tit a { font-size: 0.7rem; color: #64748b; }
 .fcnd-tit-auto { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #e0f2fe; color: #075985; font-size: 0.65rem; font-weight: 600; }
+.fcnd-acoes { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
