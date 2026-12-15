@@ -390,18 +390,19 @@
        A janela monta os níveis seguintes no clique, lendo this.dados/modoA: enquanto ela está aberta, a tela usa os números
        do recorte e volta ao normal quando ela fecha (MlDetalhe aoFechar). */
     dadosOrig() { return this._escopo ? this._escopo.dados : this.dados; },
-    abrirEscopo(dd, modo, fn) {
+    abrirEscopo(dd, modo, fn, deptId) {
       if (!window.MlDetalhe || !dd) return;
       if (this._escopo) this.fecharEscopo();
-      this._escopo = { dados: this.dados, modoA: this.modoA };
+      this._escopo = { dados: this.dados, modoA: this.modoA, dept: this.dept };
       this.dados = dd; this.modoA = modo === "forecast" ? "forecast" : "orcado";
+      if (deptId != null) this.dept = String(deptId); // cabeçalho e títulos da janela com o nome da área
       try { fn(); } catch (e) { console.error(e); }
       if (document.getElementById("ml-det")) MlDetalhe._aoFechar = () => this.fecharEscopo();
       else this.fecharEscopo();
     },
     fecharEscopo() {
       const k = this._escopo; if (!k) return;
-      this._escopo = null; this.dados = k.dados; this.modoA = k.modoA;
+      this._escopo = null; this.dados = k.dados; this.modoA = k.modoA; this.dept = k.dept;
       if (this._renderPend) { this._renderPend = false; this.render(); }
     },
     /** Abre a janela num item pelo nome (no modo e nos números atuais); sem o item, abre a lista do lado indicado. */
@@ -417,7 +418,7 @@
     janelaArea(id, plano) {
       const ar = (this.dados.areas || []).find((x) => x.id === String(id));
       if (!ar) return;
-      this.abrirEscopo(ar.dd, "orcado", () => this.abrirNoD("plano", plano == null ? null : plano, ar.n.v > 0 ? "acima" : "abaixo"));
+      this.abrirEscopo(ar.dd, "orcado", () => this.abrirNoD("plano", plano == null ? null : plano, ar.n.v > 0 ? "acima" : "abaixo"), ar.id);
     },
     janelaCentroPlano(centro, plano) {
       this.comModo("orcado", () => this.abrirItem("centro", centro));
@@ -431,7 +432,7 @@
       if (!sel) return;
       if (areaId != null) {
         const pa = this.versaoPorArea(sel), x = (pa || []).find((z) => z.id === String(areaId));
-        if (x) this.abrirEscopo(x.dd, "forecast", () => this.abrirNoD("plano", null, x.fc > x.orc ? "acima" : "abaixo"));
+        if (x) this.abrirEscopo(x.dd, "forecast", () => this.abrirNoD("plano", null, x.fc > x.orc ? "acima" : "abaixo"), x.id);
         return;
       }
       this.abrirEscopo(sel.dd, "forecast", () => this.abrirNoD("plano", plano));
