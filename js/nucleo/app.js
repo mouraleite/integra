@@ -29006,6 +29006,8 @@ window.handleDistratoChoiceChange = function() {
     isPermuta,
     permutaAbatimento: (window._distPermutaState && window._distPermutaState.selection) || null
   };
+  AppState.currentDistratoResult.permutaNovoLote = isPermuta ? distPermutaNovoLoteCalc() : null;
+  if (AppState.currentDistratoResult.permutaNovoLote) distPermutaNovoLoteAtualizarConta();
   if (typeof window.syncDistratoExpenseDocs === "function") window.syncDistratoExpenseDocs();
   if (typeof window.syncDistratoPermutaAbatimentoUi === "function") window.syncDistratoPermutaAbatimentoUi();
   if (document.querySelector(".dist-permuta-inst-check") && typeof window.onDistratoPermutaInstToggle === "function") {
@@ -29182,6 +29184,8 @@ function distPermutaRemainingCash() {
   const isPermuta = !!(document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked);
   const target = distPermutaTargetRefund();
   if (!isPermuta) return target;
+  const novoLote = distPermutaNovoLoteCalc();
+  if (novoLote) return novoLote.restituir;
   const books = Object.keys((window._distPermutaState && window._distPermutaState.books) || {}).map(function(id) {
     return window._distPermutaState.books[id];
   }).filter(function(b) { return b && !b.loading && (Number(b.saldoPresente) || 0) > 0.009; });
@@ -31212,10 +31216,14 @@ window.loadDistratoPermutaContracts = async function() {
         selectEl.innerHTML = `<option value="">Nenhum outro contrato CT ativo</option>`;
         selectEl.disabled = true;
       }
-      if (box) box.innerHTML = `<div style="font-size:0.85rem;color:#9a3412;">Este cliente não possui outro contrato ativo para abatimento.</div>`;
-      const body = document.getElementById("dist-permuta-parcelas-body");
-      if (body) body.innerHTML = `<div style="padding:16px;text-align:center;color:#9a3412;font-size:0.85rem;">Este cliente não possui outro contrato ativo para abatimento.</div>`;
+      // Sem outro contrato: a restituição pode ser usada como parte do pagamento de um lote disponível do empreendimento.
+      window.distPermutaNovoLoteCarregar();
+      if (typeof window.distPermutaMostrarProposta === "function") window.distPermutaMostrarProposta();
       return;
+    }
+    if (window._distPermutaState.novoLote) {
+      window._distPermutaState.novoLote = null;
+      if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaNovoLote = null;
     }
     if (selectEl) selectEl.disabled = false;
     if (box) {
@@ -31232,6 +31240,288 @@ window.loadDistratoPermutaContracts = async function() {
     selectEl.disabled = false;
   }
 };
+
+/* ---------- Distrato com permuta para um lote disponível (15/12/2026) ----------
+   Quando o cliente não tem outro contrato ativo para abater, ele pode escolher um lote disponível (estoque comercial "D")
+   do mesmo empreendimento. A restituição vira crédito no preço do lote novo (até o valor do lote); o saldo do lote vira
+   novo contrato e, se a restituição passar do valor do lote, a sobra é devolvida ao cliente.
+   Mesma fonte da Permuta de lote (PermutaLote.carregarUnidades em js/cobranca/permuta-lote.js). */
+function distPermutaRound2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+function distPermutaUnidadeAtual() {
+  return (AppState.units && g_distSale && g_distSale.unitId && AppState.units[g_distSale.unitId]) || {};
+}
+
+function distPermutaEnterpriseId() {
+  const unit = distPermutaUnidadeAtual();
+  const limpo = (v) => {
+    const s = String(v == null ? "" : v).split(",")[0].trim();
+    return (s && s !== "N/D" && s !== "undefined" && s !== "null") ? s : "";
+  };
+  const ccDe = (raw) => {
+    const parts = String(raw || "").split("-").filter(Boolean);
+    if (!parts.length) return "";
+    const cc = parts[/^u$/i.test(parts[0]) ? 1 : 0] || "";
+    return /^\d{1,6}$/.test(cc) ? cc : "";
+  };
+  return limpo(unit.enterpriseId) || limpo(unit.costCenterId)
+    || limpo(g_distSale && g_distSale.enterpriseId) || limpo(g_distSale && g_distSale.costCenterId)
+    || ccDe(g_distSale && g_distSale.unitId) || ccDe(unit.id)
+    || limpo(AppState.currentCostCenterId);
+}
+
+function distPermutaNomeEmpreendimento() {
+  const unit = distPermutaUnidadeAtual();
+  try {
+    if (typeof window.resolveLoteamentoName === "function") {
+      const n = window.resolveLoteamentoName(unit, g_distSale);
+      if (n) return String(n).trim();
+    }
+  } catch (e) {}
+  const cab = typeof window.cabecalhoCalculoDistrato === "function" ? window.cabecalhoCalculoDistrato(g_distSale, unit) : {};
+  return String((cab && cab.enterpriseName) || (g_distSale && g_distSale.enterpriseName) || "").trim();
+}
+
+function distPermutaParseValor(v) {
+  if (typeof v === "number") return v;
+  let s = String(v == null ? "" : v).replace(/R\$\s*/i, "").replace(/\s/g, "");
+  if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function distPermutaFold(v) {
+  return String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Lote novo escolhido + conta (crédito, saldo, a restituir) com a restituição atual. null se nada escolhido. */
+function distPermutaNovoLoteCalc() {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl || nl.selId == null) return null;
+  const u = (nl.unidades || []).find((x) => String(x.id) === String(nl.selId));
+  if (!u) return null;
+  const refund = distPermutaRound2(distPermutaTargetRefund());
+  const valorLote = distPermutaRound2(nl.valorLote);
+  return {
+    unidadeId: u.id,
+    nome: u.nome,
+    area: u.area || 0,
+    empreendimento: nl.empreendimento || "",
+    enterpriseId: nl.enterpriseId || "",
+    valorTabela: distPermutaRound2(u.valor),
+    valorLote: valorLote,
+    credito: distPermutaRound2(Math.min(refund, valorLote)),
+    saldo: distPermutaRound2(Math.max(0, valorLote - refund)),
+    restituir: distPermutaRound2(Math.max(0, refund - valorLote))
+  };
+}
+
+window.distPermutaNovoLoteCarregar = function() {
+  const st = window._distPermutaState || (window._distPermutaState = {});
+  const enterpriseId = distPermutaEnterpriseId();
+  const nl = st.novoLote = {
+    unidades: [], carregando: true, erro: "", busca: "", selId: null, valorLote: 0,
+    enterpriseId: enterpriseId, empreendimento: distPermutaNomeEmpreendimento()
+  };
+  if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaNovoLote = null;
+  distPermutaNovoLoteMontar();
+  nl.promise = (async () => {
+    const fetchFn = window.siengeFetchWithRetry;
+    if (!enterpriseId || typeof fetchFn !== "function") {
+      nl.erro = "Não identifiquei o empreendimento deste contrato para listar os lotes disponíveis.";
+      nl.carregando = false;
+      distPermutaNovoLotePintarLista();
+      return;
+    }
+    const todas = [];
+    const limit = 200;
+    try {
+      for (let offset = 0; offset < 5000; offset += limit) {
+        const data = await fetchFn("/units?limit=" + limit + "&offset=" + offset + "&enterpriseId=" + encodeURIComponent(enterpriseId) + "&additionalData=NONE");
+        const rows = (data && (data.results || data.availables)) || [];
+        if (!rows.length) break;
+        todas.push.apply(todas, rows);
+        if (rows.length < limit) break;
+      }
+    } catch (e) {
+      console.error("[Distrato permuta] Erro ao listar lotes disponíveis", e);
+      if (!window._distPermutaState || window._distPermutaState.novoLote !== nl) return;
+      nl.erro = "Não foi possível listar os lotes disponíveis do empreendimento.";
+      nl.carregando = false;
+      distPermutaNovoLotePintarLista();
+      return;
+    }
+    if (!window._distPermutaState || window._distPermutaState.novoLote !== nl) return;
+    const unit = distPermutaUnidadeAtual();
+    const atualNomes = new Set([g_distSale && g_distSale.unitName, unit.name, unit.unitName]
+      .map((v) => String(v || "").replace(/^U-/i, "").trim().toUpperCase()).filter(Boolean));
+    const atualIds = new Set();
+    [g_distSale && g_distSale.unitId, unit.id, unit.unitId].forEach((v) => {
+      const s = String(v == null ? "" : v).trim();
+      if (!s) return;
+      atualIds.add(s);
+      const ult = s.split("-").filter(Boolean).pop();
+      if (ult && /^\d+$/.test(ult)) atualIds.add(ult);
+    });
+    nl.unidades = todas.filter((u) => String(u.commercialStock || "").toUpperCase() === "D").filter((u) => {
+      const nome = String(u.name || "").trim().toUpperCase();
+      return nome && !atualNomes.has(nome) && !atualIds.has(String(u.id));
+    }).map((u) => ({
+      id: u.id,
+      nome: String(u.name || "").trim(),
+      area: Number(u.totalArea || u.privateArea || u.indexedPrivateArea || u.landArea || u.terrainArea) || 0,
+      valor: Number(u.totalSellingValue || u.indexedValue || u.value || u.terrainValue) || 0
+    })).sort((a, b) => a.nome.localeCompare(b.nome, "pt", { numeric: true }));
+    nl.carregando = false;
+    distPermutaNovoLotePintarLista();
+  })();
+  return nl.promise;
+};
+
+function distPermutaNovoLoteMontar() {
+  const box = document.getElementById("dist-permuta-contracts");
+  const body = document.getElementById("dist-permuta-parcelas-body");
+  const abas = document.getElementById("dist-permuta-abas");
+  if (abas) { abas.hidden = true; abas.innerHTML = ""; }
+  const nl = (window._distPermutaState && window._distPermutaState.novoLote) || {};
+  if (box) {
+    box.innerHTML = `
+      <div style="font-size:0.8rem;color:#9a3412;">Este cliente não possui outro contrato ativo para abatimento.</div>
+      <div style="padding:8px;border:1px solid #fdba74;border-radius:6px;background:#fff;">
+        <div style="font-weight:800;color:#9a3412;margin-bottom:2px;">Abater num lote disponível do empreendimento</div>
+        <div style="font-size:0.75rem;color:#9a3412;margin-bottom:6px;">${nl.empreendimento ? distPermutaEsc(nl.empreendimento) + " · " : ""}A restituição entra como parte do pagamento do lote escolhido; o saldo do lote vira novo contrato.</div>
+        <input type="search" id="dist-permuta-nl-busca" class="form-control" placeholder="Buscar quadra/lote" autocomplete="off" oninput="distPermutaNovoLoteBuscar(this.value)" style="width:100%;margin-bottom:6px;">
+        <div id="dist-permuta-nl-lista" style="max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:4px;"></div>
+      </div>`;
+  }
+  if (body) body.innerHTML = `<div id="dist-permuta-nl-resumo"></div>`;
+  distPermutaNovoLotePintarLista();
+  distPermutaNovoLotePintarResumo();
+}
+
+function distPermutaNovoLotePintarLista() {
+  const el = document.getElementById("dist-permuta-nl-lista");
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!el || !nl) return;
+  if (nl.carregando) {
+    el.innerHTML = `<div class="dist-permuta-nl-loading" style="padding:12px;text-align:center;color:#64748b;font-size:0.85rem;display:flex;align-items:center;justify-content:center;gap:8px;">
+      <span style="width:14px;height:14px;border:2px solid #fdba74;border-top-color:#ea580c;border-radius:50%;display:inline-block;animation:spin 0.8s linear infinite;"></span>
+      Carregando lotes disponíveis…</div>`;
+    return;
+  }
+  if (nl.erro) {
+    el.innerHTML = `<div class="dist-permuta-nl-erro" style="padding:10px;color:#b91c1c;font-size:0.85rem;">${distPermutaEsc(nl.erro)}
+      <button type="button" class="btn btn-secondary btn-sm" style="margin-left:6px;" onclick="distPermutaNovoLoteCarregar()">Tentar de novo</button></div>`;
+    return;
+  }
+  const termos = distPermutaFold(nl.busca).split(/[^a-z0-9]+/).filter(Boolean);
+  const lista = (nl.unidades || []).filter((u) => {
+    if (!termos.length) return true;
+    const nome = distPermutaFold(u.nome);
+    return termos.every((t) => nome.indexOf(t) >= 0);
+  });
+  if (!(nl.unidades || []).length) {
+    el.innerHTML = `<div style="padding:10px;color:#9a3412;font-size:0.85rem;">Não há lote disponível neste empreendimento.</div>`;
+    return;
+  }
+  if (!lista.length) {
+    el.innerHTML = `<div style="padding:10px;color:#64748b;font-size:0.85rem;">Nenhum lote disponível com esse filtro.</div>`;
+    return;
+  }
+  el.innerHTML = lista.slice(0, 300).map((u) => {
+    const sel = String(u.id) === String(nl.selId);
+    return `<label class="dist-permuta-nl-item" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid ${sel ? "#ea580c" : "#fed7aa"};border-radius:6px;background:${sel ? "#fff7ed" : "#fff"};cursor:pointer;font-size:0.85rem;">
+      <input type="radio" name="dist-permuta-nl" value="${distPermutaEsc(u.id)}" ${sel ? "checked" : ""} onchange="distPermutaNovoLoteEscolher(this.value)">
+      <span style="flex:1;font-weight:700;color:#9a3412;">${distPermutaEsc(u.nome)}</span>
+      <span style="color:#475569;">${u.area ? u.area.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²" : "área n/d"}</span>
+      <span style="min-width:110px;text-align:right;font-weight:700;color:#0f172a;">${u.valor ? distPermutaFmt(u.valor) : "sem tabela"}</span>
+    </label>`;
+  }).join("") + (lista.length > 300 ? `<div style="font-size:0.75rem;color:#64748b;padding:4px;">Mostrando 300 de ${lista.length}. Refine a busca.</div>` : "");
+}
+
+window.distPermutaNovoLoteBuscar = function(v) {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl) return;
+  nl.busca = String(v || "");
+  distPermutaNovoLotePintarLista();
+};
+
+window.distPermutaNovoLoteEscolher = function(id) {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl) return;
+  const u = (nl.unidades || []).find((x) => String(x.id) === String(id));
+  if (!u) return;
+  nl.selId = u.id;
+  nl.valorLote = distPermutaRound2(u.valor);
+  distPermutaNovoLotePintarLista();
+  distPermutaNovoLotePintarResumo();
+  distPermutaNovoLoteAplicar();
+};
+
+window.distPermutaNovoLoteValor = function(v) {
+  const nl = window._distPermutaState && window._distPermutaState.novoLote;
+  if (!nl) return;
+  nl.valorLote = distPermutaRound2(Math.max(0, distPermutaParseValor(v)));
+  distPermutaNovoLoteAplicar();
+};
+
+/** Monta o campo "Valor do lote" do lote escolhido (uma vez por escolha, para não perder o foco ao digitar). */
+function distPermutaNovoLotePintarResumo() {
+  const el = document.getElementById("dist-permuta-nl-resumo");
+  if (!el) return;
+  const r = distPermutaNovoLoteCalc();
+  if (!r) {
+    el.innerHTML = `<div style="padding:16px;color:#94a3b8;text-align:center;font-size:0.85rem;">Escolha um lote disponível para usar a restituição como parte do pagamento.</div>`;
+    return;
+  }
+  el.innerHTML = `<div style="padding:12px;display:flex;flex-direction:column;gap:10px;">
+    <div style="font-weight:800;color:#9a3412;">Lote ${distPermutaEsc(r.nome)}${r.area ? " · " + r.area.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²" : ""}</div>
+    <div>
+      <label for="dist-permuta-nl-valor" style="font-size:0.8rem;font-weight:600;color:#334155;display:block;margin-bottom:4px;">Valor do lote (R$)</label>
+      <input type="text" id="dist-permuta-nl-valor" class="form-control" inputmode="decimal" style="width:180px;font-weight:700;" value="${r.valorLote ? r.valorLote.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}" placeholder="0,00" oninput="distPermutaNovoLoteValor(this.value)">
+      <div style="font-size:0.72rem;color:#64748b;margin-top:2px;">${r.valorTabela ? "Preço de tabela: " + distPermutaFmt(r.valorTabela) + ". Pode ajustar." : "Sem preço de tabela: informe o valor negociado."}</div>
+    </div>
+    <div id="dist-permuta-nl-conta"></div>
+  </div>`;
+  distPermutaNovoLoteAtualizarConta();
+}
+
+function distPermutaNovoLoteAtualizarConta() {
+  const el = document.getElementById("dist-permuta-nl-conta");
+  if (!el) return;
+  const r = distPermutaNovoLoteCalc();
+  if (!r) { el.innerHTML = ""; return; }
+  const linha = (rot, val, cor, id) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dashed #fed7aa;"><span>${rot}</span><strong id="${id}" style="${cor ? "color:" + cor + ";" : ""}">${val}</strong></div>`;
+  el.innerHTML = `<div style="font-size:0.85rem;color:#334155;">
+    ${linha("Restituição do distrato", distPermutaFmt(distPermutaTargetRefund()), "", "dist-permuta-nl-refund")}
+    ${linha("Crédito da restituição no lote novo", distPermutaFmt(r.credito), "#166534", "dist-permuta-nl-credito")}
+    ${linha("Saldo a pagar no lote novo (novo contrato)", distPermutaFmt(r.saldo), "#9a3412", "dist-permuta-nl-saldo")}
+    ${r.restituir > 0.009 ? linha("A restituir ao cliente (restituição maior que o lote)", distPermutaFmt(r.restituir), "#1d4ed8", "dist-permuta-nl-restituir") : ""}
+    ${!(r.valorLote > 0.009) ? `<div style="color:#b91c1c;font-weight:700;margin-top:4px;">Informe o valor do lote.</div>` : ""}
+  </div>`;
+}
+
+/** Grava o lote novo no resultado do distrato e atualiza devolução/agenda. */
+function distPermutaNovoLoteAplicar() {
+  const r = distPermutaNovoLoteCalc();
+  if (AppState.currentDistratoResult) AppState.currentDistratoResult.permutaNovoLote = r;
+  distPermutaNovoLoteAtualizarConta();
+  if (typeof window.syncDistratoPermutaAbatimentoUi === "function") window.syncDistratoPermutaAbatimentoUi();
+}
+
+/** Frase do termo: restituição usada como parte do pagamento do lote novo. */
+function distPermutaNovoLoteTextoTermo(r, empreendimento) {
+  if (!r) return "";
+  const emp = String(empreendimento || r.empreendimento || "").trim();
+  let txt = "O valor da restituição, " + distPermutaValorComExtenso(r.credito) + ", será utilizado como parte do pagamento do lote "
+    + r.nome + (emp ? " do empreendimento " + emp : "");
+  if (r.saldo > 0.009) txt += ", cujo saldo de " + distPermutaValorComExtenso(r.saldo) + " será objeto de novo contrato.";
+  else txt += ", que fica integralmente pago com esse valor.";
+  if (r.restituir > 0.009) txt += " O saldo de " + distPermutaValorComExtenso(r.restituir) + " será restituído ao(à) PROMITENTE COMPRADOR(A).";
+  return txt;
+}
 
 function distPermutaEsc(v) {
   return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -31804,6 +32094,26 @@ function distPermutaPropostaDados() {
       })
     };
   }).filter((l) => l.parcelas.length);
+  const novoLote = livros.length ? null : distPermutaNovoLoteCalc();
+  if (novoLote) {
+    return {
+      titulo: distPermutaTituloAtual(),
+      customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
+      restituicao: Math.round((Number(distPermutaTargetRefund()) || 0) * 100) / 100,
+      selecionadoVp: novoLote.credito,
+      falta: 0,
+      sobraDinheiro: novoLote.restituir,
+      calculo: {
+        totalPaid: Number(res.totalPaid) || 0,
+        totalMulta: Number(res.totalMulta) || 0,
+        outrasDeducoes: Number(res.outrasDeducoes) || 0,
+        restituicaoTotal: Number(res.restituicaoTotal) || 0,
+        refundNet: Number(res.refundNet) || 0
+      },
+      livros: [],
+      novoLote: novoLote
+    };
+  }
   return {
     titulo: distPermutaTituloAtual(),
     customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
@@ -31857,7 +32167,18 @@ function distPermutaMemoriaHtml(d, validaAte) {
       </table>`;
   }).join("");
   const residuo = resumoResiduo.map((r) => `<p style="margin:6px 0;">* Parcela de resíduo ${esc(r.p.number)} do título ${esc(r.titulo)}: valor original ${f(r.p.original)} − abatido ${f(r.p.abatido)} = <strong>${f(r.p.novoValor)}</strong>, que passa a ser o valor da parcela.</p>`).join("");
-  const fecho = d.sobraDinheiro > 0.009
+  const nlm = d.novoLote || null;
+  const secaoNovoLote = nlm ? `<div style="font-weight:bold;font-size:11pt;margin:16px 0 4px;">2. Permuta para lote disponível do empreendimento</div>
+    <table style="width:100%;border-collapse:collapse;">
+      ${linha("Lote escolhido", esc(nlm.nome) + (nlm.empreendimento ? " · " + esc(nlm.empreendimento) : "") + (nlm.area ? " · " + Number(nlm.area).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " m²" : ""))}
+      ${linha("Valor do lote", f(nlm.valorLote))}
+      ${linha("Crédito da restituição no lote", f(nlm.credito))}
+      ${linha("Saldo a pagar no lote (novo contrato)", f(nlm.saldo))}
+      ${nlm.restituir > 0.009 ? linha("A restituir ao cliente", f(nlm.restituir)) : ""}
+    </table>` : "";
+  const fecho = nlm
+    ? esc(distPermutaNovoLoteTextoTermo(nlm))
+    : d.sobraDinheiro > 0.009
     ? `A restituição quita os títulos da permuta e sobra ${f(d.sobraDinheiro)}, devolvidos em dinheiro.`
     : (d.falta > 0.009 ? `Falta alocar ${f(d.falta)} da restituição.` : "A restituição foi integralmente abatida nas parcelas acima, sem excedente.");
   return `<div style="font-family:'Times New Roman',serif;color:#111;font-size:10.5pt;line-height:1.4;">
@@ -31875,14 +32196,15 @@ function distPermutaMemoriaHtml(d, validaAte) {
     <table style="width:100%;border-collapse:collapse;">${calc}
       <tr style="font-weight:bold;background:#f1f5f9;"><td style="padding:6px;border-top:1px solid #000;border-bottom:1px solid #000;">Restituição negociada (usada na permuta)</td><td style="padding:6px;border-top:1px solid #000;border-bottom:1px solid #000;text-align:right;">${f(d.restituicao)}</td></tr>
     </table>
-    <div style="font-weight:bold;font-size:11pt;margin:16px 0 2px;">2. Parcelas abatidas na permuta (a valor presente)</div>
+    ${nlm ? secaoNovoLote : `<div style="font-weight:bold;font-size:11pt;margin:16px 0 2px;">2. Parcelas abatidas na permuta (a valor presente)</div>
     <div style="font-size:9.5pt;color:#333;">Vencidas pelo valor atualizado e a vencer com o desconto comercial. Parcelas em sequência, da primeira e/ou da última.</div>
     ${tabelas}
-    ${residuo}
+    ${residuo}`}
     <div style="font-weight:bold;font-size:11pt;margin:16px 0 4px;">3. Resumo</div>
     <table style="width:100%;border-collapse:collapse;">
       ${linha("Restituição negociada", f(d.restituicao))}
-      ${linha("Total abatido a valor presente", f(d.selecionadoVp))}
+      ${linha(nlm ? "Crédito no lote " + esc(nlm.nome) : "Total abatido a valor presente", f(d.selecionadoVp))}
+      ${nlm ? linha("Saldo do lote (novo contrato)", f(nlm.saldo)) : ""}
       ${d.sobraDinheiro > 0.009 ? linha("Devolução em dinheiro", f(d.sobraDinheiro)) : ""}
       ${d.falta > 0.009 ? linha("Falta alocar", f(d.falta), "#b91c1c") : ""}
     </table>
@@ -31911,13 +32233,17 @@ window.gravarPropostaPermuta = async function(btn) {
   const isPermuta = !!(document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked);
   if (!isPermuta || !g_distSale || !g_distCustomer) { alert("Abra o distrato com permuta a partir de um contrato."); return; }
   const d = distPermutaPropostaDados();
-  if (!d.livros.length) { alert("Marque as parcelas da permuta antes de gravar a proposta."); return; }
+  if (!d.livros.length && !d.novoLote) { alert("Marque as parcelas da permuta (ou escolha um lote disponível) antes de gravar a proposta."); return; }
+  if (d.novoLote && !(d.novoLote.valorLote > 0.009)) { alert("Informe o valor do lote escolhido para a permuta."); return; }
   if (!d.customerId) { alert("Cliente não identificado."); return; }
   const hoje = renegIsoHoje();
   const validaAte = renegMaisDiasUteis(hoje, PERMUTA_PROP_DIAS_UTEIS);
+  const nlp = d.novoLote;
   const msg = "Gravar a proposta de distrato com permuta do título " + d.titulo + "?\n\n"
-    + "Restituição " + distPermutaFmt(d.restituicao) + " abatida em " + d.livros.reduce((s, l) => s + l.parcelas.length, 0) + " parcela(s)"
-    + (d.falta > 0.009 ? " (falta alocar " + distPermutaFmt(d.falta) + ")" : "") + ".\n"
+    + (nlp
+      ? "Permuta para o lote " + nlp.nome + ": restituição " + distPermutaFmt(d.restituicao) + ", crédito " + distPermutaFmt(nlp.credito) + " no lote de " + distPermutaFmt(nlp.valorLote) + ", saldo " + distPermutaFmt(nlp.saldo) + " em novo contrato" + (nlp.restituir > 0.009 ? ", a restituir " + distPermutaFmt(nlp.restituir) : "")
+      : "Restituição " + distPermutaFmt(d.restituicao) + " abatida em " + d.livros.reduce((s, l) => s + l.parcelas.length, 0) + " parcela(s)"
+        + (d.falta > 0.009 ? " (falta alocar " + distPermutaFmt(d.falta) + ")" : "")) + ".\n"
     + "A proposta vale até " + renegIsoBr(validaAte) + " (" + PERMUTA_PROP_DIAS_UTEIS + " dias úteis), fica registrada nas ocorrências com a memória de cálculo em PDF e aparece na fila como Negociação Distrato Permuta.";
   const ok = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(msg) : confirm(msg);
   if (!ok) return;
@@ -31939,7 +32265,12 @@ window.gravarPropostaPermuta = async function(btn) {
       const nums = l.parcelas.map((p) => p.number + (p.parcial ? " (resíduo: novo valor " + distPermutaFmt(p.novoValor) + ")" : "")).join(", ");
       return "título " + l.billId + ": parcelas " + nums;
     }).join("; ");
-    const texto = "Proposta de distrato com permuta gravada - título " + d.titulo + ".\n"
+    const texto = nlp
+      ? "Proposta de distrato com permuta gravada - título " + d.titulo + ", permuta para o lote " + nlp.nome + (nlp.empreendimento ? " (" + nlp.empreendimento + ")" : "") + ".\n"
+        + "Restituição negociada " + distPermutaFmt(d.restituicao) + "; valor do lote " + distPermutaFmt(nlp.valorLote) + "; crédito da restituição " + distPermutaFmt(nlp.credito)
+        + "; saldo a pagar no lote novo " + distPermutaFmt(nlp.saldo) + " (novo contrato)" + (nlp.restituir > 0.009 ? "; a restituir ao cliente " + distPermutaFmt(nlp.restituir) : "") + ".\n"
+        + "Proposta válida até " + renegIsoBr(validaAte) + " (" + PERMUTA_PROP_DIAS_UTEIS + " dias úteis)." + (anexos.length ? " Memória de cálculo anexada." : "")
+      : "Proposta de distrato com permuta gravada - título " + d.titulo + ".\n"
       + "Restituição negociada " + distPermutaFmt(d.restituicao) + "; abatido a valor presente " + distPermutaFmt(d.selecionadoVp)
       + (d.falta > 0.009 ? "; falta alocar " + distPermutaFmt(d.falta) : "") + (d.sobraDinheiro > 0.009 ? "; devolução em dinheiro " + distPermutaFmt(d.sobraDinheiro) : "") + ".\n"
       + "Parcelas: " + parcelasTxt + ".\n"
@@ -31992,7 +32323,9 @@ window.distPermutaMostrarProposta = function() {
   const anexo = (v.nota.attachments || [])[0];
   box.hidden = false;
   box.innerHTML = `<strong>Proposta de permuta gravada em ${renegIsoBr(String(v.nota.date || "").slice(0, 10))}${p.criadaPor ? " por " + distPermutaEsc(p.criadaPor) : ""}, válida até ${renegIsoBr(p.validaAte)}.</strong>
-    Restituição ${distPermutaFmt(p.restituicao)} · abatido ${distPermutaFmt(p.selecionadoVp)} em ${(p.livros || []).map((l) => "título " + distPermutaEsc(l.billId)).join(", ")}.
+    Restituição ${distPermutaFmt(p.restituicao)} · ${p.novoLote
+      ? "permuta para o lote " + distPermutaEsc(p.novoLote.nome) + " (crédito " + distPermutaFmt(p.novoLote.credito) + ", saldo " + distPermutaFmt(p.novoLote.saldo) + " em novo contrato)"
+      : "abatido " + distPermutaFmt(p.selecionadoVp) + " em " + (p.livros || []).map((l) => "título " + distPermutaEsc(l.billId)).join(", ")}.
     <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
       <button type="button" class="btn btn-secondary btn-sm" onclick="restaurarPropostaPermuta()">Restaurar proposta</button>
       ${anexo && anexo.url ? `<a class="btn btn-secondary btn-sm" href="${String(anexo.url).replace(/"/g, "&quot;")}" target="_blank" rel="noopener">Ver PDF da proposta</a>` : ""}
@@ -32007,6 +32340,21 @@ window.restaurarPropostaPermuta = async function() {
   if (!v) { alert("Não há proposta de permuta no prazo para este título."); return; }
   const p = v.p;
   const st = window._distPermutaState || (window._distPermutaState = {});
+  if (p.novoLote) {
+    if (!st.novoLote) window.distPermutaNovoLoteCarregar();
+    if (st.novoLote && st.novoLote.promise) { try { await st.novoLote.promise; } catch (e) {} }
+    const nlr = window._distPermutaState && window._distPermutaState.novoLote;
+    const achou = nlr && (nlr.unidades || []).find((u) => String(u.id) === String(p.novoLote.unidadeId));
+    if (!achou) { alert("O lote " + p.novoLote.nome + " da proposta não está mais disponível. Escolha outro lote."); return; }
+    window.distPermutaNovoLoteEscolher(achou.id);
+    nlr.valorLote = distPermutaRound2(p.novoLote.valorLote);
+    distPermutaNovoLotePintarResumo();
+    distPermutaNovoLoteAplicar();
+    const difR = Math.abs((Number(distPermutaTargetRefund()) || 0) - (Number(p.restituicao) || 0));
+    alert("Proposta restaurada: lote " + achou.nome + " com valor de " + distPermutaFmt(p.novoLote.valorLote) + "."
+      + (difR > 0.05 ? "\n\nA restituição na tela (" + distPermutaFmt(distPermutaTargetRefund()) + ") é diferente da gravada (" + distPermutaFmt(p.restituicao) + "). Confira o cálculo do distrato." : ""));
+    return;
+  }
   for (const l of (p.livros || [])) {
     const chk = document.querySelector('input[data-bill="' + l.billId + '"][onchange*="onDistratoPermutaBookToggle"]');
     if (chk) chk.checked = true;
@@ -33555,7 +33903,14 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
   };
 
   const isPermutaNow = isPermuta;
-  if (isPermutaNow) {
+  const novoLoteSel = isPermutaNow ? distPermutaNovoLoteCalc() : null;
+  if (isPermutaNow && novoLoteSel) {
+    if (!(novoLoteSel.valorLote > 0.009)) {
+      window.setDistratoAba("negociacao");
+      alert("Na permuta para um lote disponível, informe o valor do lote escolhido.");
+      return;
+    }
+  } else if (isPermutaNow) {
     const loteSel = distVal("dist-permuta-contract") || distVal("dist-novo-lote");
     const sel = (window._distPermutaState && window._distPermutaState.selection) || {};
     const insts = (sel.installments && sel.installments.length) ? sel.installments : [];
@@ -33705,13 +34060,21 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
         })(g_distCustomer.cpfCnpj);
     const instQty = results.instQty || Number(document.getElementById('dist-restitution-installments')?.value) || 1;
     const instVal = results.refundInstallment || 0;
-    const valorAbatimento = Number((results.permutaAbatimento && results.permutaAbatimento.selectedVp) || (window._distPermutaState && window._distPermutaState.selection && window._distPermutaState.selection.selectedVp) || 0);
+    const nlDoc = isPermuta ? distPermutaNovoLoteCalc() : null;
+    const valorAbatimento = nlDoc ? nlDoc.credito : Number((results.permutaAbatimento && results.permutaAbatimento.selectedVp) || (window._distPermutaState && window._distPermutaState.selection && window._distPermutaState.selection.selectedVp) || 0);
     const valorSaldoRest = Number(results.refundCash != null ? results.refundCash : distPermutaRemainingCash());
     const hasRestituicao = !isPermuta && Number(valorLiq) > 0.009;
     const hasPermutaSaldo = isPermuta && valorSaldoRest > 0.009;
     const iniciativa = distVal("dist-iniciativa") || "cliente";
     const permDoc = distPermutaTextoDocumento(results.extraDebits);
-    const novoLoteRaw = distVal("dist-novo-lote") || permDoc.PERMUTA_CONTRATOS;
+    const nlTexto = nlDoc ? distPermutaNovoLoteTextoTermo(nlDoc, empName) : "";
+    if (nlDoc) {
+      // Permuta para lote disponível: sem parcelas abatidas; os campos de contratos/parcelas viram o texto do lote novo.
+      permDoc.PERMUTA_CONTRATOS = "o lote " + nlDoc.nome + (empName || nlDoc.empreendimento ? " do empreendimento " + (empName || nlDoc.empreendimento) : "");
+      permDoc.PERMUTA_PARCELAS = "parte do pagamento do lote " + nlDoc.nome;
+      permDoc.hasParcial = false;
+    }
+    const novoLoteRaw = nlDoc ? nlDoc.nome : (distVal("dist-novo-lote") || permDoc.PERMUTA_CONTRATOS);
     const hasNovoLote = !!(novoLoteRaw && novoLoteRaw !== '____');
     let clausesReady = applyDistratoConditionals(clauses, {
       hasPermuta: isPermuta,
@@ -33724,6 +34087,11 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       iniciativa,
       hasConjuge: !!(window.legalSpouseRecord && window.legalSpouseRecord(g_distCustomer))
     });
+    if (nlDoc) {
+      clausesReady = String(clausesReady || "")
+        .replace(/5\.2\. O valor apurado a título de restituição será utilizado[^\n]*/, "5.2. {{PERMUTA_NOVO_LOTE_TEXTO}}")
+        .replace(/(5\.3\.\s*)[^\n]*?o saldo remanescente de/i, "$1O saldo remanescente de");
+    }
     clausesReady = (typeof window.upgradeCredorPlaceholdersToPreamble === "function")
       ? window.upgradeCredorPlaceholdersToPreamble(clausesReady)
       : clausesReady;
@@ -33757,6 +34125,7 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       NOVO_LOTE: novoLoteRaw || '____',
       PERMUTA_CONTRATOS: permDoc.PERMUTA_CONTRATOS,
       PERMUTA_PARCELAS: permDoc.PERMUTA_PARCELAS,
+      PERMUTA_NOVO_LOTE_TEXTO: nlTexto,
       PERMUTA_PARCIAL_TEXTO: permDoc.PERMUTA_PARCIAL_TEXTO,
       TEXTO_DEDUCOES_PERMUTA: isPermuta ? permDoc.TEXTO_DEDUCOES_PERMUTA : '',
       TESTEMUNHA_1_NOME: w1.nome || t.test1Nome || '________________',

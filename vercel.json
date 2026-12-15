@@ -150,6 +150,10 @@
       "schedule": "*/30 2-9 * * *"
     },
     {
+      "path": "/api/painel-pagamentos-rotina",
+      "schedule": "20 11 * * *"
+    },
+    {
       "path": "/api/carteira-rotina",
       "schedule": "10,40 12 * * *"
     },

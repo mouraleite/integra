@@ -3097,12 +3097,11 @@ const ParametrizacaoParceiroApp = {
   navPassosHtml(p, tab) {
     const passos = this.passos(p);
     const i = passos.findIndex((x) => x.id === tab);
-    const ant = i > 0 ? passos[i - 1] : null;
     const prox = i >= 0 && i < passos.length - 1 ? passos[i + 1] : null;
-    if (!ant && !prox) return "";
     return `<div class="pp-nav-passos">
-      ${ant ? `<button type="button" class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.setDetailTab('${ant.id}')"><i data-lucide="arrow-left"></i> ${this.esc(ant.label)}</button>` : "<span></span>"}
-      ${prox ? `<button type="button" class="btn btn-primary" onclick="ParametrizacaoParceiroApp.setDetailTab('${prox.id}')">Próximo: ${this.esc(prox.label)} <i data-lucide="arrow-right"></i></button>` : ""}
+      ${prox
+        ? `<button type="button" class="btn btn-primary" onclick="ParametrizacaoParceiroApp.setDetailTab('${prox.id}')">Próximo passo › ${this.esc(prox.label)}</button>`
+        : `<button type="button" class="btn btn-outline" onclick="ParametrizacaoParceiroApp.voltarConsulta()">Concluir e voltar para a lista</button>`}
     </div>`;
   },
 
@@ -3281,43 +3280,44 @@ const ParametrizacaoParceiroApp = {
     if (!this.items.length) {
       return `<div class="pp-lista-vazia">Nenhuma prestação de contas cadastrada.</div>`;
     }
-    const lista = this.itensFiltrados();
-    if (!lista.length) return `<div class="pp-lista-vazia">Nenhuma prestação encontrada com esses filtros.</div>`;
-    const linhas = lista.map((p) => {
-      const nCc = (p.obras || []).reduce((acc, o) => acc + (o.costCenters || []).filter(c => c.inAccount).length, 0);
-      const obras = (p.obras || []).map(o => o.code).filter(Boolean).join(", ") || "—";
+    const todas = this.itensFiltrados();
+    const comFalta = todas.filter((p) => this.pendencias(p).length);
+    const soPend = this.listaPend === "pend";
+    const lista = soPend ? comFalta : todas;
+    const filtroBtn = (id, txt) => `<button type="button" class="pp-res-filtro-btn${(id === "pend") === soPend ? " is-on" : ""}" onclick="ParametrizacaoParceiroApp.listaPend='${id}';ParametrizacaoParceiroApp.renderListOnly()">${txt}</button>`;
+    const barra = `<div class="pp-res-barra">
+        <span class="pp-res-total">${lista.length} ${lista.length === 1 ? "prestação" : "prestações"}</span>
+        <div class="pp-res-filtro" role="group" aria-label="Filtrar por situação">
+          ${filtroBtn("", "Todas · " + todas.length)}
+          ${filtroBtn("pend", "Com pendência · " + comFalta.length)}
+        </div>
+      </div>`;
+    if (!lista.length) return barra + `<div class="pp-lista-vazia">${soPend && todas.length ? "Nenhuma prestação com pendência. Tudo configurado." : "Nenhuma prestação encontrada com esses filtros."}</div>`;
+    const cards = lista.map((p) => {
+      const nObras = (p.obras || []).length;
+      const obras = (p.obras || []).map(o => o.code).filter(Boolean).join(", ");
       const pessoas = (p.socios || []).filter(s => s && s.id);
       const nPessoas = pessoas.length;
-      const rateioTxt = [...new Set((p.obras || []).map(o => o.defaultPartnerShare + "%"))].join(" / ") || "sem rateio";
-      const nEmp = this.sociosPorPapel(p, "empreendedor").length;
-      const nTerr = this.sociosPorPapel(p, "terrenista").length;
-      const shares = this.isSociedade(p)
-        ? (nPessoas + " sócios · " + this.fmtPct(this.totalSociosPct(p)) + "%")
-        : (this.isMista(p)
-          ? (nEmp + " empreendedores · " + nTerr + (nTerr === 1 ? " terrenista · " : " terrenistas · ") + rateioTxt)
-          : (nPessoas + (nPessoas === 1 ? " parceiro · " : " parceiros · ") + rateioTxt));
+      const rotPessoa = nPessoas === 1 ? this.rotuloCredor(p) : this.rotuloCredor(p, true).toLowerCase();
       const faltas = this.pendencias(p);
       const selo = faltas.length
-        ? `<span class="pp-selo is-falta" title="${this.esc(faltas.map((f) => f.texto).join(" · "))}">Falta ${faltas.length === 1 ? "1 item" : faltas.length + " itens"}</span>`
-        : `<span class="pp-selo is-ok">Completa</span>`;
+        ? `<span class="pp-card-status is-falta" title="${this.esc(faltas.map((f) => f.texto).join(" · "))}">⚠ ${faltas.length} ${faltas.length === 1 ? "pendência" : "pendências"}</span>`
+        : `<span class="pp-card-status is-ok">✓ Completa</span>`;
       const nomesSocios = pessoas.map((s) => s.name).filter(Boolean);
-      const sub = nomesSocios.length ? `<div class="pp-res-sub">${this.esc(nomesSocios.slice(0, 4).join(", "))}${nomesSocios.length > 4 ? " e mais " + (nomesSocios.length - 4) : ""}</div>` : "";
-      return `<tr onclick="ParametrizacaoParceiroApp.select('${p.id}')">
-        <td><span class="pp-res-emp">${this.esc(p.companyId)}</span> ${this.esc(p.companyName || this.nomeEmpresa(p.companyId))}</td>
-        <td><b>${this.esc(p.partnerName)}</b>${sub}</td>
-        <td><span class="pp-lista-tipo">${this.esc(this.kindLabel(p))}</span></td>
-        <td>${this.esc(obras)}</td>
-        <td class="pp-res-num">${nCc}</td>
-        <td>${this.esc(shares)}</td>
-        <td>${selo}</td>
-        <td class="pp-res-acoes"><button type="button" title="Editar" onclick="event.stopPropagation();ParametrizacaoParceiroApp.select('${p.id}')"><i data-lucide="pencil"></i></button></td>
-      </tr>`;
+      return `<button type="button" class="pp-card${faltas.length ? " is-falta" : ""}" onclick="ParametrizacaoParceiroApp.select('${p.id}')">
+        <span class="pp-card-topo">
+          <span class="pp-lista-tipo">${this.esc(this.kindLabel(p))}</span>
+          ${selo}
+        </span>
+        <span class="pp-card-nome">${this.esc(p.partnerName || "Sem nome")}</span>
+        <span class="pp-card-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName || this.nomeEmpresa(p.companyId))}</span>
+        <span class="pp-card-nums">
+          <span title="${this.esc(obras || "Nenhuma obra")}"><b>${nObras}</b> ${nObras === 1 ? "obra" : "obras"}${obras ? " (" + this.esc(obras) + ")" : ""}</span>
+          <span title="${this.esc(nomesSocios.join(", "))}"><b>${nPessoas}</b> ${this.esc(rotPessoa)}</span>
+        </span>
+      </button>`;
     }).join("");
-    return `<div class="pp-res-total">${lista.length} ${lista.length === 1 ? "prestação" : "prestações"}</div>
-      <div class="pp-res-wrap"><table class="pp-res">
-        <thead><tr><th>Empresa</th><th>Parceiro / sócio</th><th>Tipo</th><th>Obras</th><th>C.C.</th><th>Rateio / participação</th><th>Situação</th><th>Ações</th></tr></thead>
-        <tbody>${linhas}</tbody>
-      </table></div>`;
+    return barra + `<div class="pp-cards">${cards}</div>`;
   },
 
   consultaHtml() {
@@ -3461,6 +3461,19 @@ const ParametrizacaoParceiroApp = {
     </div>`;
   },
 
+  /** Uma linha dizendo para que serve cada passo (só texto de tela). */
+  serveDoPasso(p, id) {
+    const sociedade = this.isSociedade(p);
+    if (id === "credor") return sociedade
+      ? "Quem são os sócios, quanto cada um tem e em qual conta recebe."
+      : (this.isMista(p) ? "Quem recebe (empreendedores e terrenistas), em quais contas e em que dia." : "Quem recebe o dinheiro, em qual conta e em que dia.");
+    if (id === "obras") return "Quais obras e centros de custo entram na conta da prestação.";
+    if (id === "rateio") return sociedade
+      ? "Na sociedade não há rateio por conta: o resultado é todo dos sócios."
+      : "Quanto de cada conta do DFC é do parceiro, obra por obra.";
+    return "Quem é o parceiro, de qual empresa e qual o tipo da prestação.";
+  },
+
   detailHtml(p) {
     const obra = this.currentObra(p);
     const inAccount = ((obra && obra.costCenters) || []).filter(c => c.inAccount);
@@ -3473,21 +3486,31 @@ const ParametrizacaoParceiroApp = {
     const faltasDe = (id) => faltas.filter((f) => f.aba === id).length + (id === "rateio" && !sociedade && !nObras ? 1 : 0);
     const btn = (passo, n) => {
       const nf = faltasDe(passo.id);
-      const marca = nf ? `<span class="pp-passo-falta" title="${nf} pendência${nf === 1 ? "" : "s"}">${nf}</span>` : `<span class="pp-passo-ok">✓</span>`;
-      return `<button type="button" role="tab" aria-selected="${tab === passo.id}" class="ml-tab pp-passo${tab === passo.id ? " is-active" : ""}" onclick="ParametrizacaoParceiroApp.setDetailTab('${passo.id}')"><span class="pp-passo-n">${n}</span> ${passo.label} ${marca}</button>`;
+      const on = tab === passo.id;
+      const marca = nf
+        ? `<span class="pp-passo-falta" title="${nf} pendência${nf === 1 ? "" : "s"}">${nf}</span>`
+        : `<span class="pp-passo-ok" title="Pronto">✓</span>`;
+      const sub = nf ? `${nf} ${nf === 1 ? "pendência" : "pendências"}` : "Pronto";
+      return `<button type="button" role="tab" aria-selected="${on}" class="pp-passo${on ? " is-active" : ""}${nf ? " is-falta" : " is-ok"}" onclick="ParametrizacaoParceiroApp.setDetailTab('${passo.id}')">
+          <span class="pp-passo-n">${n}</span>
+          <span class="pp-passo-txt"><span class="pp-passo-rot">${this.esc(passo.label)}</span><span class="pp-passo-sub">${sub}</span></span>
+          ${marca}
+        </button>`;
     };
     let body = "";
     if (tab === "credor") body = this.credorTabHtml(p);
     else if (tab === "obras") body = this.obrasTabHtml(p, obra, sociedade, inAccount);
     else if (tab === "rateio") body = (obra || sociedade) ? this.matrixHtml(p) : this.needObraHtml();
     else body = this.geralTabHtml(p, sociedade);
-    const faltasHtml = !faltas.length ? "" : `<details class="pp-faltas"${this._faltasFechado ? "" : " open"} ontoggle="ParametrizacaoParceiroApp._faltasFechado=!this.open">
-        <summary><i data-lucide="alert-triangle"></i> Falta configurar (${faltas.length})</summary>
-        <ul>${faltas.map((f) => {
+    const faltasHtml = !faltas.length ? "" : `<div class="pp-falta-strip" role="status">
+        <span class="pp-falta-strip-rot"><i data-lucide="alert-triangle"></i> Falta:</span>
+        ${faltas.map((f) => {
           const passo = passos.find((x) => x.id === f.aba) || passos[0];
-          return `<li><span>${this.esc(f.texto)}</span><button type="button" onclick="ParametrizacaoParceiroApp.setDetailTab('${passo.id}')">Ir para ${this.esc(passo.label)}</button></li>`;
-        }).join("")}</ul>
-      </details>`;
+          return `<button type="button" class="pp-falta-link" title="Ir para ${this.esc(passo.label)}" onclick="ParametrizacaoParceiroApp.setDetailTab('${passo.id}')">${this.esc(f.texto)}</button>`;
+        }).join(`<span class="pp-falta-sep">·</span>`)}
+      </div>`;
+    const atual = passos.find((x) => x.id === tab) || passos[0];
+    const nAtual = passos.indexOf(atual) + 1;
     return `
       <div style="display:flex;flex-direction:column;gap:0;min-width:0;">
         <div class="pp-cab">
@@ -3498,17 +3521,23 @@ const ParametrizacaoParceiroApp = {
               <span class="pp-lista-tipo">${this.kindLabel(p)}</span>
               <span><i data-lucide="building-2"></i> ${nObras} obra${nObras === 1 ? "" : "s"}</span>
               <span><i data-lucide="users"></i> ${nSocios} ${nSocios === 1 ? this.rotuloCredor(p) : this.rotuloCredor(p, true).toLowerCase()}</span>
-              ${faltas.length ? `<span class="pp-selo is-falta">Falta ${faltas.length === 1 ? "1 item" : faltas.length + " itens"}</span>` : `<span class="pp-selo is-ok">Configuração completa</span>`}
+              ${faltas.length ? `<span class="pp-selo is-falta">⚠ ${faltas.length === 1 ? "1 pendência" : faltas.length + " pendências"}</span>` : `<span class="pp-selo is-ok">✓ Completa</span>`}
             </div>
           </div>
           <div class="pp-salvo"><i data-lucide="cloud"></i> <span id="pp-salvo">${this.esc(this.textoSalvo())}</span></div>
         </div>
         ${faltasHtml}
-        <div class="ml-tabs pp-passos" role="tablist" style="margin-bottom:16px;">
-          ${passos.map((x, i) => btn(x, i + 1)).join("")}
+        <div class="pp-det-grid">
+          <nav class="pp-passos-v" role="tablist" aria-label="Passos da configuração">
+            <div class="pp-passos-v-tit">Passos</div>
+            ${passos.map((x, i) => btn(x, i + 1)).join("")}
+          </nav>
+          <div class="pp-det-corpo">
+            <div class="pp-serve"><span class="pp-serve-n">Passo ${nAtual} · ${this.esc(atual.label)}</span> <span class="pp-serve-txt">Para que serve: ${this.esc(this.serveDoPasso(p, atual.id))}</span></div>
+            ${body}
+            ${this.navPassosHtml(p, tab)}
+          </div>
         </div>
-        ${body}
-        ${this.navPassosHtml(p, tab)}
       </div>
     `;
   },
@@ -3534,6 +3563,11 @@ const ParametrizacaoParceiroApp = {
     </div>`;
   },
 
+  /** Explicação longa recolhida num "ⓘ Como funciona" pequeno. */
+  comoFuncionaHtml(texto) {
+    return `<details class="pp-saiba pp-como"><summary>ⓘ Como funciona</summary><p>${texto}</p></details>`;
+  },
+
   geralTabHtml(p, sociedade) {
     const empresas = this.empresasEditaveis(p);
     const input = "width:100%;max-width:100%;height:36px;border:1px solid #e2e8f0;border-radius:6px;padding:0 10px;box-sizing:border-box;background:#fff;";
@@ -3541,8 +3575,8 @@ const ParametrizacaoParceiroApp = {
       <div class="crm-card" style="padding:16px;overflow:hidden;">
         <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;">
           <div>
-            <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Dados gerais</h3>
-            <p style="margin:0;font-size:0.78rem;color:#64748b;">Empresa, nome do parceiro e o tipo da prestação de contas.</p>
+            <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Quem é o parceiro?</h3>
+            <p style="margin:0;font-size:0.78rem;color:#64748b;">Empresa, nome e tipo da prestação de contas.</p>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px;min-width:0;">
@@ -3559,8 +3593,8 @@ const ParametrizacaoParceiroApp = {
           <div>
             <div style="font-size:0.75rem;font-weight:700;color:#475569;margin-bottom:6px;">Tipo</div>
             ${this.tiposHtml("pp-kind", this.kindOf(p), "ParametrizacaoParceiroApp.escolherTipo('%K')")}
-            <details class="pp-saiba">
-              <summary>Saiba mais sobre ${this.esc(this.kindLabel(p).toLowerCase())}</summary>
+            <details class="pp-saiba pp-como">
+              <summary>ⓘ Como funciona</summary>
             <p style="margin:8px 0 0;font-size:0.78rem;color:#64748b;line-height:1.4;">
               ${p.kind === "sociedade"
                 ? "Sociedade: não aplica rateio por obra. Cada sócio tem um percentual de participação e recebe pela distribuição de lucro."
@@ -3573,14 +3607,17 @@ const ParametrizacaoParceiroApp = {
         </div>
       </div>
       ${this.isSociedade(p) ? this.baseDistribuicaoHtml(p) : ""}
-      ${this.retencaoSaldoHtml(p)}
-      <div class="crm-card pp-perigo">
-        <div>
-          <strong>Excluir esta prestação de contas</strong>
-          <span>Apaga só a configuração de ${this.esc(p.partnerName)}. Pede confirmação antes.</span>
+      <details class="pp-mais"${this._maisAberto || this.retencaoSaldoCfg(p).ativo ? " open" : ""} ontoggle="ParametrizacaoParceiroApp._maisAberto=this.open">
+        <summary>Mais opções <span>retenção de saldo e excluir</span></summary>
+        ${this.retencaoSaldoHtml(p)}
+        <div class="crm-card pp-perigo">
+          <div>
+            <strong>Excluir esta prestação de contas</strong>
+            <span>Apaga só a configuração de ${this.esc(p.partnerName)}. Pede confirmação antes.</span>
+          </div>
+          <button class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.removeCurrent()">Excluir</button>
         </div>
-        <button class="btn btn-secondary" onclick="ParametrizacaoParceiroApp.removeCurrent()">Excluir</button>
-      </div>
+      </details>
     `;
   },
 
@@ -3696,8 +3733,9 @@ const ParametrizacaoParceiroApp = {
         <p style="margin:8px 0 0;font-size:0.74rem;color:#64748b;">O título sai da empresa ${this.esc(p.companyId)} para este credor, na conta bancária padrão dele no Sienge.</p>`;
     return `
       <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
-        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Parte da empresa na distribuição</h3>
-        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">Para parceria em empresa própria (SPE): o que não é do parceiro também entra na distribuição, e a prestação mostra 100% do resultado.</p>
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Quanto fica com a empresa?</h3>
+        <p style="margin:0 0 6px;font-size:0.78rem;color:#64748b;line-height:1.4;">A parte que não é do parceiro aparece na distribuição?</p>
+        <div style="margin:0 0 10px;">${this.comoFuncionaHtml("Para parceria em empresa própria (SPE): o que não é do parceiro também entra na distribuição, e a prestação mostra 100% do resultado.")}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${opcao("nenhum", "Não mostrar", "Só a parte do parceiro, como no Alexandre e no Tadeu.")}
           ${opcao("transferencia", "Por transferência", "Aparece com o aviso de transferência e não gera título (ex.: Taguaí).")}
@@ -3729,8 +3767,8 @@ const ParametrizacaoParceiroApp = {
       </label>`;
     return `
       <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
-        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Valor a distribuir</h3>
-        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">De onde sai o saldo a distribuir na prestação de contas.</p>
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Quanto distribuir?</h3>
+        <p style="margin:0 0 10px;font-size:0.78rem;color:#64748b;line-height:1.4;">De onde sai o valor a distribuir na prestação de contas.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${opcao("saldo", "Saldo em conta", "Saldo inicial + receita - despesas = saldo da conta da parceria no fim do mês.")}
           ${opcao("resultado", "Resultado do mês", "Só receita - despesas do mês, sem considerar o saldo anterior.")}
@@ -3778,8 +3816,9 @@ const ParametrizacaoParceiroApp = {
       <div class="crm-card" style="padding:16px;overflow:hidden;margin-top:12px;">
         <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">
           <div>
-            <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Retenção de saldo</h3>
-            <p style="margin:0;font-size:0.78rem;color:#64748b;line-height:1.4;">Guarda parte do saldo para o fluxo de caixa do mês seguinte. Não é regra: só aparece na prestação (aba Retenção de saldo) quando estiver ligada.</p>
+            <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Guardar parte do saldo para o mês seguinte?</h3>
+            <p style="margin:0;font-size:0.78rem;color:#64748b;line-height:1.4;">Retenção de saldo. Opcional: só vale quando estiver ligada.</p>
+            ${this.comoFuncionaHtml("Guarda parte do saldo para o fluxo de caixa do mês seguinte. Não é regra: só aparece na prestação (aba Retenção de saldo) quando estiver ligada.")}
           </div>
           <label class="moura-switch" style="flex-shrink:0;">
             <input type="checkbox" ${cfg.ativo ? "checked" : ""} onchange="ParametrizacaoParceiroApp.setRetencaoSaldo('ativo', this.checked)" aria-label="Ligar retenção de saldo">
@@ -3929,7 +3968,7 @@ const ParametrizacaoParceiroApp = {
     };
     return `
       <div class="crm-card" style="padding:16px;">
-        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">${papel === "empreendedor" ? "Credores empreendedores" : (papel === "terrenista" ? "Credores terrenistas" : pessoas + " (credores)")}</h3>
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Para quem vai o dinheiro?${papel === "empreendedor" ? " · Empreendedores" : (papel === "terrenista" ? " · Terrenistas" : "")}</h3>
         <p style="margin:0 0 12px;font-size:0.78rem;color:#64748b;">${papel === "empreendedor"
           ? "Cada um informa a parte dele na fatia dos empreendedores. As despesas bancárias ficam 100% com eles, mesmo quando a tarifa do boleto é rateada pelo centro de custo."
           : (papel === "terrenista"
@@ -3997,8 +4036,9 @@ const ParametrizacaoParceiroApp = {
     const destino = p.contaDistribuicao || "";
     return `
       <div class="crm-card" style="padding:16px;margin-bottom:12px;">
-        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Contas da prestação mista</h3>
-        <p style="margin:0 0 12px;font-size:0.78rem;color:#64748b;line-height:1.45;">O terrenista tem ${this.esc(this.fmtPctCurto(terr))}% da parceria e é pago na conta de origem. No mesmo dia, cada empreendedor é transferido, separado, para a conta de distribuição. Nessa conta ficam o imposto e as despesas administrativas dos 30 dias seguintes, na proporção de cada sócio.</p>
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Em quais contas cai o dinheiro?</h3>
+        <p style="margin:0 0 6px;font-size:0.78rem;color:#64748b;line-height:1.45;">Conta do terrenista e conta da distribuição dos empreendedores.</p>
+        <div style="margin:0 0 12px;">${this.comoFuncionaHtml("O terrenista tem " + this.esc(this.fmtPctCurto(terr)) + "% da parceria e é pago na conta de origem. No mesmo dia, cada empreendedor é transferido, separado, para a conta de distribuição. Nessa conta ficam o imposto e as despesas administrativas dos 30 dias seguintes, na proporção de cada sócio.")}</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
           <label style="font-size:0.72rem;font-weight:700;color:#475569;">Conta do terrenista
             <input value="${this.esc(origem)}" onchange="ParametrizacaoParceiroApp.setContaMista('contaTerrenista', this.value)"
@@ -4054,8 +4094,9 @@ const ParametrizacaoParceiroApp = {
     };
     return `
       <div class="crm-card" style="padding:16px;">
-        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Credor (título a pagar)</h3>
-        <p style="margin:0 0 12px;font-size:0.78rem;color:#64748b;">Busque o credor por nome, CPF ou CNPJ, como na consulta de clientes. Os dados bancários vêm do cadastro do Sienge (mesmo GET do assistente de contas a pagar).</p>
+        <h3 style="margin:0 0 4px;font-size:0.95rem;color:var(--color-primary);">Para quem vai o dinheiro?</h3>
+        <p style="margin:0 0 6px;font-size:0.78rem;color:#64748b;">Credor do título a pagar. Busque por nome, CPF ou CNPJ.</p>
+        <div style="margin:0 0 12px;">${this.comoFuncionaHtml("A busca funciona como na consulta de clientes. Os dados bancários vêm do cadastro do Sienge (mesmo GET do assistente de contas a pagar).")}</div>
         ${cred.id ? `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 12px;">
             <div>
@@ -4110,7 +4151,7 @@ const ParametrizacaoParceiroApp = {
     return `
       <div class="crm-card pp-obras">
         <div class="pp-obras-intro">
-          <h3>Obras deste terrenista</h3>
+          <h3>Quais obras entram na conta?</h3>
           <p>1. Digite o código da obra (ex.: 133) e clique em Incluir obra. 2. Escolha a obra abaixo e marque os centros que entram na prestação de contas.</p>
         </div>
         ${this.obraChipsHtml(p, sociedade)}
@@ -4332,7 +4373,7 @@ const ParametrizacaoParceiroApp = {
   matrixHtml(p) {
     if (this.isSociedade(p)) {
       return `<div class="crm-card" style="padding:18px;background:#f8fafc;">
-        <h3 style="margin:0 0 6px;font-size:0.95rem;color:var(--color-primary);">Sem rateio — sociedade</h3>
+        <h3 style="margin:0 0 6px;font-size:0.95rem;color:var(--color-primary);">Precisa de rateio? Não, é sociedade</h3>
         <p style="margin:0;font-size:0.82rem;color:#64748b;line-height:1.45;">
           Nesta SPE não se aplica percentual por centro de custo. O resultado da operação é dos sócios e segue distribuição de lucro.
         </p>
@@ -4354,6 +4395,7 @@ const ParametrizacaoParceiroApp = {
             <i data-lucide="folder-tree" style="width:16px;height:16px;"></i>
             Rateio DFC — obra ${this.esc(obra && obra.code)} · ${this.esc(visao.name)}
           </span>
+          <details class="pp-saiba pp-como"><summary>ⓘ Como funciona</summary>
           <div class="pp-legenda">
             <span><i class="pp-leg-barra"></i> parte do parceiro</span>
             <span><b>Fora</b> não entra no rateio</span>
@@ -4362,6 +4404,7 @@ const ParametrizacaoParceiroApp = {
             <span>Campo vazio usa o padrão da obra (${def}%)</span>
             <span>Contas 1.xxx entram como receita e 2.xxx como despesa</span>
           </div>
+          </details>
           <div class="pp-rateio-ferr">
             <div class="pp-busca">
               <i data-lucide="search"></i>

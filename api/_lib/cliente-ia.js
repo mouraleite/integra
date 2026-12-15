@@ -330,7 +330,9 @@ function criar(ctx) {
     if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }
     if (nome === "informe_rendimentos") { acoes.push({ tipo: "informe" }); return { mostrado_ao_cliente: "botão Informe de rendimentos" }; }
     if (nome === "abrir_atendimento") {
-      acoes.push({ tipo: "atendimento", assunto: String(input.assunto || "Outro assunto"), mensagem: String(input.mensagem || "").slice(0, 1500), titulo: String(input.titulo || "").replace(/\D/g, "") });
+      let retorno = "";
+      try { const eqc = await require("./cliente-config").lerConfig(); const eq = require("../../lib/equipe-disponivel").disponibilidade(new Date(), eqc.calendario); if (!eq.disponivel) retorno = eq.voltaTxt || "no próximo dia útil"; } catch (e) {}
+      acoes.push({ tipo: "atendimento", assunto: String(input.assunto || "Outro assunto"), mensagem: String(input.mensagem || "").slice(0, 1500), titulo: String(input.titulo || "").replace(/\D/g, ""), retorno });
       return { preparado: true, mostrado_ao_cliente: "cartão com o resumo, campo para o cliente escrever ou falar um complemento e o botão Enviar para um atendente" };
     }
     if (nome === "encaminhar_financiamento") {
@@ -399,7 +401,12 @@ function criar(ctx) {
     const tarefaIA = Modelos.ehSimples(texto, corpo.historico) && !fin ? "cliente_simples" : "cliente";
     const cfgM = await Modelos.ler();
     const usosM = [], consultas = [];
-    const sistemaBase = [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : [], libDoc.length ? [{ type: "text", text: regraDocPadrao(libDoc) }] : []);
+    // 15/12/2026: situação do time humano agora (horário, feriados e ausências das Configurações gerais do app).
+    const eq = require("../../lib/equipe-disponivel").disponibilidade(new Date(), C.calendario);
+    const regraEquipe = eq.disponivel
+      ? "Situação do time humano agora: a central de relacionamento está em horário de atendimento."
+      : `Situação do time humano agora: a central de relacionamento NÃO está atendendo (${eq.motivo}). Retorno: ${eq.voltaTxt || "no próximo dia útil"}. Se for transferir (abrir_atendimento) ou indicar um atendente, diga que o pedido fica registrado e que a equipe responde a partir de ${eq.voltaTxt || "o próximo dia útil"}. Nunca diga "agora", "em instantes", "já vou passar" nem dê a entender que alguém vai responder neste momento.`;
+    const sistemaBase = [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }, { type: "text", text: regraEquipe }].concat(ori ? [{ type: "text", text: ori }] : [], teste ? [{ type: "text", text: teste.regraEtapa }] : [], fin ? [{ type: "text", text: ROTEIRO_FIN }] : [], voz ? [{ type: "text", text: ROTEIRO_VOZ }] : [], nomeBot ? [{ type: "text", text: nomeBot }] : [], libDoc.length ? [{ type: "text", text: regraDocPadrao(libDoc) }] : []);
     // 14/12/2026: receitas aprendidas (lib/ia-receitas.js): o Haiku segue o caminho que o Sonnet/Opus já acharam.
     const IaReceitas = require("../../lib/ia-receitas");
     const receitas = await IaReceitas.parecidas(texto, "cliente", corpo._receitas).catch(() => []);

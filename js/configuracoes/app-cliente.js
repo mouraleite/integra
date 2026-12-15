@@ -159,6 +159,7 @@
         { g: "tempos", k: "chatInativoMin", rot: "Encerrar a conversa depois de", tipo: "num", un: "minutos sem interação", ajuda: "A conversa fecha e o próximo contato começa do zero." },
         { g: "tempos", k: "avisoAntesMin", rot: "Perguntar \"Ainda está por aí?\"", tipo: "num", un: "minutos antes (0 = não pergunta)", ajuda: "Uma última mensagem antes de encerrar." }
       ] },
+      { t: "Calendário do time humano", ic: "🗓️", larga: true, resumo: (r) => { const a = ((r.calendario || {}).ausencias || []).length; return a ? a + " ausência(s) programada(s)" : "Horário e feriados"; }, d: "Quando a central não está atendendo, o assistente não dá a entender que vai passar para uma pessoa agora: avisa quando a equipe volta.", itens: [{ tipo: "calendario" }] },
       { t: "Aviso ao cliente", ic: "🔔", resumo: (r) => r.tempos.notificarEncerramento ? "Notifica no celular" : "Não notifica", itens: [
         { g: "tempos", k: "notificarEncerramento", rot: "Notificar quando encerrar", tipo: "bool", ajuda: "Manda uma notificação no celular dizendo que o atendimento foi encerrado por falta de interação." },
         { g: "tempos", k: "textoNotificacao", rot: "Texto da notificação", tipo: "area", max: 200, ajuda: "Curto: aparece na tela de bloqueio do celular." }
@@ -207,10 +208,40 @@
   const faixaTxt = (g, k) => { const fx = dados.faixas[g + "." + k]; return fx ? `de ${fx[0]} a ${fx[1]}` : ""; };
   const soControle = (ctrl) => `<div class="acfg-item acfg-item-larga acfg-item-so">${ctrl}</div>`;
   const item = (rot, ajuda, ctrl, id) => `<div class="acfg-item"><div class="acfg-it-t">${id ? `<label for="${id}">${esc(rot)}</label>` : `<b>${esc(rot)}</b>`}${ajuda ? `<small>${esc(ajuda)}</small>` : ""}</div><div class="acfg-it-c">${ctrl}</div></div>`;
+  // 15/12/2026: calendário do time humano (horário por dia, feriados extras e ausências avulsas) em rascunho.calendario.
+  const DIAS_CAL = [[1, "Segunda"], [2, "Terça"], [3, "Quarta"], [4, "Quinta"], [5, "Sexta"], [6, "Sábado"], [0, "Domingo"]];
+  function htmlCalendario() {
+    const cal = rascunho.calendario || (rascunho.calendario = { horario: {}, feriados: [], ausencias: [] });
+    const agora = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 16);
+    const aus = (cal.ausencias || []);
+    return `<div class="acfg-item acfg-item-larga acfg-item-so"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;width:100%;">
+      <div><b>Horário de atendimento</b><small style="display:block;color:#64748b;margin-bottom:6px;">Fora destes horários o assistente avisa quando a equipe volta.</small>
+        ${DIAS_CAL.map(([d, n]) => { const h = cal.horario[d]; return `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:.85rem;"><label style="width:96px;display:flex;gap:6px;align-items:center;"><input type="checkbox" data-cal-dia="${d}" ${h ? "checked" : ""}>${n}</label>
+          ${h ? `<input type="time" data-cal-h="${d}|0" value="${esc(h[0])}" style="width:100px;"> às <input type="time" data-cal-h="${d}|1" value="${esc(h[1])}" style="width:100px;">` : `<span style="color:#94a3b8;">fechado</span>`}</div>`; }).join("")}</div>
+      <div><b>Feriados além dos nacionais</b><small style="display:block;color:#64748b;margin-bottom:6px;">Nacionais, Carnaval (segunda e terça), Sexta-feira Santa e Corpus Christi já contam. Um por linha: MM-DD|Nome (todo ano) ou AAAA-MM-DD|Nome.</small>
+        <textarea data-cal-fer rows="6" style="width:100%;font-family:monospace;font-size:.8rem;">${esc((cal.feriados || []).join("\n"))}</textarea></div>
+      <div style="grid-column:1/-1;"><b>Ausências do time</b><small style="display:block;color:#64748b;margin-bottom:6px;">Períodos sem ninguém atendendo (ex.: confraternização, treinamento). Os que já passaram somem ao salvar.</small>
+        ${aus.length ? aus.map((a, i) => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px;"><input type="datetime-local" data-cal-a="${i}|ini" value="${esc(a.ini)}"> até <input type="datetime-local" data-cal-a="${i}|fim" value="${esc(a.fim)}"><input type="text" data-cal-a="${i}|motivo" value="${esc(a.motivo)}" maxlength="80" placeholder="Motivo" style="flex:1;min-width:160px;"><button type="button" class="btn btn-outline" data-cal-x="${i}">Excluir</button></div>`).join("") : `<div style="color:#94a3b8;font-size:.85rem;margin-bottom:6px;">Nenhuma ausência programada.</div>`}
+        <button type="button" class="btn btn-outline" data-cal-add>+ Adicionar ausência</button>
+        <input type="hidden" data-cal-agora value="${agora}"></div>
+    </div></div>`;
+  }
+  function ligarCalendario(el, aba) {
+    if (aba !== "app-cli-tempos" || !el.querySelector("[data-cal-add]")) return;
+    const cal = rascunho.calendario;
+    const redesenhar = () => desenhar(aba);
+    el.querySelectorAll("[data-cal-dia]").forEach((c) => { c.onchange = () => { const d = c.getAttribute("data-cal-dia"); cal.horario[d] = c.checked ? ["08:00", "18:00"] : null; redesenhar(); }; });
+    el.querySelectorAll("[data-cal-h]").forEach((i) => { i.onchange = () => { const [d, k] = i.getAttribute("data-cal-h").split("|"); if (cal.horario[d]) cal.horario[d][Number(k)] = i.value; }; });
+    const fer = el.querySelector("[data-cal-fer]"); if (fer) fer.oninput = () => { cal.feriados = fer.value.split("\n").map((x) => x.trim()).filter(Boolean); };
+    el.querySelectorAll("[data-cal-a]").forEach((i) => { i.oninput = () => { const [n, k] = i.getAttribute("data-cal-a").split("|"); cal.ausencias[Number(n)][k] = i.value; }; });
+    el.querySelectorAll("[data-cal-x]").forEach((b) => { b.onclick = () => { cal.ausencias.splice(Number(b.getAttribute("data-cal-x")), 1); redesenhar(); }; });
+    el.querySelector("[data-cal-add]").onclick = () => { const h = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10); (cal.ausencias || (cal.ausencias = [])).push({ ini: h + "T13:00", fim: h + "T18:00", motivo: "Ausência do time" }); redesenhar(); };
+  }
   function itemHtml(c) {
     if (c.tipo === "avatar") return htmlAvatar();
     if (c.tipo === "vozes") return htmlVozes(c.g || "voz");
     if (c.tipo === "simc") return htmlSimConversa();
+    if (c.tipo === "calendario") return htmlCalendario();
     if (c.tipo === "func") return htmlFuncionario();
     if (c.tipo === "parc") return soControle(`<div class="acfg-func"><button type="button" class="btn btn-primary" id="acfg-parc-abrir">Abrir o portal do parceiro</button></div>`);
     if (c.tipo === "tabelaVenc") {
@@ -395,6 +426,7 @@
   function ligar(el, aba) {
     if (aba === "app-cli-simulador") { ligarFuncionarios(el); ligarSimCelular(el); }
     ligarSimConversa(el);
+    ligarCalendario(el, aba);
     const atu = () => setTimeout(() => pontos(el), 0);
     el.addEventListener("input", atu); el.addEventListener("change", atu); el.addEventListener("click", atu);
     pontos(el);

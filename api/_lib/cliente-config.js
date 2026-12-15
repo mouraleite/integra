@@ -6,6 +6,7 @@
 "use strict";
 
 const { supabaseAdmin } = require("../../lib/supabase-admin");
+const Equipe = require("../../lib/equipe-disponivel");
 
 const CHAVE = "app_cliente_config";
 const CACHE_MS = 60 * 1000;
@@ -37,6 +38,7 @@ const PADRAO = {
   limites: { boletosDia: 3, pedidosDia: 5 },
   // 11/12/2026: regras do boleto das vencidas (mínimo a pagar e prazo máximo por quantidade de vencidas),
   // alerta de gravidade e bloqueios da antecipação/quitação.
+  calendario: Equipe.PADRAO,
   boletos: {
     min1: 1, prazo1: 10, min2: 1, prazo2: 7, min3: 2, prazo3: 4, prazo4: 2,
     gerarAVencer: true, bloqueiaJuridico: true,
@@ -83,7 +85,10 @@ const limpo = (t, n) => String(t == null ? "" : t).replace(/[\u0000-\u0008\u000b
 function normalizar(bruto) {
   const v = clonar(PADRAO);
   const b = bruto && typeof bruto === "object" ? bruto : {};
+  // 15/12/2026: calendário do time humano (horário, feriados extras, ausências) — formato próprio.
+  v.calendario = Equipe.normalizar(b.calendario);
   Object.keys(PADRAO).forEach((g) => {
+    if (g === "calendario") return;
     const src = b[g] && typeof b[g] === "object" ? b[g] : {};
     Object.keys(PADRAO[g]).forEach((k) => {
       if (!(k in src) || src[k] == null) return;

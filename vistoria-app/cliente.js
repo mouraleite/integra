@@ -1656,8 +1656,8 @@
       ? `<div class="ok">Enviado para o nosso time${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}.${a.wa ? ` <a href="${esc(a.wa)}" target="_blank" rel="noopener">Abrir o WhatsApp de novo</a>` : ""}</div>`
       : b("💬 Falar com nosso time", "");
     // 13/12/2026: só o botão de enviar; o resumo vai na mensagem para o atendente, sem repetir na tela.
-    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. A resposta chega em Meus pedidos e no seu e-mail.</div>`
-      : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.</small></div>`;
+    if (a.tipo === "atendimento") return a.feito ? `<div class="ok">Enviado para um atendente${a.protocolo ? " · protocolo <b>" + esc(a.protocolo) + "</b>" : ""}. ${a.retorno ? " Nossa equipe retorna " + esc(a.retorno) + "." : ""} A resposta chega em Meus pedidos e no seu e-mail.</div>`
+      : `<div class="ch-at">${b("💬 Enviar para um atendente", "")}<small>A central recebe o resumo da conversa.${a.retorno ? ` <b>Nossa equipe retorna ${esc(a.retorno)}.</b>` : ""}</small></div>`;
     return "";
   }
   const rotDocPadrao = (a) => (a.modo === "assinatura" ? "✍️ Gerar e enviar para assinar" : "📄 Gerar e baixar");
