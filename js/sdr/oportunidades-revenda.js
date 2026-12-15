@@ -77,6 +77,13 @@
 .or-pop-corpo { overflow: auto; padding: 14px 18px; }
 .or-pop-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .or-pop label { font-size: .78rem; color: #475569; display: flex; flex-direction: column; gap: 3px; }
+.or-time { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; }
+.or-time-l { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.or-time-l:hover { background: #f1f5f9; }
+.or-time-l span { display: flex; flex-direction: column; line-height: 1.2; }
+.or-time-l small { font-size: .72rem; color: #64748b; }
+.or-score-btn { display: inline-block; margin-left: 6px; padding: 2px 8px; border: 1px solid #1e7d52; border-radius: 6px; background: #fff; color: #105436; font-size: .7rem; font-weight: 700; cursor: pointer; font-family: inherit; }
+.or-score-btn:hover { background: #effaf4; }
 .or-pop select, .or-pop input, .or-pop textarea { border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 9px; font-size: .86rem; font-family: inherit; }
 .or-pop .or-sn { display: flex; gap: 6px; }
 .or-pop .or-sn button { flex: 1; border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; padding: 7px; cursor: pointer; font-weight: 600; }
@@ -211,10 +218,10 @@
         const prox = g.prox ? `<span class="${g.fu === "vencido" ? "or-venc" : g.fu === "hoje" ? "or-hoje" : ""}">${esc(dataBr(g.prox))}</span>${g.fu === "vencido" ? `<span class="or-mini or-venc">${Math.round((new Date(hoje + "T12:00:00") - new Date(g.prox + "T12:00:00")) / 864e5)}d atraso</span>` : g.fu === "hoje" ? `<span class="or-mini">hoje</span>` : ""}` : `<span class="or-mini">${g.aberto ? "—" : "encerrado"}</span>`;
         const ult = g.ultima ? `${esc(dataBr(String(g.ultima.criado_em).slice(0, 10)))}<span class="or-mini">${g.ultima.houve_contato ? "falou" : "não falou"}${g.ultima.canal ? " · " + esc(canalNome(g.ultima.canal)) : ""}</span>` : `<span class="or-mini">nenhum</span>`;
         return `<tr>
-          <td class="or-w" title="${esc(g.nome + (g.clienteId ? " · código " + g.clienteId : "") + (g.qtd > 1 ? " · " + g.qtd + " lotes quitados" : ""))}">${g.clienteId ? `<a href="javascript:void(0)" class="or-nome or-nome-a" data-orficha="${esc(g.k)}" title="Abrir a ficha do cliente">${esc(g.nome)}</a>` : `<span class="or-nome">${esc(g.nome)}</span>`}${g.qtd > 1 ? `<span class="or-qtd">${g.qtd}</span>` : ""}${g.clienteId ? `<span class="or-mini">${esc(g.clienteId)}</span>` : ""}</td>
+          <td class="or-w" title="${esc(g.nome + (g.clienteId ? " · código " + g.clienteId : "") + (g.qtd > 1 ? " · " + g.qtd + " lotes quitados" : ""))}"><span class="or-nome">${esc(g.nome)}</span>${g.qtd > 1 ? `<span class="or-qtd">${g.qtd}</span>` : ""}${g.clienteId ? `<span class="or-mini">${esc(g.clienteId)}</span>` : ""}</td>
           <td class="or-w" title="${esc(g.lotes.join("\n"))}">${g.lotes.length ? esc(g.lotes[0]) + (g.lotes.length > 1 ? ` <span class="or-qtd">+${g.lotes.length - 1}</span>` : "") : "—"}</td>
           <td>${esc(dataBr(g.quitouEm))}</td>
-          <td class="or-w">${this.selo(g.analise)}</td>
+          <td class="or-w">${this.selo(g.analise)}${g.clienteId && window.BlackListApp ? `<button type="button" class="or-score-btn" data-orscore="${esc(g.k)}" title="Abre a avaliação do cliente (score, atraso, sub judice, black list)">Ver score</button>` : ""}</td>
           <td><span class="or-chip" style="background:${s[2]}">${esc(s[1])}</span></td>
           <td class="or-w">${ult}</td>
           <td class="or-w">${prox}</td>
@@ -252,9 +259,9 @@
       on("[data-orcfg]", (b) => { b.onclick = () => this.abrirConfig(); });
       on("[data-orreg]", (b) => { b.onclick = () => this.abrirRegistro(b.dataset.orreg); });
       on("[data-ordesc]", (b) => { b.onclick = () => this.descartar(b.dataset.ordesc); });
-      on("[data-orficha]", (b) => { b.onclick = () => {
-        const g = this.grupos().find((x) => x.k === b.dataset.orficha);
-        if (g && typeof window.viewCustomerCard === "function") window.viewCustomerCard(g.clienteId, (g.x.detalhe && g.x.detalhe.titulo) || null);
+      on("[data-orscore]", (b) => { b.onclick = () => {
+        const g = this.grupos().find((x) => x.k === b.dataset.orscore);
+        if (g && window.BlackListApp && typeof window.BlackListApp.abrirPopup === "function") window.BlackListApp.abrirPopup({ id: g.clienteId, name: g.nome });
       }; });
       on("[data-orocultos]", (a) => { a.onclick = (e) => { e.preventDefault(); alert("Ocultados (venda não recomendada):\n\n" + G.filter((g) => g.oculto).map((g) => "• " + g.nome + ": " + ((g.analise && g.analise.motivos) || []).join("; ")).join("\n")); }; });
       on("[data-ordiag]", (b) => { b.onclick = () => this.diagnostico(); });
@@ -361,22 +368,43 @@
           <button type="button" class="btn btn-fechar" data-orx>Fechar</button></div>
         <div class="or-pop-corpo">
           <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-orlig ${cfg.ligado ? "checked" : ""}> Enviar o e-mail</label>
-          <label style="margin-top:10px">Para quais e-mails (um por linha)<textarea rows="4" data-oremails placeholder="nome@mouraleite.com.br">${esc((cfg.emails || []).join("\n"))}</textarea></label>
+          <div style="margin-top:10px"><div class="or-mini" style="font-weight:700;margin-bottom:6px">Quem recebe (time de SDR)</div><div class="or-time" data-ortime><span class="or-mini">Carregando o time de SDR…</span></div></div>
           <p class="or-mini" style="margin:8px 0 0">${cfg.ultimoEnvio ? "Último envio: " + esc(new Date(cfg.ultimoEnvio).toLocaleString("pt-BR")) : "Ainda não enviou."} O e-mail traz o cliente, o empreendimento, a situação, a data prevista e o resumo do último contato.</p>
           <p class="or-ajuda" data-orajuda></p>
         </div>
         <div class="or-pop-pe"><button type="button" class="btn btn-primary" data-orsalvar>Salvar</button></div></div>`;
       document.body.appendChild(ov);
+      // 15/12/2026: os destinatários são as pessoas do time de SDR (perfil com acesso ao menu SDR)
+      (async () => {
+        const box = ov.querySelector("[data-ortime]");
+        const salvos = (cfg.emails || []).map((x) => String(x).toLowerCase());
+        let time = [];
+        try {
+          const [rp, ru] = await Promise.all([
+            window.sb.from("perfis").select("nome, permissoes"),
+            window.sb.from("usuarios").select("nome, email, perfil, status").order("nome")
+          ]);
+          const sdr = new Set((rp.data || []).filter((p) => {
+            const pm = p.permissoes && typeof p.permissoes === "object" ? p.permissoes : {};
+            return /SDR/i.test(p.nome || "") || Object.keys(pm).some((k) => (k === "mod_sdr" || /^sub_sdr_/.test(k)) && pm[k] === true);
+          }).map((p) => String(p.nome || "").toUpperCase()));
+          time = (ru.data || []).filter((u) => u.email && String(u.status || "").toUpperCase() !== "INATIVO" && sdr.has(String(u.perfil || "").toUpperCase()))
+            .map((u) => ({ nome: u.nome || u.email, email: String(u.email).toLowerCase(), perfil: u.perfil || "" }));
+        } catch (e) { time = []; }
+        salvos.forEach((m) => { if (!time.some((t) => t.email === m)) time.push({ nome: m, email: m, perfil: "fora do time de SDR" }); });
+        box.innerHTML = time.length ? time.map((t) => `<label class="or-time-l"><input type="checkbox" data-oremail value="${esc(t.email)}" ${salvos.includes(t.email) ? "checked" : ""}><span><b>${esc(t.nome)}</b><small>${esc(t.email)}${t.perfil ? " · " + esc(t.perfil) : ""}</small></span></label>`).join("")
+          : `<span class="or-mini">Nenhuma pessoa com perfil de SDR em Configurações › Usuários.</span>`;
+      })();
       const fechar = () => ov.remove();
       ov.querySelectorAll("[data-orx]").forEach((b) => { b.onclick = fechar; });
       ov.onclick = (e) => { if (e.target === ov) fechar(); };
       ov.querySelector("[data-orsalvar]").onclick = async () => {
-        const emails = [...new Set(String(ov.querySelector("[data-oremails]").value || "").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+        const emails = [...new Set([...ov.querySelectorAll("[data-oremail]:checked")].map((x) => String(x.value).toLowerCase()))];
         const ruim = emails.filter((x) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
         const aj = ov.querySelector("[data-orajuda]");
         if (ruim.length) { aj.textContent = "E-mail inválido: " + ruim.join(", "); return; }
         const ligado = ov.querySelector("[data-orlig]").checked;
-        if (ligado && !emails.length) { aj.textContent = "Informe pelo menos um e-mail."; return; }
+        if (ligado && !emails.length) { aj.textContent = "Marque pelo menos uma pessoa do time de SDR."; return; }
         try {
           await window.DadosNucleo.gravarSetting(CFG, { ligado, emails, atualizadoPor: usuario().nome, atualizadoEm: new Date().toISOString() }, { merge: true });
           fechar();
