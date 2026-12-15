@@ -1134,7 +1134,7 @@
         try { bytes = pdf && pdf.output ? pdf.output("arraybuffer") : null; } catch (e) { bytes = null; }
         if (window.DocAssinaturaApp && typeof DocAssinaturaApp.registrar === "function") {
           const plano = typeof DocAssinaturaApp.planoDeParcelas === "function" ? DocAssinaturaApp.planoDeParcelas(ctx.installments) : "";
-          DocAssinaturaApp.registrar({
+          const registro = DocAssinaturaApp.registrar({
             tipo: "aditamento",
             cliente: nome,
             titulo,
@@ -1144,6 +1144,19 @@
             plano,
             bytes
           });
+          // 15/12/2026: com a assinatura digital ligada em Documentos padrões, o aditamento segue para a Clicksign
+          // (compradores e cônjuges da ficha, representante do modelo e as 2 testemunhas escolhidas aqui).
+          if (bytes && window.DocAssinaturaEnvio && window.DocAssinaturaEnvio.disponivel("aditamento")) {
+            const tst = (w) => (w && (w.name || w.nome) ? { id: w.id, nome: w.name || w.nome, email: w.email || "" } : null);
+            window.DocAssinaturaEnvio.abrir({
+              tipo: "aditamento", bytes, nomeArquivo: fileName, nome: docTitle || "Aditamento de contrato",
+              cliente: nome, titulo, unidade, centroId: codEmp, centroNome: "",
+              titularId: String((ctx.customer && ctx.customer.id) || ""),
+              pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(ctxDoc.customer || ctx.customer) : [],
+              testemunhas: [tst(w1), tst(w2)],
+              registro
+            });
+          }
         }
       } catch (err) {
         console.error("Erro ao gerar aditamento", err);
