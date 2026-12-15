@@ -121,6 +121,95 @@
       }
       u.enviando = false;
       this.urbDesenhar();
-    }
+    },
+    /* ---------- Etapa da negociação e Temperatura (15/12/2026, pedido do Marcelo) ----------
+     * Mesmo racional do "Atualizar dados urbanísticos", sem anexo e sem pedido ao administrador (decisão do Marcelo):
+     * a pessoa escolhe a viabilidade e o valor novo e salva; o campo muda na hora em todos os cenários do empreendimento
+     * (o Book lê a versão mais recente, a tela da viabilidade lê o cenário aberto), com o histórico de quem mudou e quando
+     * (historico_negociacao, o mesmo da tela da viabilidade). Não muda a aprovação nem os cálculos. */
+    NEG_CAMPOS: { etapa_negociacao: "Etapa da negociação", temperatura: "Temperatura" },
+    negFamilia(id) {
+      const VA = window.OrionViabilidadesApp;
+      const vivos = ((VA && VA.lista) || []).filter((d) => !d.excluido);
+      const d = vivos.find((x) => x._id === id);
+      if (!d) return [];
+      const raiz = d.versao_de || d._id;
+      return vivos.filter((x) => x._id === raiz || x.versao_de === raiz);
+    },
+    async negAbrir(campo) {
+      if (!this.NEG_CAMPOS[campo]) return;
+      const VA = window.OrionViabilidadesApp;
+      if (VA && typeof VA.carregar === "function" && !VA.lista) { try { await VA.carregar(); } catch (e) {} }
+      this.neg = { campo, id: "", valor: "", erro: "", enviando: false, ok: "" };
+      this.negDesenhar();
+    },
+    negFechar() { const el = document.getElementById("oob-neg"); if (el) el.remove(); this.neg = null; },
+    negOpcoes(campo) {
+      const VA = window.OrionViabilidadesApp || {};
+      return (campo === "temperatura" ? VA.TEMPERATURAS : VA.ETAPAS_NEGOCIACAO) || [];
+    },
+    negDesenhar() {
+      const u = this.neg;
+      if (!u) return;
+      let el = document.getElementById("oob-neg");
+      if (!el) { el = document.createElement("div"); el.id = "oob-neg"; document.body.appendChild(el); }
+      const rot = this.NEG_CAMPOS[u.campo], e = (x) => this.esc(x);
+      const lista = this.urbLista();
+      const atualDe = (id) => { const f = this.negFamilia(id); const d = f.find((x) => x._id === id) || f[0] || {}; return d[u.campo] || ""; };
+      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-neg-sel", label: "Viabilidade *", items: lista.map((v) => ({ id: v.id, label: `${v.nome}${v.codigo ? " · " + v.codigo : ""}${v.cidade ? " · " + v.cidade : ""}${atualDe(v.id) ? " · " + atualDe(v.id) : ""}` })), selectedId: u.id || "", largura: "100%", semId: true }) : "";
+      const atual = u.id ? atualDe(u.id) : "";
+      const ops = this.negOpcoes(u.campo);
+      const botoes = ops.map((x) => `<button type="button" class="btn ${u.valor === x ? "btn-primary" : "btn-secondary"}" style="height:36px" onclick="OrionObrasApp.neg.valor='${e(x).replace(/'/g, "\\'")}';OrionObrasApp.neg.erro='';OrionObrasApp.negDesenhar()">${e(x)}</button>`).join("");
+      el.innerHTML = `<div style="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;overflow:auto" onclick="if(event.target===this)OrionObrasApp.negFechar()">
+        <div role="dialog" aria-modal="true" aria-labelledby="oob-neg-tit" style="background:#fff;border-radius:12px;width:min(620px,100%);box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:visible">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #e7f0ea"><h3 id="oob-neg-tit" style="margin:0;font-size:1.05rem;color:#105436">Atualizar ${e(rot.toLowerCase())}</h3><button type="button" class="btn btn-fechar" onclick="OrionObrasApp.negFechar()">Fechar</button></div>
+          <div style="padding:16px 20px;display:flex;flex-direction:column;gap:14px">
+            ${u.ok ? `<div style="padding:12px 14px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px">${e(u.ok)}</div>` : `
+            <p style="margin:0;font-size:0.8rem;color:#4a6355">Escolha a viabilidade e a ${e(rot.toLowerCase())} nova. Muda na hora, em todos os cenários do empreendimento, e fica guardado quem mudou e quando. Aparece no Book de resultados (pipeline de terrenos).</p>
+            <div>${sel}</div>
+            ${u.id ? `<div style="font-size:0.8rem;color:#4a6355">Hoje: <b>${e(atual || "—")}</b></div>` : ""}
+            <div><label class="ml-emp-filter-label">${e(rot)} *</label><div style="display:flex;gap:8px;flex-wrap:wrap">${botoes}</div></div>
+            ${u.erro ? `<div role="alert" style="padding:10px 12px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:8px;font-size:0.85rem">${e(u.erro)}</div>` : ""}`}
+          </div>
+          ${u.ok ? "" : `<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #e7f0ea"><button type="button" class="btn btn-outline" style="height:40px" onclick="OrionObrasApp.negFechar()" ${u.enviando ? "disabled" : ""}>Cancelar</button><button type="button" class="btn btn-primary" style="height:40px" onclick="OrionObrasApp.negSalvar()" ${u.enviando ? "disabled" : ""}>${u.enviando ? "Salvando…" : "Salvar"}</button></div>`}
+          </div></div>`;
+      if (!u.ok && window.MlSelectUnico && document.getElementById("oob-neg-sel")) MlSelectUnico.bind("oob-neg-sel", { onSelect: (id) => { this.neg.id = id; this.neg.erro = ""; this.negDesenhar(); } });
+    },
+    async negSalvar() {
+      const u = this.neg;
+      if (!u || u.enviando) return;
+      const rot = this.NEG_CAMPOS[u.campo];
+      if (!u.id || !u.valor) { u.erro = `Escolha a viabilidade e a ${rot.toLowerCase()}.`; return this.negDesenhar(); }
+      const v = this.urbLista().find((x) => x.id === u.id);
+      const fam = this.negFamilia(u.id);
+      const VA = window.OrionViabilidadesApp, B = window.OrionBanco;
+      if (!v || !fam.length || !VA || !B || !B.db) { u.erro = "Não encontrei a viabilidade. Feche e abra de novo."; return this.negDesenhar(); }
+      u.enviando = true; u.erro = ""; this.negDesenhar();
+      const quem = window.OrionStore ? window.OrionStore.usuario() : "";
+      const em = new Date().toISOString();
+      let n = 0;
+      try {
+        for (const d of fam) {
+          const ref = B.doc(B.db, VA.COL, d._id);
+          let novo = null;
+          await B.runTransaction(B.db, async (tx) => {
+            const s = await tx.get(ref);
+            if (!s.exists()) return;
+            const at = s.data();
+            if ((at[u.campo] || "") === u.valor) return;
+            novo = Object.assign({}, at, { [u.campo]: u.valor, historico_negociacao: (at.historico_negociacao || []).concat([{ campo: u.campo, de: at[u.campo] || "", para: u.valor, por: quem, em, origem: "Acompanhamento de empreendimentos" }]), versao: (Number(at.versao) || 0) + 1, atualizado_por: quem, atualizado_em: em });
+            tx.set(ref, novo);
+          });
+          if (novo) { n++; novo._id = d._id; const i = VA.lista.findIndex((x) => x._id === d._id); if (i >= 0) VA.lista[i] = novo; if (VA.aberto && VA.aberto.doc && VA.aberto.doc._id === d._id) VA.aberto.doc = novo; }
+        }
+        if (VA.cache) VA.cache = {};
+        u.ok = n ? `${rot} de ${v.nome}${v.codigo ? " (" + v.codigo + ")" : ""}: ${u.valor}. Atualizado em ${n} ${n === 1 ? "cenário" : "cenários"}.` : `${v.nome} já estava com ${rot.toLowerCase()} ${u.valor}. Nada mudou.`;
+      } catch (err) {
+        console.error("[Negociação]", err);
+        u.erro = "Não foi possível salvar: " + String((err && err.message) || err).slice(0, 200) + (n ? ` (${n} cenário(s) já tinham sido atualizados).` : "");
+      }
+      u.enviando = false;
+      this.negDesenhar();
+    },
   });
 })();

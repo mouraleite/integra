@@ -265,6 +265,8 @@
             `<div class="ofg-f">${filtro("oob-st", "Status", uniq((r) => r.status), this.filtroSts, this.filtroStAberto, this.filtroStBusca)}</div>`,
             window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVisaoVG(this.value)">${[["consolidado", "Consolidada"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${vis === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)] }],
             `<button type="button" class="btn oac-out" title="Pedir aos administradores a atualização dos dados urbanísticos de uma viabilidade, com o arquivo novo" onclick="OrionObrasApp.urbAbrir()">Atualizar dados urbanísticos</button>
+            <button type="button" class="btn oac-out" title="Mudar a etapa da negociação do terreno de uma viabilidade (vale na hora, com histórico)" onclick="OrionObrasApp.negAbrir('etapa_negociacao')">Etapa da negociação</button>
+            <button type="button" class="btn oac-out" title="Mudar a temperatura (chance de fechar o negócio) de uma viabilidade (vale na hora, com histórico)" onclick="OrionObrasApp.negAbrir('temperatura')">Temperatura</button>
             ${this.podeEditar() ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirEditor()">Obras acompanhadas</button>` : ""}
             <button type="button" class="btn btn-primary" ${this.carregando ? "disabled" : ""} onclick="OrionObrasApp.atualizar()">Atualizar todos com o Sienge</button>`,
             { cls: "ofg-plano", colunas: 4, acaoCls: "ofg-acao-linha", rodape: `<div class="ofg-full" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
