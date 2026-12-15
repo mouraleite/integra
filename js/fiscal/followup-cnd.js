@@ -478,9 +478,20 @@ const FollowupCndApp = {
     return String((it && it.prazo) || "");
   },
 
-  liberado(it) {
+  /** Prazo base vencido (10 dias, ou baixa do IPTU + 3 dias úteis), antes da consulta na SCOD. */
+  vencido(it) {
     const p = this.prazoCnd(it);
     return !!p && p <= this.hoje();
+  },
+
+  /** 15/12/2026: o pop-up só abre depois da SCOD: CPD confirmada na 2ª consulta (3 dias úteis depois da 1ª),
+      ou a SCOD sem esse lote / fora do ar há 2 dias (aí vale a regra do prazo, para não ficar sem cobrança). */
+  liberado(it) {
+    if (!it || it.cndEntregue || !this.vencido(it)) return false;
+    if (it.scodAlerta) return true;
+    if (it.scodResultado === "sem_imovel") return true;
+    if (it.scodResultado === "erro" && Number(it.scodErros || 0) >= 2) return true;
+    return false;
   },
 
   diasUteis(iso, n) {
@@ -592,6 +603,8 @@ const FollowupCndApp = {
       const a = await this.procurarTitulos(agora);
       const b = await this.acompanharTitulos(agora);
       if (a || b) { await this.persistir(); if (document.getElementById("followup-cnd-root")) this.render(); }
+      const c = await this.sincronizarScod(false);
+      if (c) { await this.persistir(); if (document.getElementById("followup-cnd-root")) this.render(); }
     } finally { this._sincronizando = false; }
   },
 
@@ -630,8 +643,120 @@ const FollowupCndApp = {
     return `<div class="fcnd-tit"><span><b>${this.esc(it.tituloPagar)}</b>${it.tituloOrigem === "automatico" ? ` <span class="fcnd-tit-auto" title="Achado no Contas a pagar pela unidade apropriada">auto</span>` : ""}</span>${sit}${pode ? `<a href="javascript:void(0)" onclick="FollowupCndApp.trocarTitulo('${id}')">trocar</a>` : ""}</div>`;
   },
 
+  /* ---------- SCOD: certidão do lote antes de cobrar o operador ---------- */
+  SCOD_IDX: "crm_scod_idx_unidade",
+
+  chaveScod(cc, unidade) {
+    const c = String(cc || "").replace(/\D/g, "");
+    const u = String(unidade || "").replace(/^\s*\d{4,6}\s*[-–]\s*/, "").toUpperCase().replace(/\s+/g, "");
+    return c && u ? c + "|" + u : "";
+  },
+
+  /** Índice "cc|UNIDADE" → id do imóvel na SCOD (só ids; guardado por 7 dias). */
+  async scodIndice(forcar) {
+    if (this._scodIdx && !forcar) return this._scodIdx;
+    if (!forcar) {
+      try {
+        const g = JSON.parse(localStorage.getItem(this.SCOD_IDX) || "null");
+        if (g && g.em && (Date.now() - g.em) < 7 * 864e5 && g.idx) { this._scodIdx = g.idx; return g.idx; }
+      } catch (e) {}
+    }
+    const S = window.ScodApp, IU = window.InscricaoUnidades;
+    if (!S || typeof S.getJson !== "function" || !IU || typeof IU.cruzarScod !== "function") return null;
+    try { await IU.carregarBase(); } catch (e) {}
+    let lista = (S.state && Array.isArray(S.state.imoveis) && S.state.imoveis.length) ? S.state.imoveis.map((i) => i.raw).filter(Boolean) : null;
+    if (!lista) {
+      lista = [];
+      const prim = await S.getJson("/imovel/listar/imoveis?pagina=1&qntporpagina=100");
+      lista.push(...((prim && prim.imoveis) || []));
+      const pags = Number(prim && (prim.qnt_total_paginas || prim.qtdTotalPaginas)) || 1;
+      for (let p = 2; p <= Math.min(pags, 80); p++) {
+        await new Promise((r) => setTimeout(r, 400));
+        const d = await S.getJson("/imovel/listar/imoveis?pagina=" + p + "&qntporpagina=100");
+        lista.push(...((d && d.imoveis) || []));
+      }
+    }
+    const idx = {};
+    lista.forEach((im) => {
+      let g = null;
+      try { g = IU.cruzarScod(im); } catch (e) { g = null; }
+      const k = g && this.chaveScod(g.empId, g.unidade);
+      if (k && im.id != null && !idx[k]) idx[k] = String(im.id);
+    });
+    this._scodIdx = idx;
+    try { localStorage.setItem(this.SCOD_IDX, JSON.stringify({ em: Date.now(), idx })); } catch (e) {}
+    return idx;
+  },
+
+  /** Baixa a certidão do lote na SCOD e decide: CND sobe e encerra; CPD adia 3 dias úteis; 2ª CPD alerta. */
+  async consultarScod(it) {
+    const hoje = this.hoje();
+    const S = window.ScodApp;
+    try {
+      let idx = await this.scodIndice(false);
+      let id = idx && idx[this.chaveScod(it.costCenterId, it.unidade)];
+      if (!id && idx && !this._scodIdxRefeito) { this._scodIdxRefeito = true; idx = await this.scodIndice(true); id = idx && idx[this.chaveScod(it.costCenterId, it.unidade)]; }
+      it.scodConsultaEm = hoje;
+      if (!id) { it.scodResultado = "sem_imovel"; return true; }
+      it.scodImovelId = id;
+      const data = await S.getJson("/imovel/certidao/" + encodeURIComponent(id));
+      const b64 = String((data && (data.documento_b64 || data.documento)) || "").replace(/^data:[^,]+,/, "");
+      if (!b64 || (data && data.erro)) throw new Error((data && data.mensagem) || "a SCOD não devolveu a certidão");
+      const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      const nomeUn = String(it.unidade || "lote").replace(/^\s*\d{4,6}\s*[-–]\s*/, "").replace(/[^\w-]+/g, "");
+      const file = new File([bytes], "CND " + nomeUn + " " + hoje + ".pdf", { type: "application/pdf" });
+      const classe = await this.classificarArquivo(file);
+      it.scodErros = 0;
+      it.scodConsultas = (it.scodConsultas || []).concat([hoje]).slice(-6);
+      if (classe && classe.certidao && classe.tipo === "cnd") {
+        const unidadePronta = /^\d{4,6}\s*[-–]/.test(String(it.unidade || ""));
+        const unitLabel = unidadePronta ? it.unidade : ((it.costCenterId ? it.costCenterId + " - " : "") + (it.unidade || ""));
+        await window.nexUploadToSiengeUnit(it.customerId, it.saleId, file, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], { titulo: it.saleId, unitLabel }, "followup-cnd");
+        it.scodResultado = "cnd";
+        it.cndEntregue = true; it.cndEntregueEm = new Date().toISOString(); it.cndOrigem = "SCOD";
+        it.relato = this.relatoDe(it);
+        return true;
+      }
+      it.scodResultado = "cpd";
+      if (!it.scodProrrogadoAte) it.scodProrrogadoAte = this.diasUteis(hoje, 3);
+      else if (hoje >= it.scodProrrogadoAte) it.scodAlerta = true;
+      return true;
+    } catch (e) {
+      if (it.scodConsultaEm !== hoje || it.scodResultado !== "erro") it.scodErros = Number(it.scodErros || 0) + 1;
+      it.scodResultado = "erro"; it.scodErro = String((e && e.message) || e).slice(0, 160); it.scodConsultaEm = hoje;
+      return true;
+    }
+  },
+
+  /** Consulta na SCOD os lotes com o prazo vencido (até 5 por rodada; uma vez por dia; respeita o adiamento). */
+  async sincronizarScod(agora, ids) {
+    if (!window.ScodApp) return false;
+    const hoje = this.hoje();
+    const alvo = this.itens.filter((it) => it && !it.cndEntregue && !it.scodAlerta && this.vencido(it)
+      && (ids ? ids.indexOf(String(it.id)) >= 0 : true)
+      && (agora || it.scodConsultaEm !== hoje)
+      && (agora || !it.scodProrrogadoAte || hoje >= it.scodProrrogadoAte)
+      && (agora || it.scodResultado !== "sem_imovel"));
+    let mudou = false;
+    for (const it of alvo.slice(0, 5)) { if (await this.consultarScod(it)) mudou = true; }
+    return mudou;
+  },
+
+  async consultarScodAgora(id) {
+    const it = this.itens.find((x) => String(x.id) === String(id));
+    if (!it) return;
+    this._scodRodando = String(id); this.render();
+    try { await this.sincronizarScod(true, [String(id)]); await this.persistir(); } finally { this._scodRodando = ""; this.render(); }
+    if (window.showToast) window.showToast(it.cndEntregue ? "CND da SCOD gravada na unidade. Follow-up encerrado." : it.scodResultado === "cpd" ? "A SCOD ainda emite certidão positiva." : it.scodResultado === "sem_imovel" ? "Lote não encontrado na SCOD." : "A SCOD não respondeu: " + (it.scodErro || ""), it.cndEntregue ? "success" : "warning");
+  },
+
   estado(it) {
-    if (it.cndEntregue) return { chave: "entregue", txt: "CND na unidade", cls: "ok", dias: null };
+    if (it.cndEntregue) return { chave: "entregue", txt: it.cndOrigem === "SCOD" ? "CND baixada da SCOD" : "CND na unidade", cls: "ok", dias: null };
+    if (this.vencido(it) && !this.liberado(it)) {
+      if (it.scodProrrogadoAte) return { chave: "prazo", txt: "CPD na SCOD · nova consulta " + this.fmt(it.scodProrrogadoAte).slice(0, 5), cls: "prazo", dias: this.diasDe(this.hoje(), it.scodProrrogadoAte) };
+      return { chave: "prazo", txt: "Consultando SCOD", cls: "prazo", dias: null, scod: true };
+    }
     // 15/12/2026: com o título a pagar do IPTU informado, a CND só é cobrada depois da baixa + 3 dias úteis.
     if (it.tituloPagar) {
       if (!it.tituloBaixaEm) return { chave: "prazo", txt: "Aguardando baixa", cls: "prazo", dias: null, aguarda: true };
@@ -704,8 +829,13 @@ const FollowupCndApp = {
       const e = this.estado(it);
       const id = String(it.id).replace(/'/g, "");
       const podeAnexar = !it.cndEntregue && (this.souEu(it) || sup);
+      const btnScod = podeAnexar && window.ScodApp
+        ? (this._scodRodando === String(it.id)
+          ? `<span class="fcnd-mini"><span class="loading-spinner" style="width:12px;height:12px;border-width:2px;display:inline-block;vertical-align:middle;"></span> SCOD…</span>`
+          : `<button type="button" class="btn btn-outline btn-sm fcnd-btn" title="Baixar a certidão na SCOD agora" onclick="FollowupCndApp.consultarScodAgora('${id}')"><i data-lucide="search-check"></i> SCOD</button>`)
+        : "";
       const acao = podeAnexar
-        ? `<button type="button" class="btn btn-primary btn-sm fcnd-btn" onclick="FollowupCndApp.abrirPopup(['${id}'])"><i data-lucide="upload"></i> Anexar CND</button>`
+        ? `<div class="fcnd-acoes">${btnScod}<button type="button" class="btn btn-primary btn-sm fcnd-btn" onclick="FollowupCndApp.abrirPopup(['${id}'])"><i data-lucide="upload"></i> Anexar CND</button></div>`
         : (it.cndEntregue ? `<span class="fcnd-mini">em ${this.esc(this.fmt(String(it.cndEntregueEm || "").slice(0, 10)))}</span>` : `<span class="fcnd-mini">com ${this.esc(String(it.responsavelNome || "o operador").split(/\s+/)[0])}</span>`);
       const doc = String(it.documento || "—");
       const docCurto = /CPD|positiva/i.test(doc) ? "CPD" : /extrato/i.test(doc) ? "Extrato IPTU" : /boleto/i.test(doc) ? "Boleto IPTU" : doc;
@@ -723,7 +853,7 @@ const FollowupCndApp = {
     const statusRot = { abertas: "em aberto", atrasada: "atrasadas", vence: "vencendo", prazo: "no prazo", entregue: "entregues" }[this.status] || "";
     root.innerHTML = `<div class="cc-page fcnd-page">
       <div class="fcnd-topo">
-        <p>Distrato sem restituição com CPD, extrato ou boleto de IPTU: o operador tem <b>10 dias</b> para anexar a CND na unidade, para o lote não voltar ao comercial com dívida. Com o <b>título a pagar do IPTU</b> (informado ou achado pela unidade no Contas a pagar), o Integra acompanha a baixa e só cobra a CND <b>3 dias úteis</b> depois dela, o tempo de a prefeitura processar.</p>
+        <p>Distrato sem restituição com CPD, extrato ou boleto de IPTU: o operador tem <b>10 dias</b> para anexar a CND na unidade, para o lote não voltar ao comercial com dívida. Com o <b>título a pagar do IPTU</b> (informado ou achado pela unidade no Contas a pagar), o Integra acompanha a baixa e só cobra a CND <b>3 dias úteis</b> depois dela, o tempo de a prefeitura processar. Antes de cobrar, o Integra baixa a certidão na <b>SCOD</b>: se vier negativa, sobe para a unidade e encerra; se vier positiva, consulta de novo em 3 dias úteis e só então avisa.</p>
         <button type="button" class="btn btn-primary cc-atualizar" onclick="FollowupCndApp.abrir()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Atualizar</button>
       </div>
       <div class="fcnd-kpis">
@@ -812,8 +942,14 @@ const FollowupCndApp = {
     const pend = this.itens.filter(function(it) {
       return it && !it.cndEntregue && app.liberado(it) && app.souEu(it) && !app.popupVisto(it.id);
     });
-    // 15/12/2026: procura e confere os títulos de IPTU em segundo plano (o pop-up só abre depois da baixa + 3 dias úteis).
-    this.sincronizarTitulos(false).catch(function() {});
+    // 15/12/2026: títulos de IPTU e certidão na SCOD em segundo plano; ao terminar, abre o pop-up do que ficou liberado.
+    const jaAvisados = pend.map(function(it) { return it.id; });
+    this.sincronizarTitulos(false).then(function() {
+      const novos = app.itens.filter(function(it) {
+        return it && !it.cndEntregue && app.liberado(it) && app.souEu(it) && !app.popupVisto(it.id) && jaAvisados.indexOf(it.id) < 0;
+      });
+      if (novos.length && !document.getElementById("followup-cnd-pop")) app.abrirPopup(novos.map(function(it) { return it.id; }), true);
+    }).catch(function() {});
     if (!pend.length) return;
     this.abrirPopup(pend.map(function(it) { return it.id; }), true);
   },
@@ -848,6 +984,7 @@ const FollowupCndApp = {
       <div class="fcnd-chips">
         ${chip("", "file-x", "Distrato em " + this.fmt(it.dataDistrato))}
         ${chip(ehCpd ? "verm" : "", "receipt", ehCpd ? "Apresentou CPD (certidão positiva)" : "Apresentou " + doc)}
+        ${it.scodAlerta ? chip("verm", "search-x", "A SCOD ainda emite certidão positiva (consultas em " + (it.scodConsultas || []).slice(-2).map((d) => this.fmt(d).slice(0, 5)).join(" e ") + ")") : ""}
         ${it.tituloPagar && it.tituloBaixaEm ? chip("verde", "badge-check", "IPTU pago: título " + it.tituloPagar + " baixado em " + this.fmt(it.tituloBaixaEm) + ". Já pode tirar a CND") : ""}
       </div>
       <div class="fcnd-pop-grade">

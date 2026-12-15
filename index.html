@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=c823c7b7d2">
+  <link rel="stylesheet" href="css/style.css?v=b5f38cb468">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1685,7 +1685,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2776 &nbsp;&middot;&nbsp; 15/12/2026
+            v1.0.2781 &nbsp;&middot;&nbsp; 15/12/2026
           </span>
         </div>
       </div>
@@ -6082,6 +6082,7 @@ Promitente comprador(a)</textarea>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="diluir.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">PMP até<input data-mod="diluir.pmpMax" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"> dias</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="diluir.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
+                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;" title="Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).">e no mínimo R$<input data-mod="diluir.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10" style="margin-top: 4px; width: 110px;"></label>
                     </div>
                   </div>
                 </div>
@@ -6096,6 +6097,7 @@ Promitente comprador(a)</textarea>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago mais de<input data-mod="deslocar.pctPagoMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Acordos no máximo<input data-mod="deslocar.maxAcordos" class="form-control mod-regra-input" type="number" min="0" step="1" style="margin-top: 4px; width: 110px;"></label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="deslocar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
+                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;" title="Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).">e no mínimo R$<input data-mod="deslocar.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10" style="margin-top: 4px; width: 110px;"></label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Parcela até<input data-mod="deslocar.tetoParcelaPct" class="form-control mod-regra-input" type="number" min="1" step="1" style="margin-top: 4px; width: 110px;"> % da atual</label>
                     </div>
                   </div>
@@ -6110,6 +6112,7 @@ Promitente comprador(a)</textarea>
                     <div style="display: flex; flex-wrap: wrap; gap: 14px;">
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Pago menos de<input data-mod="somar.pctPagoMax" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Entrada mínima<input data-mod="somar.sinalMin" class="form-control mod-regra-input" type="number" min="0" max="100" step="0.1" style="margin-top: 4px; width: 110px;"> %</label>
+                      <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;" title="Quando o percentual da dívida der menos que este valor, a entrada mínima passa a ser este valor (dívida menor que ele: entrada é a dívida inteira).">e no mínimo R$<input data-mod="somar.sinalMinValor" class="form-control mod-regra-input" type="number" min="0" step="10" style="margin-top: 4px; width: 110px;"></label>
                       <label style="font-size: 0.75rem; font-weight: 700; color: #64748b;">Até<input data-mod="somar.maxParcelas" class="form-control mod-regra-input" type="number" min="1" step="1" style="margin-top: 4px; width: 110px;"> parcelas</label>
                     </div>
                   </div>
@@ -9521,25 +9524,25 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2776"></script>
+  <script defer src="js/nucleo/data.js?v=2781"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=f485dbf7bf"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=219dcb6dbc"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=9fcce69556"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=9b5ba445d8"></script>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=60c96bb084"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=eddb7df915"></script>
+  <script defer src="js/nucleo/app.js?v=5e39599cf5"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=0b0a7af3ad"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=4c0f409dc8"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=2ce8dd4343"></script>
   <script defer src="js/nucleo/ficha-mapas.js?v=5497e84621"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=591d2f8d39"></script>
-  <script defer src="js/nucleo/doc-assinatura-envio.js?v=05a5c7e5c3"></script>
-  <script defer src="js/fiscal/followup-cnd.js?v=294c050dc3"></script>
+  <script defer src="js/nucleo/doc-assinatura-envio.js?v=11aad6b74f"></script>
+  <script defer src="js/fiscal/followup-cnd.js?v=4121e5bd16"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=db489d462c"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
@@ -9557,7 +9560,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
   <script defer src="js/nucleo/caixa-respostas.js?v=543ee53532"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=48bb8fec69"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=da783a1eeb"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=f9f0aac627"></script>
   <script defer src="js/nucleo/home-geral.js?v=5d0c3e6b6f"></script>
   <script defer src="js/cobranca/anexos.js?v=0b8fe7b03b"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=e2a59ac031"></script>
@@ -9567,7 +9570,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
     <script defer src="js/financeiro/gerar-pagamento.js?v=5cd258c024"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=3f910a9f14"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=2a63070ced"></script>
-    <script defer src="js/financeiro/cartao-config.js?v=2776"></script>
+    <script defer src="js/financeiro/cartao-config.js?v=2781"></script>
     <script defer src="js/contabil/contabil.js?v=508491accb"></script>
     <script defer src="js/contabil/contabil-equiv.js?v=71344294aa"></script>
     <script defer src="js/contabil/contabil-depara.js?v=d376448f38"></script>
@@ -9596,7 +9599,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=468fadb131"></script>
+  <script defer src="js/nucleo/config-users.js?v=ee4e8eb73a"></script>
   <script defer src="js/nucleo/suporte.js?v=62fd998586"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4c46403d44"></script>
@@ -9621,7 +9624,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/score-config.js?v=b8eea8025f"></script>
   <script defer src="js/relacionamento/sdr-popup.js?v=553f3acd57"></script>
   <script defer src="js/cobranca/permuta-lote.js?v=d0c3085a1c"></script>
-  <script defer src="js/cobranca/doc-assinatura.js?v=f0fdf727e8"></script>
+  <script defer src="js/cobranca/doc-assinatura.js?v=3e052a0c5d"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=7f064839c6"></script>
   <script defer src="js/cobranca/alerta-satelite.js?v=20b2b848ea"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>

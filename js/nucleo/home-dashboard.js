@@ -1058,10 +1058,17 @@ const HomeDashboard = {
   async loadData() {
     const btn = document.querySelector('#home-op-load-data-container button');
     if (btn) btn.innerHTML = '<i data-lucide="loader-2" class="spin" style="width: 18px; margin-right: 8px;"></i> Carregando...';
+    const motivo = document.getElementById('home-op-load-motivo');
+    if (motivo) motivo.textContent = '';
     
     try {
       if (typeof loadDashboardData === "function") {
+        // 15/12/2026: carga anterior ainda rodando: espera ela (até 90 s) em vez de voltar na hora sem nada.
+        let espera = 0;
+        while (window._isDefaultersLoading && espera < 90) { await new Promise((r) => setTimeout(r, 1000)); espera++; }
         await loadDashboardData(false);
+        espera = 0;
+        while (window._isDefaultersLoading && espera < 90) { await new Promise((r) => setTimeout(r, 1000)); espera++; }
       } else if (typeof window.carregarFilaProntaDoDia === "function") {
         const rows = await window.carregarFilaProntaDoDia();
         if (Array.isArray(rows) && rows.length) window.rawClientList = rows;
@@ -1077,6 +1084,20 @@ const HomeDashboard = {
     if (btn) btn.innerHTML = '<i data-lucide="refresh-cw" style="width: 18px; margin-right: 8px;"></i> Carregar Minha Fila';
     // Após carregar, re-renderizar
     this.init();
+    // 15/12/2026: continuou vazia: diz o porquê em vez de voltar ao mesmo quadro.
+    if (!window.rawClientList || !window.rawClientList.length) {
+      const box = document.getElementById('home-op-load-data-container');
+      let m = document.getElementById('home-op-load-motivo');
+      if (box && !m) { m = document.createElement('p'); m.id = 'home-op-load-motivo'; m.style.cssText = 'margin:12px auto 0;max-width:560px;color:#b45309;font-size:0.85rem;line-height:1.5;'; box.appendChild(m); }
+      const pronta = window._filaProntaCache && Array.isArray(window._filaProntaCache.rows) ? window._filaProntaCache.rows.length : 0;
+      const txt = !window.sb || !window.DadosCobranca
+        ? 'Sem conexão com o banco de dados. Saia do Integra e entre de novo.'
+        : pronta
+          ? 'A fila do dia (' + pronta + ' clientes) foi lida, mas não montou' + (window._filaUltimoErro ? ': ' + window._filaUltimoErro : '') + '. Clique de novo; se repetir, saia e entre no Integra.'
+          : 'Não consegui ler a fila do dia' + (window._filaUltimoErro ? ' (' + window._filaUltimoErro + ')' : '') + '. Clique de novo em alguns segundos; se repetir, saia e entre no Integra.';
+      if (m) m.textContent = txt;
+      console.warn('[Fila] Home sem fila depois da carga.', { pronta, erro: window._filaUltimoErro || '', carregando: !!window._isDefaultersLoading });
+    }
   },
 
   // 12/12/2026: números do dia no topo da Home da cobrança (só da fila da operadora).
