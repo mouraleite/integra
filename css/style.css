@@ -16848,3 +16848,10 @@ button.rel-travado::after { content: " 🔒"; }
 .pl-menu .pl-msel{width:auto;min-width:180px;max-width:260px;height:36px}
 .pl-mcam{flex-basis:100%;font-size:12.5px;color:#64748b}
 .pl-mcam.pl-mok{color:#15803d;font-weight:600}
+
+/* Portal do parceiro (15/12/2026): seletor no topo no lugar da lista lateral */
+#portal-parceiro-root .pp2-filtro { display: flex; align-items: center; gap: 10px; padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; }
+#portal-parceiro-root .pp2-filtro label { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.04em; margin: 0; }
+#portal-parceiro-root .pp2-filtro label svg { width: 14px; height: 14px; }
+#portal-parceiro-root .pp2-filtro select { width: auto; min-width: 320px; max-width: 520px; height: 36px; font-size: 0.85rem; font-weight: 600; }
+#portal-parceiro-root .pp2-filtro-n { font-size: 0.74rem; color: #94a3b8; }

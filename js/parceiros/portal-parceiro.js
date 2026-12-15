@@ -299,16 +299,7 @@
       const arqAntes = document.getElementById("pp2-f-arquivo");
       const arquivos = arqAntes && arqAntes.files && arqAntes.files.length ? arqAntes.files : null;
       root.innerHTML = `<div class="pp2-tela"><div class="pp2-shell">
-        <div class="pp2-lado">
-          <div class="pp2-lado-topo">
-            <div class="pp2-lado-tit">Parceiros e sócios</div>
-            <div class="pp2-busca"><i data-lucide="search"></i>
-              <input id="pp2-busca" placeholder="Buscar parceiro ou empresa" value="${this.esc(st.busca)}"
-                oninput="PortalParceiroApp.state.busca=this.value;PortalParceiroApp.pintarLista()"></div>
-          </div>
-          <div id="pp2-lista">${this.listaHtml()}</div>
-        </div>
-        <div class="pp2-detalhe">${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
+        <div class="pp2-detalhe">${this.seletorHtml()}${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
       </div></div>${st.form && p ? this.formHtml(p) : ""}`;
       if (arquivos) { const novo = document.getElementById("pp2-f-arquivo"); if (novo) { try { novo.files = arquivos; } catch (e) {} } }
       // 15/12/2026: aba Painel do parceiro (o mesmo painel do app), desenhada por js/parceiros/portal-painel.js.
@@ -316,29 +307,21 @@
       if (host && p && window.PortalPainelApp) window.PortalPainelApp.render(host, p.id);
       if (window.lucide) lucide.createIcons();
     },
-    pintarLista() {
-      const el = document.getElementById("pp2-lista");
-      if (el) el.innerHTML = this.listaHtml();
-      if (window.lucide) lucide.createIcons();
-    },
-    listaHtml() {
-      const q = this.norm(this.state.busca);
+    /* 15/12/2026: no lugar da lista lateral, um seletor simples no topo (agrupado por tipo). */
+    seletorHtml() {
+      const lista = this.state.parcerias || [];
+      if (!lista.length) return "";
       const grupos = { parceria: [], sociedade: [], mista: [] };
-      this.state.parcerias.forEach((p) => {
-        if (q && !this.norm(p.nome + " " + p.companyName + " " + p.companyId).includes(q)) return;
-        (grupos[p.kind] || grupos.parceria).push(p);
-      });
+      lista.forEach((p) => (grupos[p.kind] || grupos.parceria).push(p));
       const nomes = { parceria: "Parcerias", sociedade: "Sociedades", mista: "Mistas" };
-      const html = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
-        `<div class="pp2-grupo">${nomes[k]} <span>${grupos[k].length}</span></div>` + grupos[k].map((p) => {
-          const on = String(p.id) === String(this.state.selId);
-          const n = this.pessoas(p).length;
-          return `<button type="button" class="pp2-item${on ? " is-on" : ""}" onclick="PortalParceiroApp.selecionar('${this.esc(p.id)}')">
-            <span class="pp2-item-nome">${this.esc(p.nome)}</span>
-            <span class="pp2-item-meta">${this.esc(p.companyName || ("Empresa " + p.companyId))} · ${n} ${n === 1 ? "pessoa" : "pessoas"}</span>
-          </button>`;
-        }).join("")).join("");
-      return html || `<div class="pp2-vazio">Nada encontrado.</div>`;
+      const opts = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
+        `<optgroup label="${nomes[k]} (${grupos[k].length})">${grupos[k].map((p) =>
+          `<option value="${this.esc(p.id)}" ${String(p.id) === String(this.state.selId) ? "selected" : ""}>${this.esc(p.nome)} · ${this.esc(p.companyName || ("Empresa " + p.companyId))}</option>`).join("")}</optgroup>`).join("");
+      return `<div class="pp2-filtro">
+          <label for="pp2-sel"><i data-lucide="users"></i> Parceiro</label>
+          <select id="pp2-sel" class="form-control" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>
+          <span class="pp2-filtro-n">${grupos.parceria.length} parcerias · ${grupos.sociedade.length} sociedades${grupos.mista.length ? " · " + grupos.mista.length + " mistas" : ""}</span>
+        </div>`;
     },
     detalheHtml(p) {
       const st = this.state;
