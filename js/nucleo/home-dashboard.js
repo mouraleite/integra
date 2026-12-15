@@ -975,6 +975,8 @@ const HomeDashboard = {
          if (charts0) charts0.style.display = 'none';
          const ins0 = document.getElementById('home-op-insights-container');
          if (ins0) ins0.style.display = 'none';
+         // 15/12/2026: carrega a fila sozinha uma vez por sessão (a fila pronta do dia já está no banco); o botão fica para tentar de novo.
+         if (!this._autoCarregou && !this._carregandoFila) { this._autoCarregou = true; setTimeout(() => this.loadData(), 0); }
       } else {
          document.getElementById('home-op-load-data-container').style.display = 'none';
          document.getElementById('home-op-grids-container').style.display = 'grid';
@@ -1056,6 +1058,12 @@ const HomeDashboard = {
   },
 
   async loadData() {
+    if (this._carregandoFila) return;
+    this._carregandoFila = true;
+    try { await this._loadData(); } finally { this._carregandoFila = false; }
+  },
+
+  async _loadData() {
     const btn = document.querySelector('#home-op-load-data-container button');
     if (btn) btn.innerHTML = '<i data-lucide="loader-2" class="spin" style="width: 18px; margin-right: 8px;"></i> Carregando...';
     const motivo = document.getElementById('home-op-load-motivo');
