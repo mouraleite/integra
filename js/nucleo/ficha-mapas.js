@@ -208,17 +208,21 @@
       };
       const cid = normTxt(cidade);
       const daCidade = (x) => !cid || normTxt(x.display_name).includes(cid);
-      let lista = (await busca([bairro, cidade, "São Paulo", "Brasil"].filter(Boolean).join(", "))).filter(daCidade);
-      // Evita pegar a cidade de mesmo nome do bairro (ex.: bairro Novo Horizonte × cidade Novo Horizonte).
-      const ehCidade = (x) => ["city", "town", "municipality"].includes(x.addresstype) && normTxt(x.name) !== cid;
-      lista = lista.filter((x) => !ehCidade(x));
-      const poli = lista.find((x) => x.geojson && /Polygon/.test(x.geojson.type));
-      if (poli) return { tipo: "poligono", geo: poli.geojson, lat: +poli.lat, lon: +poli.lon };
-      const pt = lista[0];
-      if (pt) return { tipo: "ponto", lat: +pt.lat, lon: +pt.lon, bb: (pt.boundingbox || []).map(Number) };
+      // 15/12/2026: "DESMEMBRAMENTO GLEBA C" não é bairro: tira o ruído; sem nome que sobre, vai direto para a cidade.
+      const limpo = normTxt(bairro).replace(/\b(DESMEMBRAMENTO|GLEBA|LOTEAMENTO|RESIDENCIAL|CONDOMINIO|FASE|ETAPA|[A-Z]|[IVX]+|\d+)\b/g, " ").replace(/\s+/g, " ").trim();
+      const TIPOS = ["suburb", "neighbourhood", "quarter", "residential", "hamlet", "city_district", "borough"];
+      if (limpo.length >= 3) {
+        const lista = (await busca([bairro, cidade, "São Paulo", "Brasil"].filter(Boolean).join(", ")))
+          .filter((x) => daCidade(x) && TIPOS.includes(x.addresstype) && normTxt(x.name) !== cid);
+        const poli = lista.find((x) => x.geojson && /Polygon/.test(x.geojson.type));
+        if (poli) return { tipo: "poligono", geo: poli.geojson, lat: +poli.lat, lon: +poli.lon };
+        const pt = lista[0];
+        if (pt) return { tipo: "ponto", lat: +pt.lat, lon: +pt.lon, bb: (pt.boundingbox || []).map(Number) };
+      }
       if (cidade) {
-        const c = (await busca(cidade + ", São Paulo, Brasil"))[0];
-        if (c) return { tipo: "cidade", lat: +c.lat, lon: +c.lon };
+        const cs = await busca(cidade + ", São Paulo, Brasil");
+        const c = cs.find((x) => ["city", "town", "municipality", "village"].includes(x.addresstype) && normTxt(x.name) === cid) || cs[0];
+        if (c) return { tipo: "cidade", lat: +c.lat, lon: +c.lon, bb: (c.boundingbox || []).map(Number) };
       }
       return null;
     })();
@@ -227,33 +231,42 @@
     return pr;
   }
   async function montarGoogle(el) {
-    const q = el.dataset.fmq || "";
-    const embed = () => { el.innerHTML = `<iframe src="${esc(urlGoogle(q, true))}" title="Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`; };
-    if (!window.L) return embed();
+    const cidade = el.dataset.fmcidade || "";
+    const qCidade = cidade ? cidade + ", SP, Brasil" : (el.dataset.fmq || "");
+    const linkGoogle = (q) => { const col = el.closest(".fm-col"); const a = col && col.querySelector("header a"); if (a && q) a.href = urlGoogle(q, false); };
+    const embed = (q) => { linkGoogle(q); el.innerHTML = `<iframe src="${esc(urlGoogle(q, true))}" title="Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`; };
     let achado = null;
-    try { achado = await acharBairro(el.dataset.fmbairro || "", el.dataset.fmcidade || ""); } catch (e) {}
-    if (!achado) return embed();
+    if (window.L) { try { achado = await acharBairro(el.dataset.fmbairro || "", cidade); } catch (e) {} }
+    if (!achado || !window.L) return embed(achado && achado.tipo !== "cidade" ? (el.dataset.fmq || qCidade) : qCidade);
+    if (achado.tipo === "cidade") linkGoogle(qCidade);
     el.innerHTML = `<div class="fm-gmap"></div><div class="fm-gleg"></div>`;
     const box = el.querySelector(".fm-gmap");
-    const map = L.map(box, { zoomControl: true, attributionControl: false });
+    // Zoom pela roda do mouse, sem Ctrl.
+    const map = L.map(box, { zoomControl: true, attributionControl: false, scrollWheelZoom: true, wheelPxPerZoomLevel: 80 });
     const ruas = L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] });
     const sat = L.tileLayer("https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", { maxZoom: 21, subdomains: ["mt0", "mt1", "mt2", "mt3"] });
-    map.setView([achado.lat, achado.lon], 15);
+    box._fmMap = map;
+    map.setView([achado.lat, achado.lon], achado.tipo === "cidade" ? 13 : 15);
     ruas.addTo(map);
     L.control.layers({ "Mapa": ruas, "Satélite": sat }, {}, { position: "topright" }).addTo(map);
     const estilo = { color: "#dc2626", weight: 3, fillColor: "#dc2626", fillOpacity: 0.08, dashArray: "6 4" };
-    let forma, leg;
+    let leg;
     if (achado.tipo === "poligono") {
-      forma = L.geoJSON(achado.geo, { style: estilo }).addTo(map);
+      const forma = L.geoJSON(achado.geo, { style: estilo }).addTo(map);
+      map.fitBounds(forma.getBounds(), { padding: [30, 30] });
       leg = "Contorno do bairro (OpenStreetMap)";
-    } else {
-      let raio = achado.tipo === "cidade" ? 2500 : 700;
+    } else if (achado.tipo === "ponto") {
+      let raio = 700;
       const bb = achado.bb;
       if (bb && bb.length === 4) raio = Math.max(raio, Math.min(3000, map.distance([bb[0], bb[2]], [bb[1], bb[3]]) / 2));
-      forma = L.circle([achado.lat, achado.lon], Object.assign({ radius: raio }, estilo)).addTo(map);
-      leg = achado.tipo === "cidade" ? "Bairro não localizado: círculo na cidade" : "Área aproximada do bairro";
+      const forma = L.circle([achado.lat, achado.lon], Object.assign({ radius: raio }, estilo)).addTo(map);
+      map.fitBounds(forma.getBounds(), { padding: [30, 30] });
+      leg = "Área aproximada do bairro";
+    } else {
+      const bb = achado.bb;
+      if (bb && bb.length === 4) map.fitBounds([[bb[0], bb[2]], [bb[1], bb[3]]], { padding: [10, 10], maxZoom: 14 });
+      leg = "Bairro não localizado: mostrando a cidade";
     }
-    map.fitBounds(forma.getBounds(), { padding: [30, 30] });
     el.querySelector(".fm-gleg").textContent = leg;
     if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(box);
   }
