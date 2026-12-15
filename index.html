@@ -1986,6 +1986,10 @@
               <label for="mapa-file-input">Arquivo do projeto (PDF)</label>
               <input type="file" id="mapa-file-input" class="form-control" accept="application/pdf,.pdf,image/jpeg,image/png">
             </div>
+            <div class="kmz-arquivo mapa-busca-campo">
+              <label for="mapa-busca">Buscar</label>
+              <input type="search" id="mapa-busca" class="form-control" placeholder="ID ou nome do empreendimento" oninput="window.MapasEmp && MapasEmp.buscar(this.value)">
+            </div>
             <div class="cc-toolbar-actions">
               <button type="button" class="btn btn-primary cc-atualizar" onclick="window.uploadMapa()">
                 <i data-lucide="upload" style="width: 14px; height: 14px;"></i> Enviar mapa geral
@@ -6823,6 +6827,7 @@ Promitente comprador(a)</textarea>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-boletos" onclick="switchCustomerTab('tab-boletos')"><i data-lucide="receipt"></i> Boletos do Contrato</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-historico-renegociacoes" onclick="switchCustomerTab('tab-historico-renegociacoes')"><i data-lucide="history"></i> Histórico de Renegociações</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-vizinhos" onclick="switchCustomerTab('tab-vizinhos'); if(typeof renderVizinhosTab === 'function') renderVizinhosTab();"><i data-lucide="map-pin"></i> Vizinhos</button>
+              <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-mapa-emp" onclick="switchCustomerTab('tab-mapa-emp'); if(typeof window.renderMapaEmpTab === 'function') window.renderMapaEmpTab();"><i data-lucide="map"></i> Mapa do Empreendimento</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-comportamento" onclick="switchCustomerTab('tab-comportamento')"><i data-lucide="activity"></i> Comportamento de Pgto</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-repactuacoes" onclick="switchCustomerTab('tab-repactuacoes'); if(typeof loadRepactuacoes === 'function') loadRepactuacoes();"><i data-lucide="refresh-cw"></i> Repactuações</button>
               <button type="button" role="tab" class="ml-tab" aria-selected="false" data-target="tab-construcao" onclick="switchCustomerTab('tab-construcao'); if(typeof window.loadConstrucoes === 'function') window.loadConstrucoes();"><i data-lucide="hard-hat"></i> Construção</button>
@@ -7599,6 +7604,14 @@ Promitente comprador(a)</textarea>
                   </div>
                 </div>
               </div> <!-- FIM TAB VIZINHOS -->
+
+              <!-- TAB MAPA DO EMPREENDIMENTO (15/12/2026): Google Maps do bairro + Projeto urbanístico, com visualizar e baixar -->
+              <div id="tab-mapa-emp" class="customer-tab-pane" style="display: none;">
+                <div class="crm-card" style="margin-top: 10px;">
+                  <h3 style="font-size: 1.1rem; color: var(--color-primary); margin-bottom: 15px;">Mapa do Empreendimento</h3>
+                  <div id="mapa-emp-content" style="min-height: 100px;"></div>
+                </div>
+              </div>
 
               <!-- TAB COMPORTAMENTO DE PAGAMENTO -->
               <div id="tab-comportamento" class="customer-tab-pane" style="display: none;">
@@ -9484,6 +9497,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
+  <script defer src="js/nucleo/ficha-mapas.js?v=1"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=5553544abf"></script>
   <script defer src="js/nucleo/doc-assinatura-envio.js?v=91a2004465"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=c0e8b4484f"></script>

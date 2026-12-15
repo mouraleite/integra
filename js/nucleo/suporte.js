@@ -20,6 +20,7 @@
     { id: "tab-boletos", label: "Boletos do Contrato" },
     { id: "tab-historico-renegociacoes", label: "Histórico de Renegociações" },
     { id: "tab-vizinhos", label: "Vizinhos" },
+    { id: "tab-mapa-emp", label: "Mapa do Empreendimento" },
     { id: "tab-comportamento", label: "Comportamento de Pgto" },
     { id: "tab-repactuacoes", label: "Repactuações" },
     { id: "tab-construcao", label: "Construção" },

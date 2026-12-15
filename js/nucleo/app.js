@@ -16462,7 +16462,7 @@ async function viewCustomerCard(customerId, saleId, specificTitulo = null) {
   // --- Abas Inferiores ---
   const bottomTabsIds = [
       'tab-contrato', 'tab-outros', 'tab-quitacao', 'tab-simulacao',
-      'tab-ocorrencias', 'tab-boletos', 'tab-historico-renegociacoes', 'tab-vizinhos',
+      'tab-ocorrencias', 'tab-boletos', 'tab-historico-renegociacoes', 'tab-vizinhos', 'tab-mapa-emp',
       'tab-comportamento', 'tab-repactuacoes', 'tab-construcao', 'tab-notificacoes'
   ];
   
@@ -17498,7 +17498,11 @@ function formatCpfCnpj(val) {
                 badge.style.background = "#ffebee";
                 badge.style.color = "#c62828";
                 badge.innerHTML = `⚠️ Necessário Upload do KMZ`;
-                badge.title = "Faça o upload do arquivo KMZ deste empreendimento para validar a distância.";
+                badge.title = "Faça o upload do arquivo KMZ deste empreendimento para validar a distância. Clique para ver o bairro e o mapa do Projeto urbanístico.";
+                if (typeof window.fichaMapasSemKmz === "function") {
+                  badge.style.cursor = "pointer";
+                  badge.onclick = function(e) { e.preventDefault(); e.stopPropagation(); window.fichaMapasSemKmz(empIdToUse, blockLotFromName, ""); };
+                }
                 continue;
               }
 
@@ -53780,6 +53784,17 @@ window.fichaAtualizarBotaoLote = function(estado, coords, lotName, empId) {
       e.stopPropagation();
       abrirLoteGoogleEarth(lotName, coords, empId);
     };
+  } else if (estado === "sem-arquivo" && empId && typeof window.fichaMapasSemKmz === "function") {
+    // 15/12/2026: sem KMZ, abre o Google Maps do bairro e o mapa do Projeto urbanístico lado a lado.
+    btn.disabled = false;
+    btn.style.cssText = base + "background:#105436;color:#fff;cursor:pointer;";
+    btn.innerHTML = `<i data-lucide="map" style="width:14px;height:14px;"></i> Ver mapas`;
+    btn.title = "Sem KMZ: ver o bairro no Google Maps e o mapa do Projeto urbanístico";
+    btn.onclick = function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.fichaMapasSemKmz(empId, lotName, "");
+    };
   } else {
     btn.disabled = true;
     btn.style.cssText = base + "background:#e2e8f0;color:#475569;cursor:not-allowed;";
@@ -55129,18 +55144,9 @@ window.loadKmzPlacemarks = async function(empId) {
   return [];
 };
 
-window.renderVizinhosTab = async function() {
-  const contentEl = document.getElementById("vizinhos-content");
-  if (!contentEl) return;
-  
-  contentEl.innerHTML = `
-    <div style="text-align: center; padding: 20px;">
-      <div class="loading-spinner" style="width: 28px; height: 28px; border: 3px solid rgba(16,84,54,0.15); border-top-color: var(--color-primary); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 10px;"></div>
-      <span style="font-size: 0.9rem; color: var(--color-text-muted);">Analisando as observações do lote e buscando contatos dos vizinhos no Sienge...</span>
-    </div>
-  `;
-  
-  try {
+// 15/12/2026: lote da ficha aberta (venda do AppState ou, sem venda, o lote do cliente no estoque).
+// Usado pelas abas Vizinhos e Mapa do Empreendimento. aoTrocar: JS do seletor quando há mais de um lote.
+window.fichaResolverLote = async function(aoTrocar) {
     // 12/12/2026: ficha aberta sem venda (ex.: cliente só com distratos) ou venda fora do AppState:
     // usa o lote do cliente no estoque (estoque_comercial) em vez de mostrar erro.
     let saleId = sessionStorage.getItem('currentSaleId') || (typeof AppState !== "undefined" && AppState.selectedSaleId) || "";
@@ -55149,6 +55155,8 @@ window.renderVizinhosTab = async function() {
     let enterpriseId = "";
     let unitName = "";
     let seletorHtml = "";
+    let enterpriseName = "";
+    let blocoUnidade = "";
     if (!sale) {
       const cid = typeof AppState !== "undefined" ? AppState.selectedCustomerId : null;
       let lotes = [];
@@ -55158,19 +55166,17 @@ window.renderVizinhosTab = async function() {
           lotes = ((r && r.data) || []).filter(x => x && x.enterprise_id && x.name && x.receivable_bill_id);
         } catch (e) { lotes = []; }
       }
-      if (!lotes.length) {
-        contentEl.innerHTML = `<div style="padding: 24px; color: #64748b; text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">Este cliente não tem lote em contrato hoje${saleId ? "" : " (contratos distratados)"}. Os vizinhos aparecem quando há um lote vinculado.</div>`;
-        return;
-      }
+      if (!lotes.length) return { vazio: true, saleId };
       lotes.sort((x, y) => (x.rel_fin === "inadimplente" ? 1 : 0) - (y.rel_fin === "inadimplente" ? 1 : 0));
       const escolhido = window._vizinhosLoteSel && lotes.find(x => String(x.receivable_bill_id) === String(window._vizinhosLoteSel));
       const lt = (saleId && lotes.find(x => String(x.receivable_bill_id) === String(saleId))) || escolhido || lotes[0];
       enterpriseId = String(lt.enterprise_id);
+      enterpriseName = String(lt.enterprise_name || "");
       unitName = String(lt.name);
       if (lotes.length > 1) {
         const escO = (t) => String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
         seletorHtml = `<div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;"><span style="font-size: .85rem; color: #475569;">Vizinhos do lote</span>
-          <select class="form-control" style="max-width: 320px; height: 36px;" onchange="window._vizinhosLoteSel=this.value; window.renderVizinhosTab();">${lotes.map(x => `<option value="${escO(x.receivable_bill_id)}"${x === lt ? " selected" : ""}>${escO(x.name)} · ${escO(x.enterprise_name || x.enterprise_id)}</option>`).join("")}</select></div>`;
+          <select class="form-control" style="max-width: 320px; height: 36px;" onchange="window._vizinhosLoteSel=this.value; ${aoTrocar}">${lotes.map(x => `<option value="${escO(x.receivable_bill_id)}"${x === lt ? " selected" : ""}>${escO(x.name)} · ${escO(x.enterprise_name || x.enterprise_id)}</option>`).join("")}</select></div>`;
       }
     } else {
       let unitState = AppState.units && AppState.units[sale.unitId];
@@ -55178,6 +55184,7 @@ window.renderVizinhosTab = async function() {
         unitState = await SiengeApiService.getUnit(sale.unitId);
       }
       if (!unitState || !unitState.id) throw new Error("Unidade não localizada.");
+      blocoUnidade = String(unitState.block || "").trim();
 
       const contractObj = { ...(sale || {}), ...(unitState || {}) };
       if (window.ConstrucaoApp) {
@@ -55196,6 +55203,28 @@ window.renderVizinhosTab = async function() {
       }
       if (!unitName && unitState.block && unitState.lot) unitName = String(unitState.block) + "-" + String(unitState.lot);
     }
+  if (!enterpriseName && typeof window.knownCostCenterName === "function") enterpriseName = window.knownCostCenterName(enterpriseId);
+  return { enterpriseId, unitName, enterpriseName, blocoUnidade, seletorHtml, saleId };
+};
+
+window.renderVizinhosTab = async function() {
+  const contentEl = document.getElementById("vizinhos-content");
+  if (!contentEl) return;
+  
+  contentEl.innerHTML = `
+    <div style="text-align: center; padding: 20px;">
+      <div class="loading-spinner" style="width: 28px; height: 28px; border: 3px solid rgba(16,84,54,0.15); border-top-color: var(--color-primary); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 10px;"></div>
+      <span style="font-size: 0.9rem; color: var(--color-text-muted);">Analisando as observações do lote e buscando contatos dos vizinhos no Sienge...</span>
+    </div>
+  `;
+  
+  try {
+    const loteRes = await window.fichaResolverLote("window.renderVizinhosTab();");
+    if (loteRes.vazio) {
+      contentEl.innerHTML = `<div style="padding: 24px; color: #64748b; text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">Este cliente não tem lote em contrato hoje${loteRes.saleId ? "" : " (contratos distratados)"}. Os vizinhos aparecem quando há um lote vinculado.</div>`;
+      return;
+    }
+    const { enterpriseId, unitName, seletorHtml, blocoUnidade, enterpriseName } = loteRes;
 
     const realName = enterpriseId && unitName ? (enterpriseId + " - " + unitName) : (unitName || "N/D");
     const VIZINHOS_RAIO_M = 20;
@@ -55218,7 +55247,9 @@ window.renderVizinhosTab = async function() {
           <strong style="color: var(--color-primary); font-size: 0.9rem; display: block; margin-bottom: 5px;"><i data-lucide="info" style="width:16px; margin-right: 5px; vertical-align: text-bottom;"></i> Observações do Lote Atual (${escapeHtml(realName)}):</strong>
           <span style="font-size: 0.85rem; color: #333; white-space: pre-wrap;">${escapeHtml(currentUnitNote)}</span>
         </div>` : "";
-      contentEl.innerHTML = seletorHtml + `${notaHtml}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
+      let mapasSemKmz = "";
+      try { if (window.FichaMapas) mapasSemKmz = await window.FichaMapas.cartaoHtml(enterpriseId, unitName, blocoUnidade, enterpriseName); } catch (e) {}
+      contentEl.innerHTML = seletorHtml + `${notaHtml}${mapasSemKmz}<div style="padding: 20px; color: #666; text-align: center;">Nenhum arquivo KMZ cadastrado para o empreendimento ${enterpriseId || "N/D"}. Faça o upload em Upload de KMZ para buscar vizinhos por proximidade.</div>`;
       if (window.lucide) lucide.createIcons();
       return;
     }
@@ -55349,20 +55380,10 @@ window.renderVizinhosTab = async function() {
     }
     
     let html = "";
-    let btnProjetoHtml = "";
-    // 11/12/2026: mapas do empreendimento no Supabase (js/nucleo/mapa-empreendimentos.js): o geral e só a quadra do lote.
-    try {
-      if (window.MapasEmp && enterpriseId) {
-        const mp = await window.MapasEmp.mapasDoEmpreendimento(enterpriseId);
-        const quadra = window.MapasEmp.quadraDoLote(unitName) || window.MapasEmp.normQ(String(unitState.block || "").trim());
-        const qd = quadra ? mp.quadras[quadra] : null;
-        window._vizMapas = { geral: mp.geral.map((g) => g.url), quadra: qd ? qd.url : "" };
-        const bt = (rot, js) => `<button class="btn btn-outline" style="color:#fff;background:var(--color-primary);border-color:var(--color-primary-dark);font-weight:bold;white-space:nowrap;flex-shrink:0;" onclick="${js}"><i data-lucide="map" style="width:16px;"></i> ${rot}</button>`;
-        btnProjetoHtml = mp.geral.map((g, i) => bt("Mapa do empreendimento" + (mp.geral.length > 1 ? " " + (i + 1) : ""), `window.showProjectMap(window._vizMapas.geral[${i}])`)).join("") +
-          (qd ? bt("Mapa da quadra " + quadra, "window.showProjectMap(window._vizMapas.quadra)") : "");
-        if (btnProjetoHtml) btnProjetoHtml = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;justify-content:flex-end">${btnProjetoHtml}</div>`;
-      }
-    } catch(e) {}
+    // 15/12/2026: mapas do empreendimento num cartão próprio (Visualizar e Baixar), igual ao caso sem KMZ.
+    const btnProjetoHtml = "";
+    let cartaoMapasHtml = "";
+    try { if (window.FichaMapas && enterpriseId) cartaoMapasHtml = await window.FichaMapas.cartaoHtml(enterpriseId, unitName, blocoUnidade, enterpriseName); } catch(e) {}
     
     // Adicionar a Observação do Lote Atual e o botão (se existir)
     if (currentUnitNote || btnProjetoHtml) {
@@ -55386,6 +55407,7 @@ window.renderVizinhosTab = async function() {
       `;
     }
     
+    html += cartaoMapasHtml;
     html += `<div style="margin-bottom: 10px; font-size: 0.85rem; color: #64748b;">
       Raio de ${VIZINHOS_RAIO_M} m a partir do ponto KMZ de <strong>${realName}</strong> · ${neighborNumbers.length} lote(s)
     </div>`;
