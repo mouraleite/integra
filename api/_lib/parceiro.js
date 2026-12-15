@@ -768,6 +768,12 @@ module.exports = async function handler(req, res) {
     }
     if (acao === "visibilidade") {
       if (!(pode.tipo === "interno" && pode.admin)) return responder(res, 403, { error: "Só o administrador do Integra muda o que o parceiro vê." });
+      // 15/12/2026: leitura para o passo "Portal do parceiro" da parametrização da prestação de contas.
+      if (metodo === "GET") {
+        const id = String(q.get("parceria") || "");
+        const vis = await lerVisibilidade();
+        return responder(res, 200, { ocultos: (Array.isArray(vis[id]) ? vis[id] : []).filter((x) => TOPICOS_OCULTAVEIS.includes(x)) });
+      }
       if (metodo !== "POST") return responder(res, 405, { error: "Use POST." });
       const b = await lerCorpo(req);
       const id = String(b.parceria || "");

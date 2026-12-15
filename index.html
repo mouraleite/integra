@@ -1416,6 +1416,9 @@
             <li data-tab="processo-contra" data-module="sub_jur_geral_processo_contra_acessar">
               <a onclick="switchTab('processo-contra', 'Processos')">Processos</a>
             </li>
+            <li data-tab="circularizacao-juridica" data-module="sub_jur_geral_circularizacao_acessar">
+              <a onclick="switchTab('circularizacao-juridica', 'Circularização auditoria')">Circularização auditoria</a>
+            </li>
             <li data-tab="pagar-reembolso" data-module="sub_fin_cr_pagar_reembolso_acessar">
               <a onclick="switchTab('pagar-reembolso', 'Pagar reembolso')">Pagar reembolso</a>
             </li>
@@ -1814,6 +1817,9 @@
       </section>
       <section id="tab-processo-contra" class="tab-pane" style="display: none;">
         <div id="processo-contra-root"></div>
+      </section>
+      <section id="tab-circularizacao-juridica" class="tab-pane" style="display: none;">
+        <div id="circularizacao-root"></div>
       </section>
       <section id="tab-mapa-juridico" class="tab-pane" style="display: none;">
         <div class="ml-load" style="padding: 28px 0;">
@@ -8705,7 +8711,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       </div>
       <div style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 1.5rem;" class="print-hidden-buttons">
         <span id="pdf-overlay-status" role="status" style="margin-right: auto; color: #64748b; font-size: 0.82rem; line-height: 1.35;"></span>
-        <button type="button" class="btn btn-outline" onclick="closePdfModal()">Fechar</button>
+        <button type="button" class="btn btn-outline" id="pdf-overlay-fechar" onclick="closePdfModal()">Fechar</button>
+        <button type="button" class="btn btn-primary" id="pdf-overlay-conferido" style="display: none;" onclick="distratoConferido()">✓ Conferido</button>
         <button type="button" class="btn btn-primary" id="pdf-overlay-imprimir" onclick="pdfOverlayImprimir()"><i data-lucide="printer" style="width: 16px;"></i>
           Imprimir / Salvar PDF</button>
       </div>
@@ -9512,6 +9519,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
   <script defer src="js/juridico/processo-contra.js?v=8c4013ceb6"></script>
+  <script defer src="js/juridico/circularizacao.js?v=1"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=eedcc8c5e6"></script>
   <script defer src="js/nucleo/cartao-taxas.js?v=d66cfab366"></script>
@@ -9630,6 +9638,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=10df16fb1d"></script>
+  <script defer src="js/financeiro/portal-acessos-config.js?v=1"></script>
   <script defer src="js/parceiros/portal-painel.js?v=026eb143f7"></script>
   <script defer src="js/parceiros/portal-parceiro.js?v=e1b868f30b"></script>
   <script defer src="js/contabil/societario.js?v=fd553b293d"></script>

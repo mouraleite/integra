@@ -100,6 +100,7 @@
       { id: "mapa_juridico", label: "Mapa Jurídico" },
       { id: "pagar_reembolso", label: "Pagar reembolso" },
       { id: "processo_contra", label: "Processos" },
+      { id: "circularizacao", label: "Circularização auditoria" },
       { id: "reintegracao_posse", label: "Reintegração de posse" },
       { id: "configuracoes", label: "Configurações" }
     ]},
@@ -186,6 +187,7 @@
     subjudice: { modulo: "juridico", subitem: "subjudice" },
     "pagar-reembolso": { modulo: "juridico", subitem: "pagar_reembolso" },
     "processo-contra": { modulo: "juridico", subitem: "processo_contra" },
+    "circularizacao-juridica": { modulo: "juridico", subitem: "circularizacao" },
     "reintegracao-posse": { modulo: "juridico", subitem: "reintegracao_posse" },
     "juridico-config": { modulo: "juridico", subitem: "configuracoes" },
     "mapa-juridico": { modulo: "juridico", subitem: "mapa_juridico" },
