@@ -28131,6 +28131,31 @@ window.responderOcorrenciaDocumento = function(cid, occId, texto, extra) {
   if (typeof renderCustomerOccurrences === "function" && String(AppState.selectedCustomerId) === String(cid)) renderCustomerOccurrences();
 };
 
+/** 15/12/2026: distrato permuta com transferência de valores: o que o ADM vai baixar depois que os clientes assinarem.
+    Vai junto com o envio para a Clicksign (extra.permuta da linha em Documentos em assinatura). */
+window.distratoPermutaResumo = function() {
+  const r = (window.AppState && AppState.currentDistratoResult) || {};
+  const sel = r.isPermuta && (r.permutaAbatimento || (window._distPermutaState && window._distPermutaState.selection));
+  const lista = (sel && Array.isArray(sel.installments)) ? sel.installments.filter((i) => (Number(i.abatidoVp) || 0) > 0.009) : [];
+  if (!lista.length) return null;
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const cli = (typeof g_distCustomer !== "undefined" && g_distCustomer) || {};
+  const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
+  return {
+    customerId: String(cli.id || ""),
+    tituloDistratado: String(sale.receivableBillId || sale.id || ""),
+    titulos: [...new Set(lista.map((i) => String(i.billId || "")).filter(Boolean))],
+    unidade: String(sel.unit || ""),
+    valorTotal: r2(sel.selectedVp),
+    sobraDinheiro: r2(sel.cash),
+    parcelas: lista.map((i) => {
+      const resto = i.parcial ? Math.max(0, r2((Number(i.original || i.balance) || 0) - (Number(i.abatidoVp) || 0))) : 0;
+      return { titulo: String(i.billId || ""), unidade: String(i.unit || ""), parcela: String(i.number || ""), vencimento: String(i.due || "").slice(0, 10),
+        valorOriginal: r2(i.original || i.balance), abatido: r2(i.abatidoVp), parcial: !!i.parcial, novoValor: resto };
+    })
+  };
+};
+
 window.distratoConferido = async function() {
   const c = window._distratoConferir;
   if (!c) return;
@@ -28156,6 +28181,7 @@ window.distratoConferido = async function() {
   window._distratoConferir = null;
   closePdfModal();
   window.DocAssinaturaEnvio.abrir(Object.assign({}, a, {
+    ocorrencia: occId ? { customerId: cid, id: occId } : null,
     aoEnviar: (cs) => {
       if (!occId) return;
       const porEtapa = {};
@@ -34555,7 +34581,8 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
         titularId: String((g_distCustomer && g_distCustomer.id) || ""),
         pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(distCustomerDoc) : [],
         testemunhas: [sel("dist-testemunha-1"), sel("dist-testemunha-2")],
-        registro: distRegistro
+        registro: distRegistro,
+        permuta: window.distratoPermutaResumo ? window.distratoPermutaResumo() : null
       }
     };
   } catch (eCs) { console.warn("[distrato] conferência", eCs); window._distratoConferir = null; }

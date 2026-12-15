@@ -362,6 +362,166 @@ const DocAssinaturaApp = {
     }
   },
 
+  /* ---------- 15/12/2026: distrato permuta, transferência de valores ----------
+     Clientes e cônjuges (grupo 1) assinaram → o ADMINISTRADOR PRINCIPAL já pode lançar a restituição na conta de
+     adiantamento a cliente e baixar as parcelas do outro contrato. "Baixas feitas" grava a ocorrência e manda o e-mail. */
+  PERMUTA_VISTOS: "crm_permuta_transf_vistos",
+  permutaPendentes() {
+    return (this.itens || []).filter((r) => r && r.tipo === "distrato" && r.permuta && Array.isArray(r.permuta.parcelas) && r.permuta.parcelas.length
+      && r.clicksign && r.clicksign.grupo1Em && !r.permuta.movimentadoEm && r.status !== "baixado" && !(r.baixa && r.baixa.status === "aprovada"));
+  },
+  async avisarTransferenciaPermuta(forcar) {
+    if (!this.souAdmin() || this._avisandoPermuta) return;
+    if (typeof window.crmAdminPrincipal === "function" && !window.crmAdminPrincipal()) return;
+    if (!forcar && typeof window.PopupAtivo === "function" && !window.PopupAtivo("permuta-transferencia")) return;
+    this._avisandoPermuta = true;
+    try {
+      let nuvem = null;
+      try { if (window.DadosCobranca) nuvem = await window.DadosCobranca.tabela(this.COL).listar({ filtros: [["extra->clicksign->>grupo1Em", "not.is", "null"]] }); } catch (e) { nuvem = null; }
+      const lista = (nuvem || this.itens || []).length ? this.permutaPendentesDe(nuvem || this.itens || []) : [];
+      if (document.getElementById("permuta-transf-pop")) { this.repintarPermuta(lista); return; }
+      let vistos = [];
+      try { vistos = JSON.parse(sessionStorage.getItem(this.PERMUTA_VISTOS) || "[]") || []; } catch (e) {}
+      if (!forcar && !lista.some((r) => vistos.indexOf(String(r.id)) < 0)) return;
+      this.abrirPopupPermuta(lista, false);
+    } finally {
+      this._avisandoPermuta = false;
+    }
+  },
+  permutaPendentesDe(rows) {
+    const antes = this.itens;
+    this.itens = rows;
+    const l = this.permutaPendentes();
+    this.itens = antes;
+    this._permutaRows = l;
+    return l;
+  },
+  permutaBrl(v) { return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); },
+  permutaData(iso) { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; },
+  itemPermutaHtml(r, previa) {
+    const p = r.permuta || {};
+    const cs = r.clicksign || {};
+    const chave = encodeURIComponent(String(r.id));
+    const g1 = (cs.pessoas || []).filter((x) => !/testemunha|representante|anuente|empresa/i.test(String(x.papel || "")));
+    const quem = g1.map((x) => this.esc(x.nome || x.email) + (x.papel ? " <span>(" + this.esc(x.papel) + ")</span>" : "")).join(", ");
+    const linhas = (p.parcelas || []).map((x) => `<tr>
+        <td>${this.esc(x.titulo)}${x.unidade ? "<br><span class=\"ptp-sub\">" + this.esc(x.unidade) + "</span>" : ""}</td>
+        <td style="text-align:center">${this.esc(x.parcela)}</td>
+        <td style="text-align:center">${this.permutaData(x.vencimento)}</td>
+        <td style="text-align:right">${this.permutaBrl(x.valorOriginal)}</td>
+        <td style="text-align:right"><b>${this.permutaBrl(x.abatido)}</b></td>
+        <td style="text-align:right">${x.parcial ? "Resíduo " + this.permutaBrl(x.novoValor) : "Quitada"}</td>
+      </tr>`).join("");
+    const todos = cs.concluidoEm ? "<span class=\"ptp-chip verde\">Todos assinaram</span>" : "<span class=\"ptp-chip\">Testemunhas e empresa ainda assinando</span>";
+    const botoes = previa ? "" : `<button type="button" class="btn btn-primary docs-btn" id="ptp-ok-${chave}" onclick="DocAssinaturaApp.permutaBaixasFeitas('${chave}')">Baixas feitas</button>`;
+    return `<div class="ptp-item">
+      <div class="ptp-topo">
+        <span class="ptp-tipo">Distrato permuta</span>
+        <div class="ptp-cli"><strong>${this.esc(this.nomeExibido(r))}</strong><span>Título distratado ${this.esc(p.tituloDistratado || r.titulo || "—")}${r.unidade ? " · " + this.esc(r.unidade) : ""}</span></div>
+      </div>
+      <div class="ptp-ass">✓ Clientes e cônjuges assinaram em ${this.esc(this.quando(cs.grupo1Em))}${quem ? ": " + quem : ""} ${todos}</div>
+      <table class="cc-table ptp-tab"><thead><tr><th>Título</th><th style="text-align:center">Parcela</th><th style="text-align:center">Vencimento</th><th style="text-align:right">Valor da parcela</th><th style="text-align:right">Baixar</th><th style="text-align:right">Fica</th></tr></thead><tbody>${linhas}</tbody></table>
+      <div class="ptp-tot"><span>Restituição lançada na conta de adiantamento a cliente</span><b>${this.permutaBrl(p.valorTotal)}</b></div>
+      ${Number(p.sobraDinheiro) > 0.009 ? `<div class="ptp-tot ptp-sobra"><span>Sobra da restituição (segue o distrato)</span><b>${this.permutaBrl(p.sobraDinheiro)}</b></div>` : ""}
+      ${botoes ? `<div class="ptp-acoes"><span class="ptp-msg" id="ptp-msg-${chave}">Ao confirmar: ocorrência no cliente e e-mail pela caixa recebimentos@ com os extratos.</span>${botoes}</div>` : ""}
+    </div>`;
+  },
+  abrirPopupPermuta(lista, previa) {
+    const antigo = document.getElementById("permuta-transf-pop");
+    if (antigo) antigo.remove();
+    if (!lista.length) return;
+    const pop = document.createElement("div");
+    pop.id = "permuta-transf-pop";
+    if (previa) pop.dataset.previa = "1";
+    pop.setAttribute("role", "dialog");
+    pop.style.cssText = "position:fixed;inset:0;z-index:2147482990;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    pop.innerHTML = `<style>
+        #permuta-transf-pop .ptp-item{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid #dbe5df;border-left:4px solid #105436;background:#fff;border-radius:10px;font-size:0.84rem;color:#334155;}
+        #permuta-transf-pop .ptp-topo{display:flex;align-items:center;gap:10px;}
+        #permuta-transf-pop .ptp-tipo{flex:none;background:#dcfce7;color:#14532d;border-radius:999px;padding:3px 10px;font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;}
+        #permuta-transf-pop .ptp-cli{display:flex;flex-direction:column;min-width:0;}
+        #permuta-transf-pop .ptp-cli strong{color:#0f172a;font-size:0.95rem;}
+        #permuta-transf-pop .ptp-cli span,#permuta-transf-pop .ptp-sub,#permuta-transf-pop .ptp-ass span{color:#64748b;font-size:0.76rem;}
+        #permuta-transf-pop .ptp-ass{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 10px;color:#14532d;line-height:1.5;}
+        #permuta-transf-pop .ptp-chip{display:inline-block;margin-left:4px;background:#fef3c7;color:#92400e;border-radius:999px;padding:1px 8px;font-size:0.7rem;font-weight:700;}
+        #permuta-transf-pop .ptp-chip.verde{background:#dcfce7;color:#14532d;}
+        #permuta-transf-pop .ptp-tab{width:100%;font-size:0.8rem;}
+        #permuta-transf-pop .ptp-tot{display:flex;justify-content:space-between;gap:10px;background:#f4f7f5;border-radius:8px;padding:8px 10px;}
+        #permuta-transf-pop .ptp-tot b{color:#105436;font-size:0.95rem;}
+        #permuta-transf-pop .ptp-sobra b{color:#92400e;}
+        #permuta-transf-pop .ptp-acoes{display:flex;align-items:center;gap:10px;border-top:1px solid #eef2ef;padding-top:10px;}
+        #permuta-transf-pop .ptp-msg{flex:1;color:#64748b;font-size:0.78rem;}
+        #permuta-transf-pop .ptp-msg.is-erro{color:#b91c1c;}
+        #permuta-transf-pop .ptp-msg.is-ok{color:#14532d;font-weight:700;}
+      </style>
+      <div style="background:#fff;border-radius:12px;width:100%;max-width:780px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 0;">
+          <h2 style="margin:0;font-size:1.05rem;color:#105436;">Distrato permuta: pode lançar a transferência <span id="permuta-transf-qtd" style="color:#92400e;">(${lista.length})</span></h2>
+          <div style="display:flex;gap:8px;">${previa ? "" : "<button type=\"button\" class=\"btn btn-outline\" id=\"permuta-transf-depois\">Lembrar depois</button>"}<button type="button" class="btn btn-fechar" id="permuta-transf-fechar">Fechar</button></div>
+        </div>
+        <p style="margin:6px 18px 12px;color:#64748b;font-size:0.82rem;">Os clientes e cônjuges já assinaram. Lance a restituição na conta de adiantamento a cliente e baixe as parcelas abaixo no Sienge. O documento só arquiva quando todos assinarem.</p>
+        <div id="permuta-transf-lista" style="padding:14px 18px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;background:#f6f8f7;border-top:1px solid #e2e8f0;border-radius:0 0 12px 12px;">${lista.map((r) => this.itemPermutaHtml(r, previa)).join("")}</div>
+      </div>`;
+    document.body.appendChild(pop);
+    const fechar = () => {
+      if (!previa) {
+        let vistos = [];
+        try { vistos = JSON.parse(sessionStorage.getItem(this.PERMUTA_VISTOS) || "[]") || []; } catch (e) {}
+        (this._permutaRows || []).forEach((r) => { if (vistos.indexOf(String(r.id)) < 0) vistos.push(String(r.id)); });
+        try { sessionStorage.setItem(this.PERMUTA_VISTOS, JSON.stringify(vistos)); } catch (e) {}
+      }
+      pop.remove();
+    };
+    pop.querySelector("#permuta-transf-fechar").addEventListener("click", fechar);
+    const dep = pop.querySelector("#permuta-transf-depois");
+    if (dep) dep.addEventListener("click", fechar);
+  },
+  repintarPermuta(lista) {
+    const pop = document.getElementById("permuta-transf-pop");
+    if (!pop || pop.dataset.previa) return;
+    if (!lista.length) { pop.remove(); return; }
+    const box = pop.querySelector("#permuta-transf-lista");
+    const qtd = pop.querySelector("#permuta-transf-qtd");
+    if (box) box.innerHTML = lista.map((r) => this.itemPermutaHtml(r, false)).join("");
+    if (qtd) qtd.textContent = "(" + lista.length + ")";
+  },
+  async permutaBaixasFeitas(chave) {
+    const id = decodeURIComponent(chave);
+    const r = (this._permutaRows || []).find((x) => String(x.id) === id);
+    if (!r) return;
+    const bt = document.getElementById("ptp-ok-" + chave);
+    const msg = document.getElementById("ptp-msg-" + chave);
+    if (!confirm("Confirma que a restituição foi lançada na conta de adiantamento a cliente e as " + (r.permuta.parcelas || []).length + " parcela(s) foram baixadas no Sienge?\n\nO cliente recebe o e-mail de conclusão com os extratos.")) return;
+    if (bt) { bt.disabled = true; bt.textContent = "Registrando…"; }
+    try {
+      const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "permutaMovimentada", id }) });
+      const d = await resp.json().catch(() => ({}));
+      if (!resp.ok || !d.ok) throw new Error(d.error || "Não consegui registrar.");
+      r.permuta = Object.assign({}, r.permuta, { movimentadoEm: d.movimentadoEm || new Date().toISOString() });
+      const txt = d.emailEnviado
+        ? (d.emailPara === "operador" ? "Registrado. Cliente sem e-mail no Sienge: os extratos foram para quem gerou o distrato." : "Registrado e e-mail enviado ao cliente com " + d.extratos + " extrato(s).")
+        : "Registrado nas ocorrências. O e-mail não saiu: " + (d.emailErro || "erro");
+      if (window.showToast) window.showToast(txt, d.emailEnviado ? "success" : "warning");
+      if (msg) { msg.className = "ptp-msg " + (d.emailEnviado ? "is-ok" : "is-erro"); msg.textContent = txt; }
+      if (bt) bt.remove();
+      setTimeout(() => this.repintarPermuta((this._permutaRows || []).filter((x) => !(x.permuta && x.permuta.movimentadoEm))), d.emailEnviado ? 2500 : 6000);
+      if (document.getElementById("docs-ass-body") && this.pintar) { try { this.pintar(); } catch (e) {} }
+    } catch (e) {
+      if (bt) { bt.disabled = false; bt.textContent = "Tentar de novo"; }
+      if (msg) { msg.className = "ptp-msg is-erro"; msg.textContent = (e && e.message) || "Falha."; }
+    }
+  },
+  previaPopupPermuta() {
+    const lista = [{ id: "previa", tipo: "distrato", cliente: "CLIENTE EXEMPLO", titulo: "17183", unidade: "Quadra-Lote: 12-08",
+      clicksign: { grupo1Em: new Date().toISOString(), pessoas: [{ nome: "CLIENTE EXEMPLO", papel: "Comprador", situacao: "assinou" }, { nome: "CÔNJUGE EXEMPLO", papel: "Cônjuge", situacao: "assinou" }] },
+      permuta: { tituloDistratado: "17183", valorTotal: 4120, sobraDinheiro: 0, parcelas: [
+        { titulo: "18200", unidade: "Quadra-Lote: 14-02", parcela: "5", vencimento: "2027-01-10", valorOriginal: 1030, abatido: 1030 },
+        { titulo: "18200", unidade: "Quadra-Lote: 14-02", parcela: "6", vencimento: "2027-02-10", valorOriginal: 1030, abatido: 1030 },
+        { titulo: "18200", unidade: "Quadra-Lote: 14-02", parcela: "7", vencimento: "2027-03-10", valorOriginal: 1030, abatido: 2060 - 1030 },
+        { titulo: "18200", unidade: "Quadra-Lote: 14-02", parcela: "8", vencimento: "2027-04-10", valorOriginal: 1030, abatido: 1030 }] } }];
+    this.abrirPopupPermuta(lista, true);
+  },
+
   itemPopupBaixaHtml(r, previa) {
     const b = r.baixa || {};
     const chave = encodeURIComponent(String(r.id));
@@ -1561,7 +1721,18 @@ const DocAssinaturaApp = {
     const br = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] : ""; };
     const aberto = this.csAberto === String(r.id);
     const n2 = fechado ? "Assinado por todos" : cs.status === "refused" ? "Recusado" : cs.status === "canceled" ? "Cancelado" : "Aguardando";
-    return `<button type="button" class="docs-cs-col ${cls}${aberto ? " aberto" : ""}" title="Enviado pelo Integra para a Clicksign${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""} · ${n} de ${pes.length} assinaram · toque para ver as assinaturas" onclick="event.stopPropagation();DocAssinaturaApp.toggleCs('${encodeURIComponent(String(r.id))}')"><span>${fechado ? "✅" : cls === "erro" ? "⛔" : cls === "atr" ? "⏰" : "✍️"} ${this.esc(n2)}</span><em>${n}/${pes.length}</em><i><u style="width:${pes.length ? Math.round(n / pes.length * 100) : 0}%"></u></i><span class="docs-cs-seta">${aberto ? "▲" : "▼"}</span></button>`;
+    return `<button type="button" class="docs-cs-col ${cls}${aberto ? " aberto" : ""}" title="Enviado pelo Integra para a Clicksign${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""} · ${n} de ${pes.length} assinaram · toque para ver as assinaturas" onclick="event.stopPropagation();DocAssinaturaApp.toggleCs('${encodeURIComponent(String(r.id))}')"><span>${fechado ? "✅" : cls === "erro" ? "⛔" : cls === "atr" ? "⏰" : "✍️"} ${this.esc(n2)}</span><em>${n}/${pes.length}</em><i><u style="width:${pes.length ? Math.round(n / pes.length * 100) : 0}%"></u></i><span class="docs-cs-seta">${aberto ? "▲" : "▼"}</span></button>${this.permutaSeloHtml(r)}`;
+  },
+  /* 15/12/2026: distrato permuta: andamento da transferência de valores entre contratos. */
+  permutaSeloHtml(r) {
+    const p = r && r.permuta;
+    if (!p || !Array.isArray(p.parcelas) || !p.parcelas.length) return "";
+    const cs = r.clicksign || {};
+    const [cls, txt, tit] = p.movimentadoEm
+      ? ["ok", "Transferência feita", "Baixas feitas por " + (p.movimentadoPor || "—") + (p.emailEnviadoEm ? " · e-mail enviado ao cliente" : p.emailErro ? " · e-mail não saiu: " + p.emailErro : "")]
+      : cs.grupo1Em ? ["pend", "Transferência pendente", "Clientes assinaram: o administrador já pode baixar as parcelas"]
+      : ["esp", "Transferência após assinatura", "As parcelas são baixadas depois que os clientes e cônjuges assinarem"];
+    return `<span class="docs-permuta-selo ${cls}" title="${this.esc(tit)}">${this.esc(txt)}</span>`;
   },
   csDetalheHtml(r) {
     const cs = r.clicksign || {};
@@ -1833,6 +2004,7 @@ window.DocAssinaturaApp = DocAssinaturaApp;
 window.PopupPrevias = window.PopupPrevias || {};
 window.PopupPrevias["documentos"] = function () { DocAssinaturaApp.previaAlertaPendentes(); };
 window.PopupPrevias["baixa-documentos"] = function () { DocAssinaturaApp.previaPopupBaixas(); };
+window.PopupPrevias["permuta-transferencia"] = function () { DocAssinaturaApp.previaPopupPermuta(); };
 
 document.addEventListener("tabChanged", (e) => {
   if (e.detail === "relacionamento_assinaturas") DocAssinaturaApp.abrir();
@@ -1853,7 +2025,9 @@ document.addEventListener("DOMContentLoaded", function () {
     // 14/12/2026 (Z92): andamento da Clicksign sem clicar: aviso a cada 2 min; lista aberta relida a cada 60 s.
     app.avisarClicksign();
     if (!app._timerCs) app._timerCs = setInterval(() => { app.avisarClicksign(); if (document.getElementById("docs-ass-body") && document.getElementById("docs-ass-body").offsetParent) app.lerClicksign(); }, 60 * 1000);
-    if (!app._timerBaixa) app._timerBaixa = setInterval(() => app.avisarBaixasAdmin(), 5 * 60 * 1000);
+    // 15/12/2026: distrato permuta com os clientes já assinados → transferência de valores (ADMINISTRADOR PRINCIPAL).
+    app.avisarTransferenciaPermuta();
+    if (!app._timerBaixa) app._timerBaixa = setInterval(() => { app.avisarBaixasAdmin(); app.avisarTransferenciaPermuta(); }, 5 * 60 * 1000);
   };
   setTimeout(tentar, 2500);
 });

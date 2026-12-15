@@ -108,6 +108,7 @@ module.exports = async function handler(req, res) {
   try { body = await lerBody(req); } catch (e) { return sendJson(res, 400, { error: "Pedido inválido." }); }
   if (body && (body.acao === "simular" || body.acao === "situacao")) return simulacao(req, res, body);
   if (body && (body.acao === "enviar" || body.acao === "atualizar" || body.acao === "lembrar" || body.acao === "arquivo")) return documentoPadrao(req, res, body);
+  if (body && body.acao === "permutaMovimentada") return permutaMovimentada(req, res, body);
   const nome = String((body && body.nome) || "Cessão de direitos").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 180);
   let filename = String((body && body.filename) || (nome + ".pdf")).replace(/[\\/]/g, " ").trim();
   if (!/\.pdf$/i.test(filename)) filename += ".pdf";
@@ -348,6 +349,25 @@ async function simulacao(req, res, body) {
     return sendJson(res, 502, { error: e && e.message ? e.message : "Falha ao falar com a Clicksign." });
   }
 }
+/* 15/12/2026: distrato permuta: o ADMINISTRADOR fez as baixas da transferência de valores → ocorrência e e-mail ao cliente. */
+async function permutaMovimentada(req, res, body) {
+  const quem = String(req.integraEmail || "").trim().toLowerCase();
+  if (!quem) return sendJson(res, 401, { error: "Faça login no Integra." });
+  const auth = require("../../lib/integra-auth");
+  if (!(await auth.adminDoPedido(req, quem))) return sendJson(res, 403, { error: "Só o administrador registra a transferência de valores." });
+  const id = String(body.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+  if (!id) return sendJson(res, 400, { error: "Documento não informado." });
+  try {
+    const cad = (await auth.cadastrosAtivos(quem)) || [];
+    const nome = String((cad[0] && (cad[0].nome || cad[0].name)) || "");
+    const r = await require("../../lib/distrato-permuta-email").concluir(id, { email: quem, nome });
+    if (!r.ok) return sendJson(res, r.status || 400, { error: r.erro || "Não foi possível registrar." });
+    return sendJson(res, 200, r);
+  } catch (e) {
+    return sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 200) });
+  }
+}
+
 /* 12/12/2026: documento gerado pelo Integra (Documentos padrões com a assinatura ligada).
    - enviar: abre o envelope com todos os assinantes em etapas (compradores e cônjuges → empresa → testemunhas).
    - atualizar: relê a Clicksign e grava o estado no documento (relacionamento_docs_assinatura.extra.clicksign).

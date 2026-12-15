@@ -147,8 +147,12 @@
           centroId: o.centroId, centroNome: o.centroNome, titularId: o.titularId, titularNome: o.cliente, bytes: o.bytes });
       }
       if (row && row.id && !String(row.id).startsWith("local-") && window.DadosCobranca) {
-        await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, { clicksign }, { merge: true });
-        row.clicksign = clicksign;
+        // 15/12/2026: distrato permuta leva o que será baixado (pop-up do ADM) e a ocorrência do documento.
+        const extra = { clicksign };
+        if (o.permuta) extra.permuta = o.permuta;
+        if (o.ocorrencia) extra.ocorrencia = o.ocorrencia;
+        await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, extra, { merge: true });
+        Object.assign(row, extra);
         if (D && D.pintar && document.getElementById("tab-relacionamento_assinaturas")) { try { D.pintar(); } catch (e) {} }
       } else {
         throw new Error("O documento foi para a Clicksign, mas não consegui registrar o acompanhamento no Integra (envelope " + clicksign.envelopeId + ").");

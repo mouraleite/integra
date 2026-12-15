@@ -674,6 +674,8 @@ async function enviarVencida(id, opts) {
 }
 
 module.exports.PADRAO_VENCIDA = PADRAO_VENCIDA;
+module.exports.extratoPdf = extratoPdf;
+module.exports.emailsDoCliente = emailsDoCliente;
 module.exports.vencimentoDaVencida = vencimentoDaVencida;
 module.exports.vencidasDoTitulo = vencidasDoTitulo;
 module.exports.criarPendenciaVencida = criarPendenciaVencida;

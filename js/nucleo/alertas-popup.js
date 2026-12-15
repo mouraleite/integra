@@ -282,6 +282,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real cada pedido tem Aprovar baixa e Recusar.</p>`
     },
     {
+      id: "permuta-transferencia",
+      nome: "Distrato permuta: transferência de valores",
+      quando: "No login e a cada 5 minutos, quando os clientes e cônjuges já assinaram um distrato permuta na Clicksign e a transferência ainda não foi marcada como feita. Lembrar depois esconde até a próxima entrada.",
+      logica: "O distrato permuta guarda no envio para a Clicksign as parcelas do outro contrato que a restituição vai quitar. Assim que todos do grupo 1 (clientes e cônjuges) assinam, o pop-up mostra as parcelas e os valores. O administrador lança a restituição na conta de adiantamento a cliente, baixa as parcelas no Sienge e clica em Baixas feitas: o Integra grava a ocorrência e manda o e-mail ao cliente pela caixa recebimentos@ (cópia para quem gerou o distrato) com os extratos. O arquivamento do documento continua esperando todos assinarem.",
+      quem: "Administrador principal.",
+      titulo: "Distrato permuta: pode lançar a transferência",
+      corpo: `<div class="apa-item"><strong>Distrato · CLIENTE EXEMPLO · título 17183</strong><span>Clientes e cônjuges assinaram em 15/12/2026</span><span>Baixar: título 18200 parcelas 5 a 8 · R$ 4.120,00</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há a tabela das parcelas e o botão Baixas feitas.</p>`
+    },
+    {
       id: "titulos-monitorados",
       nome: "Título acompanhado vencido",
       quando: "No login, depois que a fila do dia carrega, enquanto o título tiver parcela vencida. Uma vez por pessoa e por dia, ao fechar.",
