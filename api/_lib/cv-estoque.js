@@ -189,6 +189,24 @@ async function campos(o) {
     });
     out[nome] = { campos: chaves, valoresSituacao: valores, paginas: j.total_de_paginas || null };
   }
+  // 15/12/2026: cadastro de corretores (acesso do corretor pelo app). Só nomes de campos, valores de situação e
+  // quantos registros têm CPF e e-mail preenchidos; nenhum valor pessoal sai daqui.
+  out.corretores = [];
+  for (const caminho of ["/v1/cvdw/corretores", "/v1/cadastros/corretores", "/v1/comercial/corretores", "/v1/cvdw/imobiliarias"]) {
+    try {
+      const j = await pagina(caminho, 1, Object.assign({}, o, { espera: 500 }));
+      const lista = Array.isArray(j) ? j : (j.dados || j.data || []);
+      const chaves = lista.length ? Object.keys(lista[0]) : [];
+      const valores = {};
+      chaves.filter((k) => /situa|status|ativo|bloque|restri|inativ/i.test(k)).forEach((k) => {
+        const vs = new Set(); lista.forEach((x) => { const v = x[k]; if (v != null && String(v).length <= 30) vs.add(String(v)); });
+        valores[k] = [...vs].slice(0, 20);
+      });
+      const preenchidos = {};
+      chaves.filter((k) => /cpf|documento|email|e_mail/i.test(k)).forEach((k) => { preenchidos[k] = lista.filter((x) => x[k] != null && String(x[k]).trim() !== "").length; });
+      out.corretores.push({ caminho, registros: lista.length, paginas: j.total_de_paginas || null, campos: chaves, valoresSituacao: valores, preenchidos });
+    } catch (e) { out.corretores.push({ caminho, erro: String(e.message || e).slice(0, 120) }); }
+  }
   try { const w = await workflow(o); out.workflow = { endpoint: w.endpoint, itens: w.lista || [], tentativas: w.tentativas }; } catch (e) { out.workflow = { erro: e.message }; }
   return out;
 }

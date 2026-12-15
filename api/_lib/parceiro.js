@@ -374,6 +374,41 @@ async function previaMensal(p, hoje, filtro, visaoId) {
   return { visoes: vs, mensal: REL.mensal(dados.recebiveis, v), posicao: dados.posicaoEm, nome: core.nomeParceria(p) };
 }
 
+/* 15/12/2026: despesas pagas nos centros de custo da parceria (base do Controle financeiro até o último mês gravado;
+   depois, Sienge direto por centro de custo, com tempo limite e aviso de parcial). */
+async function lerDespesas(ccs, de, ate) {
+  const G = require("./pergunte-gastos");
+  const prazo = Date.now() + 30000;
+  const cat = await G.catalogo();
+  const base = cat.ate || "2025-12";
+  const somaMes = (ym, n) => { let [a, m] = ym.split("-").map(Number); m += n; while (m < 1) { m += 12; a--; } while (m > 12) { m -= 12; a++; } return a + "-" + String(m).padStart(2, "0"); };
+  const fimMes = (ym) => { const [a, m] = ym.split("-").map(Number); return ym + "-" + String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0"); };
+  const tarefas = [];
+  if (de.slice(0, 7) <= base) tarefas.push(G._lerBase(somaMes(de.slice(0, 7), -3), ate.slice(0, 7) < base ? ate.slice(0, 7) : base, ccs, null, null));
+  let faltou = [];
+  const iniApi = de.slice(0, 7) > base ? de : fimMes(base) < ate ? new Date(Date.parse(fimMes(base) + "T12:00:00Z") + 864e5).toISOString().slice(0, 10) : null;
+  if (iniApi && iniApi <= ate) {
+    if (!process.env.SIENGE_API_USER) faltou.push("depois de " + base);
+    else tarefas.push(G.lerSienge(iniApi, ate, ccs, prazo).then((r) => { faltou = r.faltou || []; return r.bills; }));
+  }
+  const bills = (await Promise.all(tarefas)).flat();
+  return { bills, aviso: faltou.length ? "Parcial: o Sienge não respondeu a tempo para " + faltou.length + " consulta(s); esses pagamentos ficaram de fora. Gere de novo em alguns minutos." : "" };
+}
+async function lerVisoesDfc() {
+  const r = await supabaseAdmin().from("configuracoes").select("valor").eq("chave", "crm_plano_visoes_v2").maybeSingle();
+  if (r.error) throw r.error;
+  let v = r.data && r.data.valor;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = []; } }
+  return Array.isArray(v) ? v : [];
+}
+/** Grupos que a parceria pode ver (verba de marketing ou comercial oculta tira o grupo para quem entra como parceiro). */
+function gruposLiberados(visoes, ocultos) {
+  const fora = new Set();
+  if ((ocultos || []).indexOf("vmkt") >= 0) fora.add("g_05_02");
+  if ((ocultos || []).indexOf("vcom") >= 0) fora.add("g_05_01");
+  return REL.opcoesGrupos(visoes).filter((g) => !fora.has(g.id));
+}
+
 async function gerarRelatorio(p, o, hoje) {
   const tipo = REL.TIPOS[o.tipo] ? o.tipo : "unidades";
   const formato = REL.TIPOS[tipo].formatos.includes(o.formato) ? o.formato : REL.TIPOS[tipo].formatos[0];
@@ -406,6 +441,25 @@ async function gerarRelatorio(p, o, hoje) {
       ["Próximos 12 meses", REL.brl(prox12)], ["Total a vencer", REL.brl(m.total)],
       ["Período", m.meses.length ? `${REL.mesRot(m.meses[0].mes)} a ${REL.mesRot(m.meses[m.meses.length - 1].mes)}` : "—"]];
     buf = formato === "pdf" ? REL.pdfMensal(pr.mensal, { parceria: nomeP, posicao }) : REL.xlsxMensal(pr.mensal, { parceria: nomeP, posicao });
+  } else if (tipo === "despesas") {
+    const per = REL.periodoDespesas(hoje, o);
+    const emps = core.centrosDaParceria(p).map((c) => String(c.id));
+    const sel = core.filtrarEmps(emps, filtro);
+    const ccs = sel || emps;
+    const visoes = await lerVisoesDfc();
+    const liberados = gruposLiberados(visoes, o.ocultos).map((g) => g.id);
+    const pedidos = (Array.isArray(o.grupos) ? o.grupos : []).filter((g) => liberados.indexOf(g) >= 0);
+    const grupos = pedidos.length ? pedidos : liberados;
+    const { bills, aviso } = ccs.length ? await lerDespesas(ccs, per.de, per.ate) : { bills: [], aviso: "" };
+    const linhas = REL.linhasDespesas(bills, { ccs, de: per.de, ate: per.ate, grupos, visoes });
+    const cab = { parceria: nomeP, de: per.de, ate: per.ate, aviso };
+    posicao = per.ate;
+    titulo += " · " + REL.dataBr(per.de) + " a " + REL.dataBr(per.ate);
+    buf = formato === "pdf" ? REL.pdfDespesas(linhas, cab) : REL.xlsxDespesas(linhas, cab);
+    const rs = REL.resumoDespesas(linhas);
+    numeros = [["Período", REL.dataBr(per.de) + " a " + REL.dataBr(per.ate)], ["Total pago", REL.brl(rs.total)]]
+      .concat(rs.grupos.map((g) => [g.nome, REL.brl(g.total)]), [["Juros e acréscimos", REL.brl(rs.juros)], ["Títulos pagos", String(rs.titulos)]]);
+    if (aviso) numeros.push(["Atenção", aviso]);
   } else {
     const dados = await resumoCache(p, hoje, filtro);
     posicao = dados.posicaoEm || hoje;
@@ -443,9 +497,10 @@ function htmlEmailRel(r, extra) {
       ${emps.length ? tit("Empreendimentos") + `<p style="margin:0;color:#334155">${emps.map(e).join(" · ")}${r.empsNomes.length > emps.length ? " · e mais " + (r.empsNomes.length - emps.length) : ""}</p>` : ""}
       ${tit("Observações")}
       <ul style="margin:0;padding-left:18px;color:#475569;font-size:13px">
-        <li>Posição${pos ? " de " + pos : ""}, com os dados do Sienge consolidados no Integra.</li>
+        ${r.tipo === "despesas" ? `<li>Pagamentos até ${pos}, pela data do pagamento, com os dados do Sienge. O mês corrente ainda está em apuração e não entra.</li>
+        <li>Valor pago = líquido + impostos retidos; juros e acréscimos já estão dentro do valor pago.</li>` : `<li>Posição${pos ? " de " + pos : ""}, com os dados do Sienge consolidados no Integra.</li>
         <li>Valores brutos (valor de face), sem juros, multa ou correção.</li>
-        <li>Nomes e documentos dos clientes saem mascarados, para proteger os dados pessoais.</li>
+        <li>Nomes e documentos dos clientes saem mascarados, para proteger os dados pessoais.</li>`}
       </ul>
       ${extra ? `<p style="margin:14px 0 0;color:#475569">${e(extra)}</p>` : ""}
       <p style="margin:14px 0 0;color:#64748b;font-size:12px">Dúvidas? É só responder este e-mail que a equipe da Moura Leite recebe.</p>
@@ -469,7 +524,8 @@ async function gravarAgendas(lista) {
   const w = await supabaseAdmin().from("configuracoes").upsert({ chave: CHAVE_AGENDA, valor: { lista } }, { onConflict: "chave" });
   if (w.error) throw w.error;
 }
-const agendaPublica = (a) => ({ id: a.id, tipo: a.tipo, formato: a.formato, visao: a.visao || "", visaoNome: a.visaoNome || "", emps: a.emps || [], dia: a.dia, para: a.para, por: a.por, ultimo: a.ultimo || "", erro: a.erro || "" });
+const NOME_PERIODO = { mes_anterior: "mês anterior", ult3: "últimos 3 meses", ano: "ano até o mês anterior" };
+const agendaPublica = (a) => ({ id: a.id, tipo: a.tipo, formato: a.formato, visao: a.visao || "", visaoNome: a.visaoNome || "", periodo: a.periodo || "", periodoNome: NOME_PERIODO[a.periodo] || "", grupos: a.grupos || [], emps: a.emps || [], dia: a.dia, para: a.para, por: a.por, ultimo: a.ultimo || "", erro: a.erro || "" });
 
 /* Rotina diária (cron 7h30): manda os agendados do dia (dia de 1 a 28, uma vez por mês). */
 async function rotinaRelatorios(req, res) {
@@ -485,7 +541,9 @@ async function rotinaRelatorios(req, res) {
     try {
       const [p] = await lerParcerias([a.parceria]);
       if (!p) { a.erro = "Parceria não encontrada."; mudou = true; continue; }
-      const r = await gerarRelatorio(p, a, hoje);
+      let ocR = [];
+      if (a.tipo === "despesas") { try { ocR = (await lerVisibilidade())[a.parceria] || []; } catch (e) {} }
+      const r = await gerarRelatorio(p, Object.assign({}, a, { ocultos: ocR }), hoje);
       await enviarRelatorio(r, a.para, a.id, "Envio automático agendado para todo dia " + a.dia + ".");
       a.ultimo = hoje; a.erro = ""; enviados++; mudou = true;
     } catch (e) {
@@ -610,11 +668,25 @@ module.exports = async function handler(req, res) {
         const lista = (await lerAgendas()).filter((a) => a.parceria === id && (pode.admin || !ehParceiro || a.por === login.email));
         return responder(res, 200, { agendas: lista.map(agendaPublica) });
       }
+      if (acao === "rel-grupos") {
+        let oc = [];
+        if (ehParceiro) { try { oc = (await lerVisibilidade())[id] || []; } catch (e) {} }
+        return responder(res, 200, { grupos: gruposLiberados(await lerVisoesDfc(), oc), limite: REL.limiteFechado(hoje) });
+      }
       if (acao === "rel-previa") {
         const pr = await previaMensal(p, hoje, filtroDe(q.get("emps")), String(q.get("visao") || ""));
         return responder(res, 200, pr);
       }
       const pedido = { tipo: String(corpo.tipo || q.get("tipo") || ""), formato: String(corpo.formato || q.get("formato") || ""), visao: String(corpo.visao || q.get("visao") || ""), emps: filtroDe(corpo.emps || q.get("emps")) };
+      // 15/12/2026: despesas: período (de/até ou atalho) e grupos da visão; o que o parceiro não vê sai no servidor.
+      if (pedido.tipo === "despesas") {
+        const gs = corpo.grupos || q.get("grupos") || [];
+        pedido.grupos = (Array.isArray(gs) ? gs : String(gs).split(",")).map((x) => String(x).trim()).filter((x) => /^[\w-]{1,40}$/.test(x)).slice(0, 30);
+        pedido.de = String(corpo.de || q.get("de") || ""); pedido.ate = String(corpo.ate || q.get("ate") || "");
+        pedido.periodo = ["mes_anterior", "ult3", "ano"].indexOf(String(corpo.periodo || q.get("periodo") || "")) >= 0 ? String(corpo.periodo || q.get("periodo")) : "";
+        pedido.ocultos = [];
+        if (ehParceiro) { try { pedido.ocultos = (await lerVisibilidade())[id] || []; } catch (e) {} }
+      }
       if (!REL.TIPOS[pedido.tipo]) return responder(res, 400, { error: "Relatório inválido." });
       if (acao === "rel") {
         const r = await gerarRelatorio(p, pedido, hoje);
@@ -638,6 +710,7 @@ module.exports = async function handler(req, res) {
         if (pedido.tipo === "mensal") { const vs = REL.visoes(p, await lerCcRows(p)); const v = vs.find((x) => x.id === pedido.visao) || vs[0]; pedido.visao = v.id; visaoNome = v.nome; }
         const formato = REL.TIPOS[pedido.tipo].formatos.includes(pedido.formato) ? pedido.formato : REL.TIPOS[pedido.tipo].formatos[0];
         const nova = { id: "AG" + Date.now().toString(36).toUpperCase(), parceria: id, tipo: pedido.tipo, formato, visao: pedido.visao, visaoNome, emps: pedido.emps, dia, para, por: login.email, criadoEm: new Date().toISOString(), ultimo: "" };
+        if (pedido.tipo === "despesas") { nova.periodo = pedido.periodo || "mes_anterior"; nova.grupos = pedido.grupos; }
         lista.push(nova); await gravarAgendas(lista);
         return responder(res, 200, { ok: true, agenda: agendaPublica(nova) });
       }

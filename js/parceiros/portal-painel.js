@@ -518,8 +518,42 @@
   const REL_CARTOES = [
     { tipo: "unidades", ic: "home", tit: "A receber por unidade", usa: "Para conferir lote a lote quanto já foi pago e quanto falta.", formatos: ["xlsx", "pdf"], cols: ["Unidade e empreendimento", "Cliente e CPF/CNPJ mascarados", "Data da compra e plano", "Valor, recebido e a receber", "Situação: em dia, atrasado, quitado ou disponível"] },
     { tipo: "mensal", ic: "calendar-days", tit: "A receber por mês", usa: "Quanto deve entrar em cada mês e qual é a parte de cada um.", formatos: ["xlsx", "pdf"], cols: ["Valor a receber em cada mês", "Vencido até hoje", "Divisão: carteira toda, terrenista, empreendedor ou um sócio", "Totais por ano"] },
-    { tipo: "mapa", ic: "map", tit: "Mapa dos lotes", usa: "Como está cada quadra do empreendimento, de relance.", formatos: ["pdf"], cols: ["Quadras e lotes desenhados", "Cor por situação: em dia, inadimplente, quitado, disponível, reserva", "Totais no topo"] }
+    { tipo: "mapa", ic: "map", tit: "Mapa dos lotes", usa: "Como está cada quadra do empreendimento, de relance.", formatos: ["pdf"], cols: ["Quadras e lotes desenhados", "Cor por situação: em dia, inadimplente, quitado, disponível, reserva", "Totais no topo"] },
+    // 15/12/2026: despesas pagas nos centros de custo da parceria (período até o fim do mês anterior).
+    { tipo: "despesas", ic: "receipt", tit: "Despesas pagas", usa: "O que foi gasto na parceria num período, pagamento a pagamento.", formatos: ["xlsx", "pdf"], cols: ["Grupo da visão e plano financeiro", "Data, credor e nº da nota", "Valor pago, juros e acréscimos", "Data do pagamento"] }
   ];
+  const DESP_AT = [["mes_anterior", "Mês passado"], ["ult3", "3 meses"], ["ano", "Ano"]];
+  const DESP_AG = { mes_anterior: "Mês anterior", ult3: "Últimos 3 meses", ano: "Ano até o mês anterior" };
+  const isoL = (x) => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+  function despLimite() { const h = new Date(); return isoL(new Date(h.getFullYear(), h.getMonth(), 0)); }
+  function despPeriodo(at) {
+    const lim = despLimite(), a = Number(lim.slice(0, 4)), m = Number(lim.slice(5, 7));
+    if (at === "ult3") return { de: isoL(new Date(a, m - 3, 1)), ate: lim };
+    if (at === "ano") return { de: a + "-01-01", ate: lim };
+    return { de: isoL(new Date(a, m - 1, 1)), ate: lim };
+  }
+  function despEst() {
+    const R = relEst();
+    if (!R.desp) { const p = despPeriodo("mes_anterior"); R.desp = { at: "mes_anterior", de: p.de, ate: p.ate, grupos: null, opc: null, agPer: "mes_anterior" }; }
+    return R.desp;
+  }
+  async function despGrupos() {
+    const D = despEst(), sel = S.sel;
+    if (D.opc || D.lendo) return;
+    D.lendo = true;
+    try { D.opc = (await api("?acao=rel-grupos&parceria=" + encodeURIComponent(sel))).grupos || []; D.erro = ""; }
+    catch (e) { D.erro = e.message; D.opc = []; }
+    D.lendo = false;
+    if (S.sel === sel && S.sec === "rel") pintar();
+  }
+  function htmlDesp() {
+    const D = despEst(), lim = despLimite(), opc = D.opc || [];
+    const marc = (id) => !D.grupos || D.grupos.indexOf(id) >= 0;
+    return `<div class="ppn-rel-op"><span>Período</span><div class="ppn-seg">${DESP_AT.map(([k, n]) => `<button type="button" class="${D.at === k ? "on" : ""}" data-ppn-despat="${k}">${n}</button>`).join("")}</div></div>
+      <div class="ppn-rel-2"><label class="ppn-campo"><span>De</span><input type="date" data-ppn-despde="1" value="${esc(D.de)}" max="${lim}"></label><label class="ppn-campo"><span>Até</span><input type="date" data-ppn-despate="1" value="${esc(D.ate)}" max="${lim}"></label></div>
+      <small class="ppn-dica">O mês corrente ainda está em apuração: o período vai no máximo até ${dataBr(lim)}.</small>
+      <div class="ppn-chips">${opc.length ? opc.map((g) => `<button type="button" class="ppn-chip${marc(g.id) ? " on" : ""}" data-ppn-despg="${esc(g.id)}">${esc(String(g.nome).replace(/^\d+(\.\d+)*\s*/, ""))}</button>`).join("") : `<small class="ppn-dica">${D.erro ? esc(D.erro) : "Carregando os grupos…"}</small>`}</div>`;
+  }
   const FMT_NOME = { xlsx: "Excel", pdf: "PDF" };
   function relEst() {
     if (!S.rel[S.sel]) S.rel[S.sel] = { fmt: {}, painel: {}, msg: {}, ocupado: {}, visao: "", previa: null, previaChave: "", previaErro: "", agendas: null, lendoAg: false, emps: null, para: "", dia: 5 };
@@ -530,7 +564,9 @@
   function relPedido(tipo) {
     const R = relEst(), c = REL_CARTOES.find((x) => x.tipo === tipo);
     const formato = R.fmt[tipo] && c.formatos.indexOf(R.fmt[tipo]) >= 0 ? R.fmt[tipo] : c.formatos[0];
-    return { parceria: S.sel, tipo, formato, visao: tipo === "mensal" ? R.visao : "", emps: relEmps() };
+    const out = { parceria: S.sel, tipo, formato, visao: tipo === "mensal" ? R.visao : "", emps: relEmps() };
+    if (tipo === "despesas") { const D = despEst(); Object.assign(out, { de: D.de, ate: D.ate, periodo: "", grupos: D.grupos || [] }); }
+    return out;
   }
   function htmlRelPrevia(R) {
     if (R.previaErro) return `<div class="ppn-erro"><span>${esc(R.previaErro)}</span></div>`;
@@ -554,12 +590,14 @@
         : pn === "agendar" ? `<div class="ppn-rel-pn"><div class="ppn-rel-2"><label class="ppn-campo"><span>Todo dia</span><select id="ppn-rel-dia-${t}">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (R.dia || 5) ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
           <label class="ppn-campo"><span>Para</span><input type="email" id="ppn-rel-ag-${t}" value="${esc(R.para || meuEmail)}" placeholder="e-mail" autocomplete="off"></label></div>
           <button type="button" class="btn btn-primary" data-ppn-relok="agendar:${t}" ${oc ? "disabled" : ""}>${oc === "agendar" ? "Agendando…" : "Agendar envio mensal"}</button>
-          <small class="ppn-dica">O arquivo sai por e-mail às 7h30 do dia escolhido, com a posição do dia.</small></div>` : "";
+          ${t === "despesas" ? `<label class="ppn-campo"><span>Período de cada envio</span><select id="ppn-desp-agper">${Object.keys(DESP_AG).map((k) => `<option value="${k}" ${despEst().agPer === k ? "selected" : ""}>${DESP_AG[k]}</option>`).join("")}</select></label>` : ""}
+          <small class="ppn-dica">O arquivo sai por e-mail às 7h30 do dia escolhido, ${t === "despesas" ? "sempre até o fim do mês anterior, com os grupos marcados" : "com a posição do dia"}.</small></div>` : "";
       const msg = R.msg[t] ? `<p class="ppn-rel-msg${R.msg[t].erro ? " erro" : ""}">${esc(R.msg[t].txt)}</p>` : "";
       return `<section class="ppn-card ppn-rel" data-ppn-relcard="${t}">
         <div class="ppn-rel-cab"><span class="ppn-rel-ic"><i data-lucide="${c.ic}"></i></span><div><h3>${esc(c.tit)}</h3><small>${esc(c.usa)}</small></div></div>
         <ul class="ppn-rel-cols">${c.cols.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
         ${t === "mensal" ? `<div class="ppn-rel-previa">${htmlRelPrevia(R)}</div>` : ""}
+        ${t === "despesas" ? `<div class="ppn-rel-previa">${htmlDesp()}</div>` : ""}
         <div class="ppn-rel-pe">${fmts}${msg}
         <button type="button" class="btn btn-primary ppn-rel-baixar" data-ppn-relacao="baixar:${t}" ${oc ? "disabled" : ""}>${oc === "baixar" ? "Gerando o arquivo…" : "Baixar " + FMT_NOME[fmt]}</button>
         <div class="ppn-rel-mais"><button type="button" class="btn btn-outline${pn === "email" ? " on" : ""}" data-ppn-relacao="email:${t}">E-mail</button><button type="button" class="btn btn-outline${pn === "agendar" ? " on" : ""}" data-ppn-relacao="agendar:${t}">Agendar</button></div>
@@ -570,12 +608,12 @@
       ags === null ? `<p class="ppn-nota">Carregando…</p>` : !ags.length ? nota("Use “Agendar” num relatório para receber todo mês por e-mail.")
         : tabela(["", "90px", "110px", "", "120px", "90px"], [["Relatório"], ["Formato"], ["Quando"], ["Para"], ["Último envio"], [""]],
           ags.map((a) => { const c2 = REL_CARTOES.find((x) => x.tipo === a.tipo) || { tit: a.tipo };
-            return `<tr><td title="${esc(c2.tit)}">${esc(c2.tit)}${a.visaoNome ? " · " + esc(a.visaoNome) : ""}${a.emps && a.emps.length ? ` <small>(${a.emps.length} empreend.)</small>` : ""}</td><td>${FMT_NOME[a.formato] || ""}</td><td>todo dia ${esc(a.dia)}</td>
+            return `<tr><td title="${esc(c2.tit)}">${esc(c2.tit)}${a.visaoNome ? " · " + esc(a.visaoNome) : ""}${a.periodoNome ? " · " + esc(a.periodoNome) : ""}${a.emps && a.emps.length ? ` <small>(${a.emps.length} empreend.)</small>` : ""}</td><td>${FMT_NOME[a.formato] || ""}</td><td>todo dia ${esc(a.dia)}</td>
               <td title="${esc((a.para || []).join(", "))}">${esc((a.para || []).join(", "))}</td><td>${a.ultimo ? dataBr(a.ultimo) : "—"}${a.erro ? ` <span class="ruim" title="${esc(a.erro)}">erro</span>` : ""}</td>
               <td class="is-center"><button type="button" class="ppn-mini" data-ppn-reldel="${esc(a.id)}">Excluir</button></td></tr>`; }).join(""))
       + (R.msg.agendas ? `<p class="ppn-rel-msg${R.msg.agendas.erro ? " erro" : ""}">${esc(R.msg.agendas.txt)}</p>` : ""));
     return (selo(d, "rel") ? `<p>${selo(d, "rel")}</p>` : "") + empsH + `<div class="ppn-g3">${cartoes}</div>` + agH
-      + nota("Valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra. Clientes e documentos saem mascarados.");
+      + nota("A receber: valores brutos (valor de face, sem correção e sem descontos), pela posição do Integra; clientes e documentos saem mascarados. Despesas: pela data do pagamento, valor líquido + impostos retidos.");
   }
   function relMsg(tipo, txt, erro) { relEst().msg[tipo] = txt ? { txt, erro: !!erro } : null; }
   async function relPrevia() {
@@ -602,7 +640,8 @@
     const R = relEst(), p = relPedido(tipo);
     R.ocupado[tipo] = "baixar"; relMsg(tipo, "Gerando o arquivo…"); pintar();
     try {
-      const o = await api("?acao=rel&parceria=" + encodeURIComponent(p.parceria) + "&tipo=" + p.tipo + "&formato=" + p.formato + "&visao=" + encodeURIComponent(p.visao || "") + empsQs());
+      const extra = p.tipo === "despesas" ? "&de=" + encodeURIComponent(p.de) + "&ate=" + encodeURIComponent(p.ate) + (p.grupos.length ? "&grupos=" + p.grupos.map(encodeURIComponent).join(",") : "") : "";
+      const o = await api("?acao=rel&parceria=" + encodeURIComponent(p.parceria) + "&tipo=" + p.tipo + "&formato=" + p.formato + "&visao=" + encodeURIComponent(p.visao || "") + empsQs() + extra);
       salvar(o.nome, b64Blob(o.b64, o.mime || o.tipo));
       relMsg(tipo, "Arquivo baixado: " + (o.nome || ""));
     } catch (e) { relMsg(tipo, e.message, true); }
@@ -616,6 +655,7 @@
     R.para = para.join(", ");
     const corpo = Object.assign(relPedido(tipo), { para });
     if (acao === "agendar") { const ds = raiz.querySelector("#ppn-rel-dia-" + tipo); corpo.dia = Number(ds && ds.value) || 5; R.dia = corpo.dia; }
+    if (acao === "agendar" && tipo === "despesas") { const ap = raiz.querySelector("#ppn-desp-agper"); corpo.periodo = (ap && ap.value) || "mes_anterior"; despEst().agPer = corpo.periodo; }
     R.ocupado[tipo] = acao; relMsg(tipo, ""); pintar();
     try {
       if (acao === "email") { await api("?acao=rel-enviar", corpo); relMsg(tipo, "Enviado para " + para.join(", ") + "."); }
@@ -692,7 +732,7 @@
     if (d) {
       if (S.sec === "vendas") graficoVendas(d);
       if (S.sec === "receb") grafico12(d);
-      if (S.sec === "rel") { if (relEst().agendas === null) relAgendas(); relPrevia(); }
+      if (S.sec === "rel") { if (relEst().agendas === null) relAgendas(); relPrevia(); despGrupos(); }
       if ((S.sec === "dfc" || S.sec === "geral") && !S.dfc[S.sel]) carregarDfc();
     }
   }
@@ -743,6 +783,14 @@
       const mesmo = r.length === aplicado.length && r.every((x) => aplicado.indexOf(x) >= 0);
       S.filtroRasc = mesmo ? null : r; pintar(); return;
     }
+    if (a("data-ppn-despat") != null) { const D = despEst(); D.at = a("data-ppn-despat"); Object.assign(D, despPeriodo(D.at)); pintar(); return; }
+    if (a("data-ppn-despg") != null) {
+      const D = despEst(), id = a("data-ppn-despg"), todos = (D.opc || []).map((g) => g.id);
+      const atual = D.grupos ? D.grupos.slice() : todos.slice();
+      const i = atual.indexOf(id); if (i >= 0) atual.splice(i, 1); else atual.push(id);
+      D.grupos = !atual.length || atual.length >= todos.length ? null : atual;
+      pintar(); return;
+    }
     if (a("data-ppn-fmt") != null) { const [t, f] = a("data-ppn-fmt").split(":"); relEst().fmt[t] = f; pintar(); return; }
     if (a("data-ppn-relacao") != null) {
       const [ac, t] = a("data-ppn-relacao").split(":"), R = relEst();
@@ -784,6 +832,14 @@
     const t = ev.target;
     if (t.hasAttribute("data-ppn-sim")) { S.simular = !!t.checked; pintar(); return; }
     if (t.hasAttribute("data-ppn-visao")) { relEst().visao = t.value; relPrevia(); }
+    if (t.hasAttribute("data-ppn-despde") || t.hasAttribute("data-ppn-despate")) {
+      const D = despEst(), lim = despLimite(), raiz = S.root;
+      const de = raiz.querySelector("[data-ppn-despde]"), ate = raiz.querySelector("[data-ppn-despate]");
+      let fa = (ate && ate.value) || lim, fd = (de && de.value) || "";
+      if (fa > lim) fa = lim;
+      if (!fd || fd > fa) fd = fa.slice(0, 8) + "01";
+      D.de = fd; D.ate = fa; D.at = ""; pintar();
+    }
   }
 
   /** Desenha o painel da parceria em rootEl (chamado pelo Portal do parceiro a cada render). */

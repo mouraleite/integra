@@ -2456,3 +2456,12 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .vd-tab.vd-tab-vgv col.vd-col-emp { width: 40%; }
 .vd-tab.vd-tab-vgv td .vd-num { min-width: 0; padding-left: 4px; padding-right: 4px; font-size: .72rem; }
 .vd-tab.vd-tab-vgv td b { font-size: .74rem; white-space: nowrap; }
+/* 15/12/2026: relatório Despesas do parceiro (período fechado e grupos). */
+.pc-rel-op.pc-desp-per { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.pc-desp-per > span { display: flex; align-items: baseline; gap: 6px; }
+.pc-desp-per > span small { color: #64748b; }
+.pc-desp-per .pc-rel-fmt { display: grid; grid-template-columns: repeat(3, 1fr); }
+.pc-desp-per .pc-rel-2 { grid-template-columns: 1fr 1fr; }
+.pc-desp-per .pc-rel-2 label { display: grid; gap: 4px; min-width: 0; font-size: .78rem; color: #64748b; }
+.pc-desp-per .pc-rel-2 input { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: .9rem; padding: 8px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; }
+.pc-desp-per .pc-nota { margin: 0; }

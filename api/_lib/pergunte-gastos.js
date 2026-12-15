@@ -199,4 +199,4 @@ async function gastosPagos(input, o) {
   });
 }
 
-module.exports = { gastosPagos, catalogo, _lerBase: lerBase };
+module.exports = { gastosPagos, catalogo, _lerBase: lerBase, lerSienge };
