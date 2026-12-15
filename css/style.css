@@ -16094,10 +16094,11 @@ button.rel-travado::after { content: " 🔒"; }
 .docs-cs-st.atr { background: #fef3c7; color: #92400e; } .docs-cs-st.erro { background: #fee2e2; color: #991b1b; }
 .docs-cs-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 /* 14/12/2026: coluna Clicksign em uma linha só */
-.docs-cs-col { flex-direction: row; align-items: center; gap: 6px; padding: 4px 20px 4px 8px; white-space: nowrap; overflow: hidden; }
+/* 15/12/2026: duas linhas (situação + n/total em cima, barra embaixo) para o texto não ser cortado */
+.docs-cs-col { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 4px; padding: 5px 22px 6px 9px; white-space: nowrap; }
 .docs-cs-col > span:first-child { font-size: .76rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .docs-cs-col em { font-style: normal; font-size: .72rem; font-weight: 700; opacity: .8; }
-.docs-cs-col i { flex: 0 0 34px; }
+.docs-cs-col i { grid-column: 1 / -1; width: 100%; }
 .docs-cs-nao { white-space: nowrap; }
 /* 14/12/2026: documento de cada etapa */
 .rg-et { position: relative; }
