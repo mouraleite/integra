@@ -156,6 +156,11 @@ async function enderecoComprovante(s, corpo) {
   if (det.fluxo !== "endereco" || !["pedido", "comprovante"].includes(det.etapa)) throw erro("Este pedido não está esperando o comprovante.");
   const novo = require("./cliente")._validarCadastro("endereco", { endereco: corpo.endereco });
   const arq = arquivo(corpo.arquivo);
+  // O PDF vai junto do termo: se não abrir (protegido por senha ou danificado), pede a foto.
+  if (arq.mime === "application/pdf") {
+    try { await require("pdf-lib").PDFDocument.load(arq.buf); }
+    catch (e) { return { ok: false, motivo: "pdf", texto: "Não consegui abrir esse PDF (ele pode estar protegido por senha). Tire uma foto do comprovante ou envie outro PDF." }; }
+  }
   const C = await cfg();
   const parentesco = String(corpo.parentesco || "").trim().slice(0, 80);
   const leitura = await lerComprovanteIA(arq).catch((e) => { console.warn("[cadastro-bot] leitura do comprovante: " + e.message); return null; });
@@ -304,6 +309,20 @@ function textoTermo(p) {
   }
   return quem + meio + "\n\n" + ciencia + "\n\n" + hoje + ".";
 }
+/** Junta as páginas do comprovante em PDF no fim do termo, com a marca "Comprovante de endereço (anexo)". */
+async function juntarComprovantePdf(termo, comprovante) {
+  const { PDFDocument, StandardFonts, rgb } = require("pdf-lib");
+  const doc = await PDFDocument.load(termo);
+  const comp = await PDFDocument.load(comprovante, { ignoreEncryption: true });
+  const fonte = await doc.embedFont(StandardFonts.HelveticaBold);
+  const paginas = await doc.copyPages(comp, comp.getPageIndices());
+  paginas.forEach((pg, i) => {
+    doc.addPage(pg);
+    const { height } = pg.getSize();
+    pg.drawText("Comprovante de endereço (anexo ao termo) · página " + (i + 1) + " de " + paginas.length, { x: 24, y: height - 14, size: 8, font: fonte, color: rgb(0.3, 0.3, 0.3) });
+  });
+  return Buffer.from(await doc.save());
+}
 async function enviarTermo(s, p, email) {
   const db = supabaseAdmin(), C = await cfg();
   let det = p.detalhe;
@@ -314,7 +333,13 @@ async function enviarTermo(s, p, email) {
       const f = await db.storage.from("arquivos").download(det.comprovante.caminho);
       if (f && f.data) imagens.push({ jpeg: Buffer.from(await f.data.arrayBuffer()), titulo: "Comprovante de endereço" });
     }
-    const pdf = require("../../lib/pdf-texto").pdfTexto({ titulo, corpo: textoTermo(p), imagens });
+    let pdf = require("../../lib/pdf-texto").pdfTexto({ titulo, corpo: textoTermo(p), imagens });
+    // Comprovante em PDF: as páginas vão no fim do termo (a foto já entra como página pelo pdfTexto).
+    if (det.fluxo === "endereco" && det.comprovante && det.comprovante.mime === "application/pdf") {
+      const f = await db.storage.from("arquivos").download(det.comprovante.caminho);
+      if (!f || !f.data) throw new Error("comprovante em PDF não encontrado no armazenamento");
+      pdf = await juntarComprovantePdf(pdf, Buffer.from(await f.data.arrayBuffer()));
+    }
     const arquivo = titulo.replace(/^TERMO DE /, "").replace(/\s+/g, "-") + "-" + p.customer_id + "-" + new Date().toISOString().slice(0, 10) + ".pdf";
     const caminho = "cliente-cadastro/" + p.id + ".pdf";
     await db.storage.from("arquivos").upload(caminho, Buffer.from(pdf), { contentType: "application/pdf", upsert: true });
@@ -481,4 +506,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-Object.assign(module.exports, { acao, ACOES, assinado, gravar, expirar, partesDoCliente, _teste: { textoTermo, pdfHistorico, conferirCodigo, arquivo } });
+Object.assign(module.exports, { acao, ACOES, assinado, gravar, expirar, partesDoCliente, _teste: { textoTermo, pdfHistorico, conferirCodigo, arquivo, juntarComprovantePdf } });

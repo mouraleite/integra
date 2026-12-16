@@ -10,6 +10,7 @@
     "iconv-lite": "^0.7.2",
     "jpeg-js": "^0.4.4",
     "nodemailer": "^8.0.8",
+    "pdf-lib": "^1.17.1",
     "puppeteer": "^23.2.0",
     "puppeteer-core": "^26.1.0",
     "web-push": "^3.6.7"
