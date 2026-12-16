@@ -4,7 +4,7 @@
  * mês, grupos que abrem nos planos, a conferência do lucro com o Acompanhamento e o painel "Como lemos estes números".
  * Usa a leitura guardada pelo Acompanhamento (orion_acompanhamento_cache); "Atualizar com o Sienge" lê de novo. Só leitura. */
 const OrionObrasDfcApp = {
-  id: "", periodo: "ano", anos: [], abertos: {}, erro: "", visao: "consolidado", comoLemos: false, cat: "",
+  id: "", periodo: "ano", anos: [], abertos: {}, erro: "", visao: "empreendedor", comoLemos: false, cat: "",
 
   C() { return window.OrionAcompanhamentoCalc; },
   O() { return window.OrionObrasApp; },
@@ -29,7 +29,7 @@ const OrionObrasDfcApp = {
   set(c, v) {
     this[c] = v;
     if (c === "cat") { const l = this.lista(); if (!l.some((x) => x.id === this.id)) { this.id = l.length ? l[0].id : ""; c = "id"; } }
-    if (c === "id") { this.abertos = {}; this.anos = []; this.visao = "consolidado"; }
+    if (c === "id") { this.abertos = {}; this.anos = []; this.visao = "empreendedor"; }
     this.render();
   },
   alternar(k) { this.abertos[k] = !this.abertos[k]; this.render(); },
@@ -195,7 +195,7 @@ const OrionObrasDfcApp = {
         window.MlSelectUnico
           ? `<div class="ofg-f ofg-span2">${MlSelectUnico.html({ id: "odfc-emp", label: "Empreendimento", items: lista.map((g) => ({ id: g.id, label: `${g.cidade} - ${g.nome}` })), selectedId: this.id || "", semId: true, placeholder: "Digite o nome ou escolha na lista..." })}</div>`
           : window.OrionFiltros.campo("Empreendimento", `<select class="idx-select" onchange="OrionObrasDfcApp.set('id', this.value)">${lista.map((g) => `<option value="${this.esc(g.id)}" ${g.id === this.id ? "selected" : ""}>${this.esc(g.cidade)} - ${this.esc(g.nome)}</option>`).join("")}</select>`, "ofg-span2"),
-        window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${[["consolidado", "Consolidada"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`),
+        window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`),
         window.OrionFiltros.campo("Período", window.OrionFiltros.seg([["ano", "Ano", "OrionObrasDfcApp.set('periodo', 'ano')"], ["mes", "Mês", "OrionObrasDfcApp.set('periodo', 'mes')"]], this.periodo)),
         this.periodo === "mes" && anosDisp.length ? window.OrionFiltros.campo("Anos", `<div class="ofg-chips" style="min-height:40px">${anosDisp.map((a) => `<button type="button" class="btn ${this.anos.indexOf(a) >= 0 ? "btn-primary" : "btn-secondary"}" onclick="OrionObrasDfcApp.alternarAno('${a}')">${a}</button>`).join("")}</div>`, "ofg-span2") : ""] }],
         `<button type="button" class="btn oac-out" onclick="OrionObrasDfcApp.comoLemos=true;OrionObrasDfcApp.render()">Como lemos estes números</button>
