@@ -27,6 +27,8 @@
   const ATIVO = ['A_Areas', 'A_Estoque', 'A_Carteira', 'A_Atraso', 'A_Disp', 'A_Particip', 'A_Benf'];
   const PASSIVO = ['P_Areas', 'P_Estoque', 'P_Carteira', 'P_Atraso', 'P_Obras', 'P_Pagar'];
   const COMP = [['Mensal', 'Mês anterior', 1], ['Trimestral', '3 meses antes', 3], ['Semestral', '6 meses antes', 6], ['Anual', '12 meses antes', 12], ['Dezembro Ano Anterior', 'Dezembro do ano anterior', 0]];
+  // linha da Evolução → tela da linha (como os itens da página Evolução do Power BI)
+  const TELA = { A_Areas: 'l_areas', P_Areas: 'l_areas', A_Estoque: 'l_estoque', P_Estoque: 'l_estoque', A_Carteira: 'l_carteira', P_Carteira: 'l_carteira', A_Atraso: 'l_atraso', P_Atraso: 'l_atraso', A_Disp: 'l_disp', P_Obras: 'l_obras', P_Pagar: 'l_pagar' };
   const LINK = { areas: 'l_areas', estoque: 'l_estoque', carteira: 'l_carteira', atraso: 'l_atraso', disp: 'l_disp' };
   const RACIONAL = {
     ativo: [['Áreas para lotear', 'Áreas próprias com preço de mercado avaliado uma vez por ano com o time comercial; o reajuste final é definido pela diretoria.'],
@@ -97,8 +99,8 @@
     render() {
       const r = this.root(); if (!r) return;
       this.charts.forEach((c) => { try { c.destroy(); } catch (e) { /* */ } }); this.charts = [];
-      // 16/12/2026: as 7 telas das linhas (orion-bp-linhas.js) no lugar do antigo "Detalhe por linha"
-      const abas = [['visao', 'Visão mensal'], ['comparacao', 'Comparação entre períodos'], ['anual', 'Variação anual'], ['evolucao', 'Evolução']].concat(this.LINHAS_ABAS || [], [['estoque', 'Posição do estoque'], ['distribuicoes', 'Distribuições'], ['notas', 'Notas explicativas'], ['racional', 'Racional'], ['carga', 'Fechamentos e carga']]);
+      // 16/12/2026: as 7 telas das linhas (orion-bp-linhas.js) ficam fora das abas: abrem pela barra de botões, como no Power BI
+      const abas = [['visao', 'Visão mensal'], ['comparacao', 'Comparação entre períodos'], ['anual', 'Variação anual'], ['evolucao', 'Evolução'], ['estoque', 'Posição do estoque'], ['distribuicoes', 'Distribuições'], ['notas', 'Notas explicativas'], ['racional', 'Racional'], ['carga', 'Fechamentos e carga']];
       let corpo = '';
       if (this.carregando) corpo = '<div class="bp-card">Carregando o histórico do Balanço Patrimonial…</div>';
       else if (this.erro) corpo = `<div class="bp-card bp-msg">Não foi possível carregar: ${this.esc(this.erro)}</div>`;
@@ -110,6 +112,7 @@
           <p class="bp-fonte">${versao ? `Histórico do Power BI até ${rotM(versao.ate)} (carga de ${new Date(versao.em).toLocaleDateString('pt-BR')}). ${this.D && this.D.fechados && Object.keys(this.D.fechados).length ? `Fechados pelo Integra até ${rotM(Object.keys(this.D.fechados).sort().pop())}.` : 'Os meses seguintes vêm do fechamento do Integra, linha por linha.'}` : 'Sem carga do histórico.'}</p></div></div>
         <div class="ml-tabs bp-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionBPApp.setAba('${k}')">${t}</button>`).join('')}</div>
         ${this.D && (['visao', 'comparacao', 'anual', 'evolucao', 'estoque'].includes(this.aba) || this.aba.startsWith('l_')) ? this.filtrosHtml() : ''}
+        ${this.D && this.barraLinhas && (['visao', 'evolucao'].includes(this.aba) || this.aba.startsWith('l_')) ? this.barraLinhas() : ''}
         <div class="bp-corpo">${corpo}</div></div>`;
       if (window.lucide) lucide.createIcons();
       if (this.D && window.MlSelectUnico && document.getElementById('bp-emp')) MlSelectUnico.bind('bp-emp', { onSelect: (id) => { this.emp = id; this.render(); } });
@@ -147,7 +150,7 @@
         <thead><tr><th>Linha (contrapartida)</th><th class="is-right">Ativo</th><th class="is-right">Passivo</th><th class="is-right">Saldo</th><th class="is-right">% do saldo</th></tr></thead>
         <tbody>${L.map((l) => `<tr${LINK[l.k] ? ` class="is-clicavel" tabindex="0" role="button" title="Abrir a tela ${l.rot}" onclick="OrionBPApp.abrirLinha('${LINK[l.k]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();OrionBPApp.abrirLinha('${LINK[l.k]}')}"` : ''}><td>${l.rot}</td><td class="is-right">${this.fmt(l.a)}</td><td class="is-right">${this.fmt(l.p)}</td><td class="is-right">${this.fmt(l.s)}</td><td class="is-right">${v.Saldo ? this.pct(l.s / v.Saldo) : '–'}</td></tr>`).join('')}
         <tr class="bp-total"><td>Total</td><td class="is-right">${this.fmt(v.Ativo)}</td><td class="is-right">${this.fmt(v.Passivo)}</td><td class="is-right">${this.fmt(v.Saldo)}</td><td class="is-right">100,0%</td></tr></tbody></table></div>
-        <p class="bp-nota">Obras a realizar entram contra a Carteira a performar; Contas a pagar contra a Disponibilidade financeira. Clique numa linha para abrir a tela dela, ou em <a href="javascript:void(0)" onclick="OrionBPApp.abrirLinha('l_obras')">Obras a realizar</a> e <a href="javascript:void(0)" onclick="OrionBPApp.abrirLinha('l_pagar')">Contas a pagar</a>.</p>`;
+        <p class="bp-nota">Obras a realizar entram contra a Carteira a performar; Contas a pagar contra a Disponibilidade financeira. Clique numa linha para abrir a tela dela.</p>`;
       const ano = this.mes.slice(0, 4), meses = this.ix.meses.filter((m) => m.startsWith(ano));
       this.posRender = () => {
         this.grafico('bp-g-hist', 'bar', meses.map(rotM), [{ label: 'PL + distribuições do mês', data: meses.map((m) => { const x = this.val(m); return x ? (x.Saldo + x.Dist) / 1e6 : null; }), backgroundColor: '#105436' }], 'R$ mi');
@@ -201,11 +204,14 @@
 
     aba_evolucao() {
       const ms = this.ix.meses.filter((m) => m.startsWith(String(this.anoEvo))), V = ms.map((m) => this.val(m));
-      const lin = (t, f, cls) => `<tr class="${cls || ''}"><td>${t}</td>${V.map((v) => `<td class="is-right">${this.fmtMil(f(v))}</td>`).join('')}</tr>`;
+      const lin = (t, f, cls, k) => {
+        const l = k && TELA[k], at = l ? ` tabindex="0" role="button" title="Abrir a tela ${this.esc(t)}" onclick="OrionBPApp.abrirLinha('${l}', '${this.anoEvo}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();OrionBPApp.abrirLinha('${l}', '${this.anoEvo}')}"` : '';
+        return `<tr class="${cls || ''}${l ? ' is-clicavel' : ''}"${at}><td>${t}</td>${V.map((v) => `<td class="is-right">${this.fmtMil(f(v))}</td>`).join('')}</tr>`;
+      };
       return `<div class="bp-card"><h4>Evolução ${this.anoEvo} (R$ mil)</h4><div class="cc-scroll"><table class="cc-table bp-tab bp-evo"><colgroup><col style="width:220px">${ms.map(() => '<col style="width:95px">').join('')}</colgroup>
         <thead><tr><th>Linha</th>${ms.map((m) => `<th class="is-right">${rotM(m)}</th>`).join('')}</tr></thead>
-        <tbody>${ATIVO.map((k) => lin(ROT[k], (v) => v[k])).join('')}${lin('Total do ativo', (v) => v.Ativo, 'bp-sub')}
-        ${PASSIVO.map((k) => lin(ROT[k], (v) => v[k])).join('')}${lin('Total do passivo', (v) => v.Passivo, 'bp-sub')}
+        <tbody>${ATIVO.map((k) => lin(ROT[k], (v) => v[k], '', k)).join('')}${lin('Total do ativo', (v) => v.Ativo, 'bp-sub')}
+        ${PASSIVO.map((k) => lin(ROT[k], (v) => v[k], '', k)).join('')}${lin('Total do passivo', (v) => v.Passivo, 'bp-sub')}
         ${CONTRA.map((c) => lin('Saldo · ' + c.rot, (v) => somaArr(c.a.concat(c.p).map((k) => v[k])))).join('')}
         ${lin('Saldo (PL)', (v) => v.Saldo, 'bp-total')}</tbody></table></div></div>`;
     },

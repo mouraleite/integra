@@ -14243,6 +14243,11 @@ div.cem-previa { white-space: normal; }
 .bp-lm tr.bp-aj td { color: #92400e; font-style: italic; }
 .bp-lm tr.bp-total td { position: sticky; bottom: 0; }
 .bp-lm tr.bp-total td.bp-fixa { z-index: 2; }
+/* Balanço › barra de botões das telas (como a do aplicativo do Power BI) */
+.bp-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.bp-nav button { height: 40px; box-sizing: border-box; padding: 0 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #475569; font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.bp-nav button:hover { background: #e7f6ee; color: #0f3d27; border-color: #94d3b0; }
+.bp-nav button.is-on { background: var(--color-primary, #105436); border-color: var(--color-primary, #105436); color: #fff; }
 
 /* Caixa ML: linha "Aporte entre empresas (sem título)" dentro de Dividendos e aportes */
 .rcx-ml-tabela tr.is-aporte-emp th .rcx-ml-no,

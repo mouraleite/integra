@@ -37,7 +37,16 @@
     lmSetAno(a) { this.lmAno = a; this.lmMeses = this.ix.meses.filter((m) => m.startsWith(a)); this.render(); },
     lmToggle(m) { const s = new Set(this.lmMeses || []); if (s.has(m)) s.delete(m); else s.add(m); this.lmMeses = [...s]; this.render(); },
     lmTodos(on) { this.lmMeses = on ? this.ix.meses.filter((m) => m.startsWith(this.lmAno)) : []; this.render(); },
-    abrirLinha(k) { if (this.mes) { this.lmAno = this.mes.slice(0, 4); this.lmMeses = this.ix.meses.filter((m) => m.startsWith(this.lmAno)); } this.setAba(k); },
+    abrirLinha(k, ano) {
+      const a = ano ? String(ano) : (this.aba.startsWith('l_') ? this.lmAno : (this.mes ? this.mes.slice(0, 4) : ''));
+      if (a) { this.lmAno = a; if (!this.aba.startsWith('l_') || ano) this.lmMeses = this.ix.meses.filter((m) => m.startsWith(a)); }
+      this.setAba(k);
+    },
+    /** Barra de botões como a do aplicativo do Power BI (16/12/2026, decisão do Marcelo): Início, Evolução e as 7 telas. */
+    barraLinhas() {
+      const NAV = [['visao', 'Início'], ['evolucao', 'Evolução'], ['l_areas', 'Áreas para lotear'], ['l_estoque', 'Estoque de lotes'], ['l_carteira', 'Carteira a performar'], ['l_atraso', 'Atrasados a receber'], ['l_disp', 'Disp. financeira'], ['l_obras', 'Obras a realizar'], ['l_pagar', 'Contas a pagar']];
+      return `<nav class="bp-nav" aria-label="Telas do balanço">${NAV.map(([k, t]) => `<button type="button" class="${this.aba === k ? 'is-on' : ''}" ${this.aba === k ? 'aria-current="page"' : ''} onclick="${k.startsWith('l_') ? `OrionBPApp.abrirLinha('${k}')` : `OrionBPApp.setAba('${k}')`}">${t}</button>`).join('')}</nav>`;
+    },
 
     /** Filtros próprios das 7 telas: ano, meses (um por coluna) e empreendimento (ou obra). */
     lmFiltros(k) {
