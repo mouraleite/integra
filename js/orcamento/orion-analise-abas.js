@@ -460,7 +460,9 @@
 .oab-gr{display:flex;gap:10px;align-items:stretch;padding-top:30px}.oab-col{flex:1;display:flex;flex-direction:column;min-width:0}.oab-bars{flex:1;display:flex;gap:3px;align-items:flex-end}.oab-bo,.oab-bn{flex:1;position:relative;border-radius:3px 3px 0 0;min-height:1px}.oab-bo{background:#cfccc4}.oab-bn{background:#1b8253}.oab-bars em{position:absolute;top:-15px;left:50%;transform:translateX(-50%);font-size:10px;font-style:normal;color:#475569;white-space:nowrap}.oab-bn em{top:-28px;color:#105436;font-weight:700}.oab-m{text-align:center;font-size:12px;color:#64748b;padding:3px 0;border-radius:4px}.oab-nf{background:#fef3c7;color:#92400e}.oab-and{background:#f1f5f9;font-style:italic}.oab-leg{font-size:11px;color:#64748b;margin-top:6px}.oab-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px;vertical-align:-1px}
 .oab-mat td,.oab-mat th{font-size:11px;padding:3px 4px}.oab-mc{line-height:1.15}.oab-mc small{color:#94a3b8}.oab-cr{background:#fee2e2}.oab-cg{background:#dcfce7}.oab-cn{background:#fef3c7}.oab-c0{background:#f1f5f9}.oab-mc.f{color:#94a3b8;font-style:italic}.oab-nfh{background:#fef3c7;color:#92400e!important}.oab-spark{display:flex;gap:1px;align-items:flex-end;height:24px;width:66px}.oab-spark i{flex:1;display:block;min-height:1px}
 .oab-chips{display:flex;gap:6px;flex-wrap:wrap}.oab-chip{padding:7px 14px;border:1px solid #cbd5e1;border-radius:20px;font-size:13px;background:#fff;cursor:pointer}.oab-chip.on{background:#105436;color:#fff;border-color:#105436;font-weight:600}.oab-ev{display:flex;gap:8px;align-items:flex-end;height:200px;padding-top:20px}.oab-evc{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;cursor:pointer}.oab-evb{position:relative;border-radius:4px 4px 0 0;background:#94a3b8;min-height:1px}.oab-evb.on{background:#1b8253}.oab-evb.cp{background:#64748b}.oab-evb em{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:11px;font-style:normal;color:#334155;white-space:nowrap}.oab-evc span{font-size:11px;color:#64748b;margin-top:3px}
-.oab-fx{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:13px}.oab-fx.err{background:#fef2f2;border-color:#fecaca;color:#991b1b}.oab-fx-b{height:6px;background:#dbeafe;border-radius:4px;margin:8px 0 6px;overflow:hidden}.oab-fx-b i{display:block;height:100%;background:#3b82f6;border-radius:4px;transition:width .4s}.oab-seta{display:inline-block;width:18px;text-align:center;border-radius:4px;color:#105436}.oab-seta:hover{background:#dcfce7}.oab-car{padding:24px;text-align:center;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.oab-mini{font-size:12px;color:#64748b}`;
+.oab-fx{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:13px}.oab-fx.err{background:#fef2f2;border-color:#fecaca;color:#991b1b}.oab-fx-b{height:6px;background:#dbeafe;border-radius:4px;margin:8px 0 6px;overflow:hidden}.oab-fx-b i{display:block;height:100%;background:#3b82f6;border-radius:4px;transition:width .4s}.oab-seta{display:inline-block;width:18px;text-align:center;border-radius:4px;color:#105436}.oab-seta:hover{background:#dcfce7}.oab-g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:0 12px;margin-bottom:12px}.oab-g3>.oab-larga{grid-column:1/-1}.oab-scr{max-height:330px;overflow:auto}.oab-scr thead th{position:sticky;top:0;background:#fff;z-index:1}.oab-fix{table-layout:fixed}.oab-fix td:first-child{overflow:hidden;text-overflow:ellipsis}.oab-t tr.sub3 td:first-child{padding-left:58px}.oab-casc tr.g td{background:#f0fdf4}.oab-fake{padding:7px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;color:#64748b;font-size:13px}.oab-areas .ml-emp-filter-label{display:none}
+.oab-mesw{overflow:auto;max-height:72vh;border:1px solid #e2e8f0;border-radius:8px}.oab-mes2{border-collapse:separate;border-spacing:0}.oab-mes2 th,.oab-mes2 td{font-size:11px;padding:3px 6px}.oab-mes2 thead th{position:sticky;top:0;background:#f8fafc;z-index:2;text-align:center}.oab-mes2 thead tr.h2 th{top:23px;text-align:right}.oab-mes2 .stk{position:sticky;left:0;background:#fff;z-index:1;min-width:210px;max-width:260px;white-space:normal;border-right:1px solid #e2e8f0}.oab-mes2 thead .stk{z-index:3;background:#f8fafc;text-align:left}.oab-mes2 .a{background:#f8fafc}.oab-mes2 thead .a{background:#eef2f6}.oab-mes2 .k{background:#ecfdf5}.oab-mes2 thead .k{background:#d1fae5}.oab-mes2 .ini{border-left:1px solid #e2e8f0}.oab-mes2 tr.tot td{position:sticky;bottom:0}.oab-mes2 tr.tot td.stk{background:#105436;z-index:2}
+.oab-car{padding:24px;text-align:center;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.oab-mini{font-size:12px;color:#64748b}`;
       document.head.appendChild(s);
     },
     barraAbas() {
@@ -798,28 +800,81 @@
       return N.m[cod] || cod;
     },
 
-    /* ---------------- Mês a mês ---------------- */
-    /** Linhas do mês a mês: { nome, o[12], n[12] (null depois do corte da tela) }. */
-    linhasMes(qual) {
-      const b = this.baseAbas(), c = this.corteTela();
-      const mk = (nome, o, n, extra) => Object.assign({ nome, o: o.slice(), n: n.map((v, i) => (i < c ? v : null)) }, extra || {});
-      const arr = (x, k) => (x && Array.isArray(x[k]) ? x[k] : new Array(12).fill(0));
-      if (qual === "area") return (this.dados.areas || []).map((ar) => mk(ar.nome, arr(ar.o, "ref"), arr(ar.o, "n")));
-      if (qual === "empresa") return (b.o.a.empresas || []).map((e) => mk(this.nomeCurto(e.nome), arr(e, "ref"), arr(e, "n")));
-      if (qual === "centro") return (b.o.a.centros || []).concat(b.o.a.produtos || []).map((x) => mk(x.nome, arr(x, "ref"), arr(x, "n")));
-      return (b.o.D.dims.plano.todos || []).map((x) => {
-        const o = new Array(12).fill(0), n = new Array(12).fill(0);
-        ((x.no && x.no.folhas) || []).forEach((f) => { arr(f, "ref").forEach((v, i) => { o[i] += v || 0; }); arr(f, "n").forEach((v, i) => { n[i] += v || 0; }); });
-        return mk(x.nome, o, n, { m3: x.m3 });
+    /* ---------------- Acompanhamento mensal (reunião com o Vitor, 15/12/2026) ----------------
+       Demonstrativo sem gráfico nem cores: uma linha por item da quebra; por mês duas colunas e a variação; no fim o YTD e
+       o total do ano. Serve ao realizado × orçado, ao orçado × ano anterior (Comparar) e ao forecast × orçado. */
+    /** Linhas { nome, x[12], y[12], on } de uma quebra numa árvore; x = 1ª coluna (null = sem valor no mês), y = 2ª. */
+    linhasQuebra(qual, a, kx, ky, corteX, areas) {
+      const arr = (no, k) => (no && Array.isArray(no[k]) ? no[k] : new Array(12).fill(0));
+      const mk = (nome, no, on) => ({ nome, x: arr(no, kx).map((v, i) => (corteX == null || i < corteX ? v || 0 : null)), y: arr(no, ky).map((v) => v || 0), on });
+      const ab = (q, nome) => `${NOME}.abrirItem('${q}', ${this.esc(JSON.stringify(String(nome)))})`;
+      if (qual === "area") return (areas || []).map((z) => mk(z.nome, z.no, z.on));
+      if (qual === "empresa") return (a.empresas || []).map((e) => mk(this.nomeCurto(e.nome), e, ab("empresa", e.nome)));
+      if (qual === "produto") return (a.produtos || []).map((x) => mk(x.nome, x, ab("produto", x.nome)));
+      if (qual === "centro") return (a.centros || []).map((x) => mk(x.nome, x, ab("centro", x.nome)));
+      if (qual === "grupo") { // Grupo do DFC (16/12/2026, no lugar de Área): soma o primeiro nível de grupo de cada centro e produto
+        const g = {};
+        const vai = (l) => (l || []).forEach((y) => {
+          if (y.tipo === "grupo") { const k = y.nome, o = g[k] = g[k] || { [kx]: new Array(12).fill(0), [ky]: new Array(12).fill(0) }; arr(y, kx).forEach((v, i) => { o[kx][i] += v || 0; }); arr(y, ky).forEach((v, i) => { o[ky][i] += v || 0; }); return; }
+          if (y.tipo !== "plano") vai(y.filhos);
+        });
+        vai((a.centros || []).concat(a.produtos || []));
+        return Object.keys(g).sort().map((k) => mk(k, g[k], ab("grupo", k)));
+      }
+      // plano: soma as folhas pelo código (centros e produtos)
+      const out = {};
+      const anda = (l) => (l || []).forEach((y) => {
+        if (y.tipo === "plano") { const k = y.codigo || y.nome, o = out[k] = out[k] || { k, x: new Array(12).fill(0), y: new Array(12).fill(0) }; arr(y, kx).forEach((v, i) => { o.x[i] += v || 0; }); arr(y, ky).forEach((v, i) => { o.y[i] += v || 0; }); return; }
+        anda(y.filhos);
       });
+      anda((a.centros || []).concat(a.produtos || []));
+      return Object.values(out).map((o) => { const nome = this.nomePlanoAbas(o.k); return { nome, x: o.x.map((v, i) => (corteX == null || i < corteX ? v : null)), y: o.y, on: ab("plano", nome) }; });
     },
-    /** Mês a mês com a comparação ligada: orçado do ano × ano anterior (pago até o corte dele + forecast depois). */
-    abaMesCmp(O, A) {
+    /** Tabela do demonstrativo. op: { linhas, total, r1, r2, corte (YTD; 0 = sem), inv (var = 2ª − 1ª), rotT1, rotT2 }. */
+    tabelaMes(op) {
+      const s = (l, i0, i1, k) => l[k].slice(i0, i1).reduce((t, v) => t + (v || 0), 0);
+      const fim = (l) => l.x.reduce((t, v, i) => t + (v == null ? l.y[i] || 0 : v), 0); // mês sem a 1ª coluna entra pela 2ª (fechamento estimado)
+      const vv = (x, y) => (op.inv ? y - x : x - y);
+      const c = op.corte || 0;
+      const peq = (l) => l.x.every((v) => Math.abs(this.kR(v || 0)) < 0.5) && l.y.every((v) => Math.abs(this.kR(v || 0)) < 0.5);
+      const ls = op.linhas.filter((l) => !peq(l)).sort((p, q) => (s(q, 0, 12, "y") + fim(q)) - (s(p, 0, 12, "y") + fim(p)));
+      const cel = (x, y, alt) => x == null ? `<td class="ini${alt}">–</td><td class="${alt}">${this.fM(y)}</td><td class="${alt}">–</td>` : `<td class="ini${alt}">${this.fM(x)}</td><td class="${alt}">${this.fM(y)}</td><td class="${alt}">${this.fV(vv(x, y))}</td>`;
+      const linha = (l, cls) => `<tr${cls ? ` class="${cls}"` : ""}${l.on ? ` onclick="${l.on}" title="Abrir a análise rápida"` : ""}><td class="stk">${cls === "tot" ? "<b>Total</b>" : this.esc(l.nome)}</td>${l.x.map((x, i) => cel(x, l.y[i], i % 2 ? " a" : "")).join("")}${c ? cel(s(l, 0, c, "x"), s(l, 0, c, "y"), " k") : ""}${cel(fim(l), s(l, 0, 12, "y"), " k")}</tr>`;
+      const sub = `<th class="ini">${op.r1}</th><th>${op.r2}</th><th>Var.</th>`;
+      const subA = (cl) => sub.replace(/<th( class="ini")?>/g, (m0, ini) => `<th class="${ini ? "ini " : ""}${cl}">`);
+      return `<div class="oab-mesw"><table class="oab-t oab-mes2"><thead><tr><th rowspan="2" class="stk">${op.rotQ}</th>${MES.map((mm, i) => `<th colspan="3" class="ini${i % 2 ? " a" : ""}">${mm}</th>`).join("")}${c ? `<th colspan="3" class="ini k">YTD <small>jan a ${MES[c - 1]}</small></th>` : ""}<th colspan="3" class="ini k">Total do ano</th></tr>
+        <tr class="h2">${MES.map((mm, i) => subA(i % 2 ? "a" : "")).join("")}${c ? subA("k") : ""}<th class="ini k">${op.rotT1 || op.r1}</th><th class="k">${op.rotT2 || op.r2}</th><th class="k">Var.</th></tr></thead>
+        <tbody>${ls.map((l) => linha(l)).join("") || `<tr><td colspan="99" style="text-align:center;padding:16px">Sem valores.</td></tr>`}${linha(op.total, "tot")}</tbody></table></div>`;
+    },
+    botoesQuebra(campo) {
+      const qb = (k, t) => `<button type="button" class="oab-btn ${this[campo] === k ? "on" : ""}" onclick="${NOME}.${campo}='${k}';${NOME}.render()">${t}</button>`;
+      return `<span class="oab-mini" style="margin-right:6px">Ver por</span>${qb("empresa", "Empresa")}${qb("grupo", "Grupo do DFC")}${qb("produto", "Produto")}${qb("centro", "Centro de custo")}${qb("plano", "Plano financeiro")}`;
+    },
+    rotQuebra(k) { return { empresa: "Empresa", area: "Área", grupo: "Grupo do DFC", produto: "Produto", centro: "Centro de custo", plano: "Plano financeiro" }[k] || "Item"; },
+    /** Gráfico Evolução mensal e a tabela Orçado / Realizado / Var. do total (em cima do demonstrativo; pedido do Marcelo, 15/12/2026). */
+    graficoMes() {
+      const b = this.baseAbas(), tot = b.o.a.total, c = this.corteTela(), cOf = Number(this.dados.corte) || 0, mA = this.mesAndamento();
+      const O = (tot.ref || []).slice(), N = (tot.n || []).map((v, i) => (i < c ? v : null));
+      if (this.cmp()) return this.graficoMesCmp(O, (tot.ant || []).slice());
+      const mx = Math.max(1, ...O, ...N.filter((v) => v != null));
+      const graf = `<div class="oab-gr" style="height:260px">${O.map((v, i) => `<div class="oab-col"><div class="oab-bars"><div class="oab-bo" style="height:${(v / mx) * 100}%" title="Orçado ${this.fM(v)}"><em>${this.fM(v)}</em></div><div class="oab-bn" style="height:${((N[i] || 0) / mx) * 100}%" title="Realizado ${N[i] == null ? "–" : this.fM(N[i])}">${N[i] ? `<em>${this.fM(N[i])}</em>` : ""}</div></div><div class="oab-m">${MES[i]}</div></div>`).join("")}</div>
+        <div class="oab-leg"><i style="background:#cfccc4"></i>Orçado <i style="background:#1b8253"></i>Realizado</div>`;
+      const soma = (a, i0, i1) => a.slice(i0, i1).reduce((s, v) => s + (v || 0), 0);
+      const tabT = this.tab([""].concat(MES).concat(["Total"]), [
+        ["Orçado"].concat(O.map((v) => this.fM(v))).concat([this.fM(soma(O, 0, 12))]),
+        ["Realizado"].concat(N.map((v) => (v == null ? "–" : this.fM(v)))).concat([this.fM(soma(N, 0, 12))]),
+        ["Var."].concat(O.map((v, i) => (N[i] == null ? (i === mA ? "em and." : "–") : this.fV(N[i] - v)))).concat([this.fV(soma(N, 0, c) - soma(O, 0, c))])
+      ], "oab-mat");
+      return this.card("Evolução mensal", graf, `${this.uTxt()} · ${this.ano}`)
+        + this.card("Mês a mês", `<div style="overflow-x:auto">${tabT}</div>`, c ? `Var. do Total = até ${MES[c - 1]}` : "");
+    },
+    /** O mesmo com o Comparar ligado: orçado do ano × ano anterior (realizado até o corte dele + forecast depois). */
+    graficoMesCmp(O, A) {
       const f = this.dados.antFech, cA = f.corte, ano = Number(this.ano), aa = String(ano - 1).slice(2);
       const mx = Math.max(1, ...O, ...A);
-      const corA = (i) => (i < cA ? "#5b7f9e" : "#b9cbdb");
-      const graf = `<div class="oab-gr" style="height:260px">${O.map((v, i) => `<div class="oab-col"><div class="oab-bars"><div class="oab-bo" style="height:${(v / mx) * 100}%" title="Orçado ${ano}: ${this.fM(v)}"><em>${this.fM(v)}</em></div><div class="oab-bn" style="height:${((A[i] || 0) / mx) * 100}%;background:${corA(i)}" title="${ano - 1} (${i < cA ? "pago" : "forecast " + this.esc(f.versao)}): ${this.fM(A[i])}">${A[i] ? `<em>${this.fM(A[i])}</em>` : ""}</div></div><div class="oab-m">${MES[i]}</div></div>`).join("")}</div>
-        <div class="oab-leg"><i style="background:#cfccc4"></i>Orçado ${ano} <i style="background:#5b7f9e"></i>${ano - 1} pago${cA < 12 ? ` <i style="background:#b9cbdb"></i>${ano - 1} forecast ${this.esc(f.versao)} (${cA === 11 ? "dez" : MES[cA] + " a dez"})` : ""}</div>`;
+      const corA = (i) => (i < cA ? "#1b8253" : "#a7d7bd"); // realizado em verde, como no resto da tela (16/12/2026)
+      const graf = `<div class="oab-gr" style="height:260px">${O.map((v, i) => `<div class="oab-col"><div class="oab-bars"><div class="oab-bo" style="height:${(v / mx) * 100}%" title="Orçado ${ano}: ${this.fM(v)}"><em>${this.fM(v)}</em></div><div class="oab-bn" style="height:${((A[i] || 0) / mx) * 100}%;background:${corA(i)}" title="${ano - 1} (${i < cA ? "realizado" : "forecast " + this.esc(f.versao)}): ${this.fM(A[i])}">${A[i] ? `<em>${this.fM(A[i])}</em>` : ""}</div></div><div class="oab-m">${MES[i]}</div></div>`).join("")}</div>
+        <div class="oab-leg"><i style="background:#cfccc4"></i>Orçado ${ano} <i style="background:#1b8253"></i>${ano - 1} realizado${cA < 12 ? ` <i style="background:#a7d7bd"></i>${ano - 1} forecast ${this.esc(f.versao)} (${cA === 11 ? "dez" : MES[cA] + " a dez"})` : ""}</div>`;
       const soma = (a) => a.reduce((s, v) => s + (v || 0), 0);
       const tabT = this.tab([""].concat(MES).concat(["Total"]), [
         [`Orçado ${ano}`].concat(O.map((v) => this.fM(v))).concat([this.fM(soma(O))]),
@@ -828,58 +883,22 @@
         ["%"].concat(O.map((v, i) => this.fP(v - (A[i] || 0), A[i]))).concat([this.fP(soma(O) - soma(A), soma(A))])
       ], "oab-mat");
       return this.card(`Evolução mensal <small>${this.uTxt()} · orçado ${ano} × ${this.esc(this.colAnt())}</small>`, graf)
-        + this.card("Mês a mês", tabT, `${aa}: ${this.esc(this.origemAnt())}`);
+        + this.card("Mês a mês", `<div style="overflow-x:auto">${tabT}</div>`, `${aa}: ${this.esc(this.origemAnt())}`);
     },
     abaMes() {
-      const b = this.baseAbas(), tot = b.o.a.total, c = this.corteTela(), cOf = Number(this.dados.corte) || 0, mA = this.mesAndamento();
-      const O = (tot.ref || []).slice(), N = (tot.n || []).map((v, i) => (i < c ? v : null));
-      if (this.cmp()) return this.abaMesCmp(O, (tot.ant || []).slice());
-      const mx = Math.max(1, ...O, ...N.filter((v) => v != null));
-      const graf = `<div class="oab-gr" style="height:260px">${O.map((v, i) => `<div class="oab-col"><div class="oab-bars"><div class="oab-bo" style="height:${(v / mx) * 100}%" title="Orçado ${this.fM(v)}"><em>${this.fM(v)}</em></div><div class="oab-bn" style="height:${((N[i] || 0) / mx) * 100}%" title="Pago ${N[i] == null ? "–" : this.fM(N[i])}">${N[i] ? `<em>${this.fM(N[i])}</em>` : ""}</div></div><div class="oab-m ${i >= cOf && i < c ? "oab-nf" : ""}${i === mA ? " oab-and" : ""}">${MES[i]}</div></div>`).join("")}</div>
-        <div class="oab-leg"><i style="background:#cfccc4"></i>Orçado <i style="background:#1b8253"></i>Pago <i style="background:#fef3c7;border:1px solid #f59e0b"></i>pago, ainda não fechado${mA >= 0 ? ` · ${MES[mA]} em andamento (só o orçado)` : ""}</div>`;
-      const soma = (a, i0, i1) => a.slice(i0, i1).reduce((s, v) => s + (v || 0), 0);
-      const tabT = this.tab([""].concat(MES).concat(["Total"]), [
-        ["Orçado"].concat(O.map((v) => this.fM(v))).concat([this.fM(soma(O, 0, 12))]),
-        ["Pago"].concat(N.map((v) => (v == null ? "–" : this.fM(v)))).concat([this.fM(soma(N, 0, 12))]),
-        ["Var."].concat(O.map((v, i) => (N[i] == null ? (i === mA ? "em and." : "–") : this.fV(N[i] - v)))).concat([this.fV(soma(N, 0, c) - soma(O, 0, c))])
-      ], "oab-mat");
-      // ritmo dos últimos 3 meses completos e meses não fechados
-      const r0 = Math.max(0, c - 3);
-      const ritmo = c ? (() => { const n = c - r0, po = soma(O, r0, c) / n, pn = soma(N, r0, c) / n; return this.big(`Ritmo de ${MES[r0]} a ${MES[c - 1]}`, `${this.fM(pn)} / mês`, `pago × ${this.fM(po)} orçado por mês (${this.fP(pn - po, po)})`, pn <= po ? "bom" : "ruim"); })() : "";
-      const linhas = this.linhasMes(this.mesQuebra);
-      let antes = "";
-      if (c > cOf) {
-        const pn = soma(N, cOf, c), po = soma(O, cOf, c);
-        const it = this.linhasMes("plano").map((l) => ({ nome: l.nome, v: soma(l.n, cOf, c) - soma(l.o, cOf, c) })).sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 5);
-        antes = this.card(`Antes do fechamento <small>${MES[cOf]} a ${MES[c - 1]} ainda não fechados: pelo pago no Sienge, podem mudar</small>`, `<div class="oab-bigs" style="margin-bottom:8px">${this.big("Pago nesses meses", this.fM(pn), `${Math.round((pn / Math.max(1, soma(N, 0, c))) * 100)}% do pago do ano`)}${this.big("Orçado nesses meses", this.fM(po), this.fV(pn - po).replace(/<[^>]+>/g, "") + " de diferença")}</div>`
-          + this.tab(["Plano a revisar", "Var. nesses meses"], it.map((x) => Object.assign([this.esc(x.nome), this.fV(x.v)], { on: `${NOME}.abrirItem('plano', ${this.esc(JSON.stringify(x.nome))})` }))));
-      }
-      // tabela por quebra
-      let ls = linhas.map((l) => Object.assign(l, { so: soma(l.o, 0, c), sn: soma(l.n, 0, c), semPg: l.o.reduce((s, v, i) => s + (i < c && v > 0 && !(l.n[i] > 0) ? v : 0), 0) }));
-      if (this.mesSemPg) ls = ls.filter((l) => l.semPg > 0).sort((x, y) => y.semPg - x.semPg);
-      else ls.sort((x, y) => (soma(y.o, 0, 12) + y.sn) - (soma(x.o, 0, 12) + x.sn));
-      const top = ls.slice(0, this.mesQuebra === "area" ? 40 : 15), resto = ls.slice(top.length);
-      const cel = (o, n, i) => {
-        if (n == null) return `<td class="oab-mc f" title="${i === mA ? "Mês em andamento" : "Mês que ainda não aconteceu"}: orçado ${this.fM(o)}">${this.fM(o)}<br><small>orç.</small></td>`;
-        const v = n - o, lim = Math.max(500000, Math.abs(o) * 0.1);
-        const cl = !(Math.abs(this.C().reais(o)) >= 500) && n > 0 ? "oab-cn" : o > 0 && !(n > 0) ? "oab-c0" : v > lim ? "oab-cr" : v < -lim ? "oab-cg" : "";
-        return `<td class="oab-mc ${cl}" title="${MES[i]}: orçado ${this.fM(o)} · pago ${this.fM(n)}"><b>${this.fM(n)}</b><br><small>${this.fM(o)}</small></td>`;
-      };
-      const rotQ = { plano: "Plano", area: "Área", empresa: "Empresa", centro: "Centro / produto" }[this.mesQuebra];
-      const linha = (l) => {
-        const mxl = Math.max(1, ...l.o.slice(0, c), ...l.n.slice(0, c).map((v) => v || 0));
-        const on = this.mesQuebra === "plano" ? ` onclick="${NOME}.abrirItem('plano', ${this.esc(JSON.stringify(l.nome))})" style="cursor:pointer"` : "";
-        return `<tr${on}><td>${this.esc(l.nome)}${l.m3 ? ' <span class="oab-tag">3m</span>' : ""}</td>${l.o.map((o, i) => cel(o, l.n[i], i)).join("")}<td><b>${this.fM(l.sn)}</b></td><td>${this.fM(l.so)}</td><td>${this.fV(l.sn - l.so)}</td><td><div class="oab-spark">${l.n.slice(0, c).map((v, i) => `<i style="height:${Math.min(100, ((v || 0) / mxl) * 100)}%;background:${(v || 0) > l.o[i] * 1.1 + 500000 ? "#dc2626" : "#1b8253"}"></i>`).join("")}</div></td></tr>`;
-      };
-      const rs = resto.length ? (() => { const o = new Array(12).fill(0), n = new Array(12).fill(null); resto.forEach((l) => l.o.forEach((v, i) => { o[i] += v || 0; if (l.n[i] != null) n[i] = (n[i] || 0) + l.n[i]; })); return `<tr class="g"><td>Demais ${resto.length}</td>${o.map((v, i) => cel(v, n[i], i)).join("")}<td><b>${this.fM(soma(n, 0, c))}</b></td><td>${this.fM(soma(o, 0, c))}</td><td>${this.fV(soma(n, 0, c) - soma(o, 0, c))}</td><td></td></tr>`; })() : "";
-      const qb = (k, t) => `<button type="button" class="oab-btn ${this.mesQuebra === k ? "on" : ""}" onclick="${NOME}.mesQuebra='${k}';${NOME}.render()">${t}</button>`;
-      const mat = `<table class="oab-t oab-mat"><thead><tr><th style="min-width:190px">${rotQ} <small style="font-weight:400">(pago em cima, orçado embaixo)</small></th>${MES.map((m, i) => `<th class="${i >= cOf && i < c ? "oab-nfh" : ""}">${m}</th>`).join("")}<th>Pago até ${this.mesAte()}</th><th>Orç. até ${this.mesAte()}</th><th>Var.</th><th>Tendência</th></tr></thead><tbody>${top.map(linha).join("") || `<tr><td colspan="17" style="text-align:center;padding:16px">${this.mesSemPg ? "Nenhum mês com orçado e sem pagamento." : "Sem dados."}</td></tr>`}${this.mesSemPg ? "" : rs}</tbody></table>`;
-      const semAreas = this.mesQuebra === "area" && !this.dados.areas ? `<div class="oab-mini">Separando por área…</div>` : "";
-      return this.card("Evolução mensal", graf, `${this.uTxt()} · ${this.ano}`)
-        + this.card("Mês a mês", `<div style="overflow-x:auto">${tabT}</div>`, c > cOf ? `${MES[cOf]} a ${MES[c - 1]}: pago no Sienge, ainda não fechados` : "")
-        + `<div class="oab-g2">${ritmo ? this.card("Ritmo", `<div class="oab-bigs">${ritmo}</div><p class="oab-mini" style="margin:8px 0 0">Média dos últimos 3 meses pagos. Se o ritmo seguir, ${c < 12 ? `o que falta (${c === 11 ? "dez" : MES[c] + " a dez"}) sai em torno de ${this.fM(soma(N, r0, c) / (c - r0) * (12 - c))} contra ${this.fM(soma(O, c, 12))} orçados` : "o ano já fechou"}.</p>`, "R$ mil") : ""}${antes}</div>`
-        + `<div class="oab-c"><div class="oab-h">Mês a mês por ${rotQ.toLowerCase()} <small>${this.mesSemPg ? "meses com orçado e nenhum pagamento" : "os maiores do orçado"}</small><span style="float:right">${qb("plano", "Plano")}${qb("area", "Área")}${qb("empresa", "Empresa")}${qb("centro", "Centro")} &nbsp; <button type="button" class="oab-btn ${this.mesSemPg ? "on" : ""}" onclick="${NOME}.mesSemPg=!${NOME}.mesSemPg;${NOME}.render()">Só orçado sem pagamento</button></span></div>
-          <div class="oab-leg" style="margin:0 0 6px"><i style="background:#fee2e2"></i>pago acima do orçado (mais de 10%) <i style="background:#dcfce7"></i>abaixo (mais de 10%) <i style="background:#fef3c7"></i>pago sem orçado no mês <i style="background:#f1f5f9"></i>orçado sem pagamento</div>${semAreas}<div style="overflow-x:auto">${mat}</div></div>`;
+      const b = this.baseAbas(), a = b.o.a, d = this.dados, c = this.corteTela(), cmp = this.cmp(), q = this.mesQuebra;
+      const aa = String(this.ano).slice(2);
+      const areas = d.areas ? (cmp ? this.areasN() : d.areas).map((ar) => ({ nome: ar.nome, no: ar.o, on: `${NOME}.janelaArea('${ar.id}')` })) : null;
+      const op = cmp
+        ? { kx: "ref", ky: "ant", corteX: null, r1: `Orç. ${aa}`, r2: this.esc(this.rotAnt(true)), corte: 0 }
+        : { kx: "n", ky: "ref", corteX: c, r1: "Real", r2: "Orç.", corte: c, rotT1: "Fech. est.", rotT2: "Orç. ano" };
+      const linhas = q === "area" && !areas ? [] : this.linhasQuebra(q, a, op.kx, op.ky, op.corteX, areas);
+      const total = this.linhasQuebra("area", a, op.kx, op.ky, op.corteX, [{ nome: "Total", no: a.total }])[0];
+      const tabela = this.tabelaMes(Object.assign({ linhas, total, rotQ: this.rotQuebra(q) }, op));
+      const nota = cmp ? `Orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}), mês a mês.`
+        : c ? `Realizado × orçado, mês a mês. Mês sem realizado mostra só o orçado. <b>YTD</b> = jan a ${MES[c - 1]}; <b>Fech. est.</b> = realizado até ${MES[c - 1]} + orçado dos meses seguintes.` : `${this.esc(this.ano)} ainda não tem mês realizado: aparece só o orçado. Ligue “Comparar com ${Number(this.ano) - 1}” para ver o ano anterior.`;
+      return this.graficoMes() + this.card(`Acompanhamento mensal por quebra <small>${this.uTxt()} · clique na linha para a análise rápida</small><span style="float:right;font-weight:400">${this.botoesQuebra("mesQuebra")}</span>`,
+        `<p class="oab-mini" style="margin:0 0 8px">${nota}</p>${q === "area" && !areas ? `<div class="oab-mini">Separando por área…</div>` : ""}${tabela}`);
     },
 
     /* ---------------- Forecast ---------------- */

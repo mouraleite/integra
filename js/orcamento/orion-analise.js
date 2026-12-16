@@ -1784,6 +1784,19 @@ function criarOrionAnalise(cfg) {
       SS.forEach((s) => (x[s] || []).forEach((v, i) => { p[s][i] += v || 0; }));
     };
     (a.produtos || []).concat(a.centros || []).forEach(juntaPlano);
+    // Grupo do DFC (16/12/2026): soma o primeiro nível de grupo de cada centro e produto; a janela desce grupo → planos → centros
+    const grupos = new Map();
+    const juntaGrupo = (x) => {
+      if (x.tipo === "plano") return;
+      if (x.tipo !== "grupo") return (x.filhos || []).forEach(juntaGrupo);
+      const k = String(x.nome), SS = ["n", "ref", "n_mldu", "ref_mldu", "ant", "ant_mldu", "pago", "pago_mldu"];
+      if (!grupos.has(k)) grupos.set(k, Object.assign({ tipo: "grupo_total", codigo: "", nome: k, folhas: [], per: { ytd: {}, ytg: {}, fy: {} } }, ...SS.map((q) => ({ [q]: new Array(12).fill(0) }))));
+      const g = grupos.get(k);
+      g.folhas.push(x);
+      ["ytd", "ytg", "fy"].forEach((q) => SS.forEach((s) => { g.per[q][s] = (g.per[q][s] || 0) + ((x.per && x.per[q] || {})[s] || 0); }));
+      SS.forEach((s) => (x[s] || []).forEach((v, i) => { g[s][i] += v || 0; }));
+    };
+    (a.produtos || []).concat(a.centros || []).forEach(juntaGrupo);
     const conv = (x) => {
       const m3 = com3m && [c - 3, c - 2, c - 1].every((i) => (x[kN][i] || 0) - (x[kR][i] || 0) > 0);
       const nome = x.tipo === "plano" ? nomePl(String(x.codigo), x.nome) : x.nome;
@@ -1811,7 +1824,7 @@ function criarOrionAnalise(cfg) {
     const t = a.total.per[per], tv = cfg.grupoPermitido ? this.valPer(a.total, per, mld).v : (t[kN] || 0) - (t[kR] || 0);
     return { a, per, rotP, refNome, colN, colR, colA, comA, com3m, mesesTxt, mld, conv, totalV: tv, semVar: tv == null, LIM,
       tot: cfg.grupoPermitido ? this.valPer(a.total, per, mld) : { n: t[kN] || 0, ref: t[kR] || 0, rb: t[kR] || 0, v: tv },
-      dims: { empresa: dim("Empresas", "empresa", a.empresas || []), produto: dim("Produtos", "produto", a.produtos || []), centro: dim("Centros de custo", "centro", a.centros || []), plano: dim("Plano financeiro", "plano", [...planos.values()]) } };
+      dims: { empresa: dim("Empresas", "empresa", a.empresas || []), produto: dim("Produtos", "produto", a.produtos || []), centro: dim("Centros de custo", "centro", a.centros || []), plano: dim("Plano financeiro", "plano", [...planos.values()]), grupo: dim("Grupo do DFC", "grupo", [...grupos.values()]) } };
   },
   /** R$ mil sem sinal, "–" abaixo de R$ 500 (tabelas do Resumo e janela rápida). */
   fmMil(v) {
@@ -2150,6 +2163,12 @@ function criarOrionAnalise(cfg) {
       nomeCol = "Centro de custo / produto";
       filhos = ord(somar(no.folhas || [], ccDe, (f) => ({ tipo: "cc_plano", codigo: ccDe(f), nome: this.nomeCc(ccDe(f)) || ccDe(f) })).map(D.conv));
       abrir = (y) => abrirPl(y.codigo, String(x.codigo), x.nome, y);
+    } else if (qual === "grupo") {
+      // Grupo do DFC (16/12/2026): os planos do grupo; clicar num plano abre os centros/produtos dele, e daí os títulos
+      nomeCol = "Plano financeiro";
+      const fs = [].concat(...(no.folhas || []).map(folhasDe));
+      filhos = ord(somar(fs, planoDe, (f) => ({ tipo: "plano", codigo: planoDe(f), nome: f.nome })).map(D.conv));
+      abrir = (y) => () => MlDetalhe.descer(this.nivelItemRapido(D, "plano", y, lado));
     } else {
       // produto, centro de custo ou centro dentro da empresa: os planos dele
       nomeCol = "Plano financeiro";
@@ -2157,8 +2176,8 @@ function criarOrionAnalise(cfg) {
       filhos = ord(somar(fs, planoDe, (f) => ({ tipo: "plano", codigo: planoDe(f), nome: f.nome })).map(D.conv));
       abrir = (y) => abrirPl(String(x.codigo), String(y.codigo), y.nome, y);
     }
-    const titulo = qual === "empresa" ? x.nome : `${x.codigo} - ${x.nome}`;
-    const fim = qual === "empresa" ? " · clique num centro para ver os planos" : real ? ` · clique num ${qual === "plano" ? "centro" : "plano"} para ver os meses e os títulos pagos` : ` · clique num ${qual === "plano" ? "centro" : "plano"} para ver os meses (títulos só com "Realizado + forecast")`;
+    const titulo = qual === "empresa" || qual === "grupo" ? x.nome : `${x.codigo} - ${x.nome}`;
+    const fim = qual === "empresa" ? " · clique num centro para ver os planos" : qual === "grupo" ? " · clique num plano para ver os centros de custo e produtos" : real ? ` · clique num ${qual === "plano" ? "centro" : "plano"} para ver os meses e os títulos pagos` : ` · clique num ${qual === "plano" ? "centro" : "plano"} para ver os meses (títulos só com "Realizado + forecast")`;
     const varTxt = this.celsRapida(D, x, "")[(D.comA ? 4 : 3) - (this.orcXant() ? 1 : 0)];
     const area = !!cfg.grupoPermitido;
     soOrc.sort((p, q) => (q.ref || 0) - (p.ref || 0));
