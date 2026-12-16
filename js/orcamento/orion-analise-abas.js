@@ -429,6 +429,16 @@
     tags(x) { return (x.m3 ? ' <span class="oab-tag">3m</span>' : "") + (x.rb != null && Math.abs(this.C().reais(x.rb || 0)) < 500 && x.n ? ' <span class="oab-tag oab-tn">sem orçado</span>' : ""); },
     rotAte() { const c = this.corteTela(); return c ? (c === 1 ? "jan" : `jan a ${MES[c - 1]}`) : "nenhum mês"; },
     mesAte() { const c = this.corteTela(); return c ? MES[c - 1] : ""; },
+    /** Janela dos outros centros de um produto ("PRODUTO - OBRAS", "PRODUTO - MARKETING"…), da Possível classificação (16/12/2026). */
+    abrirSubprodutos(nome) {
+      return this.noRecorte(() => this.comModo("orcado", () => {
+        const D = this.desviosResumo(this.montar()), fs = ((D.dims.produto || {}).todos || []).filter((x) => String(x.nome).indexOf(nome + " - ") === 0);
+        if (!fs.length || !window.MlDetalhe) { if (window.showToast) window.showToast(`Sem valores nos outros centros de "${nome}" neste período.`, "info"); return; }
+        const soma = (k) => (fs.some((x) => x[k] != null) ? fs.reduce((s, x) => s + (x[k] || 0), 0) : null);
+        const x = { nome: `${nome} · outros centros do produto`, codigo: "", n: soma("n"), ref: soma("ref"), rb: soma("rb"), c: soma("c"), v: soma("v"), ant: soma("ant"), no: { tipo: "empresa", filhos: fs.map((f) => f.no) } };
+        MlDetalhe.abrir(this.nivelItemRapido(D, "empresa", x, (x.v || 0) < 0 ? "abaixo" : "acima"), { centro: true });
+      }));
+    },
     /** Abre a janela rápida de um item (plano, centro, produto, empresa) pelo nome. */
     abrirItem(qual, nome) {
       const b = this.baseAbas();
@@ -591,12 +601,15 @@
     /** Possível classificação: orçado num lugar e pago noutro (produto principal × subprodutos; mesmo plano em centros diferentes). */
     cardClassificacao(b) {
       const LIM = 50000 * 100, C = this.C(), it = [];
+      const abre = (r, qual, nome, cls) => Object.assign(r, { on: `${NOME}.abrirItem('${qual}', ${this.esc(JSON.stringify(String(nome)))})`, tit: "Abrir a análise rápida (centros, meses e títulos)", cls: cls || "" });
       const prods = (b.o.a.produtos || []).map((x) => ({ x, n: this.nums(x, null), nome: String(x.nome || "") }));
       prods.forEach((p) => {
         if (!(p.n.orcAte > LIM) || p.n.pagoAte > p.n.orcAte * 0.3) return;
         const filhos = prods.filter((q) => q !== p && q.nome.indexOf(p.nome + " - ") === 0 && q.n.pagoAte > 0 && q.n.orcAte < LIM / 10);
         const pg = filhos.reduce((s, q) => s + q.n.pagoAte, 0);
-        if (filhos.length && pg > LIM / 5) it.push({ peso: p.n.orcAte, l: [[`${this.esc(p.nome)} <small>(principal)</small>`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], [`&nbsp;↳ ${[...new Set(filhos.map((q) => q.nome.slice(p.nome.length + 3)))].map((x) => this.esc(x)).join(", ")}`, this.fM(filhos.reduce((s, q) => s + q.n.orcAte, 0)), this.fM(pg)]] });
+        // clique (16/12/2026): o principal abre a janela do produto; a linha ↳ abre os outros centros do produto, para ver os títulos
+        if (filhos.length && pg > LIM / 5) it.push({ peso: p.n.orcAte, l: [abre([`${this.esc(p.nome)} <small>(principal)</small>`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], "produto", p.nome),
+          Object.assign([`&nbsp;↳ ${[...new Set(filhos.map((q) => q.nome.slice(p.nome.length + 3)))].map((x) => this.esc(x)).join(", ")}`, this.fM(filhos.reduce((s, q) => s + q.n.orcAte, 0)), this.fM(pg)], { cls: "sub", tit: "Abrir os outros centros do produto (planos e títulos)", on: `${NOME}.abrirSubprodutos(${this.esc(JSON.stringify(String(p.nome)))})` })] });
       });
       // mesmo plano: orçado em centros sem pagamento × pago em centros sem orçado
       const porPl = {};
@@ -613,12 +626,12 @@
         const l = porPl[k].l, semPg = l.filter((z) => z.n.orcAte > LIM && z.n.pagoAte < z.n.orcAte * 0.1), semOrc = l.filter((z) => z.n.pagoAte > LIM && z.n.orcAte < LIM / 10);
         if (!semPg.length || !semOrc.length) return;
         const o = semPg.reduce((s, z) => s + z.n.orcAte, 0), pg = semOrc.reduce((s, z) => s + z.n.pagoAte, 0);
-        it.push({ peso: Math.min(o, pg), l: [[`${this.esc(nomePl[k] || k)}: orçado em ${[...new Set(semPg.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], [`&nbsp;↳ realizado em ${[...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)]] });
+        it.push({ peso: Math.min(o, pg), l: [abre([`${this.esc(nomePl[k] || k)}: orçado em ${[...new Set(semPg.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], "plano", nomePl[k] || k), abre([`&nbsp;↳ realizado em ${[...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)], "plano", nomePl[k] || k, "sub")] });
       });
       it.sort((x, y) => y.peso - x.peso);
       const rows = [];
       it.slice(0, 4).forEach((x) => x.l.forEach((r) => rows.push(r)));
-      return this.card("Possível classificação", rows.length ? this.tab(["", "Orçado", "Realizado"], rows) : `<div class="oab-mini">Nada que pareça orçado num lugar e pago noutro.</div>`, `orçado num lugar, realizado em outro · até ${this.mesAte()} · confirmar com a área`);
+      return this.card("Possível classificação", rows.length ? this.tab(["", "Orçado", "Realizado"], rows) : `<div class="oab-mini">Nada que pareça orçado num lugar e pago noutro.</div>`, `orçado num lugar, realizado em outro · até ${this.mesAte()} · clique para ver os títulos e confirmar com a área`);
     },
     pautaReuniao() {
       const IA = window.OrionAnaliseIA;
