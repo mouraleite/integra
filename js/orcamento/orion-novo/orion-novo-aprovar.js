@@ -104,7 +104,7 @@
         const mot = ESPERA.indexOf(x.status) >= 0 ? this.motivoSemAcao(x) : '';
         return `<tr class="is-clicavel" tabindex="0" role="button" onclick="OrionNovoAprovarApp.abrirDoc('${esc(x._id)}')" onkeydown="if(event.key==='Enter')OrionNovoAprovarApp.abrirDoc('${esc(x._id)}')">
           <td title="${esc(x.ciclo)}">${esc(x.ciclo)}</td><td>${esc(x.departamento.nome)}</td><td>${esc(L().TIPOS_DOC[x.tipo] || x.tipo)}</td>
-          <td class="is-center">${this.seloStatus(x.status)}</td><td class="is-right">${C().fmtReais(L().total(x.linhas))}</td>
+          <td class="is-center">${this.seloStatus(x.status)}</td><td class="is-right">${C().fmtReais(L().totalDoc ? L().totalDoc(x) : L().total(x.linhas))}</td>
           <td>${esc(this.enviadoPor(x) || x.alterado_por || '–')}<span class="onc-mini">${esc(dataHoraBr(x.alterado_em))}</span></td>
           <td style="white-space:normal">${mot ? `<span class="onc-mini" style="white-space:normal">${esc(mot)}</span>` : ''}</td></tr>`;
       }).join('');
@@ -124,6 +124,7 @@
     /** Totais por linha do ponto de partida (documento do Órion atual ou outro lançamento), para comparar. */
     async carregarOrigem() {
       const a = this.aberto, o = a && a.origem;
+      if (a && a.tipo === 'VENDAS') return; // vendas: a comparação vem no resumo próprio (OrionNovoVendasApp.htmlResumo)
       if (a && a.anterior) { const m = {}; a.anterior.linhas.forEach((l) => { m[l.cc + '|' + l.plano] = (m[l.cc + '|' + l.plano] || 0) + C().somaMeses(l.m || []); }); this._origem = m; return this.render(); }
       if (!o || o.tipo === 'branco' || !o.comValores) return;
       try {
@@ -215,9 +216,8 @@
         ${ultPedido ? `<div class="onc-aviso is-info">Pedido de reabertura de ${esc(ultPedido.por)} em ${esc(dataHoraBr(ultPedido.em))}: "${esc(ultPedido.motivo)}"</div>` : ''}
         ${mot && ESPERA.indexOf(a.status) >= 0 ? `<div class="onc-aviso is-info">${esc(mot)}</div>` : ''}
         ${ehAdmin() && a.status === 'Em aprovação' && this.enviadoPor(a) === email() ? `<div class="onc-aviso is-info">Você mesmo enviou este lançamento. Como administrador, pode aprovar: fica marcado no histórico.</div>` : ''}
-        ${this.htmlNumeros(totT, totO, orig, a)}
-        ${this.htmlVariacoes(linhas, orig, nc, np)}
-        <div class="cc-scroll nlc-grade"><table class="cc-table">
+        ${a.tipo === 'VENDAS' && window.OrionNovoVendasApp ? window.OrionNovoVendasApp.htmlResumo(a, true) + '<!--vendas-->' : this.htmlNumeros(totT, totO, orig, a) + this.htmlVariacoes(linhas, orig, nc, np)}
+        <div class="cc-scroll nlc-grade"${a.tipo === 'VENDAS' ? ' style="display:none"' : ''}><table class="cc-table">
           <colgroup><col class="c-cc"><col class="c-pl">${L().MESES.map(() => '<col class="c-m">').join('')}<col class="c-t">${orig ? '<col class="c-t"><col class="c-t">' : ''}${this._anoAnt && this._anoAnt.t ? '<col class="c-t">' : ''}<col class="c-obs"></colgroup>
           <thead><tr><th>Centro de custo</th><th>Plano financeiro</th>${L().MESES.map((m) => `<th class="is-right">${m}</th>`).join('')}<th class="is-right">Total</th>${orig ? '<th class="is-right">Anterior</th><th class="is-right">Dif.</th>' : ''}${this._anoAnt && this._anoAnt.t ? `<th class="is-right">Real ${Number(a.ano) - 1}</th>` : ''}<th>Observação</th></tr></thead>
           <tbody>${corpo || '<tr><td colspan="16" style="text-align:center;padding:24px">Sem linhas.</td></tr>'}</tbody>
@@ -262,7 +262,7 @@
       const a = this.aberto;
       if (this.motivoSemAcao(a)) return;
       const proprio = this.enviadoPor(a) === email();
-      if (!(await confirmar({ titulo: 'Aprovar', texto: `Aprovar ${L().TIPOS_DOC[a.tipo].toLowerCase()} de ${a.departamento.nome} (${a.ciclo}), ${C().fmtReais(L().total(a.linhas))} no ano?${proprio ? '\n\nVocê mesmo enviou: fica marcado no histórico.' : ''}`, botao: 'Aprovar' }))) return;
+      if (!(await confirmar({ titulo: 'Aprovar', texto: `Aprovar ${L().TIPOS_DOC[a.tipo].toLowerCase()} de ${a.departamento.nome} (${a.ciclo}), ${C().fmtReais(L().totalDoc(a))} no ano?${proprio ? '\n\nVocê mesmo enviou: fica marcado no histórico.' : ''}`, botao: 'Aprovar' }))) return;
       if (await this.mudar('Aprovado', 'aprovar', '', proprio ? { proprio: true } : null)) toast('Aprovado.');
     },
     async devolver() {

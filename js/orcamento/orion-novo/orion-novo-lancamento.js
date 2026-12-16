@@ -23,7 +23,7 @@
 
   const TAB = 'orion-novo-lancamento';
   const COL = 'orion_novo_lancamentos';
-  const TIPOS_DOC = { DESPESAS: 'Despesas', RECEITAS: 'Receitas' };
+  const TIPOS_DOC = { DESPESAS: 'Despesas', RECEITAS: 'Receitas', VENDAS: 'Vendas e distratos' };
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const EDITAVEIS = ['Rascunho'];
 
@@ -195,6 +195,8 @@
     nomeCc(cc) { return (this.D.cad && this.D.cad.nomesCc && this.D.cad.nomesCc[cc]) || ''; },
     nomePl(pl) { return (this.D.cad && this.D.cad.nomesPlano && this.D.cad.nomesPlano[pl]) || ''; },
     total(linhas) { return (linhas || []).reduce((s, l) => s + (l.m || []).reduce((a, v) => a + (Number(v) || 0), 0), 0); },
+    /** Total do documento: VGV líquido nas vendas (campo `vendas`), soma dos meses nos outros tipos. */
+    totalDoc(x) { return x && x.tipo === 'VENDAS' ? (x.vendas || []).reduce((s, v) => s + (Number(v.vgv) || 0), 0) : this.total(x && x.linhas); },
 
     // ---------------- tela ----------------
 
@@ -206,13 +208,15 @@
       const cab = `<div class="onc-trilha">Órion › Orçamento e forecast (novo)</div><h2 class="onc-tit">Lançamento</h2>`;
       if (this.carregando && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-info">Carregando…</div></div>`; return; }
       if (this.erro && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-erro">${esc(this.erro)}</div><button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.carregar()">Tentar de novo</button></div>`; return; }
-      const corpo = this.novo ? this.htmlNovo() : this.aberto ? this.htmlGrade() : this.htmlLista();
+      const ehV = !this.novo && this.aberto && this.aberto.tipo === 'VENDAS' && window.OrionNovoVendasApp && window.OrionNovoVendasApp._doc;
+      const corpo = this.novo ? this.htmlNovo() : ehV ? window.OrionNovoVendasApp.htmlTela() : this.aberto && this.aberto.tipo === 'VENDAS' ? '<div class="onc-aviso is-info">Abrindo as vendas…</div>' : this.aberto ? this.htmlGrade() : this.htmlLista();
       root.innerHTML = `<div class="onc-wrap">${cab}
         <p class="onc-sub">Fase de teste: o que é lançado aqui fica separado e não muda o Acompanhamento por área nem os documentos atuais do Órion.</p>
         ${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${this.aviso ? `<div class="onc-aviso is-info">${esc(this.aviso)}</div>` : ''}
         ${corpo}</div>`;
       if (window.lucide) window.lucide.createIcons();
-      if (this.aberto && this.ed) { this.ligarInclusao(); this.ligarGrade(); }
+      if (ehV) window.OrionNovoVendasApp.depois();
+      else if (this.aberto && this.ed) { this.ligarInclusao(); this.ligarGrade(); }
     },
 
     seloStatus(st) {
@@ -275,7 +279,7 @@
         return `<tr class="is-clicavel" tabindex="0" role="button" data-busca="${esc(busca)}"${q && busca.indexOf(q) < 0 ? ' style="display:none"' : ''} onclick="${abrir}" onkeydown="if(event.key==='Enter')${abrir}">
           <td title="${esc(x.ciclo)}">${esc(rot)}</td><td title="${esc(x.departamento.nome)}">${esc(x.departamento.nome)}</td>
           <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
-          <td class="is-right">${(x.linhas || []).length}</td><td class="is-right">${C().fmtReais(this.total(x.linhas))}</td>
+          <td class="is-right">${x.tipo === 'VENDAS' ? (x.vendas || []).length : (x.linhas || []).length}</td><td class="is-right">${C().fmtReais(this.totalDoc(x))}</td>
           <td>${esc(dataHoraBr(x.alterado_em))} <span class="onc-mini">${esc(x.alterado_por || '')}</span></td>
           <td class="nlc-acoes">${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
       }).join('');
@@ -372,6 +376,30 @@
       return C().juntarBlocos(blocos).itens.map((l) => ({ cc: String(l.cc || ''), plano: String(l.plano || ''), m: (l.m || []).slice(0, 12).map((v) => Number(v) || 0), obs: l.obs || '' }));
     },
 
+    /** Linhas de venda (formato do Órion) do documento de partida. */
+    async lerVendasFonte(f) {
+      if (f.id.startsWith('novo|')) { const d = this.D.docs.find((x) => x._id === f.docId); return clone((d && d.vendas) || []); }
+      const colItens = f.col === 'orion_forecasts' ? 'orion_forecast_itens' : 'orion_orcamento_itens';
+      const blocos = [];
+      for (let b = 0; b < f.blocos; b++) { const s = await B().getDoc(B().doc(B().db, colItens, `${f.docId}_${b}`)); if (s.exists()) blocos.push(s.data()); }
+      return clone(C().juntarBlocos(blocos).vendas || []);
+    },
+    /** Prévia de um lançamento de vendas: empreendimentos do departamento (os outros ficam de fora e são listados). */
+    async previaVendas(n) {
+      const d = this.depDoCad(n.depId), ccs = new Set(((d && d.ccs) || []).map(String));
+      const c = this.ciclo(n.cicloId), ano = Number(c.ano);
+      let vendas = [];
+      if (n.partida !== 'branco') { vendas = await this.lerVendasFonte(n.fontes.find((f) => f.id === n.fonteId)); n.fonteVendas = clone(vendas); }
+      const fora = [], ok = [];
+      vendas.forEach((v) => { if (!ccs.has(String(v.cc))) fora.push(v); else ok.push(v); });
+      if (n.fonteVendas) n.fonteVendas = clone(ok); // a versão anterior compara só o que o departamento orça
+      const nomes = (this.D.cad && this.D.cad.nomesCc) || {};
+      let grade = C().vendasParaGrade(ok).map((l) => Object.assign(l, { cc_nome: l.cc_nome || nomes[l.cc] || '' }));
+      if (!n.comValores) grade = grade.map((l) => Object.assign({}, l, { meses: l.meses.map(() => ({ vendas: 0, ticket: 0 })) }));
+      const foraCc = [...new Set(fora.map((v) => String(v.cc)))];
+      return { vendas: C().gradeParaVendas(grade, ano), grade, linhas: [], fora: [], foraCc };
+    },
+
     async irPasso(p) {
       const n = this.novo;
       this.erro = '';
@@ -387,6 +415,7 @@
         if (n.partida !== 'branco' && n.partida !== 'montar' && !n.fonteId) { this.erro = 'Escolha o documento de partida.'; return this.render(); }
         n.previa = { carregando: true }; n.passo = 3; this.render();
         try {
+          if (n.tipo === 'VENDAS') { n.previa = await this.previaVendas(n); return this.render(); }
           let linhas = [];
           if (n.partida === 'montar') linhas = await this.montarForecast(n);
           else if (n.partida !== 'branco') { linhas = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId)); n.fonteLinhas = clone(linhas); }
@@ -432,7 +461,7 @@
           ${op('branco', 'Em branco', 'Sem linhas: você inclui centro e plano um a um ou cola do Excel.')}
           ${op('orion', 'Copiar de um documento do Órion atual', 'Orçamento ou forecast já gravado do mesmo departamento e tipo (o documento original não muda).')}
           ${op('novo', 'Copiar de outro lançamento novo', 'Um lançamento deste departamento em outro ciclo.')}
-          ${mesesRealizado(this.ciclo(n.cicloId)) ? op('montar', `Montar sozinho: realizado de jan a ${MESES[mesesRealizado(this.ciclo(n.cicloId)) - 1]} + o resto do ano`, 'Jan até o mês do corte = realizado do departamento no Sienge (departamento de cada título, a mesma leitura do Acompanhamento por área). Os meses seguintes vêm do documento que você escolher (ou ficam em branco).') : ''}
+          ${mesesRealizado(this.ciclo(n.cicloId)) && n.tipo !== 'VENDAS' ? op('montar', `Montar sozinho: realizado de jan a ${MESES[mesesRealizado(this.ciclo(n.cicloId)) - 1]} + o resto do ano`, 'Jan até o mês do corte = realizado do departamento no Sienge (departamento de cada título, a mesma leitura do Acompanhamento por área). Os meses seguintes vêm do documento que você escolher (ou ficam em branco).') : ''}
           ${sel}</div>
         <div class="nlc-pe"><button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.irPasso(1)">‹ Voltar</button>
           <button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.irPasso(3)">Próximo ›</button></div>`;
@@ -444,10 +473,12 @@
         corpo = p.carregando ? `<div class="onc-aviso is-info">${esc(p.passo || 'Lendo o documento de partida…')}</div>` : `<div class="nlc-caixa"><h3>Conferir antes de criar</h3><div class="nlc-resumo">
             <div>Ciclo</div><div>${esc(Ci.rotulo(c))}</div><div>Departamento</div><div>${esc(d ? d.nome : '')}</div>
             <div>Tipo</div><div>${esc(TIPOS_DOC[n.tipo])}</div><div>Ponto de partida</div><div>${esc(fonte)}</div>
-            <div>Linhas</div><div>${(p.linhas || []).length}</div><div>Total do ano</div><div>${C().fmtReais(this.total(p.linhas))}</div>
+            ${n.tipo === 'VENDAS' ? ((r) => `<div>Linhas (empreendimento × plano)</div><div>${(p.grade || []).length}</div><div>Vendas · distratos</div><div>${r.un} · ${r.dist} unidade(s)</div><div>VGV líquido do ano</div><div>${C().fmtReais(r.vgv)}</div>`)(window.OrionNovoVendasApp ? window.OrionNovoVendasApp.resumo(p.vendas) : { un: 0, dist: 0, vgv: 0 })
+              : `<div>Linhas</div><div>${(p.linhas || []).length}</div><div>Total do ano</div><div>${C().fmtReais(this.total(p.linhas))}</div>`}
             ${n.partida === 'montar' ? `<div>Realizado jan a ${MESES[nR - 1]}</div><div>${C().fmtReais(somaAte(p.linhas, 0, nR))}${p.realFora ? ` <span class="onc-mini">(fora: ${C().fmtReais(p.realFora)} em linhas que o departamento não orça)</span>` : ''}</div><div>Meses seguintes</div><div>${C().fmtReais(somaAte(p.linhas, nR, 12))}</div>` : ''}
             ${mesesRealizado(c) ? `<div>Meses de realizado</div><div>jan a ${MESES[mesesRealizado(c) - 1]} ficam travados (forecast ${esc(c.versao)}).</div>` : ''}
           </div>
+          ${(p.foraCc || []).length ? `<div class="onc-aviso is-erro" style="margin-top:10px">${p.foraCc.length} empreendimento(s) ficaram de fora porque não estão nos centros de custo do departamento (cadastro de Departamentos): ${esc(p.foraCc.slice(0, 8).join(', '))}.</div>` : ''}
           ${(p.fora || []).length ? `<div class="onc-aviso is-erro" style="margin-top:10px">${p.fora.length} linha(s) ficaram de fora porque o departamento não orça essa combinação de centro e plano (cadastro de Departamentos): ${esc(p.fora.slice(0, 5).map((l) => l.cc + ' + ' + l.plano).join('; '))}${p.fora.length > 5 ? '…' : ''}</div>` : ''}
           </div>
           <div class="nlc-pe"><button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.irPasso(2)">‹ Voltar</button>
@@ -561,8 +592,9 @@
         const doc = {
           cicloId: c.id, ciclo: window.OrionNovoCiclos.rotulo(c), cicloTipo: c.tipo, ano: Number(c.ano), versao: c.versao || '',
           departamento: { id: d.id, nome: d.nome }, tipo: n.tipo, status: 'Rascunho', linhas: n.previa.linhas,
+          ...(n.tipo === 'VENDAS' ? { vendas: n.previa.vendas, vgv: n.previa.vendas.reduce((t, v) => t + (Number(v.vgv) || 0), 0), ...(n.fonteVendas && n.fonteId ? { anterior: { rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', vendas: n.fonteVendas } } : {}) } : {}),
           origem: n.partida === 'branco' ? { tipo: 'branco' } : n.partida === 'montar' ? { tipo: 'montar', id: n.fonteId || '', rotulo: 'Realizado + ' + (((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || 'meses em branco'), comValores: false, realizadoAte: mesesRealizado(c) } : { tipo: n.partida, id: n.fonteId, rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', comValores: !!n.comValores },
-          ...(n.fonteLinhas && n.fonteId ? { anterior: { rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', linhas: n.fonteLinhas.filter((l) => C().lancamentoPermitido(this.D.cad, d.id, l.cc, l.plano)).map((l) => ({ cc: l.cc, plano: l.plano, m: l.m.slice(0, 12) })) } } : {}),
+          ...(n.tipo !== 'VENDAS' && n.fonteLinhas && n.fonteId ? { anterior: { rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', linhas: n.fonteLinhas.filter((l) => C().lancamentoPermitido(this.D.cad, d.id, l.cc, l.plano)).map((l) => ({ cc: l.cc, plano: l.plano, m: l.m.slice(0, 12) })) } } : {}),
           corte: { realizado_ate: mesesRealizado(c), fechado_ate: Math.max(0, ...C().mesesFechados(this.D.fech, Number(c.ano))), em: agora },
           rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem,
           historico: [{ em: agora, por: quem, acao: 'criar', de: '', para: 'Rascunho', motivo: '' }]
@@ -582,6 +614,11 @@
     abrirDoc(id) {
       const doc = this.D.docs.find((x) => x._id === id);
       if (!doc) return;
+      if (doc.tipo === 'VENDAS') {
+        if (!window.OrionNovoVendasApp) { this.erro = 'A tela de vendas não carregou. Recarregue a página.'; return this.render(); }
+        this.aberto = doc; this.ed = null; this.erros = []; this.aviso = ''; this.erro = ''; this.sujo = false;
+        return window.OrionNovoVendasApp.abrirDoc(doc).then(() => this.render());
+      }
       this.aberto = doc; this.erros = []; this.aviso = ''; this.erro = ''; this.sujo = false;
       const ord = (a, b) => String(a.cc).localeCompare(String(b.cc), 'pt-BR', { numeric: true }) || String(a.plano).localeCompare(String(b.plano), 'pt-BR', { numeric: true });
       this.ed = { linhas: clone(doc.linhas || []).sort(ord), busca: '', undo: [] };
@@ -589,6 +626,9 @@
       this.render();
     },
     async voltar() {
+      const V = window.OrionNovoVendasApp, ehV = this.aberto && this.aberto.tipo === 'VENDAS' && V;
+      if (ehV && V.sujo() && !(await confirmar({ titulo: 'Sair sem salvar', texto: 'Há alterações não salvas nas vendas. Sair e perder as alterações?', botao: 'Sair sem salvar', perigo: true }))) return;
+      if (ehV) { V.fecharDoc(); this.aberto = null; this.ed = null; return this.render(); }
       if (this.sujo && !(await confirmar({ titulo: 'Sair sem salvar', texto: 'Há alterações não salvas neste lançamento. Sair e perder as alterações?', botao: 'Sair sem salvar', perigo: true }))) return;
       this.aberto = null; this.ed = null; this.sujo = false; this.render();
     },
@@ -1031,6 +1071,6 @@
   };
 
   window.OrionNovoLancamentoApp = App;
-  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, mesesRealizado, listar: () => App.listar(), total: (l) => App.total(l), realizadoDept: (...x) => App.realizadoDept(...x), criarMontadoAuto: (...x) => App.criarMontadoAuto(...x), mapaDepartamento: (cad) => App.mapaDepartamento(cad) };
+  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, mesesRealizado, listar: () => App.listar(), total: (l) => App.total(l), totalDoc: (x) => App.totalDoc(x), realizadoDept: (...x) => App.realizadoDept(...x), criarMontadoAuto: (...x) => App.criarMontadoAuto(...x), mapaDepartamento: (cad) => App.mapaDepartamento(cad) };
   document.addEventListener('tabChanged', (e) => { if (e.detail === TAB) App.abrir(); });
 })();

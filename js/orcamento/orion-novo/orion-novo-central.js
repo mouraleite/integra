@@ -125,7 +125,7 @@
         if (prop) out.push({ sev: 'info', dep: nome, txt: `Aprovado pelo próprio autor do envio (${prop.por}, administrador) em ${dataHoraBr(prop.em)}.` });
         if (x.origem && x.origem.tipo === 'novo' && x.origem.comValores && x.status !== 'Rascunho') {
           const o = this.D.docs.find((y) => 'novo|' + y._id === x.origem.id);
-          if (o && L().total(o.linhas) === L().total(x.linhas)) out.push({ sev: 'media', dep: nome, txt: `Mesmo total do lançamento de partida (${o.ciclo}): pode ser cópia sem revisão.` });
+          if (o && L().totalDoc(o) === L().totalDoc(x)) out.push({ sev: 'media', dep: nome, txt: `Mesmo total do lançamento de partida (${o.ciclo}): pode ser cópia sem revisão.` });
         }
       });
       if (c.tipo === 'forecast') {
@@ -133,7 +133,7 @@
           .sort((a, b) => L().mesesRealizado(b) - L().mesesRealizado(a))[0];
         if (ant) docs.filter((x) => x.status !== 'Rascunho').forEach((x) => {
           const o = this.D.docs.find((y) => y.cicloId === ant.id && String(y.departamento.id) === String(x.departamento.id) && y.tipo === x.tipo);
-          if (o && L().total(o.linhas) === L().total(x.linhas)) out.push({ sev: 'media', dep: `${x.departamento.nome} · ${L().TIPOS_DOC[x.tipo]}`, txt: `Mesmo total do forecast anterior (${Ci.rotulo(ant)}): ${C().fmtReais(L().total(x.linhas))}. Pode ser cópia sem revisão.` });
+          if (o && L().totalDoc(o) === L().totalDoc(x)) out.push({ sev: 'media', dep: `${x.departamento.nome} · ${L().TIPOS_DOC[x.tipo]}`, txt: `Mesmo total do forecast anterior (${Ci.rotulo(ant)}): ${C().fmtReais(L().totalDoc(x))}. Pode ser cópia sem revisão.` });
         });
       }
       const ord = { alta: 0, media: 1, info: 2 };
