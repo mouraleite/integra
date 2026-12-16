@@ -2409,25 +2409,32 @@ async function handler(req, res) {
     }
   }
   const continuacao = !!(req.query && req.query.cont === "1");
+  // 16/12/2026: o relógio conta desde o início. Antes, as 11 chamadas abaixo iam uma depois da outra (até 2,5 s cada)
+  // e, somadas ao trabalho da fila, estouravam os 60 s da Vercel antes de gravar o estado: desde 11/12 a fila do
+  // servidor não fechava e o risco de cancelamento (disparado no finalize) parou. Agora saem todas juntas.
+  const started = Date.now();
   if (!continuacao) {
-  await dispararCaucao(req);
-  await dispararComercial(req, 0);
-  await dispararDistratoFollowup(req);
-  await dispararCredores(req);
-  await dispararValorReceber(req);
-  await dispararTitulosIncompletos(req);
-  await dispararReembolso(req);
-  await dispararAntecipacoes(req);
-  await dispararRemessaAvulsa(req);
-  await dispararRelatorioInicioSemanal(req);
-  // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
-  try { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); } catch (e) { console.warn("[morning-warmup] limpeza de fotos: " + e.message); }
-  await dispararCartaoLembrete(req);
+    const seguro = (p) => Promise.resolve().then(p).catch((e) => console.warn("[morning-warmup] disparo: " + ((e && e.message) || e)));
+    await Promise.all([
+      seguro(() => dispararCaucao(req)),
+      seguro(() => dispararComercial(req, 0)),
+      seguro(() => dispararDistratoFollowup(req)),
+      seguro(() => dispararCredores(req)),
+      seguro(() => dispararValorReceber(req)),
+      seguro(() => dispararTitulosIncompletos(req)),
+      seguro(() => dispararReembolso(req)),
+      seguro(() => dispararAntecipacoes(req)),
+      seguro(() => dispararRemessaAvulsa(req)),
+      seguro(() => dispararRelatorioInicioSemanal(req)),
+      // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
+      seguro(async () => { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); }),
+      seguro(() => dispararCartaoLembrete(req))
+    ]);
+    console.log("[morning-warmup] disparos em " + (Date.now() - started) + " ms");
   }
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();
-  const started = Date.now();
   const log = [];
 
   try {

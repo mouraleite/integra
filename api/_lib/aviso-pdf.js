@@ -92,7 +92,14 @@ async function prepararRisco(o) {
   o = o || {};
   const D = o.db || supabaseAdmin();
   const pedido = await ler(D, "avisos/risco_pedido");
-  if (!pedido || pedido.feitoEm) return null;
+  if (!pedido || pedido.feitoEm) {
+    // 16/12/2026: rede de segurança. Se o cálculo do dia ainda não saiu (a rotina das 7h falhou), roda aqui.
+    // Sem a ficha de cobrança do dia fechada, runRiscoCancelamento só devolve o motivo e tenta de novo em 10 min.
+    const atual = await ler(D, "comercial/risco_cancelamento");
+    if (atual && atual.dia === require("../../lib/br-calendar").todayIsoSP(new Date())) return null;
+    const r2 = await require("./morning-warmup")._risco.runRiscoCancelamento();
+    return r2 && r2.ok === false ? null : { ok: true, reserva: true };
+  }
   const r = await require("./morning-warmup")._risco.runRiscoCancelamento();
   await gravar(D, "avisos/risco_pedido", Object.assign({}, pedido, r && r.ok === false ? { tentativa: new Date().toISOString(), motivo: r.motivo } : { feitoEm: new Date().toISOString() }));
   return r && r.ok === false ? { motivo: r.motivo } : { ok: true };
