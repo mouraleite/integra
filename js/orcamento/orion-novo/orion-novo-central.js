@@ -9,6 +9,7 @@
  *  - Relatórios guardados: o PDF do Relatório para a diretoria (gerado na aba do Acompanhamento por área, que não muda nesta
  *    fase) é guardado aqui por área e mês, com versão, quem guardou e quando. Arquivo em
  *    orion_novo_relatorios/<dep>/<AAAA-MM>/<hora>.pdf (ArquivosIntegra); índice em orion_config/orion_novo_relatorios.
+ *  - Divisão 2026 e 2027 (16/12/2026): foto aprovada da divisão do orçado por área (orion-novo-divisao.js).
  *  - Reclassificações: a Controladoria registra o que parece classificado em outro lugar (orçado num centro/plano e realizado
  *    noutro, como a Possível classificação da tela por área) e a área responde "Está certo" ou "Reclassificar" com
  *    comentário (pela Minha área ou aqui). orion_config/orion_novo_reclassificacoes.
@@ -151,11 +152,12 @@
       if (this.erro && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-erro">${esc(this.erro)}</div><button type="button" class="btn btn-primary" onclick="OrionNovoCentralApp.carregar()">Tentar de novo</button></div>`; return; }
       const nConf = this.conferencias().filter((x) => x.sev !== 'info').length;
       const nRec = this.D.rec.filter((r) => !r.resposta && r.situacao !== 'resolvido').length;
-      const abas = ABAS.concat(ehAdmin() && window.OrionNovoReleitura ? [['relei', 'Releitura do realizado']] : []).map(([k, t]) => `<button type="button" class="nct-aba ${this.aba === k ? 'is-on' : ''}" onclick="OrionNovoCentralApp.setAba('${k}')">${t}${k === 'conf' && nConf ? `<span class="nct-n">${nConf}</span>` : ''}${k === 'rec' && nRec ? `<span class="nct-n">${nRec}</span>` : ''}</button>`).join('');
+      const abas = ABAS.concat(window.OrionNovoDivisao ? [['div', 'Divisão 2026 e 2027']] : [], ehAdmin() && window.OrionNovoReleitura ? [['relei', 'Releitura do realizado']] : []).map(([k, t]) => `<button type="button" class="nct-aba ${this.aba === k ? 'is-on' : ''}" onclick="OrionNovoCentralApp.setAba('${k}')">${t}${k === 'conf' && nConf ? `<span class="nct-n">${nConf}</span>` : ''}${k === 'rec' && nRec ? `<span class="nct-n">${nRec}</span>` : ''}</button>`).join('');
       const Ci = window.OrionNovoCiclos;
       const barra = `<div class="onc-barra">${this.aba === 'painel' || this.aba === 'conf' ? `<label>Ciclo<select onchange="OrionNovoCentralApp.cicloId=this.value;OrionNovoCentralApp.render()">${this.D.ciclos.map((c) => `<option value="${esc(c.id)}"${c.id === this.cicloId ? ' selected' : ''}>${esc(Ci.rotulo(c))} · ${esc((Ci.SITUACOES[c.situacao] || {}).nome || '')}</option>`).join('')}</select></label>` : ''}
         ${this.aba === 'just' || this.aba === 'rel' || this.aba === 'rec' ? `<label>Departamento<select onchange="OrionNovoCentralApp.filtroDep=this.value;OrionNovoCentralApp.render()"><option value="">Todos</option>${this.deps().map((d) => `<option value="${esc(d.id)}"${String(d.id) === this.filtroDep ? ' selected' : ''}>${esc(d.nome)}</option>`).join('')}</select></label>` : ''}
         <span class="onc-esp"></span><button type="button" class="btn btn-primary cc-atualizar" onclick="OrionNovoCentralApp.carregar()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>`;
+      if (this.aba === 'div') { root.innerHTML = `<div class="onc-wrap">${cab}<div class="nct-abas">${abas}</div>${window.OrionNovoDivisao.html()}</div>`; return; }
       if (this.aba === 'relei') { root.innerHTML = `<div class="onc-wrap">${cab}<div class="nct-abas">${abas}</div>${window.OrionNovoReleitura.html()}</div>`; if (window.lucide) window.lucide.createIcons(); return; }
       const corpo = { painel: () => this.htmlPainel(), conf: () => this.htmlConf(), just: () => this.htmlJust(), rel: () => this.htmlRel(), rec: () => this.htmlRec(), relei: () => window.OrionNovoReleitura.html() }[this.aba]();
       root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}<div class="nct-abas">${abas}</div>${barra}${corpo}</div>`;
