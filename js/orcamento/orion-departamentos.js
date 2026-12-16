@@ -63,9 +63,9 @@ const OrionDepartamentosApp = {
     this.render();
   },
 
-  novo() {
+  async novo() {
     if (!this.podeEditar()) return;
-    const nome = (window.prompt("Nome do novo departamento:") || "").trim();
+    const nome = window.MlJanela ? (await MlJanela.pedirTexto({ titulo: "Novo departamento", rotulo: "Nome do departamento", botao: "Criar" }) || "") : (window.prompt("Nome do novo departamento:") || "").trim();
     if (!nome) return;
     const cad = this.cad();
     if (cad.departamentos.some((d) => d.nome.toLowerCase() === nome.toLowerCase())) { this.erros = [`Já existe o departamento "${nome}".`]; return this.render(); }
@@ -111,7 +111,7 @@ const OrionDepartamentosApp = {
     if (!this.ehAdmin() || !this.carga) return;
     const atual = await window.OrionStore.ler("departamentos", null);
     const temDados = atual.versao > 0 && atual.itens && (atual.itens.departamentos || []).length;
-    if (temDados && !window.confirm("Já existem departamentos no Integra. Substituir pelos do Órion?")) { this.carga.resultado = "mantido (já tinha dados)"; return this.render(); }
+    if (temDados && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Substituir departamentos", texto: "Já existem departamentos no Integra. Substituir pelos do Órion?", botao: "Substituir", perigo: true }) : window.confirm("Já existem departamentos no Integra. Substituir pelos do Órion?"))) { this.carga.resultado = "mantido (já tinha dados)"; return this.render(); }
     try {
       await window.OrionStore.gravar("departamentos", this.carga.cad, atual.versao);
       this.carga.resultado = `importado: ${this.carga.cad.departamentos.length} departamentos`;

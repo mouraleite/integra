@@ -51,7 +51,7 @@ const OrionFechamentoApp = {
     const P = this.P();
     const fechado = !!P.mapaFechados(this.dados.itens)[this.ano + "-" + String(mes).padStart(2, "0")];
     const acao = fechado ? "reabrir" : "fechar";
-    if (!window.confirm(`Deseja ${acao} ${this.MESES[mes - 1]}/${this.ano}?`)) return;
+    if (!(window.MlJanela ? await MlJanela.confirmar({ titulo: fechado ? "Reabrir mês" : "Fechar mês", texto: fechado ? `Reabrir ${this.MESES[mes - 1]}/${this.ano}? O mês volta a aceitar alterações nos orçamentos e forecasts.` : `Fechar ${this.MESES[mes - 1]}/${this.ano}? O mês fica travado nos orçamentos e forecasts.`, botao: fechado ? "Reabrir" : "Fechar mês", perigo: fechado }) : window.confirm(`Deseja ${acao} ${this.MESES[mes - 1]}/${this.ano}?`))) return;
     const novos = P.alternarMes(this.dados.itens, this.ano, mes, window.OrionStore.usuario(), new Date().toISOString());
     this.salvando = true;
     this.erro = "";
@@ -77,7 +77,7 @@ const OrionFechamentoApp = {
     const abrir = [];
     for (let m = 1; m <= mes; m++) if (!mapa[this.ano + "-" + String(m).padStart(2, "0")]) abrir.push(m);
     if (!abrir.length) { this.erro = `Jan a ${this.MESES[mes - 1]}/${this.ano} já estão fechados.`; return this.render(); }
-    if (!window.confirm(`Fechar ${abrir.map((m) => this.MESES[m - 1]).join(", ")}/${this.ano}? Esses meses ficam travados nos orçamentos e forecasts.`)) return;
+    if (!(window.MlJanela ? await MlJanela.confirmar({ titulo: "Fechar meses", texto: `Fechar ${abrir.map((m) => this.MESES[m - 1]).join(", ")}/${this.ano}? Esses meses ficam travados nos orçamentos e forecasts.`, botao: "Fechar meses" }) : window.confirm(`Fechar ${abrir.map((m) => this.MESES[m - 1]).join(", ")}/${this.ano}? Esses meses ficam travados nos orçamentos e forecasts.`))) return;
     let novos = this.dados.itens;
     const quem = window.OrionStore.usuario(), agora = new Date().toISOString();
     abrir.forEach((m) => { novos = P.alternarMes(novos, this.ano, m, quem, agora); });

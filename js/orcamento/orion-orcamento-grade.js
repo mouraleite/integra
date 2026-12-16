@@ -71,6 +71,14 @@ Object.assign(window.OrionOrcamentosApp, {
     if (!e || !e.linhas[i]) return;
     const C = this.C();
     const l = e.linhas[i];
+    const inp0 = document.querySelector(`#og-grade input[data-i="${i}"][data-m="${mes}"]`);
+    if (C.numeroValido && !C.numeroValido(valor)) {
+      // texto que não é número: mantém o valor anterior e marca a célula (antes virava zero sem aviso)
+      if (inp0) { inp0.value = l.m[mes] ? C.fmtReais(l.m[mes]) : ""; inp0.style.outline = "2px solid #dc2626"; inp0.title = `"${valor}" não é um número: ficou o valor anterior.`; }
+      if (typeof window.showToast === "function") window.showToast(`"${valor}" não é um número. Ficou o valor anterior.`, "error");
+      return;
+    }
+    if (inp0) { inp0.style.outline = ""; inp0.title = ""; }
     l.m[mes] = C.centavosDigitado(valor);
     l.total = C.somaMeses(l.m);
     this.atualizarTotais(i);
@@ -105,7 +113,7 @@ Object.assign(window.OrionOrcamentosApp, {
     td.title = antes !== (Number(l.m[mes]) || 0) ? `Versão anterior: ${this.C().fmtReais(antes, true)}` : "";
   },
 
-  replicar(i, mes) {
+  async replicar(i, mes) {
     const e = this.edicao;
     if (!e || !e.linhas[i]) return;
     const trav = this.mesesTravados(this.aberto.cab);
@@ -113,7 +121,7 @@ Object.assign(window.OrionOrcamentosApp, {
     const alvo = [];
     for (let m = mes + 1; m < 12; m++) if (trav.indexOf(m + 1) < 0) alvo.push(m);
     if (!alvo.length) return;
-    if (alvo.some((m) => l.m[m]) && !window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?")) return;
+    if (alvo.some((m) => l.m[m]) && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Repetir nos meses seguintes", texto: "Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?", botao: "Sobrescrever" }) : window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?"))) return;
     alvo.forEach((m) => this.setValor(i, m, this.C().fmtReais(l.m[mes])));
   },
 
@@ -213,20 +221,20 @@ Object.assign(window.OrionOrcamentosApp, {
     if (p) p.focus();
   },
 
-  removerLinha(i) {
+  async removerLinha(i) {
     const e = this.edicao;
     if (!e || !e.linhas[i]) return;
     const l = e.linhas[i];
-    if (l.total && !window.confirm(`Remover a linha ${l.plano} ${l.plano_nome} (total ${this.C().fmtReais(l.total, true)})?`)) return;
+    if (l.total && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Remover linha", texto: `Remover a linha ${l.plano} ${l.plano_nome} (total ${this.C().fmtReais(l.total, true)})? Só vale depois de Salvar.`, botao: "Remover", perigo: true }) : window.confirm(`Remover a linha ${l.plano} ${l.plano_nome} (total ${this.C().fmtReais(l.total, true)})? Só vale depois de Salvar.`))) return;
     e.linhas.splice(i, 1);
     this.render();
   },
 
-  removerEmpreendimento(cc) {
+  async removerEmpreendimento(cc) {
     const e = this.edicao;
     if (!e) return;
     const n = e.linhas.filter((l) => l.cc === cc).length;
-    if (!window.confirm(`Excluir o empreendimento ${cc} deste documento (${n} linha(s))? Só vale depois de Salvar.`)) return;
+    if (!(window.MlJanela ? await MlJanela.confirmar({ titulo: "Excluir empreendimento", texto: `Excluir o empreendimento ${cc} deste documento (${n} linha(s))? Só vale depois de Salvar.`, botao: "Excluir", perigo: true }) : window.confirm(`Excluir o empreendimento ${cc} deste documento (${n} linha(s))? Só vale depois de Salvar.`))) return;
     e.linhas = e.linhas.filter((l) => l.cc !== cc);
     this.render();
   },
@@ -649,12 +657,12 @@ Object.assign(window.OrionOrcamentosApp, {
     e.buscaVendas = v; this.render();
     const i = document.getElementById("og-busca-v"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); }
   },
-  replicarVenda(i, mi, campo) {
+  async replicarVenda(i, mi, campo) {
     const e = this.edicao; if (!e || !e.grade || !e.grade[i]) return;
     const trav = this.mesesTravados(this.aberto.cab), l = e.grade[i], v = l.meses[mi][campo];
     const alvo = []; for (let m = mi + 1; m < 12; m++) if (trav.indexOf(m + 1) < 0) alvo.push(m);
     if (!alvo.length) return;
-    if (alvo.some((m) => l.meses[m][campo]) && !window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?")) return;
+    if (alvo.some((m) => l.meses[m][campo]) && !(window.MlJanela ? await MlJanela.confirmar({ titulo: "Repetir nos meses seguintes", texto: "Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?", botao: "Sobrescrever" }) : window.confirm("Existem valores já preenchidos nos meses seguintes. Deseja sobrescrever?"))) return;
     alvo.forEach((m) => { l.meses[m][campo] = v; });
     e.aviso = `Valor de ${this.C().MESES[mi]} repetido nos meses seguintes. Clique em Salvar para gravar.`;
     this.render();
