@@ -14,7 +14,7 @@
   const MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
   Object.assign(A, {
-    vvMemo: {}, vvVisao: "consolidado", vvTaxas: null, vvLendoTaxas: false, vvEscolha: "", vvGravando: false, vvMsg: "", vvAberto: true,
+    vvMemo: {}, vvVisao: "empreendedor", vvTaxas: null, vvLendoTaxas: false, vvEscolha: "", vvGravando: false, vvMsg: "", vvAberto: true,
 
     vvPodeVincular() { return (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin()) || (typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_orion_geral_viabilidades_editar")); },
     vvLista() { const VA = window.OrionViabilidadesApp; return ((VA && VA.lista) || []).filter((d) => !d.excluido); },
@@ -168,14 +168,16 @@
       const alvo = id || (this.aberto && l.some((r) => r.id === this.aberto) ? this.aberto : null) || (this.vvItem && l.some((r) => r.id === this.vvItem) ? this.vvItem : null)
         || ((l.find((r) => this.vvDaObra(r)) || l[0] || {}).id);
       this.telaVV = true; this.vvItem = alvo || null; this.vvAberto = true; this.aberto = null; this.comoLemos = false;
+      if (this.vvVisao !== "empreendedor" && this.vvVisao !== "parceiro") this.vvVisao = "empreendedor";
       this.render(); window.scrollTo(0, 0);
+      if (typeof this.garantirParcerias === "function") Promise.resolve(this.garantirParcerias()).then(() => { if (this.telaVV) this.render(); }).catch(() => {});
     },
     htmlTelaVV() {
       const l = this.linhasLista().filter((r) => r.tipo === "obra").sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" }));
       const item = l.find((r) => r.id === this.vvItem);
       // 07/12/2026: mesma barra da aba Empreendimentos (só o nome do empreendimento, sem o código interno da obra)
       const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-vv-emp", label: "Selecione o empreendimento", items: l.map((r) => ({ id: r.id, label: `${r.nome}${this.vvDaObra(r) ? "" : " (sem viabilidade ligada)"}` })), selectedId: this.vvItem || "", largura: "340px", semId: true, placeholder: "Digite o nome ou escolha na lista..." }) : "";
-      const visSel = window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVvVisao(this.value)">${[["consolidado", "Consolidada"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${(this.vvVisao || "consolidado") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`);
+      const visSel = window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVvVisao(this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${(this.vvVisao || "empreendedor") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`);
       const barra = `<div class="oac-nao-imprime">${window.OrionFiltros.grade([{ campos: [`<div class="ofg-f ofg-span2">${sel}</div>`, visSel] }],
           `${item ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrir('${this.esc(item.id)}')">Abrir em Empreendimentos</button>` : ""}
             <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: "ofg-acao3" })}</div>`;

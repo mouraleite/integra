@@ -9,7 +9,7 @@
  * A leitura fica guardada em orion_acompanhamento_cache (uma por obra) para a lista abrir rápido; "Atualizar" lê de novo. */
 const OrionObrasApp = {
   carregando: false, passo: "", erro: "", aviso: "",
-  obras: null, grupos: null, viabs: null, cache: {}, aberto: null, visao: "consolidado",
+  obras: null, grupos: null, viabs: null, cache: {}, aberto: null, visao: "empreendedor",
   filtroEmp: [], filtroEmpAberto: false, filtroEmpBusca: "", filtroCat: "", filtroStatus: "", velAbertos: {},
 
   C() { return window.OrionAcompanhamentoCalc; },
@@ -700,7 +700,8 @@ const OrionObrasApp = {
   },
 
   /* ---------- tela ---------- */
-  abrir(id) { this.telaVV = false; this.aberto = id; this.visao = "consolidado"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); },
+  // 16/12/2026 (pedido do Marcelo): o detalhe só tem Empreendedor e Parceiro e abre em Empreendedor (sem parceria = 100% no empreendedor)
+  abrir(id) { this.telaVV = false; this.aberto = id; this.visao = "empreendedor"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); if (typeof this.garantirParcerias === "function") Promise.resolve(this.garantirParcerias()).then(() => { if (this.aberto === id) this.render(); }).catch(() => {}); },
   voltar() { this.telaVV = false; this.aberto = null; this.render(); },
   async setVisao(v) { this.visao = v; if (v !== "consolidado") await this.garantirParcerias(); this.render(); },
   setFiltro(c, v) { this[c] = v; this.render(); },
