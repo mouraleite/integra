@@ -189,7 +189,7 @@
       return false;
     }
   }
-  const CHAVE_SAUD = "integra-pergunte-saudacao-audio";
+  const CHAVE_SAUD = "integra-pergunte-saudacao-audio-v2";
   function audioSaudacao(texto, novo) {
     try {
       if (novo) { sessionStorage.setItem(CHAVE_SAUD, JSON.stringify({ texto, audio: novo.audio, tipo: novo.tipo })); return novo; }
