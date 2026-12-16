@@ -276,4 +276,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._t = { rodar, estimarEmpresa, competencias };
+module.exports._t = { rodar, estimarEmpresa, competencias, bulk, semRepetir };

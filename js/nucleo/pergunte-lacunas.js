@@ -73,7 +73,7 @@
   const App = {
     itens: [], pos: 0, prints: [], material: null,
 
-    fechar() { if (App.grav) App.pararAudio(true); const m = document.getElementById("pl-popup"); if (m) m.remove(); document.removeEventListener("paste", App._colar); },
+    fechar() { if (App.grav) App.pararAudio(true); const m = document.getElementById("pl-popup"); if (m) m.remove(); document.removeEventListener("paste", App._colar, true); },
 
     // Grava a explicação falada; cada pedaço de 55 s vai para a transcrição e o texto aparece no campo.
     async gravarAudio(m) {
@@ -121,7 +121,8 @@
       m.querySelector(".pl-corpo").innerHTML = `<div class="pl-perg"><b>“${esc(x.pergunta)}”</b></div>
         ${a ? `<div class="pl-ok"><b>✅ O assistente aprendeu</b><p>${esc(a.receita)}</p>${a.outras && a.outras.length ? `<small>Também vai reconhecer: ${a.outras.map(esc).join(" · ")}</small>` : ""}</div>
           ${a.consegue === false ? `<div class="pl-falta"><b>⚠️ Para responder com os números, ainda falta desenvolver</b><p>${esc(a.falta || "acesso a esses dados")}</p><small>Até lá, o assistente indica a tela. Quer mandar para o Roadmap?</small></div>` + this.htmlRoadmap() : ""}`
-          : `<div class="pl-ok"><b>✅ Resposta salva</b><p>O assistente já usa a sua explicação nas próximas perguntas.</p></div>`}`;
+          : `<div class="pl-ok"><b>✅ Resposta salva</b><p>O assistente já usa a sua explicação nas próximas perguntas.</p></div>`}
+        ${o.retorno ? `<div class="pl-ret"><b>📬 Enviado para quem perguntou</b><p>${esc(o.retorno)}</p></div>` : ""}`;
       const rod = m.querySelector(".pl-rod");
       rod.innerHTML = `<span style="flex:1"></span><button type="button" class="btn btn-primary" data-plprox>${this.itens.length > 1 ? "Próxima pergunta" : "Concluir"}</button>`;
       rod.querySelector("[data-plprox]").onclick = () => this.proxima();
@@ -141,9 +142,15 @@
         const t = ev.target, st = box.querySelector("#pl-rm-st");
         t.disabled = true; st.textContent = "Enviando…";
         try {
-          await api({ acao: "lacuna-roadmap", id: x.id, prioridade: prio, nota: box.querySelector("#pl-rm-nota").value.trim() });
+          const o = await api({ acao: "lacuna-roadmap", id: x.id, prioridade: prio, nota: box.querySelector("#pl-rm-nota").value.trim() });
           if (typeof window.showToast === "function") window.showToast("Enviado para o Roadmap. Quem perguntou foi avisado.", "success");
-          this.proxima();
+          // 16/12/2026: mostra o retorno (texto organizado, sem termos técnicos) que foi para quem perguntou.
+          const m2 = document.getElementById("pl-popup");
+          if (!o || !o.retorno || !m2) return this.proxima();
+          m2.querySelector(".pl-corpo").innerHTML = `<div class="pl-perg"><b>“${esc(x.pergunta)}”</b></div><div class="pl-ok"><b>🗺️ Enviado para o Roadmap</b></div><div class="pl-ret"><b>📬 Enviado para quem perguntou</b><p>${esc(o.retorno)}</p></div>`;
+          const rod = m2.querySelector(".pl-rod");
+          rod.innerHTML = `<span style="flex:1"></span><button type="button" class="btn btn-primary" data-plprox>${this.itens.length > 1 ? "Próxima pergunta" : "Concluir"}</button>`;
+          rod.querySelector("[data-plprox]").onclick = () => this.proxima();
         } catch (e) { st.textContent = e.message; t.disabled = false; }
       };
     },
@@ -176,19 +183,24 @@
         <div class="pl-corpo">
           <div class="pl-perg"><b>“${esc(x.pergunta)}”</b>
             <small>${esc(x.nome || x.por)} · ${esc(dataBr(x.em))}${x.vezes > 1 ? ` · perguntada ${x.vezes} vezes por ${x.quem} pessoa(s)` : ""}</small></div>
+          ${this.htmlContexto(x)}
+          <div class="pl-cols"><div class="pl-col">
           <label class="pl-rot">📸 Print de onde a informação está no Integra <span>cole com Ctrl+V ou escolha (até 3)</span></label>
           <div class="pl-prints" id="pl-prints"></div>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plprint>Escolher imagem</button><input type="file" id="pl-fprint" accept="image/*" multiple hidden></div>
-          <label class="pl-rot" for="pl-tela">🗂️ Tela no menu <span>opcional, ex.: Financeiro › Contas a pagar › Gerar pagamento</span></label>
-          <input type="text" id="pl-tela" class="form-control" maxlength="200">
-          <label class="pl-rot" for="pl-como">🧭 Como fazer essa consulta <span>passos para achar a informação</span></label>
-          <textarea id="pl-como" class="form-control" rows="4" maxlength="2000" placeholder="Ex.: Abra Comercial › Estoque, filtre o empreendimento e veja a coluna Reserva técnica."></textarea>
-          <div class="pl-linha"><button type="button" class="btn btn-outline" data-plaudio>🎤 Explicar por áudio</button><span id="pl-aud-st" class="pl-sub">Prefere falar? Grave a explicação; o Claude transcreve e aprende junto com os prints.</span></div>
-          <textarea id="pl-falado" class="form-control" rows="3" maxlength="6000" hidden placeholder="Texto do áudio"></textarea>
           <label class="pl-rot">📎 Material de apoio <span>opcional: arquivo (PDF ou imagem) ou link</span></label>
           <div class="pl-linha"><button type="button" class="btn btn-outline" data-plmat>Escolher arquivo</button><input type="file" id="pl-fmat" accept="application/pdf,image/*" hidden>
             <input type="url" id="pl-link" class="form-control" placeholder="ou cole um link (https://…)" maxlength="500" style="flex:1"></div>
           <div id="pl-mat" class="pl-mat"></div>
+          </div><div class="pl-col">
+          <label class="pl-rot">🗂️ Tela no menu <span>opcional: vá escolhendo o menu até chegar na tela</span></label>
+          <div class="pl-menu" id="pl-menu"></div>
+          <input type="hidden" id="pl-tela">
+          <label class="pl-rot" for="pl-como">🧭 Como fazer essa consulta <span>passos para achar a informação</span></label>
+          <textarea id="pl-como" class="form-control" rows="4" maxlength="2000" placeholder="Ex.: Abra Comercial › Estoque, filtre o empreendimento e veja a coluna Reserva técnica."></textarea>
+          <div class="pl-linha"><button type="button" class="btn btn-outline" data-plaudio>🎤 Explicar por áudio</button><span id="pl-aud-st" class="pl-sub">Prefere falar? Grave a explicação; o Claude transcreve e aprende junto com os prints.</span></div>
+          <textarea id="pl-falado" class="form-control" rows="3" maxlength="6000" hidden placeholder="Texto do áudio"></textarea>
+          </div></div>
           <div id="pl-erro" class="pl-erro" hidden></div>
           <div id="pl-rm-box" hidden><div class="pl-falta"><b>🗺️ Ainda não tem nada mapeado no Integra?</b><small>A pergunta vai para a fila de melhorias (Suporte › Suporte agente) com quem perguntou, e sai desta fila.</small></div>${this.htmlRoadmap()}</div>
         </div>
@@ -205,11 +217,55 @@
       this.ligarRoadmap(m, x);
     },
 
+    /* 15/12/2026: a conversa até a pergunta e o que o bot respondeu, para quem ensina entender o contexto. */
+    htmlContexto(x) {
+      const c = x.contexto;
+      if (!c || (!(c.msgs || []).length && !c.resposta)) {
+        return `<details class="pl-ctx"><summary>💬 Contexto da conversa</summary><div class="pl-ctx-vazio">Esta pergunta foi feita antes de o Integra guardar a conversa. As próximas já vêm com o que foi falado antes e a resposta do bot.</div></details>`;
+      }
+      const msg = (m) => `<div class="pl-msg ${m.papel === "assistant" ? "pl-msg-bot" : "pl-msg-user"}"><span>${m.papel === "assistant" ? "Bot" : "Pessoa"}</span>${esc(m.texto)}</div>`;
+      return `<details class="pl-ctx" open><summary>💬 Contexto da conversa <small>${(c.msgs || []).length} mensagem(ns) antes da pergunta</small></summary>
+        <div class="pl-ctx-lista">${(c.msgs || []).map(msg).join("")}
+          ${msg({ papel: "user", texto: x.pergunta })}
+          ${c.resposta ? msg({ papel: "assistant", texto: c.resposta }) : ""}</div></details>`;
+    },
+
+    /* 15/12/2026: a árvore do menu lateral (módulo › submenu › tela), lida do próprio menu do Integra. */
+    arvoreMenu() {
+      const nome = (a) => (a && ((a.querySelector("span") || a).textContent || "")).replace(/\s+/g, " ").trim();
+      const ler = (ul) => [...ul.children].filter((li) => li.tagName === "LI").map((li) => {
+        const a = li.querySelector(":scope > a");
+        const sub = li.querySelector(":scope > ul.nav-submenu");
+        const n = nome(a);
+        if (!n) return null;
+        return sub ? { nome: n, filhos: ler(sub).filter(Boolean) } : (li.dataset.tab ? { nome: n } : null);
+      }).filter((x) => x && (!x.filhos || x.filhos.length));
+      const um = document.querySelector("li.nav-item");
+      return um && um.parentElement ? ler(um.parentElement) : [];
+    },
+    pintarMenu(m, esc_) {
+      const caixa = m.querySelector("#pl-menu");
+      if (!caixa) return;
+      const raiz = this.arvoreMenu();
+      const sel = this.menuSel || (this.menuSel = []);
+      let nivel = raiz, html = "", caminho = [];
+      for (let i = 0; nivel && nivel.length; i++) {
+        const v = sel[i];
+        html += `<select class="form-control pl-msel" data-plnivel="${i}"><option value="">${i ? "Escolha…" : "Escolha o módulo…"}</option>${nivel.map((n, k) => `<option value="${k}" ${String(v) === String(k) ? "selected" : ""}>${esc_(n.nome)}${n.filhos ? " ›" : ""}</option>`).join("")}</select>`;
+        if (v === undefined || v === "" || !nivel[v]) break;
+        caminho.push(nivel[v].nome);
+        nivel = nivel[v].filhos;
+      }
+      const fim = caminho.length && !nivel;
+      caixa.innerHTML = html + (caminho.length ? `<div class="pl-mcam ${fim ? "pl-mok" : ""}">${fim ? "✓ " : ""}${esc_(caminho.join(" › "))}</div>` : "");
+      m.querySelector("#pl-tela").value = caminho.join(" › ");
+    },
+
     pintarPrints() {
       const el = document.getElementById("pl-prints");
       if (!el) return;
       el.innerHTML = this.prints.length ? this.prints.map((p, i) => `<div class="pl-th"><img src="${p.url}" alt="Print ${i + 1}"><button type="button" data-plrm="${i}" aria-label="Remover">✕</button></div>`).join("")
-        : `<div class="pl-vazio">Nenhum print ainda. Tire o print da tela (Win+Shift+S) e cole aqui com Ctrl+V.</div>`;
+        : `<div class="pl-vazio">Nenhum print ainda. Tire o print (Win+Shift+S) e aperte Ctrl+V aqui na janela.</div>`;
     },
     async addImagens(files) {
       for (const f of files) {
@@ -225,11 +281,33 @@
       const $ = (s) => m.querySelector(s);
       const erro = (t) => { const e = $("#pl-erro"); e.hidden = !t; e.textContent = t || ""; };
       this.pintarPrints();
+      this.menuSel = [];
+      this.pintarMenu(m, esc);
+      m.addEventListener("change", (ev) => {
+        const t = ev.target.closest("[data-plnivel]");
+        if (!t) return;
+        const i = +t.dataset.plnivel;
+        this.menuSel = this.menuSel.slice(0, i);
+        if (t.value !== "") this.menuSel[i] = t.value;
+        this.pintarMenu(m, esc);
+      });
+      // Ctrl+V em qualquer ponto da janela (fora dos campos de texto, onde vale só se for imagem).
       App._colar = (ev) => {
-        const fs = [...((ev.clipboardData && ev.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
-        if (fs.length) { ev.preventDefault(); this.addImagens(fs); }
+        if (!document.getElementById("pl-popup")) return;
+        const cd = ev.clipboardData;
+        let fs = [...((cd && cd.files) || [])];
+        if (!fs.length && cd && cd.items) fs = [...cd.items].filter((it) => it.kind === "file").map((it) => it.getAsFile()).filter(Boolean);
+        fs = fs.filter((f) => /^image\//.test(f.type));
+        if (!fs.length) return;
+        ev.preventDefault(); ev.stopPropagation();
+        if (this.prints.length >= 3) { erro("Já tem 3 prints. Remova um para colar outro."); return; }
+        erro("");
+        this.addImagens(fs);
+        const z = document.getElementById("pl-prints"); if (z) { z.classList.add("pl-colou"); setTimeout(() => z.classList.remove("pl-colou"), 600); }
       };
-      document.addEventListener("paste", App._colar);
+      document.addEventListener("paste", App._colar, true);
+      const zona = $("#pl-prints");
+      if (zona) { zona.tabIndex = 0; zona.title = "Clique aqui e aperte Ctrl+V para colar o print"; }
       m.addEventListener("click", async (ev) => {
         const t = ev.target.closest("button");
         if (!t) return;
@@ -258,7 +336,7 @@
             let material = link ? { link, nome: "Material de apoio" } : null;
             if (this.material) material = { caminho: await subir(x.id, this.material.name, this.material), nome: this.material.name };
             const o = await api({ acao: "lacuna-responder", id: x.id, como, falado, tela: $("#pl-tela").value.trim(), prints, material });
-            document.removeEventListener("paste", App._colar);
+            document.removeEventListener("paste", App._colar, true);
             this.mostrarAprendido(x, o);
           } catch (e) { erro(e.message || String(e)); t.disabled = false; t.textContent = "Salvar e ensinar o bot"; }
         }

@@ -52,13 +52,17 @@
   function saudacaoTexto() {
     if (est.interno && est.interno.saudacao) return est.interno.saudacao;
     const n = primeiroNomeUsuario();
-    return (n ? "Oi, " + n + "! " : "") + "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
+    return (n ? "Oi, " + n + "! " : "") + "Em que posso te ajudar?";
+  }
+  // 16/12/2026: retornos das perguntas que o assistente não soube responder (o texto da equipe, organizado).
+  function htmlRetornos() {
+    return (est.retornos || []).map((x, k) => `<div class="pg-msg ia pg-ret"><small>📬 Sobre sua pergunta “${esc(String(x.pergunta || "").slice(0, 120))}”</small>${texto(x.texto)}<div class="pg-acoes">${est.falando === "r" + k ? `<button type="button" class="pg-ouvir on" data-pgouvir="r${k}">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="r${k}">🔊 Ouvir</button>`}<button type="button" data-pgret="${esc(x.id)}">Ok, entendi</button></div></div>`).join("");
   }
   function htmlMsgs() {
     if (!est.msgs.length) {
       // 12/12/2026: só a saudação do assistente interno (Configurações gerais do app › Assistente interno), pedindo para a pessoa falar.
       // 13/12/2026: a saudação também é falada ao abrir; o balão tem o Ouvir / Parar a fala.
-      return `<div class="pg-msg ia">${esc(saudacaoTexto())}<div class="pg-acoes">${est.falando === "s" ? `<button type="button" class="pg-ouvir on" data-pgouvir="s">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="s">🔊 ${est.saudOuvida ? "Ouvir de novo" : "Ouvir"}</button>`}</div></div>
+      return htmlRetornos() + `<div class="pg-msg ia">${esc(saudacaoTexto())}<div class="pg-acoes">${est.falando === "s" ? `<button type="button" class="pg-ouvir on" data-pgouvir="s">⏹ Parar a fala</button>` : `<button type="button" class="pg-ouvir" data-pgouvir="s">🔊 ${est.saudOuvida ? "Ouvir de novo" : "Ouvir"}</button>`}</div></div>
         <!-- 12/12/2026: perguntas feitas ficam só no aprendizado (servidor), sem aparecer aqui. -->`;
     }
     // 13/12/2026: conversa por áudio: a mensagem falada aparece como áudio, e toda resposta pode ser ouvida.
@@ -88,7 +92,12 @@
       };
     });
     lista.querySelectorAll("[data-pgouvir]").forEach((b) => {
-      b.onclick = () => { const v = b.getAttribute("data-pgouvir"), i = v === "s" ? "s" : Number(v); if (est.falando === i) pararFala(); else if (i === "s") falar(saudacaoTexto(), "s", true); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
+      b.onclick = () => { const v = b.getAttribute("data-pgouvir");
+        if (/^r\d+$/.test(v)) { const x = (est.retornos || [])[Number(v.slice(1))]; if (est.falando === v) pararFala(); else if (x) falar(x.texto, v); return; }
+        const i = v === "s" ? "s" : Number(v); if (est.falando === i) pararFala(); else if (i === "s") falar(saudacaoTexto(), "s", true); else { const m = est.msgs[i]; if (m) falar(m.texto, i); } };
+    });
+    lista.querySelectorAll("[data-pgret]").forEach((b) => {
+      b.onclick = () => { const id = b.getAttribute("data-pgret"); est.retornos = (est.retornos || []).filter((x) => x.id !== id); pintar(); api({ acao: "lacuna-retorno-lido", id }).catch(() => {}); };
     });
     lista.querySelectorAll("[data-pgcopiar]").forEach((b) => {
       b.onclick = () => { const m = est.msgs[Number(b.getAttribute("data-pgcopiar"))]; if (navigator.clipboard) navigator.clipboard.writeText(m.texto).then(() => { b.textContent = "Copiado ✓"; }, () => {}); };
@@ -155,7 +164,7 @@
       if (id !== falaId) return;
       tocando = null;
       if (est.falando != null) { est.falando = null; pintar(); }
-      if (conversa) convidar();
+      if (conversa && idx !== "s") convidar();
     };
     const curto = (window.FalaNumeros ? window.FalaNumeros.falaNumeros(String(texto)) : String(texto)).replace(/[*_#`>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 1100);
     try {
@@ -180,7 +189,7 @@
       return false;
     }
   }
-  const CHAVE_SAUD = "integra-pergunte-saudacao-audio";
+  const CHAVE_SAUD = "integra-pergunte-saudacao-audio-v2";
   function audioSaudacao(texto, novo) {
     try {
       if (novo) { sessionStorage.setItem(CHAVE_SAUD, JSON.stringify({ texto, audio: novo.audio, tipo: novo.tipo })); return novo; }
@@ -190,6 +199,7 @@
   }
   // Ao abrir sem conversa em andamento, fala a saudação (se a resposta em áudio estiver ligada) e convida a responder pelo microfone.
   let saudouNaAbertura = false;
+  // 15/12/2026: a saudação é falada ao abrir, mas sem convidar a pessoa a gravar (o microfone não pisca); espera ela digitar ou falar.
   function saudarFalando() {
     if (saudouNaAbertura || est.msgs.length || !document.getElementById("pg-folha")) return;
     if (est.interno && est.interno.respostaEmAudio === false) return;
@@ -200,7 +210,7 @@
     const mic = document.getElementById("pg-mic"), txt = document.getElementById("pg-txt");
     if (!mic || grav || est.ocupado) return;
     mic.classList.add("convite");
-    if (txt) txt.placeholder = "Toque no 🎤 para responder";
+    if (txt) txt.placeholder = "Digite ou fale no microfone";
   }
 
   /* ---------- PDF (jsPDF + autotable, os mesmos do Integra, carregados só quando pedir) ---------- */
@@ -442,7 +452,7 @@
     el.id = "pg-folha"; el.className = "pg-folha";
     el.innerHTML = `<div class="pg-cab"><b>✨ <span id="pg-nome">${esc((est.interno && est.interno.nome) || "Pergunte ao Integra")}</span></b><button type="button" id="pg-limpar" class="pg-limpar">Nova conversa</button><button type="button" id="pg-fechar" class="pg-fechar" aria-label="Fechar">✕</button></div>
       <div class="pg-lista" id="pg-lista"></div>
-      <form class="pg-form" id="pg-form"><button type="button" class="pg-mic" id="pg-mic" aria-label="Falar a dúvida (até 1 minuto)">🎤</button><textarea id="pg-txt" rows="1" maxlength="3000" placeholder="Escreva ou fale sua dúvida"></textarea><button type="submit" class="btn" id="pg-env" aria-label="Enviar">➤</button></form>
+      <form class="pg-form" id="pg-form"><button type="button" class="pg-mic" id="pg-mic" aria-label="Falar a dúvida (até 1 minuto)">🎤</button><textarea id="pg-txt" rows="1" maxlength="3000" placeholder="Digite ou fale no microfone"></textarea><button type="submit" class="btn" id="pg-env" aria-label="Enviar">➤</button></form>
       <p class="pg-nota">Resposta por IA (Claude), com os dados que o seu perfil do Integra libera. Pode errar: confira antes de repassar. <span id="pg-rest"></span></p>`;
     document.body.appendChild(el);
     document.body.classList.add("pg-aberto");
@@ -455,15 +465,16 @@
     txt.oninput = () => { txt.style.height = ""; txt.style.height = Math.min(txt.scrollHeight, 120) + "px"; };
     pintar();
     saudouNaAbertura = false;
-    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); saudarFalando(); }).catch(() => saudarFalando());
+    if (!est.areas) api({ acao: "areas" }).then((o) => { est.areas = o.areas || []; est.interno = o.interno || null; const nb = document.querySelector("#pg-nome"); if (nb && est.interno && est.interno.nome) nb.textContent = est.interno.nome; est.sugestoes = o.sugestoes || []; est.lacunas = o.lacunas || []; est.retornos = o.retornos || []; if (o.limite != null) est.restantes = Math.max(0, o.limite - (o.usadas || 0)); pintar(); saudarFalando(); }).catch(() => saudarFalando());
     else saudarFalando();
   }
   function fechar() { pararGravacao(true); pararFala(); const el = document.getElementById("pg-folha"); if (el) el.remove(); document.body.classList.remove("pg-aberto"); }
 
   /* ---------- Dúvida falada (11/12/2026): até 1 minuto ----------
      A pessoa fala a dúvida; ao parar, a mensagem de voz é enviada sozinha e a resposta volta falada (13/12/2026).
-     1) Reconhecimento de voz do próprio celular (texto aparece enquanto fala);
-     2) sem ele, grava (WAV 16 kHz) e o Integra transcreve pela Azure (/api/pergunte, acao transcrever). O áudio não fica guardado. */
+     15/12/2026: o reconhecimento do próprio celular parou de devolver texto em alguns aparelhos ("falo e nada volta").
+     Agora a ordem é: 1) grava (WAV 16 kHz) e o Integra transcreve pela Azure (/api/pergunte, acao transcrever; o áudio
+     não fica guardado); 2) só sem gravação, o reconhecimento do celular. Sem texto, avisa em vez de ficar calado. */
   const MAX_S = 60;
   const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
   let grav = null; // { parar(cancelar), relogio }
@@ -480,12 +491,12 @@
     const podeGravar = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
     if (!Reconhecimento && !podeGravar) { mic.hidden = true; return; }
     const nota = (t) => { txt.placeholder = t; };
-    const fim = () => { mic.classList.remove("on"); mic.textContent = "🎤"; nota("Escreva ou fale sua dúvida"); };
+    const fim = () => { mic.classList.remove("on"); mic.textContent = "🎤"; nota("Digite ou fale no microfone"); };
     // 13/12/2026: ao parar a gravação, a mensagem de voz já vai (conversa por áudio); o que estava escrito vai junto.
     const pronto = (dito) => {
       fim();
       dito = String(dito || "").trim();
-      if (!dito) return;
+      if (!dito) { alert("Não entendi o áudio. Tente falar mais perto do celular ou escreva a sua dúvida."); return; }
       const tudo = (txt.value.trim() ? txt.value.trim() + " " : "") + dito;
       txt.value = ""; txt.oninput();
       enviar(tudo, true);
@@ -496,7 +507,7 @@
       if (est.ocupado) return;
       mic.classList.remove("convite");
       pararFala();
-      if (Reconhecimento) {
+      if (Reconhecimento && !podeGravar) {
         let final = "", parcial = "", parou = false, cancelado = false;
         const base = txt.value.trim();
         const rec = new Reconhecimento();
@@ -511,14 +522,14 @@
           if (e === "not-allowed" || e === "service-not-allowed") alert("Para falar a dúvida, permita o uso do microfone para este app nas configurações do celular.");
           else if (e === "network") alert("O reconhecimento de voz precisa de internet. Tente de novo ou escreva a sua dúvida.");
         };
-        rec.onend = () => { if (parou) return; parou = true; const g = grav; grav = null; if (g && g.relogio) g.relogio(); txt.value = base; if (!cancelado) pronto((final + parcial).trim()); else fim(); };
+        rec.onend = () => { if (parou) return; parou = true; const g = grav; grav = null; if (g && g.relogio) g.relogio(); txt.value = base; if (!cancelado) pronto((final + parcial).trim() || " "); else fim(); };
         try { rec.start(); } catch (e) { alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); return; }
         mic.classList.add("on"); nota("Ouvindo… toque em ⏹ para enviar");
         const gr = { parar: (c) => { cancelado = c; try { rec.stop(); } catch (e) {} }, relogio: null };
         grav = gr; gr.relogio = relogio(mic, () => { if (grav === gr) pararGravacao(); });
         return;
       }
-      // Sem reconhecimento no celular: grava e transcreve no servidor.
+      // Grava e transcreve no servidor (Azure).
       let stream;
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
       catch (e) { alert("Para falar a dúvida, permita o uso do microfone para este app nas configurações do celular."); return; }

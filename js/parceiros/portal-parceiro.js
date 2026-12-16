@@ -299,16 +299,7 @@
       const arqAntes = document.getElementById("pp2-f-arquivo");
       const arquivos = arqAntes && arqAntes.files && arqAntes.files.length ? arqAntes.files : null;
       root.innerHTML = `<div class="pp2-tela"><div class="pp2-shell">
-        <div class="pp2-lado">
-          <div class="pp2-lado-topo">
-            <div class="pp2-lado-tit">Parceiros e sócios</div>
-            <div class="pp2-busca"><i data-lucide="search"></i>
-              <input id="pp2-busca" placeholder="Buscar parceiro ou empresa" value="${this.esc(st.busca)}"
-                oninput="PortalParceiroApp.state.busca=this.value;PortalParceiroApp.pintarLista()"></div>
-          </div>
-          <div id="pp2-lista">${this.listaHtml()}</div>
-        </div>
-        <div class="pp2-detalhe">${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
+        <div class="pp2-detalhe">${p ? "" : this.seletorHtml()}${p ? this.detalheHtml(p) : `<div class="crm-card" style="padding:30px;color:#64748b;">Nenhuma parceria cadastrada. Cadastre em Parceiros e sócios › Gestão interna › Configurações.</div>`}</div>
       </div></div>${st.form && p ? this.formHtml(p) : ""}`;
       if (arquivos) { const novo = document.getElementById("pp2-f-arquivo"); if (novo) { try { novo.files = arquivos; } catch (e) {} } }
       // 15/12/2026: aba Painel do parceiro (o mesmo painel do app), desenhada por js/parceiros/portal-painel.js.
@@ -316,29 +307,22 @@
       if (host && p && window.PortalPainelApp) window.PortalPainelApp.render(host, p.id);
       if (window.lucide) lucide.createIcons();
     },
-    pintarLista() {
-      const el = document.getElementById("pp2-lista");
-      if (el) el.innerHTML = this.listaHtml();
-      if (window.lucide) lucide.createIcons();
-    },
-    listaHtml() {
-      const q = this.norm(this.state.busca);
+    /* 15/12/2026: no lugar da lista lateral, um seletor simples no topo (agrupado por tipo). */
+    seletorHtml(compacto) {
+      const lista = this.state.parcerias || [];
+      if (!lista.length) return "";
       const grupos = { parceria: [], sociedade: [], mista: [] };
-      this.state.parcerias.forEach((p) => {
-        if (q && !this.norm(p.nome + " " + p.companyName + " " + p.companyId).includes(q)) return;
-        (grupos[p.kind] || grupos.parceria).push(p);
-      });
+      lista.forEach((p) => (grupos[p.kind] || grupos.parceria).push(p));
       const nomes = { parceria: "Parcerias", sociedade: "Sociedades", mista: "Mistas" };
-      const html = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
-        `<div class="pp2-grupo">${nomes[k]} <span>${grupos[k].length}</span></div>` + grupos[k].map((p) => {
-          const on = String(p.id) === String(this.state.selId);
-          const n = this.pessoas(p).length;
-          return `<button type="button" class="pp2-item${on ? " is-on" : ""}" onclick="PortalParceiroApp.selecionar('${this.esc(p.id)}')">
-            <span class="pp2-item-nome">${this.esc(p.nome)}</span>
-            <span class="pp2-item-meta">${this.esc(p.companyName || ("Empresa " + p.companyId))} · ${n} ${n === 1 ? "pessoa" : "pessoas"}</span>
-          </button>`;
-        }).join("")).join("");
-      return html || `<div class="pp2-vazio">Nada encontrado.</div>`;
+      const opts = ["parceria", "sociedade", "mista"].filter((k) => grupos[k].length).map((k) =>
+        `<optgroup label="${nomes[k]} (${grupos[k].length})">${grupos[k].map((p) =>
+          `<option value="${this.esc(p.id)}" ${String(p.id) === String(this.state.selId) ? "selected" : ""}>${this.esc(p.nome)} · ${this.esc(p.companyName || ("Empresa " + p.companyId))}</option>`).join("")}</optgroup>`).join("");
+      if (compacto) return `<select id="pp2-sel" class="form-control pp2-sel-mini" title="Trocar de parceiro" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>`;
+      return `<div class="pp2-filtro">
+          <label for="pp2-sel"><i data-lucide="users"></i> Parceiro</label>
+          <select id="pp2-sel" class="form-control" onchange="PortalParceiroApp.selecionar(this.value)">${opts}</select>
+          <span class="pp2-filtro-n">${[[grupos.parceria.length, "parceria", "parcerias"], [grupos.sociedade.length, "sociedade", "sociedades"], [grupos.mista.length, "mista", "mistas"]].filter((x) => x[0]).map((x) => x[0] + " " + (x[0] === 1 ? x[1] : x[2])).join(" · ")}</span>
+        </div>`;
     },
     detalheHtml(p) {
       const st = this.state;
@@ -346,16 +330,22 @@
       let corpo = "";
       if (st.aba === "painel") corpo = window.PortalPainelApp ? `<div id="ppn-host"></div>` : `<div class="crm-card" style="padding:20px;color:#64748b;">Painel indisponível. Recarregue a página.</div>`;
       else corpo = st.pasta ? this.pastaHtml(p, this.pasta(st.pasta)) : this.bibliotecaHtml(p);
-      return `<div class="pp2-cab">
-          <div>
-            <div class="pp2-cab-emp">Empresa ${this.esc(p.companyId)} · ${this.esc(p.companyName)}</div>
-            <div class="pp2-cab-nome">${this.esc(p.nome)}</div>
-            <div class="pp2-cab-meta"><span class="pp2-tag">${this.tipoLabel(p.kind)}</span> ${(p.obras || []).length} obras <span class="pp2-cfg-dica">· acessos em Prestação de contas › Configurações › Portal do parceiro</span></div>
+      const ini = String(p.nome || "?").replace(/[^A-Za-zÀ-ú0-9 ]/g, " ").trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+      const n = this.pessoas(p).length;
+      // 16/12/2026: cabeçalho numa linha só (identificação curta · abas · seletor); o resto fica na dica do nome.
+      const no = (p.obras || []).length;
+      const dica = "Empresa " + p.companyId + " · " + (p.companyName || "") + " · " + no + (no === 1 ? " obra" : " obras") + " · " + n + (n === 1 ? " pessoa" : " pessoas") + " · acessos em Prestação de contas › Configurações › Portal do parceiro";
+      return `<div class="pp2-cab pp2-cab-linha">
+          <div class="pp2-cab-id" title="${this.esc(dica)}">
+            <span class="pp2-avatar">${this.esc(ini)}</span>
+            <div class="pp2-cab-txt"><span class="pp2-cab-nome">${this.esc(p.nome)}</span><span class="pp2-tag">${this.tipoLabel(p.kind)}</span>
+              <span class="pp2-cab-meta">Empresa ${this.esc(p.companyId)} · ${no} ${no === 1 ? "obra" : "obras"} · ${n} ${n === 1 ? "pessoa" : "pessoas"}</span></div>
           </div>
-        </div>
-        <div class="ml-tabs" role="tablist" style="margin-bottom:14px;">
-          ${aba("painel", "Painel do parceiro", "layout-dashboard")}
-          ${aba("biblioteca", "Biblioteca", "library")}
+          <div class="ml-tabs pp2-cab-abas" role="tablist">
+            ${aba("painel", "Painel do parceiro", "layout-dashboard")}
+            ${aba("biblioteca", "Biblioteca", "library")}
+          </div>
+          ${this.seletorHtml(true)}
         </div>
         ${corpo}`;
     },

@@ -123,6 +123,7 @@
     { id: "sdr", label: "SDR", subs: [
       { id: "painel", label: "Painel do SDR" },
       { id: "reativacao", label: "Reativação de carteira" },
+      { id: "revenda", label: "Oportunidades de revenda" },
       { id: "black_list", label: "Black list" }
     ]},
     { id: "marketing", label: "Marketing", subs: [
@@ -221,6 +222,9 @@
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
     "comercial-black-list": { modulo: "sdr", subitem: "black_list" },
     "sdr-reativacao": { modulo: "sdr", subitem: "reativacao" },
+    "sdr-revenda": { modulo: "sdr", subitem: "revenda" },
+    "sdr-fila": { modulo: "sdr", subitem: "fila" },
+    "sdr-vendas": { modulo: "sdr", subitem: "vendas" },
     "sdr-painel": { modulo: "sdr", subitem: "painel" },
     "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },

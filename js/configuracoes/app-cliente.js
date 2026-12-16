@@ -17,13 +17,14 @@
     ["app-cli-interno", "Assistente interno", "Quem atende a equipe no Pergunte ao Integra, no app de gestão: nome, saudação e voz."],
     ["bc", "Base de conhecimento", "O que o assistente sabe e segue: as diretrizes, os assuntos com o processo de cada um e as notas dos clientes."],
     ["app-cli-tempos", "Tempos e notificações", "Quando a conversa parada é encerrada e o aviso que o cliente recebe no celular."],
+    ["app-cli-cadastro", "Dados cadastrais", "Troca de endereço, telefone e e-mail pelo assistente: prazos, comprovante, assinatura do termo e a caixa que avisa o cliente."],
     ["app-cli-simulador", "Simular", "Veja o app como um cliente, um funcionário ou um parceiro, no celular ao lado, para testar e demonstrar antes de liberar."],
     ["app-cli-uso", "Uso e custos", "Quanto já gastamos com o Claude nos dois assistentes (interno e clientes), quem mais usa e os assuntos mais pedidos."]
   ];
   // 14/12/2026 (Z74): abas em 3 grupos rotulados, com ícone; a numeração continua a de PASSOS.
-  const GRUPOS = [["App do cliente", ["app-cli-seguranca", "app-cli-boletos", "app-cli-limites", "app-cli-tempos"]],
+  const GRUPOS = [["App do cliente", ["app-cli-seguranca", "app-cli-boletos", "app-cli-limites", "app-cli-tempos", "app-cli-cadastro"]],
     ["Assistentes", ["app-cli-assistente", "app-cli-interno", "bc"]], ["Teste e custos", ["app-cli-simulador", "app-cli-uso"]]];
-  const ICONE = { "app-cli-seguranca": "🔐", "app-cli-boletos": "🧾", "app-cli-limites": "🔢", "app-cli-assistente": "🤖", "app-cli-interno": "💬", bc: "📘", "app-cli-tempos": "⏱️", "app-cli-simulador": "📱", "app-cli-uso": "📊" };
+  const ICONE = { "app-cli-seguranca": "🔐", "app-cli-boletos": "🧾", "app-cli-limites": "🔢", "app-cli-assistente": "🤖", "app-cli-interno": "💬", bc: "📘", "app-cli-tempos": "⏱️", "app-cli-cadastro": "🪪", "app-cli-simulador": "📱", "app-cli-uso": "📊" };
   const grupoDe = (id) => (GRUPOS.find((g) => g[1].indexOf(id) >= 0) || [""])[0];
   const INFO = {}; PASSOS.forEach((p, i) => { INFO[p[0]] = { n: i + 1, nome: p[1], desc: p[2] }; });
   const ABAS = {}; PASSOS.forEach((p) => { if (p[0] !== "bc") ABAS[p[0]] = p[1]; });
@@ -156,6 +157,22 @@
         { g: "interno", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando a pessoa fala no microfone, a resposta também vem falada." }
       ] }
     ],
+    // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
+    "app-cli-cadastro": [
+      { t: "Confirmação dos dados", ic: "🔁", resumo: (r) => "a cada " + r.cadastro.validadeMeses + " meses", d: "De quanto em quanto tempo o assistente pede para o cliente conferir e-mail, telefone e endereço.", itens: [
+        { g: "cadastro", k: "validadeMeses", rot: "Pedir a confirmação a cada", tipo: "num", un: "meses", ajuda: "Passado esse tempo da última confirmação, o assistente pede para o cliente conferir os dados." }
+      ] },
+      { t: "Troca de endereço", ic: "🏠", resumo: (r) => "intervalo " + r.cadastro.intervaloEnderecoDias + " dias · comprovante até " + r.cadastro.comprovanteMaxDias + " dias", d: "O assistente lê o comprovante e confere a data e o titular.", itens: [
+        { g: "cadastro", k: "intervaloEnderecoDias", rot: "Tempo mínimo entre uma troca e outra", tipo: "num", un: "dias", ajuda: "Depois de trocar o endereço, o cliente só pede outra troca passado esse tempo. Zero libera sempre." },
+        { g: "cadastro", k: "comprovanteMaxDias", rot: "Idade máxima do comprovante", tipo: "num", un: "dias", ajuda: "Data de emissão do comprovante, contada até o dia do pedido." }
+      ] },
+      { t: "Prazo para assinar o termo", ic: "✍️", resumo: (r) => r.cadastro.prazoAssinaturaHoras + " h nas três trocas", d: "Sem assinatura no prazo, o pedido é encerrado e o cliente recebe o aviso.", itens: [
+        { g: "cadastro", k: "prazoAssinaturaHoras", rot: "Endereço, telefone e e-mail", tipo: "num", un: "horas", ajuda: "Tempo para assinar o termo na Clicksign. No e-mail, conta também a autorização pelo e-mail atual." }
+      ] },
+      { t: "Aviso ao cliente", ic: "✉️", resumo: (r) => r.cadastro.remetente, d: "Caixa que manda os códigos, a autorização e o aviso de troca concluída.", itens: [
+        { g: "cadastro", k: "remetente", rot: "Enviar de", tipo: "texto", max: 120, ajuda: "A caixa precisa estar liberada no envio de e-mails (GRAPH_MAILBOXES_EXTRAS na Vercel). Se não estiver, sai da caixa padrão." }
+      ] }
+    ],
     "app-cli-tempos": [
       { t: "Conversa parada", ic: "💤", resumo: (r) => "encerra em " + r.tempos.chatInativoMin + " min" + (r.tempos.avisoAntesMin ? " · avisa " + r.tempos.avisoAntesMin + " min antes" : ""), d: "Quando o cliente para de responder no chat.", itens: [
         { g: "tempos", k: "chatInativoMin", rot: "Encerrar a conversa depois de", tipo: "num", un: "minutos sem interação", ajuda: "A conversa fecha e o próximo contato começa do zero." },
@@ -189,9 +206,16 @@
   const clonar = (o) => JSON.parse(JSON.stringify(o));
   const dataHora = (iso) => { try { return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }); } catch (e) { return iso; } };
 
+  // 16/12/2026: "Editar" do perfil. Sem ele, a tela fica só para ler (o servidor também recusa gravar).
+  // Usa o perfil em uso na tela (também quando o administrador está simulando outra pessoa).
+  function podeEditar() {
+    try { return (typeof window.isCrmSuperAdmin === "function" && window.isCrmSuperAdmin()) || (typeof window.hasCrmPerm === "function" && window.hasCrmPerm("sub_cfg_app_geral_editar")); }
+    catch (e) { return false; }
+  }
+  window.AppClienteCfgPodeEditar = podeEditar;
   async function abrir(aba) {
     const el = raiz(aba); if (!el) return;
-    if (typeof window.isCrmSuperAdmin === "function" && !window.isCrmSuperAdmin()) { el.innerHTML = `<div class="acfg-aviso">Disponível só para administrador.</div>`; return; }
+    // 16/12/2026: quem pode é o servidor que decide (administrador ou perfil com "Configurações gerais do app").
     if (aba === "app-cli-uso") return Uso.pintar(el); // não precisa das configurações
     if (!dados) {
       el.innerHTML = `<div class="acfg-carregando">Carregando…</div>`;
@@ -423,10 +447,15 @@
     el.innerHTML = `${barraAbas(aba)}<div class="crm-card acfg">${cabecalho(aba, salva)}
       ${aba === "app-cli-simulador" ? `<div class="acfg-corpo acfg-simg"><div class="acfg-sim-esq">${(SECOES[aba] || []).map(secaoHtml).join("")}</div><div class="acfg-sim-cel" id="acfg-sim-cel"></div></div>`
         : `<div class="acfg-corpo acfg-grade">${(SECOES[aba] || []).map(secaoHtml).join("")}</div>`}
-      ${salva ? `<div class="acfg-rodape"><span id="acfg-sujos" class="acfg-sujos">Tudo salvo</span><span class="acfg-msg-salvo" id="acfg-st"></span>
+      ${salva && !podeEditar() ? `<div class="acfg-rodape acfg-so-ler-aviso"><span>🔒 Somente leitura: seu perfil não tem <b>Editar</b> nas Configurações gerais do app.</span></div>` : salva ? `<div class="acfg-rodape"><span id="acfg-sujos" class="acfg-sujos">Tudo salvo</span><span class="acfg-msg-salvo" id="acfg-st"></span>
         <div class="acfg-acoes"><button type="button" class="btn btn-outline" id="acfg-desfazer">Desfazer</button><button type="button" class="btn btn-primary" id="acfg-salvar">Salvar</button></div></div>` : ""}</div>`;
     ligarAbas(el);
     ligar(el, aba);
+    if (salva && !podeEditar()) {
+      el.classList.add("acfg-so-ler");
+      el.querySelectorAll(".acfg-corpo input, .acfg-corpo select, .acfg-corpo textarea, .acfg-corpo button").forEach((c) => { if (!c.hasAttribute("data-ouvir")) c.disabled = true; });
+      el.querySelectorAll(".acfg-padrao").forEach((b) => { b.hidden = true; });
+    } else el.classList.remove("acfg-so-ler");
   }
 
   function ligar(el, aba) {

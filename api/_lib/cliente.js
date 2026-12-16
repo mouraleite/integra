@@ -299,6 +299,23 @@ async function emailIntegra(req) {
   if (!login.ok) throw Object.assign(new Error("Login da Moura Leite não confirmado."), { http: 401 });
   return String(login.email || "").toLowerCase();
 }
+// 16/12/2026: Configurações gerais do app também para o perfil com a permissão "Configurações gerais do app".
+async function podeCfgApp(email, editar) {
+  if (await ehAdmin(email)) return true;
+  const cad = await cadastrosAtivos(email);
+  const nomes = (Array.isArray(cad) ? cad : []).map((x) => String(x.perfil || "").trim()).filter(Boolean);
+  if (!nomes.length) return false;
+  const r = await supabaseAdmin().from("perfis").select("permissoes").in("nome", nomes);
+  if (r.error) throw r.error;
+  // 16/12/2026: gravar exige "Editar" no perfil; ler e ouvir bastam "Acessar".
+  return (r.data || []).some((x) => { const q = (x && x.permissoes) || {};
+    return editar ? q.sub_cfg_app_geral_editar === true : (q.mod_cfg_app_cliente === true || q.sub_cfg_app_geral_acessar === true || q.sub_cfg_app_geral_visualizar === true || q.sub_cfg_app_geral_editar === true); });
+}
+async function adminCfg(req, editar) {
+  const email = await emailIntegra(req);
+  if (!(await podeCfgApp(email, editar))) throw Object.assign(new Error(editar ? "Seu perfil não tem Editar nas Configurações gerais do app." : "Sem permissão para as Configurações gerais do app."), { http: 403 });
+  return email;
+}
 async function admin(req) {
   const email = await emailIntegra(req);
   if (!(await ehAdmin(email))) throw Object.assign(new Error("Disponível só para administrador."), { http: 403 });
@@ -1439,15 +1456,17 @@ async function cadastro(s) {
   const j = await siengeGet("/customers/" + encodeURIComponent(id));
   const conf = await ultimaConfirmacao(s.cpf).catch(() => null);
   return Object.assign(lerCadastro(j), { gravaDireto: process.env.CLIENTE_CADASTRO_SIENGE === "1",
-    confirmadoEm: conf || "", confirmar: precisaConferir(conf, s) });
+    confirmadoEm: conf || "", confirmar: precisaConferir(conf, s, null, (await cfg()).cadastro.validadeMeses) });
 }
 // 11/12/2026: a conferência conta a partir de hoje: quem nunca atualizou tem 11/12/2026 como base,
 // e só é perguntado (no chat) depois de 12 meses sem atualizar os dados.
 const INICIO_CONFERENCIA = "2026-12-11T00:00:00-03:00";
-function precisaConferir(conf, s, agora) {
+// 16/12/2026: o intervalo vem de Configurações gerais do app › Dados cadastrais (padrão 12 meses).
+function precisaConferir(conf, s, agora, meses) {
   if (s && s.visto_por) return false;
   const base = Math.max(Date.parse(conf || "") || 0, Date.parse(INICIO_CONFERENCIA));
-  return (agora || Date.now()) - base >= 365 * 864e5;
+  const m = Number(meses) > 0 ? Number(meses) : 12;
+  return (agora || Date.now()) - base >= Math.round(m * 30.4375) * 864e5;
 }
 // 11/12/2026: a cada 12 meses o cliente confirma e-mail, telefones e endereço (no chat e em Minha conta).
 // Conta como confirmação o "Está tudo certo" (dados_confirmados) e qualquer alteração de cadastro feita pelo cliente.
@@ -2131,7 +2150,14 @@ async function meusPedidos(s) {
   if (r.error) throw r.error;
   let venc = [];
   try { venc = await vencimentosDoCliente(s); } catch (e) { console.warn("[cliente] vencimentos: " + e.message); }
-  return { pedidos: venc.concat(r.data || []).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 20) };
+  // 16/12/2026: trocas de endereço, telefone e e-mail pelo assistente: só a situação e as etapas (sem códigos nem links).
+  const F = require("../../lib/cadastro-fluxo-core");
+  const linhas = (r.data || []).map((p) => {
+    if (!p.detalhe || !p.detalhe.fluxo) return p;
+    const c = F.paraCliente(p);
+    return Object.assign({}, p, { status: c.status, resposta: p.status === "recusado" && p.resposta ? p.resposta : c.resposta, detalhe: { fluxo: p.detalhe.fluxo, etapa: p.detalhe.etapa, passo: c.passo, etapas: c.etapas, hist: c.hist } });
+  });
+  return { pedidos: venc.concat(linhas).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 20) };
 }
 
 /* ---------------- identidade (selfie + digital) e assistente de IA ---------------- */
@@ -2196,19 +2222,19 @@ module.exports = async function handler(req, res) {
     // 11/12/2026: Configurações gerais do app. O app lê o essencial (sem sessão); o Integra edita (só administrador).
     if (acao === "app-config") return responder(res, 200, Object.assign(CFG.paraApp(await cfg()), { vozAzure: require("./cliente-voz").configurada() }));
     if (acao === "config-ler") {
-      await admin(req);
+      await adminCfg(req);
       const c = await cfg();
       return responder(res, 200, { config: c, padrao: CFG.PADRAO, faixas: CFG.FAIXAS, vozes: CFG.VOZES, vozAzure: require("./cliente-voz").configurada(), alterado: c._alterado || null });
     }
     if (acao === "config-salvar") {
-      const em = await admin(req);
+      const em = await adminCfg(req, true);
       if (passouLimite("cfg:" + em, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas alterações seguidas. Aguarde alguns minutos." });
       const v = await CFG.salvar(corpo.config, em);
       registrar("equipe", "config_app", null, { por: em }, ip).catch(() => {});
       return responder(res, 200, { ok: true, config: v, alterado: v._alterado });
     }
     if (acao === "config-ouvir-voz") {
-      const em = await admin(req);
+      const em = await adminCfg(req);
       if (passouLimite("cfgv:" + em, 30, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
       const V = require("./cliente-voz");
       if (!V.configurada()) return responder(res, 200, { indisponivel: true });
@@ -2245,6 +2271,17 @@ module.exports = async function handler(req, res) {
       if (passouLimite("ia:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Muitas mensagens seguidas. Aguarde um minuto." });
       return responder(res, 200, await ia().chat(s, corpo, ip));
     }
+    // 15/12/2026: mensagem falada do cliente gravada no celular e transcrita pela Azure (o áudio não fica guardado).
+    if (acao === "transcrever") {
+      if (passouLimite("stt:" + s.cpf, 10, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
+      const m = /^data:audio\/wav;base64,([A-Za-z0-9+/=]+)$/.exec(String(corpo.audio || ""));
+      if (!m) return responder(res, 400, { erro: "Áudio inválido. Grave de novo." });
+      const buf = Buffer.from(m[1], "base64"), t0 = Date.now();
+      const t = await require("./cliente-voz").transcrever(buf);
+      console.log("[cliente] transcrever", JSON.stringify({ kb: Math.round(buf.length / 1024), ms: Date.now() - t0, chars: String(t.texto || "").length, status: t.status || (t.indisponivel ? "indisponivel" : "ok") }));
+      if (t.indisponivel) return responder(res, 503, { erro: "A transcrição de áudio não está disponível agora. Escreva a sua mensagem." });
+      return responder(res, 200, { texto: t.texto || "" });
+    }
     // 11/12/2026: voz humana (Azure) para as respostas do assistente; sem chave, o app usa a voz do celular.
     if (acao === "voz") {
       if (passouLimite("voz:" + s.cpf, 20, 60 * 1000)) return responder(res, 429, { erro: "Aguarde um minuto." });
@@ -2276,6 +2313,11 @@ module.exports = async function handler(req, res) {
     if (acao === "cadastro") return responder(res, 200, await cadastro(s));
     if (acao === "cadastro-confirmar") return responder(res, 200, await confirmarCadastro(s, ip));
     if (acao === "cadastro-salvar") return responder(res, 200, await salvarCadastro(s, corpo, ip));
+    // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
+    if (require("./cliente-cadastro-bot").ACOES.includes(acao)) {
+      if (passouLimite("cad:" + s.cpf, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
+      return responder(res, 200, await require("./cliente-cadastro-bot").acao(acao, s, corpo, ip));
+    }
     // 10/12/2026: documento (só números) vai junto para o botão "Copiar senha" do boleto (a senha do PDF é o CPF/CNPJ).
     if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), { documento: so(s.cpf) }, s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
     if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
@@ -2322,6 +2364,8 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports._docpadrao = () => dp(); // Z126: Pedidos do app libera um documento para a Clicksign
+module.exports._validarCadastro = validarCadastro;
+module.exports._ultimaConfirmacao = ultimaConfirmacao;
 module.exports._cadastro = { siengeGet, siengeEscrever, CADASTRO_SIENGE, corpoSienge, textoCadastro, lerCadastro, emailAtual, clientesDoCpf, mascararEmail, registrar,
   sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, anexarNoCliente };
 module.exports._agenda = { sessaoDoCpf, boletoParaEnvio, extrato, baixarPdfSienge, preferencias, registrar, emailAtual, tituloDoCliente, lerParcelas };

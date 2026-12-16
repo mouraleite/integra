@@ -1464,6 +1464,8 @@
     const ab = raiz.querySelector(".pc-aba.on"); if (ab && ab.scrollIntoView) ab.scrollIntoView({ block: "nearest", inline: "center" });
     ligarAcessos();
     if (d) graficos(d);
+    // 15/12/2026: o Integra (computador) usa esta mesma tela e acompanha a troca de tópico (abas de grupo).
+    if (typeof est.opts.aoPintar === "function") { try { est.opts.aoPintar(est); } catch (e) {} }
   }
 
   // 13/12/2026: tocar no lote só troca o cartão do lote (sem repintar a tela, sem perder a rolagem).
@@ -1490,5 +1492,6 @@
     carregarEu();
   }
 
-  window.IntegraCelularParceiros = { abrir, _est: est };
+  // 15/12/2026: irTopico, topicos, pintar e carregarResumo para o Painel do parceiro do Integra (mesma tela do app).
+  window.IntegraCelularParceiros = { abrir, _est: est, irTopico, topicos, pintar, carregarResumo };
 })();

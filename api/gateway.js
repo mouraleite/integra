@@ -54,6 +54,9 @@ const rotas = {
   "marketing-budget-celular": require("./_lib/morning-warmup"),
   // 10/12/2026: batimento de vendas e distratos (comercial_batimento): rotina das 7h e pedido do app (login).
   "comercial-batimento": require("./_lib/morning-warmup"),
+  // Cartão de crédito: lembrete semanal de despesas sem título (o semanal pelo batimento das 7h; o teste com login).
+  "cartao-lembrete-semanal": require("./_lib/cartao-lembrete"),
+  "cartao-lembrete-teste": require("./_lib/cartao-lembrete"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
@@ -80,6 +83,7 @@ const rotas = {
   // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
   "cliente": require("./_lib/cliente"),
   "cliente-confirmar": require("./_lib/cliente-cadastro-fluxo"),
+  "cliente-autorizar": require("./_lib/cliente-cadastro-bot"),
   // Envios automáticos e lembretes que o cliente agenda: rotina diária (cron, CRON_SECRET).
   "cliente-agenda-rotina": require("./_lib/cliente-agenda"),
   // 13/12/2026: Relacionamento › Solicitações pelo app (login do Integra) e a rotina que confere assinaturas e o
@@ -120,7 +124,12 @@ const rotas = {
   "cv-estoque": require("./_lib/cv-estoque"),
   // SDR no app de gestão: buscar cliente por nome ou CPF/CNPJ e ver o score (login + menu SDR).
   "sdr-cliente": require("./_lib/sdr-cliente"),
-  "aprovacoes": require("./_lib/aprovacoes")
+  "aprovacoes": require("./_lib/aprovacoes"),
+  // 15/12/2026: relatório em PDF avisado pelo push do app. "aviso-pdf" abre pelo token do link (sem login);
+  // "aviso-pdf-rotina" (cron, CRON_SECRET) manda o push e prepara os dados do Sienge pedidos.
+  "aviso-pdf": require("./_lib/aviso-pdf"),
+  "aviso-pdf-rotina": require("./_lib/aviso-pdf"),
+  "rotinas-saude": require("./_lib/rotinas-saude")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -132,7 +141,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude"
 ]);
 
 module.exports.config = {
@@ -205,5 +214,9 @@ module.exports = async function handler(req, res) {
       }
     }
   }
+  // 16/12/2026: Saúde das rotinas: cada cron da Vercel registra início e fim (lib/rotinas-saude.js).
+  const RS = require("../lib/rotinas-saude");
+  if (RS.ehCron(req)) return RS.rodarComRegistro(RS.chaveDe(nome, busca), fn, req, res);
   return fn(req, res);
 };
+

@@ -105,8 +105,7 @@ async function handler(req, res) {
       para = await avisar(operadorEmail, "Liberação de acordo: o gestor quer conversar · " + (p.cliente || ""),
         `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2e24;line-height:1.5;"><p><b>${esc(nome)}</b> escreveu sobre o seu pedido de liberação (${resumo}):</p>${caixa}<p>O pedido continua aberto. Responda no Integra, no botão <b>Resposta do gestor</b>.</p>${pe}</div>`);
     } else if (acao === "responder") {
-      para = await avisar(gestorEmail, "Liberação de acordo: o operador respondeu · " + (p.cliente || ""),
-        `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2e24;line-height:1.5;"><p><b>${esc(nome)}</b> respondeu sobre o pedido de liberação (${resumo}):</p>${caixa}<p>Para liberar ou recusar, abra o pedido no botão <b>liberação de acordo</b>.</p>${pe}</div>`);
+      // 15/12/2026: a resposta do operador não vai mais por e-mail ao gestor (ele vê no Integra, no botão liberação de acordo).
     } else {
       para = await avisar(operadorEmail, "Liberação de acordo recusada · " + (p.cliente || ""),
         `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2e24;line-height:1.5;"><p><b>${esc(nome)}</b> recusou o pedido de liberação (${resumo}).</p>${caixa}${pe}</div>`);

@@ -57,6 +57,13 @@ function flag(req, key) {
 // Eventos para o SDR (só pop-up do administrador por enquanto). Erro aqui nunca derruba o batimento.
 async function gravarEventosSdr(foto, nextUnits, hoje) {
   if (!foto) return 0;
+  // 15/12/2026: lote que voltou a ficar Disponível → aviso para a fila de espera do SDR. Erro aqui só vai para o log.
+  try {
+    const voltaram = require("../../lib/sdr-eventos").voltaramDisponivel(foto, nextUnits);
+    const { supabaseAdmin } = require("../../lib/supabase-admin");
+    const fr = await require("./sdr-fila").cruzar(supabaseAdmin(), voltaram, hoje);
+    if (fr.alertas) console.log("[estoque-batimento] fila de espera do SDR: " + fr.alertas + " aviso(s)");
+  } catch (e) { console.warn("[estoque-batimento] fila SDR: " + String((e && e.message) || e).slice(0, 200)); }
   try {
     const ev = require("../../lib/sdr-eventos").eventosSdr(foto, nextUnits, hoje);
     if (!ev.length) return 0;

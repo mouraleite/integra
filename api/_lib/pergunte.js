@@ -46,10 +46,13 @@ async function acessoDe(email) {
     if (admin || !k) return true;
     if (perms.mod_rel !== true && (k === "mod_rel" || k.indexOf("sub_rel_") === 0)) return false;
     if (perms[k] === true) return true;
+    if (k === "mod_cfg_app_cliente" && perms.sub_cfg_app_geral_acessar === true) return true;
     const base = k.replace(/_(acessar|visualizar|editar)$/, "");
     return base !== k && temBase(base);
   };
-  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, principal, temBase, temChave };
+  // 16/12/2026: temExata = a chave marcada no perfil (sem cair para "acessar"), usada para "Editar".
+  const temExata = (k) => admin || perms[k] === true;
+  return { email, nome: String((cad[0] && cad[0].nome) || "").trim(), perfil: nomes.join(", ") || "", admin, principal, temBase, temChave, temExata };
 }
 
 // Módulos do app (vistoria-app/app.js, MODULOS): o que cada um mostra e quem vê.
@@ -555,7 +558,12 @@ module.exports = async function handler(req, res) {
       // 11/12/2026: áudio de até 1 minuto, quando o celular não transcreve sozinho. Só o texto volta; o áudio não fica guardado.
       const m = /^data:audio\/wav;base64,([A-Za-z0-9+/=]+)$/.exec(String(corpo.audio || ""));
       if (!m) return responder(res, 400, { erro: "Áudio inválido. Grave de novo." });
-      const t = await require("./cliente-voz").transcrever(Buffer.from(m[1], "base64"));
+      const t0 = Date.now(), buf = Buffer.from(m[1], "base64");
+      let t;
+      try { t = await require("./cliente-voz").transcrever(buf); }
+      catch (e) { console.warn("[pergunte] transcrever falhou", JSON.stringify({ email, kb: Math.round(buf.length / 1024), ms: Date.now() - t0, erro: String(e && e.message || e).slice(0, 160) })); throw e; }
+      // 15/12/2026: registro sem o texto, para enxergar falhas do microfone nos logs.
+      console.log("[pergunte] transcrever", JSON.stringify({ email, kb: Math.round(buf.length / 1024), ms: Date.now() - t0, chars: String(t.texto || "").length, status: t.status || (t.indisponivel ? "indisponivel" : "ok") }));
       if (t.indisponivel) return responder(res, 503, { erro: "A transcrição de áudio não está configurada. Escreva a sua dúvida." });
       return responder(res, 200, { texto: t.texto || "", status: t.status || "ok" });
     }
@@ -584,9 +592,11 @@ module.exports = async function handler(req, res) {
       const I = await cfgInt(), pNome = primeiroNome(acesso);
       let saudacao = String(I.saudacao || "").replace(/\{nome\}/g, pNome).replace(/\{assistente\}/g, I.nome).replace(/,\s*!/, "!").replace(/^Olá\s*!/, "Olá!");
       // 13/12/2026: a abertura sempre chama a pessoa pelo nome.
-      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Em que posso te ajudar? Pode digitar ou mandar um áudio.` : "Em que posso te ajudar? Pode digitar ou mandar um áudio.";
+      if (!saudacao) saudacao = pNome ? `Oi, ${pNome}! Em que posso te ajudar?` : "Em que posso te ajudar?";
       else if (pNome && saudacao.indexOf(pNome) < 0) saudacao = `Oi, ${pNome}! ` + saudacao.replace(/^(Olá|Oi)[!,.]?\s*/i, "");
       Object.assign(ap, { interno: { nome: I.nome, saudacao, respostaEmAudio: I.respostaEmAudio } });
+      // 16/12/2026: retornos das perguntas que o assistente não soube (mesmo para quem não tem push).
+      try { ap.retornos = await Lacunas.retornosDe(email); } catch (e) { ap.retornos = []; }
       return responder(res, 200, Object.assign({ areas: FERRAMENTAS.filter((f) => f.pode(acesso)).map((f) => f.area), limite: MAX_DIA, usadas: (await usoDoDia(email)).n }, ap));
     }
     // 13/12/2026: perguntas sem resposta (pop-up do Integra para quem responde, padrão israel@).
@@ -596,10 +606,20 @@ module.exports = async function handler(req, res) {
       let claude = null;
       if (process.env.ANTHROPIC_API_KEY) { const An = require("@anthropic-ai/sdk"); claude = new (An.default || An)({ maxRetries: 1, timeout: 40000 }); }
       const o = await Lacunas.responder(acesso, corpo, { claude, ferramentas: FERRAMENTAS.map((f) => f.def) });
-      if (o.aprendido && o.aprendido.custo_usd) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, o.aprendido.custo_usd);
+      const custoAp = ((o.aprendido && o.aprendido.custo_usd) || 0) + (o.retorno_custo_usd || 0);
+      if (custoAp) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, custoAp);
       return responder(res, 200, o);
     }
-    if (corpo.acao === "lacuna-roadmap") return responder(res, 200, await Lacunas.paraRoadmap(acesso, corpo));
+    if (corpo.acao === "lacuna-roadmap") {
+      // 16/12/2026: o Claude organiza a nota para o retorno de quem perguntou (sem termos técnicos).
+      let claude = null;
+      if (process.env.ANTHROPIC_API_KEY) { const An = require("@anthropic-ai/sdk"); claude = new (An.default || An)({ maxRetries: 1, timeout: 30000 }); }
+      const o = await Lacunas.paraRoadmap(acesso, corpo, { claude });
+      if (o.retorno_custo_usd) await registrarUso(await usoDoDia("_aprender"), "_aprender:" + email, o.retorno_custo_usd);
+      return responder(res, 200, o);
+    }
+    // 16/12/2026: retorno lido por quem perguntou.
+    if (corpo.acao === "lacuna-retorno-lido") return responder(res, 200, await Lacunas.retornoLido(email, corpo.id));
     // Roadmap (Segurança › Roadmap): lista e alteração dos itens.
     if (corpo.acao === "roadmap-listar") return responder(res, 200, await require("./roadmap").listar(acesso, Lacunas.responsaveis));
     if (corpo.acao === "roadmap-salvar") return responder(res, 200, await require("./roadmap").salvar(acesso, corpo, Lacunas.responsaveis, require("../../lib/push")));
@@ -630,6 +650,8 @@ module.exports = async function handler(req, res) {
     // 14/12/2026: Base de conhecimento › Aprendido pelos assistentes (receitas). Ver: administrador ou quem edita a Base.
     if (corpo.acao === "receitas-listar" || corpo.acao === "receitas-salvar") {
       if (!acesso.admin && !acesso.temChave("mod_cfg_app_cliente")) return responder(res, 403, { erro: "Sem permissão para a Base de conhecimento." });
+      // 16/12/2026: salvar exige "Editar" nas Configurações gerais do app.
+      if (corpo.acao === "receitas-salvar" && !acesso.admin && !acesso.temExata("sub_cfg_app_geral_editar")) return responder(res, 403, { erro: "Seu perfil não tem Editar nas Configurações gerais do app." });
       const IaR = require("../../lib/ia-receitas");
       return responder(res, 200, corpo.acao === "receitas-listar" ? await IaR.listar() : await IaR.salvar(corpo, email));
     }
@@ -684,7 +706,7 @@ module.exports = async function handler(req, res) {
     await require("../../lib/claude-uso").porModelo(out._usos);
     delete out._usos;
     await registrarPergunta(corpo.pergunta, out);
-    if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta)); out.lacuna = !!lc.item; }
+    if (ehLacuna(out)) { const lc = await Lacunas.registrar(acesso, limparTexto(corpo.pergunta), { contexto: (Array.isArray(corpo.historico) ? corpo.historico : []).slice(-6), resposta: out.resposta }); out.lacuna = !!lc.item; }
     if ((out.ensinados_usados || []).length) out.apoio = await Lacunas.anexos(out.ensinados_usados).catch(() => []);
     console.log("[pergunte] " + JSON.stringify({ email, ferramentas: out.ferramentas, custo_usd: out.custo_usd, relatorio: !!out.relatorio, tarefa: out.tarefa, modelos: out.modelos, subiu: out.subiu }));
     // A troca de modelo é interna: o app não recebe qual modelo respondeu nem se subiu de degrau.

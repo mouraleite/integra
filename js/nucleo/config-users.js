@@ -489,7 +489,7 @@ const ConfigUsersApp = {
             { id: "dashboard", label: "Dashboard", permBase: "sub_fin_cr_dashboard" },
             { id: "fila_cobranca", label: "Fila de Cobrança" },
             { id: "importar_acionamentos", label: "Importar acionamentos" },
-            { id: "central_email", label: "Central de e-mail" },
+            { id: "central_email", label: "Central de Comunicados" },
             { id: "agenda", label: "Agenda do Operador" },
             { id: "zero_paid", label: "Clientes 0% Pago" },
             { id: "notificacoes", label: "Notificações" },
@@ -649,6 +649,9 @@ const ConfigUsersApp = {
       submodules: [
         { name: "Painel do SDR", key: "sub_sdr_painel", actions: [{ id: "painel", label: "Painel do SDR", permBase: "sub_sdr_geral_painel" }] },
         { name: "Reativação de carteira", key: "sub_sdr_reativacao", actions: [{ id: "reativacao", label: "Reativação de carteira", permBase: "sub_sdr_geral_reativacao" }] },
+        { name: "Oportunidades de revenda", key: "sub_sdr_revenda", actions: [{ id: "revenda", label: "Oportunidades de revenda (quitaram o lote)", permBase: "sub_sdr_geral_revenda" }] },
+        { name: "Vendas SDR", key: "sub_sdr_vendas", actions: [{ id: "vendas", label: "Vendas SDR (reservas e vendas de origem SDR)", permBase: "sub_sdr_geral_vendas" }] },
+        { name: "Fila de espera", key: "sub_sdr_fila", actions: [{ id: "fila", label: "Fila de espera (aviso de lote disponível)", permBase: "sub_sdr_geral_fila" }] },
         { name: "Black list", key: "sub_com_black_list", actions: [{ id: "black_list", label: "Black list (diagnóstico do cliente)", permBase: "sub_com_geral_black_list" }] }
       ]
     },
@@ -686,7 +689,8 @@ const ConfigUsersApp = {
           { id: "auditoria_login", label: "Auditoria do Login Sienge", permBase: "sub_seg_geral_auditoria_login" },
           { id: "consumo_api", label: "Consumo de API", permBase: "sub_seg_geral_consumo_api" },
           { id: "usuarios_online", label: "Usuários online", permBase: "sub_seg_geral_usuarios_online" },
-          { id: "alertas_popup", label: "Alertas automáticos", permBase: "sub_seg_geral_alertas_popup" }
+          { id: "alertas_popup", label: "Alertas automáticos", permBase: "sub_seg_geral_alertas_popup" },
+          { id: "saude_rotinas", label: "Saúde das rotinas", permBase: "sub_seg_geral_saude_rotinas" }
         ] }
       ]
     },
@@ -695,6 +699,13 @@ const ConfigUsersApp = {
       submodules: [{ name: "Suporte", key: "sub_suporte_geral", actions: [
         { id: "chamados", label: "Suporte interno (pedidos das pessoas)" },
         { id: "agente", label: "Suporte agente (perguntas que o bot não soube + melhorias)", permBase: "sub_seg_geral_roadmap" }
+      ] }]
+    },
+    {
+      // 16/12/2026: o menu "Configurações gerais do app" (app de gestão e do cliente) passa a ter permissão própria.
+      name: "Configurações gerais do app", icon: "smartphone", key: "mod_cfg_app_cliente",
+      submodules: [{ name: "App", key: "sub_cfg_app_geral", actions: [
+        { id: "geral", label: "Configurações gerais do app (segurança, assistente, base de conhecimento)" }
       ] }]
     },
     {

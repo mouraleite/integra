@@ -209,6 +209,9 @@ async function rotina(opts) {
     await C().registrar(a.cpf, "envio_auto", a.titulo, { id: a.id, tipo: a.tipo, ok: res.ok, status: res.status });
     if (res.ok) out.enviados++; else out.falhas++;
   }
+  // 15/12/2026: e-mail diário dos follow-ups vencidos do SDR (Oportunidades de revenda), na mesma rotina.
+  try { out.sdrFollowup = await require("./sdr-followup").rodar(db); }
+  catch (e) { out.sdrFollowup = { enviado: false, erro: String((e && e.message) || e).slice(0, 160) }; }
   return out;
 }
 

@@ -124,6 +124,8 @@ async function handler(req, res) {
 /* Termo assinado: anexa no cliente no Sienge e grava a alteração. Devolve o que gravar em clicksign.cadastro. */
 async function concluir(row, cs, o) {
   o = o || {};
+  // 16/12/2026: fluxos do assistente (endereço, telefone, e-mail) têm etapas e gravação próprias.
+  if (cs.cadastro && cs.cadastro.fluxo) return require("./cliente-cadastro-bot").assinado(row, cs, o);
   const c = cs.cadastro, d = D(), db = supabaseAdmin();
   const res = { aplicadoEm: new Date().toISOString() };
   try {

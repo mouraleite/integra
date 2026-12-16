@@ -842,3 +842,11 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 
 /* 14/12/2026 (Z128): etapas da alteração cadastral */
 .dd-passos{margin:8px 0 4px;padding-left:20px;font-size:.9rem}.dd-passos li{color:#64748b;margin:2px 0}.dd-passos li.on{color:#105436;font-weight:700}
+/* 16/12/2026: troca de endereço, telefone e e-mail (Meus pedidos e Meus dados). */
+.cad-barra span { font-size: .62rem; }
+.cad-hist { list-style: none; margin: 4px 0 6px; padding: 0; font-size: .74rem; color: #475569; }
+.cad-hist li { padding: 2px 0; border-bottom: 1px dashed #e2e8f0; }
+.cad-chk { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; font-size: .9rem; }
+.cad-chk input { margin-top: 3px; width: 18px; height: 18px; }
+.cad-olho { background: none; border: 0; font-size: 1rem; cursor: pointer; padding: 0 4px; vertical-align: middle; }
+.cad-par { margin-top: 10px; }

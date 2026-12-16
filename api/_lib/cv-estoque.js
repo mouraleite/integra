@@ -8,8 +8,10 @@
      Progresso da leitura em comercial/cv_leitura.
 
    /api/cv-estoque  (login do Integra, conferido no gateway)
-     GET ?acao=divergencias | ?acao=reservas      -> documento gravado
+     GET ?acao=disponiveis                        -> unidades à venda no CV por empreendimento (Painel do SDR)
+     GET ?acao=divergencias | ?acao=reservas      -> documento gravado (reservas: em andamento em l; vendas do SDR em vsdr)
      GET ?acao=campos     (só administrador)      -> nomes dos campos do CV e valores das situações (sem dados pessoais)
+     GET ?acao=campos-leads (só administrador)    -> campos de responsável dos leads das vendas SDR da planilha do RH
      POST { acao: "rodar" } (só administrador)    -> roda uma parte da leitura agora
      POST { acao: "atualizar" } (quem vê Reservas CV) -> lê as reservas agora (freio de 5 min e trava contra leitura dupla)
    Credenciais do CV só nas variáveis da Vercel (api/_lib/cvcrm-proxy.js). */
@@ -23,7 +25,7 @@ const { dados } = require("../../lib/dados-servidor");
 const { adminDoPedido, cadastrosAtivos } = require("../../lib/integra-auth");
 
 const COL = "comercial";
-const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas";
+const DOC_LEITURA = "cv_leitura", DOC_DIV = "cv_divergencias", DOC_RES = "cv_reservas", DOC_DISP = "cv_disponiveis";
 const ORCAMENTO_MS = 45000;
 const RESERVAS_CADA_MS = 2 * 3600 * 1000;
 const POR_PAGINA = 500;
@@ -109,12 +111,15 @@ async function rodar(opcoes) {
   const R0 = L.reservas;
   const reservasDevidas = o.parte === "reservas" || !R0 || !R0.feito || agora - new Date(R0.em || 0) >= RESERVAS_CADA_MS || (o.forcar && o.parte !== "unidades");
   if (reservasDevidas && o.parte !== "unidades") {
-    if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], feito: false };
+    if (!R0 || R0.feito) L.reservas = { em: agora.toISOString(), pagina: 0, total: null, l: [], v: [], feito: false };
     const R = L.reservas;
     try {
       // 12/12/2026: cada reserva leva o detalhe (campos do CV sem dados pessoais) e as cores de situação que vierem nela.
       await lerPaginas("/v1/cvdw/reservas", R, (lista) => {
         R.cores = Object.assign(R.cores || {}, Core.coresDasReservas(lista));
+        // 15/12/2026: vendas do SDR dos últimos 24 meses (tela SDR › Vendas SDR), na mesma leitura.
+        const desdeSdr = (Number(hoje.slice(0, 4)) - 2) + hoje.slice(4, 7) + "-01";
+        lista.forEach((x) => { const v = Core.compactarVendaSdr(x, desdeSdr); if (v) (R.v = R.v || []).push(v); });
         lista.forEach((x) => { if (Core.emAndamento(x)) R.l.push(Core.compactarReserva(x).concat([Core.detalheReserva(x), String(x.tipovenda || "").slice(0, 60), String(x.midia || "").slice(0, 60)])); });
       }, fim, o);
     } catch (e) { log.erro = e.message; }
@@ -122,9 +127,9 @@ async function rodar(opcoes) {
     log.pagina = R.pagina; log.total = R.total; log.feito = !!R.feito;
     if (R.feito) {
       if (!L.workflow || L.workflow.dia !== hoje) { try { L.workflow = Object.assign({ dia: hoje }, await workflow(o)); } catch (e) { L.workflow = { dia: hoje, erro: e.message }; } }
-      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
+      await (o.gravar || gravarDoc)(DOC_RES, { em: agora.toISOString(), l: R.l, vsdr: R.v || [], cores: R.cores || {}, workflow: (L.workflow && L.workflow.lista) || null, workflowFonte: (L.workflow && L.workflow.endpoint) || "" });
       log.emAndamento = R.l.length; log.em = agora.toISOString();
-      R.l = [];
+      R.l = []; R.v = [];
     }
     log.etapa = "reservas";
     if (!R.feito || o.parte === "reservas" || Date.now() > fim - 10000) { await salvar(); return log; }
@@ -152,6 +157,8 @@ async function rodar(opcoes) {
         await (o.push || push).enviar(email, { titulo: novos.length + (novos.length === 1 ? " divergência nova" : " divergências novas") + " Sienge × CV", corpo: novos.slice(0, 3).map((i) => i.unidade + " (" + (i.tipo === "cv_vendida" ? "vendida no CV" : "vendida no Sienge") + ")").join(", "), url: "/vistoria-app/#estoque", tag: "cv-divergencia" });
       }
     }
+    // 15/12/2026: unidades à venda no CV (fonte do estoque do Painel do SDR).
+    try { await (o.gravar || gravarDoc)(DOC_DISP, { em: agora.toISOString(), dia: hoje, e: Core.disponiveisCv(U.m) }); } catch (e) { log.erroDisp = e.message; }
     U.m = {}; // o mapa não precisa ficar guardado depois da comparação
   }
   await salvar();
@@ -193,6 +200,66 @@ async function camposCorretores(o) {
       chaves.filter((k) => /cpf|documento|email|e_mail/i.test(k)).forEach((k) => { preenchidos[k] = lista.filter((x) => x[k] != null && String(x[k]).trim() !== "").length; });
       out.push({ caminho, registros: lista.length, paginas: j.total_de_paginas || null, campos: chaves, valoresSituacao: valores, preenchidos });
     } catch (e) { out.push({ caminho, erro: String(e.message || e).slice(0, 120) }); }
+  }
+  return out;
+}
+
+/* 15/12/2026: quem é a pessoa do SDR de cada venda. A reserva do CV não traz; o lead traz. Sondagem dos leads das vendas
+   SDR da planilha do RH (novembro/2026, uma pessoa só): só nomes de campos e valores de campos de responsável
+   (usuário, gestor, SDR, atendente, corretor...), nunca dados do cliente. Grava em comercial/cv_campos_leads. */
+const RESERVAS_RH_SDR = ["16546", "16567", "16621", "16664", "16671", "16789", "16838"];
+const CAMPO_RESPONSAVEL = /usuario|gestor|sdr|atend|respons|corretor|captad|dono|equipe|fila|imobili|origem|midia|canal|data_cad|data_atribu|data_venda|situac/i;
+function resumoLead(x) {
+  if (!x || typeof x !== "object") return null;
+  const campos = Object.keys(x), valores = {};
+  campos.forEach((k) => {
+    const v = x[k];
+    if (v == null || Core.PESSOAL.test(k) || /^(nome|cliente)/i.test(k) && !/corretor|gestor|usuario|sdr|imobili|respons|atend/i.test(k)) return;
+    if (!CAMPO_RESPONSAVEL.test(k)) return;
+    valores[k] = typeof v === "object" ? JSON.stringify(v).slice(0, 200) : String(v).slice(0, 80);
+  });
+  return { campos, valores };
+}
+async function sondarLeads(o) {
+  o = o || {};
+  const req = o.cv || cvRequest;
+  const doc = (await lerDoc(DOC_RES)) || {};
+  const vendas = (doc.vsdr || []).filter((v) => RESERVAS_RH_SDR.includes(String(v[0])));
+  const out = { em: new Date().toISOString(), reservas: vendas.map((v) => ({ reserva: v[0], dataVenda: v[1], dataCadastro: v[11] || "", idlead: v[10] || "" })), caminhos: [], leads: [] };
+  const ids = vendas.map((v) => v[10]).filter(Boolean);
+  const pegaLista = (j) => (Array.isArray(j) ? j : j && (Array.isArray(j.dados) ? j.dados : Array.isArray(j.data) ? j.data : Array.isArray(j.leads) ? j.leads : null));
+  const umLead = (j, id) => {
+    const l = pegaLista(j);
+    if (l) return l.find((x) => String(x.idlead || x.id || "") === String(id)) || null;
+    if (j && typeof j === "object") { const d = j.dados || j.data || j.lead || j; return d && typeof d === "object" && !Array.isArray(d) ? d : null; }
+    return null;
+  };
+  if (!ids.length) { out.aviso = "As vendas da planilha ainda não têm idlead; rode a leitura das reservas antes."; return out; }
+  const tentativas = [
+    (id) => ["/v1/comercial/leads/" + id, {}],
+    (id) => ["/v1/comercial/leads", { idlead: id }],
+    (id) => ["/v1/cvdw/leads", { idlead: id, pagina: 1, registros_por_pagina: 50 }],
+    (id) => ["/v1/cadastros/leads/" + id, {}]
+  ];
+  let usar = null;
+  for (const t of tentativas) {
+    const [caminho, q] = t(ids[0]);
+    try {
+      const r = await req(caminho, q);
+      const l = r.json ? umLead(r.json, ids[0]) : null;
+      const lista = r.json ? pegaLista(r.json) : null;
+      out.caminhos.push({ caminho, status: r.status, achou: !!(l && String(l.idlead || l.id || "") === String(ids[0])), itens: lista ? lista.length : null, campos: l ? Object.keys(l).slice(0, 120) : [] });
+      if (!usar && l && String(l.idlead || l.id || "") === String(ids[0])) usar = t;
+    } catch (e) { out.caminhos.push({ caminho, erro: String(e.message || e).slice(0, 120) }); }
+    await esperar(1200);
+  }
+  if (usar) {
+    for (const id of ids) {
+      const [caminho, q] = usar(id);
+      try { const r = await req(caminho, q); out.leads.push(Object.assign({ idlead: id, status: r.status }, resumoLead(umLead(r.json, id)) || {})); }
+      catch (e) { out.leads.push({ idlead: id, erro: String(e.message || e).slice(0, 120) }); }
+      await esperar(1200);
+    }
   }
   return out;
 }
@@ -240,7 +307,7 @@ async function podeReservas(req, email, sb) {
   if (!perfis.length) return false;
   const r = await (sb || supabaseAdmin()).from("perfis").select("permissoes").in("nome", perfis);
   if (r.error) throw new Error(r.error.message);
-  return (r.data || []).some((p) => p && p.permissoes && ["_acessar", "_visualizar", "_editar"].some((a) => p.permissoes["sub_com_geral_dashboard" + a] === true));
+  return (r.data || []).some((p) => p && p.permissoes && ["_acessar", "_visualizar", "_editar"].some((a) => (p.permissoes["sub_com_geral_dashboard" + a] === true || p.permissoes["sub_sdr_geral_vendas" + a] === true)));
 }
 
 module.exports = async function handler(req, res) {
@@ -255,6 +322,11 @@ module.exports = async function handler(req, res) {
         const c = await lerDoc("cv_campos_corretores");
         if (Date.now() - t0 < 35000 && (!c || Date.now() - Date.parse(c.em || 0) > 7 * 864e5)) await gravarDoc("cv_campos_corretores", { em: new Date().toISOString(), corretores: await camposCorretores({}) });
       } catch (e) { console.warn("[cv-estoque] campos corretores: " + e.message); }
+      // 15/12/2026: sondagem dos leads das vendas SDR da planilha do RH (quem é a pessoa do SDR), até achar.
+      try {
+        const s = await lerDoc("cv_campos_leads");
+        if (Date.now() - t0 < 30000 && (!s || !(s.leads || []).length && Date.now() - Date.parse(s.em || 0) > 25 * 60000)) await gravarDoc("cv_campos_leads", await sondarLeads({}));
+      } catch (e) { console.warn("[cv-estoque] campos leads: " + e.message); }
       return res.status(200).json(r);
     }
     const email = String(req.integraEmail || "").trim().toLowerCase();
@@ -262,6 +334,7 @@ module.exports = async function handler(req, res) {
     const metodo = String(req.method || "").toUpperCase();
     const acao = String((req.query && req.query.acao) || "");
     if (metodo === "GET" && acao === "divergencias") return res.status(200).json((await lerDoc(DOC_DIV)) || { vazio: true });
+    if (metodo === "GET" && acao === "disponiveis") return res.status(200).json((await lerDoc(DOC_DISP)) || { vazio: true });
     if (metodo === "GET" && acao === "reservas") return res.status(200).json((await lerDoc(DOC_RES)) || { vazio: true });
     const corpo = metodo === "POST" ? await lerBody(req) : {};
     if (metodo === "POST" && corpo.acao === "atualizar") {
@@ -271,6 +344,7 @@ module.exports = async function handler(req, res) {
     const admin = await adminDoPedido(req, email).catch(() => false);
     if (!admin) return res.status(403).json({ error: "Só o administrador." });
     if (metodo === "GET" && acao === "campos") return res.status(200).json(await campos());
+    if (metodo === "GET" && acao === "campos-leads") { const r = await sondarLeads(); await gravarDoc("cv_campos_leads", r); return res.status(200).json(r); }
     if (metodo === "POST") { const b = corpo; if (b.acao === "rodar") return res.status(200).json(await rodar({ forcar: true, parte: b.parte === "reservas" || b.parte === "unidades" ? b.parte : undefined, orcamentoMs: 40000 })); }
     return res.status(400).json({ error: "Ação desconhecida." });
   } catch (e) {
@@ -280,5 +354,6 @@ module.exports = async function handler(req, res) {
 };
 module.exports.rodar = rodar;
 module.exports.campos = campos;
+module.exports.sondarLeads = sondarLeads;
 module.exports.atualizar = atualizar;
 module.exports.podeReservas = podeReservas;

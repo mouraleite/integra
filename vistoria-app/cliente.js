@@ -1087,15 +1087,29 @@
     api("cadastro").then((d) => dadosVer(d)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
   }
   // 11/12/2026: Minha conta mostra os dados direto (sem "Atualizar meus dados"); tocar num bloco abre a edição.
+  // 16/12/2026: e-mail, telefone e endereço aparecem com *** ; o olho mostra o dado inteiro.
+  const mascEmail = (e) => { const m = /^(.)(.*)(@.*)$/.exec(String(e || "")); return m ? m[1] + "***" + m[3] : ""; };
+  const mascFone = (p) => { const t = foneFmt(p); return t.replace(/\d(?=[\d-]{4})/g, "*"); };
+  const mascEnd = (a) => (a && a.rua ? "*** " + [[a.cidade, a.uf].filter(Boolean).join("/")].filter(Boolean).join("") : "");
+  const comOlho = (oculto, aberto) => oculto ? `<span class="cad-m" data-aberto="${esc(aberto)}">${esc(oculto)}</span> <span role="button" tabindex="0" class="cad-olho" data-olho aria-label="Mostrar">👁️</span>` : "";
+  function ligarOlhos(raiz) {
+    raiz.querySelectorAll("[data-olho]").forEach((o) => { o.onclick = (ev) => {
+      ev.stopPropagation(); ev.preventDefault();
+      const m = o.previousElementSibling; if (!m) return;
+      const ab = m.getAttribute("data-aberto"), oc = m.getAttribute("data-oculto");
+      if (oc == null) { m.setAttribute("data-oculto", m.textContent); m.textContent = ab; o.textContent = "🙈"; }
+      else { m.textContent = oc; m.removeAttribute("data-oculto"); o.textContent = "👁️"; }
+    }; });
+  }
   function htmlBlocosDados(d) {
     const bloco = (id, ic, tit, val) => est.previa
       ? `<div class="cd-linha"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado</span>`}</span></span></div>`
       : `<button type="button" class="cd-linha" data-edc="${id}"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</span></span><span class="cd-alt">Alterar</span></button>`;
     // 11/12/2026: sem faixa "Está tudo certo" em Minha conta; a conferência anual fica só no chat (12 meses sem atualizar).
     return `<div class="cd-tit">Meus dados</div>
-      ${bloco("email", "✉️", "E-mail", esc(d.email))}
-      ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
-      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}`;
+      ${bloco("email", "✉️", "E-mail", comOlho(mascEmail(d.email), d.email))}
+      ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${comOlho(mascFone(p), foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
+      ${bloco("endereco", "🏠", "Endereço", comOlho(mascEnd(d.endereco), endTxt(d.endereco)))}`;
   }
   // 11/12/2026: confirmação anual (servidor: cadastro.confirmar; no simulador, uma vez por sessão para testar).
   function precisaConfirmar() {
@@ -1116,7 +1130,7 @@
       catch (e) { box.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
     }
     const b2 = document.getElementById("conta-dados"); if (!b2) return;
-    b2.innerHTML = htmlBlocosDados(est.cadastro);
+    b2.innerHTML = htmlBlocosDados(est.cadastro); ligarOlhos(b2);
     b2.querySelectorAll("[data-edc]").forEach((b) => { b.onclick = () => { painel("Meus dados", ""); dadosEditar(est.cadastro, b.getAttribute("data-edc")); }; });
   }
   function dadosVer(d, aviso) {
@@ -1125,10 +1139,11 @@
       ? `<div class="dd-bloco"><div class="dd-cab"><span>${ic}</span><b>${tit}</b></div><div class="dd-val">${val || `<span class="sub">Não informado</span>`}</div></div>`
       : `<button type="button" class="dd-bloco dd-toque" data-ed="${id}"><div class="dd-cab"><span>${ic}</span><b>${tit}</b><span class="dd-alt">Alterar ›</span></div><div class="dd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</div></button>`;
     corpoPainel(`${aviso || ""}<p class="sub">Mantenha seus dados em dia para receber boletos, avisos e o contato da nossa equipe. Toque no que quer alterar.</p>
-      ${bloco("email", "✉️", "E-mail", esc(d.email))}
-      ${bloco("telefones", "📱", "Telefones", d.telefones.map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
-      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}
+      ${bloco("email", "✉️", "E-mail", comOlho(mascEmail(d.email), d.email))}
+      ${bloco("telefones", "📱", "Telefones", d.telefones.map((p) => `<div>${comOlho(mascFone(p), foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
+      ${bloco("endereco", "🏠", "Endereço", comOlho(mascEnd(d.endereco), endTxt(d.endereco)))}
       ${est.previa ? `<p class="nota">Visualização da equipe: aqui não se altera o cadastro.</p>` : ""}`, (raiz) => {
+      ligarOlhos(raiz);
       raiz.querySelectorAll("[data-ed]").forEach((b) => { b.onclick = () => dadosEditar(d, b.getAttribute("data-ed")); });
     });
   }
@@ -1152,7 +1167,7 @@
     const a = Object.assign({ cep: "", rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "" }, d.endereco);
     // 11/12/2026: endereço novo só com a foto do comprovante de endereço (vai para o cadastro no Sienge).
     let comprov = null;
-    const htmlComprov = () => `<div class="dd-comp"><b>📷 Comprovante de endereço</b><small class="sub">Obrigatório: conta de luz, água, telefone ou internet dos últimos 3 meses, no seu nome.</small>
+    const htmlComprov = () => `<div class="dd-comp"><b>📷 Comprovante de endereço</b><small class="sub">Obrigatório: conta de luz, água, telefone ou internet dos últimos 3 meses, no seu nome. Tire uma foto ou escolha o arquivo (foto ou PDF de até 3,4 MB).</small>
         ${comprov ? `<div class="ok" style="margin:6px 0">✓ ${esc(comprov.nome)}</div>` : ""}
         <div class="dd-2"><label class="btn sec" style="text-align:center">📷 ${comprov ? "Tirar outra" : "Tirar foto"}<input type="file" id="dd-foto" accept="image/*" capture="environment" hidden></label>
         <label class="btn sec" style="text-align:center">📎 Escolher arquivo<input type="file" id="dd-arq" accept="image/*,application/pdf" hidden></label></div></div>`;
@@ -1173,13 +1188,13 @@
         ${p.principal ? `<small class="dd-pri-tx">★ Telefone principal</small>` : ""}${dup ? `<small class="dd-dup">⚠️ Este número já está na lista. Você pode remover.</small>` : ""}</div>`;
     }).join("");
     const form = () => bloco === "email"
-      ? `${d.email ? `<p class="sub">E-mail atual: <b>${esc(d.email)}</b></p>` : ""}${campo("dd-email", "E-mail novo", "", 'type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com"')}<p class="nota">Vamos mandar um código para o e-mail novo, para confirmar que ele é seu.</p>`
+      ? `${d.email ? `<p class="sub">E-mail atual: <b>${esc(d.email)}</b></p>` : ""}${campo("dd-email", "E-mail novo", "", 'type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com"')}<label class="cad-chk"><input type="checkbox" id="dd-telok"> <span>Meus telefones de cadastro continuam os mesmos${(d.telefones || []).length ? ": " + esc(d.telefones.map(foneFmt).join(", ")) : ""}.</span></label><p class="nota">Vamos mandar um e-mail de teste com um código para o e-mail novo, para confirmar que ele é seu. O e-mail confirmado também vale para avisos e notificações importantes.</p>`
       : bloco === "telefones"
       ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="dd-add" id="dd-mais">＋ Adicionar outro telefone</button>` : ""}`
       : `${campo("dd-cep", "CEP", cepFmt(a.cep), 'inputmode="numeric" maxlength="9" placeholder="00000-000"')}<p class="nota" id="dd-cep-st"></p>
         ${campo("dd-rua", "Rua", a.rua)}<div class="dd-2">${campo("dd-numero", "Número", a.numero)}${campo("dd-compl", "Complemento", a.complemento)}</div>
         ${campo("dd-bairro", "Bairro", a.bairro)}<div class="dd-2">${campo("dd-cidade", "Cidade", a.cidade)}<div class="campo"><label for="dd-uf">UF</label><select id="dd-uf"><option value=""></option>${UFS.map((u) => `<option${a.uf === u ? " selected" : ""}>${u}</option>`).join("")}</select></div></div>
-        <div id="dd-comp-box">${htmlComprov()}</div>`;
+        <div id="dd-comp-box">${htmlComprov()}</div><div id="dd-par-box"></div>`;
     const titulos = { email: "Alterar e-mail", telefones: "Alterar telefones", endereco: "Alterar endereço" };
     const render = () => corpoPainel(`<div class="an-passo">${titulos[bloco]}</div>${form()}<div id="dd-erro"></div>
       <div class="acoes an-acoes"><button type="button" class="btn sec" id="dd-voltar">Voltar</button><button type="button" class="btn" id="dd-salvar">${bloco === "email" ? "Enviar código" : "Salvar"}</button></div>`, ligar);
@@ -1231,6 +1246,16 @@
         const dd = dados(raiz);
         if (bloco === "endereco" && !dd.comprovante) { b.disabled = false; b.textContent = rot; return mostraErro(raiz, "Tire uma foto do comprovante de endereço para continuar."); }
         const comp = dd.comprovante; delete dd.comprovante;
+        // 16/12/2026: troca pelo fluxo registrado (comprovante conferido, código, termo na Clicksign e etapas em Meus pedidos).
+        if (!est.previa) {
+          try {
+            const par = raiz.querySelector("#dd-par");
+            const r = await trocaCadastro(d, bloco, dd, comp, { parentesco: par ? par.value.trim() : "", telefonesOk: !!(raiz.querySelector("#dd-telok") || {}).checked });
+            if (r && r.parentesco) raiz.querySelector("#dd-par-box").innerHTML = `<div class="campo cad-par"><label for="dd-par">Não tem comprovante no seu nome? Diga o seu parentesco com ${esc(r.titular || "o titular")}</label><input id="dd-par" placeholder="Ex.: mãe, pai, cônjuge, filho"></div>`;
+            if (r && r.erro) { b.disabled = false; b.textContent = rot; mostraErro(raiz, r.erro); }
+          } catch (e) { b.disabled = false; b.textContent = rot; mostraErro(raiz, e.message); }
+          return;
+        }
         try {
           const o = await api("cadastro-salvar", Object.assign({ bloco, dados: dd }, comp ? { comprovante: comp } : {}));
           if (o.confirmar) return confirmarEmail(d, dd, o);
@@ -1254,6 +1279,94 @@
       };
       c.focus();
     });
+  }
+  /* 16/12/2026: troca de endereço, telefone e e-mail pelo fluxo registrado (api/_lib/cliente-cadastro-bot.js).
+     Volta {erro} para mostrar no formulário ou segue para a próxima tela. */
+  const FLUXO_DO_BLOCO = { endereco: "endereco", telefones: "telefone", email: "email" };
+  const conversaRecente = () => { try { return (lerChat().msgs || []).slice(-30).map((m) => ({ papel: m.papel, texto: m.texto || "" })); } catch (e) { return []; } };
+  async function trocaCadastro(d, bloco, dd, comp, extra) {
+    const fluxo = FLUXO_DO_BLOCO[bloco], conversa = conversaRecente();
+    if (fluxo === "endereco" && !comp) return { erro: "Tire uma foto do comprovante de endereço para continuar." };
+    const ini = await api("cad-iniciar", { fluxo, conversa });
+    if (!ini.ok) return { erro: ini.motivo || "Não foi possível pedir a troca agora." };
+    const pedido = ini.pedido, et = ini.etapa;
+    const podeSeguir = et === "pedido" || (fluxo === "endereco" && et === "comprovante");
+    if (!podeSeguir) return trocaAndamento(d, bloco, fluxo, pedido, et);
+    if (fluxo === "endereco") {
+      const o = await api("cad-end-comprovante", { pedido, endereco: dd.endereco, arquivo: { base64: comp.base64 }, parentesco: extra.parentesco || "", conversa });
+      if (!o.ok) return o.motivo === "titular" ? { erro: o.texto, parentesco: true, titular: o.titular } : { erro: o.texto || "Não foi possível conferir o comprovante." };
+      return trocaCanais(d, pedido, o.texto);
+    }
+    if (fluxo === "telefone") {
+      const o = await api("cad-tel-codigo", { pedido, telefones: dd.telefones, conversa });
+      if (!o.ok) return { erro: o.texto || "Não foi possível enviar o código." };
+      return trocaCodigo(d, bloco, pedido, "cad-tel-confirmar", `Enviamos um código de 6 dígitos para o seu e-mail <b>${esc(o.enviadoPara)}</b>. Ele vale por ${esc(o.validadeMin)} minutos.`);
+    }
+    const o = await api("cad-email-teste", { pedido, email: dd.email, telefonesOk: !!extra.telefonesOk, conversa });
+    if (!o.ok) return { erro: o.texto || "Não foi possível enviar o e-mail de teste." };
+    return trocaCodigo(d, bloco, pedido, "cad-email-confirmar", `Enviamos um <b>e-mail de teste</b> com um código de 6 dígitos para <b>${esc(o.enviadoPara)}</b>. Ele vale por ${esc(o.validadeMin)} minutos. Veja também a caixa de spam.`);
+  }
+  function trocaFim(texto, ok) {
+    est.pedidos = null;
+    corpoPainel(`<div class="${ok ? "ok" : "nota"}">${esc(texto)}</div>
+      <div class="acoes an-acoes"><button type="button" class="btn" id="cad-ped">Ver em Meus pedidos</button></div>`, (raiz) => { raiz.querySelector("#cad-ped").onclick = painelPedidos; });
+  }
+  function trocaAndamento(d, bloco, fluxo, pedido, et) {
+    corpoPainel(`<div class="nota">Você já tem um pedido desta troca em andamento. Acompanhe as etapas em <b>Meus pedidos</b>.</div><div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="cad-canc">Cancelar e pedir de novo</button><button type="button" class="btn" id="cad-ped">Ver em Meus pedidos</button></div>`, (raiz) => {
+      raiz.querySelector("#cad-ped").onclick = painelPedidos;
+      raiz.querySelector("#cad-canc").onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { await api("cad-cancelar", { pedido }); est.pedidos = null; dadosEditar(d, bloco); }
+        catch (e) { b.disabled = false; raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+    });
+    return {};
+  }
+  function trocaCanais(d, pedido, texto) {
+    const fones = (d.telefones || []).map(foneFmt).join(", ");
+    corpoPainel(`<div class="ok">${esc(texto)}</div>
+      <label class="cad-chk"><input type="checkbox" id="cad-em"> <span>Meu e-mail <b>${esc(d.email || "(não cadastrado)")}</b> está certo.</span></label>
+      <label class="cad-chk"><input type="checkbox" id="cad-tel"> <span>Meus telefones <b>${esc(fones || "(não cadastrados)")}</b> estão certos.</span></label>
+      <div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="cad-mudar">Preciso corrigir</button><button type="button" class="btn" id="cad-ok">Confirmar e receber o termo</button></div>`, (raiz) => {
+      const enviar = async (b, emailOk, telefonesOk) => {
+        b.disabled = true; const rot = b.textContent; b.textContent = "Enviando…";
+        try {
+          const o = await api("cad-end-canais", { pedido, emailOk, telefonesOk });
+          if (o.ok) return trocaFim(o.texto, true);
+          if (o.corrigir) return corpoPainel(`<div class="nota">${esc(o.texto)}</div><div class="acoes an-acoes">${o.corrigir.map((c) => `<button type="button" class="btn" data-cor="${c === "email" ? "email" : "telefones"}">${c === "email" ? "✉️ Alterar e-mail" : "📱 Alterar telefone"}</button>`).join("")}</div>`,
+            (r2) => r2.querySelectorAll("[data-cor]").forEach((x) => { x.onclick = () => dadosEditar(d, x.getAttribute("data-cor")); }));
+          trocaFim(o.texto, false);
+        } catch (e) { b.disabled = false; b.textContent = rot; raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+      raiz.querySelector("#cad-ok").onclick = (ev) => {
+        const em = raiz.querySelector("#cad-em").checked, tel = raiz.querySelector("#cad-tel").checked;
+        if (!em || !tel) { raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">Marque as duas confirmações ou toque em "Preciso corrigir".</div>`; return; }
+        enviar(ev.currentTarget, true, true);
+      };
+      raiz.querySelector("#cad-mudar").onclick = (ev) => enviar(ev.currentTarget, raiz.querySelector("#cad-em").checked, raiz.querySelector("#cad-tel").checked);
+    });
+    return {};
+  }
+  function trocaCodigo(d, bloco, pedido, acao, texto) {
+    corpoPainel(`<div class="an-passo">Digite o código</div><p class="sub">${texto}</p>
+      <div class="campo"><label for="dd-cod">Código</label><input id="dd-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="dd-cod"></div><div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="dd-voltar">Voltar</button><button type="button" class="btn" id="dd-ok">Confirmar</button></div>`, (raiz) => {
+      const c = raiz.querySelector("#dd-cod"); c.oninput = () => { c.value = so(c.value).slice(0, 6); };
+      raiz.querySelector("#dd-voltar").onclick = () => dadosEditar(d, bloco);
+      raiz.querySelector("#dd-ok").onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true; b.textContent = "Confirmando…";
+        const erro = (m) => { b.disabled = false; b.textContent = "Confirmar"; raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(m)}</div>`; };
+        try {
+          const o = await api(acao, { pedido, codigo: c.value, conversa: conversaRecente() });
+          if (o.codigoErrado) return erro(o.texto);
+          trocaFim(o.texto || "Recebido.", !!o.ok);
+        } catch (e) { erro(e.message); }
+      };
+      c.focus();
+    });
+    return {};
   }
   /* 13/12/2026: Minha conta › Envios e lembretes. Lista o que está agendado (pausar, retomar, excluir) e cria um novo. */
   async function painelAgenda() {
@@ -1434,6 +1547,49 @@
   }
   /* 11/12/2026: a fala do cliente vai até 1 minuto. O botão mostra o tempo que falta e, aos 60 s, para sozinho
      (o que foi dito até ali é enviado). Devolve a função que desliga o relógio. */
+  // 15/12/2026: o reconhecimento do celular parou de devolver texto em alguns aparelhos ("falo e nada volta").
+  // Agora o app grava (WAV 16 kHz) e o Integra transcreve pela Azure (/api/cliente, acao transcrever); o áudio não fica guardado.
+  const podeGravarCli = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
+  const temMicCli = podeGravarCli || !!Reconhecimento;
+  function wavCli(pedacos, taxa, maxS) {
+    const total = pedacos.reduce((t, p) => t + p.length, 0);
+    const bruto = new Float32Array(total); let o = 0; pedacos.forEach((p) => { bruto.set(p, o); o += p.length; });
+    const alvo = 16000, passo = taxa / alvo;
+    const n = Math.min(Math.floor(bruto.length / passo), alvo * maxS);
+    const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (i, t) => { for (let k = 0; k < t.length; k++) v.setUint8(i + k, t.charCodeAt(k)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, alvo, true); v.setUint32(28, alvo * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * passo), b = Math.max(a + 1, Math.floor((i + 1) * passo)); let sm = 0; for (let k = a; k < b && k < bruto.length; k++) sm += bruto[k];
+      const x = Math.max(-1, Math.min(1, sm / (b - a)));
+      v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+    }
+    return new Uint8Array(buf);
+  }
+  function b64Cli(bytes) { let b = ""; for (let i = 0; i < bytes.length; i += 0x8000) b += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(b); }
+  /** Grava até CONF.voz.maxAudioSeg. Devolve { stop() } (para o relógio) e chama aoTexto(texto) ou aoErro(msg). */
+  async function gravarCli(aoTexto, aoErro, aoTranscrever) {
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { aoErro("Para falar com o assistente, permita o uso do microfone para este app nas configurações do celular."); return null; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC(), fonte = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), pedacos = [];
+    proc.onaudioprocess = (ev) => { pedacos.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+    fonte.connect(proc); proc.connect(ctx.destination);
+    let parado = false;
+    return { stop: async () => {
+      if (parado) return; parado = true;
+      try { proc.disconnect(); fonte.disconnect(); } catch (e) {}
+      stream.getTracks().forEach((t) => t.stop());
+      const taxa = ctx.sampleRate; ctx.close().catch(() => {});
+      if (aoTranscrever) aoTranscrever();
+      try {
+        const o = await api("transcrever", { audio: "data:audio/wav;base64," + b64Cli(wavCli(pedacos, taxa, Math.min(60, CONF.voz.maxAudioSeg || 60))) });
+        aoTexto(String((o && o.texto) || "").trim());
+      } catch (e) { aoErro((e && e.message) || "Não foi possível transcrever agora. Escreva a sua mensagem."); }
+    } };
+  }
   function limitarFala(rec, bt) {
     const MAX_FALA_S = CONF.voz.maxAudioSeg; // 11/12/2026: das Configurações gerais do app
     const ini = Date.now();
@@ -1649,6 +1805,7 @@
     if (a.tipo === "agendar") return htmlAgendar(a, i, j);
     if (a.tipo === "dados_ok") return a.feito ? `<div class="ok">✓ Dados confirmados</div>` : b("✓ Está tudo certo", "");
     if (a.tipo === "dados_mudou") return b("✏️ Mudou algo");
+    if (a.tipo === "cadastro_fluxo") return b({ email: "✉️ Trocar o e-mail", telefone: "📱 Trocar telefone", endereco: "🏠 Trocar o endereço" }[a.fluxo] || "✏️ Trocar dados", "");
     if (a.tipo === "dados_bloco") return b({ email: "✉️ E-mail", telefones: "📱 Telefone", endereco: "🏠 Endereço" }[a.bloco] || "Alterar");
     if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.simulado) return `<div class="ok">🧪 Simulação: num atendimento de verdade, isto iria para a central com o resumo${a.complemento ? " e o complemento" : ""}. Veja nos bastidores do Integra.</div>`;
@@ -1732,7 +1889,7 @@
     painel(CONF.assistente.nome, `<div class="ch-lista" id="ch-lista">${htmlMsgs()}</div>
       <div class="ch-sug" id="ch-sug">${C.msgs.length ? "" : htmlSug()}</div>
       <div class="ch-fim" id="ch-fim"${C.msgs.length ? "" : " hidden"}><button type="button" class="ch-fim-bt" id="ch-fim-bt">✓ Finalizar atendimento</button></div>
-      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="${Reconhecimento ? "Escreva ou fale 🎤" : "Escreva a sua dúvida"}"></textarea>${Reconhecimento ? `<button type="button" class="btn sec ch-mic" id="ch-mic" aria-label="Falar">🎤</button>` : ""}<button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
+      <form class="ch-form" id="ch-form"><textarea id="ch-txt" rows="1" maxlength="1500" placeholder="${temMicCli ? "Escreva ou fale 🎤" : "Escreva a sua dúvida"}"></textarea>${temMicCli ? `<button type="button" class="btn sec ch-mic" id="ch-mic" aria-label="Falar">🎤</button>` : ""}<button type="submit" class="btn" id="ch-env" aria-label="Enviar">➤</button></form>
       <p class="ch-nota">Assistente com inteligência artificial: pode errar. Valores são simulações do dia; para fechar, fale com a central.<span id="ch-rest"></span></p>`, (raiz) => {
       document.getElementById("painel").classList.add("chat");
       if (CONF.assistente.avatar) { const cab = document.querySelector("#painel .painel-cab b"); if (cab) cab.insertAdjacentHTML("afterbegin", `<img class="ch-avatar" src="${esc(CONF.assistente.avatar)}" alt="">`); }
@@ -1946,7 +2103,8 @@
             C.msgs.push({ papel: "user", texto: "Mudou algo" }, { papel: "assistant", texto: "Sem problema! O que mudou? Toque abaixo e atualize. 😊", acoes: [{ tipo: "dados_bloco", bloco: "email" }, { tipo: "dados_bloco", bloco: "telefones" }, { tipo: "dados_bloco", bloco: "endereco" }] });
             guardarChat(C); return redesenhar();
           }
-          if (a.tipo === "dados_bloco") {
+          if (a.tipo === "dados_bloco" || a.tipo === "cadastro_fluxo") {
+            if (a.tipo === "cadastro_fluxo") a.bloco = { email: "email", telefone: "telefones", endereco: "endereco" }[a.fluxo] || "endereco";
             if (!est.cadastro) { try { est.cadastro = await api("cadastro"); } catch (e) { return alert(e.message); } }
             est.voltarChat = "dados"; painel("Meus dados", ""); return dadosEditar(est.cadastro, a.bloco);
           }
@@ -2044,15 +2202,28 @@
       raiz.querySelector("#ch-form").onsubmit = (e) => { e.preventDefault(); enviar(txt.value); };
       // Microfone: toca para falar, toca de novo para parar. O texto aparece enquanto fala e vai sozinho no fim.
       const mic = raiz.querySelector("#ch-mic");
-      if (mic && Reconhecimento) {
+      if (mic && temMicCli) {
         let rec = null, final = "", parcial = "";
         let relogio = null;
         const fimMic = () => { if (relogio) relogio(); relogio = null; rec = null; mic.classList.remove("on"); mic.textContent = "🎤"; txt.placeholder = "Escreva ou fale 🎤"; };
-        mic.onclick = () => {
+        mic.onclick = async () => {
           tocar(C);
           if (rec) { try { rec.stop(); } catch (e) {} return; }
           if (ocupado) return;
           pararFala(); destravarFala();
+          // 15/12/2026: grava e o Integra transcreve (o reconhecimento do celular fica só de reserva).
+          if (podeGravarCli) {
+            txt.value = "";
+            const g = await gravarCli(
+              (dito) => { fimMic(); txt.placeholder = "Escreva ou fale 🎤"; if (dito) enviar(dito, { voz: true }); else alert("Não entendi o áudio. Tente falar mais perto do celular ou escreva a sua mensagem."); },
+              (msg) => { fimMic(); alert(msg); },
+              () => { if (relogio) relogio(); relogio = null; mic.textContent = "…"; txt.placeholder = "Transcrevendo…"; }
+            );
+            if (!g) return fimMic();
+            rec = g; mic.classList.add("on"); relogio = limitarFala(g, mic);
+            txt.placeholder = "Gravando… toque em ⏹ para enviar";
+            return;
+          }
           final = ""; parcial = ""; txt.value = "";
           rec = new Reconhecimento();
           rec.lang = "pt-BR"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
@@ -2073,6 +2244,7 @@
             const dito = (final || parcial || txt.value).trim();
             fimMic();
             if (dito) enviar(dito, { voz: true });
+            else alert("Não entendi o áudio. Tente falar mais perto do celular ou escreva a sua mensagem.");
           };
           try { rec.start(); mic.classList.add("on"); relogio = limitarFala(rec, mic); txt.placeholder = "Ouvindo… toque em ⏹ para enviar (até " + (CONF.voz.maxAudioSeg % 60 ? CONF.voz.maxAudioSeg + " segundos" : CONF.voz.maxAudioSeg / 60 + (CONF.voz.maxAudioSeg === 60 ? " minuto" : " minutos")) + ")"; }
           catch (e) { fimMic(); alert("Não foi possível usar o microfone agora. Escreva a sua dúvida."); }
@@ -2758,15 +2930,31 @@
     painel("Transferir saldo entre contratos", escolha(), ligar);
   }
 
+  // 16/12/2026: troca de endereço, telefone e e-mail: barra de etapas, datas de cada etapa e "Continuar" quando falta o cliente.
+  function htmlFluxoCad(p) {
+    const d = p.detalhe, et = d.etapas || [], n = Number(d.passo) || 0;
+    const fim = ["cancelado", "expirado", "recusado"].includes(d.etapa);
+    const bloco = { endereco: "endereco", telefone: "telefones", email: "email" }[d.fluxo];
+    const falta = !fim && (d.etapa === "pedido" || (d.fluxo === "endereco" && d.etapa === "comprovante"));
+    return `<div class="vc-barra cad-barra" style="grid-template-columns:repeat(${et.length || 1},1fr)" title="Etapa ${n} de ${et.length}">${et.map((t, i) => `<span class="${!fim && i < n ? "ok" : ""}">${esc(t)}</span>`).join("")}</div>
+      ${(d.hist || []).length ? `<ul class="cad-hist">${d.hist.map((h) => `<li><b>${esc(h.etapa)}</b> · ${esc(new Date(h.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</li>`).join("")}</ul>` : ""}
+      ${falta && !est.previa ? `<button type="button" class="btn sec ped-baixar" data-cadcont="${bloco}">Continuar</button>` : ""}`;
+  }
   async function painelPedidos() {
     painel("Meus pedidos", `<div class="giro"></div>`);
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado", refazer: "Envie de novo" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "documento" ? "🤖 " + esc((p.detalhe && p.detalhe.nome) || "Documento") : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "documento" ? "🤖 " + esc((p.detalhe && p.detalhe.nome) || "Documento") : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.detalhe && p.detalhe.fluxo ? ({ endereco: "🏠 Troca de endereço", telefone: "📱 Troca de telefone", email: "✉️ Troca de e-mail" }[p.detalhe.fluxo] || "✏️ Troca de dados") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.tipo === "vencimento" && p.detalhe && p.detalhe.passo ? `<div class="vc-barra" title="Etapa ${p.detalhe.passo} de 4">${["Pedido", "Assinatura", "Análise", "Concluída"].map((t, i) => `<span class="${i < p.detalhe.passo ? "ok" : ""}">${t}</span>`).join("")}</div>` : ""}
+          ${p.detalhe && p.detalhe.fluxo ? htmlFluxoCad(p) : ""}
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}${p.tipo === "documento" && p.status === "concluido" && !(p.detalhe && p.detalhe.envelopeId) ? `<button type="button" class="btn sec ped-baixar" data-dpbaixar="${esc(p.id)}">📄 Baixar</button>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
+      document.querySelectorAll("[data-cadcont]").forEach((bt) => (bt.onclick = async () => {
+        bt.disabled = true;
+        try { if (!est.cadastro) est.cadastro = await api("cadastro"); painel("Meus dados", ""); dadosEditar(est.cadastro, bt.getAttribute("data-cadcont")); }
+        catch (e) { bt.disabled = false; alert(e.message); }
+      }));
       document.querySelectorAll("[data-dpbaixar]").forEach((bt) => (bt.onclick = async () => {
         bt.disabled = true;
         try { abrirLink(await api("docpadrao-baixar", { id: Number(bt.getAttribute("data-dpbaixar")) || bt.getAttribute("data-dpbaixar") })); } catch (e) { alert(e.message); }

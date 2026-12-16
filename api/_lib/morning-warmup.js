@@ -720,13 +720,24 @@ async function dispararCaucao(req) {
   }
 }
 
+// 16/12/2026: prazo da rodada da rotina da manhã. Sem ele, uma consulta lenta do Sienge (com 5 tentativas) prendia a
+// função até a Vercel derrubá-la aos 60 s, sem gravar o estado: a fila da cobrança não andava desde 13/12.
+// O prazo fica no contexto do pedido (AsyncLocalStorage): outras rotinas que rodam ao mesmo tempo na mesma
+// instância não são afetadas.
+const PRAZO = new (require("async_hooks").AsyncLocalStorage)();
 async function siengeFetch(url, retries = 5) {
   let last;
+  const prazoRodada = (PRAZO.getStore() || {}).ate || 0;
   for (let i = 0; i < retries; i++) {
+    const resta = prazoRodada ? prazoRodada - Date.now() : 0;
+    if (prazoRodada && resta < 3000) throw last || new Error("Sienge: sem tempo nesta rodada");
+    const ctrl = prazoRodada ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), resta) : null;
     try {
-      const res = await fetch(url, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" } });
+      const res = await fetch(url, { headers: { Authorization: SIENGE_AUTH, Accept: "application/json" }, signal: ctrl ? ctrl.signal : undefined }).finally(() => timer && clearTimeout(timer));
       if (res.status === 429 || res.status >= 500) {
         last = new Error(`Sienge ${res.status}`);
+        if (prazoRodada && Date.now() + Math.min(4000 * 2 ** i, 20000) > prazoRodada - 3000) throw last;
         await new Promise((r) => setTimeout(r, Math.min(4000 * 2 ** i, 20000)));
         continue;
       }
@@ -734,7 +745,8 @@ async function siengeFetch(url, retries = 5) {
       const text = await res.text();
       return text ? JSON.parse(text) : {};
     } catch (e) {
-      last = e;
+      last = e && e.name === "AbortError" ? new Error("Sienge demorou demais (rodada encerrada)") : e;
+      if (prazoRodada && Date.now() > prazoRodada - 3000) throw last;
       if (i < retries - 1) await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
     }
   }
@@ -2361,6 +2373,22 @@ async function dispararRelatorioInicioSemanal(req) {
   }
 }
 
+/** Cartão de crédito: lembrete semanal de despesas sem título (api/_lib/cartao-lembrete.js). Só envia no dia
+    escolhido nas Configurações do cartão; nos outros dias a rota só responde "não é o dia do envio". */
+async function dispararCartaoLembrete(req) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    await fetch(`${originFromReq(req)}/api/cartao-lembrete-semanal`, {
+      headers: { Authorization: req.headers.authorization || "" },
+      signal: ctrl.signal
+    });
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handler(req, res) {
   if (String(req.url || "").indexOf("relatorio-envio-teste") >= 0) return relatorioEnvioTesteHandler(req, res);
   if (String(req.url || "").indexOf("relatorio-inicio-semanal") >= 0) return relatorioInicioSemanalHandler(req, res);
@@ -2393,24 +2421,32 @@ async function handler(req, res) {
     }
   }
   const continuacao = !!(req.query && req.query.cont === "1");
+  // 16/12/2026: o relógio conta desde o início. Antes, as 11 chamadas abaixo iam uma depois da outra (até 2,5 s cada)
+  // e, somadas ao trabalho da fila, estouravam os 60 s da Vercel antes de gravar o estado: desde 11/12 a fila do
+  // servidor não fechava e o risco de cancelamento (disparado no finalize) parou. Agora saem todas juntas.
+  const started = Date.now();
   if (!continuacao) {
-  await dispararCaucao(req);
-  await dispararComercial(req, 0);
-  await dispararDistratoFollowup(req);
-  await dispararCredores(req);
-  await dispararValorReceber(req);
-  await dispararTitulosIncompletos(req);
-  await dispararReembolso(req);
-  await dispararAntecipacoes(req);
-  await dispararRemessaAvulsa(req);
-  await dispararRelatorioInicioSemanal(req);
-  // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
-  try { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); } catch (e) { console.warn("[morning-warmup] limpeza de fotos: " + e.message); }
+    const seguro = (p) => Promise.resolve().then(p).catch((e) => console.warn("[morning-warmup] disparo: " + ((e && e.message) || e)));
+    await Promise.all([
+      seguro(() => dispararCaucao(req)),
+      seguro(() => dispararComercial(req, 0)),
+      seguro(() => dispararDistratoFollowup(req)),
+      seguro(() => dispararCredores(req)),
+      seguro(() => dispararValorReceber(req)),
+      seguro(() => dispararTitulosIncompletos(req)),
+      seguro(() => dispararReembolso(req)),
+      seguro(() => dispararAntecipacoes(req)),
+      seguro(() => dispararRemessaAvulsa(req)),
+      seguro(() => dispararRelatorioInicioSemanal(req)),
+      // 10/12/2026: Área do cliente: apaga as fotos de verificação de identidade com mais de 90 dias.
+      seguro(async () => { const n = await require("./cliente").limparFotosVerificacao(); if (n) console.log("[morning-warmup] fotos de verificação apagadas: " + n); }),
+      seguro(() => dispararCartaoLembrete(req))
+    ]);
+    console.log("[morning-warmup] disparos em " + (Date.now() - started) + " ms");
   }
 
   const force = !!(req.query && (req.query.force === "1" || req.query.force === "true"));
   const today = todayIsoSP();
-  const started = Date.now();
   const log = [];
 
   try {
@@ -2443,6 +2479,8 @@ async function handler(req, res) {
     }
 
     if (state.step === "defaulters") {
+      // Cada consulta ao Sienge desta etapa termina até 50 s do início, para sobrar tempo de gravar o estado e continuar.
+      PRAZO.enterWith({ ate: started + 50000 });
       const customRaw = await loadConfigCustom();
       const companies = internalCompanyIds(customRaw);
       state.companies = companies;
@@ -2696,3 +2734,4 @@ async function handler(req, res) {
 
 handler.runDistratoFollowup = runDistratoFollowup;
 module.exports = handler;
+module.exports._risco = { runRiscoCancelamento };

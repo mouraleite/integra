@@ -21,6 +21,9 @@ function limpar(texto, resumir) {
     .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/[*_`#>]/g, "")
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "")
     .replace(/\bnº\s*/gi, "número ")
+    // 16/12/2026: "Oi, Israel!" e "Entendi, Israel:" emendam na frase seguinte (a voz parava como fim de frase).
+    .replace(/^\s*(?:Oi|Olá)\s*,\s*([^\s!.,:;?]+(?:\s[^\s!.,:;?]+)?)\s*[!.:]+\s*(\S?)/i, (m, n, c) => "Oi, " + n + ", " + c.toLowerCase())
+    .replace(/^\s*Entendi\s*(,\s*[^\s!.,:;?]+(?:\s[^\s!.,:;?]+)?)?\s*[:!.]+\s*(\S?)/i, (m, n, c) => "Entendi" + (n || "") + ", " + c.toLowerCase())
     .replace(/[•·]/g, ", ").replace(/\s*\n+\s*/g, ". ").replace(/\.\s*\./g, ".").replace(/\s{2,}/g, " ").trim()
     .slice(0, MAX_TEXTO);
 }
@@ -32,7 +35,8 @@ function ssml(texto, voz, velocidade, jaLimpo) {
   const corpo = partes.map((p, i) => (i % 2 ? `<say-as interpret-as="date" format="dmy">${escXml(p)}</say-as>` : escXml(p))).join("");
   const v = /^[a-z]{2}-[A-Z]{2}-[A-Za-z]+Neural$/.test(String(voz || "")) ? voz : VOZ_PADRAO;
   const n = Number.isFinite(Number(velocidade)) && velocidade !== "" && velocidade != null ? Math.max(-30, Math.min(30, Math.round(Number(velocidade)))) : 5;
-  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR"><voice name="${v}"><prosody rate="${n >= 0 ? "+" : ""}${n}%">${corpo}</prosody></voice></speak>`;
+  // 16/12/2026: sem silêncio no começo do áudio e pausa curta entre frases (a padrão soava como travada).
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="pt-BR"><voice name="${v}"><mstts:silence type="Leading-exact" value="0ms"/><mstts:silence type="Sentenceboundary-exact" value="250ms"/><prosody rate="${n >= 0 ? "+" : ""}${n}%">${corpo}</prosody></voice></speak>`;
 }
 
 async function sintetizar(texto, opts) {

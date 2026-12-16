@@ -18,6 +18,9 @@
     const cor = a.nivel === "sim" ? "#15803d" : a.nivel === "cautela" ? "#b45309" : "#475569";
     return `<div style="font-size:.74rem;margin-top:2px"><span style="background:${cor};color:#fff;border-radius:6px;padding:1px 6px">${esc(a.titulo || "")}</span> <span style="color:#475569">${a.score == null ? "sem score (sem histórico)" : "score " + esc(a.score) + " · " + esc(a.faixa || "")}</span>${a.nivel === "cautela" && a.motivos.filter((m) => !/^score /.test(m)).length ? ` <span style="color:#b45309">· ${esc(a.motivos.filter((m) => !/^score /.test(m)).join("; "))}</span>` : ""}</div>`;
   };
+  // 15/12/2026: o pop-up ao entrar vale para o ADMINISTRADOR PRINCIPAL e para o time de SDR (Oportunidades de revenda).
+  const ehPrincipal = () => { try { return typeof window.crmAdminPrincipal === "function" ? !!window.crmAdminPrincipal() : ehAdmin(); } catch (e) { return false; } };
+  const ehSdr = () => { const p = (window.AppState && AppState.currentUser && AppState.currentUser.permissions) || []; return Array.isArray(p) ? p.includes("sub_sdr_geral_revenda_acessar") : !!(p && p.sub_sdr_geral_revenda_acessar); };
   const usuario = () => { const u = (window.AppState && AppState.currentUser) || {}; return u.name || u.nome || u.email || ""; };
 
   const App = {
@@ -116,13 +119,14 @@
       const grupos = Object.keys(EVENTOS).map((k) => ({ k, itens: porCliente(L.filter((x) => x.evento === k)) })).filter((g) => g.itens.length);
       const nCli = grupos.reduce((t, g) => t + g.itens.length, 0);
       const nOc = new Set(this.ocultos.map((x) => x.cliente_id || x.cliente_nome || x.id)).size;
+      const adm = ehAdmin();
       const m = document.createElement("div");
       m.id = "sdr-popup";
       m.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px";
       m.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3)">
         <div style="padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:10px">
           <div style="flex:1"><h3 style="margin:0;font-size:1.1rem;color:#0f172a">Oportunidades para o SDR: clientes que quitaram o lote</h3>
-          <div style="font-size:.8rem;color:#64748b">${nCli} cliente(s) aprovado(s) pela regra do score e da black list, esperando a sua análise</div></div>
+          <div style="font-size:.8rem;color:#64748b">${nCli} cliente(s) aprovado(s) pela regra do score e da black list${adm ? ", esperando a sua análise" : ": ofereça um novo lote"}</div></div>
           <button type="button" class="btn btn-fechar" data-sdrx>Fechar</button>
         </div>
         <div style="overflow:auto;padding:12px 20px;flex:1">
@@ -131,15 +135,17 @@
             ${g.itens.map((c) => { const x = c.x; const ids = esc(c.ids.join(",")); return `<div data-sdrlinha="${esc(x.id)}" style="display:flex;align-items:center;gap:8px;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:.86rem">
               <div style="flex:1;min-width:0"><b>${esc(x.cliente_nome || "Cliente " + (x.cliente_id || ""))}</b>${c.qtd > 1 ? ` <span style="background:#ecfdf5;color:#166534;border-radius:999px;padding:1px 8px;font-size:.72rem;font-weight:700">${c.qtd} lotes quitados</span>` : ""}
                 <div style="color:#64748b;font-size:.78rem">${esc(c.onde)} · ${esc(dataBr(c.data))}</div>${selo(x.analise)}</div>
-              ${x.cliente_id ? `<button type="button" data-sdrficha="${esc(x.id)}" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Abrir ficha</button>` : ""}
+              ${x.cliente_id ? (adm ? `<button type="button" data-sdrficha="${esc(x.id)}" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Abrir ficha</button>`
+                : `<button type="button" data-sdrscore="${esc(x.id)}" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Ver score</button>`) : ""}
               <button type="button" data-sdrok="${ids}" style="border:1px solid #16a34a;color:#166534;background:#f0fdf4;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Visto</button>
               <button type="button" data-sdrdesc="${ids}" style="border:1px solid #e2e8f0;color:#b91c1c;background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:.78rem">Descartar</button>
             </div>`; }).join("")}
           </div>`).join("")}
         </div>
         <div style="padding:12px 20px;border-top:1px solid #e2e8f0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <div style="flex:1;font-size:.78rem;color:#b45309">🔒 Nada foi enviado ao SDR. O envio será ligado depois da sua aprovação.${nOc ? `<br><span style="color:#64748b">${nOc} cliente(s) ocultado(s) (black list, sub judice, atraso ou score baixo). <a href="#" data-sdrocultos style="color:#2563eb">Ver ocultados</a></span>` : ""}</div>
-          <button type="button" data-sdrdiag style="border:1px solid #166534;color:#166534;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">📄 Rodar diagnóstico</button>
+          ${!adm ? `<div style="flex:1;font-size:.78rem;color:#475569">Clientes que quitaram o lote e passaram na regra da Black list.</div>
+          <button type="button" data-sdrtela style="border:1px solid #166534;color:#166534;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">Abrir Oportunidades de revenda</button>` : `<div style="flex:1;font-size:.78rem;color:#b45309">🔒 Nada foi enviado ao SDR. O envio será ligado depois da sua aprovação.${nOc ? `<br><span style="color:#64748b">${nOc} cliente(s) ocultado(s) (black list, sub judice, atraso ou score baixo). <a href="#" data-sdrocultos style="color:#2563eb">Ver ocultados</a></span>` : ""}</div>
+          <button type="button" data-sdrdiag style="border:1px solid #166534;color:#166534;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">📄 Rodar diagnóstico</button>`}
           <button type="button" data-sdrtodos="ok" style="border:0;background:#166534;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">Marcar todos como vistos</button>
           <button type="button" data-sdrx style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">Ver depois</button>
         </div>
@@ -154,6 +160,12 @@
         this.fechar();
         if (typeof window.viewCustomerCard === "function") window.viewCustomerCard(x.cliente_id, (x.detalhe && x.detalhe.titulo) || null);
       }; });
+      m.querySelectorAll("[data-sdrscore]").forEach((b) => { b.onclick = () => {
+        const x = L.find((i) => i.id === b.getAttribute("data-sdrscore")); if (!x) return;
+        if (window.BlackListApp && typeof window.BlackListApp.abrirPopup === "function") window.BlackListApp.abrirPopup({ id: x.cliente_id, name: x.cliente_nome || "" });
+      }; });
+      const tela = m.querySelector("[data-sdrtela]");
+      if (tela) tela.onclick = () => { this.fechar(); if (typeof window.switchTab === "function") window.switchTab("sdr-revenda", "Oportunidades de revenda"); };
       const oc = m.querySelector("[data-sdrocultos]");
       if (oc) oc.onclick = (e) => { e.preventDefault(); alert("Ocultados (venda não recomendada):\n\n" + this.ocultos.map((x) => "• " + (x.cliente_nome || x.cliente_id) + ": " + (x.analise.motivos || []).join("; ")).join("\n")); };
       const dg = m.querySelector("[data-sdrdiag]");
@@ -446,8 +458,7 @@
 
     async verificar() {
       // 13/12/2026: o pop-up ao entrar vai só para o ADMINISTRADOR PRINCIPAL (a tela continua para todo administrador).
-      const principal = typeof window.crmAdminPrincipal === "function" ? window.crmAdminPrincipal() : ehAdmin();
-      if (!principal || !window.sb) return false;
+      if (!(ehPrincipal() || (ehSdr() && !ehAdmin())) || !window.sb) return false;
       await this.lerRegra();
       try { await this.buscar(); } catch (e) { console.warn("[SDR]", e); return true; }
       if (this.itens.length) this.abrir();
@@ -461,7 +472,8 @@
   const esperar = () => setTimeout(async () => {
     tentativas++;
     const pronto = window.sb && window.AppState && AppState.currentUser && typeof window.isCrmSuperAdmin === "function";
-    if (pronto) { await App.verificar(); return; }
+    // 15/12/2026: abre uma vez ao entrar, para o ADMINISTRADOR PRINCIPAL e para o time de SDR.
+    if (pronto) { try { await App.verificar(); } catch (e) { console.warn("[SDR]", e); } return; }
     if (tentativas < 60) esperar();
   }, 5000);
   if (typeof window !== "undefined") esperar();
