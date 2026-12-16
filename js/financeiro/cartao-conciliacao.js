@@ -1970,7 +1970,8 @@ const CartaoConciliacaoBase = {
     this._lendoAnt = true;
     const d = await this.lerDoc(this.docFechamento(venc));
     this._lendoAnt = false;
-    s.antFatura = { vencimento: venc, linhas: ((d && d.fatura && d.fatura.linhas) || []).filter((l) => l.tipo === "compra" && !l.ausente), manual: (d && d.manual) || {}, usados: new Set((d && d.usados) || []) };
+    const fa = (d && d.fatura) || {};
+    s.antFatura = { vencimento: venc, inicio: fa.inicio || "", corte: fa.corte || "", linhas: ((d && d.fatura && d.fatura.linhas) || []).filter((l) => l.tipo === "compra" && !l.ausente), manual: (d && d.manual) || {}, usados: new Set((d && d.usados) || []) };
     this.render();
   },
 
@@ -2092,7 +2093,32 @@ const CartaoConciliacaoBase = {
     const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: this.ROOT + "-nf-filtro", label: "Mostrar", largura: "300px",
       items: [{ id: "pend", label: "Pendentes de título (" + conta("pend") + ")" }, { id: "ok", label: "Já com título ou conciliadas (" + conta("ok") + ")" }, { id: "outra", label: "Outra forma de pagamento (" + conta("outra") + ")" }],
       selectedId: filtro === "todas" ? "__todos" : filtro, todos: { id: "__todos", label: "Todas as notas (" + linhasN.length + ")" }, semId: true, semSeta: true }) : "";
-    const corpo = lista.map((o) => `<tr class="${o.sit.grupo === "pend" ? "is-alerta" : ""}">
+    // Separa as notas pelo período (corte) de cada fatura: anterior, atual e depois do corte.
+    const f = s.fatura || {};
+    const a = s.antFatura || null;
+    const atualCorte = f.corte || (f.vencimento ? this.somarDias(f.vencimento, -7) : "");
+    const antCorte = a ? (a.corte || (f.inicio ? this.somarDias(f.inicio, -1) : this.somarDias(a.vencimento, -7))) : "";
+    const atualIni = f.inicio || (antCorte ? this.somarDias(antCorte, 1) : "");
+    const antIni = a ? (a.inicio || "") : "";
+    const grupos = [];
+    const grupo = (id, titulo) => { grupos.push({ id, titulo, itens: [] }); return grupos[grupos.length - 1]; };
+    const gAntes = grupo("antes", "Antes da fatura anterior");
+    const gAnt = a ? grupo("ant", "Fatura anterior · venc. " + this.dataBr(a.vencimento) + (antIni ? " · compras de " + this.dataBr(antIni) + " a " + this.dataBr(antCorte) : " · compras até " + this.dataBr(antCorte))) : null;
+    const gAtual = f.vencimento ? grupo("atual", "Fatura atual · venc. " + this.dataBr(f.vencimento) + (atualIni ? " · compras de " + this.dataBr(atualIni) + " a " + this.dataBr(atualCorte) : "")) : null;
+    const gDepois = grupo("depois", "Depois do corte da fatura atual (próxima fatura)");
+    const gSem = grupo("sem", "Notas");
+    lista.forEach((o) => {
+      let g;
+      if (o.x.onde === "atual" && gAtual) g = gAtual;
+      else if (o.x.onde === "anterior" && gAnt) g = gAnt;
+      else if (gAtual && atualCorte && o.n.data > atualCorte) g = gDepois;
+      else if (gAtual && (!atualIni || o.n.data >= atualIni)) g = gAtual;
+      else if (gAnt && (!antIni || o.n.data >= antIni)) g = gAnt;
+      else if (gAtual || gAnt) g = gAntes;
+      else g = gSem;
+      g.itens.push(o);
+    });
+    const linhaNota = (o) => `<tr class="${o.sit.grupo === "pend" ? "is-alerta" : ""}">
         <td class="is-center">${this.esc(this.dataBr(o.n.data))}</td>
         <td class="is-center">${this.esc(o.n.numero)}</td>
         <td style="white-space:normal;" title="${this.esc((o.n.razao ? o.n.razao + " · " : "") + "CNPJ " + o.n.cnpj + (o.n.produto ? " · " + o.n.produto : ""))}">${this.esc(o.n.emitente)}${o.n.produto ? ` <small class="ccla-fx">${this.esc(o.n.produto)}${o.n.itens > 1 ? " e mais " + (o.n.itens - 1) : ""}</small>` : ""}</td>
@@ -2100,7 +2126,10 @@ const CartaoConciliacaoBase = {
         <td>${this.esc(pagTxt(o.n))}</td>
         <td style="white-space:normal;"><span class="${o.sit.cls}" style="white-space:normal;">${this.esc(o.sit.rot)}</span></td>
         <td style="white-space:normal;">${detalhe(o)}</td>
-      </tr>`).join("");
+      </tr>`;
+    const soma = (itens) => itens.reduce((n, o) => n + o.n.valor, 0);
+    const corpo = grupos.filter((g) => g.itens.length).map((g) => `<tr class="ccon-nf-grupo"><td colspan="7">${this.esc(g.titulo)} · ${g.itens.length} nota(s) · ${this.esc(this.brl(soma(g.itens)))}</td></tr>`
+      + g.itens.map(linhaNota).join("")).join("");
     return `<section class="ccon-sobra">
         <div class="ccon-topo">${botao}<div class="ccla-f-sel">${sel}</div></div>
         ${g.msg ? `<p class="${g.msg.erro ? "ccla-erro" : "ccla-info"}">${this.esc(g.msg.texto)}</p>` : ""}
@@ -2654,6 +2683,7 @@ const CartaoConciliacaoBase = {
       .ccon-capa{margin:8px 0 0;font-size:.78rem;color:#64748b;}
       .ccon-abas{margin:0 0 14px;}
       .ccon-nf{color:#105436;font-weight:600;}
+      .ccon-sobra .cc-table tr.ccon-nf-grupo td{background:#e8f1ec;color:#105436;font-weight:700;white-space:normal;}
       .ccon-kpi-clic{cursor:pointer;transition:box-shadow .15s ease;}
       .ccon-kpi-clic:hover{box-shadow:0 0 0 2px rgba(16,84,54,.25);}
       .ccon-kpi-clic.is-ativo{box-shadow:0 0 0 2px #105436;}
