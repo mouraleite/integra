@@ -1230,9 +1230,21 @@ function criarOrionAnalise(cfg) {
     const ms = this.mesesSel(), depts = ref ? (this.cadDep ? d._recorte || this.deptsFiltro() : null) : d.realDept ? d._recorte || this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
     const lista = res.lista || [];
     const sinal = d.tipo === "RECEITAS" ? 1 : -1;
-    return R.detalhe(res, (a) => String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte
-      && (!ms || ms.indexOf(a.mes) >= 0)
-      && (!depts || depts.indexOf(deptDe(lista[a.i] || {})) >= 0), sinal);
+    // rateio proporcional (16/12/2026, item 1 aprovado): o título rateado entra só com a parte das áreas escolhidas
+    const fracDe = (m) => {
+      const l = typeof R.departamentosSienge === "function" ? R.departamentosSienge(m) : [];
+      if (!l.length) return depts.indexOf(deptDe(m || {})) >= 0 ? 1 : 0;
+      return l.reduce((s, x) => s + (depts.indexOf(deptDe({ id: x.id, nome: x.nome })) >= 0 ? x.frac : 0), 0);
+    };
+    const fr = new Map();
+    const out = R.detalhe(res, (a) => {
+      if (!(String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte && (!ms || ms.indexOf(a.mes) >= 0))) return false;
+      if (!depts) return true;
+      if (!fr.has(a.i)) fr.set(a.i, fracDe(lista[a.i] || {}));
+      return fr.get(a.i) > 0.000001;
+    }, sinal);
+    if (depts) out.forEach((t) => { const f = fr.get(t.i); if (f != null && f < 0.999999) { t.valor = Math.round(t.valor * f * 100) / 100; t.parte = f; } });
+    return out;
   },
 
   /** Clique no plano (Por produto / Por centro de custo): janela no centro com os meses (se houver mais de um),
@@ -1283,9 +1295,9 @@ function criarOrionAnalise(cfg) {
       titulo: rot,
       carregar: async () => {
         const l = (await titulos()).filter((t) => mes == null || t.mes === mes);
-        const tot = l.reduce((s, t) => s + t.valor, 0);
+        const tot = l.reduce((s, t) => s + t.valor, 0), semR = l.filter((t) => t.semRateio).length;
         return {
-          aviso: esc(titPlano),
+          aviso: esc(titPlano) + (semR ? `<br><span style="color:#b45309">${semR} título${semR > 1 ? "s" : ""} veio do Sienge sem rateio por departamento: fica inteiro no departamento da autorização.</span>` : ""),
           colunas: [{ rot: "Pagamento", cls: "is-center", larg: "100px" }, { rot: "Credor" }, { rot: "Documento", larg: "150px" }, { rot: "Título / parcela", cls: "is-center", larg: "120px" }, { rot: "Departamento", larg: "170px" }, { rot: "Valor", cls: "is-right", larg: "130px" }],
           linhas: l.map((t) => ({
             cels: [dt(t.data), esc(t.credor || "—"), esc(t.documento || "—"), esc(t.titulo ? t.titulo + (t.parcela ? " / " + t.parcela : "") : "—"), esc(t.autorizacao || "—"), rs(t.valor)],

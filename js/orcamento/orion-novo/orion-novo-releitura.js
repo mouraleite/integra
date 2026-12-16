@@ -5,7 +5,7 @@
  * Problema: os meses já fechados ficam somados em orion_realizado_resumo e não são lidos de novo. Título lançado depois,
  * estornado ou com o departamento trocado no Sienge não aparece. Esta tela:
  *   1) acha, para o ano escolhido, os resumos gravados de cada empresa (e<emp>_<ano> do ano fechado, e<emp>_<ano>_corrente e
- *      e<emp>_<ano>_dep do ano atual/departamento), só com a assinatura da Visão DFC de hoje;
+ *      e<emp>_<ano>_dep2 do ano atual/departamento; _dep2 desde o rateio proporcional de 16/12/2026), só com a assinatura da Visão DFC de hoje;
  *   2) lê de novo no Sienge (OrionRealizado.buscarPeriodo, a mesma regra) só os meses que cada resumo já tinha;
  *   3) mostra antes × depois por empresa e mês (e por departamento do Sienge, no resumo por departamento), sem gravar;
  *   4) "Gravar a releitura": guarda antes uma cópia de cada resumo que muda em
@@ -58,7 +58,7 @@
     },
     ids(e, a) {
       const atual = new Date().getFullYear();
-      return a < atual ? [{ id: `e${e}_${a}`, tipo: 'ano' }, { id: `e${e}_${a}_dep`, tipo: 'dep' }] : [{ id: `e${e}_${a}_corrente`, tipo: 'corrente' }, { id: `e${e}_${a}_dep`, tipo: 'dep' }];
+      return a < atual ? [{ id: `e${e}_${a}`, tipo: 'ano' }, { id: `e${e}_${a}_dep2`, tipo: 'dep' }] : [{ id: `e${e}_${a}_corrente`, tipo: 'corrente' }, { id: `e${e}_${a}_dep2`, tipo: 'dep' }];
     },
 
     /** 1) acha os resumos gravados do ano. */
@@ -74,7 +74,7 @@
             const s = await B().getDoc(B().doc(B().db, COL, x.id));
             const d = s.exists() ? s.data() : null;
             if (!d) continue;
-            const sufixo = x.tipo === 'dep' ? '-dep1' : '';
+            const sufixo = x.tipo === 'dep' ? '-dep2' : '';
             if (d.assinatura !== ass + sufixo || Number(d.ano) !== a) continue;
             const ate = x.tipo === 'ano' ? 12 : Number(d.ate) || 0;
             if (ate >= 1) achados.push({ empresa: e, id: x.id, tipo: x.tipo, ate, doc: d });
@@ -109,7 +109,7 @@
             let linhas;
             if (x.tipo === 'dep') linhas = R().compactarDept(al, novo.lista, nomes, new Map(), deps, new Map());
             else linhas = R().compactar(al, nomes, new Map());
-            const doc = Object.assign({}, x.doc, { assinatura: x.tipo === 'dep' ? ass + '-dep1' : ass, n: linhas.length, nomes, linhas: JSON.stringify(linhas), movimentos: x.ate === ate ? novo.movimentos : Number(x.doc.movimentos) || 0, relido_em: new Date().toISOString(), relido_por: quem });
+            const doc = Object.assign({}, x.doc, { assinatura: x.tipo === 'dep' ? ass + '-dep2' : ass, n: linhas.length, nomes, linhas: JSON.stringify(linhas), movimentos: x.ate === ate ? novo.movimentos : Number(x.doc.movimentos) || 0, relido_em: new Date().toISOString(), relido_por: quem });
             if (x.tipo === 'dep') doc.deps = deps;
             const antes = somar(x.doc, x.tipo), depois = somar(doc, x.tipo);
             const difMes = antes.meses.map((v, m) => depois.meses[m] - v);
