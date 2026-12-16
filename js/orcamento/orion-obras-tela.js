@@ -27,6 +27,8 @@
         #orion-obras-root .oac-kpis { display:grid; gap:12px; margin-bottom:16px; }
         #orion-obras-root .oac-kpis8 { grid-template-columns:repeat(8,minmax(0,1fr)); }
         @media (max-width:1280px) { #orion-obras-root .oac-kpis8 { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+        #orion-obras-root .oac-kpis6 { grid-template-columns:repeat(6,minmax(0,1fr)); }
+        @media (max-width:1280px) { #orion-obras-root .oac-kpis6 { grid-template-columns:repeat(3,minmax(0,1fr)); } }
         #orion-obras-root .oac-kpi { background:#fff; border:1px solid rgba(16,84,54,.08); border-radius:var(--border-radius-md); box-shadow:var(--shadow-sm); padding:14px 12px; text-align:center; }
         #orion-obras-root .oac-kpi .r { font-size:0.68rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:.04em; }
         #orion-obras-root .oac-kpi .v { font-size:1.3rem; font-weight:800; color:#1c2e24; margin-top:6px; font-variant-numeric:tabular-nums; }
@@ -254,10 +256,10 @@
           ${linha("Avaliação", (r) => { const a = av(r); return typeof a === "string" ? a : `<span class="oac-badge" style="${corAv[a.avaliacao]}">${a.avaliacao}</span>`; })}
           ${linha("Alertas", (r) => { const a = av(r); return typeof a === "string" ? a : `<span style="font-size:0.75rem;white-space:normal">${this.esc(a.alertas) || traco}</span>`; })}
         </tbody></table></div>` : `<div style="padding:30px;text-align:center;color:#64748b">${(this.obras || []).length ? "Nenhum projeto encontrado." : "Nenhuma obra acompanhada. Faça a carga do Órion (parte 5: obras do acompanhamento)."}</div>`;
-      return `<div class="oac-kpis oac-kpis8">
+      return `<div class="oac-kpis oac-kpis6">
           ${this.kpi("Empreendimentos", n)}${this.kpi("Lotes", this.N(lotes))}${this.kpi("VGV bruto", this.Mi(vgv))}${this.kpi("VGV líq. empreendedor", this.Mi(vgvMl))}
           ${this.kpi("Vendas (Acum.)", this.Mi(vend))}${this.kpi("% Vendido (VGV)", this.P(vgv > 0 ? (vend / vgv) * 100 : 0), "pos")}
-          ${this.kpi("Em atenção <small style=\"font-weight:600;text-transform:none\">(empreendedor)</small>", avaliadas.length ? cont("Atenção") : "—")}${this.kpi("Ruins <small style=\"font-weight:600;text-transform:none\">(empreendedor)</small>", avaliadas.length ? cont("Ruim") : "—", avaliadas.length && cont("Ruim") ? "neg" : "")}</div>
+          </div>
         <div class="oac-card"><div style="padding:14px 16px;border-bottom:1px solid #e7f0ea" class="oac-nao-imprime">${window.OrionFiltros.grade([{ titulo: "Filtros", campos: [
             `<div class="ofg-f">${filtro("oob-emp", "Empreendimentos", uniq((r) => r.nome), this.filtroEmp, this.filtroEmpAberto, this.filtroEmpBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-cat", "Categorias", uniq((r) => r.categoria), this.filtroCats, this.filtroCatAberto, this.filtroCatBusca)}</div>`,
