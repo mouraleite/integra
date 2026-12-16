@@ -981,17 +981,20 @@
       const ps = this.planosVersao(sel), pc = comp ? this.planosVersao(comp) : null;
       const rev = Object.keys(Object.assign({}, ps, pc || {})).map((k) => { const a = ps[k] || { nome: (pc[k] || {}).nome, fc: 0, orc: 0 }, r = pc ? ((pc[k] || {}).fc || 0) : a.orc; return { nome: a.nome || (pc && pc[k] && pc[k].nome) || k, r, fc: a.fc, v: a.fc - r }; })
         .filter((x) => Math.abs(this.kR(x.v)) >= 0.5).sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 12);
-      const revT = !rev.length ? `<div class="oab-mini">Nenhum plano mudou entre as duas versões.</div>` : this.tab(["Plano", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão"], rev.map((x) => Object.assign([this.esc(x.nome), this.fM(x.r), this.fM(x.fc), this.fV(x.v)], { on: `${NOME}.janelaForecast(${this.esc(JSON.stringify(String(x.nome)))})`, tit: `Centros e meses deste plano no forecast ${sel.rot}` })));
+      const pcF = (v, b) => (b && Math.abs(this.C().reais(b)) >= 500 ? v / Math.abs(b) : null);
+      const revO = this.ordPor("fcP", rev, [(x) => x.nome, (x) => x.r, (x) => x.fc, (x) => x.v], () => 0); // as 12 maiores, na ordem do título (16/12/2026)
+      const revT = !rev.length ? `<div class="oab-mini">Nenhum plano mudou entre as duas versões.</div>` : this.tab(["Plano", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão"], revO.map((x) => Object.assign([this.esc(x.nome), this.fM(x.r), this.fM(x.fc), this.fV(x.v)], { on: `${NOME}.janelaForecast(${this.esc(JSON.stringify(String(x.nome)))})`, tit: `Centros e meses deste plano no forecast ${sel.rot}` })), "", "fcP");
       // por área
       const pa = this.versaoPorArea(sel), pac = comp && pa ? this.versaoPorArea(comp) : null;
       let areaT;
       if (!pa) areaT = `<div class="oab-mini">Separando por área…</div>`;
       else {
-        const rows = pa.map((x, i) => ({ x, r: pac ? pac[i].fc : x.orc })).filter((z) => Math.abs(this.kR(z.r)) >= 0.5 || Math.abs(this.kR(z.x.fc)) >= 0.5).sort((p, q) => Math.abs(q.x.fc - q.r) - Math.abs(p.x.fc - p.r))
+        const zs = pa.map((x, i) => ({ x, r: pac ? pac[i].fc : x.orc })).filter((z) => Math.abs(this.kR(z.r)) >= 0.5 || Math.abs(this.kR(z.x.fc)) >= 0.5);
+        const rows = this.ordPor("fcA", zs, [(z) => z.x.nome, (z) => z.r, (z) => z.x.fc, (z) => z.x.fc - z.r, (z) => pcF(z.x.fc - z.r, z.r)], (p, q) => Math.abs(q.x.fc - q.r) - Math.abs(p.x.fc - p.r))
           .map(({ x, r }) => Object.assign([this.esc(x.nome), this.fM(r), this.fM(x.fc), this.fV(x.fc - r), this.fP(x.fc - r, r)], { on: `${NOME}.janelaForecast(null, '${x.id}')`, tit: `Planos desta área no forecast ${sel.rot}` }));
         const sr = pa.reduce((s, x, i) => s + (pac ? pac[i].fc : x.orc), 0), sf = pa.reduce((s, x) => s + x.fc, 0);
         rows.push(Object.assign(["<b>Total</b>", this.fM(sr), this.fM(sf), this.fV(sf - sr), this.fP(sf - sr, sr)], { cls: "tot" }));
-        areaT = this.tab(["Área", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão", "%"], rows);
+        areaT = this.tab(["Área", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão", "%"], rows, "", "fcA");
       }
       return this.card("Qual forecast ver?", `<div class="oab-chips">${chips}</div><div style="margin-top:10px;font-size:13px;color:#475569">Comparar com: ${cb("orcado", `Orçado ${this.esc(this.ano)}`, true)}${cb("anterior", ant ? `Forecast anterior (${this.esc(ant.rot)})` : "Forecast anterior", !!ant)}</div>`)
         + cards + `<div class="oab-g2">${this.card("Como o forecast do ano mudou", ev, "uma barra por versão")}${this.card(`Maiores revisões por plano <small>forecast ${this.esc(sel.rot)} × ${this.esc(refRot)}</small>`, revT, this.uTxt())}</div>`
