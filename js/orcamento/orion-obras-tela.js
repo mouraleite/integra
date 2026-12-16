@@ -173,6 +173,7 @@
         const lanc = ents.flatMap((e) => (e.vendas || []).filter((v) => v.categoria === "VGV Vendido").map((v) => v.mes)).sort()[0] || "";
         const vgv = d.vgv_total || 0;
         const custoObra = acts.reduce((s2, a) => s2 + (a.obras || 0) + (a.adm_obra || 0) + (a.custo_extra_obra || 0), 0);
+        const terrenoCaixa = acts.reduce((s2, a) => s2 + (a.terreno || 0), 0); // 16/12/2026: área própria ou permuta não passa pelo caixa da obra
         const principal = g.membros.slice().sort((x, y) => (x.nome || "").length - (y.nome || "").length)[0].cc;
         let tipologia = "";
         try { tipologia = (typeof window.nexCcConfig === "function" && (window.nexCcConfig(principal, "") || {}).tipo_cc) || ""; } catch (e) { tipologia = ""; }
@@ -194,7 +195,7 @@
         const expVgv = vgv ? (Math.abs(d.exposicao_maxima || 0) / vgv) * 100 : null;
         f = { fonte: "sienge", tipologia, codigo: principal, lotes, area_vendavel: area, valor_m2: area ? vgv / area : null, ticket_medio: lotes ? vgv / lotes : null,
           registro: "", inicio_obras: "", lancamento: lanc, ano_lancamento: lanc ? Number(lanc.slice(0, 4)) : null,
-          vgv_bruto: vgv, vgv_liquido: null, part_ml: partMl, vgv_liquido_ml: null, custo_obra: custoObra, obra_vgv: vgv ? (custoObra / vgv) * 100 : null,
+          vgv_bruto: vgv, vgv_liquido: null, part_ml: partMl, vgv_liquido_ml: null, custo_obra: custoObra, terreno_caixa: terrenoCaixa, sem_terreno: !(terrenoCaixa > 0.5), obra_vgv: vgv ? (custoObra / vgv) * 100 : null,
           exposicao: d.exposicao_maxima || 0, exposicao_vgv: expVgv, rateio: true, socios,
           avaliacao: LB.avaliar({ tir: socios.tir, lucro_vgv: socios.lucro_vgv, exposicao_vgv: expVgv, payback: socios.payback_apos_lancamento }, this.criterios) };
       } catch (e) { f = null; }
@@ -241,6 +242,7 @@
           ${linha("Vendas acumuladas", (r) => semCalc(r) || this.R$(k(r).vendas_acumuladas))}${linha("% Vendido", (r) => semCalc(r) || `<b>${this.P(k(r).perc_vendido)}</b>`)}
           ${linha("Exposição máxima de caixa", (r) => semCalc(r) || `<span style="color:#b91c1c">${this.R$(fi(r) && fi(r).exposicao != null ? fi(r).exposicao : k(r).exposicao_max_caixa)}</span>`)}
           ${linha(`Data do payback (${suf})`, So((s) => this.mesAno(s.data_payback)))}${linha(`Payback após o lançamento (meses, ${suf})`, So((s) => Nu(s.payback_apos_lancamento)))}
+          ${linha("Terreno no caixa da obra", F((x) => (x.fonte !== "sienge" ? traco : x.sem_terreno ? `<span style="font-size:0.72rem;white-space:normal;color:#b45309;font-weight:600" title="Área própria ou permuta não passa pelo caixa dos centros da obra">⚠ Sem terreno no caixa da obra: payback e TIR medem só o que passou pelos centros. Informe o terreno em Configurar obras.</span>` : R(x.terreno_caixa))))}
           ${sec(`DRE — visão ${nomeVis} (R$)`)}
           ${linha("Receita bruta", So((s) => R(s.receita_bruta)))}${linha("Receita líquida", So((s) => R(s.receita_liquida)))}${linha("Custos", So((s) => neg(s.custos)))}${linha("Margem bruta", So((s) => neg(s.margem_bruta)))}
           ${linha("Despesas", So((s) => neg(s.despesas)))}${linha("Lucro operacional", So((s) => neg(s.lucro_operacional)))}${linha("IRPJ / CSLL", So((s) => neg(s.irpj_csll)))}${linha("Lucro líquido", So((s) => `<b>${neg(s.lucro_liquido)}</b>`))}${linha("Margem líquida (s/ receita líquida)", So((s) => Pc(s.margem_liquida)))}
@@ -505,7 +507,7 @@
           ${sec("VGV e estoque", "<p>O VGV vendido soma os contratos de venda, sem os distratos. O estoque é a área que ainda não vendeu vezes o preço médio do m² dos últimos 6 meses com venda. VGV total = vendido + estoque.</p>")}
           ${sec("DRE", "<p>É caixa, não competência: receita bruta = tudo o que entra; redutor = impostos; custo = terreno, projetos e obras; despesas = marketing, comercial, administrativas e funding; lucro líquido operacional = receita líquida − custo − despesas. Não é o VGV dos contratos.</p>")}
           ${sec("TIR, MTIR e VPL", `<p>A TIR é a taxa mensal que zera o fluxo mensal, levada ao ano ((1 + taxa)^12 − 1). Só existe quando o fluxo tem meses negativos e positivos; sem investimento, aparece N/A. A MTIR usa a TMA (12% a.a., ou a da viabilidade ligada) para financiar os meses negativos e reinvestir os positivos, e por isso sempre existe. O VPL desconta o fluxo à TMA.</p>${tir ? `<p><b>Neste produto:</b> ${this.esc(tir)}</p>` : ""}`)}
-          ${sec("Exposição e payback", "<p>A exposição máxima é o pior saldo acumulado do caixa. O payback é o primeiro mês, depois desse pior momento, em que o acumulado volta a ficar positivo, contando do primeiro mês do fluxo. Se o acumulado nunca fica negativo, aparece \"Sem exposição\". Na ficha, o payback após o lançamento conta os meses entre o lançamento (primeira venda) e a data do payback.</p>")}
+          ${sec("Exposição e payback", "<p>A exposição máxima é o pior saldo acumulado do caixa. O payback é o primeiro mês, depois desse pior momento, em que o acumulado volta a ficar positivo, contando do primeiro mês do fluxo. Se o acumulado nunca fica negativo, aparece \"Sem exposição\". Na ficha, o payback após o lançamento conta os meses entre o lançamento (primeira venda) e a data do payback. É a mesma regra das viabilidades. Obra com área própria ou permuta não tem terreno no caixa dos centros: o investimento antes do lançamento fica pequeno e o payback e a TIR saem muito melhores que os de uma viabilidade; a ficha avisa e o terreno pode ser informado em Configurar obras (entra uma vez, pela curva e início informados).</p>")}
           ${sec("Ficha e avaliação", `<p>Viabilidades e obras ligadas a uma viabilidade aprovada usam os números da viabilidade. As obras sem viabilidade usam o Sienge: lotes e área das unidades, VGV vendido + estoque, lançamento na primeira venda, custo de obra pago + a pagar + cronograma, e a visão do empreendedor (sem parceria, 100%). Registro, início de obras e comissão não existem no Sienge e ficam "—".</p>${crit ? `<p>${crit} Os critérios ficam em Viabilidade › Configurações › Premissas › Critérios de avaliação.</p>` : ""}`)}
           ${sec("Atualização com o Sienge", "<p>A primeira leitura de cada obra lê o caixa desde 2016. Depois, \"Atualizar\" relê só o ano passado e o atual; os anos já fechados ficam guardados. As contas em aberto, as vendas, as unidades e o cronograma são lidos inteiros toda vez. Para lançamento retroativo em ano fechado, use \"Reler desde 2016\" no detalhe da obra.</p>")}
           ${extra || ""}</div></aside></div>`;
