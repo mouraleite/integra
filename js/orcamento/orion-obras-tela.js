@@ -11,7 +11,7 @@
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
   Object.assign(A, {
-    visaoVG: "consolidado", filtroCats: [], filtroCatAberto: false, filtroCatBusca: "", filtroSts: [], filtroStAberto: false, filtroStBusca: "", comoLemos: false,
+    visaoVG: "empreendedor", filtroCats: [], filtroCatAberto: false, filtroCatBusca: "", filtroSts: [], filtroStAberto: false, filtroStBusca: "", comoLemos: false,
 
     estilosTela() {
       if (document.getElementById("oac-estilos")) return;
@@ -74,7 +74,7 @@
     /* ---------- Visão Geral ---------- */
     /** Ficha do Land Bank da linha: a da viabilidade (Land Bank) ou a da viabilidade aprovada ligada à obra. */
     fichaDe(r) {
-      const LB = window.OrionLandbankCalc, VA = window.OrionViabilidadesApp, visao = this.visaoVG || "consolidado";
+      const LB = window.OrionLandbankCalc, VA = window.OrionViabilidadesApp, visao = this.visaoVG || "empreendedor";
       if (r.tipo === "viabilidade") {
         if (!r.ficha) return null;
         const dv = VA && (VA.lista || []).find((x) => "v-" + x._id === r.id);
@@ -103,7 +103,7 @@
           const cons = r.monthly_cashflow || [], emp = r.monthly_cashflow_empreendedor || null;
           let fluxo = null;
           if (visao === "consolidado") fluxo = cons;
-          else if (visao === "empreendedor" && base.rateio && emp) fluxo = emp;
+          else if (visao === "empreendedor") fluxo = base.rateio && emp ? emp : cons; // sem parceria: o empreendedor fica com 100%
           else if (visao === "parceiro" && base.rateio && emp && emp.length === cons.length) {
             fluxo = cons.map((c, i) => { const e = emp[i] || {}, o = {}; Object.keys(c).forEach((kk) => { o[kk] = typeof c[kk] === "number" ? c[kk] - (Number(e[kk]) || 0) : c[kk]; }); return o; });
           }
@@ -129,7 +129,7 @@
     },
     /** Indicadores da linha (vendas, VGV, exposição) na visão do filtro: obra recalculada com a Parametrização de Parceiro. */
     kpisVisao(r) {
-      const visao = this.visaoVG || "consolidado";
+      const visao = this.visaoVG || "empreendedor";
       if (r.tipo !== "obra" || visao === "consolidado") return r.kpis || {};
       const g = (this.grupos || []).find((x) => x.id === r.id) || r, cache = this.cache[g.chave];
       if (!cache) return r.kpis || {};
@@ -147,7 +147,7 @@
      */
     fichaObra(r) {
       // números na visão do filtro; a avaliação (Em atenção / Ruins) continua sobre a parte do empreendedor, como antes
-      const f = this.fichaObraCalc(r, this.visaoVG || "consolidado");
+      const f = this.fichaObraCalc(r, this.visaoVG || "empreendedor");
       if (!f) return f;
       const leg = this.fichaObraCalc(r, "legado");
       return Object.assign({}, f, { avaliacao: leg ? leg.avaliacao : null });
@@ -205,7 +205,7 @@
 
     htmlLista() {
       const todas = this.linhasLista(), f = this.filtrada(), k100 = (r) => r.kpis || {}, k = (r) => this.kpisVisao(r);
-      const vis = this.visaoVG || "consolidado", nomeVis = { consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[vis], suf = { consolidado: "consolidado", empreendedor: "empreendedor", parceiro: "parceiro" }[vis];
+      const vis = this.visaoVG || "empreendedor", nomeVis = { consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[vis], suf = { consolidado: "consolidado", empreendedor: "empreendedor", parceiro: "parceiro" }[vis];
       const fi = (r) => this.fichaDe(r);
       const vgv = f.reduce((s, r) => s + (fi(r) ? fi(r).vgv_bruto : k(r).vgv_total || 0), 0), vend = f.reduce((s, r) => s + (k(r).vendas_acumuladas || 0), 0);
       const lotes = f.reduce((s, r) => s + (fi(r) ? fi(r).lotes : 0), 0);
@@ -263,7 +263,7 @@
             `<div class="ofg-f">${filtro("oob-emp", "Empreendimentos", uniq((r) => r.nome), this.filtroEmp, this.filtroEmpAberto, this.filtroEmpBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-cat", "Categorias", uniq((r) => r.categoria), this.filtroCats, this.filtroCatAberto, this.filtroCatBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-st", "Status", uniq((r) => r.status), this.filtroSts, this.filtroStAberto, this.filtroStBusca)}</div>`,
-            window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVisaoVG(this.value)">${[["consolidado", "Consolidada"], ["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${vis === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)] }],
+            window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVisaoVG(this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${vis === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)] }],
             `<button type="button" class="btn oac-out" title="Pedir aos administradores a atualização dos dados urbanísticos de uma viabilidade, com o arquivo novo" onclick="OrionObrasApp.urbAbrir()">Atualizar dados urbanísticos</button>
             <button type="button" class="btn oac-out" title="Mudar a etapa da negociação do terreno de uma viabilidade (vale na hora, com histórico)" onclick="OrionObrasApp.negAbrir('etapa_negociacao')">Etapa da negociação</button>
             <button type="button" class="btn oac-out" title="Mudar a temperatura (chance de fechar o negócio) de uma viabilidade (vale na hora, com histórico)" onclick="OrionObrasApp.negAbrir('temperatura')">Temperatura</button>
