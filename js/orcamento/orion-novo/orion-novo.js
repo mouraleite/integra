@@ -22,7 +22,7 @@
     'orion-novo-ciclos': { titulo: 'Ciclos', frase: 'Cadastro dos ciclos de orçamento e de forecast: período, prazos e situação.', pronta: true },
     'orion-novo-lancamento': { titulo: 'Lançamento', frase: 'Lançamento das premissas e dos valores do ciclo aberto, começando pela folha.', pronta: true }, // orion-novo-lancamento.js (16/12/2026)
     'orion-novo-aprovar': { titulo: 'Aprovar', frase: 'Aprovação pelo diretor ou gerente do departamento; administradores aprovam todos.', pronta: true }, // orion-novo-aprovar.js (16/12/2026)
-    'orion-novo-central': { titulo: 'Central da Controladoria', frase: 'Acompanhamento de todos os departamentos no ciclo: quem enviou, quem aprovou e o que falta.' }
+    'orion-novo-central': { titulo: 'Central da Controladoria', frase: 'Acompanhamento de todos os departamentos no ciclo: quem enviou, quem aprovou e o que falta.', pronta: true } // orion-novo-central.js (16/12/2026)
   };
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

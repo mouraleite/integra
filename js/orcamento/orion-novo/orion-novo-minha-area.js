@@ -89,17 +89,18 @@
         if (!B || !B.db || !window.OrionStore) throw new Error('O banco do Integra ainda não carregou. Clique em Atualizar em alguns segundos.');
         if (!window.OrionNovoCiclos) throw new Error('A tela de Ciclos não carregou. Recarregue a página.');
         const lerCab = async (col) => { const out = []; const s = await B.getDocs(B.collection(B.db, col)); s.forEach((d) => out.push(Object.assign({ _id: d.id }, d.data()))); return out; };
-        const [ciclos, dep, lanc, just] = await Promise.all([
+        const [ciclos, dep, lanc, just, rec] = await Promise.all([
           window.OrionNovoCiclos.lerCiclos(),
           window.OrionStore.ler('departamentos', null),
           lerCab('orion_novo_lancamentos'),
-          window.OrionStore.ler('orion_novo_justificativas', []).catch(() => ({ itens: [] }))
+          window.OrionStore.ler('orion_novo_justificativas', []).catch(() => ({ itens: [] })),
+          window.OrionStore.ler('orion_novo_reclassificacoes', []).catch(() => ({ itens: [] }))
         ]);
         const deps = ((dep && dep.itens && dep.itens.departamentos) || []).filter((d) => d.ativo !== false && !d.residual);
         const meu = email();
         const meus = ehAdmin() ? deps : deps.filter((d) => (d.usuarios || []).map((u) => String(u).toLowerCase()).indexOf(meu) >= 0);
         meus.sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-        this.dados = { ciclos, deps, meus, cad: (dep && dep.itens) || null, lanc: lanc.filter((x) => x && !x.excluido), just: (just && just.itens) || [] };
+        this.dados = { ciclos, deps, meus, cad: (dep && dep.itens) || null, lanc: lanc.filter((x) => x && !x.excluido), rec: ((rec && rec.itens) || []).filter((x) => !x.excluido), just: (just && just.itens) || [] };
         let pref = ''; try { pref = localStorage.getItem('nma-dep') || ''; } catch (e) { /* sem localStorage */ }
         if (!meus.some((d) => String(d.id) === String(this.dep))) this.dep = meus.some((d) => String(d.id) === pref) ? pref : (meus[0] ? String(meus[0].id) : '');
       } catch (e) { this.erro = e.message || String(e); }
@@ -160,6 +161,9 @@
           const prox = e.proxima || lanc;
           if (prox && prox.inicio) out.push({ tipo, txt: `${rot}: ${prox.nome} começa em ${dataBr(prox.inicio)}.`, prazo: prox.inicio, acao: '', info: true });
         }
+      });
+      (this.dados.rec || []).filter((r) => String(r.departamentoId) === String(dep.id) && !r.resposta && r.situacao !== 'resolvido').forEach((r) => {
+        out.push({ tipo: 'reclass', txt: `A Controladoria pergunta se está certo: ${r.de}${r.para ? ' → ' + r.para : ''} (${String(r.mes || '').split('-').reverse().join('/')}).`, prazo: '', acao: 'reclass', id: r.id });
       });
       return out.sort((a, b) => (a.info ? 1 : 0) - (b.info ? 1 : 0) || String(a.prazo || '9').localeCompare(String(b.prazo || '9')));
     },
@@ -236,8 +240,9 @@
       const linhas = pend.map((p) => {
         const dd = diasAte(p.prazo);
         const btn = p.acao === 'lancar' ? `<button type="button" class="btn btn-primary" onclick="OrionNovoMinhaAreaApp.irLancamento('${p.tipo}')">Abrir</button>`
-          : p.acao === 'aprovar' ? `<button type="button" class="btn btn-primary" onclick="OrionNovoMinhaAreaApp.irAprovar()">Aprovar</button>` : '';
-        return `<tr${!p.info && dd != null && dd < 0 ? ' class="is-alerta"' : ''}><td>${p.tipo === 'forecast' ? 'Forecast' : 'Orçamento'}${p.devolvido ? ' <span class="cc-selo-alerta">DEVOLVIDO</span>' : ''}</td>
+          : p.acao === 'aprovar' ? `<button type="button" class="btn btn-primary" onclick="OrionNovoMinhaAreaApp.irAprovar()">Aprovar</button>`
+          : p.acao === 'reclass' ? `<button type="button" class="btn btn-primary" onclick="OrionNovoCentral.responder('${esc(p.id)}', () => OrionNovoMinhaAreaApp.carregar())">Responder</button>` : '';
+        return `<tr${!p.info && dd != null && dd < 0 ? ' class="is-alerta"' : ''}><td>${p.tipo === 'reclass' ? 'Reclassificação' : p.tipo === 'forecast' ? 'Forecast' : 'Orçamento'}${p.devolvido ? ' <span class="cc-selo-alerta">DEVOLVIDO</span>' : ''}</td>
           <td class="nma-txt">${esc(p.txt)}</td><td>${p.prazo ? dataBr(p.prazo) + (p.info ? '' : ` <span class="nma-mini">· ${prazoTxt(p.prazo)}</span>`) : '–'}</td><td class="is-acao">${btn}</td></tr>`;
       }).join('');
       root.innerHTML = `<div class="onc-wrap">${cab}${barra}
