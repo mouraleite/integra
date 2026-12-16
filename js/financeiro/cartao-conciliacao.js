@@ -2035,6 +2035,22 @@ const CartaoConciliacaoBase = {
     return this._cruz;
   },
 
+  /** Previsão do Sienge da compra que já tem nota: a ligada à compra, ou uma de mesmo valor e fornecedor parecido. */
+  previsaoDaCompra(l, r, n) {
+    const ehPrev = (t) => t && (t.tipo === "previsao" || t.docPrevisao);
+    const lig = ((r && r.titulos) || []).find(ehPrev);
+    if (lig) return lig;
+    const nome = l.estabelecimento + " " + (n ? n.emitente + " " + (n.razao || "") : "");
+    return ((this.state.sienge && this.state.sienge.titulos) || []).find((t) => ehPrev(t) && this.bateValor(l, t.valor) && this.parecido(nome, t.credor) >= 0.34) || null;
+  },
+
+  tituloNf(l, r) {
+    const n = this.notaDaCompra(l);
+    const p = this.previsaoDaCompra(l, r, n);
+    const nf = "NF " + n.numero + " · " + n.emitente + " · CNPJ " + n.cnpj;
+    return nf + "\n" + (p ? "Previsão " + p.titulo + "/" + p.parcela + " · " + p.credor + " · venc. " + this.dataBr(p.vencimento) : "Compra sem previsão financeira");
+  },
+
   notaDaCompra(l) {
     return this._cruz && this._cruz.porCompra[l.id];
   },
@@ -2077,7 +2093,9 @@ const CartaoConciliacaoBase = {
         <input type="file" accept=".zip,.xml" multiple hidden ${g.lendo ? "disabled" : ""} onchange="${this.NOME}.aoNotas(this)">
       </label>`;
     const c = this.cruzarNotas(u);
-    const linhasN = c.notas.map((n) => ({ n, x: c.porNota[n.chave] })).map((o) => Object.assign(o, { sit: this.situacaoNota(o.n, o.x, u) }));
+    // Notas ligadas a uma compra do cartão já aparecem na aba Conciliar fatura: aqui só as que não acharam compra.
+    const comCompra = c.notas.filter((n) => c.porNota[n.chave].l).length;
+    const linhasN = c.notas.filter((n) => !c.porNota[n.chave].l).map((n) => ({ n, x: c.porNota[n.chave] })).map((o) => Object.assign(o, { sit: this.situacaoNota(o.n, o.x, u) }));
     const filtro = s.notasFiltro || "pend";
     const conta = (gr) => linhasN.filter((o) => o.sit.grupo === gr).length;
     const lista = linhasN.filter((o) => filtro === "todas" || o.sit.grupo === filtro)
@@ -2134,7 +2152,7 @@ const CartaoConciliacaoBase = {
         <div class="ccon-topo">${botao}<div class="ccla-f-sel">${sel}</div></div>
         ${g.msg ? `<p class="${g.msg.erro ? "ccla-erro" : "ccla-info"}">${this.esc(g.msg.texto)}</p>` : ""}
         <p class="ccla-info">${g.lista.length ? g.lista.length + " nota(s) guardada(s), emitidas de " + this.esc(this.dataBr(datas[0])) + " a " + this.esc(this.dataBr(datas[datas.length - 1])) + (g.meta.atualizadoEm ? " · última importação em " + this.esc(this.dataBr(String(g.meta.atualizadoEm).slice(0, 10))) + (g.meta.por ? " por " + this.esc(g.meta.por) : "") : "") + ". "
-          : ""}Cada nota é ligada à compra do cartão de mesmo valor (até 5 dias de diferença), desta fatura ou da anterior${s.antFatura ? " (venc. " + this.esc(this.dataBr(s.antFatura.vencimento)) + ")" : ""}, ou a um título/previsão do Sienge de mesmo valor e fornecedor.${u ? "" : " Busque no Sienge para cruzar com a fatura atual."}</p>
+          : ""}Cada nota é ligada à compra do cartão de mesmo valor (até 5 dias de diferença), desta fatura ou da anterior${s.antFatura ? " (venc. " + this.esc(this.dataBr(s.antFatura.vencimento)) + ")" : ""}, ou a um título/previsão do Sienge de mesmo valor e fornecedor. Aqui ficam só as notas <strong>sem compra no cartão</strong>${comCompra ? " (" + comCompra + " nota(s) com compra aparecem na aba Conciliar fatura, na própria compra)" : ""}.${u ? "" : " Busque no Sienge para cruzar com a fatura atual."}</p>
         ${g.lista.length ? `<div class="cc-scroll"><table class="cc-table">
           <thead><tr><th class="is-center">Emissão</th><th class="is-center">NF</th><th>Emitente</th><th class="is-right">Valor</th><th>Pagamento na nota</th><th>Cruzamento</th><th>Compra ou título</th></tr></thead>
           <tbody>${corpo || `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">Nenhuma nota nesse filtro.</td></tr>`}</tbody>
@@ -2175,7 +2193,7 @@ const CartaoConciliacaoBase = {
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
         <td class="is-right">${l.iof ? this.esc(this.brl(l.iof)) : `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
-        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.notaDaCompra(l) && ((r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "conferir") ? `<small class="ccon-motivo ccon-nf" title="${this.esc(this.notaDaCompra(l).emitente + " · CNPJ " + this.notaDaCompra(l).cnpj)}">NF ${this.esc(this.notaDaCompra(l).numero)} recebida em ${this.esc(this.dataBr(this.notaDaCompra(l).data))}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
+        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.notaDaCompra(l) && ((r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "conferir") ? `<small class="ccon-motivo ccon-nf" title="${this.esc(this.tituloNf(l, r))}">NF ${this.esc(this.notaDaCompra(l).numero)} recebida em ${this.esc(this.dataBr(this.notaDaCompra(l).data))}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
       </tr>`;
