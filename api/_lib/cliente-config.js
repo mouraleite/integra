@@ -42,7 +42,7 @@ const PADRAO = {
   // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
   cadastro: {
     validadeMeses: 12, intervaloEnderecoDias: 90, comprovanteMaxDias: 90,
-    prazoAssinaturaHoras: 48, prazoEmailDiasUteis: 2,
+    prazoAssinaturaHoras: 48,
     remetente: "relacionamento@mouraleite.com.br"
   },
   boletos: {
@@ -71,7 +71,7 @@ const FAIXAS = {
   "boletos.min1": [1, 1], "boletos.min2": [1, 2], "boletos.min3": [1, 3],
   "boletos.prazo1": [1, 20], "boletos.prazo2": [1, 20], "boletos.prazo3": [1, 20], "boletos.prazo4": [1, 20],
   "cadastro.validadeMeses": [1, 60], "cadastro.intervaloEnderecoDias": [0, 365], "cadastro.comprovanteMaxDias": [15, 365],
-  "cadastro.prazoAssinaturaHoras": [12, 240], "cadastro.prazoEmailDiasUteis": [1, 10],
+  "cadastro.prazoAssinaturaHoras": [12, 240],
   "boletos.gravAtrasoDias": [1, 365], "boletos.gravGraveDias": [2, 365], "boletos.gravCriticoDias": [3, 730]
 };
 const TEXTOS = { "interno.nome": 40, "interno.saudacao": 300, "assistente.nome": 40, "assistente.apresentacao": 160, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200, "cadastro.remetente": 120 };

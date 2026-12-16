@@ -348,7 +348,7 @@ function criar(ctx) {
       acoes.push({ tipo: "cadastro_fluxo", fluxo: tipo });
       const explica = { endereco: "o cliente informa o novo endereço e envia a foto ou PDF do comprovante (emitido há no máximo " + C.cadastro.comprovanteMaxDias + " dias, em nome dele ou do cônjuge no contrato). Depois confirma e-mail e telefone e recebe o termo para assinar em até " + C.cadastro.prazoAssinaturaHoras + " horas.",
         telefone: "o cliente informa os números (pode incluir ou excluir), recebe um código no e-mail cadastrado e digita no cartão. Depois recebe o termo para assinar em até " + C.cadastro.prazoAssinaturaHoras + " horas.",
-        email: "o cliente informa o novo e-mail e diz se os telefones continuam os mesmos; enviamos um e-mail de teste com código ao endereço novo e um aviso ao e-mail atual para ele autorizar. O termo vai para o e-mail novo; prazo total de " + C.cadastro.prazoEmailDiasUteis + " dias úteis." }[tipo];
+        email: "o cliente informa o novo e-mail e diz se os telefones continuam os mesmos; enviamos um e-mail de teste com código ao endereço novo e um aviso ao e-mail atual para ele autorizar. O termo vai para o e-mail novo; prazo total de " + C.cadastro.prazoAssinaturaHoras + " horas." }[tipo];
       return { mostrado_ao_cliente: "cartão da troca na conversa", como_funciona: explica };
     }
     if (nome === "canais_atendimento") { acoes.push({ tipo: "canais" }); return { canais: CANAIS_TXT }; }

@@ -166,9 +166,8 @@
         { g: "cadastro", k: "intervaloEnderecoDias", rot: "Tempo mínimo entre uma troca e outra", tipo: "num", un: "dias", ajuda: "Depois de trocar o endereço, o cliente só pede outra troca passado esse tempo. Zero libera sempre." },
         { g: "cadastro", k: "comprovanteMaxDias", rot: "Idade máxima do comprovante", tipo: "num", un: "dias", ajuda: "Data de emissão do comprovante, contada até o dia do pedido." }
       ] },
-      { t: "Prazo para assinar o termo", ic: "✍️", resumo: (r) => r.cadastro.prazoAssinaturaHoras + " h (endereço e telefone) · " + r.cadastro.prazoEmailDiasUteis + " dias úteis (e-mail)", d: "Sem assinatura no prazo, o pedido é encerrado e o cliente recebe o aviso.", itens: [
-        { g: "cadastro", k: "prazoAssinaturaHoras", rot: "Endereço e telefone", tipo: "num", un: "horas", ajuda: "Tempo para assinar o termo na Clicksign." },
-        { g: "cadastro", k: "prazoEmailDiasUteis", rot: "E-mail", tipo: "num", un: "dias úteis", ajuda: "Tempo para autorizar no e-mail atual e assinar o termo." }
+      { t: "Prazo para assinar o termo", ic: "✍️", resumo: (r) => r.cadastro.prazoAssinaturaHoras + " h nas três trocas", d: "Sem assinatura no prazo, o pedido é encerrado e o cliente recebe o aviso.", itens: [
+        { g: "cadastro", k: "prazoAssinaturaHoras", rot: "Endereço, telefone e e-mail", tipo: "num", un: "horas", ajuda: "Tempo para assinar o termo na Clicksign. No e-mail, conta também a autorização pelo e-mail atual." }
       ] },
       { t: "Aviso ao cliente", ic: "✉️", resumo: (r) => r.cadastro.remetente, d: "Caixa que manda os códigos, a autorização e o aviso de troca concluída.", itens: [
         { g: "cadastro", k: "remetente", rot: "Enviar de", tipo: "texto", max: 120, ajuda: "A caixa precisa estar liberada no envio de e-mails (GRAPH_MAILBOXES_EXTRAS na Vercel). Se não estiver, sai da caixa padrão." }

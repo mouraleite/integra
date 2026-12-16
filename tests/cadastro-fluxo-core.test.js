@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const F = require("../lib/cadastro-fluxo-core");
-const cfg = { cadastro: { validadeMeses: 12, intervaloEnderecoDias: 90, comprovanteMaxDias: 90, prazoAssinaturaHoras: 48, prazoEmailDiasUteis: 2 } };
+const cfg = { cadastro: { validadeMeses: 12, intervaloEnderecoDias: 90, comprovanteMaxDias: 90, prazoAssinaturaHoras: 48 } };
 const agora = Date.parse("2026-12-16T15:00:00Z");
 
 test("comprovante: data, idade e titular", () => {
@@ -26,8 +26,7 @@ test("intervalo do endereço e pedido aberto", () => {
 
 test("prazos para assinar", () => {
   assert.equal(F.prazoAssinar("telefone", agora, cfg), "2026-12-18T15:00:00.000Z");
-  assert.equal(F.prazoAssinar("email", agora, cfg), "2026-12-18T23:59:00-03:00");
-  assert.equal(F.prazoAssinar("email", Date.parse("2026-12-18T15:00:00Z"), cfg).slice(0, 10), "2026-12-22");
+  assert.equal(F.prazoAssinar("email", agora, cfg), "2026-12-18T15:00:00.000Z");
 });
 
 test("etapas, histórico e máscaras", () => {

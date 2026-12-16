@@ -10,7 +10,7 @@
    Telefone: código no e-mail cadastrado (o SMS entra quando houver serviço contratado) → termo (48 h) → assinado →
      anexos (termo + conversa) e gravação → aviso.
    E-mail: e-mail de teste com código no endereço novo → link de autorização no e-mail atual → termo no novo
-     (2 dias úteis no total) → assinado → anexos (termo + conversa + atestado do teste) e gravação → aviso.
+     (48 h no total) → assinado → anexos (termo + conversa + atestado do teste) e gravação → aviso.
 
    Gravação no Sienge: só com CLIENTE_CADASTRO_SIENGE=1. Desligado, o pedido fica "assinado" e a equipe grava com um
    clique em Pedidos do app (acao cadastro-gravar, rota solicitacoes-app). */
