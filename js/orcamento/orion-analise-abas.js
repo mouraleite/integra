@@ -14,7 +14,7 @@
   const ehObra = (nome) => /\bobras?\b/i.test(String(nome || ""));
 
   Object.assign(A, {
-    abaN: "resumo", mesQuebra: "empresa", fcQuebra: "empresa", areaAb: {}, areasSel: [], areasAberto: false, areasBusca: "", mesSemPg: false, ordCentros: "desvio", fcSel: "", fcComp: "orcado", areaAberta: "", empAbertas: {}, ctAbertos: {},
+    abaN: "resumo", mesQuebra: "empresa", fcQuebra: "empresa", areaAb: {}, areasSel: [], areasAberto: false, areasBusca: "", mesSemPg: false, ordCentros: "desvio", ordTab: {}, fcSel: "", fcComp: "orcado", areaAberta: "", empAbertas: {}, ctAbertos: {},
 
     /* ---------------- regras da tela nova ---------------- */
     podeLivre() {
@@ -420,8 +420,34 @@
       return `<span class="${ruim ? "oab-ng" : "oab-ps"}">${v > 0 ? "▲ +" : "▼ "}${t}</span>`;
     },
     fP(v, b) { if (!b || Math.abs(this.C().reais(b)) < 500) return v ? "novo" : "–"; const p = (v / Math.abs(b)) * 100; return (p > 0 ? "+" : "") + p.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(p) < 10 ? 1 : 0 }) + "%"; },
-    tab(cab, rows, cls) {
-      return `<table class="oab-t ${cls || ""}"><thead><tr>${cab.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr${r.cls ? ` class="${r.cls}"` : ""}${r.on ? ` onclick="${r.on}"` : ""}${r.tit ? ` title="${this.esc(r.tit)}"` : ""}>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    /** Ordenar pelo título da coluna (16/12/2026): 1º clique maior → menor (nome: A → Z), 2º o contrário, 3º volta ao padrão. */
+    ordenarTab(id, col) {
+      const o = Object.assign({}, this.ordTab), st = o[id], ini = col === 0 ? 1 : -1;
+      if (!st || st.col !== col) o[id] = { col, dir: ini };
+      else if (st.dir === ini) o[id] = { col, dir: -ini };
+      else delete o[id];
+      this.ordTab = o;
+      this.render();
+    },
+    /** Lista ordenada pela escolha da tabela; chaves[i](x) = valor da coluna i (null = não ordena); padrao = ordem de hoje. */
+    ordPor(id, l, chaves, padrao) {
+      const st = (this.ordTab || {})[id], k = st && chaves[st.col];
+      if (!k) return l.slice().sort(padrao);
+      const txt = (v) => String(v == null ? "" : v).replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
+      return l.slice().sort((x, y) => {
+        const a = k(x), b = k(y);
+        if (st.col === 0) return st.dir * txt(a).localeCompare(txt(b), "pt-BR");
+        return st.dir * ((a == null ? -Infinity : a) - (b == null ? -Infinity : b)) || padrao(x, y);
+      });
+    },
+    /** Título clicável; ordId = id da tabela; cols = colunas que ordenam (padrão: todas com título). */
+    thOrd(ordId, i, c, cls, extra) {
+      const st = (this.ordTab || {})[ordId], on = st && st.col === i;
+      return `<th class="ord${on ? " on" : ""}${cls ? " " + cls : ""}"${extra || ""} title="Clique para ordenar" onclick="event.stopPropagation();${NOME}.ordenarTab('${ordId}', ${i})">${c}${on ? `<span class="oab-so">${st.dir < 0 ? "▼" : "▲"}</span>` : ""}</th>`;
+    },
+    tab(cab, rows, cls, ordId, cols) {
+      const th = (c, i) => (ordId && c !== "" && (!cols || cols[i]) ? this.thOrd(ordId, i, c) : `<th>${c}</th>`);
+      return `<table class="oab-t ${cls || ""}"><thead><tr>${cab.map(th).join("")}</tr></thead><tbody>${rows.map((r) => `<tr${r.cls ? ` class="${r.cls}"` : ""}${r.on ? ` onclick="${r.on}"` : ""}${r.tit ? ` title="${this.esc(r.tit)}"` : ""}>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     },
     card(tit, corpo, sub, cls) { return `<div class="oab-c ${cls || ""}"><div class="oab-h">${tit}${sub ? ` <small>${sub}</small>` : ""}</div>${corpo}</div>`; },
     big(r, v, s, cls) { return `<div class="oab-big ${cls || ""}"><span>${r}</span><strong>${v}</strong><small>${s || "&nbsp;"}</small></div>`; },
@@ -471,7 +497,7 @@
 .oab-sec{font-weight:700;font-size:15px;margin:6px 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.oab-sec small,.oab-h small{font-weight:400;color:#64748b;font-size:12px}
 .oab-g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:12px}.oab-onde{grid-template-columns:repeat(auto-fit,minmax(440px,1fr))}.oab-g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
 .oab-c{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:12px;min-width:0}.oab-h{font-weight:700;margin-bottom:8px}.oab-lk{float:right;font-weight:500;font-size:12px;color:#1b8253;cursor:pointer;background:none;border:none}
-.oab-t{width:100%;border-collapse:collapse;font-size:12.5px}.oab-t th{text-align:right;color:#64748b;font-weight:600;padding:5px 6px;border-bottom:1px solid #e2e8f0;white-space:nowrap}.oab-t td{text-align:right;padding:5px 6px;border-bottom:1px solid #f1f5f9;white-space:nowrap}.oab-t th:first-child,.oab-t td:first-child{text-align:left;white-space:normal}.oab-t tr[onclick]{cursor:pointer}.oab-t tr[onclick]:hover td{background:#f0fdf4}
+.oab-t{width:100%;border-collapse:collapse;font-size:12.5px}.oab-t th.ord{cursor:pointer;user-select:none}.oab-t th.ord:hover{color:#0f172a;text-decoration:underline dotted}.oab-t th.ord.on{color:#0f172a;background:#f1f5f9}.oab-so{font-size:10px;margin-left:3px;color:#1b8253}.oab-t th{text-align:right;color:#64748b;font-weight:600;padding:5px 6px;border-bottom:1px solid #e2e8f0;white-space:nowrap}.oab-t td{text-align:right;padding:5px 6px;border-bottom:1px solid #f1f5f9;white-space:nowrap}.oab-t th:first-child,.oab-t td:first-child{text-align:left;white-space:normal}.oab-t tr[onclick]{cursor:pointer}.oab-t tr[onclick]:hover td{background:#f0fdf4}
 .oab-t tr.g td{background:#f8fafc;font-weight:600}.oab-t tr.tot td{background:#105436;color:#fff;font-weight:700}.oab-t tr.tot td span{color:#fff!important}.oab-t tr.sub td:first-child{padding-left:22px}.oab-t tr.sub2 td:first-child{padding-left:40px}
 .oab-ng{color:#b91c1c;font-weight:600}.oab-ps{color:#15803d;font-weight:600}.oab-z{color:#94a3b8}.oab-tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#fee2e2;color:#991b1b;font-weight:700;white-space:nowrap}.oab-tn{background:#fef3c7;color:#92400e}
 .oab-nota{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:9px 14px;margin-bottom:12px;font-size:13px;color:#475569}.oab-btn{display:inline-block;padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;margin-right:4px;background:#fff;cursor:pointer}.oab-btn.on{background:#105436;color:#fff;border-color:#105436}
@@ -563,9 +589,10 @@
       const vals = (n) => cmp ? [this.fM(n.orcAno), this.fM(n.ant), this.fV(n.vAnt)] : [this.fM(n.orcAno), this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v)];
       const pequeno = (n) => ["orcAno", "orcAte", "pagoAte", "ant"].every((k) => Math.abs(this.kR(n[k])) < 1);
       const somaN = (l) => l.reduce((s, n) => { Object.keys(n).forEach((k) => { if (typeof n[k] === "number") s[k] = (s[k] || 0) + n[k]; }); return s; }, {});
-      const ord = (l) => l.slice().sort((x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.pagoAte - x.n.pagoAte) || (y.n.ant - x.n.ant));
-      const linhas = (itens, cls) => {
-        const vis = ord(itens.filter((x) => !pequeno(x.n))), dem = itens.filter((x) => pequeno(x.n));
+      const padrao = (x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.pagoAte - x.n.pagoAte) || (y.n.ant - x.n.ant);
+      const chaves = [(x) => x.nome].concat((cmp ? ["orcAno", "ant", "vAnt"] : ["orcAno", "orcAte", "pagoAte", "v"]).map((k) => (x) => x.n[k]));
+      const linhas = (itens, cls, id) => {
+        const vis = this.ordPor(id, itens.filter((x) => !pequeno(x.n)), chaves, padrao), dem = itens.filter((x) => pequeno(x.n));
         const rows = vis.map((x) => Object.assign([x.nome].concat(vals(x.n)), { on: x.on, cls, tit: "Abrir a análise rápida" }));
         if (dem.length) rows.push(Object.assign([`Demais ${dem.length} <small class="oab-mini">(menos de R$ 1 mil)</small>`].concat(vals(somaN(dem.map((x) => x.n)))), { cls }));
         return rows;
@@ -573,18 +600,18 @@
       const totRow = Object.assign(["<b>Total</b>"].concat(vals(t)), { cls: "tot" });
       // a lista rola dentro do quadro; o Total fica fixo embaixo (outra tabela com as mesmas colunas)
       const cg = `<colgroup><col>${cab("").slice(1).map(() => `<col style="width:${cmp ? 18 : 15}%">`).join("")}</colgroup>`;
-      const quadro = (tit, sub, rows, cls) => this.card(tit, `<div class="oab-scr">${this.tab(cab(""), rows, "oab-fix").replace("<thead>", cg + "<thead>")}</div>${this.tab([], [totRow], "oab-fix").replace("<thead><tr></tr></thead>", cg)}`, sub, cls);
+      const quadro = (tit, sub, rows, cls, id) => this.card(tit, `<div class="oab-scr">${this.tab(cab(""), rows, "oab-fix", id).replace("<thead>", cg + "<thead>")}</div>${this.tab([], [totRow], "oab-fix").replace("<thead><tr></tr></thead>", cg)}`, sub, cls);
       const it = (x, qual, nome) => ({ nome: this.esc(nome || x.nome), n: this.nums(x, null), on: `${NOME}.abrirItem('${qual}', ${this.esc(JSON.stringify(String(x.nome)))})` });
       let qAreas;
       const areas = d.areas ? (cmp ? this.areasN() : d.areas) : null;
-      if (areas) qAreas = quadro("Áreas", `${areas.length} área${areas.length > 1 ? "s" : ""}`, linhas(areas.map((ar) => ({ nome: this.esc(ar.nome), n: ar.n, on: `${NOME}.setAbaN('area', '${ar.id}')` }))));
+      if (areas) qAreas = quadro("Áreas", `${areas.length} área${areas.length > 1 ? "s" : ""}`, linhas(areas.map((ar) => ({ nome: this.esc(ar.nome), n: ar.n, on: `${NOME}.setAbaN('area', '${ar.id}')` })), "", "resA"), "", "resA");
       else qAreas = this.card("Áreas", `<div class="oab-mini">${d.areasErro ? "Não consegui separar por área: " + this.esc(d.areasErro) : "Separando por área… (só este quadro; o resto da tela já está pronto)"}</div>`);
       const emps = (b.o.a.empresas || []).map((e) => it(e, "empresa", this.nomeCurto(e.nome)));
       const prods = (b.o.a.produtos || []).map((x) => it(x, "produto")), ccs = (b.o.a.centros || []).map((x) => it(x, "centro"));
       const sub = (rot, l) => Object.assign([`<b>${rot}</b> <small class="oab-mini">(${l.length})</small>`].concat(vals(somaN(l.map((x) => x.n)))), { cls: "g" });
-      const qPc = quadro("Produtos e centros de custo", "produto = loteamento ou incorporação; os demais são centros de custo", [sub("Produtos", prods)].concat(linhas(prods, "sub"), [sub("Centros de custo", ccs)], linhas(ccs, "sub")), "oab-larga");
+      const qPc = quadro("Produtos e centros de custo", "produto = loteamento ou incorporação; os demais são centros de custo", [sub("Produtos", prods)].concat(linhas(prods, "sub", "resP"), [sub("Centros de custo", ccs)], linhas(ccs, "sub", "resP")), "oab-larga", "resP");
       const aberturas = `<div class="oab-sec">Aberturas <small>${cmp ? `orçado ${ano} × ${this.esc(cA)}` : c ? `realizado × orçado de ${this.rotAte()}` : "orçado do ano"} · ${this.uTxt()} · o Total de cada quadro é igual às caixas · clique para abrir</small></div>
-        <div class="oab-g3">${qAreas}${quadro("Empresas", `${emps.length} empresas`, linhas(emps))}${qPc}</div>`;
+        <div class="oab-g3">${qAreas}${quadro("Empresas", `${emps.length} empresas`, linhas(emps, "", "resE"), "", "resE")}${qPc}</div>`;
       return hero + aberturas + this.htmlAtencao(D, (x) => this.ondePlano(x)) + `<div style="margin-top:14px">${this.cardClassificacao(b)}</div>`; // Possível classificação no fim do Resumo (16/12/2026)
     },
     /** Empresa e produto/centro onde está a maior parte da variação de um plano (Pede atenção). */
