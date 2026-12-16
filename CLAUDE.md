@@ -128,7 +128,15 @@ O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para 
   - Vêm do mês anterior: obras sem RAO (16600, 17700) e lotes de empreendimento fora do estoque comercial (14899).
   - A carteira e o estoque saem na posição do dia do cálculo: fechar o mês logo no início do mês seguinte.
 - Decisão do Marcelo (09/12/2026, **substituída em 11/12/2026**: os nossos materiais não leem mais o RAO): nas obras quase prontas (13900, 14000, 14800, 16100), ficava o RAO da Engenharia, mesmo com diferença para o relatório 642.
-- Pendências: obra a realizar do Balanço pela `OrionObrasApp.obraARealizar()` no lugar do RAO (etapa 3); RAO para 16600 e 17700 (deixa de ser preciso com a etapa 3); cadastro de notas explicativas novas pela tela; Distribuições do mês seguem os sócios do histórico (conferir no primeiro fechamento).
+- Pendências: cadastro de notas explicativas novas pela tela; Distribuições do mês seguem os sócios do histórico (conferir no primeiro fechamento).
+- **As 7 telas ocultas do Power BI viraram abas** (16/12/2026, pedido do Marcelo; `js/orcamento/orion-bp-linhas.js`, estende `OrionBPApp`): Áreas para lotear, Estoque de lotes, Carteira a performar, Atrasados a receber, Disponibilidade financeira, Obras a realizar e Contas a pagar. Saiu a aba "Detalhe por linha".
+  - Decisões do Marcelo: 7 abas separadas; um mês por coluna, como no Power BI (Ano + Meses marcados, `lmAno`/`lmMeses`), mais Empreendimento (Produto em Obras) e os filtros da tela. Clicar numa linha da Visão mensal abre a aba dela (`abrirLinha`). Exportar Excel por aba.
+  - Ativo, Passivo e Saldo por empreendimento (Áreas e Estoque com área, R$/m² e lotes do último mês marcado). A soma das linhas é conferida com o total da Visão mensal ("Ajuste do Power BI").
+  - "Obras a realizar + Contas a pagar" = obras + **todas** as contas a pagar de cada empresa, como a medida do Power BI (ela não divide por obra).
+  - Contas a pagar por tipo (Distratos, Obras, Repasse, Aquisição de Áreas): carga lê a aba "ContasPagar" do BP histórico (`D.cp`); o cadastro guarda também rateio e obra (`D.cad[c][4]`, `[5]`). Falta o Marcelo subir o `BP histórico 16-12-2026 v2.xlsx` (sem ele aparece "Sem tipo" e % rateio "–").
+  - Fechamento: `contasPagar` separa por tipo (2.00.01 Distratos, 2.02.02 Obras, 2.01.01 Aquisição de Áreas), gravado em `dados.tipo` da foto; o caixa das SPEs com sócios é "Repasse". O Power BI tem também "Repasse" em centros comuns da empresa 1 e de outras SPEs, que o fechamento não lê: conferir no primeiro fechamento (dez/26), sem inventar valor.
+  - Conferido na Vercel com o Power BI aberto (nov/26): totais das 7 abas = Visão mensal; Estoque, Atrasados e Obras + Contas a pagar por empresa iguais ao Power BI.
+- Obras a realizar do Balanço (11/12/2026, etapa 3 feita): `OrionObrasApp.obraARealizar()` no lugar do RAO; obra com aviso ou fora do Acompanhamento vem do mês anterior para digitar.
 
 ## Fase das obras no Acompanhamento de empreendimentos (09/12/2026)
 
