@@ -1087,15 +1087,29 @@
     api("cadastro").then((d) => dadosVer(d)).catch((e) => corpoPainel(`<div class="erro">${esc(e.message)}</div>`));
   }
   // 11/12/2026: Minha conta mostra os dados direto (sem "Atualizar meus dados"); tocar num bloco abre a edição.
+  // 16/12/2026: e-mail, telefone e endereço aparecem com *** ; o olho mostra o dado inteiro.
+  const mascEmail = (e) => { const m = /^(.)(.*)(@.*)$/.exec(String(e || "")); return m ? m[1] + "***" + m[3] : ""; };
+  const mascFone = (p) => { const t = foneFmt(p); return t.replace(/\d(?=[\d-]{4})/g, "*"); };
+  const mascEnd = (a) => (a && a.rua ? "*** " + [[a.cidade, a.uf].filter(Boolean).join("/")].filter(Boolean).join("") : "");
+  const comOlho = (oculto, aberto) => oculto ? `<span class="cad-m" data-aberto="${esc(aberto)}">${esc(oculto)}</span> <span role="button" tabindex="0" class="cad-olho" data-olho aria-label="Mostrar">👁️</span>` : "";
+  function ligarOlhos(raiz) {
+    raiz.querySelectorAll("[data-olho]").forEach((o) => { o.onclick = (ev) => {
+      ev.stopPropagation(); ev.preventDefault();
+      const m = o.previousElementSibling; if (!m) return;
+      const ab = m.getAttribute("data-aberto"), oc = m.getAttribute("data-oculto");
+      if (oc == null) { m.setAttribute("data-oculto", m.textContent); m.textContent = ab; o.textContent = "🙈"; }
+      else { m.textContent = oc; m.removeAttribute("data-oculto"); o.textContent = "👁️"; }
+    }; });
+  }
   function htmlBlocosDados(d) {
     const bloco = (id, ic, tit, val) => est.previa
       ? `<div class="cd-linha"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado</span>`}</span></span></div>`
       : `<button type="button" class="cd-linha" data-edc="${id}"><span class="cd-ic">${ic}</span><span class="cd-tx"><small>${tit}</small><span class="cd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</span></span><span class="cd-alt">Alterar</span></button>`;
     // 11/12/2026: sem faixa "Está tudo certo" em Minha conta; a conferência anual fica só no chat (12 meses sem atualizar).
     return `<div class="cd-tit">Meus dados</div>
-      ${bloco("email", "✉️", "E-mail", esc(d.email))}
-      ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
-      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}`;
+      ${bloco("email", "✉️", "E-mail", comOlho(mascEmail(d.email), d.email))}
+      ${bloco("telefones", "📱", "Telefones", (d.telefones || []).map((p) => `<div>${comOlho(mascFone(p), foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
+      ${bloco("endereco", "🏠", "Endereço", comOlho(mascEnd(d.endereco), endTxt(d.endereco)))}`;
   }
   // 11/12/2026: confirmação anual (servidor: cadastro.confirmar; no simulador, uma vez por sessão para testar).
   function precisaConfirmar() {
@@ -1116,7 +1130,7 @@
       catch (e) { box.innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
     }
     const b2 = document.getElementById("conta-dados"); if (!b2) return;
-    b2.innerHTML = htmlBlocosDados(est.cadastro);
+    b2.innerHTML = htmlBlocosDados(est.cadastro); ligarOlhos(b2);
     b2.querySelectorAll("[data-edc]").forEach((b) => { b.onclick = () => { painel("Meus dados", ""); dadosEditar(est.cadastro, b.getAttribute("data-edc")); }; });
   }
   function dadosVer(d, aviso) {
@@ -1125,10 +1139,11 @@
       ? `<div class="dd-bloco"><div class="dd-cab"><span>${ic}</span><b>${tit}</b></div><div class="dd-val">${val || `<span class="sub">Não informado</span>`}</div></div>`
       : `<button type="button" class="dd-bloco dd-toque" data-ed="${id}"><div class="dd-cab"><span>${ic}</span><b>${tit}</b><span class="dd-alt">Alterar ›</span></div><div class="dd-val">${val || `<span class="sub">Não informado · toque para incluir</span>`}</div></button>`;
     corpoPainel(`${aviso || ""}<p class="sub">Mantenha seus dados em dia para receber boletos, avisos e o contato da nossa equipe. Toque no que quer alterar.</p>
-      ${bloco("email", "✉️", "E-mail", esc(d.email))}
-      ${bloco("telefones", "📱", "Telefones", d.telefones.map((p) => `<div>${esc(foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
-      ${bloco("endereco", "🏠", "Endereço", esc(endTxt(d.endereco)))}
+      ${bloco("email", "✉️", "E-mail", comOlho(mascEmail(d.email), d.email))}
+      ${bloco("telefones", "📱", "Telefones", d.telefones.map((p) => `<div>${comOlho(mascFone(p), foneFmt(p))} <small class="sub">${esc(p.tipo)}${p.principal ? " · principal" : ""}</small></div>`).join(""))}
+      ${bloco("endereco", "🏠", "Endereço", comOlho(mascEnd(d.endereco), endTxt(d.endereco)))}
       ${est.previa ? `<p class="nota">Visualização da equipe: aqui não se altera o cadastro.</p>` : ""}`, (raiz) => {
+      ligarOlhos(raiz);
       raiz.querySelectorAll("[data-ed]").forEach((b) => { b.onclick = () => dadosEditar(d, b.getAttribute("data-ed")); });
     });
   }
@@ -1173,13 +1188,13 @@
         ${p.principal ? `<small class="dd-pri-tx">★ Telefone principal</small>` : ""}${dup ? `<small class="dd-dup">⚠️ Este número já está na lista. Você pode remover.</small>` : ""}</div>`;
     }).join("");
     const form = () => bloco === "email"
-      ? `${d.email ? `<p class="sub">E-mail atual: <b>${esc(d.email)}</b></p>` : ""}${campo("dd-email", "E-mail novo", "", 'type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com"')}<p class="nota">Vamos mandar um código para o e-mail novo, para confirmar que ele é seu.</p>`
+      ? `${d.email ? `<p class="sub">E-mail atual: <b>${esc(d.email)}</b></p>` : ""}${campo("dd-email", "E-mail novo", "", 'type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com"')}<label class="cad-chk"><input type="checkbox" id="dd-telok"> <span>Meus telefones de cadastro continuam os mesmos${(d.telefones || []).length ? ": " + esc(d.telefones.map(foneFmt).join(", ")) : ""}.</span></label><p class="nota">Vamos mandar um e-mail de teste com um código para o e-mail novo, para confirmar que ele é seu. O e-mail confirmado também vale para avisos e notificações importantes.</p>`
       : bloco === "telefones"
       ? `<div id="dd-fones">${htmlFones()}</div>${fones.length < 3 ? `<button type="button" class="dd-add" id="dd-mais">＋ Adicionar outro telefone</button>` : ""}`
       : `${campo("dd-cep", "CEP", cepFmt(a.cep), 'inputmode="numeric" maxlength="9" placeholder="00000-000"')}<p class="nota" id="dd-cep-st"></p>
         ${campo("dd-rua", "Rua", a.rua)}<div class="dd-2">${campo("dd-numero", "Número", a.numero)}${campo("dd-compl", "Complemento", a.complemento)}</div>
         ${campo("dd-bairro", "Bairro", a.bairro)}<div class="dd-2">${campo("dd-cidade", "Cidade", a.cidade)}<div class="campo"><label for="dd-uf">UF</label><select id="dd-uf"><option value=""></option>${UFS.map((u) => `<option${a.uf === u ? " selected" : ""}>${u}</option>`).join("")}</select></div></div>
-        <div id="dd-comp-box">${htmlComprov()}</div>`;
+        <div id="dd-comp-box">${htmlComprov()}</div><div id="dd-par-box"></div>`;
     const titulos = { email: "Alterar e-mail", telefones: "Alterar telefones", endereco: "Alterar endereço" };
     const render = () => corpoPainel(`<div class="an-passo">${titulos[bloco]}</div>${form()}<div id="dd-erro"></div>
       <div class="acoes an-acoes"><button type="button" class="btn sec" id="dd-voltar">Voltar</button><button type="button" class="btn" id="dd-salvar">${bloco === "email" ? "Enviar código" : "Salvar"}</button></div>`, ligar);
@@ -1231,6 +1246,16 @@
         const dd = dados(raiz);
         if (bloco === "endereco" && !dd.comprovante) { b.disabled = false; b.textContent = rot; return mostraErro(raiz, "Tire uma foto do comprovante de endereço para continuar."); }
         const comp = dd.comprovante; delete dd.comprovante;
+        // 16/12/2026: troca pelo fluxo registrado (comprovante conferido, código, termo na Clicksign e etapas em Meus pedidos).
+        if (!est.previa) {
+          try {
+            const par = raiz.querySelector("#dd-par");
+            const r = await trocaCadastro(d, bloco, dd, comp, { parentesco: par ? par.value.trim() : "", telefonesOk: !!(raiz.querySelector("#dd-telok") || {}).checked });
+            if (r && r.parentesco) raiz.querySelector("#dd-par-box").innerHTML = `<div class="campo cad-par"><label for="dd-par">Não tem comprovante no seu nome? Diga o seu parentesco com ${esc(r.titular || "o titular")}</label><input id="dd-par" placeholder="Ex.: mãe, pai, cônjuge, filho"></div>`;
+            if (r && r.erro) { b.disabled = false; b.textContent = rot; mostraErro(raiz, r.erro); }
+          } catch (e) { b.disabled = false; b.textContent = rot; mostraErro(raiz, e.message); }
+          return;
+        }
         try {
           const o = await api("cadastro-salvar", Object.assign({ bloco, dados: dd }, comp ? { comprovante: comp } : {}));
           if (o.confirmar) return confirmarEmail(d, dd, o);
@@ -1254,6 +1279,94 @@
       };
       c.focus();
     });
+  }
+  /* 16/12/2026: troca de endereço, telefone e e-mail pelo fluxo registrado (api/_lib/cliente-cadastro-bot.js).
+     Volta {erro} para mostrar no formulário ou segue para a próxima tela. */
+  const FLUXO_DO_BLOCO = { endereco: "endereco", telefones: "telefone", email: "email" };
+  const conversaRecente = () => { try { return (lerChat().msgs || []).slice(-30).map((m) => ({ papel: m.papel, texto: m.texto || "" })); } catch (e) { return []; } };
+  async function trocaCadastro(d, bloco, dd, comp, extra) {
+    const fluxo = FLUXO_DO_BLOCO[bloco], conversa = conversaRecente();
+    if (fluxo === "endereco" && !comp) return { erro: "Tire uma foto do comprovante de endereço para continuar." };
+    const ini = await api("cad-iniciar", { fluxo, conversa });
+    if (!ini.ok) return { erro: ini.motivo || "Não foi possível pedir a troca agora." };
+    const pedido = ini.pedido, et = ini.etapa;
+    const podeSeguir = et === "pedido" || (fluxo === "endereco" && et === "comprovante");
+    if (!podeSeguir) return trocaAndamento(d, bloco, fluxo, pedido, et);
+    if (fluxo === "endereco") {
+      const o = await api("cad-end-comprovante", { pedido, endereco: dd.endereco, arquivo: { base64: comp.base64 }, parentesco: extra.parentesco || "", conversa });
+      if (!o.ok) return o.motivo === "titular" ? { erro: o.texto, parentesco: true, titular: o.titular } : { erro: o.texto || "Não foi possível conferir o comprovante." };
+      return trocaCanais(d, pedido, o.texto);
+    }
+    if (fluxo === "telefone") {
+      const o = await api("cad-tel-codigo", { pedido, telefones: dd.telefones, conversa });
+      if (!o.ok) return { erro: o.texto || "Não foi possível enviar o código." };
+      return trocaCodigo(d, bloco, pedido, "cad-tel-confirmar", `Enviamos um código de 6 dígitos para o seu e-mail <b>${esc(o.enviadoPara)}</b>. Ele vale por ${esc(o.validadeMin)} minutos.`);
+    }
+    const o = await api("cad-email-teste", { pedido, email: dd.email, telefonesOk: !!extra.telefonesOk, conversa });
+    if (!o.ok) return { erro: o.texto || "Não foi possível enviar o e-mail de teste." };
+    return trocaCodigo(d, bloco, pedido, "cad-email-confirmar", `Enviamos um <b>e-mail de teste</b> com um código de 6 dígitos para <b>${esc(o.enviadoPara)}</b>. Ele vale por ${esc(o.validadeMin)} minutos. Veja também a caixa de spam.`);
+  }
+  function trocaFim(texto, ok) {
+    est.pedidos = null;
+    corpoPainel(`<div class="${ok ? "ok" : "nota"}">${esc(texto)}</div>
+      <div class="acoes an-acoes"><button type="button" class="btn" id="cad-ped">Ver em Meus pedidos</button></div>`, (raiz) => { raiz.querySelector("#cad-ped").onclick = painelPedidos; });
+  }
+  function trocaAndamento(d, bloco, fluxo, pedido, et) {
+    corpoPainel(`<div class="nota">Você já tem um pedido desta troca em andamento. Acompanhe as etapas em <b>Meus pedidos</b>.</div><div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="cad-canc">Cancelar e pedir de novo</button><button type="button" class="btn" id="cad-ped">Ver em Meus pedidos</button></div>`, (raiz) => {
+      raiz.querySelector("#cad-ped").onclick = painelPedidos;
+      raiz.querySelector("#cad-canc").onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { await api("cad-cancelar", { pedido }); est.pedidos = null; dadosEditar(d, bloco); }
+        catch (e) { b.disabled = false; raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+    });
+    return {};
+  }
+  function trocaCanais(d, pedido, texto) {
+    const fones = (d.telefones || []).map(foneFmt).join(", ");
+    corpoPainel(`<div class="ok">${esc(texto)}</div>
+      <label class="cad-chk"><input type="checkbox" id="cad-em"> <span>Meu e-mail <b>${esc(d.email || "(não cadastrado)")}</b> está certo.</span></label>
+      <label class="cad-chk"><input type="checkbox" id="cad-tel"> <span>Meus telefones <b>${esc(fones || "(não cadastrados)")}</b> estão certos.</span></label>
+      <div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="cad-mudar">Preciso corrigir</button><button type="button" class="btn" id="cad-ok">Confirmar e receber o termo</button></div>`, (raiz) => {
+      const enviar = async (b, emailOk, telefonesOk) => {
+        b.disabled = true; const rot = b.textContent; b.textContent = "Enviando…";
+        try {
+          const o = await api("cad-end-canais", { pedido, emailOk, telefonesOk });
+          if (o.ok) return trocaFim(o.texto, true);
+          if (o.corrigir) return corpoPainel(`<div class="nota">${esc(o.texto)}</div><div class="acoes an-acoes">${o.corrigir.map((c) => `<button type="button" class="btn" data-cor="${c === "email" ? "email" : "telefones"}">${c === "email" ? "✉️ Alterar e-mail" : "📱 Alterar telefone"}</button>`).join("")}</div>`,
+            (r2) => r2.querySelectorAll("[data-cor]").forEach((x) => { x.onclick = () => dadosEditar(d, x.getAttribute("data-cor")); }));
+          trocaFim(o.texto, false);
+        } catch (e) { b.disabled = false; b.textContent = rot; raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+      };
+      raiz.querySelector("#cad-ok").onclick = (ev) => {
+        const em = raiz.querySelector("#cad-em").checked, tel = raiz.querySelector("#cad-tel").checked;
+        if (!em || !tel) { raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">Marque as duas confirmações ou toque em "Preciso corrigir".</div>`; return; }
+        enviar(ev.currentTarget, true, true);
+      };
+      raiz.querySelector("#cad-mudar").onclick = (ev) => enviar(ev.currentTarget, raiz.querySelector("#cad-em").checked, raiz.querySelector("#cad-tel").checked);
+    });
+    return {};
+  }
+  function trocaCodigo(d, bloco, pedido, acao, texto) {
+    corpoPainel(`<div class="an-passo">Digite o código</div><p class="sub">${texto}</p>
+      <div class="campo"><label for="dd-cod">Código</label><input id="dd-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="dd-cod"></div><div id="dd-erro"></div>
+      <div class="acoes an-acoes"><button type="button" class="btn sec" id="dd-voltar">Voltar</button><button type="button" class="btn" id="dd-ok">Confirmar</button></div>`, (raiz) => {
+      const c = raiz.querySelector("#dd-cod"); c.oninput = () => { c.value = so(c.value).slice(0, 6); };
+      raiz.querySelector("#dd-voltar").onclick = () => dadosEditar(d, bloco);
+      raiz.querySelector("#dd-ok").onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true; b.textContent = "Confirmando…";
+        const erro = (m) => { b.disabled = false; b.textContent = "Confirmar"; raiz.querySelector("#dd-erro").innerHTML = `<div class="erro">${esc(m)}</div>`; };
+        try {
+          const o = await api(acao, { pedido, codigo: c.value, conversa: conversaRecente() });
+          if (o.codigoErrado) return erro(o.texto);
+          trocaFim(o.texto || "Recebido.", !!o.ok);
+        } catch (e) { erro(e.message); }
+      };
+      c.focus();
+    });
+    return {};
   }
   /* 13/12/2026: Minha conta › Envios e lembretes. Lista o que está agendado (pausar, retomar, excluir) e cria um novo. */
   async function painelAgenda() {
@@ -1692,6 +1805,7 @@
     if (a.tipo === "agendar") return htmlAgendar(a, i, j);
     if (a.tipo === "dados_ok") return a.feito ? `<div class="ok">✓ Dados confirmados</div>` : b("✓ Está tudo certo", "");
     if (a.tipo === "dados_mudou") return b("✏️ Mudou algo");
+    if (a.tipo === "cadastro_fluxo") return b({ email: "✉️ Trocar o e-mail", telefone: "📱 Trocar telefone", endereco: "🏠 Trocar o endereço" }[a.fluxo] || "✏️ Trocar dados", "");
     if (a.tipo === "dados_bloco") return b({ email: "✉️ E-mail", telefones: "📱 Telefone", endereco: "🏠 Endereço" }[a.bloco] || "Alterar");
     if (a.tipo === "reneg") return b("🤝 Ver propostas" + (a.lote ? " · " + esc(a.lote) : ""), "");
     if (a.simulado) return `<div class="ok">🧪 Simulação: num atendimento de verdade, isto iria para a central com o resumo${a.complemento ? " e o complemento" : ""}. Veja nos bastidores do Integra.</div>`;
@@ -1989,7 +2103,8 @@
             C.msgs.push({ papel: "user", texto: "Mudou algo" }, { papel: "assistant", texto: "Sem problema! O que mudou? Toque abaixo e atualize. 😊", acoes: [{ tipo: "dados_bloco", bloco: "email" }, { tipo: "dados_bloco", bloco: "telefones" }, { tipo: "dados_bloco", bloco: "endereco" }] });
             guardarChat(C); return redesenhar();
           }
-          if (a.tipo === "dados_bloco") {
+          if (a.tipo === "dados_bloco" || a.tipo === "cadastro_fluxo") {
+            if (a.tipo === "cadastro_fluxo") a.bloco = { email: "email", telefone: "telefones", endereco: "endereco" }[a.fluxo] || "endereco";
             if (!est.cadastro) { try { est.cadastro = await api("cadastro"); } catch (e) { return alert(e.message); } }
             est.voltarChat = "dados"; painel("Meus dados", ""); return dadosEditar(est.cadastro, a.bloco);
           }
@@ -2815,15 +2930,31 @@
     painel("Transferir saldo entre contratos", escolha(), ligar);
   }
 
+  // 16/12/2026: troca de endereço, telefone e e-mail: barra de etapas, datas de cada etapa e "Continuar" quando falta o cliente.
+  function htmlFluxoCad(p) {
+    const d = p.detalhe, et = d.etapas || [], n = Number(d.passo) || 0;
+    const fim = ["cancelado", "expirado", "recusado"].includes(d.etapa);
+    const bloco = { endereco: "endereco", telefone: "telefones", email: "email" }[d.fluxo];
+    const falta = !fim && (d.etapa === "pedido" || (d.fluxo === "endereco" && d.etapa === "comprovante"));
+    return `<div class="vc-barra cad-barra" style="grid-template-columns:repeat(${et.length || 1},1fr)" title="Etapa ${n} de ${et.length}">${et.map((t, i) => `<span class="${!fim && i < n ? "ok" : ""}">${esc(t)}</span>`).join("")}</div>
+      ${(d.hist || []).length ? `<ul class="cad-hist">${d.hist.map((h) => `<li><b>${esc(h.etapa)}</b> · ${esc(new Date(h.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</li>`).join("")}</ul>` : ""}
+      ${falta && !est.previa ? `<button type="button" class="btn sec ped-baixar" data-cadcont="${bloco}">Continuar</button>` : ""}`;
+  }
   async function painelPedidos() {
     painel("Meus pedidos", `<div class="giro"></div>`);
     try {
       const o = await api("pedidos");
       const ST = { novo: "Recebido", em_atendimento: "Em atendimento", concluido: "Concluído", recusado: "Não aprovado", refazer: "Envie de novo" };
-      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "documento" ? "🤖 " + esc((p.detalhe && p.detalhe.nome) || "Documento") : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
+      corpoPainel(o.pedidos.length ? o.pedidos.map((p) => `<div class="pedido"><b>${p.tipo === "antecipacao" ? "⏩ Antecipação" : p.tipo === "documento" ? "🤖 " + esc((p.detalhe && p.detalhe.nome) || "Documento") : p.tipo === "cessao" ? "🔁 Transferência de titularidade" : p.tipo === "registro" ? "📄 Matrícula do lote quitado" : p.tipo === "vencimento" ? "📅 Troca de vencimento" + (p.detalhe && p.detalhe.dia ? " · dia " + esc(p.detalhe.dia) : "") : p.detalhe && p.detalhe.fluxo ? ({ endereco: "🏠 Troca de endereço", telefone: "📱 Troca de telefone", email: "✉️ Troca de e-mail" }[p.detalhe.fluxo] || "✏️ Troca de dados") : p.tipo === "atendimento" ? "💬 Atendimento" + (p.detalhe && p.detalhe.assunto ? " · " + esc(p.detalhe.assunto) : "") : p.detalhe && p.detalhe.modalidade === "transferencia" ? "🔄 Transferência de saldo" : "🤝 Renegociação"}</b>${p.titulo ? " · título " + esc(p.titulo) : ""}
           <div class="sub">${data(String(p.criado_em).slice(0, 10))} · <b>${esc(ST[p.status] || p.status)}</b></div>
           ${p.tipo === "vencimento" && p.detalhe && p.detalhe.passo ? `<div class="vc-barra" title="Etapa ${p.detalhe.passo} de 4">${["Pedido", "Assinatura", "Análise", "Concluída"].map((t, i) => `<span class="${i < p.detalhe.passo ? "ok" : ""}">${t}</span>`).join("")}</div>` : ""}
+          ${p.detalhe && p.detalhe.fluxo ? htmlFluxoCad(p) : ""}
           ${p.resposta ? `<div class="resp">${esc(p.resposta)}</div>` : ""}${p.tipo === "documento" && p.status === "concluido" && !(p.detalhe && p.detalhe.envelopeId) ? `<button type="button" class="btn sec ped-baixar" data-dpbaixar="${esc(p.id)}">📄 Baixar</button>` : ""}</div>`).join("") : `<p class="sub">Você ainda não enviou pedidos.</p>`);
+      document.querySelectorAll("[data-cadcont]").forEach((bt) => (bt.onclick = async () => {
+        bt.disabled = true;
+        try { if (!est.cadastro) est.cadastro = await api("cadastro"); painel("Meus dados", ""); dadosEditar(est.cadastro, bt.getAttribute("data-cadcont")); }
+        catch (e) { bt.disabled = false; alert(e.message); }
+      }));
       document.querySelectorAll("[data-dpbaixar]").forEach((bt) => (bt.onclick = async () => {
         bt.disabled = true;
         try { abrirLink(await api("docpadrao-baixar", { id: Number(bt.getAttribute("data-dpbaixar")) || bt.getAttribute("data-dpbaixar") })); } catch (e) { alert(e.message); }

@@ -17,13 +17,14 @@
     ["app-cli-interno", "Assistente interno", "Quem atende a equipe no Pergunte ao Integra, no app de gestão: nome, saudação e voz."],
     ["bc", "Base de conhecimento", "O que o assistente sabe e segue: as diretrizes, os assuntos com o processo de cada um e as notas dos clientes."],
     ["app-cli-tempos", "Tempos e notificações", "Quando a conversa parada é encerrada e o aviso que o cliente recebe no celular."],
+    ["app-cli-cadastro", "Dados cadastrais", "Troca de endereço, telefone e e-mail pelo assistente: prazos, comprovante, assinatura do termo e a caixa que avisa o cliente."],
     ["app-cli-simulador", "Simular", "Veja o app como um cliente, um funcionário ou um parceiro, no celular ao lado, para testar e demonstrar antes de liberar."],
     ["app-cli-uso", "Uso e custos", "Quanto já gastamos com o Claude nos dois assistentes (interno e clientes), quem mais usa e os assuntos mais pedidos."]
   ];
   // 14/12/2026 (Z74): abas em 3 grupos rotulados, com ícone; a numeração continua a de PASSOS.
-  const GRUPOS = [["App do cliente", ["app-cli-seguranca", "app-cli-boletos", "app-cli-limites", "app-cli-tempos"]],
+  const GRUPOS = [["App do cliente", ["app-cli-seguranca", "app-cli-boletos", "app-cli-limites", "app-cli-tempos", "app-cli-cadastro"]],
     ["Assistentes", ["app-cli-assistente", "app-cli-interno", "bc"]], ["Teste e custos", ["app-cli-simulador", "app-cli-uso"]]];
-  const ICONE = { "app-cli-seguranca": "🔐", "app-cli-boletos": "🧾", "app-cli-limites": "🔢", "app-cli-assistente": "🤖", "app-cli-interno": "💬", bc: "📘", "app-cli-tempos": "⏱️", "app-cli-simulador": "📱", "app-cli-uso": "📊" };
+  const ICONE = { "app-cli-seguranca": "🔐", "app-cli-boletos": "🧾", "app-cli-limites": "🔢", "app-cli-assistente": "🤖", "app-cli-interno": "💬", bc: "📘", "app-cli-tempos": "⏱️", "app-cli-cadastro": "🪪", "app-cli-simulador": "📱", "app-cli-uso": "📊" };
   const grupoDe = (id) => (GRUPOS.find((g) => g[1].indexOf(id) >= 0) || [""])[0];
   const INFO = {}; PASSOS.forEach((p, i) => { INFO[p[0]] = { n: i + 1, nome: p[1], desc: p[2] }; });
   const ABAS = {}; PASSOS.forEach((p) => { if (p[0] !== "bc") ABAS[p[0]] = p[1]; });
@@ -154,6 +155,23 @@
       { t: "Voz do assistente interno", ic: "🔊", larga: true, resumo: (r) => nomeVoz(r.interno.voz) + " · " + (r.interno.velocidade > 0 ? "+" : "") + r.interno.velocidade + "%", d: "Toque em ▶ Ouvir para escutar cada voz antes de escolher.", itens: [{ tipo: "vozes", g: "interno" }] },
       { t: "Áudio", ic: "🎙️", resumo: (r) => r.interno.respostaEmAudio ? "Responde em áudio" : "Só texto", itens: [
         { g: "interno", k: "respostaEmAudio", rot: "Responder em áudio", tipo: "bool", ajuda: "Quando a pessoa fala no microfone, a resposta também vem falada." }
+      ] }
+    ],
+    // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
+    "app-cli-cadastro": [
+      { t: "Confirmação dos dados", ic: "🔁", resumo: (r) => "a cada " + r.cadastro.validadeMeses + " meses", d: "De quanto em quanto tempo o assistente pede para o cliente conferir e-mail, telefone e endereço.", itens: [
+        { g: "cadastro", k: "validadeMeses", rot: "Pedir a confirmação a cada", tipo: "num", un: "meses", ajuda: "Passado esse tempo da última confirmação, o assistente pede para o cliente conferir os dados." }
+      ] },
+      { t: "Troca de endereço", ic: "🏠", resumo: (r) => "intervalo " + r.cadastro.intervaloEnderecoDias + " dias · comprovante até " + r.cadastro.comprovanteMaxDias + " dias", d: "O assistente lê o comprovante e confere a data e o titular.", itens: [
+        { g: "cadastro", k: "intervaloEnderecoDias", rot: "Tempo mínimo entre uma troca e outra", tipo: "num", un: "dias", ajuda: "Depois de trocar o endereço, o cliente só pede outra troca passado esse tempo. Zero libera sempre." },
+        { g: "cadastro", k: "comprovanteMaxDias", rot: "Idade máxima do comprovante", tipo: "num", un: "dias", ajuda: "Data de emissão do comprovante, contada até o dia do pedido." }
+      ] },
+      { t: "Prazo para assinar o termo", ic: "✍️", resumo: (r) => r.cadastro.prazoAssinaturaHoras + " h (endereço e telefone) · " + r.cadastro.prazoEmailDiasUteis + " dias úteis (e-mail)", d: "Sem assinatura no prazo, o pedido é encerrado e o cliente recebe o aviso.", itens: [
+        { g: "cadastro", k: "prazoAssinaturaHoras", rot: "Endereço e telefone", tipo: "num", un: "horas", ajuda: "Tempo para assinar o termo na Clicksign." },
+        { g: "cadastro", k: "prazoEmailDiasUteis", rot: "E-mail", tipo: "num", un: "dias úteis", ajuda: "Tempo para autorizar no e-mail atual e assinar o termo." }
+      ] },
+      { t: "Aviso ao cliente", ic: "✉️", resumo: (r) => r.cadastro.remetente, d: "Caixa que manda os códigos, a autorização e o aviso de troca concluída.", itens: [
+        { g: "cadastro", k: "remetente", rot: "Enviar de", tipo: "texto", max: 120, ajuda: "A caixa precisa estar liberada no envio de e-mails (GRAPH_MAILBOXES_EXTRAS na Vercel). Se não estiver, sai da caixa padrão." }
       ] }
     ],
     "app-cli-tempos": [

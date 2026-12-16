@@ -22,6 +22,26 @@
     if (!r.ok) throw new Error(j.error || ("Erro " + r.status));
     return j;
   }
+  // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (detalhe.fluxo, api/_lib/cliente-cadastro-bot.js).
+  const FLUXO_NOME = { endereco: "🏠 Troca de endereço", telefone: "📱 Troca de telefone", email: "✉️ Troca de e-mail" };
+  const tipoNome = (p) => (p.detalhe && FLUXO_NOME[p.detalhe.fluxo]) || TIPOS[p.tipo] || p.tipo;
+  const ETAPA_NOME = { pedido: "Pedido", comprovante: "Comprovante", canais: "Canais confirmados", codigo: "Código confirmado", teste: "E-mail de teste confirmado", ciencia: "Autorização no e-mail atual",
+    assinatura: "Termo enviado", assinado: "Assinado", sienge: "Gravado no Sienge", concluido: "Concluído", cancelado: "Cancelado", expirado: "Prazo vencido", recusado: "Não aprovado" };
+  const dadoTxt = (bloco, v) => {
+    if (!v) return "—";
+    if (bloco === "email") return v.email || "—";
+    if (bloco === "telefones") return (v.telefones || []).map((t) => "(" + (t.ddd || "") + ") " + (t.numero || "") + (t.principal ? " ★" : "")).join(", ") || "—";
+    const a = v.endereco || {}; return [a.rua && a.rua + (a.numero ? ", " + a.numero : ""), a.complemento, a.bairro, [a.cidade, a.uf].filter(Boolean).join("/"), a.cep && "CEP " + a.cep].filter(Boolean).join(" · ") || "—";
+  };
+  function htmlFluxo(d) {
+    const arqs = [d.comprovante && d.comprovante.caminho && { caminho: d.comprovante.caminho, nome: "Comprovante" }, d.termo && { caminho: d.termo, nome: "Termo enviado" }, d.termoAssinado && { caminho: d.termoAssinado, nome: "Termo assinado" }].filter(Boolean);
+    return `<div class="pa-dica"><b>De:</b> ${esc(dadoTxt(d.bloco, d.antes))}<br><b>Para:</b> ${esc(dadoTxt(d.bloco, d.depois))}
+        ${d.comprovante ? `<br>Comprovante de ${esc(brD(d.comprovante.emissao))} em nome de ${esc(d.comprovante.titular || "?")}${d.comprovante.parentesco ? " (" + esc(d.comprovante.parentesco) + " do cliente)" : ""}` : ""}
+        ${d.erroSienge ? `<br><b style="color:#b91c1c">Sienge recusou: ${esc(d.erroSienge)}</b>` : ""}${d.erroEnvio ? `<br><b style="color:#b91c1c">Clicksign: ${esc(d.erroEnvio)}</b>` : ""}
+        ${(d.anexosSienge || []).length ? `<br>Anexos no Sienge: ${esc(d.anexosSienge.join(" · "))}` : ""}</div>
+      <table class="cc-table"><thead><tr><th>Quando</th><th>Etapa</th><th>Observação</th></tr></thead><tbody>${(d.hist || []).map((h) => `<tr><td>${esc(dataHora(h.em))}</td><td>${esc(ETAPA_NOME[h.etapa] || h.etapa)}</td><td>${esc(h.obs || "")}</td></tr>`).join("")}</tbody></table>
+      ${arqs.length ? `<div class="pa-arqs">${arqs.map((a) => `<a class="pa-pdf" href="${esc(linkArq(a))}" target="_blank" rel="noopener">📄 ${esc(a.nome)}</a>`).join("")}</div>` : ""}`;
+  }
   const linkArq = (a) => a && a.caminho ? "/arquivo?p=" + encodeURIComponent(a.caminho) : (a && a.url) || "";
 
   const PedidosAppApp = {
@@ -64,7 +84,7 @@
         const st = p.status || "novo";
         const qtd = ((p.detalhe && (p.detalhe.arquivos || p.detalhe.documentos || (p.detalhe.arquivo ? [p.detalhe.arquivo] : null))) || []).length;
         return `<tr class="is-clicavel${st === "novo" ? " is-alerta" : ""}" tabindex="0" role="button" data-pa-id="${esc(p.id)}">
-          <td>${esc(dataHora(p.criado_em))}</td><td>${esc(TIPOS[p.tipo] || p.tipo)}</td>
+          <td>${esc(dataHora(p.criado_em))}</td><td>${esc(tipoNome(p))}</td>
           <td title="${esc(p.cliente)}">${esc(p.cliente || "—")}</td><td>${esc(p.titulo || "—")}</td>
           <td title="${esc(p.empreendimento)}">${esc([p.empreendimento, p.unidade].filter(Boolean).join(" · ") || "—")}</td>
           <td class="is-center">${qtd || "—"}</td><td>${p._v ? esc(V_NOME[p._v.etapa] || p._v.etapa) + " " + seloPrazo(p._v) : st === "novo" ? '<span class="cc-selo-alerta">NOVO</span>' : esc(ST[st] || st)}</td></tr>`;
@@ -96,7 +116,9 @@
       const arqs = d.arquivos || d.documentos || (d.arquivo ? [d.arquivo] : []);
       const img = (a) => /\.(jpe?g|png)$/i.test(a.caminho || "") ? `<a href="${esc(linkArq(a))}" target="_blank" rel="noopener"><img src="${esc(linkArq(a))}" alt="${esc(a.nome)}" loading="lazy"></a>` : `<a class="pa-pdf" href="${esc(linkArq(a))}" target="_blank" rel="noopener">📄 ${esc(a.nome || "Arquivo")}</a>`;
       const st = p.status || "novo";
-      const acoes = p.tipo === "documento" && !d.envelopeId
+      const acoes = d.fluxo
+        ? (d.etapa === "assinado" ? `<button type="button" class="btn btn-primary" data-pa-acao="cadastro-gravar">💾 Gravar no Sienge</button>` : "")
+        : p.tipo === "documento" && !d.envelopeId
         ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="concluido">Concluir com resposta</button><button type="button" class="btn btn-primary" data-pa-acao="liberar">${d.modo === "assinatura" ? "✍️ Validar e enviar para assinatura" : "✅ Liberar ao cliente"}</button>`
         : p.tipo === "registro"
         ? `<button type="button" class="btn btn-outline" data-pa-acao="em_atendimento">Em atendimento</button><button type="button" class="btn btn-outline" data-pa-acao="refazer">Pedir de novo</button><button type="button" class="btn btn-primary" data-pa-acao="confirmar">✅ Confirmar registro</button>`
@@ -104,7 +126,7 @@
       const m = document.createElement("div");
       m.className = "pa-modal-fundo"; m.id = "pa-modal";
       m.innerHTML = `<div class="pa-modal" role="dialog" aria-modal="true">
-        <div class="pa-modal-cab"><div><b>${esc(TIPOS[p.tipo] || p.tipo)} · ${esc(p.cliente || "")}</b><small>título ${esc(p.titulo || "—")}${p.unidade ? " · " + esc(p.unidade) : ""}${p.empreendimento ? " · " + esc(p.empreendimento) : ""} · ${esc(dataHora(p.criado_em))}</small></div>
+        <div class="pa-modal-cab"><div><b>${esc(tipoNome(p))} · ${esc(p.cliente || "")}</b><small>título ${esc(p.titulo || "—")}${p.unidade ? " · " + esc(p.unidade) : ""}${p.empreendimento ? " · " + esc(p.empreendimento) : ""} · ${esc(dataHora(p.criado_em))}</small></div>
           <button type="button" class="btn btn-fechar" data-pa-fechar>Fechar</button></div>
         <div class="pa-modal-corpo">
           <p class="pa-st">Situação: <b>${esc(ST[st] || st)}</b>${p.atendido_por ? " · por " + esc(p.atendido_por) : ""}${p.respondido_em ? " em " + esc(dataHora(p.respondido_em)) : ""}</p>
@@ -112,6 +134,7 @@
           ${p.tipo === "documento" ? `<p class="pa-dica">${esc(d.nome || "Documento")} gerado pelo assistente do app${d.modo === "assinatura" ? " (fluxo com assinatura digital)" : ""}.
             ${d.envelopeId ? "Enviado ao cliente pela Clicksign: acompanhe em Documentos em assinatura." : d.erroClicksign ? "A Clicksign não recebeu o envio: gere e mande para assinatura pelo Integra." : d.semEmail ? "O cliente não tem e-mail no cadastro para a assinatura." : (d.faltam || []).length ? "Faltou no modelo: " + esc(d.faltam.join(", ")) + ". Não libere este arquivo: gere o documento pelo Integra e responda com Concluir." : "Confira o PDF: ao liberar, o cliente baixa em Meus pedidos e recebe o aviso."}
             ${d.terceiro ? "<br>Pessoa autorizada: " + esc(d.terceiro.nome) + " · CPF " + esc(d.terceiro.cpf) + " · " + esc(d.terceiro.telefone) : ""}</p>` : ""}
+          ${d.fluxo ? htmlFluxo(d) : ""}
           ${p.mensagem ? `<div class="pa-msg"><small>Recado do cliente</small>${esc(p.mensagem)}</div>` : ""}
           ${arqs.length ? `<div class="pa-arqs">${arqs.map(img).join("")}</div>` : ""}
           ${p.resposta ? `<div class="pa-msg"><small>Resposta enviada</small>${esc(p.resposta)}</div>` : ""}
@@ -204,6 +227,16 @@
       const falha = (t) => { er.hidden = false; er.textContent = t; };
       const agora = new Date().toISOString();
       let upd;
+      if (acao === "cadastro-gravar") {
+        bt.disabled = true; bt.textContent = "Gravando…";
+        try {
+          const j = await apiSol({ acao: "cadastro-gravar", id: p.id });
+          if (j.pedido) Object.assign(p, j.pedido);
+          if (!j.ok) { bt.disabled = false; bt.textContent = "💾 Gravar no Sienge"; return falha("O Sienge recusou: " + (j.erro || "erro") + ". Os anexos já foram feitos; lance à mão ou tente de novo."); }
+          this.fechar(); this.pintar();
+        } catch (e) { bt.disabled = false; bt.textContent = "💾 Gravar no Sienge"; falha(e.message || String(e)); }
+        return;
+      }
       if (acao === "em_atendimento") upd = { status: "em_atendimento", atendido_por: quem() };
       else if (acao === "refazer") {
         if (txt.length < 5) return falha("Escreva o motivo para o cliente enviar de novo (ex.: a foto da página 2 ficou ilegível).");

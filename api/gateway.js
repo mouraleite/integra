@@ -83,6 +83,7 @@ const rotas = {
   // e-mail do Sienge, sessão própria e conferência do dono de cada título dentro da própria rota.
   "cliente": require("./_lib/cliente"),
   "cliente-confirmar": require("./_lib/cliente-cadastro-fluxo"),
+  "cliente-autorizar": require("./_lib/cliente-cadastro-bot"),
   // Envios automáticos e lembretes que o cliente agenda: rotina diária (cron, CRON_SECRET).
   "cliente-agenda-rotina": require("./_lib/cliente-agenda"),
   // 13/12/2026: Relacionamento › Solicitações pelo app (login do Integra) e a rotina que confere assinaturas e o

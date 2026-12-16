@@ -1456,15 +1456,17 @@ async function cadastro(s) {
   const j = await siengeGet("/customers/" + encodeURIComponent(id));
   const conf = await ultimaConfirmacao(s.cpf).catch(() => null);
   return Object.assign(lerCadastro(j), { gravaDireto: process.env.CLIENTE_CADASTRO_SIENGE === "1",
-    confirmadoEm: conf || "", confirmar: precisaConferir(conf, s) });
+    confirmadoEm: conf || "", confirmar: precisaConferir(conf, s, null, (await cfg()).cadastro.validadeMeses) });
 }
 // 11/12/2026: a conferência conta a partir de hoje: quem nunca atualizou tem 11/12/2026 como base,
 // e só é perguntado (no chat) depois de 12 meses sem atualizar os dados.
 const INICIO_CONFERENCIA = "2026-12-11T00:00:00-03:00";
-function precisaConferir(conf, s, agora) {
+// 16/12/2026: o intervalo vem de Configurações gerais do app › Dados cadastrais (padrão 12 meses).
+function precisaConferir(conf, s, agora, meses) {
   if (s && s.visto_por) return false;
   const base = Math.max(Date.parse(conf || "") || 0, Date.parse(INICIO_CONFERENCIA));
-  return (agora || Date.now()) - base >= 365 * 864e5;
+  const m = Number(meses) > 0 ? Number(meses) : 12;
+  return (agora || Date.now()) - base >= Math.round(m * 30.4375) * 864e5;
 }
 // 11/12/2026: a cada 12 meses o cliente confirma e-mail, telefones e endereço (no chat e em Minha conta).
 // Conta como confirmação o "Está tudo certo" (dados_confirmados) e qualquer alteração de cadastro feita pelo cliente.
@@ -2148,7 +2150,14 @@ async function meusPedidos(s) {
   if (r.error) throw r.error;
   let venc = [];
   try { venc = await vencimentosDoCliente(s); } catch (e) { console.warn("[cliente] vencimentos: " + e.message); }
-  return { pedidos: venc.concat(r.data || []).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 20) };
+  // 16/12/2026: trocas de endereço, telefone e e-mail pelo assistente: só a situação e as etapas (sem códigos nem links).
+  const F = require("../../lib/cadastro-fluxo-core");
+  const linhas = (r.data || []).map((p) => {
+    if (!p.detalhe || !p.detalhe.fluxo) return p;
+    const c = F.paraCliente(p);
+    return Object.assign({}, p, { status: c.status, resposta: p.status === "recusado" && p.resposta ? p.resposta : c.resposta, detalhe: { fluxo: p.detalhe.fluxo, etapa: p.detalhe.etapa, passo: c.passo, etapas: c.etapas, hist: c.hist } });
+  });
+  return { pedidos: venc.concat(linhas).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em))).slice(0, 20) };
 }
 
 /* ---------------- identidade (selfie + digital) e assistente de IA ---------------- */
@@ -2304,6 +2313,11 @@ module.exports = async function handler(req, res) {
     if (acao === "cadastro") return responder(res, 200, await cadastro(s));
     if (acao === "cadastro-confirmar") return responder(res, 200, await confirmarCadastro(s, ip));
     if (acao === "cadastro-salvar") return responder(res, 200, await salvarCadastro(s, corpo, ip));
+    // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
+    if (require("./cliente-cadastro-bot").ACOES.includes(acao)) {
+      if (passouLimite("cad:" + s.cpf, 20, 10 * 60 * 1000)) return responder(res, 429, { erro: "Muitas tentativas. Aguarde alguns minutos." });
+      return responder(res, 200, await require("./cliente-cadastro-bot").acao(acao, s, corpo, ip));
+    }
     // 10/12/2026: documento (só números) vai junto para o botão "Copiar senha" do boleto (a senha do PDF é o CPF/CNPJ).
     if (acao === "contratos") return responder(res, 200, Object.assign(await contratos(s), { documento: so(s.cpf) }, s.visto_por ? { previa: true, vistoPor: s.visto_por } : {}));
     if (acao === "extrato") { const o = await extrato(s, corpo); await registrar(s.cpf, "extrato", so(corpo.titulo), {}, ip, s); return responder(res, 200, o); }
@@ -2350,6 +2364,8 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports._docpadrao = () => dp(); // Z126: Pedidos do app libera um documento para a Clicksign
+module.exports._validarCadastro = validarCadastro;
+module.exports._ultimaConfirmacao = ultimaConfirmacao;
 module.exports._cadastro = { siengeGet, siengeEscrever, CADASTRO_SIENGE, corpoSienge, textoCadastro, lerCadastro, emailAtual, clientesDoCpf, mascararEmail, registrar,
   sendMail, graphMailConfigured, EMAIL_RELACIONAMENTO, anexarNoCliente };
 module.exports._agenda = { sessaoDoCpf, boletoParaEnvio, extrato, baixarPdfSienge, preferencias, registrar, emailAtual, tituloDoCliente, lerParcelas };

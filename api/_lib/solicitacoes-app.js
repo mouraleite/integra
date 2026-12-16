@@ -276,6 +276,17 @@ async function lerUm(db, id) {
 async function acao(db, corpo, quem, deps) {
   // Z126: documento do assistente validado pela equipe que vai pela Clicksign (etapa do fluxo ou Documentos padrões).
   if (corpo.acao === "doc-assinar") return ((deps && deps.docpadrao) || C()._docpadrao()).enviarDoPedido(corpo.id, quem);
+  // 16/12/2026: troca de endereço, telefone ou e-mail pelo assistente: termo assinado → a equipe grava no Sienge.
+  if (corpo.acao === "cadastro-gravar") {
+    const r = await db.from("cliente_pedidos").select("*").eq("id", corpo.id).maybeSingle();
+    const p = r && r.data;
+    if (!p || !p.detalhe || !p.detalhe.fluxo) throw Object.assign(new Error("Pedido não encontrado."), { http: 404 });
+    if (p.detalhe.etapa !== "assinado") throw Object.assign(new Error("Este pedido não está esperando a gravação no Sienge (etapa: " + p.detalhe.etapa + ")."), { http: 400 });
+    p.detalhe = Object.assign({}, p.detalhe, { gravadoPor: quem });
+    const o = await require("./cliente-cadastro-bot").gravar(p);
+    const n = await db.from("cliente_pedidos").select("*").eq("id", p.id).maybeSingle();
+    return Object.assign({ ok: !!o.gravado, erro: o.erro || "" }, { pedido: n && n.data });
+  }
   const a = String(corpo.acao || "");
   const hoje = (deps && deps.hoje) || todayIsoSP();
   if (a === "pedido") {

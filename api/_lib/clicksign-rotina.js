@@ -11,6 +11,8 @@ async function handler(req, res, opcoes) {
   try {
     const acomp = o.acompanha || require("../../lib/clicksign-acompanha");
     const r = await acomp.atualizarAbertos(Object.assign({ max: 40, ateMs: Date.now() + 50000, pausa: 150 }, o.extra || {}));
+    // 16/12/2026: trocas de endereço, telefone e e-mail com o prazo de assinatura vencido.
+    try { const x = await require("./cliente-cadastro-bot").expirar(); if (x.expirados) r.cadastroExpirados = x.expirados; } catch (e) { console.warn("[clicksign-rotina] cadastro: " + e.message); }
     console.log("[clicksign-rotina]", JSON.stringify(r));
     res.statusCode = 200; res.setHeader("Content-Type", "application/json");
     return res.end(JSON.stringify(r));

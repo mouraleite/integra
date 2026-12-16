@@ -39,6 +39,12 @@ const PADRAO = {
   // 11/12/2026: regras do boleto das vencidas (mínimo a pagar e prazo máximo por quantidade de vencidas),
   // alerta de gravidade e bloqueios da antecipação/quitação.
   calendario: Equipe.PADRAO,
+  // 16/12/2026: troca de endereço, telefone e e-mail pelo assistente (api/_lib/cliente-cadastro-bot.js).
+  cadastro: {
+    validadeMeses: 12, intervaloEnderecoDias: 90, comprovanteMaxDias: 90,
+    prazoAssinaturaHoras: 48, prazoEmailDiasUteis: 2,
+    remetente: "relacionamento@mouraleite.com.br"
+  },
   boletos: {
     min1: 1, prazo1: 10, min2: 1, prazo2: 7, min3: 2, prazo3: 4, prazo4: 2,
     gerarAVencer: true, bloqueiaJuridico: true,
@@ -64,9 +70,11 @@ const FAIXAS = {
   "limites.pedidosDia": [1, 30],
   "boletos.min1": [1, 1], "boletos.min2": [1, 2], "boletos.min3": [1, 3],
   "boletos.prazo1": [1, 20], "boletos.prazo2": [1, 20], "boletos.prazo3": [1, 20], "boletos.prazo4": [1, 20],
+  "cadastro.validadeMeses": [1, 60], "cadastro.intervaloEnderecoDias": [0, 365], "cadastro.comprovanteMaxDias": [15, 365],
+  "cadastro.prazoAssinaturaHoras": [12, 240], "cadastro.prazoEmailDiasUteis": [1, 10],
   "boletos.gravAtrasoDias": [1, 365], "boletos.gravGraveDias": [2, 365], "boletos.gravCriticoDias": [3, 730]
 };
-const TEXTOS = { "interno.nome": 40, "interno.saudacao": 300, "assistente.nome": 40, "assistente.apresentacao": 160, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200 };
+const TEXTOS = { "interno.nome": 40, "interno.saudacao": 300, "assistente.nome": 40, "assistente.apresentacao": 160, "assistente.boasVindas": 400, "tempos.textoNotificacao": 200, "boletos.textoRegistro": 200, "cadastro.remetente": 120 };
 const MAX_AVATAR = 300 * 1024; // data URL (o Integra reduz para 256 px antes de enviar)
 
 // Vozes neurais pt-BR da Azure oferecidas na tela (o administrador ouve antes de escolher).
@@ -104,6 +112,9 @@ function normalizar(bruto) {
         v[g][k] = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length <= MAX_AVATAR ? a : "";
       } else if (id === "voz.padrao" || id === "interno.voz") {
         v[g][k] = VOZES.some((x) => x.id === src[k]) ? src[k] : pad;
+      } else if (id === "cadastro.remetente") {
+        const t = limpo(src[k], 120).toLowerCase();
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) v[g][k] = t;
       } else {
         const t = limpo(src[k], TEXTOS[id] || 200);
         if (t) v[g][k] = t;
