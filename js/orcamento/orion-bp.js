@@ -309,17 +309,23 @@
         ctx.font = `600 ${Math.max(16, Math.round(R * 0.26))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'bottom'; ctx.fillText(op.centro[0], cx, cy + 4);
         ctx.font = `400 ${Math.max(11, Math.round(R * 0.11))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'top'; ctx.fillText(op.centro[1], cx, cy + 8);
         ctx.font = '600 11px Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
+        // posições dos rótulos; no mesmo lado, um rótulo não encosta no outro (fatias pequenas vizinhas)
+        const R2 = [];
         m.data.forEach((e, i) => {
           const v = ch.data.datasets[0].data[i], p = op.pcts ? op.pcts[i] : (soma ? v / soma : 0); if (!v || p < 0.005) return;
-          const ang = (e.startAngle + e.endAngle) / 2, c = Math.cos(ang), s = Math.sin(ang), dir = c >= 0 ? 1 : -1;
-          const x1 = cx + c * (R + 2), y1 = cy + s * (R + 2), x2 = cx + c * (R + 14), y2 = cy + s * (R + 14), x3 = x2 + dir * 14;
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y2); ctx.stroke();
-          ctx.textAlign = dir > 0 ? 'left' : 'right'; ctx.fillStyle = '#334155';
-          ctx.fillText(`${ch.data.labels[i]} ${Math.round(p * 100)}%`, x3 + dir * 4, y2);
+          const ang = (e.startAngle + e.endAngle) / 2, c = Math.cos(ang), s = Math.sin(ang);
+          R2.push({ i, p, c, s, dir: c >= 0 ? 1 : -1, y: cy + s * (R + 14) });
+        });
+        [1, -1].forEach((d) => { const L = R2.filter((x) => x.dir === d).sort((a, b) => a.y - b.y); for (let j = 1; j < L.length; j++) if (L[j].y - L[j - 1].y < 15) L[j].y = L[j - 1].y + 15; });
+        R2.forEach((x) => {
+          const x1 = cx + x.c * (R + 2), y1 = cy + x.s * (R + 2), x2 = cx + x.c * (R + 14), x3 = x2 + x.dir * 16;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, x.y); ctx.lineTo(x3, x.y); ctx.stroke();
+          ctx.textAlign = x.dir > 0 ? 'left' : 'right'; ctx.fillStyle = '#334155';
+          ctx.fillText(`${ch.data.labels[x.i]} ${Math.round(x.p * 100)}%`, x3 + x.dir * 4, x.y);
         });
         ctx.restore();
       } });
-      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 150, right: 150, top: 24, bottom: 24 } : { top: op.rotulos ? 16 : 0 } },
+      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 140, right: 140, top: 20, bottom: 20 } : { top: op.rotulos ? 16 : 0 } },
         plugins: { legend: { display: !op.centro && (tipo === 'doughnut' || datasets.length > 1), position: 'bottom' }, tooltip: { callbacks: { label: (c) => (c.dataset.label || c.label) + ': ' + fmtN(c.parsed && typeof c.parsed === 'object' ? c.parsed.y : c.parsed) + (unid === 'R$ mi' ? ' mi' : '') } } }, scales: eixos };
       if (op.centro) opts.cutout = '70%';
       this.charts.push(new Chart(el, { type: tipo, data: { labels, datasets }, options: opts, plugins }));
