@@ -227,6 +227,7 @@
           ${D.meus.length > 1 ? `<label>Departamento<select onchange="OrionNovoLancamentoApp.filtroDep=this.value;OrionNovoLancamentoApp.render()"><option value="">Todos os meus</option>
             ${D.meus.map((d) => `<option value="${esc(d.id)}"${String(d.id) === this.filtroDep ? ' selected' : ''}>${esc(d.nome)}</option>`).join('')}</select></label>` : ''}
           <span class="onc-esp"></span>
+          ${window.OrionNovoPremissas && ciclosVis.length ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.abrirPremissas()" title="Encargos, benefícios e dissídio, preenchidos por Pessoas">Premissas da folha</button>` : ''}
           <button type="button" class="btn btn-primary cc-atualizar" onclick="OrionNovoLancamentoApp.carregar()"><i data-lucide="refresh-cw"></i> Atualizar</button>
           ${podeNovo && this.podeVer() ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.iniciarNovo()"><i data-lucide="plus"></i> Novo lançamento</button>` : ''}
         </div>
@@ -248,6 +249,12 @@
       this.novo = { passo: 1, cicloId: c ? c.id : '', depId: dep ? String(dep.id) : '', tipo: 'DESPESAS', partida: 'branco', fonteId: '', fontes: null, comValores: true, previa: null };
       this.erro = ''; this.aviso = '';
       this.render();
+    },
+    /** Premissas da folha do ciclo do filtro (ou do primeiro ciclo aberto). */
+    abrirPremissas() {
+      const Ci = window.OrionNovoCiclos;
+      const c = this.ciclo(this.filtroCiclo) || this.D.ciclos.find((x) => x.situacao === 'aberto') || this.D.ciclos[0];
+      if (c && window.OrionNovoPremissas) window.OrionNovoPremissas.abrir(Object.assign({}, c, { rotulo: Ci.rotulo(c) }), this.D.cad);
     },
     cancelarNovo() { this.novo = null; this.render(); },
     setNovo(k, v) {
@@ -305,20 +312,21 @@
         }
       }
       if (p === 3) {
-        if (n.partida !== 'branco' && !n.fonteId) { this.erro = 'Escolha o documento de partida.'; return this.render(); }
+        if (n.partida !== 'branco' && n.partida !== 'montar' && !n.fonteId) { this.erro = 'Escolha o documento de partida.'; return this.render(); }
         n.previa = { carregando: true }; n.passo = 3; this.render();
         try {
           let linhas = [];
-          if (n.partida !== 'branco') linhas = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId));
+          if (n.partida === 'montar') linhas = await this.montarForecast(n);
+          else if (n.partida !== 'branco') linhas = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId));
           const fora = [], vistos = new Set(), ok = [];
           linhas.forEach((l) => {
             const k = l.cc + '|' + l.plano;
             if (!l.cc || !l.plano || vistos.has(k)) return;
             vistos.add(k);
             if (!C().lancamentoPermitido(this.D.cad, n.depId, l.cc, l.plano)) { fora.push(l); return; }
-            ok.push({ cc: l.cc, plano: l.plano, m: n.comValores ? l.m.slice() : new Array(12).fill(0), obs: n.comValores ? l.obs || '' : '' });
+            ok.push({ cc: l.cc, plano: l.plano, m: n.comValores || n.partida === 'montar' ? l.m.slice() : new Array(12).fill(0), obs: n.comValores || n.partida === 'montar' ? l.obs || '' : '' });
           });
-          n.previa = { linhas: ok, fora };
+          n.previa = { linhas: ok, fora, realFora: n.partida === 'montar' ? fora.reduce((t, l) => t + l.m.slice(0, mesesRealizado(this.ciclo(n.cicloId))).reduce((x, v) => x + v, 0), 0) : 0 };
         } catch (e) { n.previa = null; n.passo = 2; this.erro = 'Não deu para ler o documento de partida: ' + (e.message || e); }
         return this.render();
       }
@@ -342,8 +350,9 @@
           <button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.irPasso(2)">Próximo ›</button></div>`;
       } else if (n.passo === 2) {
         const op = (k, t, s) => `<div class="nlc-op ${n.partida === k ? 'is-on' : ''}" onclick="OrionNovoLancamentoApp.setNovo('partida','${k}')"><input type="radio"${n.partida === k ? ' checked' : ''}><div><b>${t}</b><span>${s}</span></div></div>`;
-        const fontes = (n.fontes || []).filter((f) => (n.partida === 'orion' ? f.id.startsWith('orion|') : f.id.startsWith('novo|')));
+        const fontes = (n.fontes || []).filter((f) => (n.partida === 'montar' ? true : n.partida === 'orion' ? f.id.startsWith('orion|') : f.id.startsWith('novo|')));
         const sel = n.partida === 'branco' ? '' : n.carregandoFontes ? '<div class="onc-aviso is-info">Lendo os documentos…</div>'
+          : n.partida === 'montar' ? `<div class="onc-barra" style="margin:8px 0 0"><label>Meses seguintes vêm de<select style="min-width:360px" onchange="OrionNovoLancamentoApp.setNovo('fonteId', this.value)"><option value="">Em branco</option>${fontes.map((f) => `<option value="${esc(f.id)}"${f.id === n.fonteId ? ' selected' : ''}>${esc(f.grupo + ' · ' + f.rotulo)}</option>`).join('')}</select></label></div>`
           : fontes.length ? `<div class="onc-barra" style="margin:8px 0 0"><label>Documento<select style="min-width:360px" onchange="OrionNovoLancamentoApp.setNovo('fonteId', this.value)"><option value="">Escolha…</option>${fontes.map((f) => `<option value="${esc(f.id)}"${f.id === n.fonteId ? ' selected' : ''}>${esc(f.rotulo)}</option>`).join('')}</select></label>
               <label style="flex-direction:row;align-items:center;gap:6px;height:40px"><input type="checkbox"${n.comValores ? ' checked' : ''} onchange="OrionNovoLancamentoApp.setNovo('comValores', this.checked)"> Trazer os valores (sem marcar, só as linhas)</label></div>`
           : `<div class="onc-aviso is-info">Nenhum documento de ${TIPOS_DOC[n.tipo].toLowerCase()} deste departamento para copiar.</div>`;
@@ -351,16 +360,20 @@
           ${op('branco', 'Em branco', 'Sem linhas: você inclui centro e plano um a um ou cola do Excel.')}
           ${op('orion', 'Copiar de um documento do Órion atual', 'Orçamento ou forecast já gravado do mesmo departamento e tipo (o documento original não muda).')}
           ${op('novo', 'Copiar de outro lançamento novo', 'Um lançamento deste departamento em outro ciclo.')}
+          ${mesesRealizado(this.ciclo(n.cicloId)) ? op('montar', `Montar sozinho: realizado de jan a ${MESES[mesesRealizado(this.ciclo(n.cicloId)) - 1]} + o resto do ano`, 'Jan até o mês do corte = realizado do departamento no Sienge (departamento de cada título, a mesma leitura do Acompanhamento por área). Os meses seguintes vêm do documento que você escolher (ou ficam em branco).') : ''}
           ${sel}</div>
         <div class="nlc-pe"><button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.irPasso(1)">‹ Voltar</button>
           <button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.irPasso(3)">Próximo ›</button></div>`;
       } else {
         const c = this.ciclo(n.cicloId), d = this.depDoCad(n.depId), p = n.previa || {};
-        const fonte = n.partida === 'branco' ? 'Em branco' : ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo + (n.comValores ? ' (com valores)' : ' (só as linhas)');
-        corpo = p.carregando ? '<div class="onc-aviso is-info">Lendo o documento de partida…</div>' : `<div class="nlc-caixa"><h3>Conferir antes de criar</h3><div class="nlc-resumo">
+        const fonteDoc = ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo;
+        const fonte = n.partida === 'branco' ? 'Em branco' : n.partida === 'montar' ? `Realizado de jan a ${MESES[mesesRealizado(c) - 1]} + ${fonteDoc ? fonteDoc + ' nos meses seguintes' : 'meses seguintes em branco'}` : fonteDoc + (n.comValores ? ' (com valores)' : ' (só as linhas)');
+        const nR = mesesRealizado(c), somaAte = (ls, a, b) => (ls || []).reduce((t, l) => t + l.m.slice(a, b).reduce((x, v) => x + v, 0), 0);
+        corpo = p.carregando ? `<div class="onc-aviso is-info">${esc(p.passo || 'Lendo o documento de partida…')}</div>` : `<div class="nlc-caixa"><h3>Conferir antes de criar</h3><div class="nlc-resumo">
             <div>Ciclo</div><div>${esc(Ci.rotulo(c))}</div><div>Departamento</div><div>${esc(d ? d.nome : '')}</div>
             <div>Tipo</div><div>${esc(TIPOS_DOC[n.tipo])}</div><div>Ponto de partida</div><div>${esc(fonte)}</div>
             <div>Linhas</div><div>${(p.linhas || []).length}</div><div>Total do ano</div><div>${C().fmtReais(this.total(p.linhas))}</div>
+            ${n.partida === 'montar' ? `<div>Realizado jan a ${MESES[nR - 1]}</div><div>${C().fmtReais(somaAte(p.linhas, 0, nR))}${p.realFora ? ` <span class="onc-mini">(fora: ${C().fmtReais(p.realFora)} em linhas que o departamento não orça)</span>` : ''}</div><div>Meses seguintes</div><div>${C().fmtReais(somaAte(p.linhas, nR, 12))}</div>` : ''}
             ${mesesRealizado(c) ? `<div>Meses de realizado</div><div>jan a ${MESES[mesesRealizado(c) - 1]} ficam travados (forecast ${esc(c.versao)}).</div>` : ''}
           </div>
           ${(p.fora || []).length ? `<div class="onc-aviso is-erro" style="margin-top:10px">${p.fora.length} linha(s) ficaram de fora porque o departamento não orça essa combinação de centro e plano (cadastro de Departamentos): ${esc(p.fora.slice(0, 5).map((l) => l.cc + ' + ' + l.plano).join('; '))}${p.fora.length > 5 ? '…' : ''}</div>` : ''}
@@ -369,6 +382,55 @@
             <button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.criar()"${this.salvando ? ' disabled' : ''}>Criar lançamento</button></div>`;
       }
       return `<div class="nlc-passos">${passos}</div>${corpo}`;
+    },
+
+    /** Departamento do Integra para o departamento do Sienge do título: mesma regra de deptDoRealizado da tela por área
+     * (de-para do cadastro por id e nome do Sienge, depois o nome; sem par = Controladoria). */
+    mapaDepartamento() {
+      const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+      const cad = this.D.cad || {}, porNome = {};
+      (cad.departamentos || []).forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
+      const resto = porNome[norm('Controladoria')] || '';
+      const porSienge = {}, porNomeSienge = {};
+      (cad.depara || []).forEach((r) => {
+        const alvo = r.departamento == null || r.departamento === '' ? resto : String(r.departamento);
+        if (r.sienge_department_id != null && r.sienge_department_id !== '') porSienge[String(r.sienge_department_id)] = alvo;
+        if (r.nome_sienge) porNomeSienge[norm(r.nome_sienge)] = alvo;
+      });
+      return (s) => (!s ? resto : porSienge[s.id] || porNomeSienge[norm(s.nome)] || porNome[norm(s.nome)] || resto);
+    },
+
+    /** Forecast montado sozinho: meses 1..N = realizado do departamento (títulos do departamento no Sienge, contas da Visão DFC;
+     * despesas = contas que começam com 2, com o sinal trocado para positivo; receitas = contas que começam com 1); meses N+1..12
+     * = o documento escolhido (ou zero). Lê pelo OrionRealizado.buscarRapidoDept (resumo gravado + o que falta no Sienge). */
+    async montarForecast(n) {
+      const c = this.ciclo(n.cicloId), N = mesesRealizado(c), R = window.OrionRealizado;
+      if (!R || typeof R.buscarRapidoDept !== 'function') throw new Error('A leitura do realizado não está nesta página.');
+      const todosCcs = [...new Set(((this.D.cad && this.D.cad.departamentos) || []).flatMap((d) => d.ccs || []))];
+      const empresas = R.empresasDosCcs(todosCcs);
+      if (!empresas.length) throw new Error('O cadastro de centros de custo ainda não carregou. Abra uma tela do Orçamento e tente de novo.');
+      n.previa = { carregando: true, passo: `Lendo o realizado de jan a ${MESES[N - 1]}/${c.ano} de ${empresas.length} empresa(s). A primeira leitura do ano pode levar alguns minutos.` };
+      this.render();
+      const r = await R.buscarRapidoDept(Number(c.ano), N, empresas);
+      const depDe = this.mapaDepartamento(), desp = n.tipo === 'DESPESAS';
+      const mapa = new Map();
+      (r.alocacoes || []).forEach((a) => {
+        if (a.mes < 1 || a.mes > N || depDe(a.dep) !== String(n.depId)) return;
+        if (!String(a.plano).startsWith(desp ? '2' : '1')) return;
+        const k = a.cc + '|' + a.plano;
+        if (!mapa.has(k)) mapa.set(k, { cc: String(a.cc), plano: String(a.plano), m: new Array(12).fill(0), obs: '' });
+        mapa.get(k).m[a.mes - 1] += Math.round((Number(a.valor) || 0) * 100) * (desp ? -1 : 1);
+      });
+      if (n.fonteId) {
+        const resto = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId));
+        resto.forEach((l) => {
+          const k = l.cc + '|' + l.plano;
+          if (!mapa.has(k)) mapa.set(k, { cc: l.cc, plano: l.plano, m: new Array(12).fill(0), obs: l.obs || '' });
+          const x = mapa.get(k);
+          for (let m = N; m < 12; m++) x.m[m] += Number(l.m[m]) || 0;
+        });
+      }
+      return [...mapa.values()].filter((l) => l.m.some((v) => v));
     },
 
     htmlPrazoCiclo(c) {
@@ -390,7 +452,7 @@
         const doc = {
           cicloId: c.id, ciclo: window.OrionNovoCiclos.rotulo(c), cicloTipo: c.tipo, ano: Number(c.ano), versao: c.versao || '',
           departamento: { id: d.id, nome: d.nome }, tipo: n.tipo, status: 'Rascunho', linhas: n.previa.linhas,
-          origem: n.partida === 'branco' ? { tipo: 'branco' } : { tipo: n.partida, id: n.fonteId, rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', comValores: !!n.comValores },
+          origem: n.partida === 'branco' ? { tipo: 'branco' } : n.partida === 'montar' ? { tipo: 'montar', id: n.fonteId || '', rotulo: 'Realizado + ' + (((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || 'meses em branco'), comValores: false, realizadoAte: mesesRealizado(c) } : { tipo: n.partida, id: n.fonteId, rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', comValores: !!n.comValores },
           rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem,
           historico: [{ em: agora, por: quem, acao: 'criar', de: '', para: 'Rascunho', motivo: '' }]
         };
