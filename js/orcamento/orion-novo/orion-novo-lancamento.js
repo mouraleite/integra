@@ -66,8 +66,16 @@
   .nlc-grade { max-height: calc(100vh - 330px); }
   .nlc-grade table { min-width: 1500px; }
   .nlc-grade col.c-cc { width: 230px; } .nlc-grade col.c-pl { width: 250px; } .nlc-grade col.c-m { width: 82px; }
-  .nlc-grade col.c-t { width: 100px; } .nlc-grade col.c-obs { width: 160px; } .nlc-grade col.c-x { width: 64px; }
-  .nlc-grade td.is-cel { padding: 1px 2px; }
+  .nlc-grade col.c-t { width: 100px; } .nlc-grade col.c-d { width: 92px; } .nlc-grade col.c-obs { width: 160px; } .nlc-grade col.c-x { width: 64px; }
+  .nlc-grade td.is-cel { padding: 1px 2px; position: relative; }
+  .nlc-grade td.nlc-sel { background: #dbeafe !important; }
+  .nlc-grade td.nlc-fill { background: #dcfce7 !important; }
+  .nlc-grade td.nlc-sujo input.nlc-v { background: #fef9c3; }
+  .nlc-grade td.nlc-mud s.nlc-ant { position: absolute; left: 3px; top: 0; font-size: 0.56rem; color: #94a3b8; pointer-events: none; }
+  .nlc-grade span.nlc-alca { display: none; position: absolute; right: 1px; bottom: 1px; width: 7px; height: 7px; background: #1b8253; border: 1px solid #fff; cursor: crosshair; z-index: 2; }
+  .nlc-grade td.is-cel:focus-within span.nlc-alca { display: block; }
+  .nlc-grade td.nlc-nome { cursor: pointer; } .nlc-grade td.nlc-nome:hover { text-decoration: underline; }
+  .nlc-grade td.nlc-dif.is-pos { color: #b91c1c; } .nlc-grade td.nlc-dif.is-neg { color: #15803d; }
   .nlc-grade input.nlc-v { width: 100%; box-sizing: border-box; height: 24px; border: 1px solid transparent; background: transparent; text-align: right; font: inherit; font-variant-numeric: tabular-nums; padding: 0 4px; border-radius: 3px; }
   .nlc-grade input.nlc-v:focus { border-color: #1b8253; background: #fff; outline: none; }
   .nlc-grade input.nlc-v:disabled { color: #94a3b8; }
@@ -196,7 +204,7 @@
         ${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${this.aviso ? `<div class="onc-aviso is-info">${esc(this.aviso)}</div>` : ''}
         ${corpo}</div>`;
       if (window.lucide) window.lucide.createIcons();
-      if (this.aberto && this.ed) this.ligarInclusao();
+      if (this.aberto && this.ed) { this.ligarInclusao(); this.ligarGrade(); }
     },
 
     seloStatus(st) {
@@ -317,7 +325,7 @@
         try {
           let linhas = [];
           if (n.partida === 'montar') linhas = await this.montarForecast(n);
-          else if (n.partida !== 'branco') linhas = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId));
+          else if (n.partida !== 'branco') { linhas = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId)); n.fonteLinhas = clone(linhas); }
           const fora = [], vistos = new Set(), ok = [];
           linhas.forEach((l) => {
             const k = l.cc + '|' + l.plano;
@@ -423,6 +431,7 @@
       });
       if (n.fonteId) {
         const resto = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId));
+        n.fonteLinhas = clone(resto);
         resto.forEach((l) => {
           const k = l.cc + '|' + l.plano;
           if (!mapa.has(k)) mapa.set(k, { cc: l.cc, plano: l.plano, m: new Array(12).fill(0), obs: l.obs || '' });
@@ -453,6 +462,7 @@
           cicloId: c.id, ciclo: window.OrionNovoCiclos.rotulo(c), cicloTipo: c.tipo, ano: Number(c.ano), versao: c.versao || '',
           departamento: { id: d.id, nome: d.nome }, tipo: n.tipo, status: 'Rascunho', linhas: n.previa.linhas,
           origem: n.partida === 'branco' ? { tipo: 'branco' } : n.partida === 'montar' ? { tipo: 'montar', id: n.fonteId || '', rotulo: 'Realizado + ' + (((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || 'meses em branco'), comValores: false, realizadoAte: mesesRealizado(c) } : { tipo: n.partida, id: n.fonteId, rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', comValores: !!n.comValores },
+          ...(n.fonteLinhas && n.fonteId ? { anterior: { rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', linhas: n.fonteLinhas.filter((l) => C().lancamentoPermitido(this.D.cad, d.id, l.cc, l.plano)).map((l) => ({ cc: l.cc, plano: l.plano, m: l.m.slice(0, 12) })) } } : {}),
           rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem,
           historico: [{ em: agora, por: quem, acao: 'criar', de: '', para: 'Rascunho', motivo: '' }]
         };
@@ -473,7 +483,8 @@
       if (!doc) return;
       this.aberto = doc; this.erros = []; this.aviso = ''; this.erro = ''; this.sujo = false;
       const ord = (a, b) => String(a.cc).localeCompare(String(b.cc), 'pt-BR', { numeric: true }) || String(a.plano).localeCompare(String(b.plano), 'pt-BR', { numeric: true });
-      this.ed = { linhas: clone(doc.linhas || []).sort(ord), busca: '' };
+      this.ed = { linhas: clone(doc.linhas || []).sort(ord), busca: '', undo: [] };
+      this._sel = null;
       this.render();
     },
     async voltar() {
@@ -488,13 +499,16 @@
       const tots = new Array(12).fill(0);
       e.linhas.forEach((l) => l.m.forEach((v, i) => { tots[i] += Number(v) || 0; }));
       const q = String(e.busca || '').trim().toLowerCase();
+      const ant = this.mapaAnterior(), grav = this.mapaGravado(), temAnt = !!a.anterior;
       const corpo = e.linhas.map((l, i) => {
+        const k = l.cc + '|' + l.plano, la = ant.get(k), lg = grav.get(k);
         const nc = this.nomeCc(l.cc), np = this.nomePl(l.plano);
         const vis = !q || `${l.cc} ${nc} ${l.plano} ${np} ${l.obs || ''}`.toLowerCase().indexOf(q) >= 0;
-        const cels = l.m.map((v, m) => `<td class="is-cel"><input class="nlc-v" data-i="${i}" data-m="${m}" value="${v ? C().fmtReais(v) : ''}"${!pode || trav.has(m + 1) ? ' disabled' : ''}
-          onchange="OrionNovoLancamentoApp.setValor(${i},${m},this.value)" onkeydown="OrionNovoLancamentoApp.tecla(event,${i},${m})" onpaste="OrionNovoLancamentoApp.colar(event,${i},${m})" onfocus="this.select()"></td>`).join('');
-        return `<tr data-linha="${i}"${vis ? '' : ' style="display:none"'}><td title="${esc(l.cc + ' ' + nc)}"><b>${esc(l.cc)}</b> ${esc(nc)}</td><td title="${esc(l.plano + ' ' + np)}"><b>${esc(l.plano)}</b> ${esc(np)}</td>${cels}
+        const cels = l.m.map((v, m) => `<td class="${this.classeCel(l, m, la, lg, trav)}" id="nlc-c-${i}-${m}">${this.htmlAnt(l, m, la, trav)}<input class="nlc-v" data-i="${i}" data-m="${m}" value="${v ? C().fmtReais(v) : ''}"${!pode || trav.has(m + 1) ? ' disabled' : ''}
+          onchange="OrionNovoLancamentoApp.setValor(${i},${m},this.value)" onkeydown="OrionNovoLancamentoApp.tecla(event,${i},${m})" onpaste="OrionNovoLancamentoApp.colar(event,${i},${m})" onfocus="this.select()">${pode && !trav.has(m + 1) ? '<span class="nlc-alca" title="Arraste para copiar este valor nas células seguintes"></span>' : ''}</td>`).join('');
+        return `<tr data-linha="${i}"${vis ? '' : ' style="display:none"'}><td class="nlc-nome" title="${esc(l.cc + ' ' + nc)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})"><b>${esc(l.cc)}</b> ${esc(nc)}</td><td class="nlc-nome" title="${esc(l.plano + ' ' + np)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})"><b>${esc(l.plano)}</b> ${esc(np)}</td>${cels}
           <td class="is-right" id="nlc-t-${i}">${C().fmtReais(C().somaMeses(l.m))}</td>
+          ${temAnt ? `<td class="is-right ${this.classeDif(l, la)}" id="nlc-d-${i}">${this.txtDif(l, la)}</td>` : ''}
           <td class="is-cel"><input class="nlc-obs" value="${esc(l.obs || '')}"${pode ? '' : ' disabled'} onchange="OrionNovoLancamentoApp.setObs(${i}, this.value)"></td>
           <td class="is-x">${pode ? `<button type="button" title="Distribuir um total do ano nos meses abertos" onclick="OrionNovoLancamentoApp.distribuir(${i})">÷</button><button type="button" title="Remover a linha" onclick="OrionNovoLancamentoApp.remover(${i})">✕</button>` : ''}</td></tr>`;
       }).join('');
@@ -510,18 +524,20 @@
           <label>Buscar<input type="search" style="height:40px;box-sizing:border-box;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;min-width:240px" value="${esc(e.busca)}" placeholder="centro, plano ou observação" oninput="OrionNovoLancamentoApp.buscar(this.value)"></label>
           <span class="onc-esp"></span>
           ${window.OrionNovoFolha && a.tipo === 'DESPESAS' ? `<button type="button" class="btn btn-outline" onclick="OrionNovoFolha.abrir()" title="Pessoas × salário do departamento; calcula salário, encargos e benefícios com as premissas de Pessoas">Folha pelo quadro${(this.ed.quadro || a.quadro || []).length ? ` (${(this.ed.quadro || a.quadro).length})` : ''}</button>` : ''}
+          ${a.anterior ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.oQueMudou()" title="Diferenças para ${esc(a.anterior.rotulo)}">O que mudou</button>` : ''}
+          ${pode ? `<button type="button" class="btn btn-outline" id="nlc-desf" onclick="OrionNovoLancamentoApp.desfazer()"${e.undo.length ? '' : ' disabled'} title="Desfazer a última alteração (Ctrl+Z)">↶ Desfazer</button>` : ''}
           ${pode ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.salvar()"${this.salvando ? ' disabled' : ''}><i data-lucide="save"></i> ${this.salvando ? 'Salvando…' : 'Salvar'}</button>
             <button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.enviar()"${this.salvando ? ' disabled' : ''}><i data-lucide="send"></i> Enviar para aprovação</button>` : ''}
           ${a.status === 'Aprovado' && this.podePedirReabertura(a) ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.pedirReabertura()">Pedir reabertura</button>` : ''}
         </div>
         ${pode ? `<div class="nlc-inc" id="nlc-inc"></div>` : ''}
         <div class="cc-scroll nlc-grade"><table class="cc-table">
-          <colgroup><col class="c-cc"><col class="c-pl">${MESES.map(() => '<col class="c-m">').join('')}<col class="c-t"><col class="c-obs"><col class="c-x"></colgroup>
-          <thead><tr><th>Centro de custo</th><th>Plano financeiro</th>${MESES.map((m, i) => `<th class="is-right${trav.has(i + 1) ? ' is-trav' : ''}" title="${trav.has(i + 1) ? 'Mês travado (fechado ou realizado do forecast)' : ''}">${m}</th>`).join('')}<th class="is-right">Total</th><th>Observação</th><th></th></tr></thead>
+          <colgroup><col class="c-cc"><col class="c-pl">${MESES.map(() => '<col class="c-m">').join('')}<col class="c-t">${temAnt ? '<col class="c-d">' : ''}<col class="c-obs"><col class="c-x"></colgroup>
+          <thead><tr><th>Centro de custo</th><th>Plano financeiro</th>${MESES.map((m, i) => `<th class="is-right${trav.has(i + 1) ? ' is-trav' : ''}" title="${trav.has(i + 1) ? 'Mês travado (fechado ou realizado do forecast)' : ''}">${m}</th>`).join('')}<th class="is-right">Total</th>${temAnt ? `<th class="is-right" title="Total da linha menos o total de ${esc(a.anterior.rotulo)}">Dif. anterior</th>` : ''}<th>Observação</th><th></th></tr></thead>
           <tbody>${corpo || `<tr><td colspan="17" style="text-align:center;padding:30px;white-space:normal;">Nenhuma linha. ${pode ? 'Inclua centro e plano acima.' : ''}</td></tr>`}</tbody>
-          <tfoot><tr><td colspan="2">Total</td>${tots.map((v, m) => `<td class="is-right" id="nlc-f-${m}">${C().fmtReais(v, true)}</td>`).join('')}<td class="is-right" id="nlc-ft">${C().fmtReais(tots.reduce((s, v) => s + v, 0), true)}</td><td colspan="2"></td></tr></tfoot>
+          <tfoot><tr><td colspan="2">Total</td>${tots.map((v, m) => `<td class="is-right" id="nlc-f-${m}">${C().fmtReais(v, true)}</td>`).join('')}<td class="is-right" id="nlc-ft">${C().fmtReais(tots.reduce((s, v) => s + v, 0), true)}</td>${temAnt ? `<td class="is-right" id="nlc-fd">${C().fmtReais(tots.reduce((s, v) => s + v, 0) - [...ant.values()].reduce((s, x) => s + C().somaMeses(x.m), 0), true)}</td>` : ''}<td colspan="2"></td></tr></tfoot>
         </table></div>
-        <div class="onc-mini" style="margin-top:6px;font-size:0.72rem">Enter desce para a linha de baixo (Shift+Enter sobe). Dá para colar um bloco do Excel (meses nas colunas). Meses em cinza estão travados.</div>`;
+        <div class="onc-mini" style="margin-top:6px;font-size:0.72rem">Setas e Enter andam pela grade (Shift+Enter sobe). Arraste para selecionar células: Delete limpa, Ctrl+C copia. A alça verde no canto da célula copia o valor para as células seguintes. Ctrl+Z desfaz. Cola bloco do Excel (meses nas colunas). Amarelo = mudou e não foi salvo${a.anterior ? `; o número pequeno riscado é o valor de ${esc(a.anterior.rotulo)}` : ''}. Clique no centro ou no plano para ver a linha. Meses em cinza estão travados.</div>`;
     },
 
     /** Barra "Incluir linha": centro de custo do departamento e, depois, os planos permitidos para ele. */
@@ -544,6 +560,7 @@
       const inc = this._inc || {};
       if (!inc.cc || !inc.plano) return;
       if (this.ed.linhas.some((l) => l.cc === inc.cc && l.plano === inc.plano)) return toast('Essa combinação já está no lançamento.', 'error');
+      this.marcar();
       this.ed.linhas.push({ cc: inc.cc, plano: inc.plano, m: new Array(12).fill(0), obs: '' });
       this.ed.linhas.sort((a, b) => String(a.cc).localeCompare(String(b.cc), 'pt-BR', { numeric: true }) || String(a.plano).localeCompare(String(b.plano), 'pt-BR', { numeric: true }));
       inc.plano = '';
@@ -556,6 +573,7 @@
       const trav = this.travados(this.aberto);
       if (l.m.some((v, m) => v && trav.has(m + 1))) return toast('A linha tem valor em mês travado e não pode ser removida.', 'error');
       if (!(await confirmar({ titulo: 'Remover linha', texto: `Remover ${l.cc} + ${l.plano} (${C().fmtReais(C().somaMeses(l.m))})?`, botao: 'Remover', perigo: true }))) return;
+      this.marcar();
       this.ed.linhas.splice(i, 1);
       this.sujo = true;
       this.render();
@@ -568,6 +586,7 @@
       if (v == null) return;
       if (!C().numeroValido(v)) return toast(`"${v}" não é um número.`, 'error');
       const tot = C().centavosDigitado(v), parte = Math.trunc(tot / abertos.length);
+      this.marcar();
       abertos.forEach((m, k) => { l.m[m] = k === abertos.length - 1 ? tot - parte * (abertos.length - 1) : parte; });
       this.sujo = true;
       this.render();
@@ -589,9 +608,13 @@
         if (inp) { inp.value = l.m[m] ? C().fmtReais(l.m[m]) : ''; inp.style.outline = '2px solid #dc2626'; inp.title = `"${valor}" não é um número: ficou o valor anterior.`; }
         return toast(`"${valor}" não é um número. Ficou o valor anterior.`, 'error');
       }
-      l.m[m] = C().centavosDigitado(valor);
+      const novo = C().centavosDigitado(valor);
+      if (inp) { inp.style.outline = ''; inp.title = ''; inp.value = novo ? C().fmtReais(novo) : ''; }
+      if (novo === (Number(l.m[m]) || 0)) return;
+      if (!this._lote) this.marcar();
+      l.m[m] = novo;
       this.sujo = true;
-      if (inp) { inp.style.outline = ''; inp.title = ''; inp.value = l.m[m] ? C().fmtReais(l.m[m]) : ''; }
+      this.atualizarCelula(i, m);
       const put = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = C().fmtReais(v, true); };
       const t = document.getElementById('nlc-t-' + i); if (t) t.textContent = C().fmtReais(C().somaMeses(l.m));
       const col = this.ed.linhas.reduce((s, x) => s + (Number(x.m[m]) || 0), 0);
@@ -600,13 +623,207 @@
     },
     visiveis() { return [...document.querySelectorAll('.nlc-grade tr[data-linha]')].filter((tr) => tr.style.display !== 'none').map((tr) => Number(tr.getAttribute('data-linha'))); },
     tecla(ev, i, m) {
-      if (ev.key !== 'Enter') return;
+      const t = ev.target, k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
+      if (ctrl && (k === 'z' || k === 'Z')) { ev.preventDefault(); t.dispatchEvent(new Event('change')); return this.desfazer(); }
+      const multi = this._sel && (this._sel.i0 !== this._sel.i1 || this._sel.m0 !== this._sel.m1);
+      if (multi && (k === 'Delete' || k === 'Backspace')) { ev.preventDefault(); return this.limparSelecao(); }
+      if (multi && ctrl && (k === 'c' || k === 'C')) { ev.preventDefault(); return this.copiarSelecao(); }
+      const tudo = t.selectionStart === 0 && t.selectionEnd === t.value.length;
+      let di = 0, dm = 0;
+      if (k === 'Enter') di = ev.shiftKey ? -1 : 1;
+      else if (k === 'ArrowDown') di = 1; else if (k === 'ArrowUp') di = -1;
+      else if (k === 'ArrowRight' && (tudo || t.selectionEnd === t.value.length)) dm = 1;
+      else if (k === 'ArrowLeft' && (tudo || t.selectionStart === 0)) dm = -1;
+      else return;
       ev.preventDefault();
-      ev.target.dispatchEvent(new Event('change'));
-      const vis = this.visiveis(), p = vis.indexOf(i) + (ev.shiftKey ? -1 : 1);
-      if (p < 0 || p >= vis.length) return;
-      const prox = document.querySelector(`.nlc-grade input[data-i="${vis[p]}"][data-m="${m}"]`);
-      if (prox && !prox.disabled) { prox.focus(); prox.select(); }
+      t.dispatchEvent(new Event('change'));
+      this.limparMarcas(); this._sel = null;
+      this.mover(i, m, di, dm);
+    },
+    /** Vai para a próxima célula editável na direção (pula meses travados e linhas escondidas pela busca). */
+    mover(i, m, di, dm) {
+      const vis = this.visiveis();
+      let p = vis.indexOf(i), mm = m;
+      for (let n = 0; n < 24; n++) {
+        p += di; mm += dm;
+        if (p < 0 || p >= vis.length || mm < 0 || mm > 11) return;
+        const el = document.querySelector(`.nlc-grade input[data-i="${vis[p]}"][data-m="${mm}"]`);
+        if (el && !el.disabled) { el.focus(); el.select(); return; }
+        if (di) return;
+      }
+    },
+
+    // ----- comparação com o gravado e com a versão anterior -----
+    mapaAnterior() { const a = this.aberto; return new Map(((a && a.anterior && a.anterior.linhas) || []).map((l) => [l.cc + '|' + l.plano, l])); },
+    mapaGravado() { const a = this.aberto; return new Map(((a && a.linhas) || []).map((l) => [l.cc + '|' + l.plano, l])); },
+    classeCel(l, m, la, lg, trav) {
+      const v = Number(l.m[m]) || 0, c = ['is-cel'];
+      if ((lg ? Number(lg.m[m]) || 0 : 0) !== v) c.push('nlc-sujo');
+      if (this.aberto.anterior && !trav.has(m + 1) && (la ? Number(la.m[m]) || 0 : 0) !== v) c.push('nlc-mud');
+      return c.join(' ');
+    },
+    htmlAnt(l, m, la, trav) {
+      if (!this.aberto.anterior || trav.has(m + 1)) return '';
+      const va = la ? Number(la.m[m]) || 0 : 0;
+      return va !== (Number(l.m[m]) || 0) ? `<s class="nlc-ant" title="Em ${esc(this.aberto.anterior.rotulo)}">${va ? C().fmtReais(va, true) : '0'}</s>` : '';
+    },
+    txtDif(l, la) { const d = C().somaMeses(l.m) - (la ? C().somaMeses(la.m) : 0); return d ? (d > 0 ? '+' : '') + C().fmtReais(d, true) : '–'; },
+    classeDif(l, la) { const d = C().somaMeses(l.m) - (la ? C().somaMeses(la.m) : 0); return 'nlc-dif' + (d > 0 ? ' is-pos' : d < 0 ? ' is-neg' : ''); },
+    /** Redesenha só o que depende da célula (classe, riscado, totais), sem perder o foco. */
+    atualizarCelula(i, m) {
+      const l = this.ed.linhas[i], k = l.cc + '|' + l.plano, la = this.mapaAnterior().get(k), lg = this.mapaGravado().get(k), trav = this.travados(this.aberto);
+      const td = document.getElementById(`nlc-c-${i}-${m}`);
+      if (td) {
+        td.className = this.classeCel(l, m, la, lg, trav);
+        const s = td.querySelector('s.nlc-ant'); if (s) s.remove();
+        const h = this.htmlAnt(l, m, la, trav); if (h) td.insertAdjacentHTML('afterbegin', h);
+        const inp = td.querySelector('input'); if (inp && document.activeElement !== inp) inp.value = l.m[m] ? C().fmtReais(l.m[m]) : '';
+      }
+      const put = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = C().fmtReais(v, true); };
+      const t = document.getElementById('nlc-t-' + i); if (t) t.textContent = C().fmtReais(C().somaMeses(l.m));
+      put('nlc-f-' + m, this.ed.linhas.reduce((s2, x) => s2 + (Number(x.m[m]) || 0), 0));
+      put('nlc-ft', this.total(this.ed.linhas));
+      const d = document.getElementById('nlc-d-' + i); if (d) { d.textContent = this.txtDif(l, la); d.className = 'is-right ' + this.classeDif(l, la); }
+      const fd = document.getElementById('nlc-fd'); if (fd) fd.textContent = C().fmtReais(this.total(this.ed.linhas) - this.total((this.aberto.anterior || {}).linhas || []), true);
+      const b = document.getElementById('nlc-desf'); if (b) b.disabled = !this.ed.undo.length;
+    },
+
+    // ----- desfazer -----
+    marcar() { const u = this.ed.undo || (this.ed.undo = []); u.push(clone(this.ed.linhas)); if (u.length > 60) u.shift(); const b = document.getElementById('nlc-desf'); if (b) b.disabled = false; },
+    desfazer() {
+      const u = this.ed && this.ed.undo;
+      if (!u || !u.length) return toast('Nada para desfazer.', 'error');
+      this.ed.linhas = u.pop();
+      this.sujo = true; this._sel = null;
+      this.render();
+    },
+
+    // ----- seleção por arraste e alça de preencher -----
+    ligarGrade() {
+      const g = document.querySelector('.nlc-grade');
+      if (!g || g._ligada) return;
+      g._ligada = true;
+      const cel = (el) => { const inp = el && el.closest && el.closest('td.is-cel') && el.closest('td.is-cel').querySelector('input.nlc-v'); return inp ? { i: Number(inp.dataset.i), m: Number(inp.dataset.m), inp } : null; };
+      g.addEventListener('mousedown', (ev) => {
+        const c = cel(ev.target);
+        if (!c) return;
+        if (ev.target.classList.contains('nlc-alca')) { ev.preventDefault(); this._fill = { i: c.i, m: c.m, i1: c.i, m1: c.m }; return; }
+        this.limparMarcas();
+        this._sel = { i0: c.i, m0: c.m, i1: c.i, m1: c.m }; this._arr = true;
+      });
+      g.addEventListener('mouseover', (ev) => {
+        const c = cel(ev.target);
+        if (!c) return;
+        if (this._fill) { this._fill.i1 = c.i; this._fill.m1 = c.m; return this.pintar('nlc-fill', this.faixaFill()); }
+        if (this._arr && this._sel && (c.i !== this._sel.i1 || c.m !== this._sel.m1)) {
+          this._sel.i1 = c.i; this._sel.m1 = c.m;
+          if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+          window.getSelection && window.getSelection().removeAllRanges();
+          this.pintar('nlc-sel', this.celulasSel());
+        }
+      });
+      if (!this._upLigado) {
+        this._upLigado = true;
+        document.addEventListener('mouseup', () => {
+          this._arr = false;
+          if (this._fill) { const f = this._fill; this._fill = null; this.preencher(f); }
+        });
+        document.addEventListener('keydown', (ev) => {
+          if (!this.aberto || !this._sel || document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('nlc-v')) return;
+          const ctrl = ev.ctrlKey || ev.metaKey;
+          if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); this.limparSelecao(); }
+          else if (ctrl && (ev.key === 'c' || ev.key === 'C')) { ev.preventDefault(); this.copiarSelecao(); }
+          else if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); this.desfazer(); }
+        });
+      }
+    },
+    /** Células [i, m] da seleção, na ordem da tela (linhas visíveis). */
+    celulasSel() {
+      const s = this._sel; if (!s) return [];
+      const vis = this.visiveis(), a = vis.indexOf(s.i0), b = vis.indexOf(s.i1);
+      const out = [];
+      for (let p = Math.min(a, b); p <= Math.max(a, b); p++) for (let m = Math.min(s.m0, s.m1); m <= Math.max(s.m0, s.m1); m++) out.push([vis[p], m]);
+      return out;
+    },
+    faixaFill() {
+      const f = this._fill, vis = this.visiveis(), a = vis.indexOf(f.i), b = vis.indexOf(f.i1);
+      const out = [];
+      if (Math.abs(b - a) > Math.abs(f.m1 - f.m)) { for (let p = Math.min(a, b); p <= Math.max(a, b); p++) out.push([vis[p], f.m]); }
+      else for (let m = Math.min(f.m, f.m1); m <= Math.max(f.m, f.m1); m++) out.push([f.i, m]);
+      return out;
+    },
+    pintar(cls, cels) {
+      document.querySelectorAll('.nlc-grade td.' + cls).forEach((td) => td.classList.remove(cls));
+      if (cels.length < 2) return;
+      cels.forEach(([i, m]) => { const td = document.getElementById(`nlc-c-${i}-${m}`); if (td) td.classList.add(cls); });
+    },
+    limparMarcas() { this.pintar('nlc-sel', []); this.pintar('nlc-fill', []); },
+    editavel(i, m) { return !this.motivoSemEdicao(this.aberto) && !this.travados(this.aberto).has(m + 1) && !!this.ed.linhas[i]; },
+    preencher(f) {
+      const cels = this.faixaFill().filter(([i, m]) => !(i === f.i && m === f.m));
+      this.pintar('nlc-fill', []);
+      if (!cels.length) return;
+      const v = Number(this.ed.linhas[f.i].m[f.m]) || 0;
+      this.marcar();
+      let n = 0;
+      cels.forEach(([i, m]) => { if (this.editavel(i, m)) { this.ed.linhas[i].m[m] = v; n++; } });
+      this.sujo = true;
+      this.render();
+      toast(`${C().fmtReais(v)} copiado em ${n} célula(s).`);
+    },
+    limparSelecao() {
+      const cels = this.celulasSel().filter(([i, m]) => this.editavel(i, m) && Number(this.ed.linhas[i].m[m]));
+      if (!cels.length) return;
+      this.marcar();
+      cels.forEach(([i, m]) => { this.ed.linhas[i].m[m] = 0; });
+      this.sujo = true; this._sel = null;
+      this.render();
+      toast(`${cels.length} célula(s) zeradas. Ctrl+Z desfaz.`);
+    },
+    copiarSelecao() {
+      const s = this._sel, vis = this.visiveis(), a = vis.indexOf(s.i0), b = vis.indexOf(s.i1), linhas = [];
+      for (let p = Math.min(a, b); p <= Math.max(a, b); p++) {
+        const l = this.ed.linhas[vis[p]], c = [];
+        for (let m = Math.min(s.m0, s.m1); m <= Math.max(s.m0, s.m1); m++) c.push(l.m[m] ? (l.m[m] / 100).toFixed(2).replace('.', ',') : '0');
+        linhas.push(c.join('\t'));
+      }
+      const txt = linhas.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast('Copiado: cole no Excel.'), () => toast('O navegador não deixou copiar.', 'error'));
+    },
+
+    // ----- painel da linha e "o que mudou" -----
+    painelLinha(i) {
+      const l = this.ed.linhas[i];
+      if (!l) return;
+      const a = this.aberto, k = l.cc + '|' + l.plano, la = this.mapaAnterior().get(k), lg = this.mapaGravado().get(k), trav = this.travados(a);
+      const f = (v) => (v ? C().fmtReais(v, true) : '–');
+      const linhasT = MESES.map((mes, m) => `<tr><td>${mes}${trav.has(m + 1) ? ' (travado)' : ''}</td><td class="is-right">${f(l.m[m])}</td><td class="is-right">${f(lg && lg.m[m])}</td>${a.anterior ? `<td class="is-right">${f(la && la.m[m])}</td><td class="is-right">${f((Number(l.m[m]) || 0) - (la ? Number(la.m[m]) || 0 : 0))}</td>` : ''}</tr>`).join('');
+      const tot = (x) => (x ? C().somaMeses(x.m) : 0);
+      const hist = (a.historico_celulas || []).filter((h) => h.cc === l.cc && h.plano === l.plano).slice(-15).reverse();
+      const html = `<div style="font-size:0.8rem;margin-bottom:8px"><b>${esc(l.cc)}</b> ${esc(this.nomeCc(l.cc))}<br><b>${esc(l.plano)}</b> ${esc(this.nomePl(l.plano))}${l.obs ? `<br>Observação: ${esc(l.obs)}` : ''}</div>
+        <div class="cc-scroll" style="max-height:50vh"><table class="cc-table"><thead><tr><th>Mês</th><th class="is-right">Na tela</th><th class="is-right">Gravado</th>${a.anterior ? `<th class="is-right" title="${esc(a.anterior.rotulo)}">Anterior</th><th class="is-right">Dif.</th>` : ''}</tr></thead>
+        <tbody>${linhasT}</tbody><tfoot><tr><td>Total</td><td class="is-right">${f(tot(l))}</td><td class="is-right">${f(tot(lg))}</td>${a.anterior ? `<td class="is-right">${f(tot(la))}</td><td class="is-right">${f(tot(l) - tot(la))}</td>` : ''}</tr></tfoot></table></div>
+        ${a.anterior ? `<div class="onc-mini" style="font-size:0.72rem;margin-top:4px">Anterior = ${esc(a.anterior.rotulo)}.</div>` : ''}
+        ${hist.length ? `<div style="margin-top:10px;font-weight:700;font-size:0.78rem">Alterações gravadas</div><div class="cc-scroll" style="max-height:28vh"><table class="cc-table"><thead><tr><th>Quando</th><th>Quem</th><th>Mês</th><th class="is-right">Antes</th><th class="is-right">Depois</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${esc(dataHoraBr(h.em))}</td><td>${esc(h.por)}</td><td>${MESES[h.mes - 1]}</td><td class="is-right">${f(h.antes)}</td><td class="is-right">${f(h.depois)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+      if (window.MlJanela) window.MlJanela.confirmar({ titulo: 'Linha do lançamento', html, botao: 'Ok', largura: 680 });
+    },
+    oQueMudou() {
+      const a = this.aberto;
+      if (!a.anterior) return;
+      const ant = this.mapaAnterior(), atual = new Map(this.ed.linhas.map((l) => [l.cc + '|' + l.plano, l])), trav = this.travados(a);
+      const itens = [];
+      new Set([...ant.keys(), ...atual.keys()]).forEach((k) => {
+        const l = atual.get(k), la = ant.get(k);
+        const meses = MESES.map((mes, m) => ({ mes, m, de: la ? Number(la.m[m]) || 0 : 0, para: l ? Number(l.m[m]) || 0 : 0 })).filter((x) => x.de !== x.para && !trav.has(x.m + 1));
+        if (!meses.length) return;
+        const [cc, plano] = k.split('|');
+        itens.push({ cc, plano, meses, dif: meses.reduce((s2, x) => s2 + x.para - x.de, 0), nova: !la, saiu: !l });
+      });
+      itens.sort((x, y) => Math.abs(y.dif) - Math.abs(x.dif));
+      const f = (v) => (v ? C().fmtReais(v, true) : '0');
+      const html = !itens.length ? `<p>Nada mudou nos meses abertos em relação a ${esc(a.anterior.rotulo)}.</p>` : `<p style="font-size:0.8rem;margin:0 0 8px">Meses abertos que mudaram em relação a <b>${esc(a.anterior.rotulo)}</b> (incluindo o que ainda não foi salvo). Diferença total: <b>${C().fmtReais(itens.reduce((s2, x) => s2 + x.dif, 0))}</b>.</p>
+        <div class="cc-scroll" style="max-height:56vh"><table class="cc-table is-confortavel"><colgroup><col style="width:34%"><col><col style="width:110px"></colgroup><thead><tr><th>Centro · plano</th><th>Meses (antes → agora)</th><th class="is-right">Dif.</th></tr></thead><tbody>${itens.map((x) => `<tr><td title="${esc(this.nomeCc(x.cc) + ' · ' + this.nomePl(x.plano))}"><b>${esc(x.cc)}</b> ${esc(this.nomePl(x.plano) || x.plano)}${x.nova ? ' <span class="onc-selo is-aberto">NOVA</span>' : x.saiu ? ' <span class="cc-selo-alerta">SAIU</span>' : ''}</td><td style="white-space:normal">${x.meses.map((y) => `${y.mes}: <s>${f(y.de)}</s> → ${f(y.para)}`).join(' · ')}</td><td class="is-right">${(x.dif > 0 ? '+' : '') + C().fmtReais(x.dif, true)}</td></tr>`).join('')}</tbody></table></div>`;
+      if (window.MlJanela) window.MlJanela.confirmar({ titulo: 'O que mudou', html, botao: 'Ok', largura: 900 });
     },
     colar(ev, i, m) {
       const txt = (ev.clipboardData || window.clipboardData).getData('text');
@@ -614,6 +831,7 @@
       ev.preventDefault();
       const vis = this.visiveis(), ini = vis.indexOf(i);
       let ruins = 0;
+      this.marcar(); this._lote = true;
       String(txt).replace(/\r/g, '').replace(/\n$/, '').split('\n').forEach((linha, r) => {
         const li = vis[ini + r];
         if (li == null) return;
@@ -624,6 +842,7 @@
           this.setValor(li, mm, v);
         });
       });
+      this._lote = false;
       if (ruins) toast(`${ruins} célula(s) coladas não eram número e ficaram com o valor anterior.`, 'error');
     },
 

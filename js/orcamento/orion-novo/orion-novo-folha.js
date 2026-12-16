@@ -108,6 +108,7 @@
       const ccs = [...new Set(quadro.map((q) => q.cc))];
       const texto = `Vai substituir, nos meses abertos, os valores dos planos da folha nos centros ${ccs.join(', ')} (${aplicar.length} combinação(ões) centro × plano).\nTotal da folha calculada no ano: ${C().fmtReais(tot)}.` + (fora.length ? `\n\nFicam de fora (o departamento não orça): ${fora.join('; ')}.` : '') + '\n\nOs outros planos e centros não mudam.';
       if (!(window.MlJanela ? await window.MlJanela.confirmar({ titulo: 'Lançar a folha', texto, botao: 'Lançar' }) : window.confirm(texto))) return;
+      A.marcar();
       aplicar.forEach((x) => {
         let l = A.ed.linhas.find((y) => y.cc === x.cc && y.plano === x.plano);
         if (!l) { if (!x.m.some((v) => v)) return; l = { cc: x.cc, plano: x.plano, m: new Array(12).fill(0), obs: 'Folha pelo quadro' }; A.ed.linhas.push(l); }

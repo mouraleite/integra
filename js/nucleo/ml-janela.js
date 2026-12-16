@@ -3,6 +3,7 @@
  * Proposta de orçamento e forecast (Fase 0). Mesmo visual das janelas do Integra (modal-overlay, modal-box,
  * botão laranja "Fechar" no cabeçalho). Devolve Promise.
  *   await MlJanela.confirmar({ titulo, texto, botao: "Confirmar", perigo: false })            → true | false
+ *   (opcional: html no lugar de texto; largura em px, padrão 520)
  *   await MlJanela.pedirTexto({ titulo, texto, rotulo, valor, botao, obrigatorio: true })      → texto | null
  * Esc, "Fechar", "Cancelar" ou clique fora = cancelar.
  */
@@ -48,7 +49,7 @@
       const ov = document.createElement("div");
       ov.className = "modal-overlay mlj-ov";
       const corBotao = o.perigo ? "btn btn-primary mlj-perigo" : "btn btn-primary";
-      ov.innerHTML = `<div class="modal-box mlj-box" role="dialog" aria-modal="true">
+      ov.innerHTML = `<div class="modal-box mlj-box" role="dialog" aria-modal="true"${o.largura ? ` style="width:min(${Number(o.largura) || 520}px, 94vw)"` : ""}>
         <div class="modal-header"><h3>${esc(o.titulo || "Confirmar")}</h3><button type="button" class="btn btn-fechar" data-mlj="x">Fechar</button></div>
         <div class="mlj-corpo">${o.html || esc(o.texto || "")}${comTexto ? `<label for="mlj-txt">${esc(o.rotulo || "Motivo")}</label><textarea id="mlj-txt">${esc(o.valor || "")}</textarea><div class="mlj-erro" id="mlj-erro"></div>` : ""}</div>
         <div class="mlj-pe"><button type="button" class="btn btn-outline" data-mlj="x">Cancelar</button><button type="button" class="${corBotao}" data-mlj="ok">${esc(o.botao || "Confirmar")}</button></div>
