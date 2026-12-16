@@ -33,6 +33,8 @@
   const prefixo = (cc) => String(cc).slice(0, 3);
   const soma = (a) => a.reduce((s, x) => s + (Number(x) || 0), 0);
   const PLANOS_DIST = ['20701', '20702', '20704', '20705'];
+  // tipo da conta a pagar, com os nomes da tela Contas a Pagar do Power BI (dDescricaoContasPagar)
+  const TIPO_PAGAR = (id) => (id === '20001' ? 'Distratos' : id.startsWith('20202') ? 'Obras' : id.startsWith('20101') ? 'Aquisição de Áreas' : 'Outros');
   // posições da linha por empreendimento (depois de mes, tipo, empresa, cc)
   const C = { A_Areas: 4, A_Estoque: 5, CVP_A: 6, CVF_A: 7, A_Atraso: 8, P_Areas: 9, P_Estoque: 10, CVP_P: 11, CVF_P: 12, P_Atraso: 13, P_Pagar: 14, Lotes: 15, Tam: 16, M2: 17, TamA: 18, M2A: 19 };
   const N_CC = 20;
@@ -92,13 +94,13 @@
     },
     juntar(D, M) {
       this.retirar(D, M.mes);
-      ['res', 'cc', 'ob', 'cx'].forEach((k) => { D[k] = D[k].concat(M[k] || []); });
+      ['res', 'cc', 'ob', 'cx', 'cp'].forEach((k) => { D[k] = (D[k] || []).concat(M[k] || []); });
       D.dist = D.dist.concat(M.dist || []);
       if (!D.fechados) D.fechados = {};
       D.fechados[M.mes] = true;
     },
     retirar(D, mes) {
-      ['res', 'cc', 'ob', 'cx'].forEach((k) => { D[k] = D[k].filter((r) => r[0] !== mes); });
+      ['res', 'cc', 'ob', 'cx', 'cp'].forEach((k) => { D[k] = (D[k] || []).filter((r) => r[0] !== mes); });
       D.dist = D.dist.filter((r) => String(r[0]).slice(0, 7) !== mes);
       if (D.fechados) delete D.fechados[mes];
     },
@@ -125,7 +127,8 @@
       });
       return acc;
     },
-    /** Títulos a pagar em aberto (por vencimento, dos 5 anos anteriores até 15 anos à frente). */
+    /** Títulos a pagar em aberto (por vencimento, dos 5 anos anteriores até 15 anos à frente). Devolve { cc: R$ } e, à parte,
+     *  { cc: { tipo: R$ } } em porCc._tipo (16/12/2026: tipos da tela Contas a Pagar do Power BI). */
     async contasPagar(emp, mes) {
       // faixas: 5 anos para trás (há muitos títulos pagos), os 12 meses seguintes e o resto até 15 anos
       const m0 = idx(mes), faixas = [[m0 - 59, m0 - 48], [m0 - 47, m0 - 36], [m0 - 35, m0 - 24], [m0 - 23, m0 - 18], [m0 - 17, m0 - 12], [m0 - 11, m0 - 6], [m0 - 5, m0], [m0 + 1, m0 + 12], [m0 + 13, m0 + 180]];
@@ -141,7 +144,7 @@
         }
       };
       const tarefas = faixas.map(([i, j]) => faixa(i, j));
-      const porCc = {};
+      const porCc = {}, tipo = {};
       (await Promise.all(tarefas)).forEach((lst) => lst.forEach((it) => {
         const bal = Math.max(Number(it.balanceAmount) || 0, Number(it.correctedBalanceAmount) || 0);
         if (!(bal > 0.005)) return;
@@ -151,8 +154,11 @@
           const r = pc.financialCategoryRate != null ? Number(pc.financialCategoryRate) / 100 : 1;
           const cc = String(pc.costCenterId || '');
           porCc[cc] = (porCc[cc] || 0) + bal * r;
+          const t = TIPO_PAGAR(id), o = tipo[cc] || (tipo[cc] = {});
+          o[t] = (o[t] || 0) + bal * r;
         });
       }));
+      Object.defineProperty(porCc, '_tipo', { value: tipo, enumerable: false });
       return porCc;
     },
     async distribuicoes(mes, socios) {
@@ -336,7 +342,8 @@
     async calc_pagar(x) {
       const disp = this.fotoDe(x.mes, 'disp', x.mes > x.D.ate);
       if (!disp) throw new Error(x.mes > x.D.ate ? 'Feche antes a Disponibilidade: as contas a pagar das SPEs com sócios usam o caixa.' : 'Calcule antes a Disponibilidade: as contas a pagar das SPEs com sócios usam o caixa.');
-      const avisos = [], cc = {}, socios = {}, rep = {};
+      const avisos = [], cc = {}, socios = {}, rep = {}, tipo = {};
+      const somaTipo = (k, t, v) => { const o = tipo[k] || (tipo[k] = {}); o[t] = (o[t] || 0) + v; };
       // centros com carteira, estoque ou áreas (no mês anterior ou nas linhas já calculadas deste mês)
       const base = new Set(Object.values(x.ccAnt).filter((a) => a[C.CVF_A] || a[C.A_Estoque] || a[C.A_Areas] || a[C.A_Atraso]).map((a) => prefixo(a[3])));
       ['cart', 'est', 'areas'].forEach((k) => { const f = this.fotoDe(x.mes, k); if (f) Object.keys(f.dados.cc || {}).forEach((c) => base.add(prefixo(c))); });
@@ -344,17 +351,27 @@
         this.setPasso(`Contas a pagar em aberto no Sienge: empresa ${e}…`);
         try {
           const porCc = await this.contasPagar(e, x.mes);
-          Object.entries(porCc).forEach(([k, v]) => { if (!base.has(prefixo(k)) || Number(k) >= 70000) return; const emp = x.empDoCc(k) || e; cc[k] = [emp, ((cc[k] && cc[k][1]) || 0) - v]; });
+          Object.entries(porCc).forEach(([k, v]) => {
+            if (!base.has(prefixo(k)) || Number(k) >= 70000) return;
+            const emp = x.empDoCc(k) || e; cc[k] = [emp, ((cc[k] && cc[k][1]) || 0) - v];
+            Object.entries((porCc._tipo || {})[k] || {}).forEach(([t, w]) => somaTipo(k, t, -w));
+          });
         } catch (err) {
           this.aviso(avisos, `Empresa ${e}: contas a pagar não lidas (${err.message || err}); repeti o mês anterior.`);
-          Object.values(x.ccAnt).forEach((a) => { if (a[2] === e && a[C.P_Pagar]) cc[a[3]] = [e, a[C.P_Pagar]]; });
+          Object.values(x.ccAnt).forEach((a) => {
+            if (a[2] !== e || !a[C.P_Pagar]) return;
+            cc[a[3]] = [e, a[C.P_Pagar]];
+            // o tipo também vem do mês anterior (carga ou fechamento); sem ele, "Sem tipo"
+            const ant = (x.D.cp || []).filter((r) => r[0] === x.ant && r[1] === 0 && r[3] === a[3]);
+            if (ant.length) ant.forEach((r) => somaTipo(a[3], r[4], r[5])); else somaTipo(a[3], 'Sem tipo', a[C.P_Pagar]);
+          });
           rep[e] = x.resAnt[e][16] - soma(Object.values(x.ccAnt).filter((a) => a[2] === e).map((a) => a[C.P_Pagar]));
         }
         // distribuição a pagar aos sócios da SPE (centros 7xxxx no Power BI): o caixa da SPE
         const sociosAnt = soma(Object.values(x.ccAnt).filter((a) => a[2] === e && Number(a[3]) >= 70000).map((a) => a[C.P_Pagar]));
         if (sociosAnt) socios[e] = -Math.max(0, disp.dados.caixa[e] || 0);
       }
-      return { dados: { cc, socios, rep }, avisos };
+      return { dados: { cc, socios, rep, tipo }, avisos };
     },
     async calc_dist(x) {
       this.setPasso('Distribuições do mês no Sienge…');
@@ -400,7 +417,7 @@
       const dist = d('dist').rows || [];
       const empresas = [...new Set(x.empresas.concat(ccs.map((L) => L[2])).concat(Object.keys(caixa)))];
       const sc = (e, fld) => soma(ccs.filter((L) => L[2] === e).map((L) => L[C[fld]]));
-      const res = [], cc = [], obF = [], cx = [];
+      const res = [], cc = [], obF = [], cx = [], cp = [];
       const pe = (e) => (x.perc[e] != null ? x.perc[e] : 1);
       empresas.forEach((e) => {
         const obrasE = soma(ob.filter((r) => r[2] === e).map((r) => r[5])), distE = e === '1' ? soma(dist.map((r) => r[7])) : 0;
@@ -416,8 +433,17 @@
       ccs.forEach((L) => { cc.push(L); cc.push(L.map((v, i) => (i === 1 ? 1 : i < 4 || sem.indexOf(i) >= 0 ? v : v * pe(L[2])))); });
       ob.forEach((r) => { obF.push(r); obF.push([r[0], 1, r[2], r[3], r[4], r[5] * pe(r[2])]); });
       (d('disp').contas || []).forEach((c) => { cx.push([mes, 0, c[0], '', c[1], '', c[2]]); cx.push([mes, 1, c[0], '', c[1], '', c[2] * pe(c[0])]); });
+      // contas a pagar por tipo (16/12/2026): fotos antigas, sem o tipo, ficam "Sem tipo"; o caixa das SPEs com sócios é "Repasse",
+      // como nos centros 7xxxx do Power BI (aqui por empresa, sem centro)
+      const pg = d('pagar'), tp = pg.tipo || null, cpR = (e, c, t, v) => { if (Math.abs(v) < 0.005) return; cp.push([mes, 0, e, c, t, v]); cp.push([mes, 1, e, c, t, v * pe(e)]); };
+      Object.entries(pg.cc || {}).forEach(([k, v]) => {
+        const e = v[0] || x.empDoCc(k), ts = tp && tp[k];
+        if (ts) Object.entries(ts).forEach(([t, w]) => cpR(e, k, t, w)); else cpR(e, k, 'Sem tipo', v[1]);
+      });
+      Object.entries(socios).forEach(([e, v]) => cpR(e, '', 'Repasse', v));
+      Object.entries(rep).forEach(([e, v]) => cpR(e, '', 'Sem tipo', v));
       const arred = (a) => a.map((r) => r.map((v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)));
-      return { mes, res: arred(res), cc: arred(cc), ob: arred(obF), cx: arred(cx), dist };
+      return { mes, res: arred(res), cc: arred(cc), ob: arred(obF), cx: arred(cx), cp: arred(cp), dist };
     },
 
     /* ---------- ações da tela ---------- */
