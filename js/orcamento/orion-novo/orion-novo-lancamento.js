@@ -240,7 +240,7 @@
       const x = this.D.docs.find((d) => d._id === id);
       if (!x || !window.MlJanela) return;
       const html = `<div class="cc-scroll" style="max-height:60vh"><table class="cc-table is-confortavel"><colgroup><col style="width:130px"><col style="width:190px"><col style="width:120px"><col style="width:200px"><col></colgroup><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Situação</th><th>Motivo / total</th></tr></thead><tbody>
-        ${(x.historico || []).slice().reverse().map((h) => `<tr><td>${esc(dataHoraBr(h.em))}</td><td>${esc(h.por)}</td><td>${esc(h.acao)}</td><td>${esc(h.de || '–')} → ${esc(h.para || '–')}</td><td style="white-space:normal">${esc(h.motivo || '')}${h.total != null ? ` <span class="onc-mini">${C().fmtReais(h.total, true)}</span>` : ''}${(h.celulas || []).length ? ` <span class="onc-mini">· ${h.celulas.length} célula(s) alterada(s)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+        ${(x.historico || []).slice().reverse().map((h) => `<tr><td>${esc(dataHoraBr(h.em))}</td><td>${esc(h.por)}</td><td>${esc(h.acao)}</td><td>${esc(h.de || '–')} → ${esc(h.para || '–')}</td><td style="white-space:normal">${esc(h.motivo || '')}${h.total != null ? ` <span class="onc-mini">${C().fmtReais(h.total, true)}</span>` : ''}${h.alteradas ? ` <span class="onc-mini">· ${h.alteradas} célula(s) alterada(s)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
       window.MlJanela.confirmar({ titulo: `Histórico · ${x.departamento.nome} · ${TIPOS_DOC[x.tipo]}`, html, botao: 'Ok', largura: 860 });
     },
     /** Novo lançamento copiando este (mesmo departamento e tipo, no ciclo aberto). */
@@ -522,6 +522,7 @@
           departamento: { id: d.id, nome: d.nome }, tipo: n.tipo, status: 'Rascunho', linhas: n.previa.linhas,
           origem: n.partida === 'branco' ? { tipo: 'branco' } : n.partida === 'montar' ? { tipo: 'montar', id: n.fonteId || '', rotulo: 'Realizado + ' + (((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || 'meses em branco'), comValores: false, realizadoAte: mesesRealizado(c) } : { tipo: n.partida, id: n.fonteId, rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', comValores: !!n.comValores },
           ...(n.fonteLinhas && n.fonteId ? { anterior: { rotulo: ((n.fontes || []).find((f) => f.id === n.fonteId) || {}).rotulo || '', linhas: n.fonteLinhas.filter((l) => C().lancamentoPermitido(this.D.cad, d.id, l.cc, l.plano)).map((l) => ({ cc: l.cc, plano: l.plano, m: l.m.slice(0, 12) })) } } : {}),
+          corte: { realizado_ate: mesesRealizado(c), fechado_ate: Math.max(0, ...C().mesesFechados(this.D.fech, Number(c.ano))), em: agora },
           rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem,
           historico: [{ em: agora, por: quem, acao: 'criar', de: '', para: 'Rascunho', motivo: '' }]
         };
@@ -575,7 +576,8 @@
       const devolvido = hist && hist.para === 'Rascunho' && hist.de === 'Em aprovação';
       return `<div class="nlc-cab"><button type="button" class="btn btn-outline" style="height:36px" onclick="OrionNovoLancamentoApp.voltar()">‹ Voltar</button>
           <span class="nlc-tit">${esc(a.departamento.nome)} · ${esc(TIPOS_DOC[a.tipo])}</span><span>${esc(this.ciclo(a.cicloId) ? Ci.rotulo(this.ciclo(a.cicloId)) : a.ciclo)}</span>${this.seloStatus(a.status)}
-          <span class="onc-mini" style="font-size:0.74rem">Atualizado ${esc(dataHoraBr(a.alterado_em))} por ${esc(a.alterado_por || '–')}</span></div>
+          <span class="onc-mini" style="font-size:0.74rem">Atualizado ${esc(dataHoraBr(a.alterado_em))} por ${esc(a.alterado_por || '–')}</span>
+          ${a.corte ? `<span class="onc-mini" style="font-size:0.74rem" title="Gravado ao criar o lançamento, em ${esc(dataHoraBr(a.corte.em))}">Corte: ${a.corte.realizado_ate ? `realizado até ${MESES[a.corte.realizado_ate - 1]}/${String(a.ano).slice(2)}` : 'sem meses de realizado'}${a.corte.fechado_ate ? ` · fechado até ${MESES[a.corte.fechado_ate - 1]}` : ''}</span>` : ''}</div>
         ${devolvido ? `<div class="onc-aviso is-erro">Devolvido para ajuste por ${esc(hist.por)} em ${esc(dataHoraBr(hist.em))}${hist.motivo ? ': "' + esc(hist.motivo) + '"' : '.'}</div>` : ''}
         ${motivo ? `<div class="onc-aviso is-info">${esc(motivo)}</div>` : ''}
         ${this.erros.length ? `<div class="nlc-erros"><b>Não foi gravado:</b><ul>${this.erros.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
@@ -905,6 +907,16 @@
       if (ruins) toast(`${ruins} célula(s) coladas não eram número e ficaram com o valor anterior.`, 'error');
     },
 
+    /** Células que mudaram entre duas listas de linhas: [{cc, plano, mes (1-12), antes, depois}] (centavos). */
+    diferencas(de, para) {
+      const a = new Map((de || []).map((l) => [l.cc + '|' + l.plano, l])), b = new Map((para || []).map((l) => [l.cc + '|' + l.plano, l])), out = [];
+      new Set([...a.keys(), ...b.keys()]).forEach((k) => {
+        const x = a.get(k), y = b.get(k), [cc, plano] = k.split('|');
+        for (let m = 0; m < 12; m++) { const v0 = x ? Number(x.m[m]) || 0 : 0, v1 = y ? Number(y.m[m]) || 0 : 0; if (v0 !== v1) out.push({ cc, plano, mes: m + 1, antes: v0, depois: v1 }); }
+      });
+      return out;
+    },
+
     /** Grava se a rev no banco ainda for a lida. Devolve true quando gravou. */
     async gravar(mudar) {
       const a = this.aberto, e = this.ed;
@@ -924,11 +936,13 @@
         if (Number(atual.rev) !== Number(a.rev)) throw new Error(`${atual.alterado_por || 'Outra pessoa'} gravou este lançamento em ${dataHoraBr(atual.alterado_em)}, depois que você abriu. Suas alterações não foram gravadas: volte, clique em Atualizar e refaça.`);
         if (mudar && atual.status !== a.status) throw new Error('A situação do lançamento mudou. Clique em Atualizar.');
         const agora = agoraIso(), quem = email();
+        const cels = this.diferencas(atual.linhas || [], e.linhas).map((x) => Object.assign({ em: agora, por: quem }, x));
         const novo = Object.assign({}, atual, {
+          historico_celulas: (atual.historico_celulas || []).concat(cels).slice(-3000),
           linhas: e.linhas.map((l) => ({ cc: l.cc, plano: l.plano, m: l.m.map((v) => Number(v) || 0), obs: l.obs || '' })),
           ...(e.quadro ? { quadro: e.quadro } : {}),
           rev: Number(atual.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
-          historico: (atual.historico || []).concat([{ em: agora, por: quem, acao: mudar ? mudar.acao : 'salvar', de: atual.status, para: mudar ? mudar.para : atual.status, motivo: '', linhas: e.linhas.length, total: this.total(e.linhas) }])
+          historico: (atual.historico || []).concat([{ em: agora, por: quem, acao: mudar ? mudar.acao : 'salvar', de: atual.status, para: mudar ? mudar.para : atual.status, motivo: '', alteradas: cels.length, linhas: e.linhas.length, total: this.total(e.linhas) }])
         });
         if (mudar) novo.status = mudar.para;
         delete novo._id;
