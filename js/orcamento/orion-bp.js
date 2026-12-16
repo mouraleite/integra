@@ -161,7 +161,7 @@
       };
       return `${this.cards([['Ativo', this.fmtMi(v.Ativo)], ['Passivo', this.fmtMi(v.Passivo)], ['Saldo (PL)', this.fmtMi(v.Saldo), '', 'is-destaque'], ['Distribuições do mês', this.fmtMi(v.Dist)], ['PL + distribuições do mês', this.fmtMi(v.Saldo + v.Dist)]])}
         <div class="bp-grid2"><div class="bp-card"><h4>Ativo × Passivo · ${rotM(this.mes)}</h4>${tab}</div>
-          <div class="bp-card"><h4>Composição do PL</h4><div class="bp-graf"><canvas id="bp-g-comp"></canvas></div>
+          <div class="bp-card"><h4>Composição do PL</h4><div class="bp-graf" style="height:320px;"><canvas id="bp-g-comp"></canvas></div>
             <p class="bp-nota bp-obs"><b>Observações:</b><br>• Carteira a performar contrapartida Obras a realizar<br>• Disponibilidade financeira contrapartida Contas a pagar</p></div></div>
         <div class="bp-card"><h4>Resultado histórico ${ano} (PL + distribuições, R$ mi)</h4><div class="bp-graf"><canvas id="bp-g-hist"></canvas></div></div>`;
     },
@@ -306,9 +306,10 @@
         const ctx = ch.ctx, m = ch.getDatasetMeta(0), a0 = m.data[0]; if (!a0) return;
         const cx = a0.x, cy = a0.y, R = a0.outerRadius, soma = ch.data.datasets[0].data.reduce((s, v) => s + (v || 0), 0);
         ctx.save(); ctx.textAlign = 'center'; ctx.fillStyle = '#334155';
-        ctx.font = `600 ${Math.max(16, Math.round(R * 0.26))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'bottom'; ctx.fillText(op.centro[0], cx, cy + 4);
-        ctx.font = `400 ${Math.max(11, Math.round(R * 0.11))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'top'; ctx.fillText(op.centro[1], cx, cy + 8);
-        ctx.font = '600 11px Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
+        const r0 = a0.innerRadius || R * 0.7;
+        ctx.font = `600 ${Math.max(12, Math.round(r0 * 0.3))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'bottom'; ctx.fillText(op.centro[0], cx, cy + 2);
+        ctx.font = `400 ${Math.max(9, Math.round(r0 * 0.14))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'top'; ctx.fillText(op.centro[1], cx, cy + 5);
+        ctx.font = '600 10.5px Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
         // posições dos rótulos; no mesmo lado, um rótulo não encosta no outro (fatias pequenas vizinhas)
         const R2 = [];
         m.data.forEach((e, i) => {
@@ -325,7 +326,7 @@
         });
         ctx.restore();
       } });
-      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 175, right: 175, top: 20, bottom: 20 } : { top: op.rotulos ? 16 : 0 } },
+      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 135, right: 120, top: 18, bottom: 18 } : { top: op.rotulos ? 16 : 0 } },
         plugins: { legend: { display: !op.centro && (tipo === 'doughnut' || datasets.length > 1), position: 'bottom' }, tooltip: { callbacks: { label: (c) => (c.dataset.label || c.label) + ': ' + fmtN(c.parsed && typeof c.parsed === 'object' ? c.parsed.y : c.parsed) + (unid === 'R$ mi' ? ' mi' : '') } } }, scales: eixos };
       if (op.centro) opts.cutout = '70%';
       this.charts.push(new Chart(el, { type: tipo, data: { labels, datasets }, options: opts, plugins }));
