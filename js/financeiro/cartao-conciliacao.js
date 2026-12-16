@@ -85,6 +85,12 @@ const CartaoConciliacaoBase = {
       aviso: "",
       fatura: null,
       manual: {},
+      // Fechamentos (faturas anteriores guardadas) e o que a fatura anterior já usou do Sienge.
+      fechamentos: [],
+      anterior: null,
+      vendo: "",
+      vendoMeta: null,
+      atualGuardada: null,
       sienge: { titulos: null, buscando: false, progresso: "", erro: "", lidoEm: "", vencimento: "" },
       filtro: { situacao: "", portador: "", busca: "" },
       ordem: { campo: "data", dir: 1 },
@@ -151,7 +157,68 @@ const CartaoConciliacaoBase = {
 
   /** Chave do colaborador nas Configurações: nome sem acento e minúsculo (Clara e Itaú escrevem diferente). */
   chaveColaborador(nome) {
-    return this.chave(nome);
+    const k = this.chave(nome);
+    const cols = (window.CONFIG_CARTOES && CONFIG_CARTOES.dados && CONFIG_CARTOES.dados.colaboradores) || {};
+    if (!k || cols[k]) return k;
+    // Mesmo colaborador com o nome escrito de outro jeito (ex.: Clara "Paulo Moura Leite", Itaú "PAULO JOSE FONSECA MOURA L").
+    return Object.keys(cols).find((x) => this.mesmaPessoa(x, k)) || k;
+  },
+
+  /**
+   * Compras "Sem título" da fatura atual, para o lembrete semanal por e-mail (api/_lib/cartao-lembrete.js).
+   * Grava em cartao_clara/lembrete_pendentes_<cartão> só quando a lista muda. Fica de fora: compra marcada
+   * "sem título (confirmado)", reembolso do Alisson (o Financeiro gera o REEM) e compra que não veio no último
+   * arquivo. Só grava com a busca no Sienge feita para o vencimento da fatura e sem as previsões ligadas.
+   */
+  gravarPendencias(u) {
+    const s = this.state;
+    const f = s.fatura;
+    if (!u || !f || s.vendo || s.mostrarPrevisoes || !f.vencimento || s.sienge.vencimento !== f.vencimento) return;
+    const compras = u.compras.filter((l) => {
+      const r = u.res[l.id];
+      return r && r.situacao === "sem" && r.como !== "semTitulo" && r.como !== "reembolsoFalta" && !l.ausente;
+    }).map((l) => ({
+      chave: this.chaveColaborador(l.portador), portador: l.portador, email: l.email || "", final: l.final || "",
+      data: l.data, estabelecimento: l.estabelecimento, valor: l.valor + (l.iof || 0)
+    }));
+    const assinatura = f.vencimento + "|" + JSON.stringify(compras);
+    if (this._pendAssinatura === assinatura) return;
+    this._pendAssinatura = assinatura;
+    const base = { cartao: this.CARTAO, rotulo: this.cfg().rotulo, vencimento: f.vencimento, compras, atualizadoEm: new Date().toISOString(), por: this.usuario() };
+    clearTimeout(this._pendTimer);
+    this._pendTimer = setTimeout(() => {
+      if (!window.DadosNucleo) return;
+      window.DadosNucleo.gravarConfig("lembrete_pendentes_" + this.CARTAO, base, {}, this.DOC[0])
+        .catch((e) => { this._pendAssinatura = ""; console.warn("[Cartão] pendências do lembrete", e); });
+    }, 1500);
+  },
+
+  /**
+   * Portador sem cadastro em Cartão de crédito › Configurações (nem departamento nem cartão gravados, nem o
+   * departamento antigo por cartão físico): a compra mostra "Usuário novo, atualizar configurações".
+   */
+  usuarioNovo(l) {
+    if (!l || !l.portador) return false;
+    const cols = (CONFIG_CARTOES.dados && CONFIG_CARTOES.dados.colaboradores) || {};
+    if (cols[this.chaveColaborador(l.portador)]) return false;
+    const antigo = (this.cfg().departamentos || {})[this.chaveCartao(l)];
+    return !(antigo && antigo.id);
+  },
+
+  /**
+   * Dois nomes da mesma pessoa: mesmo primeiro nome, os nomes do meio do mais curto aparecem no mais longo
+   * e o último sobrenome de um começa com o do outro (o Itaú corta o nome: "MOURA L").
+   */
+  mesmaPessoa(a, b) {
+    const wa = this.chave(a).split(" ").filter(Boolean);
+    const wb = this.chave(b).split(" ").filter(Boolean);
+    if (wa.length < 2 || wb.length < 2 || wa[0] !== wb[0]) return wa.join(" ") === wb.join(" ");
+    const [curto, longo] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+    const meio = curto.slice(1, -1);
+    if (!meio.every((w) => longo.slice(1, -1).indexOf(w) >= 0)) return false;
+    const u1 = curto[curto.length - 1];
+    const u2 = longo[longo.length - 1];
+    return u1.indexOf(u2) === 0 || u2.indexOf(u1) === 0;
   },
 
   /** Departamentos do colaborador gravados nas Configurações (lista; aceita o formato antigo, com um só). */
@@ -189,6 +256,22 @@ const CartaoConciliacaoBase = {
   },
 
   /** O título pode ser desta compra pelo departamento? (sem departamento no colaborador ou no título, pode) */
+  /**
+   * Centro de custo: se o título é de um centro de custo marcado em outro cartão (Configurações) e não no cartão
+   * desta compra, não casa automaticamente (ex.: nota de Taguaí não vai para compra do cartão de Avaré).
+   */
+  ccBate(l, t) {
+    // Itaú: um cartão só (do Paulo) usado por todos os departamentos e centros de custo, então não trava.
+    if (this.cfg().banco === "itau") return true;
+    const tIds = ((t && t.centrosCusto) || []).map((c) => String(c.id)).filter(Boolean);
+    if (!tIds.length) return true;
+    const cartoes = this._cartoesCc || this.cartoesComCentros();
+    const toca = (c) => c.ids.some((id) => tIds.indexOf(id) >= 0);
+    const meus = cartoes.filter((c) => c.final === String(l.final));
+    if (meus.some(toca)) return true;
+    return !cartoes.some((c) => c.final !== String(l.final) && toca(c));
+  },
+
   depBate(l, t) {
     const deps = this.depsDaCompra(l);
     if (!deps.length || !Array.isArray(t.departamentos) || !t.departamentos.length) return true;
@@ -356,15 +439,21 @@ const CartaoConciliacaoBase = {
       data: achar((x) => x.indexOf("data da trans") === 0 || x === "data"),
       aprovacao: achar((x) => x.indexOf("data de aprov") === 0),
       cartao: achar((x) => x.indexOf("cart") === 0),
-      usuario: achar((x) => x.indexOf("usu") === 0 || x.indexOf("portador") === 0),
+      usuario: achar((x) => x.indexOf("usu") === 0 || x.indexOf("portador") === 0 || x === "titular"),
       estabelecimento: (() => {
-        const i = achar((x) => x.indexOf("estabelec") === 0);
+        const i = achar((x) => x.indexOf("estabelec") === 0 || x === "comercio");
         return i >= 0 ? i : achar((x) => /^(lancamento|descricao|historico|local|nome do estab)/.test(x));
       })(),
       tipo: achar((x) => x.indexOf("tipo") === 0),
-      autorizacao: achar((x) => x.indexOf("autoriz") >= 0),
-      valorMoeda: achar((x) => x.indexOf("valor") === 0 && x.indexOf("estrang") >= 0),
-      moeda: achar((x) => x.indexOf("da moeda") >= 0 && x.indexOf("valor") !== 0),
+      autorizacao: (() => {
+        const i = achar((x) => x.indexOf("codigo de autoriz") === 0);
+        return i >= 0 ? i : achar((x) => x.indexOf("autoriz") >= 0 && x.indexOf("data") !== 0);
+      })(),
+      valorMoeda: achar((x) => x.indexOf("valor") === 0 && (x.indexOf("estrang") >= 0 || x === "valor original")),
+      moeda: achar((x) => (x.indexOf("da moeda") >= 0 || x === "moeda original") && x.indexOf("valor") !== 0),
+      periodo: achar((x) => x.indexOf("periodo de fat") === 0),
+      // CSV da Clara: e-mail de quem tem o cartão (só serve de sugestão para o lembrete de despesas sem título).
+      email: achar((x) => x.indexOf("email do titular") === 0 || x === "email"),
       cambio: achar((x) => x.indexOf("taxa de c") === 0),
       valor: (() => {
         const i = achar((x) => x.indexOf("valor em r") === 0 || x === "valor");
@@ -379,13 +468,36 @@ const CartaoConciliacaoBase = {
   ehCabecalho(cel) {
     const k = cel.map((c) => (typeof c === "string" ? this.chave(c) : ""));
     const tem = (re) => k.some((x) => re.test(x));
-    if (tem(/^data da trans/) && tem(/^estabelec/)) return true;
+    if (tem(/^data da trans/) && tem(/^(estabelec|comercio$)/)) return true;
     return tem(/^data( |$)/) && tem(/^(estabelec|lancamento|descricao|historico)/) && tem(/^valor/);
   },
 
   /** Fatura em Excel do Itaú Empresas: cabeçalho com agência/conta, blocos por portador ("NOME - FINAL 1234"). */
   ehItau(rows) {
     return rows.slice(0, 15).some((r) => r.some((c) => typeof c === "string" && (/ag.{0,3}ncia\s*\/\s*conta/i.test(c) || /^logotipo ita/i.test(c))));
+  },
+
+  /**
+   * IOF que vem em linha própria (Itaú e CSV da Clara: "IOF COMPRA INTERNACIONAL", no dia da compra ou até
+   * alguns dias depois). Liga cada um à compra do mesmo cartão cujo valor dá o IOF mais próximo de 3,5%
+   * (aceita de 3% a 7%). A compra passa a mostrar o IOF na coluna própria; a linha do IOF continua na fatura
+   * (marcada com iofDe) e não é somada de novo nos totais.
+   */
+  ligarIof(linhas) {
+    const dia = (d) => Date.parse(String(d).slice(0, 10) + "T00:00:00Z") / 86400000;
+    linhas.filter((l) => l.tipo === "outro" && !l.iofDe && /^iof/.test(this.chave(l.estabelecimento)) && l.valor > 0).forEach((io) => {
+      let melhor = null;
+      linhas.forEach((c) => {
+        if (c.tipo !== "compra" || c.iof > 0 || c.final !== io.final) return;
+        const dd = dia(io.data) - dia(c.data);
+        if (!(dd >= 0 && dd <= 5)) return;
+        const taxa = io.valor / c.valor;
+        if (taxa < 0.03 || taxa > 0.07) return;
+        const nota = Math.abs(taxa - 0.035) + dd * 0.001;
+        if (!melhor || nota < melhor.nota) melhor = { c, nota };
+      });
+      if (melhor) { melhor.c.iof = io.valor; melhor.c.iofSeparado = true; io.iofDe = melhor.c.id; }
+    });
   },
 
   lerItau(rows, nomeArquivo) {
@@ -462,6 +574,7 @@ const CartaoConciliacaoBase = {
       });
     });
     if (!linhas.length) throw new Error("Não achei lançamentos na fatura do Itaú.");
+    this.ligarIof(linhas);
     const quem = (window.AppState && window.AppState.currentUser) || {};
     return {
       arquivo: String(nomeArquivo || "fatura"),
@@ -489,6 +602,11 @@ const CartaoConciliacaoBase = {
     if (ehTexto) {
       let texto = new TextDecoder("utf-8").decode(buffer);
       if (texto.indexOf("�") >= 0) texto = new TextDecoder("windows-1252").decode(buffer);
+      texto = texto.replace(/^\uFEFF/, "");
+      // CSV de transações da Clara: cada linha inteira vem entre aspas ("ID,""Data""," …): tira a casca.
+      if (/^"[^"\r\n]*,""/.test(texto)) {
+        texto = texto.split(/\r?\n/).map((l) => (/^".*"$/.test(l) ? l.slice(1, -1).replace(/""/g, '"') : l)).join("\n");
+      }
       wb = XLSX.read(texto.replace(/^﻿/, ""), { type: "string", raw: true });
     } else {
       wb = XLSX.read(buffer, { type: "array" });
@@ -532,6 +650,7 @@ const CartaoConciliacaoBase = {
     const pegar = (r, i) => (i >= 0 ? r[i] : "");
     const vistos = {};
     const linhas = [];
+    const periodos = {};
     linhasTx.slice(inicioDados).forEach((r) => {
       const data = this.dataIso(pegar(r, c.data));
       const estab = String(pegar(r, c.estabelecimento) || "").trim();
@@ -542,6 +661,14 @@ const CartaoConciliacaoBase = {
       if (tipoTxt.indexOf("pagamento") === 0 || (c.tipo < 0 && /^(pagamento|pagto|pag fatura|pgto)/.test(this.chave(estab)))) tipo = "pagamento";
       else if (tipoTxt.indexOf("reembolso") === 0 || tipoTxt.indexOf("estorno") === 0 || valor < 0) tipo = "estorno";
       else if (tipoTxt && tipoTxt.indexOf("compra") !== 0) tipo = "outro";
+      // CSV da Clara: o IOF de compra internacional vem como lançamento próprio.
+      else if (/^iof\b/.test(this.chave(estab))) tipo = "outro";
+      const per = String(pegar(r, c.periodo) || "").split(/\s+-\s+/);
+      if (per.length === 2) {
+        const ini = this.dataIso(per[0]);
+        const fim = this.dataIso(per[1]);
+        if (ini && fim) periodos[ini + "|" + fim] = (periodos[ini + "|" + fim] || 0) + 1;
+      }
       const final = String(pegar(r, c.cartao) || "").replace(/\D/g, "").slice(-4);
       const aut = String(pegar(r, c.autorizacao) || "").trim();
       const base = [data, aut, final, valor].join("|");
@@ -552,6 +679,7 @@ const CartaoConciliacaoBase = {
         aprovacao: this.dataIso(pegar(r, c.aprovacao)),
         final,
         portador: String(pegar(r, c.usuario) || "").trim() || "Não informado",
+        email: String(pegar(r, c.email) || "").trim().toLowerCase(),
         estabelecimento: estab,
         tipo,
         tipoTexto: String(pegar(r, c.tipo) || "").trim(),
@@ -564,6 +692,16 @@ const CartaoConciliacaoBase = {
       });
     });
     if (!linhas.length) throw new Error("A planilha não tem transações.");
+    this.ligarIof(linhas);
+    // Sem capa (CSV parcial): o período de faturamento ("03 Dec 2026 - 02 Jan 2027") dá o corte e o vencimento.
+    const per = Object.keys(periodos).sort((a, b) => periodos[b] - periodos[a])[0];
+    if (per && !capa.vencimento) {
+      const [ini, fim] = per.split("|");
+      if (!capa.inicio) capa.inicio = ini;
+      if (!capa.corte) capa.corte = fim;
+      const v = this.vencimentoAposCorte(fim);
+      if (v) { capa.vencimento = v; capa.vencimentoPeloPeriodo = true; }
+    }
     const quem = (window.AppState && window.AppState.currentUser) || {};
     return {
       arquivo: String(nomeArquivo || "fatura"),
@@ -577,6 +715,16 @@ const CartaoConciliacaoBase = {
       capa,
       linhas
     };
+  },
+
+  /** Primeiro dia de vencimento do cartão depois da data de corte. */
+  vencimentoAposCorte(corte) {
+    const dia = this.cfg().dia;
+    if (!dia || !corte) return "";
+    const d = new Date(corte + "T12:00:00");
+    let x = new Date(d.getFullYear(), d.getMonth(), dia, 12);
+    if (x <= d) x = new Date(d.getFullYear(), d.getMonth() + 1, dia, 12);
+    return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
   },
 
   /* ---------- Sienge ---------- */
@@ -644,6 +792,14 @@ const CartaoConciliacaoBase = {
     });
   },
 
+  /** Título do vencimento da fatura anterior com valor e nome de alguma compra desta fatura. */
+  lembraCompraAnterior(b, compras) {
+    const valor = this.cent(b.originalAmount) - this.cent(b.discountAmount);
+    if (valor <= 0 || this.ehPrevisao(b)) return false;
+    const credor = String(b.creditorName || "");
+    return compras.some((l) => this.bateValor(l, valor) && this.parecido(l.estabelecimento, credor) >= 0.34);
+  },
+
   async buscarSienge() {
     const s = this.state;
     const venc = s.fatura && s.fatura.vencimento;
@@ -663,6 +819,7 @@ const CartaoConciliacaoBase = {
       const od = this.OUTRAS_DATAS;
       const mes = this.mesDe(venc);
       let outros = [];
+      let anteriores = [];
       try {
         s.sienge.progresso = "Procurando títulos parecidos com outro vencimento em " + this.dataBr(venc).slice(3) + "…";
         this.pintarProgresso();
@@ -671,6 +828,13 @@ const CartaoConciliacaoBase = {
         const depois = fim < mes.fim ? await this.lerOutcome(this.somarDias(fim, 1), mes.fim) : [];
         if (gen !== this._gen) return;
         outros = antes.concat(depois).filter((b) => this.empresaDoCartao(b.companyId) && (this.lembraCompra(b, compras, venc) || this.ehReembolso(b, reemb)));
+        // Fatura anterior (Dani, 11/12/2026): compra desta fatura lançada no Sienge com o vencimento da fatura passada.
+        const jAnt = this.outrasFaturas(venc)[0];
+        s.sienge.progresso = "Procurando compras desta fatura lançadas no vencimento de " + this.dataBr(jAnt.ini) + "…";
+        this.pintarProgresso();
+        const doAnt = await this.lerOutcome(jAnt.ini, jAnt.fim);
+        if (gen !== this._gen) return;
+        anteriores = doAnt.filter((b) => this.empresaDoCartao(b.companyId) && this.lembraCompraAnterior(b, compras));
         if (outros.length > od.maximo) {
           avisos.push("Muitos títulos parecidos em outras datas: só os " + od.maximo + " de vencimento mais próximo entraram.");
           outros.sort((a, b) => this.difDias(a.dueDate, venc) - this.difDias(b.dueDate, venc));
@@ -681,7 +845,8 @@ const CartaoConciliacaoBase = {
         avisos.push("Não foi possível procurar títulos com outro vencimento (" + ((e && e.message) || "o Sienge não respondeu") + ").");
         outros = [];
       }
-      const todos = bills.filter((b) => this.empresaDoCartao(b.companyId)).map((b) => ({ b, fora: false })).concat(outros.map((b) => ({ b, fora: true })));
+      const todos = bills.filter((b) => this.empresaDoCartao(b.companyId)).map((b) => ({ b, fora: false })).concat(outros.map((b) => ({ b, fora: true })))
+        .concat(anteriores.map((b) => ({ b, fora: true, ant: true })));
       // Previsão não tem forma de pagamento: entra direto, sem consultar as parcelas.
       const ids = [...new Set(todos.filter((x) => !this.ehPrevisao(x.b)).map((x) => String(x.b.billId)))];
       const formas = {};
@@ -709,19 +874,21 @@ const CartaoConciliacaoBase = {
       await Promise.all([worker(), worker(), worker()]);
       if (gen !== this._gen) return;
       const titulos = [];
+      const tAnteriores = [];
       const vistos = new Set();
-      todos.forEach(({ b, fora }) => {
+      todos.forEach(({ b, fora, ant }) => {
         const k = String(b.billId) + "|" + String(b.installmentId);
         if (vistos.has(k)) return;
         vistos.add(k);
         const f = formas[k] || null;
         const cartao = !!(f && this.ehCartao(f.id, f.nome));
+        if (ant && !cartao) return;
         const previsao = !cartao && this.ehPrevisao(b) && !(f && f.id != null && String(f.id) !== "");
         const reembolso = this.ehReembolso(b, reemb);
         if (!cartao && !previsao && !reembolso) return;
         const valor = this.cent(b.originalAmount) - this.cent(b.discountAmount);
         const saldo = this.cent(b.balanceAmount);
-        titulos.push({
+        (ant ? tAnteriores : titulos).push({
           chave: k,
           titulo: String(b.billId),
           parcela: String(b.installmentId),
@@ -747,12 +914,14 @@ const CartaoConciliacaoBase = {
           docPrevisao: this.ehPrevisao(b),
           reembolso,
           forma: f ? String(f.nome || "") : "",
-          formaId: f && f.id != null ? String(f.id) : ""
+          formaId: f && f.id != null ? String(f.id) : "",
+          faturaAnterior: !!ant
         });
       });
       if (falhas) avisos.unshift(falhas + " título(s) não responderam na consulta da forma de pagamento e ficaram de fora. Atualize para tentar de novo.");
       s.sienge = {
         titulos,
+        anteriores: tAnteriores,
         buscando: false,
         progresso: "",
         erro: avisos.join(" "),
@@ -851,6 +1020,7 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const fatura = s.fatura;
     const titulos = ((s.sienge && s.sienge.titulos) || []).filter((t) => this.empresaDoCartao(t.empresaId));
+    this._cartoesCc = this.cartoesComCentros();
     const porChave = new Map(titulos.map((t) => [t.chave, t]));
     const usados = new Set();
     const res = {};
@@ -868,11 +1038,37 @@ const CartaoConciliacaoBase = {
       lista.forEach((t) => { usados.add(t.chave); dono.set(t.chave, l.portador); });
       res[l.id] = { situacao: lista.length ? "confirmado" : "sem", titulos: lista, como: lista.length ? "manual" : "semTitulo", por: m.por, em: m.em };
     });
-    const livres = () => titulos.filter((t) => !usados.has(t.chave));
+    // Mesma nota vinculada à mão em mais de uma compra (ex.: uma NF do Facebook para várias cobranças do cartão).
+    const porNota = new Map();
+    compras.forEach((l) => { const r = res[l.id]; if (r && r.como === "manual") r.titulos.forEach((t) => porNota.set(t.chave, (porNota.get(t.chave) || []).concat([l]))); });
+    compras.forEach((l) => {
+      const r = res[l.id];
+      if (!r || r.como !== "manual") return;
+      const grupo = new Map();
+      r.titulos.forEach((t) => (porNota.get(t.chave) || []).forEach((x) => grupo.set(x.id, x)));
+      if (grupo.size < 2) return;
+      const somaCompras = [...grupo.values()].reduce((n, x) => n + x.valor, 0);
+      const notas = new Map();
+      [...grupo.values()].forEach((x) => res[x.id].titulos.forEach((t) => notas.set(t.chave, t)));
+      const somaNotas = [...notas.values()].reduce((n, t) => n + t.valor, 0);
+      r.compartilhada = grupo.size;
+      r.divisao = { compras: somaCompras, notas: somaNotas };
+      r.motivo = "Nota dividida entre " + grupo.size + " compras";
+    });
+    // Previsão só entra nos vínculos automáticos com "Mostrar também previsões" marcado.
+    const livres = () => titulos.filter((t) => !usados.has(t.chave) && (s.mostrarPrevisoes || !(t.tipo === "previsao" || t.docPrevisao)));
     // 1b) reembolso de viagem: todas as compras do portador (ex.: Alisson) contra um título REEM no nome dele
     const reembolsos = [];
     this.reembolsosDaFatura(fatura).forEach((rb) => {
-      const linhas = compras.filter((l) => l.portador === rb.portador);
+      // Fora do REEM: compra que já tem nota no Sienge (vinculada à mão a um título que não é o REEM,
+      // ou com título do cartão de mesmo valor e fornecedor parecido). Ela segue a conciliação normal.
+      const temNota = (l) => {
+        const r = res[l.id];
+        if (r && r.como === "manual") return r.titulos.some((t) => !t.reembolso);
+        return livres().some((t) => !t.reembolso && t.tipo === "cartao" && this.bateValor(l, t.valor) && this.parecido(l.estabelecimento, t.credor) >= 0.34);
+      };
+      const linhas = compras.filter((l) => l.portador === rb.portador && !temNota(l));
+      if (!linhas.length) return;
       const estornos = fatura.linhas.filter((l) => l.tipo === "estorno" && l.portador === rb.portador);
       const bruto = linhas.reduce((n, l) => n + l.valor + (l.iof || 0), 0);
       const liquido = bruto + estornos.reduce((n, l) => n + l.valor, 0);
@@ -906,7 +1102,7 @@ const CartaoConciliacaoBase = {
     compras.forEach((l) => {
       if (res[l.id]) return;
       livres().forEach((t) => {
-        if (!this.bateValor(l, t.valor) || !this.depBate(l, t)) return;
+        if (!this.bateValor(l, t.valor) || !this.depBate(l, t) || !this.ccBate(l, t)) return;
         const sim = this.parecido(l.estabelecimento, t.credor);
         const pontos = sim * 10 + (t.tipo === "cartao" ? 3 : 0) + (t.foraData ? 0 : 4)
           + Math.max(0, 2 - this.difDias(l.data, t.emissao) / 5);
@@ -928,13 +1124,46 @@ const CartaoConciliacaoBase = {
       if (p.t.outroCartao) motivos.push(p.t.outroCartao);
       res[p.l.id] = { situacao: firme ? "ok" : "conferir", titulos: [p.t], como: "valor", motivo: firme ? "" : motivos.join(" · ") };
     });
+    // 2b) uma nota para várias compras (ex.: Google Cloud cobra em partes no cartão e manda uma fatura só). Vem antes
+    // do valor próximo: soma exata vale mais que valor parecido.
+    // compras sem título do mesmo portador, com estabelecimento parecido com o credor, que somam o valor do título.
+    livres().filter((t) => t.tipo === "cartao" && !t.foraData && !t.outroCartao && t.valor > 0)
+      .sort((a, b) => b.valor - a.valor)
+      .forEach((t) => {
+        if (usados.has(t.chave)) return;
+        const cand = compras.filter((l) => !res[l.id] && this.parecido(l.estabelecimento, t.credor) >= 0.5 && this.depBate(l, t) && this.ccBate(l, t)
+          && l.valor < t.valor && (!t.emissao || this.difDias(l.data, t.emissao) <= 45));
+        const porPortador = {};
+        cand.forEach((l) => { (porPortador[l.portador] = porPortador[l.portador] || []).push(l); });
+        let achou = null;
+        Object.keys(porPortador).some((p) => {
+          const pool = porPortador[p].slice(0, 30);
+          if (pool.length < 2) return false;
+          const exato = this.combinacoes(t.valor, pool, 1);
+          const comIof = exato.length ? [] : this.combinacoes(t.valor, pool.map((l) => ({ l, valor: l.valor + (l.iof || 0) })), 1).map((c) => c.map((x) => x.l));
+          const lista = exato.length ? exato : comIof;
+          if (lista.length) achou = { grupo: lista[0], varias: lista.length > 1 };
+          return !!achou;
+        });
+        if (!achou) return;
+        usados.add(t.chave);
+        const ids = achou.grupo.map((l) => l.id);
+        const somaCompras = achou.grupo.reduce((n, l) => n + l.valor, 0);
+        achou.grupo.forEach((l) => {
+          res[l.id] = {
+            situacao: "conferir", titulos: [t], como: "somaCompras", grupo: ids, compartilhada: ids.length,
+            divisao: { compras: somaCompras, notas: t.valor },
+            motivo: ids.length + " compras somam o título " + t.titulo + "/" + t.parcela + (achou.varias ? " (há outras combinações)" : "")
+          };
+        });
+      });
     // 3) valor próximo com fornecedor parecido: cartão até 5% (mín. R$ 1,00), previsão até 25%
     const proximos = [];
     compras.forEach((l) => {
       if (res[l.id]) return;
       livres().forEach((t) => {
         const sim = this.parecido(l.estabelecimento, t.credor);
-        if (sim < 0.5 || !this.depBate(l, t)) return;
+        if (sim < 0.5 || !this.depBate(l, t) || !this.ccBate(l, t)) return;
         const alvo = Math.abs(t.valor - l.valor) <= Math.abs(t.valor - l.valor - l.iof) ? l.valor : l.valor + l.iof;
         const dif = Math.abs(t.valor - alvo);
         const limite = t.tipo === "previsao" ? alvo * 0.25 : Math.max(100, alvo * 0.05);
@@ -962,7 +1191,7 @@ const CartaoConciliacaoBase = {
     const nota = (l, c) => c.reduce((n, t) => n + this.parecido(l.estabelecimento, t.credor) * 3 + (t.emissao ? Math.max(0, 2 - this.difDias(l.data, t.emissao) / 3) : 0), 0) / c.length - c.length * 0.1;
     const combosDe = (l, tol) => {
       const base = livres().filter((t) => t.tipo === "cartao" && !t.foraData && !t.outroCartao && t.valor > 0 && t.valor < l.valor + tol
-        && (!t.emissao || this.difDias(l.data, t.emissao) <= 15) && !lembraOutra(t, l) && this.depBate(l, t));
+        && (!t.emissao || this.difDias(l.data, t.emissao) <= 15) && !lembraOutra(t, l) && this.depBate(l, t) && this.ccBate(l, t));
       const porEmpresa = {};
       // Itaú (cartão único, sem departamento do portador): os títulos de uma soma têm de ser do mesmo departamento entre si.
       const porDep = this.cfg().banco === "itau";
@@ -1000,6 +1229,23 @@ const CartaoConciliacaoBase = {
       // Títulos tomados por uma soma anterior: refaz a busca só com os que sobraram.
       const combos = x.combos[0].some((t) => usados.has(t.chave)) ? combosDe(x.l, tolDe(x.l)) : x.combos;
       if (combos.length) gravarSoma(x.l, combos);
+    });
+    // 5) Compra sem título que bate com um título do vencimento da fatura anterior que a fatura anterior não usou
+    //    (nem com uma compra dela de mesmo valor e nome): foi lançada no Sienge na fatura errada (Dani, 11/12/2026).
+    const ant = s.anterior || {};
+    const usadosAnt = new Set(ant.usados || []);
+    const comprasAnt = ant.compras || [];
+    const daAnterior = (t) => usadosAnt.has(t.chave)
+      || comprasAnt.some((c) => this.bateValor({ valor: c.v, iof: c.i }, t.valor) && this.parecido(c.e, t.credor) >= 0.34);
+    const anteriores = ((s.sienge && s.sienge.anteriores) || []).filter((t) => this.empresaDoCartao(t.empresaId) && !usados.has(t.chave) && !daAnterior(t));
+    compras.forEach((l) => {
+      if (res[l.id]) return;
+      const t = anteriores.filter((x) => !usados.has(x.chave) && this.bateValor(l, x.valor) && this.parecido(l.estabelecimento, x.credor) >= 0.34)
+        .sort((a, b) => this.parecido(l.estabelecimento, b.credor) - this.parecido(l.estabelecimento, a.credor))[0];
+      if (!t) return;
+      usados.add(t.chave);
+      res[l.id] = { situacao: "anterior", titulos: [t], como: "anterior",
+        motivo: "Lançada no Sienge na fatura de " + this.dataBr(t.vencimento) + (t.pago ? " (já paga)" : "") + ", mas a compra é desta fatura" };
     });
     compras.forEach((l) => { if (!res[l.id]) res[l.id] = { situacao: "sem", titulos: [], como: "" }; });
     // Título de outra data que não casou com nenhuma compra não é desta fatura: não entra na sobra.
@@ -1041,22 +1287,36 @@ const CartaoConciliacaoBase = {
       this.state.fatura = base.fatura;
       this.state.manual = base.manual || {};
     }
+    this.state.fechamentos = (base && Array.isArray(base.fechamentos)) ? base.fechamentos : [];
+    this.state.anterior = (base && base.anterior) || null;
     this.state.carregado = true;
     this.state.carregando = false;
   },
 
   async gravar() {
-    const base = { fatura: this.state.fatura, manual: this.state.manual, gravadoEm: new Date().toISOString() };
+    const s = this.state;
+    // Vendo um fechamento: grava nele (confirmações feitas depois também ficam guardadas).
+    if (s.vendo) return this.gravarDoc(this.docFechamento(s.vendo), Object.assign({}, s.vendoMeta || {}, { fatura: s.fatura, manual: s.manual, anterior: s.anterior || null, gravadoEm: new Date().toISOString() }));
+    const base = { fatura: s.fatura, manual: s.manual, fechamentos: s.fechamentos || [], anterior: s.anterior || null, gravadoEm: new Date().toISOString() };
+    return this.gravarDoc(this.DOC[1], base);
+  },
+
+  docFechamento(venc) {
+    return this.DOC[1] + "_fech_" + venc;
+  },
+
+  async gravarDoc(docId, base) {
     let nuvem = false;
     try {
       if (window.DadosNucleo && JSON.stringify(base).length < 900000) {
-        await window.DadosNucleo.gravarConfig(this.DOC[1], base, {}, this.DOC[0]);
+        await window.DadosNucleo.gravarConfig(docId, base, {}, this.DOC[0]);
         nuvem = true;
       }
     } catch (e) {
       console.warn("[Conciliação cartão] gravação", e);
     }
-    try { localStorage.setItem(this.LOCAL_KEY, JSON.stringify(base)); } catch (e) {}
+    const chaveLocal = docId === this.DOC[1] ? this.LOCAL_KEY : this.LOCAL_KEY + "_" + docId;
+    try { localStorage.setItem(chaveLocal, JSON.stringify(base)); } catch (e) {}
     this.state.aviso = nuvem ? "" : "A conciliação ficou salva só neste navegador. A equipe não vê até a conexão com o banco do Integra voltar.";
     return nuvem;
   },
@@ -1081,12 +1341,33 @@ const CartaoConciliacaoBase = {
     if (file.size > 20 * 1024 * 1024) { s.erro = "O arquivo passa de 20 MB."; this.render(); return; }
     s.lendo = true;
     s.erro = "";
+    // Arquivo novo: começa sem filtro, para mostrar todas as compras importadas.
+    s.filtro = { situacao: "", portador: "", busca: "" };
     this.render();
     try {
       const fatura = this.lerPlanilha(await file.arrayBuffer(), file.name);
       this.validarArquivo(fatura);
+      if (s.vendo) await this.verFechamento("");
       const mesmaFatura = s.fatura && s.fatura.vencimento && s.fatura.vencimento === fatura.vencimento;
-      if (!mesmaFatura) s.manual = {};
+      if (mesmaFatura) {
+        // Atualização semanal: as conferências continuam; compra que não veio no arquivo novo fica com aviso.
+        this.juntarAtualizacao(fatura, s.fatura, s.manual);
+      } else {
+        // Fatura de outro vencimento: a atual vira fechamento (guardado para consulta). Se a nova já tinha
+        // sido fechada antes, ela volta a ser a atual com as conferências que tinha.
+        const reaberta = fatura.vencimento ? await this.lerFechamento(fatura.vencimento) : null;
+        if (s.fatura && s.fatura.vencimento) await this.fecharFatura();
+        s.manual = {};
+        if (reaberta && reaberta.fatura) {
+          s.manual = reaberta.manual || {};
+          this.juntarAtualizacao(fatura, reaberta.fatura, s.manual);
+          s.anterior = reaberta.anterior || null;
+          s.fechamentos = (s.fechamentos || []).filter((x) => x.vencimento !== fatura.vencimento);
+        } else {
+          const ult = (s.fechamentos || []).filter((x) => x.vencimento < fatura.vencimento).sort((a, b) => b.vencimento.localeCompare(a.vencimento))[0];
+          s.anterior = ult ? (await this.resumoAnterior(ult.vencimento)) : null;
+        }
+      }
       s.fatura = fatura;
       s.aberto = null;
       s.sienge = { titulos: null, buscando: false, progresso: "", erro: "", lidoEm: "", vencimento: "" };
@@ -1098,6 +1379,99 @@ const CartaoConciliacaoBase = {
       s.erro = (e && e.message) || String(e);
     }
     s.lendo = false;
+    this.render();
+  },
+
+  /**
+   * Junta o arquivo novo com a versão anterior da mesma fatura: compras que sumiram ficam (marcadas "não veio no
+   * último arquivo") e a conferência de uma compra cujo código mudou passa para a mesma compra no arquivo novo
+   * (mesma data, cartão e valor).
+   */
+  juntarAtualizacao(nova, velha, manual) {
+    const ids = new Set(nova.linhas.map((l) => l.id));
+    const livres = nova.linhas.filter((l) => !(velha.linhas || []).some((v) => v.id === l.id));
+    (velha.linhas || []).forEach((v) => {
+      if (ids.has(v.id)) return;
+      const i = livres.findIndex((l) => l.data === v.data && l.final === v.final && l.valor === v.valor && l.tipo === v.tipo);
+      if (i >= 0) {
+        const l = livres.splice(i, 1)[0];
+        if (manual[v.id] && !manual[l.id]) { manual[l.id] = manual[v.id]; delete manual[v.id]; }
+        return;
+      }
+      nova.linhas.push(Object.assign({}, v, { ausente: true }));
+    });
+    nova.linhas.forEach((l) => { if (ids.has(l.id)) delete l.ausente; });
+  },
+
+  async lerDoc(docId) {
+    try {
+      if (window.DadosNucleo) {
+        const snap = await window.DadosNucleo.lerConfig(docId, this.DOC[0]);
+        if (snap && snap.exists()) return snap.data() || null;
+      }
+    } catch (e) {
+      console.warn("[Conciliação cartão] leitura", e);
+    }
+    try { return JSON.parse(localStorage.getItem(this.LOCAL_KEY + "_" + docId) || "null"); } catch (e) { return null; }
+  },
+
+  async lerFechamento(venc) {
+    if (!(this.state.fechamentos || []).some((x) => x.vencimento === venc)) return null;
+    return this.lerDoc(this.docFechamento(venc));
+  },
+
+  /** O que a fatura anterior usou: títulos vinculados e compras (para não confundir com compra desta fatura). */
+  async resumoAnterior(venc) {
+    const d = await this.lerDoc(this.docFechamento(venc));
+    if (!d || !d.fatura) return null;
+    return { vencimento: venc, usados: d.usados || [], compras: this.comprasResumo(d.fatura) };
+  },
+
+  comprasResumo(fatura) {
+    return ((fatura && fatura.linhas) || []).filter((l) => l.tipo === "compra" && !l.ausente).map((l) => ({ e: l.estabelecimento, v: l.valor, i: l.iof || 0 }));
+  },
+
+  /** Guarda a fatura atual como fechamento (com as conferências e os títulos que ela usou). */
+  async fecharFatura() {
+    const s = this.state;
+    const f = s.fatura;
+    const usados = new Set();
+    Object.keys(s.manual || {}).forEach((id) => ((s.manual[id] && s.manual[id].titulos) || []).forEach((k) => usados.add(k)));
+    const u = this._ultimo;
+    if (u && s.sienge && s.sienge.vencimento === f.vencimento) Object.keys(u.res).forEach((id) => u.res[id].titulos.forEach((t) => usados.add(t.chave)));
+    const meta = { vencimento: f.vencimento, arquivo: f.arquivo, compras: f.linhas.filter((l) => l.tipo === "compra").length, fechadoEm: new Date().toISOString(), fechadoPor: this.usuario() };
+    await this.gravarDoc(this.docFechamento(f.vencimento), Object.assign({}, meta, { fatura: f, manual: s.manual, anterior: s.anterior || null, usados: [...usados], gravadoEm: meta.fechadoEm }));
+    s.fechamentos = [meta].concat((s.fechamentos || []).filter((x) => x.vencimento !== f.vencimento)).sort((a, b) => b.vencimento.localeCompare(a.vencimento));
+    this.auditar("CARTAO_FATURA_FECHADA", "vencimento " + this.dataBr(f.vencimento) + " · " + meta.compras + " compra(s)");
+    s.anterior = { vencimento: f.vencimento, usados: [...usados], compras: this.comprasResumo(f) };
+  },
+
+  /** Abre um fechamento para consulta (venc vazio = volta para a fatura atual). */
+  async verFechamento(venc) {
+    const s = this.state;
+    if ((venc || "") === (s.vendo || "")) return;
+    if (!s.vendo) s.atualGuardada = { fatura: s.fatura, manual: s.manual, anterior: s.anterior };
+    s.aberto = null;
+    s.erro = "";
+    if (!venc) {
+      const a = s.atualGuardada || {};
+      s.fatura = a.fatura || null;
+      s.manual = a.manual || {};
+      s.anterior = a.anterior || null;
+      s.vendo = "";
+      s.vendoMeta = null;
+      s.atualGuardada = null;
+    } else {
+      const d = await this.lerDoc(this.docFechamento(venc));
+      if (!d || !d.fatura) { s.erro = "Não achei o fechamento de " + this.dataBr(venc) + "."; this.render(); return; }
+      s.vendo = venc;
+      s.vendoMeta = { vencimento: d.vencimento || venc, arquivo: d.arquivo || "", compras: d.compras || 0, fechadoEm: d.fechadoEm || "", fechadoPor: d.fechadoPor || "", usados: d.usados || [] };
+      s.fatura = d.fatura;
+      s.manual = d.manual || {};
+      s.anterior = d.anterior || null;
+    }
+    s.sienge = { titulos: null, buscando: false, progresso: "", erro: "", lidoEm: "", vencimento: "" };
+    if (s.fatura && s.fatura.vencimento) { this.buscarSienge(); return; }
     this.render();
   },
 
@@ -1177,7 +1551,10 @@ const CartaoConciliacaoBase = {
     await this.ajustarVencimento(r.titulos);
     const cache = {};
     r.titulos.forEach((t) => { cache[t.chave] = t; });
-    this.state.manual[id] = { titulos: r.titulos.map((t) => t.chave), cache, por: this.usuario(), em: new Date().toISOString() };
+    // Várias compras de uma nota só: confirma todas juntas (senão as outras perdem o título).
+    (r.grupo || [id]).forEach((x) => {
+      this.state.manual[x] = { titulos: r.titulos.map((t) => t.chave), cache, por: this.usuario(), em: new Date().toISOString() };
+    });
     await this.gravar();
     this.render();
   },
@@ -1302,12 +1679,19 @@ const CartaoConciliacaoBase = {
    * (acréscimo ao pagar o título); negativo: debitou menos (desconto). Com IOF, vale a comparação mais próxima.
    */
   diferenca(l, r) {
-    if (!r || !r.titulos || !r.titulos.length || /^reembolso/.test(String(r.como || "")) || r.titulos.some((t) => t.reembolso)) return null;
+    if (!r || !r.titulos || !r.titulos.length || r.compartilhada || /^reembolso/.test(String(r.como || "")) || r.titulos.some((t) => t.reembolso)) return null;
     const soma = r.titulos.reduce((n, t) => n + t.valor, 0);
     const semIof = l.valor - soma;
     const comIof = l.valor + (l.iof || 0) - soma;
     const d = l.iof && Math.abs(comIof) < Math.abs(semIof) ? comIof : semIof;
     return Math.abs(d) <= 1 ? 0 : d;
+  },
+
+  /** Nota dividida entre várias compras: soma das compras, valor da nota e quanto sobra ou falta. */
+  divisaoHtml(dv) {
+    const d = dv.notas - dv.compras;
+    const txt = Math.abs(d) <= 1 ? "fecha certinho" : (d > 0 ? "sobra de nota " + this.brl(d) : "falta nota " + this.brl(-d));
+    return `<div class="ccon-divisao${Math.abs(d) <= 1 ? " is-ok" : d > 0 ? " is-sobra" : " is-falta"}">Compras ${this.esc(this.brl(dv.compras))} · nota ${this.esc(this.brl(dv.notas))} · <strong>${this.esc(txt)}</strong></div>`;
   },
 
   difHtml(d) {
@@ -1319,7 +1703,7 @@ const CartaoConciliacaoBase = {
 
   /* ---------- tela ---------- */
   rotuloSituacao(s) {
-    return { ok: "Conciliada", confirmado: "Confirmada", conferir: "Conferir", sem: "Sem título" }[s] || s;
+    return { ok: "Conciliada", confirmado: "Confirmada", conferir: "Conferir", sem: "Sem título", anterior: "Lançada na fatura anterior" }[s] || s;
   },
 
   seloSituacao(r) {
@@ -1327,6 +1711,7 @@ const CartaoConciliacaoBase = {
     if (r.situacao === "confirmado") return `<span class="ccom-sit ccom-sit-pago" title="${this.esc("Confirmada por " + (r.por || "—"))}">Confirmada</span>`;
     if (r.situacao === "ok") return `<span class="ccom-sit ccom-sit-pago">Conciliada</span>`;
     if (r.situacao === "conferir") return `<span class="ccom-sit ccom-sit-prog" title="${this.esc(r.motivo || "")}">Conferir</span>`;
+    if (r.situacao === "anterior") return `<span class="cc-selo-alerta" title="${this.esc(r.motivo || "")}">Fatura anterior</span>`;
     if (r.como === "semTitulo") return `<span class="ccon-sem" title="${this.esc("Marcada sem título por " + (r.por || "—"))}">Sem título (confirmado)</span>`;
     return `<span class="cc-selo-alerta">Sem título</span>`;
   },
@@ -1345,9 +1730,17 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const marcados = new Set(s.painel.marcados);
     const q = this.chave(s.painel.busca);
-    const dosOutros = new Set();
-    Object.keys(u.res).forEach((id) => { if (id !== l.id) u.res[id].titulos.forEach((t) => dosOutros.add(t.chave)); });
-    const titulos = ((s.sienge && s.sienge.titulos) || []).filter((t) => marcados.has(t.chave) || !dosOutros.has(t.chave))
+    // Títulos já usados em outras compras continuam na lista (a mesma nota pode cobrir várias compras), com aviso.
+    const dosOutros = new Map();
+    const porId = new Map(u.compras.map((x) => [x.id, x]));
+    Object.keys(u.res).forEach((id) => {
+      if (id === l.id || !porId.has(id)) return;
+      u.res[id].titulos.forEach((t) => dosOutros.set(t.chave, (dosOutros.get(t.chave) || []).concat([porId.get(id)])));
+    });
+    const ondeMais = (t) => (dosOutros.get(t.chave) || []).map((x) => this.dataBr(x.data).slice(0, 5) + " " + x.estabelecimento + " " + this.brl(x.valor)).join("; ");
+    // Previsões só aparecem para vincular quando "Mostrar também previsões" está marcado.
+    const titulos = ((s.sienge && s.sienge.titulos) || [])
+      .filter((t) => marcados.has(t.chave) || s.mostrarPrevisoes || !(t.tipo === "previsao" || t.docPrevisao))
       .filter((t) => marcados.has(t.chave) || !q || this.chave([t.titulo, t.credor, t.documento, (t.valor / 100).toFixed(2).replace(".", ",")].join(" ")).indexOf(q) >= 0)
       .sort((a, b) => (marcados.has(b.chave) - marcados.has(a.chave)) || (this.depBate(l, b) - this.depBate(l, a)) || (this.parecido(l.estabelecimento, b.credor) - this.parecido(l.estabelecimento, a.credor)) || (Math.abs(a.valor - l.valor) - Math.abs(b.valor - l.valor)));
     const soma = ((s.sienge && s.sienge.titulos) || []).filter((t) => marcados.has(t.chave)).reduce((n, t) => n + t.valor, 0);
@@ -1356,16 +1749,16 @@ const CartaoConciliacaoBase = {
         <input type="checkbox" ${marcados.has(t.chave) ? "checked" : ""} onchange="${this.NOME}.marcar('${this.esc(t.chave)}', this.checked)">
         <span class="ccon-op-tit">${this.esc(t.titulo)}/${this.esc(t.parcela)}</span>
         <span class="ccon-op-cred" title="${this.esc(t.credor)}">${this.esc(t.credor)}</span>
-        <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" || t.docPrevisao ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}</span>
+        <span class="ccla-fx">${this.esc(t.documento)} · emp. ${this.esc(t.empresaId)}${(t.departamentos || []).length ? " · " + this.esc(t.departamentos.map((d) => d.nome || d.id).join(", ")) : ""}${this.depBate(l, t) ? "" : ` · <b class="ccon-outra-data">outro departamento</b>`}${this.ccBate(l, t) ? "" : ` · <b class="ccon-outra-data">centro de custo de outro cartão</b>`} · emissão ${this.esc(this.dataBr(t.emissao))}${t.tipo === "previsao" || t.docPrevisao ? " · previsão" : ""}${t.foraData ? ` · <b class="ccon-outra-data">vence ${this.esc(this.dataBr(t.vencimento))}</b>` : ""}${t.outroCartao ? ` · <b class="ccon-outra-data">${this.esc(t.outroCartao)}</b>` : ""}${dosOutros.has(t.chave) ? ` · <b class="ccon-outra-data" title="${this.esc(ondeMais(t))}">já vinculado a: ${this.esc(ondeMais(t))}</b>` : ""}</span>
         <span class="ccon-op-val">${this.esc(this.brl(t.valor))}</span>
       </label>`).join("");
-    return `<tr class="ccon-painel-tr"><td colspan="8">
+    return `<tr class="ccon-painel-tr"><td colspan="9">
       <div class="ccon-painel">
         <div class="ccon-painel-topo">
           <input type="search" class="ccla-campo" id="ccon-busca-painel" placeholder="Buscar título, credor, documento ou valor…" value="${this.esc(s.painel.busca)}" oninput="${this.NOME}.setBuscaPainel(this.value)">
           <span class="ccon-soma${Math.abs(dif) <= 1 ? " is-ok" : ""}">Marcados: <strong>${this.esc(this.brl(soma))}</strong> · compra ${this.esc(this.brl(l.valor))}${Math.abs(dif) > 1 && marcados.size ? " · diferença " + this.esc(this.brl(dif)) : ""}</span>
         </div>
-        <div class="ccon-ops">${linhas || `<p class="ccla-vazio">Nenhum título livre com essa busca.</p>`}</div>
+        <div class="ccon-ops">${linhas || `<p class="ccla-vazio">Nenhum título com essa busca.</p>`}</div>
         <div class="ccon-painel-acoes">
           <button type="button" class="btn btn-primary" onclick="${this.NOME}.salvarVinculo('${this.esc(l.id)}')"><i data-lucide="check"></i> ${marcados.size ? "Salvar vínculo" : "Marcar sem título"}</button>
           ${s.manual[l.id] ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.desfazer('${this.esc(l.id)}')"><i data-lucide="rotate-ccw"></i> Voltar ao automático</button>` : ""}
@@ -1399,28 +1792,29 @@ const CartaoConciliacaoBase = {
       || a.data.localeCompare(b.data) || a.estabelecimento.localeCompare(b.estabelecimento));
     const linhas = lista.map((l) => {
       const r = resDe(l);
-      const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : "", l.iof ? "IOF " + this.brl(l.iof) : ""].filter(Boolean).join(" · ");
+      const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : ""].filter(Boolean).join(" · ");
       const acoes = [];
-      if ((r.situacao === "conferir" || r.situacao === "ok") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
+      if ((r.situacao === "conferir" || r.situacao === "ok" || r.situacao === "anterior") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
       if (r.situacao !== "estorno") acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
       const botoes = typeof window.botoesAcaoHtml === "function" ? window.botoesAcaoHtml(acoes) : "";
-      const tr = `<tr class="${r.situacao === "sem" && r.como !== "semTitulo" ? "is-alerta" : ""}">
+      const tr = `<tr class="${(r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "anterior" ? "is-alerta" : ""}">
         <td class="is-center">${this.esc(this.dataBr(l.data))}</td>
-        <td title="${this.esc(l.estabelecimento + (extra ? " · " + extra : ""))}">${this.esc(l.estabelecimento)}${extra ? ` <small class="ccla-fx">${this.esc(extra)}</small>` : ""}</td>
+        <td title="${this.esc(l.estabelecimento + (extra ? " · " + extra : ""))}">${this.esc(l.estabelecimento)}${extra ? ` <small class="ccla-fx">${this.esc(extra)}</small>` : ""}${l.ausente ? ` <small class="ccon-outra-data" title="Estava no arquivo anterior desta fatura e não veio no último importado (cancelada ou estornada?)">não veio no último arquivo</small>` : ""}</td>
         <td title="${this.esc(l.portador + (this.nomeCartao(l) ? " · " + this.nomeCartao(l) : ""))}">${this.esc(l.portador)} <small class="ccla-fx">•••• ${this.esc(l.final)}</small>${this.nomeCartao(l) ? ` <small class="ccon-nome-cartao">${this.esc(this.nomeCartao(l))}</small>` : ""}</td>
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
+        <td class="is-right">${l.iof ? this.esc(this.brl(l.iof)) : `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
-        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}</td>
-        <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}</td>
+        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
+        <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
       </tr>`;
       return tr + (s.aberto === l.id ? this.painelHtml(l, u) : "");
     }).join("");
     return `<div class="cc-scroll ccon-scroll">
         <table class="cc-table ccon-table">
-          <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:104px"><col style="width:150px"><col><col style="width:84px"></colgroup>
-          <thead><tr>${this.thOrdem("data", "Data", "is-center")}<th>Estabelecimento</th><th>Portador</th>${this.thOrdem("valor", "Valor", "is-right")}<th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
-          <tbody>${linhas || `<tr><td colspan="8" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
+          <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:84px"><col style="width:104px"><col style="width:150px"><col><col style="width:84px"></colgroup>
+          <thead><tr>${this.thOrdem("data", "Data", "is-center")}<th>Estabelecimento</th><th>Portador</th>${this.thOrdem("valor", "Valor", "is-right")}<th class="is-right" title="IOF cobrado à parte na fatura (compra no exterior)">IOF</th><th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
+          <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
         </table>
       </div>`;
   },
@@ -1440,7 +1834,23 @@ const CartaoConciliacaoBase = {
     const n = this.chave(nome);
     if (/\b(facebk|facebook|meta platforms|adyen|dlocal)\b/.test(n)) return "facebook";
     if (/\bgoogle\b/.test(n) && !/\b(cloud|workspace|gsuite)\b/.test(n)) return "google";
+    if (/\btik ?tok\b|\bbytedance\b/.test(n)) return "tiktok";
+    if (/\blinkedin\b/.test(n)) return "linkedin";
     return "";
+  },
+
+  /** Fornecedores de mídia, na ordem em que aparecem no abatimento. */
+  PLATAFORMAS: { facebook: "Facebook (Adyen / Dlocal)", google: "Google", tiktok: "TikTok", linkedin: "LinkedIn" },
+
+  /**
+   * Cartões do abatimento. Clara: os cartões com centros de custo nas Configurações. Itaú (Dani, 10/12/2026): um
+   * cartão só para a empresa, então entra a fatura inteira (todos os portadores e centros de custo), separada por
+   * fornecedor de mídia.
+   */
+  cartoesAbatimento() {
+    const c = this.cfg();
+    if (c.banco === "itau") return [{ chave: "", portador: c.rotulo, final: "", nome: c.conta ? "conta " + c.conta : "", centros: [], ids: [], todos: true }];
+    return this.cartoesComCentros();
   },
 
   /** Cartões com centros de custo marcados nas Configurações. */
@@ -1481,7 +1891,7 @@ const CartaoConciliacaoBase = {
   },
 
   abatimentos(u) {
-    const cartoes = this.cartoesComCentros();
+    const cartoes = this.cartoesAbatimento();
     if (!cartoes.length || !this.state.fatura) return [];
     const g = window._cartaoAdto || {};
     const adto = ((g.dados && g.dados.docs) || []).filter((d) => d && d.saldo > 0.005 && this.plataformaAnuncio(d.credor))
@@ -1489,25 +1899,61 @@ const CartaoConciliacaoBase = {
       .sort((a, b) => String(a.d.abertoDesde || "9999").localeCompare(String(b.d.abertoDesde || "9999")));
     const notasUsadas = new Set();
     return cartoes.map((c) => {
-      const compras = u.compras.filter((l) => String(l.final) === c.final && u.res[l.id] && u.res[l.id].situacao === "sem" && this.plataformaAnuncio(l.estabelecimento));
-      if (!compras.length && !u.sobra.length) return null;
-      const plats = ["facebook", "google"].map((plat) => {
+      const doCartao = u.compras.filter((l) => (c.todos || String(l.final) === c.final) && u.res[l.id] && this.plataformaAnuncio(l.estabelecimento));
+      const compras = doCartao.filter((l) => u.res[l.id].situacao === "sem");
+      // Compras já vinculadas a nota da mesma plataforma (inclusive uma nota dividida entre várias compras): a nota
+      // pode ter sobrado (abate do adiantamento) ou faltado (adiantamento para fechar a fatura). Dani, 10/12/2026.
+      const vinculadas = doCartao.filter((l) => { const r = u.res[l.id]; return r.situacao !== "sem" && r.titulos.length && !/^reembolso/.test(String(r.como || "")); });
+      if (!compras.length && !vinculadas.length && !u.sobra.length) return null;
+      const plats = Object.keys(this.PLATAFORMAS).map((plat) => {
         const deb = compras.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
-        const debito = deb.reduce((n, l) => n + l.valor, 0);
-        const notas = u.sobra.filter((t) => t.tipo === "cartao" && !t.pago && !notasUsadas.has(t.chave)
+        const debSem = deb.reduce((n, l) => n + l.valor, 0);
+        const vinc = vinculadas.filter((l) => this.plataformaAnuncio(l.estabelecimento) === plat);
+        const notasVinc = new Map();
+        vinc.forEach((l) => u.res[l.id].titulos.forEach((t) => {
+          // Nota vinculada entra mesmo se o Sienge já a mostra como paga: o que importa é o valor da nota contra o cartão.
+          if (this.plataformaAnuncio(t.credor) === plat && !notasUsadas.has(t.chave)) notasVinc.set(t.chave, t);
+        }));
+        const vincOk = vinc.filter((l) => u.res[l.id].titulos.some((t) => notasVinc.has(t.chave)));
+        const livres = u.sobra.filter((t) => t.tipo === "cartao" && !t.pago && !notasUsadas.has(t.chave) && !notasVinc.has(t.chave)
           && this.plataformaAnuncio(t.credor) === plat && !/^ADTO\b/i.test(String(t.documento || ""))
-          && (t.centrosCusto || []).some((cc) => c.ids.indexOf(String(cc.id)) >= 0));
-        if (!deb.length && !notas.length) return null;
+          && (c.todos || (t.centrosCusto || []).some((cc) => c.ids.indexOf(String(cc.id)) >= 0)));
+        if (!deb.length && !livres.length && !notasVinc.size) return null;
+        const notas = [...notasVinc.values()].concat(livres);
         notas.forEach((t) => notasUsadas.add(t.chave));
+        const debVinc = vincOk.reduce((n, l) => n + l.valor, 0);
+        const debito = debSem + debVinc;
         const totalNotas = notas.reduce((n, t) => n + t.valor, 0);
         const cobre = Math.min(debito, totalNotas);
-        // Divide o cartão entre as notas na proporção do valor; o arredondamento fica na última.
-        let distribuido = 0;
-        const linhas = notas.map((t, i) => {
-          const parte = i === notas.length - 1 ? cobre - distribuido : Math.round(cobre * t.valor / (totalNotas || 1));
-          distribuido += parte;
-          return { t, cartao: parte, sobra: t.valor - parte, abates: [], semSaldo: 0 };
+        // 1º cada nota vinculada é coberta pelas compras dela (nota dividida: na proporção do valor das notas do grupo);
+        // 2º o que sobrar de compra (sem título ou vinculada a mais que a nota) cobre o saldo das notas, na proporção.
+        const linhas = notas.map((t) => ({ t, cartao: 0, sobra: 0, abates: [], semSaldo: 0, vinculada: notasVinc.has(t.chave) }));
+        const porChave = new Map(linhas.map((ln) => [ln.t.chave, ln]));
+        let restoCompras = debSem;
+        vincOk.forEach((l) => {
+          const dela = u.res[l.id].titulos.map((t) => porChave.get(t.chave)).filter(Boolean);
+          const tot = dela.reduce((n, ln) => n + ln.t.valor, 0);
+          let falta = l.valor;
+          dela.forEach((ln, i) => {
+            const livre = ln.t.valor - ln.cartao;
+            const quer = i === dela.length - 1 ? falta : Math.round(l.valor * ln.t.valor / (tot || 1));
+            const v = Math.max(0, Math.min(livre, quer, falta));
+            ln.cartao += v;
+            falta -= v;
+          });
+          restoCompras += falta;
         });
+        const saldoNotas = linhas.reduce((n, ln) => n + (ln.t.valor - ln.cartao), 0);
+        const usar = Math.min(restoCompras, saldoNotas);
+        let distribuido = 0;
+        const comSaldo = linhas.filter((ln) => ln.t.valor - ln.cartao > 0);
+        comSaldo.forEach((ln, i) => {
+          const livre = ln.t.valor - ln.cartao;
+          const v = i === comSaldo.length - 1 ? usar - distribuido : Math.min(livre, Math.round(usar * livre / (saldoNotas || 1)));
+          ln.cartao += v;
+          distribuido += v;
+        });
+        linhas.forEach((ln) => { ln.sobra = ln.t.valor - ln.cartao; });
         // Sobra de cada nota: abate do adiantamento mais antigo da mesma plataforma e do mesmo centro de custo.
         // O que não couber vai para o mais antigo da mesma plataforma e da mesma empresa, em outro centro de
         // custo (Dani, 09/12/2026), marcado na tela como "outro centro de custo".
@@ -1545,7 +1991,7 @@ const CartaoConciliacaoBase = {
         }));
         const outroCc = linhas.reduce((n, ln) => n + ln.abates.filter((x) => x.outroCc).reduce((m, x) => m + x.valor, 0), 0);
         return {
-          plat, deb, debito, notas: linhas, totalNotas, cobre,
+          plat, deb, vinc: vincOk, debSem, debVinc, debito, notas: linhas, totalNotas, cobre,
           faltaNota: debito - cobre,
           sobra: linhas.reduce((n, ln) => n + ln.sobra, 0),
           semSaldo: linhas.reduce((n, ln) => n + ln.semSaldo, 0),
@@ -1558,7 +2004,7 @@ const CartaoConciliacaoBase = {
   },
 
   abatimentoHtml(u) {
-    if (!this.cartoesComCentros().length) return "";
+    if (!this.cartoesAbatimento().length) return "";
     const g = window._cartaoAdto;
     if (!g || (!g.lido && !g.carregando)) {
       this.carregarAdiantamentos().then(() => this.render());
@@ -1567,17 +2013,18 @@ const CartaoConciliacaoBase = {
     if (g.carregando) return `<section class="ccon-sobra"><h4>Abatimento de adiantamento</h4><p class="ccla-info">Lendo o relatório de adiantamentos…</p></section>`;
     const blocos = this.abatimentos(u);
     if (!blocos.length) return "";
-    const nomePlat = { facebook: "Facebook (Adyen / Dlocal)", google: "Google" };
+    const nomePlat = this.PLATAFORMAS;
     const real = (v) => this.brl(v);
     const corpo = blocos.map(({ c, plats }) => {
-      const tit = `${this.esc(c.portador)} •••• ${this.esc(c.final)}${c.nome ? " · " + this.esc(c.nome) : ""}`;
+      const tit = c.todos ? `${this.esc(c.portador)}${c.nome ? " · " + this.esc(c.nome) : ""}`
+        : `${this.esc(c.portador)} •••• ${this.esc(c.final)}${c.nome ? " · " + this.esc(c.nome) : ""}`;
       const ccs = c.centros.map((x) => x.id + (x.nome ? " - " + x.nome : "")).join(" · ");
       return `<div class="ccon-abt-cartao">
-        <h5>${tit} <small title="${this.esc(ccs)}">CC ${this.esc(c.ids.join(", "))}</small></h5>
+        <h5>${tit} ${c.todos ? `<small>fatura inteira, por fornecedor de mídia · cada nota abate o adiantamento do centro de custo dela</small>` : `<small title="${this.esc(ccs)}">CC ${this.esc(c.ids.join(", "))}</small>`}</h5>
         ${plats.map((pl) => {
           const notas = pl.notas.map((ln) => `<tr>
               <td class="is-center">${this.esc(ln.t.titulo)}/${this.esc(ln.t.parcela)}</td>
-              <td title="${this.esc(ln.t.credor)}">${this.esc(ln.t.credor)} <small class="ccla-fx">${this.esc(ln.t.documento)}</small></td>
+              <td title="${this.esc(ln.t.credor)}">${this.esc(ln.t.credor)} <small class="ccla-fx">${this.esc(ln.t.documento)}</small>${ln.vinculada ? ` <span class="ccon-abt-outro" title="Nota já vinculada a compra(s) do cartão">vinculada</span>` : ""}</td>
               <td title="${this.esc(this.centroCustoTexto(ln.t))}">${this.esc(this.centroCustoTexto(ln.t))}</td>
               <td class="is-right">${this.esc(real(ln.t.valor))}</td>
               <td class="is-right">${this.esc(real(ln.cartao))}</td>
@@ -1593,15 +2040,17 @@ const CartaoConciliacaoBase = {
               <td class="is-right">${this.esc(real(Math.round(x.d.saldo * 100) - x.valor))}</td>
             </tr>`).join("");
           return `<div class="ccon-abt-plat">
-            <div class="ccon-abt-resumo">
-              <strong>${nomePlat[pl.plat]}</strong>
-              <span>Débitos do cartão sem título: <b>${this.esc(real(pl.debito))}</b> (${pl.deb.length})</span>
-              <span>Notas no Sienge: <b>${this.esc(real(pl.totalNotas))}</b> (${pl.notas.length})</span>
-              <span>Sobra a abater do adiantamento: <b class="ccon-abt-destaque">${this.esc(real(pl.sobra))}</b></span>
+            <p class="ccon-abt-plat-nome">${nomePlat[pl.plat]}</p>
+            <div class="ccon-kpis ccon-abt-kpis">
+              <div class="ccom-kpi"><span>Débitos do cartão</span><strong>${this.esc(real(pl.debito))}</strong><small>${pl.deb.length + pl.vinc.length} compra(s)${pl.vinc.length ? " · " + pl.vinc.length + " já vinculada(s)" : ""}${pl.deb.length ? " · " + pl.deb.length + " sem título" : ""}</small></div>
+              <div class="ccom-kpi"><span>Notas no Sienge</span><strong>${this.esc(real(pl.totalNotas))}</strong><small>${pl.notas.length} nota(s)${pl.notas.some((n) => n.vinculada) ? " · " + pl.notas.filter((n) => n.vinculada).length + " vinculada(s)" : ""}</small></div>
+              <div class="ccom-kpi${pl.sobra - pl.semSaldo > 0 ? " ccla-kpi-alerta" : ""}"><span>Sobra a abater do adiantamento</span><strong>${this.esc(real(pl.sobra - pl.semSaldo))}</strong><small>${pl.contratos.length ? pl.contratos.length + " contrato(s) para abater" : "nada a abater"}</small></div>
+              <div class="ccom-kpi${pl.faltaNota > 0 ? " ccon-kpi-erro" : ""}"><span>Falta nota (fazer adiantamento)</span><strong>${this.esc(real(Math.max(0, pl.faltaNota)))}</strong><small>${pl.faltaNota > 0 ? "a nota da diferença vem no próximo mês" : "as notas cobrem o cartão"}</small></div>
+              <div class="ccom-kpi"><span>Vai para a próxima fatura</span><strong>${this.esc(real(pl.semSaldo))}</strong><small>${pl.semSaldo > 0 ? "nota sem débito no cartão nem saldo de adiantamento" : "nada fica para o próximo mês"}</small></div>
             </div>
-            ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: esse valor ainda não tem título no Sienge.</p>` : ""}
+            ${pl.faltaNota > 0 ? `<p class="ccla-aviso">Faltam notas para ${this.esc(real(pl.faltaNota))} dos débitos do cartão: faça um adiantamento desse valor para fechar a fatura; a nota da diferença vem no próximo mês.</p>` : ""}
             ${pl.outroCc > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.outroCc))} da sobra não tinha saldo de adiantamento no mesmo centro de custo: o Integra aponta o contrato mais antigo da mesma empresa e do mesmo departamento com saldo (marcado "outro centro de custo").</p>` : ""}
-            ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da sobra não tem saldo de adiantamento nem em outro centro de custo da mesma empresa e do mesmo departamento.</p>` : ""}
+            ${pl.semSaldo > 0 ? `<p class="ccla-aviso">${this.esc(real(pl.semSaldo))} da nota não tem débito no cartão nem saldo de adiantamento (mesmo centro de custo, ou outro da mesma empresa e departamento): é consumo dos dias depois do fechamento e vai para a próxima fatura.</p>` : ""}
             ${notas ? `<div class="cc-scroll"><table class="cc-table ccon-table">
               <colgroup><col style="width:90px"><col><col style="width:28%"><col style="width:110px"><col style="width:130px"><col style="width:130px"></colgroup>
               <thead><tr><th class="is-center">Título</th><th>Nota</th><th>Centro de custo</th><th class="is-right">Valor</th><th class="is-right">Coberto pelo cartão</th><th class="is-right">Sobra</th></tr></thead>
@@ -1782,6 +2231,10 @@ const CartaoConciliacaoBase = {
       .ccon-th-filtro .ml-emp-filter-btn{height:24px;min-height:24px;padding:0 6px;font-size:.72rem;font-weight:500;border:none;border-radius:4px;background:rgba(255,255,255,.92);color:#0f172a;}
       .ccon-th-filtro .ml-emp-filter-panel{text-transform:none;font-weight:400;}
       .ccon-th-filtro .ml-emp-filter-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .ccon-divisao{margin-top:3px;font-size:.72rem;color:#475569;white-space:normal;}
+      .ccon-divisao.is-sobra strong{color:#b45309;}
+      .ccon-divisao.is-falta strong{color:#b91c1c;}
+      .ccon-divisao.is-ok strong{color:#105436;}
       .ccon-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 10px;}
       .ccon-kpis .ccom-kpi{padding:10px 12px;border-left:4px solid #1b8253;}
       .ccon-kpis .ccom-kpi strong{font-size:1.1rem;margin-top:4px;}
@@ -1792,6 +2245,8 @@ const CartaoConciliacaoBase = {
       .ccon-abt h5{margin:14px 0 6px;font-size:.88rem;color:#105436;}
       .ccon-abt h5 small{font-weight:500;color:#64748b;margin-left:6px;}
       .ccon-abt-plat{margin:0 0 12px;}
+      .ccon-abt-plat-nome{margin:6px 0 4px;font-size:.82rem;font-weight:700;color:#105436;}
+      .ccon-abt-kpis{margin:0 0 6px;}
       .ccon-abt-resumo{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;font-size:.8rem;color:#334155;margin:4px 0 6px;}
       .ccon-abt-destaque{color:#b45309;}
       .ccon-abt-outro{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;font-size:.66rem;font-weight:700;background:#fff7ed;color:#9a3412;white-space:nowrap;}
@@ -1849,6 +2304,7 @@ const CartaoConciliacaoBase = {
       .ccon-sobra h4{margin:0;font-size:.85rem;color:#105436;}
       .ccon-sobra h4 small{font-weight:500;color:#64748b;margin-left:6px;}
       .ccon-capa{margin:8px 0 0;font-size:.78rem;color:#64748b;}
+      .ccon-usuario-novo{display:table;margin-top:3px;white-space:normal;}
       .ccon-capa.is-alerta{color:#b45309;}
       @media (max-width:1200px){.ccon-kpis{grid-template-columns:repeat(3,minmax(0,1fr));}}
       @media (max-width:900px){.ccon-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}
@@ -1861,16 +2317,28 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const f = s.fatura;
     const foco = document.activeElement && document.activeElement.id;
+    // Faturas importadas antes: liga também o IOF que veio em linha própria.
+    if (f && f.linhas) this.ligarIof(f.linhas);
     // Cruzamento feito uma vez por desenho: o topo (código de barras) e o corpo usam o mesmo resultado.
     this._pre = f && s.sienge.titulos && !s.sienge.buscando && s.carregado && !s.carregando ? this.conciliar() : null;
     if (this._pre) this._ultimo = this._pre;
+    if (this._pre) this.gravarPendencias(this._pre);
     const upload = `<label class="btn btn-primary" style="cursor:pointer;">
         <i data-lucide="${s.lendo ? "loader-2" : "upload"}"></i> ${s.lendo ? "Lendo a fatura..." : "Importar fatura " + this.esc(this.cfg().rotulo) + " (Excel ou CSV)"}
         <input type="file" accept=".xlsx,.xls,.csv,.txt" hidden ${s.lendo ? "disabled" : ""} onchange="${this.NOME}.aoArquivo(this)">
       </label>`;
+    const fechs = s.fechamentos || [];
+    const selFech = fechs.length && window.MlSelectUnico
+      ? `${MlSelectUnico.html({ id: this.ROOT + "-fech", largura: "250px", items: [{ id: "__atual", label: "Fatura atual" + ((s.vendo ? (s.atualGuardada && s.atualGuardada.fatura) : f) ? " · venc. " + this.dataBr(((s.vendo ? s.atualGuardada.fatura : f) || {}).vencimento) : "") }]
+        .concat(fechs.map((x) => ({ id: x.vencimento, label: "Fechamento · venc. " + this.dataBr(x.vencimento) }))), selectedId: s.vendo || "__atual", semId: true, semSeta: true })}`
+      : "";
+    // O filtro da fatura fica no topo da tela, ao lado do seletor do cartão.
+    const slotFech = document.getElementById("topbar-cartao-fatura");
+    if (slotFech) slotFech.innerHTML = selFech;
     const topo = `<div class="ccon-topo">
-        ${upload}
-        ${f ? `<div class="ccon-venc"><label class="ccon-rot">Vencimento da fatura</label><input type="date" class="ccla-campo" value="${this.esc(f.vencimento)}" onchange="${this.NOME}.setVencimento(this.value)"></div>
+        ${slotFech ? "" : (selFech ? `<div class="ccla-f-sel ccon-fech-sel">${selFech}</div>` : "")}
+        ${s.vendo ? "" : upload}
+        ${f ? `<div class="ccon-venc"><label class="ccon-rot">Vencimento da fatura</label><input type="date" class="ccla-campo" value="${this.esc(f.vencimento)}" ${s.vendo ? "disabled" : ""} onchange="${this.NOME}.setVencimento(this.value)"></div>
         <button type="button" class="btn btn-primary cc-atualizar" ${s.sienge.buscando || !f.vencimento ? "disabled" : ""} onclick="${this.NOME}.buscarSienge()"><i data-lucide="refresh-cw"></i> Buscar no Sienge</button>
         <button type="button" class="btn btn-excel" ${s.sienge.titulos ? "" : "disabled"} onclick="${this.NOME}.exportarExcel()"><i data-lucide="download"></i> Excel</button>
         ${this.codigoBarrasTopoHtml()}` : ""}
@@ -1891,6 +2359,7 @@ const CartaoConciliacaoBase = {
       info = `<p class="ccla-info">${this.esc(f.arquivo)}${f.empresa ? " · " + this.esc(f.empresa) : ""}${f.conta ? " · conta " + this.esc(f.agencia + "/" + f.conta) : ""}${f.cartaoNome ? " · " + this.esc(f.cartaoNome) : ""}${f.inicio || f.corte ? " · período " + this.esc(this.dataBr(f.inicio)) + " a " + this.esc(this.dataBr(f.corte)) : ""} · importado em ${this.esc(this.dataBr(String(f.importadoEm).slice(0, 10)))}${f.importadoPor ? " por " + this.esc(f.importadoPor) : ""}</p>
         ${!bateItau ? `<p class="ccon-capa is-alerta">A soma dos lançamentos lidos (${this.esc(this.brl(somaLanc))}) é diferente do total de lançamentos da fatura (${this.esc(this.brl(capa.totalLancamentos))}).</p>` : ""}
         ${!bate ? `<p class="ccon-capa is-alerta">A soma das compras da lista (${this.esc(this.brl(somaCompras))}) é diferente do total de compras da capa da fatura (${this.esc(this.brl(capa.compras))}).</p>` : ""}
+        ${s.vendo ? `<p class="ccla-aviso">Você está vendo o fechamento da fatura de ${this.esc(this.dataBr(s.vendo))}${s.vendoMeta && s.vendoMeta.fechadoEm ? ", fechado em " + this.esc(this.dataBr(String(s.vendoMeta.fechadoEm).slice(0, 10))) + (s.vendoMeta.fechadoPor ? " por " + this.esc(s.vendoMeta.fechadoPor) : "") : ""}. O que for confirmado aqui fica gravado nesse fechamento. Para importar, volte para a fatura atual.</p>` : ""}
         ${!f.vencimento ? `<p class="ccla-erro">A planilha não trouxe o vencimento da fatura. Informe a data acima para buscar no Sienge.</p>` : ""}
         ${f.vencimento && f.vencimentoSugerido ? `<p class="ccon-capa is-alerta">A planilha não trouxe o vencimento: usei o dia ${c.dia} depois da última compra (${this.esc(this.dataBr(f.vencimento))}). Se estiver errado, troque a data acima.</p>` : ""}`;
     }
@@ -1914,6 +2383,7 @@ const CartaoConciliacaoBase = {
     if (window.MlSelectUnico) {
       if (document.getElementById("ccon-f-sit")) MlSelectUnico.bind("ccon-f-sit", { onSelect: (v) => this.setFiltro("situacao", v === "__todos" ? "" : v) });
       if (document.getElementById("ccon-f-port")) MlSelectUnico.bind("ccon-f-port", { onSelect: (v) => this.setFiltro("portador", v === "__todos" ? "" : v) });
+      if (document.getElementById(this.ROOT + "-fech")) MlSelectUnico.bind(this.ROOT + "-fech", { onSelect: (v) => this.verFechamento(v === "__atual" ? "" : v) });
     }
     this.ligarSobraFiltros();
     if (foco === "ccon-busca" || foco === "ccon-busca-painel") {
@@ -2222,7 +2692,7 @@ const CartaoConciliacaoBase = {
       // Total a pagar da capa da fatura; sem capa, a soma dos lançamentos (com IOF).
       const capa = f.capa || {};
       const total = capa.totalPagar != null ? capa.totalPagar
-        : f.linhas.filter((l) => l.tipo !== "pagamento").reduce((n, l) => n + l.valor + (l.iof || 0), 0);
+        : f.linhas.filter((l) => l.tipo !== "pagamento").reduce((n, l) => n + l.valor + (l.iofSeparado ? 0 : (l.iof || 0)), 0);
       if (lido.valor && Math.abs(lido.valor - total) > 1) { cls = "is-alerta"; partes.push("Boleto de " + this.brl(lido.valor) + ", diferente do total da fatura (" + this.brl(total) + "). Confira se é o boleto desta fatura."); }
       else if (lido.valor) partes.push("Boleto de " + this.brl(lido.valor) + ".");
       if (cb.vencimentoBoleto && f.vencimento && cb.vencimentoBoleto !== f.vencimento) { cls = "is-alerta"; partes.push("O boleto vence em " + this.dataBr(cb.vencimentoBoleto) + " e a fatura em " + this.dataBr(f.vencimento) + "."); }
@@ -2366,6 +2836,8 @@ const CartaoConciliacaoBase = {
     this._ultimo = u;
     // Os cards seguem os filtros escolhidos (situação, portador e busca).
     const f = s.filtro;
+    // Portador escolhido que não tem compra nesta fatura (ex.: veio de outra fatura) deixaria a lista vazia.
+    if (f.portador && !u.compras.some((l) => l.portador === f.portador)) f.portador = "";
     const filtrado = !!(f.situacao || f.portador || String(f.busca || "").trim());
     const compras = u.compras.filter((l) => this.passaFiltro(l, u.res[l.id]));
     const conta = (pred) => compras.filter((l) => pred(u.res[l.id]));
@@ -2373,6 +2845,8 @@ const CartaoConciliacaoBase = {
     const ok = conta((r) => r.situacao === "ok" || r.situacao === "confirmado");
     const conferir = conta((r) => r.situacao === "conferir");
     const sem = conta((r) => r.situacao === "sem" && r.como !== "semTitulo");
+    const naAnterior = conta((r) => r.situacao === "anterior");
+    const ausentes = compras.filter((l) => l.ausente);
     const qSobra = this.chave(f.busca);
     // Títulos sem compra não têm portador nem situação: só a busca filtra este card.
     const sobraCartao = u.sobra.filter((t) => t.tipo === "cartao"
@@ -2392,18 +2866,20 @@ const CartaoConciliacaoBase = {
     const portadores = [...new Set(u.compras.map((l) => l.portador))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((p) => ({ id: p, label: p }));
     return `
       ${reembolsosHtml ? `<div class="ccon-reemb">${reembolsosHtml}</div>` : ""}
+      ${ausentes.length ? `<p class="ccla-aviso">${ausentes.length} compra(s) estavam no arquivo anterior desta fatura e não vieram no último importado (marcadas "não veio no último arquivo").</p>` : ""}
       <div class="ccon-kpis">
         <div class="ccom-kpi"><span>Compras na fatura${filtrado ? " (filtro)" : ""}</span><strong>${compras.length}</strong><small>${this.esc(this.brl(soma(compras)))}${tarifas.length ? " · " + tarifas.length + " IOF/tarifa(s) de " + this.esc(this.brl(soma(tarifas))) + " à parte" : ""}</small></div>
         ${estornos.length ? `<div class="ccom-kpi ccon-kpi-estorno"><span>Estornos</span><strong>${estornos.length}</strong><small>${this.esc(this.brl(-soma(estornos)))} devolvido(s) no cartão</small></div>` : ""}
         <div class="ccom-kpi"><span>Conciliadas</span><strong>${ok.length}</strong><small>${this.esc(this.brl(soma(ok)))}</small></div>
         <div class="ccom-kpi ccla-kpi-alerta"><span>Conferir</span><strong>${conferir.length}</strong><small>${this.esc(this.brl(soma(conferir)))} · soma de títulos, previsão ou valor próximo</small></div>
         <div class="ccom-kpi ccon-kpi-erro"><span>Sem título no Sienge</span><strong>${sem.length}</strong><small>${this.esc(this.brl(soma(sem)))}</small></div>
+        ${naAnterior.length ? `<div class="ccom-kpi ccon-kpi-erro"><span>Lançadas na fatura anterior</span><strong>${naAnterior.length}</strong><small>${this.esc(this.brl(soma(naAnterior)))} · no Sienge com o vencimento de ${this.esc(this.dataBr(naAnterior.map((l) => u.res[l.id].titulos[0].vencimento)[0]))}</small></div>` : ""}
         <div class="ccom-kpi"><span>Títulos cartão sem compra</span><strong>${sobraCartao.length}</strong><small>${this.esc(this.brl(sobraCartao.reduce((n, t) => n + t.valor, 0)))} vencendo em ${this.esc(this.dataBr(s.sienge.vencimento))}</small></div>
       </div>
       <div class="ccon-filtros">
         <div class="ccla-f-sel">${sel("ccon-f-sit", "Situação", [
           { id: "pendentes", label: "Pendentes (conferir e sem título)" }, { id: "conferir", label: "Conferir" }, { id: "sem", label: "Sem título" },
-          { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "estorno", label: "Estornos" }], s.filtro.situacao, "Todas as situações")}</div>
+          { id: "anterior", label: "Lançadas na fatura anterior" }, { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "estorno", label: "Estornos" }], s.filtro.situacao, "Todas as situações")}</div>
         <div class="ccla-f-sel">${sel("ccon-f-port", "Portador", portadores, s.filtro.portador, "Todos os portadores")}</div>
         <div class="ccon-f-busca"><label>Buscar</label><input type="search" id="ccon-busca" class="ccla-campo" placeholder="Estabelecimento, portador, valor, título ou credor..." value="${this.esc(s.filtro.busca)}" oninput="${this.NOME}.setFiltro('busca', this.value)"></div>
         ${certos ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.confirmarCertos()" title="Grava as ${certos} compras conciliadas automaticamente (valor igual e fornecedor parecido)"><i data-lucide="check-check"></i> Confirmar as ${certos} conciliadas</button>` : ""}

@@ -20,6 +20,7 @@
     { id: "tab-boletos", label: "Boletos do Contrato" },
     { id: "tab-historico-renegociacoes", label: "Histórico de Renegociações" },
     { id: "tab-vizinhos", label: "Vizinhos" },
+    { id: "tab-mapa-emp", label: "Mapa do Empreendimento" },
     { id: "tab-comportamento", label: "Comportamento de Pgto" },
     { id: "tab-repactuacoes", label: "Repactuações" },
     { id: "tab-construcao", label: "Construção" },
@@ -66,7 +67,9 @@
         { id: "regra-cartao", label: "Cartão de Crédito" },
         { id: "regra-alcada", label: "Alçada para Desconto" },
         { id: "regra-honorarios-internos", label: "Honorários internos" },
-        { id: "regra-home-office", label: "Escala de home office" }
+        { id: "regra-taxa-cessao", label: "Taxa de cessão" },
+        { id: "regra-score-cliente", label: "Score do cliente" },
+        { id: "regra-home-office", label: "Férias e ausências" }
       ]},
       { id: "extrato", label: "Extrato" },
       { id: "mapa", label: "Mapa jurídico" },
@@ -89,13 +92,15 @@
     ]},
     { id: "financiamento", label: "Financiamento", subs: [
       { id: "financiamento", label: "Financiamento" },
+      { id: "potencial", label: "Financiamentos em potencial" },
       { id: "config", label: "Configurações" }
     ]},
     { id: "juridico", label: "Jurídico", subs: [
       { id: "subjudice", label: "Cobrança Sub judice" },
       { id: "mapa_juridico", label: "Mapa Jurídico" },
       { id: "pagar_reembolso", label: "Pagar reembolso" },
-      { id: "processo_contra", label: "Novo processo" },
+      { id: "processo_contra", label: "Processos" },
+      { id: "circularizacao", label: "Circularização auditoria" },
       { id: "reintegracao_posse", label: "Reintegração de posse" },
       { id: "configuracoes", label: "Configurações" }
     ]},
@@ -115,6 +120,12 @@
       { id: "condicoes", label: "Condições de Pagamento" },
       { id: "tabelas", label: "Tabelas vigentes" }
     ]},
+    { id: "sdr", label: "SDR", subs: [
+      { id: "painel", label: "Painel do SDR" },
+      { id: "reativacao", label: "Reativação de carteira" },
+      { id: "revenda", label: "Oportunidades de revenda" },
+      { id: "black_list", label: "Black list" }
+    ]},
     { id: "marketing", label: "Marketing", subs: [
       { id: "budget", label: "Budget" },
       { id: "eventos", label: "Eventos" },
@@ -124,7 +135,8 @@
       { id: "buscar", label: "Buscar Cliente" },
       { id: "autorizacao", label: "Autorização de escritura" },
       { id: "terceiros", label: "Autorização de terceiros" },
-      { id: "vencimento", label: "Alteração de vencimento" }
+      { id: "vencimento", label: "Alteração de vencimento" },
+      { id: "base_conhecimento", label: "MonitoriA" }
     ]},
     { id: "compromissario", label: "Compromissário", subs: [
       { id: "prefeitura", label: "Prefeitura" },
@@ -176,6 +188,7 @@
     subjudice: { modulo: "juridico", subitem: "subjudice" },
     "pagar-reembolso": { modulo: "juridico", subitem: "pagar_reembolso" },
     "processo-contra": { modulo: "juridico", subitem: "processo_contra" },
+    "circularizacao-juridica": { modulo: "juridico", subitem: "circularizacao" },
     "reintegracao-posse": { modulo: "juridico", subitem: "reintegracao_posse" },
     "juridico-config": { modulo: "juridico", subitem: "configuracoes" },
     "mapa-juridico": { modulo: "juridico", subitem: "mapa_juridico" },
@@ -207,6 +220,13 @@
     anexos: { modulo: "comercial", subitem: "anexos" },
     "condicoes-pagamento": { modulo: "comercial", subitem: "condicoes" },
     "tabelas-vigentes": { modulo: "comercial", subitem: "tabelas" },
+    "comercial-black-list": { modulo: "sdr", subitem: "black_list" },
+    "sdr-reativacao": { modulo: "sdr", subitem: "reativacao" },
+    "sdr-revenda": { modulo: "sdr", subitem: "revenda" },
+    "sdr-fila": { modulo: "sdr", subitem: "fila" },
+    "sdr-vendas": { modulo: "sdr", subitem: "vendas" },
+    "sdr-painel": { modulo: "sdr", subitem: "painel" },
+    "financiamento-potencial": { modulo: "financiamento", subitem: "potencial" },
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },
     "marketing-budget": { modulo: "marketing", subitem: "budget" },
@@ -214,6 +234,7 @@
     relacionamento_gestao: { modulo: "relacionamento", subitem: "buscar" },
     relacionamento_autorizacao: { modulo: "relacionamento", subitem: "autorizacao" },
     relacionamento_cessao: { modulo: "relacionamento", subitem: "cessao" },
+    relacionamento_base_conhecimento: { modulo: "relacionamento", subitem: "base_conhecimento" },
     compromissario_prefeitura: { modulo: "compromissario", subitem: "prefeitura" },
     compromissario_associacoes: { modulo: "compromissario", subitem: "associacoes" },
     auditoria: { modulo: "seguranca", subitem: "auditoria" },
@@ -1252,7 +1273,7 @@
       </div>
       <div class="suporte-modal-body" id="suporte-mine-body"><p class="suporte-hint">Carregando…</p></div>
       <div class="suporte-modal-foot">
-        <button type="button" class="btn btn-fechar" id="suporte-cancel">Fechar</button>
+        <button type="button" class="btn btn-outline" id="suporte-cancel">Fechar</button>
       </div>`;
     openModal();
     document.getElementById("suporte-close-x").onclick = closeModal;

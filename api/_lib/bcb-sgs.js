@@ -235,3 +235,5 @@ module.exports = async function handler(req, res) {
   }
   send(res, 502, { error: lastErr || "Série do Banco Central indisponível" }, true);
 };
+module.exports.fetchBcb = fetchBcb;
+module.exports.fetchIpea = fetchIpea;

@@ -659,16 +659,18 @@ const ContabilDepara = {
     ).join("");
     const pars = this.parceirosDa(s.empresaId);
     const sub = pars.map((p) =>
-      `<button type="button" role="tab" aria-selected="${p.id === s.parceiroId}" class="ml-tab${p.id === s.parceiroId ? " is-active" : ""}" onclick="ContabilDepara.setParceiro('${this.esc(p.id)}')"><i data-lucide="handshake"></i> ${this.esc(this.rotuloParceiro(p))}</button>`
+      `<button type="button" role="tab" aria-selected="${p.id === s.parceiroId}" class="ctb-dp-pill${p.id === s.parceiroId ? " is-active" : ""}" onclick="ContabilDepara.setParceiro('${this.esc(p.id)}')">${this.esc(this.rotuloParceiro(p))}</button>`
     ).join("");
     const centros = this.centrosDo(this.parceiroAtual());
     const ccs = centros.map((c) => {
       const dica = c.nome ? (c.id + " " + c.nome) : c.id;
-      return `<button type="button" role="tab" aria-selected="${c.id === s.ccId}" class="ml-tab${c.id === s.ccId ? " is-active" : ""}" title="${this.esc(dica)}" onclick="ContabilDepara.setCentro('${this.esc(c.id)}')"><i data-lucide="landmark"></i> ${this.esc(c.id)}</button>`;
+      return `<button type="button" role="tab" aria-selected="${c.id === s.ccId}" class="ctb-dp-pill${c.id === s.ccId ? " is-active" : ""}" title="${this.esc(dica)}" onclick="ContabilDepara.setCentro('${this.esc(c.id)}')"><b>${this.esc(c.id)}</b>${c.nome ? `<span>${this.esc(c.nome)}</span>` : ""}</button>`;
     }).join("");
     const busca = this.norm(s.busca);
+    let ligadas = 0, total = 0;
     const linhas = this.linhasOrdenadas().map((c) => {
       const m = this.linha(c.id);
+      total++; if (m.codigo || m.reduzida) ligadas++;
       const cod = this.formatarPlano(c.id);
       const blob = this.norm(cod + " " + c.nome + " " + m.codigo + " " + m.reduzida + " " + m.nome);
       const esconde = busca && blob.indexOf(busca) < 0 ? " style=\"display:none;\"" : "";
@@ -693,14 +695,16 @@ const ContabilDepara = {
       </div>` : "";
     root.innerHTML = `<div class="cc-page ctb-depara">
       ${s.empresas.length ? `<div class="ml-tabs ctb-depara-tabs" role="tablist">${empresas}</div>` : ""}
-      ${sub ? `<div class="ml-tabs ctb-depara-sub" role="tablist">${sub}</div>` : ""}
-      ${ccs ? `<div class="ml-tabs ctb-depara-cc" role="tablist">${ccs}</div>` : ""}
+      ${sub || ccs ? `<div class="ctb-dp-barra">
+        ${sub ? `<div class="ctb-dp-grupo"><span class="ctb-dp-rot"><i data-lucide="handshake"></i> Parceiro</span><div class="ctb-dp-pills" role="tablist">${sub}</div></div>` : ""}
+        ${ccs ? `<div class="ctb-dp-grupo"><span class="ctb-dp-rot"><i data-lucide="landmark"></i> Centro de custo</span><div class="ctb-dp-pills" role="tablist">${ccs}</div></div>` : ""}
+        ${tabela ? `<div class="ctb-dp-grupo ctb-dp-busca"><span class="ctb-dp-rot"><i data-lucide="search"></i> Buscar</span>
+          <input type="search" class="ctb-depara-inp" value="${this.esc(s.busca)}" placeholder="Plano financeiro, conta ou nome" oninput="ContabilDepara.filtrar(this.value)">
+          <small>${ligadas} de ${total} contas ligadas</small></div>` : ""}
+      </div>` : ""}
       ${carga}
       ${s.erro && !s.lendo ? `<p class="ctb-eq-status" style="color:#b91c1c;margin:0 0 8px;">${this.esc(s.erro)}</p>` : ""}
-      ${tabela ? `<div style="margin:0 0 10px;max-width:360px;">
-        <input type="search" class="ctb-depara-inp" value="${this.esc(s.busca)}" placeholder="Buscar no plano financeiro" oninput="ContabilDepara.filtrar(this.value)">
-      </div>
-      <div class="cc-scroll">
+      ${tabela ? `<div class="cc-scroll">
         <table class="cc-table ctb-eq" id="ctb-depara-tab">
           <thead><tr>
             ${th("plano", "Plano financeiro")}

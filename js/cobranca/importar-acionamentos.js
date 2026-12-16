@@ -220,7 +220,7 @@ const ImportarAcionamentosApp = {
       customerId: customerId,
       text: texto,
       promiseDate: combinada || null,
-      promiseStatus: combinada ? "Pendente" : null,
+      promiseStatus: null, // 11/12/2026: status só no boleto do Integra
       canal: linha.situacao || "Acionamento",
       iniciativa: "Ativo",
       pinned: false,

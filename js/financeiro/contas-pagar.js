@@ -1716,7 +1716,7 @@ const ContasPagarApp = {
           </div>
           <div id="cp-validation-popup-content" style="display: none; overflow-x: auto;"></div>
           <div id="cp-validation-popup-actions" style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px;">
-            <button type="button" class="btn btn-fechar" onclick="ContasPagarApp.closeValidationPopup()">Fechar</button>
+            <button type="button" class="btn btn-outline" onclick="ContasPagarApp.closeValidationPopup()">Fechar</button>
             <button id="cp-validation-popup-continue" class="btn btn-primary" disabled onclick="ContasPagarState.step=2; ContasPagarApp.closeValidationPopup(); ContasPagarApp.render();">Continuar para Vínculos</button>
           </div>
         </div>

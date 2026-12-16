@@ -208,7 +208,7 @@ const PermutaApp = {
         <div class="cessao-popup-body" id="permuta-popup-body"></div>
         <footer>
           <span class="cessao-pop-aviso" id="permuta-popup-aviso"></span>
-          <button type="button" class="btn btn-cancel" onclick="PermutaApp.fechar()">Cancelar</button>
+          <button type="button" class="btn btn-outline" onclick="PermutaApp.fechar()">Cancelar</button>
           <button type="button" class="btn btn-outline" id="permuta-popup-voltar" onclick="PermutaApp.voltar()">Voltar</button>
           <button type="button" class="btn btn-primary" id="permuta-popup-proximo" onclick="PermutaApp.proximo()"></button>
         </footer>

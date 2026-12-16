@@ -687,7 +687,7 @@ ComprasControleApp.veTituloSemDepartamento = function () {
   if (!u) return false;
   if (typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u)) return true;
   const n = this.perfilFold(u.profile_name || u.profile || u.role || "");
-  if (n === "ADMINISTRADOR") return true;
+  if (n === "ADMINISTRADOR" || n === "ADMINISTRADOR PRINCIPAL") return true;
   if (n.includes("GERENTE") && (n.includes("FP E A") || n.includes("FPA"))) return true;
   return n.includes("ANALISTA") && n.includes("PAGADORIA") && /\b(I|II|1|2)\b/.test(n);
 };
@@ -2007,6 +2007,12 @@ ComprasControleApp.pintarTitulo = function () {
     etapas.push({ id: "anexos", label: "Anexos", icon: "paperclip", nivel: temAnexo ? "ok" : "aviso", html: bloco("paperclip", "Anexos", temAnexo ? "ok" : "aviso", `<div class="cfin-titulo-files">${anexos || `<span>Este título não tem anexo.</span>`}</div>`) });
     if (autBloco) etapas.push({ id: "autorizacao", label: contrato ? "Contrato" : "Autorização", icon: "badge-check", nivel: autNivel, html: autBloco });
   }
+  // 12/12/2026: etapa extra da tela que abriu o título (ex.: Análise do Claude no Gerar pagamento).
+  const extra = row.etapaExtra;
+  if (extra && typeof extra.html === "function" && !det.loading) {
+    etapas.push({ id: extra.id, label: extra.label, icon: extra.icon || "sparkles", nivel: extra.nivel || "", html: extra.html() });
+    if (extra.abrir && !det._extraAberta) { det.etapa = extra.id; det._extraAberta = true; }
+  }
   if (!etapas.some((e) => e.id === det.etapa)) det.etapa = etapas[0].id;
   const indice = Math.max(0, etapas.findIndex((e) => e.id === det.etapa));
   const atual = etapas[indice];
@@ -2030,7 +2036,7 @@ ComprasControleApp.pintarTitulo = function () {
       <div class="cfin-titulo-card${row.rateioHtml ? " is-largo" : ""}" onclick="event.stopPropagation()">
         <div class="cfin-titulo-head">
           <h3>Título ${this.esc(row.titulo)}${row.parcela ? " · parcela " + this.esc(row.parcela) : ""}</h3>
-          <button type="button" class="btn btn-fechar btn-sm" onclick="ComprasControleApp.fecharTitulo()">Fechar</button>
+          <button type="button" class="btn btn-fechar" onclick="ComprasControleApp.fecharTitulo()">Fechar</button>
         </div>
         ${det.loading ? `<p class="cfin-titulo-wait">Abrindo título, anexos e forma de pagamento…</p>` : abas}
         ${det.error ? `<p class="cfin-titulo-erro">${this.esc(det.error)}</p>` : ""}

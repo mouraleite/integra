@@ -1577,7 +1577,7 @@ const TabelasVigentesApp = {
         <div class="tvig-editor-foot">
           ${ro
             ? `<button type="button" class="btn btn-fechar" onclick="TabelasVigentesApp.closeEditor()">Fechar</button>`
-            : `<button type="button" class="btn btn-cancel" onclick="TabelasVigentesApp.closeEditor()">Cancelar</button>
+            : `<button type="button" class="btn btn-outline" onclick="TabelasVigentesApp.closeEditor()">Cancelar</button>
           <button type="button" class="btn btn-primary" onclick="TabelasVigentesApp.saveEditor()">
             <i data-lucide="save" style="width:16px;"></i> Salvar tabela
           </button>`}

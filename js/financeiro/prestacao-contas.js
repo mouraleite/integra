@@ -531,7 +531,7 @@ const PrestacaoContasApp = {
   },
 
   setAba(id) {
-    const ok = { obra: 1, repasse: 1, saldo: 1, vendas: 1, estoque: 1, carteira: 1, inad: 1 };
+    const ok = { obra: 1, repasse: 1, saldo: 1, vendas: 1, estoque: 1, carteira: 1, inad: 1, retencao: 1 };
     this.aba = ok[id] ? id : "obra";
     this.confFiltro = "";
     this.confAberta = "";
@@ -1608,11 +1608,14 @@ const PrestacaoContasApp = {
     const temRetencao = !!this.retencaoCfg();
     if (temRetencao) abas.retencao = 1;
     const aba = abas[this.aba] ? this.aba : "obra";
+    const nForaConf = nFora(conf.receitas) + nFora(conf.despesas) + nFora(conf.repasses);
+    const semDados = !this.loading && !(this.movements || []).length && !this.dash;
     const tab = (id, icon, txt, count) => `<button type="button" role="tab" aria-selected="${aba === id}" class="ml-tab${aba === id ? " is-active" : ""}" onclick="PrestacaoContasApp.setAba('${id}')"><i data-lucide="${icon}"></i> ${txt}${count ? ` <span class="ml-tab-count">${count}</span>` : ""}</button>`;
 
     root.innerHTML = `
       <div class="pcx-page">
         <div class="pcx-head">
+        <div class="pcx-bloco-rot">Escolha</div>
         <div class="cc-toolbar pcx-toolbar">
           ${this.empresaFiltroHtml()}
           ${partnerships.length || this.companyIds.length ? `<label class="pcx-field pcx-field-parc">
@@ -1636,17 +1639,11 @@ const PrestacaoContasApp = {
             <label class="tvig-comp-label" for="pc-repasse">Data do repasse</label>
             <input type="date" id="pc-repasse" class="tvig-comp-input" title="Data do repasse / distribuição dos valores. Aparece no PDF." value="${this.esc(this.dataRepasse())}" onchange="PrestacaoContasApp.setDataRepasse(this.value)">
           </div>
-          <div class="cc-toolbar-actions">
-            <button type="button" id="pcx-pdf-btn" class="btn btn-primary" onclick="PrestacaoContasApp.exportar()" ${this.loading ? "disabled" : ""} title="Gerar relatório executivo da prestação em PDF">
-              <i data-lucide="download" style="width:14px;height:14px;"></i> PDF
-            </button>
-            ${this.podeGerarTitulos() && this.partnershipId ? `<button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.abrirTitulos()" ${this.loading ? "disabled" : ""} title="Criar no Sienge os títulos a pagar do valor a distribuir de cada sócio">
-              <i data-lucide="file-plus-2" style="width:14px;height:14px;"></i> Títulos
-            </button>` : ""}
-            <button type="button" class="btn btn-cancel pcx-limpar" onclick="PrestacaoContasApp.limpar()" ${this.loading ? "disabled" : ""}>Limpar</button>
+          <div class="cc-toolbar-actions pcx-escolha-acoes">
             <button type="button" class="btn btn-primary cc-atualizar" onclick="PrestacaoContasApp.load()" ${this.loading ? "disabled" : ""}>
               <i data-lucide="refresh-cw"></i> Carregar
             </button>
+            <button type="button" class="pcx-limpar-link" onclick="PrestacaoContasApp.limpar()" ${this.loading ? "disabled" : ""}>Limpar</button>
           </div>
         </div>
 
@@ -1654,22 +1651,58 @@ const PrestacaoContasApp = {
           ${this.ccFiltroHtml()}
         </div>
         </div>
+        ${semDados ? "" : `<div class="pcx-fim">
+          <div class="pcx-bloco pcx-situacao">
+            <span class="pcx-bloco-rot">Situação</span>
+            ${this.loading ? `<span class="pcx-sit-txt">Carregando…</span>` : (nForaConf
+              ? `<span class="pcx-sit-txt is-fora">Conferência: <b>${nForaConf}</b> ${nForaConf === 1 ? "lançamento fora da regra" : "lançamentos fora da regra"}</span>
+                 <button type="button" class="pcx-sit-link" onclick="PrestacaoContasApp.setAba('${nFora(conf.receitas) + nFora(conf.despesas) ? "obra" : "repasse"}')">Ver na ${nFora(conf.receitas) + nFora(conf.despesas) ? "Validação" : "aba Repasse anterior"} ›</button>`
+              : `<span class="pcx-sit-txt is-ok">✓ Tudo conferido</span>`)}
+          </div>
+          <div class="pcx-bloco pcx-concluir-bloco">
+            <span class="pcx-bloco-rot">Concluir</span>
+            <details class="pcx-concluir">
+              <summary class="btn btn-primary">Concluir ▾</summary>
+              <div class="pcx-concluir-menu" role="menu">
+                <button type="button" role="menuitem" id="pcx-pdf-btn" onclick="PrestacaoContasApp.exportar()" ${this.loading ? "disabled" : ""} title="Gerar relatório executivo da prestação em PDF">
+                  <i data-lucide="download"></i> <span><b>Baixar PDF</b><small>Relatório executivo da prestação</small></span>
+                </button>
+                ${this.podePublicarPortal() ? `<button type="button" role="menuitem" id="pcx-portal-btn" onclick="PrestacaoContasApp.publicarNoPortal()" ${this.loading ? "disabled" : ""} title="Gera o PDF e publica na pasta 05 (Prestação de contas) do Portal do parceiro, com nova versão">
+                  <i data-lucide="library"></i> <span><b>Publicar no portal</b><small>Pasta 05 do Portal do parceiro</small></span>
+                </button>` : ""}
+                ${this.podeGerarTitulos() && this.partnershipId ? `<button type="button" role="menuitem" onclick="PrestacaoContasApp.abrirTitulos()" ${this.loading ? "disabled" : ""} title="Criar no Sienge os títulos a pagar do valor a distribuir de cada sócio">
+                  <i data-lucide="file-plus-2"></i> <span><b>Gerar títulos no Sienge</b><small>Valor a distribuir de cada sócio</small></span>
+                </button>` : ""}
+              </div>
+            </details>
+          </div>
+        </div>`}
 
         ${this.error ? `<div class="pcx-alert is-error">${this.esc(this.error)}</div>` : ""}
         ${this.rastreio && this.rastreio.erro ? `<div class="pcx-alert is-warn"><span>${this.esc(this.rastreio.msg)}</span></div>` : ""}
 
-        <div class="ml-tabs pcx-tabs" role="tablist">
+        ${semDados ? `<div class="pcx-guia">
+          <div class="pcx-guia-tit">Como fazer a prestação de contas</div>
+          <ol>
+            <li><b>Escolha</b><span>a empresa, a parceria e o mês acima, e clique em Carregar.</span></li>
+            <li><b>Confira</b><span>os lançamentos fora da regra na Validação e no Repasse anterior.</span></li>
+            <li><b>Conclua</b><span>baixe o PDF, publique no portal ou gere os títulos no Sienge.</span></li>
+          </ol>
+        </div>` : `<div class="ml-tabs pcx-tabs pcx-tabs-grupos" role="tablist">
+          <span class="pcx-tab-grupo">Conferir</span>
           ${tab("obra", "clipboard-check", "Validação", nFora(conf.receitas) + nFora(conf.despesas))}
+          ${tab("repasse", "split", "Repasse anterior", nFora(conf.repasses))}
+          <span class="pcx-tab-sep" aria-hidden="true"></span>
+          <span class="pcx-tab-grupo">Relatório</span>
           ${tab("vendas", "handshake", "Vendas e distratos")}
           ${tab("estoque", "warehouse", "Estoque")}
           ${tab("carteira", "wallet", "Carteira")}
           ${tab("inad", "alert-circle", "Inadimplência")}
-          ${tab("repasse", "split", "Repasse anterior", nFora(conf.repasses))}
           ${tab("saldo", "landmark", "Saldo")}
           ${temRetencao ? tab("retencao", "piggy-bank", "Retenção de saldo") : ""}
-        </div>
+        </div>`}
 
-        ${this.loading ? this.loadHtml() : (aba === "retencao" ? this.retencaoSaldoAbaHtml() : aba === "saldo" ? this.saldoParceriaHtml() : (aba === "obra" || aba === "repasse" ? this.conferirHtml(aba) : this.painelHtml(aba)))}
+        ${semDados ? "" : (this.loading ? this.loadHtml() : (aba === "retencao" ? this.retencaoSaldoAbaHtml() : aba === "saldo" ? this.saldoParceriaHtml() : (aba === "obra" || aba === "repasse" ? this.conferirHtml(aba) : this.painelHtml(aba))))}
       </div>
     `;
     if (window.lucide) lucide.createIcons();
@@ -6088,22 +6121,21 @@ const PrestacaoContasApp = {
       subtituloSecao(`Contratos vendidos no período (${listaV.length})`, y5);
       doc.autoTable(tabelaOpts(TIT_P5, {
         startY: y5 + 2,
-        head: [["Data", "Cliente", "Unidade", "Parcelas", "Situação", "Valor de venda (R$)"]],
+        // 11/12/2026 (manual do Portal do Parceiro, diretor Paulo): o PDF vai ao parceiro sem nome, CPF ou contato de compradores.
+        head: [["Data", "Unidade", "Parcelas", "Situação", "Valor de venda (R$)"]],
         body: listaV.map((v) => [
           v.data ? this.dataBr(v.data) : "-",
-          this.pdfTextoSeguro(v.cliente || "-"),
           this.pdfTextoSeguro(v.unidadeNomes || "-"),
           v.parcelas ? String(v.parcelas) : "-",
           this.pdfTextoSeguro(v.situacao || "-"),
           brl(v.valor)
         ]),
-        foot: [[`Total (${listaV.length} contrato(s))`, "", "", "", "", brl(cm.vgv)]],
+        foot: [[`Total (${listaV.length} contrato(s))`, "", "", "", brl(cm.vgv)]],
         columnStyles: {
           0: { halign: "center", cellWidth: 22 },
-          1: { halign: "left", cellWidth: 88 },
-          2: { halign: "left", cellWidth: 56 },
-          3: { cellWidth: 22 },
-          4: { halign: "left", cellWidth: 35 },
+          1: { halign: "left", cellWidth: 110 },
+          2: { cellWidth: 30 },
+          3: { halign: "left", cellWidth: 61 },
           5: { cellWidth: 50, fontStyle: "bold" }
         }
       }));
@@ -6147,16 +6179,15 @@ const PrestacaoContasApp = {
       subtituloSecao(`Contratos distratados no período (${cm.distratos.length})`, y5);
       doc.autoTable(tabelaOpts(TIT_P5, {
         startY: y5 + 2,
-        head: [["Cancelamento", "Cliente", "Unidade", "Valor contrato (R$)", "Motivo"]],
+        head: [["Cancelamento", "Unidade", "Valor contrato (R$)", "Motivo"]],
         body: cm.distratos.map((v) => [
           v.dataCancel ? this.dataBr(v.dataCancel) : (v.data ? this.dataBr(v.data) : "-"),
-          this.pdfTextoSeguro(v.cliente || "-"),
           this.pdfTextoSeguro(v.unidadeNomes || "-"),
           brl(v.valor),
           this.pdfTextoSeguro(v.motivo || "Não informado")
         ]),
-        foot: [[`Total (${cm.distratos.length})`, "", "", brl(cm.vgvD), ""]],
-        columnStyles: { 0: { halign: "center", cellWidth: 24 }, 1: { halign: "left", cellWidth: 74 }, 2: { halign: "left", cellWidth: 46 }, 3: { cellWidth: 38, fontStyle: "bold" }, 4: { halign: "left", cellWidth: 91 } }
+        foot: [[`Total (${cm.distratos.length})`, "", brl(cm.vgvD), ""]],
+        columnStyles: { 0: { halign: "center", cellWidth: 24 }, 1: { halign: "left", cellWidth: 90 }, 2: { cellWidth: 40, fontStyle: "bold" }, 3: { halign: "left", cellWidth: 119 } }
       }));
       y5 = (doc.lastAutoTable && doc.lastAutoTable.finalY) || y5 + 20;
     }
@@ -6330,12 +6361,11 @@ const PrestacaoContasApp = {
       doc.autoTable(tabelaOpts(TIT_P4, {
         startY: yCart + 2,
         styles: { font: "helvetica", fontSize: 6.9, cellPadding: 1.1, textColor: T.TXT, halign: "right", valign: "middle" },
-        head: [["Unidade", "Cliente", "Título", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Situação"]],
+        head: [["Unidade", "Título", "Recebido mês (R$)", "Em aberto (R$)", "Vencido (R$)", "Situação"]],
         body: ordCt.map((b) => {
           const sit = b.status !== "Ativo" ? "Quitado" : ((Number(b.vencido) || 0) > 0.009 ? "Inadimplente" : "Adimplente");
           return [
             this.pdfTextoSeguro(b.unidade || "-"),
-            this.pdfTextoSeguro((b.cliente && (b.cliente.name || b.cliente.id)) || "-"),
             this.pdfTextoSeguro(String(b.id || "-")),
             brl(b.recebidoMes),
             brl((Number(b.aVencer) || 0) + (Number(b.vencido) || 0)),
@@ -6344,10 +6374,9 @@ const PrestacaoContasApp = {
           ];
         }),
         columnStyles: {
-          0: { halign: "left", cellWidth: 34 },
-          1: { halign: "left", cellWidth: 78 },
-          2: { halign: "left", cellWidth: 25 },
-          6: { halign: "left", cellWidth: 30 }
+          0: { halign: "left", cellWidth: 70 },
+          1: { halign: "left", cellWidth: 30 },
+          5: { halign: "left", cellWidth: 30 }
         }
       }));
       yCart = (doc.lastAutoTable && doc.lastAutoTable.finalY) || yCart + 20;
@@ -6984,11 +7013,11 @@ const PrestacaoContasApp = {
       <div class="modal-box pcx-tit-box" role="dialog" aria-modal="true" aria-labelledby="pcx-tit-titulo">
         <div class="modal-header">
           <h3 id="pcx-tit-titulo">Títulos de distribuição no Sienge · ${this.esc((st.d && st.d.per && st.d.per.label) || "")}</h3>
-          <button type="button" class="modal-close" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""} aria-label="Fechar"><i data-lucide="x"></i></button>
+          <button type="button" class="btn btn-fechar" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""}>Fechar</button>
         </div>
         ${corpo}
         <div class="pcx-tit-acoes">
-          <button type="button" class="btn btn-cancel" onclick="PrestacaoContasApp.fecharTitulos()" ${st.executando ? "disabled" : ""}>Fechar</button>
+          
           <button type="button" class="btn btn-primary" onclick="PrestacaoContasApp.executarTitulos()" ${st.executando || st.carregando || !prontos.length ? "disabled" : ""}>
             ${st.executando ? "Criando títulos…" : `Criar ${prontos.length} título(s) no Sienge${prontos.length ? " · " + this.fmt(total) : ""}`}
           </button>
@@ -7190,6 +7219,91 @@ const PrestacaoContasApp = {
       })
     });
     return tipoPg === 3 ? "Forma de pagamento: depósito Itaú." : "Forma de pagamento: TED.";
+  },
+
+  /* 11/12/2026 (manual do Portal do Parceiro, diretor Paulo): o PDF da prestação vai para a pasta 05 do portal,
+     com o nome AAAA-MM_<Parceria>_ResumoMensalDaPrestacaoDeContas_vNN.pdf e nova versão a cada publicação
+     (nada é apagado nem substituído). O PDF já sai sem nome, CPF ou contato de compradores. */
+  podePublicarPortal() {
+    const P = window.PortalParceiroApp;
+    return !!(P && typeof P.gravarArquivo === "function" && P.podePublicar("financeiro"));
+  },
+  async publicarNoPortal() {
+    if (this.loading || this._gerandoPdf) return;
+    const P = window.PortalParceiroApp;
+    if (!this.podePublicarPortal()) return alert("Você não tem permissão para publicar na pasta 05 do Portal do parceiro.");
+    if ((this.companyIds || []).length !== 1 || !this.companyId) return alert("Selecione uma empresa (a da parceria).");
+    if (!this.costCenterIds.length) return alert("Selecione ao menos um centro de custo.");
+    let parcerias;
+    try { parcerias = await P.parceriaDaEmpresa(this.companyId); } catch (e) { return alert("Não consegui ler as parcerias: " + ((e && e.message) || e)); }
+    let p = parcerias[0];
+    if (!p) return alert("A empresa " + this.companyId + " não está cadastrada em Parceiros e sócios (parcerias).");
+    if (parcerias.length > 1) {
+      const esc = prompt("Esta empresa tem " + parcerias.length + " parcerias. Digite o número:\n" + parcerias.map((x, i) => (i + 1) + ") " + x.nome).join("\n"), "1");
+      p = parcerias[Number(esc) - 1];
+      if (!p) return;
+    }
+    const comp = this.year + "-" + String(this.month).padStart(2, "0");
+    if (!confirm("Publicar a prestação de " + comp.split("-").reverse().join("/") + " de " + p.nome + " na pasta 05 do Portal do parceiro?\nSai como nova versão; as anteriores ficam no histórico.\nO DFC do mês também passa a aparecer no app do parceiro.")) return;
+    const btn = document.getElementById("pcx-portal-btn");
+    this._gerandoPdf = true;
+    if (btn) { btn.disabled = true; btn.textContent = "Gerando e publicando…"; }
+    try {
+      const d = this.dash;
+      const pronto = d && d.chave === this.chaveDash() && d.vendas && d.estoque && d.carteira && !d.loading && (this.movements.length || this.conferencias);
+      if (!pronto) await this.load();
+      if (this.loading) return;
+      const pdf = await this.baixarPdf({ retornar: true });
+      const blob = new Blob([pdf.bytes], { type: "application/pdf" });
+      const gravado = await P.gravarArquivo(p, { pasta: "05", documento: "Resumo mensal da prestação de contas", competencia: comp, visibilidade: "comum",
+        observacao: "Publicado pela Prestação de contas do Integra.", extra: { origem: "prestacao-contas", companyId: String(this.companyId), centros: this.costCenterIds.slice(0, 30) } }, blob);
+      let dfcOk = "";
+      try { dfcOk = await this.publicarDfcApp(p, comp); } catch (e) { console.warn("[Prestação de Contas] DFC no app:", e); dfcOk = "erro"; }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = gravado.arquivo_nome;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      if (dfcOk === "erro") alert("O PDF foi publicado, mas o DFC do app do parceiro não foi gravado. Tente publicar de novo.");
+      if (window.showToast) window.showToast("Publicado no portal: " + gravado.arquivo_nome, "success");
+      else alert("Publicado no portal: " + gravado.arquivo_nome);
+    } catch (e) {
+      console.error("[Prestação de Contas] portal:", e);
+      const msg = (e && e.message) || String(e);
+      alert(/row-level security|permission/i.test(msg) ? "O banco recusou: seu perfil não pode publicar na pasta 05." : "Não consegui publicar: " + msg);
+    } finally {
+      this._gerandoPdf = false;
+      const b2 = document.getElementById("pcx-portal-btn");
+      if (b2) { b2.disabled = !!this.loading; b2.innerHTML = '<i data-lucide="library" style="width:14px;height:14px;"></i> Publicar no portal'; }
+      if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+    }
+  },
+
+  /* 14/12/2026 (Z122): junto com o PDF, grava o DFC do mês para o app do parceiro (configuracoes
+     "parceiros/dfc_<parceria>_<AAAA-MM>"): só totais por plano financeiro, resultado, saldos e a distribuição por
+     sócio. Sem fornecedor, cliente nem documento. Republicar substitui o mês (versao + 1). */
+  async publicarDfcApp(p, comp) {
+    const d = this.pdfColetarDados();
+    const cx = d.caixa || {};
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const linhas = (l) => (l || []).filter((g) => Math.abs(Number(g.valor) || 0) > 0.004)
+      .map((g) => ({ grupo: String(g.nome || g.codigo || "—").slice(0, 80), valor: r2(g.valor) }));
+    let dist = null;
+    try { dist = this.distribuicaoApurada(d); } catch (e) { dist = null; }
+    const repasses = (dist && dist.socios ? dist.socios : []).filter((s) => s.tipo !== "holding")
+      .map((s) => ({ socioId: String((s.socio && s.socio.id) || ""), nome: String(s.nome || "").slice(0, 80), pct: Number(s.pct) || 0, valor: r2(s.valor), empresa: s.tipo === "empresa" }));
+    const id = "dfc_" + p.id + "_" + comp;
+    let versao = 1;
+    try { const ant = await window.DadosNucleo.lerConfig(id, "parceiros"); if (ant && ant.exists()) versao = (Number(ant.data().versao) || 0) + 1; } catch (e) { /* primeira vez */ }
+    const doc = {
+      mes: comp, versao, publicadoEm: new Date().toISOString(), por: String((window.currentUser && window.currentUser.email) || ""),
+      entradas: linhas(cx.entradasPlanos), saidas: linhas(cx.planos),
+      entrada: r2(cx.entrada), saida: r2(cx.saida), resultado: r2(cx.saldo), repasseAnterior: r2(cx.repasses),
+      saldoAnterior: cx.saldoCcAnterior == null ? null : r2(cx.saldoCcAnterior), saldoFinal: cx.saldoCcAtual == null ? null : r2(cx.saldoCcAtual),
+      aDistribuir: dist && dist.saldoDist != null ? r2(dist.saldoDist) : null, dataRepasse: String(d.dataRepasse || ""), repasses
+    };
+    await window.DadosNucleo.gravarConfig(id, doc, {}, "parceiros");
+    return "ok";
   },
 
   async exportar() {

@@ -8,14 +8,14 @@
  * Liberação dos recursos = etapa fin-10 "Acompanhar desbloqueio do crédito" (ou nome com desbloqueio/liberação).
  * Parcelas do cliente: estoque_comercial.open_parcelas pelo título do processo (receivable_bill_id): vencidas e
  * a vencer nos próximos 30 dias. Só leitura.
- * Tela em 3 abas: Resumo (números, liberação, o que precisa de atenção, por empreendimento), Processos (busca,
- * filtros e a linha do tempo de cada processo) e Etapas (funil; toque numa etapa abre os clientes dela).
+ * Tela no padrão do app (12/12/2026, padrao.js): destaque com os grandes números e tópicos (etapa vencida, liberação,
+ * parcelas, etapas, empreendimentos, todos os processos); cada processo abre um resumo curto.
  */
 (function () {
   "use strict";
 
   const FECHADO = ["concluido", "concluído", "concluida", "concluída", "completed", "complete", "encerrado", "cancelado", "cancelada", "closed"];
-  const est = { raiz: null, carregando: false, erro: "", dados: null, aba: "resumo", filtro: "", emp: "", etapa: "", busca: "", aberto: "", mostrar: 30, etapaAberta: "" };
+  const est = { raiz: null, carregando: false, erro: "", dados: null, topico: "", filtro: "", emp: "", etapa: "", busca: "", aberto: "", mostrar: 30, etapaAberta: "" };
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -144,138 +144,117 @@
   }
   const sinal = (p) => (p.vencida ? "ruim" : p.restam != null && p.restam <= 3 ? "atencao" : "ok");
   const somaParc = (l) => l.reduce((t, o) => t + o.val, 0);
+  const UI = () => window.IntegraUI;
+  const ordemPrazo = (a, b) => (b.vencida - a.vencida) || ((a.restam == null ? 1e9 : a.restam) - (b.restam == null ? 1e9 : b.restam));
 
-  const FILTROS = [
-    ["", "Todos"], ["venc", "Etapa vencida"], ["lib", "Liberação"], ["pv", "Parcela vencida"], ["p30", "Vence em 30 dias"]
-  ];
-  const passaFiltro = (p, f) => !f || (f === "venc" && p.vencida) || (f === "lib" && p.liberacao) || (f === "pv" && p.parcVenc.length) || (f === "p30" && p.parc30.length);
-  function filtrados(D) {
-    const b = dobra(est.busca).trim();
-    return D.procs.filter((p) => passaFiltro(p, est.filtro) && (!est.emp || p.empK === est.emp) && (!est.etapa || (p.etapa ? p.etapa.id : "?") === est.etapa) &&
-      (!b || dobra([p.cliente, p.unidade, p.emp, p.titulo].join(" ")).indexOf(b) >= 0));
-  }
-  // Vai para a aba Processos já filtrada (usado pelos números e listas do Resumo e das Etapas).
-  function irProcessos(o) {
-    est.aba = "processos"; est.filtro = o.filtro || ""; est.emp = o.emp || ""; est.etapa = o.etapa || ""; est.busca = ""; est.aberto = o.aberto || ""; est.mostrar = 30;
-    pintar();
-    window.scrollTo(0, 0);
-  }
-
-  // ---------- Resumo ----------
-  function htmlResumo(D) {
+  /* 12/12/2026: tela no padrão do app: destaque com os grandes números, tópicos (cada um com o resumo numa linha)
+     e páginas simples. Cada processo abre um resumo curto (prazo, parcelas e etapas). */
+  function contas(D) {
     const P = D.procs;
     const venc = P.filter((p) => p.vencida);
-    const lib = P.filter((p) => p.liberacao), libV = lib.filter((p) => p.vencida).length;
+    const lib = P.filter((p) => p.liberacao);
     const cV = P.filter((p) => p.parcVenc.length), c30 = P.filter((p) => p.parc30.length);
-    const k = (f, n, rot, sub, cls) => `<button type="button" class="m2-kpi ${cls || ""}" data-ir-filtro="${f}"><b>${n}</b><span>${rot}</span>${sub ? `<small>${sub}</small>` : ""}</button>`;
-    const kpis = `<div class="f2-hero">
-        <div><b>${P.length}</b><span>processos em andamento</span><small>${plural(D.concluidosAno, "concluído", "concluídos")} em ${hojeIso().slice(0, 4)}</small></div>
-        <div class="${venc.length ? "ruim" : "ok"}"><b>${venc.length ? Math.round(venc.length / Math.max(1, P.length) * 100) + "%" : "100%"}</b><span>${venc.length ? "com etapa vencida" : "no prazo"}</span></div>
-      </div>
-      <div class="m2-kpis">
-        ${k("venc", venc.length, "Etapa vencida", venc.length ? "prazo passou" : "tudo no prazo", venc.length ? "ruim" : "")}
-        ${k("lib", lib.length, "Na liberação", libV ? plural(libV, "vencida", "vencidas") : "no prazo", libV ? "ruim" : "")}
-        ${k("pv", cV.length, "Cliente c/ parcela vencida", cV.length ? curto(cV.reduce((t, p) => t + somaParc(p.parcVenc), 0)) : "nenhum", cV.length ? "ruim" : "")}
-        ${k("p30", c30.length, "Parcela em 30 dias", c30.length ? curto(c30.reduce((t, p) => t + somaParc(p.parc30), 0)) : "nenhum")}
-      </div>`;
-    const atencao = venc.slice().sort((a, b) => a.restam - b.restam).slice(0, 5);
-    const htmlAt = atencao.length ? `<div class="card f2-bloco"><div class="f2-tit"><b>⚠️ Precisam de atenção</b>${venc.length > 5 ? `<button type="button" data-ir-filtro="venc">Ver ${venc.length}</button>` : ""}</div>
-        ${atencao.map((p) => miniLinha(p, D)).join("")}</div>` : "";
-    const htmlLib = lib.length ? `<div class="card f2-bloco${libV ? " ruim" : ""}"><div class="f2-tit"><b>💰 Liberação dos recursos</b><button type="button" data-ir-filtro="lib">Abrir</button></div>
-        <small class="ob-nota">${esc(lib[0].etapa.nome)} · prazo de ${plural(lib[0].etapa.dias, "dia", "dias")}</small>
-        ${lib.map((p) => miniLinha(p, D)).join("")}</div>` : "";
+    const porEtapa = {};
+    P.forEach((p) => { const k = p.etapa ? p.etapa.id : "?"; (porEtapa[k] = porEtapa[k] || []).push(p); });
     const porEmp = {};
-    P.forEach((p) => { const o = porEmp[p.empK] || (porEmp[p.empK] = { n: 0, v: 0, pv: 0 }); o.n++; if (p.vencida) o.v++; if (p.parcVenc.length) o.pv++; });
-    const emps = Object.keys(porEmp).sort((a, b) => porEmp[b].n - porEmp[a].n || a.localeCompare(b, "pt-BR"));
-    const htmlEmp = emps.length ? `<div class="card f2-bloco"><div class="f2-tit"><b>Por empreendimento</b></div>
-        ${emps.map((e) => `<button type="button" class="f2-emp" data-ir-emp="${esc(e)}"><span>${esc(e)}</span>
-          <span class="f2-emp-n">${porEmp[e].v ? `<i class="m2-chip ruim">${porEmp[e].v} venc.</i>` : ""}${porEmp[e].pv ? `<i class="m2-chip atencao">${porEmp[e].pv} c/ parcela</i>` : ""}<b>${porEmp[e].n}</b>›</span></button>`).join("")}</div>` : "";
-    return kpis + htmlLib + htmlAt + htmlEmp;
-  }
-  function miniLinha(p) {
-    return `<button type="button" class="f2-mini" data-ir-proc="${esc(p.chave)}"><span class="m2-sinal ${sinal(p)}"></span>
-      <span class="f2-mini-tx"><b>${esc(p.cliente)}</b><small>${esc([p.unidade, p.emp].filter(Boolean).join(" · "))}</small></span>
-      <i class="m2-chip ${p.vencida ? "ruim" : "ok"}">${esc(prazoTxt(p))}</i></button>`;
+    P.forEach((p) => { (porEmp[p.empK] = porEmp[p.empK] || []).push(p); });
+    return { P, venc, lib, libV: lib.filter((p) => p.vencida), cV, c30, porEtapa, porEmp };
   }
 
-  // ---------- Processos ----------
-  function htmlProcessos(D) {
-    const l = filtrados(D);
-    const chips = FILTROS.map(([id, t]) => { const n = D.procs.filter((p) => passaFiltro(p, id) && (!est.emp || p.empK === est.emp)).length; return `<button type="button" class="f2-chip${est.filtro === id ? " on" : ""}${id && id !== "p30" && n ? " ruim" : ""}" data-filtro="${id}">${t} <i>${n}</i></button>`; }).join("");
-    const etNome = est.etapa ? ((D.etapas.find((e) => e.id === est.etapa) || {}).nome || "Etapa não encontrada") : "";
-    const ativos = [est.emp ? `<button type="button" class="f2-tag" data-tirar="emp">${esc(est.emp)} ✕</button>` : "", est.etapa ? `<button type="button" class="f2-tag" data-tirar="etapa">Etapa: ${esc(etNome)} ✕</button>` : ""].join("");
-    return `<div class="f2-busca"><input type="search" id="fi-busca" placeholder="Buscar cliente, unidade ou empreendimento" value="${esc(est.busca)}" autocomplete="off"></div>
-      <div class="f2-chips">${chips}</div>
-      ${ativos ? `<div class="f2-tags">${ativos}</div>` : ""}
-      <div class="card m2-lista"><div class="m2-lista-tit"><b>${l.length === 1 ? "1 processo" : l.length + " processos"}</b><span>vencidos primeiro</span></div>
-        ${l.length ? l.slice(0, est.mostrar).map((p) => htmlProc(p, D)).join("") : `<p class="m2-vazio">Nenhum processo com esses filtros.</p>`}
-        ${l.length > est.mostrar ? `<button type="button" class="mk-mais" id="fi-mais">Mostrar mais (${l.length - est.mostrar})</button>` : ""}
-      </div>`;
-  }
-  function htmlProc(p, D) {
+  function linhaProc(p, D) {
     const ab = est.aberto === p.chave;
-    const total = D.etapas.length || 1;
-    const chips = [];
-    if (p.liberacao) chips.push(`<i class="m2-chip ok">💰 liberação</i>`);
-    if (p.parcVenc.length) chips.push(`<i class="m2-chip ruim">${plural(p.parcVenc.length, "parcela vencida", "parcelas vencidas")}</i>`);
-    if (p.parc30.length) chips.push(`<i class="m2-chip atencao">${p.parc30.length} vence${p.parc30.length > 1 ? "m" : ""} em 30 dias</i>`);
-    const prog = p.pos >= 0 ? (p.pos / total * 100) : 0;
-    return `<div class="m2-item${ab ? " aberto" : ""}" id="fi-p-${esc(p.chave).replace(/[^a-zA-Z0-9_-]/g, "_")}">
-      <button type="button" class="m2-lin" data-proc="${esc(p.chave)}">
-        <span class="m2-sinal ${sinal(p)}"></span>
-        <span class="m2-tx"><span class="f2-lin-top"><b>${esc(p.cliente)}</b><span class="m2-prazo ${p.vencida ? "ruim" : ""}">${esc(prazoTxt(p))}</span></span>
-          <small>${esc([p.unidade, p.emp].filter(Boolean).join(" · "))}</small>
-          <span class="f2-prog"><span class="f2-prog-b"><i style="width:${prog.toFixed(1)}%"></i></span><small>${p.etapa ? `${p.pos + 1}/${total} · ${esc(p.etapa.nome)}` : "etapa não encontrada"}</small></span>
-          ${chips.length ? `<span class="m2-chips">${chips.join("")}</span>` : ""}</span>
-      </button>
-      ${ab ? htmlDetalhe(p, D) : ""}
-    </div>`;
+    return UI().linha({ sinal: sinal(p), tit: p.cliente, sub: esc([p.unidade, p.emp].filter(Boolean).join(" · ")) + (p.etapa ? ` · ${esc(p.etapa.nome)}` : ""),
+      dir: esc(prazoTxt(p).replace("Vencida há ", "venc. ").replace("Vence em ", "")), dirCls: p.vencida ? "ruim" : p.restam != null && p.restam <= 3 ? "atencao" : "",
+      attr: `data-proc="${esc(p.chave)}"`, aberto: ab, det: ab ? htmlDetalhe(p, D) : "" });
   }
   function htmlDetalhe(p, D) {
-    const passos = D.etapas.map((e, i) => {
-      const feita = p.feitas[i] || "";
-      const atual = i === p.pos;
-      const cls = atual ? (p.vencida ? "atual ruim" : "atual") : (i < p.pos || feita) ? "feita" : "";
-      const lado = atual ? (p.limite ? `prazo ${dataBr(p.limite)}` : "em andamento") : feita ? "✓ " + dataBr(feita) : i < p.pos ? "✓" : (e.dias ? "prazo " + e.dias + "d" : "");
-      return `<li class="${cls}"><span>${esc(e.nome)}</span><small>${lado}</small></li>`;
-    }).join("");
     const parcelas = p.parcVenc.concat(p.parc30);
-    return `<div class="m2-det">
-      <div class="f2-det-grid">
-        <div><small>Início</small><b>${dataBr(p.inicio)}</b></div>
-        <div><small>Na etapa desde</small><b>${dataBr(p.entrada)}</b></div>
-        <div><small>Prazo da etapa</small><b class="${p.vencida ? "ruim" : ""}">${p.limite ? dataBr(p.limite) : "—"}</b></div>
-        <div><small>Título</small><b>${esc(p.titulo || "—")}</b></div>
-        ${p.liberado ? `<div class="f2-lg"><small>Crédito liberado (CAIXA)</small><b>${brl(p.liberado)}</b></div>` : ""}
-      </div>
-      <div class="m2-sub">Parcelas do cliente</div>
-      ${parcelas.length ? parcelas.map((o) => `<div class="m2-det-lin"><span>${dataBr(o.due)}${o.venc ? " · vencida" : ""}</span><b class="${o.venc ? "ruim" : ""}">${brl(o.val)}</b></div>`).join("") : `<p class="m2-sub ok">Sem parcela vencida nem a vencer nos próximos 30 dias.</p>`}
-      ${D.etapas.length ? `<div class="m2-sub">Etapas</div><ol class="f2-passos">${passos}</ol>` : ""}
-    </div>`;
+    const i0 = Math.max(0, p.pos - 1), i1 = Math.min(D.etapas.length, p.pos + 3);
+    const passos = D.etapas.map((e, i) => ({ e, i })).filter((x) => p.pos < 0 || (x.i >= i0 && x.i < i1)).map(({ e, i }) => {
+      const feita = p.feitas[i] || "", atual = i === p.pos;
+      const cls = atual ? (p.vencida ? "atual ruim" : "atual") : (i < p.pos || feita) ? "feita" : "";
+      const lado = atual ? (p.limite ? "prazo " + dataBr(p.limite) : "em andamento") : feita ? dataBr(feita) : i < p.pos ? "✓" : (e.dias ? e.dias + " dias" : "");
+      return `<li class="${cls}"><span>${i + 1}. ${esc(e.nome)}</span><small>${lado}</small></li>`;
+    }).join("");
+    return UI().grade([
+      ["Etapa", p.etapa ? `${p.pos + 1} de ${D.etapas.length}` : "—"],
+      ["Prazo da etapa", p.limite ? dataBr(p.limite) : "—", p.vencida ? "ruim" : ""],
+      ["Início do processo", dataBr(p.inicio)],
+      ["Título", esc(p.titulo || "—")],
+      p.liberado ? ["Crédito liberado (CAIXA)", brl(p.liberado), "lg ok"] : null,
+      parcelas.length ? ["Parcelas do cliente", (p.parcVenc.length ? `<span class="ruim">${plural(p.parcVenc.length, "vencida", "vencidas")} · ${brl(somaParc(p.parcVenc))}</span>` : "nenhuma vencida") + (p.parc30.length ? `<br><small>${p.parc30.length} a vencer em 30 dias · ${brl(somaParc(p.parc30))}</small>` : ""), "lg"] : ["Parcelas do cliente", "em dia", "lg ok"]
+    ]) + (passos ? `<ol class="u-passos">${passos}</ol>` : "");
+  }
+  function lista(L, D, vazio) {
+    const l = L.slice().sort(ordemPrazo);
+    return l.length ? l.slice(0, est.mostrar).map((p) => linhaProc(p, D)).join("") + UI().mais("fi-mais", l.length - est.mostrar) : UI().vazio(vazio || "Nenhum processo aqui.");
   }
 
-  // ---------- Etapas ----------
-  function htmlEtapas(D) {
-    const grupos = {};
-    D.procs.forEach((p) => { const k = p.etapa ? p.etapa.id : "?"; (grupos[k] = grupos[k] || []).push(p); });
-    const linhas = D.etapas.map((e, i) => ({ e, i, l: grupos[e.id] || [] }));
-    if (grupos["?"]) linhas.push({ e: { id: "?", nome: "Etapa não encontrada", dias: 0 }, i: -1, l: grupos["?"] });
-    const maior = Math.max(1, ...linhas.map((x) => x.l.length));
-    return `<div class="card f2-bloco"><div class="f2-tit"><b>Funil das etapas</b></div><small class="ob-nota">Toque numa etapa para ver os clientes dela.</small>
-      ${linhas.map((x) => {
-        const v = x.l.filter((p) => p.vencida).length, ab = est.etapaAberta === x.e.id && x.l.length;
-        return `<div class="f2-et${ab ? " aberta" : ""}${ehLiberacao(x.e) ? " lib" : ""}${x.l.length ? "" : " vazia"}">
-          <button type="button" class="m2-etapa" data-etapa="${esc(x.e.id)}" ${x.l.length ? "" : "disabled"}>
-            <div class="m2-etapa-top"><span>${x.i >= 0 ? `<em>${x.i + 1}</em>` : ""}${esc(x.e.nome)}</span><b>${x.l.length}${v ? ` <i class="m2-chip ruim">${v} venc.</i>` : ""}${x.l.length ? (ab ? " ▴" : " ▾") : ""}</b></div>
-            <div class="m2-barra"><i style="width:${(x.l.length / maior * 100).toFixed(1)}%"></i>${v ? `<i class="v" style="width:${(v / maior * 100).toFixed(1)}%"></i>` : ""}</div>
-            ${x.e.dias ? `<small>prazo ${plural(x.e.dias, "dia", "dias")}</small>` : ""}
-          </button>
-          ${ab ? `<div class="f2-et-lista">${x.l.slice().sort((a, b) => (b.vencida - a.vencida) || ((a.restam == null ? 1e9 : a.restam) - (b.restam == null ? 1e9 : b.restam))).map((p) => miniLinha(p, D)).join("")}</div>` : ""}
-        </div>`;
-      }).join("")}</div>`;
+  function topicos(D, C) {
+    const maisAntigo = C.venc.length ? Math.max(...C.venc.map((p) => -p.restam)) : 0;
+    const etTop = D.etapas.map((e) => ({ e, n: (C.porEtapa[e.id] || []).length })).sort((a, b) => b.n - a.n)[0];
+    const empTop = Object.keys(C.porEmp).sort((a, b) => C.porEmp[b].length - C.porEmp[a].length)[0];
+    return [
+      { grupo: "Precisa de atenção", id: "venc", ic: "⏰", tit: "Etapa vencida", alerta: !!C.venc.length,
+        resumo: C.venc.length ? `<b class="ruim">${C.venc.length}</b> processo${C.venc.length === 1 ? "" : "s"} · o mais atrasado há ${plural(maisAntigo, "dia", "dias")}` : "Nenhum processo com prazo vencido" },
+      { grupo: "Precisa de atenção", id: "lib", ic: "💰", tit: "Liberação dos recursos", alerta: !!C.libV.length,
+        resumo: C.lib.length ? `<b>${C.lib.length}</b> aguardando o crédito${C.libV.length ? ` · <b class="ruim">${C.libV.length}</b> fora do prazo` : " · todos no prazo"}` : "Nenhum processo nessa etapa" },
+      { grupo: "Precisa de atenção", id: "parc", ic: "🧾", tit: "Parcelas dos clientes", alerta: !!C.cV.length,
+        resumo: `<b class="${C.cV.length ? "ruim" : ""}">${C.cV.length}</b> com parcela vencida${C.cV.length ? " (" + curto(C.cV.reduce((t, p) => t + somaParc(p.parcVenc), 0)) + ")" : ""} · <b>${C.c30.length}</b> vencem em 30 dias` },
+      { grupo: "Andamento", id: "funil", ic: "🪜", tit: "Etapas do financiamento",
+        resumo: etTop && etTop.n ? `Mais processos em <b>${esc(etTop.e.nome)}</b> (${etTop.n})` : `${D.etapas.length} etapas` },
+      { grupo: "Andamento", id: "emp", ic: "🏘️", tit: "Por empreendimento",
+        resumo: empTop ? `<b>${Object.keys(C.porEmp).length}</b> empreendimentos · mais em ${esc(empTop)} (${C.porEmp[empTop].length})` : "—" },
+      { grupo: "Andamento", id: "todos", ic: "📋", tit: "Todos os processos", resumo: `<b>${C.P.length}</b> em andamento · buscar por cliente ou unidade` }
+    ];
   }
 
-  const ABAS = [["resumo", "Resumo"], ["processos", "Processos"], ["etapas", "Etapas"]];
+  function htmlInicio(D, C) {
+    const pctOk = C.P.length ? Math.round((C.P.length - C.venc.length) / C.P.length * 100) : 100;
+    return UI().hero({ rotulo: "Financiamentos em andamento", valor: String(C.P.length), sub: `${plural(D.concluidosAno, "concluído", "concluídos")} em ${hojeIso().slice(0, 4)}`,
+        lado: { v: pctOk + "%", r: "no prazo", cls: pctOk >= 90 ? "" : pctOk >= 70 ? "atencao" : "ruim" },
+        kpis: [
+          { v: C.venc.length, r: "etapa vencida", cls: C.venc.length ? "ruim" : "ok", attr: 'data-u-top="venc"' },
+          { v: C.lib.length, r: "na liberação", cls: C.libV.length ? "atencao" : "", attr: 'data-u-top="lib"' },
+          { v: C.cV.length, r: "c/ parcela vencida", cls: C.cV.length ? "ruim" : "ok", attr: 'data-u-top="parc"' }
+        ] })
+      + UI().topicos(topicos(D, C));
+  }
+
+  function htmlTopico(D, C) {
+    const t = topicos(D, C).find((x) => x.id === est.topico);
+    if (!t) { est.topico = ""; return htmlInicio(D, C); }
+    let corpo = "";
+    if (t.id === "venc") corpo = UI().secao("", lista(C.venc, D, "Nenhum processo com etapa vencida."));
+    else if (t.id === "lib") corpo = (C.lib[0] ? `<p class="u-vazio" style="text-align:left;padding:0 4px 8px">${esc(C.lib[0].etapa.nome)} · prazo de ${plural(C.lib[0].etapa.dias, "dia", "dias")}. Total liberado já registrado: <b>${brl(C.lib.reduce((s, p) => s + p.liberado, 0))}</b>.</p>` : "") + UI().secao("", lista(C.lib, D, "Nenhum processo na liberação."));
+    else if (t.id === "parc") {
+      const v = est.filtro === "p30" ? "p30" : "pv";
+      corpo = `<div class="u-chips"><button type="button" class="${v === "pv" ? "on" : ""}" data-filtro="pv">Parcela vencida <i>${C.cV.length}</i></button><button type="button" class="${v === "p30" ? "on" : ""}" data-filtro="p30">Vence em 30 dias <i>${C.c30.length}</i></button></div>`
+        + UI().secao("", lista(v === "pv" ? C.cV : C.c30, D, "Nenhum cliente aqui."));
+    } else if (t.id === "funil") {
+      const linhas = D.etapas.map((e, i) => ({ e, i, l: C.porEtapa[e.id] || [] }));
+      if (C.porEtapa["?"]) linhas.push({ e: { id: "?", nome: "Etapa não encontrada", dias: 0 }, i: -1, l: C.porEtapa["?"] });
+      corpo = UI().secao("Processos em cada etapa", UI().barras(linhas.map((x) => {
+        const v = x.l.filter((p) => p.vencida).length;
+        return { nome: (x.i >= 0 ? x.i + 1 + ". " : "") + x.e.nome, v: x.l.length, cor: ehLiberacao(x.e) ? "#0891b2" : "#16a34a",
+          txt: `${x.l.length}${v ? ` <small class="ruim">${v} venc.</small>` : ""}`, sub: x.e.dias ? `prazo de ${plural(x.e.dias, "dia", "dias")}` : "", attr: `data-etapa="${esc(x.e.id)}"` };
+      })), { dir: "toque para ver" })
+        + (est.etapa && C.porEtapa[est.etapa] ? UI().secao(((D.etapas.find((e) => e.id === est.etapa) || {}).nome || "Etapa não encontrada"), lista(C.porEtapa[est.etapa], D), { acao: { txt: "Fechar ✕", attr: 'data-etapa=""' } }) : "");
+    } else if (t.id === "emp") {
+      const emps = Object.keys(C.porEmp).sort((a, b) => C.porEmp[b].length - C.porEmp[a].length || a.localeCompare(b, "pt-BR"));
+      corpo = UI().secao("Processos por empreendimento", UI().barras(emps.map((e) => {
+        const l = C.porEmp[e], v = l.filter((p) => p.vencida).length;
+        return { nome: e, v: l.length, txt: `${l.length}${v ? ` <small class="ruim">${v} venc.</small>` : ""}`, attr: `data-emp="${esc(e)}"` };
+      })), { dir: "toque para ver" })
+        + (est.emp && C.porEmp[est.emp] ? UI().secao(est.emp, lista(C.porEmp[est.emp], D), { acao: { txt: "Fechar ✕", attr: 'data-emp=""' } }) : "");
+    } else if (t.id === "todos") {
+      const b = dobra(est.busca).trim();
+      const l = C.P.filter((p) => !b || dobra([p.cliente, p.unidade, p.emp, p.titulo].join(" ")).indexOf(b) >= 0);
+      corpo = UI().busca("fi-busca", "Buscar cliente, unidade ou título", est.busca) + UI().secao(`${l.length} processo${l.length === 1 ? "" : "s"}`, lista(l, D, "Nenhum processo com essa busca."), { dir: "vencidos primeiro" });
+    }
+    return UI().pagina(t.tit, t.resumo) + corpo;
+  }
+
   function pintar() {
     const raiz = est.raiz;
     if (!raiz) return;
@@ -288,46 +267,24 @@
       if (b) b.onclick = carregar;
       return;
     }
+    const C = contas(D);
     const em = new Date(D.em);
-    const corpo = est.aba === "processos" ? htmlProcessos(D) : est.aba === "etapas" ? htmlEtapas(D) : htmlResumo(D);
     raiz.innerHTML = `<div class="vd-barra"><span>Atualizado às ${em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span><button type="button" id="fi-atu">${est.carregando ? "Buscando…" : "Atualizar"}</button></div>
       ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
-      <div class="mk-abas" role="tablist">${ABAS.map(([k, t]) => `<button type="button" role="tab" class="${est.aba === k ? "on" : ""}" data-aba="${k}">${t}</button>`).join("")}</div>
-      ${corpo}
-      <details class="rk-regra"><summary>Como a conta é feita</summary>
-        Mesmos processos de Cobrança › Financiamento no computador. Em andamento: processo sem conclusão, cancelamento ou encerramento. Etapa vencida: a data em que o processo entrou na etapa atual + os dias de prazo da etapa já passou. Liberação dos recursos: etapa "Acompanhar desbloqueio do crédito". Parcelas: parcelas em aberto do título do cliente no Sienge${D.parcEm ? ", lidas em " + new Date(D.parcEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}.
-      </details>`;
+      ${est.topico ? htmlTopico(D, C) : htmlInicio(D, C)}
+      ${UI().regra("Como a conta é feita", `Mesmos processos de Cobrança › Financiamento no computador. Em andamento: processo sem conclusão, cancelamento ou encerramento. Etapa vencida: a data em que o processo entrou na etapa atual + os dias de prazo da etapa já passou. Liberação dos recursos: etapa "Acompanhar desbloqueio do crédito". Parcelas: parcelas em aberto do título do cliente no Sienge${D.parcEm ? ", lidas em " + new Date(D.parcEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}.`)}`;
     ligar(raiz);
   }
   function ligar(raiz) {
     raiz.querySelector("#fi-atu").onclick = carregar;
-    raiz.querySelectorAll("[data-aba]").forEach((b) => { b.onclick = () => { est.aba = b.getAttribute("data-aba"); pintar(); }; });
-    raiz.querySelectorAll("[data-ir-filtro]").forEach((b) => { b.onclick = () => irProcessos({ filtro: b.getAttribute("data-ir-filtro") }); });
-    raiz.querySelectorAll("[data-ir-emp]").forEach((b) => { b.onclick = () => irProcessos({ emp: b.getAttribute("data-ir-emp") }); });
-    raiz.querySelectorAll("[data-ir-proc]").forEach((b) => { b.onclick = () => {
-      const k = b.getAttribute("data-ir-proc");
-      irProcessos({ aberto: k, etapa: est.aba === "etapas" ? est.etapaAberta : "" });
-      const el = raiz.querySelector(`[data-proc="${CSS.escape(k)}"]`);
-      if (el) el.scrollIntoView({ block: "start" });
-    }; });
-    raiz.querySelectorAll("[data-filtro]").forEach((b) => { b.onclick = () => { est.filtro = b.getAttribute("data-filtro"); est.mostrar = 30; pintar(); }; });
-    raiz.querySelectorAll("[data-tirar]").forEach((b) => { b.onclick = () => { est[b.getAttribute("data-tirar")] = ""; pintar(); }; });
+    UI().ligar(raiz, est, pintar, () => { est.aberto = ""; est.mostrar = 30; est.etapa = ""; est.emp = ""; est.filtro = ""; });
     raiz.querySelectorAll("[data-proc]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-proc"); est.aberto = est.aberto === k ? "" : k; pintar(); }; });
-    raiz.querySelectorAll("[data-etapa]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-etapa"); est.etapaAberta = est.etapaAberta === k ? "" : k; pintar(); }; });
+    raiz.querySelectorAll("[data-filtro]").forEach((b) => { b.onclick = () => { est.filtro = b.getAttribute("data-filtro"); est.mostrar = 30; pintar(); }; });
+    raiz.querySelectorAll("[data-etapa]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-etapa"); est.etapa = est.etapa === k ? "" : k; est.mostrar = 30; pintar(); if (est.etapa) { const s = raiz.querySelectorAll(".u-sec")[1]; if (s) s.scrollIntoView({ block: "start", behavior: "smooth" }); } }; });
+    raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => { const k = b.getAttribute("data-emp"); est.emp = est.emp === k ? "" : k; est.mostrar = 30; pintar(); if (est.emp) { const s = raiz.querySelectorAll(".u-sec")[1]; if (s) s.scrollIntoView({ block: "start", behavior: "smooth" }); } }; });
     const mais = raiz.querySelector("#fi-mais"); if (mais) mais.onclick = () => { est.mostrar += 30; pintar(); };
-    const busca = raiz.querySelector("#fi-busca");
-    let espera = null;
-    if (busca) busca.oninput = () => {
-      clearTimeout(espera);
-      espera = setTimeout(() => {
-        est.busca = busca.value; est.mostrar = 30;
-        pintar();
-        const n = est.raiz.querySelector("#fi-busca");
-        if (n) { n.focus(); const t = n.value.length; try { n.setSelectionRange(t, t); } catch (e) {} }
-      }, 250);
-    };
+    UI().ligarBusca(raiz, "fi-busca", (v) => { est.busca = v; est.mostrar = 30; pintar(); }, 250);
   }
-
   function abrir(raiz) {
     est.raiz = raiz;
     pintar();

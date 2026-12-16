@@ -45,11 +45,38 @@
       est.obras = Object.values(ult).map(resumo);
       est.acomp = {};
       ((a && a.data) || []).forEach((l) => { est.acomp[String(l.id)] = l; });
+      lerLotes();
     } catch (e) {
       est.erro = (e && e.message) || String(e);
     }
     est.carregando = false;
     pintar();
+  }
+
+  /* 13/12/2026: nº de lotes de cada obra (estoque_comercial pelo empreendimento = centro de custo da obra, sem a
+     unidade de área bruta ≥ 20.000 m², mesma regra do Estoque) para o custo por lote. Vem depois, sem travar a tela. */
+  async function lerLotes() {
+    try {
+      const ids = (est.obras || []).map((o) => o.cc);
+      if (!ids.length) return;
+      const cont = {};
+      for (let de = 0; de < 50000; de += 1000) {
+        const r = await window.sb.from("estoque_comercial").select("enterprise_id, area").order("id").range(de, de + 999);
+        if (r.error) throw r.error;
+        (r.data || []).forEach((l) => { if (num(l.area) < 20000) { const k = String(l.enterprise_id); cont[k] = (cont[k] || 0) + 1; } });
+        if (!r.data || r.data.length < 1000) break;
+      }
+      // O RAO às vezes usa o centro da obra (15312) e o estoque o do empreendimento (15300): sem lote no centro exato,
+      // vale o único empreendimento com os mesmos 3 primeiros dígitos.
+      est.obras.forEach((o) => {
+        if (cont[o.cc]) { o.lotes = cont[o.cc]; o.lotesEmp = ""; return; }
+        const irmaos = Object.keys(cont).filter((k) => k.slice(0, 3) === o.cc.slice(0, 3));
+        o.lotes = irmaos.length === 1 ? cont[irmaos[0]] : 0;
+        o.lotesEmp = irmaos.length === 1 ? irmaos[0] : "";
+      });
+      est.lotesOk = true;
+      pintar();
+    } catch (e) { console.warn("[obras] lotes: " + ((e && e.message) || e)); }
   }
 
   // Mesma conta de RaoObraApp.serieObra/calcular: até o mês do RAO vale o realizado; depois, o projetado.
@@ -144,17 +171,66 @@
     return `<div class="ob-barra ${cls || ""}"><i style="width:${Math.max(0, Math.min(100, num(p)))}%"></i></div>`;
   }
 
+  // 13/12/2026: custo por lote (custo total da obra ÷ lotes do empreendimento no estoque).
+  const porLote = (o) => (o.lotes > 0 ? o.orcado / o.lotes : null);
+  const lotesTxt = (o) => (!est.lotesOk ? "…" : o.lotes > 0 ? o.lotes.toLocaleString("pt-BR") + " lotes" + (o.lotesEmp ? " (empreend. " + o.lotesEmp + ")" : "") : "sem lotes no estoque");
+
+  /* 15/12/2026: lista mais visual. Topo: obras, "pago de custo" com barra, lotes e custo médio por lote.
+     Cada obra: anel do físico (cor pela fase), nome, "centro · lotes" e a barra do pago sobre o custo.
+     Custo por lote, % realizado e a data do RAO ficam na ficha da obra. */
+  function htmlResumoObras(l) {
+    const UI = window.IntegraUI;
+    if (!UI || !l.length) return "";
+    const custo = l.reduce((t, o) => t + num(o.orcado), 0), pago = l.reduce((t, o) => t + num(o.pago), 0);
+    const comLote = l.filter((o) => o.lotes > 0);
+    const lotes = comLote.reduce((t, o) => t + o.lotes, 0), custoComLote = comLote.reduce((t, o) => t + num(o.orcado), 0);
+    const pp = custo ? pago / custo * 100 : 0;
+    return UI.hero({ rotulo: "Obras em andamento", valor: String(l.length),
+      sub: `<span class="ob-h-pago"><b>${mi(pago)}</b> pagos de ${mi(custo)}</span><span class="ob-h-barra"><i style="width:${Math.max(0, Math.min(100, pp))}%"></i></span><span class="ob-h-pct">${pct(pp, 0)} do custo total</span>`,
+      kpis: [
+        { v: est.lotesOk ? lotes.toLocaleString("pt-BR") : "…", r: "lotes" },
+        { v: est.lotesOk && lotes ? mi(custoComLote / lotes) : "…", r: "custo médio por lote" }
+      ],
+      nota: est.lotesOk && comLote.length < l.length ? "Custo médio por lote só das obras com lotes no estoque (" + comLote.length + " de " + l.length + ")." : "" });
+  }
+  const faseObra = (f) => (f == null ? "sem" : f <= 0 ? "zero" : f >= 90 ? "fim" : f >= 50 ? "meio" : "inicio");
+  // Nome sem o código do centro de custo na frente.
+  const nomeObra = (o) => String(o.nome || "").replace(new RegExp("^\\s*" + String(o.cc).replace(/[^0-9a-z]/gi, "") + "\\s*[-·]\\s*", "i"), "");
+  function anel(f) {
+    const fase = faseObra(f), v = Math.max(0, Math.min(100, num(f)));
+    const txt = fase === "sem" ? "—" : fase === "zero" ? "A iniciar" : Math.round(v) + "%";
+    return `<div class="ob-anel ${fase}" style="--p:${v}"><span>${txt}</span></div>`;
+  }
+
   function htmlLista() {
     const l = est.obras.slice().sort((a, b) => a.cc.localeCompare(b.cc));
     if (!l.length) return `<div class="aviso"><b>Nenhuma obra com RAO</b>Os RAOs são enviados em Engenharia › Custo da obra no computador.</div>`;
-    return `<p class="ob-dica">Toque numa obra para ver custo, pagamentos, prazo e etapas.</p>` + l.map((o) => {
-      const pc = o.orcado ? o.realizado / o.orcado * 100 : 0;
-      return `<button type="button" class="card ob-item" data-obra="${esc(o.cc)}">
-        <div class="ob-item-top"><b>${esc(o.cc)} · ${esc(o.nome)}</b><span>›</span></div>
-        <div class="ob-item-num"><span>Custo <b>${mi(o.orcado)}</b></span><span>Pago <b>${mi(o.pago)}</b></span>${o.fisReal != null ? `<span>Físico <b>${pct(o.fisReal, 0)}</b></span>` : ""}</div>
-        ${barra(pc)}<small>${pct(pc, 0)} do custo realizado · RAO de ${ym(o.ref)}</small>
+    const refs = [...new Set(l.map((o) => o.ref).filter(Boolean))].sort();
+    const raoTxt = !refs.length ? "" : refs.length === 1 ? "Custos do RAO de " + ym(refs[0]) : "RAOs de " + ym(refs[0]) + " a " + ym(refs[refs.length - 1]);
+    return htmlResumoObras(l) + (raoTxt ? `<p class="ob-dica">${raoTxt} · toque numa obra para ver os detalhes</p>` : "") + `<div class="ob-lista">` + l.map((o) => {
+      const pp = o.orcado ? Math.max(0, Math.min(100, o.pago / o.orcado * 100)) : 0;
+      const lotes = est.lotesOk && o.lotes > 0 ? " · " + o.lotes.toLocaleString("pt-BR") + " lotes" : "";
+      return `<button type="button" class="ob-cartao" data-obra="${esc(o.cc)}">
+        ${anel(o.fisReal)}
+        <div class="ob-cartao-tx">
+          <b>${esc(nomeObra(o) || o.nome)}</b><small>${esc(o.cc)}${lotes}</small>
+          <div class="ob-cartao-din"><span>Pago <b>${mi(o.pago)}</b></span><span>de ${mi(o.orcado)}</span></div>
+          <div class="ob-cartao-barra"><i style="width:${pp}%"></i></div>
+        </div>
+        <span class="ob-cartao-seta" aria-hidden="true">›</span>
       </button>`;
-    }).join("");
+    }).join("") + `</div>`;
+  }
+
+  function htmlLoteObra(o) {
+    const pl = porLote(o);
+    if (pl == null) return "";
+    // 13/12/2026: orçado por unidade (orçamento ÷ lotes) e estimado por unidade (tendência = realizado + a realizar ÷ lotes).
+    const estim = num(o.tendencia) > 0 ? o.tendencia / o.lotes : null;
+    const dif = estim != null ? estim - pl : 0;
+    return `<div class="card ob-lote"><div><small>Custo orçado por unidade</small><b>${mi(pl)}</b></div>
+      <div><small>Custo estimado por unidade</small><b class="${estim == null ? "" : dif > 0.5 ? "ruim" : "bom"}">${estim != null ? mi(estim) : "—"}</b>${estim != null && Math.abs(dif) >= 1 ? `<small class="${dif > 0 ? "ruim" : "bom"}">${dif > 0 ? "+" : "−"}${mi(Math.abs(dif))} por unidade</small>` : ""}</div>
+      <div><small>Unidades</small><b>${o.lotes.toLocaleString("pt-BR")}</b></div></div>`;
   }
 
   function prazoCorrido(o) {
@@ -416,35 +492,48 @@
     const k = String(r.titulo);
     let cache = {};
     try { cache = JSON.parse(localStorage.getItem(CH_ORIG) || "{}") || {}; } catch (e) { cache = {}; }
-    if (cache[k] && cache[k].v === 1) { est.cauOrig[k] = cache[k]; pintar(); return; }
+    if (cache[k] && cache[k].v === 2) { est.cauOrig[k] = cache[k]; pintar(); return; }
     est.cauOrig[k] = { lendo: true }; pintar();
     try {
       if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Sienge indisponível no app.");
-      const cau = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(k), 2);
-      const credor = cau && cau.creditorId != null ? cau.creditorId : r.creditorId;
-      const emissao = String((cau && cau.issueDate) || r.emissao || "").slice(0, 10);
+      /* 15/12/2026: /bills dá 403 para o usuário da API; o título da CAU é só tentativa (contrato e medição),
+         e a nota vem do bulk outcome (o mesmo do Dashboard de compras), filtrada pelo credor. */
+      let cau = null;
+      try { cau = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(k), 1); } catch (e) { cau = null; }
+      const credor = r.creditorId != null && r.creditorId !== "" ? r.creditorId : (cau && cau.creditorId);
+      const emissao = String(r.emissao || (cau && cau.issueDate) || "").slice(0, 10);
       const contrato = contratoDe(cau), medicao = cau && cau.measurementNumber != null ? String(cau.measurementNumber) : "";
-      if (!credor || !emissao) throw new Error("título sem credor ou emissão");
-      const ini = somaDias(emissao, -45), fim = somaDias(emissao, 45);
-      const L = [];
-      for (let off = 0; off < 1000; off += 200) {
-        const d = await window.siengeFetchWithRetry(`/bills?startDate=${ini}&endDate=${fim}&creditorId=${encodeURIComponent(credor)}&limit=200&offset=${off}`, 2);
-        const rs_ = (d && d.results) || [];
-        L.push(...rs_);
-        if (rs_.length < 200) break;
-      }
-      const cands = L.filter((b) => b && String(b.id) !== k && !NAO_NOTA[codDoc(b)]);
+      if (!emissao) throw new Error("título sem data de emissão");
+      const ini = somaDias(emissao, -3), fim = somaDias(emissao, 3);
+      let d;
+      try {
+        d = await window.siengeFetchWithRetry("/bulk-data/v1/outcome?startDate=" + encodeURIComponent(ini) + "&endDate=" + encodeURIComponent(fim)
+          + "&selectionType=I&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false", 2);
+      } catch (e) { throw new Error("O Sienge não liberou a consulta da nota para o usuário da API"); }
+      const L = (d && d.data) || (d && d.results) || (Array.isArray(d) ? d : []);
+      const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const mesmoCredor = (b) => (credor != null && b.creditorId != null) ? String(b.creditorId) === String(credor)
+        : (!!r.credor && norm(b.creditorName) === norm(r.credor));
+      const vistos = {};
+      const cands = L.filter((b) => {
+        if (!b) return false;
+        const id = String(b.billId != null ? b.billId : b.id);
+        if (id === k || vistos[id] || NAO_NOTA[codDoc(b)] || !mesmoCredor(b)) return false;
+        vistos[id] = 1; return true;
+      });
+      const emiDe = (b) => String(b.issueDate || "").slice(0, 10);
       const pontos = (b) => {
         let p = 0;
         if (contrato && contratoDe(b) === contrato) p += 4;
-        if (medicao && String(b.measurementNumber) === medicao) p += 4;
-        if (String(b.issueDate || "").slice(0, 10) === emissao) p += 2;
+        if (medicao && b.measurementNumber != null && String(b.measurementNumber) === medicao) p += 4;
+        if (emiDe(b) === emissao) p += 2;
         return p;
       };
-      const melhor = cands.map((b) => ({ b, p: pontos(b) })).filter((x) => x.p >= (contrato && medicao ? 8 : 2))
-        .sort((a, b) => b.p - a.p || Math.abs(new Date(a.b.issueDate) - new Date(emissao)) - Math.abs(new Date(b.b.issueDate) - new Date(emissao)))[0];
-      const o = melhor ? { v: 1, id: String(melhor.b.id), doc: codDoc(melhor.b), num: String(melhor.b.documentNumber || ""), valor: Number(melhor.b.totalInvoiceAmount) || 0,
-        emissao: String(melhor.b.issueDate || "").slice(0, 10), contrato, medicao, certeza: melhor.p >= 8 ? "medicao" : "data" } : { v: 1, nada: true, contrato, medicao };
+      const dist = (b) => Math.abs(new Date(emiDe(b) + "T12:00:00") - new Date(emissao + "T12:00:00"));
+      const melhor = cands.map((b) => ({ b, p: pontos(b) })).sort((a, b) => b.p - a.p || dist(a.b) - dist(b.b))[0];
+      const o = melhor ? { v: 2, id: String(melhor.b.billId != null ? melhor.b.billId : melhor.b.id), doc: codDoc(melhor.b), num: String(melhor.b.documentNumber || ""),
+        valor: Number(melhor.b.originalAmount != null ? melhor.b.originalAmount : (melhor.b.amount != null ? melhor.b.amount : melhor.b.totalInvoiceAmount)) || 0,
+        emissao: emiDe(melhor.b), contrato, medicao, certeza: melhor.p >= 8 ? "medicao" : "data" } : { v: 2, nada: true, contrato, medicao };
       est.cauOrig[k] = o;
       cache[k] = o;
       try { localStorage.setItem(CH_ORIG, JSON.stringify(cache)); } catch (e) {}
@@ -560,7 +649,7 @@
     if (!abas.some((x) => x[0] === est.aba)) est.aba = "resumo";
     const corpo = est.aba === "datas" ? htmlPrazo(o)
       : est.aba === "caucao" ? htmlCaucao(o, true)
-      : htmlCusto(o) + htmlPrazoBarra(o) + htmlLoteamento(o) + htmlEtapas(o);
+      : htmlLoteObra(o) + htmlCusto(o) + htmlPrazoBarra(o) + htmlLoteamento(o) + htmlEtapas(o);
     return `<button type="button" class="ob-voltar" id="ob-voltar">‹ Todas as obras</button>
       <h2 class="ob-tit">${esc(o.cc)} · ${esc(o.nome)}</h2>
       <div class="mk-abas" role="tablist">${abas.map(([k, t]) => `<button type="button" role="tab" class="${est.aba === k ? "on" : ""}" data-ob-aba="${k}" aria-selected="${est.aba === k}">${t}</button>`).join("")}</div>

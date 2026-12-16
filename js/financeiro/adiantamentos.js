@@ -39,7 +39,6 @@ const AdiantamentosApp = {
       centros: [],
       ccAberto: false,
       ccBusca: "",
-      zerados: false,
       abertos: {},
       dep: { buscando: false, progresso: "" }
     };
@@ -127,7 +126,7 @@ const AdiantamentosApp = {
     const ct = s.match(/^CT\s*\/?\s*(\d+)/i);
     if (ct) return { tipo: "Contrato", numero: String(Number(ct[1])), rotulo: "CT " + Number(ct[1]) };
     const n = s.match(/(\d+)/);
-    if (n) return { tipo: "Pedido", numero: String(Number(n[1])), rotulo: "Pedido " + Number(n[1]) };
+    if (n) return { tipo: "Pedido", numero: String(Number(n[1])), rotulo: "PPC " + Number(n[1]) };
     return { tipo: "Outro", numero: s, rotulo: s || "—" };
   },
 
@@ -155,6 +154,7 @@ const AdiantamentosApp = {
     let credor = { id: "", nome: "" };
     let atual = null;
     const totaisCredor = [];
+    const totaisEmpresa = [];
     const valores = (r) => (r || []).map((c, i) => ({ c, i })).filter((x) => x.c != null && String(x.c).trim() !== "");
     const idNome = (s) => {
       const m = String(s || "").match(/^\s*(\d+)\s*-\s*(.+)$/);
@@ -208,7 +208,11 @@ const AdiantamentosApp = {
       }
       if (rot.indexOf("total de adiantamentos") === 0) {
         const n = resto.map((x) => this.num(x)).filter((x) => Number.isFinite(x)).pop();
-        out.totalRelatorio = Number.isFinite(n) ? n : null;
+        // Com várias empresas, o Sienge traz um "Total de adiantamentos" no fim de cada empresa.
+        if (Number.isFinite(n)) {
+          totaisEmpresa.push({ empresaId: empresa && empresa.id, valor: n });
+          out.totalRelatorio = (out.totalRelatorio || 0) + n;
+        }
         return;
       }
       // Rodapé: "08/12/2026 - 10:49:04"
@@ -245,12 +249,12 @@ const AdiantamentosApp = {
         out.avisos.push("O saldo de " + t.credor + " no relatório é " + this.moeda(t.valor) + ", mas a soma dos pedidos/contratos deu " + this.moeda(soma) + ".");
       }
     });
-    if (out.totalRelatorio != null) {
-      const soma = out.docs.reduce((a, d) => a + d.saldo, 0);
-      if (Math.abs(soma - out.totalRelatorio) > 0.01) {
-        out.avisos.push("O total do relatório é " + this.moeda(out.totalRelatorio) + ", mas a soma lida deu " + this.moeda(soma) + ".");
+    totaisEmpresa.forEach((t) => {
+      const soma = out.docs.filter((d) => d.empresaId === t.empresaId).reduce((a, d) => a + d.saldo, 0);
+      if (Math.abs(soma - t.valor) > 0.01) {
+        out.avisos.push("O total da empresa " + t.empresaId + " no relatório é " + this.moeda(t.valor) + ", mas a soma lida deu " + this.moeda(soma) + ".");
       }
-    }
+    });
     return out;
   },
 
@@ -300,6 +304,8 @@ const AdiantamentosApp = {
         const snap = await DadosNucleo.lerConfig(this.DOC[1], this.DOC[0]);
         dados = snap && snap.exists && snap.exists() ? snap.data() : null;
       }
+      // Pedido aparece como "PPC 29261" (pedido da Dani, 10/12/2026); relatórios gravados antes diziam "Pedido".
+      if (dados && Array.isArray(dados.docs)) dados.docs.forEach((x) => { if (x.tipo === "Pedido") x.rotulo = "PPC " + x.numero; });
       s.dados = dados && Array.isArray(dados.docs) ? dados : null;
       s.carregado = true;
     } catch (e) {
@@ -311,8 +317,8 @@ const AdiantamentosApp = {
     if (s.dados) {
       // Lista de departamentos para a escolha manual; e refaz os achados pelo critério antigo (título ADTO).
       this.catalogoDepartamentos().then(() => this.render());
-      const semCc = (x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && !x.ccBuscadoEm;
-      if (s.dados.docs.some((x) => semCc(x) || (!x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem))))) {
+      const semCc = (x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (!x.ccBuscadoEm || !x.pgBuscadoEm);
+      if (s.dados.docs.some((x) => semCc(x) || (!x.depManual && !x.depBuscadoEm) || (!x.depManual && (x.depOrigem === "ADTO" || x.depOrigem === "previsão" || (x.departamento && !x.depOrigem))))) {
         this.buscarDepartamentos(false);
       }
     }
@@ -362,6 +368,7 @@ const AdiantamentosApp = {
         anterior[d.chave] = d.saldo;
         if (d.departamento || d.depManual) deps[d.chave] = { departamento: d.departamento, titulos: d.titulos || [], depOrigem: d.depOrigem || "", depTodos: d.depTodos || [], depManual: d.depManual || "" };
         if (d.ccBuscadoEm) deps[d.chave] = Object.assign(deps[d.chave] || {}, { centroCusto: d.centroCusto || "", ccBuscadoEm: d.ccBuscadoEm });
+        if (d.pgBuscadoEm) deps[d.chave] = Object.assign(deps[d.chave] || {}, { adtoTitulos: d.adtoTitulos || [], pgBuscadoEm: d.pgBuscadoEm });
       });
     }
     lido.docs.forEach((d) => {
@@ -496,6 +503,33 @@ const AdiantamentosApp = {
     return "";
   },
 
+  /** Formas de pagamento das parcelas do título (GET /bills/{id}/installments → paymentType). */
+  async formasDePagamento(billId) {
+    this._formasPg = this._formasPg || {};
+    if (this._formasPg[billId]) return this._formasPg[billId];
+    const r = await window.siengeFetchWithRetry("/bills/" + encodeURIComponent(billId) + "/installments", 2);
+    const lista = (r && r.results) || (Array.isArray(r) ? r : []);
+    const formas = [...new Set(lista.map((p) => String((p && p.paymentType) || "").trim()).filter(Boolean))];
+    this._formasPg[billId] = formas;
+    return formas;
+  },
+
+  /** Título ADTO de um movimento de adiantamento: mesmo valor, sem repetir título. */
+  titulosDosMovimentos(d) {
+    const livres = (d.adtoTitulos || []).slice();
+    const mapa = new Map();
+    d.movimentos.forEach((m, i) => {
+      if (this.classe(m.tipo) !== "adiantado") return;
+      const k = livres.findIndex((t) => Math.abs(t.valor - m.valor) < 0.01);
+      if (k >= 0) { mapa.set(i, livres[k]); livres.splice(k, 1); }
+    });
+    return mapa;
+  },
+
+  pagoNoCartao(d) {
+    return (d.adtoTitulos || []).some((t) => (t.formas || []).some((f) => /cart[aã]o/i.test(f)));
+  },
+
   async departamentoDoContrato(doc, catalogo) {
     const r = await window.siengeFetchWithRetry("/supply-contracts?documentId=CT&contractNumber=" + encodeURIComponent(doc.numero), 2);
     let lista = (r && r.results) || (r && r.contractNumber != null ? [r] : []);
@@ -539,8 +573,9 @@ const AdiantamentosApp = {
         const nums = this.numerosDoDocumento(b.documentNumber);
         alvo.forEach((doc) => {
           if (nums.indexOf(doc.numero) < 0) return;
-          const a = achados[doc.chave] = achados[doc.chave] || { deps: {}, ccs: {}, titulos: new Set() };
+          const a = achados[doc.chave] = achados[doc.chave] || { deps: {}, ccs: {}, titulos: new Set(), adtos: {} };
           a.titulos.add(String(b.billId));
+          if (tipo === "ADTO") a.adtos[String(b.billId)] = { billId: String(b.billId), documento: String(b.documentNumber || "").trim(), valor: Number(b.originalAmount) || 0, emissao: b.issueDate || "" };
           (b.paymentsCategories || []).forEach((c) => {
             if (!c || c.costCenterId == null || c.costCenterId === "") return;
             const id = String(c.costCenterId);
@@ -561,7 +596,7 @@ const AdiantamentosApp = {
       const a = achados[k];
       const ordem = Object.keys(a.deps).sort((x, y) => (a.deps[y].qtd - a.deps[x].qtd) || (a.deps[y].valor - a.deps[x].valor));
       const ccs = Object.keys(a.ccs).sort((x, y) => (a.ccs[y].qtd - a.ccs[x].qtd) || x.localeCompare(y));
-      out[k] = { departamento: ordem[0] || "", todos: ordem, titulos: [...a.titulos],
+      out[k] = { departamento: ordem[0] || "", todos: ordem, titulos: [...a.titulos], adtos: Object.values(a.adtos),
         centroCusto: ccs.map((id) => (a.ccs[id].nome ? id + " - " + a.ccs[id].nome : id)).join(" · ") };
     });
     return { porDoc: out, falha };
@@ -580,7 +615,9 @@ const AdiantamentosApp = {
     const alvo = d.docs.filter((x) => !x.depManual && (todos || !x.departamento || !x.depOrigem || x.depOrigem === "ADTO" || x.depOrigem === "previsão"));
     // Centro de custo: buscado uma vez por pedido/contrato (de novo só no Atualizar).
     const alvoCc = d.docs.filter((x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (todos || !x.ccBuscadoEm));
-    if (!alvo.length && !alvoCc.length) return;
+    // Forma de pagamento dos títulos ADTO (cartão de crédito etc.): uma vez por pedido/contrato.
+    const alvoPg = d.docs.filter((x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (todos || !x.pgBuscadoEm));
+    if (!alvo.length && !alvoCc.length && !alvoPg.length) return;
     s.dep.buscando = true;
     s.erro = "";
     this.render();
@@ -619,7 +656,7 @@ const AdiantamentosApp = {
       } catch (e) { ccResto.push(doc); }
     }
     let falha = "";
-    const varrer = [...new Set(resto.concat(ccResto))];
+    const varrer = [...new Set(resto.concat(ccResto, alvoPg))];
     if (varrer.length) {
       const r = await this.departamentosPelosTitulos(varrer, catalogo);
       falha = r.falha;
@@ -628,18 +665,33 @@ const AdiantamentosApp = {
         doc.centroCusto = (a && a.centroCusto) || "";
         if (!falha || doc.centroCusto) doc.ccBuscadoEm = new Date().toISOString();
       });
+      n = 0;
+      for (const doc of alvoPg) {
+        n += 1;
+        s.dep.progresso = "Buscando a forma de pagamento dos adiantamentos… " + doc.rotulo + " (" + n + " de " + alvoPg.length + ")";
+        this.pintarProgresso();
+        const a = r.porDoc[doc.chave];
+        const titulos = (a && a.adtos) || [];
+        let erro = false;
+        for (const t of titulos) {
+          try { t.formas = await this.formasDePagamento(t.billId); } catch (e) { t.formas = []; erro = true; }
+        }
+        doc.adtoTitulos = titulos;
+        if (!erro && (!falha || titulos.length)) doc.pgBuscadoEm = new Date().toISOString();
+      }
       resto.forEach((doc) => {
         const a = r.porDoc[doc.chave];
         doc.departamento = a ? a.departamento : "";
         doc.depTodos = a ? a.todos : [];
         doc.titulos = a ? a.titulos : [];
         doc.depOrigem = a && a.departamento ? "titulos" : "";
-        doc.depBuscadoEm = new Date().toISOString();
+        // Se a leitura do Sienge falhou e nada foi achado, tenta de novo na próxima abertura.
+        if (!falha || doc.departamento) doc.depBuscadoEm = new Date().toISOString();
       });
     }
     s.dep.buscando = false;
     s.dep.progresso = "";
-    if (falha) s.erro = "Parte da busca no Sienge falhou (" + falha + "). Clique em Atualizar departamentos para tentar de novo.";
+    if (falha) s.erro = "Parte da busca no Sienge falhou (" + falha + "). Abra a tela de novo mais tarde para tentar outra vez.";
     try { await this.gravar(); } catch (e) { s.erro = "Achei os departamentos, mas não consegui gravar. " + ((e && e.message) || ""); }
     this.render();
   },
@@ -700,6 +752,29 @@ const AdiantamentosApp = {
     this.render();
   },
 
+  /** Limpa busca, empresa, departamento, centro de custo e ordenação. */
+  limparFiltros() {
+    const s = this.state;
+    s.busca = ""; s.empresa = "TODAS"; s.departamento = "TODOS"; s.centros = []; s.ccAberto = false; s.ccBusca = ""; s.ordem = null;
+    this.render();
+  },
+
+  /** Seta do cabeçalho "Último abatimento": mais antigo primeiro → mais recente primeiro → sem ordenação. */
+  alternarOrdem() {
+    const o = this.state.ordem;
+    this.state.ordem = !o ? { campo: "abat", dir: 1 } : (o.dir > 0 ? { campo: "abat", dir: -1 } : null);
+    this.render();
+  },
+
+  /** Compara pelo último abatimento; "sem abatimento" fica sempre no fim. */
+  compararAbat(a, b, dir) {
+    const x = this.ultimoAbatimento(a), y = this.ultimoAbatimento(b);
+    if (!x && !y) return 0;
+    if (!x) return 1;
+    if (!y) return -1;
+    return x.localeCompare(y) * dir;
+  },
+
   alternar(chave) {
     const a = this.state.abertos;
     if (a[chave]) delete a[chave]; else a[chave] = true;
@@ -711,21 +786,46 @@ const AdiantamentosApp = {
     if (!s.dados) return [];
     const q = this.fold(s.busca);
     return s.dados.docs.filter((d) => {
-      if (!s.zerados && Math.abs(d.saldo) < 0.005) return false;
+      if (Math.abs(d.saldo) < 0.005) return false;
       if (s.empresa !== "TODAS" && d.empresaId !== s.empresa) return false;
       if (s.departamento !== "TODOS" && (d.departamento || "Sem departamento") !== s.departamento) return false;
       if (s.centros && s.centros.length && !this.ccsDoDoc(d).some((c) => s.centros.indexOf(c) >= 0)) return false;
       if (q) {
-        const blob = this.fold([d.credorId, d.credor, d.rotulo, d.original, d.departamento, d.centroCusto, d.movimentos.map((m) => m.documento + " " + m.obs).join(" ")].join(" "));
+        const blob = this.fold([d.credorId, d.credor, d.rotulo, d.original, d.departamento, d.centroCusto, d.movimentos.map((m) => m.documento + " " + this.obsTexto(m)).join(" ")].join(" "));
         if (blob.indexOf(q) < 0) return false;
       }
       return true;
     });
   },
 
+  /** Primeiro centro de custo; quando o pedido/contrato é rateado, a lista completa aparece ao passar o mouse. */
+  ccCelula(d) {
+    const lista = String(d.centroCusto || "").split(" · ").map((x) => x.trim()).filter(Boolean);
+    if (!lista.length) return "";
+    return `<span class="adto-cc-txt">${this.esc(lista[0])}</span>`;
+  },
+
+  /** Observação do movimento; realocação sempre leva "Realocação de saldo para baixa manual" (pedido da Dani, 10/12/2026). */
+  obsTexto(m) {
+    const obs = String((m && m.obs) || "").trim();
+    if (this.classe(m && m.tipo) !== "realocado") return obs;
+    const fixo = "Realocação de saldo para baixa manual";
+    return obs && obs.indexOf(fixo) < 0 ? fixo + " · " + obs : (obs || fixo);
+  },
+
+  /** Data do último abatimento do pedido/contrato (pedido da Dani, 10/12/2026). */
+  ultimoAbatimento(d) {
+    return (d.movimentos || []).filter((m) => this.classe(m.tipo) === "abatido" && m.data).map((m) => m.data).sort().pop() || "";
+  },
+
+  /** Base da contagem de dias: último abatimento; sem abatimento, o adiantamento mais antigo em aberto. */
+  baseDias(d) {
+    return this.ultimoAbatimento(d) || d.abertoDesde || "";
+  },
+
   resumo(lista) {
     const abertos = lista.filter((d) => d.saldo > 0.005);
-    const velhos = abertos.filter((d) => (this.dias(d.abertoDesde) || 0) > 60);
+    const velhos = abertos.filter((d) => (this.dias(this.baseDias(d)) || 0) > 60);
     return {
       saldo: abertos.reduce((a, d) => a + d.saldo, 0),
       credores: new Set(abertos.map((d) => d.empresaId + "|" + d.credorId)).size,
@@ -746,40 +846,49 @@ const AdiantamentosApp = {
 
   linhaDoc(d) {
     const aberto = !!this.state.abertos[d.chave];
-    const dias = this.dias(d.abertoDesde);
+    const ultAbat = this.ultimoAbatimento(d);
+    const base = this.baseDias(d);
+    const dias = d.saldo > 0.005 ? this.dias(base) : null;
     const velho = d.saldo > 0.005 && dias != null && dias > 60;
-    const desde = d.abertoDesde ? (d.abertoAntes ? "antes de " : "") + this.dataBr(d.abertoDesde) : "—";
+    const desde = ultAbat ? this.dataBr(ultAbat) : `<span class="adto-cinza" title="Nenhuma nota abateu este adiantamento no período do relatório">sem abatimento</span>`;
     const jsChave = this.esc(JSON.stringify(d.chave));
     let html = `<tr class="is-clicavel${velho ? " is-alerta" : ""}" tabindex="0" role="button" onclick='AdiantamentosApp.alternar(${jsChave})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();AdiantamentosApp.alternar(${jsChave});}'>
       <td class="is-center"><i data-lucide="${aberto ? "chevron-down" : "chevron-right"}" style="width:13px;height:13px;vertical-align:middle;"></i></td>
       <td title="${this.esc(d.original)}"><strong>${this.esc(d.rotulo)}</strong></td>
-      <td title="${this.esc(d.centroCusto || "")}">${d.centroCusto ? this.esc(d.centroCusto) : `<span class="adto-cinza">${this.state.dep.buscando && !d.ccBuscadoEm ? "buscando…" : (d.ccBuscadoEm ? "não achado" : "—")}</span>`}</td>
-      <td class="is-center">${this.esc(d.tipo)}</td>
+      <td title="${this.esc(String(d.centroCusto || "").split(" · ").join("\n"))}">${d.centroCusto ? this.ccCelula(d) : `<span class="adto-cinza">${this.state.dep.buscando && !d.ccBuscadoEm ? "buscando…" : (d.ccBuscadoEm ? "não achado" : "—")}</span>`}</td>
       <td title="${this.esc(d.departamento || "")}">${d.departamento ? this.esc(d.departamento) : `<span class="adto-cinza">${this.state.dep.buscando ? "buscando…" : (d.depBuscadoEm ? "não achado" : "—")}</span>`}</td>
-      <td class="is-right">${this.esc(this.moeda(d.adiantado))}</td>
-      <td class="is-right">${this.esc(this.moeda(d.abatido))}</td>
-      <td class="is-right">${d.realocado ? this.esc(this.moeda(d.realocado)) : "—"}</td>
-      <td class="is-right"><strong>${this.esc(this.moeda(d.saldo))}</strong></td>
+      <td class="is-right adto-val">${this.esc(this.moeda(d.adiantado))}</td>
+      <td class="is-right adto-val">${this.esc(this.moeda(d.abatido))}</td>
+      <td class="is-right adto-val">${d.realocado ? this.esc(this.moeda(d.realocado)) : "—"}</td>
+      <td class="is-right adto-val"><strong>${this.esc(this.moeda(d.saldo))}</strong></td>
       <td class="is-center">${desde}</td>
-      <td class="is-center">${dias != null && d.abertoDesde ? dias + (velho ? ` <span class="cc-selo-alerta">+60</span>` : "") : "—"}</td>
-      <td class="is-right">${this.variacao(d)}</td>
-      <td class="is-center">${d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : ""}</td>
+      <td class="is-center"${!ultAbat && base ? ` title="Sem abatimento: dias desde o adiantamento de ${this.esc(this.dataBr(base))}"` : ""}>${dias != null && base ? dias : "—"}</td>
+      <td class="is-center">${this.pagoNoCartao(d) ? `<span class="adto-tag" title="Adiantamento pago no cartão de crédito (forma de pagamento do título no Sienge)">Cartão</span>` : (d.cartao ? `<span class="adto-tag" title="A observação fala de cartão / mídia digital">Cartão</span>` : "")}</td>
     </tr>`;
     if (aberto) {
-      const movs = d.movimentos.map((m) => `<tr>
+      const titMov = this.titulosDosMovimentos(d);
+      const pgCol = (m, i) => {
+        if (this.classe(m.tipo) !== "adiantado") return "—";
+        const t = titMov.get(i);
+        if (!t) return `<span class="adto-cinza">${d.pgBuscadoEm ? "não achado" : (this.state.dep.buscando ? "buscando…" : "—")}</span>`;
+        const f = (t.formas || []).join(" / ") || "não informado";
+        return `<span title="Título ${this.esc(t.billId)} no Sienge">${/cart[aã]o/i.test(f) ? `<span class="adto-tag">${this.esc(f)}</span>` : this.esc(f)}</span>`;
+      };
+      const movs = d.movimentos.map((m, i) => `<tr>
           <td>${this.dataBr(m.data)}</td>
           <td>${m.venc ? this.dataBr(m.venc) : "—"}</td>
           <td>${this.esc(m.documento || "—")}</td>
           <td>${this.esc(m.tipo)}</td>
           <td class="is-right">${this.sinal(m.tipo) > 0 ? "" : "−"}${this.esc(this.moeda(m.valor))}</td>
           <td class="is-right">${m.saldo != null ? this.esc(this.moeda(m.saldo)) : "—"}</td>
-          <td class="adto-obs">${this.esc(m.obs)}</td>
+          <td>${pgCol(m, i)}</td>
+          <td class="adto-obs">${this.esc(this.obsTexto(m))}</td>
         </tr>`).join("");
-      html += `<tr class="adto-det"><td></td><td colspan="12">
+      html += `<tr class="adto-det"><td></td><td colspan="10">
         ${d.saldoInicial ? `<p class="adto-dica">Saldo vindo de antes de ${this.dataBr(this.state.dados.aPartirDe)}: <strong>${this.esc(this.moeda(d.saldoInicial))}</strong></p>` : ""}
         <table class="cc-table adto-movs">
-          <colgroup><col style="width:80px"><col style="width:80px"><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:110px"><col></colgroup>
-          <thead><tr><th>Data</th><th>Vencto</th><th>Documento</th><th>Tipo do mov.</th><th class="is-right">Valor</th><th class="is-right">Saldo</th><th>Observação</th></tr></thead>
+          <colgroup><col style="width:80px"><col style="width:80px"><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:110px"><col style="width:140px"><col></colgroup>
+          <thead><tr><th>Data</th><th>Vencto</th><th>Documento</th><th>Tipo do mov.</th><th class="is-right">Valor</th><th class="is-right">Saldo</th><th>Pagamento</th><th>Observação</th></tr></thead>
           <tbody>${movs}</tbody>
         </table>
         <p class="adto-dica adto-depsel">Departamento: <strong>${this.esc(d.departamento || "não achado")}</strong>${this.origemTexto(d) ? " · " + this.esc(this.origemTexto(d)) : ""}.
@@ -796,7 +905,7 @@ const AdiantamentosApp = {
 
   corpo(lista) {
     if (!lista.length) {
-      return `<tr><td colspan="13" style="text-align:center;padding:30px;white-space:normal;">Nenhum adiantamento para exibir.</td></tr>`;
+      return `<tr><td colspan="11" style="text-align:center;padding:30px;white-space:normal;">Nenhum adiantamento para exibir.</td></tr>`;
     }
     const grupos = new Map();
     lista.forEach((d) => {
@@ -804,19 +913,21 @@ const AdiantamentosApp = {
       if (!grupos.has(k)) grupos.set(k, []);
       grupos.get(k).push(d);
     });
-    const ordem = [...grupos.values()].sort((a, b) => b.reduce((x, d) => x + d.saldo, 0) - a.reduce((x, d) => x + d.saldo, 0));
+    const ord = this.state.ordem;
+    [...grupos.values()].forEach((docs) => docs.sort((a, b) => (ord ? this.compararAbat(a, b, ord.dir) : 0) || b.saldo - a.saldo));
+    const ordem = [...grupos.values()].sort((a, b) => (ord ? this.compararAbat(a[0], b[0], ord.dir) : 0)
+      || b.reduce((x, d) => x + d.saldo, 0) - a.reduce((x, d) => x + d.saldo, 0));
     let html = "";
     let total = 0;
     ordem.forEach((docs) => {
-      docs.sort((a, b) => b.saldo - a.saldo);
       const soma = docs.reduce((a, d) => a + d.saldo, 0);
       total += soma;
       const c = docs[0];
-      html += `<tr class="adto-grupo"><td></td><td colspan="7" title="${this.esc(c.credor + " · " + c.empresaId + " - " + c.empresa)}">${this.esc(c.credorId)} - ${this.esc(c.credor)} <span class="adto-emp">· ${this.esc(c.empresaId)} - ${this.esc(c.empresa)}</span></td>
-        <td class="is-right">${this.esc(this.moeda(soma))}</td><td colspan="4"></td></tr>`;
+      html += `<tr class="adto-grupo"><td></td><td colspan="6" title="${this.esc(c.credor + " · " + c.empresaId + " - " + c.empresa)}"><span class="adto-credor">${this.esc(c.credorId)} - ${this.esc(c.credor)}</span><span class="adto-emp">Empresa ${this.esc(c.empresaId)} - ${this.esc(c.empresa)}</span></td>
+        <td class="is-right adto-val">${this.esc(this.moeda(soma))}</td><td colspan="3"></td></tr>`;
       docs.forEach((d) => { html += this.linhaDoc(d); });
     });
-    html += `<tr class="adto-total"><td></td><td colspan="7">Total em aberto</td><td class="is-right">${this.esc(this.moeda(total))}</td><td colspan="4"></td></tr>`;
+    html += `<tr class="adto-total"><td></td><td colspan="6">Total em aberto</td><td class="is-right adto-val">${this.esc(this.moeda(total))}</td><td colspan="3"></td></tr>`;
     return html;
   },
 
@@ -824,14 +935,14 @@ const AdiantamentosApp = {
     const lista = this.visiveis();
     if (!lista.length) { alert("Não há adiantamentos para exportar."); return; }
     if (!window.XLSX) { alert("A biblioteca de Excel não carregou. Recarregue a página."); return; }
-    const linhas = [["Empresa", "Credor", "Pedido/Contrato", "Centro de custo", "Tipo", "Departamento", "Adiantado", "Abatido", "Realocado", "Saldo em aberto", "Aberto desde", "Dias em aberto", "Último movimento"]];
+    const linhas = [["Empresa", "Credor", "Pedido/Contrato", "Centro de custo", "Tipo", "Departamento", "Adiantamento", "Abatimento", "Realocação", "Saldo em aberto", "Último abatimento", "Dias", "Último movimento"]];
     lista.forEach((d) => {
       linhas.push([d.empresaId + " - " + d.empresa, d.credorId + " - " + d.credor, d.rotulo, d.centroCusto || "", d.tipo, d.departamento || "",
-        d.adiantado, d.abatido, d.realocado, d.saldo, d.abertoDesde ? this.dataBr(d.abertoDesde) : "", d.abertoDesde ? this.dias(d.abertoDesde) : "", this.dataBr(d.ultimoMov)]);
+        d.adiantado, d.abatido, d.realocado, d.saldo, this.ultimoAbatimento(d) ? this.dataBr(this.ultimoAbatimento(d)) : "", d.saldo > 0.005 && this.baseDias(d) ? this.dias(this.baseDias(d)) : "", this.dataBr(d.ultimoMov)]);
     });
     const mov = [["Credor", "Pedido/Contrato", "Data", "Vencto", "Documento", "Tipo do mov.", "Valor", "Saldo", "Observação"]];
     lista.forEach((d) => d.movimentos.forEach((m) => {
-      mov.push([d.credorId + " - " + d.credor, d.rotulo, this.dataBr(m.data), m.venc ? this.dataBr(m.venc) : "", m.documento, m.tipo, m.valor, m.saldo, m.obs]);
+      mov.push([d.credorId + " - " + d.credor, d.rotulo, this.dataBr(m.data), m.venc ? this.dataBr(m.venc) : "", m.documento, m.tipo, m.valor, m.saldo, this.obsTexto(m)]);
     }));
     const wb = XLSX.utils.book_new();
     const ws1 = XLSX.utils.aoa_to_sheet(linhas);
@@ -860,13 +971,13 @@ const AdiantamentosApp = {
     const ccs = [...new Set(docs.reduce((a, d) => a.concat(this.ccsDoDoc(d)), []))]
       .sort((a, b) => (parseInt(a, 10) || Infinity) - (parseInt(b, 10) || Infinity) || a.localeCompare(b, "pt-BR"));
     const ccHtml = window.MlEmpresaFilter
-      ? `<div class="adto-f-sel adto-f-cc">${MlEmpresaFilter.html({
+      ? `<span class="adto-th-filtro-box"><span style="white-space:nowrap;">Centro de custo</span>${MlEmpresaFilter.html({
         id: "adto-cc", label: "Centro de custo", items: ccs.map((x) => ({ id: x, label: x })),
         selectedIds: (s.centros || []).filter((x) => ccs.indexOf(x) >= 0), open: !!s.ccAberto, query: s.ccBusca || "",
-        emptyMeansAll: true, emptyLabel: "Todos os centros de custo", literalAll: true,
+        emptyMeansAll: true, emptyLabel: "Todos", literalAll: true, extraClass: "adto-th-filtro",
         nouns: { singular: "centro de custo", plural: "centros de custo", none: "Nenhum centro de custo" }
-      })}</div>`
-      : "";
+      })}</span>`
+      : "Centro de custo";
     return { empHtml, depHtml, ccHtml };
   },
 
@@ -879,9 +990,15 @@ const AdiantamentosApp = {
     const lista = this.visiveis();
     const r = this.resumo(lista);
     const f = this.filtrosHtml();
-    const avisosRel = d && d.avisos && d.avisos.length
-      ? `<div class="adto-alerta">${d.avisos.map((a) => this.esc(a)).join("<br>")}</div>` : "";
+    // "O total do relatório é…" vinha da conferência antiga (somava todas as empresas contra o total de uma só).
+    const avisosLista = d && Array.isArray(d.avisos) ? d.avisos.filter((a) => String(a).indexOf("O total do relatório é") !== 0) : [];
+    const avisosRel = avisosLista.length
+      ? `<div class="adto-alerta">${avisosLista.map((a) => this.esc(a)).join("<br>")}</div>` : "";
     const desatualizado = d && window.AdiantamentosAviso ? AdiantamentosAviso.motivoHoje(d) : "";
+    // Guarda a rolagem da lista para não voltar ao topo ao abrir/fechar um pedido ou mudar um filtro.
+    const rolAntes = root.querySelector(".cc-scroll");
+    const rolTopo = rolAntes ? rolAntes.scrollTop : 0;
+    const rolEsq = rolAntes ? rolAntes.scrollLeft : 0;
     root.innerHTML = `
       <style>
         #adiantamentos-root { padding:16px 18px 28px; }
@@ -893,8 +1010,18 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-bar input[type="search"] { height:40px; box-sizing:border-box; padding:0 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; font-size:0.85rem; min-width:240px; background:#fff; color:#0f172a; }
         #adiantamentos-root .adto-f-sel { flex:0 1 260px; min-width:220px; }
         #adiantamentos-root .adto-f-sel label { display:block; font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin:0 0 4px; }
-        #adiantamentos-root .adto-f-cc { flex:0 1 300px; }
-        #adiantamentos-root .adto-f-cc .ml-emp-filter-label { font-size:0.72rem; font-weight:700; color:#475569; text-transform:uppercase; margin:0 0 4px; }
+        #adiantamentos-root .adto-th-filtro-box { display:flex; align-items:center; gap:6px; }
+        #adiantamentos-root .adto-th-filtro.ml-emp-filter { flex:1 1 auto; min-width:60px; max-width:200px; position:static; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-label { display:none; }
+        #adiantamentos-root .cc-scroll:has(.adto-th-filtro.is-open) { position:relative; z-index:60; }
+        #adiantamentos-root thead:has(.adto-th-filtro.is-open), #adiantamentos-root .adto-th-filtro-th:has(.adto-th-filtro.is-open) { z-index:61 !important; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-btn { height:24px; min-height:24px; padding:0 6px; font-size:.72rem; font-weight:500; border:none; border-radius:4px; background:rgba(255,255,255,.92); color:#0f172a; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-panel { text-transform:none; font-weight:400; }
+        #adiantamentos-root .adto-th-filtro .ml-emp-filter-item span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #adiantamentos-root .adto-th-sort { cursor:pointer; user-select:none; white-space:nowrap; }
+        #adiantamentos-root .adto-th-sort:hover { background:#146b42; }
+        #adiantamentos-root .adto-sort-ico { width:12px; height:12px; margin-left:4px; vertical-align:-1px; opacity:.6; }
+        #adiantamentos-root .adto-th-sort.is-sorted .adto-sort-ico { opacity:1; }
         #adiantamentos-root .adto-check { display:flex; align-items:center; gap:6px; height:40px; font-size:0.82rem; color:#334155; }
         #adiantamentos-root .adto-info { margin:10px 0 0; color:#64748b; font-size:0.78rem; line-height:1.5; }
         #adiantamentos-root .adto-erro { margin-top:10px; color:#b91c1c; font-size:0.85rem; }
@@ -910,7 +1037,15 @@ const AdiantamentosApp = {
         #adiantamentos-root .adto-table td { font-variant-numeric:tabular-nums; }
         #adiantamentos-root tr.adto-grupo td { background:#e7f6ee; color:#105436; font-weight:700; }
         #adiantamentos-root tr.adto-total td { background:#105436; color:#fff; font-weight:700; }
-        #adiantamentos-root .adto-emp { font-weight:500; color:#475569; }
+        #adiantamentos-root .adto-emp { font-weight:500; color:#64748b; font-size:0.72rem; margin-left:14px; }
+        #adiantamentos-root .adto-credor { font-size:0.8rem; }
+        #adiantamentos-root .adto-table th.adto-val, #adiantamentos-root .adto-table td.adto-val { padding-right:18px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+        #adiantamentos-root .adto-table > tbody > tr > td:first-child, #adiantamentos-root .adto-table > thead > tr > th:first-child { padding-left:6px; padding-right:2px; text-overflow:clip; }
+        #adiantamentos-root .adto-table > tbody > tr > td:last-child { text-overflow:clip; }
+        #adiantamentos-root tr.adto-grupo td { padding-top:12px; padding-bottom:6px; border-top:6px solid #fff; }
+        #adiantamentos-root tr.adto-grupo:first-child td { border-top:0; }
+        #adiantamentos-root td .adto-cc-txt { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; }
+        #adiantamentos-root .adto-movs th, #adiantamentos-root .adto-movs td { padding:5px 8px; font-size:0.74rem; }
         #adiantamentos-root tr.adto-det > td { white-space:normal; overflow:visible; background:#f8fafc; padding:8px 10px 12px; }
         #adiantamentos-root .adto-movs td.adto-obs { white-space:normal; overflow:visible; text-overflow:clip; }
         #adiantamentos-root .adto-dica { margin:4px 0 8px; font-size:0.76rem; color:#475569; }
@@ -931,9 +1066,7 @@ const AdiantamentosApp = {
           <div><label class="adto-lbl" for="adto-q">Buscar</label><input id="adto-q" type="search" placeholder="Credor, pedido, contrato ou observação" value="${this.esc(s.busca)}" oninput="AdiantamentosApp.state.busca=this.value; clearTimeout(AdiantamentosApp._t); AdiantamentosApp._t=setTimeout(()=>{AdiantamentosApp.render(); const i=document.getElementById('adto-q'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},300)"></div>
           ${f.empHtml}
           ${f.depHtml}
-          ${f.ccHtml}
-          <label class="adto-check"><input type="checkbox" ${s.zerados ? "checked" : ""} onchange="AdiantamentosApp.set('zerados', this.checked)"> Mostrar zerados</label>
-          <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.buscarDepartamentos(true)" ${s.dep.buscando ? "disabled" : ""} title="Busca de novo o departamento de todos os títulos ADTO no Sienge"><i data-lucide="refresh-cw"></i> Atualizar departamentos</button>
+          <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.limparFiltros()" title="Limpa busca, empresa, departamento, centro de custo e ordenação"><i data-lucide="eraser"></i> Limpar filtros</button>
           <button type="button" class="btn btn-excel" onclick="AdiantamentosApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>` : ""}
         </div>
         ${s.erro ? `<p class="adto-erro">${this.esc(s.erro)}</p>` : ""}
@@ -943,9 +1076,8 @@ const AdiantamentosApp = {
         ${avisosRel}
         ${d ? `<p class="adto-info">
           Relatório gerado no Sienge em ${this.esc(d.geradoEm ? this.dataHoraBr(d.geradoEm) : "—")} · movimentos a partir de ${this.dataBr(d.aPartirDe)} ·
-          importado ${d.importadoPor ? "por " + this.esc(d.importadoPor) + " " : ""}em ${this.esc(this.dataHoraBr(d.importadoEm))}
-          ${d.anterior ? ` · a coluna <strong>Desde a última</strong> compara com o relatório de ${this.esc(this.dataHoraBr(d.anteriorEm))}` : ""}.
-          Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto há mais de 60 dias.</p>` : ""}
+          importado ${d.importadoPor ? "por " + this.esc(d.importadoPor) + " " : ""}em ${this.esc(this.dataHoraBr(d.importadoEm))}.
+          Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto e mais de 60 dias sem abatimento.</p>` : ""}
       </div>
       ${s.carregando ? `<div class="adto-card"><div class="adto-vazio"><div class="loading-spinner"></div>Carregando…</div></div>` : !d ? `
       <div class="adto-card"><div class="adto-vazio">
@@ -956,18 +1088,18 @@ const AdiantamentosApp = {
         <div class="adto-kpi"><span>Saldo em aberto</span><strong>${this.esc(this.moeda(r.saldo))}</strong><small>com os filtros atuais</small></div>
         <div class="adto-kpi"><span>Credores com saldo</span><strong>${r.credores}</strong></div>
         <div class="adto-kpi"><span>Pedidos / contratos em aberto</span><strong>${r.docs}</strong></div>
-        <div class="adto-kpi${r.velhosQtd ? " is-alerta" : ""}"><span>Em aberto há mais de 60 dias</span><strong>${this.esc(this.moeda(r.velhosValor))}</strong><small>${r.velhosQtd} pedido(s)/contrato(s)</small></div>
+        <div class="adto-kpi${r.velhosQtd ? " is-alerta" : ""}"><span>Mais de 60 dias sem abatimento</span><strong>${this.esc(this.moeda(r.velhosValor))}</strong><small>${r.velhosQtd} pedido(s)/contrato(s)</small></div>
       </div>
       <div class="cc-scroll">
-        <table class="cc-table adto-table">
+        <table class="cc-table is-confortavel adto-table">
           <colgroup>
-            <col style="width:28px"><col style="width:110px"><col style="width:18%"><col style="width:72px"><col><col style="width:105px"><col style="width:105px"><col style="width:100px">
-            <col style="width:115px"><col style="width:110px"><col style="width:70px"><col style="width:110px"><col style="width:62px">
+            <col style="width:32px"><col style="width:124px"><col style="width:16%"><col><col style="width:122px"><col style="width:122px"><col style="width:122px">
+            <col style="width:134px"><col style="width:140px"><col style="width:84px"><col style="width:76px">
           </colgroup>
           <thead><tr>
-            <th></th><th>Pedido / contrato</th><th>Centro de custo</th><th class="is-center">Tipo</th><th>Departamento</th>
-            <th class="is-right">Adiantado</th><th class="is-right">Abatido</th><th class="is-right">Realocado</th><th class="is-right">Saldo em aberto</th>
-            <th class="is-center">Aberto desde</th><th class="is-center">Dias</th><th class="is-right">Desde a última</th><th class="is-center"></th>
+            <th></th><th>Pedido / contrato</th><th class="adto-th-filtro-th">${f.ccHtml}</th><th>Departamento</th>
+            <th class="is-right adto-val">Adiantamento</th><th class="is-right adto-val">Abatimento</th><th class="is-right adto-val">Realocação</th><th class="is-right adto-val">Saldo em aberto</th>
+            <th class="is-center adto-th-sort${s.ordem ? " is-sorted" : ""}" onclick="AdiantamentosApp.alternarOrdem()" title="Ordenar pelo último abatimento">Último abatimento<i data-lucide="${!s.ordem ? "chevrons-up-down" : (s.ordem.dir > 0 ? "arrow-up" : "arrow-down")}" class="adto-sort-ico"></i></th><th class="is-center" title="Dias desde o último abatimento (sem abatimento: desde o adiantamento)">Dias</th><th class="is-center"></th>
           </tr></thead>
           <tbody>${this.corpo(lista)}</tbody>
         </table>
@@ -994,6 +1126,8 @@ const AdiantamentosApp = {
       }
     }
     if (window.lucide) lucide.createIcons();
+    const rolDepois = root.querySelector(".cc-scroll");
+    if (rolDepois && (rolTopo || rolEsq)) { rolDepois.scrollTop = rolTopo; rolDepois.scrollLeft = rolEsq; }
   }
 };
 

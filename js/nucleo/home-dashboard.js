@@ -282,7 +282,7 @@ const HomeDashboard = {
       const notes = (window.AppState && AppState.notes && AppState.notes[item.customerId]) || [];
       let done = false;
       notes.forEach(n => {
-        if (n.promiseDate >= today && n.promiseStatus === 'Pendente' && n.status !== 'Cancelada') {
+        if (n.promiseDate >= today && (typeof window.retornoAberto === 'function' ? window.retornoAberto(n) : (n.promiseStatus === 'Pendente' && n.status !== 'Cancelada'))) {
           if (!n.saleId || String(n.saleId) === String(item.saleId)) done = true;
         }
         if (n.date && String(n.date).slice(0, 10) >= latest && n.author && this.normalizeOperatorKey(n.author).includes(this.normalizeOperatorKey(opName).split(' ')[0])) {
@@ -430,6 +430,29 @@ const HomeDashboard = {
       return groups;
     }
 
+    // CND do lote distratado: 10 dias corridos sem a certidão negativa (CPD sem regularizar). Clicar abre o pop-up.
+    const FC = window.FollowupCndApp;
+    if (FC && typeof FC.pendentesDe === 'function' && user) {
+      let cnd = [];
+      try { cnd = FC.pendentesDe(user); } catch (e) { cnd = []; }
+      const hojeCnd = FC.hoje();
+      groups.push({
+        id: 'cnd-pendente',
+        label: cnd.length + (cnd.length === 1 ? ' lote distratado sem CND' : ' lotes distratados sem CND') + ' (prazo de 10 dias vencido)',
+        items: cnd.map(it => {
+          const at = typeof FC.diasDe === 'function' ? FC.diasDe(it.prazo, hojeCnd) : 0;
+          return {
+            customerId: it.id,
+            saleId: it.saleId,
+            customerName: it.customerName || ('Título ' + (it.saleId || '')),
+            hint: (it.unidade || '') + (/\bCPD\b|POSITIVA/i.test(String(it.documento || '')) ? ' · CPD a regularizar' : '') + ' · ' + (at > 0 ? 'atrasada há ' + at + (at === 1 ? ' dia' : ' dias') : 'vence hoje')
+          };
+        }),
+        hideIfEmpty: true,
+        count: cnd.length
+      });
+    }
+
     const suspender = scopeClients.filter(c => this.isSuspenderZero(c));
     const uniqueCust = new Set(suspender.map(c => String(c.customerId)));
     const enviar = scopeClients.filter(c => this.isEnviarNexZero(c));
@@ -498,19 +521,79 @@ const HomeDashboard = {
     return Math.max(1, n);
   },
 
+  // Resumo (Dia/Semana/Mês) conta pelo banco: lê as notas desde o início da semana/mês e guarda por 1 min.
+  // Antes contava só o que estava na memória do navegador (carga inicial), e o número parava (ex.: 7 com 28 gravados).
+  _notasBanco: null,
+  _notasBancoTentativa: 0,
+  _notasBancoCarregando: false,
+
+  inicioResumoStr() {
+    const today = this.localDateStr();
+    const monday = this.weekMondayStr();
+    const monthStart = today.slice(0, 8) + '01';
+    return monday < monthStart ? monday : monthStart;
+  },
+
+  atualizarNotasBanco(forcar) {
+    if (!window.DadosCobranca || typeof DadosCobranca.lerNotasDesde !== 'function') return;
+    if (this._notasBancoCarregando) return;
+    const de = this.inicioResumoStr();
+    const c = this._notasBanco;
+    if (!forcar && Date.now() - this._notasBancoTentativa < 60000 && (!c || c.de === de)) return;
+    this._notasBancoCarregando = true;
+    this._notasBancoTentativa = Date.now();
+    const desdeIso = new Date(de + 'T00:00:00').toISOString();
+    Promise.all([
+      DadosCobranca.lerNotasDesde('cob', desdeIso),
+      DadosCobranca.lerNotasDesde('jud', desdeIso).catch(() => [])
+    ]).then(([cob, jud]) => {
+      this._notasBanco = { de, at: Date.now(), lista: (cob || []).concat(jud || []) };
+      const box = document.getElementById('home-op-insights-container');
+      if (box && box.style.display !== 'none') this.renderInsights();
+    }).catch(e => {
+      console.warn('[Resumo] contagem pelo banco falhou; usando a memória', e);
+    }).finally(() => {
+      this._notasBancoCarregando = false;
+    });
+  },
+
   forEachOperatorNote(opName, fn) {
+    const autorOk = n => {
+      if (!n || n.status === 'Cancelada') return false;
+      if (opName && typeof window.occurrenceAuthorMatchesOperator === 'function') {
+        if (!window.occurrenceAuthorMatchesOperator(n.author, opName)) return false;
+      }
+      return true;
+    };
     const stores = [
       (window.AppState && AppState.notes) || {},
       (window.AppState && AppState.judNotes) || {}
     ];
+    const banco = this._notasBanco && this._notasBanco.de === this.inicioResumoStr() ? this._notasBanco : null;
+    if (!banco) {
+      stores.forEach(store => {
+        Object.values(store).forEach(list => {
+          (list || []).forEach(n => { if (autorOk(n)) fn(n); });
+        });
+      });
+      return;
+    }
+    // Banco é a fonte; da memória entram só as notas de hoje ainda não vistas no banco (gravadas no último minuto).
+    const chave = n => (n.id ? 'id:' + n.id : 'dt:' + String(n.date || '') + '|' + String(n.author || ''));
+    const vistas = new Set();
+    banco.lista.forEach(n => {
+      if (!n) return;
+      vistas.add(chave(n));
+      vistas.add('dt:' + String(n.date || '') + '|' + String(n.author || ''));
+      if (autorOk(n)) fn(n);
+    });
+    const today = this.localDateStr();
     stores.forEach(store => {
       Object.values(store).forEach(list => {
         (list || []).forEach(n => {
-          if (!n || n.status === 'Cancelada') return;
-          if (opName && typeof window.occurrenceAuthorMatchesOperator === 'function') {
-            if (!window.occurrenceAuthorMatchesOperator(n.author, opName)) return;
-          }
-          fn(n);
+          if (!n || this.noteLocalDay(n) !== today) return;
+          if (vistas.has(chave(n)) || vistas.has('dt:' + String(n.date || '') + '|' + String(n.author || ''))) return;
+          if (autorOk(n)) fn(n);
         });
       });
     });
@@ -659,6 +742,7 @@ const HomeDashboard = {
     }
     const firstName = (user?.name || 'Operador').split(' ')[0].toUpperCase();
     const openIdx = this._insightOpenIdx;
+    this.atualizarNotasBanco(false);
     const periods = this.getPeriodSummaries();
     const bar = (val, max, color) => {
       const pct = max > 0 ? Math.min(100, Math.round((val / max) * 100)) : 0;
@@ -750,6 +834,10 @@ const HomeDashboard = {
           window.FinanciamentoApp.abrirDoAlerta(String(customerId || '').replace(/^fin-/, ''));
           return;
         }
+        if (insightId === 'cnd-pendente' && window.FollowupCndApp && typeof window.FollowupCndApp.abrirPopup === 'function') {
+          window.FollowupCndApp.abrirPopup(customerId, false);
+          return;
+        }
         if ((insightId === 'docs-distrato-7' || insightId === 'docs-tcd-7') && typeof window.switchTab === 'function') {
           window.switchTab('relacionamento_assinaturas', 'Documentos para assinar');
           return;
@@ -796,6 +884,8 @@ const HomeDashboard = {
         ? window.isCrmAdministrator(real)
         : String(real?.profile_name || '').toUpperCase().includes('ADMINISTRADOR');
       diag.style.display = admin ? 'inline-flex' : 'none';
+      const env = document.getElementById('home-op-diagnostico-email-btn');
+      if (env) env.style.display = admin ? 'inline-flex' : 'none';
     }
   },
   
@@ -831,18 +921,41 @@ const HomeDashboard = {
     }
     const pintar = () => {
       const eu = escala.chaveNome(user && (user.name || user.nome));
-      box.style.display = "block";
-      box.innerHTML = escala.htmlHome(eu);
+      const html = escala.htmlHome(eu);
+      box.style.display = html ? "block" : "none";
+      box.innerHTML = html;
     };
     if (escala.state && escala.state.pronto) pintar();
     else if (typeof escala.carregar === "function") escala.carregar().then(pintar).catch(() => {});
   },
 
+  aba: 'geral',
+  renderAbas(mostrar) {
+    const tab = document.getElementById('tab-construcao-home');
+    if (!tab) return;
+    let bar = document.getElementById('home-abas');
+    if (!mostrar) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'home-abas';
+      bar.className = 'home-abas';
+      bar.setAttribute('role', 'tablist');
+      tab.insertBefore(bar, tab.firstChild);
+    }
+    const itens = [['geral', 'layout-dashboard', 'Home'], ['cobranca', 'headphones', 'Minha cobrança']];
+    bar.innerHTML = itens.map(([id, ic, t]) => `<button type="button" role="tab" class="home-aba${this.aba === id ? ' ativa' : ''}" aria-selected="${this.aba === id}" data-aba="${id}"><i data-lucide="${ic}"></i>${t}</button>`).join('');
+    bar.querySelectorAll('.home-aba').forEach((b) => { b.onclick = () => { if (this.aba === b.dataset.aba) return; this.aba = b.dataset.aba; this.init(); }; });
+    if (typeof window.crmCriarIcones === 'function') window.crmCriarIcones(bar);
+    else if (window.lucide) window.lucide.createIcons();
+  },
+
   init() {
     const user = (typeof window.crmUsuarioEfetivo === "function" && window.crmUsuarioEfetivo()) || window.AppState?.currentUser;
     const isOperador = this.showsOperadorHome(user);
+    // 13/12/2026: o time de cobrança abre na mesma Home de todos e troca para a Home de cobrança pela aba do topo.
+    this.renderAbas(isOperador);
 
-    if (isOperador) {
+    if (isOperador && this.aba === 'cobranca') {
       document.getElementById('home-em-construcao-container').style.display = 'none';
       document.getElementById('home-operador-container').style.display = 'block';
       document.getElementById('home-pet-container').style.display = 'flex';
@@ -850,7 +963,7 @@ const HomeDashboard = {
       this.renderPreviewBar();
       this.updateGreeting();
       this.renderEscalaHome();
-      if (window.CaixaRespostas) window.CaixaRespostas.carregar();
+      // 11/12/2026: "Respostas de clientes" saiu da Home; o aviso fica na Agenda (CaixaRespostas.agenda).
       this.renderPetSelector();
       this.updatePetIcon();
       
@@ -862,6 +975,8 @@ const HomeDashboard = {
          if (charts0) charts0.style.display = 'none';
          const ins0 = document.getElementById('home-op-insights-container');
          if (ins0) ins0.style.display = 'none';
+         // 15/12/2026: carrega a fila sozinha uma vez por sessão (a fila pronta do dia já está no banco); o botão fica para tentar de novo.
+         if (!this._autoCarregou && !this._carregandoFila) { this._autoCarregou = true; setTimeout(() => this.loadData(), 0); }
       } else {
          document.getElementById('home-op-load-data-container').style.display = 'none';
          document.getElementById('home-op-grids-container').style.display = 'grid';
@@ -879,6 +994,9 @@ const HomeDashboard = {
       this.intervalId = setInterval(() => {
           this.speak(false, false); // false para apenas mostrar balão, não correr
           this.updateGreeting();
+          // Resumo: recontar pelo banco enquanto a Home estiver na tela (pega registros feitos em outra aba).
+          const ins = document.getElementById('home-op-insights-container');
+          if (ins && ins.style.display !== 'none' && ins.offsetParent !== null) this.atualizarNotasBanco(true);
       }, 60000); // 1 minuto
 
     } else {
@@ -886,6 +1004,7 @@ const HomeDashboard = {
       document.getElementById('home-operador-container').style.display = 'none';
       document.getElementById('home-pet-container').style.display = 'none';
       if (this.intervalId) clearInterval(this.intervalId);
+      try { if (window.HomeGeral) window.HomeGeral.render(); } catch (e) { console.warn("[home geral]", e); }
     }
   },
 
@@ -901,13 +1020,16 @@ const HomeDashboard = {
     
     const greetingEl = document.getElementById('home-op-greeting');
     if (greetingEl) {
-        greetingEl.textContent = `${greeting}, ${name.toUpperCase()}!`;
+        const nm = name ? name.charAt(0).toUpperCase() + name.slice(1).toLowerCase() : '';
+        greetingEl.textContent = nm ? `${greeting}, ${nm}!` : `${greeting}!`;
     }
     
     const quoteEl = document.getElementById('home-op-motivational');
     if (quoteEl) {
         quoteEl.textContent = `"${quote}"`;
     }
+    const dataEl = document.getElementById('home-op-data');
+    if (dataEl) { const t = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' }); dataEl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
   },
 
   renderPetSelector() {
@@ -936,12 +1058,25 @@ const HomeDashboard = {
   },
 
   async loadData() {
+    if (this._carregandoFila) return;
+    this._carregandoFila = true;
+    try { await this._loadData(); } finally { this._carregandoFila = false; }
+  },
+
+  async _loadData() {
     const btn = document.querySelector('#home-op-load-data-container button');
     if (btn) btn.innerHTML = '<i data-lucide="loader-2" class="spin" style="width: 18px; margin-right: 8px;"></i> Carregando...';
+    const motivo = document.getElementById('home-op-load-motivo');
+    if (motivo) motivo.textContent = '';
     
     try {
       if (typeof loadDashboardData === "function") {
+        // 15/12/2026: carga anterior ainda rodando: espera ela (até 90 s) em vez de voltar na hora sem nada.
+        let espera = 0;
+        while (window._isDefaultersLoading && espera < 90) { await new Promise((r) => setTimeout(r, 1000)); espera++; }
         await loadDashboardData(false);
+        espera = 0;
+        while (window._isDefaultersLoading && espera < 90) { await new Promise((r) => setTimeout(r, 1000)); espera++; }
       } else if (typeof window.carregarFilaProntaDoDia === "function") {
         const rows = await window.carregarFilaProntaDoDia();
         if (Array.isArray(rows) && rows.length) window.rawClientList = rows;
@@ -957,6 +1092,38 @@ const HomeDashboard = {
     if (btn) btn.innerHTML = '<i data-lucide="refresh-cw" style="width: 18px; margin-right: 8px;"></i> Carregar Minha Fila';
     // Após carregar, re-renderizar
     this.init();
+    // 15/12/2026: continuou vazia: diz o porquê em vez de voltar ao mesmo quadro.
+    if (!window.rawClientList || !window.rawClientList.length) {
+      const box = document.getElementById('home-op-load-data-container');
+      let m = document.getElementById('home-op-load-motivo');
+      if (box && !m) { m = document.createElement('p'); m.id = 'home-op-load-motivo'; m.style.cssText = 'margin:12px auto 0;max-width:560px;color:#b45309;font-size:0.85rem;line-height:1.5;'; box.appendChild(m); }
+      const pronta = window._filaProntaCache && Array.isArray(window._filaProntaCache.rows) ? window._filaProntaCache.rows.length : 0;
+      const txt = !window.sb || !window.DadosCobranca
+        ? 'Sem conexão com o banco de dados. Saia do Integra e entre de novo.'
+        : pronta
+          ? 'A fila do dia (' + pronta + ' clientes) foi lida, mas não montou' + (window._filaUltimoErro ? ': ' + window._filaUltimoErro : '') + '. Clique de novo; se repetir, saia e entre no Integra.'
+          : 'Não consegui ler a fila do dia' + (window._filaUltimoErro ? ' (' + window._filaUltimoErro + ')' : '') + '. Clique de novo em alguns segundos; se repetir, saia e entre no Integra.';
+      if (m) m.textContent = txt;
+      console.warn('[Fila] Home sem fila depois da carga.', { pronta, erro: window._filaUltimoErro || '', carregando: !!window._isDefaultersLoading });
+    }
+  },
+
+  // 12/12/2026: números do dia no topo da Home da cobrança (só da fila da operadora).
+  renderKpis(lista, total) {
+    const el = document.getElementById('home-op-kpis');
+    if (!el) return;
+    const brl = (v) => 'R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n = lista.length;
+    const f = (min, max) => lista.filter((c) => (c.maxDaysDelay || 0) >= min && (c.maxDaysDelay || 0) <= max);
+    const ate30 = f(0, 30), ate90 = f(31, 90), mais90 = f(91, 1e9);
+    const soma = (L) => L.reduce((a, c) => a + (c.overdueValue || 0), 0);
+    const pct = (v) => total > 0 ? Math.round((v / total) * 100) + '% do valor' : '';
+    const card = (ico, cor, rot, val, sub) => `<div class="hop-kpi" style="--c:${cor}"><i data-lucide="${ico}"></i><div><span>${rot}</span><b>${val}</b><small>${sub}</small></div></div>`;
+    el.innerHTML = card('wallet', '#dc2626', 'Em atraso na sua fila', brl(total), `${n} títulos · média ${brl(n ? total / n : 0)}`)
+      + card('clock-3', '#16a34a', 'Até 30 dias', String(ate30.length), `${brl(soma(ate30))} · ${pct(soma(ate30))}`)
+      + card('clock-8', '#d97706', '31 a 90 dias', String(ate90.length), `${brl(soma(ate90))} · ${pct(soma(ate90))}`)
+      + card('alarm-clock', '#7f1d1d', 'Mais de 90 dias', String(mais90.length), `${brl(soma(mais90))} · ${pct(soma(mais90))}`);
+    el.style.display = n ? 'grid' : 'none';
   },
 
   renderGrids() {
@@ -984,6 +1151,7 @@ const HomeDashboard = {
     const allDiasSorted = [...myClients].sort((a, b) => b.maxDaysDelay - a.maxDaysDelay);
     const top20DiasIds = new Set(allDiasSorted.slice(0, 20).map(c => `${c.customerId}-${c.saleId}`));
 
+    this.renderKpis(myClients, totalDelayedValue);
     const tbodyValores = document.getElementById('home-op-tbody-valores');
     if (topValores.length === 0) {
         tbodyValores.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px; color: #94a3b8;">Nenhum cliente em atraso na sua fila! 🎉</td></tr>';
@@ -1002,7 +1170,7 @@ const HomeDashboard = {
             const tooltip = `Parcelas em atraso: ${c.billCount || 1}&#10;Dias em atraso: ${c.maxDaysDelay} dias&#10;Último contato: ${lastContact}&#10;Próximo retorno: ${lastPromise}${extraInfo}`;
             
             return `
-            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" style="cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background='white'" title="${tooltip}">
+            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" class="is-clicavel" title="${tooltip}">
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; font-weight: 500; font-size: 0.85rem;">${c.saleId || '-'}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; color: #475569; font-size: 0.8rem; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${c.customerName || ''} ${warningIcon}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; text-align: right; color: #ef4444; font-weight: 600; font-size: 0.85rem;">${c.overdueValue.toLocaleString('pt-BR', {minimumFractionDigits:2})}</td>
@@ -1057,7 +1225,7 @@ const HomeDashboard = {
             
             const percent = totalDelayedValue > 0 ? ((c.overdueValue / totalDelayedValue) * 100).toFixed(1) : 0;
             return `
-            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" style="cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background='white'" title="${tooltip}">
+            <tr onclick="window.viewCustomerCard(${c.customerId}, ${c.saleId})" class="is-clicavel" title="${tooltip}">
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; font-weight: 500; font-size: 0.85rem;">${c.saleId || '-'}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; color: #475569; font-size: 0.8rem; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${c.customerName || ''}</td>
               <td style="padding: 8px 15px; border-bottom: 1px solid #f1f5f9; text-align: right; color: #f59e0b; font-weight: 600; font-size: 0.85rem;">${c.maxDaysDelay} dias</td>
@@ -2173,7 +2341,7 @@ window.buildSprintOperatorSummaries = function() {
 
 // Funções globais necessárias para os botões do HTML
 window.HomeDashboard = HomeDashboard;
-window.renderOperadorHomeDashboard = () => HomeDashboard.init();
+window.renderOperadorHomeDashboard = () => { HomeDashboard.aba = 'geral'; HomeDashboard.init(); };
 window.loadOperadorHomeData = () => HomeDashboard.loadData();
 window.setHomePreviewOperator = (siengeUser) => {
    sessionStorage.setItem('crm_home_preview_op', siengeUser);
@@ -2198,6 +2366,34 @@ window.abrirDiagnosticoOperador = () => {
       console.error('[Diagnóstico]', err);
       try { win.document.body.textContent = 'Não foi possível abrir o diagnóstico agora. Verifique a internet e tente de novo.'; } catch (e) {}
    });
+};
+// 11/12/2026: teste do e-mail de segunda (corpo + PDF) da operadora escolhida; vai só para o administrador logado.
+window.enviarDiagnosticoTeste = async () => {
+   const real = window.AppState?.currentUser;
+   const admin = typeof window.isCrmAdministrator === 'function' ? window.isCrmAdministrator(real) : false;
+   if (!admin) return;
+   const user = HomeDashboard.getViewUser();
+   const op = String(user?.email || '').trim().toLowerCase();
+   const toast = (m, t) => (window.showToast ? window.showToast(m, t) : alert(m));
+   if (!op) { toast('A operadora escolhida não tem e-mail no cadastro.', 'warning'); return; }
+   const btn = document.getElementById('home-op-diagnostico-email-btn');
+   if (btn) btn.disabled = true;
+   toast('Gerando o diagnóstico e o PDF… o e-mail chega em até 1 minuto.', 'info');
+   try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['X-Integra-Token'] = token;
+      const res = await fetch('/api/diagnostico-semanal?modo=teste', { method: 'POST', headers, body: JSON.stringify({ op }) });
+      const j = await res.json().catch(() => ({}));
+      const item = (j.itens || [])[0] || {};
+      if (!res.ok || j.error || j.pulou || item.erro) throw new Error(j.error || j.pulou || item.erro || ('HTTP ' + res.status));
+      toast('Teste enviado para ' + (item.para || []).join(', ') + '.', 'success');
+   } catch (e) {
+      toast('O teste não foi enviado: ' + ((e && e.message) || e), 'error');
+   } finally {
+      if (btn) btn.disabled = false;
+   }
 };
 window.openPetSelector = () => document.getElementById('home-pet-selector-modal').style.display = 'flex';
 window.selectHomePet = (id) => {

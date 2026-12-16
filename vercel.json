@@ -2,13 +2,18 @@
   "functions": {
     "api/gateway.js": {
       "maxDuration": 60,
-      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js}"
+      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js,js/engenharia/vistoria-regra.js,js/engenharia/engenharia-custo-obra-dados.js,js/nucleo/br-calendar.js,lib/br-calendar.js,js/financeiro/transf-avare.js}"
+    },
+    "api/diagnostico-semanal.js": {
+      "maxDuration": 300,
+      "memory": 2048,
+      "includeFiles": "{js/cobranca/diagnostico-operador.js,js/*/dados-*.js,js/*/mapas-*.js,node_modules/@sparticuz/chromium/bin/**}"
     }
   },
   "redirects": [
     {
       "source": "/app",
-      "destination": "/vistoria-app/",
+      "destination": "/gestao",
       "permanent": false
     },
     {
@@ -18,6 +23,22 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/gestao",
+      "destination": "/vistoria-app/index.html"
+    },
+    {
+      "source": "/gestao/",
+      "destination": "/vistoria-app/index.html"
+    },
+    {
+      "source": "/cliente",
+      "destination": "/vistoria-app/cliente.html"
+    },
+    {
+      "source": "/cliente/",
+      "destination": "/vistoria-app/cliente.html"
+    },
     {
       "source": "/api/:path*",
       "destination": "/api/gateway?path=:path*"
@@ -61,8 +82,16 @@
   ],
   "crons": [
     {
+      "path": "/api/financiamento-potencial-rotina",
+      "schedule": "20 9,10,11 * * *"
+    },
+    {
       "path": "/api/morning-warmup",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/morning-warmup?etapa=cfin",
+      "schedule": "40 11 * * *"
     },
     {
       "path": "/api/estoque-batimento",
@@ -85,6 +114,10 @@
       "schedule": "*/30 * * * *"
     },
     {
+      "path": "/api/cliente-agenda-rotina",
+      "schedule": "12 10 * * *"
+    },
+    {
       "path": "/api/caixa-recebimentos-rotina",
       "schedule": "10,40 * * * *"
     },
@@ -93,8 +126,80 @@
       "schedule": "20,50 * * * *"
     },
     {
+      "path": "/api/conecta-monitor-rotina",
+      "schedule": "5 11,13,15,17,19,21 * * 1-6"
+    },
+    {
       "path": "/api/remessa-avulsa-auto",
       "schedule": "55 11-20 * * *"
+    },
+    {
+      "path": "/api/vistoria-ciclo",
+      "schedule": "40 12,16 * * 1-5"
+    },
+    {
+      "path": "/api/checklist-estoque-rotina",
+      "schedule": "25 11 * * 1-5"
+    },
+    {
+      "path": "/api/cv-estoque-rotina",
+      "schedule": "10,40 10-23 * * *"
+    },
+    {
+      "path": "/api/parceiro?acao=rel-rotina",
+      "schedule": "30 10 * * *"
+    },
+    {
+      "path": "/api/diagnostico-semanal",
+      "schedule": "20 10 * * 1"
+    },
+    {
+      "path": "/api/clicksign-rotina",
+      "schedule": "*/10 10-23 * * *"
+    },
+    {
+      "path": "/api/clicksign-rotina",
+      "schedule": "*/10 0-1 * * *"
+    },
+    {
+      "path": "/api/clicksign-rotina",
+      "schedule": "*/30 2-9 * * *"
+    },
+    {
+      "path": "/api/painel-pagamentos-rotina",
+      "schedule": "20 11 * * *"
+    },
+    {
+      "path": "/api/repasse-estimativa-rotina",
+      "schedule": "15,45 9 * * *"
+    },
+    {
+      "path": "/api/carteira-rotina",
+      "schedule": "10,40 12 * * *"
+    },
+    {
+      "path": "/api/carteira-rotina?seg=1",
+      "schedule": "10 13 * * *"
+    },
+    {
+      "path": "/api/compras-dashboard-rotina",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/compras-dashboard-rotina?seg=1",
+      "schedule": "20,40 10 * * *"
+    },
+    {
+      "path": "/api/compras-dashboard-rotina?seg=2",
+      "schedule": "0,30 11 * * *"
+    },
+    {
+      "path": "/api/solicitacoes-app-rotina",
+      "schedule": "17 11-23 * * *"
+    },
+    {
+      "path": "/api/aviso-pdf-rotina",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

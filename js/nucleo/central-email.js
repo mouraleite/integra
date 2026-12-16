@@ -1,7 +1,7 @@
 /* Central de e-mail da cobrança.
    O operador grava o texto com variáveis, escolhe a tag da fila e quantos dias depois do vencimento o cliente entra na fila do dia. */
 const CentralEmailApp = {
-  state: { templates: [], pronto: false, aba: "templates" },
+  state: { templates: [], pronto: false, aba: "reguas" },
 
   VARIAVEIS: [
     { token: "{{saudacao}}", label: "Bom dia / Boa tarde", grupo: "Saudação" },
@@ -163,6 +163,19 @@ const CentralEmailApp = {
     const u = (window.AppState && window.AppState.currentUser) || null;
     return typeof window.isCrmAdministrator === "function" && window.isCrmAdministrator(u);
   },
+
+  /* 14/12/2026: operador de cobrança back office (perfil com BACK OFFICE) pode mandar o TESTE de um template para um
+     cliente só (botão da prévia). Envio em massa, Forçar envio e Disparar agora continuam só do administrador.
+     O servidor confere o perfil de novo e marca o envio como teste. */
+  souBackOffice() {
+    const u = (window.AppState && window.AppState.currentUser) || null;
+    if (!u || this.souAdmin()) return false;
+    const rec = typeof window.findCrmRegisteredUser === "function" ? window.findCrmRegisteredUser(u) : null;
+    const p = String((rec && rec.profile_name) || u.profile_name || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return p.includes("BACK OFFICE") || p.includes("BACKOFFICE");
+  },
+
+  podeTestar() { return this.souAdmin() || this.souBackOffice(); },
 
   /* Caixas de onde o e-mail pode sair. Vazio = caixa padrão do Integra (GRAPH_MAILBOX na Vercel).
      Cada caixa extra também precisa estar em GRAPH_MAILBOXES_EXTRAS na Vercel; sem isso o servidor recusa o envio. */
@@ -1151,7 +1164,7 @@ const CentralEmailApp = {
     const lista = this.whatsEd.templates;
     const atualT = lista.find((t) => String(t.templateId) === String(this.whatsEd.templateId));
     if (atualT) this.whatsEd.templateNome = atualT.template;
-    sel.innerHTML = `<option value="">Escolha o template</option>` + lista.map((t) => `<option value="${this.esc(t.templateId)}"${String(t.templateId) === String(this.whatsEd.templateId) ? " selected" : ""}>${this.esc(t.template)}</option>`).join("");
+    sel.innerHTML = `<option value="">Escolha o template</option>` + lista.map((t) => `<option value="${this.esc(t.templateId)}"${String(t.templateId) === String(this.whatsEd.templateId) ? " selected" : ""}>${this.esc(t.template)}${t.temAnexo ? "" : " (sem anexo)"}</option>`).join("");
     this.pintarVarsWhats();
   },
 
@@ -1169,6 +1182,7 @@ const CentralEmailApp = {
     if (!box) return;
     const t = (this.whatsEd.templates || []).find((x) => String(x.templateId) === String(this.whatsEd.templateId));
     if (!t) { box.innerHTML = ""; return; }
+    const semAnexo = t.temAnexo ? "" : `<p class="cem2-nota" style="color:#b45309;">⚠️ Na WeSend este template está sem anexo: a NEX em PDF pode não ir junto no WhatsApp. Confira o cadastro do template na WeSend.</p>`;
     const vars = this.whatsEd.vars;
     const palpite = (cod) => {
       const n = this.norm(cod);
@@ -1176,7 +1190,7 @@ const CentralEmailApp = {
       return achou ? achou[0] : (/nome/.test(n) ? "nome" : "");
     };
     (t.variaveis || []).forEach((cod) => { if (!vars[cod]) vars[cod] = palpite(cod); });
-    box.innerHTML = (t.layout ? `<pre class="cem3-whats-layout">${this.esc(t.layout)}</pre>` : "")
+    box.innerHTML = semAnexo + (t.layout ? `<pre class="cem3-whats-layout">${this.esc(t.layout)}</pre>` : "")
       + (t.variaveis || []).map((cod) => `<label class="cem3-inline">${this.esc(cod)} ←
         <select class="cem-campo" onchange="CentralEmailApp.whatsEd.vars['${this.esc(cod).replace(/'/g, "")}']=this.value">
           <option value="">(vazio)</option>${this.CAMPOS_WHATS.map(([k, rot]) => `<option value="${k}"${vars[cod] === k ? " selected" : ""}>${this.esc(rot)}</option>`).join("")}
@@ -1293,6 +1307,7 @@ const CentralEmailApp = {
       <label>Situação inicial${campoLista("dm-sit", t.situacoes, atual.situacao)}</label>
       <label class="cem2-span">De-para de atendentes (um por linha: e-mail do Integra = e-mail ou id no Conecta)<textarea id="dm-depara" class="cem-campo" rows="3">${this.esc(Object.entries(atual.deParaAtendentes || {}).map(([k, v]) => k + " = " + v).join("\n"))}</textarea></label>
       <label class="cem2-span">COD ATENDIMENTO de um WhatsApp do número da empresa (1ª coluna do Filtro de pesquisa do Conecta; não use o COD PROCESSO). Serve para ler os templates aprovados<input id="dm-ref" class="cem-campo" inputmode="numeric" value="${this.esc(atual.atendimentoRef || "")}" placeholder="COD ATENDIMENTO (ex.: 146547)"></label>
+      <label class="cem2-span">Celular de teste (recebe a simulação dos templates; fica só no banco)<input id="dm-celteste" class="cem-campo" inputmode="numeric" value="" placeholder="${this.esc(atual.celularTeste ? "atual: " + atual.celularTeste + " (deixe vazio para manter)" : "DDD + celular, ex.: 15 99999-9999")}"></label>
       <label class="cem-radio cem2-span"><input type="checkbox" id="dm-anotar"${atual.anotarNoConecta ? " checked" : ""}> Anotar no atendimento do Conecta o título de cada envio do Integra</label>
     </div>`;
     const ov = document.createElement("div");
@@ -1311,11 +1326,63 @@ const CentralEmailApp = {
         await this.chamarDommus({ acao: "gravarConfig", config: {
           contatoOrigem: ov.querySelector("#dm-origem").value, tipoAtendimento: ov.querySelector("#dm-tipo").value,
           situacao: ov.querySelector("#dm-sit").value, deParaAtendentes, anotarNoConecta: ov.querySelector("#dm-anotar").checked,
-          atendimentoRef: String(ov.querySelector("#dm-ref").value || "").replace(/\D/g, "") || null
+          atendimentoRef: String(ov.querySelector("#dm-ref").value || "").replace(/\D/g, "") || null,
+          ...(String(ov.querySelector("#dm-celteste").value || "").replace(/\D/g, "") ? { celularTeste: ov.querySelector("#dm-celteste").value } : {})
         } });
         ov.remove();
         this.aviso("Configuração do Dommus salva.");
       } catch (e) { alert("Não salvei: " + ((e && e.message) || e)); }
+    };
+  },
+
+  /* 11/12/2026: simulação dos templates do Dommus (administrador). Cada template vai SEM variáveis para o celular de
+     teste: o Dommus recusa os que têm variáveis e diz quais faltam; os sem variável chegam no WhatsApp de teste.
+     A tabela mostra as variáveis de cada um e deixa marcar quais servem para a cobrança. */
+  async simularTemplatesDommus() {
+    const ov = document.createElement("div");
+    ov.className = "cxr-overlay";
+    ov.innerHTML = `<div class="cxr-modal" style="max-width:980px;width:96vw"><div class="cxr-head"><b>Simulação dos templates do Dommus</b>
+        <button type="button" class="btn btn-fechar" style="margin-left:auto" data-x>Fechar</button></div>
+      <div class="cxr-mcorpo"><p class="cxr-sub" id="dms-info">Carregando a última simulação…</p>
+        <div style="display:flex;gap:8px;margin:6px 0 10px"><button type="button" class="btn btn-primary btn-sm" data-rodar>Simular todos agora</button></div>
+        <div id="dms-tab" style="max-height:60vh;overflow:auto"></div></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector("[data-x]").onclick = () => ov.remove();
+    const info = ov.querySelector("#dms-info");
+    const pintar = (j) => {
+      const itens = (j.itens || []).filter((x) => x && x.nome).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+      const vars = (x) => [...new Set([].concat(x.tagsFaltando || [], x.tagsDoTexto || []))];
+      const sug = (k) => { const d = window.DommusWhats && window.DommusWhats.valorDaTag ? window.DommusWhats.valorDaTag(k, { primeiro_nome: "(primeiro nome)", nome: "(nome completo)", empreendimento: "(empreendimento)", unidade: "(unidade)", titulo: "(título)", cidade: "(cidade)", vencimento: "(vencimento)" }) : ""; return d || "sem regra: preencher"; };
+      ov.querySelector("#dms-tab").innerHTML = itens.length ? `<table class="cc-table" style="width:100%;font-size:0.78rem"><thead><tr><th>Template</th><th>Resultado sem variáveis</th><th>Variáveis</th><th>Usar na cobrança</th></tr></thead><tbody>${itens.map((x) => `<tr>
+          <td><b>${this.esc(x.nome)}</b><div class="cxr-sub">id ${this.esc(x.id)}</div>${x.texto ? `<div class="cxr-sub" style="white-space:pre-wrap;max-width:320px">${this.esc(String(x.texto).slice(0, 300))}</div>` : ""}</td>
+          <td>${x.ok ? `<span style="color:#15803d">Enviado (não pede variável)</span>` : `<span style="color:#b91c1c">${this.esc(x.erro || "—")}</span>`}</td>
+          <td>${vars(x).length ? vars(x).map((k) => `<div><code>[[${this.esc(k)}]]</code> → ${this.esc(sug(k))}</div>`).join("") : "—"}</td>
+          <td><select class="cem-campo" data-cob="${this.esc(x.id)}"><option value=""${x.cobranca == null ? " selected" : ""}>a decidir</option><option value="1"${x.cobranca === true ? " selected" : ""}>Sim</option><option value="0"${x.cobranca === false ? " selected" : ""}>Não</option></select></td></tr>`).join("")}</tbody></table>`
+        : `<p class="cxr-sub">Nenhuma simulação ainda.</p>`;
+      info.textContent = j.em ? ("Última simulação: " + new Date(j.em).toLocaleString("pt-BR") + (j.por ? " por " + j.por : "") + (j.celular ? " · celular de teste " + j.celular : "") + " · " + itens.length + " template(s).") : "Nenhuma simulação ainda. O celular de teste é configurado em Configurar Dommus.";
+      ov.querySelectorAll("[data-cob]").forEach((sel) => {
+        sel.onchange = async () => {
+          try { await this.chamarDommus({ acao: "marcarTemplate", id: sel.dataset.cob, cobranca: sel.value === "" ? null : sel.value === "1" }); }
+          catch (e) { alert("Não salvei: " + ((e && e.message) || e)); }
+        };
+      });
+    };
+    try { pintar(await this.chamarDommus({ acao: "simulacao" })); } catch (e) { info.textContent = "Não consegui ler: " + ((e && e.message) || e); }
+    ov.querySelector("[data-rodar]").onclick = async (ev) => {
+      if (!confirm("Cada template vai SEM variáveis para o celular de teste. Os que não pedem variável chegam de verdade no WhatsApp. Continuar?")) return;
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      let desde = 0, j = null;
+      try {
+        for (let volta = 0; volta < 10; volta++) {
+          info.textContent = "Simulando… " + desde + (j ? " de " + j.total : "") + " template(s)";
+          j = await this.chamarDommus({ acao: "simularTemplates", desde, limite: 8 });
+          desde = j.proximo;
+          if (j.acabou) break;
+        }
+        pintar(await this.chamarDommus({ acao: "simulacao" }));
+      } catch (e) { info.textContent = "A simulação parou: " + ((e && e.message) || e); }
+      btn.disabled = false;
     };
   },
 
@@ -1520,16 +1587,48 @@ const CentralEmailApp = {
     const remoto = await this.lerRemoto();
     this.state.templates = remoto || local;
     this.state.pronto = true;
+    this.marcarBase(remoto);
     try { localStorage.setItem("crm_central_email", JSON.stringify({ templates: this.state.templates })); } catch (e) {}
+  },
+
+  /* 16/12/2026: foto do que veio do banco. Na gravação, só os templates que esta tela mudou vão por cima do banco;
+     os outros ficam como estão lá (aprovação e régua ligada por outra pessoa não voltam para trás). */
+  marcarBase(lista) {
+    this._base = null;
+    if (!Array.isArray(lista)) return;
+    this._base = {};
+    lista.forEach((t) => { if (t && t.id != null) this._base[String(t.id)] = this.fotoTpl(t); });
+  },
+  fotoTpl(t) { try { return JSON.stringify(t, (k, v) => (k && k.charAt(0) === "_" ? undefined : v)); } catch (e) { return ""; } },
+  /** Junta a lista da tela com a do banco: mudado/criado aqui vale o daqui; apagado aqui sai; o resto, o do banco. */
+  juntarComBanco(local, banco, base) {
+    const ids = new Set(local.map((t) => String(t.id)));
+    const meu = {};
+    local.forEach((t) => { const id = String(t.id); if (!base || !(id in base) || base[id] !== this.fotoTpl(t)) meu[id] = t; });
+    const out = [];
+    const vistos = new Set();
+    (banco || []).forEach((t) => {
+      const id = String(t.id);
+      vistos.add(id);
+      if (meu[id]) { out.push(meu[id]); return; }
+      if (base && id in base && !ids.has(id)) return; // apagado nesta tela
+      out.push(t);
+    });
+    local.forEach((t) => { const id = String(t.id); if (!vistos.has(id) && meu[id]) out.push(t); });
+    return out;
   },
 
   async gravar() {
     // Devolve "" quando gravou; senão, o motivo (para a tela mostrar ao usuário).
+    const banco = await this.lerRemoto();
+    if (!banco && this._base) return "não consegui reler os templates do banco antes de gravar; tente de novo";
+    if (banco) this.state.templates = this.juntarComBanco(this.state.templates, banco, this._base);
     const dados = { templates: this.state.templates };
     try { localStorage.setItem("crm_central_email", JSON.stringify(dados)); } catch (e) {}
     if (!window.DadosNucleo) return "o banco de dados não carregou (atualize a página com Ctrl+F5)";
     try {
       await window.DadosNucleo.gravarConfig("central_email", dados, { merge: true });
+      this.marcarBase(this.state.templates);
       return "";
     } catch (e) {
       console.warn("[Central e-mail] gravação", e);
@@ -1540,6 +1639,7 @@ const CentralEmailApp = {
   async abrir() {
     if (!this.state.pronto) await this.carregar();
     this.render();
+    if (this.state.aba === "reguas") this.lerEnviosDoDia().then(() => { if (this.state.aba === "reguas" && document.getElementById("central-email-root")) this.render(); }).catch(() => {});
     // Medidor da cota da WeSend no topo (só aparece quando algum template usa a WeSend ou a cota já tem uso).
     if (!this.state.cota) this.lerCota().then(() => { if (document.getElementById("central-email-root")) this.render(); });
   },
@@ -1553,8 +1653,9 @@ const CentralEmailApp = {
   },
 
   setAba(id) {
-    this.state.aba = ["fila", "acompanhamento", "wesend"].indexOf(id) >= 0 ? id : "templates";
+    this.state.aba = ["reguas", "fila", "acompanhamento", "wesend"].indexOf(id) >= 0 ? id : "templates";
     this.render();
+    if (this.state.aba === "reguas") this.lerEnviosDoDia().then(() => { if (this.state.aba === "reguas") this.render(); }).catch(() => {});
     if (this.state.aba === "wesend") {
       this.carregarAcompanhamento();
       this.lerCota().then(() => { if (this.state.aba === "wesend") this.render(); });
@@ -1566,7 +1667,7 @@ const CentralEmailApp = {
   abasHtml() {
     const atual = this.state.aba;
     const item = (id, icon, label) => `<button type="button" role="tab" aria-selected="${atual === id}" class="ml-tab ${atual === id ? "is-active" : ""}" onclick="CentralEmailApp.setAba('${id}')"><i data-lucide="${icon}"></i> ${label}</button>`;
-    return `<div class="ml-tabs cem-tabs" role="tablist">${item("templates", "file-text", "Templates")}${item("fila", "send", "Fila do dia")}${item("acompanhamento", "list-checks", "Acompanhamento")}${item("wesend", "stamp", "WeSend")}</div>`;
+    return `<div class="ml-tabs cem-tabs" role="tablist">${window.CentralReguas ? item("reguas", "git-commit-horizontal", "Réguas") : ""}${item("templates", "file-text", "Templates")}${item("fila", "send", "Fila do dia")}${item("acompanhamento", "list-checks", "Acompanhamento")}${item("wesend", "stamp", "WeSend")}</div>`;
   },
 
   /* ---------- Acompanhamento dos e-mails enviados ----------
@@ -2519,7 +2620,8 @@ const CentralEmailApp = {
     const root = document.getElementById("central-email-root");
     if (!root) return;
     const pode = this.podeEditar();
-    const corpo = this.state.aba === "fila"
+    if (this.state.aba === "reguas" && !window.CentralReguas) this.state.aba = "templates";
+    const corpo = this.state.aba === "reguas" ? window.CentralReguas.html(this) : this.state.aba === "fila"
       ? this.filaHtml()
       : (this.state.aba === "acompanhamento"
         ? this.acompanhamentoHtml()
@@ -2548,8 +2650,11 @@ const CentralEmailApp = {
     const janela = window.CentralEmailJanela ? CentralEmailJanela.janelaDe(atual) : { ativa: true, de: "08:00", ate: "18:00" };
     this.fecharModal();
     this.iaReset();
-    const pubAtual = this.publicoDe(atual);
-    const gatilho = atual ? this.gatilhoDe(atual) : "dias_vencido";
+    // "+ Novo aviso" da aba Réguas: já abre com o público e o gatilho da régua.
+    const preset = !atual && this._preset ? this._preset : null;
+    this._preset = null;
+    const pubAtual = this.publicoDe(atual || preset);
+    const gatilho = atual ? this.gatilhoDe(atual) : (preset && preset.gatilho) || "dias_vencido";
     const frequencia = atual ? this.frequenciaDe(atual) : "recorrente";
     // Estado do público enquanto o modal está aberto (as listas de empresa/empreendimento/cidade repintam sozinhas).
     this.pubEd = Object.assign({ aberto: "", busca: {} }, pubAtual);
@@ -2747,7 +2852,7 @@ const CentralEmailApp = {
                   </label>
                   <p class="cem2-nota">Celular: o primeiro celular válido do cadastro. O atendimento abre no Conecta em nome do operador da carteira (se ele não existir lá, o Conecta distribui).</p>
                 </div>
-                ${this.souAdmin() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarDommus()"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.configurarDommus()"><i data-lucide="settings" style="width:14px;height:14px;"></i> Configurar Dommus</button></div>` : ""}
+                ${this.souAdmin() ? `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.testarDommus()"><i data-lucide="plug-zap" style="width:14px;height:14px;"></i> Testar conexão Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.configurarDommus()"><i data-lucide="settings" style="width:14px;height:14px;"></i> Configurar Dommus</button><button type="button" class="btn btn-outline" style="height:30px;font-size:0.76rem;" onclick="CentralEmailApp.simularTemplatesDommus()"><i data-lucide="flask-conical" style="width:14px;height:14px;"></i> Simular templates</button></div>` : ""}
               </div>
               </div>
               </div>
@@ -3701,7 +3806,9 @@ const CentralEmailApp = {
       this.aviso("Informe o e-mail de destino ou escolha E-mails do contrato.");
       return;
     }
-    const anterior = id ? this.achar(id) : null;
+    // 16/12/2026: a aprovação e a régua vêm do banco (outra pessoa pode ter aprovado/ligado depois que esta tela abriu).
+    let anterior = id ? this.achar(id) : null;
+    if (id) { try { const b = await this.lerRemoto(); const x = b && b.find((t) => String(t.id) === String(id)); if (x) anterior = x; } catch (e) {} }
     const quem = this.eu();
     const retornoN = Math.round(Number((document.getElementById("cem-retorno") || {}).value));
     const item = {
@@ -3965,7 +4072,10 @@ const CentralEmailApp = {
 
   /** Administrador: manda o e-mail deste template agora só para este cliente (no e-mail do Sienge). */
   botaoEnviarUm(t, c) {
-    if (!t || !c || !this.souAdmin() || (t.status !== "aprovado" && t.status !== "pendente")) return "";
+    if (!t || !c || !this.podeTestar() || (t.status !== "aprovado" && t.status !== "pendente")) return "";
+    // Back office: só o teste de um cliente (nunca o envio em massa).
+    if (!this.souAdmin() && this.soManual(t)) return "";
+    if (!this.souAdmin()) return `<button type="button" class="btn btn-secondary" title="Envia um TESTE deste template só para este cliente, no e-mail (e WhatsApp) do Sienge. Não conta como notificação." onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar teste para este cliente</button>`;
     // Aguardando aprovação: o administrador pode testar com um cliente antes de aprovar (WeSend e WhatsApp incluídos).
     if (t.status === "pendente") return `<button type="button" class="btn btn-secondary" title="Template aguardando aprovação: envia um teste só para este cliente, no e-mail (e WhatsApp) do Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar teste para este cliente</button>`;
     return `<button type="button" class="btn btn-secondary" title="Enviar este e-mail agora só para este cliente, no e-mail cadastrado no Sienge" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}', { customerId: '${this.esc(c.customerId)}', saleId: '${this.esc(c.saleId)}' })"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar agora para este cliente</button>`;
@@ -4353,7 +4463,8 @@ const CentralEmailApp = {
      O servidor não reenvia para quem já recebeu este template, então clicar de novo não duplica. */
   // soCliente: { customerId, saleId } = envia só para esse cliente da fila (botão da prévia do cliente).
   async forcarEnvio(id, soCliente) {
-    if (!this.souAdmin()) return;
+    if (!this.souAdmin() && !(soCliente && this.souBackOffice())) return;
+    const soTeste = !this.souAdmin();
     const t = this.achar(id);
     if (!t) return;
     const avisar = (msg) => (typeof window.mouraAlert === "function" ? window.mouraAlert(msg) : alert(msg));
@@ -4383,7 +4494,7 @@ const CentralEmailApp = {
     const regua = t.ativo ? "" : "\n\nA régua deste template está desligada: este envio sai mesmo assim, só desta vez.";
     const comCanais = !!(soCliente && t.wesend && t.wesendWhats);
     const pergunta = soCliente
-      ? "Enviar agora \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + ")"
+      ? (soTeste ? "TESTE (não conta como notificação). " : "") + "Enviar agora \"" + t.nome + "\" para " + (pares[0][1].customerName || "este cliente") + " (título " + pares[0][1].saleId + ")"
         + (comCanais ? ", nos canais marcados abaixo (e-mail e celular do cadastro no Sienge)?" : ", no e-mail cadastrado no Sienge?")
         + (jaRecebeu ? "\n\nEste cliente já recebeu este e-mail hoje: vai receber de novo (novo registro no Acompanhamento)." : "") + regua
         + "\n\nDeseja continuar?"
@@ -4431,7 +4542,7 @@ const CentralEmailApp = {
       for (let i = 0; i < itens.length; i += lote) {
         this.progresso("atualizar", { feitos: i, total: itens.length, sub: "Enviando " + Math.min(i + lote, itens.length) + " de " + itens.length + "… não feche esta tela.", cont });
         try {
-          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(Object.assign({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }, canais ? { canais } : {})) });
+          const res = await fetch("/api/central-email-enviar", { method: "POST", headers, body: JSON.stringify(Object.assign({ itens: itens.slice(i, i + lote), forcar: true, reenviar: !!soCliente }, soTeste ? { teste: true } : {}, canais ? { canais } : {})) });
           const body = await res.json().catch(() => null);
           if (!res.ok) {
             cont.erro += itens.slice(i, i + lote).length;
@@ -4601,31 +4712,42 @@ const CentralEmailApp = {
     const lista = id ? this.pendentes().filter((t) => t.id === id) : this.pendentes();
     if (!lista.length) return;
     this.fecharModal();
-    // Cada template pendente com a prévia do e-mail (cliente real da tag) e o botão de aprovar logo acima.
-    const blocos = lista.map((t, i) => `<section class="cem-bloco">
-      <div class="cem-aprova-topo">
-        <div>
+    // 15/12/2026: lista sanfonada. Cada template numa linha; clicar abre a prévia (e fecha a anterior).
+    // A prévia (cliente real da tag) só é montada ao abrir, para a lista abrir rápido.
+    const blocos = lista.map((t, i) => `<section class="cem-bloco cem-acc" id="cem-acc-${i}">
+      <div class="cem-aprova-topo cem-acc-head" role="button" tabindex="0" aria-expanded="false" data-i="${i}">
+        <i data-lucide="chevron-right" class="cem-acc-ico" style="width:16px;height:16px;flex:0 0 auto;"></i>
+        <div style="flex:1;min-width:0;">
           <h4>${this.esc(t.nome)}</h4>
           <p>${this.esc(this.rotuloTag(t.tag))} · ${this.esc(t.diasVencido)} dia(s) depois de vencido${Number(t.diasPagamento) > 0 && this.ehTagComPagto(t.tag) ? " · " + Number(t.diasPagamento) + " dia(s) depois do pagamento" : ""}${t.criadoPorNome ? " · " + this.esc(t.criadoPorNome) : ""}</p>
         </div>
-        <div class="cem-aprova-botoes">
+        <div class="cem-aprova-botoes" onclick="event.stopPropagation()">
           <span id="cem-aprova-extrato-${i}"></span>
           ${this.podeEditar() ? `<button type="button" class="btn btn-outline" title="Abrir o editor deste template para corrigir o texto antes de aprovar" onclick="CentralEmailApp.editarDaAprovacao('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:14px;height:14px;"></i> Editar</button>` : ""}
           <button type="button" class="btn btn-primary" onclick="CentralEmailApp.aprovar('${this.esc(t.id)}')"><i data-lucide="check" style="width:14px;height:14px;"></i> Aprovar texto</button>
         </div>
       </div>
-      <div id="cem-aprova-previa-${i}" class="cem-previa cem-aprova-previa">Carregando a prévia com um cliente da fila…</div>
+      <div id="cem-aprova-previa-${i}" class="cem-previa cem-aprova-previa" hidden>Carregando a prévia com um cliente da fila…</div>
     </section>`).join("");
     const pop = document.createElement("div");
     pop.id = "cem-modal";
     pop.className = "cem-modal";
     pop.innerHTML = `<div class="cem-card cem-card-aviso cem-card-aprova" role="dialog" aria-modal="true" aria-labelledby="cem-titulo">
+      <style>
+        .cem-acc{border:1px solid #e2e8f0;border-radius:10px;margin:0 0 8px;padding:0;overflow:hidden;}
+        .cem-acc-head{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;margin:0;}
+        .cem-acc-head:hover{background:#f8fafc;}
+        .cem-acc.is-open .cem-acc-head{background:#f0fdf4;border-bottom:1px solid #e2e8f0;}
+        .cem-acc-head h4{margin:0;}
+        .cem-acc-head p{margin:2px 0 0;}
+        .cem-acc .cem-aprova-previa{margin:10px 12px 12px;}
+      </style>
       <div class="cem-head">
-        <h3 id="cem-titulo">Aprovar template</h3>
+        <h3 id="cem-titulo">Aprovar template <small style="font-weight:500;color:#64748b;">${lista.length} pendente(s)</small></h3>
         <button type="button" class="btn btn-fechar" id="cem-aprov-fechar">Fechar</button>
       </div>
       <div class="cem-body">
-        <p class="cem-legenda"><strong>Passo 1 de 2: aprovar o texto.</strong> Depois de aprovado, o template aparece com "✓ Aprovado" e o interruptor da coluna <strong>2. Régua</strong> libera: é nele que você liga a régua para os e-mails começarem a sair.</p>
+        <p class="cem-legenda"><strong>Passo 1 de 2: aprovar o texto.</strong> Clique no template para ver a prévia. Depois de aprovado, ele aparece com "✓ Aprovado" e o interruptor da coluna <strong>2. Régua</strong> libera: é nele que você liga a régua para os e-mails começarem a sair.</p>
         ${blocos}
       </div>
     </div>`;
@@ -4634,8 +4756,11 @@ const CentralEmailApp = {
       try { sessionStorage.setItem("crm_cem_aprov_sessao", "1"); } catch (e) {}
       this.fecharModal();
     });
-    if (window.lucide && lucide.createIcons) lucide.createIcons();
-    lista.forEach(async (t, i) => {
+    const carregados = {};
+    const carregar = async (i) => {
+      if (carregados[i]) return;
+      carregados[i] = true;
+      const t = lista[i];
       let html;
       let cliente = null;
       try { const p = await this.previaTemplate(t); html = p.html; cliente = p.cliente; } catch (e) { html = "Não foi possível montar a prévia agora."; }
@@ -4647,7 +4772,29 @@ const CentralEmailApp = {
         ext.innerHTML = this.botaoExtrato(cliente);
         if (window.lucide && lucide.createIcons) lucide.createIcons();
       }
+    };
+    const alternar = (i) => {
+      pop.querySelectorAll(".cem-acc").forEach((sec) => {
+        const j = Number(sec.id.replace("cem-acc-", ""));
+        const abrir = j === i && !sec.classList.contains("is-open");
+        sec.classList.toggle("is-open", abrir);
+        const head = sec.querySelector(".cem-acc-head");
+        if (head) head.setAttribute("aria-expanded", abrir ? "true" : "false");
+        const prev = sec.querySelector(".cem-aprova-previa");
+        if (prev) prev.hidden = !abrir;
+        const ico = sec.querySelector(".cem-acc-ico");
+        if (ico) ico.style.transform = abrir ? "rotate(90deg)" : "";
+        if (abrir) { carregar(j); sec.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+      });
+    };
+    pop.querySelectorAll(".cem-acc-head").forEach((h) => {
+      const i = Number(h.getAttribute("data-i"));
+      h.addEventListener("click", () => alternar(i));
+      h.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); alternar(i); } });
     });
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+    // Um só pendente: já abre.
+    if (lista.length === 1) alternar(0);
   },
 
   async aprovar(id) {
@@ -4813,50 +4960,19 @@ const CentralEmailApp = {
     this.pintarPainelRegua();
   },
 
+  /** Configurações › Régua de Cobrança: os templates saíram daqui (16/12/2026); fica só o link para a Central de Comunicados › Réguas. */
   pintarPainelRegua() {
     const root = document.getElementById("regua-email-templates");
     if (!root) return;
-    const reenviar = this.tagReenviar();
-    const linhas = this.state.templates.map((t) => {
-      const gente = (window.rawClientList || []).length ? this.clientesDoTemplate(t) : null;
-        const leva = Number(t.tag) === reenviar && gente
-        ? `<div style="margin-top:4px;font-size:0.75rem;color:#9a3412;">${gente.length} título(s) entram neste disparo.${this.excecao41Hoje() ? " Hoje também entra quem está com 41 dias." : ""}</div>`
-        : "";
-      return `<tr>
-        <td>${this.esc(t.nome)}${leva}</td>
-        <td>${this.esc(this.rotuloTag(t.tag))}</td>
-        <td>${this.esc(t.diasVencido)}</td>
-        <td>${this.esc(this.situacao(t))}</td>
-        <td class="is-right"><button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${this.esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button></td>
-      </tr>`;
-    }).join("");
-    const fila = (window.rawClientList || []).length
-      ? ""
-      : `<p style="margin:0 0 12px;font-size:0.8rem;color:#64748b;">Abra a Fila de Cobrança nesta sessão para ver quantos títulos entram no disparo.</p>`;
+    const n = this.state.templates.length;
+    const ligados = this.state.templates.filter((t) => t.status === "aprovado" && t.ativo).length;
     root.innerHTML = `
-      <div style="border:1px solid #e2e8f0;border-radius:12px;background:#fff;overflow:hidden;">
-        <div style="padding:14px 16px 10px;">
-          <h3 style="font-size:1.05rem;color:#1e293b;margin:0 0 8px;display:flex;align-items:center;gap:8px;">
-            <i data-lucide="mail" style="color:var(--color-primary);width:18px;height:18px;"></i> Templates da régua
-          </h3>
-          <p style="margin:0 0 8px;font-size:0.85rem;color:#475569;line-height:1.45;">Para teste. O olho abre o e-mail com o cliente de exemplo, o mesmo texto que sai no envio.</p>
-          <p style="margin:0;font-size:0.85rem;color:#475569;line-height:1.45;">Acordo judicial quebrado: o e-mail sai aos 31 dias de atraso. Só em 23/11/2026 também sai para quem está com 41 dias. Depois do envio, como no Sienge o título não está sub judice, a tag da fila passa a <strong>Acordo Judicial - Alterar p/ Sub judice Sienge</strong>. O envio sai quando o template está aprovado e a régua ligada.</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;padding:12px 16px;">
+        <div style="display:flex;align-items:center;gap:10px;font-size:0.88rem;color:#334155;">
+          <i data-lucide="megaphone" style="color:var(--color-primary);width:18px;height:18px;"></i>
+          <span>Os avisos aos clientes agora ficam na <strong>Central de Comunicados › Réguas</strong>${n ? ` (${n} aviso(s), ${ligados} ligado(s))` : ""}.</span>
         </div>
-        <div style="padding:0 16px 16px;">
-          ${fila}
-          <div class="table-container">
-            <table class="custom-table" style="font-size:0.85rem;">
-              <thead><tr>
-                <th style="background:#004E33;color:#fff;">Template</th>
-                <th style="background:#004E33;color:#fff;">Tag</th>
-                <th style="background:#004E33;color:#fff;">Dias vencido</th>
-                <th style="background:#004E33;color:#fff;">Régua</th>
-                <th style="background:#004E33;color:#fff;text-align:right;">Ações</th>
-              </tr></thead>
-              <tbody>${linhas || `<tr><td colspan="5">Nenhum template gravado. O texto fica na Central de e-mail.</td></tr>`}</tbody>
-            </table>
-          </div>
-        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="CentralEmailApp.state.aba='reguas';switchTab('central-email','Central de Comunicados')"><i data-lucide="external-link" style="width:14px;height:14px;"></i> Abrir</button>
       </div>`;
     if (window.lucide) window.lucide.createIcons({ root: root });
   }

@@ -78,6 +78,14 @@
         .ovt-in:focus { outline:none; border-color:var(--ovt-verde); box-shadow:0 0 0 1px var(--ovt-verde); }
         .ovt-in:disabled { background:#f4f7f5; color:#6b8474; }
         .ovt-in.sm { height:32px; font-size:0.8rem; padding:0 8px; }
+        .ovt-filtros { display:flex; align-items:center; gap:8px 10px; margin-top:6px; flex-wrap:wrap; }
+        .ovt-filtros .ovt-rot { font-size:0.85rem; color:#6b8474; white-space:nowrap; margin-left:8px; }
+        .ovt-filtros .ovt-rot:first-child { margin-left:0; }
+        .ovt-filtros select.ovt-pill { height:32px; padding:0 8px; font-size:0.8rem; }
+        .ovt-filtros span.ovt-pill { height:32px; display:inline-flex; align-items:center; padding:0 10px; box-sizing:border-box; }
+        .ovt-filtros .ml-sel-combo input { height:32px; font-size:0.8rem; padding:0 10px; }
+        .ovt-filtros .ml-sel-seta { width:32px; height:32px; }
+        .ovt-filtros .ml-sel-chevron { top:8px; }
         .ovt-g { display:grid; gap:16px; } .ovt-g2 { grid-template-columns:repeat(2,minmax(0,1fr)); } .ovt-g3 { grid-template-columns:repeat(3,minmax(0,1fr)); } .ovt-g4 { grid-template-columns:repeat(4,minmax(0,1fr)); }
         .ovt-c2 { grid-column:span 2; }
         @media (max-width:900px) { .ovt-g2,.ovt-g3,.ovt-g4 { grid-template-columns:1fr; } .ovt-c2 { grid-column:auto; } }
@@ -152,6 +160,8 @@
       if (this.aberto && this.apoio === ap) this.render();
     },
     curvaId(c) { return c && c.orion_id != null ? c.orion_id : c ? c.nome : ""; },
+    /** Curva do cadastro que serve à viabilidade aberta: as gerais e as criadas para o próprio empreendimento (viab_raiz = família). */
+    curvaDaFamilia(c) { if (!c || !c.viab_raiz) return true; const d = this.aberto && this.aberto.doc; return !!d && String(c.viab_raiz) === String(d.versao_de || d._id); },
     indiceId(x, i) { return x && x.orion_id != null ? x.orion_id : "i" + i; },
 
     /* ---------- estado da tela ---------- */
@@ -284,8 +294,8 @@
       const e = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
       const sel = (campo, lista, atual, titulo) => ro ? `<span class="ovt-pill ou">${e(atual || "—")}</span>`
         : `<select class="ovt-in sm" style="width:auto;min-width:130px" title="${e(titulo)}" onchange="OrionViabilidadesApp.mudarNegociacao('${campo}', this.value)">${atual ? "" : '<option value="" selected>—</option>'}${lista.concat(atual && lista.indexOf(atual) < 0 ? [atual] : []).map((x) => `<option ${x === atual ? "selected" : ""}>${e(x)}</option>`).join("")}</select>`;
-      return `<span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Etapa da negociação:</span>${sel("etapa_negociacao", this.ETAPAS_NEGOCIACAO, d.etapa_negociacao, "Etapa da negociação do terreno (pipeline do Book de resultados)")}
-        <span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Temperatura:</span>${sel("temperatura", this.TEMPERATURAS, d.temperatura, "Chance de fechar o negócio (pipeline do Book de resultados)")}`;
+      return `<span class="ovt-rot">Etapa da negociação:</span>${sel("etapa_negociacao", this.ETAPAS_NEGOCIACAO, d.etapa_negociacao, "Etapa da negociação do terreno (pipeline do Book de resultados)")}
+        <span class="ovt-rot">Temperatura:</span>${sel("temperatura", this.TEMPERATURAS, d.temperatura, "Chance de fechar o negócio (pipeline do Book de resultados)")}`;
     },
     async mudarNegociacao(campo, novo) {
       if (this.leitura() || ["etapa_negociacao", "temperatura"].indexOf(campo) < 0) return;
@@ -371,8 +381,11 @@
       } catch (e) { window.alert("Erro ao adicionar fase. " + (e.message || "")); }
       this.render();
     },
-    async salvarTaxaVpl(v) {
+    /** 11/12/2026: a taxa aparece com no máximo 4 casas depois da vírgula. O valor gravado continua como foi digitado. */
+    taxaTela(v) { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString("pt-BR", { maximumFractionDigits: 4, useGrouping: false }) : String(v || ""); },
+    async salvarTaxaVpl(v, campo) {
       const n = NUM(v) || 12;
+      if (campo) campo.value = this.taxaTela(n);
       if (n === Number(this.aberto.doc.taxa_desconto_vpl)) return;
       await this.gravarCapa({ taxa_desconto_vpl: n }, "Erro ao salvar campo global.");
     },
@@ -384,7 +397,7 @@
     /** Obra vinculada na capa: seletor único padrão (MlSelectUnico), com "Nenhuma" no topo. Grava o mesmo obra_cc.
      *  O bind roda logo depois que o cabeçalho entra na tela (microtarefa). */
     obraSelHtml(lista, atual) {
-      const html = MlSelectUnico.html({ id: "ovt-obra-sel", items: lista.map((o) => ({ id: String(o.cc), label: `${o.nome || ""}${o.acompanhar ? " (já acompanha)" : ""}` })), selectedId: String(atual || ""), todos: { id: "", label: "Nenhuma — continua como Land Bank" }, largura: "420px", placeholder: "Digite o código ou nome da obra..." });
+      const html = MlSelectUnico.html({ id: "ovt-obra-sel", items: lista.map((o) => ({ id: String(o.cc), label: `${o.nome || ""}${o.acompanhar ? " (já acompanha)" : ""}` })), selectedId: String(atual || ""), todos: { id: "", label: "Nenhuma — continua como Land Bank" }, largura: "320px", placeholder: "Digite o código ou nome da obra..." });
       Promise.resolve().then(() => {
         if (!document.getElementById("ovt-obra-sel")) return;
         if (window.lucide) window.lucide.createIcons();
@@ -408,11 +421,12 @@
       const rotObra = (o) => `${o.cc} - ${o.nome || ""}`;
       const lista = obras.filter((o) => o.cc && (!o.acompanhar || String(o.cc) === String(d.obra_cc || ""))).sort((a, b) => String(a.cc).localeCompare(String(b.cc)));
       if (d.obra_cc && !sel) lista.unshift({ cc: d.obra_cc, nome: d.obra_cc_nome || "" });
-      const obra = `<div style="display:flex;flex-direction:column;gap:2px;margin-top:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:0.85rem;color:#6b8474;white-space:nowrap">Obra no acompanhamento:</span>
-          ${ro ? `<span style="font-size:0.75rem;color:#1c2e24">${sel || d.obra_cc ? e(rotObra(sel || { cc: d.obra_cc, nome: d.obra_cc_nome })) : "Nenhuma"}</span>`
+      // 11/12/2026: a obra fica na mesma linha dos outros campos; a frase de ajuda virou a dica (passar o mouse).
+      const dicaObra = sel && sel.acompanhar ? "Esta obra já está no acompanhamento. O Land Bank não aparece na lista." : "Quando esta obra for marcada para acompanhar, o Land Bank sai da lista.";
+      const obra = `<span class="ovt-rot" title="${e(dicaObra)}">Obra no acompanhamento:</span><span title="${e(dicaObra)}" style="display:inline-flex">
+          ${ro ? `<span class="ovt-pill ou">${sel || d.obra_cc ? e(rotObra(sel || { cc: d.obra_cc, nome: d.obra_cc_nome })) : "Nenhuma"}</span>`
             : window.MlSelectUnico ? this.obraSelHtml(lista, d.obra_cc)
-            : `<select class="ovt-in sm" style="min-width:280px;max-width:560px;width:auto" onchange="OrionViabilidadesApp.salvarObra(this.value)"><option value="">Nenhuma — continua como Land Bank</option>${lista.map((o) => `<option value="${e(o.cc)}" ${String(o.cc) === String(d.obra_cc || "") ? "selected" : ""}>${e(rotObra(o))}${o.acompanhar ? " (já acompanha)" : ""}</option>`).join("")}</select>`}</div>
-          <div style="font-size:11px;color:${sel && sel.acompanhar ? "#6b8474" : "#9bb0a3"}">${sel && sel.acompanhar ? "Esta obra já está no acompanhamento. O Land Bank não aparece na lista." : "Quando esta obra for marcada para acompanhar, o Land Bank sai da lista."}</div></div>`;
+            : `<select class="ovt-in sm" style="min-width:240px;max-width:420px;width:auto" onchange="OrionViabilidadesApp.salvarObra(this.value)"><option value="">Nenhuma — continua como Land Bank</option>${lista.map((o) => `<option value="${e(o.cc)}" ${String(o.cc) === String(d.obra_cc || "") ? "selected" : ""}>${e(rotObra(o))}${o.acompanhar ? " (já acompanha)" : ""}</option>`).join("")}</select>`}</span>`;
       const fluxo = ro ? "" : d.status === "Rascunho" ? `<button type="button" class="ovt-btn azul" onclick="OrionViabilidadesApp.mudarStatusOrion('Em Andamento')">🕒 Iniciar Análise</button>`
         : d.status === "Em Andamento" ? `<button type="button" class="ovt-btn ambar" onclick="OrionViabilidadesApp.mudarStatusOrion('Em Aprovação')">🕒 Solicitar Aprovação</button>`
         : d.status === "Em Aprovação" ? `<button type="button" class="ovt-btn out" onclick="OrionViabilidadesApp.mudarStatusOrion('Em Andamento')">↺ Retornar</button><button type="button" class="ovt-btn verde" onclick="OrionViabilidadesApp.mudarStatusOrion('Aprovado')">✔ Aprovar Projeto</button>`
@@ -422,16 +436,16 @@
           <div style="display:flex;align-items:flex-start;gap:14px">
             <button type="button" class="ovt-voltar" title="Voltar" onclick="OrionViabilidadesApp.voltarLista()">←</button>
             <div>${titulo}
-              <div style="display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap"><span style="font-size:0.85rem;color:#6b8474">Status:</span>${status}${d.versao_de ? `<span class="ovt-pill nv">Nova Versão</span>` : ""}
-                <span style="font-size:0.85rem;color:#6b8474;margin-left:8px">Status do Empreendimento:</span>${ro ? `<span class="ovt-pill ou">${e(d.status_landbank || "—")}</span>` : `<select class="ovt-in sm" style="width:auto;min-width:150px" title="Fase do empreendimento (Land Bank). Não muda a aprovação da viabilidade." onchange="OrionViabilidadesApp.mudarStatusEmpreendimento(this.value)">${d.status_landbank ? "" : '<option value="" selected>—</option>'}${this.STATUS_EMPREENDIMENTO.concat(d.status_landbank && this.STATUS_EMPREENDIMENTO.indexOf(d.status_landbank) < 0 ? [d.status_landbank] : []).map((x) => `<option ${x === d.status_landbank ? "selected" : ""}>${e(x)}</option>`).join("")}</select>`}
-                ${this.htmlNegociacao(d, ro)}</div>
-              ${obra}</div></div>
+              <div class="ovt-filtros"><span class="ovt-rot">Status:</span>${status}${d.versao_de ? `<span class="ovt-pill nv">Nova Versão</span>` : ""}
+                <span class="ovt-rot">Status do Empreendimento:</span>${ro ? `<span class="ovt-pill ou">${e(d.status_landbank || "—")}</span>` : `<select class="ovt-in sm" style="width:auto;min-width:150px" title="Fase do empreendimento (Land Bank). Não muda a aprovação da viabilidade." onchange="OrionViabilidadesApp.mudarStatusEmpreendimento(this.value)">${d.status_landbank ? "" : '<option value="" selected>—</option>'}${this.STATUS_EMPREENDIMENTO.concat(d.status_landbank && this.STATUS_EMPREENDIMENTO.indexOf(d.status_landbank) < 0 ? [d.status_landbank] : []).map((x) => `<option ${x === d.status_landbank ? "selected" : ""}>${e(x)}</option>`).join("")}</select>`}
+                ${this.htmlNegociacao(d, ro)}
+                ${obra}</div></div></div>
           <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
             ${ro ? "" : `<button type="button" class="ovt-btn outv" onclick="OrionViabilidadesApp.gerarNovoCenario()">⧉ Gerar Novo Cenário</button>${d.versao_de ? `<button type="button" class="ovt-btn red" onclick="OrionViabilidadesApp.excluirCenario()">🗑 Excluir Cenário</button>` : ""}`}
             ${fluxo}
             <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;cursor:pointer"><input type="checkbox" style="width:16px;height:16px;accent-color:#105436" ${d.tem_multiplas_fases ? "checked" : ""} ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.alternarMultiplasFases()"><span style="font-weight:500;color:#1c2e24">Tem Múltiplas Fases?</span></label>
             <div style="width:1px;height:32px;background:#dfe9e3;margin:0 4px"></div>
-            <div style="display:flex;align-items:center;gap:8px"><span style="font-size:0.85rem;font-weight:500;color:#1c2e24">Taxa VPL/AVP (% a.a.):</span><input class="ovt-in sm" style="width:80px" value="${e(String(d.taxa_desconto_vpl || 12).replace(".", ","))}" ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.salvarTaxaVpl(this.value)"></div>
+            <div style="display:flex;align-items:center;gap:8px"><span style="font-size:0.85rem;font-weight:500;color:#1c2e24">Taxa VPL/AVP (% a.a.):</span><input class="ovt-in sm" style="width:90px" value="${e(this.taxaTela(d.taxa_desconto_vpl || 12))}" title="Mostra até 4 casas; o cálculo usa a taxa como foi digitada." ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.salvarTaxaVpl(this.value, this)"></div>
             <label style="display:flex;align-items:center;gap:6px;font-size:0.8rem;cursor:pointer" title="Ligado: o VPL desconta também o 1º mês, como a função VPL do Excel nas planilhas de viabilidade. Desligado: como o Órion, o 1º mês entra sem desconto."><input type="checkbox" style="width:16px;height:16px;accent-color:#105436" ${d.vpl_desconta_mes1 ? "checked" : ""} ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.gravarCapa({ vpl_desconta_mes1: this.checked }, 'Erro ao salvar campo global.')"><span style="color:#1c2e24">VPL como no Excel (desconta o 1º mês)</span></label>
           </div></div>
         ${d.tem_multiplas_fases ? `<div class="ovt-fases"><span style="font-size:0.85rem;font-weight:600;color:#1c2e24;margin-left:6px">Fase Atual:</span>${fases.map((f, i) => `<button type="button" class="ovt-btn ${i === this.aberto.fase ? "prim" : "out"}" onclick="OrionViabilidadesApp.irFase(${i})">${e(f.nome || "Fase " + (i + 1))}</button>`).join("")}${ro ? "" : `<button type="button" class="ovt-btn" style="margin-left:auto;color:#1c2e24" onclick="OrionViabilidadesApp.adicionarFase()">+ Adicionar Fase</button>`}</div>` : ""}`;
@@ -743,7 +757,7 @@
           ${String(c.nome || "").toUpperCase() !== "A VISTA" ? `<div style="display:flex;gap:16px;align-items:center;font-size:0.75rem;color:#4a6355;margin-top:4px;background:#f4f7f5;padding:8px;border-radius:4px"><span style="display:flex;align-items:center;gap:8px"><b style="font-weight:500">Entrada (%):</b><input class="ovt-in sm" style="width:64px;height:24px;text-align:right" placeholder="0" data-k="cd.${i}.pe" value="${e(c.perc_entrada ? String(c.perc_entrada).replace(".", ",") : "")}" ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.condicaoSet(${i},'perc_entrada',this.value,'num')"></span><span style="display:flex;align-items:center;gap:8px"><b style="font-weight:500">Parcelas Entrada:</b><input class="ovt-in sm" style="width:48px;height:24px;text-align:right" placeholder="1" data-k="cd.${i}.pa" value="${e(c.parcelas_entrada || "")}" ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.condicaoSet(${i},'parcelas_entrada',this.value,'int1')"></span><span style="display:flex;align-items:center;gap:8px" title="Deixe em branco para usar a taxa única da viabilidade"><b style="font-weight:500">Juros do plano (% a.a.):</b><input class="ovt-in sm" style="width:64px;height:24px;text-align:right" placeholder="—" data-k="cd.${i}.tj" value="${e(c.taxa_juros_aa == null ? "" : String(c.taxa_juros_aa).replace(".", ","))}" ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.condicaoSet(${i},'taxa_juros_aa',this.value,'numnull')"></span></div>` : ""}</div>`).join("") : "";
       const nCol = Math.max(this.ov.colunas, ...(plano ? plano.condicoes.map((c) => ((c.curve_json || {}).meses || []).length) : [0]));
       const somaLotes = plano ? plano.condicoes.reduce((s, c) => s + ((c.curve_json || {}).meses || []).reduce((a, b) => a + (Number(b) || 0), 0), 0) : 0;
-      const curvasRec = (ap.curvas || []).filter((c) => c.classificacao === "Receita");
+      const curvasRec = (ap.curvas || []).filter((c) => c.classificacao === "Receita" && this.curvaDaFamilia(c));
       const matriz = plano ? `<div style="margin-top:48px;background:#fff;border:1px solid #dfe9e3;border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.05);overflow:hidden">
           <div style="padding:16px 24px;border-bottom:1px solid #dfe9e3;display:flex;justify-content:space-between;align-items:center;background:#f4f7f5;flex-wrap:wrap;gap:16px">
             <div><div style="font-size:1.1rem;font-weight:700;color:#1c2e24">Velocidade de Vendas (Matriz de Lotes)</div><div style="font-size:0.85rem;color:#6b8474">Distribua os lotes no tempo ou aplique uma curva padrão automaticamente.</div></div>
