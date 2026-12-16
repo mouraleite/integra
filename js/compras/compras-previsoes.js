@@ -1956,6 +1956,7 @@ const ComprasPrevisoesApp = {
     // Substituídos só existem fora de "Em aberto": troca a situação para Todos.
     if (s.card === this.GROUPS.SUBSTITUIDOS && (s.status === "aberto" || s.status === "pago" || s.status === "nf")) s.status = "todos";
     if (s.card === this.GROUPS.PAGOS && s.status !== "pago" && s.status !== "todos") s.status = "todos";
+    this.applyFilters();
     this.renderPage();
   },
 
