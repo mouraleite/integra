@@ -419,7 +419,50 @@
     };
   }
 
+  /** "Pedir resposta da área" da Possível classificação (aba Resumo do Acompanhamento por área, 16/12/2026, item 4 aprovado):
+   * abre o registro da reclassificação já preenchido (onde está, onde deveria estar, observação); a Controladoria escolhe o
+   * departamento e o mês. Grava com origem { tela: "possivel_classificacao", chave, ano } para a aba achar a resposta. */
+  async function registrarDe(pre, aoFim) {
+    if (!App.podeVer()) return toast('Só a Controladoria registra reclassificação.', 'error');
+    const dep = await window.OrionStore.ler('departamentos', null);
+    const cad = dep && dep.itens ? dep.itens : null;
+    const deps = ((cad && cad.departamentos) || []).filter((d) => d.ativo !== false && !d.residual).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const d = new Date(), mes = pre.mes || (d.getFullYear() + '-' + pad(d.getMonth() + 1));
+    let ov = document.getElementById('nct-rec-ov');
+    if (!ov) { ov = document.createElement('div'); ov.id = 'nct-rec-ov'; ov.className = 'modal-overlay mlj-ov'; document.body.appendChild(ov); }
+    ov.style.display = 'flex';
+    const campo = (r, h) => `<label style="display:block;font-weight:600;margin:10px 0 4px;font-size:.85rem">${r}</label>${h}`;
+    const inp = 'style="width:100%;box-sizing:border-box;height:40px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit"';
+    ov.innerHTML = `<div class="modal-box mlj-box" role="dialog" aria-modal="true" style="width:min(620px,94vw);padding:0;display:flex;flex-direction:column">
+      <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Pedir resposta da área</h3><button type="button" class="btn btn-fechar" data-x>Fechar</button></div>
+      <div style="padding:4px 20px 8px;font-size:.88rem;line-height:1.45">
+        <div style="color:#64748b">Vai para Central › Reclassificações e para a Minha área do departamento, que responde "Está certo" ou "Precisa reclassificar".</div>
+        ${campo('Departamento que responde', `<select id="nct-pd" ${inp}><option value="">Escolha…</option>${deps.map((x) => `<option value="${esc(x.id)}"${String(x.id) === String(pre.depId || '') ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`)}
+        ${campo('Mês', `<input id="nct-pm" type="month" value="${esc(mes)}" ${inp}>`)}
+        ${campo('Onde está', `<input id="nct-pde" value="${esc(pre.de || '')}" ${inp}>`)}
+        ${campo('Onde deveria estar (sugestão)', `<input id="nct-ppa" value="${esc(pre.para || '')}" ${inp}>`)}
+        ${campo('Observação', `<input id="nct-pob" value="${esc(pre.obs || '')}" ${inp}>`)}
+        <div id="nct-err" style="color:#b91c1c;font-size:.82rem;min-height:1em;margin-top:6px"></div></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 20px 16px"><button type="button" class="btn btn-outline" data-x style="height:40px">Cancelar</button><button type="button" class="btn btn-primary" data-ok style="height:40px">Registrar</button></div></div>`;
+    const fechar = () => { ov.style.display = 'none'; ov.innerHTML = ''; };
+    ov.querySelectorAll('[data-x]').forEach((b) => { b.onclick = fechar; });
+    ov.onmousedown = (e) => { if (e.target === ov) fechar(); };
+    ov.querySelector('[data-ok]').onclick = async () => {
+      const v = (id) => document.getElementById(id).value, depId = v('nct-pd');
+      if (!depId) { document.getElementById('nct-err').textContent = 'Escolha o departamento.'; return; }
+      if (!String(v('nct-pde')).trim()) { document.getElementById('nct-err').textContent = 'Diga onde o valor está hoje.'; return; }
+      const nome = (deps.find((x) => String(x.id) === String(depId)) || {}).nome || String(depId);
+      try {
+        await alterar(CH_REC, (it) => it.push({ id: novoId('x'), departamentoId: depId, departamento: nome, mes: v('nct-pm'), de: String(v('nct-pde')).trim(), para: String(v('nct-ppa') || '').trim(), valor: 0, obs: String(v('nct-pob') || ''), situacao: 'aberto', por: email(), em: new Date().toISOString(),
+          origem: { tela: 'possivel_classificacao', chave: pre.chave || '', ano: pre.ano || null } }));
+        fechar(); toast('Reclassificação registrada. A área vê na Minha área.');
+        if (App.D) App.carregar();
+        if (typeof aoFim === 'function') aoFim();
+      } catch (e) { document.getElementById('nct-err').textContent = e.message || String(e); }
+    };
+  }
+
   window.OrionNovoCentralApp = App;
-  window.OrionNovoCentral = { responder, lerReclassificacoes: async () => (await lerLista(CH_REC)).itens.filter((x) => !x.excluido), podeResponder: (r, cad) => App.podeResponder(r, cad) };
+  window.OrionNovoCentral = { responder, registrarDe, podeRegistrar: () => App.podeVer(), lerReclassificacoes: async () => (await lerLista(CH_REC)).itens.filter((x) => !x.excluido), podeResponder: (r, cad) => App.podeResponder(r, cad) };
   document.addEventListener('tabChanged', (e) => { if (e.detail === TAB) App.abrir(); });
 })();

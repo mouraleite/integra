@@ -638,7 +638,9 @@
         const filhos = prods.filter((q) => q !== p && q.nome.indexOf(p.nome + " - ") === 0 && q.n.pagoAte > 0 && q.n.orcAte < LIM / 10);
         const pg = filhos.reduce((s, q) => s + q.n.pagoAte, 0);
         // clique (16/12/2026): o principal abre a janela do produto; a linha ↳ abre os outros centros do produto, para ver os títulos
-        if (filhos.length && pg > LIM / 5) it.push({ peso: p.n.orcAte, l: [abre([`${this.esc(p.nome)} <small>(principal)</small>`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], "produto", p.nome),
+        const sub = [...new Set(filhos.map((q) => q.nome.slice(p.nome.length + 3)))];
+        const pedP = { chave: `prod|${p.nome}`, de: `${p.nome} (principal): orçado sem realizado até ${this.mesAte()}; realizado em ${sub.join(", ")}`, para: `Orçado e realizado no mesmo centro do ${p.nome}`, obs: "Da Possível classificação (Acompanhamento por área)" };
+        if (filhos.length && pg > LIM / 5) it.push({ ped: pedP, peso: p.n.orcAte, l: [abre([`${this.esc(p.nome)} <small>(principal)</small>${this.seloRec(pedP)}`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], "produto", p.nome),
           Object.assign([`&nbsp;↳ ${[...new Set(filhos.map((q) => q.nome.slice(p.nome.length + 3)))].map((x) => this.esc(x)).join(", ")}`, this.fM(filhos.reduce((s, q) => s + q.n.orcAte, 0)), this.fM(pg)], { cls: "sub", tit: "Abrir os outros centros do produto (planos e títulos)", on: `${NOME}.abrirSubprodutos(${this.esc(JSON.stringify(String(p.nome)))})` })] });
       });
       // mesmo plano: orçado em centros sem pagamento × pago em centros sem orçado
@@ -656,12 +658,51 @@
         const l = porPl[k].l, semPg = l.filter((z) => z.n.orcAte > LIM && z.n.pagoAte < z.n.orcAte * 0.1), semOrc = l.filter((z) => z.n.pagoAte > LIM && z.n.orcAte < LIM / 10);
         if (!semPg.length || !semOrc.length) return;
         const o = semPg.reduce((s, z) => s + z.n.orcAte, 0), pg = semOrc.reduce((s, z) => s + z.n.pagoAte, 0);
-        it.push({ peso: Math.min(o, pg), l: [abre([`${this.esc(nomePl[k] || k)}: orçado em ${[...new Set(semPg.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], "plano", nomePl[k] || k), abre([`&nbsp;↳ realizado em ${[...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)], "plano", nomePl[k] || k, "sub")] });
+        const ccO = [...new Set(semPg.map((z) => this.nomeCurto(z.cc)))], ccR = [...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))];
+        const pedL = { chave: `plano|${k}|${ccO.slice().sort().join(",")}`, de: `${nomePl[k] || k}: orçado em ${ccO.join(", ")}; realizado em ${ccR.join(", ")} (até ${this.mesAte()})`, para: `${nomePl[k] || k} no mesmo centro para orçado e realizado`, obs: "Da Possível classificação (Acompanhamento por área)" };
+        it.push({ ped: pedL, peso: Math.min(o, pg), l: [abre([`${this.esc(nomePl[k] || k)}: orçado em ${ccO.map((x) => this.esc(x)).join(", ")}${this.seloRec(pedL)}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], "plano", nomePl[k] || k), abre([`&nbsp;↳ realizado em ${[...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)], "plano", nomePl[k] || k, "sub")] });
       });
-      it.sort((x, y) => y.peso - x.peso);
+      // "Está certo" respondido pela área não volta como novo: fica no fim, com o selo (16/12/2026, item 4)
+      const certo = (x) => { const r = this.recDe(x.ped); return r && r.resposta === "certo" ? 1 : 0; };
+      it.sort((x, y) => certo(x) - certo(y) || y.peso - x.peso);
+      if (this._recs === undefined) this.lerRecs();
       const rows = [];
       it.slice(0, 4).forEach((x) => x.l.forEach((r) => rows.push(r)));
       return this.card("Possível classificação", rows.length ? this.tab(["", "Orçado", "Realizado"], rows) : `<div class="oab-mini">Nada que pareça orçado num lugar e pago noutro.</div>`, `orçado num lugar, realizado em outro · até ${this.mesAte()} · clique para ver os títulos e confirmar com a área`);
+    },
+    /* ---------- Possível classificação ligada às Reclassificações da Central (16/12/2026, item 4 aprovado pelo Marcelo) ---------- */
+    lerRecs() {
+      const NC = window.OrionNovoCentral;
+      if (!NC || this._recsLendo) return;
+      this._recsLendo = true;
+      NC.lerReclassificacoes().then((l) => { this._recs = l || []; }, () => { this._recs = []; }).then(() => { this._recsLendo = false; if (this.abaN === "resumo" && this.dados && !this._escopo) this.render(); });
+    },
+    /** Reclassificação mais recente registrada a partir deste item (mesma chave e ano). */
+    recDe(ped) {
+      if (!ped || !this._recs) return null;
+      return this._recs.filter((r) => r.origem && r.origem.tela === "possivel_classificacao" && r.origem.chave === ped.chave && Number(r.origem.ano) === Number(this.ano))
+        .sort((a, b) => String(b.em).localeCompare(String(a.em)))[0] || null;
+    },
+    seloRec(ped) {
+      const r = this.recDe(ped), st = "display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;font-size:10px;font-weight:700;vertical-align:1px;white-space:nowrap";
+      if (r) {
+        const quem = r.respondido_em ? ` · ${new Date(r.respondido_em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : "";
+        const dica = `${r.departamento}${r.comentario ? ": " + r.comentario : ""}`;
+        if (r.resposta === "certo") return `<span style="${st};background:#dcfce7;color:#166534" title="${this.esc(dica)}">Está certo · ${this.esc(r.departamento)}${quem}</span>`;
+        if (r.resposta === "reclassificar") return `<span style="${st};background:#fee2e2;color:#991b1b" title="${this.esc(dica)}">Reclassificar · ${this.esc(r.departamento)}${quem}</span>`;
+        return `<span style="${st};background:#fef3c7;color:#92400e" title="Registrado em Central › Reclassificações; a área responde pela Minha área">Esperando a área · ${this.esc(r.departamento)}</span>`;
+      }
+      const NC = window.OrionNovoCentral;
+      if (!NC || !NC.podeRegistrar || !NC.podeRegistrar()) return "";
+      (this._peds = this._peds || {})[ped.chave] = ped;
+      return `<a href="#" style="margin-left:6px;font-size:11px;color:#1b8253;white-space:nowrap" title="Registra em Central › Reclassificações; o departamento responde se está certo" onclick="event.stopPropagation();${NOME}.pedirRec(${this.esc(JSON.stringify(ped.chave))});return false">Pedir resposta da área</a>`;
+    },
+    pedirRec(chave) {
+      const ped = (this._peds || {})[chave], NC = window.OrionNovoCentral;
+      if (!ped || !NC) return;
+      const s = (this.areasSel || []).filter((x) => x !== "__nenhum__"), dep = s.length === 1 ? s[0] : (this.dept && this.dept !== "TODOS" ? this.dept : "");
+      const c = this.corteTela(), mes = c ? `${this.ano}-${String(c).padStart(2, "0")}` : "";
+      NC.registrarDe(Object.assign({}, ped, { ano: Number(this.ano), depId: dep, mes }), () => { this._recs = undefined; this.lerRecs(); });
     },
     pautaReuniao() {
       const IA = window.OrionAnaliseIA;
