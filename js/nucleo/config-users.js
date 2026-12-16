@@ -613,6 +613,16 @@ const ConfigUsersApp = {
         { id: "orcado_realizado", label: "Orçado × Realizado" },
         { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" },
         { id: "balanco_patrimonial", label: "Balanço Patrimonial gerencial (só administrador sobe a carga do histórico)" }
+      ] },
+      // Orçamento e forecast (novo), 16/12/2026: seção própria da proposta; até a validação só administradores.
+      // A seção no menu (secao) e cada item têm permissão própria: sub_orion_novo_<id>_acessar.
+      { name: "Orçamento e forecast (novo)", key: "sub_orion_novo", actions: [
+        { id: "secao", label: "Ver a seção Orçamento e forecast (novo) no menu" },
+        { id: "minha_area", label: "Minha área" },
+        { id: "ciclos", label: "Ciclos" },
+        { id: "lancamento", label: "Lançamento" },
+        { id: "aprovar", label: "Aprovar" },
+        { id: "central", label: "Central da Controladoria" }
       ] }]
     },
     {
