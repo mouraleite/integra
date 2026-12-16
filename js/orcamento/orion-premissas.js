@@ -250,7 +250,7 @@ const OrionPremissasApp = {
 
   NOVO: {
     cenarios: () => ({ nome: "", vgv_multiplier: 1, construction_cost_multiplier: 1, sales_speed_multiplier: 1 }),
-    curvas: () => ({ nome: "", tipo: "obras", classificacao: "Custo", meses: [100] }),
+    curvas: () => { const A = window.OrionPremissasApp, g = A && (A.TIPOS_GRUPO || []).find((x) => x.k === A.curvaTipo); return { nome: "", tipo: g ? g.tipo : "obras", classificacao: g ? g.cl : "Custo", meses: [100] }; },
     regimes: () => ({ nome: "", pis: 0, cofins: 0, irpj: 0, csll: 0, outros: 0, ativo: true }),
     planos_pagamento: () => ({ nome: "", condicoes: [{ nome: "A VISTA", perc: 100 }] }),
     indices_projetados: () => ({ nome: "", index_type: "IPCA", valor: 0, tipo_unidade: "% a.a." })
@@ -480,17 +480,50 @@ const OrionPremissasApp = {
       "Nenhum cenário cadastrado.") + `<div class="op-rodape">Como no Órion: 0% = sem ajuste. Ex.: −10 no VGV reduz o preço de venda em 10%; +15 no custo de obra aumenta a obra em 15%; −25 na velocidade deixa as vendas 25% mais lentas. Todos os cenários vieram do Órion com 0% (sem ajuste).</div>`;
   },
 
+  /* 16/12/2026 (pedido do Marcelo): Curvas padrão separadas por tipo (botões) e, dentro do tipo, em blocos: Gerais e um por
+   * empreendimento. Só a tela agrupa: o tipo gravado em cada curva não muda; maiúscula e acento não contam ("comercial" = "Comercial"). */
+  TIPOS_GRUPO: [
+    { k: "vendas", t: "Vendas", tipo: "vendas", cl: "Receita", f: (n) => /^venda/.test(n) },
+    { k: "terreno", t: "Terreno", tipo: "Aquisição de Área", cl: "Custo", f: (n) => /aquisi|terreno/.test(n) },
+    { k: "projetos", t: "Projetos", tipo: "Projetos", cl: "Custo", f: (n) => /projeto/.test(n) },
+    { k: "adm_obras", t: "Adm. de obras", tipo: "Administração de Obras", cl: "Custo", f: (n) => /administracao de obra/.test(n) },
+    { k: "obras", t: "Obras", tipo: "Obras de Infraestrutura", cl: "Custo", f: (n) => /obra/.test(n) },
+    { k: "comercial", t: "Comercial", tipo: "Comercial", cl: "Despesa", f: (n) => /comercial/.test(n) },
+    { k: "marketing", t: "Marketing", tipo: "Marketing", cl: "Despesa", f: (n) => /marketing|mkt/.test(n) },
+    { k: "adm", t: "Administração", tipo: "Administração", cl: "Despesa", f: (n) => /administra/.test(n) },
+    { k: "captacao", t: "Captação", tipo: "Captação Interna", cl: "Custo", f: (n) => /capta/.test(n) },
+  ],
+  curvaTipo: "vendas", curvaBusca: "", curvaBlocos: {},
+  normCurva(x) { return String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(); },
+  grupoDaCurva(c) { const n = this.normCurva(c && c.tipo); const g = this.TIPOS_GRUPO.find((x) => x.f(n)); return g ? g.k : "outros"; },
+  setCurvaTipo(k) { this.curvaTipo = k; this.render(); },
+  setCurvaBusca(v) {
+    this.curvaBusca = v; this.render();
+    const el = document.getElementById("op-curva-busca"); if (el) { el.focus(); el.setSelectionRange(v.length, v.length); }
+  },
+  alternarBlocoCurva(k) { this.curvaBlocos[k] = !this.blocoCurvaAberto(k); this.render(); },
+  blocoCurvaAberto(k) { return k in this.curvaBlocos ? !!this.curvaBlocos[k] : k === ""; },
+
   htmlCurvas(itens) {
     const P = this.P();
     const ed = this.podeEditar();
     const dis = ed ? "" : " disabled";
-    return this.tabela(
-      [{ t: "", w: "28px" }, { t: "Curva" }, { t: "Tipo", w: "140px" }, { t: "Classificação", w: "130px" }, { t: "Meses", r: 1, w: "70px" }, { t: "Soma", r: 1, w: "90px" }, { t: "", w: "34px" }],
-      itens.map((c, i) => {
+    const tipoSel = this.curvaTipo || "vendas", todas = tipoSel === "todas", mostraTipo = todas || tipoSel === "outros";
+    const cont = {}; itens.forEach((c) => { const g = this.grupoDaCurva(c); cont[g] = (cont[g] || 0) + 1; });
+    const botoes = this.TIPOS_GRUPO.map((g) => [g.k, g.t]).concat(cont.outros ? [["outros", "Outros"]] : []).concat([["todas", "Todas"]]);
+    const chips = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px">${botoes.map(([k, t]) => { const n = k === "todas" ? itens.length : cont[k] || 0, on = k === tipoSel;
+      return `<button type="button" class="btn ${on ? "btn-primary" : "btn-outline"}" style="height:32px;padding:0 12px;font-size:0.78rem" onclick="OrionPremissasApp.setCurvaTipo('${k}')">${t} <span style="opacity:.75;margin-left:4px">${n}</span></button>`; }).join("")}
+      <input id="op-curva-busca" class="idx-select" style="height:32px;margin-left:auto;width:240px" placeholder="Buscar curva pelo nome" value="${this.esc(this.curvaBusca || "")}" oninput="OrionPremissasApp.setCurvaBusca(this.value)"></div>`;
+    const busca = this.normCurva(this.curvaBusca);
+    const lista = itens.map((c, i) => ({ c, i })).filter(({ c }) => (todas || this.grupoDaCurva(c) === tipoSel) && (!busca || this.normCurva(c.nome).indexOf(busca) >= 0));
+    const blocos = {}; lista.forEach((x) => { const e = String(x.c.empreendimento || ""); (blocos[e] = blocos[e] || []).push(x); });
+    const ordem = Object.keys(blocos).sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b, "pt-BR", { sensitivity: "base" })));
+    const cols = [{ t: "", w: "28px" }, { t: "Curva" }].concat(mostraTipo ? [{ t: "Tipo", w: "140px" }] : []).concat([{ t: "Classificação", w: "130px" }, { t: "Meses", r: 1, w: "70px" }, { t: "Soma", r: 1, w: "90px" }, { t: "", w: "34px" }]);
+    const linha = (c, i) => {
         const s = P.soma(c.meses);
         const ok = Math.abs(s - 100) <= P.TOL;
         const ab = this.estaAberto(i);
-        const grade = ab ? `<tr><td></td><td colspan="6" style="background:#f8fafc">
+        const grade = ab ? `<tr><td></td><td colspan="${cols.length - 1}" style="background:#f8fafc">
             <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px">${(c.meses || []).map((v, j) => `<div style="width:66px;position:relative"><div style="font-size:0.62rem;color:#64748b;text-align:center">Mês ${j + 1}</div><input class="is-num" data-k="${i}.mes.${j}" style="text-align:center" value="${this.esc(P.fmt(v, 2))}"${dis} onchange="OrionPremissasApp.set('${i}.mes.${j}', this.value)" onfocus="this.select()">${ed ? `<button type="button" tabindex="-1" title="Remover mês" style="position:absolute;top:-2px;right:-4px;border:none;background:none;color:#b91c1c;cursor:pointer;font-size:10px" onclick="OrionPremissasApp.curvaAcao(${i}, 'menos', ${j})">✕</button>` : ""}</div>`).join("")}</div>
             ${ed ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:0.75rem">
               <button type="button" class="btn btn-secondary" style="height:30px" onclick="OrionPremissasApp.curvaAcao(${i}, 'mais')">+ mês</button>
@@ -503,13 +536,19 @@ const OrionPremissasApp = {
         return `<tr>
           <td class="is-center"><button type="button" class="op-del" style="color:#105436" title="${ab ? "Fechar" : "Editar os meses"}" onclick="OrionPremissasApp.alternarAberto(${i})">${ab ? "▾" : "▸"}</button></td>
           <td>${this.inp(i + ".nome", c.nome)}</td>
-          <td>${this.inp(i + ".tipo", c.tipo, { lista: "op-tipos-curva" })}</td>
+          ${mostraTipo ? `<td>${this.inp(i + ".tipo", c.tipo, { lista: "op-tipos-curva" })}</td>` : ""}
           <td>${this.sel(i + ".classificacao", c.classificacao, P.CLASSES_CURVA)}</td>
           <td class="is-right">${(c.meses || []).length}</td>
           <td class="is-right ${ok ? "op-ok" : "op-ruim"}">${P.fmt(s, 2)}%</td>
           <td class="is-center">${this.del(i)}</td></tr>${grade}`;
-      }),
-      "Nenhuma curva cadastrada.") + `<datalist id="op-tipos-curva">${[...new Set(P.TIPOS_CURVA.concat(itens.map((c) => c.tipo).filter(Boolean)))].map((x) => `<option value="${this.esc(x)}">`).join("")}</datalist><div class="op-rodape">Clique na seta para editar os percentuais mês a mês, gerar uma curva padrão (S, sino ou linear) ou ajustar para 100%. A soma precisa ser exatamente 100%, como no Órion. O tipo é livre (sugestões ao digitar).</div>`;
+    };
+    const linhas = [];
+    ordem.forEach((e) => {
+      const ab = busca ? true : this.blocoCurvaAberto(e);
+      linhas.push(`<tr style="cursor:pointer" onclick="OrionPremissasApp.alternarBlocoCurva('${this.jsq(e)}')"><td class="is-center" style="background:#eef4f0;color:#105436;font-weight:700">${ab ? "▾" : "▸"}</td><td colspan="${cols.length - 1}" style="background:#eef4f0;color:#105436;font-weight:700">${e ? this.esc(e) : "Gerais"} <span style="font-weight:600;color:#64748b">· ${blocos[e].length}</span></td></tr>`);
+      if (ab) blocos[e].forEach(({ c, i }) => linhas.push(linha(c, i)));
+    });
+    return chips + this.tabela(cols, linhas, busca ? "Nenhuma curva com esse nome neste tipo." : "Nenhuma curva deste tipo.") + `<datalist id="op-tipos-curva">${[...new Set(P.TIPOS_CURVA.concat(itens.map((c) => c.tipo).filter(Boolean)))].map((x) => `<option value="${this.esc(x)}">`).join("")}</datalist><div class="op-rodape">Clique na seta para editar os percentuais mês a mês, gerar uma curva padrão (S, sino ou linear) ou ajustar para 100%. A soma precisa ser exatamente 100%, como no Órion. O tipo é livre (sugestões ao digitar).</div>`;
   },
 
   htmlRegimes(itens) {
@@ -678,7 +717,7 @@ const OrionPremissasApp = {
     }
 
     const acoes = [];
-    if (ed && s && this.aba !== "taxas_funding" && this.aba !== "criterios_landbank") acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.adicionar()"><i data-lucide="plus"></i> Incluir</button>`);
+    if (ed && s && this.aba !== "taxas_funding" && this.aba !== "criterios_landbank") acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.adicionar()"><i data-lucide="plus"></i> ${this.aba === "curvas" && (this.TIPOS_GRUPO.find((x) => x.k === this.curvaTipo) || null) ? "Incluir curva de " + this.TIPOS_GRUPO.find((x) => x.k === this.curvaTipo).t.toLowerCase() : "Incluir"}</button>`);
     if (ed && s && s.alterado) acoes.push(`<button type="button" class="btn btn-secondary" onclick="OrionPremissasApp.descartar()">Descartar</button>`);
     if (ed && s) acoes.push(`<button type="button" class="btn btn-primary" ${this.salvando || !s.alterado ? "disabled" : ""} onclick="OrionPremissasApp.salvar()"><i data-lucide="save"></i> ${this.salvando ? "Salvando..." : "Salvar"}</button>`);
     if (this.modo !== "viab" && this.ehAdmin()) acoes.push(`<button type="button" class="btn btn-secondary" title="Carga inicial: escolha os arquivos .json exportados do Órion" onclick="OrionPremissasApp.escolherArquivos()"><i data-lucide="upload"></i> Importar do Órion</button><input type="file" id="op-arquivos" accept=".json,application/json" multiple style="display:none" onchange="OrionPremissasApp.lerArquivos(this.files)">`);
