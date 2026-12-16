@@ -980,6 +980,8 @@ function criarOrionAnalise(cfg) {
     const X = Object.create(this), C = this.C(), R = this.R(), fc = this.fc(), avisa = (t) => { if (typeof aviso === "function") aviso(t); };
     X.render = () => {}; X.dados = null; X.ano = String(ano); X.corte = null;
     avisa("Lendo os documentos e os cadastros…");
+    // Visão DFC e caixa/bancos: na página que ainda não abriu o Orçamento a 1ª carga pode não terminar a tempo (teste de 16/12/2026)
+    for (let t = 0; t < 3; t++) { await R.garantirModulos(); try { R.modulos(); break; } catch (e) { if (t === 2) throw e; await new Promise((ok) => setTimeout(ok, 1500)); } }
     X.cabs = {};
     for (const k of ["orcamentos", "forecasts"]) { const snap = await fc.getDocs(fc.collection(window.OrionBanco.db, this.COL[k].cab)); const l = []; snap.forEach((d) => l.push(d.data())); X.cabs[k] = l; }
     X.fechamento = (await window.OrionStore.ler("fechamento_meses", [])).itens || [];
