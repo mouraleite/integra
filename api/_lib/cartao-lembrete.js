@@ -15,6 +15,8 @@
    - /api/cartao-lembrete-teste (POST, com login): manda para quem pediu uma prévia de todos os lembretes. */
 const { dados } = require("../../lib/dados-servidor");
 const { todayIsoSP } = require("../../lib/br-calendar");
+const fs = require("fs");
+const path = require("path");
 const { notaPdf, nomeArquivo } = require("../../lib/nfe-pdf");
 const { zipar } = require("../../lib/zip-simples");
 
@@ -151,14 +153,42 @@ function corpoPessoa(pe) {
     <p>Se algum título já foi lançado, responda por favor esse e-mail com a compra e o título do Sienge.</p>
     ${nNotas ? `<p style="background:#e8f1ec;border-left:3px solid #105436;padding:8px 10px;">Localizamos que <b>${nNotas === 1 ? "1 compra já tem nota fiscal emitida" : nNotas + " compras já têm nota fiscal emitida"}</b> contra a empresa (coluna Nota fiscal). ${nNotas === 1 ? "O DANFE (PDF) da nota segue em anexo" : "Os DANFEs (PDF) das notas seguem em anexo, numa pasta zipada,"} para lançamento no Sienge.</p>` : ""}
     ${blocos}
-    <p style="margin-top:14px;">Obrigado!<br>Financeiro · Moura Leite</p>
+    <p style="margin:14px 0 8px;">Obrigado!<br>Atenciosamente,</p>
+    ${assinaturaHtml()}
     <p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · lista da última conferência da fatura.</p>
   </div>`;
 }
 
-/** Envia pela financeiro@; sem ela liberada, pela caixa padrão com a financeiro@ em cópia. */
+/* Assinatura da Danielle (Tesouraria), a mesma dos e-mails do Rydoo (assets/assinaturas-rydoo), como imagem
+   no corpo do e-mail. Sem o arquivo, assina em texto no mesmo modelo. */
+const ASSINATURA = { arquivo: "danielle.png", cid: "assinatura-danielle", alt: "Danielle Martins · Tesouraria · (14) 3880-5352" };
+let assinaturaBytes;
+function anexoAssinatura() {
+  if (assinaturaBytes === undefined) {
+    try {
+      assinaturaBytes = fs.readFileSync(path.join(__dirname, "..", "..", "assets", "assinaturas-rydoo", ASSINATURA.arquivo));
+    } catch (e) {
+      console.warn("[cartao-lembrete] assinatura", e && e.message);
+      assinaturaBytes = null;
+    }
+  }
+  return assinaturaBytes ? { name: ASSINATURA.arquivo, contentType: "image/png", contentBytes: assinaturaBytes.toString("base64"), contentId: ASSINATURA.cid, isInline: true } : null;
+}
+function assinaturaHtml() {
+  if (anexoAssinatura()) return `<img src="cid:${ASSINATURA.cid}" alt="${esc(ASSINATURA.alt)}" width="520" style="display:block;width:520px;max-width:100%;height:auto;margin:4px 0 0;">`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 0;background:#fdf8ee;border-radius:4px;"><tr><td style="padding:16px 22px;font-family:Calibri,Arial,sans-serif;">
+    <div style="font-size:22px;color:#1c2e24;">Danielle Martins</div>
+    <div style="font-size:15px;color:#b8913a;margin-top:6px;">Tesouraria</div>
+    <div style="font-size:13px;color:#1c2e24;margin-top:8px;">(14) 3880-5352</div>
+    <div style="font-size:12px;color:#1f6b3a;font-weight:700;margin-top:8px;letter-spacing:.04em;">MOURA LEITE LOTEAMENTOS</div>
+  </td></tr></table>`;
+}
+
+/** Envia pela financeiro@; sem ela liberada, pela caixa padrão com a financeiro@ em cópia. Vai com a assinatura. */
 async function enviar(msg, semCopia) {
   const { sendMail } = require("../../lib/graph-mail");
+  const ass = anexoAssinatura();
+  if (ass) msg = Object.assign({}, msg, { attachments: [ass].concat(msg.attachments || []) });
   try {
     await sendMail(Object.assign({ from: FINANCEIRO }, msg));
     return { remetente: FINANCEIRO, motivoPadrao: "" };
