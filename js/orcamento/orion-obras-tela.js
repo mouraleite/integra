@@ -118,7 +118,8 @@
             const vpl = V.npv ? V.npv(tm, cf) / (doc.vpl_desconta_mes1 ? 1 + tm : 1) : null;
             let acc = 0, mn = 0, idx = 0; const acum = cf.map((v) => (acc += v)); acum.forEach((v, i) => { if (v < mn) { mn = v; idx = i; } });
             let pb = null; for (let j = idx; j < acum.length; j++) if (acum[j] >= 0) { pb = j + 1; break; }
-            const mes1 = ((fase && fase.dates) || {}).data_base_fluxo || "", lanc = base.lancamento || "";
+            // 16/12/2026: viabilidade sem "data base do fluxo" (ex.: Jardim dos Ipês III) ficava sem data do payback; usa o mês 1 do fluxo das outras telas (vvInicio)
+            const mes1 = ((fase && fase.dates) || {}).data_base_fluxo || (typeof this.vvInicio === "function" ? this.vvInicio(doc) : "") || "", lanc = base.lancamento || "";
             const dataPb = pb && mes1 ? LB.somaMeses(mes1, pb - 1) : "";
             const vgv = visao === "consolidado" || !dreC.receita_bruta ? base.vgv_bruto : base.vgv_bruto * (dre.receita_bruta / dreC.receita_bruta);
             f.vgv_bruto = vgv; f.exposicao = mn; f.exposicao_vgv = vgv ? (Math.abs(mn) / vgv) * 100 : null;
