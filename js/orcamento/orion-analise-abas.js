@@ -892,13 +892,18 @@
       const vv = (x, y) => (op.inv ? y - x : x - y);
       const c = op.corte || 0;
       const peq = (l) => l.x.every((v) => Math.abs(this.kR(v || 0)) < 0.5) && l.y.every((v) => Math.abs(this.kR(v || 0)) < 0.5);
-      const ls = op.linhas.filter((l) => !peq(l)).sort((p, q) => (s(q, 0, 12, "y") + fim(q)) - (s(p, 0, 12, "y") + fim(p)));
+      // ordem pelo título (16/12/2026): nome, YTD e Total do ano (os meses não ordenam)
+      const oid = op.ordId, chaves = [(l) => l.nome, (l) => s(l, 0, c, "x"), (l) => s(l, 0, c, "y"), (l) => vv(s(l, 0, c, "x"), s(l, 0, c, "y")), (l) => fim(l), (l) => s(l, 0, 12, "y"), (l) => vv(fim(l), s(l, 0, 12, "y"))];
+      const padrao = (p, q) => (s(q, 0, 12, "y") + fim(q)) - (s(p, 0, 12, "y") + fim(p));
+      const ls = oid ? this.ordPor(oid, op.linhas.filter((l) => !peq(l)), chaves, padrao) : op.linhas.filter((l) => !peq(l)).sort(padrao);
+      const th = (i, txt, cls, extra) => (oid ? this.thOrd(oid, i, txt, cls, extra) : `<th class="${cls}"${extra || ""}>${txt}</th>`);
+      const subK = (i0) => th(i0, op.r1, "ini k") + th(i0 + 1, op.r2, "k") + th(i0 + 2, "Var.", "k");
       const cel = (x, y, alt) => x == null ? `<td class="ini${alt}">–</td><td class="${alt}">${this.fM(y)}</td><td class="${alt}">–</td>` : `<td class="ini${alt}">${this.fM(x)}</td><td class="${alt}">${this.fM(y)}</td><td class="${alt}">${this.fV(vv(x, y))}</td>`;
       const linha = (l, cls) => `<tr${cls ? ` class="${cls}"` : ""}${l.on ? ` onclick="${l.on}" title="Abrir a análise rápida"` : ""}><td class="stk">${cls === "tot" ? "<b>Total</b>" : this.esc(l.nome)}</td>${l.x.map((x, i) => cel(x, l.y[i], i % 2 ? " a" : "")).join("")}${c ? cel(s(l, 0, c, "x"), s(l, 0, c, "y"), " k") : ""}${cel(fim(l), s(l, 0, 12, "y"), " k")}</tr>`;
       const sub = `<th class="ini">${op.r1}</th><th>${op.r2}</th><th>Var.</th>`;
       const subA = (cl) => sub.replace(/<th( class="ini")?>/g, (m0, ini) => `<th class="${ini ? "ini " : ""}${cl}">`);
-      return `<div class="oab-mesw"><table class="oab-t oab-mes2"><thead><tr><th rowspan="2" class="stk">${op.rotQ}</th>${MES.map((mm, i) => `<th colspan="3" class="ini${i % 2 ? " a" : ""}">${mm}</th>`).join("")}${c ? `<th colspan="3" class="ini k">YTD <small>jan a ${MES[c - 1]}</small></th>` : ""}<th colspan="3" class="ini k">Total do ano</th></tr>
-        <tr class="h2">${MES.map((mm, i) => subA(i % 2 ? "a" : "")).join("")}${c ? subA("k") : ""}<th class="ini k">${op.rotT1 || op.r1}</th><th class="k">${op.rotT2 || op.r2}</th><th class="k">Var.</th></tr></thead>
+      return `<div class="oab-mesw"><table class="oab-t oab-mes2"><thead><tr>${th(0, op.rotQ, "stk", ' rowspan="2"')}${MES.map((mm, i) => `<th colspan="3" class="ini${i % 2 ? " a" : ""}">${mm}</th>`).join("")}${c ? `<th colspan="3" class="ini k">YTD <small>jan a ${MES[c - 1]}</small></th>` : ""}<th colspan="3" class="ini k">Total do ano</th></tr>
+        <tr class="h2">${MES.map((mm, i) => subA(i % 2 ? "a" : "")).join("")}${c ? subK(1) : ""}${th(4, op.rotT1 || op.r1, "ini k")}${th(5, op.rotT2 || op.r2, "k")}${th(6, "Var.", "k")}</tr></thead>
         <tbody>${ls.map((l) => linha(l)).join("") || `<tr><td colspan="99" style="text-align:center;padding:16px">Sem valores.</td></tr>`}${linha(op.total, "tot")}</tbody></table></div>`;
     },
     botoesQuebra(campo) {
@@ -949,7 +954,7 @@
         : { kx: "n", ky: "ref", corteX: c, r1: "Real", r2: "Orç.", corte: c, rotT1: "Fech. est.", rotT2: "Orç. ano" };
       const linhas = q === "area" && !areas ? [] : this.linhasQuebra(q, a, op.kx, op.ky, op.corteX, areas);
       const total = this.linhasQuebra("area", a, op.kx, op.ky, op.corteX, [{ nome: "Total", no: a.total }])[0];
-      const tabela = this.tabelaMes(Object.assign({ linhas, total, rotQ: this.rotQuebra(q) }, op));
+      const tabela = this.tabelaMes(Object.assign({ linhas, total, rotQ: this.rotQuebra(q), ordId: "mes" }, op));
       const nota = cmp ? `Orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}), mês a mês.`
         : c ? `Realizado × orçado, mês a mês. Mês sem realizado mostra só o orçado. <b>YTD</b> = jan a ${MES[c - 1]}; <b>Fech. est.</b> = realizado até ${MES[c - 1]} + orçado dos meses seguintes.` : `${this.esc(this.ano)} ainda não tem mês realizado: aparece só o orçado. Ligue “Comparar com ${Number(this.ano) - 1}” para ver o ano anterior.`;
       return this.graficoMes() + this.card(`Acompanhamento mensal por quebra <small>${this.uTxt()} · clique na linha para a análise rápida</small><span style="float:right;font-weight:400">${this.botoesQuebra("mesQuebra")}</span>`,
@@ -1003,7 +1008,7 @@
       }
       const linhas = q === "area" && !areas ? [] : this.linhasQuebra(q, a, "ref", "n", null, areas);
       const total = this.linhasQuebra("area", a, "ref", "n", null, [{ nome: "Total", no: a.total }])[0];
-      const tabela = this.tabelaMes({ linhas, total, rotQ: this.rotQuebra(q), r1: "Orçado", r2: `Forecast`, inv: true, corte: 0 });
+      const tabela = this.tabelaMes({ linhas, total, rotQ: this.rotQuebra(q), r1: "Orçado", r2: `Forecast`, inv: true, corte: 0, ordId: "mesFc" });
       return this.card(`Acompanhamento mensal Forecast <small>orçado ${this.esc(this.ano)} × forecast ${this.esc(sel.rot)} · ${this.uTxt()}</small><span style="float:right;font-weight:400">${this.botoesQuebra("fcQuebra")}</span>`,
         `<p class="oab-mini" style="margin:0 0 8px">Forecast ${this.esc(sel.rot)} = realizado até ${sel.kReal ? MES[sel.kReal - 1] : "–"} + previsão da área nos meses seguintes. <b>Var.</b> = forecast − orçado (▲ vermelho: vai gastar mais que o orçado).</p>${q === "area" && !areas ? `<div class="oab-mini">Separando por área…</div>` : ""}${tabela}`);
     }
