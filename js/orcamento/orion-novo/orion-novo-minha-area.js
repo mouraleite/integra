@@ -29,8 +29,8 @@
   function temPerm(k) { try { return typeof window.hasCrmPerm === 'function' && !!window.hasCrmPerm(k); } catch (e) { return false; } }
   function email() { return String((window.OrionStore && window.OrionStore.usuario && window.OrionStore.usuario()) || '').toLowerCase(); }
   /** Quem aprova: administrador ou quem tem a permissão de aprovar orçamentos do Órion (a tela Aprovar refina por departamento). */
-  function podeAprovar(depId) {
-    if (window.OrionNovoAprovar && typeof window.OrionNovoAprovar.podeAprovar === 'function') return window.OrionNovoAprovar.podeAprovar(depId);
+  function podeAprovar(depId, cad) {
+    if (window.OrionNovoAprovar && typeof window.OrionNovoAprovar.podeAprovar === 'function') return window.OrionNovoAprovar.podeAprovar(depId, cad);
     return ehAdmin() || temPerm('sub_orion_geral_aprovar_orcamentos_acessar');
   }
 
@@ -99,7 +99,7 @@
         const meu = email();
         const meus = ehAdmin() ? deps : deps.filter((d) => (d.usuarios || []).map((u) => String(u).toLowerCase()).indexOf(meu) >= 0);
         meus.sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-        this.dados = { ciclos, deps, meus, lanc: lanc.filter((x) => x && !x.excluido), just: (just && just.itens) || [] };
+        this.dados = { ciclos, deps, meus, cad: (dep && dep.itens) || null, lanc: lanc.filter((x) => x && !x.excluido), just: (just && just.itens) || [] };
         let pref = ''; try { pref = localStorage.getItem('nma-dep') || ''; } catch (e) { /* sem localStorage */ }
         if (!meus.some((d) => String(d.id) === String(this.dep))) this.dep = meus.some((d) => String(d.id) === pref) ? pref : (meus[0] ? String(meus[0].id) : '');
       } catch (e) { this.erro = e.message || String(e); }
@@ -150,8 +150,9 @@
             out.push({ tipo, txt: devolvido ? `Devolvido para ajuste: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot})${h.motivo ? ' — "' + h.motivo + '"' : ''}.` : `Terminar e enviar para aprovação: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}).`, prazo: lanc.fim, acao: 'lancar', devolvido });
           });
         }
-        if (podeAprovar(dep.id)) {
-          docs.filter((d) => d.status === 'Em aprovação' || d.status === 'Em Aprovação').forEach((d) => out.push({ tipo, txt: `Aprovar: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}), enviado por ${d.alterado_por || '–'}.`, prazo: apr.fim, acao: 'aprovar' }));
+        if (podeAprovar(dep.id, this.dados.cad)) {
+          const ehMeu = (d) => !ehAdmin() && String(((d.historico || []).filter((h) => h.acao === 'enviar').pop() || {}).por || '').toLowerCase() === email();
+          docs.filter((d) => (d.status === 'Em aprovação' || d.status === 'Em Aprovação') && !ehMeu(d)).forEach((d) => out.push({ tipo, txt: `Aprovar: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}), enviado por ${d.alterado_por || '–'}.`, prazo: apr.fim, acao: 'aprovar' }));
           docs.filter((d) => d.status === 'Solicitação Reabertura' || d.status === 'Reabertura pedida').forEach((d) => out.push({ tipo, txt: `Responder o pedido de reabertura: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}).`, prazo: apr.fim, acao: 'aprovar' }));
         }
         if (ciclo.situacao === 'planejado' || (ciclo.situacao === 'aberto' && !abriuLanc)) {
@@ -267,7 +268,8 @@
     },
     irAprovar() { if (typeof window.switchTab === 'function') window.switchTab('orion-novo-aprovar', 'Aprovar (Orçamento e forecast novo)'); },
     irJustificativas() {
-      if (window.OrionNovoAprovarApp && typeof window.OrionNovoAprovarApp.irJustificativas === 'function') return window.OrionNovoAprovarApp.irJustificativas(this.dep);
+      const dep = this.depAtual();
+      if (window.OrionNovoJustificativas && dep) return window.OrionNovoJustificativas.abrir(dep, this.dados.cad);
       this.irAcompanhamento();
     },
     irAcompanhamento() { if (typeof window.switchTab === 'function') window.switchTab('orcamento-area', 'Acompanhamento por área'); },

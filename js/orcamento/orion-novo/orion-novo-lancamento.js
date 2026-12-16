@@ -449,6 +449,7 @@
           <span class="onc-esp"></span>
           ${pode ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.salvar()"${this.salvando ? ' disabled' : ''}><i data-lucide="save"></i> ${this.salvando ? 'Salvando…' : 'Salvar'}</button>
             <button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.enviar()"${this.salvando ? ' disabled' : ''}><i data-lucide="send"></i> Enviar para aprovação</button>` : ''}
+          ${a.status === 'Aprovado' && this.podePedirReabertura(a) ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.pedirReabertura()">Pedir reabertura</button>` : ''}
         </div>
         ${pode ? `<div class="nlc-inc" id="nlc-inc"></div>` : ''}
         <div class="cc-scroll nlc-grade"><table class="cc-table">
@@ -597,6 +598,31 @@
         this.salvando = false;
         return true;
       } catch (err) { this.erro = err.message || String(err); this.salvando = false; this.render(); return false; }
+    },
+    /** Lançamento Aprovado: quem é do departamento pede reabertura (com motivo); quem aprova aceita ou recusa na tela Aprovar. */
+    podePedirReabertura(doc) {
+      const c = this.ciclo(doc.cicloId);
+      return !!c && c.situacao === 'aberto' && this.podeVer() && this.souDoDep(doc.departamento.id);
+    },
+    async pedirReabertura() {
+      const a = this.aberto;
+      if (!a || a.status !== 'Aprovado' || !this.podePedirReabertura(a)) return;
+      const motivo = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Pedir reabertura', texto: `${TIPOS_DOC[a.tipo]} de ${a.departamento.nome} está Aprovado. Quem aprova recebe o pedido na tela Aprovar.`, rotulo: 'Motivo da reabertura', botao: 'Pedir reabertura', obrigatorio: true }) : window.prompt('Motivo da reabertura');
+      if (motivo == null || !String(motivo).trim()) return;
+      try {
+        const atual = await this.lerDoc(a._id);
+        if (!atual || Number(atual.rev) !== Number(a.rev) || atual.status !== 'Aprovado') throw new Error('O lançamento mudou desde que você abriu. Clique em Atualizar.');
+        const agora = agoraIso(), quem = email();
+        const novo = Object.assign({}, atual, { status: 'Reabertura pedida', rev: Number(atual.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
+          historico: (atual.historico || []).concat([{ em: agora, por: quem, acao: 'pedir_reabertura', de: 'Aprovado', para: 'Reabertura pedida', motivo: String(motivo).trim() }]) });
+        delete novo._id;
+        await B().setDoc(B().doc(B().db, COL, a._id), novo);
+        const salvo = Object.assign({ _id: a._id }, novo), i = this.D.docs.findIndex((x) => x._id === a._id);
+        if (i >= 0) this.D.docs[i] = salvo;
+        this.aberto = salvo;
+        toast('Pedido de reabertura enviado.');
+      } catch (e) { this.erro = e.message || String(e); }
+      this.render();
     },
     async salvar() { if (await this.gravar(null)) { toast('Lançamento salvo.'); this.render(); } },
     async enviar() {
