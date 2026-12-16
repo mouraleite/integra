@@ -291,7 +291,7 @@
           <span class="onc-esp"></span>
           ${window.OrionNovoPremissas && ciclosVis.length ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.abrirPremissas()" title="Encargos, benefícios e dissídio, preenchidos por Pessoas">Premissas da folha</button>` : ''}
           <button type="button" class="btn btn-primary cc-atualizar" onclick="OrionNovoLancamentoApp.carregar()"><i data-lucide="refresh-cw"></i> Atualizar</button>
-          ${podeNovo && this.podeVer() ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.iniciarNovo()"><i data-lucide="plus"></i> Novo lançamento</button>` : ''}
+          ${this.podeVer() ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.${podeNovo ? 'iniciarNovo' : 'porQueSemNovo'}()"><i data-lucide="plus"></i> Novo lançamento</button>` : ''}
         </div>
         <div class="cc-scroll" id="nlc-lista"><table class="cc-table is-confortavel">
           <colgroup><col style="width:22%"><col><col style="width:100px"><col style="width:130px"><col style="width:70px"><col style="width:150px"><col style="width:250px"><col style="width:110px"></colgroup>
@@ -302,6 +302,16 @@
 
     // ---------------- novo em 3 passos ----------------
 
+    /** O botão Novo fica sempre na tela; sem ciclo Aberto ou sem departamento, explica o que falta. */
+    async porQueSemNovo() {
+      const D = this.D, Ci = window.OrionNovoCiclos;
+      if (!D.meus.length) return confirmar({ titulo: 'Novo lançamento', texto: 'Seu e-mail não está em nenhum departamento ativo do cadastro de Departamentos (Configurações gerais › Departamentos do orçamento). Peça para incluir.', botao: 'Ok' });
+      const plan = D.ciclos.filter((c) => c.situacao === 'planejado' && D.meus.some((d) => Ci.participa(c, d.id)));
+      const txt = 'Para lançar, um ciclo de orçamento ou forecast dos seus departamentos precisa estar Aberto.\n\n'
+        + (plan.length ? `Há ciclo(s) Planejado(s): ${plan.map((c) => Ci.rotulo(c)).join(', ')}. Quem cuida dos ciclos abre em Órion › Orçamento e forecast (novo) › Ciclos.` : 'Nenhum ciclo está cadastrado para os seus departamentos. Quem cuida dos ciclos cria e abre em Órion › Orçamento e forecast (novo) › Ciclos.');
+      const ir = await confirmar({ titulo: 'Novo lançamento', texto: txt, botao: 'Ir para Ciclos' });
+      if (ir && typeof window.switchTab === 'function') window.switchTab('orion-novo-ciclos', 'Ciclos (Orçamento e forecast novo)');
+    },
     iniciarNovo() {
       const Ci = window.OrionNovoCiclos;
       const abertos = this.D.ciclos.filter((c) => c.situacao === 'aberto' && this.D.meus.some((d) => Ci.participa(c, d.id)));
