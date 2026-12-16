@@ -1887,33 +1887,48 @@ const CartaoConciliacaoBase = {
     const chave = String(inf.getAttribute("Id") || "").replace(/^NFe/, "");
     const valor = this.cent(um(tot, "vNF"));
     if (!chave || !valor) return null;
-    const end = emit && emit.getElementsByTagName("enderEmit")[0];
+    // Dados completos para o DANFE que vai anexo ao lembrete semanal (guardados à parte, por mês: _det).
+    const tag = (raiz, t) => (raiz ? raiz.getElementsByTagName(t)[0] || null : null);
+    const ende = (e) => (e ? { lgr: um(e, "xLgr"), nro: um(e, "nro"), cpl: um(e, "xCpl"), bairro: um(e, "xBairro"), mun: um(e, "xMun"),
+      uf: um(e, "UF"), cep: um(e, "CEP"), fone: um(e, "fone") } : {});
+    const ide = tag(inf, "ide");
+    const transp = tag(inf, "transp");
+    const transporta = tag(transp, "transporta");
+    const veic = tag(transp, "veicTransp");
+    const vol = tag(transp, "vol");
+    const fat = tag(inf, "fat");
     const prot = doc.getElementsByTagName("infProt")[0];
-    const centavos = (v) => this.cent(v);
-    // Itens e dados para o PDF da nota que vai anexo ao lembrete semanal (até 60 itens).
-    const itensLista = [...inf.getElementsByTagName("det")].slice(0, 60).map((d) => {
-      const pr = d.getElementsByTagName("prod")[0];
-      return { desc: um(pr, "xProd"), ncm: um(pr, "NCM"), cfop: um(pr, "CFOP"), qtd: Number(um(pr, "qCom")) || 0, un: um(pr, "uCom"),
-        vUnit: Number(um(pr, "vUnCom")) || 0, vTotal: centavos(um(pr, "vProd")) };
-    });
-    const pagamentos = [...inf.getElementsByTagName("detPag")].map((p) => ({ tipo: um(p, "tPag"), valor: centavos(um(p, "vPag")) }));
+    const infAdic = tag(inf, "infAdic");
+    const campos = (raiz, lista) => { const o = {}; lista.forEach((k) => { const v = um(raiz, k); if (v !== "") o[k] = v; }); return o; };
+    const det = {
+      ide: campos(ide, ["tpNF", "dhEmi", "dEmi", "dhSaiEnt", "dSaiEnt", "hSaiEnt", "natOp", "serie", "nNF", "mod"]),
+      emit: { nome: um(emit, "xNome"), fant: um(emit, "xFant"), doc: um(emit, "CNPJ") || um(emit, "CPF"), ie: um(emit, "IE"), iest: um(emit, "IEST"), im: um(emit, "IM"),
+        end: ende(tag(emit, "enderEmit")) },
+      dest: { nome: um(dest, "xNome"), doc: um(dest, "CNPJ") || um(dest, "CPF") || um(dest, "idEstrangeiro"), ie: um(dest, "IE"), end: ende(tag(dest, "enderDest")) },
+      tot: campos(tot, ["vBC", "vICMS", "vICMSDeson", "vFCP", "vBCST", "vST", "vFCPST", "vProd", "vFrete", "vSeg", "vDesc", "vII", "vIPI", "vIPIDevol",
+        "vPIS", "vCOFINS", "vOutro", "vNF", "vTotTrib", "vICMSUFDest", "vICMSUFRemet", "vFCPUFDest"]),
+      transp: { mod: um(transp, "modFrete"), nome: um(transporta, "xNome"), doc: um(transporta, "CNPJ") || um(transporta, "CPF"), ie: um(transporta, "IE"),
+        ender: um(transporta, "xEnder"), mun: um(transporta, "xMun"), uf: um(transporta, "UF"), placa: um(veic, "placa"), placaUF: um(veic, "UF"), rntc: um(veic, "RNTC"),
+        vol: campos(vol, ["qVol", "esp", "marca", "nVol", "pesoL", "pesoB"]) },
+      fat: campos(fat, ["nFat", "vOrig", "vDesc", "vLiq"]),
+      dup: [...inf.getElementsByTagName("dup")].slice(0, 24).map((d) => ({ n: um(d, "nDup"), venc: um(d, "dVenc"), v: um(d, "vDup") })),
+      pag: [...inf.getElementsByTagName("detPag")].map((p) => ({ tipo: um(p, "tPag"), v: um(p, "vPag") })),
+      itens: [...inf.getElementsByTagName("det")].slice(0, 300).map((d) => {
+        const pr = tag(d, "prod");
+        const icms = tag(tag(d, "ICMS"), "*") || tag(d, "ICMS");
+        const ipi = tag(d, "IPITrib");
+        const orig = um(icms, "orig");
+        return { cod: um(pr, "cProd"), desc: um(pr, "xProd").slice(0, 160), ncm: um(pr, "NCM"), cst: orig + (um(icms, "CST") || um(icms, "CSOSN")), cfop: um(pr, "CFOP"),
+          un: um(pr, "uCom"), q: um(pr, "qCom"), vUn: um(pr, "vUnCom"), vTot: um(pr, "vProd"),
+          vBC: um(icms, "vBC"), vICMS: um(icms, "vICMS"), pICMS: um(icms, "pICMS"), vIPI: um(ipi, "vIPI"), pIPI: um(ipi, "pIPI") };
+      }),
+      infCpl: um(infAdic, "infCpl").slice(0, 3000),
+      infFisco: um(infAdic, "infAdFisco").slice(0, 1000),
+      prot: { n: um(prot, "nProt"), dh: um(prot, "dhRecbto") }
+    };
     return {
       chave,
       numero: um(inf, "nNF"),
-      natOp: um(inf, "natOp"),
-      ie: um(emit, "IE"),
-      endereco: [um(end, "xLgr"), um(end, "nro")].filter(Boolean).join(", "),
-      bairro: um(end, "xBairro"),
-      municipio: um(end, "xMun"),
-      uf: um(end, "UF"),
-      cep: um(end, "CEP"),
-      destinoNome: um(dest, "xNome"),
-      protocolo: um(prot, "nProt"),
-      autorizadaEm: um(prot, "dhRecbto"),
-      totais: { vProd: centavos(um(tot, "vProd")), vDesc: centavos(um(tot, "vDesc")), vFrete: centavos(um(tot, "vFrete")), vOutro: centavos(um(tot, "vOutro")) },
-      infCpl: um(inf.getElementsByTagName("infAdic")[0], "infCpl").slice(0, 800),
-      itensLista,
-      pagamentos,
       serie: um(inf, "serie"),
       data: (um(inf, "dhEmi") || um(inf, "dEmi")).slice(0, 10),
       emitente: um(emit, "xNome"),
@@ -1923,7 +1938,8 @@ const CartaoConciliacaoBase = {
       valor,
       pag: [...new Set(pag)],
       produto: um(inf, "xProd"),
-      itens: inf.getElementsByTagName("det").length
+      itens: inf.getElementsByTagName("det").length,
+      _det: det
     };
   },
 
@@ -1962,7 +1978,14 @@ const CartaoConciliacaoBase = {
       const mapa = {};
       g.lista.forEach((n) => { mapa[n.chave] = n; });
       const antes = Object.keys(mapa).length;
-      novas.forEach((n) => { mapa[n.chave] = n; });
+      const detalhes = {};
+      novas.forEach((n) => {
+        const det = n._det;
+        delete n._det;
+        mapa[n.chave] = n;
+        const mes = String(n.data || "").slice(0, 7).replace("-", "");
+        if (det && mes) (detalhes[mes] = detalhes[mes] || {})[n.chave] = det;
+      });
       // Guarda só os últimos meses: notas antigas já não cruzam com fatura aberta.
       const corte = this.somarDias(new Date().toISOString().slice(0, 10), -this.NOTAS_DIAS);
       Object.keys(mapa).forEach((k) => { if (mapa[k].data && mapa[k].data < corte) delete mapa[k]; });
@@ -1972,6 +1995,16 @@ const CartaoConciliacaoBase = {
       try {
         if (window.DadosNucleo) {
           await window.DadosNucleo.gravarConfig(this.NOTAS_DOC, { notas: mapa, atualizadoEm: quando, por }, {}, this.DOC[0]);
+          // Detalhes (itens, impostos, transporte) por mês de emissão: o lembrete monta o DANFE a partir deles.
+          for (const mes of Object.keys(detalhes)) {
+            const id = this.NOTAS_DOC + "_det_" + mes;
+            let atual = {};
+            try {
+              const snap = await window.DadosNucleo.lerConfig(id, this.DOC[0]);
+              atual = (snap && snap.exists() && (snap.data() || {}).notas) || {};
+            } catch (e) { atual = {}; }
+            await window.DadosNucleo.gravarConfig(id, { notas: Object.assign({}, atual, detalhes[mes]), atualizadoEm: quando, por }, {}, this.DOC[0]);
+          }
           nuvem = true;
         }
       } catch (e) {

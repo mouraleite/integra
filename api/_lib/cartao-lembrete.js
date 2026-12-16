@@ -7,7 +7,8 @@
    Sem a financeiro@ liberada (GRAPH_MAILBOXES_EXTRAS), sai pela caixa padrão com a financeiro@ em cópia.
 
    Compras que já têm nota fiscal recebida (aba Notas fiscais recebidas, cartao_clara/notas_recebidas) aparecem com
-   o número da NF e o PDF de cada nota vai anexo (lib/nfe-pdf.js).
+   o número da NF e o DANFE de cada nota vai anexo (lib/nfe-pdf.js, com os detalhes de notas_recebidas_det_<AAAAMM>):
+   uma nota = o PDF; duas ou mais = um ZIP com os PDFs (lib/zip-simples.js).
 
    Rotas:
    - /api/cartao-lembrete-semanal: chamada pelo batimento das 7h (CRON_SECRET); ?force=1 envia fora do dia.
@@ -15,6 +16,7 @@
 const { dados } = require("../../lib/dados-servidor");
 const { todayIsoSP } = require("../../lib/br-calendar");
 const { notaPdf, nomeArquivo } = require("../../lib/nfe-pdf");
+const { zipar } = require("../../lib/zip-simples");
 
 const FINANCEIRO = "financeiro@mouraleite.com.br";
 const COLECAO = "cartao_clara";
@@ -96,15 +98,31 @@ function notasDaPessoa(pe, notas) {
   return lista;
 }
 
-function anexosNotas(lista) {
-  return lista.map((n) => {
+/** Detalhes das notas (itens, impostos, transporte), guardados por mês de emissão. */
+async function lerDetalhes(lista) {
+  const meses = [...new Set(lista.map((n) => String(n.data || "").slice(0, 7).replace("-", "")).filter(Boolean))];
+  const det = {};
+  for (const mes of meses) {
+    try { Object.assign(det, ((await lerDoc("notas_recebidas_det_" + mes)) || {}).notas || {}); } catch (e) { console.warn("[cartao-lembrete] detalhes", mes, e); }
+  }
+  return det;
+}
+
+const nomeZip = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]+/g, "").trim();
+
+/** DANFE de cada nota: uma nota vai como PDF; duas ou mais vão num ZIP. */
+function anexosNotas(lista, det, nome) {
+  const pdfs = lista.map((n) => {
     try {
-      return { name: nomeArquivo(n), contentType: "application/pdf", contentBytes: notaPdf(n).toString("base64") };
+      return { nome: nomeArquivo(n), dados: notaPdf(n, det[n.chave]) };
     } catch (e) {
       console.warn("[cartao-lembrete] pdf da nota", n && n.chave, e);
       return null;
     }
   }).filter(Boolean);
+  if (!pdfs.length) return [];
+  if (pdfs.length === 1) return [{ name: pdfs[0].nome, contentType: "application/pdf", contentBytes: pdfs[0].dados.toString("base64") }];
+  return [{ name: "Notas fiscais" + (nomeZip(nome) ? " - " + nomeZip(nome) : "") + ".zip", contentType: "application/zip", contentBytes: zipar(pdfs).toString("base64") }];
 }
 
 function corpoPessoa(pe) {
@@ -131,7 +149,7 @@ function corpoPessoa(pe) {
     <p>Olá${primeiro ? ", " + esc(primeiro) : ""},</p>
     <p>As despesas abaixo, pagas com o cartão de crédito corporativo, ainda não têm título lançado no Sienge. Por favor, lance a nota fiscal em sistema, com a forma de pagamento cartão de crédito${prazo ? " até <b>" + esc(dataBr(prazo)) + "</b>" : ""}.</p>
     <p>Se algum título já foi lançado, responda por favor esse e-mail com a compra e o título do Sienge.</p>
-    ${nNotas ? `<p style="background:#e8f1ec;border-left:3px solid #105436;padding:8px 10px;"><b>${nNotas === 1 ? "1 compra já tem nota fiscal emitida" : nNotas + " compras já têm nota fiscal emitida"}</b> contra a empresa (coluna Nota fiscal). ${nNotas === 1 ? "O PDF da nota segue" : "Os PDFs das notas seguem"} em anexo: lance ${nNotas === 1 ? "o título" : "os títulos"} com base ${nNotas === 1 ? "nela" : "nelas"}.</p>` : ""}
+    ${nNotas ? `<p style="background:#e8f1ec;border-left:3px solid #105436;padding:8px 10px;"><b>${nNotas === 1 ? "1 compra já tem nota fiscal emitida" : nNotas + " compras já têm nota fiscal emitida"}</b> contra a empresa (coluna Nota fiscal). ${nNotas === 1 ? "O DANFE (PDF) da nota segue em anexo" : "Os DANFEs (PDF) das notas seguem em anexo, numa pasta zipada"}: lance ${nNotas === 1 ? "o título" : "os títulos"} com base ${nNotas === 1 ? "nela" : "nelas"}.</p>` : ""}
     ${blocos}
     <p style="margin-top:14px;">Obrigado!<br>Financeiro · Moura Leite</p>
     <p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · lista da última conferência da fatura.</p>
@@ -173,7 +191,8 @@ async function run(opts) {
     const partes = pessoas.map((p) => `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px;margin:14px 0;">
       <p style="margin:0 0 6px;font-family:Arial,sans-serif;font-size:12px;color:#475569;"><b>Para:</b> ${p.email ? esc(p.email) : '<b style="color:#b91c1c;">sem e-mail cadastrado (não recebe)</b>'}</p>${corpoPessoa(p)}</div>`).join("");
     const topo = `<p style="font-family:Arial,sans-serif;font-size:13px;">Prévia do lembrete semanal: ${pessoas.length} colaborador(es), ${totalCompras} compra(s).${avisos.length ? "<br>Fora: " + esc(avisos.join("; ")) : ""}</p>`;
-    const anexosTeste = anexosNotas(pessoas.reduce((l, p) => l.concat(notasDaPessoa(p, notas)), []));
+    const todas = pessoas.reduce((l, p) => l.concat(notasDaPessoa(p, notas)), []);
+    const anexosTeste = anexosNotas(todas, await lerDetalhes(todas), "");
     const r = await enviar({ to: teste, subject: "[TESTE] " + assunto, html: topo + partes, attachments: anexosTeste }, true);
     return Object.assign({ ok: true, para: teste, pessoas: pessoas.length, compras: totalCompras, financeiroLiberada: r.remetente === FINANCEIRO }, r);
   }
@@ -185,7 +204,8 @@ async function run(opts) {
   for (const p of pessoas) {
     if (!p.email) { semEmail.push(p.nome); continue; }
     try {
-      const r = await enviar({ to: p.email, subject: assunto, html: corpoPessoa(p), attachments: anexosNotas(notasDaPessoa(p, notas)) });
+      const dela = notasDaPessoa(p, notas);
+      const r = await enviar({ to: p.email, subject: assunto, html: corpoPessoa(p), attachments: anexosNotas(dela, await lerDetalhes(dela), p.nome) });
       remetente = r.remetente;
       enviados.push(p.email);
     } catch (e) {
