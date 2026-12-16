@@ -1856,9 +1856,17 @@ const CartaoConciliacaoBase = {
     return window._cartaoNotas;
   },
 
-  async carregarNotas() {
+  carregarNotas() {
     const g = this.notasEstado();
-    if (g.lido || g.carregando) return;
+    if (g.lido) return Promise.resolve();
+    // Leitura em andamento: devolve a mesma (quem pediu espera ela terminar). Antes devolvia na hora e a tela,
+    // ao se redesenhar, pedia de novo sem parar: a página travava ("Página sem resposta") se a leitura demorasse.
+    if (!g.promessa) g.promessa = this.lerNotasBanco().finally(() => { g.promessa = null; });
+    return g.promessa;
+  },
+
+  async lerNotasBanco() {
+    const g = this.notasEstado();
     g.carregando = true;
     try {
       if (window.DadosNucleo) {
