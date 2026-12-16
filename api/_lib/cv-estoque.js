@@ -316,17 +316,18 @@ module.exports = async function handler(req, res) {
     if (nome !== "cv-estoque") {
       if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
       const t0 = Date.now();
-      const r = await rodar();
+      // 16/12/2026: a sondagem dos leads (pessoa do SDR) roda ANTES da leitura: depois dela nunca sobrava tempo
+      // (a leitura das reservas usa quase todo o minuto). Só roda enquanto não achou e no máximo a cada 25 min.
+      try {
+        const s = await lerDoc("cv_campos_leads");
+        if (!s || !(s.leads || []).length && Date.now() - Date.parse(s.em || 0) > 25 * 60000) await gravarDoc("cv_campos_leads", await sondarLeads({}));
+      } catch (e) { console.warn("[cv-estoque] campos leads: " + e.message); }
+      const r = await rodar({ orcamentoMs: Math.max(8000, ORCAMENTO_MS - (Date.now() - t0)) });
       // 15/12/2026: uma vez por semana grava os campos do cadastro de corretores (sem dados pessoais) para conferência.
       try {
         const c = await lerDoc("cv_campos_corretores");
         if (Date.now() - t0 < 35000 && (!c || Date.now() - Date.parse(c.em || 0) > 7 * 864e5)) await gravarDoc("cv_campos_corretores", { em: new Date().toISOString(), corretores: await camposCorretores({}) });
       } catch (e) { console.warn("[cv-estoque] campos corretores: " + e.message); }
-      // 15/12/2026: sondagem dos leads das vendas SDR da planilha do RH (quem é a pessoa do SDR), até achar.
-      try {
-        const s = await lerDoc("cv_campos_leads");
-        if (Date.now() - t0 < 30000 && (!s || !(s.leads || []).length && Date.now() - Date.parse(s.em || 0) > 25 * 60000)) await gravarDoc("cv_campos_leads", await sondarLeads({}));
-      } catch (e) { console.warn("[cv-estoque] campos leads: " + e.message); }
       return res.status(200).json(r);
     }
     const email = String(req.integraEmail || "").trim().toLowerCase();
