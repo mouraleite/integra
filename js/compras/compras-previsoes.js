@@ -1398,6 +1398,7 @@ const ComprasPrevisoesApp = {
                 rows.push({
                   companyId: String(bill.companyId || ""),
                   credor: String(bill.creditorName || "").trim(),
+                  creditorId: bill.creditorId != null ? String(bill.creditorId) : "",
                   titulo,
                   documento: String(bill.documentNumber || ""),
                   vencimento: String(bill.dueDate || "").slice(0, 10),
@@ -1975,9 +1976,46 @@ const ComprasPrevisoesApp = {
     this._lendoNotas = true;
     a.carregarNotas().then(() => {
       this._lendoNotas = false;
+      this.carregarCredoresDasNotas();
       if (this.state.consulted && !this.state.loading) { this.applyFilters(); this.renderList(); }
       this.renderNotasInfo();
     });
+  },
+
+  /** Códigos de credor do Sienge por CNPJ (guardados neste navegador): { cnpj: ["123", ...] }, [] = não cadastrado. */
+  CRED_CNPJ_LS: "crm_cprev_credor_cnpj_v1",
+
+  credPorCnpj() {
+    if (!this._credCnpj) {
+      try { this._credCnpj = JSON.parse(localStorage.getItem(this.CRED_CNPJ_LS) || "{}") || {}; } catch (e) { this._credCnpj = {}; }
+    }
+    return this._credCnpj;
+  },
+
+  /** Procura no Sienge o credor de cada CNPJ emitente das notas (só os ainda não procurados) e refaz o cruzamento. */
+  async carregarCredoresDasNotas() {
+    const a = this.notasApp();
+    if (!a || this._buscandoCnpj || typeof window.siengeFetchWithRetry !== "function") return;
+    const mapa = this.credPorCnpj();
+    const faltam = [...new Set((a.notasEstado().lista || []).map((n) => String(n.cnpj || "").replace(/\D/g, "")).filter((d) => d && !mapa[d]))];
+    if (!faltam.length) return;
+    this._buscandoCnpj = true;
+    this.renderNotasInfo();
+    const buscar = async (doc) => {
+      try {
+        const r = await window.siengeFetchWithRetry("/creditors?cnpj=" + doc + "&limit=20", 3);
+        const lista = (r && (r.results || r.data)) || (Array.isArray(r) ? r : []);
+        const dig = (x) => String(x.cnpj || x.cnpjNumber || x.cpf || "").replace(/\D/g, "");
+        mapa[doc] = lista.filter((x) => x && x.id != null && dig(x) === doc).map((x) => String(x.id));
+      } catch (e) {
+        console.warn("[Follow-up de previsões] credor do CNPJ", doc, e);
+      }
+    };
+    for (let i = 0; i < faltam.length; i += 4) await Promise.all(faltam.slice(i, i + 4).map(buscar));
+    try { localStorage.setItem(this.CRED_CNPJ_LS, JSON.stringify(mapa)); } catch (e) {}
+    this._buscandoCnpj = false;
+    if (this.state.consulted && !this.state.loading) { this.applyFilters(); this.renderList(); }
+    this.renderNotasInfo();
   },
 
   async importarNotas(input) {
@@ -1993,6 +2031,7 @@ const ComprasPrevisoesApp = {
     this.state.nfLendo = false;
     if (this.state.consulted && !this.state.loading) { this.applyFilters(); this.renderList(); }
     this.renderNotasInfo();
+    this.carregarCredoresDasNotas();
   },
 
   /** Marca nas linhas (r.nfRec) a nota recebida de cada parcela de previsão em aberto. */
@@ -2018,6 +2057,14 @@ const ComprasPrevisoesApp = {
       if (!nomeCache.has(k)) nomeCache.set(k, a.parecido(n.emitente + " " + (n.razao || ""), credor));
       return nomeCache.get(k);
     };
+    // Fornecedor: o credor da previsão tem o CNPJ do emitente da nota (cadastro do Sienge). Sem CNPJ procurado ainda
+    // ou emitente sem cadastro de credor: só pelo nome quase igual, e nunca para "outro valor".
+    const mapaCnpj = this.credPorCnpj();
+    const credor = (n, p) => {
+      const ids = mapaCnpj[String(n.cnpj || "").replace(/\D/g, "")];
+      if (ids && ids.length) return p.r.creditorId && ids.indexOf(String(p.r.creditorId)) >= 0 ? "cnpj" : "";
+      return nome(n, p.r.credor) >= 0.8 ? "nome" : "";
+    };
     const empCache = new Map();
     const empresaOk = (n, p) => {
       if (!empCache.has(n.destino)) empCache.set(n.destino, a.empresaDoCnpj(n.destino));
@@ -2032,8 +2079,9 @@ const ComprasPrevisoesApp = {
       partes.forEach((pt, i) => {
         lista.forEach((p) => {
           if (Math.abs(p.valor - pt.v) > 1 || !empresaOk(n, p)) return;
-          const sim = nome(n, p.r.credor);
-          if (sim < 0.34) return;
+          const forn = credor(n, p);
+          if (!forn) return;
+          const sim = forn === "cnpj" ? 1 : nome(n, p.r.credor);
           // Data: vencimento do boleto perto do vencimento da previsão; sem boleto, nota emitida até 120 dias antes.
           const dias = pt.venc ? a.difDias(pt.venc, p.r.vencimento) : a.difDias(n.data, p.r.vencimento);
           if (pt.venc ? dias > 45 : (n.data > a.somarDias(p.r.vencimento, 30) || dias > 120)) return;
@@ -2051,14 +2099,14 @@ const ComprasPrevisoesApp = {
       if (notaUsada.has(x.n.chave + (pelaParcela ? "|total" : "|parc"))) return;
       usadas.add(x.parte);
       notaUsada.add(x.n.chave + (pelaParcela ? "|parc" : "|total"));
-      x.p.nf = { n: x.n, dup: x.pt.dup, outroValor: false };
+      x.p.nf = { n: x.n, dup: x.pt.dup, outroValor: false, peloNome: credor(x.n, x.p) === "nome" };
     });
     // 2) Mesmo fornecedor, outro valor (previsão estimada): a parcela de vencimento mais perto, se a nota ficou sem par.
     notas.forEach((n) => {
       if (notaUsada.has(n.chave + "|total") || notaUsada.has(n.chave + "|parc")) return;
       let melhor = null;
       lista.forEach((p) => {
-        if (p.nf || !empresaOk(n, p) || nome(n, p.r.credor) < 0.5) return;
+        if (p.nf || !empresaOk(n, p) || credor(n, p) !== "cnpj") return;
         if (n.data > a.somarDias(p.r.vencimento, 30)) return;
         const dias = a.difDias(n.data, p.r.vencimento);
         if (dias > 90) return;
@@ -2122,7 +2170,7 @@ const ComprasPrevisoesApp = {
         grupo = `<tr class="docs-obra"><td colspan="9">${this.esc(this.groupMeta(r.grupo).label)} · ${t.n} previsão(ões) · ${this.esc(this.money(t.v))}</td></tr>`;
       }
       const cruz = x.outroValor ? `<span class="cprev-tag" style="margin:0;">Outro valor</span>`
-        : `<span class="cprev-tag cprev-tag-fiscal" style="margin:0;">${x.dup ? "Parcela do boleto" : "Mesmo valor"}</span>`;
+        : `<span class="cprev-tag cprev-tag-fiscal" style="margin:0;" title="${x.peloNome ? "Emitente sem cadastro de credor com este CNPJ no Sienge: ligado pelo nome. Confira." : "Credor da previsão com o mesmo CNPJ do emitente da nota."}">${x.dup ? "Parcela do boleto" : "Mesmo valor"}${x.peloNome ? " · pelo nome" : ""}</span>`;
       const ccLabel = (r.ccId ? r.ccId + " - " : "") + (r.ccNome || "");
       const boleto = x.dup ? `parcela ${this.esc(x.dup.n)}${n.dup && n.dup.length ? "/" + String(n.dup.length).padStart(3, "0") : ""}: ${this.esc(brl(x.dup.v))} · venc. ${this.esc(a.dataBr(x.dup.venc))}`
         : (n.dup && n.dup.length === 1 ? "boleto venc. " + this.esc(a.dataBr(n.dup[0].venc)) : "");
@@ -2176,6 +2224,7 @@ const ComprasPrevisoesApp = {
     const totalSobra = sobra.reduce((t, n) => t + n.valor, 0);
     return `<p class="cprev-hint">Previsões em aberto com a nota recebida do mesmo fornecedor e empresa. <strong>Mesmo valor</strong>: total da nota igual ao da previsão.
         <strong>Parcela do boleto</strong>: o valor de uma parcela da nota igual ao da previsão. <strong>Outro valor</strong>: mesmo fornecedor, valor diferente (previsão estimada): confira antes de lançar.
+        O fornecedor é o mesmo quando o credor da previsão tem, no Sienge, o CNPJ do emitente da nota (<strong>pelo nome</strong>: emitente sem esse cadastro, ligado só pelo nome quase igual).
         Clique na linha para ver as parcelas do título.</p>
       ${prevHtml}
       <h4 style="margin:18px 0 6px;">Notas recebidas sem previsão · ${sobra.length} nota(s) · ${this.esc(brl(totalSobra))}</h4>
@@ -2192,7 +2241,8 @@ const ComprasPrevisoesApp = {
     const s = this.state;
     const datas = (g.lista || []).map((n) => n.data).filter(Boolean).sort();
     const c = this._cruzNf || { ligadas: 0, outroValor: 0 };
-    const resumo = !g.lido ? "Lendo as notas recebidas…"
+    const resumo = this._buscandoCnpj ? "Procurando no Sienge o credor de cada CNPJ das notas…"
+      : !g.lido ? "Lendo as notas recebidas…"
       : (g.lista.length
         ? g.lista.length + " nota(s) recebida(s) guardada(s), emitidas de " + a.dataBr(datas[0]) + " a " + a.dataBr(datas[datas.length - 1]) + "."
           + (s.consulted ? " " + c.ligadas + " previsão(ões) em aberto com NF de mesmo fornecedor e valor" + (c.outroValor ? " e " + c.outroValor + " com NF do fornecedor de outro valor" : "") + " (Situação › Com NF recebida)." : " Consulte para cruzar com as previsões.")
@@ -2555,6 +2605,7 @@ const ComprasPrevisoesApp = {
     }
     this.state.loading = false;
     this.renderPage();
+    this.carregarCredoresDasNotas();
   },
 
   limpar() {
