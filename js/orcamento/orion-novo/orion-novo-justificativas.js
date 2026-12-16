@@ -6,6 +6,11 @@
  *   área, opcional), texto, por, em, alterado_por, alterado_em, excluido, excluido_por, excluido_em }.
  * Nenhum número vem do sistema: o valor do desvio, quando houver, é o que a área digitou (os números ficam no Acompanhamento
  * por área, que não muda nesta fase).
+ * Desvios sugeridos (16/12/2026, item 4 da proposta): botão "Ver desvios sugeridos" lê, para o mês escolhido, o realizado do
+ * departamento (OrionNovoLancamento.realizadoDept, títulos do departamento no Sienge) × o orçado do departamento no ano (lançamento
+ * novo Aprovado do ciclo de orçamento; senão o documento de despesas do Órion atual do departamento, Aprovado ou Importado Sienge).
+ * Ordem: acima do orçado nos 3 últimos meses (3m), depois acima a partir de R$ 5 mil, depois o resto pelo tamanho. É só sugestão:
+ * "Justificar" abre o formulário com o mês e o plano; o valor continua sendo o que a área digitar.
  * Grava: orion_config/orion_novo_justificativas (OrionStore, confere a versão). Excluir só marca excluido.
  * Quem grava: quem está na lista do departamento (administrador sempre). Editar/excluir: quem escreveu ou administrador.
  */
@@ -50,6 +55,10 @@
   .njs-form .btn { height: 40px; padding: 0 16px; }
   .njs-tab col.c-mes { width: 74px; } .njs-tab col.c-cau { width: 190px; } .njs-tab col.c-val { width: 110px; } .njs-tab col.c-por { width: 160px; } .njs-tab col.c-ac { width: 120px; }
   .njs-tab td.njs-txt { white-space: normal; line-height: 1.3; }
+  details.njs-sug { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; background: #f8fafc; }
+  details.njs-sug summary { cursor: pointer; font-weight: 700; font-size: 0.82rem; color: #105436; }
+  details.njs-sug td.is-ac { overflow: visible; text-align: center; }
+  details.njs-sug td.is-ac button { border: 0; background: none; color: #1b8253; font-weight: 700; cursor: pointer; font: inherit; }
   .njs-tab td.is-ac { overflow: visible; } .njs-tab td.is-ac button { border: 0; background: none; color: #1b8253; cursor: pointer; font-weight: 600; font-size: 0.74rem; padding: 0 4px; }
   `;
 
@@ -95,7 +104,67 @@
     nomeCc(c) { const s = this.estado; return (s.cad && s.cad.nomesCc && s.cad.nomesCc[c]) || ''; },
     nomePl(p) { const s = this.estado; return (s.cad && s.cad.nomesPlano && s.cad.nomesPlano[p]) || ''; },
 
-    novo() { const s = this.estado; s.form = { id: '', mes: s.mesPadrao, cc: '', plano: '', causa: CAUSAS[0], valor: '', texto: '' }; this.render(); },
+    novo(mes, plano) { const s = this.estado; s.form = { id: '', mes: mes || s.mesPadrao, cc: '', plano: plano || '', causa: CAUSAS[0], valor: '', texto: '' }; this.render(); },
+
+    /** Orçado do departamento no ano, por plano e mês (centavos), e de onde veio. */
+    async orcadoDep(ano) {
+      const s = this.estado, B = window.OrionBanco, Lc = window.OrionNovoLancamento, porPl = {};
+      const somar = (linhas) => (linhas || []).forEach((l) => { const p = String(l.plano); if (!String(p).startsWith('2')) return; porPl[p] = porPl[p] || new Array(12).fill(0); (l.m || []).slice(0, 12).forEach((v, i) => { porPl[p][i] += Number(v) || 0; }); });
+      if (Lc) {
+        const docs = await Lc.listar();
+        const d = docs.filter((x) => x.cicloTipo === 'orcamento' && Number(x.ano) === ano && String(x.departamento.id) === String(s.dep.id) && x.tipo === 'DESPESAS' && x.status === 'Aprovado').sort((a, b) => String(b.alterado_em).localeCompare(String(a.alterado_em)))[0];
+        if (d) { somar(d.linhas); return { porPl, fonte: 'Lançamento novo aprovado · ' + d.ciclo }; }
+      }
+      if (B && B.db) {
+        const q = await B.getDocs(B.collection(B.db, 'orion_orcamentos'));
+        let melhor = null;
+        q.forEach((x) => { const v = x.data(); if (v && Number(v.ano) === ano && String(v.tipo || '').toUpperCase() === 'DESPESAS' && v.departamento && String(v.departamento.id) === String(s.dep.id) && /Aprovado|Importado/i.test(v.status || '') && (!melhor || String(v.alterado_em || v.criado_em || '') > String(melhor.v.alterado_em || melhor.v.criado_em || ''))) melhor = { id: v._id || x.id, v }; });
+        if (melhor) {
+          const bl = [];
+          for (let b = 0; b < (melhor.v.blocos || 1); b++) { const d = await B.getDoc(B.doc(B.db, 'orion_orcamento_itens', `${melhor.id}_${b}`)); if (d.exists()) bl.push(d.data()); }
+          somar(C().juntarBlocos(bl).itens);
+          return { porPl, fonte: 'Órion atual · ' + (C().rotuloVersao ? C().rotuloVersao(melhor.v.descricao, 'orcamento') : melhor.v.descricao || '') + ' · ' + melhor.v.status };
+        }
+      }
+      return { porPl, fonte: '' };
+    },
+    async sugerir() {
+      const s = this.estado, Lc = window.OrionNovoLancamento;
+      const [a, m] = String(s.mesSug || s.mesPadrao).split('-').map(Number);
+      s.sug = { carregando: true, passo: 'Lendo o orçado e o realizado…' }; this.render();
+      try {
+        if (!Lc) throw new Error('A tela de Lançamento não carregou nesta página.');
+        const [orc, real] = await Promise.all([this.orcadoDep(a), Lc.realizadoDept(a, m, s.dep.id, 'DESPESAS', s.cad, (passo) => { if (this.estado === s && s.sug && s.sug.carregando) { s.sug.passo = passo; this.render(); } })]);
+        const rPl = {};
+        real.forEach((l) => { rPl[l.plano] = rPl[l.plano] || new Array(12).fill(0); l.m.forEach((v, i) => { rPl[l.plano][i] += v; }); });
+        const planos = [...new Set(Object.keys(rPl).concat(Object.keys(orc.porPl)))];
+        const MIN = 500000, temOrc = Object.keys(orc.porPl).length > 0;
+        const itens = planos.map((p) => {
+          const r = rPl[p] || new Array(12).fill(0), o = orc.porPl[p] || new Array(12).fill(0), d = r[m - 1] - o[m - 1];
+          const tres = temOrc && m >= 3 && [m - 3, m - 2, m - 1].every((i) => r[i] > o[i]);
+          return { plano: p, real: r[m - 1], orc: o[m - 1], d, tres, ver: temOrc && d >= MIN };
+        }).filter((x) => x.real || x.orc);
+        itens.sort((x, y) => (y.tres - x.tres) || (y.ver - x.ver) || Math.abs(temOrc ? y.d : y.real) - Math.abs(temOrc ? x.d : x.real));
+        if (this.estado === s) { s.sug = { mes: `${a}-${pad(m)}`, itens: itens.slice(0, 15), fonte: orc.fonte, temOrc }; this.render(); }
+      } catch (e) { if (this.estado === s) { s.sug = { erro: e.message || String(e) }; this.render(); } }
+    },
+    htmlSugestoes() {
+      const s = this.estado, g = s.sug;
+      const d0 = new Date(); d0.setMonth(d0.getMonth() - 1);
+      const mesSug = s.mesSug || (d0.getFullYear() + '-' + pad(d0.getMonth() + 1));
+      s.mesSug = mesSug;
+      const f = (v) => (v ? C().fmtReais(v, true) : '–');
+      const jaTem = (p, mes) => (s.lista || []).some((j) => !j.excluido && String(j.plano) === String(p) && j.mes === mes);
+      const tab = !g ? '' : g.carregando ? `<div class="onc-aviso is-info">${esc(g.passo)}</div>` : g.erro ? `<div class="onc-aviso is-erro">${esc(g.erro)}</div>`
+        : `${g.temOrc ? `<div class="onc-mini" style="font-size:0.74rem;margin:4px 0">Orçado: ${esc(g.fonte)}. Realizado: títulos do departamento no Sienge. Acima do orçado em vermelho; 3m = acima nos 3 últimos meses.</div>` : '<div class="onc-aviso is-info">O departamento não tem orçado próprio neste ano (em 2026 o orçado está no Corporativo). Abaixo, só os maiores gastos do mês; a sugestão por desvio aparece quando houver orçamento lançado por departamento.</div>'}
+          <div class="cc-scroll" style="max-height:30vh"><table class="cc-table"><colgroup><col><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px"></colgroup>
+          <thead><tr><th>Plano (${esc(mesTxt(g.mes))})</th><th class="is-right">Realizado</th><th class="is-right">Orçado</th><th class="is-right">Desvio</th><th></th></tr></thead><tbody>
+          ${g.itens.map((x) => `<tr${x.ver ? ' class="is-alerta"' : ''}><td title="${esc(x.plano + ' ' + this.nomePl(x.plano))}"><b>${esc(x.plano)}</b> ${esc(this.nomePl(x.plano))}${x.tres ? ' <span class="cc-selo-alerta">3m</span>' : ''}</td><td class="is-right">${f(x.real)}</td><td class="is-right">${g.temOrc ? f(x.orc) : '–'}</td><td class="is-right">${g.temOrc && x.d ? (x.d > 0 ? '+' : '') + C().fmtReais(x.d, true) : '–'}</td>
+            <td class="is-ac">${jaTem(x.plano, g.mes) ? '<span class="onc-mini">justificado</span>' : s.pode ? `<button type="button" onclick="OrionNovoJustificativas.novo('${g.mes}','${esc(x.plano)}')">Justificar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;padding:16px">Sem gasto neste mês.</td></tr>'}</tbody></table></div>`;
+      return `<details class="njs-sug"${g ? ' open' : ''}><summary>Desvios sugeridos</summary>
+        <div class="onc-barra" style="margin-top:6px"><label>Mês<input type="month" value="${esc(mesSug)}" onchange="OrionNovoJustificativas.estado.mesSug=this.value;OrionNovoJustificativas.estado.sug=null;OrionNovoJustificativas.render()"></label>
+        <button type="button" class="btn btn-primary" style="height:40px" onclick="OrionNovoJustificativas.sugerir()"${g && g.carregando ? ' disabled' : ''}>Ver desvios do mês</button></div>${tab}</details>`;
+    },
     editar(id) { const s = this.estado, j = (s.lista || []).find((x) => x.id === id); if (!j) return; s.form = { id: j.id, mes: j.mes, cc: j.cc || '', plano: j.plano || '', causa: j.causa, valor: j.valor ? C().fmtReais(j.valor) : '', texto: j.texto }; this.render(); },
     cancelar() { this.estado.form = null; this.render(); },
     campo(k, v) { if (this.estado && this.estado.form) this.estado.form[k] = v; },
@@ -173,6 +242,7 @@
           <div class="onc-barra"><label>Mês<select onchange="OrionNovoJustificativas.estado.filtroMes=this.value;OrionNovoJustificativas.render()"><option value="">Todos</option>${meses.map((m) => `<option value="${m}"${m === s.filtroMes ? ' selected' : ''}>${mesTxt(m)}</option>`).join('')}</select></label>
             <span class="onc-esp"></span>${s.pode && !f ? `<button type="button" class="btn btn-primary" onclick="OrionNovoJustificativas.novo()">+ Nova justificativa</button>` : ''}</div>
           ${form}
+          ${this.htmlSugestoes()}
           <div class="cc-scroll" style="max-height:50vh"><table class="cc-table is-confortavel njs-tab">
             <colgroup><col class="c-mes"><col style="width:220px"><col class="c-cau"><col class="c-val"><col><col class="c-por"><col class="c-ac"></colgroup>
             <thead><tr><th>Mês</th><th>Plano / centro</th><th>Causa</th><th class="is-right">Desvio</th><th>Justificativa</th><th>Por</th><th></th></tr></thead>
