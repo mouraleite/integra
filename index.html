@@ -1397,6 +1397,20 @@
                 <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
                   <a onclick="switchTab('orion-novo-central', 'Central da Controladoria (Orçamento e forecast novo)')">Central da Controladoria</a>
                 </li>
+                <!-- Atalhos (16/12/2026, pedido do Marcelo): as telas de acompanhar continuam no lugar de sempre, com a mesma permissão;
+                     saem de lá só depois da validação da seção. Sem data-tab, para o menu marcar e lembrar o item original. -->
+                <li data-module="sub_orc_geral_acompanhamento_area_acessar" title="Atalho: a tela continua em Orçamento › Acompanhamento por área">
+                  <a onclick="switchTab('orcamento-area', 'Acompanhamento por área')">Acompanhamento por área ↗</a>
+                </li>
+                <li data-module="sub_orion_geral_orcado_realizado_acessar" title="Atalho: a tela continua em Órion (transição) › Orçado × Realizado">
+                  <a onclick="switchTab('orion-oxr', 'Orçado × Realizado (Órion)')">Orçado × Realizado ↗</a>
+                </li>
+                <li data-module="sub_orion_geral_resumo_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Dashboard de orçamento">
+                  <a onclick="if (window.OrionDashOrcamento) OrionDashOrcamento.ir('resumo'); else switchTab('orion-resumo', 'Dashboard de orçamento (Órion)')">Dashboard de orçamento ↗</a>
+                </li>
+                <li data-module="sub_orion_geral_analise_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Análise de orçamento">
+                  <a onclick="switchTab('orion-analise', 'Análise de orçamento (Órion)')">Análise de orçamento ↗</a>
+                </li>
               </ul>
             </li>
           </ul>
