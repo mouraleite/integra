@@ -1,0 +1,194 @@
+/* Órion › Balanço Patrimonial › as 7 telas das linhas do balanço (16/12/2026, pedido do Marcelo).
+ * Trazem as páginas ocultas do Power BI "BALANÇO PATRIMONIAL" (abertas pelos botões da Visão mensal): Áreas para lotear,
+ * Estoque de lotes, Carteira a performar, Atrasados a receber, Disponibilidade financeira, Obras a realizar e Contas a pagar.
+ * Como no Power BI: ano e meses escolhidos, um mês por coluna; tabelas Ativo, Passivo e Saldo por empreendimento, com
+ * empresa, % da Moura Leite e % de rateio. Nenhuma conta nova: os números são os da carga do histórico (D.cc, D.ob, D.cx,
+ * D.cp) e dos meses fechados pelo Integra; a soma das linhas é conferida com o total da Visão mensal ("Ajuste do Power BI").
+ * Estende OrionBPApp (orion-bp.js). */
+(function () {
+  const App = window.OrionBPApp;
+  if (!App) return;
+  const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const rotM = (m) => MES[Number(m.slice(5, 7)) - 1] + '/' + m.slice(2, 4);
+  // posições em D.cc: [mes,tipo,emp,cc, A_Areas 4, A_Estoque 5, CVP_A 6, CVF_A 7, A_Atraso 8, P_Areas 9, P_Estoque 10, CVP_P 11, CVF_P 12, P_Atraso 13, P_Pagar 14, Lotes 15, Tam 16, M2 17, TamA 18, M2A 19]
+  const LINHAS = {
+    l_areas: { nome: 'Áreas para lotear', a: () => 4, p: () => 9, tA: 'A_Areas', tP: 'P_Areas', extras: [['Área (m²)', 18, 'n'], ['R$/m²', 19, 'm2']] },
+    l_estoque: { nome: 'Estoque de lotes', a: () => 5, p: () => 10, tA: 'A_Estoque', tP: 'P_Estoque', extras: [['Lotes', 15, 'i'], ['Área (m²)', 16, 'n'], ['R$/m²', 17, 'm2']] },
+    l_carteira: { nome: 'Carteira a performar', a: (c) => (c ? 7 : 6), p: (c) => (c ? 12 : 11), tA: 'A_Carteira', tP: 'P_Carteira', extras: [], cart: true },
+    l_atraso: { nome: 'Atrasados a receber', a: () => 8, p: () => 13, tA: 'A_Atraso', tP: 'P_Atraso', extras: [] },
+    l_disp: { nome: 'Disponibilidade financeira' },
+    l_obras: { nome: 'Obras a realizar' },
+    l_pagar: { nome: 'Contas a pagar' }
+  };
+
+  Object.assign(App, {
+    LINHAS_ABAS: Object.keys(LINHAS).map((k) => [k, LINHAS[k].nome]),
+    lmMeses: null, lmAno: '', lmCc: 'TODOS', lmObra: 'TODOS', _lmTabs: null,
+
+    /** Meses marcados do ano escolhido (abre com os meses do ano até o último com dado). */
+    lmSel() {
+      const ult = this.ix.meses[this.ix.meses.length - 1];
+      if (!this.lmAno) this.lmAno = this.mes ? this.mes.slice(0, 4) : ult.slice(0, 4);
+      const doAno = this.ix.meses.filter((m) => m.startsWith(this.lmAno));
+      if (!this.lmMeses) this.lmMeses = doAno.slice();
+      const sel = doAno.filter((m) => this.lmMeses.includes(m));
+      return sel.length ? sel : doAno.slice(-1);
+    },
+    lmSetAno(a) { this.lmAno = a; this.lmMeses = this.ix.meses.filter((m) => m.startsWith(a)); this.render(); },
+    lmToggle(m) { const s = new Set(this.lmMeses || []); if (s.has(m)) s.delete(m); else s.add(m); this.lmMeses = [...s]; this.render(); },
+    lmTodos(on) { this.lmMeses = on ? this.ix.meses.filter((m) => m.startsWith(this.lmAno)) : []; this.render(); },
+    abrirLinha(k) { if (this.mes) { this.lmAno = this.mes.slice(0, 4); this.lmMeses = this.ix.meses.filter((m) => m.startsWith(this.lmAno)); } this.setAba(k); },
+
+    /** Filtros próprios das 7 telas: ano, meses (um por coluna) e empreendimento (ou obra). */
+    lmFiltros(k) {
+      const anos = [...new Set(this.ix.meses.map((m) => m.slice(0, 4)))].sort().reverse();
+      const sel = this.lmSel(), doAno = this.ix.meses.filter((m) => m.startsWith(this.lmAno));
+      const meses = `<div class="bp-seg bp-meses">${doAno.map((m) => `<button type="button" class="${sel.includes(m) ? 'is-on' : ''}" onclick="OrionBPApp.lmToggle('${m}')">${MES[Number(m.slice(5, 7)) - 1]}</button>`).join('')}</div>`;
+      let alvo = '';
+      if (window.MlSelectUnico && (k === 'l_obras' || LINHAS[k].a || k === 'l_pagar')) {
+        if (k === 'l_obras') {
+          const ob = {}; this.D.ob.forEach((r) => { ob[r[3]] = r[4]; });
+          alvo = MlSelectUnico.html({ id: 'bp-lm-alvo', label: 'Produto (obra)', items: Object.keys(ob).sort().map((o) => ({ id: String(o), label: ob[o] || String(o) })), selectedId: this.lmObra, todos: { id: 'TODOS', label: 'Todas as obras' }, largura: '260px' });
+        } else {
+          const ccs = new Set(); this.D.cc.forEach((r) => { if (r[3]) ccs.add(r[3]); });
+          alvo = MlSelectUnico.html({ id: 'bp-lm-alvo', label: 'Empreendimento', items: [...ccs].sort((a, b) => Number(a) - Number(b)).map((c) => ({ id: c, label: (this.D.cad[c] || [c])[0] })), selectedId: this.lmCc, todos: { id: 'TODOS', label: 'Todos os empreendimentos' }, largura: '260px' });
+        }
+      }
+      return `<div class="bp-filtros bp-lm-filtros">
+        <label>Ano<select onchange="OrionBPApp.lmSetAno(this.value)">${anos.map((a) => `<option ${a === this.lmAno ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+        <label>Meses ${meses}</label>
+        <div class="bp-lm-todos"><button type="button" class="btn btn-outline bp-mini" onclick="OrionBPApp.lmTodos(true)">Marcar todos</button><button type="button" class="btn btn-outline bp-mini" onclick="OrionBPApp.lmTodos(false)">Desmarcar</button></div>
+        ${alvo ? `<div class="bp-emp">${alvo}</div>` : ''}
+        <div class="bp-lm-exp"><button type="button" class="btn btn-excel" onclick="OrionBPApp.lmExcel()"><i data-lucide="download"></i> Exportar Excel</button></div>
+      </div>`;
+    },
+    lmBind() {
+      if (window.MlSelectUnico && document.getElementById('bp-lm-alvo')) MlSelectUnico.bind('bp-lm-alvo', { onSelect: (id) => { if (this.aba === 'l_obras') this.lmObra = id; else this.lmCc = id; this.render(); } });
+    },
+
+    /** Uma tabela com um mês por coluna. cols = [[título, largura, alinhamento]], linhas = [{ fixas: [...], v: { mes: R$ } }]. */
+    lmTabela(id, titulo, cols, linhas, meses, total, nota) {
+      const fm = (x) => (x == null || Math.abs(x) < 0.5 ? '–' : this.fmt(x));
+      linhas = linhas.filter((l) => meses.some((m) => Math.abs(l.v[m] || 0) >= 0.5));
+      linhas.sort((a, b) => Math.abs(b.v[meses[meses.length - 1]] || 0) - Math.abs(a.v[meses[meses.length - 1]] || 0));
+      const soma = {}; meses.forEach((m) => { soma[m] = linhas.reduce((s, l) => s + (l.v[m] || 0), 0); });
+      const ajuste = total ? meses.map((m) => (total[m] == null ? 0 : total[m] - soma[m])) : meses.map(() => 0);
+      const temAj = ajuste.some((x) => Math.abs(x) > 1);
+      const nF = cols.length, vazio = Array(nF - 1).fill('<td></td>').join('');
+      const corpo = linhas.length ? linhas.map((l) => `<tr>${l.fixas.map((x, i) => `<td class="${cols[i][2] || ''} ${i === 0 ? 'bp-fixa' : ''}" title="${this.esc(typeof x === 'number' ? '' : x)}">${this.esc(x)}</td>`).join('')}${meses.map((m) => `<td class="is-right">${fm(l.v[m])}</td>`).join('')}</tr>`).join('')
+        : `<tr><td colspan="${nF + meses.length}" style="text-align:center;padding:30px;white-space:normal;">Nada nesta linha nos meses escolhidos.</td></tr>`;
+      const aj = temAj ? `<tr class="bp-aj"><td class="bp-fixa" title="Diferença entre a soma das linhas e o total do mês, que o próprio Power BI não divide">Ajuste do Power BI</td>${vazio}${ajuste.map((x) => `<td class="is-right">${fm(x)}</td>`).join('')}</tr>` : '';
+      const tot = `<tr class="bp-total"><td class="bp-fixa">Total</td>${vazio}${meses.map((m, i) => `<td class="is-right">${this.fmt(soma[m] + ajuste[i])}</td>`).join('')}</tr>`;
+      this._lmTabs.push({ titulo, cab: cols.map((c) => c[0]).concat(meses.map(rotM)), linhas: linhas.map((l) => l.fixas.concat(meses.map((m) => Math.round((l.v[m] || 0) * 100) / 100))).concat(temAj ? [['Ajuste do Power BI'].concat(Array(nF - 1).fill(''), ajuste.map((x) => Math.round(x * 100) / 100))] : [], [['Total'].concat(Array(nF - 1).fill(''), meses.map((m, i) => Math.round((soma[m] + ajuste[i]) * 100) / 100))]) });
+      return `<div class="bp-card"><h4>${titulo}</h4>
+        <div class="cc-scroll bp-lm-scroll"><table class="cc-table bp-tab bp-lm" style="width:${cols.reduce((s, c) => s + c[1], 0) + meses.length * 118}px"><colgroup>${cols.map((c) => `<col style="width:${c[1]}px">`).join('')}${meses.map(() => '<col style="width:118px">').join('')}</colgroup>
+        <thead><tr>${cols.map((c, i) => `<th class="${c[2] || ''} ${i === 0 ? 'bp-fixa' : ''}">${c[0]}</th>`).join('')}${meses.map((m) => `<th class="is-right">${rotM(m)}</th>`).join('')}</tr></thead>
+        <tbody>${corpo}${aj}${tot}</tbody></table></div>${nota ? `<p class="bp-nota">${nota}</p>` : ''}</div>`;
+    },
+
+    lmEmp(e) { return this.ix.emp[e] ? this.ix.emp[e].nome : e; },
+    lmPerc(e) { const p = this.ix.emp[e] && this.ix.emp[e].perc; return p == null ? '–' : this.pct(Number(p) / 100); },
+    lmRateio(cc) { const c = this.D.cad[cc]; return c && c[4] != null ? this.pct(Number(c[4]) > 1 ? Number(c[4]) / 100 : Number(c[4])) : '–'; },
+    lmEmpOk(e) { return this.emp === 'TODAS' || e === this.emp; },
+    /** Total do mês da Visão mensal (com empresa e Individual/Consolidado da tela), para conferir as linhas. */
+    lmTot(meses, campo) { if (this.lmCc !== 'TODOS' && this.aba !== 'l_obras' && this.aba !== 'l_disp') return null; if (this.aba === 'l_obras' && this.lmObra !== 'TODOS') return null; const o = {}; meses.forEach((m) => { const v = this.val(m); o[m] = v ? v[campo] : null; }); return o; },
+
+    /** Áreas, Estoque, Carteira e Atrasados: Ativo, Passivo e Saldo por empreendimento. */
+    lmPorCc(k, meses) {
+      const L = LINHAS[k], ia = L.a(this.cart), ip = L.p(this.cart), t = this.tipo, ult = meses[meses.length - 1];
+      const A = {}, P = {}, S = {}, ext = {};
+      this.D.cc.forEach((r) => {
+        if (r[1] !== t || !meses.includes(r[0]) || !this.lmEmpOk(r[2]) || (this.lmCc !== 'TODOS' && r[3] !== this.lmCc)) return;
+        const ch = r[2] + '|' + r[3];
+        [[A, r[ia]], [P, r[ip]], [S, (r[ia] || 0) + (r[ip] || 0)]].forEach(([o, v]) => { const x = o[ch] || (o[ch] = { emp: r[2], cc: r[3], v: {} }); x.v[r[0]] = (x.v[r[0]] || 0) + (v || 0); });
+        if (r[0] === ult) ext[ch] = r;
+      });
+      const fixas = (x) => [(this.D.cad[x.cc] || [x.cc || 'sem centro de custo'])[0], x.cc, this.lmEmp(x.emp), this.lmPerc(x.emp), this.lmRateio(x.cc)].concat(L.extras.map(([, i, f]) => {
+        const r = ext[x.emp + '|' + x.cc], v = r ? r[i] : 0;
+        if (!v) return '–';
+        return f === 'i' ? Number(v).toLocaleString('pt-BR') : f === 'm2' ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Math.round(v).toLocaleString('pt-BR');
+      }));
+      const cols = [['Empreendimento', 230], ['Id', 60, 'is-center'], ['Empresa', 170], ['% MLDU', 70, 'is-right'], ['% rateio', 70, 'is-right']].concat(L.extras.map(([n]) => [n + (L.extras.length ? ` (${rotM(ult)})` : ''), 105, 'is-right']));
+      const lin = (o) => Object.values(o).map((x) => ({ fixas: fixas(x), v: x.v }));
+      const tA = this.lmTot(meses, L.tA), tP = this.lmTot(meses, L.tP), tS = tA && tP ? Object.fromEntries(meses.map((m) => [m, (tA[m] || 0) + (tP[m] || 0)])) : null;
+      return this.lmTabela('a', 'Ativo', cols, lin(A), meses, tA) + this.lmTabela('p', 'Passivo (parte dos parceiros)', cols, lin(P), meses, tP) + this.lmTabela('s', 'Saldo (ativo + passivo)', cols, lin(S), meses, tS);
+    },
+
+    lmDisp(meses) {
+      const o = {}, t = this.tipo;
+      this.D.cx.forEach((r) => {
+        if (r[1] !== t || !meses.includes(r[0]) || !this.lmEmpOk(r[2])) return;
+        const ch = r[2] + '|' + r[3] + '|' + r[4] + '|' + r[5], x = o[ch] || (o[ch] = { fixas: [this.lmEmp(r[2]), r[3] || '–', r[5] || '–', r[4] || '–', this.lmPerc(r[2])], v: {} });
+        x.v[r[0]] = (x.v[r[0]] || 0) + (r[6] || 0);
+      });
+      const cols = [['Empresa', 200], ['Banco', 110], ['Tipo de conta', 130], ['Conta', 260], ['% MLDU', 70, 'is-right']];
+      return this.lmTabela('d', 'Disponibilidade financeira', cols, Object.values(o), meses, this.lmTot(meses, 'A_Disp'), 'Meses fechados pelo Integra mostram o saldo por empresa e conta do Sienge (sem banco e tipo de conta).');
+    },
+
+    lmObras(meses) {
+      const t = this.tipo, ob = {}, mais = {};
+      const ok = (e, obra) => this.lmEmpOk(e) && (this.lmObra === 'TODOS' || String(obra) === String(this.lmObra));
+      const fix = (e, obra, prod) => [prod || String(obra), String(obra), this.lmEmp(e), this.lmPerc(e)];
+      this.D.ob.forEach((r) => {
+        if (r[1] !== t || !meses.includes(r[0]) || !ok(r[2], r[3])) return;
+        const ch = r[2] + '|' + r[3];
+        [ob, mais].forEach((o) => { const x = o[ch] || (o[ch] = { fixas: fix(r[2], r[3], r[4]), v: {} }); x.v[r[0]] = (x.v[r[0]] || 0) + (r[5] || 0); });
+      });
+      // contas a pagar dos centros da obra (de-para centro → obra do cadastro do Power BI)
+      const obraDoCc = (cc) => { const c = this.D.cad[cc]; return c && c[5] ? String(c[5]) : ''; };
+      const semObra = !Object.values(this.D.cad).some((c) => c[5]);
+      this.D.cc.forEach((r) => {
+        const obra = obraDoCc(r[3]);
+        if (!obra || r[1] !== t || !meses.includes(r[0]) || !ok(r[2], obra) || !r[14]) return;
+        const ch = r[2] + '|' + obra, prod = (this.D.ob.find((x) => String(x[3]) === obra) || [])[4];
+        const x = mais[ch] || (mais[ch] = { fixas: fix(r[2], obra, prod), v: {} }); x.v[r[0]] = (x.v[r[0]] || 0) + r[14];
+      });
+      const cols = [['Produto', 230], ['Id obra', 70, 'is-center'], ['Empresa', 190], ['% MLDU', 70, 'is-right']];
+      return this.lmTabela('o', 'Obras a realizar', cols, Object.values(ob), meses, this.lmTot(meses, 'P_Obras'))
+        + this.lmTabela('oc', 'Obras a realizar + Contas a pagar', cols, Object.values(mais), meses, null,
+          semObra ? 'A carga em uso não tem a obra de cada centro de custo: suba o "BP histórico" de novo para somar as contas a pagar das obras.' : 'Contas a pagar dos centros de custo de cada obra, pelo cadastro do Power BI.');
+    },
+
+    lmPagar(meses) {
+      const t = this.tipo, o = {}, cp = this.D.cp || [];
+      const usa = cp.length ? cp : this.D.cc.filter((r) => r[14]).map((r) => [r[0], r[1], r[2], r[3], 'Sem tipo', r[14]]);
+      usa.forEach((r) => {
+        if (r[1] !== t || !meses.includes(r[0]) || !this.lmEmpOk(r[2]) || (this.lmCc !== 'TODOS' && r[3] !== this.lmCc)) return;
+        const ch = r[4] + '|' + r[2] + '|' + r[3];
+        const x = o[ch] || (o[ch] = { fixas: [r[4], r[3] ? (this.D.cad[r[3]] || [r[3]])[0] : 'Empresa (sem centro)', r[3] || '–', this.lmEmp(r[2]), this.lmPerc(r[2]), r[3] ? this.lmRateio(r[3]) : '–'], v: {} });
+        x.v[r[0]] = (x.v[r[0]] || 0) + (r[5] || 0);
+      });
+      // por tipo: subtotal antes do detalhe
+      const tipos = {}; Object.values(o).forEach((x) => { const y = tipos[x.fixas[0]] || (tipos[x.fixas[0]] = { fixas: [x.fixas[0], 'Todos', '', '', '', ''], v: {} }); meses.forEach((m) => { y.v[m] = (y.v[m] || 0) + (x.v[m] || 0); }); });
+      const cols = [['Tipo', 170], ['Empreendimento', 220], ['Id', 60, 'is-center'], ['Empresa', 170], ['% MLDU', 70, 'is-right'], ['% rateio', 70, 'is-right']];
+      const tot = this.lmTot(meses, 'P_Pagar');
+      return this.lmTabela('ct', 'Contas a pagar por tipo', [['Tipo', 170], ['', 60]], Object.values(tipos).map((x) => ({ fixas: [x.fixas[0], ''], v: x.v })), meses, tot)
+        + this.lmTabela('c', 'Contas a pagar', cols, Object.values(o), meses, tot,
+          cp.length ? 'Tipos da tela Contas a Pagar do Power BI. Meses fechados pelo Integra: Distratos, Obras e Aquisição de Áreas pelos títulos em aberto no Sienge; Repasse = caixa das SPEs com sócios.' : 'A carga em uso não traz o tipo da conta a pagar: suba o "BP histórico" de novo para ver Distratos, Obras, Repasse e Aquisição de áreas.');
+    },
+
+    /** Uma das 7 telas. */
+    abaLinha(k) {
+      this._lmTabs = [];
+      const meses = this.lmSel();
+      let corpo;
+      if (k === 'l_disp') corpo = this.lmDisp(meses);
+      else if (k === 'l_obras') corpo = this.lmObras(meses);
+      else if (k === 'l_pagar') corpo = this.lmPagar(meses);
+      else corpo = this.lmPorCc(k, meses);
+      this.posRender = () => this.lmBind();
+      return this.lmFiltros(k) + corpo;
+    },
+
+    lmExcel() {
+      if (!window.XLSX || !this._lmTabs) return;
+      const wb = XLSX.utils.book_new(), usados = {};
+      this._lmTabs.forEach((t) => {
+        let n = t.titulo.replace(/[\\/?*[\]:]/g, '').slice(0, 28); if (usados[n]) n = n.slice(0, 25) + ' ' + (++usados[n]); else usados[n] = 1;
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([t.cab].concat(t.linhas)), n);
+      });
+      XLSX.writeFile(wb, `Balanco - ${LINHAS[this.aba].nome} - ${this.lmAno}.xlsx`);
+    }
+  });
+  Object.keys(LINHAS).forEach((k) => { App['aba_' + k] = function () { return this.abaLinha(k); }; });
+})();

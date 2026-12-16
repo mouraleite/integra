@@ -14227,6 +14227,22 @@ div.cem-previa { white-space: normal; }
 .bp-avisos { margin: 6px 0 10px; padding-left: 18px; font-size: 0.76rem; color: #92400e; }
 .bp-avisos li { margin: 2px 0; }
 .bp-inp { width: 100%; box-sizing: border-box; height: 24px; text-align: right; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 6px; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+/* Balanço › 7 telas das linhas (16/12/2026): um mês por coluna, nome preso ao rolar para o lado */
+.bp-lm-filtros .bp-meses button { padding: 0 9px; }
+.bp-lm-todos { display: flex; gap: 6px; align-items: flex-end; height: 40px; }
+.bp-lm-todos .bp-mini { height: 40px; display: inline-flex; align-items: center; }
+.bp-lm-exp { margin-left: auto; }
+.bp-lm-exp .btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; white-space: nowrap; }
+.bp-lm-exp .btn svg { width: 16px; height: 16px; }
+.bp-lm-scroll { max-height: 520px; }
+.bp-lm td.bp-fixa, .bp-lm th.bp-fixa { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: inset -1px 0 0 #e2e8f0; }
+.bp-lm thead th.bp-fixa { z-index: 3; background: #1b8253; }
+.bp-lm tbody tr:nth-child(even) td.bp-fixa { background: #f7faf8; }
+.bp-lm tbody tr:hover td.bp-fixa { background: #e7f6ee; }
+.bp-lm tr.bp-total td.bp-fixa { background: #105436; }
+.bp-lm tr.bp-aj td { color: #92400e; font-style: italic; }
+.bp-lm tr.bp-total td { position: sticky; bottom: 0; }
+.bp-lm tr.bp-total td.bp-fixa { z-index: 2; }
 
 /* Caixa ML: linha "Aporte entre empresas (sem título)" dentro de Dividendos e aportes */
 .rcx-ml-tabela tr.is-aporte-emp th .rcx-ml-no,

@@ -27,7 +27,7 @@
   const ATIVO = ['A_Areas', 'A_Estoque', 'A_Carteira', 'A_Atraso', 'A_Disp', 'A_Particip', 'A_Benf'];
   const PASSIVO = ['P_Areas', 'P_Estoque', 'P_Carteira', 'P_Atraso', 'P_Obras', 'P_Pagar'];
   const COMP = [['Mensal', 'Mês anterior', 1], ['Trimestral', '3 meses antes', 3], ['Semestral', '6 meses antes', 6], ['Anual', '12 meses antes', 12], ['Dezembro Ano Anterior', 'Dezembro do ano anterior', 0]];
-  const DETALHES = [['areas', 'Áreas para lotear'], ['estoque', 'Estoque'], ['carteira', 'Carteira a performar'], ['atraso', 'Atrasados a receber'], ['disp', 'Disponibilidade financeira'], ['obras', 'Obras a realizar'], ['pagar', 'Contas a pagar']];
+  const LINK = { areas: 'l_areas', estoque: 'l_estoque', carteira: 'l_carteira', atraso: 'l_atraso', disp: 'l_disp' };
   const RACIONAL = {
     ativo: [['Áreas para lotear', 'Áreas próprias com preço de mercado avaliado uma vez por ano com o time comercial; o reajuste final é definido pela diretoria.'],
       ['Estoque', 'Preço médio do m² vendido nos últimos 3 meses aplicado ao estoque, por produto. Sem vendas no período, preço de tabela menos 5% de comissão (média).'],
@@ -41,7 +41,7 @@
   };
 
   const App = {
-    aba: 'visao', mes: '', emp: 'TODAS', tipo: 0, cart: 0, comp: 'Mensal', anoEvo: 0, det: 'carteira', anoDist: 0,
+    aba: 'visao', mes: '', emp: 'TODAS', tipo: 0, cart: 0, comp: 'Mensal', anoEvo: 0, anoDist: 0,
     D: null, ix: null, carregando: false, erro: '', charts: [],
 
     root() { return document.getElementById('orion-bp-root'); },
@@ -97,7 +97,8 @@
     render() {
       const r = this.root(); if (!r) return;
       this.charts.forEach((c) => { try { c.destroy(); } catch (e) { /* */ } }); this.charts = [];
-      const abas = [['visao', 'Visão mensal'], ['comparacao', 'Comparação entre períodos'], ['anual', 'Variação anual'], ['evolucao', 'Evolução'], ['detalhe', 'Detalhe por linha'], ['estoque', 'Posição do estoque'], ['distribuicoes', 'Distribuições'], ['notas', 'Notas explicativas'], ['racional', 'Racional'], ['carga', 'Fechamentos e carga']];
+      // 16/12/2026: as 7 telas das linhas (orion-bp-linhas.js) no lugar do antigo "Detalhe por linha"
+      const abas = [['visao', 'Visão mensal'], ['comparacao', 'Comparação entre períodos'], ['anual', 'Variação anual'], ['evolucao', 'Evolução']].concat(this.LINHAS_ABAS || [], [['estoque', 'Posição do estoque'], ['distribuicoes', 'Distribuições'], ['notas', 'Notas explicativas'], ['racional', 'Racional'], ['carga', 'Fechamentos e carga']]);
       let corpo = '';
       if (this.carregando) corpo = '<div class="bp-card">Carregando o histórico do Balanço Patrimonial…</div>';
       else if (this.erro) corpo = `<div class="bp-card bp-msg">Não foi possível carregar: ${this.esc(this.erro)}</div>`;
@@ -108,7 +109,7 @@
         <div class="bp-topo"><div><h2>Balanço Patrimonial gerencial</h2>
           <p class="bp-fonte">${versao ? `Histórico do Power BI até ${rotM(versao.ate)} (carga de ${new Date(versao.em).toLocaleDateString('pt-BR')}). ${this.D && this.D.fechados && Object.keys(this.D.fechados).length ? `Fechados pelo Integra até ${rotM(Object.keys(this.D.fechados).sort().pop())}.` : 'Os meses seguintes vêm do fechamento do Integra, linha por linha.'}` : 'Sem carga do histórico.'}</p></div></div>
         <div class="ml-tabs bp-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionBPApp.setAba('${k}')">${t}</button>`).join('')}</div>
-        ${this.D && ['visao', 'comparacao', 'anual', 'evolucao', 'detalhe', 'estoque'].includes(this.aba) ? this.filtrosHtml() : ''}
+        ${this.D && (['visao', 'comparacao', 'anual', 'evolucao', 'estoque'].includes(this.aba) || this.aba.startsWith('l_')) ? this.filtrosHtml() : ''}
         <div class="bp-corpo">${corpo}</div></div>`;
       if (window.lucide) lucide.createIcons();
       if (this.D && window.MlSelectUnico && document.getElementById('bp-emp')) MlSelectUnico.bind('bp-emp', { onSelect: (id) => { this.emp = id; this.render(); } });
@@ -120,14 +121,14 @@
       const ano = this.mes.slice(0, 4), mesesAno = this.ix.meses.filter((m) => m.startsWith(ano));
       const empHtml = window.MlSelectUnico ? MlSelectUnico.html({ id: 'bp-emp', label: 'Empresa', items: this.D.empresas.slice().sort((a, b) => Number(a[0]) - Number(b[0])).map((e) => ({ id: e[0], label: e[1] })), selectedId: this.emp, todos: { id: 'TODAS', label: 'Todas as empresas' }, largura: '300px' }) : '';
       const seg = (campo, ops) => `<div class="bp-seg">${ops.map(([v, t]) => `<button type="button" class="${this[campo] === v ? 'is-on' : ''}" onclick="OrionBPApp.set('${campo}', ${JSON.stringify(v).replace(/"/g, '&quot;')})">${t}</button>`).join('')}</div>`;
-      const mostraMes = this.aba !== 'anual' && this.aba !== 'evolucao';
+      const linha = this.aba.startsWith('l_'), mostraMes = this.aba !== 'anual' && this.aba !== 'evolucao' && !linha;
       return `<div class="bp-filtros">
         ${mostraMes ? `<label>Ano<select onchange="OrionBPApp.irAno(this.value)">${anos.map((a) => `<option ${a === ano ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
         <label>Mês<select onchange="OrionBPApp.set('mes', this.value)">${mesesAno.map((m) => `<option value="${m}" ${m === this.mes ? 'selected' : ''}>${MES[Number(m.slice(5, 7)) - 1]}</option>`).join('')}</select></label>` : ''}
         ${this.aba === 'evolucao' ? `<label>Ano<select onchange="OrionBPApp.set('anoEvo', Number(this.value))">${anos.map((a) => `<option ${Number(a) === this.anoEvo ? 'selected' : ''}>${a}</option>`).join('')}</select></label>` : ''}
         <div class="bp-emp">${empHtml}</div>
         <label>Análise${seg('tipo', [[0, 'Individual'], [1, 'Consolidado']])}</label>
-        <label>Carteira${seg('cart', [[0, 'Valor presente'], [1, 'Valor futuro']])}</label>
+        ${!linha || this.aba === 'l_carteira' || this.aba === 'l_areas' ? `<label>Carteira${seg('cart', [[0, 'Valor presente'], [1, 'Valor futuro']])}</label>` : ''}
       </div>`;
     },
     irAno(a) { const ms = this.ix.meses.filter((m) => m.startsWith(a)); const mm = a + this.mes.slice(4); this.mes = ms.includes(mm) ? mm : ms[ms.length - 1]; this.render(); },
@@ -135,7 +136,7 @@
     cards(lista) { return `<div class="bp-cards">${lista.map(([t, v, sub, cls]) => `<div class="bp-kpi ${cls || ''}"><span>${t}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>`; },
 
     linhasContra(v) {
-      return CONTRA.map((c) => { const a = somaArr(c.a.map((k) => v[k])), p = somaArr(c.p.map((k) => v[k])); return { rot: c.rot, a, p, s: a + p }; });
+      return CONTRA.map((c) => { const a = somaArr(c.a.map((k) => v[k])), p = somaArr(c.p.map((k) => v[k])); return { k: c.k, rot: c.rot, a, p, s: a + p }; });
     },
 
     /* ---------- abas ---------- */
@@ -144,9 +145,9 @@
       const L = this.linhasContra(v);
       const tab = `<div class="cc-scroll"><table class="cc-table bp-tab"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:150px"><col style="width:90px"></colgroup>
         <thead><tr><th>Linha (contrapartida)</th><th class="is-right">Ativo</th><th class="is-right">Passivo</th><th class="is-right">Saldo</th><th class="is-right">% do saldo</th></tr></thead>
-        <tbody>${L.map((l) => `<tr><td>${l.rot}</td><td class="is-right">${this.fmt(l.a)}</td><td class="is-right">${this.fmt(l.p)}</td><td class="is-right">${this.fmt(l.s)}</td><td class="is-right">${v.Saldo ? this.pct(l.s / v.Saldo) : '–'}</td></tr>`).join('')}
+        <tbody>${L.map((l) => `<tr${LINK[l.k] ? ` class="is-clicavel" tabindex="0" role="button" title="Abrir a tela ${l.rot}" onclick="OrionBPApp.abrirLinha('${LINK[l.k]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();OrionBPApp.abrirLinha('${LINK[l.k]}')}"` : ''}><td>${l.rot}</td><td class="is-right">${this.fmt(l.a)}</td><td class="is-right">${this.fmt(l.p)}</td><td class="is-right">${this.fmt(l.s)}</td><td class="is-right">${v.Saldo ? this.pct(l.s / v.Saldo) : '–'}</td></tr>`).join('')}
         <tr class="bp-total"><td>Total</td><td class="is-right">${this.fmt(v.Ativo)}</td><td class="is-right">${this.fmt(v.Passivo)}</td><td class="is-right">${this.fmt(v.Saldo)}</td><td class="is-right">100,0%</td></tr></tbody></table></div>
-        <p class="bp-nota">Obras a realizar entram contra a Carteira a performar; Contas a pagar contra a Disponibilidade financeira.</p>`;
+        <p class="bp-nota">Obras a realizar entram contra a Carteira a performar; Contas a pagar contra a Disponibilidade financeira. Clique numa linha para abrir a tela dela, ou em <a href="javascript:void(0)" onclick="OrionBPApp.abrirLinha('l_obras')">Obras a realizar</a> e <a href="javascript:void(0)" onclick="OrionBPApp.abrirLinha('l_pagar')">Contas a pagar</a>.</p>`;
       const ano = this.mes.slice(0, 4), meses = this.ix.meses.filter((m) => m.startsWith(ano));
       this.posRender = () => {
         this.grafico('bp-g-hist', 'bar', meses.map(rotM), [{ label: 'PL + distribuições do mês', data: meses.map((m) => { const x = this.val(m); return x ? (x.Saldo + x.Dist) / 1e6 : null; }), backgroundColor: '#105436' }], 'R$ mi');
@@ -209,48 +210,6 @@
         ${lin('Saldo (PL)', (v) => v.Saldo, 'bp-total')}</tbody></table></div></div>`;
     },
     fmtMil(v) { return v == null || !Number.isFinite(v) ? '–' : Math.round(v / 1000).toLocaleString('pt-BR'); },
-
-    /** Detalhe de uma linha no mês: por empreendimento, obra ou conta; a diferença para o total vira a linha "Ajuste do Power BI". */
-    aba_detalhe() {
-      const v = this.val(this.mes); if (!v) return '<div class="bp-card">Sem dados para o mês.</div>';
-      const t = this.tipo, D = this.D, empOk = (e) => this.emp === 'TODAS' || e === this.emp;
-      const nomeEmp = (e) => (this.ix.emp[e] ? this.ix.emp[e].nome : e);
-      const sel = `<label class="bp-inline">Linha<select onchange="OrionBPApp.set('det', this.value)">${DETALHES.map(([k, r]) => `<option value="${k}" ${k === this.det ? 'selected' : ''}>${r}</option>`).join('')}</select></label>`;
-      let cab = [], linhas = [], totA = 0, totP = 0;
-      if (this.det === 'obras') {
-        cab = ['Obra', 'Empresa', 'Obras a realizar'];
-        D.ob.filter((r) => r[0] === this.mes && r[1] === t && empOk(r[2])).sort((a, b) => a[5] - b[5]).forEach((r) => { linhas.push([r[3] + ' · ' + r[4], nomeEmp(r[2]), r[5]]); });
-        totP = v.P_Obras;
-      } else if (this.det === 'disp') {
-        cab = ['Banco · conta', 'Empresa', 'Tipo', 'Saldo'];
-        D.cx.filter((r) => r[0] === this.mes && r[1] === t && empOk(r[2])).sort((a, b) => b[6] - a[6]).forEach((r) => { linhas.push([(r[3] || '–') + ' · ' + (r[4] || ''), nomeEmp(r[2]), r[5], r[6]]); });
-        totA = v.A_Disp;
-      } else {
-        // colunas do detalhe: [mes,t,emp,cc, A_Areas(4),A_Estoque(5),CVP_A(6),CVF_A(7),A_Atraso(8),P_Areas(9),P_Estoque(10),CVP_P(11),CVF_P(12),P_Atraso(13),P_Pagar(14),Lotes(15)…]
-        const mapa = { areas: [4, 9], estoque: [5, 10], carteira: [this.cart ? 7 : 6, this.cart ? 12 : 11], atraso: [8, 13], pagar: [null, 14] }[this.det];
-        cab = ['Empreendimento', 'Empresa', 'Ativo', 'Passivo', 'Saldo'];
-        D.cc.filter((r) => r[0] === this.mes && r[1] === t && empOk(r[2])).forEach((r) => {
-          const a = mapa[0] == null ? 0 : r[mapa[0]], p = r[mapa[1]];
-          if (Math.abs(a) < 0.5 && Math.abs(p) < 0.5) return;
-          const c = D.cad[r[3]]; linhas.push([(r[3] || 'sem centro de custo') + (c ? ' · ' + c[0] : ''), nomeEmp(r[2]), a, p, a + p]);
-        });
-        linhas.sort((x, y) => y[4] - x[4]);
-        const k = { areas: ['A_Areas', 'P_Areas'], estoque: ['A_Estoque', 'P_Estoque'], carteira: ['A_Carteira', 'P_Carteira'], atraso: ['A_Atraso', 'P_Atraso'], pagar: [null, 'P_Pagar'] }[this.det];
-        totA = k[0] ? v[k[0]] : 0; totP = v[k[1]];
-      }
-      const nNum = cab.length - (this.det === 'disp' ? 3 : 2);
-      const soma = (i) => somaArr(linhas.map((l) => l[i]));
-      const fecha = this.det === 'obras' ? [null, null, totP] : this.det === 'disp' ? [null, null, null, totA] : [null, null, totA, totP, totA + totP];
-      const ajuste = fecha.map((x, i) => (x == null ? null : x - soma(i)));
-      const temAjuste = ajuste.some((x) => x != null && Math.abs(x) > 1);
-      const cel = (x, i) => (i >= cab.length - nNum ? `<td class="is-right">${this.fmt(x)}</td>` : `<td title="${this.esc(x)}">${this.esc(x)}</td>`);
-      return `<div class="bp-card">${sel}</div><div class="bp-card"><h4>${(DETALHES.find((d) => d[0] === this.det) || [])[1]} · ${rotM(this.mes)}</h4>
-        <div class="cc-scroll" style="max-height:560px;"><table class="cc-table bp-tab"><colgroup><col><col style="width:200px">${cab.slice(2).map(() => '<col style="width:140px">').join('')}</colgroup>
-        <thead><tr>${cab.map((c, i) => `<th class="${i >= cab.length - nNum ? 'is-right' : ''}">${c}</th>`).join('')}</tr></thead>
-        <tbody>${linhas.length ? linhas.map((l) => `<tr>${l.map(cel).join('')}</tr>`).join('') : `<tr><td colspan="${cab.length}" style="text-align:center;padding:30px;white-space:normal;">Nada nesta linha no mês.</td></tr>`}
-        ${temAjuste ? `<tr><td>Ajuste do Power BI (diferença entre o detalhe e o total)</td><td></td>${ajuste.slice(2).map((x) => `<td class="is-right">${x == null ? '' : this.fmt(x)}</td>`).join('')}</tr>` : ''}
-        <tr class="bp-total"><td>Total</td><td></td>${fecha.slice(2).map((x) => `<td class="is-right">${this.fmt(x)}</td>`).join('')}</tr></tbody></table></div></div>`;
-    },
 
     aba_estoque() {
       const t = this.tipo, D = this.D, empOk = (e) => this.emp === 'TODAS' || e === this.emp;
