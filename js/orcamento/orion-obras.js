@@ -431,25 +431,27 @@ const OrionObrasApp = {
     const R = window.OrionRealizado;
     if (!R || typeof R.buscarResumo !== "function") return Promise.resolve(null);
     const [ay, am] = this.hoje().split("-").map(Number);
-    const empresas = new Set();
-    let ini = ay;
+    // cada empresa é lida a partir do 1º ano com caixa nos centros das obras dela (o PIS/COFINS de janeiro é da receita de dezembro)
+    const inicio = {};
     (this.grupos || []).forEach((g) => {
       const cache = this.cache[g.chave];
       if (!cache) return;
       cache.centros.forEach((c) => {
-        const e = c.entrada || {}, emp = e.empresa || this.empresaDoCc(c.cc);
-        if (emp) empresas.add(String(emp));
-        (e.real || []).forEach((r) => { const a = Number(String(r.mes || "").slice(0, 4)); if (a >= this.ANO_SIENGE && a < ini) ini = a; });
+        const e = c.entrada || {}, emp = String(e.empresa || this.empresaDoCc(c.cc) || "");
+        if (!emp) return;
+        if (!(emp in inicio)) inicio[emp] = ay;
+        (e.real || []).forEach((r) => { const a = Number(String(r.mes || "").slice(0, 4)); if (a >= this.ANO_SIENGE && a < inicio[emp]) inicio[emp] = a; });
       });
     });
     this.impEmpLendo = true;
     this._impEmpP = (async () => {
       const out = {};
-      for (const e of empresas) {
+      for (const e of Object.keys(inicio)) {
         const x = (out[e] = { rec: {}, pc: {}, ic: {}, falhou: [] });
-        for (let a = ini; a <= ay; a++) {
+        for (let a = inicio[e]; a <= ay; a++) {
           let l = [];
-          try { l = a < ay ? (await R.buscarResumo(a, e)).alocacoes || [] : (await R.buscarRapido(a, am, [e])).alocacoes || []; } catch (err) { x.falhou.push(a); continue; }
+          const ler = async () => (a < ay ? (await R.buscarResumo(a, e)).alocacoes || [] : (await R.buscarRapido(a, am, [e], false, { guardarMes: true })).alocacoes || []);
+          try { l = await ler(); } catch (err) { try { l = await ler(); } catch (err2) { x.falhou.push(a); continue; } } // uma 2ª tentativa
           l.forEach((y) => {
             if (String(y.empresa || e) !== e) return;
             const m = `${a}-${String(y.mes).padStart(2, "0")}`, v = Number(y.valor) || 0, nome = String(y.nome || "").trim().toUpperCase();
@@ -488,9 +490,10 @@ const OrionObrasApp = {
     })());
     const recCc = {};
     (ent.real || []).forEach((r) => {
-      if (r.tipo !== "INCOME" || !(r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) return;
+      if (!(r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) return;
       const m = String(r.mes || ""); if (!/^\d{4}-\d{2}$/.test(m)) return;
-      recCc[m] = (recCc[m] || 0) + (String(r.categoria || "").trim().indexOf("(-)") === 0 ? -1 : 1) * Math.abs(Number(r.valor) || 0);
+      // o lerCentro guarda o valor sem sinal e o sinal no tipo: estorno de receita (saída na 01.01) desconta, como no total da empresa
+      recCc[m] = (recCc[m] || 0) + (r.tipo === "INCOME" ? 1 : -1) * Math.abs(Number(r.valor) || 0);
     });
     const ant = (m, n) => { let [a, mm] = m.split("-").map(Number); mm -= n; while (mm < 1) { mm += 12; a--; } return `${a}-${String(mm).padStart(2, "0")}`; };
     const parte = (meses) => { const num = meses.reduce((s2, m) => s2 + (recCc[m] || 0), 0), d = meses.reduce((s2, m) => s2 + (den[m] || 0), 0); return d > 0 && num > 0 ? Math.min(1, num / d) : 0; };
