@@ -4034,7 +4034,53 @@ const AnexosApp = {
       AnexosApp.renderFilesList();
       AnexosApp.checkCanSend();
       anexosPatchLoadingUi();
+      // 16/12/2026: depois de baixar tudo, lê os sem TAG um por vez (OCR) e pergunta "Acertei a tag?".
+      if (skipOcr) AnexosApp.ocrPendentesEmSegundoPlano();
     }).catch(() => {});
+  },
+
+  /**
+   * 16/12/2026: classifica sozinho os arquivos que ficaram sem TAG (importados do contrato sem OCR).
+   * Um arquivo por vez, com pausa entre eles, para não travar a aba. Para se o usuário trocar de lote.
+   * Se o usuário escolher a TAG enquanto o OCR roda, a escolha dele vale. Acertando, aparece "Acertei a tag?".
+   */
+  ocrPendentesEmSegundoPlano() {
+    if (this._ocrFilaRodando) return;
+    this._ocrFilaRodando = true;
+    const unidade = String(AnexosState.selectedUnidade || '');
+    const semTag = (x) => x && x.file && x.file.size > 0 && !(x.tags && x.tags.length) && !x._ocrTentado
+      && ['pdf', 'jpg', 'jpeg', 'png'].includes(String(x.ext || '').toLowerCase())
+      && /^Revisar$|^Identificando TAG/.test(String(x.status || ''));
+    const rodar = async () => {
+      try {
+        for (;;) {
+          if (String(AnexosState.selectedUnidade || '') !== unidade) break;
+          const f = AnexosState.files.find(semTag);
+          if (!f) break;
+          f._ocrTentado = true;
+          let tag = '';
+          try { tag = await this.runOcrOnFileObj(f); } catch (e) { console.warn('[Anexos] OCR em segundo plano', e); }
+          if (!AnexosState.files.includes(f)) continue;
+          if (f.tags && f.tags.length) {
+            this.evalFileStatus(f);
+          } else if (tag) {
+            f.tags = [tag];
+            f.status = 'Pronto';
+            anexosMarkAutoTagged(f, tag);
+            anexosAssignClientTarget(f, { autoDefault: true });
+          } else {
+            if (f._pendingMemory) anexosSaveTagMemory({ ...f._pendingMemory, originalName: f.originalName || '' });
+            f.status = 'Revisar';
+          }
+          this.renderFilesList();
+          this.checkCanSend();
+          await new Promise((r) => setTimeout(r, 150));
+        }
+      } finally {
+        this._ocrFilaRodando = false;
+      }
+    };
+    setTimeout(rodar, 300);
   },
 
   tagDestino(tag) {

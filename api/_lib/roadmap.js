@@ -92,7 +92,7 @@ async function salvar(acesso, corpo, responsaveis, push) {
   // Pronto: avisa quem perguntou (funcionário de origem).
   if (it.status === "feito" && antes !== "feito" && it.origem && Array.isArray(it.origem.quem) && push) {
     for (const e of it.origem.quem.filter((x) => x && x !== acesso.email)) {
-      try { await push.enviar(e, { titulo: "Melhoria pronta no Integra", corpo: "O que você perguntou ao Pergunte ao Integra já tem resposta: " + String(it.titulo).slice(0, 140), url: "/vistoria-app/", tag: "roadmap-" + it.id }); } catch (x) {}
+      try { await push.enviar(e, { titulo: "Melhoria pronta no Integra", corpo: "O que você perguntou ao Pergunte ao Integra já tem resposta: " + String(it.titulo).slice(0, 140), url: "/gestao", tag: "roadmap-" + it.id }); } catch (x) {}
     }
   }
   return { ok: true, item: it };

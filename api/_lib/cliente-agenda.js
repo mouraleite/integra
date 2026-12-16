@@ -15,7 +15,7 @@ const { todayIsoSP } = require("../../lib/br-calendar");
 const C = () => require("./cliente")._agenda;
 const TABELA = "cliente_agendamentos";
 const CAIXA = () => String(process.env.CAIXA_RECEBIMENTOS || "recebimentos@mouraleite.com.br").trim();
-const URL_APP = "https://integra-mouraleite.vercel.app/vistoria-app/cliente.html";
+const URL_APP = "https://integra-mouraleite.vercel.app/cliente";
 const ORCAMENTO_MS = 50 * 1000;
 const erro = (m, http) => Object.assign(new Error(m), { http: http || 400 });
 const idPush = (cpf) => "cliente:" + cpf;
@@ -175,7 +175,7 @@ async function enviarUm(a, s) {
     else semEmail = true;
   }
   if (a.push && push.ativo()) {
-    const p = await push.enviar(idPush(s.cpf), { titulo: assunto, corpo: pushMsg, url: "/vistoria-app/cliente.html", tag: "agenda-" + a.id });
+    const p = await push.enviar(idPush(s.cpf), { titulo: assunto, corpo: pushMsg, url: "/cliente", tag: "agenda-" + a.id });
     if (p.enviados) foi = true;
   }
   return { ok: foi, status: foi ? status : (semEmail ? "sem_email" : "sem_canal") };
