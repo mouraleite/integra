@@ -9,6 +9,7 @@
   const A = window.OrionObrasApp;
   if (!A) return;
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const ORDEM_PLANOS = ["Até 6X", "Até 12x", "Até 24x", "Até 36x", "Até 48x", "Até 60x", "Até 120x", "Até 156x", "Até 180x", "Sem plano"];
 
   Object.assign(A, {
     visaoVG: "empreendedor", filtroCats: [], filtroCatAberto: false, filtroCatBusca: "", filtroSts: [], filtroStAberto: false, filtroStBusca: "", comoLemos: false,
@@ -283,7 +284,7 @@
      * pelas unidades da curva de vendas (vvUnidadesViab, índice 0 = mês 1 = vvInicio). Unidades quebradas (lotes comerciais)
      * são arredondadas mês a mês levando a sobra para o mês seguinte, para o total fechar no número de lotes.
      */
-    velocidadeViab(doc) {
+    velocidadeViab(doc, pesos) {
       if (typeof this.vvUnidadesViab !== "function" || typeof this.vvInicio !== "function") return [];
       const ini = this.vvInicio(doc);
       if (!/^\d{4}-\d{2}$/.test(ini)) return [];
@@ -306,7 +307,16 @@
         const a = m.mes.slice(0, 4), x = anos[a] || (anos[a] = { ano: a, vendas: 0, distratos: 0, saldo: 0, perc: 0, vel: 0, meses: [] });
         const p = (m.vendas / total) * 100;
         x.vendas += m.vendas; x.saldo += m.vendas;
-        x.meses.push({ mes: m.mes, vendas: m.vendas, distratos: 0, saldo: m.vendas, perc: pr(p), vel: pr(p) });
+        // 16/12/2026: unidades do mês divididas pelo % de cada condição do plano ativo (maiores restos, para o mês fechar)
+        let planos = null;
+        const pk = Object.keys(pesos || {}).filter((k) => pesos[k] > 0), ps = pk.reduce((s2, k) => s2 + pesos[k], 0);
+        if (ps > 0) {
+          const bruto = pk.map((k) => ({ k, v: (m.vendas * pesos[k]) / ps })), base = bruto.map((b) => ({ k: b.k, n: Math.floor(b.v), r: b.v - Math.floor(b.v) }));
+          let falta = m.vendas - base.reduce((s2, b) => s2 + b.n, 0);
+          base.slice().sort((x2, y2) => y2.r - x2.r).forEach((b) => { if (falta > 0) { b.n += 1; falta -= 1; } });
+          planos = {}; base.forEach((b) => { if (b.n) planos[b.k] = { vendas: b.n, distratos: 0 }; });
+        }
+        x.meses.push({ mes: m.mes, vendas: m.vendas, distratos: 0, saldo: m.vendas, perc: pr(p), vel: pr(p), planos });
       });
       return Object.values(anos).sort((x, y) => x.ano.localeCompare(y.ano)).map((x) => Object.assign(x, { perc: pr((x.vendas / total) * 100), vel: pr((x.vendas / total) * 100) }));
     },
@@ -342,7 +352,7 @@
       ((plano && plano.condicoes) || []).forEach((x) => { const n = /vista/i.test(x.nome) ? 1 : parseInt(String(x.nome).replace(/\D/g, ""), 10) || 1; const kk = C.faixaParcelas(n); bins[kk] = (bins[kk] || 0) + (Number(x.perc) || 0); });
       const expo = c.exposicao_maxima || 0;
       // 07/12/2026: velocidade de vendas pela curva de vendas da viabilidade (sem distratos), a partir do mês 1 do fluxo
-      const velocidade_vendas = this.velocidadeViab(doc);
+      const velocidade_vendas = this.velocidadeViab(doc, bins);
       return { viab: true, doc, tir_mensal: c.tir_am, tir_anual: c.tir_aa, mtir_mensal: c.mtir_am, mtir_anual: c.mtir_aa, rent_inv: vgv > 0 ? ((c.lucro_liquido || 0) / vgv) * 100 : 0,
         exposicao_maxima: expo, periodo_exposicao: c.periodo_exposicao || 0, payback: c.payback || 0, vida: c.vida || 0, exposicao_caixa_vgv: vgv ? (Math.abs(expo) / vgv) * 100 : 0,
         dre, fluxo_caixa, planos_vendas: C.planosDasVendas ? C.planosDasVendas(bins) : { curto_longo: [], distribuicao: [] }, velocidade_vendas, total_units: 0, total_sold: 0, total_returned: 0, total_balance: 0,
@@ -413,11 +423,17 @@
       (d.velocidade_vendas || []).forEach((a) => {
         const ab = !!this.velAbertos[a.ano];
         vel += `<tr class="oac-ano" onclick="OrionObrasApp.alternarAno('${a.ano}')"><td>${ab ? "▾" : "▸"} ${a.ano}</td><td class="is-center">${a.vendas}</td><td class="is-center">${a.distratos > 0 ? a.distratos : "-"}</td><td class="is-center">${a.saldo}</td><td class="is-center">${Number(a.perc).toFixed(2).replace(".", ",")}%</td><td class="is-center">${Number(a.vel).toFixed(2).replace(".", ",")}%</td></tr>`;
-        if (ab) (a.meses || []).forEach((m) => { vel += `<tr><td style="padding-left:28px">${MESES[Number(String(m.mes).slice(5, 7)) - 1] || m.mes}</td><td class="is-center">${m.vendas}</td><td class="is-center">${m.distratos > 0 ? m.distratos : "-"}</td><td class="is-center">${m.saldo}</td><td class="is-center">${Number(m.perc).toFixed(2).replace(".", ",")}%</td><td class="is-center">${Number(m.vel).toFixed(2).replace(".", ",")}%</td></tr>`; });
+        // 16/12/2026 (pedido do Marcelo): o mês abre as vendas por plano (faixa de parcelas, a mesma do gráfico Planos contratados)
+        if (ab) (a.meses || []).forEach((m) => {
+          const pl = m.planos || {}, ks = ORDEM_PLANOS.filter((k) => pl[k]).concat(Object.keys(pl).filter((k) => ORDEM_PLANOS.indexOf(k) < 0));
+          const abM = ks.length && !!this.velAbertos[m.mes];
+          vel += `<tr ${ks.length ? `class="oac-mes" style="cursor:pointer" onclick="OrionObrasApp.alternarAno('${m.mes}')"` : ""}><td style="padding-left:28px">${ks.length ? (abM ? "▾ " : "▸ ") : ""}${MESES[Number(String(m.mes).slice(5, 7)) - 1] || m.mes}</td><td class="is-center">${m.vendas}</td><td class="is-center">${m.distratos > 0 ? m.distratos : "-"}</td><td class="is-center">${m.saldo}</td><td class="is-center">${Number(m.perc).toFixed(2).replace(".", ",")}%</td><td class="is-center">${Number(m.vel).toFixed(2).replace(".", ",")}%</td></tr>`;
+          if (abM) ks.forEach((k) => { const q = pl[k], sd = (q.vendas || 0) - (q.distratos || 0); vel += `<tr style="color:#4a6355;font-size:0.92em"><td style="padding-left:52px">${this.esc(k === "Até 6X" ? "Até 6x" : k)}</td><td class="is-center">${q.vendas || "-"}</td><td class="is-center">${q.distratos > 0 ? q.distratos : "-"}</td><td class="is-center">${sd}</td><td class="is-center">${m.saldo ? ((sd / m.saldo) * 100).toFixed(2).replace(".", ",") + "% do mês" : "–"}</td><td class="is-center"></td></tr>`; });
+        });
       });
       const vt = (d.velocidade_vendas || []).reduce((s, a) => ({ v: s.v + a.vendas, d: s.d + a.distratos, s: s.s + a.saldo, p: s.p + a.perc, ve: s.ve + a.vel }), { v: 0, d: 0, s: 0, p: 0, ve: 0 });
       const velT = `<div class="oac-card"><h3>Velocidade de vendas</h3><div class="cc-scroll" style="max-height:420px"><table class="cc-table" style="font-size:0.78rem"><thead><tr><th>Ano / mês</th><th class="is-center">Vendas</th><th class="is-center">Distratos</th><th class="is-center">Saldo</th><th class="is-center">% sobre total vendido</th><th class="is-center">Velocidade</th></tr></thead>
-          <tbody>${vel || `<tr><td colspan="6" style="text-align:center;padding:14px">Nenhum dado de velocidade de vendas disponível.</td></tr>`}${vel ? `<tr class="oob-total"><td>Total</td><td class="is-center">${vt.v}</td><td class="is-center">${vt.d}</td><td class="is-center">${vt.s}</td><td class="is-center">${vt.p.toFixed(2).replace(".", ",")}%</td><td class="is-center">${vt.ve.toFixed(2).replace(".", ",")}%</td></tr>` : ""}</tbody></table></div>${d.viab && vel ? `<div style="font-size:0.68rem;color:#64748b;padding:6px 14px 10px">Viabilidade sem vendas: unidades pela curva de vendas da viabilidade, a partir do mês 1 do fluxo (sem distratos).</div>` : ""}</div>`;
+          <tbody>${vel || `<tr><td colspan="6" style="text-align:center;padding:14px">Nenhum dado de velocidade de vendas disponível.</td></tr>`}${vel ? `<tr class="oob-total"><td>Total</td><td class="is-center">${vt.v}</td><td class="is-center">${vt.d}</td><td class="is-center">${vt.s}</td><td class="is-center">${vt.p.toFixed(2).replace(".", ",")}%</td><td class="is-center">${vt.ve.toFixed(2).replace(".", ",")}%</td></tr>` : ""}</tbody></table></div>${d.viab && vel ? `<div style="font-size:0.68rem;color:#64748b;padding:6px 14px 10px">Viabilidade sem vendas: unidades pela curva de vendas da viabilidade, a partir do mês 1 do fluxo (sem distratos); no mês, divididas pelo % de cada condição do plano de pagamento.</div>` : ""}</div>`;
       const cols = [["Entradas", "Entradas"], ["Devolucao_Distratos", "Dev. Distrato"], ["Tributos", "Tributos"], ["Terreno", "Terreno"], ["Obras", "Obras"], ["Projetos", "Projetos"], ["Marketing", "MKT"], ["Comercial", "Comercial"], ["Administrativas", "Admin"], ["Total_Saidas", "Total Saídas (T)"], ["Saldo_Mes", "Saldo"], ["Saldo_Acumulado", "Saldo acumulado"]];
       const tot = {}; cols.forEach(([k]) => { tot[k] = (d.fluxo_caixa || []).reduce((s, r) => s + (r[k] || 0), 0); });
       const fluxo = `<div class="oac-card"><h3>Fluxo de caixa</h3><div class="cc-scroll" style="max-height:60vh"><table class="cc-table or-larga" style="font-size:0.78rem"><thead><tr><th>Ano</th>${cols.map(([, t]) => `<th class="is-right">${t}</th>`).join("")}</tr></thead>

@@ -292,6 +292,14 @@
   const ALVOS_PLANOS = ["Até 6X", "Até 12x", "Até 24x", "Até 36x", "Até 48x", "Até 60x", "Até 120x", "Até 156x", "Até 180x"];
   const CURTOS = new Set(["Até 6X", "Até 12x", "Até 24x", "Até 36x", "Até 48x"]);
   function faixaParcelas(n) { return n <= 6 ? "Até 6X" : n <= 12 ? "Até 12x" : n <= 24 ? "Até 24x" : n <= 36 ? "Até 36x" : n <= 48 ? "Até 48x" : n <= 60 ? "Até 60x" : n <= 120 ? "Até 120x" : n <= 156 ? "Até 156x" : "Até 180x"; }
+  /** 16/12/2026: contratos do mês por faixa de parcelas (a mesma do gráfico Planos contratados); sem nº de parcelas = "Sem plano". */
+  function faixaDoContrato(s) { const n = Number(s && s.parcelas) || 0; return n > 0 ? faixaParcelas(n) : "Sem plano"; }
+  function planosDoMes(vendas, distratos) {
+    const p = {};
+    (vendas || []).forEach((s) => { const k = faixaDoContrato(s); (p[k] = p[k] || { vendas: 0, distratos: 0 }).vendas += 1; });
+    (distratos || []).forEach((s) => { const k = faixaDoContrato(s); (p[k] = p[k] || { vendas: 0, distratos: 0 }).distratos += 1; });
+    return p;
+  }
   function planosDasVendas(bins) {
     const tot = ALVOS_PLANOS.reduce((s, k) => s + (bins[k] || 0), 0);
     let c = 0, l = 0;
@@ -487,7 +495,7 @@
       const v = (vendasMes[m] || []).length, d = (distratosMes[m] || []).length, a = m.slice(0, 4);
       const x = anos[a] || (anos[a] = { vendas: 0, distratos: 0, meses: [] });
       x.vendas += v; x.distratos += d;
-      x.meses.push({ mes: m, vendas: v, distratos: d, saldo: v - d, perc: pyR(saldoT > 0 ? ((v - d) / saldoT) * 100 : 0, 2), vel: pyR(total > 0 ? (v / total) * 100 : 0, 2) });
+      x.meses.push({ mes: m, vendas: v, distratos: d, saldo: v - d, perc: pyR(saldoT > 0 ? ((v - d) / saldoT) * 100 : 0, 2), vel: pyR(total > 0 ? (v / total) * 100 : 0, 2), planos: planosDoMes(vendasMes[m], distratosMes[m]) });
     });
     const velocidade_vendas = Object.keys(anos).sort().map((a) => { const x = anos[a]; return { ano: a, vendas: x.vendas, distratos: x.distratos, saldo: x.vendas - x.distratos, perc: pyR(saldoT > 0 ? ((x.vendas - x.distratos) / saldoT) * 100 : 0, 2), vel: pyR(total > 0 ? (x.vendas / total) * 100 : 0, 2), meses: x.meses }; });
     const bins = {};
@@ -530,11 +538,11 @@
       x.Total_Saidas = x.Saidas + x.Devolucao_Distratos; x.Saldo_Mes = x.Entradas - x.Total_Saidas; acum += x.Saldo_Mes; x.Saldo_Acumulado = acum; return x;
     });
     const vel = {};
-    acts.forEach((a) => (a.velocidade_vendas || []).forEach((y) => { const v = vel[y.ano] || (vel[y.ano] = { vendas: 0, distratos: 0, meses: {} }); v.vendas += y.vendas; v.distratos += y.distratos; (y.meses || []).forEach((m) => { const z = v.meses[m.mes] || (v.meses[m.mes] = { vendas: 0, distratos: 0 }); z.vendas += m.vendas; z.distratos += m.distratos; }); }));
+    acts.forEach((a) => (a.velocidade_vendas || []).forEach((y) => { const v = vel[y.ano] || (vel[y.ano] = { vendas: 0, distratos: 0, meses: {} }); v.vendas += y.vendas; v.distratos += y.distratos; (y.meses || []).forEach((m) => { const z = v.meses[m.mes] || (v.meses[m.mes] = { vendas: 0, distratos: 0, planos: {} }); z.vendas += m.vendas; z.distratos += m.distratos; Object.entries(m.planos || {}).forEach(([k, q]) => { const w = z.planos[k] || (z.planos[k] = { vendas: 0, distratos: 0 }); w.vendas += q.vendas || 0; w.distratos += q.distratos || 0; }); }); }));
     const total = s("total_units"), saldoT = s("total_sold") - s("total_returned");
     const r2 = (x) => pyR(x, 2);
     const velocidade_vendas = Object.keys(vel).sort().map((ano) => { const v = vel[ano]; return { ano, vendas: v.vendas, distratos: v.distratos, saldo: v.vendas - v.distratos, perc: r2(saldoT > 0 ? ((v.vendas - v.distratos) / saldoT) * 100 : 0), vel: r2(total > 0 ? (v.vendas / total) * 100 : 0),
-      meses: Object.keys(v.meses).sort().map((m) => { const z = v.meses[m]; return { mes: m, vendas: z.vendas, distratos: z.distratos, saldo: z.vendas - z.distratos, perc: r2(saldoT > 0 ? ((z.vendas - z.distratos) / saldoT) * 100 : 0), vel: r2(total > 0 ? (z.vendas / total) * 100 : 0) }; }) }; });
+      meses: Object.keys(v.meses).sort().map((m) => { const z = v.meses[m]; return { mes: m, vendas: z.vendas, distratos: z.distratos, saldo: z.vendas - z.distratos, perc: r2(saldoT > 0 ? ((z.vendas - z.distratos) / saldoT) * 100 : 0), vel: r2(total > 0 ? (z.vendas / total) * 100 : 0), planos: z.planos }; }) }; });
     const bins = {};
     acts.forEach((a) => Object.entries((a.planos_vendas && a.planos_vendas.bins) || {}).forEach(([k, v]) => { bins[k] = (bins[k] || 0) + v; }));
     const vv = s("vgv_vendido"), dis = s("distratos"), ativas = vv - dis, tot = ativas + s("vgv_estoque"), ex = ind.exposicao_maxima || 0, rb = s("receita_bruta"), llo = s("lucro_liq_operacional");
