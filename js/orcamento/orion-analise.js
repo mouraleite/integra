@@ -991,6 +991,11 @@ function criarOrionAnalise(cfg) {
     // filtro de empreendimentos (vários): vazio = todos
     const ccSel = this.ccs.length ? this.ccs.map(String) : (this.cc ? [String(this.cc)] : []);
     if (ccSel.length) { const k = new Set(ccSel); nfc = nfc.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); refL = refL.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); if (antL) antL = antL.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); if (pagoL) pagoL = pagoL.filter((l) => k.has(String(l.cc).replace(/\D/g, ""))); }
+    // Repasse e Distribuição de lucro ficam fora da tela por área (decisão do Marcelo, 15/12/2026): cfg.planosFora
+    if (cfg.planosFora && cfg.planosFora.length) {
+      const fora = new Set(cfg.planosFora.map(String)), okf = (x) => !fora.has(String(x.plano == null ? "" : x.plano).replace(/\D/g, ""));
+      nfc = nfc.filter(okf); refL = refL.filter(okf); al = al.filter(okf); if (antL) antL = antL.filter(okf); if (pagoL) pagoL = pagoL.filter(okf);
+    }
     // filtro de planos financeiros (vários; tela por área): vazio = todos
     if ((this.planos || []).length) {
       const k = new Set(this.planos.map(String)), okp = (x) => k.has(String(x.plano == null ? "" : x.plano).replace(/\D/g, ""));
@@ -2229,7 +2234,7 @@ function criarOrionAnalise(cfg) {
     const d = this.dados, R = this.R();
     if (!d || !R) return [];
     const nomes = new Map();
-    const add = (pl, n) => { const k = String(pl == null ? "" : pl).replace(/\D/g, ""); if (!k) return; if (!nomes.has(k) || (!nomes.get(k) && n)) nomes.set(k, n || ""); };
+    const add = (pl, n) => { const k = String(pl == null ? "" : pl).replace(/\D/g, ""); if (!k || (cfg.planosFora && cfg.planosFora.indexOf(k) >= 0)) return; if (!nomes.has(k) || (!nomes.get(k) && n)) nomes.set(k, n || ""); };
     d.nfc.concat(d.refL).forEach((l) => add(l.plano, l.plano_nome));
     (d.real.alocacoes || []).forEach((a) => add(a.plano, a.nome));
     const grupos = {};
@@ -2502,4 +2507,4 @@ function criarOrionAnalise(cfg) {
 window.criarOrionAnalise = criarOrionAnalise;
 window.OrionAnaliseApp = criarOrionAnalise({ nome: "OrionAnaliseApp", root: "orion-analise-root" });
 // Acompanhamento de orçamento por Área: a mesma tela, só com os grupos 04 (Custos) e 05 (Despesas) e o tipo fixo em Despesas
-window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^(0[45]|01\.04)(\.|\s|$)/.test(String(rotulo || "").trim()) }); // 04 Custos, 05 Despesas, e 01.04 Distratos (11.01 Dividendos e 11.03 Aportes ficam fora, pedido do Marcelo)
+window.OrionAnaliseAreaApp = criarOrionAnalise({ nome: "OrionAnaliseAreaApp", root: "orion-analise-area-root", tipoFixo: "DESPESAS", grupoPermitido: (rotulo) => /^(0[45]|01\.04)(\.|\s|$)/.test(String(rotulo || "").trim()), planosFora: ["20708", "2020401", "21103"] }); // planosFora: grupo 04.01 Repasses terrenistas inteiro (Distribuição Lucro - Repasse, Repasses, Adiantamento a Parceiros) // 04 Custos, 05 Despesas, e 01.04 Distratos (11.01 Dividendos e 11.03 Aportes ficam fora, pedido do Marcelo)
