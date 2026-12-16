@@ -975,10 +975,15 @@
   const escB = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/&lt;(\/?)b&gt;/g, "<$1b>");
 
   Object.assign(A, {
-    relChave() { return `orc-relatorio|${this.ano}|${this.dept || "TODOS"}`; },
+    relChave() { const s = (this.areasSel || []).filter((x) => x !== "__nenhum__"); return `orc-relatorio|${this.ano}|${s.length ? s.slice().sort().join(",") : this.dept || "TODOS"}`; },
     relLer() { try { return JSON.parse(localStorage.getItem(this.relChave()) || "null"); } catch (e) { return null; } },
     relGravar(r) { try { localStorage.setItem(this.relChave(), JSON.stringify(r)); } catch (e) { /* navegador sem espaço: segue sem rascunho */ } },
     nomeAreaRel() {
+      // áreas escolhidas no seletor das abas (15/12/2026): o relatório lê só elas
+      const s = (this.areasSel || []).filter((x) => x !== "__nenhum__"), nomeDe = (id) => ((this.cadDep && this.cadDep.departamentos || []).find((y) => String(y.id) === String(id)) || {}).nome || "Área";
+      if (s.length === 1) return nomeDe(s[0]);
+      if (s.length === 2) return `${nomeDe(s[0])} e ${nomeDe(s[1])}`;
+      if (s.length > 2) return `${s.length} áreas`;
       if (this.dept && this.dept !== "TODOS") return ((this.cadDep && this.cadDep.departamentos || []).find((y) => String(y.id) === String(this.dept)) || {}).nome || "Área";
       return this.deptsPermitidos() ? "Todas as minhas áreas" : "Todas as áreas";
     },
@@ -1019,17 +1024,17 @@
       const li = (l, tag) => `<${tag} class="rd-${tag}">${(l || []).map((x) => `<li>${ed(x)}</li>`).join("")}</${tag}>`;
       const kpi = (r, v, s, cl) => `<div class="rd-k ${cl || ""}"><span>${r}</span><b>${v}</b><small>${s}</small></div>`;
       const nf = c > cOf ? ` (${MES[cOf]}–${MES[c - 1]} ainda não fechados)` : "";
-      const cab = `<div class="rd-cab"><div><div class="rd-mini">MOURA LEITE · CONTROLADORIA</div><h1>Situação do orçamento ${this.esc(this.ano)}</h1><div class="rd-sub">${this.esc(this.nomeAreaRel())} · pago até ${c ? MES[c - 1] + "/" + aa : "–"}${nf} · R$ mil quando não indicado</div></div><div class="rd-data">${new Date().toLocaleDateString("pt-BR")}</div></div>`;
-      const ks = `<div class="rd-ks">${kpi("Orçado do ano", "R$ " + mi(t.orcAno) + " mi", "jan a dez")}${kpi(`Pago até ${this.mesAte() || "–"}`, "R$ " + mi(t.pagoAte) + " mi", `de R$ ${mi(t.orcAte)} mi orçados (${t.orcAte ? Math.round(t.pagoAte / t.orcAte * 100) : 0}%)`)}${t.fc != null ? kpi(`Forecast ${this.esc(this.rotForecast())}`, "R$ " + mi(t.fc) + " mi", `${this.fP(t.fc - t.orcAno, t.orcAno)} contra o orçado`) : ""}${kpi("Fechamento estimado", "R$ " + mi(t.fech) + " mi", `R$ ${mi(Math.abs(t.orcAno - t.fech))} mi ${t.fech <= t.orcAno ? "abaixo" : "acima"} do orçado`, t.fech <= t.orcAno ? "bom" : "ruim")}</div>`;
+      const cab = `<div class="rd-cab"><div><div class="rd-mini">MOURA LEITE · CONTROLADORIA</div><h1>Situação do orçamento ${this.esc(this.ano)}</h1><div class="rd-sub">${this.esc(this.nomeAreaRel())} · realizado até ${c ? MES[c - 1] + "/" + aa : "–"}${nf} · ${this.unid === "mi" ? "R$ milhões" : "R$ mil"} quando não indicado</div></div><div class="rd-data">${new Date().toLocaleDateString("pt-BR")}</div></div>`;
+      const ks = `<div class="rd-ks">${kpi("Orçado do ano", this.fMi(t.orcAno), "jan a dez")}${kpi(`Realizado até ${this.mesAte() || "–"}`, this.fMi(t.pagoAte), `de ${this.fMi(t.orcAte)} orçados (${t.orcAte ? Math.round(t.pagoAte / t.orcAte * 100) : 0}%)`)}${t.fc != null ? kpi(`Forecast ${this.esc(this.rotForecast())}`, this.fMi(t.fc), `${this.fP(t.fc - t.orcAno, t.orcAno)} contra o orçado`) : ""}${kpi("Fechamento estimado", this.fMi(t.fech), `${this.fMi(Math.abs(t.orcAno - t.fech))} ${t.fech <= t.orcAno ? "abaixo" : "acima"} do orçado`, t.fech <= t.orcAno ? "bom" : "ruim")}</div>`;
       const O = b.o.a.total.ref || [], N = b.o.a.total.n || [], mx = Math.max(1, ...O, ...N.slice(0, c));
-      const graf = `<div class="rd-gr">${O.map((o, i) => `<div class="rd-gc"><div class="rd-gb"><i style="height:${(o / mx * 100).toFixed(1)}%;background:#cfccc4"></i><i style="height:${i < c ? (N[i] / mx * 100).toFixed(1) : 0}%;background:#1b8253"></i></div><span>${MES[i]}</span></div>`).join("")}</div><div class="rd-leg"><i style="background:#cfccc4"></i>Orçado <i style="background:#1b8253"></i>Pago (R$ mil por mês${nf ? "; " + nf.replace(/[()]/g, "").trim() : ""})</div>`;
+      const graf = `<div class="rd-gr">${O.map((o, i) => `<div class="rd-gc"><div class="rd-gb"><i style="height:${(o / mx * 100).toFixed(1)}%;background:#cfccc4"></i><i style="height:${i < c ? (N[i] / mx * 100).toFixed(1) : 0}%;background:#1b8253"></i></div><span>${MES[i]}</span></div>`).join("")}</div><div class="rd-leg"><i style="background:#cfccc4"></i>Orçado <i style="background:#1b8253"></i>Realizado (R$ mil por mês${nf ? "; " + nf.replace(/[()]/g, "").trim() : ""})</div>`;
       // por área (ou por empresa, quando o recorte é uma área só)
       let tabA;
       const linhaN = (nome, n) => `<tr><td>${this.esc(nome)}</td><td>${fM(n.orcAno)}</td>${t.fc != null ? `<td>${fM(n.fc)}</td>` : ""}<td>${fM(n.orcAte)}</td><td>${fM(n.pagoAte)}</td><td>${fV(n.v)}</td><td>${this.fP(n.v, n.orcAte)}</td></tr>`;
       const porArea = d.areas && d.areas.length > 1;
       const itens = porArea ? d.areas.map((x) => ({ nome: x.nome, n: x.n })) : (b.o.a.empresas || []).map((e) => ({ nome: this.nomeCurto(e.nome), n: this.nums(e, b.idxF[e.id]) }));
       const lst = itens.filter((x) => Math.abs(C.reais(x.n.orcAte)) >= 500 || Math.abs(C.reais(x.n.pagoAte)) >= 500 || Math.abs(C.reais(x.n.orcAno)) >= 500).sort((x, y) => Math.abs(y.n.v) - Math.abs(x.n.v)).slice(0, 15);
-      tabA = `<table class="rd-t"><thead><tr><th>${porArea ? "Área" : "Empresa"}</th><th>Orçado do ano</th>${t.fc != null ? `<th>Forecast</th>` : ""}<th>Orç. até ${this.mesAte()}</th><th>Pago até ${this.mesAte()}</th><th>Var.</th><th>%</th></tr></thead><tbody>${lst.map((x) => linhaN(x.nome, x.n)).join("")}<tr class="tot">${linhaN("Total", t).slice(4, -5)}</tr></tbody></table>`;
+      tabA = `<table class="rd-t"><thead><tr><th>${porArea ? "Área" : "Empresa"}</th><th>Orçado do ano</th>${t.fc != null ? `<th>Forecast</th>` : ""}<th>Orç. até ${this.mesAte()}</th><th>Realizado até ${this.mesAte()}</th><th>Var.</th><th>%</th></tr></thead><tbody>${lst.map((x) => linhaN(x.nome, x.n)).join("")}<tr class="tot">${linhaN("Total", t).slice(4, -5)}</tr></tbody></table>`;
       const pls = this.planosRel(), causas = tx.desvios || [];
       const causa = (x, i) => { const k = causas.find((z) => norm(z.plano) === norm(x.nome)) || causas[i] || {}; return k.causa || ""; };
       const tabD = `<table class="rd-t rd-td"><thead><tr><th>Plano</th><th>Var. até ${this.mesAte()}</th><th>%</th><th>Causa provável <small>(confirmar com a área)</small></th></tr></thead><tbody>${pls.map((x, i) => `<tr><td><b>${this.esc(x.nome)}</b></td><td>${fV(x.v)}</td><td>${this.fP(x.v, x.rb)}</td><td class="rd-ct">${ed(causa(x, i))}</td></tr>`).join("")}</tbody></table>`;
@@ -1043,14 +1048,14 @@
           const rev = Object.keys(Object.assign({}, p0, p1)).map((k) => ({ n: (p0[k] || p1[k]).nome, a: (p1[k] || {}).fc || 0, f: (p0[k] || {}).fc || 0 })).map((x) => Object.assign(x, { v: x.f - x.a })).filter((x) => Math.abs(this.kR(x.v)) >= 0.5).sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 3);
           if (rev.length) tabF = `<table class="rd-t"><thead><tr><th>Plano</th><th>Forecast ${this.esc(v1.rot)}</th><th>Forecast ${this.esc(v0.rot)}</th><th>Revisão</th></tr></thead><tbody>${rev.map((x) => `<tr><td>${this.esc(x.n)}</td><td>${fM(x.a)}</td><td>${fM(x.f)}</td><td>${fV(x.v)}</td></tr>`).join("")}</tbody></table>`;
           const mxv = Math.max(t.orcAno, ...vs.map((v) => v.tot));
-          evo = `<div><div class="rd-ev">${[{ rot: "Orçado", tot: t.orcAno, o: 1 }].concat(vs.slice().reverse()).map((v) => `<div class="rd-evc"><div style="height:${(v.tot / mxv * 100).toFixed(1)}%;background:${v.o ? "#cfccc4" : v === v0 ? "#1b8253" : "#94a3b8"}"><em>${mi(v.tot)}</em></div><span>${this.esc(v.rot)}</span></div>`).join("")}</div><div class="rd-leg">Forecast do ano em cada versão (R$ mi)</div></div>`;
+          evo = `<div><div class="rd-ev">${[{ rot: "Orçado", tot: t.orcAno, o: 1 }].concat(vs.slice().reverse()).map((v) => `<div class="rd-evc"><div style="height:${(v.tot / mxv * 100).toFixed(1)}%;background:${v.o ? "#cfccc4" : v === v0 ? "#1b8253" : "#94a3b8"}"><em>${fM(v.tot)}</em></div><span>${this.esc(v.rot)}</span></div>`).join("")}</div><div class="rd-leg">Forecast do ano em cada versão (R$ mi)</div></div>`;
         }
         fc = sec("forecast", "4. Forecast", ed(tx.forecast_frase) + (tabF || evo ? `<div class="rd-2">${tabF || "<div></div>"}${evo}</div>` : ""));
       }
       const rod = `<div class="rd-rod"><span>Integra · Acompanhamento por área · números de ${this.calcEm ? this.calcEm.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : new Date().toLocaleDateString("pt-BR")} · texto com o IntegrA</span><span class="rd-np"></span></div>`;
       const corpo = cab + ks
         + sec("resumo", "1. Resumo executivo", li(tx.resumo, "ul"), true)
-        + `<section class="rd-sec" data-k="grafico"><h2>Orçado × pago por mês<span class="rd-sx" contenteditable="false">× tirar seção</span></h2>${graf}</section>`
+        + `<section class="rd-sec" data-k="grafico"><h2>Orçado × realizado por mês<span class="rd-sx" contenteditable="false">× tirar seção</span></h2>${graf}</section>`
         + sec("area", `2. Onde está o desvio (por ${porArea ? "área" : "empresa"})`, ed(tx.area_frase) + tabA)
         + sec("desvios", "3. Os 5 maiores desvios por plano", tabD)
         + fc
