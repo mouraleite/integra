@@ -410,7 +410,7 @@ const OrionObrasApp = {
       if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
       const entrada = Object.assign({}, ent, { real: ((ent && ent.real) || []).concat(this.impostosRealizados(c, ent)), previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
-      r._entrada = entrada;
+      r._entrada = entrada; r._cc = c.cc;
       return r;
     };
     const base = (c) => (extras[c.cc] || []).concat(imp[c.cc] || []);

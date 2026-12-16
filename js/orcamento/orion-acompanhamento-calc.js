@@ -344,6 +344,8 @@
     });
     const carteira = {}, tribCart = {};
     const val0 = (v) => (v > 0 ? v : 0);
+    // 16/12/2026 (pedido do Marcelo): cada valor que entra no fluxo por ano, com a sua origem, para o Excel do Fluxo de caixa (não muda nenhum número)
+    const lancFluxo = [], logF = (mes, col, grupo, categoria, real, valor) => { if (!o.kpisOnly && /^\d{4}-\d{2}$/.test(mes) && valor) lancFluxo.push({ mes, col, grupo: grupo || "", categoria: categoria || "", real: !!real, valor }); };
     const linha = (r, anual, cf, rev) => {
       if (o.semAportes && foraDoFluxo(r)) return;
       const x = lerLinha(r, o);
@@ -352,6 +354,7 @@
         const mc = o.hoje && x.mes < o.hoje ? o.hoje : x.mes; carteira[mc] = (carteira[mc] || 0) + val0(x.val);
       }
       const { mes, ano, val } = x;
+      logF(mes, x.tipo === "INCOME" ? "Entradas" : x.tipo === "DISTRATO" ? "Devolucao_Distratos" : x.col, r.grupo, r.categoria, anual === anualReal, val);
       if (x.tipo === "INCOME") {
         t.recebimentos += val;
         if (ano !== "N/A") anual.get(ano).Entradas += val;
@@ -373,7 +376,7 @@
     // tributos presumidos sobre a carteira a receber (títulos em aberto ainda sem imposto lançado), no mês da DARF
     if (o.tributarCarteira) {
       const trib = tributosPresumido(carteira, o.aliquotas);
-      Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; tribCart[k] = (tribCart[k] || 0) + v; });
+      Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; tribCart[k] = (tribCart[k] || 0) + v; logF(k, "Tributos", "PROJEÇÃO", "Tributos presumidos sobre a carteira a receber", false, v); });
     }
 
     // preço médio (R$/m²) das vendas dos 6 meses mais recentes; VGV do estoque
@@ -404,6 +407,7 @@
         (real ? cfReal : cfFc).add(mes, -v);
         (real ? anualReal : anualFc).get(mes.slice(0, 4)).Terreno += v;
         lancTerreno.push({ mes, valor: v, parte });
+        logF(mes, "Terreno", "TERRENO INFORMADO", "Terreno informado em Configurar obras" + (parte === "curva" ? " (pela curva)" : " (à vista)"), real, v);
       };
       if (curva || temIni) {
         let [ay, am] = (temIni ? tm.inicio : pm).split("-").map(Number);
@@ -425,9 +429,9 @@
           const [ap, mp] = proxMes(ah, mh);
           const rec = projetarEstoque(nEst, media, vgvEstoque100 / nEst, pesos, mp, ap);
           if (multRec !== 1) Object.keys(rec).forEach((k) => { rec[k] *= multRec; });
-          Object.entries(rec).forEach(([k, v]) => { anualFc.get(k.slice(0, 4)).Entradas += v; cfFc.add(k, v); projRec[k] = (projRec[k] || 0) + v; });
+          Object.entries(rec).forEach(([k, v]) => { anualFc.get(k.slice(0, 4)).Entradas += v; cfFc.add(k, v); projRec[k] = (projRec[k] || 0) + v; logF(k, "Entradas", "PROJEÇÃO", "Projeção de vendas do estoque", false, v); });
           const trib = tributosPresumido(rec, o.aliquotas);
-          Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; projTrib[k] = (projTrib[k] || 0) + v; });
+          Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; projTrib[k] = (projTrib[k] || 0) + v; logF(k, "Tributos", "PROJEÇÃO", "Tributos presumidos sobre a projeção de vendas", false, v); });
         }
       }
     }
@@ -480,7 +484,7 @@
     const base = Object.assign({}, t, { vgv_estoque: vgvEstoque, estoque_area: areaDisp, estoque_unidades: nEst, preco_medio: precoMedio, lucro_operacional: lucroOperacional, lucro_liq_operacional: llo,
       receita_bruta: vgvLiq, dre, fluxo_caixa, final_cf_dict: final, monthly_net_cf_real: cfReal.o, monthly_net_cf_fcst: cfFc.o, monthly_revenues_real: revReal.o, monthly_revenues_fcst: revFc.o,
       tir_anual: ind.tir_anual, tir_mensal: ind.tir_mensal, mtir_anual: ind.mtir_anual || 0, mtir_mensal: ind.mtir_mensal || 0, payback: ind.payback || 0, periodo_exposicao: ind.periodo_exposicao, vida: ind.vida, exposicao_maxima: ind.exposicao_maxima, rent_inv: rent,
-      lanc_terreno: lancTerreno, terreno_informado: tmValor * mA, projecao: { receitas: projRec, tributos: projTrib, tributos_carteira: tribCart }, sem_exposicao: !!ind.sem_exposicao,
+      lanc_terreno: lancTerreno, lanc_fluxo: lancFluxo, terreno_informado: tmValor * mA, projecao: { receitas: projRec, tributos: projTrib, tributos_carteira: tribCart }, sem_exposicao: !!ind.sem_exposicao,
       saidas_totais: t.impostos + t.terreno + t.projetos + t.obras + t.adm_obra + t.custo_extra_obra + t.marketing + t.comercial + t.administrativas + t.despesas_extras + t.funding });
     if (o.kpisOnly) return base;
 

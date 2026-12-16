@@ -330,8 +330,12 @@
       const fase = (VA.fasesDe(doc) || [])[0] || {}, dt = fase.dates || {};
       let base = null;
       ["data_registro", "data_lancamento", "data_inicio_obras", "data_inicio_projetos", "data_inicio_aquisicao", "data_inicio_comercial", "data_inicio_mkt"].forEach((k) => { if (dt[k]) { const x = new Date(String(dt[k]).slice(0, 10) + "T12:00:00"); if (!isNaN(x) && (!base || x < base)) base = x; } });
-      const anual = {};
+      const anual = {}, mensal = [];
       ((f && f.monthly_cashflow) || []).forEach((m, i) => {
+        const dm = base ? new Date(base.getFullYear(), base.getMonth() + i, 1) : null;
+        mensal.push({ Mes: dm ? `${dm.getFullYear()}-${String(dm.getMonth() + 1).padStart(2, "0")}` : "Mês " + (i + 1), Entradas: m.Receitas || 0, Devolucao_Distratos: 0, Tributos: m.Impostos || 0, Terreno: m.Terreno || 0,
+          Obras: (m.Obras || 0) - (m.Obras_Proj || 0) - (m.Obras_Adm || 0), Projetos: m.Obras_Proj || 0, Marketing: m.Despesas_Mkt || 0, Comercial: m.Despesas_Com || 0,
+          Administrativas: (m.Despesas || 0) - (m.Despesas_Mkt || 0) - (m.Despesas_Com || 0) + (m.Obras_Adm || 0) });
         const ano = base ? String(new Date(base.getFullYear(), base.getMonth() + i, 1).getFullYear()) : "Ano " + (Math.floor(i / 12) + 1);
         const a = anual[ano] || (anual[ano] = { Ano: ano, Entradas: 0, Devolucao_Distratos: 0, Tributos: 0, Terreno: 0, Obras: 0, Projetos: 0, Marketing: 0, Comercial: 0, Administrativas: 0, Total_Saidas: 0, Saldo_Mes: 0, is_forecast: true });
         a.Entradas += m.Receitas || 0; a.Tributos += m.Impostos || 0; a.Obras += (m.Obras || 0) - (m.Obras_Proj || 0) - (m.Obras_Adm || 0); a.Terreno += m.Terreno || 0; a.Projetos += m.Obras_Proj || 0;
@@ -356,7 +360,7 @@
       const velocidade_vendas = this.velocidadeViab(doc, bins);
       return { viab: true, doc, tir_mensal: c.tir_am, tir_anual: c.tir_aa, mtir_mensal: c.mtir_am, mtir_anual: c.mtir_aa, rent_inv: vgv > 0 ? ((c.lucro_liquido || 0) / vgv) * 100 : 0,
         exposicao_maxima: expo, periodo_exposicao: c.periodo_exposicao || 0, payback: c.payback || 0, vida: c.vida || 0, exposicao_caixa_vgv: vgv ? (Math.abs(expo) / vgv) * 100 : 0,
-        dre, fluxo_caixa, planos_vendas: C.planosDasVendas ? C.planosDasVendas(bins) : { curto_longo: [], distribuicao: [] }, velocidade_vendas, total_units: 0, total_sold: 0, total_returned: 0, total_balance: 0,
+        dre, fluxo_caixa, fluxo_mensal: mensal, planos_vendas: C.planosDasVendas ? C.planosDasVendas(bins) : { curto_longo: [], distribuicao: [] }, velocidade_vendas, total_units: 0, total_sold: 0, total_returned: 0, total_balance: 0,
         vgv_estoque: 0, estoque_unidades: 0 };
     },
     graficoRosca(cl) {
@@ -437,13 +441,61 @@
           <tbody>${vel || `<tr><td colspan="6" style="text-align:center;padding:14px">Nenhum dado de velocidade de vendas disponível.</td></tr>`}${vel ? `<tr class="oob-total"><td>Total</td><td class="is-center">${vt.v}</td><td class="is-center">${vt.d}</td><td class="is-center">${vt.s}</td><td class="is-center">${vt.p.toFixed(2).replace(".", ",")}%</td><td class="is-center">${vt.ve.toFixed(2).replace(".", ",")}%</td></tr>` : ""}</tbody></table></div>${d.viab && vel ? `<div style="font-size:0.68rem;color:#64748b;padding:6px 14px 10px">Viabilidade sem vendas: unidades pela curva de vendas da viabilidade, a partir do mês 1 do fluxo (sem distratos); no mês, divididas pelo % de cada condição do plano de pagamento.</div>` : ""}</div>`;
       const cols = [["Entradas", "Entradas"], ["Devolucao_Distratos", "Dev. Distrato"], ["Tributos", "Tributos"], ["Terreno", "Terreno"], ["Obras", "Obras"], ["Projetos", "Projetos"], ["Marketing", "MKT"], ["Comercial", "Comercial"], ["Administrativas", "Admin"], ["Total_Saidas", "Total Saídas (T)"], ["Saldo_Mes", "Saldo"], ["Saldo_Acumulado", "Saldo acumulado"]];
       const tot = {}; cols.forEach(([k]) => { tot[k] = (d.fluxo_caixa || []).reduce((s, r) => s + (r[k] || 0), 0); });
-      const fluxo = `<div class="oac-card"><h3>Fluxo de caixa</h3><div class="cc-scroll" style="max-height:60vh"><table class="cc-table or-larga" style="font-size:0.78rem"><thead><tr><th>Ano</th>${cols.map(([, t]) => `<th class="is-right">${t}</th>`).join("")}</tr></thead>
+      const fluxo = `<div class="oac-card"><h3 style="display:flex;align-items:center;gap:10px">Fluxo de caixa <button type="button" class="btn btn-outline oac-nao-imprime" style="margin-left:auto;height:30px;font-size:0.75rem" title="Excel com o fluxo por ano, por mês e cada valor que entra nele (centro, grupo, plano financeiro), na visão escolhida" onclick="OrionObrasApp.exportarFluxo()">⬇ Exportar Excel</button></h3><div class="cc-scroll" style="max-height:60vh"><table class="cc-table or-larga" style="font-size:0.78rem"><thead><tr><th>Ano</th>${cols.map(([, t]) => `<th class="is-right">${t}</th>`).join("")}</tr></thead>
           <tbody>${(d.fluxo_caixa || []).map((r) => `<tr class="${r.is_forecast ? "oac-prev" : ""}"><td style="font-weight:700">${this.esc(r.Ano)}${r.is_forecast ? ` <span class="oac-badge" style="background:#dbeafe;color:#1d4ed8">Previsto</span>` : ""}</td>${cols.map(([k]) => `<td class="is-right">${this.R$(r[k] || 0)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length + 1}" style="text-align:center;padding:14px">Nenhum fluxo de caixa projetado / realizado disponível.</td></tr>`}
           ${(d.fluxo_caixa || []).length ? `<tr class="oob-total"><td>Total</td>${cols.map(([k]) => `<td class="is-right">${k === "Saldo_Acumulado" ? "" : this.R$(tot[k])}</td>`).join("")}</tr>` : ""}</tbody></table></div></div>`;
       const cache = ehObra ? this.cache[item.chave] : null;
       const info = `<div style="font-size:0.72rem;color:#6b8474;margin:-6px 0 12px">${this.esc(item.nome)} · ${this.esc(item.cidade)} · ${this.esc(item.status)} · ${this.badge(item.categoria)}${ehObra ? ` · centros ${item.membros.map((m) => this.esc(m.cc)).join(", ")}${cache ? ` · lido do Sienge em ${new Date(cache.em).toLocaleString("pt-BR")}${cache.por ? " por " + this.esc(cache.por) : ""}` : ""}` : " · números da viabilidade aprovada"}${ehObra && this.visao !== "consolidado" ? " · visão " + this.visao + ": " + this.esc(item.membros.map((m) => { const par = this.parceriaDoCc(m.cc); return par ? `${m.cc} parceiro ${String(par.pct).replace(".", ",")}% (Parametrização de Parceiro${par.nome ? " " + par.nome : ""})` : null; }).filter(Boolean).join("; ") || "sem Parametrização de Parceiro para estes centros (usa a participação do Órion)") : ""}</div>`;
       return barra + info + kpis + `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start"><div>${dre}</div><div>${planos}${velT}</div></div>` + fluxo
 ;
+    },
+
+    /**
+     * 16/12/2026 (pedido do Marcelo): Excel do Fluxo de caixa com todos os níveis. Abas: Por ano (a tabela da tela), Por mês e
+     * Lançamentos (obra: cada valor que entra no fluxo, por centro × mês × grupo × plano financeiro, na visão escolhida, com o imposto
+     * rateado, o terreno informado e as projeções) e Conferência (soma dos lançamentos × tabela, por ano e coluna).
+     */
+    exportarFluxo() {
+      const at = this._detalheAtual;
+      if (!at || typeof XLSX === "undefined") { alert("Não foi possível montar o Excel agora. Recarregue a tela e tente de novo."); return; }
+      const { item, d } = at;
+      const COLS = [["Entradas", "Entradas"], ["Devolucao_Distratos", "Dev. distrato"], ["Tributos", "Tributos"], ["Terreno", "Terreno"], ["Obras", "Obras"], ["Projetos", "Projetos"], ["Marketing", "MKT"], ["Comercial", "Comercial"], ["Administrativas", "Admin"]];
+      const SAI = COLS.slice(1).map(([k]) => k), rd = (v) => Math.round((Number(v) || 0) * 100) / 100;
+      const linhaTot = (x) => { const ts = SAI.reduce((s, k) => s + (x[k] || 0), 0); return { ts, sd: (x.Entradas || 0) - ts }; };
+      const cab = (pri) => pri.concat(COLS.map(([, t]) => t)).concat(["Total saídas", "Saldo", "Saldo acumulado"]);
+      const wb = XLSX.utils.book_new(), visao = item.tipo === "obra" ? ({ empreendedor: "Empreendedor", parceiro: "Parceiro", consolidado: "Consolidada" }[this.visao] || this.visao) : "Viabilidade";
+      const info = [[`${item.nome} · Fluxo de caixa · visão ${visao}`], [`Gerado em ${new Date().toLocaleString("pt-BR")} pelo Integra`]];
+      // Por ano
+      let acc = 0;
+      const ano = info.concat([[], cab(["Ano", "Realizado/Previsto"])]);
+      (d.fluxo_caixa || []).forEach((r) => { const { ts, sd } = linhaTot(r); acc += sd; ano.push([r.Ano, r.is_forecast ? "Previsto" : "Realizado"].concat(COLS.map(([k]) => rd(r[k]))).concat([rd(ts), rd(sd), rd(acc)])); });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ano), "Por ano");
+      // Por mês e lançamentos
+      const mes = info.concat([[], cab(["Mês", "Realizado/Previsto"])]);
+      if (item.tipo === "obra") {
+        const acts = this.actsDe(item, this.visao, false) || [], nomeCc = {};
+        (item.membros || []).forEach((m) => { nomeCc[String(m.cc)] = m.nome || ""; });
+        const lanc = [].concat(...acts.map((a) => (a.lanc_fluxo || []).map((l) => Object.assign({ cc: a._cc }, l))));
+        const pm = {};
+        lanc.forEach((l) => { const k = l.mes + "|" + (l.real ? "R" : "P"), x = pm[k] || (pm[k] = { mes: l.mes, real: l.real }); x[l.col] = (x[l.col] || 0) + l.valor; });
+        acc = 0;
+        Object.values(pm).sort((x, y) => (x.mes + (x.real ? 0 : 1)).localeCompare(y.mes + (y.real ? 0 : 1))).forEach((x) => { const { ts, sd } = linhaTot(x); acc += sd; mes.push([x.mes, x.real ? "Realizado" : "Previsto"].concat(COLS.map(([k]) => rd(x[k]))).concat([rd(ts), rd(sd), rd(acc)])); });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(mes), "Por mês");
+        const nomeCol = {}; COLS.forEach(([k, t]) => { nomeCol[k] = t; });
+        const lin = info.concat([[], ["Ano", "Mês", "Realizado/Previsto", "Centro de custo", "Nome do centro", "Coluna do fluxo", "Grupo", "Plano financeiro / origem", "Valor"]]);
+        lanc.slice().sort((x, y) => (x.mes + x.col + x.cc).localeCompare(y.mes + y.col + y.cc)).forEach((l) => lin.push([l.mes.slice(0, 4), l.mes, l.real ? "Realizado" : "Previsto", l.cc, nomeCc[String(l.cc)] || "", nomeCol[l.col] || l.col, l.grupo, l.categoria, rd(l.valor)]));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(lin), "Lançamentos");
+        // conferência: lançamentos × tabela da tela
+        const cf = info.concat([[], ["Ano", "Coluna", "Tabela da tela", "Soma dos lançamentos", "Diferença"]]);
+        (d.fluxo_caixa || []).forEach((r) => COLS.forEach(([k, t]) => { const s = lanc.filter((l) => l.col === k && l.mes.slice(0, 4) === String(r.Ano)).reduce((s2, l) => s2 + l.valor, 0); cf.push([r.Ano, t, rd(r[k]), rd(s), rd((r[k] || 0) - s)]); }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cf), "Conferência");
+      } else {
+        acc = 0;
+        (d.fluxo_mensal || []).forEach((x) => { const { ts, sd } = linhaTot(x); acc += sd; mes.push([x.Mes, "Previsto"].concat(COLS.map(([k]) => rd(x[k]))).concat([rd(ts), rd(sd), rd(acc)])); });
+        mes.push([], ["Viabilidade: os números vêm do fluxo mensal da viabilidade aprovada (não há plano financeiro por trás)."]);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(mes), "Por mês");
+      }
+      XLSX.writeFile(wb, `fluxo_${String(item.nome || "empreendimento").replace(/[^\w]+/g, "_")}_${visao.toLowerCase()}.xlsx`);
     },
 
     /** Como a obra foi lida: caixa desde quando, cronograma de obra (orçamento no Sienge) e repasse projetado. */
