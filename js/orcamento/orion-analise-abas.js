@@ -1095,6 +1095,25 @@
       if (this.dept && this.dept !== "TODOS") return ((this.cadDep && this.cadDep.departamentos || []).find((y) => String(y.id) === String(this.dept)) || {}).nome || "Área";
       return this.deptsPermitidos() ? "Todas as minhas áreas" : "Todas as áreas";
     },
+    /** Justificativa mais recente da área para cada um dos 5 planos do Relatório: { <código>: { ...justificativa, nomePlano } }.
+     * Vale a do ano da tela, até o mês do corte, dos departamentos do recorte (todos quando a tela está em Todos). */
+    async justRel() {
+      const J = window.OrionNovoJustificativas, out = {};
+      if (!J || !J.lista) return out;
+      let l = [];
+      try { l = await J.lista(); } catch (e) { return out; }
+      const s = (this.areasSel || []).filter((x) => x !== "__nenhum__");
+      const deps = s.length ? s : (this.dept && this.dept !== "TODOS" ? [String(this.dept)] : this.deptsPermitidos());
+      const c = this.corteTela(), ate = `${this.ano}-${String(c || 12).padStart(2, "0")}`, dig = (x) => String(x || "").replace(/\D/g, "");
+      this.planosRel().forEach((x) => {
+        const cod = dig(x.codigo);
+        if (!cod) return;
+        const j = l.filter((y) => dig(y.plano) === cod && String(y.mes).slice(0, 4) === String(this.ano) && String(y.mes) <= ate && (!deps || deps.map(String).indexOf(String(y.departamentoId)) >= 0))
+          .sort((a, b) => String(b.mes).localeCompare(String(a.mes)) || String(b.alterado_em || b.em).localeCompare(String(a.alterado_em || a.em)))[0];
+        if (j) out[cod] = Object.assign({}, j, { nomePlano: x.nome });
+      });
+      return out;
+    },
     /** Os 5 planos com maior desvio até o corte (a tabela do documento e a lista que vai para o IntegrA). */
     planosRel() { const b = this.baseAbas(); return (b.o.D.dims.plano.todos || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 5); },
 
@@ -1107,6 +1126,9 @@
       this._relGerando = true; this._relErro = ""; this.render();
       try {
         const planos = this.planosRel().map((x) => x.nome);
+        // justificativas das áreas para os 5 planos (16/12/2026, item 5 aprovado): o IntegrA resume a explicação da área
+        const just = await this.justRel();
+        ctx.justificativas_da_area = Object.keys(just).map((k) => ({ plano: just[k].nomePlano, departamento: just[k].departamento, mes: just[k].mes, causa: just[k].causa, explicacao: just[k].texto }));
         // números grandes do documento já calculados (teste de 15/12/2026: somando de cabeça, o IntegrA errou o fechamento por R$ 0,1 mi)
         const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total), mil = (c) => Math.round(this.C().reais(c || 0) / 1000); // inteiro, como na tabela do documento
         ctx.numeros_do_documento = { unidade: "R$ mil", ate: this.mesAte() || "nenhum mês", orcado_do_ano: mil(t.orcAno), orcado_ate_o_corte: mil(t.orcAte), pago_ate_o_corte: mil(t.pagoAte),
@@ -1116,6 +1138,7 @@
         const resp = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "relatorio-diretoria", contexto: ctx, planos }) });
         const j = await resp.json().catch(() => ({}));
         if (!resp.ok || !j.texto) throw new Error(j.erro || "Não consegui escrever o relatório agora.");
+        j.texto.just = just; // vai junto no rascunho: a tabela da seção 3 mostra a explicação da área
         const html = this.montarRelatorio(j.texto);
         this.relGravar({ texto: j.texto, html, original: html, geradoEm: new Date().toISOString(), corte: this.corteTela(), editado: false, info: j.custo_usd != null ? `${j.segundos} s · US$ ${String(j.custo_usd).replace(".", ",")}` : "" });
         this._relHist = [];
@@ -1146,7 +1169,13 @@
       tabA = `<table class="rd-t"><thead><tr><th>${porArea ? "Área" : "Empresa"}</th><th>Orçado do ano</th>${t.fc != null ? `<th>Forecast</th>` : ""}<th>Orç. até ${this.mesAte()}</th><th>Realizado até ${this.mesAte()}</th><th>Var.</th><th>%</th></tr></thead><tbody>${lst.map((x) => linhaN(x.nome, x.n)).join("")}<tr class="tot">${linhaN("Total", t).slice(4, -5)}</tr></tbody></table>`;
       const pls = this.planosRel(), causas = tx.desvios || [];
       const causa = (x, i) => { const k = causas.find((z) => norm(z.plano) === norm(x.nome)) || causas[i] || {}; return k.causa || ""; };
-      const tabD = `<table class="rd-t rd-td"><thead><tr><th>Plano</th><th>Var. até ${this.mesAte()}</th><th>%</th><th>Causa provável <small>(confirmar com a área)</small></th></tr></thead><tbody>${pls.map((x, i) => `<tr><td><b>${this.esc(x.nome)}</b></td><td>${fV(x.v)}</td><td>${this.fP(x.v, x.rb)}</td><td class="rd-ct">${ed(causa(x, i))}</td></tr>`).join("")}</tbody></table>`;
+      // Explicação (16/12/2026, item 5): a da área quando ela justificou o plano; senão a do IntegrA, com selo
+      const just = tx.just || {}, jDe = (x) => just[String(x.codigo || "").replace(/\D/g, "")];
+      const dm = (iso) => { const z = iso ? new Date(iso) : null; return z && !isNaN(z) ? z.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : ""; };
+      const selo = (t, area) => `<span class="rd-selo" contenteditable="false" style="display:inline-block;margin-top:2px;padding:0 6px;border-radius:8px;font-size:9px;font-weight:700;${area ? "background:#dcfce7;color:#166534" : "background:#f1f5f9;color:#64748b"}">${t}</span>`;
+      const expl = (x, i) => { const j = jDe(x); return j ? ed(this.esc(j.texto || j.causa || "")) + selo(`Área · ${this.esc(j.departamento || "")} · ${dm(j.alterado_em || j.em)}`, true) : ed(causa(x, i)) + selo("IA · sem justificativa da área", false); };
+      const nJ = pls.filter((x) => jDe(x)).length;
+      const tabD = `<table class="rd-t rd-td"><thead><tr><th>Plano</th><th>Var. até ${this.mesAte()}</th><th>%</th><th>Explicação</th></tr></thead><tbody>${pls.map((x, i) => `<tr><td><b>${this.esc(x.nome)}</b></td><td>${fV(x.v)}</td><td>${this.fP(x.v, x.rb)}</td><td class="rd-ct">${expl(x, i)}</td></tr>`).join("")}</tbody></table>`;
       // forecast
       let fc = "";
       if (t.fc != null) {
@@ -1166,7 +1195,7 @@
         + sec("resumo", "1. Resumo executivo", li(tx.resumo, "ul"), true)
         + `<section class="rd-sec" data-k="grafico"><h2>Orçado × realizado por mês<span class="rd-sx" contenteditable="false">× tirar seção</span></h2>${graf}</section>`
         + sec("area", `2. Onde está o desvio (por ${porArea ? "área" : "empresa"})`, ed(tx.area_frase) + tabA)
-        + sec("desvios", "3. Os 5 maiores desvios por plano", tabD)
+        + sec("desvios", `3. Os ${pls.length} maiores desvios por plano <span contenteditable="false" style="font-size:10px;font-weight:600;color:${nJ ? "#166534" : "#64748b"};margin-left:8px">${nJ} de ${pls.length} desvios explicados pela área</span>`, tabD)
         + fc
         + sec("riscos", (fc ? "5" : "4") + ". Riscos", li(tx.riscos, "ul"), true)
         + sec("proximos", (fc ? "6" : "5") + ". Próximos passos e pedidos à diretoria", li(tx.proximos, "ol"), true);
