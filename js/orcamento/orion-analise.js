@@ -1566,10 +1566,17 @@ function criarOrionAnalise(cfg) {
     const rotAb = (p) => p.i === this.mesAndamento() ? "em andamento" : "só orçado";
     const cab1 = per.map((p) => `<th class="oan-mes${aberto(p) ? " oan-ab" : naoFech(p) ? " oan-nf" : ""}" colspan="${colsMes + nExtra(p)}"${aberto(p) ? ` title="${p.i === this.mesAndamento() ? "Mês em andamento: só o orçado (o pago parcial não entra na variação)" : "Mês ainda não aconteceu: só o orçado"}"` : naoFech(p) ? ' title="Mês já pago e ainda não fechado em Configurações › Fechamento de meses: realizado pelo pago no Sienge (pode mudar)"' : ""}>${areaCab && p.i != null ? p.t.charAt(0) + p.t.slice(1).toLowerCase() : p.t}${aberto(p) ? ` <small style="font-weight:400;opacity:.8">· ${rotAb(p)}</small>` : naoFech(p) ? ' <small style="font-weight:400;opacity:.8">· não fechado</small>' : ""}</th>`).join("");
     const lab = (t) => (areaCab ? t : curto(t));
-    const sub = blocos.map((b) => `${S[b.n] ? `<th class="is-right">${lab(b.tn)}</th>` : ""}${S[b.r] ? `<th class="is-right">${lab(b.tr)}</th>` : ""}<th class="is-right">${lab(b.tv)}</th>${comA ? `<th class="is-right oan-ant" title="Realizado de ${Number(this.ano) - 1}, só o valor">${lab(b.ta)}</th>` : ""}`).join("");
-    const cab2 = per.map((p) => (aberto(p) ? sub.replace(/<th class="is-right/g, '<th class="is-right oan-ab') : naoFech(p) ? sub.replace(/<th class="is-right/g, '<th class="is-right oan-nf') : sub)
+    // Análise livre (16/12/2026): clicar no título da coluna ordena as linhas (1º maior → menor, 2º o contrário, 3º volta)
+    const ordOk = !!(cfg.grupoPermitido && this.ordenarTab), stO = ordOk ? (this.ordTab || {}).livre : null;
+    const thO = (key, txt, cls, extra) => {
+      if (!ordOk) return `<th class="${cls}"${extra || ""}>${txt}</th>`;
+      const on = !!(stO && stO.col === key);
+      return `<th class="${cls} oan-ord${on ? " on" : ""}"${extra || ""} style="cursor:pointer" title="Clique para ordenar" onclick="event.stopPropagation();${NOME}.ordenarTab('livre', ${key === 0 ? 0 : `'${key}'`})">${txt}${on ? `<span style="font-size:10px;margin-left:3px">${stO.dir < 0 ? "▼" : "▲"}</span>` : ""}</th>`;
+    };
+    const subP = (pi) => blocos.map((b, bi) => `${S[b.n] ? thO(`${pi}|${bi}|n`, lab(b.tn), "is-right") : ""}${S[b.r] ? thO(`${pi}|${bi}|ref`, lab(b.tr), "is-right") : ""}${thO(`${pi}|${bi}|v`, lab(b.tv), "is-right")}${comA ? thO(`${pi}|${bi}|ant`, lab(b.ta), "is-right oan-ant", ` title="Realizado de ${Number(this.ano) - 1}, só o valor"`) : ""}`).join("");
+    const cab2 = per.map((p, pi) => { const sub = subP(pi); return (aberto(p) ? sub.replace(/<th class="is-right/g, '<th class="is-right oan-ab') : naoFech(p) ? sub.replace(/<th class="is-right/g, '<th class="is-right oan-nf') : sub)
       + (comFech(p) ? `<th class="is-right oan-ext" title="${this.esc(`Orçado dos meses fechados (${this.rotMeses(this.mesesFechadosTela())}), a base da variação`)}">Orç fech.</th>` : "")
-      + (comPeso(p) ? `<th class="is-right oan-ext" title="Quanto a linha pesa na variação total (só no mesmo sentido)">Peso</th>` : "")).join("");
+      + (comPeso(p) ? `<th class="is-right oan-ext" title="Quanto a linha pesa na variação total (só no mesmo sentido)">Peso</th>` : ""); }).join("");
     const area = !!cfg.grupoPermitido, C = this.C();
     // tela por área (10/12/2026): zero vira "–", R$ mil opcional, VAR com seta e a cor do semáforo, meses alternados
     const fm = (c) => this.fmU(c); // unidade da tela (Mil | Milhões)
@@ -1628,7 +1635,17 @@ function criarOrionAnalise(cfg) {
     const novoT = (y) => y.v != null && y.v >= LIMt && Math.abs(C.reais(y.rb || 0)) < 500;
     const filtroOn = area && (this.soAcima || this.so3m || this.soNovo);
     const passa = (x) => { const y = yT(x); return (!this.soAcima || (y.v != null && y.v >= LIMt)) && (!this.so3m || (m3T(x) && y.v > 0)) && (!this.soNovo || novoT(y)); };
-    const ordena = (l) => !(area && this.ordVar) ? l : l.slice().sort((p, q) => Math.abs(yT(q).v || 0) - Math.abs(yT(p).v || 0));
+    const chaveO = (x) => {
+      if (stO.col === 0) return String(nomeLinha(x) || "");
+      const [pi, bi, f] = String(stO.col).split("|"), pp = per[+pi], b = blocos[+bi];
+      if (!pp || !b) return null;
+      const mld = b.n === "n_mldu", y = pp.k ? this.valPer(x, pp.k, mld) : this.valMes(x, pp.i, mld);
+      return y[f];
+    };
+    const ordena = (l) => {
+      if (area && stO) return l.slice().sort((p, q) => { const a1 = chaveO(p), b1 = chaveO(q); return stO.col === 0 ? stO.dir * a1.localeCompare(b1, "pt-BR") : stO.dir * ((a1 == null ? -Infinity : a1) - (b1 == null ? -Infinity : b1)) || 0; });
+      return !(area && this.ordVar) ? l : l.slice().sort((p, q) => Math.abs(yT(q).v || 0) - Math.abs(yT(p).v || 0));
+    };
     // plano financeiro com o nome, não só o número (15/12/2026)
     const nomesPlT = area ? new Map(this.planosDaTela().map((z) => [String(z.id), String(z.label || "").replace(/^\d+\s*-\s*/, "")])) : null;
     const nomeLinha = (x) => (nomesPlT && x.tipo === "plano" && String(x.nome) === String(x.codigo) ? nomesPlT.get(String(x.codigo)) || x.nome : x.nome);
@@ -1696,7 +1713,7 @@ function criarOrionAnalise(cfg) {
           <button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(true, '${qual}')">⤢ Expandir</button><button type="button" class="btn btn-outline oan-mini" onclick="${NOME}.expandir(false, '${qual}')">⤡ Recolher</button>` : ""}</div>`;
         if (rec) return `<div class="oan-bloco" id="oan-sec-${qual}">${topo}</div>`;
         return `<div class="oan-bloco" id="oan-sec-${qual}">` + topo + `<div class="cc-scroll" style="max-height:68vh"><table class="cc-table oan-tab or-larga oan-area">
-          <thead><tr><th rowspan="2" style="position:sticky;left:0;z-index:3;min-width:300px">${cab} <small style="font-weight:400;opacity:.85">· ${this.uTxt()}</small></th>${cab1}</tr><tr>${cab2}</tr></thead>
+          <thead><tr>${thO(0, `${cab} <small style="font-weight:400;opacity:.85">· ${this.uTxt()}</small>`, "", ' rowspan="2" style="position:sticky;left:0;z-index:3;min-width:300px"')}${cab1}</tr><tr>${cab2}</tr></thead>
           <tbody>${corpo || `<tr><td colspan="99" style="text-align:center;padding:30px;white-space:normal">${vazio}</td></tr>`}
             <tr class="oan-total"><td style="position:sticky;left:0;background:#105436">TOTAL</td>${celulas(total || a.total)}</tr></tbody></table></div></div>`;
       };
