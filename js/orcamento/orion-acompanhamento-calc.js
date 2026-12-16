@@ -292,6 +292,14 @@
   const ALVOS_PLANOS = ["Até 6X", "Até 12x", "Até 24x", "Até 36x", "Até 48x", "Até 60x", "Até 120x", "Até 156x", "Até 180x"];
   const CURTOS = new Set(["Até 6X", "Até 12x", "Até 24x", "Até 36x", "Até 48x"]);
   function faixaParcelas(n) { return n <= 6 ? "Até 6X" : n <= 12 ? "Até 12x" : n <= 24 ? "Até 24x" : n <= 36 ? "Até 36x" : n <= 48 ? "Até 48x" : n <= 60 ? "Até 60x" : n <= 120 ? "Até 120x" : n <= 156 ? "Até 156x" : "Até 180x"; }
+  /** 16/12/2026: contratos do mês por faixa de parcelas (a mesma do gráfico Planos contratados); sem nº de parcelas = "Sem plano". */
+  function faixaDoContrato(s) { const n = Number(s && s.parcelas) || 0; return n > 0 ? faixaParcelas(n) : "Sem plano"; }
+  function planosDoMes(vendas, distratos) {
+    const p = {};
+    (vendas || []).forEach((s) => { const k = faixaDoContrato(s); (p[k] = p[k] || { vendas: 0, distratos: 0 }).vendas += 1; });
+    (distratos || []).forEach((s) => { const k = faixaDoContrato(s); (p[k] = p[k] || { vendas: 0, distratos: 0 }).distratos += 1; });
+    return p;
+  }
   function planosDasVendas(bins) {
     const tot = ALVOS_PLANOS.reduce((s, k) => s + (bins[k] || 0), 0);
     let c = 0, l = 0;
@@ -336,6 +344,8 @@
     });
     const carteira = {}, tribCart = {};
     const val0 = (v) => (v > 0 ? v : 0);
+    // 16/12/2026 (pedido do Marcelo): cada valor que entra no fluxo por ano, com a sua origem, para o Excel do Fluxo de caixa (não muda nenhum número)
+    const lancFluxo = [], logF = (mes, col, grupo, categoria, real, valor) => { if (!o.kpisOnly && /^\d{4}-\d{2}$/.test(mes) && valor) lancFluxo.push({ mes, col, grupo: grupo || "", categoria: categoria || "", real: !!real, valor }); };
     const linha = (r, anual, cf, rev) => {
       if (o.semAportes && foraDoFluxo(r)) return;
       const x = lerLinha(r, o);
@@ -344,6 +354,7 @@
         const mc = o.hoje && x.mes < o.hoje ? o.hoje : x.mes; carteira[mc] = (carteira[mc] || 0) + val0(x.val);
       }
       const { mes, ano, val } = x;
+      logF(mes, x.tipo === "INCOME" ? "Entradas" : x.tipo === "DISTRATO" ? "Devolucao_Distratos" : x.col, r.grupo, r.categoria, anual === anualReal, val);
       if (x.tipo === "INCOME") {
         t.recebimentos += val;
         if (ano !== "N/A") anual.get(ano).Entradas += val;
@@ -365,7 +376,7 @@
     // tributos presumidos sobre a carteira a receber (títulos em aberto ainda sem imposto lançado), no mês da DARF
     if (o.tributarCarteira) {
       const trib = tributosPresumido(carteira, o.aliquotas);
-      Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; tribCart[k] = (tribCart[k] || 0) + v; });
+      Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; tribCart[k] = (tribCart[k] || 0) + v; logF(k, "Tributos", "PROJEÇÃO", "Tributos presumidos sobre a carteira a receber", false, v); });
     }
 
     // preço médio (R$/m²) das vendas dos 6 meses mais recentes; VGV do estoque
@@ -379,17 +390,31 @@
     const multRec = regras ? (temRegraReceita ? mA : mD) : 1;
     const vgvEstoque100 = areaDisp * precoMedio, vgvEstoque = vgvEstoque100 * multRec;
     const nEst = est.length;
-    // terreno informado na obra (Órion: cost_center.manual_land_cost) — 1ª parte: entra no realizado, no primeiro mês do caixa
+    // terreno informado na obra (Órion: cost_center.manual_land_cost). 16/12/2026 (decisão do Marcelo): entra UMA vez, como na viabilidade
+    // (antes, como no Órion, entrava à vista no 1º mês do caixa e de novo pela curva). Com curva ou início: pela curva, a partir do início
+    // (sem início, do 1º mês do caixa); sem curva nem início: à vista no 1º mês do caixa. Até o mês atual vai para o realizado; depois, previsto.
     const tm = o.terrenoManual || null, tmValor = tm ? Number(tm.valor) || 0 : 0;
     const lancTerreno = [], projRec = {}, projTrib = {};
     if (tmValor > 0) {
-      const mlc = tmValor * mA;
+      const total = tmValor * mA;
       const ms = Object.keys(cfReal.o).filter((k) => k !== "N/A").sort();
       const pm = ms.length ? ms[0] : String(o.hoje || "");
-      cfReal.add(pm, -mlc);
-      lancTerreno.push({ mes: pm, valor: mlc, parte: "realizado" });
-      const l = anualReal.get(pm.slice(0, 4)); l.Saidas += mlc; l.Terreno += mlc;
-      t.terreno += mlc;
+      const temIni = /^\d{4}-\d{2}$/.test(String(tm.inicio || ""));
+      const curva = Array.isArray(tm.curva) && tm.curva.length ? tm.curva.map(Number) : null;
+      const pagar = (mes, v, parte) => {
+        if (!(v > 0) || !/^\d{4}-\d{2}$/.test(mes)) return;
+        const real = !o.hoje || mes <= String(o.hoje);
+        (real ? cfReal : cfFc).add(mes, -v);
+        (real ? anualReal : anualFc).get(mes.slice(0, 4)).Terreno += v;
+        lancTerreno.push({ mes, valor: v, parte });
+        logF(mes, "Terreno", "TERRENO INFORMADO", "Terreno informado em Configurar obras" + (parte === "curva" ? " (pela curva)" : " (à vista)"), real, v);
+      };
+      if (curva || temIni) {
+        let [ay, am] = (temIni ? tm.inicio : pm).split("-").map(Number);
+        if (curva) curva.forEach((p) => { pagar(chave(ay, am), (p / 100) * total, "curva"); [ay, am] = proxMes(ay, am); });
+        else pagar(chave(ay, am), total, "curva");
+      } else pagar(pm, total, "realizado");
+      t.terreno += total;
     }
     if (!o.kpisOnly && nEst > 0) {
       const ativos = Object.keys(vendasMes).filter((m) => m !== "N/A" && vendasMes[m].length).sort().reverse().slice(0, 6);
@@ -404,24 +429,13 @@
           const [ap, mp] = proxMes(ah, mh);
           const rec = projetarEstoque(nEst, media, vgvEstoque100 / nEst, pesos, mp, ap);
           if (multRec !== 1) Object.keys(rec).forEach((k) => { rec[k] *= multRec; });
-          Object.entries(rec).forEach(([k, v]) => { anualFc.get(k.slice(0, 4)).Entradas += v; cfFc.add(k, v); projRec[k] = (projRec[k] || 0) + v; });
+          Object.entries(rec).forEach(([k, v]) => { anualFc.get(k.slice(0, 4)).Entradas += v; cfFc.add(k, v); projRec[k] = (projRec[k] || 0) + v; logF(k, "Entradas", "PROJEÇÃO", "Projeção de vendas do estoque", false, v); });
           const trib = tributosPresumido(rec, o.aliquotas);
-          Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; projTrib[k] = (projTrib[k] || 0) + v; });
+          Object.entries(trib).forEach(([k, v]) => { if (v <= 0) return; t.impostos += v; cfFc.add(k, -v); const l = anualFc.get(k.slice(0, 4)); l.Tributos += v; l.Saidas += v; projTrib[k] = (projTrib[k] || 0) + v; logF(k, "Tributos", "PROJEÇÃO", "Tributos presumidos sobre a projeção de vendas", false, v); });
         }
       }
     }
 
-    // terreno informado na obra — 2ª parte (como no Órion): soma de novo no custo e, no detalhe, entra no previsto pela curva de pagamento
-    if (tmValor) {
-      t.terreno += tmValor;
-      if (!o.kpisOnly) {
-        const ini = /^\d{4}-\d{2}$/.test(String(tm.inicio || "")) ? tm.inicio : String(o.hoje || "");
-        let [ay, am] = ini.split("-").map(Number);
-        const curva = Array.isArray(tm.curva) && tm.curva.length ? tm.curva.map(Number) : null;
-        if (curva) curva.forEach((p) => { const v = (p / 100) * tmValor; if (v > 0) { anualFc.get(String(ay)).Terreno += v; cfFc.add(chave(ay, am), -v); lancTerreno.push({ mes: chave(ay, am), valor: v, parte: "curva" }); } [ay, am] = proxMes(ay, am); });
-        else { anualFc.get(String(ay)).Terreno += tmValor; cfFc.add(chave(ay, am), -tmValor); lancTerreno.push({ mes: chave(ay, am), valor: tmValor, parte: "curva" }); }
-      }
-    }
 
     // fluxo por ano (realizado + previsto quando há os dois)
     const anosR = new Set(anualReal.keys().filter((k) => k !== "N/A")), anosF = new Set(anualFc.keys().filter((k) => k !== "N/A"));
@@ -470,7 +484,7 @@
     const base = Object.assign({}, t, { vgv_estoque: vgvEstoque, estoque_area: areaDisp, estoque_unidades: nEst, preco_medio: precoMedio, lucro_operacional: lucroOperacional, lucro_liq_operacional: llo,
       receita_bruta: vgvLiq, dre, fluxo_caixa, final_cf_dict: final, monthly_net_cf_real: cfReal.o, monthly_net_cf_fcst: cfFc.o, monthly_revenues_real: revReal.o, monthly_revenues_fcst: revFc.o,
       tir_anual: ind.tir_anual, tir_mensal: ind.tir_mensal, mtir_anual: ind.mtir_anual || 0, mtir_mensal: ind.mtir_mensal || 0, payback: ind.payback || 0, periodo_exposicao: ind.periodo_exposicao, vida: ind.vida, exposicao_maxima: ind.exposicao_maxima, rent_inv: rent,
-      lanc_terreno: lancTerreno, terreno_informado: tmValor, projecao: { receitas: projRec, tributos: projTrib, tributos_carteira: tribCart }, sem_exposicao: !!ind.sem_exposicao,
+      lanc_terreno: lancTerreno, lanc_fluxo: lancFluxo, terreno_informado: tmValor * mA, projecao: { receitas: projRec, tributos: projTrib, tributos_carteira: tribCart }, sem_exposicao: !!ind.sem_exposicao,
       saidas_totais: t.impostos + t.terreno + t.projetos + t.obras + t.adm_obra + t.custo_extra_obra + t.marketing + t.comercial + t.administrativas + t.despesas_extras + t.funding });
     if (o.kpisOnly) return base;
 
@@ -485,7 +499,7 @@
       const v = (vendasMes[m] || []).length, d = (distratosMes[m] || []).length, a = m.slice(0, 4);
       const x = anos[a] || (anos[a] = { vendas: 0, distratos: 0, meses: [] });
       x.vendas += v; x.distratos += d;
-      x.meses.push({ mes: m, vendas: v, distratos: d, saldo: v - d, perc: pyR(saldoT > 0 ? ((v - d) / saldoT) * 100 : 0, 2), vel: pyR(total > 0 ? (v / total) * 100 : 0, 2) });
+      x.meses.push({ mes: m, vendas: v, distratos: d, saldo: v - d, perc: pyR(saldoT > 0 ? ((v - d) / saldoT) * 100 : 0, 2), vel: pyR(total > 0 ? (v / total) * 100 : 0, 2), planos: planosDoMes(vendasMes[m], distratosMes[m]) });
     });
     const velocidade_vendas = Object.keys(anos).sort().map((a) => { const x = anos[a]; return { ano: a, vendas: x.vendas, distratos: x.distratos, saldo: x.vendas - x.distratos, perc: pyR(saldoT > 0 ? ((x.vendas - x.distratos) / saldoT) * 100 : 0, 2), vel: pyR(total > 0 ? (x.vendas / total) * 100 : 0, 2), meses: x.meses }; });
     const bins = {};
@@ -528,11 +542,11 @@
       x.Total_Saidas = x.Saidas + x.Devolucao_Distratos; x.Saldo_Mes = x.Entradas - x.Total_Saidas; acum += x.Saldo_Mes; x.Saldo_Acumulado = acum; return x;
     });
     const vel = {};
-    acts.forEach((a) => (a.velocidade_vendas || []).forEach((y) => { const v = vel[y.ano] || (vel[y.ano] = { vendas: 0, distratos: 0, meses: {} }); v.vendas += y.vendas; v.distratos += y.distratos; (y.meses || []).forEach((m) => { const z = v.meses[m.mes] || (v.meses[m.mes] = { vendas: 0, distratos: 0 }); z.vendas += m.vendas; z.distratos += m.distratos; }); }));
+    acts.forEach((a) => (a.velocidade_vendas || []).forEach((y) => { const v = vel[y.ano] || (vel[y.ano] = { vendas: 0, distratos: 0, meses: {} }); v.vendas += y.vendas; v.distratos += y.distratos; (y.meses || []).forEach((m) => { const z = v.meses[m.mes] || (v.meses[m.mes] = { vendas: 0, distratos: 0, planos: {} }); z.vendas += m.vendas; z.distratos += m.distratos; Object.entries(m.planos || {}).forEach(([k, q]) => { const w = z.planos[k] || (z.planos[k] = { vendas: 0, distratos: 0 }); w.vendas += q.vendas || 0; w.distratos += q.distratos || 0; }); }); }));
     const total = s("total_units"), saldoT = s("total_sold") - s("total_returned");
     const r2 = (x) => pyR(x, 2);
     const velocidade_vendas = Object.keys(vel).sort().map((ano) => { const v = vel[ano]; return { ano, vendas: v.vendas, distratos: v.distratos, saldo: v.vendas - v.distratos, perc: r2(saldoT > 0 ? ((v.vendas - v.distratos) / saldoT) * 100 : 0), vel: r2(total > 0 ? (v.vendas / total) * 100 : 0),
-      meses: Object.keys(v.meses).sort().map((m) => { const z = v.meses[m]; return { mes: m, vendas: z.vendas, distratos: z.distratos, saldo: z.vendas - z.distratos, perc: r2(saldoT > 0 ? ((z.vendas - z.distratos) / saldoT) * 100 : 0), vel: r2(total > 0 ? (z.vendas / total) * 100 : 0) }; }) }; });
+      meses: Object.keys(v.meses).sort().map((m) => { const z = v.meses[m]; return { mes: m, vendas: z.vendas, distratos: z.distratos, saldo: z.vendas - z.distratos, perc: r2(saldoT > 0 ? ((z.vendas - z.distratos) / saldoT) * 100 : 0), vel: r2(total > 0 ? (z.vendas / total) * 100 : 0), planos: z.planos }; }) }; });
     const bins = {};
     acts.forEach((a) => Object.entries((a.planos_vendas && a.planos_vendas.bins) || {}).forEach(([k, v]) => { bins[k] = (bins[k] || 0) + v; }));
     const vv = s("vgv_vendido"), dis = s("distratos"), ativas = vv - dis, tot = ativas + s("vgv_estoque"), ex = ind.exposicao_maxima || 0, rb = s("receita_bruta"), llo = s("lucro_liq_operacional");
@@ -609,9 +623,9 @@
       Object.entries(pr.receitas || {}).forEach(([m, v]) => { if (!venda) return; lancar(venda, "Projeção: venda do estoque", m, v); lucro += v; lucroProj += v; });
       Object.entries(pr.tributos || {}).forEach(([m, v]) => { if (!tribNo) return; lancar(tribNo, "Projeção: tributos presumidos sobre a venda do estoque", m, -v); lucro -= v; lucroProj -= v; });
       Object.entries(pr.tributos_carteira || {}).forEach(([m, v]) => { if (!tribNo) return; lancar(tribNo, "Projeção: tributos presumidos sobre a carteira a receber", m, -v); lucro -= v; });
-      // terreno: no cálculo do Acompanhamento a 2ª parte entra no custo mesmo sem curva lançada (ex.: só a lista)
-      const tm = k.terreno_informado || 0, lan = (k.lanc_terreno || []).filter((x) => x.parte === "curva").reduce((s2, x) => s2 + x.valor, 0);
-      if (tm && Math.abs(tm - lan) > 0.5 && terrenoNo) { const m = String(o.hoje || ""); lancar(terrenoNo, "Terreno informado na obra (ajuste da curva)", m, -(tm - lan)); lucro -= tm - lan; }
+      // terreno informado: entra uma vez (16/12/2026); se a curva não somar 100%, o que falta entra no mês atual
+      const tm = k.terreno_informado || 0, lan = (k.lanc_terreno || []).reduce((s2, x) => s2 + x.valor, 0);
+      if (tm && lan && Math.abs(tm - lan) > 0.5 && terrenoNo) { const m = String(o.hoje || ""); lancar(terrenoNo, "Terreno informado na obra (ajuste da curva)", m, -(tm - lan)); lucro -= tm - lan; }
     });
     const valores = (vm) => { const anos = {}; Object.entries(vm).forEach(([m, v]) => { anos[m.slice(0, 4)] = (anos[m.slice(0, 4)] || 0) + v; }); return { valores: anos, valores_mes: vm, total: Object.values(vm).reduce((a, b) => a + b, 0) }; };
     const linhas = nos.map((n) => Object.assign({ kind: "categoria", id: n.id, codigo: n.codigo, descricao: n.descricao, nivel: (n.codigo.match(/\./g) || []).length,

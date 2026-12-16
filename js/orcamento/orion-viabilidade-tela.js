@@ -160,6 +160,8 @@
       if (this.aberto && this.apoio === ap) this.render();
     },
     curvaId(c) { return c && c.orion_id != null ? c.orion_id : c ? c.nome : ""; },
+    /** Curva do cadastro que serve à viabilidade aberta: as gerais e as criadas para o próprio empreendimento (viab_raiz = família). */
+    curvaDaFamilia(c) { if (!c || !c.viab_raiz) return true; const d = this.aberto && this.aberto.doc; return !!d && String(c.viab_raiz) === String(d.versao_de || d._id); },
     indiceId(x, i) { return x && x.orion_id != null ? x.orion_id : "i" + i; },
 
     /* ---------- estado da tela ---------- */
@@ -755,7 +757,7 @@
           ${String(c.nome || "").toUpperCase() !== "A VISTA" ? `<div style="display:flex;gap:16px;align-items:center;font-size:0.75rem;color:#4a6355;margin-top:4px;background:#f4f7f5;padding:8px;border-radius:4px"><span style="display:flex;align-items:center;gap:8px"><b style="font-weight:500">Entrada (%):</b><input class="ovt-in sm" style="width:64px;height:24px;text-align:right" placeholder="0" data-k="cd.${i}.pe" value="${e(c.perc_entrada ? String(c.perc_entrada).replace(".", ",") : "")}" ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.condicaoSet(${i},'perc_entrada',this.value,'num')"></span><span style="display:flex;align-items:center;gap:8px"><b style="font-weight:500">Parcelas Entrada:</b><input class="ovt-in sm" style="width:48px;height:24px;text-align:right" placeholder="1" data-k="cd.${i}.pa" value="${e(c.parcelas_entrada || "")}" ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.condicaoSet(${i},'parcelas_entrada',this.value,'int1')"></span><span style="display:flex;align-items:center;gap:8px" title="Deixe em branco para usar a taxa única da viabilidade"><b style="font-weight:500">Juros do plano (% a.a.):</b><input class="ovt-in sm" style="width:64px;height:24px;text-align:right" placeholder="—" data-k="cd.${i}.tj" value="${e(c.taxa_juros_aa == null ? "" : String(c.taxa_juros_aa).replace(".", ","))}" ${ro ? "disabled" : ""} onchange="OrionViabilidadesApp.condicaoSet(${i},'taxa_juros_aa',this.value,'numnull')"></span></div>` : ""}</div>`).join("") : "";
       const nCol = Math.max(this.ov.colunas, ...(plano ? plano.condicoes.map((c) => ((c.curve_json || {}).meses || []).length) : [0]));
       const somaLotes = plano ? plano.condicoes.reduce((s, c) => s + ((c.curve_json || {}).meses || []).reduce((a, b) => a + (Number(b) || 0), 0), 0) : 0;
-      const curvasRec = (ap.curvas || []).filter((c) => c.classificacao === "Receita");
+      const curvasRec = (ap.curvas || []).filter((c) => c.classificacao === "Receita" && this.curvaDaFamilia(c));
       const matriz = plano ? `<div style="margin-top:48px;background:#fff;border:1px solid #dfe9e3;border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.05);overflow:hidden">
           <div style="padding:16px 24px;border-bottom:1px solid #dfe9e3;display:flex;justify-content:space-between;align-items:center;background:#f4f7f5;flex-wrap:wrap;gap:16px">
             <div><div style="font-size:1.1rem;font-weight:700;color:#1c2e24">Velocidade de Vendas (Matriz de Lotes)</div><div style="font-size:0.85rem;color:#6b8474">Distribua os lotes no tempo ou aplique uma curva padrão automaticamente.</div></div>

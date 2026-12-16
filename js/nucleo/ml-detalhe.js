@@ -26,7 +26,11 @@ window.MlDetalhe = {
   },
 
   /** opts.centro = janela no centro da tela, por cima (10/12/2026, Acompanhamento por área); sem opts, painel lateral. */
+  // opts.aoFechar (15/12/2026): chamado uma vez quando a janela fecha. Abrir de novo com a janela aberta (ex.: trocar
+  // Acima/Abaixo) sem aoFechar mantém o aviso anterior.
   abrir(nivel, opts) {
+    if (opts && typeof opts.aoFechar === "function") this._aoFechar = opts.aoFechar;
+    else if (!document.getElementById("ml-det")) this._aoFechar = null;
     this._centro = !!(opts && opts.centro);
     this.pilha = [];
     this.descer(nivel);
@@ -56,6 +60,8 @@ window.MlDetalhe = {
     const el = document.getElementById("ml-det");
     if (el) el.remove();
     document.removeEventListener("keydown", this._tecla);
+    const cb = this._aoFechar; this._aoFechar = null;
+    if (cb) try { cb(); } catch (e) { console.error(e); }
   },
 
   /** Esconde sem perder os níveis (ex.: para abrir a Ficha do cliente e voltar depois). */

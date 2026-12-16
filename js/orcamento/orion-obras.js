@@ -9,7 +9,7 @@
  * A leitura fica guardada em orion_acompanhamento_cache (uma por obra) para a lista abrir rápido; "Atualizar" lê de novo. */
 const OrionObrasApp = {
   carregando: false, passo: "", erro: "", aviso: "",
-  obras: null, grupos: null, viabs: null, cache: {}, aberto: null, visao: "consolidado",
+  obras: null, grupos: null, viabs: null, cache: {}, aberto: null, visao: "empreendedor",
   filtroEmp: [], filtroEmpAberto: false, filtroEmpBusca: "", filtroCat: "", filtroStatus: "", velAbertos: {},
 
   C() { return window.OrionAcompanhamentoCalc; },
@@ -91,6 +91,7 @@ const OrionObrasApp = {
       snap.forEach((x) => { const d = x.data(); if (d && d.chave) this.cache[d.chave] = d; });
       this.passo = "Lendo a Parametrização de Parceiro…"; this.render();
       await this.garantirParcerias();
+      this.garantirImpostosEmpresa(); // em segundo plano: quando chegar, a tela redesenha com o imposto pago rateado
     } catch (e) { this.erro = e.message || String(e); }
     this.carregando = false; this.passo = "";
     this.render();
@@ -148,6 +149,8 @@ const OrionObrasApp = {
 
   /** Primeiro ano com Sienge na Moura Leite: o realizado de cada obra é lido desde aqui (pré-lançamento: terreno, infraestrutura). */
   ANO_SIENGE: 2016,
+  /** Curva de terreno do cadastro de curvas (veio do Órion como "Padrão Aquisição"; renomeada "Curva terreno" em 16/12/2026). */
+  CURVA_TERRENO_ID: 10,
 
   /**
    * ctx: { empresas (todas as empresas dos centros da obra: um custo pode ser pago por outra empresa com este centro),
@@ -394,7 +397,10 @@ const OrionObrasApp = {
    * Obra a pagar = títulos de obra em aberto no Sienge + saldo do orçamento da obra no Sienge ainda não pago nem comprometido,
    * natureza a natureza (obra com obra, projetos com projetos), no cronograma de cada natureza (cronogramaLinhas). */
   actsDe(g, visao, kpisOnly, opts) {
-    opts = opts || {};
+    // 16/12/2026 (decisão do Marcelo): REPASSES TERRENISTAS (Repasses, Adiantamento a Parceiros) não é aquisição de terreno: é a parte
+    // do parceiro distribuída pela parceria (o terreno é do parceiro). Nas visões Empreendedor e Parceiro essa parte já sai pelo % da
+    // Parametrização de Parceiro, então os repasses (pagos e projetados) ficam fora, para não contar duas vezes. A Consolidada (caixa da SPE) segue com eles.
+    opts = Object.assign({}, opts || {}, visao === "empreendedor" || visao === "parceiro" ? { semRepasse: true } : {});
     const ehRepasse = (r) => r && r.tipo === "OUTCOME" && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
@@ -405,9 +411,9 @@ const OrionObrasApp = {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
       let ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
       if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
-      const entrada = Object.assign({}, ent, { previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
+      const entrada = Object.assign({}, ent, { real: ((ent && ent.real) || []).concat(this.impostosRealizados(c, ent)), previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
-      r._entrada = entrada;
+      r._entrada = entrada; r._cc = c.cc;
       return r;
     };
     const base = (c) => (extras[c.cc] || []).concat(imp[c.cc] || []);
@@ -417,6 +423,96 @@ const OrionObrasApp = {
       if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, base(c).concat(rep[c.cc])) : acts[i]));
     }
     return acts;
+  },
+  /**
+   * 16/12/2026 (decisão do Marcelo): o PIS, a COFINS, o IRPJ e a CSLL sobre as vendas são pagos no Sienge num centro da empresa
+   * (ex.: 70100 na empresa 1), e não nos centros das obras. Lê, por empresa, o realizado de todos os centros (o mesmo resumo do
+   * lerCentro: anos fechados gravados, ano atual pelo buscarRapido) e guarda, por mês, o imposto pago e a receita de vendas (01.01)
+   * de cada centro. Carrega uma vez por sessão, em segundo plano; quando termina, a tela redesenha.
+   */
+  garantirImpostosEmpresa() {
+    if (this._impEmp) return Promise.resolve(this._impEmp);
+    if (this._impEmpP) return this._impEmpP;
+    const R = window.OrionRealizado;
+    if (!R || typeof R.buscarResumo !== "function") return Promise.resolve(null);
+    const [ay, am] = this.hoje().split("-").map(Number);
+    // cada empresa é lida a partir do 1º ano com caixa nos centros das obras dela (o PIS/COFINS de janeiro é da receita de dezembro)
+    const inicio = {};
+    (this.grupos || []).forEach((g) => {
+      const cache = this.cache[g.chave];
+      if (!cache) return;
+      cache.centros.forEach((c) => {
+        const e = c.entrada || {}, emp = String(e.empresa || this.empresaDoCc(c.cc) || "");
+        if (!emp) return;
+        if (!(emp in inicio)) inicio[emp] = ay;
+        (e.real || []).forEach((r) => { const a = Number(String(r.mes || "").slice(0, 4)); if (a >= this.ANO_SIENGE && a < inicio[emp]) inicio[emp] = a; });
+      });
+    });
+    this.impEmpLendo = true;
+    this._impEmpP = (async () => {
+      // o resumo gravado confere a assinatura da visão DFC: espera os módulos e o plano de contas do realizado (até 60 s)
+      try { if (typeof R.garantirModulos === "function") await R.garantirModulos(); } catch (err) { /* segue */ }
+      for (let i = 0; i < 60 && !((typeof R.grupos === "function" && R.grupos()) || []).length; i++) await new Promise((ok) => setTimeout(ok, 1000));
+      const out = {};
+      for (const e of Object.keys(inicio)) {
+        const x = (out[e] = { rec: {}, pc: {}, ic: {}, falhou: [] });
+        for (let a = inicio[e]; a <= ay; a++) {
+          let l = [];
+          const ler = async () => (a < ay ? (await R.buscarResumo(a, e)).alocacoes || [] : (await R.buscarRapido(a, am, [e], false, { guardarMes: true })).alocacoes || []);
+          try { l = await ler(); } catch (err) { await new Promise((ok) => setTimeout(ok, 5000)); try { l = await ler(); } catch (err2) { x.falhou.push(a); continue; } } // 2ª tentativa depois de 5 s
+          l.forEach((y) => {
+            if (String(y.empresa || e) !== e) return;
+            const m = `${a}-${String(y.mes).padStart(2, "0")}`, v = Number(y.valor) || 0, nome = String(y.nome || "").trim().toUpperCase();
+            if (y.gid === "g_01_01") { const r = (x.rec[m] = x.rec[m] || {}); r[y.cc] = (r[y.cc] || 0) + v; }
+            else if (y.gid === "g_02_01" && (nome === "PIS" || nome === "COFINS")) x.pc[m] = (x.pc[m] || 0) - v;
+            else if (y.gid === "g_02_02" && (nome === "IRPJ" || nome === "CSLL")) x.ic[m] = (x.ic[m] || 0) - v;
+          });
+        }
+      }
+      this._impEmp = out; this.impEmpLendo = false; this._impEmpP = null;
+      this._kpisV = {}; this._fichasObra = {}; this._impDen = {};
+      try { this.render(); } catch (err) { /* tela fechada */ }
+      try { if (window.OrionObrasDfcApp && typeof OrionObrasDfcApp.render === "function" && OrionObrasDfcApp.root) OrionObrasDfcApp.render(); } catch (err) { /* DFC fechada */ }
+      return out;
+    })().catch(() => { this.impEmpLendo = false; this._impEmpP = null; return null; });
+    return this._impEmpP;
+  },
+  /**
+   * Linhas realizadas do imposto pago pela empresa que cabem a um centro da obra (rateio pela receita de vendas, 16/12/2026).
+   * PIS/COFINS pago no mês P: competência P−1. IRPJ/CSLL pago em P: último trimestre fechado antes de P (cobre as quotas).
+   * Parte do centro = receita de vendas do centro na competência (a deste empreendimento, já com o rateio de obra entre produtos)
+   * ÷ receita de vendas da empresa na competência, só dos centros que entram na base de imposto (entraNoImposto).
+   * Centro fora da base (parceiro, "imposto pago pela empresa" desmarcado) não recebe. Até o imposto carregar: nada.
+   */
+  impostosRealizados(c, ent) {
+    const E = this._impEmp;
+    if (!E || !ent) return [];
+    const empresa = String(ent.empresa || this.empresaDoCc(c.cc) || ""), x = E[empresa];
+    if (!x || !this.entraNoImposto(c.cc, c.nome, empresa)) return [];
+    this._impDen = this._impDen || {};
+    const den = this._impDen[empresa] || (this._impDen[empresa] = (() => {
+      const d = {}, nomes = {};
+      ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).forEach((k) => { nomes[String(k.id).replace(/\D/g, "")] = k.name || k.nome || ""; });
+      Object.entries(x.rec).forEach(([m, porCc]) => { d[m] = Object.entries(porCc).reduce((s2, [cc, v]) => s2 + (this.entraNoImposto(cc, nomes[cc] || "", empresa) ? v : 0), 0); });
+      return d;
+    })());
+    const recCc = {};
+    (ent.real || []).forEach((r) => {
+      if (!(r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) return;
+      const m = String(r.mes || ""); if (!/^\d{4}-\d{2}$/.test(m)) return;
+      // o lerCentro guarda o valor sem sinal e o sinal no tipo: estorno de receita (saída na 01.01) desconta, como no total da empresa
+      recCc[m] = (recCc[m] || 0) + (r.tipo === "INCOME" ? 1 : -1) * Math.abs(Number(r.valor) || 0);
+    });
+    const ant = (m, n) => { let [a, mm] = m.split("-").map(Number); mm -= n; while (mm < 1) { mm += 12; a--; } return `${a}-${String(mm).padStart(2, "0")}`; };
+    const parte = (meses) => { const num = meses.reduce((s2, m) => s2 + (recCc[m] || 0), 0), d = meses.reduce((s2, m) => s2 + (den[m] || 0), 0); return d > 0 && num > 0 ? Math.min(1, num / d) : 0; };
+    const out = [];
+    Object.entries(x.pc).forEach(([m, v]) => { const val = v * parte([ant(m, 1)]); if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: "Impostos pagos pela empresa: PIS/COFINS (rateio pela receita)", plano: "", grupo: "IMPOSTOS SOBRE VENDAS", gid: "g_02_01", mes: m, valor: Math.round(val * 100) / 100, rateioImposto: true }); });
+    Object.entries(x.ic).forEach(([m, v]) => {
+      const mm = Number(m.slice(5, 7)), recuo = ((mm - 1) % 3) + 1; // meses até o fim do trimestre anterior (abr→1, mai→2, jun→3)
+      const fim = ant(m, recuo), val = v * parte([ant(fim, 2), ant(fim, 1), fim]);
+      if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: "Impostos pagos pela empresa: IRPJ/CSLL (rateio pela receita do trimestre)", plano: "", grupo: "IMPOSTOS TRIMESTRAIS", gid: "g_02_02", mes: m, valor: Math.round(val * 100) / 100, rateioImposto: true });
+    });
+    return out;
   },
   /** Alíquotas do Lucro Presumido da tela Fiscal do Integra (as mesmas da tela Estimativas). */
   aliquotasFiscal() {
@@ -607,7 +703,8 @@ const OrionObrasApp = {
   },
 
   /* ---------- tela ---------- */
-  abrir(id) { this.telaVV = false; this.aberto = id; this.visao = "consolidado"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); },
+  // 16/12/2026 (pedido do Marcelo): o detalhe só tem Empreendedor e Parceiro e abre em Empreendedor (sem parceria = 100% no empreendedor)
+  abrir(id) { this.telaVV = false; this.aberto = id; this.visao = "empreendedor"; this.velAbertos = {}; this.render(); window.scrollTo(0, 0); if (typeof this.garantirParcerias === "function") Promise.resolve(this.garantirParcerias()).then(() => { if (this.aberto === id) this.render(); }).catch(() => {}); },
   voltar() { this.telaVV = false; this.aberto = null; this.render(); },
   async setVisao(v) { this.visao = v; if (v !== "consolidado") await this.garantirParcerias(); this.render(); },
   setFiltro(c, v) { this[c] = v; this.render(); },
@@ -813,16 +910,21 @@ const OrionObrasApp = {
     const e = this.editor;
     const q = e.busca.trim().toLowerCase();
     const lista = e.itens.filter((x) => (!e.soAcomp || x.acompanhar) && (!q || `${x.cc} ${x.nome}`.toLowerCase().indexOf(q) >= 0)).sort((a, b) => a.cc.localeCompare(b.cc, "pt-BR", { numeric: true }));
-    const curvas = (this._curvas || []).map((c) => c.nome);
+    // 16/12/2026 (pedido do Marcelo): no terreno da obra só a curva de terreno (Premissas › Curvas, código 10, "Curva terreno"), para o
+    // usuário não escolher uma curva de vendas ou de obra; a curva que a obra já tiver gravada continua aparecendo
+    const curvaTerreno = (this._curvas || []).filter((c) => Number(c.orion_id) === this.CURVA_TERRENO_ID).map((c) => c.nome);
     const ccs = ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).map((c) => `<option value="${this.esc(c.id + " - " + (c.name || c.nome || ""))}">`).join("");
     const linhas = lista.map((x) => { const t = x.terreno || {}; const k = this.esc(x.cc); const fs = this.faseDoCc(x.cc); return `<tr>
         <td class="is-center"><input type="checkbox" ${x.acompanhar ? "checked" : ""} onchange="OrionObrasApp.edSet('${k}', 'acompanhar', this.checked)"></td>
         <td><b>${k}</b> ${this.esc(x.nome)}</td>
         <td title="${this.esc(fs.motivo)}">${this.badge(fs.fase)}</td>
         <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${t.valor ? Number(t.valor).toLocaleString("pt-BR") : ""}" placeholder="0,00" onchange="OrionObrasApp.edSet('${k}', 'terreno_valor', this.value)"></td>
-        <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvas.map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
+        <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvaTerreno.concat(t.curva_nome && curvaTerreno.indexOf(t.curva_nome) < 0 ? [t.curva_nome] : []).map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
         <td><input type="month" class="idx-select" style="height:30px;width:100%" value="${this.esc(t.inicio || "")}" onchange="OrionObrasApp.edSet('${k}', 'terreno_inicio', this.value)"></td></tr>`; }).join("");
-    return `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
+    // 16/12/2026 (pedido do Marcelo): Voltar para o Acompanhamento (descarta o que não foi salvo, como o Cancelar); na tela de
+    // Configurações (modoConfig) o editor é a própria tela e não há para onde voltar
+    const voltar = this.modoConfig ? "" : `<button type="button" class="btn btn-outline" style="height:34px;margin-bottom:8px" onclick="OrionObrasApp.fecharEditor()">‹ Voltar</button>`;
+    return `${voltar}<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
         <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo. O percentual do parceiro vem do cadastro (Financeiro › Centros de Custo e Parametrização de Parceiro). Centro de loteamento novo no cadastro entra sozinho na lista.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
         <div style="margin-left:auto"><label class="ml-emp-filter-label">Buscar</label><input id="oob-ed-busca" class="idx-select" style="height:40px;width:220px" value="${this.esc(e.busca)}" placeholder="código ou nome" oninput="OrionObrasApp.edBusca(this.value)"></div>
         <label style="display:flex;gap:6px;align-items:center;height:40px;font-size:0.8rem"><input type="checkbox" ${e.soAcomp ? "checked" : ""} onchange="OrionObrasApp.editor.soAcomp=this.checked;OrionObrasApp.render()"> só os acompanhados</label>

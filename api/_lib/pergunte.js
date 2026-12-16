@@ -665,6 +665,41 @@ module.exports = async function handler(req, res) {
     const Anthropic = require("@anthropic-ai/sdk");
     const A = Anthropic.default || Anthropic;
     corpo._nomeBot = (await cfgInt()).nome;
+    // 14/12/2026: assistente no Acompanhamento por área (analisa só o que está na tela; api/_lib/pergunte-orcamento.js).
+    if (corpo.acao === "analise-orcamento") {
+      const o = await require("./pergunte-orcamento").analisar(acesso, corpo, new A({ maxRetries: 1, timeout: 50000 }), { SAIDA, limparSaida });
+      await registrarUso(u, email, o.custo_usd || 0);
+      await require("../../lib/claude-uso").porModelo(o._usos);
+      console.log("[pergunte-orcamento] " + JSON.stringify(Object.assign({ email, custo_usd: o.custo_usd, relatorio: !!o.relatorio }, o._interno)));
+      const r = { resposta: o.resposta, relatorio: o.relatorio, restantes: Math.max(0, MAX_DIA - u.n - 1) };
+      // degrau, tempo e custo só para administrador (teste da escada Haiku × Sonnet × Opus)
+      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd, diag: o._interno.diag });
+      return responder(res, 200, r);
+    }
+    // 15/12/2026: texto do relatório para a diretoria (aba Relatório do Acompanhamento por área), mesmo assistente em campos fixos.
+    if (corpo.acao === "relatorio-diretoria") {
+      let o;
+      try { o = await require("./pergunte-orcamento").relatorioDiretoria(acesso, corpo, new A({ maxRetries: 1, timeout: 50000 })); }
+      catch (e) { if (e._usos) { await registrarUso(u, email, e.custo_usd || 0); await require("../../lib/claude-uso").porModelo(e._usos); } throw e; }
+      await registrarUso(u, email, o.custo_usd || 0);
+      await require("../../lib/claude-uso").porModelo(o._usos);
+      console.log("[relatorio-diretoria] " + JSON.stringify(Object.assign({ email, custo_usd: o.custo_usd }, o._interno)));
+      const r = { texto: o.texto, restantes: Math.max(0, MAX_DIA - u.n - 1) };
+      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd });
+      return responder(res, 200, r);
+    }
+    // 15/12/2026: Parecer Executivo da viabilidade (api/_lib/pergunte-viabilidade.js), o mesmo assistente no lugar do Gemini.
+    if (corpo.acao === "parecer-viabilidade") {
+      let o;
+      try { o = await require("./pergunte-viabilidade").parecer(acesso, corpo, new A({ maxRetries: 0, timeout: 52000 })); }
+      catch (e) { if (e._usos) { await registrarUso(u, email, e.custo_usd || 0); await require("../../lib/claude-uso").porModelo(e._usos); } throw e; }
+      await registrarUso(u, email, o.custo_usd || 0);
+      await require("../../lib/claude-uso").porModelo(o._usos);
+      console.log("[parecer-viabilidade] " + JSON.stringify(Object.assign({ email, custo_usd: o.custo_usd }, o._interno)));
+      const r = { texto: o.texto, restantes: Math.max(0, MAX_DIA - u.n - 1) };
+      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd });
+      return responder(res, 200, r);
+    }
     corpo._ensinado = await Lacunas.ensinado();
     const out = await perguntar(acesso, corpo, new A({ maxRetries: 1, timeout: 45000 }));
     await registrarUso(u, email, out.custo_usd || 0);
