@@ -163,24 +163,27 @@
     /** Vai ao bloco: abre o empreendimento (o atual ou o primeiro da lista) e rola até "Viabilidade × realizado". */
     irViab() { this.abrirTelaVV(); },
     /** Aba Viabilidade × realizado: o empreendimento aberto (ou o último escolhido; senão o primeiro com viabilidade ligada). */
+    /** 16/12/2026 (pedido do Marcelo): a aba só lista as obras com viabilidade aprovada ligada (a ligação fica na capa da viabilidade, campo "Obra vinculada"). */
+    vvObrasLigadas() { return this.linhasLista().filter((r) => r.tipo === "obra" && this.vvDaObra(r)); },
     abrirTelaVV(id) {
-      const l = this.linhasLista().filter((r) => r.tipo === "obra");
-      const alvo = id || (this.aberto && l.some((r) => r.id === this.aberto) ? this.aberto : null) || (this.vvItem && l.some((r) => r.id === this.vvItem) ? this.vvItem : null)
-        || ((l.find((r) => this.vvDaObra(r)) || l[0] || {}).id);
+      const l = this.vvObrasLigadas();
+      const alvo = (id && l.some((r) => r.id === id) ? id : null) || (this.aberto && l.some((r) => r.id === this.aberto) ? this.aberto : null) || (this.vvItem && l.some((r) => r.id === this.vvItem) ? this.vvItem : null)
+        || ((l[0] || {}).id);
       this.telaVV = true; this.vvItem = alvo || null; this.vvAberto = true; this.aberto = null; this.comoLemos = false;
       if (this.vvVisao !== "empreendedor" && this.vvVisao !== "parceiro") this.vvVisao = "empreendedor";
       this.render(); window.scrollTo(0, 0);
       if (typeof this.garantirParcerias === "function") Promise.resolve(this.garantirParcerias()).then(() => { if (this.telaVV) this.render(); }).catch(() => {});
     },
     htmlTelaVV() {
-      const l = this.linhasLista().filter((r) => r.tipo === "obra").sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" }));
+      const l = this.vvObrasLigadas().sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" }));
       const item = l.find((r) => r.id === this.vvItem);
       // 07/12/2026: mesma barra da aba Empreendimentos (só o nome do empreendimento, sem o código interno da obra)
-      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-vv-emp", label: "Selecione o empreendimento", items: l.map((r) => ({ id: r.id, label: `${r.nome}${this.vvDaObra(r) ? "" : " (sem viabilidade ligada)"}` })), selectedId: this.vvItem || "", largura: "340px", semId: true, placeholder: "Digite o nome ou escolha na lista..." }) : "";
+      const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: "oob-vv-emp", label: "Selecione o empreendimento", items: l.map((r) => ({ id: r.id, label: r.nome })), selectedId: this.vvItem || "", largura: "340px", semId: true, placeholder: "Digite o nome ou escolha na lista..." }) : "";
       const visSel = window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVvVisao(this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${(this.vvVisao || "empreendedor") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`);
       const barra = `<div class="oac-nao-imprime">${window.OrionFiltros.grade([{ campos: [`<div class="ofg-f ofg-span2">${sel}</div>`, visSel] }],
           `${item ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrir('${this.esc(item.id)}')">Abrir em Empreendimentos</button>` : ""}
             <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: "ofg-acao3" })}</div>`;
+      if (!l.length) return barra + `<div class="oac-card" style="padding:24px;text-align:center;color:#64748b">Nenhuma obra tem viabilidade aprovada ligada. Para ligar, abra a viabilidade e escolha a obra no campo "Obra vinculada".</div>`;
       if (!item) return barra + `<div class="oac-card" style="padding:24px;text-align:center;color:#64748b">Escolha um empreendimento.</div>`;
       return barra + this.htmlViabRealizado(item);
     },
