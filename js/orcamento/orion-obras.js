@@ -149,6 +149,8 @@ const OrionObrasApp = {
 
   /** Primeiro ano com Sienge na Moura Leite: o realizado de cada obra é lido desde aqui (pré-lançamento: terreno, infraestrutura). */
   ANO_SIENGE: 2016,
+  /** Curva de terreno do cadastro de curvas (veio do Órion como "Padrão Aquisição"; renomeada "Curva terreno" em 16/12/2026). */
+  CURVA_TERRENO_ID: 10,
 
   /**
    * ctx: { empresas (todas as empresas dos centros da obra: um custo pode ser pago por outra empresa com este centro),
@@ -904,14 +906,16 @@ const OrionObrasApp = {
     const e = this.editor;
     const q = e.busca.trim().toLowerCase();
     const lista = e.itens.filter((x) => (!e.soAcomp || x.acompanhar) && (!q || `${x.cc} ${x.nome}`.toLowerCase().indexOf(q) >= 0)).sort((a, b) => a.cc.localeCompare(b.cc, "pt-BR", { numeric: true }));
-    const curvas = (this._curvas || []).map((c) => c.nome);
+    // 16/12/2026 (pedido do Marcelo): no terreno da obra só a curva de terreno (Premissas › Curvas, código 10, "Curva terreno"), para o
+    // usuário não escolher uma curva de vendas ou de obra; a curva que a obra já tiver gravada continua aparecendo
+    const curvaTerreno = (this._curvas || []).filter((c) => Number(c.orion_id) === this.CURVA_TERRENO_ID).map((c) => c.nome);
     const ccs = ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).map((c) => `<option value="${this.esc(c.id + " - " + (c.name || c.nome || ""))}">`).join("");
     const linhas = lista.map((x) => { const t = x.terreno || {}; const k = this.esc(x.cc); const fs = this.faseDoCc(x.cc); return `<tr>
         <td class="is-center"><input type="checkbox" ${x.acompanhar ? "checked" : ""} onchange="OrionObrasApp.edSet('${k}', 'acompanhar', this.checked)"></td>
         <td><b>${k}</b> ${this.esc(x.nome)}</td>
         <td title="${this.esc(fs.motivo)}">${this.badge(fs.fase)}</td>
         <td><input class="idx-select" style="height:30px;width:100%;text-align:right" value="${t.valor ? Number(t.valor).toLocaleString("pt-BR") : ""}" placeholder="0,00" onchange="OrionObrasApp.edSet('${k}', 'terreno_valor', this.value)"></td>
-        <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvas.map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
+        <td><select class="idx-select" style="height:30px;width:100%" onchange="OrionObrasApp.edSet('${k}', 'terreno_curva', this.value)"><option value="">À vista (sem curva)</option>${curvaTerreno.concat(t.curva_nome && curvaTerreno.indexOf(t.curva_nome) < 0 ? [t.curva_nome] : []).map((n) => `<option ${t.curva_nome === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}${t.curva && !t.curva_nome ? `<option selected value="">curva do Órion (${t.curva.length} meses)</option>` : ""}</select></td>
         <td><input type="month" class="idx-select" style="height:30px;width:100%" value="${this.esc(t.inicio || "")}" onchange="OrionObrasApp.edSet('${k}', 'terreno_inicio', this.value)"></td></tr>`; }).join("");
     return `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px">
         <div><div style="font-weight:800;color:#105436">Obras do acompanhamento</div><div style="font-size:0.72rem;color:#64748b">Como no Órion (Apoio › Centro de Custo): marque os centros de custo que entram no painel e o custo de terreno informado com a curva e o mês de início do pagamento. A fase vem da Engenharia: obra no Acompanhamento de obra sem TVO entregue (botão no Custo da obra) está Em Andamento; com o TVO entregue ou fora do Acompanhamento de obra, Encerrado. Passe o mouse na fase para ver o motivo. O percentual do parceiro vem do cadastro (Financeiro › Centros de Custo e Parametrização de Parceiro). Centro de loteamento novo no cadastro entra sozinho na lista.${this._tvoErro ? ` <b style="color:#b91c1c">Acompanhamento de obra não lido (${this.esc(this._tvoErro)}): vale a fase gravada.</b>` : ""}</div></div>
