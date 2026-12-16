@@ -916,7 +916,7 @@
       const refT = comp ? comp.tot : orcAno, refRot = comp ? `forecast ${comp.rot}` : `orçado ${this.ano}`;
       const cards = `<div class="oab-bigs" style="margin-bottom:12px">${this.big("Orçado do ano", this.fMi(orcAno), "jan a dez")}${this.big(`Forecast ${this.esc(sel.rot)}`, this.fMi(sel.tot), `realizado até ${sel.kReal ? MES[sel.kReal - 1] : "–"} + previsão depois`)}${this.big("Revisão contra o orçado", this.fMi(sel.tot - orcAno).replace("R$ -", "− R$ "), this.fP(sel.tot - orcAno, orcAno), sel.tot <= orcAno ? "bom" : "ruim")}${ant ? this.big(`Contra o forecast ${this.esc(ant.rot)}`, this.fMi(sel.tot - ant.tot).replace("R$ -", "− R$ "), "quanto mudou de uma versão para a outra", sel.tot <= ant.tot ? "bom" : "ruim") : ""}</div>`;
       const mx = Math.max(1, orcAno, ...vs.map((v) => v.tot));
-      const ev = `<div class="oab-ev">${[{ rot: "Orçado", tot: orcAno, orc: true }].concat(vs.slice().reverse()).map((v) => `<div class="oab-evc" ${v.orc ? "" : `onclick="${NOME}.fcSel=${this.esc(JSON.stringify(v.desc))};${NOME}.render()"`} title="${this.esc(v.rot)}: ${this.fM(v.tot)}"><div class="oab-evb ${v === sel ? "on" : v === comp ? "cp" : ""}" style="height:${(v.tot / mx) * 100}%;${v.orc ? "background:#cfccc4" : ""}"><em>${(this.C().reais(v.tot) / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</em></div><span>${this.esc(v.rot)}</span></div>`).join("")}</div><div class="oab-leg">R$ mi · forecast do ano em cada versão, no mesmo recorte da tela · clique numa barra para escolher</div>`;
+      const ev = `<div class="oab-ev">${[{ rot: "Orçado", tot: orcAno, orc: true }].concat(vs.slice().reverse()).map((v) => `<div class="oab-evc" ${v.orc ? "" : `onclick="${NOME}.fcSel=${this.esc(JSON.stringify(v.desc))};${NOME}.render()"`} title="${this.esc(v.rot)}: ${this.fM(v.tot)}"><div class="oab-evb ${v === sel ? "on" : v === comp ? "cp" : ""}" style="height:${(v.tot / mx) * 100}%;${v.orc ? "background:#cfccc4" : ""}"><em>${this.fM(v.tot)}</em></div><span>${this.esc(v.rot)}</span></div>`).join("")}</div><div class="oab-leg">${this.uTxt()} · forecast do ano em cada versão, no mesmo recorte da tela · clique numa barra para escolher</div>`;
       // revisões por plano: versão escolhida × orçado ou × forecast anterior
       const ps = this.planosVersao(sel), pc = comp ? this.planosVersao(comp) : null;
       const rev = Object.keys(Object.assign({}, ps, pc || {})).map((k) => { const a = ps[k] || { nome: (pc[k] || {}).nome, fc: 0, orc: 0 }, r = pc ? ((pc[k] || {}).fc || 0) : a.orc; return { nome: a.nome || (pc && pc[k] && pc[k].nome) || k, r, fc: a.fc, v: a.fc - r }; })
@@ -934,8 +934,23 @@
         areaT = this.tab(["Área", comp ? `Forecast ${this.esc(comp.rot)}` : "Orçado do ano", `Forecast ${this.esc(sel.rot)}`, "Revisão", "%"], rows);
       }
       return this.card("Qual forecast ver?", `<div class="oab-chips">${chips}</div><div style="margin-top:10px;font-size:13px;color:#475569">Comparar com: ${cb("orcado", `Orçado ${this.esc(this.ano)}`, true)}${cb("anterior", ant ? `Forecast anterior (${this.esc(ant.rot)})` : "Forecast anterior", !!ant)}</div>`)
-        + cards + `<div class="oab-g2">${this.card("Como o forecast do ano mudou", ev, "uma barra por versão")}${this.card(`Maiores revisões por plano <small>forecast ${this.esc(sel.rot)} × ${this.esc(refRot)}</small>`, revT, "R$ mil")}</div>`
-        + this.card(`Forecast ${this.esc(sel.rot)} por área <small>× ${this.esc(refRot)}</small>`, areaT, this.uTxt());
+        + cards + `<div class="oab-g2">${this.card("Como o forecast do ano mudou", ev, "uma barra por versão")}${this.card(`Maiores revisões por plano <small>forecast ${this.esc(sel.rot)} × ${this.esc(refRot)}</small>`, revT, this.uTxt())}</div>`
+        + this.card(`Forecast ${this.esc(sel.rot)} por área <small>× ${this.esc(refRot)}</small>`, areaT, this.uTxt())
+        + this.mesForecast(sel);
+    },
+    /** Acompanhamento mensal Forecast (reunião com o Vitor, 15/12/2026): orçado × forecast da versão escolhida, mês a mês. */
+    mesForecast(sel) {
+      const q = this.fcQuebra, a = sel.a;
+      let areas = null;
+      if (q === "area") {
+        const pa = this.versaoPorArea(sel);
+        if (pa) areas = pa.map((x) => { if (!x._t) x._t = this.comDados(x.dd, () => this.comModo("forecast", () => this.montar().total)); return { nome: x.nome, no: x._t, on: `${NOME}.janelaForecast(null, '${x.id}')` }; });
+      }
+      const linhas = q === "area" && !areas ? [] : this.linhasQuebra(q, a, "ref", "n", null, areas);
+      const total = this.linhasQuebra("area", a, "ref", "n", null, [{ nome: "Total", no: a.total }])[0];
+      const tabela = this.tabelaMes({ linhas, total, rotQ: this.rotQuebra(q), r1: "Orçado", r2: `Forecast`, inv: true, corte: 0 });
+      return this.card(`Acompanhamento mensal Forecast <small>orçado ${this.esc(this.ano)} × forecast ${this.esc(sel.rot)} · ${this.uTxt()}</small><span style="float:right;font-weight:400">${this.botoesQuebra("fcQuebra")}</span>`,
+        `<p class="oab-mini" style="margin:0 0 8px">Forecast ${this.esc(sel.rot)} = realizado até ${sel.kReal ? MES[sel.kReal - 1] : "–"} + previsão da área nos meses seguintes. <b>Var.</b> = forecast − orçado (▲ vermelho: vai gastar mais que o orçado).</p>${q === "area" && !areas ? `<div class="oab-mini">Separando por área…</div>` : ""}${tabela}`);
     }
   });
 
