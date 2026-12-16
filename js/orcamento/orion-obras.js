@@ -445,13 +445,16 @@ const OrionObrasApp = {
     });
     this.impEmpLendo = true;
     this._impEmpP = (async () => {
+      // o resumo gravado confere a assinatura da visão DFC: espera os módulos e o plano de contas do realizado (até 60 s)
+      try { if (typeof R.garantirModulos === "function") await R.garantirModulos(); } catch (err) { /* segue */ }
+      for (let i = 0; i < 60 && !((typeof R.grupos === "function" && R.grupos()) || []).length; i++) await new Promise((ok) => setTimeout(ok, 1000));
       const out = {};
       for (const e of Object.keys(inicio)) {
         const x = (out[e] = { rec: {}, pc: {}, ic: {}, falhou: [] });
         for (let a = inicio[e]; a <= ay; a++) {
           let l = [];
           const ler = async () => (a < ay ? (await R.buscarResumo(a, e)).alocacoes || [] : (await R.buscarRapido(a, am, [e], false, { guardarMes: true })).alocacoes || []);
-          try { l = await ler(); } catch (err) { try { l = await ler(); } catch (err2) { x.falhou.push(a); continue; } } // uma 2ª tentativa
+          try { l = await ler(); } catch (err) { await new Promise((ok) => setTimeout(ok, 5000)); try { l = await ler(); } catch (err2) { x.falhou.push(a); continue; } } // 2ª tentativa depois de 5 s
           l.forEach((y) => {
             if (String(y.empresa || e) !== e) return;
             const m = `${a}-${String(y.mes).padStart(2, "0")}`, v = Number(y.valor) || 0, nome = String(y.nome || "").trim().toUpperCase();
