@@ -2214,6 +2214,11 @@ const CartaoConciliacaoBase = {
     });
   },
 
+  /** Texto da coluna Tipo (e da ordenação por ela). */
+  tipoSobra(t) {
+    return (t.tipo === "cartao" ? "Cartão" : "Previsão") + (t.pago ? " · pago" : "");
+  },
+
   setSobraOrdem(campo) {
     const o = this.state.sobraOrdem || { campo: "", dir: 1 };
     this.state.sobraOrdem = o.campo === campo ? { campo, dir: -o.dir } : { campo, dir: campo === "valor" ? -1 : 1 };
@@ -2230,7 +2235,8 @@ const CartaoConciliacaoBase = {
     this._sobraOpcoes = this.sobraOpcoes(base);
     const lista = base.filter((t) => this.sobraPassa(t, fs));
     lista.sort((a, b) => (os.campo === "valor" ? (a.valor - b.valor) * os.dir
-      : os.campo === "empresa" ? (Number(a.empresaId) - Number(b.empresaId)) * os.dir : 0) || a.credor.localeCompare(b.credor));
+      : os.campo === "empresa" ? (Number(a.empresaId) - Number(b.empresaId)) * os.dir
+      : os.campo === "tipo" ? this.tipoSobra(a).localeCompare(this.tipoSobra(b), "pt-BR") * os.dir : 0) || a.credor.localeCompare(b.credor));
     const filtrando = !!(fs.credor.length || fs.cc.length);
     const thFiltro = (campo, rotulo) => `<th class="ccon-th-filtro-th"><span class="ccon-th-filtro-box"><span style="white-space:nowrap;">${rotulo}</span>${window.MlEmpresaFilter ? MlEmpresaFilter.html({
       id: "ccon-sobra-f-" + campo, label: rotulo, items: this._sobraOpcoes[campo], selectedIds: fs[campo],
@@ -2252,7 +2258,7 @@ const CartaoConciliacaoBase = {
         <td class="is-center">${this.esc(this.dataBr(t.emissao))}</td>
         <td class="is-center">${this.esc(this.dataBr(t.vencimento))}</td>
         <td class="is-right">${this.esc(this.brl(t.valor))}</td>
-        <td style="white-space:normal;">${t.tipo === "cartao" ? "Cartão" : "Previsão"}${t.pago ? " · pago" : ""}${t.outroCartao ? ` <small class="ccon-outra-data" title="${this.esc(t.outroCartao)}">${this.esc(t.outroCartao.replace(/, que vence dia \d+/g, ""))}</small>` : ""}</td>
+        <td style="white-space:normal;">${this.tipoSobra(t)}${t.outroCartao ? ` <small class="ccon-outra-data" title="${this.esc(t.outroCartao)}">${this.esc(t.outroCartao.replace(/, que vence dia \d+/g, ""))}</small>` : ""}</td>
       </tr>`).join("");
     return `<section class="ccon-sobra">
         <div class="ccon-sobra-topo">
@@ -2263,7 +2269,7 @@ const CartaoConciliacaoBase = {
         <div class="cc-scroll" style="max-height:340px;">
           <table class="cc-table ccon-table">
             <colgroup><col style="width:100px"><col><col style="width:120px"><col style="width:64px"><col style="width:22%"><col style="width:90px"><col style="width:90px"><col style="width:110px"><col style="width:110px"></colgroup>
-            <thead><tr><th class="is-center">Título</th>${thFiltro("credor", "Credor")}<th>Documento</th>${thOrd("empresa", "Emp.", "is-center")}${thFiltro("cc", "Centro de custo")}<th class="is-center">Emissão</th><th class="is-center">Vencimento</th>${thOrd("valor", "Valor", "is-right")}<th>Tipo</th></tr></thead>
+            <thead><tr><th class="is-center">Título</th>${thFiltro("credor", "Credor")}<th>Documento</th>${thOrd("empresa", "Emp.", "is-center")}${thFiltro("cc", "Centro de custo")}<th class="is-center">Emissão</th><th class="is-center">Vencimento</th>${thOrd("valor", "Valor", "is-right")}${thOrd("tipo", "Tipo", "")}</tr></thead>
             <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">${filtrando ? "Nenhum título com esse filtro." : "Nenhum título sobrando."}</td></tr>`}</tbody>
           </table>
         </div>
