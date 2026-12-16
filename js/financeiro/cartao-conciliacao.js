@@ -1740,6 +1740,7 @@ const CartaoConciliacaoBase = {
 
   seloSituacao(r) {
     if (r.situacao === "estorno") return `<span class="ccom-sit" title="Valor devolvido no cartão">Estorno</span>`;
+    if (r.situacao === "tarifa") return `<span class="ccom-sit" title="Cobrança do próprio cartão (anuidade, tarifa, encargo ou IOF sem compra ligada)">Tarifa</span>`;
     if (r.situacao === "confirmado") return `<span class="ccom-sit ccom-sit-pago" title="${this.esc("Confirmada por " + (r.por || "—"))}">Confirmada</span>`;
     if (r.situacao === "ok") return `<span class="ccom-sit ccom-sit-pago">Conciliada</span>`;
     if (r.situacao === "conferir") return `<span class="ccom-sit ccom-sit-prog" title="${this.esc(r.motivo || "")}">Conferir</span>`;
@@ -1821,6 +1822,11 @@ const CartaoConciliacaoBase = {
     return r.situacao === sit;
   },
 
+  /** Anuidade, tarifa, encargo ou IOF que não ficou na coluna IOF de uma compra. */
+  ehTarifa(l) {
+    return l.tipo === "outro" && !l.iofDe && l.valor > 0;
+  },
+
   /** Card clicado: filtra a lista por aquela situação (clicar de novo tira o filtro). */
   filtrarCard(sit) {
     const s = this.state;
@@ -1840,8 +1846,11 @@ const CartaoConciliacaoBase = {
     // Estornos entram na lista com a situação "Estorno" (sem título no Sienge).
     const resEstorno = { situacao: "estorno", titulos: [], como: "estorno" };
     const estornos = ((s.fatura && s.fatura.linhas) || []).filter((l) => l.tipo === "estorno");
-    const resDe = (l) => (l.tipo === "estorno" ? resEstorno : u.res[l.id]);
-    const lista = u.compras.concat(estornos).filter((l) => this.passaFiltro(l, resDe(l)));
+    // Anuidade, tarifas e IOF que não ficou ligado a uma compra também aparecem na lista (situação "Tarifa").
+    const resTarifa = { situacao: "tarifa", titulos: [], como: "tarifa" };
+    const tarifas = ((s.fatura && s.fatura.linhas) || []).filter((l) => this.ehTarifa(l));
+    const resDe = (l) => (l.tipo === "estorno" ? resEstorno : (l.tipo === "outro" ? resTarifa : u.res[l.id]));
+    const lista = u.compras.concat(estornos, tarifas).filter((l) => this.passaFiltro(l, resDe(l)));
     const o = s.ordem || { campo: "data", dir: 1 };
     lista.sort((a, b) => (o.campo === "valor" ? (a.valor - b.valor) * o.dir : a.data.localeCompare(b.data) * o.dir)
       || a.data.localeCompare(b.data) || a.estabelecimento.localeCompare(b.estabelecimento));
@@ -1850,7 +1859,7 @@ const CartaoConciliacaoBase = {
       const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : ""].filter(Boolean).join(" · ");
       const acoes = [];
       if ((r.situacao === "conferir" || r.situacao === "ok" || r.situacao === "anterior") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
-      if (r.situacao !== "estorno") acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
+      if (r.situacao !== "estorno" && r.situacao !== "tarifa") acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
       const botoes = typeof window.botoesAcaoHtml === "function" ? window.botoesAcaoHtml(acoes) : "";
       const tr = `<tr class="${(r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "anterior" ? "is-alerta" : ""}">
         <td class="is-center">${this.esc(this.dataBr(l.data))}</td>
@@ -1859,7 +1868,7 @@ const CartaoConciliacaoBase = {
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
         <td class="is-right">${l.iof ? this.esc(this.brl(l.iof)) : `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
-        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
+        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
       </tr>`;
@@ -2908,7 +2917,7 @@ const CartaoConciliacaoBase = {
     this._ultimo = u;
     // Os cards seguem o portador e a busca; a situação é escolhida clicando no card (ou no filtro Situação).
     const f = s.filtro;
-    if (f.situacao === "pendentes") f.situacao = "";
+    if (f.situacao === "pendentes" || f.situacao === "semConfirmado") f.situacao = "";
     // Portador escolhido que não tem compra nesta fatura (ex.: veio de outra fatura) deixaria a lista vazia.
     if (f.portador && !u.compras.some((l) => l.portador === f.portador)) f.portador = "";
     const filtrado = !!(f.portador || String(f.busca || "").trim());
@@ -2926,7 +2935,7 @@ const CartaoConciliacaoBase = {
       && (!qSobra || this.chave([t.titulo, t.credor, t.documento, (t.valor / 100).toFixed(2).replace(".", ","), this.centroCustoTexto ? this.centroCustoTexto(t) : ""].join(" ")).indexOf(qSobra) >= 0));
     const outros = s.fatura.linhas.filter((l) => l.tipo !== "compra");
     const estornos = outros.filter((l) => l.tipo === "estorno" && this.passaFiltro(l, { situacao: "estorno", titulos: [], como: "estorno" }, true));
-    const tarifas = outros.filter((l) => l.tipo === "outro" && this.passaFiltro(l, null, true));
+    const tarifas = outros.filter((l) => this.ehTarifa(l) && this.passaFiltro(l, { situacao: "tarifa", titulos: [], como: "tarifa" }, true));
     const reembolsosHtml = (u.reembolsos || []).map((rb) => {
       if (rb.como === "reembolsoFalta") return `<p class="ccla-erro"><strong>${this.esc(rb.motivo)}</strong> (${rb.compras} compra(s) de ${this.esc(rb.portador)} nesta fatura, despesas de viagem sem nota).</p>`;
       if (rb.situacao === "conferir") return `<p class="ccla-aviso">${this.esc(rb.motivo)}</p>`;
@@ -2947,8 +2956,9 @@ const CartaoConciliacaoBase = {
       ${reembolsosHtml ? `<div class="ccon-reemb">${reembolsosHtml}</div>` : ""}
       ${ausentes.length ? `<p class="ccla-aviso">${ausentes.length} compra(s) estavam no arquivo anterior desta fatura e não vieram no último importado (marcadas "não veio no último arquivo").</p>` : ""}
       <div class="ccon-kpis">
-        <div ${card("")}><span>Compras na fatura${filtrado ? " (filtro)" : ""}</span><strong>${compras.length}</strong><small>${this.esc(this.brl(soma(compras)))}${tarifas.length ? " · " + tarifas.length + " IOF/tarifa(s) de " + this.esc(this.brl(soma(tarifas))) + " à parte" : ""}</small></div>
+        <div ${card("")}><span>Compras na fatura${filtrado ? " (filtro)" : ""}</span><strong>${compras.length}</strong><small>${this.esc(this.brl(soma(compras)))}</small></div>
         ${estornos.length ? `<div ${card("estorno", "ccon-kpi-estorno")}><span>Estornos</span><strong>${estornos.length}</strong><small>${this.esc(this.brl(-soma(estornos)))} devolvido(s) no cartão</small></div>` : ""}
+        ${tarifas.length ? `<div ${card("tarifa", "ccon-kpi-estorno")}><span>Tarifas e anuidade</span><strong>${tarifas.length}</strong><small>${this.esc(this.brl(soma(tarifas)))} cobrado(s) pelo cartão</small></div>` : ""}
         <div ${card("ok")}><span>Conciliadas</span><strong>${ok.length}</strong><small>${this.esc(this.brl(soma(ok)))}</small></div>
         <div ${card("conferir", "ccla-kpi-alerta")}><span>Conferir</span><strong>${conferir.length}</strong><small>${this.esc(this.brl(soma(conferir)))} · soma de títulos, previsão ou valor próximo</small></div>
         <div ${card("sem", "ccon-kpi-erro")}><span>Sem título no Sienge</span><strong>${sem.length}</strong><small>${this.esc(this.brl(soma(sem)))}</small></div>
@@ -2958,7 +2968,7 @@ const CartaoConciliacaoBase = {
       <div class="ccon-filtros">
         <div class="ccla-f-sel">${sel("ccon-f-sit", "Situação", [
           { id: "sem", label: "Sem título" }, { id: "conferir", label: "Conferir" }, { id: "anterior", label: "Lançadas na fatura anterior" },
-          { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "semConfirmado", label: "Sem título (confirmado)" }, { id: "estorno", label: "Estornos" }], s.filtro.situacao, "Todas as situações")}</div>
+          { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "estorno", label: "Estornos" }, { id: "tarifa", label: "Tarifas e anuidade" }], s.filtro.situacao, "Todas as situações")}</div>
         <div class="ccla-f-sel">${sel("ccon-f-port", "Portador", portadores, s.filtro.portador, "Todos os portadores")}</div>
         <div class="ccon-f-busca"><label>Buscar</label><input type="search" id="ccon-busca" class="ccla-campo" placeholder="Estabelecimento, portador, valor, título ou credor..." value="${this.esc(s.filtro.busca)}" oninput="${this.NOME}.setFiltro('busca', this.value)"></div>
         ${certos ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.confirmarCertos()" title="Grava as ${certos} compras conciliadas automaticamente (valor igual e fornecedor parecido)"><i data-lucide="check-check"></i> Confirmar as ${certos} conciliadas</button>` : ""}
