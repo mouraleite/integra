@@ -525,7 +525,7 @@ function criarOrionAnalise(cfg) {
     this.render();
   },
   alternarSerie(k) { this.series[k] = !this.series[k]; this.render(); },
-  alternar(id) { this.abertos[id] = !this.abertos[id]; this.render(); },
+  alternar(id) { this.abertos[id] = !this.abertos[id]; if (this.renderParado) this.renderParado(); else this.render(); }, // sem a tela pular (15/12/2026)
   /** Visual da tela por área (10/12/2026): chaves da barra, recolher uma tabela e buscar dentro dela (só redesenha). */
   setOpcao(k, v) { this[k] = !!v; this.guardarPrefs(); this.render(); },
   recolherTabela(q) { this.recolhidas = Object.assign({}, this.recolhidas, { [q]: !this.recolhidas[q] }); this.render(); },
@@ -550,7 +550,7 @@ function criarOrionAnalise(cfg) {
       const marca = (l) => l.forEach((x) => { if (x.filhos && x.filhos.length) { this.abertos[x.id] = true; marca(x.filhos); } });
       marca(lista);
     }
-    this.render();
+    if (this.renderParado) this.renderParado(); else this.render();
   },
 
   corteAtual() { return this.corte != null ? Number(this.corte) : this.C().corteForecast(this.fechamento || [], this.ano); },
@@ -1568,7 +1568,8 @@ function criarOrionAnalise(cfg) {
     const fm = (c) => this.fmU(c); // unidade da tela (Mil | Milhões)
     const val = (x, p, k) => (p.k ? x.per[p.k][k] : x[k][p.i]) || 0;
     // linha zerada: sem valor em nenhuma coluna mostrada (visto, orçado e, com o botão, o ano anterior)
-    const zero = (x) => per.every((p) => blocos.every((b) => Math.abs(C.reais(val(x, p, b.n))) < 0.5 && Math.abs(C.reais(val(x, p, b.r))) < 0.5 && (!comA || Math.abs(C.reais(val(x, p, b.a))) < 0.5)));
+    // (15/12/2026) zerada = tudo aparece como "–" na tela (menos de R$ 500 em cada coluna), não só valor exatamente zero
+    const zero = (x) => per.every((p) => blocos.every((b) => Math.abs(C.reais(val(x, p, b.n))) < 500 && Math.abs(C.reais(val(x, p, b.r))) < 500 && (!comA || Math.abs(C.reais(val(x, p, b.a))) < 500)));
     const celulasArea = (x) => {
       let h = "";
       per.forEach((p, pi) => {
@@ -1621,6 +1622,9 @@ function criarOrionAnalise(cfg) {
     const filtroOn = area && (this.soAcima || this.so3m || this.soNovo);
     const passa = (x) => { const y = yT(x); return (!this.soAcima || (y.v != null && y.v >= LIMt)) && (!this.so3m || (m3T(x) && y.v > 0)) && (!this.soNovo || novoT(y)); };
     const ordena = (l) => !(area && this.ordVar) ? l : l.slice().sort((p, q) => Math.abs(yT(q).v || 0) - Math.abs(yT(p).v || 0));
+    // plano financeiro com o nome, não só o número (15/12/2026)
+    const nomesPlT = area ? new Map(this.planosDaTela().map((z) => [String(z.id), String(z.label || "").replace(/^\d+\s*-\s*/, "")])) : null;
+    const nomeLinha = (x) => (nomesPlT && x.tipo === "plano" && String(x.nome) === String(x.codigo) ? nomesPlT.get(String(x.codigo)) || x.nome : x.nome);
     const linha = (x, nivel, soRaiz, ctx) => {
       ctx = ctx || {};
       if (area && this.escondeZero && zero(x)) { if (ctx.conta) ctx.conta.esc++; return ""; }
@@ -1635,7 +1639,7 @@ function criarOrionAnalise(cfg) {
       const acao = tem ? `onclick="${NOME}.alternar('${this.esc(x.id)}')"` : clicPlano ? `onclick="${NOME}.abrirPlano(${this.esc(JSON.stringify(String(x.id)))}, ${this.esc(JSON.stringify(String(x.nome || "")))})" title="${d.modo === "real_fc" ? "Ver os títulos pagos" : "Ver os meses"}"` : "";
       // com atalho de filtro: a linha que só está aí porque tem filhos que passam fica apagada
       const fora = !!(ctx.visF && !passa(x));
-      let out = `<tr class="${cls}${clicPlano ? " oan-plano-clic" : ""}${fora ? " oan-fora" : ""}" ${acao}${fora ? ' title="Esta linha não passa no filtro: aparece porque tem linhas dentro dela que passam"' : ""}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}<span class="oan-cod">${this.esc(x.codigo)}</span>${this.esc(x.nome)}${area && x.tipo !== "total" ? (() => { const y = yT(x); return (m3T(x) && y.v > 0 ? `<span class="oan-res-3m" title="Acima do orçado nos 3 últimos meses fechados">3m</span>` : "") + (novoT(y) ? `<span class="oan-res-3m" style="background:#e0f2fe;color:#075985" title="Sem orçado no período">novo</span>` : ""); })() : ""}${clicPlano ? `<span class="oan-lupa" aria-hidden="true">↗</span>` : ""}</td>${celulas(x)}</tr>`;
+      let out = `<tr class="${cls}${clicPlano ? " oan-plano-clic" : ""}${fora ? " oan-fora" : ""}" ${acao}${fora ? ' title="Esta linha não passa no filtro: aparece porque tem linhas dentro dela que passam"' : ""}><td style="position:sticky;left:0;background:inherit;z-index:1;padding-left:${8 + nivel * 16}px">${tem ? (ab ? "▾ " : "▸ ") : ""}${area && x.tipo === "plano" ? "" : `<span class="oan-cod">${this.esc(x.codigo)}</span>`}${this.esc(nomeLinha(x))}${area && x.tipo !== "total" ? (() => { const y = yT(x); return (m3T(x) && y.v > 0 ? `<span class="oan-res-3m" title="Acima do orçado nos 3 últimos meses fechados">3m</span>` : "") + (novoT(y) ? `<span class="oan-res-3m" style="background:#e0f2fe;color:#075985" title="Sem orçado no período">novo</span>` : ""); })() : ""}${clicPlano ? `<span class="oan-lupa" aria-hidden="true">↗</span>` : ""}</td>${celulas(x)}</tr>`;
       // com filtro: se a linha passa sozinha e nenhum filho passa, mostra todos os filhos dela
       const visF = ctx.visF && tem && !x.filhos.some((y) => ctx.visF.has(y.id)) ? null : ctx.visF;
       if (tem && ab) ordena(x.filhos).forEach((y) => { out += linha(y, nivel + 1, soRaiz, Object.assign({}, ctx, { dentro: ctx.dentro || proprio, conta: null, visF })); });
@@ -1657,7 +1661,7 @@ function criarOrionAnalise(cfg) {
       const chave = (k, t) => `<label class="moura-switch"><input type="checkbox" ${this[k] ? "checked" : ""} onchange="${NOME}.setOpcao('${k}', this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">${t}</span></label>`;
       const barra = `<div class="oan-barra"><span class="oan-seg"><button type="button" class="${this.colunas === "mensal" ? "on" : ""}" onclick="${NOME}.set('colunas', 'mensal')">Mês a mês</button><button type="button" class="${this.colunas === "acumulado" ? "on" : ""}" onclick="${NOME}.set('colunas', 'acumulado')">YTD · YTG · ${ms2 ? "Período" : "FY"}</button></span>
         ${chave("escondeZero", "Esconder linhas zeradas")}
-        <span class="oan-atalhos" title="Valem para o período da tela (${this.esc(this.rotPerTela())}) e para as três tabelas">${chave("soAcima", "Só acima do orçado")}${d.modo === "real_fc" && this.corteTela() >= 3 ? chave("so3m", "Só 3m") : ""}${chave("soNovo", "Só sem orçado")}${chave("ordVar", "Ordenar pela maior Var")}</span>
+        <span class="oan-atalhos" title="Valem para o período da tela (${this.esc(this.rotPerTela())}) e para as três tabelas">${chave("soAcima", "Só acima do orçado")}${chave("soNovo", "Só sem orçado")}</span>
         <span class="oan-leg">Cores da variação: <span class="oan-c-verde">favorável</span>·<span class="oan-c-amarelo">atenção (até 10%)</span>·<span class="oan-c-vermelho">acima do limite</span>·<span class="oan-c-azul">novo</span>·<span class="oan-c-cinza">imaterial (menos de R$ 5 mil)</span><span class="oan-info" title="${this.esc(info)}">i</span></span></div>`;
       const nomes = { empresa: ["empresa", "empresas"], produto: ["produto", "produtos"], centro: ["centro", "centros"] };
       const secao = (titulo, sub, qual, itens, cab, soRaiz, total) => {
@@ -2312,19 +2316,19 @@ function criarOrionAnalise(cfg) {
     const atualizar = `<button type="button" class="btn btn-primary cc-atualizar oaf-atualizar" title="Ler de novo" ${this.carregando ? "disabled" : ""} onclick="${NOME}.calcular()"><i data-lucide="refresh-cw"></i> ${this.carregando ? "Atualizando…" : "Atualizar"}</button>`;
     // Resumo (11/12/2026): com a sanfona fechada, "Mais filtros" vira um botão ao lado de Atualizar (tela mais baixa)
     const maisCompacto = this.aba === "resumo" && !this.maisAberto;
-    const maisBtn = maisCompacto ? `<button type="button" class="btn btn-outline oaf-mais" onclick="${NOME}.alternarMais()" title="Diretoria · Empresa · Grupo · Empreendimento">▸ Mais filtros${nMais ? ` <span class="oaf-badge">${nMais}</span>` : ""}</button>` : "";
+    const maisBtn = maisCompacto ? `<button type="button" class="btn btn-outline oaf-mais" onclick="${NOME}.alternarMais()" title="${this.ehAdmin() ? "Diretoria · " : ""}Empresa · Grupo · Empreendimento">▸ Mais filtros${nMais ? ` <span class="oaf-badge">${nMais}</span>` : ""}</button>` : "";
     return `<div class="oaf">
       <div class="oaf-topo">
         <div class="oaf-frase">
-          <div class="oaf-linha"><span class="oaf-w">Ver</span>${depHtml}<span class="oaf-w">em</span>${anoSel}<span class="oaf-w">em</span>${plHtml}<span class="oaf-w">·</span>${modoSeg}${verSel}</div>
-          <div class="oaf-linha"><span class="oaf-w">Período</span>${perSeg}${mesHtml}<span class="oaf-w">· Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select><span class="oaf-w">·</span>${unidSeg}<span class="oaf-w">·</span>${antSw}</div>
+          <div class="oaf-linha"><span class="oaf-w">Área</span>${depHtml}<span class="oaf-w">Ano</span>${anoSel}<span class="oaf-w">Plano financeiro</span>${plHtml}<span class="oaf-w">·</span>${modoSeg}${verSel}</div>
+          <div class="oaf-linha"><span class="oaf-w">Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select><span class="oaf-w">·</span>${unidSeg}<span class="oaf-w">·</span>${antSw}</div>
         </div>
         <div class="oaf-acao">${window.OrionAnaliseIA && d ? window.OrionAnaliseIA.botao() : ""}${maisBtn}${atualizar}</div>
       </div>
       ${maisCompacto ? "" : `<div class="oaf-sanf">
-        <button type="button" class="oaf-sanf-cab" onclick="${NOME}.alternarMais()" aria-expanded="${this.maisAberto ? "true" : "false"}"><span class="oaf-seta">${this.maisAberto ? "▾" : "▸"}</span><b>Mais filtros</b><span>Diretoria · Empresa · Grupo · Empreendimento</span>${nMais ? `<span class="oaf-badge">${nMais} ativo${nMais > 1 ? "s" : ""}</span>` : ""}</button>
+        <button type="button" class="oaf-sanf-cab" onclick="${NOME}.alternarMais()" aria-expanded="${this.maisAberto ? "true" : "false"}"><span class="oaf-seta">${this.maisAberto ? "▾" : "▸"}</span><b>Mais filtros</b><span>${this.ehAdmin() ? "Diretoria · " : ""}Empresa · Grupo · Empreendimento</span>${nMais ? `<span class="oaf-badge">${nMais} ativo${nMais > 1 ? "s" : ""}</span>` : ""}</button>
         ${this.maisAberto ? `<div class="oaf-sanf-corpo">
-          <div class="oaf-campo">${dirHtml}</div>
+          ${this.ehAdmin() ? `<div class="oaf-campo">${dirHtml}</div>` : ""}
           <div class="oaf-campo" id="oan-emp">${o.empSlot || fake("Empresa")}</div>
           <div class="oaf-campo">${d ? o.grpHtml : fake("Grupo")}</div>
           <div class="oaf-campo">${d ? o.ccHtml : fake("Empreendimento")}</div>
