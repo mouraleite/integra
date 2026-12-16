@@ -321,12 +321,15 @@
         R2.forEach((x) => {
           const x1 = cx + x.c * (R + 2), y1 = cy + x.s * (R + 2), x2 = cx + x.c * (R + 14), x3 = x2 + x.dir * 16;
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, x.y); ctx.lineTo(x3, x.y); ctx.stroke();
-          ctx.textAlign = x.dir > 0 ? 'left' : 'right'; ctx.fillStyle = '#334155';
-          ctx.fillText(`${ch.data.labels[x.i]} ${Math.round(x.p * 100)}%`, x3 + x.dir * 4, x.y);
+          ctx.fillStyle = '#334155';
+          // rótulo que não cabe na largura: quebra em duas linhas (nome / %) encostado na borda
+          const txt = `${ch.data.labels[x.i]} ${Math.round(x.p * 100)}%`, w = ctx.measureText(txt).width, xt = x3 + x.dir * 4;
+          if (x.dir < 0 ? xt - w >= 2 : xt + w <= ch.width - 2) { ctx.textAlign = x.dir > 0 ? 'left' : 'right'; ctx.fillText(txt, xt, x.y); }
+          else { ctx.textAlign = x.dir > 0 ? 'right' : 'left'; const xb = x.dir > 0 ? ch.width - 2 : 2; ctx.fillText(ch.data.labels[x.i], xb, x.y - 7); ctx.fillText(Math.round(x.p * 100) + '%', xb, x.y + 7); }
         });
         ctx.restore();
       } });
-      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 135, right: 120, top: 18, bottom: 18 } : { top: op.rotulos ? 16 : 0 } },
+      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 110, right: 110, top: 18, bottom: 18 } : { top: op.rotulos ? 16 : 0 } },
         plugins: { legend: { display: !op.centro && (tipo === 'doughnut' || datasets.length > 1), position: 'bottom' }, tooltip: { callbacks: { label: (c) => (c.dataset.label || c.label) + ': ' + fmtN(c.parsed && typeof c.parsed === 'object' ? c.parsed.y : c.parsed) + (unid === 'R$ mi' ? ' mi' : '') } } }, scales: eixos };
       if (op.centro) opts.cutout = '70%';
       this.charts.push(new Chart(el, { type: tipo, data: { labels, datasets }, options: opts, plugins }));
