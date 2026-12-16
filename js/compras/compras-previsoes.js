@@ -1984,6 +1984,8 @@ const ComprasPrevisoesApp = {
 
   /** Códigos de credor do Sienge por CNPJ (guardados neste navegador): { cnpj: ["123", ...] }, [] = não cadastrado. */
   CRED_CNPJ_LS: "crm_cprev_credor_cnpj_v1",
+  /** "Outro valor": diferença máxima entre a nota e a previsão (10%). */
+  NF_DIF_MAX: 0.10,
 
   credPorCnpj() {
     if (!this._credCnpj) {
@@ -2175,6 +2177,8 @@ const ComprasPrevisoesApp = {
         if (p.nf || !empresaOk(n, p)) return;
         const forn = credor(n, p);
         if (forn !== "cnpj" && forn !== "raiz") return;
+        // Valor muito diferente não liga: a nota pode ficar até 10% acima ou abaixo da previsão.
+        if (!p.valor || Math.abs(n.valor - p.valor) > p.valor * this.NF_DIF_MAX) return;
         if (n.data > a.somarDias(p.r.vencimento, 30)) return;
         const dias = a.difDias(n.data, p.r.vencimento);
         if (dias > 90) return;
@@ -2295,7 +2299,7 @@ const ComprasPrevisoesApp = {
     const totalSobra = sobra.reduce((t, n) => t + n.valor, 0);
     return `<p class="cprev-hint">Previsões em aberto com a nota recebida do mesmo fornecedor e empresa. <strong>Mesmo valor</strong>: total da nota igual ao da previsão.
         <strong>Parcela do boleto</strong>: o valor de uma parcela da nota igual ao da previsão.
-        <strong>Soma de previsões</strong>: uma nota (ou parcela do boleto) atende duas ou mais previsões do mesmo fornecedor que, somadas, dão o valor dela. <strong>Outro valor</strong>: mesmo fornecedor, valor diferente (previsão estimada): confira antes de lançar.
+        <strong>Soma de previsões</strong>: uma nota (ou parcela do boleto) atende duas ou mais previsões do mesmo fornecedor que, somadas, dão o valor dela. <strong>Outro valor</strong>: mesmo fornecedor, valor até 10% diferente (previsão estimada): confira antes de lançar.
         O fornecedor é o mesmo quando o credor da previsão tem, no Sienge, o CNPJ do emitente da nota ou a mesma raiz do CNPJ (<strong>matriz/filial</strong>) (<strong>pelo nome</strong>: emitente sem esse cadastro, ligado só pelo nome quase igual).
         Clique na linha para ver as parcelas do título.</p>
       ${prevHtml}
