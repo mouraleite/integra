@@ -818,19 +818,21 @@
     /* ---------------- Centros e planos ---------------- */
     abaCentros() {
       const b = this.baseAbas(), D = b.o.D, gasto = this.ordCentros === "gasto", cmp = this.cmp();
-      const ord = (l) => l.slice().sort((x, y) => gasto ? ((cmp ? y.ref : y.n) || 0) - ((cmp ? x.ref : x.n) || 0) : Math.abs(y.v) - Math.abs(x.v));
+      const pc = (v, b) => (b && Math.abs(this.C().reais(b)) >= 500 ? v / Math.abs(b) : null);
+      const chaves = [(x) => x.nome, (x) => (cmp ? x.ref : x.rb), (x) => (cmp ? x.rb : x.n), (x) => x.v, (x) => pc(x.v, x.rb)];
+      const ord = (l, id) => this.ordPor(id, l, chaves, (x, y) => gasto ? ((cmp ? y.ref : y.n) || 0) - ((cmp ? x.ref : x.n) || 0) : Math.abs(y.v) - Math.abs(x.v));
       const cab = (t) => cmp ? [t, `Orç. ${String(this.ano).slice(2)}`, this.esc(this.rotAnt(true)), "Var.", "%"] : [t, `Orç. até ${this.mesAte()}`, `Realizado até ${this.mesAte()}`, "Var.", "%"];
       const vals = (x) => cmp ? [this.fM(x.ref), this.fM(x.rb)] : [this.fM(x.rb), this.fM(x.n)];
       const rowsC = [];
-      ord(D.dims.centro.todos || []).slice(0, 40).forEach((x) => {
+      ord(D.dims.centro.todos || [], "ctC").slice(0, 40).forEach((x) => {
         const ab = !!this.ctAbertos[x.nome];
         rowsC.push(Object.assign([`<span class="oab-seta" title="Ver os planos na tabela" onclick="event.stopPropagation();${NOME}.abrirCt(${this.esc(JSON.stringify(String(x.nome)))})">${ab ? "▾" : "▸"}</span> ${this.esc(this.nomeCurto(x.nome))}${this.tags(x)}`].concat(vals(x)).concat([this.fV(x.v), this.fP(x.v, x.rb)]), { on: `${NOME}.abrirItem('centro', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Abrir a análise rápida do centro", cls: ab ? "g" : "" }));
         if (ab) this.planosDoNo(x.no).slice(0, 10).forEach((p) => rowsC.push(Object.assign([this.esc(p.nome)].concat(cmp ? [this.fM(p.n), this.fM(p.o)] : [this.fM(p.o), this.fM(p.n)]).concat([this.fV(p.n - p.o), this.fP(p.n - p.o, p.o)]), { cls: "sub", on: `${NOME}.janelaCentroPlano(${this.esc(JSON.stringify(String(x.nome)))}, ${this.esc(JSON.stringify(String(p.nome)))})`, tit: "Meses e títulos deste plano no centro" })));
       });
-      const rowsP = ord(D.dims.plano.todos || []).slice(0, 40).map((x) => Object.assign([this.esc(x.nome) + this.tags(x)].concat(vals(x)).concat([this.fV(x.v), this.fP(x.v, x.rb)]), { on: `${NOME}.abrirItem('plano', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros e títulos deste plano" }));
-      const bt = (k, t) => `<button type="button" class="oab-btn ${this.ordCentros === k ? "on" : ""}" onclick="${NOME}.ordCentros='${k}';${NOME}.render()">${t}</button>`;
+      const rowsP = ord(D.dims.plano.todos || [], "ctP").slice(0, 40).map((x) => Object.assign([this.esc(x.nome) + this.tags(x)].concat(vals(x)).concat([this.fV(x.v), this.fP(x.v, x.rb)]), { on: `${NOME}.abrirItem('plano', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros e títulos deste plano" }));
+      const bt = (k, t) => `<button type="button" class="oab-btn ${this.ordCentros === k ? "on" : ""}" onclick="${NOME}.ordCentros='${k}';${NOME}.ordTab=Object.assign({}, ${NOME}.ordTab, { ctC: null, ctP: null });${NOME}.render()">${t}</button>`;
       return `<div class="oab-nota">${bt("desvio", "Maior desvio")}${bt("gasto", "Maior gasto")} &nbsp; Clique no centro ou no plano para abrir a análise rápida (até os títulos pagos); a seta ▸ mostra os planos do centro aqui na tabela.</div>`
-        + `<div class="oab-g2">${this.card("Centros de custo", this.tab(cab("Centro"), rowsC), `${(D.dims.centro.todos || []).length} centros · os 40 primeiros`)}${this.card("Planos financeiros", this.tab(cab("Plano"), rowsP), `${(D.dims.plano.todos || []).length} planos · os 40 primeiros`)}</div>`;
+        + `<div class="oab-g2">${this.card("Centros de custo", this.tab(cab("Centro"), rowsC, "", "ctC"), `${(D.dims.centro.todos || []).length} centros · os 40 primeiros`)}${this.card("Planos financeiros", this.tab(cab("Plano"), rowsP, "", "ctP"), `${(D.dims.plano.todos || []).length} planos · os 40 primeiros`)}</div>`;
     },
     abrirCt(nome) { this.ctAbertos = Object.assign({}, this.ctAbertos, { [nome]: !this.ctAbertos[nome] }); this.render(); },
     /** Planos de um nó (centro › grupo › plano), com orçado e pago até o corte da tela. */
