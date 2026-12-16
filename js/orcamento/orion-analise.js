@@ -880,6 +880,11 @@ function criarOrionAnalise(cfg) {
       brutoFc.concat(brutoRef).forEach((x) => x.ls.forEach((l) => ccs.push(String(l.cc).replace(/\D/g, ""))));
       // na tela por área vale também para "Todos", para Todos = soma dos departamentos
       if (depts || cfg.grupoPermitido) ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
+      // aviso de leitura incompleta (16/12/2026, item 2 aprovado pelo Marcelo): na tela por área entram também todas as empresas
+      // com centro de custo no cadastro do Integra (hoje são as mesmas 20 já lidas); as que têm centros fora de todos os
+      // departamentos são listadas embaixo do Por área
+      const catCc = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+      if (cfg.grupoPermitido) catCc.forEach((c) => ccs.push(String(c.id).replace(/\D/g, "")));
       const empresas = R.empresasDosCcs([...new Set(ccs)]);
       let real = { alocacoes: [], movimentos: 0 }, realDept = false;
       // forecast ou orçado: o realizado só é lido para o rateio das contas comuns de 2026 (com departamento)
@@ -932,7 +937,8 @@ function criarOrionAnalise(cfg) {
       }
       if (cfg.grupoPermitido) { for (let i = avisos.length - 1; i >= 0; i--) if (/^Não há forecast/.test(avisos[i])) avisos.splice(i, 1); } // o botão Forecast já avisa
       if (req !== this._req) return; // outro cálculo começou depois deste
-      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, pagoL, anoAnt: antL ? ano - 1 : null,
+      const lei = cfg.grupoPermitido ? this.leituraIncompleta(catCc, corte) : { incompleto: "", empFora: [] };
+      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, incompleto: lei.incompleto, empFora: lei.empFora, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, pagoL, anoAnt: antL ? ano - 1 : null,
         // linhas lidas sem divisão (abas da tela por área, 15/12/2026: Por área e versões do forecast sem ler de novo)
         brutos: { fc: brutoFc, ref: brutoRef }, regras: RG, depts, ano, pagoPorDept };
       this.calcEm = new Date();
@@ -942,6 +948,25 @@ function criarOrionAnalise(cfg) {
     this.render();
   },
 
+  /** Leitura incompleta (16/12/2026): sem cadastro de centros, sem cadastro de Departamentos ou sem a Visão DFC o realizado
+   * sai zerado ou com partes faltando; a tela mostra "–" e avisa no topo. empFora = empresas com centro no cadastro e nenhum
+   * centro em departamento (o realizado delas vai para a Controladoria pelo título, mas o orçado não tem dono). */
+  leituraIncompleta(catCc, corte) {
+    let incompleto = "";
+    if (corte >= 1) {
+      if (!catCc.length) incompleto = "centros de custo não carregaram";
+      else if (!this.cadDep || !(this.cadDep.departamentos || []).length) incompleto = "cadastro de Departamentos não carregou";
+      else { let g = []; try { g = this.R().grupos() || []; } catch (e) { g = []; } if (!g.length) incompleto = "Visão DFC não carregou"; }
+    }
+    const noDep = new Set();
+    ((this.cadDep && this.cadDep.departamentos) || []).filter((d) => d.ativo !== false).forEach((d) => (d.ccs || []).forEach((c) => noDep.add(String(c).replace(/\D/g, ""))));
+    const porEmp = {};
+    catCc.forEach((c) => { const e = String(c.idCompany != null ? c.idCompany : c.companyId || ""); if (!e) return; porEmp[e] = porEmp[e] || noDep.has(String(c.id).replace(/\D/g, "")); });
+    let nomes = {};
+    try { (window.FluxoCaixaApp && FluxoCaixaApp.allCompanies ? FluxoCaixaApp.allCompanies() : []).forEach((x) => { nomes[String(x.id)] = x.usual || x.fullName || x.name; }); } catch (e) { nomes = {}; }
+    const empFora = noDep.size ? Object.keys(porEmp).filter((e) => !porEmp[e]).sort((a, b) => Number(a) - Number(b)).map((e) => ({ id: e, nome: nomes[e] || ("Empresa " + e) })) : [];
+    return { incompleto, empFora };
+  },
   /** Realizado de um ano inteiro em linhas { cc, plano, m[12] } (centavos, valor positivo), pela mesma regra do realizado
    * da tela (Sienge, Visão DFC, contas que começam com 2); com departamento, pelo departamento do título (resumo gravado). */
   async lerRealizadoAno(anoRef, empresas, depts, tipo, porDept) {

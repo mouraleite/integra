@@ -65,7 +65,7 @@
       if (!xo) return null;
       const fy = this.comModo("orcado", () => this.valPer(xo, "fy", false)), ytd = this.comModo("orcado", () => this.valPer(xo, "ytd", false)), ytg = this.comModo("orcado", () => this.valPer(xo, "ytg", false));
       const fc = xf ? this.comModo("forecast", () => this.valPer(xf, "fy", false)).n : null;
-      const pago = ytd.n || 0;
+      const pago = this.dados && this.dados.incompleto ? NaN : (ytd.n || 0); // leitura incompleta (16/12/2026): "–" no realizado, na var. e no %
       return { orcAno: fy.ref || 0, orcAte: ytd.ref || 0, pagoAte: pago, v: pago - (ytd.ref || 0), orcFalta: ytg.ref || 0, fech: pago + (ytg.ref || 0), fc, saldo: (fy.ref || 0) - pago, ant: fy.ant || 0, vAnt: (fy.ref || 0) - (fy.ant || 0) };
     },
 
@@ -409,17 +409,19 @@
     },
     /** Valor das caixas e da frase do Resumo: segue o seletor Mil | Milhões, como o resto da tela (16/12/2026). */
     fMi(c) {
+      if (Number.isNaN(c)) return "–";
       if (this.unid !== "mi") return "R$ " + Math.round(this.kR(c)).toLocaleString("pt-BR") + " mil";
       return "R$ " + (this.C().reais(c || 0) / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mi";
     },
     fV(c) {
+      if (Number.isNaN(c)) return "–";
       const v = Math.round(this.kR(c));
       if (!v) return `<span class="oab-z">0</span>`;
       const ruim = this.tipo === "RECEITAS" ? v < 0 : v > 0;
       const t = this.unid === "mi" ? (this.fmU(Math.abs(c)) || "0,000") : Math.abs(v).toLocaleString("pt-BR");
       return `<span class="${ruim ? "oab-ng" : "oab-ps"}">${v > 0 ? "▲ +" : "▼ "}${t}</span>`;
     },
-    fP(v, b) { if (!b || Math.abs(this.C().reais(b)) < 500) return v ? "novo" : "–"; const p = (v / Math.abs(b)) * 100; return (p > 0 ? "+" : "") + p.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(p) < 10 ? 1 : 0 }) + "%"; },
+    fP(v, b) { if (Number.isNaN(v)) return "–"; if (!b || Math.abs(this.C().reais(b)) < 500) return v ? "novo" : "–"; const p = (v / Math.abs(b)) * 100; return (p > 0 ? "+" : "") + p.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(p) < 10 ? 1 : 0 }) + "%"; },
     /** Ordenar pelo título da coluna (16/12/2026): 1º clique maior → menor (nome: A → Z), 2º o contrário, 3º volta ao padrão. */
     ordenarTab(id, col) {
       const o = Object.assign({}, this.ordTab), st = o[id], ini = col === 0 ? 1 : -1;
@@ -527,7 +529,7 @@
       const dicaA = d && d.antReuso && this.comAnt ? `${d.antReuso}. ` : "";
       const cmpSw = this.podeCmp() ? `<label class="moura-switch oaf-ant" style="margin-left:6px" title="${this.esc(dicaA)}Compara o orçado de ${this.esc(this.ano)} com ${aA}: pago até o último mês de ${aA} + o último forecast de ${aA} nos meses que faltam"><input type="checkbox" ${this.comAnt ? "checked" : ""} ${lendoA ? "disabled" : ""} onchange="${NOME}.setCmpAnt(this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">Comparar com ${aA}${lendoA ? ` · lendo ${d._antN || 1} de 3` : ""}</span></label>` : "";
       return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="oab-mini">Ano</span><select onchange="${NOME}.setAno(this.value)">${this.anosLista().map((a) => op(a, a, this.ano)).join("")}</select>${areaSel}${cmpSw}<span class="oan-seg oaf-seg" style="margin-left:6px" title="Só muda a exibição dos valores, em todas as abas"><button type="button" class="${this.unid !== "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mil')">Mil</button><button type="button" class="${this.unid === "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mi')">Milhões</button></span>
-        <span class="r">${this.esc(info)}</span>${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.atualizarTudo()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
+        ${d && !this.carregando && d.incompleto ? `<span class="r" style="color:#b91c1c;font-weight:600" title="Os números de realizado desta leitura estão faltando: Realizado, Var. e % aparecem como –">Realizado incompleto: ${this.esc(d.incompleto)} · <a href="#" style="color:#b91c1c" onclick="${NOME}.atualizarTudo();return false">Tentar de novo</a></span>` : `<span class="r">${this.esc(info)}</span>`}${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.atualizarTudo()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
     },
     /** Desenha as abas novas; false = Análise livre (a tela de antes desenha). */
     renderAbas(root) {
@@ -563,15 +565,16 @@
       const c = this.corteTela(), ano = Number(this.ano), hoje = new Date(), m = this.mesAte();
       const restante = c < 12 ? (c === 11 ? "dez" : `${MES[c]} a dez`) : "";
       const sentido = t.fech <= t.orcAno ? "abaixo" : "acima";
-      const pctReal = t.orcAte ? Math.round((t.pagoAte / t.orcAte) * 100) : 0;
+      const pctReal = t.orcAte && !Number.isNaN(t.pagoAte) ? Math.round((t.pagoAte / t.orcAte) * 100) : 0;
       let frase;
       const cmp = this.cmp(), cA = this.colAnt();
       if (!c && cmp) frase = `${ano} ainda não tem mês realizado. O orçado do ano é <b>${this.fMi(t.orcAno)}</b>, ${this.fMi(Math.abs(t.vAnt))} ${t.vAnt > 0 ? "acima" : "abaixo"} de ${this.esc(cA)} (${this.fMi(t.ant)}; ${this.fP(t.vAnt, t.ant)}).`;
       else if (!c) frase = `${ano} ainda não tem mês realizado. O orçado do ano é <b>${this.fMi(t.orcAno)}</b>.${this.comAnt && d._antLendo ? ` Lendo ${ano - 1}…` : d.antErro ? ` Não consegui ler ${ano - 1}: ${this.esc(d.antErro)}` : ""}`;
+      else if (d.incompleto) frase = `O realizado de ${ano} não carregou inteiro (${this.esc(d.incompleto)}). O orçado do ano é <b>${this.fMi(t.orcAno)}</b>; clique em <b>Tentar de novo</b> no topo.`;
       else frase = `Em ${ano} foram realizados <b>${this.fMi(t.pagoAte)}</b> de ${this.fMi(t.orcAte)} orçados até ${MES[c - 1]} (${pctReal}%).`
         + (restante ? ` Faltam ${this.fMi(t.orcFalta)} orçados em ${restante}; se ${c === 11 ? "sair" : "saírem"} como orçado, o ano fecha em <b>${this.fMi(t.fech)}</b>, ${this.fMi(Math.abs(t.orcAno - t.fech))} ${sentido} do orçado.` : ` O ano fechou ${this.fMi(Math.abs(t.v))} ${t.v <= 0 ? "abaixo" : "acima"} do orçado.`);
       const corrido = ano < hoje.getFullYear() ? 100 : ano > hoje.getFullYear() ? 0 : Math.min(100, ((hoje - new Date(ano, 0, 1)) / (new Date(ano + 1, 0, 1) - new Date(ano, 0, 1))) * 100);
-      const pAno = t.orcAno ? Math.max(0, Math.min(100, (t.pagoAte / t.orcAno) * 100)) : 0;
+      const pAno = t.orcAno && !Number.isNaN(t.pagoAte) ? Math.max(0, Math.min(100, (t.pagoAte / t.orcAno) * 100)) : 0;
       const semMes = "ainda não há mês realizado";
       const bigs = cmp
         ? this.big("Orçado até –", "–", semMes) + this.big("Orçado do ano", this.fMi(t.orcAno), "jan a dez") + this.big(this.esc(cA), this.fMi(t.ant), this.esc(this.origemAnt())) + this.big(`Orçado ${ano} × ${ano - 1}`, `${t.vAnt > 0 ? "▲" : t.vAnt < 0 ? "▼" : ""} ${this.fMi(Math.abs(t.vAnt))}`, this.fP(t.vAnt, t.ant), t.vAnt > 0 ? "ruim" : "bom")
@@ -704,11 +707,12 @@
       rows.push(Object.assign(lin("<b>Total</b>", t), { cls: "tot" }));
       const k2 = cmp ? "ant" : "pagoAte", r2 = cmp ? this.colAnt() : "realizado";
       const dif = Math.abs(this.kR(soma.orcAno - t.orcAno)) + Math.abs(this.kR(soma[k2] - t[k2]));
+      const fora = (this.dados.empFora || []).length ? `<p class="oab-mini" style="color:#b45309;margin-top:2px">Empresa${this.dados.empFora.length > 1 ? "s" : ""} com centro de custo fora de todos os departamentos: ${this.dados.empFora.map((e) => this.esc(e.id + " " + this.nomeCurto(e.nome))).join(", ")}. O realizado delas entra pelo departamento do título; o orçado fica sem área.</p>` : "";
       const conf = dif >= 1 ? `<p class="oab-mini" style="color:#b45309">Atenção: a soma das áreas difere do total em R$ ${Math.round(dif).toLocaleString("pt-BR")} mil (orçado ${this.fM(soma.orcAno)} × ${this.fM(t.orcAno)}; ${this.esc(r2)} ${this.fM(soma[k2])} × ${this.fM(t[k2])}).</p>` : `<p class="oab-mini">Soma das áreas = total ✓</p>`;
       const nv = this.niveisArea(), podeAbrir = nv.some((l) => l.some((k) => !this.areaAb[k])), podeFechar = nv.some((l) => l.some((k) => this.areaAb[k]));
       return `<div class="oab-nota">Clique na linha para abrir o nível seguinte: área › empresa › grupo do DFC › plano financeiro. No plano, abre a análise rápida (centros, meses e títulos) só da área.${cmp ? ` Orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}).` : ""}
         <span style="float:right;display:flex;gap:6px"><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(1)" ${podeAbrir ? "" : "disabled"} title="Abre o próximo nível de todas as linhas: área › empresa › grupo › plano">+ Abrir um nível</button><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(-1)" ${podeFechar ? "" : "disabled"} title="Fecha o último nível aberto">− Fechar um nível</button></span></div>`
-        + this.card("Por área", this.tab(cab, rows, "oab-casc", "area") + conf, this.uTxt());
+        + this.card("Por área", this.tab(cab, rows, "oab-casc", "area") + conf + fora, this.uTxt());
     },
     /** Árvore (empresa › grupo › centro › plano) de uma área, montada uma vez. */
     arvoreArea(ar) {
@@ -1056,6 +1060,7 @@
     async gerarRelatorio() {
       const r0 = this.relLer();
       if (r0 && r0.editado && !confirm("Gerar de novo apaga as suas edições deste relatório. Continuar?")) return;
+      if (this.dados && this.dados.incompleto) { this._relErro = `O realizado não carregou inteiro (${this.dados.incompleto}). Clique em Tentar de novo no topo e gere depois.`; return this.render(); }
       const IA = window.OrionAnaliseIA, ctx = IA && IA.contexto();
       if (!ctx) return;
       this._relGerando = true; this._relErro = ""; this.render();
