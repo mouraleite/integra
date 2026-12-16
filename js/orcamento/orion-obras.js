@@ -91,6 +91,7 @@ const OrionObrasApp = {
       snap.forEach((x) => { const d = x.data(); if (d && d.chave) this.cache[d.chave] = d; });
       this.passo = "Lendo a Parametrização de Parceiro…"; this.render();
       await this.garantirParcerias();
+      this.garantirImpostosEmpresa(); // em segundo plano: quando chegar, a tela redesenha com o imposto pago rateado
     } catch (e) { this.erro = e.message || String(e); }
     this.carregando = false; this.passo = "";
     this.render();
@@ -405,7 +406,7 @@ const OrionObrasApp = {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
       let ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
       if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
-      const entrada = Object.assign({}, ent, { previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
+      const entrada = Object.assign({}, ent, { real: ((ent && ent.real) || []).concat(this.impostosRealizados(c, ent)), previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
       r._entrada = entrada;
       return r;
@@ -417,6 +418,90 @@ const OrionObrasApp = {
       if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, base(c).concat(rep[c.cc])) : acts[i]));
     }
     return acts;
+  },
+  /**
+   * 16/12/2026 (decisão do Marcelo): o PIS, a COFINS, o IRPJ e a CSLL sobre as vendas são pagos no Sienge num centro da empresa
+   * (ex.: 70100 na empresa 1), e não nos centros das obras. Lê, por empresa, o realizado de todos os centros (o mesmo resumo do
+   * lerCentro: anos fechados gravados, ano atual pelo buscarRapido) e guarda, por mês, o imposto pago e a receita de vendas (01.01)
+   * de cada centro. Carrega uma vez por sessão, em segundo plano; quando termina, a tela redesenha.
+   */
+  garantirImpostosEmpresa() {
+    if (this._impEmp) return Promise.resolve(this._impEmp);
+    if (this._impEmpP) return this._impEmpP;
+    const R = window.OrionRealizado;
+    if (!R || typeof R.buscarResumo !== "function") return Promise.resolve(null);
+    const [ay, am] = this.hoje().split("-").map(Number);
+    const empresas = new Set();
+    let ini = ay;
+    (this.grupos || []).forEach((g) => {
+      const cache = this.cache[g.chave];
+      if (!cache) return;
+      cache.centros.forEach((c) => {
+        const e = c.entrada || {}, emp = e.empresa || this.empresaDoCc(c.cc);
+        if (emp) empresas.add(String(emp));
+        (e.real || []).forEach((r) => { const a = Number(String(r.mes || "").slice(0, 4)); if (a >= this.ANO_SIENGE && a < ini) ini = a; });
+      });
+    });
+    this.impEmpLendo = true;
+    this._impEmpP = (async () => {
+      const out = {};
+      for (const e of empresas) {
+        const x = (out[e] = { rec: {}, pc: {}, ic: {}, falhou: [] });
+        for (let a = ini; a <= ay; a++) {
+          let l = [];
+          try { l = a < ay ? (await R.buscarResumo(a, e)).alocacoes || [] : (await R.buscarRapido(a, am, [e])).alocacoes || []; } catch (err) { x.falhou.push(a); continue; }
+          l.forEach((y) => {
+            if (String(y.empresa || e) !== e) return;
+            const m = `${a}-${String(y.mes).padStart(2, "0")}`, v = Number(y.valor) || 0, nome = String(y.nome || "").trim().toUpperCase();
+            if (y.gid === "g_01_01") { const r = (x.rec[m] = x.rec[m] || {}); r[y.cc] = (r[y.cc] || 0) + v; }
+            else if (y.gid === "g_02_01" && (nome === "PIS" || nome === "COFINS")) x.pc[m] = (x.pc[m] || 0) - v;
+            else if (y.gid === "g_02_02" && (nome === "IRPJ" || nome === "CSLL")) x.ic[m] = (x.ic[m] || 0) - v;
+          });
+        }
+      }
+      this._impEmp = out; this.impEmpLendo = false; this._impEmpP = null;
+      this._kpisV = {}; this._fichasObra = {}; this._impDen = {};
+      try { this.render(); } catch (err) { /* tela fechada */ }
+      try { if (window.OrionObrasDfcApp && typeof OrionObrasDfcApp.render === "function" && OrionObrasDfcApp.root) OrionObrasDfcApp.render(); } catch (err) { /* DFC fechada */ }
+      return out;
+    })().catch(() => { this.impEmpLendo = false; this._impEmpP = null; return null; });
+    return this._impEmpP;
+  },
+  /**
+   * Linhas realizadas do imposto pago pela empresa que cabem a um centro da obra (rateio pela receita de vendas, 16/12/2026).
+   * PIS/COFINS pago no mês P: competência P−1. IRPJ/CSLL pago em P: último trimestre fechado antes de P (cobre as quotas).
+   * Parte do centro = receita de vendas do centro na competência (a deste empreendimento, já com o rateio de obra entre produtos)
+   * ÷ receita de vendas da empresa na competência, só dos centros que entram na base de imposto (entraNoImposto).
+   * Centro fora da base (parceiro, "imposto pago pela empresa" desmarcado) não recebe. Até o imposto carregar: nada.
+   */
+  impostosRealizados(c, ent) {
+    const E = this._impEmp;
+    if (!E || !ent) return [];
+    const empresa = String(ent.empresa || this.empresaDoCc(c.cc) || ""), x = E[empresa];
+    if (!x || !this.entraNoImposto(c.cc, c.nome, empresa)) return [];
+    this._impDen = this._impDen || {};
+    const den = this._impDen[empresa] || (this._impDen[empresa] = (() => {
+      const d = {}, nomes = {};
+      ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).forEach((k) => { nomes[String(k.id).replace(/\D/g, "")] = k.name || k.nome || ""; });
+      Object.entries(x.rec).forEach(([m, porCc]) => { d[m] = Object.entries(porCc).reduce((s2, [cc, v]) => s2 + (this.entraNoImposto(cc, nomes[cc] || "", empresa) ? v : 0), 0); });
+      return d;
+    })());
+    const recCc = {};
+    (ent.real || []).forEach((r) => {
+      if (r.tipo !== "INCOME" || !(r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) return;
+      const m = String(r.mes || ""); if (!/^\d{4}-\d{2}$/.test(m)) return;
+      recCc[m] = (recCc[m] || 0) + (String(r.categoria || "").trim().indexOf("(-)") === 0 ? -1 : 1) * Math.abs(Number(r.valor) || 0);
+    });
+    const ant = (m, n) => { let [a, mm] = m.split("-").map(Number); mm -= n; while (mm < 1) { mm += 12; a--; } return `${a}-${String(mm).padStart(2, "0")}`; };
+    const parte = (meses) => { const num = meses.reduce((s2, m) => s2 + (recCc[m] || 0), 0), d = meses.reduce((s2, m) => s2 + (den[m] || 0), 0); return d > 0 && num > 0 ? Math.min(1, num / d) : 0; };
+    const out = [];
+    Object.entries(x.pc).forEach(([m, v]) => { const val = v * parte([ant(m, 1)]); if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: "Impostos pagos pela empresa: PIS/COFINS (rateio pela receita)", plano: "", grupo: "IMPOSTOS SOBRE VENDAS", gid: "g_02_01", mes: m, valor: Math.round(val * 100) / 100, rateioImposto: true }); });
+    Object.entries(x.ic).forEach(([m, v]) => {
+      const mm = Number(m.slice(5, 7)), recuo = ((mm - 1) % 3) + 1; // meses até o fim do trimestre anterior (abr→1, mai→2, jun→3)
+      const fim = ant(m, recuo), val = v * parte([ant(fim, 2), ant(fim, 1), fim]);
+      if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: "Impostos pagos pela empresa: IRPJ/CSLL (rateio pela receita do trimestre)", plano: "", grupo: "IMPOSTOS TRIMESTRAIS", gid: "g_02_02", mes: m, valor: Math.round(val * 100) / 100, rateioImposto: true });
+    });
+    return out;
   },
   /** Alíquotas do Lucro Presumido da tela Fiscal do Integra (as mesmas da tela Estimativas). */
   aliquotasFiscal() {
