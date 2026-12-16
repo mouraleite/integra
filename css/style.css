@@ -14250,6 +14250,9 @@ div.cem-previa { white-space: normal; }
 .bp-lm tbody tr.bp-grp:hover td { background: #d5efe1; }
 .bp-lm tbody tr.bp-filho td.bp-fixa { padding-left: 22px; }
 .bp-seta { display: inline-block; width: 14px; color: #1b8253; }
+.bp-dist tbody tr.bp-grp td { background: #e7f6ee; color: #105436; font-weight: 700; }
+.bp-dist tbody tr.bp-filho td:first-child { padding-left: 22px; }
+.bp-obs { text-align: right; line-height: 1.5; }
 /* Balanço › barra de botões das telas (como a do aplicativo do Power BI) */
 .bp-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .bp-nav button { height: 40px; box-sizing: border-box; padding: 0 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #475569; font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
