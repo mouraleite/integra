@@ -1018,8 +1018,12 @@ function criarOrionAnalise(cfg) {
     const chaves = {}, totais = {}, totaisFoto = {}, fAnt = (X.fotos && X.fotos[Number(ano)] && X.fotos[Number(ano)].chaves) || null;
     const soma = (l) => (l.m || []).reduce((s, v) => s + (Number(v) || 0), 0);
     const add = (o, d, v) => { o[d] = (o[d] || 0) + v; };
+    // os totais por área só com os planos que a tela mostra (grupos 04, 05 e 01.04, sem os planosFora); as chaves, de todos
+    await R.garantirModulos();
+    const gOk = new Set(this.gruposDaTela(R.grupos() || []).map((g) => String(g.id))), fora = new Set((cfg.planosFora || []).map(String));
+    const naTela = (pl) => !fora.has(pl) && gOk.has(String(R.grupoDe(pl) || ""));
     lidos.forEach((x) => x.ls.forEach((l) => {
-      const dd = inteiro(x.c), v = soma(l);
+      const dd = inteiro(x.c), pl0 = String(l.plano == null ? "" : l.plano).replace(/\D/g, ""), v = naTela(pl0) ? soma(l) : 0;
       if (dd) { if (x.orc) { add(totais, dd, v); add(totaisFoto, dd, v); } return; }
       const k = `${String(l.cc).replace(/\D/g, "")}|${String(l.plano == null ? "" : l.plano).replace(/\D/g, "")}`;
       if (!chaves[k]) {
