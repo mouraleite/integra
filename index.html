@@ -1375,6 +1375,30 @@
             <li data-tab="orion-book" data-module="sub_orion_geral_book_resultados_acessar">
               <a onclick="switchTab('orion-book', 'Book de resultados (Órion)')">Book de resultados</a>
             </li>
+            <!-- Orçamento e forecast (novo), 16/12/2026: seção própria da proposta aprovada; só administradores até a validação -->
+            <li class="nav-item nav-group" data-module="sub_orion_novo_secao_acessar">
+              <a onclick="toggleNavMenu(event, 'submenu-orion-novo')" title="Orçamento e forecast (novo)">
+                <span>Orçamento e forecast (novo)</span>
+                <i data-lucide="chevron-down" class="nav-chevron"></i>
+              </a>
+              <ul class="nav-submenu" id="submenu-orion-novo" style="display: none;">
+                <li data-tab="orion-novo-minha-area" data-module="sub_orion_novo_minha_area_acessar">
+                  <a onclick="switchTab('orion-novo-minha-area', 'Minha área (Orçamento e forecast novo)')">Minha área</a>
+                </li>
+                <li data-tab="orion-novo-ciclos" data-module="sub_orion_novo_ciclos_acessar">
+                  <a onclick="switchTab('orion-novo-ciclos', 'Ciclos (Orçamento e forecast novo)')">Ciclos</a>
+                </li>
+                <li data-tab="orion-novo-lancamento" data-module="sub_orion_novo_lancamento_acessar">
+                  <a onclick="switchTab('orion-novo-lancamento', 'Lançamento (Orçamento e forecast novo)')">Lançamento</a>
+                </li>
+                <li data-tab="orion-novo-aprovar" data-module="sub_orion_novo_aprovar_acessar">
+                  <a onclick="switchTab('orion-novo-aprovar', 'Aprovar (Orçamento e forecast novo)')">Aprovar</a>
+                </li>
+                <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
+                  <a onclick="switchTab('orion-novo-central', 'Central da Controladoria (Orçamento e forecast novo)')">Central da Controladoria</a>
+                </li>
+              </ul>
+            </li>
           </ul>
         </li>
         <!-- FISCAL / CONTABIL -->
@@ -2093,6 +2117,22 @@
       </section>
       <section id="tab-orion-book" class="tab-pane" style="display: none;">
         <div id="orion-book-root" style="padding: 16px;"></div>
+      </section>
+      <!-- Orçamento e forecast (novo): telas em js/orcamento/orion-novo/ -->
+      <section id="tab-orion-novo-minha-area" class="tab-pane" style="display: none;">
+        <div id="orion-novo-minha-area-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-novo-ciclos" class="tab-pane" style="display: none;">
+        <div id="orion-novo-ciclos-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-novo-lancamento" class="tab-pane" style="display: none;">
+        <div id="orion-novo-lancamento-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-novo-aprovar" class="tab-pane" style="display: none;">
+        <div id="orion-novo-aprovar-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-novo-central" class="tab-pane" style="display: none;">
+        <div id="orion-novo-central-root" style="padding: 16px;"></div>
       </section>
       <section id="tab-orion-modelagem" class="tab-pane" style="display: none;">
         <div id="orion-modelagem-root" style="padding: 16px;"></div>
@@ -9637,7 +9677,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=27140deff5"></script>
+  <script defer src="js/nucleo/config-users.js?v=7ad1e6cdec"></script>
   <script defer src="js/nucleo/suporte.js?v=e5497e5bd4"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=4c46403d44"></script>
@@ -9812,6 +9852,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-book-previa.js?v=29002d6371"></script>
   <script defer src="js/orcamento/orion-book-cenarios.js?v=76cf40fdfd"></script>
   <script defer src="js/orcamento/orion-book-extras.js?v=e13603e099"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=1f7c89d076"></script>
   <script defer src="js/orcamento/orion-percentuais.js?v=c3dce1a01c"></script>
   
   <!-- Dashboard de Inadimplência -->
