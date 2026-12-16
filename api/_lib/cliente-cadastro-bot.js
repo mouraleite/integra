@@ -45,7 +45,7 @@ async function enviar(para, assunto, html, extra) {
   catch (e) { if (e && e.status === 403) return d.sendMail(msg); throw e; }
 }
 async function push(cpf, titulo, corpo) {
-  try { await require("../../lib/push").enviar("cliente:" + cpf, { titulo, corpo, url: "/vistoria-app/cliente.html", tag: "cadastro" }); } catch (e) { /* aviso é extra */ }
+  try { await require("../../lib/push").enviar("cliente:" + cpf, { titulo, corpo, url: "/cliente", tag: "cadastro" }); } catch (e) { /* aviso é extra */ }
 }
 
 /* ---------- pedido ---------- */

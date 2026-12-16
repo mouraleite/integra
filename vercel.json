@@ -13,7 +13,7 @@
   "redirects": [
     {
       "source": "/app",
-      "destination": "/vistoria-app/",
+      "destination": "/gestao",
       "permanent": false
     },
     {
@@ -23,6 +23,22 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/gestao",
+      "destination": "/vistoria-app/index.html"
+    },
+    {
+      "source": "/gestao/",
+      "destination": "/vistoria-app/index.html"
+    },
+    {
+      "source": "/cliente",
+      "destination": "/vistoria-app/cliente.html"
+    },
+    {
+      "source": "/cliente/",
+      "destination": "/vistoria-app/cliente.html"
+    },
     {
       "source": "/api/:path*",
       "destination": "/api/gateway?path=:path*"

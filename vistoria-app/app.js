@@ -14,7 +14,11 @@
     clientId: "643259b4-6f72-4f25-8a2d-ac131a34f169",
     tenantId: "34bf99e3-12de-4814-ab19-0d0f90fab15b"
   };
-  const URL_APP = window.location.origin + "/vistoria-app/";
+  // 16/12/2026: o link do app é /gestao (apelido da pasta vistoria-app). O retorno do login Microsoft continua em
+  // /vistoria-app/ (endereço liberado no Azure); depois do login o navegador volta a mostrar /gestao.
+  const URL_APP = window.location.origin + "/gestao";
+  const URL_LOGIN = window.location.origin + "/vistoria-app/";
+  const mostrarGestao = () => { if (!instalado() && location.pathname.indexOf("/vistoria-app/") === 0) { try { history.replaceState(null, "", "/gestao" + location.search + location.hash); } catch (e) {} } };
   const raiz = document.getElementById("raiz");
   const estado = { parceiro: false, aba: "novas", tela: "inicio", conta: null, usuario: null, perms: {}, admin: false, vistorias: [], carregouVistorias: false };
 
@@ -151,7 +155,7 @@
       <p>Como você quer entrar?</p>
       <div class="entrar-ops">
         ${op("entrar", "💼", "Sou funcionário", "Conta Microsoft da Moura Leite")}
-        ${op("", "🏡", "Sou cliente", "Boletos, extrato e atendimento", "/vistoria-app/cliente.html?entrada=app")}
+        ${op("", "🏡", "Sou cliente", "Boletos, extrato e atendimento", "/cliente?entrada=app")}
         ${op("entrar-parceiro", "🤝", "Sou parceiro terrenista", "Conta Microsoft do convite da parceria")}
         ${op("", "🔑", "Sou corretor ou imobiliária", "Portal do corretor: espelho de vendas, reservas e propostas", PORTAL_CORRETOR)}
       </div>
@@ -246,7 +250,7 @@
     } catch (e) { /* segue: a tela de entrada aparece de qualquer jeito */ }
     limparLoginPendente();
     estado.conta = null; estado.usuario = null; estado.parceiro = false; estado.simulando = null;
-    try { history.replaceState(null, "", URL_APP); } catch (e) {}
+    try { history.replaceState(null, "", instalado() ? URL_LOGIN : URL_APP); } catch (e) {}
     telaEntrar();
   }
 
@@ -1284,7 +1288,7 @@
       auth: {
         clientId: AZURE.clientId,
         authority: "https://login.microsoftonline.com/" + AZURE.tenantId,
-        redirectUri: URL_APP
+        redirectUri: URL_LOGIN
       },
       cache: { cacheLocation: "localStorage", storeAuthStateInCookie: true }
     });
@@ -1292,6 +1296,7 @@
       if (typeof msalApp.initialize === "function") await msalApp.initialize();
       const resp = await msalApp.handleRedirectPromise();
       estado.conta = (resp && resp.account) || msalApp.getAllAccounts()[0] || null;
+      mostrarGestao();
     } catch (e) {
       const msg = String((e && (e.errorMessage || e.message)) || e);
       telaEntrar(/AADSTS50011/.test(msg)

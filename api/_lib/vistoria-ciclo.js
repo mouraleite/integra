@@ -22,7 +22,7 @@ const { dados, tabela } = require("../../lib/dados-servidor");
 
 const ESTADO = "vistoria_app_estado";
 const ABERTAS = new Set(["solicitada", "aguardando_fotos", "aguardando_validacao"]);
-const URL_APP = "/vistoria-app/#vistoria";
+const URL_APP = "/gestao#vistoria";
 
 function authorized(req) {
   const secret = process.env.CRON_SECRET || process.env.WARMUP_SECRET;

@@ -285,7 +285,7 @@ async function comExtrato(texto, it, base) {
   try { if (it.clienteId && it.titulo) buf = await extratoPdf(it.clienteId, it.titulo); }
   catch (e) { console.warn("[remessa-avulsa-email] extrato " + it.titulo + ": " + String((e && e.message) || e).slice(0, 160)); }
   const frase = buf ? FRASE_EXTRATO
-    : "O extrato do seu contrato está disponível na Área do cliente: " + (base || "https://integra-mouraleite.vercel.app") + "/vistoria-app/cliente.html";
+    : "O extrato do seu contrato está disponível na Área do cliente: " + (base || "https://integra-mouraleite.vercel.app") + "/cliente";
   return {
     texto: String(texto).split("<extrato>").join(frase),
     anexos: buf ? [{ name: "Extrato " + it.titulo + ".pdf", contentType: "application/pdf", contentBytes: buf.toString("base64") }] : []

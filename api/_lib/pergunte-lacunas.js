@@ -233,7 +233,7 @@ async function textoRetorno(claude, it, tipo, base) {
 async function avisarQuemPerguntou(it, acesso, o, titulo) {
   const push = o.push || require("../../lib/push");
   for (const e of (it.quem || []).filter((x) => x && x !== acesso.email)) {
-    try { await push.enviar(e, { titulo, corpo: it.retorno.texto.slice(0, 220), url: "/vistoria-app/", tag: "pergunte-lacuna-" + it.id }); } catch (x) {}
+    try { await push.enviar(e, { titulo, corpo: it.retorno.texto.slice(0, 220), url: "/gestao", tag: "pergunte-lacuna-" + it.id }); } catch (x) {}
   }
 }
 

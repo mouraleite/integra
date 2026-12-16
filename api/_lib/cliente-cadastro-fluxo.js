@@ -106,7 +106,7 @@ function pagina(o) {
   <body style="margin:0;font-family:Arial,sans-serif;background:#f4f7f5;color:#0f172a"><div style="background:#105436;color:#fff;padding:22px;font-size:20px;font-weight:700">Moura Leite · Área do cliente</div>
   <div style="max-width:520px;margin:28px auto;background:#fff;border-radius:14px;padding:26px;border:1px solid #e2e8f0;text-align:center">
   <div style="font-size:46px">${ok ? "✅" : "⚠️"}</div><p style="font-size:18px;line-height:1.5">${esc(o.msg)}</p>
-  <p><a href="${BASE}/vistoria-app/cliente.html" style="color:#105436;font-weight:700">Abrir o app</a></p></div></body></html>`;
+  <p><a href="${BASE}/cliente" style="color:#105436;font-weight:700">Abrir o app</a></p></div></body></html>`;
 }
 
 async function handler(req, res) {
@@ -151,7 +151,7 @@ async function concluir(row, cs, o) {
   } catch (e) { /* o registro do pedido é extra */ }
   if (!erro) {
     try { await d.sendMail({ to: c.email, subject: "Seu cadastro foi atualizado", html: emailHtml("Seu cadastro foi atualizado", [`<p>A alteração do seu ${esc(NOMES[c.bloco])} foi concluída. Obrigado!</p>`]) }); } catch (e) {}
-    try { await require("../../lib/push").enviar("cliente:" + c.cpf, { titulo: "Cadastro atualizado", corpo: "A alteração do seu " + NOMES[c.bloco] + " foi concluída.", url: "/vistoria-app/cliente.html" }); } catch (e) {}
+    try { await require("../../lib/push").enviar("cliente:" + c.cpf, { titulo: "Cadastro atualizado", corpo: "A alteração do seu " + NOMES[c.bloco] + " foi concluída.", url: "/cliente" }); } catch (e) {}
   }
   return res;
 }

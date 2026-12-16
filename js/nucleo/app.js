@@ -58035,6 +58035,8 @@ window._gestaoDocBloqueio = function(tipo, status) {
     return "";
   }
   if (!s) return "";
+  // 16/12/2026: cessão de direitos só com o cliente adimplente.
+  if (tipo === "cessao" && /inadimpl/.test(s)) return "A cessão de direitos só pode ser feita com o cliente adimplente.";
   if (tipo === "aditamento" && (quitado || distratado)) {
     return "O aditamento só pode ser feito em contrato ativo (status atual: " + status + ").";
   }
