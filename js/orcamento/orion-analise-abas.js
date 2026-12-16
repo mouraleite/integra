@@ -676,7 +676,11 @@
       const lin = cmp ? (nome, n) => [nome, this.fM(n.orcAno), this.fM(n.ant), this.fV(n.vAnt), this.fP(n.vAnt, n.ant)]
         : (nome, n) => [nome, this.fM(n.orcAno), this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte)];
       const pequeno = (n) => ["orcAno", "orcAte", "pagoAte", "ant"].every((k) => Math.abs(this.kR(n[k])) < 1);
-      const ordN = (l) => l.filter((z) => !pequeno(z.n)).sort((x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.pagoAte - x.n.pagoAte) || (y.n.ant - x.n.ant));
+      // ordem pelo título (16/12/2026): vale em todos os níveis, dentro de cada um
+      const pc = (v, b) => (b && Math.abs(this.C().reais(b)) >= 500 ? v / Math.abs(b) : null);
+      const chaves = [(z) => (z.ar || z.e || z.g || z).nome].concat(cmp ? [(z) => z.n.orcAno, (z) => z.n.ant, (z) => z.n.vAnt, (z) => pc(z.n.vAnt, z.n.ant)]
+        : [(z) => z.n.orcAno, (z) => z.n.orcAte, (z) => z.n.pagoAte, (z) => z.n.v, (z) => pc(z.n.v, z.n.orcAte)]);
+      const ordN = (l) => this.ordPor("area", l.filter((z) => !pequeno(z.n)), chaves, (x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.pagoAte - x.n.pagoAte) || (y.n.ant - x.n.ant));
       const seta = (ab) => `<span class="oab-seta">${ab ? "▾" : "▸"}</span> `;
       const rows = [], areas = this.areasN();
       ordN(areas.map((ar) => ({ ar, n: ar.n }))).forEach(({ ar }) => {
@@ -692,7 +696,7 @@
             const kG = kE + "|" + g.id, abG = !!this.areaAb[kG];
             rows.push(Object.assign(lin(seta(abG) + this.esc(g.nome), ng), { cls: "sub2", on: `${NOME}.abrirNivelArea(${this.esc(JSON.stringify(kG))})`, tit: "Abrir os planos do grupo" }));
             if (!abG) return;
-            this.comDados(ar.dd, () => this.planosDoNoN(g)).forEach((p) => rows.push(Object.assign(lin(this.esc(p.nome), p.n), { cls: "sub3", on: `${NOME}.janelaArea('${ar.id}', ${this.esc(JSON.stringify(String(p.nome)))})`, tit: "Centros, meses e títulos deste plano na área" })));
+            this.ordPor("area", this.comDados(ar.dd, () => this.planosDoNoN(g)), chaves, () => 0).forEach((p) => rows.push(Object.assign(lin(this.esc(p.nome), p.n), { cls: "sub3", on: `${NOME}.janelaArea('${ar.id}', ${this.esc(JSON.stringify(String(p.nome)))})`, tit: "Centros, meses e títulos deste plano na área" })));
           });
         });
       });
@@ -704,7 +708,7 @@
       const nv = this.niveisArea(), podeAbrir = nv.some((l) => l.some((k) => !this.areaAb[k])), podeFechar = nv.some((l) => l.some((k) => this.areaAb[k]));
       return `<div class="oab-nota">Clique na linha para abrir o nível seguinte: área › empresa › grupo do DFC › plano financeiro. No plano, abre a análise rápida (centros, meses e títulos) só da área.${cmp ? ` Orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}).` : ""}
         <span style="float:right;display:flex;gap:6px"><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(1)" ${podeAbrir ? "" : "disabled"} title="Abre o próximo nível de todas as linhas: área › empresa › grupo › plano">+ Abrir um nível</button><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(-1)" ${podeFechar ? "" : "disabled"} title="Fecha o último nível aberto">− Fechar um nível</button></span></div>`
-        + this.card("Por área", this.tab(cab, rows, "oab-casc") + conf, this.uTxt());
+        + this.card("Por área", this.tab(cab, rows, "oab-casc", "area") + conf, this.uTxt());
     },
     /** Árvore (empresa › grupo › centro › plano) de uma área, montada uma vez. */
     arvoreArea(ar) {
