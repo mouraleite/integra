@@ -367,6 +367,13 @@ Proposta aprovada pelo Marcelo em 16/12/2026 ("Proposta – sistema de orçament
   - `participa(ciclo, depId)`, `rotulo(ciclo)`, `somenteLeitura(ciclo)`, `inicioCiclo`, `fimCiclo`, `podeVer()`, `podeEditar()`, constantes `ETAPAS`, `SITUACOES`, `TIPOS`.
   Lançamento e Aprovar devem recusar ciclo `somenteLeitura`.
 
+### Minha área (16/12/2026)
+- Tela em `js/orcamento/orion-novo/orion-novo-minha-area.js` (`OrionNovoMinhaAreaApp`; `pronta: true` em `TELAS`). Não grava nada.
+- Departamento: só os do usuário (e-mail em `usuarios` do cadastro de Departamentos, ativos e não residuais); administrador vê todos; com vários, escolhe na lista (fica em `localStorage["nma-dep"]`). Sem departamento: aviso.
+- Cartões: Orçamento e Forecast (ciclo do departamento: o Aberto/Em aprovação; senão o próximo Planejado; senão o último Fechado; etapa de hoje e prazo; selos dos documentos do ano/versão em `orion_orcamentos`/`orion_forecasts`, sem os Substituídos; forecast pela versão "N+M" na descrição), Justificativas (contagem do mês em `orion_config/orion_novo_justificativas`, que a tela Aprovar/justificativa vai gravar com `departamentoId` e `mes`) e Pendências.
+- "O que falta para mim" (`pendencias`): lançar quando não há documento no ciclo aberto e o lançamento já começou; terminar/enviar Rascunho ou Reaberto (Devolvido quando o último histórico é Em aprovação → Rascunho, com o motivo); aprovar e responder pedido de reabertura para quem aprova (`OrionNovoAprovar.podeAprovar(depId)` quando existir; até lá administrador ou `sub_orion_geral_aprovar_orcamentos_acessar`); aviso de quando começa a próxima etapa. Prazo = fim do lançamento ou da aprovação no ciclo; vencido em vermelho.
+- Linha do tempo das 6 etapas do ciclo vigente. Atalhos: Acompanhamento por área (não muda nesta fase), Orçamentos e forecasts do Órion (até existir `OrionNovoLancamentoApp.irDe`) e Ciclos. Os números do acompanhamento não se repetem aqui.
+
 ### Fase 0: correções rápidas nas telas atuais do Órion (16/12/2026)
 - **"Importado Sienge" só leitura**: `editavel()` em `orion-orcamento-calc.js` (`STATUS_SO_LEITURA`) e `TRAVADOS` em `orion-orcamento-orion.js`. Para mudar, cria-se uma versão nova; a tela mostra o aviso no lugar do Editar. Incluir empreendimento num documento importado dá mensagem própria (`planejarInclusao`).
 - **Quem edita** (`motivoSemEdicao` em `orion-orcamentos.js`, usado por `podeEditarCab`): sem o cadastro de Departamentos carregado, documento sem departamento, departamento fora do cadastro ou **inativo** = edição bloqueada (antes liberava). Administrador continua editando tudo. O motivo aparece ao lado dos botões.
