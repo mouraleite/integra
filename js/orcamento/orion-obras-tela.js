@@ -249,9 +249,6 @@
           ${sec("Indicadores")}
           ${linha(`TIR anual (${suf})`, So((s) => Pc(s.tir)))}${linha(`VPL à TMA (${suf})`, So((s) => neg(s.vpl)))}${linha("VPL / VGV bruto", So((s) => Pc(s.vpl_vgv)))}${linha(`Lucro líquido / VGV bruto (${suf})`, So((s) => Pc(s.lucro_vgv)))}
           ${linha("Exposição / VGV bruto", (r) => semCalc(r) || Pc(fi(r) ? fi(r).exposicao_vgv : k(r).exposicao_caixa_vgv))}
-          ${sec("Empreendimento 100%")}
-          ${linha("Lucro líquido", (r) => semCalc(r) || `<b style="${(k100(r).lucro || 0) < 0 ? "color:#b91c1c" : ""}">${this.R$(k100(r).lucro)}</b>`)}${linha("TIR (a.a.)", (r) => semCalc(r) || this.P(k100(r).tir_anual))}${linha("MTIR (a.a.)", (r) => semCalc(r) || this.P(k100(r).mtir_anual))}
-          ${linha("Payback (mês do fluxo)", (r) => semCalc(r) || (k100(r).sem_exposicao ? "Sem exposição" : this.N(k100(r).payback)))}
           ${sec("Avaliação", "sempre sobre a parte do empreendedor, qualquer que seja a visão escolhida · critérios em Viabilidade › Configurações › Premissas › Critérios de avaliação")}
           ${linha("Pontos de atenção", (r) => { const a = av(r); return typeof a === "string" ? a : `<b>${a.pontos}</b> <span style="font-size:0.7rem;color:#64748b">(TIR <span style="${pontoCor(a.por_indicador.tir)}">${a.por_indicador.tir}</span> · Lucro <span style="${pontoCor(a.por_indicador.lucro_vgv)}">${a.por_indicador.lucro_vgv}</span> · Exp. <span style="${pontoCor(a.por_indicador.exposicao_vgv)}">${a.por_indicador.exposicao_vgv}</span> · Payback <span style="${pontoCor(a.por_indicador.payback)}">${a.por_indicador.payback}</span>)</span>`; })}
           ${linha("Avaliação", (r) => { const a = av(r); return typeof a === "string" ? a : `<span class="oac-badge" style="${corAv[a.avaliacao]}">${a.avaliacao}</span>`; })}
