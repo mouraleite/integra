@@ -149,7 +149,7 @@ function corpoPessoa(pe) {
     <p>Olá${primeiro ? ", " + esc(primeiro) : ""},</p>
     <p>As despesas abaixo, pagas com o cartão de crédito corporativo, ainda não têm título lançado no Sienge. Por favor, lance a nota fiscal em sistema, com a forma de pagamento cartão de crédito${prazo ? " até <b>" + esc(dataBr(prazo)) + "</b>" : ""}.</p>
     <p>Se algum título já foi lançado, responda por favor esse e-mail com a compra e o título do Sienge.</p>
-    ${nNotas ? `<p style="background:#e8f1ec;border-left:3px solid #105436;padding:8px 10px;"><b>${nNotas === 1 ? "1 compra já tem nota fiscal emitida" : nNotas + " compras já têm nota fiscal emitida"}</b> contra a empresa (coluna Nota fiscal). ${nNotas === 1 ? "O DANFE (PDF) da nota segue em anexo" : "Os DANFEs (PDF) das notas seguem em anexo, numa pasta zipada"}: lance ${nNotas === 1 ? "o título" : "os títulos"} com base ${nNotas === 1 ? "nela" : "nelas"}.</p>` : ""}
+    ${nNotas ? `<p style="background:#e8f1ec;border-left:3px solid #105436;padding:8px 10px;">Localizamos que <b>${nNotas === 1 ? "1 compra já tem nota fiscal emitida" : nNotas + " compras já têm nota fiscal emitida"}</b> contra a empresa (coluna Nota fiscal). ${nNotas === 1 ? "O DANFE (PDF) da nota segue em anexo" : "Os DANFEs (PDF) das notas seguem em anexo, numa pasta zipada,"} para lançamento no Sienge.</p>` : ""}
     ${blocos}
     <p style="margin-top:14px;">Obrigado!<br>Financeiro · Moura Leite</p>
     <p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · lista da última conferência da fatura.</p>
