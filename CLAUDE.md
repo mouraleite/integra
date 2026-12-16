@@ -323,3 +323,10 @@ Pedido do Marcelo depois do teste do assistente: o que o assistente precisava ca
   - a antiga "Padrão Aquisição" do Órion foi renomeada "Curva terreno" no cadastro (`orion_config/curvas`, versão 4; ninguém usava o nome antigo);
   - botão "‹ Voltar" (não aparece em Viabilidade › Configurações, onde o editor é a própria tela).
 - Visão Geral do Acompanhamento: saíram os cartões "Em atenção" e "Ruins"; ficam 6 cartões (`oac-kpis6`). A avaliação continua na ficha.
+- Detalhe do empreendimento (16/12/2026, pedidos do Marcelo):
+  - Velocidade de vendas: o mês abre as vendas por plano (faixas de parcelas do gráfico; obra = nº de parcelas do contrato, "Sem plano" sem o dado; Land Bank = unidades do mês × % das condições do plano da viabilidade). `planosDoMes` em `orion-acompanhamento-calc.js`.
+  - Fluxo de caixa: "Exportar Excel" (`exportarFluxo` em `orion-obras-tela.js`): Por ano, Por mês, Lançamentos (`lanc_fluxo` do `calcularCentro`: centro, mês, real/previsto, coluna, grupo, plano; inclui imposto rateado, terreno informado e projeções) e Conferência (diferença 0 conferida em Central Parque e Jardim dos Ipês III). Land Bank: Por ano e Por mês.
+  - Visão de parceria só Empreendedor e Parceiro (abre em Empreendedor) no detalhe e na Viabilidade × realizado; Land Bank sem seletor.
+  - Botão e seletor da Viabilidade × realizado só com viabilidade aprovada ligada (`vvObrasLigadas`; hoje Reserva Altavista I e Jardim dos Ipês III). A ligação é na capa da viabilidade ("Obra vinculada").
+- Ficha da Visão Geral: obra com viabilidade ligada mostra os números da **viabilidade** (`fichaDe` → `fichaViabVisao`), não o Sienge; por isso "Terreno no caixa da obra" sai "—" nela. Viabilidade sem "data base do fluxo" usa `vvInicio` para a data do payback (Jardim dos Ipês III: 05/2032, 69 meses).
+- "Terreno no caixa da obra" (obras sem viabilidade ligada) = saídas dos centros da obra nos grupos AQUISIÇÃO DE NOVAS ÁREAS e REPASSES TERRENISTAS (e grupo/plano com "terreno"), na visão escolhida, + terreno informado em Configurar obras (`classificarSaida`).
