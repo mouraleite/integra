@@ -1937,6 +1937,26 @@ const ComprasPrevisoesApp = {
         || String(a.credor).localeCompare(String(b.credor), "pt-BR")
         || String(a.titulo).localeCompare(String(b.titulo));
     });
+    // Card clicado: os cards somam a lista sem o card; a tabela mostra só as previsões do card.
+    this.state.base = this.state.shown;
+    const card = this.state.card;
+    if (card) this.state.shown = this.state.base.filter((r) => this.rowNoCard(r, card));
+  },
+
+  rowNoCard(r, card) {
+    if (card === "nf") return !!r.nfRec;
+    return r.grupo === card;
+  },
+
+  /** Card clicado: filtra a lista pelas previsões dele (clicar de novo, ou em Títulos/Total, tira o filtro). */
+  filtrarCard(card) {
+    if (!this.state.consulted || this.state.loading) return;
+    const s = this.state;
+    s.card = !card || s.card === card ? "" : card;
+    // Substituídos só existem fora de "Em aberto": troca a situação para Todos.
+    if (s.card === this.GROUPS.SUBSTITUIDOS && (s.status === "aberto" || s.status === "pago" || s.status === "nf")) s.status = "todos";
+    if (s.card === this.GROUPS.PAGOS && s.status !== "pago" && s.status !== "todos") s.status = "todos";
+    this.renderPage();
   },
 
   /* ---------- notas fiscais recebidas (XML da NF-e) ----------
@@ -2092,7 +2112,7 @@ const ComprasPrevisoesApp = {
   },
 
   kpis() {
-    const rows = this.state.shown || [];
+    const rows = this.state.base || this.state.shown || [];
     let total = 0;
     let vencido = 0;
     let prazo = 0;
@@ -2102,7 +2122,7 @@ const ComprasPrevisoesApp = {
     rows.forEach((r) => {
       const v = Number(r.valorAjustado) || 0;
       total += v;
-      if (r.nfRec && !r.nfRec.outroValor) comNf += v;
+      if (r.nfRec) comNf += v;
       if (r.grupo === this.GROUPS.VENCIDOS) vencido += v;
       else if (r.grupo === this.GROUPS.PRAZO) prazo += v;
       else if (r.grupo === this.GROUPS.AVENCER) aVencer += v;
@@ -2420,6 +2440,7 @@ const ComprasPrevisoesApp = {
     this.state.loading = true;
     this.state.error = "";
     this.state.consulted = true;
+    this.state.card = "";
     this.state.parcelasCache = {};
     this.renderPage();
     try {
@@ -2451,7 +2472,9 @@ const ComprasPrevisoesApp = {
     this.state.qTitulo = "";
     this.state.qCredor = "";
     this.state.status = "aberto";
+    this.state.card = "";
     this.state.shown = [];
+    this.state.base = [];
     this.state.allRows = [];
     this.state.billsByTitulo = {};
     this.state.pedidosByTitulo = {};
@@ -2525,14 +2548,17 @@ const ComprasPrevisoesApp = {
     const rows = this.state.shown || [];
     const k = this.kpis();
     if (kpi) {
-      kpi.innerHTML = `
-        <div class="ccom-kpi"><span>Títulos</span><strong>${k.qtd}</strong></div>
-        <div class="ccom-kpi"><span>Total</span><strong>${this.esc(this.money(k.total))}</strong></div>
-        <div class="ccom-kpi"><span>Vencidos</span><strong>${this.esc(this.money(k.vencido))}</strong></div>
-        <div class="ccom-kpi"><span>Prazo insuficiente</span><strong>${this.esc(this.money(k.prazo))}</strong></div>
-        <div class="ccom-kpi"><span>A vencer</span><strong>${this.esc(this.money(k.aVencer))}</strong></div>
-        <div class="ccom-kpi"><span>Substituídos</span><strong>${this.esc(this.money(k.substituido))}</strong></div>
-        <div class="ccom-kpi" style="cursor:pointer;" title="Previsões em aberto com NF recebida do mesmo fornecedor e valor: já dá para lançar o título. Clique para ver só elas." onclick="ComprasPrevisoesApp.filtrarComNf()"><span>Com NF recebida</span><strong>${this.esc(this.money(k.comNf))}</strong></div>`;
+      const card = (id, rotulo, valor, dica) => {
+        return `<div class="ccom-kpi cprev-kpi-clic${id && this.state.card === id ? " is-ativo" : ""}" onclick="ComprasPrevisoesApp.filtrarCard('${id}')"
+          title="${this.esc(id ? (this.state.card === id ? "Tirar o filtro" : dica) : "Mostrar todas as previsões")}"><span>${rotulo}</span><strong>${this.esc(valor)}</strong></div>`;
+      };
+      kpi.innerHTML = card("", "Títulos", String(k.qtd))
+        + card("", "Total", this.money(k.total))
+        + card(this.GROUPS.VENCIDOS, "Vencidos", this.money(k.vencido), "Mostrar só as previsões vencidas")
+        + card(this.GROUPS.PRAZO, "Prazo insuficiente", this.money(k.prazo), "Mostrar só as previsões com prazo insuficiente para lançar")
+        + card(this.GROUPS.AVENCER, "A vencer", this.money(k.aVencer), "Mostrar só as previsões a vencer")
+        + card(this.GROUPS.SUBSTITUIDOS, "Substituídos", this.money(k.substituido), "Mostrar só as previsões substituídas")
+        + card("nf", "Com NF recebida", this.money(k.comNf), "Mostrar só as previsões em aberto com NF recebida do fornecedor (já dá para lançar o título)");
     }
     if (!rows.length) {
       const windows = this.departmentWindows();
@@ -2980,13 +3006,6 @@ const ComprasPrevisoesApp = {
     this.renderNotasInfo();
     this.garantirNotas();
     if (window.lucide) lucide.createIcons();
-  },
-
-  /** Card "Com NF recebida": mostra só as previsões com nota (clicar de novo volta para Em aberto). */
-  filtrarComNf() {
-    if (!this.state.consulted || this.state.loading) return;
-    this.state.status = this.state.status === "nf" ? "aberto" : "nf";
-    this.renderPage();
   },
 
   onPrazoField(day, val) {

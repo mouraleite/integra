@@ -8759,6 +8759,9 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
   min-width: 0;
 }
 .cprev-kpis .ccom-kpi { flex: 1 1 0; min-width: 0; padding: 8px 8px; }
+.cprev-kpis .cprev-kpi-clic { cursor: pointer; transition: box-shadow .15s ease; }
+.cprev-kpis .cprev-kpi-clic:hover { box-shadow: 0 0 0 2px rgba(16,84,54,.25); }
+.cprev-kpis .cprev-kpi-clic.is-ativo { box-shadow: 0 0 0 2px #105436; }
 .cprev-kpis .ccom-kpi span { letter-spacing: 0; }
 .cprev-kpis .ccom-kpi strong {
   font-size: 0.92rem;
