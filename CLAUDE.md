@@ -318,3 +318,8 @@ Pedido do Marcelo depois do teste do assistente: o que o assistente precisava ca
 - Obras sem terreno no caixa (área própria ou permuta: CVA-MRV, Reserva dos Ipês, Morada dos Ipês II) têm payback de 1 a 6 meses após o lançamento e TIR acima de 200%. A ficha mostra a linha "Terreno no caixa da obra" com aviso. **Falta o Marcelo informar o terreno delas em Configurar obras** (os valores são dele).
 - Visão Geral do Acompanhamento: só Empreendedor e Parceiro, abre em Empreendedor (sem parceria = 100% no empreendedor); a seção "Empreendimento 100%" saiu da ficha (pedido do gerente).
 - Observação sem decisão: Reserva do Araçari na visão Empreendedor dá lucro negativo e payback "—". O empreendedor fica com 56% das receitas, 84% do terreno (repasses) e 100% das obras. Conferir a Parametrização de Parceiro.
+- Configurar obras (16/12/2026, pedidos do Marcelo):
+  - a curva do terreno só oferece "À vista" e a **Curva terreno** (`CURVA_TERRENO_ID = 10` em `orion-obras.js`; a curva que a obra já tiver gravada continua aparecendo);
+  - a antiga "Padrão Aquisição" do Órion foi renomeada "Curva terreno" no cadastro (`orion_config/curvas`, versão 4; ninguém usava o nome antigo);
+  - botão "‹ Voltar" (não aparece em Viabilidade › Configurações, onde o editor é a própria tela).
+- Visão Geral do Acompanhamento: saíram os cartões "Em atenção" e "Ruins"; ficam 6 cartões (`oac-kpis6`). A avaliação continua na ficha.
