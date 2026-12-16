@@ -59,6 +59,12 @@
     },
 
     abrir() { this.css(); if (!this.D && !this.carregando) this.carregar(); else this.render(); },
+    /** Abre um lançamento direto (usado pela lista do Lançamento): relê para pegar a situação de agora. */
+    irDoc(id) {
+      this._abrirId = id; this.aberto = null;
+      if (typeof window.switchTab === 'function') window.switchTab(TAB, 'Aprovar (Orçamento e forecast novo)');
+      this.css(); if (!this.carregando) this.carregar();
+    },
 
     async carregar() {
       this.carregando = true; this.erro = ''; this.render();
@@ -68,6 +74,7 @@
         const cad = dep && dep.itens && (dep.itens.departamentos || []).length ? dep.itens : null;
         this.D = { ciclos, cad, docs };
         if (this.aberto) this.aberto = docs.find((x) => x._id === this.aberto._id) || null;
+        if (this._abrirId) { const id = this._abrirId; this._abrirId = null; this.aberto = docs.find((x) => x._id === id) || null; if (this.aberto) { this.carregarOrigem(); this.carregarJust(); } }
       } catch (e) { this.erro = e.message || String(e); }
       this.carregando = false;
       this.render();

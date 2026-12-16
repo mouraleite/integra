@@ -68,6 +68,14 @@
   .nlc-grade col.c-cc { width: 230px; } .nlc-grade col.c-pl { width: 250px; } .nlc-grade col.c-m { width: 82px; }
   .nlc-grade col.c-t { width: 100px; } .nlc-grade col.c-d { width: 92px; } .nlc-grade col.c-obs { width: 160px; } .nlc-grade col.c-x { width: 64px; }
   .nlc-grade td.is-cel { padding: 1px 2px; position: relative; }
+  .nlc-abas { display: flex; gap: 4px; border-bottom: 2px solid #e2e8f0; margin-bottom: 10px; }
+  .nlc-aba { border: 0; background: none; padding: 8px 14px; font: inherit; font-size: 0.84rem; font-weight: 600; color: #475569; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  .nlc-aba.is-on { color: #105436; border-bottom-color: #1b8253; }
+  .nlc-aba span { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: #e2e8f0; font-size: 0.72rem; margin-left: 4px; }
+  .nlc-aba.is-on span { background: #1b8253; color: #fff; }
+  td.nlc-acoes { overflow: visible; text-align: center; white-space: nowrap; }
+  button.nlc-ic { border: 0; background: none; cursor: pointer; color: #64748b; padding: 2px 4px; }
+  button.nlc-ic:hover { color: #1b8253; } button.nlc-ic svg { width: 16px; height: 16px; }
   .nlc-grade td.nlc-sel { background: #dbeafe !important; }
   .nlc-grade td.nlc-fill { background: #dcfce7 !important; }
   .nlc-grade td.nlc-sujo input.nlc-v { background: #fef9c3; }
@@ -212,24 +220,70 @@
       return `<span class="onc-selo ${cor}">${esc(st || '–')}</span>`;
     },
 
+    /** Devolvido = Rascunho cujo último passo do histórico foi Em aprovação → Rascunho. */
+    devolvido(x) { const h = (x.historico || []).slice(-1)[0]; return x.status === 'Rascunho' && !!h && h.de === 'Em aprovação' && h.para === 'Rascunho'; },
+    /** Espera a minha aprovação: Em aprovação ou Reabertura pedida, de departamento que eu aprovo, sem ser o meu próprio envio (administrador: todos). */
+    esperaMinha(x) {
+      const Ap = window.OrionNovoAprovar;
+      if (!Ap || ['Em aprovação', 'Reabertura pedida'].indexOf(x.status) < 0 || !Ap.podeAprovar(x.departamento.id, this.D.cad)) return false;
+      if (ehAdmin()) return true;
+      const env = (x.historico || []).filter((h) => h.acao === 'enviar').pop();
+      return !(x.status === 'Em aprovação' && env && String(env.por).toLowerCase() === email());
+    },
+    setAbaLista(k) { this.abaLista = k; this.render(); },
+    buscarLista(v) {
+      this.buscaLista = v;
+      const q = String(v || '').trim().toLowerCase();
+      document.querySelectorAll('#nlc-lista tbody tr[data-busca]').forEach((tr) => { tr.style.display = !q || tr.getAttribute('data-busca').indexOf(q) >= 0 ? '' : 'none'; });
+    },
+    verHistorico(id) {
+      const x = this.D.docs.find((d) => d._id === id);
+      if (!x || !window.MlJanela) return;
+      const html = `<div class="cc-scroll" style="max-height:60vh"><table class="cc-table is-confortavel"><colgroup><col style="width:130px"><col style="width:190px"><col style="width:120px"><col style="width:200px"><col></colgroup><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Situação</th><th>Motivo / total</th></tr></thead><tbody>
+        ${(x.historico || []).slice().reverse().map((h) => `<tr><td>${esc(dataHoraBr(h.em))}</td><td>${esc(h.por)}</td><td>${esc(h.acao)}</td><td>${esc(h.de || '–')} → ${esc(h.para || '–')}</td><td style="white-space:normal">${esc(h.motivo || '')}${h.total != null ? ` <span class="onc-mini">${C().fmtReais(h.total, true)}</span>` : ''}${(h.celulas || []).length ? ` <span class="onc-mini">· ${h.celulas.length} célula(s) alterada(s)</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+      window.MlJanela.confirmar({ titulo: `Histórico · ${x.departamento.nome} · ${TIPOS_DOC[x.tipo]}`, html, botao: 'Ok', largura: 860 });
+    },
+    /** Novo lançamento copiando este (mesmo departamento e tipo, no ciclo aberto). */
+    async copiarDoc(id) {
+      const x = this.D.docs.find((d) => d._id === id);
+      if (!x) return;
+      this.iniciarNovo();
+      if (!this.novo) return;
+      this.setNovo('depId', String(x.departamento.id)); this.setNovo('tipo', x.tipo);
+      if (!this.novo.cicloId) return;
+      await this.irPasso(2);
+      if (this.novo && this.novo.passo === 2) { this.setNovo('partida', 'novo'); this.setNovo('fonteId', 'novo|' + x._id); }
+    },
+
     htmlLista() {
       const D = this.D, Ci = window.OrionNovoCiclos;
       const meusIds = new Set(D.meus.map((d) => String(d.id)));
       const ciclosVis = D.ciclos.filter((c) => D.meus.some((d) => Ci.participa(c, d.id)));
-      const docs = D.docs.filter((x) => meusIds.has(String(x.departamento && x.departamento.id)))
-        .filter((x) => (!this.filtroCiclo || x.cicloId === this.filtroCiclo) && (!this.filtroDep || String(x.departamento.id) === this.filtroDep))
-        .sort((a, b) => String(b.alterado_em || '').localeCompare(String(a.alterado_em || '')));
+      const filtrados = D.docs.filter((x) => (!this.filtroCiclo || x.cicloId === this.filtroCiclo) && (!this.filtroDep || String(x.departamento.id) === this.filtroDep));
+      const meus = filtrados.filter((x) => meusIds.has(String(x.departamento && x.departamento.id)));
+      const abas = { todos: meus, aprovar: filtrados.filter((x) => this.esperaMinha(x)), devolvidos: meus.filter((x) => this.devolvido(x)) };
+      const aba = abas[this.abaLista] ? this.abaLista : 'todos';
+      const docs = abas[aba].slice().sort((a, b) => String(b.alterado_em || '').localeCompare(String(a.alterado_em || '')));
       const podeNovo = D.meus.length && ciclosVis.some((c) => c.situacao === 'aberto');
+      const q = String(this.buscaLista || '').trim().toLowerCase();
+      const ic = (nome, tit, fn) => `<button type="button" class="nlc-ic" title="${tit}" onclick="event.stopPropagation();${fn}"><i data-lucide="${nome}"></i></button>`;
       const linhas = docs.map((x) => {
-        const c = this.ciclo(x.cicloId);
-        return `<tr class="is-clicavel" tabindex="0" role="button" onclick="OrionNovoLancamentoApp.abrirDoc('${esc(x._id)}')" onkeydown="if(event.key==='Enter')OrionNovoLancamentoApp.abrirDoc('${esc(x._id)}')">
-          <td title="${esc(x.ciclo)}">${esc(c ? Ci.rotulo(c) : x.ciclo || '–')}</td><td title="${esc(x.departamento.nome)}">${esc(x.departamento.nome)}</td>
-          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td class="is-center">${this.seloStatus(x.status)}</td>
+        const c = this.ciclo(x.cicloId), rot = c ? Ci.rotulo(c) : x.ciclo || '–', dev = this.devolvido(x);
+        const abrir = aba === 'aprovar' ? `OrionNovoAprovarApp.irDoc('${esc(x._id)}')` : `OrionNovoLancamentoApp.abrirDoc('${esc(x._id)}')`;
+        const busca = `${rot} ${x.departamento.nome} ${TIPOS_DOC[x.tipo] || x.tipo} ${dev ? 'devolvido' : x.status} ${x.alterado_por || ''}`.toLowerCase();
+        const pode = !this.motivoSemEdicao(x);
+        return `<tr class="is-clicavel" tabindex="0" role="button" data-busca="${esc(busca)}"${q && busca.indexOf(q) < 0 ? ' style="display:none"' : ''} onclick="${abrir}" onkeydown="if(event.key==='Enter')${abrir}">
+          <td title="${esc(x.ciclo)}">${esc(rot)}</td><td title="${esc(x.departamento.nome)}">${esc(x.departamento.nome)}</td>
+          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
           <td class="is-right">${(x.linhas || []).length}</td><td class="is-right">${C().fmtReais(this.total(x.linhas))}</td>
-          <td>${esc(dataHoraBr(x.alterado_em))}<span class="onc-mini">${esc(x.alterado_por || '')}</span></td></tr>`;
+          <td>${esc(dataHoraBr(x.alterado_em))} <span class="onc-mini">${esc(x.alterado_por || '')}</span></td>
+          <td class="nlc-acoes">${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
       }).join('');
-      const vazio = !D.meus.length ? 'Seu e-mail não está em nenhum departamento ativo do cadastro de Departamentos.' : 'Nenhum lançamento ainda.' + (podeNovo ? ' Clique em "Novo lançamento".' : ' Não há ciclo Aberto com o seu departamento em Ciclos.');
-      return `<div class="onc-barra">
+      const vazio = aba === 'aprovar' ? 'Nada esperando a sua aprovação.' : aba === 'devolvidos' ? 'Nenhum lançamento devolvido para ajuste.' : !D.meus.length ? 'Seu e-mail não está em nenhum departamento ativo do cadastro de Departamentos.' : 'Nenhum lançamento ainda.' + (podeNovo ? ' Clique em "Novo lançamento".' : ' Não há ciclo Aberto com o seu departamento em Ciclos.');
+      const abaBt = (k, nome) => `<button type="button" class="nlc-aba${aba === k ? ' is-on' : ''}" onclick="OrionNovoLancamentoApp.setAbaLista('${k}')">${nome} <span>${abas[k].length}</span></button>`;
+      return `<div class="nlc-abas">${abaBt('todos', 'Todos')}${window.OrionNovoAprovar ? abaBt('aprovar', 'Aguardando minha aprovação') : ''}${abaBt('devolvidos', 'Devolvidos')}</div>
+        <div class="onc-barra">
+          <label>Buscar<input type="search" style="height:40px;box-sizing:border-box;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;min-width:220px" value="${esc(this.buscaLista || '')}" placeholder="ciclo, departamento, situação, pessoa" oninput="OrionNovoLancamentoApp.buscarLista(this.value)"></label>
           <label>Ciclo<select onchange="OrionNovoLancamentoApp.filtroCiclo=this.value;OrionNovoLancamentoApp.render()"><option value="">Todos</option>
             ${ciclosVis.map((c) => `<option value="${esc(c.id)}"${c.id === this.filtroCiclo ? ' selected' : ''}>${esc(Ci.rotulo(c))}</option>`).join('')}</select></label>
           ${D.meus.length > 1 ? `<label>Departamento<select onchange="OrionNovoLancamentoApp.filtroDep=this.value;OrionNovoLancamentoApp.render()"><option value="">Todos os meus</option>
@@ -239,10 +293,10 @@
           <button type="button" class="btn btn-primary cc-atualizar" onclick="OrionNovoLancamentoApp.carregar()"><i data-lucide="refresh-cw"></i> Atualizar</button>
           ${podeNovo && this.podeVer() ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.iniciarNovo()"><i data-lucide="plus"></i> Novo lançamento</button>` : ''}
         </div>
-        <div class="cc-scroll"><table class="cc-table is-confortavel">
-          <colgroup><col style="width:22%"><col><col style="width:100px"><col style="width:130px"><col style="width:70px"><col style="width:150px"><col style="width:170px"></colgroup>
-          <thead><tr><th>Ciclo</th><th>Departamento</th><th>Tipo</th><th class="is-center">Situação</th><th class="is-right">Linhas</th><th class="is-right">Total do ano</th><th>Atualizado</th></tr></thead>
-          <tbody>${linhas || `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">${esc(vazio)}</td></tr>`}</tbody>
+        <div class="cc-scroll" id="nlc-lista"><table class="cc-table is-confortavel">
+          <colgroup><col style="width:22%"><col><col style="width:100px"><col style="width:130px"><col style="width:70px"><col style="width:150px"><col style="width:250px"><col style="width:110px"></colgroup>
+          <thead><tr><th>Ciclo</th><th>Departamento</th><th>Tipo</th><th class="is-center">Situação</th><th class="is-right">Linhas</th><th class="is-right">Total do ano</th><th>Última alteração</th><th class="is-center">Ações</th></tr></thead>
+          <tbody>${linhas || `<tr><td colspan="8" style="text-align:center;padding:30px;white-space:normal;">${esc(vazio)}</td></tr>`}</tbody>
         </table></div>`;
     },
 
