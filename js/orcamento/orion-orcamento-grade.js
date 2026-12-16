@@ -278,9 +278,32 @@ Object.assign(window.OrionOrcamentosApp, {
     } catch (err) { e.excel = { erros: [{ linha: "", campo: "", codigo: "", mensagem: "Não consegui ler o arquivo: " + (err.message || err) }], linhas: null, arquivo: f.name }; }
     this.render();
   },
-  excelAplicar() {
+  /** O que a planilha muda na grade (proposta de orçamento, item 19): novas, alteradas (meses abertos ou observação) e que saem. */
+  excelDiferencas(planilha) {
+    const e = this.edicao, trav = this.mesesTravados(this.aberto.cab);
+    const k = (l) => String(l.cc) + "|" + String(l.plano);
+    const atual = new Map(e.linhas.map((l) => [k(l), l])), nova = new Map(planilha.map((l) => [k(l), l]));
+    const novas = [], alteradas = [], saem = [];
+    nova.forEach((l, key) => {
+      const x = atual.get(key);
+      if (!x) return novas.push(l);
+      const muda = l.m.some((v, i) => trav.indexOf(i + 1) < 0 && (Number(v) || 0) !== (Number(x.m[i]) || 0)) || String(l.obs || "") !== String(x.obs || "");
+      if (muda) alteradas.push({ l, x });
+    });
+    atual.forEach((x, key) => { if (!nova.has(key)) saem.push(x); });
+    return { novas, alteradas, saem, travComValor: saem.filter((x) => x.m.some((v, i) => v && trav.indexOf(i + 1) >= 0)) };
+  },
+  async excelAplicar() {
     const e = this.edicao;
     if (!e || !e.excel || !e.excel.linhas) return;
+    const dif = this.excelDiferencas(e.excel.linhas);
+    if (dif.saem.length) {
+      const C = this.C(), tot = dif.saem.reduce((t, x) => t + C.somaMeses(x.m), 0);
+      const texto = `${dif.saem.length} linha(s) da grade não estão na planilha e vão sair (${C.fmtReais(tot, true)} no ano):\n${dif.saem.slice(0, 8).map((x) => `${x.cc} · ${x.plano} ${x.plano_nome || ""}: ${C.fmtReais(C.somaMeses(x.m), true)}`).join("\n")}${dif.saem.length > 8 ? `\n… e mais ${dif.saem.length - 8}` : ""}\n\nAté você clicar em Salvar, dá para voltar com "Desfazer a planilha".`;
+      const ok = window.MlJanela ? await window.MlJanela.confirmar({ titulo: "Aplicar a planilha", texto, botao: "Aplicar", perigo: true }) : window.confirm(texto);
+      if (!ok) return;
+    }
+    e.antesExcel = JSON.parse(JSON.stringify(e.linhas));
     const trav = this.mesesTravados(this.aberto.cab);
     const atual = new Map(e.linhas.map((l) => [String(l.cc) + "|" + String(l.plano), l]));
     // meses travados (fechados) continuam com o valor de hoje, como na digitação
@@ -288,7 +311,15 @@ Object.assign(window.OrionOrcamentosApp, {
     e.linhas = novas.sort((x, y) => String(x.cc).localeCompare(String(y.cc), "pt-BR", { numeric: true }) || String(x.plano).localeCompare(String(y.plano), "pt-BR", { numeric: true }));
     const n = novas.length;
     e.excel = null;
-    e.aviso = `Planilha aplicada na grade: ${n} linha(s). Confira e clique em Salvar para gravar (nada foi gravado ainda).`;
+    e.aviso = `Planilha aplicada na grade: ${n} linha(s) (${dif.novas.length} nova(s), ${dif.alteradas.length} alterada(s), ${dif.saem.length} saíram). Confira e clique em Salvar para gravar (nada foi gravado ainda).`;
+    this.render();
+  },
+  /** Volta a grade como estava antes de aplicar a planilha (só até salvar). */
+  excelDesfazer() {
+    const e = this.edicao;
+    if (!e || !e.antesExcel) return;
+    e.linhas = e.antesExcel; e.antesExcel = null;
+    e.aviso = "A grade voltou a como estava antes da planilha. Nada foi gravado.";
     this.render();
   },
   htmlExcel() {
@@ -307,8 +338,18 @@ Object.assign(window.OrionOrcamentosApp, {
       ${x.erros.length ? `<div style="margin-top:8px;color:#991b1b;font-size:0.78rem"><b>${x.erros.length} erro(s) — nada será importado.</b> Corrija a planilha e envie de novo.</div>
         <div class="cc-scroll" style="max-height:240px;margin-top:6px"><table class="cc-table"><colgroup><col style="width:60px"><col style="width:160px"><col style="width:60px"><col></colgroup><thead><tr><th>Linha</th><th>Campo</th><th>Código</th><th>Mensagem</th></tr></thead>
         <tbody>${x.erros.map((r) => `<tr><td>${this.esc(r.linha)}</td><td>${this.esc(r.campo)}</td><td>${this.esc(r.codigo)}</td><td style="white-space:normal">${this.esc(r.mensagem)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${x.linhas ? `<div style="margin-top:8px;font-size:0.8rem;color:#105436"><b>Planilha válida:</b> ${x.linhas.length} linha(s), total ${C.fmtReais(tot, true)}. Ao aplicar, a grade passa a ter exatamente as linhas da planilha (as que não estão nela saem).
-        <button type="button" class="btn btn-primary" style="height:34px;margin-left:8px" onclick="OrionOrcamentosApp.excelAplicar()">Aplicar na grade</button></div>` : ""}</div>`;
+      ${x.linhas ? this.htmlExcelPrevia(x.linhas, tot) : ""}</div>`;
+  },
+  htmlExcelPrevia(linhas, tot) {
+    const C = this.C(), d = this.excelDiferencas(linhas), f = (v) => C.fmtReais(v, true);
+    const nome = (l) => `${this.esc(l.cc)} · ${this.esc(l.plano)} ${this.esc(l.plano_nome || "")}`;
+    const bloco = (tit, cor, itens, txt) => (itens.length ? `<details style="margin-top:4px"><summary style="cursor:pointer;color:${cor};font-weight:700">${itens.length} ${tit}</summary><div style="font-size:0.74rem;color:#334155;max-height:160px;overflow:auto;padding:4px 0 4px 14px">${itens.slice(0, 60).map(txt).join("<br>")}${itens.length > 60 ? `<br>… e mais ${itens.length - 60}` : ""}</div></details>` : `<div style="color:#64748b">0 ${tit}</div>`);
+    return `<div style="margin-top:8px;font-size:0.8rem;color:#105436"><b>Planilha válida:</b> ${linhas.length} linha(s), total ${f(tot)}. Antes de aplicar, o que muda na grade:
+      ${bloco("linha(s) nova(s)", "#166534", d.novas, (l) => `${nome(l)}: ${f(C.somaMeses(l.m))}`)}
+      ${bloco("linha(s) alterada(s)", "#1d4ed8", d.alteradas, (y) => `${nome(y.l)}: ${f(C.somaMeses(y.x.m))} → ${f(C.somaMeses(y.l.m))}`)}
+      ${bloco("linha(s) que vão sair (não estão na planilha)", "#b91c1c", d.saem, (l) => `${nome(l)}: ${f(C.somaMeses(l.m))}`)}
+      ${d.travComValor.length ? `<div style="color:#92400e;margin-top:4px">${d.travComValor.length} das linhas que saem têm valor em mês fechado.</div>` : ""}
+      <button type="button" class="btn btn-primary" style="height:34px;margin-top:8px" onclick="OrionOrcamentosApp.excelAplicar()">Aplicar na grade</button></div>`;
   },
 
   /* ---------- meses visíveis (Órion: seletor de meses da grade) ---------- */
@@ -373,7 +414,7 @@ Object.assign(window.OrionOrcamentosApp, {
         </div>
       </div>
       ${this.htmlExcel()}
-      ${e.aviso ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem">${this.esc(e.aviso)}</div>` : ""}
+      ${e.aviso ? `<div style="padding:8px 12px;border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:8px;margin-bottom:8px;font-size:0.8rem">${this.esc(e.aviso)}${e.antesExcel ? ` <button type="button" class="btn btn-outline" style="height:30px;margin-left:8px" onclick="OrionOrcamentosApp.excelDesfazer()">Desfazer a planilha</button>` : ""}</div>` : ""}
       <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:0.72rem;color:#64748b">Meses na tela:
         ${C.MESES.map((m, i) => `<button type="button" class="btn ${oc[i] ? "btn-secondary" : "btn-primary"}" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade(${i})">${m}</button>`).join("")}
         <button type="button" class="btn btn-secondary" style="height:26px;padding:0 8px;font-size:0.68rem" onclick="OrionOrcamentosApp.alternarMesGrade('todos')">Todos</button></div>
