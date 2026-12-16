@@ -9,7 +9,8 @@
  * - Os números do acompanhamento não se repetem aqui: os atalhos levam ao Acompanhamento por área (que não muda nesta fase)
  *   e a Orçamentos e forecasts do Órion.
  * Não grava nada. Lê: ciclos (window.OrionNovoCiclos), departamentos (OrionStore "departamentos"),
- * cabeçalhos de orion_orcamentos e orion_forecasts, e orion_novo_justificativas.
+ * os lançamentos novos (orion_novo_lancamentos; decisão do Marcelo de 16/12/2026: na fase de teste a seção nova é separada
+ * dos documentos atuais do Órion) e orion_novo_justificativas.
  * Permissão: sub_orion_novo_minha_area_acessar (administrador sempre).
  */
 (function () {
@@ -35,7 +36,7 @@
 
   const STATUS_COR = {
     'Rascunho': 'is-planejado', 'Reaberto': 'is-planejado', 'Em aprovação': 'is-aprovacao', 'Em Aprovação': 'is-aprovacao',
-    'Solicitação Reabertura': 'is-aprovacao', 'Fechado': 'is-aberto', 'Aprovado': 'is-aberto', 'Importado Sienge': 'is-fechado'
+    'Solicitação Reabertura': 'is-aprovacao', 'Reabertura pedida': 'is-aprovacao', 'Fechado': 'is-aberto', 'Aprovado': 'is-aberto', 'Importado Sienge': 'is-fechado'
   };
   const STATUS_NOME = { 'Fechado': 'Aprovado' };
 
@@ -87,19 +88,18 @@
         const B = window.OrionBanco;
         if (!B || !B.db || !window.OrionStore) throw new Error('O banco do Integra ainda não carregou. Clique em Atualizar em alguns segundos.');
         if (!window.OrionNovoCiclos) throw new Error('A tela de Ciclos não carregou. Recarregue a página.');
-        const lerCab = async (col) => { const out = []; const s = await B.getDocs(B.collection(B.db, col)); s.forEach((d) => out.push(d.data())); return out; };
-        const [ciclos, dep, orc, fc, just] = await Promise.all([
+        const lerCab = async (col) => { const out = []; const s = await B.getDocs(B.collection(B.db, col)); s.forEach((d) => out.push(Object.assign({ _id: d.id }, d.data()))); return out; };
+        const [ciclos, dep, lanc, just] = await Promise.all([
           window.OrionNovoCiclos.lerCiclos(),
           window.OrionStore.ler('departamentos', null),
-          lerCab('orion_orcamentos'),
-          lerCab('orion_forecasts'),
+          lerCab('orion_novo_lancamentos'),
           window.OrionStore.ler('orion_novo_justificativas', []).catch(() => ({ itens: [] }))
         ]);
         const deps = ((dep && dep.itens && dep.itens.departamentos) || []).filter((d) => d.ativo !== false && !d.residual);
         const meu = email();
         const meus = ehAdmin() ? deps : deps.filter((d) => (d.usuarios || []).map((u) => String(u).toLowerCase()).indexOf(meu) >= 0);
         meus.sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-        this.dados = { ciclos, deps, meus, orc, fc, just: (just && just.itens) || [] };
+        this.dados = { ciclos, deps, meus, lanc: lanc.filter((x) => x && !x.excluido), just: (just && just.itens) || [] };
         let pref = ''; try { pref = localStorage.getItem('nma-dep') || ''; } catch (e) { /* sem localStorage */ }
         if (!meus.some((d) => String(d.id) === String(this.dep))) this.dep = meus.some((d) => String(d.id) === pref) ? pref : (meus[0] ? String(meus[0].id) : '');
       } catch (e) { this.erro = e.message || String(e); }
@@ -124,14 +124,10 @@
       return lista.filter((c) => c.situacao === 'fechado').sort((a, b) => String(C.fimCiclo(b)).localeCompare(String(C.fimCiclo(a))))[0] || null;
     },
 
-    /** Documentos do departamento para o ciclo (sem os Substituídos). Forecast: a versão "N+M" do ciclo na descrição. */
+    /** Lançamentos novos do departamento no ciclo (um por tipo: despesas e receitas). */
     docsDe(ciclo, depId) {
       if (!ciclo) return [];
-      const fonte = ciclo.tipo === 'forecast' ? this.dados.fc : this.dados.orc;
-      const ver = ciclo.tipo === 'forecast' ? String(ciclo.versao || '').replace(/\s/g, '') : '';
-      return (fonte || []).filter((c) => String(c.ano) === String(ciclo.ano) && c.status !== 'Substituído' &&
-        String(c.departamento ? c.departamento.id : '') === String(depId) &&
-        (!ver || (String(c.descricao || '').match(/(\d+)\s*\+\s*(\d+)/) || []).slice(1, 3).join('+') === ver));
+      return (this.dados.lanc || []).filter((c) => c.cicloId === ciclo.id && String(c.departamento ? c.departamento.id : '') === String(depId));
     },
 
     seloStatus(st) { return `<span class="onc-selo ${STATUS_COR[st] || 'is-planejado'}">${esc(STATUS_NOME[st] || st || '–')}</span>`; },
@@ -151,12 +147,12 @@
           docs.filter((d) => d.status === 'Rascunho' || d.status === 'Reaberto').forEach((d) => {
             const h = (d.historico || []).slice(-1)[0];
             const devolvido = h && h.para === 'Rascunho' && h.de === 'Em aprovação';
-            out.push({ tipo, txt: devolvido ? `Devolvido para ajuste: ${d.descricao || rot} (${String(d.tipo || '').toLowerCase()})${h.motivo ? ' — "' + h.motivo + '"' : ''}.` : `Terminar e enviar para aprovação: ${d.descricao || rot} (${String(d.tipo || '').toLowerCase()}).`, prazo: lanc.fim, acao: 'lancar', devolvido });
+            out.push({ tipo, txt: devolvido ? `Devolvido para ajuste: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot})${h.motivo ? ' — "' + h.motivo + '"' : ''}.` : `Terminar e enviar para aprovação: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}).`, prazo: lanc.fim, acao: 'lancar', devolvido });
           });
         }
         if (podeAprovar(dep.id)) {
-          docs.filter((d) => d.status === 'Em aprovação' || d.status === 'Em Aprovação').forEach((d) => out.push({ tipo, txt: `Aprovar: ${d.descricao || rot} (${String(d.tipo || '').toLowerCase()}), enviado por ${d.alterado_por || '–'}.`, prazo: apr.fim, acao: 'aprovar' }));
-          docs.filter((d) => d.status === 'Solicitação Reabertura').forEach((d) => out.push({ tipo, txt: `Responder o pedido de reabertura: ${d.descricao || rot}.`, prazo: apr.fim, acao: 'aprovar' }));
+          docs.filter((d) => d.status === 'Em aprovação' || d.status === 'Em Aprovação').forEach((d) => out.push({ tipo, txt: `Aprovar: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}), enviado por ${d.alterado_por || '–'}.`, prazo: apr.fim, acao: 'aprovar' }));
+          docs.filter((d) => d.status === 'Solicitação Reabertura' || d.status === 'Reabertura pedida').forEach((d) => out.push({ tipo, txt: `Responder o pedido de reabertura: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}).`, prazo: apr.fim, acao: 'aprovar' }));
         }
         if (ciclo.situacao === 'planejado' || (ciclo.situacao === 'aberto' && !abriuLanc)) {
           const e = C.etapaAtual(ciclo, hoje);
@@ -179,7 +175,7 @@
       else if (e && (e.status === 'antes' || e.status === 'entre') && e.proxima) etapa = `<div class="nma-lin">Próxima: <b>${esc(e.proxima.nome)}</b> em ${dataBr(e.proxima.inicio)}</div>`;
       else if (e && e.status === 'depois') etapa = `<div class="nma-lin">Calendário encerrado</div>`;
       const docs = this.docsDe(ciclo, dep.id);
-      const dz = docs.length ? `<div class="nma-docs">${docs.map((d) => `<span title="${esc((d.descricao || '') + ' · ' + (d.tipo || ''))}">${this.seloStatus(d.status)}</span>`).join('')}</div><div class="nma-mini">${docs.length} documento(s): ${esc([...new Set(docs.map((d) => String(d.tipo || '').toLowerCase()))].join(', '))}</div>` : `<div class="nma-mini">Nenhum documento de ${esc(dep.nome)} neste ciclo.</div>`;
+      const dz = docs.length ? `<div class="nma-docs">${docs.map((d) => `<span title="${esc(String(d.tipo || '').toLowerCase())}">${this.seloStatus(d.status)}</span>`).join('')}</div><div class="nma-mini">${docs.length} lançamento(s): ${esc([...new Set(docs.map((d) => String(d.tipo || '').toLowerCase()))].join(', '))}</div>` : `<div class="nma-mini">Nenhum lançamento de ${esc(dep.nome)} neste ciclo.</div>`;
       return `<div class="nma-card"><h4>${nome}</h4><div class="nma-big">${esc(C.rotulo(ciclo))} <span class="onc-selo ${S.cls || ''}">${esc(S.nome || '')}</span></div>${etapa}${dz}
         <a onclick="OrionNovoMinhaAreaApp.irLancamento('${tipo}')">Abrir ${nome.toLowerCase()} ›</a></div>`;
     },
@@ -255,7 +251,7 @@
           </table></div></div>
         <div class="nma-bloco"><h3>Atalhos</h3><div class="onc-barra" style="margin:0">
           <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irAcompanhamento()"><i data-lucide="bar-chart-3"></i> Acompanhamento por área</button>
-          <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irLancamento('orcamento')"><i data-lucide="file-spreadsheet"></i> Orçamentos e forecasts</button>
+          <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irLancamento('orcamento')"><i data-lucide="file-spreadsheet"></i> Lançamento</button>
           <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irCiclos()"><i data-lucide="calendar-range"></i> Ciclos</button>
         </div></div>
       </div>`;

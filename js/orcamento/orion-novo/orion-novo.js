@@ -20,7 +20,7 @@
     'orion-novo-minha-area': { titulo: 'Minha área', frase: 'O orçamento e o forecast do seu departamento, do lançamento à aprovação.', pronta: true }, // orion-novo-minha-area.js (16/12/2026)
     // Ciclos já tem tela própria (orion-novo-ciclos.js, 16/12/2026): pronta = true, este arquivo não desenha mais.
     'orion-novo-ciclos': { titulo: 'Ciclos', frase: 'Cadastro dos ciclos de orçamento e de forecast: período, prazos e situação.', pronta: true },
-    'orion-novo-lancamento': { titulo: 'Lançamento', frase: 'Lançamento das premissas e dos valores do ciclo aberto, começando pela folha.' },
+    'orion-novo-lancamento': { titulo: 'Lançamento', frase: 'Lançamento das premissas e dos valores do ciclo aberto, começando pela folha.', pronta: true }, // orion-novo-lancamento.js (16/12/2026)
     'orion-novo-aprovar': { titulo: 'Aprovar', frase: 'Aprovação pelo diretor ou gerente do departamento; administradores aprovam todos.' },
     'orion-novo-central': { titulo: 'Central da Controladoria', frase: 'Acompanhamento de todos os departamentos no ciclo: quem enviou, quem aprovou e o que falta.' }
   };
