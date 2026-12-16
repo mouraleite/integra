@@ -115,7 +115,7 @@
         d.areasRG = RG;
       } catch (e) { d.areasErro = e.message || String(e); }
       d._areasLendo = false;
-      if (this.dadosOrig() === d && this.abaN !== "livre") this.render();
+      if (this.dadosOrig() === d && (this.abaN !== "livre" || (this.areasSel || []).length)) this.render();
     },
     /* ---------- "Comparar com o ano anterior" no ano sem mês pago (pedido do Marcelo, plano aprovado em 15/12/2026) ----------
        Base decidida pelo Marcelo: o ano anterior "real + o último forecast" = pago até o corte daquele ano + a última versão
@@ -260,14 +260,14 @@
        O ano é lido uma vez com todas as áreas permitidas (carregarAreas guarda cada área em d.areas[].dd). Escolher uma
        ou várias áreas junta as linhas dessas áreas num recorte (mesmo formato de this.dados): Todas = o total lido. */
     areasLista() {
-      const d = this.dados;
+      const d = this.dados && this.dados._orig || this.dados; // dentro de um recorte, a lista continua com todas as áreas
       if (!d || !d.areasTodas) return null;
       const k = (n) => Math.abs(this.kR(n || 0)) >= 0.5;
       const ant = d.antFech && d.antFech.porDept;
       return d.areasTodas.filter((ar) => ar.n && (k(ar.n.orcAno) || k(ar.n.pagoAte) || k(ar.n.fc) || (ant && (ant[ar.id] || []).length))).slice().sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR"));
     },
     dadosSel() {
-      const d = this.dados, sel = (this.areasSel || []).map(String);
+      const d = this.dados && this.dados._orig || this.dados, sel = (this.areasSel || []).map(String);
       if (!d || !d.areasTodas || !sel.length) return d;
       const nenhuma = sel[0] === "__nenhum__";
       const l = nenhuma ? [] : d.areasTodas.filter((ar) => sel.indexOf(ar.id) >= 0);
@@ -276,7 +276,10 @@
       if (d._sel && d._sel.k === chave && d._sel.antL === d.antL) return d._sel.dd;
       const cat = (f) => [].concat(...l.map(f));
       const base = Object.assign({}, d, { nfc: cat((ar) => ar.dd.nfc), refL: cat((ar) => ar.dd.refL), real: Object.assign({}, d.real, { alocacoes: cat((ar) => ar.dd.real.alocacoes) }), realDept: true, pagoL: d.pagoL ? cat((ar) => ar.dd.pagoL || []) : null, fcV: null, areas: l, areasTodas: l, _ab: null, _sel: null, _areasCmp: null, _orig: d });
-      if (d.antL && d.antFech) { const la = cat((ar) => d.antFech.porDept[ar.id] || []); base.antL = la; base.antFech = Object.assign({}, d.antFech, { total: la }); } else base.antL = null;
+      base._recorte = l.map((ar) => String(ar.id)); base._orig = d;
+      if (d.antL && d.antFech) { const la = cat((ar) => d.antFech.porDept[ar.id] || []); base.antL = la; base.antFech = Object.assign({}, d.antFech, { total: la }); }
+      else if (d.antL && d.antL.porDept) base.antL = cat((ar) => d.antL.porDept[ar.id] || []); // "Comparar com" da Análise livre (16/12/2026)
+      else base.antL = null;
       const dd = Object.assign({}, base);
       // versões do forecast do recorte: as linhas das áreas escolhidas em cada versão (lidas uma vez, no total)
       Object.defineProperty(dd, "versoes", { configurable: true, get: () => {
@@ -302,6 +305,12 @@
       if (!s || s === this.dados) return fn();
       this.abrirEscopo(s, this.modoA, fn);
     },
+    /* Análise livre (16/12/2026): o campo Área é o mesmo seletor de várias áreas das abas, e a tela usa o mesmo recorte
+       do que já foi lido (não lê de novo ao trocar de área). */
+    htmlAreaLivre() { return this.abaN === "livre" ? this.htmlAreasSel() : null; },
+    ligarAreaLivre() { if (this.abaN === "livre") this.ligarAreasSel(); },
+    /** Nome das áreas escolhidas para os títulos (janela rápida e Análise livre); null = o de antes. */
+    nomeAreasTela() { return (this.areasSel || []).length ? this.nomeAreaRel() : null; },
     htmlAreasSel() {
       const perm = this.deptsPermitidos(), l = this.areasLista();
       const cad = ((this.cadDep && this.cadDep.departamentos) || []).filter((x) => x.ativo !== false && (!perm || perm.indexOf(String(x.id)) >= 0));
@@ -1187,6 +1196,23 @@
     if (d && !this.carregando && d.pagoL && d.brutos && this._anosLidos !== null) this._anosLidos = { [this.chaveLida(Number(d.ano), d.depts, d.tipo, d.empresas)]: d };
     else if (this._anosLidos === null) this._anosLidos = {};
     return calcularVelho.apply(this, arguments);
+  };
+  // Análise livre (16/12/2026): desenha no recorte das áreas escolhidas, como as outras abas (sem ler de novo)
+  const renderVelho = A.render;
+  A.render = function () {
+    if (this.abaN === "livre" && !this._escopo && this.dados) {
+      const d = this.dados;
+      if (!this.carregando && d.brutos && !d.areas && !d._areasLendo && !d.areasErro) setTimeout(() => this.carregarAreas(), 50);
+      const s = this.dadosSel();
+      if (s && s !== d) return this.comDados(s, () => renderVelho.apply(this, arguments));
+    }
+    return renderVelho.apply(this, arguments);
+  };
+  // os títulos da janela, abertos da Análise livre, saem só das áreas escolhidas (o recorte guarda quais são em _recorte)
+  const titulosVelho = A.titulosDoPlano;
+  A.titulosDoPlano = function () {
+    const s = this.abaN === "livre" && !this._escopo ? this.dadosSel() : null;
+    return s && s !== this.dados ? this.comDados(s, () => titulosVelho.apply(this, arguments)) : titulosVelho.apply(this, arguments);
   };
   // fora da Análise livre, "abrir no Detalhamento" vira a análise rápida
   const irDetalheVelho = A.irDetalhe;

@@ -358,7 +358,7 @@ function criarOrionAnalise(cfg) {
     if (!d) return;
     this.carregandoAnt = true; this.render();
     try {
-      const l = await this.lerRealizadoAno(Number(this.ano) - 1, d.empresas, this.deptsFiltro(), d.tipo);
+      const l = await this.lerRealizadoAno(Number(this.ano) - 1, d.empresas, cfg.grupoPermitido ? this.deptsFiltro() || this.idsDeptsCad() : this.deptsFiltro(), d.tipo, !!cfg.grupoPermitido);
       if (req === this._req && this.dados === d) { d.antL = l; d.anoAnt = Number(this.ano) - 1; }
     } catch (e) { this.erro = "Realizado do ano anterior: " + (e.message || String(e)); }
     this.carregandoAnt = false;
@@ -575,6 +575,8 @@ function criarOrionAnalise(cfg) {
     return todas.filter((dir) => lista.filter((d) => d.diretoria === dir).every((d) => perm.indexOf(String(d.id)) >= 0));
   },
 
+  /** Todos os departamentos do cadastro (leitura por departamento com "Todos"). */
+  idsDeptsCad() { const l = ((this.cadDep && this.cadDep.departamentos) || []).map((x) => String(x.id)); return l.length ? l : null; },
   /** Departamentos do filtro: um, ou os da diretoria, ou todos — sempre cortados pelo acesso da pessoa (deptsPermitidos). */
   deptsFiltro() {
     const l = this.deptsFiltroBruto(), perm = this.deptsPermitidos();
@@ -915,7 +917,7 @@ function criarOrionAnalise(cfg) {
       } else brutoRef.forEach((x) => refL.push(...filtra(anoRef, x.c, x.ls)));
       // tela por área com "Comparar com o ano anterior" ligado: o realizado do ano anterior só como valor (antL)
       let antL = null;
-      if (cfg.grupoPermitido && this.comAnt && req === this._req) antL = await this.lerRealizadoAno(ano - 1, empresas, depts, tipo);
+      if (cfg.grupoPermitido && this.comAnt && req === this._req) antL = await this.lerRealizadoAno(ano - 1, empresas, depts || this.idsDeptsCad(), tipo, true); // por departamento: o recorte de áreas usa (16/12/2026)
       // FY no modo Orçado (pedido do Marcelo, 14/12/2026): o realizado é tudo o que já foi pago no ano, inclusive os meses
       // ainda não fechados (mesma regra do realizado do ano anterior); só no ano com meses fechados e abertos
       let pagoL = null;
@@ -1112,7 +1114,7 @@ function criarOrionAnalise(cfg) {
     const empresas = ref ? R.empresasDosCcs([cc]) : [...new Set((d.real.alocacoes || []).filter((a) => String(a.cc) === cc && String(a.plano) === plano).map((a) => String(a.empresa)).filter(Boolean))];
     if (!empresas.length || !(corte >= 1)) return [];
     const res = await R.buscar(ano, corte, empresas);
-    const ms = this.mesesSel(), depts = ref ? (this.cadDep ? this.deptsFiltro() : null) : d.realDept ? this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
+    const ms = this.mesesSel(), depts = ref ? (this.cadDep ? d._recorte || this.deptsFiltro() : null) : d.realDept ? d._recorte || this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
     const lista = res.lista || [];
     const sinal = d.tipo === "RECEITAS" ? 1 : -1;
     return R.detalhe(res, (a) => String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte
@@ -1429,7 +1431,7 @@ function criarOrionAnalise(cfg) {
     this.fecharGrafico();
     const o = document.createElement("div");
     o.className = "oan-gmodal"; o.id = NOME + "-gmodal";
-    const dep = this.dept && this.dept !== "TODOS" ? (((this.cadDep && this.cadDep.departamentos) || []).find((x) => String(x.id) === String(this.dept)) || {}).nome || "" : "Todos os departamentos";
+    const dep = (this.nomeAreasTela && this.nomeAreasTela()) || (this.dept && this.dept !== "TODOS" ? (((this.cadDep && this.cadDep.departamentos) || []).find((x) => String(x.id) === String(this.dept)) || {}).nome || "" : "Todos os departamentos");
     o.innerHTML = `<div class="oan-gmodal-c" role="dialog" aria-label="Gráfico ampliado"><div class="oan-gmodal-h"><b>Evolução mensal · jan a dez/${String(this.ano).slice(2)}${dep ? " · " + this.esc(dep) : ""}</b><span class="oan-res-gf-l">${this.legendaGrafico()}</span><button type="button" title="Fechar (Esc)" onclick="${NOME}.fecharGrafico()">✕</button></div><div class="oan-gmodal-g"><canvas id="${NOME}-graf-g"></canvas></div></div>`;
     o.addEventListener("click", (e) => { if (e.target === o) this.fecharGrafico(); });
     this._escG = (e) => { if (e.key === "Escape") this.fecharGrafico(); };
@@ -2096,7 +2098,7 @@ function criarOrionAnalise(cfg) {
   },
   rotPeriodoRapida(D) {
     const de = this.mesesPeriodo(D) || "—";
-    const dep = this.dept && this.dept !== "TODOS" ? (((this.cadDep && this.cadDep.departamentos) || []).find((x) => String(x.id) === String(this.dept)) || {}).nome || "" : "Todos os departamentos";
+    const dep = (this.nomeAreasTela && this.nomeAreasTela()) || (this.dept && this.dept !== "TODOS" ? (((this.cadDep && this.cadDep.departamentos) || []).find((x) => String(x.id) === String(this.dept)) || {}).nome || "" : "Todos os departamentos");
     if (cfg.grupoPermitido) {
       // remodelagem (12/12/2026): a janela recebe os filtros novos (modo, período, unidade, ano anterior)
       const modo = this.orcXant() ? `Orçado ${this.ano} × ${this.rotAnt(false).replace(/^realizado/, "Realizado")}` : this.modoOrc() ? `Orçado ${this.ano} × Realizado` : `Forecast ${this.rotForecast()} × Orçado ${this.ano}`;
@@ -2325,7 +2327,7 @@ function criarOrionAnalise(cfg) {
     return `<div class="oaf">
       <div class="oaf-topo">
         <div class="oaf-frase">
-          <div class="oaf-linha"><span class="oaf-w">Área</span>${depHtml}<span class="oaf-w">Ano</span>${anoSel}<span class="oaf-w">Plano financeiro</span>${plHtml}<span class="oaf-w">·</span>${modoSeg}${verSel}</div>
+          <div class="oaf-linha"><span class="oaf-w">Área</span>${this.htmlAreaLivre ? this.htmlAreaLivre() : depHtml}<span class="oaf-w">Ano</span>${anoSel}<span class="oaf-w">Plano financeiro</span>${plHtml}<span class="oaf-w">·</span>${modoSeg}${verSel}</div>
           <div class="oaf-linha"><span class="oaf-w">Visão</span><select class="oaf-sel" title="Individual = cheio (100% da empresa); Consolidada = MLDU (% de consolidação do cadastro de Empresas)" onchange="${NOME}.setVisao(this.value)"><option value="individual" ${this.visao !== "consolidada" ? "selected" : ""}>Individual</option><option value="consolidada" ${this.visao === "consolidada" ? "selected" : ""}>Consolidada</option></select><span class="oaf-w">·</span>${unidSeg}<span class="oaf-w">·</span>${antSw}</div>
         </div>
         <div class="oaf-acao">${window.OrionAnaliseIA && d ? window.OrionAnaliseIA.botao() : ""}${maisBtn}${atualizar}</div>
@@ -2349,6 +2351,7 @@ function criarOrionAnalise(cfg) {
     if (window.MlSelectUnico && document.getElementById(NOME + "-dep")) {
       window.MlSelectUnico.bind(NOME + "-dep", { onSelect: (id) => { if (String(id) !== String(this.dept)) this.set("dept", String(id)); } });
     }
+    if (this.ligarAreaLivre) this.ligarAreaLivre(); // tela por área: Área com várias escolhas (16/12/2026)
     const multi = (sufixo, campo, aberto, busca, todos, aoMudar) => {
       if (!window.MlEmpresaFilter || !document.getElementById(NOME + sufixo)) return;
       const atuais = () => (this[campo].length ? this[campo].slice() : todos.slice());
