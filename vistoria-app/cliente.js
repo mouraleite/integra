@@ -1167,7 +1167,7 @@
     const a = Object.assign({ cep: "", rua: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "" }, d.endereco);
     // 11/12/2026: endereço novo só com a foto do comprovante de endereço (vai para o cadastro no Sienge).
     let comprov = null;
-    const htmlComprov = () => `<div class="dd-comp"><b>📷 Comprovante de endereço</b><small class="sub">Obrigatório: conta de luz, água, telefone ou internet dos últimos 3 meses, no seu nome.</small>
+    const htmlComprov = () => `<div class="dd-comp"><b>📷 Comprovante de endereço</b><small class="sub">Obrigatório: conta de luz, água, telefone ou internet dos últimos 3 meses, no seu nome. Tire uma foto ou escolha o arquivo (foto ou PDF de até 3,4 MB).</small>
         ${comprov ? `<div class="ok" style="margin:6px 0">✓ ${esc(comprov.nome)}</div>` : ""}
         <div class="dd-2"><label class="btn sec" style="text-align:center">📷 ${comprov ? "Tirar outra" : "Tirar foto"}<input type="file" id="dd-foto" accept="image/*" capture="environment" hidden></label>
         <label class="btn sec" style="text-align:center">📎 Escolher arquivo<input type="file" id="dd-arq" accept="image/*,application/pdf" hidden></label></div></div>`;
