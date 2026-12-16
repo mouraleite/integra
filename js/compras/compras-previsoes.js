@@ -2245,7 +2245,7 @@ const ComprasPrevisoesApp = {
       const ccLabel = (r.ccId ? r.ccId + " - " : "") + (r.ccNome || "");
       const boleto = x.dup ? `parcela ${this.esc(x.dup.n)}${n.dup && n.dup.length ? "/" + String(n.dup.length).padStart(3, "0") : ""}: ${this.esc(brl(x.dup.v))} · venc. ${this.esc(a.dataBr(x.dup.venc))}`
         : (n.dup && n.dup.length === 1 ? "boleto venc. " + this.esc(a.dataBr(n.dup[0].venc)) : "");
-      return grupo + `<tr class="is-clicavel${r.grupo === this.GROUPS.VENCIDOS ? " is-alerta" : ""}" tabindex="0" role="button" onclick="ComprasPrevisoesApp.openParcelas('${this.esc(r.titulo)}')"
+      return grupo + `<tr class="is-clicavel" tabindex="0" role="button" onclick="ComprasPrevisoesApp.openParcelas('${this.esc(r.titulo)}')"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComprasPrevisoesApp.openParcelas('${this.esc(r.titulo)}');}">
         <td class="is-center">${this.esc(this.fmtDate(r.vencimento))}</td>
         <td class="is-center" title="${this.esc(r.docId + " " + (r.documento || ""))}">${this.esc(r.titulo)}/${this.esc(r.parcela || "—")}</td>
