@@ -127,7 +127,8 @@ const rotas = {
   // 15/12/2026: relatório em PDF avisado pelo push do app. "aviso-pdf" abre pelo token do link (sem login);
   // "aviso-pdf-rotina" (cron, CRON_SECRET) manda o push e prepara os dados do Sienge pedidos.
   "aviso-pdf": require("./_lib/aviso-pdf"),
-  "aviso-pdf-rotina": require("./_lib/aviso-pdf")
+  "aviso-pdf-rotina": require("./_lib/aviso-pdf"),
+  "rotinas-saude": require("./_lib/rotinas-saude")
 };
 
 const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/integra-auth");
@@ -139,7 +140,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude"
 ]);
 
 module.exports.config = {
@@ -212,5 +213,9 @@ module.exports = async function handler(req, res) {
       }
     }
   }
+  // 16/12/2026: Saúde das rotinas: cada cron da Vercel registra início e fim (lib/rotinas-saude.js).
+  const RS = require("../lib/rotinas-saude");
+  if (RS.ehCron(req)) return RS.rodarComRegistro(RS.chaveDe(nome, busca), fn, req, res);
   return fn(req, res);
 };
+

@@ -224,7 +224,12 @@ async function ehAdministrador(email) {
   return !!(u && fold(u.status) === "ATIVO" && /^ADMINISTRADOR( PRINCIPAL)?$/.test(fold(u.perfil)));
 }
 
-module.exports = async function handler(req, res) {
+// 16/12/2026: Saúde das rotinas: o cron registra início e fim (lib/rotinas-saude.js).
+module.exports = function (req, res) {
+  const RS = require("../lib/rotinas-saude");
+  return RS.ehCron(req) ? RS.rodarComRegistro("diagnostico-semanal", handler, req, res) : handler(req, res);
+};
+async function handler(req, res) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   const q = req.query || {};
   try {

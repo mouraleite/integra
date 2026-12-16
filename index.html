@@ -1590,6 +1590,9 @@
             <li data-tab="alertas-popup" data-module="sub_seg_geral_alertas_popup_acessar">
               <a onclick="switchTab('alertas-popup', 'Alertas automáticos')">Alertas automáticos</a>
             </li>
+            <li data-tab="saude-rotinas" data-module="sub_seg_geral_saude_rotinas_acessar">
+              <a onclick="switchTab('saude-rotinas', 'Saúde das rotinas')">Saúde das rotinas</a>
+            </li>
           </ul>
         </li>
         <li class="nav-item nav-group" data-module="mod_suporte">
@@ -1704,7 +1707,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2835 &nbsp;&middot;&nbsp; 16/12/2026
+            v1.0.2836 &nbsp;&middot;&nbsp; 16/12/2026
           </span>
         </div>
       </div>
@@ -4968,6 +4971,10 @@ Promitente comprador(a)</textarea>
 
         <section id="tab-alertas-popup" class="tab-pane" style="display: none;">
           <div id="alertas-popup-root"></div>
+        </section>
+
+        <section id="tab-saude-rotinas" class="tab-pane" style="display: none;">
+          <div id="saude-rotinas-root"></div>
         </section>
 
         <section id="tab-construcao-seguranca" class="tab-pane" style="display: none;">
@@ -9522,18 +9529,19 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2835"></script>
+  <script defer src="js/nucleo/data.js?v=2836"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=219dcb6dbc"></script>
+  <script defer src="js/nucleo/saude-rotinas.js?v=417c477d50"></script>
   <script defer src="js/nucleo/alertas-popup.js?v=a3a99bea31"></script>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=e58b7ca6c7"></script>
+  <script defer src="js/nucleo/app.js?v=c58d578235"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
@@ -9598,7 +9606,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=e84701303c"></script>
+  <script defer src="js/nucleo/config-users.js?v=0b443726ec"></script>
   <script defer src="js/nucleo/suporte.js?v=a0cf9e835f"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
@@ -9744,7 +9752,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-acompanhamento.js?v=e595254b25"></script>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=9296a35830"></script>
   <script defer src="js/orcamento/orion-obras.js?v=db4e6ce568"></script>
-  <script defer src="js/orcamento/orion-obras-tela.js?v=2835"></script>
+  <script defer src="js/orcamento/orion-obras-tela.js?v=2836"></script>
   <script defer src="js/orcamento/viabilidade-config.js?v=88683b6cfe"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=ff9f59751f"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=d2c9dc4adb"></script>

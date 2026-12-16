@@ -177,7 +177,9 @@ module.exports = async function handler(req, res) {
       try { out.risco = await prepararRisco(); } catch (e) { out.riscoErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] risco: " + out.riscoErro); }
       try { out.prv = await prepararPrv(); } catch (e) { out.prvErro = String(e.message || e).slice(0, 200); console.error("[aviso-pdf] prv: " + out.prvErro); }
       out.push = await enviarPendentes();
-      if (out.push.length || out.avare || out.risco || out.prv || out.avareErro || out.riscoErro || out.prvErro) console.log("[aviso-pdf] " + JSON.stringify(out));
+      // 16/12/2026: Saúde das rotinas: push ao ADMINISTRADOR PRINCIPAL quando alguma rotina estoura, dá erro ou não roda.
+      try { const a = await require("../../lib/rotinas-saude").alertar(); if (a.novos) out.rotinas = a; } catch (e) { console.error("[aviso-pdf] rotinas: " + e.message); }
+      if (out.push.length || out.rotinas || out.avare || out.risco || out.prv || out.avareErro || out.riscoErro || out.prvErro) console.log("[aviso-pdf] " + JSON.stringify(out));
       return json(res, 200, out);
     }
     return await abrir(req, res);

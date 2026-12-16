@@ -4264,6 +4264,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "consumo-api": "Consumo de API",
     "usuarios-online": "Usuários online",
     "alertas-popup": "Alertas automáticos",
+    "saude-rotinas": "Saúde das rotinas",
     acessos: "Acessos"
   }
   document.dispatchEvent(new CustomEvent('tabChanged', { detail: tabId }));
@@ -4411,6 +4412,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "consumo-api": "activity",
     "usuarios-online": "users",
     "alertas-popup": "bell",
+    "saude-rotinas": "activity",
     acessos: "key-round"
   };
 
@@ -4760,6 +4762,8 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     if (window.ConsumoApiApp && typeof ConsumoApiApp.init === "function") ConsumoApiApp.init();
   } else if (tabId === "usuarios-online") {
     if (window.UsuariosOnline && typeof UsuariosOnline.init === "function") UsuariosOnline.init();
+  } else if (tabId === "saude-rotinas") {
+    if (window.SaudeRotinasApp) SaudeRotinasApp.init();
   } else if (tabId === "alertas-popup") {
     if (window.AlertasPopupApp && typeof AlertasPopupApp.abrir === "function") AlertasPopupApp.abrir();
   } else if (tabId === "auditoria-login") {
