@@ -394,9 +394,9 @@
 
     /** Departamento do Integra para o departamento do Sienge do título: mesma regra de deptDoRealizado da tela por área
      * (de-para do cadastro por id e nome do Sienge, depois o nome; sem par = Controladoria). */
-    mapaDepartamento() {
+    mapaDepartamento(cadX) {
       const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-      const cad = this.D.cad || {}, porNome = {};
+      const cad = cadX || this.D.cad || {}, porNome = {};
       (cad.departamentos || []).forEach((d) => { porNome[norm(d.nome)] = String(d.id); });
       const resto = porNome[norm('Controladoria')] || '';
       const porSienge = {}, porNomeSienge = {};
@@ -411,24 +411,29 @@
     /** Forecast montado sozinho: meses 1..N = realizado do departamento (títulos do departamento no Sienge, contas da Visão DFC;
      * despesas = contas que começam com 2, com o sinal trocado para positivo; receitas = contas que começam com 1); meses N+1..12
      * = o documento escolhido (ou zero). Lê pelo OrionRealizado.buscarRapidoDept (resumo gravado + o que falta no Sienge). */
-    async montarForecast(n) {
-      const c = this.ciclo(n.cicloId), N = mesesRealizado(c), R = window.OrionRealizado;
+    /** Realizado do departamento (títulos do departamento no Sienge, Visão DFC), jan..ate do ano, em centavos:
+     * Map "cc|plano" → {cc, plano, m[12], obs}. Despesas = contas que começam com 2, sinal trocado para positivo; receitas = 1. */
+    async realizadoDept(ano, ate, depId, tipo, cadX, aviso) {
+      const R = window.OrionRealizado, cad = cadX || this.D.cad || {};
       if (!R || typeof R.buscarRapidoDept !== 'function') throw new Error('A leitura do realizado não está nesta página.');
-      const todosCcs = [...new Set(((this.D.cad && this.D.cad.departamentos) || []).flatMap((d) => d.ccs || []))];
-      const empresas = R.empresasDosCcs(todosCcs);
+      const empresas = R.empresasDosCcs([...new Set((cad.departamentos || []).flatMap((d) => d.ccs || []))]);
       if (!empresas.length) throw new Error('O cadastro de centros de custo ainda não carregou. Abra uma tela do Orçamento e tente de novo.');
-      n.previa = { carregando: true, passo: `Lendo o realizado de jan a ${MESES[N - 1]}/${c.ano} de ${empresas.length} empresa(s). A primeira leitura do ano pode levar alguns minutos.` };
-      this.render();
-      const r = await R.buscarRapidoDept(Number(c.ano), N, empresas);
-      const depDe = this.mapaDepartamento(), desp = n.tipo === 'DESPESAS';
-      const mapa = new Map();
+      if (aviso) aviso(`Lendo o realizado de jan a ${MESES[ate - 1]}/${ano} de ${empresas.length} empresa(s). A primeira leitura do ano pode levar alguns minutos.`);
+      const r = await R.buscarRapidoDept(Number(ano), ate, empresas);
+      const depDe = this.mapaDepartamento(cad), desp = tipo === 'DESPESAS', mapa = new Map();
       (r.alocacoes || []).forEach((a) => {
-        if (a.mes < 1 || a.mes > N || depDe(a.dep) !== String(n.depId)) return;
+        if (a.mes < 1 || a.mes > ate || depDe(a.dep) !== String(depId)) return;
         if (!String(a.plano).startsWith(desp ? '2' : '1')) return;
         const k = a.cc + '|' + a.plano;
         if (!mapa.has(k)) mapa.set(k, { cc: String(a.cc), plano: String(a.plano), m: new Array(12).fill(0), obs: '' });
         mapa.get(k).m[a.mes - 1] += Math.round((Number(a.valor) || 0) * 100) * (desp ? -1 : 1);
       });
+      return mapa;
+    },
+
+    async montarForecast(n) {
+      const c = this.ciclo(n.cicloId), N = mesesRealizado(c);
+      const mapa = await this.realizadoDept(Number(c.ano), N, n.depId, n.tipo, null, (passo) => { n.previa = { carregando: true, passo }; this.render(); });
       if (n.fonteId) {
         const resto = await this.lerLinhasFonte(n.fontes.find((f) => f.id === n.fonteId));
         n.fonteLinhas = clone(resto);
@@ -917,6 +922,6 @@
   };
 
   window.OrionNovoLancamentoApp = App;
-  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, mesesRealizado, listar: () => App.listar(), total: (l) => App.total(l) };
+  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, mesesRealizado, listar: () => App.listar(), total: (l) => App.total(l), realizadoDept: (...x) => App.realizadoDept(...x) };
   document.addEventListener('tabChanged', (e) => { if (e.detail === TAB) App.abrir(); });
 })();

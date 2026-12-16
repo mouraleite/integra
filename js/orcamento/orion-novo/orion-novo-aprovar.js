@@ -8,7 +8,9 @@
  * Fluxo (orion_novo_lancamentos): Em aprovação → Aprovado | Rascunho (devolvido, motivo obrigatório);
  *   Aprovado → Reabertura pedida (a área pede, no Lançamento, com motivo) → Rascunho (reabertura aceita) | Aprovado (recusada).
  * Ciclo Fechado: nada muda. A gravação confere a rev lida (como no Lançamento).
- * Mostra também as justificativas do departamento (só leitura) e a comparação com o ponto de partida do lançamento.
+ * Mostra também as justificativas do departamento (só leitura) e três números (16/12/2026, tela 5 da proposta): total, contra a
+ * versão anterior (campo anterior do lançamento ou o ponto de partida) e contra o realizado do ano anterior (lido sob pedido,
+ * OrionNovoLancamento.realizadoDept), mais as 5 maiores variações com a justificativa da área.
  */
 (function () {
   'use strict';
@@ -109,12 +111,13 @@
         </table></div>`;
     },
 
-    abrirDoc(id) { this.aberto = this.D.docs.find((x) => x._id === id) || null; this.erro = ''; this._origem = null; this.render(); this.carregarOrigem(); },
+    abrirDoc(id) { this.aberto = this.D.docs.find((x) => x._id === id) || null; this.erro = ''; this._origem = null; this._anoAnt = null; this._just = null; this.render(); this.carregarOrigem(); this.carregarJust(); },
     voltar() { this.aberto = null; this.render(); },
 
     /** Totais por linha do ponto de partida (documento do Órion atual ou outro lançamento), para comparar. */
     async carregarOrigem() {
       const a = this.aberto, o = a && a.origem;
+      if (a && a.anterior) { const m = {}; a.anterior.linhas.forEach((l) => { m[l.cc + '|' + l.plano] = (m[l.cc + '|' + l.plano] || 0) + C().somaMeses(l.m || []); }); this._origem = m; return this.render(); }
       if (!o || o.tipo === 'branco' || !o.comValores) return;
       try {
         let linhas = [];
@@ -131,6 +134,50 @@
       } catch (e) { /* comparação é extra: sem ela a tela segue */ }
     },
 
+    /** Justificativas do departamento (para as maiores variações). */
+    async carregarJust() {
+      const a = this.aberto;
+      if (!a || !window.OrionNovoJustificativas) return;
+      try { const l = await window.OrionNovoJustificativas.lista({ departamentoId: a.departamento.id }); if (this.aberto === a) { this._just = l; this.render(); } } catch (e) { /* extra */ }
+    },
+    /** Realizado do ano anterior do departamento (12 meses), sob pedido: a primeira leitura do ano pode levar minutos. */
+    async lerAnoAnterior() {
+      const a = this.aberto;
+      this._anoAnt = { carregando: true, passo: 'Lendo…' }; this.render();
+      try {
+        const m = await L().realizadoDept(Number(a.ano) - 1, 12, a.departamento.id, a.tipo, this.D.cad, (passo) => { if (this.aberto === a) { this._anoAnt = { carregando: true, passo }; this.render(); } });
+        const t = {}; m.forEach((l, k) => { t[k] = C().somaMeses(l.m); });
+        if (this.aberto === a) { this._anoAnt = { t }; this.render(); }
+      } catch (e) { if (this.aberto === a) { this._anoAnt = { erro: e.message || String(e) }; this.render(); } }
+    },
+    htmlNumeros(totT, totO, orig, a) {
+      const pct = (d, b) => (b ? ` (${d >= 0 ? '+' : ''}${(d / Math.abs(b) * 100).toFixed(1).replace('.', ',')}%)` : '');
+      const cor = (d) => (d > 0 ? '#b91c1c' : d < 0 ? '#166534' : '#475569');
+      const card = (tit, val, sub, c) => `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;background:#fff;min-width:220px"><div style="font-size:0.7rem;font-weight:700;color:#64748b;text-transform:uppercase">${tit}</div><div style="font-size:1.15rem;font-weight:700;color:${c || '#105436'}">${val}</div><div class="onc-mini" style="font-size:0.72rem">${sub}</div></div>`;
+      const aa = this._anoAnt, anoA = Number(a.ano) - 1;
+      const totA = aa && aa.t ? Object.values(aa.t).reduce((s, v) => s + v, 0) : null;
+      return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        ${card('Total do ano', C().fmtReais(totT, true), `${(a.linhas || []).length} linha(s)`)}
+        ${orig ? card('Contra a versão anterior', (totT - totO >= 0 ? '+' : '') + C().fmtReais(totT - totO, true) + pct(totT - totO, totO), esc(a.anterior ? a.anterior.rotulo : a.origem.rotulo || ''), cor(totT - totO)) : card('Contra a versão anterior', '–', 'Lançamento sem documento de partida com valores')}
+        ${totA != null ? card(`Contra o realizado de ${anoA}`, (totT - totA >= 0 ? '+' : '') + C().fmtReais(totT - totA, true) + pct(totT - totA, totA), `Realizado ${anoA}: ${C().fmtReais(totA, true)} (títulos do departamento no Sienge)`, cor(totT - totA))
+          : `<div style="border:1px dashed #cbd5e1;border-radius:10px;padding:10px 14px;min-width:220px"><div style="font-size:0.7rem;font-weight:700;color:#64748b;text-transform:uppercase">Contra o realizado de ${anoA}</div>${aa && aa.carregando ? `<div class="onc-mini" style="font-size:0.74rem;max-width:300px">${esc(aa.passo)}</div>` : `${aa && aa.erro ? `<div class="onc-mini" style="color:#b91c1c;font-size:0.72rem">${esc(aa.erro)}</div>` : ''}<button type="button" class="btn btn-outline" style="height:32px;margin-top:4px" onclick="OrionNovoAprovarApp.lerAnoAnterior()">Ler o realizado de ${anoA}</button>`}</div>`}
+      </div>`;
+    },
+    /** As maiores variações contra a versão anterior, com a justificativa da área quando houver (mesmo plano; centro, se informado). */
+    htmlVariacoes(linhas, orig, nc, np) {
+      if (!orig) return '';
+      const vs = new Map();
+      linhas.forEach((l) => { const k = l.cc + '|' + l.plano; vs.set(k, { cc: l.cc, plano: l.plano, d: C().somaMeses(l.m) - (orig[k] || 0) }); });
+      Object.keys(orig).forEach((k) => { if (!vs.has(k)) { const [cc, plano] = k.split('|'); vs.set(k, { cc, plano, d: -orig[k] }); } });
+      const top = [...vs.values()].filter((x) => x.d).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 5);
+      if (!top.length) return '';
+      const js = (this._just || []).filter((j) => !j.excluido);
+      return `<h3 style="font-size:0.9rem;color:#105436;margin:4px 0 6px">Maiores variações contra a versão anterior</h3>
+        <div class="cc-scroll" style="max-height:220px;margin-bottom:10px"><table class="cc-table is-confortavel"><colgroup><col style="width:30%"><col style="width:120px"><col></colgroup><thead><tr><th>Centro · plano</th><th class="is-right">Variação</th><th>Justificativa da área</th></tr></thead><tbody>
+        ${top.map((x) => { const j = js.filter((y) => String(y.plano) === String(x.plano) && (!y.cc || String(y.cc) === String(x.cc))); return `<tr><td title="${esc(nc(x.cc) + ' · ' + np(x.plano))}"><b>${esc(x.cc)}</b> ${esc(np(x.plano) || x.plano)}</td><td class="is-right" style="color:${x.d > 0 ? '#b91c1c' : '#166534'}">${(x.d > 0 ? '+' : '') + C().fmtReais(x.d, true)}</td><td style="white-space:normal">${j.length ? j.map((y) => `<b>${esc(y.causa || '')}</b>: ${esc(y.texto || '')}`).join('<br>') : '<span class="onc-mini">Sem justificativa</span>'}</td></tr>`; }).join('')}
+        </tbody></table></div>`;
+    },
+
     htmlDoc() {
       const a = this.aberto, cad = this.D.cad || {};
       const nc = (c) => (cad.nomesCc && cad.nomesCc[c]) || '', np = (p) => (cad.nomesPlano && cad.nomesPlano[p]) || '';
@@ -144,7 +191,7 @@
         const t = C().somaMeses(l.m), o = orig ? orig[l.cc + '|' + l.plano] || 0 : null;
         return `<tr><td title="${esc(l.cc + ' ' + nc(l.cc))}"><b>${esc(l.cc)}</b> ${esc(nc(l.cc))}</td><td title="${esc(l.plano + ' ' + np(l.plano))}"><b>${esc(l.plano)}</b> ${esc(np(l.plano))}</td>
           ${l.m.map((v) => `<td class="is-right">${v ? C().fmtReais(v, true) : '–'}</td>`).join('')}<td class="is-right"><b>${C().fmtReais(t, true)}</b></td>
-          ${orig ? `<td class="is-right">${C().fmtReais(o, true)}</td><td class="is-right" style="color:${t - o > 0 ? '#b91c1c' : t - o < 0 ? '#166534' : 'inherit'}">${t - o ? C().fmtReais(t - o, true) : '–'}</td>` : ''}
+          ${orig ? `<td class="is-right">${C().fmtReais(o, true)}</td><td class="is-right" style="color:${t - o > 0 ? '#b91c1c' : t - o < 0 ? '#166534' : 'inherit'}">${t - o ? C().fmtReais(t - o, true) : '–'}</td>` : ''}${this._anoAnt && this._anoAnt.t ? `<td class="is-right">${C().fmtReais(this._anoAnt.t[l.cc + '|' + l.plano] || 0, true)}</td>` : ''}
           <td title="${esc(l.obs || '')}">${esc(l.obs || '')}</td></tr>`;
       }).join('');
       const hist = (a.historico || []).slice().reverse().map((h) => `<tr><td>${esc(dataHoraBr(h.em))}</td><td>${esc(h.por)}</td><td>${esc(h.acao)}${h.proprio ? ' <span class="cc-selo-alerta">PRÓPRIO ENVIO</span>' : ''}</td><td>${esc(h.de || '–')} → ${esc(h.para || '–')}</td><td style="white-space:normal">${esc(h.motivo || '')}</td></tr>`).join('');
@@ -161,12 +208,13 @@
         ${ultPedido ? `<div class="onc-aviso is-info">Pedido de reabertura de ${esc(ultPedido.por)} em ${esc(dataHoraBr(ultPedido.em))}: "${esc(ultPedido.motivo)}"</div>` : ''}
         ${mot && ESPERA.indexOf(a.status) >= 0 ? `<div class="onc-aviso is-info">${esc(mot)}</div>` : ''}
         ${ehAdmin() && a.status === 'Em aprovação' && this.enviadoPor(a) === email() ? `<div class="onc-aviso is-info">Você mesmo enviou este lançamento. Como administrador, pode aprovar: fica marcado no histórico.</div>` : ''}
-        ${orig ? `<div class="onc-mini" style="font-size:0.76rem;margin-bottom:6px">Comparação com o ponto de partida (${esc(a.origem.rotulo || '')}): ${C().fmtReais(totO, true)} → ${C().fmtReais(totT, true)} (${totT - totO >= 0 ? '+' : ''}${C().fmtReais(totT - totO, true)}).</div>` : ''}
+        ${this.htmlNumeros(totT, totO, orig, a)}
+        ${this.htmlVariacoes(linhas, orig, nc, np)}
         <div class="cc-scroll nlc-grade"><table class="cc-table">
-          <colgroup><col class="c-cc"><col class="c-pl">${L().MESES.map(() => '<col class="c-m">').join('')}<col class="c-t">${orig ? '<col class="c-t"><col class="c-t">' : ''}<col class="c-obs"></colgroup>
-          <thead><tr><th>Centro de custo</th><th>Plano financeiro</th>${L().MESES.map((m) => `<th class="is-right">${m}</th>`).join('')}<th class="is-right">Total</th>${orig ? '<th class="is-right">Partida</th><th class="is-right">Dif.</th>' : ''}<th>Observação</th></tr></thead>
+          <colgroup><col class="c-cc"><col class="c-pl">${L().MESES.map(() => '<col class="c-m">').join('')}<col class="c-t">${orig ? '<col class="c-t"><col class="c-t">' : ''}${this._anoAnt && this._anoAnt.t ? '<col class="c-t">' : ''}<col class="c-obs"></colgroup>
+          <thead><tr><th>Centro de custo</th><th>Plano financeiro</th>${L().MESES.map((m) => `<th class="is-right">${m}</th>`).join('')}<th class="is-right">Total</th>${orig ? '<th class="is-right">Anterior</th><th class="is-right">Dif.</th>' : ''}${this._anoAnt && this._anoAnt.t ? `<th class="is-right">Real ${Number(a.ano) - 1}</th>` : ''}<th>Observação</th></tr></thead>
           <tbody>${corpo || '<tr><td colspan="16" style="text-align:center;padding:24px">Sem linhas.</td></tr>'}</tbody>
-          <tfoot><tr><td colspan="2">Total</td>${tot.map((v) => `<td class="is-right">${C().fmtReais(v, true)}</td>`).join('')}<td class="is-right">${C().fmtReais(totT, true)}</td>${orig ? `<td class="is-right">${C().fmtReais(totO, true)}</td><td class="is-right">${C().fmtReais(totT - totO, true)}</td>` : ''}<td></td></tr></tfoot>
+          <tfoot><tr><td colspan="2">Total</td>${tot.map((v) => `<td class="is-right">${C().fmtReais(v, true)}</td>`).join('')}<td class="is-right">${C().fmtReais(totT, true)}</td>${orig ? `<td class="is-right">${C().fmtReais(totO, true)}</td><td class="is-right">${C().fmtReais(totT - totO, true)}</td>` : ''}${this._anoAnt && this._anoAnt.t ? `<td class="is-right">${C().fmtReais(Object.values(this._anoAnt.t).reduce((s2, v) => s2 + v, 0), true)}</td>` : ''}<td></td></tr></tfoot>
         </table></div>
         <h3 style="font-size:0.9rem;color:#105436;margin:16px 0 8px">Histórico</h3>
         <div class="cc-scroll" style="max-height:240px"><table class="cc-table is-confortavel"><colgroup><col style="width:130px"><col style="width:200px"><col style="width:200px"><col style="width:220px"><col></colgroup>
