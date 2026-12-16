@@ -193,14 +193,16 @@ const OrionObrasDfcApp = {
       ${window.OrionFiltros.grade([{ campos: [
         window.OrionFiltros.campo("Categoria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('cat', this.value)"><option value="">Todas categorias</option>${[...new Set(todos.map((g) => g.categoria).filter(Boolean))].sort().map((c) => `<option ${c === this.cat ? "selected" : ""}>${this.esc(c)}</option>`).join("")}</select>`),
         window.MlSelectUnico
-          ? `<div class="ofg-f ofg-span2">${MlSelectUnico.html({ id: "odfc-emp", label: "Empreendimento", items: lista.map((g) => ({ id: g.id, label: `${g.cidade} - ${g.nome}` })), selectedId: this.id || "", semId: true, placeholder: "Digite o nome ou escolha na lista..." })}</div>`
-          : window.OrionFiltros.campo("Empreendimento", `<select class="idx-select" onchange="OrionObrasDfcApp.set('id', this.value)">${lista.map((g) => `<option value="${this.esc(g.id)}" ${g.id === this.id ? "selected" : ""}>${this.esc(g.cidade)} - ${this.esc(g.nome)}</option>`).join("")}</select>`, "ofg-span2"),
+          ? `<div class="ofg-f ofg-span3">${MlSelectUnico.html({ id: "odfc-emp", label: "Empreendimento", items: lista.map((g) => ({ id: g.id, label: `${g.cidade} - ${g.nome}` })), selectedId: this.id || "", semId: true, placeholder: "Digite o nome ou escolha na lista..." })}</div>`
+          : window.OrionFiltros.campo("Empreendimento", `<select class="idx-select" onchange="OrionObrasDfcApp.set('id', this.value)">${lista.map((g) => `<option value="${this.esc(g.id)}" ${g.id === this.id ? "selected" : ""}>${this.esc(g.cidade)} - ${this.esc(g.nome)}</option>`).join("")}</select>`, "ofg-span3"),
         window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasDfcApp.set('visao', this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`),
         window.OrionFiltros.campo("Período", window.OrionFiltros.seg([["ano", "Ano", "OrionObrasDfcApp.set('periodo', 'ano')"], ["mes", "Mês", "OrionObrasDfcApp.set('periodo', 'mes')"]], this.periodo)),
-        this.periodo === "mes" && anosDisp.length ? window.OrionFiltros.campo("Anos", `<div class="ofg-chips" style="min-height:40px">${anosDisp.map((a) => `<button type="button" class="btn ${this.anos.indexOf(a) >= 0 ? "btn-primary" : "btn-secondary"}" onclick="OrionObrasDfcApp.alternarAno('${a}')">${a}</button>`).join("")}</div>`, "ofg-span2") : ""] }],
-        `<button type="button" class="btn oac-out" onclick="OrionObrasDfcApp.comoLemos=true;OrionObrasDfcApp.render()">Como lemos estes números</button>
-        <button type="button" class="btn btn-secondary" ${O.carregando || (d && d.viab) ? "disabled" : ""} ${d && d.viab ? `title="Produto do Land Bank: o fluxo vem da viabilidade aprovada, não do Sienge."` : ""} onclick="OrionObrasDfcApp.atualizar()">Atualizar com o Sienge</button>
-        <button type="button" class="btn btn-secondary" onclick="OrionObrasDfcApp.exportar()">Exportar Excel</button>`, { acaoCls: this.periodo === "mes" ? "ofg-acao-linha" : "ofg-acao3" })}
+        this.periodo === "mes" && anosDisp.length ? window.OrionFiltros.campo("Anos", `<div class="ofg-chips" style="min-height:40px">${anosDisp.map((a) => `<button type="button" class="btn ${this.anos.indexOf(a) >= 0 ? "btn-primary" : "btn-secondary"}" onclick="OrionObrasDfcApp.alternarAno('${a}')">${a}</button>`).join("")}</div>`, "ofg-span3") : ""] }],
+        // 16/12/2026 (pedido do Marcelo): barra alinhada: filtros numa linha (empreendimento mais largo), botões na linha de baixo à direita,
+        // no padrão do Acompanhamento (contorno verde; Exportar Excel em verde cheio)
+        `<button type="button" class="btn btn-outline" onclick="OrionObrasDfcApp.comoLemos=true;OrionObrasDfcApp.render()">Como lemos estes números</button>
+        <button type="button" class="btn btn-outline" ${O.carregando || (d && d.viab) ? "disabled" : ""} ${d && d.viab ? `title="Produto do Land Bank: o fluxo vem da viabilidade aprovada, não do Sienge."` : ""} onclick="OrionObrasDfcApp.atualizar()">Atualizar com o Sienge</button>
+        <button type="button" class="btn btn-primary" onclick="OrionObrasDfcApp.exportar()">⬇ Exportar Excel</button>`, { acaoCls: this.periodo === "mes" && anosDisp.length ? "ofg-acao3" : "ofg-acao-linha" })}
       ${corpo}
       ${this.comoLemos ? this.htmlComoLemos(d) : ""}`;
     if (window.MlSelectUnico && document.getElementById("odfc-emp")) {
