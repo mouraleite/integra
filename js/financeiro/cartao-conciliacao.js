@@ -1805,7 +1805,7 @@ const CartaoConciliacaoBase = {
     const f = this.state.filtro;
     const q = this.chave(f.busca);
     r = r || { situacao: "", titulos: [] };
-    if (f.situacao && !semSituacao && !this.bateSituacao(r, f.situacao)) return false;
+    if (f.situacao && !semSituacao && !this.bateSituacao(r, f.situacao, l)) return false;
     if (f.portador && l.portador !== f.portador) return false;
     if (q && this.chave([l.estabelecimento, l.portador, l.final, this.nomeCartao(l), (l.valor / 100).toFixed(2).replace(".", ",")].concat((r.titulos || []).map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
     return true;
@@ -1815,7 +1815,8 @@ const CartaoConciliacaoBase = {
    * Situação do filtro (e do card clicado): "ok" = conciliadas e confirmadas; "sem" = sem título pendente (fora as
    * marcadas "sem título (confirmado)", que têm a opção própria).
    */
-  bateSituacao(r, sit) {
+  bateSituacao(r, sit, l) {
+    if (sit === "nf") return !!(l && this.notaDaCompra(l)) && ((r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "conferir");
     if (sit === "ok") return r.situacao === "ok" || r.situacao === "confirmado";
     if (sit === "sem") return r.situacao === "sem" && r.como !== "semTitulo";
     if (sit === "semConfirmado") return r.como === "semTitulo";
@@ -1833,6 +1834,283 @@ const CartaoConciliacaoBase = {
     s.aba = "conciliar";
     s.filtro.situacao = s.filtro.situacao === sit ? "" : sit;
     this.render();
+  },
+
+  /* ---------- notas fiscais recebidas (XML da NF-e) ---------- */
+  // Formas de pagamento da NF-e (campo tPag).
+  PAG_NFE: { "01": "Dinheiro", "02": "Cheque", "03": "Cartão de crédito", "04": "Cartão de débito", "05": "Crédito loja",
+    "10": "Vale alimentação", "11": "Vale refeição", "12": "Vale presente", "13": "Vale combustível", "14": "Duplicata",
+    "15": "Boleto", "16": "Depósito", "17": "PIX", "18": "Transferência", "19": "Fidelidade", "20": "PIX", "90": "Sem pagamento",
+    "91": "Pagamento posterior", "99": "Outros" },
+  NOTAS_DOC: "notas_recebidas",
+  NOTAS_DIAS: 150,
+
+  /** Notas guardadas (as mesmas para todos os cartões). */
+  notasEstado() {
+    if (!window._cartaoNotas) window._cartaoNotas = { lido: false, carregando: false, lista: [], meta: {} };
+    return window._cartaoNotas;
+  },
+
+  async carregarNotas() {
+    const g = this.notasEstado();
+    if (g.lido || g.carregando) return;
+    g.carregando = true;
+    try {
+      if (window.DadosNucleo) {
+        const snap = await window.DadosNucleo.lerConfig(this.NOTAS_DOC, this.DOC[0]);
+        const d = snap && snap.exists() ? snap.data() || {} : {};
+        g.lista = Object.values(d.notas || {});
+        g.meta = { atualizadoEm: d.atualizadoEm || "", por: d.por || "" };
+      }
+    } catch (e) {
+      console.warn("[Conciliação cartão] notas", e);
+    }
+    g.carregando = false;
+    g.lido = true;
+  },
+
+  /** Lê uma NF-e (XML de nota recebida). Devolve null se não for NF-e. */
+  lerNotaXml(texto) {
+    const doc = new DOMParser().parseFromString(String(texto).replace(/^﻿?\s*<\?xml[^>]*\?>/, ""), "application/xml");
+    const um = (raiz, tag) => { const e = raiz && raiz.getElementsByTagName(tag)[0]; return e ? String(e.textContent || "").trim() : ""; };
+    const inf = doc.getElementsByTagName("infNFe")[0];
+    if (!inf) return null;
+    const emit = inf.getElementsByTagName("emit")[0];
+    const dest = inf.getElementsByTagName("dest")[0];
+    const tot = inf.getElementsByTagName("ICMSTot")[0];
+    const pag = [...inf.getElementsByTagName("detPag")].map((p) => um(p, "tPag")).filter(Boolean);
+    const chave = String(inf.getAttribute("Id") || "").replace(/^NFe/, "");
+    const valor = this.cent(um(tot, "vNF"));
+    if (!chave || !valor) return null;
+    return {
+      chave,
+      numero: um(inf, "nNF"),
+      serie: um(inf, "serie"),
+      data: (um(inf, "dhEmi") || um(inf, "dEmi")).slice(0, 10),
+      emitente: um(emit, "xNome"),
+      razao: um(emit, "xFant"),
+      cnpj: um(emit, "CNPJ") || um(emit, "CPF"),
+      destino: um(dest, "CNPJ") || um(dest, "CPF"),
+      valor,
+      pag: [...new Set(pag)],
+      produto: um(inf, "xProd"),
+      itens: inf.getElementsByTagName("det").length
+    };
+  },
+
+  textoArquivo(bytes) {
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch (e) { return new TextDecoder("iso-8859-1").decode(bytes); }
+  },
+
+  /** Importa XML soltos ou um ZIP com os XML das notas recebidas. Junta com as já guardadas (pela chave da nota). */
+  async aoNotas(input) {
+    const arquivos = input && input.files ? [...input.files] : [];
+    if (input) input.value = "";
+    if (!arquivos.length) return;
+    const g = this.notasEstado();
+    g.lendo = true;
+    g.msg = null;
+    this.render();
+    const novas = [];
+    let ignorados = 0;
+    try {
+      await this.carregarNotas();
+      for (const arq of arquivos) {
+        if (/\.zip$/i.test(arq.name)) {
+          if (!window.JSZip) throw new Error("O leitor de ZIP não carregou. Recarregue a página.");
+          const zip = await window.JSZip.loadAsync(await arq.arrayBuffer());
+          const xmls = Object.values(zip.files).filter((z) => !z.dir && /\.xml$/i.test(z.name));
+          for (const z of xmls) {
+            const n = this.lerNotaXml(this.textoArquivo(await z.async("uint8array")));
+            if (n) novas.push(n); else ignorados++;
+          }
+        } else if (/\.xml$/i.test(arq.name)) {
+          const n = this.lerNotaXml(this.textoArquivo(new Uint8Array(await arq.arrayBuffer())));
+          if (n) novas.push(n); else ignorados++;
+        } else ignorados++;
+      }
+      if (!novas.length) throw new Error("Não achei nenhuma NF-e nos arquivos (envie o ZIP ou os XML das notas).");
+      const mapa = {};
+      g.lista.forEach((n) => { mapa[n.chave] = n; });
+      const antes = Object.keys(mapa).length;
+      novas.forEach((n) => { mapa[n.chave] = n; });
+      // Guarda só os últimos meses: notas antigas já não cruzam com fatura aberta.
+      const corte = this.somarDias(new Date().toISOString().slice(0, 10), -this.NOTAS_DIAS);
+      Object.keys(mapa).forEach((k) => { if (mapa[k].data && mapa[k].data < corte) delete mapa[k]; });
+      const quando = new Date().toISOString();
+      const por = this.usuario();
+      let nuvem = false;
+      try {
+        if (window.DadosNucleo) {
+          await window.DadosNucleo.gravarConfig(this.NOTAS_DOC, { notas: mapa, atualizadoEm: quando, por }, {}, this.DOC[0]);
+          nuvem = true;
+        }
+      } catch (e) {
+        console.warn("[Conciliação cartão] gravar notas", e);
+      }
+      g.lista = Object.values(mapa);
+      g.meta = { atualizadoEm: quando, por };
+      const acresc = Object.keys(mapa).length - antes;
+      g.msg = { erro: !nuvem, texto: novas.length + " nota(s) lida(s), " + Math.max(acresc, 0) + " nova(s)" + (ignorados ? " · " + ignorados + " arquivo(s) que não são NF-e ficaram de fora" : "") + "."
+        + (nuvem ? "" : " Não consegui gravar no banco do Integra: as notas ficam só nesta tela até recarregar.") };
+      this.auditar("CARTAO_NOTAS_IMPORTADAS", novas.length + " NF-e lida(s), " + Math.max(acresc, 0) + " nova(s)");
+    } catch (e) {
+      g.msg = { erro: true, texto: (e && e.message) || String(e) };
+    }
+    g.lendo = false;
+    this.state.aba = "notas";
+    this.render();
+  },
+
+  /** Compras da fatura anterior (fechamento), para cruzar notas do começo do mês. */
+  async carregarFaturaAnterior() {
+    const s = this.state;
+    const venc = s.anterior && s.anterior.vencimento;
+    if (!venc || (s.antFatura && s.antFatura.vencimento === venc) || this._lendoAnt) return;
+    this._lendoAnt = true;
+    const d = await this.lerDoc(this.docFechamento(venc));
+    this._lendoAnt = false;
+    s.antFatura = { vencimento: venc, linhas: ((d && d.fatura && d.fatura.linhas) || []).filter((l) => l.tipo === "compra" && !l.ausente), manual: (d && d.manual) || {}, usados: new Set((d && d.usados) || []) };
+    this.render();
+  },
+
+  empresaDoCnpj(cnpj) {
+    const dig = String(cnpj || "").replace(/\D/g, "");
+    if (!dig) return "";
+    const lista = (window.AppState && (AppState.companies || AppState.cachedCompanies)) || (window.EmpresasState && EmpresasState.companies) || [];
+    const c = lista.find((x) => String(x.cnpj || x.cnpjCpf || "").replace(/\D/g, "") === dig);
+    return c ? String(c.id) : "";
+  },
+
+  /** Nota de uma empresa de outro cartão (quando dá para saber pelo CNPJ) fica fora deste cartão. */
+  notaDoCartao(n) {
+    const emp = this.empresaDoCnpj(n.destino);
+    return !emp || this.empresaDoCartao(emp);
+  },
+
+  /**
+   * Liga cada nota a: compra desta fatura (mesmo valor, até 5 dias), compra da fatura anterior, título ou previsão do
+   * Sienge (mesmo valor e credor parecido ou número da nota no documento). O que sobra: paga com cartão sem compra, ou
+   * outra forma de pagamento.
+   */
+  cruzarNotas(u) {
+    const s = this.state;
+    const g = this.notasEstado();
+    const notas = g.lista.filter((n) => this.notaDoCartao(n));
+    const porNota = {};
+    const porCompra = {};
+    const casar = (compras, onde) => {
+      const pares = [];
+      notas.forEach((n) => {
+        if (porNota[n.chave]) return;
+        compras.forEach((l) => {
+          if (l.valor !== n.valor && l.valor + (l.iof || 0) !== n.valor) return;
+          const dias = this.difDias(l.data, n.data);
+          if (dias > 5) return;
+          pares.push({ n, l, nota: dias + (1 - this.parecido(l.estabelecimento, n.emitente + " " + n.razao)) * 2 });
+        });
+      });
+      pares.sort((a, b) => a.nota - b.nota);
+      const usadas = new Set();
+      pares.forEach((p) => {
+        if (porNota[p.n.chave] || usadas.has(p.l.id)) return;
+        usadas.add(p.l.id);
+        porNota[p.n.chave] = { onde, l: p.l };
+        if (onde === "atual") porCompra[p.l.id] = p.n;
+      });
+    };
+    if (u) casar(u.compras, "atual");
+    if (s.antFatura) casar(s.antFatura.linhas, "anterior");
+    const titulos = (s.sienge && s.sienge.titulos) || [];
+    notas.forEach((n) => {
+      if (porNota[n.chave]) return;
+      const cands = titulos.filter((t) => t.valor === n.valor && (this.parecido(n.emitente + " " + n.razao, t.credor) >= 0.34
+        || (n.numero && new RegExp("(^|\\D)0*" + n.numero + "(\\D|$)").test(t.documento || ""))));
+      const t = cands.find((x) => x.tipo === "previsao" || x.docPrevisao) || cands[0];
+      if (t) porNota[n.chave] = { onde: t.tipo === "previsao" || t.docPrevisao ? "previsao" : "titulo", t };
+      else porNota[n.chave] = { onde: n.pag.indexOf("03") >= 0 ? "cartao" : "outra" };
+    });
+    this._cruz = { notas, porNota, porCompra };
+    return this._cruz;
+  },
+
+  notaDaCompra(l) {
+    return this._cruz && this._cruz.porCompra[l.id];
+  },
+
+  /** Situação da nota no cruzamento (texto, classe do selo e se ainda falta lançar o título). */
+  situacaoNota(n, x, u) {
+    if (x.onde === "atual") {
+      const r = (u && u.res[x.l.id]) || {};
+      if (r.situacao === "ok" || r.situacao === "confirmado") return { grupo: "ok", rot: "Compra conciliada", cls: "ccom-sit ccom-sit-pago" };
+      if (r.como === "semTitulo") return { grupo: "ok", rot: "Compra marcada sem título", cls: "ccom-sit" };
+      if (r.situacao === "anterior") return { grupo: "ok", rot: "Compra lançada na fatura anterior", cls: "ccom-sit" };
+      if (r.situacao === "conferir") return { grupo: "pend", rot: "Compra a conferir", cls: "ccom-sit ccom-sit-prog" };
+      return { grupo: "pend", rot: "Compra sem título: lançar", cls: "cc-selo-alerta" };
+    }
+    if (x.onde === "anterior") {
+      const a = this.state.antFatura || {};
+      const m = a.manual && a.manual[x.l.id];
+      const tem = m && ((m.titulos && m.titulos.length) || m.semTitulo || m.confirmado);
+      return tem ? { grupo: "ok", rot: "Compra da fatura anterior, com título", cls: "ccom-sit ccom-sit-pago" }
+        : { grupo: "pend", rot: "Compra da fatura anterior (venc. " + this.dataBr(a.vencimento) + ")", cls: "ccom-sit ccom-sit-prog" };
+    }
+    if (x.onde === "previsao") return { grupo: "pend", rot: "Previsão no Sienge: trocar por título", cls: "cc-selo-alerta" };
+    if (x.onde === "titulo") return { grupo: "ok", rot: "Título no Sienge", cls: "ccom-sit ccom-sit-pago" };
+    if (x.onde === "cartao") return { grupo: "pend", rot: "Paga com cartão, sem compra nas faturas", cls: "ccom-sit ccom-sit-prog" };
+    return { grupo: "outra", rot: "Outra forma de pagamento", cls: "ccom-sit" };
+  },
+
+  setNotasFiltro(v) {
+    this.state.notasFiltro = v === "__todos" ? "todas" : v;
+    this.render();
+  },
+
+  notasHtml(u) {
+    const s = this.state;
+    const g = this.notasEstado();
+    if (!g.lido) { this.carregarNotas().then(() => this.render()); }
+    if (s.anterior && s.anterior.vencimento && !(s.antFatura && s.antFatura.vencimento === s.anterior.vencimento)) this.carregarFaturaAnterior();
+    const botao = `<label class="btn btn-primary" style="cursor:pointer;">
+        <i data-lucide="${g.lendo ? "loader-2" : "file-up"}"></i> ${g.lendo ? "Lendo as notas..." : "Importar notas recebidas (ZIP ou XML)"}
+        <input type="file" accept=".zip,.xml" multiple hidden ${g.lendo ? "disabled" : ""} onchange="${this.NOME}.aoNotas(this)">
+      </label>`;
+    const c = this.cruzarNotas(u);
+    const linhasN = c.notas.map((n) => ({ n, x: c.porNota[n.chave] })).map((o) => Object.assign(o, { sit: this.situacaoNota(o.n, o.x, u) }));
+    const filtro = s.notasFiltro || "pend";
+    const conta = (gr) => linhasN.filter((o) => o.sit.grupo === gr).length;
+    const lista = linhasN.filter((o) => filtro === "todas" || o.sit.grupo === filtro)
+      .sort((a, b) => a.n.data.localeCompare(b.n.data) || a.n.emitente.localeCompare(b.n.emitente));
+    const datas = g.lista.map((n) => n.data).filter(Boolean).sort();
+    const pagTxt = (n) => n.pag.map((p) => this.PAG_NFE[p] || p).join(", ") || "—";
+    const detalhe = (o) => {
+      const x = o.x;
+      if (x.l) return `${this.esc(x.l.estabelecimento)} · ${this.esc(x.l.portador)} <small class="ccla-fx">•••• ${this.esc(x.l.final)} · ${this.esc(this.dataBr(x.l.data))}</small>`;
+      if (x.t) return `${this.esc(x.t.titulo)}/${this.esc(x.t.parcela)} · ${this.esc(x.t.credor)} <small class="ccla-fx">venc. ${this.esc(this.dataBr(x.t.vencimento))}</small>`;
+      return `<span class="ccla-fx">—</span>`;
+    };
+    const sel = window.MlSelectUnico ? MlSelectUnico.html({ id: this.ROOT + "-nf-filtro", label: "Mostrar", largura: "300px",
+      items: [{ id: "pend", label: "Pendentes de título (" + conta("pend") + ")" }, { id: "ok", label: "Já com título ou conciliadas (" + conta("ok") + ")" }, { id: "outra", label: "Outra forma de pagamento (" + conta("outra") + ")" }],
+      selectedId: filtro === "todas" ? "__todos" : filtro, todos: { id: "__todos", label: "Todas as notas (" + linhasN.length + ")" }, semId: true, semSeta: true }) : "";
+    const corpo = lista.map((o) => `<tr class="${o.sit.grupo === "pend" ? "is-alerta" : ""}">
+        <td class="is-center">${this.esc(this.dataBr(o.n.data))}</td>
+        <td class="is-center">${this.esc(o.n.numero)}</td>
+        <td style="white-space:normal;" title="${this.esc((o.n.razao ? o.n.razao + " · " : "") + "CNPJ " + o.n.cnpj + (o.n.produto ? " · " + o.n.produto : ""))}">${this.esc(o.n.emitente)}${o.n.produto ? ` <small class="ccla-fx">${this.esc(o.n.produto)}${o.n.itens > 1 ? " e mais " + (o.n.itens - 1) : ""}</small>` : ""}</td>
+        <td class="is-right">${this.esc(this.brl(o.n.valor))}</td>
+        <td>${this.esc(pagTxt(o.n))}</td>
+        <td style="white-space:normal;"><span class="${o.sit.cls}" style="white-space:normal;">${this.esc(o.sit.rot)}</span></td>
+        <td style="white-space:normal;">${detalhe(o)}</td>
+      </tr>`).join("");
+    return `<section class="ccon-sobra">
+        <div class="ccon-topo">${botao}<div class="ccla-f-sel">${sel}</div></div>
+        ${g.msg ? `<p class="${g.msg.erro ? "ccla-erro" : "ccla-info"}">${this.esc(g.msg.texto)}</p>` : ""}
+        <p class="ccla-info">${g.lista.length ? g.lista.length + " nota(s) guardada(s), emitidas de " + this.esc(this.dataBr(datas[0])) + " a " + this.esc(this.dataBr(datas[datas.length - 1])) + (g.meta.atualizadoEm ? " · última importação em " + this.esc(this.dataBr(String(g.meta.atualizadoEm).slice(0, 10))) + (g.meta.por ? " por " + this.esc(g.meta.por) : "") : "") + ". "
+          : ""}Cada nota é ligada à compra do cartão de mesmo valor (até 5 dias de diferença), desta fatura ou da anterior${s.antFatura ? " (venc. " + this.esc(this.dataBr(s.antFatura.vencimento)) + ")" : ""}, ou a um título/previsão do Sienge de mesmo valor e fornecedor.${u ? "" : " Busque no Sienge para cruzar com a fatura atual."}</p>
+        ${g.lista.length ? `<div class="cc-scroll"><table class="cc-table">
+          <thead><tr><th class="is-center">Emissão</th><th class="is-center">NF</th><th>Emitente</th><th class="is-right">Valor</th><th>Pagamento na nota</th><th>Cruzamento</th><th>Compra ou título</th></tr></thead>
+          <tbody>${corpo || `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">Nenhuma nota nesse filtro.</td></tr>`}</tbody>
+        </table></div>` : `<div class="tvig-empty">Importe o ZIP com os XML das notas recebidas (emitidas contra a empresa).</div>`}
+      </section>`;
   },
 
   setAba(aba) {
@@ -1868,7 +2146,7 @@ const CartaoConciliacaoBase = {
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
         <td class="is-right">${l.iof ? this.esc(this.brl(l.iof)) : `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
-        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
+        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.notaDaCompra(l) && ((r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "conferir") ? `<small class="ccon-motivo ccon-nf" title="${this.esc(this.notaDaCompra(l).emitente + " · CNPJ " + this.notaDaCompra(l).cnpj)}">NF ${this.esc(this.notaDaCompra(l).numero)} recebida em ${this.esc(this.dataBr(this.notaDaCompra(l).data))}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
       </tr>`;
@@ -2375,6 +2653,7 @@ const CartaoConciliacaoBase = {
       .ccon-sobra h4 small{font-weight:500;color:#64748b;margin-left:6px;}
       .ccon-capa{margin:8px 0 0;font-size:.78rem;color:#64748b;}
       .ccon-abas{margin:0 0 14px;}
+      .ccon-nf{color:#105436;font-weight:600;}
       .ccon-kpi-clic{cursor:pointer;transition:box-shadow .15s ease;}
       .ccon-kpi-clic:hover{box-shadow:0 0 0 2px rgba(16,84,54,.25);}
       .ccon-kpi-clic.is-ativo{box-shadow:0 0 0 2px #105436;}
@@ -2395,6 +2674,7 @@ const CartaoConciliacaoBase = {
       ${item("conciliar", "Conciliar fatura", "list-checks")}
       ${item("sobra", "Títulos do Sienge sem compra na fatura" + (nSobra != null ? " (" + nSobra + ")" : ""), "file-question")}
       ${item("abatimento", "Abatimento de adiantamento", "wallet")}
+      ${item("notas", "Notas fiscais recebidas", "file-text")}
     </div>`;
   },
 
@@ -2456,6 +2736,7 @@ const CartaoConciliacaoBase = {
     else if (s.sienge.buscando) corpo = `<div class="tvig-empty"><span id="${this.ROOT}-progresso">${this.esc(s.sienge.progresso)}</span></div>`;
     else if (!s.sienge.titulos) corpo = `<div class="tvig-empty">${s.sienge.erro ? this.esc(s.sienge.erro) : "Clique em Buscar no Sienge para cruzar a fatura com os títulos."}</div>`;
     else corpo = this.corpoHtml();
+    if (s.aba === "notas" && s.carregado && !s.carregando && !(f && s.sienge.buscando)) corpo = this.notasHtml(f && s.sienge.titulos ? (this._pre || this._ultimo) : null);
     root.innerHTML = `${this.estilos()}
       <div class="search-filter-panel tvig-params ccom-params">
         ${this.abasHtml()}
@@ -2951,6 +3232,10 @@ const CartaoConciliacaoBase = {
     const sel = (id, label, itens, valor, todos) => window.MlSelectUnico
       ? MlSelectUnico.html({ id, label, items: itens, selectedId: valor || "__todos", todos: { id: "__todos", label: todos }, semId: true, semSeta: true })
       : "";
+    if (this.notasEstado().lista.length) this.cruzarNotas(u);
+    else if (!this.notasEstado().lido) this.carregarNotas().then(() => { if (this.notasEstado().lista.length) this.render(); });
+    if (s.anterior && s.anterior.vencimento && this.notasEstado().lista.length && !(s.antFatura && s.antFatura.vencimento === s.anterior.vencimento)) this.carregarFaturaAnterior();
+    const comNf = this.notasEstado().lista.length ? compras.filter((l) => this.bateSituacao(u.res[l.id] || {}, "nf", l)) : [];
     const portadores = [...new Set(u.compras.map((l) => l.portador))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((p) => ({ id: p, label: p }));
     const aba = s.aba || "conciliar";
     if (aba === "sobra") return this.sobraHtml(u);
@@ -2969,12 +3254,13 @@ const CartaoConciliacaoBase = {
         <div ${card("conferir", "ccla-kpi-alerta")}><span>Conferir</span><strong>${conferir.length}</strong><small>${this.esc(this.brl(soma(conferir)))} · soma de títulos, previsão ou valor próximo</small></div>
         <div ${card("sem", "ccon-kpi-erro")}><span>Sem título no Sienge</span><strong>${sem.length}</strong><small>${this.esc(this.brl(soma(sem)))}</small></div>
         ${naAnterior.length ? `<div ${card("anterior", "ccon-kpi-erro")}><span>Lançadas na fatura anterior</span><strong>${naAnterior.length}</strong><small>${this.esc(this.brl(soma(naAnterior)))} · no Sienge com o vencimento de ${this.esc(this.dataBr(naAnterior.map((l) => u.res[l.id].titulos[0].vencimento)[0]))}</small></div>` : ""}
+        ${comNf.length ? `<div ${card("nf", "ccla-kpi-alerta")}><span>Sem título com NF recebida</span><strong>${comNf.length}</strong><small>${this.esc(this.brl(soma(comNf)))} · nota já emitida contra a empresa</small></div>` : ""}
         <div class="ccom-kpi ccon-kpi-clic" onclick="${this.NOME}.setAba('sobra')" title="Abrir a aba Títulos do Sienge sem compra"><span>Títulos cartão sem compra</span><strong>${sobraCartao.length}</strong><small>${this.esc(this.brl(sobraCartao.reduce((n, t) => n + t.valor, 0)))} vencendo em ${this.esc(this.dataBr(s.sienge.vencimento))}</small></div>
       </div>
       <div class="ccon-filtros">
         <div class="ccla-f-sel">${sel("ccon-f-sit", "Situação", [
           { id: "sem", label: "Sem título" }, { id: "conferir", label: "Conferir" }, { id: "anterior", label: "Lançadas na fatura anterior" },
-          { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "estorno", label: "Estornos" }, { id: "tarifa", label: "Tarifas e anuidade" }], s.filtro.situacao, "Todas as situações")}</div>
+          { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "estorno", label: "Estornos" }, { id: "tarifa", label: "Tarifas e anuidade" }].concat(this.notasEstado().lista.length ? [{ id: "nf", label: "Sem título com NF recebida" }] : []), s.filtro.situacao, "Todas as situações")}</div>
         <div class="ccla-f-sel">${sel("ccon-f-port", "Portador", portadores, s.filtro.portador, "Todos os portadores")}</div>
         <div class="ccon-f-busca"><label>Buscar</label><input type="search" id="ccon-busca" class="ccla-campo" placeholder="Estabelecimento, portador, valor, título ou credor..." value="${this.esc(s.filtro.busca)}" oninput="${this.NOME}.setFiltro('busca', this.value)"></div>
         ${certos ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.confirmarCertos()" title="Grava as ${certos} compras conciliadas automaticamente (valor igual e fornecedor parecido)"><i data-lucide="check-check"></i> Confirmar as ${certos} conciliadas</button>` : ""}
