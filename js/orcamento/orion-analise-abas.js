@@ -39,7 +39,7 @@
       if (!ABAS.some((a) => a[0] === k) || (k === "livre" && !this.podeLivre())) k = "resumo";
       const de = this.abaN;
       this.abaN = k;
-      if (k === "area" && alvo != null) this.areaAberta = String(alvo);
+      if (k === "area" && alvo != null) this.areaAb = Object.assign({}, this.areaAb, { [String(alvo)]: true });
       if (k !== "livre" && de === "livre" && this.fixarPadrao()) return;
       this.render();
       const r = this.root(); if (r) r.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -456,6 +456,7 @@
 .oab-t tr.g td{background:#f8fafc;font-weight:600}.oab-t tr.tot td{background:#105436;color:#fff;font-weight:700}.oab-t tr.tot td span{color:#fff!important}.oab-t tr.sub td:first-child{padding-left:22px}.oab-t tr.sub2 td:first-child{padding-left:40px}
 .oab-ng{color:#b91c1c;font-weight:600}.oab-ps{color:#15803d;font-weight:600}.oab-z{color:#94a3b8}.oab-tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#fee2e2;color:#991b1b;font-weight:700;white-space:nowrap}.oab-tn{background:#fef3c7;color:#92400e}
 .oab-nota{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:9px 14px;margin-bottom:12px;font-size:13px;color:#475569}.oab-btn{display:inline-block;padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;margin-right:4px;background:#fff;cursor:pointer}.oab-btn.on{background:#105436;color:#fff;border-color:#105436}
+.oab-btn:disabled{opacity:.45;cursor:default}
 .oab-gr{display:flex;gap:10px;align-items:stretch;padding-top:30px}.oab-col{flex:1;display:flex;flex-direction:column;min-width:0}.oab-bars{flex:1;display:flex;gap:3px;align-items:flex-end}.oab-bo,.oab-bn{flex:1;position:relative;border-radius:3px 3px 0 0;min-height:1px}.oab-bo{background:#cfccc4}.oab-bn{background:#1b8253}.oab-bars em{position:absolute;top:-15px;left:50%;transform:translateX(-50%);font-size:10px;font-style:normal;color:#475569;white-space:nowrap}.oab-bn em{top:-28px;color:#105436;font-weight:700}.oab-m{text-align:center;font-size:12px;color:#64748b;padding:3px 0;border-radius:4px}.oab-nf{background:#fef3c7;color:#92400e}.oab-and{background:#f1f5f9;font-style:italic}.oab-leg{font-size:11px;color:#64748b;margin-top:6px}.oab-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px;vertical-align:-1px}
 .oab-mat td,.oab-mat th{font-size:11px;padding:3px 4px}.oab-mc{line-height:1.15}.oab-mc small{color:#94a3b8}.oab-cr{background:#fee2e2}.oab-cg{background:#dcfce7}.oab-cn{background:#fef3c7}.oab-c0{background:#f1f5f9}.oab-mc.f{color:#94a3b8;font-style:italic}.oab-nfh{background:#fef3c7;color:#92400e!important}.oab-spark{display:flex;gap:1px;align-items:flex-end;height:24px;width:66px}.oab-spark i{flex:1;display:block;min-height:1px}
 .oab-chips{display:flex;gap:6px;flex-wrap:wrap}.oab-chip{padding:7px 14px;border:1px solid #cbd5e1;border-radius:20px;font-size:13px;background:#fff;cursor:pointer}.oab-chip.on{background:#105436;color:#fff;border-color:#105436;font-weight:600}.oab-ev{display:flex;gap:8px;align-items:flex-end;height:200px;padding-top:20px}.oab-evc{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;cursor:pointer}.oab-evb{position:relative;border-radius:4px 4px 0 0;background:#94a3b8;min-height:1px}.oab-evb.on{background:#1b8253}.oab-evb.cp{background:#64748b}.oab-evb em{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:11px;font-style:normal;color:#334155;white-space:nowrap}.oab-evc span{font-size:11px;color:#64748b;margin-top:3px}
@@ -615,35 +616,95 @@
       IA.enviar("Monte a pauta da reunião de resultado: os 3 itens que mais precisam de explicação, com os números e a justificativa provável de cada um, e gere o relatório em PDF.");
     },
 
-    /* ---------------- Por área ---------------- */
+    /* ---------------- Por área: Área › Empresa › Grupo do DFC › Plano (15/12/2026) ---------------- */
     abaArea() {
       const d = this.dados;
       if (!d.areas) return `<div class="oab-car">${d.areasErro ? "Não consegui separar por área: " + this.esc(d.areasErro) : "Separando por área… Na primeira vez do dia pode levar alguns minutos (lê o departamento de cada título no Sienge)."}</div>`;
-      const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total), cmp = this.cmp();
-      const temFc = !!b.f && !cmp;
-      const cab = cmp ? ["Área", `Orçado ${this.ano}`, this.esc(this.colAnt()), "Var.", "%"] : ["Área", "Orçado do ano"].concat(temFc ? ["Forecast"] : []).concat([`Orçado até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%", "Saldo do ano", "Fechamento estimado"]);
+      const b = this.baseAbas(), t = this.nums(b.o.a.total, null), cmp = this.cmp(), m = this.mesAte();
+      const cab = cmp ? ["Área › empresa › grupo › plano", `Orçado ${this.ano}`, this.esc(this.colAnt()), "Var.", "%"] : ["Área › empresa › grupo › plano", "Orçado do ano", m ? `Orç. até ${m}` : "Orç. até", m ? `Realizado até ${m}` : "Realizado", "Var.", "%"];
       const lin = cmp ? (nome, n) => [nome, this.fM(n.orcAno), this.fM(n.ant), this.fV(n.vAnt), this.fP(n.vAnt, n.ant)]
-        : (nome, n) => [nome, this.fM(n.orcAno)].concat(temFc ? [this.fM(n.fc)] : []).concat([this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte), this.fM(n.saldo), this.fM(n.fech)]);
+        : (nome, n) => [nome, this.fM(n.orcAno), this.fM(n.orcAte), this.fM(n.pagoAte), this.fV(n.v), this.fP(n.v, n.orcAte)];
+      const pequeno = (n) => ["orcAno", "orcAte", "pagoAte", "ant"].every((k) => Math.abs(this.kR(n[k])) < 1);
+      const ordN = (l) => l.filter((z) => !pequeno(z.n)).sort((x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.pagoAte - x.n.pagoAte) || (y.n.ant - x.n.ant));
+      const seta = (ab) => `<span class="oab-seta">${ab ? "▾" : "▸"}</span> `;
       const rows = [], areas = this.areasN();
-      areas.slice().sort((x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.ant - x.n.ant)).forEach((ar) => {
-        const ab = this.areaAberta === ar.id;
-        rows.push(Object.assign(lin(`<span class="oab-seta" title="Ver os planos na tabela" onclick="event.stopPropagation();${NOME}.abrirArea('${ar.id}')">${ab ? "▾" : "▸"}</span> ${this.esc(ar.nome)}`, ar.n), { on: `${NOME}.janelaArea('${ar.id}')`, cls: ab ? "g" : "", tit: "Abrir a análise rápida da área (planos › centros › meses › títulos)" }));
-        if (ab) {
-          const D = this.planosArea(ar);
-          (D.dims.plano.todos || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 12).forEach((x) => {
-            rows.push(Object.assign(cmp ? [this.esc(x.nome) + this.tags(x), this.fM(x.ref), this.fM(x.rb), this.fV(x.v), this.fP(x.v, x.rb)] : [this.esc(x.nome) + this.tags(x), ""].concat(temFc ? [""] : []).concat([this.fM(x.rb), this.fM(x.n), this.fV(x.v), this.fP(x.v, x.rb), "", ""]), { cls: "sub", on: `${NOME}.janelaArea('${ar.id}', ${this.esc(JSON.stringify(String(x.nome)))})`, tit: "Centros, meses e títulos deste plano na área" }));
+      ordN(areas.map((ar) => ({ ar, n: ar.n }))).forEach(({ ar }) => {
+        const kA = ar.id, abA = !!this.areaAb[kA];
+        rows.push(Object.assign(lin(seta(abA) + `<b>${this.esc(ar.nome)}</b>`, ar.n), { on: `${NOME}.abrirNivelArea('${kA}')`, cls: abA ? "g" : "", tit: "Abrir as empresas da área" }));
+        if (!abA) return;
+        const a = this.arvoreArea(ar);
+        ordN((a.empresas || []).map((e) => ({ e, n: this.comDados(ar.dd, () => this.nums(e, null)) }))).forEach(({ e, n }) => {
+          const kE = kA + "|" + e.id, abE = !!this.areaAb[kE];
+          rows.push(Object.assign(lin(seta(abE) + this.esc(this.nomeCurto(e.nome)), n), { cls: "sub", on: `${NOME}.abrirNivelArea(${this.esc(JSON.stringify(kE))})`, tit: "Abrir os grupos do DFC" }));
+          if (!abE) return;
+          ordN((e.filhos || []).filter((g) => g.tipo === "grupo").map((g) => ({ g, n: this.comDados(ar.dd, () => this.nums(g, null)) }))).forEach(({ g, n: ng }) => {
+            const kG = kE + "|" + g.id, abG = !!this.areaAb[kG];
+            rows.push(Object.assign(lin(seta(abG) + this.esc(g.nome), ng), { cls: "sub2", on: `${NOME}.abrirNivelArea(${this.esc(JSON.stringify(kG))})`, tit: "Abrir os planos do grupo" }));
+            if (!abG) return;
+            this.comDados(ar.dd, () => this.planosDoNoN(g)).forEach((p) => rows.push(Object.assign(lin(this.esc(p.nome), p.n), { cls: "sub3", on: `${NOME}.janelaArea('${ar.id}', ${this.esc(JSON.stringify(String(p.nome)))})`, tit: "Centros, meses e títulos deste plano na área" })));
           });
-        }
+        });
       });
       const soma = areas.reduce((s, ar) => { Object.keys(ar.n).forEach((k) => { s[k] = (s[k] || 0) + (ar.n[k] || 0); }); return s; }, {});
       rows.push(Object.assign(lin("<b>Total</b>", t), { cls: "tot" }));
-      const k2 = cmp ? "ant" : "pagoAte", r2 = cmp ? this.colAnt() : "pago";
+      const k2 = cmp ? "ant" : "pagoAte", r2 = cmp ? this.colAnt() : "realizado";
       const dif = Math.abs(this.kR(soma.orcAno - t.orcAno)) + Math.abs(this.kR(soma[k2] - t[k2]));
       const conf = dif >= 1 ? `<p class="oab-mini" style="color:#b45309">Atenção: a soma das áreas difere do total em R$ ${Math.round(dif).toLocaleString("pt-BR")} mil (orçado ${this.fM(soma.orcAno)} × ${this.fM(t.orcAno)}; ${this.esc(r2)} ${this.fM(soma[k2])} × ${this.fM(t[k2])}).</p>` : `<p class="oab-mini">Soma das áreas = total ✓</p>`;
-      if (cmp) return `<div class="oab-nota">Uma linha por área: orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}). Clique na área para a análise rápida; a seta ▸ mostra os planos aqui na tabela. Áreas sem orçado em ${this.esc(this.ano)} aparecem com “–”.</div>`
-        + this.card("Áreas", this.tab(cab, rows) + conf, this.uTxt());
-      return `<div class="oab-nota">Uma linha por área. Clique na área para abrir a análise rápida (planos › centros › meses › títulos, só da área); a seta ▸ mostra os planos aqui na tabela. <b>Saldo do ano</b> = orçado do ano − pago; quando o saldo vem de obra atrasada, não é folga para gastar.</div>`
-        + this.card("Áreas", this.tab(cab, rows) + conf, this.uTxt());
+      const nv = this.niveisArea(), podeAbrir = nv.some((l) => l.some((k) => !this.areaAb[k])), podeFechar = nv.some((l) => l.some((k) => this.areaAb[k]));
+      return `<div class="oab-nota">Clique na linha para abrir o nível seguinte: área › empresa › grupo do DFC › plano financeiro. No plano, abre a análise rápida (centros, meses e títulos) só da área.${cmp ? ` Orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}).` : ""}
+        <span style="float:right;display:flex;gap:6px"><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(1)" ${podeAbrir ? "" : "disabled"} title="Abre o próximo nível de todas as linhas: área › empresa › grupo › plano">+ Abrir um nível</button><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(-1)" ${podeFechar ? "" : "disabled"} title="Fecha o último nível aberto">− Fechar um nível</button></span></div>`
+        + this.card("Por área", this.tab(cab, rows, "oab-casc") + conf, this.uTxt());
+    },
+    /** Árvore (empresa › grupo › centro › plano) de uma área, montada uma vez. */
+    arvoreArea(ar) {
+      if (!ar._a) ar._a = this.comDados(ar.dd, () => this.comModo("orcado", () => this.montar()));
+      return ar._a;
+    },
+    /** Planos de um nó somados pelo código (os centros do meio somem), com os números do Resumo. */
+    planosDoNoN(no) {
+      const out = {};
+      const anda = (l) => (l || []).forEach((y) => {
+        if (y.tipo === "plano") { const n = this.nums(y, null), k = y.codigo || y.nome; const o = out[k] = out[k] || { nome: this.nomePlanoAbas(k), n: {} }; Object.keys(n).forEach((q) => { if (typeof n[q] === "number") o.n[q] = (o.n[q] || 0) + n[q]; }); return; }
+        anda(y.filhos);
+      });
+      anda(no && no.filhos);
+      const peq = (n) => ["orcAno", "orcAte", "pagoAte", "ant"].every((k) => Math.abs(this.kR(n[k])) < 1);
+      return Object.values(out).filter((p) => !peq(p.n)).sort((x, y) => (y.n.orcAno - x.n.orcAno) || (y.n.pagoAte - x.n.pagoAte));
+    },
+    /** Chaves das linhas que podem abrir, por nível, só as visíveis: [áreas, empresas das áreas abertas, grupos das empresas abertas]. */
+    niveisArea() {
+      const ab = this.areaAb, n1 = [], n2 = [], n3 = [];
+      (this.areasN() || []).forEach((ar) => {
+        n1.push(String(ar.id));
+        if (!ab[ar.id]) return;
+        (this.arvoreArea(ar).empresas || []).forEach((e) => {
+          const kE = ar.id + "|" + e.id; n2.push(kE);
+          if (!ab[kE]) return;
+          (e.filhos || []).filter((g) => g.tipo === "grupo").forEach((g) => n3.push(kE + "|" + g.id));
+        });
+      });
+      return [n1, n2, n3];
+    },
+    /** Abre ou fecha um nível de cada vez (16/12/2026, no lugar de "Recolher tudo"). */
+    nivelArea(dir) {
+      const nv = this.niveisArea(), ab = Object.assign({}, this.areaAb);
+      if (dir > 0) { const l = nv.find((x) => x.some((k) => !ab[k])); if (l) l.forEach((k) => { ab[k] = true; }); }
+      else { const l = nv.slice().reverse().find((x) => x.some((k) => ab[k])); if (l) l.forEach((k) => { delete ab[k]; }); }
+      this.areaAb = ab;
+      this.renderParado();
+    },
+    abrirNivelArea(k) {
+      if (k === "*") { const l = this.areasN() || [], todas = l.every((ar) => this.areaAb[ar.id]); this.areaAb = {}; if (!todas) l.forEach((ar) => { this.areaAb[ar.id] = true; }); }
+      else this.areaAb = Object.assign({}, this.areaAb, { [k]: !this.areaAb[k] });
+      this.renderParado();
+    },
+    /** Redesenha sem a tela pular (guarda e devolve a rolagem da página e das tabelas). */
+    renderParado() {
+      const r = this.root(), y = window.scrollY, sc = r ? [...r.querySelectorAll(".oab-scr,.oab-mesw,.cc-scroll")].map((e) => [e.scrollTop, e.scrollLeft]) : [];
+      this.render();
+      const r2 = this.root();
+      if (r2) [...r2.querySelectorAll(".oab-scr,.oab-mesw,.cc-scroll")].forEach((e, i) => { if (sc[i]) { e.scrollTop = sc[i][0]; e.scrollLeft = sc[i][1]; } });
+      window.scrollTo(0, y);
     },
     /* ---------- janela rápida num recorte (área ou versão do forecast), 15/12/2026 ----------
        A janela monta os níveis seguintes no clique, lendo this.dados/modoA: enquanto ela está aberta, a tela usa os números
