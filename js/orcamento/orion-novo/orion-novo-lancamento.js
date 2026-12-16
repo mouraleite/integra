@@ -509,6 +509,7 @@
         <div class="onc-barra">
           <label>Buscar<input type="search" style="height:40px;box-sizing:border-box;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;min-width:240px" value="${esc(e.busca)}" placeholder="centro, plano ou observação" oninput="OrionNovoLancamentoApp.buscar(this.value)"></label>
           <span class="onc-esp"></span>
+          ${window.OrionNovoFolha && a.tipo === 'DESPESAS' ? `<button type="button" class="btn btn-outline" onclick="OrionNovoFolha.abrir()" title="Pessoas × salário do departamento; calcula salário, encargos e benefícios com as premissas de Pessoas">Folha pelo quadro${(this.ed.quadro || a.quadro || []).length ? ` (${(this.ed.quadro || a.quadro).length})` : ''}</button>` : ''}
           ${pode ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.salvar()"${this.salvando ? ' disabled' : ''}><i data-lucide="save"></i> ${this.salvando ? 'Salvando…' : 'Salvar'}</button>
             <button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.enviar()"${this.salvando ? ' disabled' : ''}><i data-lucide="send"></i> Enviar para aprovação</button>` : ''}
           ${a.status === 'Aprovado' && this.podePedirReabertura(a) ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.pedirReabertura()">Pedir reabertura</button>` : ''}
@@ -647,6 +648,7 @@
         const agora = agoraIso(), quem = email();
         const novo = Object.assign({}, atual, {
           linhas: e.linhas.map((l) => ({ cc: l.cc, plano: l.plano, m: l.m.map((v) => Number(v) || 0), obs: l.obs || '' })),
+          ...(e.quadro ? { quadro: e.quadro } : {}),
           rev: Number(atual.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
           historico: (atual.historico || []).concat([{ em: agora, por: quem, acao: mudar ? mudar.acao : 'salvar', de: atual.status, para: mudar ? mudar.para : atual.status, motivo: '', linhas: e.linhas.length, total: this.total(e.linhas) }])
         });
