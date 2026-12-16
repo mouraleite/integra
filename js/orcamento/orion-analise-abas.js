@@ -247,8 +247,8 @@
     origemAnt() {
       const f = this.dados && this.dados.antFech, a = Number(this.ano) - 1;
       if (!f) return "";
-      if (f.corte >= 12) return `pago de jan a dez/${String(a).slice(2)}`;
-      return `pago até ${MES[f.corte - 1]}/${String(a).slice(2)} + forecast ${f.versao} em ${f.corte === 11 ? "dez" : MES[f.corte] + " a dez"}`;
+      if (f.corte >= 12) return `realizado de jan a dez/${String(a).slice(2)}`;
+      return `realizado até ${MES[f.corte - 1]}/${String(a).slice(2)} + forecast ${f.versao} em ${f.corte === 11 ? "dez" : MES[f.corte] + " a dez"}`;
     },
     /** Planos de uma área (aba Por área, ao clicar), guardado por área. */
     planosArea(ar) {
@@ -468,7 +468,7 @@
       const op = (v, t, sel) => `<option value="${this.esc(v)}" ${String(v) === String(sel) ? "selected" : ""}>${this.esc(t)}</option>`;
       const areaSel = this.htmlAreasSel();
       const c = d ? this.corteTela() : 0, cOf = d ? Number(d.corte) || 0 : 0, aa = String(this.ano).slice(2);
-      const info = d && !this.carregando ? (c ? `Pago até ${MES[c - 1]}/${aa}${c > cOf ? ` (Sienge) · fechado até ${cOf ? MES[cOf - 1] + "/" + aa : "–"}` : ""}` : "Ano sem mês pago") + ` · ${this.uTxt()}${this.calcEm ? " · atualizado às " + this.calcEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : ""}` : "";
+      const info = d && !this.carregando ? (c ? `Realizado até ${MES[c - 1]}/${aa}${c > cOf ? ` (Sienge) · fechado até ${cOf ? MES[cOf - 1] + "/" + aa : "–"}` : ""}` : "Ano sem mês realizado") + ` · ${this.uTxt()}${this.calcEm ? " · atualizado às " + this.calcEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : ""}` : "";
       if (this.abaN === "livre") return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="r">Análise livre: a tela com todos os filtros. As outras abas voltam sempre ao padrão (ano e área).</span></div>`;
       const ia = window.OrionAnaliseIA && d ? window.OrionAnaliseIA.botao() : "";
       const aA = Number(this.ano) - 1, lendoA = d && d._antLendo;
@@ -678,7 +678,7 @@
     abaCentros() {
       const b = this.baseAbas(), D = b.o.D, gasto = this.ordCentros === "gasto", cmp = this.cmp();
       const ord = (l) => l.slice().sort((x, y) => gasto ? ((cmp ? y.ref : y.n) || 0) - ((cmp ? x.ref : x.n) || 0) : Math.abs(y.v) - Math.abs(x.v));
-      const cab = (t) => cmp ? [t, `Orç. ${String(this.ano).slice(2)}`, this.esc(this.rotAnt(true)), "Var.", "%"] : [t, `Orç. até ${this.mesAte()}`, `Pago até ${this.mesAte()}`, "Var.", "%"];
+      const cab = (t) => cmp ? [t, `Orç. ${String(this.ano).slice(2)}`, this.esc(this.rotAnt(true)), "Var.", "%"] : [t, `Orç. até ${this.mesAte()}`, `Realizado até ${this.mesAte()}`, "Var.", "%"];
       const vals = (x) => cmp ? [this.fM(x.ref), this.fM(x.rb)] : [this.fM(x.rb), this.fM(x.n)];
       const rowsC = [];
       ord(D.dims.centro.todos || []).slice(0, 40).forEach((x) => {
@@ -703,8 +703,13 @@
       return Object.values(out).sort((x, y) => Math.abs(y.n - y.o) - Math.abs(x.n - x.o));
     },
     nomePlanoAbas(cod) {
-      if (!this._nomesPl || this._nomesPl.d !== this.dados) { const m = {}; const b = this.baseAbas(); (b.o.D.dims.plano.todos || []).forEach((x) => { m[x.codigo] = x.nome; }); this._nomesPl = { d: this.dados, m }; }
-      return this._nomesPl.m[cod] || cod;
+      // nomes vindos das linhas lidas (orçado, forecast e realizado); cada leitura ou recorte é olhado uma vez só
+      const N = this._nomesPl = this._nomesPl && this._nomesPl.vistos ? this._nomesPl : { m: {}, vistos: new WeakSet() };
+      if (!N.m[cod] && this.dados && !N.vistos.has(this.dados)) {
+        N.vistos.add(this.dados);
+        (this.planosDaTela() || []).forEach((z) => { const n = String(z.label || "").replace(/^\d+\s*-\s*/, "").trim(); if (n && !N.m[z.id]) N.m[z.id] = n; });
+      }
+      return N.m[cod] || cod;
     },
 
     /* ---------------- Mês a mês ---------------- */
