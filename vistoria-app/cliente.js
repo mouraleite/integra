@@ -20,6 +20,8 @@
   const SIM = (() => { const m = /[#&]sim=([A-Za-z0-9_-]{20,})/.exec(location.hash || ""); return m ? m[1] : ""; })();
   // 13/12/2026: no teste do assunto (Base de conhecimento), o celular já abre o chat com o cliente pedindo o assunto.
   const SIM_CHAT = SIM ? String(new URLSearchParams(location.search).get("chat") || "").slice(0, 200) : "";
+  // 16/12/2026: o link do app do cliente é /cliente; aberto pelo endereço antigo no navegador, mostra o novo.
+  try { if (!SIM && location.pathname.indexOf("/vistoria-app/cliente.html") === 0 && !(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) && !window.navigator.standalone) history.replaceState(null, "", "/cliente" + location.search + location.hash); } catch (e) {}
   if (SIM) {
     est.token = SIM; est.previa = true; est.sim = true;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
@@ -165,7 +167,7 @@
     est.token = ""; est.dados = null; est.pedidos = null; est.senhaOk = false; est.aba = "inicio"; try { sessionStorage.removeItem("ml-cliente-aba"); } catch (e) {}
     try { localStorage.removeItem(CHAVE); } catch (e) {}
     // Visualização da equipe: volta para a Cobrança (a aba foi aberta por ela).
-    if (est.previa) { est.previa = false; try { window.close(); } catch (e) {} setTimeout(() => { location.href = "/vistoria-app/#cobranca"; }, 150); return; }
+    if (est.previa) { est.previa = false; try { window.close(); } catch (e) {} setTimeout(() => { location.href = "/gestao#cobranca"; }, 150); return; }
     telaEntrar("cpf");
   }
 
@@ -308,7 +310,7 @@
   }
   async function notificar(titulo, corpo, tag) {
     if (!("Notification" in window) || Notification.permission !== "granted") return false;
-    const opc = { body: corpo, tag, icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png?v=2", data: { url: "/vistoria-app/cliente.html" } };
+    const opc = { body: corpo, tag, icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png?v=2", data: { url: "/cliente" } };
     try { const r = await registrarSw(); if (r && r.showNotification) { await r.showNotification(titulo, opc); return true; } } catch (e) {}
     try { new Notification(titulo, opc); return true; } catch (e) { return false; }
   }

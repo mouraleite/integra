@@ -17,7 +17,7 @@ const { sendMail, graphMailConfigured } = require("../../lib/graph-mail");
 const F = require("../../lib/vencimento-fluxo-core");
 
 const TAB = "relacionamento_docs_assinatura";
-const URL_APP = "https://integra-mouraleite.vercel.app/vistoria-app/cliente.html";
+const URL_APP = "https://integra-mouraleite.vercel.app/cliente";
 // 14/12/2026: o painel fica em Relacionamento › Pedidos do app (mesma permissão da tela).
 const PERM = ["sub_rel_geral_pedidos_app_acessar", "sub_rel_geral_solicitacoes_app_acessar", "sub_rel_geral_solicitacoes_app_visualizar", "sub_rel_geral_solicitacoes_app_editar"];
 const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
@@ -172,7 +172,7 @@ async function avisarCliente(db, row, titulo, linhas, pushCorpo, anexos, deps) {
     } catch (e) { console.warn("[solicitacoes-app] e-mail: " + e.message); }
   }
   if (k.cpf) {
-    try { const p = await ((deps && deps.push) || require("../../lib/push")).enviar("cliente:" + k.cpf, { titulo, corpo: pushCorpo, url: "/vistoria-app/cliente.html", tag: "venc-" + row.titulo }); out.push = !!(p && p.enviados); }
+    try { const p = await ((deps && deps.push) || require("../../lib/push")).enviar("cliente:" + k.cpf, { titulo, corpo: pushCorpo, url: "/cliente", tag: "venc-" + row.titulo }); out.push = !!(p && p.enviados); }
     catch (e) { console.warn("[solicitacoes-app] push: " + e.message); }
   }
   return out;

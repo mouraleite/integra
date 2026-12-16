@@ -507,7 +507,7 @@
       try { j = await r.json(); } catch (e) {}
       if (!r.ok || !j.token) throw new Error(j.erro || "Não foi possível abrir agora.");
       localStorage.setItem("integra-cliente-sessao-v1", JSON.stringify({ token: j.token, nome: j.nome || "", previa: true, ate: Date.now() + ((j.minutos || 30) - 1) * 60000 }));
-      location.href = "/vistoria-app/cliente.html";
+      location.href = "/cliente";
     } catch (e) {
       alert((e && e.message) || String(e));
       btn.disabled = false; btn.textContent = txt;

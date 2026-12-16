@@ -635,9 +635,9 @@ function appNomeLote(u) {
 function appVoltarUrl() {
     if (currentVistoriaDoc && currentVistoriaDoc.rotina) {
         try { sessionStorage.setItem('integra-celular-estoque-vista', 'check'); } catch (e) { /* sem sessão */ }
-        return '/vistoria-app/#estoque';
+        return '/gestao#estoque';
     }
-    return '/vistoria-app/#vistoria';
+    return '/gestao#vistoria';
 }
 function appIrParaApp(ev) {
     if (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }

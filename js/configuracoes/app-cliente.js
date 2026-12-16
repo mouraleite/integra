@@ -422,9 +422,9 @@
       if (!sel.value) return;
       const nome = (sel.options[sel.selectedIndex] || {}).text || sel.value;
       const cel = el.querySelector("#acfg-sim-cel");
-      if (cel && typeof window.abrirAppEmbutido === "function") { simLimpar(); return window.abrirAppEmbutido(cel, "/vistoria-app/?como=" + encodeURIComponent(sel.value), "Funcionário · " + nome.split(" · ")[0], "App do Integra com o perfil " + (nome.split(" · ")[1] || "")); }
+      if (cel && typeof window.abrirAppEmbutido === "function") { simLimpar(); return window.abrirAppEmbutido(cel, "/gestao?como=" + encodeURIComponent(sel.value), "Funcionário · " + nome.split(" · ")[0], "App do Integra com o perfil " + (nome.split(" · ")[1] || "")); }
       if (typeof window.abrirAppFuncionario === "function") return window.abrirAppFuncionario(sel.value, nome);
-      const w = window.open("/vistoria-app/?como=" + encodeURIComponent(sel.value), "integra-como-func", "width=420,height=880");
+      const w = window.open("/gestao?como=" + encodeURIComponent(sel.value), "integra-como-func", "width=420,height=880");
       if (!w) st.textContent = "O navegador bloqueou a janela: libere os pop-ups do Integra e toque de novo.";
     };
   }
@@ -436,7 +436,7 @@
     const cel = el.querySelector("#acfg-sim-cel"); if (!cel) return;
     if (typeof window.simuladorVazio === "function") window.simuladorVazio(cel, "Escolha ao lado quem simular: um cliente, um funcionário ou o portal do parceiro.", "O app abre aqui", "Cliente, funcionário ou parceiro");
     const bp = el.querySelector("#acfg-parc-abrir");
-    if (bp) bp.onclick = () => { simLimpar(); if (typeof window.abrirAppEmbutido === "function") window.abrirAppEmbutido(cel, "/vistoria-app/?entrada=parceiro", "Portal do parceiro", "Como o parceiro terrenista vê"); };
+    if (bp) bp.onclick = () => { simLimpar(); if (typeof window.abrirAppEmbutido === "function") window.abrirAppEmbutido(cel, "/gestao?entrada=parceiro", "Portal do parceiro", "Como o parceiro terrenista vê"); };
   }
 
   function desenhar(aba) {

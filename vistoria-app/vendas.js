@@ -829,7 +829,7 @@
     if (document.hidden && podeNotificar() && Notification.permission === "granted") {
       try {
         const reg = await navigator.serviceWorker.ready;
-        await reg.showNotification(titulo, { body: corpo, tag: "integra-vendas", icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png?v=2", data: { url: "/vistoria-app/#vendas" } });
+        await reg.showNotification(titulo, { body: corpo, tag: "integra-vendas", icon: "/vistoria-app/icone-192.png?v=2", badge: "/vistoria-app/badge-96.png?v=2", data: { url: "/gestao#vendas" } });
         mostrou = true;
       } catch (e) {}
     }

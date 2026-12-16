@@ -1,7 +1,7 @@
 // Service worker do Integra no celular (/vistoria-app/).
 // Guarda só a "casca" do app para abrir rápido e mostrar um aviso sem internet. Os dados vêm sempre da rede.
 // Estratégia: rede primeiro; se falhar, usa a cópia guardada. Nada de /api/ nem de outros sites passa por aqui.
-const CACHE = "integra-celular-v238";
+const CACHE = "integra-celular-v239";
 const CASCA = ["/vistoria-app/", "/vistoria-app/logo-ml.png?v=1", "/vistoria-app/icone-192.png?v=2", "/vistoria-app/badge-96.png?v=2"];
 
 self.addEventListener("install", (event) => {
@@ -33,13 +33,16 @@ self.addEventListener("fetch", (event) => {
 // 10/12/2026: toque na notificação (ex.: "Vendas e distratos atualizados") abre ou traz o app para a tela certa.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const alvo = (event.notification.data && event.notification.data.url) || "/vistoria-app/";
+  const alvo = (event.notification.data && event.notification.data.url) || "/gestao";
+  // 16/12/2026: o app também abre pelos links /gestao (equipe) e /cliente (cliente), apelidos da pasta vistoria-app.
+  const doApp = (p) => p.indexOf("/vistoria-app/") === 0 || /^\/(gestao|cliente)(\/|$)/.test(p);
+  const ehCliente = (p) => p.indexOf("/cliente.html") >= 0 || /^\/cliente(\/|$)/.test(p);
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((lista) => {
     const caminho = new URL(alvo, self.location.origin).pathname;
     // 15/12/2026: link fora do app (PDF de aviso) abre numa janela nova, mesmo com o app aberto.
-    if (caminho.indexOf("/vistoria-app/") !== 0) return self.clients.openWindow(alvo);
-    const cliente = caminho.indexOf("/cliente.html") >= 0;
-    const aberto = lista.find((c) => (c.url.indexOf("/cliente.html") >= 0) === cliente && c.url.indexOf("/vistoria-app/") >= 0);
+    if (!doApp(caminho)) return self.clients.openWindow(alvo);
+    const cliente = ehCliente(caminho);
+    const aberto = lista.find((c) => { const p = new URL(c.url).pathname; return doApp(p) && ehCliente(p) === cliente; });
     if (aberto && cliente) return aberto.focus().catch(() => null);
     // App já aberto: só troca a tela (sem recarregar, para não perder o que foi buscado).
     if (aberto) { aberto.postMessage({ tipo: "integra-abrir", hash: new URL(alvo, self.location.origin).hash }); return aberto.focus().catch(() => null); }

@@ -51,7 +51,7 @@
             <tbody>${linhas || `<tr><td colspan="5" style="color:#64748b;">Nenhum parceiro liberado nesta parceria.</td></tr>`}</tbody></table>
           <div class="pac-novo"><input type="email" class="form-control" id="pac-email" placeholder="e-mail do parceiro" autocomplete="off"><button type="button" class="btn btn-primary" id="pac-liberar">Liberar acesso</button></div>
           ${e.msg ? `<p class="pac-msg">${esc(e.msg)}</p>` : ""}
-          <p class="pac-nota">O parceiro precisa ser convidado como usuário externo no Entra ID da Moura Leite. Depois ele entra em integra-mouraleite.vercel.app/vistoria-app com o e-mail dele.</p>
+          <p class="pac-nota">O parceiro precisa ser convidado como usuário externo no Entra ID da Moura Leite. Depois ele entra em integra-mouraleite.vercel.app/gestao com o e-mail dele.</p>
         </div>
         <div class="crm-card pac-card">
           <h3 class="pac-tit">O que esta parceria vê</h3>

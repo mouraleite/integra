@@ -22,7 +22,7 @@ const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { dados, tabela } = require("../../lib/dados-servidor");
 const { adminDoPedido } = require("../../lib/integra-auth");
 
-const URL_APP = "/vistoria-app/#estoque";
+const URL_APP = "/gestao#estoque";
 const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
 const plural = (n, um, varios) => n + " " + (n === 1 ? um : varios);
 

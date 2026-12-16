@@ -154,7 +154,7 @@ async function rodar(opcoes) {
     log.divergencias = r.totais; log.novos = novos.length;
     if (novos.length && antes.ids) {
       for (const email of (o.admins || (await admins()))) {
-        await (o.push || push).enviar(email, { titulo: novos.length + (novos.length === 1 ? " divergência nova" : " divergências novas") + " Sienge × CV", corpo: novos.slice(0, 3).map((i) => i.unidade + " (" + (i.tipo === "cv_vendida" ? "vendida no CV" : "vendida no Sienge") + ")").join(", "), url: "/vistoria-app/#estoque", tag: "cv-divergencia" });
+        await (o.push || push).enviar(email, { titulo: novos.length + (novos.length === 1 ? " divergência nova" : " divergências novas") + " Sienge × CV", corpo: novos.slice(0, 3).map((i) => i.unidade + " (" + (i.tipo === "cv_vendida" ? "vendida no CV" : "vendida no Sienge") + ")").join(", "), url: "/gestao#estoque", tag: "cv-divergencia" });
       }
     }
     // 15/12/2026: unidades à venda no CV (fonte do estoque do Painel do SDR).

@@ -67,7 +67,7 @@
       const r = await fetch("/api/cliente", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "previa", customerId: atual.customerId, simulador: true }) });
       let j = {}; try { j = await r.json(); } catch (e) {}
       if (!r.ok || !j.token) throw new Error(j.erro || "Não foi possível abrir o simulador.");
-      fr.src = "/vistoria-app/cliente.html?sim=1" + (atual.chat ? "&chat=" + encodeURIComponent(atual.chat) : "") + "#sim=" + encodeURIComponent(j.token);
+      fr.src = "/cliente?sim=1" + (atual.chat ? "&chat=" + encodeURIComponent(atual.chat) : "") + "#sim=" + encodeURIComponent(j.token);
       st.textContent = "Sessão de teste de " + (j.minutos || 30) + " minutos.";
     } catch (e) { st.textContent = ""; fr.removeAttribute("src"); document.getElementById("sim-log").innerHTML = `<div class="sim-erro">${esc(e.message)}</div>`; }
   }
@@ -121,7 +121,7 @@
   window.abrirAppFuncionario = function (email, nome) {
     if (!email) return;
     document.getElementById("sim-func")?.remove();
-    const url = "/vistoria-app/?como=" + encodeURIComponent(email);
+    const url = "/gestao?como=" + encodeURIComponent(email);
     const m = document.createElement("div");
     m.id = "sim-func"; m.className = "sim-fundo";
     m.innerHTML = `<div class="sim-janela sim-janela-cel" role="dialog" aria-label="App como funcionário">
