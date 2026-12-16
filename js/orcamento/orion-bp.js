@@ -156,7 +156,7 @@
         this.grafico('bp-g-hist', 'bar', meses.map(rotM), [{ label: 'PL + distribuições do mês', data: meses.map((m) => { const x = this.val(m); return x ? (x.Saldo + x.Dist) / 1e6 : null; }), backgroundColor: '#105436' }], 'R$ mi', false, { rotulos: true });
         // Composição do PL como no Power BI: PL no centro, nome e % por fora (% sobre o PL do mês)
         const CORES = { areas: '#2e8b57', estoque: '#f28c38', carteira: '#235a3f', atraso: '#94d3b0', disp: '#e74c3c', particip: '#1e3a8a', benf: '#94a3b8' };
-        this.grafico('bp-g-comp', 'doughnut', L.map((l) => l.rot), [{ data: L.map((l) => Math.max(0, l.s) / 1e6), backgroundColor: L.map((l) => CORES[l.k] || '#cbd5e1'), borderWidth: 1 }], 'R$ mi', false,
+        this.grafico('bp-g-comp', 'doughnut', L.map((l) => ({ disp: 'Disp. financeira', benf: 'Benfeitorias' }[l.k] || l.rot)), [{ data: L.map((l) => Math.max(0, l.s) / 1e6), backgroundColor: L.map((l) => CORES[l.k] || '#cbd5e1'), borderWidth: 1 }], 'R$ mi', false,
           { centro: [(v.Saldo / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' Mi', 'Patrimônio Líquido'], pcts: L.map((l) => (v.Saldo ? Math.max(0, l.s) / v.Saldo : 0)) });
       };
       return `${this.cards([['Ativo', this.fmtMi(v.Ativo)], ['Passivo', this.fmtMi(v.Passivo)], ['Saldo (PL)', this.fmtMi(v.Saldo), '', 'is-destaque'], ['Distribuições do mês', this.fmtMi(v.Dist)], ['PL + distribuições do mês', this.fmtMi(v.Saldo + v.Dist)]])}
@@ -325,7 +325,7 @@
         });
         ctx.restore();
       } });
-      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 140, right: 140, top: 20, bottom: 20 } : { top: op.rotulos ? 16 : 0 } },
+      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 175, right: 175, top: 20, bottom: 20 } : { top: op.rotulos ? 16 : 0 } },
         plugins: { legend: { display: !op.centro && (tipo === 'doughnut' || datasets.length > 1), position: 'bottom' }, tooltip: { callbacks: { label: (c) => (c.dataset.label || c.label) + ': ' + fmtN(c.parsed && typeof c.parsed === 'object' ? c.parsed.y : c.parsed) + (unid === 'R$ mi' ? ' mi' : '') } } }, scales: eixos };
       if (op.centro) opts.cutout = '70%';
       this.charts.push(new Chart(el, { type: tipo, data: { labels, datasets }, options: opts, plugins }));
