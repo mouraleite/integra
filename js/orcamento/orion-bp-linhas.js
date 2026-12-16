@@ -134,19 +134,18 @@
         const ch = r[2] + '|' + r[3];
         [ob, mais].forEach((o) => { const x = o[ch] || (o[ch] = { fixas: fix(r[2], r[3], r[4]), v: {} }); x.v[r[0]] = (x.v[r[0]] || 0) + (r[5] || 0); });
       });
-      // contas a pagar dos centros da obra (de-para centro → obra do cadastro do Power BI)
-      const obraDoCc = (cc) => { const c = this.D.cad[cc]; return c && c[5] ? String(c[5]) : ''; };
-      const semObra = !Object.values(this.D.cad).some((c) => c[5]);
+      // como no Power BI ([VLR Total Obras a Pagar e Cpontas a Pagar]): obras + todas as contas a pagar da empresa (não por obra)
       this.D.cc.forEach((r) => {
-        const obra = obraDoCc(r[3]);
-        if (!obra || r[1] !== t || !meses.includes(r[0]) || !ok(r[2], obra) || !r[14]) return;
-        const ch = r[2] + '|' + obra, prod = (this.D.ob.find((x) => String(x[3]) === obra) || [])[4];
-        const x = mais[ch] || (mais[ch] = { fixas: fix(r[2], obra, prod), v: {} }); x.v[r[0]] = (x.v[r[0]] || 0) + r[14];
+        if (this.lmObra !== 'TODOS' || r[1] !== t || !meses.includes(r[0]) || !this.lmEmpOk(r[2]) || !r[14]) return;
+        const ch = 'cp|' + r[2], x = mais[ch] || (mais[ch] = { fixas: ['Contas a pagar da empresa', '–', this.lmEmp(r[2]), this.lmPerc(r[2])], v: {} });
+        x.v[r[0]] = (x.v[r[0]] || 0) + r[14];
       });
+      const tO = this.lmTot(meses, 'P_Obras'), tC = this.lmTot(meses, 'P_Pagar');
+      const tOC = tO && tC ? Object.fromEntries(meses.map((m) => [m, tO[m] == null ? null : (tO[m] || 0) + (tC[m] || 0)])) : null;
       const cols = [['Produto', 230], ['Id obra', 70, 'is-center'], ['Empresa', 190], ['% MLDU', 70, 'is-right']];
-      return this.lmTabela('o', 'Obras a realizar', cols, Object.values(ob), meses, this.lmTot(meses, 'P_Obras'))
-        + this.lmTabela('oc', 'Obras a realizar + Contas a pagar', cols, Object.values(mais), meses, null,
-          semObra ? 'A carga em uso não tem a obra de cada centro de custo: suba o "BP histórico" de novo para somar as contas a pagar das obras.' : 'Contas a pagar dos centros de custo de cada obra, pelo cadastro do Power BI.');
+      return this.lmTabela('o', 'Obras a realizar', cols, Object.values(ob), meses, tO)
+        + this.lmTabela('oc', 'Obras a realizar + Contas a pagar', cols, Object.values(mais), meses, tOC,
+          'Como no Power BI: as obras mais todas as contas a pagar de cada empresa (o Power BI não divide as contas a pagar por obra).' + (this.lmObra !== 'TODOS' ? ' Com uma obra escolhida, só a obra.' : ''));
     },
 
     lmPagar(meses) {
