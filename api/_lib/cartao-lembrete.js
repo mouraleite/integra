@@ -6,11 +6,15 @@
    O e-mail de cada um vem das Configurações (colaboradores[chave].email); sem e-mail, a pessoa fica de fora.
    Sem a financeiro@ liberada (GRAPH_MAILBOXES_EXTRAS), sai pela caixa padrão com a financeiro@ em cópia.
 
+   Compras que já têm nota fiscal recebida (aba Notas fiscais recebidas, cartao_clara/notas_recebidas) aparecem com
+   o número da NF e o PDF de cada nota vai anexo (lib/nfe-pdf.js).
+
    Rotas:
    - /api/cartao-lembrete-semanal: chamada pelo batimento das 7h (CRON_SECRET); ?force=1 envia fora do dia.
    - /api/cartao-lembrete-teste (POST, com login): manda para quem pediu uma prévia de todos os lembretes. */
 const { dados } = require("../../lib/dados-servidor");
 const { todayIsoSP } = require("../../lib/br-calendar");
+const { notaPdf, nomeArquivo } = require("../../lib/nfe-pdf");
 
 const FINANCEIRO = "financeiro@mouraleite.com.br";
 const COLECAO = "cartao_clara";
@@ -79,7 +83,32 @@ async function montar(cfg, hoje) {
   return { pessoas: [...pessoas.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")), avisos };
 }
 
+/** Notas (com PDF) das compras da pessoa que já têm NF recebida. */
+function notasDaPessoa(pe, notas) {
+  const vistas = new Set();
+  const lista = [];
+  [...pe.grupos.values()].forEach((g) => g.compras.forEach((c) => {
+    const k = c.nf && c.nf.chave;
+    if (!k || vistas.has(k)) return;
+    vistas.add(k);
+    if (notas[k]) lista.push(notas[k]);
+  }));
+  return lista;
+}
+
+function anexosNotas(lista) {
+  return lista.map((n) => {
+    try {
+      return { name: nomeArquivo(n), contentType: "application/pdf", contentBytes: notaPdf(n).toString("base64") };
+    } catch (e) {
+      console.warn("[cartao-lembrete] pdf da nota", n && n.chave, e);
+      return null;
+    }
+  }).filter(Boolean);
+}
+
 function corpoPessoa(pe) {
+  const nNotas = [...pe.grupos.values()].reduce((n, g) => n + g.compras.filter((c) => c.nf && c.nf.numero).length, 0);
   const primeiro = String(pe.nome || "").trim().split(/\s+/)[0] || "";
   // Prazo: 5 dias antes do vencimento da fatura (o mais cedo, se a pessoa tiver compras em mais de um cartão).
   const vencs = [...pe.grupos.values()].map((g) => g.vencimento).filter(Boolean).sort();
@@ -88,19 +117,21 @@ function corpoPessoa(pe) {
   const blocos = [...pe.grupos.values()].map((g) => {
     const linhas = g.compras.slice().sort((a, b) => String(a.data).localeCompare(String(b.data))).map((c) => `<tr>
       <td ${td}>${esc(dataBr(c.data))}</td><td ${td}>${esc(c.estabelecimento)}</td><td ${td}>${c.final ? "•••• " + esc(c.final) : ""}</td>
-      <td ${td.replace('style="', 'style="text-align:right;')}>${esc(brl(c.valor))}</td></tr>`).join("");
+      <td ${td.replace('style="', 'style="text-align:right;')}>${esc(brl(c.valor))}</td>
+      <td ${td}>${c.nf && c.nf.numero ? "<b>NF " + esc(c.nf.numero) + "</b> (anexa)" : "—"}</td></tr>`).join("");
     const total = g.compras.reduce((n, c) => n + Number(c.valor || 0), 0);
     return `<p style="margin:14px 0 6px;"><b>Cartão ${esc(g.rotulo)}</b> · fatura com vencimento em ${esc(dataBr(g.vencimento))}</p>
       <table style="border-collapse:collapse;font-size:13px;min-width:460px;">
-        <thead><tr style="background:#105436;color:#fff;"><th ${td}>Data</th><th ${td}>Estabelecimento</th><th ${td}>Cartão</th><th ${td.replace('style="', 'style="text-align:right;')}>Valor</th></tr></thead>
+        <thead><tr style="background:#105436;color:#fff;"><th ${td}>Data</th><th ${td}>Estabelecimento</th><th ${td}>Cartão</th><th ${td.replace('style="', 'style="text-align:right;')}>Valor</th><th ${td}>Nota fiscal</th></tr></thead>
         <tbody>${linhas}</tbody>
-        <tfoot><tr><td ${td} colspan="3"><b>Total</b></td><td ${td.replace('style="', 'style="text-align:right;')}><b>${esc(brl(total))}</b></td></tr></tfoot>
+        <tfoot><tr><td ${td} colspan="3"><b>Total</b></td><td ${td.replace('style="', 'style="text-align:right;')}><b>${esc(brl(total))}</b></td><td ${td}></td></tr></tfoot>
       </table>`;
   }).join("");
   return `<div style="font-family:Arial,sans-serif;font-size:13px;color:#1c2e24;line-height:1.5;">
     <p>Olá${primeiro ? ", " + esc(primeiro) : ""},</p>
     <p>As despesas abaixo, pagas com o cartão de crédito corporativo, ainda não têm título lançado no Sienge. Por favor, lance a nota fiscal em sistema, com a forma de pagamento cartão de crédito${prazo ? " até <b>" + esc(dataBr(prazo)) + "</b>" : ""}.</p>
     <p>Se algum título já foi lançado, responda por favor esse e-mail com a compra e o título do Sienge.</p>
+    ${nNotas ? `<p style="background:#e8f1ec;border-left:3px solid #105436;padding:8px 10px;"><b>${nNotas === 1 ? "1 compra já tem nota fiscal emitida" : nNotas + " compras já têm nota fiscal emitida"}</b> contra a empresa (coluna Nota fiscal). ${nNotas === 1 ? "O PDF da nota segue" : "Os PDFs das notas seguem"} em anexo: lance ${nNotas === 1 ? "o título" : "os títulos"} com base ${nNotas === 1 ? "nela" : "nelas"}.</p>` : ""}
     ${blocos}
     <p style="margin-top:14px;">Obrigado!<br>Financeiro · Moura Leite</p>
     <p style="color:#64748b;font-size:11px;margin-top:14px;">Envio automático do Integra · lista da última conferência da fatura.</p>
@@ -133,6 +164,7 @@ async function run(opts) {
   const status = (await lerDoc("lembrete_status")) || {};
   if (!teste && !opts.force && status.ultimoEnvio === hoje) return { pulou: "já enviado hoje" };
   const { pessoas, avisos } = await montar(cfg, hoje);
+  const notas = ((await lerDoc("notas_recebidas")) || {}).notas || {};
   const totalCompras = pessoas.reduce((n, p) => n + [...p.grupos.values()].reduce((m, g) => m + g.compras.length, 0), 0);
   const assunto = "Despesas do cartão sem título no Sienge · " + dataBr(hoje);
 
@@ -141,7 +173,8 @@ async function run(opts) {
     const partes = pessoas.map((p) => `<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px;margin:14px 0;">
       <p style="margin:0 0 6px;font-family:Arial,sans-serif;font-size:12px;color:#475569;"><b>Para:</b> ${p.email ? esc(p.email) : '<b style="color:#b91c1c;">sem e-mail cadastrado (não recebe)</b>'}</p>${corpoPessoa(p)}</div>`).join("");
     const topo = `<p style="font-family:Arial,sans-serif;font-size:13px;">Prévia do lembrete semanal: ${pessoas.length} colaborador(es), ${totalCompras} compra(s).${avisos.length ? "<br>Fora: " + esc(avisos.join("; ")) : ""}</p>`;
-    const r = await enviar({ to: teste, subject: "[TESTE] " + assunto, html: topo + partes }, true);
+    const anexosTeste = anexosNotas(pessoas.reduce((l, p) => l.concat(notasDaPessoa(p, notas)), []));
+    const r = await enviar({ to: teste, subject: "[TESTE] " + assunto, html: topo + partes, attachments: anexosTeste }, true);
     return Object.assign({ ok: true, para: teste, pessoas: pessoas.length, compras: totalCompras, financeiroLiberada: r.remetente === FINANCEIRO }, r);
   }
 
@@ -152,7 +185,7 @@ async function run(opts) {
   for (const p of pessoas) {
     if (!p.email) { semEmail.push(p.nome); continue; }
     try {
-      const r = await enviar({ to: p.email, subject: assunto, html: corpoPessoa(p) });
+      const r = await enviar({ to: p.email, subject: assunto, html: corpoPessoa(p), attachments: anexosNotas(notasDaPessoa(p, notas)) });
       remetente = r.remetente;
       enviados.push(p.email);
     } catch (e) {

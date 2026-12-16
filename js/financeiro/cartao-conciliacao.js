@@ -174,12 +174,17 @@ const CartaoConciliacaoBase = {
     const s = this.state;
     const f = s.fatura;
     if (!u || !f || s.vendo || s.mostrarPrevisoes || !f.vencimento || s.sienge.vencimento !== f.vencimento) return;
+    // Notas recebidas: a compra com NF leva o número e a chave (o lembrete anexa o PDF da nota).
+    const g = this.notasEstado();
+    if (!g.lido) { this.carregarNotas().then(() => { if (this.notasEstado().lista.length) this.render(); }); }
+    this.cruzarNotas(u);
     const compras = u.compras.filter((l) => {
       const r = u.res[l.id];
       return r && r.situacao === "sem" && r.como !== "semTitulo" && r.como !== "reembolsoFalta" && !l.ausente;
     }).map((l) => ({
       chave: this.chaveColaborador(l.portador), portador: l.portador, email: l.email || "", final: l.final || "",
-      data: l.data, estabelecimento: l.estabelecimento, valor: l.valor + (l.iof || 0)
+      data: l.data, estabelecimento: l.estabelecimento, valor: l.valor + (l.iof || 0),
+      nf: this.notaDaCompra(l) ? { chave: this.notaDaCompra(l).chave, numero: this.notaDaCompra(l).numero } : null
     }));
     const assinatura = f.vencimento + "|" + JSON.stringify(compras);
     if (this._pendAssinatura === assinatura) return;
@@ -1882,9 +1887,33 @@ const CartaoConciliacaoBase = {
     const chave = String(inf.getAttribute("Id") || "").replace(/^NFe/, "");
     const valor = this.cent(um(tot, "vNF"));
     if (!chave || !valor) return null;
+    const end = emit && emit.getElementsByTagName("enderEmit")[0];
+    const prot = doc.getElementsByTagName("infProt")[0];
+    const centavos = (v) => this.cent(v);
+    // Itens e dados para o PDF da nota que vai anexo ao lembrete semanal (até 60 itens).
+    const itensLista = [...inf.getElementsByTagName("det")].slice(0, 60).map((d) => {
+      const pr = d.getElementsByTagName("prod")[0];
+      return { desc: um(pr, "xProd"), ncm: um(pr, "NCM"), cfop: um(pr, "CFOP"), qtd: Number(um(pr, "qCom")) || 0, un: um(pr, "uCom"),
+        vUnit: Number(um(pr, "vUnCom")) || 0, vTotal: centavos(um(pr, "vProd")) };
+    });
+    const pagamentos = [...inf.getElementsByTagName("detPag")].map((p) => ({ tipo: um(p, "tPag"), valor: centavos(um(p, "vPag")) }));
     return {
       chave,
       numero: um(inf, "nNF"),
+      natOp: um(inf, "natOp"),
+      ie: um(emit, "IE"),
+      endereco: [um(end, "xLgr"), um(end, "nro")].filter(Boolean).join(", "),
+      bairro: um(end, "xBairro"),
+      municipio: um(end, "xMun"),
+      uf: um(end, "UF"),
+      cep: um(end, "CEP"),
+      destinoNome: um(dest, "xNome"),
+      protocolo: um(prot, "nProt"),
+      autorizadaEm: um(prot, "dhRecbto"),
+      totais: { vProd: centavos(um(tot, "vProd")), vDesc: centavos(um(tot, "vDesc")), vFrete: centavos(um(tot, "vFrete")), vOutro: centavos(um(tot, "vOutro")) },
+      infCpl: um(inf.getElementsByTagName("infAdic")[0], "infCpl").slice(0, 800),
+      itensLista,
+      pagamentos,
       serie: um(inf, "serie"),
       data: (um(inf, "dhEmi") || um(inf, "dEmi")).slice(0, 10),
       emitente: um(emit, "xNome"),
