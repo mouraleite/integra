@@ -2001,7 +2001,7 @@ const ComprasPrevisoesApp = {
     const rows = this.state.allRows || [];
     rows.forEach((r) => { r.nfRec = null; });
     const notas = a ? a.notasEstado().lista || [] : [];
-    this._cruzNf = { notas: notas.length, ligadas: 0, outroValor: 0 };
+    this._cruzNf = { notas: notas.length, ligadas: 0, outroValor: 0, usadas: new Set() };
     if (!notas.length || !rows.length) return;
     // Uma entrada por parcela (a mesma parcela se repete por departamento/centro de custo).
     const parcelas = new Map();
@@ -2069,6 +2069,7 @@ const ComprasPrevisoesApp = {
     lista.forEach((p) => {
       if (!p.nf) return;
       if (p.nf.outroValor) this._cruzNf.outroValor++; else this._cruzNf.ligadas++;
+      this._cruzNf.usadas.add(p.nf.n.chave);
       p.linhas.forEach((r) => { r.nfRec = p.nf; });
     });
   },
@@ -2085,6 +2086,101 @@ const ComprasPrevisoesApp = {
       + (x.outroValor ? "\nValor da previsão: " + brl(Math.round((Number(r.valor) || 0) * 100)) + " (diferente da nota)" : "")
       + "\nA nota já chegou: trocar a previsão pelo título no Sienge.";
     return `<span class="cprev-tag ${x.outroValor ? "" : "cprev-tag-fiscal"}" title="${this.esc(dica)}">NF ${this.esc(n.numero)} recebida${x.outroValor ? " · outro valor" : ""}</span>`;
+  },
+
+  /**
+   * Card "Com NF recebida": cada previsão ao lado da nota que casou com ela (como a aba de notas do Cartão de crédito)
+   * e, embaixo, as notas recebidas que não acharam previsão.
+   */
+  nfTelaHtml(rows) {
+    const a = this.notasApp();
+    if (!a) return `<div class="tvig-empty">As notas recebidas não carregaram. Recarregue a página.</div>`;
+    const pagTxt = (n) => (n.pag || []).map((x) => a.PAG_NFE[x] || x).join(", ") || "—";
+    const brl = (c) => a.brl(c);
+    // Uma linha por parcela (a mesma parcela se repete por departamento).
+    const vistas = new Set();
+    const linhas = rows.filter((r) => {
+      const k = r.titulo + "|" + r.parcela;
+      if (vistas.has(k)) return false;
+      vistas.add(k);
+      return true;
+    });
+    const tituloGrupo = {};
+    linhas.forEach((r) => {
+      const t = tituloGrupo[r.grupo] || (tituloGrupo[r.grupo] = { n: 0, v: 0 });
+      t.n++;
+      t.v += Number(r.valor) || 0;
+    });
+    let ultimo = null;
+    const corpo = linhas.map((r) => {
+      const x = r.nfRec;
+      const n = x.n;
+      let grupo = "";
+      if (r.grupo !== ultimo) {
+        ultimo = r.grupo;
+        const t = tituloGrupo[r.grupo];
+        grupo = `<tr class="docs-obra"><td colspan="9">${this.esc(this.groupMeta(r.grupo).label)} · ${t.n} previsão(ões) · ${this.esc(this.money(t.v))}</td></tr>`;
+      }
+      const cruz = x.outroValor ? `<span class="cprev-tag" style="margin:0;">Outro valor</span>`
+        : `<span class="cprev-tag cprev-tag-fiscal" style="margin:0;">${x.dup ? "Parcela do boleto" : "Mesmo valor"}</span>`;
+      const ccLabel = (r.ccId ? r.ccId + " - " : "") + (r.ccNome || "");
+      const boleto = x.dup ? `parcela ${this.esc(x.dup.n)}${n.dup && n.dup.length ? "/" + String(n.dup.length).padStart(3, "0") : ""}: ${this.esc(brl(x.dup.v))} · venc. ${this.esc(a.dataBr(x.dup.venc))}`
+        : (n.dup && n.dup.length === 1 ? "boleto venc. " + this.esc(a.dataBr(n.dup[0].venc)) : "");
+      return grupo + `<tr class="is-clicavel${r.grupo === this.GROUPS.VENCIDOS ? " is-alerta" : ""}" tabindex="0" role="button" onclick="ComprasPrevisoesApp.openParcelas('${this.esc(r.titulo)}')"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComprasPrevisoesApp.openParcelas('${this.esc(r.titulo)}');}">
+        <td class="is-center">${this.esc(this.fmtDate(r.vencimento))}</td>
+        <td class="is-center" title="${this.esc(r.docId + " " + (r.documento || ""))}">${this.esc(r.titulo)}/${this.esc(r.parcela || "—")}</td>
+        <td style="white-space:normal;" title="${this.esc(ccLabel)}">${this.esc(r.credor || "—")}<br><small>${this.esc(ccLabel)}</small></td>
+        <td class="is-right">${this.esc(this.money(r.valor))}</td>
+        <td class="is-center">${this.esc(n.numero)}<br><small>${this.esc(a.dataBr(n.data))}</small></td>
+        <td style="white-space:normal;" title="${this.esc((n.razao ? n.razao + " · " : "") + "CNPJ " + n.cnpj + (n.produto ? " · " + n.produto : ""))}">${this.esc(n.emitente)}${n.produto ? `<br><small>${this.esc(n.produto)}${n.itens > 1 ? " e mais " + (n.itens - 1) : ""}</small>` : ""}</td>
+        <td class="is-right" style="white-space:normal;">${this.esc(brl(n.valor))}${boleto ? `<br><small>${boleto}</small>` : ""}</td>
+        <td style="white-space:normal;">${this.esc(pagTxt(n))}</td>
+        <td class="is-center">${cruz}</td>
+      </tr>`;
+    }).join("");
+    const tabela = (cols, cab, corpoHtml, vazio, nCols) => `<div class="cc-scroll" style="max-height:none;">
+        <table class="cc-table cprev-nf-table"><colgroup>${cols}</colgroup>
+          <thead><tr>${cab}</tr></thead>
+          <tbody>${corpoHtml || `<tr><td colspan="${nCols}" style="text-align:center;white-space:normal;">${vazio}</td></tr>`}</tbody>
+        </table></div>`;
+    const prevHtml = tabela(
+      `<col style="width:82px"><col style="width:90px"><col><col style="width:100px"><col style="width:82px"><col><col style="width:150px"><col style="width:120px"><col style="width:120px">`,
+      `<th class="is-center">Venc. previsão</th><th class="is-center">Título/Parc.</th><th>Credor da previsão</th><th class="is-right">Valor previsão</th>
+       <th class="is-center">NF / emissão</th><th>Emitente da nota</th><th class="is-right">Valor da nota</th><th>Pagamento na nota</th><th class="is-center">Cruzamento</th>`,
+      corpo, "Nenhuma previsão em aberto com NF recebida neste filtro.", 9);
+    // Notas que não acharam previsão (das empresas do filtro, quando dá para saber pelo CNPJ).
+    const emp = new Set((this.state.companyIds || []).map(String));
+    const usadas = (this._cruzNf && this._cruzNf.usadas) || new Set();
+    const sobra = (a.notasEstado().lista || []).filter((n) => {
+      if (usadas.has(n.chave)) return false;
+      if (!emp.size) return true;
+      const e = a.empresaDoCnpj(n.destino);
+      return !e || emp.has(String(e));
+    }).sort((x, y) => String(y.data).localeCompare(String(x.data)) || String(x.emitente).localeCompare(String(y.emitente)));
+    const sobraCorpo = sobra.map((n) => {
+      const bol = (n.dup || []).map((d) => d.n + ": " + brl(d.v) + " · venc. " + a.dataBr(d.venc)).join("<br>");
+      return `<tr>
+        <td class="is-center">${this.esc(a.dataBr(n.data))}</td>
+        <td class="is-center">${this.esc(n.numero)}</td>
+        <td style="white-space:normal;" title="${this.esc((n.razao ? n.razao + " · " : "") + "CNPJ " + n.cnpj)}">${this.esc(n.emitente)}${n.produto ? `<br><small>${this.esc(n.produto)}${n.itens > 1 ? " e mais " + (n.itens - 1) : ""}</small>` : ""}</td>
+        <td class="is-right">${this.esc(brl(n.valor))}</td>
+        <td style="white-space:normal;"><small>${bol ? this.esc(bol).replace(/&lt;br&gt;/g, "<br>") : "—"}</small></td>
+        <td style="white-space:normal;">${this.esc(pagTxt(n))}</td>
+      </tr>`;
+    }).join("");
+    const sobraHtml = tabela(
+      `<col style="width:82px"><col style="width:80px"><col><col style="width:110px"><col style="width:220px"><col style="width:140px">`,
+      `<th class="is-center">Emissão</th><th class="is-center">NF</th><th>Emitente</th><th class="is-right">Valor</th><th>Boleto (parcelas)</th><th>Pagamento na nota</th>`,
+      sobraCorpo, "Todas as notas recebidas acharam previsão.", 6);
+    const totalSobra = sobra.reduce((t, n) => t + n.valor, 0);
+    return `<p class="cprev-hint">Previsões em aberto com a nota recebida do mesmo fornecedor e empresa. <strong>Mesmo valor</strong>: total da nota igual ao da previsão.
+        <strong>Parcela do boleto</strong>: o valor de uma parcela da nota igual ao da previsão. <strong>Outro valor</strong>: mesmo fornecedor, valor diferente (previsão estimada): confira antes de lançar.
+        Clique na linha para ver as parcelas do título.</p>
+      ${prevHtml}
+      <h4 style="margin:18px 0 6px;">Notas recebidas sem previsão · ${sobra.length} nota(s) · ${this.esc(brl(totalSobra))}</h4>
+      <p class="cprev-hint">Não acharam previsão em aberto neste período: podem já ter título lançado no Sienge, ter sido pagas de outra forma (ex.: cartão) ou ter a previsão fora das datas consultadas.</p>
+      ${sobraHtml}`;
   },
 
   renderNotasInfo() {
@@ -2560,6 +2656,11 @@ const ComprasPrevisoesApp = {
         + card(this.GROUPS.AVENCER, "A vencer", this.money(k.aVencer), "Mostrar só as previsões a vencer")
         + card(this.GROUPS.SUBSTITUIDOS, "Substituídos", this.money(k.substituido), "Mostrar só as previsões substituídas")
         + card("nf", "Com NF recebida", this.money(k.comNf), "Mostrar só as previsões em aberto com NF recebida do fornecedor (já dá para lançar o título)");
+    }
+    if (this.state.card === "nf") {
+      box.innerHTML = this.nfTelaHtml(rows);
+      this.paintParcelasModal();
+      return;
     }
     if (!rows.length) {
       const windows = this.departmentWindows();
