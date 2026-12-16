@@ -130,7 +130,8 @@
       const n2 = (v) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       // extras do último mês marcado: lotes, área e R$/m² (do ativo, como no Power BI)
       const tem = L.extras.length, iLot = 15, iTam = k === 'l_areas' ? 18 : 16;
-      const somaExt = (lst) => { let lot = 0, tam = 0, val = 0; lst.forEach((ch) => { const r = ext[ch]; if (!r) return; lot += r[iLot] || 0; tam += r[iTam] || 0; val += r[ia] || 0; }); return { lot, tam, val }; };
+      // como no Power BI: cada tabela (ativo, passivo, saldo) soma lotes e área só dos centros com valor nela no mês
+      const somaExt = (lst, o) => { let lot = 0, tam = 0, val = 0; lst.forEach((ch) => { const r = ext[ch]; if (!r || (o && Math.abs((o[ch] && o[ch].v[ult]) || 0) < 0.5)) return; lot += r[iLot] || 0; tam += r[iTam] || 0; val += r[ia] || 0; }); return { lot, tam, val }; };
       const fmtExt = (e) => L.extras.map(([, i, f]) => (f === 'i' ? (e.lot ? e.lot.toLocaleString('pt-BR') : '–') : f === 'n' ? (e.tam ? n2(e.tam) : '–') : (e.tam && e.val ? n2(e.val / e.tam) : '–')));
       const extCc = (ch) => { const r = ext[ch]; return L.extras.map(([, i, f]) => { const v = r ? r[i] : 0; if (!v) return '–'; return f === 'i' ? Number(v).toLocaleString('pt-BR') : n2(v); }); };
       const grupos = (o) => {
@@ -140,9 +141,9 @@
           y.chs.push(ch); meses.forEach((m) => { y.v[m] = (y.v[m] || 0) + (x.v[m] || 0); });
           y.filhos.push({ fixas: ['', x.cc || '–', this.lmEmp(x.emp), this.lmPerc(x.emp), this.lmRateio(x.cc)].concat(tem ? extCc(ch) : []), v: x.v });
         });
-        return Object.values(g).map((y) => ({ fixas: [y.nome, '', '', '', ''].concat(tem ? fmtExt(somaExt(y.chs)) : []), v: y.v, filhos: y.filhos, aberto: y.aberto }));
+        return Object.values(g).map((y) => ({ fixas: [y.nome, '', '', '', ''].concat(tem ? fmtExt(somaExt(y.chs, o)) : []), v: y.v, filhos: y.filhos, aberto: y.aberto }));
       };
-      const totExt = (o) => (tem ? ['', '', '', ''].concat(fmtExt(somaExt(Object.keys(o)))) : null);
+      const totExt = (o) => (tem ? ['', '', '', ''].concat(fmtExt(somaExt(Object.keys(o), o))) : null);
       const cols = [['Empreendimento', 250], ['Id', 60, 'is-center'], ['Empresa', 170], ['% MLDU', 70, 'is-right'], ['% rateio', 70, 'is-right']].concat(L.extras.map(([n]) => [n + ` (${rotM(ult)})`, 110, 'is-right']));
       const tA = this.lmTot(meses, L.tA), tP = this.lmTot(meses, L.tP), tS = tA && tP ? Object.fromEntries(meses.map((m) => [m, (tA[m] || 0) + (tP[m] || 0)])) : null;
       const nota = 'Clique no empreendimento para abrir os centros de custo.' + (tem ? ` Lotes, área e R$/m² de ${rotM(ult)}; R$/m² = valor do ativo ÷ área, como no Power BI.` : '');
