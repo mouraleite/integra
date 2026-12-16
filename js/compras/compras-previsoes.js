@@ -1909,6 +1909,7 @@ const ComprasPrevisoesApp = {
     const status = this.state.status;
     const start = this.state.startDate || "";
     const end = this.state.endDate || "";
+    this.cruzarNotas();
     this.state.shown = this.scopedRows().filter((r) => {
       if (emp.size && !emp.has(String(r.companyId))) return false;
       if (cc.size && !cc.has(String(r.ccId))) return false;
@@ -1919,6 +1920,7 @@ const ComprasPrevisoesApp = {
       if (status === "aberto" && (r.pago || r.substituido)) return false;
       if (status === "pago" && !r.pago) return false;
       if (status === "substituido" && !r.substituido) return false;
+      if (status === "nf" && !r.nfRec) return false;
       if (qTitulo) {
         const blob = this.fold([r.titulo, r.documento, r.parcela].join("")).replace(/\s+/g, "");
         if (blob.indexOf(qTitulo) < 0) return false;
@@ -1937,6 +1939,158 @@ const ComprasPrevisoesApp = {
     });
   },
 
+  /* ---------- notas fiscais recebidas (XML da NF-e) ----------
+   * As notas são as mesmas da tela Cartão de crédito › Notas fiscais recebidas (importar numa vale para a outra).
+   * Cada nota é ligada à previsão em aberto do mesmo fornecedor e da mesma empresa com o mesmo valor: o total da nota
+   * ou o de uma parcela do boleto (duplicata). Fornecedor igual com outro valor aparece como "outro valor".
+   */
+  notasApp() {
+    return window.CartaoConciliacaoApp && typeof window.CartaoConciliacaoApp.notasEstado === "function" ? window.CartaoConciliacaoApp : null;
+  },
+
+  garantirNotas() {
+    const a = this.notasApp();
+    if (!a || a.notasEstado().lido || this._lendoNotas) return;
+    this._lendoNotas = true;
+    a.carregarNotas().then(() => {
+      this._lendoNotas = false;
+      if (this.state.consulted && !this.state.loading) { this.applyFilters(); this.renderList(); }
+      this.renderNotasInfo();
+    });
+  },
+
+  async importarNotas(input) {
+    const a = this.notasApp();
+    const arquivos = input && input.files ? [...input.files] : [];
+    if (input) input.value = "";
+    if (!a || !arquivos.length) return;
+    this.state.nfLendo = true;
+    this.state.nfMsg = null;
+    this.renderNotasInfo();
+    await a.carregarNotas();
+    this.state.nfMsg = await a.importarNotas(arquivos);
+    this.state.nfLendo = false;
+    if (this.state.consulted && !this.state.loading) { this.applyFilters(); this.renderList(); }
+    this.renderNotasInfo();
+  },
+
+  /** Marca nas linhas (r.nfRec) a nota recebida de cada parcela de previsão em aberto. */
+  cruzarNotas() {
+    const a = this.notasApp();
+    const rows = this.state.allRows || [];
+    rows.forEach((r) => { r.nfRec = null; });
+    const notas = a ? a.notasEstado().lista || [] : [];
+    this._cruzNf = { notas: notas.length, ligadas: 0, outroValor: 0 };
+    if (!notas.length || !rows.length) return;
+    // Uma entrada por parcela (a mesma parcela se repete por departamento/centro de custo).
+    const parcelas = new Map();
+    rows.forEach((r) => {
+      if (r.pago || r.substituido) return;
+      const k = r.titulo + "|" + r.parcela;
+      if (!parcelas.has(k)) parcelas.set(k, { k, r, valor: Math.round((Number(r.valor) || 0) * 100), linhas: [] });
+      parcelas.get(k).linhas.push(r);
+    });
+    const lista = [...parcelas.values()];
+    const nomeCache = new Map();
+    const nome = (n, credor) => {
+      const k = n.chave + "|" + credor;
+      if (!nomeCache.has(k)) nomeCache.set(k, a.parecido(n.emitente + " " + (n.razao || ""), credor));
+      return nomeCache.get(k);
+    };
+    const empCache = new Map();
+    const empresaOk = (n, p) => {
+      if (!empCache.has(n.destino)) empCache.set(n.destino, a.empresaDoCnpj(n.destino));
+      const emp = empCache.get(n.destino);
+      return !emp || String(emp) === String(p.r.companyId);
+    };
+    // 1) Mesmo valor: total da nota ou parcela do boleto.
+    const pares = [];
+    notas.forEach((n) => {
+      const partes = (n.dup && n.dup.length > 1 ? n.dup.map((d) => ({ v: d.v, venc: d.venc, dup: d })) : [])
+        .concat([{ v: n.valor, venc: (n.dup && n.dup.length === 1 && n.dup[0].venc) || "", dup: null }]);
+      partes.forEach((pt, i) => {
+        lista.forEach((p) => {
+          if (Math.abs(p.valor - pt.v) > 1 || !empresaOk(n, p)) return;
+          const sim = nome(n, p.r.credor);
+          if (sim < 0.34) return;
+          // Data: vencimento do boleto perto do vencimento da previsão; sem boleto, nota emitida até 120 dias antes.
+          const dias = pt.venc ? a.difDias(pt.venc, p.r.vencimento) : a.difDias(n.data, p.r.vencimento);
+          if (pt.venc ? dias > 45 : (n.data > a.somarDias(p.r.vencimento, 30) || dias > 120)) return;
+          pares.push({ n, p, pt, parte: n.chave + "#" + i, nota: dias + (1 - sim) * 30 });
+        });
+      });
+    });
+    pares.sort((x, y) => x.nota - y.nota);
+    const usadas = new Set();
+    const notaUsada = new Set();
+    pares.forEach((x) => {
+      if (x.p.nf || usadas.has(x.parte)) return;
+      // Nota casada pelo total não casa de novo por parcela (e vice-versa).
+      const pelaParcela = !!x.pt.dup;
+      if (notaUsada.has(x.n.chave + (pelaParcela ? "|total" : "|parc"))) return;
+      usadas.add(x.parte);
+      notaUsada.add(x.n.chave + (pelaParcela ? "|parc" : "|total"));
+      x.p.nf = { n: x.n, dup: x.pt.dup, outroValor: false };
+    });
+    // 2) Mesmo fornecedor, outro valor (previsão estimada): a parcela de vencimento mais perto, se a nota ficou sem par.
+    notas.forEach((n) => {
+      if (notaUsada.has(n.chave + "|total") || notaUsada.has(n.chave + "|parc")) return;
+      let melhor = null;
+      lista.forEach((p) => {
+        if (p.nf || !empresaOk(n, p) || nome(n, p.r.credor) < 0.5) return;
+        if (n.data > a.somarDias(p.r.vencimento, 30)) return;
+        const dias = a.difDias(n.data, p.r.vencimento);
+        if (dias > 90) return;
+        if (!melhor || dias < melhor.dias) melhor = { p, dias };
+      });
+      if (melhor) melhor.p.nf = { n, dup: null, outroValor: true };
+    });
+    lista.forEach((p) => {
+      if (!p.nf) return;
+      if (p.nf.outroValor) this._cruzNf.outroValor++; else this._cruzNf.ligadas++;
+      p.linhas.forEach((r) => { r.nfRec = p.nf; });
+    });
+  },
+
+  nfTagHtml(r) {
+    const x = r.nfRec;
+    const a = this.notasApp();
+    if (!x || !a) return "";
+    const n = x.n;
+    const brl = (c) => a.brl(c);
+    const dica = "NF " + n.numero + " emitida em " + a.dataBr(n.data) + " · " + n.emitente + " · CNPJ " + n.cnpj
+      + "\nValor da nota: " + brl(n.valor)
+      + (x.dup ? "\nParcela " + x.dup.n + " do boleto: " + brl(x.dup.v) + " · venc. " + a.dataBr(x.dup.venc) : "")
+      + (x.outroValor ? "\nValor da previsão: " + brl(Math.round((Number(r.valor) || 0) * 100)) + " (diferente da nota)" : "")
+      + "\nA nota já chegou: trocar a previsão pelo título no Sienge.";
+    return `<span class="cprev-tag ${x.outroValor ? "" : "cprev-tag-fiscal"}" title="${this.esc(dica)}">NF ${this.esc(n.numero)} recebida${x.outroValor ? " · outro valor" : ""}</span>`;
+  },
+
+  renderNotasInfo() {
+    const el = document.getElementById("cprev-nf-info");
+    if (!el) return;
+    const a = this.notasApp();
+    if (!a) { el.innerHTML = ""; return; }
+    const g = a.notasEstado();
+    const s = this.state;
+    const datas = (g.lista || []).map((n) => n.data).filter(Boolean).sort();
+    const c = this._cruzNf || { ligadas: 0, outroValor: 0 };
+    const resumo = !g.lido ? "Lendo as notas recebidas…"
+      : (g.lista.length
+        ? g.lista.length + " nota(s) recebida(s) guardada(s), emitidas de " + a.dataBr(datas[0]) + " a " + a.dataBr(datas[datas.length - 1]) + "."
+          + (s.consulted ? " " + c.ligadas + " previsão(ões) em aberto com NF de mesmo fornecedor e valor" + (c.outroValor ? " e " + c.outroValor + " com NF do fornecedor de outro valor" : "") + " (Situação › Com NF recebida)." : " Consulte para cruzar com as previsões.")
+        : "Nenhuma nota recebida guardada. Importe o ZIP ou os XML das NF-e (são as mesmas notas da tela do Cartão de crédito).");
+    el.innerHTML = `<div class="ecau-actions-main" style="align-items:center;gap:10px;flex-wrap:wrap;">
+        <label class="btn btn-sm btn-secondary" style="cursor:pointer;margin:0;">
+          <i data-lucide="${s.nfLendo ? "loader-2" : "file-up"}" style="width:14px;height:14px;"></i> ${s.nfLendo ? "Lendo as notas…" : "Importar notas recebidas (ZIP ou XML)"}
+          <input type="file" accept=".zip,.xml" multiple hidden ${s.nfLendo ? "disabled" : ""} onchange="ComprasPrevisoesApp.importarNotas(this)">
+        </label>
+        <span class="cprev-hint" style="margin:0;">${this.esc(resumo)}</span>
+      </div>
+      ${s.nfMsg ? `<p class="cprev-hint" style="color:${s.nfMsg.erro ? "#b91c1c" : "inherit"};">${this.esc(s.nfMsg.texto)}</p>` : ""}`;
+    if (window.lucide) lucide.createIcons();
+  },
+
   kpis() {
     const rows = this.state.shown || [];
     let total = 0;
@@ -1944,15 +2098,17 @@ const ComprasPrevisoesApp = {
     let prazo = 0;
     let aVencer = 0;
     let substituido = 0;
+    let comNf = 0;
     rows.forEach((r) => {
       const v = Number(r.valorAjustado) || 0;
       total += v;
+      if (r.nfRec && !r.nfRec.outroValor) comNf += v;
       if (r.grupo === this.GROUPS.VENCIDOS) vencido += v;
       else if (r.grupo === this.GROUPS.PRAZO) prazo += v;
       else if (r.grupo === this.GROUPS.AVENCER) aVencer += v;
       else if (r.grupo === this.GROUPS.SUBSTITUIDOS) substituido += v;
     });
-    return { qtd: rows.length, total, vencido, prazo, aVencer, substituido };
+    return { qtd: rows.length, total, vencido, prazo, aVencer, substituido, comNf };
   },
 
   bindFilters() {
@@ -2375,7 +2531,8 @@ const ComprasPrevisoesApp = {
         <div class="ccom-kpi"><span>Vencidos</span><strong>${this.esc(this.money(k.vencido))}</strong></div>
         <div class="ccom-kpi"><span>Prazo insuficiente</span><strong>${this.esc(this.money(k.prazo))}</strong></div>
         <div class="ccom-kpi"><span>A vencer</span><strong>${this.esc(this.money(k.aVencer))}</strong></div>
-        <div class="ccom-kpi"><span>Substituídos</span><strong>${this.esc(this.money(k.substituido))}</strong></div>`;
+        <div class="ccom-kpi"><span>Substituídos</span><strong>${this.esc(this.money(k.substituido))}</strong></div>
+        <div class="ccom-kpi" style="cursor:pointer;" title="Previsões em aberto com NF recebida do mesmo fornecedor e valor: já dá para lançar o título. Clique para ver só elas." onclick="ComprasPrevisoesApp.filtrarComNf()"><span>Com NF recebida</span><strong>${this.esc(this.money(k.comNf))}</strong></div>`;
     }
     if (!rows.length) {
       const windows = this.departmentWindows();
@@ -2419,7 +2576,7 @@ const ComprasPrevisoesApp = {
         <td class="cprev-col-cc" title="${this.esc(ccLabel)}">${this.esc(ccLabel)}</td>
         <td class="cprev-col-dept" title="${this.esc(r.departamento || "—")}">${this.esc(r.departamento || "—")}</td>
         <td class="cprev-col-cred" title="${this.esc(r.credor || "—")}">${this.esc(r.credor || "—")}</td>
-        <td class="cprev-col-tit" title="${this.esc(r.titulo)}">${this.esc(r.titulo)}${nota}${subst}${pago}${window.FilaNotasFiscais ? FilaNotasFiscais.acaoPedidoHtml(r.documento, this._filaFiscal) : ""}</td>
+        <td class="cprev-col-tit" title="${this.esc(r.titulo)}">${this.esc(r.titulo)}${nota}${this.nfTagHtml(r)}${subst}${pago}${window.FilaNotasFiscais ? FilaNotasFiscais.acaoPedidoHtml(r.documento, this._filaFiscal) : ""}</td>
         <td class="cprev-col-parc" title="${this.esc(r.parcela || "—")}">${this.esc(r.parcela || "—")}</td>
         <td class="cprev-col-doc" title="${this.esc(r.docId || "—")}">${this.esc(r.docId || "—")}</td>
         <td class="cprev-col-ndoc" title="${this.esc(r.documento || "—")}">${this.docNumButton(r)}</td>
@@ -2712,14 +2869,15 @@ const ComprasPrevisoesApp = {
       "Valor (R$)": Number(r.valorAjustado) || 0,
       Situação: r.substituido ? "Substituído" : (r.pago ? "Pago" : "Em aberto"),
       "Título substituto": r.tituloSubstituto || "",
-      "Virou nota": r.virouNota ? "Sim" : "Não"
+      "Virou nota": r.virouNota ? "Sim" : "Não",
+      "NF recebida": r.nfRec ? "NF " + r.nfRec.n.numero + " de " + this.fmtDate(r.nfRec.n.data) + (r.nfRec.outroValor ? " (outro valor)" : "") : ""
     }));
     const ws = XLSX.utils.json_to_sheet(rowsData);
     const range = XLSX.utils.decode_range(ws["!ref"]);
     ws["!cols"] = [
       { wch: 32 }, { wch: 12 }, { wch: 36 }, { wch: 22 }, { wch: 40 },
       { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 14 },
-      { wch: 16 }, { wch: 14 }, { wch: 16 }, { wch: 12 }
+      { wch: 16 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 24 }
     ];
     for (let R = range.s.r; R <= range.e.r; ++R) {
       for (let C = range.s.c; C <= range.e.c; ++C) {
@@ -2777,6 +2935,7 @@ const ComprasPrevisoesApp = {
                 <option value="aberto" ${s.status === "aberto" ? "selected" : ""}>Em aberto</option>
                 <option value="pago" ${s.status === "pago" ? "selected" : ""}>Pagos</option>
                 <option value="substituido" ${s.status === "substituido" ? "selected" : ""}>Substituídos</option>
+                <option value="nf" ${s.status === "nf" ? "selected" : ""}>Com NF recebida</option>
                 <option value="todos" ${s.status === "todos" ? "selected" : ""}>Todos</option>
               </select>
             </div>
@@ -2810,6 +2969,7 @@ const ComprasPrevisoesApp = {
           </div>
           <p class="cprev-hint">${this.prazoHintHtml()}</p>
           ${this.departmentScopeNote() ? `<p class="cprev-hint">${this.esc(this.departmentScopeNote())}</p>` : ""}
+          <div id="cprev-nf-info" class="cprev-nf-info" style="margin-top:8px;"></div>
         </div>
         <div id="cprev-kpis" class="ccom-kpis cprev-kpis"></div>
         <div id="cprev-results" class="cprev-results"></div>
@@ -2817,7 +2977,16 @@ const ComprasPrevisoesApp = {
       </div>`;
     this.paintFilters();
     this.renderList();
+    this.renderNotasInfo();
+    this.garantirNotas();
     if (window.lucide) lucide.createIcons();
+  },
+
+  /** Card "Com NF recebida": mostra só as previsões com nota (clicar de novo volta para Em aberto). */
+  filtrarComNf() {
+    if (!this.state.consulted || this.state.loading) return;
+    this.state.status = this.state.status === "nf" ? "aberto" : "nf";
+    this.renderPage();
   },
 
   onPrazoField(day, val) {

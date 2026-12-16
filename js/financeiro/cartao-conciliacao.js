@@ -1947,6 +1947,8 @@ const CartaoConciliacaoBase = {
       pag: [...new Set(pag)],
       produto: um(inf, "xProd"),
       itens: inf.getElementsByTagName("det").length,
+      // Parcelas do boleto (duplicatas): o Follow-up de previsões cruza cada parcela com a previsão de mesmo valor.
+      dup: det.dup.map((d) => ({ n: d.n, venc: d.venc, v: this.cent(d.v) })).filter((d) => d.v > 0),
       _det: det
     };
   },
@@ -1964,6 +1966,18 @@ const CartaoConciliacaoBase = {
     g.lendo = true;
     g.msg = null;
     this.render();
+    g.msg = await this.importarNotas(arquivos);
+    g.lendo = false;
+    this.state.aba = "notas";
+    this.render();
+  },
+
+  /**
+   * Lê e guarda as notas (sem mexer na tela). Usado aqui e no Follow-up de previsões: as notas são as mesmas.
+   * Devolve { erro, texto } para mostrar a quem importou.
+   */
+  async importarNotas(arquivos) {
+    const g = this.notasEstado();
     const novas = [];
     let ignorados = 0;
     try {
@@ -2021,15 +2035,12 @@ const CartaoConciliacaoBase = {
       g.lista = Object.values(mapa);
       g.meta = { atualizadoEm: quando, por };
       const acresc = Object.keys(mapa).length - antes;
-      g.msg = { erro: !nuvem, texto: novas.length + " nota(s) lida(s), " + Math.max(acresc, 0) + " nova(s)" + (ignorados ? " · " + ignorados + " arquivo(s) que não são NF-e ficaram de fora" : "") + "."
-        + (nuvem ? "" : " Não consegui gravar no banco do Integra: as notas ficam só nesta tela até recarregar.") };
       this.auditar("CARTAO_NOTAS_IMPORTADAS", novas.length + " NF-e lida(s), " + Math.max(acresc, 0) + " nova(s)");
+      return { erro: !nuvem, texto: novas.length + " nota(s) lida(s), " + Math.max(acresc, 0) + " nova(s)" + (ignorados ? " · " + ignorados + " arquivo(s) que não são NF-e ficaram de fora" : "") + "."
+        + (nuvem ? "" : " Não consegui gravar no banco do Integra: as notas ficam só nesta tela até recarregar.") };
     } catch (e) {
-      g.msg = { erro: true, texto: (e && e.message) || String(e) };
+      return { erro: true, texto: (e && e.message) || String(e) };
     }
-    g.lendo = false;
-    this.state.aba = "notas";
-    this.render();
   },
 
   /** Compras da fatura anterior (fechamento), para cruzar notas do começo do mês. */
