@@ -2211,6 +2211,79 @@ const ComprasPrevisoesApp = {
   },
 
   /**
+   * Compras dos cartões corporativos (Clara, Itaú Moura Leite, Itaú Terras de Itu): fatura atual e faturas fechadas
+   * desde a nota mais antiga guardada. Lidas uma vez por sessão, quando a tela "Com NF recebida" abre.
+   */
+  async carregarComprasCartoes() {
+    if (this._comprasCartao || this._lendoCompras || !window.CARTOES_CONCILIACAO) return;
+    const a = this.notasApp();
+    this._lendoCompras = true;
+    const datas = ((a && a.notasEstado().lista) || []).map((n) => n.data).filter(Boolean).sort();
+    const desde = datas.length ? datas[0] : "";
+    const compras = [];
+    for (const k of Object.keys(window.CARTOES_CONCILIACAO)) {
+      const c = window.CARTOES_CONCILIACAO[k];
+      const app = window[c.app];
+      if (!app) continue;
+      try {
+        if (!app.state.carregado && !app.state.carregando) await app.carregar();
+        const faturas = [];
+        if (app.state.fatura) faturas.push(app.state.fatura);
+        // Fechadas: a que vence depois da nota mais antiga (com folga de 45 dias para o corte).
+        const fechs = (app.state.fechamentos || []).filter((f) => f.vencimento && (!desde || f.vencimento >= desde)).slice(0, 8);
+        const docs = await Promise.all(fechs.map((f) => app.lerDoc(app.docFechamento(f.vencimento))));
+        docs.forEach((d) => { if (d && d.fatura) faturas.push(d.fatura); });
+        const vistas = new Set();
+        faturas.forEach((f) => {
+          (f.linhas || []).forEach((l) => {
+            if (!l || l.tipo !== "compra" || l.ausente || !(l.valor > 0)) return;
+            const id = k + "|" + (f.vencimento || "") + "|" + l.id;
+            if (vistas.has(id)) return;
+            vistas.add(id);
+            compras.push({ id, cartao: k, rotulo: c.rotulo, app, vencimento: f.vencimento || "", data: l.data || "", valor: l.valor, iof: l.iof || 0,
+              estabelecimento: l.estabelecimento || "", portador: l.portador || "", final: l.final || "" });
+          });
+        });
+      } catch (e) {
+        console.warn("[Follow-up de previsões] compras do cartão " + c.rotulo, e);
+      }
+    }
+    this._comprasCartao = compras;
+    this._lendoCompras = false;
+    if (this.state.consulted && !this.state.loading && this.state.card === "nf") this.renderList();
+  },
+
+  /**
+   * Notas sem previsão × compras do cartão: mesmo valor (ou valor + IOF), até 5 dias de diferença, cartão que atende a
+   * empresa da nota. Uma compra para uma nota; vence a de data mais perto e estabelecimento mais parecido.
+   */
+  notasNoCartao(notas) {
+    const a = this.notasApp();
+    const compras = this._comprasCartao || [];
+    const porNota = {};
+    if (!a || !compras.length) return porNota;
+    const pares = [];
+    notas.forEach((n) => {
+      const emp = a.empresaDoCnpj(n.destino);
+      compras.forEach((l) => {
+        if (Math.abs(l.valor - n.valor) > 1 && Math.abs(l.valor + l.iof - n.valor) > 1) return;
+        if (emp && typeof l.app.atendeEmpresa === "function" && !l.app.atendeEmpresa(l.app.cfgDe(l.cartao), emp)) return;
+        const dias = a.difDias(l.data, n.data);
+        if (dias > 5) return;
+        pares.push({ n, l, nota: dias + (1 - a.parecido(l.estabelecimento, n.emitente + " " + (n.razao || ""))) * 2 });
+      });
+    });
+    pares.sort((x, y) => x.nota - y.nota);
+    const usadas = new Set();
+    pares.forEach((p) => {
+      if (porNota[p.n.chave] || usadas.has(p.l.id)) return;
+      usadas.add(p.l.id);
+      porNota[p.n.chave] = p.l;
+    });
+    return porNota;
+  },
+
+  /**
    * Card "Com NF recebida": cada previsão ao lado da nota que casou com ela (como a aba de notas do Cartão de crédito)
    * e, embaixo, as notas recebidas que não acharam previsão.
    */
@@ -2281,7 +2354,15 @@ const ComprasPrevisoesApp = {
       const e = a.empresaDoCnpj(n.destino);
       return !e || emp.has(String(e));
     }).sort((x, y) => String(y.data).localeCompare(String(x.data)) || String(x.emitente).localeCompare(String(y.emitente)));
-    const sobraCorpo = sobra.map((n) => {
+    if (!this._comprasCartao) this.carregarComprasCartoes();
+    const noCartao = this.notasNoCartao(sobra);
+    const cartaoHtml = (n) => {
+      const l = noCartao[n.chave];
+      if (!l) return this._comprasCartao ? `<small>Sem compra nos cartões</small>` : `<small>Procurando nas faturas…</small>`;
+      const quem = l.portador && !/^não informado$/i.test(l.portador) ? l.portador : "";
+      return `<strong>Cartão corporativo ${this.esc(l.rotulo)}</strong>${quem ? `<br>${this.esc(quem)}` : ""}<br><small>${l.final ? "•••• " + this.esc(l.final) + " · " : ""}compra ${this.esc(a.dataBr(l.data))} · ${this.esc(l.estabelecimento)}${l.vencimento ? " · fatura venc. " + this.esc(a.dataBr(l.vencimento)) : ""}</small>`;
+    };
+    const linhaSobra = (n) => {
       const bol = (n.dup || []).map((d) => d.n + ": " + brl(d.v) + " · venc. " + a.dataBr(d.venc)).join("<br>");
       return `<tr>
         <td class="is-center">${this.esc(a.dataBr(n.data))}</td>
@@ -2290,12 +2371,19 @@ const ComprasPrevisoesApp = {
         <td class="is-right">${this.esc(brl(n.valor))}</td>
         <td style="white-space:normal;"><small>${bol ? this.esc(bol).replace(/&lt;br&gt;/g, "<br>") : "—"}</small></td>
         <td style="white-space:normal;">${this.esc(pagTxt(n))}</td>
+        <td style="white-space:normal;">${cartaoHtml(n)}</td>
       </tr>`;
-    }).join("");
+    };
+    // Primeiro as pagas no cartão corporativo, depois as sem compra no cartão.
+    const doCartao = sobra.filter((n) => noCartao[n.chave]);
+    const semCartao = sobra.filter((n) => !noCartao[n.chave]);
+    const soma = (l) => l.reduce((t, n) => t + n.valor, 0);
+    const sobraCorpo = (doCartao.length ? `<tr class="docs-obra"><td colspan="7">Pagas no cartão corporativo · ${doCartao.length} nota(s) · ${this.esc(brl(soma(doCartao)))}</td></tr>` + doCartao.map(linhaSobra).join("") : "")
+      + (semCartao.length ? `<tr class="docs-obra"><td colspan="7">${this._comprasCartao ? "Sem compra nos cartões" : "Procurando nas faturas dos cartões…"} · ${semCartao.length} nota(s) · ${this.esc(brl(soma(semCartao)))}</td></tr>` + semCartao.map(linhaSobra).join("") : "");
     const sobraHtml = tabela(
-      `<col style="width:82px"><col style="width:80px"><col><col style="width:110px"><col style="width:220px"><col style="width:140px">`,
-      `<th class="is-center">Emissão</th><th class="is-center">NF</th><th>Emitente</th><th class="is-right">Valor</th><th>Boleto (parcelas)</th><th>Pagamento na nota</th>`,
-      sobraCorpo, "Todas as notas recebidas acharam previsão.", 6);
+      `<col style="width:82px"><col style="width:80px"><col><col style="width:100px"><col style="width:190px"><col style="width:120px"><col style="width:240px">`,
+      `<th class="is-center">Emissão</th><th class="is-center">NF</th><th>Emitente</th><th class="is-right">Valor</th><th>Boleto (parcelas)</th><th>Pagamento na nota</th><th>Cartão corporativo</th>`,
+      sobraCorpo, "Todas as notas recebidas acharam previsão.", 7);
     const totalSobra = sobra.reduce((t, n) => t + n.valor, 0);
     return `<p class="cprev-hint">Previsões em aberto com a nota recebida do mesmo fornecedor e empresa. <strong>Mesmo valor</strong>: total da nota igual ao da previsão.
         <strong>Parcela do boleto</strong>: o valor de uma parcela da nota igual ao da previsão.
@@ -2304,7 +2392,7 @@ const ComprasPrevisoesApp = {
         Clique na linha para ver as parcelas do título.</p>
       ${prevHtml}
       <h4 style="margin:18px 0 6px;">Notas recebidas sem previsão · ${sobra.length} nota(s) · ${this.esc(brl(totalSobra))}</h4>
-      <p class="cprev-hint">Não acharam previsão em aberto neste período: podem já ter título lançado no Sienge, ter sido pagas de outra forma (ex.: cartão) ou ter a previsão fora das datas consultadas.</p>
+      <p class="cprev-hint">Não acharam previsão em aberto neste período. Cruzadas com as compras dos cartões corporativos (fatura atual e fechadas): mesmo valor, até 5 dias de diferença. As demais podem já ter título lançado no Sienge ou ter a previsão fora das datas consultadas.</p>
       ${sobraHtml}`;
   },
 
