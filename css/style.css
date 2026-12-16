@@ -14243,6 +14243,13 @@ div.cem-previa { white-space: normal; }
 .bp-lm tr.bp-aj td { color: #92400e; font-style: italic; }
 .bp-lm tr.bp-total td { position: sticky; bottom: 0; }
 .bp-lm tr.bp-total td.bp-fixa { z-index: 2; }
+/* Balanço › grupos que abrem (Contas a pagar por tipo) */
+.bp-lm-h4 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bp-grp-bt { display: inline-flex; gap: 6px; }
+.bp-lm tbody tr.bp-grp td { background: #e7f6ee; color: #105436; font-weight: 700; }
+.bp-lm tbody tr.bp-grp:hover td { background: #d5efe1; }
+.bp-lm tbody tr.bp-filho td.bp-fixa { padding-left: 22px; }
+.bp-seta { display: inline-block; width: 14px; color: #1b8253; }
 /* Balanço › barra de botões das telas (como a do aplicativo do Power BI) */
 .bp-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .bp-nav button { height: 40px; box-sizing: border-box; padding: 0 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #475569; font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }

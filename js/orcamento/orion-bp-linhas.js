@@ -75,21 +75,33 @@
       if (window.MlSelectUnico && document.getElementById('bp-lm-alvo')) MlSelectUnico.bind('bp-lm-alvo', { onSelect: (id) => { if (this.aba === 'l_obras') this.lmObra = id; else this.lmCc = id; this.render(); } });
     },
 
-    /** Uma tabela com um mês por coluna. cols = [[título, largura, alinhamento]], linhas = [{ fixas: [...], v: { mes: R$ } }]. */
+    /** Uma tabela com um mês por coluna. cols = [[título, largura, alinhamento]], linhas = [{ fixas: [...], v: { mes: R$ }, filhos?: [linhas] }].
+     *  Linha com filhos é um grupo (como a Descrição da tela Contas a Pagar do Power BI): abre e fecha pelo clique (lmAbertos). */
     lmTabela(id, titulo, cols, linhas, meses, total, nota) {
       const fm = (x) => (x == null || Math.abs(x) < 0.5 ? '–' : this.fmt(x));
-      linhas = linhas.filter((l) => meses.some((m) => Math.abs(l.v[m] || 0) >= 0.5));
-      linhas.sort((a, b) => Math.abs(b.v[meses[meses.length - 1]] || 0) - Math.abs(a.v[meses[meses.length - 1]] || 0));
+      const filtra = (ls) => ls.filter((l) => meses.some((m) => Math.abs(l.v[m] || 0) >= 0.5)).sort((a, b) => Math.abs(b.v[meses[meses.length - 1]] || 0) - Math.abs(a.v[meses[meses.length - 1]] || 0));
+      linhas = filtra(linhas); linhas.forEach((l) => { if (l.filhos) l.filhos = filtra(l.filhos); });
+      const grupos = linhas.some((l) => l.filhos), ab = this.lmAbertos || (this.lmAbertos = new Set());
+      const chave = (l) => id + '|' + l.fixas[0];
       const soma = {}; meses.forEach((m) => { soma[m] = linhas.reduce((s, l) => s + (l.v[m] || 0), 0); });
       const ajuste = total ? meses.map((m) => (total[m] == null ? 0 : total[m] - soma[m])) : meses.map(() => 0);
       const temAj = ajuste.some((x) => Math.abs(x) > 1);
       const nF = cols.length, vazio = Array(nF - 1).fill('<td></td>').join('');
-      const corpo = linhas.length ? linhas.map((l) => `<tr>${l.fixas.map((x, i) => `<td class="${cols[i][2] || ''} ${i === 0 ? 'bp-fixa' : ''}" title="${this.esc(typeof x === 'number' ? '' : x)}">${this.esc(x)}</td>`).join('')}${meses.map((m) => `<td class="is-right">${fm(l.v[m])}</td>`).join('')}</tr>`).join('')
+      const tr = (l, cls, at, pre) => `<tr class="${cls}"${at}>${l.fixas.map((x, i) => `<td class="${cols[i][2] || ''} ${i === 0 ? 'bp-fixa' : ''}" title="${this.esc(typeof x === 'number' ? '' : x)}">${i === 0 ? pre : ''}${this.esc(x)}</td>`).join('')}${meses.map((m) => `<td class="is-right">${fm(l.v[m])}</td>`).join('')}</tr>`;
+      const linha = (l) => {
+        if (!l.filhos) return tr(l, '', '', '');
+        const k = chave(l), on = ab.has(k), js = `OrionBPApp.lmAbrir('${this.esc(k).replace(/'/g, "\\'")}')`;
+        return tr(l, 'bp-grp is-clicavel', ` tabindex="0" role="button" aria-expanded="${on}" title="${on ? 'Fechar' : 'Abrir'} ${this.esc(l.fixas[0])}" onclick="${js}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${js}}"`, `<span class="bp-seta">${on ? '▾' : '▸'}</span>`)
+          + (on ? l.filhos.map((f) => tr(f, 'bp-filho', '', '')).join('') : '');
+      };
+      const corpo = linhas.length ? linhas.map(linha).join('')
         : `<tr><td colspan="${nF + meses.length}" style="text-align:center;padding:30px;white-space:normal;">Nada nesta linha nos meses escolhidos.</td></tr>`;
       const aj = temAj ? `<tr class="bp-aj"><td class="bp-fixa" title="Diferença entre a soma das linhas e o total do mês, que o próprio Power BI não divide">Ajuste do Power BI</td>${vazio}${ajuste.map((x) => `<td class="is-right">${fm(x)}</td>`).join('')}</tr>` : '';
       const tot = `<tr class="bp-total"><td class="bp-fixa">Total</td>${vazio}${meses.map((m, i) => `<td class="is-right">${this.fmt(soma[m] + ajuste[i])}</td>`).join('')}</tr>`;
-      this._lmTabs.push({ titulo, cab: cols.map((c) => c[0]).concat(meses.map(rotM)), linhas: linhas.map((l) => l.fixas.concat(meses.map((m) => Math.round((l.v[m] || 0) * 100) / 100))).concat(temAj ? [['Ajuste do Power BI'].concat(Array(nF - 1).fill(''), ajuste.map((x) => Math.round(x * 100) / 100))] : [], [['Total'].concat(Array(nF - 1).fill(''), meses.map((m, i) => Math.round((soma[m] + ajuste[i]) * 100) / 100))]) });
-      return `<div class="bp-card"><h4>${titulo}</h4>
+      this._lmTabs.push({ titulo, cab: cols.map((c) => c[0]).concat(meses.map(rotM)), linhas: [].concat(...linhas.map((l) => [l].concat(l.filhos || []))).map((l) => l.fixas.concat(meses.map((m) => Math.round((l.v[m] || 0) * 100) / 100))).concat(temAj ? [['Ajuste do Power BI'].concat(Array(nF - 1).fill(''), ajuste.map((x) => Math.round(x * 100) / 100))] : [], [['Total'].concat(Array(nF - 1).fill(''), meses.map((m, i) => Math.round((soma[m] + ajuste[i]) * 100) / 100))]) });
+      const botoes = grupos ? `<span class="bp-grp-bt"><button type="button" class="btn btn-outline bp-mini" onclick="OrionBPApp.lmAbrirTodos('${id}', true)">Abrir todos</button><button type="button" class="btn btn-outline bp-mini" onclick="OrionBPApp.lmAbrirTodos('${id}', false)">Fechar todos</button></span>` : '';
+      if (grupos) this._lmGrupos = Object.assign(this._lmGrupos || {}, { [id]: linhas.filter((l) => l.filhos).map(chave) });
+      return `<div class="bp-card"><h4 class="bp-lm-h4">${titulo}${botoes}</h4>
         <div class="cc-scroll bp-lm-scroll"><table class="cc-table bp-tab bp-lm" style="width:${cols.reduce((s, c) => s + c[1], 0) + meses.length * 118}px"><colgroup>${cols.map((c) => `<col style="width:${c[1]}px">`).join('')}${meses.map(() => '<col style="width:118px">').join('')}</colgroup>
         <thead><tr>${cols.map((c, i) => `<th class="${c[2] || ''} ${i === 0 ? 'bp-fixa' : ''}">${c[0]}</th>`).join('')}${meses.map((m) => `<th class="is-right">${rotM(m)}</th>`).join('')}</tr></thead>
         <tbody>${corpo}${aj}${tot}</tbody></table></div>${nota ? `<p class="bp-nota">${nota}</p>` : ''}</div>`;
@@ -166,14 +178,19 @@
         const x = o[ch] || (o[ch] = { fixas: [r[4], r[3] ? (this.D.cad[r[3]] || [r[3]])[0] : 'Empresa (sem centro)', r[3] || '–', this.lmEmp(r[2]), this.lmPerc(r[2]), r[3] ? this.lmRateio(r[3]) : '–'], v: {} });
         x.v[r[0]] = (x.v[r[0]] || 0) + (r[5] || 0);
       });
-      // por tipo: subtotal antes do detalhe
-      const tipos = {}; Object.values(o).forEach((x) => { const y = tipos[x.fixas[0]] || (tipos[x.fixas[0]] = { fixas: [x.fixas[0], 'Todos', '', '', '', ''], v: {} }); meses.forEach((m) => { y.v[m] = (y.v[m] || 0) + (x.v[m] || 0); }); });
-      const cols = [['Tipo', 170], ['Empreendimento', 220], ['Id', 60, 'is-center'], ['Empresa', 170], ['% MLDU', 70, 'is-right'], ['% rateio', 70, 'is-right']];
-      const tot = this.lmTot(meses, 'P_Pagar');
-      return this.lmTabela('ct', 'Contas a pagar por tipo', [['Tipo', 170], ['', 60]], Object.values(tipos).map((x) => ({ fixas: [x.fixas[0], ''], v: x.v })), meses, tot)
-        + this.lmTabela('c', 'Contas a pagar', cols, Object.values(o), meses, tot,
-          cp.length ? 'Tipos da tela Contas a Pagar do Power BI. Meses fechados pelo Integra: Distratos, Obras e Aquisição de Áreas pelos títulos em aberto no Sienge; Repasse = caixa das SPEs com sócios.' : 'A carga em uso não traz o tipo da conta a pagar: suba o "BP histórico" de novo para ver Distratos, Obras, Repasse e Aquisição de áreas.');
+      // agrupado por tipo, como no Power BI: o tipo é o 1º nível e abre nos empreendimentos
+      const tipos = {};
+      Object.values(o).forEach((x) => {
+        const g = tipos[x.fixas[0]] || (tipos[x.fixas[0]] = { fixas: [x.fixas[0], '', '', '', '', ''], v: {}, filhos: [] });
+        g.filhos.push({ fixas: [''].concat(x.fixas.slice(1)), v: x.v });
+        meses.forEach((m) => { g.v[m] = (g.v[m] || 0) + (x.v[m] || 0); });
+      });
+      const cols = [['Tipo', 170], ['Empreendimento', 240], ['Id', 60, 'is-center'], ['Empresa', 170], ['% MLDU', 70, 'is-right'], ['% rateio', 70, 'is-right']];
+      return this.lmTabela('c', 'Contas a pagar', cols, Object.values(tipos), meses, this.lmTot(meses, 'P_Pagar'),
+        cp.length ? 'Clique no tipo para abrir os empreendimentos. Tipos da tela Contas a Pagar do Power BI. Meses fechados pelo Integra: Distratos, Obras e Aquisição de Áreas pelos títulos em aberto no Sienge; Repasse = caixa das SPEs com sócios.' : 'A carga em uso não traz o tipo da conta a pagar: suba o "BP histórico" de novo para ver Distratos, Obras, Repasse e Aquisição de áreas.');
     },
+    lmAbrir(k) { const s = this.lmAbertos || (this.lmAbertos = new Set()); if (s.has(k)) s.delete(k); else s.add(k); this.render(); },
+    lmAbrirTodos(id, on) { const s = this.lmAbertos || (this.lmAbertos = new Set()); ((this._lmGrupos || {})[id] || []).forEach((k) => (on ? s.add(k) : s.delete(k))); this.render(); },
 
     /** Uma das 7 telas. */
     abaLinha(k) {
