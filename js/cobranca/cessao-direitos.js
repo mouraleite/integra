@@ -1582,6 +1582,7 @@ const CessaoPopup = {
       qtdPagas: situacao.pagas,
       qtdAbertas: situacao.abertas,
       qtdAVencer: situacao.aVencer,
+      qtdVencidas: situacao.vencidas || 0,
       valorParcelaAberta: situacao.valor,
       primeiroVencAberto: situacao.primeiro,
       saldoAberto: situacao.saldo,
@@ -1986,6 +1987,8 @@ const CessaoPopup = {
       pagas: pagas,
       abertas: abertas,
       aVencer: vencer.length,
+      // 16/12/2026: parcelas em aberto já vencidas (cliente inadimplente não pode ceder).
+      vencidas: abertos.filter((x) => x.due && x.due < hoje).length,
       pago: Math.round(pago * 100) / 100,
       saldo: Math.round(saldo * 100) / 100,
       saldoVencer: Math.round(saldoVencer * 100) / 100,
@@ -2026,7 +2029,7 @@ const CessaoPopup = {
     if (body) {
       body.innerHTML = st.loading
         ? `<div style="padding:48px;text-align:center;color:#64748b;"><div class="loading-spinner" style="width:32px;height:32px;border:3px solid rgba(16,84,54,0.15);border-top-color:var(--color-primary);border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto 12px;"></div>Carregando o contrato no Sienge…</div>`
-        : this.corpoHtml();
+        : (this.bloqueioInadimplente() ? this.bloqueioInadimplenteHtml() : this.corpoHtml());
     }
     const voltar = document.getElementById("cessao-popup-voltar");
     const prox = document.getElementById("cessao-popup-proximo");
@@ -2035,8 +2038,10 @@ const CessaoPopup = {
       prox.innerHTML = st.tab === "testemunhas"
         ? (st.gerando ? `<span class="btn-spin"></span> Gerando...` : `<i data-lucide="file-down" style="width:16px;height:16px;"></i> Gerar cessão`)
         : "Avançar";
-      prox.disabled = !!st.loading || !!st.gerando || !!st.enviandoClick || (st.tab === "testemunhas" && !!this.pendenciaPdf());
+      prox.disabled = !!st.loading || !!st.gerando || !!st.enviandoClick || (st.tab === "testemunhas" && !!this.pendenciaPdf()) || !!this.bloqueioInadimplente();
+      if (this.bloqueioInadimplente()) prox.style.display = "none"; else prox.style.display = "";
     }
+    if (voltar && this.bloqueioInadimplente()) voltar.style.display = "none";
     const click = document.getElementById("cessao-popup-clicksign");
     if (click) {
       const mostra = st.tab === "testemunhas" && !st.loading;
@@ -2297,7 +2302,22 @@ const CessaoPopup = {
     }
   },
 
+  /** 16/12/2026: cessão não pode ser feita com cliente inadimplente (parcela vencida em aberto no Sienge). */
+  bloqueioInadimplente() {
+    const st = CessaoPopupState;
+    return !st.loading && Number(st.qtdVencidas) > 0;
+  },
+
+  bloqueioInadimplenteHtml() {
+    const n = Math.round(Number(CessaoPopupState.qtdVencidas) || 0);
+    return `<div style="margin:24px;padding:18px 20px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;color:#991b1b;">
+      <b style="display:block;font-size:1rem;margin-bottom:6px;">Cessão bloqueada: cliente inadimplente</b>
+      <span>O contrato tem ${n} parcela${n === 1 ? "" : "s"} vencida${n === 1 ? "" : "s"} em aberto no Sienge. A cessão de direitos só pode ser feita com o cliente em dia. Regularize as parcelas e abra a cessão de novo.</span>
+    </div>`;
+  },
+
   proximo() {
+    if (this.bloqueioInadimplente()) return;
     const st = CessaoPopupState;
     if (st.tab === "testemunhas") {
       this.gerarPdf();
