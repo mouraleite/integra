@@ -1984,7 +1984,7 @@ const CartaoConciliacaoBase = {
         delete n._det;
         mapa[n.chave] = n;
         const mes = String(n.data || "").slice(0, 7).replace("-", "");
-        if (det && mes) (detalhes[mes] = detalhes[mes] || {})[n.chave] = det;
+        if (det && mes) { (detalhes[mes] = detalhes[mes] || {})[n.chave] = det; n.det = 1; }
       });
       // Guarda só os últimos meses: notas antigas já não cruzam com fatura aberta.
       const corte = this.somarDias(new Date().toISOString().slice(0, 10), -this.NOTAS_DIAS);
@@ -2157,6 +2157,8 @@ const CartaoConciliacaoBase = {
     const c = this.cruzarNotas(u);
     // Notas ligadas a uma compra do cartão já aparecem na aba Conciliar fatura: aqui só as que não acharam compra.
     const comCompra = c.notas.filter((n) => c.porNota[n.chave].l).length;
+    // Notas sem o detalhe do DANFE (importadas antes de 16/12/2026): pedir nova importação.
+    const semDet = g.lista.filter((n) => !n.det).length;
     const linhasN = c.notas.filter((n) => !c.porNota[n.chave].l).map((n) => ({ n, x: c.porNota[n.chave] })).map((o) => Object.assign(o, { sit: this.situacaoNota(o.n, o.x, u) }));
     const filtro = s.notasFiltro || "pend";
     const conta = (gr) => linhasN.filter((o) => o.sit.grupo === gr).length;
@@ -2213,6 +2215,7 @@ const CartaoConciliacaoBase = {
     return `<section class="ccon-sobra">
         <div class="ccon-topo">${botao}<div class="ccla-f-sel">${sel}</div></div>
         ${g.msg ? `<p class="${g.msg.erro ? "ccla-erro" : "ccla-info"}">${this.esc(g.msg.texto)}</p>` : ""}
+        ${semDet ? `<p class="ccla-erro">${semDet} nota(s) foram importadas antes do DANFE completo e sairiam no lembrete sem os dados da nota (endereço, impostos, itens). Importe o ZIP das notas de novo para completar.</p>` : ""}
         <p class="ccla-info">${g.lista.length ? g.lista.length + " nota(s) guardada(s), emitidas de " + this.esc(this.dataBr(datas[0])) + " a " + this.esc(this.dataBr(datas[datas.length - 1])) + (g.meta.atualizadoEm ? " · última importação em " + this.esc(this.dataBr(String(g.meta.atualizadoEm).slice(0, 10))) + (g.meta.por ? " por " + this.esc(g.meta.por) : "") : "") + ". "
           : ""}Cada nota é ligada à compra do cartão de mesmo valor (até 5 dias de diferença), desta fatura ou da anterior${s.antFatura ? " (venc. " + this.esc(this.dataBr(s.antFatura.vencimento)) + ")" : ""}, ou a um título/previsão do Sienge de mesmo valor e fornecedor. Aqui ficam só as notas <strong>sem compra no cartão</strong>${comCompra ? " (" + comCompra + " nota(s) com compra aparecem na aba Conciliar fatura, na própria compra)" : ""}.${u ? "" : " Busque no Sienge para cruzar com a fatura atual."}</p>
         ${g.lista.length ? `<div class="cc-scroll"><table class="cc-table">
