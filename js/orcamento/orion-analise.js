@@ -1902,12 +1902,13 @@ function criarOrionAnalise(cfg) {
   /** Quadros "Pede atenção" e "O que ainda vem" do Resumo (14/12/2026, pedido do Marcelo depois do teste do assistente).
    * Pede atenção: planos acima da referência há 3 meses, gastos sem orçado e estouros grandes em %. O que ainda vem:
    * orçado (ou forecast) dos meses abertos do período e os planos com mais valor neles. Clicar leva ao Detalhamento. */
-  htmlAtencao(D) {
+  /** onde (opcional, abas novas): texto com a empresa e o produto/centro do desvio, embaixo do nome do plano. */
+  htmlAtencao(D, onde) {
     if (!cfg.grupoPermitido || D.semVar) return "";
     const C = this.C(), LIM = D.LIM, todos = D.dims.plano.todos, mld = D.mld, fm = (v) => this.fmMil(v);
     const kN = mld ? "n_mldu" : "n", kR = mld ? "ref_mldu" : "ref";
     const base0 = (x) => Math.abs(C.reais(x.rb || 0)) < 500;
-    const item = (x, val, extra) => `<tr class="r2" onclick="${NOME}.irDetalhe('plano', ${this.esc(JSON.stringify(String(x.nome)))})" title="${this.esc(`${x.codigo} - ${x.nome} · abrir no Detalhamento`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(x.nome)}</span>${extra || ""}</div></td><td class="oan-res-v">${val}</td></tr>`;
+    const item = (x, val, extra) => `<tr class="r2" onclick="${NOME}.irDetalhe('plano', ${this.esc(JSON.stringify(String(x.nome)))})" title="${this.esc(`${x.codigo} - ${x.nome} · abrir no Detalhamento`)}"><td><div class="oan-res-nm"><span class="oan-res-n">${this.esc(x.nome)}</span>${extra || ""}</div>${onde ? (() => { const t = onde(x); return t ? `<div class="oan-res-pl">${this.esc(t)}</div>` : ""; })() : ""}</td><td class="oan-res-v">${val}</td></tr>`;
     const grupo = (tit, l, cls, fmt, tag) => {
       if (!l.length) return "";
       const soma = l.reduce((s, x) => s + x.v, 0);
@@ -1920,7 +1921,7 @@ function criarOrionAnalise(cfg) {
     const corpoA = grupo(`Acima do ${D.refNome} há 3 meses (${D.mesesTxt})`, l3, "", (x) => `▲ ${fm(x.v)}`, (x) => base0(x) ? novo : "")
       + grupo(`Sem ${D.refNome}`, lN.filter((x) => l3.indexOf(x) < 0), "", (x) => `▲ ${fm(x.v)}`)
       + grupo("Estouro alto em %", lP, "", (x) => `▲ ${fm(x.v)} · ${this.pctVar(x)}`);
-    const atencao = corpoA ? `<div class="oan-res-t"><div class="oan-res-cap"><b>Pede atenção</b><span class="oan-res-s">clique para abrir no Detalhamento</span></div><table><colgroup><col><col style="width:38%"></colgroup><tbody>${corpoA}</tbody></table></div>` : "";
+    const atencao = corpoA ? `<div class="oan-res-t"><div class="oan-res-cap"><b>Pede atenção</b><span class="oan-res-s">${onde ? "empresa e produto onde está a maior parte · clique para a análise rápida" : "clique para abrir no Detalhamento"}</span></div><table><colgroup><col><col style="width:38%"></colgroup><tbody>${corpoA}</tbody></table></div>` : "";
     // o que ainda vem: meses abertos do período (Orçado: orçado sem realizado; Forecast: o forecast desses meses)
     const ab = this.mesesAbertosTela(), mf = this.mesesFechadosTela();
     let vem = "";
