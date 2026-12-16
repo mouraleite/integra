@@ -620,6 +620,7 @@ const ConfigUsersApp = {
         { id: "secao", label: "Ver a seção Orçamento e forecast (novo) no menu" },
         { id: "minha_area", label: "Minha área" },
         { id: "ciclos", label: "Ciclos" },
+        { id: "editar_ciclos", label: "Ciclos: criar, editar, fechar e reabrir" },
         { id: "lancamento", label: "Lançamento" },
         { id: "aprovar", label: "Aprovar" },
         { id: "central", label: "Central da Controladoria" }

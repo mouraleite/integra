@@ -352,3 +352,17 @@ Proposta aprovada pelo Marcelo em 16/12/2026 ("Proposta – sistema de orçament
 - **Permissão**: submódulo `sub_orion_novo` em Configurar usuários › Órion (transição): `sub_orion_novo_secao_acessar` (a seção no menu) e uma por item (`sub_orion_novo_minha_area_acessar`, `_ciclos_`, `_lancamento_`, `_aprovar_`, `_central_`). O menu confere a chave exata (`permCoversMenuKey`), sem herança. Até a validação nenhum perfil recebe: só administradores (e o Marcelo) veem.
 - **Dados**: nada gravado nesta entrega. Tudo o que a seção gravar usa o prefixo **`orion_novo_`** (coleções `orion_novo_*` e, em `orion_config`, só documentos `orion_novo_*`; constante `OrionNovoApp.PREFIXO_DADOS`). Nunca grava nas chaves atuais do Órion nem do Orçamento.
 - Decisões da proposta (não rediscutir): só o forecast do Órion é mexido (os três continuam); estorno como está; aprovam o diretor ou o gerente do departamento, administradores aprovam todos (inclusive o próprio envio); a premissa começa pela folha; justificativa de desvio livre; título rateado segue o rateio da API do Sienge; haverá cadastro de ciclos.
+
+### Ciclos (16/12/2026, imagens aprovadas pelo Marcelo)
+- Tela em `js/orcamento/orion-novo/orion-novo-ciclos.js` (`OrionNovoCiclosApp`); `orion-novo.js` não desenha mais a tab (`pronta: true` em `TELAS`).
+- Ciclo: tipo (Orçamento | Forecast), ano, versão (forecast "N+M" somando 12; orçamento opcional, ex.: V2), nome opcional, 6 etapas com início e fim (`abertura`, `premissas`, `lancamento`, `aprovacao`, `consolidacao`, `oficial`, datas "AAAA-MM-DD"), `departamentos` (ids do cadastro de Departamentos do Órion; padrão: os ativos), `situacao` (`planejado`, `aberto`, `em_aprovacao`, `fechado`), `observacao` e `historico` [{em, por, porNome, acao, campo, antes, depois, motivo}].
+- Lista (tabela padrão) com selo da situação, etapa de hoje pelas datas e filtro por ano e tipo. Novo, editar, ver, fechar, reabrir, histórico e excluir em janelas do Integra. Copiar (só forecast): datas +1 mês e versão seguinte (3+9 → 4+8), situação Planejado.
+- Fechar pede confirmação e deixa o ciclo somente leitura; reabrir pede motivo e a situação de volta. Excluir (só administrador, com motivo) só marca `excluido: true`: some da lista e da leitura, fica no banco.
+- Dados: `orion_config/orion_novo_ciclos` pelo `OrionStore` (`itens` = lista de ciclos; a gravação confere a versão e avisa se outra pessoa gravou antes).
+- Permissões: ver = `sub_orion_novo_ciclos_acessar`; criar, editar, copiar, fechar e reabrir = `sub_orion_novo_editar_ciclos_acessar` (ação nova "Ciclos: criar, editar, fechar e reabrir"); administrador faz tudo.
+- **Leitura para Minha área, Lançamento, Aprovar e Central** (`window.OrionNovoCiclos`):
+  - `await lerCiclos({ incluirExcluidos, data })`: ciclos não excluídos, mais recentes primeiro, cada um com `rotulo` e `etapaHoje`;
+  - `await cicloVigente({ tipo, departamentoId, data })`: o ciclo Aberto ou Em aprovação do tipo e do departamento (o que tem a data dentro do período; senão o de abertura mais recente) ou `null`;
+  - `etapaAtual(ciclo, data)` → `{ status: "em"|"antes"|"entre"|"depois"|"sem_datas", etapa, proxima }` (etapas sobrepostas: vale a mais adiantada); `prazos(ciclo)` → `[{ chave, nome, inicio, fim }]`;
+  - `participa(ciclo, depId)`, `rotulo(ciclo)`, `somenteLeitura(ciclo)`, `inicioCiclo`, `fimCiclo`, `podeVer()`, `podeEditar()`, constantes `ETAPAS`, `SITUACOES`, `TIPOS`.
+  Lançamento e Aprovar devem recusar ciclo `somenteLeitura`.
