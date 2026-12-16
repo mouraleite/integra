@@ -495,7 +495,7 @@
         mes.push([], ["Viabilidade: os números vêm do fluxo mensal da viabilidade aprovada (não há plano financeiro por trás)."]);
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(mes), "Por mês");
       }
-      XLSX.writeFile(wb, `fluxo_${String(item.nome || "empreendimento").replace(/[^\w]+/g, "_")}_${visao.toLowerCase()}.xlsx`);
+      XLSX.writeFile(wb, `fluxo_${String(item.nome || "empreendimento").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "_")}_${visao.toLowerCase()}.xlsx`);
     },
 
     /** Como a obra foi lida: caixa desde quando, cronograma de obra (orçamento no Sienge) e repasse projetado. */
