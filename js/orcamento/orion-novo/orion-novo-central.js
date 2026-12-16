@@ -62,7 +62,7 @@
   .nct-tab td.nct-txt { white-space: normal; line-height: 1.3; } .nct-tab td.is-ac { overflow: visible; }
   .nct-tab td.is-ac button { border: 0; background: none; color: #1b8253; cursor: pointer; font-weight: 600; font-size: 0.74rem; padding: 0 4px; }
   .nct-sev { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; }
-  .nct-sev.is-alta { background: #fee2e2; color: #991b1b; } .nct-sev.is-media { background: #fef3c7; color: #92400e; } .nct-sev.is-info { background: #e0f2fe; color: #075985; }
+  .nct-sev.is-alta { background: #fee2e2; color: #991b1b; } .nct-sev.is-media { background: #fef3c7; color: #92400e; } .nct-sev.is-info { background: #e0f2fe; color: #075985; } .nct-sev.is-ok { background: #dcfce7; color: #166534; }
   `;
 
   const App = {
@@ -189,9 +189,85 @@
           <div class="nct-kpi"><b>${apr}</b><span>aprovados</span></div><div class="nct-kpi ${atr ? 'is-alerta' : ''}"><b>${atr}</b><span>atrasados</span></div>
           <div class="nct-kpi"><b>${C().fmtReais(tot, true)}</b><span>despesas lançadas (R$)</span></div></div>
         <div class="onc-mini" style="font-size:0.76rem;margin-bottom:6px">Lançamento até ${dataBr(fimL)} · aprovação até ${dataBr(fimA)}.</div>
+        ${this.htmlMontar(c, deps, docs)}
         <div class="cc-scroll"><table class="cc-table is-confortavel"><colgroup><col><col style="width:160px"><col style="width:130px"><col style="width:120px"><col style="width:130px"><col style="width:120px"><col style="width:170px"><col style="width:170px"></colgroup>
           <thead><tr><th>Departamento</th><th>Diretoria</th><th class="is-center">Despesas</th><th class="is-right">Total desp.</th><th class="is-center">Receitas</th><th class="is-right">Total rec.</th><th>Enviado</th><th>Aprovado</th></tr></thead>
           <tbody>${linhas || '<tr><td colspan="8" style="text-align:center;padding:30px">Nenhum departamento neste ciclo.</td></tr>'}</tbody></table></div>`;
+    },
+
+    /** Forecast de todos (proposta, item 2): cria o "N+M" dos departamentos do ciclo que ainda não lançaram despesas. */
+    htmlMontar(c, deps, docs) {
+      const N = L().mesesRealizado(c);
+      if (!ehAdmin() || !N || c.situacao !== 'aberto') return '';
+      const faltam = deps.filter((d) => !docs.some((x) => String(x.departamento.id) === String(d.id) && x.tipo === 'DESPESAS'));
+      const m = this.montando;
+      return `<div class="onc-aviso is-info" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <span style="flex:1;min-width:280px">${m ? esc(m.passo) : faltam.length ? `${faltam.length} departamento(s) ainda sem lançamento de despesas neste forecast. O Integra pode montar para todos: realizado de jan a ${L().MESES[N - 1]} (títulos do departamento no Sienge) + a versão anterior de cada um nos meses seguintes. Ficam em Rascunho para a área conferir e enviar.` : 'Todos os departamentos já têm lançamento de despesas neste forecast.'}</span>
+          ${faltam.length && !m ? `<button type="button" class="btn btn-primary" style="height:40px" onclick="OrionNovoCentralApp.montarTodos()">Montar o forecast de ${faltam.length} departamento(s)</button>` : ''}
+        </div>
+        ${this.resMontar ? `<div class="cc-scroll" style="max-height:220px;margin-bottom:10px"><table class="cc-table is-confortavel"><colgroup><col style="width:30%"><col><col style="width:140px"></colgroup><thead><tr><th>Departamento</th><th>Resultado</th><th class="is-right">Total do ano</th></tr></thead><tbody>${this.resMontar.map((r) => `<tr${r.erro ? ' class="is-alerta"' : ''}><td>${esc(r.dep)}</td><td style="white-space:normal">${esc(r.erro || (r.pulou ? 'Não mexido: ' + r.pulou : 'Criado com ' + r.fonte + ' nos meses seguintes'))}</td><td class="is-right">${r.total != null ? C().fmtReais(r.total, true) : '–'}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+    },
+    async montarTodos() {
+      const c = this.ciclo(), N = L().mesesRealizado(c);
+      const deps = this.deps().filter((d) => window.OrionNovoCiclos.participa(c, d.id) && !this.D.docs.some((x) => x.cicloId === c.id && String(x.departamento.id) === String(d.id) && x.tipo === 'DESPESAS'));
+      if (!deps.length) return;
+      const ok = await (window.MlJanela ? window.MlJanela.confirmar({ titulo: 'Montar o forecast', texto: `Criar o lançamento de despesas de ${deps.length} departamento(s) no ${window.OrionNovoCiclos.rotulo(c)}: realizado de jan a ${L().MESES[N - 1]} + a versão anterior de cada um nos meses seguintes.\n\nFicam em Rascunho; nenhum lançamento que já existe é mexido. A primeira leitura do realizado do ano pode levar alguns minutos.`, botao: 'Montar' }) : Promise.resolve(window.confirm('Montar?')));
+      if (!ok) return;
+      this.resMontar = [];
+      for (const [i, d] of deps.entries()) {
+        this.montando = { passo: `Montando ${i + 1} de ${deps.length}: ${d.nome}…` }; this.render();
+        try { const r = await L().criarMontadoAuto(c.id, d.id); this.resMontar.push(Object.assign({ dep: d.nome }, r)); }
+        catch (e) { this.resMontar.push({ dep: d.nome, erro: e.message || String(e) }); }
+      }
+      this.montando = null;
+      toast(`${this.resMontar.filter((r) => r.criado).length} lançamento(s) criados.`);
+      await this.carregar();
+    },
+
+    /** Conferências de cadastro (proposta, item 9): lê o realizado do ano (mesma leitura das telas) e aponta o que cai em lugar errado. */
+    async conferirCadastros() {
+      const R = window.OrionRealizado, cad = this.D.cad || {};
+      const ano = this.anoCad || new Date().getFullYear();
+      const deps = cad.departamentos || [];
+      const ccsDep = new Set(deps.filter((d) => d.ativo !== false).flatMap((d) => (d.ccs || []).map(String)));
+      const catalogo = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+      if (!R || !catalogo.length) { this.cadRes = { erro: 'O cadastro de centros de custo ainda não carregou. Abra uma tela do Orçamento e tente de novo.' }; return this.render(); }
+      const empresas = [...new Set(catalogo.map((c) => String(c.idCompany != null ? c.idCompany : c.companyId || '')).filter(Boolean))];
+      const hoje = new Date(), ate = ano < hoje.getFullYear() ? 12 : hoje.getMonth() + 1;
+      this.cadRes = { carregando: true, passo: `Lendo o realizado de jan a ${L().MESES[ate - 1]}/${ano} de ${empresas.length} empresa(s). A primeira leitura do ano pode levar alguns minutos.` }; this.render();
+      try {
+        const r = await R.buscarRapidoDept(ano, ate, empresas);
+        const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+        const porId = new Set((cad.depara || []).filter((x) => x.sienge_department_id != null && x.sienge_department_id !== '').map((x) => String(x.sienge_department_id)));
+        const porNome = new Set((cad.depara || []).map((x) => norm(x.nome_sienge)).concat(deps.map((d) => norm(d.nome))));
+        const desp = (r.alocacoes || []).filter((a) => String(a.plano).startsWith('2'));
+        const soma = (l) => l.reduce((t, a) => t - (Number(a.valor) || 0), 0);
+        const semDep = desp.filter((a) => !a.dep);
+        const semPar = new Map(); desp.forEach((a) => { if (a.dep && !porId.has(String(a.dep.id)) && !porNome.has(norm(a.dep.nome))) { const k = a.dep.id + '|' + a.dep.nome; semPar.set(k, (semPar.get(k) || 0) - (Number(a.valor) || 0)); } });
+        const semGrupo = new Map(); (r.alocacoes || []).forEach((a) => { if (!a.gid) semGrupo.set(a.plano, (semGrupo.get(a.plano) || 0) + Math.abs(Number(a.valor) || 0)); });
+        const ccFora = new Map(); desp.forEach((a) => { if (!ccsDep.has(String(a.cc))) ccFora.set(a.cc, (ccFora.get(a.cc) || 0) - (Number(a.valor) || 0)); });
+        const empFora = empresas.filter((e) => !catalogo.some((c) => String(c.idCompany != null ? c.idCompany : c.companyId) === e && ccsDep.has(String(c.id).replace(/\D/g, ''))));
+        this.cadRes = { ano, ate, semDep: { n: semDep.length, v: soma(semDep) }, semPar: [...semPar].map(([k, v]) => ({ k, v })).sort((x, y) => y.v - x.v), semGrupo: [...semGrupo].map(([k, v]) => ({ k, v })).sort((x, y) => y.v - x.v), ccFora: [...ccFora].map(([k, v]) => ({ k, v })).filter((x) => Math.abs(x.v) >= 0.5).sort((x, y) => y.v - x.v), empFora };
+      } catch (e) { this.cadRes = { erro: e.message || String(e) }; }
+      this.render();
+    },
+    htmlCadastros() {
+      const r = this.cadRes, ano = this.anoCad || new Date().getFullYear(), anos = [new Date().getFullYear(), new Date().getFullYear() - 1];
+      const R$ = (v) => C().fmtReais(Math.round(v * 100), true);
+      const selo = (ok) => `<span class="nct-sev is-${ok ? 'ok' : 'alta'}">${ok ? 'OK' : 'Conferir'}</span>`;
+      const lista = (xs, rot) => (xs.length ? `<div class="onc-mini" style="font-size:0.74rem;white-space:normal">${xs.slice(0, 12).map((x) => esc(rot(x))).join(' · ')}${xs.length > 12 ? ` · e mais ${xs.length - 12}` : ''}</div>` : '');
+      const corpo = !r ? '<div class="onc-mini" style="font-size:0.78rem">Lê o realizado do ano escolhido (a mesma leitura do Acompanhamento por área) e aponta o que cai em lugar errado. Não grava nada.</div>'
+        : r.carregando ? `<div class="onc-aviso is-info">${esc(r.passo)}</div>` : r.erro ? `<div class="onc-aviso is-erro">${esc(r.erro)}</div>`
+        : `<div class="cc-scroll"><table class="cc-table is-confortavel nct-tab"><colgroup><col style="width:100px"><col style="width:300px"><col></colgroup><thead><tr><th>Situação</th><th>Conferência (jan a ${L().MESES[r.ate - 1]}/${r.ano})</th><th>O que apareceu</th></tr></thead><tbody>
+          <tr><td>${selo(!r.semDep.n)}</td><td>Títulos sem departamento no Sienge</td><td class="nct-txt">${r.semDep.n ? `${r.semDep.n} alocação(ões) de despesa, ${R$(r.semDep.v)}: vão para Controladoria.` : 'Nenhum.'}</td></tr>
+          <tr><td>${selo(!r.semPar.length)}</td><td>Departamento do Sienge sem de-para</td><td class="nct-txt">${r.semPar.length ? `${r.semPar.length} departamento(s) do Sienge sem par no cadastro (vão para Controladoria):` : 'Nenhum.'}${lista(r.semPar, (x) => x.k.split('|')[1] + ' ' + R$(x.v))}</td></tr>
+          <tr><td>${selo(!r.semGrupo.length)}</td><td>Conta sem grupo na Visão DFC</td><td class="nct-txt">${r.semGrupo.length ? `${r.semGrupo.length} plano(s) com movimento e sem grupo:` : 'Nenhuma.'}${lista(r.semGrupo, (x) => x.k + ' ' + this.nomePl(x.k) + ' ' + R$(x.v))}</td></tr>
+          <tr><td>${selo(!r.ccFora.length)}</td><td>Centro com despesa e fora de todos os departamentos</td><td class="nct-txt">${r.ccFora.length ? `${r.ccFora.length} centro(s):` : 'Nenhum.'}${lista(r.ccFora, (x) => x.k + ' ' + this.nomeCc(x.k) + ' ' + R$(x.v))}</td></tr>
+          <tr><td>${selo(!r.empFora.length)}</td><td>Empresa sem centro em nenhum departamento</td><td class="nct-txt">${r.empFora.length ? `${r.empFora.length} empresa(s) do cadastro de centros: ${esc(r.empFora.join(', '))}. O realizado delas não chega à tela por área.` : 'Nenhuma.'}</td></tr>
+          </tbody></table></div>`;
+      return `<h3 style="font-size:0.9rem;color:#105436;margin:18px 0 8px">Cadastros</h3>
+        <div class="onc-barra"><label>Ano<select onchange="OrionNovoCentralApp.anoCad=Number(this.value);OrionNovoCentralApp.cadRes=null;OrionNovoCentralApp.render()">${anos.map((a) => `<option${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
+          <button type="button" class="btn btn-primary" style="height:40px" onclick="OrionNovoCentralApp.conferirCadastros()"${r && r.carregando ? ' disabled' : ''}>Conferir cadastros</button></div>${corpo}`;
     },
 
     htmlConf() {
@@ -199,7 +275,8 @@
       const nome = { alta: 'Atenção', media: 'Conferir', info: 'Registro' };
       return `<div class="cc-scroll"><table class="cc-table is-confortavel nct-tab"><colgroup><col style="width:100px"><col style="width:260px"><col></colgroup>
         <thead><tr><th>Nível</th><th>Onde</th><th>O que conferir</th></tr></thead>
-        <tbody>${lista.map((x) => `<tr><td><span class="nct-sev is-${x.sev}">${nome[x.sev]}</span></td><td title="${esc(x.dep)}">${esc(x.dep)}</td><td class="nct-txt">${esc(x.txt)}</td></tr>`).join('') || '<tr><td colspan="3" style="text-align:center;padding:30px">Nada a conferir neste ciclo.</td></tr>'}</tbody></table></div>`;
+        <tbody>${lista.map((x) => `<tr><td><span class="nct-sev is-${x.sev}">${nome[x.sev]}</span></td><td title="${esc(x.dep)}">${esc(x.dep)}</td><td class="nct-txt">${esc(x.txt)}</td></tr>`).join('') || '<tr><td colspan="3" style="text-align:center;padding:30px">Nada a conferir neste ciclo.</td></tr>'}</tbody></table></div>
+        ${this.htmlCadastros()}`;
     },
 
     htmlJust() {

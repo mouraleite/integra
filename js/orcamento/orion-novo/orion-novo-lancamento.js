@@ -485,6 +485,37 @@
       return mapa;
     },
 
+    /** Forecast montado sozinho sem a tela (usado pela Central para todos os departamentos de um ciclo de forecast):
+     * realizado de jan a N + a versão anterior nos meses seguintes. Versão anterior = o documento do mesmo ano com o maior
+     * N abaixo do N do ciclo (lançamento novo antes do Órion atual; Aprovado/Importado antes dos outros; orçamento do ano por último).
+     * Não mexe em lançamento que já existe. Devolve { criado, fonte, total } ou { pulou }. */
+    async criarMontadoAuto(cicloId, depId) {
+      if (!this.D) await this.carregar();
+      const c = this.ciclo(cicloId), N = mesesRealizado(c);
+      if (!c || !N) throw new Error('Só para ciclo de forecast N+M.');
+      if (this.D.docs.some((x) => x._id === `${cicloId}_${depId}_DESPESAS`)) return { pulou: 'já tem lançamento' };
+      this.aberto = null; this.ed = null; this.erro = '';
+      this.novo = { passo: 2, cicloId, depId: String(depId), tipo: 'DESPESAS', partida: 'montar', fonteId: '', fontes: null, comValores: true, previa: null };
+      await this.carregarFontes();
+      const n = this.novo, ano = Number(c.ano);
+      const nDe = (r) => { const m = String(r || '').match(/(\d{1,2})\s*\+\s*(\d{1,2})/); return m ? Number(m[1]) : 0; };
+      const nota = (f) => {
+        const k = nDe(f.rotulo), ok = /Aprovado|Importado/i.test(f.rotulo) ? 1 : 0, novo = f.id.startsWith('novo|') ? 1 : 0;
+        if (k >= N) return -1;
+        return (k ? 1000 + k * 10 : (/or[cç]amento/i.test(f.rotulo) ? 500 : 0)) + ok * 4 + novo * 2;
+      };
+      const cand = (n.fontes || []).filter((f) => f.ano === ano && nota(f) >= 0).sort((x, y) => nota(y) - nota(x));
+      n.fonteId = cand[0] ? cand[0].id : '';
+      await this.irPasso(3);
+      const p = this.novo && this.novo.previa;
+      if (this.erro || !p || !p.linhas) { const e = this.erro || 'Não deu para montar.'; this.novo = null; this.erro = ''; throw new Error(e); }
+      const total = this.total(p.linhas);
+      await this.criar();
+      const err = this.erro; this.aberto = null; this.ed = null; this.novo = null; this.erro = '';
+      if (err) throw new Error(err);
+      return { criado: true, fonte: cand[0] ? cand[0].rotulo : 'meses seguintes em branco', total };
+    },
+
     async montarForecast(n) {
       const c = this.ciclo(n.cicloId), N = mesesRealizado(c);
       const mapa = await this.realizadoDept(Number(c.ano), N, n.depId, n.tipo, null, (passo) => { n.previa = { carregando: true, passo }; this.render(); });
@@ -990,6 +1021,6 @@
   };
 
   window.OrionNovoLancamentoApp = App;
-  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, mesesRealizado, listar: () => App.listar(), total: (l) => App.total(l), realizadoDept: (...x) => App.realizadoDept(...x) };
+  window.OrionNovoLancamento = { COL, TIPOS_DOC, MESES, mesesRealizado, listar: () => App.listar(), total: (l) => App.total(l), realizadoDept: (...x) => App.realizadoDept(...x), criarMontadoAuto: (...x) => App.criarMontadoAuto(...x), mapaDepartamento: (cad) => App.mapaDepartamento(cad) };
   document.addEventListener('tabChanged', (e) => { if (e.detail === TAB) App.abrir(); });
 })();
