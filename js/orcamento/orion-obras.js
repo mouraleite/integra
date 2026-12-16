@@ -397,7 +397,10 @@ const OrionObrasApp = {
    * Obra a pagar = títulos de obra em aberto no Sienge + saldo do orçamento da obra no Sienge ainda não pago nem comprometido,
    * natureza a natureza (obra com obra, projetos com projetos), no cronograma de cada natureza (cronogramaLinhas). */
   actsDe(g, visao, kpisOnly, opts) {
-    opts = opts || {};
+    // 16/12/2026 (decisão do Marcelo): REPASSES TERRENISTAS (Repasses, Adiantamento a Parceiros) não é aquisição de terreno: é a parte
+    // do parceiro distribuída pela parceria (o terreno é do parceiro). Nas visões Empreendedor e Parceiro essa parte já sai pelo % da
+    // Parametrização de Parceiro, então os repasses (pagos e projetados) ficam fora, para não contar duas vezes. A Consolidada (caixa da SPE) segue com eles.
+    opts = Object.assign({}, opts || {}, visao === "empreendedor" || visao === "parceiro" ? { semRepasse: true } : {});
     const ehRepasse = (r) => r && r.tipo === "OUTCOME" && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
