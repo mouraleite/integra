@@ -403,7 +403,7 @@
             ${ehObra && typeof this.vvDaObra === "function" && this.vvDaObra(item) ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirTelaVV('${this.esc(item.id)}')">Viabilidade × realizado</button>` : ""}
             ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê só o ano passado e o atual; os anos já fechados ficam como estavam" onclick="OrionObrasApp.atualizar('${this.esc(item.id)}')">⟳ Atualizar com o Sienge</button>` : ""}
             ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê o caixa inteiro desde ${this.ANO_SIENGE} (mais demorado). Use quando houver lançamento retroativo em ano já fechado." onclick="OrionObrasApp.atualizar('${this.esc(item.id)}', true)">⟳ Reler desde ${this.ANO_SIENGE}</button>` : ""}
-            <button type="button" class="btn btn-primary" onclick="window.print()">⬇ Exportar</button>`, { acaoCls: ehObra ? "ofg-acao-linha" : "ofg-acao3" })}${ehObra ? this.htmlNotaLeitura(item) : ""}</div>`;
+            <button type="button" class="btn btn-primary" title="Excel com tudo o que está nesta tela: indicadores, DRE, planos, velocidade de vendas e fluxo de caixa (por ano, por mês e lançamentos)" onclick="OrionObrasApp.exportarFluxo(true)">⬇ Exportar Excel</button>`, { acaoCls: ehObra ? "ofg-acao-linha" : "ofg-acao3" })}${ehObra ? this.htmlNotaLeitura(item) : ""}</div>`;
       let d;
       if (ehObra) {
         const acts = this.actsDe(item, this.visao, false);
@@ -455,7 +455,7 @@
      * Lançamentos (obra: cada valor que entra no fluxo, por centro × mês × grupo × plano financeiro, na visão escolhida, com o imposto
      * rateado, o terreno informado e as projeções) e Conferência (soma dos lançamentos × tabela, por ano e coluna).
      */
-    exportarFluxo() {
+    exportarFluxo(completo) {
       const at = this._detalheAtual;
       if (!at || typeof XLSX === "undefined") { alert("Não foi possível montar o Excel agora. Recarregue a tela e tente de novo."); return; }
       const { item, d } = at;
@@ -464,7 +464,34 @@
       const linhaTot = (x) => { const ts = SAI.reduce((s, k) => s + (x[k] || 0), 0); return { ts, sd: (x.Entradas || 0) - ts }; };
       const cab = (pri) => pri.concat(COLS.map(([, t]) => t)).concat(["Total saídas", "Saldo", "Saldo acumulado"]);
       const wb = XLSX.utils.book_new(), visao = item.tipo === "obra" ? ({ empreendedor: "Empreendedor", parceiro: "Parceiro", consolidado: "Consolidada" }[this.visao] || this.visao) : "Viabilidade";
-      const info = [[`${item.nome} · Fluxo de caixa · visão ${visao}`], [`Gerado em ${new Date().toLocaleString("pt-BR")} pelo Integra`]];
+      const info = [[`${item.nome} · ${completo ? "Empreendimento" : "Fluxo de caixa"} · visão ${visao}`], [`Gerado em ${new Date().toLocaleString("pt-BR")} pelo Integra`]];
+      // 16/12/2026 (pedido do Marcelo): o "Exportar" do alto da tela (antes abria a impressão do navegador) leva tudo o que está na tela
+      if (completo) {
+        const pct = (v) => (v == null || !isFinite(v) ? "n/d" : rd(v));
+        const ind = info.concat([[], ["Indicador", "Valor"], ["TIR mensal (%)", pct(d.tir_mensal)], ["TIR anual (%)", pct(d.tir_anual)], ["MTIR mensal (%)", pct(d.mtir_mensal || 0)], ["MTIR anual (%)", pct(d.mtir_anual || 0)],
+          ["Rentabilidade do investimento (%)", d.rent_inv == null ? "—" : pct(d.rent_inv)], ["Exposição máxima de caixa (R$)", rd(d.exposicao_maxima || 0)], ["Período (exposição, meses)", d.periodo_exposicao || 0],
+          ["Payback (meses)", d.sem_exposicao ? "Sem exposição" : d.payback || 0], ["Vida (meses)", d.vida || 0], ["Exposição de caixa / VGV (%)", pct(d.exposicao_caixa_vgv || 0)]]);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ind), "Indicadores");
+        const dre = info.concat([[], ["Linha", "Valor"]]);
+        (d.dre || []).forEach((r) => dre.push([(r.indent ? "   " : "") + r.item, r.is_percentage || typeof r.valor !== "number" ? String(r.valor) : rd(r.valor)]));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dre), "DRE");
+        const pv = d.planos_vendas || {}, pl = info.concat([[], ["Plano", "% do total"]]);
+        (pv.curto_longo || []).forEach((x) => pl.push([x.name, x.value]));
+        pl.push([], ["Faixa de parcelas", "% plano curto", "% plano longo"]);
+        (pv.distribuicao || []).forEach((x) => pl.push([x.name === "Até 6X" ? "Até 6x" : x.name, x.curto || 0, x.longo || 0]));
+        if (d.viab) pl.push([], ["Viabilidade sem vendas: percentual do VGV pelas condições do plano de pagamento da viabilidade."]);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pl), "Planos contratados");
+        const vel = info.concat([[], ["Ano", "Mês", "Plano (faixa de parcelas)", "Vendas", "Distratos", "Saldo", "% sobre total vendido", "Velocidade (%)"]]);
+        (d.velocidade_vendas || []).forEach((a) => {
+          vel.push([a.ano, "", "", a.vendas, a.distratos, a.saldo, a.perc, a.vel]);
+          (a.meses || []).forEach((m) => {
+            vel.push([a.ano, m.mes, "", m.vendas, m.distratos, m.saldo, m.perc, m.vel]);
+            const p = m.planos || {};
+            ORDEM_PLANOS.filter((k) => p[k]).concat(Object.keys(p).filter((k) => ORDEM_PLANOS.indexOf(k) < 0)).forEach((k) => vel.push([a.ano, m.mes, k === "Até 6X" ? "Até 6x" : k, p[k].vendas || 0, p[k].distratos || 0, (p[k].vendas || 0) - (p[k].distratos || 0), "", ""]));
+          });
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(vel), "Velocidade de vendas");
+      }
       // Por ano
       let acc = 0;
       const ano = info.concat([[], cab(["Ano", "Realizado/Previsto"])]);
@@ -495,7 +522,7 @@
         mes.push([], ["Viabilidade: os números vêm do fluxo mensal da viabilidade aprovada (não há plano financeiro por trás)."]);
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(mes), "Por mês");
       }
-      XLSX.writeFile(wb, `fluxo_${String(item.nome || "empreendimento").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "_")}_${visao.toLowerCase()}.xlsx`);
+      XLSX.writeFile(wb, `${completo ? "empreendimento" : "fluxo"}_${String(item.nome || "empreendimento").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "_")}_${visao.toLowerCase()}.xlsx`);
     },
 
     /** Como a obra foi lida: caixa desde quando, cronograma de obra (orçamento no Sienge) e repasse projetado. */
