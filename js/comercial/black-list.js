@@ -52,11 +52,25 @@
 
   const CH_EST = "integra-black-list-estado-v1";
   const CSS = `
-  .bl-pop-ov { position: fixed; inset: 0; background: rgba(15,23,42,.5); z-index: 10060; display: flex; align-items: center; justify-content: center; padding: 16px; }
-  .bl-pop { background: #f8fafc; border-radius: 14px; width: min(1180px, 100%); max-height: 94vh; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15,23,42,.35); overflow: hidden; }
+  .bl-pop-ov { position: fixed; inset: 0; background: rgba(15,23,42,.5); z-index: 10060; display: flex; align-items: flex-start; justify-content: center; padding: 12px; }
+  .bl-pop { background: #f8fafc; border-radius: 14px; width: min(1240px, 100%); max-height: calc(100vh - 24px); display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15,23,42,.35); overflow: hidden; }
   .bl-pop-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 18px; background: #fff; border-bottom: 1px solid #e2e8f0; }
   .bl-pop-cab strong { color: #105436; font-size: 1.05rem; }
-  .bl-pop-corpo { overflow: auto; padding: 14px 18px; }
+  .bl-pop-corpo { overflow: auto; padding: 12px 16px; }
+  .bl-pop-tit { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .bl-pop-abas { display: inline-flex; background: #eef2f7; border-radius: 999px; padding: 3px; gap: 2px; }
+  .bl-pop-abas button { border: 0; background: transparent; padding: 6px 14px; border-radius: 999px; font: inherit; font-size: .8rem; font-weight: 700; color: #475569; cursor: pointer; }
+  .bl-pop-abas button.on { background: #105436; color: #fff; }
+  .bl-score-det { margin-top: 10px; background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.6); border-radius: 8px; padding: 5px 12px; font: inherit; font-size: .76rem; font-weight: 700; cursor: pointer; }
+  .bl-score-det:hover { background: rgba(255,255,255,.28); }
+  .bl-det-faixa { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px; color: #fff; margin-bottom: 10px; }
+  .bl-det-faixa > b { font-size: 2.2rem; font-weight: 900; line-height: 1; }
+  .bl-det-faixa strong { display: block; }
+  .bl-det-faixa span { font-size: .82rem; opacity: .9; }
+  .bl-pop #bl-root table.bl-ct { min-width: 0; }
+  .bl-pop #bl-root table.bl-ct td:last-child { white-space: normal; line-height: 1.25; }
+  .bl-pop #bl-root .bl-ct-box { overflow-x: hidden; }
+  .bl-pop #bl-root .bl-card { margin-bottom: 10px; }
   #bl-root .bl-hist { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: .78rem; color: #64748b; }
   #bl-root .bl-hist button { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #bl-root .bl-hist button:hover { border-color: #1b8253; color: #1b8253; }
@@ -219,6 +233,15 @@
     raiz() { return document.getElementById("black-list-root"); },
     naLista(id) { return (this.lista.itens || []).find((x) => String(x.customerId) === String(id)) || null; },
     // 17/12/2026: detalhamento do score em pop-up (o mesmo "Entenda o Score" da ficha do cliente).
+    /** 17/12/2026: conteúdo do detalhamento (aba do pop-up e pop-up da tela da Black list). */
+    htmlDetalheScore() {
+      const d = this._scoreDet; if (!d) return `<div class="bl-vazio">Detalhamento indisponível para este cliente.</div>`;
+      const r = d.res;
+      const corpo = typeof ScoreCliente.regrasHtml === "function" ? ScoreCliente.regrasHtml(r) : `<div class="bl-comp-cols">${d.comp}</div>`;
+      return `<div class="bl-det-faixa" style="background:${r.gradiente || "#105436"}"><b>${r.score}</b><div><strong>Detalhamento do score</strong><span>${esc(d.nome)}${d.nome ? " · " : ""}${esc(r.faixa || "")} · de 0 a 1000</span></div></div>
+        <div class="bl-card"><b style="font-size:.9rem;color:#105436">Como chegou em ${r.score}</b><div class="bl-comp-cols bl-pop-comp" style="margin-top:8px">${d.comp}</div></div>
+        <div class="bl-card sc-regras">${corpo}</div>`;
+    },
     abrirDetalheScore() {
       const d = this._scoreDet; if (!d) return;
       const r = d.res;
@@ -226,7 +249,7 @@
       const corpo = typeof ScoreCliente.regrasHtml === "function" ? ScoreCliente.regrasHtml(r) : `<div class="bl-comp-cols">${d.comp}</div>`;
       const el = document.createElement("div");
       el.id = "bl-score-pop";
-      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px";
+      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10070;display:flex;align-items:center;justify-content:center;padding:16px";
       el.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:860px;width:100%;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden">
           <div style="display:flex;align-items:center;gap:14px;padding:14px 18px;background:${r.gradiente || "#105436"};color:#fff">
             <div style="font-size:2.2rem;font-weight:900;line-height:1">${r.score}</div>
@@ -387,10 +410,18 @@
       if (!ov) { ov = document.createElement("div"); ov.id = "bl-pop"; ov.className = "bl-pop-ov"; document.body.appendChild(ov); }
       const id = String(cli.id);
       this._popId = id;
+      this._popAba = "diag";
+      // 17/12/2026: abas Diagnóstico | Detalhamento do score no mesmo pop-up (antes o detalhamento abria atrás dele).
       const pintar = (A) => {
+        const temScore = !A.carregando && !A.erro && this._scoreDet;
+        const aba = temScore ? this._popAba : "diag";
+        this._semHoje = true;
+        const corpo = aba === "score" ? this.htmlDetalheScore() : this.htmlDiagnostico(A, { popup: true });
+        this._semHoje = false;
         ov.innerHTML = `<div class="bl-pop" role="dialog" aria-modal="true" aria-label="Diagnóstico do cliente">
-          <div class="bl-pop-cab"><strong>Diagnóstico completo</strong><button type="button" class="btn btn-fechar" data-blpopfechar>Fechar</button></div>
-          <div class="bl-pop-corpo" id="bl-root">${this.htmlDiagnostico(A, { popup: true })}</div></div>`;
+          <div class="bl-pop-cab"><div class="bl-pop-tit"><strong>Diagnóstico completo</strong>${temScore ? `<div class="bl-pop-abas"><button type="button" class="${aba === "diag" ? "on" : ""}" data-blaba="diag">Diagnóstico</button><button type="button" class="${aba === "score" ? "on" : ""}" data-blaba="score">Detalhamento do score</button></div>` : ""}</div><button type="button" class="btn btn-fechar" data-blpopfechar>Fechar</button></div>
+          <div class="bl-pop-corpo" id="bl-root">${corpo}</div></div>`;
+        ov.querySelectorAll("[data-blaba]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this._popAba = b.getAttribute("data-blaba"); pintar(A); }; });
         ov.querySelectorAll("[data-blpopfechar]").forEach((b) => { b.onclick = () => this.fecharPopup(); });
         ov.querySelectorAll("[data-blficha]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.fecharPopup(); window.viewCustomerCard(b.getAttribute("data-blficha")); }; });
         ov.querySelectorAll("[data-blfila]").forEach((b) => { b.onclick = (e) => { e.preventDefault(); this.fecharPopup(); window.SdrFilaApp.incluirCliente({ id: cli.id, name: cli.name, cpf: cli.cpf, cnpj: cli.cnpj }); }; });
@@ -1051,7 +1082,7 @@
         const vPago = Number(e.received_amount) || somaParc || (s.situacao === "quitado" ? vContrato : 0);
         const pct = vContrato && vPago ? Math.min(100, Math.round(vPago / vContrato * 100)) : null;
         const f = ScoreCliente.fatorIpca ? ScoreCliente.fatorIpca(s.emissao || s.quitadoEm) : 1;
-        const hoje = f > 1.15 && vContrato ? `<span class="bl-meta" title="Corrigido pelo IPCA">${brl(vContrato * f)} hoje</span>` : "";
+        const hoje = !this._semHoje && f > 1.15 && vContrato ? `<span class="bl-meta" title="Corrigido pelo IPCA">${brl(vContrato * f)} hoje</span>` : "";
         const nParc = s.situacao === "distratado" ? "—" : (antiga && !s.parcelas.length ? `<span class="bl-meta">antes de 2017</span>` : s.parcelas.length);
         const docTipo = s.situacao === "acessorio" && s.documento ? ` <span class="bl-meta">(${esc(s.documento)})</span>` : "";
         const revendido = e.customer_id && String(e.customer_id) !== String(c.id) ? `<span class="bl-meta" title="Hoje o lote é de outro comprador">lote revendido</span>` : "";
@@ -1074,7 +1105,7 @@
           ${ver.bons.length ? `<div class="bl-meta" style="margin-top:6px">A favor: ${esc(ver.bons.join(" · "))}</div>` : ""}
         </div>
         <div class="bl-linha3">
-          <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small>${res.semHistorico ? `<b class="bl-score-sem">Sem score</b><span>Sem compras nem pagamentos na Moura Leite</span>` : `<b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span>`}</div>
+          <div class="bl-score" style="background:${res.gradiente}"><small>Score do cliente</small>${res.semHistorico ? `<b class="bl-score-sem">Sem score</b><span>Sem compras nem pagamentos na Moura Leite</span>` : `<b>${res.score}</b><span>${esc(res.faixa)} · de 0 a 1000</span>${popup ? `<button type="button" class="bl-score-det" data-blaba="score">Ver detalhamento do score</button>` : ""}`}</div>
           <div class="bl-card"><h4>Comportamento de pagamento</h4>
             <div class="bl-kpis">
               <div class="bl-kpi"><b>${pagas}</b><span>Parcelas pagas</span></div>
@@ -1097,7 +1128,7 @@
           ${linhas ? `<div class="bl-ct-box"><table class="bl-ct"><colgroup><col style="width:22%"><col style="width:8%"><col style="width:7%"><col style="width:11%"><col style="width:13%"><col style="width:13%"><col style="width:7%"><col style="width:8%"><col></colgroup><thead><tr><th>Empreendimento</th><th class="c">Lote</th><th class="c">Título</th><th>Situação</th><th class="r">Valor do contrato</th><th class="r">Valor pago</th><th class="c">Parcelas pagas</th><th class="c">Vencido hoje</th><th class="c">Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
           ${acessTxt}
         </div>
-        ${res.semHistorico ? "" : `<div class="bl-card bl-como"><div><b>Como chegou em ${res.score}</b><span class="bl-meta">Começa em 500 e soma ou tira pontos por compras, pagamentos e ocorrências.</span></div><button type="button" class="btn btn-primary btn-sm" onclick="BlackListApp.abrirDetalheScore()">Ver detalhamento do score</button></div>`}
+        ${res.semHistorico || popup ? "" : `<div class="bl-card bl-como"><div><b>Como chegou em ${res.score}</b><span class="bl-meta">Começa em 500 e soma ou tira pontos por compras, pagamentos e ocorrências.</span></div><button type="button" class="btn btn-primary btn-sm" onclick="BlackListApp.abrirDetalheScore()">Ver detalhamento do score</button></div>`}
         <div class="bl-meta">Score e veredito pela regra de Contas a receber › Configurações › Score do cliente. Confira a ficha completa antes de decidir.</div>
       </div>`;
     },
