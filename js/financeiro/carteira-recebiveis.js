@@ -12,10 +12,17 @@
   const carregando = (t) => `<div class="ml-load"><div class="loading-spinner"></div><span>${esc(t)}</span></div>`;
 
   async function lerCfg(chave) {
-    if (window.DadosNucleo && typeof window.DadosNucleo.lerConfiguracao === "function") return window.DadosNucleo.lerConfiguracao(chave);
-    const r = await window.sb.from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
-    if (r.error) throw new Error(r.error.message);
-    return r.data ? r.data.valor : null;
+    let v;
+    if (window.DadosNucleo && typeof window.DadosNucleo.lerConfiguracao === "function") {
+      const l = await window.DadosNucleo.lerConfiguracao(chave); // devolve a linha { valor, atualizado_em }
+      v = l ? l.valor : null;
+    } else {
+      const r = await window.sb.from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
+      if (r.error) throw new Error(r.error.message);
+      v = r.data ? r.data.valor : null;
+    }
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) {} }
+    return v;
   }
   const semPosicao = `<div class="crb-vazio"><b>A carteira ainda não foi calculada.</b><br>A rotina diária roda às 9h10 (com repetição até 10h10) e grava a posição de cada centro de custo.</div>`;
 
