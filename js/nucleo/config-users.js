@@ -680,7 +680,7 @@ const ConfigUsersApp = {
         { name: "Registro", key: "sub_rel_registro", actions: [{ id: "registro", label: "Registro", permBase: "sub_rel_geral_registro" }] },
         { name: "Pedidos do app", key: "sub_rel_pedidos_app", actions: [{ id: "pedidos_app", label: "Pedidos do app (Área do cliente)", permBase: "sub_rel_geral_pedidos_app" }] },
         { name: "Previsão de obras", key: "sub_rel_previsao_obras", actions: [{ id: "previsao_obras", label: "Previsão de obras", permBase: "sub_rel_geral_previsao_obras" }] },
-        { name: "MonitoriA", key: "sub_rel_base_conhecimento", actions: [{ id: "base_conhecimento", label: "MonitoriA (monitor do Conecta)", permBase: "sub_rel_geral_base_conhecimento" }] },
+        { name: "Análise Conecta", key: "sub_rel_base_conhecimento", actions: [{ id: "base_conhecimento", label: "Análise Conecta (monitor do Conecta)", permBase: "sub_rel_geral_base_conhecimento" }] },
         { name: "Imagem de Satélite", key: "sub_rel_satelite", actions: [{ id: "imagem_satelite", label: "Imagem de Satélite", permBase: "sub_rel_geral_imagem_satelite" }] }
       ]
     },

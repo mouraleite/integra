@@ -4226,7 +4226,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_pedidos_app": "Pedidos do app",
     "roadmap": "Suporte agente",
     "app-cli-uso": "Uso e custos dos assistentes",
-    "relacionamento_base_conhecimento": "MonitoriA",
+    "relacionamento_base_conhecimento": "Análise Conecta",
     "relacionamento_quitacao": "Termo de quitação",
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
