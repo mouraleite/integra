@@ -129,7 +129,7 @@ const ScodApp = {
       const pages = totalPagesKeys.map((k) => Number(first[k])).find((n) => Number.isFinite(n) && n > 0) || 1;
       marcar(1, pages);
       for (let p = 2; p <= pages; p++) {
-        this.state.status = `Buscando ${rotulo} na SCOD (página ${p} de ${pages})…`;
+        this.state.status = `Buscando ${rotulo} na SCOD…`;
         this.render();
         await this.sleep(400);
         try {
@@ -329,10 +329,6 @@ const ScodApp = {
     Object.assign(this.state, { loading: true, error: "", status: "Conectando à SCOD…", open: {}, dados: {}, page: 0, prog: 2, inicio: Date.now() });
     this.render();
     clearInterval(this._relogio);
-    this._relogio = setInterval(() => {
-      const el = document.querySelector("#scod-root .scod-load .loading-time-text");
-      if (el) el.textContent = this.tempoDecorrido();
-    }, 1000);
     try {
       // A lista de proprietários da SCOD às vezes falha sozinha (500 "Server Error" até com página de 25):
       // segue só com os imóveis e monta os proprietários a partir deles (sem o CPF/CNPJ).
@@ -712,11 +708,6 @@ const ScodApp = {
     return `<button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation();ScodApp.baixarCnd(${Number(i.id)}, '${ident}')"><i data-lucide="file-down" style="width:13px;"></i> CND</button>`;
   },
 
-  tempoDecorrido() {
-    const seg = Math.max(0, Math.round((Date.now() - (this.state.inicio || Date.now())) / 1000));
-    return "Tempo: " + (seg >= 60 ? Math.floor(seg / 60) + "min " : "") + (seg % 60) + "s";
-  },
-
   // Círculo girando + barra (progresso real na consulta; animada nos carregamentos sem contagem).
   carregandoHtml(texto, prog, extraClass) {
     const largura = prog == null ? "" : ` style="width:${Math.max(2, Math.min(100, prog))}%"`;
@@ -724,7 +715,6 @@ const ScodApp = {
         <div class="loading-spinner" aria-hidden="true"></div>
         <span class="loading-status-text">${this.esc(texto)}</span>
         <div class="ml-load-track"><div class="loading-progress-bar"${largura}></div></div>
-        <span class="loading-time-text">${prog == null ? "" : this.esc(this.tempoDecorrido() + " · " + Math.round(prog) + "%")}</span>
       </div>`;
   },
 
