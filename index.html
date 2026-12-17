@@ -39,6 +39,34 @@
   </style>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>
+    /* 17/12/2026: "Ver como computador" no celular. Com ?tela=computador (ou a escolha salva), a página é desenhada
+       com 1366 px, igual ao computador (sem virar layout de celular); dá para dar zoom com os dedos. ?tela=celular volta. */
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search).get("tela");
+        if (q === "computador") localStorage.setItem("integra_tela_computador", "1");
+        else if (q === "celular") localStorage.removeItem("integra_tela_computador");
+        window.crmTelaComputador = localStorage.getItem("integra_tela_computador") === "1";
+        if (window.crmTelaComputador) document.querySelector('meta[name="viewport"]').setAttribute("content", "width=1366");
+        window.crmTrocarTela = function (computador) {
+          try { if (computador) localStorage.setItem("integra_tela_computador", "1"); else localStorage.removeItem("integra_tela_computador"); } catch (e) {}
+          var u = new URL(location.href); u.searchParams.delete("tela"); location.replace(u.toString());
+        };
+        var pequeno = Math.min(screen.width || 9999, screen.height || 9999) < 900;
+        if (pequeno) document.addEventListener("DOMContentLoaded", function () {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.textContent = window.crmTelaComputador ? "📱 Voltar ao modo celular" : "🖥️ Ver como computador";
+          b.style.cssText = window.crmTelaComputador
+            ? "position:fixed;right:16px;bottom:16px;z-index:2147483000;padding:14px 22px;border:0;border-radius:999px;background:#105436;color:#fff;font:700 26px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3)"
+            : "position:fixed;right:10px;bottom:10px;z-index:2147483000;padding:8px 12px;border:0;border-radius:999px;background:#105436;color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.25);opacity:.9";
+          b.onclick = function () { window.crmTrocarTela(!window.crmTelaComputador); };
+          document.body.appendChild(b);
+        });
+      } catch (e) {}
+    })();
+  </script>
   <title>IntegrA Moura Leite</title>
   <link rel="icon" type="image/png" href="assets/integra/arvore.png">
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
@@ -1814,7 +1842,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2847 &nbsp;&middot;&nbsp; 16/12/2026
+            v1.0.2853 &nbsp;&middot;&nbsp; 17/12/2026
           </span>
         </div>
       </div>
@@ -9683,7 +9711,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2848"></script>
+  <script defer src="js/nucleo/data.js?v=2853"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9695,7 +9723,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=2848"></script>
+  <script defer src="js/nucleo/app.js?v=2853"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
@@ -9708,10 +9736,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
   <script defer src="js/nucleo/central-email-modelos.js?v=2bef231f10"></script>
   <script defer src="js/nucleo/central-email.js?v=6a15912eb9"></script>
-  <script defer src="js/nucleo/central-email-reguas.js?v=9089b9ed1c"></script>
+  <script defer src="js/nucleo/central-email-reguas.js?v=85ce91d237"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
+  <script defer src="js/financeiro/carteira-recebiveis.js?v=f7813c2233"></script>
   <script defer src="js/juridico/processo-contra.js?v=8c4013ceb6"></script>
   <script defer src="js/juridico/circularizacao.js?v=404e60cdd1"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
@@ -9723,7 +9752,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/dommus-whats.js?v=48bb8fec69"></script>
   <script defer src="js/nucleo/home-dashboard.js?v=4e8f392655"></script>
   <script defer src="js/nucleo/home-geral.js?v=5d0c3e6b6f"></script>
-  <script defer src="js/cobranca/anexos.js?v=096490eede"></script>
+  <script defer src="js/cobranca/anexos.js?v=85d1fab31e"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=e2a59ac031"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=c0f1e89a1d"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
@@ -9760,7 +9789,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=f49e182fad"></script>
+  <script defer src="js/nucleo/config-users.js?v=eb02c3e4e8"></script>
   <script defer src="js/nucleo/suporte.js?v=a0cf9e835f"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
@@ -9813,7 +9842,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/financeiro/centros-custo.js?v=7f5f82019a"></script>
   <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing.js?v=bf1e6d6bdb"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
-  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=570124721f"></script>
+  <script type="text/x-sob-demanda" data-grupo="marketing" data-src="js/marketing/marketing-budget.js?v=6dad5e5230"></script>
   <script defer src="js/financeiro/plano-financeiro.js?v=4b0db7366c"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-data.js?v=8871c60b44"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-origem.js?v=69402af372"></script>
@@ -9897,9 +9926,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-analitico.js?v=70aa395a76"></script>
   <script defer src="js/orcamento/orion-receita-lotes-bi.js?v=d717f9571f"></script>
   <script defer src="js/orcamento/orion-analitico-arvores.js?v=99a17ac2cb"></script>
-  <script defer src="js/orcamento/orion-analise.js?v=dcf51e7d63"></script>
-  <script defer src="js/orcamento/orion-analise-abas.js?v=32d859da41"></script>
-  <script defer src="js/orcamento/orion-analise-ia.js?v=7978c8b546"></script>
+  <script defer src="js/orcamento/orion-analise.js?v=62b527613b"></script>
+  <script defer src="js/orcamento/orion-analise-abas.js?v=cf5761ba66"></script>
+  <script defer src="js/orcamento/orion-analise-ia.js?v=bdc616fb8e"></script>
   <script defer src="js/orcamento/orion-orcado-realizado.js?v=f5325f5746"></script>
   <script defer src="js/orcamento/orion-receita-origem.js?v=882d0e2994"></script>
   <script defer src="js/orcamento/orion-dashboard-orcamento.js?v=dd0ec512e7"></script>
@@ -9936,20 +9965,20 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-book-previa.js?v=29002d6371"></script>
   <script defer src="js/orcamento/orion-book-cenarios.js?v=76cf40fdfd"></script>
   <script defer src="js/orcamento/orion-book-extras.js?v=e13603e099"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=c08dc917c7"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=c49d562747"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=bd3f49bcbd"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=203051f5b8"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=5265c5a14b"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=db27badd02"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=08bba941c9"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=68eb820e53"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=fb6b7ca377"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=2bb98bb451"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d13de2ab1d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=3092c6bf9e"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=bcd855860d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=5eca78c894"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=743515e0f3"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=c6e6161904"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=2b91e8ffb4"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=f0e3dc783a"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=b2b1d4441f"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=d7b672eaa3"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=bc73547aa6"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=37e705ca1a"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=bdd3163974"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=07c56a955d"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d8f43b693e"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=5123d5e380"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=385bb2d7ef"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=3c516b981c"></script>
   <script defer src="js/orcamento/orion-percentuais.js?v=c3dce1a01c"></script>
   
   <!-- Dashboard de Inadimplência -->
