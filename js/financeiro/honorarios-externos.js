@@ -346,12 +346,26 @@
     const m = String(c || "").match(/^(\d{4})-(\d{2})/);
     return m ? MESES[Number(m[2]) - 1] + "/" + m[1] : String(c || "");
   }
+  /** 17/12/2026: variáveis da abertura e do pedido final, para o texto ficar padronizado.
+   *  {{SAUDACAO}} Bom dia / Boa tarde / Boa noite (hora de Brasília no envio); {{COMPETENCIA}}; {{TOTAL}}; {{PAGAMENTO}}. */
+  const VARIAVEIS_EMAIL = [["SAUDACAO", "Bom dia / Boa tarde / Boa noite"], ["COMPETENCIA", "mês do fechamento"], ["TOTAL", "total a faturar"], ["PAGAMENTO", "data de pagamento"]];
+  function saudacao(agora) {
+    let h = 12;
+    try { h = Number(new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false }).format(agora || new Date())) % 24; } catch (e) { h = (agora || new Date()).getHours(); }
+    return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  }
+  function aplicarVariaveis(t, d, agora) {
+    const g = (d && d.grupos) || {};
+    const br = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
+    const v = { SAUDACAO: saudacao(agora), COMPETENCIA: competenciaTexto(d && d.competencia), TOTAL: moeda(g.total || 0), PAGAMENTO: br(d && d.vencimento) };
+    return String(t || "").replace(/\{\{\s*([A-Z_]+)\s*\}\}/g, (m, k) => (v[k] != null && v[k] !== "" ? v[k] : m));
+  }
   /** Assunto e corpo (HTML) do e-mail de faturamento. d: { competencia, periodo, grupos, arquivo, assinatura }; cfg: { abertura, fechamento }. */
   function emailFaturamento(d, cfg) {
     cfg = cfg || {};
     const g = d.grupos || { empresas: [], conferir: [], total: 0 };
     const br = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
-    const par = (t) => escH(t).replace(/\n/g, "<br>");
+    const par = (t) => escH(aplicarVariaveis(t, d, cfg.agora)).replace(/\n/g, "<br>");
     const empHtml = g.empresas.map((e) => `
       <div style="border:1px solid #d1e7dd;border-radius:10px;margin:0 0 14px;overflow:hidden">
         <div style="background:#105436;color:#fff;padding:10px 14px">
@@ -397,7 +411,7 @@
     return { assunto, html };
   }
 
-  const Puro = { gruposFaturamento, emailFaturamento, competenciaTexto, NOTAS_SEPARADAS, num, isoDe, parcelasDoTexto, datasDoTexto, acharCabecalho, lerAbas, periodoDe, mapaDoIncome, apurar, diasEntre };
+  const Puro = { gruposFaturamento, emailFaturamento, aplicarVariaveis, saudacao, VARIAVEIS_EMAIL, competenciaTexto, NOTAS_SEPARADAS, num, isoDe, parcelasDoTexto, datasDoTexto, acharCabecalho, lerAbas, periodoDe, mapaDoIncome, apurar, diasEntre };
   if (typeof module !== "undefined" && module.exports) module.exports = Puro;
   if (typeof window === "undefined") return;
 
@@ -740,9 +754,23 @@
         campo("para", "📨 Para", "E-mails separados por vírgula (quem fatura).") +
         campo("cc", "👥 Cópia (Cc)", "Opcional.") +
         campo("remetente", "📤 Caixa de envio", "Caixas liberadas no Integra. Padrão: financeiro@mouraleite.com.br (se não estiver liberada, sai pela caixa padrão do Integra com o financeiro em cópia).") +
-        campo("abertura", "👋 Abertura", "Ex.: Bom dia, Janaina. Os honorários estão corretos. Pode seguir com o faturamento:", true) +
-        campo("fechamento", "✅ Pedido final", "Ex.: Naiara, favor gerar os pedidos e anexar o relatório Excel.", true),
+        campo("abertura", "👋 Abertura", "Ex.: {{SAUDACAO}}, Janaina. Os honorários de {{COMPETENCIA}} estão corretos. Pode seguir com o faturamento:", true) +
+        campo("fechamento", "✅ Pedido final", "Ex.: Naiara, favor gerar os pedidos e anexar o relatório Excel.", true) +
+        `<div style="font-size:.78rem;color:#475569;margin:-4px 0 4px"><b>Variáveis</b> (clique para inserir no campo em que o cursor está): ${Puro.VARIAVEIS_EMAIL.map(([k, t]) => `<button type="button" class="hex-var" data-var="${k}" title="${esc(t)}" style="border:1px solid #bbf7d0;background:#f0fdf4;color:#105436;border-radius:999px;padding:2px 10px;margin:2px;font:inherit;font-size:.75rem;font-weight:700;cursor:pointer">{{${k}}}</button>`).join("")}<div style="color:#64748b;margin-top:2px">{{SAUDACAO}} vira "Bom dia", "Boa tarde" ou "Boa noite" pela hora do envio.</div></div>`,
         `<span class="hex-cfg-msg" style="font-size:.82rem;color:#64748b;margin-right:auto"></span><button type="button" class="btn btn-primary" data-f="salvar">Salvar</button>`);
+      // 17/12/2026: variáveis entram no último campo de texto (Abertura / Pedido final) em que o cursor esteve.
+      let alvo = el.querySelector('textarea[data-k="abertura"]');
+      el.querySelectorAll("textarea[data-k]").forEach((t) => { t.addEventListener("focus", () => { alvo = t; }); });
+      el.querySelectorAll(".hex-var").forEach((b) => {
+        b.onmousedown = (e) => e.preventDefault();
+        b.onclick = () => {
+          if (!alvo) return;
+          const ins = "{{" + b.getAttribute("data-var") + "}}";
+          const i = alvo.selectionStart != null ? alvo.selectionStart : alvo.value.length, f = alvo.selectionEnd != null ? alvo.selectionEnd : i;
+          alvo.value = alvo.value.slice(0, i) + ins + alvo.value.slice(f);
+          alvo.focus(); alvo.selectionStart = alvo.selectionEnd = i + ins.length;
+        };
+      });
       // 17/12/2026: a caixa de envio vira lista com as caixas já liberadas no Integra (sem digitar).
       try {
         const r = await fetch("/api/honorarios-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "caixas" }) });
