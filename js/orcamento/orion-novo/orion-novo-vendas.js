@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Lançamento de VENDAS E DISTRATOS (16/12/2026, pedido do Marcelo: trazer o orçamento
+/* Órion › Orçamento e Forecast › Lançamento de VENDAS E DISTRATOS (16/12/2026, pedido do Marcelo: trazer o orçamento
  * de vendas, distratos e o Kardex para a seção nova).
  *
  * Mesmas regras e mesma tela de edição da grade de vendas do Órion atual (orion-orcamento-grade.js, orion-orcamentos.js,

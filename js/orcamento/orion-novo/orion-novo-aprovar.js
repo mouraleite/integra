@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Aprovar (16/12/2026, proposta de orçamento e forecast, Tela 3).
+/* Órion › Orçamento e Forecast › Aprovar (16/12/2026, proposta de orçamento e forecast, Tela 3).
  *
  * Regras decididas pelo Marcelo (16/12/2026):
  * - Aprovam o diretor ou o gerente do departamento; administradores aprovam todos, inclusive o próprio envio
@@ -39,7 +39,7 @@
     css() { if (window.OrionNovoCiclosApp && window.OrionNovoCiclosApp.css) window.OrionNovoCiclosApp.css(); if (window.OrionNovoLancamentoApp && window.OrionNovoLancamentoApp.css) window.OrionNovoLancamentoApp.css(); },
     podeVer() { return ehAdmin() || temPerm('sub_orion_novo_aprovar_acessar'); },
 
-    /** Aprova o departamento? (usado também pela Minha área) */
+    /** Aprova o departamento? (usado também pelo Painel da área) */
     podeAprovar(depId, cad) {
       if (ehAdmin()) return true;
       if (!temPerm('sub_orion_novo_aprovar_acessar')) return false;
@@ -62,7 +62,7 @@
     /** Abre um lançamento direto (usado pela lista do Lançamento): relê para pegar a situação de agora. */
     irDoc(id) {
       this._abrirId = id; this.aberto = null;
-      if (typeof window.switchTab === 'function') window.switchTab(TAB, 'Aprovar (Orçamento e forecast novo)');
+      if (typeof window.switchTab === 'function') window.switchTab(TAB, 'Aprovações (Orçamento e Forecast)');
       this.css(); if (!this.carregando) this.carregar();
     },
 
@@ -85,7 +85,7 @@
       if (!root) return;
       this.css();
       if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para aprovar.</div></div>`; return; }
-      const cab = `<div class="onc-trilha">Órion › Orçamento e forecast (novo)</div><h2 class="onc-tit">Aprovar</h2>
+      const cab = `<div class="onc-trilha">Órion › Orçamento e Forecast</div><h2 class="onc-tit">Aprovações</h2>
         <p class="onc-sub">Aprovam o diretor ou o gerente do departamento (não o próprio envio); administradores aprovam todos. Fase de teste: os lançamentos ficam separados dos documentos atuais do Órion.</p>`;
       if (this.carregando && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-info">Carregando…</div></div>`; return; }
       if (this.erro && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-erro">${esc(this.erro)}</div><button type="button" class="btn btn-primary" onclick="OrionNovoAprovarApp.carregar()">Tentar de novo</button></div>`; return; }
@@ -268,7 +268,7 @@
     async devolver() {
       const a = this.aberto;
       if (this.motivoSemAcao(a)) return;
-      const m = await pedirMotivo({ titulo: 'Devolver para ajuste', texto: `${a.departamento.nome} vê o motivo na Minha área e no Lançamento.`, rotulo: 'O que precisa ajustar', botao: 'Devolver' });
+      const m = await pedirMotivo({ titulo: 'Devolver para ajuste', texto: `${a.departamento.nome} vê o motivo no Painel da área e no Elaborar.`, rotulo: 'O que precisa ajustar', botao: 'Devolver' });
       if (m == null) return;
       if (await this.mudar('Rascunho', 'devolver', m)) toast('Devolvido para ajuste.');
     },

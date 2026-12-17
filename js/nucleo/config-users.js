@@ -614,16 +614,16 @@ const ConfigUsersApp = {
         { id: "book_resultados", label: "Book de resultados (diretoria, gerente financeiro; também sobe os modelos de apresentação)" },
         { id: "balanco_patrimonial", label: "Balanço Patrimonial gerencial (só administrador sobe a carga do histórico)" }
       ] },
-      // Orçamento e forecast (novo), 16/12/2026: seção própria da proposta; até a validação só administradores.
+      // Orçamento e Forecast, 16/12/2026: seção própria da proposta; até a validação só administradores.
       // A seção no menu (secao) e cada item têm permissão própria: sub_orion_novo_<id>_acessar.
-      { name: "Orçamento e forecast (novo)", key: "sub_orion_novo", actions: [
-        { id: "secao", label: "Ver a seção Orçamento e forecast (novo) no menu" },
-        { id: "minha_area", label: "Minha área" },
-        { id: "ciclos", label: "Ciclos" },
-        { id: "editar_ciclos", label: "Ciclos: criar, editar, fechar e reabrir" },
-        { id: "lancamento", label: "Lançamento" },
-        { id: "aprovar", label: "Aprovar" },
-        { id: "central", label: "Central da Controladoria" }
+      { name: "Orçamento e Forecast", key: "sub_orion_novo", actions: [
+        { id: "secao", label: "Ver a seção Orçamento e Forecast no menu" },
+        { id: "minha_area", label: "Painel da área" },
+        { id: "ciclos", label: "Calendário e ciclos" },
+        { id: "editar_ciclos", label: "Calendário e ciclos: criar, editar, fechar e reabrir" },
+        { id: "lancamento", label: "Elaborar orçamento e forecast" },
+        { id: "aprovar", label: "Aprovações" },
+        { id: "central", label: "Painel da Controladoria" }
       ] }]
     },
     {

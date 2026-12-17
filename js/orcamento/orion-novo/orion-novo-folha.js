@@ -1,7 +1,7 @@
-/* Órion › Orçamento e forecast (novo) › Lançamento › Folha pelo quadro (16/12/2026).
+/* Órion › Orçamento e Forecast › Lançamento › Quadro de pessoal (16/12/2026).
  *
  * A área informa o quadro (centro de custo, cargo, quantidade, salário mensal por pessoa, mês de entrada e de saída) e o
- * Integra calcula os planos da folha com as Premissas da folha do ciclo (preenchidas por Pessoas, orion-novo-premissas.js):
+ * Integra calcula os planos da folha com as Premissas de pessoal do ciclo (preenchidas por Pessoas, orion-novo-premissas.js):
  *   salário(mês)   = Σ quantidade × salário × (1 + dissídio%) do mês do dissídio em diante (sem o dissídio antes);
  *   encargo(mês)   = salário(mês) × % do encargo (cada plano marcado como encargo);
  *   benefício(mês) = Σ quantidade × valor por pessoa (cada plano marcado como benefício).
@@ -94,7 +94,7 @@
       if (!quadro) return;
       const P = window.OrionNovoPremissas;
       const faltas = P ? P.faltas(s.premissa) : ['Premissas não carregadas.'];
-      if (faltas.length) { s.erro = 'As premissas da folha ainda não estão completas (Pessoas): falta ' + faltas.join(', ') + '.'; return this.render(); }
+      if (faltas.length) { s.erro = 'As premissas de pessoal ainda não estão completas (Pessoas): falta ' + faltas.join(', ') + '.'; return this.render(); }
       if (!quadro.length) { s.erro = 'Informe ao menos uma linha do quadro.'; return this.render(); }
       const trav = A.travados(a);
       const calc = calcular(quadro, s.premissa, trav);
@@ -111,7 +111,7 @@
       A.marcar();
       aplicar.forEach((x) => {
         let l = A.ed.linhas.find((y) => y.cc === x.cc && y.plano === x.plano);
-        if (!l) { if (!x.m.some((v) => v)) return; l = { cc: x.cc, plano: x.plano, m: new Array(12).fill(0), obs: 'Folha pelo quadro' }; A.ed.linhas.push(l); }
+        if (!l) { if (!x.m.some((v) => v)) return; l = { cc: x.cc, plano: x.plano, m: new Array(12).fill(0), obs: 'Quadro de pessoal' }; A.ed.linhas.push(l); }
         for (let i = 0; i < 12; i++) if (!trav.has(i + 1)) l.m[i] = x.m[i];
       });
       A.ed.linhas.sort((p, q) => String(p.cc).localeCompare(String(q.cc), 'pt-BR', { numeric: true }) || String(p.plano).localeCompare(String(q.plano), 'pt-BR', { numeric: true }));
@@ -144,10 +144,10 @@
           <td class="is-x">${s.pode ? `<button type="button" title="Tirar" onclick="OrionNovoFolha.tirar(${i})">✕</button>` : ''}</td></tr>`).join('');
       ov.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" style="width:min(980px,96vw);max-height:94vh;padding:0;display:flex;flex-direction:column">
         <style>.nfo-i{width:100%;height:30px;box-sizing:border-box;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;background:#fff}#nfo-ov td.is-x{text-align:center}#nfo-ov td.is-x button{border:0;background:none;cursor:pointer;color:#64748b}</style>
-        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Folha pelo quadro · ${esc(a.departamento.nome)}</h3><button type="button" class="btn btn-fechar" onclick="OrionNovoFolha.fechar()">Fechar</button></div>
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Quadro de pessoal · ${esc(a.departamento.nome)}</h3><button type="button" class="btn btn-fechar" onclick="OrionNovoFolha.fechar()">Fechar</button></div>
         <div style="padding:4px 20px 12px;overflow:auto;font-size:0.84rem">
           ${s.erro ? `<div class="onc-aviso is-erro">${esc(s.erro)}</div>` : ''}
-          ${s.carregando ? '<p>Carregando as premissas…</p>' : faltas.length ? `<div class="onc-aviso is-info">As premissas da folha deste ciclo ainda não estão completas (Pessoas preenche em "Premissas da folha"): falta ${esc(faltas.join(', '))}. Dá para montar o quadro e calcular depois.</div>` : resumo}
+          ${s.carregando ? '<p>Carregando as premissas…</p>' : faltas.length ? `<div class="onc-aviso is-info">As premissas de pessoal deste ciclo ainda não estão completas (Pessoas preenche em "Premissas de pessoal"): falta ${esc(faltas.join(', '))}. Dá para montar o quadro e calcular depois.</div>` : resumo}
           <div class="cc-scroll" style="max-height:50vh"><table class="cc-table"><colgroup><col style="width:260px"><col><col style="width:80px"><col style="width:140px"><col style="width:84px"><col style="width:84px"><col style="width:40px"></colgroup>
             <thead><tr><th>Centro de custo</th><th>Cargo</th><th class="is-right">Pessoas</th><th class="is-right">Salário mensal</th><th>Entra em</th><th>Sai em</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
           ${s.pode ? '<button type="button" class="btn btn-outline" style="height:36px;margin-top:8px" onclick="OrionNovoFolha.mais()">+ Linha</button>' : ''}

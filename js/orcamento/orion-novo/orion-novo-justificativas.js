@@ -1,7 +1,7 @@
-/* Órion › Orçamento e forecast (novo) › Justificativas de desvio (16/12/2026, proposta de orçamento e forecast).
+/* Órion › Orçamento e Forecast › Justificativas de desvio (16/12/2026, proposta de orçamento e forecast).
  *
  * Decisão do Marcelo: a justificativa é livre: a área escolhe quais desvios quer justificar (nada é obrigatório).
- * Janela aberta pela Minha área (OrionNovoJustificativas.abrir(depId)); o Aprovar e a Central leem a lista.
+ * Janela aberta pelo Painel da área (OrionNovoJustificativas.abrir(depId)); o Aprovar e a Central leem a lista.
  * Cada justificativa: { id, departamentoId, departamento, mes "AAAA-MM", cc, plano, causa, valor (centavos, informado pela
  *   área, opcional), texto, por, em, alterado_por, alterado_em, excluido, excluido_por, excluido_em }.
  * Nenhum número vem do sistema: o valor do desvio, quando houver, é o que a área digitou (os números ficam no Acompanhamento
@@ -235,7 +235,7 @@
           <td class="is-ac">${s.pode && minha ? `<button type="button" onclick="OrionNovoJustificativas.editar('${esc(j.id)}')">Editar</button><button type="button" style="color:#b91c1c" onclick="OrionNovoJustificativas.excluir('${esc(j.id)}')">Excluir</button>` : ''}</td></tr>`;
       }).join('');
       ov.innerHTML = `<div class="modal-box njs-box" role="dialog" aria-modal="true">
-        <div class="modal-header"><h3>Justificativas · ${esc(s.dep.nome)}</h3><button type="button" class="btn btn-fechar" onclick="OrionNovoJustificativas.fechar()">Fechar</button></div>
+        <div class="modal-header"><h3>Justificar desvios · ${esc(s.dep.nome)}</h3><button type="button" class="btn btn-fechar" onclick="OrionNovoJustificativas.fechar()">Fechar</button></div>
         <div class="njs-corpo">
           <p style="margin:0 0 10px;color:#475569">A área escolhe quais desvios quer explicar. Os números do desvio estão no Acompanhamento por área; aqui fica a explicação.</p>
           ${s.erro ? `<div class="onc-aviso is-erro">${esc(s.erro)}</div>` : ''}

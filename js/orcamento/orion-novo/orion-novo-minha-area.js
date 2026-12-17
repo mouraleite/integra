@@ -1,8 +1,8 @@
-/* Órion › Orçamento e forecast (novo) › Minha área (16/12/2026, proposta de orçamento e forecast, Tela 1).
+/* Órion › Orçamento e Forecast › Painel da área (16/12/2026, proposta de orçamento e forecast, Tela 1).
  *
  * A primeira tela da área: o que a pessoa precisa fazer, até quando, e a situação dos documentos do departamento.
  * - Departamento: só os do usuário (e-mail na lista `usuarios` do cadastro de Departamentos do Órion); administrador vê
- *   todos os ativos. Com mais de um, escolhe na lista. Uma Minha área por departamento (decisão do Marcelo).
+ *   todos os ativos. Com mais de um, escolhe na lista. Um Painel da área por departamento (decisão do Marcelo).
  * - Cartões: Orçamento e Forecast (ciclo do departamento, etapa de hoje, prazo e situação dos documentos), Justificativas
  *   (do mês, gravadas pela tela Aprovar/justificativa em orion_config/orion_novo_justificativas) e Pendências.
  * - Linha do tempo do ciclo e a lista "O que falta para mim".
@@ -172,7 +172,7 @@
       const C = window.OrionNovoCiclos, hoje = hojeIso();
       const nome = tipo === 'forecast' ? 'Forecast' : 'Orçamento';
       const ciclo = this.cicloDe(tipo, dep.id);
-      if (!ciclo) return `<div class="nma-card"><h4>${nome}</h4><div class="nma-big">Sem ciclo</div><div class="nma-mini">Nenhum ciclo de ${nome.toLowerCase()} com ${esc(dep.nome)} cadastrado em Ciclos.</div></div>`;
+      if (!ciclo) return `<div class="nma-card"><h4>${nome}</h4><div class="nma-big">Sem ciclo</div><div class="nma-mini">Nenhum ciclo de ${nome.toLowerCase()} com ${esc(dep.nome)} cadastrado em Calendário e ciclos.</div></div>`;
       const S = C.SITUACOES[ciclo.situacao] || {};
       const e = ciclo.situacao === 'fechado' ? null : C.etapaAtual(ciclo, hoje);
       let etapa = '';
@@ -213,8 +213,8 @@
       const root = this.root();
       if (!root) return;
       this.css();
-      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para ver a Minha área.</div></div>`; return; }
-      const cab = `<div class="onc-trilha">Órion › Orçamento e forecast (novo)</div><h2 class="onc-tit">Minha área</h2>
+      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para ver o Painel da área.</div></div>`; return; }
+      const cab = `<div class="onc-trilha">Órion › Orçamento e Forecast</div><h2 class="onc-tit">Painel da área</h2>
         <p class="onc-sub">O que o seu departamento precisa fazer no orçamento e no forecast, até quando, e a situação dos documentos.</p>`;
       if (this.carregando && !this.dados) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-info">Carregando…</div></div>`; return; }
       if (this.erro && !this.dados) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-erro">${esc(this.erro)}</div><button type="button" class="btn btn-primary" onclick="OrionNovoMinhaAreaApp.carregar()">Tentar de novo</button></div>`; return; }
@@ -257,8 +257,8 @@
           </table></div></div>
         <div class="nma-bloco"><h3>Atalhos</h3><div class="onc-barra" style="margin:0">
           <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irAcompanhamento()"><i data-lucide="bar-chart-3"></i> Acompanhamento por área</button>
-          <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irLancamento('orcamento')"><i data-lucide="file-spreadsheet"></i> Lançamento</button>
-          <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irCiclos()"><i data-lucide="calendar-range"></i> Ciclos</button>
+          <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irLancamento('orcamento')"><i data-lucide="file-spreadsheet"></i> Elaborar orçamento e forecast</button>
+          <button type="button" class="btn btn-outline" onclick="OrionNovoMinhaAreaApp.irCiclos()"><i data-lucide="calendar-range"></i> Calendário e ciclos</button>
         </div></div>
       </div>`;
       if (window.lucide) window.lucide.createIcons();
@@ -271,14 +271,14 @@
       if (A && A.irModo) return A.irModo(null, tipo === 'forecast' ? 'forecasts' : 'orcamentos');
       if (typeof window.switchTab === 'function') window.switchTab('orion-orcamentos', 'Orçamentos e forecasts (Órion)');
     },
-    irAprovar() { if (typeof window.switchTab === 'function') window.switchTab('orion-novo-aprovar', 'Aprovar (Orçamento e forecast novo)'); },
+    irAprovar() { if (typeof window.switchTab === 'function') window.switchTab('orion-novo-aprovar', 'Aprovações (Orçamento e Forecast)'); },
     irJustificativas() {
       const dep = this.depAtual();
       if (window.OrionNovoJustificativas && dep) return window.OrionNovoJustificativas.abrir(dep, this.dados.cad);
       this.irAcompanhamento();
     },
     irAcompanhamento() { if (typeof window.switchTab === 'function') window.switchTab('orcamento-area', 'Acompanhamento por área'); },
-    irCiclos() { if (typeof window.switchTab === 'function') window.switchTab('orion-novo-ciclos', 'Ciclos (Orçamento e forecast novo)'); }
+    irCiclos() { if (typeof window.switchTab === 'function') window.switchTab('orion-novo-ciclos', 'Calendário e ciclos (Orçamento e Forecast)'); }
   };
 
   window.OrionNovoMinhaAreaApp = App;

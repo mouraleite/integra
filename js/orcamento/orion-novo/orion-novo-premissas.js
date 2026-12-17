@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Premissas da folha (16/12/2026; decisão do Marcelo: a premissa começa pela folha).
+/* Órion › Orçamento e Forecast › Premissas de pessoal (16/12/2026; decisão do Marcelo: a premissa começa pela folha).
  *
  * Quem preenche é o departamento de Pessoas (o Marcelo não tem esses números). O Marcelo informou: o dissídio normalmente é
  * em maio (vem sugerido) e a folha é lançada nos planos financeiros do grupo de Pessoal da Visão DFC (05.04).
@@ -113,7 +113,7 @@
           historico: ((ant && ant.historico) || []).concat(ant ? [{ em: agora, por: quem, antes: { dissidioMes: ant.dissidioMes, dissidioPct: ant.dissidioPct, planos: ant.planos, obs: ant.obs } }] : []) };
         await window.OrionStore.gravar(CHAVE, itens, r.versao);
         s.p = itens[s.ciclo.id]; s.erro = '';
-        if (typeof window.showToast === 'function') window.showToast('Premissas da folha gravadas.', 'success');
+        if (typeof window.showToast === 'function') window.showToast('Premissas de pessoal gravadas.', 'success');
       } catch (e) { s.erro = e.message || String(e); }
       this.render();
     },
@@ -144,7 +144,7 @@
         ${!s.pode ? `<div class="onc-aviso is-info" style="margin-top:10px">${s.ciclo && s.ciclo.situacao === 'fechado' ? 'Ciclo fechado: só leitura.' : 'Só o departamento de Pessoas (ou um administrador) preenche.'}</div>` : ''}`;
       ov.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" style="width:min(820px,96vw);max-height:94vh;padding:0;display:flex;flex-direction:column">
         <style>.npf-l{display:flex;flex-direction:column;gap:4px;font-size:.72rem;font-weight:700;color:#475569}.npf-l input,.npf-l select{height:40px;box-sizing:border-box;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-weight:400;background:#fff}.npf-i{height:30px;box-sizing:border-box;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;background:#fff}</style>
-        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Premissas da folha · ${esc(s.ciclo ? s.ciclo.rotulo || '' : '')}</h3><button type="button" class="btn btn-fechar" onclick="OrionNovoPremissas.fechar()">Fechar</button></div>
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Premissas de pessoal · ${esc(s.ciclo ? s.ciclo.rotulo || '' : '')}</h3><button type="button" class="btn btn-fechar" onclick="OrionNovoPremissas.fechar()">Fechar</button></div>
         <div style="padding:4px 20px 12px;overflow:auto;font-size:0.84rem">${s.erro ? `<div class="onc-aviso is-erro">${esc(s.erro)}</div>` : ''}${corpo}</div>
         ${s.pode && f ? `<div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 20px 16px"><button type="button" class="btn btn-outline" style="height:40px" onclick="OrionNovoPremissas.fechar()">Cancelar</button><button type="button" class="btn btn-primary" style="height:40px" onclick="OrionNovoPremissas.gravar()">Gravar</button></div>` : ''}
       </div>`;

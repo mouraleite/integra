@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Central da Controladoria (16/12/2026, proposta de orçamento e forecast, Tela 4).
+/* Órion › Orçamento e Forecast › Painel da Controladoria (16/12/2026, proposta de orçamento e forecast, Tela 4).
  *
  * Abas:
  *  - Painel do ciclo: cada departamento do ciclo com a situação de despesas e receitas, totais, envio, aprovação e atraso.
@@ -12,7 +12,7 @@
  *  - Divisão 2026 e 2027 (16/12/2026): foto aprovada da divisão do orçado por área (orion-novo-divisao.js).
  *  - Reclassificações: a Controladoria registra o que parece classificado em outro lugar (orçado num centro/plano e realizado
  *    noutro, como a Possível classificação da tela por área) e a área responde "Está certo" ou "Reclassificar" com
- *    comentário (pela Minha área ou aqui). orion_config/orion_novo_reclassificacoes.
+ *    comentário (pelo Painel da área ou aqui). orion_config/orion_novo_reclassificacoes.
  * Tudo da fase de teste: lê só os lançamentos novos (orion_novo_lancamentos), separados dos documentos atuais do Órion.
  * Permissão: ver e registrar = sub_orion_novo_central_acessar (administrador sempre); responder reclassificação = quem está
  * no departamento. Excluir só marca excluido.
@@ -145,8 +145,8 @@
       const root = this.root();
       if (!root) return;
       this.css();
-      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para a Central da Controladoria.</div></div>`; return; }
-      const cab = `<div class="onc-trilha">Órion › Orçamento e forecast (novo)</div><h2 class="onc-tit">Central da Controladoria</h2>
+      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para a Painel da Controladoria.</div></div>`; return; }
+      const cab = `<div class="onc-trilha">Órion › Orçamento e Forecast</div><h2 class="onc-tit">Painel da Controladoria</h2>
         <p class="onc-sub">Todos os departamentos do ciclo: quem lançou, enviou e aprovou, o que pede conferência, justificativas, relatórios guardados e reclassificações. Fase de teste: lê só os lançamentos novos.</p>`;
       if (this.carregando && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-info">Carregando…</div></div>`; return; }
       if (this.erro && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-erro">${esc(this.erro)}</div><button type="button" class="btn btn-primary" onclick="OrionNovoCentralApp.carregar()">Tentar de novo</button></div>`; return; }
@@ -168,7 +168,7 @@
 
     htmlPainel() {
       const c = this.ciclo();
-      if (!c) return '<div class="onc-aviso is-info">Nenhum ciclo cadastrado. Cadastre em Ciclos.</div>';
+      if (!c) return '<div class="onc-aviso is-info">Nenhum ciclo cadastrado. Cadastre em Calendário e ciclos.</div>';
       const Ci = window.OrionNovoCiclos, hoje = hojeIso(), fimL = this.prazo(c, 'lancamento'), fimA = this.prazo(c, 'aprovacao');
       const deps = this.deps().filter((d) => Ci.participa(c, d.id));
       const docs = this.D.docs.filter((x) => x.cicloId === c.id);
@@ -376,7 +376,7 @@
       if (f.valor && !C().numeroValido(f.valor)) return toast(`"${f.valor}" não é um número.`, 'error');
       try {
         await alterar(CH_REC, (it) => it.push({ id: novoId('x'), departamentoId: f.dep, departamento: this.depNome(f.dep), mes: f.mes, de: String(f.de).trim(), para: String(f.para || '').trim(), valor: f.valor ? C().centavosDigitado(f.valor) : 0, obs: f.obs || '', situacao: 'aberto', por: email(), em: new Date().toISOString() }));
-        this.form = null; toast('Reclassificação registrada. A área vê na Minha área.');
+        this.form = null; toast('Reclassificação registrada. A área vê no Painel da área.');
       } catch (e) { this.erro = e.message || String(e); }
       this.carregar();
     },
@@ -386,7 +386,7 @@
     }
   };
 
-  /** Janela de resposta da área (Minha área e Central): "Está certo" ou "Reclassificar", com comentário. */
+  /** Janela de resposta da área (Painel da área e Central): "Está certo" ou "Reclassificar", com comentário. */
   async function responder(id, aoFim) {
     const r = (await lerLista(CH_REC)).itens.find((x) => x.id === id);
     if (!r) return toast('Essa reclassificação não existe mais.', 'error');
@@ -438,7 +438,7 @@
     ov.innerHTML = `<div class="modal-box mlj-box" role="dialog" aria-modal="true" style="width:min(620px,94vw);padding:0;display:flex;flex-direction:column">
       <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Pedir resposta da área</h3><button type="button" class="btn btn-fechar" data-x>Fechar</button></div>
       <div style="padding:4px 20px 8px;font-size:.88rem;line-height:1.45">
-        <div style="color:#64748b">Vai para Central › Reclassificações e para a Minha área do departamento, que responde "Está certo" ou "Precisa reclassificar".</div>
+        <div style="color:#64748b">Vai para Painel da Controladoria › Reclassificações e para o Painel da área do departamento, que responde "Está certo" ou "Precisa reclassificar".</div>
         ${campo('Departamento que responde', `<select id="nct-pd" ${inp}><option value="">Escolha…</option>${deps.map((x) => `<option value="${esc(x.id)}"${String(x.id) === String(pre.depId || '') ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`)}
         ${campo('Mês', `<input id="nct-pm" type="month" value="${esc(mes)}" ${inp}>`)}
         ${campo('Onde está', `<input id="nct-pde" value="${esc(pre.de || '')}" ${inp}>`)}
@@ -457,7 +457,7 @@
       try {
         await alterar(CH_REC, (it) => it.push({ id: novoId('x'), departamentoId: depId, departamento: nome, mes: v('nct-pm'), de: String(v('nct-pde')).trim(), para: String(v('nct-ppa') || '').trim(), valor: 0, obs: String(v('nct-pob') || ''), situacao: 'aberto', por: email(), em: new Date().toISOString(),
           origem: { tela: 'possivel_classificacao', chave: pre.chave || '', ano: pre.ano || null } }));
-        fechar(); toast('Reclassificação registrada. A área vê na Minha área.');
+        fechar(); toast('Reclassificação registrada. A área vê no Painel da área.');
         if (App.D) App.carregar();
         if (typeof aoFim === 'function') aoFim();
       } catch (e) { document.getElementById('nct-err').textContent = e.message || String(e); }

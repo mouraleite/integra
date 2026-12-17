@@ -1375,27 +1375,27 @@
             <li data-tab="orion-book" data-module="sub_orion_geral_book_resultados_acessar">
               <a onclick="switchTab('orion-book', 'Book de resultados (Órion)')">Book de resultados</a>
             </li>
-            <!-- Orçamento e forecast (novo), 16/12/2026: seção própria da proposta aprovada; só administradores até a validação -->
+            <!-- Orçamento e Forecast, 16/12/2026: seção própria da proposta aprovada; só administradores até a validação -->
             <li class="nav-item nav-group" data-module="sub_orion_novo_secao_acessar">
-              <a onclick="toggleNavMenu(event, 'submenu-orion-novo')" title="Orçamento e forecast (novo)">
-                <span>Orçamento e forecast (novo)</span>
+              <a onclick="toggleNavMenu(event, 'submenu-orion-novo')" title="Orçamento e Forecast">
+                <span>Orçamento e Forecast</span>
                 <i data-lucide="chevron-down" class="nav-chevron"></i>
               </a>
               <ul class="nav-submenu" id="submenu-orion-novo" style="display: none;">
                 <li data-tab="orion-novo-minha-area" data-module="sub_orion_novo_minha_area_acessar">
-                  <a onclick="switchTab('orion-novo-minha-area', 'Minha área (Orçamento e forecast novo)')">Minha área</a>
+                  <a onclick="switchTab('orion-novo-minha-area', 'Painel da área (Orçamento e Forecast)')">Painel da área</a>
                 </li>
                 <li data-tab="orion-novo-ciclos" data-module="sub_orion_novo_ciclos_acessar">
-                  <a onclick="switchTab('orion-novo-ciclos', 'Ciclos (Orçamento e forecast novo)')">Ciclos</a>
+                  <a onclick="switchTab('orion-novo-ciclos', 'Calendário e ciclos (Orçamento e Forecast)')">Calendário e ciclos</a>
                 </li>
                 <li data-tab="orion-novo-lancamento" data-module="sub_orion_novo_lancamento_acessar">
-                  <a onclick="switchTab('orion-novo-lancamento', 'Lançamento (Orçamento e forecast novo)')">Lançamento</a>
+                  <a onclick="switchTab('orion-novo-lancamento', 'Elaborar orçamento e forecast (Orçamento e Forecast)')">Elaborar orçamento e forecast</a>
                 </li>
                 <li data-tab="orion-novo-aprovar" data-module="sub_orion_novo_aprovar_acessar">
-                  <a onclick="switchTab('orion-novo-aprovar', 'Aprovar (Orçamento e forecast novo)')">Aprovar</a>
+                  <a onclick="switchTab('orion-novo-aprovar', 'Aprovações (Orçamento e Forecast)')">Aprovações</a>
                 </li>
                 <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
-                  <a onclick="switchTab('orion-novo-central', 'Central da Controladoria (Orçamento e forecast novo)')">Central da Controladoria</a>
+                  <a onclick="switchTab('orion-novo-central', 'Painel da Controladoria (Orçamento e Forecast)')">Painel da Controladoria</a>
                 </li>
                 <!-- Atalhos (16/12/2026, pedido do Marcelo): as telas de acompanhar continuam no lugar de sempre, com a mesma permissão;
                      saem de lá só depois da validação da seção. Sem data-tab, para o menu marcar e lembrar o item original. -->
@@ -2132,7 +2132,7 @@
       <section id="tab-orion-book" class="tab-pane" style="display: none;">
         <div id="orion-book-root" style="padding: 16px;"></div>
       </section>
-      <!-- Orçamento e forecast (novo): telas em js/orcamento/orion-novo/ -->
+      <!-- Orçamento e Forecast: telas em js/orcamento/orion-novo/ -->
       <section id="tab-orion-novo-minha-area" class="tab-pane" style="display: none;">
         <div id="orion-novo-minha-area-root" style="padding: 16px;"></div>
       </section>
@@ -9691,7 +9691,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=ddcf584c49"></script>
+  <script defer src="js/nucleo/config-users.js?v=f49e182fad"></script>
   <script defer src="js/nucleo/suporte.js?v=a0cf9e835f"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
@@ -9867,18 +9867,18 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-book-previa.js?v=29002d6371"></script>
   <script defer src="js/orcamento/orion-book-cenarios.js?v=76cf40fdfd"></script>
   <script defer src="js/orcamento/orion-book-extras.js?v=e13603e099"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=da10859f81"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=038d18c370"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=251d564641"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=e454d0e966"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=29ec79365c"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=97ee036db0"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=190b4eac08"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=e43acec708"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=efbd38d008"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=53b947d1ea"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=3c9c716b8c"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=9ceda7ea46"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=c08dc917c7"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=c49d562747"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=bd3f49bcbd"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=203051f5b8"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=3586e89277"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=db27badd02"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=82345a07eb"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=68eb820e53"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d13de2ab1d"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=0750bc264c"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=a80da2cc3b"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=5eca78c894"></script>
   <script defer src="js/orcamento/orion-percentuais.js?v=c3dce1a01c"></script>
   
   <!-- Dashboard de Inadimplência -->

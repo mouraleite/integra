@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Ciclos — cadastro dos ciclos de orçamento e de forecast (decisão do Marcelo, 16/12/2026).
+/* Órion › Orçamento e Forecast › Ciclos — cadastro dos ciclos de orçamento e de forecast (decisão do Marcelo, 16/12/2026).
  *
  * Cada ciclo: tipo (Orçamento | Forecast), ano, versão (ex.: "3+9"), nome opcional, 6 etapas com início e fim
  * (abertura, premissas, lançamento das áreas, aprovação, consolidação, versão oficial), departamentos que participam
@@ -11,7 +11,7 @@
  * Permissões: ver = sub_orion_novo_ciclos_acessar; criar, editar, fechar e reabrir = sub_orion_novo_editar_ciclos_acessar.
  * Administrador faz tudo.
  *
- * Leitura para as outras telas da seção (Minha área, Lançamento, Aprovar, Central): window.OrionNovoCiclos
+ * Leitura para as outras telas da seção (Painel da área, Lançamento, Aprovar, Central): window.OrionNovoCiclos
  *   await OrionNovoCiclos.lerCiclos()                        → ciclos não excluídos, mais recentes primeiro, com rotulo e etapaHoje
  *   await OrionNovoCiclos.cicloVigente({ tipo, departamentoId, data }) → ciclo Aberto/Em aprovação do departamento (ou null)
  *   OrionNovoCiclos.etapaAtual(ciclo, "AAAA-MM-DD")          → { status: "em"|"antes"|"entre"|"depois", etapa, proxima }
@@ -261,9 +261,9 @@
       const vazio = this.carregando ? 'Carregando os ciclos…' : (lista.length ? 'Nenhum ciclo com esses filtros.' : 'Nenhum ciclo cadastrado ainda.' + (pode ? ' Clique em "Novo ciclo".' : ''));
       root.innerHTML = `
         <div class="onc-wrap">
-          <div class="onc-trilha">Órion › Orçamento e forecast (novo)</div>
-          <h2 class="onc-tit">Ciclos</h2>
-          <p class="onc-sub">Calendário de cada orçamento e forecast: etapas com datas, departamentos que participam e situação. A Controladoria cadastra; Minha área, Lançamento e Aprovar seguem o ciclo aberto.</p>
+          <div class="onc-trilha">Órion › Orçamento e Forecast</div>
+          <h2 class="onc-tit">Calendário e ciclos</h2>
+          <p class="onc-sub">Calendário de cada orçamento e forecast: etapas com datas, departamentos que participam e situação. A Controladoria cadastra; Painel da área, Elaborar e Aprovações seguem o ciclo aberto.</p>
           ${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}
           ${this.aviso ? `<div class="onc-aviso is-info">${esc(this.aviso)}</div>` : ''}
           <div class="onc-barra">

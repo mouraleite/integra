@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Central da Controladoria › Releitura do realizado (16/12/2026).
+/* Órion › Orçamento e Forecast › Painel da Controladoria › Releitura do realizado (16/12/2026).
  *
  * Decisão do Marcelo (16/12/2026): pode corrigir o realizado já gravado nesta fase, mesmo que os números das abas do
  * Acompanhamento por área mudem (o código das abas não muda).

@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Central da Controladoria › Divisão 2026 e 2027 (16/12/2026).
+/* Órion › Orçamento e Forecast › Painel da Controladoria › Divisão 2026 e 2027 (16/12/2026).
  *
  * Item 3 aprovado pelo Marcelo em 16/12/2026 (foto aprovada da divisão). O orçado e os forecasts de 2026 e 2027 estão em
  * documentos sem departamento; as abas do Acompanhamento por área dividem cada linha pela regra (2026: regra da Controladoria

@@ -1,4 +1,4 @@
-/* Órion › Orçamento e forecast (novo) › Lançamento (16/12/2026, proposta de orçamento e forecast, Tela 2).
+/* Órion › Orçamento e Forecast › Lançamento (16/12/2026, proposta de orçamento e forecast, Tela 2).
  *
  * Decisão do Marcelo (16/12/2026): na fase de teste o lançamento novo grava SEPARADO, em orion_novo_lancamentos.
  * O Acompanhamento por área, os relatórios e os documentos atuais do Órion (orion_orcamentos / orion_forecasts) não
@@ -116,14 +116,14 @@
 
     abrir() { this.css(); if (!this.D && !this.carregando) this.carregar(); else this.render(); },
 
-    /** Atalho da Minha área: abre a lista no departamento e no tipo de ciclo pedidos. */
+    /** Atalho do Painel da área: abre a lista no departamento e no tipo de ciclo pedidos. */
     irDe(o) {
       const op = o || {};
       this.filtroDep = op.departamentoId ? String(op.departamentoId) : '';
       this._tipoCicloPedido = op.tipo || '';
       this.aberto = null; this.ed = null; this.novo = null;
       const vis = document.getElementById('tab-' + TAB) && document.getElementById('tab-' + TAB).style.display !== 'none';
-      if (!vis && typeof window.switchTab === 'function') window.switchTab(TAB, 'Lançamento (Orçamento e forecast novo)');
+      if (!vis && typeof window.switchTab === 'function') window.switchTab(TAB, 'Elaborar orçamento e forecast (Orçamento e Forecast)');
       else this.abrir();
     },
 
@@ -204,8 +204,8 @@
       const root = this.root();
       if (!root) return;
       this.css();
-      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para o Lançamento.</div></div>`; return; }
-      const cab = `<div class="onc-trilha">Órion › Orçamento e forecast (novo)</div><h2 class="onc-tit">Lançamento</h2>`;
+      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para Elaborar orçamento e forecast.</div></div>`; return; }
+      const cab = `<div class="onc-trilha">Órion › Orçamento e Forecast</div><h2 class="onc-tit">Elaborar orçamento e forecast</h2>`;
       if (this.carregando && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-info">Carregando…</div></div>`; return; }
       if (this.erro && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-erro">${esc(this.erro)}</div><button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.carregar()">Tentar de novo</button></div>`; return; }
       const ehV = !this.novo && this.aberto && this.aberto.tipo === 'VENDAS' && window.OrionNovoVendasApp && window.OrionNovoVendasApp._doc;
@@ -293,7 +293,7 @@
           ${D.meus.length > 1 ? `<label>Departamento<select onchange="OrionNovoLancamentoApp.filtroDep=this.value;OrionNovoLancamentoApp.render()"><option value="">Todos os meus</option>
             ${D.meus.map((d) => `<option value="${esc(d.id)}"${String(d.id) === this.filtroDep ? ' selected' : ''}>${esc(d.nome)}</option>`).join('')}</select></label>` : ''}
           <span class="onc-esp"></span>
-          ${window.OrionNovoPremissas && ciclosVis.length ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.abrirPremissas()" title="Encargos, benefícios e dissídio, preenchidos por Pessoas">Premissas da folha</button>` : ''}
+          ${window.OrionNovoPremissas && ciclosVis.length ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.abrirPremissas()" title="Encargos, benefícios e dissídio, preenchidos por Pessoas">Premissas de pessoal</button>` : ''}
           <button type="button" class="btn btn-primary cc-atualizar" onclick="OrionNovoLancamentoApp.carregar()"><i data-lucide="refresh-cw"></i> Atualizar</button>
           ${this.podeVer() ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.${podeNovo ? 'iniciarNovo' : 'porQueSemNovo'}()"><i data-lucide="plus"></i> Novo lançamento</button>` : ''}
         </div>
@@ -312,9 +312,9 @@
       if (!D.meus.length) return confirmar({ titulo: 'Novo lançamento', texto: 'Seu e-mail não está em nenhum departamento ativo do cadastro de Departamentos (Configurações gerais › Departamentos do orçamento). Peça para incluir.', botao: 'Ok' });
       const plan = D.ciclos.filter((c) => c.situacao === 'planejado' && D.meus.some((d) => Ci.participa(c, d.id)));
       const txt = 'Para lançar, um ciclo de orçamento ou forecast dos seus departamentos precisa estar Aberto.\n\n'
-        + (plan.length ? `Há ciclo(s) Planejado(s): ${plan.map((c) => Ci.rotulo(c)).join(', ')}. Quem cuida dos ciclos abre em Órion › Orçamento e forecast (novo) › Ciclos.` : 'Nenhum ciclo está cadastrado para os seus departamentos. Quem cuida dos ciclos cria e abre em Órion › Orçamento e forecast (novo) › Ciclos.');
-      const ir = await confirmar({ titulo: 'Novo lançamento', texto: txt, botao: 'Ir para Ciclos' });
-      if (ir && typeof window.switchTab === 'function') window.switchTab('orion-novo-ciclos', 'Ciclos (Orçamento e forecast novo)');
+        + (plan.length ? `Há ciclo(s) Planejado(s): ${plan.map((c) => Ci.rotulo(c)).join(', ')}. Quem cuida dos ciclos abre em Órion › Orçamento e Forecast › Calendário e ciclos.` : 'Nenhum ciclo está cadastrado para os seus departamentos. Quem cuida dos ciclos cria e abre em Órion › Orçamento e Forecast › Calendário e ciclos.');
+      const ir = await confirmar({ titulo: 'Novo lançamento', texto: txt, botao: 'Ir para Calendário e ciclos' });
+      if (ir && typeof window.switchTab === 'function') window.switchTab('orion-novo-ciclos', 'Calendário e ciclos (Orçamento e Forecast)');
     },
     iniciarNovo() {
       const Ci = window.OrionNovoCiclos;
@@ -326,7 +326,7 @@
       this.erro = ''; this.aviso = '';
       this.render();
     },
-    /** Premissas da folha do ciclo do filtro (ou do primeiro ciclo aberto). */
+    /** Premissas de pessoal do ciclo do filtro (ou do primeiro ciclo aberto). */
     abrirPremissas() {
       const Ci = window.OrionNovoCiclos;
       const c = this.ciclo(this.filtroCiclo) || this.D.ciclos.find((x) => x.situacao === 'aberto') || this.D.ciclos[0];
@@ -665,7 +665,7 @@
         <div class="onc-barra">
           <label>Buscar<input type="search" style="height:40px;box-sizing:border-box;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;min-width:240px" value="${esc(e.busca)}" placeholder="centro, plano ou observação" oninput="OrionNovoLancamentoApp.buscar(this.value)"></label>
           <span class="onc-esp"></span>
-          ${window.OrionNovoFolha && a.tipo === 'DESPESAS' ? `<button type="button" class="btn btn-outline" onclick="OrionNovoFolha.abrir()" title="Pessoas × salário do departamento; calcula salário, encargos e benefícios com as premissas de Pessoas">Folha pelo quadro${(this.ed.quadro || a.quadro || []).length ? ` (${(this.ed.quadro || a.quadro).length})` : ''}</button>` : ''}
+          ${window.OrionNovoFolha && a.tipo === 'DESPESAS' ? `<button type="button" class="btn btn-outline" onclick="OrionNovoFolha.abrir()" title="Pessoas × salário do departamento; calcula salário, encargos e benefícios com as premissas de Pessoas">Quadro de pessoal${(this.ed.quadro || a.quadro || []).length ? ` (${(this.ed.quadro || a.quadro).length})` : ''}</button>` : ''}
           ${a.anterior ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.oQueMudou()" title="Diferenças para ${esc(a.anterior.rotulo)}">O que mudou</button>` : ''}
           ${pode ? `<button type="button" class="btn btn-outline" id="nlc-desf" onclick="OrionNovoLancamentoApp.desfazer()"${e.undo.length ? '' : ' disabled'} title="Desfazer a última alteração (Ctrl+Z)">↶ Desfazer</button>` : ''}
           ${pode ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.salvar()"${this.salvando ? ' disabled' : ''}><i data-lucide="save"></i> ${this.salvando ? 'Salvando…' : 'Salvar'}</button>
@@ -1044,7 +1044,7 @@
     async pedirReabertura() {
       const a = this.aberto;
       if (!a || a.status !== 'Aprovado' || !this.podePedirReabertura(a)) return;
-      const motivo = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Pedir reabertura', texto: `${TIPOS_DOC[a.tipo]} de ${a.departamento.nome} está Aprovado. Quem aprova recebe o pedido na tela Aprovar.`, rotulo: 'Motivo da reabertura', botao: 'Pedir reabertura', obrigatorio: true }) : window.prompt('Motivo da reabertura');
+      const motivo = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Pedir reabertura', texto: `${TIPOS_DOC[a.tipo]} de ${a.departamento.nome} está Aprovado. Quem aprova recebe o pedido na tela Aprovações.`, rotulo: 'Motivo da reabertura', botao: 'Pedir reabertura', obrigatorio: true }) : window.prompt('Motivo da reabertura');
       if (motivo == null || !String(motivo).trim()) return;
       try {
         const atual = await this.lerDoc(a._id);
