@@ -363,19 +363,75 @@
       return L.sort((a, b) => { const A = val(a), B = val(b); return (A < B ? -1 : A > B ? 1 : 0) * f; });
     },
 
-    exportar() {
-      if (typeof XLSX === "undefined") return toast("A exportação para Excel não carregou. Atualize a página.", "error");
+    // 17/12/2026: Excel no padrão do Integra (ExcelJS): título, critérios, resumo por faixa, cabeçalho verde,
+    // linhas zebradas, faixa e veredito coloridos, painel congelado e filtro. Sem o ExcelJS, cai no formato simples.
+    async exportar() {
       const u = U(), L = this.visiveis(), a = this.alvo || {};
       if (!L.length) return;
-      const linhas = L.map((x) => ({ Cliente: x.name, "CPF/CNPJ": u.doc ? u.doc(x) : "", Telefone: x.fone || "", Cidade: x.cidade + (x.uf ? "/" + x.uf : ""), "Distância (km)": Math.round(x.km), Idade: x.idade != null ? x.idade : "", Sexo: x.sexo === "F" ? "Feminino" : x.sexo === "M" ? "Masculino" : "", "Estado civil": (CIVIS.find((c) => c[0] === x.civil) || [])[1] || "",
-        "Score interno ML": x.score, Faixa: x.faixa && x.faixa.nome ? x.faixa.nome : (u.faixaSc && u.faixaSc(x.score) ? u.faixaSc(x.score).nome : ""), Veredito: x.veredito || "",
-        Histórico: u.lotesTxt ? u.lotesTxt(x) : "", Observações: (x.obs || []).concat(x.pendencias || []).join(" | ") }));
-      const ws = XLSX.utils.json_to_sheet(linhas, { origin: "A3" });
-      XLSX.utils.sheet_add_aoa(ws, [["Reativação de carteira · " + ((a.emp && a.emp.nome) || "") + " · raio de " + this.regras.raio + " km · score a partir de " + ((FAIXAS.find((f) => f[0] === faixaMin(this.regras.faixas)) || [])[1] || "") + " · " + new Date().toLocaleDateString("pt-BR")]], { origin: "A1" });
-      ws["!cols"] = [34, 18, 16, 22, 12, 8, 12, 24, 12, 12, 16, 30, 50].map((w) => ({ wch: w }));
-      ws["!autofilter"] = { ref: "A3:M" + (L.length + 3) };
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Reativação");
-      XLSX.writeFile(wb, "Reativacao-carteira-" + String((a.emp && a.emp.nome) || "").replace(/[^\w]+/g, "-").slice(0, 40) + "-" + new Date().toISOString().slice(0, 10) + ".xlsx");
+      const nomeEmp = (a.emp && a.emp.nome) || "";
+      const faixaTxt = (FAIXAS.find((f) => f[0] === faixaMin(this.regras.faixas)) || [])[1] || "";
+      const hoje = new Date().toLocaleDateString("pt-BR");
+      const linhas = L.map((x) => ({ cli: x.name, doc: u.doc ? u.doc(x) : "", fone: x.fone || "", cid: x.cidade + (x.uf ? "/" + x.uf : ""), km: Math.round(x.km), idade: x.idade != null ? x.idade : "",
+        sexo: x.sexo === "F" ? "Feminino" : x.sexo === "M" ? "Masculino" : "", civil: (CIVIS.find((c) => c[0] === x.civil) || [])[1] || "", score: x.score,
+        faixa: x.faixa && x.faixa.nome ? x.faixa.nome : (u.faixaSc && u.faixaSc(x.score) ? u.faixaSc(x.score).nome : ""), ver: x.veredito || "",
+        hist: u.lotesTxt ? u.lotesTxt(x) : "", obs: (x.obs || []).concat(x.pendencias || []).join(" | ") }));
+      const arq = "Reativacao-carteira-" + String(nomeEmp).replace(/[^\w]+/g, "-").slice(0, 40) + "-" + new Date().toISOString().slice(0, 10) + ".xlsx";
+      if (!window.ExcelJS) {
+        if (typeof XLSX === "undefined") return toast("A exportação para Excel não carregou. Atualize a página.", "error");
+        const ws = XLSX.utils.json_to_sheet(linhas);
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Reativação");
+        return XLSX.writeFile(wb, arq);
+      }
+      const VERDE = "FF105436", CINZA = "FF64748B";
+      const COR_FAIXA = { Excelente: "FF15803D", Bom: "FF65A30D", Regular: "FFCA8A04", "Atenção": "FFEA580C", "Risco alto": "FFB91C1C" };
+      const COR_VER = (v) => (/pode vender/i.test(v) ? "FF15803D" : /n[aã]o vender|bloque/i.test(v) ? "FFB91C1C" : /cautela|aten|an[aá]lise|consult/i.test(v) ? "FFB45309" : "FF334155");
+      const cols = [["Cliente", 38], ["CPF/CNPJ", 19], ["Telefone", 17], ["Cidade", 20], ["Distância (km)", 11], ["Idade", 7], ["Sexo", 11], ["Estado civil", 22], ["Score interno", 10], ["Faixa", 12], ["Veredito", 16], ["Histórico", 16], ["Observações", 48]];
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Reativação", { views: [{ state: "frozen", ySplit: 6, showGridLines: false }], pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+      ws.columns = cols.map(([, w]) => ({ width: w }));
+      const ult = String.fromCharCode(64 + cols.length);
+      ws.mergeCells("A1:" + ult + "1");
+      ws.getCell("A1").value = "Reativação de carteira · " + nomeEmp;
+      ws.getCell("A1").font = { bold: true, size: 15, color: { argb: VERDE } };
+      ws.getRow(1).height = 24;
+      ws.mergeCells("A2:" + ult + "2");
+      ws.getCell("A2").value = "Clientes num raio de " + this.regras.raio + " km do empreendimento · score a partir de " + faixaTxt + " · gerado pelo Integra em " + hoje;
+      ws.getCell("A2").font = { size: 10, color: { argb: CINZA } };
+      // Resumo: total e quantidade por faixa.
+      const porFaixa = {}; linhas.forEach((l) => { porFaixa[l.faixa || "—"] = (porFaixa[l.faixa || "—"] || 0) + 1; });
+      ws.mergeCells("A4:" + ult + "4");
+      ws.getCell("A4").value = { richText: [{ text: linhas.length.toLocaleString("pt-BR") + " clientes", font: { bold: true, size: 11, color: { argb: VERDE } } }]
+        .concat(Object.entries(porFaixa).sort((x, y) => y[1] - x[1]).map(([f, n]) => ({ text: "   ·   " + f + ": " + n, font: { size: 10, bold: true, color: { argb: COR_FAIXA[f] || CINZA } } }))) };
+      const cab = ws.getRow(6);
+      cab.values = cols.map(([h]) => h);
+      cab.height = 30;
+      cab.eachCell((c) => {
+        c.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+        c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: VERDE } };
+        c.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      });
+      const borda = { style: "thin", color: { argb: "FFE2E8F0" } };
+      linhas.forEach((l, i) => {
+        const r = ws.addRow([l.cli, l.doc, l.fone, l.cid, l.km, l.idade, l.sexo, l.civil, l.score, l.faixa, l.ver, l.hist, l.obs]);
+        r.font = { size: 10 };
+        r.eachCell({ includeEmpty: true }, (c, n) => {
+          c.border = { bottom: borda };
+          c.alignment = { vertical: "middle", horizontal: [5, 6, 9].includes(n) ? "center" : "left", wrapText: n === 13 };
+          if (i % 2) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF7FAF8" } };
+        });
+        r.getCell(1).font = { size: 10, bold: true, color: { argb: "FF0F172A" } };
+        r.getCell(9).font = { size: 10, bold: true };
+        r.getCell(10).font = { size: 10, bold: true, color: { argb: COR_FAIXA[l.faixa] || CINZA } };
+        r.getCell(11).font = { size: 10, bold: true, color: { argb: COR_VER(l.ver) } };
+        if (l.obs) r.getCell(13).font = { size: 9, color: { argb: "FFB45309" } };
+      });
+      ws.autoFilter = { from: "A6", to: ult + (6 + linhas.length) };
+      const buf = await wb.xlsx.writeBuffer();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      link.download = arq;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
     },
 
     diagnostico(id) {
