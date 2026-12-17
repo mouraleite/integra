@@ -4113,6 +4113,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
 
   // Ajustar Topbar Title
   const titleMap = {
+    scod: "Registro · Scod - Controle de IPTU",
     dashboard: "Fila de Cobrança",
     "dashboard-comercial": "Dashboard Comercial",
     "estoque-comercial": "Posição de estoque",
@@ -4273,6 +4274,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   try { if (!window._crmAcessoSoHome) sessionStorage.setItem("crm_ultima_tela", JSON.stringify({ tab: tabId, titulo: titleOverride || "" })); } catch (e) {}
   
   const iconMap = {
+    scod: "stamp",
     dashboard: "list-todo",
     "dashboard-comercial": "bar-chart-2",
     "estoque-comercial": "package",

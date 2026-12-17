@@ -1001,8 +1001,6 @@ const ScodApp = {
       </style>
       <div class="ccom-page">
         <div class="search-filter-panel tvig-params ccom-params">
-          <h3 class="tvig-section-title">Scod · Controle de IPTU</h3>
-          <p class="rweb-note">Imóveis cadastrados na SCOD com a situação e os débitos de IPTU. Clique em um imóvel para ver as parcelas; o botão CND gera a certidão. O cruzamento com o CRM usa o código Sienge do compromissário (ou do proprietário, quando não houver compromissário).</p>
           <div class="scod-l1${filtrosImv ? "" : " so-emp"}">
             <div class="scod-fld"><span class="scod-rot">Visão</span><div class="scod-views">${tab("imoveis", "Imóveis")}${tab("proprietarios", "Proprietários")}</div></div>
             <div id="scod-emp-slot" class="scod-fbox"></div>
