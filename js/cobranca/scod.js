@@ -271,11 +271,14 @@ const ScodApp = {
       : !l.customer_id ? "estoque"
       : Number(l.kpi_vencidas) > 0 ? "inadimplente" : "adimplente";
     const titular = status === "estoque" ? "" : String(l.customer_name || "").trim();
-    let confere = null;
+    // 17/12/2026 (Israel): confere só quando o PROPRIETÁRIO da prefeitura é o titular do Sienge. Compromissário igual
+    // com o proprietário ainda em nome de outro (ex.: a Moura Leite) é divergência: a escritura não foi transferida.
+    let confere = null, soComp = false;
     if (titular && (i.dono.nome || i.comp.nome)) {
-      confere = (!!i.dono.nome && this.nomesBatem(i.dono.nome, titular)) || (!!i.comp.nome && this.nomesBatem(i.comp.nome, titular));
+      confere = i.dono.nome ? this.nomesBatem(i.dono.nome, titular) : this.nomesBatem(i.comp.nome, titular);
+      soComp = !confere && !!i.dono.nome && !!i.comp.nome && this.nomesBatem(i.comp.nome, titular);
     }
-    i.lote = { status, titular, confere, customerId: titular && l.customer_id ? String(l.customer_id) : "" };
+    i.lote = { status, titular, confere, soComp, customerId: titular && l.customer_id ? String(l.customer_id) : "" };
   },
 
   loteKey(i) {
@@ -782,7 +785,7 @@ const ScodApp = {
           const li = this.LOTE[lk];
           const selo = !lt || lt.confere == null ? "" : lt.confere
             ? '<span class="scod-selo scod-selo-ok" title="O titular no Sienge é o mesmo da prefeitura">✓ confere</span>'
-            : '<span class="scod-selo scod-selo-dif" title="O titular no Sienge é diferente do proprietário da prefeitura">≠ diverge</span>';
+            : `<span class="scod-selo scod-selo-dif" title="${lt.soComp ? "O titular do Sienge é o compromissário na prefeitura, mas o proprietário ainda é outro" : "O titular no Sienge é diferente do proprietário da prefeitura"}">≠ diverge</span>`;
           const titTxt = lt && lt.titular
             ? (lt.customerId ? `<a href="javascript:void(0)" onclick="event.stopPropagation();ScodApp.abrirCliente('${e(lt.customerId)}')">${e(lt.titular)}</a>` : e(lt.titular))
             : '<span class="scod-muted">—</span>';
