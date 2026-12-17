@@ -1075,8 +1075,13 @@
       const btn = this._adiEl("adi-btn-gerar");
       if (btn) { btn.disabled = true; btn.innerHTML = `<span class="btn-spin"></span> Enviando...`; }
       try {
-        await window.DadosNucleo.mesclarConfiguracao("cobranca/aditamento_pedidos", { [id]: pedido });
-        ctx._adiPedidos = Object.assign({}, ctx._adiPedidos || {}, { [id]: pedido });
+        // 17/12/2026: pedido novo do mesmo título substitui o que ainda estava aguardando (o adm vê só o último).
+        const parcial = { [id]: pedido };
+        Object.values(ctx._adiPedidos || {}).forEach((x) => {
+          if (x && x.id && x.id !== id && String(x.titulo) === tid && x.status === "aguardando") parcial[x.id] = Object.assign({}, x, { status: "substituido", substituidoPor: id });
+        });
+        await window.DadosNucleo.mesclarConfiguracao("cobranca/aditamento_pedidos", parcial);
+        ctx._adiPedidos = Object.assign({}, ctx._adiPedidos || {}, parcial);
       } catch (e) {
         alert("Não consegui gravar o pedido: " + ((e && e.message) || e));
       }
@@ -1325,15 +1330,49 @@
       } else {
         if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return;
         if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("aditamento-vencimento")) return;
-        try { if (sessionStorage.getItem("crm_adi_venc_depois") === "1") return; } catch (e) {}
+        this.vigiar();
+        let depois = false;
+        try { depois = sessionStorage.getItem("crm_adi_venc_depois") === "1"; } catch (e) {}
         for (let i = 0; i < 20 && !(window.DadosNucleo && typeof window.DadosNucleo.lerConfiguracao === "function"); i++) await new Promise((r) => setTimeout(r, 1000));
         if (!window.DadosNucleo) return;
         let v = null;
         try { v = await window.DadosNucleo.lerConfiguracao(this.CHAVE); } catch (e) { return; }
-        lista = Object.values(v || {}).filter((p) => p && p.status === "aguardando").sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+        lista = this.pendentes(v);
+        lista.forEach((p) => this._vistos.add(String(p.id)));
+        if (depois) return;
       }
       if (!lista.length) return;
       this.abrir(lista, !!previa);
+    },
+    _vistos: new Set(),
+    /** Pedidos aguardando, só o mais recente de cada título (os anteriores ficam substituídos). */
+    pendentes(v) {
+      const ult = {};
+      Object.values(v || {}).forEach((p) => {
+        if (!p || p.status !== "aguardando") return;
+        const t = String(p.titulo || p.id);
+        if (!ult[t] || String(p.criadoEm) > String(ult[t].criadoEm)) ult[t] = p;
+      });
+      return Object.values(ult).sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+    },
+    _timer: null,
+    /** 17/12/2026: com o Integra aberto, o administrador principal recebe o pop-up na hora (confere a cada 45 s)
+     *  quando chega um pedido novo, sem precisar entrar de novo. "Decidir mais tarde" vale só para os já vistos. */
+    vigiar() {
+      if (this._timer) return;
+      this._timer = setInterval(() => { this.conferirNovos().catch(() => {}); }, 45000);
+    },
+    async conferirNovos() {
+      if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return;
+      if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("aditamento-vencimento")) return;
+      if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return;
+      if (document.getElementById("adi-aprov-overlay")) return;
+      const v = await window.DadosNucleo.lerConfiguracao(this.CHAVE);
+      const lista = this.pendentes(v);
+      const novos = lista.filter((p) => !this._vistos.has(String(p.id)));
+      if (!novos.length) return;
+      lista.forEach((p) => this._vistos.add(String(p.id)));
+      this.abrir(lista, false);
     },
     abrir(lista, previa) {
       document.getElementById("adi-aprov-overlay")?.remove();
@@ -1380,7 +1419,11 @@
         if (p.status !== "aguardando") { if (msg) msg.textContent = "Já decidido: " + p.status + "."; return; }
         const u = (window.AppState && AppState.currentUser) || {};
         const novo = Object.assign({}, p, { status: aprovar ? "aprovado" : "recusado", motivo, decididoPor: u.name || u.nome || u.email || "", decididoEm: new Date().toISOString() });
-        await window.DadosNucleo.mesclarConfiguracao(this.CHAVE, { [id]: novo });
+        const parcial = { [id]: novo };
+        Object.values(v || {}).forEach((x) => {
+          if (x && x.id && x.id !== id && String(x.titulo) === String(p.titulo) && x.status === "aguardando") parcial[x.id] = Object.assign({}, x, { status: "substituido", substituidoPor: id });
+        });
+        await window.DadosNucleo.mesclarConfiguracao(this.CHAVE, parcial);
         if (card) {
           card.querySelectorAll("button").forEach((b) => { b.disabled = true; });
           card.style.opacity = "0.6";

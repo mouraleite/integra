@@ -35,7 +35,7 @@ const AlertasPopupApp = {
     {
       id: "aditamento-vencimento",
       nome: "Aditamento só de vencimento (OK do administrador)",
-      quando: "No login, quando há pedido de aditamento que muda só as datas de vencimento aguardando OK. Decidir mais tarde esconde até a próxima entrada.",
+      quando: "No login e, com o Integra aberto, na hora em que chega um pedido novo (confere a cada 45 s), quando há aditamento que muda só as datas de vencimento aguardando OK. Mostra só o pedido mais recente de cada título. Decidir mais tarde esconde os já vistos até a próxima entrada.",
       logica: "Aditamento em que o único item que muda é Vencimentos só é gerado com o cliente adimplente e com o OK do administrador principal (evita carência demais). O operador pede o OK na própria tela do aditamento; o pop-up mostra o 1º vencimento atual → novo e os dias de carência. Aprovado, o operador gera o termo com as mesmas datas; se mudar as datas, pede de novo.",
       quem: "Administrador principal.",
       titulo: "Aditamento só de vencimento: aguardando seu OK",
