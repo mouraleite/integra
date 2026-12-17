@@ -129,6 +129,10 @@
   #bl-root table.bl-ct thead th { background: #1b8253; color: #fff; font-size: .72rem; text-transform: uppercase; border: 0; padding: 9px 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
   #bl-root table.bl-ct td { padding: 8px 10px; vertical-align: middle; border-bottom: 1px solid #edf2ef; white-space: nowrap; }
   #bl-root table.bl-ct .c { text-align: center; }
+  #bl-root table.bl-ct .r { text-align: right; }
+  #bl-root table.bl-ct thead th { white-space: normal; line-height: 1.2; vertical-align: middle; }
+  #bl-root table.bl-ct td.r, #bl-root table.bl-ct td.c { font-variant-numeric: tabular-nums; }
+  #bl-root table.bl-ct td .bl-meta { display: block; font-size: .72rem; }
   #bl-root table.bl-ct td.bl-ct-emp { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #1c2e24; }
   #bl-root table.bl-ct td.bl-ct-sit .bl-meta { display: inline; margin-left: 4px; }
   #bl-root table.bl-ct tbody tr:nth-child(even) td { background: #f7faf8; }
@@ -1026,8 +1030,8 @@
         const revendido = e.customer_id && String(e.customer_id) !== String(c.id) ? `<span class="bl-meta" title="Hoje o lote é de outro comprador">lote revendido</span>` : "";
         return `<tr><td class="bl-ct-emp" title="${esc(emp)}">${esc(emp)}</td><td class="c">${esc(lote)}</td><td class="c">${esc(s.titulo)}${docTipo}</td>
           <td class="bl-ct-sit"><span class="bl-tag" style="background:${cc}">${esc(nome)}</span>${s.subJudice ? ` <span class="bl-tag" style="background:#7c2d12">Sub judice</span>` : ""}${revendido}</td>
-          <td class="c">${vContrato ? brl(vContrato) + hoje : "—"}</td>
-          <td class="c">${s.situacao === "distratado" ? "—" : vPago ? brl(vPago) + (pct != null ? `<span class="bl-meta">${pct}% do contrato</span>` : "") : "—"}</td>
+          <td class="r">${vContrato ? brl(vContrato) + hoje : "—"}</td>
+          <td class="r">${s.situacao === "distratado" ? "—" : vPago ? brl(vPago) + (pct != null ? `<span class="bl-meta">${pct}% do contrato</span>` : "") : "—"}</td>
           <td class="c">${nParc}</td><td class="c">${venc}</td><td class="c">${dataQD || "—"}</td></tr>`;
       }).join("");
       const JUR = { sub_judice: ["🚨 No sub judice hoje", "#b91c1c"], passou: ["⚠️ Já passou pelo jurídico", "#b45309"], "": ["Sem registro no jurídico", "#15803d"] };
@@ -1062,7 +1066,7 @@
           </div>
         </div>
         <div class="bl-card"><h4>Contratos</h4>
-          ${linhas ? `<div class="bl-ct-box"><table class="bl-ct"><colgroup><col style="width:20%"><col style="width:7%"><col style="width:6%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:9%"><col></colgroup><thead><tr><th>Empreendimento</th><th class="c">Lote</th><th class="c">Título</th><th>Situação</th><th class="c">Valor do contrato</th><th class="c">Valor pago</th><th class="c">Parcelas pagas</th><th class="c">Vencido hoje</th><th class="c">Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
+          ${linhas ? `<div class="bl-ct-box"><table class="bl-ct"><colgroup><col style="width:22%"><col style="width:8%"><col style="width:7%"><col style="width:11%"><col style="width:13%"><col style="width:13%"><col style="width:7%"><col style="width:8%"><col></colgroup><thead><tr><th>Empreendimento</th><th class="c">Lote</th><th class="c">Título</th><th>Situação</th><th class="r">Valor do contrato</th><th class="r">Valor pago</th><th class="c">Parcelas pagas</th><th class="c">Vencido hoje</th><th class="c">Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
           ${acessTxt}
         </div>
         ${res.semHistorico ? "" : `<details class="bl-card" open><summary>Como chegou em ${res.score}</summary><div class="bl-comp-cols" style="margin-top:8px">${comp}</div></details>`}
