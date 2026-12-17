@@ -145,7 +145,7 @@
       const root = this.root();
       if (!root) return;
       this.css();
-      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para a Painel da Controladoria.</div></div>`; return; }
+      if (!this.podeVer()) { root.innerHTML = `<div class="onc-wrap"><div class="onc-aviso is-erro">Sem permissão para o Painel da Controladoria.</div></div>`; return; }
       const cab = `<div class="onc-trilha">Órion › Orçamento e Forecast</div><h2 class="onc-tit">Painel da Controladoria</h2>
         <p class="onc-sub">Todos os departamentos do ciclo: quem lançou, enviou e aprovou, o que pede conferência, justificativas, relatórios guardados e reclassificações. Fase de teste: lê só os lançamentos novos.</p>`;
       if (this.carregando && !this.D) { root.innerHTML = `<div class="onc-wrap">${cab}<div class="onc-aviso is-info">Carregando…</div></div>`; return; }
@@ -439,7 +439,7 @@
     ov.innerHTML = `<div class="modal-box mlj-box" role="dialog" aria-modal="true" style="width:min(620px,94vw);padding:0;display:flex;flex-direction:column">
       <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Pedir resposta da área</h3><button type="button" class="btn btn-fechar" data-x>Fechar</button></div>
       <div style="padding:4px 20px 8px;font-size:.88rem;line-height:1.45">
-        <div style="color:#64748b">Vai para Painel da Controladoria › Reclassificações e para o Painel da área do departamento, que responde "Está certo" ou "Precisa reclassificar".</div>
+        <div style="color:#64748b">Vai para o Painel da Controladoria › Reclassificações e para o Painel da área do departamento, que responde "Está certo" ou "Precisa reclassificar".</div>
         ${campo('Departamento que responde', `<select id="nct-pd" ${inp}><option value="">Escolha…</option>${deps.map((x) => `<option value="${esc(x.id)}"${String(x.id) === String(pre.depId || '') ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`)}
         ${campo('Mês', `<input id="nct-pm" type="month" value="${esc(mes)}" ${inp}>`)}
         ${campo('Onde está', `<input id="nct-pde" value="${esc(pre.de || '')}" ${inp}>`)}
