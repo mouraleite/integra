@@ -271,8 +271,10 @@ function criarOrionAnalise(cfg) {
       const anos = [...new Set(this.cabs.forecasts.concat(this.cabs.orcamentos).map((c) => c.ano))].sort((a, b) => b - a);
       if (anos.length && anos.indexOf(Number(this.ano)) < 0) this.ano = String(anos[0]);
       this.fechamento = (await window.OrionStore.ler("fechamento_meses", [])).itens || [];
-      this.cadDep = (await window.OrionStore.ler("departamentos", null)).itens || null;
+      const rDep = await window.OrionStore.ler("departamentos", null);
+      this.cadDep = rDep.itens || null; this.cadDepVersao = rDep.versao;
       if (cfg.grupoPermitido) this.dep2027 = await window.OrionStore.ler("departamento_orcamento_2027", null); // departamento das linhas do orçado 2027
+      if (cfg.grupoPermitido) await this.lerFotos(); // foto aprovada da divisão 2026/2027 (16/12/2026)
     } catch (e) { this.erro = e.message || String(e); }
     if (cfg.grupoPermitido && !this.erro) {
       // abre na última escolha; senão no departamento do usuário (cadastro de Departamentos), senão em Todos
@@ -766,8 +768,11 @@ function criarOrionAnalise(cfg) {
     });
     return pesos;
   },
-  regrasDivisao(depts) {
+  regrasDivisao(depts, op) {
     const C = this.C();
+    // foto aprovada da divisão (16/12/2026, item 3 aprovado pelo Marcelo): com foto gravada para o ano, a linha usa a divisão
+    // da foto (centro|plano → { departamento: fração }); linha que não está na foto segue a regra. op.semFoto = só a regra
+    const fotoDe = (a) => (!op || !op.semFoto) && cfg.grupoPermitido && this.fotos && this.fotos[a] && this.fotos[a].chaves ? this.fotos[a].chaves : null;
     // 2026: orçado e forecast estão no Corporativo; divide linha a linha pela regra da Controladoria (REGRA_2026)
     const r26 = depts && this.cadDep ? this.regra2026() : null;
     // 2027: o orçamento do Integra (V2) também está num documento só ("Orçamento do Integra"); o departamento de cada
@@ -798,10 +803,12 @@ function criarOrionAnalise(cfg) {
       const dd = String(c.departamento ? c.departamento.id : "");
       // documento de um departamento do cadastro fica inteiro nele; o residual e o do Integra (departamento fora do cadastro) vão linha a linha
       if (dd && !r26.residual.has(dd) && !c.integra && idsCad.has(dd)) return dl.indexOf(dd) >= 0 ? ls : [];
-      const out = [];
+      const out = [], foto = fotoDe(a);
       ls.forEach((l) => {
         const pl = String(l.plano == null ? "" : l.plano).replace(/\D/g, "");
         const cc27 = String(l.cc).replace(/\D/g, "");
+        const fr = foto && foto[`${cc27}|${pl}`];
+        if (fr) { const w = dl.reduce((s, d) => s + (Number(fr[d]) || 0), 0); if (w > 0) out.push(w >= 0.999999 ? l : escala(l, w)); return; }
         if (a === 2027) {
           // orçado 2027 (decisões do Marcelo, 10/12/2026); os valores são sempre os da V2, só o departamento muda
           const m27 = mapa27[`${cc27}|${pl}`];
@@ -880,6 +887,11 @@ function criarOrionAnalise(cfg) {
       brutoFc.concat(brutoRef).forEach((x) => x.ls.forEach((l) => ccs.push(String(l.cc).replace(/\D/g, ""))));
       // na tela por área vale também para "Todos", para Todos = soma dos departamentos
       if (depts || cfg.grupoPermitido) ((this.cadDep && this.cadDep.departamentos) || []).forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
+      // aviso de leitura incompleta (16/12/2026, item 2 aprovado pelo Marcelo): na tela por área entram também todas as empresas
+      // com centro de custo no cadastro do Integra (hoje são as mesmas 20 já lidas); as que têm centros fora de todos os
+      // departamentos são listadas embaixo do Por área
+      const catCc = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+      if (cfg.grupoPermitido) catCc.forEach((c) => ccs.push(String(c.id).replace(/\D/g, "")));
       const empresas = R.empresasDosCcs([...new Set(ccs)]);
       let real = { alocacoes: [], movimentos: 0 }, realDept = false;
       // forecast ou orçado: o realizado só é lido para o rateio das contas comuns de 2026 (com departamento)
@@ -932,7 +944,8 @@ function criarOrionAnalise(cfg) {
       }
       if (cfg.grupoPermitido) { for (let i = avisos.length - 1; i >= 0; i--) if (/^Não há forecast/.test(avisos[i])) avisos.splice(i, 1); } // o botão Forecast já avisa
       if (req !== this._req) return; // outro cálculo começou depois deste
-      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, pagoL, anoAnt: antL ? ano - 1 : null,
+      const lei = cfg.grupoPermitido ? this.leituraIncompleta(catCc, corte) : { incompleto: "", empFora: [] };
+      this.dados = { base, modo, tipo, nfc, refL, real, realDept, corte, empresas, incompleto: lei.incompleto, empFora: lei.empFora, versao: modo === "orcamento" ? "" : fcN.versao, fcV, refDesc, anoRef, avisos, antL, pagoL, anoAnt: antL ? ano - 1 : null,
         // linhas lidas sem divisão (abas da tela por área, 15/12/2026: Por área e versões do forecast sem ler de novo)
         brutos: { fc: brutoFc, ref: brutoRef }, regras: RG, depts, ano, pagoPorDept };
       this.calcEm = new Date();
@@ -942,6 +955,112 @@ function criarOrionAnalise(cfg) {
     this.render();
   },
 
+  /* ---------- Foto aprovada da divisão 2026/2027 (16/12/2026, item 3 aprovado pelo Marcelo) ----------
+     orion_config/orion_novo_divisao_foto_<ano>: itens = { atual: { ano, em, por, motivo, chaves: {"centro|plano": {dep: fração}},
+     totais: {dep: centavos do orçado}, cadVersao, dep27Versao, corte }, historico: [ { em, por, motivo, totais, ... } ] }.
+     Gravada na Central da Controladoria › Divisão 2026 e 2027 (orion-novo-divisao.js). */
+  FOTO_ANOS: [2026, 2027],
+  async lerFotos() {
+    this.fotos = {};
+    for (const a of this.FOTO_ANOS) {
+      try { const r = await window.OrionStore.ler(`orion_novo_divisao_foto_${a}`, null); if (r.itens && r.itens.atual) this.fotos[a] = r.itens.atual; } catch (e) { /* sem foto: segue a regra */ }
+    }
+  },
+  /** Foto do ano e se o cadastro mudou depois dela (Departamentos; em 2027 também a compilação). */
+  fotoAno(a) {
+    const f = this.fotos && this.fotos[Number(a)];
+    if (!f) return null;
+    const mudou = (f.cadVersao != null && this.cadDepVersao != null && Number(f.cadVersao) !== Number(this.cadDepVersao))
+      || (Number(a) === 2027 && f.dep27Versao != null && this.dep2027 && Number(f.dep27Versao) !== Number(this.dep2027.versao));
+    return { f, mudou, data: f.em ? new Date(f.em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "" };
+  },
+  /** Calcula a divisão do ano pela regra de hoje (sem foto), numa cópia da tela (não mexe no que está aberto).
+   * Devolve { ano, chaves, totais, totaisFoto (com a foto atual, mesmas linhas), nomes, cadVersao, dep27Versao, corte, linhas }. */
+  async calcularFoto(ano, aviso) {
+    const X = Object.create(this), C = this.C(), R = this.R(), fc = this.fc(), avisa = (t) => { if (typeof aviso === "function") aviso(t); };
+    X.render = () => {}; X.dados = null; X.ano = String(ano); X.corte = null;
+    avisa("Lendo os documentos e os cadastros…");
+    // Visão DFC e caixa/bancos: na página que ainda não abriu o Orçamento a 1ª carga pode não terminar a tempo (teste de 16/12/2026)
+    for (let t = 0; t < 3; t++) { await R.garantirModulos(); try { R.modulos(); break; } catch (e) { if (t === 2) throw e; await new Promise((ok) => setTimeout(ok, 1500)); } }
+    X.cabs = {};
+    for (const k of ["orcamentos", "forecasts"]) { const snap = await fc.getDocs(fc.collection(window.OrionBanco.db, this.COL[k].cab)); const l = []; snap.forEach((d) => l.push(d.data())); X.cabs[k] = l; }
+    X.fechamento = (await window.OrionStore.ler("fechamento_meses", [])).itens || [];
+    const rDep = await window.OrionStore.ler("departamentos", null);
+    X.cadDep = rDep.itens || null; X.cadDepVersao = rDep.versao;
+    X.dep2027 = await window.OrionStore.ler("departamento_orcamento_2027", null);
+    await X.lerFotos();
+    const deps = ((X.cadDep && X.cadDep.departamentos) || []).filter((d) => d.ativo !== false), ids = deps.map((d) => String(d.id));
+    if (!ids.length) throw new Error("O cadastro de Departamentos não carregou.");
+    const RG = X.regrasDivisao(ids, { semFoto: true });
+    if (!RG.porLinha(Number(ano))) throw new Error(`O ano ${ano} não é dividido linha a linha (só 2026 e 2027).`);
+    const tp = ["DESPESAS"], docs = new Map();
+    C.documentosVigentes(X.cabs.orcamentos || [], { ano: Number(ano), base: "orcamento", tipos: tp }).docs.forEach((c) => docs.set("o|" + c._id, { c, orc: true }));
+    C.versoesForecast(X.cabs.forecasts || [], Number(ano), tp).forEach((v) => C.documentosVigentes(X.cabs.forecasts || [], { ano: Number(ano), base: "forecast", versao: v.descricao, tipos: tp }).docs.forEach((c) => { if (!docs.has("f|" + c._id)) docs.set("f|" + c._id, { c, orc: false }); }));
+    const lidos = []; let i = 0;
+    for (const x of docs.values()) { i++; avisa(`Lendo as linhas: documento ${i} de ${docs.size}…`); lidos.push(Object.assign({}, x, { ls: await X.lerLinhas(x.orc ? "orcamentos" : "forecasts", x.c) })); }
+    let corte = 0;
+    if (Number(ano) === 2026) {
+      // contas comuns de 2026: pesos pelo realizado de jan até o último mês fechado, como na tela
+      corte = X.corteAtual();
+      if (corte >= 1) {
+        avisa(`Lendo o realizado de jan a ${this.MESES[corte - 1].toLowerCase()}/2026 para o rateio das contas comuns…`);
+        const ccs = [];
+        lidos.forEach((x) => x.ls.forEach((l) => ccs.push(String(l.cc).replace(/\D/g, ""))));
+        deps.forEach((d) => (d.ccs || []).forEach((c) => ccs.push(String(c).replace(/\D/g, ""))));
+        ((window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || []).forEach((c) => ccs.push(String(c.id).replace(/\D/g, "")));
+        const r = await R.buscarRapidoDept(2026, corte, R.empresasDosCcs([...new Set(ccs)]));
+        const deptDe = X.deptDoRealizado(), memo = new Map();
+        const dDo = (a) => { const k = a.dep ? a.dep.id + "|" + a.dep.nome : ""; if (!memo.has(k)) memo.set(k, deptDe(a.dep)); return memo.get(k); };
+        X.pesosRateio(r.alocacoes || [], RG.r26, dDo, RG.pesos);
+      }
+    }
+    avisa("Dividindo as linhas…");
+    const idsCad = new Set(((X.cadDep && X.cadDep.departamentos) || []).map((d) => String(d.id)));
+    const inteiro = (c) => { const dd = String(c.departamento ? c.departamento.id : ""); return dd && !RG.r26.residual.has(dd) && !c.integra && idsCad.has(dd) ? dd : ""; };
+    const chaves = {}, totais = {}, totaisFoto = {}, fAnt = (X.fotos && X.fotos[Number(ano)] && X.fotos[Number(ano)].chaves) || null;
+    const soma = (l) => (l.m || []).reduce((s, v) => s + (Number(v) || 0), 0);
+    const add = (o, d, v) => { o[d] = (o[d] || 0) + v; };
+    // os totais por área só com os planos que a tela mostra (grupos 04, 05 e 01.04, sem os planosFora); as chaves, de todos
+    await R.garantirModulos();
+    const gOk = new Set(this.gruposDaTela(R.grupos() || []).map((g) => String(g.id))), fora = new Set((cfg.planosFora || []).map(String));
+    const naTela = (pl) => !fora.has(pl) && gOk.has(String(R.grupoDe(pl) || ""));
+    lidos.forEach((x) => x.ls.forEach((l) => {
+      const dd = inteiro(x.c), pl0 = String(l.plano == null ? "" : l.plano).replace(/\D/g, ""), v = naTela(pl0) ? soma(l) : 0;
+      if (dd) { if (x.orc) { add(totais, dd, v); add(totaisFoto, dd, v); } return; }
+      const k = `${String(l.cc).replace(/\D/g, "")}|${String(l.plano == null ? "" : l.plano).replace(/\D/g, "")}`;
+      if (!chaves[k]) {
+        const probe = Object.assign({}, l, { m: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }), fr = {};
+        ids.forEach((id) => { const o = RG.filtra(Number(ano), {}, [probe], [id]); if (o.length) { const w = o[0] === probe ? 1 : Number(o[0].m[0]) || 0; if (w > 0) fr[id] = Math.round(w * 1e6) / 1e6; } });
+        chaves[k] = fr;
+      }
+      if (!x.orc) return;
+      Object.keys(chaves[k]).forEach((d) => add(totais, d, v * chaves[k][d]));
+      const fa = (fAnt && fAnt[k]) || chaves[k];
+      Object.keys(fa).forEach((d) => add(totaisFoto, d, v * fa[d]));
+    }));
+    const nomes = {};
+    ((X.cadDep && X.cadDep.departamentos) || []).forEach((d) => { nomes[String(d.id)] = d.nome; });
+    return { ano: Number(ano), chaves, totais, totaisFoto: fAnt ? totaisFoto : null, nomes, cadVersao: rDep.versao, dep27Versao: X.dep2027 ? X.dep2027.versao : null, corte, linhas: Object.keys(chaves).length, docs: docs.size, fotoAtual: (X.fotos && X.fotos[Number(ano)]) || null };
+  },
+  /** Leitura incompleta (16/12/2026): sem cadastro de centros, sem cadastro de Departamentos ou sem a Visão DFC o realizado
+   * sai zerado ou com partes faltando; a tela mostra "–" e avisa no topo. empFora = empresas com centro no cadastro e nenhum
+   * centro em departamento (o realizado delas vai para a Controladoria pelo título, mas o orçado não tem dono). */
+  leituraIncompleta(catCc, corte) {
+    let incompleto = "";
+    if (corte >= 1) {
+      if (!catCc.length) incompleto = "centros de custo não carregaram";
+      else if (!this.cadDep || !(this.cadDep.departamentos || []).length) incompleto = "cadastro de Departamentos não carregou";
+      else { let g = []; try { g = this.R().grupos() || []; } catch (e) { g = []; } if (!g.length) incompleto = "Visão DFC não carregou"; }
+    }
+    const noDep = new Set();
+    ((this.cadDep && this.cadDep.departamentos) || []).filter((d) => d.ativo !== false).forEach((d) => (d.ccs || []).forEach((c) => noDep.add(String(c).replace(/\D/g, ""))));
+    const porEmp = {};
+    catCc.forEach((c) => { const e = String(c.idCompany != null ? c.idCompany : c.companyId || ""); if (!e) return; porEmp[e] = porEmp[e] || noDep.has(String(c.id).replace(/\D/g, "")); });
+    let nomes = {};
+    try { (window.FluxoCaixaApp && FluxoCaixaApp.allCompanies ? FluxoCaixaApp.allCompanies() : []).forEach((x) => { nomes[String(x.id)] = x.usual || x.fullName || x.name; }); } catch (e) { nomes = {}; }
+    const empFora = noDep.size ? Object.keys(porEmp).filter((e) => !porEmp[e]).sort((a, b) => Number(a) - Number(b)).map((e) => ({ id: e, nome: nomes[e] || ("Empresa " + e) })) : [];
+    return { incompleto, empFora };
+  },
   /** Realizado de um ano inteiro em linhas { cc, plano, m[12] } (centavos, valor positivo), pela mesma regra do realizado
    * da tela (Sienge, Visão DFC, contas que começam com 2); com departamento, pelo departamento do título (resumo gravado). */
   async lerRealizadoAno(anoRef, empresas, depts, tipo, porDept) {
@@ -1117,9 +1236,21 @@ function criarOrionAnalise(cfg) {
     const ms = this.mesesSel(), depts = ref ? (this.cadDep ? d._recorte || this.deptsFiltro() : null) : d.realDept ? d._recorte || this.deptsFiltro() : null, deptDe = depts ? this.deptDoRealizado() : null;
     const lista = res.lista || [];
     const sinal = d.tipo === "RECEITAS" ? 1 : -1;
-    return R.detalhe(res, (a) => String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte
-      && (!ms || ms.indexOf(a.mes) >= 0)
-      && (!depts || depts.indexOf(deptDe(lista[a.i] || {})) >= 0), sinal);
+    // rateio proporcional (16/12/2026, item 1 aprovado): o título rateado entra só com a parte das áreas escolhidas
+    const fracDe = (m) => {
+      const l = typeof R.departamentosSienge === "function" ? R.departamentosSienge(m) : [];
+      if (!l.length) return depts.indexOf(deptDe(m || {})) >= 0 ? 1 : 0;
+      return l.reduce((s, x) => s + (depts.indexOf(deptDe({ id: x.id, nome: x.nome })) >= 0 ? x.frac : 0), 0);
+    };
+    const fr = new Map();
+    const out = R.detalhe(res, (a) => {
+      if (!(String(a.cc) === cc && String(a.plano) === plano && a.mes >= 1 && a.mes <= corte && (!ms || ms.indexOf(a.mes) >= 0))) return false;
+      if (!depts) return true;
+      if (!fr.has(a.i)) fr.set(a.i, fracDe(lista[a.i] || {}));
+      return fr.get(a.i) > 0.000001;
+    }, sinal);
+    if (depts) out.forEach((t) => { const f = fr.get(t.i); if (f != null && f < 0.999999) { t.valor = Math.round(t.valor * f * 100) / 100; t.parte = f; } });
+    return out;
   },
 
   /** Clique no plano (Por produto / Por centro de custo): janela no centro com os meses (se houver mais de um),
@@ -1170,9 +1301,9 @@ function criarOrionAnalise(cfg) {
       titulo: rot,
       carregar: async () => {
         const l = (await titulos()).filter((t) => mes == null || t.mes === mes);
-        const tot = l.reduce((s, t) => s + t.valor, 0);
+        const tot = l.reduce((s, t) => s + t.valor, 0), semR = l.filter((t) => t.semRateio).length;
         return {
-          aviso: esc(titPlano),
+          aviso: esc(titPlano) + (semR ? `<br><span style="color:#b45309">${semR} título${semR > 1 ? "s" : ""} veio do Sienge sem rateio por departamento: fica inteiro no departamento da autorização.</span>` : ""),
           colunas: [{ rot: "Pagamento", cls: "is-center", larg: "100px" }, { rot: "Credor" }, { rot: "Documento", larg: "150px" }, { rot: "Título / parcela", cls: "is-center", larg: "120px" }, { rot: "Departamento", larg: "170px" }, { rot: "Valor", cls: "is-right", larg: "130px" }],
           linhas: l.map((t) => ({
             cels: [dt(t.data), esc(t.credor || "—"), esc(t.documento || "—"), esc(t.titulo ? t.titulo + (t.parcela ? " / " + t.parcela : "") : "—"), esc(t.autorizacao || "—"), rs(t.valor)],

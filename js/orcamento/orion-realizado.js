@@ -337,7 +337,10 @@ OrionRealizado.detalhe = function (res, filtro, sinal) {
       documento: [m.documentIdentificationId || m.documentId, m.documentIdentificationNumber || m.documentNumber].filter(Boolean).join(" "),
       doc_nome: m.documentIdentificationName || m.documentIdentificationId || m.documentId || m.title || "",
       doc_numero: String(m.documentIdentificationNumber || m.documentNumber || ""),
-      autorizacao: (OrionRealizado.departamentoSienge(m) || {}).nome || "", // departamento do título, como o Órion
+      // departamento do título: com rateio no Sienge, todos com o % (16/12/2026, item 1 aprovado: "Marketing 60% · Vendas 40%")
+      autorizacao: (() => { const l = OrionRealizado.departamentosSienge(m); return l.length > 1 ? l.map((x) => `${x.nome} ${Math.round(x.frac * 100)}%`).join(" · ") : ((l[0] || {}).nome || ""); })(),
+      semRateio: !OrionRealizado.temRateio(m) && !!OrionRealizado.departamentoSienge(m), // só a autorização: fica inteiro num departamento
+      i: a.i,
       titulo: m.billId || "",
       parcela: m.installmentNumber || m.installmentId || "",
       empresa: a.empresa, cc: a.cc, plano: a.plano, mes: a.mes, valor: a.valor * s
@@ -361,21 +364,50 @@ OrionRealizado.departamentoSienge = function (m) {
   const au = (m.authorizations || []).find((x) => x && (x.name || x.departmentName));
   return au ? { id: "", nome: String(au.name || au.departmentName).trim() } : null;
 };
+/** Há rateio por departamento no título (departamentCosts com algum %)? */
+OrionRealizado.temRateio = function (m) {
+  return !!m && (m.departamentCosts || m.departamentsCosts || m.departmentsCosts || m.departmentCosts || []).some((d) => d && Number(d.rate) > 0);
+};
+/** Rateio do título por departamento do Sienge (16/12/2026, item 1 aprovado pelo Marcelo; decisão de antes: "título rateado
+ * segue o rateio da API do Sienge"): [{ id, nome, frac }] com as frações somando 1 (rate ÷ soma dos rates). Sem rate
+ * (só a autorização, ou rates zerados): o departamentoSienge inteiro (frac 1). Sem nada: []. */
+OrionRealizado.departamentosSienge = function (m) {
+  if (!m) return [];
+  const por = new Map();
+  let soma = 0;
+  (m.departamentCosts || m.departamentsCosts || m.departmentsCosts || m.departmentCosts || []).forEach((d) => {
+    if (!d) return;
+    const nome = String(d.name || d.departamentName || d.departmentName || "").trim();
+    const id = d.id != null ? d.id : (d.departamentId != null ? d.departamentId : d.departmentId);
+    const r = Number(d.rate) || 0;
+    if (!(r > 0) || !(nome || id != null)) return;
+    const k = (id == null ? "" : String(id)) + "\u0001" + nome, x = por.get(k) || { id: id == null ? "" : String(id), nome, r: 0 };
+    x.r += r; soma += r; por.set(k, x);
+  });
+  if (por.size && soma > 0) return [...por.values()].sort((a, b) => b.r - a.r).map((x) => ({ id: x.id, nome: x.nome, frac: x.r / soma }));
+  const s = this.departamentoSienge(m);
+  return s ? [{ id: s.id, nome: s.nome, frac: 1 }] : [];
+};
 /**
  * Realizado com o departamento do título, gravado (10/12/2026, pedido do Marcelo: a tela por área com departamento
  * levava minutos porque lia todos os movimentos no Sienge a cada vez). Mesmo padrão de buscarRapido: os meses fechados
  * ficam somados por empresa em orion_realizado_resumo/e<empresa>_<ano>_dep (só os meses que faltam são lidos e acrescentados);
  * o último mês fechado do ano atual fica em e<empresa>_<ano>_dep_vivo por até 3 horas. Cada linha leva o departamento do
- * Sienge (id e nome, de departamentoSienge), não o do Integra: o de-para do cadastro de Departamentos vale na hora.
+ * Sienge (id e nome), não o do Integra: o de-para do cadastro de Departamentos vale na hora.
+ * Rateio proporcional (16/12/2026, item 1 aprovado): o valor de cada alocação é dividido entre os departamentos do rateio do
+ * título (departamentosSienge), uma linha por departamento; o total não muda. Por isso os resumos passaram a _dep2 /
+ * _dep2_vivo (assinatura "-dep2"): os _dep antigos (maior rateio) ficam no banco, sem uso.
  * Sem título, credor ou cliente. Devolve { alocacoes: [{cc, plano, gid, mes, valor, empresa, nome, dep: {id, nome} | null}], movimentos, lido }.
  */
 OrionRealizado.compactarDept = function (alocs, lista, nomes, idxNome, deps, idxDep) {
   const m = new Map();
   (alocs || []).forEach((x) => {
-    const s = this.departamentoSienge(lista[x.i]);
-    const dk = s ? s.id + "\u0001" + s.nome : "";
-    const k = [x.cc, x.plano, x.gid || "", x.mes, x.nome || "", dk].join("\u0002");
-    m.set(k, (m.get(k) || 0) + (Number(x.valor) || 0));
+    const ds = this.departamentosSienge(lista[x.i]), v = Number(x.valor) || 0;
+    (ds.length ? ds : [null]).forEach((s) => {
+      const dk = s ? s.id + "\u0001" + s.nome : "";
+      const k = [x.cc, x.plano, x.gid || "", x.mes, x.nome || "", dk].join("\u0002");
+      m.set(k, (m.get(k) || 0) + v * (s ? s.frac : 1));
+    });
   });
   const linhas = [];
   m.forEach((v, k) => {
@@ -404,7 +436,7 @@ OrionRealizado.temResumoDept = async function (ano, empresas) {
   const B = window.OrionBanco;
   if (!B || !B.db) return false;
   try {
-    for (const e of empresas || []) { const s = await B.getDoc(B.doc(B.db, "orion_realizado_resumo", `e${e}_${ano}_dep`)); if (!(s && s.exists())) return false; }
+    for (const e of empresas || []) { const s = await B.getDoc(B.doc(B.db, "orion_realizado_resumo", `e${e}_${ano}_dep2`)); if (!(s && s.exists())) return false; }
     return true;
   } catch (err) { return false; }
 };
@@ -412,7 +444,7 @@ OrionRealizado._buscarRapidoDept = async function (a, ate, emp, forcar) {
   await this.garantirModulos();
   const atual = new Date().getFullYear();
   if (!emp.length || !(ate >= 1) || a > atual) return { alocacoes: [], movimentos: 0, empresas: emp, ate: 0 };
-  const B = window.OrionBanco, ass = this.assinaturaVisao() + "-dep1", quem = (window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "";
+  const B = window.OrionBanco, ass = this.assinaturaVisao() + "-dep2", quem = (window.OrionStore && OrionStore.usuario && OrionStore.usuario()) || "";
   const k = a < atual ? ate : Math.max(0, ate - 1); // meses gravados; o último mês do ano atual vai para o _dep_vivo
   const ler = async (id) => { if (forcar || !B || !B.db) return null; try { const s = await B.getDoc(B.doc(B.db, "orion_realizado_resumo", id)); return s && s.exists() ? s.data() : null; } catch (err) { return null; } };
   const gravar = async (id, doc) => { if (B && B.db) { try { await B.setDoc(B.doc(B.db, "orion_realizado_resumo", id), doc); } catch (err) { console.warn("[OrionRealizado] não gravei", id, err); } } };
@@ -428,7 +460,7 @@ OrionRealizado._buscarRapidoDept = async function (a, ate, emp, forcar) {
   // meses fechados: empresas com o mesmo mês gravado leem juntas os meses que faltam
   const est = {};
   for (const e of emp) {
-    let d = k >= 1 ? await ler(`e${e}_${a}_dep`) : null;
+    let d = k >= 1 ? await ler(`e${e}_${a}_dep2`) : null;
     if (d && (d.assinatura !== ass || Number(d.ano) !== a)) d = null;
     est[e] = { d, feito: d ? Number(d.ate) || 0 : 0 };
   }
@@ -442,7 +474,7 @@ OrionRealizado._buscarRapidoDept = async function (a, ate, emp, forcar) {
       const linhas = (d ? abrir(d) : []).concat(this.compactarDept(novo.alocacoes.filter((x) => String(x.empresa) === e), novo.lista, nomes, new Map(nomes.map((n, i) => [n, i])), deps, new Map(deps.map((n, i) => [n, i]))));
       const nMov = (d ? Number(d.movimentos) || 0 : 0) + novo.lista.filter((x) => String(x.companyId) === e).length;
       const doc = { empresa: e, ano: a, ate: k, assinatura: ass, n: linhas.length, nomes, deps, linhas: JSON.stringify(linhas), movimentos: nMov, em: new Date().toISOString(), por: quem };
-      await gravar(`e${e}_${a}_dep`, doc);
+      await gravar(`e${e}_${a}_dep2`, doc);
       est[e] = { d: doc, feito: k };
     }
   }
@@ -451,7 +483,7 @@ OrionRealizado._buscarRapidoDept = async function (a, ate, emp, forcar) {
   if (ate > k) {
     const limite = Math.max(Date.now() - this.VIVO_HORAS * 3600000, this._vivoDesde || 0), faltam = [];
     for (const e of emp) {
-      const d = await ler(`e${e}_${a}_dep_vivo`);
+      const d = await ler(`e${e}_${a}_dep2_vivo`);
       if (d && d.assinatura === ass && Number(d.ano) === a && Number(d.de) === k + 1 && Number(d.ate) === ate && Date.parse(d.em) >= limite) { soltar(abrir(d), d.nomes || [], d.deps || [], e, ate, k + 1); movimentos += Number(d.movimentos) || 0; }
       else faltam.push(e);
     }
@@ -462,7 +494,7 @@ OrionRealizado._buscarRapidoDept = async function (a, ate, emp, forcar) {
         const nomes = [], deps = [];
         const linhas = this.compactarDept(novo.alocacoes.filter((x) => String(x.empresa) === e), novo.lista, nomes, new Map(), deps, new Map());
         const nMov = novo.lista.filter((x) => String(x.companyId) === e).length;
-        await gravar(`e${e}_${a}_dep_vivo`, { empresa: e, ano: a, de: k + 1, ate, assinatura: ass, n: linhas.length, nomes, deps, linhas: JSON.stringify(linhas), movimentos: nMov, em: agora, por: quem });
+        await gravar(`e${e}_${a}_dep2_vivo`, { empresa: e, ano: a, de: k + 1, ate, assinatura: ass, n: linhas.length, nomes, deps, linhas: JSON.stringify(linhas), movimentos: nMov, em: agora, por: quem });
         soltar(linhas, nomes, deps, e, ate, k + 1); movimentos += nMov;
       }
     }

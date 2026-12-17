@@ -65,7 +65,7 @@
       if (!xo) return null;
       const fy = this.comModo("orcado", () => this.valPer(xo, "fy", false)), ytd = this.comModo("orcado", () => this.valPer(xo, "ytd", false)), ytg = this.comModo("orcado", () => this.valPer(xo, "ytg", false));
       const fc = xf ? this.comModo("forecast", () => this.valPer(xf, "fy", false)).n : null;
-      const pago = ytd.n || 0;
+      const pago = this.dados && this.dados.incompleto ? NaN : (ytd.n || 0); // leitura incompleta (16/12/2026): "–" no realizado, na var. e no %
       return { orcAno: fy.ref || 0, orcAte: ytd.ref || 0, pagoAte: pago, v: pago - (ytd.ref || 0), orcFalta: ytg.ref || 0, fech: pago + (ytg.ref || 0), fc, saldo: (fy.ref || 0) - pago, ant: fy.ant || 0, vAnt: (fy.ref || 0) - (fy.ant || 0) };
     },
 
@@ -409,17 +409,19 @@
     },
     /** Valor das caixas e da frase do Resumo: segue o seletor Mil | Milhões, como o resto da tela (16/12/2026). */
     fMi(c) {
+      if (Number.isNaN(c)) return "–";
       if (this.unid !== "mi") return "R$ " + Math.round(this.kR(c)).toLocaleString("pt-BR") + " mil";
       return "R$ " + (this.C().reais(c || 0) / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " mi";
     },
     fV(c) {
+      if (Number.isNaN(c)) return "–";
       const v = Math.round(this.kR(c));
       if (!v) return `<span class="oab-z">0</span>`;
       const ruim = this.tipo === "RECEITAS" ? v < 0 : v > 0;
       const t = this.unid === "mi" ? (this.fmU(Math.abs(c)) || "0,000") : Math.abs(v).toLocaleString("pt-BR");
       return `<span class="${ruim ? "oab-ng" : "oab-ps"}">${v > 0 ? "▲ +" : "▼ "}${t}</span>`;
     },
-    fP(v, b) { if (!b || Math.abs(this.C().reais(b)) < 500) return v ? "novo" : "–"; const p = (v / Math.abs(b)) * 100; return (p > 0 ? "+" : "") + p.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(p) < 10 ? 1 : 0 }) + "%"; },
+    fP(v, b) { if (Number.isNaN(v)) return "–"; if (!b || Math.abs(this.C().reais(b)) < 500) return v ? "novo" : "–"; const p = (v / Math.abs(b)) * 100; return (p > 0 ? "+" : "") + p.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(p) < 10 ? 1 : 0 }) + "%"; },
     /** Ordenar pelo título da coluna (16/12/2026): 1º clique maior → menor (nome: A → Z), 2º o contrário, 3º volta ao padrão. */
     ordenarTab(id, col) {
       const o = Object.assign({}, this.ordTab), st = o[id], ini = col === 0 ? 1 : -1;
@@ -527,7 +529,7 @@
       const dicaA = d && d.antReuso && this.comAnt ? `${d.antReuso}. ` : "";
       const cmpSw = this.podeCmp() ? `<label class="moura-switch oaf-ant" style="margin-left:6px" title="${this.esc(dicaA)}Compara o orçado de ${this.esc(this.ano)} com ${aA}: pago até o último mês de ${aA} + o último forecast de ${aA} nos meses que faltam"><input type="checkbox" ${this.comAnt ? "checked" : ""} ${lendoA ? "disabled" : ""} onchange="${NOME}.setCmpAnt(this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">Comparar com ${aA}${lendoA ? ` · lendo ${d._antN || 1} de 3` : ""}</span></label>` : "";
       return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="oab-mini">Ano</span><select onchange="${NOME}.setAno(this.value)">${this.anosLista().map((a) => op(a, a, this.ano)).join("")}</select>${areaSel}${cmpSw}<span class="oan-seg oaf-seg" style="margin-left:6px" title="Só muda a exibição dos valores, em todas as abas"><button type="button" class="${this.unid !== "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mil')">Mil</button><button type="button" class="${this.unid === "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mi')">Milhões</button></span>
-        <span class="r">${this.esc(info)}</span>${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.atualizarTudo()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
+        ${d && !this.carregando && !d.incompleto && this.fotoAno(this.ano) ? `<span style="display:inline-block;padding:1px 8px;border-radius:9px;background:#dcfce7;color:#166534;font-size:11px;font-weight:700;white-space:nowrap" title="A divisão do orçado e do forecast por área é a da foto aprovada em Central da Controladoria › Divisão 2026 e 2027">orçado: foto de ${this.fotoAno(this.ano).data}</span>` : ""}${d && !this.carregando && d.incompleto ? `<span class="r" style="color:#b91c1c;font-weight:600" title="Os números de realizado desta leitura estão faltando: Realizado, Var. e % aparecem como –">Realizado incompleto: ${this.esc(d.incompleto)} · <a href="#" style="color:#b91c1c" onclick="${NOME}.atualizarTudo();return false">Tentar de novo</a></span>` : `<span class="r">${this.esc(info)}</span>`}${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.atualizarTudo()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
     },
     /** Desenha as abas novas; false = Análise livre (a tela de antes desenha). */
     renderAbas(root) {
@@ -563,15 +565,16 @@
       const c = this.corteTela(), ano = Number(this.ano), hoje = new Date(), m = this.mesAte();
       const restante = c < 12 ? (c === 11 ? "dez" : `${MES[c]} a dez`) : "";
       const sentido = t.fech <= t.orcAno ? "abaixo" : "acima";
-      const pctReal = t.orcAte ? Math.round((t.pagoAte / t.orcAte) * 100) : 0;
+      const pctReal = t.orcAte && !Number.isNaN(t.pagoAte) ? Math.round((t.pagoAte / t.orcAte) * 100) : 0;
       let frase;
       const cmp = this.cmp(), cA = this.colAnt();
       if (!c && cmp) frase = `${ano} ainda não tem mês realizado. O orçado do ano é <b>${this.fMi(t.orcAno)}</b>, ${this.fMi(Math.abs(t.vAnt))} ${t.vAnt > 0 ? "acima" : "abaixo"} de ${this.esc(cA)} (${this.fMi(t.ant)}; ${this.fP(t.vAnt, t.ant)}).`;
       else if (!c) frase = `${ano} ainda não tem mês realizado. O orçado do ano é <b>${this.fMi(t.orcAno)}</b>.${this.comAnt && d._antLendo ? ` Lendo ${ano - 1}…` : d.antErro ? ` Não consegui ler ${ano - 1}: ${this.esc(d.antErro)}` : ""}`;
+      else if (d.incompleto) frase = `O realizado de ${ano} não carregou inteiro (${this.esc(d.incompleto)}). O orçado do ano é <b>${this.fMi(t.orcAno)}</b>; clique em <b>Tentar de novo</b> no topo.`;
       else frase = `Em ${ano} foram realizados <b>${this.fMi(t.pagoAte)}</b> de ${this.fMi(t.orcAte)} orçados até ${MES[c - 1]} (${pctReal}%).`
         + (restante ? ` Faltam ${this.fMi(t.orcFalta)} orçados em ${restante}; se ${c === 11 ? "sair" : "saírem"} como orçado, o ano fecha em <b>${this.fMi(t.fech)}</b>, ${this.fMi(Math.abs(t.orcAno - t.fech))} ${sentido} do orçado.` : ` O ano fechou ${this.fMi(Math.abs(t.v))} ${t.v <= 0 ? "abaixo" : "acima"} do orçado.`);
       const corrido = ano < hoje.getFullYear() ? 100 : ano > hoje.getFullYear() ? 0 : Math.min(100, ((hoje - new Date(ano, 0, 1)) / (new Date(ano + 1, 0, 1) - new Date(ano, 0, 1))) * 100);
-      const pAno = t.orcAno ? Math.max(0, Math.min(100, (t.pagoAte / t.orcAno) * 100)) : 0;
+      const pAno = t.orcAno && !Number.isNaN(t.pagoAte) ? Math.max(0, Math.min(100, (t.pagoAte / t.orcAno) * 100)) : 0;
       const semMes = "ainda não há mês realizado";
       const bigs = cmp
         ? this.big("Orçado até –", "–", semMes) + this.big("Orçado do ano", this.fMi(t.orcAno), "jan a dez") + this.big(this.esc(cA), this.fMi(t.ant), this.esc(this.origemAnt())) + this.big(`Orçado ${ano} × ${ano - 1}`, `${t.vAnt > 0 ? "▲" : t.vAnt < 0 ? "▼" : ""} ${this.fMi(Math.abs(t.vAnt))}`, this.fP(t.vAnt, t.ant), t.vAnt > 0 ? "ruim" : "bom")
@@ -635,7 +638,9 @@
         const filhos = prods.filter((q) => q !== p && q.nome.indexOf(p.nome + " - ") === 0 && q.n.pagoAte > 0 && q.n.orcAte < LIM / 10);
         const pg = filhos.reduce((s, q) => s + q.n.pagoAte, 0);
         // clique (16/12/2026): o principal abre a janela do produto; a linha ↳ abre os outros centros do produto, para ver os títulos
-        if (filhos.length && pg > LIM / 5) it.push({ peso: p.n.orcAte, l: [abre([`${this.esc(p.nome)} <small>(principal)</small>`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], "produto", p.nome),
+        const sub = [...new Set(filhos.map((q) => q.nome.slice(p.nome.length + 3)))];
+        const pedP = { chave: `prod|${p.nome}`, de: `${p.nome} (principal): orçado sem realizado até ${this.mesAte()}; realizado em ${sub.join(", ")}`, para: `Orçado e realizado no mesmo centro do ${p.nome}`, obs: "Da Possível classificação (Acompanhamento por área)" };
+        if (filhos.length && pg > LIM / 5) it.push({ ped: pedP, peso: p.n.orcAte, l: [abre([`${this.esc(p.nome)} <small>(principal)</small>${this.seloRec(pedP)}`, this.fM(p.n.orcAte), this.fM(p.n.pagoAte)], "produto", p.nome),
           Object.assign([`&nbsp;↳ ${[...new Set(filhos.map((q) => q.nome.slice(p.nome.length + 3)))].map((x) => this.esc(x)).join(", ")}`, this.fM(filhos.reduce((s, q) => s + q.n.orcAte, 0)), this.fM(pg)], { cls: "sub", tit: "Abrir os outros centros do produto (planos e títulos)", on: `${NOME}.abrirSubprodutos(${this.esc(JSON.stringify(String(p.nome)))})` })] });
       });
       // mesmo plano: orçado em centros sem pagamento × pago em centros sem orçado
@@ -653,12 +658,51 @@
         const l = porPl[k].l, semPg = l.filter((z) => z.n.orcAte > LIM && z.n.pagoAte < z.n.orcAte * 0.1), semOrc = l.filter((z) => z.n.pagoAte > LIM && z.n.orcAte < LIM / 10);
         if (!semPg.length || !semOrc.length) return;
         const o = semPg.reduce((s, z) => s + z.n.orcAte, 0), pg = semOrc.reduce((s, z) => s + z.n.pagoAte, 0);
-        it.push({ peso: Math.min(o, pg), l: [abre([`${this.esc(nomePl[k] || k)}: orçado em ${[...new Set(semPg.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], "plano", nomePl[k] || k), abre([`&nbsp;↳ realizado em ${[...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)], "plano", nomePl[k] || k, "sub")] });
+        const ccO = [...new Set(semPg.map((z) => this.nomeCurto(z.cc)))], ccR = [...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))];
+        const pedL = { chave: `plano|${k}|${ccO.slice().sort().join(",")}`, de: `${nomePl[k] || k}: orçado em ${ccO.join(", ")}; realizado em ${ccR.join(", ")} (até ${this.mesAte()})`, para: `${nomePl[k] || k} no mesmo centro para orçado e realizado`, obs: "Da Possível classificação (Acompanhamento por área)" };
+        it.push({ ped: pedL, peso: Math.min(o, pg), l: [abre([`${this.esc(nomePl[k] || k)}: orçado em ${ccO.map((x) => this.esc(x)).join(", ")}${this.seloRec(pedL)}`, this.fM(o), this.fM(semPg.reduce((s, z) => s + z.n.pagoAte, 0))], "plano", nomePl[k] || k), abre([`&nbsp;↳ realizado em ${[...new Set(semOrc.map((z) => this.nomeCurto(z.cc)))].map((x) => this.esc(x)).join(", ")}`, this.fM(semOrc.reduce((s, z) => s + z.n.orcAte, 0)), this.fM(pg)], "plano", nomePl[k] || k, "sub")] });
       });
-      it.sort((x, y) => y.peso - x.peso);
+      // "Está certo" respondido pela área não volta como novo: fica no fim, com o selo (16/12/2026, item 4)
+      const certo = (x) => { const r = this.recDe(x.ped); return r && r.resposta === "certo" ? 1 : 0; };
+      it.sort((x, y) => certo(x) - certo(y) || y.peso - x.peso);
+      if (this._recs === undefined) this.lerRecs();
       const rows = [];
       it.slice(0, 4).forEach((x) => x.l.forEach((r) => rows.push(r)));
       return this.card("Possível classificação", rows.length ? this.tab(["", "Orçado", "Realizado"], rows) : `<div class="oab-mini">Nada que pareça orçado num lugar e pago noutro.</div>`, `orçado num lugar, realizado em outro · até ${this.mesAte()} · clique para ver os títulos e confirmar com a área`);
+    },
+    /* ---------- Possível classificação ligada às Reclassificações da Central (16/12/2026, item 4 aprovado pelo Marcelo) ---------- */
+    lerRecs() {
+      const NC = window.OrionNovoCentral;
+      if (!NC || this._recsLendo) return;
+      this._recsLendo = true;
+      NC.lerReclassificacoes().then((l) => { this._recs = l || []; }, () => { this._recs = []; }).then(() => { this._recsLendo = false; if (this.abaN === "resumo" && this.dados && !this._escopo) this.render(); });
+    },
+    /** Reclassificação mais recente registrada a partir deste item (mesma chave e ano). */
+    recDe(ped) {
+      if (!ped || !this._recs) return null;
+      return this._recs.filter((r) => r.origem && r.origem.tela === "possivel_classificacao" && r.origem.chave === ped.chave && Number(r.origem.ano) === Number(this.ano))
+        .sort((a, b) => String(b.em).localeCompare(String(a.em)))[0] || null;
+    },
+    seloRec(ped) {
+      const r = this.recDe(ped), st = "display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;font-size:10px;font-weight:700;vertical-align:1px;white-space:nowrap";
+      if (r) {
+        const quem = r.respondido_em ? ` · ${new Date(r.respondido_em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : "";
+        const dica = `${r.departamento}${r.comentario ? ": " + r.comentario : ""}`;
+        if (r.resposta === "certo") return `<span style="${st};background:#dcfce7;color:#166534" title="${this.esc(dica)}">Está certo · ${this.esc(r.departamento)}${quem}</span>`;
+        if (r.resposta === "reclassificar") return `<span style="${st};background:#fee2e2;color:#991b1b" title="${this.esc(dica)}">Reclassificar · ${this.esc(r.departamento)}${quem}</span>`;
+        return `<span style="${st};background:#fef3c7;color:#92400e" title="Registrado em Central › Reclassificações; a área responde pela Minha área">Esperando a área · ${this.esc(r.departamento)}</span>`;
+      }
+      const NC = window.OrionNovoCentral;
+      if (!NC || !NC.podeRegistrar || !NC.podeRegistrar()) return "";
+      (this._peds = this._peds || {})[ped.chave] = ped;
+      return `<a href="#" style="margin-left:6px;font-size:11px;color:#1b8253;white-space:nowrap" title="Registra em Central › Reclassificações; o departamento responde se está certo" onclick="event.stopPropagation();${NOME}.pedirRec(${this.esc(JSON.stringify(ped.chave))});return false">Pedir resposta da área</a>`;
+    },
+    pedirRec(chave) {
+      const ped = (this._peds || {})[chave], NC = window.OrionNovoCentral;
+      if (!ped || !NC) return;
+      const s = (this.areasSel || []).filter((x) => x !== "__nenhum__"), dep = s.length === 1 ? s[0] : (this.dept && this.dept !== "TODOS" ? this.dept : "");
+      const c = this.corteTela(), mes = c ? `${this.ano}-${String(c).padStart(2, "0")}` : "";
+      NC.registrarDe(Object.assign({}, ped, { ano: Number(this.ano), depId: dep, mes }), () => { this._recs = undefined; this.lerRecs(); });
     },
     pautaReuniao() {
       const IA = window.OrionAnaliseIA;
@@ -704,11 +748,14 @@
       rows.push(Object.assign(lin("<b>Total</b>", t), { cls: "tot" }));
       const k2 = cmp ? "ant" : "pagoAte", r2 = cmp ? this.colAnt() : "realizado";
       const dif = Math.abs(this.kR(soma.orcAno - t.orcAno)) + Math.abs(this.kR(soma[k2] - t[k2]));
+      const fora = (this.dados.empFora || []).length ? `<p class="oab-mini" style="color:#b45309;margin-top:2px">Empresa${this.dados.empFora.length > 1 ? "s" : ""} com centro de custo fora de todos os departamentos: ${this.dados.empFora.map((e) => this.esc(e.id + " " + this.nomeCurto(e.nome))).join(", ")}. O realizado ${this.dados.empFora.length > 1 ? "delas" : "dela"} entra pelo departamento do título; o orçado fica sem área.</p>` : "";
+      const fa = this.fotoAno(this.ano);
+      const fotoMud = fa && fa.mudou ? `<p class="oab-mini" style="color:#b45309;margin-top:2px">O cadastro de Departamentos${Number(this.ano) === 2027 ? " (ou a compilação de 2027)" : ""} mudou depois da foto de ${fa.data}: a divisão do orçado continua a da foto. Para valer a mudança, grave uma foto nova em Central da Controladoria › Divisão 2026 e 2027.</p>` : "";
       const conf = dif >= 1 ? `<p class="oab-mini" style="color:#b45309">Atenção: a soma das áreas difere do total em R$ ${Math.round(dif).toLocaleString("pt-BR")} mil (orçado ${this.fM(soma.orcAno)} × ${this.fM(t.orcAno)}; ${this.esc(r2)} ${this.fM(soma[k2])} × ${this.fM(t[k2])}).</p>` : `<p class="oab-mini">Soma das áreas = total ✓</p>`;
       const nv = this.niveisArea(), podeAbrir = nv.some((l) => l.some((k) => !this.areaAb[k])), podeFechar = nv.some((l) => l.some((k) => this.areaAb[k]));
       return `<div class="oab-nota">Clique na linha para abrir o nível seguinte: área › empresa › grupo do DFC › plano financeiro. No plano, abre a análise rápida (centros, meses e títulos) só da área.${cmp ? ` Orçado de ${this.esc(this.ano)} × ${this.esc(this.colAnt())} (${this.esc(this.origemAnt())}).` : ""}
         <span style="float:right;display:flex;gap:6px"><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(1)" ${podeAbrir ? "" : "disabled"} title="Abre o próximo nível de todas as linhas: área › empresa › grupo › plano">+ Abrir um nível</button><button type="button" class="oab-btn" onclick="${NOME}.nivelArea(-1)" ${podeFechar ? "" : "disabled"} title="Fecha o último nível aberto">− Fechar um nível</button></span></div>`
-        + this.card("Por área", this.tab(cab, rows, "oab-casc", "area") + conf, this.uTxt());
+        + this.card("Por área", this.tab(cab, rows, "oab-casc", "area") + conf + fotoMud + fora, this.uTxt());
     },
     /** Árvore (empresa › grupo › centro › plano) de uma área, montada uma vez. */
     arvoreArea(ar) {
@@ -1050,17 +1097,40 @@
       if (this.dept && this.dept !== "TODOS") return ((this.cadDep && this.cadDep.departamentos || []).find((y) => String(y.id) === String(this.dept)) || {}).nome || "Área";
       return this.deptsPermitidos() ? "Todas as minhas áreas" : "Todas as áreas";
     },
+    /** Justificativa mais recente da área para cada um dos 5 planos do Relatório: { <código>: { ...justificativa, nomePlano } }.
+     * Vale a do ano da tela, até o mês do corte, dos departamentos do recorte (todos quando a tela está em Todos). */
+    async justRel() {
+      const J = window.OrionNovoJustificativas, out = {};
+      if (!J || !J.lista) return out;
+      let l = [];
+      try { l = await J.lista(); } catch (e) { return out; }
+      const s = (this.areasSel || []).filter((x) => x !== "__nenhum__");
+      const deps = s.length ? s : (this.dept && this.dept !== "TODOS" ? [String(this.dept)] : this.deptsPermitidos());
+      const c = this.corteTela(), ate = `${this.ano}-${String(c || 12).padStart(2, "0")}`, dig = (x) => String(x || "").replace(/\D/g, "");
+      this.planosRel().forEach((x) => {
+        const cod = dig(x.codigo);
+        if (!cod) return;
+        const j = l.filter((y) => dig(y.plano) === cod && String(y.mes).slice(0, 4) === String(this.ano) && String(y.mes) <= ate && (!deps || deps.map(String).indexOf(String(y.departamentoId)) >= 0))
+          .sort((a, b) => String(b.mes).localeCompare(String(a.mes)) || String(b.alterado_em || b.em).localeCompare(String(a.alterado_em || a.em)))[0];
+        if (j) out[cod] = Object.assign({}, j, { nomePlano: x.nome });
+      });
+      return out;
+    },
     /** Os 5 planos com maior desvio até o corte (a tabela do documento e a lista que vai para o IntegrA). */
     planosRel() { const b = this.baseAbas(); return (b.o.D.dims.plano.todos || []).slice().sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 5); },
 
     async gerarRelatorio() {
       const r0 = this.relLer();
       if (r0 && r0.editado && !confirm("Gerar de novo apaga as suas edições deste relatório. Continuar?")) return;
+      if (this.dados && this.dados.incompleto) { this._relErro = `O realizado não carregou inteiro (${this.dados.incompleto}). Clique em Tentar de novo no topo e gere depois.`; return this.render(); }
       const IA = window.OrionAnaliseIA, ctx = IA && IA.contexto();
       if (!ctx) return;
       this._relGerando = true; this._relErro = ""; this.render();
       try {
         const planos = this.planosRel().map((x) => x.nome);
+        // justificativas das áreas para os 5 planos (16/12/2026, item 5 aprovado): o IntegrA resume a explicação da área
+        const just = await this.justRel();
+        ctx.justificativas_da_area = Object.keys(just).map((k) => ({ plano: just[k].nomePlano, departamento: just[k].departamento, mes: just[k].mes, causa: just[k].causa, explicacao: just[k].texto }));
         // números grandes do documento já calculados (teste de 15/12/2026: somando de cabeça, o IntegrA errou o fechamento por R$ 0,1 mi)
         const b = this.baseAbas(), t = this.nums(b.o.a.total, b.f && b.f.a.total), mil = (c) => Math.round(this.C().reais(c || 0) / 1000); // inteiro, como na tabela do documento
         ctx.numeros_do_documento = { unidade: "R$ mil", ate: this.mesAte() || "nenhum mês", orcado_do_ano: mil(t.orcAno), orcado_ate_o_corte: mil(t.orcAte), pago_ate_o_corte: mil(t.pagoAte),
@@ -1070,6 +1140,7 @@
         const resp = await fetch("/api/pergunte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "relatorio-diretoria", contexto: ctx, planos }) });
         const j = await resp.json().catch(() => ({}));
         if (!resp.ok || !j.texto) throw new Error(j.erro || "Não consegui escrever o relatório agora.");
+        j.texto.just = just; // vai junto no rascunho: a tabela da seção 3 mostra a explicação da área
         const html = this.montarRelatorio(j.texto);
         this.relGravar({ texto: j.texto, html, original: html, geradoEm: new Date().toISOString(), corte: this.corteTela(), editado: false, info: j.custo_usd != null ? `${j.segundos} s · US$ ${String(j.custo_usd).replace(".", ",")}` : "" });
         this._relHist = [];
@@ -1100,7 +1171,13 @@
       tabA = `<table class="rd-t"><thead><tr><th>${porArea ? "Área" : "Empresa"}</th><th>Orçado do ano</th>${t.fc != null ? `<th>Forecast</th>` : ""}<th>Orç. até ${this.mesAte()}</th><th>Realizado até ${this.mesAte()}</th><th>Var.</th><th>%</th></tr></thead><tbody>${lst.map((x) => linhaN(x.nome, x.n)).join("")}<tr class="tot">${linhaN("Total", t).slice(4, -5)}</tr></tbody></table>`;
       const pls = this.planosRel(), causas = tx.desvios || [];
       const causa = (x, i) => { const k = causas.find((z) => norm(z.plano) === norm(x.nome)) || causas[i] || {}; return k.causa || ""; };
-      const tabD = `<table class="rd-t rd-td"><thead><tr><th>Plano</th><th>Var. até ${this.mesAte()}</th><th>%</th><th>Causa provável <small>(confirmar com a área)</small></th></tr></thead><tbody>${pls.map((x, i) => `<tr><td><b>${this.esc(x.nome)}</b></td><td>${fV(x.v)}</td><td>${this.fP(x.v, x.rb)}</td><td class="rd-ct">${ed(causa(x, i))}</td></tr>`).join("")}</tbody></table>`;
+      // Explicação (16/12/2026, item 5): a da área quando ela justificou o plano; senão a do IntegrA, com selo
+      const just = tx.just || {}, jDe = (x) => just[String(x.codigo || "").replace(/\D/g, "")];
+      const dm = (iso) => { const z = iso ? new Date(iso) : null; return z && !isNaN(z) ? z.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : ""; };
+      const selo = (t, area) => `<span class="rd-selo" contenteditable="false" style="display:inline-block;margin-top:2px;padding:0 6px;border-radius:8px;font-size:9px;font-weight:700;${area ? "background:#dcfce7;color:#166534" : "background:#f1f5f9;color:#64748b"}">${t}</span>`;
+      const expl = (x, i) => { const j = jDe(x); return j ? ed(this.esc(j.texto || j.causa || "")) + selo(`Área · ${this.esc(j.departamento || "")} · ${dm(j.alterado_em || j.em)}`, true) : ed(causa(x, i)) + selo("IA · sem justificativa da área", false); };
+      const nJ = pls.filter((x) => jDe(x)).length;
+      const tabD = `<table class="rd-t rd-td"><thead><tr><th>Plano</th><th>Var. até ${this.mesAte()}</th><th>%</th><th>Explicação</th></tr></thead><tbody>${pls.map((x, i) => `<tr><td><b>${this.esc(x.nome)}</b></td><td>${fV(x.v)}</td><td>${this.fP(x.v, x.rb)}</td><td class="rd-ct">${expl(x, i)}</td></tr>`).join("")}</tbody></table>`;
       // forecast
       let fc = "";
       if (t.fc != null) {
@@ -1120,7 +1197,7 @@
         + sec("resumo", "1. Resumo executivo", li(tx.resumo, "ul"), true)
         + `<section class="rd-sec" data-k="grafico"><h2>Orçado × realizado por mês<span class="rd-sx" contenteditable="false">× tirar seção</span></h2>${graf}</section>`
         + sec("area", `2. Onde está o desvio (por ${porArea ? "área" : "empresa"})`, ed(tx.area_frase) + tabA)
-        + sec("desvios", "3. Os 5 maiores desvios por plano", tabD)
+        + sec("desvios", `3. Os ${pls.length} maiores desvios por plano <span contenteditable="false" style="font-size:10px;font-weight:600;color:${nJ ? "#166534" : "#64748b"};margin-left:8px">${nJ} de ${pls.length} desvios explicados pela área</span>`, tabD)
         + fc
         + sec("riscos", (fc ? "5" : "4") + ". Riscos", li(tx.riscos, "ul"), true)
         + sec("proximos", (fc ? "6" : "5") + ". Próximos passos e pedidos à diretoria", li(tx.proximos, "ol"), true);
