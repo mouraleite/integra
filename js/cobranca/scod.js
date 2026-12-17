@@ -964,6 +964,9 @@ const ScodApp = {
         @media (max-width: 1100px) { #scod-root .scod-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         #scod-root .scod-filtros { display: grid; grid-template-columns: repeat(3, minmax(0, 260px)) auto; gap: 10px; align-items: end; margin: 4px 0 10px; }
         #scod-root .scod-fbox { min-width: 0; }
+        /* 17/12/2026: a regra do rótulo (coluna, maiúsculas) não vale para os itens da lista do filtro */
+        #scod-root .scod-filtros .ml-emp-filter-panel { min-width: 280px; }
+        #scod-root .scod-filtros .ml-emp-filter-panel label { flex-direction: row; align-items: center; gap: 10px; text-transform: none; font-size: .82rem; font-weight: 600; color: #334155; text-align: left; }
         #scod-root .scod-limpar { height: 38px; justify-self: start; }
         #scod-root .scod-filtros label { display: flex; flex-direction: column; gap: 3px; font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; }
         #scod-root .scod-filtros select { height: 34px; min-width: 180px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; font-size: 0.82rem; background: #fff; color: #1e293b; text-transform: none; font-weight: 500; }

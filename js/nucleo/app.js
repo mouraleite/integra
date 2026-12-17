@@ -8303,6 +8303,10 @@ window.permCoversMenuKey = function(perms, modKey) {
     if (area) return true;
     if (modKey === "sub_orc_geral_acompanhamento_area_acessar") return false;
   }
+  // Módulo Registro (17/12/2026): vale quem tem o Scod (chave antiga de Contas a Receber).
+  if (modKey === "mod_registro" || modKey === "sub_reg_geral") {
+    return Object.keys(perms).some((k) => k.indexOf("sub_fin_cr_scod_") === 0 && perms[k] === true);
+  }
   if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
     || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
     const algum = (pref) => Object.keys(perms).some((k) => k.indexOf(pref) === 0 && perms[k] === true);

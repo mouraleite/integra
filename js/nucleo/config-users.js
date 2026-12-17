@@ -285,6 +285,10 @@ const ConfigUsersApp = {
     ["acessar", "visualizar", "editar"].forEach((flag) => {
       if (savedPerms["sub_viab_geral_config_" + flag] == null && savedPerms["sub_cfg_apoio_premissas_viabilidade_" + flag] === true) savedPerms["sub_viab_geral_config_" + flag] = true;
     });
+    if (!savedPerms.mod_registro && Object.keys(savedPerms).some((k) => savedPerms[k] === true && k.indexOf("sub_fin_cr_scod_") === 0)) {
+      savedPerms.mod_registro = true;
+      savedPerms.sub_reg_geral = true;
+    }
     if (!savedPerms.mod_viabilidade && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
       k.indexOf("sub_orion_geral_viabilidades_") === 0 || k.indexOf("sub_orion_geral_acompanhamento_") === 0 || k.indexOf("sub_viab_geral_config_") === 0
     ))) {
@@ -457,6 +461,14 @@ const ConfigUsersApp = {
       submodules: []
     },
     {
+      // Registro (17/12/2026): Scod saiu de Financeiro › Contas a Receber. A chave continua sub_fin_cr_scod_*,
+      // para quem já tinha o Scod não perder o acesso.
+      name: "Registro", icon: "stamp", key: "mod_registro",
+      submodules: [{ name: "Registro", key: "sub_reg_geral", actions: [
+        { id: "scod", label: "Scod", permBase: "sub_fin_cr_scod" }
+      ] }]
+    },
+    {
       // Viabilidade (09/12/2026): saiu do Órion e de Projetos. As chaves de Viabilidades e Acompanhamento continuam as
       // do Órion (sub_orion_geral_*), para não perder o que cada perfil já tinha.
       name: "Viabilidade", icon: "building-2", key: "mod_viabilidade",
@@ -498,7 +510,6 @@ const ConfigUsersApp = {
             { id: "recebimentos_webro", label: "Recebimentos Webro" },
             { id: "remessa_avulsa", label: "Remessa avulsa", permBase: "sub_fin_cr_remessa_avulsa" },
             { id: "honorarios_externos", label: "Honorários externos", permBase: "sub_fin_cr_honorarios_externos" },
-            { id: "scod", label: "Scod" },
             { id: "relatorios", label: "Relatórios" },
             { id: "configuracoes", label: "Configurações" }
           ]
