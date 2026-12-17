@@ -146,6 +146,15 @@ const ScodApp = {
     throw ultimoErro || new Error("SCOD sem resposta");
   },
 
+  /** 17/12/2026 (Israel): a prefeitura às vezes anota no proprietário "…, EM QUE FIGURA COMO COMPROMISSÁRIO RESPONSÁVEL
+      FULANO". Fica só quem é o proprietário: o compromissário não entra no nome (nem no "confere"). */
+  soProprietario(raw) {
+    const s = String(raw || "");
+    const m = s.match(/\s*[,;\-–]?\s*(?:EM QUE FIGURA|QUE FIGURA|FIGURANDO|FIGURA COMO|TENDO COMO|COMO COMPROMISS|COMPROMISS)/i);
+    if (!m || m.index < 3) return s;
+    return s.slice(0, m.index).replace(/[\s,;\-–]+$/, "");
+  },
+
   splitNome(raw) {
     const s = String(raw || "").trim();
     if (!s || s === "-") return { nome: "", codigo: "" };
@@ -346,7 +355,7 @@ const ScodApp = {
         const vistos = new Map();
         lista.forEach((im) => {
           const k = String(im.id_proprietario || "");
-          if (k && !vistos.has(k)) vistos.set(k, { id: im.id_proprietario, nome: im.proprietario || "", documento: "" });
+          if (k && !vistos.has(k)) vistos.set(k, { id: im.id_proprietario, nome: this.soProprietario(im.proprietario) || "", documento: "" });
         });
         donos = [...vistos.values()];
       }
@@ -355,7 +364,7 @@ const ScodApp = {
       const pLote = this.carregarStatusSienge();
       if (IU) { try { await IU.carregarBase(); } catch (e) {} }
       this.state.imoveis = lista.map((im) => {
-        const dono = this.splitNome(im.proprietario);
+        const dono = this.splitNome(this.soProprietario(im.proprietario));
         const comp = this.splitNome(im.compromissario);
         const codigo = comp.codigo || dono.codigo;
         return {
