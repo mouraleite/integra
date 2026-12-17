@@ -3143,6 +3143,24 @@ const FinanciamentoApp = {
     }
   },
 
+  /** Abre o arquivo que foi para a unidade no Sienge (anexo da etapa, pela posição na lista). */
+  abrirAnexoSienge(stageId, idx) {
+    const proc = FinanciamentoState.process;
+    const lista = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
+    const item = Array.isArray(lista) ? lista[Number(idx)] : null;
+    if (!item || !item.fileName) return false;
+    if (typeof window.anexosAbrirArquivoDaUnidade !== "function") { alert("Abertura de anexos indisponível agora. Recarregue a página."); return false; }
+    const janela = window.open("", "_blank");
+    return window.anexosAbrirArquivoDaUnidade({
+      janela: janela,
+      unitId: item.unitId || "",
+      fileName: item.fileName,
+      costCenterId: proc.costCenterId || proc.empId,
+      unitName: proc.unitName || proc.unit,
+      sale: { customerId: proc.customerId, id: proc.contractId, contractId: proc.contractId, contractNumber: proc.contractNumber, receivableBillId: proc.titulo, costCenterId: proc.costCenterId || proc.empId, unitName: proc.unitName || proc.unit }
+    });
+  },
+
   async abrirContratoFinanciamento(stageId, anexoId) {
     const proc = FinanciamentoState.process;
     const lista = proc && proc.anexos && (proc.anexos[stageId] || proc.anexos[String(stageId)]);
@@ -3452,7 +3470,10 @@ const FinanciamentoApp = {
           acoes: soIntegra && idAnexo ? botoesAcaoHtml([
             { tipo: "ver", title: "Abrir arquivo", onclick: `FinanciamentoApp.abrirContratoFinanciamento('${sid}','${idAnexo}')` },
             String(proc.currentStageId || "") === stageId ? { tipo: "excluir", title: "Excluir arquivo", onclick: `FinanciamentoApp.removerContratoFinanciamento('${sid}','${idAnexo}')` } : null
-          ]) : ""
+          ]) : botoesAcaoHtml([
+            // 17/12/2026: abre aqui o arquivo que está na unidade do Sienge.
+            { tipo: "ver", title: "Abrir arquivo (baixa da unidade no Sienge)", onclick: `FinanciamentoApp.abrirAnexoSienge('${sid}',${anexos.indexOf(anexo)})` }
+          ])
         });
       });
     });
