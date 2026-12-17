@@ -2,7 +2,7 @@
   "functions": {
     "api/gateway.js": {
       "maxDuration": 60,
-      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js,js/engenharia/vistoria-regra.js,js/engenharia/engenharia-custo-obra-dados.js,js/nucleo/br-calendar.js,lib/br-calendar.js,js/financeiro/transf-avare.js}"
+      "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js,js/engenharia/vistoria-regra.js,js/engenharia/engenharia-custo-obra-dados.js,js/nucleo/br-calendar.js,lib/br-calendar.js,js/financeiro/transf-avare.js,js/financeiro/honorarios-externos.js}"
     },
     "api/diagnostico-semanal.js": {
       "maxDuration": 300,
