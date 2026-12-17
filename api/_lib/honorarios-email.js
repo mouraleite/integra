@@ -4,7 +4,7 @@
    O corpo é montado pela mesma função da prévia (js/financeiro/honorarios-externos.js → emailFaturamento).
    Sai da financeiro@; se a caixa não estiver liberada, sai pela caixa padrão do Integra com a financeiro@ em cópia.
    O envio fica gravado na apuração (emailEnviado). */
-const { graphMailConfigured, sendMail } = require("../../lib/graph-mail");
+const { graphMailConfigured, sendMail, caixasPermitidas } = require("../../lib/graph-mail");
 const { dados } = require("../../lib/dados-servidor");
 const Puro = require("../../js/financeiro/honorarios-externos.js");
 
@@ -67,6 +67,8 @@ module.exports = async function handler(req, res) {
   if (!quem) return sendJson(res, 401, { error: "Faça login no Integra para enviar." });
   let body;
   try { body = await lerBody(req); } catch (e) { return sendJson(res, 400, { error: "Pedido inválido." }); }
+  // 17/12/2026: lista das caixas liberadas no Integra (só endereços), para o ⚙️ escolher em vez de digitar.
+  if (body && body.acao === "caixas") return sendJson(res, 200, { ok: true, caixas: caixasPermitidas() });
   if (!graphMailConfigured()) return sendJson(res, 503, { error: "O envio de e-mail não está configurado no servidor." });
   try {
     const cfg = (await lerDoc(COL_CFG, "email")) || {};

@@ -739,10 +739,27 @@
       const el = this.modal("hex-cfg-email", "⚙️ E-mail de faturamento dos honorários",
         campo("para", "📨 Para", "E-mails separados por vírgula (quem fatura).") +
         campo("cc", "👥 Cópia (Cc)", "Opcional.") +
-        campo("remetente", "📤 Caixa de envio", "Em branco: financeiro@mouraleite.com.br (se não estiver liberada, sai pela caixa padrão do Integra com o financeiro em cópia).") +
+        campo("remetente", "📤 Caixa de envio", "Caixas liberadas no Integra. Padrão: financeiro@mouraleite.com.br (se não estiver liberada, sai pela caixa padrão do Integra com o financeiro em cópia).") +
         campo("abertura", "👋 Abertura", "Ex.: Bom dia, Janaina. Os honorários estão corretos. Pode seguir com o faturamento:", true) +
         campo("fechamento", "✅ Pedido final", "Ex.: Naiara, favor gerar os pedidos e anexar o relatório Excel.", true),
         `<span class="hex-cfg-msg" style="font-size:.82rem;color:#64748b;margin-right:auto"></span><button type="button" class="btn btn-primary" data-f="salvar">Salvar</button>`);
+      // 17/12/2026: a caixa de envio vira lista com as caixas já liberadas no Integra (sem digitar).
+      try {
+        const r = await fetch("/api/honorarios-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "caixas" }) });
+        const j = await r.json().catch(() => ({}));
+        const caixas = (j && Array.isArray(j.caixas)) ? j.caixas : [];
+        const inp = el.querySelector('input[data-k="remetente"]');
+        if (inp && caixas.length) {
+          const atual = String(c.remetente || "").trim().toLowerCase();
+          const ops = [`<option value="">Padrão (financeiro@mouraleite.com.br)</option>`]
+            .concat(caixas.map((x) => `<option value="${esc(x)}"${x === atual ? " selected" : ""}>${esc(x)}</option>`));
+          if (atual && caixas.indexOf(atual) < 0) ops.push(`<option value="${esc(atual)}" selected>${esc(atual)} (não liberada no Integra)</option>`);
+          const sel = document.createElement("select");
+          sel.className = "form-control"; sel.setAttribute("data-k", "remetente"); sel.style.cssText = inp.style.cssText; sel.style.height = "40px";
+          sel.innerHTML = ops.join("");
+          inp.replaceWith(sel);
+        }
+      } catch (e) { /* fica o campo de texto */ }
       el.querySelector('[data-f="salvar"]').onclick = async () => {
         const novo = Object.assign({}, c);
         el.querySelectorAll("[data-k]").forEach((i) => { novo[i.getAttribute("data-k")] = String(i.value || "").trim(); });
