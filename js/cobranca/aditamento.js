@@ -1538,6 +1538,15 @@
         /* 17/12/2026: botões do cartão e do rodapé no mesmo tamanho e com a borda direita alinhada (cartão: 22px + 16px) */
         .adi-ap-acoes .btn,.adi-ap-rod .btn{height:40px;min-width:170px;margin:0;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;white-space:nowrap}
         .adi-ap-rod{padding-right:39px !important}
+        .adi-ap-recusa{margin-top:12px;padding:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:10px}
+        .adi-ap-recusa label{display:block;font-size:.8rem;font-weight:700;color:#991b1b;margin-bottom:6px}
+        .adi-ap-recusa label span{font-weight:500;color:#64748b}
+        .adi-ap-recusa textarea{width:100%;box-sizing:border-box;border:1px solid #fca5a5;border-radius:8px;padding:8px 10px;font:inherit;font-size:.85rem;resize:vertical;background:#fff}
+        .adi-ap-recusa .adi-ap-acoes{margin-top:10px}
+        .adi-ap-recusa-msg{color:#b91c1c !important}
+        .adi-ap-btn-recusar{background:#b91c1c;color:#fff;border:1px solid #b91c1c}
+        .adi-ap-btn-recusar:hover{background:#991b1b}
+        .adi-ap-acoes[hidden],.adi-ap-recusa[hidden]{display:none !important}
         .adi-ap-nota{margin-top:10px;font-size:.78rem;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:7px 10px}
         @media (max-width:720px){.adi-ap-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.adi-ap-desl{grid-template-columns:1fr}}`;
       document.head.appendChild(st);
@@ -1600,8 +1609,15 @@
             <span class="adi-ap-chip" style="${chip}">${car} dias de carência</span>
           </div>
           ${fichaHtml}${deslHtml}${tabHtml}${nota}
-          <div class="adi-ap-acoes"><span class="adi-aprov-msg"></span>${pdf}
-            <button type="button" class="btn btn-outline" onclick="AditamentoAprovacao.decidir('${e(p.id)}', false, ${previa})">Recusar</button>
+          <div class="adi-ap-recusa" hidden>
+            <label>Motivo da recusa <span>(o operador vê este texto)</span></label>
+            <textarea rows="3" placeholder="Ex.: o cliente já tem acordo em andamento; fale comigo antes."></textarea>
+            <div class="adi-ap-acoes"><span class="adi-aprov-msg adi-ap-recusa-msg"></span>
+              <button type="button" class="btn btn-outline" onclick="AditamentoAprovacao.recusaCampo('${e(p.id)}', false)">Voltar</button>
+              <button type="button" class="btn adi-ap-btn-recusar" onclick="AditamentoAprovacao.decidir('${e(p.id)}', false, ${previa})">Confirmar recusa</button></div>
+          </div>
+          <div class="adi-ap-acoes adi-ap-acoes-main"><span class="adi-aprov-msg"></span>${pdf}
+            <button type="button" class="btn btn-outline" onclick="AditamentoAprovacao.recusaCampo('${e(p.id)}', true)">Recusar</button>
             <button type="button" class="btn btn-primary" onclick="AditamentoAprovacao.decidir('${e(p.id)}', true, ${previa})">${comEnvio ? "Aprovar e enviar para assinatura" : "Aprovar"}</button></div>
         </div>`;
     },
@@ -1610,7 +1626,7 @@
       this.css();
       const el = document.createElement("div");
       el.id = "adi-aprov-overlay";
-      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px";
+      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px 16px"; // 17/12/2026: no topo da tela
       el.innerHTML = `<div class="adi-ap-jan" role="dialog" aria-modal="true">
           <div class="adi-ap-topo"><h3>Aditamento só de vencimento: aguardando seu OK</h3>
             <p>O operador quer mudar só as datas de vencimento (carência para o cliente). Confira a ficha e o deslocamento das parcelas.${previa ? " <b>Prévia: nada é gravado nem enviado.</b>" : ""}</p></div>
@@ -1621,15 +1637,25 @@
           </div></div>`;
       document.body.appendChild(el);
     },
+    /** 17/12/2026: Recusar abre o campo do motivo no próprio pop-up (antes era a caixa do navegador). */
+    recusaCampo(id, abrir) {
+      const card = document.querySelector(`#adi-aprov-overlay .adi-aprov-item[data-id="${CSS.escape(id)}"]`);
+      if (!card) return;
+      const box = card.querySelector(".adi-ap-recusa"), main = card.querySelector(".adi-ap-acoes-main");
+      if (box) box.hidden = !abrir;
+      if (main) main.hidden = !!abrir;
+      if (abrir && box) { const t = box.querySelector("textarea"); if (t) t.focus(); }
+    },
     async decidir(id, aprovar, previa) {
       const card = document.querySelector(`#adi-aprov-overlay .adi-aprov-item[data-id="${CSS.escape(id)}"]`);
-      const msg = card && card.querySelector(".adi-aprov-msg");
+      let msg = card && card.querySelector(".adi-ap-acoes-main .adi-aprov-msg");
       const botoes = card ? Array.from(card.querySelectorAll("button")) : [];
       let motivo = "";
       if (!aprovar) {
-        const r = prompt("Motivo da recusa (o operador vê este texto):", "");
-        if (r === null) return;
-        motivo = r;
+        const t = card && card.querySelector(".adi-ap-recusa textarea");
+        motivo = String((t && t.value) || "").trim();
+        msg = card && card.querySelector(".adi-ap-recusa-msg");
+        if (!motivo) { if (msg) msg.textContent = "Escreva o motivo para o operador."; if (t) t.focus(); return; }
       }
       if (previa) { if (msg) msg.textContent = aprovar ? "Aprovado e enviado (prévia)." : "Recusado (prévia)."; return; }
       botoes.forEach((b) => { b.disabled = true; });
@@ -1686,7 +1712,7 @@
       const temEnvio = lista.some((p) => p.status === "enviado");
       const el = document.createElement("div");
       el.id = "adi-resp-overlay";
-      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px";
+      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px 16px"; // 17/12/2026: no topo da tela
       el.innerHTML = `<div class="adi-ap-jan" style="max-width:560px" role="dialog" aria-modal="true">
           <div class="adi-ap-topo"><h3>Resposta do administrador: aditamento</h3><p>Pedido de mudança só de vencimento.</p></div>
           <div class="adi-ap-corpo">${itens}</div>
