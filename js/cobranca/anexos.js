@@ -2779,6 +2779,24 @@ const AnexosApp = {
     return list || [];
   },
 
+  /** Ids dos centros de custo que têm unidade cadastrada (Supabase estoque_comercial). null se não deu para ler. */
+  async ccsComUnidade() {
+    try {
+      const D = window.DadosEngenharia;
+      if (!D || typeof D.listarUnidadesEstoque !== "function") return null;
+      const units = await D.listarUnidadesEstoque({ colunas: "id, enterprise_id" });
+      const ids = new Set();
+      (units || []).forEach((u) => {
+        const id = u && (u.enterpriseId || u.costCenterId || u.enterprise_id);
+        if (id) ids.add(String(id));
+      });
+      return ids;
+    } catch (e) {
+      console.warn("[Anexos] centros de custo com unidade", e);
+      return null;
+    }
+  },
+
   async loadEnterprisesInBackground() {
     if (AnexosState.enterprisesLoaded) return;
     if (AnexosState._enterprisesPromise) return AnexosState._enterprisesPromise;
@@ -2786,10 +2804,16 @@ const AnexosApp = {
       try {
         const svc = window.SiengeApiService;
         if (!svc) return;
-        const raw = typeof svc.getCostCenters === "function"
-          ? await svc.getCostCenters()
-          : (typeof svc.getEnterprises === "function" ? await svc.getEnterprises() : []);
-        AnexosState.enterprises = AnexosApp.filterEnterprisesForAnexos(raw);
+        const [raw, comUnidade] = await Promise.all([
+          typeof svc.getCostCenters === "function"
+            ? svc.getCostCenters()
+            : (typeof svc.getEnterprises === "function" ? svc.getEnterprises() : []),
+          AnexosApp.ccsComUnidade()
+        ]);
+        let lista = AnexosApp.filterEnterprisesForAnexos(raw);
+        // 17/12/2026: só centros de custo com unidade no cadastro (estoque_comercial). Sem a leitura, mostra todos.
+        if (comUnidade && comUnidade.size) lista = (lista || []).filter((e) => comUnidade.has(String(e && e.id)));
+        AnexosState.enterprises = lista;
         AnexosState.enterprisesLoaded = true;
       } catch(e) {
         console.error("Erro ao carregar empreendimentos:", e);
