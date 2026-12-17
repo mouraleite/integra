@@ -276,6 +276,11 @@ function anexosAssignClientTarget(file, opts) {
     ? file.targetCustomerIds.map(String).filter(Boolean)
     : [];
   const people = anexosContractPeople();
+  // 17/12/2026: a leitura do documento diz quem é o titular: ele já vem marcado.
+  if (autoDefault && !file.targetCustomerIds.length && Array.isArray(file._iaPessoas) && file._iaPessoas.length) {
+    const ok = new Set(people.map((p) => String(p.id)));
+    file.targetCustomerIds = file._iaPessoas.map(String).filter((id) => ok.has(id));
+  }
   if (autoDefault && !file.targetCustomerIds.length && people.length) {
     if (people.length === 1) {
       file.targetCustomerIds = [people[0].id];
@@ -1017,18 +1022,22 @@ function anexosMatchTagMemory(fp) {
   const mem = AnexosState.tagMemory || [];
   if (!fp || !mem.length) return '';
   const key = String(fp.phraseKey || '');
+  // 17/12/2026: sem texto lido não há como comparar: cor e formato da página sozinhos casavam qualquer A4.
+  if (!key.trim()) return '';
   let best = null;
   let bestScore = 0;
   mem.forEach((m) => {
     if (!m.tag) return;
     let score = 0;
     const mk = String(m.phraseKey || '');
+    let hit = 0;
     if (key && mk) {
       const a = new Set(key.split(' '));
       const b = mk.split(' ');
-      const hit = b.filter((w) => a.has(w)).length;
+      hit = b.filter((w) => a.has(w)).length;
       score += hit * 2;
     }
+    if (hit < 3) return;
     if (m.rejected) score -= 6;
     if (m.confirmed) score += 3;
     if (Number(m.hits) > 0) score += Math.min(3, Number(m.hits));
@@ -3808,12 +3817,21 @@ const AnexosApp = {
     this.renderFilesList();
 
     const tagNames = (AnexosState.tagsAtivas || []).map((t) => t.name).filter(Boolean);
-    const res = await fetch(anexosApiUrl('/api/ocr/classify'), {
+    // 17/12/2026: leitura de verdade (Claude) da 1ª página: TAG, quem é o titular e a data. O /api/ocr/classify
+    // não existia; sem texto, a memória casava tudo com a última TAG confirmada.
+    const pessoasCtr = anexosContractPeople().map((p) => ({ id: p.id, nome: p.name, papel: p.role }));
+    const res = await fetch(anexosApiUrl('/api/anexos-classificar'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_data: ocrImageB64, tags: tagNames })
+      body: JSON.stringify({ image_data: ocrImageB64, tags: tagNames, pessoas: pessoasCtr, nome_arquivo: fileObj.originalName || '' })
     });
     const ocrData = await res.json().catch(() => ({}));
+    if (!res.ok) console.warn('[Anexos] leitura do documento', ocrData.error || res.status);
+    fileObj._iaPessoas = Array.isArray(ocrData.pessoas) ? ocrData.pessoas.map(String) : [];
+    fileObj._iaNome = String(ocrData.nome || '');
+    if (ocrData.data && /^\d{4}-\d{2}-\d{2}$/.test(ocrData.data) && !fileObj.dateOverride && typeof anexosIsoToStored === 'function') {
+      fileObj.dateOverride = anexosIsoToStored(ocrData.data);
+    }
     const rawTag = String(ocrData.tag || '').trim();
     const ocrText = String(ocrData.text || ocrData.raw || '');
     const fp = fingerprintCanvas
@@ -3821,11 +3839,11 @@ const AnexosApp = {
       : anexosFingerprintFromImageDataUrl(ocrImageB64, ocrText || rawTag);
     fileObj._fingerprint = fp;
 
-    const fromMemory = anexosMatchTagMemory(fp);
-    if (fromMemory) return fromMemory;
-
+    // A leitura vale primeiro; a memória só ajuda quando a leitura não escolheu TAG.
     const resolved = anexosResolveActiveTag(rawTag);
     if (!resolved || resolved.toUpperCase() === 'DOC') {
+      const fromMemory = anexosMatchTagMemory(fp);
+      if (fromMemory) return fromMemory;
       // Memória para aprendizado futuro (sem tag ainda)
       fileObj._pendingMemory = { ...fp, tag: '', pending: true };
       return '';

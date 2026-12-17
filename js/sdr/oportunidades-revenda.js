@@ -217,7 +217,7 @@
         const s = sitInfo(g.contato);
         const prox = g.prox ? `<span class="${g.fu === "vencido" ? "or-venc" : g.fu === "hoje" ? "or-hoje" : ""}">${esc(dataBr(g.prox))}</span>${g.fu === "vencido" ? `<span class="or-mini or-venc">${Math.round((new Date(hoje + "T12:00:00") - new Date(g.prox + "T12:00:00")) / 864e5)}d atraso</span>` : g.fu === "hoje" ? `<span class="or-mini">hoje</span>` : ""}` : `<span class="or-mini">${g.aberto ? "—" : "encerrado"}</span>`;
         const ult = g.ultima ? `${esc(dataBr(String(g.ultima.criado_em).slice(0, 10)))}<span class="or-mini">${g.ultima.houve_contato ? "falou" : "não falou"}${g.ultima.canal ? " · " + esc(canalNome(g.ultima.canal)) : ""}</span>` : `<span class="or-mini">nenhum</span>`;
-        return `<tr>
+        return `<tr${g.clienteId && window.BlackListApp ? ` class="is-clicavel" data-orlinha="${esc(g.k)}" title="Abrir o diagnóstico do cliente"` : ""}>
           <td class="or-w" title="${esc(g.nome + (g.clienteId ? " · código " + g.clienteId : "") + (g.qtd > 1 ? " · " + g.qtd + " lotes quitados" : ""))}"><span class="or-nome">${esc(g.nome)}</span>${g.qtd > 1 ? `<span class="or-qtd">${g.qtd}</span>` : ""}${g.clienteId ? `<span class="or-mini">${esc(g.clienteId)}</span>` : ""}</td>
           <td class="or-w" title="${esc(g.lotes.join("\n"))}">${g.lotes.length ? esc(g.lotes[0]) + (g.lotes.length > 1 ? ` <span class="or-qtd">+${g.lotes.length - 1}</span>` : "") : "—"}</td>
           <td>${esc(dataBr(g.quitouEm))}</td>
@@ -261,6 +261,12 @@
       on("[data-ordesc]", (b) => { b.onclick = () => this.descartar(b.dataset.ordesc); });
       on("[data-orscore]", (b) => { b.onclick = () => {
         const g = this.grupos().find((x) => x.k === b.dataset.orscore);
+        if (g && window.BlackListApp && typeof window.BlackListApp.abrirPopup === "function") window.BlackListApp.abrirPopup({ id: g.clienteId, name: g.nome });
+      }; });
+      // 17/12/2026: clicar na linha abre o mesmo pop-up da Reativação da carteira (diagnóstico do cliente).
+      on("[data-orlinha]", (tr) => { tr.onclick = (e) => {
+        if (e.target.closest("button, a, input, select")) return;
+        const g = this.grupos().find((x) => x.k === tr.dataset.orlinha);
         if (g && window.BlackListApp && typeof window.BlackListApp.abrirPopup === "function") window.BlackListApp.abrirPopup({ id: g.clienteId, name: g.nome });
       }; });
       on("[data-orocultos]", (a) => { a.onclick = (e) => { e.preventDefault(); alert("Ocultados (venda não recomendada):\n\n" + G.filter((g) => g.oculto).map((g) => "• " + g.nome + ": " + ((g.analise && g.analise.motivos) || []).join("; ")).join("\n")); }; });
