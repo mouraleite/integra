@@ -425,13 +425,27 @@ async function documentoPadrao(req, res, body) {
       const row = rows && rows[0];
       if (!row) return sendJson(res, 404, { error: "Documento do pedido não encontrado no Integra." });
       if (row.clicksign && row.clicksign.envelopeId) return sendJson(res, 409, { error: "Este documento já foi enviado para a Clicksign (envelope " + row.clicksign.envelopeId + ")." });
+      // 17/12/2026: o PDF agora fica no Supabase Storage (bucket "arquivos"); o pdfUrl é o link /arquivo?p=assinaturas/…
+      // (ou o caminho). Só arquivo da pasta assinaturas/; link antigo do Firebase continua valendo.
       const url = String(row.pdfUrl || row.pdf_url || "");
-      let host = "";
-      try { host = new URL(url).hostname; } catch (e) { host = ""; }
-      if (host !== "firebasestorage.googleapis.com") return sendJson(res, 400, { error: "O PDF do pedido não ficou guardado. Peça ao operador para gerar o pedido de novo." });
-      const rf = await fetch(url);
-      if (!rf.ok) return sendJson(res, 502, { error: "Não consegui ler o PDF guardado (" + rf.status + ")." });
-      b64 = Buffer.from(await rf.arrayBuffer()).toString("base64");
+      const DadosBase = require("../../js/nucleo/dados-base.js");
+      const caminho = String(DadosBase.caminhoStorage(url) || "");
+      if (!caminho || !/^assinaturas\/[^/]+\.pdf$/i.test(caminho)) return sendJson(res, 400, { error: "O PDF do pedido não ficou guardado. Peça ao operador para gerar o pedido de novo." });
+      let buf = null;
+      try {
+        const { supabaseAdmin } = require("../../lib/supabase-admin");
+        const r = await supabaseAdmin().storage.from("arquivos").download(DadosBase.chaveStorage(caminho));
+        if (!r.error && r.data) buf = Buffer.from(await r.data.arrayBuffer());
+      } catch (e) { buf = null; }
+      if (!buf) {
+        let host = "";
+        try { host = new URL(url).hostname; } catch (e) { host = ""; }
+        if (host !== "firebasestorage.googleapis.com") return sendJson(res, 502, { error: "Não consegui ler o PDF guardado do pedido. Peça ao operador para gerar o pedido de novo." });
+        const rf = await fetch(url);
+        if (!rf.ok) return sendJson(res, 502, { error: "Não consegui ler o PDF guardado (" + rf.status + ")." });
+        buf = Buffer.from(await rf.arrayBuffer());
+      }
+      b64 = buf.toString("base64");
     }
     if (b64.length < 80 || b64.length > 6000000) return sendJson(res, 400, { error: "O PDF do documento não pôde ser enviado." });
     const lista = Array.isArray(body.assinantes) ? body.assinantes.slice(0, 21) : [];

@@ -1602,7 +1602,7 @@
       const nota = comEnvio
         ? `<div class="adi-ap-nota" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534">Ao aprovar, o termo vai direto para a Clicksign (${p.envio.assinantes.length} assinante(s)), no nome de ${e(p.solicitante || "quem pediu")}.</div>`
         : `<div class="adi-ap-nota">Pedido sem o termo anexado (feito antes desta versão): ao aprovar, o operador gera e envia o termo.</div>`;
-      const pdf = p.pdfUrl && /^https:\/\//.test(String(p.pdfUrl)) ? `<a href="${e(p.pdfUrl)}" target="_blank" rel="noopener" style="font-size:.82rem;font-weight:700;color:#105436">Ver PDF do termo</a>` : "";
+      const pdf = p.pdfUrl && /^(https:\/\/|\/arquivo\?)/.test(String(p.pdfUrl)) ? `<a href="${e(p.pdfUrl)}" target="_blank" rel="noopener" style="font-size:.82rem;font-weight:700;color:#105436">Ver PDF do termo</a>` : "";
       return `<div class="adi-aprov-item" data-id="${e(p.id)}">
           <div class="adi-ap-cab">
             <div><b>${e(p.cliente || "Cliente")}</b><small>Título ${e(p.titulo)}${p.unidade ? " · " + e(p.unidade) : ""}</small><small>Pedido por ${e(p.solicitante || "—")} em ${quando}</small></div>
@@ -1677,6 +1677,13 @@
           if (x && x.id && x.id !== id && String(x.titulo) === String(p.titulo) && x.status === "aguardando") parcial[x.id] = Object.assign({}, x, { status: "substituido", substituidoPor: id });
         });
         await window.DadosNucleo.mesclarConfiguracao(this.CHAVE, parcial);
+        // 17/12/2026 (Israel): recusado, o termo gerado no pedido sai de "Documentos para assinar" (não fica pendente).
+        if (!aprovar && p.docId && window.DadosCobranca) {
+          try {
+            await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(p.docId, { status: "baixado",
+              baixa: { status: "aprovada", justificativa: "Aditamento recusado pelo administrador principal: " + motivo, decididoPor: novo.decididoPor, decididoEm: novo.decididoEm } }, { merge: true });
+          } catch (e) { console.warn("[aditamento] baixa do termo recusado", e); }
+        }
         if (card) card.style.opacity = "0.6";
         if (msg) msg.textContent = novo.status === "enviado" ? "Aprovado e enviado para a Clicksign. O operador foi avisado." + (novo.erroRegistro ? " " + novo.erroRegistro : "")
           : aprovar ? "Aprovado. O operador já pode gerar o aditamento." : "Recusado. O operador foi avisado.";
