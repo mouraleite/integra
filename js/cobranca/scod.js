@@ -852,20 +852,6 @@ const ScodApp = {
       ${this.pager(rows.length, page, pages, "proprietário(s)")}`;
   },
 
-  kpisHtml() {
-    const base = this.baseImoveis();
-    const sum = (k) => base.reduce((t, i) => t + i[k], 0);
-    const count = (k) => base.filter((i) => i.sit === k).length;
-    return `<div class="ccom-kpis scod-kpis">
-        <div class="ccom-kpi"><span>Imóveis</span><strong>${base.length}</strong></div>
-        <div class="ccom-kpi"><span>Atraso no ano corrente</span><strong class="scod-neg">${this.esc(this.money(sum("anoCorrente")))}</strong></div>
-        <div class="ccom-kpi"><span>Atraso de anos anteriores</span><strong class="scod-neg">${this.esc(this.money(sum("anosAnteriores")))}</strong></div>
-        <div class="ccom-kpi"><span>Em dia (a vencer)</span><strong>${this.esc(this.money(sum("emDia")))}</strong></div>
-        <div class="ccom-kpi"><span>Total IPTU</span><strong>${this.esc(this.money(sum("total")))}</strong></div>
-        <div class="ccom-kpi"><span>Parâmetro inválido</span><strong>${count("PARAMETRO_INVALIDO")}</strong></div>
-      </div>`;
-  },
-
   chipsHtml() {
     const base = this.baseImoveis();
     const counts = {};
@@ -884,8 +870,8 @@ const ScodApp = {
     // 15/12/2026: filtros no mesmo padrão do campo de empreendimento (lista com busca e marcação).
     this._filtrosMs = [
       { id: "scod-f-cidade", slot: "scod-f-cidade-slot", label: "Cidade", k: "cidade", items: cidades.map((c) => ({ id: c, label: c })), nouns: { singular: "cidade", plural: "cidades", noMatch: "Nenhuma cidade com esse nome." } },
-      { id: "scod-f-lote", slot: "scod-f-lote-slot", label: "Situação no Sienge", k: "stLote", items: ordem.filter((k) => nl[k] || arr(st.stLote).includes(k)).map((k) => ({ id: k, label: `${this.LOTE[k].label} (${nl[k] || 0})` })), nouns: { singular: "situação", plural: "situações", noMatch: "Nenhuma situação." } },
-      { id: "scod-f-tit", slot: "scod-f-tit-slot", label: "Titular × prefeitura", k: "titular", items: [{ id: "confere", label: `Confere (${nt.confere})` }, { id: "diverge", label: `Diverge (${nt.diverge})` }], nouns: { singular: "opção", plural: "opções", noMatch: "Nada." } }
+      { id: "scod-f-lote", slot: "scod-f-lote-slot", label: "Situação do lote no Sienge", k: "stLote", items: ordem.filter((k) => nl[k] || arr(st.stLote).includes(k)).map((k) => ({ id: k, label: `${this.LOTE[k].label} (${nl[k] || 0})` })), nouns: { singular: "situação", plural: "situações", noMatch: "Nenhuma situação." } },
+      { id: "scod-f-tit", slot: "scod-f-tit-slot", label: "Nome na prefeitura × Sienge", k: "titular", items: [{ id: "confere", label: `Mesmo nome (${nt.confere})` }, { id: "diverge", label: `Nome diferente (${nt.diverge})` }], nouns: { singular: "opção", plural: "opções", noMatch: "Nada." } }
     ];
     // 17/12/2026: os filtros ficam no cartão de cima (slots de render()); aqui só os chips.
     this._temFiltro = !!temFiltro;
@@ -901,9 +887,10 @@ const ScodApp = {
     const box = document.getElementById("scod-body");
     if (!box) return;
     const imv = this.state.view === "imoveis";
-    box.innerHTML = `${this.kpisHtml()}
-      ${imv ? this.chipsHtml() : ""}
-      ${imv ? this.imoveisTable() : this.clientesTable()}`;
+    const chips = imv ? this.chipsHtml() : "";
+    box.innerHTML = imv ? this.imoveisTable() : this.clientesTable();
+    const sl = document.getElementById("scod-sit-slot");
+    if (sl) sl.innerHTML = chips ? `<span class="scod-rot">Situação do IPTU na prefeitura</span>${chips}` : "";
     const lb = document.getElementById("scod-limpar-slot");
     if (lb) lb.innerHTML = imv && this._temFiltro ? '<button type="button" class="btn btn-outline scod-limpar" onclick="ScodApp.limparFiltros()"><i data-lucide="x" style="width:14px;height:14px;"></i> Limpar filtros</button>' : "";
     if (imv && window.MlMultiSel) (this._filtrosMs || []).forEach((f) => {
@@ -970,9 +957,6 @@ const ScodApp = {
         #scod-root .scod-selo-ok { background: #dcfce7; color: #166534; }
         #scod-root .scod-selo-dif { background: #ffedd5; color: #c2410c; }
         #scod-root .scod-linha { margin: 0 0 10px; font-size: 0.76rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        #scod-root .scod-kpis { display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
-        #scod-root .scod-kpis .ccom-kpi { min-width: 0; margin: 0; }
-        @media (max-width: 1100px) { #scod-root .scod-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         #scod-root .scod-fbox { min-width: 0; }
         /* 17/12/2026: cartão de filtros em duas linhas (filtros em cima; busca, limpar e ações embaixo) */
         #scod-root .scod-l1 { display: grid; grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 10px; align-items: end; }
@@ -986,7 +970,12 @@ const ScodApp = {
         #scod-root .scod-acoes .btn, #scod-root .scod-limpar { height: 38px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
         #scod-root #scod-limpar-slot:empty { display: none; }
         @media (max-width: 1100px) { #scod-root .scod-l1 { grid-template-columns: repeat(3, minmax(0, 1fr)); } #scod-root .scod-l2 { flex-wrap: wrap; } }
-        #scod-root .scod-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+        /* 17/12/2026: situação do IPTU como terceira linha do cartão de filtros */
+        #scod-root .scod-l3 { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e2e8f0; display: flex; flex-direction: column; gap: 6px; }
+        #scod-root .scod-l3:empty { display: none; }
+        #scod-root .scod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        #scod-root .scod-chip b { margin-left: 4px; }
+        @media (max-width: 700px) { #scod-root .scod-l1, #scod-root .scod-l1.so-emp { grid-template-columns: minmax(0, 1fr); } #scod-root .scod-search { min-width: 0; flex-basis: 100%; } #scod-root .scod-acoes { margin-left: 0; flex-wrap: wrap; } }
         #scod-root .scod-chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 4px 12px; font-size: 0.78rem; cursor: pointer; }
         #scod-root .scod-chip.active { background: #105436; border-color: #105436; color: #fff; }
         #scod-root .scod-views { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
@@ -1007,6 +996,7 @@ const ScodApp = {
             <div class="scod-fbox" id="scod-f-lote-slot"></div>
             <div class="scod-fbox" id="scod-f-tit-slot"></div>` : ""}
           </div>
+          ${filtrosImv ? '<div id="scod-sit-slot" class="scod-l3"></div>' : ""}
           <div class="scod-l2">
             <input type="search" class="scod-search" placeholder="Buscar empreendimento, unidade, inscrição, proprietário, titular, título ou CPF/CNPJ" value="${this.esc(s.q)}" oninput="ScodApp.setQuery(this.value)" ${s.consulted ? "" : "disabled"}>
             <div id="scod-limpar-slot"></div>
