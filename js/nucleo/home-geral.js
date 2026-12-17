@@ -350,18 +350,28 @@
       const fmt = (n) => n.toLocaleString("pt-BR");
       const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const q = norm(this._busca).trim();
-      const itens = q ? (this._lista || []).filter(([n]) => norm(n + " " + curtoEmp(n) + " " + (cidadeEmp(n) || "")).includes(q)) : (this._top || []);
+      // 17/12/2026: clicar em "Outros" recolhe os 5 maiores e abre ali mesmo a lista dos demais (sem pop-up).
+      const verOutros = !q && this._verOutros && (this._top || []).some((x) => x[3]);
+      const itens = q ? (this._lista || []).filter(([n]) => norm(n + " " + curtoEmp(n) + " " + (cidadeEmp(n) || "")).includes(q))
+        : verOutros ? (this._lista || []).slice(5) : (this._top || []);
       this._vis = itens;
+      const voltar = verOutros ? `<button type="button" class="hg-est-voltar">← Voltar aos maiores empreendimentos</button>` : "";
       if (!itens.length) { alvo.innerHTML = `<p class="hg-mu">Nenhum empreendimento encontrado.</p>`; return; }
       const max = Math.max(...itens.map((x) => x[1]));
-      alvo.innerHTML = itens.map(([n, v, x, o], i) => `<div class="hg-est-item"><button type="button" class="hg-est-l${o ? " outros" : ""}" data-hg-est="${i}" title="${esc(n)}: ${fmt(v)} lotes disponíveis · ${Math.round(v / total * 100)}% de todo o estoque disponível">
+      alvo.innerHTML = voltar + itens.map(([n, v, x, o], i) => `<div class="hg-est-item"><button type="button" class="hg-est-l${o ? " outros" : ""}" data-hg-est="${i}" title="${esc(n)}: ${fmt(v)} lotes disponíveis · ${Math.round(v / total * 100)}% de todo o estoque disponível">
           <span class="hg-est-n"><b>${esc(o ? n : curtoEmp(n))}</b>${!o && cidadeEmp(n) ? `<small>${esc(tituloEmp(cidadeEmp(n)))}</small>` : ""}</span>
           <span class="hg-est-b"><i style="width:${Math.max(3, v / max * 100).toFixed(0)}%"></i></span>
           <span class="hg-est-v">${fmt(v)}<small>${Math.round(v / total * 100)}%</small></span></button></div>`).join("");
       // 12/12/2026: o clique abre um pop-up com o quadro das unidades e o mapa das quadras (como no app), sem sair da Home.
       alvo.querySelectorAll("[data-hg-est]").forEach((b) => {
-        b.onclick = () => { const [n, , x, o] = this._vis[Number(b.getAttribute("data-hg-est"))]; this.popup(n, x, o); };
+        b.onclick = () => {
+          const [n, , x, o] = this._vis[Number(b.getAttribute("data-hg-est"))];
+          if (o) { this._verOutros = true; this.pintarLista(box, total); return; }
+          this.popup(n, x, o);
+        };
       });
+      const bv = alvo.querySelector(".hg-est-voltar");
+      if (bv) bv.onclick = () => { this._verOutros = false; this.pintarLista(box, total); };
     },
     // Quadro das unidades do empreendimento: vendidos, disponíveis, reserva técnica e reservados.
     quadro(x) {

@@ -15180,6 +15180,8 @@ a.pc-arq:hover { border-color: #105436; }
 .hg-rk-t tr.outros td b { color: #64748b; }
 .hg-rk-t tfoot td { border-bottom: 0; border-top: 2px solid #e2e8f0; background: #f8fafc; font-weight: 800; }
 .hg-est-busca { width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 8px; font: inherit; font-size: .82rem; color: #0f172a; background: #f8fafc; }
+.hg-est-voltar { align-self: flex-start; background: none; border: 0; padding: 2px 0 4px; font: inherit; font-size: .78rem; font-weight: 700; color: #105436; cursor: pointer; }
+.hg-est-voltar:hover { text-decoration: underline; }
 .hg-est-busca:focus { outline: none; border-color: #22c55e; background: #fff; }
 .hg-est-nota { margin: -4px 0 10px; font-size: .72rem; color: #64748b; line-height: 1.35; }
 button.hg-est-l { width: 100%; background: none; border: 0; padding: 4px 6px; margin: 0 -6px; width: calc(100% + 12px); border-radius: 8px; font: inherit; text-align: left; cursor: pointer; }
