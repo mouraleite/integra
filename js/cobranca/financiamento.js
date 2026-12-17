@@ -1566,20 +1566,48 @@ const FinanciamentoApp = {
       const ib = ordem.has(String(b.key)) ? ordem.get(String(b.key)) : 100000;
       return ia - ib;
     });
-    tbody.innerHTML = lista.map(({ key, proc }) => {
+    // 17/12/2026: lista separada por empresa e, dentro dela, por empreendimento (vencidas primeiro em cada grupo).
+    const linhaHtml = ({ key, proc }) => {
       const safeKey = String(key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
       const vencida = ordem.has(String(key));
       const cliente = proc.customerName || proc.customerId || "—";
       const etapa = this.etapaLabel(proc);
+      const extrato = this.contratoCaixaExtrato(proc.contratoCaixa);
       return `<tr class="is-clicavel${vencida ? " is-alerta" : ""}" tabindex="0" role="button" onclick="FinanciamentoApp.abrirAberto('${safeKey}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();FinanciamentoApp.abrirAberto('${safeKey}')}">
         <td title="${this.esc(cliente)}" style="font-weight:700;">${this.esc(cliente)}</td>
-        <td>${this.esc(proc.contractNumber || proc.contractId || "—")}</td>
+        <td>${this.esc(proc.contractNumber || proc.contractId || "—")}${extrato ? `<small class="fin-abertos-caixa" title="Contrato CAIXA ${this.esc(proc.contratoCaixa)} · no extrato aparece ${this.esc(extrato)}">CAIXA ${this.esc(extrato)}</small>` : ""}</td>
         <td class="is-center" style="font-weight:700;">${this.esc(proc.titulo || "—")}</td>
         <td>${this.esc(this.formatUnidade(proc.unit || "—"))}</td>
         <td title="${this.esc(etapa)}">${this.esc(etapa)}${vencida ? '<span class="cc-selo-alerta">VENCIDA</span>' : ""}</td>
         <td class="is-center">${this.esc(this.fmtDate(proc.updatedAt || proc.startedAt))}</td>
       </tr>`;
-    }).join("");
+    };
+    const empresas = new Map();
+    lista.forEach((row) => {
+      const obra = this.obraDoProc(row.proc || {});
+      const nEmp = obra.empresa || "—";
+      const nObra = this.empreendimentoCcTexto(obra) || "—";
+      if (!empresas.has(nEmp)) empresas.set(nEmp, new Map());
+      const obras = empresas.get(nEmp);
+      if (!obras.has(nObra)) obras.set(nObra, { obra, rows: [] });
+      obras.get(nObra).rows.push(row);
+    });
+    const porNome = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
+    const qtd = (n) => n + (n === 1 ? " financiamento" : " financiamentos");
+    const nVencidas = (rs) => rs.filter((r) => ordem.has(String(r.key))).length;
+    const seloVenc = (n) => n ? ` · <b class="fin-grupo-venc">${n} ${n === 1 ? "vencida" : "vencidas"}</b>` : "";
+    let html = "";
+    Array.from(empresas.keys()).sort(porNome).forEach((nEmp) => {
+      const obras = empresas.get(nEmp);
+      const todas = Array.from(obras.values()).reduce((acc, g) => acc.concat(g.rows), []);
+      html += `<tr class="fin-abertos-empresa"><td colspan="6">${this.esc(nEmp)}<span>${qtd(todas.length)}${seloVenc(nVencidas(todas))}</span></td></tr>`;
+      Array.from(obras.keys()).sort(porNome).forEach((nObra) => {
+        const g = obras.get(nObra);
+        html += `<tr class="fin-abertos-obra"><td colspan="6" title="${this.esc(nObra)}">${this.empreendimentoCcHtml(g.obra)}<span>${qtd(g.rows.length)}${seloVenc(nVencidas(g.rows))}</span></td></tr>`;
+        html += g.rows.map(linhaHtml).join("");
+      });
+    });
+    tbody.innerHTML = html;
   },
 
   async abrirAberto(key) {
@@ -1931,6 +1959,42 @@ const FinanciamentoApp = {
 
   empreendimentoCcTexto(obra) {
     return (obra && obra.centroCusto ? obra.centroCusto + " - " : "") + (obra ? obra.empreendimento : "—");
+  },
+
+  /** 17/12/2026: número do contrato CAIXA como aparece no extrato bancário.
+   *  Ex.: 1.4444.2730728-0 → 730728 (últimos 6 dígitos antes do dígito verificador). */
+  contratoCaixaExtrato(contrato) {
+    const txt = String(contrato || "").trim();
+    if (!txt) return "";
+    const base = txt.includes("-") ? txt.slice(0, txt.lastIndexOf("-")) : txt;
+    const dig = base.replace(/\D/g, "");
+    return dig.length >= 6 ? dig.slice(-6) : "";
+  },
+
+  /** Contrato e Proposta da Carta SIOPI, digitados no cabeçalho do processo. */
+  salvarCartaSiopiCampo(campo, valor) {
+    const proc = FinanciamentoState.process;
+    if (!proc || !["contratoCaixa", "propostaCaixa"].includes(campo)) return;
+    const novo = String(valor || "").trim();
+    if (String(proc[campo] || "") === novo) return;
+    proc[campo] = novo;
+    proc[campo + "AtualizadoEm"] = new Date().toISOString();
+    proc.updatedAt = proc[campo + "AtualizadoEm"];
+    this.saveProcess(proc);
+    const ext = document.getElementById("fin-caixa-extrato");
+    if (ext && campo === "contratoCaixa") {
+      const n = this.contratoCaixaExtrato(novo);
+      ext.textContent = n ? ("No extrato: " + n) : "";
+    }
+    if (typeof window.showToast === "function") window.showToast(campo === "contratoCaixa" ? "Contrato CAIXA salvo." : "Proposta salva.", "success");
+  },
+
+  /** Lê contrato e proposta no texto da Carta SIOPI (preenche só o que estiver vazio). */
+  lerContratoPropostaCarta(texto) {
+    const t = String(texto || "");
+    const prop = t.match(/(?:^|[^\d.])(\d{4}\.\d{4}\.\d{7}-\d)(?![\d])/);
+    const cont = t.match(/(?:^|[^\d.])(\d\.\d{4}\.\d{7}-\d)(?![\d])/);
+    return { proposta: prop ? prop[1] : "", contrato: cont ? cont[1] : "" };
   },
 
   cardEsteiraHtml(row, etapa) {
@@ -2604,6 +2668,7 @@ const FinanciamentoApp = {
       }
       const normalizado = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
         .toUpperCase().replace(/\s+([.,])/g, "$1").replace(/([.,])\s+/g, "$1").replace(/\s+/g, " ");
+      this._textoCartaSiopi = normalizado;
       const valorRegex = "((?:\\d{1,3}(?:\\.\\d{3})+|\\d+),\\d{2})";
       const rotulos = [
         /VALOR\s+LIBERADO(?:\s+PELA\s+CAIXA)?/,
@@ -2715,6 +2780,7 @@ const FinanciamentoApp = {
       || pdfs.find((file) => this.ehCartaSiopi(file, tag, pdfs.length));
     let creditoCaixaCarta = null;
     let erroLeituraCarta = "";
+    this._textoCartaSiopi = "";
     if (cartaSiopi) {
       if (st) st.textContent = "Lendo a Carta SIOPI para identificar o valor liberado pela CAIXA…";
       try {
@@ -2767,6 +2833,9 @@ const FinanciamentoApp = {
           }
           if (file === cartaSiopi) {
             cartaSiopiEnviada = true;
+            const lidos = this.lerContratoPropostaCarta(this._textoCartaSiopi);
+            if (lidos.contrato && !proc.contratoCaixa) proc.contratoCaixa = lidos.contrato;
+            if (lidos.proposta && !proc.propostaCaixa) proc.propostaCaixa = lidos.proposta;
             if (creditoCaixaCarta != null) {
               proc.valorLiberadoCaixa = creditoCaixaCarta;
               proc.valorLiberadoCaixaAtualizadoEm = new Date().toISOString();
@@ -5592,6 +5661,11 @@ const FinanciamentoApp = {
               <div><span>Crédito liberado pela CAIXA</span><small>${credito != null ? "Identificado na Carta SIOPI" : this.esc(proc.valorLiberadoCaixaErro || "Será preenchido ao anexar a Carta SIOPI")}</small></div>
               <strong class="${credito == null ? "is-aguardando" : ""}">${credito == null ? "Aguardando" : this.esc(this.fmtMoney(credito))}</strong>
             </div>
+            <div class="fin-cab-siopi">
+              <label><span>Contrato CAIXA</span><input type="text" inputmode="numeric" placeholder="1.4444.2730728-0" value="${this.esc(proc.contratoCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('contratoCaixa', this.value)"></label>
+              <label><span>Proposta</span><input type="text" inputmode="numeric" placeholder="0007.2839.0002034-6" value="${this.esc(proc.propostaCaixa || "")}" onchange="FinanciamentoApp.salvarCartaSiopiCampo('propostaCaixa', this.value)"></label>
+              <small id="fin-caixa-extrato" title="Parte do contrato que aparece no extrato bancário (ex.: 730728 CR DESBLOQ)">${this.contratoCaixaExtrato(proc.contratoCaixa) ? ("No extrato: " + this.esc(this.contratoCaixaExtrato(proc.contratoCaixa))) : ""}</small>
+            </div>
           </div>
         </div>
         <div class="fin-visao-fluxo">
@@ -5709,6 +5783,18 @@ const FinanciamentoApp = {
             #financiamento-root .fin-anexo-arquivo input[type="file"] { height: 40px; box-sizing: border-box; }
             #financiamento-root .fin-etapa-nota { margin: 0; padding: 0 12px 6px; color: #334155; font-size: 0.78rem; white-space: pre-wrap; line-height: 1.4; }
             #financiamento-root .fin-etapa-corpo { padding: 0 12px 12px; }
+            #financiamento-root .fin-cab-siopi { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding-top: 9px; border-top: 1px dashed #dbe5df; }
+            #financiamento-root .fin-cab-siopi label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+            #financiamento-root .fin-cab-siopi span { color: #334155; font-size: 0.72rem; font-weight: 700; }
+            #financiamento-root .fin-cab-siopi input { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 8px; font-size: 0.82rem; font-weight: 700; color: #1c2e24; background: #fff; }
+            #financiamento-root .fin-cab-siopi small { grid-column: 1 / -1; color: #105436; font-size: 0.72rem; font-weight: 800; }
+            #financiamento-root .fin-cab-siopi small:empty { display: none; }
+            #financiamento-root .fin-abertos-empresa td { background: #105436; color: #fff; font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: .03em; padding: 8px 14px; }
+            #financiamento-root .fin-abertos-obra td { background: #eef6f1; color: #105436; font-weight: 800; font-size: 0.78rem; padding: 6px 14px 6px 24px; }
+            #financiamento-root .fin-abertos-empresa span, #financiamento-root .fin-abertos-obra span { float: right; font-weight: 600; text-transform: none; letter-spacing: 0; opacity: .9; }
+            #financiamento-root .fin-grupo-venc { color: #fecaca; }
+            #financiamento-root .fin-abertos-obra .fin-grupo-venc { color: #b91c1c; }
+            #financiamento-root .fin-abertos-caixa { display: block; color: #105436; font-size: 0.68rem; font-weight: 800; }
             #financiamento-root .fin-grupo { margin: 14px 0 6px; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; }
             #financiamento-root .fin-nota label { display: block; font-size: 0.72rem; font-weight: 700; color: #64748b; margin-bottom: 4px; }
             #financiamento-root .fin-nota textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font: inherit; background: #fff; min-height: 52px; resize: vertical; }
