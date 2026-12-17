@@ -53,7 +53,7 @@
   .njs-form .njs-larga { grid-column: 1 / -1; }
   .njs-form .njs-pe { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; }
   .njs-form .btn { height: 40px; padding: 0 16px; }
-  .njs-tab col.c-mes { width: 74px; } .njs-tab col.c-cau { width: 190px; } .njs-tab col.c-val { width: 110px; } .njs-tab col.c-por { width: 160px; } .njs-tab col.c-ac { width: 120px; }
+  .njs-tab col.c-mes { width: 70px; } .njs-tab col.c-pl { width: 180px; } .njs-tab col.c-cau { width: 150px; } .njs-tab col.c-val { width: 90px; } .njs-tab col.c-por { width: 130px; } .njs-tab col.c-ac { width: 100px; }
   .njs-tab td.njs-txt { white-space: normal; line-height: 1.3; }
   details.njs-sug { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; background: #f8fafc; }
   details.njs-sug summary { cursor: pointer; font-weight: 700; font-size: 0.82rem; color: #105436; }
@@ -82,7 +82,7 @@
         ov.addEventListener('mousedown', (e) => { if (e.target === ov) this.fechar(); });
         document.body.appendChild(ov);
       }
-      ov.style.display = 'flex';
+      ov.style.display = 'flex'; ov.classList.add('active');
       this._esc = (e) => { if (e.key === 'Escape' && !document.querySelector('.mlj-ov')) this.fechar(); };
       document.addEventListener('keydown', this._esc);
       this.render();
@@ -244,7 +244,7 @@
           ${form}
           ${this.htmlSugestoes()}
           <div class="cc-scroll" style="max-height:50vh"><table class="cc-table is-confortavel njs-tab">
-            <colgroup><col class="c-mes"><col style="width:220px"><col class="c-cau"><col class="c-val"><col><col class="c-por"><col class="c-ac"></colgroup>
+            <colgroup><col class="c-mes"><col class="c-pl"><col class="c-cau"><col class="c-val"><col><col class="c-por"><col class="c-ac"></colgroup>
             <thead><tr><th>Mês</th><th>Plano / centro</th><th>Causa</th><th class="is-right">Desvio</th><th>Justificativa</th><th>Por</th><th></th></tr></thead>
             <tbody>${s.lista == null ? '<tr><td colspan="7" style="text-align:center;padding:24px">Carregando…</td></tr>' : linhas || `<tr><td colspan="7" style="text-align:center;padding:24px;white-space:normal;">Nenhuma justificativa${s.filtroMes ? ' neste mês' : ''}.</td></tr>`}</tbody>
           </table></div>

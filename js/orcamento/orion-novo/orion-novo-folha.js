@@ -61,7 +61,7 @@
       if (!this.estado.linhas.length) this.estado.linhas.push({ cc: '', cargo: '', qtd: '', salario: '', de: 1, ate: 12 });
       let ov = document.getElementById('nfo-ov');
       if (!ov) { ov = document.createElement('div'); ov.id = 'nfo-ov'; ov.className = 'modal-overlay'; ov.addEventListener('mousedown', (e) => { if (e.target === ov) this.fechar(); }); document.body.appendChild(ov); }
-      ov.style.display = 'flex';
+      ov.style.display = 'flex'; ov.classList.add('active');
       this.render();
       try { this.estado.premissa = window.OrionNovoPremissas ? await window.OrionNovoPremissas.doCiclo(a.cicloId) : null; } catch (e) { this.estado.erro = e.message || String(e); }
       this.estado.carregando = false;

@@ -77,7 +77,7 @@
       this.estado = { ciclo, cad, pode: !fechado && this.podeEditar(cad), erro: '', p: null, form: null, carregando: true, planos: [] };
       let ov = document.getElementById('npf-ov');
       if (!ov) { ov = document.createElement('div'); ov.id = 'npf-ov'; ov.className = 'modal-overlay'; ov.addEventListener('mousedown', (e) => { if (e.target === ov) this.fechar(); }); document.body.appendChild(ov); }
-      ov.style.display = 'flex';
+      ov.style.display = 'flex'; ov.classList.add('active');
       this.render();
       const s = this.estado;
       try { [s.p, s.planos] = await Promise.all([this.doCiclo(ciclo.id), planosDoGrupo(cad)]); } catch (e) { s.erro = e.message || String(e); }

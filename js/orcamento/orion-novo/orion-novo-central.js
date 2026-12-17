@@ -393,7 +393,7 @@
     if (!r) return toast('Essa reclassificação não existe mais.', 'error');
     let ov = document.getElementById('nct-rec-ov');
     if (!ov) { ov = document.createElement('div'); ov.id = 'nct-rec-ov'; ov.className = 'modal-overlay mlj-ov'; document.body.appendChild(ov); }
-    ov.style.display = 'flex';
+    ov.style.display = 'flex'; ov.classList.add('active');
     ov.innerHTML = `<div class="modal-box mlj-box" role="dialog" aria-modal="true" style="width:min(560px,94vw);padding:0;display:flex;flex-direction:column">
       <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px 10px;margin:0"><h3 style="margin:0;font-size:1.05rem">Reclassificação · ${esc(r.departamento)}</h3><button type="button" class="btn btn-fechar" data-x>Fechar</button></div>
       <div style="padding:4px 20px 8px;font-size:.88rem;line-height:1.45">
@@ -433,7 +433,7 @@
     const d = new Date(), mes = pre.mes || (d.getFullYear() + '-' + pad(d.getMonth() + 1));
     let ov = document.getElementById('nct-rec-ov');
     if (!ov) { ov = document.createElement('div'); ov.id = 'nct-rec-ov'; ov.className = 'modal-overlay mlj-ov'; document.body.appendChild(ov); }
-    ov.style.display = 'flex';
+    ov.style.display = 'flex'; ov.classList.add('active');
     const campo = (r, h) => `<label style="display:block;font-weight:600;margin:10px 0 4px;font-size:.85rem">${r}</label>${h}`;
     const inp = 'style="width:100%;box-sizing:border-box;height:40px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font:inherit"';
     ov.innerHTML = `<div class="modal-box mlj-box" role="dialog" aria-modal="true" style="width:min(620px,94vw);padding:0;display:flex;flex-direction:column">
