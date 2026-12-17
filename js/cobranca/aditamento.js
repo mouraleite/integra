@@ -14,6 +14,12 @@
 
   const INDICES = ["REAL", "IGP-M", "IPCA", "INCC", "INPC", "IPC-DI"];
   const DIAS_MENSAL = ["10", "15", "20"];
+  // 17/12/2026: DadosNucleo.lerConfiguracao devolve o valor como texto JSON (fora das CHAVES_OBJETO); sem este parse
+  // os pedidos nunca eram encontrados (nem o pop-up do administrador, nem o "aguardando" do operador após recarregar).
+  function lerPedidos(v) {
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  }
 
   function hojeIso() {
     const d = new Date();
@@ -1009,7 +1015,7 @@
       if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") { ctx._adiPedidos = {}; return; }
       ctx._adiPedidosLendo = true;
       window.DadosNucleo.lerConfiguracao("cobranca/aditamento_pedidos")
-        .then((v) => { ctx._adiPedidos = v && typeof v === "object" ? v : {}; }, () => { ctx._adiPedidos = {}; })
+        .then((v) => { ctx._adiPedidos = lerPedidos(v); }, () => { ctx._adiPedidos = {}; })
         .then(() => { ctx._adiPedidosLendo = false; if (RelacionamentoState.aditamento === ctx) this._adiAtualizar(); });
     },
     /** Pedido mais recente deste título (menos os já usados). */
@@ -1340,7 +1346,7 @@
     /** Pedidos aguardando, só o mais recente de cada título (os anteriores ficam substituídos). */
     pendentes(v) {
       const ult = {};
-      Object.values(v || {}).forEach((p) => {
+      Object.values(lerPedidos(v)).forEach((p) => {
         if (!p || p.status !== "aguardando") return;
         const t = String(p.titulo || p.id);
         if (!ult[t] || String(p.criadoEm) > String(ult[t].criadoEm)) ult[t] = p;
@@ -1436,8 +1442,8 @@
       }
       if (previa) { if (msg) msg.textContent = aprovar ? "Aprovado (prévia)." : "Recusado (prévia)."; return; }
       try {
-        const v = await window.DadosNucleo.lerConfiguracao(this.CHAVE);
-        const p = v && v[id];
+        const v = lerPedidos(await window.DadosNucleo.lerConfiguracao(this.CHAVE));
+        const p = v[id];
         if (!p) throw new Error("Pedido não encontrado.");
         if (p.status !== "aguardando") { if (msg) msg.textContent = "Já decidido: " + p.status + "."; return; }
         const u = (window.AppState && AppState.currentUser) || {};
