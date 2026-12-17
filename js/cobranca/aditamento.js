@@ -1355,13 +1355,19 @@
       this._timer = setInterval(() => { this.conferirNovos().catch(() => {}); }, 45000);
       [3000, 10000, 25000].forEach((ms) => setTimeout(() => { this.conferirNovos().catch(() => {}); }, ms));
     },
-    async conferirNovos() {
-      if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return;
-      if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("aditamento-vencimento")) return;
+    async conferirNovos(forcar) {
+      const adm = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+      if (!this._logou) { this._logou = true; try { console.info("[aditamento] vigia do OK: administrador principal =", !!adm); } catch (e) {} }
+      if (!adm) { this.botao(0); return; }
       if (!window.DadosNucleo || typeof window.DadosNucleo.lerConfiguracao !== "function") return;
-      if (document.getElementById("adi-aprov-overlay")) return;
       const v = await window.DadosNucleo.lerConfiguracao(this.CHAVE);
       const lista = this.pendentes(v);
+      this._pend = lista;
+      // 17/12/2026: botão fixo enquanto houver pedido aguardando, para abrir a qualquer hora (mesmo depois de fechar o pop-up).
+      this.botao(lista.length);
+      if (forcar) { if (lista.length) this.abrir(lista, false); return; }
+      if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("aditamento-vencimento")) return;
+      if (document.getElementById("adi-aprov-overlay")) return;
       // "Decidir mais tarde" (nesta aba do navegador): os pedidos já vistos não reabrem; só pedido novo.
       let depois = [];
       try { depois = JSON.parse(sessionStorage.getItem("crm_adi_venc_depois_ids") || "[]"); } catch (e) { depois = []; }
@@ -1370,6 +1376,18 @@
       if (!novos.length) return;
       lista.forEach((p) => this._vistos.add(String(p.id)));
       this.abrir(lista, false);
+    },
+    botao(n) {
+      let b = document.getElementById("adi-aprov-botao");
+      if (!n) { if (b) b.remove(); return; }
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button"; b.id = "adi-aprov-botao";
+        b.style.cssText = "position:fixed;left:84px;bottom:16px;z-index:10040;background:#b45309;color:#fff;border:0;border-radius:999px;padding:9px 16px;font:inherit;font-weight:800;font-size:.84rem;box-shadow:0 6px 18px rgba(0,0,0,.2);cursor:pointer";
+        b.onclick = () => this.conferirNovos(true).catch((e) => alert("Não consegui abrir os pedidos: " + ((e && e.message) || e)));
+        document.body.appendChild(b);
+      }
+      b.textContent = "⏳ " + n + (n === 1 ? " aditamento aguardando seu OK" : " aditamentos aguardando seu OK");
     },
     depois() {
       try {
@@ -1436,6 +1454,7 @@
         if (msg) msg.textContent = aprovar ? "Aprovado. O operador já pode gerar o aditamento." : "Recusado.";
         const rest = Array.from(document.querySelectorAll("#adi-aprov-overlay .adi-aprov-item")).filter((c) => !c.querySelector("button:disabled"));
         if (!rest.length) setTimeout(() => document.getElementById("adi-aprov-overlay")?.remove(), 1500);
+        this.conferirNovos().catch(() => {});
       } catch (e) {
         if (msg) msg.textContent = "Não gravou: " + ((e && e.message) || e);
       }
