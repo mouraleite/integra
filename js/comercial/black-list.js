@@ -99,6 +99,8 @@
   @media (max-width: 800px) { #bl-root .bl-linha3 { grid-template-columns: 1fr; } }
   #bl-root .bl-linha3 > .bl-card { margin-bottom: 0; }
   #bl-root .bl-score { display: flex; flex-direction: column; justify-content: center; }
+  .bl-pop-comp { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 24px; font-size: .84rem; }
+  .bl-pop-comp ul { margin: 4px 0 0 18px; padding: 0; }
   #bl-root .bl-comp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; }
   #bl-root details.bl-card > summary { cursor: pointer; font-weight: 700; color: #105436; list-style: none; }
   #bl-root details.bl-card > summary::before { content: "▸ "; } #bl-root details.bl-card[open] > summary::before { content: "▾ "; }
@@ -130,6 +132,9 @@
   #bl-root table.bl-ct td { padding: 8px 10px; vertical-align: middle; border-bottom: 1px solid #edf2ef; white-space: nowrap; }
   #bl-root table.bl-ct .c { text-align: center; }
   #bl-root table.bl-ct .r { text-align: right; }
+  #bl-root .bl-como { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  #bl-root .bl-como b { color: #105436; }
+  #bl-root .bl-como .bl-meta { display: block; }
   #bl-root table.bl-ct thead th { white-space: normal; line-height: 1.2; vertical-align: middle; }
   #bl-root table.bl-ct td.r, #bl-root table.bl-ct td.c { font-variant-numeric: tabular-nums; }
   #bl-root table.bl-ct td .bl-meta { display: block; font-size: .72rem; }
@@ -213,6 +218,28 @@
 
     raiz() { return document.getElementById("black-list-root"); },
     naLista(id) { return (this.lista.itens || []).find((x) => String(x.customerId) === String(id)) || null; },
+    // 17/12/2026: detalhamento do score em pop-up (o mesmo "Entenda o Score" da ficha do cliente).
+    abrirDetalheScore() {
+      const d = this._scoreDet; if (!d) return;
+      const r = d.res;
+      document.getElementById("bl-score-pop")?.remove();
+      const corpo = typeof ScoreCliente.regrasHtml === "function" ? ScoreCliente.regrasHtml(r) : `<div class="bl-comp-cols">${d.comp}</div>`;
+      const el = document.createElement("div");
+      el.id = "bl-score-pop";
+      el.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px";
+      el.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:860px;width:100%;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden">
+          <div style="display:flex;align-items:center;gap:14px;padding:14px 18px;background:${r.gradiente || "#105436"};color:#fff">
+            <div style="font-size:2.2rem;font-weight:900;line-height:1">${r.score}</div>
+            <div style="flex:1;min-width:0"><div style="font-weight:800">Detalhamento do score</div><div style="font-size:.82rem;opacity:.9">${esc(d.nome)}${d.nome ? " · " : ""}${esc(r.faixa || "")} · de 0 a 1000</div></div>
+            <button type="button" class="btn" style="background:#f97316;color:#fff;border:0" onclick="document.getElementById('bl-score-pop').remove()">Fechar</button>
+          </div>
+          <div style="padding:16px 18px;overflow:auto">
+            <div style="margin-bottom:14px"><b style="font-size:.9rem;color:#105436">Como chegou em ${r.score}</b><div class="bl-comp-cols bl-pop-comp" style="margin-top:8px">${d.comp}</div></div>
+            <div class="sc-regras">${corpo}</div>
+          </div></div>`;
+      el.addEventListener("click", (e) => { if (e.target === el) el.remove(); });
+      document.body.appendChild(el);
+    },
 
     async carregarLista() {
       try {
@@ -1037,6 +1064,7 @@
       const JUR = { sub_judice: ["🚨 No sub judice hoje", "#b91c1c"], passou: ["⚠️ Já passou pelo jurídico", "#b45309"], "": ["Sem registro no jurídico", "#15803d"] };
       const [jt, jc] = JUR[jur.status] || JUR[""];
       const comp = ScoreCliente.composicaoHtml(res);
+      this._scoreDet = { res, comp, nome: (c && (c.name || c.nome)) || "" };
       return `<div class="bl-card">${cab}${this.htmlContato(A.contato)}
         <div class="bl-ver" style="border-color:${cor};background:${fundo}">
           <h3 style="color:${cor}">${ic} ${esc(ver.titulo)}</h3><div>${esc(ver.texto)}</div>
@@ -1069,7 +1097,7 @@
           ${linhas ? `<div class="bl-ct-box"><table class="bl-ct"><colgroup><col style="width:22%"><col style="width:8%"><col style="width:7%"><col style="width:11%"><col style="width:13%"><col style="width:13%"><col style="width:7%"><col style="width:8%"><col></colgroup><thead><tr><th>Empreendimento</th><th class="c">Lote</th><th class="c">Título</th><th>Situação</th><th class="r">Valor do contrato</th><th class="r">Valor pago</th><th class="c">Parcelas pagas</th><th class="c">Vencido hoje</th><th class="c">Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
           ${acessTxt}
         </div>
-        ${res.semHistorico ? "" : `<details class="bl-card" open><summary>Como chegou em ${res.score}</summary><div class="bl-comp-cols" style="margin-top:8px">${comp}</div></details>`}
+        ${res.semHistorico ? "" : `<div class="bl-card bl-como"><div><b>Como chegou em ${res.score}</b><span class="bl-meta">Começa em 500 e soma ou tira pontos por compras, pagamentos e ocorrências.</span></div><button type="button" class="btn btn-primary btn-sm" onclick="BlackListApp.abrirDetalheScore()">Ver detalhamento do score</button></div>`}
         <div class="bl-meta">Score e veredito pela regra de Contas a receber › Configurações › Score do cliente. Confira a ficha completa antes de decidir.</div>
       </div>`;
     },
