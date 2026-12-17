@@ -445,6 +445,29 @@ const ConfigUsersApp = {
     return changed;
   },
 
+  /** 17/12/2026 (Israel): módulos na mesma ordem do menu lateral (lê os grupos do menu). O que não está no menu
+      (ex.: Configurações gerais do app) fica junto do vizinho da lista; sem menu na página, mantém a ordem da lista. */
+  modulosNaOrdemDoMenu() {
+    const lista = this.modules || [];
+    const pos = {};
+    document.querySelectorAll(".nav-item.nav-group[data-module]").forEach((el, n) => {
+      const k = el.getAttribute("data-module");
+      if (k && pos[k] == null) pos[k] = n;
+    });
+    if (!Object.keys(pos).length) return lista.slice();
+    let ult = -1;
+    const rank = lista.map((m, i) => {
+      if (pos[m.key] != null) { ult = pos[m.key]; return [pos[m.key], 0, i]; }
+      return [ult, 1, i];
+    });
+    // Sem lugar no menu: entra logo antes do próximo módulo que tem (ex.: "Configurações gerais do app" antes de "Configurações gerais").
+    for (let i = rank.length - 1, prox = Infinity; i >= 0; i--) {
+      if (rank[i][1] === 0) prox = rank[i][0];
+      else rank[i] = [prox, -1, i];
+    }
+    return lista.map((m, i) => [m, rank[i]]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1] || a[1][2] - b[1][2]).map((x) => x[0]);
+  },
+
   modules: [
     {
       name: "Engenharia", icon: "hard-hat", key: "mod_eng",
@@ -2374,7 +2397,7 @@ const ConfigUsersApp = {
             <label for="cfg-mod-modulo" class="ml-emp-filter-label">Módulo</label>
             <select id="cfg-mod-modulo" class="form-control" onchange="ConfigUsersApp.setModPick('module', this.value)">
               ${opt("", "Selecione", !pick.module)}
-              ${(this.modules || []).map((m) => opt(m.key, m.name, pick.module === m.key)).join("")}
+              ${this.modulosNaOrdemDoMenu().map((m) => opt(m.key, m.name, pick.module === m.key)).join("")}
             </select>
           </div>
           <div>
@@ -2589,7 +2612,7 @@ const ConfigUsersApp = {
       });
     }
 
-    const modulesHtml = this.view !== "perfis" ? "" : this.modules.map(mod => {
+    const modulesHtml = this.view !== "perfis" ? "" : this.modulosNaOrdemDoMenu().map(mod => {
       const isModChecked = savedPerms[mod.key] ? 'checked' : '';
       const modDisabledAttr = isAdmin ? 'disabled' : '';
       const direct = !!mod.direct || !(mod.submodules || []).length;
