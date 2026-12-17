@@ -1397,6 +1397,75 @@
                 <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
                   <a onclick="switchTab('orion-novo-central', 'Painel da Controladoria (Orçamento e Forecast)')">Painel da Controladoria</a>
                 </li>
+                <!-- Subgrupos por área (17/12/2026, pedido do Marcelo para a apresentação interna): as telas de sempre já na área
+                     (OrionNovoAreas, orion-novo-areas.js). Depois da apresentação ele decide se ficam: sair = apagar este bloco. -->
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-vendas')" title="Vendas">
+                    <span>Vendas</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-vendas" style="display: none;">
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'elaborar')">Elaborar</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'acompanhamento')">Acompanhamento por área ↗</a>
+                    </li>
+                  </ul>
+                </li>
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-marketing')" title="Marketing">
+                    <span>Marketing</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-marketing" style="display: none;">
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'elaborar')">Elaborar</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'acompanhamento')">Acompanhamento por área ↗</a>
+                    </li>
+                  </ul>
+                </li>
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-pessoas')" title="Pessoas">
+                    <span>Pessoas</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-pessoas" style="display: none;">
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'elaborar')">Elaborar</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'premissas')">Premissas de pessoal</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'quadro')">Quadro de pessoal</a>
+                    </li>
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'acompanhamento')">Acompanhamento por área ↗</a>
+                    </li>
+                  </ul>
+                </li>
+                <!-- fim dos subgrupos por área -->
                 <!-- Atalhos (16/12/2026, pedido do Marcelo): as telas de acompanhar continuam no lugar de sempre, com a mesma permissão;
                      saem de lá só depois da validação da seção. Sem data-tab, para o menu marcar e lembrar o item original. -->
                 <li data-module="sub_orc_geral_acompanhamento_area_acessar" title="Atalho: a tela continua em Orçamento › Acompanhamento por área">
@@ -9873,8 +9942,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=203051f5b8"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=3586e89277"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=db27badd02"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=82345a07eb"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=e8095f6630"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=68eb820e53"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=fb6b7ca377"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=2bb98bb451"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d13de2ab1d"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=0750bc264c"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=a80da2cc3b"></script>
