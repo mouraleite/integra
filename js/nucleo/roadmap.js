@@ -21,7 +21,7 @@
   }
 
   const App = {
-    itens: null, filtroP: "", filtroS: "abertos", busca: "", erro: "",
+    itens: null, filtroP: "", filtroS: "abertos", busca: "", erro: "", aba: "perguntas",
     raiz() { return document.getElementById("roadmap-root"); },
     lacunas: [], erroLac: "",
     async abrir() {
@@ -62,7 +62,11 @@
       const L = this.filtrados();
       el.innerHTML = `<div class="rm">
         <div class="rm-topo"><div><h3>Suporte agente: o Integra pedindo ajuda</h3><p>O que o assistente (Pergunte ao Integra) não soube responder, para você ensinar, e a fila de melhorias do Integra.</p></div></div>
-        ${this.htmlLacunas()}
+        <div class="sa-abas" role="tablist">
+          <button type="button" role="tab" class="sa-aba${this.aba === "perguntas" ? " on" : ""}" data-saaba="perguntas">🤔 Perguntas sem resposta <span class="sa-n">${this.lacunas.length}</span></button>
+          <button type="button" role="tab" class="sa-aba${this.aba === "melhorias" ? " on" : ""}" data-saaba="melhorias">🗺️ Fila de melhorias <span class="sa-n">${ab.length}</span></button>
+        </div>
+        ${this.aba === "perguntas" ? this.htmlLacunas() : `
         <div class="rm-topo sa-sub"><div><h4>🗺️ Fila de melhorias</h4><p>Perguntas que dependem de algo ainda não mapeado no Integra, e outras melhorias. Quem perguntou é avisado quando o item fica pronto.</p></div>
           <button type="button" class="btn btn-primary" data-rmnovo>＋ Nova melhoria</button></div>
         ${this.erro ? `<div class="pl-erro">${esc(this.erro)}</div>` : ""}
@@ -80,10 +84,11 @@
           <td>${x.origem && x.origem.vezes ? x.origem.vezes : ""}</td>
           <td>${data(x.criadoEm)}</td>
           <td><span class="rm-st rm-st-${x.status}">${ST[x.status] || x.status}</span></td></tr>`).join("") : `<tr><td colspan="6" class="rm-vazio">Nenhum item com esses filtros.</td></tr>`}
-        </tbody></table></div></div>`;
+        </tbody></table></div>`}</div>`;
+      el.querySelectorAll("[data-saaba]").forEach((b) => { b.onclick = () => { this.aba = b.getAttribute("data-saaba"); this.render(); }; });
       el.querySelectorAll("[data-rmf]").forEach((b) => { b.onclick = () => { const [g, v] = b.getAttribute("data-rmf").split(":"); if (g === "p") this.filtroP = v; else this.filtroS = v; this.render(); }; });
-      const bu = el.querySelector("#rm-busca"); bu.oninput = () => { this.busca = bu.value; clearTimeout(this._t); this._t = setTimeout(() => { this.render(); const n = this.raiz().querySelector("#rm-busca"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
-      el.querySelector("[data-rmnovo]").onclick = () => this.modal(null);
+      const bu = el.querySelector("#rm-busca"); if (bu) bu.oninput = () => { this.busca = bu.value; clearTimeout(this._t); this._t = setTimeout(() => { this.render(); const n = this.raiz().querySelector("#rm-busca"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+      const bn = el.querySelector("[data-rmnovo]"); if (bn) bn.onclick = () => this.modal(null);
       el.querySelectorAll("[data-salresp]").forEach((b) => { b.onclick = () => {
         const x = this.lacunas.find((l) => l.id === b.getAttribute("data-salresp"));
         if (window.PergunteLacunas) window.PergunteLacunas.responder(x);
