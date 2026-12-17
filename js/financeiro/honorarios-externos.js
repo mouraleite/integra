@@ -285,7 +285,9 @@
 
   /* 17/12/2026: e-mail de faturamento. Cada empresa (CNPJ) recebe uma nota; em Avaré são duas no mesmo CNPJ:
      Fase 1 = centros de custo 13700 e 13800, Fase 2 = 13900 e 14000. O valor é o que a R Cordeiro pediu
-     (honorários menos a retenção), por centro de custo. Linhas sem centro de custo vão para "conferir". */
+     (honorários menos a retenção), por centro de custo. Linhas sem centro de custo vão para "conferir".
+     17/12/2026 (Israel): no Sienge os centros de custo das parcerias são 13701, 13801, 13901, 14001: vale o começo
+     do número (137xx/138xx = Fase 1; 139xx/140xx = Fase 2). */
   const NOTAS_SEPARADAS = [
     { chave: "avare-f1", rotulo: "Avaré · Fase 1", ccs: ["13700", "13800"] },
     { chave: "avare-f2", rotulo: "Avaré · Fase 2", ccs: ["13900", "14000"] }
@@ -297,7 +299,21 @@
     const empInfo = typeof infoEmpresa === "function" ? infoEmpresa : () => ({});
     const porCc = new Map();
     const semCc = new Map();
+    // Boleto sem centro de custo no Sienge: usa o centro de custo de outro boleto do mesmo empreendimento no arquivo, se só houver um.
+    const ccPorEmp = new Map();
     (linhas || []).forEach((l) => {
+      const cc = String(l.cc || "").replace(/\D/g, "");
+      if (!cc || !l.empreendimento) return;
+      const set = ccPorEmp.get(l.empreendimento) || new Map();
+      if (!set.has(cc)) set.set(cc, l);
+      ccPorEmp.set(l.empreendimento, set);
+    });
+    (linhas || []).forEach((l0) => {
+      let l = l0;
+      if (!String(l.cc || "").replace(/\D/g, "") && l.empreendimento && ccPorEmp.has(l.empreendimento) && ccPorEmp.get(l.empreendimento).size === 1) {
+        const ref = Array.from(ccPorEmp.get(l.empreendimento).values())[0];
+        l = Object.assign({}, l, { cc: ref.cc, ccNome: ref.ccNome, companyId: l.companyId || ref.companyId, empresaSienge: l.empresaSienge || ref.empresaSienge });
+      }
       const cc = String(l.cc || "").replace(/\D/g, "");
       if (!cc) {
         const k = l.empreendimento || "(sem empreendimento)";
@@ -319,7 +335,7 @@
       const ie = empInfo(companyId) || {};
       const chaveEmp = companyId || "sem-empresa";
       const emp = empresas.get(chaveEmp) || { companyId, nome: ie.nome || c.empresaSienge || (companyId ? "Empresa " + companyId : "Empresa não identificada"), cnpj: ie.cnpj || "", notas: new Map() };
-      const sep = NOTAS_SEPARADAS.find((n) => n.ccs.indexOf(c.cc) >= 0);
+      const sep = NOTAS_SEPARADAS.find((n) => n.ccs.some((x) => x.slice(0, 3) === c.cc.slice(0, 3) && c.cc.length === x.length));
       const chaveNota = sep ? sep.chave : "unica";
       const nota = emp.notas.get(chaveNota) || { chave: chaveNota, rotulo: sep ? sep.rotulo : "", ccs: [] };
       nota.ccs.push({ cc: c.cc, nome: ic.nome || c.nome || Array.from(c.nomesArquivo)[0] || "", valor: liq(c.cobrado), boletos: c.boletos });
@@ -384,7 +400,8 @@
       </div>`).join("");
     const confHtml = g.conferir.length ? `
       <div style="border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:10px 14px;margin:0 0 14px">
-        <div style="font-size:14px;font-weight:700;color:#92400e">⚠️ Sem centro de custo no Sienge: conferir antes de faturar</div>
+        <div style="font-size:14px;font-weight:700;color:#92400e">⚠️ Boletos sem centro de custo no Sienge: conferir antes de faturar</div>
+        <div style="font-size:12px;color:#92400e;margin-top:2px">O título desses boletos não tem centro de custo no Sienge, então não dá para saber em qual empresa e nota eles entram. Eles somam no total, mas não estão em nenhuma nota acima.</div>
         ${g.conferir.map((c) => `<div style="font-size:13px;color:#92400e;margin-top:3px">${escH(c.empreendimento)} · ${c.boletos} boleto${c.boletos === 1 ? "" : "s"} · ${moeda(c.valor)}</div>`).join("")}
       </div>` : "";
     const assunto = "Honorários R Cordeiro · " + competenciaTexto(d.competencia) + " · faturamento";
@@ -926,7 +943,7 @@
         <div class="card hex-topo hex-topo2">
           <div class="hex-id">
             <span class="hex-ico">⚖️</span>
-            <div><h2>Honorários externos <small>R Cordeiro${s.competencia ? ` · ${esc(s.competencia)}` : ""}</small><span class="hex-regra-i" title="Regra: só parcela paga com 31+ dias de atraso · até 10% do valor corrigido · desconto pode, cobrar a mais não">ⓘ</span></h2>
+            <div><h2>Honorários externos <small>R Cordeiro${s.competencia ? ` · ${esc(Puro.competenciaTexto(s.competencia))}` : ""}</small><span class="hex-regra-i" title="Regra: só parcela paga com 31+ dias de atraso · até 10% do valor corrigido · desconto pode, cobrar a mais não">ⓘ</span></h2>
               <div class="hex-arq">${s.arquivo ? `📎 ${esc(s.arquivo)}${s.periodo ? ` · ${dataBr(s.periodo.de)} a ${dataBr(s.periodo.ate)}` : ""}` : `Nenhum arquivo carregado`}</div></div>
           </div>
           <div class="hex-acoes">
