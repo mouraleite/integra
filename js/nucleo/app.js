@@ -5798,6 +5798,9 @@ async function processSuccessfulLogin(loggedUser) {
       if (window.RemessaAvulsaApp && typeof RemessaAvulsaApp.avisarVencidas === "function") {
         RemessaAvulsaApp.avisarVencidas();
       }
+      if (window.AditamentoAprovacao && typeof AditamentoAprovacao.avisar === "function") {
+        AditamentoAprovacao.avisar();
+      }
       if (window.LembretesRelatorios && typeof LembretesRelatorios.avisar === "function") {
         LembretesRelatorios.avisar();
       }
