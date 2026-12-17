@@ -99,13 +99,13 @@
 #${ROOT} #rc-buscar { min-width: 172px; justify-content: center; }
 #${ROOT} .rc-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid #f1f5f9; }
 #${ROOT} .rc-rot { width: 110px; flex: none; font-weight: 700; font-size: .8rem; color: #334155; }
-#${ROOT} .rc-sel { max-width: 520px; height: 38px; }
+#${ROOT} .rc-sel { flex: 1; min-width: 260px; max-width: none; height: 38px; }
 #${ROOT} .rc-chip small { opacity: .7; font-size: .72rem; } #${ROOT} .rc-chip em { font-style: normal; font-weight: 800; margin-left: 2px; }
 #${ROOT} button.rc-kpi { text-align: left; font: inherit; cursor: default; }
 #${ROOT} .rc-kpi.is-btn { cursor: pointer; } #${ROOT} .rc-kpi.is-btn:hover { border-color: #105436; }
 #${ROOT} .rc-kpi.on { background: #e8f5ee; border-color: #105436; box-shadow: inset 0 0 0 1px #105436; }
 #${ROOT} .rc-barra { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-#${ROOT} .rc-barra input { max-width: 340px; height: 36px; }
+#${ROOT} .rc-barra input { max-width: 440px; height: 36px; }
 #${ROOT} .rc-cids { margin-bottom: 10px; }
 #${ROOT} button.rc-cid { border: 1px solid transparent; cursor: pointer; font: inherit; font-size: .78rem; }
 #${ROOT} button.rc-cid b { margin-left: 4px; color: #105436; } #${ROOT} button.rc-cid:disabled { opacity: .45; cursor: default; }
@@ -113,7 +113,7 @@
 #${ROOT} .rc-th { cursor: pointer; user-select: none; }
 #${ROOT} .rc-fx { display: inline-block; color: #fff; font-size: .7rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; }
 #${ROOT} .rc-como { color: #475569; font-size: .88rem; }
-#${ROOT} .rc-sbar { display: flex; flex: 1; max-width: 620px; height: 42px; border-radius: 8px; overflow: hidden; gap: 2px; }
+#${ROOT} .rc-sbar { display: flex; flex: 1; max-width: none; height: 42px; border-radius: 8px; overflow: hidden; gap: 2px; }
 #${ROOT} .rc-sseg { border: 0; background: color-mix(in srgb, var(--cor) 20%, #fff); color: var(--cor); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 4px; cursor: pointer; min-width: 0; font: inherit; transition: opacity .15s; }
 #${ROOT} .rc-sseg span { font-size: .78rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 #${ROOT} .rc-sseg small { font-size: .68rem; opacity: .9; }
@@ -121,10 +121,12 @@
 #${ROOT} .rc-sseg.min { box-shadow: inset 0 0 0 3px rgba(255,255,255,.85), inset 0 -3px 0 rgba(0,0,0,.25); }
 #${ROOT} .rc-sseg.min span::before { content: "≥ "; }
 #${ROOT} .rc-sseg.off { background: color-mix(in srgb, var(--cor) 10%, #fff); color: color-mix(in srgb, var(--cor) 60%, #fff); cursor: not-allowed; }
-#${ROOT} .rc-fgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 40%); gap: 18px; align-items: start; }
-#${ROOT} .rc-mapa { height: 330px; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
+#${ROOT} .rc-fgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 42%); gap: 20px; align-items: stretch; }
+#${ROOT} .rc-mapa-col { display: flex; flex-direction: column; min-height: 100%; }
+#${ROOT} .rc-mapa-col #rc-mapa-slot { flex: 1; display: flex; flex-direction: column; } #${ROOT} .rc-mapa-col #rc-mapa-slot > .rc-mapa { flex: 1; }
+#${ROOT} .rc-mapa { height: auto; min-height: 400px; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
 #${ROOT} .rc-mapa-leg { font-size: .8rem; color: #475569; margin-top: 6px; }
-#${ROOT} .rc-raio { display: flex; align-items: center; gap: 12px; flex: 1; max-width: 460px; }
+#${ROOT} .rc-raio { display: flex; align-items: center; gap: 12px; flex: 1; max-width: none; }
 #${ROOT} .rc-raio input { flex: 1; accent-color: #105436; height: 6px; }
 #${ROOT} .rc-raio b { min-width: 64px; font-size: .95rem; color: #105436; }
 @media (max-width: 1250px) { #${ROOT} .rc-fgrid { grid-template-columns: 1fr; } }
@@ -133,7 +135,7 @@
 
   const App = {
     emps: null, empsErro: "", cidades: null, geo: null,
-    regras: { emp: "", raio: 50, faixas: ["exc", "bom"], publico: "todos", idades: [], sexo: "", civis: [] },
+    regras: { emp: "", raio: 50, faixas: ["exc", "bom"], publico: "todos", quitMin: 0, idades: [], sexo: "", civis: [] },
     vis: { q: "", ver: "", cid: "", ord: "score", desc: true },
     rodando: false, cancelar: false, rel: null, alvo: null, prog: { cid: 0, cids: 0, feitos: 0, total: 0, atual: "" },
 
@@ -191,17 +193,27 @@
 
     /* Cidades dos clientes (cidade + UF do 1º endereço) com a contagem. */
     async carregarCidades() {
-      const cont = {};
+      // 17/12/2026: guarda no navegador (24 h) a cidade de cada cliente, só com os ids: a busca seguinte não relê os 60 mil.
+      const CH = "rc_cidades_ids_v1";
+      try {
+        const c = JSON.parse(localStorage.getItem(CH) || "null");
+        if (c && c.em > Date.now() - 864e5 && Array.isArray(c.l) && c.l.length) {
+          this.cidades = c.l.map((x) => ({ k: x[0], c: x[0].split("|")[0], uf: x[0].split("|")[1], n: x[1].length, ids: x[1] }));
+          return;
+        }
+      } catch (e) {}
+      const cont = {}, idsDe = {};
       const h = await window.sb.from("sienge_customers").select("id", { count: "exact", head: true });
       const total = Math.min(60000, (h && h.count) || 60000), pags = [];
       for (let de = 0; de < total; de += 1000) pags.push(de);
       const ler = async (de) => {
-        const r = await window.sb.from("sienge_customers").select("cidade:addresses->0->>city, uf:addresses->0->>state").order("id").range(de, de + 999);
+        const r = await window.sb.from("sienge_customers").select("id, cidade:addresses->0->>city, uf:addresses->0->>state").order("id").range(de, de + 999);
         if (r.error) throw r.error;
-        (r.data || []).forEach((x) => { const c = norm(x.cidade); if (!c) return; const k = c + "|" + norm(x.uf).slice(0, 2); cont[k] = (cont[k] || 0) + 1; });
+        (r.data || []).forEach((x) => { const c = norm(x.cidade); if (!c) return; const k = c + "|" + norm(x.uf).slice(0, 2); cont[k] = (cont[k] || 0) + 1; (idsDe[k] || (idsDe[k] = [])).push(x.id); });
       };
-      for (let i = 0; i < pags.length; i += 6) await Promise.all(pags.slice(i, i + 6).map(ler));
-      this.cidades = Object.keys(cont).map((k) => ({ k, c: k.split("|")[0], uf: k.split("|")[1], n: cont[k] }));
+      for (let i = 0; i < pags.length; i += 8) await Promise.all(pags.slice(i, i + 8).map(ler));
+      this.cidades = Object.keys(cont).map((k) => ({ k, c: k.split("|")[0], uf: k.split("|")[1], n: cont[k], ids: idsDe[k] || [] }));
+      try { localStorage.setItem(CH, JSON.stringify({ em: Date.now(), l: this.cidades.map((x) => [x.k, x.ids]) })); } catch (e) {}
     },
 
     /* Centro de cada cidade (Open-Meteo), guardado para todos em settings/sdr_cidades_geo. */
@@ -265,13 +277,21 @@
         const semGeo = this.cidades.filter((x) => !geo[x.k]).length;
         this.alvo = { emp: e, cidade: cidEmp, raio, cids, semGeo };
         this.prog.cids = cids.length;
-        for (const cx of cids) {
-          if (this.cancelar) break;
-          cx.st = "run"; this.prog.cid++; this.prog.atual = cx.c + " (" + Math.round(cx.km) + " km)";
-          this.render();
-          await this.processarCidade(cx);
-          cx.st = "ok";
-        }
+        // 17/12/2026: 3 cidades ao mesmo tempo no Supabase; o score do Sienge vai numa fila única com 6 consultas juntas.
+        this._fila = []; this._filaFim = false; this._salvar = {};
+        const pool = Promise.all([0, 1, 2, 3, 4, 5].map(() => this.trabalharFila()));
+        let ic = 0;
+        const porCidade = async () => {
+          while (ic < cids.length && !this.cancelar) {
+            const cx = cids[ic++];
+            cx.st = "run"; this.prog.cid++; this.prog.atual = cx.c + " (" + Math.round(cx.km) + " km)";
+            this.renderSemFoco();
+            await this.processarCidade(cx);
+            cx.st = "ok";
+          }
+        };
+        try { await Promise.all([porCidade(), porCidade(), porCidade()]); }
+        finally { this._filaFim = true; await pool; await this.gravarCachesCidades(); }
       } catch (err) { toast("Não consegui buscar: " + (err.message || err), "error"); }
       this.rodando = false;
       this.guardarBusca();
@@ -279,19 +299,18 @@
     },
 
     async processarCidade(cx) {
-      const B = BL(), u = U();
-      const pad = "%" + cx.c.replace(/[AEIOUC]/g, "_") + "%";
-      const clientes = [];
-      for (let de = 0; de < 60000; de += 1000) {
-        const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj, is_subjudice, phones, birth_date, sex, civil_status, cidade:addresses->0->>city, uf:addresses->0->>state").ilike("addresses->0->>city", pad).order("id").range(de, de + 999);
+      const B = BL();
+      const ids = (cx.ids || []).map(String);
+      const blocos = [];
+      for (let i = 0; i < ids.length; i += 300) blocos.push(ids.slice(i, i + 300));
+      const clientes = [], E = {};
+      const lerCli = async (b) => {
+        const r = await window.sb.from("sienge_customers").select("id, name, cpf, cnpj, is_subjudice, phones, birth_date, sex, civil_status").in("id", b);
         if (r.error) throw r.error;
-        (r.data || []).forEach((x) => { if (norm(x.cidade) === cx.c && norm(x.uf).slice(0, 2) === cx.uf) clientes.push(x); });
-        if (!r.data || r.data.length < 1000) break;
-      }
-      const E = {};
-      const ids = clientes.map((x) => String(x.id));
-      for (let i = 0; i < ids.length; i += 300) {
-        const r = await window.sb.from("estoque_comercial").select("customer_id, kpi_vencidas, rel_fin, quitado").in("customer_id", ids.slice(i, i + 300)).limit(5000);
+        (r.data || []).forEach((x) => clientes.push(x));
+      };
+      const lerEst = async (b) => {
+        const r = await window.sb.from("estoque_comercial").select("customer_id, kpi_vencidas, rel_fin, quitado").in("customer_id", b).limit(5000);
         if (r.error) throw r.error;
         (r.data || []).forEach((l) => {
           const k = E[String(l.customer_id)] || (E[String(l.customer_id)] = { q: 0, a: 0, v: 0, d: 0 });
@@ -301,10 +320,16 @@
           else if (Number(l.kpi_vencidas) > 0) k.v++;
           else k.a++;
         });
-      }
+      };
+      // Primeiro o estoque (só quem já comprou interessa); depois o cadastro só desses clientes.
+      for (let i = 0; i < blocos.length; i += 4) await Promise.all(blocos.slice(i, i + 4).map(lerEst));
+      const compradores = ids.filter((id) => E[id]);
+      const bc = [];
+      for (let i = 0; i < compradores.length; i += 300) bc.push(compradores.slice(i, i + 300));
+      for (let i = 0; i < bc.length; i += 4) await Promise.all(bc.slice(i, i + 4).map(lerCli));
       const salvo = await B.lerCacheCidade(cx.c);
+      this._salvar[cx.c] = { base: salvo, novos: {}, mudou: 0 };
       const lim = Date.now() - 7 * 864e5;
-      const fila = [];
       clientes.forEach((x) => {
         const id = String(x.id), e = E[id];
         if (!e) return; // só quem já comprou
@@ -313,27 +338,38 @@
         const row = { id, name: x.name, cpf: x.cpf, cnpj: x.cnpj, fone: fone(x.phones), cidade: cx.c, uf: cx.uf, km: cx.km, quitados: e.q, emDia: e.a, atraso: e.v, distratos: e.d, idade: idadeDe(x.birth_date), sexo: sexoDe(x.sex), civil: civilDe(x.civil_status) };
         const s = salvo[id];
         if (s && s.t >= lim && s.nv && s.nv !== "?") { Object.assign(row, B.deCache(s)); this.rel.push(row); return; }
-        row.nivel = "?"; this.rel.push(row); fila.push(row);
+        row.nivel = "?"; this.rel.push(row); this._fila.push(row);
+        this.prog.total++;
       });
-      this.prog.total += fila.length;
       this.renderSemFoco();
-      const novos = Object.assign({}, salvo);
-      let i = 0, mudou = 0;
-      const trab = async () => {
-        while (i < fila.length && !this.cancelar) {
-          const row = fila[i++];
-          try {
-            const d = await B.diagnosticoRapido(row.id);
-            if (u.guardarScore) u.guardarScore(row.id, row.name, d.score, d.nivel);
-            Object.assign(row, d);
-            if (d.nivel && d.nivel !== "?") { novos[row.id] = B.paraCache(d); mudou++; }
-          } catch (e) { row.erro = String(e.message || e); }
-          this.prog.feitos++;
-          if (this.prog.feitos % 8 === 0) this.renderSemFoco(); else this.pintarProg();
-        }
-      };
-      await Promise.all([trab(), trab(), trab(), trab(), trab()]);
-      if (mudou) await B.salvarCacheCidade(cx.c, novos);
+    },
+
+    /** Consulta de score no Sienge: fila única de todas as cidades (6 trabalhadores). */
+    async trabalharFila() {
+      const B = BL(), u = U();
+      for (;;) {
+        if (this.cancelar) return;
+        const row = this._fila.shift();
+        if (!row) { if (this._filaFim) return; await new Promise((r) => setTimeout(r, 120)); continue; }
+        try {
+          const d = await B.diagnosticoRapido(row.id);
+          if (u.guardarScore) u.guardarScore(row.id, row.name, d.score, d.nivel);
+          Object.assign(row, d);
+          const sv = this._salvar[row.cidade];
+          if (sv && d.nivel && d.nivel !== "?") { sv.novos[row.id] = B.paraCache(d); sv.mudou++; }
+        } catch (e) { row.erro = String(e.message || e); }
+        this.prog.feitos++;
+        if (this.prog.feitos % 8 === 0) this.renderSemFoco(); else this.pintarProg();
+      }
+    },
+
+    async gravarCachesCidades() {
+      const B = BL();
+      for (const c of Object.keys(this._salvar || {})) {
+        const sv = this._salvar[c];
+        if (sv && sv.mudou) { try { await B.salvarCacheCidade(c, Object.assign({}, sv.base, sv.novos)); } catch (e) { console.warn("[Reativação] cache", c, e); } }
+      }
+      this._salvar = {};
     },
 
     /* Filtro das regras sobre o que já foi consultado (mexer na régua não consulta de novo). */
@@ -345,6 +381,7 @@
         if (g.publico === "quitaram" && !(x.quitados > 0)) return false;
         if (g.publico === "emdia" && !(x.emDia > 0)) return false;
         if (g.publico === "semlote" && (x.emDia > 0 || x.atraso > 0)) return false;
+        if (Number(g.quitMin) > 0 && !((Number(x.quitados) || 0) >= Number(g.quitMin))) return false;
         if ((g.idades || []).length && !g.idades.includes(faixaIdade(x.idade))) return false;
         if (g.sexo && x.sexo !== g.sexo) return false;
         if ((g.civis || []).length && !g.civis.includes(x.civil)) return false;
@@ -489,9 +526,11 @@
             k ? `<button type="button" class="rc-sseg${g.faixas.includes(k) ? " on" : ""}${k === faixaMin(g.faixas) ? " min" : ""}" data-fx="${k}" style="flex:${larg};--cor:${cor}" title="Toque para buscar a partir desta faixa (ela e as melhores)"><span>${n}${this.rel ? ` · ${contaF(k)}` : ""}</span><small>${faixa}</small></button>`
               : `<div class="rc-sseg off" style="flex:${larg};--cor:${cor}" title="Não entra na reativação"><span>${n}</span><small>${faixa}</small></div>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Quem</span><div class="rc-chips">${[["todos", "Todos com histórico"], ["quitaram", "Já quitaram"], ["emdia", "Com lote em dia"], ["semlote", "Sem lote ativo hoje"]].map(([k, n]) => `<button type="button" class="rc-chip${g.publico === k ? " on" : ""}" data-pub="${k}">${n}</button>`).join("")}</div></div>
+          <div class="rc-linha"><span class="rc-rot">Lotes quitados</span><div class="rc-chips">${[[0, "Todos"], [1, "1 ou mais"], [2, "2 ou mais"], [3, "3 ou mais"]].map(([k, n]) => `<button type="button" class="rc-chip${(Number(g.quitMin) || 0) === k ? " on" : ""}" data-qm="${k}">${n}</button>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Idade</span><div class="rc-chips"><button type="button" class="rc-chip${g.idades.length ? "" : " on"}" data-ida="">Todas</button>${IDADES.map(([k, n]) => `<button type="button" class="rc-chip${g.idades.includes(k) ? " on" : ""}" data-ida="${k}">${n}</button>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Sexo</span><div class="rc-chips">${SEXOS.map(([k, n]) => `<button type="button" class="rc-chip${g.sexo === k ? " on" : ""}" data-sx="${k}">${n}</button>`).join("")}</div></div>
           <div class="rc-linha"><span class="rc-rot">Estado civil</span><div class="rc-chips"><button type="button" class="rc-chip${g.civis.length ? "" : " on"}" data-civ="">Todos</button>${CIVIS.map(([k, n]) => `<button type="button" class="rc-chip${g.civis.includes(k) ? " on" : ""}" data-civ="${k}">${n}</button>`).join("")}</div></div>
+          ${a && e && a.emp && String(a.emp.id) !== String(e.id) && !this.rodando ? `<div class="rc-aviso" style="margin-top:8px;">A lista abaixo é de <b>${esc(a.emp.nome)}</b>. Toque em Buscar de novo para ver os clientes de ${esc(e.nome)}.</div>` : ""}
           ${a && a.raio < g.raio ? `<div class="rc-aviso" style="margin-top:8px;">O raio aumentou depois da busca: toque em Buscar de novo para incluir as cidades novas.</div>` : ""}
         </div><div class="rc-mapa-col"><div id="rc-mapa-slot"></div><div class="rc-mapa-leg" id="rc-mapa-leg"></div></div></div>
         </div>
@@ -561,6 +600,7 @@
         g.faixas = aPartirDe(b.dataset.fx);
         this.salvarRegras(); this.render(); }; });
       r.querySelectorAll("[data-pub]").forEach((b) => { b.onclick = () => { g.publico = b.dataset.pub; this.salvarRegras(); this.render(); }; });
+      r.querySelectorAll("[data-qm]").forEach((b) => { b.onclick = () => { g.quitMin = Number(b.dataset.qm) || 0; this.salvarRegras(); this.render(); }; });
       const alterna = (l, k) => { if (!k) return []; const i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); return l; };
       r.querySelectorAll("[data-ida]").forEach((b) => { b.onclick = () => { g.idades = alterna(g.idades, b.dataset.ida); this.salvarRegras(); this.render(); }; });
       r.querySelectorAll("[data-sx]").forEach((b) => { b.onclick = () => { g.sexo = b.dataset.sx; this.salvarRegras(); this.render(); }; });
