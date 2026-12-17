@@ -52,6 +52,8 @@
   const App = {
     dados: null, erro: "", carregando: false, analisando: null, calculandoVp: null, parar: false, regras: false,
     filtro: { emp: [], sit: "", grupo: "potenciais", busca: "", aValidar: false },
+    // 17/12/2026 (Israel): ordenar por Lote, Valor presente ou Vencido (1º clique: maior → menor; 2º: menor → maior).
+    ord: { k: "", desc: true },
     raiz() { return document.getElementById("financiamento-potencial-root"); },
 
     async carregar() {
@@ -157,7 +159,7 @@
 .fp-tab td{padding:7px 10px;border-top:1px solid #f1f5f9;vertical-align:middle;font-size:.84rem}.fp-tab th.n,.fp-tab td.n{text-align:right;white-space:nowrap}
 .fp-tab tr.fp-emp td{background:#f8fbf9;border-top:2px solid #e2ece6;padding:8px 10px;font-weight:700;color:var(--color-primary,#004E33);font-size:.82rem}.fp-tab tr.fp-emp td span{color:#64748b;font-weight:600;margin-left:8px}
 .fp-tab tbody tr:not(.fp-emp):hover td{background:#fafcfb}.fp-nome{font-weight:700}.fp-sub{display:block;color:#64748b;font-size:.74rem;margin-top:1px}
-.fp-cct th.n,.fp-cct td.n{text-align:right}.fp-cct .fp-sub{display:inline;margin:0;font-size:.68rem}.fp-cct .fp-nome{font-weight:700}.fp-cct .fp-selo{margin-right:6px;padding:1px 7px;font-size:.68rem;vertical-align:middle}.fp-cct .fp-desc{display:inline;margin:0;max-width:none;color:#64748b;font-size:.7rem}.fp-cct .fp-nominal{color:#64748b;display:inline;white-space:nowrap}.fp-cct .fp-nominal small{font-size:.62rem;display:inline;margin:0}.fp-cct .fp-sit{font-size:.66rem;padding:1px 7px}.fp-cct td.fp-c-ver{text-align:center;overflow:visible}.fp-cct .fp-olho{width:24px;height:20px;padding:0;border-radius:6px;margin:0 auto}.fp-cct .fp-olho svg{width:14px;height:14px}.fp-cct tr.fp-emp td{font-size:.74rem}.fp-cct tr.fp-emp td span{color:#475569;font-weight:600;margin-left:8px}.fp-ccs{max-height:70vh}
+.fp-cct th.n,.fp-cct td.n{text-align:right}.fp-cct th.fp-ord{cursor:pointer;user-select:none}.fp-cct .fp-sub{display:inline;margin:0;font-size:.68rem}.fp-cct .fp-nome{font-weight:700}.fp-cct .fp-selo{margin-right:6px;padding:1px 7px;font-size:.68rem;vertical-align:middle}.fp-cct .fp-desc{display:inline;margin:0;max-width:none;color:#64748b;font-size:.7rem}.fp-cct .fp-nominal{color:#64748b;display:inline;white-space:nowrap}.fp-cct .fp-nominal small{font-size:.62rem;display:inline;margin:0}.fp-cct .fp-sit{font-size:.66rem;padding:1px 7px}.fp-cct td.fp-c-ver{text-align:center;overflow:visible}.fp-cct .fp-olho{width:24px;height:20px;padding:0;border-radius:6px;margin:0 auto}.fp-cct .fp-olho svg{width:14px;height:14px}.fp-cct tr.fp-emp td{font-size:.74rem}.fp-cct tr.fp-emp td span{color:#475569;font-weight:600;margin-left:8px}.fp-ccs{max-height:70vh}
 .fp-selo{display:inline-block;border-radius:999px;padding:2px 9px;font-size:.72rem;font-weight:700;white-space:nowrap}.fp-sit{display:inline-block;border-radius:6px;padding:2px 8px;font-size:.72rem;font-weight:700}
 .fp-sit.inadimplente{background:#fee2e2;color:#b91c1c}.fp-sit.adimplente{background:#dcfce7;color:#15803d}.fp-desc{display:block;color:#64748b;font-size:.72rem;margin-top:2px;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fp-nominal{color:#94a3b8;font-weight:600}.fp-nominal small{display:block;font-size:.68rem;font-weight:500}
@@ -205,6 +207,16 @@
           <td class="n">${l.vencido ? `<span style="color:#b91c1c;font-weight:600">${brl(l.vencido)}</span>` : "—"}</td>
           <td title="${esc(desc)}">${selo}${revSelo}${okv}${desc ? `<span class="fp-desc">${esc(desc)}</span>` : ""}</td>
           <td class="fp-c-ver"><button type="button" class="fp-olho" title="Ver no mapa"><i data-lucide="eye"></i></button></td></tr>`; };
+      const o = this.ord;
+      if (o.k) {
+        const val = (l) => o.k === "lote" ? String(l.lote || "") : Number(o.k === "vp" ? l.valorPresente : l.vencido) || 0;
+        blocos.forEach((bk) => bk.ls.sort((a, z) => {
+          const va = val(a), vz = val(z);
+          const c = typeof va === "number" ? va - vz : va.localeCompare(vz, "pt-BR", { numeric: true });
+          return o.desc ? -c : c;
+        }));
+      }
+      const th = (k, rot, cls) => `<th class="${cls || ""} fp-ord" data-fpord="${k}" title="Ordenar">${rot}${o.k === k ? (o.desc ? " ▼" : " ▲") : ""}</th>`;
       const corpo = blocos.map((bk) => {
         const ls = bk.ls.slice(0, Math.max(0, 600 - mostradas)); mostradas += ls.length;
         if (!ls.length) return "";
@@ -222,7 +234,7 @@
           <input type="search" data-fpf="busca" placeholder="Buscar cliente, lote ou título" value="${esc(this.filtro.busca)}">
           ${this.filtro.aValidar ? `<span class="fp-filtro-val">Só os não validados <button type="button" data-fpavalx title="Mostrar todos">×</button></span>` : ""}<span class="fp-qtd">${L.length} lote(s) · ${brl(L.reduce((s, x) => s + (x.valorPresente || 0), 0))}</span>
         </div>
-        ${L.length ? `<div class="cc-scroll fp-ccs"><table class="cc-table fp-cct"><colgroup><col style="width:27%"><col style="width:70px"><col style="width:100px"><col style="width:130px"><col style="width:110px"><col><col style="width:44px"></colgroup><thead><tr><th>Cliente</th><th>Lote</th><th>Situação</th><th class="n">Valor presente</th><th class="n">Vencido</th><th>Satélite</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>
+        ${L.length ? `<div class="cc-scroll fp-ccs"><table class="cc-table fp-cct"><colgroup><col style="width:27%"><col style="width:70px"><col style="width:100px"><col style="width:130px"><col style="width:110px"><col><col style="width:44px"></colgroup><thead><tr><th>Cliente</th>${th("lote", "Lote")}<th>Situação</th>${th("vp", "Valor presente", "n")}${th("venc", "Vencido", "n")}<th>Satélite</th><th></th></tr></thead><tbody>${corpo}</tbody></table></div>
           ${L.length > 600 ? `<p class="fp-meta">Mostrando 600 de ${L.length}. Use os filtros ou exporte o CSV.</p>` : ""}`
         : `<div class="fp-vazio">Nenhum lote neste filtro.</div>`}
       </div>`;
@@ -234,6 +246,7 @@
       const r = this.raiz(); if (!r) return;
       const on = (sel, ev, fn) => r.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, () => fn(el)));
       on("[data-fprecarregar]", "click", () => this.carregar());
+      on("[data-fpord]", "click", (el) => { const k = el.getAttribute("data-fpord"); this.ord = this.ord.k === k ? { k, desc: !this.ord.desc } : { k, desc: true }; this.render(); });
       r.querySelectorAll("[data-fpgrupo]").forEach((b) => b.addEventListener("click", (ev) => {
         const av = ev.target.closest("[data-fpaval]"), g = b.getAttribute("data-fpgrupo");
         if (av) { const ja = this.filtro.aValidar && this.filtro.grupo === g; this.filtro.grupo = g; this.filtro.aValidar = !ja; }
