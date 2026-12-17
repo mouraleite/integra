@@ -339,10 +339,7 @@
           <span class="hg-est-n"><b>${esc(o ? n : curtoEmp(n))}</b>${!o && cidadeEmp(n) ? `<small>${esc(tituloEmp(cidadeEmp(n)))}</small>` : ""}</span>
           <span class="hg-est-b"><i style="width:${Math.max(3, v / max * 100).toFixed(0)}%"></i></span>
           <span class="hg-est-v">${fmt(v)}<small>${Math.round(v / total * 100)}%</small></span></button></div>`).join("")}</div>
-        <div class="hg-est-pe"><span>${quando ? "Posição do Sienge em " + quando : ""}</span><a href="#" class="hg-est-ver">Ver estoque →</a></div>`;
-      const abrir = (e) => { if (e) e.preventDefault(); if (typeof window.switchTab === "function") window.switchTab("estoque-comercial", "Posição de estoque"); };
-      const a = box.querySelector(".hg-est-ver");
-      if (a) a.onclick = abrir;
+        <div class="hg-est-pe"><span>${quando ? "Posição do Sienge em " + quando : ""}</span></div>`;
       // 12/12/2026: o clique abre um pop-up com o quadro das unidades e o mapa das quadras (como no app), sem sair da Home.
       box.querySelectorAll("[data-hg-est]").forEach((b) => {
         b.onclick = () => { const [n, , x, o] = this._top[Number(b.getAttribute("data-hg-est"))]; this.popup(n, x, o); };
