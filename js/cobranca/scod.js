@@ -35,7 +35,7 @@ const ScodApp = {
     titular: [],
     emp: "",
     emps: [],
-    sort: { key: "total", dir: -1 },
+    sort: { key: "unidade", dir: 1 },
     page: 0,
     open: {},
     dados: {},
@@ -538,7 +538,7 @@ const ScodApp = {
   toggleSort(key) {
     const s = this.state.sort;
     if (s.key === key) s.dir = -s.dir;
-    else Object.assign(s, { key, dir: ["dono", "comp", "emp", "quadraLote", "sit"].includes(key) ? 1 : -1 });
+    else Object.assign(s, { key, dir: ["dono", "comp", "emp", "quadraLote", "sit", "unidade", "titular", "titulo", "lote"].includes(key) ? 1 : -1 });
     this.renderBody();
   },
 
