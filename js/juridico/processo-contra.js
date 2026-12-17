@@ -1550,22 +1550,24 @@ const ProcessoContraApp = {
         ? `<button type="button" class="tvig-ico is-danger" title="Excluir" data-pc-del="${this.esc(item.id)}"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>`
         : "";
       const lados = this.nomesPartes(item);
+      // 17/12/2026 (Israel): cada linha numa altura só; o texto que não cabe vira "…" e aparece inteiro ao passar o mouse.
+      const etapaNome = info.etapa ? (info.pos ? info.pos + ". " : "") + (info.etapa.nome || "") : "";
       const etapaTxt = fim ? `<span class="pc-chip is-fim">Encerrado</span>`
-        : (info.etapa ? `${this.esc((info.pos ? info.pos + ". " : "") + (info.etapa.nome || ""))}${info.vencida ? ` <span class="pc-chip is-venc">VENCIDA</span>` : ""}` : `<span style="color:#94a3b8;">Fluxo sem etapas</span>`);
+        : (info.etapa ? `<div class="pc-1lf"><span class="pc-1l" title="${this.esc(etapaNome)}">${this.esc(etapaNome)}</span>${info.vencida ? `<span class="pc-chip is-venc">VENCIDA</span>` : ""}</div>` : `<span style="color:#94a3b8;">Fluxo sem etapas</span>`);
       const tits = this.tituloLista(item);
       const tVis = tits.slice(0, 3);
       const mais = tits.length > 3 ? `<div class="pc-sub">+${tits.length - 3} título(s)</div>` : "";
       const div = this.divergenciaAutor(item);
       const divHtml = div ? `<div class="pc-rel${div.relacao ? "" : " is-sem"}" title="O autor da causa não é o cliente do título">Cliente do título: <b>${this.esc(div.cliente)}</b> · ${div.relacao ? "autor é " + this.esc(div.relacao) : "relação não identificada"}</div>` : "";
       return `<tr class="pc-linha${info.vencida && !fim ? " is-venc" : ""}" data-pc-abrir="${this.esc(item.id)}" title="Abrir o processo">
-        <td><strong>${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? ` <span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}${divHtml}</td>
-        <td>${this.esc(lados.reu)}</td>
+        <td><div class="pc-1lf"><strong class="pc-1l" title="${this.esc(lados.autor)}">${this.esc(lados.autor)}</strong>${item.origem === "importacao" ? `<span class="pc-chip is-imp" title="Aberto pela importação de planilha (sem PDF)">IMPORTADO</span>` : ""}</div>${divHtml}</td>
+        <td><span class="pc-1l" title="${this.esc(lados.reu)}">${this.esc(lados.reu)}</span></td>
         <td>${tVis.length ? tVis.map((x) => `<div class="pc-tit">${this.esc(x.t)}</div>`).join("") + mais : `<span style="color:#94a3b8">—</span>`}</td>
         <td>${tVis.length ? tVis.map((x) => `<div>${this.esc(x.u || "—")}</div>`).join("") : `<span style="color:#94a3b8">—</span>`}</td>
         <td class="pc-num">${this.esc(this.formatarProcesso(item.processo) || item.processo || "—")}</td>
-        <td>${this.esc(this.nomeMotivoItem(item))}</td>
+        <td><span class="pc-1l" title="${this.esc(this.nomeMotivoItem(item))}">${this.esc(this.nomeMotivoItem(item))}</span></td>
         <td>${etapaTxt}</td>
-        <td>${info.limite && !fim ? this.esc(this.dataBr(info.limite)) : "—"}<div class="pc-sub">atual. ${this.esc(this.dataBr(item.atualizadoEm || item.createdAt))}</div></td>
+        <td title="Atualizado em ${this.esc(this.dataBr(item.atualizadoEm || item.createdAt))}">${info.limite && !fim ? this.esc(this.dataBr(info.limite)) : "—"}</td>
         <td class="is-right">${this.esc(this.money(item.valorCausa))}</td>
         <td class="is-center">${acao}</td>
       </tr>`;
