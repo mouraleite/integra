@@ -1535,6 +1535,9 @@
         .adi-ap-tab td.novo{color:#105436;font-weight:700}
         .adi-ap-acoes{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;align-items:center;flex-wrap:wrap}
         .adi-ap-acoes .adi-aprov-msg{font-size:.8rem;color:#64748b;margin-right:auto}
+        /* 17/12/2026: botões do cartão e do rodapé no mesmo tamanho e com a borda direita alinhada (cartão: 22px + 16px) */
+        .adi-ap-acoes .btn,.adi-ap-rod .btn{height:40px;min-width:170px;margin:0;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;white-space:nowrap}
+        .adi-ap-rod{padding-right:39px !important}
         .adi-ap-nota{margin-top:10px;font-size:.78rem;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:7px 10px}
         @media (max-width:720px){.adi-ap-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.adi-ap-desl{grid-template-columns:1fr}}`;
       document.head.appendChild(st);
