@@ -126,7 +126,7 @@
   #bl-root .bl-cid-it.atual span { color: #105436; font-weight: 800; }
   #bl-root .bl-score b.bl-score-sem { font-size: 1.9rem; line-height: 1.2; }
   #bl-root table.bl-ct { table-layout: fixed; min-width: 980px; }
-  #bl-root table.bl-ct th { background: #1b8253; color: #fff; border: 0; padding: 9px 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+  #bl-root table.bl-ct thead th { background: #1b8253; color: #fff; font-size: .72rem; text-transform: uppercase; border: 0; padding: 9px 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
   #bl-root table.bl-ct td { padding: 8px 10px; vertical-align: middle; border-bottom: 1px solid #edf2ef; white-space: nowrap; }
   #bl-root table.bl-ct .c { text-align: center; }
   #bl-root table.bl-ct td.bl-ct-emp { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #1c2e24; }
@@ -1001,7 +1001,11 @@
         const e = porEst[s.titulo] || {};
         const rb = s.rb || {};
         const [nome, cc] = SIT[s.situacao] || [s.situacao || "—", "#64748b"];
-        const emp = e.enterprise_name || rb.enterpriseName || "";
+        // 17/12/2026: distrato/revenda não casa com o estoque pelo título; usa o centro de custo do título do Sienge.
+        const ccId = String(rb.enterpriseId || rb.costCenterId || (rb.costCenter && rb.costCenter.id) || "");
+        const ccLista = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+        const ccHit = ccId ? ccLista.find((x) => String(x.id) === ccId) : null;
+        const emp = e.enterprise_name || rb.enterpriseName || (ccHit && ccHit.name) || (ccId ? "Centro de custo " + ccId : "");
         const lote = e.name || s.unidade || rb.unityName || "";
         const quitData = s.situacao === "quitado" ? (rb.payOffDate || e.quitacao_date) : "";
         const antiga = s.situacao === "quitado" && String(quitData || "").slice(0, 10) <= "2016-12-31";
@@ -1061,7 +1065,7 @@
           ${linhas ? `<div class="bl-ct-box"><table class="bl-ct"><colgroup><col style="width:20%"><col style="width:7%"><col style="width:6%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:9%"><col></colgroup><thead><tr><th>Empreendimento</th><th class="c">Lote</th><th class="c">Título</th><th>Situação</th><th class="c">Valor do contrato</th><th class="c">Valor pago</th><th class="c">Parcelas pagas</th><th class="c">Vencido hoje</th><th class="c">Quitação / distrato</th></tr></thead><tbody>${linhas}</tbody></table></div>` : `<div class="bl-vazio">Nenhum contrato de lote encontrado.</div>`}
           ${acessTxt}
         </div>
-        ${res.semHistorico ? "" : `<details class="bl-card"><summary>Como chegou em ${res.score}</summary><div class="bl-comp-cols" style="margin-top:8px">${comp}</div></details>`}
+        ${res.semHistorico ? "" : `<details class="bl-card" open><summary>Como chegou em ${res.score}</summary><div class="bl-comp-cols" style="margin-top:8px">${comp}</div></details>`}
         <div class="bl-meta">Score e veredito pela regra de Contas a receber › Configurações › Score do cliente. Confira a ficha completa antes de decidir.</div>
       </div>`;
     },
