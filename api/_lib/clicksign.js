@@ -413,7 +413,26 @@ async function documentoPadrao(req, res, body) {
       if (r.status < 200 || r.status >= 300) return sendJson(res, 502, { error: detalhe(r.json, "A Clicksign não reenviou o lembrete.") });
       return sendJson(res, 200, { ok: true });
     }
-    const b64 = String(body.contentBase64 || "").replace(/^data:application\/pdf;base64,/, "").replace(/\s/g, "");
+    let b64 = String(body.contentBase64 || "").replace(/^data:application\/pdf;base64,/, "").replace(/\s/g, "");
+    // 17/12/2026: aditamento aprovado pelo ADMINISTRADOR PRINCIPAL: o PDF já foi gerado pelo operador e está guardado no
+    // documento (relacionamento_docs_assinatura). Só o principal envia por aqui, e só arquivo do storage do Integra.
+    if (!b64 && body.docId) {
+      const auth = require("../../lib/integra-auth");
+      const cad = (await auth.cadastrosAtivos(quem)) || [];
+      if (!cad.some((x) => auth.ehPerfilAdminPrincipal(x.perfil))) return sendJson(res, 403, { error: "Só o administrador principal envia o documento aprovado." });
+      const docId = String(body.docId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+      const rows = docId ? await require("../../lib/dados-servidor").tabela("relacionamento_docs_assinatura").listar({ filtros: [["id", "eq", docId]] }) : [];
+      const row = rows && rows[0];
+      if (!row) return sendJson(res, 404, { error: "Documento do pedido não encontrado no Integra." });
+      if (row.clicksign && row.clicksign.envelopeId) return sendJson(res, 409, { error: "Este documento já foi enviado para a Clicksign (envelope " + row.clicksign.envelopeId + ")." });
+      const url = String(row.pdfUrl || row.pdf_url || "");
+      let host = "";
+      try { host = new URL(url).hostname; } catch (e) { host = ""; }
+      if (host !== "firebasestorage.googleapis.com") return sendJson(res, 400, { error: "O PDF do pedido não ficou guardado. Peça ao operador para gerar o pedido de novo." });
+      const rf = await fetch(url);
+      if (!rf.ok) return sendJson(res, 502, { error: "Não consegui ler o PDF guardado (" + rf.status + ")." });
+      b64 = Buffer.from(await rf.arrayBuffer()).toString("base64");
+    }
     if (b64.length < 80 || b64.length > 6000000) return sendJson(res, 400, { error: "O PDF do documento não pôde ser enviado." });
     const lista = Array.isArray(body.assinantes) ? body.assinantes.slice(0, 21) : [];
     if (!lista.length || lista.length > 20) return sendJson(res, 400, { error: "Informe de 1 a 20 assinantes." });
