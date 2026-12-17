@@ -1583,6 +1583,11 @@ const FinanciamentoApp = {
   },
 
   async abrirAberto(key) {
+    // 17/12/2026: guarda onde estava na esteira (coluna e cartão) para o "Voltar à esteira" voltar no mesmo lugar.
+    try {
+      const est = document.querySelector("#financiamento-root .fin-esteira");
+      FinanciamentoState._volta = est ? { key: String(key), left: est.scrollLeft, listas: Array.from(est.querySelectorAll(".fin-col-lista")).map((l) => l.scrollTop) } : null;
+    } catch (e) { FinanciamentoState._volta = null; }
     const all = this.loadAllProcesses();
     const proc = all[String(key)];
     if (!proc) return;
@@ -1713,6 +1718,31 @@ const FinanciamentoApp = {
     FinanciamentoState.view = "busca";
     FinanciamentoState.process = null;
     this.render();
+    this.restaurarPosicaoEsteira();
+  },
+
+  /** Volta a esteira para a coluna e o cartão que estavam abertos (guardados em abrirAberto). */
+  restaurarPosicaoEsteira() {
+    const v = FinanciamentoState._volta;
+    if (!v) return;
+    const aplicar = () => {
+      const est = document.querySelector("#financiamento-root .fin-esteira");
+      if (!est) return false;
+      est.scrollLeft = v.left || 0;
+      const listas = est.querySelectorAll(".fin-col-lista");
+      (v.listas || []).forEach((t, i) => { if (listas[i]) listas[i].scrollTop = t || 0; });
+      const card = Array.from(est.querySelectorAll(".fin-card[data-fin-key]")).find((c) => c.getAttribute("data-fin-key") === v.key);
+      if (card) {
+        card.scrollIntoView({ block: "center", inline: "center" });
+        card.classList.add("fin-card-voltou");
+        setTimeout(() => card.classList.remove("fin-card-voltou"), 2200);
+      }
+      return !!card;
+    };
+    // A esteira pode ser montada depois (leitura assíncrona): tenta algumas vezes.
+    let n = 0;
+    const tentar = () => { if (aplicar() || ++n > 20) { FinanciamentoState._volta = null; return; } setTimeout(tentar, 150); };
+    requestAnimationFrame(tentar);
   },
 
   hojeIso() {
@@ -1793,6 +1823,7 @@ const FinanciamentoApp = {
     return `<style>
       #financiamento-root .fin-abas { margin: 0 0 14px; }
       #financiamento-root .fin-esteira-resumo { margin: 0 0 12px; color: #64748b; font-size: 0.84rem; }
+      #financiamento-root .fin-card.fin-card-voltou { outline: 3px solid #f59e0b; outline-offset: 2px; transition: outline-color .4s; }
       #financiamento-root .fin-esteira { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px; }
       #financiamento-root .fin-col { flex: 0 0 300px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; min-height: 180px; display: flex; flex-direction: column; max-height: calc(100vh - 220px); }
       #financiamento-root .fin-col-h { padding: 12px 12px 8px; border-bottom: 1px solid #e2e8f0; }
@@ -1925,7 +1956,7 @@ const FinanciamentoApp = {
     const quando = prazo.entrada ? ("Entrou em " + this.fmtDate(prazo.entrada)) : "Sem data de entrada";
     const limite = prazo.limite ? (" · prazo " + this.fmtDate(prazo.limite)) : "";
     const safeKey = String(row.key).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    return `<button type="button" class="fin-card ${cls}" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
+    return `<button type="button" class="fin-card ${cls}" data-fin-key="${this.esc(String(row.key))}" onclick="FinanciamentoApp.abrirAberto('${safeKey}')">
       <div class="fin-card-nome" title="${this.esc(proc.customerName || "")}">${this.esc(proc.customerName || proc.customerId || "—")}</div>
       <div class="fin-card-linha" title="${this.esc(obra.empresa)}"><span>Empresa</span><b>${this.esc(obra.empresa)}</b></div>
       <div class="fin-card-linha" title="${this.esc(this.empreendimentoCcTexto(obra))}"><span>Empreendimento</span><b>${this.empreendimentoCcHtml(obra)}</b></div>
