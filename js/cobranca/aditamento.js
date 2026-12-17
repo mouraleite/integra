@@ -1328,18 +1328,10 @@
         lista = [{ id: "exemplo", titulo: "12873", cliente: "CLIENTE DE EXEMPLO", unidade: "14305 - B-9-30", vencAtual: "2026-12-20", vencNovo: "2027-03-20", carencia: 90,
           condicoes: [{ tipo: "PM", qtd: 11, valor: 4456.23, venc: "2027-03-20" }], solicitante: "Operador de exemplo", criadoEm: new Date().toISOString(), status: "aguardando" }];
       } else {
-        if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return;
-        if (typeof window.PopupAtivo === "function" && !window.PopupAtivo("aditamento-vencimento")) return;
+        // 17/12/2026: na entrada o cadastro do usuário ainda pode estar carregando (crmAdminPrincipal falso por alguns
+        // segundos). A vigia confere logo e depois a cada 45 s, e ela mesma checa se é o administrador principal.
         this.vigiar();
-        let depois = false;
-        try { depois = sessionStorage.getItem("crm_adi_venc_depois") === "1"; } catch (e) {}
-        for (let i = 0; i < 20 && !(window.DadosNucleo && typeof window.DadosNucleo.lerConfiguracao === "function"); i++) await new Promise((r) => setTimeout(r, 1000));
-        if (!window.DadosNucleo) return;
-        let v = null;
-        try { v = await window.DadosNucleo.lerConfiguracao(this.CHAVE); } catch (e) { return; }
-        lista = this.pendentes(v);
-        lista.forEach((p) => this._vistos.add(String(p.id)));
-        if (depois) return;
+        return;
       }
       if (!lista.length) return;
       this.abrir(lista, !!previa);
@@ -1361,6 +1353,7 @@
     vigiar() {
       if (this._timer) return;
       this._timer = setInterval(() => { this.conferirNovos().catch(() => {}); }, 45000);
+      [3000, 10000, 25000].forEach((ms) => setTimeout(() => { this.conferirNovos().catch(() => {}); }, ms));
     },
     async conferirNovos() {
       if (!(typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal())) return;
@@ -1369,10 +1362,22 @@
       if (document.getElementById("adi-aprov-overlay")) return;
       const v = await window.DadosNucleo.lerConfiguracao(this.CHAVE);
       const lista = this.pendentes(v);
+      // "Decidir mais tarde" (nesta aba do navegador): os pedidos já vistos não reabrem; só pedido novo.
+      let depois = [];
+      try { depois = JSON.parse(sessionStorage.getItem("crm_adi_venc_depois_ids") || "[]"); } catch (e) { depois = []; }
+      depois.forEach((id) => this._vistos.add(String(id)));
       const novos = lista.filter((p) => !this._vistos.has(String(p.id)));
       if (!novos.length) return;
       lista.forEach((p) => this._vistos.add(String(p.id)));
       this.abrir(lista, false);
+    },
+    depois() {
+      try {
+        const ids = Array.from(document.querySelectorAll("#adi-aprov-overlay .adi-aprov-item")).map((c) => c.getAttribute("data-id")).filter(Boolean);
+        const ant = JSON.parse(sessionStorage.getItem("crm_adi_venc_depois_ids") || "[]");
+        sessionStorage.setItem("crm_adi_venc_depois_ids", JSON.stringify(Array.from(new Set(ant.concat(ids)))));
+      } catch (e) {}
+      document.getElementById("adi-aprov-overlay")?.remove();
     },
     abrir(lista, previa) {
       document.getElementById("adi-aprov-overlay")?.remove();
@@ -1397,7 +1402,7 @@
           <p style="margin:0 0 14px;font-size:0.84rem;color:#64748b">O operador quer mudar só as datas de vencimento (carência para o cliente). O termo só pode ser gerado depois do seu OK.${previa ? " <b>Prévia: nada é gravado.</b>" : ""}</p>
           ${itens}
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
-            <button type="button" class="btn btn-outline" onclick="try{sessionStorage.setItem('crm_adi_venc_depois','1')}catch(e){};document.getElementById('adi-aprov-overlay').remove()">Decidir mais tarde</button>
+            <button type="button" class="btn btn-outline" onclick="AditamentoAprovacao.depois()">Decidir mais tarde</button>
             <button type="button" class="btn" style="background:#f97316;color:#fff" onclick="document.getElementById('adi-aprov-overlay').remove()">Fechar</button>
           </div></div>`;
       document.body.appendChild(el);
@@ -1439,4 +1444,6 @@
   window.AditamentoAprovacao = AditamentoAprovacao;
   window.PopupPrevias = window.PopupPrevias || {};
   window.PopupPrevias["aditamento-vencimento"] = function () { AditamentoAprovacao.avisar(true); };
+  // Liga a vigia mesmo se o aviso de entrada não for chamado; só lê os pedidos para o administrador principal.
+  setTimeout(() => AditamentoAprovacao.vigiar(), 5000);
 })();
