@@ -16,7 +16,13 @@
  *    na base da empresa (OrionObrasApp.entraNoImposto: centro de parceiro ou com "imposto pago pela empresa" desmarcado fica
  *    fora). Janeiro paga o PIS/COFINS de dezembro e o IRPJ/CSLL do 4º trimestre do ano anterior (carteira do ano anterior).
  *    Na visão "parte da empresa", o imposto de cada centro × % ML do centro.
- * Próximas etapas: repasse de parceria (partner_parametrizations),
+ * Etapa 3 (18/12/2026, decisão do Marcelo: regra B, a do Israel): repasse ao parceiro = % dele sobre o RESULTADO da obra
+ *    (receitas − despesas pela Parametrização de parceiro), pago no mês seguinte. Sem copiar nem mudar o código do Israel:
+ *    um objeto à parte (Object.create(OrcamentoRepassesApp)) roda o montarDfc dele com as linhas deste ciclo (carteira,
+ *    vendas novas e impostos daqui + despesas das áreas nos documentos que valem). Conferido: com as linhas do orçamento V1
+ *    o objeto à parte dá o mesmo repasse da aba Repasses nas 12 parcerias. Sociedades (distribuição aos sócios) ficam para a
+ *    etapa 4. Janeiro (resultado de dezembro do ano anterior) fica fora.
+ * Próximas etapas:
  * distribuição (cadastro de caixa mínimo) e "Lançar no orçamento" (linhas travadas, como a folha de Pessoas).
  * Permissão: sub_orion_novo_resultado_acessar (administrador sempre).
  */
@@ -26,7 +32,7 @@
   const TAB = 'orion-novo-resultado';
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const ABAS = [['previa', 'Prévia por empresa'], ['carteira', 'Carteira'], ['vendas', 'Vendas novas'], ['impostos', 'Impostos'], ['repasse', 'Repasse de parceria'], ['distribuicao', 'Distribuição e caixa mínimo'], ['premissas', 'Premissas']];
-  const ETAPA = { repasse: 3, distribuicao: 4, premissas: 5 };
+  const ETAPA = { distribuicao: 4, premissas: 5 };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function ehAdmin() { try { return typeof window.isCrmSuperAdmin === 'function' && !!window.isCrmSuperAdmin(); } catch (e) { return false; } }
   function temPerm(k) { try { return typeof window.hasCrmPerm === 'function' && !!window.hasCrmPerm(k); } catch (e) { return false; } }
@@ -122,6 +128,8 @@
         R.vendas = await this.vendasNovas(c);
         this.passo = 'Calculando os impostos (Lucro Presumido, alíquotas da tela Fiscal)…'; this.render();
         R.imp = this.impostos(R);
+        this.passo = 'Calculando o repasse de parceria (regra da aba Repasses, Parametrização de parceiro)…'; this.render();
+        R.rep = await this.repasses(R, c);
       } catch (e) { this.erro = e.message || String(e); }
       this.calculando = false; this.passo = ''; this.render();
     },
@@ -178,6 +186,58 @@
       return out;
     },
 
+    /** Parcerias da Parametrização de parceiro, lidas do banco sem gravar nada (o loadItems da tela dela pode gravar). */
+    async parcerias() {
+      if (this._parts) return this._parts;
+      const P = window.ParametrizacaoParceiroApp;
+      if (!P || !window.DadosNucleo) throw new Error('A Parametrização de parceiro não carregou.');
+      const snap = await window.DadosNucleo.lerConfig('partner_parametrizations');
+      const raw = snap.exists() ? snap.data().list : null;
+      const lista = (typeof raw === 'string' ? JSON.parse(raw) : raw) || [];
+      this._parts = lista.map((p) => (P.normalizeItem ? P.normalizeItem(JSON.parse(JSON.stringify(p))) : p));
+      return this._parts;
+    },
+    /** Repasse por parceria pela regra do Israel (montarDfc num objeto à parte), com as linhas deste ciclo. */
+    async repasses(R, c) {
+      const out = { cards: [], erro: '', despesasDocs: 0 };
+      try {
+        if (window.crmCarregarGrupoSobDemanda) await window.crmCarregarGrupoSobDemanda('orcamento');
+        const Rep = window.OrcamentoRepassesApp, P = window.ParametrizacaoParceiroApp;
+        if (!Rep || !Rep.montarDfc || !P) throw new Error('A regra de repasse (aba Repasses) não carregou.');
+        const parts = await this.parcerias();
+        const Lc = L(), docs = (Lc.valendo ? Lc.valendo(this.D.docs) : this.D.docs).filter((d) => d.cicloId === c.id && d.tipo === 'DESPESAS');
+        out.despesasDocs = docs.length;
+        const desp = [];
+        docs.forEach((d) => (d.linhas || []).forEach((l) => desp.push(l)));
+        const linhas = {};
+        const linhasDe = (e) => {
+          e = String(e);
+          if (linhas[e]) return linhas[e];
+          const E = R.emp[e] || {}, I = (R.imp && R.imp.emp[e]) || {}, cart = {}, vend = {};
+          if (E.a) Object.entries(E.a.porCc).forEach(([cc, o]) => { cart[cc] = o.tot; });
+          ((R.vendas && R.vendas.lista) || []).filter((x) => x.emp === e).forEach((x) => { vend[x.cc] = x.r.total; });
+          linhas[e] = K().linhasRepasse({ e, cart, vendas: vend, imp: I.porCc || {}, despesas: desp.filter((l) => this.empDoCc(l.cc) === e) });
+          return linhas[e];
+        };
+        const H = Object.create(Rep);
+        H.selectedCompanyIds = []; H.linhasDaEmpresa = linhasDe; H.linhasDez2026 = () => [];
+        const emps = new Set(Object.keys(R.emp));
+        const salvo = P.items;
+        P.items = parts; // OrcEst.parcerias() lê daqui (lucro da empresa 13 na 12); volta no finally
+        try {
+          parts.forEach((p, i) => {
+            if (!emps.has(String(p.companyId))) return;
+            const card = H.montarDfc(p, linhasDe(p.companyId), i);
+            const cent = (a) => (a || []).map((v) => Math.round((Number(v) || 0) * 100));
+            out.cards.push({ id: card.id, nome: card.nome, emp: String(card.companyId), kind: card.kind, sociedade: card.sociedade,
+              resultado: cent(card.variacao), dist: card.distribuicao.map((r) => ({ id: r.id, nome: r.nome, m: cent(r.m) })),
+              pessoas: (card.pessoas || []).map((x) => ({ nome: x.nome, pct: x.pct, m: cent(x.m) })) });
+          });
+        } finally { P.items = salvo; }
+      } catch (e) { out.erro = e.message || String(e); }
+      return out;
+    },
+
     // ---------- números por empresa ----------
     /** Carteira de uma empresa no ano (12 meses), na visão escolhida. */
     cartEmp(e) {
@@ -195,6 +255,12 @@
       const I = this.R && this.R.imp && this.R.imp.emp[e];
       if (!I) return z();
       return K().somaV(Object.entries(I.porCc).flatMap(([cc, o]) => (q ? [o[q]] : [o.pc, o.ic]).map((a) => (this.visao === 'emp' ? a.map((v) => Math.round(v * CP().percCc(cc).p)) : a))));
+    },
+    /** Repasse aos parceiros de uma empresa (12 meses, positivo = pago ao parceiro), sem as sociedades (etapa 4). */
+    repEmp(e) {
+      const Rr = this.R && this.R.rep;
+      if (!Rr) return z();
+      return K().somaV(Rr.cards.filter((x) => x.emp === String(e) && !x.sociedade).flatMap((x) => x.dist.map((r) => r.m)));
     },
     empsComDado() {
       const R = this.R; if (!R) return [];
@@ -229,6 +295,7 @@
       else if (this.aba === 'carteira') corpo += this.htmlCarteira();
       else if (this.aba === 'vendas') corpo += this.htmlVendas();
       else if (this.aba === 'impostos') corpo += this.htmlImpostos();
+      else if (this.aba === 'repasse') corpo += this.htmlRepasse();
       else corpo += this.htmlPrevia();
       root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${abas}${barra}${corpo}</div>`;
       if (window.MlSelectUnico && document.getElementById('nrs-emp')) window.MlSelectUnico.bind('nrs-emp', { onSelect: (id) => this.setEmp(id === 'TODAS' ? '' : String(id)) });
@@ -250,26 +317,27 @@
 
     htmlPrevia() {
       const emps = this.empsComDado(), visT = this.visao === 'emp' ? 'parte da empresa' : '100%';
-      let tC = z(), tV = z(), tI = z();
+      let tC = z(), tV = z(), tI = z(), tR = z();
+      const tot = this.visao === 'tot';
       const linhas = emps.map((e) => {
-        const E = this.R.emp[e], cart = this.cartEmp(e), vend = this.vendasEmp(e), imp = this.impEmp(e);
-        cart.forEach((v, i) => { tC[i] += v; }); vend.forEach((v, i) => { tV[i] += v; }); imp.forEach((v, i) => { tI[i] += v; });
-        const ent = cart.map((v, i) => v + vend[i] - imp[i]), ab = this.abertos.has(e);
+        const E = this.R.emp[e], cart = this.cartEmp(e), vend = this.vendasEmp(e), imp = this.impEmp(e), rp = this.repEmp(e);
+        cart.forEach((v, i) => { tC[i] += v; }); vend.forEach((v, i) => { tV[i] += v; }); imp.forEach((v, i) => { tI[i] += v; }); rp.forEach((v, i) => { tR[i] += v; });
+        const ent = cart.map((v, i) => v + vend[i] - imp[i] - (tot ? rp[i] : 0)), ab = this.abertos.has(e);
         const erro = E && E.erro ? `<tr><td colspan="14" style="color:#b91c1c;white-space:normal">Carteira não lida: ${esc(E.erro)}</td></tr>` : '';
         return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))}</td>${this.tdsMeses(ent)}</tr>${ab ? `${erro}
           <tr class="nrs-sub"><td>Carteira (parcelas a receber + correção)</td>${this.tdsMeses(cart)}</tr>
           <tr class="nrs-sub"><td>Vendas novas (Vendas e distratos que vale)</td>${this.tdsMeses(vend)}</tr>
           <tr class="nrs-sub"><td>(−) Impostos: PIS, COFINS, IRPJ, CSLL</td>${this.tdsMeses(imp, true)}</tr>
-          <tr class="nrs-sub nrs-prox"><td>(−) Repasse de parceria</td><td colspan="13">etapa 3</td></tr>
+          <tr class="nrs-sub"${tot ? '' : ' style="color:#94a3b8"'}><td title="${tot ? '' : 'Na visão parte da empresa a parte do parceiro já está fora (% ML do centro): o repasse aparece só para conferência e não é descontado.'}">(−) Repasse de parceria${tot ? '' : ' (só conferência)'}</td>${this.tdsMeses(rp, true)}</tr>
           <tr class="nrs-sub nrs-prox"><td>(−) Distribuição de lucro / (+) aporte</td><td colspan="13">etapa 4</td></tr>` : ''}`;
       }).join('');
       const kp = (v, t) => `<div class="nct-kpi"><b>${v}</b><span>${t}</span></div>`;
-      const cards = `<div class="nct-kpis">${kp(fm(soma(tC)), 'carteira a receber no ano (R$ mil)')}${kp(fm(soma(tV)), 'vendas novas no ano (R$ mil)')}${kp(fm(-soma(tI)), 'impostos no ano (R$ mil)')}${kp('etapa 3', 'repasse aos parceiros')}${kp('etapa 4', 'distribuição / aporte')}</div>`;
+      const cards = `<div class="nct-kpis">${kp(fm(soma(tC)), 'carteira a receber no ano (R$ mil)')}${kp(fm(soma(tV)), 'vendas novas no ano (R$ mil)')}${kp(fm(-soma(tI)), 'impostos no ano (R$ mil)')}${kp(fm(-soma(tR)), 'repasse aos parceiros no ano (R$ mil)')}${kp('etapa 4', 'distribuição / aporte')}</div>`;
       return `${cards}<div class="cc-scroll" style="max-height:62vh"><table class="cc-table nrs-tab">${this.colgroup()}
-        <thead><tr><th>Entradas menos impostos, por empresa · R$ mil · ${visT}</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
+        <thead><tr><th>${tot ? 'Entradas menos impostos e repasse' : 'Entradas menos impostos'}, por empresa · R$ mil · ${visT}</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
         <tbody>${linhas || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhuma empresa com carteira ou vendas novas no ano do ciclo.</td></tr>'}</tbody>
-        <tfoot><tr class="nrs-tot"><td>Total (carteira + vendas novas − impostos)</td>${this.tdsMeses(tC.map((v, i) => v + tV[i] - tI[i]))}</tr></tfoot></table></div>
-        <div class="onc-mini" style="margin-top:6px">Clique na empresa para abrir as linhas. Repasse e distribuição entram nas próximas etapas, cada uma com imagem da tela antes.</div>${this.avisoTrav()}`;
+        <tfoot><tr class="nrs-tot"><td>Total (carteira + vendas novas − impostos${tot ? ' − repasse' : ''})</td>${this.tdsMeses(tC.map((v, i) => v + tV[i] - tI[i] - (tot ? tR[i] : 0)))}</tr></tfoot></table></div>
+        <div class="onc-mini" style="margin-top:6px">Clique na empresa para abrir as linhas. ${tot ? '' : 'Na visão "parte da empresa" a parte do parceiro já está fora pelo % ML do centro: o repasse aparece só para conferência. '}A distribuição entra na próxima etapa, com imagem da tela antes.</div>${this.avisoTrav()}`;
     },
 
     htmlCarteira() {
@@ -353,9 +421,31 @@
         ${this.avisoTrav()}`;
     },
 
+    htmlRepasse() {
+      const Rr = this.R.rep;
+      if (!Rr) return '<div class="onc-aviso is-info">Repasse ainda não calculado: clique em Calcular de novo.</div>';
+      if (Rr.erro) return `<div class="onc-aviso is-erro">${esc(Rr.erro)}</div>`;
+      const cards = Rr.cards.filter((x) => !this.emp || x.emp === this.emp);
+      const rep = cards.filter((x) => !x.sociedade), soc = cards.filter((x) => x.sociedade);
+      const KIND = { parceria: 'parceria', mista: 'mista', sociedade: 'sociedade' };
+      let tot = z();
+      const linhas = rep.map((x) => {
+        const t = K().somaV(x.dist.map((r) => r.m)); t.forEach((v, i) => { tot[i] += v; });
+        const ab = this.abertos.has('r' + x.id);
+        return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('r${esc(x.id)}')"><td title="${esc(x.nome)} · ${esc(this.nomeEmp(x.emp))}">${ab ? '▾' : '▸'} ${esc(x.nome)} <span style="font-weight:400">· ${esc(x.emp + ' ' + this.nomeEmp(x.emp))} · ${KIND[x.kind] || x.kind}</span></td>${this.tdsMeses(t, true)}</tr>
+          ${ab ? `<tr class="nrs-sub"><td style="color:#64748b">Resultado da obra na regra (pago no mês seguinte)</td>${x.resultado.map((v) => `<td class="is-right" style="color:#64748b">${fm(v)}</td>`).join('')}<td class="is-right" style="color:#64748b">${fm(soma(x.resultado))}</td></tr>
+          ${x.dist.map((r) => `<tr class="nrs-sub"><td title="${esc(r.id + ' ' + r.nome)}">${esc(r.id)} ${esc(r.nome)}</td>${this.tdsMeses(r.m, true)}</tr>`).join('')}` : ''}`;
+      }).join('');
+      const socTxt = soc.length ? `<div class="onc-mini" style="margin-top:6px;white-space:normal">Sociedades (distribuição aos sócios, entram na etapa 4): ${soc.map((x) => esc(x.nome + ' · empresa ' + x.emp)).join('; ')}.</div>` : '';
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Regra da aba Repasses do Israel (Orçamento › Estimativas), sem mudar o código dele: para cada parceria da Parametrização de parceiro, o resultado dos centros da obra (receitas − despesas, com o % do parceiro e as contas que entram na parceria) é repassado no mês seguinte. Linhas usadas: carteira, vendas novas e impostos desta tela, mais as despesas das áreas nos documentos de despesas que valem no ciclo (${Rr.despesasDocs} documento(s)). Os documentos de receitas digitados à mão não entram (a carteira e as vendas daqui os substituem). <b>Janeiro</b> paga o resultado de dezembro do ano anterior, que não está neste ciclo: fica fora. Valor positivo = pago ao parceiro; negativo = resultado negativo da obra no mês.</div>
+        <div class="cc-scroll" style="max-height:60vh"><table class="cc-table nrs-tab">${this.colgroup()}
+        <thead><tr><th>Repasse aos parceiros · R$ mil · 100% (mês do pagamento)</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhuma parceria nas empresas calculadas.</td></tr>'}</tbody>
+        <tfoot><tr class="nrs-tot"><td>Total repassado</td>${this.tdsMeses(tot, true)}</tr></tfoot></table></div>${socTxt}${this.avisoTrav()}`;
+    },
+
     htmlProxima(aba) {
       const txt = {
-        repasse: 'A parte dos parceiros e terrenistas pela Parametrização de parceiro (mesma regra da aba "Repasses" do Israel), com o resultado de cada mês repassado no mês seguinte.',
         distribuicao: 'Distribuição de lucro ou aporte de cada empresa pelo cadastro de caixa mínimo e dividendos (Parametrização de parceiro › Caixa mínimo).',
         premissas: 'Para qual departamento vai cada linha no orçamento, inadimplência opcional por empresa (vazia = 0%) e o botão "Lançar no orçamento", com as linhas travadas como a folha de Pessoas.'
       }[aba];

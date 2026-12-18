@@ -69,5 +69,22 @@
     return out;
   }
 
-  return { carteiraAno, somaV, basesImposto, impostosAno };
+  /**
+   * Linhas no formato do orçamento do Israel ({ e, cc, conta, cn, m[12] em reais }) para a regra de repasse dele
+   * (OrcamentoRepassesApp.montarDfc), de UMA empresa: carteira e vendas novas (100%) na conta de venda de lotes, impostos
+   * nas contas de PIS e IRPJ (o grupo da Visão DFC é o que conta) e as despesas das áreas (linhas dos documentos de despesas
+   * que valem no ciclo, sem as que este módulo mesmo lançar: origem "resultado").
+   * o: { e, cart: { cc: c[12] }, vendas: { cc: c[12] }, imp: { cc: { pc[12], ic[12] } }, despesas: [{ cc, plano, m[12] }] }, em centavos.
+   */
+  function linhasRepasse(o) {
+    const out = [], r = (a) => (a || []).slice(0, 12).map((v) => (Number(v) || 0) / 100), tem = (a) => (a || []).some((v) => v);
+    const add = (cc, conta, cn, a) => { if (tem(a)) out.push({ e: String(o.e), cc: String(cc), conta, cn, m: r(a) }); };
+    Object.entries(o.cart || {}).forEach(([cc, a]) => add(cc, '1.01.01.01', 'Receita de Venda de Lotes (carteira)', a));
+    Object.entries(o.vendas || {}).forEach(([cc, a]) => add(cc, '1.01.01.01', 'Receita de Venda de Lotes (vendas novas)', a));
+    Object.entries(o.imp || {}).forEach(([cc, x]) => { add(cc, '2.04.01.01', 'PIS e COFINS', x.pc); add(cc, '2.04.01.03', 'IRPJ e CSLL', x.ic); });
+    (o.despesas || []).forEach((l) => { if (l.origem !== 'resultado') add(l.cc, String(l.plano || ''), l.obs || '', l.m); });
+    return out;
+  }
+
+  return { carteiraAno, somaV, basesImposto, impostosAno, linhasRepasse };
 });
