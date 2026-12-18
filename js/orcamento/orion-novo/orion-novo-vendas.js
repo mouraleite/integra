@@ -187,7 +187,14 @@
       const hist = (a.historico || []).slice(-1)[0];
       const devolvido = hist && hist.para === 'Rascunho' && hist.de === 'Em aprovação';
       const trav = this.mesesTravados();
-      let corpo = this.htmlEdicaoVendas().split('OrionOrcamentosApp.').join('OrionNovoVendasApp.').replace('Salvar orçamento', 'Salvar').replace(/>Cancelar</, '>Voltar<');
+      // o "Cancelar" de baixo fazia o mesmo que o "‹ Voltar" de cima: sai (18/12/2026, checagem das abas)
+      let corpo = this.htmlEdicaoVendas().split('OrionOrcamentosApp.').join('OrionNovoVendasApp.').replace('Salvar orçamento', 'Salvar')
+        .replace(/<button type="button" class="btn btn-secondary" onclick="OrionNovoVendasApp\.cancelarEdicao\(\)">Cancelar<\/button>\s*/, '');
+      // Vendas líquidas, Kardex e Receita só mostram: sem a barra de incluir linha (empreendimento, plano, distrato, Incluir linha)
+      if (['vendas', 'distratos'].indexOf(e.abaVendas || 'vendas') < 0) {
+        const ib = corpo.indexOf('id="og-busca-v"'), i0 = ib >= 0 ? corpo.indexOf('</div>', ib) + 6 : -1, i1 = corpo.indexOf('Incluir linha</button>');
+        if (i0 > 5 && i1 > i0) corpo = corpo.slice(0, i0) + corpo.slice(i1 + 'Incluir linha</button>'.length);
+      }
       const r = resumo(C.gradeParaVendas(e.grade, Number(a.ano)));
       return `<div class="nlc-cab"><button type="button" class="btn btn-outline" style="height:36px" onclick="OrionNovoLancamentoApp.voltar()">‹ Voltar</button>
           <span class="nlc-tit">${esc(a.departamento.nome)} · Vendas e distratos</span>${Lc.htmlVersaoCab ? Lc.htmlVersaoCab(a) : ''}<span>${esc(Lc.ciclo(a.cicloId) ? Ci.rotulo(Lc.ciclo(a.cicloId)) : a.ciclo)}</span>${Lc.seloStatus(a.status)}
