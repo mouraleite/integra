@@ -1057,10 +1057,46 @@ const HomeDashboard = {
     }
   },
 
+  // 17/12/2026: clique durante uma carga não fica mudo; trava presa há mais de 60 s se solta.
+  avisoCarga(txt) {
+    const box = document.getElementById('home-op-load-data-container');
+    let m = document.getElementById('home-op-load-motivo');
+    if (box && !m) { m = document.createElement('p'); m.id = 'home-op-load-motivo'; m.style.cssText = 'margin:12px auto 0;max-width:560px;color:#b45309;font-size:0.85rem;line-height:1.5;'; box.appendChild(m); }
+    if (m) m.textContent = txt;
+  },
+
   async loadData() {
-    if (this._carregandoFila) return;
+    if (this._carregandoFila && Date.now() - (this._carregandoDesde || 0) < 60000) {
+      const btn = document.querySelector('#home-op-load-data-container button');
+      if (btn) btn.innerHTML = '<i data-lucide="loader-2" class="spin" style="width: 18px; margin-right: 8px;"></i> Carregando...';
+      this.avisoCarga('Ainda carregando a fila, aguarde alguns segundos.');
+      return;
+    }
     this._carregandoFila = true;
+    this._carregandoDesde = Date.now();
     try { await this._loadData(); } finally { this._carregandoFila = false; }
+  },
+
+  // 17/12/2026: a Home lê a fila pronta do dia direto (rápido) e desenha na hora; a fila completa da Cobrança
+  // (loadDashboardData) completa em segundo plano. Antes a Home esperava a fila completa e podia ficar presa.
+  async filaProntaDireta() {
+    if (typeof window.carregarFilaProntaDoDia !== "function") return false;
+    let rows = null;
+    try {
+      rows = await Promise.race([window.carregarFilaProntaDoDia(), new Promise((ok) => setTimeout(() => ok(null), 20000))]);
+    } catch (e) { window._filaUltimoErro = String((e && e.message) || e).slice(0, 200); rows = null; }
+    if (!Array.isArray(rows) || !rows.length) return false;
+    window.rawClientList = rows.slice();
+    if (typeof loadDashboardData === "function" && !window._isDefaultersLoading && !this._completando) {
+      this._completando = true;
+      Promise.resolve().then(() => loadDashboardData(false)).catch((e) => console.warn('[Fila] Completar em segundo plano', e))
+        .finally(() => {
+          this._completando = false;
+          const aberta = document.getElementById('home-operador-container');
+          if (aberta && aberta.style.display !== 'none' && this.aba === 'cobranca' && window.rawClientList && window.rawClientList.length) this.init();
+        });
+    }
+    return true;
   },
 
   async _loadData() {
@@ -1068,9 +1104,11 @@ const HomeDashboard = {
     if (btn) btn.innerHTML = '<i data-lucide="loader-2" class="spin" style="width: 18px; margin-right: 8px;"></i> Carregando...';
     const motivo = document.getElementById('home-op-load-motivo');
     if (motivo) motivo.textContent = '';
-    
+
     try {
-      if (typeof loadDashboardData === "function") {
+      if (await this.filaProntaDireta()) {
+        // pronto: a Home desenha abaixo com a fila do dia.
+      } else if (typeof loadDashboardData === "function") {
         // 15/12/2026: carga anterior ainda rodando: espera ela (até 90 s) em vez de voltar na hora sem nada.
         let espera = 0;
         while (window._isDefaultersLoading && espera < 90) { await new Promise((r) => setTimeout(r, 1000)); espera++; }
