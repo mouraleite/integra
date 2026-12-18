@@ -294,8 +294,10 @@
       }
       sheets.disabled = result.length === 0;
       status.textContent = result.length ? 'Selecione uma planilha de orçamento.' : 'Nenhuma planilha de orçamento encontrada.';
-      if (result.length === 1) {
-        sheets.selectedIndex = 1;
+      // Aprovação usa a planilha 1 (Custos Projetos e Regularizações), como o painel do Power BI e o Resumo.
+      const preferred = result.length === 1 ? result[0] : result.find(sheet => Number(sheet.id) === 1);
+      if (preferred) {
+        sheets.value = String(preferred.id);
         consultar.disabled = false;
         await loadItems();
       }
