@@ -7,9 +7,9 @@
   const D = cfg.dados();
   // Regra dos concluídos sempre pela etapa de doação do planejamento da Aprovação (unidade 1).
   const DA = window.AprovacaoDados;
-  const painel = document.getElementById('projetos-aprovacao-consolidado');
-  const aba = document.getElementById('projetos-aprovacao-abrir-consolidado');
-  const obra = document.getElementById('projetos-planejamento-obra');
+  const painel = document.getElementById(cfg.id('projetos-aprovacao-consolidado'));
+  const aba = document.getElementById(cfg.id('projetos-aprovacao-abrir-consolidado'));
+  const obra = document.getElementById(cfg.id('projetos-planejamento-obra'));
   if (!D?.calculo || !painel || !aba || !obra) return;
 
   const el = id => document.getElementById(cfg.id(id));
@@ -364,6 +364,7 @@
       const fila = [...projetos.filter(p => p.id), ...candidatos];
       const totalFila = fila.length;
       let feitos = 0;
+      let semPlanejamento = 0;
       const proximo = async () => {
         while (fila.length && atual === execucao) {
           const p = fila.shift();
@@ -387,7 +388,14 @@
             p.resultado = { erro };
           }
           if (atual !== execucao) return;
-          if (!candidato) preencherLinha(p);
+          if (!candidato && C.soComPlanejamento && p.resultado?.semPlanejamento) {
+            // Doação: projeto sem planejamento na unidade 10 fica fora, como no Power BI.
+            p.linha.remove();
+            projetos.splice(projetos.indexOf(p), 1);
+            semPlanejamento += 1;
+            atualizarCartoes();
+            aplicarFiltroProjeto();
+          } else if (!candidato) preencherLinha(p);
           else if (p.fica) {
             projetos.push(p);
             projetos.sort((a, b) => ORDEM.indexOf(a.grupo) - ORDEM.indexOf(b.grupo) || (a.id ?? 0) - (b.id ?? 0));
@@ -406,10 +414,16 @@
       await Promise.all([proximo(), proximo()]);
       if (atual !== execucao) return;
       desenharGrafico();
+      if (C.soComPlanejamento) {
+        // O seletor da Doação fica só com os projetos do Consolidado, como no Power BI.
+        const ids = new Set(projetos.map(p => String(p.id)));
+        for (const opcao of [...obra.options]) if (opcao.value && !ids.has(opcao.value)) opcao.remove();
+      }
       const falhas = projetos.filter(p => p.resultado?.erro).length;
       const parciais = projetos.filter(p => p.resultado?.parcial).length;
       const concluidosFora = candidatos.length - projetos.filter(p => p.grupo === 'CONCLUIDO').length;
       status.textContent = projetos.length + ' projetos.'
+        + (semPlanejamento ? ' ' + semPlanejamento + ' em Obra ou Doação sem planejamento na unidade construtiva ' + cfg.unidade + ' (fora).' : '')
         + (concluidosFora ? ' ' + concluidosFora + ' concluídos fora (doação terminada há mais de 1 ano ou sem a etapa de doação no Sienge).' : '')
         + (falhas ? ' ' + falhas + ' não puderam ser lidos no Sienge (clique em Atualizar para tentar de novo).' : '')
         + (parciais ? ' ' + parciais + ' com medições incompletas.' : '');
@@ -426,6 +440,13 @@
   aba.addEventListener('click', () => setTimeout(() => carregar(false), 0));
   atualizar.addEventListener('click', () => carregar(true));
   obra.addEventListener('change', () => { if (projetos.length) aplicarFiltroProjeto(); });
+  // A Doação abre no Consolidado: carrega ao entrar no painel.
+  const iniciar = window[cfg.iniciar];
+  window[cfg.iniciar] = function (...argumentos) {
+    const r = iniciar?.apply(this, argumentos);
+    setTimeout(() => carregar(false), 0);
+    return r;
+  };
   }
 
   window.ProjetosPaineis.forEach(montar);

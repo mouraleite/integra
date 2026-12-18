@@ -50,7 +50,9 @@
         // A Tabela de Projetos ainda não tem as datas realizadas das doações: se ganhar estes campos,
         // a data realizada aparece em verde, como na Aprovação.
         realizados: ['tvo', 'lo', 'energia', 'aguaEsgoto', 'hipoteca'],
-        grafico: 'histograma'
+        grafico: 'histograma',
+        // Só projetos com planejamento na unidade 10; o seletor fica com os mesmos projetos.
+        soComPlanejamento: true
       },
       // Na Doação toda etapa é um marco (TVO, LO, energia, água e esgoto, baixas).
       etapaComMarco: () => true
