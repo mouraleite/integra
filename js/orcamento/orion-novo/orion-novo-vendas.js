@@ -194,6 +194,11 @@
       if (['vendas', 'distratos'].indexOf(e.abaVendas || 'vendas') < 0) {
         const ib = corpo.indexOf('id="og-busca-v"'), i0 = ib >= 0 ? corpo.indexOf('</div>', ib) + 6 : -1, i1 = corpo.indexOf('Incluir linha</button>');
         if (i0 > 5 && i1 > i0) corpo = corpo.slice(0, i0) + corpo.slice(i1 + 'Incluir linha</button>'.length);
+      } else {
+        // a aba diz o que é a linha: sem a caixa "distrato" (marcada na aba de vendas, a linha sumia da tela) (18/12/2026)
+        const ehDist = e.abaVendas === 'distratos';
+        corpo = corpo.replace(/<label[^>]*><input type="checkbox" id="oo-nv-dist"[^>]*> distrato<\/label>/, `<input type="hidden" id="oo-nv-dist"${ehDist ? ' checked' : ''}>`)
+          .replace('>Incluir linha</button>', `>${ehDist ? 'Incluir distrato' : 'Incluir venda'}</button>`);
       }
       const r = resumo(C.gradeParaVendas(e.grade, Number(a.ano)));
       return `<div class="nlc-cab"><button type="button" class="btn btn-outline" style="height:36px" onclick="OrionNovoLancamentoApp.voltar()">‹ Voltar</button>

@@ -499,7 +499,7 @@
           ${D.meus.length > 1 ? `<label>Departamento<select onchange="OrionNovoLancamentoApp.filtroDep=this.value;OrionNovoLancamentoApp.render()"><option value="">Todos os meus</option>
             ${D.meus.map((d) => `<option value="${esc(d.id)}"${String(d.id) === this.filtroDep ? ' selected' : ''}>${esc(d.nome)}</option>`).join('')}</select></label>` : ''}
           <span class="onc-esp"></span>
-          ${window.OrionNovoPremissas && ciclosVis.length ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.abrirPremissas()" title="Encargos, benefícios e dissídio, preenchidos por Pessoas">Premissas de pessoal</button>` : ''}
+          ${'' /* Premissas de pessoal saiu daqui: fica só no menu de Pessoas (decisão do Marcelo, 18/12/2026) */}
           <button type="button" class="btn btn-primary cc-atualizar" onclick="OrionNovoLancamentoApp.carregar()"><i data-lucide="refresh-cw"></i> Atualizar</button>
           ${this.podeVer() ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.${podeNovo ? 'iniciarNovo' : 'porQueSemNovo'}()"><i data-lucide="plus"></i> Novo lançamento</button>` : ''}
         </div>
