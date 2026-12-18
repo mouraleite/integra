@@ -17,10 +17,14 @@
   const canvasRegistro = el('projetos-consolidado-registro');
   const corpo = el('projetos-consolidado-tabela').querySelector('tbody');
 
-  // Só os projetos ativos (pedido da Isabella, 18/12/2026): concluídos ficam de fora.
-  const ORDEM = ['STANDBY', 'APROVACAO', 'OBRA', 'DOACAO'];
-  const NOMES = { STANDBY: 'STANDBY', APROVACAO: 'APROVAÇÃO', OBRA: 'OBRA', DOACAO: 'DOAÇÃO' };
+  // Pedido da Isabella (18/12/2026): Standby, Aprovação, Obra e Doação; concluídos só enquanto não fez
+  // 1 ano desde a última tarefa de doação (etapa "Doações e as built" do planejamento no Sienge).
+  const ORDEM = ['STANDBY', 'APROVACAO', 'OBRA', 'DOACAO', 'CONCLUIDO'];
+  const NOMES = { STANDBY: 'STANDBY', APROVACAO: 'APROVAÇÃO', OBRA: 'OBRA', DOACAO: 'DOAÇÃO', CONCLUIDO: 'CONCLUÍDO' };
+  const UM_ANO_MS = 365 * 86400000;
   const COLUNAS_MARCO = ['APROVACAO PREVIA', 'GRAPROHAB', 'APROVACAO FINAL', 'REGISTRO', 'FORMALIZACOES'];
+  // Datas realizadas dos marcos na Tabela de Projetos do SharePoint (copiada no Landbank do Integra).
+  const CAMPOS_REALIZADO = ['aprovacaoPrevia', 'graprohab', 'aprovacaoFinal', 'registro', 'formalizacao'];
   const diaMs = 86400000;
   const hojeTexto = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
   const pct = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
@@ -64,8 +68,11 @@
       const ultimo = entradas.filter(t => !children.has(t) && marco(t.description) && descende(t, etapa)).at(-1);
       return ultimo ? { data: ultimo.task.finishDate, feito: ultimo.measured >= 100, tarefa: ultimo.description } : null;
     });
+    const etapaDoacao = entradas.filter(e => e.level === 2 && /^DOAC/.test(D.calculo.etapaPlanejamento(e.description))).at(-1);
+    const fimDoacao = etapaDoacao && Number.isFinite(etapaDoacao.finish) ? etapaDoacao.finish : null;
     return {
       previsto, medido,
+      doacao: etapaDoacao ? { fim: fimDoacao, feita: etapaDoacao.measured >= 100 } : null,
       idp: Number.isFinite(medido) && previsto > 0 ? medido / previsto : null,
       marcos,
       parcial: Boolean(medicoes.itemError)
@@ -86,13 +93,35 @@
     return c;
   }
 
+  function preencherMarcos(linha, p, marcos) {
+    COLUNAS_MARCO.forEach((_, i) => {
+      const c = linha.insertCell();
+      const realizado = p.realizados?.[i];
+      const m = marcos?.[i];
+      if (realizado) {
+        c.className = 'is-center consol-feito';
+        c.textContent = data(realizado);
+        c.title = 'Realizado (Tabela de Projetos)';
+      } else {
+        c.className = 'is-center' + (m?.feito ? ' consol-feito' : '');
+        c.textContent = m ? data(m.data) : '';
+        if (m) c.title = (m.feito ? 'Concluído no Sienge: ' : 'Planejado no Sienge: ') + String(m.tarefa).replace(/^\s*[-–—]\s*/, '');
+      }
+    });
+  }
+
+  function dataRegistro(p) {
+    return p.realizados?.[3] || p.resultado?.marcos?.[3]?.data || '';
+  }
+
   function preencherLinha(p) {
     const linha = p.linha;
     while (linha.cells.length > 4) linha.deleteCell(4);
     const r = p.resultado;
     if (!r || r.erro || r.semPlanejamento || r.carregando) {
+      preencherMarcos(linha, p, null);
       const c = linha.insertCell();
-      c.colSpan = 10;
+      c.colSpan = 5;
       c.className = 'consol-aviso';
       c.textContent = r?.carregando ? 'Consultando o Sienge…'
         : r?.semPlanejamento ? 'Sem planejamento no Sienge (unidade construtiva 1).'
@@ -100,12 +129,7 @@
             : p.id ? 'Aguardando a consulta…' : 'Sem ID do Sienge no Landbank.';
       return;
     }
-    for (const m of r.marcos) {
-      const c = linha.insertCell();
-      c.className = 'is-center' + (m?.feito ? ' consol-feito' : '');
-      c.textContent = m ? data(m.data) : '';
-      if (m) c.title = (m.feito ? 'Concluído: ' : 'Previsto: ') + String(m.tarefa).replace(/^\s*[-–—]\s*/, '');
-    }
+    preencherMarcos(linha, p, r.marcos);
     linha.append(celulaBarra(r.previsto, 'is-previsto'), celulaBarra(r.medido, 'is-medido'));
     const cIdp = linha.insertCell();
     cIdp.className = 'is-num';
@@ -153,7 +177,7 @@
     if (!window.Chart) return;
     const porMes = new Map();
     for (const p of projetos) {
-      const d = /^(\d{4})-(\d{2})/.exec(p.resultado?.marcos?.[3]?.data || '');
+      const d = /^(\d{4})-(\d{2})/.exec(dataRegistro(p));
       if (d) porMes.set(d[1] + '-' + d[2], (porMes.get(d[1] + '-' + d[2]) || 0) + 1);
     }
     const meses = [...porMes.keys()].sort();
@@ -193,6 +217,34 @@
     }
   }
 
+  function concluidoFica(r) {
+    const hoje = Date.parse(hojeTexto.format(new Date()));
+    if (!r?.doacao) return false;
+    if (!r.doacao.feita) return true;
+    return Number.isFinite(r.doacao.fim) && hoje - r.doacao.fim < UM_ANO_MS;
+  }
+
+  function criarLinha(p) {
+    const linha = corpo.insertRow();
+    linha.className = 'consol-grupo-' + p.grupo.toLowerCase();
+    linha.insertCell().className = 'consol-status-cel';
+    linha.insertCell().textContent = p.id ?? '—';
+    const nome = linha.insertCell();
+    nome.textContent = p.nome || '—';
+    nome.title = p.nome;
+    const tipo = linha.insertCell();
+    tipo.className = 'is-center';
+    tipo.textContent = p.tipologia || '—';
+    p.linha = linha;
+    preencherLinha(p);
+  }
+
+  function atualizarCartoes() {
+    totalProjetos.textContent = String(projetos.length);
+    totalMunicipios.textContent = String(new Set(projetos.map(p => normal(p.municipio)).filter(Boolean)).size);
+    desenharStatus();
+  }
+
   async function carregar(forcar) {
     if (painel.hidden || (carregado && !forcar) || !window.hasCrmPerm('mod_projetos')) return;
     const atual = ++execucao;
@@ -209,39 +261,34 @@
           nome: t.nomeSienge || t.nomeAprovacao || '',
           municipio: String(t.municipio ?? '').trim(),
           tipologia: String(t.tipologia ?? '').toUpperCase(),
+          realizados: CAMPOS_REALIZADO.map(campo => (typeof t[campo] === 'string' ? t[campo] : '')),
           grupo: ORDEM.find(s => etapa.replace(/[\s-]+/g, '').startsWith(s)) || null
         };
-      }).filter(p => p.grupo).sort((a, b) => ORDEM.indexOf(a.grupo) - ORDEM.indexOf(b.grupo) || (a.id ?? 0) - (b.id ?? 0));
+      // Só obras abertas no Sienge (pedido da Isabella, 18/12/2026): com ID e sem os códigos que começam com 99.
+      }).filter(p => p.grupo && p.id && !String(p.id).startsWith('99')).sort((a, b) => ORDEM.indexOf(a.grupo) - ORDEM.indexOf(b.grupo) || (a.id ?? 0) - (b.id ?? 0));
+      const candidatos = projetos.filter(p => p.grupo === 'CONCLUIDO' && p.id);
+      projetos = projetos.filter(p => p.grupo !== 'CONCLUIDO');
 
-      totalProjetos.textContent = String(projetos.length);
-      totalMunicipios.textContent = String(new Set(projetos.map(p => normal(p.municipio)).filter(Boolean)).size);
-      desenharStatus();
+      atualizarCartoes();
       corpo.replaceChildren();
       for (const p of projetos) {
-        const linha = corpo.insertRow();
-        linha.className = 'consol-grupo-' + p.grupo.toLowerCase();
-        linha.insertCell().className = 'consol-status-cel';
-        linha.insertCell().textContent = p.id ?? '—';
-        const nome = linha.insertCell();
-        nome.textContent = p.nome || '—';
-        nome.title = p.nome;
-        const tipo = linha.insertCell();
-        tipo.className = 'is-center';
-        tipo.textContent = p.tipologia || '—';
-        p.linha = linha;
         p.resultado = null;
-        preencherLinha(p);
+        criarLinha(p);
       }
       aplicarFiltroProjeto();
       desenharRegistro();
 
-      const fila = projetos.filter(p => p.id);
+      const fila = [...projetos.filter(p => p.id), ...candidatos];
+      const totalFila = fila.length;
       let feitos = 0;
       const proximo = async () => {
         while (fila.length && atual === execucao) {
           const p = fila.shift();
-          p.resultado = { carregando: true };
-          preencherLinha(p);
+          const candidato = p.grupo === 'CONCLUIDO';
+          if (!candidato) {
+            p.resultado = { carregando: true };
+            preencherLinha(p);
+          }
           try {
             p.resultado = await calcularProjeto(String(p.id));
           } catch (erro) {
@@ -249,9 +296,19 @@
             p.resultado = { erro };
           }
           if (atual !== execucao) return;
-          preencherLinha(p);
+          if (!candidato) preencherLinha(p);
+          else if (concluidoFica(p.resultado)) {
+            projetos.push(p);
+            projetos.sort((a, b) => ORDEM.indexOf(a.grupo) - ORDEM.indexOf(b.grupo) || (a.id ?? 0) - (b.id ?? 0));
+            criarLinha(p);
+            const posicao = projetos.indexOf(p);
+            const depois = projetos[posicao + 1]?.linha;
+            if (depois) corpo.insertBefore(p.linha, depois);
+            atualizarCartoes();
+            aplicarFiltroProjeto();
+          }
           feitos += 1;
-          status.textContent = 'Consultando o Sienge: ' + feitos + ' de ' + projetos.filter(q => q.id).length + ' projetos…';
+          status.textContent = 'Consultando o Sienge: ' + feitos + ' de ' + totalFila + ' projetos…';
         }
       };
       status.textContent = 'Consultando o Sienge projeto a projeto…';
@@ -260,7 +317,9 @@
       desenharRegistro();
       const falhas = projetos.filter(p => p.resultado?.erro).length;
       const parciais = projetos.filter(p => p.resultado?.parcial).length;
+      const concluidosFora = candidatos.length - projetos.filter(p => p.grupo === 'CONCLUIDO').length;
       status.textContent = projetos.length + ' projetos.'
+        + (concluidosFora ? ' ' + concluidosFora + ' concluídos fora (doação terminada há mais de 1 ano ou sem a etapa de doação no Sienge).' : '')
         + (falhas ? ' ' + falhas + ' não puderam ser lidos no Sienge (clique em Atualizar para tentar de novo).' : '')
         + (parciais ? ' ' + parciais + ' com medições incompletas.' : '');
     } catch (erro) {
