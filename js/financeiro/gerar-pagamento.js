@@ -1832,13 +1832,18 @@ const GerarPagamentoApp = {
         : "";
       return `<div class="gp-conf" role="status">
         <span class="loading-spinner gp-conf-spin"></span>
-        <div><strong>Conferindo pagamentos e notas em segundo plano.</strong> <span id="gp-conf-contagem">${v.feitos} de ${v.total}.${falha}</span></div>
+        <div><strong>Conferindo pagamentos e notas em segundo plano.</strong> <span id="gp-conf-contagem">${v.feitos} de ${v.total}.${falha}</span>${v.reaproveitados ? ` <span class="gp-conf-pre">${v.reaproveitados} já conferido(s) às 7h; aqui só os novos ou alterados.</span>` : ""}</div>
       </div>`;
     }
     if (v.falhas) {
       return `<div class="gp-conf is-erro" role="alert">
         <i data-lucide="alert-triangle" style="width:16px;height:16px;flex:none;"></i>
         <div><strong>${v.falhas} título(s) ficaram sem conferência.</strong> ${v.limite ? "O Sienge limitou as consultas (429). " : ""}Busque os títulos de novo para tentar outra vez. O que está como Não conferido não está mais rodando.</div>
+      </div>`;
+    }
+    if (v.reaproveitados) {
+      return `<div class="gp-conf" role="status"><i data-lucide="check-circle-2" style="width:16px;height:16px;flex:none;"></i>
+        <div><strong>${v.reaproveitados} título(s) conferido(s) às 7h</strong> e sem alteração no Sienge desde então.${v.total ? ` ${v.total} novo(s) ou alterado(s) conferido(s) agora.` : ""}</div>
       </div>`;
     }
     return "";
@@ -1910,7 +1915,26 @@ const GerarPagamentoApp = {
       return noDia && (!emp || String(r.companyId || "") === emp);
     };
     chaves.sort((a, b) => (naTela(a) ? 0 : 1) - (naTela(b) ? 0 : 1));
-    s.validacao = { feitos: 0, total: chaves.length, rodando: chaves.length > 0, falhas: 0, limite: false };
+    // 18/12/2026: pré-conferência das 7h (api/rotinas-telas.js?rotina=pagamento). O título igual ao das 7h (mesmo valor,
+    // vencimento, credor, documento e forma de pagamento no Sienge) usa a conferência de lá; só o criado ou alterado
+    // depois, e o que ficou sem conferência às 7h, é conferido agora.
+    let reaproveitados = 0;
+    if (!this._servidor && chaves.length) {
+      const pre = await this.lerPreconferencia();
+      if (gen !== s.gen) return;
+      if (pre) {
+        for (let i = chaves.length - 1; i >= 0; i--) {
+          const k = chaves[i];
+          const item = pre.itens[k];
+          if (!item || !item.pag || item.sig !== this.assinaturaPre(k)) continue;
+          s.pagInfo[k] = JSON.parse(JSON.stringify(item.pag));
+          this.aplicarCheckNaSelecao(k, s.pagInfo[k].check);
+          chaves.splice(i, 1);
+          reaproveitados += 1;
+        }
+      }
+    }
+    s.validacao = { feitos: 0, total: chaves.length, rodando: chaves.length > 0, falhas: 0, limite: false, reaproveitados };
     if (chaves.length) this.paintTitulos();
     let ultima = 0;
     let pausaAte = 0;
@@ -2008,14 +2032,7 @@ const GerarPagamentoApp = {
         await this.alertarBeneficiarioBoleto(check, payment, notaBenef, r.titulo, fiscal && fiscal.credorDoc);
         if (gen !== s.gen) return;
         s.pagInfo[chave] = { payment, check, fiscal, tipoSienge: forma.tipo || "", falha: !!(check && check.falhaConsulta) };
-        const soAntecipado = (check.antecipado || check.vencimentoPosterior) && check.nivel === "aviso" && !(check.erros || []).length
-          && (check.avisos || []).every((a) => /pagamento antecipado|boleto vence em/i.test(a));
-        const avisoLivre = check.nivel === "aviso" && !(check.erros || []).length && !this.avisoQueBloqueia(check, { chave });
-        if (!soAntecipado && !avisoLivre && ["erro", "aviso", "sem"].includes(check.nivel)) {
-          Object.keys(s.sel).forEach((k) => {
-            if (k.endsWith("|" + chave)) s.sel[k] = false;
-          });
-        }
+        this.aplicarCheckNaSelecao(chave, check);
         s.validacao.feitos += 1;
         pintar(chave);
       }
@@ -2026,6 +2043,66 @@ const GerarPagamentoApp = {
     this.reconciliarGuiasUnificadas();
     s.validacao.rodando = false;
     this.paintTitulos();
+  },
+
+  /** Título com erro ou aviso que bloqueia sai da seleção do lote (mesma regra da conferência). */
+  aplicarCheckNaSelecao(chave, check) {
+    if (!check) return;
+    const s = this.state;
+    const soAntecipado = (check.antecipado || check.vencimentoPosterior) && check.nivel === "aviso" && !(check.erros || []).length
+      && (check.avisos || []).every((a) => /pagamento antecipado|boleto vence em/i.test(a));
+    const avisoLivre = check.nivel === "aviso" && !(check.erros || []).length && !this.avisoQueBloqueia(check, { chave });
+    if (!soAntecipado && !avisoLivre && ["erro", "aviso", "sem"].includes(check.nivel)) {
+      Object.keys(s.sel).forEach((k) => {
+        if (k.endsWith("|" + chave)) s.sel[k] = false;
+      });
+    }
+  },
+
+  /* ---------- Pré-conferência das 7h (18/12/2026) ----------
+     A rotina do servidor roda esta mesma tela às 7h (lib/telas-servidor.js), confere os títulos do período padrão e
+     grava em configuracoes "gp_preconferencia/atual". Na busca do operador, o título com a mesma assinatura usa a
+     conferência das 7h. A leitura das parcelas no Sienge (lote já enviado, forma de pagamento) continua sendo feita na
+     hora, então título que entrou num lote depois das 7h nunca é oferecido de novo. */
+  PRE_COLECAO: "gp_preconferencia",
+  PRE_ID: "atual",
+
+  assinaturaPre(chave) {
+    const t = this.resumoTitulo(chave);
+    if (!t) return "";
+    const r = t.rows[0];
+    const f = this.state.formaSienge[chave] || {};
+    const c2 = (v) => Math.round((Number(v) || 0) * 100);
+    return JSON.stringify([c2(t.aPagar), c2(t.valor), String(r.vencimento || "").slice(0, 10), String(r.credorId || ""), String(r.docId || ""),
+      String(r.docNome || ""), String(r.companyId || ""), String(f.tipo || ""), String(f.tipoId || ""), f.parcela || {}]);
+  },
+
+  async lerPreconferencia() {
+    const D = window.DadosNucleo;
+    if (!D || typeof D.lerConfig !== "function") return null;
+    try {
+      const snap = await D.lerConfig(this.PRE_ID, this.PRE_COLECAO);
+      let v = snap && snap.exists && snap.exists() ? snap.data() : null;
+      if (typeof v === "string") v = JSON.parse(v);
+      if (!v || v.dia !== this.iso(new Date()) || !v.itens) return null;
+      return v;
+    } catch (e) {
+      console.warn("[Gerar Pagamento] pré-conferência", e);
+      return null;
+    }
+  },
+
+  /** Só o servidor: monta a pré-conferência com o que foi conferido sem falha. */
+  montarPreconferencia() {
+    const s = this.state;
+    const itens = {};
+    Object.keys(s.pagInfo || {}).forEach((k) => {
+      const p = s.pagInfo[k];
+      if (!p || p.falha || !p.check || p.check.falhaConsulta || (p.fiscal && p.fiscal.falhaConsulta)) return;
+      const sig = this.assinaturaPre(k);
+      if (sig) itens[k] = { sig, pag: p };
+    });
+    return { dia: this.iso(new Date()), em: new Date().toISOString(), periodo: { start: s.startDate, end: s.endDate }, itens };
   },
 
   /** CSLL e IRPJ da mesma empresa saem numa guia só. O código traz a soma, não o valor de cada título. */

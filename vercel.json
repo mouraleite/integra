@@ -7,7 +7,7 @@
     "api/rotinas-telas.js": {
       "maxDuration": 300,
       "memory": 1024,
-      "includeFiles": "{js/nucleo/sienge-api.js,js/financeiro/caixa-*.js,js/compras/compras-previsoes.js,js/compras/compras-controle-financeiro.js,js/nucleo/br-calendar.js,js/*/dados-*.js,js/*/mapas-*.js}"
+      "includeFiles": "{js/nucleo/sienge-api.js,js/nucleo/documentos-sienge.js,js/financeiro/{caixa-*,boleto-check,nota-fiscal-check,gerar-pagamento}.js,js/compras/compras-{previsoes,controle-financeiro}.js,js/nucleo/br-calendar.js,js/*/dados-*.js,js/*/mapas-*.js}"
     },
     "api/diagnostico-semanal.js": {
       "maxDuration": 300,
@@ -89,6 +89,10 @@
     {
       "path": "/api/rotinas-telas?rotina=caixa",
       "schedule": "6 10,14,18 * * *"
+    },
+    {
+      "path": "/api/rotinas-telas?rotina=pagamento",
+      "schedule": "9 10 * * 1-5"
     },
     {
       "path": "/api/financiamento-potencial-rotina",
