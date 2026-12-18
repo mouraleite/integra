@@ -474,7 +474,7 @@ Decisões do Marcelo (18/12/2026): várias versões do orçamento/forecast de um
 - Aprovações passou a recusar ação em lançamento fora de "Em aprovação"/"Reabertura pedida" (antes, chamada direta aprovava um Rascunho).
 - **Simulação 2028** (ciclo `ciclo_sim28_f6`): Vendas "Livia II dois meses depois" (13500 de julho em diante 2 meses à frente; VGV 22,26 → 21,21 mi), enviada, aprovada e marcada VALENDO com motivo; Pessoas "Desligar 50% em agosto" (4 das 8 pessoas ativas saem em agosto; Pessoas no ano 1.181.882,97 → 948.379,33; empresa 6.257.682,97 → 6.024.179,33, −3,7%), em Rascunho. Conferido na Vercel em 18/12/2026.
 
-## Receitas e resultado (18/12/2026, etapa 1)
+## Receitas e resultado (18/12/2026, etapas 1 a 5 e VALENDO; módulo aprovado pelo Marcelo em 18/12/2026)
 Pedido do Marcelo: a carteira já existente, os impostos, o repasse de parceria e a distribuição de lucro (hoje feitos em planilha) calculados dentro de Orçamento e Forecast. Decisão: **módulo novo, sem mexer nem mover** as telas do Israel (Novo forecast, Estimativas, Resultado de caixa) nem a Modelagem; só usa as funções puras e os cadastros.
 - Tela `orion-novo-resultado` (menu: depois do Painel da Controladoria), permissão `sub_orion_novo_resultado_acessar` (administrador sempre). Arquivos `js/orcamento/orion-novo/orion-novo-resultado.js` (tela) e `-calc.js` (`carteiraAno`, `somaV`; também roda no node).
 - Barra: Ciclo, Empresa (`MlSelectUnico`, empresas do cadastro de centros), Visão (parte da empresa pelo % ML do centro ou 100%), Calcular (o segundo relê o Sienge), "Lançar no orçamento" (desligado até a etapa 5).
