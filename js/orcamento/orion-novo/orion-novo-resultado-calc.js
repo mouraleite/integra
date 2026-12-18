@@ -106,5 +106,31 @@
     return out;
   }
 
-  return { carteiraAno, somaV, basesImposto, impostosAno, linhasRepasse, ratearParceria };
+  /**
+   * Distribuição de lucro e aportes de uma empresa no ano, pela regra da Modelagem Financeira (Caixa projetado) com o
+   * cadastro Caixa mínimo e dividendos: soma o fluxo do mês ao caixa; na regra "aporte", abaixo do mínimo os sócios cobrem
+   * a diferença; o que passar do mínimo + a reserva para os déficits dos meses seguintes (dentro do ano) é distribuído.
+   * o: { fluxo: c[12] (antes de aportes e distribuições), saldo0 (caixa no início do ano), regra(i) → { tipo: 'div'|'aporte',
+   *      min } ou null (sem regra no mês) }, em centavos. Devolve { aporte[12], dist[12], saldo[12], reserva[12] }.
+   */
+  function distribuicao(o) {
+    const f = (o.fluxo || z()).map((v) => Number(v) || 0), res = z(), aporte = z(), dist = z(), saldo = z();
+    let nx = 0;
+    for (let i = 11; i >= 0; i--) { res[i] = nx; nx = Math.max(0, nx - f[i]); }
+    let c = Number(o.saldo0) || 0;
+    for (let i = 0; i < 12; i++) {
+      c += f[i];
+      const r = o.regra ? o.regra(i) : null;
+      if (r) {
+        const min = Number(r.min) || 0;
+        if (r.tipo === 'aporte' && c < min) { aporte[i] = min - c; c = min; }
+        const exc = Math.max(0, c - min - res[i]);
+        if (exc > 0) { dist[i] = exc; c -= exc; }
+      }
+      saldo[i] = c;
+    }
+    return { aporte, dist, saldo, reserva: res };
+  }
+
+  return { carteiraAno, somaV, basesImposto, impostosAno, linhasRepasse, ratearParceria, distribuicao };
 });

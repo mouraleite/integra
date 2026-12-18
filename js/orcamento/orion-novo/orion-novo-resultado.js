@@ -23,6 +23,12 @@
  *    vendas novas e impostos daqui + despesas das áreas nos documentos que valem). Conferido: com as linhas do orçamento V1
  *    o objeto à parte dá o mesmo repasse da aba Repasses nas 12 parcerias. Sociedades (distribuição aos sócios) ficam para a
  *    etapa 4. Janeiro (resultado de dezembro do ano anterior) fica fora.
+ * Etapa 4 (18/12/2026): distribuição de lucro e aportes por empresa, regra do Caixa projetado da Modelagem com o cadastro
+ *    Caixa mínimo e dividendos (OrionCaixaMinimo.regraEm): fluxo do mês (carteira + vendas novas − impostos − repasse −
+ *    despesas das áreas, 100%) somado ao caixa; abaixo do mínimo, aporte (regra "aporte"); acima do mínimo + reserva dos
+ *    déficits seguintes do ano, distribui. Saldo inicial (decisão do Marcelo): saldo bancário de hoje no Sienge (mesma
+ *    leitura da Disponibilidade do Balanço, sem a conta 1-1), que a Controladoria pode trocar na tela (sem gravar até a
+ *    etapa 5). A divisão por sócio vem da Parametrização de parceiro (sociedades).
  * Próximas etapas:
  * distribuição (cadastro de caixa mínimo) e "Lançar no orçamento" (linhas travadas, como a folha de Pessoas).
  * Permissão: sub_orion_novo_resultado_acessar (administrador sempre).
@@ -33,7 +39,7 @@
   const TAB = 'orion-novo-resultado';
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const ABAS = [['previa', 'Prévia por empresa'], ['carteira', 'Carteira'], ['vendas', 'Vendas novas'], ['impostos', 'Impostos'], ['repasse', 'Repasse de parceria'], ['distribuicao', 'Distribuição e caixa mínimo'], ['premissas', 'Premissas']];
-  const ETAPA = { distribuicao: 4, premissas: 5 };
+  const ETAPA = { premissas: 5 };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function ehAdmin() { try { return typeof window.isCrmSuperAdmin === 'function' && !!window.isCrmSuperAdmin(); } catch (e) { return false; } }
   function temPerm(k) { try { return typeof window.hasCrmPerm === 'function' && !!window.hasCrmPerm(k); } catch (e) { return false; } }
@@ -60,7 +66,7 @@
 
   const App = {
     D: null, R: null, carregando: false, calculando: false, erro: '', passo: '',
-    aba: 'previa', cicloId: '', emp: '', visao: 'emp', abertos: new Set(),
+    aba: 'previa', cicloId: '', emp: '', visao: 'emp', abertos: new Set(), saldoEdit: {},
 
     podeVer() { return ehAdmin() || temPerm('sub_orion_novo_resultado_acessar'); },
     css() {
@@ -131,6 +137,8 @@
         R.imp = this.impostos(R);
         this.passo = 'Calculando o repasse de parceria (regra da aba Repasses, Parametrização de parceiro)…'; this.render();
         R.rep = await this.repasses(R, c);
+        this.passo = 'Lendo o saldo de caixa de hoje no Sienge e o cadastro de caixa mínimo…'; this.render();
+        await this.lerSaldos(R);
       } catch (e) { this.erro = e.message || String(e); }
       this.calculando = false; this.passo = ''; this.render();
     },
@@ -256,6 +264,63 @@
       return out;
     },
 
+    /** Saldo bancário de hoje no Sienge por empresa (sem a conta 1-1, como a Disponibilidade do Balanço) e o cadastro de
+     *  caixa mínimo. Também guarda as despesas das áreas por empresa (documentos de despesas que valem no ciclo). */
+    async lerSaldos(R) {
+      R.saldo = {}; R.desp = {};
+      try { if (window.OrionCaixaMinimo) await window.OrionCaixaMinimo.carregar(); } catch (e) { R.cmErro = e.message || String(e); }
+      const hoje = new Date().toISOString().slice(0, 10), S = window.SiengeApiService;
+      await Promise.all(Object.keys(R.emp).map(async (e) => {
+        try {
+          if (!S || !S.getAccountBalances) throw new Error('leitura do Sienge indisponível');
+          const l = await S.getAccountBalances(hoje, { showLast: true, rethrow: true, companyId: String(e) });
+          R.saldo[e] = { v: Math.round((l || []).filter((b) => String(b.companyId) === String(e) && String(b.accountNumber) !== '1-1').reduce((s2, b) => s2 + (Number(b.amount) || 0), 0) * 100), data: hoje };
+        } catch (err) { R.saldo[e] = { v: null, erro: err.message || String(err) }; }
+      }));
+      const Lc = L(), docs = (Lc.valendo ? Lc.valendo(this.D.docs) : this.D.docs).filter((d) => d.cicloId === R.cicloId && d.tipo === 'DESPESAS');
+      docs.forEach((d) => (d.linhas || []).forEach((l) => {
+        if (l.origem === 'resultado') return;
+        const e = this.empDoCc(l.cc); if (!e) return;
+        const sinal = String(l.plano || '').charAt(0) === '1' ? -1 : 1; // conta de receita num documento de despesas entra como entrada
+        const o = R.desp[e] || (R.desp[e] = z());
+        (l.m || []).forEach((v, i) => { if (i < 12) o[i] += sinal * (Number(v) || 0); });
+      }));
+    },
+    saldoIni(e) {
+      if (this.saldoEdit[e] != null) return { v: this.saldoEdit[e], fonte: 'digitado' };
+      const s = this.R && this.R.saldo && this.R.saldo[e];
+      return s && s.v != null ? { v: s.v, fonte: 'sienge', data: s.data } : { v: null, fonte: '', erro: s && s.erro };
+    },
+    setSaldo(e, txt) {
+      const t = String(txt || '').trim();
+      if (!t) delete this.saldoEdit[e];
+      else { const n = Number(t.replace(/[R$\s.]/g, '').replace(',', '.')); if (Number.isFinite(n)) this.saldoEdit[e] = Math.round(n * 1000) * 100; }
+      this.render();
+    },
+    /** Distribuição de uma empresa no ano (100%): fluxo, aportes, distribuição e saldo. Sem saldo inicial ou sem regra: null. */
+    distEmp(e) {
+      const R = this.R; if (!R || !R.saldo) return null;
+      const s0 = this.saldoIni(e), CM = window.OrionCaixaMinimo, ano = R.ano;
+      const cart = K().somaV(Object.values((R.emp[e] && R.emp[e].a && R.emp[e].a.porCc) || {}).map((o) => o.tot));
+      const vend = K().somaV(((R.vendas && R.vendas.lista) || []).filter((x) => x.emp === e).map((x) => x.r.total));
+      const imp = this.impEmp(e), rp = this.repEmp(e), desp = (R.desp && R.desp[e]) || z();
+      const fluxo = cart.map((v, i) => v + vend[i] - imp[i] - rp[i] - desp[i]);
+      const regra = (i) => {
+        const ym = ano + '-' + String(i + 1).padStart(2, '0');
+        const r = CM && CM.temVersao && CM.temVersao() ? CM.regraEm(e, ym) : null;
+        if (!r || (r.desde && ym < r.desde)) return null;
+        return { tipo: r.tipo, min: Math.round((r.minDepois && ym >= r.minDepois.desde ? r.minDepois.v : r.min) * 100), versao: r.versao };
+      };
+      const temRegra = Array.from({ length: 12 }, (_, i) => regra(i)).find(Boolean) || null;
+      const d = s0.v == null ? null : K().distribuicao({ fluxo, saldo0: s0.v, regra });
+      return { s0, fluxo, cart, vend, imp, rp, desp, regra: temRegra, d };
+    },
+    /** Distribuição (−) e aporte (+) de uma empresa no ano, para a Prévia. */
+    distLiq(e) {
+      const x = this.distEmp(e);
+      return x && x.d && x.regra ? x.d.aporte.map((v, i) => v - x.d.dist[i]) : z();
+    },
+
     // ---------- números por empresa ----------
     /** Carteira de uma empresa no ano (12 meses), na visão escolhida. */
     cartEmp(e) {
@@ -315,6 +380,7 @@
       else if (this.aba === 'vendas') corpo += this.htmlVendas();
       else if (this.aba === 'impostos') corpo += this.htmlImpostos();
       else if (this.aba === 'repasse') corpo += this.htmlRepasse();
+      else if (this.aba === 'distribuicao') corpo += this.htmlDistribuicao();
       else corpo += this.htmlPrevia();
       root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${abas}${barra}${corpo}</div>`;
       if (window.MlSelectUnico && document.getElementById('nrs-emp')) window.MlSelectUnico.bind('nrs-emp', { onSelect: (id) => this.setEmp(id === 'TODAS' ? '' : String(id)) });
@@ -336,27 +402,27 @@
 
     htmlPrevia() {
       const emps = this.empsComDado(), visT = this.visao === 'emp' ? 'parte da empresa' : '100%';
-      let tC = z(), tV = z(), tI = z(), tR = z();
+      let tC = z(), tV = z(), tI = z(), tR = z(), tD = z();
       const tot = this.visao === 'tot';
       const linhas = emps.map((e) => {
-        const E = this.R.emp[e], cart = this.cartEmp(e), vend = this.vendasEmp(e), imp = this.impEmp(e), rp = this.repEmp(e);
-        cart.forEach((v, i) => { tC[i] += v; }); vend.forEach((v, i) => { tV[i] += v; }); imp.forEach((v, i) => { tI[i] += v; }); rp.forEach((v, i) => { tR[i] += v; });
-        const ent = cart.map((v, i) => v + vend[i] - imp[i] - (tot ? rp[i] : 0)), ab = this.abertos.has(e);
+        const E = this.R.emp[e], cart = this.cartEmp(e), vend = this.vendasEmp(e), imp = this.impEmp(e), rp = this.repEmp(e), dl = this.distLiq(e);
+        cart.forEach((v, i) => { tC[i] += v; }); vend.forEach((v, i) => { tV[i] += v; }); imp.forEach((v, i) => { tI[i] += v; }); rp.forEach((v, i) => { tR[i] += v; }); dl.forEach((v, i) => { tD[i] += v; });
+        const ent = cart.map((v, i) => v + vend[i] - imp[i] + (tot ? dl[i] - rp[i] : 0)), ab = this.abertos.has(e);
         const erro = E && E.erro ? `<tr><td colspan="14" style="color:#b91c1c;white-space:normal">Carteira não lida: ${esc(E.erro)}</td></tr>` : '';
         return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))}</td>${this.tdsMeses(ent)}</tr>${ab ? `${erro}
           <tr class="nrs-sub"><td>Carteira (parcelas a receber + correção)</td>${this.tdsMeses(cart)}</tr>
           <tr class="nrs-sub"><td>Vendas novas (Vendas e distratos que vale)</td>${this.tdsMeses(vend)}</tr>
           <tr class="nrs-sub"><td>(−) Impostos: PIS, COFINS, IRPJ, CSLL</td>${this.tdsMeses(imp, true)}</tr>
           <tr class="nrs-sub"${tot ? '' : ' style="color:#94a3b8"'}><td title="${tot ? '' : 'Na visão parte da empresa a parte do parceiro já está fora (% ML do centro): o repasse aparece só para conferência e não é descontado.'}">(−) Repasse de parceria${tot ? '' : ' (só conferência)'}</td>${this.tdsMeses(rp, true)}</tr>
-          <tr class="nrs-sub nrs-prox"><td>(−) Distribuição de lucro / (+) aporte</td><td colspan="13">etapa 4</td></tr>` : ''}`;
+          <tr class="nrs-sub"${tot ? '' : ' style="color:#94a3b8"'}><td title="Cadastro Caixa mínimo e dividendos; saldo inicial na aba Distribuição">(−) Distribuição de lucro / (+) aporte${tot ? '' : ' (só conferência)'}</td>${this.tdsMeses(dl)}</tr>` : ''}`;
       }).join('');
       const kp = (v, t) => `<div class="nct-kpi"><b>${v}</b><span>${t}</span></div>`;
-      const cards = `<div class="nct-kpis">${kp(fm(soma(tC)), 'carteira a receber no ano (R$ mil)')}${kp(fm(soma(tV)), 'vendas novas no ano (R$ mil)')}${kp(fm(-soma(tI)), 'impostos no ano (R$ mil)')}${kp(fm(-soma(tR)), 'repasse aos parceiros no ano (R$ mil)')}${kp('etapa 4', 'distribuição / aporte')}</div>`;
+      const cards = `<div class="nct-kpis">${kp(fm(soma(tC)), 'carteira a receber no ano (R$ mil)')}${kp(fm(soma(tV)), 'vendas novas no ano (R$ mil)')}${kp(fm(-soma(tI)), 'impostos no ano (R$ mil)')}${kp(fm(-soma(tR)), 'repasse aos parceiros no ano (R$ mil)')}${kp(fm(soma(tD)), 'distribuição (−) / aporte (+) no ano (R$ mil)')}</div>`;
       return `${cards}<div class="cc-scroll" style="max-height:62vh"><table class="cc-table nrs-tab">${this.colgroup()}
-        <thead><tr><th>${tot ? 'Entradas menos impostos e repasse' : 'Entradas menos impostos'}, por empresa · R$ mil · ${visT}</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
+        <thead><tr><th>${tot ? 'Entradas − impostos − repasse − distribuição + aporte' : 'Entradas menos impostos'}, por empresa · R$ mil · ${visT}</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
         <tbody>${linhas || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhuma empresa com carteira ou vendas novas no ano do ciclo.</td></tr>'}</tbody>
-        <tfoot><tr class="nrs-tot"><td>Total (carteira + vendas novas − impostos${tot ? ' − repasse' : ''})</td>${this.tdsMeses(tC.map((v, i) => v + tV[i] - tI[i] - (tot ? tR[i] : 0)))}</tr></tfoot></table></div>
-        <div class="onc-mini" style="margin-top:6px">Clique na empresa para abrir as linhas. ${tot ? '' : 'Na visão "parte da empresa" a parte do parceiro já está fora pelo % ML do centro: o repasse aparece só para conferência. '}A distribuição entra na próxima etapa, com imagem da tela antes.</div>${this.avisoTrav()}`;
+        <tfoot><tr class="nrs-tot"><td>Total (carteira + vendas novas − impostos${tot ? ' − repasse − distribuição + aporte' : ''})</td>${this.tdsMeses(tC.map((v, i) => v + tV[i] - tI[i] + (tot ? tD[i] - tR[i] : 0)))}</tr></tfoot></table></div>
+        <div class="onc-mini" style="margin-top:6px">Clique na empresa para abrir as linhas. Despesas das áreas não aparecem aqui (estão nos documentos delas); entram só no caixa da aba Distribuição. ${tot ? '' : 'Na visão "parte da empresa" a parte do parceiro já está fora pelo % ML do centro: repasse e distribuição aparecem só para conferência. '}</div>${this.avisoTrav()}`;
     },
 
     htmlCarteira() {
@@ -462,9 +528,40 @@
         <tfoot><tr class="nrs-tot"><td>Total repassado</td>${this.tdsMeses(tot, true)}</tr></tfoot></table></div>${socTxt}${this.avisoTrav()}`;
     },
 
+    htmlDistribuicao() {
+      const R = this.R;
+      if (!R.saldo) return '<div class="onc-aviso is-info">Distribuição ainda não calculada: clique em Calcular de novo.</div>';
+      const emps = Object.keys(R.emp).filter((e) => !this.emp || e === this.emp).sort((a, b) => Number(a) - Number(b));
+      const CM = window.OrionCaixaMinimo, socs = ((R.rep && R.rep.cards) || []).filter((x) => x.sociedade);
+      let tA = z(), tDi = z();
+      const linhaV = (rot, arr, neg, st) => `<tr class="nrs-sub"><td${st ? ` style="${st}"` : ''}>${rot}</td>${this.tdsMeses(arr, neg)}</tr>`;
+      const linhas = emps.map((e) => {
+        const x = this.distEmp(e); if (!x) return '';
+        const ab = this.abertos.has('d' + e), s0 = x.s0;
+        const liq = x.d && x.regra ? x.d.aporte.map((v, i) => v - x.d.dist[i]) : z();
+        if (x.d && x.regra) { x.d.aporte.forEach((v, i) => { tA[i] += v; }); x.d.dist.forEach((v, i) => { tDi[i] += v; }); }
+        const reg = x.regra ? `${x.regra.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'}, caixa mínimo R$ ${(x.regra.min / 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}${x.regra.versao ? ' (' + esc(x.regra.versao) + ')' : ''}` : 'sem regra no cadastro Caixa mínimo e dividendos: não distribui';
+        const s0txt = s0.v == null ? `<span style="color:#b91c1c">saldo não lido${s0.erro ? ': ' + esc(s0.erro) : ''}</span>` : `R$ ${fm(s0.v)} mil (${s0.fonte === 'digitado' ? 'digitado' : 'Sienge em ' + esc(String(s0.data).split('-').reverse().join('/'))})`;
+        const soc = socs.find((c) => c.emp === e);
+        const porSocio = soc && x.d && x.regra && soma(x.d.dist) ? soc.pessoas.map((p) => linhaV(`Para ${esc(p.nome)} (${Math.round(p.pct * 1000) / 1000}%)`, x.d.dist.map((v) => Math.round(v * p.pct / 100)), true, 'padding-left:30px;color:#475569')).join('') : '';
+        return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('d${esc(e)}')"><td title="${esc(this.nomeEmp(e))} · ${esc(reg)}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))} <span style="font-weight:400">· ${x.regra ? (x.regra.tipo === 'aporte' ? 'aporte/dividendo' : 'dividendo') : 'sem regra'}</span></td>${this.tdsMeses(liq)}</tr>
+          ${ab ? `<tr><td colspan="14" style="white-space:normal"><div class="onc-mini" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">Regra: ${reg}. Caixa no início do ano: ${s0txt}
+            <label onclick="event.stopPropagation()">Trocar (R$ mil) <input type="text" style="width:110px;height:30px" placeholder="${s0.v == null ? '' : (Math.round(s0.v / 100000)).toLocaleString('pt-BR')}" value="${this.saldoEdit[e] != null ? (this.saldoEdit[e] / 100000).toLocaleString('pt-BR') : ''}" onchange="OrionNovoResultadoApp.setSaldo('${esc(e)}', this.value)"></label>${this.saldoEdit[e] != null ? `<button type="button" class="btn btn-outline" style="height:30px" onclick="event.stopPropagation();OrionNovoResultadoApp.setSaldo('${esc(e)}','')">Voltar ao Sienge</button>` : ''}</div></td></tr>
+          ${linhaV('Carteira + vendas novas (100%)', x.cart.map((v, i) => v + x.vend[i]))}
+          ${linhaV('(−) Impostos', x.imp, true)}${linhaV('(−) Repasse de parceria', x.rp, true)}
+          ${linhaV('(−) Despesas das áreas (documentos que valem)', x.desp, true)}
+          ${linhaV('= Fluxo do mês', x.fluxo, false, 'font-weight:700')}
+          ${x.d ? `${linhaV('(+) Aporte dos sócios', x.d.aporte)}${linhaV('(−) Distribuição de lucro', x.d.dist, true)}${porSocio}${linhaV('Reserva para os déficits seguintes do ano', x.d.reserva, false, 'color:#64748b')}${linhaV('Caixa no fim do mês', x.d.saldo, false, 'font-weight:700')}` : ''}` : ''}`;
+      }).join('');
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Regra do Caixa projetado da Modelagem Financeira, com o cadastro <b>Caixa mínimo e dividendos</b> (Parametrização de parceiro › Caixa mínimo, versão vigente em cada mês): o fluxo do mês (carteira + vendas novas a 100% − impostos − repasse − despesas das áreas nos documentos que valem no ciclo) soma no caixa; na regra de aporte, abaixo do mínimo os sócios cobrem a diferença; o que passar do caixa mínimo mais a reserva para os déficits dos meses seguintes <b>do ano</b> é distribuído. Caixa no início do ano: saldo bancário de hoje no Sienge (sem a conta 1-1, como a Disponibilidade do Balanço), que pode ser trocado abrindo a empresa; o valor trocado ainda não é gravado (as Premissas da etapa 5 gravam). A divisão por sócio vem da Parametrização de parceiro. Empresa sem regra no cadastro (ex.: Moura Leite) não distribui.${R.cmErro ? ` <span style="color:#b91c1c">Cadastro de caixa mínimo não lido: ${esc(R.cmErro)}</span>` : ''}${CM && CM.temVersao && !CM.temVersao() ? ' <span style="color:#b91c1c">O cadastro Caixa mínimo e dividendos ainda não tem versão gravada.</span>' : ''}</div>
+        <div class="cc-scroll" style="max-height:60vh"><table class="cc-table nrs-tab">${this.colgroup()}
+        <thead><tr><th>Distribuição (−) e aporte (+) · R$ mil · 100%</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
+        <tbody>${linhas}</tbody>
+        <tfoot><tr class="nrs-tot"><td>Aportes</td>${this.tdsMeses(tA)}</tr><tr class="nrs-tot"><td>Distribuições</td>${this.tdsMeses(tDi, true)}</tr></tfoot></table></div>${this.avisoTrav()}`;
+    },
+
     htmlProxima(aba) {
       const txt = {
-        distribuicao: 'Distribuição de lucro ou aporte de cada empresa pelo cadastro de caixa mínimo e dividendos (Parametrização de parceiro › Caixa mínimo).',
         premissas: 'Para qual departamento vai cada linha no orçamento, inadimplência opcional por empresa (vazia = 0%) e o botão "Lançar no orçamento", com as linhas travadas como a folha de Pessoas.'
       }[aba];
       return `<div class="nrs-prox-box"><b>Etapa ${ETAPA[aba]}.</b> ${esc(txt)} Antes de construir, mostro a imagem desta aba para você aprovar.</div>`;
