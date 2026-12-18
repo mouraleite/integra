@@ -347,8 +347,9 @@
       const atual = mapaValendo(this.D.docs).get(chave(x));
       if (atual && atual._id === x._id) return toast('Esta versão já é a que vale.');
       const tA = atual ? this.totalDoc(atual) : 0, tX = this.totalDoc(x);
+      const sinal = x.tipo === 'DESPESAS' ? 1 : -1; // despesa maior = vermelho; receita/VGV maior = verde
       const un = (d) => (d.vendas || []).reduce((s, v) => s + (Number(v.vendas) || 0), 0);
-      const lin = (rot, a, b, f) => `<tr><td>${rot}</td><td class="is-right">${f(a)}</td><td class="is-right">${f(b)}</td><td class="is-right" style="color:${b - a > 0 ? '#b91c1c' : b - a < 0 ? '#15803d' : 'inherit'}">${b - a ? (b - a > 0 ? '+' : '−') + f(Math.abs(b - a)) : '–'}</td></tr>`;
+      const lin = (rot, a, b, f) => `<tr><td>${rot}</td><td class="is-right">${f(a)}</td><td class="is-right">${f(b)}</td><td class="is-right" style="color:${(b - a) * sinal > 0 ? '#b91c1c' : (b - a) * sinal < 0 ? '#15803d' : 'inherit'}">${b - a ? (b - a > 0 ? '+' : '−') + f(Math.abs(b - a)) : '–'}</td></tr>`;
       const html = `<p style="margin:0 0 8px">A versão <b>${esc(nomeVersao(x))}</b> passa a ser a que entra nas leituras do orçamento (Painel da área, Painel da Controladoria, justificativas e, depois da validação, as telas oficiais). ${atual ? `A versão "${esc(nomeVersao(atual))}" continua guardada e pode voltar a valer.` : ''}</p>
         <div class="cc-scroll" style="max-height:none;margin-bottom:10px"><table class="cc-table"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:130px"></colgroup>
         <thead><tr><th>${esc(x.departamento.nome)} · ${esc(TIPOS_DOC[x.tipo])} · ${esc(x.ciclo || '')}</th><th class="is-right">Vale hoje<br>${esc(atual ? nomeVersao(atual) : '–')}</th><th class="is-right">Passa a valer<br>${esc(nomeVersao(x))}</th><th class="is-right">Diferença</th></tr></thead>
@@ -414,7 +415,8 @@
       const mp = mapaValendo(docs), v = mp.get(chave(x));
       if (!v || v._id === x._id) return toast('Esta versão já é a que vale.');
       const f = (c) => C().fmtReais(c), sm = (a) => a.reduce((s, y) => s + y, 0);
-      const dif = (c) => (c ? `<span style="color:${c > 0 ? '#b91c1c' : '#15803d'}">${c > 0 ? '+' : '−'}${f(Math.abs(c))}</span>` : '–');
+      const sinal = x.tipo === 'DESPESAS' ? 1 : -1;
+      const dif = (c) => (c ? `<span style="color:${c * sinal > 0 ? '#b91c1c' : '#15803d'}">${c > 0 ? '+' : '−'}${f(Math.abs(c))}</span>` : '–');
       const mV = this.mesesDoc(v), mX = this.mesesDoc(x);
       const mE = Array(12).fill(0); [...mp.values()].forEach((d) => this.mesesDoc(d).forEach((y, i) => { mE[i] += y; }));
       const mEx = mE.map((y, i) => y - mV[i] + mX[i]);
@@ -479,7 +481,7 @@
           ${this.podeVer() ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.${podeNovo ? 'iniciarNovo' : 'porQueSemNovo'}()"><i data-lucide="plus"></i> Novo lançamento</button>` : ''}
         </div>
         <div class="cc-scroll" id="nlc-lista"><table class="cc-table is-confortavel">
-          <colgroup><col style="width:19%"><col><col style="width:100px"><col style="width:190px"><col style="width:130px"><col style="width:70px"><col style="width:150px"><col style="width:230px"><col style="width:${D.docs.some((x) => this.podeMarcarValendo(x)) ? 260 : 130}px"></colgroup>
+          <colgroup><col style="width:15%"><col><col style="width:110px"><col style="width:16%"><col style="width:120px"><col style="width:60px"><col style="width:130px"><col style="width:210px"><col style="width:${D.docs.some((x) => this.podeMarcarValendo(x)) ? 260 : 130}px"></colgroup>
           <thead><tr><th>Ciclo</th><th>Departamento</th><th>Tipo</th><th>Versão</th><th class="is-center">Situação</th><th class="is-right">Linhas</th><th class="is-right">Total do ano</th><th>Última alteração</th><th class="is-center">Ações</th></tr></thead>
           <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">${esc(vazio)}</td></tr>`}</tbody>
         </table></div>`;

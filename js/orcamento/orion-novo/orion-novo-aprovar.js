@@ -52,6 +52,7 @@
     /** "" quando pode agir; senão o motivo. */
     motivoSemAcao(doc) {
       if (!this.podeAprovar(doc.departamento.id)) return 'Você não aprova este departamento.';
+      if (ESPERA.indexOf(doc.status) < 0) return `Situação "${doc.status}": só lançamento Em aprovação ou com reabertura pedida tem ação aqui.`;
       const c = (this.D.ciclos || []).find((x) => x.id === doc.cicloId);
       if (!c || window.OrionNovoCiclos.somenteLeitura(c)) return 'O ciclo está fechado: só leitura.';
       if (doc.status === 'Em aprovação' && !ehAdmin() && this.enviadoPor(doc) === email()) return 'Você mesmo enviou este lançamento: outro diretor ou gerente do departamento (ou um administrador) aprova.';
