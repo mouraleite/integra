@@ -1099,10 +1099,11 @@ const AdiantamentosApp = {
         ${s.dep.buscando && !this.ehMkt() ? `<p class="adto-ok" id="adto-progresso">${this.esc(s.dep.progresso || "Buscando departamentos no Sienge…")}</p>` : ""}
         ${desatualizado && !this.ehMkt() ? `<div class="adto-alerta"><strong>Atualize o relatório hoje:</strong> ${this.esc(desatualizado)}</div>` : ""}
         ${this.ehMkt() ? "" : avisosRel}
-        ${d ? `<p class="adto-info">
+        ${d && this.ehMkt() ? `<p class="adto-info">Dados atualizados em ${this.esc(this.dataHoraBr(d.geradoEm || d.importadoEm).replace(" ", " às "))}.
+          Clique na linha para ver os movimentos.</p>` : d ? `<p class="adto-info">
           Relatório gerado no Sienge em ${this.esc(d.geradoEm ? this.dataHoraBr(d.geradoEm) : "—")} · movimentos a partir de ${this.dataBr(d.aPartirDe)} ·
           importado ${d.importadoPor ? "por " + this.esc(d.importadoPor) + " " : ""}em ${this.esc(this.dataHoraBr(d.importadoEm))}.
-          ${this.ehMkt() ? "Só adiantamentos do departamento Marketing. " : ""}Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto e mais de 60 dias sem abatimento.</p>` : ""}
+          Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto e mais de 60 dias sem abatimento.</p>` : ""}
       </div>
       ${s.carregando ? `<div class="adto-card"><div class="adto-vazio"><div class="loading-spinner"></div>Carregando…</div></div>` : !d ? `
       <div class="adto-card"><div class="adto-vazio">
