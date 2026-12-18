@@ -16651,7 +16651,15 @@ button.rel-travado::after { content: " 🔒"; }
 .rv-prom p { margin: 0; padding: 0 10px 8px; font-style: italic; }
 .rv-acoes { gap: 8px; }
 .rv-acoes .btn-sm { height: 32px; padding: 0 12px; font-size: .8rem; display: inline-flex; align-items: center; }
-.rv-acoes .remav-venc-ext { order: -1; }
+.rv-fluxo { grid-template-columns: minmax(0, 1.4fr) 14px minmax(0, 1fr); }
+.rv-obs { color: #64748b; font-size: .76rem; margin: 0 0 8px; }
+.rv-link { background: none; border: 0; padding: 0; margin-left: 8px; color: #105436; font-weight: 600; font-size: .78rem; cursor: pointer; text-decoration: underline; }
+.rv-link:hover { color: #0b3d27; }
+.rv-link:disabled { opacity: .5; cursor: default; }
+.rv-card { transition: opacity .35s, transform .35s; }
+.rv-card.rv-saindo { opacity: 0; transform: translateY(-6px); }
+.rv-pop .rv-foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
+.rv-pop .rv-foot-msg { margin-right: auto; color: #475569; font-size: .84rem; }
 @media (max-width: 680px) { .rv-fluxo { grid-template-columns: minmax(0, 1fr); } .rv-seta { display: none; } }
 
 /* Follow-up CND (15/12/2026): larguras por coluna, sem texto encavalado nem botão saindo da tela */

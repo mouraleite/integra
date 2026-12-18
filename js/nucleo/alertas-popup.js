@@ -45,13 +45,13 @@ const AlertasPopupApp = {
     {
       id: "remessa-vencida",
       nome: "Boleto da parcela em aberto (OK do administrador)",
-      quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Decidir mais tarde esconde até a próxima entrada.",
+      quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Fechar esconde até a próxima entrada; quem já foi decidido não volta.",
       logica: "O título apto (parcela do mês sem boleto) que tem parcela vencida em aberto não recebe o boleto do mês. Com até 30 dias de atraso, o Integra propõe um boleto só das vencidas, com vencimento em até 7 dias úteis e no máximo no 31º dia de atraso. Aprovar e enviar gera no Sienge e manda o e-mail com o texto da parcela em aberto (aba Configurações).",
       quem: "Administrador principal.",
       titulo: "Boleto da parcela em aberto: aguardando seu OK",
       corpo: `<p>O envio automático das 7h achou <b>1 cliente</b> com parcela vencida em aberto.</p>
         <div class="apa-item"><strong>Cliente de exemplo</strong><span>Título 10426 · parcela 218 venceu 15/11 · boleto proposto vence 17/12</span></div>
-        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Aprovar e enviar, Não enviar e Decidir mais tarde.</p>`
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Não enviar e Aprovar e enviar em cada cliente, e Fechar para decidir depois.</p>`
     },
     {
       id: "vistoria-resultado",
