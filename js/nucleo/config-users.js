@@ -641,6 +641,7 @@ const ConfigUsersApp = {
       submodules: [
         { name: "Budget", key: "sub_mkt_budget", actions: [{ id: "budget", label: "Budget", permBase: "sub_mkt_geral_budget" }] },
         { name: "Adiantamentos", key: "sub_mkt_adiantamentos", actions: [{ id: "adiantamentos", label: "Adiantamentos", permBase: "sub_mkt_geral_adiantamentos" }] },
+        { name: "Cartão de crédito", key: "sub_mkt_cartao_credito", actions: [{ id: "cartao_credito", label: "Cartão de crédito (consulta)", permBase: "sub_mkt_geral_cartao_credito" }] },
         { name: "Configurações", key: "sub_mkt_config", actions: [{ id: "config", label: "Configurações", permBase: "sub_mkt_geral_config" }] }
       ]
     },

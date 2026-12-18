@@ -136,6 +136,7 @@ const CartaoConciliacaoBase = {
   },
 
   async gravarConfig() {
+    if (this.CONSULTA) return;
     const base = Object.assign({}, CONFIG_CARTOES.dados, { gravadoEm: new Date().toISOString() });
     let nuvem = false;
     try {
@@ -171,6 +172,7 @@ const CartaoConciliacaoBase = {
    * arquivo. Só grava com a busca no Sienge feita para o vencimento da fatura e sem as previsões ligadas.
    */
   gravarPendencias(u) {
+    if (this.CONSULTA) return;
     const s = this.state;
     const f = s.fatura;
     if (!u || !f || s.vendo || s.mostrarPrevisoes || !f.vencimento || s.sienge.vencimento !== f.vencimento) return;
@@ -224,6 +226,25 @@ const CartaoConciliacaoBase = {
     const u1 = curto[curto.length - 1];
     const u2 = longo[longo.length - 1];
     return u1.indexOf(u2) === 0 || u2.indexOf(u1) === 0;
+  },
+
+  /**
+   * Tela de consulta com FILTRO_DEP (Marketing › Cartão de crédito): só as compras e estornos de quem tem esse
+   * departamento em Contas a Pagar › Cartão de crédito › Configurações. Tarifas e anuidade não são de ninguém: ficam de fora.
+   */
+  linhaVisivel(l) {
+    if (!this.FILTRO_DEP) return true;
+    if (!l || (l.tipo !== "compra" && l.tipo !== "estorno")) return false;
+    return this.doDepartamento(l, this.FILTRO_DEP);
+  },
+
+  /** O portador da compra tem um departamento com esse nome nas Configurações? (vale para Clara e Itaú) */
+  doDepartamento(l, nome) {
+    const col = (CONFIG_CARTOES.dados.colaboradores || {})[this.chaveColaborador(l.portador)];
+    let deps = this.depsDoColaborador(col);
+    if (!deps.length) { const d = (this.cfg().departamentos || {})[this.chaveCartao(l)]; deps = d && d.id ? [d] : []; }
+    const alvo = this.chave(nome);
+    return deps.some((d) => this.chave(d.nome).indexOf(alvo) >= 0);
   },
 
   /** Departamentos do colaborador gravados nas Configurações (lista; aceita o formato antigo, com um só). */
@@ -1343,6 +1364,8 @@ const CartaoConciliacaoBase = {
   },
 
   async gravarDoc(docId, base) {
+    // Marketing › Cartão de crédito é só consulta: nada é gravado (nem no banco nem no navegador).
+    if (this.CONSULTA) return false;
     let nuvem = false;
     try {
       if (window.DadosNucleo && JSON.stringify(base).length < 900000) {
@@ -1470,6 +1493,7 @@ const CartaoConciliacaoBase = {
 
   /** Guarda a fatura atual como fechamento (com as conferências e os títulos que ela usou). */
   async fecharFatura() {
+    if (this.CONSULTA) return;
     const s = this.state;
     const f = s.fatura;
     const usados = new Set();
@@ -1612,6 +1636,7 @@ const CartaoConciliacaoBase = {
    * Se a pessoa não quiser (ou o Sienge recusar), o vínculo é confirmado do mesmo jeito.
    */
   async ajustarVencimento(titulos) {
+    if (this.CONSULTA) return;
     const f = this.state.fatura;
     const venc = f && f.vencimento;
     if (!venc) return;
@@ -1700,21 +1725,22 @@ const CartaoConciliacaoBase = {
         if (i === 0 && dif) row.getCell("df").font = { bold: true, color: { argb: dif > 0 ? "FFB45309" : "FFB91C1C" } };
       });
     });
-    const ws2 = wb.addWorksheet("Títulos sem compra");
+    // Na consulta do Marketing a planilha leva só as compras do departamento (sem a aba de títulos sem compra).
+    const ws2 = this.CONSULTA ? { addRow() {}, getRow() { return {}; }, columns: [] } : wb.addWorksheet("Títulos sem compra");
     ws2.columns = [
       { header: "Título/parcela", key: "t", width: 14 }, { header: "Credor", key: "c", width: 40 }, { header: "Documento", key: "doc", width: 16 },
       { header: "Empresa", key: "emp", width: 8 }, { header: "Emissão", key: "em", width: 12 }, { header: "Vencimento", key: "ve", width: 12 },
       { header: "Valor (R$)", key: "v", width: 14 }, { header: "Tipo", key: "ti", width: 12 }, { header: "Alerta", key: "al", width: 40 }
     ];
     cab(ws2);
-    u.sobra.forEach((t) => {
+    (this.CONSULTA ? [] : u.sobra).forEach((t) => {
       const row = ws2.addRow({ t: t.titulo + "/" + t.parcela, c: t.credor, doc: t.documento, emp: t.empresaId, em: this.dataBr(t.emissao), ve: this.dataBr(t.vencimento), v: t.valor / 100, ti: t.docPrevisao || t.tipo === "previsao" ? "Previsão" : (t.tipo === "cartao" ? "Cartão" : "Reembolso"), al: t.outroCartao || "" });
       row.getCell("v").numFmt = moeda;
     });
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    a.download = "conciliacao-cartao-" + this.CARTAO + "_" + (f && f.vencimento || "fatura") + ".xlsx";
+    a.download = "conciliacao-cartao-" + this.CARTAO + (this.CONSULTA ? "-marketing" : "") + "_" + (f && f.vencimento || "fatura") + ".xlsx";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1988,6 +2014,7 @@ const CartaoConciliacaoBase = {
    * Devolve { erro, texto } para mostrar a quem importou.
    */
   async importarNotas(arquivos) {
+    if (this.CONSULTA) return null;
     const g = this.notasEstado();
     const novas = [];
     let ignorados = 0;
@@ -2265,10 +2292,10 @@ const CartaoConciliacaoBase = {
     const f = s.filtro;
     // Estornos entram na lista com a situação "Estorno" (sem título no Sienge).
     const resEstorno = { situacao: "estorno", titulos: [], como: "estorno" };
-    const estornos = ((s.fatura && s.fatura.linhas) || []).filter((l) => l.tipo === "estorno");
+    const estornos = ((s.fatura && s.fatura.linhas) || []).filter((l) => l.tipo === "estorno" && this.linhaVisivel(l));
     // Anuidade, tarifas e IOF que não ficou ligado a uma compra também aparecem na lista (situação "Tarifa").
     const resTarifa = { situacao: "tarifa", titulos: [], como: "tarifa" };
-    const tarifas = ((s.fatura && s.fatura.linhas) || []).filter((l) => this.ehTarifa(l));
+    const tarifas = ((s.fatura && s.fatura.linhas) || []).filter((l) => this.ehTarifa(l) && this.linhaVisivel(l));
     const resDe = (l) => (l.tipo === "estorno" ? resEstorno : (l.tipo === "outro" ? resTarifa : u.res[l.id]));
     const lista = u.compras.concat(estornos, tarifas).filter((l) => this.passaFiltro(l, resDe(l)));
     const o = s.ordem || { campo: "data", dir: 1 };
@@ -2278,8 +2305,9 @@ const CartaoConciliacaoBase = {
       const r = resDe(l);
       const extra = [l.parcela ? "parcela " + l.parcela : "", l.moeda ? l.moeda + " " + l.valorMoeda : ""].filter(Boolean).join(" · ");
       const acoes = [];
-      if ((r.situacao === "conferir" || r.situacao === "ok" || r.situacao === "anterior") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
-      if (r.situacao !== "estorno" && r.situacao !== "tarifa") acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
+      if (this.CONSULTA) { /* só consulta: sem confirmar nem editar */ }
+      else if ((r.situacao === "conferir" || r.situacao === "ok" || r.situacao === "anterior") && !this.temPrevisao(r.titulos)) acoes.push({ icone: "check", title: "Confirmar este vínculo", onclick: `${this.NOME}.confirmar('${this.esc(l.id)}')` });
+      if (!this.CONSULTA && r.situacao !== "estorno" && r.situacao !== "tarifa") acoes.push({ tipo: "editar", title: "Escolher os títulos desta compra", onclick: `${this.NOME}.abrir('${this.esc(l.id)}')` });
       const botoes = typeof window.botoesAcaoHtml === "function" ? window.botoesAcaoHtml(acoes) : "";
       const tr = `<tr class="${(r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "anterior" ? "is-alerta" : ""}">
         <td class="is-center">${this.esc(this.dataBr(l.data))}</td>
@@ -2290,15 +2318,15 @@ const CartaoConciliacaoBase = {
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
         <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.notaDaCompra(l) && this.nfAindaPendente(r) ? `<small class="ccon-motivo ccon-nf" title="${this.esc(this.tituloNf(l, r))}">NF ${this.esc(this.notaDaCompra(l).numero)} recebida em ${this.esc(this.dataBr(this.notaDaCompra(l).data))}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
-        <td class="is-right tvig-acoes">${botoes}</td>
+        ${this.CONSULTA ? "" : `<td class="is-right tvig-acoes">${botoes}</td>`}
       </tr>`;
       return tr + (s.aberto === l.id ? this.painelHtml(l, u) : "");
     }).join("");
     return `<div class="cc-scroll ccon-scroll">
         <table class="cc-table ccon-table">
-          <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:84px"><col style="width:104px"><col style="width:150px"><col><col style="width:84px"></colgroup>
-          <thead><tr>${this.thOrdem("data", "Data", "is-center")}<th>Estabelecimento</th><th>Portador</th>${this.thOrdem("valor", "Valor", "is-right")}<th class="is-right" title="IOF cobrado à parte na fatura (compra no exterior)">IOF</th><th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th><th class="is-right">Ações</th></tr></thead>
-          <tbody>${linhas || `<tr><td colspan="9" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
+          <colgroup><col style="width:84px"><col style="width:20%"><col style="width:14%"><col style="width:96px"><col style="width:84px"><col style="width:104px"><col style="width:150px"><col>${this.CONSULTA ? "" : `<col style="width:84px">`}</colgroup>
+          <thead><tr>${this.thOrdem("data", "Data", "is-center")}<th>Estabelecimento</th><th>Portador</th>${this.thOrdem("valor", "Valor", "is-right")}<th class="is-right" title="IOF cobrado à parte na fatura (compra no exterior)">IOF</th><th class="is-right" title="Cartão menos título: acréscimo ou desconto a informar no pagamento do título">Diferença</th><th>Situação</th><th>Título(s) no Sienge</th>${this.CONSULTA ? "" : `<th class="is-right">Ações</th>`}</tr></thead>
+          <tbody>${linhas || `<tr><td colspan="${this.CONSULTA ? 8 : 9}" style="text-align:center;padding:30px;white-space:normal;">Nenhuma compra para exibir com esses filtros.</td></tr>`}</tbody>
         </table>
       </div>`;
   },
@@ -2809,6 +2837,7 @@ const CartaoConciliacaoBase = {
 
   /** Abas da tela: Conciliar fatura · Títulos do Sienge sem compra na fatura · Abatimento de adiantamento. */
   abasHtml() {
+    if (this.CONSULTA) return "";
     const aba = this.state.aba || "conciliar";
     const u = this._pre || this._ultimo;
     const nSobra = u && this.state.sienge.titulos ? u.sobra.filter((t) => t.tipo === "cartao").length : null;
@@ -2843,21 +2872,22 @@ const CartaoConciliacaoBase = {
         .concat(fechs.map((x) => ({ id: x.vencimento, label: "Fechamento · venc. " + this.dataBr(x.vencimento) }))), selectedId: s.vendo || "__atual", semId: true, semSeta: true })}`
       : "";
     // O filtro da fatura fica no topo da tela, ao lado do seletor do cartão.
-    const slotFech = document.getElementById("topbar-cartao-fatura");
+    const slotFech = this.CONSULTA ? null : document.getElementById("topbar-cartao-fatura");
     if (slotFech) slotFech.innerHTML = selFech;
     const topo = `<div class="ccon-topo">
         ${slotFech ? "" : (selFech ? `<div class="ccla-f-sel ccon-fech-sel">${selFech}</div>` : "")}
-        ${s.vendo ? "" : upload}
-        ${f ? `<div class="ccon-venc"><label class="ccon-rot">Vencimento da fatura</label><input type="date" class="ccla-campo" value="${this.esc(f.vencimento)}" ${s.vendo ? "disabled" : ""} onchange="${this.NOME}.setVencimento(this.value)"></div>
+        ${s.vendo || this.CONSULTA ? "" : upload}
+        ${f ? `<div class="ccon-venc"><label class="ccon-rot">Vencimento da fatura</label><input type="date" class="ccla-campo" value="${this.esc(f.vencimento)}" ${s.vendo || this.CONSULTA ? "disabled" : ""} onchange="${this.NOME}.setVencimento(this.value)"></div>
         <button type="button" class="btn btn-primary cc-atualizar" ${s.sienge.buscando || !f.vencimento ? "disabled" : ""} onclick="${this.NOME}.buscarSienge()"><i data-lucide="refresh-cw"></i> Buscar no Sienge</button>
         <button type="button" class="btn btn-excel" ${s.sienge.titulos ? "" : "disabled"} onclick="${this.NOME}.exportarExcel()"><i data-lucide="download"></i> Excel</button>
-        ${this.codigoBarrasTopoHtml()}` : ""}
+        ${this.CONSULTA ? "" : this.codigoBarrasTopoHtml()}` : ""}
       </div>
-      ${f ? this.codigoBarrasInfoHtml() : ""}`;
+      ${f && !this.CONSULTA ? this.codigoBarrasInfoHtml() : ""}`;
     let info;
     const c = this.cfg();
     const quais = c.empresas.length ? " das empresas " + c.empresas.join(", ") : "";
-    if (!f) info = this.CARTAO === "clara"
+    if (!f && this.CONSULTA) info = `<p class="ccla-info">O Financeiro ainda não importou a fatura deste cartão.</p>`;
+    else if (!f) info = this.CARTAO === "clara"
       ? `<p class="ccla-info">Importe a fatura baixada da Clara (Excel com as abas Capa e Transações, ou CSV). O Integra procura no Sienge os títulos com forma de pagamento 19 (cartão de crédito) e as previsões que vencem no dia da fatura, e cruza com cada compra.</p>`
       : `<p class="ccla-info">Importe o Excel da fatura baixado no Itaú Empresas (conta ${this.esc(c.conta || "")}). O Integra procura no Sienge os títulos${this.esc(quais)} com forma de pagamento 19 (cartão de crédito) e as previsões que vencem no dia da fatura, e cruza com cada compra.</p>`;
     else {
@@ -2867,15 +2897,16 @@ const CartaoConciliacaoBase = {
       const bate = capa.compras == null || Math.abs(capa.compras - somaCompras) <= 1;
       const bateItau = capa.totalLancamentos == null || Math.abs(capa.totalLancamentos - somaLanc) <= 1;
       info = `<p class="ccla-info">${this.esc(f.arquivo)}${f.empresa ? " · " + this.esc(f.empresa) : ""}${f.conta ? " · conta " + this.esc(f.agencia + "/" + f.conta) : ""}${f.cartaoNome ? " · " + this.esc(f.cartaoNome) : ""}${f.inicio || f.corte ? " · período " + this.esc(this.dataBr(f.inicio)) + " a " + this.esc(this.dataBr(f.corte)) : ""} · importado em ${this.esc(this.dataBr(String(f.importadoEm).slice(0, 10)))}${f.importadoPor ? " por " + this.esc(f.importadoPor) : ""}</p>
-        ${!bateItau ? `<p class="ccon-capa is-alerta">A soma dos lançamentos lidos (${this.esc(this.brl(somaLanc))}) é diferente do total de lançamentos da fatura (${this.esc(this.brl(capa.totalLancamentos))}).</p>` : ""}
-        ${!bate ? `<p class="ccon-capa is-alerta">A soma das compras da lista (${this.esc(this.brl(somaCompras))}) é diferente do total de compras da capa da fatura (${this.esc(this.brl(capa.compras))}).</p>` : ""}
-        ${s.vendo ? `<p class="ccla-aviso">Você está vendo o fechamento da fatura de ${this.esc(this.dataBr(s.vendo))}${s.vendoMeta && s.vendoMeta.fechadoEm ? ", fechado em " + this.esc(this.dataBr(String(s.vendoMeta.fechadoEm).slice(0, 10))) + (s.vendoMeta.fechadoPor ? " por " + this.esc(s.vendoMeta.fechadoPor) : "") : ""}. O que for confirmado aqui fica gravado nesse fechamento. Para importar, volte para a fatura atual.</p>` : ""}
+        ${!bateItau && !this.CONSULTA ? `<p class="ccon-capa is-alerta">A soma dos lançamentos lidos (${this.esc(this.brl(somaLanc))}) é diferente do total de lançamentos da fatura (${this.esc(this.brl(capa.totalLancamentos))}).</p>` : ""}
+        ${!bate && !this.CONSULTA ? `<p class="ccon-capa is-alerta">A soma das compras da lista (${this.esc(this.brl(somaCompras))}) é diferente do total de compras da capa da fatura (${this.esc(this.brl(capa.compras))}).</p>` : ""}
+        ${s.vendo ? `<p class="ccla-aviso">Você está vendo o fechamento da fatura de ${this.esc(this.dataBr(s.vendo))}${s.vendoMeta && s.vendoMeta.fechadoEm ? ", fechado em " + this.esc(this.dataBr(String(s.vendoMeta.fechadoEm).slice(0, 10))) + (s.vendoMeta.fechadoPor ? " por " + this.esc(s.vendoMeta.fechadoPor) : "") : ""}.${this.CONSULTA ? "" : " O que for confirmado aqui fica gravado nesse fechamento. Para importar, volte para a fatura atual."}</p>` : ""}
         ${!f.vencimento ? `<p class="ccla-erro">A planilha não trouxe o vencimento da fatura. Informe a data acima para buscar no Sienge.</p>` : ""}
         ${f.vencimento && f.vencimentoSugerido ? `<p class="ccon-capa is-alerta">A planilha não trouxe o vencimento: usei o dia ${c.dia} depois da última compra (${this.esc(this.dataBr(f.vencimento))}). Se estiver errado, troque a data acima.</p>` : ""}`;
     }
     let corpo = "";
     if (!s.carregado || s.carregando) corpo = `<div class="tvig-empty">Carregando...</div>`;
-    else if (!f) corpo = `<div class="tvig-empty">Nenhuma fatura importada ainda.</div>`;
+    else if (!f) corpo = this.CONSULTA ? "" : `<div class="tvig-empty">Nenhuma fatura importada ainda.</div>`;
+    else if (this.CONSULTA && !s.sienge.titulos && !s.sienge.buscando && !s.sienge.erro) corpo = `<div class="tvig-empty">Buscando no Sienge…</div>`;
     else if (s.sienge.buscando) corpo = `<div class="tvig-empty"><span id="${this.ROOT}-progresso">${this.esc(s.sienge.progresso)}</span></div>`;
     else if (!s.sienge.titulos) corpo = `<div class="tvig-empty">${s.sienge.erro ? this.esc(s.sienge.erro) : "Clique em Buscar no Sienge para cruzar a fatura com os títulos."}</div>`;
     else corpo = this.corpoHtml();
@@ -3279,6 +3310,7 @@ const CartaoConciliacaoBase = {
    * mantendo a forma de pagamento do título (19, Cartão de crédito). Um título por vez, por causa do limite do Sienge.
    */
   async gravarCodigoBarras() {
+    if (this.CONSULTA) return;
     const s = this.state;
     const f = s.fatura;
     if (!f || s.gravandoCodBar) return;
@@ -3386,10 +3418,10 @@ const CartaoConciliacaoBase = {
     // Títulos sem compra não têm portador nem situação: só a busca filtra este card.
     const sobraCartao = u.sobra.filter((t) => t.tipo === "cartao"
       && (!qSobra || this.chave([t.titulo, t.credor, t.documento, (t.valor / 100).toFixed(2).replace(".", ","), this.centroCustoTexto ? this.centroCustoTexto(t) : ""].join(" ")).indexOf(qSobra) >= 0));
-    const outros = s.fatura.linhas.filter((l) => l.tipo !== "compra");
+    const outros = s.fatura.linhas.filter((l) => l.tipo !== "compra" && this.linhaVisivel(l));
     const estornos = outros.filter((l) => l.tipo === "estorno" && this.passaFiltro(l, { situacao: "estorno", titulos: [], como: "estorno" }, true));
     const tarifas = outros.filter((l) => this.ehTarifa(l) && this.passaFiltro(l, { situacao: "tarifa", titulos: [], como: "tarifa" }, true));
-    const reembolsosHtml = (u.reembolsos || []).map((rb) => {
+    const reembolsosHtml = (u.reembolsos || []).filter((rb) => this.linhaVisivel({ tipo: "compra", portador: rb.portador })).map((rb) => {
       if (rb.como === "reembolsoFalta") return `<p class="ccla-erro"><strong>${this.esc(rb.motivo)}</strong> (${rb.compras} compra(s) de ${this.esc(rb.portador)} nesta fatura, despesas de viagem sem nota).</p>`;
       if (rb.situacao === "conferir") return `<p class="ccla-aviso">${this.esc(rb.motivo)}</p>`;
       return `<p class="ccla-info">${this.esc(rb.motivo)} ${this.esc(rb.titulos.map((t) => t.titulo + "/" + t.parcela).join(", "))}.</p>`;
@@ -3433,7 +3465,7 @@ const CartaoConciliacaoBase = {
         <div ${card("sem", "ccon-kpi-erro")}><span>Sem título no Sienge</span><strong>${sem.length}</strong><small>${this.esc(this.brl(soma(sem)))}</small></div>
         ${naAnterior.length ? `<div ${card("anterior", "ccon-kpi-erro")}><span>Lançadas na fatura anterior</span><strong>${naAnterior.length}</strong><small>${this.esc(this.brl(soma(naAnterior)))} · no Sienge com o vencimento de ${this.esc(this.dataBr(naAnterior.map((l) => u.res[l.id].titulos[0].vencimento)[0]))}</small></div>` : ""}
         ${comNf.length ? `<div ${card("nf", "ccla-kpi-alerta")}><span>Sem título com NF recebida</span><strong>${comNf.length}</strong><small>${this.esc(this.brl(soma(comNf)))} · nota já emitida contra a empresa</small></div>` : ""}
-        <div class="ccom-kpi ccon-kpi-clic" onclick="${this.NOME}.setAba('sobra')" title="Abrir a aba Títulos do Sienge sem compra"><span>Títulos cartão sem compra</span><strong>${sobraCartao.length}</strong><small>${this.esc(this.brl(sobraCartao.reduce((n, t) => n + t.valor, 0)))} vencendo em ${this.esc(this.dataBr(s.sienge.vencimento))}</small></div>
+        ${this.CONSULTA ? "" : `<div class="ccom-kpi ccon-kpi-clic" onclick="${this.NOME}.setAba('sobra')" title="Abrir a aba Títulos do Sienge sem compra"><span>Títulos cartão sem compra</span><strong>${sobraCartao.length}</strong><small>${this.esc(this.brl(sobraCartao.reduce((n, t) => n + t.valor, 0)))} vencendo em ${this.esc(this.dataBr(s.sienge.vencimento))}</small></div>`}
       </div>
       <div class="ccon-filtros">
         <div class="ccla-f-sel">${sel("ccon-f-sit", "Situação", [
@@ -3441,7 +3473,7 @@ const CartaoConciliacaoBase = {
           { id: "ok", label: "Conciliadas" }, { id: "confirmado", label: "Confirmadas" }, { id: "estorno", label: "Estornos" }, { id: "tarifa", label: "Tarifas e anuidade" }].concat(this.notasEstado().lista.length ? [{ id: "nf", label: "Sem título com NF recebida" }] : []), s.filtro.situacao, "Todas as situações")}</div>
         <div class="ccla-f-sel">${sel("ccon-f-port", "Portador", portadores, s.filtro.portador, "Todos os portadores")}</div>
         <div class="ccon-f-busca"><label>Buscar</label><input type="search" id="ccon-busca" class="ccla-campo" placeholder="Estabelecimento, portador, valor, título ou credor..." value="${this.esc(s.filtro.busca)}" oninput="${this.NOME}.setFiltro('busca', this.value)"></div>
-        ${certos ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.confirmarCertos()" title="Grava as ${certos} compras conciliadas automaticamente (valor igual e fornecedor parecido)"><i data-lucide="check-check"></i> Confirmar as ${certos} conciliadas</button>` : ""}
+        ${certos && !this.CONSULTA ? `<button type="button" class="btn btn-secondary" onclick="${this.NOME}.confirmarCertos()" title="Grava as ${certos} compras conciliadas automaticamente (valor igual e fornecedor parecido)"><i data-lucide="check-check"></i> Confirmar as ${certos} conciliadas</button>` : ""}
       </div>
       ${this.tabelaHtml(u)}`;
   },
@@ -3482,4 +3514,74 @@ window.CartaoItauMlApp = criarConciliacaoCartao({
 window.CartaoItauTerrasApp = criarConciliacaoCartao({
   NOME: "CartaoItauTerrasApp", ROOT: "citte-root", CARTAO: "itau_terras",
   DOC: ["cartao_clara", "conciliacao_itau_99248"], LOCAL_KEY: "crm_cartao_conciliacao_itau_99248_v1"
+});
+
+/**
+ * Marketing › Cartão de crédito (pedido da Dani, 18/12/2026): a mesma conciliação, só para consulta.
+ *  - Lê a fatura e as confirmações gravadas pelo Financeiro e busca os títulos no Sienge (só leitura).
+ *  - Mostra só as compras e estornos de quem tem o departamento Marketing em Cartão de crédito › Configurações.
+ *  - Não importa fatura, não confirma, não edita vínculos, não grava boleto nem notas, não fecha fatura.
+ * Cada cartão tem o seu app de consulta (estado próprio, sem mexer na tela do Financeiro).
+ */
+function criarConsultaCartao(base, cfg) {
+  const app = criarConciliacaoCartao(Object.assign({ CONSULTA: true, FILTRO_DEP: "marketing" }, cfg, {
+    CARTAO: base.CARTAO, DOC: base.DOC, LOCAL_KEY: base.LOCAL_KEY
+  }));
+  // O cruzamento é o mesmo do Financeiro (todas as compras); a tela mostra só as do departamento.
+  app.conciliar = function () {
+    const u = CartaoConciliacaoBase.conciliar.call(this);
+    u.compras = u.compras.filter((l) => this.linhaVisivel(l));
+    return u;
+  };
+  return app;
+}
+window.MktCartaoClaraApp = criarConsultaCartao(window.CartaoConciliacaoApp, { NOME: "MktCartaoClaraApp", ROOT: "mkt-ccon-clara" });
+window.MktCartaoItauMlApp = criarConsultaCartao(window.CartaoItauMlApp, { NOME: "MktCartaoItauMlApp", ROOT: "mkt-ccon-itau_ml" });
+window.MktCartaoItauTerrasApp = criarConsultaCartao(window.CartaoItauTerrasApp, { NOME: "MktCartaoItauTerrasApp", ROOT: "mkt-ccon-itau_terras" });
+
+const MktCartaoApp = {
+  ROOT: "mkt-cartao-root",
+  APPS: { clara: "MktCartaoClaraApp", itau_ml: "MktCartaoItauMlApp", itau_terras: "MktCartaoItauTerrasApp" },
+  cartao: "clara",
+
+  app() { return window[this.APPS[this.cartao]]; },
+
+  setCartao(k) {
+    if (!this.APPS[k] || k === this.cartao) return;
+    this.cartao = k;
+    this.montar();
+  },
+
+  montar() {
+    const root = document.getElementById(this.ROOT);
+    if (!root) return;
+    // A tela do Financeiro usa os mesmos ids nos filtros: limpa a que estiver escondida para não confundir os filtros.
+    const fin = document.getElementById("cartao-credito-root");
+    if (fin) fin.innerHTML = "";
+    const app = this.app();
+    const esc = (t) => app.esc(t);
+    const aba = (k) => `<button type="button" role="tab" class="ml-tab${this.cartao === k ? " is-active" : ""}" aria-selected="${this.cartao === k}" onclick="MktCartaoApp.setCartao('${k}')"><i data-lucide="credit-card"></i> ${esc(CARTOES_CONCILIACAO[k].rotulo)}</button>`;
+    root.innerHTML = `${window.CartaoClaraApp && CartaoClaraApp.estilos ? CartaoClaraApp.estilos() : ""}
+      <div class="ccom-page">
+        <div class="ml-tabs" role="tablist" style="margin:0 0 10px;">${Object.keys(this.APPS).map(aba).join("")}</div>
+        <p class="ccla-info" style="margin:0 0 10px;">Só consulta. Aparecem as compras de quem está no departamento Marketing em Contas a Pagar › Cartão de crédito › Configurações. A fatura é importada e conferida pelo Financeiro.</p>
+        <div id="${app.ROOT}"></div>
+      </div>`;
+    if (window.lucide) lucide.createIcons();
+    this.abrirCartao(app);
+  },
+
+  async abrirCartao(app) {
+    await app.init();
+    // Busca os títulos no Sienge sozinha (só leitura), para a consulta já abrir com a situação de cada compra.
+    const s = app.state;
+    if (app === this.app() && s.fatura && s.fatura.vencimento && !s.sienge.titulos && !s.sienge.buscando && !s.sienge.erro) app.buscarSienge();
+  }
+};
+window.MktCartaoApp = MktCartaoApp;
+
+document.addEventListener("tabChanged", function (e) {
+  if (e && e.detail === "marketing-cartao") MktCartaoApp.montar();
+  // Voltando para a tela do Financeiro: tira a consulta do Marketing (mesmos ids nos filtros).
+  else if (e && e.detail === "cartao-credito") { const m = document.getElementById(MktCartaoApp.ROOT); if (m) m.innerHTML = ""; }
 });

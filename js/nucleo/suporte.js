@@ -118,6 +118,7 @@
     { id: "marketing", label: "Marketing", subs: [
       { id: "budget", label: "Budget" },
       { id: "adiantamentos", label: "Adiantamentos" },
+      { id: "cartao-credito", label: "Cartão de crédito" },
       { id: "eventos", label: "Eventos" },
       { id: "config", label: "Configurações" }
     ]},
@@ -212,6 +213,7 @@
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },
     "marketing-budget": { modulo: "marketing", subitem: "budget" },
     "marketing-adiantamentos": { modulo: "marketing", subitem: "adiantamentos" },
+    "marketing-cartao": { modulo: "marketing", subitem: "cartao-credito" },
     "marketing-config": { modulo: "marketing", subitem: "config" },
     relacionamento_gestao: { modulo: "relacionamento", subitem: "buscar" },
     relacionamento_autorizacao: { modulo: "relacionamento", subitem: "autorizacao" },
