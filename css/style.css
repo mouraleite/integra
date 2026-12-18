@@ -13523,6 +13523,83 @@ div.cem-previa { white-space: normal; }
 #projetos-planejamento-avanco .planejamento-gantt-legenda span:first-child::before { background: #a8d5ba; }
 #projetos-planejamento-avanco .planejamento-gantt-legenda span:last-child::before { height: 0.2rem; vertical-align: middle; background: #105436; }
 
+/* Resumo do projeto (Aprovação) no layout do Power BI. */
+.resumo-referencia { margin: 0 0 0.6rem; font-size: 0.78rem; font-weight: 700; font-style: italic; color: #0f2a1d; }
+.resumo-grade-topo {
+  display: grid;
+  grid-template-columns: minmax(17rem, 1.05fr) minmax(15rem, 0.9fr) minmax(19rem, 1.35fr);
+  gap: 1rem;
+  align-items: start;
+}
+.resumo-grade-meio { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 1150px) {
+  .resumo-grade-topo, .resumo-grade-meio { grid-template-columns: 1fr; }
+}
+.resumo-coluna { display: flex; flex-direction: column; gap: 1rem; }
+.resumo-coluna > .resumo-card { margin-bottom: 0; }
+.resumo-card {
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  background: var(--color-white, #fff);
+  border: 1px solid #dce7e0;
+  border-radius: var(--border-radius-md, 8px);
+}
+.resumo-card h3 {
+  margin: 0 0 0.6rem;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #0f2a1d;
+}
+.resumo-gerais { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.3rem 0.6rem; margin: 0; font-size: 0.8rem; }
+.resumo-gerais dt { text-align: end; font-weight: 700; text-transform: uppercase; color: #1c2e24; }
+.resumo-gerais dd { margin: 0; overflow-wrap: anywhere; }
+.resumo-fin-linha { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; margin: 0.3rem 0; font-size: 0.72rem; }
+.resumo-fin-linha > span:first-child { text-align: end; font-weight: 700; text-transform: uppercase; }
+.resumo-fin-faixa { display: flex; align-items: center; gap: 0.4rem; min-height: 1.1rem; }
+.resumo-fin-faixa i { display: block; height: 1rem; border: 1px solid #333; }
+.resumo-fin-faixa strong { font-weight: 600; white-space: nowrap; }
+.resumo-legenda { margin: 0.7rem 0 0; font-size: 0.66rem; line-height: 1.45; color: #52655a; white-space: pre-line; }
+.resumo-aviso { margin: 0.35rem 0 0; font-size: 0.7rem; color: #64748b; text-align: center; }
+.resumo-nota { margin: 0 0 0.5rem; font-size: 0.7rem; color: #52655a; }
+.resumo-velocimetro { padding-block: 0.6rem; }
+.resumo-velocimetro h3 { margin-bottom: 0.2rem; }
+.resumo-velocimetro svg { display: block; width: 100%; max-width: 17rem; margin: 0 auto; }
+.resumo-scroll { max-height: 24rem; overflow: auto; }
+.resumo-tabela { width: 100%; border-collapse: collapse; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+.resumo-tabela th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: 0.4rem 0.5rem;
+  background: #1f6b45;
+  color: #fff;
+  font-weight: 700;
+  text-align: start;
+}
+.resumo-tabela td { padding: 0.3rem 0.5rem; border-bottom: 1px solid #edf2ee; }
+.resumo-tabela tbody tr:nth-child(even) { background: #f7faf8; }
+.resumo-tabela tbody tr:hover { background: #e7f6ee; }
+.resumo-tabela td:first-child { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resumo-tabela .is-num { text-align: end; white-space: nowrap; }
+.resumo-tabela .is-center { text-align: center; white-space: nowrap; }
+.resumo-dif-neg { background: #fff3b0; font-weight: 700; }
+.resumo-barra { display: flex; align-items: center; gap: 0.35rem; min-width: 6.5rem; }
+.resumo-barra i { display: block; height: 0.8rem; min-width: 1px; background: #b5b5b5; }
+.resumo-barra.is-medido i { background: #2e9e68; }
+.resumo-barra span { white-space: nowrap; }
+.resumo-marco { display: inline-block; width: 0.7rem; height: 0.7rem; border: 2px solid #2e9e68; border-radius: 50%; vertical-align: middle; }
+.resumo-marco.is-feito { background: #2e9e68; }
+.resumo-gantt { overflow-x: auto; border-top: 1px solid #dce7e0; }
+.resumo-gantt-grade { position: relative; min-width: 64rem; }
+.resumo-gantt-barra { background: #b9e2cb; }
+.resumo-gantt-barra span { background: #2e9e68; }
+.resumo-gantt-rotulo { font-weight: 600; color: #1c2e24; }
+.resumo-gantt-camada { position: absolute; inset-block: 0; inset-inline: calc(20rem + 0.5rem) 1rem; pointer-events: none; }
+.resumo-gantt-hoje { position: absolute; inset-block: 0; border-inline-start: 2px dashed #111; }
+
 /* Orçamento de Aprovação */
 .orcamento-visao {
   display: grid;

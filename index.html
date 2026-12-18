@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=fe6f1fbe4f">
+  <link rel="stylesheet" href="css/style.css?v=ea2a4d8e4a">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4430,9 +4430,63 @@ Promitente comprador(a)</textarea>
           <h3>Consolidado</h3>
           <p>Em construção: visão de todos os projetos em Aprovação, como no painel do Power BI.</p>
         </section>
-        <section id="projetos-aprovacao-resumo" class="aprov-painel-vazio" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-resumo" hidden>
-          <h3>Resumo do projeto</h3>
-          <p>Em construção: indicadores e próximas atividades do projeto selecionado.</p>
+        <section id="projetos-aprovacao-resumo" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-resumo" hidden>
+          <p id="projetos-resumo-status" class="tvig-empty" role="status">Selecione um projeto para ver o resumo.</p>
+          <div id="projetos-resumo-conteudo" hidden>
+            <p id="projetos-resumo-referencia" class="resumo-referencia"></p>
+            <div class="resumo-grade-topo">
+              <div class="resumo-coluna">
+                <section class="resumo-card">
+                  <h3>Informações gerais</h3>
+                  <dl id="projetos-resumo-gerais" class="resumo-gerais"></dl>
+                </section>
+                <section class="resumo-card">
+                  <h3>Informações financeiras</h3>
+                  <div id="projetos-resumo-financeiro"></div>
+                  <p class="resumo-legenda">ORÇAMENTO = VALOR TOTAL
+TENDÊNCIA CALCULADA = PROJEÇÃO DO VALOR AO FINAL DO PROJETO
+COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS
+ECONÔMICO = NOTAS
+FINANCEIRO = NOTAS PAGAS</p>
+                </section>
+              </div>
+              <div id="projetos-resumo-velocimetros" class="resumo-coluna"></div>
+              <section class="resumo-card">
+                <h3>Atividades realizadas</h3>
+                <div class="resumo-scroll" tabindex="0" role="region" aria-label="Atividades realizadas">
+                  <table id="projetos-resumo-realizadas" class="resumo-tabela">
+                    <thead><tr><th scope="col">Atividades</th><th scope="col" class="is-num">Mensal</th><th scope="col" class="is-num">Acum.</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+            <div class="resumo-grade-meio">
+              <section class="resumo-card">
+                <h3>Previsto x medido</h3>
+                <p class="resumo-nota">*A data do marco corresponde à formalização junto aos órgãos competentes, incluindo aprovações prévia e final, Graprohab, registro em cartório e formalização com as concessionárias.</p>
+                <div class="resumo-scroll" tabindex="0" role="region" aria-label="Previsto x medido por etapa">
+                  <table id="projetos-resumo-etapas" class="resumo-tabela">
+                    <thead><tr><th scope="col">Etapa</th><th scope="col" class="is-center">Data marco*</th><th scope="col" class="is-center">Última data da etapa</th><th scope="col">Previsto</th><th scope="col">Medido</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="resumo-card">
+                <h3>Próximas atividades</h3>
+                <div class="resumo-scroll" tabindex="0" role="region" aria-label="Próximas atividades">
+                  <table id="projetos-resumo-proximas" class="resumo-tabela">
+                    <thead><tr><th scope="col">Atividade</th><th scope="col" class="is-num" title="Dias até o término planejado (negativo = já passou do término).">Dif.</th><th scope="col" class="is-center">Concl.</th><th scope="col" class="is-num">Med.</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+            <section class="resumo-card">
+              <h3>Avanço físico previsto x medido (eixo de referência até hoje)</h3>
+              <div id="projetos-resumo-gantt" class="resumo-gantt" tabindex="0" role="region" aria-label="Avanço físico previsto x medido por etapa"></div>
+            </section>
+          </div>
         </section>
         <div id="projetos-aprovacao-planejamento" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-planejamento">
           <form id="projetos-planejamento-filtro" class="search-filter-panel">
@@ -9772,10 +9826,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
+  <script defer src="js/projetos/aprovacao-dados.js?v=9fb17cdc38"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
-  <script defer src="js/projetos/planejamento.js?v=2ba04adbd9"></script>
-  <script defer src="js/projetos/orcamento.js?v=0bcc6e66f3"></script>
+  <script defer src="js/projetos/planejamento.js?v=5eac02a08e"></script>
+  <script defer src="js/projetos/orcamento.js?v=e61a4f981f"></script>
   <script defer src="js/projetos/aprovacao.js?v=06b600ab3b"></script>
+  <script defer src="js/projetos/resumo.js?v=216ff2c0db"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
   <script defer src="js/nucleo/app.js?v=348335d9bd"></script>

@@ -180,25 +180,37 @@
     gantt.hidden = false;
   }
 
-  // Avanço físico planejado: peso de cada tarefa (pesos físicos das etapas e, dentro delas, a duração)
-  // espalhado pelos dias corridos da tarefa; colunas = planejado no mês, linha = planejado acumulado.
-  function renderizarAvanco() {
-    if (!window.Chart) return;
+  // Peso de cada tarefa no avanço físico do projeto (entry.share): pesos físicos das etapas e, dentro
+  // delas, a duração. Devolve as tarefas sem filhas com datas (leaves) e a soma dos pesos delas.
+  function calcularPesos(entries) {
     const children = new Map();
-    for (const entry of taskRows) {
+    for (const entry of entries) {
       if (entry.parent) children.set(entry.parent, [...(children.get(entry.parent) || []), entry]);
+      const start = Date.parse(entry.task.startDate);
+      const finish = Date.parse(entry.task.finishDate);
+      entry.start ??= start;
+      entry.finish ??= finish;
     }
-    const roots = taskRows.filter(entry => !entry.parent);
+    const roots = entries.filter(entry => !entry.parent);
     const rootWeight = roots.reduce((sum, entry) => sum + entry.weight, 0);
-    for (const entry of taskRows) {
+    for (const entry of entries) {
       const { parent } = entry;
       if (!parent) entry.share = rootWeight > 0 ? entry.weight / rootWeight : 1 / roots.length;
       else if (parent.stageWeight > 0) entry.share = parent.share * (entry.peso || 0) / parent.stageWeight;
       else entry.share = parent.weight > 0 ? parent.share * entry.weight / parent.weight : 0;
     }
-    const leaves = taskRows.filter(entry => !children.has(entry) && entry.share > 0
+    const leaves = entries.filter(entry => !children.has(entry) && entry.share > 0
       && Number.isFinite(entry.start) && entry.finish >= entry.start);
     const total = leaves.reduce((sum, entry) => sum + entry.share, 0);
+    return { leaves, total, children };
+  }
+  window.AprovacaoDados.calculo = { agruparAtividades, etapaPlanejamento, calcularPesos };
+
+  // Avanço físico planejado: peso de cada tarefa (pesos físicos das etapas e, dentro delas, a duração)
+  // espalhado pelos dias corridos da tarefa; colunas = planejado no mês, linha = planejado acumulado.
+  function renderizarAvanco() {
+    if (!window.Chart) return;
+    const { leaves, total } = calcularPesos(taskRows);
     if (!leaves.length || total <= 0) return;
 
     const first = new Date(Math.min(...leaves.map(entry => entry.start)));
@@ -401,16 +413,14 @@
     button.disabled = true;
     status.textContent = 'Consultando o planejamento no Sienge…';
     try {
-      const tasks = await window.SiengeApiService.getBuildingPlanningTasks(buildingId, '01');
+      const tasks = await window.AprovacaoDados.tarefas(buildingId);
       if (current !== consulta || !window.hasCrmPerm('mod_projetos')) return;
       let measurements = null;
       let measurementError = null;
       if (tasks.length) {
         status.textContent = 'Consultando as medições no Sienge…';
         try {
-          const result = await window.SiengeApiService.getBuildingPlanningMeasurements(
-            buildingId, '01', tasks.map(task => task.id)
-          );
+          const result = await window.AprovacaoDados.medicoes(buildingId, tasks.map(task => task.id));
           measurements = result.measured;
           measurementError = result.itemError;
         } catch (error) {

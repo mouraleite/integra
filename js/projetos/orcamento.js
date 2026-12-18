@@ -71,6 +71,7 @@
     }
     return {roots, total: totalize(roots)};
   }
+  window.AprovacaoDados.estruturaOrcamento = buildStructure;
 
   function renderBudget(items) {
     const {roots, total} = buildStructure(items);
@@ -176,7 +177,7 @@
     }
     status.textContent = 'Consultando itens do orçamento…';
     try {
-      const items = await window.SiengeApiService.getBuildingBudgetItems(obra.value, sheets.value);
+      const items = await window.AprovacaoDados.itensOrcamento(obra.value, sheets.value);
       if (id !== request || !window.hasCrmPerm('mod_projetos')) return;
       if (items.length) renderBudget(items);
       status.textContent = items.length
@@ -204,7 +205,7 @@
     clearItems();
     status.textContent = 'Consultando planilhas do orçamento…';
     try {
-      const result = await window.SiengeApiService.getBuildingBudgetSheets(obra.value);
+      const result = await window.AprovacaoDados.planilhasOrcamento(obra.value);
       if (id !== request || !window.hasCrmPerm('mod_projetos')) return;
       for (const sheet of result) {
         sheets.add(new Option(sheet.description ? sheet.id + ' — ' + sheet.description : String(sheet.id), String(sheet.id)));
