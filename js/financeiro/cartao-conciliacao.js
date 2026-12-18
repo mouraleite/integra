@@ -1832,7 +1832,7 @@ const CartaoConciliacaoBase = {
    * marcadas "sem título (confirmado)", que têm a opção própria).
    */
   bateSituacao(r, sit, l) {
-    if (sit === "nf") return !!(l && this.notaDaCompra(l)) && ((r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "conferir");
+    if (sit === "nf") return !!(l && this.notaDaCompra(l)) && this.nfAindaPendente(r);
     if (sit === "ok") return r.situacao === "ok" || r.situacao === "confirmado";
     if (sit === "sem") return r.situacao === "sem" && r.como !== "semTitulo";
     if (sit === "semConfirmado") return r.como === "semTitulo";
