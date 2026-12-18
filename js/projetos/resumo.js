@@ -337,19 +337,14 @@
       await new Promise(r => setTimeout(r, 50));
       const cv = await window.html2canvas(conteudo, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
         windowWidth: Math.max(1400, conteudo.scrollWidth) });
-      const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      const larg = pdf.internal.pageSize.getWidth() - 16;
-      const alt = pdf.internal.pageSize.getHeight() - 16;
-      const pxPorMm = cv.width / larg;
-      const fatia = Math.floor(alt * pxPorMm);
-      for (let y = 0, pagina = 0; y < cv.height; y += fatia, pagina++) {
-        const parte = document.createElement('canvas');
-        parte.width = cv.width;
-        parte.height = Math.min(fatia, cv.height - y);
-        parte.getContext('2d').drawImage(cv, 0, y, cv.width, parte.height, 0, 0, cv.width, parte.height);
-        if (pagina) pdf.addPage();
-        pdf.addImage(parte.toDataURL('image/jpeg', 0.92), 'JPEG', 8, 8, larg, parte.height / pxPorMm);
-      }
+      // Uma página A4 em pé: a imagem do relatório é reduzida para caber inteira (pedido da Isabella, 18/12/2026).
+      const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const margem = 6;
+      const larg = pdf.internal.pageSize.getWidth() - 2 * margem;
+      const alt = pdf.internal.pageSize.getHeight() - 2 * margem;
+      const escala = Math.min(larg / cv.width, alt / cv.height);
+      const w = cv.width * escala, h = cv.height * escala;
+      pdf.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', margem + (larg - w) / 2, margem, w, h);
       const nomes = { analise: 'Analise', diretoria: 'Diretoria', parceiro: 'Parceiro' };
       pdf.save('Relatorio_' + nomes[modo()] + '_' + obra.value + '_' + mesRef() + '.pdf');
       infoPdf.textContent = '';
