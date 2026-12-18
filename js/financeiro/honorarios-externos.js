@@ -292,11 +292,13 @@
     { chave: "avare-f1", rotulo: "Avaré · Fase 1", ccs: ["13700", "13800"] },
     { chave: "avare-f2", rotulo: "Avaré · Fase 2", ccs: ["13900", "14000"] }
   ];
-  function gruposFaturamento(linhas, pctImposto, infoCc, infoEmpresa) {
+  function gruposFaturamento(linhas, pctImposto, infoCc, infoEmpresa, infoConta) {
     const pct = (Number(pctImposto) || 0) / 100;
     const liq = (v) => r2(r2(v) - r2(r2(v) * pct));
     const ccInfo = typeof infoCc === "function" ? infoCc : () => ({});
     const empInfo = typeof infoEmpresa === "function" ? infoEmpresa : () => ({});
+    // 18/12/2026: conta corrente de parceria do centro de custo (cc_conta_parceria); sem ela, conta padrão da empresa.
+    const contaInfo = typeof infoConta === "function" ? infoConta : () => null;
     const porCc = new Map();
     const semCc = new Map();
     // Boleto sem centro de custo no Sienge: usa o centro de custo de outro boleto do mesmo empreendimento no arquivo, se só houver um.
@@ -338,7 +340,7 @@
       const sep = NOTAS_SEPARADAS.find((n) => n.ccs.some((x) => x.slice(0, 3) === c.cc.slice(0, 3) && c.cc.length === x.length));
       const chaveNota = sep ? sep.chave : "unica";
       const nota = emp.notas.get(chaveNota) || { chave: chaveNota, rotulo: sep ? sep.rotulo : "", ccs: [] };
-      nota.ccs.push({ cc: c.cc, nome: ic.nome || c.nome || Array.from(c.nomesArquivo)[0] || "", valor: liq(c.cobrado), boletos: c.boletos });
+      nota.ccs.push({ cc: c.cc, nome: ic.nome || c.nome || Array.from(c.nomesArquivo)[0] || "", valor: liq(c.cobrado), boletos: c.boletos, conta: contaInfo(c.cc) || null });
       emp.notas.set(chaveNota, nota);
       empresas.set(chaveEmp, emp);
     });
@@ -456,6 +458,7 @@
       }
       this.render();
       if (!this.state.historico) this.carregarHistorico();
+      this.carregarContas();
     },
 
     usuario() {
@@ -682,6 +685,14 @@
         .concat(s.resultado.empreendimentos.map((e) => [e.empreendimento, e.linhas, e.cobrado, e.teto, e.variacao, e.excesso, e.retencao, e.nota]))
         .concat([["Total geral", t.linhas, t.cobrado, t.teto, r2(t.cobrado - t.teto), t.excesso, t.retencao, t.nota]]);
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(emp), "Por empreendimento");
+      try {
+        const pc = this.porContaLinhas();
+        const aba = [["Empresa", "CNPJ", "Conta corrente", "Centro de custo", "Nota", "Boletos", "Pagar"]];
+        pc.empresas.forEach((e) => e.contas.forEach((c) => c.ccs.forEach((x) => aba.push([e.nome, fmtCnpj(e.cnpj), c.texto, x.cc + (x.nome ? " " + x.nome : ""), x.rotulo || "", x.boletos, x.valor]))));
+        pc.conferir.forEach((c) => aba.push(["Sem centro de custo (conferir)", "", "", c.empreendimento, "", c.boletos, c.valor]));
+        aba.push(["Total", "", "", "", "", "", pc.total]);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aba), "Por empresa e conta");
+      } catch (e) { console.warn("[Honorários] aba por conta", e); }
       const det = [["Empreendimento", "Cliente", "Título", "Parcelas", "Pagamento", "Valor do boleto", "Pago no Sienge", "Dias de atraso", "Honorários cobrados", "Teto", "Cobrado a mais", "Situação", "Observações"]]
         .concat(s.resultado.linhas.map((l) => [
           l.empreendimento, l.cliente, l.titulo, l.parcelasTexto, dataBr(l.pagamento), l.boleto, l.pagoSienge != null ? l.pagoSienge : "",
@@ -827,7 +838,76 @@
       const emps = (window.AppState && AppState.companies) || [];
       return Puro.gruposFaturamento(s.resultado.linhas, s.pctImposto,
         (id) => { const c = ccs.find((x) => String(x.id) === String(id)) || {}; return { nome: c.name || c.nome || "", companyId: c.companyId != null ? String(c.companyId) : "" }; },
-        (id) => { const e = emps.find((x) => String(x.id) === String(id)) || {}; return { nome: e.name || e.tradeName || "", cnpj: e.cnpj || e.cnpjCpf || "" }; });
+        (id) => { const e = emps.find((x) => String(x.id) === String(id)) || {}; return { nome: e.name || e.tradeName || "", cnpj: e.cnpj || e.cnpjCpf || "" }; },
+        (id) => (this._contas && this._contas[String(id)]) || null);
+    },
+    /** 18/12/2026: contas correntes de parceria dos centros de custo (Centros de custo › Conta de parceria). */
+    async carregarContas() {
+      if (this._contas || this._lendoContas || !window.DadosFinanceiro) return;
+      this._lendoContas = true;
+      try {
+        const lista = await window.DadosFinanceiro.tabela("cc_conta_parceria").listar();
+        const m = {};
+        (lista || []).forEach((d) => { if (d && d.conta) m[String(d.id)] = d.conta; });
+        this._contas = m;
+        if (this.state.resultado) this.render();
+      } catch (e) { console.warn("[Honorários] contas de parceria", e); }
+      finally { this._lendoContas = false; }
+    },
+    contaTexto(c) {
+      if (!c) return "Conta padrão da empresa";
+      return [c.banco ? "Banco " + c.banco : "", c.agencia ? "Ag. " + c.agencia : "", c.numero ? "C/C " + c.numero : "", c.nome || ""].filter(Boolean).join(" · ") || "Conta de parceria";
+    },
+    /** Empresa → conta corrente → centros de custo, com o valor pedido pela R Cordeiro (honorários menos a retenção). */
+    porContaLinhas() {
+      const g = this.grupos();
+      const empresas = g.empresas.map((e) => {
+        const contas = new Map();
+        e.notas.forEach((n) => n.ccs.forEach((c) => {
+          const k = c.conta ? (c.conta.id || c.conta.numero || this.contaTexto(c.conta)) : "padrao";
+          const ct = contas.get(k) || { texto: this.contaTexto(c.conta), parceria: !!c.conta, ccs: [], valor: 0, boletos: 0 };
+          ct.ccs.push(Object.assign({ rotulo: n.rotulo || "" }, c));
+          ct.valor = r2(ct.valor + c.valor); ct.boletos += c.boletos;
+          contas.set(k, ct);
+        }));
+        return Object.assign({}, e, { contas: Array.from(contas.values()).sort((a, b) => Number(a.parceria) - Number(b.parceria) || a.texto.localeCompare(b.texto)) });
+      });
+      // Arredondamento da retenção por centro de custo × no total: a diferença de centavos vai para a maior linha,
+      // para o total bater com "R Cordeiro pediu".
+      const alvo = r2((this.state.resultado.total || {}).nota);
+      const dif = r2(alvo - g.total);
+      if (alvo && dif && Math.abs(dif) <= 0.5) {
+        let maior = null;
+        empresas.forEach((e) => e.contas.forEach((c) => { if (!maior || c.valor > maior.c.valor) maior = { e, c }; }));
+        if (maior) {
+          maior.c.valor = r2(maior.c.valor + dif); maior.e.total = r2(maior.e.total + dif); maior.c.ajuste = dif;
+          const cc = maior.c.ccs.reduce((m, x) => (!m || x.valor > m.valor ? x : m), null);
+          if (cc) cc.valor = r2(cc.valor + dif);
+        }
+        return { empresas, conferir: g.conferir, total: alvo };
+      }
+      return { empresas, conferir: g.conferir, total: g.total };
+    },
+    porContaHtml() {
+      const d = this.porContaLinhas();
+      if (!d.empresas.length && !d.conferir.length) return "";
+      const linhas = [];
+      d.empresas.forEach((e) => {
+        linhas.push(`<tr class="hex-pc-emp"><td colspan="3"><b>${esc(e.nome)}</b>${e.cnpj ? ` <small class="hex-in">${esc(fmtCnpj(e.cnpj))}</small>` : ""}</td><td class="is-right">${e.contas.reduce((t, c) => t + c.boletos, 0)}</td><td class="is-right"><b>${brl(e.total)}</b></td></tr>`);
+        e.contas.forEach((c) => {
+          const ccs = c.ccs.map((x) => `${esc(x.cc)}${x.nome ? " " + esc(x.nome) : ""}${x.rotulo ? ` <small class="hex-in">(${esc(x.rotulo)})</small>` : ""} <small class="hex-in">R$ ${brl(x.valor)}</small>`).join("<br>");
+          linhas.push(`<tr><td style="padding-left:22px">${c.parceria ? "🤝" : "🏢"} ${esc(c.texto)}</td><td colspan="2"><small>${ccs}</small></td><td class="is-right">${c.boletos}</td><td class="is-right"${c.ajuste ? ` title="Inclui ${brl(c.ajuste)} de arredondamento da retenção"` : ""}>${brl(c.valor)}</td></tr>`);
+        });
+      });
+      d.conferir.forEach((c) => linhas.push(`<tr><td colspan="3"><span class="hex-tag ruim">Sem centro de custo no Sienge: conferir</span> ${esc(c.empreendimento)}</td><td class="is-right">${c.boletos}</td><td class="is-right">${brl(c.valor)}</td></tr>`));
+      return `<div class="card hex-bloco">
+        <div class="hex-bloco-hd"><b>🏦 Por empresa e conta corrente</b><small>valor pedido pela R Cordeiro (honorários menos a retenção), pelos centros de custo e contas de parceria</small></div>
+        <div class="cc-scroll"><table class="cc-table hex-tab">
+          <thead><tr><th>Empresa · conta corrente</th><th colspan="2">Centros de custo</th><th class="is-right">Boletos</th><th class="is-right">Pagar</th></tr></thead>
+          <tbody>${linhas.join("")}</tbody>
+          <tfoot><tr><td colspan="3">Total</td><td class="is-right">${this.state.resultado.total.linhas || ""}</td><td class="is-right">${brl(d.total)}</td></tr></tfoot>
+        </table></div>
+      </div>`;
     },
     async abrirEnvio() {
       const s = this.state;
@@ -919,6 +999,7 @@
         }).join("");
         corpo = `
           ${this.resumoHtml(r)}
+          ${this.porContaHtml()}
           
             <div class="card hex-bloco">
               <div class="hex-bloco-hd"><b>🏘️ Por empreendimento</b><small>valor da nota já sem o cobrado a mais</small></div>
