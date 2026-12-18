@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=e9dae91e65">
+  <link rel="stylesheet" href="css/style.css?v=8eececfcd2">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1140,9 +1140,12 @@
                 <li data-tab="gerar-pagamento" data-module="sub_fin_cp_gerar_pagamento_acessar">
                   <a onclick="switchTab('gerar-pagamento', 'Gerar Pagamento')">Gerar Pagamento</a>
                 </li>
-                <li data-tab="cartao-credito" data-module="sub_fin_cp_cartao_credito_acessar">
-                  <a class="nav-com-seta" onclick="switchTab('cartao-credito', 'Cartão de crédito')"><span>Cartão de crédito</span><span class="nav-sub-seta" title="Mostrar/ocultar configurações" onclick="toggleSubNav(event, 'submenu-cartao-config')"><i data-lucide="chevron-down" class="nav-chevron"></i></span></a>
-                  <ul class="nav-submenu" id="submenu-cartao-config" style="display: none;">
+                <li data-module="sub_fin_cp_cartao_credito_acessar">
+                  <a class="nav-com-seta nav-so-titulo"><span>Cartão de crédito</span><span class="nav-sub-seta is-aberto" title="Mostrar/ocultar opções" onclick="toggleSubNav(event, 'submenu-cartao-config')"><i data-lucide="chevron-down" class="nav-chevron"></i></span></a>
+                  <ul class="nav-submenu" id="submenu-cartao-config">
+                    <li data-tab="cartao-credito" data-module="sub_fin_cp_cartao_credito_acessar">
+                      <a onclick="switchTab('cartao-credito', 'Conciliar fatura')">Conciliar fatura</a>
+                    </li>
                     <li data-tab="cartao-config" data-module="sub_fin_cp_cartao_credito_acessar">
                       <a onclick="switchTab('cartao-config', 'Configurações do cartão de crédito')">Configurações</a>
                     </li>
@@ -9236,7 +9239,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=6c1ddf2804"></script>
+  <script defer src="js/nucleo/app.js?v=cab7b7344d"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>

@@ -4106,7 +4106,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     anexos: "Assistente de Anexos",
     "contas-pagar": "Assistente de Contas a Pagar",
     "gerar-pagamento": "Gerar Pagamento",
-    "cartao-credito": "Cartão de crédito",
+    "cartao-credito": "Conciliar fatura do cartão de crédito",
     "cartao-config": "Configurações do cartão de crédito",
     contabil: "Contábil",
     rydoo: "Rydoo",
@@ -4660,6 +4660,13 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   } else if (tabId === "gerar-pagamento") {
     if (typeof GerarPagamentoApp !== "undefined") GerarPagamentoApp.init("lotes");
   } else if (tabId === "cartao-credito") {
+    // Conciliar fatura fica dentro do título "Cartão de crédito": garante que o subitem apareça no menu.
+    const subConc = document.getElementById("submenu-cartao-config");
+    if (subConc && subConc.style.display === "none") {
+      subConc.style.display = "";
+      const seta = document.querySelector('[onclick*="submenu-cartao-config"]');
+      if (seta) seta.classList.add("is-aberto");
+    }
     if (window.CartaoClaraApp && typeof CartaoClaraApp.init === "function") CartaoClaraApp.init();
   } else if (tabId === "cartao-config") {
     // Tela aberta por outro caminho (ex.: recarregar a página): mostra o subitem no menu.

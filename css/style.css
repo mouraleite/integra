@@ -2750,6 +2750,10 @@ circle.donut-segment {
   border-radius: 4px;
   flex-shrink: 0;
 }
+/* Item que é só título de um grupo (ex.: Cartão de crédito): não abre tela ao clicar */
+.nav-submenu > li > a.nav-so-titulo { cursor: default; }
+.nav-submenu > li > a.nav-so-titulo:hover { background: transparent !important; }
+.nav-submenu > li > a.nav-so-titulo .nav-sub-seta { cursor: pointer; }
 .nav-sub-seta:hover { background: rgba(255, 255, 255, 0.12); }
 .nav-sub-seta .nav-chevron { transition: transform 0.2s ease; }
 .nav-sub-seta.is-aberto .nav-chevron { transform: rotate(180deg); }
