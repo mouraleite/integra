@@ -13689,6 +13689,34 @@ div.cem-previa { white-space: normal; }
 .aprov-painel-vazio h3 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--color-primary, #105436); }
 .aprov-painel-vazio p { margin: 0; }
 
+/* Consolidado de Aprovação no layout do Power BI. */
+.consol-barra { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+.consol-status { margin: 0; font-size: 0.8rem; color: #52655a; }
+.consol-topo { display: grid; grid-template-columns: minmax(10rem, 0.7fr) minmax(16rem, 1.2fr) minmax(0, 2.2fr); gap: 1rem; align-items: stretch; }
+.consol-topo > .resumo-card { margin-bottom: 1rem; }
+.consol-cartoes { display: flex; flex-direction: column; gap: 1rem; margin-bottom: 1rem; }
+.consol-cartao { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; margin: 0; text-align: center; }
+.consol-cartao strong { font-size: 2.2rem; line-height: 1.1; color: #0f2a1d; }
+.consol-cartao span { font-size: 0.85rem; text-transform: uppercase; color: #1c2e24; }
+.consol-grafico { position: relative; height: 11rem; }
+.consol-scroll { max-height: min(40rem, 70vh); }
+.consol-tabela td:nth-child(3) { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.consol-tabela td:first-child { max-width: none; font-weight: 700; white-space: nowrap; }
+.consol-tabela tr.consol-grupo-aprovacao + tr:not(.consol-grupo-aprovacao),
+.consol-tabela tr.consol-grupo-standby + tr:not(.consol-grupo-standby),
+.consol-tabela tr.consol-grupo-obra + tr:not(.consol-grupo-obra),
+.consol-tabela tr.consol-grupo-doacao + tr:not(.consol-grupo-doacao) { border-top: 2px solid #9fb8aa; }
+.consol-feito { background: #c6ead6; }
+.consol-aviso { color: #64748b; font-style: italic; }
+.consol-bom { background: #c6ead6; font-weight: 700; }
+.consol-atencao { background: #fff3b0; font-weight: 700; }
+.consol-ruim { background: #f8c9c9; font-weight: 700; }
+.consol-barra-pct { position: relative; min-width: 5rem; height: 1rem; background: #f1f5f3; }
+.consol-barra-pct i { position: absolute; inset-block: 0; inset-inline-start: 0; background: #b5b5b5; }
+.consol-barra-pct.is-medido i { background: #4fb88b; }
+.consol-barra-pct span { position: relative; display: block; padding-inline-end: 0.3rem; text-align: end; line-height: 1rem; }
+@media (max-width: 1150px) { .consol-topo { grid-template-columns: 1fr; } }
+
 /* Orçamento de Aprovação no layout do Power BI (velocímetro, cartões, colunas por etapa e comparativo). */
 .orc-pbi-grade {
   display: grid;
