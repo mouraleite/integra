@@ -174,13 +174,15 @@
       return promessa;
     },
     // Última medição aprovada (ou sem situação) com os itens: quantidade medida no mês e acumulada.
-    ultimaMedicao(obra) {
-      return guardar('ultima|' + u + '|' + obra, async () => {
+    // Com "ate" (AAAA-MM-DD), a última medição até essa data: o Resumo usa a do mês de referência.
+    ultimaMedicao(obra, ate) {
+      return guardar('ultima|' + u + '|' + obra + '|' + (ate || ''), async () => {
         const filtros = new URLSearchParams({
           buildingId: obra, buildingUnitId: u, measurementStartDate: '2000-01-01', measurementEndDate: '2200-01-01'
         });
         const medicoes = (await paginas('/building-projects/progress-logs?' + filtros))
           .filter(m => m.statusApproval !== 'REPROVADA' && /^\d+$/.test(String(m.measurementNumber)))
+          .filter(m => !ate || String(m.date ?? '').slice(0, 10) <= ate)
           .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? ''))
             || Number(b.measurementNumber) - Number(a.measurementNumber));
         if (!medicoes.length) return null;

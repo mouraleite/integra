@@ -13574,6 +13574,16 @@ div.cem-previa { white-space: normal; }
 .resumo-velocimetro h3 { margin-bottom: 0.2rem; }
 .resumo-velocimetro svg { display: block; width: 100%; max-width: 17rem; margin: 0 auto; }
 .resumo-scroll { max-height: 24rem; overflow: auto; }
+/* Relatório do Resumo (18/12/2026): mês de referência, Análise/Diretoria/Parceiro e PDF. */
+.resumo-relatorio-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; margin: 0 0 0.75rem; }
+.resumo-relatorio-barra label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; font-weight: 600; color: #1c2e24; }
+.resumo-relatorio-barra input, .resumo-relatorio-barra select { height: 2.1rem; padding: 0 0.5rem; border: 1px solid #cfdcd4; border-radius: 6px; font: inherit; font-size: 0.85rem; }
+.resumo-faixa { margin: 0 0 0.75rem; padding: 0.6rem 1rem; background: #3dae7a; color: #fff; font-size: 1.25rem; font-weight: 700; text-align: center; border-radius: 4px; }
+.resumo-anotacoes { list-style: none; margin: 0; padding: 0; font-size: 0.8rem; }
+.resumo-anotacoes li { padding: 0.25rem 0.2rem; border-bottom: 1px solid #e2e8e4; }
+.resumo-anotacoes li.resumo-anotacao-vazia { color: #64748b; font-style: italic; border-bottom: 0; }
+.resumo-imprimindo .resumo-scroll { overflow: hidden; } /* no PDF, as listas longas mostram as primeiras linhas, como no Power BI */
+.resumo-imprimindo .resumo-gantt-grade, .resumo-imprimindo .planejamento-gantt-faixa { overflow: visible; }
 .resumo-tabela { width: 100%; border-collapse: collapse; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
 .resumo-tabela th {
   position: sticky;

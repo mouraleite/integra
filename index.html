@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=24802eb256">
+  <link rel="stylesheet" href="css/style.css?v=66c58e6bcc">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4470,8 +4470,23 @@ Promitente comprador(a)</textarea>
           </section>
         </section>
         <section id="projetos-aprovacao-resumo" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-resumo" hidden>
+          <div class="resumo-relatorio-barra">
+            <label for="projetos-resumo-mes">Mês de referência
+              <input id="projetos-resumo-mes" type="month">
+            </label>
+            <label for="projetos-resumo-modo">Relatório
+              <select id="projetos-resumo-modo">
+                <option value="analise">Análise</option>
+                <option value="diretoria">Diretoria</option>
+                <option value="parceiro">Parceiro</option>
+              </select>
+            </label>
+            <button id="projetos-resumo-pdf" class="btn btn-primary btn-sm" type="button" disabled>Gerar PDF</button>
+            <span id="projetos-resumo-pdf-info" class="aprov-pesos-info" aria-live="polite"></span>
+          </div>
           <p id="projetos-resumo-status" class="tvig-empty" role="status">Selecione um projeto para ver o resumo.</p>
           <div id="projetos-resumo-conteudo" hidden>
+            <div id="projetos-resumo-faixa" class="resumo-faixa" hidden></div>
             <p id="projetos-resumo-referencia" class="resumo-referencia"></p>
             <div class="resumo-grade-topo">
               <div class="resumo-coluna">
@@ -4479,7 +4494,15 @@ Promitente comprador(a)</textarea>
                   <h3>Informações gerais</h3>
                   <dl id="projetos-resumo-gerais" class="resumo-gerais"></dl>
                 </section>
-                <section class="resumo-card">
+                <section class="resumo-card resumo-so-parceiro" hidden>
+                  <h3>Observação</h3>
+                  <ul id="projetos-resumo-observacao" class="resumo-anotacoes"></ul>
+                </section>
+                <section class="resumo-card resumo-so-parceiro" hidden>
+                  <h3>Plano de ação</h3>
+                  <ul id="projetos-resumo-plano" class="resumo-anotacoes"></ul>
+                </section>
+                <section class="resumo-card resumo-so-interno">
                   <h3>Informações financeiras</h3>
                   <div id="projetos-resumo-financeiro"></div>
                   <p class="resumo-legenda">ORÇAMENTO = VALOR TOTAL
@@ -4755,8 +4778,23 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
           </section>
         </section>
         <section id="projetos-doacao-resumo" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-doacao-abrir-resumo" hidden>
+          <div class="resumo-relatorio-barra">
+            <label for="projetos-doacao-resumo-mes">Mês de referência
+              <input id="projetos-doacao-resumo-mes" type="month">
+            </label>
+            <label for="projetos-doacao-resumo-modo">Relatório
+              <select id="projetos-doacao-resumo-modo">
+                <option value="analise">Análise</option>
+                <option value="diretoria">Diretoria</option>
+                <option value="parceiro">Parceiro</option>
+              </select>
+            </label>
+            <button id="projetos-doacao-resumo-pdf" class="btn btn-primary btn-sm" type="button" disabled>Gerar PDF</button>
+            <span id="projetos-doacao-resumo-pdf-info" class="aprov-pesos-info" aria-live="polite"></span>
+          </div>
           <p id="projetos-doacao-resumo-status" class="tvig-empty" role="status">Selecione um projeto para ver o resumo.</p>
           <div id="projetos-doacao-resumo-conteudo" hidden>
+            <div id="projetos-doacao-resumo-faixa" class="resumo-faixa" hidden></div>
             <p id="projetos-doacao-resumo-referencia" class="resumo-referencia"></p>
             <div class="resumo-grade-topo">
               <div class="resumo-coluna">
@@ -4764,7 +4802,15 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
                   <h3>Informações gerais</h3>
                   <dl id="projetos-doacao-resumo-gerais" class="resumo-gerais"></dl>
                 </section>
-                <section class="resumo-card">
+                <section class="resumo-card resumo-so-parceiro" hidden>
+                  <h3>Observação</h3>
+                  <ul id="projetos-doacao-resumo-observacao" class="resumo-anotacoes"></ul>
+                </section>
+                <section class="resumo-card resumo-so-parceiro" hidden>
+                  <h3>Plano de ação</h3>
+                  <ul id="projetos-doacao-resumo-plano" class="resumo-anotacoes"></ul>
+                </section>
+                <section class="resumo-card resumo-so-interno">
                   <h3>Informações financeiras</h3>
                   <div id="projetos-doacao-resumo-financeiro"></div>
                   <p class="resumo-legenda">ORÇAMENTO = VALOR TOTAL
@@ -10161,14 +10207,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script defer src="js/projetos/aprovacao-dados.js?v=0a39f1c945"></script>
+  <script defer src="js/projetos/aprovacao-dados.js?v=6d993514f7"></script>
   <script defer src="js/projetos/paineis.js?v=67e587730e"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
   <script defer src="js/projetos/planejamento.js?v=8f5c598b01"></script>
-  <script defer src="js/projetos/comprometidos.js?v=5c30869640"></script>
+  <script defer src="js/projetos/comprometidos.js?v=8bdc9dd6b8"></script>
   <script defer src="js/projetos/orcamento.js?v=6fa4418e9a"></script>
   <script defer src="js/projetos/aprovacao.js?v=c8f16338ec"></script>
-  <script defer src="js/projetos/resumo.js?v=52bdd6aa90"></script>
+  <script defer src="js/projetos/resumo.js?v=0a8d77e250"></script>
   <script defer src="js/projetos/consolidado.js?v=c908931a87"></script>
   <script defer src="js/projetos/pesos.js?v=8e98745468"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>

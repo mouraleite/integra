@@ -20,6 +20,15 @@
   const etapas = el('projetos-resumo-etapas').querySelector('tbody');
   const proximas = el('projetos-resumo-proximas').querySelector('tbody');
   const gantt = el('projetos-resumo-gantt');
+  const campoMes = el('projetos-resumo-mes');
+  const campoModo = el('projetos-resumo-modo');
+  const botaoPdf = el('projetos-resumo-pdf');
+  const infoPdf = el('projetos-resumo-pdf-info');
+  const faixa = el('projetos-resumo-faixa');
+  const listaObs = el('projetos-resumo-observacao');
+  const listaPlano = el('projetos-resumo-plano');
+  const C = window.ProjetosComprometidos;
+  let titulo = '';
 
   const diaMs = 86400000;
   const fuso = 'America/Sao_Paulo';
@@ -44,6 +53,23 @@
   const nomeLimpo = texto => String(texto ?? '').replace(/^\s*[-–—]\s*/, '').replace(/\s*\(\d+\)\s*$/, '').trim();
   const marco = texto => /^(?:\s*\d+\s*[-–—]\s*)?\s*\*/.test(texto || '');
   const textoPct = valor => valor === null || valor === undefined || !Number.isFinite(valor) ? '—' : pct.format(valor) + '%';
+
+  // Mês de referência: o relatório é sempre do mês que já passou (pedido da Isabella, 18/12/2026). Abre no mês
+  // anterior ao de hoje; na virada do mês passa sozinho para o novo mês anterior.
+  const MESES_LONGOS = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+  function mesAnterior() {
+    const [a, m] = hojeTexto.format(new Date()).split('-').map(Number);
+    const d = new Date(Date.UTC(a, m - 2, 1));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+  }
+  let mesPadrao = mesAnterior();
+  if (campoMes && !campoMes.value) campoMes.value = mesPadrao;
+  const mesRef = () => (/^\d{4}-\d{2}$/.test(campoMes?.value || '') ? campoMes.value : mesAnterior());
+  const fimDoMes = mes => {
+    const [a, m] = mes.split('-').map(Number);
+    return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+  };
+  const modo = () => campoModo?.value || 'analise';
 
   function celula(linha, texto, classe) {
     const c = linha.insertCell();
@@ -85,11 +111,12 @@
     return linha;
   }
 
-  function desenharFinanceiro(orcado, aviso) {
+  function desenharFinanceiro(orcado, aviso, fin) {
+    const maximo = Math.max(orcado || 0, fin?.Y || 0, fin?.T || 0);
     financeiro.replaceChildren(
-      linhaFinanceira('Orçamento', orcado, '#6b6b6b', orcado),
-      linhaFinanceira('Tendência calculada', null),
-      linhaFinanceira('Comprometido', null)
+      linhaFinanceira('Orçamento', orcado, '#6b6b6b', maximo),
+      linhaFinanceira('Tendência calculada', fin ? fin.Y : null, '#e08a4f', maximo),
+      linhaFinanceira('Comprometido', fin ? fin.T : null, '#f2c12e', maximo)
     );
     if (aviso) {
       const p = document.createElement('p');
@@ -99,7 +126,19 @@
     }
   }
 
-  async function carregarOrcamento(id, pedidoAtual) {
+  // Velocímetro do IDT: tendência ÷ orçado, com os comprometidos guardados (aba Orçamento).
+  function desenharIdt(fin, aviso) {
+    const antigo = velocimetros.querySelector('.resumo-idt');
+    if (!antigo) return;
+    const idt = fin && fin.I > 0 ? fin.Y / fin.I : null;
+    const novo = velocimetro('Tendência calculada (IDT)', Number.isFinite(idt) ? idt * 100 : null, idt, 100, '#e08a4f',
+      aviso || 'Tendência ÷ orçado (marcador em 100%), pelos títulos e medições do Sienge até o fim do mês de referência.');
+    novo.classList.add('resumo-idt', 'resumo-so-interno');
+    antigo.replaceWith(novo);
+    aplicarModo();
+  }
+
+  async function carregarOrcamento(id, pedidoAtual, opcoes = {}) {
     desenharFinanceiro(null, 'Consultando o orçamento no Sienge…');
     try {
       const planilhas = await D.planilhasOrcamento(id);
@@ -109,9 +148,24 @@
       const itens = await D.itensOrcamento(id, String(planilha.id));
       if (pedidoAtual !== pedido) return;
       const total = D.estruturaOrcamento ? D.estruturaOrcamento(itens).total : null;
-      desenharFinanceiro(total, planilhas.length > 1
+      const nota = planilhas.length > 1
         ? 'Orçamento da planilha ' + planilha.id + (planilha.description ? ' — ' + planilha.description : '') + '.'
-        : '');
+        : '';
+      desenharFinanceiro(total, nota);
+      let fin = null, aviso = '';
+      if (C && [1, 10].includes(Number(planilha.id))) {
+        try {
+          const r = await C.resumoObra(id, D, String(planilha.id), itens, opcoes);
+          fin = r ? r.total : null;
+          if (!r) aviso = 'Comprometidos desta obra ainda não lidos do Sienge (aba Orçamento › Atualizar agora).';
+        } catch (erro) {
+          console.error('Falha ao calcular a tendência do resumo', erro);
+          aviso = 'Não foi possível calcular a tendência agora (' + (erro.message || 'Sienge') + ').';
+        }
+      }
+      if (pedidoAtual !== pedido) return;
+      desenharFinanceiro(total, [nota, aviso].filter(Boolean).join(' '), fin);
+      desenharIdt(fin, aviso);
     } catch (erro) {
       if (pedidoAtual !== pedido) return;
       console.error('Falha ao consultar o orçamento do resumo', erro);
@@ -207,10 +261,94 @@
     const linhaHoje = document.createElement('div');
     linhaHoje.className = 'resumo-gantt-hoje';
     linhaHoje.style.insetInlineStart = pos(hoje);
-    linhaHoje.title = 'Hoje';
+    linhaHoje.title = 'Fim do mês de referência';
     camada.append(linhaHoje);
     grade.append(camada);
     gantt.append(grade);
+  }
+
+  // Análise: a tela completa. Diretoria: faixa com obra e mês no topo. Parceiro: sem informações financeiras,
+  // IDC e IDT; com Observação e Plano de ação da lista InformacoesParceiros (como o Power BI).
+  function aplicarModo() {
+    const m = modo();
+    faixa.hidden = m === 'analise';
+    for (const c of painel.querySelectorAll('.resumo-so-parceiro')) c.hidden = m !== 'parceiro';
+    for (const c of painel.querySelectorAll('.resumo-so-interno')) c.hidden = m === 'parceiro';
+  }
+
+  const normal = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+  function preencherLista(ul, itens, vazio) {
+    ul.replaceChildren();
+    for (const texto of itens.length ? itens : [vazio]) {
+      const li = document.createElement('li');
+      li.textContent = texto;
+      if (!itens.length) li.className = 'resumo-anotacao-vazia';
+      ul.append(li);
+    }
+  }
+
+  async function carregarAnotacoes(id, mes, pedidoAtual) {
+    if (!listaObs || !listaPlano) return;
+    preencherLista(listaObs, [], 'Consultando a lista de informações dos parceiros…');
+    preencherLista(listaPlano, [], '');
+    try {
+      const auth = window.MouraAuth;
+      const token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
+      const r = await fetch('/api/parceiros-anotacoes?obra=' + encodeURIComponent(id) + '&mes=' + encodeURIComponent(mes),
+        { headers: token ? { 'X-Integra-Token': token } : {} });
+      const j = await r.json().catch(() => ({}));
+      if (pedidoAtual !== pedido) return;
+      if (!r.ok) throw Object.assign(new Error(j.error || 'Falha ' + r.status), { codigo: j.codigo });
+      const obs = j.itens.filter(x => normal(x.categoria).startsWith('OBSERV')).map(x => x.informacao);
+      const plano = j.itens.filter(x => normal(x.categoria).startsWith('PLANO')).map(x => x.informacao);
+      const nota = j.mes && j.mes !== mes ? ' (anotações de ' + j.mes.split('-').reverse().join('/') + ')' : '';
+      preencherLista(listaObs, obs, 'Sem observação na lista para este projeto' + nota + '.');
+      preencherLista(listaPlano, plano, 'Sem plano de ação na lista para este projeto' + nota + '.');
+    } catch (erro) {
+      if (pedidoAtual !== pedido) return;
+      console.error('Falha ao ler as anotações dos parceiros', erro);
+      preencherLista(listaObs, [], erro.codigo === 'sem-permissao'
+        ? 'O Integra ainda não tem permissão para ler a lista InformacoesParceiros do SharePoint (pedido ao Israel).'
+        : 'Não foi possível ler a lista InformacoesParceiros do SharePoint.');
+      preencherLista(listaPlano, [], '');
+    }
+  }
+
+  async function gerarPdf() {
+    if (!window.html2canvas || !window.jspdf?.jsPDF) { infoPdf.textContent = 'Gerador de PDF indisponível. Recarregue a página.'; return; }
+    botaoPdf.disabled = true;
+    infoPdf.textContent = 'Gerando o PDF…';
+    const faixaEscondida = faixa.hidden;
+    faixa.hidden = false; // o PDF sempre leva a faixa com obra e mês
+    conteudo.classList.add('resumo-imprimindo');
+    try {
+      await new Promise(r => setTimeout(r, 50));
+      const cv = await window.html2canvas(conteudo, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
+        windowWidth: Math.max(1400, conteudo.scrollWidth) });
+      const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const larg = pdf.internal.pageSize.getWidth() - 16;
+      const alt = pdf.internal.pageSize.getHeight() - 16;
+      const pxPorMm = cv.width / larg;
+      const fatia = Math.floor(alt * pxPorMm);
+      for (let y = 0, pagina = 0; y < cv.height; y += fatia, pagina++) {
+        const parte = document.createElement('canvas');
+        parte.width = cv.width;
+        parte.height = Math.min(fatia, cv.height - y);
+        parte.getContext('2d').drawImage(cv, 0, y, cv.width, parte.height, 0, 0, cv.width, parte.height);
+        if (pagina) pdf.addPage();
+        pdf.addImage(parte.toDataURL('image/jpeg', 0.92), 'JPEG', 8, 8, larg, parte.height / pxPorMm);
+      }
+      const nomes = { analise: 'Analise', diretoria: 'Diretoria', parceiro: 'Parceiro' };
+      pdf.save('Relatorio_' + nomes[modo()] + '_' + obra.value + '_' + mesRef() + '.pdf');
+      infoPdf.textContent = '';
+    } catch (erro) {
+      console.error('Falha ao gerar o PDF do resumo', erro);
+      infoPdf.textContent = 'Não foi possível gerar o PDF.';
+    } finally {
+      conteudo.classList.remove('resumo-imprimindo');
+      faixa.hidden = faixaEscondida;
+      botaoPdf.disabled = false;
+    }
   }
 
   let pedido = 0;
@@ -226,9 +364,13 @@
       status.textContent = 'Selecione um projeto para ver o resumo.';
       return;
     }
-    if (carregadoPara === id || !window.hasCrmPerm('mod_projetos')) return;
+    const mes = mesRef();
+    const fim = fimDoMes(mes);
+    const chave = id + '|' + mes;
+    if (carregadoPara === chave || !window.hasCrmPerm('mod_projetos')) return;
     const atual = ++pedido;
-    carregadoPara = id;
+    carregadoPara = chave;
+    if (botaoPdf) botaoPdf.disabled = true;
     conteudo.hidden = true;
     status.textContent = 'Consultando o planejamento e as medições no Sienge…';
     try {
@@ -238,14 +380,32 @@
         window.ProjetosPaineis.areas().catch(() => null)
       ]);
       if (atual !== pedido) return;
-      const medicoes = tarefas.length ? await D.medicoes(id, tarefas.map(t => t.id)) : { measured: new Map() };
+      // Medição do mês de referência: a última até o fim do mês, com o acumulado de cada tarefa.
+      const ultima = await D.ultimaMedicao(id, fim).catch(erro => ({ erro }));
       if (atual !== pedido) return;
-      const ultima = await D.ultimaMedicao(id).catch(erro => ({ erro }));
+      let medicoes;
+      if (ultima?.itens) {
+        const mapa = new Map();
+        for (const item of ultima.itens) {
+          if (item.summary) continue;
+          const planejada = Number(item.plannedQuantity);
+          const acum = item.cumulativePercentage !== null && item.cumulativePercentage !== undefined
+            ? Number(item.cumulativePercentage)
+            : planejada > 0 ? Number(item.cumulativeMeasuredQuantity) / planejada * 100 : null;
+          if (Number.isFinite(acum)) mapa.set(String(item.taskId), acum);
+        }
+        medicoes = { measured: mapa };
+      } else if (ultima?.erro) {
+        medicoes = tarefas.length ? await D.medicoes(id, tarefas.map(t => t.id)) : { measured: new Map() };
+        medicoes.semMes = true;
+      } else {
+        medicoes = { measured: new Map() };
+      }
       if (atual !== pedido) return;
 
-      // Doação: previsto e dias contados até a data da última medição (referência do mês), como no Power BI.
+      // Previsto e dias contados até o fim do mês de referência. Doação: até a data da medição do mês, como no Power BI.
       const hoje = cfg.referenciaMedicao && /^\d{4}-\d{2}-\d{2}/.test(ultima?.data || '')
-        ? Date.parse(ultima.data.slice(0, 10)) : Date.parse(hojeTexto.format(new Date()));
+        ? Date.parse(ultima.data.slice(0, 10)) : Date.parse(fim);
       const ordenadas = [...tarefas].sort((a, b) => a.presentationId - b.presentationId);
       const pesosArquivo = D.pesos ? await D.pesos(id).catch(() => null) : null;
       const entradas = D.calculo.agruparAtividades(ordenadas, medicoes.measured,
@@ -263,6 +423,10 @@
       // Cabeçalho, informações gerais e velocímetros.
       const terreno = landbank?.docs.map(d => d.data()).find(t => String(t.idSienge) === String(id));
       desenharGerais(id, terreno, lista?.itens?.[terreno?.id]);
+      const [anoRef, mesNum] = mes.split('-').map(Number);
+      titulo = id + ' - ' + String(terreno?.nomeSienge || terreno?.nomeAprovacao || '').toUpperCase()
+        + ' | ' + MESES_LONGOS[mesNum - 1] + ' / ' + anoRef;
+      faixa.textContent = titulo;
       const raizes = entradas.filter(e => !e.parent);
       const pesoRaizes = raizes.reduce((s, e) => s + e.share, 0);
       const medidoProjeto = raizes.every(e => Number.isFinite(e.measured)) && pesoRaizes > 0
@@ -271,19 +435,22 @@
       const idp = semMedicao ? 1 : Number.isFinite(medidoProjeto) && previstoProjeto > 0 ? medidoProjeto / previstoProjeto : null;
       velocimetros.replaceChildren(
         velocimetro('Avanço físico (IDP)', medidoProjeto, idp, previstoProjeto, '#2e9e68',
-          'Medido no Sienge × previsto ' + (cfg.referenciaMedicao ? 'até a data da última medição' : 'até hoje') + ' pelo planejamento (marcador).'),
+          'Medido no Sienge × previsto ' + (cfg.referenciaMedicao ? 'até a data da medição do mês' : 'até o fim do mês de referência') + ' pelo planejamento (marcador).'),
         velocimetro('Avanço econômico (IDC)', null, null, null, '#3b82c4', 'Fórmula ainda não definida.'),
-        velocimetro('Tendência calculada (IDT)', null, null, null, '#e08a4f',
-          'Vem do relatório de custo por nível do Sienge, que não tem consulta pela API.')
+        velocimetro('Tendência calculada (IDT)', null, null, null, '#e08a4f', 'Calculando…')
       );
-      carregarOrcamento(id, atual);
+      velocimetros.children[1].classList.add('resumo-so-interno');
+      velocimetros.children[2].classList.add('resumo-idt', 'resumo-so-interno');
+      carregarOrcamento(id, atual, { ate: fim, medidas: ultima?.itens ? medicoes.measured : undefined });
+      carregarAnotacoes(id, mes, atual);
 
-      // Atividades realizadas na última medição.
+      // Atividades realizadas na medição do mês de referência.
       realizadas.replaceChildren();
+      referencia.textContent = 'Referência ' + mesAno.format(new Date(Date.UTC(anoRef, mesNum - 1, 1)));
+      referencia.title = '';
       if (ultima?.itens) {
-        const d = /^(\d{4})-(\d{2})/.exec(ultima.data || '');
-        referencia.textContent = d ? 'Referência ' + mesAno.format(new Date(Date.UTC(+d[1], +d[2] - 1, 1))) : '';
         referencia.title = 'Medição ' + ultima.numero + ' de ' + data(ultima.data) + ' no Sienge.';
+        if (String(ultima.data || '').slice(0, 7) !== mes) referencia.textContent += ' (última medição: ' + data(ultima.data) + ')';
         const feitas = ultima.itens.filter(i => !i.summary && Number(i.measuredQuantity) > 0)
           .sort((a, b) => a.presentationId - b.presentationId);
         for (const item of feitas) {
@@ -298,10 +465,9 @@
           celula(linha, textoPct(mensal), 'is-num');
           celula(linha, textoPct(acumulada), 'is-num');
         }
-        if (!feitas.length) celula(realizadas.insertRow(), 'Nenhuma atividade medida na última medição.').colSpan = 3;
+        if (!feitas.length) celula(realizadas.insertRow(), 'Nenhuma atividade medida na medição do mês.').colSpan = 3;
       } else {
-        referencia.textContent = '';
-        celula(realizadas.insertRow(), ultima?.erro ? 'Não foi possível ler a última medição.' : 'Nenhuma medição no Sienge.').colSpan = 3;
+        celula(realizadas.insertRow(), ultima?.erro ? 'Não foi possível ler a medição do mês.' : 'Nenhuma medição no Sienge até o fim do mês.').colSpan = 3;
       }
 
       // Previsto × medido por etapa (nível 2) e Gantt.
@@ -347,9 +513,13 @@
       if (!pendentes.length) celula(proximas.insertRow(), 'Todas as atividades estão concluídas.').colSpan = 4;
 
       conteudo.hidden = false;
-      status.textContent = medicoes.itemError
-        ? 'Parte das medições não pôde ser lida no Sienge; os percentuais mostram só o que foi confirmado.'
-        : '';
+      aplicarModo();
+      if (botaoPdf) botaoPdf.disabled = false;
+      status.textContent = medicoes.semMes
+        ? 'Não foi possível ler a medição do mês de referência; os percentuais são os de hoje.'
+        : medicoes.itemError
+          ? 'Parte das medições não pôde ser lida no Sienge; os percentuais mostram só o que foi confirmado.'
+          : '';
     } catch (erro) {
       if (atual !== pedido) return;
       carregadoPara = null;
@@ -362,8 +532,16 @@
 
   new MutationObserver(() => { status.hidden = !status.textContent; })
     .observe(status, { childList: true, characterData: true, subtree: true });
-  aba.addEventListener('click', carregar);
+  aba.addEventListener('click', () => {
+    // Virada do mês com a tela aberta: passa para o novo mês anterior se ninguém escolheu outro.
+    const novo = mesAnterior();
+    if (novo !== mesPadrao) { if (campoMes.value === mesPadrao) campoMes.value = novo; mesPadrao = novo; }
+    carregar();
+  });
   obra.addEventListener('change', () => { carregadoPara = null; carregar(); });
+  campoMes?.addEventListener('change', () => { carregadoPara = null; carregar(); });
+  campoModo?.addEventListener('change', aplicarModo);
+  botaoPdf?.addEventListener('click', gerarPdf);
   }
 
   window.ProjetosPaineis.forEach(montar);

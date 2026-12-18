@@ -243,19 +243,23 @@
   // Orçado, % medido, realizado, comprometido, previsão em aberto e tendência de cada item folha do orçamento
   // e o total da planilha. D = AprovacaoDados ou DoacaoDados (a planilha é a unidade do painel: 1 ou 10).
   // Devolve null quando os comprometidos da obra ainda não foram lidos.
-  async function resumoObra(obra, D, planilha, itensProntos) {
+  // opcoes.ate (AAAA-MM-DD): só lançamentos emitidos até a data (relatório do mês de referência);
+  // opcoes.medidas (Map id da tarefa → % acumulado): medição do mês de referência no lugar da atual.
+  async function resumoObra(obra, D, planilha, itensProntos, opcoes = {}) {
     const dados = await ler(obra);
     if (!dados) return null;
     const unidade = String(Number(planilha ?? D.unidade));
     const itens = itensProntos || await D.itensOrcamento(obra, unidade);
     // Medição incompleta (ex.: limite de consultas do Sienge) zera o % medido e infla a tendência: não calcula.
     const tarefas = await D.tarefas(obra);
-    const medidas = tarefas.length ? await D.medicoes(obra, tarefas.map(t => t.id)) : null;
+    const medidas = opcoes.medidas ? { measured: opcoes.medidas }
+      : tarefas.length ? await D.medicoes(obra, tarefas.map(t => t.id)) : null;
     if (medidas?.itemError) throw new Error('Medições incompletas no Sienge (limite de consultas). Tente de novo em instantes.');
     const wbsPorId = {};
     for (const i of itens) wbsPorId[String(i.id)] = String(i.wbsCode || '').trim();
     const medido = medidoPorItem(tarefas, medidas?.measured, wbsPorId);
-    const totais = totaisPorItem(dados, unidade);
+    const dadosAte = opcoes.ate ? { ...dados, lancamentos: (dados.lancamentos || []).filter(l => !l.dt || l.dt <= opcoes.ate) } : dados;
+    const totais = totaisPorItem(dadosAte, unidade);
     const codigos = itens.map(i => String(i.wbsCode || '').trim()).filter(Boolean);
     const porItem = {};
     const total = { I: 0, N: 0, T: 0, Y: 0, P: 0, L: 0 };
@@ -272,7 +276,7 @@
     return {
       atualizadoEm: dados.atualizadoEm, unidade, porItem, total,
       idt: total.I > 0 ? total.Y / total.I : null,
-      lancamentos: (dados.lancamentos || []).filter(l => l.u === unidade)
+      lancamentos: (dadosAte.lancamentos || []).filter(l => l.u === unidade)
     };
   }
 
