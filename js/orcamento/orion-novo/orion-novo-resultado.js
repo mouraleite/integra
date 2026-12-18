@@ -349,7 +349,7 @@
         const f = (l || []).find((d) => d && d.date && Number(d.total_value) > 1000);
         if (!f) return;
         let dj = f.data_json; if (typeof dj === 'string') { try { dj = JSON.parse(dj); } catch (e) { dj = {}; } }
-        const venc = {}; ((dj && dj.companies) || []).forEach((c) => { venc[String(c.id)] = Number(c.value != null ? c.value : c.total_value) || 0; });
+        const venc = {}; ((dj && dj.companies) || []).forEach((c) => { venc[String(c.company_id != null ? c.company_id : c.id)] = Number(c.value != null ? c.value : c.total_value) || 0; });
         this._fotoCob = { data: String(f.date).slice(0, 10), venc };
       } catch (e) { this._fotoCob = null; }
     },
