@@ -186,10 +186,11 @@
       return out;
     },
 
+    appPar() { return typeof ParametrizacaoParceiroApp !== 'undefined' ? ParametrizacaoParceiroApp : window.ParametrizacaoParceiroApp; }, // eslint-disable-line no-undef
     /** Parcerias da Parametrização de parceiro, lidas do banco sem gravar nada (o loadItems da tela dela pode gravar). */
     async parcerias() {
       if (this._parts) return this._parts;
-      const P = window.ParametrizacaoParceiroApp;
+      const P = this.appPar();
       if (!P || !window.DadosNucleo) throw new Error('A Parametrização de parceiro não carregou.');
       const snap = await window.DadosNucleo.lerConfig('partner_parametrizations');
       const raw = snap.exists() ? snap.data().list : null;
@@ -202,7 +203,9 @@
       const out = { cards: [], erro: '', despesasDocs: 0 };
       try {
         if (window.crmCarregarGrupoSobDemanda) await window.crmCarregarGrupoSobDemanda('orcamento');
-        const Rep = window.OrcamentoRepassesApp, P = window.ParametrizacaoParceiroApp;
+        // as duas são "const" no escopo global (não ficam em window)
+        const Rep = typeof OrcamentoRepassesApp !== 'undefined' ? OrcamentoRepassesApp : window.OrcamentoRepassesApp; // eslint-disable-line no-undef
+        const P = this.appPar();
         if (!Rep || !Rep.montarDfc || !P) throw new Error('A regra de repasse (aba Repasses) não carregou.');
         const parts = await this.parcerias();
         const Lc = L(), docs = (Lc.valendo ? Lc.valendo(this.D.docs) : this.D.docs).filter((d) => d.cicloId === c.id && d.tipo === 'DESPESAS');
