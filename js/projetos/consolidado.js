@@ -1,30 +1,36 @@
 (() => {
+  // Um painel por configuração de js/projetos/paineis.js (Aprovação e Doação).
+  function montar(cfg) {
   // Consolidado (Projetos > Aprovação), no layout do painel do Power BI: todos os projetos do Landbank
   // agrupados por status, com as datas marco e o avanço físico lidos no Sienge projeto a projeto.
   // Só leitura: nada é gravado; os resultados ficam guardados enquanto a página está aberta.
-  const D = window.AprovacaoDados;
+  const D = cfg.dados();
+  // Regra dos concluídos sempre pela etapa de doação do planejamento da Aprovação (unidade 1).
+  const DA = window.AprovacaoDados;
   const painel = document.getElementById('projetos-aprovacao-consolidado');
   const aba = document.getElementById('projetos-aprovacao-abrir-consolidado');
   const obra = document.getElementById('projetos-planejamento-obra');
   if (!D?.calculo || !painel || !aba || !obra) return;
 
-  const el = id => document.getElementById(id);
+  const el = id => document.getElementById(cfg.id(id));
   const status = el('projetos-consolidado-status');
   const atualizar = el('projetos-consolidado-atualizar');
   const totalProjetos = el('projetos-consolidado-projetos');
   const totalMunicipios = el('projetos-consolidado-municipios');
   const canvasStatus = el('projetos-consolidado-status-grafico');
   const canvasRegistro = el('projetos-consolidado-registro');
+  const C = cfg.consolidado;
   const corpo = el('projetos-consolidado-tabela').querySelector('tbody');
 
   // Pedido da Isabella (18/12/2026): Standby, Aprovação, Obra e Doação; concluídos só enquanto não fez
   // 1 ano desde a última tarefa de doação (etapa "Doações e as built" do planejamento no Sienge).
-  const ORDEM = ['STANDBY', 'APROVACAO', 'OBRA', 'DOACAO', 'CONCLUIDO'];
+  // Doação (18/12/2026): Obra, Doação e Concluído, com as datas marco TVO, LO, energia, água e esgoto e hipoteca.
+  const ORDEM = C.status;
   const NOMES = { STANDBY: 'STANDBY', APROVACAO: 'APROVAÇÃO', OBRA: 'OBRA', DOACAO: 'DOAÇÃO', CONCLUIDO: 'CONCLUÍDO' };
   const UM_ANO_MS = 365 * 86400000;
-  const COLUNAS_MARCO = ['APROVACAO PREVIA', 'GRAPROHAB', 'APROVACAO FINAL', 'REGISTRO', 'FORMALIZACOES'];
+  const COLUNAS_MARCO = C.marcos;
   // Datas realizadas dos marcos na Tabela de Projetos do SharePoint (copiada no Landbank do Integra).
-  const CAMPOS_REALIZADO = ['aprovacaoPrevia', 'graprohab', 'aprovacaoFinal', 'registro', 'formalizacao'];
+  const CAMPOS_REALIZADO = C.realizados;
   const diaMs = 86400000;
   const hojeTexto = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
   const pct = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
@@ -46,10 +52,10 @@
 
   // Mesmas contas do Resumo do projeto: avanço previsto até hoje pelos pesos do Planejamento,
   // medido no Sienge, IDP = medido ÷ previsto e data marco = término da última tarefa marco (*) da etapa.
-  async function calcularProjeto(id) {
-    const tarefas = await D.tarefas(id);
+  async function calcularProjeto(id, Dx = D) {
+    const tarefas = await Dx.tarefas(id);
     if (!tarefas.length) return { semPlanejamento: true };
-    const medicoes = await D.medicoes(id, tarefas.map(t => t.id));
+    const medicoes = await Dx.medicoes(id, tarefas.map(t => t.id));
     const hoje = Date.parse(hojeTexto.format(new Date()));
     const ordenadas = [...tarefas].sort((a, b) => a.presentationId - b.presentationId);
     const entradas = D.calculo.agruparAtividades(ordenadas, medicoes.measured,
@@ -62,8 +68,8 @@
     const medido = raizes.every(e => Number.isFinite(e.measured)) && pesoRaizes > 0
       ? raizes.reduce((s, e) => s + e.share * e.measured, 0) / pesoRaizes : null;
     const descende = (e, ancestral) => { for (let p = e.parent; p; p = p.parent) if (p === ancestral) return true; return false; };
-    const marcos = COLUNAS_MARCO.map(nome => {
-      const etapa = entradas.find(e => e.level === 2 && D.calculo.etapaPlanejamento(e.description) === nome);
+    const marcos = COLUNAS_MARCO.map(coluna => {
+      const etapa = entradas.find(e => e.level === 2 && coluna.etapa(D.calculo.etapaPlanejamento(e.description)));
       if (!etapa) return null;
       const ultimo = entradas.filter(t => !children.has(t) && marco(t.description) && descende(t, etapa)).at(-1);
       return ultimo ? { data: ultimo.task.finishDate, feito: ultimo.measured >= 100, tarefa: ultimo.description } : null;
@@ -124,7 +130,7 @@
       c.colSpan = 5;
       c.className = 'consol-aviso';
       c.textContent = r?.carregando ? 'Consultando o Sienge…'
-        : r?.semPlanejamento ? 'Sem planejamento no Sienge (unidade construtiva 1).'
+        : r?.semPlanejamento ? 'Sem planejamento no Sienge (unidade construtiva ' + cfg.unidade + ').'
           : r?.erro ? 'Não foi possível ler este projeto no Sienge.'
             : p.id ? 'Aguardando a consulta…' : 'Sem ID do Sienge no Landbank.';
       return;
@@ -171,6 +177,83 @@
         }
       }]
     });
+  }
+
+  // Histograma da Doação: quantas datas marco caem em cada mês, por marco, em colunas empilhadas.
+  function desenharHistograma() {
+    if (!window.Chart) return;
+    const contagem = COLUNAS_MARCO.map(() => new Map());
+    const anos = new Set();
+    for (const p of projetos) {
+      COLUNAS_MARCO.forEach((_, i) => {
+        const d = /^(\d{4})-(\d{2})/.exec(p.realizados?.[i] || p.resultado?.marcos?.[i]?.data || '');
+        if (!d) return;
+        anos.add(Number(d[1]));
+        contagem[i].set(d[1] + '-' + d[2], (contagem[i].get(d[1] + '-' + d[2]) || 0) + 1);
+      });
+    }
+    const listaAnos = [...anos].sort((a, b) => a - b);
+    const meses = [];
+    if (listaAnos.length) {
+      for (let ano = listaAnos[0]; ano <= listaAnos.at(-1); ano++) {
+        for (let m = 1; m <= 12; m++) meses.push(ano + '-' + String(m).padStart(2, '0'));
+      }
+    }
+    const totais = meses.map(m => contagem.reduce((s, c) => s + (c.get(m) || 0), 0));
+    graficoRegistro?.destroy();
+    graficoRegistro = new window.Chart(canvasRegistro, {
+      type: 'bar',
+      data: {
+        labels: meses.map(m => MESES[Number(m.slice(5)) - 1] + '/' + m.slice(2, 4)),
+        datasets: COLUNAS_MARCO.map((coluna, i) => ({
+          label: coluna.nome, data: meses.map(m => contagem[i].get(m) || null),
+          backgroundColor: coluna.cor, borderColor: '#ffffff', borderWidth: 1, stack: 'marcos'
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, layout: { padding: { top: 18 } },
+        plugins: {
+          legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } },
+          tooltip: { callbacks: { label: c => c.dataset.label + ': ' + c.parsed.y } }
+        },
+        scales: {
+          x: { stacked: true, grid: { display: false }, ticks: { font: { size: 9 }, autoSkip: false, maxRotation: 90 } },
+          y: { stacked: true, display: false, beginAtZero: true, suggestedMax: Math.max(2, ...totais) + 1 }
+        }
+      },
+      plugins: [{
+        id: 'consolHistogramaRotulos',
+        afterDatasetsDraw(c) {
+          const { ctx } = c;
+          ctx.save();
+          ctx.font = '10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          c.data.datasets.forEach((ds, i) => {
+            if (c.getDatasetMeta(i).hidden) return;
+            c.getDatasetMeta(i).data.forEach((b, j) => {
+              if (!ds.data[j]) return;
+              ctx.fillStyle = '#1c2e24';
+              ctx.fillText(String(ds.data[j]), b.x, (b.y + b.base) / 2);
+            });
+          });
+          ctx.fillStyle = '#52655a';
+          ctx.textBaseline = 'bottom';
+          const ultimo = c.getDatasetMeta(c.data.datasets.length - 1).data;
+          totais.forEach((t, j) => {
+            if (!t) return;
+            const topo = Math.min(...c.data.datasets.map((_, i) => c.getDatasetMeta(i).data[j]?.y ?? Infinity));
+            ctx.fillText(String(t), ultimo[j]?.x ?? 0, topo - 3);
+          });
+          ctx.restore();
+        }
+      }]
+    });
+  }
+
+  function desenharGrafico() {
+    if (C.grafico === 'histograma') desenharHistograma();
+    else desenharRegistro();
   }
 
   function desenharRegistro() {
@@ -276,7 +359,7 @@
         criarLinha(p);
       }
       aplicarFiltroProjeto();
-      desenharRegistro();
+      desenharGrafico();
 
       const fila = [...projetos.filter(p => p.id), ...candidatos];
       const totalFila = fila.length;
@@ -290,14 +373,22 @@
             preencherLinha(p);
           }
           try {
-            p.resultado = await calcularProjeto(String(p.id));
+            if (candidato && D !== DA) {
+              // Doação: o concluído fica pela regra da Aprovação; os números vêm da unidade da Doação.
+              const regra = await calcularProjeto(String(p.id), DA);
+              p.resultado = concluidoFica(regra) ? await calcularProjeto(String(p.id)) : regra;
+              p.fica = concluidoFica(regra);
+            } else {
+              p.resultado = await calcularProjeto(String(p.id));
+              p.fica = concluidoFica(p.resultado);
+            }
           } catch (erro) {
             console.error('Falha ao ler o projeto ' + p.id + ' no Sienge', erro);
             p.resultado = { erro };
           }
           if (atual !== execucao) return;
           if (!candidato) preencherLinha(p);
-          else if (concluidoFica(p.resultado)) {
+          else if (p.fica) {
             projetos.push(p);
             projetos.sort((a, b) => ORDEM.indexOf(a.grupo) - ORDEM.indexOf(b.grupo) || (a.id ?? 0) - (b.id ?? 0));
             criarLinha(p);
@@ -314,7 +405,7 @@
       status.textContent = 'Consultando o Sienge projeto a projeto…';
       await Promise.all([proximo(), proximo()]);
       if (atual !== execucao) return;
-      desenharRegistro();
+      desenharGrafico();
       const falhas = projetos.filter(p => p.resultado?.erro).length;
       const parciais = projetos.filter(p => p.resultado?.parcial).length;
       const concluidosFora = candidatos.length - projetos.filter(p => p.grupo === 'CONCLUIDO').length;
@@ -335,4 +426,7 @@
   aba.addEventListener('click', () => setTimeout(() => carregar(false), 0));
   atualizar.addEventListener('click', () => carregar(true));
   obra.addEventListener('change', () => { if (projetos.length) aplicarFiltroProjeto(); });
+  }
+
+  window.ProjetosPaineis.forEach(montar);
 })();

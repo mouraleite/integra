@@ -1,13 +1,15 @@
 (() => {
+  // Um painel por configuração de js/projetos/paineis.js (Aprovação e Doação).
+  function montar(cfg) {
   // Resumo do projeto (Projetos > Aprovação), no layout do painel do Power BI. Só leitura: planejamento,
   // medições e orçamento do Sienge (pelas consultas guardadas em AprovacaoDados) e o Landbank do Integra.
-  const D = window.AprovacaoDados;
-  const painel = document.getElementById('projetos-aprovacao-resumo');
-  const aba = document.getElementById('projetos-aprovacao-abrir-resumo');
-  const obra = document.getElementById('projetos-planejamento-obra');
+  const D = cfg.dados();
+  const painel = document.getElementById(cfg.id('projetos-aprovacao-resumo'));
+  const aba = document.getElementById(cfg.id('projetos-aprovacao-abrir-resumo'));
+  const obra = document.getElementById(cfg.id('projetos-planejamento-obra'));
   if (!D?.calculo || !painel || !aba || !obra) return;
 
-  const el = id => document.getElementById(id);
+  const el = id => document.getElementById(cfg.id(id));
   const status = el('projetos-resumo-status');
   const conteudo = el('projetos-resumo-conteudo');
   const referencia = el('projetos-resumo-referencia');
@@ -27,7 +29,6 @@
   const moeda = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const mesAno = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  const MARCOS = new Set(['APROVACAO PREVIA', 'GRAPROHAB', 'APROVACAO FINAL', 'REGISTRO', 'FORMALIZACOES']);
   const SEM_FONTE_AREAS = 'Vem da Lista de Projetos do SharePoint (Time Novos Negócios), ainda não ligada ao Integra.';
 
   const data = texto => {
@@ -105,7 +106,7 @@
       const planilhas = await D.planilhasOrcamento(id);
       if (pedidoAtual !== pedido) return;
       if (!planilhas.length) return desenharFinanceiro(null, 'Nenhuma planilha de orçamento no Sienge.');
-      const planilha = planilhas.find(p => Number(p.id) === 1) || planilhas[0];
+      const planilha = planilhas.find(p => Number(p.id) === cfg.planilha) || planilhas[0];
       const itens = await D.itensOrcamento(id, String(planilha.id));
       if (pedidoAtual !== pedido) return;
       const total = D.estruturaOrcamento ? D.estruturaOrcamento(itens).total : null;
@@ -304,7 +305,7 @@
         const linha = etapas.insertRow();
         celula(linha, codigo(e) + ' | ' + nomeLimpo(e.description)).title = e.description;
         const celulaMarco = celula(linha, '', 'is-center');
-        if (MARCOS.has(D.calculo.etapaPlanejamento(e.description))) {
+        if (cfg.etapaComMarco(D.calculo.etapaPlanejamento(e.description))) {
           const marcos = entradas.filter(t => !children.has(t) && marco(t.description) && descende(t, e));
           const ultimoMarco = marcos.at(-1);
           if (ultimoMarco) {
@@ -357,4 +358,7 @@
     .observe(status, { childList: true, characterData: true, subtree: true });
   aba.addEventListener('click', carregar);
   obra.addEventListener('change', () => { carregadoPara = null; carregar(); });
+  }
+
+  window.ProjetosPaineis.forEach(montar);
 })();

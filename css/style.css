@@ -13422,7 +13422,7 @@ div.cem-previa { white-space: normal; }
 @media (max-width: 600px) { .ctit-kpis, .ctit-grade { grid-template-columns: 1fr; } .ctit-input { width: 100%; } .ctit-linha { flex-wrap: wrap; } }
 
 /* Cronograma de Aprovação */
-#projetos-planejamento-hierarquia { margin: 0.75rem 0; }
+#projetos-planejamento-hierarquia, #projetos-doacao-planejamento-hierarquia { margin: 0.75rem 0; }
 .planejamento-gantt {
   margin: 0.75rem 0 1rem;
   border: 1px solid #dce7e0;
@@ -13520,8 +13520,10 @@ div.cem-previa { white-space: normal; }
 }
 .planejamento-avanco-scroll { overflow-x: auto; border-top: 1px solid #dce7e0; padding: 0.75rem 1rem 1rem; }
 .planejamento-avanco-grafico { position: relative; height: 20rem; }
-#projetos-planejamento-avanco .planejamento-gantt-legenda span:first-child::before { background: #a8d5ba; }
-#projetos-planejamento-avanco .planejamento-gantt-legenda span:last-child::before { height: 0.2rem; vertical-align: middle; background: #105436; }
+#projetos-planejamento-avanco .planejamento-gantt-legenda span:first-child::before,
+#projetos-doacao-planejamento-avanco .planejamento-gantt-legenda span:first-child::before { background: #a8d5ba; }
+#projetos-planejamento-avanco .planejamento-gantt-legenda span:last-child::before,
+#projetos-doacao-planejamento-avanco .planejamento-gantt-legenda span:last-child::before { height: 0.2rem; vertical-align: middle; background: #105436; }
 
 /* Resumo do projeto (Aprovação) no layout do Power BI. */
 .resumo-referencia { margin: 0 0 0.6rem; font-size: 0.78rem; font-weight: 700; font-style: italic; color: #0f2a1d; }
@@ -13728,7 +13730,7 @@ div.cem-previa { white-space: normal; }
 }
 .orc-pbi-tendencia { grid-area: tend; margin: 0; }
 .orc-pbi-tendencia > .resumo-card { height: 100%; margin: 0; }
-#projetos-orcamento-limpar-etapa[hidden] { display: none; }
+#projetos-orcamento-limpar-etapa[hidden], #projetos-doacao-orcamento-limpar-etapa[hidden] { display: none; }
 .orc-pbi-kpis { grid-area: kpis; }
 .orc-pbi-kpis > div { text-align: center; }
 .orc-pbi-kpis .orc-pbi-desvio { color: #e08a4f; }

@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=a68dad98bb">
+  <link rel="stylesheet" href="css/style.css?v=9f1acecc67">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1519,6 +1519,9 @@
           <ul class="nav-submenu" id="submenu-projetos" style="display: none;">
             <li data-tab="projetos-aprovacao" data-module="mod_projetos">
               <a onclick="switchTab('projetos-aprovacao', 'Aprovação')">Aprovação</a>
+            </li>
+            <li data-tab="projetos-doacao" data-module="mod_projetos">
+              <a onclick="switchTab('projetos-doacao', 'Doação'); if (window.hasCrmPerm('mod_projetos')) window.iniciarPlanejamentoDoacao();">Doação</a>
             </li>
             <li data-tab="projetos-landbank" data-module="mod_projetos">
               <a onclick="switchTab('projetos-landbank', 'Landbank')">Landbank</a>
@@ -4656,6 +4659,272 @@ FINANCEIRO = NOTAS PAGAS</p>
                   <tbody></tbody>
                   <tfoot><tr>
                     <th scope="row">Total da planilha</th><td>—</td><td id="projetos-orcamento-total-tabela">—</td>
+                    <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+                  </tr></tfoot>
+                </table>
+              </div>
+            </div>
+            <section class="table-container orcamento-documentos">
+              <h3 class="planejamento-tabela-titulo">Lançamentos</h3>
+              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
+                <table class="resumo-tabela" aria-label="Lançamentos do orçamento">
+                  <thead><tr><th scope="col">Data</th><th scope="col">OR</th><th scope="col">Título</th><th scope="col">Parcela</th><th scope="col">Documento</th><th scope="col">Número documento</th><th scope="col">Fornecedor</th><th scope="col" class="is-num">Valor</th><th scope="col">Categoria</th><th scope="col">Item orçamentário</th></tr></thead>
+                  <tbody><tr><td colspan="10">Os lançamentos (títulos, notas, pedidos e contratos) entram junto com os dados financeiros, num segundo momento.</td></tr></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+      <section id="tab-projetos-doacao" class="tab-pane" style="display: none;">
+        <header class="aprov-painel-topo">
+          <h2 class="aprov-painel-titulo">Gerenciamento de Doações</h2>
+          <div class="ml-tabs aprov-painel-abas" role="tablist" aria-label="Painéis de Doação">
+            <button id="projetos-doacao-abrir-consolidado" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-doacao-consolidado" data-painel="consolidado">Consolidado</button>
+            <button id="projetos-doacao-abrir-resumo" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-doacao-resumo" data-painel="resumo">Resumo do projeto</button>
+            <button id="projetos-doacao-abrir-orcamento" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-doacao-orcamento" data-painel="orcamento">Orçamento</button>
+            <button id="projetos-doacao-abrir-planejamento" type="button" role="tab" class="ml-tab is-active" aria-selected="true" aria-controls="projetos-doacao-planejamento" data-painel="planejamento">Planejamento</button>
+          </div>
+          <div class="aprov-painel-filtros">
+            <div class="form-group">
+              <label for="projetos-doacao-planejamento-obra">Selecione o projeto</label>
+              <select id="projetos-doacao-planejamento-obra" form="projetos-doacao-planejamento-filtro" required disabled>
+                <option value="">Todos</option>
+              </select>
+            </div>
+            <p id="projetos-doacao-atualizado" class="aprov-painel-atualizado" aria-live="polite"></p>
+          </div>
+        </header>
+        <section id="projetos-doacao-consolidado" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-doacao-abrir-consolidado" hidden>
+          <div class="consol-barra">
+            <p id="projetos-doacao-consolidado-status" class="consol-status" role="status" aria-live="polite"></p>
+            <button id="projetos-doacao-consolidado-atualizar" class="btn btn-secondary btn-sm" type="button">Atualizar</button>
+          </div>
+          <div class="consol-topo">
+            <div class="consol-cartoes">
+              <div class="resumo-card consol-cartao"><strong id="projetos-doacao-consolidado-projetos">—</strong><span>Projetos</span></div>
+              <div class="resumo-card consol-cartao"><strong id="projetos-doacao-consolidado-municipios">—</strong><span>Municípios</span></div>
+            </div>
+            <section class="resumo-card">
+              <h3>Status</h3>
+              <div class="consol-grafico"><canvas id="projetos-doacao-consolidado-status-grafico" aria-label="Projetos por status"></canvas></div>
+            </section>
+            <section class="resumo-card">
+              <h3>Histograma</h3>
+              <div class="consol-grafico"><canvas id="projetos-doacao-consolidado-registro" aria-label="Datas marco por mês, por marco"></canvas></div>
+            </section>
+          </div>
+          <section class="resumo-card">
+            <div class="resumo-scroll consol-scroll" tabindex="0" role="region" aria-label="Projetos por status">
+              <table id="projetos-doacao-consolidado-tabela" class="resumo-tabela consol-tabela">
+                <thead><tr>
+                  <th scope="col">Status</th><th scope="col">ID</th><th scope="col">Projeto</th><th scope="col" class="is-center">Tipologia</th>
+                  <th scope="col" class="is-center">TVO</th><th scope="col" class="is-center">LO</th><th scope="col" class="is-center">Energia</th>
+                  <th scope="col" class="is-center">Água e esgoto</th><th scope="col" class="is-center">Hipoteca</th>
+                  <th scope="col">Avanço prev.</th><th scope="col">Avanço real.</th>
+                  <th scope="col" class="is-num" title="Avanço real ÷ avanço previsto até hoje.">Prazo IDP</th><th scope="col" class="is-num">Custo IDC</th><th scope="col" class="is-num">Tend. IDT</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="resumo-nota">Datas: término planejado no Sienge (unidade construtiva 10) da última tarefa marco (*) da etapa; em verde quando a tarefa está concluída. Hipoteca = etapa de baixas de encerramento. Só obras abertas no Sienge; concluídos até 1 ano depois da última tarefa de doação. Prazo IDP: verde a partir de 1,00, amarelo de 0,85 a 0,99 e vermelho abaixo de 0,85. Custo IDC e Tend. IDT ainda sem fonte.</p>
+          </section>
+        </section>
+        <section id="projetos-doacao-resumo" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-doacao-abrir-resumo" hidden>
+          <p id="projetos-doacao-resumo-status" class="tvig-empty" role="status">Selecione um projeto para ver o resumo.</p>
+          <div id="projetos-doacao-resumo-conteudo" hidden>
+            <p id="projetos-doacao-resumo-referencia" class="resumo-referencia"></p>
+            <div class="resumo-grade-topo">
+              <div class="resumo-coluna">
+                <section class="resumo-card">
+                  <h3>Informações gerais</h3>
+                  <dl id="projetos-doacao-resumo-gerais" class="resumo-gerais"></dl>
+                </section>
+                <section class="resumo-card">
+                  <h3>Informações financeiras</h3>
+                  <div id="projetos-doacao-resumo-financeiro"></div>
+                  <p class="resumo-legenda">ORÇAMENTO = VALOR TOTAL
+TENDÊNCIA CALCULADA = PROJEÇÃO DO VALOR AO FINAL DO PROJETO
+COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS
+ECONÔMICO = NOTAS
+FINANCEIRO = NOTAS PAGAS</p>
+                </section>
+              </div>
+              <div id="projetos-doacao-resumo-velocimetros" class="resumo-coluna"></div>
+              <section class="resumo-card">
+                <h3>Atividades realizadas</h3>
+                <div class="resumo-scroll" tabindex="0" role="region" aria-label="Atividades realizadas">
+                  <table id="projetos-doacao-resumo-realizadas" class="resumo-tabela">
+                    <thead><tr><th scope="col">Atividades</th><th scope="col" class="is-num">Mensal</th><th scope="col" class="is-num">Acum.</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+            <div class="resumo-grade-meio">
+              <section class="resumo-card">
+                <h3>Previsto x medido</h3>
+                <p class="resumo-nota">*A data do marco corresponde à formalização junto aos órgãos competentes, incluindo aprovações prévia e final, Graprohab, registro em cartório e formalização com as concessionárias.</p>
+                <div class="resumo-scroll" tabindex="0" role="region" aria-label="Previsto x medido por etapa">
+                  <table id="projetos-doacao-resumo-etapas" class="resumo-tabela">
+                    <thead><tr><th scope="col">Etapa</th><th scope="col" class="is-center">Data marco*</th><th scope="col" class="is-center">Última data da etapa</th><th scope="col">Previsto</th><th scope="col">Medido</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="resumo-card">
+                <h3>Próximas atividades</h3>
+                <div class="resumo-scroll" tabindex="0" role="region" aria-label="Próximas atividades">
+                  <table id="projetos-doacao-resumo-proximas" class="resumo-tabela">
+                    <thead><tr><th scope="col">Atividade</th><th scope="col" class="is-num" title="Dias até o término planejado (negativo = já passou do término).">Dif.</th><th scope="col" class="is-center">Concl.</th><th scope="col" class="is-num">Med.</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+            <section class="resumo-card">
+              <h3>Avanço físico previsto x medido (eixo de referência até hoje)</h3>
+              <div id="projetos-doacao-resumo-gantt" class="resumo-gantt" tabindex="0" role="region" aria-label="Avanço físico previsto x medido por etapa"></div>
+            </section>
+          </div>
+        </section>
+        <div id="projetos-doacao-planejamento" role="tabpanel" aria-labelledby="projetos-doacao-abrir-planejamento">
+          <form id="projetos-doacao-planejamento-filtro" class="search-filter-panel">
+            <button class="btn btn-primary" type="submit" disabled>Consultar planejamento</button>
+          </form>
+          <p id="projetos-doacao-planejamento-status" class="tvig-empty" role="status"></p>
+          <div id="projetos-doacao-planejamento-filtros-tarefas" class="planejamento-filtros-tarefas" hidden>
+            <label for="projetos-doacao-planejamento-filtro-grupo">Agrupamento
+              <select id="projetos-doacao-planejamento-filtro-grupo">
+                <option value="">Todos os grupos</option>
+              </select>
+            </label>
+            <label for="projetos-doacao-planejamento-filtro-tipo">Tipo da tarefa
+              <select id="projetos-doacao-planejamento-filtro-tipo">
+                <option value="">Todos</option>
+                <option value="marco">Tarefas marco (*)</option>
+                <option value="tarefa">Demais tarefas</option>
+              </select>
+            </label>
+            <label for="projetos-doacao-planejamento-filtro-situacao">Situação da tarefa
+              <select id="projetos-doacao-planejamento-filtro-situacao">
+                <option value="">Todos</option>
+                <option value="iniciar">A iniciar</option>
+                <option value="andamento">Em andamento</option>
+                <option value="atrasada">Atrasada</option>
+                <option value="concluida">Concluída</option>
+              </select>
+            </label>
+            <p id="projetos-doacao-planejamento-filtro-status" role="status"></p>
+          </div>
+          <div id="projetos-doacao-planejamento-hierarquia" role="group" aria-label="Níveis do planejamento" hidden>
+            <button type="button" class="btn btn-secondary btn-sm" data-expand="true">Expandir tudo</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-expand="false">Recolher tudo</button>
+          </div>
+          <div id="projetos-doacao-planejamento-lista" class="table-container" hidden>
+            <h3 class="planejamento-tabela-titulo">Tarefas planejadas</h3>
+            <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Tarefas planejadas">
+              <table class="custom-table" aria-label="Cronograma de planejamento">
+                <thead>
+                  <tr>
+                    <th scope="col">Nível 2</th>
+                    <th scope="col">Nível 3</th>
+                    <th scope="col">Tarefa</th>
+                    <th scope="col">Início</th>
+                    <th scope="col">Término</th>
+                    <th scope="col">Dias úteis</th>
+                    <th scope="col">Dias</th>
+                    <th scope="col">Meses</th>
+                    <th scope="col" title="Percentual medido acumulado no Sienge. Em vermelho quando a tarefa está atrasada pelo percentual medido (passe o mouse para ver os dias).">Av. físico</th>
+                    <th scope="col" title="Dias corridos de hoje até o início planejado.">Dias início</th>
+                    <th scope="col" title="Dias corridos de hoje até o término planejado.">Dias término</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <section id="projetos-doacao-planejamento-gantt" class="planejamento-gantt" aria-labelledby="projetos-doacao-planejamento-gantt-titulo" hidden>
+            <div class="planejamento-gantt-cabecalho">
+              <h3 id="projetos-doacao-planejamento-gantt-titulo">Gráfico de Gantt</h3>
+              <div class="planejamento-gantt-legenda">
+                <span>Período planejado</span>
+                <span>Avanço medido</span>
+              </div>
+            </div>
+            <div class="planejamento-gantt-scroll" tabindex="0" role="region" aria-label="Gráfico de Gantt">
+              <div class="planejamento-gantt-grade">
+                <div class="planejamento-gantt-linha planejamento-gantt-datas">
+                  <div class="planejamento-gantt-atividade">Atividade</div>
+                  <div class="planejamento-gantt-eixo"></div>
+                </div>
+                <div class="planejamento-gantt-linhas"></div>
+              </div>
+            </div>
+          </section>
+          <section id="projetos-doacao-planejamento-avanco" class="planejamento-gantt" aria-labelledby="projetos-doacao-planejamento-avanco-titulo" hidden>
+            <div class="planejamento-gantt-cabecalho">
+              <h3 id="projetos-doacao-planejamento-avanco-titulo">Avanço físico</h3>
+              <div class="planejamento-gantt-legenda">
+                <span>Planejado mensal</span>
+                <span>Planejado acumulado</span>
+              </div>
+            </div>
+            <div class="planejamento-avanco-scroll" tabindex="0" role="region" aria-label="Gráfico de avanço físico planejado">
+              <div class="planejamento-avanco-grafico"><canvas aria-label="Avanço físico planejado por mês"></canvas></div>
+            </div>
+          </section>
+        </div>
+        <div id="projetos-doacao-orcamento" role="tabpanel" aria-labelledby="projetos-doacao-abrir-orcamento" hidden>
+          <div class="planejamento-filtros-tarefas">
+            <button id="projetos-doacao-orcamento-consultar" class="btn btn-primary" type="button" disabled>Consultar orçamento</button>
+            <label for="projetos-doacao-orcamento-planilha">Planilha
+              <select id="projetos-doacao-orcamento-planilha" disabled>
+                <option value="">Selecione a planilha</option>
+              </select>
+            </label>
+          </div>
+          <p id="projetos-doacao-orcamento-status" class="tvig-empty" role="status"></p>
+          <section id="projetos-doacao-orcamento-resumo" hidden aria-label="Visão geral do orçamento">
+            <div class="orc-pbi-grade">
+              <div class="orc-pbi-tendencia" id="projetos-doacao-orcamento-velocimetro"></div>
+              <div class="orcamento-kpis orc-pbi-kpis">
+                <div><span>Orçado</span><strong id="projetos-doacao-orcamento-total">—</strong></div>
+                <div><span>Tendência</span><strong>—</strong></div>
+                <div><span>IDT</span><strong>—</strong></div>
+                <div><span>Desvio tendência</span><strong class="orc-pbi-desvio">—</strong></div>
+              </div>
+              <section class="orcamento-por-etapa orc-pbi-colunas" aria-labelledby="projetos-doacao-orcamento-etapas-titulo">
+                <div class="orcamento-etapas-topo">
+                  <h3 id="projetos-doacao-orcamento-etapas-titulo">Orçado por etapa</h3>
+                  <div class="planejamento-gantt-legenda orc-pbi-legenda"><span>Orçado</span><span title="Ainda sem dados">Tendência</span><span title="Ainda sem dados">Comprometido</span></div>
+                  <button id="projetos-doacao-orcamento-limpar-etapa" class="btn btn-secondary btn-sm" type="button" hidden>Limpar etapa</button>
+                </div>
+                <div class="orc-pbi-colunas-area"><canvas id="projetos-doacao-orcamento-colunas" aria-label="Orçado por etapa (clique numa coluna para filtrar a estrutura)"></canvas></div>
+              </section>
+              <div class="resumo-card orc-pbi-comparativo" id="projetos-doacao-orcamento-comparativo"></div>
+            </div>
+          </section>
+          <div id="projetos-doacao-orcamento-tabela" hidden>
+            <div class="table-container orcamento-matriz">
+              <h3 class="planejamento-tabela-titulo">Estrutura orçamentária</h3>
+              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Estrutura orçamentária">
+                <table class="custom-table" aria-label="Itens do orçamento">
+                  <thead><tr>
+                    <th scope="col">Estrutura orçamentária</th>
+                    <th scope="col">Avanço financeiro</th>
+                    <th scope="col">Orçado</th>
+                    <th scope="col">Tendência</th>
+                    <th scope="col">Comprometido</th>
+                    <th scope="col">Desvio tendência</th>
+                    <th scope="col">Desvio comprometido</th>
+                    <th scope="col">Realizado</th>
+                    <th scope="col">A realizar</th>
+                    <th scope="col">Previsão</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                  <tfoot><tr>
+                    <th scope="row">Total da planilha</th><td>—</td><td id="projetos-doacao-orcamento-total-tabela">—</td>
                     <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
                   </tr></tfoot>
                 </table>
@@ -9865,13 +10134,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script defer src="js/projetos/aprovacao-dados.js?v=1835e2c771"></script>
+  <script defer src="js/projetos/aprovacao-dados.js?v=053ebe2461"></script>
+  <script defer src="js/projetos/paineis.js?v=7931a8f8e5"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
-  <script defer src="js/projetos/planejamento.js?v=5eac02a08e"></script>
-  <script defer src="js/projetos/orcamento.js?v=062c1d41e2"></script>
-  <script defer src="js/projetos/aprovacao.js?v=06b600ab3b"></script>
-  <script defer src="js/projetos/resumo.js?v=63587bf63c"></script>
-  <script defer src="js/projetos/consolidado.js?v=cea15c9578"></script>
+  <script defer src="js/projetos/planejamento.js?v=e141214731"></script>
+  <script defer src="js/projetos/orcamento.js?v=cec8e6f1d2"></script>
+  <script defer src="js/projetos/aprovacao.js?v=c8f16338ec"></script>
+  <script defer src="js/projetos/resumo.js?v=ef1cbc610f"></script>
+  <script defer src="js/projetos/consolidado.js?v=5d0a92b115"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
   <script defer src="js/nucleo/app.js?v=348335d9bd"></script>

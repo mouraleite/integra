@@ -125,23 +125,28 @@
     return card;
   }
 
-  window.AprovacaoDados = {
+  // Um conjunto de consultas por unidade construtiva do Sienge: Aprovação usa a 1 e Doação a 10
+  // (pedido da Isabella, 18/12/2026). As consultas guardadas levam a unidade na chave.
+  function criar(unidade) {
+    const u = String(Number(unidade));
+    return {
+    unidade: u,
     velocimetro,
     tarefas(obra) {
-      return guardar('tarefas|' + obra, () => window.SiengeApiService.getBuildingPlanningTasks(obra, '01'));
+      return guardar('tarefas|' + u + '|' + obra, () => window.SiengeApiService.getBuildingPlanningTasks(obra, u.padStart(2, '0')));
     },
     medicoes(obra, idsTarefas) {
-      const chave = 'medicoes|' + obra;
-      const promessa = guardar(chave, () => window.SiengeApiService.getBuildingPlanningMeasurements(obra, '01', idsTarefas));
+      const chave = 'medicoes|' + u + '|' + obra;
+      const promessa = guardar(chave, () => window.SiengeApiService.getBuildingPlanningMeasurements(obra, u.padStart(2, '0'), idsTarefas));
       // Leitura incompleta dos itens (ex.: limite do Sienge) não fica guardada.
       promessa.then(r => { if (r?.itemError && guardadas.get(chave)?.promessa === promessa) guardadas.delete(chave); }, () => {});
       return promessa;
     },
     // Última medição aprovada (ou sem situação) com os itens: quantidade medida no mês e acumulada.
     ultimaMedicao(obra) {
-      return guardar('ultima|' + obra, async () => {
+      return guardar('ultima|' + u + '|' + obra, async () => {
         const filtros = new URLSearchParams({
-          buildingId: obra, buildingUnitId: '1', measurementStartDate: '2000-01-01', measurementEndDate: '2200-01-01'
+          buildingId: obra, buildingUnitId: u, measurementStartDate: '2000-01-01', measurementEndDate: '2200-01-01'
         });
         const medicoes = (await paginas('/building-projects/progress-logs?' + filtros))
           .filter(m => m.statusApproval !== 'REPROVADA' && /^\d+$/.test(String(m.measurementNumber)))
@@ -149,7 +154,7 @@
             || Number(b.measurementNumber) - Number(a.measurementNumber));
         if (!medicoes.length) return null;
         const ultima = medicoes[0];
-        const itens = await paginas('/building-projects/' + obra + '/progress-logs/' + ultima.measurementNumber + '/items/1');
+        const itens = await paginas('/building-projects/' + obra + '/progress-logs/' + ultima.measurementNumber + '/items/' + u);
         return { numero: ultima.measurementNumber, data: ultima.date, itens };
       });
     },
@@ -159,5 +164,9 @@
     itensOrcamento(obra, planilha) {
       return guardar('itens|' + obra + '|' + planilha, () => window.SiengeApiService.getBuildingBudgetItems(obra, planilha));
     }
-  };
+    };
+  }
+
+  window.AprovacaoDados = criar('1');
+  window.DoacaoDados = criar('10');
 })();

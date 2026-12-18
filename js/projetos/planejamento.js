@@ -83,29 +83,33 @@
     return entries;
   }
 
+  const normal = window.ProjetosPaineis.normal;
   const dayMs = 86400000;
   const todayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
   const monthFormat = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const percentageFormat = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 });
 
-  const form = document.getElementById('projetos-planejamento-filtro');
-  const obra = document.getElementById('projetos-planejamento-obra');
+  // Um painel por configuração de js/projetos/paineis.js (Aprovação e Doação).
+  function montar(cfg) {
+  const D = cfg.dados();
+  const form = document.getElementById(cfg.id('projetos-planejamento-filtro'));
+  const obra = document.getElementById(cfg.id('projetos-planejamento-obra'));
   const button = form.querySelector('button');
-  const status = document.getElementById('projetos-planejamento-status');
-  const table = document.getElementById('projetos-planejamento-lista');
+  const status = document.getElementById(cfg.id('projetos-planejamento-status'));
+  const table = document.getElementById(cfg.id('projetos-planejamento-lista'));
   const body = table.querySelector('tbody');
-  const hierarchy = document.getElementById('projetos-planejamento-hierarquia');
-  const filters = document.getElementById('projetos-planejamento-filtros-tarefas');
-  const groupFilter = document.getElementById('projetos-planejamento-filtro-grupo');
-  const typeFilter = document.getElementById('projetos-planejamento-filtro-tipo');
-  const situationFilter = document.getElementById('projetos-planejamento-filtro-situacao');
-  const progressChart = document.getElementById('projetos-planejamento-avanco');
+  const hierarchy = document.getElementById(cfg.id('projetos-planejamento-hierarquia'));
+  const filters = document.getElementById(cfg.id('projetos-planejamento-filtros-tarefas'));
+  const groupFilter = document.getElementById(cfg.id('projetos-planejamento-filtro-grupo'));
+  const typeFilter = document.getElementById(cfg.id('projetos-planejamento-filtro-tipo'));
+  const situationFilter = document.getElementById(cfg.id('projetos-planejamento-filtro-situacao'));
+  const progressChart = document.getElementById(cfg.id('projetos-planejamento-avanco'));
   const progressCanvas = progressChart.querySelector('canvas');
   const progressBox = progressChart.querySelector('.planejamento-avanco-grafico');
-  const planningPanel = document.getElementById('projetos-aprovacao-planejamento');
+  const planningPanel = document.getElementById(cfg.id('projetos-aprovacao-planejamento'));
   let chartInstance = null;
-  const filterStatus = document.getElementById('projetos-planejamento-filtro-status');
-  const gantt = document.getElementById('projetos-planejamento-gantt');
+  const filterStatus = document.getElementById(cfg.id('projetos-planejamento-filtro-status'));
+  const gantt = document.getElementById(cfg.id('projetos-planejamento-gantt'));
   const ganttAxis = gantt.querySelector('.planejamento-gantt-eixo');
   const ganttRows = gantt.querySelector('.planejamento-gantt-linhas');
   const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -204,7 +208,7 @@
     const total = leaves.reduce((sum, entry) => sum + entry.share, 0);
     return { leaves, total, children };
   }
-  window.AprovacaoDados.calculo = { agruparAtividades, etapaPlanejamento, calcularPesos };
+  D.calculo = { agruparAtividades, etapaPlanejamento, calcularPesos };
 
   // Avanço físico planejado: peso de cada tarefa (pesos físicos das etapas e, dentro delas, a duração)
   // espalhado pelos dias corridos da tarefa; colunas = planejado no mês, linha = planejado acumulado.
@@ -367,7 +371,7 @@
     status.textContent = '';
   }
 
-  window.iniciarPlanejamentoProjetos = async function () {
+  window[cfg.iniciar] = async function () {
     if (obrasCarregadas || carregandoObras) return;
 
     carregandoObras = true;
@@ -379,21 +383,25 @@
       for (const doc of snapshot.docs) {
         const { idSienge, nomeSienge, nomeAprovacao, status: landbankStatus } = doc.data();
         const etapa = String(landbankStatus ?? '').split('|').at(-1).trim().replace(/^\d+(?:\.\d+)*\.?\s+/, '');
-        if (etapa.localeCompare('Aprovação', 'pt-BR', { sensitivity: 'base' }) !== 0) continue;
+        const grupo = cfg.seletor.status.find(s => normal(etapa).replace(/[\s-]+/g, '').startsWith(s));
+        if (!grupo) continue;
+        // Doação: só obras abertas no Sienge (códigos que não começam com 99), como no Consolidado.
+        if (cfg.seletor.todosAbertos && String(idSienge).startsWith('99')) continue;
         if (Number.isSafeInteger(idSienge) && idSienge > 0 && !obras.has(idSienge)) {
-          obras.set(idSienge, nomeSienge || nomeAprovacao || '');
+          obras.set(idSienge, { nome: nomeSienge || nomeAprovacao || '', grupo, rotulo: etapa.toUpperCase() });
         }
       }
-      for (const [id, nome] of [...obras].sort(([a], [b]) => a - b)) {
-        obra.add(new Option('APROVAÇÃO | ' + id + (nome ? ' - ' + nome : ''), String(id)));
+      const ordem = ([a, x], [b, y]) => cfg.seletor.status.indexOf(x.grupo) - cfg.seletor.status.indexOf(y.grupo) || a - b;
+      for (const [id, { nome, rotulo }] of [...obras].sort(ordem)) {
+        obra.add(new Option(rotulo + ' | ' + id + (nome ? ' - ' + nome : ''), String(id)));
       }
       obrasCarregadas = obras.size > 0;
       obra.disabled = !obrasCarregadas;
       limparConsulta();
-      if (!obrasCarregadas) status.textContent = 'Nenhuma obra em Aprovação com ID Sienge encontrada no Landbank.';
+      if (!obrasCarregadas) status.textContent = 'Nenhuma obra ' + (cfg.nome === 'doacao' ? 'em Obra, Doação ou Concluído' : 'em Aprovação') + ' com ID Sienge encontrada no Landbank.';
     } catch (error) {
       console.error('Falha ao carregar obras do Landbank', error);
-      status.textContent = 'Não foi possível carregar as obras. Abra Aprovação novamente para tentar de novo.';
+      status.textContent = 'Não foi possível carregar as obras. Abra ' + (cfg.nome === 'doacao' ? 'Doação' : 'Aprovação') + ' novamente para tentar de novo.';
     } finally {
       carregandoObras = false;
     }
@@ -413,14 +421,14 @@
     button.disabled = true;
     status.textContent = 'Consultando o planejamento no Sienge…';
     try {
-      const tasks = await window.AprovacaoDados.tarefas(buildingId);
+      const tasks = await D.tarefas(buildingId);
       if (current !== consulta || !window.hasCrmPerm('mod_projetos')) return;
       let measurements = null;
       let measurementError = null;
       if (tasks.length) {
         status.textContent = 'Consultando as medições no Sienge…';
         try {
-          const result = await window.AprovacaoDados.medicoes(buildingId, tasks.map(task => task.id));
+          const result = await D.medicoes(buildingId, tasks.map(task => task.id));
           measurements = result.measured;
           measurementError = result.itemError;
         } catch (error) {
@@ -530,7 +538,7 @@
       if (error.status === 401 || error.status === 403) {
         status.textContent = 'A consulta foi recusada. Confira sua sessão no Integra e o acesso da integração ao Planejamento do Sienge.';
       } else if (error.status === 404) {
-        status.textContent = 'Planejamento indisponível para a unidade construtiva 1 desta obra.';
+        status.textContent = 'Planejamento indisponível para a unidade construtiva ' + cfg.unidade + ' desta obra.';
       } else {
         console.error('Falha ao consultar o planejamento', error);
         status.textContent = 'Não foi possível carregar o planejamento. Tente consultar novamente.';
@@ -539,4 +547,7 @@
       if (current === consulta) button.disabled = false;
     }
   });
+  }
+
+  window.ProjetosPaineis.forEach(montar);
 })();

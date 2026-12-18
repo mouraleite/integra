@@ -1,22 +1,25 @@
 (() => {
-  const obra = document.getElementById('projetos-planejamento-obra');
-  const consultar = document.getElementById('projetos-orcamento-consultar');
-  const sheets = document.getElementById('projetos-orcamento-planilha');
-  const status = document.getElementById('projetos-orcamento-status');
-  const table = document.getElementById('projetos-orcamento-tabela');
+  // Um painel por configuração de js/projetos/paineis.js (Aprovação e Doação).
+  function montar(cfg) {
+  const D = cfg.dados();
+  const obra = document.getElementById(cfg.id('projetos-planejamento-obra'));
+  const consultar = document.getElementById(cfg.id('projetos-orcamento-consultar'));
+  const sheets = document.getElementById(cfg.id('projetos-orcamento-planilha'));
+  const status = document.getElementById(cfg.id('projetos-orcamento-status'));
+  const table = document.getElementById(cfg.id('projetos-orcamento-tabela'));
   const body = table.querySelector('tbody');
-  const dashboard = document.getElementById('projetos-orcamento-resumo');
-  const budgetTotal = document.getElementById('projetos-orcamento-total');
-  const tableTotal = document.getElementById('projetos-orcamento-total-tabela');
-  const columnsCanvas = document.getElementById('projetos-orcamento-colunas');
-  const gauge = document.getElementById('projetos-orcamento-velocimetro');
-  const comparison = document.getElementById('projetos-orcamento-comparativo');
-  const budgetPanel = document.getElementById('projetos-aprovacao-orcamento');
-  const budgetTab = document.getElementById('projetos-aprovacao-abrir-orcamento');
+  const dashboard = document.getElementById(cfg.id('projetos-orcamento-resumo'));
+  const budgetTotal = document.getElementById(cfg.id('projetos-orcamento-total'));
+  const tableTotal = document.getElementById(cfg.id('projetos-orcamento-total-tabela'));
+  const columnsCanvas = document.getElementById(cfg.id('projetos-orcamento-colunas'));
+  const gauge = document.getElementById(cfg.id('projetos-orcamento-velocimetro'));
+  const comparison = document.getElementById(cfg.id('projetos-orcamento-comparativo'));
+  const budgetPanel = document.getElementById(cfg.id('projetos-aprovacao-orcamento'));
+  const budgetTab = document.getElementById(cfg.id('projetos-aprovacao-abrir-orcamento'));
   const number = new Intl.NumberFormat('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   let stageChart = null;
   let loadedFor = null;
-  const clearStage = document.getElementById('projetos-orcamento-limpar-etapa');
+  const clearStage = document.getElementById(cfg.id('projetos-orcamento-limpar-etapa'));
   let activeStage = null;
   const currency = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
   const codes = new Intl.Collator('pt-BR', {numeric: true});
@@ -79,7 +82,7 @@
     }
     return {roots, total: totalize(roots)};
   }
-  window.AprovacaoDados.estruturaOrcamento = buildStructure;
+  D.estruturaOrcamento = buildStructure;
 
   function renderBudget(items) {
     const {roots, total} = buildStructure(items);
@@ -255,7 +258,7 @@
     }
     status.textContent = 'Consultando itens do orçamento…';
     try {
-      const items = await window.AprovacaoDados.itensOrcamento(obra.value, sheets.value);
+      const items = await D.itensOrcamento(obra.value, sheets.value);
       if (id !== request || !window.hasCrmPerm('mod_projetos')) return;
       if (items.length) renderBudget(items);
       status.textContent = items.length
@@ -287,15 +290,15 @@
     clearItems();
     status.textContent = 'Consultando planilhas do orçamento…';
     try {
-      const result = await window.AprovacaoDados.planilhasOrcamento(obra.value);
+      const result = await D.planilhasOrcamento(obra.value);
       if (id !== request || !window.hasCrmPerm('mod_projetos')) return;
       for (const sheet of result) {
         sheets.add(new Option(sheet.description ? sheet.id + ' — ' + sheet.description : String(sheet.id), String(sheet.id)));
       }
       sheets.disabled = result.length === 0;
       status.textContent = result.length ? 'Selecione uma planilha de orçamento.' : 'Nenhuma planilha de orçamento encontrada.';
-      // Aprovação usa a planilha 1 (Custos Projetos e Regularizações), como o painel do Power BI e o Resumo.
-      const preferred = result.length === 1 ? result[0] : result.find(sheet => Number(sheet.id) === 1);
+      // Aprovação usa a planilha 1 (Custos Projetos e Regularizações) e Doação a 10, como o Power BI e o Resumo.
+      const preferred = result.length === 1 ? result[0] : result.find(sheet => Number(sheet.id) === cfg.planilha);
       if (preferred) {
         sheets.value = String(preferred.id);
         consultar.disabled = false;
@@ -311,4 +314,7 @@
     }
   });
   sheets.addEventListener('change', loadItems);
+  }
+
+  window.ProjetosPaineis.forEach(montar);
 })();

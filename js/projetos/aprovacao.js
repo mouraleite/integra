@@ -1,13 +1,15 @@
 (() => {
+  // Um painel por configuração de js/projetos/paineis.js (Aprovação e Doação).
+  function montar(cfg) {
   // Cabeçalho do painel "Gerenciamento de Projetos" (Projetos > Aprovação), no layout do Power BI:
   // abas Consolidado / Resumo do projeto / Orçamento / Planejamento, seletor de projeto e "atualizado em".
-  const abas = [...document.querySelectorAll('.aprov-painel-abas [role="tab"]')];
-  const obra = document.getElementById('projetos-planejamento-obra');
-  const atualizado = document.getElementById('projetos-aprovacao-atualizado');
-  const statusOrcamento = document.getElementById('projetos-orcamento-status');
-  const formulario = document.getElementById('projetos-planejamento-filtro');
-  const consultarOrcamento = document.getElementById('projetos-orcamento-consultar');
-  const planilha = document.getElementById('projetos-orcamento-planilha');
+  const abas = [...(document.getElementById(cfg.id('tab-projetos-aprovacao'))?.querySelectorAll('.aprov-painel-abas [role="tab"]') || [])];
+  const obra = document.getElementById(cfg.id('projetos-planejamento-obra'));
+  const atualizado = document.getElementById(cfg.id('projetos-aprovacao-atualizado'));
+  const statusOrcamento = document.getElementById(cfg.id('projetos-orcamento-status'));
+  const formulario = document.getElementById(cfg.id('projetos-planejamento-filtro'));
+  const consultarOrcamento = document.getElementById(cfg.id('projetos-orcamento-consultar'));
+  const planilha = document.getElementById(cfg.id('projetos-orcamento-planilha'));
   if (!abas.length || !obra || !atualizado) return;
 
   const fuso = 'America/Sao_Paulo';
@@ -52,12 +54,15 @@
   consultarOrcamento?.addEventListener('click', marcarAtualizacao);
   planilha?.addEventListener('change', marcarAtualizacao);
 
-  const iniciarPlanejamento = window.iniciarPlanejamentoProjetos;
-  window.iniciarPlanejamentoProjetos = function (...argumentos) {
+  const iniciarPlanejamento = window[cfg.iniciar];
+  window[cfg.iniciar] = function (...argumentos) {
     if (!atualizado.textContent) marcarAtualizacao();
     return iniciarPlanejamento?.apply(this, argumentos);
   };
 
   const ativa = abas.find(aba => aba.classList.contains('is-active')) || abas[0];
   mostrarPainel(ativa.dataset.painel);
+  }
+
+  window.ProjetosPaineis.forEach(montar);
 })();
