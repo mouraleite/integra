@@ -56,6 +56,10 @@
     // 10/12/2026: processos de financiamento bancário: etapas vencidas, liberação dos recursos, parcelas do cliente.
     { id: "financiamento", nome: "Financiamento", icone: "🏦", texto: "Processos em andamento, etapas vencidas, liberação dos recursos e parcelas",
       pode: (u, perms) => perms.mod_financiamento === true || ["sub_fin_finan_financiamento", "sub_financiamento_geral_config", "sub_financiamento_geral"].some((b) => temAcao(perms, b)) },
+    // 18/12/2026: saldo de cada conta (corrente × investimento), disponível por empresa pela parametrização do Fluxo de
+    // caixa diário, risco de falta de caixa ou sobra para CDB/compromissada, e rendimentos das aplicações.
+    { id: "caixa", nome: "Saldo caixa", icone: "💰", texto: "Saldo das contas, disponível por empresa, risco de caixa e aplicações",
+      pode: (u, perms) => ["sub_fin_cb_fluxo_caixa_diario", "sub_fin_cb_investimento"].some((b) => temAcao(perms, b)) },
     // 10/12/2026: total em atraso, aging e % de atraso (atraso ÷ (recebido + atraso)) por empreendimento.
     { id: "cobranca", nome: "Cobrança", icone: "💸", texto: "Total em atraso, aging e % de atraso por empreendimento",
       pode: (u, perms) => ["sub_fin_cr_dashboard", "sub_fin_cr_fila_cobranca"].some((b) => temAcao(perms, b)) },
@@ -958,7 +962,7 @@
     resumo.lendo = false;
   }
 
-  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", reservas: "Reservas CV", sdr: "SDR · consultar cliente", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", cobranca: "Cobrança", juridico: "Jurídico" };
+  const TITULOS = { inicio: "Moura Leite", vistoria: "Minhas vistorias", vendas: "Vendas", risco: "Risco de distrato", obras: "Obras", mkt: "Marketing", estoque: "Estoque de lotes", reservas: "Reservas CV", sdr: "SDR · consultar cliente", compras: "Compras", parceiros: "Parceiros", financiamento: "Financiamento", caixa: "Saldo caixa", cobranca: "Cobrança", juridico: "Jurídico" };
 
   /* 10/12/2026: a barra de baixo tem sempre 4 módulos (além do Início), ou todos se a pessoa tiver menos.
      Primeiro os que ela marcou com ★ no menu ☰ (na ordem do "Organizar"); as vagas que sobram são preenchidas
@@ -1150,6 +1154,7 @@
     else if (estado.tela === "compras") conteudo = `<div id="cp-root"></div>`;
     else if (estado.tela === "parceiros") conteudo = `<div id="pc-root"></div>`;
     else if (estado.tela === "financiamento") conteudo = `<div id="fi-root"></div>`;
+    else if (estado.tela === "caixa") conteudo = `<div id="cx2-root"></div>`;
     else if (estado.tela === "cobranca") conteudo = `<div id="cb-root"></div>`;
     else if (estado.tela === "juridico") conteudo = `<div id="jr-root"></div>`;
     else conteudo = htmlInicio();
@@ -1237,6 +1242,9 @@
     }
     if (estado.tela === "financiamento" && window.IntegraCelularFinanciamento) {
       window.IntegraCelularFinanciamento.abrir(document.getElementById("fi-root"));
+    }
+    if (estado.tela === "caixa" && window.IntegraCelularCaixa) {
+      window.IntegraCelularCaixa.abrir(document.getElementById("cx2-root"));
     }
     if (estado.tela === "cobranca" && window.IntegraCelularCobranca) {
       window.IntegraCelularCobranca.abrir(document.getElementById("cb-root"));

@@ -475,41 +475,17 @@ const InvestimentoApp = {
     }
   },
 
+  // 18/12/2026: regras em js/financeiro/caixa-indicadores.js (as mesmas do app de gestão, menu Saldo caixa).
   classifyByHistoric(mov) {
-    const blob = [
-      mov.historic, mov.history, mov.bankMovementHistoricName, mov.bankMovementOperationName,
-      mov.origin, mov.originDescription, mov.originId, mov.bankMovementOriginId,
-      mov.documentType, mov.documentIdentification, mov.documentIdentificationName, mov.observations, mov.note,
-      ...((mov.financialCategories || []).map(c => `${c.financialCategoryName || ""} ${c.financialCategoryId || ""}`))
-    ].join(" ").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (/IRRF|\bIOF\b|TARIFA|IMPOSTO DE RENDA|\bIR SOBRE|RETIDO NA FONTE/.test(blob)) return "tarifas";
-    if (/RENDIM|RENDTO|\bJUROS\b|RECEITA FINANCEIRA/.test(blob)) return "rendimento";
-    if (/RESGATE/.test(blob)) return "resgate";
-    if (/APLICA|APORTE/.test(blob)) return "aporte";
-    return "";
+    return window.CaixaIndicadores.classificarPorHistorico(mov);
   },
 
   movAmount(mov) {
-    const raw = Number(mov.bankMovementAmount);
-    if (!Number.isFinite(raw) || raw === 0) return 0;
-    const abs = Math.abs(raw);
-    const hint = this.classifyByHistoric(mov);
-    if (hint === "resgate" || hint === "tarifas") return -abs;
-    if (hint === "aporte" || hint === "rendimento") return abs;
-    const type = String(mov.bankMovementOperationType || mov.operationType || mov.bankMovementOperationName || "")
-      .trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (/^(S|D)$/.test(type) || /DEBITO|DEBIT|^SAIDA$/.test(type) || type.includes("SAIDA")) return -abs;
-    if (/^(E|C)$/.test(type) || /CREDITO|CREDIT|^ENTRADA$/.test(type) || type.includes("ENTRADA")) return abs;
-    return raw;
+    return window.CaixaIndicadores.valorMovAplicacao(mov);
   },
 
   classifyMovement(mov) {
-    const hint = this.classifyByHistoric(mov);
-    if (hint) return hint;
-    const amount = this.movAmount(mov);
-    if (!amount) return "aporte";
-    if (amount >= 0) return "aporte";
-    return "resgate";
+    return window.CaixaIndicadores.classificarMovAplicacao(mov);
   },
 
   compactName(s) {

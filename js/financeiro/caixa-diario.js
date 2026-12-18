@@ -227,6 +227,7 @@ const FluxoCaixaDiarioApp = {
     this._avisoDisparado = false;
     this._avisoToken = (this._avisoToken || 0) + 1;
     this.render();
+    this.carregarComp();
     this.load();
     if (this.aba === "receber") this.carregarVr();
     if (this.aba === "avare" && window.TransfAvareApp) setTimeout(() => TransfAvareApp.carregar(), 0);
@@ -1312,6 +1313,9 @@ const FluxoCaixaDiarioApp = {
     return `<div class="cxd-disp-bar">
       <p class="cxd-title">CONTAS COM SALDO <span>· ligue as contas que entram no caixa</span></p>
       ${n ? `<span class="cxd-disp-aviso" title="O liga/desliga vale só nesta tela até gravar">${n} alteração(ões) não gravada(s)</span>` : (padrao ? `<span class="cxd-disp-info">${padrao}</span>` : "")}
+      <button type="button" class="btn btn-secondary cxd-disp-btn" ${this._publicando ? "disabled" : ""} onclick="FluxoCaixaDiarioApp.publicarNoApp()" title="Refaz a projeção de todas as empresas geridas e atualiza o menu Saldo caixa do app de gestão">
+        <i data-lucide="smartphone" style="width:14px;height:14px;"></i> ${this._publicando ? "Publicando…" : "Publicar no app"}
+      </button>
       <button type="button" class="btn btn-secondary cxd-disp-btn" ${n ? "" : "disabled"} onclick="FluxoCaixaDiarioApp.restaurarDisponivel()" title="Volta às contas do padrão gravado">
         <i data-lucide="rotate-ccw" style="width:14px;height:14px;"></i> Restaurar padrão
       </button>
@@ -1373,13 +1377,9 @@ const FluxoCaixaDiarioApp = {
     return map;
   },
 
+  /** Tipo da conta (regra em caixa-indicadores.js, a mesma do app). */
   accountTipo(types, number, name) {
-    const sienge = types[this.normNum(number)] || types[this.normNum(name)] || "";
-    if (sienge === "mutuo" || sienge === "investimento") return sienge;
-    const txt = String(number + " " + name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
-    if (/MUTUO/.test(txt)) return "mutuo";
-    if (/CDB|APLIC|INVEST|FUNDO|^FI[-\s]|\bFI\b|RENDA FIXA|\bRF\b|\bLCI\b|\bLCA\b|\bRDB\b|COMPROMISS|POUP/.test(txt)) return "investimento";
-    return sienge || "corrente";
+    return window.CaixaIndicadores.tipoConta(types, number, name);
   },
 
   /** Conta do movimento: mútuo, investimento ou conta corrente. Sem conta identificada, o previsto cai na corrente. */
@@ -3011,6 +3011,8 @@ const FluxoCaixaDiarioApp = {
 
   /** Prazo mínimo da compromissada e piso que fica na conta corrente. */
   parametrosComp() {
+    // 18/12/2026: gravados em configuracoes (caixa_diario/parametros_comp), iguais para todos e para o app.
+    if (this._compNuvem) return Object.assign({}, this._compNuvem);
     let prazo = 10;
     let piso = 200000;
     try {
@@ -3045,8 +3047,33 @@ const FluxoCaixaDiarioApp = {
     const prazo = Math.max(1, Math.round(Number(prazoEl && prazoEl.value) || 10));
     const piso = Math.max(0, caixaParseMoney(pisoEl && pisoEl.value));
     try { localStorage.setItem("cxd_comp", JSON.stringify({ prazo, piso })); } catch (e) {}
+    this._compNuvem = { prazo, piso };
     this.compAberto = false;
     this.render();
+    const D = window.DadosNucleo;
+    const CI = window.CaixaIndicadores;
+    if (D && CI && typeof D.gravarConfig === "function") {
+      const user = (window.AppState && AppState.currentUser) || {};
+      D.gravarConfig(CI.DOC_COMP, { prazo, piso, por: user.name || user.email || "", em: new Date().toISOString() }, {}, CI.COLECAO_COMP)
+        .catch((e) => { console.warn("[Caixa diário] parâmetros da compromissada", e); alert("Não consegui gravar os parâmetros na nuvem. Valem só neste computador."); });
+    }
+  },
+
+  /** Lê o prazo e o saldo mínimo gravados para todos. */
+  async carregarComp() {
+    const D = window.DadosNucleo;
+    const CI = window.CaixaIndicadores;
+    if (!D || !CI || typeof D.lerConfig !== "function") return;
+    try {
+      const snap = await D.lerConfig(CI.DOC_COMP, CI.COLECAO_COMP);
+      const dados = snap && snap.exists && snap.exists() ? snap.data() : null;
+      if (dados && (dados.prazo != null || dados.piso != null)) {
+        this._compNuvem = CI.lerComp(dados);
+        this.render();
+      }
+    } catch (e) {
+      console.warn("[Caixa diário] parâmetros da compromissada", e);
+    }
   },
 
   resumoAlertaCaixa(a, limite) {
@@ -3065,10 +3092,13 @@ const FluxoCaixaDiarioApp = {
   },
 
   /** Ao entrar na tela, avisa falta de caixa ou sobra para aplicar nas empresas geridas, nos próximos 30 dias. */
-  async avisarCaixa() {
-    if (this._avisoDisparado) return;
+  async avisarCaixa(opcoes) {
+    const op = opcoes || {};
+    if (this._avisoDisparado && !op.forcarFoto) return 0;
     this._avisoDisparado = true;
+    if (op.forcarFoto) this._avisoToken = (this._avisoToken || 0) + 1;
     const token = this._avisoToken;
+    const fotos = [];
     const hoje = this.hoje();
     const limite = caixaAddDays(hoje, 29);
     const empresas = this.empresasGeridas();
@@ -3079,7 +3109,11 @@ const FluxoCaixaDiarioApp = {
       if (!r) return;
       itens.push(Object.assign({ id: String(id), nome: nome || this.companyName(id) }, r));
     };
-    if (atual) guardar(atual, this.companyName(atual), this.analiseCaixa(this.linhasProjecao().linhas));
+    if (atual) {
+      const res = this.resumoEmpresa(this, atual);
+      guardar(atual, this.companyName(atual), this.analiseCaixa(this.linhasProjecao().linhas));
+      if (!this.error) fotos.push(this.publicarFoto(res, op.forcarFoto));
+    }
     const outros = empresas.map((c) => String(c.id)).filter((id) => id !== atual);
     let cursor = 0;
     const worker = async () => {
@@ -3091,13 +3125,15 @@ const FluxoCaixaDiarioApp = {
           if (this._avisoToken !== token) return;
           if (r && r.erro) continue;
           guardar(id, r && r.nome, r);
+          fotos.push(this.publicarFoto(r, op.forcarFoto));
         } catch (e) {
           console.warn("[Caixa diário] aviso de caixa", id, e);
         }
       }
     };
     await Promise.all([worker(), worker()]);
-    if (this._avisoToken !== token || !itens.length) return;
+    const gravadas = (await Promise.all(fotos)).filter(Boolean).length;
+    if (op.semAviso || this._avisoToken !== token || !itens.length) return gravadas;
     itens.sort((a, b) => {
       const fa = a.falta ? 0 : 1;
       const fb = b.falta ? 0 : 1;
@@ -3107,6 +3143,7 @@ const FluxoCaixaDiarioApp = {
     });
     this.avisoCaixa = itens;
     this.render();
+    return gravadas;
   },
 
   fecharAviso() {
@@ -3632,24 +3669,105 @@ const FluxoCaixaDiarioApp = {
       }
     });
     await app.load();
+    return this.resumoEmpresa(app, id);
+  },
+
+  /**
+   * Resumo de uma empresa já carregada (a da tela ou uma projeção): saldo de hoje por tipo, CDB/compromissada,
+   * resgates, falta de caixa e as contas com o tipo e se entram no disponível. É também a "foto" do app (Saldo caixa).
+   */
+  resumoEmpresa(app, companyId) {
+    const id = String(companyId);
     const hoje = app.hoje();
     const proj = app.linhasProjecao();
     const a = app.analiseCaixa(proj.linhas);
     const agora = proj.linhas.find((l) => l.d.date === hoje);
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const lista = (app.accounts || []).map((x) => ({
+      numero: String(x.number || ""),
+      nome: String(x.name || ""),
+      descricao: String(x.descricao || ""),
+      banco: String(x.banco || ""),
+      tipo: x.tipo || "corrente",
+      saldo: r2(x.amount),
+      ligada: app.accountIncluded(x)
+    }));
     return {
       companyId: id,
       nome: app.companyName(id),
-      contas: (app.accounts || []).filter((x) => app.accountIncluded(x)).length,
+      contas: lista.filter((x) => x.ligada).length,
+      listaContas: lista,
       cc: agora ? agora.inicialCc : proj.saldoTipos.corrente,
       inv: agora ? agora.inicialInv : proj.saldoTipos.investimento,
       cdb: a.cdb,
       comp: a.comp,
       fimCdb: a.fimCdb,
       fimComp: a.fimComp,
-      resgates: a.plano.map((r) => ({ dia: r.dia, valor: r.valor, falta: r.falta || 0 })),
+      diasCdb: a.diasCdb,
+      diasComp: a.diasComp,
+      par: a.par,
+      resgates: a.plano.map((r) => ({ dia: r.dia, valor: r.valor, fim: r.fim, uteis: r.uteis, falta: r.falta || 0 })),
       semSaldo: a.semSaldo,
       erro: app.error || ""
     };
+  },
+
+  /**
+   * 18/12/2026: publica a foto de cada empresa para o app de gestão (menu Saldo caixa), em configuracoes
+   * caixa_app_posicao/<empresa>. No máximo a cada 30 minutos por empresa, salvo "Publicar no app".
+   */
+  async publicarFoto(resumo, forcar) {
+    const D = window.DadosNucleo;
+    const CI = window.CaixaIndicadores;
+    if (!D || typeof D.gravarConfig !== "function" || !CI || !resumo || resumo.erro || !resumo.companyId) return false;
+    const chave = "cxd_foto_" + resumo.companyId;
+    try {
+      const ult = Number(localStorage.getItem(chave) || 0);
+      if (!forcar && Date.now() - ult < 30 * 60 * 1000) return false;
+    } catch (e) {}
+    const user = (window.AppState && AppState.currentUser) || {};
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const foto = {
+      companyId: resumo.companyId,
+      nome: resumo.nome || "",
+      em: new Date().toISOString(),
+      hoje: this.hoje(),
+      por: user.name || user.email || "",
+      par: resumo.par || this.parametrosComp(),
+      cc: r2(resumo.cc),
+      inv: r2(resumo.inv),
+      cdb: r2(resumo.cdb),
+      comp: r2(resumo.comp),
+      fimCdb: resumo.fimCdb || "",
+      fimComp: resumo.fimComp || "",
+      diasCdb: resumo.diasCdb || 0,
+      diasComp: resumo.diasComp || 0,
+      resgates: resumo.resgates || [],
+      semSaldo: resumo.semSaldo || null,
+      contas: resumo.listaContas || []
+    };
+    try {
+      await D.gravarConfig(String(resumo.companyId), foto, {}, CI.COLECAO_FOTO);
+      try { localStorage.setItem(chave, String(Date.now())); } catch (e) {}
+      return true;
+    } catch (e) {
+      console.warn("[Caixa diário] foto do app", resumo.companyId, e);
+      return false;
+    }
+  },
+
+  /** Botão "Publicar no app": refaz a projeção de todas as empresas geridas e grava a foto agora. */
+  async publicarNoApp() {
+    if (this._publicando) return;
+    this._publicando = true;
+    this.render();
+    try {
+      const n = await this.avisarCaixa({ forcarFoto: true, semAviso: true });
+      alert(n ? "Saldo caixa do app atualizado: " + n + " empresa(s)." : "Não consegui publicar no app. Tente de novo.");
+    } finally {
+      this._publicando = false;
+      this.render();
+    }
   },
 
   render() {
