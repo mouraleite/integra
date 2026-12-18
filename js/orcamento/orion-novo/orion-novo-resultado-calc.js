@@ -86,5 +86,25 @@
     return out;
   }
 
-  return { carteiraAno, somaV, basesImposto, impostosAno, linhasRepasse };
+  /**
+   * Divide o recebível entre a empresa e o parceiro, como o Sienge faz no recebimento (e a Modelagem nas parcelas em
+   * aberto): o título em aberto vem inteiro num centro só; a parte da empresa (p) vai para o centro principal da obra e o
+   * resto para o centro do parceiro. info(cc) → { p (0 a 1), principal, parceiro } (centros irmãos da mesma obra, ou '').
+   * Sem o centro irmão, o valor fica onde está. mapa: { cc: c[12] } em centavos; devolve outro mapa.
+   */
+  function ratearParceria(mapa, info) {
+    const out = {}, put = (cc, i, v) => { if (!v) return; (out[cc] = out[cc] || z())[i] += v; };
+    Object.entries(mapa || {}).forEach(([cc, arr]) => {
+      const x = info(cc) || {}, p = Number(x.p);
+      const dividir = p > 0 && p < 1 && x.principal && x.parceiro;
+      (arr || []).forEach((v, i) => {
+        if (!dividir) return put(cc, i, v);
+        const ml = Math.round(v * p);
+        put(x.principal, i, ml); put(x.parceiro, i, v - ml);
+      });
+    });
+    return out;
+  }
+
+  return { carteiraAno, somaV, basesImposto, impostosAno, linhasRepasse, ratearParceria };
 });

@@ -15,7 +15,8 @@
  *    da tela Estimativas/DFC, com as alíquotas da tela Fiscal) sobre carteira + vendas novas a 100%, só dos centros que entram
  *    na base da empresa (OrionObrasApp.entraNoImposto: centro de parceiro ou com "imposto pago pela empresa" desmarcado fica
  *    fora). Janeiro paga o PIS/COFINS de dezembro e o IRPJ/CSLL do 4º trimestre do ano anterior (carteira do ano anterior).
- *    Na visão "parte da empresa", o imposto de cada centro × % ML do centro.
+ *    A parcela em aberto vem inteira num centro no Sienge: antes da base, ratearParceria manda a parte do parceiro
+ *    (100% − % ML) para o centro do parceiro, como o Sienge faz no recebimento; o imposto é o mesmo nas duas visões.
  * Etapa 3 (18/12/2026, decisão do Marcelo: regra B, a do Israel): repasse ao parceiro = % dele sobre o RESULTADO da obra
  *    (receitas − despesas pela Parametrização de parceiro), pago no mês seguinte. Sem copiar nem mudar o código do Israel:
  *    um objeto à parte (Object.create(OrcamentoRepassesApp)) roda o montarDfc dele com as linhas deste ciclo (carteira,
@@ -166,6 +167,25 @@
       try { if (window.OrionObrasApp && window.OrionObrasApp.entraNoImposto) return window.OrionObrasApp.entraNoImposto(cc, this.nomeCc(cc), e); } catch (err) { /* abaixo */ }
       return !/parce(ir|ri)/i.test(this.nomeCc(cc));
     },
+    /** Centros irmãos da obra de um centro (mesmos 3 primeiros dígitos): principal (sem "parceria" no nome, de preferência
+     *  terminado em 00 ou o número anterior) e o do parceiro ("parceria"/"parceiro" no nome), com o % ML do centro. */
+    infoParceria(cc) {
+      const c = String(cc), ob = c.slice(0, 3), e = this.empDoCc(c), parc = (n) => /parce(ir|ri)/i.test(n || '');
+      const irmaos = this.centros().filter((x) => String(x.id).length === c.length && String(x.id).slice(0, 3) === ob && this.empDoCc(x.id) === e);
+      const ehParc = parc(this.nomeCc(c));
+      const principal = ehParc ? (irmaos.find((x) => String(x.id) === String(Number(c) - 1) && !parc(x.name)) || irmaos.find((x) => /00$/.test(String(x.id)) && !parc(x.name))) : { id: c };
+      const parceiro = ehParc ? { id: c } : (irmaos.find((x) => String(x.id) === String(Number(c) + 1) && parc(x.name)) || irmaos.filter((x) => parc(x.name)).length === 1 && irmaos.find((x) => parc(x.name)));
+      return { p: CP().percCc(c).p, principal: principal ? String(principal.id) : '', parceiro: parceiro ? String(parceiro.id) : '' };
+    },
+    /** Carteira e vendas novas de uma empresa a 100%, já divididas entre a empresa e o parceiro (ratearParceria). */
+    recebiveisRateados(R, e) {
+      const E = R.emp[e] || {}, cart = {}, vend = {}, ant = {};
+      if (E.a) Object.entries(E.a.porCc).forEach(([cc, o]) => { cart[cc] = o.tot; });
+      if (E.ant) Object.entries(E.ant.porCc).forEach(([cc, o]) => { ant[cc] = o.tot; });
+      ((R.vendas && R.vendas.lista) || []).filter((x) => x.emp === e).forEach((x) => { vend[x.cc] = K().somaV([vend[x.cc], x.r.total]); });
+      const info = (cc) => this.infoParceria(cc);
+      return { cart: K().ratearParceria(cart, info), vend: K().ratearParceria(vend, info), ant: K().ratearParceria(ant, info) };
+    },
     /** Impostos por empresa: { e: { porCc: { cc: { pc[12], ic[12] } }, fora: [cc], antSem } } em centavos, a 100%. */
     impostos(R) {
       const AC = window.OrionAcompanhamentoCalc, out = { ali: this.aliquotas(), emp: {} };
@@ -173,15 +193,12 @@
       const emps = new Set(Object.keys(R.emp));
       ((R.vendas && R.vendas.lista) || []).forEach((x) => { if (x.emp) emps.add(x.emp); });
       emps.forEach((e) => {
-        const E = R.emp[e] || {}, cart = {}, ant = {}, vend = {};
-        if (E.a) Object.entries(E.a.porCc).forEach(([cc, o]) => { cart[cc] = o.tot; });
-        if (E.ant) Object.entries(E.ant.porCc).forEach(([cc, o]) => { ant[cc] = o.tot; });
-        ((R.vendas && R.vendas.lista) || []).filter((x) => x.emp === e).forEach((x) => { vend[x.cc] = x.r.total; });
-        const b = K().basesImposto({ ano: R.ano, cart, cartAnt: ant, vendas: vend, entra: (cc) => this.entraImposto(cc, e) });
+        const E = R.emp[e] || {}, rr = this.recebiveisRateados(R, e);
+        const b = K().basesImposto({ ano: R.ano, cart: rr.cart, cartAnt: rr.ant, vendas: rr.vend, entra: (cc) => this.entraImposto(cc, e) });
         const imp = AC.impostosPresumido({ [e]: b.bases }, out.ali);
         // meses do 4º trimestre do ano anterior antes da posição da carteira não estão na base de janeiro
         const db = E.c ? E.c.dataBase.slice(0, 7) : '';
-        out.emp[e] = { porCc: K().impostosAno(imp, R.ano), fora: b.fora, antSem: db && db > (R.ano - 1) + '-10' ? db : '' };
+        out.emp[e] = { porCc: K().impostosAno(imp, R.ano), fora: b.fora, antSem: db && db > (R.ano - 1) + '-10' ? db : '', base: K().somaV(Object.entries(rr.cart).concat(Object.entries(rr.vend)).filter(([cc]) => this.entraImposto(cc, e)).map(([, a]) => a)) };
       });
       return out;
     },
@@ -216,10 +233,8 @@
         const linhasDe = (e) => {
           e = String(e);
           if (linhas[e]) return linhas[e];
-          const E = R.emp[e] || {}, I = (R.imp && R.imp.emp[e]) || {}, cart = {}, vend = {};
-          if (E.a) Object.entries(E.a.porCc).forEach(([cc, o]) => { cart[cc] = o.tot; });
-          ((R.vendas && R.vendas.lista) || []).filter((x) => x.emp === e).forEach((x) => { vend[x.cc] = x.r.total; });
-          linhas[e] = K().linhasRepasse({ e, cart, vendas: vend, imp: I.porCc || {}, despesas: desp.filter((l) => this.empDoCc(l.cc) === e) });
+          const I = (R.imp && R.imp.emp[e]) || {}, rr = this.recebiveisRateados(R, e);
+          linhas[e] = K().linhasRepasse({ e, cart: rr.cart, vendas: rr.vend, imp: I.porCc || {}, despesas: desp.filter((l) => this.empDoCc(l.cc) === e) });
           return linhas[e];
         };
         const H = Object.create(Rep);
@@ -257,7 +272,8 @@
     impEmp(e, q) {
       const I = this.R && this.R.imp && this.R.imp.emp[e];
       if (!I) return z();
-      return K().somaV(Object.entries(I.porCc).flatMap(([cc, o]) => (q ? [o[q]] : [o.pc, o.ic]).map((a) => (this.visao === 'emp' ? a.map((v) => Math.round(v * CP().percCc(cc).p)) : a))));
+      // a base já é só a parte da empresa (ratearParceria): o mesmo valor nas duas visões
+      return K().somaV(Object.entries(I.porCc).flatMap(([, o]) => (q ? [o[q]] : [o.pc, o.ic])));
     },
     /** Repasse aos parceiros de uma empresa (12 meses, positivo = pago ao parceiro), sem as sociedades (etapa 4). */
     repEmp(e) {
@@ -406,19 +422,18 @@
         if (X.antSem) avAnt.push(e);
         if (!soma(t) && !X.fora.length) return '';
         const ab = this.abertos.has('i' + e);
-        const base = K().somaV(Object.entries((this.R.emp[e] && this.R.emp[e].a && this.R.emp[e].a.porCc) || {}).filter(([cc]) => this.entraImposto(cc, e)).map(([, o]) => o.tot)
-          .concat(((this.R.vendas && this.R.vendas.lista) || []).filter((x) => x.emp === e && this.entraImposto(x.cc, e)).map((x) => x.r.total)));
+        const base = X.base || z();
         const fora = X.fora.map((cc) => `<span title="${esc(this.nomeCc(cc))}">${esc(cc)} ${esc(this.nomeCc(cc))}</span>`).join('');
         return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('i${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))}</td>${this.tdsMeses(t, true)}</tr>
           ${ab ? `<tr class="nrs-sub"><td>PIS e COFINS (mês seguinte)</td>${this.tdsMeses(p, true)}</tr>
           <tr class="nrs-sub"><td>IRPJ (com adicional) e CSLL do trimestre</td>${this.tdsMeses(r, true)}</tr>
-          <tr class="nrs-sub"><td style="color:#64748b">Base: recebimentos que entram (100%, competência)</td>${base.map((v) => `<td class="is-right" style="color:#64748b">${fm(v)}</td>`).join('')}<td class="is-right" style="color:#64748b">${fm(soma(base))}</td></tr>
+          <tr class="nrs-sub"><td style="color:#64748b" title="Recebimentos da empresa (a parte do parceiro já separada para o centro dele, como o Sienge faz no recebimento) nos centros que entram na base">Base: recebimentos da empresa (competência)</td>${base.map((v) => `<td class="is-right" style="color:#64748b">${fm(v)}</td>`).join('')}<td class="is-right" style="color:#64748b">${fm(soma(base))}</td></tr>
           ${fora ? `<tr><td colspan="14"><div class="nrs-fontes"><b style="margin-right:4px">Fora da base (centro de parceiro ou "imposto pago pela empresa" desmarcado):</b>${fora}</div></td></tr>` : ''}
           ${X.antSem ? `<tr><td colspan="14" class="onc-mini" style="white-space:normal">Janeiro: a carteira começa em ${esc(X.antSem.split('-').reverse().join('/'))}; os meses do 4º trimestre anteriores a ela não entram no IRPJ/CSLL de janeiro.</td></tr>` : ''}` : ''}`;
       }).join('');
-      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Mesma regra do Lucro Presumido da tela Estimativas e do DFC do Integra, por empresa: <b>PIS ${pc(a.pis)} + COFINS ${pc(a.cofins)}</b> sobre o recebido do mês, pagos no mês seguinte; <b>IRPJ ${pc(a.irpj)}</b> sobre ${pc(a.vendasIrpj)} do recebido do trimestre, mais <b>adicional ${pc(a.adicional)}</b> do que passar de R$ ${(Number(a.limiteMensal) * 3 || 0).toLocaleString('pt-BR')} no trimestre, e <b>CSLL ${pc(a.csll)}</b> sobre ${pc(a.vendasCsll)}, pagos no mês seguinte ao fim do trimestre. Alíquotas da tela Fiscal (botão Alíquotas). Base = carteira + vendas novas a 100% dos centros que entram na base da empresa; janeiro paga dezembro e o 4º trimestre do ano anterior (carteira do ano anterior). Receitas financeiras e de serviços não entram aqui. Na visão "parte da empresa", o imposto de cada centro × % ML do centro.</div>
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Mesma regra do Lucro Presumido da tela Estimativas e do DFC do Integra, por empresa: <b>PIS ${pc(a.pis)} + COFINS ${pc(a.cofins)}</b> sobre o recebido do mês, pagos no mês seguinte; <b>IRPJ ${pc(a.irpj)}</b> sobre ${pc(a.vendasIrpj)} do recebido do trimestre, mais <b>adicional ${pc(a.adicional)}</b> do que passar de R$ ${(Number(a.limiteMensal) * 3 || 0).toLocaleString('pt-BR')} no trimestre, e <b>CSLL ${pc(a.csll)}</b> sobre ${pc(a.vendasCsll)}, pagos no mês seguinte ao fim do trimestre. Alíquotas da tela Fiscal (botão Alíquotas). Base = carteira + vendas novas da empresa: a parcela em aberto vem inteira num centro no Sienge, então a parte do parceiro (100% − % ML do centro) vai para o centro do parceiro, como no recebimento, e fica fora da base; janeiro paga dezembro e o 4º trimestre do ano anterior (carteira do ano anterior). Receitas financeiras e de serviços não entram aqui. O imposto é o mesmo nas duas visões (já incide só na parte da empresa).</div>
         <div class="cc-scroll" style="max-height:60vh"><table class="cc-table nrs-tab">${this.colgroup()}
-        <thead><tr><th>Impostos · R$ mil · ${this.visao === 'emp' ? 'parte da empresa' : '100%'} (mês do pagamento)</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
+        <thead><tr><th>Impostos · R$ mil (mês do pagamento)</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
         <tbody>${linhas || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhum imposto no ano do ciclo.</td></tr>'}</tbody>
         <tfoot><tr class="nrs-tot"><td>PIS e COFINS</td>${this.tdsMeses(tP, true)}</tr><tr class="nrs-tot"><td>IRPJ e CSLL</td>${this.tdsMeses(tR, true)}</tr><tr class="nrs-tot"><td>Total de impostos</td>${this.tdsMeses(tP.map((v, i) => v + tR[i]), true)}</tr></tfoot></table></div>
         ${this.avisoTrav()}`;
