@@ -172,7 +172,7 @@
       const abas = `<div class="nct-abas">${ABAS.map(([k, t]) => `<button type="button" class="nct-aba ${this.aba === k ? 'is-on' : ''}" onclick="OrionNovoResultadoApp.setAba('${k}')">${t}</button>`).join('')}</div>`;
       const pos = this.R && Object.values(this.R.emp).find((x) => x.c);
       const barra = `<div class="onc-barra"><label>Ciclo<select onchange="OrionNovoResultadoApp.setCiclo(this.value)">${this.D.ciclos.map((x) => `<option value="${esc(x.id)}"${x.id === this.cicloId ? ' selected' : ''}>${esc(Ci.rotulo(x))} · ${esc((Ci.SITUACOES[x.situacao] || {}).nome || '')}</option>`).join('')}</select></label>
-        <label>Empresa<select onchange="OrionNovoResultadoApp.setEmp(this.value)"><option value="">Todas</option>${this.empresas().map((e) => `<option value="${esc(e)}"${e === this.emp ? ' selected' : ''}>${esc(e + ' · ' + this.nomeEmp(e))}</option>`).join('')}</select></label>
+        ${window.MlSelectUnico ? window.MlSelectUnico.html({ id: 'nrs-emp', label: 'Empresa', items: this.empresas().map((e) => ({ id: e, label: this.nomeEmp(e) })), selectedId: this.emp || 'TODAS', todos: { id: 'TODAS', label: 'Todas as empresas' }, largura: '380px' }) : `<label>Empresa<select onchange="OrionNovoResultadoApp.setEmp(this.value)"><option value="">Todas</option>${this.empresas().map((e) => `<option value="${esc(e)}"${e === this.emp ? ' selected' : ''}>${esc(e + ' · ' + this.nomeEmp(e))}</option>`).join('')}</select></label>`}
         <label>Visão<select onchange="OrionNovoResultadoApp.setVisao(this.value)"><option value="emp"${this.visao === 'emp' ? ' selected' : ''}>Parte da empresa (% ML do centro)</option><option value="tot"${this.visao === 'tot' ? ' selected' : ''}>100% (com a parte do parceiro)</option></select></label>
         <span class="onc-esp"></span>${pos ? `<span class="onc-mini">Carteira: posição do Sienge em ${esc(pos.c.dataBase.split('-').reverse().join('/'))}</span>` : ''}
         <button type="button" class="btn btn-outline" style="height:40px" onclick="OrionNovoResultadoApp.calcular(${this.R ? 'true' : 'false'})"${this.calculando || !c ? ' disabled' : ''}>${this.R ? 'Calcular de novo (relê o Sienge)' : 'Calcular'}</button>
@@ -186,6 +186,7 @@
       else if (this.aba === 'vendas') corpo += this.htmlVendas();
       else corpo += this.htmlPrevia();
       root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${abas}${barra}${corpo}</div>`;
+      if (window.MlSelectUnico && document.getElementById('nrs-emp')) window.MlSelectUnico.bind('nrs-emp', { onSelect: (id) => this.setEmp(id === 'TODAS' ? '' : String(id)) });
       if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
     },
     thMeses() {
