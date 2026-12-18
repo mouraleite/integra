@@ -296,9 +296,20 @@
       const token = auth && typeof auth.getIntegraToken === 'function' ? await auth.getIntegraToken() : '';
       const r = await fetch('/api/parceiros-anotacoes?obra=' + encodeURIComponent(id) + '&mes=' + encodeURIComponent(mes),
         { headers: token ? { 'X-Integra-Token': token } : {} });
-      const j = await r.json().catch(() => ({}));
+      let j = await r.json().catch(() => ({}));
       if (pedidoAtual !== pedido) return;
-      if (!r.ok) throw Object.assign(new Error(j.error || 'Falha ' + r.status), { codigo: j.codigo });
+      // Sem a permissão própria do Integra no SharePoint: usa a cópia da lista guardada no Integra
+      // (parceiros_anotacoes/<obra>, copiada pelo navegador de quem tem acesso à lista).
+      if (!r.ok) {
+        const copia = await window.DadosNucleo.lerConfig(String(id), 'parceiros_anotacoes').catch(() => null);
+        if (!copia?.exists()) throw Object.assign(new Error(j.error || 'Falha ' + r.status), { codigo: j.codigo });
+        const todos = (copia.data().itens || []).filter(x => x.mostrar !== false && /^\d{4}-\d{2}/.test(x.data || ''));
+        const meses = [...new Set(todos.map(x => x.data.slice(0, 7)))].filter(m => m <= mes).sort();
+        const usado = meses.includes(mes) ? mes : meses.at(-1) || null;
+        j = { mes: usado, itens: usado ? todos.filter(x => x.data.slice(0, 7) === usado)
+          .sort((a, b) => (a.prioridade ?? 999) - (b.prioridade ?? 999) || (a.id || 0) - (b.id || 0)) : [] };
+      }
+      if (pedidoAtual !== pedido) return;
       const obs = j.itens.filter(x => normal(x.categoria).startsWith('OBSERV')).map(x => x.informacao);
       const plano = j.itens.filter(x => normal(x.categoria).startsWith('PLANO')).map(x => x.informacao);
       const nota = j.mes && j.mes !== mes ? ' (anotações de ' + j.mes.split('-').reverse().join('/') + ')' : '';
