@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=ceab1eed9a">
+  <link rel="stylesheet" href="css/style.css?v=a6601e9aab">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1771,7 +1771,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2908 &nbsp;&middot;&nbsp; 18/12/2026
+            v1.0.2909 &nbsp;&middot;&nbsp; 18/12/2026
           </span>
         </div>
       </div>
@@ -6094,19 +6094,26 @@ Promitente comprador(a)</textarea>
         <div class="crm-card" style="margin-top: 1.5rem;">
           <div class="skill-card-bordered" style="margin-top: 1.5rem; padding: 0; background: #fff;">
             <!-- Header de Abas -->
-            <div class="ml-tabs" id="regras-tabs-menu" role="tablist">
+            <!-- 18/12/2026: abas agrupadas por assunto (Operação, Negociação, Valores e score) -->
+            <div class="ml-tabs rg-menu" id="regras-tabs-menu" role="tablist">
+              <div class="rg-grupo"><span class="rg-rot">Operação</span><div class="rg-abas">
                 <button type="button" role="tab" class="ml-tab is-active" onclick="switchRegrasTab('regra-regua')" id="btn-regra-regua" aria-selected="true"><i data-lucide="calendar-clock"></i> Régua de Cobrança</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-atribuicao')" id="btn-regra-atribuicao"><i data-lucide="users"></i> Atribuição de Operadores</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-negociacao')" id="btn-regra-negociacao"><i data-lucide="handshake"></i> Regras de Negociação</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-fila')" id="btn-regra-fila"><i data-lucide="list-todo"></i> Fila de Cobrança</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="calendar-x"></i> Férias e ausências</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-envio-relatorios')" id="btn-regra-envio-relatorios"><i data-lucide="mail"></i> Envio de relatórios</button>
+              </div></div>
+              <div class="rg-grupo"><span class="rg-rot">Negociação</span><div class="rg-abas">
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-negociacao')" id="btn-regra-negociacao"><i data-lucide="handshake"></i> Regras de Negociação</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-cartao')" id="btn-regra-cartao"><i data-lucide="credit-card"></i> Cartão de Crédito</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada')" id="btn-regra-alcada"><i data-lucide="badge-percent"></i> Alçada para Desconto</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada-distrato')" id="btn-regra-alcada-distrato"><i data-lucide="file-minus"></i> Alçada para Distrato</button>
+              </div></div>
+              <div class="rg-grupo"><span class="rg-rot">Valores e score</span><div class="rg-abas">
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-honorarios-internos')" id="btn-regra-honorarios-internos"><i data-lucide="coins"></i> Honorários internos</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-taxa-cessao')" id="btn-regra-taxa-cessao"><i data-lucide="repeat"></i> Taxa de cessão</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-score-cliente')" id="btn-regra-score-cliente"><i data-lucide="gauge"></i> Score do cliente</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="calendar-x"></i> Férias e ausências</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-envio-relatorios')" id="btn-regra-envio-relatorios"><i data-lucide="mail"></i> Envio de relatórios</button>
+              </div></div>
             </div>
             
             <!-- Conteúdos -->
@@ -9610,7 +9617,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2908"></script>
+  <script defer src="js/nucleo/data.js?v=2909"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9799,7 +9806,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/vistoria-regra.js?v=d607c76a73"></script>
   <script defer src="js/engenharia/vistoria-app-ui.js?v=712f48a63f"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=4903079a6d"></script>
-  <script defer src="js/cobranca/financiamento.js?v=2908"></script>
+  <script defer src="js/cobranca/financiamento.js?v=2909"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
   <script defer src="js/cobranca/financiamento-potencial.js?v=24c73e5602"></script>

@@ -10888,29 +10888,16 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .ml-tab.is-active { color: var(--color-primary, #105436); border-bottom-color: var(--color-primary, #105436); }
 .ml-tab i, .ml-tab svg { width: 14px; height: 14px; flex-shrink: 0; }
 .ml-tab:disabled, .ml-tab.is-locked { opacity: 0.45; cursor: not-allowed; color: #64748b; border-bottom-color: transparent; }
-/* Régua de cobrança: dez abas, duas linhas de cinco. */
-#regras-tabs-menu.ml-tabs {
-  flex-wrap: wrap;
-  overflow: visible;
-  gap: 0;
-  padding: 0;
-  border-bottom: 0;
-}
-#regras-tabs-menu .ml-tab {
-  flex: 0 0 20%;
-  max-width: 20%;
-  box-sizing: border-box;
-  justify-content: center;
-  min-width: 0;
-  margin-bottom: 0;
-  white-space: nowrap;
-  padding: 8px 6px;
-  font-size: 0.74rem;
-  border-bottom: 3px solid #e2e8f0;
-}
-#regras-tabs-menu .ml-tab.is-active {
-  border-bottom-color: var(--color-primary, #105436);
-}
+/* Régua de cobrança (18/12/2026): abas agrupadas por assunto, em pílulas. */
+#regras-tabs-menu.rg-menu { display: flex; flex-direction: column; flex-wrap: nowrap; overflow: visible; gap: 6px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+#regras-tabs-menu .rg-grupo { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#regras-tabs-menu .rg-grupo + .rg-grupo { border-top: 1px dashed #e2e8f0; padding-top: 6px; }
+#regras-tabs-menu .rg-rot { flex: 0 0 118px; font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #94a3b8; }
+#regras-tabs-menu .rg-abas { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+#regras-tabs-menu .ml-tab { margin: 0; padding: 6px 12px; font-size: .78rem; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #475569; }
+#regras-tabs-menu .ml-tab:hover { border-color: var(--color-primary, #105436); color: var(--color-primary, #105436); }
+#regras-tabs-menu .ml-tab.is-active { background: var(--color-primary, #105436); border-color: var(--color-primary, #105436); color: #fff; }
+@media (max-width: 760px) { #regras-tabs-menu .rg-grupo { flex-direction: column; align-items: flex-start; gap: 4px; } #regras-tabs-menu .rg-rot { flex-basis: auto; } }
 .ml-tab .ml-tab-count { font-size: 0.7rem; font-weight: 700; background: #e2e8f0; color: #475569; border-radius: 999px; padding: 1px 7px; }
 .ml-tab.is-active .ml-tab-count { background: #e7f6ee; color: var(--color-primary, #105436); }
 .ficha-tabs,
