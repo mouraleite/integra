@@ -54,6 +54,9 @@
   const L = () => window.OrionNovoLancamento;
   const soma = (a) => (a || []).reduce((s, v) => s + (Number(v) || 0), 0);
   const z = () => new Array(12).fill(0);
+  const MESES_C = MESES;
+  const dBr = (d) => String(d || '').slice(0, 10).split('-').reverse().join('/');
+  const fmR = (r) => 'R$ ' + Math.round(Number(r) || 0).toLocaleString('pt-BR');
   /** R$ mil com 1 casa; zero = "–". */
   const fm = (c) => { const v = Math.round((Number(c) || 0) / 10000) / 10; return v ? v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '–'; };
 
@@ -127,6 +130,7 @@
       try {
         if (forcar) CP()._taxas = null;
         R.tx = await CP().taxas();
+        await this.lerFotoCobranca();
         const emps = this.emp ? [this.emp] : this.empresas();
         for (let i = 0; i < emps.length; i++) {
           const e = emps[i];
@@ -137,6 +141,7 @@
             const grupos = [...new Set(Object.values(r.meses).flatMap((m) => Object.keys(m)))];
             const F = CP().fatores(R.tx, grupos, r.dataBase.slice(0, 7));
             R.emp[e] = { c: r, a: K().carteiraAno(r, F, ano, (cc) => CP().percCc(cc)), ant: K().carteiraAno(r, F, ano - 1, (cc) => CP().percCc(cc)) };
+            this.sugerirInad(e, r);
             const inad = this.inad(e); // inadimplência das Premissas (vazio = 0%): reduz o que a carteira recebe
             if (inad) [R.emp[e].a, R.emp[e].ant].forEach((A2) => Object.values(A2.porCc).forEach((o) => { ['tot', 'emp'].forEach((k) => { if (o[k]) o[k] = o[k].map((v) => Math.round(v * (1 - inad / 100))); }); }));
             R.emp[e].inad = inad;
@@ -150,6 +155,7 @@
         R.rep = await this.repasses(R, c);
         this.passo = 'Lendo o saldo de caixa de hoje no Sienge e o cadastro de caixa mínimo…'; this.render();
         await this.lerSaldos(R);
+        R.sigInad = this.sigInad();
       } catch (e) { this.erro = e.message || String(e); }
       this.calculando = false; this.passo = ''; this.render();
     },
@@ -284,15 +290,76 @@
     async lerSaldos(R) {
       R.saldo = {}; R.desp = {};
       try { if (window.OrionCaixaMinimo) await window.OrionCaixaMinimo.carregar(); } catch (e) { R.cmErro = e.message || String(e); }
-      const hoje = new Date().toISOString().slice(0, 10), S = window.SiengeApiService;
+      // Caixa no início do ano (decisão do Marcelo, 18/12/2026): ano do ciclo até o ano corrente = como fechou (saldo do Sienge
+      // em 31/12 do ano anterior); ano futuro = como vai fechar (saldo de hoje + variação de caixa do DFC gerencial do Integra
+      // nos meses que faltam: realizado, forecast vigente ou orçamento, a mesma leitura da Modelagem Financeira).
+      const hoje = new Date().toISOString().slice(0, 10), S = window.SiengeApiService, anoHoje = Number(hoje.slice(0, 4));
+      const futuro = R.ano > anoHoje, dataSaldo = futuro ? hoje : `${R.ano - 1}-12-31`;
+      let proj = null;
+      if (futuro) {
+        this.passo = `Projetando o caixa até dez/${R.ano - 1} pelo DFC gerencial do Integra (forecast vigente ou orçamento)…`; this.render();
+        try { proj = await this.projecaoDfc(anoHoje, R.ano - 1, Number(hoje.slice(5, 7))); } catch (err) { proj = { erro: err.message || String(err) }; }
+      }
       await Promise.all(Object.keys(R.emp).map(async (e) => {
         try {
           if (!S || !S.getAccountBalances) throw new Error('leitura do Sienge indisponível');
-          const l = await S.getAccountBalances(hoje, { showLast: true, rethrow: true, companyId: String(e) });
-          R.saldo[e] = { v: Math.round((l || []).filter((b) => String(b.companyId) === String(e) && String(b.accountNumber) !== '1-1').reduce((s2, b) => s2 + (Number(b.amount) || 0), 0) * 100), data: hoje };
+          const l = await S.getAccountBalances(dataSaldo, { showLast: true, rethrow: true, companyId: String(e) });
+          const v = Math.round((l || []).filter((b) => String(b.companyId) === String(e) && String(b.accountNumber) !== '1-1').reduce((s2, b) => s2 + (Number(b.amount) || 0), 0) * 100);
+          if (!futuro) R.saldo[e] = { v, data: dataSaldo, fonte: 'fechou' };
+          else if (proj && !proj.erro) { const p = proj.porEmp[e] || 0; R.saldo[e] = { v: v + p, data: hoje, fonte: 'proj', hoje: v, proj: p, ate: R.ano - 1, desc: proj.desc }; }
+          else R.saldo[e] = { v, data: hoje, fonte: 'hoje', aviso: 'sem a projeção do DFC' + (proj && proj.erro ? ': ' + proj.erro : '') };
         } catch (err) { R.saldo[e] = { v: null, erro: err.message || String(err) }; }
       }));
       this.lerDespesas(R);
+    },
+    /** Variação de caixa (linha 12 do DFC gerencial, centavos) por empresa, dos meses depois do mês de hoje até dez do anoFim. */
+    async projecaoDfc(anoHoje, anoFim, mesHoje) {
+      if (typeof window.crmCarregarGrupoSobDemanda === 'function') await window.crmCarregarGrupoSobDemanda('orcamento');
+      if (!window.OrionDfcBase) throw new Error('o motor do DFC gerencial não carregou');
+      const porEmp = {}, desc = [];
+      for (let ano = anoHoje; ano <= anoFim; ano++) {
+        const ini = ano === anoHoje ? mesHoje : 0; // meses (índice) que ainda não estão no saldo de hoje
+        if (ini > 11) continue;
+        const E = window.OrionDfcBase.criar('__nrs' + ano, '__nrs_nada');
+        E.render = () => {};
+        E.ano = String(ano);
+        await E.carregarBase();
+        if (E.anos().indexOf(Number(ano)) < 0) throw new Error(`o DFC gerencial não tem orçamento nem forecast de ${ano}`);
+        await E.calcular();
+        if (E.erro) throw new Error(E.erro);
+        const { porId } = E.grupos(), corte = E.C().corteForecast(E.fechamento, String(ano));
+        const LINHA12 = ['01', '02', '04', '05', '07', '09', '11'];
+        E.folhas(true).forEach((f) => {
+          const g = porId[f.gid]; if (!g) return;
+          const cod = String(g.name || g.nome || '').split(' ')[0];
+          if (LINHA12.indexOf(cod.slice(0, 2)) < 0) return;
+          const temFc = f.fc.some((x) => x);
+          for (let i = ini; i < 12; i++) porEmp[f.emp] = (porEmp[f.emp] || 0) + (i < corte ? f.real[i] : temFc ? f.fc[i] : f.orc[i]);
+        });
+        desc.push(`${MESES_C[ini]}–dez/${String(ano).slice(2)}${E.versaoAtual && E.versaoAtual() ? ' (' + E.versaoAtual() + ')' : ''}`);
+      }
+      return { porEmp, desc: desc.join(' + ') || 'nada a projetar' };
+    },
+    /** Última foto da Cobrança (Dashboard de inadimplência): vencido por empresa, em reais. */
+    async lerFotoCobranca() {
+      if (this._fotoCob !== undefined) return;
+      this._fotoCob = null;
+      try {
+        const l = window.DadosCobranca ? await window.DadosCobranca.tabela('inadimplencia_snapshots').listar({ ordem: ['date', 'desc'], limite: 5 }) : [];
+        const f = (l || []).find((d) => d && d.date && Number(d.total_value) > 1000);
+        if (!f) return;
+        let dj = f.data_json; if (typeof dj === 'string') { try { dj = JSON.parse(dj); } catch (e) { dj = {}; } }
+        const venc = {}; ((dj && dj.companies) || []).forEach((c) => { venc[String(c.id)] = Number(c.value != null ? c.value : c.total_value) || 0; });
+        this._fotoCob = { data: String(f.date).slice(0, 10), venc };
+      } catch (e) { this._fotoCob = null; }
+    },
+    /** % sugerido = vencido da empresa na foto ÷ (vencido + carteira em aberto a vencer lida do Sienge). */
+    sugerirInad(e, r) {
+      this.inadSug = this.inadSug || {};
+      const F = this._fotoCob, venc = F ? Number(F.venc[String(e)]) || 0 : 0;
+      let aberto = 0; Object.values((r && r.meses) || {}).forEach((m) => Object.values(m).forEach((v) => { aberto += Number(v) || 0; }));
+      if (!F || !(venc + aberto > 0)) { delete this.inadSug[e]; return; }
+      this.inadSug[e] = { pct: Math.round((venc / (venc + aberto)) * 10000) / 100, data: F.data, venc, aberto };
     },
     /** Despesas das áreas por empresa (R.desp) e por empresa × departamento (R.despDep), dos DESPESAS que valem no ciclo. */
     lerDespesas(R) {
@@ -311,7 +378,15 @@
     saldoIni(e) {
       if (this.saldoEdit[e] != null) return { v: this.saldoEdit[e], fonte: 'digitado' };
       const s = this.R && this.R.saldo && this.R.saldo[e];
-      return s && s.v != null ? { v: s.v, fonte: 'sienge', data: s.data } : { v: null, fonte: '', erro: s && s.erro };
+      return s && s.v != null ? Object.assign({}, s, { fonte: s.fonte || 'hoje' }) : { v: null, fonte: '', erro: s && s.erro };
+    },
+    /** De onde vem o caixa no início do ano, em palavras. */
+    fonteSaldo(s0) {
+      if (!s0 || s0.v == null) return '';
+      if (s0.fonte === 'digitado') return 'digitado';
+      if (s0.fonte === 'fechou') return 'como fechou: Sienge em ' + dBr(s0.data);
+      if (s0.fonte === 'proj') return `como vai fechar dez/${String(s0.ate).slice(2)}: Sienge hoje R$ ${fm(s0.hoje)} mil + DFC ${s0.desc} R$ ${fm(s0.proj)} mil`;
+      return 'Sienge em ' + dBr(s0.data) + (s0.aviso ? ' (' + s0.aviso + ')' : '');
     },
     setSaldo(e, txt) {
       const t = String(txt || '').trim();
@@ -408,9 +483,19 @@
       else corpo += this.htmlPrevia();
       const desat = c ? this.desatualizado(c.id, this.D.docs, this.P && this.P.itens) : null;
       const faixa = desat ? `<div class="onc-aviso" style="background:#fef9c3;border:1px solid #fde047;color:#713f12;margin-bottom:8px;white-space:normal"><b>O resultado lançado no orçamento é de antes de uma troca de versão:</b> ${desat.map(esc).join(' · ')}. Repasse, distribuição e caixa dependem das despesas das áreas: clique em Calcular de novo e em Lançar no orçamento.</div>` : '';
-      root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${faixa}${abas}${barra}${corpo}</div>`;
+      root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${faixa}${this.htmlEtapas(c)}${abas}${barra}${corpo}</div>`;
       if (window.MlSelectUnico && document.getElementById('nrs-emp')) window.MlSelectUnico.bind('nrs-emp', { onSelect: (id) => this.setEmp(id === 'TODAS' ? '' : String(id)) });
       if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+    },
+    /** Em que etapa do ciclo cada parte deste módulo é feita (pedido do Marcelo, 18/12/2026); a de hoje fica destacada. Não bloqueia nada. */
+    htmlEtapas(c) {
+      if (!c) return '';
+      const Ci = window.OrionNovoCiclos, et = Ci && Ci.etapaAtual ? Ci.etapaAtual(c) : null;
+      const hoje = et && et.status === 'em' && et.etapa ? et.etapa.chave : '';
+      const pz = {}; ((Ci && Ci.prazos ? Ci.prazos(c) : []) || []).forEach((p) => { pz[p.chave] = p; });
+      const passo = (k, nome, txt) => { const p = pz[k], on = hoje === k;
+        return `<span style="padding:4px 10px;border-radius:8px;border:1px solid ${on ? '#1b8253' : '#e2e8f0'};background:${on ? '#e7f6ee' : '#f8fafc'};color:${on ? '#105436' : '#475569'}">${on ? '● ' : ''}<b>${esc(nome)}</b>${p && p.inicio ? ` <span style="font-size:0.66rem">(${esc(dBr(p.inicio).slice(0, 5))} a ${esc(dBr(p.fim).slice(0, 5))})</span>` : ''}: ${esc(txt)}</span>`; };
+      return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:0.72rem;margin:0 0 8px">${passo('premissas', 'Premissas', 'preencher a aba Premissas')}<span>›</span>${passo('consolidacao', 'Consolidação', 'com as áreas aprovadas, Calcular e Lançar no orçamento')}<span>›</span>${passo('oficial', 'Versão oficial', 'conferir as versões que valem e fechar o ciclo')}${hoje && ['premissas', 'consolidacao', 'oficial'].indexOf(hoje) < 0 ? `<span class="onc-mini">hoje o ciclo está em ${esc(et.etapa.nome)}</span>` : ''}</div>`;
     },
     thMeses() {
       const trav = this.travados();
@@ -568,7 +653,7 @@
         const liq = x.d && x.regra ? x.d.aporte.map((v, i) => v - x.d.dist[i]) : z();
         if (x.d && x.regra) { x.d.aporte.forEach((v, i) => { tA[i] += v; }); x.d.dist.forEach((v, i) => { tDi[i] += v; }); }
         const reg = x.regra ? `${x.regra.tipo === 'aporte' ? 'aportes e dividendos' : 'dividendos'}, caixa mínimo R$ ${(x.regra.min / 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}${x.regra.versao ? ' (' + esc(x.regra.versao) + ')' : ''}` : 'sem regra no cadastro Caixa mínimo e dividendos: não distribui';
-        const s0txt = s0.v == null ? `<span style="color:#b91c1c">saldo não lido${s0.erro ? ': ' + esc(s0.erro) : ''}</span>` : `R$ ${fm(s0.v)} mil (${s0.fonte === 'digitado' ? 'digitado' : 'Sienge em ' + esc(String(s0.data).split('-').reverse().join('/'))})`;
+        const s0txt = s0.v == null ? `<span style="color:#b91c1c">saldo não lido${s0.erro ? ': ' + esc(s0.erro) : ''}</span>` : `R$ ${fm(s0.v)} mil (${esc(this.fonteSaldo(s0))})`;
         const soc = socs.find((c) => c.emp === e);
         const porSocio = soc && x.d && x.regra && soma(x.d.dist) ? soc.pessoas.map((p) => linhaV(`Para ${esc(p.nome)} (${Math.round(p.pct * 1000) / 1000}%)`, x.d.dist.map((v) => Math.round(v * p.pct / 100)), true, 'padding-left:30px;color:#475569')).join('') : '';
         return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('d${esc(e)}')"><td title="${esc(this.nomeEmp(e))} · ${esc(reg)}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))} <span style="font-weight:400">· ${x.regra ? (x.regra.tipo === 'aporte' ? 'aporte/dividendo' : 'dividendo') : 'sem regra'}</span></td>${this.tdsMeses(liq)}</tr>
@@ -700,7 +785,11 @@
     },
     pe() { return this.PE || (this.PE = { deps: {}, inad: {}, ccDist: {}, sujo: false }); },
     depDe(g) { return String(this.pe().deps[g] || this.depTesouraria() || ''); },
-    inad(e) { const v = Number(this.pe().inad[e]); return Number.isFinite(v) && v > 0 ? Math.min(v, 100) : 0; },
+    inad(e) {
+      const d = this.pe().inad[e];
+      if (d != null && d !== '') { const v = Number(d); return Number.isFinite(v) && v > 0 ? Math.min(v, 100) : 0; }
+      const s = (this.inadSug || {})[e]; return s ? Math.min(s.pct, 100) : 0; // sugerido pela Cobrança enquanto ninguém digitar
+    },
     ccsEmp(e) { return this.centros().filter((c) => String(c.idCompany != null ? c.idCompany : c.companyId || '') === String(e)).map((c) => String(c.id)).sort((a, b) => Number(a) - Number(b)); },
     ccDist(e) { const v = this.pe().ccDist[e]; if (v) return String(v); const l = this.ccsEmp(e); return l.find((x) => x.charAt(0) === '7') || l[0] || ''; },
     setDepG(g, v) { this.pe().deps[g] = v; this.pe().sujo = true; this.render(); },
@@ -712,7 +801,8 @@
       const c = this.ciclo(); if (!c) return;
       const pe = this.pe(), ant = (this.P && this.P.itens) || {}, quem = window.OrionStore.usuario(), agora = new Date().toISOString();
       const deps = {}; GRUPOS.forEach(([g]) => { deps[g] = this.depDe(g); });
-      const it = Object.assign({}, ant, { cicloId: c.id, deps, inad: pe.inad, ccDist: pe.ccDist, saldo: this.saldoEdit || {}, por: quem, em: agora,
+      const sug = {}; Object.keys(this.inadSug || {}).forEach((e) => { if (pe.inad[e] == null) sug[e] = this.inadSug[e]; });
+      const it = Object.assign({}, ant, { cicloId: c.id, deps, inad: pe.inad, inad_sugerida: sug, ccDist: pe.ccDist, saldo: this.saldoEdit || {}, por: quem, em: agora,
         historico: (ant.historico || []).concat(ant.em ? [{ em: ant.em, por: ant.por, deps: ant.deps || {}, inad: ant.inad || {}, ccDist: ant.ccDist || {}, saldo: ant.saldo || {} }] : []).slice(-30) });
       if (c.simulacao) Object.assign(it, { simulacao: true, simulacao_lote: c.simulacao_lote || 'apresentacao-2028' });
       try {
@@ -722,7 +812,7 @@
       } catch (e) { if (window.showToast) window.showToast(e.message || String(e), 'error'); }
       this.render();
     },
-    sigInad() { return JSON.stringify(Object.keys(this.pe().inad).sort().map((k) => [k, this.inad(k)])); },
+    sigInad() { return JSON.stringify([...new Set(Object.keys(this.pe().inad).concat(Object.keys(this.inadSug || {})))].sort().map((k) => [k, this.inad(k)])); },
     motivoSemLancar() {
       const c = this.ciclo(), R = this.R;
       if (!this.podeLancar()) return 'só a Controladoria (acesso ao Painel da Controladoria) ou administrador lança';
@@ -864,13 +954,13 @@
         const s0 = this.R && this.R.saldo ? this.saldoIni(e) : null, ccs = this.ccsEmp(e), ccd = this.ccDist(e);
         const temReg = CM && CM.temVersao && CM.temVersao() && this.R ? !!this.distEmp(e) && !!(this.distEmp(e) || {}).regra : null;
         return `<tr><td title="${esc(this.nomeEmp(e))}">${esc(e + ' · ' + this.nomeEmp(e))}</td>
-          <td><input type="text" style="height:30px;width:80px" placeholder="0" value="${this.pe().inad[e] != null ? String(this.pe().inad[e]).replace('.', ',') : ''}"${dis} onchange="OrionNovoResultadoApp.setInad('${esc(e)}', this.value)"> %</td>
-          <td><input type="text" style="height:30px;width:110px" placeholder="${s0 && s0.v != null && s0.fonte !== 'digitado' ? Math.round(s0.v / 100000).toLocaleString('pt-BR') : ''}" value="${this.saldoEdit[e] != null ? (this.saldoEdit[e] / 100000).toLocaleString('pt-BR') : ''}"${dis} onchange="OrionNovoResultadoApp.setSaldo('${esc(e)}', this.value)"> <span class="onc-mini">${this.saldoEdit[e] != null ? 'digitado' : s0 && s0.v != null ? 'Sienge' : this.R ? 'sem saldo' : 'calcule para ver o Sienge'}</span></td>
+          <td><input type="text" style="height:30px;width:80px" placeholder="${(this.inadSug || {})[e] ? String(this.inadSug[e].pct).replace('.', ',') : '0'}" title="${(this.inadSug || {})[e] ? esc(`Sugerido pela Cobrança (foto de ${dBr(this.inadSug[e].data)}): vencido ${fmR(this.inadSug[e].venc)} ÷ (vencido + carteira a vencer ${fmR(this.inadSug[e].aberto)}). Digite para trocar.`) : ''}" value="${this.pe().inad[e] != null ? String(this.pe().inad[e]).replace('.', ',') : ''}"${dis} onchange="OrionNovoResultadoApp.setInad('${esc(e)}', this.value)"> %${this.pe().inad[e] == null && (this.inadSug || {})[e] ? `<span class="onc-mini" style="display:block">sugerido pela Cobrança ${dBr(this.inadSug[e].data).slice(0, 5)}</span>` : ''}</td>
+          <td><input type="text" style="height:30px;width:110px" placeholder="${s0 && s0.v != null && s0.fonte !== 'digitado' ? Math.round(s0.v / 100000).toLocaleString('pt-BR') : ''}" value="${this.saldoEdit[e] != null ? (this.saldoEdit[e] / 100000).toLocaleString('pt-BR') : ''}"${dis} onchange="OrionNovoResultadoApp.setSaldo('${esc(e)}', this.value)"> <span class="onc-mini" title="${esc(s0 ? this.fonteSaldo(s0) : '')}">${this.saldoEdit[e] != null ? 'digitado' : s0 && s0.v != null ? (s0.fonte === 'fechou' ? 'como fechou ' + dBr(s0.data) : s0.fonte === 'proj' ? 'como vai fechar' : 'Sienge hoje') : this.R ? 'sem saldo' : 'calcule para ver'}</span></td>
           <td>${temReg === false ? '<span class="onc-mini">sem regra de distribuição</span>' : `<select style="height:30px;width:100%"${dis} onchange="OrionNovoResultadoApp.setCcDist('${esc(e)}', this.value)">${ccs.map((cc) => `<option value="${esc(cc)}"${cc === ccd ? ' selected' : ''}>${esc(cc + ' · ' + (this.nomeCc(cc) || ''))}</option>`).join('')}</select>`}</td></tr>`;
       }).join('');
       const P = this.P || {}, it = P.itens || {}, sujo = this.pe().sujo || this.saldoMudou();
       const lancs = (it.lancamentos || []).slice(-5).reverse();
-      return `<div class="onc-mini" style="margin-bottom:8px;white-space:normal">Premissas do ciclo, gravadas para todos (Controladoria). Inadimplência vazia = 0%: reduz o que a carteira recebe (e, com isso, impostos, repasse e distribuição); trocar pede Calcular de novo. O caixa no início do ano vazio usa o saldo de hoje no Sienge. O centro da distribuição recebe a distribuição de lucro e o aporte de cada empresa.</div>
+      return `<div class="onc-mini" style="margin-bottom:8px;white-space:normal">Premissas do ciclo, gravadas para todos (Controladoria). Inadimplência vazia = a sugerida pela Cobrança (vencido ÷ vencido + carteira a vencer, última foto do Dashboard de inadimplência; sem foto, 0%): reduz o que a carteira recebe (e, com isso, impostos, repasse e distribuição); trocar pede Calcular de novo. Caixa no início do ano vazio: no ciclo do ano corrente, como fechou (Sienge em 31/12 do ano anterior); em ano futuro, como vai fechar (Sienge hoje + variação de caixa do DFC gerencial nos meses que faltam). O centro da distribuição recebe a distribuição de lucro e o aporte de cada empresa.</div>
         ${P.erro ? `<div class="onc-aviso is-erro">${esc(P.erro)}</div>` : ''}
         <div class="cc-scroll" style="margin-bottom:12px"><table class="cc-table"><colgroup><col><col style="width:260px"><col style="width:360px"></colgroup><thead><tr><th>Linha que vai para o orçamento</th><th>Departamento (documento do ciclo)</th><th>Cadastro de Departamentos</th></tr></thead><tbody>${linhasDep}</tbody></table></div>
         <div class="cc-scroll" style="max-height:46vh"><table class="cc-table"><colgroup><col><col style="width:140px"><col style="width:230px"><col style="width:360px"></colgroup><thead><tr><th>Empresa</th><th>Inadimplência</th><th>Caixa no início do ano (R$ mil)</th><th>Centro da distribuição</th></tr></thead><tbody>${linhasEmp || '<tr><td colspan="4" style="text-align:center;padding:14px">Calcule para ver as empresas.</td></tr>'}</tbody></table></div>

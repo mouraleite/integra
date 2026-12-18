@@ -206,7 +206,8 @@
       const e = C.etapaAtual(ciclo, hoje);
       const et = pz.map((p) => {
         const feita = p.fim && p.fim < hoje, agora = e.status === 'em' && e.etapa && e.etapa.chave === p.chave;
-        return `<div class="nma-et ${feita ? 'is-feita' : ''} ${agora ? 'is-agora' : ''}"><span class="nma-pt"></span><div class="nma-nome">${esc(p.nome)}</div><div class="nma-dt">${p.inicio ? dataBr(p.inicio) + ' a ' + dataBr(p.fim) : 'sem data'}</div></div>`;
+        const quem = { abertura: 'Controladoria: abre o ciclo para as áreas', premissas: 'Controladoria e Pessoas: premissas (inadimplência, caixa, folha)', lancamento: 'Áreas: lançam e enviam para aprovação', aprovacao: 'Gerentes e diretores: aprovam ou devolvem', consolidacao: 'Controladoria: junta as áreas aprovadas e calcula receitas, impostos, repasse e distribuição (Receitas e resultado). A área não precisa fazer nada', oficial: 'Controladoria: confere as versões que valem e fecha o ciclo. A área não precisa fazer nada' }[p.chave] || '';
+        return `<div class="nma-et ${feita ? 'is-feita' : ''} ${agora ? 'is-agora' : ''}" title="${esc(quem)}"><span class="nma-pt"></span><div class="nma-nome">${esc(p.nome)}</div>${['consolidacao', 'oficial'].indexOf(p.chave) >= 0 ? '<div class="nma-dt" style="font-style:italic">Controladoria</div>' : ''}<div class="nma-dt">${p.inicio ? dataBr(p.inicio) + ' a ' + dataBr(p.fim) : 'sem data'}</div></div>`;
       }).join('');
       return `<div class="nma-bloco"><h3>Ciclo ${esc(C.rotulo(ciclo))}</h3><div class="nma-tl">${et}</div></div>`;
     },
