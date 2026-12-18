@@ -29,7 +29,8 @@
   const moeda = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const mesAno = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  const SEM_FONTE_AREAS = 'Vem da Lista de Projetos do SharePoint (Time Novos Negócios), ainda não ligada ao Integra.';
+  const SEM_FONTE_AREAS = 'Projeto sem linha na Lista de Projetos do SharePoint (Time Novos Negócios).';
+  const FONTE_AREAS = 'Lista de Projetos do SharePoint (Time Novos Negócios), copiada no Integra.';
 
   const data = texto => {
     const p = /^(\d{4})-(\d{2})-(\d{2})/.exec(texto || '');
@@ -118,7 +119,8 @@
     }
   }
 
-  function desenharGerais(id, terreno) {
+  function desenharGerais(id, terreno, areas) {
+    const m2 = v => Number.isFinite(v) && v > 0 ? moeda.format(v) + ' m²' : '—';
     const etapa = String(terreno?.status ?? '').split('|').at(-1).trim().replace(/^\d+(?:\.\d+)*\.?\s+/, '');
     const nome = terreno?.nomeSienge || terreno?.nomeAprovacao || '';
     const linhas = [
@@ -126,9 +128,9 @@
       ['Município', terreno?.municipio || '—'],
       ['Status', etapa ? etapa.toUpperCase() : '—'],
       ['Tipologia', terreno?.tipologia ? String(terreno.tipologia).toUpperCase() : '—'],
-      ['Área da gleba', '—', SEM_FONTE_AREAS],
-      ['Área de lotes', '—', SEM_FONTE_AREAS],
-      ['Lotes', '—', SEM_FONTE_AREAS]
+      ['Área da gleba', m2(areas?.areaGleba), areas ? FONTE_AREAS : SEM_FONTE_AREAS],
+      ['Área de lotes', m2(areas?.areaLotes), areas ? FONTE_AREAS : SEM_FONTE_AREAS],
+      ['Lotes', areas?.lotes > 0 ? String(areas.lotes) : '—', areas ? FONTE_AREAS : SEM_FONTE_AREAS]
     ];
     gerais.replaceChildren();
     for (const [rotulo, valor, dica] of linhas) {
@@ -230,9 +232,10 @@
     conteudo.hidden = true;
     status.textContent = 'Consultando o planejamento e as medições no Sienge…';
     try {
-      const [tarefas, landbank] = await Promise.all([
+      const [tarefas, landbank, lista] = await Promise.all([
         D.tarefas(id),
-        window.DadosNucleo.listarDocs('landbank').catch(() => null)
+        window.DadosNucleo.listarDocs('landbank').catch(() => null),
+        window.ProjetosPaineis.areas().catch(() => null)
       ]);
       if (atual !== pedido) return;
       const medicoes = tarefas.length ? await D.medicoes(id, tarefas.map(t => t.id)) : { measured: new Map() };
@@ -248,7 +251,9 @@
       const entradas = D.calculo.agruparAtividades(ordenadas, medicoes.measured,
         Boolean(medicoes.measured && !medicoes.itemError), pesosArquivo?.pesos);
       const { leaves, total, children } = D.calculo.calcularPesos(entradas);
-      const fracao = e => hoje < e.start ? 0 : hoje >= e.finish ? 1 : ((hoje - e.start) / diaMs + 1) / ((e.finish - e.start) / diaMs + 1);
+      // Doação sem nenhuma medição no Sienge: previsto 0% e IDP 1,00, como no Power BI.
+      const semMedicao = Boolean(cfg.referenciaMedicao && !ultima?.erro && !ultima?.itens);
+      const fracao = e => semMedicao || hoje < e.start ? 0 : hoje >= e.finish ? 1 : ((hoje - e.start) / diaMs + 1) / ((e.finish - e.start) / diaMs + 1);
       const previsto = lista => {
         const soma = lista.reduce((s, e) => s + e.share, 0);
         return soma > 0 ? lista.reduce((s, e) => s + e.share * fracao(e), 0) / soma * 100 : null;
@@ -257,13 +262,13 @@
 
       // Cabeçalho, informações gerais e velocímetros.
       const terreno = landbank?.docs.map(d => d.data()).find(t => String(t.idSienge) === String(id));
-      desenharGerais(id, terreno);
+      desenharGerais(id, terreno, lista?.itens?.[terreno?.id]);
       const raizes = entradas.filter(e => !e.parent);
       const pesoRaizes = raizes.reduce((s, e) => s + e.share, 0);
       const medidoProjeto = raizes.every(e => Number.isFinite(e.measured)) && pesoRaizes > 0
         ? raizes.reduce((s, e) => s + e.share * e.measured, 0) / pesoRaizes : null;
       const previstoProjeto = total > 0 ? previsto(leaves) : null;
-      const idp = Number.isFinite(medidoProjeto) && previstoProjeto > 0 ? medidoProjeto / previstoProjeto : null;
+      const idp = semMedicao ? 1 : Number.isFinite(medidoProjeto) && previstoProjeto > 0 ? medidoProjeto / previstoProjeto : null;
       velocimetros.replaceChildren(
         velocimetro('Avanço físico (IDP)', medidoProjeto, idp, previstoProjeto, '#2e9e68',
           'Medido no Sienge × previsto ' + (cfg.referenciaMedicao ? 'até a data da última medição' : 'até hoje') + ' pelo planejamento (marcador).'),

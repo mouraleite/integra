@@ -65,12 +65,15 @@
       const entradas = D.calculo.agruparAtividades(ordenadas, medicoes.measured,
         Boolean(medicoes.measured && !medicoes.itemError), pesosArquivo?.pesos);
     const { leaves, total, children } = D.calculo.calcularPesos(entradas);
-    const fracao = e => hoje < e.start ? 0 : hoje >= e.finish ? 1 : ((hoje - e.start) / diaMs + 1) / ((e.finish - e.start) / diaMs + 1);
-    const previsto = total > 0 ? leaves.reduce((s, e) => s + e.share * fracao(e), 0) / total * 100 : null;
+    // Doação sem nenhuma medição no Sienge: previsto 0% e IDP 1,00, como no Power BI (pedido da Isabella, 18/12/2026).
+    const semMedicao = Boolean(cfg.referenciaMedicao && Dx === D && !ultima);
+    const fracao = e => semMedicao || hoje < e.start ? 0 : hoje >= e.finish ? 1 : ((hoje - e.start) / diaMs + 1) / ((e.finish - e.start) / diaMs + 1);
+    const previsto = semMedicao ? 0 : total > 0 ? leaves.reduce((s, e) => s + e.share * fracao(e), 0) / total * 100 : null;
     const raizes = entradas.filter(e => !e.parent);
     const pesoRaizes = raizes.reduce((s, e) => s + e.share, 0);
-    const medido = raizes.every(e => Number.isFinite(e.measured)) && pesoRaizes > 0
+    const medidoCalc = raizes.every(e => Number.isFinite(e.measured)) && pesoRaizes > 0
       ? raizes.reduce((s, e) => s + e.share * e.measured, 0) / pesoRaizes : null;
+    const medido = semMedicao ? 0 : medidoCalc;
     const descende = (e, ancestral) => { for (let p = e.parent; p; p = p.parent) if (p === ancestral) return true; return false; };
     const marcos = COLUNAS_MARCO.map(coluna => {
       const etapa = entradas.find(e => e.level === 2 && coluna.etapa(D.calculo.etapaPlanejamento(e.description)));
@@ -83,7 +86,7 @@
     return {
       previsto, medido,
       doacao: etapaDoacao ? { fim: fimDoacao, feita: etapaDoacao.measured >= 100 } : null,
-      idp: Number.isFinite(medido) && previsto > 0 ? medido / previsto : null,
+      idp: semMedicao ? 1 : Number.isFinite(medido) && previsto > 0 ? medido / previsto : null,
       marcos,
       parcial: Boolean(medicoes.itemError)
     };
@@ -302,10 +305,12 @@
       const primeira = projetos.find(q => q.grupo === p.grupo && !q.linha.hidden);
       p.linha.cells[0].textContent = primeira === p ? NOMES[p.grupo] : '';
     }
+    desenharAreas();
   }
 
   function concluidoFica(r) {
     const hoje = Date.parse(hojeTexto.format(new Date()));
+    if (C.concluidoFica) return C.concluidoFica(r, hoje);
     if (!r?.doacao) return false;
     if (!r.doacao.feita) return true;
     return Number.isFinite(r.doacao.fim) && hoje - r.doacao.fim < UM_ANO_MS;
@@ -326,7 +331,85 @@
     preencherLinha(p);
   }
 
+  // Quadro de áreas e lotes (Doação), como no Power BI: Lista de Projetos do SharePoint copiada no Integra.
+  const corpoAreas = C.areas ? el('projetos-consolidado-areas')?.querySelector('tbody') : null;
+  const notaAreas = el('projetos-consolidado-areas-nota');
+  const n0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+  const n2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const p2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let listaAreas = null;
+
+  function somaAreas(lista) {
+    const t = { lotes: 0, lotesV: 0, gleba: 0, verde: 0, al: 0, alv: 0, tem: false };
+    for (const a of lista) {
+      if (!a) continue;
+      t.tem = true;
+      t.lotes += a.lotes || 0;
+      t.lotesV += (a.lotes || 0) - (a.lotesNaoVendaveis || 0);
+      t.gleba += a.areaGleba || 0;
+      t.verde += a.areaVerde || 0;
+      t.al += a.areaLotes || 0;
+      t.alv += (a.areaLotes || 0) - (a.areaNaoVendavel || 0);
+    }
+    return t;
+  }
+
+  function linhaAreas(rotulo, p, a, t, classe) {
+    const linha = corpoAreas.insertRow();
+    if (classe) linha.className = classe;
+    const cel = (texto, cl) => { const c = linha.insertCell(); c.textContent = texto; if (cl) c.className = cl; return c; };
+    const num = (v, f) => (t.tem && Number.isFinite(v) && v !== 0 ? f.format(v) : '');
+    cel(rotulo).title = rotulo;
+    cel(p?.tipologia || '', 'is-center');
+    cel(a?.dataUrbanistico ? data(a.dataUrbanistico) : '', 'is-center');
+    cel(a?.obsUrbanistico || '').title = a?.obsUrbanistico || '';
+    cel(num(t.lotes, n0), 'is-num');
+    cel(num(t.lotesV, n0), 'is-num');
+    cel(num(t.gleba, n0), 'is-num');
+    cel(num(t.verde, n0), 'is-num');
+    cel(num(t.al, n0), 'is-num');
+    cel(num(t.alv, n0), 'is-num');
+    cel(a && a.lotePadrao > 0 ? n2.format(a.lotePadrao) : '', 'is-num');
+    cel(t.tem && t.lotesV > 0 ? n2.format(t.alv / t.lotesV) : '', 'is-num');
+    const util = t.gleba - t.verde;
+    const pct = (v, c) => {
+      if (!(t.tem && Number.isFinite(v))) return cel('');
+      if (classe) return cel(p2.format(v) + '%', 'is-num');
+      const td = celulaBarra(v, 'is-medido');
+      td.firstChild?.lastChild && (td.firstChild.lastChild.textContent = p2.format(v) + '%');
+      linha.append(td);
+      return td;
+    };
+    pct(t.gleba > 0 ? util / t.gleba * 100 : NaN);
+    pct(util > 0 ? t.al / util * 100 : NaN);
+    if (!t.tem && p) linha.cells[0].title = rotulo + ' — sem linha na Lista de Projetos do SharePoint.';
+  }
+
+  async function desenharAreas() {
+    if (!corpoAreas) return;
+    if (!listaAreas) {
+      listaAreas = await window.ProjetosPaineis.areas().catch(() => null);
+      if (notaAreas && listaAreas?.copiadoEm) {
+        notaAreas.textContent = 'Áreas em m², da Lista de Projetos do SharePoint (Time Novos Negócios), copiada no Integra em '
+          + data(listaAreas.copiadoEm) + '. Lotes e área vendáveis = total menos os não vendáveis da lista.';
+      }
+    }
+    corpoAreas.replaceChildren();
+    const visiveis = projetos.filter(p => !p.linha?.hidden);
+    const todos = [];
+    for (const g of ORDEM) {
+      const doGrupo = visiveis.filter(p => p.grupo === g);
+      if (!doGrupo.length) continue;
+      const itens = doGrupo.map(p => listaAreas?.itens?.[p.tabela] || null);
+      todos.push(...itens);
+      linhaAreas(NOMES[g], null, null, somaAreas(itens), 'consol-areas-grupo');
+      doGrupo.forEach((p, i) => linhaAreas(p.id + ' - ' + (p.nome || ''), p, itens[i], somaAreas([itens[i]])));
+    }
+    if (todos.length) linhaAreas('Total', null, null, somaAreas(todos), 'consol-areas-total');
+  }
+
   function atualizarCartoes() {
+    desenharAreas();
     totalProjetos.textContent = String(projetos.length);
     totalMunicipios.textContent = String(new Set(projetos.map(p => normal(p.municipio)).filter(Boolean)).size);
     desenharStatus();
@@ -348,6 +431,7 @@
           nome: t.nomeSienge || t.nomeAprovacao || '',
           municipio: String(t.municipio ?? '').trim(),
           tipologia: String(t.tipologia ?? '').toUpperCase(),
+          tabela: t.id ?? null,
           realizados: CAMPOS_REALIZADO.map(campo => (typeof t[campo] === 'string' ? t[campo] : '')),
           grupo: ORDEM.find(s => etapa.replace(/[\s-]+/g, '').startsWith(s)) || null
         };

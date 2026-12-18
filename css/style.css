@@ -13721,6 +13721,9 @@ div.cem-previa { white-space: normal; }
 .consol-barra-pct i { position: absolute; inset-block: 0; inset-inline-start: 0; background: #b5b5b5; }
 .consol-barra-pct.is-medido i { background: #4fb88b; }
 .consol-barra-pct span { position: relative; display: block; padding-inline-end: 0.3rem; text-align: end; line-height: 1rem; }
+.consol-areas tr.consol-areas-grupo td { font-weight: 700; background: #e7f3ec; }
+.consol-areas tr.consol-areas-total td { font-weight: 700; background: #5f6b64; color: #fff; }
+.consol-areas td:first-child { white-space: nowrap; max-inline-size: 22rem; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1150px) { .consol-topo { grid-template-columns: 1fr; } }
 
 /* Orçamento de Aprovação no layout do Power BI (velocímetro, cartões, colunas por etapa e comparativo). */

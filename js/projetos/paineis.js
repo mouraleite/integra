@@ -54,7 +54,12 @@
         realizados: ['tvo', 'lo', 'energia', 'aguaEsgoto', 'hipoteca'],
         grafico: 'histograma',
         // Só projetos com planejamento na unidade 10; o seletor fica com os mesmos projetos.
-        soComPlanejamento: true
+        soComPlanejamento: true,
+        // Concluídos (pedido da Isabella, 18/12/2026, para ficar com 13700 e 13800 como no Power BI): etapa de
+        // doação da Aprovação 100% concluída há menos de 2 anos.
+        concluidoFica: (r, hoje) => Boolean(r?.doacao?.feita && Number.isFinite(r.doacao.fim) && hoje - r.doacao.fim < 2 * 365 * 86400000),
+        // Quadro de áreas e lotes (Lista de Projetos do SharePoint, Time Novos Negócios).
+        areas: true
       },
       // Na Doação toda etapa é um marco (TVO, LO, energia, água e esgoto, baixas).
       etapaComMarco: () => true
@@ -62,4 +67,16 @@
   ];
 
   window.ProjetosPaineis.normal = normal;
+
+  // Áreas e lotes de cada projeto: cópia da Lista de Projetos do SharePoint (Time Novos Negócios) em
+  // configuracoes "projetos_lista/areas" ({ copiadoEm, itens: { <ID da Tabela de Projetos>: {...} } }).
+  // A chave é o ID da Tabela de Projetos, o mesmo campo "id" dos documentos do Landbank.
+  let areasGuardadas = null;
+  window.ProjetosPaineis.areas = () => {
+    if (!areasGuardadas) {
+      areasGuardadas = window.DadosNucleo.lerConfig('areas', 'projetos_lista').then(d => d.data() || null);
+      areasGuardadas.catch(() => { areasGuardadas = null; });
+    }
+    return areasGuardadas;
+  };
 })();

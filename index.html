@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=49bf131fc8">
+  <link rel="stylesheet" href="css/style.css?v=8eab0a8016">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4731,6 +4731,24 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
               </table>
             </div>
             <p class="resumo-nota">Datas: término planejado no Sienge (unidade construtiva 10) da última tarefa marco (*) da etapa; em verde quando a tarefa está concluída. Hipoteca = etapa de baixas de encerramento. Só obras abertas no Sienge; concluídos até 1 ano depois da última tarefa de doação. Prazo IDP: verde a partir de 1,00, amarelo de 0,85 a 0,99 e vermelho abaixo de 0,85. Custo IDC e Tend. IDT ainda sem fonte.</p>
+          </section>
+          <section class="resumo-card">
+            <h3>Áreas e lotes</h3>
+            <div class="resumo-scroll consol-scroll" tabindex="0" role="region" aria-label="Áreas e lotes por status">
+              <table id="projetos-doacao-consolidado-areas" class="resumo-tabela consol-tabela consol-areas">
+                <thead><tr>
+                  <th scope="col">Status | Projeto</th><th scope="col" class="is-center">Tipologia</th>
+                  <th scope="col" class="is-center">Data urbanístico</th><th scope="col">Obs. urban.</th>
+                  <th scope="col" class="is-num">Lotes</th><th scope="col" class="is-num" title="Lotes menos os lotes não vendáveis.">Lotes vend.</th>
+                  <th scope="col" class="is-num">Área gleba</th><th scope="col" class="is-num">Área verde</th>
+                  <th scope="col" class="is-num">Área lotes</th><th scope="col" class="is-num" title="Área de lotes menos a área não vendável.">Área lotes vend.</th>
+                  <th scope="col" class="is-num">Área lote padrão</th><th scope="col" class="is-num" title="Área de lotes vendável ÷ lotes vendáveis.">Área lote médio vend.</th>
+                  <th scope="col" title="(Área da gleba − área verde) ÷ área da gleba.">Aproveit. gleba</th><th scope="col" title="Área de lotes ÷ (área da gleba − área verde).">Aproveit. urban.</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p id="projetos-doacao-consolidado-areas-nota" class="resumo-nota">Áreas em m², da Lista de Projetos do SharePoint (Time Novos Negócios), copiada no Integra.</p>
           </section>
         </section>
         <section id="projetos-doacao-resumo" class="resumo-projeto" role="tabpanel" aria-labelledby="projetos-doacao-abrir-resumo" hidden>
@@ -10138,13 +10156,13 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/projetos/aprovacao-dados.js?v=0a39f1c945"></script>
-  <script defer src="js/projetos/paineis.js?v=6ae4a6d0d6"></script>
+  <script defer src="js/projetos/paineis.js?v=67e587730e"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
   <script defer src="js/projetos/planejamento.js?v=8f5c598b01"></script>
   <script defer src="js/projetos/orcamento.js?v=cec8e6f1d2"></script>
   <script defer src="js/projetos/aprovacao.js?v=c8f16338ec"></script>
-  <script defer src="js/projetos/resumo.js?v=321ab36b3d"></script>
-  <script defer src="js/projetos/consolidado.js?v=6d078a8d6d"></script>
+  <script defer src="js/projetos/resumo.js?v=52bdd6aa90"></script>
+  <script defer src="js/projetos/consolidado.js?v=26c0973e80"></script>
   <script defer src="js/projetos/pesos.js?v=8e98745468"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
