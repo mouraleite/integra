@@ -13579,6 +13579,14 @@ div.cem-previa { white-space: normal; }
 .resumo-relatorio-barra label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; font-weight: 600; color: #1c2e24; }
 .resumo-relatorio-barra input, .resumo-relatorio-barra select { height: 2.1rem; padding: 0 0.5rem; border: 1px solid #cfdcd4; border-radius: 6px; font: inherit; font-size: 0.85rem; }
 .resumo-faixa { margin: 0 0 0.75rem; padding: 0.6rem 1rem; background: #3dae7a; color: #fff; font-size: 1.25rem; font-weight: 700; text-align: center; border-radius: 4px; }
+.resumo-notas { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: stretch; }
+.resumo-notas[hidden] { display: none; }
+.resumo-notas > .resumo-card { margin: 0; }
+/* Parceiro: Informações gerais esticado até a altura do IDP; Atividades realizadas ocupa as duas linhas. */
+.resumo-modo-parceiro .resumo-grade-topo { align-items: stretch; }
+.resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna > .resumo-card:not([hidden]) { flex: 1; }
+.resumo-modo-parceiro .resumo-grade-topo > section.resumo-card { grid-row: span 2; }
+@media (max-width: 1150px) { .resumo-notas { grid-column: auto; grid-template-columns: 1fr; } }
 .resumo-anotacoes { list-style: none; margin: 0; padding: 0; font-size: 0.8rem; }
 .resumo-anotacoes li { padding: 0.25rem 0.2rem; border-bottom: 1px solid #e2e8e4; }
 .resumo-anotacoes li.resumo-anotacao-vazia { color: #64748b; font-style: italic; border-bottom: 0; }

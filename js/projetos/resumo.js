@@ -272,6 +272,7 @@
   function aplicarModo() {
     const m = modo();
     faixa.hidden = m === 'analise';
+    painel.classList.toggle('resumo-modo-parceiro', m === 'parceiro');
     for (const c of painel.querySelectorAll('.resumo-so-parceiro')) c.hidden = m !== 'parceiro';
     for (const c of painel.querySelectorAll('.resumo-so-interno')) c.hidden = m === 'parceiro';
   }
