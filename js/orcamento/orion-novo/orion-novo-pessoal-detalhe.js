@@ -10,7 +10,7 @@
  * Lançar nas áreas: soma o quadro por centro × plano (meses abertos do ciclo: fechados e realizado do forecast ficam como
  * estão) e grava nos documentos de despesas do ciclo (orion_novo_lancamentos/<ciclo>_<dep>_DESPESAS) as linhas com
  * origem "pessoas", que a área não edita. Documento que não existe é criado em Rascunho; Em aprovação e Aprovado não são
- * mexidos. Combinação que o cadastro do departamento não libera e centro sem departamento não são lançados (prévia avisa).
+ * mexidos. Combinação que o cadastro do departamento não libera e pessoa sem departamento não são lançadas (prévia avisa).
  * Confere a rev lida de cada documento e registra no histórico de cada um. */
 (function () {
   'use strict';
@@ -79,14 +79,14 @@
         const q = p.vaga ? Math.max(1, Number(p.qtd) || 1) : 1;
         calc.meses.forEach((x, m) => {
           if (!x.ativo) return;
-          const d = this.depDoCc(x.cc);
+          const d = this.depDe(p, x.cc);
           const dir = d ? d.diretoria || 'Sem diretoria' : 'Sem departamento';
           if (f.dir && dir !== f.dir) return;
           if (f.dep && (d ? String(d.id) : '__sem') !== f.dep) return;
           const nomeP = this.nomeVis(p, i);
           if (b && norm(`${nomeP} ${p.cargo || ''} ${x.cc} ${this.nomeCc(x.cc)} ${d ? d.nome : ''}`).indexOf(b) < 0) return;
           const kd = 'd|' + dir, kp = kd + '|' + (d ? d.id : '__sem'), kc = kp + '|' + x.cc, kx = kc + '|' + p.id;
-          no(kd, 1, dir, '__raiz'); no(kp, 2, d ? d.nome : 'Centro sem departamento', kd); no(kc, 3, `${x.cc} ${this.nomeCc(x.cc)}`, kp);
+          no(kd, 1, dir, '__raiz'); no(kp, 2, d ? d.nome : 'Sem departamento', kd); no(kc, 3, `${x.cc} ${this.nomeCc(x.cc)}`, kp);
           const folha = no(kx, 4, (p.vaga ? `Vaga · ${p.cargo || ''}${q > 1 ? ' (×' + q + ')' : ''}` : (nomeP + (p.cargo ? ' · ' + p.cargo : ''))) + (est ? ' (em estudo)' : ''), kc);
           folha.pessoa = p; folha.ree = M().ehReembolsavel(x.cc, P) ? 1 : 0;
           const re = M().ehReembolsavel(x.cc, P);
@@ -200,7 +200,7 @@
         const calc = M().calcularPessoa(p, P, ano);
         calc.meses.forEach((x, m) => Object.entries(x.comp).forEach(([c, v]) => {
           if (!v) return;
-          const dep = this.depDoCc(x.cc), re = M().ehReembolsavel(x.cc, P), pl = re ? (P.reembolso || {}).plano || '' : (P.planos || {})[c] || '';
+          const dep = this.depDe(p, x.cc), re = M().ehReembolsavel(x.cc, P), pl = re ? (P.reembolso || {}).plano || '' : (P.planos || {})[c] || '';
           plana.push([pl, this.nomePl(pl), nomeComp[c] || c, this.nomeVis(p, i), REG[p.regime] || p.regime, x.cc, dep ? dep.nome : 'Sem departamento', dep ? dep.diretoria || '' : '', `${ano}-${String(m + 1).padStart(2, '0')}`, v / 100, p.vaga ? (est ? 'Vaga em estudo' : 'Vaga aprovada') : 'Pessoa', re ? 'Sim' : '']);
         }));
       });
@@ -215,16 +215,14 @@
     /** Linhas da folha por departamento, só meses abertos. Devolve { porDep: Map(depId → {dep, linhas: Map(cc|plano → m[12])}), semDep, semPlano, trav }. */
     folhaPorDep() {
       const P = this.premissaGravada(), ano = this.ano(), trav = travados(this);
-      const ag = M().agregar(this.q().pessoas, P, ano, { travados: trav });
-      const porDep = new Map(), semDep = [];
-      ag.linhas.forEach((m, k) => {
-        const [cc] = k.split('|');
-        const d = this.depDoCc(cc);
-        if (!d) { semDep.push({ k, total: soma(m) }); return; }
-        if (!porDep.has(String(d.id))) porDep.set(String(d.id), { dep: d, linhas: new Map() });
-        porDep.get(String(d.id)).linhas.set(k, m);
-      });
-      return { porDep, semDep, semPlano: ag.semPlano, trav, P };
+      // o departamento é o da pessoa (depDe), não o do centro: no cadastro quase todos os departamentos têm os mesmos centros
+      const grupos = new Map(), sem = [];
+      this.q().pessoas.forEach((p) => { const d = this.depDe(p); if (!d) sem.push(p); else { if (!grupos.has(String(d.id))) grupos.set(String(d.id), { dep: d, pessoas: [] }); grupos.get(String(d.id)).pessoas.push(p); } });
+      const porDep = new Map(), semDep = [], semPlano = [];
+      grupos.forEach((g, id) => { const ag = M().agregar(g.pessoas, P, ano, { travados: trav }); porDep.set(id, { dep: g.dep, linhas: ag.linhas }); semPlano.push(...(ag.semPlano || [])); });
+      if (sem.length) { const ag = M().agregar(sem, P, ano, { travados: trav }); ag.linhas.forEach((m, k) => semDep.push({ k, total: soma(m) })); semPlano.push(...(ag.semPlano || [])); }
+      const sp = new Map(); semPlano.forEach((x) => sp.set(x.componente, (sp.get(x.componente) || 0) + (x.total || 0)));
+      return { porDep, semDep, semPlano: [...sp.entries()].map(([componente, total]) => ({ componente, total })), trav, P };
     },
     async docsDoCiclo() {
       const todos = await L().listar();
@@ -257,7 +255,7 @@
         <thead><tr><th>Departamento</th><th class="is-right">Calculado</th><th class="is-right">Lançado (Folha)</th><th class="is-right">Diferença</th><th>Documento</th></tr></thead>
         <tbody>${c.linhas.map((x) => `<tr><td>${esc(x.nome)}</td><td class="is-right">${fmt(x.calc)}</td><td class="is-right">${fmt(x.lanc)}</td><td class="is-right ${x.calc === x.lanc ? 'is-ok' : 'is-dif'}">${x.calc === x.lanc ? 'OK' : C().fmtReais(x.lanc - x.calc)}</td><td>${esc(x.status)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;padding:14px">Nada calculado nem lançado.</td></tr>'}</tbody>
         <tfoot><tr><td>Total</td><td class="is-right">${fmt(tc)}</td><td class="is-right">${fmt(tl)}</td><td class="is-right">${tc === tl ? 'OK' : C().fmtReais(tl - tc)}</td><td></td></tr></tfoot></table></div>
-        ${c.semDep.length ? `<div class="npq-alerta" style="margin-top:8px">⚠ Centro sem departamento (não lançado): ${c.semDep.map((x) => esc(x.k.split('|')[0])).filter((v, i, a) => a.indexOf(v) === i).join(', ')} · ${C().fmtReais(c.semDep.reduce((s, x) => s + x.total, 0))}</div>` : ''}</div>`;
+        ${c.semDep.length ? `<div class="npq-alerta" style="margin-top:8px">⚠ Sem departamento (não lançado), centros: ${c.semDep.map((x) => esc(x.k.split('|')[0])).filter((v, i, a) => a.indexOf(v) === i).join(', ')} · ${C().fmtReais(c.semDep.reduce((s, x) => s + x.total, 0))}</div>` : ''}</div>`;
     },
 
     // ---------------- Lançar nas áreas ----------------
@@ -297,7 +295,7 @@
       const trav = [...f.trav].sort((a, b) => a - b).map((m) => MESES[m - 1]);
       const html = `${this.cabJanela('Lançar nas áreas · prévia')}<div class="onc-corpo">
         <p class="npe-exp">A folha vai para os documentos de despesas do ciclo ${esc(this.rotulo(this.ciclo()))}, em linhas "${OBS}" que a área não edita. ${trav.length ? `Meses travados (${trav.join(', ')}) ficam como estão.` : 'Todos os meses estão abertos.'} Linhas antigas de folha que não vêm mais do quadro ficam zeradas nos meses abertos. Vagas em estudo não entram.</p>
-        ${nSem ? `<div class="npq-alerta">⚠ <span><b>Centro sem departamento</b>: ${C().fmtReais(nSem)} não serão lançados (${[...new Set(f.semDep.map((x) => x.k.split('|')[0]))].join(', ')}). Corrija o cadastro de Departamentos ou o centro da pessoa.</span></div>` : ''}
+        ${nSem ? `<div class="npq-alerta">⚠ <span><b>Pessoas sem departamento</b>: ${C().fmtReais(nSem)} não serão lançados (${[...new Set(f.semDep.map((x) => x.k.split('|')[0]))].join(', ')}). Informe o departamento da pessoa no Quadro.</span></div>` : ''}
         ${nPlano ? `<div class="npq-alerta">⚠ <span><b>Componente sem plano</b> na premissa: ${C().fmtReais(nPlano)} não serão lançados (${(f.semPlano || []).map((x) => esc(x.componente)).join(', ')}).</span></div>` : ''}
         <div class="cc-scroll" style="max-height:48vh"><table class="cc-table npl-tab"><colgroup><col style="width:190px"><col style="width:110px"><col style="width:120px"><col style="width:120px"><col style="width:110px"><col style="width:180px"><col></colgroup>
         <thead><tr><th>Departamento</th><th>Documento</th><th class="is-right">Hoje (folha)</th><th class="is-right">Calculado</th><th class="is-right">Diferença</th><th>O que acontece</th><th>Avisos</th></tr></thead><tbody>${linhas || '<tr><td colspan="7" style="text-align:center;padding:16px">Nada a lançar.</td></tr>'}</tbody></table></div></div>
@@ -308,7 +306,7 @@
     async lancar() {
       const lc = this.lanc; if (!lc || this.lancando) return;
       const nSem = lc.f.semDep.length;
-      if (nSem && !(await (window.MlJanela ? window.MlJanela.confirmar({ titulo: 'Lançar sem os centros sem departamento', texto: `${nSem} combinação(ões) de centro sem departamento ficam fora. Lançar assim mesmo?`, botao: 'Lançar' }) : window.confirm('Lançar?')))) return;
+      if (nSem && !(await (window.MlJanela ? window.MlJanela.confirmar({ titulo: 'Lançar sem as pessoas sem departamento', texto: `${nSem} combinação(ões) de pessoas sem departamento ficam fora. Lançar assim mesmo?`, botao: 'Lançar' }) : window.confirm('Lançar?')))) return;
       this.lancando = true; this.desenharLanc();
       const c = this.ciclo(), agora = new Date().toISOString(), quem = window.OrionStore.usuario(), COL = L().COL;
       const res = [];

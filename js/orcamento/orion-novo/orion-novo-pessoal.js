@@ -120,9 +120,22 @@
     },
     pode() { return !this.motivoSemEdicao(); },
     /** Departamento do centro de custo pelo cadastro (ativo, não residual). */
+    depsAtivos() { return ((this.D && this.D.cad && this.D.cad.departamentos) || []).filter((d) => d.ativo !== false && !d.residual); },
+    /** Departamento só pelo centro: o único departamento ativo que tem o centro (no cadastro, quase todos têm os mesmos centros). */
     depDoCc(cc) {
-      const deps = ((this.D && this.D.cad && this.D.cad.departamentos) || []).filter((d) => d.ativo !== false && !d.residual);
-      return deps.find((d) => (d.ccs || []).map(String).indexOf(String(cc)) >= 0) || null;
+      const l = this.depsAtivos().filter((d) => (d.ccs || []).map(String).indexOf(String(cc)) >= 0);
+      return l.length === 1 ? l[0] : null;
+    },
+    /** Departamento da pessoa (18/12/2026): o informado na pessoa (coluna Departamento da planilha); sem ele, o único departamento do centro. */
+    depDe(p, cc) {
+      if (p && p.dep != null && String(p.dep) !== '') return this.depsAtivos().find((d) => String(d.id) === String(p.dep)) || null;
+      return this.depDoCc(cc != null ? cc : (p || {}).cc);
+    },
+    /** Departamento pelo nome da planilha (sem acento e sem maiúscula); sem nome igual, o único do centro. */
+    depPorNome(nome, cc) {
+      const n = norm(nome);
+      const d = n ? this.depsAtivos().find((x) => norm(x.nome) === n) : null;
+      return d ? String(d.id) : (this.depDoCc(cc) ? String(this.depDoCc(cc).id) : '');
     },
     nomeCc(cc) { return (this.D && this.D.cad && this.D.cad.nomesCc && this.D.cad.nomesCc[cc]) || ''; },
     nomePl(pl) { return (this.D && this.D.cad && this.D.cad.nomesPlano && this.D.cad.nomesPlano[pl]) || ''; },
@@ -354,7 +367,7 @@
     premReembolso() {
       const P = this.pf.P, re = P.reembolso || (P.reembolso = { plano: '', centros: [] });
       const ro = this.pode();
-      const rows = (re.centros || []).map((x, i) => `<tr><td><b>${esc(x.cc)}</b> ${esc(this.nomeCc(x.cc))}${this.depDoCc(x.cc) ? '' : ' <span class="npe-selo is-sem">CENTRO SEM DEPARTAMENTO</span>'}</td><td class="is-cel">${this.inP(`reembolso.centros.${i}.obra`, 'txt', { ph: 'obra' })}</td><td class="is-cel">${this.inP(`reembolso.centros.${i}.spe`, 'txt', { ph: 'SPE que reembolsa' })}</td><td class="is-cel">${ro ? `<button type="button" class="btn btn-outline" style="height:28px;padding:0 8px" onclick="OrionNovoPessoalApp.tirarItem('reembolso.centros',${i})">✕</button>` : ''}</td></tr>`).join('');
+      const rows = (re.centros || []).map((x, i) => `<tr><td><b>${esc(x.cc)}</b> ${esc(this.nomeCc(x.cc))}</td><td class="is-cel">${this.inP(`reembolso.centros.${i}.obra`, 'txt', { ph: 'obra' })}</td><td class="is-cel">${this.inP(`reembolso.centros.${i}.spe`, 'txt', { ph: 'SPE que reembolsa' })}</td><td class="is-cel">${ro ? `<button type="button" class="btn btn-outline" style="height:28px;padding:0 8px" onclick="OrionNovoPessoalApp.tirarItem('reembolso.centros',${i})">✕</button>` : ''}</td></tr>`).join('');
       return `<div class="npe-bloco"><h4>Funcionário reembolsável</h4><p class="npe-exp">Centro de custo da MLDU criado para a obra de uma SPE: a MLDU contrata e paga, e a SPE reembolsa. Toda pessoa num destes centros é reembolsável: o custo total dela vai <b>inteiro</b> para o plano abaixo, no centro dela, e nada vai para o 05.04. O plano de Despesas Reembolsáveis fica fora do grupo 05.04 da Visão DFC.</p>
         <label class="npe-l" style="max-width:520px;margin-bottom:12px">Plano das despesas reembolsáveis${this.selPlano('reembolso.plano')}</label>
         <div class="cc-scroll" style="max-height:none"><table class="cc-table npe-tab"><colgroup><col><col style="width:220px"><col style="width:220px"><col style="width:50px"></colgroup>
