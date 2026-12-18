@@ -593,8 +593,15 @@
     sigVersoes(cid, docs) {
       const Lc = L(), out = {};
       (Lc.valendo ? Lc.valendo(docs || []) : []).filter((d) => d.cicloId === cid && !(d.origem && d.origem.tipo === 'resultado'))
-        .forEach((d) => { out[Lc.chave(d)] = { id: d._id, rev: Number(d.rev) || 0, nome: Lc.nomeVersao(d), dep: d.departamento.nome, tipo: d.tipo }; });
+        .forEach((d) => { out[Lc.chave(d)] = { id: d._id, h: this.hashDoc(d), nome: Lc.nomeVersao(d), dep: d.departamento.nome, tipo: d.tipo }; });
       return out;
+    },
+    /** Impressão digital dos valores do documento (linhas fora as do resultado, ou as vendas): muda só quando um valor muda. */
+    hashDoc(d) {
+      const t = d.tipo === 'VENDAS' ? (d.vendas || []).map((v) => [v.cc, v.plano_venda, v.mes, v.vendas, v.ticket].join('|')).sort().join(';')
+        : (d.linhas || []).filter((l) => l.origem !== 'resultado').map((l) => l.cc + '|' + l.plano + '|' + (l.m || []).join(',')).sort().join(';');
+      let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+      return h.toString(36) + '.' + t.length;
     },
     /** Lista do que mudou nas versões que valem desde o último lançamento do resultado; null quando nada mudou (ou nunca lançou). */
     desatualizado(cid, docs, itens) {
@@ -606,7 +613,7 @@
         if (!a) out.push(`${nome}: documento novo ("${b.nome}")`);
         else if (!b) out.push(`${nome}: o documento lançado não existe mais`);
         else if (a.id !== b.id) out.push(`${nome}: lançado com "${a.nome}", agora vale "${b.nome}"`);
-        else if (a.rev !== b.rev) out.push(`${nome} ("${b.nome}") mudou depois do lançamento`);
+        else if (a.h !== undefined && a.h !== b.h) out.push(`${nome} ("${b.nome}") mudou depois do lançamento`);
       });
       return out.length ? out : null;
     },
