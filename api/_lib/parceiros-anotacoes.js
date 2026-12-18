@@ -44,8 +44,13 @@ const sem = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, 
 
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "GET") return responder(res, 405, { error: "Use GET." });
-  const acesso = await conferirAcesso(req);
-  if (!acesso.ok || acesso.motivo !== "ok") return responder(res, 401, { error: "Faça login no Integra." });
+  // O gateway (ROTAS_COM_LOGIN) já conferiu o login e consumiu o token: vale o e-mail que ele deixou em req.integraEmail.
+  let email = String(req.integraEmail || "");
+  if (!email) {
+    const acesso = await conferirAcesso(req);
+    if (acesso.ok && acesso.motivo === "ok") email = String(acesso.email || "ok");
+  }
+  if (!email) return responder(res, 401, { error: "Faça login no Integra." });
   const q = new URL(req.url, "http://x").searchParams;
   const obra = String(q.get("obra") || "").trim();
   const mes = String(q.get("mes") || "").trim();
