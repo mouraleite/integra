@@ -51,6 +51,8 @@
 .crg-resumo { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
 .crg-res { border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; background:#fff; cursor:pointer; text-align:left; font:inherit; }
 .crg-res:hover { border-color:#94a3b8; }
+.crg-res.is-sel { border-width:2px; padding:11px 13px; box-shadow:0 2px 8px rgba(15,23,42,.08); }
+.crg-escolha { padding:22px 16px; border:1px dashed #cbd5e1; border-radius:12px; color:#64748b; font-size:.88rem; text-align:center; background:#f8fafc; }
 .crg-res span { display:flex; gap:6px; align-items:center; font-size:.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
 .crg-res strong { display:block; font-size:1.5rem; color:#0f172a; margin-top:4px; }
 .crg-res small { color:#64748b; font-size:.76rem; }
@@ -179,12 +181,25 @@
         <thead><tr><th>Aviso</th><th>Quando</th><th>Público</th><th>Frequência</th><th>Canais</th><th class="is-center">Aprovação</th><th class="is-center">Régua</th><th class="is-center">Envios hoje</th><th class="is-center">Ações</th></tr></thead>
         <tbody>${linhas || `<tr><td colspan="9" class="crg-sem">Nenhum aviso nesta régua.</td></tr>`}</tbody></table></div>`;
     },
+    /** 16/12/2026: régua escolhida nos cartões do topo (só ela mostra os detalhes); guardada na aba do navegador. */
+    selecionada() {
+      let id = "";
+      try { id = sessionStorage.getItem("crg-regua") || ""; } catch (e) { id = this._sel || ""; }
+      return REGUAS.some((r) => r.id === id) ? id : "";
+    },
+    escolher(id) {
+      const novo = this.selecionada() === id ? "" : id;
+      this._sel = novo;
+      try { if (novo) sessionStorage.setItem("crg-regua", novo); else sessionStorage.removeItem("crg-regua"); } catch (e) {}
+      if (window.CentralEmailApp && typeof window.CentralEmailApp.render === "function") window.CentralEmailApp.render();
+    },
     html(app) {
       this.css();
+      const sel = this.selecionada();
       const esc = (s) => app.esc(s), g = this.grupos(app), pode = app.podeEditar();
       const conta = (l) => ({ n: l.length, on: l.filter((t) => estado(t) === "ligado").length, pend: l.filter((t) => estado(t) === "pendente").length });
-      const resumo = REGUAS.map((r) => { const c = conta(g[r.id]); return `<button type="button" class="crg-res" onclick="CentralReguas.irPara('${r.id}')"><span style="color:${r.cor}"><i data-lucide="${r.icone}" style="width:14px;height:14px;"></i>${esc(r.nome)}</span><strong>${c.n}</strong><small>${c.on} ligado(s)${c.pend ? " · " + c.pend + " aguardando aprovação" : ""}</small></button>`; }).join("");
-      const cards = REGUAS.map((r) => {
+      const resumo = REGUAS.map((r) => { const c = conta(g[r.id]); const on = sel === r.id; return `<button type="button" class="crg-res${on ? " is-sel" : ""}" aria-pressed="${on}" title="${on ? "Fechar esta régua" : "Ver esta régua"}" style="${on ? `border-color:${r.cor};background:${r.cor}0f;` : ""}" onclick="CentralReguas.escolher('${r.id}')"><span style="color:${r.cor}"><i data-lucide="${r.icone}" style="width:14px;height:14px;"></i>${esc(r.nome)}</span><strong>${c.n}</strong><small>${c.on} ligado(s)${c.pend ? " · " + c.pend + " aguardando aprovação" : ""}</small></button>`; }).join("");
+      const cards = REGUAS.filter((r) => r.id === sel).map((r) => {
         const l = g[r.id], c = conta(l), al = alertas(l, app);
         return `<section class="crg-card" id="crg-${r.id}">
           <div class="crg-cab"><div><h3 style="color:${r.cor}"><i data-lucide="${r.icone}" style="width:18px;height:18px;"></i>${esc(r.nome)}</h3><p>${esc(r.dica)}</p></div>
@@ -197,10 +212,9 @@
           ${this.tabelaHtml(app, r, l)}
         </section>`;
       }).join("");
-      return `<div class="crg-topo"><div><h3 style="margin:0;font-size:1.1rem;">Réguas de comunicação</h3><p>Uma régua para cada caso. Clique no ponto da linha do tempo para ver o aviso na tabela.</p></div></div>
-        <div class="crg-resumo">${resumo}</div>${cards}`;
+      return `<div class="crg-topo"><div><h3 style="margin:0;font-size:1.1rem;">Réguas de comunicação</h3><p>Escolha a régua para ver a linha do tempo e os avisos. Clique no ponto da linha do tempo para achar o aviso na tabela.</p></div></div>
+        <div class="crg-resumo">${resumo}</div>${cards || `<div class="crg-escolha">Escolha uma régua acima para ver a linha do tempo e os avisos.</div>`}`;
     },
-    irPara(id) { const el = document.getElementById("crg-" + id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); },
     focar(id) {
       const tr = document.getElementById("crg-l-" + id); if (!tr) return;
       tr.scrollIntoView({ behavior: "smooth", block: "center" });

@@ -1166,6 +1166,7 @@
           <button type="button" class="gav-fechar" id="gav-fechar" aria-label="Fechar menu">✕</button>
         </div>
         <div class="gav-lista" id="gav-lista">${htmlGaveta()}</div>
+        ${estado.admin && !estado.simulando ? `<button type="button" class="gav-integra" id="gav-integra">🖥️ Ver o Integra como no computador</button>` : ""}
         <button type="button" class="gav-sair" id="sair">Sair</button>
       </aside>
       ${estado.simulando ? `<div class="sim-func">👁 Vendo como <b>${esc(estado.usuario.nome)}</b> (${esc(estado.simulando.perfil || "sem perfil")}). Os dados vêm com o seu acesso de administrador. <button type="button" id="sim-func-sair">Sair da simulação</button></div>` : ""}
@@ -1173,6 +1174,9 @@
       <nav class="nav-inf">${htmlNav()}</nav>
       <button type="button" class="pg-fab" id="pg-fab" aria-label="Pergunte ao Integra">✨<span>Pergunte</span></button>`;
     document.getElementById("sair").onclick = sair;
+    // 17/12/2026: abre o Integra no navegador (fora do app), desenhado como no computador.
+    const gavIntegra = document.getElementById("gav-integra");
+    if (gavIntegra) gavIntegra.onclick = () => { window.open(location.origin + "/?tela=computador", "_blank", "noopener"); };
     const simSair = document.getElementById("sim-func-sair"); if (simSair) simSair.onclick = sairDaSimulacao;
     // 11/12/2026: Pergunte ao Integra (vistoria-app/pergunte.js): dúvida respondida pelo Claude com as permissões do perfil.
     document.getElementById("pg-fab").onclick = () => { if (window.IntegraCelularPergunte) window.IntegraCelularPergunte.abrir(); };

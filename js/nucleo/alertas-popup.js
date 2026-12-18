@@ -33,6 +33,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real também aparecem Lembrar Mais Tarde e Marcar como Concluído neste Mês.</p>`
     },
     {
+      id: "aditamento-vencimento",
+      nome: "Aditamento só de vencimento (OK do administrador)",
+      quando: "No login, quando há pedido de aditamento que muda só as datas de vencimento aguardando OK. Decidir mais tarde esconde até a próxima entrada.",
+      logica: "Aditamento em que o único item que muda é Vencimentos só é gerado com o cliente adimplente e com o OK do administrador principal (evita carência demais). O operador pede o OK na própria tela do aditamento; o pop-up mostra o 1º vencimento atual → novo e os dias de carência. Aprovado, o operador gera o termo com as mesmas datas; se mudar as datas, pede de novo.",
+      quem: "Administrador principal.",
+      titulo: "Aditamento só de vencimento: aguardando seu OK",
+      corpo: `<p><b>1 pedido</b> de aditamento que muda só o vencimento.</p>
+        <div class="apa-item"><strong>CLIENTE DE EXEMPLO</strong><span>Título 12873 · 1º vencimento 20/12/2026 → 20/03/2027 · 90 dias de carência</span></div>`
+    },
+    {
       id: "remessa-vencida",
       nome: "Boleto da parcela em aberto (OK do administrador)",
       quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Decidir mais tarde esconde até a próxima entrada.",
@@ -356,7 +366,7 @@ const AlertasPopupApp = {
      sozinho (a prévia desta tela continua abrindo). Sem nada gravado, vale DESLIGADOS_PADRAO. */
   DESLIGADOS_PADRAO: ["lotes"],
   // Pop-ups que já consultam a chave. Os demais aparecem como "Sempre ligado".
-  COM_CHAVE: ["lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila"],
+  COM_CHAVE: ["aditamento-vencimento", "lembrete-inicio-contratos", "lembrete-sprint-diario", "lotes", "fechamento-pagadoria", "remessa-vencida", "titulos-incompletos", "adiantamentos", "webro-repasse", "transf-avare", "documentos", "clicksign-andamento", "esteira", "ponto-sexta", "ponto-fechamento", "satelite-validar", "sdr-fila"],
   CACHE: "crm_popups_desligados_v1",
   _desligados: null,
   _carregando: null,

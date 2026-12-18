@@ -2779,6 +2779,24 @@ const AnexosApp = {
     return list || [];
   },
 
+  /** Ids dos centros de custo que têm unidade cadastrada (Supabase estoque_comercial). null se não deu para ler. */
+  async ccsComUnidade() {
+    try {
+      const D = window.DadosEngenharia;
+      if (!D || typeof D.listarUnidadesEstoque !== "function") return null;
+      const units = await D.listarUnidadesEstoque({ colunas: "id, enterprise_id" });
+      const ids = new Set();
+      (units || []).forEach((u) => {
+        const id = u && (u.enterpriseId || u.costCenterId || u.enterprise_id);
+        if (id) ids.add(String(id));
+      });
+      return ids;
+    } catch (e) {
+      console.warn("[Anexos] centros de custo com unidade", e);
+      return null;
+    }
+  },
+
   async loadEnterprisesInBackground() {
     if (AnexosState.enterprisesLoaded) return;
     if (AnexosState._enterprisesPromise) return AnexosState._enterprisesPromise;
@@ -2786,10 +2804,16 @@ const AnexosApp = {
       try {
         const svc = window.SiengeApiService;
         if (!svc) return;
-        const raw = typeof svc.getCostCenters === "function"
-          ? await svc.getCostCenters()
-          : (typeof svc.getEnterprises === "function" ? await svc.getEnterprises() : []);
-        AnexosState.enterprises = AnexosApp.filterEnterprisesForAnexos(raw);
+        const [raw, comUnidade] = await Promise.all([
+          typeof svc.getCostCenters === "function"
+            ? svc.getCostCenters()
+            : (typeof svc.getEnterprises === "function" ? svc.getEnterprises() : []),
+          AnexosApp.ccsComUnidade()
+        ]);
+        let lista = AnexosApp.filterEnterprisesForAnexos(raw);
+        // 17/12/2026: só centros de custo com unidade no cadastro (estoque_comercial). Sem a leitura, mostra todos.
+        if (comUnidade && comUnidade.size) lista = (lista || []).filter((e) => comUnidade.has(String(e && e.id)));
+        AnexosState.enterprises = lista;
         AnexosState.enterprisesLoaded = true;
       } catch(e) {
         console.error("Erro ao carregar empreendimentos:", e);
@@ -5914,6 +5938,55 @@ async function anexosReservarEnvioUnidade(unitId, fileName, ctx) {
 function anexosSoltarEnvioUnidade(unitId, fileName) {
   anexosEnvioUnidade.delete(anexosChaveEnvioUnidade(unitId, fileName));
 }
+
+/* 17/12/2026: abre no Integra um arquivo que está na unidade do Sienge (ex.: Financiamento › Documentos gerados e anexados),
+   sem precisar entrar no Sienge. Acha o anexo pelo nome do arquivo na lista da unidade e baixa pelo proxy (só leitura).
+   opts: { unitId?, sale?, costCenterId?, unitName?, fileName, janela? } → abre numa aba nova. */
+window.anexosAbrirArquivoDaUnidade = async function(opts) {
+  const o = opts || {};
+  const janela = o.janela || window.open("", "_blank");
+  const fechar = (msg) => { try { if (janela) janela.close(); } catch (e) {} if (msg) alert(msg); return false; };
+  try {
+    if (janela) { try { janela.document.write('<p style="font-family:sans-serif;padding:24px;color:#105436">Abrindo o arquivo da unidade…</p>'); } catch (e) {} }
+    let unitId = String(o.unitId || "").trim();
+    if (!unitId) {
+      const cc = String(o.costCenterId || "").trim(), un = String(o.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim();
+      if (!cc || !un) return fechar("Não identifiquei a unidade deste arquivo.");
+      unitId = String(await anexosFindSiengeUnitId(o.sale || {}, cc, un) || "");
+    }
+    if (!unitId) return fechar("Não achei a unidade no Sienge.");
+    const auth = (typeof getBasicAuthHeader === "function") ? getBasicAuthHeader() : "";
+    const lr = await fetch(anexosApiUrl("/sienge-proxy/units/" + encodeURIComponent(unitId) + "/attachments?limit=200&offset=0"), { headers: { Authorization: auth, Accept: "application/json" }, cache: "no-store" });
+    if (!lr.ok) return fechar("Não consegui ler os anexos da unidade no Sienge (" + lr.status + ").");
+    const data = await lr.json();
+    const rows = Array.isArray(data) ? data : (data.results || data.data || data.attachments || []);
+    const nomeDe = (a) => anexosFoldTag(a && (a.name || a.fileName || a.filename));
+    const alvo = anexosFoldTag(o.fileName);
+    const semExt = (x) => x.replace(/\.[a-z0-9]{2,4}$/, "");
+    const att = (rows || []).find((a) => nomeDe(a) === alvo)
+      || (rows || []).find((a) => semExt(nomeDe(a)) === semExt(alvo))
+      || (rows || []).find((a) => alvo && (nomeDe(a).includes(semExt(alvo)) || semExt(alvo).includes(semExt(nomeDe(a))) && semExt(nomeDe(a)).length > 10));
+    const attId = anexosAttId(att);
+    if (!attId) return fechar("O arquivo não está mais na unidade do Sienge.");
+    const base = anexosApiUrl("/sienge-proxy/units/" + encodeURIComponent(unitId) + "/attachments/" + encodeURIComponent(attId));
+    let res = null;
+    for (const url of [base + "/file", base]) {
+      try { const r = await fetch(url, { headers: { Authorization: auth } }); if (r.ok) { res = r; break; } } catch (e) {}
+    }
+    if (!res) return fechar("Não consegui baixar o arquivo do Sienge.");
+    const blob = await res.blob();
+    const ctype = String(res.headers.get("content-type") || blob.type || "");
+    if (/json|text\/html/i.test(ctype) && blob.size < 5000) return fechar("O Sienge não devolveu o arquivo.");
+    const nome = String((att && (att.name || att.fileName)) || o.fileName || "arquivo");
+    const tipo = /\.pdf$/i.test(nome) ? "application/pdf" : /\.(jpe?g)$/i.test(nome) ? "image/jpeg" : /\.png$/i.test(nome) ? "image/png" : (blob.type || "application/octet-stream");
+    const url = URL.createObjectURL(new Blob([blob], { type: tipo }));
+    if (janela) janela.location.href = url; else window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+    return true;
+  } catch (e) {
+    return fechar((e && e.message) || "Não foi possível abrir o arquivo.");
+  }
+};
 
 window.anexosUploadUnitAttachment = async function(opts) {
   const o = opts || {};

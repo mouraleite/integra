@@ -130,7 +130,9 @@ const MarketingBudgetApp = {
     visoes.forEach((v) => {
       (v.groups || []).forEach((g) => {
         const nome = this.fold(g && g.name);
-        if (!g || (g.id !== this.GRUPO_ID && !nome.includes(this.GRUPO_NOME))) return;
+        // 17/12/2026: o comercial soma mais de um grupo (GRUPOS); o MKT continua com um só.
+        const grupos = this.GRUPOS || [{ id: this.GRUPO_ID, nome: this.GRUPO_NOME }];
+        if (!g || !grupos.some((x) => g.id === x.id || nome.includes(x.nome))) return;
         (g.accounts || []).forEach((id) => ids.add(String(id)));
       });
     });
@@ -282,6 +284,8 @@ const MarketingBudgetApp = {
     const v = this.customCc(id)[this.CAMPO_PCT];
     if (v != null && v !== "" && Number.isFinite(Number(v))) return { pct: Number(v), fonte: "centro" };
     if (this.TIPO === "mkt" && cfg && cfg.pct != null && cfg.pct !== "" && Number.isFinite(Number(cfg.pct))) return { pct: Number(cfg.pct), fonte: "antigo" };
+    // 17/12/2026: comercial: empreendimento configurado sem % no centro de custo usa o padrão (1,1%).
+    if (this.PCT_PADRAO != null && cfg) return { pct: this.PCT_PADRAO, fonte: "padrao" };
     return { pct: null, fonte: "sem" };
   },
 
@@ -3957,7 +3961,7 @@ const MarketingConfigApp = {
         const quando = c.updatedAt ? new Date(c.updatedAt).toLocaleDateString("pt-BR") : "—";
         return `<tr class="${id === s.ccId ? "is-sel" : ""}">
           <td title="${B.esc(cc ? B.ccLabel(cc) : id)}"><strong>${B.esc(cc ? B.ccLabel(cc) : id)}</strong></td>
-          <td style="text-align:right;">${pd.pct != null ? String(pd.pct).replace(".", ",") + "%" : "—"}${pd.fonte === "antigo" ? ' <span class="mkc-muted">(antigo)</span>' : ""}</td>
+          <td style="text-align:right;">${pd.pct != null ? String(pd.pct).replace(".", ",") + "%" : "—"}${pd.fonte === "antigo" ? ' <span class="mkc-muted">(antigo)</span>' : pd.fonte === "padrao" ? ' <span class="mkc-muted">(padrão)</span>' : ""}</td>
           <td title="${B.esc(ccs.map((x) => { const o = this.ccDe(x); return o ? B.ccLabel(o) : x; }).join("\n"))}">${B.esc(ccs.join(", "))}${Array.isArray(c.ccs) && c.ccs.length ? "" : ' <span class="mkc-muted">(só a obra)</span>'}</td>
           <td>${B.esc(quando)}${c.updatedBy ? `<div class="mkc-muted">${B.esc(c.updatedBy)}</div>` : ""}</td>
           <td style="text-align:right;"><button type="button" class="btn btn-outline btn-sm" onclick="${this.NOME}.editar('${B.esc(id)}')">Editar</button></td>
@@ -3995,7 +3999,7 @@ const MarketingConfigApp = {
               <div class="mkc-sel" id="mkc-sel">${this.selecaoHtml()}</div>
             <div class="mkc-legenda">
               <span><em>100%</em> O nome tem ${B.CC_NOME} e todo o gasto entra.</span>
-              <span><em>Grupo</em> Só as contas ${B.PREFIXO} e do grupo ${B.GRUPO_NOME} da Visão DFC: pago, em aberto e previsão.</span>
+              <span><em>Grupo</em> Só as contas ${B.PREFIXO} e ${B.GRUPOS ? "dos grupos " + B.GRUPOS.map((x) => x.nome).join(" e ") : "do grupo " + B.GRUPO_NOME} da Visão DFC: pago, em aberto e previsão.</span>
             </div>
           </div>
           <div class="mkc-rodape">
@@ -4091,13 +4095,37 @@ window.MarketingConfigApp = MarketingConfigApp;
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const CHAVE = "comercial/budget_config";
   const DN = () => window.DadosNucleo;
+  /* 17/12/2026: empreendimento sem composição própria no comercial usa os centros do MKT (marketing_budget_config),
+     sem o % antigo do MKT. Salvar nas Configurações do comercial grava a composição própria por cima. */
+  const doMkt = async () => {
+    const t = window.DadosFinanceiro ? window.DadosFinanceiro.tabela("marketing_budget_config") : null;
+    if (!t) return {};
+    try {
+      const out = {};
+      (await t.listar() || []).forEach((d) => {
+        const id = String(d && d.id || "");
+        if (id && id !== "_categorias" && Array.isArray(d.ccs) && d.ccs.length) out[id] = { ccs: d.ccs.map(String), doMkt: true };
+      });
+      return out;
+    } catch (e) { return {}; }
+  };
+  const juntar = async () => {
+    const v = (DN() && await DN().lerConfiguracao(CHAVE)) || {};
+    const m = await doMkt();
+    const out = Object.assign({}, m);
+    Object.keys(v).forEach((id) => {
+      const proprio = v[id] || {};
+      out[id] = Array.isArray(proprio.ccs) && proprio.ccs.length ? proprio : Object.assign({}, m[id] || {}, proprio);
+    });
+    return out;
+  };
   const tabelaComercial = {
     async listar() {
-      const v = (DN() && await DN().lerConfiguracao(CHAVE)) || {};
+      const v = await juntar();
       return Object.keys(v).map((id) => Object.assign({ id }, v[id] || {}));
     },
     async obter(id) {
-      const v = (DN() && await DN().lerConfiguracao(CHAVE)) || {};
+      const v = await juntar();
       return v[id] ? Object.assign({ id }, v[id]) : null;
     },
     async gravar(id, dados) {
@@ -4124,6 +4152,8 @@ window.MarketingConfigApp = MarketingConfigApp;
     GRUPO_NOME: "DESPESAS COMERCIAIS",
     PREFIXO: "2.02.03",
     CAMPO_PCT: "perc_comercial",
+    GRUPOS: [{ id: "g_05_01", nome: "DESPESAS COMERCIAIS" }, { id: "g_05_04", nome: "PESSOAL" }],
+    PCT_PADRAO: 1.1,
     CONFIG_LOCAL: "crm_comercial_budget_config",
     CAT_PADRAO: /COMERC|CORRET|COMISS|IMOBILI|STAND|PLANTAO|PLANTÃO/i,
     state: clone(MarketingBudgetApp.state),

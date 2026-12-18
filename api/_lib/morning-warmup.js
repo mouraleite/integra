@@ -355,10 +355,12 @@ const MKT_REGRA = "VGV × % (centro de custo) desde a primeira despesa de MKT";
 /* 13/12/2026: o mesmo cálculo serve ao Budget comercial (grupo 05.01 DESPESAS COMERCIAIS). VGV e % vêm do centro de
    custo (centros_custo.valor_vgv e extra.perc_mkt / extra.perc_comercial); sem % no centro, o MKT usa o antigo
    (marketing_budget_config). Os centros que compõem cada empreendimento: marketing_budget_config.ccs (MKT) e
-   configuracoes "comercial/budget_config" (Comercial). */
+   configuracoes "comercial/budget_config" (Comercial).
+   17/12/2026: no Comercial, o empreendimento sem composição própria usa os centros do MKT; grupos 05.01 DESPESAS
+   COMERCIAIS e 05.04 PESSOAL; sem % no centro, 1,1%. */
 const BUDGET_DOCS = {
   mkt: { doc: MKT_DOC, hist: MKT_HIST, regra: MKT_REGRA },
-  comercial: { doc: "comercial/budget_celular", hist: "comercial/budget_historico", regra: "VGV × % comercial (centro de custo) desde a primeira despesa", cfg: "comercial/budget_config" }
+  comercial: { doc: "comercial/budget_celular", hist: "comercial/budget_historico", regra: "VGV × % comercial (centro de custo; padrão 1,1%) desde a primeira despesa; grupos comerciais e pessoal", cfg: "comercial/budget_config" }
 };
 const MKT_HIST_ANO0 = 2019;
 
@@ -407,14 +409,15 @@ async function runMarketingBudget(opts) {
   const hoje = todayIsoSP();
   const ano = hoje.slice(0, 4);
   const inicio = `${ano}-01-01`, fim = `${ano}-12-31`;
-  const [cfgR, visR, docR, pedR, histR, ccR] = await Promise.all([
+  const [cfgR, visR, docR, pedR, histR, ccR, mktR] = await Promise.all([
     tipo === "mkt" ? sb.from("marketing_budget_config").select("id, ccs, pct")
       : sb.from("configuracoes").select("valor").eq("chave", B.cfg).maybeSingle(),
     sb.from("configuracoes").select("valor").eq("chave", "crm_plano_visoes_v2").maybeSingle(),
     sb.from("configuracoes").select("valor").eq("chave", B.doc).maybeSingle(),
     sb.from("configuracoes").select("valor").eq("chave", MKT_PEDIDOS).maybeSingle(),
     sb.from("configuracoes").select("valor").eq("chave", B.hist).maybeSingle(),
-    sb.from("centros_custo").select("id, valor_vgv, extra").limit(5000)
+    sb.from("centros_custo").select("id, valor_vgv, extra").limit(5000),
+    tipo === "comercial" ? sb.from("marketing_budget_config").select("id, ccs") : Promise.resolve({ data: [] })
   ]);
   if (cfgR.error) throw new Error(cfgR.error.message);
   if (ccR.error) throw new Error(ccR.error.message);
@@ -425,6 +428,13 @@ async function runMarketingBudget(opts) {
   else {
     const v = (cfgR.data && cfgR.data.valor) || {};
     Object.keys(v).forEach((id) => { if (id !== "_categorias" && v[id] && typeof v[id] === "object") cfgPor.set(String(id), { ccs: v[id].ccs }); });
+    // 17/12/2026: empreendimentos e centros do MKT onde o comercial não tem os seus.
+    ((mktR && mktR.data) || []).forEach((c) => {
+      const id = String(c && c.id || "");
+      if (!id || id === "_categorias") return;
+      const atual = cfgPor.get(id);
+      if (!atual || !(Array.isArray(atual.ccs) && atual.ccs.length)) cfgPor.set(id, { ccs: c.ccs });
+    });
   }
   const campo = mktCore.TIPOS_BUDGET[tipo].campoPct;
   const candidatos = new Set([...cfgPor.keys()]);
