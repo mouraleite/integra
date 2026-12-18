@@ -33,6 +33,8 @@
         .replace(/^projetos-aprovacao-/, 'projetos-doacao-')
         .replace(/^projetos-(?!doacao-)/, 'projetos-doacao-'),
       dados: () => window.DoacaoDados,
+      // Avanço previsto e dias contados até a data da última medição (referência do mês), como no Power BI.
+      referenciaMedicao: true,
       unidade: 10,
       planilha: 10,
       iniciar: 'iniciarPlanejamentoDoacao',

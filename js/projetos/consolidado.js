@@ -56,7 +56,10 @@
     const tarefas = await Dx.tarefas(id);
     if (!tarefas.length) return { semPlanejamento: true };
     const medicoes = await Dx.medicoes(id, tarefas.map(t => t.id));
-    const hoje = Date.parse(hojeTexto.format(new Date()));
+    // Doação: previsto até a data da última medição (referência do mês), como no Resumo e no Power BI.
+    const ultima = cfg.referenciaMedicao && Dx === D ? await Dx.ultimaMedicao(id).catch(() => null) : null;
+    const hoje = /^\d{4}-\d{2}-\d{2}/.test(ultima?.data || '')
+      ? Date.parse(ultima.data.slice(0, 10)) : Date.parse(hojeTexto.format(new Date()));
     const ordenadas = [...tarefas].sort((a, b) => a.presentationId - b.presentationId);
     const entradas = D.calculo.agruparAtividades(ordenadas, medicoes.measured,
       Boolean(medicoes.measured && !medicoes.itemError));

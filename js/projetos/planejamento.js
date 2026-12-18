@@ -17,6 +17,17 @@
     'DECRETO DE PERMISSAO DE USO': 2, 'APROVACAO DA ASSOCIACAO': 2
   };
 
+  // Doação (unidade construtiva 10): pesos das etapas das planilhas PESO_ATIVIDADES_DOACAO do SharePoint
+  // (Time Projetos > Banco de Dados Oficial). Loteamento fechado tem a etapa de doações condominiais.
+  const pesosDoacaoAberto = {
+    'DOACOES A CONCESSIONARIA DE ENERGIA': 15, 'TERMO DE VISTORIA DE OBRA - TVO': 25,
+    'LICENCAS DE OPERACAO - LO': 25, 'DOACOES A CONCESSIONARIA DE AGUA E ESGOTO': 25,
+    'BAIXAS DE ENCERRAMENTO': 10
+  };
+  const pesosDoacaoFechado = { ...pesosDoacaoAberto,
+    'LICENCAS DE OPERACAO - LO': 20, 'DOACOES A CONCESSIONARIA DE AGUA E ESGOTO': 20, 'DOACOES CONDOMINIAIS': 10
+  };
+
   function etapaPlanejamento(description) {
     return String(description ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .trim().replace(/^(?:\d+\s*[-–—]\s*|[-–—]\s*)/, '')
@@ -47,7 +58,11 @@
       const etapa = etapaPlanejamento(entry.description);
       return Object.hasOwn(pesosFechados, etapa) && !Object.hasOwn(pesosAbertos, etapa);
     });
-    const pesos = modeloFechado ? pesosFechados : pesosAbertos;
+    const nomesEtapas = etapas.map(entry => etapaPlanejamento(entry.description));
+    const modeloDoacao = nomesEtapas.some(nome => Object.hasOwn(pesosDoacaoAberto, nome));
+    const pesos = modeloDoacao
+      ? (nomesEtapas.includes('DOACOES CONDOMINIAIS') ? pesosDoacaoFechado : pesosDoacaoAberto)
+      : modeloFechado ? pesosFechados : pesosAbertos;
 
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i];
@@ -62,13 +77,15 @@
         entry.unknownProgress = entry.measured === null;
       } else {
         entry.measured = recorded ?? (completo ? 0 : null);
-        entry.weight = task.duration > 0 ? task.duration : 1;
+        // Doação: dentro da etapa, partes iguais (como nas planilhas de pesos); Aprovação: pela duração.
+        entry.weight = modeloDoacao ? 1 : task.duration > 0 ? task.duration : 1;
         entry.weightedProgress = entry.weight * (entry.measured ?? 0);
         entry.unknownProgress = entry.measured === null;
       }
+      entry.contrib = modeloDoacao ? 1 : entry.weight;
       if (parent) {
-        parent.weight += entry.weight;
-        parent.weightedProgress += entry.weightedProgress;
+        parent.weight += entry.contrib;
+        parent.weightedProgress += modeloDoacao ? (entry.measured ?? 0) : entry.weightedProgress;
         parent.unknownProgress ||= entry.unknownProgress;
         if (entry.level === 2) {
           const etapa = etapaPlanejamento(entry.description);
@@ -201,7 +218,7 @@
       const { parent } = entry;
       if (!parent) entry.share = rootWeight > 0 ? entry.weight / rootWeight : 1 / roots.length;
       else if (parent.stageWeight > 0) entry.share = parent.share * (entry.peso || 0) / parent.stageWeight;
-      else entry.share = parent.weight > 0 ? parent.share * entry.weight / parent.weight : 0;
+      else entry.share = parent.weight > 0 ? parent.share * (entry.contrib ?? entry.weight) / parent.weight : 0;
     }
     const leaves = entries.filter(entry => !children.has(entry) && entry.share > 0
       && Number.isFinite(entry.start) && entry.finish >= entry.start);

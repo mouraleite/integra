@@ -242,7 +242,9 @@
       const ultima = await D.ultimaMedicao(id).catch(erro => ({ erro }));
       if (atual !== pedido) return;
 
-      const hoje = Date.parse(hojeTexto.format(new Date()));
+      // Doação: previsto e dias contados até a data da última medição (referência do mês), como no Power BI.
+      const hoje = cfg.referenciaMedicao && /^\d{4}-\d{2}-\d{2}/.test(ultima?.data || '')
+        ? Date.parse(ultima.data.slice(0, 10)) : Date.parse(hojeTexto.format(new Date()));
       const ordenadas = [...tarefas].sort((a, b) => a.presentationId - b.presentationId);
       const entradas = D.calculo.agruparAtividades(ordenadas, medicoes.measured,
         Boolean(medicoes.measured && !medicoes.itemError));
