@@ -1,7 +1,7 @@
 /* Órion › Orçamento e Forecast › subgrupos por área (17/12/2026, pedido do Marcelo para a apresentação interna).
  * No menu, Vendas, Marketing e Pessoas têm um subgrupo com as telas que já existem, abertas já na área:
- * Painel da área, Elaborar, Justificar desvios, Acompanhamento por área e, só em Pessoas, Premissas de pessoal e
- * Quadro de pessoal. Nenhuma tela nova e nenhuma permissão nova: cada item usa a permissão da própria tela.
+ * Painel da área, Elaborar, Justificar desvios, Acompanhamento por área e, só em Pessoas, Quadro de pessoas, Premissas de
+ * pessoal e Orçamento de pessoal detalhado (tela própria, OrionNovoPessoalApp, desde 18/12/2026, permissão sub_orion_novo_pessoal_acessar). Os outros itens usam a permissão da própria tela.
  * O departamento é procurado pelo NOME no cadastro de Departamentos (sem acento e sem maiúscula).
  * Depois da apresentação o Marcelo decide se os subgrupos ficam (sair = apagar o bloco do menu e este arquivo). */
 (function () {
@@ -46,19 +46,10 @@
       if (destino === 'elaborar') return L && L.irDe({ departamentoId: id });
       if (destino === 'justificar') return window.OrionNovoJustificativas && window.OrionNovoJustificativas.abrir(dep, cad);
       if (destino === 'acompanhamento') return window.switchTab('orcamento-area', 'Acompanhamento por área');
-      if (destino === 'premissas' || destino === 'quadro') {
-        if (!L) return;
-        L.irDe({ departamentoId: id });
-        if (!(await elaborarPronto())) return toast('A tela Elaborar não terminou de carregar. Tente de novo.');
-        if (destino === 'premissas') return L.abrirPremissas();
-        // Quadro de pessoal: fica dentro do documento de despesas do ciclo aberto (o mais recente da área).
-        const Ci = window.OrionNovoCiclos;
-        const docs = (L.D.docs || []).filter((x) => String(x.departamento && x.departamento.id) === id && x.tipo === 'DESPESAS');
-        const aberto = docs.find((x) => { const c = L.ciclo(x.cicloId); return c && Ci && !Ci.somenteLeitura(c); }) || docs[0];
-        if (!aberto) return toast(`${dep.nome} ainda não tem documento de despesas. Crie em Elaborar › Novo e depois abra o Quadro de pessoal.`, 'info');
-        await L.abrirDoc(aberto._id);
-        for (let i = 0; i < 40 && !(L.aberto && L.aberto._id === aberto._id); i++) await espera(250);
-        if (window.OrionNovoFolha) window.OrionNovoFolha.abrir();
+      // Pessoas (18/12/2026): quadro de pessoas, premissas e o detalhado ficam na tela própria de Pessoas.
+      if (destino === 'premissas' || destino === 'quadro' || destino === 'detalhe') {
+        if (window.OrionNovoPessoalApp) return window.OrionNovoPessoalApp.ir(destino);
+        if (destino === 'premissas' && L) { L.irDe({ departamentoId: id }); if (await elaborarPronto()) L.abrirPremissas(); }
       }
     }
   };

@@ -623,7 +623,9 @@ const ConfigUsersApp = {
         { id: "editar_ciclos", label: "Calendário e ciclos: criar, editar, fechar e reabrir" },
         { id: "lancamento", label: "Elaborar orçamento e forecast" },
         { id: "aprovar", label: "Aprovações" },
-        { id: "central", label: "Painel da Controladoria" }
+        { id: "central", label: "Painel da Controladoria" },
+        // 18/12/2026: orçamento de pessoal por pessoa. Edita e vê nomes só quem é do departamento Pessoas (ou administrador).
+        { id: "pessoal", label: "Pessoas: quadro de pessoas, premissas de pessoal e orçamento de pessoal detalhado" }
       ] }]
     },
     {

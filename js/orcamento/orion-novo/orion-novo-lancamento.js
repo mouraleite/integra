@@ -328,6 +328,7 @@
     },
     /** Premissas de pessoal do ciclo do filtro (ou do primeiro ciclo aberto). */
     abrirPremissas() {
+      if (window.OrionNovoPessoalApp) { const c0 = this.ciclo(this.filtroCiclo); if (c0) window.OrionNovoPessoalApp.cicloId = c0.id; return window.OrionNovoPessoalApp.ir('premissas'); }
       const Ci = window.OrionNovoCiclos;
       const c = this.ciclo(this.filtroCiclo) || this.D.ciclos.find((x) => x.situacao === 'aberto') || this.D.ciclos[0];
       if (c && window.OrionNovoPremissas) window.OrionNovoPremissas.abrir(Object.assign({}, c, { rotulo: Ci.rotulo(c) }), this.D.cad);
@@ -645,13 +646,14 @@
         const k = l.cc + '|' + l.plano, la = ant.get(k), lg = grav.get(k);
         const nc = this.nomeCc(l.cc), np = this.nomePl(l.plano);
         const vis = !q || `${l.cc} ${nc} ${l.plano} ${np} ${l.obs || ''}`.toLowerCase().indexOf(q) >= 0;
-        const cels = l.m.map((v, m) => `<td class="${this.classeCel(l, m, la, lg, trav)}" id="nlc-c-${i}-${m}">${this.htmlAnt(l, m, la, trav)}<input class="nlc-v" data-i="${i}" data-m="${m}" value="${v ? C().fmtReais(v) : ''}"${!pode || trav.has(m + 1) ? ' disabled' : ''}
-          onchange="OrionNovoLancamentoApp.setValor(${i},${m},this.value)" onkeydown="OrionNovoLancamentoApp.tecla(event,${i},${m})" onpaste="OrionNovoLancamentoApp.colar(event,${i},${m})" onfocus="this.select()">${pode && !trav.has(m + 1) ? '<span class="nlc-alca" title="Arraste para copiar este valor nas células seguintes"></span>' : ''}</td>`).join('');
-        return `<tr data-linha="${i}"${vis ? '' : ' style="display:none"'}><td class="nlc-nome" title="${esc(l.cc + ' ' + nc)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})"><b>${esc(l.cc)}</b> ${esc(nc)}</td><td class="nlc-nome" title="${esc(l.plano + ' ' + np)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})"><b>${esc(l.plano)}</b> ${esc(np)}</td>${cels}
+        const fol = l.origem === 'pessoas', podeL = pode && !fol; // folha lançada pelo Quadro de pessoas: a área não edita
+        const cels = l.m.map((v, m) => `<td class="${this.classeCel(l, m, la, lg, trav)}" id="nlc-c-${i}-${m}">${this.htmlAnt(l, m, la, trav)}<input class="nlc-v" data-i="${i}" data-m="${m}" value="${v ? C().fmtReais(v) : ''}"${!podeL || trav.has(m + 1) ? ' disabled' : ''}
+          onchange="OrionNovoLancamentoApp.setValor(${i},${m},this.value)" onkeydown="OrionNovoLancamentoApp.tecla(event,${i},${m})" onpaste="OrionNovoLancamentoApp.colar(event,${i},${m})" onfocus="this.select()">${podeL && !trav.has(m + 1) ? '<span class="nlc-alca" title="Arraste para copiar este valor nas células seguintes"></span>' : ''}</td>`).join('');
+        return `<tr data-linha="${i}"${vis ? '' : ' style="display:none"'}><td class="nlc-nome" title="${esc(l.cc + ' ' + nc)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})"><b>${esc(l.cc)}</b> ${esc(nc)}</td><td class="nlc-nome" title="${esc(l.plano + ' ' + np)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})">${fol ? '<span title="Folha calculada e lançada por Pessoas pelo Quadro de pessoas: só Pessoas muda" style="display:inline-block;padding:0 6px;margin-right:4px;border-radius:999px;background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;font-size:0.62rem;font-weight:700">🔒 FOLHA</span>' : ''}<b>${esc(l.plano)}</b> ${esc(np)}</td>${cels}
           <td class="is-right" id="nlc-t-${i}">${C().fmtReais(C().somaMeses(l.m))}</td>
           ${temAnt ? `<td class="is-right ${this.classeDif(l, la)}" id="nlc-d-${i}">${this.txtDif(l, la)}</td>` : ''}
-          <td class="is-cel"><input class="nlc-obs" value="${esc(l.obs || '')}"${pode ? '' : ' disabled'} onchange="OrionNovoLancamentoApp.setObs(${i}, this.value)"></td>
-          <td class="is-x">${pode ? `<button type="button" title="Distribuir um total do ano nos meses abertos" onclick="OrionNovoLancamentoApp.distribuir(${i})">÷</button><button type="button" title="Remover a linha" onclick="OrionNovoLancamentoApp.remover(${i})">✕</button>` : ''}</td></tr>`;
+          <td class="is-cel"><input class="nlc-obs" value="${esc(l.obs || '')}"${podeL ? '' : ' disabled'} onchange="OrionNovoLancamentoApp.setObs(${i}, this.value)"></td>
+          <td class="is-x">${podeL ? `<button type="button" title="Distribuir um total do ano nos meses abertos" onclick="OrionNovoLancamentoApp.distribuir(${i})">÷</button><button type="button" title="Remover a linha" onclick="OrionNovoLancamentoApp.remover(${i})">✕</button>` : ''}</td></tr>`;
       }).join('');
       const hist = (a.historico || []).slice(-1)[0];
       const devolvido = hist && hist.para === 'Rascunho' && hist.de === 'Em aprovação';
@@ -665,7 +667,6 @@
         <div class="onc-barra">
           <label>Buscar<input type="search" style="height:40px;box-sizing:border-box;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;min-width:240px" value="${esc(e.busca)}" placeholder="centro, plano ou observação" oninput="OrionNovoLancamentoApp.buscar(this.value)"></label>
           <span class="onc-esp"></span>
-          ${window.OrionNovoFolha && a.tipo === 'DESPESAS' ? `<button type="button" class="btn btn-outline" onclick="OrionNovoFolha.abrir()" title="Pessoas × salário do departamento; calcula salário, encargos e benefícios com as premissas de Pessoas">Quadro de pessoal${(this.ed.quadro || a.quadro || []).length ? ` (${(this.ed.quadro || a.quadro).length})` : ''}</button>` : ''}
           ${a.anterior ? `<button type="button" class="btn btn-outline" onclick="OrionNovoLancamentoApp.oQueMudou()" title="Diferenças para ${esc(a.anterior.rotulo)}">O que mudou</button>` : ''}
           ${pode ? `<button type="button" class="btn btn-outline" id="nlc-desf" onclick="OrionNovoLancamentoApp.desfazer()"${e.undo.length ? '' : ' disabled'} title="Desfazer a última alteração (Ctrl+Z)">↶ Desfazer</button>` : ''}
           ${pode ? `<button type="button" class="btn btn-primary" onclick="OrionNovoLancamentoApp.salvar()"${this.salvando ? ' disabled' : ''}><i data-lucide="save"></i> ${this.salvando ? 'Salvando…' : 'Salvar'}</button>
@@ -711,7 +712,7 @@
     },
     async remover(i) {
       const l = this.ed.linhas[i];
-      if (!l) return;
+      if (!l || l.origem === 'pessoas') return;
       const trav = this.travados(this.aberto);
       if (l.m.some((v, m) => v && trav.has(m + 1))) return toast('A linha tem valor em mês travado e não pode ser removida.', 'error');
       if (!(await confirmar({ titulo: 'Remover linha', texto: `Remover ${l.cc} + ${l.plano} (${C().fmtReais(C().somaMeses(l.m))})?`, botao: 'Remover', perigo: true }))) return;
@@ -723,7 +724,7 @@
     async distribuir(i) {
       const l = this.ed.linhas[i], trav = this.travados(this.aberto);
       const abertos = MESES.map((_, m) => m).filter((m) => !trav.has(m + 1));
-      if (!l || !abertos.length) return;
+      if (!l || l.origem === 'pessoas' || !abertos.length) return;
       const v = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Distribuir nos meses', texto: `${l.cc} + ${l.plano}: o valor é dividido igualmente nos ${abertos.length} meses abertos (os centavos que sobram vão para o último).`, rotulo: 'Total a distribuir (R$)', botao: 'Distribuir' }) : window.prompt('Total a distribuir (R$)');
       if (v == null) return;
       if (!C().numeroValido(v)) return toast(`"${v}" não é um número.`, 'error');
@@ -741,10 +742,10 @@
         tr.style.display = !q || `${l.cc} ${this.nomeCc(l.cc)} ${l.plano} ${this.nomePl(l.plano)} ${l.obs || ''}`.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
       });
     },
-    setObs(i, v) { if (this.ed.linhas[i]) { this.ed.linhas[i].obs = String(v || ''); this.sujo = true; } },
+    setObs(i, v) { if (this.ed.linhas[i] && this.ed.linhas[i].origem !== 'pessoas') { this.ed.linhas[i].obs = String(v || ''); this.sujo = true; } },
     setValor(i, m, valor) {
       const l = this.ed.linhas[i];
-      if (!l || this.travados(this.aberto).has(m + 1)) return;
+      if (!l || l.origem === 'pessoas' || this.travados(this.aberto).has(m + 1)) return;
       const inp = document.querySelector(`.nlc-grade input[data-i="${i}"][data-m="${m}"]`);
       if (!C().numeroValido(valor)) {
         if (inp) { inp.value = l.m[m] ? C().fmtReais(l.m[m]) : ''; inp.style.outline = '2px solid #dc2626'; inp.title = `"${valor}" não é um número: ficou o valor anterior.`; }
@@ -900,7 +901,7 @@
       cels.forEach(([i, m]) => { const td = document.getElementById(`nlc-c-${i}-${m}`); if (td) td.classList.add(cls); });
     },
     limparMarcas() { this.pintar('nlc-sel', []); this.pintar('nlc-fill', []); },
-    editavel(i, m) { return !this.motivoSemEdicao(this.aberto) && !this.travados(this.aberto).has(m + 1) && !!this.ed.linhas[i]; },
+    editavel(i, m) { return !this.motivoSemEdicao(this.aberto) && !this.travados(this.aberto).has(m + 1) && !!this.ed.linhas[i] && this.ed.linhas[i].origem !== 'pessoas'; },
     preencher(f) {
       const cels = this.faixaFill().filter(([i, m]) => !(i === f.i && m === f.m));
       this.pintar('nlc-fill', []);
@@ -1020,7 +1021,7 @@
         const cels = this.diferencas(atual.linhas || [], e.linhas).map((x) => Object.assign({ em: agora, por: quem }, x));
         const novo = Object.assign({}, atual, {
           historico_celulas: (atual.historico_celulas || []).concat(cels).slice(-3000),
-          linhas: e.linhas.map((l) => ({ cc: l.cc, plano: l.plano, m: l.m.map((v) => Number(v) || 0), obs: l.obs || '' })),
+          linhas: e.linhas.map((l) => Object.assign({ cc: l.cc, plano: l.plano, m: l.m.map((v) => Number(v) || 0), obs: l.obs || '' }, l.origem ? { origem: l.origem } : {})),
           ...(e.quadro ? { quadro: e.quadro } : {}),
           rev: Number(atual.rev || 0) + 1, alterado_em: agora, alterado_por: quem,
           historico: (atual.historico || []).concat([{ em: agora, por: quem, acao: mudar ? mudar.acao : 'salvar', de: atual.status, para: mudar ? mudar.para : atual.status, motivo: '', alteradas: cels.length, linhas: e.linhas.length, total: this.total(e.linhas) }])

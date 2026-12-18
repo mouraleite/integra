@@ -1454,11 +1454,15 @@
                     <li data-module="sub_orion_novo_minha_area_acessar">
                       <a onclick="OrionNovoAreas.ir('Pessoas', 'justificar')">Justificar desvios</a>
                     </li>
-                    <li data-module="sub_orion_novo_lancamento_acessar">
-                      <a onclick="OrionNovoAreas.ir('Pessoas', 'premissas')">Premissas de pessoal</a>
+                    <!-- Orçamento de pessoal por pessoa (18/12/2026): tela própria de Pessoas, orion-novo-pessoal*.js -->
+                    <li data-module="sub_orion_novo_pessoal_acessar">
+                      <a onclick="OrionNovoPessoalApp.ir('quadro')">Quadro de pessoas</a>
                     </li>
-                    <li data-module="sub_orion_novo_lancamento_acessar">
-                      <a onclick="OrionNovoAreas.ir('Pessoas', 'quadro')">Quadro de pessoal</a>
+                    <li data-module="sub_orion_novo_pessoal_acessar">
+                      <a onclick="OrionNovoPessoalApp.ir('premissas')">Premissas de pessoal</a>
+                    </li>
+                    <li data-module="sub_orion_novo_pessoal_acessar">
+                      <a onclick="OrionNovoPessoalApp.ir('detalhe')">Orçamento de pessoal detalhado</a>
                     </li>
                     <li data-module="sub_orc_geral_acompanhamento_area_acessar">
                       <a onclick="OrionNovoAreas.ir('Pessoas', 'acompanhamento')">Acompanhamento por área ↗</a>
@@ -2216,6 +2220,9 @@
       </section>
       <section id="tab-orion-novo-central" class="tab-pane" style="display: none;">
         <div id="orion-novo-central-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-novo-pessoal" class="tab-pane" style="display: none;">
+        <div id="orion-novo-pessoal-root" style="padding: 16px;"></div>
       </section>
       <section id="tab-orion-modelagem" class="tab-pane" style="display: none;">
         <div id="orion-modelagem-root" style="padding: 16px;"></div>
@@ -9760,7 +9767,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=f49e182fad"></script>
+  <script defer src="js/nucleo/config-users.js?v=7891fa77bc"></script>
   <script defer src="js/nucleo/suporte.js?v=a0cf9e835f"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
@@ -9939,16 +9946,20 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-novo/orion-novo.js?v=c08dc917c7"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=c49d562747"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=bd3f49bcbd"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=203051f5b8"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=afc22aa854"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=5265c5a14b"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=db27badd02"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=08bba941c9"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=5d30971385"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=68eb820e53"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=fb6b7ca377"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=2bb98bb451"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=c9b77eb06a"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=a9acc390df"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d13de2ab1d"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=3092c6bf9e"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=bcd855860d"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-calc.js?v=fe5bbbb853"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal.js?v=d362b5723c"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-quadro.js?v=08e125aef2"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-detalhe.js?v=8c7997d8d0"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=5eca78c894"></script>
   <script defer src="js/orcamento/orion-percentuais.js?v=c3dce1a01c"></script>
   

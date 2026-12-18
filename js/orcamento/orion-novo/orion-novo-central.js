@@ -89,6 +89,9 @@
         ]);
         const cad = dep && dep.itens && (dep.itens.departamentos || []).length ? dep.itens : null;
         this.D = { ciclos, cad, docs, just, rel: rel.itens.filter((x) => !x.excluido), rec: rec.itens.filter((x) => !x.excluido) };
+        // Quadro de pessoas (18/12/2026): centros do quadro sem departamento no cadastro ficam fora do lançamento nas áreas.
+        this.D.quadroSemDep = {};
+        for (const c of ciclos) { try { const q = await window.OrionStore.ler('orion_novo_quadro_pessoas_' + c.id, null); if (!q.versao) continue; const deps = (cad && cad.departamentos) || []; const sem = [...new Set(((q.itens && q.itens.pessoas) || []).filter((p) => !(p.vaga && p.situacaoVaga === 'estudo')).map((p) => String(p.cc || '')).filter((cc) => cc && !deps.some((d) => d.ativo !== false && !d.residual && (d.ccs || []).map(String).indexOf(cc) >= 0)))]; if (sem.length) this.D.quadroSemDep[c.id] = sem; } catch (e) { /* sem o quadro, sem o alerta */ } }
         if (!ciclos.some((c) => c.id === this.cicloId)) {
           const vig = ciclos.find((c) => c.situacao === 'aberto' || c.situacao === 'em_aprovacao');
           this.cicloId = vig ? vig.id : (ciclos[0] ? ciclos[0].id : '');
@@ -129,6 +132,8 @@
           if (o && L().totalDoc(o) === L().totalDoc(x)) out.push({ sev: 'media', dep: nome, txt: `Mesmo total do lançamento de partida (${o.ciclo}): pode ser cópia sem revisão.` });
         }
       });
+      const semDep = (this.D.quadroSemDep || {})[c.id];
+      if (semDep && semDep.length) out.push({ sev: 'alta', dep: 'Pessoas · Quadro de pessoas', txt: `${semDep.length} centro(s) do quadro sem departamento no cadastro de Departamentos (${semDep.slice(0, 6).join(', ')}${semDep.length > 6 ? '…' : ''}): a folha desses centros não é lançada nas áreas. Inclua o centro no departamento certo.` });
       if (c.tipo === 'forecast') {
         const ant = this.D.ciclos.filter((y) => y.tipo === 'forecast' && Number(y.ano) === Number(c.ano) && y.id !== c.id && L().mesesRealizado(y) < L().mesesRealizado(c))
           .sort((a, b) => L().mesesRealizado(b) - L().mesesRealizado(a))[0];

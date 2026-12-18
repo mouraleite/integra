@@ -1,6 +1,6 @@
 /* Órion › Orçamento e Forecast › Simulação para a apresentação (17/12/2026, pedido do Marcelo).
  * A simulação de 2028 (Vendas, Marketing e Pessoas) grava só dados novos, todos marcados com simulacao: true e
- * simulacao_lote: "apresentacao-2028": ciclos (nome "SIMULAÇÃO"), lançamentos, premissas de pessoal, justificativas,
+ * simulacao_lote: "apresentacao-2028": ciclos (nome "SIMULAÇÃO"), lançamentos, premissas e quadro de pessoas, justificativas,
  * reclassificações e relatórios guardados.
  * - Faixa laranja "SIMULAÇÃO" no topo de cada tela da seção enquanto houver ciclo simulado (lida uma vez por página).
  * - Aba "Simulação" do Painel da Controladoria (só administrador): lista o que está marcado e "Limpar simulação"
@@ -12,6 +12,7 @@
   const LOTE = 'apresentacao-2028';
   const LISTAS = [['orion_novo_ciclos', 'Calendário e ciclos'], ['orion_novo_justificativas', 'Justificar desvios'], ['orion_novo_reclassificacoes', 'Reclassificações'], ['orion_novo_relatorios', 'Relatórios guardados']];
   const PREMISSAS = 'orion_novo_premissas_folha';
+  const QUADRO = 'orion_novo_quadro_pessoas_';
   const COL = 'orion_novo_lancamentos';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ehSim = (x) => !!(x && x.simulacao);
@@ -57,7 +58,14 @@
         const s = await B().getDocs(B().collection(B().db, COL));
         const docs = []; let reais = 0;
         s.forEach((d) => { const x = d.data(); if (ehSim(x)) docs.push(Object.assign({ _id: d.id }, x)); else reais++; });
-        this.estado = { listas, prem, premVersao: p.versao, docs, docsReais: reais };
+        // quadro de pessoas (18/12/2026): um documento orion_config/orion_novo_quadro_pessoas_<ciclo> por ciclo
+        const quadros = []; let quadrosReais = 0;
+        for (const c of listas.orion_novo_ciclos.itens) {
+          const r = await window.OrionStore.ler(QUADRO + c.id, null);
+          if (!r.versao) continue;
+          if (ehSim(r.itens) || ehSim(c)) quadros.push(c.id); else quadrosReais++;
+        }
+        this.estado = { listas, prem, premVersao: p.versao, docs, docsReais: reais, quadros, quadrosReais };
       } catch (e) { this.estado = { erro: e.message || String(e) }; }
       this.redesenhar();
     },
@@ -70,7 +78,7 @@
       if (s.erro) return `<div class="onc-aviso is-erro">${esc(s.erro)}</div>`;
       const linhas = LISTAS.map(([k, nome]) => { const it = s.listas[k].itens; const n = it.filter(ehSim).length; return [nome, n, it.length - n]; });
       const nPrem = Object.values(s.prem).filter(ehSim).length;
-      linhas.splice(1, 0, ['Elaborar (documentos)', s.docs.length, s.docsReais], ['Premissas de pessoal (ciclos)', nPrem, Object.keys(s.prem).length - nPrem]);
+      linhas.splice(1, 0, ['Elaborar (documentos)', s.docs.length, s.docsReais], ['Premissas de pessoal (ciclos)', nPrem, Object.keys(s.prem).length - nPrem], ['Quadro de pessoas (ciclos)', s.quadros.length, s.quadrosReais]);
       const total = linhas.reduce((a, l) => a + l[1], 0);
       const tab = linhas.map(([n, sim, real]) => `<tr><td>${esc(n)}</td><td class="is-right">${sim}</td><td class="is-right">${real}</td></tr>`).join('');
       const docs = s.docs.map((d) => `<tr><td>${esc(d.ciclo || d.cicloId)}</td><td>${esc(d.departamento && d.departamento.nome)}</td><td>${esc(d.tipo)}</td><td>${esc(d.status)}</td></tr>`).join('');
@@ -86,7 +94,7 @@
       const s = this.estado;
       if (!s || !s.listas || this.trabalhando) return;
       const ok = window.MlJanela
-        ? await window.MlJanela.confirmar({ titulo: 'Limpar simulação', texto: `Apagar ${s.docs.length} documento(s) do Elaborar e os itens marcados como simulação (ciclos, premissas de pessoal, justificativas, reclassificações e relatórios)?\n\nSó o que tem a marca de simulação sai. Não dá para desfazer.`, botao: 'Limpar', perigo: true })
+        ? await window.MlJanela.confirmar({ titulo: 'Limpar simulação', texto: `Apagar ${s.docs.length} documento(s) do Elaborar e os itens marcados como simulação (ciclos, premissas e quadros de pessoas, justificativas, reclassificações e relatórios)?\n\nSó o que tem a marca de simulação sai. Não dá para desfazer.`, botao: 'Limpar', perigo: true })
         : window.confirm('Limpar a simulação?');
       if (!ok) return;
       this.trabalhando = true; this.redesenhar();
@@ -95,6 +103,12 @@
         for (const d of s.docs) {
           const atual = await B().getDoc(B().doc(B().db, COL, d._id));
           if (atual.exists() && ehSim(atual.data())) await B().deleteDoc(B().doc(B().db, COL, d._id));
+        }
+        // quadros de pessoas simulados (antes dos ciclos, que dizem quais são simulados)
+        for (const id of s.quadros || []) {
+          const r = await window.OrionStore.ler(QUADRO + id, null);
+          const cic = (s.listas.orion_novo_ciclos.itens || []).find((c) => c.id === id);
+          if (r.versao && (ehSim(r.itens) || ehSim(cic))) await B().deleteDoc(B().doc(B().db, window.OrionStore.COLECAO, QUADRO + id));
         }
         for (const [k] of LISTAS) {
           const r = await window.OrionStore.ler(k, []);
