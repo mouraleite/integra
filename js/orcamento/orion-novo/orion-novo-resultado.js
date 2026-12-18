@@ -11,7 +11,12 @@
  *    O resumo de cada empresa fica 24 h neste navegador (o mesmo da Modelagem).
  *  - Vendas novas: a versão VALENDO de cada documento de Vendas e distratos do ciclo, pela regra da aba "Receita das
  *    vendas" (entrada no mês da venda, parcelas Price; condições da tabela vigente, dos contratos do Sienge ou da viabilidade).
- * Próximas etapas: impostos (impostosPresumido, taxas da tela Fiscal), repasse de parceria (partner_parametrizations),
+ * Etapa 2 (18/12/2026): impostos do Lucro Presumido por empresa (OrionAcompanhamentoCalc.impostosPresumido, a mesma regra
+ *    da tela Estimativas/DFC, com as alíquotas da tela Fiscal) sobre carteira + vendas novas a 100%, só dos centros que entram
+ *    na base da empresa (OrionObrasApp.entraNoImposto: centro de parceiro ou com "imposto pago pela empresa" desmarcado fica
+ *    fora). Janeiro paga o PIS/COFINS de dezembro e o IRPJ/CSLL do 4º trimestre do ano anterior (carteira do ano anterior).
+ *    Na visão "parte da empresa", o imposto de cada centro × % ML do centro.
+ * Próximas etapas: repasse de parceria (partner_parametrizations),
  * distribuição (cadastro de caixa mínimo) e "Lançar no orçamento" (linhas travadas, como a folha de Pessoas).
  * Permissão: sub_orion_novo_resultado_acessar (administrador sempre).
  */
@@ -21,7 +26,7 @@
   const TAB = 'orion-novo-resultado';
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const ABAS = [['previa', 'Prévia por empresa'], ['carteira', 'Carteira'], ['vendas', 'Vendas novas'], ['impostos', 'Impostos'], ['repasse', 'Repasse de parceria'], ['distribuicao', 'Distribuição e caixa mínimo'], ['premissas', 'Premissas']];
-  const ETAPA = { impostos: 2, repasse: 3, distribuicao: 4, premissas: 5 };
+  const ETAPA = { repasse: 3, distribuicao: 4, premissas: 5 };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function ehAdmin() { try { return typeof window.isCrmSuperAdmin === 'function' && !!window.isCrmSuperAdmin(); } catch (e) { return false; } }
   function temPerm(k) { try { return typeof window.hasCrmPerm === 'function' && !!window.hasCrmPerm(k); } catch (e) { return false; } }
@@ -110,11 +115,13 @@
             const r = await CP().lerEmpresa(e, forcar);
             const grupos = [...new Set(Object.values(r.meses).flatMap((m) => Object.keys(m)))];
             const F = CP().fatores(R.tx, grupos, r.dataBase.slice(0, 7));
-            R.emp[e] = { c: r, a: K().carteiraAno(r, F, ano, (cc) => CP().percCc(cc)) };
+            R.emp[e] = { c: r, a: K().carteiraAno(r, F, ano, (cc) => CP().percCc(cc)), ant: K().carteiraAno(r, F, ano - 1, (cc) => CP().percCc(cc)) };
           } catch (err) { R.emp[e] = { erro: err.message || String(err) }; }
         }
         this.passo = 'Montando a receita das vendas novas (condições das tabelas vigentes e dos contratos do Sienge)…'; this.render();
         R.vendas = await this.vendasNovas(c);
+        this.passo = 'Calculando os impostos (Lucro Presumido, alíquotas da tela Fiscal)…'; this.render();
+        R.imp = this.impostos(R);
       } catch (e) { this.erro = e.message || String(e); }
       this.calculando = false; this.passo = ''; this.render();
     },
@@ -140,6 +147,37 @@
       return { lista: lista.sort((a, b) => String(a.cc).localeCompare(String(b.cc), 'pt-BR', { numeric: true })), docs: docs.length };
     },
 
+    /** Alíquotas do Lucro Presumido da tela Fiscal (as mesmas da tela Estimativas e do DFC). */
+    aliquotas() {
+      try { if (window.OrionObrasApp && window.OrionObrasApp.aliquotasFiscal) return window.OrionObrasApp.aliquotasFiscal(); } catch (e) { /* abaixo */ }
+      try { if (window.FiscalApp && window.FiscalApp.aliquotas) return window.FiscalApp.aliquotas(); } catch (e) { /* padrão da regra */ }
+      return {};
+    },
+    /** O centro entra na base de imposto da empresa? Mesma regra da tela Estimativas (via OrionObrasApp). */
+    entraImposto(cc, e) {
+      try { if (window.OrionObrasApp && window.OrionObrasApp.entraNoImposto) return window.OrionObrasApp.entraNoImposto(cc, this.nomeCc(cc), e); } catch (err) { /* abaixo */ }
+      return !/parce(ir|ri)/i.test(this.nomeCc(cc));
+    },
+    /** Impostos por empresa: { e: { porCc: { cc: { pc[12], ic[12] } }, fora: [cc], antSem } } em centavos, a 100%. */
+    impostos(R) {
+      const AC = window.OrionAcompanhamentoCalc, out = { ali: this.aliquotas(), emp: {} };
+      if (!AC || !AC.impostosPresumido) { out.erro = 'A regra de impostos (OrionAcompanhamentoCalc) não carregou.'; return out; }
+      const emps = new Set(Object.keys(R.emp));
+      ((R.vendas && R.vendas.lista) || []).forEach((x) => { if (x.emp) emps.add(x.emp); });
+      emps.forEach((e) => {
+        const E = R.emp[e] || {}, cart = {}, ant = {}, vend = {};
+        if (E.a) Object.entries(E.a.porCc).forEach(([cc, o]) => { cart[cc] = o.tot; });
+        if (E.ant) Object.entries(E.ant.porCc).forEach(([cc, o]) => { ant[cc] = o.tot; });
+        ((R.vendas && R.vendas.lista) || []).filter((x) => x.emp === e).forEach((x) => { vend[x.cc] = x.r.total; });
+        const b = K().basesImposto({ ano: R.ano, cart, cartAnt: ant, vendas: vend, entra: (cc) => this.entraImposto(cc, e) });
+        const imp = AC.impostosPresumido({ [e]: b.bases }, out.ali);
+        // meses do 4º trimestre do ano anterior antes da posição da carteira não estão na base de janeiro
+        const db = E.c ? E.c.dataBase.slice(0, 7) : '';
+        out.emp[e] = { porCc: K().impostosAno(imp, R.ano), fora: b.fora, antSem: db && db > (R.ano - 1) + '-10' ? db : '' };
+      });
+      return out;
+    },
+
     // ---------- números por empresa ----------
     /** Carteira de uma empresa no ano (12 meses), na visão escolhida. */
     cartEmp(e) {
@@ -151,6 +189,12 @@
       const V = this.R && this.R.vendas;
       if (!V) return z();
       return K().somaV(V.lista.filter((x) => x.emp === String(e)).map((x) => (this.visao === 'emp' ? x.r.total.map((v) => Math.round(v * x.pEmp)) : x.r.total)));
+    },
+    /** Impostos de uma empresa (12 meses, positivo = saída): q = 'pc' (PIS/COFINS), 'ic' (IRPJ/CSLL) ou os dois. */
+    impEmp(e, q) {
+      const I = this.R && this.R.imp && this.R.imp.emp[e];
+      if (!I) return z();
+      return K().somaV(Object.entries(I.porCc).flatMap(([cc, o]) => (q ? [o[q]] : [o.pc, o.ic]).map((a) => (this.visao === 'emp' ? a.map((v) => Math.round(v * CP().percCc(cc).p)) : a))));
     },
     empsComDado() {
       const R = this.R; if (!R) return [];
@@ -184,6 +228,7 @@
       else if (!this.R) corpo += `<div class="onc-aviso is-info">Escolha o ciclo e a empresa e clique em <b>Calcular</b>. A carteira é lida no Sienge (a mesma leitura da Modelagem Financeira) e as vendas novas vêm da versão que vale de Vendas e distratos do ciclo. Nada é gravado.</div>`;
       else if (this.aba === 'carteira') corpo += this.htmlCarteira();
       else if (this.aba === 'vendas') corpo += this.htmlVendas();
+      else if (this.aba === 'impostos') corpo += this.htmlImpostos();
       else corpo += this.htmlPrevia();
       root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${abas}${barra}${corpo}</div>`;
       if (window.MlSelectUnico && document.getElementById('nrs-emp')) window.MlSelectUnico.bind('nrs-emp', { onSelect: (id) => this.setEmp(id === 'TODAS' ? '' : String(id)) });
@@ -205,26 +250,26 @@
 
     htmlPrevia() {
       const emps = this.empsComDado(), visT = this.visao === 'emp' ? 'parte da empresa' : '100%';
-      let tC = z(), tV = z();
+      let tC = z(), tV = z(), tI = z();
       const linhas = emps.map((e) => {
-        const E = this.R.emp[e], cart = this.cartEmp(e), vend = this.vendasEmp(e);
-        cart.forEach((v, i) => { tC[i] += v; }); vend.forEach((v, i) => { tV[i] += v; });
-        const ent = cart.map((v, i) => v + vend[i]), ab = this.abertos.has(e);
+        const E = this.R.emp[e], cart = this.cartEmp(e), vend = this.vendasEmp(e), imp = this.impEmp(e);
+        cart.forEach((v, i) => { tC[i] += v; }); vend.forEach((v, i) => { tV[i] += v; }); imp.forEach((v, i) => { tI[i] += v; });
+        const ent = cart.map((v, i) => v + vend[i] - imp[i]), ab = this.abertos.has(e);
         const erro = E && E.erro ? `<tr><td colspan="14" style="color:#b91c1c;white-space:normal">Carteira não lida: ${esc(E.erro)}</td></tr>` : '';
         return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))}</td>${this.tdsMeses(ent)}</tr>${ab ? `${erro}
           <tr class="nrs-sub"><td>Carteira (parcelas a receber + correção)</td>${this.tdsMeses(cart)}</tr>
           <tr class="nrs-sub"><td>Vendas novas (Vendas e distratos que vale)</td>${this.tdsMeses(vend)}</tr>
-          <tr class="nrs-sub nrs-prox"><td>(−) Impostos: PIS, COFINS, IRPJ, CSLL</td><td colspan="13">etapa 2</td></tr>
+          <tr class="nrs-sub"><td>(−) Impostos: PIS, COFINS, IRPJ, CSLL</td>${this.tdsMeses(imp, true)}</tr>
           <tr class="nrs-sub nrs-prox"><td>(−) Repasse de parceria</td><td colspan="13">etapa 3</td></tr>
           <tr class="nrs-sub nrs-prox"><td>(−) Distribuição de lucro / (+) aporte</td><td colspan="13">etapa 4</td></tr>` : ''}`;
       }).join('');
       const kp = (v, t) => `<div class="nct-kpi"><b>${v}</b><span>${t}</span></div>`;
-      const cards = `<div class="nct-kpis">${kp(fm(soma(tC)), 'carteira a receber no ano (R$ mil)')}${kp(fm(soma(tV)), 'vendas novas no ano (R$ mil)')}${kp('etapa 2', 'impostos')}${kp('etapa 3', 'repasse aos parceiros')}${kp('etapa 4', 'distribuição / aporte')}</div>`;
+      const cards = `<div class="nct-kpis">${kp(fm(soma(tC)), 'carteira a receber no ano (R$ mil)')}${kp(fm(soma(tV)), 'vendas novas no ano (R$ mil)')}${kp(fm(-soma(tI)), 'impostos no ano (R$ mil)')}${kp('etapa 3', 'repasse aos parceiros')}${kp('etapa 4', 'distribuição / aporte')}</div>`;
       return `${cards}<div class="cc-scroll" style="max-height:62vh"><table class="cc-table nrs-tab">${this.colgroup()}
-        <thead><tr><th>Entradas por empresa · R$ mil · ${visT}</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
+        <thead><tr><th>Entradas menos impostos, por empresa · R$ mil · ${visT}</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
         <tbody>${linhas || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhuma empresa com carteira ou vendas novas no ano do ciclo.</td></tr>'}</tbody>
-        <tfoot><tr class="nrs-tot"><td>Total (carteira + vendas novas)</td>${this.tdsMeses(tC.map((v, i) => v + tV[i]))}</tr></tfoot></table></div>
-        <div class="onc-mini" style="margin-top:6px">Clique na empresa para abrir as linhas. Impostos, repasse e distribuição entram nas próximas etapas, cada uma com imagem da tela antes.</div>${this.avisoTrav()}`;
+        <tfoot><tr class="nrs-tot"><td>Total (carteira + vendas novas − impostos)</td>${this.tdsMeses(tC.map((v, i) => v + tV[i] - tI[i]))}</tr></tfoot></table></div>
+        <div class="onc-mini" style="margin-top:6px">Clique na empresa para abrir as linhas. Repasse e distribuição entram nas próximas etapas, cada uma com imagem da tela antes.</div>${this.avisoTrav()}`;
     },
 
     htmlCarteira() {
@@ -277,9 +322,39 @@
         <tfoot><tr class="nrs-tot"><td>Total</td>${this.tdsMeses(tot)}</tr></tfoot></table></div>${this.avisoTrav()}`;
     },
 
+    htmlImpostos() {
+      const I = this.R.imp;
+      if (!I) return '<div class="onc-aviso is-info">Impostos ainda não calculados: clique em Calcular de novo.</div>';
+      if (I.erro) return `<div class="onc-aviso is-erro">${esc(I.erro)}</div>`;
+      const a = I.ali || {}, pc = (v) => (Number(v) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+      const emps = Object.keys(I.emp).filter((e) => !this.emp || e === this.emp).sort((x, y) => Number(x) - Number(y));
+      let tP = z(), tR = z(), avAnt = [];
+      const linhas = emps.map((e) => {
+        const X = I.emp[e], p = this.impEmp(e, 'pc'), r = this.impEmp(e, 'ic'), t = p.map((v, i) => v + r[i]);
+        p.forEach((v, i) => { tP[i] += v; }); r.forEach((v, i) => { tR[i] += v; });
+        if (X.antSem) avAnt.push(e);
+        if (!soma(t) && !X.fora.length) return '';
+        const ab = this.abertos.has('i' + e);
+        const base = K().somaV(Object.entries((this.R.emp[e] && this.R.emp[e].a && this.R.emp[e].a.porCc) || {}).filter(([cc]) => this.entraImposto(cc, e)).map(([, o]) => o.tot)
+          .concat(((this.R.vendas && this.R.vendas.lista) || []).filter((x) => x.emp === e && this.entraImposto(x.cc, e)).map((x) => x.r.total)));
+        const fora = X.fora.map((cc) => `<span title="${esc(this.nomeCc(cc))}">${esc(cc)} ${esc(this.nomeCc(cc))}</span>`).join('');
+        return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('i${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))}</td>${this.tdsMeses(t, true)}</tr>
+          ${ab ? `<tr class="nrs-sub"><td>PIS e COFINS (mês seguinte)</td>${this.tdsMeses(p, true)}</tr>
+          <tr class="nrs-sub"><td>IRPJ (com adicional) e CSLL do trimestre</td>${this.tdsMeses(r, true)}</tr>
+          <tr class="nrs-sub"><td style="color:#64748b">Base: recebimentos que entram (100%, competência)</td>${base.map((v) => `<td class="is-right" style="color:#64748b">${fm(v)}</td>`).join('')}<td class="is-right" style="color:#64748b">${fm(soma(base))}</td></tr>
+          ${fora ? `<tr><td colspan="14"><div class="nrs-fontes"><b style="margin-right:4px">Fora da base (centro de parceiro ou "imposto pago pela empresa" desmarcado):</b>${fora}</div></td></tr>` : ''}
+          ${X.antSem ? `<tr><td colspan="14" class="onc-mini" style="white-space:normal">Janeiro: a carteira começa em ${esc(X.antSem.split('-').reverse().join('/'))}; os meses do 4º trimestre anteriores a ela não entram no IRPJ/CSLL de janeiro.</td></tr>` : ''}` : ''}`;
+      }).join('');
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Mesma regra do Lucro Presumido da tela Estimativas e do DFC do Integra, por empresa: <b>PIS ${pc(a.pis)} + COFINS ${pc(a.cofins)}</b> sobre o recebido do mês, pagos no mês seguinte; <b>IRPJ ${pc(a.irpj)}</b> sobre ${pc(a.vendasIrpj)} do recebido do trimestre, mais <b>adicional ${pc(a.adicional)}</b> do que passar de R$ ${(Number(a.limiteMensal) * 3 || 0).toLocaleString('pt-BR')} no trimestre, e <b>CSLL ${pc(a.csll)}</b> sobre ${pc(a.vendasCsll)}, pagos no mês seguinte ao fim do trimestre. Alíquotas da tela Fiscal (botão Alíquotas). Base = carteira + vendas novas a 100% dos centros que entram na base da empresa; janeiro paga dezembro e o 4º trimestre do ano anterior (carteira do ano anterior). Receitas financeiras e de serviços não entram aqui. Na visão "parte da empresa", o imposto de cada centro × % ML do centro.</div>
+        <div class="cc-scroll" style="max-height:60vh"><table class="cc-table nrs-tab">${this.colgroup()}
+        <thead><tr><th>Impostos · R$ mil · ${this.visao === 'emp' ? 'parte da empresa' : '100%'} (mês do pagamento)</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhum imposto no ano do ciclo.</td></tr>'}</tbody>
+        <tfoot><tr class="nrs-tot"><td>PIS e COFINS</td>${this.tdsMeses(tP, true)}</tr><tr class="nrs-tot"><td>IRPJ e CSLL</td>${this.tdsMeses(tR, true)}</tr><tr class="nrs-tot"><td>Total de impostos</td>${this.tdsMeses(tP.map((v, i) => v + tR[i]), true)}</tr></tfoot></table></div>
+        ${this.avisoTrav()}`;
+    },
+
     htmlProxima(aba) {
       const txt = {
-        impostos: 'PIS e COFINS no mês seguinte e IRPJ/CSLL por trimestre, pela regra do Lucro Presumido que o Integra já usa (impostosPresumido, a mesma da aba "Calcular impostos" do Israel), com as taxas cadastradas na tela Fiscal, sobre a carteira e as vendas novas de cada empresa.',
         repasse: 'A parte dos parceiros e terrenistas pela Parametrização de parceiro (mesma regra da aba "Repasses" do Israel), com o resultado de cada mês repassado no mês seguinte.',
         distribuicao: 'Distribuição de lucro ou aporte de cada empresa pelo cadastro de caixa mínimo e dividendos (Parametrização de parceiro › Caixa mínimo).',
         premissas: 'Para qual departamento vai cada linha no orçamento, inadimplência opcional por empresa (vazia = 0%) e o botão "Lançar no orçamento", com as linhas travadas como a folha de Pessoas.'
