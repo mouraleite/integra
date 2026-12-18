@@ -235,8 +235,10 @@
     if (!dados) return null;
     const unidade = String(Number(planilha ?? D.unidade));
     const itens = itensProntos || await D.itensOrcamento(obra, unidade);
-    const tarefas = await D.tarefas(obra).catch(() => []);
-    const medidas = tarefas.length ? await D.medicoes(obra, tarefas.map(t => t.id)).catch(() => null) : null;
+    // Medição incompleta (ex.: limite de consultas do Sienge) zera o % medido e infla a tendência: não calcula.
+    const tarefas = await D.tarefas(obra);
+    const medidas = tarefas.length ? await D.medicoes(obra, tarefas.map(t => t.id)) : null;
+    if (medidas?.itemError) throw new Error('Medições incompletas no Sienge (limite de consultas). Tente de novo em instantes.');
     const wbsPorId = {};
     for (const i of itens) wbsPorId[String(i.id)] = String(i.wbsCode || '').trim();
     const medido = medidoPorItem(tarefas, medidas?.measured, wbsPorId);

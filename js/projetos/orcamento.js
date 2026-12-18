@@ -318,6 +318,10 @@
       resumo = await C.resumoObra(obra.value, D, unidade, itens);
     } catch (erro) {
       console.error('Falha ao calcular os comprometidos', erro);
+      if (id === request && atual) {
+        refreshInfo.textContent = 'Não foi possível calcular a tendência agora (' + (erro.message || 'erro no Sienge') + ').';
+        return;
+      }
     }
     if (id !== request || !atual) return;
     mostrarInfo();
