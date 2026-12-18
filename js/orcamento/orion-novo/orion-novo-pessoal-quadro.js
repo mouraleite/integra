@@ -114,7 +114,7 @@
         <div class="npq-card"><h5>Vagas em estudo</h5><b>R$ ${fmtMil(estudo)} mil</b><span>não lançado nas áreas</span></div>
         <div class="npq-card"><h5>Reembolsável</h5><b>R$ ${fmtMil(ree)} mil</b><span>fora do 05.04</span></div>
         <div class="npq-card"><h5>Linhas</h5><b>${q.pessoas.filter((p) => !p.vaga).length} pessoas · ${q.pessoas.filter((p) => p.vaga).length} vagas</b><span>${q.sujo ? '<span style="color:#92400e;font-weight:700">● não gravado</span>' : this.D.q && this.D.q.versao ? 'gravado' : 'quadro novo'}</span></div></div>`;
-      const alerta = nSem ? `<div class="npq-alerta">⚠ <span><b>${nSem} linha(s) sem departamento</b> (informe o departamento da pessoa; o do centro só vale quando o centro é de um departamento só) (R$ ${fmtMil(semDep)} mil no ano) ficam fora do lançamento nas áreas.</span><a onclick="OrionNovoPessoalApp.setFiltro('dep','__sem')">Ver quais</a></div>` : '';
+      const alerta = nSem ? `<div class="npq-alerta">⚠ <span><b>${nSem} linha(s) sem departamento</b> (R$ ${fmtMil(semDep)} mil no ano): a folha delas vai para Pessoas do mesmo jeito, mas ficam no grupo "Sem departamento" do Detalhado. Informe o departamento da pessoa.</span><a onclick="OrionNovoPessoalApp.setFiltro('dep','__sem')">Ver quais</a></div>` : '';
       const faltaP = falta.length ? `<div class="npe-falta"><b>Premissa incompleta:</b> ${esc(falta.join(' · '))}. Os custos abaixo saem parciais. <a style="cursor:pointer;color:#1b8253;font-weight:700" onclick="OrionNovoPessoalApp.setAba('premissas')">Abrir as premissas</a></div>` : '';
       // filtros
       const deps = ((this.D.cad && this.D.cad.departamentos) || []).filter((d) => d.ativo !== false && !d.residual);

@@ -89,9 +89,6 @@
         ]);
         const cad = dep && dep.itens && (dep.itens.departamentos || []).length ? dep.itens : null;
         this.D = { ciclos, cad, docs, just, rel: rel.itens.filter((x) => !x.excluido), rec: rec.itens.filter((x) => !x.excluido) };
-        // Quadro de pessoas (18/12/2026): centros do quadro sem departamento no cadastro ficam fora do lançamento nas áreas.
-        this.D.quadroSemDep = {};
-        for (const c of ciclos) { try { const q = await window.OrionStore.ler('orion_novo_quadro_pessoas_' + c.id, null); if (!q.versao) continue; const deps = (cad && cad.departamentos) || []; const at = deps.filter((d) => d.ativo !== false && !d.residual); const temDep = (p) => (p.dep != null && String(p.dep) !== '' ? at.some((d) => String(d.id) === String(p.dep)) : at.filter((d) => (d.ccs || []).map(String).indexOf(String(p.cc)) >= 0).length === 1); const sem = [...new Set(((q.itens && q.itens.pessoas) || []).filter((p) => !(p.vaga && p.situacaoVaga === 'estudo') && !temDep(p)).map((p) => String(p.cc || '')))]; if (sem.length) this.D.quadroSemDep[c.id] = sem; } catch (e) { /* sem o quadro, sem o alerta */ } }
         if (!ciclos.some((c) => c.id === this.cicloId)) {
           const vig = ciclos.find((c) => c.situacao === 'aberto' || c.situacao === 'em_aprovacao');
           this.cicloId = vig ? vig.id : (ciclos[0] ? ciclos[0].id : '');
@@ -132,8 +129,6 @@
           if (o && L().totalDoc(o) === L().totalDoc(x)) out.push({ sev: 'media', dep: nome, txt: `Mesmo total do lançamento de partida (${o.ciclo}): pode ser cópia sem revisão.` });
         }
       });
-      const semDep = (this.D.quadroSemDep || {})[c.id];
-      if (semDep && semDep.length) out.push({ sev: 'alta', dep: 'Pessoas · Quadro de pessoas', txt: `${semDep.length} centro(s) com pessoas sem departamento no Quadro de pessoas (${semDep.slice(0, 6).join(', ')}${semDep.length > 6 ? '…' : ''}): a folha delas não é lançada nas áreas. Pessoas informa o departamento de cada uma no Quadro.` });
       if (c.tipo === 'forecast') {
         const ant = this.D.ciclos.filter((y) => y.tipo === 'forecast' && Number(y.ano) === Number(c.ano) && y.id !== c.id && L().mesesRealizado(y) < L().mesesRealizado(c))
           .sort((a, b) => L().mesesRealizado(b) - L().mesesRealizado(a))[0];
