@@ -47375,7 +47375,37 @@ window.renderOperatorSummary = function(summaryObj) {
   lucide.createIcons();
 };
 
-/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila. */
+/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila.
+    18/12/2026: cada operador abre em níveis (cidade → empreendimento → título). Um título fica numa linha só:
+    na gestão compartilhada vale a passagem de bastão da régua (regra "EXTERNO" = terceirizada; senão, o interno). */
+window._opAgingAbertos = window._opAgingAbertos || new Set();
+window.operatorAgingResponsavel = function(c) {
+  let ops = Array.isArray(c.assignedOperator) ? c.assignedOperator.slice() : String(c.assignedOperator || "").split(",");
+  ops = ops.map((o) => String(o || "").trim()).filter((o) => o && o !== "OUTROS");
+  if (!ops.length) return "NÃO ATRIBUÍDO";
+  if (ops.length === 1) return ops[0].toUpperCase();
+  let users = [];
+  try { users = JSON.parse(localStorage.getItem("crm_users") || "[]") || []; } catch (e) { users = []; }
+  const nrm = (x) => String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\./g, " ").trim();
+  const tipo = (o) => {
+    const n = nrm(o);
+    const u = users.find((x) => nrm(x.sienge_user) === n || nrm(x.name) === n);
+    if (u && typeof window.crmOperatorType === "function") { const t = window.crmOperatorType(u); if (t) return t; }
+    return (u && u.operator_type) || "interno";
+  };
+  const externo = /EXTERNO/i.test(String(c.appliedRule || ""));
+  const escolhido = ops.find((o) => (tipo(o) === "externo") === externo) || ops[0];
+  return escolhido.toUpperCase();
+};
+window.operatorAgingAlternar = function(chave) {
+  const ab = window._opAgingAbertos;
+  if (ab.has(chave)) { ab.forEach((k) => { if (k === chave || k.indexOf(chave + "|") === 0) ab.delete(k); }); } else ab.add(chave);
+  const box = document.getElementById("operator-assignment-summary");
+  if (box && typeof window.operatorAgingSummaryHtml === "function") {
+    box.innerHTML = window.operatorAgingSummaryHtml();
+    if (window.lucide) lucide.createIcons();
+  }
+};
 window.operatorAgingSummaryHtml = function() {
   const lista = Array.isArray(window.rawClientList) ? window.rawClientList : [];
   if (!lista.length) return "";
@@ -47386,6 +47416,11 @@ window.operatorAgingSummaryHtml = function() {
     { rot: "Até 120 dias", max: 120 },
     { rot: "Acima 120 dias", max: Infinity }
   ];
+  const novo = (rot) => ({ rot, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })), filhos: new Map(), titulos: [] });
+  const somar = (o, i, val) => { o.n += 1; o.v += val; o.f[i].n += 1; o.f[i].v += val; };
+  const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+  const nomeCc = {};
+  ccs.forEach((x) => { if (x && x.id != null) nomeCc[String(x.id)] = x.name || x.nome || ""; });
   const ops = {};
   const vistos = new Set();
   lista.forEach((c) => {
@@ -47393,17 +47428,22 @@ window.operatorAgingSummaryHtml = function() {
     const k = c.customerId + "-" + String(c.saleId || "").replace(/^B-/i, "").split("-")[0];
     if (vistos.has(k)) return;
     vistos.add(k);
-    let op = Array.isArray(c.assignedOperator) ? c.assignedOperator.join(", ") : String(c.assignedOperator || "").trim();
-    if (!op || op === "OUTROS") op = "NÃO ATRIBUÍDO";
-    op = op.toUpperCase();
-    const o = ops[op] = ops[op] || { op, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
+    const op = window.operatorAgingResponsavel(c);
+    const o = ops[op] = ops[op] || novo(op);
     const dias = Math.max(0, Number(c.maxDaysDelay) || 0);
     const val = (Number(c.overdueValue) || 0) + (Number(c.overdueCharges) || 0);
     const i = faixas.findIndex((f) => dias <= f.max);
-    o.n += 1; o.v += val;
-    o.f[i].n += 1; o.f[i].v += val;
+    somar(o, i, val);
+    const cc = String(c.costCenterId || "").split(",")[0].trim();
+    let cidade = "";
+    try { cidade = (typeof window.resolveCityRuleId === "function" && window.resolveCityRuleId(cc).city) || ""; } catch (e) { cidade = ""; }
+    cidade = String(cidade || "SEM CIDADE").toUpperCase();
+    const emp = cc ? cc + (nomeCc[cc] ? " - " + nomeCc[cc] : "") : "SEM EMPREENDIMENTO";
+    const ci = o.filhos.get(cidade) || novo(cidade); o.filhos.set(cidade, ci); somar(ci, i, val);
+    const em = ci.filhos.get(emp) || novo(emp); ci.filhos.set(emp, em); somar(em, i, val);
+    em.titulos.push({ c, dias, val, i, titulo: String(c.saleId || "").replace(/^B-/i, "").split("-")[0] });
   });
-  const linhas = Object.values(ops).sort((a, b) => (a.op === "NÃO ATRIBUÍDO") - (b.op === "NÃO ATRIBUÍDO") || b.n - a.n);
+  const linhas = Object.values(ops).sort((a, b) => (a.rot === "NÃO ATRIBUÍDO") - (b.rot === "NÃO ATRIBUÍDO") || b.n - a.n);
   if (!linhas.length) return "";
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -47412,19 +47452,52 @@ window.operatorAgingSummaryHtml = function() {
     : `<td class="is-right" style="color:#cbd5e1;">—</td>`;
   const total = { n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
   linhas.forEach((o) => { total.n += o.n; total.v += o.v; o.f.forEach((x, i) => { total.f[i].n += x.n; total.f[i].v += x.v; }); });
+  const ab = window._opAgingAbertos;
+  const js = (v) => esc(JSON.stringify(v));
+  const ordem = (m) => Array.from(m.values()).sort((a, b) => b.n - a.n || a.rot.localeCompare(b.rot, "pt-BR"));
+  const linhaGrupo = (g, chave, nivel, estilo) => {
+    const aberto = ab.has(chave);
+    const pad = 8 + nivel * 18;
+    return `<tr data-nivel="${nivel}" style="cursor:pointer;${nivel ? "background:" + (nivel === 1 ? "#f8fafc" : "#f1f5f4") + ";" : ""}" onclick='window.operatorAgingAlternar(${js(chave)})'>
+      <td title="${esc(g.rot)}" style="padding-left:${pad}px;${estilo || ""}"><span style="display:inline-block;width:14px;color:#105436;">${aberto ? "▾" : "▸"}</span>${esc(g.rot)}</td>
+      <td class="is-right"><strong>${g.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(g.v)}</small></td>
+      ${g.f.map((x) => cel(x, g.n)).join("")}
+    </tr>`;
+  };
+  const corpo = [];
+  linhas.forEach((o) => {
+    const kOp = o.rot;
+    corpo.push(linhaGrupo(o, kOp, 0, "font-weight:700;" + (o.rot === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : "")));
+    if (!ab.has(kOp)) return;
+    ordem(o.filhos).forEach((ci) => {
+      const kCi = kOp + "|" + ci.rot;
+      corpo.push(linhaGrupo(ci, kCi, 1, "font-weight:600;color:#105436;"));
+      if (!ab.has(kCi)) return;
+      ordem(ci.filhos).forEach((em) => {
+        const kEm = kCi + "|" + em.rot;
+        corpo.push(linhaGrupo(em, kEm, 2, "color:#334155;"));
+        if (!ab.has(kEm)) return;
+        em.titulos.sort((a, b) => b.dias - a.dias).forEach((t) => {
+          const cid = Number(t.c.customerId), sid = Number(String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0]);
+          const abrir = (typeof window.viewCustomerCard === "function" && cid) ? ` onclick="event.stopPropagation(); viewCustomerCard(${cid}, ${sid || "null"})" style="cursor:pointer;color:#105436;text-decoration:underline;"` : "";
+          corpo.push(`<tr data-nivel="3" style="background:#fff;font-size:.8rem;">
+            <td style="padding-left:${8 + 3 * 18}px;"><span${abrir}>${esc(t.c.customerName || "—")}</span><small style="display:block;color:#64748b;font-size:.68rem;">título ${esc(t.titulo || "—")}${t.c.unitName ? " · " + esc(t.c.unitName) : ""}</small></td>
+            <td class="is-right"><small style="color:#64748b;">R$ ${brl(t.val)}</small></td>
+            ${faixas.map((f, i) => i === t.i ? `<td class="is-right"><strong>${t.dias}d</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(t.val)}</small></td>` : `<td class="is-right" style="color:#e2e8f0;">·</td>`).join("")}
+          </tr>`);
+        });
+      });
+    });
+  });
   return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;">
       <div style="font-weight:bold;color:var(--color-primary);"><i data-lucide="users" style="width:16px;height:16px;margin-right:5px;vertical-align:middle;"></i> Títulos atribuídos por operador · aging</div>
-      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · títulos por dias de atraso (maior atraso do título)</span>
+      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · clique no operador para abrir cidade, empreendimento e título</span>
     </div>
     <div class="cc-scroll" style="max-height:none;">
       <table class="cc-table">
-        <colgroup><col style="width:24%"><col style="width:11%"><col><col><col><col><col></colgroup>
-        <thead><tr><th>Operador</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
-        <tbody>${linhas.map((o) => `<tr>
-          <td title="${esc(o.op)}" style="font-weight:700;${o.op === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : ""}">${esc(o.op)}</td>
-          <td class="is-right"><strong>${o.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(o.v)}</small></td>
-          ${o.f.map((x) => cel(x, o.n)).join("")}
-        </tr>`).join("")}
+        <colgroup><col style="width:28%"><col style="width:11%"><col><col><col><col><col></colgroup>
+        <thead><tr><th>Operador · cidade · empreendimento · título</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
+        <tbody>${corpo.join("")}
         <tr style="background:#105436;color:#fff;font-weight:700;">
           <td style="color:#fff;">Total</td>
           <td class="is-right" style="color:#fff;">${total.n}<small style="display:block;font-size:.66rem;opacity:.85;">R$ ${brl(total.v)}</small></td>
