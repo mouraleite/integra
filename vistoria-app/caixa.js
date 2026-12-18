@@ -293,9 +293,19 @@
       return `<p class="u-vazio">${esc(A.erro || (est.fotos ? "" : "Lendo o caixa…"))}</p>`;
     }
     const D = A.dados;
+    // 18/12/2026: o fundo Terracotta fica à parte, no topo, e não soma nos totais das aplicações convencionais.
+    const ehTerracotta = (c) => /TERRACOTTA/i.test(String(c.nome || "") + " " + String(c.banco || ""));
+    const terra = [];
+    D.empresas.forEach((e) => e.contas.forEach((c) => { if (ehTerracotta(c)) terra.push(Object.assign({ empresa: e.nome }, c)); }));
+    const empresasConv = D.empresas.map((e) => Object.assign({}, e, { contas: e.contas.filter((c) => !ehTerracotta(c)) })).filter((e) => e.contas.length);
     const todas = [];
-    D.empresas.forEach((e) => e.contas.forEach((c) => todas.push(c)));
-    if (!todas.length) return `<p class="u-vazio">Nenhuma conta de investimento.</p>`;
+    empresasConv.forEach((e) => e.contas.forEach((c) => todas.push(c)));
+    const mesAtual0 = mesCurto(D.meses[D.meses.length - 1]);
+    const terraHtml = terra.length ? UI().secao("Terracotta", terra.map((c) => `<div class="cx2-apl">
+          <div class="cx2-apl-top"><span><b>${esc(c.nome || c.numero)}</b><small>${esc([c.empresa, c.banco, c.numero].filter(Boolean).join(" · "))}</small></span><b>${brl(c.saldo)}</b></div>
+          ${UI().grade([["Rendimento " + mesAtual0, brl(c.rendimentoMes)], ["Rendimento 12m", brl(c.rendimento)], ["IR/IOF 12m", brl(Math.abs(c.tarifas))], ["Líquido 12m", brl(c.liquido)], ["% do CDI 12m", pct(c.pctCdi)], ["Aportes − resgates", brl(c.aportes + c.resgates)]])}
+        </div>`).join(""), { dir: esc(brl(terra.reduce((s, c) => s + num(c.saldo), 0))) + " · não soma no total" }) : "";
+    if (!todas.length) return terraHtml + `<p class="u-vazio">Nenhuma aplicação convencional.</p>`;
     const soma = (campo) => todas.reduce((s, c) => s + num(c[campo]), 0);
     const porMes = D.meses.map((mk, i) => todas.reduce((s, c) => s + num(c.meses[i] && c.meses[i].rendimento) + num(c.meses[i] && c.meses[i].tarifas), 0));
     // % do CDI do grupo: média dos % das contas, pesada pelo saldo.
@@ -315,7 +325,7 @@
       ]
     });
     const graf = UI().secao("Ganho líquido por mês", barrasMes(D.meses, porMes));
-    const emps = D.empresas.map((e) => {
+    const emps = empresasConv.map((e) => {
       const ab = est.aplAberta === e.companyId;
       const sal = e.contas.reduce((s, c) => s + c.saldo, 0);
       const liq = e.contas.reduce((s, c) => s + c.liquido, 0);
@@ -328,10 +338,11 @@
           <span class="cx2-emp-tx"><b>${esc(e.nome)}</b><small>${e.contas.length} conta(s) · líquido 12m ${curto(liq)}</small></span>
           <span class="cx2-emp-dir"><b>${curto(sal)}</b></span></button>${linhas}</div>`;
     }).join("");
-    return hero + graf + `<div class="cx2-emps">${emps}</div>
+    return terraHtml + hero + graf + `<div class="cx2-emps">${emps}</div>
       <p class="cx2-rodape">Extrato lido em ${dataHora(D.em)} · <button type="button" id="cx2-apl-atualizar">Atualizar</button></p>` +
       UI().regra("Como é calculado", `<p>Todas as contas de investimento das empresas, inclusive as que ficam fora do disponível do Fluxo de caixa diário (marcadas "fora do caixa"). Os movimentos do extrato do Sienge (12 meses) são classificados como na tela Aplicações do Integra: aporte, resgate, rendimento e IR/IOF/tarifa.</p>
-        <p>Ganho líquido = rendimento − IR/IOF. % do CDI: rendimento de cada mês fechado sobre o saldo do início do mês, comparado ao CDI do mesmo mês (Banco Central, série 4391). O mês em curso fica fora do %.</p>`);
+        <p>Ganho líquido = rendimento − IR/IOF. % do CDI: rendimento de cada mês fechado sobre o saldo do início do mês, comparado ao CDI do mesmo mês (Banco Central, série 4391). O mês em curso fica fora do %.</p>
+        <p>O fundo Terracotta aparece à parte, no topo, e não entra nos totais.</p>`);
   }
 
   function pintar() {
