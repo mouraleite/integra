@@ -457,8 +457,9 @@
         const c = this.ciclo(x.cicloId), rot = c ? Ci.rotulo(c) : x.ciclo || '–', dev = this.devolvido(x);
         const abrir = aba === 'aprovar' ? `OrionNovoAprovarApp.irDoc('${esc(x._id)}')` : `OrionNovoLancamentoApp.abrirDoc('${esc(x._id)}')`;
         const busca = `${rot} ${x.departamento.nome} ${TIPOS_DOC[x.tipo] || x.tipo} ${nomeVersao(x)} ${dev ? 'devolvido' : x.status} ${x.alterado_por || ''}`.toLowerCase();
-        const pode = !this.motivoSemEdicao(x), val = ehValendo(x, D.docs);
-        const podeVal = !val && this.podeMarcarValendo(x) && !this.motivoSemValendo(x);
+        const pode = !this.motivoSemEdicao(x), valeMesmo = ehValendo(x, D.docs);
+        const val = valeMesmo && D.docs.filter((y) => chave(y) === chave(x)).length > 1; // selo só quando o ciclo tem mais de uma versão do mesmo departamento e tipo (18/12/2026, o Marcelo achou que versões de ciclos diferentes estavam as duas valendo)
+        const podeVal = !valeMesmo && this.podeMarcarValendo(x) && !this.motivoSemValendo(x);
         return `<tr class="is-clicavel" tabindex="0" role="button" data-busca="${esc(busca)}"${q && busca.indexOf(q) < 0 ? ' style="display:none"' : ''} onclick="${abrir}" onkeydown="if(event.key==='Enter')${abrir}">
           <td title="${esc(x.ciclo)}">${esc(rot)}</td><td title="${esc(x.departamento.nome)}">${esc(x.departamento.nome)}</td>
           <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td title="${esc(nomeVersao(x))}">${esc(nomeVersao(x))}${val ? SELO_VAL : ''}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
