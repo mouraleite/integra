@@ -39,7 +39,13 @@
   const TAB = 'orion-novo-resultado';
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const ABAS = [['previa', 'Prévia por empresa'], ['carteira', 'Carteira'], ['vendas', 'Vendas novas'], ['impostos', 'Impostos'], ['repasse', 'Repasse de parceria'], ['distribuicao', 'Distribuição e caixa mínimo'], ['premissas', 'Premissas']];
-  const ETAPA = { premissas: 5 };
+  const ETAPA = {};
+  const CHAVE_PREM = (cid) => 'orion_novo_resultado_' + cid;
+  // contas de cada linha lançada (códigos do plano do Integra, só dígitos)
+  const PL = { rec: '1010101', pc: '2040101', ic: '2040103', rep: '2020401', dist: '20701', aporte: '1050103' };
+  const GRUPOS = [['rec', 'Carteira e vendas novas (receita de lotes, 1.01.01.01)'], ['imp', 'Impostos (PIS/COFINS 2.04.01.01 e IRPJ/CSLL 2.04.01.03)'], ['rep', 'Repasse de parceria (2.02.04.01)'], ['dist', 'Distribuição de lucro (2.07.01) e aporte (1.05.01.03)']];
+  const OBS = 'Receitas e resultado (calculado)';
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function ehAdmin() { try { return typeof window.isCrmSuperAdmin === 'function' && !!window.isCrmSuperAdmin(); } catch (e) { return false; } }
   function temPerm(k) { try { return typeof window.hasCrmPerm === 'function' && !!window.hasCrmPerm(k); } catch (e) { return false; } }
@@ -93,16 +99,18 @@
       this.carregando = true; this.erro = ''; this.render();
       try {
         if (!window.OrionNovoCiclos || !L()) throw new Error('A seção ainda não carregou. Clique em Atualizar em alguns segundos.');
-        const [ciclos, docs] = await Promise.all([window.OrionNovoCiclos.lerCiclos(), L().listar()]);
-        this.D = { ciclos, docs };
+        const [ciclos, docs, dep, fech] = await Promise.all([window.OrionNovoCiclos.lerCiclos(), L().listar(),
+          window.OrionStore.ler('departamentos', null).catch(() => ({ itens: null })), window.OrionStore.ler('fechamento_meses', []).catch(() => ({ itens: [] }))]);
+        this.D = { ciclos, docs, cad: (dep && dep.itens) || null, fech: (fech && fech.itens) || [] };
         if (!ciclos.some((c) => c.id === this.cicloId)) {
           const c = ciclos.find((x) => x.situacao === 'aberto') || ciclos.find((x) => x.situacao === 'em_aprovacao') || ciclos[0];
           this.cicloId = c ? c.id : '';
         }
+        await this.lerPrem();
       } catch (e) { this.erro = e.message || String(e); }
       this.carregando = false; this.render();
     },
-    setCiclo(id) { this.cicloId = id; this.R = null; this.render(); },
+    setCiclo(id) { this.cicloId = id; this.R = null; this.P = null; this.saldoEdit = {}; this.render(); this.lerPrem().then(() => this.render()); },
     setEmp(v) { this.emp = v; this.render(); },
     setVisao(v) { this.visao = v; this.render(); },
     setAba(a) { this.aba = a; this.render(); },
@@ -114,7 +122,7 @@
       if (!c || this.calculando) return;
       if (!CP() || !K() || !window.OrionReceitaVendas) { this.erro = 'As contas da carteira ou da receita das vendas não carregaram. Recarregue a página.'; return this.render(); }
       this.calculando = true; this.erro = ''; this.passo = 'Lendo os índices de correção…'; this.render();
-      const ano = Number(c.ano), R = { cicloId: c.id, ano, emp: {}, vendas: null, em: new Date() };
+      const ano = Number(c.ano), R = { cicloId: c.id, ano, emp: {}, vendas: null, em: new Date(), sigInad: this.sigInad() };
       this.R = R;
       try {
         if (forcar) CP()._taxas = null;
@@ -129,6 +137,9 @@
             const grupos = [...new Set(Object.values(r.meses).flatMap((m) => Object.keys(m)))];
             const F = CP().fatores(R.tx, grupos, r.dataBase.slice(0, 7));
             R.emp[e] = { c: r, a: K().carteiraAno(r, F, ano, (cc) => CP().percCc(cc)), ant: K().carteiraAno(r, F, ano - 1, (cc) => CP().percCc(cc)) };
+            const inad = this.inad(e); // inadimplência das Premissas (vazio = 0%): reduz o que a carteira recebe
+            if (inad) [R.emp[e].a, R.emp[e].ant].forEach((A2) => Object.values(A2.porCc).forEach((o) => { ['tot', 'emp'].forEach((k) => { if (o[k]) o[k] = o[k].map((v) => Math.round(v * (1 - inad / 100))); }); }));
+            R.emp[e].inad = inad;
           } catch (err) { R.emp[e] = { erro: err.message || String(err) }; }
         }
         this.passo = 'Montando a receita das vendas novas (condições das tabelas vigentes e dos contratos do Sienge)…'; this.render();
@@ -370,12 +381,13 @@
         <label>Visão<select onchange="OrionNovoResultadoApp.setVisao(this.value)"><option value="emp"${this.visao === 'emp' ? ' selected' : ''}>Parte da empresa (% ML do centro)</option><option value="tot"${this.visao === 'tot' ? ' selected' : ''}>100% (com a parte do parceiro)</option></select></label>
         <span class="onc-esp"></span>${pos ? `<span class="onc-mini">Carteira: posição do Sienge em ${esc(pos.c.dataBase.split('-').reverse().join('/'))}</span>` : ''}
         <button type="button" class="btn btn-outline" style="height:40px" onclick="OrionNovoResultadoApp.calcular(${this.R ? 'true' : 'false'})"${this.calculando || !c ? ' disabled' : ''}>${this.R ? 'Calcular de novo (relê o Sienge)' : 'Calcular'}</button>
-        <button type="button" class="btn btn-primary" style="height:40px" disabled title="Etapa 5: depois de conferidos carteira, vendas, impostos, repasse e distribuição">Lançar no orçamento</button></div>`;
+        ${(() => { const m = this.motivoSemLancar(); return `<button type="button" class="btn btn-primary" style="height:40px" title="${esc(m || 'Prévia do que vai para os documentos do ciclo; nada grava antes de confirmar')}" onclick="OrionNovoResultadoApp.previaLancar()"${m ? ' disabled' : ''}>Lançar no orçamento</button>`; })()}</div>${this.motivoSemLancar() && this.R && !this.calculando ? `<div class="onc-mini" style="margin:-4px 0 8px;text-align:right">Lançar: ${esc(this.motivoSemLancar())}</div>` : ''}`;
       let corpo = '';
       if (this.calculando) corpo = `<div class="nrs-prog">${esc(this.passo || 'Calculando…')}</div>`;
       if (!c) corpo += '<div class="onc-aviso is-info">Nenhum ciclo cadastrado. Crie um em Calendário e ciclos.</div>';
+      else if (this.aba === 'premissas') corpo += this.htmlPremissas();
       else if (ETAPA[this.aba]) corpo += this.htmlProxima(this.aba);
-      else if (!this.R) corpo += `<div class="onc-aviso is-info">Escolha o ciclo e a empresa e clique em <b>Calcular</b>. A carteira é lida no Sienge (a mesma leitura da Modelagem Financeira) e as vendas novas vêm da versão que vale de Vendas e distratos do ciclo. Nada é gravado.</div>`;
+      else if (!this.R) corpo += `<div class="onc-aviso is-info">Escolha o ciclo e a empresa e clique em <b>Calcular</b>. A carteira é lida no Sienge (a mesma leitura da Modelagem Financeira) e as vendas novas vêm da versão que vale de Vendas e distratos do ciclo. Calcular não grava nada; só o Lançar no orçamento grava, depois da prévia.</div>`;
       else if (this.aba === 'carteira') corpo += this.htmlCarteira();
       else if (this.aba === 'vendas') corpo += this.htmlVendas();
       else if (this.aba === 'impostos') corpo += this.htmlImpostos();
@@ -388,7 +400,7 @@
     },
     thMeses() {
       const trav = this.travados();
-      return MESES.map((m, i) => `<th class="is-right" title="${trav.has(i + 1) ? 'Realizado do forecast: no lançamento estes meses vêm do Sienge' : ''}">${m}${trav.has(i + 1) ? ' ·real' : ''}</th>`).join('');
+      return MESES.map((m, i) => `<th class="is-right" title="${trav.has(i + 1) ? 'Realizado do forecast: no lançamento estes meses ficam como estão no documento' : ''}">${m}${trav.has(i + 1) ? ' ·real' : ''}</th>`).join('');
     },
     tdsMeses(arr, neg) {
       const trav = this.travados();
@@ -397,7 +409,7 @@
     colgroup(n) { return `<colgroup><col style="width:${n || 330}px">${MESES.map(() => '<col>').join('')}<col style="width:96px"></colgroup>`; },
     avisoTrav() {
       const t = this.travados();
-      return t.size ? `<div class="onc-mini" style="margin-top:6px">Meses em cinza (${[...t].map((m) => MESES[m - 1]).join(', ')}) são realizado neste forecast: aqui aparece a projeção só para conferência; no lançamento (etapa 5) eles vêm do recebido no Sienge.</div>` : '';
+      return t.size ? `<div class="onc-mini" style="margin-top:6px">Meses em cinza (${[...t].map((m) => MESES[m - 1]).join(', ')}) são realizado neste forecast: aqui aparece a projeção só para conferência; o Lançar no orçamento não mexe nesses meses.</div>` : '';
     },
 
     htmlPrevia() {
@@ -558,6 +570,203 @@
         <thead><tr><th>Distribuição (−) e aporte (+) · R$ mil · 100%</th>${this.thMeses()}<th class="is-right">Ano</th></tr></thead>
         <tbody>${linhas}</tbody>
         <tfoot><tr class="nrs-tot"><td>Aportes</td>${this.tdsMeses(tA)}</tr><tr class="nrs-tot"><td>Distribuições</td>${this.tdsMeses(tDi, true)}</tr></tfoot></table></div>${this.avisoTrav()}`;
+    },
+
+    // ---------- etapa 5: premissas e lançar no orçamento (18/12/2026) ----------
+    podeLancar() { return ehAdmin() || temPerm('sub_orion_novo_central_acessar'); },
+    depsAtivos() { return ((this.D && this.D.cad && this.D.cad.departamentos) || []).filter((d) => d.ativo !== false && !d.residual).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')); },
+    depTesouraria() { const d = this.depsAtivos().find((x) => norm(x.nome) === 'tesouraria'); return d ? String(d.id) : ''; },
+    /** Premissas do ciclo em orion_config/orion_novo_resultado_<ciclo>; PE = rascunho da tela. */
+    async lerPrem() {
+      const cid = this.cicloId; if (!cid || !window.OrionStore) return;
+      try {
+        const r = await window.OrionStore.ler(CHAVE_PREM(cid), null);
+        if (cid !== this.cicloId) return;
+        const it = r.itens || {};
+        this.P = { itens: it, versao: r.versao, em: r.atualizadoEm, por: r.atualizadoPor };
+        this.PE = { deps: Object.assign({}, it.deps || {}), inad: Object.assign({}, it.inad || {}), ccDist: Object.assign({}, it.ccDist || {}), sujo: false };
+        this.saldoEdit = Object.assign({}, it.saldo || {});
+      } catch (e) { this.P = { erro: e.message || String(e), itens: {}, versao: 0 }; this.PE = { deps: {}, inad: {}, ccDist: {}, sujo: false }; }
+    },
+    pe() { return this.PE || (this.PE = { deps: {}, inad: {}, ccDist: {}, sujo: false }); },
+    depDe(g) { return String(this.pe().deps[g] || this.depTesouraria() || ''); },
+    inad(e) { const v = Number(this.pe().inad[e]); return Number.isFinite(v) && v > 0 ? Math.min(v, 100) : 0; },
+    ccsEmp(e) { return this.centros().filter((c) => String(c.idCompany != null ? c.idCompany : c.companyId || '') === String(e)).map((c) => String(c.id)).sort((a, b) => Number(a) - Number(b)); },
+    ccDist(e) { const v = this.pe().ccDist[e]; if (v) return String(v); const l = this.ccsEmp(e); return l.find((x) => x.charAt(0) === '7') || l[0] || ''; },
+    setDepG(g, v) { this.pe().deps[g] = v; this.pe().sujo = true; this.render(); },
+    setInad(e, v) { const t = String(v || '').trim().replace(',', '.'); if (!t) delete this.pe().inad[e]; else { const n = Number(t); if (!Number.isFinite(n) || n < 0 || n > 100) { if (window.showToast) window.showToast('Inadimplência entre 0 e 100%.', 'error'); return this.render(); } this.pe().inad[e] = n; } this.pe().sujo = true; this.render(); },
+    setCcDist(e, v) { this.pe().ccDist[e] = v; this.pe().sujo = true; this.render(); },
+    saldoMudou() { const a = (this.P && this.P.itens && this.P.itens.saldo) || {}, b = this.saldoEdit || {}; return JSON.stringify(Object.keys(a).sort().map((k) => [k, a[k]])) !== JSON.stringify(Object.keys(b).sort().map((k) => [k, b[k]])); },
+    async gravarPrem() {
+      if (!this.podeLancar()) return;
+      const c = this.ciclo(); if (!c) return;
+      const pe = this.pe(), ant = (this.P && this.P.itens) || {}, quem = window.OrionStore.usuario(), agora = new Date().toISOString();
+      const deps = {}; GRUPOS.forEach(([g]) => { deps[g] = this.depDe(g); });
+      const it = Object.assign({}, ant, { cicloId: c.id, deps, inad: pe.inad, ccDist: pe.ccDist, saldo: this.saldoEdit || {}, por: quem, em: agora,
+        historico: (ant.historico || []).concat(ant.em ? [{ em: ant.em, por: ant.por, deps: ant.deps || {}, inad: ant.inad || {}, ccDist: ant.ccDist || {}, saldo: ant.saldo || {} }] : []).slice(-30) });
+      if (c.simulacao) Object.assign(it, { simulacao: true, simulacao_lote: c.simulacao_lote || 'apresentacao-2028' });
+      try {
+        await window.OrionStore.gravar(CHAVE_PREM(c.id), it, (this.P && this.P.versao) || 0);
+        await this.lerPrem();
+        if (window.showToast) window.showToast('Premissas gravadas.', 'success');
+      } catch (e) { if (window.showToast) window.showToast(e.message || String(e), 'error'); }
+      this.render();
+    },
+    sigInad() { return JSON.stringify(Object.keys(this.pe().inad).sort().map((k) => [k, this.inad(k)])); },
+    motivoSemLancar() {
+      const c = this.ciclo(), R = this.R;
+      if (!this.podeLancar()) return 'só a Controladoria (acesso ao Painel da Controladoria) ou administrador lança';
+      if (!c) return 'escolha o ciclo';
+      if (c.situacao === 'fechado') return 'ciclo fechado';
+      if (!this.P || !this.P.versao) return 'grave as Premissas antes (aba Premissas)';
+      if (this.pe().sujo || this.saldoMudou()) return 'há premissas sem gravar (aba Premissas)';
+      if (!R || this.calculando) return 'clique em Calcular';
+      if (R.cicloId !== c.id) return 'calcule de novo para este ciclo';
+      if (R.sigInad !== undefined && R.sigInad !== this.sigInad()) return 'a inadimplência mudou: clique em Calcular de novo';
+      const err = Object.keys(R.emp).filter((e) => R.emp[e].erro);
+      if (err.length) return 'a carteira de ' + err.map((e) => this.nomeEmp(e)).join(', ') + ' não foi lida: calcule de novo';
+      if (!this.D.cad) return 'o cadastro de Departamentos não carregou';
+      return '';
+    },
+    travLanc() { const s = this.travados(); const c = this.ciclo(); try { (window.OrionOrcamentoCalc.mesesFechados(this.D.fech || [], Number(c.ano)) || []).forEach((m) => s.add(m)); } catch (e) { /* sem fechamento */ } return s; },
+    /** Linhas calculadas por departamento × tipo: Map('dep|TIPO' → Map('cc|plano' → m[12] centavos)). A 100%, por centro (parte do parceiro já no centro dele). */
+    montarLanc() {
+      const R = this.R, out = new Map(), emps = Object.keys(R.emp).filter((e) => !R.emp[e].erro), avisos = [];
+      const add = (g, cc, plano, m) => {
+        if (!cc || !m || !m.some((v) => Math.round(v))) return;
+        const tipo = plano.charAt(0) === '1' ? 'RECEITAS' : 'DESPESAS', k = this.depDe(g) + '|' + tipo;
+        if (!out.has(k)) out.set(k, new Map());
+        const mp = out.get(k), kk = cc + '|' + plano, a = mp.get(kk) || z();
+        m.forEach((v, i) => { a[i] += Math.round(Number(v) || 0); });
+        mp.set(kk, a);
+      };
+      emps.forEach((e) => {
+        const rr = this.recebiveisRateados(R, e);
+        new Set(Object.keys(rr.cart).concat(Object.keys(rr.vend))).forEach((cc) => add('rec', cc, PL.rec, K().somaV([rr.cart[cc], rr.vend[cc]])));
+        const I = R.imp && R.imp.emp[e];
+        if (I) Object.entries(I.porCc).forEach(([cc, o]) => { add('imp', cc, PL.pc, o.pc); add('imp', cc, PL.ic, o.ic); });
+        ((R.rep && R.rep.cards) || []).filter((x) => x.emp === e && !x.sociedade).forEach((x) => x.dist.forEach((r) => add('rep', String(r.id), PL.rep, r.m)));
+        const x = this.distEmp(e);
+        if (x && x.regra && !x.d) avisos.push(`${this.nomeEmp(e)}: sem caixa no início do ano, a distribuição não foi lançada`);
+        if (x && x.d && x.regra) { const cc = this.ccDist(e); if (!cc) avisos.push(`${this.nomeEmp(e)}: sem centro para a distribuição`); else { add('dist', cc, PL.dist, x.d.dist); add('dist', cc, PL.aporte, x.d.aporte); } }
+      });
+      return { out, emps: new Set(emps), avisos };
+    },
+    async previaLancar() {
+      const m = this.motivoSemLancar(); if (m) { if (window.showToast) window.showToast(m, 'error'); return; }
+      const c = this.ciclo(), Lc = L(), C2 = window.OrionOrcamentoCalc, cad = this.D.cad, trav = this.travLanc();
+      try { this.D.docs = await Lc.listar(); } catch (e) { /* fica a lista lida */ }
+      const { out, emps, avisos } = this.montarLanc();
+      const ehDasEmps = (cc) => emps.has(this.empDoCc(cc));
+      const abertos = (mm) => (mm || []).reduce((s2, v, i) => s2 + (trav.has(i + 1) ? 0 : Number(v) || 0), 0);
+      const chaves = new Set(out.keys());
+      // documentos do ciclo que já têm linhas do resultado (para zerar o que não vem mais)
+      this.D.docs.filter((d) => d.cicloId === c.id && (d.linhas || []).some((l) => l.origem === 'resultado' && ehDasEmps(l.cc))).forEach((d) => { const v = Lc.valendo(this.D.docs.filter((y) => Lc.chave(y) === Lc.chave(d)))[0]; if (v && v._id === d._id) chaves.add(String(d.departamento.id) + '|' + d.tipo); });
+      const plano = [...chaves].map((k) => {
+        const [dep, tipo] = k.split('|'), linhas = out.get(k) || new Map();
+        const doc = Lc.valendo(this.D.docs.filter((y) => y.cicloId === c.id && String(y.departamento.id) === dep && y.tipo === tipo))[0] || null;
+        const ok = new Map(), bloq = [];
+        linhas.forEach((mm, kk) => { const [cc, pl] = kk.split('|'); if (C2.lancamentoPermitido(cad, dep, cc, pl)) ok.set(kk, mm); else bloq.push({ cc, pl, total: abertos(mm) }); });
+        const atual = doc ? (doc.linhas || []).filter((l) => l.origem === 'resultado' && ehDasEmps(l.cc)).reduce((s2, l) => s2 + abertos(l.m), 0) : 0;
+        const novo = [...ok.values()].reduce((s2, mm) => s2 + abertos(mm), 0);
+        const acao = !ok.size && !atual ? 'nada' : !doc ? 'criar' : doc.status === 'Rascunho' ? 'atualizar' : 'pular';
+        const d = (cad.departamentos || []).find((x) => String(x.id) === dep);
+        return { dep, depNome: d ? d.nome : 'Departamento ' + dep, tipo, doc, ok, bloq, atual, novo, acao };
+      }).sort((a, b) => (a.depNome + a.tipo).localeCompare(b.depNome + b.tipo, 'pt-BR'));
+      this.lanc = { plano, emps, trav, cicloId: c.id };
+      const nomeAcao = { criar: 'Cria em Rascunho', atualizar: 'Atualiza (Rascunho)', pular: 'Não mexe (peça a devolução)', nada: 'Nada a lançar' };
+      const fR = (v) => (v / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const nOk = plano.filter((x) => x.acao === 'criar' || x.acao === 'atualizar').length;
+      const html = `<p style="white-space:normal">Vai para os documentos do ciclo <b>${esc(window.OrionNovoCiclos.rotulo(c))}</b>, na versão que vale de cada departamento e tipo, em linhas "${OBS}" que a área não edita (🔒 RESULTADO). Valores a 100%, por centro (a parte do parceiro no centro dele). ${trav.size ? `Meses de realizado ou fechados (${[...trav].sort((a, b) => a - b).map((x) => MESES[x - 1]).join(', ')}) ficam como estão.` : 'Todos os meses estão abertos.'} Linhas do resultado de antes que não vêm mais ficam zeradas nos meses abertos. Empresas calculadas: ${emps.size}${this.emp ? ' (só a escolhida: as outras empresas não mudam)' : ''}.</p>
+        ${avisos.map((a) => `<div class="onc-aviso is-erro" style="margin:4px 0">${esc(a)}</div>`).join('')}
+        <div class="cc-scroll" style="max-height:50vh"><table class="cc-table"><colgroup><col style="width:180px"><col style="width:90px"><col style="width:150px"><col style="width:120px"><col style="width:120px"><col style="width:110px"><col style="width:170px"><col></colgroup>
+        <thead><tr><th>Departamento</th><th>Tipo</th><th>Documento</th><th class="is-right">Hoje (resultado)</th><th class="is-right">Calculado</th><th class="is-right">Diferença</th><th>O que acontece</th><th>Avisos</th></tr></thead>
+        <tbody>${plano.map((x) => `<tr><td>${esc(x.depNome)}</td><td>${x.tipo === 'RECEITAS' ? 'Receitas' : 'Despesas'}</td><td title="${x.doc ? esc(Lc.nomeVersao(x.doc)) : ''}">${x.doc ? esc(Lc.nomeVersao(x.doc) + ' · ' + x.doc.status) : '–'}</td><td class="is-right">${fR(x.atual)}</td><td class="is-right">${fR(x.novo)}</td><td class="is-right">${x.novo - x.atual ? fR(x.novo - x.atual) : '–'}</td><td>${nomeAcao[x.acao]}</td>
+          <td style="white-space:normal">${x.bloq.length ? `<span style="color:#b91c1c">${x.bloq.length} combinação(ões) não liberada(s) para o departamento no cadastro: ${x.bloq.slice(0, 4).map((b) => esc(b.cc + ' × ' + b.pl)).join(', ')}${x.bloq.length > 4 ? '…' : ''} (${fR(x.bloq.reduce((s2, b) => s2 + b.total, 0))})</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" style="text-align:center;padding:16px">Nada a lançar.</td></tr>'}</tbody></table></div>`;
+      const sim = await window.MlJanela.confirmar({ titulo: 'Lançar no orçamento · prévia', html, botao: nOk ? `Lançar em ${nOk} documento(s)` : 'Ok', largura: 1180 });
+      if (sim && nOk) await this.lancar();
+    },
+    async lancar() {
+      const lc = this.lanc, c = this.ciclo(); if (!lc || !c || lc.cicloId !== c.id || this.lancando) return;
+      this.lancando = true;
+      const B2 = window.OrionBanco, COL = L().COL, agora = new Date().toISOString(), quem = window.OrionStore.usuario(), trav = lc.trav, res = [];
+      const ehDasEmps = (cc) => lc.emps.has(this.empDoCc(cc));
+      for (const x of lc.plano.filter((y) => y.acao === 'criar' || y.acao === 'atualizar')) {
+        try {
+          const id = x.doc ? x.doc._id : `${c.id}_${x.dep}_${x.tipo}`;
+          const s2 = await B2.getDoc(B2.doc(B2.db, COL, id)), atual = s2.exists() ? s2.data() : null;
+          if (x.doc && (!atual || Number(atual.rev) !== Number(x.doc.rev))) throw new Error('o documento mudou depois da prévia (abra a prévia de novo)');
+          if (!x.doc && atual) throw new Error('alguém criou o documento depois da prévia (abra a prévia de novo)');
+          if (atual && atual.status !== 'Rascunho') throw new Error(`situação "${atual.status}"`);
+          const linhas = (atual ? atual.linhas || [] : []).map((l) => Object.assign({}, l, { m: (l.m || []).slice(0, 12) }));
+          const idx = new Map(linhas.map((l, i) => [l.cc + '|' + l.plano, i]));
+          linhas.forEach((l) => { if (l.origem === 'resultado' && ehDasEmps(l.cc) && !x.ok.has(l.cc + '|' + l.plano)) l.m = l.m.map((v, i) => (trav.has(i + 1) ? v : 0)); });
+          let alteradas = 0;
+          x.ok.forEach((m, k) => {
+            const [cc, plano] = k.split('|');
+            if (idx.has(k)) { const l = linhas[idx.get(k)]; l.m = l.m.map((v, i) => (trav.has(i + 1) ? v : m[i])); l.origem = 'resultado'; l.obs = OBS; }
+            else linhas.push({ cc, plano, m: m.map((v, i) => (trav.has(i + 1) ? 0 : v)), obs: OBS, origem: 'resultado' });
+            alteradas++;
+          });
+          const final = linhas.filter((l) => !(l.origem === 'resultado' && !l.m.some((v) => Number(v))));
+          const total = final.reduce((s3, l) => s3 + soma(l.m), 0);
+          const hist = { em: agora, por: quem, acao: 'resultado', de: atual ? atual.status : '', para: 'Rascunho', motivo: 'Lançado por Receitas e resultado', linhas: final.length, total, alteradas };
+          let doc;
+          if (atual) doc = Object.assign({}, atual, { linhas: final, rev: Number(atual.rev || 0) + 1, alterado_em: agora, alterado_por: quem, historico: (atual.historico || []).concat([hist]) });
+          else {
+            const d = (this.D.cad.departamentos || []).find((y) => String(y.id) === x.dep);
+            doc = { cicloId: c.id, ciclo: window.OrionNovoCiclos.rotulo(c), cicloTipo: c.tipo, ano: Number(c.ano), versao: c.versao || '', departamento: { id: d ? d.id : x.dep, nome: x.depNome }, tipo: x.tipo, status: 'Rascunho', linhas: final,
+              origem: { tipo: 'resultado', rotulo: 'Receitas e resultado' }, corte: { realizado_ate: L().mesesRealizado(c), fechado_ate: Math.max(0, ...(window.OrionOrcamentoCalc.mesesFechados(this.D.fech || [], Number(c.ano)) || [])), em: agora },
+              rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem, historico: [Object.assign({}, hist, { acao: 'criar' })] };
+            if (c.simulacao) Object.assign(doc, { simulacao: true, simulacao_lote: c.simulacao_lote || 'apresentacao-2028' });
+          }
+          delete doc._id;
+          await B2.setDoc(B2.doc(B2.db, COL, id), doc);
+          res.push({ dep: x.depNome, tipo: x.tipo, ok: true, total });
+        } catch (e) { res.push({ dep: x.depNome, tipo: x.tipo, ok: false, erro: e.message || String(e) }); }
+      }
+      // registro do lançamento nas premissas do ciclo (relê a versão para não esbarrar)
+      try {
+        const r = await window.OrionStore.ler(CHAVE_PREM(c.id), null), it = Object.assign({}, r.itens || {});
+        it.lancamentos = (it.lancamentos || []).concat([{ em: agora, por: quem, emps: [...lc.emps], docs: res }]).slice(-50);
+        await window.OrionStore.gravar(CHAVE_PREM(c.id), it, r.versao);
+        await this.lerPrem();
+      } catch (e) { res.push({ dep: '(registro nas premissas)', tipo: '', ok: false, erro: e.message || String(e) }); }
+      this.lancando = false; this.lanc = null;
+      if (window.OrionNovoLancamentoApp) window.OrionNovoLancamentoApp.D = null;
+      try { this.D.docs = await L().listar(); } catch (e) { /* fica */ }
+      const okN = res.filter((r) => r.ok).length, erros = res.filter((r) => !r.ok);
+      await window.MlJanela.confirmar({ titulo: 'Lançar no orçamento', html: `<p>${okN} documento(s) lançado(s).</p>${erros.map((r) => `<div class="onc-aviso is-erro" style="margin:4px 0">${esc(r.dep)} ${esc(r.tipo)}: ${esc(r.erro)}</div>`).join('')}`, botao: 'Ok' });
+      this.render();
+    },
+    htmlPremissas() {
+      const c = this.ciclo(), pode = this.podeLancar() && c && c.situacao !== 'fechado', dis = pode ? '' : ' disabled', deps = this.depsAtivos(), cad = this.D.cad;
+      if (!cad) return '<div class="onc-aviso is-erro">O cadastro de Departamentos não carregou: clique em Atualizar.</div>';
+      const planosG = { rec: [PL.rec], imp: [PL.pc, PL.ic], rep: [PL.rep], dist: [PL.dist, PL.aporte] };
+      const linhasDep = GRUPOS.map(([g, t]) => {
+        const dep = this.depDe(g), d = deps.find((x) => String(x.id) === dep), falta = planosG[g].filter((p) => !d || (d.planos || []).indexOf(p) < 0);
+        return `<tr><td style="white-space:normal">${esc(t)}</td><td><select style="height:30px;width:100%"${dis} onchange="OrionNovoResultadoApp.setDepG('${g}', this.value)">${deps.map((x) => `<option value="${esc(x.id)}"${String(x.id) === dep ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></td>
+          <td style="white-space:normal">${falta.length ? `<span style="color:#b91c1c">Plano ${falta.join(', ')} não liberado para o departamento no cadastro (a linha fica fora)</span>` : '<span style="color:#166534">Planos liberados</span>'}</td></tr>`;
+      }).join('');
+      const emps = this.R ? this.empsComDado() : this.empresas().filter((e) => !this.emp || e === this.emp);
+      const CM = window.OrionCaixaMinimo;
+      const linhasEmp = emps.map((e) => {
+        const s0 = this.R && this.R.saldo ? this.saldoIni(e) : null, ccs = this.ccsEmp(e), ccd = this.ccDist(e);
+        const temReg = CM && CM.temVersao && CM.temVersao() && this.R ? !!this.distEmp(e) && !!(this.distEmp(e) || {}).regra : null;
+        return `<tr><td title="${esc(this.nomeEmp(e))}">${esc(e + ' · ' + this.nomeEmp(e))}</td>
+          <td><input type="text" style="height:30px;width:80px" placeholder="0" value="${this.pe().inad[e] != null ? String(this.pe().inad[e]).replace('.', ',') : ''}"${dis} onchange="OrionNovoResultadoApp.setInad('${esc(e)}', this.value)"> %</td>
+          <td><input type="text" style="height:30px;width:110px" placeholder="${s0 && s0.v != null && s0.fonte !== 'digitado' ? Math.round(s0.v / 100000).toLocaleString('pt-BR') : ''}" value="${this.saldoEdit[e] != null ? (this.saldoEdit[e] / 100000).toLocaleString('pt-BR') : ''}"${dis} onchange="OrionNovoResultadoApp.setSaldo('${esc(e)}', this.value)"> <span class="onc-mini">${this.saldoEdit[e] != null ? 'digitado' : s0 && s0.v != null ? 'Sienge' : this.R ? 'sem saldo' : 'calcule para ver o Sienge'}</span></td>
+          <td>${temReg === false ? '<span class="onc-mini">sem regra de distribuição</span>' : `<select style="height:30px;width:100%"${dis} onchange="OrionNovoResultadoApp.setCcDist('${esc(e)}', this.value)">${ccs.map((cc) => `<option value="${esc(cc)}"${cc === ccd ? ' selected' : ''}>${esc(cc + ' · ' + (this.nomeCc(cc) || ''))}</option>`).join('')}</select>`}</td></tr>`;
+      }).join('');
+      const P = this.P || {}, it = P.itens || {}, sujo = this.pe().sujo || this.saldoMudou();
+      const lancs = (it.lancamentos || []).slice(-5).reverse();
+      return `<div class="onc-mini" style="margin-bottom:8px;white-space:normal">Premissas do ciclo, gravadas para todos (Controladoria). Inadimplência vazia = 0%: reduz o que a carteira recebe (e, com isso, impostos, repasse e distribuição); trocar pede Calcular de novo. O caixa no início do ano vazio usa o saldo de hoje no Sienge. O centro da distribuição recebe a distribuição de lucro e o aporte de cada empresa.</div>
+        ${P.erro ? `<div class="onc-aviso is-erro">${esc(P.erro)}</div>` : ''}
+        <div class="cc-scroll" style="margin-bottom:12px"><table class="cc-table"><colgroup><col><col style="width:260px"><col style="width:360px"></colgroup><thead><tr><th>Linha que vai para o orçamento</th><th>Departamento (documento do ciclo)</th><th>Cadastro de Departamentos</th></tr></thead><tbody>${linhasDep}</tbody></table></div>
+        <div class="cc-scroll" style="max-height:46vh"><table class="cc-table"><colgroup><col><col style="width:140px"><col style="width:230px"><col style="width:360px"></colgroup><thead><tr><th>Empresa</th><th>Inadimplência</th><th>Caixa no início do ano (R$ mil)</th><th>Centro da distribuição</th></tr></thead><tbody>${linhasEmp || '<tr><td colspan="4" style="text-align:center;padding:14px">Calcule para ver as empresas.</td></tr>'}</tbody></table></div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">${pode ? `<button type="button" class="btn btn-primary" style="height:40px" onclick="OrionNovoResultadoApp.gravarPrem()"${sujo || !P.versao ? '' : ' disabled'}>Gravar premissas</button>` : '<span class="onc-mini">Só a Controladoria ou administrador grava as premissas.</span>'}
+          <span class="onc-mini">${sujo ? '<b style="color:#b45309">Há alterações sem gravar.</b> ' : ''}${it.em ? `Gravadas por ${esc(it.por || '')} em ${esc(new Date(it.em).toLocaleString('pt-BR'))}.` : 'Ainda não gravadas (os padrões aparecem acima).'}</span></div>
+        ${lancs.length ? `<div class="onc-mini" style="margin-top:10px;white-space:normal"><b>Últimos lançamentos:</b> ${lancs.map((l) => `${esc(new Date(l.em).toLocaleString('pt-BR'))} por ${esc(l.por || '')} (${(l.docs || []).filter((d) => d.ok).length} documento(s)${(l.docs || []).some((d) => !d.ok) ? ', com erro' : ''})`).join(' · ')}</div>` : ''}`;
     },
 
     htmlProxima(aba) {

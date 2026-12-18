@@ -64,6 +64,8 @@
   const valendo = (docs) => [...mapaValendo(docs).values()];
   const ehValendo = (x, docs) => { const v = mapaValendo((docs || []).filter((y) => chave(y) === chave(x))).get(chave(x)); return !!v && v._id === x._id; };
   const versoes = (docs, k) => (docs || []).filter((x) => chave(x) === k).sort((a, b) => (Number(a.versao_n) || 1) - (Number(b.versao_n) || 1));
+  // linhas lançadas por outra tela, que a área não edita: folha (Quadro de pessoal) e Receitas e resultado (18/12/2026)
+  const TRAVA_ORIGEM = { pessoas: 1, resultado: 1 };
   const SELO_VAL = '<span title="Esta é a versão que entra nas leituras do orçamento" style="display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VALENDO</span>';
 
   /** Meses do forecast que já são realizado: o N de "N+M". */
@@ -832,10 +834,10 @@
         const k = l.cc + '|' + l.plano, la = ant.get(k), lg = grav.get(k);
         const nc = this.nomeCc(l.cc), np = this.nomePl(l.plano);
         const vis = !q || `${l.cc} ${nc} ${l.plano} ${np} ${l.obs || ''}`.toLowerCase().indexOf(q) >= 0;
-        const fol = l.origem === 'pessoas', podeL = pode && !fol; // folha lançada pelo Quadro de pessoas: a área não edita
+        const fol = TRAVA_ORIGEM[l.origem], podeL = pode && !fol; // folha lançada pelo Quadro de pessoas: a área não edita
         const cels = l.m.map((v, m) => `<td class="${this.classeCel(l, m, la, lg, trav)}" id="nlc-c-${i}-${m}">${this.htmlAnt(l, m, la, trav)}<input class="nlc-v" data-i="${i}" data-m="${m}" value="${v ? C().fmtReais(v) : ''}"${!podeL || trav.has(m + 1) ? ' disabled' : ''}
           onchange="OrionNovoLancamentoApp.setValor(${i},${m},this.value)" onkeydown="OrionNovoLancamentoApp.tecla(event,${i},${m})" onpaste="OrionNovoLancamentoApp.colar(event,${i},${m})" onfocus="this.select()">${podeL && !trav.has(m + 1) ? '<span class="nlc-alca" title="Arraste para copiar este valor nas células seguintes"></span>' : ''}</td>`).join('');
-        return `<tr data-linha="${i}"${vis ? '' : ' style="display:none"'}><td class="nlc-nome" title="${esc(l.cc + ' ' + nc)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})"><b>${esc(l.cc)}</b> ${esc(nc)}</td><td class="nlc-nome" title="${esc(l.plano + ' ' + np)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})">${fol ? '<span title="Folha calculada e lançada por Pessoas pelo Quadro de pessoas: só Pessoas muda" style="display:inline-block;padding:0 6px;margin-right:4px;border-radius:999px;background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;font-size:0.62rem;font-weight:700">🔒 FOLHA</span>' : ''}<b>${esc(l.plano)}</b> ${esc(np)}</td>${cels}
+        return `<tr data-linha="${i}"${vis ? '' : ' style="display:none"'}><td class="nlc-nome" title="${esc(l.cc + ' ' + nc)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})"><b>${esc(l.cc)}</b> ${esc(nc)}</td><td class="nlc-nome" title="${esc(l.plano + ' ' + np)} · clique para ver a linha" onclick="OrionNovoLancamentoApp.painelLinha(${i})">${fol ? (l.origem === 'resultado' ? '<span title="Calculado e lançado pela Controladoria em Receitas e resultado (carteira, vendas, impostos, repasse, distribuição): só lá muda" style="display:inline-block;padding:0 6px;margin-right:4px;border-radius:999px;background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;font-size:0.62rem;font-weight:700">🔒 RESULTADO</span>' : '<span title="Folha calculada e lançada por Pessoas pelo Quadro de pessoas: só Pessoas muda" style="display:inline-block;padding:0 6px;margin-right:4px;border-radius:999px;background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;font-size:0.62rem;font-weight:700">🔒 FOLHA</span>') : ''}<b>${esc(l.plano)}</b> ${esc(np)}</td>${cels}
           <td class="is-right" id="nlc-t-${i}">${C().fmtReais(C().somaMeses(l.m))}</td>
           ${temAnt ? `<td class="is-right ${this.classeDif(l, la)}" id="nlc-d-${i}">${this.txtDif(l, la)}</td>` : ''}
           <td class="is-cel"><input class="nlc-obs" value="${esc(l.obs || '')}"${podeL ? '' : ' disabled'} onchange="OrionNovoLancamentoApp.setObs(${i}, this.value)"></td>
@@ -899,7 +901,7 @@
     },
     async remover(i) {
       const l = this.ed.linhas[i];
-      if (!l || l.origem === 'pessoas') return;
+      if (!l || TRAVA_ORIGEM[l.origem]) return;
       const trav = this.travados(this.aberto);
       if (l.m.some((v, m) => v && trav.has(m + 1))) return toast('A linha tem valor em mês travado e não pode ser removida.', 'error');
       if (!(await confirmar({ titulo: 'Remover linha', texto: `Remover ${l.cc} + ${l.plano} (${C().fmtReais(C().somaMeses(l.m))})?`, botao: 'Remover', perigo: true }))) return;
@@ -911,7 +913,7 @@
     async distribuir(i) {
       const l = this.ed.linhas[i], trav = this.travados(this.aberto);
       const abertos = MESES.map((_, m) => m).filter((m) => !trav.has(m + 1));
-      if (!l || l.origem === 'pessoas' || !abertos.length) return;
+      if (!l || TRAVA_ORIGEM[l.origem] || !abertos.length) return;
       const v = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Distribuir nos meses', texto: `${l.cc} + ${l.plano}: o valor é dividido igualmente nos ${abertos.length} meses abertos (os centavos que sobram vão para o último).`, rotulo: 'Total a distribuir (R$)', botao: 'Distribuir' }) : window.prompt('Total a distribuir (R$)');
       if (v == null) return;
       if (!C().numeroValido(v)) return toast(`"${v}" não é um número.`, 'error');
@@ -929,10 +931,10 @@
         tr.style.display = !q || `${l.cc} ${this.nomeCc(l.cc)} ${l.plano} ${this.nomePl(l.plano)} ${l.obs || ''}`.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
       });
     },
-    setObs(i, v) { if (this.ed.linhas[i] && this.ed.linhas[i].origem !== 'pessoas') { this.ed.linhas[i].obs = String(v || ''); this.sujo = true; } },
+    setObs(i, v) { if (this.ed.linhas[i] && !TRAVA_ORIGEM[this.ed.linhas[i].origem]) { this.ed.linhas[i].obs = String(v || ''); this.sujo = true; } },
     setValor(i, m, valor) {
       const l = this.ed.linhas[i];
-      if (!l || l.origem === 'pessoas' || this.travados(this.aberto).has(m + 1)) return;
+      if (!l || TRAVA_ORIGEM[l.origem] || this.travados(this.aberto).has(m + 1)) return;
       const inp = document.querySelector(`.nlc-grade input[data-i="${i}"][data-m="${m}"]`);
       if (!C().numeroValido(valor)) {
         if (inp) { inp.value = l.m[m] ? C().fmtReais(l.m[m]) : ''; inp.style.outline = '2px solid #dc2626'; inp.title = `"${valor}" não é um número: ficou o valor anterior.`; }
@@ -1088,7 +1090,7 @@
       cels.forEach(([i, m]) => { const td = document.getElementById(`nlc-c-${i}-${m}`); if (td) td.classList.add(cls); });
     },
     limparMarcas() { this.pintar('nlc-sel', []); this.pintar('nlc-fill', []); },
-    editavel(i, m) { return !this.motivoSemEdicao(this.aberto) && !this.travados(this.aberto).has(m + 1) && !!this.ed.linhas[i] && this.ed.linhas[i].origem !== 'pessoas'; },
+    editavel(i, m) { return !this.motivoSemEdicao(this.aberto) && !this.travados(this.aberto).has(m + 1) && !!this.ed.linhas[i] && !TRAVA_ORIGEM[this.ed.linhas[i].origem]; },
     preencher(f) {
       const cels = this.faixaFill().filter(([i, m]) => !(i === f.i && m === f.m));
       this.pintar('nlc-fill', []);
