@@ -13576,7 +13576,7 @@ div.cem-previa { white-space: normal; }
 .resumo-velocimetro { padding-block: 0.45rem; }
 .resumo-velocimetro h3 { margin-bottom: 0.1rem; }
 /* 18/12/2026: velocímetros menores para o relatório caber numa página. */
-.resumo-velocimetro svg { display: block; width: 100%; max-width: 13rem; margin: 0 auto; overflow: visible; }
+.resumo-velocimetro svg { display: block; width: 100%; max-width: 15.5rem; margin: 0 auto; overflow: visible; }
 .resumo-velocimetro .resumo-aviso { margin-top: 0.15rem; font-size: 0.62rem; }
 .resumo-scroll { max-height: 24rem; overflow: auto; }
 /* Relatório do Resumo (18/12/2026): mês de referência, Análise/Diretoria/Parceiro e PDF. */

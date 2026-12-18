@@ -333,8 +333,32 @@
     const faixaEscondida = faixa.hidden;
     faixa.hidden = false; // o PDF sempre leva a faixa com obra e mês
     conteudo.classList.add('resumo-imprimindo');
+    // O gerador de imagem desenha mal os velocímetros (SVG): troca cada um por uma imagem do mesmo tamanho.
+    const trocados = [];
     try {
-      await new Promise(r => setTimeout(r, 50));
+      for (const svg of conteudo.querySelectorAll('.resumo-velocimetro svg')) {
+        const r = svg.getBoundingClientRect();
+        if (!r.width) continue;
+        const copia = svg.cloneNode(true);
+        copia.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        copia.setAttribute('width', r.width * 2);
+        copia.setAttribute('height', r.height * 2);
+        copia.querySelectorAll('text').forEach(t => { if (!t.getAttribute('font-family')) t.setAttribute('font-family', 'Arial, Helvetica, sans-serif'); });
+        const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copia));
+        const img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = url; });
+        const tela = document.createElement('canvas');
+        tela.width = Math.round(r.width * 2);
+        tela.height = Math.round(r.height * 2);
+        tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+        const foto = document.createElement('img');
+        foto.src = tela.toDataURL('image/png');
+        foto.style.cssText = 'display:block;margin:0 auto;width:' + r.width + 'px;height:' + r.height + 'px';
+        svg.replaceWith(foto);
+        trocados.push([foto, svg]);
+      }
+    } catch (erro) { console.error('Falha ao preparar os velocímetros para o PDF', erro); }
+    try {
+      await new Promise(r => setTimeout(r, 80));
       const cv = await window.html2canvas(conteudo, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
         windowWidth: Math.max(1400, conteudo.scrollWidth) });
       // Uma página A4 em pé: a imagem do relatório é reduzida para caber inteira (pedido da Isabella, 18/12/2026).
@@ -362,6 +386,7 @@
       console.error('Falha ao gerar o PDF do resumo', erro);
       infoPdf.textContent = 'Não foi possível gerar o PDF.';
     } finally {
+      for (const [foto, svg] of trocados) foto.replaceWith(svg);
       conteudo.classList.remove('resumo-imprimindo');
       faixa.hidden = faixaEscondida;
       botaoPdf.disabled = false;

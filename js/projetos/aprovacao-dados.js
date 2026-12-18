@@ -56,7 +56,7 @@
     card.append(h);
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '-50 -14 320 148'); // folga em cima e dos lados: o rótulo do marcador não corta no PDF
+    svg.setAttribute('viewBox', '-34 -14 288 148'); // folga em cima e dos lados: o rótulo do marcador não corta no PDF
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', titulo + ': ' + (Number.isFinite(valor) ? formato(valor) : 'sem dado'));
     const ponto = fracao => {
