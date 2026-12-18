@@ -39,6 +39,17 @@
     fechado: { nome: 'Fechado', cls: 'is-fechado' }
   };
   const TIPOS = { orcamento: 'Orçamento', forecast: 'Forecast' };
+  /** O que cada situação quer dizer e o próximo passo (botão na lista). */
+  const SIT_FRASE = {
+    planejado: 'As áreas ainda não veem este ciclo',
+    aberto: 'As áreas lançam e enviam para aprovação',
+    em_aprovacao: 'Ninguém edita; só os gerentes e diretores aprovam',
+    fechado: 'Somente leitura'
+  };
+  const AVANCO = {
+    planejado: { para: 'aberto', botao: 'Abrir para as áreas', frase: 'as áreas passam a ver o ciclo e a lançar.' },
+    aberto: { para: 'em_aprovacao', botao: 'Encerrar lançamentos', frase: 'as áreas não editam mais; só os gerentes e diretores aprovam o que foi enviado.' }
+  };
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -153,7 +164,7 @@
   .onc-aviso { padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 0.82rem; }
   .onc-aviso.is-erro { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
   .onc-aviso.is-info { background: #f0fdf4; color: #14532d; border: 1px solid #bbf7d0; }
-  .onc-table col.c-sit { width: 120px; } .onc-table col.c-tipo { width: 96px; } .onc-table col.c-ano { width: 64px; }
+  .onc-table col.c-sit { width: 150px; } .onc-avanca { display: block; margin: 4px auto 0; height: 26px; padding: 0 8px; font-size: 0.68rem; white-space: nowrap; } .onc-table col.c-tipo { width: 96px; } .onc-table col.c-ano { width: 64px; }
   .onc-table col.c-etapa { width: 210px; } .onc-table col.c-per { width: 190px; } .onc-table col.c-dep { width: 70px; }
   .onc-table col.c-atu { width: 150px; } .onc-table col.c-acoes { width: 264px; }
   .onc-table td.tvig-acoes { overflow: visible; }
@@ -318,7 +329,7 @@
         <td class="onc-duas" title="${esc(rotulo(c))}"><b>${esc(c.nome || auto)}</b>${c.nome ? `<span class="onc-mini">${esc(auto)}</span>` : ''}${c.observacao ? `<span class="onc-mini" title="${esc(c.observacao)}">${esc(c.observacao)}</span>` : ''}</td>
         <td>${esc(TIPOS[c.tipo] || c.tipo)}${c.tipo === 'forecast' ? `<span class="onc-mini">${esc(c.versao || '')}</span>` : (c.versao ? `<span class="onc-mini">${esc(c.versao)}</span>` : '')}</td>
         <td class="is-center">${esc(c.ano)}</td>
-        <td class="is-center"><span class="onc-selo ${s.cls}">${esc(s.nome)}</span></td>
+        <td class="is-center"><span class="onc-selo ${s.cls}" title="${esc(SIT_FRASE[c.situacao] || '')}">${esc(s.nome)}</span>${pode && AVANCO[c.situacao] && !c.excluido ? `<button type="button" class="btn btn-outline onc-avanca" title="${esc(AVANCO[c.situacao].frase)}" onclick="event.stopPropagation();OrionNovoCiclosApp.avancar('${id}')">${esc(AVANCO[c.situacao].botao)}</button>` : ''}</td>
         <td class="onc-duas">${this.etapaHtml(c, hoje)}</td>
         <td>${dataBr(inicioCiclo(c))} a ${dataBr(fimCiclo(c))}</td>
         <td class="is-center" title="${esc((c.departamentos || []).map((d) => this.nomeDep(d)).join(', '))}">${nDeps}</td>
@@ -407,8 +418,6 @@
       const ro = ed.modo === 'ver';
       const dis = ro ? ' disabled' : '';
       const tit = ed.modo === 'novo' ? 'Novo ciclo' : ed.modo === 'copiar' ? 'Novo forecast a partir de ' + rotulo(this.ciclo(ed.origem)) : ed.modo === 'editar' ? 'Editar ciclo' : rotulo(d);
-      const sitOpts = Object.keys(SITUACOES).filter((k) => k !== 'fechado' || d.situacao === 'fechado')
-        .map((k) => `<option value="${k}"${d.situacao === k ? ' selected' : ''}>${SITUACOES[k].nome}</option>`).join('');
       const etapas = ETAPAS.map((e) => {
         const x = (d.etapas && d.etapas[e.chave]) || {};
         const dias = x.inicio && x.fim ? diasEntre(x.inicio, x.fim) : null;
@@ -446,7 +455,7 @@
             <label class="onc-campo">Ano<input type="number" min="2020" max="2100" step="1" value="${esc(d.ano)}"${dis} oninput="OrionNovoCiclosApp.setCampo('ano', this.value)"></label>
             <label class="onc-campo">Versão<input type="text" maxlength="20" value="${esc(d.versao || '')}" placeholder="${d.tipo === 'forecast' ? 'ex.: 3+9' : 'opcional (ex.: V2)'}"${dis} oninput="OrionNovoCiclosApp.setCampo('versao', this.value)"><span class="onc-dica">${d.tipo === 'forecast' ? 'meses realizados + meses de forecast (somam 12)' : '&nbsp;'}</span></label>
             <label class="onc-campo">Nome (opcional)<input type="text" maxlength="60" value="${esc(d.nome || '')}" placeholder="${esc(rotulo(Object.assign({}, d, { nome: '' })))}"${dis} oninput="OrionNovoCiclosApp.setCampo('nome', this.value)"><span class="onc-dica">sem nome, aparece "${esc(rotulo(Object.assign({}, d, { nome: '' })))}"</span></label>
-            <label class="onc-campo">Situação<select${dis || (d.situacao === 'fechado' ? ' disabled' : '')} onchange="OrionNovoCiclosApp.setCampo('situacao', this.value)">${sitOpts}</select><span class="onc-dica">Fechar e reabrir ficam nos botões da lista</span></label>
+            <div class="onc-campo">Situação<span style="height:40px;display:flex;align-items:center"><span class="onc-selo ${(SITUACOES[d.situacao] || SITUACOES.planejado).cls}">${esc((SITUACOES[d.situacao] || SITUACOES.planejado).nome)}</span></span><span class="onc-dica">${esc(SIT_FRASE[d.situacao] || SIT_FRASE.planejado)}${ed.modo === 'ver' ? '' : '. Muda pelos botões da lista'}</span></div>
           </div>
           <div class="onc-secao">Etapas e prazos</div>
           <div class="cc-scroll onc-etapas" style="max-height:none">
@@ -621,6 +630,29 @@
       novo.historico = [{ em, por: q.por, porNome: q.porNome, acao: origem ? 'Copiou' : 'Criou', campo: '', antes: '', depois: rotulo(novo),
         motivo: origem ? 'Copiado de ' + rotulo(origem) + ' (datas +1 mês)' : '' }];
       await this.executar((lista) => { lista.push(novo); return 'Ciclo ' + rotulo(novo) + ' criado.'; });
+    },
+
+    // ---------- avançar a situação (18/12/2026, decisão do Marcelo: a situação não é escolhida no cadastro) ----------
+
+    async avancar(id) {
+      const c = this.ciclo(id), a = c && AVANCO[c.situacao];
+      if (!a || !this.podeEditar() || somenteLeitura(c)) return;
+      const ok = window.MlJanela ? await window.MlJanela.confirmar({ titulo: a.botao, texto: `${rotulo(c)}: ${a.frase}`, botao: a.botao })
+        : window.confirm(`${rotulo(c)}: ${a.frase}`);
+      if (!ok) return;
+      const q = quem(), em = new Date().toISOString();
+      try {
+        this.aviso = await this.gravarLista((lista) => {
+          const x = lista.find((y) => y.id === id);
+          if (!x || x.situacao !== c.situacao || somenteLeitura(x)) throw new Error('A situação do ciclo mudou. Clique em Atualizar.');
+          const antes = SITUACOES[x.situacao].nome;
+          x.situacao = a.para;
+          x.atualizadoEm = em; x.atualizadoPor = q.por; x.atualizadoPorNome = q.porNome;
+          x.historico = (x.historico || []).concat([{ em, por: q.por, porNome: q.porNome, acao: a.botao, campo: 'Situação', antes, depois: SITUACOES[a.para].nome, motivo: '' }]);
+          return `Ciclo ${rotulo(x)}: ${SITUACOES[a.para].nome}. ${a.frase}`;
+        });
+      } catch (e) { this.aviso = (e && e.message) || String(e); }
+      this.render();
     },
 
     // ---------- fechar, reabrir, excluir, histórico ----------
