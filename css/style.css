@@ -13556,6 +13556,44 @@ div.cem-previa { white-space: normal; }
   .orcamento-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* Aprovação: cabeçalho do painel Gerenciamento de Projetos, no layout do Power BI. */
+.aprov-painel-topo {
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px solid var(--color-primary, #105436);
+}
+.aprov-painel-titulo {
+  margin: 0 0 0.6rem;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #0f2a1d;
+}
+.aprov-painel-abas { justify-content: center; margin-bottom: 0.9rem; }
+.aprov-painel-abas .ml-tab { text-transform: uppercase; letter-spacing: 0.03em; }
+.aprov-painel-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.aprov-painel-filtros .form-group { margin: 0; flex: 0 1 30rem; min-width: min(20rem, 100%); }
+.aprov-painel-filtros select { width: 100%; background: #fffbea; }
+.aprov-painel-atualizado { margin: 0; font-size: 0.78rem; font-style: italic; color: #52655a; }
+.aprov-painel-vazio {
+  padding: 2rem 1.25rem;
+  text-align: center;
+  color: #52655a;
+  background: var(--color-white, #fff);
+  border: 1px dashed #c8ddcf;
+  border-radius: var(--border-radius-md, 8px);
+}
+.aprov-painel-vazio h3 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--color-primary, #105436); }
+.aprov-painel-vazio p { margin: 0; }
+
 /* Remessa avulsa (27/11/2026): tela no padrão do Integra. */
 #remessa-avulsa-root { display: flex; flex-direction: column; gap: 12px; }
 .remav-painel { background: #fff; border: 1px solid #e6eeea; border-radius: 14px; padding: 14px 16px 10px; box-shadow: 0 1px 2px rgba(16, 84, 54, 0.04); }

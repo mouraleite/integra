@@ -1,9 +1,5 @@
 (() => {
   const obra = document.getElementById('projetos-planejamento-obra');
-  const planningButton = document.getElementById('projetos-aprovacao-abrir-planejamento');
-  const budgetButton = document.getElementById('projetos-aprovacao-abrir-orcamento');
-  const planning = document.getElementById('projetos-aprovacao-planejamento');
-  const budget = document.getElementById('projetos-aprovacao-orcamento');
   const consultar = document.getElementById('projetos-orcamento-consultar');
   const sheets = document.getElementById('projetos-orcamento-planilha');
   const status = document.getElementById('projetos-orcamento-status');
@@ -18,18 +14,6 @@
   const currency = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
   const codes = new Intl.Collator('pt-BR', {numeric: true});
   let request = 0;
-
-  function showBudget(active) {
-    planningButton.classList.toggle('btn-primary', !active);
-    planningButton.classList.toggle('btn-secondary', active);
-    budgetButton.classList.toggle('btn-primary', active);
-    budgetButton.classList.toggle('btn-secondary', !active);
-    planning.hidden = active;
-    budget.hidden = !active;
-    planningButton.setAttribute('aria-pressed', String(!active));
-    budgetButton.setAttribute('aria-pressed', String(active));
-    if (active && !obra.value) status.textContent = 'Selecione uma obra para consultar o orçamento.';
-  }
 
   function clearItems() {
     table.hidden = true;
@@ -203,15 +187,13 @@
     }
   }
 
-  planningButton.addEventListener('click', () => showBudget(false));
-  budgetButton.addEventListener('click', () => showBudget(true));
   obra.addEventListener('change', () => {
     request += 1;
     consultar.disabled = !obra.value;
     sheets.options.length = 1;
     sheets.disabled = true;
     clearItems();
-    status.textContent = obra.value ? '' : 'Selecione uma obra para consultar o orçamento.';
+    status.textContent = obra.value ? '' : 'Selecione um projeto para consultar o orçamento.';
   });
   consultar.addEventListener('click', async () => {
     if (!obra.value || !window.hasCrmPerm('mod_projetos')) return;

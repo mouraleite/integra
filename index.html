@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=80fe559fe4">
+  <link rel="stylesheet" href="css/style.css?v=d069e9bbe8">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4408,20 +4408,33 @@ Promitente comprador(a)</textarea>
       </section>
 
       <section id="tab-projetos-aprovacao" class="tab-pane" style="display: none;">
-        <div class="search-filter-panel">
-          <div class="form-group">
-            <label for="projetos-planejamento-obra">Obra</label>
-            <select id="projetos-planejamento-obra" form="projetos-planejamento-filtro" required disabled>
-              <option value="">Selecione a obra</option>
-            </select>
+        <header class="aprov-painel-topo">
+          <h2 class="aprov-painel-titulo">Gerenciamento de Projetos</h2>
+          <div class="ml-tabs aprov-painel-abas" role="tablist" aria-label="Painéis de Aprovação">
+            <button id="projetos-aprovacao-abrir-consolidado" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-aprovacao-consolidado" data-painel="consolidado">Consolidado</button>
+            <button id="projetos-aprovacao-abrir-resumo" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-aprovacao-resumo" data-painel="resumo">Resumo do projeto</button>
+            <button id="projetos-aprovacao-abrir-orcamento" type="button" role="tab" class="ml-tab" aria-selected="false" aria-controls="projetos-aprovacao-orcamento" data-painel="orcamento">Orçamento</button>
+            <button id="projetos-aprovacao-abrir-planejamento" type="button" role="tab" class="ml-tab is-active" aria-selected="true" aria-controls="projetos-aprovacao-planejamento" data-painel="planejamento">Planejamento</button>
           </div>
-        </div>
-        <div class="planejamento-filtros-tarefas" role="group" aria-label="Painéis de Aprovação">
-          <button id="projetos-aprovacao-abrir-planejamento" type="button" class="btn btn-primary btn-sm" aria-pressed="true" aria-controls="projetos-aprovacao-planejamento">Planejamento</button>
-          <button id="projetos-aprovacao-abrir-orcamento" type="button" class="btn btn-secondary btn-sm" aria-pressed="false" aria-controls="projetos-aprovacao-orcamento">Orçamento</button>
-        </div>
-        <div id="projetos-aprovacao-planejamento">
-          <h2>Planejamento</h2>
+          <div class="aprov-painel-filtros">
+            <div class="form-group">
+              <label for="projetos-planejamento-obra">Selecione o projeto</label>
+              <select id="projetos-planejamento-obra" form="projetos-planejamento-filtro" required disabled>
+                <option value="">Todos</option>
+              </select>
+            </div>
+            <p id="projetos-aprovacao-atualizado" class="aprov-painel-atualizado" aria-live="polite"></p>
+          </div>
+        </header>
+        <section id="projetos-aprovacao-consolidado" class="aprov-painel-vazio" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-consolidado" hidden>
+          <h3>Consolidado</h3>
+          <p>Em construção: visão de todos os projetos em Aprovação, como no painel do Power BI.</p>
+        </section>
+        <section id="projetos-aprovacao-resumo" class="aprov-painel-vazio" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-resumo" hidden>
+          <h3>Resumo do projeto</h3>
+          <p>Em construção: indicadores e próximas atividades do projeto selecionado.</p>
+        </section>
+        <div id="projetos-aprovacao-planejamento" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-planejamento">
           <form id="projetos-planejamento-filtro" class="search-filter-panel">
             <button class="btn btn-primary" type="submit" disabled>Consultar planejamento</button>
           </form>
@@ -4481,8 +4494,7 @@ Promitente comprador(a)</textarea>
             </div>
           </section>
         </div>
-        <div id="projetos-aprovacao-orcamento" hidden>
-          <h2>Orçamento</h2>
+        <div id="projetos-aprovacao-orcamento" role="tabpanel" aria-labelledby="projetos-aprovacao-abrir-orcamento" hidden>
           <div class="planejamento-filtros-tarefas">
             <button id="projetos-orcamento-consultar" class="btn btn-primary" type="button" disabled>Consultar orçamento</button>
             <label for="projetos-orcamento-planilha">Planilha
@@ -9735,7 +9747,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
   <script defer src="js/projetos/planejamento.js?v=af654f8069"></script>
-  <script defer src="js/projetos/orcamento.js?v=24cfa2b0e8"></script>
+  <script defer src="js/projetos/orcamento.js?v=0bcc6e66f3"></script>
+  <script defer src="js/projetos/aprovacao.js?v=06b600ab3b"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
   <script defer src="js/nucleo/app.js?v=348335d9bd"></script>
