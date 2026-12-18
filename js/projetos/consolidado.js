@@ -131,6 +131,12 @@
     const linha = p.linha;
     while (linha.cells.length > 4) linha.deleteCell(4);
     const r = p.resultado;
+    if (r?.semPlanejamento && C.soComPlanejamento && p.grupo === 'CONCLUIDO') {
+      // Doação: concluído sem planejamento na unidade 10 aparece em branco, como no Power BI.
+      preencherMarcos(linha, p, null);
+      for (let i = 0; i < 5; i++) linha.insertCell();
+      return;
+    }
     if (!r || r.erro || r.semPlanejamento || r.carregando) {
       preencherMarcos(linha, p, null);
       const c = linha.insertCell();
