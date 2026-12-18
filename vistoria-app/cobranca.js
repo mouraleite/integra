@@ -422,12 +422,16 @@
   }
   const tituloBase = (t) => String(t || "").replace(/^B-/, "").split("-")[0];
   const semEspaco = (t) => dobraUp(t).replace(/[^A-Z0-9]/g, "");
+  const perdeuNex = (l) => !!(l.lost_pay_iso && String(l.lost_pay_iso) > String(l.date || ""));
+  const pesoNex = (l) => (perdeuNex(l) ? 0 : 4) + (/ENTREGUE/i.test(String(l.status || "")) && l.delivered_at ? 2 : 0) + (l.ar_digital ? 1 : 0);
   function lerNex(c, linhas) {
     const minhas = (linhas || []).filter((l) => tituloBase(l.titulo) === c.titulo || (l.unit_label && c.unidades.some((u) => semEspaco(l.unit_label).indexOf(semEspaco(u)) >= 0)))
-      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      .sort((a, b) => String(b.date || "").slice(0, 10).localeCompare(String(a.date || "").slice(0, 10)) || pesoNex(b) - pesoNex(a));
     if (!minhas.length) return { tem: false, texto: "Nenhuma NEX enviada para este título." };
-    const l = minhas[0], d = String(l.date || "").slice(0, 10);
-    if (l.lost_pay_iso && String(l.lost_pay_iso) > String(l.date || "")) return { tem: false, texto: `NEX de ${dataBr(d)} perdeu a validade: o cliente pagou depois do envio.` };
+    // 18/12/2026: com mais de uma carta, vale a mais recente que ainda não perdeu a validade.
+    const valida = minhas.find((x) => !perdeuNex(x));
+    const l = valida || minhas[0], d = String(l.date || "").slice(0, 10);
+    if (perdeuNex(l)) return { tem: false, texto: `NEX de ${dataBr(d)} perdeu a validade: o cliente pagou depois do envio.` };
     const entregue = /ENTREGUE/i.test(String(l.status || "")) && l.delivered_at;
     if (entregue) {
       const de = String(l.delivered_at).slice(0, 10);
@@ -459,10 +463,15 @@
     try {
       const sb = await supa();
       const q = (p) => Promise.resolve(p).then((r) => { if (r.error) throw new Error(r.error.message); return r.data || []; });
+      // 18/12/2026: a NEX, a vistoria e a construção podem estar gravadas com outro código de cliente
+      // (cessão, co-titular). Busca pelo cliente OU pelo título; o filtro fino fica no lerNex/lerConstrucao.
+      const limpo = (v) => String(v || "").replace(/[^0-9A-Za-z-]/g, "");
+      const cid = limpo(c.cid), tit = limpo(c.titulo);
+      const ou = (col) => tit ? `customer_id.eq.${cid},${col}.eq.${tit},${col}.like.${tit}-*,${col}.like.B-${tit}*` : `customer_id.eq.${cid}`;
       const [nex, checks, vists, peds, base] = await Promise.all([
-        q(sb.from("nex_letters").select("titulo, unit_label, date, status, delivered_at, lost_pay_iso, ar_digital").eq("customer_id", c.cid)),
-        q(sb.from("construction_checks").select("stage, date, criado_em, unidade, titulo_key, file_path").eq("customer_id", c.cid)),
-        q(sb.from("vistorias").select("status, estagio:respostas_formulario->>estagioObra, unidade, titulo, titulo_key, closed_at, requested_at, criado_em").eq("customer_id", c.cid)),
+        q(sb.from("nex_letters").select("titulo, unit_label, date, status, delivered_at, lost_pay_iso, ar_digital").or(ou("titulo"))),
+        q(sb.from("construction_checks").select("stage, date, criado_em, unidade, titulo_key, file_path").or(ou("titulo_key"))),
+        q(sb.from("vistorias").select("status, estagio:respostas_formulario->>estagioObra, unidade, titulo, titulo_key, closed_at, requested_at, criado_em").or(ou("titulo"))),
         q(sb.from("followup_gestor").select("id, titulo, operador, pedido_por, mensagem, status, pedido_em, resposta, respondido_em, respondido_por").eq("customer_id", c.cid).order("pedido_em", { ascending: false })),
         baseOperadores()
       ]);
