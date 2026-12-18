@@ -98,6 +98,10 @@
     const substituido = (bill.payments || [])
       .filter(p => /SUBSTITU/i.test(String(p.operationTypeName || '')))
       .reduce((s, p) => s + (Number(p.grossAmount) || 0), 0);
+    // Pago: baixas que não são substituição (valor líquido, sem o imposto retido).
+    const pago = (bill.payments || [])
+      .filter(p => !/SUBSTITU|ESTORNO|CANCEL/i.test(String(p.operationTypeName || '')))
+      .reduce((s, p) => s + (Number(p.netAmount) || 0), 0);
     const categoria = [...new Set((bill.paymentsCategories || []).map(c => String(c.financialCategoryName || '').trim()).filter(Boolean))].join(' / ');
     const out = [];
     for (const bc of bill.buildingsCosts || []) {
@@ -106,11 +110,15 @@
       const f = (Number(bc.rate) || 0) / 100;
       const comprometido = centavos((previsao ? valor - substituido : valor - imposto) * f);
       if (previsao && comprometido <= 0.005) continue;
+      const pagoItem = previsao ? 0 : Math.min(comprometido, centavos(pago * f));
+      // Situação, como no Power BI: PREVISÃO (PPC/PCT em aberto), REALIZADO (pago) ou A REALIZAR (lançado, sem pagamento).
+      const situacao = previsao ? 'PREVISÃO' : pagoItem >= comprometido - 0.01 ? 'REALIZADO' : 'A REALIZAR';
       out.push({
         obra: String(bc.buildingId),
         u,
         it: String(bc.costEstimationSheetId || '').trim(),
         dt: String(bill.issueDate || '').slice(0, 10),
+        vc: String(bill.dueDate || '').slice(0, 10),
         or: String(bill.originId || '').trim(),
         tit: bill.billId,
         par: bill.installmentId,
@@ -119,8 +127,10 @@
         forn: String(bill.creditorName || '').trim(),
         cat: categoria,
         p: previsao ? 1 : 0,
+        s: situacao,
         c: comprometido,
-        r: previsao ? 0 : comprometido
+        r: pagoItem, // realizado = pago
+        l: previsao ? 0 : comprometido // lançado (nota/guia, pago ou não): base da tendência, como o Custo por nível
       });
     }
     return out;
@@ -194,9 +204,10 @@
     const out = {};
     for (const l of dados?.lancamentos || []) {
       if (l.u !== u) continue;
-      const t = out[l.it] || (out[l.it] = { c: 0, r: 0, pp: 0 });
+      const t = out[l.it] || (out[l.it] = { c: 0, r: 0, pp: 0, l: 0 });
       t.c += l.c;
       t.r += l.r;
+      t.l += l.l ?? l.r;
       // Previsão: só as previsões em aberto de pedido (PPC) e contrato (PCT).
       if (l.p && ['PPC', 'PCT'].includes(l.doc)) t.pp += l.c;
     }
@@ -252,9 +263,9 @@
       const w = String(item.wbsCode || '').trim();
       if (!w || codigos.some(c => c.startsWith(w + '.'))) continue; // só folhas
       const I = Number(item.totalPrice) || 0;
-      const t = totais[w] || { c: 0, r: 0, pp: 0 };
+      const t = totais[w] || { c: 0, r: 0, pp: 0, l: 0 };
       const G = Math.min(100, medido[w] || 0);
-      const Y = tendencia(I, G, t.r, t.c);
+      const Y = tendencia(I, G, t.l, t.c);
       porItem[w] = { I, G, L: I * G / 100, N: t.r, T: t.c, P: t.pp, Y };
       total.I += I; total.L += I * G / 100; total.N += t.r; total.T += t.c; total.P += t.pp; total.Y += Y;
     }

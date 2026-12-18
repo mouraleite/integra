@@ -287,7 +287,7 @@
     for (const i of atual.itens) nomes[String(i.wbsCode || '').trim()] = i.description;
     const lista = atual.resumo.lancamentos
       .filter(l => !codigo || l.it === codigo || l.it.startsWith(codigo + '.'))
-      .sort((a, b) => b.dt.localeCompare(a.dt) || a.it.localeCompare(b.it));
+      .sort((a, b) => (b.vc || b.dt).localeCompare(a.vc || a.dt) || a.it.localeCompare(b.it));
     if (!lista.length) {
       mensagemLancamentos('Nenhum comprometido em ' + [codigo, entry.node.item?.description].filter(Boolean).join(' · ') + '.');
       return;
@@ -297,8 +297,9 @@
     for (const l of lista) {
       const row = docsBody.insertRow();
       if (l.p) row.className = 'orcamento-previsao';
-      const valores = [fmtData(l.dt), l.or || '—', String(l.tit), String(l.par ?? ''), l.doc + (l.p ? ' (previsão)' : ''),
-        l.num || '—', l.forn || '—', money(l.c), l.cat || '—', [l.it, nomes[l.it]].filter(Boolean).join(' · ')];
+      // Data = vencimento da parcela; Categoria = situação (Realizado, A realizar ou Previsão), como no Power BI.
+      const valores = [fmtData(l.vc || l.dt), l.or || '—', String(l.tit), String(l.par ?? ''), l.doc,
+        l.num || '—', l.forn || '—', money(l.c), l.s || (l.p ? 'PREVISÃO' : '—'), [l.it, nomes[l.it]].filter(Boolean).join(' · ')];
       valores.forEach((texto, i) => {
         const cell = row.insertCell();
         cell.textContent = texto;
