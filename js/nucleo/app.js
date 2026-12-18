@@ -34851,6 +34851,20 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       arquivo: docTitle || "Distrato",
       centroId: ccDist
     });
+    // 18/12/2026: a permuta e o resumo das parcelas ficam gravados já no registro, com ou sem Clicksign:
+    // o pop-up do ADMINISTRADOR PRINCIPAL abre quando o distrato é efetivado no Sienge ou assinado.
+    const resDist = (window.AppState && AppState.currentDistratoResult) || {};
+    const ehPermuta = !!(resDist.isPermuta || (document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked));
+    if (ehPermuta && distRegistro && window.DadosCobranca) {
+      let resumoPermuta = null;
+      try { resumoPermuta = window.distratoPermutaResumo ? window.distratoPermutaResumo() : null; } catch (e) { resumoPermuta = null; }
+      Promise.resolve(distRegistro).then((row) => {
+        if (!row || !row.id || String(row.id).indexOf("local-") === 0) return;
+        const extra = resumoPermuta ? { isPermuta: true, permuta: resumoPermuta } : { isPermuta: true };
+        Object.assign(row, extra);
+        return window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, extra, { merge: true });
+      }).catch((e) => console.warn("[distrato] permuta no registro", e));
+    }
   }
   try {
     if (typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {

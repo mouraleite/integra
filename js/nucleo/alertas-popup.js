@@ -314,8 +314,8 @@ const AlertasPopupApp = {
     {
       id: "permuta-transferencia",
       nome: "Distrato permuta: transferência de valores",
-      quando: "No login e a cada 5 minutos, quando os clientes e cônjuges já assinaram um distrato permuta na Clicksign e a transferência ainda não foi marcada como feita. Lembrar depois esconde até a próxima entrada.",
-      logica: "O distrato permuta guarda no envio para a Clicksign as parcelas do outro contrato que a restituição vai quitar. Assim que todos do grupo 1 (clientes e cônjuges) assinam, o pop-up mostra as parcelas e os valores. O administrador lança a restituição na conta de adiantamento a cliente, baixa as parcelas no Sienge e clica em Baixas feitas: o Integra grava a ocorrência e manda o e-mail ao cliente pela caixa recebimentos@ (cópia para quem gerou o distrato) com os extratos. O arquivamento do documento continua esperando todos assinarem.",
+      quando: "No login e a cada 5 minutos, quando um distrato permuta foi efetivado no Sienge ou os clientes e cônjuges já assinaram na Clicksign, e a transferência ainda não foi marcada como feita. Lembrar depois esconde até a próxima entrada.",
+      logica: "O distrato permuta guarda, assim que é gerado, as parcelas do outro contrato que a restituição vai quitar. Quando o distrato é efetivado no Sienge ou o grupo 1 (clientes e cônjuges) assina, o pop-up mostra as parcelas e os valores. Se o resumo não foi gravado, o pop-up pede o título destino e as parcelas e monta o resumo lendo o Sienge. O administrador lança a restituição na conta de adiantamento a cliente, baixa as parcelas no Sienge e clica em Baixas feitas: o Integra grava a ocorrência e manda o e-mail ao cliente pela caixa recebimentos@ (cópia para quem gerou o distrato) com os extratos. O arquivamento do documento continua esperando todos assinarem.",
       quem: "Administrador principal.",
       titulo: "Distrato permuta: pode lançar a transferência",
       corpo: `<div class="apa-item"><strong>Distrato · CLIENTE EXEMPLO · título 17183</strong><span>Clientes e cônjuges assinaram em 15/12/2026</span><span>Baixar: título 18200 parcelas 5 a 8 · R$ 4.120,00</span></div>

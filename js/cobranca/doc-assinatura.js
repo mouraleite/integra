@@ -366,9 +366,13 @@ const DocAssinaturaApp = {
      Clientes e cônjuges (grupo 1) assinaram → o ADMINISTRADOR PRINCIPAL já pode lançar a restituição na conta de
      adiantamento a cliente e baixar as parcelas do outro contrato. "Baixas feitas" grava a ocorrência e manda o e-mail. */
   PERMUTA_VISTOS: "crm_permuta_transf_vistos",
+  // 18/12/2026: também quando o distrato é efetivado (lançado no Sienge) sem passar pela Clicksign, e a permuta
+  // marcada sem resumo gravado aparece para o ADM montar o resumo (título destino e parcelas, lidos do Sienge).
+  permutaTemResumo(r) { return !!(r && r.permuta && Array.isArray(r.permuta.parcelas) && r.permuta.parcelas.length); },
   permutaPendentes() {
-    return (this.itens || []).filter((r) => r && r.tipo === "distrato" && r.permuta && Array.isArray(r.permuta.parcelas) && r.permuta.parcelas.length
-      && r.clicksign && r.clicksign.grupo1Em && !r.permuta.movimentadoEm && r.status !== "baixado" && !(r.baixa && r.baixa.status === "aprovada"));
+    return (this.itens || []).filter((r) => r && r.tipo === "distrato" && (this.permutaTemResumo(r) || r.isPermuta)
+      && ((r.clicksign && r.clicksign.grupo1Em) || r.status === "lancado")
+      && !(r.permuta && r.permuta.movimentadoEm) && r.status !== "baixado" && !(r.baixa && r.baixa.status === "aprovada"));
   },
   async avisarTransferenciaPermuta(forcar) {
     if (!this.souAdmin() || this._avisandoPermuta) return;
@@ -377,7 +381,7 @@ const DocAssinaturaApp = {
     this._avisandoPermuta = true;
     try {
       let nuvem = null;
-      try { if (window.DadosCobranca) nuvem = await window.DadosCobranca.tabela(this.COL).listar({ filtros: [["extra->clicksign->>grupo1Em", "not.is", "null"]] }); } catch (e) { nuvem = null; }
+      try { if (window.DadosCobranca) nuvem = await window.DadosCobranca.tabela(this.COL).listar({ filtros: [["tipo", "eq", "distrato"], ["created_at", "gte", new Date(Date.now() - 180 * 864e5).toISOString()]] }); } catch (e) { nuvem = null; }
       const lista = (nuvem || this.itens || []).length ? this.permutaPendentesDe(nuvem || this.itens || []) : [];
       if (document.getElementById("permuta-transf-pop")) { this.repintarPermuta(lista); return; }
       let vistos = [];
@@ -412,14 +416,32 @@ const DocAssinaturaApp = {
         <td style="text-align:right"><b>${this.permutaBrl(x.abatido)}</b></td>
         <td style="text-align:right">${x.parcial ? "Resíduo " + this.permutaBrl(x.novoValor) : "Quitada"}</td>
       </tr>`).join("");
-    const todos = cs.concluidoEm ? "<span class=\"ptp-chip verde\">Todos assinaram</span>" : "<span class=\"ptp-chip\">Testemunhas e empresa ainda assinando</span>";
-    const botoes = previa ? "" : `<button type="button" class="btn btn-primary docs-btn" id="ptp-ok-${chave}" onclick="DocAssinaturaApp.permutaBaixasFeitas('${chave}')">Baixas feitas</button>`;
-    return `<div class="ptp-item">
-      <div class="ptp-topo">
+    const todos = cs.concluidoEm ? "<span class=\"ptp-chip verde\">Todos assinaram</span>" : (cs.grupo1Em ? "<span class=\"ptp-chip\">Testemunhas e empresa ainda assinando</span>" : "");
+    const situacao = cs.grupo1Em
+      ? `✓ Clientes e cônjuges assinaram em ${this.esc(this.quando(cs.grupo1Em))}${quem ? ": " + quem : ""} ${todos}`
+      : `✓ Distrato efetivado no Sienge${(r.lancadoEm || r.lancado_em) ? " em " + this.esc(this.quando(r.lancadoEm || r.lancado_em)) : ""}`;
+    const topo = `<div class="ptp-topo">
         <span class="ptp-tipo">Distrato permuta</span>
         <div class="ptp-cli"><strong>${this.esc(this.nomeExibido(r))}</strong><span>Título distratado ${this.esc(p.tituloDistratado || r.titulo || "—")}${r.unidade ? " · " + this.esc(r.unidade) : ""}</span></div>
+      </div>`;
+    if (!this.permutaTemResumo(r)) {
+      return `<div class="ptp-item">${topo}
+      <div class="ptp-ass">${situacao}</div>
+      <div class="ptp-sem">O resumo das parcelas não foi gravado quando o distrato foi gerado. Informe o título que recebe a restituição e as parcelas abatidas: o Integra lê as parcelas no Sienge e monta o resumo.</div>
+      <div class="ptp-form">
+        <label>Título destino<input type="text" inputmode="numeric" id="ptp-tit-${chave}"></label>
+        <label>Da parcela<input type="number" min="1" id="ptp-de-${chave}"></label>
+        <label>Até a parcela<input type="number" min="1" id="ptp-ate-${chave}"></label>
+        <label>Valor abatido na última (se parcial)<input type="text" inputmode="decimal" placeholder="0,00" id="ptp-parc-${chave}"></label>
+        ${previa ? "" : `<button type="button" class="btn btn-primary docs-btn" id="ptp-montar-${chave}" onclick="DocAssinaturaApp.permutaMontarResumo('${chave}')">Montar resumo</button>`}
       </div>
-      <div class="ptp-ass">✓ Clientes e cônjuges assinaram em ${this.esc(this.quando(cs.grupo1Em))}${quem ? ": " + quem : ""} ${todos}</div>
+      <span class="ptp-msg" id="ptp-msg-${chave}"></span>
+    </div>`;
+    }
+    const botoes = previa ? "" : `<button type="button" class="btn btn-primary docs-btn" id="ptp-ok-${chave}" onclick="DocAssinaturaApp.permutaBaixasFeitas('${chave}')">Baixas feitas</button>`;
+    return `<div class="ptp-item">
+      ${topo}
+      <div class="ptp-ass">${situacao}</div>
       <table class="cc-table ptp-tab"><thead><tr><th>Título</th><th style="text-align:center">Parcela</th><th style="text-align:center">Vencimento</th><th style="text-align:right">Valor da parcela</th><th style="text-align:right">Baixar</th><th style="text-align:right">Fica</th></tr></thead><tbody>${linhas}</tbody></table>
       <div class="ptp-tot"><span>Restituição lançada na conta de adiantamento a cliente</span><b>${this.permutaBrl(p.valorTotal)}</b></div>
       ${Number(p.sobraDinheiro) > 0.009 ? `<div class="ptp-tot ptp-sobra"><span>Sobra da restituição (segue o distrato)</span><b>${this.permutaBrl(p.sobraDinheiro)}</b></div>` : ""}
@@ -453,13 +475,17 @@ const DocAssinaturaApp = {
         #permuta-transf-pop .ptp-msg{flex:1;color:#64748b;font-size:0.78rem;}
         #permuta-transf-pop .ptp-msg.is-erro{color:#b91c1c;}
         #permuta-transf-pop .ptp-msg.is-ok{color:#14532d;font-weight:700;}
+        #permuta-transf-pop .ptp-sem{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;color:#92400e;line-height:1.5;}
+        #permuta-transf-pop .ptp-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;}
+        #permuta-transf-pop .ptp-form label{display:flex;flex-direction:column;gap:3px;font-size:0.74rem;color:#64748b;font-weight:700;}
+        #permuta-transf-pop .ptp-form input{width:130px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:0.85rem;}
       </style>
       <div style="background:#fff;border-radius:12px;width:100%;max-width:780px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 0;">
           <h2 style="margin:0;font-size:1.05rem;color:#105436;">Distrato permuta: pode lançar a transferência <span id="permuta-transf-qtd" style="color:#92400e;">(${lista.length})</span></h2>
           <div style="display:flex;gap:8px;">${previa ? "" : "<button type=\"button\" class=\"btn btn-outline\" id=\"permuta-transf-depois\">Lembrar depois</button>"}<button type="button" class="btn btn-fechar" id="permuta-transf-fechar">Fechar</button></div>
         </div>
-        <p style="margin:6px 18px 12px;color:#64748b;font-size:0.82rem;">Os clientes e cônjuges já assinaram. Lance a restituição na conta de adiantamento a cliente e baixe as parcelas abaixo no Sienge. O documento só arquiva quando todos assinarem.</p>
+        <p style="margin:6px 18px 12px;color:#64748b;font-size:0.82rem;">O distrato foi efetivado ou os clientes e cônjuges já assinaram. Lance a restituição na conta de adiantamento a cliente e baixe as parcelas abaixo no Sienge. O documento só arquiva quando todos assinarem.</p>
         <div id="permuta-transf-lista" style="padding:14px 18px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;background:#f6f8f7;border-top:1px solid #e2e8f0;border-radius:0 0 12px 12px;">${lista.map((r) => this.itemPermutaHtml(r, previa)).join("")}</div>
       </div>`;
     document.body.appendChild(pop);
@@ -484,6 +510,56 @@ const DocAssinaturaApp = {
     const qtd = pop.querySelector("#permuta-transf-qtd");
     if (box) box.innerHTML = lista.map((r) => this.itemPermutaHtml(r, false)).join("");
     if (qtd) qtd.textContent = "(" + lista.length + ")";
+  },
+  async permutaMontarResumo(chave) {
+    const id = decodeURIComponent(chave);
+    const r = (this._permutaRows || []).find((x) => String(x.id) === id);
+    if (!r) return;
+    const val = (k) => String((document.getElementById("ptp-" + k + "-" + chave) || {}).value || "").trim();
+    const msg = document.getElementById("ptp-msg-" + chave);
+    const bt = document.getElementById("ptp-montar-" + chave);
+    const aviso = (t, erro) => { if (msg) { msg.className = "ptp-msg " + (erro ? "is-erro" : "is-ok"); msg.textContent = t; } };
+    const titulo = val("tit").replace(/\D/g, "");
+    const de = Number(val("de")), ate = Number(val("ate"));
+    const parcialTxt = val("parc");
+    const parcial = parcialTxt ? Number(parcialTxt.replace(/\./g, "").replace(",", ".")) : 0;
+    if (!titulo || !(de > 0) || !(ate >= de)) return aviso("Informe o título destino e o intervalo de parcelas.", true);
+    if (parcialTxt && !(parcial > 0)) return aviso("Valor da parcial inválido.", true);
+    if (bt) { bt.disabled = true; bt.textContent = "Lendo o Sienge…"; }
+    try {
+      const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+      const [bill, res] = await Promise.all([
+        this.siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(titulo)),
+        this.siengeGet("/accounts-receivable/receivable-bills/" + encodeURIComponent(titulo) + "/installments?limit=500")
+      ]);
+      const inst = this.listaSienge(res).map((i) => ({
+        n: Number(i.installmentNumber != null ? i.installmentNumber : i.installmentId),
+        due: String(i.dueDate || i.originalDueDate || "").slice(0, 10),
+        original: Number(i.originalValue || i.value || 0) || 0,
+        saldo: Number(i.currentBalance != null ? i.currentBalance : (i.originalValue || 0)) || 0
+      })).filter((i) => i.n >= de && i.n <= ate).sort((a, b) => a.n - b.n);
+      if (!inst.length) throw new Error("Não achei as parcelas " + de + " a " + ate + " do título " + titulo + " no Sienge.");
+      const unidade = String((bill && (bill.unitName || (Array.isArray(bill.units) && bill.units[0] && (bill.units[0].name || bill.units[0].unitName)))) || "");
+      const parcelas = inst.map((i, k) => {
+        const ultima = k === inst.length - 1;
+        const valor = r2(i.saldo || i.original);
+        const abatido = ultima && parcial > 0 ? r2(Math.min(parcial, valor)) : valor;
+        const eParcial = abatido < valor - 0.009;
+        return { titulo, unidade, parcela: String(i.n), vencimento: i.due, valorOriginal: valor, abatido, parcial: eParcial, novoValor: eParcial ? r2(valor - abatido) : 0 };
+      });
+      const permuta = Object.assign({}, r.permuta || {}, {
+        tituloDistratado: String((r.permuta && r.permuta.tituloDistratado) || r.titulo || ""),
+        titulos: [titulo], unidade, valorTotal: r2(parcelas.reduce((s, x) => s + x.abatido, 0)), sobraDinheiro: 0, parcelas,
+        montadoPor: (this.eu() || {}).userName || "", montadoEm: new Date().toISOString()
+      });
+      await window.DadosCobranca.tabela(this.COL).gravar(id, { isPermuta: true, permuta }, { merge: true });
+      r.isPermuta = true;
+      r.permuta = permuta;
+      this.repintarPermuta(this._permutaRows || []);
+    } catch (e) {
+      if (bt) { bt.disabled = false; bt.textContent = "Montar resumo"; }
+      aviso((e && e.message) || "Falha ao montar o resumo.", true);
+    }
   },
   async permutaBaixasFeitas(chave) {
     const id = decodeURIComponent(chave);
