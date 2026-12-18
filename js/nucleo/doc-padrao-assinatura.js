@@ -52,6 +52,37 @@
     mapa: {},
     carregado: false,
 
+    /* 18/12/2026: grava só o modelo alterado. Antes cada Salvar gravava o mapa inteiro que estava na tela: uma aba
+       aberta antes (ou outra pessoa) salvando outro modelo apagava o representante legal que tinha acabado de ser salvo.
+       Agora relê a nuvem na hora, troca só mapa[tipo] e guarda as últimas 10 gravações em mapa[tipo].historico.
+       mudar(v) recebe o modelo como está na nuvem e altera o que for dele. Devolve o mapa gravado. */
+    async gravarTipo(tipo, mudar, oQue) {
+      const user = (window.AppState && AppState.currentUser) || {};
+      let atual = {};
+      if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") {
+        let snap;
+        try {
+          snap = typeof DadosNucleo.lerSetting === "function" ? await DadosNucleo.lerSetting(CHAVE) : null;
+        } catch (e) {
+          throw new Error("Não consegui ler a configuração atual. Recarregue a página e salve de novo.");
+        }
+        atual = (snap && snap.exists && snap.exists() && snap.data()) || {};
+      } else {
+        atual = JSON.parse(JSON.stringify(this.mapa || {}));
+      }
+      const v = Object.assign({ ativo: false }, atual[tipo] || {});
+      mudar(v);
+      const reps = ((v.cfg && v.cfg.assinantes) || []).filter((a) => !NA_GERACAO[a.papel] && !DA_FICHA[a.papel])
+        .map((a) => ({ papel: a.papel, nome: a.nome || "", email: a.email || "" }));
+      v.historico = [{ em: new Date().toISOString(), por: user.name || user.nome || user.email || "", oQue: oQue || "", ativo: !!v.ativo, representantes: reps }]
+        .concat(Array.isArray(v.historico) ? v.historico : []).slice(0, 10);
+      atual[tipo] = v;
+      if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, atual);
+      this.mapa = atual;
+      try { localStorage.setItem(LOCAL, JSON.stringify(this.mapa)); } catch (e) {}
+      return atual;
+    },
+
     lerLocal() {
       try { this.mapa = JSON.parse(localStorage.getItem(LOCAL) || "{}") || {}; } catch (e) { this.mapa = {}; }
     },
@@ -83,17 +114,15 @@
     async alternar(tipo, ligado) {
       const user = (window.AppState && AppState.currentUser) || {};
       const antes = this.mapa[tipo];
-      this.mapa[tipo] = Object.assign({}, antes || {}, { ativo: !!ligado, por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
+      this.mapa[tipo] = Object.assign({}, antes || {}, { ativo: !!ligado });
       this.pintar(tipo);
       try {
-        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") {
-          await DadosNucleo.gravarSetting(CHAVE, this.mapa);
-        }
-        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        await this.gravarTipo(tipo, (v) => { v.ativo = !!ligado; v.por = user.name || user.nome || user.email || ""; v.em = new Date().toISOString(); }, ligado ? "ligou" : "desligou");
+        this.pintarTudo();
       } catch (e) {
         if (antes) this.mapa[tipo] = antes; else delete this.mapa[tipo];
         this.pintar(tipo);
-        alert("Não foi possível salvar a assinatura digital deste modelo. Tente de novo.");
+        alert((e && e.message && /Recarregue/.test(e.message)) ? e.message : "Não foi possível salvar a assinatura digital deste modelo. Tente de novo.");
       }
     },
 
@@ -351,18 +380,14 @@
       const erro = this.validarCfg(c);
       if (erro) { msg.textContent = erro; msg.className = "dpa-cfg-msg is-erro"; return; }
       const user = (window.AppState && AppState.currentUser) || {};
-      const v = this.mapa[tipo] || (this.mapa[tipo] = { ativo: false });
-      const antes = v.cfg;
-      v.cfg = Object.assign(c, { por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
+      const nova = Object.assign(c, { por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
       try {
-        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, this.mapa);
-        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        await this.gravarTipo(tipo, (v) => { v.cfg = nova; }, "configuração");
         if (this._draft) delete this._draft[tipo];
         box.innerHTML = this.cfgHtml(tipo); this.ligarCfg(tipo, box);
         const m2 = box.querySelector(".dpa-cfg-msg"); m2.textContent = "✓ Configuração salva."; m2.className = "dpa-cfg-msg is-ok";
       } catch (e) {
-        v.cfg = antes;
-        msg.textContent = "Não foi possível salvar. Tente de novo."; msg.className = "dpa-cfg-msg is-erro";
+        msg.textContent = (e && e.message && /Recarregue/.test(e.message)) ? e.message : "Não foi possível salvar. Tente de novo."; msg.className = "dpa-cfg-msg is-erro";
       }
     },
 
@@ -490,12 +515,9 @@
       if (testemunhas.length === 2 && testemunhas[0].email === testemunhas[1].email) { msg.textContent = "As testemunhas não podem ser a mesma pessoa."; msg.className = "dpa-app-msg is-erro"; return; }
       if (modo === "assinatura" && box.querySelector(".dpa-app-test") && testemunhas.length < 2) { msg.textContent = "Escolha as 2 testemunhas."; msg.className = "dpa-app-msg is-erro"; return; }
       const user = (window.AppState && AppState.currentUser) || {};
-      const v = this.mapa[tipo] || (this.mapa[tipo] = { ativo: false });
-      const antes = v.app;
-      v.app = { modo, conferir: !!(box.querySelector(".dpa-app-conferir") || {}).checked, testemunhas: modo === "assinatura" ? testemunhas : [], por: user.name || user.nome || user.email || "", em: new Date().toISOString() };
+      const novoApp = { modo, conferir: !!(box.querySelector(".dpa-app-conferir") || {}).checked, testemunhas: modo === "assinatura" ? testemunhas : [], por: user.name || user.nome || user.email || "", em: new Date().toISOString() };
       try {
-        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, this.mapa);
-        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        await this.gravarTipo(tipo, (v) => { v.app = novoApp; }, "app");
         if (document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();
         this.pintar(tipo);
         const novo = document.querySelector("#editor-" + tipo + " .dpa-app") || box;
@@ -503,8 +525,7 @@
         const m2 = novo.querySelector(".dpa-app-msg");
         if (m2) { m2.textContent = "✓ Salvo."; m2.className = "dpa-app-msg is-ok"; }
       } catch (e) {
-        v.app = antes;
-        msg.textContent = "Não foi possível salvar. Tente de novo."; msg.className = "dpa-app-msg is-erro";
+        msg.textContent = (e && e.message && /Recarregue/.test(e.message)) ? e.message : "Não foi possível salvar. Tente de novo."; msg.className = "dpa-app-msg is-erro";
       }
     },
 
