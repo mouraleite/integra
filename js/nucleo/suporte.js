@@ -117,7 +117,7 @@
     ]},
     { id: "marketing", label: "Marketing", subs: [
       { id: "budget", label: "Budget" },
-      { id: "adiantamentos", label: "Adiantamento" },
+      { id: "adiantamentos", label: "Adiantamentos" },
       { id: "eventos", label: "Eventos" },
       { id: "config", label: "Configurações" }
     ]},

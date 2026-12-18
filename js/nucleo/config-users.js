@@ -640,7 +640,7 @@ const ConfigUsersApp = {
       name: "Marketing", icon: "megaphone", key: "mod_mkt",
       submodules: [
         { name: "Budget", key: "sub_mkt_budget", actions: [{ id: "budget", label: "Budget", permBase: "sub_mkt_geral_budget" }] },
-        { name: "Adiantamento", key: "sub_mkt_adiantamentos", actions: [{ id: "adiantamentos", label: "Adiantamento", permBase: "sub_mkt_geral_adiantamentos" }] },
+        { name: "Adiantamentos", key: "sub_mkt_adiantamentos", actions: [{ id: "adiantamentos", label: "Adiantamentos", permBase: "sub_mkt_geral_adiantamentos" }] },
         { name: "Configurações", key: "sub_mkt_config", actions: [{ id: "config", label: "Configurações", permBase: "sub_mkt_geral_config" }] }
       ]
     },

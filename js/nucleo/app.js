@@ -4213,7 +4213,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "construcao-marketing": "Eventos",
     "marketing-eventos": "Eventos",
     "marketing-budget": "Budget",
-    "marketing-adiantamentos": "Adiantamento",
+    "marketing-adiantamentos": "Adiantamentos",
     "marketing-config": "Configurações",
     suporte: "Suporte",
     auditoria: "Auditoria do Sistema",
