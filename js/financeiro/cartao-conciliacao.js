@@ -1581,6 +1581,17 @@ const CartaoConciliacaoBase = {
     this.render();
   },
 
+  /**
+   * A linha "NF … recebida em …" só aparece enquanto falta lançar o título: compra sem título
+   * ou ligada só a previsão. Com o título já lançado no Sienge, a nota não precisa mais de aviso.
+   */
+  nfAindaPendente(r) {
+    if (!r) return false;
+    if (r.situacao === "sem") return r.como !== "semTitulo";
+    if (r.situacao === "conferir") return !!(r.titulos && r.titulos.length && this.temPrevisao(r.titulos));
+    return false;
+  },
+
   async confirmar(id) {
     const r = this._ultimo && this._ultimo.res[id];
     if (!r || !r.titulos.length) return;
@@ -2277,7 +2288,7 @@ const CartaoConciliacaoBase = {
         <td class="is-right">${this.esc(this.brl(l.valor))}</td>
         <td class="is-right">${l.iof ? this.esc(this.brl(l.iof)) : `<span class="ccla-fx">—</span>`}</td>
         <td class="is-right ccon-dif-td">${this.difHtml(this.diferenca(l, r))}</td>
-        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.notaDaCompra(l) && ((r.situacao === "sem" && r.como !== "semTitulo") || r.situacao === "conferir") ? `<small class="ccon-motivo ccon-nf" title="${this.esc(this.tituloNf(l, r))}">NF ${this.esc(this.notaDaCompra(l).numero)} recebida em ${this.esc(this.dataBr(this.notaDaCompra(l).data))}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
+        <td>${this.seloSituacao(r)}${r.motivo ? `<small class="ccon-motivo" title="${this.esc(r.motivo)}">${this.esc(r.motivo)}</small>` : ""}${l.tipo === "compra" && this.notaDaCompra(l) && this.nfAindaPendente(r) ? `<small class="ccon-motivo ccon-nf" title="${this.esc(this.tituloNf(l, r))}">NF ${this.esc(this.notaDaCompra(l).numero)} recebida em ${this.esc(this.dataBr(this.notaDaCompra(l).data))}</small>` : ""}${l.tipo === "compra" && this.usuarioNovo(l) ? `<span class="cc-selo-alerta ccon-usuario-novo" title="${this.esc(l.portador)} não está em Cartão de crédito › Configurações">Usuário novo, atualizar configurações</span>` : ""}</td>
         <td class="ccon-tits">${r.titulos.map((t) => this.tituloCurto(t)).join("") || `<span class="ccla-fx">—</span>`}${r.divisao ? this.divisaoHtml(r.divisao) : ""}</td>
         <td class="is-right tvig-acoes">${botoes}</td>
       </tr>`;
