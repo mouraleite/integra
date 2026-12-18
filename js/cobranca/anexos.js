@@ -404,6 +404,21 @@ function anexosResolveActiveTag(suggested) {
   return '';
 }
 
+/** 18/12/2026: TAG pelo nome só com casamento exato (ou apelido exato), nunca por pedaço, e nunca com "(n)". */
+function anexosTagExataDoNome(nome) {
+  let s = String(nome || '').replace(/\.(pdf|jpe?g|png)$/i, '').trim();
+  if (!s || /\(\s*\d+\s*\)\s*$/.test(s)) return '';
+  const g = anexosGuessTagFromDescription(s);
+  if (g) s = g;
+  const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const sn = norm(s);
+  const tags = (AnexosState.tagsAtivas || []).map((t) => String(t.name || '').trim()).filter(Boolean);
+  const hit = tags.find((t) => norm(t) === sn);
+  if (hit) return hit;
+  const apelidos = { 'COMPROVANTE DE RESIDENCIA': 'COMPROVANTE DE ENDERECO', 'COMPROVANTE DE ENDERECO': 'COMPROVANTE DE RESIDENCIA' };
+  return tags.find((t) => apelidos[norm(t)] === sn) || '';
+}
+
 function anexosAttId(att) {
   if (!att) return '';
   const raw = att.attachmentid ?? att.attachmentId ?? att.attachmentID ?? att.id ?? att.fileId ?? att.documentId;
@@ -3816,6 +3831,24 @@ const AnexosApp = {
     fileObj.status = 'Lendo documento (OCR)...';
     this.renderFilesList();
 
+    // 18/12/2026: foto de celular inteira passava do limite da leitura (vinha vazia e caía na memória).
+    // Vai reduzida a no máximo 1600 px, em JPEG.
+    let envioB64 = ocrImageB64;
+    try {
+      const src = fingerprintCanvas;
+      if (src && src.width && src.height) {
+        const k = Math.min(1, 1600 / Math.max(src.width, src.height));
+        const c2 = document.createElement('canvas');
+        c2.width = Math.max(1, Math.round(src.width * k));
+        c2.height = Math.max(1, Math.round(src.height * k));
+        const x2 = c2.getContext('2d');
+        x2.fillStyle = '#ffffff';
+        x2.fillRect(0, 0, c2.width, c2.height);
+        x2.drawImage(src, 0, 0, c2.width, c2.height);
+        envioB64 = c2.toDataURL('image/jpeg', 0.8);
+      }
+    } catch (e) { envioB64 = ocrImageB64; }
+
     const tagNames = (AnexosState.tagsAtivas || []).map((t) => t.name).filter(Boolean);
     // 17/12/2026: leitura de verdade (Claude) da 1ª página: TAG, quem é o titular e a data. O /api/ocr/classify
     // não existia; sem texto, a memória casava tudo com a última TAG confirmada.
@@ -3823,10 +3856,14 @@ const AnexosApp = {
     const res = await fetch(anexosApiUrl('/api/anexos-classificar'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_data: ocrImageB64, tags: tagNames, pessoas: pessoasCtr, nome_arquivo: fileObj.originalName || '' })
+      body: JSON.stringify({ image_data: envioB64, tags: tagNames, pessoas: pessoasCtr, nome_arquivo: fileObj.originalName || '' })
     });
     const ocrData = await res.json().catch(() => ({}));
     if (!res.ok) console.warn('[Anexos] leitura do documento', ocrData.error || res.status);
+    fileObj._iaLeu = !!(res.ok && ocrData.ok);
+    fileObj._iaErro = res.ok ? '' : String(ocrData.error || ('erro ' + res.status)).slice(0, 120);
+    fileObj._iaResumo = String(ocrData.resumo || '');
+    fileObj._iaCerteza = String(ocrData.certeza || '');
     fileObj._iaPessoas = Array.isArray(ocrData.pessoas) ? ocrData.pessoas.map(String) : [];
     fileObj._iaNome = String(ocrData.nome || '');
     if (ocrData.data && /^\d{4}-\d{2}-\d{2}$/.test(ocrData.data) && !fileObj.dateOverride && typeof anexosIsoToStored === 'function') {
@@ -3839,11 +3876,12 @@ const AnexosApp = {
       : anexosFingerprintFromImageDataUrl(ocrImageB64, ocrText || rawTag);
     fileObj._fingerprint = fp;
 
-    // A leitura vale primeiro; a memória só ajuda quando a leitura não escolheu TAG.
-    const resolved = anexosResolveActiveTag(rawTag);
+    // 18/12/2026: a leitura manda. Leitura com certeza baixa não vale; a memória de TAGs só entra quando a
+    // leitura falhou de vez, e mesmo assim como sugestão (status Revisar), nunca como "Pronto".
+    const resolved = fileObj._iaCerteza === 'baixa' ? '' : anexosResolveActiveTag(rawTag);
     if (!resolved || resolved.toUpperCase() === 'DOC') {
-      const fromMemory = anexosMatchTagMemory(fp);
-      if (fromMemory) return fromMemory;
+      const fromMemory = fileObj._iaLeu ? '' : anexosMatchTagMemory(fp);
+      if (fromMemory) { fileObj._sugestaoMemoria = true; return fromMemory; }
       // Memória para aprendizado futuro (sem tag ainda)
       fileObj._pendingMemory = { ...fp, tag: '', pending: true };
       return '';
@@ -3853,36 +3891,38 @@ const AnexosApp = {
 
   async applyTagFromOcrOrName(fileObj, nameHint, opts) {
     const skipOcr = !!(opts && opts.skipOcr);
-    const fromName = anexosResolveActiveTag(nameHint || anexosGuessTagFromDescription(fileObj.originalName || ''));
-    const knownActive = fromName && (AnexosState.tagsAtivas || []).some(t => String(t.name).toUpperCase() === fromName.toUpperCase());
-
-    // Nome já casa com TAG ativa → usa (rápido). Senão lê o documento.
-    if (knownActive) {
-      fileObj.tags = [fromName];
-      fileObj.status = 'Pronto';
-      anexosMarkAutoTagged(fileObj, fromName);
+    // 18/12/2026: o nome do arquivo só vale se casar exato com uma TAG e não for um nome numerado "(2)", "(3)"
+    // (sinal de nome gerado por uma classificação anterior, que pode estar errada).
+    const fromName = anexosTagExataDoNome(nameHint || '') || anexosTagExataDoNome(anexosGuessTagFromDescription(fileObj.originalName || ''));
+    const ext = String(fileObj.ext || '').toLowerCase();
+    const legivel = ['pdf', 'jpg', 'jpeg', 'png'].includes(ext);
+    const usar = (tag, pronto) => {
+      fileObj.tags = [tag];
+      fileObj.status = pronto ? 'Pronto' : 'Revisar';
+      anexosMarkAutoTagged(fileObj, tag);
       anexosAssignClientTarget(fileObj, { autoDefault: true });
-      return fromName;
-    }
+      return tag;
+    };
 
-    if (skipOcr) {
+    // Anexos baixados do Sienge: sem leitura em massa (trava a aba); o botão "Ler documento" lê um a um.
+    if (skipOcr || !legivel) {
+      if (fromName) return usar(fromName, true);
       fileObj.tags = [];
       fileObj.status = 'Revisar';
       return '';
     }
 
+    // Envio pelo computador/celular: lê sempre (TAG e titular), mesmo quando o nome parece certo.
+    let ocrTag = '';
     try {
-      const ocrTag = await this.runOcrOnFileObj(fileObj);
-      if (ocrTag) {
-        fileObj.tags = [ocrTag];
-        fileObj.status = 'Pronto';
-        anexosMarkAutoTagged(fileObj, ocrTag);
-        anexosAssignClientTarget(fileObj, { autoDefault: true });
-        return ocrTag;
-      }
+      ocrTag = await this.runOcrOnFileObj(fileObj);
     } catch (err) {
       console.error('Erro no OCR:', err);
+      fileObj._iaErro = String((err && err.message) || err).slice(0, 120);
     }
+    if (ocrTag && !fileObj._sugestaoMemoria) return usar(ocrTag, true);
+    if (fromName) return usar(fromName, true);
+    if (ocrTag) return usar(ocrTag, false);
 
     // Sem identificação: deixa Revisar e grava rascunho de memória
     if (fileObj._pendingMemory) {
@@ -3891,6 +3931,20 @@ const AnexosApp = {
     fileObj.tags = [];
     fileObj.status = 'Revisar';
     return '';
+  },
+
+  // 18/12/2026: "Ler documento" no cartão de um anexo (os baixados do Sienge não são lidos em massa).
+  async lerDocumento(fileId) {
+    const fileObj = (AnexosState.files || []).find((f) => String(f.id) === String(fileId));
+    if (!fileObj || !fileObj.file || fileObj._lendo) return;
+    fileObj._lendo = true;
+    fileObj.tags = [];
+    fileObj.targetCustomerIds = [];
+    fileObj.targetCustomerId = '';
+    fileObj._sugestaoMemoria = false;
+    try { await this.applyTagFromOcrOrName(fileObj, '', {}); } finally { fileObj._lendo = false; }
+    this.renderFilesList();
+    this.checkCanSend();
   },
 
   importarAnexosDoContrato(opts) {
@@ -4729,7 +4783,9 @@ const AnexosApp = {
               return `<span class="badge badge-warning" style="white-space:nowrap;">Não foi possível conferir o QR</span>`;
             })()}
             <span class="badge ${badgeClass}" style="white-space: nowrap; display: inline-block;">${f.status}</span>
+            ${(f._iaResumo || f._iaNome || f._iaErro) ? `<div style="font-size:0.72rem;color:${f._iaErro ? '#b45309' : '#475569'};text-align:right;max-width:260px;" title="O que a leitura do documento encontrou">${f._iaErro ? 'Não consegui ler: ' + escTag(f._iaErro) : 'Lido: ' + escTag(f._iaResumo || '') + (f._iaNome ? ' · titular: ' + escTag(f._iaNome) : '')}${f._sugestaoMemoria ? ' · TAG sugerida pela memória, confira' : ''}</div>` : ''}
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+              ${!f.sentOk && f.file && ['pdf', 'jpg', 'jpeg', 'png'].includes(String(f.ext || '').toLowerCase()) && f.status !== 'Processando' ? `<button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:0.72rem;height:auto;" onclick="AnexosApp.lerDocumento('${f.id}')" title="Ler o documento e sugerir a TAG e o cliente titular" ${f._lendo ? 'disabled' : ''}><i data-lucide="scan-text" style="width:13px;"></i> ${f._lendo ? 'Lendo…' : 'Ler documento'}</button>` : ''}
               ${isModal ? '' : `
               <div class="anexos-file-date">
                 <label style="font-size: 0.8rem; color: var(--color-text-muted); margin: 0; white-space: nowrap; align-self:flex-start;">Data Documento</label>

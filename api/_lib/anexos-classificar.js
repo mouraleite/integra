@@ -28,7 +28,7 @@ module.exports = async function handler(req, res) {
   try { body = await lerBody(req); } catch (e) { return sendJson(res, 400, { error: "Pedido inválido." }); }
   const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/s.exec(String((body && body.image_data) || ""));
   if (!m) return sendJson(res, 400, { error: "Envie a 1ª página como imagem (JPEG ou PNG)." });
-  if (m[2].length > 6.5 * 1024 * 1024) return sendJson(res, 400, { error: "Imagem grande demais." });
+  if (m[2].length > 6.5 * 1024 * 1024) { console.warn("[anexos-classificar] imagem grande demais"); return sendJson(res, 400, { error: "Imagem grande demais." }); }
   const tags = [...new Set((Array.isArray(body.tags) ? body.tags : []).map((t) => String(t || "").trim().slice(0, 80)).filter(Boolean))].slice(0, 80);
   if (!tags.length) return sendJson(res, 400, { error: "Sem TAGs ativas." });
   const pessoas = (Array.isArray(body.pessoas) ? body.pessoas : []).slice(0, 12)
@@ -58,6 +58,7 @@ module.exports = async function handler(req, res) {
           "\n\nArquivo: " + String(body.nome_arquivo || "").slice(0, 160) }
       ] }]
     }));
+    try { await require("../../lib/claude-uso").registrar("anexos_classificar", r.usage, r.model || mp.model); } catch (e) {}
     if (r.stop_reason === "refusal") return sendJson(res, 200, { ok: true, tag: "", pessoas: [] });
     let d = {};
     try { d = JSON.parse((r.content || []).filter((b) => b.type === "text").map((b) => b.text).join("")); } catch (e) { d = {}; }
@@ -65,6 +66,7 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 200, { ok: true, tag: tags.indexOf(d.tag) >= 0 ? d.tag : "", certeza: d.certeza || "", pessoas: (d.pessoas || []).filter((id) => pessoas.some((p) => p.id === id)),
       nome: String(d.nome_no_documento || "").slice(0, 120), data, resumo: String(d.resumo || "").slice(0, 120), text: String(d.resumo || "") });
   } catch (e) {
+    console.warn("[anexos-classificar] " + String((e && e.message) || e).slice(0, 200));
     return sendJson(res, 502, { error: "Não consegui ler o documento agora: " + String((e && e.message) || e).slice(0, 160) });
   }
 };
