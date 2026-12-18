@@ -103,7 +103,7 @@
       const linhas = vis.map((x) => {
         const mot = ESPERA.indexOf(x.status) >= 0 ? this.motivoSemAcao(x) : '';
         return `<tr class="is-clicavel" tabindex="0" role="button" onclick="OrionNovoAprovarApp.abrirDoc('${esc(x._id)}')" onkeydown="if(event.key==='Enter')OrionNovoAprovarApp.abrirDoc('${esc(x._id)}')">
-          <td title="${esc(x.ciclo)}">${esc(x.ciclo)}</td><td>${esc(x.departamento.nome)}</td><td>${esc(L().TIPOS_DOC[x.tipo] || x.tipo)}</td>
+          <td title="${esc(x.ciclo)}">${esc(x.ciclo)}</td><td>${esc(x.departamento.nome)}</td><td>${esc(L().TIPOS_DOC[x.tipo] || x.tipo)}${x.versao_nome ? ' · <b>' + esc(x.versao_nome) + '</b>' : ''}</td>
           <td class="is-center">${this.seloStatus(x.status)}</td><td class="is-right">${C().fmtReais(L().totalDoc ? L().totalDoc(x) : L().total(x.linhas))}</td>
           <td>${esc(this.enviadoPor(x) || x.alterado_por || '–')}<span class="onc-mini">${esc(dataHoraBr(x.alterado_em))}</span></td>
           <td style="white-space:normal">${mot ? `<span class="onc-mini" style="white-space:normal">${esc(mot)}</span>` : ''}</td></tr>`;
@@ -209,7 +209,7 @@
           ? `<button type="button" class="btn btn-outline" onclick="OrionNovoAprovarApp.reabertura(false)"${this.salvando ? ' disabled' : ''}>Recusar reabertura</button><button type="button" class="btn btn-primary" onclick="OrionNovoAprovarApp.reabertura(true)"${this.salvando ? ' disabled' : ''}>Aceitar reabertura</button>` : '';
       const ultPedido = a.status === 'Reabertura pedida' ? (a.historico || []).filter((h) => h.acao === 'pedir_reabertura').pop() : null;
       return `<div class="nlc-cab"><button type="button" class="btn btn-outline" style="height:36px" onclick="OrionNovoAprovarApp.voltar()">‹ Voltar</button>
-          <span class="nlc-tit">${esc(a.departamento.nome)} · ${esc(L().TIPOS_DOC[a.tipo])}</span><span>${esc(a.ciclo)}</span>${this.seloStatus(a.status)}
+          <span class="nlc-tit">${esc(a.departamento.nome)} · ${esc(L().TIPOS_DOC[a.tipo])}</span>${a.versao_nome ? `<span style="font-weight:700;color:#105436">Versão: ${esc(a.versao_nome)}</span><span class="onc-mini" title="Aprovar não faz a versão valer: quem escolhe a versão que vale é a Controladoria">(aprovar não faz valer)</span>` : ''}<span>${esc(a.ciclo)}</span>${this.seloStatus(a.status)}
           <span class="onc-mini" style="font-size:0.74rem">Enviado por ${esc(this.enviadoPor(a) || '–')}</span><span class="onc-esp" style="flex:1"></span>
           <button type="button" class="btn btn-outline" style="height:36px" onclick="OrionNovoAprovarApp.verJustificativas()">Justificativas do departamento</button>
           <span style="display:flex;gap:8px">${acoes}</span></div>

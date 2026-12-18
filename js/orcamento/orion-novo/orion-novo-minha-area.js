@@ -148,12 +148,12 @@
           docs.filter((d) => d.status === 'Rascunho' || d.status === 'Reaberto').forEach((d) => {
             const h = (d.historico || []).slice(-1)[0];
             const devolvido = h && h.para === 'Rascunho' && h.de === 'Em aprovação';
-            out.push({ tipo, txt: devolvido ? `Devolvido para ajuste: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot})${h.motivo ? ' — "' + h.motivo + '"' : ''}.` : `Terminar e enviar para aprovação: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}).`, prazo: lanc.fim, acao: 'lancar', devolvido });
+            out.push({ tipo, txt: devolvido ? `Devolvido para ajuste: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot})${d.versao_nome ? ' · versão "' + d.versao_nome + '"' : ''}${h.motivo ? ' — "' + h.motivo + '"' : ''}.` : `Terminar e enviar para aprovação: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot})${d.versao_nome ? ' · versão "' + d.versao_nome + '"' : ''}.`, prazo: lanc.fim, acao: 'lancar', devolvido });
           });
         }
         if (podeAprovar(dep.id, this.dados.cad)) {
           const ehMeu = (d) => !ehAdmin() && String(((d.historico || []).filter((h) => h.acao === 'enviar').pop() || {}).por || '').toLowerCase() === email();
-          docs.filter((d) => (d.status === 'Em aprovação' || d.status === 'Em Aprovação') && !ehMeu(d)).forEach((d) => out.push({ tipo, txt: `Aprovar: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}), enviado por ${d.alterado_por || '–'}.`, prazo: apr.fim, acao: 'aprovar' }));
+          docs.filter((d) => (d.status === 'Em aprovação' || d.status === 'Em Aprovação') && !ehMeu(d)).forEach((d) => out.push({ tipo, txt: `Aprovar: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot})${d.versao_nome ? ' · versão "' + d.versao_nome + '"' : ''}, enviado por ${d.alterado_por || '–'}.`, prazo: apr.fim, acao: 'aprovar' }));
           docs.filter((d) => d.status === 'Solicitação Reabertura' || d.status === 'Reabertura pedida').forEach((d) => out.push({ tipo, txt: `Responder o pedido de reabertura: ${String(d.tipo || '').toLowerCase()} de ${dep.nome} (${rot}).`, prazo: apr.fim, acao: 'aprovar' }));
         }
         if (ciclo.situacao === 'planejado' || (ciclo.situacao === 'aberto' && !abriuLanc)) {
@@ -179,8 +179,10 @@
       if (e && e.status === 'em') etapa = `<div class="nma-lin">Etapa: <b>${esc(e.etapa.nome)}</b> até ${dataBr(e.etapa.fim)} <span class="${diasAte(e.etapa.fim) < 0 ? 'nma-atr' : 'nma-mini'}">(${prazoTxt(e.etapa.fim)})</span></div>`;
       else if (e && (e.status === 'antes' || e.status === 'entre') && e.proxima) etapa = `<div class="nma-lin">Próxima: <b>${esc(e.proxima.nome)}</b> em ${dataBr(e.proxima.inicio)}</div>`;
       else if (e && e.status === 'depois') etapa = `<div class="nma-lin">Calendário encerrado</div>`;
-      const docs = this.docsDe(ciclo, dep.id);
-      const dz = docs.length ? `<div class="nma-docs">${docs.map((d) => `<span title="${esc(String(d.tipo || '').toLowerCase())}">${this.seloStatus(d.status)}</span>`).join('')}</div><div class="nma-mini">${docs.length} lançamento(s): ${esc([...new Set(docs.map((d) => String(d.tipo || '').toLowerCase()))].join(', '))}</div>` : `<div class="nma-mini">Nenhum lançamento de ${esc(dep.nome)} neste ciclo.</div>`;
+      const todosDocs = this.docsDe(ciclo, dep.id), Lv = window.OrionNovoLancamento;
+      const docs = Lv && Lv.valendo ? Lv.valendo(todosDocs) : todosDocs; // cartão: só a versão que vale de cada tipo
+      const nV = todosDocs.length - docs.length;
+      const dz = docs.length ? `${nV ? `<div class="nma-mini">${todosDocs.length} versões · valendo: ${esc(docs.map((d) => (Lv.nomeVersao ? Lv.nomeVersao(d) : 'Principal') + ' (' + String(d.tipo || '').toLowerCase() + ')').join(', '))}</div>` : ''}<div class="nma-docs">${docs.map((d) => `<span title="${esc(String(d.tipo || '').toLowerCase())}">${this.seloStatus(d.status)}</span>`).join('')}</div><div class="nma-mini">${docs.length} lançamento(s): ${esc([...new Set(docs.map((d) => String(d.tipo || '').toLowerCase()))].join(', '))}</div>` : `<div class="nma-mini">Nenhum lançamento de ${esc(dep.nome)} neste ciclo.</div>`;
       return `<div class="nma-card"><h4>${nome}</h4><div class="nma-big">${esc(C.rotulo(ciclo))} <span class="onc-selo ${S.cls || ''}">${esc(S.nome || '')}</span></div>${etapa}${dz}
         <a onclick="OrionNovoMinhaAreaApp.irLancamento('${tipo}')">Abrir ${nome.toLowerCase()} ›</a></div>`;
     },

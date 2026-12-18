@@ -190,10 +190,11 @@
       let corpo = this.htmlEdicaoVendas().split('OrionOrcamentosApp.').join('OrionNovoVendasApp.').replace('Salvar orçamento', 'Salvar').replace(/>Cancelar</, '>Voltar<');
       const r = resumo(C.gradeParaVendas(e.grade, Number(a.ano)));
       return `<div class="nlc-cab"><button type="button" class="btn btn-outline" style="height:36px" onclick="OrionNovoLancamentoApp.voltar()">‹ Voltar</button>
-          <span class="nlc-tit">${esc(a.departamento.nome)} · Vendas e distratos</span><span>${esc(Lc.ciclo(a.cicloId) ? Ci.rotulo(Lc.ciclo(a.cicloId)) : a.ciclo)}</span>${Lc.seloStatus(a.status)}
+          <span class="nlc-tit">${esc(a.departamento.nome)} · Vendas e distratos</span>${Lc.htmlVersaoCab ? Lc.htmlVersaoCab(a) : ''}<span>${esc(Lc.ciclo(a.cicloId) ? Ci.rotulo(Lc.ciclo(a.cicloId)) : a.ciclo)}</span>${Lc.seloStatus(a.status)}
           <span class="onc-mini" style="font-size:0.74rem">Atualizado ${esc(String(a.alterado_em || '').slice(0, 16).replace('T', ' '))} por ${esc(a.alterado_por || '–')}</span>
           <span class="onc-mini" style="font-size:0.74rem">Na tela: ${r.un} venda(s), ${r.dist} distrato(s), VGV líquido ${C.fmtReais(r.vgv, true)}${this.sujo() ? ' · <b style="color:#b45309">não salvo</b>' : ''}</span>
           <span class="onc-esp" style="flex:1"></span>
+          ${Lc.htmlBotoesVersao ? Lc.htmlBotoesVersao(a) : ''}
           ${pode ? `<button type="button" class="btn btn-primary" style="height:36px" onclick="OrionNovoVendasApp.enviar()"${e.salvando ? ' disabled' : ''}>Enviar para aprovação</button>` : ''}
           ${a.status === 'Aprovado' && Lc.podePedirReabertura(a) ? `<button type="button" class="btn btn-outline" style="height:36px" onclick="OrionNovoLancamentoApp.pedirReabertura()">Pedir reabertura</button>` : ''}</div>
         ${devolvido ? `<div class="onc-aviso is-erro">Devolvido para ajuste por ${esc(hist.por)}${hist.motivo ? ': "' + esc(hist.motivo) + '"' : '.'}</div>` : ''}

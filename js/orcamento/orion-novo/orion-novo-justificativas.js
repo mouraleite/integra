@@ -111,7 +111,7 @@
       const s = this.estado, B = window.OrionBanco, Lc = window.OrionNovoLancamento, porPl = {};
       const somar = (linhas) => (linhas || []).forEach((l) => { const p = String(l.plano); if (!String(p).startsWith('2')) return; porPl[p] = porPl[p] || new Array(12).fill(0); (l.m || []).slice(0, 12).forEach((v, i) => { porPl[p][i] += Number(v) || 0; }); });
       if (Lc) {
-        const docs = await Lc.listar();
+        const docs = Lc.listarValendo ? await Lc.listarValendo() : await Lc.listar(); // só a versão que vale
         const d = docs.filter((x) => x.cicloTipo === 'orcamento' && Number(x.ano) === ano && String(x.departamento.id) === String(s.dep.id) && x.tipo === 'DESPESAS' && x.status === 'Aprovado').sort((a, b) => String(b.alterado_em).localeCompare(String(a.alterado_em)))[0];
         if (d) { somar(d.linhas); return { porPl, fonte: 'Lançamento novo aprovado · ' + d.ciclo }; }
       }

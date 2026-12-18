@@ -88,7 +88,7 @@
           lerLista(CH_REL), lerLista(CH_REC)
         ]);
         const cad = dep && dep.itens && (dep.itens.departamentos || []).length ? dep.itens : null;
-        this.D = { ciclos, cad, docs, just, rel: rel.itens.filter((x) => !x.excluido), rec: rec.itens.filter((x) => !x.excluido) };
+        this.D = { ciclos, cad, docs: L().valendo ? L().valendo(docs) : docs, todos: docs, just, rel: rel.itens.filter((x) => !x.excluido), rec: rec.itens.filter((x) => !x.excluido) };
         if (!ciclos.some((c) => c.id === this.cicloId)) {
           const vig = ciclos.find((c) => c.situacao === 'aberto' || c.situacao === 'em_aprovacao');
           this.cicloId = vig ? vig.id : (ciclos[0] ? ciclos[0].id : '');
@@ -125,7 +125,7 @@
         const prop = (x.historico || []).filter((h) => h.proprio).pop();
         if (prop) out.push({ sev: 'info', dep: nome, txt: `Aprovado pelo próprio autor do envio (${prop.por}, administrador) em ${dataHoraBr(prop.em)}.` });
         if (x.origem && x.origem.tipo === 'novo' && x.origem.comValores && x.status !== 'Rascunho') {
-          const o = this.D.docs.find((y) => 'novo|' + y._id === x.origem.id);
+          const o = (this.D.todos || this.D.docs).find((y) => 'novo|' + y._id === x.origem.id);
           if (o && L().totalDoc(o) === L().totalDoc(x)) out.push({ sev: 'media', dep: nome, txt: `Mesmo total do lançamento de partida (${o.ciclo}): pode ser cópia sem revisão.` });
         }
       });
