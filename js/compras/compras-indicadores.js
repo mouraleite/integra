@@ -2,7 +2,8 @@
  * Compras · indicadores de prazo das notas (11/12/2026). Usado no Integra (Compras › Dashboard) e no app (Compras).
  * Cálculo puro, sem tela:
  *  - atraso de lançamento = data de lançamento no Sienge (registeredDate) − emissão (issueDate);
- *  - prazo de pagamento (PMP) = soma dos intervalos entre pagamentos das parcelas (1ª: emissão → pagamento) ÷ nº de parcelas pagas;
+ *  - prazo de pagamento (PMP, 18/12/2026) = parcelas PAGAS no mês escolhido: dias da emissão da nota até o pagamento de
+ *    cada parcela, em média ponderada pelo valor (pagasNoMes). O mês escolhido é o mês do pagamento;
  *  - mínimo permitido     = lançamento + mínimo de dias do dia da semana do lançamento, pulando a janela do mês
  *    sem pagamento (o calendário de Compras › Configurações, chave crm_compras_prazo_lancamento_v1);
  *  - "pago antes do mínimo" = 1º pagamento antes do mínimo permitido;
@@ -165,6 +166,9 @@
       docNome: String(bill.documentIdentificationName || "").trim(),
       numero: String(bill.documentNumber || "").trim(),
       credor: String(bill.creditorName || "").trim(),
+      // 18/12/2026: empresa do título (Contas a pagar por empresa no app).
+      empresa: bill.companyId != null ? String(bill.companyId) : "",
+      empresaNome: String(bill.companyName || "").trim(),
       issue: iso(bill.issueDate),
       registered: iso(bill.registeredDate),
       due: iso(bill.dueDate),
@@ -187,6 +191,8 @@
       if (r.registered && (!a.registered || r.registered < a.registered)) a.registered = r.registered;
       if (r.pago1 && (!a.pago1 || r.pago1 < a.pago1)) a.pago1 = r.pago1;
       if (!a.credor && r.credor) a.credor = r.credor;
+      if (!a.empresa && r.empresa) a.empresa = r.empresa;
+      if (!a.empresaNome && r.empresaNome) a.empresaNome = r.empresaNome;
       if (!a.numero && r.numero) a.numero = r.numero;
       if (!a.docNome && r.docNome) a.docNome = r.docNome;
       if (!(a.amount > 0) && r.amount > 0) a.amount = r.amount;
@@ -240,6 +246,57 @@
         d.pag = tot / pgs.length;
       } else d.pag = null;
       if (d.pag != null && (d.pag < 0 || dias(d.issue, pgs[0]) < 0)) d.pag = null;
+      d.antes = !!(d.pago1 && d.minimo && d.pago1 < d.minimo);
+      d.diasAntes = d.antes ? dias(d.pago1, d.minimo) : 0;
+      d.dentro = d.pag == null || d.politica == null ? null : d.pag >= d.politica;
+      out.push(d);
+    });
+    return out;
+  }
+
+  /** 18/12/2026: um registro por documento com as parcelas PAGAS no mês `mes` (AAAA-MM).
+   *  pag = média ponderada pelo valor dos dias da emissão até o pagamento de cada parcela paga no mês;
+   *  valor = soma das parcelas pagas no mês; antes = alguma parcela paga no mês antes do mínimo do lançamento. */
+  function pagasNoMes(parcelas, mes, politica, prazo) {
+    const pol = politica || lerPolitica({});
+    const cal = prazo || lerPrazo({});
+    const mapa = new Map();
+    (parcelas || []).forEach((r) => {
+      if (!r || !r.pago1 || r.pago1.slice(0, 7) !== mes) return;
+      let d = mapa.get(r.id);
+      if (!d) {
+        d = { id: r.id, doc: r.doc, docNome: r.docNome, numero: r.numero, credor: r.credor, issue: r.issue, registered: r.registered, pago1: "", valor: 0, depts: [], parc: [] };
+        mapa.set(r.id, d);
+      }
+      if (r.issue && (!d.issue || r.issue < d.issue)) d.issue = r.issue;
+      if (r.registered && (!d.registered || r.registered < d.registered)) d.registered = r.registered;
+      if (!d.pago1 || r.pago1 < d.pago1) d.pago1 = r.pago1;
+      if (!d.credor && r.credor) d.credor = r.credor;
+      if (!d.numero && r.numero) d.numero = r.numero;
+      d.parc.push({ pago: r.pago1, valor: Number(r.amount) || 0 });
+      d.valor += Number(r.amount) || 0;
+      (r.depts || []).forEach((x) => { if (!d.depts.some((y) => y.id === x.id && fold(y.name) === fold(x.name))) d.depts.push(x); });
+    });
+    const out = [];
+    mapa.forEach((d) => {
+      const regra = regraDoTipo(d.doc, d.docNome, pol);
+      if (!regra.grupo) return;
+      d.grupo = regra.grupo;
+      d.politica = regra.prazo;
+      d.mes = mes;
+      const lanc = d.issue && d.registered ? dias(d.issue, d.registered) : null;
+      d.lanc = lanc != null && lanc >= 0 ? lanc : null;
+      d.minimo = d.registered ? minimoPermitido(d.registered, cal) : "";
+      let peso = 0, soma = 0, n = 0, simples = 0;
+      d.parc.forEach((p) => {
+        const x = d.issue ? dias(d.issue, p.pago) : null;
+        if (x == null || x < 0) return;
+        n++; simples += x;
+        if (p.valor > 0.009) { peso += p.valor; soma += p.valor * x; }
+      });
+      d.pag = n ? (peso > 0.009 ? soma / peso : simples / n) : null;
+      d.parcPagas = d.parc.length;
+      delete d.parc;
       d.antes = !!(d.pago1 && d.minimo && d.pago1 < d.minimo);
       d.diasAntes = d.antes ? dias(d.pago1, d.minimo) : 0;
       d.dentro = d.pag == null || d.politica == null ? null : d.pag >= d.politica;
@@ -345,7 +402,7 @@
     PRAZO_PADRAO, POLITICA_PADRAO, GRUPOS, COLECAO, DOC,
     fold, iso, dias, somarDias, codigo,
     lerPrazo, minimoPermitido, lerPolitica, grupoAutomatico, regraDoTipo,
-    primeiroPagamento, linhaDoTitulo, juntarParcelas, documentos, resumo,
+    primeiroPagamento, linhaDoTitulo, juntarParcelas, documentos, pagasNoMes, resumo,
     deptosVisiveis, noDepto, porDepartamento, emAberto, meses
   };
   raiz.ComprasIndicadores = api;

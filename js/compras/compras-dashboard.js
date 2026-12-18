@@ -1,6 +1,8 @@
 /**
  * Compras · Dashboard de prazos das notas (11/12/2026).
- * NFE, NFS e NFJ lançadas no mês (registeredDate) e nos 6 anteriores, por departamento:
+ * 18/12/2026: o mês é o mês do PAGAMENTO. PMP = dias da emissão da nota até o pagamento de cada parcela paga no
+ * mês (média ponderada pelo valor), com as parcelas lidas por data de pagamento (compras_pagas_cache_v1/<AAAA-MM>,
+ * gravado pela rotina das 7h e pelo Atualizar). Antes: NFE, NFS e NFJ lançadas no mês e nos 6 anteriores, por departamento:
  * emissão → lançamento, emissão → 1º pagamento contra a política, e notas pagas antes do mínimo do calendário
  * de Compras › Configurações. O cálculo fica em js/compras/compras-indicadores.js (o app usa o mesmo).
  */
@@ -228,6 +230,51 @@ const ComprasDashboardApp = {
   },
 
   CACHE: "compras_dashboard_cache_v2",
+  CACHE_PAGAS: "compras_pagas_cache_v1",
+
+  /* 18/12/2026: parcelas pagas em cada mês (data de pagamento). buscar=true: o mês atual, o anterior e os que faltam
+     vêm do Sienge (selectionType=P) e ficam salvos; buscar=false: só o que está salvo. */
+  async carregarPagas(buscar) {
+    const fb = this.fb();
+    const I = window.ComprasIndicadores;
+    const meses = I.meses(this.isoToday().slice(0, 7), 6);
+    const atual = meses[meses.length - 1], anterior = meses[meses.length - 2];
+    const pagas = {};
+    for (let i = 0; i < meses.length; i++) {
+      const mes = meses[i];
+      let linhas = null;
+      try {
+        const snap = fb ? await fb.lerConfig(mes, this.CACHE_PAGAS) : null;
+        const d = snap && snap.exists() ? snap.data() : null;
+        if (d && d.payload) {
+          let cru = [];
+          try { cru = JSON.parse(d.payload); } catch (e) { cru = []; }
+          linhas = (Array.isArray(cru) ? cru : []).map((a) => this.expandir(a)).filter((r) => r && r.pago1);
+        }
+      } catch (e) { linhas = null; }
+      if (buscar && (!linhas || mes === atual || mes === anterior) && typeof window.siengeFetchWithRetry === "function") {
+        this.state.etapa = "Buscando as notas pagas em " + this.nomeMes(mes) + "…";
+        this.state.pct = Math.min(96, 60 + i * 5);
+        this.render();
+        try {
+          const fimMes = this.addDays(this.shiftMonth(mes + "-01", 1), -1);
+          const fim = fimMes > this.isoToday() ? this.isoToday() : fimMes;
+          const bag = [];
+          this.collect(await this.fetchOutcome(mes + "-01", fim, 0, "P"), bag);
+          linhas = this.dedupe(bag).filter((r) => r.pago1 && r.pago1.slice(0, 7) === mes);
+          if (fb) {
+            try {
+              await fb.gravarConfig(mes, { mes, em: new Date().toISOString(), n: linhas.length, partes: 0, payload: JSON.stringify(linhas.map((r) => this.compactar(r))) }, {}, this.CACHE_PAGAS);
+            } catch (e) { console.warn("[Dashboard] pagas", e); }
+          }
+        } catch (e) {
+          this.state.aviso = "Não consegui ler as notas pagas em " + this.nomeMes(mes) + " no Sienge: " + ((e && e.message) || e);
+        }
+      }
+      if (linhas) pagas[mes] = linhas;
+    }
+    this.state.pagas = pagas;
+  },
   LOOKBACK: 400,
 
   /* Últimos 90 dias saem da API (pegam os pagamentos novos). O que é anterior já está na nuvem.
@@ -366,10 +413,10 @@ const ComprasDashboardApp = {
     return bag;
   },
 
-  async fetchOutcome(start, end, depth) {
+  async fetchOutcome(start, end, depth, tipo) {
     const endpoint = "/bulk-data/v1/outcome?startDate=" + encodeURIComponent(start)
       + "&endDate=" + encodeURIComponent(end)
-      + "&selectionType=I&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false";
+      + "&selectionType=" + (tipo === "P" ? "P" : "I") + "&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false";
     try {
       return await window.siengeFetchWithRetry(endpoint, 1);
     } catch (err) {
@@ -389,8 +436,8 @@ const ComprasDashboardApp = {
       dir.setDate(dir.getDate() + 1);
       const dirIni = iso(dir);
       if (esqFim <= start || dirIni > end) throw err;
-      const left = await this.fetchOutcome(start, esqFim, depth + 1);
-      const right = await this.fetchOutcome(dirIni, end, depth + 1);
+      const left = await this.fetchOutcome(start, esqFim, depth + 1, tipo);
+      const right = await this.fetchOutcome(dirIni, end, depth + 1, tipo);
       return { data: this.payloadRows(left).concat(this.payloadRows(right)) };
     }
   },
@@ -452,6 +499,7 @@ const ComprasDashboardApp = {
         frescos = [];
       }
       this.state.titles = this.dedupe(historico.concat(frescos));
+      await this.carregarPagas(true);
       this.state.updatedAt = new Date();
       this.state.loaded = true;
       this.state.pct = 100;
@@ -503,7 +551,10 @@ const ComprasDashboardApp = {
     const I = window.ComprasIndicadores;
     const access = this.deptosAcesso();
     const lista = access ? access.map((a) => ({ id: String(a.id), name: this.fold(a.name || a.id) })) : null;
-    const docs = I.documentos(this.state.titles || [], this.politica(), this.prazo());
+    // 18/12/2026: por mês de pagamento (parcelas pagas no mês, emissão → pagamento).
+    const pagas = this.state.pagas || {};
+    const docs = [];
+    Object.keys(pagas).forEach((m) => { I.pagasNoMes(pagas[m], m, this.politica(), this.prazo()).forEach((d) => docs.push(d)); });
     const key = String(this.state.deptKey || "");
     const kf = this.fold(key);
     return docs.filter((d) => I.noDepto(d, lista)
@@ -557,8 +608,8 @@ const ComprasDashboardApp = {
     const r = I.resumo(g ? docsMes.filter((d) => d.grupo === g) : docsMes);
     const alvo = g ? this.politica().grupos[g].prazo : null;
     const k = (rot, val, sub, cls) => '<div class="cdash-hk' + (cls ? " " + cls : "") + '"><span>' + rot + "</span><b>" + val + "</b>" + (sub ? "<small>" + sub + "</small>" : "") + "</div>";
-    return '<div class="cdash-hero"><div class="cdash-hero-p"><span>PMP (prazo médio de pagamento) · ' + this.nomeMes(this.state.mes) + (g ? " · " + g : " · todos os tipos") + "</span>"
-      + "<b>" + (r.pag == null ? "—" : this.fmtDays(r.pag) + " dias") + "</b><small>" + (alvo != null ? "política " + alvo + " dias após a emissão" : "NFE " + this.politica().grupos.NFE.prazo + " d · NFS " + this.politica().grupos.NFS.prazo + " d · NFJ " + this.politica().grupos.NFJ.prazo + " d") + "</small></div>"
+    return '<div class="cdash-hero"><div class="cdash-hero-p"><span>PMP · notas pagas em ' + this.nomeMes(this.state.mes) + (g ? " · " + g : " · todos os tipos") + "</span>"
+      + "<b>" + (r.pag == null ? "—" : this.fmtDays(r.pag) + " dias") + "</b><small>dias da emissão até o pagamento · " + (alvo != null ? "política " + alvo + " dias após a emissão" : "NFE " + this.politica().grupos.NFE.prazo + " d · NFS " + this.politica().grupos.NFS.prazo + " d · NFJ " + this.politica().grupos.NFJ.prazo + " d") + "</small></div>"
       + '<div class="cdash-hero-k">'
       + k("Documentos", this.fmtInt(r.n), this.esc(this.fmtBrl(r.valor)))
       + k("Emissão → lançamento", r.lanc == null ? "—" : this.fmtDays(r.lanc) + " d", "média ponderada")
@@ -617,7 +668,7 @@ const ComprasDashboardApp = {
         + '<div class="cdash-mes-rot">' + this.nomeMes(m, true) + "<small>" + this.fmtInt(p.n) + " doc.</small></div></div>";
     }).join("");
     const linhaAlvo = alvo != null ? '<div class="cdash-alvo" style="bottom:' + pc(alvo) + '%"><span>política ' + alvo + " d</span></div>" : "";
-    return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Prazos médios por mês' + (g ? " · " + g : " · todos os tipos") + " <small>(dias)</small></h3>"
+    return '<div class="cdash-bloco"><div class="cdash-bloco-cab"><h3>Prazos médios por mês de pagamento' + (g ? " · " + g : " · todos os tipos") + " <small>(dias)</small></h3>"
       + '<div class="cdash-leg"><span><i class="lanc"></i>Emissão → lançamento</span><span><i class="pag"></i>PMP</span>'
       + (alvo != null ? '<span><i class="pag fora"></i>PMP abaixo da política</span><span><i class="tr"></i>Política</span>' : "") + "</div></div>"
       + '<div class="cdash-graf"><div class="cdash-area">' + grade + linhaAlvo + '<div class="cdash-meses">' + grupos + "</div></div></div>"
@@ -722,15 +773,15 @@ const ComprasDashboardApp = {
     } else {
       const docs = this.docsTodos();
       const docsMes = docs.filter((d) => d.mes === this.state.mes);
-      body = (docsMes.length ? this.heroHtml(docsMes) + this.cardsHtml(docsMes) : '<div class="cdash-msg">Nenhuma NFE, NFS ou NFJ lançada em ' + this.nomeMes(this.state.mes) + ".</div>")
+      body = (docsMes.length ? this.heroHtml(docsMes) + this.cardsHtml(docsMes) : '<div class="cdash-msg">Nenhuma NFE, NFS ou NFJ paga em ' + this.nomeMes(this.state.mes) + ((this.state.pagas || {})[this.state.mes] ? "" : " (mês ainda sem posição: clique em Atualizar)") + ".</div>")
         + this.graficoHtml(docs)
         + (docsMes.length ? this.deptHtml(docsMes) + this.listaHtml(docsMes) : "")
-        + '<details class="cdash-info"><summary>ℹ Como é calculado</summary><p class="cdash-cap">Mês = data de lançamento no Sienge. Médias em dias corridos, ponderadas pelo valor. Mínimo permitido = lançamento + mínimo do dia da semana, pulando os dias '
+        + '<details class="cdash-info"><summary>ℹ Como é calculado</summary><p class="cdash-cap">Mês = mês do pagamento: entram as parcelas pagas no mês escolhido, de notas emitidas em qualquer data. PMP = dias corridos da emissão da nota até o pagamento de cada parcela paga no mês, em média ponderada pelo valor. Emissão → lançamento é dessas mesmas notas. Mínimo permitido = lançamento + mínimo do dia da semana, pulando os dias '
         + this.prazo().semDe + " a " + this.prazo().semAte + " do mês (Compras › Configurações). Política: NFE " + this.politica().grupos.NFE.prazo + " d, NFS " + this.politica().grupos.NFS.prazo + " d, NFJ " + this.politica().grupos.NFJ.prazo + " d após a emissão.</p></details>"
         + (this.state.aviso ? '<p class="cdash-cap">' + this.esc(this.state.aviso) + "</p>" : "");
     }
     root.innerHTML = '<div class="cdash">'
-      + '<div class="cdash-top"><div class="cdash-filtros"><label class="cdash-field">Mês ' + selMes + '</label><label class="cdash-field">Departamento ' + selDept + "</label>"
+      + '<div class="cdash-top"><div class="cdash-filtros"><label class="cdash-field">Mês do pagamento ' + selMes + '</label><label class="cdash-field">Departamento ' + selDept + "</label>"
       + '<div class="cdash-seg" role="group" aria-label="Tipo de nota">' + grupos + "</div></div>"
       + '<div class="cdash-side">' + this.posicaoHtml()
       + '<button type="button" class="cdash-btn" id="cdash-refresh">Atualizar</button></div></div>'
@@ -784,6 +835,7 @@ const ComprasDashboardApp = {
       const linhas = [];
       Object.keys(this._cacheMeses).forEach((mes) => this._cacheMeses[mes].forEach((r) => { if (r.registered >= corte.anoIni && r.registered <= corte.today) linhas.push(r); }));
       this.state.titles = this.dedupe(linhas);
+      try { await this.carregarPagas(false); } catch (e) { this.state.pagas = {}; }
       let rot = null;
       try { rot = await this.fb().lerConfiguracao("compras_dashboard_rotina/estado"); if (typeof rot === "string") rot = JSON.parse(rot); } catch (e) { rot = null; }
       this.state.rotina = rot || null;
