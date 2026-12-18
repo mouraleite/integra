@@ -194,9 +194,11 @@
     const out = {};
     for (const l of dados?.lancamentos || []) {
       if (l.u !== u) continue;
-      const t = out[l.it] || (out[l.it] = { c: 0, r: 0 });
+      const t = out[l.it] || (out[l.it] = { c: 0, r: 0, pp: 0 });
       t.c += l.c;
       t.r += l.r;
+      // Previsão: só as previsões em aberto de pedido (PPC) e contrato (PCT).
+      if (l.p && ['PPC', 'PCT'].includes(l.doc)) t.pp += l.c;
     }
     return out;
   }
@@ -250,11 +252,11 @@
       const w = String(item.wbsCode || '').trim();
       if (!w || codigos.some(c => c.startsWith(w + '.'))) continue; // só folhas
       const I = Number(item.totalPrice) || 0;
-      const t = totais[w] || { c: 0, r: 0 };
+      const t = totais[w] || { c: 0, r: 0, pp: 0 };
       const G = Math.min(100, medido[w] || 0);
       const Y = tendencia(I, G, t.r, t.c);
-      porItem[w] = { I, G, L: I * G / 100, N: t.r, T: t.c, P: t.c - t.r, Y };
-      total.I += I; total.L += I * G / 100; total.N += t.r; total.T += t.c; total.P += t.c - t.r; total.Y += Y;
+      porItem[w] = { I, G, L: I * G / 100, N: t.r, T: t.c, P: t.pp, Y };
+      total.I += I; total.L += I * G / 100; total.N += t.r; total.T += t.c; total.P += t.pp; total.Y += Y;
     }
     return {
       atualizadoEm: dados.atualizadoEm, unidade, porItem, total,
