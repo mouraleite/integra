@@ -359,7 +359,13 @@
         <div class="cc-scroll" style="max-height:none;margin-bottom:10px"><table class="cc-table"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:130px"></colgroup>
         <thead><tr><th>${esc(x.departamento.nome)} · ${esc(TIPOS_DOC[x.tipo])} · ${esc(x.ciclo || '')}</th><th class="is-right">Vale hoje<br>${esc(atual ? nomeVersao(atual) : '–')}</th><th class="is-right">Passa a valer<br>${esc(nomeVersao(x))}</th><th class="is-right">Diferença</th></tr></thead>
         <tbody>${lin(x.tipo === 'VENDAS' ? 'VGV líquido do ano' : 'Total do ano', tA, tX, (v) => C().fmtReais(v))}${x.tipo === 'VENDAS' ? lin('Unidades líquidas', atual ? un(atual) : 0, un(x), (v) => String(v)) : ''}</tbody></table></div>`;
-      const motivo = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Marcar como valendo', html, rotulo: 'Motivo (obrigatório)', botao: '★ Marcar como valendo', largura: 760 }) : window.prompt('Motivo');
+      // resultado já lançado neste ciclo (Receitas e resultado): avisa que repasse, distribuição e caixa precisam ser relançados
+      let html2 = html;
+      try {
+        const RA = window.OrionNovoResultadoApp, it = RA && RA.premDo ? await RA.premDo(x.cicloId) : null;
+        if (it && (it.lancamentos || []).some((l) => (l.docs || []).some((d) => d.ok))) html2 += '<div class="onc-aviso" style="background:#fef9c3;border:1px solid #fde047;color:#713f12;margin-top:8px;white-space:normal">Este ciclo tem o resultado lançado pela Controladoria (Receitas e resultado). Depois da troca, repasse, distribuição e caixa ficam com a versão de antes até a Controladoria calcular e lançar de novo: o aviso aparece no Receitas e resultado e nas Conferências do Painel da Controladoria.</div>';
+      } catch (e) { /* sem o aviso */ }
+      const motivo = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Marcar como valendo', html: html2, rotulo: 'Motivo (obrigatório)', botao: '★ Marcar como valendo', largura: 760 }) : window.prompt('Motivo');
       if (!motivo || !String(motivo).trim()) return;
       const agora = agoraIso(), quem = email(), m = String(motivo).trim();
       try {
@@ -381,6 +387,7 @@
         }
         toast(`"${nomeVersao(x)}" passou a valer.`);
         await this.carregar();
+        if (window.OrionNovoResultadoApp && window.OrionNovoResultadoApp.aposTrocaValendo) window.OrionNovoResultadoApp.aposTrocaValendo(x);
       } catch (e) { this.erro = e.message || String(e); this.render(); }
     },
     htmlVersaoCab(a) {
@@ -474,13 +481,13 @@
         const val = valeMesmo && D.docs.filter((y) => chave(y) === chave(x)).length > 1; // selo só quando o ciclo tem mais de uma versão do mesmo departamento e tipo (18/12/2026, o Marcelo achou que versões de ciclos diferentes estavam as duas valendo)
         const podeVal = !valeMesmo && this.podeMarcarValendo(x) && !this.motivoSemValendo(x);
         const multi = D.docs.filter((y) => chave(y) === chave(x)).length > 1, vNome = multi ? nomeVersao(mapaValendo(D.docs.filter((y) => chave(y) === chave(x))).get(chave(x)) || {}) : '';
-        const sub = multi && !valeMesmo; // outra versão do mesmo ciclo: recuada, logo abaixo da que vale
+        const sub = multi && !valeMesmo, nAprov = multi ? D.docs.filter((y) => chave(y) === chave(x) && y.status === 'Aprovado').length : 0; // outra versão do mesmo ciclo: recuada, logo abaixo da que vale
         return `<tr class="is-clicavel${sub ? ' nlc-sub' : multi ? ' nlc-grp' : ''}" tabindex="0" role="button" data-busca="${esc(busca)}"${q && busca.indexOf(q) < 0 ? ' style="display:none"' : ''} onclick="${abrir}" onkeydown="if(event.key==='Enter')${abrir}">
           <td title="${esc(x.ciclo)}">${esc(rot)}</td><td title="${esc(x.departamento.nome)}">${esc(x.departamento.nome)}</td>
-          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td title="${esc(nomeVersao(x))}${sub ? ` · não vale: vale "${esc(vNome)}"` : ''}">${sub ? '<span style="color:#94a3b8">↳ </span>' : ''}${esc(nomeVersao(x))}${val ? SELO_VAL : ''}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
+          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td title="${esc(nomeVersao(x))}${sub ? ` · não vale: vale "${esc(vNome)}"` : ''}">${sub ? '<span style="color:#94a3b8">↳ </span>' : ''}${esc(nomeVersao(x))}${val ? SELO_VAL : ''}${val && nAprov > 1 ? `<span class="onc-mini" title="Versões aprovadas deste ciclo: dá para alternar entre elas com ★ Marcar como valendo" style="margin-left:6px">aprovadas: ${nAprov}</span>` : ''}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
           <td class="is-right">${x.tipo === 'VENDAS' ? (x.vendas || []).length : (x.linhas || []).length}</td><td class="is-right">${C().fmtReais(this.totalDoc(x))}</td>
           <td>${esc(dataHoraBr(x.alterado_em))} <span class="onc-mini">${esc(x.alterado_por || '')}</span></td>
-          <td class="nlc-acoes">${podeVal ? `<button type="button" class="nlc-val" title="Esta versão passa a valer no lugar de &quot;${esc(vNome)}&quot;, que deixa de valer sozinha (não precisa desmarcar)" onclick="event.stopPropagation();OrionNovoLancamentoApp.marcarValendo('${esc(x._id)}')">★ Marcar como valendo</button>` : ''}${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${this.podeNovaVersao(x) ? ic('git-branch', 'Nova versão deste ciclo (para simular, sem mexer na que vale)', `OrionNovoLancamentoApp.novaVersao('${esc(x._id)}')`) : ''}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
+          <td class="nlc-acoes">${podeVal ? `<button type="button" class="nlc-val" title="Passa a valer no lugar de &quot;${esc(vNome)}&quot;, que deixa de valer sozinha e continua aprovada: pode voltar a qualquer hora (não precisa desmarcar)" onclick="event.stopPropagation();OrionNovoLancamentoApp.marcarValendo('${esc(x._id)}')">★ Marcar como valendo</button>` : ''}${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${this.podeNovaVersao(x) ? ic('git-branch', 'Nova versão deste ciclo (para simular, sem mexer na que vale)', `OrionNovoLancamentoApp.novaVersao('${esc(x._id)}')`) : ''}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
       }).join('');
       const vazio = aba === 'aprovar' ? 'Nada esperando a sua aprovação.' : aba === 'devolvidos' ? 'Nenhum lançamento devolvido para ajuste.' : !D.meus.length ? 'Seu e-mail não está em nenhum departamento ativo do cadastro de Departamentos.' : 'Nenhum lançamento ainda.' + (podeNovo ? ' Clique em "Novo lançamento".' : ' Não há ciclo Aberto com o seu departamento em Ciclos.');
       const abaBt = (k, nome) => `<button type="button" class="nlc-aba${aba === k ? ' is-on' : ''}" onclick="OrionNovoLancamentoApp.setAbaLista('${k}')">${nome} <span>${abas[k].length}</span></button>`;

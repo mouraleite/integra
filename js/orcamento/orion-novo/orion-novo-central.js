@@ -110,6 +110,13 @@
       const c = this.ciclo(); if (!c) return [];
       const Ci = window.OrionNovoCiclos, hoje = hojeIso(), out = [];
       const docs = this.D.docs.filter((x) => x.cicloId === c.id);
+      // resultado lançado (Receitas e resultado) com versões que não valem mais (18/12/2026)
+      const RA = window.OrionNovoResultadoApp;
+      if (RA && RA.desatualizado) {
+        const it = RA._premC && RA._premC[c.id];
+        if (it === undefined) { if (!this._premPedido) { this._premPedido = true; RA.premDo(c.id).then(() => { this._premPedido = false; if (this.aba === 'conf' || this.aba === 'painel') this.render(); }); } }
+        else { const d = RA.desatualizado(c.id, this.D.todos || this.D.docs, it); if (d) out.push({ sev: 'alta', dep: 'Receitas e resultado', txt: `Resultado lançado antes de troca de versão: ${d.join(' · ')}. Calcule e lance de novo em Receitas e resultado.` }); }
+      }
       const fimL = this.prazo(c, 'lancamento'), fimA = this.prazo(c, 'aprovacao');
       this.deps().filter((d) => Ci.participa(c, d.id)).forEach((d) => {
         const desp = docs.find((x) => String(x.departamento.id) === String(d.id) && x.tipo === 'DESPESAS');

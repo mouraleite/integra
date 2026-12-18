@@ -38,7 +38,7 @@
 
   const TAB = 'orion-novo-resultado';
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  const ABAS = [['previa', 'Prévia por empresa'], ['carteira', 'Carteira'], ['vendas', 'Vendas novas'], ['impostos', 'Impostos'], ['repasse', 'Repasse de parceria'], ['distribuicao', 'Distribuição e caixa mínimo'], ['premissas', 'Premissas']];
+  const ABAS = [['previa', 'Prévia por empresa'], ['resultado', 'Resultado e caixa do ciclo'], ['carteira', 'Carteira'], ['vendas', 'Vendas novas'], ['impostos', 'Impostos'], ['repasse', 'Repasse de parceria'], ['distribuicao', 'Distribuição e caixa mínimo'], ['premissas', 'Premissas']];
   const ETAPA = {};
   const CHAVE_PREM = (cid) => 'orion_novo_resultado_' + cid;
   // contas de cada linha lançada (códigos do plano do Integra, só dígitos)
@@ -292,13 +292,20 @@
           R.saldo[e] = { v: Math.round((l || []).filter((b) => String(b.companyId) === String(e) && String(b.accountNumber) !== '1-1').reduce((s2, b) => s2 + (Number(b.amount) || 0), 0) * 100), data: hoje };
         } catch (err) { R.saldo[e] = { v: null, erro: err.message || String(err) }; }
       }));
+      this.lerDespesas(R);
+    },
+    /** Despesas das áreas por empresa (R.desp) e por empresa × departamento (R.despDep), dos DESPESAS que valem no ciclo. */
+    lerDespesas(R) {
+      R.desp = {}; R.despDep = {};
       const Lc = L(), docs = (Lc.valendo ? Lc.valendo(this.D.docs) : this.D.docs).filter((d) => d.cicloId === R.cicloId && d.tipo === 'DESPESAS');
       docs.forEach((d) => (d.linhas || []).forEach((l) => {
         if (l.origem === 'resultado') return;
         const e = this.empDoCc(l.cc); if (!e) return;
         const sinal = String(l.plano || '').charAt(0) === '1' ? -1 : 1; // conta de receita num documento de despesas entra como entrada
         const o = R.desp[e] || (R.desp[e] = z());
-        (l.m || []).forEach((v, i) => { if (i < 12) o[i] += sinal * (Number(v) || 0); });
+        const dd = (R.despDep[e] || (R.despDep[e] = {})), k = String(d.departamento.id);
+        const od = dd[k] || (dd[k] = { dep: d.departamento.nome, versao: Lc.nomeVersao ? Lc.nomeVersao(d) : '', m: z() });
+        (l.m || []).forEach((v, i) => { if (i < 12) { o[i] += sinal * (Number(v) || 0); od.m[i] += sinal * (Number(v) || 0); } });
       }));
     },
     saldoIni(e) {
@@ -390,6 +397,7 @@
       if (this.calculando) corpo = `<div class="nrs-prog">${esc(this.passo || 'Calculando…')}</div>`;
       if (!c) corpo += '<div class="onc-aviso is-info">Nenhum ciclo cadastrado. Crie um em Calendário e ciclos.</div>';
       else if (this.aba === 'premissas') corpo += this.htmlPremissas();
+      else if (this.aba === 'resultado' && this.R) corpo += this.htmlResultadoCiclo();
       else if (ETAPA[this.aba]) corpo += this.htmlProxima(this.aba);
       else if (!this.R) corpo += `<div class="onc-aviso is-info">Escolha o ciclo e a empresa e clique em <b>Calcular</b>. A carteira é lida no Sienge (a mesma leitura da Modelagem Financeira) e as vendas novas vêm da versão que vale de Vendas e distratos do ciclo. Calcular não grava nada; só o Lançar no orçamento grava, depois da prévia.</div>`;
       else if (this.aba === 'carteira') corpo += this.htmlCarteira();
@@ -398,7 +406,9 @@
       else if (this.aba === 'repasse') corpo += this.htmlRepasse();
       else if (this.aba === 'distribuicao') corpo += this.htmlDistribuicao();
       else corpo += this.htmlPrevia();
-      root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${abas}${barra}${corpo}</div>`;
+      const desat = c ? this.desatualizado(c.id, this.D.docs, this.P && this.P.itens) : null;
+      const faixa = desat ? `<div class="onc-aviso" style="background:#fef9c3;border:1px solid #fde047;color:#713f12;margin-bottom:8px;white-space:normal"><b>O resultado lançado no orçamento é de antes de uma troca de versão:</b> ${desat.map(esc).join(' · ')}. Repasse, distribuição e caixa dependem das despesas das áreas: clique em Calcular de novo e em Lançar no orçamento.</div>` : '';
+      root.innerHTML = `<div class="onc-wrap">${cab}${this.erro ? `<div class="onc-aviso is-erro">${esc(this.erro)}</div>` : ''}${faixa}${abas}${barra}${corpo}</div>`;
       if (window.MlSelectUnico && document.getElementById('nrs-emp')) window.MlSelectUnico.bind('nrs-emp', { onSelect: (id) => this.setEmp(id === 'TODAS' ? '' : String(id)) });
       if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
     },
@@ -406,6 +416,7 @@
       const trav = this.travados();
       return MESES.map((m, i) => `<th class="is-right" title="${trav.has(i + 1) ? 'Realizado do forecast: no lançamento estes meses ficam como estão no documento' : ''}">${m}${trav.has(i + 1) ? ' ·real' : ''}</th>`).join('');
     },
+    tdsCaixa(cx) { return cx ? this.tdsMeses(cx).replace(/<td class="is-right">[^<]*<\/td>$/, `<td class="is-right">${fm(cx[11])}</td>`) : MESES.map(() => '<td class="is-right">–</td>').join('') + '<td class="is-right">–</td>'; },
     tdsMeses(arr, neg) {
       const trav = this.travados();
       return arr.map((v, i) => `<td class="is-right${trav.has(i + 1) ? ' is-trav' : ''}">${fm(neg ? -v : v)}</td>`).join('') + `<td class="is-right">${fm(neg ? -soma(arr) : soma(arr))}</td>`;
@@ -576,6 +587,94 @@
         <tfoot><tr class="nrs-tot"><td>Aportes</td>${this.tdsMeses(tA)}</tr><tr class="nrs-tot"><td>Distribuições</td>${this.tdsMeses(tDi, true)}</tr></tfoot></table></div>${this.avisoTrav()}`;
     },
 
+
+    // ---------- versões que valem: assinatura do lançamento, aviso e troca (18/12/2026) ----------
+    /** Versões que valem no ciclo (sem os documentos criados pelo próprio resultado): { chave: { id, rev, nome, dep, tipo } }. */
+    sigVersoes(cid, docs) {
+      const Lc = L(), out = {};
+      (Lc.valendo ? Lc.valendo(docs || []) : []).filter((d) => d.cicloId === cid && !(d.origem && d.origem.tipo === 'resultado'))
+        .forEach((d) => { out[Lc.chave(d)] = { id: d._id, rev: Number(d.rev) || 0, nome: Lc.nomeVersao(d), dep: d.departamento.nome, tipo: d.tipo }; });
+      return out;
+    },
+    /** Lista do que mudou nas versões que valem desde o último lançamento do resultado; null quando nada mudou (ou nunca lançou). */
+    desatualizado(cid, docs, itens) {
+      const ls = ((itens && itens.lancamentos) || []).filter((l) => l.versoes && (l.docs || []).some((d) => d.ok));
+      if (!ls.length || !docs) return null;
+      const ant = ls[ls.length - 1].versoes, at = this.sigVersoes(cid, docs), tipo = { DESPESAS: 'Despesas', VENDAS: 'Vendas e distratos', RECEITAS: 'Receitas' }, out = [];
+      new Set(Object.keys(ant).concat(Object.keys(at))).forEach((k) => {
+        const a = ant[k], b = at[k], x = b || a, nome = `${x.dep} · ${tipo[x.tipo] || x.tipo}`;
+        if (!a) out.push(`${nome}: documento novo ("${b.nome}")`);
+        else if (!b) out.push(`${nome}: o documento lançado não existe mais`);
+        else if (a.id !== b.id) out.push(`${nome}: lançado com "${a.nome}", agora vale "${b.nome}"`);
+        else if (a.rev !== b.rev) out.push(`${nome} ("${b.nome}") mudou depois do lançamento`);
+      });
+      return out.length ? out : null;
+    },
+    /** Premissas de um ciclo para as outras telas (Painel da Controladoria, janela do Marcar como valendo), com memória. */
+    async premDo(cid) {
+      this._premC = this._premC || {};
+      if (this._premC[cid]) return this._premC[cid];
+      try { const r = await window.OrionStore.ler(CHAVE_PREM(cid), null); this._premC[cid] = r.itens || {}; } catch (e) { this._premC[cid] = {}; }
+      setTimeout(() => { if (this._premC) delete this._premC[cid]; }, 60000);
+      return this._premC[cid];
+    },
+    /** Chamado pelo Elaborar depois de trocar a versão que vale: refaz vendas (se for o caso), impostos, repasse, despesas e caixa sem ler o Sienge. */
+    async aposTrocaValendo(x) {
+      this._premC = {};
+      const R = this.R, c = this.ciclo();
+      if (!R || !c || R.cicloId !== x.cicloId || this.calculando) { if (this.D) { try { this.D.docs = await L().listar(); } catch (e) { /* fica */ } this.render(); } return; }
+      this.calculando = true; this.passo = 'A versão que vale mudou: refazendo o resultado com ela (sem ler o Sienge de novo)…'; this.render();
+      try {
+        this.D.docs = await L().listar();
+        if (x.tipo === 'VENDAS') { R.vendas = await this.vendasNovas(c); R.imp = this.impostos(R); }
+        R.rep = await this.repasses(R, c);
+        this.lerDespesas(R);
+        R.versoes = this.sigVersoes(c.id, this.D.docs);
+      } catch (e) { this.erro = e.message || String(e); }
+      this.calculando = false; this.passo = ''; this.render();
+    },
+    async marcarAqui(id) {
+      const N = window.OrionNovoLancamentoApp;
+      if (!N) return;
+      if (!N.D) { if (window.showToast) window.showToast('Abrindo o Elaborar para ler as versões…', 'info'); await N.carregar(); }
+      await N.marcarValendo(id);
+    },
+    htmlResultadoCiclo() {
+      const R = this.R, Lc = L(), c = this.ciclo();
+      if (!R.saldo) return '<div class="onc-aviso is-info">Clique em Calcular de novo para montar o resultado e o caixa.</div>';
+      const emps = this.empsComDado();
+      const tot = { rec: z(), imp: z(), rep: z(), desp: z(), fl: z(), ap: z(), di: z(), cx: z() };
+      const lin = (rot, arr, neg, st, cls) => `<tr class="nrs-sub${cls ? ' ' + cls : ''}"><td${st ? ` style="${st}"` : ''} title="${esc(rot.replace(/<[^>]+>/g, ''))}">${rot}</td>${this.tdsMeses(arr, neg)}</tr>`;
+      const linhas = emps.map((e) => {
+        const x = this.distEmp(e); if (!x) return '';
+        const rec = x.cart.map((v, i) => v + x.vend[i]), temD = x.d && x.regra, ap = temD ? x.d.aporte : z(), di = temD ? x.d.dist : z();
+        let cx = x.d ? x.d.saldo : null;
+        if (!cx && x.s0.v != null) { let s0 = x.s0.v; cx = x.fluxo.map((v) => (s0 += v)); }
+        [['rec', rec], ['imp', x.imp], ['rep', x.rp], ['desp', x.desp], ['fl', x.fluxo], ['ap', ap], ['di', di], ['cx', cx || z()]].forEach(([k, a]) => a.forEach((v, i) => { tot[k][i] += v; }));
+        const ab = this.abertos.has('r' + e), dd = (R.despDep && R.despDep[e]) || {};
+        const deps = Object.values(dd).sort((a, b) => soma(b.m) - soma(a.m));
+        return `<tr class="nrs-emp" onclick="OrionNovoResultadoApp.abrirEmp('r${esc(e)}')"><td title="${esc(this.nomeEmp(e))}">${ab ? '▾' : '▸'} ${esc(e + ' · ' + this.nomeEmp(e))} <span style="font-weight:400">· caixa no fim do mês</span></td>${this.tdsCaixa(cx)}</tr>
+          ${ab ? `${lin('Receitas (carteira + vendas novas, 100%)', rec)}${lin('(−) Impostos', x.imp, true)}${lin('(−) Repasse de parceria', x.rp, true)}
+          ${lin('(−) Despesas das áreas (versões que valem)', x.desp, true)}${deps.map((d) => lin(`${esc(d.dep)} <span class="onc-mini">· ${esc(d.versao)}</span>`, d.m, true, 'padding-left:30px;color:#475569')).join('')}
+          ${lin('= Resultado do mês', x.fluxo, false, 'font-weight:700')}${temD ? `${lin('(+) Aporte dos sócios', ap)}${lin('(−) Distribuição de lucro', di, true)}` : ''}
+          <tr class="nrs-sub"><td style="font-weight:700">Caixa no fim do mês${x.s0.v == null ? ' (sem caixa inicial)' : ''}</td>${this.tdsCaixa(cx)}</tr>` : ''}`;
+      }).join('');
+      // versões que valem e outras aprovadas
+      const docsC = this.D.docs.filter((d) => d.cicloId === c.id && !(d.origem && d.origem.tipo === 'resultado'));
+      const mp = Lc.mapaValendo ? Lc.mapaValendo(docsC) : new Map(), podeM = this.podeLancar();
+      const tipoN = { DESPESAS: 'Despesas', VENDAS: 'Vendas e distratos', RECEITAS: 'Receitas' };
+      const grupos = [...mp.entries()].map(([k, v]) => ({ v, outras: docsC.filter((d) => Lc.chave(d) === k && d._id !== v._id) }))
+        .sort((a, b) => (b.outras.length - a.outras.length) || String(a.v.departamento.nome).localeCompare(String(b.v.departamento.nome), 'pt-BR'));
+      const vers = grupos.map((g) => `<tr><td>${esc(g.v.departamento.nome)}</td><td>${esc(tipoN[g.v.tipo] || g.v.tipo)}</td><td title="${esc(Lc.nomeVersao(g.v))}"><b>${esc(Lc.nomeVersao(g.v))}</b> <span style="display:inline-block;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VALENDO</span> <span class="onc-mini">${esc(g.v.status)}</span></td>
+        <td style="white-space:normal">${g.outras.map((o) => `<span style="display:inline-flex;gap:6px;align-items:center;margin:2px 10px 2px 0">${esc(Lc.nomeVersao(o))} <span class="onc-mini">${esc(o.status)}</span>${o.status === 'Aprovado' && podeM ? `<button type="button" class="btn btn-outline" style="height:26px;padding:0 8px;border-color:#ea580c;color:#9a3412;font-weight:700" title="Passa a valer no lugar de &quot;${esc(Lc.nomeVersao(g.v))}&quot;, que continua aprovada e pode voltar" onclick="OrionNovoResultadoApp.marcarAqui('${esc(o._id)}')">★ Marcar como valendo</button>` : ''}</span>`).join('') || '<span class="onc-mini">–</span>'}</td></tr>`).join('');
+      return `<div class="onc-mini" style="margin-bottom:6px;white-space:normal">Resultado e caixa do ciclo, empresa por empresa, a 100%, com a <b>versão que vale</b> de cada documento: receitas (carteira + vendas novas), impostos, repasse, despesas de todas as áreas (sem as linhas 🔒 RESULTADO), distribuição/aporte e caixa. Trocar a versão que vale (aqui embaixo ou no Elaborar) refaz esta conta na hora, sem ler o Sienge de novo. Nada é gravado aqui: o orçamento muda quando a Controladoria clica em Lançar no orçamento.</div>
+        <div class="cc-scroll" style="max-height:56vh"><table class="cc-table nrs-tab">${this.colgroup()}
+        <thead><tr><th>Caixa no fim do mês · R$ mil · 100% (abra a empresa)</th>${this.thMeses()}<th class="is-right" title="Nas linhas de caixa, o caixa de dezembro; nas outras, a soma do ano">Ano · caixa dez</th></tr></thead><tbody>${linhas}</tbody>
+        <tfoot><tr class="nrs-tot"><td>Receitas</td>${this.tdsMeses(tot.rec)}</tr><tr class="nrs-tot"><td>(−) Impostos, repasse e despesas das áreas</td>${this.tdsMeses(tot.imp.map((v, i) => v + tot.rep[i] + tot.desp[i]), true)}</tr><tr class="nrs-tot"><td>= Resultado</td>${this.tdsMeses(tot.fl)}</tr><tr class="nrs-tot"><td>(+) Aporte (−) Distribuição</td>${this.tdsMeses(tot.ap.map((v, i) => v - tot.di[i]))}</tr><tr class="nrs-tot"><td>Caixa no fim do mês (empresas com caixa inicial)</td>${this.tdsCaixa(tot.cx)}</tr></tfoot></table></div>
+        <h4 style="margin:14px 0 6px;color:#105436">Versões que valem neste cálculo</h4>
+        <div class="cc-scroll" style="max-height:40vh"><table class="cc-table"><colgroup><col style="width:170px"><col style="width:140px"><col style="width:360px"><col></colgroup><thead><tr><th>Departamento</th><th>Tipo</th><th>Versão que vale</th><th>Outras versões do ciclo</th></tr></thead><tbody>${vers || '<tr><td colspan="4" style="text-align:center;padding:14px">Nenhum documento no ciclo.</td></tr>'}</tbody></table></div>${this.avisoTrav()}`;
+    },
+
     // ---------- etapa 5: premissas e lançar no orçamento (18/12/2026) ----------
     podeLancar() { return ehAdmin() || temPerm('sub_orion_novo_central_acessar'); },
     depsAtivos() { return ((this.D && this.D.cad && this.D.cad.departamentos) || []).filter((d) => d.ativo !== false && !d.residual).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')); },
@@ -729,16 +828,16 @@
           res.push({ dep: x.depNome, tipo: x.tipo, ok: true, total });
         } catch (e) { res.push({ dep: x.depNome, tipo: x.tipo, ok: false, erro: e.message || String(e) }); }
       }
-      // registro do lançamento nas premissas do ciclo (relê a versão para não esbarrar)
+      // registro do lançamento nas premissas do ciclo (relê a versão para não esbarrar), com as versões que valiam
+      try { this.D.docs = await L().listar(); } catch (e) { /* fica */ }
       try {
         const r = await window.OrionStore.ler(CHAVE_PREM(c.id), null), it = Object.assign({}, r.itens || {});
-        it.lancamentos = (it.lancamentos || []).concat([{ em: agora, por: quem, emps: [...lc.emps], docs: res }]).slice(-50);
+        it.lancamentos = (it.lancamentos || []).concat([{ em: agora, por: quem, emps: [...lc.emps], docs: res, versoes: this.sigVersoes(c.id, this.D.docs) }]).slice(-50);
         await window.OrionStore.gravar(CHAVE_PREM(c.id), it, r.versao);
         await this.lerPrem();
       } catch (e) { res.push({ dep: '(registro nas premissas)', tipo: '', ok: false, erro: e.message || String(e) }); }
       this.lancando = false; this.lanc = null;
       if (window.OrionNovoLancamentoApp) window.OrionNovoLancamentoApp.D = null;
-      try { this.D.docs = await L().listar(); } catch (e) { /* fica */ }
       const okN = res.filter((r) => r.ok).length, erros = res.filter((r) => !r.ok);
       await window.MlJanela.confirmar({ titulo: 'Lançar no orçamento', html: `<p>${okN} documento(s) lançado(s).</p>${erros.map((r) => `<div class="onc-aviso is-erro" style="margin:4px 0">${esc(r.dep)} ${esc(r.tipo)}: ${esc(r.erro)}</div>`).join('')}`, botao: 'Ok' });
       this.render();
