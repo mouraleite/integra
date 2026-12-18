@@ -245,7 +245,7 @@
     const totais = totaisPorItem(dados, unidade);
     const codigos = itens.map(i => String(i.wbsCode || '').trim()).filter(Boolean);
     const porItem = {};
-    const total = { I: 0, N: 0, T: 0, Y: 0, P: 0 };
+    const total = { I: 0, N: 0, T: 0, Y: 0, P: 0, L: 0 };
     for (const item of itens) {
       const w = String(item.wbsCode || '').trim();
       if (!w || codigos.some(c => c.startsWith(w + '.'))) continue; // só folhas
@@ -253,8 +253,8 @@
       const t = totais[w] || { c: 0, r: 0 };
       const G = Math.min(100, medido[w] || 0);
       const Y = tendencia(I, G, t.r, t.c);
-      porItem[w] = { I, G, N: t.r, T: t.c, P: t.c - t.r, Y };
-      total.I += I; total.N += t.r; total.T += t.c; total.P += t.c - t.r; total.Y += Y;
+      porItem[w] = { I, G, L: I * G / 100, N: t.r, T: t.c, P: t.c - t.r, Y };
+      total.I += I; total.L += I * G / 100; total.N += t.r; total.T += t.c; total.P += t.c - t.r; total.Y += Y;
     }
     return {
       atualizadoEm: dados.atualizadoEm, unidade, porItem, total,

@@ -253,8 +253,8 @@
     for (const filho of node.children) {
       const v = valoresDoNo(filho, porItem);
       if (!v) continue;
-      soma = soma || {I: 0, N: 0, T: 0, Y: 0, P: 0};
-      for (const k of ['I', 'N', 'T', 'Y', 'P']) soma[k] += v[k] || 0;
+      soma = soma || {I: 0, N: 0, T: 0, Y: 0, P: 0, L: 0};
+      for (const k of ['I', 'N', 'T', 'Y', 'P', 'L']) soma[k] += v[k] || 0;
     }
     node.fin = soma;
     return soma;
@@ -262,6 +262,8 @@
 
   function preencherLinha(cells, v) {
     if (!v) return;
+    // Avanço financeiro: % medido da matriz planejamento × orçamento (grupos e total: valor medido ÷ orçado).
+    cells[1].textContent = v.I > 0 ? number.format(v.L / v.I * 100) + '%' : (Number.isFinite(v.G) ? number.format(v.G) + '%' : '—');
     cells[3].textContent = money(v.Y);
     cells[4].textContent = money(v.T);
     cells[5].textContent = money(v.I - v.Y);
