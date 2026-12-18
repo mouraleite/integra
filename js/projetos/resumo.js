@@ -267,7 +267,7 @@
       const idp = Number.isFinite(medidoProjeto) && previstoProjeto > 0 ? medidoProjeto / previstoProjeto : null;
       velocimetros.replaceChildren(
         velocimetro('Avanço físico (IDP)', medidoProjeto, idp, previstoProjeto, '#2e9e68',
-          'Medido no Sienge × previsto até hoje pelo planejamento (marcador).'),
+          'Medido no Sienge × previsto ' + (cfg.referenciaMedicao ? 'até a data da última medição' : 'até hoje') + ' pelo planejamento (marcador).'),
         velocimetro('Avanço econômico (IDC)', null, null, null, '#3b82c4', 'Fórmula ainda não definida.'),
         velocimetro('Tendência calculada (IDT)', null, null, null, '#e08a4f',
           'Vem do relatório de custo por nível do Sienge, que não tem consulta pela API.')
