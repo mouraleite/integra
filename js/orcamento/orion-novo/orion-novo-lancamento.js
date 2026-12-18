@@ -103,6 +103,9 @@
   td.nlc-acoes { overflow: visible; text-align: center; white-space: nowrap; }
   button.nlc-val { height: 26px; padding: 0 10px; margin-right: 6px; border-radius: 6px; border: 1.5px solid #ea580c; background: #fff7ed; color: #9a3412; font: inherit; font-size: 0.7rem; font-weight: 800; cursor: pointer; white-space: nowrap; }
   button.nlc-val:hover { background: #f97316; color: #fff; }
+  .cc-table tr.nlc-grp td { border-top: 2px solid #86efac; }
+  .cc-table tr.nlc-sub td { background: #f8fafc; color: #64748b; }
+  .cc-table tr.nlc-sub td:nth-child(4) { padding-left: 18px; }
   .nlc-naovale { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; font-size: 0.66rem; font-weight: 800; }
   button.nlc-ic { border: 0; background: none; cursor: pointer; color: #64748b; padding: 2px 4px; }
   button.nlc-ic:hover { color: #1b8253; } button.nlc-ic svg { width: 16px; height: 16px; }
@@ -451,7 +454,15 @@
       const meus = filtrados.filter((x) => meusIds.has(String(x.departamento && x.departamento.id)));
       const abas = { todos: meus, aprovar: filtrados.filter((x) => this.esperaMinha(x)), devolvidos: meus.filter((x) => this.devolvido(x)) };
       const aba = abas[this.abaLista] ? this.abaLista : 'todos';
-      const docs = abas[aba].slice().sort((a, b) => String(b.alterado_em || '').localeCompare(String(a.alterado_em || '')));
+      // versões do mesmo ciclo, departamento e tipo ficam juntas: a VALENDO em cima e as outras logo abaixo (18/12/2026, pedido do Marcelo)
+      const ultG = new Map();
+      abas[aba].forEach((x) => { const k = chave(x), t = String(x.alterado_em || ''); if (!ultG.has(k) || t > ultG.get(k)) ultG.set(k, t); });
+      const docs = abas[aba].slice().sort((a, b) => {
+        const ka = chave(a), kb = chave(b);
+        if (ka !== kb) return String(ultG.get(kb)).localeCompare(String(ultG.get(ka))) || ka.localeCompare(kb);
+        const va = ehValendo(a, D.docs) ? 0 : 1, vb = ehValendo(b, D.docs) ? 0 : 1;
+        return va - vb || (Number(a.versao_n) || 1) - (Number(b.versao_n) || 1);
+      });
       const podeNovo = D.meus.length && ciclosVis.some((c) => c.situacao === 'aberto');
       const q = String(this.buscaLista || '').trim().toLowerCase();
       const ic = (nome, tit, fn) => `<button type="button" class="nlc-ic" title="${tit}" onclick="event.stopPropagation();${fn}"><i data-lucide="${nome}"></i></button>`;
@@ -462,12 +473,14 @@
         const pode = !this.motivoSemEdicao(x), valeMesmo = ehValendo(x, D.docs);
         const val = valeMesmo && D.docs.filter((y) => chave(y) === chave(x)).length > 1; // selo só quando o ciclo tem mais de uma versão do mesmo departamento e tipo (18/12/2026, o Marcelo achou que versões de ciclos diferentes estavam as duas valendo)
         const podeVal = !valeMesmo && this.podeMarcarValendo(x) && !this.motivoSemValendo(x);
-        return `<tr class="is-clicavel" tabindex="0" role="button" data-busca="${esc(busca)}"${q && busca.indexOf(q) < 0 ? ' style="display:none"' : ''} onclick="${abrir}" onkeydown="if(event.key==='Enter')${abrir}">
+        const multi = D.docs.filter((y) => chave(y) === chave(x)).length > 1, vNome = multi ? nomeVersao(mapaValendo(D.docs.filter((y) => chave(y) === chave(x))).get(chave(x)) || {}) : '';
+        const sub = multi && !valeMesmo; // outra versão do mesmo ciclo: recuada, logo abaixo da que vale
+        return `<tr class="is-clicavel${sub ? ' nlc-sub' : multi ? ' nlc-grp' : ''}" tabindex="0" role="button" data-busca="${esc(busca)}"${q && busca.indexOf(q) < 0 ? ' style="display:none"' : ''} onclick="${abrir}" onkeydown="if(event.key==='Enter')${abrir}">
           <td title="${esc(x.ciclo)}">${esc(rot)}</td><td title="${esc(x.departamento.nome)}">${esc(x.departamento.nome)}</td>
-          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td title="${esc(nomeVersao(x))}">${esc(nomeVersao(x))}${val ? SELO_VAL : ''}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
+          <td>${esc(TIPOS_DOC[x.tipo] || x.tipo)}</td><td title="${esc(nomeVersao(x))}${sub ? ` · não vale: vale "${esc(vNome)}"` : ''}">${sub ? '<span style="color:#94a3b8">↳ </span>' : ''}${esc(nomeVersao(x))}${val ? SELO_VAL : ''}${sub ? '<span class="nlc-naovale" style="margin-left:6px;background:#f1f5f9;color:#64748b;border-color:#cbd5e1">não vale</span>' : ''}</td><td class="is-center">${dev ? '<span class="onc-selo is-aprovacao" style="background:#fef3c7;color:#92400e">Devolvido</span>' : this.seloStatus(x.status)}</td>
           <td class="is-right">${x.tipo === 'VENDAS' ? (x.vendas || []).length : (x.linhas || []).length}</td><td class="is-right">${C().fmtReais(this.totalDoc(x))}</td>
           <td>${esc(dataHoraBr(x.alterado_em))} <span class="onc-mini">${esc(x.alterado_por || '')}</span></td>
-          <td class="nlc-acoes">${podeVal ? `<button type="button" class="nlc-val" title="Esta versão passa a ser a que entra nas leituras do orçamento" onclick="event.stopPropagation();OrionNovoLancamentoApp.marcarValendo('${esc(x._id)}')">★ Marcar como valendo</button>` : ''}${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${this.podeNovaVersao(x) ? ic('git-branch', 'Nova versão deste ciclo (para simular, sem mexer na que vale)', `OrionNovoLancamentoApp.novaVersao('${esc(x._id)}')`) : ''}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
+          <td class="nlc-acoes">${podeVal ? `<button type="button" class="nlc-val" title="Esta versão passa a valer no lugar de &quot;${esc(vNome)}&quot;, que deixa de valer sozinha (não precisa desmarcar)" onclick="event.stopPropagation();OrionNovoLancamentoApp.marcarValendo('${esc(x._id)}')">★ Marcar como valendo</button>` : ''}${aba === 'aprovar' ? ic('check-square', 'Abrir para aprovar', abrir) : ic(pode ? 'pencil' : 'eye', pode ? 'Editar' : 'Ver', abrir)}${this.podeNovaVersao(x) ? ic('git-branch', 'Nova versão deste ciclo (para simular, sem mexer na que vale)', `OrionNovoLancamentoApp.novaVersao('${esc(x._id)}')`) : ''}${podeNovo && meusIds.has(String(x.departamento.id)) ? ic('copy', 'Novo lançamento a partir deste', `OrionNovoLancamentoApp.copiarDoc('${esc(x._id)}')`) : ''}${ic('history', 'Histórico', `OrionNovoLancamentoApp.verHistorico('${esc(x._id)}')`)}</td></tr>`;
       }).join('');
       const vazio = aba === 'aprovar' ? 'Nada esperando a sua aprovação.' : aba === 'devolvidos' ? 'Nenhum lançamento devolvido para ajuste.' : !D.meus.length ? 'Seu e-mail não está em nenhum departamento ativo do cadastro de Departamentos.' : 'Nenhum lançamento ainda.' + (podeNovo ? ' Clique em "Novo lançamento".' : ' Não há ciclo Aberto com o seu departamento em Ciclos.');
       const abaBt = (k, nome) => `<button type="button" class="nlc-aba${aba === k ? ' is-on' : ''}" onclick="OrionNovoLancamentoApp.setAbaLista('${k}')">${nome} <span>${abas[k].length}</span></button>`;
