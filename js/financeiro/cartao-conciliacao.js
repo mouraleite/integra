@@ -2869,6 +2869,8 @@ const CartaoConciliacaoBase = {
     else if (!s.sienge.titulos) corpo = `<div class="tvig-empty">${s.sienge.erro ? this.esc(s.sienge.erro) : "Clique em Buscar no Sienge para cruzar a fatura com os títulos."}</div>`;
     else corpo = this.corpoHtml();
     if (s.aba === "notas" && s.carregado && !s.carregando && !(f && s.sienge.buscando)) corpo = this.notasHtml(f && s.sienge.titulos ? (this._pre || this._ultimo) : null);
+    // Redesenhar troca o conteúdo da tela: guarda onde a pessoa estava (página e listas) para voltar ao mesmo ponto.
+    const rolagem = this.guardarRolagem(root);
     root.innerHTML = `${this.estilos()}
       <div class="search-filter-panel tvig-params ccom-params">
         ${this.abasHtml()}
@@ -2886,10 +2888,30 @@ const CartaoConciliacaoBase = {
       if (document.getElementById(this.ROOT + "-fech")) MlSelectUnico.bind(this.ROOT + "-fech", { onSelect: (v) => this.verFechamento(v === "__atual" ? "" : v) });
     }
     this.ligarSobraFiltros();
+    this.voltarRolagem(root, rolagem);
     if (foco === "ccon-busca" || foco === "ccon-busca-painel") {
       const el = document.getElementById(foco);
       if (el) { const n = el.value.length; el.focus(); el.setSelectionRange(n, n); }
     }
+  },
+
+  /** Posição de rolagem da página (e de quem a contém) e das listas com rolagem própria dentro da tela. */
+  guardarRolagem(root) {
+    const pais = [];
+    for (let el = root.parentElement; el; el = el.parentElement) {
+      if (el.scrollTop) pais.push([el, el.scrollTop]);
+    }
+    const se = document.scrollingElement || document.documentElement;
+    const listas = Array.from(root.querySelectorAll(".cc-scroll")).map((el) => [el.scrollTop, el.scrollLeft]);
+    return { pais, janela: [window.scrollX, window.scrollY], se: se ? se.scrollTop : 0, listas };
+  },
+
+  voltarRolagem(root, r) {
+    if (!r) return;
+    const novas = root.querySelectorAll(".cc-scroll");
+    r.listas.forEach((p, i) => { const el = novas[i]; if (el) { el.scrollTop = p[0]; el.scrollLeft = p[1]; } });
+    r.pais.forEach(([el, top]) => { el.scrollTop = top; });
+    if (r.janela[1] || r.janela[0]) window.scrollTo(r.janela[0], r.janela[1]);
   },
 
   /* ---------- código de barras da fatura ---------- */
