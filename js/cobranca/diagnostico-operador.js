@@ -37,6 +37,11 @@
   const umEm = (a, b) => { if (!a || !b) return "0 de " + b; const r = Math.round(b / a); return r >= 2 && Math.abs(b / a - r) < 0.35 ? "1 em " + r : a + " de " + b; };
   const deDez = (a, b) => { const r = Math.round((a / Math.max(b, 1)) * 10); return r + " em 10"; };
 
+  // 18/12/2026: o período vem de fora (do último diagnóstico até hoje). r.nDias = dias do período (padrão 30).
+  // Textos dizem "no mês" quando são 30 dias e "no período" nos outros; metas que são contagem do mês ficam proporcionais.
+  const noP = (r) => ((r && r.nDias && r.nDias !== DIAS) ? "no período" : "no mês");
+  const meta = (r, n) => Math.max(1, Math.round(n * ((r && r.nDias) || DIAS) / DIAS));
+
   const envNavegador = () => ({ sb: window.sb, DadosCobranca: window.DadosCobranca, DadosBase: window.DadosBase });
   function sb(env) {
     if (!env || !env.sb) throw new Error("Supabase não inicializado.");
@@ -426,7 +431,7 @@
       quote: (m.frase || "Mensagem de cobrança enviada") + " · " + m.registros + " vezes",
       faca: "na mensagem, cite a parcela, o valor e uma data limite. Registre o que o cliente respondeu. Sem resposta em 2 dias, ligue." });
     if (r.promVenc >= 10 && pct(r.promBaixa, r.promVenc) < 50) c.push({ peso: r.promVenc - r.promBaixa, big: pct(r.promBaixa, r.promVenc) + "%", titulo: "O boleto vence e ninguém confere",
-      dado: r.promVenc + " boletos gerados pelo Integra venceram no mês e só " + r.promBaixa + " foram marcados como pagos ou não pagos. Sem marcar, você não sabe em quem voltar.",
+      dado: r.promVenc + " boletos gerados pelo Integra venceram " + noP(r) + " e só " + r.promBaixa + " foram marcados como pagos ou não pagos. Sem marcar, você não sabe em quem voltar.",
       quote: "Boleto do Integra \"Pendente\" depois do vencimento",
       faca: "toda manhã, abra os boletos que venceram ontem. Pagou: marque pago. Não pagou: marque não pago e ligue no mesmo dia." });
     const a = T("aguardando");
@@ -440,8 +445,8 @@
       quote: corta(r.negou[0] || d.frase || "Solicitou um reparcelamento", 90),
       faca: "em vez de negar, peça a liberação de acordo no Integra no mesmo dia." });
     const s = T("semSucesso");
-    if (s.naFila >= 4 || r.ligAtivas < 30) c.push({ peso: Math.max(s.nao, 30 - r.ligAtivas), big: s.naFila >= 4 ? s.nao + " de " + s.naFila : String(r.ligAtivas), titulo: s.naFila >= 4 ? "A ligação sem sucesso vira só mensagem" : "Quase não há ligação",
-      dado: "Foram " + r.ligAtivas + " ligações ativas no mês." + (s.naFila >= 4 ? " Dos " + s.naFila + " clientes com ligação sem sucesso, " + s.nao + " não pagaram." : " Atraso acima de 30 dias pede ligação."),
+    if (s.naFila >= 4 || r.ligAtivas < meta(r, 30)) c.push({ peso: Math.max(s.nao, meta(r, 30) - r.ligAtivas), big: s.naFila >= 4 ? s.nao + " de " + s.naFila : String(r.ligAtivas), titulo: s.naFila >= 4 ? "A ligação sem sucesso vira só mensagem" : "Quase não há ligação",
+      dado: "Foram " + r.ligAtivas + " ligações ativas " + noP(r) + "." + (s.naFila >= 4 ? " Dos " + s.naFila + " clientes com ligação sem sucesso, " + s.nao + " não pagaram." : " Atraso acima de 30 dias pede ligação."),
       quote: s.frase || "Tentei ligar e não atendeu",
       faca: "varie o horário (8h, 12h, depois das 18h) e tente os dois números. Não atendeu? Mande no WhatsApp na hora: \"acabei de te ligar\"." });
     const sem = r.semanaTop ? r.semanas[r.semanaTop] : 0;
@@ -459,8 +464,8 @@
       dado: j.titulos + " clientes do jurídico ou da Colenci procuraram você. Só receberam o contato de lá.",
       quote: j.frase || "Avisei que está no jurídico",
       faca: "avise o jurídico na mesma hora, com o nome e o telefone do cliente, e registre. Cliente que procura é cliente quente." });
-    if (r.terceirizadas.length && r.reunioes < 4) c.push({ peso: 20, big: String(r.reunioes), titulo: r.reunioes === 1 ? "Só uma reunião com a terceirizada no mês" : "Poucas reuniões com a terceirizada",
-      dado: "Foram " + r.reunioes + " reuniões registradas em 30 dias. Os títulos da terceirizada também são seus.",
+    if (r.terceirizadas.length && r.reunioes < meta(r, 4)) c.push({ peso: 20, big: String(r.reunioes), titulo: r.reunioes === 1 ? "Só uma reunião com a terceirizada " + noP(r) : "Poucas reuniões com a terceirizada",
+      dado: "Foram " + r.reunioes + " reuniões registradas em " + ((r.nDias) || DIAS) + " dias. Os títulos da terceirizada também são seus.",
       quote: "Reunião semanal com a terceirizada",
       faca: "faça a reunião toda semana, com a lista 6 da próxima página. Comece cobrando o retorno das promessas da semana anterior." });
     return c.sort((x, y) => y.peso - x.peso).slice(0, 6);
@@ -596,17 +601,17 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
     const sAt = status(pAtivo >= 45, pAtivo >= 30);
     const sPr = status(pProm >= 60, pProm >= 35);
     const sCo = status(pCont >= 75, pCont >= 55);
-    const sLi = status(r.ligAtivas >= 60, r.ligAtivas >= 30);
+    const sLi = status(r.ligAtivas >= meta(r, 60), r.ligAtivas >= meta(r, 30));
     const sRe = status(r.recept > 0, false);
     const tiposT = r.tipos;
     const msgPadrao = (tiposT.mensagem && tiposT.mensagem.registros) || 0;
 
     const bons = [];
     const mudar = [];
-    if (sRe[0] === "verd") bons.push("Você atende quem procura: " + r.recept + " atendimentos no mês.");
+    if (sRe[0] === "verd") bons.push("Você atende quem procura: " + r.recept + " atendimentos " + noP(r) + ".");
     if (sAt[0] === "verd") bons.push("Você procura o cliente: " + pAtivo + "% dos registros foram ativos.");
     if (sCo[0] === "verd") bons.push("Você fala com " + Math.round(pCont / 10) + " de cada 10 títulos da carteira.");
-    if (d3160 < 0) bons.push("O atraso de 31 a 60 dias caiu no mês (" + r.c0.fn[1] + " → " + r.c1.fn[1] + " títulos).");
+    if (d3160 < 0) bons.push("O atraso de 31 a 60 dias caiu " + noP(r) + " (" + r.c0.fn[1] + " → " + r.c1.fn[1] + " títulos).");
     if (sem >= 20 && r.ativos && sem / r.ativos >= 0.5) bons.push("Na semana de " + br(r.semanaTop) + " você fez " + sem + " contatos ativos: dá para repetir.");
     if (pct(res.comAcao, res.pago) >= 50) bons.push("Mais da metade do que saiu pago teve ação sua.");
     if (sPr[0] !== "verd") mudar.push("Conferir o boleto do Integra no dia seguinte ao vencimento.");
@@ -619,7 +624,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
       : "você conversa com muita gente, mas o cliente só paga quando é cobrado de novo.";
 
     const p1 = `<section class="page">
- <div class="top"><div><h1>Seu resultado · ${esc(nomeOp)}</h1><div class="sub">${pacote}</div></div><div class="per">Últimos 30 dias<br><b>${periodo}</b></div></div>
+ <div class="top"><div><h1>Seu resultado · ${esc(nomeOp)}</h1><div class="sub">${pacote}</div></div><div class="per">${r.nDias && r.nDias !== DIAS ? "Desde o último diagnóstico · " + r.nDias + " dias" : "Últimos 30 dias"}<br><b>${periodo}</b></div></div>
  <div class="nums">
   <div class="num"><div class="v">${mil(res.pago)}</div><div class="t">saíram pagos da carteira</div>
    <div class="bar"><i style="width:${Math.max(2, pAcao)}%;background:var(--op)"></i><i style="flex:1;background:#c4c9c6"></i></div>
@@ -628,14 +633,14 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
   <div class="num"><div class="v">${conv}</div><div class="t">clientes que você atendeu pagaram</div>
    <div class="x">Dos ${res.trab} clientes com quem você falou, ${res.trabPagou} pagaram. Conversar não basta: feche com uma data e volte no cliente.</div></div>
   <div class="num"><div class="v">${mil(r.c1.v)}</div><div class="t">em atraso hoje · <span style="color:${varCart > 0 ? "#b42318" : "#106b3d"}">${varCart > 0 ? "▲" : "▼"} ${Math.abs(varCart)}%</span></div>
-   <div class="x">${d6190 > 0 ? "O atraso de <b>61 a 90 dias</b> cresceu " + mil(d6190) + ". São os clientes que vão para o jurídico se nada for feito." : "O atraso de 61 a 90 dias não cresceu no mês."}${varCart > 10 ? " Inclui títulos que entraram na carteira." : ""}</div></div>
+   <div class="x">${d6190 > 0 ? "O atraso de <b>61 a 90 dias</b> cresceu " + mil(d6190) + ". São os clientes que vão para o jurídico se nada for feito." : "O atraso de 61 a 90 dias não cresceu " + noP(r) + "."}${varCart > 10 ? " Inclui títulos que entraram na carteira." : ""}</div></div>
  </div>
  <h2>Como você está</h2>
  <div class="placar">
-  ${linhaPlacar(sAt[0], sAt[1], "Você procura o cliente?", "contatos que você iniciou", pAtivo + "%", "dos registros", pAtivo, sAt[0] === "verd" ? "Bom: " + r.ativos + " contatos ativos no mês." + (msgPadrao >= 30 ? " Mas " + msgPadrao + " foram mensagem padrão." : "") : "O ideal é pelo menos metade. Foram " + r.ativos + " contatos ativos no mês.")}
+  ${linhaPlacar(sAt[0], sAt[1], "Você procura o cliente?", "contatos que você iniciou", pAtivo + "%", "dos registros", pAtivo, sAt[0] === "verd" ? "Bom: " + r.ativos + " contatos ativos " + noP(r) + "." + (msgPadrao >= 30 ? " Mas " + msgPadrao + " foram mensagem padrão." : "") : "O ideal é pelo menos metade. Foram " + r.ativos + " contatos ativos " + noP(r) + ".")}
   ${linhaPlacar(sPr[0], sPr[1], "Você confere o boleto?", "boletos vencidos com baixa", pProm + "%", "baixados", pProm, r.promVenc + " boletos do Integra venceram e só " + r.promBaixa + " foram marcados como pagos ou não pagos.")}
-  ${linhaPlacar(sCo[0], sCo[1], "Você fala com todos?", "títulos com contato no mês", pCont + "%", "da carteira", pCont, (r.carteiraHoje - r.contatoN) + " títulos ficaram 30 dias sem nenhum contato.")}
-  ${linhaPlacar(sLi[0], sLi[1], "Você liga?", "ligações ativas no mês", r.ligAtivas, "no mês", pct(r.ligAtivas, 120), sLi[0] === "verd" ? "Bom: a ligação faz parte da rotina." : "Quase tudo foi por WhatsApp. Atraso acima de 30 dias pede ligação.")}
+  ${linhaPlacar(sCo[0], sCo[1], "Você fala com todos?", "títulos com contato " + noP(r), pCont + "%", "da carteira", pCont, (r.carteiraHoje - r.contatoN) + " títulos ficaram " + (r.nDias || DIAS) + " dias sem nenhum contato.")}
+  ${linhaPlacar(sLi[0], sLi[1], "Você liga?", "ligações ativas " + noP(r), r.ligAtivas, noP(r), pct(r.ligAtivas, meta(r, 120)), sLi[0] === "verd" ? "Bom: a ligação faz parte da rotina." : "Quase tudo foi por WhatsApp. Atraso acima de 30 dias pede ligação.")}
   ${linhaPlacar(sRe[0], sRe[1], "Você atende quem procura?", "atendimentos receptivos", r.recept, "atendimentos", 90, "Bom: o cliente que chama é atendido.")}
  </div>
  <div class="ce">
@@ -666,7 +671,7 @@ h2{margin:4px 0 -4px;font-size:15px;color:#333}
       2: "Prometeu e não pagou",
       3: "Pulou uma parcela: pagou a nova, a antiga ficou",
       4: "Mais de um contrato: uma conversa só",
-      5: "Ninguém procurou no mês: dar um reforço",
+      5: "Ninguém procurou " + noP(r) + ": dar um reforço",
       6: r.terceirizadas.length ? "Com a terceirizada: levar para a reunião" : "Os demais: troque a mensagem padrão por ligação",
     };
     const tabela = (g) => {
@@ -718,13 +723,16 @@ ${p1}${p2}${pp}${p4}</body></html>`;
     if (!env.DadosCobranca) throw new Error("Os dados da cobrança ainda não carregaram.");
     if (env.DadosCobranca.pronto) await env.DadosCobranca.pronto;
     const hoje = o.hoje || iso(new Date());
-    const ini = mais(hoje, -(DIAS - 1));
+    // o.ini: início do período (do último diagnóstico). Sem ele, últimos 30 dias (e-mail de segunda).
+    const iniPedido = /^\d{4}-\d{2}-\d{2}$/.test(String(o.ini || "")) && o.ini <= hoje ? o.ini : "";
+    const ini = iniPedido && iniPedido < hoje ? iniPedido : mais(hoje, -(DIAS - 1));
+    const nDias = diasEntre(ini, hoje) + 1;
     const dias = [];
     for (let d = ini; d <= hoje; d = mais(d, 1)) dias.push(d);
     dias.unshift(mais(ini, -1));
 
     const fila = await lerFila(env, dias, passo);
-    if (!Object.keys(fila).length) throw new Error("Nenhuma Fila salva nos últimos 30 dias.");
+    if (!Object.keys(fila).length) throw new Error("Nenhuma Fila salva no período de " + br(ini) + " a " + br(hoje) + ".");
 
     // Nome da operadora na Fila (ex.: "MICHELLE VIEIRA") a partir do usuário do Sienge.
     const chaves = [user && user.sienge_user, user && user.name].filter(Boolean).map(norm);
@@ -750,10 +758,12 @@ ${p1}${p2}${pp}${p4}</body></html>`;
     const distratos = await lerDistratos(env, mais(ini, -15));
     passo("Cruzando registros com quem pagou…");
     const r = calcular({ opsPacote, opPrincipal, autorOk, fila, notas, distratos, hoje, ini });
+    r.nDias = nDias;
+    r.ini = ini;
     passo("Levantando o que ficou pendente…");
     const pend = await lerPendencias(env, { user, opsPacote, fila, notas, autorOk, hoje, ini });
     const html = montarHtml(nomeOp, r, pend, { paraPdf: !!o.paraPdf, hoje });
-    return { nomeOp, r, pend, html, resumo: resumo(nomeOp, r, pend) };
+    return { nomeOp, r, pend, html, ini, fim: hoje, nDias, resumo: resumo(nomeOp, r, pend) };
   }
 
   /** Destaques do e-mail de segunda: placar, resultado e pendências (texto curto, um ícone por linha). */
@@ -764,10 +774,10 @@ ${p1}${p2}${pp}${p4}</body></html>`;
     const pCont = pct(r.contatoN, r.carteiraHoje);
     const tom = (bom, ok) => (bom ? "bom" : ok ? "atencao" : "ruim");
     const placar = [
-      { ico: "📞", tom: tom(pAtivo >= 45, pAtivo >= 30), titulo: "Você procura o cliente?", valor: pAtivo + "%", texto: r.ativos + " contatos ativos no mês" },
+      { ico: "📞", tom: tom(pAtivo >= 45, pAtivo >= 30), titulo: "Você procura o cliente?", valor: pAtivo + "%", texto: r.ativos + " contatos ativos " + noP(r) },
       { ico: "🤝", tom: tom(pProm >= 60, pProm >= 35), titulo: "Você confere o boleto?", valor: pProm + "%", texto: r.promBaixa + " de " + r.promVenc + " boletos vencidos com baixa" },
-      { ico: "👥", tom: tom(pCont >= 75, pCont >= 55), titulo: "Você fala com todos?", valor: pCont + "%", texto: (r.carteiraHoje - r.contatoN) + " títulos 30 dias sem contato" },
-      { ico: "☎️", tom: tom(r.ligAtivas >= 60, r.ligAtivas >= 30), titulo: "Você liga?", valor: String(r.ligAtivas), texto: "ligações ativas no mês" },
+      { ico: "👥", tom: tom(pCont >= 75, pCont >= 55), titulo: "Você fala com todos?", valor: pCont + "%", texto: (r.carteiraHoje - r.contatoN) + " títulos " + (r.nDias || DIAS) + " dias sem contato" },
+      { ico: "☎️", tom: tom(r.ligAtivas >= meta(r, 60), r.ligAtivas >= meta(r, 30)), titulo: "Você liga?", valor: String(r.ligAtivas), texto: "ligações ativas " + noP(r) },
     ];
     const numeros = [
       { ico: "💰", valor: mil(res.pago), texto: "saíram pagos da carteira (" + mil(res.comAcao) + " com ação sua)" },
@@ -795,15 +805,17 @@ ${p1}${p2}${pp}${p4}</body></html>`;
   }
 
   /** user: operadora (objeto do cadastro, com name e sienge_user). win: janela já aberta no clique (evita bloqueio de pop-up). */
-  async function abrir(user, win) {
+  async function abrir(user, win, opts) {
+    opts = opts || {};
     win = win || window.open("", "_blank");
     if (!win) { alert("O navegador bloqueou a janela do diagnóstico. Libere pop-ups para o Integra e tente de novo."); return; }
     telaEspera(win, "Montando o diagnóstico de " + nomeCurto(user) + "…");
     try {
-      const g = await gerar(user, { aoPasso: (m) => passo(win, m) });
+      const g = await gerar(user, { aoPasso: (m) => passo(win, m), ini: opts.ini });
       win.document.open();
       win.document.write(g.html);
       win.document.close();
+      return g;
     } catch (err) {
       console.error("[Diagnóstico]", err);
       telaEspera(win, "Não foi possível montar o diagnóstico: " + ((err && err.message) || err));
