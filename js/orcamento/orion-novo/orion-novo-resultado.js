@@ -42,8 +42,8 @@
   const ETAPA = {};
   const CHAVE_PREM = (cid) => 'orion_novo_resultado_' + cid;
   // contas de cada linha lançada (códigos do plano do Integra, só dígitos)
-  const PL = { rec: '1010101', pc: '2040101', ic: '2040103', rep: '2020401', dist: '20701', aporte: '1050103' };
-  const GRUPOS = [['rec', 'Carteira e vendas novas (receita de lotes, 1.01.01.01)'], ['imp', 'Impostos (PIS/COFINS 2.04.01.01 e IRPJ/CSLL 2.04.01.03)'], ['rep', 'Repasse de parceria (2.02.04.01)'], ['dist', 'Distribuição de lucro (2.07.01) e aporte (1.05.01.03)']];
+  const PL = { rec: '1010101', pis: '2040101', cofins: '2040102', irpj: '2040103', csll: '2040104', rep: '2020401', dist: '20701', aporte: '1050103' };
+  const GRUPOS = [['rec', 'Carteira e vendas novas (receita de lotes, 1.01.01.01)'], ['imp', 'Impostos (PIS, COFINS, IRPJ e CSLL, 2.04.01.01 a 2.04.01.04)'], ['rep', 'Repasse de parceria (2.02.04.01)'], ['dist', 'Distribuição de lucro (2.07.01) e aporte (1.05.01.03)']];
   const OBS = 'Receitas e resultado (calculado)';
   const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -215,9 +215,13 @@
         const E = R.emp[e] || {}, rr = this.recebiveisRateados(R, e);
         const b = K().basesImposto({ ano: R.ano, cart: rr.cart, cartAnt: rr.ant, vendas: rr.vend, entra: (cc) => this.entraImposto(cc, e) });
         const imp = AC.impostosPresumido({ [e]: b.bases }, out.ali);
+        // a mesma regra sem COFINS e sem IRPJ dá só o PIS e a CSLL: separa os quatro planos do lançamento
+        const soPC = K().impostosAno(AC.impostosPresumido({ [e]: b.bases }, Object.assign({}, out.ali, { cofins: 0, irpj: 0, adicional: 0 })), R.ano);
         // meses do 4º trimestre do ano anterior antes da posição da carteira não estão na base de janeiro
         const db = E.c ? E.c.dataBase.slice(0, 7) : '';
-        out.emp[e] = { porCc: K().impostosAno(imp, R.ano), fora: b.fora, antSem: db && db > (R.ano - 1) + '-10' ? db : '', base: K().somaV(Object.entries(rr.cart).concat(Object.entries(rr.vend)).filter(([cc]) => this.entraImposto(cc, e)).map(([, a]) => a)) };
+        const porCc = K().impostosAno(imp, R.ano);
+        Object.entries(porCc).forEach(([cc, o]) => { const x = soPC[cc] || { pc: z(), ic: z() }; o.pis = x.pc; o.csll = x.ic; });
+        out.emp[e] = { porCc, fora: b.fora, antSem: db && db > (R.ano - 1) + '-10' ? db : '', base: K().somaV(Object.entries(rr.cart).concat(Object.entries(rr.vend)).filter(([cc]) => this.entraImposto(cc, e)).map(([, a]) => a)) };
       });
       return out;
     },
@@ -644,7 +648,7 @@
         const rr = this.recebiveisRateados(R, e);
         new Set(Object.keys(rr.cart).concat(Object.keys(rr.vend))).forEach((cc) => add('rec', cc, PL.rec, K().somaV([rr.cart[cc], rr.vend[cc]])));
         const I = R.imp && R.imp.emp[e];
-        if (I) Object.entries(I.porCc).forEach(([cc, o]) => { add('imp', cc, PL.pc, o.pc); add('imp', cc, PL.ic, o.ic); });
+        if (I) Object.entries(I.porCc).forEach(([cc, o]) => { const pis = o.pis || z(), csll = o.csll || z(); add('imp', cc, PL.pis, pis); add('imp', cc, PL.cofins, o.pc.map((v, i) => v - pis[i])); add('imp', cc, PL.irpj, o.ic.map((v, i) => v - csll[i])); add('imp', cc, PL.csll, csll); });
         ((R.rep && R.rep.cards) || []).filter((x) => x.emp === e && !x.sociedade).forEach((x) => x.dist.forEach((r) => add('rep', String(r.id), PL.rep, r.m)));
         const x = this.distEmp(e);
         if (x && x.regra && !x.d) avisos.push(`${this.nomeEmp(e)}: sem caixa no início do ano, a distribuição não foi lançada`);
@@ -742,7 +746,7 @@
     htmlPremissas() {
       const c = this.ciclo(), pode = this.podeLancar() && c && c.situacao !== 'fechado', dis = pode ? '' : ' disabled', deps = this.depsAtivos(), cad = this.D.cad;
       if (!cad) return '<div class="onc-aviso is-erro">O cadastro de Departamentos não carregou: clique em Atualizar.</div>';
-      const planosG = { rec: [PL.rec], imp: [PL.pc, PL.ic], rep: [PL.rep], dist: [PL.dist, PL.aporte] };
+      const planosG = { rec: [PL.rec], imp: [PL.pis, PL.cofins, PL.irpj, PL.csll], rep: [PL.rep], dist: [PL.dist, PL.aporte] };
       const linhasDep = GRUPOS.map(([g, t]) => {
         const dep = this.depDe(g), d = deps.find((x) => String(x.id) === dep), falta = planosG[g].filter((p) => !d || (d.planos || []).indexOf(p) < 0);
         return `<tr><td style="white-space:normal">${esc(t)}</td><td><select style="height:30px;width:100%"${dis} onchange="OrionNovoResultadoApp.setDepG('${g}', this.value)">${deps.map((x) => `<option value="${esc(x.id)}"${String(x.id) === dep ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></td>
