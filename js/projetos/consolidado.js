@@ -17,8 +17,9 @@
   const canvasRegistro = el('projetos-consolidado-registro');
   const corpo = el('projetos-consolidado-tabela').querySelector('tbody');
 
-  const ORDEM = ['STANDBY', 'APROVACAO', 'OBRA', 'DOACAO', 'CONCLUIDO'];
-  const NOMES = { STANDBY: 'STANDBY', APROVACAO: 'APROVAÇÃO', OBRA: 'OBRA', DOACAO: 'DOAÇÃO', CONCLUIDO: 'CONCLUÍDO' };
+  // Só os projetos ativos (pedido da Isabella, 18/12/2026): concluídos ficam de fora.
+  const ORDEM = ['STANDBY', 'APROVACAO', 'OBRA', 'DOACAO'];
+  const NOMES = { STANDBY: 'STANDBY', APROVACAO: 'APROVAÇÃO', OBRA: 'OBRA', DOACAO: 'DOAÇÃO' };
   const COLUNAS_MARCO = ['APROVACAO PREVIA', 'GRAPROHAB', 'APROVACAO FINAL', 'REGISTRO', 'FORMALIZACOES'];
   const diaMs = 86400000;
   const hojeTexto = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
