@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=ea2a4d8e4a">
+  <link rel="stylesheet" href="css/style.css?v=063ef0b058">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4586,20 +4586,23 @@ FINANCEIRO = NOTAS PAGAS</p>
           </div>
           <p id="projetos-orcamento-status" class="tvig-empty" role="status"></p>
           <section id="projetos-orcamento-resumo" hidden aria-label="Visão geral do orçamento">
-            <div class="orcamento-visao">
-              <div class="orcamento-kpis">
+            <div class="orc-pbi-grade">
+              <div class="orc-pbi-tendencia" id="projetos-orcamento-velocimetro"></div>
+              <div class="orcamento-kpis orc-pbi-kpis">
                 <div><span>Orçado</span><strong id="projetos-orcamento-total">—</strong></div>
                 <div><span>Tendência</span><strong>—</strong></div>
                 <div><span>IDT</span><strong>—</strong></div>
-                <div><span>Desvio tendência</span><strong>—</strong></div>
+                <div><span>Desvio tendência</span><strong class="orc-pbi-desvio">—</strong></div>
               </div>
-              <section class="orcamento-por-etapa" aria-labelledby="projetos-orcamento-etapas-titulo">
+              <section class="orcamento-por-etapa orc-pbi-colunas" aria-labelledby="projetos-orcamento-etapas-titulo">
                 <div class="orcamento-etapas-topo">
                   <h3 id="projetos-orcamento-etapas-titulo">Orçado por etapa</h3>
+                  <div class="planejamento-gantt-legenda orc-pbi-legenda"><span>Orçado</span><span title="Ainda sem dados">Tendência</span><span title="Ainda sem dados">Comprometido</span></div>
                   <button id="projetos-orcamento-limpar-etapa" class="btn btn-secondary btn-sm" type="button" hidden>Limpar etapa</button>
                 </div>
-                <div id="projetos-orcamento-grafico" class="orcamento-barras"></div>
+                <div class="orc-pbi-colunas-area"><canvas id="projetos-orcamento-colunas" aria-label="Orçado por etapa (clique numa coluna para filtrar a estrutura)"></canvas></div>
               </section>
+              <div class="resumo-card orc-pbi-comparativo" id="projetos-orcamento-comparativo"></div>
             </div>
           </section>
           <div id="projetos-orcamento-tabela" hidden>
@@ -4628,8 +4631,13 @@ FINANCEIRO = NOTAS PAGAS</p>
               </div>
             </div>
             <section class="table-container orcamento-documentos">
-              <h3 class="planejamento-tabela-titulo">Documentos financeiros</h3>
-              <p>Os documentos e os indicadores financeiros dependem da integração com o relatório financeiro do Sienge.</p>
+              <h3 class="planejamento-tabela-titulo">Lançamentos</h3>
+              <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
+                <table class="resumo-tabela" aria-label="Lançamentos do orçamento">
+                  <thead><tr><th scope="col">Data</th><th scope="col">OR</th><th scope="col">Título</th><th scope="col">Parcela</th><th scope="col">Documento</th><th scope="col">Número documento</th><th scope="col">Fornecedor</th><th scope="col" class="is-num">Valor</th><th scope="col">Categoria</th><th scope="col">Item orçamentário</th></tr></thead>
+                  <tbody><tr><td colspan="10">Os lançamentos (títulos, notas, pedidos e contratos) entram junto com os dados financeiros, num segundo momento.</td></tr></tbody>
+                </table>
+              </div>
             </section>
           </div>
         </div>
@@ -9826,12 +9834,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script defer src="js/projetos/aprovacao-dados.js?v=9fb17cdc38"></script>
+  <script defer src="js/projetos/aprovacao-dados.js?v=1835e2c771"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
   <script defer src="js/projetos/planejamento.js?v=5eac02a08e"></script>
-  <script defer src="js/projetos/orcamento.js?v=e61a4f981f"></script>
+  <script defer src="js/projetos/orcamento.js?v=157c7c487a"></script>
   <script defer src="js/projetos/aprovacao.js?v=06b600ab3b"></script>
-  <script defer src="js/projetos/resumo.js?v=216ff2c0db"></script>
+  <script defer src="js/projetos/resumo.js?v=63587bf63c"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
   <script defer src="js/nucleo/app.js?v=348335d9bd"></script>

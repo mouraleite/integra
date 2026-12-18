@@ -8,7 +8,14 @@
   const dashboard = document.getElementById('projetos-orcamento-resumo');
   const budgetTotal = document.getElementById('projetos-orcamento-total');
   const tableTotal = document.getElementById('projetos-orcamento-total-tabela');
-  const chart = document.getElementById('projetos-orcamento-grafico');
+  const columnsCanvas = document.getElementById('projetos-orcamento-colunas');
+  const gauge = document.getElementById('projetos-orcamento-velocimetro');
+  const comparison = document.getElementById('projetos-orcamento-comparativo');
+  const budgetPanel = document.getElementById('projetos-aprovacao-orcamento');
+  const budgetTab = document.getElementById('projetos-aprovacao-abrir-orcamento');
+  const number = new Intl.NumberFormat('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  let stageChart = null;
+  let loadedFor = null;
   const clearStage = document.getElementById('projetos-orcamento-limpar-etapa');
   let activeStage = null;
   const currency = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
@@ -20,7 +27,8 @@
     dashboard.hidden = true;
     activeStage = null;
     clearStage.hidden = true;
-    chart.replaceChildren();
+    stageChart?.destroy();
+    stageChart = null;
     body.replaceChildren();
   }
 
@@ -79,7 +87,6 @@
     tableTotal.textContent = budgetTotal.textContent;
     const stages = roots.flatMap(root => root.children.length ? root.children : [root]);
     const max = Math.max(0, ...stages.map(stage => stage.total ?? 0));
-    const stageButtons = new Map();
     const entries = [];
 
     function updateVisibility() {
@@ -89,7 +96,10 @@
           || entriesByNode.get(activeStage)?.ancestors.includes(entry.node);
         entry.row.hidden = !included || entry.ancestors.some(node => !entriesByNode.get(node).expanded);
       }
-      for (const [node, button] of stageButtons) button.setAttribute('aria-pressed', String(activeStage === node));
+      if (stageChart) {
+        stageChart.data.datasets[0].backgroundColor = stages.map(stage => !activeStage || stage === activeStage ? '#4a86c8' : '#c9d9ec');
+        stageChart.update('none');
+      }
       clearStage.hidden = !activeStage;
     }
 
@@ -132,31 +142,58 @@
     }
     addRows(roots);
     const entriesByNode = new Map(entries.map(entry => [entry.node, entry]));
-    for (const stage of stages) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'orcamento-barra-etapa';
-      const name = document.createElement('span');
-      name.textContent = stage.item?.description || stage.code || 'Sem código';
-      const value = document.createElement('strong');
-      value.textContent = numberLabel(stage.total, currency);
-      const track = document.createElement('span');
-      track.className = 'orcamento-barra-faixa';
-      const bar = document.createElement('span');
-      bar.style.inlineSize = (max > 0 ? Math.max(0, stage.total ?? 0) / max * 100 : 0) + '%';
-      track.append(bar);
-      button.append(name, track, value);
-      button.addEventListener('click', () => {
-        activeStage = activeStage === stage ? null : stage;
-        if (activeStage) {
-          const entry = entriesByNode.get(stage);
-          for (const node of [...entry.ancestors, stage]) entriesByNode.get(node).setExpanded?.(true);
-        }
-        updateVisibility();
-      });
-      stageButtons.set(stage, button);
-      chart.append(button);
+    function selectStage(stage) {
+      activeStage = activeStage === stage ? null : stage;
+      if (activeStage) {
+        const entry = entriesByNode.get(stage);
+        for (const node of [...entry.ancestors, stage]) entriesByNode.get(node).setExpanded?.(true);
+      }
+      updateVisibility();
     }
+    if (window.Chart && columnsCanvas) {
+      stageChart = new window.Chart(columnsCanvas, {
+        type: 'bar',
+        data: {
+          labels: stages.map(stage => stage.item?.description || stage.code || 'Sem código'),
+          datasets: [{label: 'Orçado', data: stages.map(stage => stage.total ?? 0), backgroundColor: '#4a86c8'}]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          layout: {padding: {top: 64}},
+          plugins: {
+            legend: {display: false},
+            tooltip: {callbacks: {label: context => 'Orçado: ' + currency.format(context.parsed.y)}}
+          },
+          scales: {
+            x: {ticks: {autoSkip: false, maxRotation: 55, minRotation: 35, font: {size: 10}}},
+            y: {beginAtZero: true, ticks: {callback: value => number.format(value / 1000).replace(/,00$/, '') + ' mil'}}
+          },
+          onClick: (_event, elements) => { if (elements.length) selectStage(stages[elements[0].index]); },
+          onHover: (event, elements) => { event.native.target.style.cursor = elements.length ? 'pointer' : 'default'; }
+        },
+        plugins: [{
+          id: 'orcamentoRotulos',
+          afterDatasetsDraw(chartRef) {
+            const {ctx} = chartRef;
+            ctx.save();
+            ctx.font = '10px sans-serif';
+            ctx.fillStyle = '#1c2e24';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            chartRef.getDatasetMeta(0).data.forEach((bar, index) => {
+              ctx.save();
+              ctx.translate(bar.x, bar.y - 4);
+              ctx.rotate(-Math.PI / 2);
+              ctx.fillText(number.format(chartRef.data.datasets[0].data[index]), 0, 0);
+              ctx.restore();
+            });
+            ctx.restore();
+          }
+        }]
+      });
+    }
+    renderComparison(total);
 
     clearStage.onclick = () => {
       activeStage = null;
@@ -165,6 +202,47 @@
     updateVisibility();
     dashboard.hidden = false;
     table.hidden = false;
+  }
+
+  function renderComparison(total) {
+    gauge.replaceChildren(window.AprovacaoDados.velocimetro('Tendência', null, null, null, '#3b82c4',
+      'A tendência vem do relatório de custo por nível do Sienge (IDT), ainda sem consulta pela API.',
+      {rotuloMin: '0', rotuloMax: '', formato: value => number.format(value)}));
+    const rows = [
+      ['Orçado', total, '#4a86c8'],
+      ['Tendência', null],
+      ['Comprometido', null],
+      ['Desvio tend.', null]
+    ];
+    comparison.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'orc-pbi-comp-topo';
+    head.textContent = Number.isFinite(total) && total > 0 ? '100%' : '';
+    comparison.append(head);
+    for (const [label, value, color] of rows) {
+      const row = document.createElement('div');
+      row.className = 'orc-pbi-comp-linha';
+      const name = document.createElement('span');
+      name.textContent = label;
+      const track = document.createElement('span');
+      track.className = 'orc-pbi-comp-faixa';
+      if (Number.isFinite(value) && value > 0) {
+        const bar = document.createElement('i');
+        bar.style.background = color;
+        const text = document.createElement('b');
+        text.textContent = number.format(value) + ' (100,00%)';
+        bar.append(text);
+        track.append(bar);
+      } else {
+        track.textContent = '—';
+      }
+      row.append(name, track);
+      comparison.append(row);
+    }
+  }
+
+  function autoLoad() {
+    if (!budgetPanel.hidden && obra.value && loadedFor !== obra.value && !consultar.disabled) consultar.click();
   }
 
   async function loadItems() {
@@ -195,10 +273,14 @@
     sheets.disabled = true;
     clearItems();
     status.textContent = obra.value ? '' : 'Selecione um projeto para consultar o orçamento.';
+    loadedFor = null;
+    autoLoad();
   });
+  budgetTab?.addEventListener('click', () => setTimeout(autoLoad, 0));
   consultar.addEventListener('click', async () => {
     if (!obra.value || !window.hasCrmPerm('mod_projetos')) return;
     const id = ++request;
+    loadedFor = obra.value;
     consultar.disabled = true;
     sheets.options.length = 1;
     sheets.disabled = true;
@@ -218,7 +300,10 @@
         await loadItems();
       }
     } catch (error) {
-      if (id === request) setError(error, 'as planilhas do orçamento');
+      if (id === request) {
+        loadedFor = null;
+        setError(error, 'as planilhas do orçamento');
+      }
     } finally {
       if (id === request) consultar.disabled = false;
     }

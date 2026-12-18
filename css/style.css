@@ -13689,6 +13689,46 @@ div.cem-previa { white-space: normal; }
 .aprov-painel-vazio h3 { margin: 0 0 0.4rem; font-size: 1rem; color: var(--color-primary, #105436); }
 .aprov-painel-vazio p { margin: 0; }
 
+/* Orçamento de Aprovação no layout do Power BI (velocímetro, cartões, colunas por etapa e comparativo). */
+.orc-pbi-grade {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1.1fr) minmax(11rem, 0.75fr) minmax(0, 3fr);
+  grid-template-areas: "tend kpis cols" "comp comp cols";
+  gap: 1rem;
+  margin-block: 1rem;
+  align-items: stretch;
+}
+.orc-pbi-tendencia { grid-area: tend; margin: 0; }
+.orc-pbi-tendencia > .resumo-card { height: 100%; margin: 0; }
+#projetos-orcamento-limpar-etapa[hidden] { display: none; }
+.orc-pbi-kpis { grid-area: kpis; }
+.orc-pbi-kpis > div { text-align: center; }
+.orc-pbi-kpis .orc-pbi-desvio { color: #e08a4f; }
+.orc-pbi-colunas { grid-area: cols; display: flex; flex-direction: column; }
+.orc-pbi-colunas-area { position: relative; flex: 1; min-height: 22rem; }
+.orc-pbi-legenda span:nth-child(1)::before { background: #4a86c8; }
+.orc-pbi-legenda span:nth-child(2)::before { background: #3fae6f; opacity: 0.45; }
+.orc-pbi-legenda span:nth-child(3)::before { background: #9ca3af; opacity: 0.6; }
+.orc-pbi-comparativo { grid-area: comp; margin: 0; }
+.orc-pbi-comp-topo { text-align: center; font-size: 0.8rem; font-weight: 700; margin-bottom: 0.3rem; }
+.orc-pbi-comp-linha { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; margin: 0.35rem 0; font-size: 0.72rem; }
+.orc-pbi-comp-linha > span:first-child { font-weight: 700; text-transform: uppercase; }
+.orc-pbi-comp-faixa { display: block; min-height: 1.1rem; color: #64748b; }
+.orc-pbi-comp-faixa i {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 1.15rem;
+  padding-inline: 0.4rem;
+  color: #fff;
+  font-style: normal;
+}
+.orc-pbi-comp-faixa b { font-size: 0.68rem; font-weight: 600; white-space: nowrap; }
+@media (max-width: 1150px) {
+  .orc-pbi-grade { grid-template-columns: 1fr; grid-template-areas: "tend" "kpis" "cols" "comp"; }
+}
+
 /* Remessa avulsa (27/11/2026): tela no padrão do Integra. */
 #remessa-avulsa-root { display: flex; flex-direction: column; gap: 12px; }
 .remav-painel { background: #fff; border: 1px solid #e6eeea; border-radius: 14px; padding: 14px 16px 10px; box-shadow: 0 1px 2px rgba(16, 84, 54, 0.04); }
