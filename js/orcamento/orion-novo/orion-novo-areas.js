@@ -3,6 +3,8 @@
  * Painel da área, Elaborar, Justificar desvios, Acompanhamento por área e, só em Pessoas, Quadro de pessoas, Premissas de
  * pessoal e Orçamento de pessoal detalhado (tela própria, OrionNovoPessoalApp, desde 18/12/2026, permissão sub_orion_novo_pessoal_acessar). Os outros itens usam a permissão da própria tela.
  * O departamento é procurado pelo NOME no cadastro de Departamentos (sem acento e sem maiúscula).
+ * Controladoria (18/12/2026) também tem grupo: Painel da Controladoria, Calendário e ciclos, Receitas e resultado, as telas da área
+ * e os atalhos de análise; Painel da área e Elaborar saíram do topo do menu (abrem pelos grupos).
  * Depois da apresentação o Marcelo decide se os subgrupos ficam (sair = apagar o bloco do menu e este arquivo). */
 (function () {
   'use strict';

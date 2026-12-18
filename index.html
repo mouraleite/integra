@@ -1410,24 +1410,51 @@
                 <i data-lucide="chevron-down" class="nav-chevron"></i>
               </a>
               <ul class="nav-submenu" id="submenu-orion-novo" style="display: none;">
-                <li data-tab="orion-novo-minha-area" data-module="sub_orion_novo_minha_area_acessar">
-                  <a onclick="switchTab('orion-novo-minha-area', 'Painel da área (Orçamento e Forecast)')">Painel da área</a>
-                </li>
-                <li data-tab="orion-novo-ciclos" data-module="sub_orion_novo_ciclos_acessar">
-                  <a onclick="switchTab('orion-novo-ciclos', 'Calendário e ciclos (Orçamento e Forecast)')">Calendário e ciclos</a>
-                </li>
-                <li data-tab="orion-novo-lancamento" data-module="sub_orion_novo_lancamento_acessar">
-                  <a onclick="switchTab('orion-novo-lancamento', 'Elaborar orçamento e forecast (Orçamento e Forecast)')">Elaborar orçamento e forecast</a>
-                </li>
                 <li data-tab="orion-novo-aprovar" data-module="sub_orion_novo_aprovar_acessar">
                   <a onclick="switchTab('orion-novo-aprovar', 'Aprovações (Orçamento e Forecast)')">Aprovações</a>
                 </li>
-                <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
-                  <a onclick="switchTab('orion-novo-central', 'Painel da Controladoria (Orçamento e Forecast)')">Painel da Controladoria</a>
-                </li>
-                <!-- Receitas e resultado (18/12/2026): carteira, vendas novas, impostos, repasse e distribuição calculados; orion-novo-resultado*.js -->
-                <li data-tab="orion-novo-resultado" data-module="sub_orion_novo_resultado_acessar">
-                  <a onclick="switchTab('orion-novo-resultado', 'Receitas e resultado (Orçamento e Forecast)')">Receitas e resultado</a>
+                <!-- Grupo Controladoria (18/12/2026, pedido do Marcelo): as telas da Controladoria e os atalhos de análise. Painel da área e
+                     Elaborar saíram do topo (decisão dele): cada grupo de área abre essas telas já na área. -->
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-controladoria')" title="Controladoria">
+                    <span>Controladoria</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-controladoria" style="display: none;">
+                    <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
+                      <a onclick="switchTab('orion-novo-central', 'Painel da Controladoria (Orçamento e Forecast)')">Painel da Controladoria</a>
+                    </li>
+                    <li data-tab="orion-novo-ciclos" data-module="sub_orion_novo_ciclos_acessar">
+                      <a onclick="switchTab('orion-novo-ciclos', 'Calendário e ciclos (Orçamento e Forecast)')">Calendário e ciclos</a>
+                    </li>
+                    <!-- Receitas e resultado (18/12/2026): carteira, vendas novas, impostos, repasse e distribuição calculados; orion-novo-resultado*.js -->
+                    <li data-tab="orion-novo-resultado" data-module="sub_orion_novo_resultado_acessar">
+                      <a onclick="switchTab('orion-novo-resultado', 'Receitas e resultado (Orçamento e Forecast)')">Receitas e resultado</a>
+                    </li>
+                    <li data-tab="orion-novo-minha-area" data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Controladoria', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-tab="orion-novo-lancamento" data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Controladoria', 'elaborar')">Elaborar orçamento e forecast</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Controladoria', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <!-- Atalhos (16/12/2026, pedido do Marcelo): as telas de acompanhar continuam no lugar de sempre, com a mesma permissão;
+                         saem de lá só depois da validação da seção. Sem data-tab, para o menu marcar e lembrar o item original. -->
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar" title="Atalho: a tela continua em Orçamento › Acompanhamento por área">
+                      <a onclick="switchTab('orcamento-area', 'Acompanhamento por área')">Acompanhamento por área ↗</a>
+                    </li>
+                    <li data-module="sub_orion_geral_orcado_realizado_acessar" title="Atalho: a tela continua em Órion (transição) › Orçado × Realizado">
+                      <a onclick="switchTab('orion-oxr', 'Orçado × Realizado (Órion)')">Orçado × Realizado ↗</a>
+                    </li>
+                    <li data-module="sub_orion_geral_resumo_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Dashboard de orçamento">
+                      <a onclick="if (window.OrionDashOrcamento) OrionDashOrcamento.ir('resumo'); else switchTab('orion-resumo', 'Dashboard de orçamento (Órion)')">Dashboard de orçamento ↗</a>
+                    </li>
+                    <li data-module="sub_orion_geral_analise_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Análise de orçamento">
+                      <a onclick="switchTab('orion-analise', 'Análise de orçamento (Órion)')">Análise de orçamento ↗</a>
+                    </li>
+                  </ul>
                 </li>
                 <!-- Subgrupos por área (17/12/2026, pedido do Marcelo para a apresentação interna): as telas de sempre já na área
                      (OrionNovoAreas, orion-novo-areas.js). Depois da apresentação ele decide se ficam: sair = apagar este bloco. -->
@@ -1502,20 +1529,6 @@
                   </ul>
                 </li>
                 <!-- fim dos subgrupos por área -->
-                <!-- Atalhos (16/12/2026, pedido do Marcelo): as telas de acompanhar continuam no lugar de sempre, com a mesma permissão;
-                     saem de lá só depois da validação da seção. Sem data-tab, para o menu marcar e lembrar o item original. -->
-                <li data-module="sub_orc_geral_acompanhamento_area_acessar" title="Atalho: a tela continua em Orçamento › Acompanhamento por área">
-                  <a onclick="switchTab('orcamento-area', 'Acompanhamento por área')">Acompanhamento por área ↗</a>
-                </li>
-                <li data-module="sub_orion_geral_orcado_realizado_acessar" title="Atalho: a tela continua em Órion (transição) › Orçado × Realizado">
-                  <a onclick="switchTab('orion-oxr', 'Orçado × Realizado (Órion)')">Orçado × Realizado ↗</a>
-                </li>
-                <li data-module="sub_orion_geral_resumo_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Dashboard de orçamento">
-                  <a onclick="if (window.OrionDashOrcamento) OrionDashOrcamento.ir('resumo'); else switchTab('orion-resumo', 'Dashboard de orçamento (Órion)')">Dashboard de orçamento ↗</a>
-                </li>
-                <li data-module="sub_orion_geral_analise_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Análise de orçamento">
-                  <a onclick="switchTab('orion-analise', 'Análise de orçamento (Órion)')">Análise de orçamento ↗</a>
-                </li>
               </ul>
             </li>
           </ul>
@@ -9988,7 +10001,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=412aa10f7e"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=68eb820e53"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=bf67420c6d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=a9acc390df"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=15289c76c9"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d13de2ab1d"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=3092c6bf9e"></script>
   <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=bcd855860d"></script>
