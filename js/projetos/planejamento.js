@@ -38,7 +38,7 @@
       .replace(/^REGISTRO DA ASSOCIACAO NO CARTORIO$/, 'REGISTRO DA ASSOCIACAO');
   }
 
-  function agruparAtividades(tasks, measurements, completo) {
+  function agruparAtividades(tasks, measurements, completo, pesosArquivo) {
     const ancestors = [];
     const entries = tasks.map(task => {
       const level = Number.isSafeInteger(task.level) && task.level > 0 ? task.level : 1;
@@ -97,7 +97,38 @@
         }
       }
     }
+    if (pesosArquivo && Object.keys(pesosArquivo).length) aplicarPesosArquivo(entries, pesosArquivo);
     return entries;
+  }
+
+  // Pesos da planilha PESO_ATIVIDADES_APROVACAO (Banco de Dados Oficial do Time Projetos), carregada no
+  // Integra pelo botão "Carregar pesos": peso de cada tarefa no projeto (soma 100%). Com ela, o medido de
+  // cada grupo é a média ponderada por esses pesos, e o previsto também (calcularPesos).
+  function aplicarPesosArquivo(entries, pesosArquivo) {
+    for (const entry of entries) {
+      entry.pesoArquivo = 0;
+      entry.medidoPonderado = 0;
+      entry.medidoDesconhecido = false;
+      entry.temFilhas = false;
+    }
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      if (!entry.temFilhas) {
+        entry.pesoArquivo = Number(pesosArquivo[String(entry.task.presentationId)]) || 0;
+        entry.medidoPonderado = entry.pesoArquivo * (entry.measured ?? 0);
+        entry.medidoDesconhecido = entry.pesoArquivo > 0 && entry.measured === null;
+      } else if (entry.pesoArquivo > 0) {
+        entry.measured = entry.medidoDesconhecido ? null : entry.medidoPonderado / entry.pesoArquivo;
+      }
+      const { parent } = entry;
+      if (parent) {
+        parent.temFilhas = true;
+        parent.pesoArquivo += entry.pesoArquivo;
+        parent.medidoPonderado += entry.medidoPonderado;
+        parent.medidoDesconhecido ||= entry.medidoDesconhecido;
+      }
+    }
+    entries.pesosArquivo = true;
   }
 
   const normal = window.ProjetosPaineis.normal;
@@ -213,12 +244,17 @@
       entry.finish ??= finish;
     }
     const roots = entries.filter(entry => !entry.parent);
-    const rootWeight = roots.reduce((sum, entry) => sum + entry.weight, 0);
-    for (const entry of entries) {
-      const { parent } = entry;
-      if (!parent) entry.share = rootWeight > 0 ? entry.weight / rootWeight : 1 / roots.length;
-      else if (parent.stageWeight > 0) entry.share = parent.share * (entry.peso || 0) / parent.stageWeight;
-      else entry.share = parent.weight > 0 ? parent.share * (entry.contrib ?? entry.weight) / parent.weight : 0;
+    if (entries.pesosArquivo) {
+      const totalArquivo = roots.reduce((sum, entry) => sum + entry.pesoArquivo, 0);
+      for (const entry of entries) entry.share = totalArquivo > 0 ? entry.pesoArquivo / totalArquivo : 0;
+    } else {
+      const rootWeight = roots.reduce((sum, entry) => sum + entry.weight, 0);
+      for (const entry of entries) {
+        const { parent } = entry;
+        if (!parent) entry.share = rootWeight > 0 ? entry.weight / rootWeight : 1 / roots.length;
+        else if (parent.stageWeight > 0) entry.share = parent.share * (entry.peso || 0) / parent.stageWeight;
+        else entry.share = parent.weight > 0 ? parent.share * (entry.contrib ?? entry.weight) / parent.weight : 0;
+      }
     }
     const leaves = entries.filter(entry => !children.has(entry) && entry.share > 0
       && Number.isFinite(entry.start) && entry.finish >= entry.start);
@@ -452,11 +488,12 @@
           measurementError = error;
         }
       }
+      const pesosArquivo = D.pesos ? await D.pesos(buildingId).catch(() => null) : null;
       if (current !== consulta || !window.hasCrmPerm('mod_projetos')) return;
       const today = Date.parse(todayFormat.format(new Date()));
       tasks.sort((a, b) => a.presentationId - b.presentationId);
       const rows = document.createDocumentFragment();
-      taskRows = agruparAtividades(tasks, measurements, Boolean(measurements && !measurementError));
+      taskRows = agruparAtividades(tasks, measurements, Boolean(measurements && !measurementError), pesosArquivo?.pesos);
       for (const entry of taskRows) {
         const { task, parent, level, measured } = entry;
         const row = document.createElement('tr');
@@ -537,6 +574,11 @@
       status.textContent = tasks.length
         ? tasks.length + (tasks.length === 1 ? ' atividade encontrada.' : ' atividades encontradas.')
         : 'Nenhuma atividade encontrada para esta obra e unidade.';
+      if (tasks.length && D.pesos) {
+        status.textContent += pesosArquivo?.pesos
+          ? ' Avanço pelos pesos da planilha ' + (pesosArquivo.arquivo || '') + '.'
+          : ' Sem planilha de pesos para este projeto: avanço pelos pesos das etapas e pela duração das tarefas.';
+      }
       if (measurements?.size) {
         status.textContent += ' Medição acumulada encontrada para ' + measurements.size
           + (measurements.size === 1 ? ' atividade.' : ' atividades.');

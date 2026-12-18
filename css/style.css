@@ -13525,6 +13525,10 @@ div.cem-previa { white-space: normal; }
 #projetos-planejamento-avanco .planejamento-gantt-legenda span:last-child::before,
 #projetos-doacao-planejamento-avanco .planejamento-gantt-legenda span:last-child::before { height: 0.2rem; vertical-align: middle; background: #105436; }
 
+/* Aprovação: botão "Carregar pesos" (planilha PESO_ATIVIDADES_APROVACAO). */
+.aprov-pesos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.aprov-pesos-info { font-size: 0.75rem; color: #52655a; }
+
 /* Resumo do projeto (Aprovação) no layout do Power BI. */
 .resumo-referencia { margin: 0 0 0.6rem; font-size: 0.78rem; font-weight: 700; font-style: italic; color: #0f2a1d; }
 .resumo-grade-topo {

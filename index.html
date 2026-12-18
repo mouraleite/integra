@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=9f1acecc67">
+  <link rel="stylesheet" href="css/style.css?v=49bf131fc8">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4425,6 +4425,11 @@ Promitente comprador(a)</textarea>
               <select id="projetos-planejamento-obra" form="projetos-planejamento-filtro" required disabled>
                 <option value="">Todos</option>
               </select>
+            </div>
+            <div class="aprov-pesos">
+              <button id="projetos-aprovacao-carregar-pesos" type="button" class="btn btn-secondary btn-sm" title="Subir a planilha PESO_ATIVIDADES_APROVACAO de uma obra (Excel com as colunas ID e PESO)">Carregar pesos</button>
+              <input id="projetos-aprovacao-arquivo-pesos" type="file" accept=".xlsx,.xls" hidden>
+              <span id="projetos-aprovacao-pesos-info" class="aprov-pesos-info" aria-live="polite"></span>
             </div>
             <p id="projetos-aprovacao-atualizado" class="aprov-painel-atualizado" aria-live="polite"></p>
           </div>
@@ -10134,14 +10139,15 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script defer src="js/projetos/aprovacao-dados.js?v=053ebe2461"></script>
+  <script defer src="js/projetos/aprovacao-dados.js?v=0a39f1c945"></script>
   <script defer src="js/projetos/paineis.js?v=6ae4a6d0d6"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
-  <script defer src="js/projetos/planejamento.js?v=a7ceaf549e"></script>
+  <script defer src="js/projetos/planejamento.js?v=8f5c598b01"></script>
   <script defer src="js/projetos/orcamento.js?v=cec8e6f1d2"></script>
   <script defer src="js/projetos/aprovacao.js?v=c8f16338ec"></script>
-  <script defer src="js/projetos/resumo.js?v=d7148e4097"></script>
-  <script defer src="js/projetos/consolidado.js?v=31801cfcd4"></script>
+  <script defer src="js/projetos/resumo.js?v=c1d8c13da0"></script>
+  <script defer src="js/projetos/consolidado.js?v=6d078a8d6d"></script>
+  <script defer src="js/projetos/pesos.js?v=8e98745468"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
   <script defer src="js/nucleo/app.js?v=348335d9bd"></script>

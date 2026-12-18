@@ -246,8 +246,9 @@
       const hoje = cfg.referenciaMedicao && /^\d{4}-\d{2}-\d{2}/.test(ultima?.data || '')
         ? Date.parse(ultima.data.slice(0, 10)) : Date.parse(hojeTexto.format(new Date()));
       const ordenadas = [...tarefas].sort((a, b) => a.presentationId - b.presentationId);
+      const pesosArquivo = D.pesos ? await D.pesos(id).catch(() => null) : null;
       const entradas = D.calculo.agruparAtividades(ordenadas, medicoes.measured,
-        Boolean(medicoes.measured && !medicoes.itemError));
+        Boolean(medicoes.measured && !medicoes.itemError), pesosArquivo?.pesos);
       const { leaves, total, children } = D.calculo.calcularPesos(entradas);
       const fracao = e => hoje < e.start ? 0 : hoje >= e.finish ? 1 : ((hoje - e.start) / diaMs + 1) / ((e.finish - e.start) / diaMs + 1);
       const previsto = lista => {

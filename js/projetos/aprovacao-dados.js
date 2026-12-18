@@ -125,6 +125,37 @@
     return card;
   }
 
+  // Pesos das atividades da Aprovação (planilhas PESO_ATIVIDADES_APROVACAO do Time Projetos), guardados no
+  // Integra como documento genérico: configuracoes "aprovacao_pesos/<código da obra>" (sem tabela nova).
+  const COLECAO_PESOS = 'aprovacao_pesos';
+
+  // Lê a planilha de pesos (Excel): cabeçalho com "ID" e "PESO"; cada linha com ID numérico e peso maior
+  // que zero vira { "<ID da tarefa no Sienge>": peso } (fração do projeto; a soma esperada é 100%).
+  function lerPlanilhaPesos(conteudo) {
+    if (!window.XLSX) throw new Error('Leitor de Excel indisponível.');
+    const livro = window.XLSX.read(conteudo, { type: 'array' });
+    const folha = livro.Sheets[livro.SheetNames[0]];
+    const linhas = window.XLSX.utils.sheet_to_json(folha, { header: 1, raw: true, defval: null });
+    const normal = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+    const iCab = linhas.findIndex(l => l.some(c => normal(c) === 'ID') && l.some(c => normal(c) === 'PESO'));
+    if (iCab < 0) throw new Error('A planilha não tem as colunas "ID" e "PESO".');
+    const cab = linhas[iCab].map(normal);
+    const cId = cab.indexOf('ID');
+    const cPeso = cab.lastIndexOf('PESO');
+    const pesos = {};
+    let soma = 0;
+    for (const linha of linhas.slice(iCab + 1)) {
+      const id = Number(linha[cId]);
+      let peso = linha[cPeso];
+      if (typeof peso === 'string') peso = Number(peso.replace('%', '').replace(/\./g, '').replace(',', '.')) / 100;
+      if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(peso) || peso <= 0) continue;
+      pesos[String(id)] = peso;
+      soma += peso;
+    }
+    if (!Object.keys(pesos).length) throw new Error('Nenhuma tarefa com peso encontrada na planilha.');
+    return { pesos, tarefas: Object.keys(pesos).length, soma };
+  }
+
   // Um conjunto de consultas por unidade construtiva do Sienge: Aprovação usa a 1 e Doação a 10
   // (pedido da Isabella, 18/12/2026). As consultas guardadas levam a unidade na chave.
   function criar(unidade) {
@@ -158,6 +189,20 @@
         return { numero: ultima.measurementNumber, data: ultima.date, itens };
       });
     },
+    // Pesos da planilha da obra (só Aprovação, unidade 1); null quando a obra não tem planilha carregada.
+    pesos(obra) {
+      if (u !== '1') return Promise.resolve(null);
+      return guardar('pesos|' + obra, async () => {
+        const doc = await window.DadosNucleo.lerConfig(String(obra), COLECAO_PESOS);
+        return doc.exists() ? doc.data() : null;
+      });
+    },
+    async gravarPesos(obra, dados) {
+      if (u !== '1') throw new Error('Os pesos por planilha são só da Aprovação.');
+      await window.DadosNucleo.gravarConfig(String(obra), dados, {}, COLECAO_PESOS);
+      guardadas.delete('pesos|' + obra);
+    },
+    lerPlanilhaPesos,
     planilhasOrcamento(obra) {
       return guardar('planilhas|' + obra, () => window.SiengeApiService.getBuildingBudgetSheets(obra));
     },
