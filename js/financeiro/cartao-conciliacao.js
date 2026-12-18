@@ -1822,7 +1822,7 @@ const CartaoConciliacaoBase = {
     const q = this.chave(f.busca);
     r = r || { situacao: "", titulos: [] };
     if (f.situacao && !semSituacao && !this.bateSituacao(r, f.situacao, l)) return false;
-    if (f.portador && l.portador !== f.portador) return false;
+    if (f.portador && this.chave(l.portador) !== f.portador) return false;
     if (q && this.chave([l.estabelecimento, l.portador, l.final, this.nomeCartao(l), (l.valor / 100).toFixed(2).replace(".", ",")].concat((r.titulos || []).map((t) => t.titulo + " " + t.credor)).join(" ")).indexOf(q) < 0) return false;
     return true;
   },
@@ -3371,7 +3371,8 @@ const CartaoConciliacaoBase = {
     const f = s.filtro;
     if (f.situacao === "pendentes" || f.situacao === "semConfirmado") f.situacao = "";
     // Portador escolhido que não tem compra nesta fatura (ex.: veio de outra fatura) deixaria a lista vazia.
-    if (f.portador && !u.compras.some((l) => l.portador === f.portador)) f.portador = "";
+    // O filtro guarda o nome sem acento, maiúsculas e espaços a mais (a fatura às vezes escreve o mesmo nome de dois jeitos).
+    if (f.portador && !u.compras.some((l) => this.chave(l.portador) === f.portador)) f.portador = "";
     const filtrado = !!(f.portador || String(f.busca || "").trim());
     const compras = u.compras.filter((l) => this.passaFiltro(l, u.res[l.id], true));
     const conta = (pred) => compras.filter((l) => pred(u.res[l.id]));
@@ -3401,7 +3402,19 @@ const CartaoConciliacaoBase = {
     else if (!this.notasEstado().lido) this.carregarNotas().then(() => { if (this.notasEstado().lista.length) this.render(); });
     if (s.anterior && s.anterior.vencimento && this.notasEstado().lista.length && !(s.antFatura && s.antFatura.vencimento === s.anterior.vencimento)) this.carregarFaturaAnterior();
     const comNf = this.notasEstado().lista.length ? compras.filter((l) => this.bateSituacao(u.res[l.id] || {}, "nf", l)) : [];
-    const portadores = [...new Set(u.compras.map((l) => l.portador))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((p) => ({ id: p, label: p }));
+    // Um portador só por pessoa, mesmo com o nome escrito de jeitos diferentes; o rótulo é o jeito mais usado.
+    const porChave = {};
+    u.compras.forEach((l) => {
+      const k = this.chave(l.portador);
+      const nome = String(l.portador || "").replace(/\s+/g, " ").trim();
+      const g = (porChave[k] = porChave[k] || {});
+      g[nome] = (g[nome] || 0) + 1;
+    });
+    const portadores = Object.keys(porChave).map((k) => {
+      const nomes = porChave[k];
+      const label = Object.keys(nomes).sort((a, b) => nomes[b] - nomes[a] || a.localeCompare(b, "pt-BR"))[0];
+      return { id: k, label };
+    }).sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
     const aba = s.aba || "conciliar";
     if (aba === "sobra") return this.sobraHtml(u);
     if (aba === "abatimento") return this.abatimentoHtml(u) || `<div class="tvig-empty">${this.cartoesAbatimento().length
