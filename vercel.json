@@ -83,7 +83,7 @@
   "crons": [
     {
       "path": "/api/financiamento-potencial-rotina",
-      "schedule": "20 9,10,11 * * *"
+      "schedule": "26 9,10,11 * * *"
     },
     {
       "path": "/api/morning-warmup",
@@ -119,11 +119,11 @@
     },
     {
       "path": "/api/caixa-recebimentos-rotina",
-      "schedule": "10,40 * * * *"
+      "schedule": "7,37 * * * *"
     },
     {
       "path": "/api/dommus-rotina",
-      "schedule": "20,50 * * * *"
+      "schedule": "23,53 * * * *"
     },
     {
       "path": "/api/conecta-monitor-rotina",
@@ -143,15 +143,15 @@
     },
     {
       "path": "/api/cv-estoque-rotina",
-      "schedule": "10,40 10-23 * * *"
+      "schedule": "12,42 10-23 * * *"
     },
     {
       "path": "/api/parceiro?acao=rel-rotina",
-      "schedule": "30 10 * * *"
+      "schedule": "33 10 * * *"
     },
     {
       "path": "/api/diagnostico-semanal",
-      "schedule": "20 10 * * 1"
+      "schedule": "18 10 * * 1"
     },
     {
       "path": "/api/clicksign-rotina",
@@ -167,7 +167,7 @@
     },
     {
       "path": "/api/painel-pagamentos-rotina",
-      "schedule": "20 11 * * *"
+      "schedule": "14 11 * * *"
     },
     {
       "path": "/api/repasse-estimativa-rotina",
@@ -183,11 +183,11 @@
     },
     {
       "path": "/api/compras-dashboard-rotina",
-      "schedule": "0 10 * * *"
+      "schedule": "3 10 * * *"
     },
     {
       "path": "/api/compras-dashboard-rotina?seg=1",
-      "schedule": "20,40 10 * * *"
+      "schedule": "28,48 10 * * *"
     },
     {
       "path": "/api/compras-dashboard-rotina?seg=2",
