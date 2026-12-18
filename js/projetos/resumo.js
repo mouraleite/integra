@@ -340,11 +340,21 @@
       // Uma página A4 em pé: a imagem do relatório é reduzida para caber inteira (pedido da Isabella, 18/12/2026).
       const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const margem = 6;
-      const larg = pdf.internal.pageSize.getWidth() - 2 * margem;
-      const alt = pdf.internal.pageSize.getHeight() - 2 * margem;
+      const pagW = pdf.internal.pageSize.getWidth();
+      // Título como no modelo do Power BI.
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(15);
+      pdf.setTextColor(15, 42, 29);
+      pdf.text('GERENCIAMENTO DE PROJETOS', pagW / 2, margem + 6, { align: 'center' });
+      pdf.setDrawColor(46, 125, 90);
+      pdf.setLineWidth(0.4);
+      pdf.line(margem, margem + 9.5, pagW - margem, margem + 9.5);
+      const topo = margem + 12;
+      const larg = pagW - 2 * margem;
+      const alt = pdf.internal.pageSize.getHeight() - topo - margem;
       const escala = Math.min(larg / cv.width, alt / cv.height);
       const w = cv.width * escala, h = cv.height * escala;
-      pdf.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', margem + (larg - w) / 2, margem, w, h);
+      pdf.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', margem + (larg - w) / 2, topo, w, h);
       const nomes = { analise: 'Analise', diretoria: 'Diretoria', parceiro: 'Parceiro' };
       pdf.save('Relatorio_' + nomes[modo()] + '_' + obra.value + '_' + mesRef() + '.pdf');
       infoPdf.textContent = '';
