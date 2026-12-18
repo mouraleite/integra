@@ -269,6 +269,7 @@
     cells[5].textContent = money(v.I - v.Y);
     cells[6].textContent = money(v.I - v.T);
     cells[7].textContent = money(v.N);
+    cells[8].textContent = money(v.T - v.N); // A realizar = comprometido − realizado
     cells[9].textContent = money(v.P);
     for (const i of [5, 6]) cells[i].classList.toggle('orcamento-negativo', cells[i].textContent.includes('-'));
   }
