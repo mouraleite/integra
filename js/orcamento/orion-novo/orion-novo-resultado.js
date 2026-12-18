@@ -358,7 +358,7 @@
       this.inadSug = this.inadSug || {};
       const F = this._fotoCob, venc = F ? Number(F.venc[String(e)]) || 0 : 0;
       let aberto = 0; Object.values((r && r.meses) || {}).forEach((m) => Object.values(m).forEach((v) => { aberto += Number(v) || 0; }));
-      if (!F || !(venc + aberto > 0)) { delete this.inadSug[e]; return; }
+      if (!F || !(aberto > 0)) { delete this.inadSug[e]; return; } // sem carteira a vencer não há o que reduzir
       this.inadSug[e] = { pct: Math.round((venc / (venc + aberto)) * 10000) / 100, data: F.data, venc, aberto };
     },
     /** Despesas das áreas por empresa (R.desp) e por empresa × departamento (R.despDep), dos DESPESAS que valem no ciclo. */
