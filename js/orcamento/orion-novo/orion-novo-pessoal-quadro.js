@@ -48,6 +48,11 @@
   .npq-tab td.is-cel { overflow: visible; padding: 2px 3px; }
   .npq-tab td.is-cel .npe-in { height: 28px; width: 100%; border-radius: 5px; padding: 0 5px; font-size: 0.72rem; }
   .npq-tab td.is-cel select.npe-in { padding: 0 2px; }
+  .npq-ccb { display: flex; align-items: center; gap: 5px; text-align: left; background: #fff; border: 1px solid #cbd5e1; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0f172a; }
+  .npq-ccb:hover:not([disabled]) { border-color: #105436; }
+  .npq-ccb .ml-sel-id { padding: 1px 5px; font-size: 0.68rem; }
+  .npq-ccb.is-alto { height: 40px; border-radius: 8px; padding: 0 10px; font-size: 0.85rem; width: 100%; }
+  .npq-mov .npq-ccb { height: 30px; border-radius: 6px; padding: 0 8px; font-size: 0.78rem; }
   .npq-tab tr.is-alerta td.is-cel .npe-in { border-color: #fca5a5; }
   .npq-tab tr.is-estudo td { color: #64748b; font-style: italic; }
   .npq-tab td.is-acao { overflow: visible; white-space: nowrap; }
@@ -153,13 +158,15 @@
       const selos = (p) => `${this.ehRee(p) ? ' <span class="npe-selo is-ree">REEMBOLSÁVEL</span>' : ''}${!this.depDe(p) ? ' <span class="npe-selo is-sem">SEM DEPARTAMENTO</span>' : ''}`;
       const depsL = this.depsAtivos().slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
       const selDep = (p) => { const d = this.depDe(p); const v = d ? String(d.id) : ''; return `<select class="npe-in"${ro} onchange="OrionNovoPessoalApp.setQ('${p.id}','dep',this.value,this)"><option value="">${p.dep ? '—' : (d ? 'pelo centro' : '— escolha —')}</option>${depsL.map((x) => `<option value="${esc(String(x.id))}"${v === String(x.id) && p.dep ? ' selected' : ''}>${esc(x.nome)}${!p.dep && v === String(x.id) ? ' (pelo centro)' : ''}</option>`).join('')}</select>`; };
+      // centro escolhido no cadastro de centros do Integra (código + nome), como o MlSelectUnico (pedido do Marcelo, 18/12/2026)
+      const btnCc = (p) => this.ccBotao(p.cc, pode ? `OrionNovoPessoalApp.escolherCc(this,{q:'${p.id}'})` : '');
       const cls = (p) => `${!this.depDe(p) ? 'is-alerta' : ''}${p.vaga && p.situacaoVaga === 'estudo' ? ' is-estudo' : ''}`;
       const chk = (p) => `<td class="is-cel" style="text-align:center"><input type="checkbox"${q.sel.has(p.id) ? ' checked' : ''} onchange="OrionNovoPessoalApp.marcarSel('${p.id}',this.checked)"></td>`;
       const acaoP = (p) => `<td class="is-acao"><button type="button" title="Painel da pessoa: mês a mês, movimentações e benefícios" onclick="OrionNovoPessoalApp.abrirPainel('${p.id}')">Abrir</button>${pode ? `<button type="button" title="Duplicar" onclick="OrionNovoPessoalApp.duplicar('${p.id}')">⧉</button><button type="button" class="is-x" title="Excluir" onclick="OrionNovoPessoalApp.excluir('${p.id}')">✕</button>` : ''}</td>`;
       const corpoP = pess.map(({ p, i }) => {
         const d = this.depDe(p), c = calcs.get(p.id) || {};
         return `<tr class="${cls(p)}">${chk(p)}<td class="npq-nome" title="${esc(this.nomeVis(p, i))}" onclick="OrionNovoPessoalApp.abrirPainel('${p.id}')">${esc(this.nomeVis(p, i))}${selos(p)}</td>
-          <td class="is-cel">${selReg(p)}</td><td class="is-cel" title="${esc(p.cc + ' ' + this.nomeCc(p.cc))}">${inp(p, 'cc', 'txt', ' list="npq-ccs"')}</td><td class="is-cel" title="${esc(d ? d.nome + ' · ' + (d.diretoria || '') : 'Sem departamento')}">${selDep(p)}</td>
+          <td class="is-cel">${selReg(p)}</td><td class="is-cel">${btnCc(p)}</td><td class="is-cel" title="${esc(d ? d.nome + ' · ' + (d.diretoria || '') : 'Sem departamento')}">${selDep(p)}</td>
           <td class="is-cel">${inp(p, 'cargo', 'txt')}</td><td class="is-cel">${inp(p, 'admissao', 'data')}</td><td class="is-cel">${inp(p, 'salario', 'cent')}</td><td class="is-cel">${inp(p, 'bienio', 'cent')}</td><td class="is-cel">${inp(p, 'comissao', 'cent')}</td>
           <td class="is-cel">${selMes(p, 'entrada')}</td><td class="is-cel">${selMes(p, 'saida', '—')}</td><td class="is-right" title="${c.erro ? esc(c.erro) : ''}">${fmt(c.total)}</td>${acaoP(p)}</tr>`;
       }).join('');
@@ -168,7 +175,7 @@
       const corpoV = vagas.map(({ p, i }) => {
         const d = this.depDe(p), c = calcs.get(p.id) || {};
         const corr = Number(p.entrada) >= dm && dp ? Math.round(Number(p.salario || 0) * (1 + dp / 100)) : 0;
-        return `<tr class="${cls(p)}">${chk(p)}<td class="is-cel">${inp(p, 'cargo', 'txt', ' placeholder="cargo da vaga"')}${selos(p)}</td><td class="is-cel">${selReg(p)}</td><td class="is-cel" title="${esc(p.cc + ' ' + this.nomeCc(p.cc))}">${inp(p, 'cc', 'txt', ' list="npq-ccs"')}</td><td class="is-cel">${selDep(p)}</td>
+        return `<tr class="${cls(p)}">${chk(p)}<td class="is-cel">${inp(p, 'cargo', 'txt', ' placeholder="cargo da vaga"')}${selos(p)}</td><td class="is-cel">${selReg(p)}</td><td class="is-cel">${btnCc(p)}</td><td class="is-cel">${selDep(p)}</td>
           <td class="is-cel">${inp(p, 'qtd', 'int')}</td><td class="is-cel">${inp(p, 'salario', 'cent')}</td><td class="is-right" title="Salário com o dissídio, quando a contratação é no mês do dissídio ou depois">${corr ? `${C().fmtReais(corr)}` : '–'}</td>
           <td class="is-cel">${selMes(p, 'entrada')}</td>
           <td class="is-cel"><select class="npe-in"${ro} onchange="OrionNovoPessoalApp.setQ('${p.id}','situacaoVaga',this.value,this)"><option value="aprovada"${p.situacaoVaga !== 'estudo' ? ' selected' : ''}>Aprovada</option><option value="estudo"${p.situacaoVaga === 'estudo' ? ' selected' : ''}>Em estudo</option></select></td>
@@ -180,12 +187,12 @@
       const ccsLista = Object.keys((this.D.cad && this.D.cad.nomesCc) || {}).map((cc) => `<option value="${esc(cc)}">${esc(this.nomeCc(cc))}</option>`).join('');
       const totP = pess.reduce((s, { p }) => s + ((calcs.get(p.id) || {}).total || 0), 0), totV = vagas.reduce((s, { p }) => s + ((calcs.get(p.id) || {}).total || 0), 0);
       const tabP = `<div class="npq-tit">Pessoas <span class="onc-mini" style="font-size:0.72rem;color:#64748b;font-weight:400">${pess.length} de ${nomesP.length} · clique no nome para o mês a mês e as movimentações</span></div>
-        <div class="cc-scroll npq-scroll" style="max-height:52vh"><table class="cc-table npq-tab"><colgroup><col style="width:30px"><col style="width:200px"><col style="width:96px"><col style="width:86px"><col style="width:130px"><col style="width:130px"><col style="width:120px"><col style="width:100px"><col style="width:90px"><col style="width:90px"><col style="width:66px"><col style="width:66px"><col style="width:110px"><col style="width:128px"></colgroup>
+        <div class="cc-scroll npq-scroll" style="max-height:52vh"><table class="cc-table npq-tab"><colgroup><col style="width:30px"><col style="width:200px"><col style="width:96px"><col style="width:220px"><col style="width:130px"><col style="width:130px"><col style="width:120px"><col style="width:100px"><col style="width:90px"><col style="width:90px"><col style="width:66px"><col style="width:66px"><col style="width:110px"><col style="width:128px"></colgroup>
         <thead><tr><th><input type="checkbox" title="Marcar as linhas da lista" onchange="OrionNovoPessoalApp.marcarTodos(this.checked,false)"></th><th>Nome</th><th>Regime</th><th>Centro</th><th>Departamento</th><th>Cargo</th><th>Admissão</th><th class="is-right">Salário</th><th class="is-right">Biênio</th><th class="is-right">Comissão</th><th>Entrada</th><th>Saída</th><th class="is-right">Custo do ano</th><th></th></tr></thead>
         <tbody>${corpoP || '<tr><td colspan="14" style="text-align:center;padding:24px;white-space:normal">Nenhuma pessoa na lista. Use "+ Pessoa", "Colar do Excel" ou "Importar planilha".</td></tr>'}</tbody>
         <tfoot><tr><td colspan="12">Total da lista</td><td class="is-right">${fmt(totP)}</td><td></td></tr></tfoot></table></div>`;
       const tabV = `<div class="npq-tit">Contratações previstas (vagas) <span class="onc-mini" style="font-size:0.72rem;color:#64748b;font-weight:400">salário em valores de hoje; o dissídio entra se a contratação for em ${MESES_L[dm - 1] || '–'} ou depois · em estudo não vai para as áreas</span></div>
-        <div class="cc-scroll" style="max-height:34vh"><table class="cc-table npq-tab"><colgroup><col style="width:30px"><col style="width:200px"><col style="width:96px"><col style="width:86px"><col style="width:130px"><col style="width:56px"><col style="width:100px"><col style="width:100px"><col style="width:80px"><col style="width:100px"><col style="width:150px"><col style="width:140px"><col style="width:110px"><col style="width:190px"></colgroup>
+        <div class="cc-scroll" style="max-height:34vh"><table class="cc-table npq-tab"><colgroup><col style="width:30px"><col style="width:200px"><col style="width:96px"><col style="width:220px"><col style="width:130px"><col style="width:56px"><col style="width:100px"><col style="width:100px"><col style="width:80px"><col style="width:100px"><col style="width:150px"><col style="width:140px"><col style="width:110px"><col style="width:190px"></colgroup>
         <thead><tr><th><input type="checkbox" onchange="OrionNovoPessoalApp.marcarTodos(this.checked,true)"></th><th>Cargo</th><th>Regime</th><th>Centro</th><th>Departamento</th><th class="is-right">Qtd</th><th class="is-right">Salário hoje</th><th class="is-right">Com dissídio</th><th>Contratação</th><th>Situação</th><th>Motivo</th><th>Substitui</th><th class="is-right">Custo do ano</th><th></th></tr></thead>
         <tbody>${corpoV || '<tr><td colspan="14" style="text-align:center;padding:20px;white-space:normal">Nenhuma vaga. Use "+ Vaga".</td></tr>'}</tbody>
         <tfoot><tr><td colspan="12">Total das vagas da lista</td><td class="is-right">${fmt(totV)}</td><td></td></tr></tfoot></table></div>`;
@@ -318,14 +325,15 @@
         ${x.tipo === 'merito' ? `<input class="npe-in is-num"${ro} placeholder="%" value="${esc(x.pct != null ? A.pctTxt(x.pct) + '%' : '')}" onchange="OrionNovoPessoalApp.setMov(${i},'pct',this.value)"><input class="npe-in is-num"${ro} placeholder="ou R$" value="${esc(x.valor ? C().fmtReais(x.valor) : '')}" onchange="OrionNovoPessoalApp.setMov(${i},'valor',this.value)">`
           : x.tipo === 'promocao' ? `<input class="npe-in"${ro} placeholder="novo cargo" value="${esc(x.cargo || '')}" onchange="OrionNovoPessoalApp.setMov(${i},'cargo',this.value)"><input class="npe-in is-num"${ro} placeholder="novo salário" value="${esc(x.salario ? C().fmtReais(x.salario) : '')}" onchange="OrionNovoPessoalApp.setMov(${i},'salario',this.value)">`
           : x.tipo === 'salario' ? `<input class="npe-in is-num"${ro} placeholder="salário" value="${esc(x.salario ? C().fmtReais(x.salario) : '')}" onchange="OrionNovoPessoalApp.setMov(${i},'salario',this.value)"><span class="onc-mini" style="font-size:0.7rem;color:#64748b">${esc(x.obs || '')}</span>`
-          : x.tipo === 'transferencia' ? `<input class="npe-in"${ro} list="npq-ccs" placeholder="novo centro" value="${esc(x.cc || '')}" onchange="OrionNovoPessoalApp.setMov(${i},'cc',this.value)"><span class="onc-mini" style="font-size:0.7rem;color:#64748b">${esc(x.cc ? this.nomeCc(x.cc) : '')}</span>`
+          : x.tipo === 'transferencia' ? `${this.ccBotao(x.cc, pode ? `OrionNovoPessoalApp.escolherCc(this,{mov:${i}})` : '')}<span></span>`
           : `<input class="npe-in is-num"${ro} placeholder="fator" value="${esc(x.fator != null ? A.pctTxt(x.fator) : '')}" onchange="OrionNovoPessoalApp.setMov(${i},'fator',this.value)"><span></span>`}
         ${pode ? `<button type="button" class="btn btn-outline" style="height:30px;padding:0 8px" onclick="OrionNovoPessoalApp.tirarMov(${i})">✕</button>` : ''}</div>`).join('');
       const d = this.depDe(p);
       const i = this.q().pessoas.indexOf(p);
       const html = `${this.cabJanela(`${esc(p.vaga ? 'Vaga · ' + (p.cargo || '') : this.nomeVis(p, i))} <span class="onc-mini" style="font-size:0.78rem;color:#64748b;font-weight:400">${esc(REG[p.regime] || p.regime)} · ${esc(p.cc)} ${esc(this.nomeCc(p.cc))} · ${esc(d ? d.nome + ' · ' + (d.diretoria || '') : 'sem departamento')}${this.ehRee(p) ? ' · REEMBOLSÁVEL' : ''}</span>`)}
         <div class="onc-corpo">
-          <div class="npe-grid">${!p.vaga ? campo('Nome', 'nome', 'txt') : campo('Cargo da vaga', 'cargo', 'txt')}${!p.vaga ? campo('Cargo', 'cargo', 'txt') : ''}${campo('Centro de custo', 'cc', 'txt')}
+          <div class="npe-grid">${!p.vaga ? campo('Nome', 'nome', 'txt') : campo('Cargo da vaga', 'cargo', 'txt')}${!p.vaga ? campo('Cargo', 'cargo', 'txt') : ''}<label class="npe-l">Centro de custo${this.ccBotao(p.cc, pode ? "OrionNovoPessoalApp.escolherCc(this,{painel:1})" : '', true)}</label>
+            <label class="npe-l">Departamento<select${ro} onchange="OrionNovoPessoalApp.setPainel('dep','txt',this.value,this)"><option value="">${d && !p.dep ? 'pelo centro (' + esc(d.nome) + ')' : '— escolha —'}</option>${this.depsAtivos().slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')).map((x) => `<option value="${esc(String(x.id))}"${p.dep && String(p.dep) === String(x.id) ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select><small>Só organiza o Detalhado; a folha vai para Pessoas</small></label>
             ${!p.vaga ? campo('Admissão', 'admissao', 'data', p.regime === 'CLT' ? `Abono: ${p.bienio ? 'não recebe (tem biênio)' : (calc.meses.find((x) => x.det && x.det.anos != null) || { det: {} }).det.anos + ' ano(s) de casa em jan'}` : '') : ''}
             ${campo(p.vaga ? 'Salário (valores de hoje)' : 'Salário (antes do dissídio)', 'salario', 'cent')}${!p.vaga ? campo('Biênio (R$ fixo)', 'bienio', 'cent', 'Só quem já tem; sem abono') : ''}${campo('Comissão (R$/mês)', 'comissao', 'cent')}
             ${p.regime === 'DIR' ? campo('Fator do pró-labore', 'fatorProlabore', 'num', 'Pró-labore = mínimo de SP × fator (padrão 1)') : ''}
@@ -339,6 +347,44 @@
           <div class="npe-bloco"><h4>Mês a mês</h4>${mm}<p class="onc-mini" style="font-size:0.72rem;color:#64748b;margin:6px 0 0">Salários = líquido (bruto − INSS do colaborador − IR); INSS = colaborador + empresa. ${calc.info && calc.info.avos ? `13º: ${calc.info.avos}/12 avos.` : ''}</p></div>
         </div>`;
       this.janela(html, 'is-larga');
+    },
+    /** Botão que mostra o centro como "70121 · NOME" e abre a lista do cadastro. */
+    ccBotao(cc, onclick, alto) {
+      const nome = cc ? this.nomeCc(cc) : '';
+      return `<button type="button" class="npe-in npq-ccb${alto ? ' is-alto' : ''}"${onclick ? ` onclick="${onclick}"` : ' disabled'} title="${esc(cc ? cc + ' · ' + nome : 'Escolher o centro de custo')}">${cc ? `<span class="ml-sel-id">${esc(cc)}</span> ${esc(nome || '(fora do cadastro)')}` : '<span style="color:#94a3b8">escolher centro…</span>'}</button>`;
+    },
+    /** Lista dos centros do cadastro do Integra, aberta por cima da tela (não é cortada pela tabela). alvo: {q:id} | {painel:1} | {mov:i}. */
+    escolherCc(el, alvo) {
+      if (!this.pode()) return;
+      if (window.MlSelectUnico) window.MlSelectUnico.estilo();
+      const ant = document.getElementById('npq-ccpick'); if (ant) ant.remove();
+      const todos = Object.keys((this.D.cad && this.D.cad.nomesCc) || {}).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b)).map((cc) => ({ cc, nome: this.nomeCc(cc) }));
+      const r = el.getBoundingClientRect();
+      const box = document.createElement('div');
+      box.id = 'npq-ccpick';
+      box.style.cssText = `position:fixed;left:${Math.min(r.left, window.innerWidth - 480)}px;top:${r.bottom + 4 + 330 > window.innerHeight ? Math.max(8, r.top - 334) : r.bottom + 4}px;width:470px;z-index:3000;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 10px 24px rgba(15,23,42,.18);padding:8px`;
+      box.innerHTML = `<input type="search" placeholder="código ou nome do centro" style="width:100%;height:36px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;margin-bottom:6px"><div class="npq-ccl" style="max-height:270px;overflow:auto"></div>`;
+      document.body.appendChild(box);
+      const inp = box.querySelector('input'), lista = box.querySelector('.npq-ccl');
+      const nrm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const pintar = () => {
+        const q = nrm(inp.value).trim();
+        const l = todos.filter((x) => !q || nrm(x.cc + ' ' + x.nome).indexOf(q) >= 0).slice(0, 200);
+        lista.innerHTML = l.length ? l.map((x) => `<div class="ml-sel-item" data-cc="${esc(x.cc)}"><span class="ml-sel-id">${esc(x.cc)}</span><span class="ml-sel-nome">${esc(x.nome)}</span></div>`).join('') : '<div class="ml-sel-vazio">Nenhum centro com esse texto.</div>';
+      };
+      const fechar = () => { box.remove(); document.removeEventListener('mousedown', fora, true); };
+      const fora = (ev) => { if (!box.contains(ev.target)) fechar(); };
+      lista.addEventListener('click', (ev) => {
+        const it = ev.target.closest('[data-cc]'); if (!it) return;
+        const cc = it.getAttribute('data-cc'); fechar();
+        if (alvo.q) this.setQ(alvo.q, 'cc', cc);
+        else if (alvo.painel) this.setPainel('cc', 'txt', cc);
+        else if (alvo.mov != null) this.setMov(alvo.mov, 'cc', cc);
+      });
+      inp.addEventListener('input', pintar);
+      inp.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fechar(); if (ev.key === 'Enter') { const f = lista.querySelector('[data-cc]'); if (f) f.click(); } });
+      setTimeout(() => document.addEventListener('mousedown', fora, true), 0);
+      pintar(); inp.focus();
     },
     setPainel(k, tipo, bruto, el) {
       const p = this.pessoa(this.painelId); if (!p || !this.pode()) return;

@@ -246,7 +246,19 @@
     /** Copia a versão aberta do quadro (como está gravada) numa versão nova, para simular. */
     async novaVersaoQuadro() {
       if (!this.pode()) return;
-      if (this.sujo()) return toast('Grave o quadro antes de criar uma versão.', 'error');
+      // com alteração sem gravar, explica e oferece gravar (antes só um aviso rápido no canto: parecia que o botão não fazia nada)
+      if (this.pf && this.pf.sujo) {
+        if (window.MlJanela) await window.MlJanela.confirmar({ titulo: 'Nova versão do quadro', texto: 'As Premissas de pessoal têm alterações não gravadas. Grave as premissas (aba Premissas de pessoal) antes de criar uma versão do quadro.', botao: 'Entendi' });
+        else toast('Grave as Premissas de pessoal antes de criar uma versão.', 'error');
+        return;
+      }
+      if (this.qe && this.qe.sujo) {
+        const ok = window.MlJanela ? await window.MlJanela.confirmar({ titulo: 'Nova versão do quadro', texto: 'O quadro tem alterações não gravadas. A versão nova copia o quadro como está gravado: grave agora para a cópia já levar essas alterações.', botao: 'Gravar e criar a versão' })
+          : window.confirm('O quadro tem alterações não gravadas. Gravar e criar a versão?');
+        if (!ok) return;
+        await this.salvarQ();
+        if (this.qe && this.qe.sujo) return; // não gravou (o motivo já apareceu)
+      }
       const atual = (this.D.qVersoes || []).find((v) => v.ver === this.qVer) || { nome: 'Principal' };
       const txt = `Copia o quadro "${atual.nome}" como está gravado. A versão nova lança numa versão própria do documento de despesas de Pessoas, que só entra nas leituras do orçamento quando a Controladoria marcar como valendo.`;
       const nome = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Nova versão do quadro', texto: txt, rotulo: 'Nome da versão (ex.: Desligar 50% em agosto)', botao: 'Criar versão' }) : window.prompt('Nome da versão');
