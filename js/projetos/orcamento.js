@@ -24,6 +24,16 @@
   const currency = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
   const codes = new Intl.Collator('pt-BR', {numeric: true});
   let request = 0;
+  const C = window.ProjetosComprometidos;
+  const refresh = document.getElementById(cfg.id('projetos-orcamento-atualizar-comprometidos'));
+  const refreshInfo = document.getElementById(cfg.id('projetos-orcamento-comprometidos-info'));
+  const docsTable = table.querySelector('.orcamento-documentos table');
+  const docsBody = docsTable.querySelector('tbody');
+  const docsTotal = docsTable.querySelector('tfoot td');
+  const kpis = dashboard.querySelectorAll('.orc-pbi-kpis strong');
+  const dataBr = new Intl.DateTimeFormat('pt-BR', {day: '2-digit', month: '2-digit', year: 'numeric'});
+  const dataHora = new Intl.DateTimeFormat('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+  let atual = null; // {resumo, entries, roots, itens, selecionado}
 
   function clearItems() {
     table.hidden = true;
@@ -33,6 +43,18 @@
     stageChart?.destroy();
     stageChart = null;
     body.replaceChildren();
+    atual = null;
+    for (const k of kpis) if (k.id !== budgetTotal.id) k.textContent = '—';
+    mensagemLancamentos('Clique num item da estrutura orçamentária para ver os comprometidos dele.');
+  }
+
+  function mensagemLancamentos(texto) {
+    const row = docsBody.insertRow();
+    docsBody.replaceChildren(row);
+    const cell = row.insertCell();
+    cell.colSpan = 10;
+    cell.textContent = texto;
+    docsTotal.textContent = '—';
   }
 
   function setError(error, subject) {
@@ -111,6 +133,12 @@
         const row = document.createElement('tr');
         const entry = {node, row, ancestors, expanded: ancestors.length === 0};
         entries.push(entry);
+        row.classList.add('orcamento-clicavel');
+        row.title = 'Clique para ver os comprometidos deste item';
+        row.addEventListener('click', event => {
+          if (event.target.closest('button')) return;
+          selecionarItem(entry);
+        });
         const label = row.insertCell();
         label.style.paddingInlineStart = (0.75 + ancestors.length * 1) + 'rem';
         const name = node.item?.description || node.code;
@@ -205,17 +233,147 @@
     updateVisibility();
     dashboard.hidden = false;
     table.hidden = false;
+    return {roots, entries, total};
   }
 
-  function renderComparison(total) {
-    gauge.replaceChildren(window.AprovacaoDados.velocimetro('Tendência', null, null, null, '#3b82c4',
-      'A tendência vem do relatório de custo por nível do Sienge (IDT), ainda sem consulta pela API.',
-      {rotuloMin: '0', rotuloMax: '', formato: value => number.format(value)}));
+  const money = value => numberLabel(value, currency);
+  const fmtData = texto => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(texto || '');
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : '—';
+  };
+
+  // Soma os valores das folhas em cada grupo da estrutura.
+  function valoresDoNo(node, porItem) {
+    if (!node.children.length) {
+      const v = porItem[String(node.item?.wbsCode || '').trim()];
+      node.fin = v ? {...v} : null;
+      return node.fin;
+    }
+    let soma = null;
+    for (const filho of node.children) {
+      const v = valoresDoNo(filho, porItem);
+      if (!v) continue;
+      soma = soma || {I: 0, N: 0, T: 0, Y: 0, P: 0};
+      for (const k of ['I', 'N', 'T', 'Y', 'P']) soma[k] += v[k] || 0;
+    }
+    node.fin = soma;
+    return soma;
+  }
+
+  function preencherLinha(cells, v) {
+    if (!v) return;
+    cells[3].textContent = money(v.Y);
+    cells[4].textContent = money(v.T);
+    cells[5].textContent = money(v.I - v.Y);
+    cells[6].textContent = money(v.I - v.T);
+    cells[7].textContent = money(v.N);
+    cells[9].textContent = money(v.P);
+    for (const i of [5, 6]) cells[i].classList.toggle('orcamento-negativo', cells[i].textContent.includes('-'));
+  }
+
+  function selecionarItem(entry) {
+    if (!atual) return;
+    for (const e of atual.entries) e.row.classList.toggle('is-selecionado', e === entry);
+    atual.selecionado = entry;
+    if (!atual.resumo) {
+      mensagemLancamentos('Os comprometidos desta obra ainda não foram lidos do Sienge. Clique em "Atualizar agora".');
+      return;
+    }
+    const codigo = String(entry.node.item?.wbsCode || entry.node.code || '').trim();
+    const nomes = {};
+    for (const i of atual.itens) nomes[String(i.wbsCode || '').trim()] = i.description;
+    const lista = atual.resumo.lancamentos
+      .filter(l => !codigo || l.it === codigo || l.it.startsWith(codigo + '.'))
+      .sort((a, b) => b.dt.localeCompare(a.dt) || a.it.localeCompare(b.it));
+    if (!lista.length) {
+      mensagemLancamentos('Nenhum comprometido em ' + [codigo, entry.node.item?.description].filter(Boolean).join(' · ') + '.');
+      return;
+    }
+    docsBody.replaceChildren();
+    let total = 0;
+    for (const l of lista) {
+      const row = docsBody.insertRow();
+      if (l.p) row.className = 'orcamento-previsao';
+      const valores = [fmtData(l.dt), l.or || '—', String(l.tit), String(l.par ?? ''), l.doc + (l.p ? ' (previsão)' : ''),
+        l.num || '—', l.forn || '—', money(l.c), l.cat || '—', [l.it, nomes[l.it]].filter(Boolean).join(' · ')];
+      valores.forEach((texto, i) => {
+        const cell = row.insertCell();
+        cell.textContent = texto;
+        if (i === 7) cell.className = 'is-num';
+      });
+      total += l.c;
+    }
+    docsTotal.textContent = money(total);
+  }
+
+  async function preencherFinanceiro(id, itens, montagem) {
+    atual = {resumo: null, itens, ...montagem, selecionado: null};
+    const unidade = String(Number(sheets.value));
+    if (!['1', '10'].includes(unidade) || !C) {
+      refreshInfo.textContent = 'Comprometidos só das planilhas 1 (Aprovação) e 10 (Doação).';
+      return;
+    }
+    let resumo = null;
+    try {
+      resumo = await C.resumoObra(obra.value, D, unidade, itens);
+    } catch (erro) {
+      console.error('Falha ao calcular os comprometidos', erro);
+    }
+    if (id !== request || !atual) return;
+    mostrarInfo();
+    if (!resumo) return;
+    atual.resumo = resumo;
+    for (const root of montagem.roots) valoresDoNo(root, resumo.porItem);
+    for (const entry of montagem.entries) preencherLinha(entry.row.cells, entry.node.fin);
+    const foot = table.querySelector('.orcamento-matriz tfoot tr').cells;
+    preencherLinha(foot, resumo.total);
+    const t = resumo.total;
+    kpis[1].textContent = money(t.Y);
+    kpis[2].textContent = Number.isFinite(resumo.idt) ? number.format(resumo.idt) : '—';
+    kpis[3].textContent = money(t.I - t.Y);
+    renderComparison(t.I, t);
+    if (stageChart) {
+      const stages = montagem.roots.flatMap(root => root.children.length ? root.children : [root]);
+      stageChart.data.datasets.push(
+        {label: 'Tendência', data: stages.map(s => s.fin?.Y ?? 0), backgroundColor: '#e08a4f'},
+        {label: 'Comprometido', data: stages.map(s => s.fin?.T ?? 0), backgroundColor: '#9aa6b2'}
+      );
+      stageChart.options.plugins.tooltip.callbacks.label = context => context.dataset.label + ': ' + currency.format(context.parsed.y);
+      stageChart.update();
+    }
+    for (const legenda of dashboard.querySelectorAll('.orc-pbi-legenda span[title]')) legenda.removeAttribute('title');
+  }
+
+  async function mostrarInfo(estado) {
+    if (!refreshInfo) return;
+    if (estado?.etapa === 'lendo') {
+      refreshInfo.textContent = 'Lendo os títulos no Sienge… ' + Math.round(100 * estado.feito / estado.total) + '%';
+      return;
+    }
+    if (estado?.etapa === 'gravando') { refreshInfo.textContent = 'Gravando os comprometidos…'; return; }
+    if (estado?.etapa === 'erro') { refreshInfo.textContent = 'Não foi possível atualizar os comprometidos no Sienge.'; return; }
+    if (C?.atualizando) { refreshInfo.textContent = 'Atualizando os comprometidos…'; return; }
+    try {
+      const dados = obra.value ? await C.ler(obra.value) : null;
+      refreshInfo.textContent = dados?.atualizadoEm
+        ? 'Comprometidos de ' + dataHora.format(new Date(dados.atualizadoEm))
+        : 'Comprometidos desta obra ainda não lidos: clique em "Atualizar agora".';
+    } catch (e) {
+      refreshInfo.textContent = '';
+    }
+  }
+
+  function renderComparison(total, fin) {
+    const maximo = Number.isFinite(total) && total > 0 ? total * 1.2 : undefined;
+    gauge.replaceChildren(window.AprovacaoDados.velocimetro('Tendência', fin ? fin.Y : null,
+      fin && total > 0 ? fin.Y / total : null, fin ? total : null, '#3b82c4',
+      fin ? 'Tendência × orçado (marcador). Entre parênteses, o IDT.' : 'A tendência aparece depois que os comprometidos da obra forem lidos do Sienge.',
+      {rotuloMin: '0', rotuloMax: maximo ? number.format(maximo) : '', max: maximo, formato: value => number.format(value)}));
     const rows = [
       ['Orçado', total, '#4a86c8'],
-      ['Tendência', null],
-      ['Comprometido', null],
-      ['Desvio tend.', null]
+      ['Tendência', fin ? fin.Y : null, '#e08a4f'],
+      ['Comprometido', fin ? fin.T : null, '#9aa6b2'],
+      ['Desvio tend.', fin ? fin.I - fin.Y : null, '#5cb88f']
     ];
     comparison.replaceChildren();
     const head = document.createElement('div');
@@ -232,12 +390,14 @@
       if (Number.isFinite(value) && value > 0) {
         const bar = document.createElement('i');
         bar.style.background = color;
+        const parte = total > 0 ? value / total * 100 : null;
+        if (parte !== null) bar.style.width = Math.min(100, parte) + '%';
         const text = document.createElement('b');
-        text.textContent = number.format(value) + ' (100,00%)';
+        text.textContent = number.format(value) + (parte !== null ? ' (' + number.format(parte) + '%)' : '');
         bar.append(text);
         track.append(bar);
       } else {
-        track.textContent = '—';
+        track.textContent = Number.isFinite(value) && value < 0 ? number.format(value) : '—';
       }
       row.append(name, track);
       comparison.append(row);
@@ -260,7 +420,7 @@
     try {
       const items = await D.itensOrcamento(obra.value, sheets.value);
       if (id !== request || !window.hasCrmPerm('mod_projetos')) return;
-      if (items.length) renderBudget(items);
+      if (items.length) preencherFinanceiro(id, items, renderBudget(items));
       status.textContent = items.length
         ? items.length + (items.length === 1 ? ' item encontrado.' : ' itens encontrados.')
         : 'A planilha selecionada não tem itens.';
@@ -314,6 +474,21 @@
     }
   });
   sheets.addEventListener('change', loadItems);
+
+  if (C) {
+    C.ouvir(estado => {
+      mostrarInfo(estado);
+      refresh.disabled = estado.etapa === 'lendo' || estado.etapa === 'gravando';
+      if (estado.etapa === 'pronto' && !budgetPanel.hidden && obra.value && sheets.value) loadItems();
+    });
+    refresh.addEventListener('click', () => {
+      if (C.atualizando) return;
+      refresh.disabled = true;
+      C.atualizar({forcar: true}).catch(() => {}).finally(() => { refresh.disabled = false; });
+    });
+    budgetTab?.addEventListener('click', () => { C.autoAtualizar(); mostrarInfo(); });
+    obra.addEventListener('change', () => mostrarInfo());
+  }
   }
 
   window.ProjetosPaineis.forEach(montar);

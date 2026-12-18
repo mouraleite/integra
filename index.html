@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=8eab0a8016">
+  <link rel="stylesheet" href="css/style.css?v=24802eb256">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4620,6 +4620,8 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
                 <option value="">Selecione a planilha</option>
               </select>
             </label>
+            <button id="projetos-orcamento-atualizar-comprometidos" class="btn btn-secondary" type="button" title="Lê de novo os títulos no Sienge (leva alguns minutos)">Atualizar agora</button>
+            <span id="projetos-orcamento-comprometidos-info" class="aprov-pesos-info"></span>
           </div>
           <p id="projetos-orcamento-status" class="tvig-empty" role="status"></p>
           <section id="projetos-orcamento-resumo" hidden aria-label="Visão geral do orçamento">
@@ -4672,7 +4674,8 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
               <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
                 <table class="resumo-tabela" aria-label="Lançamentos do orçamento">
                   <thead><tr><th scope="col">Data</th><th scope="col">OR</th><th scope="col">Título</th><th scope="col">Parcela</th><th scope="col">Documento</th><th scope="col">Número documento</th><th scope="col">Fornecedor</th><th scope="col" class="is-num">Valor</th><th scope="col">Categoria</th><th scope="col">Item orçamentário</th></tr></thead>
-                  <tbody><tr><td colspan="10">Os lançamentos (títulos, notas, pedidos e contratos) entram junto com os dados financeiros, num segundo momento.</td></tr></tbody>
+                  <tbody><tr><td colspan="10">Clique num item da estrutura orçamentária para ver os comprometidos dele.</td></tr></tbody>
+                  <tfoot><tr><th scope="row" colspan="7">Total</th><td class="is-num">—</td><td colspan="2"></td></tr></tfoot>
                 </table>
               </div>
             </section>
@@ -4904,6 +4907,8 @@ FINANCEIRO = NOTAS PAGAS</p>
                 <option value="">Selecione a planilha</option>
               </select>
             </label>
+            <button id="projetos-doacao-orcamento-atualizar-comprometidos" class="btn btn-secondary" type="button" title="Lê de novo os títulos no Sienge (leva alguns minutos)">Atualizar agora</button>
+            <span id="projetos-doacao-orcamento-comprometidos-info" class="aprov-pesos-info"></span>
           </div>
           <p id="projetos-doacao-orcamento-status" class="tvig-empty" role="status"></p>
           <section id="projetos-doacao-orcamento-resumo" hidden aria-label="Visão geral do orçamento">
@@ -4956,7 +4961,8 @@ FINANCEIRO = NOTAS PAGAS</p>
               <div class="planejamento-tabela-scroll" tabindex="0" role="region" aria-label="Lançamentos">
                 <table class="resumo-tabela" aria-label="Lançamentos do orçamento">
                   <thead><tr><th scope="col">Data</th><th scope="col">OR</th><th scope="col">Título</th><th scope="col">Parcela</th><th scope="col">Documento</th><th scope="col">Número documento</th><th scope="col">Fornecedor</th><th scope="col" class="is-num">Valor</th><th scope="col">Categoria</th><th scope="col">Item orçamentário</th></tr></thead>
-                  <tbody><tr><td colspan="10">Os lançamentos (títulos, notas, pedidos e contratos) entram junto com os dados financeiros, num segundo momento.</td></tr></tbody>
+                  <tbody><tr><td colspan="10">Clique num item da estrutura orçamentária para ver os comprometidos dele.</td></tr></tbody>
+                  <tfoot><tr><th scope="row" colspan="7">Total</th><td class="is-num">—</td><td colspan="2"></td></tr></tfoot>
                 </table>
               </div>
             </section>
@@ -10159,7 +10165,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/projetos/paineis.js?v=67e587730e"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
   <script defer src="js/projetos/planejamento.js?v=8f5c598b01"></script>
-  <script defer src="js/projetos/orcamento.js?v=cec8e6f1d2"></script>
+  <script defer src="js/projetos/comprometidos.js?v=77d6314c9d"></script>
+  <script defer src="js/projetos/orcamento.js?v=64ac3d9e6e"></script>
   <script defer src="js/projetos/aprovacao.js?v=c8f16338ec"></script>
   <script defer src="js/projetos/resumo.js?v=52bdd6aa90"></script>
   <script defer src="js/projetos/consolidado.js?v=c908931a87"></script>
