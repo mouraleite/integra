@@ -88,9 +88,7 @@
     financeiro.replaceChildren(
       linhaFinanceira('Orçamento', orcado, '#6b6b6b', orcado),
       linhaFinanceira('Tendência calculada', null),
-      linhaFinanceira('Comprometido', null),
-      linhaFinanceira('Econômico', null),
-      linhaFinanceira('Financeiro', null)
+      linhaFinanceira('Comprometido', null)
     );
     if (aviso) {
       const p = document.createElement('p');
