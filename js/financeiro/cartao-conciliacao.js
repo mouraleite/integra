@@ -3536,12 +3536,12 @@ function criarConsultaCartao(base, cfg) {
   return app;
 }
 window.MktCartaoClaraApp = criarConsultaCartao(window.CartaoConciliacaoApp, { NOME: "MktCartaoClaraApp", ROOT: "mkt-ccon-clara" });
-window.MktCartaoItauMlApp = criarConsultaCartao(window.CartaoItauMlApp, { NOME: "MktCartaoItauMlApp", ROOT: "mkt-ccon-itau_ml" });
 window.MktCartaoItauTerrasApp = criarConsultaCartao(window.CartaoItauTerrasApp, { NOME: "MktCartaoItauTerrasApp", ROOT: "mkt-ccon-itau_terras" });
 
 const MktCartaoApp = {
   ROOT: "mkt-cartao-root",
-  APPS: { clara: "MktCartaoClaraApp", itau_ml: "MktCartaoItauMlApp", itau_terras: "MktCartaoItauTerrasApp" },
+  // Do Itaú, o Marketing vê só o cartão da Terras de Itu (Dani, 18/12/2026).
+  APPS: { clara: "MktCartaoClaraApp", itau_terras: "MktCartaoItauTerrasApp" },
   cartao: "clara",
 
   app() { return window[this.APPS[this.cartao]]; },
