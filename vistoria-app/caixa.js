@@ -18,7 +18,7 @@
     raiz: null, aba: "caixa", carregando: false, erro: "", fotos: null, vivo: {}, vivoEm: "", aberta: "",
     apl: { carregando: false, erro: "", dados: null, passo: "" }, aplAberta: ""
   };
-  const CHAVE_APL = "cx2_aplicacoes_v1";
+  const CHAVE_APL = "cx2_aplicacoes_v2";
 
   const CI = () => window.CaixaIndicadores;
   const UI = () => window.IntegraUI;
@@ -165,7 +165,7 @@
       const hoje = hojeIso();
       const meses = CI().mesesAte(hoje.slice(0, 7), 12);
       const emps = est.fotos.map(montarEmpresa)
-        .map((e) => ({ e, contas: e.contas.filter((c) => c.tipo === "investimento" && c.ligada) }))
+        .map((e) => ({ e, contas: e.contas.filter((c) => c.tipo === "investimento") })) // 18/12/2026: todas as contas de investimento, inclusive fora do caixa
         .filter((x) => x.contas.length);
       const pedidos = [];
       emps.forEach((x) => meses.forEach((mk) => {
@@ -189,7 +189,7 @@
       delete cdiFechado[hoje.slice(0, 7)];
       const empresas = emps.map((x) => {
         const movs = porEmp[x.e.f.companyId] || [];
-        const contas = x.contas.map((c) => Object.assign({ numero: c.numero, nome: c.descricao || c.nome, banco: c.banco, saldo: c.agora },
+        const contas = x.contas.map((c) => Object.assign({ numero: c.numero, nome: c.descricao || c.nome, banco: c.banco, saldo: c.agora, ligada: !!c.ligada },
           CI().rendimentosConta({ companyId: x.e.f.companyId, number: c.numero, saldo: c.agora }, movs, meses, cdiFechado)))
           .sort((a, b) => b.saldo - a.saldo);
         return { companyId: x.e.f.companyId, nome: x.e.f.nome, contas };
@@ -295,7 +295,7 @@
     const D = A.dados;
     const todas = [];
     D.empresas.forEach((e) => e.contas.forEach((c) => todas.push(c)));
-    if (!todas.length) return `<p class="u-vazio">Nenhuma conta de investimento no disponível.</p>`;
+    if (!todas.length) return `<p class="u-vazio">Nenhuma conta de investimento.</p>`;
     const soma = (campo) => todas.reduce((s, c) => s + num(c[campo]), 0);
     const porMes = D.meses.map((mk, i) => todas.reduce((s, c) => s + num(c.meses[i] && c.meses[i].rendimento) + num(c.meses[i] && c.meses[i].tarifas), 0));
     // % do CDI do grupo: média dos % das contas, pesada pelo saldo.
@@ -320,7 +320,7 @@
       const sal = e.contas.reduce((s, c) => s + c.saldo, 0);
       const liq = e.contas.reduce((s, c) => s + c.liquido, 0);
       const linhas = ab ? `<div class="cx2-emp-corpo">${e.contas.map((c) => `<div class="cx2-apl">
-          <div class="cx2-apl-top"><span><b>${esc(c.nome || c.numero)}</b><small>${esc([c.banco, c.numero].filter(Boolean).join(" · "))}</small></span><b>${brl(c.saldo)}</b></div>
+          <div class="cx2-apl-top"><span><b>${esc(c.nome || c.numero)}</b><small>${esc([c.banco, c.numero].filter(Boolean).join(" · "))}${c.ligada === false ? " · fora do caixa" : ""}</small></span><b>${brl(c.saldo)}</b></div>
           ${UI().grade([["Rendimento " + mesAtual, brl(c.rendimentoMes)], ["Rendimento 12m", brl(c.rendimento)], ["IR/IOF 12m", brl(Math.abs(c.tarifas))], ["Líquido 12m", brl(c.liquido)], ["% do CDI 12m", pct(c.pctCdi)], ["Aportes − resgates", brl(c.aportes + c.resgates)]])}
         </div>`).join("")}</div>` : "";
       return `<div class="cx2-emp${ab ? " aberta" : ""}"><button type="button" class="cx2-emp-b" data-cx2-apl="${esc(e.companyId)}">
@@ -330,7 +330,7 @@
     }).join("");
     return hero + graf + `<div class="cx2-emps">${emps}</div>
       <p class="cx2-rodape">Extrato lido em ${dataHora(D.em)} · <button type="button" id="cx2-apl-atualizar">Atualizar</button></p>` +
-      UI().regra("Como é calculado", `<p>Contas de investimento que entram no disponível do Fluxo de caixa diário. Os movimentos do extrato do Sienge (12 meses) são classificados como na tela Aplicações do Integra: aporte, resgate, rendimento e IR/IOF/tarifa.</p>
+      UI().regra("Como é calculado", `<p>Todas as contas de investimento das empresas, inclusive as que ficam fora do disponível do Fluxo de caixa diário (marcadas "fora do caixa"). Os movimentos do extrato do Sienge (12 meses) são classificados como na tela Aplicações do Integra: aporte, resgate, rendimento e IR/IOF/tarifa.</p>
         <p>Ganho líquido = rendimento − IR/IOF. % do CDI: rendimento de cada mês fechado sobre o saldo do início do mês, comparado ao CDI do mesmo mês (Banco Central, série 4391). O mês em curso fica fora do %.</p>`);
   }
 
