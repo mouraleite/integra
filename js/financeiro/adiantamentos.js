@@ -314,7 +314,7 @@ const AdiantamentosApp = {
     s.carregando = false;
     this.render();
     if (window.AdiantamentosAviso) AdiantamentosAviso.atualizarCache(this.state.dados);
-    if (s.dados) {
+    if (s.dados && !this.ehMkt()) {
       // Lista de departamentos para a escolha manual; e refaz os achados pelo critério antigo (título ADTO).
       this.catalogoDepartamentos().then(() => this.render());
       const semCc = (x) => (x.tipo === "Pedido" || x.tipo === "Contrato") && (!x.ccBuscadoEm || !x.pgBuscadoEm);
@@ -735,6 +735,31 @@ const AdiantamentosApp = {
   },
 
   /* ---------- filtros e tela ---------- */
+  /**
+   * Abre a tela no modo do Financeiro ("fin") ou em Marketing › Adiantamento ("mkt").
+   * No Marketing é só consulta: só o departamento Marketing, sem importar relatório, sem filtro de departamento
+   * e sem trocar departamento (pedido da Dani, 18/12/2026).
+   */
+  abrir(modo) {
+    const novo = modo === "mkt" ? "mkt" : "fin";
+    if (this.modo !== novo) {
+      const antigo = document.getElementById(this.ROOT);
+      if (antigo) antigo.innerHTML = "";
+      this.modo = novo;
+      this.ROOT = novo === "mkt" ? "mkt-adiantamentos-root" : "adiantamentos-root";
+      if (this.state) { const s = this.state; s.busca = ""; s.empresa = "TODAS"; s.departamento = "TODOS"; s.centros = []; s.ccAberto = false; s.ccBusca = ""; s.ordem = null; s.aberto = null; s.erro = ""; s.aviso = ""; }
+    }
+    this.init();
+  },
+
+  ehMkt() { return this.modo === "mkt"; },
+
+  /** Pedidos/contratos que a tela pode mostrar: no Marketing, só os do departamento Marketing. */
+  docsBase() {
+    const docs = (this.state && this.state.dados && this.state.dados.docs) || [];
+    return this.ehMkt() ? docs.filter((d) => this.fold(d.departamento || "").indexOf("marketing") >= 0) : docs;
+  },
+
   init() {
     if (!this.state) this.state = this.novo();
     if (!this.state.carregado && !this.state.carregando) this.carregar();
@@ -785,7 +810,7 @@ const AdiantamentosApp = {
     const s = this.state;
     if (!s.dados) return [];
     const q = this.fold(s.busca);
-    return s.dados.docs.filter((d) => {
+    return this.docsBase().filter((d) => {
       if (Math.abs(d.saldo) < 0.005) return false;
       if (s.empresa !== "TODAS" && d.empresaId !== s.empresa) return false;
       if (s.departamento !== "TODOS" && (d.departamento || "Sem departamento") !== s.departamento) return false;
@@ -892,7 +917,7 @@ const AdiantamentosApp = {
           <tbody>${movs}</tbody>
         </table>
         <p class="adto-dica adto-depsel">Departamento: <strong>${this.esc(d.departamento || "não achado")}</strong>${this.origemTexto(d) ? " · " + this.esc(this.origemTexto(d)) : ""}.
-          ${this.temConflito(d) ? `<br><span class="adto-conflito">${d.departamento ? "Os títulos deste contrato estão em departamentos diferentes. Confirme o departamento que emitiu o contrato:" : "Não achei o departamento no Sienge. Escolha o departamento que emitiu:"}</span>
+          ${this.temConflito(d) && !this.ehMkt() ? `<br><span class="adto-conflito">${d.departamento ? "Os títulos deste contrato estão em departamentos diferentes. Confirme o departamento que emitiu o contrato:" : "Não achei o departamento no Sienge. Escolha o departamento que emitiu:"}</span>
           <select onclick="event.stopPropagation()" onchange='AdiantamentosApp.escolherDepartamento(${jsChave}, this.value)'>
             <option value="">${d.depManual ? "Voltar ao automático" : "Automático"}</option>
             ${[...(this._catDep ? this._catDep.values() : [])].sort((x, y) => x.localeCompare(y, "pt-BR")).map((n) => `<option value="${this.esc(n)}" ${d.depManual === n ? "selected" : ""}>${this.esc(n)}</option>`).join("")}
@@ -956,7 +981,7 @@ const AdiantamentosApp = {
 
   filtrosHtml() {
     const s = this.state;
-    const docs = (s.dados && s.dados.docs) || [];
+    const docs = this.docsBase();
     const emp = new Map();
     docs.forEach((d) => emp.set(d.empresaId, d.empresa));
     const empItems = [...emp.entries()].sort((a, b) => Number(a[0]) - Number(b[0])).map(([id, nome]) => ({ id: String(id), label: id + " - " + nome }));
@@ -965,7 +990,7 @@ const AdiantamentosApp = {
     const empHtml = temSel
       ? `<div class="adto-f-sel">${MlSelectUnico.html({ id: "adto-emp", label: "Empresa", items: empItems, selectedId: s.empresa, todos: { id: "TODAS", label: "Todas as empresas" }, semId: true, semSeta: true })}</div>`
       : "";
-    const depHtml = temSel
+    const depHtml = temSel && !this.ehMkt()
       ? `<div class="adto-f-sel">${MlSelectUnico.html({ id: "adto-dep", label: "Departamento", items: deps.map((x) => ({ id: x, label: x })), selectedId: s.departamento, todos: { id: "TODOS", label: "Todos os departamentos" }, semId: true, semSeta: true })}</div>`
       : "";
     const ccs = [...new Set(docs.reduce((a, d) => a.concat(this.ccsDoDoc(d)), []))]
@@ -1060,29 +1085,29 @@ const AdiantamentosApp = {
       </style>
       <div class="adto-card">
         <div class="adto-bar">
-          <button type="button" class="btn btn-primary" onclick="AdiantamentosApp.escolherArquivo()"><i data-lucide="upload"></i> Importar relatório do Sienge</button>
-          <input type="file" id="adto-arquivo" accept=".xlsx,.xls" style="display:none" onchange="AdiantamentosApp.importar(this.files && this.files[0])">
+          ${this.ehMkt() ? "" : `<button type="button" class="btn btn-primary" onclick="AdiantamentosApp.escolherArquivo()"><i data-lucide="upload"></i> Importar relatório do Sienge</button>
+          <input type="file" id="adto-arquivo" accept=".xlsx,.xls" style="display:none" onchange="AdiantamentosApp.importar(this.files && this.files[0])">`}
           ${d ? `
           <div><label class="adto-lbl" for="adto-q">Buscar</label><input id="adto-q" type="search" placeholder="Credor, pedido, contrato ou observação" value="${this.esc(s.busca)}" oninput="AdiantamentosApp.state.busca=this.value; clearTimeout(AdiantamentosApp._t); AdiantamentosApp._t=setTimeout(()=>{AdiantamentosApp.render(); const i=document.getElementById('adto-q'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},300)"></div>
           ${f.empHtml}
           ${f.depHtml}
-          <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.limparFiltros()" title="Limpa busca, empresa, departamento, centro de custo e ordenação"><i data-lucide="eraser"></i> Limpar filtros</button>
+          <button type="button" class="btn btn-secondary" onclick="AdiantamentosApp.limparFiltros()" title="${this.ehMkt() ? "Limpa busca, empresa, centro de custo e ordenação" : "Limpa busca, empresa, departamento, centro de custo e ordenação"}"><i data-lucide="eraser"></i> Limpar filtros</button>
           <button type="button" class="btn btn-excel" onclick="AdiantamentosApp.exportar()"><i data-lucide="download"></i> Exportar em Excel</button>` : ""}
         </div>
         ${s.erro ? `<p class="adto-erro">${this.esc(s.erro)}</p>` : ""}
         ${s.aviso ? `<p class="adto-ok">${this.esc(s.aviso)}</p>` : ""}
-        ${s.dep.buscando ? `<p class="adto-ok" id="adto-progresso">${this.esc(s.dep.progresso || "Buscando departamentos no Sienge…")}</p>` : ""}
-        ${desatualizado ? `<div class="adto-alerta"><strong>Atualize o relatório hoje:</strong> ${this.esc(desatualizado)}</div>` : ""}
-        ${avisosRel}
+        ${s.dep.buscando && !this.ehMkt() ? `<p class="adto-ok" id="adto-progresso">${this.esc(s.dep.progresso || "Buscando departamentos no Sienge…")}</p>` : ""}
+        ${desatualizado && !this.ehMkt() ? `<div class="adto-alerta"><strong>Atualize o relatório hoje:</strong> ${this.esc(desatualizado)}</div>` : ""}
+        ${this.ehMkt() ? "" : avisosRel}
         ${d ? `<p class="adto-info">
           Relatório gerado no Sienge em ${this.esc(d.geradoEm ? this.dataHoraBr(d.geradoEm) : "—")} · movimentos a partir de ${this.dataBr(d.aPartirDe)} ·
           importado ${d.importadoPor ? "por " + this.esc(d.importadoPor) + " " : ""}em ${this.esc(this.dataHoraBr(d.importadoEm))}.
-          Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto e mais de 60 dias sem abatimento.</p>` : ""}
+          ${this.ehMkt() ? "Só adiantamentos do departamento Marketing. " : ""}Clique na linha para ver os movimentos. Linha vermelha: saldo em aberto e mais de 60 dias sem abatimento.</p>` : ""}
       </div>
       ${s.carregando ? `<div class="adto-card"><div class="adto-vazio"><div class="loading-spinner"></div>Carregando…</div></div>` : !d ? `
       <div class="adto-card"><div class="adto-vazio">
         Nenhum relatório importado ainda.<br>
-        No Sienge, gere o relatório <strong>Saldo de adiantamento vinculado do credor - Analítico</strong>, exporte em Excel e clique em <strong>Importar relatório do Sienge</strong>.
+        ${this.ehMkt() ? "O Contas a Pagar importa o relatório de adiantamentos do Sienge; assim que for importado, os do Marketing aparecem aqui." : `No Sienge, gere o relatório <strong>Saldo de adiantamento vinculado do credor - Analítico</strong>, exporte em Excel e clique em <strong>Importar relatório do Sienge</strong>.`}
       </div></div>` : `
       <div class="adto-kpis">
         <div class="adto-kpi"><span>Saldo em aberto</span><strong>${this.esc(this.moeda(r.saldo))}</strong><small>com os filtros atuais</small></div>
@@ -1125,6 +1150,8 @@ const AdiantamentosApp = {
         if (busca && document.activeElement !== busca) { const n = busca.value.length; busca.focus(); busca.setSelectionRange(n, n); }
       }
     }
+    // O estilo da tela é escrito para #adiantamentos-root; no Marketing a tela fica em outro lugar.
+    if (this.ROOT !== "adiantamentos-root") { const st = root.querySelector("style"); if (st) st.textContent = st.textContent.split("#adiantamentos-root").join("#" + this.ROOT); }
     if (window.lucide) lucide.createIcons();
     const rolDepois = root.querySelector(".cc-scroll");
     if (rolDepois && (rolTopo || rolEsq)) { rolDepois.scrollTop = rolTopo; rolDepois.scrollLeft = rolEsq; }
@@ -1133,7 +1160,8 @@ const AdiantamentosApp = {
 
 window.AdiantamentosApp = AdiantamentosApp;
 document.addEventListener("tabChanged", function (e) {
-  if (e && e.detail === "adiantamentos") AdiantamentosApp.init();
+  if (e && e.detail === "adiantamentos") AdiantamentosApp.abrir("fin");
+  else if (e && e.detail === "marketing-adiantamentos") AdiantamentosApp.abrir("mkt");
 });
 
 /**

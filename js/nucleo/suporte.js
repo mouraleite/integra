@@ -117,6 +117,7 @@
     ]},
     { id: "marketing", label: "Marketing", subs: [
       { id: "budget", label: "Budget" },
+      { id: "adiantamentos", label: "Adiantamento" },
       { id: "eventos", label: "Eventos" },
       { id: "config", label: "Configurações" }
     ]},
@@ -210,6 +211,7 @@
     "controle-comissao": { modulo: "comercial", subitem: "comissao" },
     "marketing-eventos": { modulo: "marketing", subitem: "eventos" },
     "marketing-budget": { modulo: "marketing", subitem: "budget" },
+    "marketing-adiantamentos": { modulo: "marketing", subitem: "adiantamentos" },
     "marketing-config": { modulo: "marketing", subitem: "config" },
     relacionamento_gestao: { modulo: "relacionamento", subitem: "buscar" },
     relacionamento_autorizacao: { modulo: "relacionamento", subitem: "autorizacao" },
