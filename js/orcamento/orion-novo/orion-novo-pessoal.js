@@ -11,6 +11,9 @@
  *   - premissa: orion_config/orion_novo_premissas_folha, itens[cicloId].pessoal (campos antigos do ciclo continuam);
  *   - quadro:   orion_config/orion_novo_quadro_pessoas_<cicloId>, itens = { pessoas: [...], importacao, lancamentos, historico }.
  *   Toda leitura e gravação do quadro passa por lerQuadro/gravarQuadro (troca mecânica quando a tabela protegida existir).
+ *   Versões do quadro (18/12/2026): orion_novo_quadro_pessoas_<ciclo>__v<N> (itens.versao_nome, versao_de), para simular
+ *   (ex.: "Desligar 50% em agosto"). A versão N lança na versão N do documento de despesas de Pessoas (<ciclo>_<dep>_DESPESAS__vN);
+ *   a principal, na principal. this.qVer = '' (principal) ou 'vN'.
  * Quem edita: e-mail no departamento "Pessoas" do cadastro de Departamentos, ou administrador; ciclo fechado só leitura.
  * Quem vê nomes: os mesmos. Quem só tem a permissão vê "Pessoa n" no lugar do nome.
  * Permissão: sub_orion_novo_pessoal_acessar (administrador sempre). */
@@ -183,7 +186,7 @@
     },
     async trocarCiclo(id) {
       if (this.sujo() && !(await this.confirmarSair())) return this.render();
-      this.cicloId = id; this.pf = null; this.qe = null; this.det = null;
+      this.cicloId = id; this.pf = null; this.qe = null; this.det = null; this.qVer = '';
       this.carregando = true; this.render();
       try { await this.lerQuadro(); } catch (e) { this.erro = e.message || String(e); }
       this.carregando = false; this.render();
@@ -195,22 +198,87 @@
     async setAba(a) { this.aba = a; this.render(); },
 
     // ---------- quadro: leitura e gravação num lugar só ----------
-    chaveQuadro(cicloId) { return PREF_QUADRO + cicloId; },
+    chaveQuadro(cicloId, ver) { return PREF_QUADRO + cicloId + (ver ? '__' + ver : ''); },
+    /** Sufixo do documento de despesas de Pessoas que recebe a folha desta versão do quadro. */
+    sufDoc() { return this.qVer ? '__' + this.qVer : ''; },
     async lerQuadro(cicloId) {
       const id = cicloId || this.cicloId;
       if (!id) { if (!cicloId) { this.D.q = null; this.D.qCiclo = ''; } return null; }
-      const r = await window.OrionStore.ler(this.chaveQuadro(id), null);
+      if (!cicloId) await this.lerVersoesQuadro(id);
+      const r = await window.OrionStore.ler(this.chaveQuadro(id, cicloId ? '' : this.qVer), null);
       const itens = r.itens && typeof r.itens === 'object' && !Array.isArray(r.itens) ? r.itens : { pessoas: [] };
       if (!Array.isArray(itens.pessoas)) itens.pessoas = [];
       const q = { itens, versao: r.versao, por: r.atualizadoPor, em: r.atualizadoEm };
       if (!cicloId) { this.D.q = q; this.D.qCiclo = id; this.qe = null; }
       return q;
     },
+    /** Versões do quadro do ciclo (a principal e __v2, __v3… até a primeira que falta) e a versão que vale do documento de Pessoas. */
+    async lerVersoesQuadro(id) {
+      const vs = [{ ver: '', nome: 'Principal' }];
+      for (let n = 2; n < 30; n++) {
+        const r = await window.OrionStore.ler(this.chaveQuadro(id, 'v' + n), null);
+        if (!r.versao) break;
+        vs.push({ ver: 'v' + n, nome: (r.itens && r.itens.versao_nome) || 'Versão ' + n });
+      }
+      if (!vs.some((v) => v.ver === this.qVer)) this.qVer = '';
+      let valendo = null;
+      const Lv = window.OrionNovoLancamento, dp = this.depPessoas();
+      if (Lv && Lv.valendo && dp) {
+        try { valendo = Lv.valendo((await Lv.listar()).filter((x) => x.cicloId === id && x.tipo === 'DESPESAS' && String(x.departamento.id) === String(dp.id)))[0] || null; } catch (e) { valendo = null; }
+      }
+      this.D.qVersoes = vs; this.D.qValendo = valendo;
+      return vs;
+    },
+    /** A versão do quadro cuja versão do documento de Pessoas é a que vale. */
+    verValendo() {
+      const v = this.D && this.D.qValendo;
+      if (!v) return null;
+      const m = String(v._id || '').match(/__(v\d+)$/);
+      return m ? m[1] : '';
+    },
+    async trocarVersaoQuadro(v) {
+      if (this.sujo() && !(await this.confirmarSair())) return this.render();
+      this.qVer = v || ''; this.qe = null; this.det = null; this.lanc = null;
+      this.carregando = true; this.render();
+      try { await this.lerQuadro(); } catch (e) { this.erro = e.message || String(e); }
+      this.carregando = false; this.render();
+    },
+    /** Copia a versão aberta do quadro (como está gravada) numa versão nova, para simular. */
+    async novaVersaoQuadro() {
+      if (!this.pode()) return;
+      if (this.sujo()) return toast('Grave o quadro antes de criar uma versão.', 'error');
+      const atual = (this.D.qVersoes || []).find((v) => v.ver === this.qVer) || { nome: 'Principal' };
+      const txt = `Copia o quadro "${atual.nome}" como está gravado. A versão nova lança numa versão própria do documento de despesas de Pessoas, que só entra nas leituras do orçamento quando a Controladoria marcar como valendo.`;
+      const nome = window.MlJanela ? await window.MlJanela.pedirTexto({ titulo: 'Nova versão do quadro', texto: txt, rotulo: 'Nome da versão (ex.: Desligar 50% em agosto)', botao: 'Criar versão' }) : window.prompt('Nome da versão');
+      if (!nome || !String(nome).trim()) return;
+      const nm = String(nome).trim().slice(0, 80);
+      if ((this.D.qVersoes || []).some((v) => v.nome.toLowerCase() === nm.toLowerCase())) return toast('Já existe uma versão com esse nome.', 'error');
+      const n = Math.max(1, ...(this.D.qVersoes || []).map((v) => Number(String(v.ver).slice(1)) || 1)) + 1;
+      try {
+        const src = await window.OrionStore.ler(this.chaveQuadro(this.cicloId, this.qVer), null);
+        const it = src.itens && typeof src.itens === 'object' && !Array.isArray(src.itens) ? src.itens : { pessoas: [] };
+        const agora = new Date().toISOString(), c = this.ciclo();
+        const dados = { pessoas: JSON.parse(JSON.stringify(it.pessoas || [])), versao_nome: nm, versao_de: this.chaveQuadro(this.cicloId, this.qVer),
+          historico: [{ em: agora, por: email(), acao: 'criar_versao', motivo: `Nova versão "${nm}" a partir de "${atual.nome}"` }] };
+        if (c && c.simulacao) Object.assign(dados, { simulacao: true, simulacao_lote: c.simulacao_lote || 'apresentacao-2028' });
+        await window.OrionStore.gravar(this.chaveQuadro(this.cicloId, 'v' + n), dados, 0);
+        toast(`Versão "${nm}" do quadro criada.`);
+        await this.trocarVersaoQuadro('v' + n);
+      } catch (e) { toast(e.message || String(e), 'error'); }
+    },
+    htmlVersaoQuadro() {
+      const vs = (this.D && this.D.qVersoes) || [{ ver: '', nome: 'Principal' }], vv = this.verValendo();
+      const v = this.D && this.D.qValendo;
+      const selo = vv === this.qVer && v ? '<span title="A versão do documento de Pessoas lançada por este quadro é a que vale" style="display:inline-block;padding:0 7px;border-radius:999px;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:0.62rem;font-weight:800">VALENDO</span>'
+        : v ? `<span title="Esta versão não entra nas leituras do orçamento" style="display:inline-block;padding:1px 8px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:0.66rem;font-weight:800">NÃO ESTÁ VALENDO</span>` : '';
+      return `<label>Versão do quadro<select onchange="OrionNovoPessoalApp.trocarVersaoQuadro(this.value)">${vs.map((x) => `<option value="${esc(x.ver)}"${x.ver === this.qVer ? ' selected' : ''}>${esc(x.nome)}${x.ver === vv && v ? ' · valendo' : ''}</option>`).join('')}</select></label>${selo}
+        ${this.pode() ? '<button type="button" class="btn btn-outline" style="height:40px" onclick="OrionNovoPessoalApp.novaVersaoQuadro()" title="Copia este quadro para simular (ex.: desligamentos), sem mexer na versão que vale">+ Nova versão do quadro</button>' : ''}`;
+    },
     /** Grava o quadro (confere a versão lida). itens = { pessoas, ... }. */
     async gravarQuadro(itens, versaoLida) {
       const c = this.ciclo();
       const dados = Object.assign({}, itens, c && c.simulacao ? { simulacao: true, simulacao_lote: c.simulacao_lote || 'apresentacao-2028' } : {});
-      const v = await window.OrionStore.gravar(this.chaveQuadro(this.cicloId), dados, versaoLida);
+      const v = await window.OrionStore.gravar(this.chaveQuadro(this.cicloId, this.qVer), dados, versaoLida);
       this.D.q = { itens: dados, versao: v, por: email(), em: new Date() };
       return v;
     },
@@ -440,6 +508,7 @@
       const abas = [['quadro', 'Quadro de pessoas'], ['premissas', 'Premissas de pessoal'], ['detalhe', 'Orçamento de pessoal detalhado']].map(([k, t]) => `<button type="button" class="npe-aba ${this.aba === k ? 'is-on' : ''}" onclick="OrionNovoPessoalApp.setAba('${k}')">${t}</button>`).join('');
       const motivo = this.motivoSemEdicao();
       const barra = `<div class="onc-barra"><label>Ciclo<select onchange="OrionNovoPessoalApp.trocarCiclo(this.value)">${this.D.ciclos.map((c) => `<option value="${esc(c.id)}"${c.id === this.cicloId ? ' selected' : ''}>${esc(Ci.rotulo(c))} · ${esc((Ci.SITUACOES[c.situacao] || {}).nome || '')}</option>`).join('')}</select></label>
+        ${this.ciclo() && !this.carregando ? this.htmlVersaoQuadro() : ''}
         <span class="onc-esp"></span><button type="button" class="btn btn-primary cc-atualizar" onclick="OrionNovoPessoalApp.atualizar()"><i data-lucide="refresh-cw"></i> Atualizar</button></div>`;
       let corpo = '';
       if (this.carregando) corpo = '<div class="onc-aviso is-info">Carregando…</div>';

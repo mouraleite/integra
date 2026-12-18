@@ -61,9 +61,13 @@
         // quadro de pessoas (18/12/2026): um documento orion_config/orion_novo_quadro_pessoas_<ciclo> por ciclo
         const quadros = []; let quadrosReais = 0;
         for (const c of listas.orion_novo_ciclos.itens) {
-          const r = await window.OrionStore.ler(QUADRO + c.id, null);
-          if (!r.versao) continue;
-          if (ehSim(r.itens) || ehSim(c)) quadros.push(c.id); else quadrosReais++;
+          // a principal e as versões do quadro (__v2, __v3… até a primeira que falta)
+          for (let n = 1; n < 30; n++) {
+            const id = c.id + (n > 1 ? '__v' + n : '');
+            const r = await window.OrionStore.ler(QUADRO + id, null);
+            if (!r.versao) { if (n > 1) break; continue; }
+            if (ehSim(r.itens) || ehSim(c)) quadros.push(id); else quadrosReais++;
+          }
         }
         this.estado = { listas, prem, premVersao: p.versao, docs, docsReais: reais, quadros, quadrosReais };
       } catch (e) { this.estado = { erro: e.message || String(e) }; }
@@ -78,7 +82,7 @@
       if (s.erro) return `<div class="onc-aviso is-erro">${esc(s.erro)}</div>`;
       const linhas = LISTAS.map(([k, nome]) => { const it = s.listas[k].itens; const n = it.filter(ehSim).length; return [nome, n, it.length - n]; });
       const nPrem = Object.values(s.prem).filter(ehSim).length;
-      linhas.splice(1, 0, ['Elaborar (documentos)', s.docs.length, s.docsReais], ['Premissas de pessoal (ciclos)', nPrem, Object.keys(s.prem).length - nPrem], ['Quadro de pessoas (ciclos)', s.quadros.length, s.quadrosReais]);
+      linhas.splice(1, 0, ['Elaborar (documentos)', s.docs.length, s.docsReais], ['Premissas de pessoal (ciclos)', nPrem, Object.keys(s.prem).length - nPrem], ['Quadro de pessoas (ciclos e versões)', s.quadros.length, s.quadrosReais]);
       const total = linhas.reduce((a, l) => a + l[1], 0);
       const tab = linhas.map(([n, sim, real]) => `<tr><td>${esc(n)}</td><td class="is-right">${sim}</td><td class="is-right">${real}</td></tr>`).join('');
       const docs = s.docs.map((d) => `<tr><td>${esc(d.ciclo || d.cicloId)}</td><td>${esc(d.departamento && d.departamento.nome)}</td><td>${esc(d.tipo)}</td><td>${esc(d.status)}</td></tr>`).join('');
@@ -107,7 +111,7 @@
         // quadros de pessoas simulados (antes dos ciclos, que dizem quais são simulados)
         for (const id of s.quadros || []) {
           const r = await window.OrionStore.ler(QUADRO + id, null);
-          const cic = (s.listas.orion_novo_ciclos.itens || []).find((c) => c.id === id);
+          const cic = (s.listas.orion_novo_ciclos.itens || []).find((c) => c.id === String(id).split('__v')[0]);
           if (r.versao && (ehSim(r.itens) || ehSim(cic))) await B().deleteDoc(B().doc(B().db, window.OrionStore.COLECAO, QUADRO + id));
         }
         for (const [k] of LISTAS) {

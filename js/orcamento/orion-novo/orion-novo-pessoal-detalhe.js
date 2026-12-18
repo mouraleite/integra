@@ -224,8 +224,9 @@
       return { porDep, semDep, semPlano: ag.semPlano || [], trav, P };
     },
     async docsDoCiclo() {
-      const todos = await L().listar();
-      return todos.filter((x) => x.cicloId === this.cicloId && x.tipo === 'DESPESAS');
+      const todos = await L().listar(), suf = this.sufDoc ? this.sufDoc() : '';
+      // só a versão do documento que esta versão do quadro lança (principal: id sem "__v")
+      return todos.filter((x) => x.cicloId === this.cicloId && x.tipo === 'DESPESAS' && (suf ? String(x._id).endsWith(suf) : String(x._id).indexOf('__v') < 0));
     },
     async conferir() {
       const d = this.dt();
@@ -281,7 +282,14 @@
           plano.push({ id, dep: x.dep, doc, ok, bloq, atual, novo, acao });
         });
         plano.sort((a, b) => String(a.dep && a.dep.nome).localeCompare(String(b.dep && b.dep.nome), 'pt-BR'));
-        this.lanc = { plano, f };
+        // versão do quadro: o documento novo nasce da versão que vale do documento de Pessoas (as outras despesas de Pessoas continuam)
+        let base = null;
+        if (this.qVer && L().valendo) {
+          const dp = this.depPessoas();
+          base = dp ? L().valendo((await L().listar()).filter((y) => y.cicloId === this.cicloId && y.tipo === 'DESPESAS' && String(y.departamento.id) === String(dp.id)))[0] || null : null;
+        }
+        const vNome = ((this.D.qVersoes || []).find((v) => v.ver === this.qVer) || {}).nome || '';
+        this.lanc = { plano, f, ver: this.qVer || '', vNome, base };
         this.desenharLanc();
       } catch (e) { this.janela(`${this.cabJanela('Lançar nas áreas')}<div class="onc-corpo"><div class="onc-aviso is-erro">${esc(e.message || String(e))}</div></div>`, 'is-larga'); }
     },
@@ -294,6 +302,7 @@
       const nPlano = (f.semPlano || []).reduce((s, x) => s + x.total, 0);
       const trav = [...f.trav].sort((a, b) => a - b).map((m) => MESES[m - 1]);
       const html = `${this.cabJanela('Lançar nas áreas · prévia')}<div class="onc-corpo">
+        ${this.lanc.ver ? `<div class="onc-aviso is-info">Versão do quadro <b>${esc(this.lanc.vNome)}</b>: lança na versão "${esc(this.lanc.vNome)}" do documento de despesas de Pessoas${this.lanc.base ? `, que nasce como cópia da versão que vale ("${esc(L().nomeVersao(this.lanc.base))}") com a folha desta versão do quadro` : ''}. Ela só entra nas leituras do orçamento quando a Controladoria marcar como valendo.</div>` : ''}
         <p class="npe-exp">A folha de todas as pessoas vai para o documento de despesas de Pessoas do ciclo ${esc(this.rotulo(this.ciclo()))}, em linhas "${OBS}" que a área não edita. ${trav.length ? `Meses travados (${trav.join(', ')}) ficam como estão.` : 'Todos os meses estão abertos.'} Linhas antigas de folha que não vêm mais do quadro ficam zeradas nos meses abertos. Vagas em estudo não entram.</p>
         ${nSem ? `<div class="npq-alerta">⚠ <span><b>Departamento Pessoas não está no cadastro de Departamentos</b>: ${C().fmtReais(nSem)} não serão lançados (${[...new Set(f.semDep.map((x) => x.k.split('|')[0]))].join(', ')}).</span></div>` : ''}
         ${nPlano ? `<div class="npq-alerta">⚠ <span><b>Componente sem plano</b> na premissa: ${C().fmtReais(nPlano)} não serão lançados (${(f.semPlano || []).map((x) => esc(x.componente)).join(', ')}).</span></div>` : ''}
@@ -312,13 +321,13 @@
       const res = [];
       for (const x of lc.plano.filter((y) => y.acao !== 'pular' && y.acao !== 'nada')) {
         try {
-          const id = `${c.id}_${x.id}_DESPESAS`;
+          const id = `${c.id}_${x.id}_DESPESAS${lc.ver ? '__' + lc.ver : ''}`;
           const s = await B().getDoc(B().doc(B().db, COL, id));
           const atual = s.exists() ? s.data() : null;
           if (x.doc && (!atual || Number(atual.rev) !== Number(x.doc.rev))) throw new Error('o documento mudou depois da prévia (abra a prévia de novo)');
           if (!x.doc && atual) throw new Error('alguém criou o documento depois da prévia (abra a prévia de novo)');
           if (atual && atual.status !== 'Rascunho') throw new Error(`situação "${atual.status}"`);
-          const linhas = (atual ? atual.linhas || [] : []).map((l) => Object.assign({}, l, { m: (l.m || []).slice(0, 12) }));
+          const linhas = (atual ? atual.linhas || [] : lc.ver && lc.base ? lc.base.linhas || [] : []).map((l) => Object.assign({}, l, { m: (l.m || []).slice(0, 12) }));
           const idx = new Map(linhas.map((l, i) => [l.cc + '|' + l.plano, i]));
           let alteradas = 0;
           // linhas de folha antigas: zera os meses abertos (as que continuam recebem o valor novo abaixo)
@@ -339,6 +348,11 @@
               origem: { tipo: 'pessoas', rotulo: 'Quadro de pessoas' }, corte: { realizado_ate: L().mesesRealizado(c), fechado_ate: Math.max(0, ...C().mesesFechados(this.D.fech || [], Number(c.ano))), em: agora },
               rev: 1, criado_em: agora, criado_por: quem, alterado_em: agora, alterado_por: quem, historico: [Object.assign({}, hist, { acao: 'criar' })] };
             if (c.simulacao) Object.assign(doc, { simulacao: true, simulacao_lote: c.simulacao_lote || 'apresentacao-2028' });
+            if (lc.ver) {
+              Object.assign(doc, { versao_n: Number(lc.ver.slice(1)) || 2, versao_nome: lc.vNome || lc.ver, versao_de: lc.base ? lc.base._id : `${c.id}_${x.id}_DESPESAS`,
+                origem: { tipo: 'pessoas', rotulo: `Quadro de pessoas · versão "${lc.vNome}"` } });
+              if (lc.base) doc.anterior = { rotulo: `Versão que vale: ${L().nomeVersao(lc.base)}`, linhas: (lc.base.linhas || []).map((l) => ({ cc: l.cc, plano: l.plano, m: (l.m || []).slice(0, 12) })) };
+            }
           }
           delete doc._id;
           await B().setDoc(B().doc(B().db, COL, id), doc);
