@@ -4,6 +4,11 @@
       "maxDuration": 60,
       "includeFiles": "{js/comercial/estoque-comercial.js,js/*/dados-*.js,js/*/mapas-*.js,js/nucleo/central-email-modelos.js,js/engenharia/vistoria-regra.js,js/engenharia/engenharia-custo-obra-dados.js,js/nucleo/br-calendar.js,lib/br-calendar.js,js/financeiro/transf-avare.js}"
     },
+    "api/rotinas-telas.js": {
+      "maxDuration": 300,
+      "memory": 1024,
+      "includeFiles": "{js/nucleo/sienge-api.js,js/financeiro/caixa-*.js,js/compras/compras-previsoes.js,js/compras/compras-controle-financeiro.js,js/nucleo/br-calendar.js,js/*/dados-*.js,js/*/mapas-*.js}"
+    },
     "api/diagnostico-semanal.js": {
       "maxDuration": 300,
       "memory": 2048,
@@ -81,6 +86,10 @@
     }
   ],
   "crons": [
+    {
+      "path": "/api/rotinas-telas?rotina=caixa",
+      "schedule": "6 10,14,18 * * *"
+    },
     {
       "path": "/api/financiamento-potencial-rotina",
       "schedule": "26 9,10,11 * * *"

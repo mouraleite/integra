@@ -3114,7 +3114,18 @@ const FluxoCaixaDiarioApp = {
       guardar(atual, this.companyName(atual), this.analiseCaixa(this.linhasProjecao().linhas));
       if (!this.error) fotos.push(this.publicarFoto(res, op.forcarFoto));
     }
-    const outros = empresas.map((c) => String(c.id)).filter((id) => id !== atual);
+    let outros = empresas.map((c) => String(c.id)).filter((id) => id !== atual);
+    // 18/12/2026: as fotos da rotina automática (7h, 11h e 15h) com menos de 4 horas valem para o aviso; só as
+    // empresas sem foto recente são projetadas aqui. "Publicar no app" (forcarFoto) continua projetando todas.
+    if (!op.forcarFoto && outros.length) {
+      const fotosRecentes = await this.fotosRecentes(hoje);
+      outros = outros.filter((id) => {
+        const f = fotosRecentes[id];
+        if (!f) return true;
+        guardar(id, f.nome, f);
+        return false;
+      });
+    }
     let cursor = 0;
     const worker = async () => {
       while (cursor < outros.length) {
@@ -3144,6 +3155,28 @@ const FluxoCaixaDiarioApp = {
     this.avisoCaixa = itens;
     this.render();
     return gravadas;
+  },
+
+  /** Fotos caixa_app_posicao de hoje com menos de 4 horas, por empresa. */
+  async fotosRecentes(hoje) {
+    const D = window.DadosNucleo;
+    const CI = window.CaixaIndicadores;
+    const out = {};
+    if (!D || typeof D.listarDocs !== "function" || !CI) return out;
+    try {
+      const snap = await D.listarDocs(CI.COLECAO_FOTO);
+      snap.forEach((d) => {
+        let f = d.data();
+        if (typeof f === "string") { try { f = JSON.parse(f); } catch (e) { f = null; } }
+        if (!f || f.hoje !== hoje) return;
+        const em = Date.parse(f.em || "");
+        if (!(Date.now() - em < 4 * 3600 * 1000)) return;
+        out[String(d.id)] = f;
+      });
+    } catch (e) {
+      console.warn("[Caixa diário] fotos", e);
+    }
+    return out;
   },
 
   fecharAviso() {
@@ -3660,6 +3693,10 @@ const FluxoCaixaDiarioApp = {
       render() {},
       paintProgress() {},
       ensureCompany() {},
+      // 18/12/2026: a projeção não dispara o aviso nem o radar (no servidor, sem isso, cada projeção projetaria todas).
+      _avisoDisparado: true,
+      avisarCaixa: async () => 0,
+      carregarRadar() {},
       apiPagar() {
         const base = FluxoCaixaDiarioApp.apiPagar();
         if (!base) return base;
