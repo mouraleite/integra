@@ -44,7 +44,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=d069e9bbe8">
+  <link rel="stylesheet" href="css/style.css?v=fe6f1fbe4f">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -4445,8 +4445,21 @@ Promitente comprador(a)</textarea>
                 <option value="">Todos os grupos</option>
               </select>
             </label>
-            <label for="projetos-planejamento-filtro-marco">
-              <input id="projetos-planejamento-filtro-marco" type="checkbox"> Somente tarefas marco (*)
+            <label for="projetos-planejamento-filtro-tipo">Tipo da tarefa
+              <select id="projetos-planejamento-filtro-tipo">
+                <option value="">Todos</option>
+                <option value="marco">Tarefas marco (*)</option>
+                <option value="tarefa">Demais tarefas</option>
+              </select>
+            </label>
+            <label for="projetos-planejamento-filtro-situacao">Situação da tarefa
+              <select id="projetos-planejamento-filtro-situacao">
+                <option value="">Todos</option>
+                <option value="iniciar">A iniciar</option>
+                <option value="andamento">Em andamento</option>
+                <option value="atrasada">Atrasada</option>
+                <option value="concluida">Concluída</option>
+              </select>
             </label>
             <p id="projetos-planejamento-filtro-status" role="status"></p>
           </div>
@@ -4460,15 +4473,17 @@ Promitente comprador(a)</textarea>
               <table class="custom-table" aria-label="Cronograma de planejamento">
                 <thead>
                   <tr>
-                    <th scope="col">Código</th>
-                    <th scope="col">Atividade</th>
+                    <th scope="col">Nível 2</th>
+                    <th scope="col">Nível 3</th>
+                    <th scope="col">Tarefa</th>
                     <th scope="col">Início</th>
                     <th scope="col">Término</th>
                     <th scope="col">Dias úteis</th>
-                    <th scope="col">Dias corridos</th>
+                    <th scope="col">Dias</th>
                     <th scope="col">Meses</th>
-                    <th scope="col" title="Dias corridos desde o início planejado, descontando a duração proporcional ao percentual medido.">Dias de atraso</th>
-                    <th scope="col">Percentual medido acumulado</th>
+                    <th scope="col" title="Percentual medido acumulado no Sienge. Em vermelho quando a tarefa está atrasada pelo percentual medido (passe o mouse para ver os dias).">Av. físico</th>
+                    <th scope="col" title="Dias corridos de hoje até o início planejado.">Dias início</th>
+                    <th scope="col" title="Dias corridos de hoje até o término planejado.">Dias término</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -4477,7 +4492,7 @@ Promitente comprador(a)</textarea>
           </div>
           <section id="projetos-planejamento-gantt" class="planejamento-gantt" aria-labelledby="projetos-planejamento-gantt-titulo" hidden>
             <div class="planejamento-gantt-cabecalho">
-              <h3 id="projetos-planejamento-gantt-titulo">Cronograma de atividades</h3>
+              <h3 id="projetos-planejamento-gantt-titulo">Gráfico de Gantt</h3>
               <div class="planejamento-gantt-legenda">
                 <span>Período planejado</span>
                 <span>Avanço medido</span>
@@ -4491,6 +4506,18 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div class="planejamento-gantt-linhas"></div>
               </div>
+            </div>
+          </section>
+          <section id="projetos-planejamento-avanco" class="planejamento-gantt" aria-labelledby="projetos-planejamento-avanco-titulo" hidden>
+            <div class="planejamento-gantt-cabecalho">
+              <h3 id="projetos-planejamento-avanco-titulo">Avanço físico</h3>
+              <div class="planejamento-gantt-legenda">
+                <span>Planejado mensal</span>
+                <span>Planejado acumulado</span>
+              </div>
+            </div>
+            <div class="planejamento-avanco-scroll" tabindex="0" role="region" aria-label="Gráfico de avanço físico planejado">
+              <div class="planejamento-avanco-grafico"><canvas aria-label="Avanço físico planejado por mês"></canvas></div>
             </div>
           </section>
         </div>
@@ -9746,7 +9773,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
-  <script defer src="js/projetos/planejamento.js?v=af654f8069"></script>
+  <script defer src="js/projetos/planejamento.js?v=2ba04adbd9"></script>
   <script defer src="js/projetos/orcamento.js?v=0bcc6e66f3"></script>
   <script defer src="js/projetos/aprovacao.js?v=06b600ab3b"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>

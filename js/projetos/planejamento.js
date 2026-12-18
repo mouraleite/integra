@@ -73,6 +73,7 @@
         if (entry.level === 2) {
           const etapa = etapaPlanejamento(entry.description);
           const peso = Object.hasOwn(pesos, etapa) ? pesos[etapa] : 0;
+          entry.peso = peso;
           parent.stageWeight += peso;
           parent.weightedStageProgress += peso * (entry.measured ?? 0);
           parent.unknownStageProgress ||= !peso || entry.measured === null;
@@ -96,11 +97,18 @@
   const hierarchy = document.getElementById('projetos-planejamento-hierarquia');
   const filters = document.getElementById('projetos-planejamento-filtros-tarefas');
   const groupFilter = document.getElementById('projetos-planejamento-filtro-grupo');
-  const milestoneFilter = document.getElementById('projetos-planejamento-filtro-marco');
+  const typeFilter = document.getElementById('projetos-planejamento-filtro-tipo');
+  const situationFilter = document.getElementById('projetos-planejamento-filtro-situacao');
+  const progressChart = document.getElementById('projetos-planejamento-avanco');
+  const progressCanvas = progressChart.querySelector('canvas');
+  const progressBox = progressChart.querySelector('.planejamento-avanco-grafico');
+  const planningPanel = document.getElementById('projetos-aprovacao-planejamento');
+  let chartInstance = null;
   const filterStatus = document.getElementById('projetos-planejamento-filtro-status');
   const gantt = document.getElementById('projetos-planejamento-gantt');
   const ganttAxis = gantt.querySelector('.planejamento-gantt-eixo');
   const ganttRows = gantt.querySelector('.planejamento-gantt-linhas');
+  const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 
   function renderizarGantt() {
@@ -129,7 +137,8 @@
       label.className = 'planejamento-gantt-atividade';
       label.style.paddingInlineStart = (0.75 + Math.min(entry.level - 1, 5) * 0.65) + 'rem';
       const name = document.createElement('span');
-      name.textContent = entry.task.presentationId + ' · ' + entry.description;
+      name.textContent = String(entry.task.presentationId).padStart(3, '0') + ' - '
+        + entry.description.replace(/^\s*[-–—]\s*/, '');
       name.title = name.textContent;
       if (entry.toggle) {
         const toggle = document.createElement('button');
@@ -155,6 +164,13 @@
           bar.append(progress);
         }
         track.append(bar);
+        if (entry.measured !== null) {
+          const label = document.createElement('span');
+          label.className = 'planejamento-gantt-pct';
+          label.style.insetInlineStart = 'calc(' + (entry.finish - start + dayMs) * 100 / (end - start) + '% + 0.3rem)';
+          label.textContent = percentageFormat.format(entry.measured / 100);
+          track.append(label);
+        }
       }
       line.append(label, track);
       rows.append(line);
@@ -162,6 +178,103 @@
     }
     ganttRows.append(rows);
     gantt.hidden = false;
+  }
+
+  // Avanço físico planejado: peso de cada tarefa (pesos físicos das etapas e, dentro delas, a duração)
+  // espalhado pelos dias corridos da tarefa; colunas = planejado no mês, linha = planejado acumulado.
+  function renderizarAvanco() {
+    if (!window.Chart) return;
+    const children = new Map();
+    for (const entry of taskRows) {
+      if (entry.parent) children.set(entry.parent, [...(children.get(entry.parent) || []), entry]);
+    }
+    const roots = taskRows.filter(entry => !entry.parent);
+    const rootWeight = roots.reduce((sum, entry) => sum + entry.weight, 0);
+    for (const entry of taskRows) {
+      const { parent } = entry;
+      if (!parent) entry.share = rootWeight > 0 ? entry.weight / rootWeight : 1 / roots.length;
+      else if (parent.stageWeight > 0) entry.share = parent.share * (entry.peso || 0) / parent.stageWeight;
+      else entry.share = parent.weight > 0 ? parent.share * entry.weight / parent.weight : 0;
+    }
+    const leaves = taskRows.filter(entry => !children.has(entry) && entry.share > 0
+      && Number.isFinite(entry.start) && entry.finish >= entry.start);
+    const total = leaves.reduce((sum, entry) => sum + entry.share, 0);
+    if (!leaves.length || total <= 0) return;
+
+    const first = new Date(Math.min(...leaves.map(entry => entry.start)));
+    const last = new Date(Math.max(...leaves.map(entry => entry.finish)));
+    const firstMonth = first.getUTCFullYear() * 12 + first.getUTCMonth();
+    const monthCount = last.getUTCFullYear() * 12 + last.getUTCMonth() - firstMonth + 1;
+    const monthly = new Array(monthCount).fill(0);
+    for (const entry of leaves) {
+      const perDay = entry.share / total / ((entry.finish - entry.start) / dayMs + 1);
+      for (let day = entry.start; day <= entry.finish; day += dayMs) {
+        const date = new Date(day);
+        monthly[date.getUTCFullYear() * 12 + date.getUTCMonth() - firstMonth] += perDay;
+      }
+    }
+    let running = 0;
+    const accumulated = monthly.map(value => (running += value) * 100);
+    const labels = monthly.map((_, index) => {
+      const month = firstMonth + index;
+      return MESES_CURTOS[month % 12] + '/' + String(Math.floor(month / 12) % 100).padStart(2, '0');
+    });
+
+    progressBox.style.minWidth = Math.max(100, monthCount * 2.4) + 'rem';
+    progressChart.hidden = false;
+    chartInstance?.destroy();
+    const percent = value => monthFormat.format(value) + '%';
+    chartInstance = new window.Chart(progressCanvas, {
+      data: {
+        labels,
+        datasets: [
+          { type: 'line', label: 'Planejado acumulado', data: accumulated, yAxisID: 'acumulado',
+            borderColor: '#105436', backgroundColor: '#105436', pointRadius: 2, borderWidth: 2, order: 0 },
+          { type: 'bar', label: 'Planejado mensal', data: monthly.map(value => value * 100), yAxisID: 'mensal',
+            backgroundColor: '#a8d5ba', order: 1 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: context => context.dataset.label + ': ' + percent(context.parsed.y) } }
+        },
+        scales: {
+          mensal: { position: 'left', beginAtZero: true, title: { display: true, text: 'Mensal' },
+            ticks: { callback: value => value + '%' } },
+          acumulado: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false },
+            title: { display: true, text: 'Acumulado' }, ticks: { callback: value => value + '%' } }
+        }
+      },
+      plugins: [{
+        id: 'planejamentoRotulos',
+        afterDatasetsDraw(chart) {
+          const { ctx } = chart;
+          const bars = chart.getDatasetMeta(1).data;
+          const line = chart.getDatasetMeta(0).data;
+          if (!bars.length || bars[0].width < 22) return;
+          ctx.save();
+          ctx.font = '10px sans-serif';
+          ctx.textAlign = 'center';
+          bars.forEach((bar, index) => {
+            const value = chart.data.datasets[1].data[index];
+            if (value >= 0.05) {
+              ctx.fillStyle = '#2f6b4a';
+              ctx.fillText(percent(value), bar.x, bar.y - 4);
+            }
+            const point = line[index];
+            if (point && index % 3 === 2) {
+              ctx.fillStyle = '#105436';
+              ctx.fillText(percent(chart.data.datasets[0].data[index]), point.x, point.y - 8);
+            }
+          });
+          ctx.restore();
+        }
+      }]
+    });
   }
   let taskRows = [];
 
@@ -193,19 +306,23 @@
 
   function aplicarFiltrosTarefas() {
     const selected = groupFilter.value === '' ? null : taskRows[Number(groupFilter.value)];
-    const milestonesOnly = milestoneFilter.checked;
+    const type = typeFilter.value;
+    const situation = situationFilter.value;
+    const narrowed = Boolean(selected || type || situation);
     let matches = 0;
     for (const entry of taskRows) {
       entry.inSelectedGroup = !selected || entry === selected || Boolean(entry.parent?.inSelectedGroup);
       const milestone = /^(?:\s*\d+\s*[-–—]\s*)?\s*\*/.test(entry.description);
-      entry.filterVisible = entry.inSelectedGroup && (!milestonesOnly || milestone);
+      const typeOk = !type || (type === 'marco' ? milestone : !milestone);
+      const situationOk = !situation || entry.situacao === situation;
+      entry.filterVisible = entry.inSelectedGroup && typeOk && situationOk;
       if (entry.filterVisible) matches += 1;
     }
     for (let index = taskRows.length - 1; index >= 0; index--) {
       const { parent, filterVisible } = taskRows[index];
       if (parent && filterVisible) {
         parent.filterVisible = true;
-        if (selected || milestonesOnly) parent.expanded = true;
+        if (narrowed) parent.expanded = true;
       }
     }
     filterStatus.textContent = matches ? '' : 'Nenhuma tarefa corresponde aos filtros.';
@@ -213,7 +330,8 @@
   }
 
   groupFilter.addEventListener('change', aplicarFiltrosTarefas);
-  milestoneFilter.addEventListener('change', aplicarFiltrosTarefas);
+  typeFilter.addEventListener('change', aplicarFiltrosTarefas);
+  situationFilter.addEventListener('change', aplicarFiltrosTarefas);
 
   function limparConsulta() {
     consulta += 1;
@@ -224,7 +342,11 @@
     filters.hidden = true;
     groupFilter.options.length = 1;
     groupFilter.value = '';
-    milestoneFilter.checked = false;
+    typeFilter.value = '';
+    situationFilter.value = '';
+    progressChart.hidden = true;
+    chartInstance?.destroy();
+    chartInstance = null;
     filterStatus.textContent = '';
     hierarchy.hidden = true;
     gantt.hidden = true;
@@ -251,7 +373,7 @@
         }
       }
       for (const [id, nome] of [...obras].sort(([a], [b]) => a - b)) {
-        obra.add(new Option(nome ? id + ' — ' + nome : String(id), String(id)));
+        obra.add(new Option('APROVAÇÃO | ' + id + (nome ? ' - ' + nome : ''), String(id)));
       }
       obrasCarregadas = obras.size > 0;
       obra.disabled = !obrasCarregadas;
@@ -265,7 +387,10 @@
     }
   };
 
-  obra.addEventListener('change', limparConsulta);
+  obra.addEventListener('change', () => {
+    limparConsulta();
+    if (obra.value && !planningPanel.hidden && obrasCarregadas) form.requestSubmit();
+  });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -310,22 +435,42 @@
         const overdue = days === null || measured === null
           ? null
           : measured >= 100 ? 0 : Math.max(0, Math.floor(elapsedDays - days * Math.max(0, measured) / 100));
-        const values = [task.presentationId, task.description, dateLabel(task.startDate),
-          dateLabel(task.finishDate), task.duration, days, days === null ? null : monthFormat.format(days / 30.4375),
-          overdue];
+        entry.situacao = measured >= 100 ? 'concluida'
+          : overdue > 0 ? 'atrasada'
+            : (measured > 0 || start <= today) ? 'andamento' : 'iniciar';
+
+        // Colunas do Power BI: Nível 2 | Nível 3 | Tarefa (o texto vai na coluna do nível dele).
+        const nameColumn = level <= 2 ? 0 : level === 3 ? 1 : 2;
+        for (let column = 0; column < 3; column++) {
+          const cell = row.insertCell();
+          cell.className = 'planejamento-nivel';
+          if (column !== nameColumn) continue;
+          const name = document.createElement('span');
+          name.textContent = String(task.presentationId).padStart(3, '0') + ' - '
+            + entry.description.replace(/^\s*[-–—]\s*/, '');
+          name.title = name.textContent;
+          cell.append(name);
+          if (level > 4) cell.style.paddingInlineStart = (0.7 + (level - 4) * 0.75) + 'rem';
+          if (task.summary) cell.style.fontWeight = '700';
+          entry.nameCell = cell;
+        }
+        const untilDays = date => Number.isFinite(date) && date >= today ? Math.round((date - today) / dayMs) : null;
+        const values = [dateLabel(task.startDate), dateLabel(task.finishDate), task.duration, days,
+          days === null ? null : monthFormat.format(days / 30.4375)];
         for (const value of values) row.insertCell().textContent = value ?? '—';
         const progressCell = row.insertCell();
         progressCell.textContent = measured === null ? '—' : percentageFormat.format(measured / 100);
+        const notes = [];
         if (entry.stageWeight > 0) {
-          progressCell.title = entry.unknownStageProgress
+          notes.push(entry.unknownStageProgress
             ? 'Há etapas sem peso correspondente ou sem medição disponível.'
-            : 'Avanço ponderado pelos pesos físicos das etapas do cronograma.';
+            : 'Avanço ponderado pelos pesos físicos das etapas do cronograma.');
         }
+        if (overdue > 0) notes.push(overdue + (overdue === 1 ? ' dia' : ' dias') + ' de atraso pelo percentual medido.');
+        progressCell.title = notes.join(' ');
         if (measured >= 100) progressCell.style.color = '#166534';
         else if (overdue > 0) progressCell.style.color = '#b91c1c';
-        const description = row.cells[1];
-        description.style.paddingInlineStart = (1.25 + (level - 1) * 0.75) + 'rem';
-        if (task.summary) description.style.fontWeight = '700';
+        for (const value of [untilDays(start), untilDays(finish)]) row.insertCell().textContent = value ?? '—';
 
         if (parent && !parent.toggle) {
           const toggle = document.createElement('button');
@@ -336,13 +481,14 @@
             parent.expanded = !parent.expanded;
             atualizarHierarquia();
           });
-          parent.row.cells[1].prepend(toggle);
+          parent.nameCell.prepend(toggle);
           parent.toggle = toggle;
         }
         rows.append(row);
       }
       body.append(rows);
       renderizarGantt();
+      renderizarAvanco();
       taskRows.forEach((entry, index) => {
         if (!entry.toggle) return;
         const indent = ' '.repeat(Math.min(entry.level - 1, 5));

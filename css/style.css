@@ -13505,6 +13505,24 @@ div.cem-previa { white-space: normal; }
 .planejamento-filtros-tarefas select { max-inline-size: min(23rem, 50vw); padding: 0.3rem; }
 .planejamento-filtros-tarefas p { margin: 0; font-size: 0.875rem; }
 
+/* Planejamento de Aprovação no layout do Power BI (Nível 2 | Nível 3 | Tarefa, Gantt e Avanço físico). */
+.planejamento-tabela-scroll td.planejamento-nivel { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planejamento-tabela-scroll td.planejamento-nivel:empty { padding-inline: 0.4rem; }
+.planejamento-gantt-pct {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #19784d;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.planejamento-avanco-scroll { overflow-x: auto; border-top: 1px solid #dce7e0; padding: 0.75rem 1rem 1rem; }
+.planejamento-avanco-grafico { position: relative; height: 20rem; }
+#projetos-planejamento-avanco .planejamento-gantt-legenda span:first-child::before { background: #a8d5ba; }
+#projetos-planejamento-avanco .planejamento-gantt-legenda span:last-child::before { height: 0.2rem; vertical-align: middle; background: #105436; }
+
 /* Orçamento de Aprovação */
 .orcamento-visao {
   display: grid;
