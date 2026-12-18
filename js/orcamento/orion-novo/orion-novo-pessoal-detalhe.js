@@ -277,7 +277,8 @@
           x.linhas.forEach((m, k) => { const [cc, pl] = k.split('|'); if (C().lancamentoPermitido(cad, id, cc, pl)) ok.set(k, m); else bloq.push({ cc, pl, total: soma(m) }); });
           const atual = doc ? (doc.linhas || []).filter((l) => l.origem === 'pessoas' || ok.has(l.cc + '|' + l.plano)).reduce((s, l) => s + l.m.reduce((a, v, i) => a + (f.trav.has(i + 1) ? 0 : Number(v) || 0), 0), 0) : 0;
           const novo = [...ok.values()].reduce((s, m) => s + soma(m), 0);
-          const acao = !doc ? 'criar' : doc.status === 'Rascunho' ? 'atualizar' : 'pular';
+          const temFolha = doc && (doc.linhas || []).some((l) => l.origem === 'pessoas');
+          const acao = !ok.size && !temFolha ? 'nada' : !doc ? 'criar' : doc.status === 'Rascunho' ? 'atualizar' : 'pular';
           plano.push({ id, dep: x.dep, doc, ok, bloq, atual, novo, acao });
         });
         plano.sort((a, b) => String(a.dep && a.dep.nome).localeCompare(String(b.dep && b.dep.nome), 'pt-BR'));
@@ -287,9 +288,9 @@
     },
     desenharLanc() {
       const { plano, f } = this.lanc;
-      const nomeAcao = { criar: 'Cria em Rascunho', atualizar: 'Atualiza (Rascunho)', pular: 'Não mexe' };
+      const nomeAcao = { criar: 'Cria em Rascunho', atualizar: 'Atualiza (Rascunho)', pular: 'Não mexe', nada: 'Nada a lançar' };
       const linhas = plano.map((x) => `<tr><td>${esc(x.dep ? x.dep.nome : x.id)}</td><td>${x.doc ? esc(x.doc.status) : '–'}</td><td class="is-right">${fmt(x.atual)}</td><td class="is-right">${fmt(x.novo)}</td><td class="is-right ${x.novo - x.atual ? 'is-dif' : ''}">${x.novo - x.atual ? C().fmtReais(x.novo - x.atual) : '–'}</td>
-        <td class="${x.acao === 'pular' ? 'is-pula' : 'is-ok'}">${nomeAcao[x.acao]}${x.acao === 'pular' ? ' (peça a devolução)' : ''}</td><td class="npe-quebra" style="white-space:normal">${x.bloq.length ? `<span style="color:#b91c1c">${x.bloq.length} combinação(ões) não liberada(s) no cadastro: ${x.bloq.slice(0, 4).map((b) => esc(b.cc + ' × ' + b.pl)).join(', ')}${x.bloq.length > 4 ? '…' : ''} (${C().fmtReais(x.bloq.reduce((s, b) => s + b.total, 0))})</span>` : ''}</td></tr>`).join('');
+        <td class="${x.acao === 'pular' || x.acao === 'nada' ? 'is-pula' : 'is-ok'}">${nomeAcao[x.acao]}${x.acao === 'pular' ? ' (peça a devolução)' : ''}</td><td class="npe-quebra" style="white-space:normal">${x.bloq.length ? `<span style="color:#b91c1c">${x.bloq.length} combinação(ões) não liberada(s) no cadastro: ${x.bloq.slice(0, 4).map((b) => esc(b.cc + ' × ' + b.pl)).join(', ')}${x.bloq.length > 4 ? '…' : ''} (${C().fmtReais(x.bloq.reduce((s, b) => s + b.total, 0))})</span>` : ''}</td></tr>`).join('');
       const nSem = f.semDep.reduce((s, x) => s + x.total, 0);
       const nPlano = (f.semPlano || []).reduce((s, x) => s + x.total, 0);
       const trav = [...f.trav].sort((a, b) => a - b).map((m) => MESES[m - 1]);
@@ -300,7 +301,7 @@
         <div class="cc-scroll" style="max-height:48vh"><table class="cc-table npl-tab"><colgroup><col style="width:190px"><col style="width:110px"><col style="width:120px"><col style="width:120px"><col style="width:110px"><col style="width:180px"><col></colgroup>
         <thead><tr><th>Departamento</th><th>Documento</th><th class="is-right">Hoje (folha)</th><th class="is-right">Calculado</th><th class="is-right">Diferença</th><th>O que acontece</th><th>Avisos</th></tr></thead><tbody>${linhas || '<tr><td colspan="7" style="text-align:center;padding:16px">Nada a lançar.</td></tr>'}</tbody></table></div></div>
         <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 22px 16px"><button type="button" class="btn btn-outline" style="height:40px" onclick="OrionNovoPessoalApp.fecharJanela()">Cancelar</button>
-        <button type="button" class="btn btn-primary" style="height:40px" ${plano.some((x) => x.acao !== 'pular') && !this.lancando ? '' : 'disabled'} onclick="OrionNovoPessoalApp.lancar()">${this.lancando ? 'Lançando…' : `Lançar em ${plano.filter((x) => x.acao !== 'pular').length} documento(s)`}</button></div>`;
+        <button type="button" class="btn btn-primary" style="height:40px" ${plano.some((x) => x.acao !== 'pular' && x.acao !== 'nada') && !this.lancando ? '' : 'disabled'} onclick="OrionNovoPessoalApp.lancar()">${this.lancando ? 'Lançando…' : `Lançar em ${plano.filter((x) => x.acao !== 'pular' && x.acao !== 'nada').length} documento(s)`}</button></div>`;
       this.janela(html, 'is-larga');
     },
     async lancar() {
@@ -310,7 +311,7 @@
       this.lancando = true; this.desenharLanc();
       const c = this.ciclo(), agora = new Date().toISOString(), quem = window.OrionStore.usuario(), COL = L().COL;
       const res = [];
-      for (const x of lc.plano.filter((y) => y.acao !== 'pular')) {
+      for (const x of lc.plano.filter((y) => y.acao !== 'pular' && y.acao !== 'nada')) {
         try {
           const id = `${c.id}_${x.id}_DESPESAS`;
           const s = await B().getDoc(B().doc(B().db, COL, id));
