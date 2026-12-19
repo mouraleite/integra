@@ -35,7 +35,6 @@ const ScodApp = {
     titular: [],
     emp: "",
     emps: [],
-    sort: { key: "unidade", dir: 1 },
     page: 0,
     open: {},
     dados: {},
@@ -447,26 +446,22 @@ const ScodApp = {
       && (!cidade.length || cidade.includes(i.cidade))
       && (!stLote.length || stLote.includes(this.loteKey(i)))
       && (!titular.length || titular.includes(tit(i))));
-    const { key, dir } = this.state.sort;
-    const val = (i) => {
-      if (key === "dono") return this.fold(i.dono.nome);
-      if (key === "comp") return this.fold(i.comp.nome);
-      if (key === "emp") return this.fold(i.emp);
-      if (key === "quadraLote") return this.fold(i.quadraLote);
-      if (key === "unidade") return i.sienge ? String(i.sienge.unidade) : "~";
-      if (key === "titular") return this.fold((i.lote && i.lote.titular) || "~");
-      if (key === "titulo") return i.lote && i.lote.titulo ? Number(i.lote.titulo) : Infinity;
-      if (key === "lote") return this.LOTE[this.loteKey(i)].label;
-      if (key === "emp") return this.fold(i.sienge ? i.sienge.empId + " " + i.sienge.empNome : i.emp);
-      if (key === "sit") return this.sitInfo(i.sit).label;
-      if (key === "atualizado") return i.atualizado;
-      return i[key];
+    // Ordem fixa: empreendimento (código) e, dentro dele, unidade crescente; sem unidade por último.
+    const cmp = (x, y) => String(x).localeCompare(String(y), "pt", { numeric: true, sensitivity: "base" });
+    const empCod = (i) => {
+      const id = i.sienge && i.sienge.empId != null ? String(i.sienge.empId) : (String(i.emp || "").match(/^\s*(\d+)/) || [])[1];
+      return id ? Number(id) : Infinity;
     };
+    const empNome = (i) => this.fold(i.sienge ? i.sienge.empId + " " + i.sienge.empNome : i.emp || "");
+    const uni = (i) => (i.sienge && i.sienge.unidade != null && String(i.sienge.unidade).trim()) || "";
     return rows.sort((a, b) => {
-      const va = val(a);
-      const vb = val(b);
-      if (typeof va === "number" && typeof vb === "number") return (va - vb) * dir;
-      return String(va).localeCompare(String(vb), "pt", { numeric: true }) * dir;
+      const ea = empCod(a), eb = empCod(b);
+      if (ea !== eb) return ea === Infinity ? 1 : eb === Infinity ? -1 : ea - eb;
+      const n = cmp(empNome(a), empNome(b));
+      if (n) return n;
+      const ua = uni(a), ub = uni(b);
+      if (!ua !== !ub) return ua ? -1 : 1;
+      return cmp(ua, ub) || cmp(a.inscricao || "", b.inscricao || "");
     });
   },
 
@@ -538,13 +533,6 @@ const ScodApp = {
       nouns: { singular: "empreendimento", plural: "empreendimentos", noMatch: "Nenhum empreendimento com esse nome." },
       onChange: (ids) => this.setEmps(ids)
     });
-  },
-
-  toggleSort(key) {
-    const s = this.state.sort;
-    if (s.key === key) s.dir = -s.dir;
-    else Object.assign(s, { key, dir: ["dono", "comp", "emp", "quadraLote", "sit", "unidade", "titular", "titulo", "lote"].includes(key) ? 1 : -1 });
-    this.renderBody();
   },
 
   setPage(p) {
@@ -653,16 +641,6 @@ const ScodApp = {
   sitTag(code) {
     const s = this.sitInfo(code);
     return `<span class="scod-tag scod-sit-${s.cls}">${this.esc(s.label)}</span>`;
-  },
-
-  th(label, key, num) {
-    return `<th class="${num ? "ccom-num" : ""}" onclick="ScodApp.toggleSort('${key}')" style="cursor:pointer;user-select:none;">${label} <i data-lucide="chevrons-up-down" style="width:11px;vertical-align:middle;"></i></th>`;
-  },
-
-  thc(label, key, cls) {
-    const s = this.state.sort;
-    const seta = s.key === key ? (s.dir > 0 ? " ▲" : " ▼") : "";
-    return `<th class="${cls || ""}" onclick="ScodApp.toggleSort('${key}')" style="cursor:pointer;user-select:none;">${label}${seta}</th>`;
   },
 
   pessoa(p) {
@@ -776,10 +754,10 @@ const ScodApp = {
       <table class="cc-table scod-table">
         <colgroup><col style="width:24px"><col style="width:13%"><col style="width:6%"><col style="width:8%"><col style="width:12%"><col style="width:13%"><col style="width:6%"><col style="width:7%"><col style="width:9%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:8%"><col style="width:6%"><col style="width:72px"></colgroup>
         <thead><tr>
-          <th></th>${this.thc("Empreendimento", "emp")}${this.thc("Unidade Sienge", "unidade")}<th>Inscrição</th>
-          ${this.thc("Proprietário (prefeitura)", "dono")}${this.thc("Titular no Sienge", "titular")}${this.thc("Título", "titulo")}${this.thc("Status do lote", "lote")}${this.thc("Situação IPTU", "sit")}
-          ${this.thc("Ano corrente", "anoCorrente", "is-right")}${this.thc("Anteriores", "anosAnteriores", "is-right")}${this.thc("Em dia", "emDia", "is-right")}${this.thc("Total", "total", "is-right")}
-          ${this.thc("Atualizado", "atualizado")}<th class="is-center">CND</th>
+          <th></th><th>Empreendimento</th><th>Unidade Sienge</th><th>Inscrição</th>
+          <th>Proprietário (prefeitura)</th><th>Titular no Sienge</th><th>Título</th><th>Status do lote</th><th>Situação IPTU</th>
+          <th class="is-right">Ano corrente</th><th class="is-right">Anteriores</th><th class="is-right">Em dia</th><th class="is-right">Total</th>
+          <th>Atualizado</th><th class="is-center">CND</th>
         </tr></thead>
         <tbody>${slice.map((i) => {
           const open = !!this.state.open[i.id];
