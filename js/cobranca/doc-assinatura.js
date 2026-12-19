@@ -1207,7 +1207,10 @@ const DocAssinaturaApp = {
   visiveis() {
     return this.itens.filter((row) => {
       // 11/12/2026: o que foi processado hoje continua na lista (com o selo "hoje"), mesmo sem "Mostrar finalizados".
-      if (row && !this.emAberto(row) && !this.mostrarFinalizados && !this.processadoHoje(row)) return false;
+      // 20/12/2026: documento na Clicksign aparece mesmo já lançado no Sienge: com assinatura em andamento ou com um filtro da Clicksign escolhido.
+      const naCs = !!(row && row.clicksign && row.clicksign.envelopeId);
+      const csAberta = naCs && !this.csFechado(row.clicksign) && row.clicksign.status !== "canceled" && row.clicksign.status !== "refused";
+      if (row && !this.emAberto(row) && !this.mostrarFinalizados && !this.processadoHoje(row) && !csAberta && !(naCs && this.filtroCs)) return false;
       if (this.tipo && row.tipo !== this.tipo) return false;
       if (this.vista === "meus" && !this.mesmoUsuario(row)) return false;
       return true;
@@ -1997,9 +2000,15 @@ const DocAssinaturaApp = {
     if (fcs === "aguardando") rows = rows.filter((r) => r.clicksign && r.clicksign.envelopeId && !this.csFechado(r.clicksign));
     if (fcs === "assinados") rows = rows.filter((r) => r.clicksign && this.csFechado(r.clicksign));
     // 20/12/2026: cabeçalho em cartão; cada filtro da Clicksign mostra quantos documentos tem.
-    const base = this.visiveis();
+    const fcsAntes = this.filtroCs;
+    this.filtroCs = "";
+    const baseTodos = this.visiveis();
+    this.filtroCs = "cs";
+    const baseCs = this.visiveis();
+    this.filtroCs = fcsAntes;
+    const base = baseCs;
     const conta = {
-      "": base.length,
+      "": baseTodos.length,
       cs: base.filter((r) => r.clicksign && r.clicksign.envelopeId).length,
       aguardando: base.filter((r) => r.clicksign && r.clicksign.envelopeId && !this.csFechado(r.clicksign)).length,
       assinados: base.filter((r) => r.clicksign && this.csFechado(r.clicksign)).length
