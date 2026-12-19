@@ -26686,8 +26686,10 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
   const margem = opts.pagina ? 0 : (Number(opts.margem) || 0);
+  // 20/12/2026: margem de baixo própria, para deixar livre a faixa onde a Clicksign carimba a autenticação.
+  const margemBaixo = opts.pagina ? 0 : Math.max(margem, Number(opts.margemBaixo) || 0);
   const utilW = pageW - margem * 2;
-  const utilH = pageH - margem * 2;
+  const utilH = pageH - margem - margemBaixo;
   const escala = utilW / raiz.width;
   const fatiaPx = utilH / escala;
   const uma = !!opts.pagina || raiz.height <= fatiaPx + 2;
@@ -26862,7 +26864,8 @@ async function baixarHtmlComoPdf(html, nomeArquivo, opts) {
     await Promise.all(Array.from(host.querySelectorAll("img")).map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");
-    pintarElementoComoTextoPdf(pdf, host, { margem: 8 });
+    // Rodapé livre de 20 mm: a Clicksign carimba ali a autenticação, sem cobrir o texto.
+    pintarElementoComoTextoPdf(pdf, host, { margem: 8, margemBaixo: 20 });
     const bytes = new Uint8Array(pdf.output("arraybuffer"));
     if (!(opts && opts.devolver)) renegBaixarBytes(bytes, nomeArquivo);
     return bytes;
@@ -32812,7 +32815,7 @@ async function distPermutaGerarPdf(html) {
   el.innerHTML = html;
   document.body.appendChild(el);
   try {
-    window.pintarElementoComoTextoPdf(pdf, el, { margem: 12 });
+    window.pintarElementoComoTextoPdf(pdf, el, { margem: 12, margemBaixo: 20 });
   } finally {
     el.remove();
   }
