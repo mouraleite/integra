@@ -29378,9 +29378,13 @@ window.handleDistratoChoiceChange = function() {
   const leiRefundPct = totalPaid > 0 ? ((leiRefund / totalPaid) * 100).toFixed(1).replace('.0', '') : 0;
   const negotiationEnabled = !!distAlcada.enabled && !isPermuta;
   const pisoLeiPct = totalPaid > 0 ? ((leiRefund + despesasInformadas) / totalPaid) * 100 : 0;
-  const tetoPersonalizado = (negotiationEnabled && maxPctCfg > 0 && maxRefund + 0.009 >= leiRefund)
+  // ADMINISTRADOR PRINCIPAL pode negociar acima da alçada (até 100% do valor pago).
+  const adminPrincDist = !isPermuta && typeof window.crmAdminPrincipal === "function" && !!window.crmAdminPrincipal();
+  const negociaLivre = negotiationEnabled || adminPrincDist;
+  const tetoAlcadaPct = (negotiationEnabled && maxPctCfg > 0 && maxRefund + 0.009 >= leiRefund)
     ? Math.max(maxPctCfg, pisoLeiPct)
     : pisoLeiPct;
+  const tetoPersonalizado = adminPrincDist ? 100 : tetoAlcadaPct;
 
   const minDisabled = !negotiationEnabled || minRefund < leiRefund;
   const maxDisabled = !negotiationEnabled || maxRefund < leiRefund;
@@ -29433,7 +29437,7 @@ window.handleDistratoChoiceChange = function() {
     permutaOption.hidden = !isPermuta;
     permutaOption.disabled = !isPermuta;
   }
-  if (customOption) customOption.disabled = !negotiationEnabled;
+  if (customOption) customOption.disabled = !negociaLivre;
   if (minOption) minOption.textContent = `Mínima (${minPctCfg}%)`;
   if (maxOption) maxOption.textContent = `Máxima (${maxPctCfg}%)`;
 
@@ -29442,7 +29446,7 @@ window.handleDistratoChoiceChange = function() {
   if (!isPermuta && choiceEl && choiceEl.value === "permuta") choiceEl.value = "lei";
   let choice = choiceEl ? choiceEl.value : "custom";
   if (isPermuta) choice = "permuta";
-  if (!negotiationEnabled && choice !== "lei" && choice !== "permuta") {
+  if (!negotiationEnabled && choice !== "lei" && choice !== "permuta" && !(adminPrincDist && choice === "custom")) {
     choice = "lei";
     if (choiceEl) choiceEl.value = "lei";
   }
@@ -29529,18 +29533,23 @@ window.handleDistratoChoiceChange = function() {
     const parent = choiceWrap.parentElement;
     if (parent) parent.style.display = isPermuta ? "none" : "";
   }
-  if (pctContainer) pctContainer.style.display = (!isPermuta && negotiationEnabled && choice === "custom") ? "flex" : "none";
+  if (pctContainer) pctContainer.style.display = (!isPermuta && negociaLivre && choice === "custom") ? "flex" : "none";
   if (rangeEl) {
-    rangeEl.min = String(negotiationEnabled ? pisoLeiPct : 0);
-    rangeEl.max = String(negotiationEnabled && tetoPersonalizado > 0 ? tetoPersonalizado : 100);
-    rangeEl.value = String(Number.isFinite(restitutionPct) ? restitutionPct : (negotiationEnabled ? minPctCfg : 0));
-    rangeEl.disabled = !negotiationEnabled || choice !== "custom";
+    rangeEl.min = String(negociaLivre ? pisoLeiPct : 0);
+    rangeEl.max = String(negociaLivre && tetoPersonalizado > 0 ? tetoPersonalizado : 100);
+    rangeEl.value = String(Number.isFinite(restitutionPct) ? restitutionPct : (negociaLivre ? minPctCfg : 0));
+    rangeEl.disabled = !negociaLivre || choice !== "custom";
   }
-  if (pctEl) pctEl.readOnly = !negotiationEnabled;
-  if (valEl) valEl.readOnly = !negotiationEnabled;
+  if (pctEl) pctEl.readOnly = !negociaLivre;
+  if (valEl) valEl.readOnly = !negociaLivre;
+  const acimaAlcadaAdm = adminPrincDist && choice === "custom" && restitutionPct > tetoAlcadaPct + 0.009;
   const approvalText = document.querySelector("#dist-approval-alert span");
   if (approvalText) {
-    approvalText.textContent = negotiationEnabled
+    approvalText.textContent = acimaAlcadaAdm
+      ? (negotiationEnabled
+        ? `Acima da alçada (${minPctCfg}% a ${maxPctCfg}%): liberado pelo ADMINISTRADOR PRINCIPAL.`
+        : `Negociação desabilitada para ${distAlcada.label}: valor acima da Lei liberado pelo ADMINISTRADOR PRINCIPAL.`)
+      : negotiationEnabled
       ? `Atenção: A devolução negociada está fora da alçada (${minPctCfg}% a ${maxPctCfg}% / ${instMin} a ${instMax} parcelas). Será necessária a aprovação do gestor.`
       : `Negociação desabilitada para ${distAlcada.label}. Neste caso, o distrato segue apenas pela Lei do Distrato.`;
   }
@@ -29570,7 +29579,9 @@ window.handleDistratoChoiceChange = function() {
     const isExactlyLei = Math.abs(negotiatedRefund - leiRefund) < 0.01;
     const pctOutside = negotiationEnabled && tetoPersonalizado > pisoLeiPct + 0.009 && restitutionPct > tetoPersonalizado + 0.009;
     const instOutside = negotiationEnabled && (instQty < instMin || instQty > instMax);
-    if (!negotiationEnabled && !isPermuta) {
+    if (acimaAlcadaAdm) {
+      approvalAlert.style.display = "flex";
+    } else if (!negotiationEnabled && !isPermuta) {
       approvalAlert.style.display = choice === "lei" ? "none" : "flex";
     } else if (choice !== "lei" && !isExactlyLei && (pctOutside || instOutside)) {
       approvalAlert.style.display = "flex";
@@ -29596,6 +29607,7 @@ window.handleDistratoChoiceChange = function() {
     instQty,
     refundInstallment,
     distratoAlcada: distAlcada,
+    acimaAlcadaAdmPrincipal: !!acimaAlcadaAdm,
     extraDebits: { homolog, comissao, taxaAssoc, taxaAplicavel: !!(window.isDistratoLoteamentoFechado && window.isDistratoLoteamentoFechado()) && !obraAndamento, iptu, iptuDispensado, agua, luz, utilidadesDispensadas: obraAndamento, outros },
     isPermuta,
     permutaAbatimento: (window._distPermutaState && window._distPermutaState.selection) || null
