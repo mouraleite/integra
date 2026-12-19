@@ -91,7 +91,7 @@
   const METRICAS = { vf: ["Valor futuro", 0], vp: ["Valor presente", 1], principal: ["Principal", -1], juros: ["Juros", 2] };
   const valorMes = (x, met) => met === "principal" ? (x[0] - x[2]) : x[METRICAS[met][1]];
   const Recebiveis = {
-    st: { resumo: null, porCc: {}, cc: "", met: "vf", visao: "mes", erro: "", carregando: false },
+    st: { resumo: null, porCc: {}, porEmp: {}, emp: "", cc: "", met: "vf", visao: "mes", erro: "", carregando: false },
     charts: [],
     async init() {
       const el = document.getElementById("carteira-recebiveis-root"); if (!el) return;
@@ -100,8 +100,21 @@
       try { this.st.resumo = await lerCfg("contabil/carteira_resumo"); this.st.erro = ""; } catch (e) { this.st.erro = e.message; }
       this.st.carregando = false; this.render();
     },
+    // 19/12/2026: visão por empresa. Resumo antigo (sem "empresas") monta a lista pelos centros.
+    empresas() {
+      const r = this.st.resumo || {};
+      if (Array.isArray(r.empresas) && r.empresas.length) return r.empresas;
+      const m = {};
+      (r.centros || []).forEach((c) => { const id = c.empresa && c.empresa.id != null ? String(c.empresa.id) : "0"; const e = m[id] || (m[id] = { id, nome: (c.empresa && c.empresa.nome) || "Sem empresa", ccs: [], cp: { vf: 0, vp: 0 }, lp: { vf: 0, vp: 0 }, vencido: 0, contratos: { ativos: 0 }, parcelas: 0, semDetalhe: true });
+        e.ccs.push(c.cc); e.cp.vf += (c.cp && c.cp.vf) || 0; e.cp.vp += (c.cp && c.cp.vp) || 0; e.lp.vf += (c.lp && c.lp.vf) || 0; e.lp.vp += (c.lp && c.lp.vp) || 0; e.vencido += c.vencido || 0; e.contratos.ativos += (c.contratos && c.contratos.ativos) || 0; e.parcelas += c.parcelas || 0; });
+      return Object.values(m);
+    },
     async dados() {
       const s = this.st;
+      if (!s.cc && s.emp) {
+        if (!(s.emp in s.porEmp)) s.porEmp[s.emp] = await lerCfg("contabil/carteira_emp/" + s.emp);
+        return s.porEmp[s.emp];
+      }
       if (!s.cc) return s.resumo.total;
       if (!s.porCc[s.cc]) s.porCc[s.cc] = await lerCfg("contabil/carteira/" + s.cc);
       return s.porCc[s.cc];
@@ -113,6 +126,7 @@
       if (!s.resumo || !s.resumo.total) { el.innerHTML = semPosicao; return; }
       let A;
       try { A = await this.dados(); } catch (e) { el.innerHTML = `<div class="crb-erro">${esc(e.message)}</div>`; return; }
+      if (!A && s.emp && !s.cc) { el.innerHTML = `<div class="crb-vazio"><b>A visão desta empresa sai na próxima rodada da rotina (9h10).</b><br><button class="btn btn-outline" data-crb-limpa>Ver todas as empresas</button></div>`; el.querySelector("[data-crb-limpa]").onclick = () => { s.emp = ""; this.render(); }; return; }
       if (!A) { el.innerHTML = semPosicao; return; }
       const hm = hojeYm();
       const meses = Object.keys(A.meses || {}).sort();
@@ -123,14 +137,17 @@
       const c = A.contratos || {};
       const inadPct = c.ativos ? c.inad30 / c.ativos * 100 : 0;
       const totalVF = (A.cp.vf || 0) + (A.lp.vf || 0);
-      const centros = (s.resumo.centros || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+      const centros = (s.resumo.centros || []).filter((x) => !s.emp || String((x.empresa && x.empresa.id) != null ? x.empresa.id : "0") === s.emp).sort((a, b) => String(a.cc).localeCompare(String(b.cc), "pt", { numeric: true }));
+      const emps = this.empresas().slice().sort((a, b) => ((b.cp.vf + b.lp.vf) - (a.cp.vf + a.lp.vf)));
+      const somaE = emps.reduce((t, e) => { t.vf += e.cp.vf + e.lp.vf; t.vp += e.cp.vp + e.lp.vp; t.venc += e.vencido || 0; t.cp += e.cp.vf; t.lp += e.lp.vf; t.parc += e.parcelas || 0; t.ct += (e.contratos && e.contratos.ativos) || 0; return t; }, { vf: 0, vp: 0, venc: 0, cp: 0, lp: 0, parc: 0, ct: 0 });
       const anos = {};
       meses.forEach((m) => { const a = m < hm ? "Vencido" : m.slice(0, 4); const x = anos[a] || (anos[a] = [0, 0, 0, 0]); A.meses[m].forEach((v, i) => { x[i] += v; }); });
       const anosOrd = Object.keys(anos).sort((a, b) => (a === "Vencido" ? -1 : b === "Vencido" ? 1 : a.localeCompare(b)));
       el.innerHTML = `<div class="crb">
         <div class="crb-topo"><div><h2>Carteira de recebíveis</h2><p>Contratos (CT). Posição de ${dt(s.resumo.posicao)}.</p></div>
           <div class="crb-filtros">
-            <select class="form-control" data-crb-cc><option value="">Todos os empreendimentos</option>${centros.map((x) => `<option value="${esc(x.cc)}"${s.cc === String(x.cc) ? " selected" : ""}>${esc(x.cc)} · ${esc(x.nome)}</option>`).join("")}</select>
+            <select class="form-control" data-crb-emp><option value="">Todas as empresas</option>${emps.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome))).map((e) => `<option value="${esc(e.id)}"${s.emp === String(e.id) ? " selected" : ""}>${esc(e.nome)}</option>`).join("")}</select>
+            <select class="form-control" data-crb-cc><option value="">${s.emp ? "Todos os empreendimentos da empresa" : "Todos os empreendimentos"}</option>${centros.map((x) => `<option value="${esc(x.cc)}"${s.cc === String(x.cc) ? " selected" : ""}>${esc(x.cc)} · ${esc(x.nome)}</option>`).join("")}</select>
             <div class="crb-seg">${Object.keys(METRICAS).map((k) => `<button type="button" class="${s.met === k ? "on" : ""}" data-crb-met="${k}">${METRICAS[k][0]}</button>`).join("")}</div>
           </div></div>
         <div class="crb-hero">
@@ -141,7 +158,11 @@
           <div><span>Curto × longo prazo</span><b>${mi(A.cp.vf)} · ${mi(A.lp.vf)}</b><small>até 12 meses · depois</small></div>
         </div>
         <div class="crb-grade">
-          <section class="crb-card crb-larga"><div class="crb-card-h"><b>A receber ${s.visao === "mes" ? "mês a mês" : "por ano"} até o fim da carteira</b>
+          <section class="crb-card crb-larga"><div class="crb-card-h"><b>Por empresa · parcelas em aberto</b><button class="btn btn-outline" data-crb-xls-emp>⬇ Excel</button></div>
+            <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Empresa</th><th class="is-right">A receber (valor futuro)</th><th class="is-right">Valor presente</th><th class="is-right">Vencido</th><th class="is-right">Até 12 meses</th><th class="is-right">Depois de 12 meses</th><th class="is-center">Parcelas</th><th class="is-center">Contratos</th></tr></thead>
+            <tbody>${emps.map((e) => `<tr data-crb-emp-linha="${esc(e.id)}" style="cursor:pointer;${s.emp === String(e.id) ? "background:#ecfdf5;font-weight:600;" : ""}"><td>${esc(e.nome)} <small style="color:#64748b">· ${e.ccs.length} cc</small></td><td class="is-right">${brl(e.cp.vf + e.lp.vf)}</td><td class="is-right">${brl(e.cp.vp + e.lp.vp)}</td><td class="is-right">${brl(e.vencido || 0)}</td><td class="is-right">${brl(e.cp.vf)}</td><td class="is-right">${brl(e.lp.vf)}</td><td class="is-center">${(e.parcelas || 0).toLocaleString("pt-BR")}</td><td class="is-center">${((e.contratos && e.contratos.ativos) || 0).toLocaleString("pt-BR")}</td></tr>`).join("")}</tbody>
+            <tfoot><tr><th>Total</th><th class="is-right">${brl(somaE.vf)}</th><th class="is-right">${brl(somaE.vp)}</th><th class="is-right">${brl(somaE.venc)}</th><th class="is-right">${brl(somaE.cp)}</th><th class="is-right">${brl(somaE.lp)}</th><th class="is-center">${somaE.parc.toLocaleString("pt-BR")}</th><th class="is-center">${somaE.ct.toLocaleString("pt-BR")}</th></tr></tfoot></table></div></section>
+          <section class="crb-card crb-larga"><div class="crb-card-h"><b>A receber ${s.visao === "mes" ? "mês a mês" : "por ano"} do início ao fim da carteira</b>
             <div class="crb-seg">${[["mes", "Mês a mês"], ["ano", "Por ano"]].map(([k, t]) => `<button type="button" class="${s.visao === k ? "on" : ""}" data-crb-vis="${k}">${t}</button>`).join("")}</div></div>
             <div class="crb-graf"><canvas id="crb-g1"></canvas></div></section>
           <section class="crb-card"><div class="crb-card-h"><b>Vencido por tempo de atraso</b></div><div class="crb-graf"><canvas id="crb-g2"></canvas></div>
@@ -154,25 +175,39 @@
         </div>
         <p class="crb-nota">Valor futuro = saldo nominal das parcelas; valor presente = calculado pelo Sienge na posição; juros = juros contratuais da parcela, proporcional ao saldo. Inadimplência oficial = contratos ativos com parcela vencida há mais de 30 dias ÷ contratos ativos. Jurídico = cliente sub judice.</p></div>`;
       el.querySelector("[data-crb-cc]").onchange = (e) => { s.cc = e.target.value; this.render(); };
+      el.querySelector("[data-crb-emp]").onchange = (e) => { s.emp = e.target.value; s.cc = ""; this.render(); };
+      el.querySelectorAll("[data-crb-emp-linha]").forEach((tr) => { tr.onclick = () => { const id = tr.getAttribute("data-crb-emp-linha"); s.emp = s.emp === id ? "" : id; s.cc = ""; this.render(); }; });
+      el.querySelector("[data-crb-xls-emp]").onclick = () => {
+        const aoa = [["Carteira de recebíveis por empresa (posição " + dt(s.resumo.posicao) + ")"], [], ["Empresa", "A receber (valor futuro)", "Valor presente", "Vencido", "Até 12 meses", "Depois de 12 meses", "Parcelas", "Contratos"]];
+        emps.forEach((e) => aoa.push([e.nome, e.cp.vf + e.lp.vf, e.cp.vp + e.lp.vp, e.vencido || 0, e.cp.vf, e.lp.vf, e.parcelas || 0, (e.contratos && e.contratos.ativos) || 0]));
+        aoa.push(["Total", somaE.vf, somaE.vp, somaE.venc, somaE.cp, somaE.lp, somaE.parc, somaE.ct]);
+        baixarXlsx("Carteira-por-empresa-" + s.resumo.posicao + ".xlsx", aoa, [40, 18, 18, 16, 16, 18, 10, 10]);
+      };
       el.querySelectorAll("[data-crb-met]").forEach((b) => { b.onclick = () => { s.met = b.getAttribute("data-crb-met"); this.render(); }; });
       el.querySelectorAll("[data-crb-vis]").forEach((b) => { b.onclick = () => { s.visao = b.getAttribute("data-crb-vis"); this.render(); }; });
       el.querySelector("[data-crb-xls]").onclick = () => {
-        const aoa = [["Carteira de recebíveis (posição " + dt(s.resumo.posicao) + ")" + (s.cc ? " · cc " + s.cc : "")], [], ["Mês", "Valor futuro", "Valor presente", "Principal", "Juros", "Parcelas"]];
+        const aoa = [["Carteira de recebíveis (posição " + dt(s.resumo.posicao) + ")" + (s.emp ? " · empresa " + s.emp : "") + (s.cc ? " · cc " + s.cc : "")], [], ["Mês", "Valor futuro", "Valor presente", "Principal", "Juros", "Parcelas"]];
         meses.forEach((m) => { const x = A.meses[m]; aoa.push([m, x[0], x[1], x[0] - x[2], x[2], x[3]]); });
         baixarXlsx("Carteira-recebiveis-" + s.resumo.posicao + ".xlsx", aoa, [10, 16, 16, 16, 16, 10]);
       };
-      this.graficos(A, futuros, anosOrd.filter((a) => a !== "Vencido"), anos, hm);
+      this.graficos(A, meses, hm);
     },
-    graficos(A, futuros, anosFut, anos, hm) {
+    graficos(A, meses, hm) {
       this.charts.forEach((c) => { try { c.destroy(); } catch (e) {} }); this.charts = [];
       if (!window.Chart) return;
       const s = this.st;
       const verde = "#1b8253", vermelho = "#dc2626", azul = "#2563eb", ambar = "#f59e0b";
       const op = (extra) => Object.assign({ responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { boxWidth: 10, font: { size: 11 } } } }, scales: { x: { grid: { display: false }, ticks: { font: { size: 10 } } }, y: { ticks: { font: { size: 10 }, callback: (v) => mi(v).replace("R$ ", "") } } } }, extra || {});
       const c1 = document.getElementById("crb-g1");
-      const lab1 = s.visao === "mes" ? futuros : anosFut;
-      const val1 = s.visao === "mes" ? futuros.map((m) => valorMes(A.meses[m], s.met)) : anosFut.map((a) => valorMes(anos[a], s.met));
-      this.charts.push(new Chart(c1, { type: "bar", data: { labels: s.visao === "mes" ? lab1.map(nomeMes) : lab1, datasets: [{ label: METRICAS[s.met][0], data: val1, backgroundColor: verde, borderRadius: 3 }] }, options: op({ plugins: { legend: { display: false }, tooltip: { callbacks: { label: (x) => brl(x.raw) } } } }) }));
+      // 19/12/2026: do início ao fim da carteira — todos os meses com parcela em aberto; vencido (antes do mês atual) em vermelho.
+      const chave = (m) => (s.visao === "mes" ? m : m.slice(0, 4));
+      const grupos = {};
+      meses.forEach((m) => { const k = chave(m); const g = grupos[k] || (grupos[k] = { v: 0, a: 0 }); const v = valorMes(A.meses[m], s.met); if (m < hm) g.v += v; else g.a += v; });
+      const lab1 = Object.keys(grupos).sort();
+      this.charts.push(new Chart(c1, { type: "bar", data: { labels: s.visao === "mes" ? lab1.map(nomeMes) : lab1, datasets: [
+        { label: "Vencido", data: lab1.map((k) => grupos[k].v), backgroundColor: vermelho, stack: "c", borderRadius: 2 },
+        { label: "A vencer", data: lab1.map((k) => grupos[k].a), backgroundColor: verde, stack: "c", borderRadius: 2 }] },
+        options: op({ plugins: { legend: { labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: { callbacks: { label: (x) => x.dataset.label + ": " + brl(x.raw) } } }, scales: { x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 } } }, y: { stacked: true, ticks: { font: { size: 10 }, callback: (v) => mi(v).replace("R$ ", "") } } } }) }));
       const faixas = ["1-30", "31-60", "61-90", "91-180", "181-360", "360+"];
       this.charts.push(new Chart(document.getElementById("crb-g2"), { type: "bar", data: { labels: faixas.map((f) => f + " d"), datasets: [{ label: "Vencido", data: faixas.map((f) => (A.venc.faixas[f] || {}).valor || 0), backgroundColor: ["#fcd34d", ambar, "#f97316", "#ef4444", vermelho, "#991b1b"], borderRadius: 3 }] }, options: op({ plugins: { legend: { display: false }, tooltip: { callbacks: { label: (x) => brl(x.raw) + " · " + ((A.venc.faixas[faixas[x.dataIndex]] || {}).contratos || 0) + " contratos" } } } }) }));
       const recM = Object.keys(A.receb || {}).sort().filter((m) => m <= hm).slice(-24);

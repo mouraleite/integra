@@ -123,10 +123,20 @@ async function rodar(o) {
       const novos = (r.data || []).map((x) => x.valor).filter((v) => v && v.cc && (v.contratos.total > 0 || v.parcelasAbertas > 0));
       const valores = {};
       novos.forEach((A) => { valores[PREF + "/" + A.cc] = A; });
+      const vencDe = (A) => Math.round(((A.venc.interna.valor || 0) + (A.venc.juridico.valor || 0)) * 100) / 100;
       const linhas = novos.map((A) => ({ cc: A.cc, nome: A.nome, empresa: A.empresa, cp: A.cp, lp: A.lp,
-        vencido: Math.round(((A.venc.interna.valor || 0) + (A.venc.juridico.valor || 0)) * 100) / 100, contratos: A.contratos }));
+        vencido: vencDe(A), contratos: A.contratos, parcelas: A.parcelasAbertas || 0 }));
+      // 19/12/2026: visão por empresa — soma dos centros de custo de cada empresa (contabil/carteira_emp/<id>).
+      const porEmp = {};
+      novos.forEach((A) => { const id = A.empresa && A.empresa.id != null ? String(A.empresa.id) : "0"; (porEmp[id] || (porEmp[id] = { nome: (A.empresa && A.empresa.nome) || "Sem empresa", lista: [] })).lista.push(A); });
+      const empresas = Object.keys(porEmp).map((id) => {
+        const E = core.somar(porEmp[id].lista);
+        E.empresa = { id, nome: porEmp[id].nome };
+        valores[PREF + "_emp/" + id] = E;
+        return { id, nome: porEmp[id].nome, ccs: porEmp[id].lista.map((A) => A.cc), cp: E.cp, lp: E.lp, vencido: vencDe(E), contratos: E.contratos, parcelas: E.parcelasAbertas || 0 };
+      });
       const T = core.somar(novos);
-      valores[PREF + "_resumo"] = { posicao: hoje, em: new Date().toISOString(), centros: linhas, total: T, pulados: est.pulados || [] };
+      valores[PREF + "_resumo"] = { posicao: hoje, em: new Date().toISOString(), centros: linhas, empresas, total: T, pulados: est.pulados || [] };
       await gravar(D, valores);
       await D.from("configuracoes").delete().like("chave", PREF + "_novo/%");
       est.fase = "concluido"; est.concluiu = new Date().toISOString(); est.erro = "";
