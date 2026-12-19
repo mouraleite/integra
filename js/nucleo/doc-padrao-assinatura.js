@@ -238,6 +238,7 @@
         const pz = Number(a.prazoDias) || (ger ? PRAZO_TESTEMUNHA : 5);
         const opc = [...new Set(OPC.concat(pz))].sort((x, y) => x - y);
         const quem = a.papel === "Cliente" ? `<span class="dpa-pes-auto">Automático: o cliente, o cônjuge e os demais compradores do documento, com os cônjuges deles</span>`
+          : a.papel === "Anuente" ? `<span class="dpa-pes-auto">${a.nome && a.email ? "Assina sempre o representante legal abaixo (no lugar do preâmbulo)" : esc(ORIGEM[a.papel]) + ". Ou informe o representante legal:"}</span><span class="dpa-pes-rep"><input class="dpa-cfg-nome" placeholder="Representante legal (opcional)" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail do representante" value="${esc(a.email)}"></span>`
           : ficha ? `<span class="dpa-pes-auto">${esc(ORIGEM[a.papel] || "Do cadastro do cliente")}</span>`
           : ger ? `<span class="dpa-pes-auto">Escolhida ao gerar o documento</span>`
           : `<input class="dpa-cfg-nome" placeholder="Nome de quem assina" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail" value="${esc(a.email)}">`;
@@ -316,6 +317,8 @@
       const ts = c.assinantes.filter((a) => NA_GERACAO[a.papel]);
       if (ts.length && (ts.length !== 2 || ts[0].etapa !== ts[1].etapa)) return "As testemunhas são sempre 2, no mesmo passo.";
       for (const a of c.assinantes) {
+        // 21/12/2026: Anuente com representante legal informado no modelo: nome e e-mail têm de vir juntos.
+        if (a.papel === "Anuente" && (a.nome || a.email) && (!a.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email))) return "Informe o nome e o e-mail do representante legal do Anuente (ou deixe os dois em branco para usar o preâmbulo).";
         if (semNome(a.papel)) continue;
         if (!a.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email)) return "Informe o nome e o e-mail de " + a.papel + ".";
       }
@@ -420,7 +423,10 @@
       let k = 0;
       // o.pessoas (window.legalDocAssinantes): titular, cônjuge, secundários e cônjuges, na ordem do documento.
       // Entram todos de uma vez no lugar da 1ª linha "da ficha", cada um com a etapa e o prazo da linha do seu papel.
-      const pessoas = Array.isArray(o.pessoas) ? o.pessoas.filter((p) => p && p.nome) : null;
+      // 21/12/2026: representante legal fixo do Anuente (preenchido no modelo) entra no lugar dos nomes do preâmbulo.
+      const anuFixo = c.assinantes.find((a) => a.papel === "Anuente" && a.nome && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(a.email || "")));
+      let pessoas = Array.isArray(o.pessoas) ? o.pessoas.filter((p) => p && p.nome) : null;
+      if (pessoas && anuFixo) pessoas = pessoas.filter((p) => p.papel !== "Anuente").concat([{ papel: "Anuente", nome: anuFixo.nome, email: anuFixo.email }]);
       let pessoasPostas = false;
       for (const a of c.assinantes) {
         if (pessoas && DA_FICHA[a.papel]) {
@@ -441,7 +447,7 @@
           usadas[t.email] = 1;
           lista.push(Object.assign(base, t));
         } else if (DA_FICHA[a.papel]) {
-          let v = (o.ficha || {})[a.papel];
+          let v = a.papel === "Anuente" && anuFixo ? { nome: anuFixo.nome, email: anuFixo.email } : (o.ficha || {})[a.papel];
           if (a.papel === "Cliente" && !c.assinantes.some((x) => x.papel === "Cônjuge")) v = [].concat(v || [], (o.ficha || {})["Cônjuge"] || []);
           (Array.isArray(v) ? v : [v]).filter((p) => p && p.email).forEach((p) => lista.push(Object.assign({}, base, { nome: p.nome || p.name || "", email: String(p.email).trim().toLowerCase() })));
         } else {
