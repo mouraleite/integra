@@ -35,7 +35,10 @@
     // 10/12/2026: carteira ("" todas, "i" cobrança interna, "s" sub judice) e ficha do cliente (NEX, construção,
     // extrato, pedidos de informação ao operador).
     carteira: "", ficha: {}, topico: "", consulta: null, pedindo: "", enviando: false, meusPedidos: null, pedAberto: "", ordemEmp: "pct", ordemCli: "valor", busca: "", cliAberto: "", mostrar: 20, mostrarEmp: 15 };
-  try { est.quitados = localStorage.getItem(CHAVE_QUIT) === "1"; est.aging = localStorage.getItem(CHAVE_AGING) || ""; } catch (e) {}
+  // 19/12/2026: "Ver por" (empreendimento ou tempo de atraso) lembrado no aparelho; ficha do cliente em página própria.
+  const CHAVE_VER = "integra-celular-cobranca-ver";
+  est.ver = "emp"; est.fichaK = "";
+  try { est.quitados = localStorage.getItem(CHAVE_QUIT) === "1"; est.aging = localStorage.getItem(CHAVE_AGING) || ""; est.ver = localStorage.getItem(CHAVE_VER) === "faixa" ? "faixa" : "emp"; } catch (e) {}
   if (!FILTROS_AGING.some((f) => f.id === est.aging)) est.aging = "";
   const nomeSj = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
   const CARTEIRAS = [{ id: "", nome: "Todas" }, { id: "i", nome: "Cobrança interna" }, { id: "s", nome: "Sub judice" }];
@@ -684,7 +687,7 @@
         <div class="c3-form-bt"><button type="button" class="vd-link" data-ped-cancelar="1">Cancelar</button><button type="button" class="c3-bt on" data-ped-enviar="${esc(c.k)}" ${est.enviando ? "disabled" : ""}>${est.enviando ? "Enviando…" : "Enviar ao operador"}</button></div>
       </div>` : "";
     return `<div class="c3-ficha">
-      <div class="c3-tags"><span class="c3-tag ${c.sj ? "sj" : "in"}">${c.sj ? "⚖ Sub judice" : "Cobrança interna"}</span>${f.sugerido ? `<span class="c3-tag op">Operador: ${esc(f.sugerido)}</span>` : ""}</div>
+      ${f.sugerido ? `<div class="c3-tags"><span class="c3-tag op">Operador: ${esc(f.sugerido)}</span></div>` : ""}
       <div class="c3-info"><b class="${f.nex.tem ? "sim" : ""}">NEX</b><span>${esc(f.nex.texto)}</span></div>
       <div class="c3-info"><b class="${f.obra.tem ? "sim" : ""}">Construção</b><span>${esc(f.obra.texto)}</span></div>
       <div class="c3-bts">
@@ -720,7 +723,7 @@
     const linhas = FAIXAS.filter((f) => passaAging(f.id)).map((f) => ({ f, o: faixas[f.id] || { n: 0, v: 0 } }));
     if (!est.aging && faixas.sd && faixas.sd.n) linhas.push({ f: SEM_DATA, o: faixas.sd });
     const maior = Math.max(1, ...linhas.map((x) => x.o.v));
-    return `<div class="card"><div class="vd-tit">${esc(titulo)}</div><small class="ob-nota">Toque numa faixa para ver os clientes.</small>
+    return `<div class="card"><div class="vd-tit">${esc(titulo)}</div><small class="ob-nota">${est.nivel.emp || est.ver !== "faixa" ? "Toque numa faixa para ver os clientes." : "Toque numa faixa para ver os empreendimentos e os clientes."}</small>
       <div class="cb-aging">${linhas.map((x) => `<button type="button" class="cb-ag c2-ag" data-faixa="${x.f.id}" ${x.o.n ? "" : "disabled"}>
         <span class="cb-ag-nome">${esc(x.f.nome)}</span>
         <span class="cb-ag-barra"><i style="width:${(x.o.v / maior * 100).toFixed(1)}%;background:${x.f.cor}"></i></span>
@@ -745,13 +748,25 @@
   }
   const clientesFiltro = (D, emp) => D.clientes.filter((c) => (!emp || c.emp === emp) && passaAging(c.faixa) && passaCarteira(c));
 
+  /* 19/12/2026: trilha clicável dos níveis. Ver por empreendimento: Cobrança › Empreendimento › Faixa › Cliente.
+     Ver por tempo de atraso: Cobrança › Faixa › Empreendimento › Cliente. */
   function trilha() {
     const n = est.nivel, D = est.dados;
     const e = n.emp && D.emp.find((x) => x.id === n.emp);
-    const titulo = n.clientes ? (n.faixa ? "Clientes · " + faixaPorId(n.faixa).nome : "Clientes em atraso") : e ? e.nome : "Cobrança";
-    const sub = n.clientes && e ? esc(e.nome) : e ? "Empreendimento" : "";
-    return `<div class="u-pag"><button type="button" class="u-voltar" data-ir="voltar">‹ Voltar</button><div><b>${esc(titulo)}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
+    const f = n.faixa ? faixaPorId(n.faixa) : null;
+    const P = [{ t: "Cobrança", attr: 'data-ir="geral"' }];
+    if (est.ver === "faixa") {
+      if (f) P.push({ t: f.nome, attr: 'data-ir="faixa"' });
+      if (n.clientes) P.push({ t: e ? e.nome : f ? "Todos os empreendimentos" : "Clientes em atraso", attr: 'data-ir="clientes"' });
+    } else {
+      if (e) P.push({ t: e.nome, attr: 'data-ir="emp"' });
+      if (n.clientes) P.push({ t: f ? f.nome : e ? "Todos os atrasos" : "Clientes em atraso", attr: 'data-ir="clientes"' });
+    }
+    const c = est.fichaK && cliPorK(est.fichaK);
+    if (c) P.push({ t: c.cliente });
+    return window.IntegraUI.trilha(P, 'data-ir="voltar"');
   }
+  const cliPorK = (k) => (est.dados && est.dados.clientes.find((x) => x.k === k)) || ((est.consulta && est.consulta.lista) || []).find((x) => x.k === k) || null;
 
   /* 12/12/2026: Cobrança resumida no padrão do app: filtros numa linha, destaque, consulta de cliente (por nome ou
      título, em toda a carteira) e tópicos. Os níveis Empreendimento e Clientes continuam abaixo dos tópicos. */
@@ -765,22 +780,16 @@
         + window.IntegraUI.mais("cb-mais-emp", ord.length - est.mostrarEmp));
   }
   function topicosCob(D, t) {
-    const cl = clientesFiltro(D);
-    const f31 = cl.filter((c) => c.faixa !== "f1" && c.faixa !== "sd").reduce((x, c) => x + c.valor, 0);
-    const pior = D.emp.filter((e) => e.contratos >= 5).sort((a, b) => (pctDe(b) || 0) - (pctDe(a) || 0))[0];
     const sj = D.clientes.filter((c) => c.sj && passaAging(c.faixa)).reduce((x, c) => x + c.valor, 0);
     if (!est.pedCli) setTimeout(carregarPedidosCliente, 0);
     if (!est.meusPedidos) setTimeout(carregarMeusPedidos, 0);
     const pc = est.pedCli || [], mp = est.meusPedidos || [];
     const novos = pc.filter((p) => p.status === "novo").length, resp = mp.filter((p) => p.status === "respondido").length;
     return [
-      { grupo: "Carteira", id: "cli", ic: "👥", tit: "Clientes em atraso", alerta: !!cl.length, resumo: `<b>${int(cl.length)}</b> clientes · ${curto(cl.reduce((x, c) => x + c.valor, 0))}` },
-      { grupo: "Carteira", id: "aging", ic: "⏳", tit: "Tempo de atraso", resumo: t.atraso ? `<b>${pct(f31 / t.atraso * 100)}</b> do atraso tem 31 dias ou mais` : "Sem atraso" },
-      { grupo: "Carteira", id: "emp", ic: "🏘️", tit: "Empreendimentos", resumo: pior ? `Maior % de atraso: <b>${esc(pior.nome)}</b> (${pct(pctDe(pior))})` : `${D.emp.length} empreendimentos` },
-      { grupo: "Carteira", id: "cart", ic: "⚖️", tit: "Cobrança interna × sub judice", resumo: `Interna <b>${curto(t.atraso - sj > 0 ? t.atraso - sj : 0)}</b> · sub judice <b>${curto(sj)}</b>` },
-      { grupo: "Acompanhamento", id: "ped", ic: "📲", tit: "Pedidos", alerta: !!novos,
+      { grupo: "Mais", id: "cart", ic: "⚖️", tit: "Cobrança interna × sub judice", resumo: `Interna <b>${curto(t.atraso - sj > 0 ? t.atraso - sj : 0)}</b> · sub judice <b>${curto(sj)}</b>` },
+      { grupo: "Mais", id: "ped", ic: "📲", tit: "Pedidos", alerta: !!novos,
         resumo: (est.pedCli && est.meusPedidos) ? `<b class="${novos ? "ruim" : ""}">${novos}</b> pedido${novos === 1 ? "" : "s"} novo${novos === 1 ? "" : "s"} de clientes · ${resp} resposta${resp === 1 ? "" : "s"} aos seus pedidos` : "Lendo os pedidos…" },
-      { grupo: "Acompanhamento", id: "hist", ic: "📈", tit: "Histórico por fechamento", resumo: "Contratos ativos × valor em atraso, mês a mês" }
+      { grupo: "Mais", id: "hist", ic: "📈", tit: "Histórico por fechamento", resumo: "Contratos ativos × valor em atraso, mês a mês" }
     ];
   }
   function htmlGeral(D) {
@@ -790,18 +799,24 @@
       const tp = topicosCob(D, t).find((x) => x.id === est.topico);
       if (tp) {
         let corpo = "";
-        if (tp.id === "aging") corpo = htmlAging(t.faixas, t.atraso, "Valor em atraso por tempo de atraso");
-        else if (tp.id === "emp") corpo = htmlListaEmp(D);
-        else if (tp.id === "cart") corpo = htmlCarteira(D) + `<button type="button" class="u-mais" data-ir="clientes">Ver os clientes ${est.carteira === "s" ? "sub judice" : est.carteira === "i" ? "da cobrança interna" : ""} ›</button>`;
+        if (tp.id === "cart") corpo = htmlCarteira(D) + `<button type="button" class="u-mais" data-ir="clientes">Ver os clientes ${est.carteira === "s" ? "sub judice" : est.carteira === "i" ? "da cobrança interna" : ""} ›</button>`;
         else if (tp.id === "ped") { const a = htmlPedidosCliente(), b = htmlMeusPedidos(); corpo = a + b || UI.vazio(est.pedCli && est.meusPedidos ? "Nenhum pedido em aberto." : "Lendo os pedidos…"); }
         else if (tp.id === "hist") { est.histAberto = true; corpo = htmlHist(); }
         return UI.pagina(tp.tit, tp.resumo) + htmlFiltroAging() + corpo;
       }
       est.topico = "";
     }
+    // 19/12/2026: primeiro nível já na tela, pela forma escolhida em "Ver por"; tocar abre o nível seguinte.
+    const nCli = clientesFiltro(D).length;
+    const lista = est.ver === "faixa"
+      ? (t.atraso > 0 ? htmlAging(t.faixas, t.atraso, "Valor em atraso por tempo de atraso") : UI.secao("", `<p class="m2-sub ok">Nenhum contrato em atraso.</p>`))
+      : htmlListaEmp(D);
     return `${htmlFiltroAging()}
       ${htmlTotal(t, est.carteira === "s" ? "Sub judice em atraso" : est.carteira === "i" ? "Cobrança interna em atraso" : "Total em atraso")}
       ${htmlConsulta()}
+      ${UI.segmento("Ver por", [{ id: "emp", t: "🏘️ Empreendimento" }, { id: "faixa", t: "⏳ Tempo de atraso" }], est.ver, "ver")}
+      ${lista}
+      <button type="button" class="c2-todos" data-ir="todos">👥 Ver todos os ${int(nCli)} clientes em atraso <span>›</span></button>
       ${UI.topicos(topicosCob(D, t))}`;
   }
 
@@ -883,10 +898,9 @@
     else if (C.q && C.lista === null) corpo = `<div class="carregando"><div class="giro"></div>Procurando…</div>`;
     else if (C.q && C.erro) corpo = `<p class="cp-erro">${esc(C.erro)}</p>`;
     else if (C.q) corpo = C.lista.length ? C.lista.slice(0, 25).map((c) => {
-      const ab = est.cliAberto === c.k, sit = SIT_TIT[c.res.rel] || ["", ""];
+      const sit = SIT_TIT[c.res.rel] || ["", ""];
       return UI.linha({ sinal: sit[1] || "", tit: c.cliente, sub: esc([c.unidades.join(", "), c.empNome].filter(Boolean).join(" · ")) + ` · título ${esc(c.titulo)}`,
-        dir: esc(sit[0]) + (c.res.vencido ? `<small>${curto(c.res.vencido)}</small>` : ""), dirCls: sit[1], attr: `data-cq="${esc(c.k)}"`, aberto: ab,
-        det: ab ? htmlResumoTitulo(c) + htmlFicha(c) : "" });
+        dir: esc(sit[0]) + (c.res.vencido ? `<small>${curto(c.res.vencido)}</small>` : ""), dirCls: sit[1], attr: `data-ficha="${esc(c.k)}"` }).replace('class="u-lin-seta">▾', 'class="u-lin-seta">›');
     }).join("") + (C.lista.length > 25 ? UI.vazio("Mostrando 25 de " + C.lista.length + ". Refine a busca.") : "") : UI.vazio("Nenhum título encontrado.");
     return `<section class="card u-sec u-consulta"><div class="u-sec-tit"><b>🔎 Consultar cliente</b>${C.q ? `<button type="button" class="u-sec-acao" id="cb-cq-limpa">Limpar ✕</button>` : ""}</div>
       ${UI.busca("cb-consulta", "Nome do cliente ou nº do título", C.q)}${corpo}</section>`;
@@ -900,6 +914,39 @@
       ${htmlTotal(t, "Em atraso em " + e.nome)}
       <button type="button" class="c2-todos" data-ir="clientes">👥 Ver os ${int(n)} clientes em atraso <span>›</span></button>
       ${t.atraso > 0 ? htmlAging(faixasDe(e), t.atraso, "Aging do atraso") : `<div class="card"><p class="m2-sub ok">Nenhum contrato em atraso.</p></div>`}`;
+  }
+  // 19/12/2026: nível de uma faixa de atraso (Ver por tempo de atraso): empreendimentos com clientes nessa faixa.
+  function htmlFaixa(D, f) {
+    const UI = window.IntegraUI;
+    const cl = D.clientes.filter((c) => c.faixa === f.id && passaCarteira(c));
+    const tot = cl.reduce((x, c) => x + c.valor, 0);
+    const geral = somar(D.emp).atraso;
+    const por = {};
+    cl.forEach((c) => { const o = por[c.emp] || (por[c.emp] = { id: c.emp, n: 0, v: 0 }); o.n++; o.v += c.valor; });
+    const nomeEmp = {}; D.emp.forEach((e) => { nomeEmp[e.id] = e.nome; });
+    const L = Object.keys(por).map((k) => por[k]).sort((a, b) => b.v - a.v);
+    return `${trilha()}
+      ${htmlFiltroAging()}
+      ${UI.hero({ rotulo: f.id === "sd" ? "Em atraso sem data da parcela" : "Em atraso há " + f.nome.toLowerCase(), valor: curto(tot), lado: { v: pct(geral > 0 ? tot / geral * 100 : 0), r: "do atraso" },
+        kpis: [{ v: int(cl.length), r: "clientes" }, { v: int(L.length), r: "empreendimentos" }] })}
+      <button type="button" class="c2-todos" data-ir="clientes">👥 Ver os ${int(cl.length)} clientes desta faixa <span>›</span></button>
+      ${L.length ? UI.secao("Por empreendimento", `<small class="ob-nota">Toque num empreendimento para ver os clientes.</small>` + UI.barras(L.map((x) => ({
+        nome: nomeEmp[x.id] || "Empreendimento " + x.id, v: x.v, cor: f.cor, txt: `${curto(x.v)}`, sub: `${x.n} cliente${x.n === 1 ? "" : "s"} · ${pct(tot > 0 ? x.v / tot * 100 : 0)} da faixa`, attr: `data-emp-fx="${esc(x.id)}"` })))) : UI.secao("", UI.vazio("Nenhum cliente nesta faixa."))}`;
+  }
+  // 19/12/2026: ficha do cliente em página própria: atraso, contrato, parcelas vencidas, situação (NEX, obra) e ações.
+  function htmlFichaPag(c) {
+    const UI = window.IntegraUI;
+    const f = faixaPorId(c.faixa), r = c.res || {};
+    const venc = c.valor || r.vencido || 0;
+    const dias = c.dias || (r.maisAntiga ? Math.round((new Date(hojeIso() + "T12:00:00") - new Date(r.maisAntiga + "T12:00:00")) / 864e5) : 0);
+    const tags = [c.sj ? `<span class="sj">⚖ Sub judice</span>` : `<span>Cobrança interna</span>`, venc ? `<span class="ruim">${dias ? dias + " dias de atraso" : "em atraso"}</span>` : "", c.faixa && c.faixa !== "sd" ? `<span>${esc(f.nome)}</span>` : ""].join("");
+    return `${trilha()}
+      ${UI.secao("", `<div class="u-pag" style="margin:0 0 6px"><div><b>${esc(c.cliente)}</b><small>${esc([c.empNome, c.unidades.join(", ")].filter(Boolean).join(" · "))}</small></div></div>
+        <div class="cb-ficha-top">${tags}</div>
+        ${UI.grade([["Em atraso", venc ? brl(venc) : "nada", venc ? "ruim" : "ok"], ["Parcelas vencidas", String(c.parcelas.length || r.vencidas || 0)]])}`)}
+      ${UI.secao("Contrato", htmlResumoTitulo(c))}
+      ${c.parcelas.length ? UI.secao("Parcelas vencidas", c.parcelas.map((o) => `<div class="cb-parc"><span>${dataBr(o.due)}</span><b>${brl(o.val)}</b></div>`).join("") + `<small class="ob-nota">Valor em atraso com encargos: ${brl(c.valor)}.</small>`, { dir: c.parcelas.length + " parcela" + (c.parcelas.length === 1 ? "" : "s") }) : ""}
+      ${UI.secao("Situação e ações", htmlFicha(c))}`;
   }
   // Nível 2: clientes (do empreendimento e/ou da faixa)
   function htmlClientes(D) {
@@ -924,18 +971,14 @@
         <div class="m2-lista-tit"><b>${int(l.length)} cliente${l.length === 1 ? "" : "s"} · ${curto(total)}</b></div>
         <div class="cb-ordem">Ordenar: ${ordBtn("valor", "Valor")}${ordBtn("dias", "Dias")}${ordBtn("nome", "Nome")}</div>
         ${l.slice(0, est.mostrar).map((c) => {
-          const ab = est.cliAberto === c.k, f = faixaPorId(c.faixa);
-          return `<div class="m2-item${ab ? " aberto" : ""}"><button type="button" class="m2-lin" data-cli="${esc(c.k)}">
+          const f = faixaPorId(c.faixa);
+          return `<button type="button" class="m2-lin cb-cli" data-ficha="${esc(c.k)}">
             <span class="m2-sinal" style="background:${f.cor}"></span>
             <span class="m2-tx"><span class="f2-lin-top"><b>${esc(c.cliente)}</b><b class="c2-val">${brl(c.valor)}</b></span>
               <small>${c.sj ? `<i class="c3-sj">⚖ sub judice</i> ` : ""}${esc([c.unidades.join(", "), n.emp ? "" : nomeEmp[c.emp]].filter(Boolean).join(" · "))}</small>
               <span class="c2-dias">${c.dias ? `${c.dias} dias de atraso` : "sem data da parcela"} · ${c.parcelas.length} parcela${c.parcelas.length === 1 ? "" : "s"} vencida${c.parcelas.length === 1 ? "" : "s"}</span></span>
-          </button>
-          ${ab ? `<div class="m2-det">
-            ${htmlResumoTitulo(c)}
-            ${c.parcelas.length ? `<details class="u-det-parc"><summary>Ver as ${c.parcelas.length} parcela${c.parcelas.length === 1 ? "" : "s"} vencida${c.parcelas.length === 1 ? "" : "s"}</summary>${c.parcelas.map((o) => `<div class="m2-det-lin"><span>${dataBr(o.due)}</span><b class="ruim">${brl(o.val)}</b></div>`).join("")}<small class="ob-nota">Valor em atraso com encargos: ${brl(c.valor)}.</small></details>` : ""}
-            ${htmlFicha(c)}
-          </div>` : ""}</div>`;
+            <span class="c2-seta">›</span>
+          </button>`;
         }).join("") || `<p class="m2-vazio">Nenhum cliente com esses filtros.</p>`}
         ${l.length > est.mostrar ? `<button type="button" class="mk-mais" id="cb-mais">Mostrar mais (${l.length - est.mostrar})</button>` : ""}
       </div>`;
@@ -955,7 +998,12 @@
     }
     const n = est.nivel;
     const e = n.emp && D.emp.find((x) => x.id === n.emp);
-    const corpo = n.clientes ? htmlClientes(D) : e ? htmlEmp(D, e) : htmlGeral(D);
+    const fichaC = est.fichaK && cliPorK(est.fichaK);
+    if (est.fichaK && !fichaC) est.fichaK = "";
+    const corpo = fichaC ? htmlFichaPag(fichaC)
+      : n.clientes ? htmlClientes(D)
+      : est.ver === "faixa" && n.faixa && !n.emp ? htmlFaixa(D, faixaPorId(n.faixa))
+      : e ? htmlEmp(D, e) : htmlGeral(D);
     raiz.innerHTML = `<div class="vd-barra"><span>Sienge lido ${D.em ? new Date(D.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"}</span><button type="button" id="cb-atu">${est.carregando ? "Somando…" : "Atualizar"}</button></div>
       ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
       ${corpo}
@@ -965,19 +1013,67 @@
     ligar(raiz);
     desenharHist();
   }
-  function ir(nivel) {
+  const naHome = () => !est.fichaK && !est.nivel.emp && !est.nivel.faixa && !est.nivel.clientes;
+  // 19/12/2026: entrar num nível guarda um passo no histórico: o Voltar do celular sobe um nível por vez.
+  function marcarHistorico(estavaNaHome) {
+    if (estavaNaHome && !est.topico && !naHome()) { try { history.pushState({ cbNiv: 1 }, ""); } catch (e) {} }
+  }
+  function ir(nivel, semHistorico) {
+    const antes = naHome() && !est.topico;
     est.nivel = Object.assign({ emp: "", faixa: "", clientes: false }, nivel);
+    est.fichaK = ""; est.topico = "";
     est.cliAberto = ""; est.mostrar = 20;
     if (!est.nivel.clientes) est.busca = "";
+    if (!semHistorico) marcarHistorico(antes);
     pintar();
     window.scrollTo(0, 0);
   }
+  function abrirFicha(k) {
+    const c = cliPorK(k);
+    if (!c) return;
+    const antes = naHome() && !est.topico;
+    est.fichaK = k; est.pedindo = "";
+    marcarHistorico(antes);
+    pintar();
+    window.scrollTo(0, 0);
+    carregarFicha(c);
+  }
+  // Um nível acima de onde está.
+  function nivelAcima() {
+    const n = est.nivel;
+    if (est.fichaK) return { ficha: true };
+    if (n.clientes) return est.ver === "faixa" ? (n.faixa ? { faixa: n.faixa } : {}) : (n.emp ? { emp: n.emp } : {});
+    return {};
+  }
+  function subir() {
+    const a = nivelAcima();
+    if (a.ficha) { est.fichaK = ""; est.pedindo = ""; pintar(); window.scrollTo(0, 0); return; }
+    ir(a, true);
+  }
+  function voltar() {
+    const a = nivelAcima();
+    const vaiPraHome = !a.ficha && !a.emp && !a.faixa;
+    if (vaiPraHome && history.state && history.state.cbNiv) history.back();
+    else subir();
+  }
+  window.addEventListener("popstate", () => {
+    if (!est.raiz || !document.body.contains(est.raiz) || naHome()) { est._paraHome = false; return; }
+    if (est._paraHome) { est._paraHome = false; ir({}, true); return; }
+    subir();
+    if (!naHome()) { try { history.pushState({ cbNiv: 1 }, ""); } catch (e) {} }
+  });
   function ligar(raiz) {
     const n = est.nivel;
     const cliDe = (k) => est.dados.clientes.find((x) => x.k === k) || ((est.consulta && est.consulta.lista) || []).find((x) => x.k === k);
     raiz.querySelector("#cb-atu").onclick = () => carregar(true);
     window.IntegraUI.ligar(raiz, est, pintar, () => { est.mostrarEmp = 15; });
-    raiz.querySelectorAll('[data-u-top="cli"]').forEach((b) => { b.onclick = () => ir({ clientes: true }); });
+    raiz.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => {
+      est.ver = b.getAttribute("data-ver") === "faixa" ? "faixa" : "emp";
+      try { localStorage.setItem(CHAVE_VER, est.ver); } catch (e) {}
+      pintar();
+    }; });
+    raiz.querySelectorAll("[data-ficha]").forEach((b) => { b.onclick = () => abrirFicha(b.getAttribute("data-ficha")); });
+    raiz.querySelectorAll("[data-emp-fx]").forEach((b) => { b.onclick = () => ir({ emp: b.getAttribute("data-emp-fx"), faixa: n.faixa, clientes: true }); });
     window.IntegraUI.ligarBusca(raiz, "cb-consulta", (v) => consultar(v), 450);
     const cql = raiz.querySelector("#cb-cq-limpa"); if (cql) cql.onclick = () => { est.consulta = null; est.cliAberto = ""; pintar(); };
     raiz.querySelectorAll("[data-cq]").forEach((b) => { b.onclick = () => {
@@ -999,14 +1095,19 @@
       est.mostrar = 20; est.cliAberto = ""; pintar();
     }; });
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => ir({ emp: b.getAttribute("data-emp") }); });
-    raiz.querySelectorAll("[data-faixa]").forEach((b) => { b.onclick = () => ir({ emp: n.emp, faixa: b.getAttribute("data-faixa"), clientes: true }); });
+    raiz.querySelectorAll("[data-faixa]").forEach((b) => { b.onclick = () => {
+      const fx = b.getAttribute("data-faixa");
+      if (!n.emp && est.ver === "faixa") ir({ faixa: fx }); else ir({ emp: n.emp, faixa: fx, clientes: true });
+    }; });
     raiz.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => { est.nivel.faixa = b.getAttribute("data-fx"); est.mostrar = 20; est.cliAberto = ""; pintar(); }; });
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => {
       const k = b.getAttribute("data-ir");
-      if (k === "geral") ir({});
-      else if (k === "emp") ir({ emp: n.emp });
-      else if (k === "clientes") ir({ emp: n.emp, clientes: true });
-      else if (k === "voltar") ir(n.clientes && n.emp ? { emp: n.emp } : {});
+      if (k === "geral") { if (history.state && history.state.cbNiv) { est._paraHome = true; history.back(); } else ir({}, true); }
+      else if (k === "emp") ir({ emp: n.emp }, true);
+      else if (k === "faixa") ir({ faixa: n.faixa }, true);
+      else if (k === "clientes") ir(est.fichaK ? Object.assign({}, n) : est.topico ? { clientes: true } : { emp: n.emp, faixa: n.faixa, clientes: true }, !!est.fichaK);
+      else if (k === "todos") ir({ clientes: true });
+      else if (k === "voltar") voltar();
     }; });
     raiz.querySelectorAll("[data-ordem-emp]").forEach((b) => { b.onclick = () => { est.ordemEmp = b.getAttribute("data-ordem-emp"); pintar(); }; });
     raiz.querySelectorAll("[data-ordem-cli]").forEach((b) => { b.onclick = () => { est.ordemCli = b.getAttribute("data-ordem-cli"); pintar(); }; });
