@@ -6,7 +6,7 @@
 (function () {
   const GRUPOS = [
     { titulo: "Cobrança", tipos: ["carta", "suspensao", "cec", "reneg"] },
-    { titulo: "Contrato", tipos: ["distrato", "aditamento", "permuta", "vencimento"] },
+    { titulo: "Contrato", tipos: ["distrato", "aditamento", "permuta", "cessao", "vencimento"] },
     { titulo: "Atendimento ao cliente", tipos: ["escritura", "quitacao", "terceiros"] },
     { titulo: "Financiamento e IQ", tipos: ["simiq", "deciq", "quifin"] }
   ];

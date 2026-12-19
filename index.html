@@ -1771,7 +1771,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2920 &nbsp;&middot;&nbsp; 18/12/2026
+            v1.0.2921 &nbsp;&middot;&nbsp; 18/12/2026
           </span>
         </div>
       </div>
@@ -2652,6 +2652,9 @@
               <div class="doc-menu-item" onclick="selectDocTemplate('permuta')" id="menu-doc-permuta">
                 <i data-lucide="arrow-left-right"></i> Permuta de lote
               </div>
+              <div class="doc-menu-item" onclick="selectDocTemplate('cessao')" id="menu-doc-cessao">
+                <i data-lucide="repeat"></i> Cessão de direitos
+              </div>
               <div class="doc-menu-item" onclick="selectDocTemplate('simiq')" id="menu-doc-simiq">
                 <i data-lucide="calculator"></i> Termo de simulação do saldo devedor (IQ)
               </div>
@@ -3369,6 +3372,74 @@ RG: {{TESTEMUNHA_1_RG}}                        RG: {{TESTEMUNHA_2_RG}}</textarea
                 </div>
               </div>
 
+              <div id="editor-cessao" class="doc-editor-form">
+                <h3 style="margin-top: 0; color: #1e293b; font-size: 1.3rem; margin-bottom: 20px;">Cessão de direitos</h3>
+                <div class="form-group">
+                  <label>Título do Documento</label>
+                  <input type="text" class="form-control" id="doc-cessao-title" value="CESSÃO DE DIREITOS {{PERCENTUAL_CEDIDO}}% SOBRE INSTRUMENTO PARTICULAR DE COMPROMISSO DE COMPRA E VENDA DE TERRENO URBANO">
+                </div>
+                <div class="form-group">
+                  <label>Texto Padrão</label>
+                  <div class="doc-fmt-bar">
+                    <button type="button" class="doc-fmt-btn" onclick="wrapDocPadraoBold('doc-cessao-corpo')" title="Negrito (Ctrl+B)"><b>N</b> Negrito</button>
+                    <span class="doc-fmt-hint">Usado em Relacionamento → Cessão de direitos. Cada parágrafo é separado por uma linha em branco. As cláusulas variáveis (condições, reajuste, juros, parcelas pagas, saldo e contato) são montadas pela tela com os dados da cessão. O cabeçalho (título e unidade), as assinaturas e o termo de adesão do loteamento fechado entram sozinhos.</span>
+                  </div>
+                  <textarea class="form-control" id="doc-cessao-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.4; resize: vertical;">Por este instrumento particular de cessão de direitos sobre imóveis, de um lado {{CEDENTES}}, de ora em diante chamado(s) simplesmente CEDENTE(S).
+
+De outro lado, {{CESSIONARIOS}}, de ora em diante denominado(s) simplesmente CESSIONÁRIO(S), têm entre si como justo e contratado o que segue:
+
+1. Por força de contrato de promessa de compra e venda, firmado em {{DATA_CONTRATO}}, o(s) CEDENTE(S) tornou-se (tornaram-se) titular(es) dos direitos aquisitivos do imóvel Lote-Quadra {{QUADRA_LOTE}}, do loteamento {{EMPREENDIMENTO}}, matrícula nº {{MATRICULA}}, com {{AREA_LOTE}}; livre e desembaraçado de todos e quaisquer ônus com o PROMITENTE(S) VENDEDOR(ES) {{PREAMBULO_CESSAO}}. De ora em diante denominado(s) ANUENTE(S).
+
+1.1. Para pagamento do contrato em comento, o(s) CEDENTE(S) aceitou(aram) o pagamento da {{CONDICOES_PAGAMENTO}}.
+
+{{CLAUSULA_REAJUSTE}}
+
+{{CLAUSULA_JUROS}}
+
+1.4. No caso de inadimplemento no pagamento de qualquer parcela, incidem juros de 1% ao mês e multa moratória de 2%, além da correção monetária.
+
+{{CLAUSULA_PAGAS}}
+
+2. Pelo presente instrumento, o(s) CEDENTE(S) cede(m) e transfere(m) ao(s) CESSIONÁRIO(S) os seus direitos e obrigações para adquirir(em) referido imóvel, pelo preço estipulado na cláusula 4.
+
+3. O ora CESSIONÁRIO(S) sub-roga-se em todas as cláusulas e condições daquele compromisso, obrigando-se a cumprir fielmente as estipulações contratuais nele avençadas.
+
+4. O preço certo e ajustado para a presente cessão é de {{VALOR_CESSAO}} ({{VALOR_CESSAO_EXTENSO}}), pago pelo(s) CESSIONÁRIO(S) neste ato, do qual o(s) CEDENTE(S) outorga(m) a mais geral e irrevogável quitação.
+
+{{CLAUSULA_SALDO}}
+
+5.1. Em caso de atraso no pagamento de qualquer parcela acarretará ao(s) CESSIONÁRIO(S) as sanções descritas no contrato acerca do inadimplemento, notadamente a atualização do valor, juros de mora, multa, honorários advocatícios e a inclusão no cadastro de inadimplentes (SCPC/SERASA), além de todas as outras cominações consignadas, nas formas estabelecidas no contrato particular de compromisso de compra e venda.
+
+6. Todos os impostos e taxas que incidam ou venham a incidir sobre o imóvel, a partir da presente data, correrão por conta exclusiva do(s) CESSIONÁRIO(S), sendo que o(s) CEDENTE(S) apresenta(m) nesta ocasião a certidão negativa de débitos.
+
+7. O presente instrumento é feito em caráter irrevogável e irretratável, obrigando não só as partes contratantes como também seus herdeiros e sucessores.
+
+8. O(s) CESSIONÁRIO(S) arcará(ão) com o pagamento de todas as despesas necessárias para a efetivação desta cessão, inclusive tributos que onerem ou venham onerar a presente transação.
+
+9. O(s) ANUENTE(S) declara(m) nada ter a opor à presente cessão, desobrigando assim o(s) CEDENTE(S) de quaisquer responsabilidades e obrigações decorrentes do compromisso celebrado, as quais, por força deste contrato, passam a constituir único e exclusivo encargo do(s) CESSIONÁRIO(S).
+
+10. O(s) CESSIONÁRIO(S) declara(m) e confessa(m) ter plena ciência do contrato original firmado entre o(s) CEDENTE(S) e o(s) ANUENTE(S), ratificando todos seus termos nesta ocasião, sendo que o mesmo segue encartado à presente cessão como anexo.
+
+{{CLAUSULA_CONTATO}}
+
+11.1. O(s) CESSIONÁRIO(S) se obriga(m) a comunicar imediatamente, por escrito, o(s) ANUENTE(S), qualquer eventual mudança de seu endereço e domicílio, sob pena de não o fazendo, considerarem-se regularmente recebidos os avisos e comunicações enviados para o último endereço comunicado. Nesta hipótese, nenhuma responsabilidade poderá ser imputada ao(s) PROMITENTE(S) VENDEDOR(ES), pelas consequências do desconhecimento de tais avisos e comunicações.
+
+12. A escritura definitiva será outorgada diretamente ao(s) CESSIONÁRIO(S), a que tudo se dará por firme e valioso, em conformidade e mantendo-se os termos contratuais, uma vez estando integralizados os pagamentos das prestações aqui convencionadas, além de cumpridas todas as demais cláusulas e condições do contrato de compromisso de venda e compra.
+
+13. A presente cessão é assinada nos termos da lei 6.766/79 com as alterações dadas pela lei nº 13.786/2018 (lei do distrato), cuja aplicação concordam as partes.
+
+14. As partes elegem o foro da Comarca de Botucatu-SP para dirimir eventuais litígios decorrentes do presente.</textarea>
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 16px;">
+                  <button class="btn btn-primary" onclick="saveDocPadrao('cessao')">
+                    <i data-lucide="save" style="width:18px;"></i> Salvar Modelo
+                  </button>
+                  <button class="btn btn-outline" onclick="previewDocPadrao('cessao')">
+                    <i data-lucide="eye" style="width:18px;"></i> Simular PDF
+                  </button>
+                </div>
+              </div>
+
               <div id="editor-simiq" class="doc-editor-form">
                 <h3 style="margin-top: 0; color: #1e293b; font-size: 1.3rem; margin-bottom: 20px;">Termo de simulação do saldo devedor para efeitos de interveniente quitante</h3>
                 <div class="form-group">
@@ -3724,6 +3795,24 @@ Promitente comprador(a)</textarea>
                 <div class="var-pill" onclick="copyVar(this)">{{SALDO_DEVEDOR_EXTENSO}}</div>
                 <div class="var-pill" onclick="copyVar(this)">{{INDEXADOR}}</div>
                 <div class="var-pill" onclick="copyVar(this)">{{CERTIFICADO_GRAPROHAB}}</div>
+
+                <div class="var-pill-group-title">Cessão de direitos</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Qualificação de quem cede (e cônjuges)">{{CEDENTES}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Qualificação de quem recebe (e cônjuges, representante)">{{CESSIONARIOS}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{PERCENTUAL_CEDIDO}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{DATA_CONTRATO}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{QUADRA_LOTE}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{MATRICULA}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Área com o extenso">{{AREA_LOTE}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Promitente vendedor (preâmbulo do centro de custo)">{{PREAMBULO_CESSAO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Como o contrato foi parcelado">{{CONDICOES_PAGAMENTO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 1.2 inteira">{{CLAUSULA_REAJUSTE}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 1.3 inteira">{{CLAUSULA_JUROS}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 1.5 inteira">{{CLAUSULA_PAGAS}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{VALOR_CESSAO}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{VALOR_CESSAO_EXTENSO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 5 inteira (parcelas a vencer)">{{CLAUSULA_SALDO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 11 inteira (telefone e e-mail)">{{CLAUSULA_CONTATO}}</div>
 
                 <div class="var-pill-group-title">Financiamento / Interveniente quitante</div>
                 <div class="var-pill" onclick="copyVar(this)" title="Valor presente do saldo em aberto, usado na simulação e na declaração">{{SALDO_DEVEDOR}}</div>
@@ -9617,7 +9706,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2920"></script>
+  <script defer src="js/nucleo/data.js?v=2921"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9629,12 +9718,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=0bfda5add4"></script>
+  <script defer src="js/nucleo/app.js?v=fba7cae706"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
   <script defer src="js/nucleo/ficha-mapas.js?v=e04be7a227"></script>
-  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=884a83be61"></script>
+  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=5d9d23e48d"></script>
   <script defer src="js/nucleo/doc-assinatura-envio.js?v=99c71f0aea"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=1567f1a58c"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=db489d462c"></script>
@@ -9708,7 +9797,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
   <script defer src="js/cobranca/relacionamento.js?v=27088de3ca"></script>
   <script defer src="js/cobranca/aditamento.js?v=3e3c4110cd"></script>
-  <script defer src="js/cobranca/cessao-direitos.js?v=1b867e76e0"></script>
+  <script defer src="js/cobranca/cessao-direitos.js?v=ee9ca9c8c5"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
   <script defer src="js/relacionamento/base-conhecimento.js?v=73427e94d5"></script>
   <script defer src="js/relacionamento/simulador-app.js?v=e01497b517"></script>
@@ -9806,7 +9895,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/vistoria-regra.js?v=d607c76a73"></script>
   <script defer src="js/engenharia/vistoria-app-ui.js?v=712f48a63f"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=4903079a6d"></script>
-  <script defer src="js/cobranca/financiamento.js?v=2920"></script>
+  <script defer src="js/cobranca/financiamento.js?v=2921"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
   <script defer src="js/cobranca/financiamento-potencial.js?v=24c73e5602"></script>

@@ -51635,6 +51635,7 @@ async function saveDocPadrao(tipo) {
     vencimento: ['doc-vencimento-title', 'doc-vencimento-corpo'],
     aditamento: ['doc-aditamento-title', 'doc-aditamento-corpo'],
     permuta: ['doc-permuta-title', 'doc-permuta-corpo'],
+    cessao: ['doc-cessao-title', 'doc-cessao-corpo'],
     simiq: ['doc-simiq-title', 'doc-simiq-corpo'],
     deciq: ['doc-deciq-title', 'doc-deciq-corpo'],
     quifin: ['doc-quifin-title', 'doc-quifin-corpo'],
@@ -51778,6 +51779,7 @@ async function previewDocPadraoGerar(tipo, win) {
     vencimento: 'Alteração de Vencimento',
     aditamento: 'Aditamento Contratual',
     permuta: 'Permuta de lote',
+    cessao: 'Cessão de direitos',
     simiq: 'Termo de simulação do saldo devedor (IQ)',
     deciq: 'Declaração de saldo devedor (IQ)',
     quifin: 'Termo de quitação por financiamento',
@@ -51884,6 +51886,26 @@ async function previewDocPadraoGerar(tipo, win) {
       .replace(/\{\{\s*REAJUSTE_JUROS_ADITAMENTO\s*\}\}/g, 'As referidas parcelas estão sem reajuste anual e sem juros de parcelamento.');
     const filled = window.centerDistratoSignatures(await fillLegalPreview(exemplo));
     content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">Na prévia, motivo e condições usam um exemplo (50 parcelas de R$ 1.000,00). No PDF entram os dados preenchidos na tela do aditamento.</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;">${filled}</div>`;
+  } else if (tipo === 'cessao') {
+    // 19/12/2026: modelo da Cessão de direitos. Na prévia, as variáveis próprias da cessão usam um exemplo.
+    const ex = {
+      CEDENTES: 'FULANO DE TAL, brasileiro, portador da cédula de identidade RG nº 00.000.000-0, inscrito no CPF sob o nº 000.000.000-00',
+      CESSIONARIOS: 'BELTRANO DE TAL, brasileiro, portador da cédula de identidade RG nº 11.111.111-1, inscrito no CPF sob o nº 111.111.111-11',
+      PERCENTUAL_CEDIDO: '100', DATA_CONTRATO: '10/03/2022', QUADRA_LOTE: 'F-164', EMPREENDIMENTO: 'LOTEAMENTO EXEMPLO', MATRICULA: '12.345',
+      AREA_LOTE: '200 (duzentos metros quadrados)', PREAMBULO_CESSAO: 'EMPRESA EXEMPLO SPE LTDA, inscrita no CNPJ sob o nº 00.000.000/0001-00',
+      CONDICOES_PAGAMENTO: 'a quantia total de R$ 120.000,00 (cento e vinte mil reais), mediante pagamento de 120 parcelas mensais no valor de R$ 1.000,00 (mil reais) cada, com primeiro vencimento no dia 10/04/2022 e demais nos meses subsequentes',
+      CLAUSULA_REAJUSTE: '1.2. Referidas parcelas contam com reajuste anual pelo IPCA na data de aniversário do contrato.',
+      CLAUSULA_JUROS: '1.3. O contrato não possui juros de parcelamento.',
+      CLAUSULA_PAGAS: '1.5. Até a presente data, o(s) CEDENTE(S) efetuou(aram) o pagamento de 32 (trinta e duas) prestações, estando em dia com o pagamento do parcelamento do imóvel.',
+      VALOR_CESSAO: 'R$ 50.000,00', VALOR_CESSAO_EXTENSO: 'cinquenta mil reais',
+      CLAUSULA_SALDO: '5. Que o(s) CESSIONÁRIO(S) obrigam-se ao pagamento das parcelas a vencer junto ao(s) PROMITENTE(S) VENDEDOR(ES), sendo 88 (oitenta e oito) parcelas mensais a vencer.',
+      CLAUSULA_CONTATO: '11. O(s) CESSIONÁRIO(s) expressamente concorda(m) que eventuais notificações e comunicados sejam encaminhados ao(s) mesmo(s), não só em seu endereço físico, como também pelos endereços eletrônicos a seguir elencados: Telefone (14) 99999-9999; e-mail exemplo@exemplo.com, reconhecendo como válida as notificações encaminhadas nestes meios.'
+    };
+    const troca = (t) => String(t || '').replace(/\{\{\s*([A-Z_]+)\s*\}\}/g, (m, k) => (ex[k] != null ? ex[k] : m));
+    const title = troca(document.getElementById('doc-cessao-title')?.value || '');
+    const corpo = troca(document.getElementById('doc-cessao-corpo')?.value || '');
+    const filled = await fillLegalPreview(corpo);
+    content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">Na prévia, as pessoas e as cláusulas variáveis usam um exemplo. No PDF entram os dados da tela da cessão, com as assinaturas e o termo de adesão quando o loteamento é fechado.</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;text-align:justify;">${formatDocPadraoMarkup(filled)}</div>`;
   } else if (tipo === 'permuta') {
     const title = document.getElementById('doc-permuta-title')?.value || '';
     const corpo = document.getElementById('doc-permuta-corpo')?.value || '';
@@ -52009,7 +52031,7 @@ function applySavedDocPadraoFields(tipo, data, fieldMap) {
 
 // Carregar templates salvos ao inicializar
 async function loadDocPadraoTemplates() {
-  const tipos = ['reneg', 'boleto', 'carta', 'cec', 'suspensao', 'distrato', 'escritura', 'quitacao', 'terceiros', 'vencimento', 'aditamento', 'permuta', 'simiq', 'deciq', 'quifin'];
+  const tipos = ['reneg', 'boleto', 'carta', 'cec', 'suspensao', 'distrato', 'escritura', 'quitacao', 'terceiros', 'vencimento', 'aditamento', 'permuta', 'cessao', 'simiq', 'deciq', 'quifin'];
   const fieldMap = {
     reneg: ['doc-reneg-title', 'doc-reneg-subtitle', 'doc-reneg-clauses'],
     boleto: ['doc-boleto-inst1', 'doc-boleto-inst2', 'doc-boleto-obs'],
@@ -52023,6 +52045,7 @@ async function loadDocPadraoTemplates() {
     vencimento: ['doc-vencimento-title', 'doc-vencimento-corpo'],
     aditamento: ['doc-aditamento-title', 'doc-aditamento-corpo'],
     permuta: ['doc-permuta-title', 'doc-permuta-corpo'],
+    cessao: ['doc-cessao-title', 'doc-cessao-corpo'],
     simiq: ['doc-simiq-title', 'doc-simiq-corpo'],
     deciq: ['doc-deciq-title', 'doc-deciq-corpo'],
     quifin: ['doc-quifin-title', 'doc-quifin-corpo'],
