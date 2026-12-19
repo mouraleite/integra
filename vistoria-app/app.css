@@ -2526,11 +2526,13 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .cx2-conta small { font-size: .68rem; color: var(--suave); }
 .cx2-conta > b { font-size: .82rem; flex: none; }
 .cx2-conta.fora { opacity: .5; }
-.cx2-barras { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 110px; align-items: end; padding-top: 6px; }
+.cx2-barras { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 130px; align-items: end; padding-top: 6px; }
 .cx2-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
 .cx2-bar i { display: block; width: 100%; background: #16a34a; border-radius: 4px 4px 0 0; }
 .cx2-bar i.neg { background: #dc2626; }
 .cx2-bar small { font-size: .6rem; color: var(--suave); }
+.cx2-bar em { font-style: normal; font-size: .58rem; font-weight: 700; white-space: nowrap; color: var(--texto, #1f2937); letter-spacing: -.02em; }
+.cx2-bar em.neg { color: #dc2626; }
 .cx2-apl { border-top: 1px solid #f1f5f9; padding-top: 8px; }
 .cx2-apl:first-child { border-top: 0; padding-top: 0; }
 .cx2-apl-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }

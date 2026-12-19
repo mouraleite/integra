@@ -283,7 +283,9 @@
 
   function barrasMes(meses, valores) {
     const max = Math.max(1, ...valores.map((v) => Math.abs(v)));
-    return `<div class="cx2-barras">${meses.map((mk, i) => `<div class="cx2-bar" title="${esc(mesCurto(mk) + ": " + brl(valores[i]))}"><i style="height:${Math.max(2, Math.abs(valores[i]) / max * 100).toFixed(0)}%"${valores[i] < 0 ? ' class="neg"' : ""}></i><small>${mesCurto(mk)}</small></div>`).join("")}</div>`;
+    // 19/12/2026: valor do mês em R$ mil em cima de cada barra (o title não abre no celular).
+    const mil = (v) => { const m = num(v) / 1e3; return m.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(m) < 1 && m !== 0 ? 1 : 0 }); };
+    return `<div class="cx2-barras">${meses.map((mk, i) => `<div class="cx2-bar" title="${esc(mesCurto(mk) + ": " + brl(valores[i]))}"><em${valores[i] < 0 ? ' class="neg"' : ""}>${mil(valores[i])}</em><i style="height:${Math.max(2, Math.abs(valores[i]) / max * 72).toFixed(0)}%"${valores[i] < 0 ? ' class="neg"' : ""}></i><small>${mesCurto(mk)}</small></div>`).join("")}</div>`;
   }
 
   function aplicacoesHtml() {
@@ -324,7 +326,7 @@
         { v: curto(Math.abs(soma("tarifas"))), r: "IR/IOF 12m" }
       ]
     });
-    const graf = UI().secao("Ganho líquido por mês", barrasMes(D.meses, porMes));
+    const graf = UI().secao("Ganho líquido por mês", barrasMes(D.meses, porMes), { dir: "em R$ mil" });
     const emps = empresasConv.map((e) => {
       const ab = est.aplAberta === e.companyId;
       const sal = e.contas.reduce((s, c) => s + c.saldo, 0);
