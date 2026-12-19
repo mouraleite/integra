@@ -33957,6 +33957,42 @@ window.legalDocAssinantes = function(customer) {
   return lista;
 };
 
+/* 19/12/2026: abre o envio para a Clicksign de um documento gerado por cliente/título (NEX, CEC, carta de
+   suspensão), quando o modelo está com a assinatura digital ligada em Documentos padrões. Desligado: não faz nada.
+   Nunca trava a geração: qualquer falha só vai para o console. */
+window.docAssinaturaAbrirDoCliente = async function(o) {
+  try {
+    const E = window.DocAssinaturaEnvio;
+    if (!o || !E || typeof E.disponivel !== "function" || !E.disponivel(o.tipo)) return false;
+    let bytes = o.bytes || null;
+    if (!bytes && o.file && typeof o.file.arrayBuffer === "function") bytes = await o.file.arrayBuffer();
+    if (!bytes && o.html && typeof window.nexHtmlToPdfFile === "function") {
+      const f = await window.nexHtmlToPdfFile(o.html, o.nomeArquivo || "documento.pdf");
+      bytes = f && typeof f.arrayBuffer === "function" ? await f.arrayBuffer() : null;
+    }
+    if (!bytes) return false;
+    let cli = (typeof getCustomerFromState === "function" && getCustomerFromState(o.customerId)) || {};
+    cli = Object.assign({ id: o.customerId }, cli);
+    if (window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && !cli.email) {
+      try {
+        const d = await SiengeApiService.getCustomer(o.customerId);
+        if (d) cli = Object.assign({}, d, cli, { email: cli.email || d.email || (Array.isArray(d.emails) && d.emails[0] && (d.emails[0].email || d.emails[0])) || "" });
+      } catch (eCli) { /* segue com o que tem */ }
+    }
+    const ctxU = typeof window.nexSiengeUnitContext === "function" ? (window.nexSiengeUnitContext(o.customerId, o.saleId, null) || {}) : {};
+    E.abrir({
+      tipo: o.tipo, bytes, nomeArquivo: o.nomeArquivo || "documento.pdf", nome: o.nome || "Documento",
+      cliente: cli.name || "", titulo: String(o.saleId || ""), unidade: ctxU.unitName || "", centroId: String(ctxU.costCenterId || ""),
+      titularId: String(o.customerId || ""),
+      pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(cli) : []
+    });
+    return true;
+  } catch (e) {
+    console.warn("[" + ((o && o.tipo) || "doc") + "] envio Clicksign", e);
+    return false;
+  }
+};
+
 window.legalSpouseRecord = function(customer) {
   const c = customer || {};
   const sp = c.spouse && typeof c.spouse === "object" ? c.spouse : {};
@@ -46823,6 +46859,8 @@ window.gerarDocumentoFisicoNEX = async function(customerId, saleId) {
         if (typeof window.renderNexHistory === "function") window.renderNexHistory();
         if (typeof window.renderNexFollowup === "function") window.renderNexFollowup();
         if (window.lucide) lucide.createIcons();
+        // 19/12/2026: carta (NEX) com a assinatura digital ligada em Documentos padrões: abre o envio para a Clicksign.
+        window.docAssinaturaAbrirDoCliente({ tipo: "carta", html: docHtml, nomeArquivo: "NEX | Título " + rec.titulo + ".pdf", nome: "Notificação extrajudicial", customerId, saleId });
     } catch (e) {
         console.error('[NEX] Falha ao gerar documento', e);
         alert('Não foi possível gerar a NEX. Tente novamente.');
@@ -46878,6 +46916,7 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
             }
             if (typeof window.nexToast === "function") window.nexToast("Enviando CEC para a unidade no Sienge...");
             const pdfFile = await window.nexHtmlToPdfFile(docHtml, "CEC.pdf");
+            window.docAssinaturaAbrirDoCliente({ tipo: "cec", file: pdfFile, nomeArquivo: "CEC | Título " + saleId + ".pdf", nome: "Comunicação de Efetivação de Cancelamento", customerId, saleId });
             const sent = await window.nexUploadToSiengeUnit(
                 customerId,
                 saleId,
@@ -52728,6 +52767,7 @@ window.confirmSuspenderContrato = async function() {
   try {
     setStatus("Convertendo a carta em PDF…");
     cartaFile = await window.nexHtmlToPdfFile(carta.html, "CARTA-SUSPENSAO.pdf");
+    window.docAssinaturaAbrirDoCliente({ tipo: "suspensao", file: cartaFile, nomeArquivo: "Carta de suspensão | Título " + saleId + ".pdf", nome: "Carta de suspensão", customerId, saleId });
   } catch (e) {
     console.error("[Suspensão] PDF da carta", e);
     errs.push("Carta: " + ((e && e.message) || e));

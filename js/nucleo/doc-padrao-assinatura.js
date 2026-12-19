@@ -33,13 +33,24 @@
   const corridosDeUteis = (u) => (u > 0 ? Math.ceil(u * 7 / 5) + 1 : 0);
   const txtUteis = (n) => n + (n === 1 ? " dia útil" : " dias úteis");
   const LEMBRETES = [0, 1, 2, 3, 7, 14];
-  const TAGS = { distrato: "DISTRATO", aditamento: "ADITAMENTO", vencimento: "ALTERACAO VENCIMENTO", terceiros: "AUTORIZACAO", cessao: "CESSAO", quitacao: "QUITACAO", escritura: "ESCRITURA", permuta: "PERMUTA", reneg: "CONFISSAO DE DIVIDA", cec: "CANCELAMENTO" };
+  const TAGS = { distrato: "DISTRATO", aditamento: "ADITAMENTO", vencimento: "ALTERACAO VENCIMENTO", terceiros: "AUTORIZACAO", cessao: "CESSAO", quitacao: "QUITACAO", escritura: "ESCRITURA", permuta: "PERMUTA", reneg: "CONFISSAO DE DIVIDA", cec: "CANCELAMENTO",
+    // 19/12/2026: modelos ainda sem envio já com a tag do Sienge sugerida (pode trocar no painel).
+    carta: "TERMO", suspensao: "CANCELAMENTO", simiq: "DECLARACAO", deciq: "DECLARACAO", quifin: "DECLARACAO" };
   const ASSIN_PADRAO = {
     distrato: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
     aditamento: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
     // 19/12/2026: o Anuente já assina pela empresa; as 2 testemunhas (escolhidas ao gerar) assinam por último.
     // 20/12/2026: 3 grupos: cedente e cessionário, depois o anuente, por último as testemunhas.
-    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]]
+    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    // 19/12/2026: padrões dos demais modelos (valem quando o modelo for ligado; podem ser editados no painel).
+    permuta: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    escritura: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]],
+    carta: [["Cliente", 1, 5]],
+    suspensao: [["Cliente", 1, 5]],
+    cec: [["Cliente", 1, 5]],
+    simiq: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]],
+    deciq: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]],
+    quifin: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]]
   };
   /* 12/12/2026: "Cliente" já traz o cônjuge e os demais compradores do documento (e os cônjuges deles).
      A linha "Cônjuge" só aparece em configurações antigas que já a tinham. Tag do Sienge escolhida numa lista. */
