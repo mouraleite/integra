@@ -22,6 +22,12 @@
   const NA_GERACAO = { "Testemunha": 1 };
   const PRAZO_TESTEMUNHA = 2;
   const UNICOS = { "Cliente": 1, "Cônjuge": 1, "Cedente": 1, "Cessionário": 1, "Anuente": 1 };
+  // 19/12/2026: de onde vem cada assinante "da ficha" (mostrado no quadro Quem assina).
+  const ORIGEM = {
+    "Cedente": "Da tela da cessão: quem cede (e cônjuge). E-mail do cadastro do cliente",
+    "Cessionário": "Da tela da cessão: quem recebe (cônjuge e representante). E-mail do cadastro do cliente",
+    "Anuente": "Do preâmbulo do centro de custo (sócio/procurador). E-mail do cadastro de usuários"
+  };
   const semNome = (papel) => DA_FICHA[papel] || NA_GERACAO[papel];
   // Prazo final do envelope na Clicksign é em dias corridos: converte a soma dos dias úteis das etapas, com folga de fim de semana.
   const corridosDeUteis = (u) => (u > 0 ? Math.ceil(u * 7 / 5) + 1 : 0);
@@ -230,7 +236,7 @@
         const pz = Number(a.prazoDias) || (ger ? PRAZO_TESTEMUNHA : 5);
         const opc = [...new Set(OPC.concat(pz))].sort((x, y) => x - y);
         const quem = a.papel === "Cliente" ? `<span class="dpa-pes-auto">Automático: o cliente, o cônjuge e os demais compradores do documento, com os cônjuges deles</span>`
-          : ficha ? `<span class="dpa-pes-auto">Do cadastro do cliente</span>`
+          : ficha ? `<span class="dpa-pes-auto">${esc(ORIGEM[a.papel] || "Do cadastro do cliente")}</span>`
           : ger ? `<span class="dpa-pes-auto">Escolhida ao gerar o documento</span>`
           : `<input class="dpa-cfg-nome" placeholder="Nome de quem assina" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail" value="${esc(a.email)}">`;
         return `<div class="dpa-pes" data-i="${i}" data-etapa="${a.etapa}">
