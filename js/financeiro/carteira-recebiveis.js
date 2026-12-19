@@ -91,7 +91,7 @@
   const METRICAS = { vf: ["Valor futuro", 0], vp: ["Valor presente", 1], principal: ["Principal", -1], juros: ["Juros", 2] };
   const valorMes = (x, met) => met === "principal" ? (x[0] - x[2]) : x[METRICAS[met][1]];
   const Recebiveis = {
-    st: { resumo: null, porCc: {}, porEmp: {}, emp: "", cc: "", met: "vf", visao: "mes", erro: "", carregando: false },
+    st: { resumo: null, porCc: {}, porEmp: {}, emp: "", cc: "", met: "vf", visao: "ano", erro: "", recalc: "", carregando: false },
     charts: [],
     async init() {
       const el = document.getElementById("carteira-recebiveis-root"); if (!el) return;
@@ -143,8 +143,11 @@
       const anos = {};
       meses.forEach((m) => { const a = m < hm ? "Vencido" : m.slice(0, 4); const x = anos[a] || (anos[a] = [0, 0, 0, 0]); A.meses[m].forEach((v, i) => { x[i] += v; }); });
       const anosOrd = Object.keys(anos).sort((a, b) => (a === "Vencido" ? -1 : b === "Vencido" ? 1 : a.localeCompare(b)));
+      const totAno = anosOrd.reduce((t, a) => { t[0] += anos[a][0]; t[1] += anos[a][1]; t[3] += anos[a][3]; return t; }, [0, 0, 0, 0]);
+      const ehAdm = typeof window.crmAdminPrincipal === "function" && !!window.crmAdminPrincipal();
+      const ultimoAno = anosOrd.filter((a) => a !== "Vencido").slice(-1)[0] || "";
       el.innerHTML = `<div class="crb">
-        <div class="crb-topo"><div><h2>Carteira de recebíveis</h2><p>Contratos (CT). Posição de ${dt(s.resumo.posicao)}.</p></div>
+        <div class="crb-topo"><div><h2>Carteira de recebíveis</h2><p>Contratos (CT). Posição de ${dt(s.resumo.posicao)}.${ehAdm ? ` <button type="button" class="btn btn-outline" data-crb-recalc style="margin-left:8px;padding:2px 10px;font-size:0.75rem;"${s.recalc ? " disabled" : ""}>${s.recalc ? esc(s.recalc) : "↻ Recalcular agora"}</button>` : ""}</p></div>
           <div class="crb-filtros">
             <select class="form-control" data-crb-emp><option value="">Todas as empresas</option>${emps.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome))).map((e) => `<option value="${esc(e.id)}"${s.emp === String(e.id) ? " selected" : ""}>${esc(e.nome)}</option>`).join("")}</select>
             <select class="form-control" data-crb-cc><option value="">${s.emp ? "Todos os empreendimentos da empresa" : "Todos os empreendimentos"}</option>${centros.map((x) => `<option value="${esc(x.cc)}"${s.cc === String(x.cc) ? " selected" : ""}>${esc(x.cc)} · ${esc(x.nome)}</option>`).join("")}</select>
@@ -158,20 +161,21 @@
           <div><span>Curto × longo prazo</span><b>${mi(A.cp.vf)} · ${mi(A.lp.vf)}</b><small>até 12 meses · depois</small></div>
         </div>
         <div class="crb-grade">
+          <section class="crb-card crb-larga"><div class="crb-card-h"><b>A receber por ano de vencimento${ultimoAno ? ` <small style="color:#64748b;font-weight:600">· até ${esc(ultimoAno)}</small>` : ""}</b><button class="btn btn-outline" data-crb-xls-ano>⬇ Excel</button></div>
+            <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Ano de vencimento</th><th class="is-right">Valor futuro</th><th class="is-right">Valor presente</th><th class="is-center">Parcelas</th><th class="is-right">% da carteira</th></tr></thead>
+            <tbody>${anosOrd.map((a) => { const x = anos[a]; return `<tr${a === "Vencido" ? ' style="color:#b91c1c;font-weight:600"' : ""}><td>${esc(a)}</td><td class="is-right">${brl(x[0])}</td><td class="is-right">${brl(x[1])}</td><td class="is-center">${x[3].toLocaleString("pt-BR")}</td><td class="is-right">${pct(totAno[0] ? x[0] / totAno[0] * 100 : 0)}</td></tr>`; }).join("")}</tbody>
+            <tfoot><tr><th>Total</th><th class="is-right">${brl(totAno[0])}</th><th class="is-right">${brl(totAno[1])}</th><th class="is-center">${totAno[3].toLocaleString("pt-BR")}</th><th class="is-right">${pct(totAno[0] ? 100 : 0)}</th></tr></tfoot></table></div></section>
           <section class="crb-card crb-larga"><div class="crb-card-h"><b>Por empresa · parcelas em aberto</b><button class="btn btn-outline" data-crb-xls-emp>⬇ Excel</button></div>
             <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Empresa</th><th class="is-right">A receber (valor futuro)</th><th class="is-right">Valor presente</th><th class="is-right">Vencido</th><th class="is-right">Até 12 meses</th><th class="is-right">Depois de 12 meses</th><th class="is-center">Parcelas</th><th class="is-center">Contratos</th></tr></thead>
             <tbody>${emps.map((e) => `<tr data-crb-emp-linha="${esc(e.id)}" style="cursor:pointer;${s.emp === String(e.id) ? "background:#ecfdf5;font-weight:600;" : ""}"><td>${esc(e.nome)} <small style="color:#64748b">· ${e.ccs.length} cc</small></td><td class="is-right">${brl(e.cp.vf + e.lp.vf)}</td><td class="is-right">${brl(e.cp.vp + e.lp.vp)}</td><td class="is-right">${brl(e.vencido || 0)}</td><td class="is-right">${brl(e.cp.vf)}</td><td class="is-right">${brl(e.lp.vf)}</td><td class="is-center">${(e.parcelas || 0).toLocaleString("pt-BR")}</td><td class="is-center">${((e.contratos && e.contratos.ativos) || 0).toLocaleString("pt-BR")}</td></tr>`).join("")}</tbody>
             <tfoot><tr><th>Total</th><th class="is-right">${brl(somaE.vf)}</th><th class="is-right">${brl(somaE.vp)}</th><th class="is-right">${brl(somaE.venc)}</th><th class="is-right">${brl(somaE.cp)}</th><th class="is-right">${brl(somaE.lp)}</th><th class="is-center">${somaE.parc.toLocaleString("pt-BR")}</th><th class="is-center">${somaE.ct.toLocaleString("pt-BR")}</th></tr></tfoot></table></div></section>
           <section class="crb-card crb-larga"><div class="crb-card-h"><b>A receber ${s.visao === "mes" ? "mês a mês" : "por ano"} do início ao fim da carteira</b>
-            <div class="crb-seg">${[["mes", "Mês a mês"], ["ano", "Por ano"]].map(([k, t]) => `<button type="button" class="${s.visao === k ? "on" : ""}" data-crb-vis="${k}">${t}</button>`).join("")}</div></div>
+            <div style="display:flex;gap:8px;align-items:center"><div class="crb-seg">${[["ano", "Por ano"], ["mes", "Mês a mês"]].map(([k, t]) => `<button type="button" class="${s.visao === k ? "on" : ""}" data-crb-vis="${k}">${t}</button>`).join("")}</div><button class="btn btn-outline" data-crb-xls title="Excel mês a mês">⬇ Excel</button></div></div>
             <div class="crb-graf"><canvas id="crb-g1"></canvas></div></section>
           <section class="crb-card"><div class="crb-card-h"><b>Vencido por tempo de atraso</b></div><div class="crb-graf"><canvas id="crb-g2"></canvas></div>
             <div class="crb-cart"><span>Carteira interna <b>${mi(A.venc.interna.valor)}</b> · ${A.venc.interna.contratos} contratos</span><span>Jurídico / sub judice <b>${mi(A.venc.juridico.valor)}</b> · ${A.venc.juridico.contratos} contratos</span></div></section>
           <section class="crb-card"><div class="crb-card-h"><b>Recebido por mês · por carteira</b></div><div class="crb-graf"><canvas id="crb-g3"></canvas></div></section>
           <section class="crb-card crb-larga"><div class="crb-card-h"><b>Lotes ativos e distratos por mês</b></div><div class="crb-graf"><canvas id="crb-g4"></canvas></div></section>
-          <section class="crb-card crb-larga"><div class="crb-card-h"><b>Por ano</b><button class="btn btn-outline" data-crb-xls>⬇ Excel</button></div>
-            <div class="cc-scroll"><table class="cc-table"><thead><tr><th>Ano</th><th class="is-right">Valor futuro</th><th class="is-right">Valor presente</th><th class="is-right">Principal</th><th class="is-right">Juros</th><th class="is-center">Parcelas</th></tr></thead>
-            <tbody>${anosOrd.map((a) => { const x = anos[a]; return `<tr><td>${esc(a)}</td><td class="is-right">${brl(x[0])}</td><td class="is-right">${brl(x[1])}</td><td class="is-right">${brl(x[0] - x[2])}</td><td class="is-right">${brl(x[2])}</td><td class="is-center">${x[3]}</td></tr>`; }).join("")}</tbody></table></div></section>
         </div>
         <p class="crb-nota">Valor futuro = saldo nominal das parcelas; valor presente = calculado pelo Sienge na posição; juros = juros contratuais da parcela, proporcional ao saldo. Inadimplência oficial = contratos ativos com parcela vencida há mais de 30 dias ÷ contratos ativos. Jurídico = cliente sub judice.</p></div>`;
       el.querySelector("[data-crb-cc]").onchange = (e) => { s.cc = e.target.value; this.render(); };
@@ -185,12 +189,44 @@
       };
       el.querySelectorAll("[data-crb-met]").forEach((b) => { b.onclick = () => { s.met = b.getAttribute("data-crb-met"); this.render(); }; });
       el.querySelectorAll("[data-crb-vis]").forEach((b) => { b.onclick = () => { s.visao = b.getAttribute("data-crb-vis"); this.render(); }; });
+      el.querySelector("[data-crb-xls-ano]").onclick = () => {
+        const aoa = [["Carteira de recebíveis por ano de vencimento (posição " + dt(s.resumo.posicao) + ")" + (s.emp ? " · empresa " + s.emp : "") + (s.cc ? " · cc " + s.cc : "")], [], ["Ano de vencimento", "Valor futuro", "Valor presente", "Parcelas", "% da carteira"]];
+        anosOrd.forEach((a) => { const x = anos[a]; aoa.push([a, x[0], x[1], x[3], totAno[0] ? x[0] / totAno[0] : 0]); });
+        aoa.push(["Total", totAno[0], totAno[1], totAno[3], totAno[0] ? 1 : 0]);
+        baixarXlsx("Carteira-por-ano-" + s.resumo.posicao + ".xlsx", aoa, [18, 18, 18, 10, 12]);
+      };
+      const rb = el.querySelector("[data-crb-recalc]");
+      if (rb) rb.onclick = () => this.recalcular();
       el.querySelector("[data-crb-xls]").onclick = () => {
         const aoa = [["Carteira de recebíveis (posição " + dt(s.resumo.posicao) + ")" + (s.emp ? " · empresa " + s.emp : "") + (s.cc ? " · cc " + s.cc : "")], [], ["Mês", "Valor futuro", "Valor presente", "Principal", "Juros", "Parcelas"]];
         meses.forEach((m) => { const x = A.meses[m]; aoa.push([m, x[0], x[1], x[0] - x[2], x[2], x[3]]); });
         baixarXlsx("Carteira-recebiveis-" + s.resumo.posicao + ".xlsx", aoa, [10, 16, 16, 16, 16, 10]);
       };
       this.graficos(A, meses, hm);
+    },
+    // 19/12/2026: ADMINISTRADOR PRINCIPAL refaz a rodada do dia sem esperar as 9h10. Cada chamada roda ~40 s.
+    async recalcular() {
+      const s = this.st;
+      if (s.recalc) return;
+      if (!confirm("Recalcular a carteira agora? Lê todos os centros de custo no Sienge (só leitura) e pode levar alguns minutos.")) return;
+      s.recalc = "Recalculando…"; this.render();
+      let primeira = true, erro = "";
+      try {
+        for (let volta = 0; volta < 80; volta++) {
+          const r = await fetch("/api/carteira-recalcular" + (primeira ? "?refazer=1" : ""), { method: "POST", headers: { Accept: "application/json" } });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || "Falha ao recalcular (" + r.status + ").");
+          primeira = false;
+          if (d.fase === "concluido") break;
+          s.recalc = d.ocupado ? "Aguardando a rodada em andamento…" : "Recalculando… " + d.cc + " de " + d.de + " centros de custo";
+          this.render();
+          if (d.ocupado) await new Promise((ok) => setTimeout(ok, 15000));
+        }
+      } catch (e) { erro = (e && e.message) || "Falha ao recalcular."; }
+      s.recalc = ""; s.porCc = {}; s.porEmp = {};
+      if (erro) { if (window.showToast) window.showToast(erro, "error"); else alert(erro); }
+      else if (window.showToast) window.showToast("Carteira recalculada.", "success");
+      await this.init();
     },
     graficos(A, meses, hm) {
       this.charts.forEach((c) => { try { c.destroy(); } catch (e) {} }); this.charts = [];

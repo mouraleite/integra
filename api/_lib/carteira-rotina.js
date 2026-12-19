@@ -90,6 +90,10 @@ async function rodar(o) {
   const hoje = o.hoje || todayIsoSP();
   const inicio = Date.now();
   let est = await ler(D, K_EST);
+  // 19/12/2026: "Recalcular agora" (ADMINISTRADOR PRINCIPAL) reabre a rodada do dia já concluída.
+  if (o.refazer && est && est.dia === hoje && est.fase === "concluido" && !(est.lockAte && est.lockAte > Date.now())) {
+    est = { dia: hoje, fase: "ler", ccs: await centrosDeCusto(D), i: 0, tentativas: 0, pulados: [], iniciou: new Date().toISOString(), erro: "", manual: true };
+  }
   if (est && est.dia === hoje && est.fase === "concluido") return Object.assign({ jaConcluido: true }, est);
   if (est && est.lockAte && est.lockAte > Date.now()) return Object.assign({ ocupado: true }, est);
   if (!est || est.dia !== hoje) {
@@ -178,5 +182,23 @@ async function handler(req, res) {
   }
 }
 
+/* 19/12/2026: rota com login (carteira-recalcular): só o ADMINISTRADOR PRINCIPAL. A tela chama em sequência;
+   cada chamada roda um pedaço (~40 s). refazer=1 só na primeira chamada. Sienge só leitura; grava só os agregados. */
+async function recalcular(req, res) {
+  const quem = String(req.integraEmail || "").trim().toLowerCase();
+  if (!quem) return res.status(401).json({ error: "Faça login no Integra." });
+  try {
+    const auth = require("../../lib/integra-auth");
+    const cad = (await auth.cadastrosAtivos(quem)) || [];
+    if (!cad.some((x) => auth.ehPerfilAdminPrincipal(x.perfil))) return res.status(403).json({ error: "Só o administrador principal recalcula a carteira." });
+    const refazer = /[?&]refazer=1/.test(String(req.url || ""));
+    const est = await rodar({ refazer });
+    return res.status(200).json({ dia: est.dia, fase: est.fase, cc: est.i || 0, de: (est.ccs || []).length, pulados: (est.pulados || []).length, erro: est.erro || "", ocupado: !!est.ocupado });
+  } catch (e) {
+    return res.status(500).json({ error: String((e && e.message) || e).slice(0, 200) });
+  }
+}
+
 module.exports = handler;
+module.exports.recalcular = recalcular;
 module.exports._t = { rodar, lerTitulos };

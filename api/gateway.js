@@ -98,6 +98,7 @@ const rotas = {
   // 14/12/2026: Compras › Dashboard: batimento diário das notas (cron às 7h + rede de segurança; CRON_SECRET na rota).
   "compras-dashboard-rotina": require("./_lib/compras-dashboard-rotina"),
   "carteira-rotina": require("./_lib/carteira-rotina"),
+  "carteira-recalcular": require("./_lib/carteira-rotina").recalcular,
   // Estimativa de repasse aos parceiros: rotina (cron, CRON_SECRET) e consulta/rodar pelo administrador (login).
   "repasse-estimativa-rotina": require("./_lib/repasse-estimativa"),
   "repasse-estimativa": require("./_lib/repasse-estimativa"),
@@ -146,7 +147,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "honorarios-email", "anexos-classificar", "central-email-ia"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia"
 ]);
 
 module.exports.config = {
