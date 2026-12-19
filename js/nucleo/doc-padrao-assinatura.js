@@ -37,7 +37,8 @@
   const ASSIN_PADRAO = {
     distrato: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
     aditamento: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
-    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 1, 5], ["Representante da empresa", 2, 3]]
+    // 19/12/2026: o Anuente já assina pela empresa; as 2 testemunhas (escolhidas ao gerar) assinam por último.
+    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 1, 5], ["Testemunha", 2, 2], ["Testemunha", 2, 2]]
   };
   /* 12/12/2026: "Cliente" já traz o cônjuge e os demais compradores do documento (e os cônjuges deles).
      A linha "Cônjuge" só aparece em configurações antigas que já a tinham. Tag do Sienge escolhida numa lista. */
@@ -266,7 +267,7 @@
       return `${av.length ? `<div class="dpa-cfg-ajuste">⚠️ Ajustei o fluxo: ${esc(av.join("; "))}. Cada pessoa assina uma vez só. Confira e salve.</div>` : ""}<div class="dpa-cfg-resumo"><div><b>Quem assina</b><span>${this.resumoQuem(lista) || "Ninguém ainda"}</span></div><em>Prazo total: ${prazoTotal} dias</em></div>
         <p class="dpa-cfg-dica">Cada passo só recebe o pedido quando todos do passo anterior assinarem. O prazo de cada pessoa começa quando chega a vez dela; se passar, quem gerou o documento é avisado.</p>
         <div class="dpa-passos">${passos}</div>
-        <button type="button" class="dpa-cfg-add">${temTest ? "+ Novo passo no fim (representante da empresa)" : "+ Novo passo no fim (2 testemunhas)"}</button>
+        <div class="dpa-cfg-adds"><button type="button" class="dpa-cfg-add">+ Novo grupo de assinatura</button>${temTest ? "" : `<button type="button" class="dpa-cfg-add-test">+ Testemunhas (2)</button>`}</div>
         <details class="dpa-cfg-mais"${aberto ? " open" : ""}><summary>Mais opções <small>lembrete ${esc(lemb)} · prazo total ${prazoTotal} dias · tag ${esc(c.tagSienge)}</small></summary>
           <div class="dpa-cfg-geral">
             <label>Lembrete automático <select class="dpa-cfg-lembrete">${LEMBRETES.map((d) => `<option value="${d}"${d === c.lembrete ? " selected" : ""}>${d ? "A cada " + d + " dia" + (d > 1 ? "s" : "") : "Sem lembrete"}</option>`).join("")}</select><small>A Clicksign lembra quem ainda não assinou.</small></label>
@@ -358,17 +359,24 @@
         });
         el.querySelector(".dpa-cfg-prazo").onchange = () => mexer(() => {});
       });
+      // 19/12/2026: pessoa nova (no passo ou num grupo novo) entra com o 1º papel ainda não usado; dá para trocar na caixa.
+      const papelLivre = (c) => {
+        const usados = {}; c.assinantes.forEach((a) => { usados[a.papel] = 1; });
+        const ordem = tipo === "cessao" ? ["Cedente", "Cessionário", "Anuente"] : ["Cliente", "Anuente"];
+        return ordem.find((p) => !usados[p]) || "Representante da empresa";
+      };
+      const novaPessoa = (papel, etapa) => ({ papel, etapa, prazoDias: DA_FICHA[papel] ? 5 : 3, nome: "", email: "" });
       box.querySelectorAll(".dpa-passo-add").forEach((b) => { b.onclick = () => mexer((c) => {
-        const e = Number(b.dataset.add);
-        const doPasso = c.assinantes.filter((a) => a.etapa === e);
-        const ficha = doPasso.some((a) => DA_FICHA[a.papel]) && !c.assinantes.some((a) => a.papel === "Anuente");
-        c.assinantes.push({ papel: ficha ? "Anuente" : "Representante da empresa", etapa: e, prazoDias: ficha ? 5 : 3, nome: "", email: "" });
+        c.assinantes.push(novaPessoa(papelLivre(c), Number(b.dataset.add)));
       }); });
       box.querySelectorAll("input, select").forEach((el) => { el.addEventListener("input", () => { this._draft[tipo] = this.lerCfgDaTela(box); }); });
       box.querySelector(".dpa-cfg-add").onclick = () => mexer((c) => {
+        c.assinantes.push(novaPessoa(papelLivre(c), ultimo(c) + 1));
+      });
+      const addTest = box.querySelector(".dpa-cfg-add-test");
+      if (addTest) addTest.onclick = () => mexer((c) => {
         const e = ultimo(c) + 1;
-        if (this.qtdTestemunhas(c.assinantes)) c.assinantes.push({ papel: "Representante da empresa", etapa: e, prazoDias: 3, nome: "", email: "" });
-        else c.assinantes.push({ papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" }, { papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" });
+        c.assinantes.push({ papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" }, { papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" });
       });
       const det = box.querySelector(".dpa-cfg-mais");
       det.addEventListener("toggle", () => { this._mais[tipo] = det.open; });
