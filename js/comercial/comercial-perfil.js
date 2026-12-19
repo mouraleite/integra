@@ -196,21 +196,44 @@
         return `<tr><td class="l">${this.esc(k)}</td><td>${fN(arr.length)}</td>${cl.map((n) => `<td>${n ? fN(n) + ' <small>' + pc(n, arr.length) + '</small>' : '—'}</td>`).join('')}<td>${pc(cli, arr.length)}</td><td>${tm == null ? '—' : this.fDec(tm, 1)}</td><td>${this.fPc(pp * 100)}</td><td>${nv == null ? '—' : this.fDec(nv, 1)}</td><td>${pr == null ? '—' : this.fDec(pr, 1)}</td><td>${dv == null ? '—' : this.fPc(dv * 100)}</td></tr>`;
       };
       const grp = (t) => `<tr class="mfp-grupo"><td colspan="13">${t}</td></tr>`;
+      let kpisPerf = '';
       const cruz = grp('Por sexo') + ORDEM_SEXO.map((k) => linhaX(k, D.filter((x) => x.sexo === k))).join('') + grp('Por faixa etária (idade no distrato)') + FAIXAS.map((k) => linhaX(k, D.filter((x) => x.faixa === k))).join('');
-      return `${aviso}${alertaMega}${kpis}
-        <div class="com-dis-grid">
-          <div class="com-vel-card"><h3>Quem distratou · faixa etária</h3><p>Idade do comprador principal na data do distrato.</p><div class="com-vel-planos">${this.barrasHtml(bFaixa, D.length)}</div></div>
-          <div class="com-vel-card"><h3>Quem distratou · sexo</h3><p>Cadastro do cliente no Sienge.</p><div class="com-vel-planos">${this.barrasHtml(bSexo, D.length)}</div></div>
-          <div class="com-vel-card"><h3>Restituição em quantas parcelas</h3><p>Parcelas do título de devolução no Contas a Pagar.</p><div class="com-vel-planos">${this.barrasHtml(bParc, D.length)}</div></div>
-          <div class="com-vel-card"><h3>% de devolução sobre o valor pago</h3><p>Como no simulador de distrato do Integra: restituição ÷ valor pago pelo cliente até o distrato. Só os com restituição.</p><div class="com-vel-planos">${this.barrasHtml(bDev, comDev.length)}</div></div>
-        </div>
-        <div class="com-vel-card"><h3>Taxa de distrato por perfil</h3><p>Distratos do grupo ÷ vendas do grupo no período (${this.esc(j.rotP)} · ${j.year}), a mesma conta da Taxa de distrato da aba Distratos. Idade da venda na data da venda e do distrato na data do distrato.</p>
-          ${V.length < 50 ? `<p class="com-perfil-mega">Período com só ${fN(V.length)} venda(s) e ${fN(D.length)} distrato(s): os distratos do período vêm de vendas de meses anteriores, então a taxa por grupo fica distorcida (pode passar de 100%). Para ler a taxa por perfil, marque mais meses (ex.: Marcar Todos).</p>` : ''}
-          ${P.lendo ? '<p><b>Ainda lendo o cadastro dos clientes das vendas: os grupos ficam completos ao terminar.</b></p>' : ''}
-          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Grupo</th><th>Vendas</th><th>Distratos</th><th>Taxa</th></tr></thead><tbody>
-          ${grp('Por sexo').replace('13', '4')}${taxaLinhas('sexo', ORDEM_SEXO)}${grp('Por faixa etária').replace('13', '4')}${taxaLinhas('faixa', FAIXAS)}${tTot}</tbody></table></div></div>
-        <div class="com-vel-card"><h3>Perfil × distrato</h3><p>Classificação do motivo, iniciativa do cliente, tempo de contrato (meses), % pago, parcelas vencidas no cancelamento, parcelas da restituição e % de devolução sobre o valor pago, em média por grupo.</p>
-          <div class="com-vel-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Grupo</th><th>Distratos</th>${CLASSES.map((c) => `<th>${c}</th>`).join('')}<th>Iniciativa do cliente</th><th>Tempo (meses)</th><th>% pago</th><th>Parcelas vencidas</th><th>Parcelas da restituição</th><th>% devolução</th></tr></thead><tbody>${cruz}</tbody></table></div></div>`;
+      // 09/12/2026: uma tela — barras com seletor · taxa por perfil; "Perfil × distrato" na janela de detalhe
+      const dim = st.perfDim || 'faixa';
+      const DIMS = {
+        faixa: { rot: 'Faixa etária', nota: 'Idade do comprador principal na data do distrato.', itens: bFaixa, total: D.length },
+        sexo: { rot: 'Sexo', nota: 'Cadastro do cliente no Sienge.', itens: bSexo, total: D.length },
+        parc: { rot: 'Restituição', nota: 'Parcelas do título de devolução no Contas a Pagar.', itens: bParc, total: D.length },
+        fdev: { rot: '% devolução', nota: 'Restituição ÷ valor pago pelo cliente até o distrato (como no simulador de distrato). Só os com restituição.', itens: bDev, total: comDev.length }
+      };
+      const Dd = DIMS[dim] || DIMS.faixa;
+      this._perf = { D: D.map((x) => Object.assign({}, x, { fdev: fDev(x.devPg) })), j, cruz, CLASSES };
+      kpisPerf = kpis.replace(/<article class="com-kpi /g, '<article tabindex="0" role="button" title="Ver os distratos" onclick="ComercialApp.detPerfil()" class="com-kpi is-clicavel ');
+      return `${aviso}${alertaMega}${kpisPerf}
+        <div class="com-tela3 com-tela3--2">
+          <div class="com-vel-card"><div class="com-dash-card-head"><h3>Quem distratou por</h3></div>
+            ${this.segHtml('setDimPerfil', Object.keys(DIMS).map((k) => [k, DIMS[k].rot]), dim)}
+            <p class="com-dis-dim-nota">${Dd.nota}</p>
+            <div class="com-vel-planos">${this.barrasDet(Dd.itens.map(([k, n, cor]) => [k, n, cor, k]), Dd.total, 'detPerfil')}</div>
+            ${this.rodapeDet([['Perfil × distrato', 'detPerfilCruz()']], 'Clique numa barra para ver os contratos.')}</div>
+          <div class="com-vel-card"><h3>Taxa de distrato por perfil</h3><p>Distratos do grupo ÷ vendas do grupo no período (${this.esc(j.rotP)} · ${j.year}).${V.length < 50 ? ` <b>Só ${fN(V.length)} venda(s) no período: a taxa por grupo fica distorcida; marque mais meses.</b>` : ''}${P.lendo ? ' <b>Ainda lendo o cadastro dos clientes das vendas.</b>' : ''}</p>
+            <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><colgroup><col><col style="width:70px"><col style="width:74px"><col style="width:70px"></colgroup><thead><tr><th class="l">Grupo</th><th>Vendas</th><th>Distratos</th><th>Taxa</th></tr></thead><tbody>
+            ${grp('Por sexo').replace('13', '4')}${taxaLinhas('sexo', ORDEM_SEXO)}${grp('Por faixa etária').replace('13', '4')}${taxaLinhas('faixa', FAIXAS)}${tTot}</tbody></table></div></div>
+        </div>`;
+    },
+    setDimPerfil(d) { this.state.perfDim = d; this.renderExtra(); },
+    /** Clique numa barra do perfil (ou num cartão): contratos distratados daquele grupo. */
+    detPerfil(chave) {
+      const P = this._perf; if (!P || !window.MlDetalhe) return;
+      const dim = this.state.perfDim || 'faixa';
+      const L = chave == null ? P.D : P.D.filter((x) => x[dim] === chave);
+      const ids = new Set(L.map((x) => String(x.c.id)));
+      MlDetalhe.abrir(this.nivelContratos((chave == null ? 'Distratos analisados' : 'Distratos: ' + chave) + ' · ' + P.j.rotP + '/' + P.j.year, P.j.per, 'distrato', null, (c) => ids.has(String(c.id))));
+    },
+    detPerfilCruz() {
+      const P = this._perf; if (!P || !window.MlDetalhe) return;
+      MlDetalhe.abrir({ titulo: 'Perfil × distrato · ' + P.j.rotP + '/' + P.j.year, conteudo: { html: `<p class="com-dash-dica" style="margin:0 0 8px">Classificação do motivo, iniciativa do cliente, tempo de contrato (meses), % pago, parcelas vencidas no cancelamento, parcelas da restituição e % de devolução sobre o valor pago, em média por grupo.</p>
+        <div class="cc-scroll"><table class="cc-table com-vnd-table"><thead><tr><th class="l">Grupo</th><th>Distratos</th>${P.CLASSES.map((c) => `<th>${c}</th>`).join('')}<th>Iniciativa do cliente</th><th>Tempo (meses)</th><th>% pago</th><th>Parcelas vencidas</th><th>Parcelas da restituição</th><th>% devolução</th></tr></thead><tbody>${P.cruz}</tbody></table></div>` } });
     }
   });
 

@@ -39,6 +39,14 @@
     return centavos(t);
   }
 
+  /** Texto que é número (vazio conta como zero). Antes, texto como "abc" ou "1O0" virava zero sem aviso (16/12/2026, proposta de orçamento, Fase 0). */
+  function numeroValido(v) {
+    if (v == null || typeof v === "number") return v == null || Number.isFinite(v);
+    const t = String(v).trim().replace(/\s/g, "").replace("R$", "");
+    if (t === "") return true;
+    return /^-?\d[\d.]*(,\d*)?$/.test(t) || /^-?\d+\.\d+$/.test(t) || /^-?,\d+$/.test(t);
+  }
+
   function fmtReais(c, semCentavos) {
     const v = reais(c);
     return v.toLocaleString("pt-BR", { minimumFractionDigits: semCentavos ? 0 : 2, maximumFractionDigits: semCentavos ? 0 : 2 });
@@ -270,8 +278,10 @@
     return [];
   }
 
+  /** "Importado Sienge" (Carga SharePoint) é só leitura desde 16/12/2026 (proposta de orçamento, Fase 0): para mudar, cria-se uma versão nova. */
+  const STATUS_SO_LEITURA = ["Substituído", "Importado Sienge"];
   function editavel(status) {
-    return STATUS_BLOQUEADO.indexOf(String(status || "")) < 0 && String(status || "") !== "Substituído";
+    return STATUS_BLOQUEADO.indexOf(String(status || "")) < 0 && STATUS_SO_LEITURA.indexOf(String(status || "")) < 0;
   }
 
   /** Meses fechados (1..12) do ano a partir de orion_config/fechamento_meses. */
@@ -1008,7 +1018,7 @@
       String(c.departamento ? c.departamento.id : "") === String(o.departamentoId));
     if (!docs.length) return { destino: null };
     const travado = docs.find((c) => !editavel(c.status));
-    if (travado) return { erro: `O documento "${o.descricao}" de ${o.ano} deste departamento está "${travado.status}". Peça a reabertura antes de incluir empreendimentos.` };
+    if (travado) return { erro: travado.status === "Importado Sienge" ? `O documento "${o.descricao}" de ${o.ano} deste departamento foi importado do Sienge e é só leitura. Crie uma versão nova para alterar.` : `O documento "${o.descricao}" de ${o.ano} deste departamento está "${travado.status}". Peça a reabertura antes de incluir empreendimentos.` };
     const guarda = docs.find((c) => !c.produto) || docs[0];
     return { destino: guarda };
   }
@@ -1215,6 +1225,6 @@
     return { erros, grade: erros.length ? [] : [...grade.values()] };
   }
 
-  return { rotuloVersao, taxaMensalIpca, aplicarIpcaTicket, planilhaVendas, validarPlanilhaVendas, COLUNAS_EXCEL_VENDAS, validarPlanilhaMensal, planilhaMensal, colunaExcel, COLUNAS_EXCEL_MENSAL, leituraExecutiva, destaqueLinha, insightsBloco, dfcGerencialMensal, analiseOrcamentoAnual, analiseOrcamento, grupoRecebimento, centavosDigitado, RECORTES, filtrarRecorte, DESCRICAO_ORCAMENTO, corteForecast, descricaoForecast, planejarInclusao, copiarEmpreendimento, empreendimentosDoDoc, versoesForecast, documentosVigentes, analiticoGastos, resumoGeral, SEMAFORO_IMATERIAL, semaforo, dfcGerencial, orcadoPorGrupo, vendasParaGrade, gradeParaVendas, validarVendas, agregarRealizado, orcadoRealizado, STATUS_BLOQUEADO, ACOES_GESTOR, resolverTransicao, acoesDoStatus, editavel, mesesFechados, mesFechadoAlterado, validarLinhas, emBlocos,
+  return { numeroValido, rotuloVersao, taxaMensalIpca, aplicarIpcaTicket, planilhaVendas, validarPlanilhaVendas, COLUNAS_EXCEL_VENDAS, validarPlanilhaMensal, planilhaMensal, colunaExcel, COLUNAS_EXCEL_MENSAL, leituraExecutiva, destaqueLinha, insightsBloco, dfcGerencialMensal, analiseOrcamentoAnual, analiseOrcamento, grupoRecebimento, centavosDigitado, RECORTES, filtrarRecorte, DESCRICAO_ORCAMENTO, corteForecast, descricaoForecast, planejarInclusao, copiarEmpreendimento, empreendimentosDoDoc, versoesForecast, documentosVigentes, analiticoGastos, resumoGeral, SEMAFORO_IMATERIAL, semaforo, dfcGerencial, orcadoPorGrupo, vendasParaGrade, gradeParaVendas, validarVendas, agregarRealizado, orcadoRealizado, STATUS_BLOQUEADO, ACOES_GESTOR, resolverTransicao, acoesDoStatus, editavel, mesesFechados, mesFechadoAlterado, validarLinhas, emBlocos,
     prepararDepartamentos, lancamentoPermitido, MESES, ITENS_POR_DOC, centavos, reais, fmtReais, somaMeses, somarLinhas, mapas, prepararDocumentos, juntarBlocos, agrupar, diferencaVersoes };
 });

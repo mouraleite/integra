@@ -27,7 +27,9 @@
   const ATIVO = ['A_Areas', 'A_Estoque', 'A_Carteira', 'A_Atraso', 'A_Disp', 'A_Particip', 'A_Benf'];
   const PASSIVO = ['P_Areas', 'P_Estoque', 'P_Carteira', 'P_Atraso', 'P_Obras', 'P_Pagar'];
   const COMP = [['Mensal', 'Mês anterior', 1], ['Trimestral', '3 meses antes', 3], ['Semestral', '6 meses antes', 6], ['Anual', '12 meses antes', 12], ['Dezembro Ano Anterior', 'Dezembro do ano anterior', 0]];
-  const DETALHES = [['areas', 'Áreas para lotear'], ['estoque', 'Estoque'], ['carteira', 'Carteira a performar'], ['atraso', 'Atrasados a receber'], ['disp', 'Disponibilidade financeira'], ['obras', 'Obras a realizar'], ['pagar', 'Contas a pagar']];
+  // linha da Evolução → tela da linha (como os itens da página Evolução do Power BI)
+  const TELA = { A_Areas: 'l_areas', P_Areas: 'l_areas', A_Estoque: 'l_estoque', P_Estoque: 'l_estoque', A_Carteira: 'l_carteira', P_Carteira: 'l_carteira', A_Atraso: 'l_atraso', P_Atraso: 'l_atraso', A_Disp: 'l_disp', P_Obras: 'l_obras', P_Pagar: 'l_pagar' };
+  const LINK = { areas: 'l_areas', estoque: 'l_estoque', carteira: 'l_carteira', atraso: 'l_atraso', disp: 'l_disp' };
   const RACIONAL = {
     ativo: [['Áreas para lotear', 'Áreas próprias com preço de mercado avaliado uma vez por ano com o time comercial; o reajuste final é definido pela diretoria.'],
       ['Estoque', 'Preço médio do m² vendido nos últimos 3 meses aplicado ao estoque, por produto. Sem vendas no período, preço de tabela menos 5% de comissão (média).'],
@@ -41,7 +43,7 @@
   };
 
   const App = {
-    aba: 'visao', mes: '', emp: 'TODAS', tipo: 0, cart: 0, comp: 'Mensal', anoEvo: 0, det: 'carteira', anoDist: 0,
+    aba: 'visao', mes: '', emp: 'TODAS', tipo: 0, cart: 0, comp: 'Mensal', anoEvo: 0, anoDist: 0,
     D: null, ix: null, carregando: false, erro: '', charts: [],
 
     root() { return document.getElementById('orion-bp-root'); },
@@ -97,7 +99,8 @@
     render() {
       const r = this.root(); if (!r) return;
       this.charts.forEach((c) => { try { c.destroy(); } catch (e) { /* */ } }); this.charts = [];
-      const abas = [['visao', 'Visão mensal'], ['comparacao', 'Comparação entre períodos'], ['anual', 'Variação anual'], ['evolucao', 'Evolução'], ['detalhe', 'Detalhe por linha'], ['estoque', 'Posição do estoque'], ['distribuicoes', 'Distribuições'], ['notas', 'Notas explicativas'], ['racional', 'Racional'], ['carga', 'Fechamentos e carga']];
+      // 16/12/2026: as 7 telas das linhas (orion-bp-linhas.js) ficam fora das abas: abrem pela barra de botões, como no Power BI
+      const abas = [['visao', 'Visão mensal'], ['comparacao', 'Comparação entre períodos'], ['anual', 'Variação anual'], ['evolucao', 'Evolução'], ['estoque', 'Posição do estoque'], ['distribuicoes', 'Distribuições'], ['notas', 'Notas explicativas'], ['racional', 'Racional'], ['carga', 'Fechamentos e carga']];
       let corpo = '';
       if (this.carregando) corpo = '<div class="bp-card">Carregando o histórico do Balanço Patrimonial…</div>';
       else if (this.erro) corpo = `<div class="bp-card bp-msg">Não foi possível carregar: ${this.esc(this.erro)}</div>`;
@@ -108,7 +111,8 @@
         <div class="bp-topo"><div><h2>Balanço Patrimonial gerencial</h2>
           <p class="bp-fonte">${versao ? `Histórico do Power BI até ${rotM(versao.ate)} (carga de ${new Date(versao.em).toLocaleDateString('pt-BR')}). ${this.D && this.D.fechados && Object.keys(this.D.fechados).length ? `Fechados pelo Integra até ${rotM(Object.keys(this.D.fechados).sort().pop())}.` : 'Os meses seguintes vêm do fechamento do Integra, linha por linha.'}` : 'Sem carga do histórico.'}</p></div></div>
         <div class="ml-tabs bp-abas">${abas.map(([k, t]) => `<button type="button" class="ml-tab ${this.aba === k ? 'is-active' : ''}" onclick="OrionBPApp.setAba('${k}')">${t}</button>`).join('')}</div>
-        ${this.D && ['visao', 'comparacao', 'anual', 'evolucao', 'detalhe', 'estoque'].includes(this.aba) ? this.filtrosHtml() : ''}
+        ${this.D && (['visao', 'comparacao', 'anual', 'evolucao', 'estoque'].includes(this.aba) || this.aba.startsWith('l_')) ? this.filtrosHtml() : ''}
+        ${this.D && this.barraLinhas && (['visao', 'evolucao'].includes(this.aba) || this.aba.startsWith('l_')) ? this.barraLinhas() : ''}
         <div class="bp-corpo">${corpo}</div></div>`;
       if (window.lucide) lucide.createIcons();
       if (this.D && window.MlSelectUnico && document.getElementById('bp-emp')) MlSelectUnico.bind('bp-emp', { onSelect: (id) => { this.emp = id; this.render(); } });
@@ -120,14 +124,14 @@
       const ano = this.mes.slice(0, 4), mesesAno = this.ix.meses.filter((m) => m.startsWith(ano));
       const empHtml = window.MlSelectUnico ? MlSelectUnico.html({ id: 'bp-emp', label: 'Empresa', items: this.D.empresas.slice().sort((a, b) => Number(a[0]) - Number(b[0])).map((e) => ({ id: e[0], label: e[1] })), selectedId: this.emp, todos: { id: 'TODAS', label: 'Todas as empresas' }, largura: '300px' }) : '';
       const seg = (campo, ops) => `<div class="bp-seg">${ops.map(([v, t]) => `<button type="button" class="${this[campo] === v ? 'is-on' : ''}" onclick="OrionBPApp.set('${campo}', ${JSON.stringify(v).replace(/"/g, '&quot;')})">${t}</button>`).join('')}</div>`;
-      const mostraMes = this.aba !== 'anual' && this.aba !== 'evolucao';
+      const linha = this.aba.startsWith('l_'), mostraMes = this.aba !== 'anual' && this.aba !== 'evolucao' && !linha;
       return `<div class="bp-filtros">
         ${mostraMes ? `<label>Ano<select onchange="OrionBPApp.irAno(this.value)">${anos.map((a) => `<option ${a === ano ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
         <label>Mês<select onchange="OrionBPApp.set('mes', this.value)">${mesesAno.map((m) => `<option value="${m}" ${m === this.mes ? 'selected' : ''}>${MES[Number(m.slice(5, 7)) - 1]}</option>`).join('')}</select></label>` : ''}
         ${this.aba === 'evolucao' ? `<label>Ano<select onchange="OrionBPApp.set('anoEvo', Number(this.value))">${anos.map((a) => `<option ${Number(a) === this.anoEvo ? 'selected' : ''}>${a}</option>`).join('')}</select></label>` : ''}
         <div class="bp-emp">${empHtml}</div>
         <label>Análise${seg('tipo', [[0, 'Individual'], [1, 'Consolidado']])}</label>
-        <label>Carteira${seg('cart', [[0, 'Valor presente'], [1, 'Valor futuro']])}</label>
+        ${!linha || this.aba === 'l_carteira' || this.aba === 'l_areas' ? `<label>Carteira${seg('cart', [[0, 'Valor presente'], [1, 'Valor futuro']])}</label>` : ''}
       </div>`;
     },
     irAno(a) { const ms = this.ix.meses.filter((m) => m.startsWith(a)); const mm = a + this.mes.slice(4); this.mes = ms.includes(mm) ? mm : ms[ms.length - 1]; this.render(); },
@@ -135,7 +139,7 @@
     cards(lista) { return `<div class="bp-cards">${lista.map(([t, v, sub, cls]) => `<div class="bp-kpi ${cls || ''}"><span>${t}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>`; },
 
     linhasContra(v) {
-      return CONTRA.map((c) => { const a = somaArr(c.a.map((k) => v[k])), p = somaArr(c.p.map((k) => v[k])); return { rot: c.rot, a, p, s: a + p }; });
+      return CONTRA.map((c) => { const a = somaArr(c.a.map((k) => v[k])), p = somaArr(c.p.map((k) => v[k])); return { k: c.k, rot: c.rot, a, p, s: a + p }; });
     },
 
     /* ---------- abas ---------- */
@@ -144,17 +148,21 @@
       const L = this.linhasContra(v);
       const tab = `<div class="cc-scroll"><table class="cc-table bp-tab"><colgroup><col><col style="width:150px"><col style="width:150px"><col style="width:150px"><col style="width:90px"></colgroup>
         <thead><tr><th>Linha (contrapartida)</th><th class="is-right">Ativo</th><th class="is-right">Passivo</th><th class="is-right">Saldo</th><th class="is-right">% do saldo</th></tr></thead>
-        <tbody>${L.map((l) => `<tr><td>${l.rot}</td><td class="is-right">${this.fmt(l.a)}</td><td class="is-right">${this.fmt(l.p)}</td><td class="is-right">${this.fmt(l.s)}</td><td class="is-right">${v.Saldo ? this.pct(l.s / v.Saldo) : '–'}</td></tr>`).join('')}
+        <tbody>${L.map((l) => `<tr${LINK[l.k] ? ` class="is-clicavel" tabindex="0" role="button" title="Abrir a tela ${l.rot}" onclick="OrionBPApp.abrirLinha('${LINK[l.k]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();OrionBPApp.abrirLinha('${LINK[l.k]}')}"` : ''}><td>${l.rot}</td><td class="is-right">${this.fmt(l.a)}</td><td class="is-right">${this.fmt(l.p)}</td><td class="is-right">${this.fmt(l.s)}</td><td class="is-right">${v.Saldo ? this.pct(l.s / v.Saldo) : '–'}</td></tr>`).join('')}
         <tr class="bp-total"><td>Total</td><td class="is-right">${this.fmt(v.Ativo)}</td><td class="is-right">${this.fmt(v.Passivo)}</td><td class="is-right">${this.fmt(v.Saldo)}</td><td class="is-right">100,0%</td></tr></tbody></table></div>
-        <p class="bp-nota">Obras a realizar entram contra a Carteira a performar; Contas a pagar contra a Disponibilidade financeira.</p>`;
+        <p class="bp-nota">Obras a realizar entram contra a Carteira a performar; Contas a pagar contra a Disponibilidade financeira. Clique numa linha para abrir a tela dela.</p>`;
       const ano = this.mes.slice(0, 4), meses = this.ix.meses.filter((m) => m.startsWith(ano));
       this.posRender = () => {
-        this.grafico('bp-g-hist', 'bar', meses.map(rotM), [{ label: 'PL + distribuições do mês', data: meses.map((m) => { const x = this.val(m); return x ? (x.Saldo + x.Dist) / 1e6 : null; }), backgroundColor: '#105436' }], 'R$ mi');
-        this.grafico('bp-g-comp', 'doughnut', L.map((l) => l.rot), [{ data: L.map((l) => Math.max(0, l.s) / 1e6), backgroundColor: ['#105436', '#1b8253', '#4caf7d', '#94d3b0', '#1e3a5f', '#64748b', '#cbd5e1'] }], 'R$ mi');
+        this.grafico('bp-g-hist', 'bar', meses.map(rotM), [{ label: 'PL + distribuições do mês', data: meses.map((m) => { const x = this.val(m); return x ? (x.Saldo + x.Dist) / 1e6 : null; }), backgroundColor: '#105436' }], 'R$ mi', false, { rotulos: true });
+        // Composição do PL como no Power BI: PL no centro, nome e % por fora (% sobre o PL do mês)
+        const CORES = { areas: '#2e8b57', estoque: '#f28c38', carteira: '#235a3f', atraso: '#94d3b0', disp: '#e74c3c', particip: '#1e3a8a', benf: '#94a3b8' };
+        this.grafico('bp-g-comp', 'doughnut', L.map((l) => ({ disp: 'Disp. financeira', benf: 'Benfeitorias' }[l.k] || l.rot)), [{ data: L.map((l) => Math.max(0, l.s) / 1e6), backgroundColor: L.map((l) => CORES[l.k] || '#cbd5e1'), borderWidth: 1 }], 'R$ mi', false,
+          { centro: [(v.Saldo / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' Mi', 'Patrimônio Líquido'], pcts: L.map((l) => (v.Saldo ? Math.max(0, l.s) / v.Saldo : 0)) });
       };
       return `${this.cards([['Ativo', this.fmtMi(v.Ativo)], ['Passivo', this.fmtMi(v.Passivo)], ['Saldo (PL)', this.fmtMi(v.Saldo), '', 'is-destaque'], ['Distribuições do mês', this.fmtMi(v.Dist)], ['PL + distribuições do mês', this.fmtMi(v.Saldo + v.Dist)]])}
         <div class="bp-grid2"><div class="bp-card"><h4>Ativo × Passivo · ${rotM(this.mes)}</h4>${tab}</div>
-          <div class="bp-card"><h4>Composição do saldo</h4><div class="bp-graf"><canvas id="bp-g-comp"></canvas></div></div></div>
+          <div class="bp-card"><h4>Composição do PL</h4><div class="bp-graf" style="height:320px;"><canvas id="bp-g-comp"></canvas></div>
+            <p class="bp-nota bp-obs"><b>Observações:</b><br>• Carteira a performar contrapartida Obras a realizar<br>• Disponibilidade financeira contrapartida Contas a pagar</p></div></div>
         <div class="bp-card"><h4>Resultado histórico ${ano} (PL + distribuições, R$ mi)</h4><div class="bp-graf"><canvas id="bp-g-hist"></canvas></div></div>`;
     },
 
@@ -187,8 +195,8 @@
         return { a, fim, pl: v ? v.Saldo : null, dist, res, plAnt: ant ? ant.Saldo : null, cres: res != null && ant && ant.Saldo ? res / ant.Saldo - 1 : null, parcial: fim && !fim.endsWith('-12') };
       });
       this.posRender = () => {
-        this.grafico('bp-g-anual', 'bar', L.map((x) => x.a + (x.parcial ? '*' : '')), [{ label: 'PL de dezembro', data: L.map((x) => (x.pl == null ? null : x.pl / 1e6)), backgroundColor: '#105436', stack: 's' }, { label: 'Distribuições do ano', data: L.map((x) => x.dist / 1e6), backgroundColor: '#94d3b0', stack: 's' }], 'R$ mi', true);
-        this.grafico('bp-g-cres', 'line', L.map((x) => x.a + (x.parcial ? '*' : '')), [{ label: 'Valorização anual', data: L.map((x) => (x.cres == null ? null : x.cres * 100)), borderColor: '#1b8253', backgroundColor: '#1b8253' }], '%');
+        this.grafico('bp-g-anual', 'bar', L.map((x) => x.a + (x.parcial ? '*' : '')), [{ label: 'PL de dezembro', data: L.map((x) => (x.pl == null ? null : x.pl / 1e6)), backgroundColor: '#105436', stack: 's' }, { label: 'Distribuições do ano', data: L.map((x) => x.dist / 1e6), backgroundColor: '#94d3b0', stack: 's' }], 'R$ mi', true, { rotulos: true });
+        this.grafico('bp-g-cres', 'line', L.map((x) => x.a + (x.parcial ? '*' : '')), [{ label: 'Valorização anual', data: L.map((x) => (x.cres == null ? null : x.cres * 100)), borderColor: '#1b8253', backgroundColor: '#1b8253' }], '%', false, { rotulos: true });
       };
       return `<div class="bp-grid2"><div class="bp-card"><h4>Resultado anual (R$ mi)</h4><div class="bp-graf"><canvas id="bp-g-anual"></canvas></div></div>
         <div class="bp-card"><h4>Valorização anual (resultado ÷ PL de dezembro do ano anterior − 1)</h4><div class="bp-graf"><canvas id="bp-g-cres"></canvas></div></div></div>
@@ -200,64 +208,25 @@
 
     aba_evolucao() {
       const ms = this.ix.meses.filter((m) => m.startsWith(String(this.anoEvo))), V = ms.map((m) => this.val(m));
-      const lin = (t, f, cls) => `<tr class="${cls || ''}"><td>${t}</td>${V.map((v) => `<td class="is-right">${this.fmtMil(f(v))}</td>`).join('')}</tr>`;
+      const lin = (t, f, cls, k) => {
+        const l = k && TELA[k], at = l ? ` tabindex="0" role="button" title="Abrir a tela ${this.esc(t)}" onclick="OrionBPApp.abrirLinha('${l}', '${this.anoEvo}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();OrionBPApp.abrirLinha('${l}', '${this.anoEvo}')}"` : '';
+        return `<tr class="${cls || ''}${l ? ' is-clicavel' : ''}"${at}><td>${t}</td>${V.map((v) => `<td class="is-right">${this.fmtMil(f(v))}</td>`).join('')}</tr>`;
+      };
       return `<div class="bp-card"><h4>Evolução ${this.anoEvo} (R$ mil)</h4><div class="cc-scroll"><table class="cc-table bp-tab bp-evo"><colgroup><col style="width:220px">${ms.map(() => '<col style="width:95px">').join('')}</colgroup>
         <thead><tr><th>Linha</th>${ms.map((m) => `<th class="is-right">${rotM(m)}</th>`).join('')}</tr></thead>
-        <tbody>${ATIVO.map((k) => lin(ROT[k], (v) => v[k])).join('')}${lin('Total do ativo', (v) => v.Ativo, 'bp-sub')}
-        ${PASSIVO.map((k) => lin(ROT[k], (v) => v[k])).join('')}${lin('Total do passivo', (v) => v.Passivo, 'bp-sub')}
+        <tbody>${ATIVO.map((k) => lin(ROT[k], (v) => v[k], '', k)).join('')}${lin('Total do ativo', (v) => v.Ativo, 'bp-sub')}
+        ${PASSIVO.map((k) => lin(ROT[k], (v) => v[k], '', k)).join('')}${lin('Total do passivo', (v) => v.Passivo, 'bp-sub')}
         ${CONTRA.map((c) => lin('Saldo · ' + c.rot, (v) => somaArr(c.a.concat(c.p).map((k) => v[k])))).join('')}
         ${lin('Saldo (PL)', (v) => v.Saldo, 'bp-total')}</tbody></table></div></div>`;
     },
     fmtMil(v) { return v == null || !Number.isFinite(v) ? '–' : Math.round(v / 1000).toLocaleString('pt-BR'); },
-
-    /** Detalhe de uma linha no mês: por empreendimento, obra ou conta; a diferença para o total vira a linha "Ajuste do Power BI". */
-    aba_detalhe() {
-      const v = this.val(this.mes); if (!v) return '<div class="bp-card">Sem dados para o mês.</div>';
-      const t = this.tipo, D = this.D, empOk = (e) => this.emp === 'TODAS' || e === this.emp;
-      const nomeEmp = (e) => (this.ix.emp[e] ? this.ix.emp[e].nome : e);
-      const sel = `<label class="bp-inline">Linha<select onchange="OrionBPApp.set('det', this.value)">${DETALHES.map(([k, r]) => `<option value="${k}" ${k === this.det ? 'selected' : ''}>${r}</option>`).join('')}</select></label>`;
-      let cab = [], linhas = [], totA = 0, totP = 0;
-      if (this.det === 'obras') {
-        cab = ['Obra', 'Empresa', 'Obras a realizar'];
-        D.ob.filter((r) => r[0] === this.mes && r[1] === t && empOk(r[2])).sort((a, b) => a[5] - b[5]).forEach((r) => { linhas.push([r[3] + ' · ' + r[4], nomeEmp(r[2]), r[5]]); });
-        totP = v.P_Obras;
-      } else if (this.det === 'disp') {
-        cab = ['Banco · conta', 'Empresa', 'Tipo', 'Saldo'];
-        D.cx.filter((r) => r[0] === this.mes && r[1] === t && empOk(r[2])).sort((a, b) => b[6] - a[6]).forEach((r) => { linhas.push([(r[3] || '–') + ' · ' + (r[4] || ''), nomeEmp(r[2]), r[5], r[6]]); });
-        totA = v.A_Disp;
-      } else {
-        // colunas do detalhe: [mes,t,emp,cc, A_Areas(4),A_Estoque(5),CVP_A(6),CVF_A(7),A_Atraso(8),P_Areas(9),P_Estoque(10),CVP_P(11),CVF_P(12),P_Atraso(13),P_Pagar(14),Lotes(15)…]
-        const mapa = { areas: [4, 9], estoque: [5, 10], carteira: [this.cart ? 7 : 6, this.cart ? 12 : 11], atraso: [8, 13], pagar: [null, 14] }[this.det];
-        cab = ['Empreendimento', 'Empresa', 'Ativo', 'Passivo', 'Saldo'];
-        D.cc.filter((r) => r[0] === this.mes && r[1] === t && empOk(r[2])).forEach((r) => {
-          const a = mapa[0] == null ? 0 : r[mapa[0]], p = r[mapa[1]];
-          if (Math.abs(a) < 0.5 && Math.abs(p) < 0.5) return;
-          const c = D.cad[r[3]]; linhas.push([(r[3] || 'sem centro de custo') + (c ? ' · ' + c[0] : ''), nomeEmp(r[2]), a, p, a + p]);
-        });
-        linhas.sort((x, y) => y[4] - x[4]);
-        const k = { areas: ['A_Areas', 'P_Areas'], estoque: ['A_Estoque', 'P_Estoque'], carteira: ['A_Carteira', 'P_Carteira'], atraso: ['A_Atraso', 'P_Atraso'], pagar: [null, 'P_Pagar'] }[this.det];
-        totA = k[0] ? v[k[0]] : 0; totP = v[k[1]];
-      }
-      const nNum = cab.length - (this.det === 'disp' ? 3 : 2);
-      const soma = (i) => somaArr(linhas.map((l) => l[i]));
-      const fecha = this.det === 'obras' ? [null, null, totP] : this.det === 'disp' ? [null, null, null, totA] : [null, null, totA, totP, totA + totP];
-      const ajuste = fecha.map((x, i) => (x == null ? null : x - soma(i)));
-      const temAjuste = ajuste.some((x) => x != null && Math.abs(x) > 1);
-      const cel = (x, i) => (i >= cab.length - nNum ? `<td class="is-right">${this.fmt(x)}</td>` : `<td title="${this.esc(x)}">${this.esc(x)}</td>`);
-      return `<div class="bp-card">${sel}</div><div class="bp-card"><h4>${(DETALHES.find((d) => d[0] === this.det) || [])[1]} · ${rotM(this.mes)}</h4>
-        <div class="cc-scroll" style="max-height:560px;"><table class="cc-table bp-tab"><colgroup><col><col style="width:200px">${cab.slice(2).map(() => '<col style="width:140px">').join('')}</colgroup>
-        <thead><tr>${cab.map((c, i) => `<th class="${i >= cab.length - nNum ? 'is-right' : ''}">${c}</th>`).join('')}</tr></thead>
-        <tbody>${linhas.length ? linhas.map((l) => `<tr>${l.map(cel).join('')}</tr>`).join('') : `<tr><td colspan="${cab.length}" style="text-align:center;padding:30px;white-space:normal;">Nada nesta linha no mês.</td></tr>`}
-        ${temAjuste ? `<tr><td>Ajuste do Power BI (diferença entre o detalhe e o total)</td><td></td>${ajuste.slice(2).map((x) => `<td class="is-right">${x == null ? '' : this.fmt(x)}</td>`).join('')}</tr>` : ''}
-        <tr class="bp-total"><td>Total</td><td></td>${fecha.slice(2).map((x) => `<td class="is-right">${this.fmt(x)}</td>`).join('')}</tr></tbody></table></div></div>`;
-    },
 
     aba_estoque() {
       const t = this.tipo, D = this.D, empOk = (e) => this.emp === 'TODAS' || e === this.emp;
       const v = this.val(this.mes), ant = this.val(deIdx(idx(this.mes) - 1));
       const L = D.cc.filter((r) => r[0] === this.mes && r[1] === t && empOk(r[2]) && r[15] > 0).map((r) => ({ cc: r[3], nome: (D.cad[r[3]] || [''])[0], emp: (this.ix.emp[r[2]] || { nome: r[2] }).nome, lotes: r[15], tam: r[16], m2: r[17], valor: r[5] })).sort((a, b) => b.lotes - a.lotes);
       const ano = this.mes.slice(0, 4), meses = this.ix.meses.filter((m) => Number(m.slice(0, 4)) >= Number(ano) - 2 && m <= this.mes);
-      this.posRender = () => this.grafico('bp-g-lotes', 'bar', meses.map(rotM), [{ label: 'Lotes em estoque', data: meses.map((m) => { const x = this.val(m); return x ? x.Lotes : null; }), backgroundColor: '#1b8253' }], 'lotes');
+      this.posRender = () => this.grafico('bp-g-lotes', 'bar', meses.map(rotM), [{ label: 'Lotes em estoque', data: meses.map((m) => { const x = this.val(m); return x ? x.Lotes : null; }), backgroundColor: '#1b8253' }], 'lotes', false, { rotulos: true });
       return `${this.cards([['Lotes em estoque', v ? v.Lotes.toLocaleString('pt-BR') : '–'], ['Mês anterior', ant ? ant.Lotes.toLocaleString('pt-BR') : '–'], ['Variação', v && ant && ant.Lotes ? this.pct(v.Lotes / ant.Lotes - 1) : '–'], ['Valor do estoque (ativo)', v ? this.fmtMi(v.A_Estoque) : '–']])}
         <div class="bp-card"><h4>Lotes em estoque</h4><div class="bp-graf"><canvas id="bp-g-lotes"></canvas></div></div>
         <div class="bp-card"><h4>Por empreendimento · ${rotM(this.mes)}</h4><div class="cc-scroll" style="max-height:520px;"><table class="cc-table bp-tab"><colgroup><col><col style="width:200px"><col style="width:90px"><col style="width:120px"><col style="width:110px"><col style="width:150px"></colgroup>
@@ -274,10 +243,28 @@
         ${this.cards([['Distribuições no ano', this.fmtMi(tot), '', 'is-destaque'], ['Holdings', this.fmtMi(hold), tot ? this.pct(hold / tot) : ''], ['Pessoas físicas', this.fmtMi(pf), tot ? this.pct(pf / tot) : '']])}
         <div class="bp-card"><h4>Por plano financeiro</h4><div class="cc-scroll"><table class="cc-table bp-tab"><colgroup><col><col style="width:160px"></colgroup><thead><tr><th>Plano financeiro</th><th class="is-right">Valor</th></tr></thead>
         <tbody>${Object.keys(porPlano).sort().map((p) => `<tr><td>${this.esc(p)}</td><td class="is-right">${this.fmt(porPlano[p])}</td></tr>`).join('') || '<tr><td colspan="2" style="text-align:center;padding:30px;">Sem distribuições no ano.</td></tr>'}</tbody></table></div></div>
-        <div class="bp-card"><h4>Títulos</h4><div class="cc-scroll" style="max-height:520px;"><table class="cc-table bp-tab"><colgroup><col style="width:90px"><col style="width:230px"><col><col style="width:110px"><col style="width:90px"><col style="width:120px"></colgroup>
-        <thead><tr><th class="is-center">Pagamento</th><th>Credor</th><th>Plano · observação</th><th>Título</th><th class="is-center">Tipo</th><th class="is-right">Valor</th></tr></thead>
-        <tbody>${L.map((r) => `<tr><td class="is-center">${r[0].split('-').reverse().join('/')}</td><td title="${this.esc(r[3])}">${this.esc(r[3])}</td><td title="${this.esc(r[6])}">${this.esc(r[2])}${r[6] ? ' · ' + this.esc(r[6]) : ''}</td><td>${this.esc(r[5])}</td><td class="is-center">${this.esc(r[8])}</td><td class="is-right">${this.fmt(r[7])}</td></tr>`).join('')}</tbody></table></div></div>`;
+        ${this.distTitulos(L)}`;
     },
+    /** Títulos do ano agrupados por credor (16/12/2026, pedido do Marcelo): o credor abre nos títulos dele. */
+    distTitulos(L) {
+      const g = {};
+      L.forEach((r) => { const c = r[3] || 'Sem credor', x = g[c] || (g[c] = { c, tipo: r[8], n: 0, v: 0, rs: [] }); x.n++; x.v += r[7] || 0; x.rs.push(r); });
+      const G = Object.values(g).sort((a, b) => b.v - a.v), ab = this.lmAbertos || (this.lmAbertos = new Set());
+      this._distGrupos = G.map((x) => 'dist|' + x.c);
+      const linha = (x) => {
+        const k = 'dist|' + x.c, on = ab.has(k), i = G.indexOf(x), js = `OrionBPApp.distAbrir(${i})`;
+        return `<tr class="bp-grp is-clicavel" tabindex="0" role="button" aria-expanded="${on}" onclick="${js}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${js}}"><td colspan="3" title="${this.esc(x.c)}"><span class="bp-seta">${on ? '▾' : '▸'}</span>${this.esc(x.c)}</td><td class="is-center">${x.n} título${x.n > 1 ? 's' : ''}</td><td class="is-center">${this.esc(x.tipo)}</td><td class="is-right">${this.fmt(x.v)}</td></tr>`
+          + (on ? x.rs.map((r) => `<tr class="bp-filho"><td class="is-center">${r[0].split('-').reverse().join('/')}</td><td colspan="2" title="${this.esc(r[6])}">${this.esc(r[2])}${r[6] ? ' · ' + this.esc(r[6]) : ''}</td><td class="is-center">${this.esc(r[5])}</td><td></td><td class="is-right">${this.fmt(r[7])}</td></tr>`).join('') : '');
+      };
+      const tot = G.reduce((s, x) => s + x.v, 0);
+      return `<div class="bp-card"><h4 class="bp-lm-h4">Títulos por credor<span class="bp-grp-bt"><button type="button" class="btn btn-outline bp-mini" onclick="OrionBPApp.distTodos(true)">Abrir todos</button><button type="button" class="btn btn-outline bp-mini" onclick="OrionBPApp.distTodos(false)">Fechar todos</button></span></h4>
+        <div class="cc-scroll" style="max-height:520px;"><table class="cc-table bp-tab bp-dist"><colgroup><col style="width:100px"><col style="width:230px"><col><col style="width:120px"><col style="width:110px"><col style="width:130px"></colgroup>
+        <thead><tr><th class="is-center">Pagamento</th><th colspan="2">Credor · plano e observação</th><th class="is-center">Título</th><th class="is-center">Tipo</th><th class="is-right">Valor</th></tr></thead>
+        <tbody>${G.length ? G.map(linha).join('') + `<tr class="bp-total"><td colspan="5">Total</td><td class="is-right">${this.fmt(tot)}</td></tr>` : '<tr><td colspan="6" style="text-align:center;padding:30px;">Sem distribuições no ano.</td></tr>'}</tbody></table></div>
+        <p class="bp-nota">Clique no credor para abrir os títulos.</p></div>`;
+    },
+    distAbrir(i) { const k = (this._distGrupos || [])[i]; if (!k) return; const s = this.lmAbertos || (this.lmAbertos = new Set()); if (s.has(k)) s.delete(k); else s.add(k); this.render(); },
+    distTodos(on) { const s = this.lmAbertos || (this.lmAbertos = new Set()); (this._distGrupos || []).forEach((k) => (on ? s.add(k) : s.delete(k))); this.render(); },
 
     aba_notas() {
       const L = this.D.notas.slice().sort((a, b) => (a[1] < b[1] ? 1 : -1));
@@ -296,11 +283,56 @@
 
     aba_carga() { return (window.OrionBPCalc ? window.OrionBPCalc.html(this.esc.bind(this), this.fmt.bind(this)) : '') + window.OrionBPCarga.html(this.esc.bind(this), this.fmt.bind(this)); },
 
-    grafico(id, tipo, labels, datasets, unid, empilhado) {
+    /** Gráfico do Balanço. op.rotulos: valor em cima das barras/pontos (16/12/2026, pedido do Marcelo); na empilhada, o total.
+     *  op.centro: rosca como a "Composição do PL" do Power BI (valor no centro e nome + % por fora, com traço). */
+    grafico(id, tipo, labels, datasets, unid, empilhado, op) {
       const el = document.getElementById(id); if (!el || !window.Chart) return;
+      op = op || {};
       const fmtN = (x) => (x == null ? '–' : Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + (unid === '%' ? '%' : unid === 'lotes' ? '' : ''));
-      const eixos = tipo === 'doughnut' ? {} : { x: { stacked: !!empilhado, grid: { display: false } }, y: { stacked: !!empilhado, ticks: { callback: (x) => fmtN(x) } } };
-      this.charts.push(new Chart(el, { type: tipo, data: { labels, datasets }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: tipo === 'doughnut' || datasets.length > 1, position: 'bottom' }, tooltip: { callbacks: { label: (c) => (c.dataset.label || c.label) + ': ' + fmtN(c.parsed && typeof c.parsed === 'object' ? c.parsed.y : c.parsed) + (unid === 'R$ mi' ? ' mi' : '') } } }, scales: eixos } }));
+      const fmtR = (x) => (unid === 'lotes' ? Math.round(x).toLocaleString('pt-BR') : Number(x).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + (unid === '%' ? '%' : ''));
+      const eixos = tipo === 'doughnut' ? {} : { x: { stacked: !!empilhado, grid: { display: false } }, y: { stacked: !!empilhado, grace: '8%', ticks: { callback: (x) => fmtN(x) } } };
+      const plugins = [];
+      if (op.rotulos) plugins.push({ id: 'bpRotulos', afterDatasetsDraw(ch) {
+        const ctx = ch.ctx, n = ch.data.labels.length, peq = n > 24; ctx.save();
+        ctx.font = `600 ${peq ? 9 : 11}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#1c2e24'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        for (let i = 0; i < n; i++) {
+          let tot = null, y = Infinity, x = null;
+          ch.data.datasets.forEach((d, j) => { const m = ch.getDatasetMeta(j), e = m.data[i], v = d.data[i]; if (m.hidden || !e || v == null) return; tot = empilhado ? (tot || 0) + v : v; y = Math.min(y, e.y); x = e.x; if (!empilhado) { ctx.fillText(fmtR(v), e.x, e.y - 4); } });
+          if (empilhado && x != null && tot != null) ctx.fillText(fmtR(tot), x, y - 4);
+        }
+        ctx.restore();
+      } });
+      if (op.centro) plugins.push({ id: 'bpRosca', afterDatasetsDraw(ch) {
+        const ctx = ch.ctx, m = ch.getDatasetMeta(0), a0 = m.data[0]; if (!a0) return;
+        const cx = a0.x, cy = a0.y, R = a0.outerRadius, soma = ch.data.datasets[0].data.reduce((s, v) => s + (v || 0), 0);
+        ctx.save(); ctx.textAlign = 'center'; ctx.fillStyle = '#334155';
+        const r0 = a0.innerRadius || R * 0.7;
+        ctx.font = `600 ${Math.max(12, Math.round(r0 * 0.3))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'bottom'; ctx.fillText(op.centro[0], cx, cy + 2);
+        ctx.font = `400 ${Math.max(9, Math.round(r0 * 0.14))}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'top'; ctx.fillText(op.centro[1], cx, cy + 5);
+        ctx.font = '600 10.5px Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
+        // posições dos rótulos; no mesmo lado, um rótulo não encosta no outro (fatias pequenas vizinhas)
+        const R2 = [];
+        m.data.forEach((e, i) => {
+          const v = ch.data.datasets[0].data[i], p = op.pcts ? op.pcts[i] : (soma ? v / soma : 0); if (!v || p < 0.005) return;
+          const ang = (e.startAngle + e.endAngle) / 2, c = Math.cos(ang), s = Math.sin(ang);
+          R2.push({ i, p, c, s, dir: c >= 0 ? 1 : -1, y: cy + s * (R + 14) });
+        });
+        [1, -1].forEach((d) => { const L = R2.filter((x) => x.dir === d).sort((a, b) => a.y - b.y); for (let j = 1; j < L.length; j++) if (L[j].y - L[j - 1].y < 15) L[j].y = L[j - 1].y + 15; });
+        R2.forEach((x) => {
+          const x1 = cx + x.c * (R + 2), y1 = cy + x.s * (R + 2), x2 = cx + x.c * (R + 14), x3 = x2 + x.dir * 16;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, x.y); ctx.lineTo(x3, x.y); ctx.stroke();
+          ctx.fillStyle = '#334155';
+          // rótulo que não cabe na largura: quebra em duas linhas (nome / %) encostado na borda
+          const txt = `${ch.data.labels[x.i]} ${Math.round(x.p * 100)}%`, w = ctx.measureText(txt).width, xt = x3 + x.dir * 4;
+          if (x.dir < 0 ? xt - w >= 2 : xt + w <= ch.width - 2) { ctx.textAlign = x.dir > 0 ? 'left' : 'right'; ctx.fillText(txt, xt, x.y); }
+          else { ctx.textAlign = x.dir > 0 ? 'right' : 'left'; const xb = x.dir > 0 ? ch.width - 2 : 2; ctx.fillText(ch.data.labels[x.i], xb, x.y - 7); ctx.fillText(Math.round(x.p * 100) + '%', xb, x.y + 7); }
+        });
+        ctx.restore();
+      } });
+      const opts = { responsive: true, maintainAspectRatio: false, layout: { padding: op.centro ? { left: 110, right: 110, top: 18, bottom: 18 } : { top: op.rotulos ? 16 : 0 } },
+        plugins: { legend: { display: !op.centro && (tipo === 'doughnut' || datasets.length > 1), position: 'bottom' }, tooltip: { callbacks: { label: (c) => (c.dataset.label || c.label) + ': ' + fmtN(c.parsed && typeof c.parsed === 'object' ? c.parsed.y : c.parsed) + (unid === 'R$ mi' ? ' mi' : '') } } }, scales: eixos };
+      if (op.centro) opts.cutout = '70%';
+      this.charts.push(new Chart(el, { type: tipo, data: { labels, datasets }, options: opts, plugins }));
     }
   };
 
