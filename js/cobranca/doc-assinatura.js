@@ -382,6 +382,10 @@ const DocAssinaturaApp = {
     try {
       let nuvem = null;
       try { if (window.DadosCobranca) nuvem = await window.DadosCobranca.tabela(this.COL).listar({ filtros: [["tipo", "eq", "distrato"], ["created_at", "gte", new Date(Date.now() - 180 * 864e5).toISOString()]] }); } catch (e) { nuvem = null; }
+      // 20/12/2026: antes de listar, confere no Sienge; o que já foi baixado conclui sozinho e sai da lista.
+      if (nuvem && (await this.permutaConferirSienge(nuvem))) {
+        try { nuvem = await window.DadosCobranca.tabela(this.COL).listar({ filtros: [["tipo", "eq", "distrato"], ["created_at", "gte", new Date(Date.now() - 180 * 864e5).toISOString()]] }); } catch (e) {}
+      }
       const lista = (nuvem || this.itens || []).length ? this.permutaPendentesDe(nuvem || this.itens || []) : [];
       if (document.getElementById("permuta-transf-pop")) { this.repintarPermuta(lista); return; }
       let vistos = [];
@@ -587,6 +591,199 @@ const DocAssinaturaApp = {
       if (msg) { msg.className = "ptp-msg is-erro"; msg.textContent = (e && e.message) || "Falha."; }
     }
   },
+  /* ---------- 20/12/2026: conferência no Sienge, aviso a quem gerou e anexo do distrato assinado ---------- */
+  /** Pede ao servidor para conferir no Sienge (só leitura) os distratos permuta com resumo ainda não movimentados. */
+  async permutaConferirSienge(rows) {
+    const ids = (rows || []).filter((r) => r && r.tipo === "distrato" && this.permutaTemResumo(r) && !(r.permuta && r.permuta.movimentadoEm)
+      && r.status !== "baixado").map((r) => String(r.id)).filter((id) => id.indexOf("local-") !== 0).slice(0, 20);
+    if (!ids.length) return 0;
+    try {
+      const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "permutaConferir", ids }) });
+      const d = await resp.json().catch(() => ({}));
+      return (resp.ok && d && d.concluidos) || 0;
+    } catch (e) { return 0; }
+  },
+  PERMUTA_CIENTE_VISTOS: "crm_permuta_ciente_vistos",
+  async avisarPermutaConcluida(forcar) {
+    if (this._avisandoCiente || !window.DadosCobranca) return;
+    const eu = this.eu();
+    if (!eu.userEmail) return;
+    if (!forcar && typeof window.PopupAtivo === "function" && window.PopupAtivo("permuta-concluida") === false) return;
+    this._avisandoCiente = true;
+    try {
+      const ler = () => window.DadosCobranca.tabela(this.COL).listar({ filtros: [["tipo", "eq", "distrato"], ["created_at", "gte", new Date(Date.now() - 180 * 864e5).toISOString()]] });
+      let rows = [];
+      try { rows = await ler(); } catch (e) { return; }
+      const meus = (rows || []).filter((r) => r && String(r.userEmail || "").toLowerCase() === eu.userEmail);
+      if (await this.permutaConferirSienge(meus)) { try { rows = await ler(); } catch (e) {} }
+      const lista = (rows || []).filter((r) => r && String(r.userEmail || "").toLowerCase() === eu.userEmail
+        && r.permuta && r.permuta.movimentadoEm && !r.permuta.geradorCienteEm);
+      this._cienteRows = lista;
+      if (document.getElementById("permuta-ciente-pop")) { this.repintarCiente(); return; }
+      let vistos = [];
+      try { vistos = JSON.parse(sessionStorage.getItem(this.PERMUTA_CIENTE_VISTOS) || "[]") || []; } catch (e) {}
+      if (!lista.length || (!forcar && !lista.some((r) => vistos.indexOf(String(r.id)) < 0))) return;
+      this.abrirPopupCiente(lista, false);
+    } finally {
+      this._avisandoCiente = false;
+    }
+  },
+  itemCienteHtml(r, previa) {
+    const p = r.permuta || {};
+    const chave = encodeURIComponent(String(r.id));
+    const linhas = (p.parcelas || []).map((x) => `<tr><td>${this.esc(x.titulo)}</td><td style="text-align:center">${this.esc(x.parcela)}</td><td style="text-align:center">${this.permutaData(x.vencimento)}</td><td style="text-align:right"><b>${this.permutaBrl(x.abatido)}</b></td><td style="text-align:right">${x.parcial ? "Fica " + this.permutaBrl(x.novoValor) : "Quitada"}</td></tr>`).join("");
+    const origem = p.origemBaixa === "sienge" ? "confirmadas na conferência do Sienge" : "lançadas por " + this.esc(p.movimentadoPor || "administrador");
+    const email = p.emailEnviadoEm
+      ? `<div class="pci-ok">✉️ E-mail ${p.emailPara === "operador" ? "enviado para você (cliente sem e-mail no Sienge): repasse ao cliente" : "enviado ao cliente com cópia para você"} em ${this.esc(this.quando(p.emailEnviadoEm))}, com ${Number(p.extratosAnexados) || 0} extrato(s).</div>`
+      : `<div class="pci-erro">⚠️ O e-mail ao cliente não saiu${p.emailErro ? ": " + this.esc(p.emailErro) : ""}. Envie o extrato ao cliente.</div>`;
+    return `<div class="pci-item">
+      <div class="pci-topo"><span class="pci-tipo">Distrato permuta</span><div class="pci-cli"><strong>${this.esc(this.nomeExibido(r))}</strong><span>Título distratado ${this.esc(p.tituloDistratado || r.titulo || "—")}${r.unidade ? " · " + this.esc(this.rotuloUnidade(r)) : ""} · baixas ${origem} em ${this.esc(this.quando(p.movimentadoEm))}</span></div></div>
+      <table class="cc-table pci-tab"><thead><tr><th>Título</th><th style="text-align:center">Parcela</th><th style="text-align:center">Vencimento</th><th style="text-align:right">Baixado</th><th style="text-align:right">Situação</th></tr></thead><tbody>${linhas}</tbody></table>
+      ${email}
+      ${previa ? "" : `<div class="pci-acoes"><span class="pci-msg" id="pci-msg-${chave}">Avise o cliente que as baixas foram concluídas e envie o extrato.</span>
+        <button type="button" class="btn btn-outline docs-btn" onclick="DocAssinaturaApp.cienteExtratos('${chave}', this)">Baixar extratos</button>
+        <button type="button" class="btn btn-primary docs-btn" id="pci-ok-${chave}" onclick="DocAssinaturaApp.cienteMarcar('${chave}')">Cliente avisado</button></div>`}
+    </div>`;
+  },
+  abrirPopupCiente(lista, previa) {
+    const antigo = document.getElementById("permuta-ciente-pop");
+    if (antigo) antigo.remove();
+    if (!lista.length) return;
+    const pop = document.createElement("div");
+    pop.id = "permuta-ciente-pop";
+    if (previa) pop.dataset.previa = "1";
+    pop.setAttribute("role", "dialog");
+    pop.style.cssText = "position:fixed;inset:0;z-index:2147482989;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    pop.innerHTML = `<style>
+        #permuta-ciente-pop .pci-item{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid #dbe5df;border-left:4px solid #105436;background:#fff;border-radius:10px;font-size:0.84rem;color:#334155;}
+        #permuta-ciente-pop .pci-topo{display:flex;align-items:center;gap:10px;}
+        #permuta-ciente-pop .pci-tipo{flex:none;background:#dcfce7;color:#14532d;border-radius:999px;padding:3px 10px;font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;}
+        #permuta-ciente-pop .pci-cli{display:flex;flex-direction:column;min-width:0;}
+        #permuta-ciente-pop .pci-cli strong{color:#0f172a;font-size:0.95rem;}
+        #permuta-ciente-pop .pci-cli span{color:#64748b;font-size:0.76rem;}
+        #permuta-ciente-pop .pci-tab{width:100%;font-size:0.8rem;}
+        #permuta-ciente-pop .pci-ok{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 10px;color:#14532d;}
+        #permuta-ciente-pop .pci-erro{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;color:#92400e;}
+        #permuta-ciente-pop .pci-acoes{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid #eef2ef;padding-top:10px;}
+        #permuta-ciente-pop .pci-msg{flex:1 1 220px;color:#64748b;font-size:0.78rem;}
+        #permuta-ciente-pop .pci-msg.is-erro{color:#b91c1c;}
+        #permuta-ciente-pop .pci-msg.is-ok{color:#14532d;font-weight:700;}
+      </style>
+      <div style="background:#fff;border-radius:12px;width:100%;max-width:780px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(0,0,0,0.22);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 0;">
+          <h2 style="margin:0;font-size:1.05rem;color:#105436;">Baixas concluídas: avise o cliente <span id="permuta-ciente-qtd" style="color:#92400e;">(${lista.length})</span></h2>
+          <button type="button" class="btn btn-fechar" id="permuta-ciente-fechar">Fechar</button>
+        </div>
+        <p style="margin:6px 18px 12px;color:#64748b;font-size:0.82rem;">O contrato distratado foi baixado e as parcelas do outro título receberam a restituição. Avise o cliente e envie o extrato atualizado. Tudo fica nas ocorrências do cliente.</p>
+        <div id="permuta-ciente-lista" style="padding:14px 18px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;background:#f6f8f7;border-top:1px solid #e2e8f0;border-radius:0 0 12px 12px;">${lista.map((r) => this.itemCienteHtml(r, previa)).join("")}</div>
+      </div>`;
+    document.body.appendChild(pop);
+    pop.querySelector("#permuta-ciente-fechar").addEventListener("click", () => {
+      if (!previa) {
+        let vistos = [];
+        try { vistos = JSON.parse(sessionStorage.getItem(this.PERMUTA_CIENTE_VISTOS) || "[]") || []; } catch (e) {}
+        (this._cienteRows || []).forEach((r) => { if (vistos.indexOf(String(r.id)) < 0) vistos.push(String(r.id)); });
+        try { sessionStorage.setItem(this.PERMUTA_CIENTE_VISTOS, JSON.stringify(vistos)); } catch (e) {}
+      }
+      pop.remove();
+    });
+  },
+  repintarCiente() {
+    const pop = document.getElementById("permuta-ciente-pop");
+    if (!pop || pop.dataset.previa) return;
+    const lista = this._cienteRows || [];
+    if (!lista.length) { pop.remove(); return; }
+    const box = pop.querySelector("#permuta-ciente-lista");
+    const qtd = pop.querySelector("#permuta-ciente-qtd");
+    if (box) box.innerHTML = lista.map((r) => this.itemCienteHtml(r, false)).join("");
+    if (qtd) qtd.textContent = "(" + lista.length + ")";
+  },
+  async cienteExtratos(chave, bt) {
+    const r = (this._cienteRows || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    const rel = window.RelacionamentoApp;
+    if (!r || !rel || typeof rel._extratoTituloPdfBytes !== "function") { alert("Extrato indisponível nesta tela."); return; }
+    const p = r.permuta || {};
+    const cid = String(p.customerId || r.titularId || "");
+    const titulos = [...new Set([p.tituloDistratado || r.titulo].concat(p.titulos || []).map((t) => String(t || "").replace(/\D/g, "")).filter(Boolean))];
+    if (bt) { bt.disabled = true; bt.textContent = "Baixando…"; }
+    const falhas = [];
+    for (const t of titulos) {
+      try {
+        const bytes = await rel._extratoTituloPdfBytes(cid, t);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        a.download = "Extrato " + t + ".pdf";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      } catch (e) { falhas.push(t); }
+    }
+    if (bt) { bt.disabled = false; bt.textContent = "Baixar extratos"; }
+    if (falhas.length) alert("Não consegui baixar o extrato do título " + falhas.join(", ") + ".");
+  },
+  async cienteMarcar(chave) {
+    const id = decodeURIComponent(chave);
+    const bt = document.getElementById("pci-ok-" + chave);
+    const msg = document.getElementById("pci-msg-" + chave);
+    if (bt) { bt.disabled = true; bt.textContent = "Registrando…"; }
+    try {
+      const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "permutaCiente", id }) });
+      const d = await resp.json().catch(() => ({}));
+      if (!resp.ok || !d.ok) throw new Error(d.error || "Não consegui registrar.");
+      if (msg) { msg.className = "pci-msg is-ok"; msg.textContent = "Registrado nas ocorrências do cliente."; }
+      if (bt) bt.remove();
+      setTimeout(() => { this._cienteRows = (this._cienteRows || []).filter((x) => String(x.id) !== id); this.repintarCiente(); }, 1500);
+    } catch (e) {
+      if (bt) { bt.disabled = false; bt.textContent = "Tentar de novo"; }
+      if (msg) { msg.className = "pci-msg is-erro"; msg.textContent = (e && e.message) || "Falha."; }
+    }
+  },
+  previaPopupCiente() {
+    this.abrirPopupCiente([{ id: "previa", tipo: "distrato", cliente: "CLIENTE EXEMPLO", titulo: "17183", unidade: "U-14100-B-02",
+      permuta: { tituloDistratado: "17183", movimentadoEm: new Date().toISOString(), origemBaixa: "sienge", emailEnviadoEm: new Date().toISOString(), emailPara: "cliente", extratosAnexados: 2,
+        parcelas: [{ titulo: "18200", parcela: "5", vencimento: "2027-01-10", abatido: 1030 }, { titulo: "18200", parcela: "6", vencimento: "2027-02-10", abatido: 600, parcial: true, novoValor: 430 }] } }], true);
+  },
+
+  /** Distrato assinado por todos na Clicksign: grava o PDF assinado nos anexos da unidade (uma vez só). */
+  unidadeDoRegistro(r) {
+    const u = String((r && r.unidade) || "").trim().replace(/^Quadra-Lote:\s*/i, "");
+    const cc = this.centroDe(r);
+    if (/^U-\d+/i.test(u)) {
+      const rest = u.replace(/^U-/i, "");
+      return cc && rest.indexOf(cc + "-") === 0 ? rest.slice(cc.length + 1) : rest.split("-").slice(1).join("-");
+    }
+    return u.indexOf(" - ") >= 0 ? u.split(" - ").slice(1).join(" - ").trim() : u;
+  },
+  async anexarAssinados() {
+    if (this._anexandoAssinados || !window.DadosCobranca || typeof window.anexosUploadUnitAttachment !== "function") return;
+    const eu = this.eu();
+    const principal = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+    if (!eu.userEmail && !principal) return;
+    this._anexandoAssinados = true;
+    try {
+      let rows = [];
+      try { rows = await window.DadosCobranca.tabela(this.COL).listar({ filtros: [["tipo", "eq", "distrato"], ["extra->clicksign->>envelopeId", "not.is", "null"]] }); } catch (e) { return; }
+      const lista = (rows || []).filter((r) => r && r.clicksign && r.clicksign.envelopeId && this.csFechado(r.clicksign) && !r.anexoAssinadoEm
+        && (principal || String(r.userEmail || "").toLowerCase() === eu.userEmail));
+      for (const r of lista) {
+        try {
+          const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "arquivo", envelopeId: r.clicksign.envelopeId, qual: "signed" }) });
+          if (!resp.ok) continue;
+          const bytes = await resp.arrayBuffer();
+          const titulo = String(r.titulo || "").replace(/\D/g, "");
+          const tag = typeof window.anexosResolveTagName === "function" ? await window.anexosResolveTagName(["DISTRATO ASSINADO", "DISTRATO"]) : "DISTRATO";
+          const out = await window.anexosUploadUnitAttachment({
+            file: new File([bytes], "Distrato assinado " + titulo + ".pdf", { type: "application/pdf" }),
+            tagLabel: tag, sale: { id: titulo, receivableBillId: titulo }, unitName: this.unidadeDoRegistro(r),
+            costCenterId: this.centroDe(r), context: "distrato-assinado"
+          });
+          await window.DadosCobranca.tabela(this.COL).gravar(r.id, { anexoAssinadoEm: new Date().toISOString(), anexoAssinadoArquivo: (out && out.fileName) || "" }, { merge: true });
+        } catch (e) { console.warn("[distrato] anexo assinado", e); }
+      }
+    } finally {
+      this._anexandoAssinados = false;
+    }
+  },
+
   previaPopupPermuta() {
     const lista = [{ id: "previa", tipo: "distrato", cliente: "CLIENTE EXEMPLO", titulo: "17183", unidade: "Quadra-Lote: 12-08",
       clicksign: { grupo1Em: new Date().toISOString(), pessoas: [{ nome: "CLIENTE EXEMPLO", papel: "Comprador", situacao: "assinou" }, { nome: "CÔNJUGE EXEMPLO", papel: "Cônjuge", situacao: "assinou" }] },
@@ -2101,6 +2298,7 @@ window.PopupPrevias = window.PopupPrevias || {};
 window.PopupPrevias["documentos"] = function () { DocAssinaturaApp.previaAlertaPendentes(); };
 window.PopupPrevias["baixa-documentos"] = function () { DocAssinaturaApp.previaPopupBaixas(); };
 window.PopupPrevias["permuta-transferencia"] = function () { DocAssinaturaApp.previaPopupPermuta(); };
+window.PopupPrevias["permuta-concluida"] = function () { DocAssinaturaApp.previaPopupCiente(); };
 
 document.addEventListener("tabChanged", (e) => {
   if (e.detail === "relacionamento_assinaturas") DocAssinaturaApp.abrir();
@@ -2123,7 +2321,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!app._timerCs) app._timerCs = setInterval(() => { app.avisarClicksign(); if (document.getElementById("docs-ass-body") && document.getElementById("docs-ass-body").offsetParent) app.lerClicksign(); }, 60 * 1000);
     // 15/12/2026: distrato permuta com os clientes já assinados → transferência de valores (ADMINISTRADOR PRINCIPAL).
     app.avisarTransferenciaPermuta();
-    if (!app._timerBaixa) app._timerBaixa = setInterval(() => { app.avisarBaixasAdmin(); app.avisarTransferenciaPermuta(); }, 5 * 60 * 1000);
+    // 20/12/2026: quem gerou o distrato permuta é avisado quando as baixas terminam; distrato assinado vai para a unidade.
+    app.avisarPermutaConcluida();
+    app.anexarAssinados();
+    if (!app._timerBaixa) app._timerBaixa = setInterval(() => { app.avisarBaixasAdmin(); app.avisarTransferenciaPermuta(); app.avisarPermutaConcluida(); app.anexarAssinados(); }, 5 * 60 * 1000);
   };
   setTimeout(tentar, 2500);
 });

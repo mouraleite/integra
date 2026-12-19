@@ -67,6 +67,10 @@ async function runDistratoFollowup() {
   // 12/12/2026: envelopes da Clicksign ainda abertos (reserva caso a notificação não chegue).
   try { out.clicksign = await require("../../lib/clicksign-acompanha").atualizarAbertos({ tabela: docs }); }
   catch (e) { out.clicksign = { erro: String((e && e.message) || e).slice(0, 160) }; }
+  // 20/12/2026: distrato permuta: confere no Sienge (só leitura) se as parcelas do outro título já foram baixadas;
+  // se sim, conclui (e-mail ao cliente com cópia para quem gerou e ocorrência) e quem gerou recebe o pop-up.
+  try { out.permuta = await require("../../lib/distrato-permuta-email").conferirPendentes({ tabela: docs, siengeFetch: siengePorCaminho }); }
+  catch (e) { out.permuta = { erro: String((e && e.message) || e).slice(0, 160) }; }
   return out;
 }
 

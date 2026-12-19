@@ -322,6 +322,16 @@ const AlertasPopupApp = {
         <p style="color:#64748b;font-size:0.82rem;">Na tela real há a tabela das parcelas e o botão Baixas feitas.</p>`
     },
     {
+      id: "permuta-concluida",
+      nome: "Distrato permuta: baixas concluídas (quem gerou)",
+      quando: "No login e a cada 5 minutos, quando as baixas de um distrato permuta que a pessoa gerou foram concluídas (Baixas feitas pelo administrador ou conferência automática no Sienge) e ela ainda não marcou Cliente avisado. Fechar esconde até a próxima entrada.",
+      logica: "O Integra confere no Sienge (só leitura), na rotina das 7h e quando os pop-ups de permuta abrem, se o título distratado foi baixado e as parcelas do outro título ficaram zeradas (ou com o resíduo da parcial). Confirmado, manda o e-mail ao cliente pela caixa recebimentos@ com os extratos e cópia para quem gerou o distrato, e grava a ocorrência. Quem gerou recebe o pop-up com as parcelas baixadas, o botão Baixar extratos e o botão Cliente avisado, que grava outra ocorrência.",
+      quem: "Quem gerou o distrato permuta.",
+      titulo: "Baixas concluídas: avise o cliente",
+      corpo: `<div class="apa-item"><strong>Distrato permuta · CLIENTE EXEMPLO · título 17183</strong><span>Baixado: título 18200 parcelas 5 e 6</span><span>E-mail enviado ao cliente com cópia para você</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Baixar extratos e Cliente avisado.</p>`
+    },
+    {
       id: "titulos-monitorados",
       nome: "Título acompanhado vencido",
       quando: "No login, depois que a fila do dia carrega, enquanto o título tiver parcela vencida. Uma vez por pessoa e por dia, ao fechar.",

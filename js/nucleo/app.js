@@ -28486,6 +28486,7 @@ window.distratoConferido = async function() {
     occ = await window.registrarOcorrenciaDocumentoGerado({
       customerId: c.customerId, titulo: a.titulo, prefixo: "distrato-doc-", bytes: c.bytes, nomeArquivo: a.nomeArquivo,
       texto: "Distrato gerado e conferido por " + (user.name || user.email || "—") + " - título " + (a.titulo || "—") + (a.unidade ? ", unidade " + a.unidade : "") + "."
+        + (c.cnd ? (c.cnd.dispensada ? "\nCND dispensada: " + (c.cnd.motivo || "obra em andamento") + "." : "\nCND anexada na unidade: " + (c.cnd.cnd || "arquivo") + (c.cnd.associacao ? "; CND da associação: " + c.cnd.associacao : "") + ".") : "")
         + (c.csLigada ? "\nSegue para assinatura na Clicksign." : "")
     });
   } catch (e) { console.warn("[distrato] ocorrência", e); }
@@ -34402,6 +34403,103 @@ function upgradeDistratoClauses(text) {
   return s;
 }
 
+/* 20/12/2026: CND exigida ao gerar o distrato. Mesma regra do Cancelar contrato (window.cancelamentoExigencias):
+   obra em andamento dispensa a CND (e, com a chave de Engenharia, também a da associação); loteamento fechado pede a
+   CND da associação. Extrato ou boleto de IPTU no lugar da CND: pede a certidão da prefeitura. Os arquivos sobem na
+   unidade com as tags do cancelamento antes do termo. Devolve o resumo para o registro, ou null se o operador fechar. */
+window.distratoPedirCnd = async function() {
+  const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
+  const unit = (sale.unitId && window.AppState && AppState.units && AppState.units[sale.unitId]) || {};
+  const cc = String((unit.costCenterId || unit.enterpriseId) || sale.costCenterId || sale.enterpriseId || "").split(",")[0].trim();
+  const unitName = String(unit.name || unit.unitName || sale.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim();
+  if (typeof window.cancelamentoExigencias !== "function") return { dispensada: true, motivo: "regra indisponível" };
+  try { if (typeof window.cancelamentoCarregarPrevisaoObras === "function") await window.cancelamentoCarregarPrevisaoObras(); } catch (e) {}
+  const exig = window.cancelamentoExigencias({ costCenterId: cc, unitName: unitName });
+  const precisaCnd = !exig.cndDispensada;
+  const precisaAssoc = !!(exig.loteamentoFechado && !exig.obraAndamento);
+  const motivoDisp = exig.obraAndamento ? "Obra em andamento (Engenharia)" : (exig.obraNaoTerminou ? "Obra em andamento até " + String(exig.fimObraCliente || "").split("-").reverse().join("/") : "");
+  if (!precisaCnd && !precisaAssoc) return { dispensada: true, motivo: motivoDisp };
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  return new Promise((resolve) => {
+    const antigo = document.getElementById("dist-cnd-pop");
+    if (antigo) antigo.remove();
+    const pop = document.createElement("div");
+    pop.id = "dist-cnd-pop";
+    pop.setAttribute("role", "dialog");
+    pop.style.cssText = "position:fixed;inset:0;z-index:2147482996;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    const campo = (id, rot, dica) => `<label style="display:flex;flex-direction:column;gap:4px;font-size:0.8rem;font-weight:700;color:#334155;">${rot}<input type="file" id="${id}" accept="application/pdf,image/*" class="form-control"><span style="font-weight:400;color:#64748b;font-size:0.76rem;">${dica}</span></label>`;
+    pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:min(560px,96vw);box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <h2 style="margin:0;font-size:1.05rem;color:#105436;">Documentos do lote para o distrato</h2>
+          <button type="button" class="btn btn-fechar" id="dist-cnd-fechar">Fechar</button>
+        </div>
+        <p style="margin:0;color:#64748b;font-size:0.82rem;">Unidade ${esc(unitName || "—")}${cc ? " · centro de custo " + esc(cc) : ""}. Os arquivos sobem no cadastro da unidade antes do termo.</p>
+        ${precisaCnd ? campo("dist-cnd-file", "CND da prefeitura", "Se o arquivo for extrato ou boleto de IPTU, o Integra pede também a certidão em PDF.") : `<p style="margin:0;font-size:0.82rem;color:#166534;background:#f0fdf4;border-radius:8px;padding:8px 10px;">CND dispensada: ${esc(motivoDisp)}.</p>`}
+        <div id="dist-cnd-cert"></div>
+        ${precisaAssoc ? campo("dist-assoc-file", "CND da associação", "Loteamento fechado: anexe a CND da associação.") : ""}
+        <div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;">
+          <span id="dist-cnd-aviso" style="flex:1;font-size:0.8rem;color:#64748b;"></span>
+          <button type="button" class="btn btn-primary" id="dist-cnd-seguir">Continuar</button>
+        </div>
+      </div>`;
+    document.body.appendChild(pop);
+    const aviso = pop.querySelector("#dist-cnd-aviso");
+    const falha = (t) => { aviso.style.color = "#b91c1c"; aviso.textContent = t; };
+    const arq = (id) => { const el = pop.querySelector("#" + id); return el && el.files && el.files[0] ? el.files[0] : null; };
+    const classificar = async (file) => {
+      try { return window.FollowupCndApp && typeof FollowupCndApp.classificarArquivo === "function" ? await FollowupCndApp.classificarArquivo(file) : { certidao: true, rotulo: "documento" }; }
+      catch (e) { return { certidao: false, rotulo: "documento não lido" }; }
+    };
+    pop.querySelector("#dist-cnd-fechar").addEventListener("click", () => { pop.remove(); resolve(null); });
+    const btn = pop.querySelector("#dist-cnd-seguir");
+    btn.addEventListener("click", async () => {
+      const cnd = precisaCnd ? arq("dist-cnd-file") : null;
+      const assoc = precisaAssoc ? arq("dist-assoc-file") : null;
+      if (precisaCnd && !cnd) return falha("Anexe a CND do lote.");
+      if (precisaAssoc && !assoc) return falha("Anexe a CND da associação.");
+      btn.disabled = true;
+      aviso.style.color = "#475569";
+      let certidao = null, classeCnd = null;
+      if (cnd) {
+        aviso.textContent = "Lendo a CND…";
+        classeCnd = await classificar(cnd);
+        if (!classeCnd.certidao) {
+          const box = pop.querySelector("#dist-cnd-cert");
+          if (!pop.querySelector("#dist-cert-file")) {
+            box.innerHTML = campo("dist-cert-file", "Certidão da prefeitura (PDF)", "O arquivo anexado é " + esc(classeCnd.rotulo || "outro documento") + ". Anexe a certidão negativa da prefeitura.");
+            btn.disabled = false;
+            return falha("O arquivo não é a certidão da prefeitura. Anexe a certidão em PDF.");
+          }
+          certidao = arq("dist-cert-file");
+          if (!certidao) { btn.disabled = false; return falha("Anexe a certidão da prefeitura em PDF."); }
+          aviso.textContent = "Lendo a certidão…";
+          const cl = await classificar(certidao);
+          if (!cl.certidao) { btn.disabled = false; return falha("Não reconheci uma certidão de prefeitura neste PDF. Envie a certidão com texto selecionável."); }
+        }
+      }
+      try {
+        const subir = async (file, tags, ctx, rot) => {
+          aviso.textContent = "Enviando " + rot + " para a unidade…";
+          const tag = typeof window.anexosResolveTagName === "function" ? await window.anexosResolveTagName(tags) : tags[0];
+          await window.anexosUploadUnitAttachment({ file: file, tagLabel: tag, sale: sale, unitName: unitName, costCenterId: cc, context: ctx });
+        };
+        if (cnd && certidao) {
+          await subir(cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "distrato-iptu", "o extrato de IPTU");
+          await subir(certidao, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a certidão");
+        } else if (cnd) {
+          await subir(cnd, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a CND");
+        }
+        if (assoc) await subir(assoc, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "distrato-associacao", "a CND da associação");
+      } catch (e) {
+        btn.disabled = false;
+        return falha("Não consegui gravar na unidade: " + ((e && e.message) || e) + ". O distrato não foi gerado.");
+      }
+      pop.remove();
+      resolve({ dispensada: !precisaCnd, motivo: precisaCnd ? "" : motivoDisp, cnd: (certidao || cnd) ? (certidao || cnd).name : "", associacao: assoc ? assoc.name : "", em: new Date().toISOString() });
+    });
+  });
+};
+
 window.generateDistratoPDF = async function generateDistratoPDF() {
   try {
   const results = AppState.currentDistratoResult;
@@ -34438,6 +34536,22 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
   }
 
   const isPermuta = !!(results.isPermuta || (document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked));
+  // 20/12/2026: distrato permuta só sai com as parcelas abatidas escolhidas na negociação (o resumo vai gravado no
+  // documento e o ADMINISTRADOR PRINCIPAL não precisa montar nada). Permuta para lote disponível não abate parcelas.
+  if (isPermuta && !(results.permutaNovoLote || (typeof distPermutaNovoLoteCalc === "function" && distPermutaNovoLoteCalc()))) {
+    let resPerm = null;
+    try { resPerm = window.distratoPermutaResumo ? window.distratoPermutaResumo() : null; } catch (e) { resPerm = null; }
+    if (!resPerm) {
+      alert("Escolha na negociação as parcelas que serão abatidas antes de gerar o distrato permuta.\n\nO resumo com o cálculo e as parcelas a baixar vai gravado junto com o distrato.");
+      return;
+    }
+  }
+  // 20/12/2026: CND do lote antes do termo (mesma regra do Cancelar contrato: obra em andamento dispensa).
+  let distCnd = null;
+  if (typeof window.distratoPedirCnd === "function") {
+    distCnd = await window.distratoPedirCnd();
+    if (!distCnd) return;
+  }
   const comissaoEl = document.getElementById("dist-comissao");
   const comissaoAplicavel = comissaoEl && !comissaoEl.disabled && !isPermuta;
 
@@ -34854,6 +34968,13 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       arquivo: docTitle || "Distrato",
       centroId: ccDist
     });
+    if (distCnd && distRegistro && window.DadosCobranca) {
+      Promise.resolve(distRegistro).then((row) => {
+        if (!row || !row.id || String(row.id).indexOf("local-") === 0) return;
+        row.cnd = distCnd;
+        return window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, { cnd: distCnd }, { merge: true });
+      }).catch((e) => console.warn("[distrato] cnd no registro", e));
+    }
     // 18/12/2026: a permuta e o resumo das parcelas ficam gravados já no registro, com ou sem Clicksign:
     // o pop-up do ADMINISTRADOR PRINCIPAL abre quando o distrato é efetivado no Sienge ou assinado.
     const resDist = (window.AppState && AppState.currentDistratoResult) || {};
@@ -34861,16 +34982,28 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     if (ehPermuta && distRegistro && window.DadosCobranca) {
       let resumoPermuta = null;
       try { resumoPermuta = window.distratoPermutaResumo ? window.distratoPermutaResumo() : null; } catch (e) { resumoPermuta = null; }
-      Promise.resolve(distRegistro).then((row) => {
-        if (!row || !row.id || String(row.id).indexOf("local-") === 0) return;
-        const extra = resumoPermuta ? { isPermuta: true, permuta: resumoPermuta } : { isPermuta: true };
-        Object.assign(row, extra);
-        return window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, extra, { merge: true });
-      }).catch((e) => console.warn("[distrato] permuta no registro", e));
+      // 20/12/2026: espera o registro e grava o resumo; se falhar, tenta mais uma vez e avisa o operador.
+      try {
+        const row = await Promise.resolve(distRegistro);
+        if (row && row.id && String(row.id).indexOf("local-") !== 0) {
+          const extra = resumoPermuta ? { isPermuta: true, permuta: resumoPermuta } : { isPermuta: true };
+          Object.assign(row, extra);
+          const T = window.DadosCobranca.tabela("relacionamento_docs_assinatura");
+          try { await T.gravar(row.id, extra, { merge: true }); }
+          catch (e1) {
+            await new Promise((r) => setTimeout(r, 1500));
+            try { await T.gravar(row.id, extra, { merge: true }); }
+            catch (e2) { alert("O distrato foi gerado, mas o resumo da permuta não foi gravado. Gere de novo ou avise o administrador. (" + ((e2 && e2.message) || e2) + ")"); }
+          }
+        }
+      } catch (e) { console.warn("[distrato] permuta no registro", e); }
     }
   }
+  // 20/12/2026: com a assinatura digital ligada no distrato, a unidade no Sienge recebe só o PDF assinado por todos
+  // (DocAssinaturaApp.anexarAssinados, quando a Clicksign conclui). Sem a Clicksign, o PDF gerado vai como antes.
+  const distAnexoSoAssinado = !!(window.DocAssinaturaEnvio && typeof window.DocAssinaturaEnvio.disponivel === "function" && window.DocAssinaturaEnvio.disponivel("distrato"));
   try {
-    if (typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {
+    if (!distAnexoSoAssinado && typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {
       const nomeArq = distNomeArq;
       const bytes = await baixarHtmlComoPdf(docHtml, nomeArq, { devolver: true });
       distBytes = bytes;
@@ -34902,6 +35035,7 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
     const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
     window._distratoConferir = {
+      cnd: distCnd,
       csLigada,
       bytes: distBytes,
       customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
