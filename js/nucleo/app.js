@@ -28567,6 +28567,7 @@ let g_distBills = [];
 async function showDistratoView(customer, sale, bills) {
   g_distCustomer = customer;
   g_distSale = sale;
+  window.__distValDigitado = null;
   g_distBills = bills;
 
   if (sale && sale.id) {
@@ -29294,6 +29295,7 @@ function calculateDistrato() {
   const restituicaoLiquida = Math.max(0, restituicaoTotal - outrasDeducoes);
 
 window.handleCustomPctInput = function() {
+  window.__distValDigitado = null;
   const totalPaid = g_distSale.calculatedTotalPaid || 0;
   let pct = Number(document.getElementById("dist-restitution-pct").value) || 0;
   if (pct > 100) {
@@ -29330,6 +29332,7 @@ window.handleCustomValInput = function() {
   if (totalPaid > 0 && valNum > totalPaid) {
     valNum = totalPaid;
   }
+  window.__distValDigitado = valNum;
 
   valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   
@@ -29354,6 +29357,12 @@ window.selectDistratoOption = function(id, val) {
 };
 
 window.handleDistratoChoiceChange = function() {
+  window.__distValDigitado = null;
+  calculateDistrato();
+};
+
+// Ao sair do campo Valor (R$): aplica piso (Lei) e teto e reescreve o campo.
+window.handleCustomValBlur = function() {
   calculateDistrato();
 };
 
@@ -29486,14 +29495,28 @@ window.handleDistratoChoiceChange = function() {
     if (pctContainer) pctContainer.style.display = "none";
   } else {
     // Abaixo de 35% ou 55% não pede aprovação. O piso é a Lei do Distrato e o teto é o máximo configurado.
-    restitutionPct = Number(pctEl && pctEl.value) || 0;
-    if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
-    if (restitutionPct > 100) restitutionPct = 100;
-    if (tetoPersonalizado > 0 && restitutionPct > tetoPersonalizado) restitutionPct = tetoPersonalizado;
-    if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
-    let valNum = window.distratoAlcadaLiquida(totalPaid * (restitutionPct / 100));
-    if (valNum + 0.009 < leiRefund) valNum = leiRefund;
-    if (valEl) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const valDigitado = window.__distValDigitado;
+    const digitandoValor = !!valEl && document.activeElement === valEl;
+    let valNum;
+    if (valDigitado != null && Number.isFinite(valDigitado) && totalPaid > 0) {
+      // Valor (R$) digitado: o % sai do valor.
+      const tetoVal = Math.max(leiRefund, totalPaid * ((tetoPersonalizado > 0 ? Math.min(tetoPersonalizado, 100) : 100) / 100) - despesasInformadas);
+      valNum = Math.min(Math.max(valDigitado, leiRefund), tetoVal);
+      restitutionPct = ((valNum + despesasInformadas) / totalPaid) * 100;
+      if (!digitandoValor) {
+        window.__distValDigitado = valNum;
+        if (valEl) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+    } else {
+      restitutionPct = Number(pctEl && pctEl.value) || 0;
+      if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
+      if (restitutionPct > 100) restitutionPct = 100;
+      if (tetoPersonalizado > 0 && restitutionPct > tetoPersonalizado) restitutionPct = tetoPersonalizado;
+      if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
+      valNum = window.distratoAlcadaLiquida(totalPaid * (restitutionPct / 100));
+      if (valNum + 0.009 < leiRefund) valNum = leiRefund;
+      if (valEl && !digitandoValor) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
     negotiatedRefund = valNum;
     if (pctEl) pctEl.value = Number(restitutionPct).toFixed(1);
     if (rangeEl) rangeEl.value = Number(restitutionPct).toFixed(1);
