@@ -14,8 +14,9 @@
   async function lerCfg(chave) {
     let v;
     if (window.DadosNucleo && typeof window.DadosNucleo.lerConfiguracao === "function") {
-      const l = await window.DadosNucleo.lerConfiguracao(chave); // devolve a linha { valor, atualizado_em }
-      v = l ? l.valor : null;
+      // 19/12/2026: a versão pública já devolve o valor (texto JSON ou objeto), sem o envelope { valor }.
+      v = await window.DadosNucleo.lerConfiguracao(chave);
+      if (v && typeof v === "object" && !Array.isArray(v) && "valor" in v && "atualizado_em" in v) v = v.valor;
     } else {
       const r = await window.sb.from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
       if (r.error) throw new Error(r.error.message);
