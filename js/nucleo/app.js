@@ -29362,6 +29362,23 @@ window.handleDistratoChoiceChange = function() {
 };
 
 // Ao sair do campo Valor (R$): aplica piso (Lei) e teto e reescreve o campo.
+(function() {
+  const ligar = () => {
+    const v = document.getElementById("dist-restitution-val");
+    if (!v || v._colarOk) return;
+    v._colarOk = true;
+    v.addEventListener("paste", function(e) {
+      const n = window.parseValorColado((e.clipboardData || window.clipboardData).getData("text"));
+      e.preventDefault();
+      if (n == null) return;
+      this.value = Math.max(0, n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      window.handleCustomValInput();
+    });
+    v.addEventListener("focus", function() { try { this.select(); } catch (_) {} });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
+})();
+
 window.handleCustomValBlur = function() {
   calculateDistrato();
 };
@@ -60143,6 +60160,28 @@ window.enviarParaJuridico = async function(customerId, saleId) {
 // Máscara de Moeda pt-BR para campos do Distrato
 // -------------------------------------------------------
 
+// Converte um valor colado ("R$ 1.234,56", "1234,56", "1,234.56", "1500", "1500.5") em número.
+window.parseValorColado = function(txt) {
+  let t = String(txt || "").replace(/[^\d.,-]/g, "");
+  if (!t) return null;
+  const neg = t.indexOf("-") === 0; t = t.replace(/-/g, "");
+  const lc = t.lastIndexOf(","), ld = t.lastIndexOf(".");
+  const dec = Math.max(lc, ld);
+  let n;
+  if (dec < 0) n = Number(t);
+  else {
+    const sep = t[dec];
+    const casas = t.length - dec - 1;
+    const outros = (t.match(sep === "," ? /,/g : /\./g) || []).length;
+    // "1.500" ou "1,500" (3 casas, um separador só) é milhar quando o outro separador não aparece.
+    const ehMilhar = casas === 3 && outros === 1 && t.indexOf(sep === "," ? "." : ",") < 0 && sep === ".";
+    if (ehMilhar || outros > 1 && casas === 3) n = Number(t.replace(/[.,]/g, ""));
+    else n = Number(t.slice(0, dec).replace(/[.,]/g, "") + "." + t.slice(dec + 1));
+  }
+  if (!Number.isFinite(n)) return null;
+  return Math.round((neg ? -n : n) * 100) / 100;
+};
+
 function applyDistratoCurrencyMask() {
   // Formata enquanto o usuário digita
   function maskCurrencyInput(el) {
@@ -60176,8 +60215,10 @@ function applyDistratoCurrencyMask() {
 
     el._currencyKeydownHandler = function(e) {
       // Permitir: backspace, delete, tab, arrows, home, end
-      const allowed = ['Backspace','Delete','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'];
+      const allowed = ['Backspace','Delete','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter'];
       if (allowed.includes(e.key)) return;
+      // Ctrl/Cmd + C, V, X, A, Z: copiar, colar, recortar, selecionar tudo, desfazer.
+      if (e.ctrlKey || e.metaKey) return;
       // Só deixar dígitos
       if (!/^[0-9]$/.test(e.key)) {
         e.preventDefault();
@@ -60188,6 +60229,18 @@ function applyDistratoCurrencyMask() {
     el.removeAttribute('oninput');
     el.addEventListener('keydown', el._currencyKeydownHandler);
     el.addEventListener('input', el._currencyMaskHandler);
+    if (!el._currencyPasteHandler) {
+      el._currencyPasteHandler = function(e) {
+        const txt = (e.clipboardData || window.clipboardData) ? (e.clipboardData || window.clipboardData).getData('text') : '';
+        const n = window.parseValorColado(txt);
+        e.preventDefault();
+        if (n == null) return;
+        this.value = Math.max(0, n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        calculateDistrato();
+      };
+      el.addEventListener('paste', el._currencyPasteHandler);
+      el.addEventListener('focus', function() { try { this.select(); } catch (_) {} });
+    }
 
     // Inicializar com 0,00 se ainda for "0"
     if (el.value === '0' || el.value === '') {
