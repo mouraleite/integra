@@ -38,7 +38,8 @@
     distrato: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
     aditamento: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
     // 19/12/2026: o Anuente já assina pela empresa; as 2 testemunhas (escolhidas ao gerar) assinam por último.
-    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 1, 5], ["Testemunha", 2, 2], ["Testemunha", 2, 2]]
+    // 20/12/2026: 3 grupos: cedente e cessionário, depois o anuente, por último as testemunhas.
+    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]]
   };
   /* 12/12/2026: "Cliente" já traz o cônjuge e os demais compradores do documento (e os cônjuges deles).
      A linha "Cônjuge" só aparece em configurações antigas que já a tinham. Tag do Sienge escolhida numa lista. */
