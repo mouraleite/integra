@@ -6246,62 +6246,25 @@ body.fc-nome-dragging * {
 
 .spin { animation: spin 0.8s linear infinite; }
 .com-dash { max-width: 1480px; margin: 0 auto; padding: 8px 4px 24px; }
-.com-dash-head {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
+/* 09/12/2026: barra de filtros única do Dashboard Comercial — tudo com 40px, alinhado pela base */
+.com-dash-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .com-dash-head[hidden] { display: none !important; }
-.com-dash-filters { display: flex; align-items: flex-end; gap: 12px; flex-wrap: nowrap; min-width: 0; }
-.com-dash-filters label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: #64748b;
-  text-transform: uppercase;
-}
-.com-dash-filters select {
-  min-width: 90px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #fff;
-  font-weight: 600;
-}
-.com-dash-filters .btn { height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; }
-.com-month-squares { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
-.com-month-filter-label {
-  display: block;
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: #64748b;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.com-month-squares-row {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.com-month-squares-grid {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow-x: auto;
-}
+.com-barra { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 14px; }
+.com-campo { display: flex; flex-direction: column; gap: 6px; margin: 0; position: relative; }
+.com-campo > span, .com-barra .ml-sel > label { font-size: .72rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: .02em; }
+.com-campo select { height: 40px; box-sizing: border-box; min-width: 96px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-weight: 600; font-size: .88rem; color: #0f172a; }
+.com-periodo-btn { height: 40px; box-sizing: border-box; min-width: 150px; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-weight: 600; font-size: .88rem; color: #0f172a; cursor: pointer; white-space: nowrap; }
+.com-periodo-btn:hover, .com-periodo-btn[aria-expanded="true"] { border-color: #105436; }
+.com-periodo-btn svg { width: 16px; height: 16px; color: #105436; flex-shrink: 0; }
+.com-periodo-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 1300; width: 280px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 24px rgba(15,23,42,.14); padding: 10px; }
+.com-periodo-atalhos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.com-periodo-atalhos button { height: 32px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; color: #105436; font-weight: 700; font-size: .72rem; cursor: pointer; white-space: nowrap; }
+.com-periodo-atalhos button:hover { background: #ecfdf5; border-color: #105436; }
+.com-periodo-meses { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.com-periodo-dica { margin: 8px 0 0; font-size: .7rem; color: #64748b; }
 .com-month-sq {
-  flex: 0 0 38px;
-  width: 38px;
-  height: 36px;
+  width: 100%;
+  height: 34px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   background: #fff;
@@ -6330,21 +6293,21 @@ body.fc-nome-dragging * {
   cursor: not-allowed;
   background: #f8fafc;
 }
-.com-month-squares-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex: 0 0 auto;
-}
-.com-month-squares-actions .ml-emp-filter-all,
-.com-month-squares-actions .ml-emp-filter-none {
-  flex: 0 0 auto;
-  height: 36px;
-  padding: 0 12px;
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-.com-month-squares-row .btn { flex: 0 0 auto; height: 36px; }
+.com-barra-acoes { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
+.com-barra-acoes .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap; }
+.com-barra-acoes .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+.com-config { position: relative; }
+.com-config-btn { width: 40px; padding: 0 !important; }
+.com-config-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 1300; min-width: 240px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 24px rgba(15,23,42,.14); padding: 6px; display: flex; flex-direction: column; }
+.com-config-menu[hidden] { display: none; }
+.com-config-menu button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 9px 10px; border: 0; border-radius: 6px; background: none; color: #1c2e24; font-size: .84rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.com-config-menu button:hover { background: #e7f6ee; color: #0f3d27; }
+.com-config-menu svg { width: 16px; height: 16px; color: #105436; }
+.com-ativos { display: flex; align-items: center; gap: 12px; min-height: 26px; padding: 0 4px; }
+.com-ativos-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; font-size: .76rem; }
+.com-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; background: #e7f6ee; color: #105436; font-weight: 700; }
+.com-chip--fixo { background: #f1f5f9; color: #334155; }
+.com-chip button { border: 0; background: none; color: #105436; font-weight: 800; cursor: pointer; padding: 0 0 0 2px; font-size: .9rem; line-height: 1; }
 .com-kpi-split {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -6714,7 +6677,6 @@ body.fc-nome-dragging * {
 .com-chart-tip-more { font-size: 0.72rem; color: #64748b; margin-top: 6px; }
 @media (max-width: 1100px) {
   .com-dash-kpis { grid-template-columns: 1fr 1fr; }
-  .com-dash-filters { flex-wrap: wrap; }
 }
 @media (max-width: 720px) {
   .com-dash-kpis { grid-template-columns: 1fr; }
@@ -13903,17 +13865,13 @@ div.cem-previa { white-space: normal; }
 .est-load-cell { padding: 30px 0 !important; background: #fff; }
 
 /* 07/12/2026: Dashboard Comercial — filtros Cidade / Empreendedor / Origem e cartão Vendas por distrato */
-.com-filtros-extra { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; align-items:end; margin-top:10px; }
-.com-filtros-extra .ml-sel { width:100% !important; }
+.com-filtros-extra { display:flex; align-items:flex-end; gap:12px; flex:1 1 520px; min-width:0; }
+.com-filtros-extra .ml-sel { flex:1 1 0; min-width:150px; width:auto !important; }
 .com-filtros-extra .ml-sel input { height:40px; box-sizing:border-box; }
-.com-f-origem { display:flex; flex-direction:column; gap:4px; font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase; }
-.com-f-origem select { height:40px; box-sizing:border-box; text-transform:none; }
-.com-f-limpar { height:40px; justify-self:start; }
 .com-kpi--rel { border-top-color:#475569; }
 .com-kpi--rel .com-kpi-val { color:#475569; }
 .com-kpi--neutro { border-top-color:#475569; }
 .com-kpi--neutro .com-kpi-val { color:#334155; }
-@media (max-width: 1100px) { .com-filtros-extra { grid-template-columns:1fr 1fr; } }
 
 /* 07/12/2026: Dashboard Comercial — abas Vendas, Distratos e Estoque */
 .com-dash-kpis--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -13938,7 +13896,6 @@ div.cem-previa { white-space: normal; }
 .com-dis-lista { max-height: 520px; }
 .com-link { background: none; border: 0; padding: 0; color: #105436; font-weight: 700; text-decoration: underline; cursor: pointer; font-size: inherit; }
 @media (max-width: 1280px) { .com-dis-grid { grid-template-columns: 1fr; } }
-.com-f-lotes { text-transform: none; font-size: .72rem; align-self: flex-start; margin-top: 2px; }
 .com-tag { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:6px; background:#fff3e8; color:#c2410c; font-size:.66rem; font-weight:700; }
 .com-pot-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
 @media (max-width: 1280px) { .com-pot-grid { grid-template-columns: 1fr; } }
@@ -14257,6 +14214,37 @@ div.cem-previa { white-space: normal; }
 .bp-avisos { margin: 6px 0 10px; padding-left: 18px; font-size: 0.76rem; color: #92400e; }
 .bp-avisos li { margin: 2px 0; }
 .bp-inp { width: 100%; box-sizing: border-box; height: 24px; text-align: right; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0 6px; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+/* Balanço › 7 telas das linhas (16/12/2026): um mês por coluna, nome preso ao rolar para o lado */
+.bp-lm-filtros .bp-meses button { padding: 0 9px; }
+.bp-lm-todos { display: flex; gap: 6px; align-items: flex-end; height: 40px; }
+.bp-lm-todos .bp-mini { height: 40px; display: inline-flex; align-items: center; }
+.bp-lm-exp { margin-left: auto; }
+.bp-lm-exp .btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; white-space: nowrap; }
+.bp-lm-exp .btn svg { width: 16px; height: 16px; }
+.bp-lm-scroll { max-height: 520px; }
+.bp-lm td.bp-fixa, .bp-lm th.bp-fixa { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: inset -1px 0 0 #e2e8f0; }
+.bp-lm thead th.bp-fixa { z-index: 3; background: #1b8253; }
+.bp-lm tbody tr:nth-child(even) td.bp-fixa { background: #f7faf8; }
+.bp-lm tbody tr:hover td.bp-fixa { background: #e7f6ee; }
+.bp-lm tr.bp-total td.bp-fixa { background: #105436; }
+.bp-lm tr.bp-aj td { color: #92400e; font-style: italic; }
+.bp-lm tr.bp-total td { position: sticky; bottom: 0; }
+.bp-lm tr.bp-total td.bp-fixa { z-index: 2; }
+/* Balanço › grupos que abrem (Contas a pagar por tipo) */
+.bp-lm-h4 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bp-grp-bt { display: inline-flex; gap: 6px; }
+.bp-lm tbody tr.bp-grp td { background: #e7f6ee; color: #105436; font-weight: 700; }
+.bp-lm tbody tr.bp-grp:hover td { background: #d5efe1; }
+.bp-lm tbody tr.bp-filho td.bp-fixa { padding-left: 22px; }
+.bp-seta { display: inline-block; width: 14px; color: #1b8253; }
+.bp-dist tbody tr.bp-grp td { background: #e7f6ee; color: #105436; font-weight: 700; }
+.bp-dist tbody tr.bp-filho td:first-child { padding-left: 22px; }
+.bp-obs { text-align: right; line-height: 1.5; }
+/* Balanço › barra de botões das telas (como a do aplicativo do Power BI) */
+.bp-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.bp-nav button { height: 40px; box-sizing: border-box; padding: 0 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #475569; font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.bp-nav button:hover { background: #e7f6ee; color: #0f3d27; border-color: #94d3b0; }
+.bp-nav button.is-on { background: var(--color-primary, #105436); border-color: var(--color-primary, #105436); color: #fff; }
 
 /* Caixa ML: linha "Aporte entre empresas (sem título)" dentro de Dividendos e aportes */
 .rcx-ml-tabela tr.is-aporte-emp th .rcx-ml-no,
@@ -14324,6 +14312,247 @@ tr.oan-plano-clic:hover td { background: #e7f6ee !important; }
   .ml-det-acoes .ml-det-excel { display: none; }
 }
 
+/* 09/12/2026: Dashboard Comercial numa tela — cartões mais baixos e clicáveis, gráfico e tabela lado a lado */
+.com-dash-kpis { gap: 12px; margin-bottom: 12px; }
+.com-kpi { min-height: 0; padding: 12px 16px 10px; }
+.com-kpi h4 { margin: 0 0 6px; font-size: .88rem; }
+.com-kpi-val { font-size: 1.85rem; }
+.com-kpi-comp { margin-top: 4px; font-size: .74rem; }
+.com-kpi-avg { margin-top: 6px; font-size: .7rem; }
+.com-kpi-split-lbl { margin-bottom: 3px; }
+.com-kpi.is-clicavel { cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.com-kpi.is-clicavel:hover, .com-kpi.is-clicavel:focus-visible { box-shadow: 0 4px 14px rgba(16, 84, 54, .16); transform: translateY(-1px); outline: none; }
+.com-kpi.is-clicavel h4::after { content: "ver detalhe ›"; float: right; font-size: .66rem; font-weight: 700; color: #1b8253; opacity: 0; transition: opacity .15s; }
+.com-kpi.is-clicavel:hover h4::after, .com-kpi.is-clicavel:focus-visible h4::after { opacity: 1; }
+.com-resumo-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.com-resumo-grid .com-dash-card { display: flex; flex-direction: column; min-width: 0; }
+.com-resumo-graf .com-dash-chartbox { height: 268px; }
+.com-dash-chartbox[hidden] { display: none; }
+.com-dash-card-tools { display: flex; align-items: center; gap: 10px; }
+.com-seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+.com-seg button { border: 0; background: #fff; padding: 5px 12px; font-size: .74rem; font-weight: 700; color: #475569; cursor: pointer; white-space: nowrap; }
+.com-seg button + button { border-left: 1px solid #cbd5e1; }
+.com-seg button.is-on { background: #1b8253; color: #fff; }
+.com-dash-dica { margin: 4px 0 0; font-size: .7rem; color: #94a3b8; }
+.com-resumo-prod .com-prod-scroll { max-height: none; flex: 1; }
+.com-prod-table .com-col-lupa { width: 34px; }
+.com-prod-table .com-col-prod { width: 34%; }
+.com-td-lupa, .com-th-lupa { text-align: center; padding: 0 !important; }
+.com-prod-outros td.com-prod-name { color: #64748b; font-style: italic; }
+.com-resumo-prod-pe { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: .7rem; color: #94a3b8; }
+.com-resumo-prod-pe svg { width: 12px; height: 12px; vertical-align: -2px; }
+@media (max-width: 1180px) { .com-resumo-grid { grid-template-columns: 1fr; } }
+.com-det-tipo { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: .66rem; font-weight: 800; }
+.com-det-tipo.is-venda { background: #e0e7ff; color: #1e3a8a; }
+.com-det-tipo.is-dist { background: #fee2e2; color: #b91c1c; }
+.com-tit-selo { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: .66rem; font-weight: 800; }
+.com-tit-selo.is-paga { background: #dcfce7; color: #166534; }
+.com-tit-selo.is-aberto { background: #e0e7ff; color: #1e3a8a; }
+.com-tit-selo.is-vencida { background: #fee2e2; color: #b91c1c; }
+.com-tit-selo.is-parcial { background: #fef3c7; color: #92400e; }
+.com-det-fraco { color: #94a3b8; }
+.com-config-btn { background: #fff !important; border: 1px solid #cbd5e1 !important; color: #105436 !important; }
+.com-config-btn:hover { background: #ecfdf5 !important; }
+.com-kpi-comp { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-kpi-val { font-size: 1.6rem; }
+.com-kpi-avg { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-resumo-graf .com-dash-chartbox { height: 232px; }
+
+/* 09/12/2026: abas do Dashboard Comercial numa tela — gráfico · ranking · composição (3 colunas) */
+.com-tela3 { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.com-tela3 > .com-vel-card { min-width: 0; padding: 12px 14px; }
+.com-tela3 .com-vel-card p { margin-bottom: 8px; }
+.com-tela3 .com-dash-card-head { margin-bottom: 8px; flex-wrap: wrap; align-items: center; }
+.com-tela3-graf .com-dash-chartbox { height: 250px; }
+.com-tela3-tab { max-height: none; flex: 1; }
+.com-tela3 .com-vel-planos { flex: 1; }
+.com-tela3 .com-seg { flex-wrap: wrap; }
+.com-card-pe { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: .7rem; color: #94a3b8; }
+.com-card-pe > div { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-end; }
+.com-card-pe .com-link { font-size: .74rem; }
+.com-dis-dim-nota { margin: 8px 0 6px !important; }
+.com-vel-bar.is-clicavel { cursor: pointer; border-radius: 6px; }
+.com-vel-bar.is-clicavel:hover, .com-vel-bar.is-clicavel:focus-visible { background: #e7f6ee; outline: none; }
+.com-vnd-table tr.is-clicavel { cursor: pointer; }
+.com-pot-card { box-shadow: none; border: 1px solid #e2e8f0; }
+.com-dash-kpis--5 { gap: 10px; }
+.com-dash-kpis--5 .com-kpi { padding: 10px 12px 8px; }
+.com-dash-kpis--5 .com-kpi h4 { font-size: .8rem; }
+@media (max-width: 1200px) { .com-tela3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .com-tela3 > .com-tela3-graf { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .com-tela3 { grid-template-columns: 1fr; } }
+/* 09/12/2026: 5 cartões numa linha em 1366px sem estourar a largura */
+.com-dash-kpis--5 .com-kpi { min-width: 0; overflow: hidden; }
+.com-dash-kpis--5 .com-kpi-split { gap: 4px 8px; }
+.com-dash-kpis--5 .com-kpi-split > div { min-width: 0; }
+.com-dash-kpis--5 .com-kpi-split > div + div { padding-left: 8px; }
+.com-dash-kpis--5 .com-kpi-split .com-kpi-val { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; }
+.com-dash-kpis--5 .com-kpi-comp { font-size: .66rem; }
+.com-dash-kpis--5 .com-kpi-split-lbl { font-size: .62rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-tela3-graf .com-dash-chartbox { height: 220px; }
+.com-kpi-split .com-kpi-val { font-size: 1.7rem; }
+.com-resumo-prod td, .com-resumo-prod th { white-space: nowrap; }
+.com-resumo-graf .com-dash-chartbox { height: 220px; }
+.com-tela3-t { table-layout: fixed; width: 100%; min-width: 0 !important; }
+.com-tela3-t td, .com-tela3-t th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-tela3-tab { overflow-x: hidden; }
+.com-tela3--2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.com-tela3--2 > .com-vel-card { display: flex; flex-direction: column; }
+.com-tela3 > .com-vel-card { display: flex; flex-direction: column; }
+.com-tela3 table.com-tela3-t { table-layout: fixed !important; width: 100% !important; min-width: 0 !important; }
+.com-tela3-tab { max-height: 292px; overflow-y: auto; }
+
+/* 09/12/2026: Dashboard Comercial no celular — filtros num botão, cartões 2 por linha, visuais 1 por linha */
+.com-filtros-toggle { display: none !important; }
+@media (max-width: 768px) {
+  .com-filtros-toggle { display: inline-flex !important; flex: 1; background: #fff !important; border: 1px solid #cbd5e1 !important; color: #105436 !important; }
+  .com-barra { padding: 8px 10px; gap: 8px; }
+  .com-barra > .com-campo, .com-barra > .com-filtros-extra { display: none; }
+  .com-barra.is-aberta > .com-campo, .com-barra.is-aberta > .com-filtros-extra { display: flex; width: 100%; }
+  .com-barra.is-aberta > .com-campo select, .com-barra.is-aberta .com-periodo-btn { width: 100%; }
+  .com-barra.is-aberta > .com-filtros-extra { flex-direction: column; align-items: stretch; }
+  .com-barra.is-aberta > .com-filtros-extra .ml-sel { width: 100% !important; min-width: 0; flex: none; }
+  .com-barra-acoes { width: 100%; margin-left: 0; order: -1; }
+  .com-barra-acoes #comercial-btn-search { flex: 1; }
+  .com-periodo-pop { left: 0; right: 0; width: auto; }
+  .com-dash-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .com-dash-tabs .ml-tab { flex: none; }
+  .com-dash-kpis, .com-dash-kpis--5 { grid-template-columns: 1fr 1fr !important; gap: 8px; }
+  .com-kpi { padding: 10px 10px 8px; }
+  .com-kpi-split, .com-dash-kpis--5 .com-kpi-split { grid-template-columns: 1fr; gap: 4px; }
+  .com-kpi-split > div + div, .com-dash-kpis--5 .com-kpi-split > div + div { padding-left: 0; border-left: 0; padding-top: 4px; border-top: 1px solid #e2e8f0; }
+  .com-kpi-split .com-kpi-val, .com-dash-kpis--5 .com-kpi-split .com-kpi-val { font-size: 1.15rem; }
+  .com-kpi-avg { display: none; }
+  .com-kpi.is-clicavel h4::after { display: none; }
+  .com-tela3, .com-tela3--2, .com-resumo-grid { grid-template-columns: 1fr !important; }
+  .com-tela3 > .com-tela3-graf { grid-column: auto; }
+  .com-tela3-graf .com-dash-chartbox, .com-resumo-graf .com-dash-chartbox { height: 210px; }
+  .com-ativos { flex-wrap: wrap; }
+}
+.com-resumo-prod .com-dash-total td { padding-top: 5px !important; padding-bottom: 5px !important; height: auto !important; }
+@media (max-width: 768px) {
+  .com-tela3 table.com-tela3-t { table-layout: auto !important; }
+  .com-tela3-t td.com-vnd-prod { white-space: normal; overflow: visible; min-width: 120px; }
+  .com-tela3-t td, .com-tela3-t th { padding-left: 4px; padding-right: 4px; }
+  .com-tela3-tab { max-height: none; }
+}
+
+/* 09/12/2026: aba Velocidade na barra única — o empreendimento entra no lugar do período e dos filtros */
+.com-vel-filtro { display: none; }
+.com-barra.is-vel > .com-campo, .com-barra.is-vel > .com-filtros-extra { display: none !important; }
+.com-barra.is-vel > .com-vel-filtro { display: block; flex: 1 1 420px; max-width: 620px; min-width: 0; }
+.com-barra.is-vel .com-filtros-toggle { display: none !important; }
+.com-dash-kpis--6 { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.com-dash-kpis--6 .com-kpi { padding: 10px 12px 8px; min-width: 0; }
+.com-dash-kpis--6 .com-kpi h4 { font-size: .8rem; }
+.com-dash-kpis--6 .com-kpi-val { font-size: 1.45rem; }
+.com-tela3 .com-vel-vezes { flex: 1; }
+@media (max-width: 1200px) { .com-dash-kpis--6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 768px) { .com-barra.is-vel > .com-vel-filtro { flex: 1 1 100%; max-width: none; } .com-dash-kpis--6 { grid-template-columns: 1fr 1fr !important; } }
+
+/* 09/12/2026: Velocidade com 3 cartões; adimplentes, quitados e inadimplentes numa linha dentro de Vendas por ano */
+.com-dash-kpis--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.com-vel-pos { margin: 8px 0 0; font-size: .74rem; color: #475569; }
+.com-vel-pos b { color: #1c2e24; }
+.com-vel-pos b.is-ok { color: #166534; }
+.com-vel-pos b.is-ruim { color: #b91c1c; }
+@media (max-width: 768px) { .com-dash-kpis--3 { grid-template-columns: 1fr 1fr; } }
+
+/* 09/12/2026: Dashboard Comercial — Visão geral × Análise em Vendas, Distratos e Estoque */
+.com-visao { display: flex; margin: -4px 0 8px; }
+.com-kpis-s .com-kpi { padding: 10px 16px 9px; }
+.com-kpi-s .com-kpi-val { font-size: 1.75rem; margin: 2px 0 2px; white-space: nowrap; }
+.com-kpi-s-pe { font-size: .76rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.com-geral { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.com-geral > .com-vel-card { display: flex; flex-direction: column; }
+.com-geral .com-geral-chart { height: 190px; }
+.com-top5-lista { flex: 1; }
+.com-top5-l { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 5px 4px; border-bottom: 1px solid #e8eee9; font-size: .8rem; }
+.com-top5-l.is-clicavel { cursor: pointer; }
+.com-top5-l.is-clicavel:hover { background: #e7f6ee; }
+.com-top5-pos { width: 22px; height: 22px; border-radius: 50%; background: #e7f6ee; color: #105436; font-weight: 800; font-size: .7rem; display: flex; align-items: center; justify-content: center; }
+.com-top5-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #1c2e24; }
+.com-top5-val { text-align: right; font-weight: 700; color: #1c2e24; white-space: nowrap; }
+.com-top5-val small { display: block; font-weight: 500; color: #64748b; font-size: .7rem; }
+.com-top5-cor { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+@media (max-width: 900px) { .com-geral { grid-template-columns: 1fr; } .com-kpi-s .com-kpi-val { font-size: 1.4rem; } }
+@media (min-width: 901px) {
+  #comercial-aba-extra { position: relative; }
+  #comercial-aba-extra > .com-visao { position: absolute; right: 0; top: -33px; margin: 0; z-index: 2; }
+  #comercial-aba-extra > .com-visao + * { margin-top: 8px; }
+}
+
+/* 09/12/2026: tela do título no detalhe do Dashboard Comercial (cadastro como no Sienge) */
+.com-tit-bloco { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; padding: 12px 14px; margin: 0 0 12px; }
+.com-tit-bloco.is-vazio p { margin: 4px 0 0; color: #475569; font-size: .82rem; }
+.com-tit-bloco h4, .com-tit-h { margin: 0 0 10px; font-size: .9rem; font-weight: 800; color: #105436; }
+.com-tit-bloco h4 small, .com-tit-h small { font-weight: 500; color: #64748b; font-size: .74rem; margin-left: 6px; }
+.com-tit-h { margin: 4px 0 8px; }
+.com-tit-bloco h5 { margin: 12px 0 6px; font-size: .78rem; font-weight: 800; color: #1c2e24; }
+.com-tit-aviso { background: #fef9c3; border: 1px solid #fde68a; color: #854d0e; border-radius: 8px; padding: 7px 10px; font-size: .78rem; margin: 0 0 10px; }
+.com-tit-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
+.com-tit-campo { min-width: 0; }
+.com-tit-campo.is-largo { grid-column: 1 / -1; }
+.com-tit-campo span { display: block; font-size: .66rem; text-transform: uppercase; letter-spacing: .03em; color: #64748b; font-weight: 700; }
+.com-tit-campo b { display: block; font-size: .82rem; color: #1c2e24; font-weight: 600; overflow-wrap: anywhere; }
+.com-tit-campo b small { color: #64748b; font-weight: 500; }
+.com-tit-mini { max-height: none; }
+.com-tit-nota { margin: 6px 0 0; font-size: .72rem; color: #64748b; }
+@media (max-width: 768px) { .com-tit-grade { grid-template-columns: 1fr 1fr; } }
+
+/* 09/12/2026: tabelas curtas das 3 colunas sem texto por cima do outro (uma regra antiga deixava a célula sem corte) */
+.com-tela3 .cc-table.com-vnd-table.com-tela3-t td, .com-tela3 .cc-table.com-vnd-table.com-tela3-t th { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap; }
+.com-tela3 .cc-table.com-vnd-table.com-tela3-t td.com-vnd-prod { min-width: 0 !important; }
+.com-tela3 .cc-table.com-vnd-table.com-tela3-t td.com-vnd-prod * { display: inline; overflow: visible; }
+
+/* 09/12/2026: Dashboard Comercial ocupa a largura toda da tela (todas as abas), sem o limite de 1480px */
+#tab-dashboard-comercial .com-dash { max-width: none; }
+
+/* 09/12/2026: botão "dez | Acumulado" do Dashboard Comercial: cartões com uma coluna só (a escolhida) */
+.com-visao { gap: 8px; align-items: center; }
+#tab-dashboard-comercial .com-dash .com-kpi-split { grid-template-columns: 1fr; }
+#tab-dashboard-comercial .com-dash .com-kpi-split > div + div { padding-left: 0; border-left: 0; }
+#tab-dashboard-comercial .com-dash:not(.is-acum) .com-kpi-split > div:nth-child(2),
+#tab-dashboard-comercial .com-dash.is-acum .com-kpi-split > div:nth-child(1) { display: none; }
+#tab-dashboard-comercial .com-dash .com-kpi-split-lbl { display: none; }
+#tab-dashboard-comercial .com-dash .com-kpi-split .com-kpi-val { font-size: 1.75rem; margin-top: 2px; }
+#tab-dashboard-comercial .com-dash .com-kpi-split .com-kpi-comp { margin-top: 2px; font-size: .74rem; }
+.com-prod-table .com-col-n { width: 17%; }
+.com-prod-table .com-col-prod { width: auto; }
+@media (min-width: 901px) {
+  #comercial-dashboard-content { position: relative; }
+  #comercial-dashboard-content > .com-visao { position: absolute; right: 0; top: -33px; margin: 0; z-index: 2; }
+}
+
+/* 09/12/2026: Distratos (tela completa) mais leve: seletor em lista e nota numa linha */
+.com-dim-sel { height: 30px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 8px; font-size: .76rem; font-weight: 700; color: #105436; background: #fff; cursor: pointer; }
+.com-dis-dim-nota { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 09/12/2026: abas Estoque e VSO separadas */
+.com-tela3.com-tela2 { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.com-geral > .com-vel-card.com-tela3 { display: flex; flex-direction: column; grid-template-columns: none; gap: 0; }
+@media (max-width: 900px) { .com-tela3.com-tela2 { grid-template-columns: 1fr; } }
+
+/* 09/12/2026: botões da aba na linha das abas (descem de linha se não couberem) */
+.com-abas-linha { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 12px; border-bottom: 1px solid #e2e8f0; margin: 0 0 14px; }
+.com-abas-linha > .com-dash-tabs { margin: 0; border-bottom: 0; flex: 0 1 max-content; min-width: 0; }
+.com-aba-botoes { display: flex; gap: 8px; align-items: center; margin-left: auto; padding-bottom: 5px; }
+.com-aba-botoes:empty { display: none; }
+#comercial-aba-extra > .com-visao, #comercial-dashboard-content > .com-visao { display: none !important; }
+#comercial-aba-extra > .com-visao + * { margin-top: 0; }
+@media (max-width: 768px) {
+  .com-abas-linha > .com-dash-tabs { min-width: 0; flex: 1 1 100%; }
+  .com-aba-botoes { margin-left: 0; flex-wrap: wrap; }
+}
+
+/* 09/12/2026: Resumo › Por produto com 4 colunas: produto largo, números estreitos (não corta o nome) */
+#tab-dashboard-comercial .com-prod-table col.com-col-prod { width: 52% !important; }
+#tab-dashboard-comercial .com-prod-table col.com-col-n { width: 14% !important; }
+#tab-dashboard-comercial .com-prod-table col.com-col-lupa { width: 6% !important; }
+#tab-dashboard-comercial .com-prod-table th, #tab-dashboard-comercial .com-prod-table td { width: auto !important; min-width: 0 !important; max-width: none !important; }
+
+/* 09/12/2026: Período — "Limpar seleção" na linha da dica */
+.com-periodo-dica { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.com-periodo-dica .com-link { white-space: nowrap; font-size: .72rem; }
 /* Remessa avulsa › Configurações: opção do envio automático das 7h */
 .remav-cfg-auto { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 600; color: #1f2937; cursor: pointer; }
 .remav-cfg-auto input { width: 16px; height: 16px; accent-color: #1f6f43; }

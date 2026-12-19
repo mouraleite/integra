@@ -90,7 +90,7 @@ const ComercialApp = {
 
   monthListHtml() {
     const { year, months } = this.currentPeriod();
-    const selected = new Set(months);
+    const selected = new Set(this.state.mesesLimpos ? [] : months);
     const allowed = new Set(this.availableMonths(year));
     return COM_MESES.map((short, i) => {
       const m = i + 1;
@@ -103,6 +103,86 @@ const ComercialApp = {
   renderMonthFilter() {
     const list = document.getElementById('comercial-month-list');
     if (list) list.innerHTML = this.monthListHtml();
+    const txt = document.getElementById('comercial-periodo-txt');
+    if (txt) txt.textContent = this.periodoTexto();
+    this.renderAtivos();
+  },
+
+  /** 09/12/2026: texto do botão Período ("dez", "jan–mar", "jan, abr, jul", "5 meses"). */
+  periodoTexto() {
+    const { year, months } = this.currentPeriod();
+    const l = months.slice().sort((a, b) => a - b);
+    const disp = this.availableMonths(year);
+    if (l.length > 1 && l.length === disp.length) return `Ano até ${COM_MESES[l[l.length - 1] - 1]}`;
+    const seguidos = l.every((m, i) => i === 0 || m === l[i - 1] + 1);
+    if (l.length > 2 && seguidos) return `${COM_MESES[l[0] - 1]}–${COM_MESES[l[l.length - 1] - 1]}`;
+    return this.periodLabel(l);
+  },
+
+  /** 09/12/2026: abre/fecha a lista de meses do Período (fecha ao clicar fora). */
+  togglePeriodo(abrir) {
+    const pop = document.getElementById('comercial-periodo-pop');
+    const btn = document.getElementById('comercial-periodo-btn');
+    if (!pop) return;
+    const on = typeof abrir === 'boolean' ? abrir : pop.hidden;
+    pop.hidden = !on;
+    if (!on && this.state.mesesLimpos) { this.state.mesesLimpos = false; this.renderMonthFilter(); }
+    if (btn) btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on) this.toggleConfig(false);
+    this.ligarFecharFora();
+  },
+  toggleConfig(abrir) {
+    const menu = document.getElementById('comercial-config-menu');
+    if (!menu) return;
+    const on = typeof abrir === 'boolean' ? abrir : menu.hidden;
+    menu.hidden = !on;
+    if (on) this.togglePeriodo(false);
+    this.ligarFecharFora();
+  },
+  ligarFecharFora() {
+    if (this._fecharFora) return;
+    this._fecharFora = (ev) => {
+      const t = ev.target;
+      if (!t || !t.closest) return;
+      if (!t.closest('#comercial-month-filter')) {
+        const pop = document.getElementById('comercial-periodo-pop');
+        if (pop && !pop.hidden) this.togglePeriodo(false);
+      }
+      if (!t.closest('.com-config')) {
+        const menu = document.getElementById('comercial-config-menu');
+        if (menu && !menu.hidden) menu.hidden = true;
+      }
+    };
+    document.addEventListener('mousedown', this._fecharFora);
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { this.togglePeriodo(false); this.toggleConfig(false); } });
+  },
+
+  /** 09/12/2026: atalhos do Período — último mês, trimestre do último mês, ano até hoje. */
+  atalhoPeriodo(tipo) {
+    const { year } = this.currentPeriod();
+    const disp = this.availableMonths(year);
+    const ult = disp[disp.length - 1];
+    let meses = [ult];
+    if (tipo === 'trim') { const ini = Math.floor((ult - 1) / 3) * 3 + 1; meses = disp.filter((m) => m >= ini && m <= ult); }
+    else if (tipo === 'ano') meses = disp.slice();
+    this.applyMonths(meses);
+    this.togglePeriodo(false);
+  },
+
+  /** 09/12/2026: etiquetas dos filtros ativos (com × para tirar cada um) e "Limpar filtros". */
+  renderAtivos() {
+    const box = document.getElementById('comercial-ativos');
+    if (!box) return;
+    const st = this.state, esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    if (st.aba === 'velocidade') { box.innerHTML = '<span class="com-chip com-chip--fixo">Toda a história do empreendimento</span><span class="com-dash-dica" style="margin:0">O período e os filtros Cidade, Empresa e Origem não se aplicam à velocidade.</span>'; return; }
+    const { year } = this.currentPeriod();
+    const chips = [`<span class="com-chip com-chip--fixo">${esc(this.periodoTexto())} · ${year}</span>`];
+    const emp = st.fEmpresa ? ((this.opcoesFiltros().empresas.find(([id]) => id === st.fEmpresa) || [])[1] || st.fEmpresa) : '';
+    [['fCidade', 'Cidade', st.fCidade], ['fEmpresa', 'Empresa', emp], ['fOrigem', 'Origem', st.fOrigem]].forEach(([campo, rot, val]) => {
+      if (val) chips.push(`<span class="com-chip">${rot}: ${esc(val)}<button type="button" aria-label="Tirar o filtro ${rot}" onclick="ComercialApp.setFiltro('${campo}', '')">×</button></span>`);
+    });
+    if (st.fCidade || st.fEmpresa || st.fOrigem) chips.push(`<button type="button" class="com-link" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>`);
+    box.innerHTML = chips.join('');
   },
 
   applyMonths(months) {
@@ -112,7 +192,16 @@ const ComercialApp = {
     this.onFilterChange();
   },
 
+  /** 09/12/2026: "Limpar seleção" desmarca os meses na lista; o próximo mês clicado vira o período (o filtro só
+   *  muda nesse clique). Fechar a lista sem escolher mantém o período de antes. */
+  limparMeses() {
+    this.state.mesesLimpos = true;
+    const list = document.getElementById('comercial-month-list');
+    if (list) list.innerHTML = this.monthListHtml();
+  },
+
   toggleMonth(month, on) {
+    if (this.state.mesesLimpos) { this.state.mesesLimpos = false; this.applyMonths([month]); return; }
     const { months } = this.currentPeriod();
     const next = on ? [...months, month] : months.filter((m) => m !== month);
     this.applyMonths(next);
@@ -139,12 +228,52 @@ const ComercialApp = {
   },
 
   init() {
+    this.vigiarCabecalhos();
     this.fillFilters();
     if (this.state.loaded && !this.state.loading) {
       this.updateDashboardUI();
       return;
     }
     if (!this.state.loading) this.fetchData();
+  },
+
+  /** 09/12/2026: cabeçalho de tabela nunca cortado (pedido do Marcelo). Depois que uma tabela do dashboard ou da
+   *  janela de detalhe é desenhada, mede cada cabeçalho; o que não cabe ganha a largura que precisa (a coluna de
+   *  texto, sem largura fixa, cede o espaço). */
+  ajustarCabecalhos(raiz) {
+    if (!raiz) return;
+    raiz.querySelectorAll('table').forEach((t) => {
+      if (!t.offsetParent) return;
+      const linhas = t.tHead ? t.tHead.rows : [];
+      if (linhas.length !== 1) return; // cabeçalho de duas linhas: fica como está
+      const cols = t.querySelectorAll('colgroup > col');
+      Array.from(linhas[0].cells).forEach((th, i) => {
+        if (th.colSpan !== 1) return;
+        const falta = th.scrollWidth - th.clientWidth;
+        if (falta <= 1) return;
+        const larg = th.offsetWidth + falta + 2;
+        const alvo = cols.length === linhas[0].cells.length ? cols[i] : th;
+        alvo.style.width = larg + 'px';
+        alvo.style.minWidth = larg + 'px';
+      });
+    });
+  },
+  vigiarCabecalhos() {
+    if (this._vigiaCab || typeof MutationObserver === 'undefined') return;
+    let pend = false;
+    const rodar = () => {
+      if (pend) return; pend = true;
+      requestAnimationFrame(() => { pend = false; this.ajustarCabecalhos(document.getElementById('tab-dashboard-comercial')); this.ajustarCabecalhos(document.getElementById('ml-det')); });
+    };
+    const obs = new MutationObserver(rodar);
+    const dash = document.getElementById('tab-dashboard-comercial');
+    if (dash) obs.observe(dash, { childList: true, subtree: true });
+    // a janela de detalhe é criada depois, direto no body
+    const ligarDet = () => { const d = document.getElementById('ml-det'); if (d && !d._vigiaCab) { d._vigiaCab = true; obs.observe(d, { childList: true, subtree: true }); rodar(); } };
+    new MutationObserver(ligarDet).observe(document.body, { childList: true });
+    ligarDet();
+    window.addEventListener('resize', rodar);
+    this._vigiaCab = obs;
   },
 
   onFilterChange() {
@@ -560,14 +689,16 @@ const ComercialApp = {
     if (!box) return;
     const o = this.opcoesFiltros(), st = this.state;
     const sel = (id, label, itens, atual, todos) => window.MlSelectUnico ? MlSelectUnico.html({ id, label, items: itens, selectedId: atual || '__T', todos: { id: '__T', label: todos }, largura: '100%', semId: true }) : '';
+    // 09/12/2026: os três filtros com o mesmo campo (MlSelectUnico); os cadastros (lotes externos, MEGA) foram para a engrenagem
     box.innerHTML = `${sel('com-f-cidade', 'Cidade', o.cidades.map((c) => ({ id: c, label: c })), st.fCidade, 'Todas as cidades')}
       ${sel('com-f-empresa', 'Empresa', o.empresas.map(([id, n]) => ({ id, label: n })), st.fEmpresa, 'Todas as empresas')}
-      <label class="com-f-origem">Origem da venda<select class="idx-select" onchange="ComercialApp.setFiltro('fOrigem', this.value)"><option value="">Todas</option><option value="Interna" ${st.fOrigem === 'Interna' ? 'selected' : ''}>Interna</option><option value="Externa" ${st.fOrigem === 'Externa' ? 'selected' : ''}>Externa</option></select><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirOrigemLotes()">lotes de venda externa</button><button type="button" class="com-link com-f-lotes" onclick="ComercialApp.abrirMega()">contratos MEGA (Ypês IV)</button></label>
-      ${st.fCidade || st.fEmpresa || st.fOrigem ? `<button type="button" class="btn btn-secondary com-f-limpar" onclick="ComercialApp.limparFiltros()">Limpar filtros</button>` : ''}`;
+      ${sel('com-f-origem', 'Origem da venda', [{ id: 'Interna', label: 'Interna' }, { id: 'Externa', label: 'Externa' }], st.fOrigem, 'Todas as origens')}`;
     if (window.MlSelectUnico) {
       MlSelectUnico.bind('com-f-cidade', { onSelect: (id) => this.setFiltro('fCidade', id === '__T' ? '' : id) });
       MlSelectUnico.bind('com-f-empresa', { onSelect: (id) => this.setFiltro('fEmpresa', id === '__T' ? '' : id) });
+      MlSelectUnico.bind('com-f-origem', { onSelect: (id) => this.setFiltro('fOrigem', id === '__T' ? '' : id) });
     }
+    this.renderAtivos();
   },
   limparFiltros() { this.state.fCidade = ''; this.state.fEmpresa = ''; this.state.fOrigem = ''; this._mesesTr = null; this.updateDashboardUI(); },
 
@@ -879,6 +1010,15 @@ const ComercialApp = {
     };
     const vd = document.getElementById('comercial-chart-vd');
     const vr = document.getElementById('comercial-chart-var');
+    // 09/12/2026: clique numa barra abre o detalhe do mês (produtos → contratos → ficha do cliente)
+    const clique = {
+      onClick: (evt, els, chart) => {
+        const hit = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, true)[0];
+        const s = hit ? serie[hit.index] : null;
+        if (s && typeof this.detMes === 'function') this.detMes(s.year, s.month);
+      },
+      onHover: (evt, els) => { if (evt && evt.native && evt.native.target) evt.native.target.style.cursor = els && els.length ? 'pointer' : 'default'; }
+    };
     if (vd) {
       this.state.charts.vd = new Chart(vd, {
         type: 'bar',
@@ -906,13 +1046,10 @@ const ComercialApp = {
             }
           ]
         },
-        options: Object.assign({}, chartOpts, {
+        options: Object.assign({}, chartOpts, clique, {
           datasets: { bar: { categoryPercentage: 0.72, barPercentage: 0.86 } },
           plugins: Object.assign({}, chartOpts.plugins, {
-            tooltip: {
-              enabled: false,
-              external: (ctx) => this.paintMonthTip(ctx, serie, 'vd')
-            }
+            tooltip: this.tipMesSimples(serie)
           })
         })
       });
@@ -933,13 +1070,10 @@ const ComercialApp = {
             datalabelColor: varColor
           }]
         },
-        options: Object.assign({}, chartOpts, {
+        options: Object.assign({}, chartOpts, clique, {
           plugins: {
             legend: { display: false },
-            tooltip: {
-              enabled: false,
-              external: (ctx) => this.paintMonthTip(ctx, serie, 'var')
-            }
+            tooltip: this.tipMesSimples(serie)
           }
         })
       });
@@ -952,9 +1086,42 @@ const ComercialApp = {
     }
   },
 
+  /** 09/12/2026: no Resumo, um gráfico por vez (Vendas × distratos ou Saldo), lado a lado com a tabela por produto. */
+  setGrafResumo(g) {
+    this.state.grafResumo = g === 'var' ? 'var' : 'vd';
+    const on = this.state.grafResumo;
+    document.querySelectorAll('#comercial-dashboard-content .com-seg button').forEach((b) => b.classList.toggle('is-on', b.getAttribute('data-graf') === on));
+    document.querySelectorAll('#comercial-dashboard-content .com-dash-chartbox[data-graf]').forEach((b) => { b.hidden = b.getAttribute('data-graf') !== on; });
+    const t = document.getElementById('comercial-graf-titulo');
+    if (t) t.textContent = on === 'var' ? 'Saldo (vendas − distratos)' : 'Vendas × Distratos';
+    const ch = this.state.charts && this.state.charts[on === 'var' ? 'vr' : 'vd'];
+    if (ch) ch.resize();
+  },
+
   esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  },
+
+  /** 09/12/2026: dica de uma linha ao passar o mouse (o quadro grande com os empreendimentos saiu; o clique abre o detalhe do mês). */
+  tipMesSimples(serie) {
+    return {
+      enabled: true,
+      displayColors: false,
+      backgroundColor: 'rgba(15, 23, 42, 0.92)',
+      padding: 8,
+      titleFont: { size: 12, weight: '600' },
+      bodyFont: { size: 11 },
+      filter: (item) => item.datasetIndex === 0,
+      callbacks: {
+        title: (items) => {
+          const p = items && items.length ? (serie || [])[items[0].dataIndex] : null;
+          if (!p) return '';
+          return COM_MESES_FULL[p.month - 1].slice(0, 3).toLowerCase() + '/' + p.year + ': ' + this.fmtInt(p.vendas) + ' vendas · ' + this.fmtInt(p.distratos) + ' distratos · saldo ' + this.fmtInt(p.variacao);
+        },
+        label: () => 'Clique para ver os produtos'
+      }
+    };
   },
 
   paintMonthTip(context, serie, kind) {
@@ -1075,7 +1242,10 @@ const ComercialApp = {
     this.renderFiltrosExtra();
     if (!this.state.origemLotes) this.carregarOrigemLotes();
     if (!this.state.mega) this.carregarMega();
-    set('comercial-produto-period', periodLbl + ' · ' + agg.year + '  ·  acum. ' + ytdLbl);
+    set('comercial-produto-period', this.state.acum ? 'acum. ' + ytdLbl + ' · ' + agg.year : periodLbl + ' · ' + agg.year);
+    set('com-resumo-botoes', this.acumSeg());
+    this.aplicarAcum();
+    if (this.state.aba === 'resumo') this.moverBotoes();
     this.renderProdutoTable(agg);
 
     const upd = document.getElementById('comercial-updated');
@@ -1083,12 +1253,42 @@ const ComercialApp = {
       upd.textContent = 'atualizado ' + this.state.updatedAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
     }
 
+    this.esconderContextoCliente();
     const content = document.getElementById('comercial-dashboard-content');
     if (content) content.style.display = this.state.aba === 'resumo' ? 'block' : 'none';
     if (this.state.aba === 'velocidade') this.renderVelocidade();
     else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
     else this.renderCharts(agg);
     if (window.lucide) window.lucide.createIcons();
+  },
+
+  /** 09/12/2026: botão "dez | Acumulado jan–dez" (um só para o dashboard): os cartões mostram uma coluna só e a
+   *  tabela Por produto mostra só o período escolhido. Os números são os mesmos; muda só o que aparece. */
+  acumSeg() {
+    const { months, maxMonth } = this.currentPeriod();
+    return this.segHtml('setAcum', [['per', this.periodLabel(months)], ['acum', 'Acumulado ' + this.ytdLabel(maxMonth)]], this.state.acum ? 'acum' : 'per');
+  },
+  setAcum(k) {
+    this.state.acum = k === 'acum';
+    this.aplicarAcum();
+    if (!this.state.loaded) return;
+    if (this.state.aba === 'resumo') this.updateDashboardUI();
+    else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
+  },
+  aplicarAcum() {
+    const d = document.querySelector('#tab-dashboard-comercial .com-dash');
+    if (d) d.classList.toggle('is-acum', !!this.state.acum);
+  },
+  /** 09/12/2026: os botões da aba ("mês | Acumulado", "Visão geral | …") ficam na linha das abas, à direita;
+   *  sem espaço, descem para a linha de baixo (nunca ficam por cima das abas). */
+  moverBotoes() {
+    const slot = document.getElementById('com-aba-botoes');
+    if (!slot) return;
+    const aba = this.state.aba;
+    const el = aba === 'resumo' ? document.getElementById('com-resumo-botoes')
+      : (this.ABAS_EXTRA || []).includes(aba) ? document.querySelector('#comercial-aba-extra > .com-visao') : null;
+    slot.innerHTML = el ? el.innerHTML : '';
+    if (el) { if (el.id) el.hidden = true; else el.remove(); }
   },
 
   sortValue(row, key) {
@@ -1131,20 +1331,17 @@ const ComercialApp = {
   renderProdutoTable(agg) {
     const thead = document.getElementById('comercial-table-head');
     const tbody = document.getElementById('comercial-table-body');
+    // 09/12/2026: uma coluna de cada (período ou acumulado, pelo botão "dez | Acumulado")
+    const acum = !!this.state.acum;
+    if (/Ytd$/.test(this.state.sortKey || '')) this.state.sortKey = this.state.sortKey.replace(/Ytd$/, '');
     if (thead) {
       thead.innerHTML = `
         <tr>
-          ${this.thSort('name', 'Produto', 'com-th-prod', true)}
-          <th colspan="3" class="com-th-mensal">Mensal (período selecionado)</th>
-          <th colspan="3" class="com-th-acum">Acumulado</th>
-        </tr>
-        <tr>
+          ${this.thSort('name', 'Produto', 'com-th-prod')}
           ${this.thSort('vendas', 'Vendas', 'com-th-venda')}
-          ${this.thSort('distratos', 'Distrato', 'com-th-dist')}
-          ${this.thSort('var', 'Variação', 'com-th-var')}
-          ${this.thSort('vendasYtd', 'Vendas', 'com-th-venda com-th-acum-col')}
-          ${this.thSort('distratosYtd', 'Distrato', 'com-th-dist com-th-acum-col')}
-          ${this.thSort('varYtd', 'Variação', 'com-th-var com-th-acum-col')}
+          ${this.thSort('distratos', 'Distratos', 'com-th-dist')}
+          ${this.thSort('var', 'Saldo', 'com-th-var')}
+          <th class="com-th-lupa" aria-label="Detalhe"></th>
         </tr>`;
     }
     if (!tbody) return;
@@ -1153,10 +1350,8 @@ const ComercialApp = {
       return {
         name,
         id: d.id || '',
-        v: d.vendas || 0,
-        d: d.distratos || 0,
-        vy: d.vendasYtd || 0,
-        dy: d.distratosYtd || 0
+        v: (acum ? d.vendasYtd : d.vendas) || 0,
+        d: (acum ? d.distratosYtd : d.distratos) || 0
       };
     });
     const dir = this.state.sortDir === 'asc' ? 1 : -1;
@@ -1176,32 +1371,51 @@ const ComercialApp = {
       return `<td class="${cls}">${this.fmtInt(n)}</td>`;
     };
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:#64748b;">Nenhum dado no período.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:#64748b;">Nenhum dado no período.</td></tr>';
       if (window.lucide) window.lucide.createIcons();
       return;
     }
-    let totV = 0, totD = 0, totVY = 0, totDY = 0;
+    let totV = 0, totD = 0;
+    rows.forEach((r) => { totV += r.v; totD += r.d; });
     const selected = this.state.selectedProduct || '';
-    tbody.innerHTML = rows.map((r, i) => {
-      totV += r.v;
-      totD += r.d;
-      totVY += r.vy;
-      totDY += r.dy;
+    // 09/12/2026: o Resumo mostra os 6 primeiros (na ordem escolhida) e soma o resto em "Outros"; "Ver todos" abre o detalhe
+    const MAX = 6;
+    let vis = rows.slice(0, MAX);
+    const sel = selected && rows.findIndex((r) => r.name === selected) >= MAX ? rows.find((r) => r.name === selected) : null;
+    if (sel) vis = vis.slice(0, MAX - 1).concat(sel);
+    const resto = rows.filter((r) => !vis.includes(r));
+    const lupa = (r) => `<td class="com-td-lupa"><button type="button" class="ml-det-lupa" title="Detalhe de ${this.esc(this.prodLabel(r.id, r.name))}: meses e contratos" aria-label="Detalhe do produto" onclick="event.stopPropagation(); ComercialApp.detProduto(${this.esc(JSON.stringify(r.name))}, ${this.esc(JSON.stringify(String(r.id || '')))})"><i data-lucide="search"></i></button></td>`;
+    tbody.innerHTML = vis.map((r, i) => {
       const on = selected === r.name;
-      return `<tr class="com-prod-row${i % 2 ? ' is-alt' : ''}${on ? ' is-selected' : ''}" onclick="ComercialApp.selectProduct(${JSON.stringify(r.name)})">
+      return `<tr class="com-prod-row${i % 2 ? ' is-alt' : ''}${on ? ' is-selected' : ''}" onclick="ComercialApp.selectProduct(${this.esc(JSON.stringify(r.name))})">
         <td class="com-prod-name" title="${this.esc(this.prodLabel(r.id, r.name))}">${this.prodLabelHtml(r.id, r.name)}</td>
-        ${num(r.v, 'venda')}${num(r.d, 'distrato')}${num(r.v - r.d, 'var')}
-        ${num(r.vy, 'venda')}${num(r.dy, 'distrato')}${num(r.vy - r.dy, 'var')}
+        ${num(r.v, 'venda')}${num(r.d, 'distrato')}${num(r.v - r.d, 'var')}${lupa(r)}
       </tr>`;
-    }).join('') + `<tr class="com-dash-total">
+    }).join('') + (resto.length ? (() => {
+      const o = resto.reduce((acc, r) => ({ v: acc.v + r.v, d: acc.d + r.d }), { v: 0, d: 0 });
+      return `<tr class="com-prod-row com-prod-outros" onclick="ComercialApp.detTodosProdutos()" title="Ver todos os produtos">
+        <td class="com-prod-name">Outros (${resto.length})</td>
+        ${num(o.v, 'venda')}${num(o.d, 'distrato')}${num(o.v - o.d, 'var')}<td class="com-td-lupa"></td>
+      </tr>`;
+    })() : '') + `<tr class="com-dash-total">
         <td class="com-prod-name">Total</td>
-        ${num(totV, 'venda')}${num(totD, 'distrato')}${num(totV - totD, 'var')}
-        ${num(totVY, 'venda')}${num(totDY, 'distrato')}${num(totVY - totDY, 'var')}
+        ${num(totV, 'venda')}${num(totD, 'distrato')}${num(totV - totD, 'var')}<td></td>
       </tr>`;
     if (window.lucide) window.lucide.createIcons();
   },
 
+  /** 09/12/2026: a barra "Título … | unidade" da Ficha do cliente não pode ficar ao lado do nome do dashboard. */
+  esconderContextoCliente() {
+    const bar = document.getElementById('client-context-bar');
+    if (bar) bar.style.display = 'none';
+    const sub = document.getElementById('ctx-subjudice-alert');
+    if (sub) sub.innerHTML = '';
+  },
+
   setAba(id) {
+    this.esconderContextoCliente();
+    const slotB = document.getElementById('com-aba-botoes');
+    if (slotB) slotB.innerHTML = '';
     // 07/12/2026: abas Vendas, Distratos e Estoque (comercial-abas.js) usam o mesmo período e filtros do Resumo
     const extras = this.ABAS_EXTRA || [];
     this.state.aba = id === 'velocidade' || extras.includes(id) ? id : 'resumo';
@@ -1215,7 +1429,11 @@ const ComercialApp = {
     const head = document.querySelector('#tab-dashboard-comercial .com-dash-head');
     const load = document.getElementById('comercial-loading');
     const naVel = this.state.aba === 'velocidade';
-    if (head) head.hidden = naVel;
+    // 09/12/2026: a barra de filtros fica na Velocidade também; no lugar do período e dos filtros entra o empreendimento
+    if (head) head.hidden = false;
+    const barra = document.querySelector('#tab-dashboard-comercial .com-barra');
+    if (barra) barra.classList.toggle('is-vel', naVel);
+    this.renderAtivos();
     if (load) load.style.display = !naVel && this.state.loading && !this.state.loaded ? 'flex' : 'none';
     const naExtra = extras.includes(this.state.aba);
     const extra = document.getElementById('comercial-aba-extra');
@@ -1309,6 +1527,14 @@ const ComercialApp = {
     const alvo = String(this.state.selectedProduct).toUpperCase();
     const hit = this.empreendimentosVel().find((e) => e.label.endsWith(alvo) || e.label.indexOf(' - ' + alvo) >= 0);
     if (hit) this.state.velEmp = hit.id;
+  },
+
+  atualizarAba() {
+    if (this.state.aba === 'velocidade') {
+      if (this.state.velEmp) { delete this.state.velCache[this.state.velEmp]; this.carregarVelocidade(this.state.velEmp); }
+      return;
+    }
+    this.fetchData(true);
   },
 
   setVelEmp(id) {
@@ -1807,58 +2033,28 @@ const ComercialApp = {
     const root = document.getElementById('comercial-velocidade');
     if (!root || this.state.aba !== 'velocidade') return;
     const emps = this.empreendimentosVel();
-    const filtro = window.MlEmpresaFilter ? MlEmpresaFilter.html({
-      id: 'com-vel-emp',
-      label: 'Empreendimento',
-      items: emps,
-      selectedIds: this.state.velEmp ? [this.state.velEmp] : [],
-      open: this.state.velEmpOpen,
-      query: this.state.velEmpQuery,
-      single: true,
-      emptyMeansAll: false,
-      emptyLabel: 'Selecione o empreendimento',
-      nouns: {
-        singular: 'empreendimento',
-        plural: 'empreendimentos',
-        none: 'Nenhum empreendimento com venda',
-        noMatch: 'Nenhum empreendimento com esse nome.'
+    // 09/12/2026: seletor de empreendimento na barra única (padrão MlSelectUnico, 40px, mesma linha dos botões)
+    const slot = document.getElementById('comercial-vel-filtro');
+    if (slot && window.MlSelectUnico) {
+      const chave = emps.length + '|' + this.state.velEmp;
+      if (slot.dataset.chave !== chave) {
+        slot.dataset.chave = chave;
+        slot.innerHTML = MlSelectUnico.html({ id: 'com-vel-emp', label: 'Empreendimento', items: emps.map((e) => ({ id: String(e.id), label: String(e.label).startsWith(String(e.id) + ' - ') ? String(e.label).slice(String(e.id).length + 3) : String(e.label) })), selectedId: this.state.velEmp || '', largura: '100%', placeholder: 'Selecione o empreendimento' });
+        MlSelectUnico.bind('com-vel-emp', { onSelect: (id) => this.setVelEmp(id) });
       }
-    }) : '';
+    }
     const pack = this.state.velEmp ? this.state.velCache[this.state.velEmp] : null;
-    const modelo = pack && pack.pronto && !pack.erro ? this.modeloVel(pack) : null;
-    const pos = pack && pack.posicao;
-    const nPos = (v) => pos && pos.pronto ? this.fmtInt(v) : '…';
-    const sit = modelo ? `
-      <div class="com-vel-sit">
-        <div><span>Ativos adimplentes</span><strong>${nPos(pos && pos.adimplentes)}</strong><small>posição de estoque</small></div>
-        <div><span>Quitados</span><strong>${nPos(pos && pos.quitados)}</strong><small>posição de estoque</small></div>
-        <div class="is-late"><span>Ativos inadimplentes</span><strong>${nPos(pos && pos.inadimplentes)}</strong><small>posição de estoque</small></div>
-      </div>` : '';
     const rastreio = `<div class="ml-load com-vel-load">
         <div class="loading-spinner" aria-hidden="true"></div>
         <div class="loading-status-text">Rastreando vendas e distratos</div>
         <div class="ml-load-track"><div class="loading-progress-bar"></div></div>
       </div>`;
-    let miolo = '<p class="com-vel-nota">Escolha um empreendimento que já tem contrato de venda. A velocidade usa toda a história dele.</p>';
+    let miolo = '<div class="com-vel-card"><p class="com-vel-nota">Escolha na barra acima um empreendimento que já tem contrato de venda. A velocidade usa toda a história dele.</p></div>';
     if (!this.state.velVendaIds) miolo = rastreio;
     else if (pack && !pack.pronto) miolo = rastreio;
     else if (pack && pack.erro) miolo = `<p class="com-vel-status">${this.esc(pack.erro)}</p>`;
     else if (pack && pack.pronto) miolo = this.htmlVelocidade(pack);
-    root.innerHTML = `
-      <div class="com-vel-top">
-        ${filtro}
-        ${sit}
-      </div>
-      ${miolo}`;
-    this.bindVelEmp();
-    if (this.state.velEmpOpen) {
-      const q = document.getElementById('com-vel-emp-search');
-      if (q) {
-        q.focus();
-        const n = q.value.length;
-        q.setSelectionRange(n, n);
-      }
-    }
+    root.innerHTML = miolo;
     if (window.lucide) window.lucide.createIcons();
     if (pack && pack.pronto && !pack.posicao && !pack._posicaoLoading) this.carregarPosicao(this.state.velEmp, this.state.velGen);
   },
@@ -1873,52 +2069,40 @@ const ComercialApp = {
       const p = pct(m.faixas[i]);
       return `<div class="com-vel-bar"><span>${nome}</span><i><b style="width:${p.toFixed(1)}%"></b></i><em>${this.fmtInt(m.faixas[i])} · ${this.fmtPctVel(comPlano ? p : null)}</em></div>`;
     }).join('');
+    const pos = pack.posicao;
+    const nPos = (v) => pos && pos.pronto ? this.fmtInt(v) : '…';
     const anos = [...new Set(Object.keys(m.meses).map((k) => k.slice(0, 4)))].sort();
-    if (anos.length && !Object.keys(this.state.velAberto).length) this.state.velAberto[anos[anos.length - 1]] = true;
-    const linha = (rotulo, v, d, cls, clique) => {
-      const saldo = v - d;
-      const parte = m.vendas > 0 ? (v / m.vendas) * 100 : null;
-      const vel = base > 0 ? (v / base) * 100 : null;
-      return `<tr class="${cls}"${clique ? ` onclick="ComercialApp.toggleAnoVel('${rotulo}')"` : ''}>
-        <td>${this.esc(rotulo)}</td>
-        <td>${this.fmtInt(v)}</td><td>${this.fmtInt(d)}</td><td>${this.fmtInt(saldo)}</td>
-        <td>${this.fmtPctVel(parte)}</td><td>${this.fmtPctVel(vel)}</td>
-      </tr>`;
-    };
-    let corpo = '';
-    anos.forEach((ano) => {
-      let v = 0;
-      let d = 0;
-      const chaves = Object.keys(m.meses).filter((k) => k.slice(0, 4) === ano).sort();
-      chaves.forEach((k) => { v += m.meses[k].v; d += m.meses[k].d; });
-      corpo += linha(ano, v, d, 'com-vel-ano', true);
-      if (this.state.velAberto[ano]) {
-        chaves.forEach((k) => {
-          const mes = COM_MESES[Number(k.slice(5, 7)) - 1] || k;
-          corpo += linha(mes, m.meses[k].v, m.meses[k].d, 'com-vel-mes', false);
-        });
-      }
-    });
-    corpo += linha('Total', m.vendas, m.distratos, 'com-vel-total', false);
+    const fN = (v) => this.fmtInt(v);
+    const linhasAno = anos.map((ano) => {
+      let v = 0, d = 0;
+      Object.keys(m.meses).filter((k) => k.slice(0, 4) === ano).forEach((k) => { v += m.meses[k].v; d += m.meses[k].d; });
+      return `<tr class="is-clicavel" tabindex="0" role="button" title="Ver os meses de ${ano}" onclick="ComercialApp.detVelAno('${ano}')" onkeydown="if(event.key==='Enter'){ComercialApp.detVelAno('${ano}');}"><td>${ano}</td><td>${fN(v)}</td><td>${fN(d)}</td><td>${fN(v - d)}</td><td>${this.fmtPctVel(base > 0 ? (v / base) * 100 : null)}</td></tr>`;
+    }).join('');
+    const card = (cls, t, v, nota) => `<article class="com-kpi ${cls}"><h4>${t}</h4><div class="com-kpi-val">${v}</div><div class="com-kpi-avg" title="${this.esc(nota)}">${nota}</div></article>`;
     return `
-      <div class="com-vel-kpis">
-        <article class="com-vel-kpi"><span>Total de lotes</span><strong>${m.lotes ? this.fmtInt(m.lotes) : '—'}</strong><small>${this.fmtInt(m.vendaveis)} vendáveis, fora permuta, mútuo e reserva técnica</small></article>
-        <article class="com-vel-kpi"><span>Lotes vendidos</span><strong>${this.fmtInt(m.vendas)}</strong><small>${this.fmtPctVel(vezes)} em relação aos lotes</small></article>
-        <article class="com-vel-kpi"><span>Estoque de lotes</span><strong>${m.lotes ? this.fmtInt(m.estoque) : '—'}</strong><small>Disponíveis agora</small></article>
+      <div class="com-dash-kpis com-dash-kpis--3">
+        ${card('com-kpi--neutro', 'Total de lotes', m.lotes ? fN(m.lotes) : '—', fN(m.vendaveis) + ' vendáveis (fora permuta, mútuo e reserva técnica)')}
+        ${card('com-kpi--venda', 'Lotes vendidos', fN(m.vendas), this.fmtPctVel(vezes) + ' em relação aos lotes')}
+        ${card('com-kpi--plano', 'Estoque de lotes', m.lotes ? fN(m.estoque) : '—', 'disponíveis agora')}
       </div>
-      <div class="com-vel-grid">
+      <div class="com-tela3">
+        <div class="com-vel-card com-tela3-graf"><h3>Vendas por ano</h3><p>Velocidade = vendas do ano ÷ lotes vendáveis. Clique no ano para ver os meses e os contratos.</p>
+          <div class="com-vel-scroll com-tela3-tab"><table class="cc-table com-vnd-table com-tela3-t"><thead><tr><th>Ano</th><th>Vendas</th><th>Distratos</th><th>Saldo</th><th>Velocidade</th></tr></thead>
+          <tbody>${linhasAno || '<tr><td colspan="5">Nenhum contrato neste empreendimento.</td></tr>'}</tbody>
+          <tfoot><tr class="com-dash-total"><td>Total</td><td>${fN(m.vendas)}</td><td>${fN(m.distratos)}</td><td>${fN(m.vendas - m.distratos)}</td><td>${this.fmtPctVel(base > 0 ? (m.vendas / base) * 100 : null)}</td></tr></tfoot></table></div>
+          <p class="com-vel-pos" title="Posição de estoque dos contratos ativos">Contratos hoje: <b class="is-ok">${nPos(pos && pos.adimplentes)}</b> adimplentes · <b>${nPos(pos && pos.quitados)}</b> quitados · <b class="is-ruim">${nPos(pos && pos.inadimplentes)}</b> inadimplentes</p></div>
         <div class="com-vel-card">
           <h3>Quantas vezes o lote foi vendido</h3>
-          <p>A barra de cima é a quantidade de lotes. A de baixo é a quantidade de vendas. ${this.fmtPctVel(vezes)} significa que o mesmo lote entrou em mais de um contrato.</p>
+          <p>Lotes × vendas. ${this.fmtPctVel(vezes)} significa que o mesmo lote entrou em mais de um contrato.</p>
           <div class="com-vel-vezes">
             ${this.gaugeVel(vezes)}
             <div class="com-vel-metros">
               <div class="com-vel-metro">
-                <div class="com-vel-metro-top"><span>Lotes</span><strong>${this.fmtInt(m.lotes)}</strong></div>
+                <div class="com-vel-metro-top"><span>Lotes</span><strong>${fN(m.lotes)}</strong></div>
                 <i><b style="width:${(m.lotes / Math.max(m.lotes, m.vendas, 1) * 100).toFixed(1)}%"></b></i>
               </div>
               <div class="com-vel-metro${m.vendas > m.lotes ? ' is-over' : ''}">
-                <div class="com-vel-metro-top"><span>Vendas</span><strong>${this.fmtInt(m.vendas)}</strong></div>
+                <div class="com-vel-metro-top"><span>Vendas</span><strong>${fN(m.vendas)}</strong></div>
                 <i><b style="width:${(m.vendas / Math.max(m.lotes, m.vendas, 1) * 100).toFixed(1)}%"></b></i>
               </div>
             </div>
@@ -1926,19 +2110,46 @@ const ComercialApp = {
         </div>
         <div class="com-vel-card">
           <h3>Planos contratados</h3>
-          <p>Curto ${this.fmtInt(m.curto)} · ${this.fmtPctVel(pct(m.curto))}. Longo ${this.fmtInt(m.longo)} · ${this.fmtPctVel(pct(m.longo))}.${m.semPlano ? ' ' + this.fmtInt(m.semPlano) + ' contratos sem a quantidade de parcelas.' : ''}</p>
+          <p>Curto ${fN(m.curto)} · ${this.fmtPctVel(pct(m.curto))}. Longo ${fN(m.longo)} · ${this.fmtPctVel(pct(m.longo))}.${m.semPlano ? ' ' + fN(m.semPlano) + ' sem a quantidade de parcelas.' : ''}</p>
           <div class="com-vel-planos">${barras}</div>
         </div>
-      </div>
-      <div class="com-vel-card">
-        <p>Clique no ano para abrir os meses. A velocidade do mês é as vendas daquele mês divididas pelos lotes vendáveis.</p>
-        <div class="com-vel-scroll">
-          <table class="cc-table com-vel-table">
-            <thead><tr><th>Ano</th><th>Vendas</th><th>Distratos</th><th>Saldo</th><th>% do vendido</th><th>Velocidade</th></tr></thead>
-            <tbody>${corpo || '<tr><td colspan="6">Nenhum contrato neste empreendimento.</td></tr>'}</tbody>
-          </table>
-        </div>
       </div>`;
+  },
+
+  /* 09/12/2026: detalhe da Velocidade — ano → meses → contratos (mesma lista do resto do dashboard, que abre o título) */
+  velItens(ym) {
+    const pack = this.state.velEmp ? this.state.velCache[this.state.velEmp] : null;
+    const out = [];
+    ((pack && pack.contratos) || []).forEach((c) => {
+      if (String(c.issueDate || c.contractDate || '').slice(0, ym.length) === ym) out.push({ c, tipo: 'venda' });
+      if (String(c.cancellationDate || '').slice(0, ym.length) === ym) out.push({ c, tipo: 'distrato' });
+    });
+    return out;
+  },
+  detVelAno(ano) {
+    const pack = this.state.velEmp ? this.state.velCache[this.state.velEmp] : null;
+    if (!pack || !pack.pronto || !window.MlDetalhe) return;
+    const m = this.modeloVel(pack), base = m.vendaveis || m.lotes;
+    const emp = (this.empreendimentosVel().find((e) => String(e.id) === String(this.state.velEmp)) || {}).label || this.state.velEmp;
+    const chaves = Object.keys(m.meses).filter((k) => k.slice(0, 4) === ano).sort();
+    let tv = 0, td = 0;
+    const linhas = chaves.map((k) => {
+      const x = m.meses[k]; tv += x.v; td += x.d;
+      const rot = (COM_MESES[Number(k.slice(5, 7)) - 1] || k) + '/' + ano;
+      return { cels: [rot, this.fmtInt(x.v), this.fmtInt(x.d), this.fmtInt(x.v - x.d), this.fmtPctVel(base > 0 ? (x.v / base) * 100 : null)],
+        abrir: () => MlDetalhe.descer(this.nivelItens(rot, () => this.velItens(k), emp)) };
+    });
+    MlDetalhe.abrir({
+      titulo: emp + ' · ' + ano,
+      conteudo: {
+        resumo: [{ rot: 'Vendas', val: this.fmtInt(tv) }, { rot: 'Distratos', val: this.fmtInt(td) }, { rot: 'Saldo', val: this.fmtInt(tv - td) }, { rot: 'Velocidade do ano', val: this.fmtPctVel(base > 0 ? (tv / base) * 100 : null) }],
+        aviso: 'Velocidade do mês = vendas do mês ÷ lotes vendáveis. Clique no mês para ver os contratos.',
+        colunas: [{ rot: 'Mês' }, { rot: 'Vendas', cls: 'is-right', larg: '90px' }, { rot: 'Distratos', cls: 'is-right', larg: '90px' }, { rot: 'Saldo', cls: 'is-right', larg: '90px' }, { rot: 'Velocidade', cls: 'is-right', larg: '100px' }],
+        linhas,
+        total: ['Total', this.fmtInt(tv), this.fmtInt(td), this.fmtInt(tv - td), this.fmtPctVel(base > 0 ? (tv / base) * 100 : null)],
+        vazio: 'Nenhum contrato neste ano.'
+      }
+    });
   }
 };
 

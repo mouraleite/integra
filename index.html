@@ -74,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=a6601e9aab">
+  <link rel="stylesheet" href="css/style.css?v=28155e9bf8">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1402,28 +1402,132 @@
             <li data-tab="orion-book" data-module="sub_orion_geral_book_resultados_acessar">
               <a onclick="switchTab('orion-book', 'Book de resultados (Órion)')">Book de resultados</a>
             </li>
-            <!-- Orçamento e forecast (novo), 16/12/2026: seção própria da proposta aprovada; só administradores até a validação -->
+            <!-- Orçamento e Forecast, 16/12/2026: seção própria da proposta aprovada; só administradores até a validação -->
             <li class="nav-item nav-group" data-module="sub_orion_novo_secao_acessar">
-              <a onclick="toggleNavMenu(event, 'submenu-orion-novo')" title="Orçamento e forecast (novo)">
-                <span>Orçamento e forecast (novo)</span>
+              <a onclick="toggleNavMenu(event, 'submenu-orion-novo')" title="Orçamento e Forecast">
+                <span>Orçamento e Forecast</span>
                 <i data-lucide="chevron-down" class="nav-chevron"></i>
               </a>
               <ul class="nav-submenu" id="submenu-orion-novo" style="display: none;">
-                <li data-tab="orion-novo-minha-area" data-module="sub_orion_novo_minha_area_acessar">
-                  <a onclick="switchTab('orion-novo-minha-area', 'Minha área (Orçamento e forecast novo)')">Minha área</a>
-                </li>
-                <li data-tab="orion-novo-ciclos" data-module="sub_orion_novo_ciclos_acessar">
-                  <a onclick="switchTab('orion-novo-ciclos', 'Ciclos (Orçamento e forecast novo)')">Ciclos</a>
-                </li>
-                <li data-tab="orion-novo-lancamento" data-module="sub_orion_novo_lancamento_acessar">
-                  <a onclick="switchTab('orion-novo-lancamento', 'Lançamento (Orçamento e forecast novo)')">Lançamento</a>
-                </li>
                 <li data-tab="orion-novo-aprovar" data-module="sub_orion_novo_aprovar_acessar">
-                  <a onclick="switchTab('orion-novo-aprovar', 'Aprovar (Orçamento e forecast novo)')">Aprovar</a>
+                  <a onclick="switchTab('orion-novo-aprovar', 'Aprovações (Orçamento e Forecast)')">Aprovações</a>
                 </li>
-                <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
-                  <a onclick="switchTab('orion-novo-central', 'Central da Controladoria (Orçamento e forecast novo)')">Central da Controladoria</a>
+                <!-- Grupo Controladoria (18/12/2026, pedido do Marcelo): as telas da Controladoria e os atalhos de análise. Painel da área e
+                     Elaborar saíram do topo (decisão dele): cada grupo de área abre essas telas já na área. -->
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-controladoria')" title="Controladoria">
+                    <span>Controladoria</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-controladoria" style="display: none;">
+                    <li data-tab="orion-novo-central" data-module="sub_orion_novo_central_acessar">
+                      <a onclick="switchTab('orion-novo-central', 'Painel da Controladoria (Orçamento e Forecast)')">Painel da Controladoria</a>
+                    </li>
+                    <li data-tab="orion-novo-ciclos" data-module="sub_orion_novo_ciclos_acessar">
+                      <a onclick="switchTab('orion-novo-ciclos', 'Calendário e ciclos (Orçamento e Forecast)')">Calendário e ciclos</a>
+                    </li>
+                    <!-- Receitas e resultado (18/12/2026): carteira, vendas novas, impostos, repasse e distribuição calculados; orion-novo-resultado*.js -->
+                    <li data-tab="orion-novo-resultado" data-module="sub_orion_novo_resultado_acessar">
+                      <a onclick="switchTab('orion-novo-resultado', 'Receitas e resultado (Orçamento e Forecast)')">Receitas e resultado</a>
+                    </li>
+                    <li data-tab="orion-novo-minha-area" data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Controladoria', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-tab="orion-novo-lancamento" data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Controladoria', 'elaborar')">Elaborar orçamento e forecast</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Controladoria', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <!-- Atalhos (16/12/2026, pedido do Marcelo): as telas de acompanhar continuam no lugar de sempre, com a mesma permissão;
+                         saem de lá só depois da validação da seção. Sem data-tab, para o menu marcar e lembrar o item original. -->
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar" title="Atalho: a tela continua em Orçamento › Acompanhamento por área">
+                      <a onclick="switchTab('orcamento-area', 'Acompanhamento por área')">Acompanhamento por área ↗</a>
+                    </li>
+                    <li data-module="sub_orion_geral_orcado_realizado_acessar" title="Atalho: a tela continua em Órion (transição) › Orçado × Realizado">
+                      <a onclick="switchTab('orion-oxr', 'Orçado × Realizado (Órion)')">Orçado × Realizado ↗</a>
+                    </li>
+                    <li data-module="sub_orion_geral_resumo_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Dashboard de orçamento">
+                      <a onclick="if (window.OrionDashOrcamento) OrionDashOrcamento.ir('resumo'); else switchTab('orion-resumo', 'Dashboard de orçamento (Órion)')">Dashboard de orçamento ↗</a>
+                    </li>
+                    <li data-module="sub_orion_geral_analise_orcamento_acessar" title="Atalho: a tela continua em Órion (transição) › Análise de orçamento">
+                      <a onclick="switchTab('orion-analise', 'Análise de orçamento (Órion)')">Análise de orçamento ↗</a>
+                    </li>
+                  </ul>
                 </li>
+                <!-- Subgrupos por área (17/12/2026, pedido do Marcelo para a apresentação interna): as telas de sempre já na área
+                     (OrionNovoAreas, orion-novo-areas.js). Depois da apresentação ele decide se ficam: sair = apagar este bloco. -->
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-vendas')" title="Vendas">
+                    <span>Vendas</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-vendas" style="display: none;">
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'elaborar')">Elaborar orçamento e forecast</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Vendas', 'acompanhamento')">Acompanhamento por área ↗</a>
+                    </li>
+                  </ul>
+                </li>
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-marketing')" title="Marketing">
+                    <span>Marketing</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-marketing" style="display: none;">
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'elaborar')">Elaborar orçamento e forecast</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Marketing', 'acompanhamento')">Acompanhamento por área ↗</a>
+                    </li>
+                  </ul>
+                </li>
+                <li class="nav-item nav-group">
+                  <a onclick="toggleNavMenu(event, 'submenu-orion-novo-pessoas')" title="Pessoas">
+                    <span>Pessoas</span>
+                    <i data-lucide="chevron-down" class="nav-chevron"></i>
+                  </a>
+                  <ul class="nav-submenu" id="submenu-orion-novo-pessoas" style="display: none;">
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'painel')">Painel da área</a>
+                    </li>
+                    <li data-module="sub_orion_novo_lancamento_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'elaborar')">Elaborar orçamento e forecast</a>
+                    </li>
+                    <li data-module="sub_orion_novo_minha_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'justificar')">Justificar desvios</a>
+                    </li>
+                    <!-- Orçamento de pessoal por pessoa (18/12/2026): tela própria de Pessoas, orion-novo-pessoal*.js -->
+                    <li data-module="sub_orion_novo_pessoal_acessar">
+                      <a onclick="OrionNovoPessoalApp.ir('quadro')">Quadro de pessoas</a>
+                    </li>
+                    <li data-module="sub_orion_novo_pessoal_acessar">
+                      <a onclick="OrionNovoPessoalApp.ir('premissas')">Premissas de pessoal</a>
+                    </li>
+                    <li data-module="sub_orion_novo_pessoal_acessar">
+                      <a onclick="OrionNovoPessoalApp.ir('detalhe')">Orçamento de pessoal detalhado</a>
+                    </li>
+                    <li data-module="sub_orc_geral_acompanhamento_area_acessar">
+                      <a onclick="OrionNovoAreas.ir('Pessoas', 'acompanhamento')">Acompanhamento por área ↗</a>
+                    </li>
+                  </ul>
+                </li>
+                <!-- fim dos subgrupos por área -->
               </ul>
             </li>
           </ul>
@@ -1771,7 +1875,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2924 &nbsp;&middot;&nbsp; 19/12/2026
+            v1.0.2929 &nbsp;&middot;&nbsp; 19/12/2026
           </span>
         </div>
       </div>
@@ -2158,7 +2262,7 @@
       <section id="tab-orion-book" class="tab-pane" style="display: none;">
         <div id="orion-book-root" style="padding: 16px;"></div>
       </section>
-      <!-- Orçamento e forecast (novo): telas em js/orcamento/orion-novo/ -->
+      <!-- Orçamento e Forecast: telas em js/orcamento/orion-novo/ -->
       <section id="tab-orion-novo-minha-area" class="tab-pane" style="display: none;">
         <div id="orion-novo-minha-area-root" style="padding: 16px;"></div>
       </section>
@@ -2173,6 +2277,12 @@
       </section>
       <section id="tab-orion-novo-central" class="tab-pane" style="display: none;">
         <div id="orion-novo-central-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-novo-resultado" class="tab-pane" style="display: none;">
+        <div id="orion-novo-resultado-root" style="padding: 16px;"></div>
+      </section>
+      <section id="tab-orion-novo-pessoal" class="tab-pane" style="display: none;">
+        <div id="orion-novo-pessoal-root" style="padding: 16px;"></div>
       </section>
       <section id="tab-orion-modelagem" class="tab-pane" style="display: none;">
         <div id="orion-modelagem-root" style="padding: 16px;"></div>
@@ -4000,36 +4110,60 @@ Promitente comprador(a)</textarea>
       <section id="tab-dashboard-comercial" class="tab-pane" style="display: none;">
         <div class="com-dash">
           <div class="com-dash-head">
-            <div class="com-dash-filters">
-              <label>Ano
+            <div class="com-barra">
+              <label class="com-campo com-campo--ano"><span>Ano</span>
                 <select id="comercial-year" onchange="ComercialApp.onYearChange()"></select>
               </label>
-              <div class="com-month-squares" id="comercial-month-filter">
-                <span class="com-month-filter-label">Meses</span>
-                <div class="com-month-squares-row">
-                  <div class="com-month-squares-grid" id="comercial-month-list"></div>
-                  <div class="com-month-squares-actions">
-                    <button type="button" class="ml-emp-filter-all" onclick="ComercialApp.selectAllMonths()">Marcar Todos</button>
-                    <button type="button" class="ml-emp-filter-none" onclick="ComercialApp.selectNoneMonths()">Desmarcar Todos</button>
+              <div class="com-campo com-periodo" id="comercial-month-filter">
+                <span>Período</span>
+                <button type="button" class="com-periodo-btn" id="comercial-periodo-btn" aria-haspopup="true" aria-expanded="false" onclick="ComercialApp.togglePeriodo()">
+                  <span id="comercial-periodo-txt">—</span><i data-lucide="chevron-down"></i>
+                </button>
+                <div class="com-periodo-pop" id="comercial-periodo-pop" hidden>
+                  <div class="com-periodo-atalhos">
+                    <button type="button" onclick="ComercialApp.atalhoPeriodo('mes')">Último mês</button>
+                    <button type="button" onclick="ComercialApp.atalhoPeriodo('trim')">Trimestre</button>
+                    <button type="button" onclick="ComercialApp.atalhoPeriodo('ano')">Ano até hoje</button>
                   </div>
-                  <button type="button" class="btn btn-primary" id="comercial-btn-search" onclick="ComercialApp.fetchData(true)">
-                    <i data-lucide="refresh-cw" style="width: 15px;"></i> Atualizar
-                  </button>
-                  <span id="comercial-updated" class="com-dash-updated"></span>
+                  <div class="com-periodo-meses" id="comercial-month-list"></div>
+                  <p class="com-periodo-dica"><span>Clique nos meses para somar ou tirar do período.</span><button type="button" class="com-link" onclick="ComercialApp.limparMeses()">Limpar seleção</button></p>
+                </div>
+              </div>
+              <div id="comercial-filtros-extra" class="com-filtros-extra"></div>
+              <div id="comercial-vel-filtro" class="com-vel-filtro"></div>
+              <div class="com-barra-acoes">
+                <button type="button" class="btn btn-secondary com-filtros-toggle" aria-expanded="false" onclick="var b=this.closest('.com-barra');b.classList.toggle('is-aberta');this.setAttribute('aria-expanded',b.classList.contains('is-aberta'))"><i data-lucide="sliders-horizontal"></i> Filtros</button>
+                <button type="button" class="btn btn-primary" id="comercial-btn-search" onclick="ComercialApp.atualizarAba()">
+                  <i data-lucide="refresh-cw"></i> Atualizar
+                </button>
+                <div class="com-config">
+                  <button type="button" class="btn btn-secondary com-config-btn" title="Configurações do dashboard" aria-label="Configurações do dashboard" aria-haspopup="true" onclick="ComercialApp.toggleConfig()"><i data-lucide="settings"></i></button>
+                  <div class="com-config-menu" id="comercial-config-menu" hidden>
+                    <button type="button" onclick="ComercialApp.toggleConfig(false); ComercialApp.abrirOrigemLotes()"><i data-lucide="map-pin"></i> Lotes de venda externa</button>
+                    <button type="button" onclick="ComercialApp.toggleConfig(false); ComercialApp.abrirMega()"><i data-lucide="file-spreadsheet"></i> Contratos MEGA (Ypês IV)</button>
+                    <button type="button" onclick="ComercialApp.toggleConfig(false); ComercialApp.abrirMotivos()"><i data-lucide="list"></i> Motivos de distrato</button>
+                  </div>
                 </div>
               </div>
             </div>
-            <div id="comercial-filtros-extra" class="com-filtros-extra"></div>
+            <div class="com-ativos">
+              <div id="comercial-ativos" class="com-ativos-chips"></div>
+              <span id="comercial-updated" class="com-dash-updated"></span>
+            </div>
           </div>
 
+          <div class="com-abas-linha">
           <div class="ml-tabs com-dash-tabs" id="comercial-abas" role="tablist">
             <button type="button" role="tab" class="ml-tab is-active" aria-selected="true" data-aba="resumo" onclick="ComercialApp.setAba('resumo')"><i data-lucide="layout-dashboard"></i> Resumo</button>
             <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="vendas" onclick="ComercialApp.setAba('vendas')"><i data-lucide="badge-dollar-sign"></i> Vendas</button>
             <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="distratos" onclick="ComercialApp.setAba('distratos')"><i data-lucide="file-x"></i> Distratos</button>
             <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="perfil" onclick="ComercialApp.setAba('perfil')"><i data-lucide="users"></i> Perfil do distrato</button>
-            <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="estoque" onclick="ComercialApp.setAba('estoque')"><i data-lucide="boxes"></i> Estoque e VSO</button>
+            <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="estoque" onclick="ComercialApp.setAba('estoque')"><i data-lucide="boxes"></i> Estoque</button>
+            <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="vso" onclick="ComercialApp.setAba('vso')"><i data-lucide="trending-up"></i> VSO</button>
             <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="reservas" onclick="ComercialApp.setAba('reservas')"><i data-lucide="bookmark"></i> Reservas</button>
             <button type="button" role="tab" class="ml-tab" aria-selected="false" data-aba="velocidade" onclick="ComercialApp.setAba('velocidade')"><i data-lucide="gauge"></i> Velocidade de vendas</button>
+          </div>
+          <div id="com-aba-botoes" class="com-aba-botoes"></div>
           </div>
 
           <div id="comercial-loading" class="com-dash-loading" style="display: none;">
@@ -4043,8 +4177,9 @@ Promitente comprador(a)</textarea>
           </div>
 
           <div id="comercial-dashboard-content" style="display: none;">
+            <div class="com-visao" id="com-resumo-botoes"></div>
             <div class="com-dash-kpis">
-              <article class="com-kpi com-kpi--venda">
+              <article class="com-kpi com-kpi--venda is-clicavel" tabindex="0" role="button" title="Ver o detalhe: vendas por produto e contrato" onclick="ComercialApp.detKpi('venda')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('venda');}">
                 <h4>Vendas</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -4060,7 +4195,7 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div id="kpi-vendas-avg" class="com-kpi-avg"></div>
               </article>
-              <article class="com-kpi com-kpi--distrato">
+              <article class="com-kpi com-kpi--distrato is-clicavel" tabindex="0" role="button" title="Ver o detalhe: distratos por produto e contrato" onclick="ComercialApp.detKpi('distrato')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('distrato');}">
                 <h4>Distratos</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -4076,7 +4211,7 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div id="kpi-distratos-avg" class="com-kpi-avg"></div>
               </article>
-              <article class="com-kpi com-kpi--var">
+              <article class="com-kpi com-kpi--var is-clicavel" tabindex="0" role="button" title="Ver o detalhe: vendas e distratos por produto e contrato" onclick="ComercialApp.detKpi('saldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('saldo');}">
                 <h4>Saldo</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -4092,7 +4227,7 @@ Promitente comprador(a)</textarea>
                 </div>
                 <div class="com-kpi-avg">vendas − distratos</div>
               </article>
-              <article class="com-kpi com-kpi--rel">
+              <article class="com-kpi com-kpi--rel is-clicavel" tabindex="0" role="button" title="Ver o detalhe: vendas e distratos por produto e contrato" onclick="ComercialApp.detKpi('saldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ComercialApp.detKpi('saldo');}">
                 <h4>Vendas por distrato</h4>
                 <div class="com-kpi-split">
                   <div>
@@ -4110,30 +4245,31 @@ Promitente comprador(a)</textarea>
               </article>
             </div>
 
-            <div class="com-dash-charts">
-              <div class="com-dash-card com-dash-card--wide">
+            <div class="com-resumo-grid">
+              <div class="com-dash-card com-resumo-graf">
                 <div class="com-dash-card-head">
-                  <h3>Vendas × Distratos</h3>
-                  <div id="comercial-chart-filter"></div>
+                  <h3 id="comercial-graf-titulo">Vendas × Distratos</h3>
+                  <div class="com-dash-card-tools">
+                    <div id="comercial-chart-filter"></div>
+                    <div class="com-seg" role="tablist" aria-label="Gráfico">
+                      <button type="button" class="is-on" data-graf="vd" onclick="ComercialApp.setGrafResumo('vd')">Vendas × distratos</button>
+                      <button type="button" data-graf="var" onclick="ComercialApp.setGrafResumo('var')">Saldo</button>
+                    </div>
+                  </div>
                 </div>
-                <div class="com-dash-chartbox">
+                <div class="com-dash-chartbox" data-graf="vd">
                   <canvas id="comercial-chart-vd"></canvas>
                   <div id="comercial-chart-tip" class="com-chart-tip" hidden></div>
                 </div>
-              </div>
-              <div class="com-dash-card com-dash-card--wide">
-                <h3>Variação</h3>
-                <div class="com-dash-chartbox">
+                <div class="com-dash-chartbox" data-graf="var" hidden>
                   <canvas id="comercial-chart-var"></canvas>
                   <div id="comercial-chart-var-tip" class="com-chart-tip com-chart-tip--var" hidden></div>
                 </div>
+                <p class="com-dash-dica">Clique numa barra para ver os produtos e os contratos do mês.</p>
               </div>
-            </div>
-
-            <div class="com-dash-bottom">
-              <div class="com-dash-card com-dash-table-wrap">
+              <div class="com-dash-card com-dash-table-wrap com-resumo-prod">
                 <div class="com-dash-card-head">
-                  <h3>Produto</h3>
+                  <h3>Por produto</h3>
                   <span class="com-dash-card-sub" id="comercial-produto-period">Filtro aplicado</span>
                 </div>
                 <div class="table-container com-prod-scroll">
@@ -4141,11 +4277,15 @@ Promitente comprador(a)</textarea>
                     <colgroup>
                       <col class="com-col-prod">
                       <col class="com-col-n"><col class="com-col-n"><col class="com-col-n">
-                      <col class="com-col-n"><col class="com-col-n"><col class="com-col-n">
+                      <col class="com-col-lupa">
                     </colgroup>
                     <thead id="comercial-table-head"></thead>
                     <tbody id="comercial-table-body"></tbody>
                   </table>
+                </div>
+                <div class="com-resumo-prod-pe">
+                  <span>Clique no produto para filtrar o gráfico · <i data-lucide="search"></i> abre o detalhe</span>
+                  <button type="button" class="com-link" onclick="ComercialApp.detTodosProdutos()">Ver todos os produtos →</button>
                 </div>
               </div>
             </div>
@@ -9713,7 +9853,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2924"></script>
+  <script defer src="js/nucleo/data.js?v=2929"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
@@ -9791,11 +9931,12 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=88f17cfe80"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=306418865b"></script>
+  <script defer src="js/nucleo/config-users.js?v=15525879d6"></script>
   <script defer src="js/nucleo/suporte.js?v=57dc35d71b"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=658ee17e23"></script>
+  <script defer src="js/nucleo/ml-janela.js?v=5e8b77cbb5"></script>
   <script defer src="js/nucleo/ml-titulo-pagar.js?v=c56fe28fc0"></script>
   <script defer src="js/nucleo/escala-home-office.js?v=f0b1a434c8"></script>
   <script defer src="js/nucleo/alerta-ponto.js?v=198238fc94"></script>
@@ -9826,9 +9967,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/relatorio-inicio-semanal.js?v=64beaffc53"></script>
   <script defer src="js/cobranca/lembretes-relatorios.js?v=dac757a0a1"></script>
   <script defer src="js/cobranca/compromissario.js?v=d4a906cc80"></script>
-  <script defer src="js/comercial/comercial.js?v=26df4f9e4e"></script>
-  <script defer src="js/comercial/comercial-abas.js?v=5a48b7e8a9"></script>
-  <script defer src="js/comercial/comercial-perfil.js?v=c034de9352"></script>
+  <script defer src="js/comercial/comercial.js?v=6c3ca415d4"></script>
+  <script defer src="js/comercial/comercial-abas.js?v=b1ea5940b7"></script>
+  <script defer src="js/comercial/comercial-perfil.js?v=41e404fa0a"></script>
   <script defer src="js/comercial/estoque-comercial.js?v=aab5c92a04"></script>
   <script defer src="js/nucleo/condicoes-pagamento.js?v=7209ba4d8d"></script>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
@@ -9881,9 +10022,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-premissas-calc.js?v=5af7f1cc89"></script>
   <script defer src="js/orcamento/orion-premissas.js?v=76512459c1"></script>
   <script defer src="js/orcamento/orion-filtros.js?v=d34208e767"></script>
-  <script defer src="js/orcamento/orion-orcamento-calc.js?v=d6d6c9554c"></script>
-  <script defer src="js/orcamento/orion-fechamento.js?v=f67d8407f8"></script>
-  <script defer src="js/orcamento/orion-departamentos.js?v=b1672fa4e4"></script>
+  <script defer src="js/orcamento/orion-orcamento-calc.js?v=5f8ca44ed4"></script>
+  <script defer src="js/orcamento/orion-fechamento.js?v=49511288da"></script>
+  <script defer src="js/orcamento/orion-departamentos.js?v=b0006c9871"></script>
   <script defer src="js/orcamento/orion-departamentos-ui.js?v=dc4f1b33b6"></script>
   <script defer src="js/orcamento/orion-viabilidade-calc.js?v=2e21ebacdf"></script>
   <script defer src="js/orcamento/orion-landbank-calc.js?v=059aa4f9ae"></script>
@@ -9902,7 +10043,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/vistoria-regra.js?v=d607c76a73"></script>
   <script defer src="js/engenharia/vistoria-app-ui.js?v=712f48a63f"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=4903079a6d"></script>
-  <script defer src="js/cobranca/financiamento.js?v=2924"></script>
+  <script defer src="js/cobranca/financiamento.js?v=2929"></script>
   <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
   <script defer src="js/cobranca/financiamento-potencial.js?v=24c73e5602"></script>
@@ -9911,11 +10052,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>
   <script defer src="js/orcamento/orion-base-integra.js?v=05e1cb6943"></script>
   <script defer src="js/orcamento/orion-realizado.js?v=ca8eff1ce7"></script>
-  <script defer src="js/orcamento/orion-orcamentos.js?v=9da31dcad8"></script>
+  <script defer src="js/orcamento/orion-orcamentos.js?v=ef5dfaa9ad"></script>
   <script defer src="js/orcamento/orion-orcamento-novo.js?v=094820ebab"></script>
-  <script defer src="js/orcamento/orion-orcamento-grade.js?v=834546723c"></script>
-  <script defer src="js/orcamento/orion-receita-vendas.js?v=ae39a9a5c5"></script>
-  <script defer src="js/orcamento/orion-orcamento-orion.js?v=4d075ef8a7"></script>
+  <script defer src="js/orcamento/orion-orcamento-grade.js?v=e0d15a6d29"></script>
+  <script defer src="js/orcamento/orion-receita-vendas.js?v=fb5de63e8d"></script>
+  <script defer src="js/orcamento/orion-orcamento-orion.js?v=a3a0b099c1"></script>
   <script defer src="js/orcamento/orion-dfc-visao.js?v=b42aa240f1"></script>
   <script defer src="js/orcamento/orion-saldo-caixa.js?v=65d652e7bc"></script>
   <script defer src="js/orcamento/orion-impostos-dfc.js?v=299d71197d"></script>
@@ -9959,14 +10100,34 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-modelagem-real.js?v=45aee0f08b"></script>
   <script defer src="js/orcamento/orion-book.js?v=e3dc7641a3"></script>
   <script defer src="js/orcamento/orion-book-modelos.js?v=4664186cb1"></script>
-  <script defer src="js/orcamento/orion-bp-carga.js?v=43636c4664"></script>
-  <script defer src="js/orcamento/orion-bp-calc.js?v=b9599508aa"></script>
-  <script defer src="js/orcamento/orion-bp.js?v=05eeb27426"></script>
+  <script defer src="js/orcamento/orion-bp-carga.js?v=56e590363c"></script>
+  <script defer src="js/orcamento/orion-bp-calc.js?v=d46dd6b7d0"></script>
+  <script defer src="js/orcamento/orion-bp.js?v=f2780ff963"></script>
+  <script defer src="js/orcamento/orion-bp-linhas.js?v=53c147d89b"></script>
   <script defer src="js/orcamento/orion-book-slides.js?v=2e7ea5556f"></script>
   <script defer src="js/orcamento/orion-book-previa.js?v=29002d6371"></script>
   <script defer src="js/orcamento/orion-book-cenarios.js?v=76cf40fdfd"></script>
   <script defer src="js/orcamento/orion-book-extras.js?v=e13603e099"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=f45fa1bb82"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=743515e0f3"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=4fa74890ef"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=2f68a54c9b"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=08dfc5c228"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=253649a117"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=e2cb12599b"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=efbf8de3fa"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=37e705ca1a"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=5b1891f6d7"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=f4c6901c3e"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d8f43b693e"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=5123d5e380"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=385bb2d7ef"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-calc.js?v=69af48a844"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal.js?v=ca667ba9c2"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-quadro.js?v=4e4f5d15e5"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-detalhe.js?v=f4321861c6"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-resultado-calc.js?v=4297f11f32"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-resultado.js?v=2c96fcef2c"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=57d893a299"></script>
   <script defer src="js/orcamento/orion-percentuais.js?v=c3dce1a01c"></script>
   
   <!-- Dashboard de Inadimplência -->

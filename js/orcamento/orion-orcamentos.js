@@ -268,10 +268,25 @@ const OrionOrcamentosApp = {
     if (!cab || cab.integra || !this.C().editavel(cab.status)) return false;
     if (this.ehAdmin()) return true;
     if (typeof window.hasCrmPerm !== "function" || !window.hasCrmPerm("sub_orion_geral_orcamentos_editar")) return false;
+    return !this.motivoSemEdicao(cab);
+  },
+
+  /**
+   * Por que um usuário com permissão de edição não pode editar (16/12/2026, proposta de orçamento, Fase 0):
+   * antes, sem o cadastro de Departamentos carregado (ou documento sem departamento) todos editavam, e departamento
+   * inativo continuava editável. Agora esses casos bloqueiam (administrador continua editando tudo). "" = pode.
+   */
+  motivoSemEdicao(cab) {
+    if (!cab || this.ehAdmin()) return "";
+    if (typeof window.hasCrmPerm !== "function" || !window.hasCrmPerm("sub_orion_geral_orcamentos_editar")) return "";
     const cad = this.cadDep;
-    if (!cad || !(cad.departamentos || []).length || !cab.departamento) return true;
+    if (!cad || !(cad.departamentos || []).length) return "O cadastro de Departamentos não carregou: a edição fica bloqueada. Clique em Atualizar ou tente de novo em instantes.";
+    if (!cab.departamento) return "Documento sem departamento: só um administrador edita.";
     const d = cad.departamentos.find((x) => String(x.id) === String(cab.departamento.id));
-    return !!(d && (d.usuarios || []).indexOf(this.usuarioEmail()) >= 0);
+    if (!d) return "O departamento deste documento não está no cadastro de Departamentos: só um administrador edita.";
+    if (d.ativo === false) return `O departamento ${d.nome} está inativo: a edição fica bloqueada.`;
+    if ((d.usuarios || []).indexOf(this.usuarioEmail()) < 0) return `Você não está na lista de usuários do departamento ${d.nome}.`;
+    return "";
   },
 
   async lerApoio() {
@@ -345,6 +360,10 @@ const OrionOrcamentosApp = {
     const e = this.edicao;
     if (!e || !e.grade || !e.grade[i]) return;
     const m = e.grade[i].meses[mes];
+    if (this.C().numeroValido && !this.C().numeroValido(valor)) {
+      if (typeof window.showToast === "function") window.showToast(`"${valor}" não é um número. Ficou o valor anterior.`, "error");
+      return this.renderMantendoFoco();
+    }
     if (campo === "vendas") m.vendas = Math.trunc(Number(String(valor || "0").replace(/\./g, "").replace(",", ".")) || 0);
     else m.ticket = this.C().centavosDigitado(valor);
     this.renderMantendoFoco();
@@ -432,6 +451,19 @@ const OrionOrcamentosApp = {
       departamentoId: a.cab.departamento ? a.cab.departamento.id : null
     });
     if (e.erros.length) return this.render();
+    // Despesa negativa nova pede confirmação (16/12/2026, proposta de orçamento, Fase 0); antes era aceita sem aviso.
+    if (e.modo !== "vendas" && String(a.cab.tipo || "").toUpperCase() === "DESPESAS") {
+      const ant = new Map((a.itens || []).map((l) => [l.cc + "|" + l.plano, l]));
+      const neg = [];
+      e.linhas.forEach((l) => l.m.forEach((v, mi) => {
+        const velho = ant.get(l.cc + "|" + l.plano);
+        if (v < 0 && !(velho && velho.m && velho.m[mi] === v)) neg.push(`${l.cc} · ${l.plano} ${l.plano_nome || ""} · ${C.MESES ? C.MESES[mi] : mi + 1}: ${C.fmtReais(v)}`);
+      }));
+      if (neg.length) {
+        const texto = `Há ${neg.length} valor(es) negativo(s) numa despesa (negativo reduz o gasto):\n` + neg.slice(0, 6).join("\n") + (neg.length > 6 ? `\n… e mais ${neg.length - 6}.` : "") + "\n\nGravar assim mesmo?";
+        if (!(window.MlJanela ? await MlJanela.confirmar({ titulo: "Valor negativo em despesa", texto, botao: "Gravar assim mesmo" }) : window.confirm(texto))) return;
+      }
+    }
     e.salvando = true;
     this.render();
     const fc = this.fc();
@@ -484,9 +516,9 @@ const OrionOrcamentosApp = {
     }
     let motivo = "";
     if (trans.acao === "solicitar_reabertura") {
-      motivo = (window.prompt("Motivo da solicitação de reabertura:") || "").trim();
+      motivo = window.MlJanela ? (await MlJanela.pedirTexto({ titulo: "Pedir reabertura", texto: `${a.cab.descricao || "Documento"} está ${a.cab.status}. Quem aprova vai ler o motivo.`, rotulo: "Motivo da reabertura", botao: "Pedir reabertura" }) || "") : (window.prompt("Motivo da solicitação de reabertura:") || "").trim();
       if (!motivo) { this.erro = "Informe o motivo da solicitação de reabertura."; return this.render(); }
-    } else if (!window.confirm(`Confirmar: ${a.cab.status} → ${trans.destino}?`)) return;
+    } else if (!(window.MlJanela ? await MlJanela.confirmar({ titulo: trans.acao === "aprovar" ? "Aprovar" : trans.acao === "rejeitar" ? "Devolver para ajuste" : "Confirmar", texto: `${a.cab.descricao || "Documento"}: ${a.cab.status} → ${trans.destino}.`, botao: trans.acao === "aprovar" ? "Aprovar" : trans.acao === "rejeitar" ? "Devolver" : "Confirmar", perigo: trans.acao === "rejeitar" || trans.acao === "recusar_reabertura" }) : window.confirm(`Confirmar: ${a.cab.status} → ${trans.destino}?`))) return;
     const fc = this.fc();
     const col = this.COL[this.tipo];
     const quem = this.usuarioEmail();
@@ -565,6 +597,8 @@ const OrionOrcamentosApp = {
     const cab = this.aberto.cab;
     const botoes = [];
     if (cab.integra) botoes.push(`<span style="font-size:0.72rem;color:#6b8474;max-width:360px;line-height:1.3">Vem do Orçamento do Integra (${this.esc((cab.origem_integra || {}).arquivo || "")}, versão ${this.esc(cab.versao)}). Para alterar, use Orçamento › Acompanhamento.</span>`);
+    if (cab.status === "Importado Sienge") botoes.push(`<span style="font-size:0.72rem;color:#6b8474;max-width:360px;line-height:1.3">Importado do Sienge: só leitura. Para mudar, crie uma versão nova a partir deste.</span>`);
+    else if (!cab.integra && !this.edicao && C.editavel(cab.status) && this.motivoSemEdicao(cab)) botoes.push(`<span style="font-size:0.72rem;color:#9a3412;max-width:360px;line-height:1.3">${this.esc(this.motivoSemEdicao(cab))}</span>`);
     if (!this.edicao && this.podeEditarCab(cab)) botoes.push(`<button type="button" class="btn btn-primary" style="height:32px" onclick="OrionOrcamentosApp.editar()">Editar</button>`);
     if (!this.edicao && !cab.integra) {
       C.acoesDoStatus(cab.status).forEach((x) => {
