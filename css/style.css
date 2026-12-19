@@ -10022,6 +10022,26 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .docs-distrato-porque { margin: 10px 0 6px; font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: #9a3412; }
 .docs-distrato-motivos li { margin: 0 0 4px; font-size: 0.78rem; line-height: 1.35; color: #7f1d1d; }
 .docs-vazio { margin: 8px 0 0; color: #64748b; }
+div.docs-vazio { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 12px 0 0; padding: 36px 16px; background: #fff; border: 1px dashed #cbd5e1; border-radius: 12px; text-align: center; font-size: .85rem; }
+div.docs-vazio svg { width: 28px; height: 28px; color: #94a3b8; margin-bottom: 4px; }
+div.docs-vazio strong { color: #334155; font-size: .92rem; }
+/* 20/12/2026: cabeçalho de Documentos para assinar em cartão (abas + atualização; filtros numa linha). */
+.docs-cab { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; margin: 0 0 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+.docs-cab-l1 { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 16px 0; border-bottom: 1px solid #eef2f0; }
+.docs-cab-l1 .ml-tabs { margin: 0; border-bottom: 0; }
+.docs-cab .docs-atualiza { margin: 0 0 8px; }
+.docs-atualiza b { color: #105436; }
+.docs-atualiza button { display: inline-flex; align-items: center; gap: 5px; }
+.docs-atualiza button svg { width: 13px; height: 13px; }
+.docs-cab-l2 { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 16px; }
+.docs-cab-rot { font-size: .7rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+.docs-cs-chips button em { font-style: normal; display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: .7rem; text-align: center; }
+.docs-cs-chips button.on em { background: rgba(255,255,255,.22); color: #fff; }
+.docs-cab-dir { display: flex; align-items: center; gap: 16px; margin-left: auto; flex-wrap: wrap; }
+.docs-cab .docs-filtro { flex-direction: row; align-items: center; gap: 8px; }
+.docs-cab .docs-filtro select { min-width: 200px; height: 34px; }
+.docs-cab .docs-finalizados { align-self: center; height: auto; }
+@media (max-width: 720px) { .docs-cab-dir { margin-left: 0; width: 100%; justify-content: space-between; } .docs-cab .docs-filtro select { min-width: 0; width: 100%; } .docs-cab .docs-filtro { flex: 1 1 100%; } }
 .tvig-aviso-mes { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; border-radius: 8px; font-size: 0.82rem; line-height: 1.4; }
 .tvig-tag-ultima { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.66rem; font-weight: 700; white-space: nowrap; vertical-align: middle; }
 .tvig-ico.is-danger { color: #b91c1c; }

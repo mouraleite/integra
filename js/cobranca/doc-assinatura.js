@@ -1996,12 +1996,20 @@ const DocAssinaturaApp = {
     if (fcs === "cs") rows = rows.filter((r) => r.clicksign && r.clicksign.envelopeId);
     if (fcs === "aguardando") rows = rows.filter((r) => r.clicksign && r.clicksign.envelopeId && !this.csFechado(r.clicksign));
     if (fcs === "assinados") rows = rows.filter((r) => r.clicksign && this.csFechado(r.clicksign));
-    const chipsCs = `<div class="docs-cs-chips">${[["", "Todos"], ["cs", "Na Clicksign"], ["aguardando", "Aguardando assinatura"], ["assinados", "Assinados"]].map(([k, t]) => `<button type="button" class="${fcs === k ? "on" : ""}" onclick="DocAssinaturaApp.setFiltroCs('${k}')">${t}</button>`).join("")}</div>`;
+    // 20/12/2026: cabeçalho em cartão; cada filtro da Clicksign mostra quantos documentos tem.
+    const base = this.visiveis();
+    const conta = {
+      "": base.length,
+      cs: base.filter((r) => r.clicksign && r.clicksign.envelopeId).length,
+      aguardando: base.filter((r) => r.clicksign && r.clicksign.envelopeId && !this.csFechado(r.clicksign)).length,
+      assinados: base.filter((r) => r.clicksign && this.csFechado(r.clicksign)).length
+    };
+    const chipsCs = `<div class="docs-cs-chips" role="group" aria-label="Filtro da Clicksign">${[["", "Todos"], ["cs", "Na Clicksign"], ["aguardando", "Aguardando assinatura"], ["assinados", "Assinados"]].map(([k, t]) => `<button type="button" class="${fcs === k ? "on" : ""}" aria-pressed="${fcs === k ? "true" : "false"}" onclick="DocAssinaturaApp.setFiltroCs('${k}')">${t} <em>${conta[k]}</em></button>`).join("")}</div>`;
     const pedidosBaixa = this.souAdmin() ? (this.itens || []).filter((r) => r && this.emAberto(r) && r.baixa && r.baixa.status === "pendente").length : 0;
     const nHoje = (this.itens || []).filter((r) => this.processadoHoje(r)).length;
     const hora = this.atualizadoEm ? new Date(this.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
-    const faixa = `<p class="docs-atualiza">${this.atualizando ? "⏳ Conferindo no Sienge o que já foi lançado…" : (hora ? "✓ Atualizado às " + hora : "")}${!this.atualizando ? ` · processados hoje: <b>${nHoje}</b>` : ""}${!this.atualizando ? ` <button type="button" onclick="DocAssinaturaApp.carregar()">Atualizar agora</button>` : ""}</p>`;
-    const aviso = faixa + (this.aviso ? `<p class="docs-aviso">${this.esc(this.aviso)}</p>` : "")
+    const faixa = `<div class="docs-atualiza">${this.atualizando ? "<span>⏳ Conferindo no Sienge o que já foi lançado…</span>" : `<span>${hora ? "✓ Atualizado às " + hora + " · " : ""}<b>${nHoje}</b> ${nHoje === 1 ? "processado" : "processados"} hoje</span><button type="button" onclick="DocAssinaturaApp.carregar()" title="Atualizar agora"><i data-lucide="refresh-cw"></i> Atualizar</button>`}</div>`;
+    const aviso = (this.aviso ? `<p class="docs-aviso">${this.esc(this.aviso)}</p>` : "")
       + (pedidosBaixa ? `<p class="docs-aviso" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;"><strong>${pedidosBaixa} ${pedidosBaixa === 1 ? "pedido" : "pedidos"} de baixa</strong> aguardando sua aprovação (situação "Baixa pedida").</p>` : "");
     const grupos = new Map();
     rows.forEach((r) => {
@@ -2048,23 +2056,26 @@ const DocAssinaturaApp = {
           </tr></thead>
           <tbody>${corpo}</tbody>
         </table></div>`
-      : `<p class="docs-vazio">Nenhum documento nesta visão.</p>`;
+      : `<div class="docs-vazio"><i data-lucide="inbox"></i><strong>Nenhum documento nesta visão.</strong><span>Troque o filtro acima ou ligue "Mostrar finalizados".</span></div>`;
     body.innerHTML = `
-      ${aviso}
-      <div class="cc-toolbar">
-        ${tabs}
-        ${chipsCs}
-        <div class="cc-toolbar-actions">
-          <label class="moura-switch docs-finalizados">
-            <input type="checkbox" ${this.mostrarFinalizados ? "checked" : ""} onchange="DocAssinaturaApp.setFinalizados(this.checked)" aria-label="Mostrar finalizados">
-            <span class="moura-switch-track" aria-hidden="true"></span>
-            <span class="moura-switch-text">Mostrar finalizados</span>
-          </label>
-          <label class="docs-filtro">Documento
-            <select class="form-control" onchange="DocAssinaturaApp.setTipo(this.value)">${opts}</select>
-          </label>
+      <div class="docs-cab">
+        <div class="docs-cab-l1">${tabs}${faixa}</div>
+        <div class="docs-cab-l2">
+          <span class="docs-cab-rot">Clicksign</span>
+          ${chipsCs}
+          <div class="docs-cab-dir">
+            <label class="docs-filtro"><span>Documento</span>
+              <select class="form-control" onchange="DocAssinaturaApp.setTipo(this.value)">${opts}</select>
+            </label>
+            <label class="moura-switch docs-finalizados">
+              <input type="checkbox" ${this.mostrarFinalizados ? "checked" : ""} onchange="DocAssinaturaApp.setFinalizados(this.checked)" aria-label="Mostrar finalizados">
+              <span class="moura-switch-track" aria-hidden="true"></span>
+              <span class="moura-switch-text">Mostrar finalizados</span>
+            </label>
+          </div>
         </div>
       </div>
+      ${aviso}
       ${tabela}`;
     if (window.lucide && lucide.createIcons) lucide.createIcons();
     if (!this._caixaLigada) {
