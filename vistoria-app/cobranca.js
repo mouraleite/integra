@@ -85,7 +85,7 @@
     pintar();
     try {
       est.dados = await lerDados();
-      est.hist = null;
+      est.hist = null; est.meta = null; est.metaErro = "";
     } catch (e) {
       est.erro = (e && e.message) || String(e);
     }
@@ -127,7 +127,7 @@
       const hoje = hojeIso();
       const emp = {};
       const E = (id, nome) => {
-        const e = emp[id] || (emp[id] = { id, nome: "", contratos: 0, inad: 0, recebido: 0, recebidoQuit: 0, recebidoDist: 0, distratosMes: 0, atraso: 0, faixas: {} });
+        const e = emp[id] || (emp[id] = { id, nome: "", contratos: 0, inad: 0, recebido: 0, recebidoQuit: 0, recebidoQuitMes: 0, recebidoDist: 0, distratosMes: 0, atraso: 0, faixas: {} });
         if (nome && !e.nome) e.nome = String(nome).trim();
         return e;
       };
@@ -148,7 +148,10 @@
         const k = chaveContrato(r);
         if (!k || vq.has(k) || vistos.has(k)) return;
         vq.add(k);
-        E(String(r.enterprise_id), r.enterprise_name).recebidoQuit += num(r.received_amount);
+        const eq = E(String(r.enterprise_id), r.enterprise_name);
+        eq.recebidoQuit += num(r.received_amount);
+        // 20/12/2026 (Meta 2026): quitados no mês atual entram na base do valor só neste mês.
+        if (String(r.quitacao_date || "").slice(0, 7) === hoje.slice(0, 7)) eq.recebidoQuitMes += num(r.received_amount);
         if (r.quitacao_date) quitDatas.push(String(r.quitacao_date).slice(0, 10));
       });
       // Distratados no mês corrente: o recebido deles entra no denominador só neste mês.
@@ -203,7 +206,99 @@
     t.sj = { n: 0, v: 0 }; t.int = { n: 0, v: 0 };
     D.clientes.forEach((c) => { const o = c.sj ? t.sj : t.int; o.n++; o.v += c.valor; });
     t.em = D.em || "";
+    try {
+      const M = await lerMeta();
+      const u = M && M.pts.filter((p) => p.valor != null || p.contratos != null).slice(-1)[0];
+      if (u) t.meta = { mes: u.mes, parcial: u.parcial, valor: u.valor, contratos: u.contratos, fv: u.fv, fc: u.fc };
+    } catch (e) { /* a home segue sem a meta */ }
     return t;
+  }
+
+  /* 20/12/2026: Meta de inadimplência 2026 (regra em js/cobranca/meta-inad.js). Jun a nov/2026 = números oficiais do
+     e-mail "Resultado inadimplência"; meses fechados depois = snapshot do fechamento (extra.meta2026, gravado pelo
+     servidor no 2º dia útil); mês atual = até hoje, com o último snapshot (aging 31+) e a carteira desta tela. */
+  const MES_ABR = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const rotMes = (m) => MES_ABR[Number(m.slice(5, 7)) - 1] + "/" + m.slice(2, 4);
+  let lendoMeta = null;
+  function lerMeta() {
+    if (est.meta && est.dados && est.meta.lidoEm >= est.dados.lidoEm) return Promise.resolve(est.meta);
+    if (!lendoMeta) lendoMeta = lerMetaAgora().then((m) => { est.meta = m; return m; }).finally(() => { lendoMeta = null; });
+    return lendoMeta;
+  }
+  async function lerMetaAgora() {
+    const MI = window.IntegraMetaInad;
+    if (!MI) throw new Error("regra da meta não carregada");
+    const sb = await supa();
+    if (!est.dados) est.dados = await lerDados();
+    const D = est.dados;
+    const [cfgR, fechR, ultR] = await Promise.all([
+      sb.from("configuracoes").select("valor").eq("chave", "cobranca/meta_2026").maybeSingle(),
+      sb.from("inadimplencia_snapshots").select("date, extra").eq("is_month_close", true).gte("date", "2026-07-01").order("date", { ascending: true }),
+      sb.from("inadimplencia_snapshots").select("date, data_json").order("date", { ascending: false }).limit(1)
+    ].map((p) => Promise.resolve(p).catch(() => ({ data: null }))));
+    let cfgBruta = cfgR && cfgR.data && cfgR.data.valor;
+    if (typeof cfgBruta === "string") { try { cfgBruta = JSON.parse(cfgBruta); } catch (e) { cfgBruta = null; } }
+    const cfg = MI.config(cfgBruta);
+    const fech = {};
+    ((fechR && fechR.data) || []).forEach((s) => { const m = s.extra && s.extra.meta2026; if (m && m.fechamento && m.mes) fech[m.mes] = m; });
+    const ult = ultR && Array.isArray(ultR.data) ? ultR.data[0] : null;
+    let dj = ult && ult.data_json;
+    if (typeof dj === "string") { try { dj = JSON.parse(dj); } catch (e) { dj = null; } }
+    const mesAtual = D.hoje.slice(0, 7);
+    const agora = dj ? MI.calcular({ companies: dj.companies, cfg: cfgBruta,
+      emp: D.emp.map((e) => ({ id: e.id, ativos: e.contratos, recebido: e.recebido, recebidoQuitMes: e.recebidoQuitMes, recebidoDistMes: e.recebidoDist })) }) : null;
+    const pts = MI.meses(cfg.inicio, mesAtual).map((m) => {
+      const of = cfg.oficial[m], f = fech[m];
+      let p;
+      if (of) p = { mes: m, valor: num(of.valor), contratos: num(of.contratos), fonte: "oficial" };
+      else if (f) p = { mes: m, valor: f.valor.pct, contratos: f.contratos.pct, fonte: "fechamento", det: f };
+      else if (m === mesAtual && agora) p = { mes: m, valor: agora.valor.pct, contratos: agora.contratos.pct, fonte: "hoje", parcial: true, det: agora, snap: String(ult.date || "").slice(0, 10) };
+      else p = { mes: m, valor: null, contratos: null, fonte: "sem" };
+      p.fv = MI.faixa(p.valor, cfg.linhas.valor);
+      p.fc = MI.faixa(p.contratos, cfg.linhas.contratos);
+      return p;
+    });
+    return { lidoEm: Date.now(), cfg, pts };
+  }
+  const COR_FAIXA = { "120": "#1b8253", "100": "#1b8253", "80": "#f59e0b", fora: "#dc2626", "": "#94a3b8" };
+  const pct2 = (v) => (v == null ? "—" : num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%");
+  function htmlMeta() {
+    const MI = window.IntegraMetaInad, G = window.IntegraCelularGraf;
+    if (!MI || !G || !G.barrasMeta) return "";
+    if (!est.meta) {
+      if (!lendoMeta && !est.metaErro) setTimeout(() => lerMeta().then(pintar, (e) => { est.metaErro = (e && e.message) || String(e); pintar(); }), 0);
+      return `<div class="card"><div class="vd-tit">🎯 Meta de inadimplência 2026</div><p class="m2-sub">${est.metaErro ? esc("Meta indisponível: " + est.metaErro) : "Calculando…"}</p></div>`;
+    }
+    const M = est.meta, L = M.cfg.linhas;
+    const linhas = (k) => [
+      { v: L[k].c80, cor: "#f59e0b", rot: "80%", traco: true },
+      { v: L[k].m100, cor: "#1b8253", rot: "100%" },
+      { v: L[k].c120, cor: "#111827", rot: "120%", traco: true }
+    ];
+    const graf = (k, campo, fx, titulo) => G.barrasMeta(M.pts.map((p) => ({ id: p.mes, rot: rotMes(p.mes).slice(0, 3), v: p[campo], cor: COR_FAIXA[p[fx]], parcial: p.parcial, sel: est.metaMes === p.mes })), linhas(k), { alvo: "meta-mes", titulo });
+    const u = M.pts.filter((p) => p.valor != null).slice(-1)[0];
+    const chip = (v, f) => `<b style="color:${COR_FAIXA[f]}">${pct2(v)}</b> <small>${esc(MI.NOME_FAIXA[f] || "")}</small>`;
+    const sel = est.metaMes && M.pts.find((p) => p.mes === est.metaMes);
+    let det = "";
+    if (sel) {
+      const fonte = sel.fonte === "oficial" ? "número oficial do e-mail Resultado inadimplência"
+        : sel.fonte === "fechamento" ? "fechamento do Integra (2º dia útil)"
+        : sel.fonte === "hoje" ? "até hoje: aging do snapshot de " + dataBr(sel.snap) + " e a carteira desta tela" : "sem apuração";
+      det = `<div class="mt-det"><b>${esc(rotMes(sel.mes))}</b> · ${esc(fonte)}<br>
+        Valor ${chip(sel.valor, sel.fv)} · Contratos ${chip(sel.contratos, sel.fc)}
+        ${sel.det ? `<br>Atraso 31+ <b>${brl(sel.det.valor.atraso31)}</b> ÷ base <b>${brl(sel.det.valor.base)}</b>
+          <small>(recebido dos ativos ${curto(sel.det.valor.recebido)} + quitados no mês ${curto(sel.det.valor.quitMes)} + distratos no mês ${curto(sel.det.valor.distMes)} + atraso 31+)</small>
+          <br>Títulos 31+ <b>${int(sel.det.contratos.atraso31)}</b> ÷ contratos ativos <b>${int(sel.det.contratos.ativos)}</b>` : ""}</div>`;
+    }
+    return `<div class="card mt-card">
+      <div class="vd-tit">🎯 Meta de inadimplência 2026</div>
+      ${u ? `<p class="m2-sub">${esc(rotMes(u.mes))}${u.parcial ? " (até hoje)" : ""}: valor ${chip(u.valor, u.fv)} · contratos ${chip(u.contratos, u.fc)}</p>` : ""}
+      <div class="mt-graf"><div class="mt-gt">Valor em atraso 31+ ÷ carteira (%)</div>${graf("valor", "valor", "fv", "Inadimplência por valor")}</div>
+      <div class="mt-graf"><div class="mt-gt">Contratos com 31+ dias ÷ contratos ativos (%)</div>${graf("contratos", "contratos", "fc", "Inadimplência por contratos")}</div>
+      <p class="mt-leg"><span style="color:#f59e0b">┅ Curva 80% (reduzir 5%)</span> <span style="color:#1b8253">━ Meta 100% (reduzir 10%)</span> <span style="color:#111827">┅ Curva 120% (reduzir 15%)</span></p>
+      <p class="m2-sub">Meta 100%: reduzir 10% a média da transição (${esc(M.cfg.transicao)}). Sem a empresa 3 (Terra do Araçari). Toque num mês para ver a conta.</p>
+      ${det}
+    </div>`;
   }
 
   const recebidoDe = (e) => e.recebido + e.recebidoDist + (est.quitados ? e.recebidoQuit : 0);
@@ -811,7 +906,8 @@
     const lista = est.ver === "faixa"
       ? (t.atraso > 0 ? htmlAging(t.faixas, t.atraso, "Valor em atraso por tempo de atraso") : UI.secao("", `<p class="m2-sub ok">Nenhum contrato em atraso.</p>`))
       : htmlListaEmp(D);
-    return `${htmlFiltroAging()}
+    return `${htmlMeta()}
+      ${htmlFiltroAging()}
       ${htmlTotal(t, est.carteira === "s" ? "Sub judice em atraso" : est.carteira === "i" ? "Cobrança interna em atraso" : "Total em atraso")}
       ${htmlConsulta()}
       ${UI.segmento("Ver por", [{ id: "emp", t: "🏘️ Empreendimento" }, { id: "faixa", t: "⏳ Tempo de atraso" }], est.ver, "ver")}
@@ -1008,7 +1104,7 @@
       ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
       ${corpo}
       <details class="rk-regra"><summary>Como a conta é feita</summary>
-        Atraso: valor vencido dos contratos inadimplentes, com encargos (mesmo total do Dashboard de inadimplência). Recebido: posição do batimento diário do estoque, o que os clientes da carteira já pagaram (contratos em dia e em atraso${est.quitados ? ", mais os quitados" : ""}), somado ao recebido dos contratos distratados no mês atual. Esse recebido dos distratos só entra no mês do distrato: virou o mês, sai do denominador. % de atraso = atraso ÷ (recebido + atraso). Ex.: recebeu 100 e tem 10 em atraso → 10 ÷ 110 = 9,1%. Aging: dias da parcela vencida mais antiga de cada contrato; com o filtro 31+ dias, entram só os contratos com 31 dias de atraso ou mais (corte do resultado operacional), no atraso, no % e na lista.<br><br>Histórico: um ponto por fechamento (2º dia útil do mês). Valor em atraso do snapshot de fechamento do Dashboard de inadimplência (31+ = faixas de 31 dias ou mais). Contratos ativos: gravados com o snapshot a partir de 10/12/2026; nos fechamentos anteriores, estimados pelos ativos de hoje − vendas feitas depois do fechamento + distratos depois + quitações depois (marcados com *). Correlação: coeficiente de Pearson entre as duas séries.<br><br>Carteira: sub judice são os clientes com títulos sub judice no Sienge (último snapshot do Dashboard de inadimplência, ${esc(D.sjData ? dataBr(D.sjData) : "—")}) e os títulos marcados como sub judice no Integra; o resto é cobrança interna. Pedir informação cria um Follow up do Gestor para o operador, que responde pelo computador; a resposta aparece na ficha do cliente.
+        Atraso: valor vencido dos contratos inadimplentes, com encargos (mesmo total do Dashboard de inadimplência). Recebido: posição do batimento diário do estoque, o que os clientes da carteira já pagaram (contratos em dia e em atraso${est.quitados ? ", mais os quitados" : ""}), somado ao recebido dos contratos distratados no mês atual. Esse recebido dos distratos só entra no mês do distrato: virou o mês, sai do denominador. % de atraso = atraso ÷ (recebido + atraso). Ex.: recebeu 100 e tem 10 em atraso → 10 ÷ 110 = 9,1%. Aging: dias da parcela vencida mais antiga de cada contrato; com o filtro 31+ dias, entram só os contratos com 31 dias de atraso ou mais (corte do resultado operacional), no atraso, no % e na lista.<br><br>Histórico: um ponto por fechamento (2º dia útil do mês). Valor em atraso do snapshot de fechamento do Dashboard de inadimplência (31+ = faixas de 31 dias ou mais). Contratos ativos: gravados com o snapshot a partir de 10/12/2026; nos fechamentos anteriores, estimados pelos ativos de hoje − vendas feitas depois do fechamento + distratos depois + quitações depois (marcados com *). Correlação: coeficiente de Pearson entre as duas séries.<br><br>Meta 2026 (sem a empresa 3, Terra do Araçari): valor = atraso dos títulos com 31 dias ou mais ÷ (recebido dos contratos ativos + recebido dos que quitaram no mês + recebido dos distratados no mês + o próprio atraso 31+); contratos = títulos com 31 dias ou mais ÷ contratos ativos. Jun a nov/2026 são os números oficiais do e-mail; depois, o fechamento do 2º dia útil; o mês atual é parcial (até hoje). Barra verde: dentro da meta 100%; laranja: entre a meta 100% e a curva 80%; vermelha: acima da curva 80%.<br><br>Carteira: sub judice são os clientes com títulos sub judice no Sienge (último snapshot do Dashboard de inadimplência, ${esc(D.sjData ? dataBr(D.sjData) : "—")}) e os títulos marcados como sub judice no Integra; o resto é cobrança interna. Pedir informação cria um Follow up do Gestor para o operador, que responde pelo computador; a resposta aparece na ficha do cliente.
       </details>`;
     ligar(raiz);
     desenharHist();
@@ -1087,6 +1183,7 @@
     if (q) q.onchange = (ev) => { est.quitados = ev.target.checked; try { localStorage.setItem(CHAVE_QUIT, est.quitados ? "1" : "0"); } catch (e) {} pintar(); };
     const fb = raiz.querySelector("#cb-fbtn"); if (fb) fb.onclick = () => { est.fAberto = !est.fAberto; pintar(); };
     const fl = raiz.querySelector("#cb-flimpa"); if (fl) fl.onclick = () => { est.carteira = ""; est.aging = ""; est.quitados = false; try { localStorage.setItem(CHAVE_AGING, ""); localStorage.setItem(CHAVE_QUIT, "0"); } catch (e) {} est.nivel.faixa = ""; pintar(); };
+    raiz.querySelectorAll("[data-meta-mes]").forEach((b) => { b.onclick = () => { const m = b.getAttribute("data-meta-mes"); est.metaMes = est.metaMes === m ? "" : m; pintar(); }; });
     const ha = raiz.querySelector("#cb-hist-abrir"); if (ha) ha.onclick = () => { est.histAberto = true; pintar(); };
     raiz.querySelectorAll("[data-aging]").forEach((b) => { b.onclick = () => {
       est.aging = b.getAttribute("data-aging");

@@ -2559,3 +2559,11 @@ html.embutido::-webkit-scrollbar, html.embutido body::-webkit-scrollbar { displa
 .cb-parc { display: flex; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid var(--borda); font-size: .84rem; }
 .cb-parc:last-child { border-bottom: 0; }
 .cb-parc b { color: #b42318; }
+
+/* 20/12/2026: Meta de inadimplência 2026 (Cobrança). */
+.mt-card .m2-sub { color: #475569; font-weight: 600; }
+.mt-graf { margin: 10px 0 4px; }
+.mt-gt { font-size: .72rem; font-weight: 700; color: #334155; margin-bottom: 2px; }
+.mt-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .68rem; font-weight: 700; margin: 6px 0 0; }
+.mt-det { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; font-size: .74rem; line-height: 1.5; color: #1f2937; margin-top: 8px; }
+.mt-det small { color: #64748b; }

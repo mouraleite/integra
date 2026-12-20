@@ -579,7 +579,10 @@
     if (!c) return carregandoTxt;
     if (c.erro) return "Sem leitura da carteira agora";
     const p = c.pct == null ? "—" : Number(c.pct).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
-    return `Inadimplência <b class="${c.pct >= 5 ? "neg" : ""}">${p}</b> · ${Math.round(c.inad || 0).toLocaleString("pt-BR")} contratos em atraso · ${curtoR(c.atraso)}`;
+    const m = c.meta, p2 = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%");
+    const fm = (f) => (f === "fora" ? "neg" : f === "80" ? "" : "pos");
+    const meta = m ? ` · Meta 2026: <b class="${fm(m.fv)}">${p2(m.valor)}</b> valor, <b class="${fm(m.fc)}">${p2(m.contratos)}</b> contratos` : "";
+    return `Inadimplência <b class="${c.pct >= 5 ? "neg" : ""}">${p}</b> · ${Math.round(c.inad || 0).toLocaleString("pt-BR")} contratos em atraso · ${curtoR(c.atraso)}${meta}`;
   }
   function htmlObrasHome() {
     const o = resumo.obras;
