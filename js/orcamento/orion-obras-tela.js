@@ -566,6 +566,8 @@
       const acts = this.actsDe(item, "consolidado", false) || [];
       const rep = acts.reduce((s, a) => s + ((a._entrada && a._entrada.previsto) || []).filter((r) => r.projetado === "repasse").reduce((s2, r) => s2 + r.valor, 0), 0);
       if (rep > 0) partes.push(`Repasse projetado ao parceiro: ${this.R$(rep)}`);
+      const om = this.avisoOrcadoMkt(item);
+      if (om) partes.push(om);
       return `<div style="font-size:0.72rem;color:#64748b;margin-top:6px">${partes.join(" · ")}</div>`;
     },
     /* ---------- Como lemos estes números ---------- */
@@ -593,6 +595,20 @@
       } catch (e) { /* sem leitura */ }
       return { nome: item.nome, fase: item.status, estoqueUnidades: d.estoque_unidades || 0, vgvEstoque: d.vgv_estoque || 0, terreno: terDre ? Math.abs(Number(terDre.valor) || 0) : ter, obrasPagas: pagas, obrasPrevistas: prev,
         cronograma: cron, repasse: rep, tirAnual: d.tir_anual, mtirAnual: Number(d.mtir_anual) || 0, payback: Number(d.payback) || 0, semExposicao: !!d.sem_exposicao, exposicao: Number(d.exposicao_maxima) || 0 };
+    },
+    /** Aviso curto: marketing/comercial do ano seguinte pelo orçado neste empreendimento (21/12/2026), ou "". */
+    avisoOrcadoMkt(item) {
+      const om = typeof this.orcadoMktDe === "function" ? this.orcadoMktDe(item) : null;
+      if (!om) return "";
+      const tot = Object.values(om.linhas).reduce((s, l) => s + l.reduce((s2, r) => s2 + r.valor, 0), 0);
+      const areas = [...om.areas].map((a) => (a === "marketing" ? "Marketing" : "Comercial")).join(" e ");
+      return `<span style="color:#105436">${areas} de ${om.ano} pelo orçado (${this.esc((this._orcMkt.docs || []).join("; ") || "orçamento")}): ${this.R$(tot)}, no lugar do previsto no Sienge</span>`;
+    },
+    /** Texto do "Como lemos estes números" sobre marketing e comercial do ano seguinte. */
+    textoOrcadoMkt() {
+      const O = this._orcMkt, ano = O ? O.ano : String(Number(this.hoje().slice(0, 4)) + 1);
+      const fonte = !O ? "O orçado ainda está sendo lido; até lá vale o Sienge." : O.docs && O.docs.length ? `Orçado usado agora: ${this.esc(O.docs.join("; "))}.` : `Ainda não há orçado de ${ano}: tudo segue com o Sienge.`;
+      return `<p>No ano seguinte (hoje ${ano}), Marketing e Comercial vêm do <b>orçado</b> das áreas, quando o produto tem orçamento: centro de custo do produto com orçado de Marketing (05.02) troca só o marketing; com orçado de Comercial (05.01), só o comercial. Nessa área e nesse ano, o previsto do Sienge sai inteiro (títulos em aberto que vencem no ano e saldo do orçamento da obra), para não contar duas vezes. Continuam com o Sienge: a área sem orçado, o ano atual e os anos depois do ano seguinte. Enquanto não houver orçado do ano seguinte, tudo segue com o que está lançado no Sienge. ${fonte}</p>`;
     },
     /** Painel "Como lemos estes números" (usado no Acompanhamento e na DFC de empreendimentos). extra = html a mais no fim. */
     htmlComoLemosPara(fatos, fecharJs, extra) {
@@ -623,6 +639,7 @@
           </div>
           ${fatos && fatos.estoqueUnidades > 0 ? `<p style="background:#f0f9ff;border-radius:8px;padding:8px 10px">Estoque neste produto: ${fatos.estoqueUnidades} unidades${fatos.vgvEstoque > 0 ? " · " + this.miPainel(fatos.vgvEstoque) : ""}.</p>` : ""}
           ${sec("O que fica fora do fluxo", "<p>Aportes e dividendos (grupo 11 da DFC) são dinheiro de sócio, não resultado do empreendimento. AFAC e contas fora da visão DFC (transferências) também ficam fora. Distratos aparecem à parte, como devolução.</p>")}
+          ${sec("Marketing e comercial do ano seguinte", this.textoOrcadoMkt())}
           ${sec("Impostos", "<p>O que já foi pago entra como pago. O PIS, a COFINS, o IRPJ e a CSLL sobre as vendas são pagos no Sienge num centro da empresa (ex.: 70100), não nos centros da obra: cada pagamento é dividido entre os centros pela receita de vendas (PIS/COFINS: a do mês anterior ao pagamento; IRPJ/CSLL: a do último trimestre fechado), sobre a receita de todos os centros da empresa que entram na base de imposto. A parte da receita de fora das obras fica com a empresa. Esse rateio é lido em segundo plano ao abrir a tela. Nos centros da obra ficam também as retenções de fornecedores (INSS, ISS). Para o futuro vale a regra da tela Estimativas do Integra (Lucro Presumido, alíquotas da tela Fiscal), sobre a carteira a receber e a venda do estoque, mais o já recebido no mês e no trimestre correntes que ainda não pagou imposto: PIS 0,65% e COFINS 3% sobre vendas e serviços, no mês seguinte; IRPJ 15% e CSLL 9% sobre a base presumida do trimestre (vendas 8% e 12%, serviços 32%, receitas financeiras 100%), no mês seguinte ao fim do trimestre. O adicional de 10% do IRPJ é da empresa: soma o lucro presumido de todas as obras dela no trimestre, aplica acima de R$ 60 mil e divide entre as obras na proporção da base de cada uma (receita da empresa fora das obras não entra, por isso o adicional pode sair um pouco menor). Centro de parceiro, ou com \"imposto pago pela empresa\" desmarcado no cadastro, fica fora. Lucro recebido, dividendo e aporte não são base.</p>")}
           ${sec("Terreno e repasses ao parceiro", "<p>Terreno no caixa da obra = pagamentos dos centros da obra no grupo AQUISIÇÃO DE NOVAS ÁREAS (planos Aquisição de Terrenos e Distribuição Lucro - Aquisição) e em contas com \"terreno\" no nome, mais o terreno informado em Configurar obras. O grupo REPASSES TERRENISTAS (planos Repasses e Adiantamento a Parceiros) não é aquisição de terreno: é a parte do resultado distribuída ao parceiro pela parceria, quando o terreno é dele (comprado antes da parceria). Nas visões Empreendedor e Parceiro esses repasses, pagos e projetados, ficam fora do fluxo, porque a parte do parceiro já sai pelo % da Parametrização de Parceiro; contá-los de novo tiraria duas vezes a parte dele. Por isso Empreendedor + Parceiro = caixa da obra sem os repasses.</p><p>Sociedade (ex.: Vercellino SPE, Morada dos Ipês II e Reserva dos Ipês): o repasse aos sócios é pago nos centros dos sócios, fora das obras (plano Distribuição Lucro - Repasse). Ele entra como repasse ao parceiro nas visões Empreendedor e Consolidada: o pago, dividido entre as obras da sociedade pela receita de vendas do mês; o futuro, com o mesmo % do realizado (repasse pago acumulado ÷ vendas recebidas acumuladas) sobre as vendas a receber, no mês seguinte.</p>")}
           ${sec("Visão de parceria", "<p>Consolidada: 100% do caixa da obra. Empreendedor e parceiro: cada conta vezes o % da Parametrização de Parceiro; as contas marcadas como \"não se aplica\" ficam 100% do empreendedor.</p>")}

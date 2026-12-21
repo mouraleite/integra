@@ -92,6 +92,7 @@ const OrionObrasApp = {
       this.passo = "Lendo a Parametrização de Parceiro…"; this.render();
       await this.garantirParcerias();
       this.garantirImpostosEmpresa(); // em segundo plano: quando chegar, a tela redesenha com o imposto pago rateado
+      this.garantirOrcadoMkt(); // em segundo plano: marketing e comercial do ano seguinte pelo orçado (21/12/2026)
     } catch (e) { this.erro = e.message || String(e); }
     this.carregando = false; this.passo = "";
     this.render();
@@ -410,17 +411,21 @@ const OrionObrasApp = {
     if (!cache) return null;
     const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje();
     const extras = this.cronogramaLinhas(g, cache), imp = this.impostosProjetados(!!kpisOnly);
+    // 21/12/2026 (decisão do Marcelo): marketing e comercial do ano seguinte pelo orçado vigente, por centro e por área (orcadoMktDe)
+    const om = this.orcadoMktDe(g), areaDe = (r) => this.areaMkt(r), noAno = (r) => om && String(r.mes || "").slice(0, 4) === om.ano;
     // impostos futuros: linhas do Lucro Presumido calculadas por empresa (impostosProjetados), não mais dentro do centro
     const calc = (c, mais) => {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
       let ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
       if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
+      const oc = om && om.cc[c.cc];
+      if (oc && ent) ent = Object.assign({}, ent, { previsto: (ent.previsto || []).filter((r) => !(noAno(r) && oc[areaDe(r)])).concat(om.linhas[c.cc] || []) });
       const entrada = Object.assign({}, ent, { real: ((ent && ent.real) || []).concat(this.impostosRealizados(c, ent), comSocios ? this.repasseSociosRealizados(c, ent) : []), previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
       r._entrada = entrada; r._cc = c.cc;
       return r;
     };
-    const base = (c) => (extras[c.cc] || []).concat(imp[c.cc] || []);
+    const base = (c) => (extras[c.cc] || []).filter((r) => !(noAno(r) && om.areas.has(areaDe(r)))).concat(imp[c.cc] || []);
     let acts = cache.centros.map((c) => calc(c, base(c)));
     const soc = comSocios ? this.repasseSociosLinhas(g, cache, acts) : null;
     const mais = (c) => base(c).concat((soc && soc[c.cc]) || []);
@@ -485,6 +490,85 @@ const OrionObrasApp = {
       return out;
     })().catch(() => { this.impEmpLendo = false; this._impEmpP = null; return null; });
     return this._impEmpP;
+  },
+  /** Área (marketing | comercial) de uma saída do fluxo, ou null. */
+  areaMkt(r) {
+    if (!r || r.tipo !== "OUTCOME") return null;
+    const x = this.C().lerLinha(r, {});
+    return x && x.tipo === "SAIDA" && (x.campo === "marketing" || x.campo === "comercial") ? x.campo : null;
+  },
+  /**
+   * Orçado de marketing (05.02) e comercial (05.01) do ano seguinte (21/12/2026, decisão do Marcelo): documentos de despesas
+   * vigentes do ano seguinte (orion_orcamentos, com o "Orçamento do Integra"), pela regra das outras telas (documentosVigentes).
+   * Guarda { ano, docs, porCc: { cc: { marketing: { "AAAA-MM": R$ }, comercial: {...} } } }. Sem documento ou com erro: porCc vazio
+   * (tudo segue com o Sienge). Carrega uma vez por sessão, em segundo plano; quando termina, a tela redesenha.
+   */
+  garantirOrcadoMkt() {
+    if (this._orcMkt) return Promise.resolve(this._orcMkt);
+    if (this._orcMktP) return this._orcMktP;
+    const fx = window.OrionBanco, OC = window.OrionOrcamentoCalc, R = window.OrionRealizado;
+    if (!fx || !fx.db || !OC) return Promise.resolve(null);
+    const ano = String(Number(this.hoje().slice(0, 4)) + 1), dig = (v) => String(v == null ? "" : v).replace(/\D/g, "");
+    this._orcMktP = (async () => {
+      try { if (R && typeof R.garantirModulos === "function") await R.garantirModulos(); } catch (err) { /* segue */ }
+      for (let i = 0; i < 60 && !((R && typeof R.grupos === "function" && R.grupos()) || []).length; i++) await new Promise((ok) => setTimeout(ok, 1000));
+      const snap = await fx.getDocs(fx.collection(fx.db, "orion_orcamentos")), cabs = [];
+      snap.forEach((d) => cabs.push(Object.assign({ _id: d.id }, d.data())));
+      const docs = OC.documentosVigentes(cabs, { ano, dept: "TODOS", base: "orcamento", tipos: ["DESPESAS"] }).docs;
+      const porCc = {}, gr = {};
+      for (const cab of docs) {
+        const blocos = [];
+        for (let b = 0; b < (cab.blocos || 1); b++) { const s = await fx.getDoc(fx.doc(fx.db, "orion_orcamento_itens", `${cab._id}_${b}`)); if (s.exists()) blocos.push(s.data()); }
+        (OC.juntarBlocos(blocos).itens || []).forEach((l) => {
+          const pl = dig(l.plano), cc = dig(l.cc);
+          if (!(pl in gr)) gr[pl] = this.grupoDfc(pl, l.plano_nome || "").nome;
+          const area = gr[pl] === "MARKETING" ? "marketing" : gr[pl] === "DESPESAS COMERCIAIS" ? "comercial" : null;
+          if (!area || !cc) return;
+          (l.m || []).forEach((v, i) => {
+            const val = (Number(v) || 0) / 100;
+            if (!val) return;
+            const x = ((porCc[cc] = porCc[cc] || {})[area] = porCc[cc][area] || {}), mes = `${ano}-${String(i + 1).padStart(2, "0")}`;
+            const k = mes + "|" + pl;
+            x[k] = (x[k] || 0) + val;
+          });
+        });
+      }
+      const nomes = docs.map((d) => `${OC.rotuloVersao ? OC.rotuloVersao(d.descricao, "orcamento") : d.descricao || "Orçamento"}${d.departamento && d.departamento.nome ? " · " + d.departamento.nome : ""}`);
+      this._orcMkt = { ano, docs: [...new Set(nomes)], porCc };
+      this._orcMktP = null; this._kpisV = {}; this._fichasObra = {}; this._orcMktG = {};
+      try { this.render(); } catch (err) { /* tela fechada */ }
+      try { if (window.OrionObrasDfcApp && typeof OrionObrasDfcApp.render === "function" && OrionObrasDfcApp.root) OrionObrasDfcApp.render(); } catch (err) { /* DFC fechada */ }
+      return this._orcMkt;
+    })().catch(() => { this._orcMktP = null; return null; });
+    return this._orcMktP;
+  },
+  /**
+   * Orçado de marketing/comercial que vale para um empreendimento: { ano, cc: { cc: { marketing: true } }, areas: Set, linhas: { cc: [linhas] } }
+   * ou null (sem orçado do ano seguinte para os centros dele: segue o Sienge). Linhas a 100% do centro × fator do rateio de obra.
+   */
+  orcadoMktDe(g) {
+    const O = this._orcMkt;
+    if (!O || !g) return null;
+    this._orcMktG = this._orcMktG || {};
+    if (g.chave in this._orcMktG) return this._orcMktG[g.chave];
+    const C = this.C(), out = { ano: O.ano, cc: {}, areas: new Set(), linhas: {} };
+    (g.membros || []).forEach((m) => {
+      const x = O.porCc[String(m.cc)];
+      if (!x) return;
+      const f = typeof m.fator === "number" ? m.fator : 1;
+      Object.entries(x).forEach(([area, porMes]) => {
+        const ls = [];
+        Object.entries(porMes).forEach(([k, v]) => {
+          const [mes, plano] = k.split("|"), val = Math.round(v * f * 100) / 100;
+          if (val > 0.005) ls.push({ tipo: "OUTCOME", categoria: `Orçado ${O.ano} (${area === "marketing" ? "Marketing" : "Comercial"})`, plano, grupo: area === "marketing" ? "MARKETING" : "DESPESAS COMERCIAIS",
+            gid: C.gidDe(area === "marketing" ? "05.02" : "05.01"), mes, valor: val, projetado: "orcamento" });
+        });
+        if (!ls.length) return;
+        (out.cc[m.cc] = out.cc[m.cc] || {})[area] = true; out.areas.add(area);
+        out.linhas[m.cc] = (out.linhas[m.cc] || []).concat(ls);
+      });
+    });
+    return (this._orcMktG[g.chave] = out.areas.size ? out : null);
   },
   /**
    * Linhas realizadas do imposto pago pela empresa que cabem a um centro da obra (rateio pela receita de vendas, 16/12/2026).
