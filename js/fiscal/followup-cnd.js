@@ -786,7 +786,7 @@ const FollowupCndApp = {
       if (classe && classe.certidao && classe.tipo === "cnd") {
         const unidadePronta = /^\d{4,6}\s*[-–]/.test(String(it.unidade || ""));
         const unitLabel = unidadePronta ? it.unidade : ((it.costCenterId ? it.costCenterId + " - " : "") + (it.unidade || ""));
-        await window.nexUploadToSiengeUnit(it.customerId, it.saleId, file, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], { titulo: it.saleId, unitLabel }, "followup-cnd");
+        await window.nexUploadToSiengeUnit(it.customerId, it.saleId, file, await window.tagCndPrefeitura(file, classe), { titulo: it.saleId, unitLabel }, "followup-cnd");
         it.scodResultado = "cnd";
         it.cndEntregue = true; it.cndEntregueEm = new Date().toISOString(); it.cndOrigem = "SCOD";
         it.relato = this.relatoDe(it);
@@ -1199,7 +1199,7 @@ const FollowupCndApp = {
         if (msg) { msg.style.color = "#64748b"; msg.textContent = "Enviando para a unidade…"; }
         const unidadePronta = /^\d{4,6}\s*[-–]/.test(String(item.unidade || ""));
         const unitLabel = unidadePronta ? item.unidade : ((item.costCenterId ? item.costCenterId + " - " : "") + (item.unidade || ""));
-        await window.nexUploadToSiengeUnit(item.customerId, item.saleId, file, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], {
+        await window.nexUploadToSiengeUnit(item.customerId, item.saleId, file, await window.tagCndPrefeitura(file, classe), {
           titulo: item.saleId,
           unitLabel: unitLabel
         }, "followup-cnd");

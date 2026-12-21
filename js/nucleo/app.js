@@ -10966,9 +10966,9 @@ window.enviarCancelamentoContrato = async function() {
     const cndEhCertidao = !!(classeCnd && classeCnd.certidao);
     if (docs.cnd && !cndEhCertidao) {
       await subir(docs.cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "cancelamento-iptu", "o extrato ou boleto de IPTU");
-      await subir(docs.certidao, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "cancelamento-cnd", "a certidão da prefeitura");
+      await subir(docs.certidao, await window.tagCndPrefeitura(docs.certidao, classeCert), "cancelamento-cnd", "a certidão da prefeitura");
     } else {
-      await subir(docs.cnd, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "cancelamento-cnd", "a CND");
+      await subir(docs.cnd, await window.tagCndPrefeitura(docs.cnd, classeCnd), "cancelamento-cnd", "a CND");
     }
     await subir(docs.associacao, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "cancelamento-associacao", "a CND da associação");
     await subir(docs.webro, ["BAIXA WEBRO", "PRINT WEBRO", "WEBRO", "COMPROVANTE BAIXA WEBRO"], "cancelamento-webro", "o print da baixa Webro");
@@ -34573,9 +34573,9 @@ window.distratoPedirCnd = async function() {
         };
         if (cnd && certidao) {
           await subir(cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "distrato-iptu", "o extrato de IPTU");
-          await subir(certidao, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a certidão");
+          await subir(certidao, await window.tagCndPrefeitura(certidao), "distrato-cnd", "a certidão");
         } else if (cnd) {
-          await subir(cnd, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a CND");
+          await subir(cnd, await window.tagCndPrefeitura(cnd), "distrato-cnd", "a CND");
         }
         if (assoc) await subir(assoc, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "distrato-associacao", "a CND da associação");
       } catch (e) {
@@ -52795,7 +52795,7 @@ window.confirmSuspenderContrato = async function() {
     for (let i = 0; i < iptuFiles.length; i++) {
       const cnd = i === 0;
       const tags = cnd
-        ? ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"]
+        ? await window.tagCndPrefeitura(iptuFiles[i])
         : ["EXTRATO IPTU", "EXTRATO IPTU DISTRATO"];
       try {
         await uploadOne(iptuFiles[i], tags, cnd ? "suspensao-cnd" : "suspensao-iptu", cnd ? "a CND" : "o documento de IPTU");

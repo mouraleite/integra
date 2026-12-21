@@ -5904,6 +5904,8 @@ window.anexosResolveTagName = async function(preferred) {
     .map((s) => String(s || "").trim())
     .filter(Boolean);
   if (!wants.length) return "DOC";
+  // 21/12/2026: nome fixo ("=NOME"): sobe exatamente assim, sem procurar parecido na lista de tags do Sienge.
+  if (wants[0].charAt(0) === "=") return wants[0].slice(1).trim() || "DOC";
   try {
     if ((!AnexosState.tagsAtivas || !AnexosState.tagsAtivas.length) && window.AnexosApp && typeof AnexosApp.loadTagsAtivas === "function") {
       await AnexosApp.loadTagsAtivas();
@@ -5924,6 +5926,18 @@ window.anexosResolveTagName = async function(preferred) {
     if (hit && hit.name) return String(hit.name).trim();
   }
   return wants[0];
+};
+
+/* 21/12/2026: nome do anexo da certidão da prefeitura na unidade. Antes as dicas "CND..." casavam por aproximação
+   com outra tag do Sienge ("CND ADMINISTRADORA"). Negativa sobe como CND PREFEITURA; positiva (ou positiva com efeito
+   de negativa) como CPD PREFEITURA. Sem a leitura do arquivo, lê o PDF (FollowupCndApp.classificarArquivo). */
+window.tagCndPrefeitura = async function(file, classe) {
+  let c = classe || null;
+  if (!c && file && window.FollowupCndApp && typeof FollowupCndApp.classificarArquivo === "function") {
+    try { c = await FollowupCndApp.classificarArquivo(file); } catch (e) { c = null; }
+  }
+  const t = c && c.tipo;
+  return [t === "cpd" || t === "cpen" ? "=CPD PREFEITURA" : "=CND PREFEITURA"];
 };
 
 async function anexosFindSiengeUnitId(sale, costCenterId, unitName) {
