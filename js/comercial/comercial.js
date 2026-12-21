@@ -523,7 +523,7 @@ const ComercialApp = {
       this.updateDashboardUI();
     } catch (e) {
       console.error('[ComercialApp] Erro ao buscar dados do dashboard', e);
-      alert('Falha ao buscar os dados no Sienge.');
+      alert('Falha ao carregar o Dashboard Comercial: ' + ((e && e.message) || 'erro desconhecido') + '.');
     } finally {
       this.state.loading = false;
       this.setLoading(false);
@@ -607,6 +607,7 @@ const ComercialApp = {
     return (ql && this._mapaOrigem.get(this.chaveLote(enterpriseId, ql.q, ql.l))) || 'Interna';
   },
   empresaDe(c) {
+    c = c || {};
     const id = String((c && (c.companyId != null ? c.companyId : c.internalCompanyId)) || '').trim();
     const nome = String((c && c.companyName) || '').trim();
     return { id: id || nome || 'N/D', nome: nome ? (id ? id + ' - ' + nome : nome) : id || 'N/D' };
@@ -718,6 +719,7 @@ const ComercialApp = {
   },
 
   resolveEnterprise(contract) {
+    contract = contract || {};
     const units = (contract && (contract.salesContractUnits || contract.units)) || [];
     const firstUnit = units[0] || {};
     const unitId = String(contract.unitId || firstUnit.id || firstUnit.unitId || '');
@@ -1239,14 +1241,15 @@ const ComercialApp = {
     set('kpi-rel-comp', `ano ant.: <b>${fr(rel(agg.vendasPeriodoAnt, agg.distratosPeriodoAnt))}</b>`);
     set('kpi-rel-ytd', fr(rel(agg.vendasAno, agg.distratosAno)));
     set('kpi-rel-ytd-comp', `ano ant.: <b>${fr(rel(agg.vendasAnoAnt, agg.distratosAnoAnt))}</b>`);
-    this.renderFiltrosExtra();
+    // 21/12/2026: cada bloco monta sozinho; um que falhe não apaga os outros nem vira "falha no Sienge".
+    this.blocoSeguro('Filtros', () => this.renderFiltrosExtra(), 'comercial-filtros-extra');
     if (!this.state.origemLotes) this.carregarOrigemLotes();
     if (!this.state.mega) this.carregarMega();
     set('comercial-produto-period', this.state.acum ? 'acum. ' + ytdLbl + ' · ' + agg.year : periodLbl + ' · ' + agg.year);
     set('com-resumo-botoes', this.acumSeg());
     this.aplicarAcum();
-    if (this.state.aba === 'resumo') this.moverBotoes();
-    this.renderProdutoTable(agg);
+    if (this.state.aba === 'resumo') this.blocoSeguro('Botões da aba', () => this.moverBotoes());
+    this.blocoSeguro('Por produto', () => this.renderProdutoTable(agg), 'comercial-table-body');
 
     const upd = document.getElementById('comercial-updated');
     if (upd && this.state.updatedAt) {
@@ -1256,10 +1259,34 @@ const ComercialApp = {
     this.esconderContextoCliente();
     const content = document.getElementById('comercial-dashboard-content');
     if (content) content.style.display = this.state.aba === 'resumo' ? 'block' : 'none';
-    if (this.state.aba === 'velocidade') this.renderVelocidade();
-    else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.renderExtra();
-    else this.renderCharts(agg);
+    if (this.state.aba === 'velocidade') this.blocoSeguro('Velocidade de vendas', () => this.renderVelocidade());
+    else if (this.ABAS_EXTRA && this.ABAS_EXTRA.includes(this.state.aba)) this.blocoSeguro('Aba ' + this.state.aba, () => this.renderExtra());
+    else this.blocoSeguro('Gráfico Vendas × Distratos', () => this.renderCharts(agg));
     if (window.lucide) window.lucide.createIcons();
+    this.avisarBlocosComErro();
+  },
+
+  /** 21/12/2026: roda um bloco da tela; se falhar, registra o erro com o nome do bloco e mostra aviso no lugar. */
+  blocoSeguro(nome, fn, elId) {
+    try { fn(); }
+    catch (e) {
+      console.error('[ComercialApp] Bloco "' + nome + '" não montou', e);
+      this._blocosErro = this._blocosErro || [];
+      this._blocosErro.push(nome + ': ' + ((e && e.message) || e));
+      const el = elId && document.getElementById(elId);
+      if (el) el.innerHTML = el.tagName === 'TBODY'
+        ? '<tr><td colspan="5" style="text-align:center;padding:16px;color:#b45309;">Não foi possível montar este bloco.</td></tr>'
+        : '<p style="color:#b45309;font-size:0.8rem;margin:6px 0;">Não foi possível montar este bloco.</p>';
+    }
+  },
+  avisarBlocosComErro() {
+    const erros = this._blocosErro || [];
+    this._blocosErro = [];
+    if (!erros.length) return;
+    const msg = erros.join(' | ');
+    if (this._ultimoAvisoBloco === msg) return;
+    this._ultimoAvisoBloco = msg;
+    alert('Erro ao montar o Dashboard Comercial (os dados do Sienge foram lidos):\n' + msg);
   },
 
   /** 09/12/2026: botão "dez | Acumulado jan–dez" (um só para o dashboard): os cartões mostram uma coluna só e a
