@@ -277,10 +277,10 @@ function criarOrionAnalise(cfg) {
       if (cfg.grupoPermitido) await this.lerFotos(); // foto aprovada da divisão 2026/2027 (16/12/2026)
     } catch (e) { this.erro = e.message || String(e); }
     if (cfg.grupoPermitido && !this.erro) {
-      // abre na última escolha; senão no departamento do usuário (cadastro de Departamentos), senão em Todos
       const pr = this.lerPrefs() || {};
-      const ids = new Set(((this.cadDep && this.cadDep.departamentos) || []).filter((d) => d.ativo !== false).map((d) => String(d.id)));
-      this.dept = pr.dept && (pr.dept === "TODOS" || ids.has(String(pr.dept))) ? String(pr.dept) : (this.deptDoUsuario() || "TODOS");
+      // 21/12/2026: abre sempre com todas as áreas da pessoa (o corte é deptsPermitidos). Antes abria no primeiro
+      // departamento do e-mail (ou na escolha guardada), e quem está em mais de um departamento só via esse um.
+      this.dept = "TODOS";
       this.maisAberto = !!pr.maisAberto;
       // estado inicial (remodelagem, 12/12/2026): ano atual, Orçado, FY, Mil e sem o ano anterior
       const okAnos = this.anosLista().map(String), atual = String(this.anoAtual());
