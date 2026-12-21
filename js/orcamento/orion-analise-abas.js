@@ -304,9 +304,11 @@
     /* ---------- filtro Produto (pedido da Vanessa, plano aprovado pelo Marcelo em 21/12/2026) ----------
        Produto = centro de custo do tipo Loteamento ou Incorporação (ehProduto). A lista traz cada centro-produto com valor
        nas áreas escolhidas (orçado, realizado, forecast ou o ano anterior ao comparar); nada é agrupado pelo nome.
-       Vale nas abas, menos na Análise livre (que tem o filtro Empreendimento), e só de 2027 em diante: o orçado de 2026
-       foi dividido a partir do Corporativo, sem produto. Não lê nada de novo: filtra as linhas já lidas pelo centro. */
-    prodOk() { return Number(this.ano) >= 2027; },
+       Vale nas abas, menos na Análise livre (que tem o filtro Empreendimento). Não lê nada de novo: filtra as linhas já
+       lidas pelo centro. Vale também em 2026 (conferido em 21/12/2026): o orçado e o forecast de 2026 estão num documento
+       do Corporativo, mas cada linha traz o seu centro de custo (43% do orçado em centros-produto), e a divisão por área
+       é por plano, linha a linha, sem perder o centro. */
+    prodOk() { return true; },
     prodAtivo() { return this.prodOk() && this.abaN !== "livre" && (this.prodSel || []).length > 0; },
     prodLista() {
       const s = this.dadosSelAreas();
@@ -378,7 +380,6 @@
     },
     htmlProdSel() {
       if (this.abaN === "livre") return "";
-      if (!this.prodOk()) return `<span class="oab-mini">Produto</span><span class="oab-fake" title="O orçado de ${this.esc(this.ano)} não é por produto: foi dividido a partir do Corporativo. O filtro Produto vale de 2027 em diante.">Todos os produtos</span>`;
       const l = this.prodLista();
       if (!l || !window.MlEmpresaFilter) return `<span class="oab-mini">Produto</span><span class="oab-fake">Todos os produtos</span>`;
       if (!l.length) return `<span class="oab-mini">Produto</span><span class="oab-fake" title="Nenhum produto com valor nas áreas escolhidas">Sem produtos</span>`;
