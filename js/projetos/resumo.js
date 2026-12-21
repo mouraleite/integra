@@ -478,11 +478,9 @@
       velocimetros.replaceChildren(
         velocimetro('Avanço físico (IDP)', medidoProjeto, idp, previstoProjeto, '#2e9e68',
           'Medido no Sienge × previsto ' + (cfg.referenciaMedicao ? 'até a data da medição do mês' : 'até o fim do mês de referência') + ' pelo planejamento (marcador).'),
-        velocimetro('Avanço econômico (IDC)', null, null, null, '#3b82c4', 'Fórmula ainda não definida.'),
         velocimetro('Tendência calculada (IDT)', null, null, null, '#e08a4f', 'Calculando…')
       );
-      velocimetros.children[1].classList.add('resumo-so-interno');
-      velocimetros.children[2].classList.add('resumo-idt', 'resumo-so-interno');
+      velocimetros.children[1].classList.add('resumo-idt', 'resumo-so-interno');
       carregarOrcamento(id, atual, { ate: fim, medidas: ultima?.itens ? medicoes.measured : undefined });
       carregarAnotacoes(id, mes, atual);
 
