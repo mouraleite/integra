@@ -61,8 +61,8 @@
     titulo(tb) {
       let el = tb;
       for (let i = 0; i < 6 && el; i++) {
-        const card = el.closest ? el.closest(".oac-card, .ovt-card, section, .card") : null;
-        const h = card && card.querySelector("h3, h4, .oac-titulo, .ovt-sec-t");
+        const card = el.closest ? el.closest(".oac-card, .ovt-card, section, .card, div") : null;
+        const h = card && card.querySelector("h3, h4, .ovt-h3");
         if (h && h.textContent.trim()) return h.textContent.replace(/\s+/g, " ").trim().slice(0, 120);
         el = card && card.parentElement;
       }
@@ -97,7 +97,7 @@
         if (s.options[s.selectedIndex]) out[k.slice(0, 60)] = s.options[s.selectedIndex].text.trim().slice(0, 120);
       });
       root.querySelectorAll(".ml-select-unico input, .mlsu-input, input[type=search]").forEach((i) => { if (this.visivel(i) && i.value) out[(i.placeholder || "Busca").slice(0, 40)] = i.value.slice(0, 120); });
-      const abas = [...root.querySelectorAll(".ml-tab.is-active, .ovt-aba.ativa, .ovt-tab.ativo, .btn-primary.is-active")].filter((b) => this.visivel(b)).map((b) => b.textContent.replace(/\s+/g, " ").trim());
+      const abas = [...root.querySelectorAll(".ml-tab.is-active, .ovt-aba.on")].filter((b) => this.visivel(b)).map((b) => b.textContent.replace(/\s+/g, " ").trim());
       if (abas.length) out.aba_aberta = abas.join(" › ");
       return out;
     },
