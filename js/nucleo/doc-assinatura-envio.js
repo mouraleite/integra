@@ -93,6 +93,7 @@
           ${linhas}
           <p class="dae-rodape-info">Prazo total: ${plano.prazoDias} dias corridos · ${plano.lembrete ? "lembrete a cada " + plano.lembrete + " dia(s)" : "sem lembrete"}</p>
           ${reenvio ? '<p class="dae-dica" style="background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-weight:600;">O envio anterior foi cancelado na Clicksign. Corrija os e-mails e reenvie o mesmo documento.</p>' : ""}
+          ${reenvio && o.avisoReenvio ? '<p class="dae-dica" style="background:' + (o.avisoReenvioOk ? '#dcfce7;color:#166534' : '#fee2e2;color:#991b1b') + ';border-radius:8px;padding:8px 10px;font-weight:600;">' + String(o.avisoReenvio).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]) + '</p>' : ""}
           <label class="dae-conferi" style="display:flex;gap:8px;align-items:flex-start;margin:10px 0 4px;padding:10px 12px;border:1.5px solid #255742;border-radius:8px;background:#f0fdf4;font-weight:600;cursor:pointer;"><input type="checkbox" data-f="conferi" style="margin-top:3px;"> <span>Conferi os e-mails de todos os assinantes (cliente, cônjuge, representante e testemunhas). O aceite fica registrado com o meu usuário e o horário.</span></label>
           <div class="dae-msg" role="status"></div>
         </div>

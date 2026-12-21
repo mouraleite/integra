@@ -35300,7 +35300,9 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       titulo: sale.receivableBillId || sale.id || "",
       unidade: sale.unitId || "",
       arquivo: docTitle || "Distrato",
-      centroId: ccDist
+      centroId: ccDist,
+      titularId: cli.id || cli.customerId || "",
+      titularNome: cli.name || ""
     });
     if (distCnd && distRegistro && window.DadosCobranca) {
       Promise.resolve(distRegistro).then((row) => {

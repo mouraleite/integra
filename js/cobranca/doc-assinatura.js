@@ -2118,7 +2118,11 @@ const DocAssinaturaApp = {
       const pessoas = (Array.isArray(cs.assinantes) && cs.assinantes.length ? cs.assinantes : (cs.pessoas || []));
       /* 21/12/2026: o reenvio relê o e-mail do cliente e do cônjuge no cadastro atual. Antes repetia o e-mail do envio
          cancelado (o errado). Representante e testemunhas seguem os do envio anterior; tudo continua editável. */
-      const atuais = await this.csPessoasDoCadastro(r.titularId);
+      let titularId = String(r.titularId || "").replace(/\D/g, "");
+      if (!titularId && String(r.titulo || "").replace(/\D/g, "")) {
+        try { const t = await this.titularAtual(String(r.titulo).replace(/\D/g, "")); titularId = (t && t.id) || ""; } catch (eT) { titularId = ""; }
+      }
+      const atuais = await this.csPessoasDoCadastro(titularId);
       const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
       const tipoPapel = (p) => /c[oô]njuge/i.test(String(p || "")) ? "conjuge" : (/cliente|comprador|titular|devedor|distratante/i.test(String(p || "")) ? "cliente" : "");
       const prontos = pessoas.map((a) => {
@@ -2134,13 +2138,15 @@ const DocAssinaturaApp = {
         if (achou && achou.email) novo.email = achou.email;
         return novo;
       });
-      if (!atuais && typeof window.showToast === "function") window.showToast("Não consegui reler o cadastro do cliente: confira os e-mails antes de reenviar.", "warning");
+      const trocou = prontos.some((a, i) => String(a.email || "").toLowerCase() !== String(pessoas[i].email || "").toLowerCase());
+      const avisoReenvio = !atuais ? "Não consegui reler o cadastro do cliente: confira os e-mails antes de reenviar."
+        : (trocou ? "E-mail do cliente/cônjuge atualizado pelo cadastro atual." : "E-mails do cliente/cônjuge conferidos com o cadastro atual (sem mudança).");
       window.DocAssinaturaEnvio.abrir({
         tipo: r.tipo, bytes, nomeArquivo: r.arquivo || "Documento.pdf", nome: this.tipoLabel(r.tipo) || r.arquivo || "Documento",
-        cliente: r.cliente, titulo: r.titulo, unidade: r.unidade, centroId: r.centroId, centroNome: r.centroNome, titularId: r.titularId,
+        cliente: r.cliente, titulo: r.titulo, unidade: r.unidade, centroId: r.centroId, centroNome: r.centroNome, titularId: titularId || r.titularId,
         assinantesProntos: prontos,
         prazoDias: cs.prazoDias || 15, lembrete: cs.lembrete || null, tagSienge: cs.tagSienge,
-        registro: Promise.resolve(r), anterior: cs
+        registro: Promise.resolve(r), anterior: cs, avisoReenvio, avisoReenvioOk: !!atuais
       });
     } catch (e) { alert((e && e.message) || e); }
     if (bt) bt.disabled = false;
