@@ -280,10 +280,21 @@
   const normal = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
   function preencherLista(ul, itens, vazio) {
     ul.replaceChildren();
-    for (const texto of itens.length ? itens : [vazio]) {
+    // Itens já vêm na ordem da Prioridade da lista; o número mostra essa ordem.
+    itens.forEach((texto, i) => {
       const li = document.createElement('li');
-      li.textContent = texto;
-      if (!itens.length) li.className = 'resumo-anotacao-vazia';
+      const n = document.createElement('span');
+      n.className = 'resumo-anotacao-num';
+      n.textContent = String(i + 1);
+      const t = document.createElement('span');
+      t.textContent = texto;
+      li.append(n, t);
+      ul.append(li);
+    });
+    if (!itens.length) {
+      const li = document.createElement('li');
+      li.textContent = vazio;
+      li.className = 'resumo-anotacao-vazia';
       ul.append(li);
     }
   }
