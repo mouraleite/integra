@@ -111,6 +111,33 @@ Arquivos: `js/orcamento/orion-book.js` (abas e cálculos), `orion-book-modelos.j
   A v2 do gerente dá −60,8, −53,0 e −1,0. A diferença vem da correção da carteira dos centros de custo de parceiros e do Cenário 3 do Integra ter outras datas.
 - Os commits b68f209b/265e05d1 ficaram com as mensagens trocadas: parte do Book entrou no commit da Modelagem. O conteúdo final está correto.
 
+## Modelagem Financeira sem planilha M_ (21/12/2026)
+Pergunta do Marcelo: como a Modelagem fica sem carregar novas planilhas M_. Plano aprovado em 21/12/2026: DFC agora, DRE e Balanço depois.
+- **Vendas novas seguem a família da viabilidade** (`familiaViab`, `seguirFamilia` em `orion-modelagem-viab.js`): cada linha usa sozinha a última versão Aprovada da família (`versao_de`, mesma regra do Acompanhamento). O administrador pode marcar "fixar esta versão" (`fixar`). Uma faixa laranja avisa quando a versão mudou. Grava `familia`/`fixar` em `modelagem_viabilidades`.
+- **Ponto de partida e anos** (`carregarPonte`, `faltaCaixa`, `textoPonte` em `orion-modelagem-caixa.js`):
+  - o caixa parte do saldo bancário do Sienge no fim do mês passado (todas as contas menos a "1-1"; hoje 30/11/2026);
+  - depois vem a variação do DFC gerencial do Integra até o último ano que tem forecast ou orçado (hoje dez/2027);
+  - em seguida (`kProj`, hoje jan/2028) vêm carteira, vendas novas e as despesas do último ano corrigidas;
+  - nada mais é fixo em 2027/2028.
+  O último mês fechado não serve de partida porque o Fechamento de meses tem só jan–jul/26 fechados, e o forecast de ago–nov ficava longe do saldo real (Terras de Itu −5,0 × +0,3 mi).
+  Menor caixa da Moura Leite (21/12/2026, antes → depois): Atual −27,7 → −28,3; Cenário 1 −21,3 → −21,9; Cenário 3 −5,0 → −5,6 mi.
+- **Premissas do caixa com versões** (`orion-modelagem-premissas.js`, quadro no alto do Caixa projetado):
+  - valores: OCA, SOMA (a PR&F recebe o mesmo), Ypês IV, Mirante dos Ramos, % do repasse do Taguaí e correção das despesas;
+  - ficam em `orion_config/modelagem_premissas` (versões com "vale a partir de" e motivo; só administrador grava);
+  - sem versão gravada valem os números dos M_ de 07/12/2026 (`PAR` em `orion-modelagem-caixa.js`). Os números não mudaram.
+- **DFC e Resumo pelo Integra** (`orion-modelagem-dfc.js`):
+  - a aba DFC sai do `simularCaixa`, por empresa, por ano e com os meses ao clicar no ano;
+  - linhas: grupos do DFC gerencial até `kProj`, depois carteira, impostos, vendas novas e despesas, mais os dividendos e aportes;
+  - a conferência na tela fecha nas 11 empresas;
+  - o DFC da planilha fica no botão "Ver a foto 0+12";
+  - o Resumo mostra no alto o quadro "Caixa pelo Integra".
+- **Falta (etapa 5)**: DRE e Balanço pelo Integra. Decisões do Marcelo: receita por POC (obra executada), custo igual ao T_POC (custo incorrido × lotes vendidos ÷ total) e ponto de partida no balancete contábil do Sienge.
+  - Conferência de 21/12/2026, Integra (orçamento da obra no Sienge e pago de obra) × T_POC:
+    - Itatinga (16100): orçamento 2.620.563 × 2.620.565; incorrido até out/26 627.351 × 628.773 (POC 23,94 × 23,99%);
+    - Taguaí (17700): orçamento 6.201.676 × 6.564.664 (o T_POC soma a curva de obra enviada pelo Marcelo); incorrido 106.115 × 80.735 (o T_POC usa o Controle de estoque contábil).
+  - Esperando o Marcelo dizer qual fonte vale.
+- Limitações: o comparativo dos Cenários fica em 2027–2035; a Modelagem lê o orçamento/forecast do Órion atual, não a seção nova de Orçamento e Forecast.
+
 ## Balanço Patrimonial gerencial (09/12/2026)
 
 O painel do Power BI da Controladoria ("BALANÇO PATRIMONIAL.pbix") passou para **Órion › Balanço Patrimonial** (permissão `sub_orion_geral_balanco_patrimonial_acessar`). Arquivos: `js/orcamento/orion-bp.js` (abas), `orion-bp-carga.js` (carga do histórico), `orion-bp-calc.js` (cálculo e fechamento do mês).
