@@ -400,8 +400,12 @@ const OrionObrasApp = {
     // 16/12/2026 (decisão do Marcelo): REPASSES TERRENISTAS (Repasses, Adiantamento a Parceiros) não é aquisição de terreno: é a parte
     // do parceiro distribuída pela parceria (o terreno é do parceiro). Nas visões Empreendedor e Parceiro essa parte já sai pelo % da
     // Parametrização de Parceiro, então os repasses (pagos e projetados) ficam fora, para não contar duas vezes. A Consolidada (caixa da SPE) segue com eles.
+    // 21/12/2026 (decisão do Marcelo): o repasse aos sócios de uma sociedade (ex.: família Vercellino, empresa 13) é pago em centros
+    // dos sócios, fora das obras; entra como repasse ao parceiro nas visões Empreendedor e Consolidada (repasseSociosRealizados/Linhas).
+    // Só a comparação com a viabilidade (semRepasse pedido pela tela) o tira.
+    const comSocios = !(opts && opts.semRepasse) && visao !== "parceiro";
     opts = Object.assign({}, opts || {}, visao === "empreendedor" || visao === "parceiro" ? { semRepasse: true } : {});
-    const ehRepasse = (r) => r && r.tipo === "OUTCOME" && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
+    const ehRepasse = (r) => r && r.tipo === "OUTCOME" && !(r.repasseSocio && comSocios) && (r.gid === "g_04_01" || String(r.grupo || "").toUpperCase() === "REPASSES TERRENISTAS");
     const C = this.C(), cache = this.cache[g.chave];
     if (!cache) return null;
     const tma = this.tmaDe(g.membros.map((m) => m.cc)), hoje = this.hoje();
@@ -411,16 +415,19 @@ const OrionObrasApp = {
       const obra = (this.obras || []).find((o) => o.cc === c.cc) || {};
       let ent = this.entradaDe(g, c); // rateio de obra entre produtos: parte deste empreendimento
       if (opts.semRepasse && ent) ent = Object.assign({}, ent, { real: (ent.real || []).filter((r) => !ehRepasse(r)), previsto: (ent.previsto || []).filter((r) => !ehRepasse(r)) });
-      const entrada = Object.assign({}, ent, { real: ((ent && ent.real) || []).concat(this.impostosRealizados(c, ent)), previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
+      const entrada = Object.assign({}, ent, { real: ((ent && ent.real) || []).concat(this.impostosRealizados(c, ent), comSocios ? this.repasseSociosRealizados(c, ent) : []), previsto: ((ent && ent.previsto) || []).concat(opts.semRepasse ? (mais || []).filter((r) => !ehRepasse(r)) : (mais || [])) });
       const r = C.calcularCentro(Object.assign({}, entrada, { aliquotas: null, tmaAnual: tma, hoje, terrenoManual: obra.terreno || null, kpisOnly: !!kpisOnly, semAportes: true, tributarCarteira: false }, this.optsVisao(c.cc, visao)));
       r._entrada = entrada; r._cc = c.cc;
       return r;
     };
     const base = (c) => (extras[c.cc] || []).concat(imp[c.cc] || []);
     let acts = cache.centros.map((c) => calc(c, base(c)));
+    const soc = comSocios ? this.repasseSociosLinhas(g, cache, acts) : null;
+    const mais = (c) => base(c).concat((soc && soc[c.cc]) || []);
+    if (soc) acts = cache.centros.map((c, i) => (soc[c.cc] ? calc(c, mais(c)) : acts[i]));
     if (visao === "consolidado" && !opts.semRepasse) {
       const rep = this.repasseLinhas(g, cache, acts);
-      if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, base(c).concat(rep[c.cc])) : acts[i]));
+      if (rep) acts = cache.centros.map((c, i) => (rep[c.cc] ? calc(c, mais(c).concat(rep[c.cc])) : acts[i]));
     }
     return acts;
   },
@@ -455,7 +462,8 @@ const OrionObrasApp = {
       for (let i = 0; i < 60 && !((typeof R.grupos === "function" && R.grupos()) || []).length; i++) await new Promise((ok) => setTimeout(ok, 1000));
       const out = {};
       for (const e of Object.keys(inicio)) {
-        const x = (out[e] = { rec: {}, pc: {}, ic: {}, falhou: [] });
+        const x = (out[e] = { rec: {}, pc: {}, ic: {}, soc: {}, falhou: [] });
+        const socCc = (this.sociosRepasse(e) || {}).centros || new Set();
         for (let a = inicio[e]; a <= ay; a++) {
           let l = [];
           const ler = async () => (a < ay ? (await R.buscarResumo(a, e)).alocacoes || [] : (await R.buscarRapido(a, am, [e], false, { guardarMes: true })).alocacoes || []);
@@ -463,6 +471,7 @@ const OrionObrasApp = {
           l.forEach((y) => {
             if (String(y.empresa || e) !== e) return;
             const m = `${a}-${String(y.mes).padStart(2, "0")}`, v = Number(y.valor) || 0, nome = String(y.nome || "").trim().toUpperCase();
+            if (socCc.has(String(y.cc))) { x.soc[m] = (x.soc[m] || 0) - v; return; } // pago aos sócios (saída: valor negativo)
             if (y.gid === "g_01_01") { const r = (x.rec[m] = x.rec[m] || {}); r[y.cc] = (r[y.cc] || 0) + v; }
             else if (y.gid === "g_02_01" && (nome === "PIS" || nome === "COFINS")) x.pc[m] = (x.pc[m] || 0) - v;
             else if (y.gid === "g_02_02" && (nome === "IRPJ" || nome === "CSLL")) x.ic[m] = (x.ic[m] || 0) - v;
@@ -470,7 +479,7 @@ const OrionObrasApp = {
         }
       }
       this._impEmp = out; this.impEmpLendo = false; this._impEmpP = null;
-      this._kpisV = {}; this._fichasObra = {}; this._impDen = {};
+      this._kpisV = {}; this._fichasObra = {}; this._impDen = {}; this._socDen = {};
       try { this.render(); } catch (err) { /* tela fechada */ }
       try { if (window.OrionObrasDfcApp && typeof OrionObrasDfcApp.render === "function" && OrionObrasDfcApp.root) OrionObrasDfcApp.render(); } catch (err) { /* DFC fechada */ }
       return out;
@@ -513,6 +522,77 @@ const OrionObrasApp = {
       if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: "Impostos pagos pela empresa: IRPJ/CSLL (rateio pela receita do trimestre)", plano: "", grupo: "IMPOSTOS TRIMESTRAIS", gid: "g_02_02", mes: m, valor: Math.round(val * 100) / 100, rateioImposto: true });
     });
     return out;
+  },
+  /**
+   * 21/12/2026: sociedade da empresa na Parametrização de Parceiro (kind "sociedade") com sócios pagos pelo plano 20708
+   * "Distribuição Lucro - Repasse" (ex.: família Vercellino na empresa 13). Devolve { centros: Set dos centros desses sócios,
+   * obras: Set dos centros das obras da sociedade que estão no Acompanhamento, nome } ou null.
+   */
+  sociosRepasse(empresa) {
+    const PP = window.ParametrizacaoParceiroApp, emp = String(empresa || "");
+    if (!emp || !PP || !Array.isArray(PP.items)) return null;
+    const p = PP.items.find((x) => String(x.companyId) === emp && (typeof PP.kindOf === "function" ? PP.kindOf(x) : x.kind) === "sociedade");
+    if (!p) return null;
+    const ehRep = (s) => String(s.planoId || "") === "20708" || (s.planos || []).some((pl) => String(pl.id) === "20708");
+    const centros = new Set();
+    (p.socios || []).filter(ehRep).forEach((s) => { [s.ccTitulo].concat((s.ccTitulos || []).map((k) => k.id)).forEach((k) => { if (k) centros.add(String(k)); }); });
+    if (!centros.size) return null;
+    const noAcomp = new Set(); (this.grupos || []).forEach((g) => g.membros.forEach((m) => noAcomp.add(String(m.cc))));
+    const obras = new Set(); (p.obras || []).forEach((o) => (o.costCenters || []).forEach((k) => { if (noAcomp.has(String(k.id)) && !centros.has(String(k.id))) obras.add(String(k.id)); }));
+    return obras.size ? { centros, obras, nome: p.partnerName || p.companyName || "" } : null;
+  },
+  /** Pago aos sócios e receita das obras da sociedade, por mês, e o % do realizado (pago acumulado ÷ receita acumulada). */
+  dadosSocios(empresa) {
+    const E = this._impEmp, x = E && E[empresa], S = this.sociosRepasse(empresa);
+    if (!x || !S || !Object.keys(x.soc || {}).length) return null;
+    this._socDen = this._socDen || {};
+    if (this._socDen[empresa]) return this._socDen[empresa];
+    const den = {};
+    Object.entries(x.rec).forEach(([m, porCc]) => { den[m] = Object.entries(porCc).reduce((s2, [cc, v]) => s2 + (S.obras.has(String(cc)) ? v : 0), 0); });
+    const pago = Object.values(x.soc).reduce((s2, v) => s2 + v, 0), rec = Object.values(den).reduce((s2, v) => s2 + v, 0);
+    return (this._socDen[empresa] = { S, soc: x.soc, den, rec: x.rec, pct: rec > 0 ? pago / rec : 0, nome: S.nome });
+  },
+  /**
+   * 21/12/2026 (decisão do Marcelo): repasse pago aos sócios da sociedade (centros dos sócios, fora das obras) que cabe a um centro
+   * de obra da sociedade, pela receita de vendas (01.01) do mês: parte = receita do centro no mês ÷ receita das obras da sociedade no mês
+   * (mês sem receita: pela receita acumulada até ele). Linhas realizadas no grupo REPASSES TERRENISTAS, marcadas repasseSocio.
+   */
+  repasseSociosRealizados(c, ent) {
+    const empresa = String((ent && ent.empresa) || this.empresaDoCc(c.cc) || ""), D = this.dadosSocios(empresa);
+    if (!D || !D.S.obras.has(String(c.cc))) return [];
+    // receita do centro da mesma leitura do total (resumo do realizado da empresa): as partes do mês somam 100%
+    const recCc = {}; Object.entries(D.rec).forEach(([m, porCc]) => { recCc[m] = Number(porCc[String(c.cc)]) || 0; });
+    const meses = Object.keys(D.den).concat(Object.keys(D.soc)).filter((m, i, l) => l.indexOf(m) === i).sort();
+    let accC = 0, accD = 0; const acum = {};
+    meses.forEach((m) => { accC += recCc[m] || 0; accD += D.den[m] || 0; acum[m] = [accC, accD]; });
+    const out = [];
+    Object.entries(D.soc).forEach(([m, v]) => {
+      const d = D.den[m] || 0, parte = d > 0 ? (recCc[m] || 0) / d : acum[m] && acum[m][1] > 0 ? acum[m][0] / acum[m][1] : 0;
+      const val = v * Math.max(0, Math.min(1, parte));
+      if (val > 0.005) out.push({ tipo: "OUTCOME", categoria: `Repasse aos sócios ${D.nome} (rateio pela receita)`, plano: "20708", grupo: "REPASSES TERRENISTAS", gid: "g_04_01", mes: m, valor: Math.round(val * 100) / 100, repasseSocio: true });
+    });
+    return out;
+  },
+  /**
+   * 21/12/2026 (decisão do Marcelo): repasse futuro aos sócios = o mesmo % do realizado (pago acumulado ÷ receita acumulada das obras
+   * da sociedade) sobre as vendas a receber de cada centro de obra (contas a receber em aberto, vencidas no mês atual, e venda
+   * projetada do estoque), pago no mês seguinte ao recebimento. Devolve { cc: [linhas projetadas] } ou null.
+   */
+  repasseSociosLinhas(g, cache, acts) {
+    const C = this.C(), hoje = this.hoje(), out = {};
+    acts.forEach((a, i) => {
+      const c = cache.centros[i], ent = c && c.entrada;
+      const empresa = String((ent && ent.empresa) || this.empresaDoCc(c && c.cc) || ""), D = c && this.dadosSocios(empresa);
+      if (!D || !(D.pct > 0) || !D.S.obras.has(String(c.cc))) return;
+      const base = {};
+      const somar = (mes, v) => { mes = String(mes || "") < hoje ? hoje : String(mes || ""); if (/^\d{4}-\d{2}$/.test(mes)) base[mes] = (base[mes] || 0) + v * D.pct; };
+      ((a._entrada && a._entrada.previsto) || []).forEach((r) => { if (r.tipo === "INCOME" && (r.gid === "g_01_01" || String(r.grupo || "").toUpperCase() === "VENDA DE IMÓVEIS")) somar(r.mes, Number(r.valor) || 0); });
+      Object.entries((a.projecao && a.projecao.receitas) || {}).forEach(([m, v]) => somar(m, Number(v) || 0));
+      const rp = C.repasseFuturo(base, 0), pctTxt = (D.pct * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+      const l = Object.entries(rp).map(([mes, v]) => ({ tipo: "OUTCOME", categoria: `Repasse projetado aos sócios ${D.nome} (${pctTxt}% = % do realizado)`, plano: "20708", grupo: "REPASSES TERRENISTAS", gid: "g_04_01", mes, valor: Math.round(v * 100) / 100, projetado: "repasse", repasseSocio: true }));
+      if (l.length) out[c.cc] = l;
+    });
+    return Object.keys(out).length ? out : null;
   },
   /** Alíquotas do Lucro Presumido da tela Fiscal do Integra (as mesmas da tela Estimativas). */
   aliquotasFiscal() {
