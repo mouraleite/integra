@@ -144,10 +144,10 @@
             const busca = String(V.buscaListaOrion || "").toLowerCase(), st = V.statusListaOrion || "";
             const R = (v) => (v == null || !isFinite(v) ? null : Math.round(v));
             const P = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
-            ctx.viabilidades = V.lista.filter((d) => !d.excluido && (!st || d.status === st) && (!busca || [d.project_name, d.city, d.versao].join(" ").toLowerCase().indexOf(busca) >= 0)).slice(0, 70).map((d) => {
+            ctx.viabilidades = V.lista.filter((d) => !d.excluido && (!st || d.status === st) && (!busca || [d.project_name, d.city].join(" ").toLowerCase().indexOf(busca) >= 0)).slice(0, 70).map((d) => {
               let t = {};
               try { const r = V.resultados(d); t = (r && (r.total || (r.fases && r.fases[0] && r.fases[0].r))) || {}; } catch (e) { t = {}; }
-              return { projeto: d.project_name, versao: d.versao || "", cidade: d.city || "", status: d.status, status_empreendimento: d.status_landbank || "", nova_versao_de_outra: !!d.versao_de,
+              return { projeto: d.project_name, cidade: d.city || "", status: d.status, status_empreendimento: d.status_landbank || "", nova_versao_de_outra: !!d.versao_de,
                 vgv: R(t.vgv_total), lucro_liquido: R(t.lucro_liquido), margem_pct: P(t.margem_perc), tir_aa_pct: P(t.tir_aa), mtir_aa_pct: P(t.mtir_aa), vpl: R(t.vpl),
                 exposicao_maxima: R(t.exposicao_maxima), payback_meses: t.payback, vida_meses: t.vida, custo_obras: R(t.custo_obras), terreno: R(t.valor_terreno) };
             });
@@ -172,6 +172,7 @@
       if (c.dados_da_viabilidade && c.dados_da_viabilidade.projeto) p.push(c.dados_da_viabilidade.projeto);
       if (tela === "dfc" && c.filtros) { const e = Object.entries(c.filtros).find(([k]) => /empreend/i.test(k)); if (e) p.push(e[1]); }
       if (c.filtros && c.filtros.aba_aberta) p.push(c.filtros.aba_aberta);
+      if (c.curvas_do_tipo) { const P = window.OrionPremissasApp, g = P && (P.TIPOS_GRUPO || []).find((x) => x.k === c.curvas_do_tipo.tipo); p.push("Curvas padrão · " + (g ? g.t : c.curvas_do_tipo.tipo === "todas" ? "Todas" : c.curvas_do_tipo.tipo)); }
       if (c.visao) p.push("visão " + ({ empreendedor: "Empreendedor", parceiro: "Parceiro", consolidado: "Consolidada" }[c.visao] || c.visao));
       return p.filter(Boolean).join(" · ");
     },
