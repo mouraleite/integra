@@ -194,9 +194,24 @@ function publicoDe(t) {
   return ["adimplentes", "quitados", "ativos"].includes(p.situacao) ? p.situacao : "inadimplentes";
 }
 
+// 18/12/2026: eventos da jornada (compra: emissão do contrato; quitação: última parcela paga).
+const EVENTOS = ["compra", "quitacao"];
 function gatilhoDe(t) {
+  if (t && EVENTOS.indexOf(t.gatilho) >= 0) return t.gatilho;
   if (publicoDe(t) === "inadimplentes" && t && t.gatilho === "suspensao") return "suspensao";
   return publicoDe(t) !== "inadimplentes" || (t && t.gatilho === "manual") ? "manual" : "dias_vencido";
+}
+
+/* Janela do evento: dias depois do evento (diasEvento) e até 7 dias para trás, para não perder o evento de um dia
+   em que a régua não rodou; nunca antes do dia em que o template foi aprovado (não manda para a base antiga). */
+function janelaEvento(t, hoje) {
+  const d = Math.max(0, Math.min(365, Math.round(Number(t && t.diasEvento) || 0)));
+  const menos = (n) => new Date(Date.parse(hoje + "T12:00:00Z") - n * 86400000).toISOString().slice(0, 10);
+  const ate = menos(d);
+  let de = menos(d + 7);
+  const apr = String((t && (t.ligadoEm || t.aprovadoEm)) || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(apr) && apr > de) de = apr;
+  return { de, ate };
 }
 
 // Último envio feito deste template para o cliente/título antes de hoje que ainda bloqueia um novo (null se não houver).
@@ -302,7 +317,7 @@ function money(n) {
   return "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo"];
+const CAMPOS = ["primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas", "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao"];
 const TEXTO_EXTRATO = "Segue em anexo o extrato financeiro atualizado.";
 
 function quadroHtml(parcelas) {
@@ -684,6 +699,14 @@ module.exports = async function handler(req, res) {
     }
     return _bat;
   };
+  // Lista do evento por template (uma leitura por pedido).
+  const _eventos = {};
+  const temEvento = async (t, customerId, titulo) => {
+    const jan = janelaEvento(t, agoraBrasil().dia);
+    const k = t.gatilho + "|" + jan.de + "|" + jan.ate;
+    if (!_eventos[k]) _eventos[k] = publicoEstoque.listarEvento({ evento: t.gatilho, de: jan.de, ate: jan.ate }).then((r) => new Set((r.clientes || []).map((c) => c.customerId + "|" + c.titulo)));
+    return (await _eventos[k]).has(String(customerId) + "|" + String(titulo));
+  };
   const noPublicoDoEstoque = async (situacao, customerId, titulo) => {
     const r = await supabaseAdmin().from("estoque_comercial")
       .select("commercial_stock, contract_id, contract_number, rel_fin, quitado, distrato_data")
@@ -733,7 +756,12 @@ module.exports = async function handler(req, res) {
       // Disparo manual (e adimplentes/quitados/ativos) só sai pelo "Disparar agora" do administrador.
       if (gatilhoDe(t) === "manual" && !forcado) throw new Error("Template de disparo manual: use o Disparar agora.");
       const situacao = publicoDe(t);
-      if (situacao !== "inadimplentes") {
+      const evento = EVENTOS.indexOf(gatilhoDe(t)) >= 0 ? gatilhoDe(t) : "";
+      if (evento) {
+        // Evento: o cliente/título precisa ter o evento (compra ou quitação) na janela do template.
+        if (t.wesend || t.anexarNex) throw new Error("Os eventos de compra e quitação saem pelo e-mail comum (sem WeSend).");
+        if (!testePendente && !(await temEvento(t, customerId, titulo))) throw new Error("Cliente sem o evento \"" + evento + "\" no período do template.");
+      } else if (situacao !== "inadimplentes") {
         // Adimplentes, quitados e ativos: nunca pela WeSend; só com o batimento da Posição de Estoque fechado
         // (ou com a confirmação do administrador) e só se o cliente/título está mesmo nessa situação no estoque.
         if (t.wesend || t.anexarNex) throw new Error("Adimplentes e quitados só recebem pelo e-mail comum (sem WeSend).");
@@ -825,7 +853,7 @@ module.exports = async function handler(req, res) {
         ? "Segue em anexo o boleto com vencimento em " + dataBr(boleto.vencimento) + (boleto.linha ? ". Linha digitável: " + linhaFormatada(boleto.linha) : "") + "."
         : "";
       const assunto = montarAssunto(t.assunto, v);
-      const html = modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos, t.layoutCores);
+      const html = t.htmlLivre ? modelos.htmlLivre(t.htmlLivre, v) : modelos.envolver(t.layout, montarHtml(t.corpo, v, it.parcelas), v, t.layoutTextos, t.layoutCores);
       const anexos = [];
       if (boleto) anexos.push({ name: "Boleto " + titulo + ".pdf", contentType: "application/pdf", contentBytes: boleto.buf.toString("base64") });
       if (/\{\{extrato\}\}/.test(String(t.corpo || "") + String(t.assunto || ""))) {
@@ -968,6 +996,8 @@ module.exports = async function handler(req, res) {
 
 // Para a tela montar a mesma prévia que vai no e-mail.
 module.exports.montarHtml = montarHtml;
+module.exports.siengeJson = siengeJson;
+module.exports.janelaEvento = janelaEvento;
 // Para as rotas de acompanhamento (abertura e confirmações).
 module.exports.lerDoc = lerDoc;
 module.exports.gravarCampos = gravarCampos;

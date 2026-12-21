@@ -9984,6 +9984,26 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .docs-distrato-porque { margin: 10px 0 6px; font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: #9a3412; }
 .docs-distrato-motivos li { margin: 0 0 4px; font-size: 0.78rem; line-height: 1.35; color: #7f1d1d; }
 .docs-vazio { margin: 8px 0 0; color: #64748b; }
+div.docs-vazio { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 12px 0 0; padding: 36px 16px; background: #fff; border: 1px dashed #cbd5e1; border-radius: 12px; text-align: center; font-size: .85rem; }
+div.docs-vazio svg { width: 28px; height: 28px; color: #94a3b8; margin-bottom: 4px; }
+div.docs-vazio strong { color: #334155; font-size: .92rem; }
+/* 20/12/2026: cabeçalho de Documentos para assinar em cartão (abas + atualização; filtros numa linha). */
+.docs-cab { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; margin: 0 0 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+.docs-cab-l1 { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 16px 0; border-bottom: 1px solid #eef2f0; }
+.docs-cab-l1 .ml-tabs { margin: 0; border-bottom: 0; }
+.docs-cab .docs-atualiza { margin: 0 0 8px; }
+.docs-atualiza b { color: #105436; }
+.docs-atualiza button { display: inline-flex; align-items: center; gap: 5px; }
+.docs-atualiza button svg { width: 13px; height: 13px; }
+.docs-cab-l2 { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 16px; }
+.docs-cab-rot { font-size: .7rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+.docs-cs-chips button em { font-style: normal; display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: .7rem; text-align: center; }
+.docs-cs-chips button.on em { background: rgba(255,255,255,.22); color: #fff; }
+.docs-cab-dir { display: flex; align-items: center; gap: 16px; margin-left: auto; flex-wrap: wrap; }
+.docs-cab .docs-filtro { flex-direction: row; align-items: center; gap: 8px; }
+.docs-cab .docs-filtro select { min-width: 200px; height: 34px; }
+.docs-cab .docs-finalizados { align-self: center; height: auto; }
+@media (max-width: 720px) { .docs-cab-dir { margin-left: 0; width: 100%; justify-content: space-between; } .docs-cab .docs-filtro select { min-width: 0; width: 100%; } .docs-cab .docs-filtro { flex: 1 1 100%; } }
 .tvig-aviso-mes { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid #fde68a; background: #fffbeb; color: #92400e; border-radius: 8px; font-size: 0.82rem; line-height: 1.4; }
 .tvig-tag-ultima { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.66rem; font-weight: 700; white-space: nowrap; vertical-align: middle; }
 .tvig-ico.is-danger { color: #b91c1c; }
@@ -10850,29 +10870,16 @@ label.cessao-pop-field .form-control, label.cessao-pop-field select { width: 100
 .ml-tab.is-active { color: var(--color-primary, #105436); border-bottom-color: var(--color-primary, #105436); }
 .ml-tab i, .ml-tab svg { width: 14px; height: 14px; flex-shrink: 0; }
 .ml-tab:disabled, .ml-tab.is-locked { opacity: 0.45; cursor: not-allowed; color: #64748b; border-bottom-color: transparent; }
-/* Régua de cobrança: dez abas, duas linhas de cinco. */
-#regras-tabs-menu.ml-tabs {
-  flex-wrap: wrap;
-  overflow: visible;
-  gap: 0;
-  padding: 0;
-  border-bottom: 0;
-}
-#regras-tabs-menu .ml-tab {
-  flex: 0 0 20%;
-  max-width: 20%;
-  box-sizing: border-box;
-  justify-content: center;
-  min-width: 0;
-  margin-bottom: 0;
-  white-space: nowrap;
-  padding: 8px 6px;
-  font-size: 0.74rem;
-  border-bottom: 3px solid #e2e8f0;
-}
-#regras-tabs-menu .ml-tab.is-active {
-  border-bottom-color: var(--color-primary, #105436);
-}
+/* Régua de cobrança (18/12/2026): abas agrupadas por assunto, em pílulas. */
+#regras-tabs-menu.rg-menu { display: flex; flex-direction: column; flex-wrap: nowrap; overflow: visible; gap: 6px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+#regras-tabs-menu .rg-grupo { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#regras-tabs-menu .rg-grupo + .rg-grupo { border-top: 1px dashed #e2e8f0; padding-top: 6px; }
+#regras-tabs-menu .rg-rot { flex: 0 0 118px; font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #94a3b8; }
+#regras-tabs-menu .rg-abas { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+#regras-tabs-menu .ml-tab { margin: 0; padding: 6px 12px; font-size: .78rem; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #475569; }
+#regras-tabs-menu .ml-tab:hover { border-color: var(--color-primary, #105436); color: var(--color-primary, #105436); }
+#regras-tabs-menu .ml-tab.is-active { background: var(--color-primary, #105436); border-color: var(--color-primary, #105436); color: #fff; }
+@media (max-width: 760px) { #regras-tabs-menu .rg-grupo { flex-direction: column; align-items: flex-start; gap: 4px; } #regras-tabs-menu .rg-rot { flex-basis: auto; } }
 .ml-tab .ml-tab-count { font-size: 0.7rem; font-weight: 700; background: #e2e8f0; color: #475569; border-radius: 999px; padding: 1px 7px; }
 .ml-tab.is-active .ml-tab-count { background: #e7f6ee; color: var(--color-primary, #105436); }
 .ficha-tabs,
@@ -15408,6 +15415,10 @@ a.pc-arq:hover { border-color: #105436; }
 .hg-rk-t .pos { color: #14532d; } .hg-rk-t .neg { color: #b91c1c; }
 .hg-rk-t tr.outros td b { color: #64748b; }
 .hg-rk-t tfoot td { border-bottom: 0; border-top: 2px solid #e2e8f0; background: #f8fafc; font-weight: 800; }
+.hg-est-busca { width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 8px; font: inherit; font-size: .82rem; color: #0f172a; background: #f8fafc; }
+.hg-est-voltar { align-self: flex-start; background: none; border: 0; padding: 2px 0 4px; font: inherit; font-size: .78rem; font-weight: 700; color: #105436; cursor: pointer; }
+.hg-est-voltar:hover { text-decoration: underline; }
+.hg-est-busca:focus { outline: none; border-color: #22c55e; background: #fff; }
 .hg-est-nota { margin: -4px 0 10px; font-size: .72rem; color: #64748b; line-height: 1.35; }
 button.hg-est-l { width: 100%; background: none; border: 0; padding: 4px 6px; margin: 0 -6px; width: calc(100% + 12px); border-radius: 8px; font: inherit; text-align: left; cursor: pointer; }
 button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
@@ -15433,6 +15444,12 @@ button.hg-est-l:hover, button.hg-est-l.on { background: #f0fdf4; }
 .cc-table.pc-est .pc-rel { margin-top: 4px; font-size: 0.7rem; color: #475569; background: #f1f5f9; border-radius: 6px; padding: 3px 7px; line-height: 1.3; }
 .cc-table.pc-est .pc-rel.is-sem { background: #fffbeb; color: #92400e; }
 .cc-table.pc-est .pc-sub { font-size: 0.68rem; color: #94a3b8; margin-top: 1px; }
+/* 17/12/2026: texto numa linha só, com "…" (o completo fica na dica) */
+.cc-table.pc-est .pc-1l { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-table.pc-est .pc-1lf { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cc-table.pc-est .pc-1lf > .pc-1l { flex: 0 1 auto; }
+.cc-table.pc-est .pc-1lf > .pc-chip { flex: 0 0 auto; white-space: nowrap; }
+.cc-table.pc-est .pc-rel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 12/12/2026: importação de processos: observação inteira (quebra linha); demais colunas mostram o texto todo ao passar o mouse. */
 .cc-table.pc-imp-tab td.pc-imp-obs { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; padding-top: 5px; padding-bottom: 5px; }
@@ -16870,7 +16887,15 @@ button.rel-travado::after { content: " 🔒"; }
 .rv-prom p { margin: 0; padding: 0 10px 8px; font-style: italic; }
 .rv-acoes { gap: 8px; }
 .rv-acoes .btn-sm { height: 32px; padding: 0 12px; font-size: .8rem; display: inline-flex; align-items: center; }
-.rv-acoes .remav-venc-ext { order: -1; }
+.rv-fluxo { grid-template-columns: minmax(0, 1.4fr) 14px minmax(0, 1fr); }
+.rv-obs { color: #64748b; font-size: .76rem; margin: 0 0 8px; }
+.rv-link { background: none; border: 0; padding: 0; margin-left: 8px; color: #105436; font-weight: 600; font-size: .78rem; cursor: pointer; text-decoration: underline; }
+.rv-link:hover { color: #0b3d27; }
+.rv-link:disabled { opacity: .5; cursor: default; }
+.rv-card { transition: opacity .35s, transform .35s; }
+.rv-card.rv-saindo { opacity: 0; transform: translateY(-6px); }
+.rv-pop .rv-foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
+.rv-pop .rv-foot-msg { margin-right: auto; color: #475569; font-size: .84rem; }
 @media (max-width: 680px) { .rv-fluxo { grid-template-columns: minmax(0, 1fr); } .rv-seta { display: none; } }
 
 /* Follow-up CND (15/12/2026): larguras por coluna, sem texto encavalado nem botão saindo da tela */
@@ -16943,3 +16968,9 @@ button.rel-travado::after { content: " 🔒"; }
 .acfg-so-ler-aviso { justify-content: center; color: #92400e; background: #fffbeb; border-top: 1px solid #fde68a; font-size: .9rem; }
 .bc-so-ler [data-bcaprok],.bc-so-ler [data-bcmelsalvar],.bc-so-ler [data-bcori],.bc-so-ler [data-bcdcconf],.bc-so-ler [data-bcdcaprovar],.bc-so-ler [data-bcdirnova],.bc-so-ler [data-bcassnovo],.bc-so-ler [data-bcnovocriar],.bc-so-ler [data-bcnovoconf],.bc-so-ler [data-bcnovoacres],.bc-so-ler [data-bcasssalvar],.bc-so-ler [data-bcacsalvar] { display: none !important; }
 .bc-so-ler::before { content: "🔒 Somente leitura: seu perfil não tem Editar nas Configurações gerais do app."; display: block; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: .88rem; }
+
+/* 17/12/2026: Suporte agente em abas (Perguntas sem resposta | Fila de melhorias). */
+.sa-abas { display: flex; gap: 4px; border-bottom: 2px solid #e2e8f0; margin: 6px 0 14px; }
+.sa-aba { background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -2px; padding: 9px 14px; font: inherit; font-weight: 700; font-size: .9rem; color: #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.sa-aba:hover { color: #105436; }
+.sa-aba.on { color: #105436; border-bottom-color: #105436; }

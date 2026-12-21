@@ -109,6 +109,8 @@ module.exports = async function handler(req, res) {
   if (body && (body.acao === "simular" || body.acao === "situacao")) return simulacao(req, res, body);
   if (body && (body.acao === "enviar" || body.acao === "atualizar" || body.acao === "lembrar" || body.acao === "arquivo")) return documentoPadrao(req, res, body);
   if (body && body.acao === "permutaMovimentada") return permutaMovimentada(req, res, body);
+  if (body && body.acao === "permutaConferir") return permutaConferir(req, res, body);
+  if (body && body.acao === "permutaCiente") return permutaCiente(req, res, body);
   const nome = String((body && body.nome) || "Cessão de direitos").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 180);
   let filename = String((body && body.filename) || (nome + ".pdf")).replace(/[\\/]/g, " ").trim();
   if (!/\.pdf$/i.test(filename)) filename += ".pdf";
@@ -350,6 +352,48 @@ async function simulacao(req, res, body) {
   }
 }
 /* 15/12/2026: distrato permuta: o ADMINISTRADOR fez as baixas da transferência de valores → ocorrência e e-mail ao cliente. */
+/* 20/12/2026: confere no Sienge (só leitura) se a transferência do distrato permuta já foi feita. Qualquer usuário logado
+   pode pedir (o pop-up de quem gerou e o do ADM); só conclui o que o Sienge confirma. No máximo a cada 30 min por documento. */
+const _ultimaConferencia = new Map();
+async function permutaConferir(req, res, body) {
+  const quem = String(req.integraEmail || "").trim().toLowerCase();
+  if (!quem) return sendJson(res, 401, { error: "Faça login no Integra." });
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map((x) => String(x || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80)).filter(Boolean).slice(0, 20);
+  if (!ids.length) return sendJson(res, 200, { ok: true, olhados: 0, concluidos: 0, ids: [] });
+  const agora = Date.now();
+  const livres = ids.filter((id) => !(_ultimaConferencia.get(id) > agora - 30 * 60000));
+  livres.forEach((id) => _ultimaConferencia.set(id, agora));
+  if (!livres.length) return sendJson(res, 200, { ok: true, olhados: 0, concluidos: 0, ids: [], espera: true });
+  try {
+    const r = await require("../../lib/distrato-permuta-email").conferirPendentes({ ids: livres });
+    return sendJson(res, 200, Object.assign({ ok: true }, r));
+  } catch (e) {
+    return sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 200) });
+  }
+}
+
+/* 20/12/2026: "Cliente avisado" no pop-up de quem gerou o distrato permuta (só quem gerou ou administrador). */
+async function permutaCiente(req, res, body) {
+  const quem = String(req.integraEmail || "").trim().toLowerCase();
+  if (!quem) return sendJson(res, 401, { error: "Faça login no Integra." });
+  const id = String(body.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+  if (!id) return sendJson(res, 400, { error: "Documento não informado." });
+  try {
+    const auth = require("../../lib/integra-auth");
+    const T = require("../../lib/dados-servidor").tabela("relacionamento_docs_assinatura");
+    const row = await T.obter(id);
+    const dono = row && String(row.userEmail || "").trim().toLowerCase() === quem;
+    if (!dono && !(await auth.adminDoPedido(req, quem))) return sendJson(res, 403, { error: "Só quem gerou o distrato marca o aviso ao cliente." });
+    const cad = (await auth.cadastrosAtivos(quem)) || [];
+    const nome = String((cad[0] && (cad[0].nome || cad[0].name)) || "");
+    const r = await require("../../lib/distrato-permuta-email").ciente(id, { email: quem, nome }, { tabela: T });
+    if (!r.ok) return sendJson(res, r.status || 400, { error: r.erro || "Não foi possível registrar." });
+    return sendJson(res, 200, r);
+  } catch (e) {
+    return sendJson(res, 500, { error: String((e && e.message) || e).slice(0, 200) });
+  }
+}
+
 async function permutaMovimentada(req, res, body) {
   const quem = String(req.integraEmail || "").trim().toLowerCase();
   if (!quem) return sendJson(res, 401, { error: "Faça login no Integra." });
@@ -413,7 +457,40 @@ async function documentoPadrao(req, res, body) {
       if (r.status < 200 || r.status >= 300) return sendJson(res, 502, { error: detalhe(r.json, "A Clicksign não reenviou o lembrete.") });
       return sendJson(res, 200, { ok: true });
     }
-    const b64 = String(body.contentBase64 || "").replace(/^data:application\/pdf;base64,/, "").replace(/\s/g, "");
+    let b64 = String(body.contentBase64 || "").replace(/^data:application\/pdf;base64,/, "").replace(/\s/g, "");
+    // 17/12/2026: aditamento aprovado pelo ADMINISTRADOR PRINCIPAL: o PDF já foi gerado pelo operador e está guardado no
+    // documento (relacionamento_docs_assinatura). Só o principal envia por aqui, e só arquivo do storage do Integra.
+    if (!b64 && body.docId) {
+      const auth = require("../../lib/integra-auth");
+      const cad = (await auth.cadastrosAtivos(quem)) || [];
+      if (!cad.some((x) => auth.ehPerfilAdminPrincipal(x.perfil))) return sendJson(res, 403, { error: "Só o administrador principal envia o documento aprovado." });
+      const docId = String(body.docId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+      const rows = docId ? await require("../../lib/dados-servidor").tabela("relacionamento_docs_assinatura").listar({ filtros: [["id", "eq", docId]] }) : [];
+      const row = rows && rows[0];
+      if (!row) return sendJson(res, 404, { error: "Documento do pedido não encontrado no Integra." });
+      if (row.clicksign && row.clicksign.envelopeId) return sendJson(res, 409, { error: "Este documento já foi enviado para a Clicksign (envelope " + row.clicksign.envelopeId + ")." });
+      // 17/12/2026: o PDF agora fica no Supabase Storage (bucket "arquivos"); o pdfUrl é o link /arquivo?p=assinaturas/…
+      // (ou o caminho). Só arquivo da pasta assinaturas/; link antigo do Firebase continua valendo.
+      const url = String(row.pdfUrl || row.pdf_url || "");
+      const DadosBase = require("../../js/nucleo/dados-base.js");
+      const caminho = String(DadosBase.caminhoStorage(url) || "");
+      if (!caminho || !/^assinaturas\/[^/]+\.pdf$/i.test(caminho)) return sendJson(res, 400, { error: "O PDF do pedido não ficou guardado. Peça ao operador para gerar o pedido de novo." });
+      let buf = null;
+      try {
+        const { supabaseAdmin } = require("../../lib/supabase-admin");
+        const r = await supabaseAdmin().storage.from("arquivos").download(DadosBase.chaveStorage(caminho));
+        if (!r.error && r.data) buf = Buffer.from(await r.data.arrayBuffer());
+      } catch (e) { buf = null; }
+      if (!buf) {
+        let host = "";
+        try { host = new URL(url).hostname; } catch (e) { host = ""; }
+        if (host !== "firebasestorage.googleapis.com") return sendJson(res, 502, { error: "Não consegui ler o PDF guardado do pedido. Peça ao operador para gerar o pedido de novo." });
+        const rf = await fetch(url);
+        if (!rf.ok) return sendJson(res, 502, { error: "Não consegui ler o PDF guardado (" + rf.status + ")." });
+        buf = Buffer.from(await rf.arrayBuffer());
+      }
+      b64 = buf.toString("base64");
+    }
     if (b64.length < 80 || b64.length > 6000000) return sendJson(res, 400, { error: "O PDF do documento não pôde ser enviado." });
     const lista = Array.isArray(body.assinantes) ? body.assinantes.slice(0, 21) : [];
     if (!lista.length || lista.length > 20) return sendJson(res, 400, { error: "Informe de 1 a 20 assinantes." });

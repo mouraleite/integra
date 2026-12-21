@@ -131,12 +131,76 @@ async function listarPublico(o) {
   return { situacao, batimento, clientes };
 }
 
+/* 18/12/2026: eventos da régua (Central › Réguas › Eventos).
+   compra: contratos emitidos no Sienge entre "de" e "ate" (data de emissão do contrato).
+   quitacao: unidades quitadas na Posição de Estoque com a data da última parcela paga (quitacao_date) entre "de" e "ate".
+   Uma linha por cliente e título, no mesmo formato do público do estoque, com data_compra / data_quitacao. */
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+function isoBr(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; }
+
+async function listarEvento(o) {
+  const tipo = o && o.evento === "quitacao" ? "quitacao" : "compra";
+  const de = ISO.test(String(o && o.de)) ? o.de : hojeBrasil();
+  const ate = ISO.test(String(o && o.ate)) ? o.ate : de;
+  if (de > ate) return { evento: tipo, de, ate, clientes: [] };
+  const empreendimentos = (Array.isArray(o && o.empreendimentos) ? o.empreendimentos : []).map((x) => String(x).replace(/\D/g, "")).filter(Boolean).slice(0, 500);
+  const sb = supabaseAdmin();
+  const vistos = new Set();
+  const clientes = [];
+  const add = (c) => {
+    const cid = String(c.customerId || "").replace(/\D/g, "");
+    const titulo = String(c.titulo || "").replace(/\D/g, "");
+    if (!cid || !titulo) return;
+    if (empreendimentos.length && empreendimentos.indexOf(String(c.enterpriseId || "")) < 0) return;
+    const k = cid + "|" + titulo;
+    if (vistos.has(k)) return;
+    vistos.add(k);
+    clientes.push(Object.assign({}, c, { customerId: cid, titulo, saleId: titulo }));
+  };
+  if (tipo === "quitacao") {
+    for (let i = 0; ; i += 1000) {
+      const r = await sb.from("estoque_comercial").select("enterprise_id, enterprise_name, name, customer_id, customer_name, receivable_bill_id, quitacao_date, distrato_data")
+        .eq("quitado", true).gte("quitacao_date", de).lte("quitacao_date", ate).not("customer_id", "is", null).order("id").range(i, i + 999);
+      if (r.error) throw new Error("Não consegui ler as quitações: " + r.error.message);
+      (r.data || []).forEach((l) => {
+        if (l.distrato_data) return;
+        add({ customerId: l.customer_id, customerName: l.customer_name || "", titulo: l.receivable_bill_id, unitName: l.name || "",
+          enterpriseId: l.enterprise_id == null ? "" : String(l.enterprise_id), enterpriseName: l.enterprise_name || "",
+          situacao: "quitados", dataEvento: String(l.quitacao_date || "").slice(0, 10), data_quitacao: isoBr(l.quitacao_date) });
+      });
+      if (!r.data || r.data.length < 1000) break;
+    }
+  } else {
+    const enviar = require("./central-email-enviar");
+    const contratos = [];
+    for (let off = 0; off < 2000; off += 200) {
+      const j = await enviar.siengeJson("/sales-contracts?situation=2&initialIssueDate=" + de + "&finalIssueDate=" + ate + "&limit=200&offset=" + off);
+      const lista = (j && (j.results || j.data)) || (Array.isArray(j) ? j : []);
+      lista.forEach((c) => contratos.push(c));
+      if (lista.length < 200) break;
+    }
+    contratos.forEach((c) => {
+      if (!c || c.cancellationDate) return;
+      const cli = (c.salesContractCustomers || []).find((x) => x && x.main === true) || (c.salesContractCustomers || [])[0] || {};
+      const uni = (c.salesContractUnits || [])[0] || {};
+      const emissao = String(c.issueDate || c.contractDate || "").slice(0, 10);
+      add({ customerId: cli.id, customerName: cli.name || "", titulo: c.receivableBillId, unitName: uni.name || "",
+        enterpriseId: c.enterpriseId == null ? "" : String(c.enterpriseId), enterpriseName: c.enterpriseName || "",
+        situacao: "ativos", dataEvento: emissao, data_compra: isoBr(emissao) });
+    });
+  }
+  const mails = await emailsDe(sb, [...new Set(clientes.map((c) => c.customerId))]);
+  clientes.forEach((c) => { c.emails = mails[c.customerId] || []; });
+  return { evento: tipo, de, ate, clientes };
+}
+
 module.exports = async function handler(req, res) {
   if (String(req.method || "").toUpperCase() !== "POST") return responder(res, 405, { error: "Use POST." });
   let corpo;
   try { corpo = await lerCorpo(req); } catch (e) { return responder(res, 400, { error: e.message }); }
   try {
     if (corpo.apenasBatimento) return responder(res, 200, { batimento: await situacaoBatimento() });
+    if (corpo.evento === "compra" || corpo.evento === "quitacao") return responder(res, 200, await listarEvento(corpo));
     const r = await listarPublico(corpo);
     return responder(res, 200, r);
   } catch (e) {
@@ -145,5 +209,6 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports.listarPublico = listarPublico;
+module.exports.listarEvento = listarEvento;
 module.exports.situacaoBatimento = situacaoBatimento;
 module.exports.classe = classe;

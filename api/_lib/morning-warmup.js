@@ -7,6 +7,7 @@ const { runReembolsoBatimento } = require("../../lib/reembolso-batimento");
 const { runAntecipacoesBatimento } = require("../../lib/antecipacoes-batimento");
 const { runRemessaAvulsaBatimento } = require("../../lib/remessa-avulsa-batimento");
 const riscoCore = require("../../lib/risco-cancelamento-core");
+const MetaInad = require("../../js/cobranca/meta-inad.js");
 const mktCore = require("../../lib/marketing-budget-core");
 
 const SIENGE_DOMAIN = "mouraleite";
@@ -67,6 +68,10 @@ async function runDistratoFollowup() {
   // 12/12/2026: envelopes da Clicksign ainda abertos (reserva caso a notificação não chegue).
   try { out.clicksign = await require("../../lib/clicksign-acompanha").atualizarAbertos({ tabela: docs }); }
   catch (e) { out.clicksign = { erro: String((e && e.message) || e).slice(0, 160) }; }
+  // 20/12/2026: distrato permuta: confere no Sienge (só leitura) se as parcelas do outro título já foram baixadas;
+  // se sim, conclui (e-mail ao cliente com cópia para quem gerou e ocorrência) e quem gerou recebe o pop-up.
+  try { out.permuta = await require("../../lib/distrato-permuta-email").conferirPendentes({ tabela: docs, siengeFetch: siengePorCaminho }); }
+  catch (e) { out.permuta = { erro: String((e && e.message) || e).slice(0, 160) }; }
   return out;
 }
 
@@ -1182,13 +1187,14 @@ async function carteiraDoDia(today) {
   const linhas = [];
   for (let de = 0; de < 60000; de += 1000) {
     const r = await sb.from("estoque_comercial")
-      .select("enterprise_id, rel_fin, received_amount, kpi_vencidas, receivable_bill_id, contract_number, contract_id, open_parcelas, distrato_data")
-      .in("rel_fin", ["adimplente", "inadimplente", "distratado"]).order("id").range(de, de + 999);
+      .select("enterprise_id, rel_fin, received_amount, kpi_vencidas, receivable_bill_id, contract_number, contract_id, open_parcelas, distrato_data, quitacao_date")
+      .in("rel_fin", ["adimplente", "inadimplente", "distratado", "quitado"]).order("id").range(de, de + 999);
     checar(r);
     linhas.push(...(r.data || []));
     if (!r.data || r.data.length < 1000) break;
   }
   const mes = today.slice(0, 7);
+  const mesAnt = MetaInad.mesAnterior(mes);
   const t = { ativos: 0, inad: 0, inad31: 0, atraso: 0, atraso31: 0, recebido: 0, recebidoDistratoMes: 0, distratosMes: 0, emp: {} };
   const vistos = new Set();
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -1197,9 +1203,19 @@ async function carteiraDoDia(today) {
     const k = String(r.receivable_bill_id || r.contract_number || r.contract_id || "");
     if (!k || vistos.has(k)) return;
     vistos.add(k);
-    const e = t.emp[r.enterprise_id] || (t.emp[r.enterprise_id] = { a: 0, i: 0, i31: 0, v: 0, v31: 0, r: 0, rd: 0 });
+    const e = t.emp[r.enterprise_id] || (t.emp[r.enterprise_id] = { a: 0, i: 0, i31: 0, v: 0, v31: 0, r: 0, rd: 0, rq: 0, rda: 0, rqa: 0 });
+    // 20/12/2026 (Meta 2026): recebido dos quitados e dos distratados no mês e no mês anterior (o fechamento do
+    // 2º dia útil apura o mês anterior).
     if (r.rel_fin === "distratado") {
-      if (String(r.distrato_data || "").slice(0, 7) === mes) { t.recebidoDistratoMes += n(r.received_amount); t.distratosMes++; e.rd += n(r.received_amount); }
+      const md = String(r.distrato_data || "").slice(0, 7);
+      if (md === mes) { t.recebidoDistratoMes += n(r.received_amount); t.distratosMes++; e.rd += n(r.received_amount); }
+      else if (md === mesAnt) e.rda += n(r.received_amount);
+      return;
+    }
+    if (r.rel_fin === "quitado") {
+      const mq = String(r.quitacao_date || "").slice(0, 7);
+      if (mq === mes) e.rq += n(r.received_amount);
+      else if (mq === mesAnt) e.rqa += n(r.received_amount);
       return;
     }
     t.ativos++; e.a++;
@@ -1215,10 +1231,32 @@ async function carteiraDoDia(today) {
     const dias = mais ? Math.round((hoje - new Date(mais + "T12:00:00")) / 864e5) : 0;
     if (dias >= 31) { t.inad31++; e.i31++; t.atraso31 += v; e.v31 += v; }
   });
-  Object.keys(t.emp).forEach((k) => { const e = t.emp[k]; ["v", "v31", "r", "rd"].forEach((c) => { e[c] = Math.round(e[c] * 100) / 100; }); });
+  Object.keys(t.emp).forEach((k) => { const e = t.emp[k]; ["v", "v31", "r", "rd", "rq", "rda", "rqa"].forEach((c) => { e[c] = Math.round(e[c] * 100) / 100; }); });
   ["atraso", "atraso31", "recebido", "recebidoDistratoMes"].forEach((c) => { t[c] = Math.round(t[c] * 100) / 100; });
   t.em = new Date().toISOString();
   return t;
+}
+
+/**
+ * 20/12/2026: Meta de inadimplência 2026 do dia (js/cobranca/meta-inad.js). Numerador = aging 31+ do próprio snapshot
+ * (sem a empresa 3); denominador = carteira do estoque. No fechamento (2º dia útil) a apuração é do mês anterior:
+ * entram os quitados e distratados daquele mês. Configuração opcional em configuracoes cobranca/meta_2026.
+ */
+async function metaInadDoDia(today, payload, carteira) {
+  let cfg = null;
+  try {
+    const r = await sbAdmin().from("configuracoes").select("valor").eq("chave", "cobranca/meta_2026").maybeSingle();
+    cfg = r && r.data ? r.data.valor : null;
+    if (typeof cfg === "string") cfg = JSON.parse(cfg);
+  } catch (e) { cfg = null; }
+  const fech = !!payload.is_month_close;
+  const mes = fech ? MetaInad.mesAnterior(today.slice(0, 7)) : today.slice(0, 7);
+  const emp = Object.keys(carteira.emp || {}).map((id) => {
+    const e = carteira.emp[id];
+    return { id, ativos: e.a, recebido: e.r, recebidoQuitMes: fech ? e.rqa : e.rq, recebidoDistMes: fech ? e.rda : e.rd };
+  });
+  const r = MetaInad.calcular({ companies: payload.data_json.companies, emp, cfg });
+  return Object.assign({ mes, fechamento: fech, em: new Date().toISOString() }, r);
 }
 
 async function salvarSnapshotCobranca(today, bills) {
@@ -1364,7 +1402,10 @@ async function salvarSnapshotCobranca(today, bills) {
     payload.sprint_saved_at = prev.sprint_saved_at;
   }
   try {
-    payload.extra = Object.assign({}, (prev && prev.extra && typeof prev.extra === "object") ? prev.extra : {}, { carteira: await carteiraDoDia(today) });
+    const carteira = await carteiraDoDia(today);
+    const novo = { carteira };
+    try { novo.meta2026 = await metaInadDoDia(today, payload, carteira); } catch (e) { /* sem a meta o snapshot continua valendo */ }
+    payload.extra = Object.assign({}, (prev && prev.extra && typeof prev.extra === "object") ? prev.extra : {}, novo);
   } catch (e) { /* sem a carteira o snapshot continua valendo */ }
   await snaps.gravar(today, payload, { merge: true });
   return lista.length + " títulos";

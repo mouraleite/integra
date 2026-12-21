@@ -285,6 +285,10 @@ const ConfigUsersApp = {
     ["acessar", "visualizar", "editar"].forEach((flag) => {
       if (savedPerms["sub_viab_geral_config_" + flag] == null && savedPerms["sub_cfg_apoio_premissas_viabilidade_" + flag] === true) savedPerms["sub_viab_geral_config_" + flag] = true;
     });
+    if (!savedPerms.mod_registro && Object.keys(savedPerms).some((k) => savedPerms[k] === true && k.indexOf("sub_fin_cr_scod_") === 0)) {
+      savedPerms.mod_registro = true;
+      savedPerms.sub_reg_geral = true;
+    }
     if (!savedPerms.mod_viabilidade && Object.keys(savedPerms).some((k) => savedPerms[k] === true && (
       k.indexOf("sub_orion_geral_viabilidades_") === 0 || k.indexOf("sub_orion_geral_acompanhamento_") === 0 || k.indexOf("sub_viab_geral_config_") === 0
     ))) {
@@ -441,6 +445,29 @@ const ConfigUsersApp = {
     return changed;
   },
 
+  /** 17/12/2026 (Israel): módulos na mesma ordem do menu lateral (lê os grupos do menu). O que não está no menu
+      (ex.: Configurações gerais do app) fica junto do vizinho da lista; sem menu na página, mantém a ordem da lista. */
+  modulosNaOrdemDoMenu() {
+    const lista = this.modules || [];
+    const pos = {};
+    document.querySelectorAll(".nav-item.nav-group[data-module]").forEach((el, n) => {
+      const k = el.getAttribute("data-module");
+      if (k && pos[k] == null) pos[k] = n;
+    });
+    if (!Object.keys(pos).length) return lista.slice();
+    let ult = -1;
+    const rank = lista.map((m, i) => {
+      if (pos[m.key] != null) { ult = pos[m.key]; return [pos[m.key], 0, i]; }
+      return [ult, 1, i];
+    });
+    // Sem lugar no menu: entra logo antes do próximo módulo que tem (ex.: "Configurações gerais do app" antes de "Configurações gerais").
+    for (let i = rank.length - 1, prox = Infinity; i >= 0; i--) {
+      if (rank[i][1] === 0) prox = rank[i][0];
+      else rank[i] = [prox, -1, i];
+    }
+    return lista.map((m, i) => [m, rank[i]]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1] || a[1][2] - b[1][2]).map((x) => x[0]);
+  },
+
   modules: [
     {
       name: "Engenharia", icon: "hard-hat", key: "mod_eng",
@@ -455,6 +482,14 @@ const ConfigUsersApp = {
     {
       name: "Projetos", icon: "folder", key: "mod_projetos", direct: true,
       submodules: []
+    },
+    {
+      // Registro (17/12/2026): Scod saiu de Financeiro › Contas a Receber. A chave continua sub_fin_cr_scod_*,
+      // para quem já tinha o Scod não perder o acesso.
+      name: "Registro", icon: "stamp", key: "mod_registro",
+      submodules: [{ name: "Registro", key: "sub_reg_geral", actions: [
+        { id: "scod", label: "Scod", permBase: "sub_fin_cr_scod" }
+      ] }]
     },
     {
       // Viabilidade (09/12/2026): saiu do Órion e de Projetos. As chaves de Viabilidades e Acompanhamento continuam as
@@ -498,7 +533,6 @@ const ConfigUsersApp = {
             { id: "recebimentos_webro", label: "Recebimentos Webro" },
             { id: "remessa_avulsa", label: "Remessa avulsa", permBase: "sub_fin_cr_remessa_avulsa" },
             { id: "honorarios_externos", label: "Honorários externos", permBase: "sub_fin_cr_honorarios_externos" },
-            { id: "scod", label: "Scod" },
             { id: "relatorios", label: "Relatórios" },
             { id: "configuracoes", label: "Configurações" }
           ]
@@ -685,7 +719,7 @@ const ConfigUsersApp = {
         { name: "Registro", key: "sub_rel_registro", actions: [{ id: "registro", label: "Registro", permBase: "sub_rel_geral_registro" }] },
         { name: "Pedidos do app", key: "sub_rel_pedidos_app", actions: [{ id: "pedidos_app", label: "Pedidos do app (Área do cliente)", permBase: "sub_rel_geral_pedidos_app" }] },
         { name: "Previsão de obras", key: "sub_rel_previsao_obras", actions: [{ id: "previsao_obras", label: "Previsão de obras", permBase: "sub_rel_geral_previsao_obras" }] },
-        { name: "MonitoriA", key: "sub_rel_base_conhecimento", actions: [{ id: "base_conhecimento", label: "MonitoriA (monitor do Conecta)", permBase: "sub_rel_geral_base_conhecimento" }] },
+        { name: "Análise Conecta", key: "sub_rel_base_conhecimento", actions: [{ id: "base_conhecimento", label: "Análise Conecta (monitor do Conecta)", permBase: "sub_rel_geral_base_conhecimento" }] },
         { name: "Imagem de Satélite", key: "sub_rel_satelite", actions: [{ id: "imagem_satelite", label: "Imagem de Satélite", permBase: "sub_rel_geral_imagem_satelite" }] }
       ]
     },
@@ -2368,7 +2402,7 @@ const ConfigUsersApp = {
             <label for="cfg-mod-modulo" class="ml-emp-filter-label">Módulo</label>
             <select id="cfg-mod-modulo" class="form-control" onchange="ConfigUsersApp.setModPick('module', this.value)">
               ${opt("", "Selecione", !pick.module)}
-              ${(this.modules || []).map((m) => opt(m.key, m.name, pick.module === m.key)).join("")}
+              ${this.modulosNaOrdemDoMenu().map((m) => opt(m.key, m.name, pick.module === m.key)).join("")}
             </select>
           </div>
           <div>
@@ -2583,7 +2617,7 @@ const ConfigUsersApp = {
       });
     }
 
-    const modulesHtml = this.view !== "perfis" ? "" : this.modules.map(mod => {
+    const modulesHtml = this.view !== "perfis" ? "" : this.modulosNaOrdemDoMenu().map(mod => {
       const isModChecked = savedPerms[mod.key] ? 'checked' : '';
       const modDisabledAttr = isAdmin ? 'disabled' : '';
       const direct = !!mod.direct || !(mod.submodules || []).length;

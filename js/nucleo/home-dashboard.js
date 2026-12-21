@@ -863,6 +863,21 @@ const HomeDashboard = {
 
     const real = window.AppState?.currentUser;
     const testando = typeof window.crmImpersonacaoAtual === "function" && window.crmImpersonacaoAtual();
+    // 18/12/2026: a operadora de cobrança vê só o "Rodar diagnóstico" (do último diagnóstico até hoje), no próprio nome.
+    const lbl = bar.querySelector('label');
+    if (!testando && !this.isAdminUser(real) && this.isCobrancaHome(real)) {
+      if (lbl) lbl.style.display = 'none';
+      select.style.display = 'none';
+      const d = document.getElementById('home-op-diagnostico-btn');
+      if (d) d.style.display = 'inline-flex';
+      const e = document.getElementById('home-op-diagnostico-email-btn');
+      if (e) e.style.display = 'none';
+      bar.style.display = 'flex';
+      window.atualizarTituloDiagnostico && window.atualizarTituloDiagnostico();
+      return;
+    }
+    if (lbl) lbl.style.display = '';
+    select.style.display = '';
     if (testando || !this.isAdminUser(real)) {
       bar.style.display = 'none';
       return;
@@ -886,6 +901,7 @@ const HomeDashboard = {
       diag.style.display = admin ? 'inline-flex' : 'none';
       const env = document.getElementById('home-op-diagnostico-email-btn');
       if (env) env.style.display = admin ? 'inline-flex' : 'none';
+      window.atualizarTituloDiagnostico && window.atualizarTituloDiagnostico();
     }
   },
   
@@ -1057,10 +1073,46 @@ const HomeDashboard = {
     }
   },
 
+  // 17/12/2026: clique durante uma carga não fica mudo; trava presa há mais de 60 s se solta.
+  avisoCarga(txt) {
+    const box = document.getElementById('home-op-load-data-container');
+    let m = document.getElementById('home-op-load-motivo');
+    if (box && !m) { m = document.createElement('p'); m.id = 'home-op-load-motivo'; m.style.cssText = 'margin:12px auto 0;max-width:560px;color:#b45309;font-size:0.85rem;line-height:1.5;'; box.appendChild(m); }
+    if (m) m.textContent = txt;
+  },
+
   async loadData() {
-    if (this._carregandoFila) return;
+    if (this._carregandoFila && Date.now() - (this._carregandoDesde || 0) < 60000) {
+      const btn = document.querySelector('#home-op-load-data-container button');
+      if (btn) btn.innerHTML = '<i data-lucide="loader-2" class="spin" style="width: 18px; margin-right: 8px;"></i> Carregando...';
+      this.avisoCarga('Ainda carregando a fila, aguarde alguns segundos.');
+      return;
+    }
     this._carregandoFila = true;
+    this._carregandoDesde = Date.now();
     try { await this._loadData(); } finally { this._carregandoFila = false; }
+  },
+
+  // 17/12/2026: a Home lê a fila pronta do dia direto (rápido) e desenha na hora; a fila completa da Cobrança
+  // (loadDashboardData) completa em segundo plano. Antes a Home esperava a fila completa e podia ficar presa.
+  async filaProntaDireta() {
+    if (typeof window.carregarFilaProntaDoDia !== "function") return false;
+    let rows = null;
+    try {
+      rows = await Promise.race([window.carregarFilaProntaDoDia(), new Promise((ok) => setTimeout(() => ok(null), 20000))]);
+    } catch (e) { window._filaUltimoErro = String((e && e.message) || e).slice(0, 200); rows = null; }
+    if (!Array.isArray(rows) || !rows.length) return false;
+    window.rawClientList = rows.slice();
+    if (typeof loadDashboardData === "function" && !window._isDefaultersLoading && !this._completando) {
+      this._completando = true;
+      Promise.resolve().then(() => loadDashboardData(false)).catch((e) => console.warn('[Fila] Completar em segundo plano', e))
+        .finally(() => {
+          this._completando = false;
+          const aberta = document.getElementById('home-operador-container');
+          if (aberta && aberta.style.display !== 'none' && this.aba === 'cobranca' && window.rawClientList && window.rawClientList.length) this.init();
+        });
+    }
+    return true;
   },
 
   async _loadData() {
@@ -1068,9 +1120,11 @@ const HomeDashboard = {
     if (btn) btn.innerHTML = '<i data-lucide="loader-2" class="spin" style="width: 18px; margin-right: 8px;"></i> Carregando...';
     const motivo = document.getElementById('home-op-load-motivo');
     if (motivo) motivo.textContent = '';
-    
+
     try {
-      if (typeof loadDashboardData === "function") {
+      if (await this.filaProntaDireta()) {
+        // pronto: a Home desenha abaixo com a fila do dia.
+      } else if (typeof loadDashboardData === "function") {
         // 15/12/2026: carga anterior ainda rodando: espera ela (até 90 s) em vez de voltar na hora sem nada.
         let espera = 0;
         while (window._isDefaultersLoading && espera < 90) { await new Promise((r) => setTimeout(r, 1000)); espera++; }
@@ -2349,19 +2403,66 @@ window.setHomePreviewOperator = (siengeUser) => {
 };
 // Diagnóstico de 30 dias da operadora escolhida em "Visualizando como operadora" (só administrador).
 // A janela abre no clique, antes de baixar o código, para o navegador não bloquear o pop-up.
+// 18/12/2026: o administrador (na operadora escolhida) e a própria operadora de cobrança. O período começa no último
+// diagnóstico da operadora (configuracoes "diagnostico_operador/<operadora>") e vai até hoje: nenhum dia fica sem análise.
+// Rodar de novo no mesmo dia repete o mesmo período. Primeira vez: últimos 30 dias. Máximo de 120 dias.
+const DIAG_MAX_DIAS = 120;
+const diagHoje = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const diagChave = (user) => 'diagnostico_operador/' + String((user && (user.sienge_user || user.name)) || '').toUpperCase()
+   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+async function diagUltimo(user) {
+   if (!window.DadosNucleo || typeof DadosNucleo.lerSetting !== 'function') return null;
+   const snap = await DadosNucleo.lerSetting(diagChave(user));
+   return snap && snap.exists && snap.exists() ? (snap.data() || null) : null;
+}
+// Período do próximo diagnóstico a partir do registro { ini, fim }.
+function diagPeriodo(reg, hoje) {
+   const ok = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
+   if (!reg || !ok(reg.fim)) return { ini: '', primeira: true };
+   let ini = reg.fim < hoje ? reg.fim : (ok(reg.ini) ? reg.ini : '');
+   let cortado = false;
+   if (ini) {
+      const lim = new Date(hoje + 'T12:00:00'); lim.setDate(lim.getDate() - (DIAG_MAX_DIAS - 1));
+      const limIso = lim.toISOString().slice(0, 10);
+      if (ini < limIso) { ini = limIso; cortado = true; }
+   }
+   return { ini, cortado };
+}
+window.atualizarTituloDiagnostico = async () => {
+   const btn = document.getElementById('home-op-diagnostico-btn');
+   if (!btn || btn.style.display === 'none') return;
+   try {
+      const reg = await diagUltimo(HomeDashboard.getViewUser());
+      const p = diagPeriodo(reg, diagHoje());
+      btn.title = p.ini
+         ? 'Desde o último diagnóstico (' + p.ini.slice(8, 10) + '/' + p.ini.slice(5, 7) + ') até hoje: resultado, o que fazer, o que ficou pendente e clientes para olhar'
+         : 'Primeiro diagnóstico: últimos 30 dias. Os próximos começam onde este parar.';
+   } catch (e) {}
+};
 window.abrirDiagnosticoOperador = () => {
    const real = window.AppState?.currentUser;
    const admin = typeof window.isCrmAdministrator === 'function' ? window.isCrmAdministrator(real) : false;
-   if (!admin) return;
-   const user = HomeDashboard.getViewUser();
+   const operadora = !admin && HomeDashboard.isCobrancaHome(real);
+   if (!admin && !operadora) return;
+   const user = admin ? HomeDashboard.getViewUser() : real;
    const win = window.open('', '_blank');
    if (!win) { alert('O navegador bloqueou a janela do diagnóstico. Libere pop-ups para o Integra e tente de novo.'); return; }
    const carregar = typeof window.crmCarregarGrupoSobDemanda === 'function'
       ? window.crmCarregarGrupoSobDemanda('diagnostico-operador')
       : Promise.resolve();
-   carregar.then(() => {
+   carregar.then(async () => {
       if (!window.DiagnosticoOperador) throw new Error('módulo não carregou');
-      window.DiagnosticoOperador.abrir(user, win);
+      const hoje = diagHoje();
+      let reg = null;
+      try { reg = await diagUltimo(user); } catch (e) { console.warn('[Diagnóstico] último', e); }
+      const p = diagPeriodo(reg, hoje);
+      const g = await window.DiagnosticoOperador.abrir(user, win, { ini: p.ini });
+      if (!g || !g.ini) return;
+      try {
+         await DadosNucleo.gravarSetting(diagChave(user), { ini: g.ini, fim: g.fim, dias: g.nDias, em: new Date().toISOString(), por: real?.name || real?.email || '' });
+      } catch (e) { console.warn('[Diagnóstico] gravar último', e); }
+      if (p.cortado) try { alert('O último diagnóstico foi há mais de ' + DIAG_MAX_DIAS + ' dias: este mostra os últimos ' + DIAG_MAX_DIAS + '.'); } catch (e) {}
+      window.atualizarTituloDiagnostico();
    }).catch((err) => {
       console.error('[Diagnóstico]', err);
       try { win.document.body.textContent = 'Não foi possível abrir o diagnóstico agora. Verifique a internet e tente de novo.'; } catch (e) {}

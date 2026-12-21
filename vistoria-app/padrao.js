@@ -32,6 +32,13 @@
   /** Cabeçalho da página de um tópico. */
   const pagina = (titulo, sub) => `<div class="u-pag"><button type="button" class="u-voltar" data-u-voltar="1">‹ Voltar</button><div><b>${esc(titulo)}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
 
+  /** 19/12/2026: trilha de níveis clicável: "‹ Voltar" + [{t, attr}]; o último é onde você está (sem clique). */
+  const trilha = (partes, voltarAttr) => `<div class="u-trilha"><button type="button" class="u-voltar"${attr(voltarAttr || 'data-u-voltar="1"')}>‹ Voltar</button><nav>${partes.map((p, i) => i === partes.length - 1 || !p.attr
+    ? `<b>${esc(p.t)}</b>` : `<button type="button"${attr(p.attr)}>${esc(p.t)}</button><i>›</i>`).join("")}</nav></div>`;
+
+  /** 19/12/2026: escolha segmentada (ex.: Ver por Empreendimento | Tempo de atraso): [{id, t}], atual, nome do data-attr. */
+  const segmento = (rotulo, ops, atual, dado) => `<div class="u-seg">${rotulo ? `<span>${esc(rotulo)}</span>` : ""}<div>${ops.map((o) => `<button type="button" class="${o.id === atual ? "on" : ""}" data-${dado}="${esc(o.id)}">${esc(o.t)}</button>`).join("")}</div></div>`;
+
   /** Seção (cartão) com título e uma ação opcional à direita. */
   const secao = (titulo, corpo, o) => `<section class="card u-sec${o && o.cls ? " " + o.cls : ""}">${titulo ? `<div class="u-sec-tit"><b>${esc(titulo)}</b>${o && o.dir ? `<span>${o.dir}</span>` : ""}${o && o.acao ? `<button type="button" class="u-sec-acao"${attr(o.acao.attr)}>${esc(o.acao.txt)}</button>` : ""}</div>` : ""}${corpo}</section>`;
 
@@ -98,5 +105,5 @@
     };
   }
 
-  window.IntegraUI = { esc, hero, topicos, pagina, secao, barras, linha, grade, busca, vazio, mais, regra, irTopico, ligar, ligarBusca };
+  window.IntegraUI = { esc, hero, topicos, pagina, trilha, segmento, secao, barras, linha, grade, busca, vazio, mais, regra, irTopico, ligar, ligarBusca };
 })();

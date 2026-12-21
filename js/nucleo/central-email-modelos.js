@@ -421,8 +421,37 @@
         return pagina("#e9efeb", cabecalho(v) + hero + faixa(LARANJA, 3) + texto(c) + linhaTempo(v) + botao() + aviso() + rodape());
       }),
     mk("completo", "Completo", "Tudo junto: situação, texto, resumo, linha do tempo, formas de regularizar, canais e QR Code.",
-      (c, v) => pagina("#e9efeb", cabecalho(v) + destaques(situacaoDe(v)) + texto(c) + resumo(v) + linhaTempo(v) + opcoes() + canais() + qrRodape() + aviso() + rodape()))
+      (c, v) => pagina("#e9efeb", cabecalho(v) + destaques(situacaoDe(v)) + texto(c) + resumo(v) + linhaTempo(v) + opcoes() + canais() + qrRodape() + aviso() + rodape())),
+    // 18/12/2026: eventos da jornada do cliente (régua Eventos): compra e quitação em linha do tempo.
+    mk("jornada-compra", "Jornada: boas-vindas na compra", "Linha do tempo da aquisição (contrato, parcelas, obras e escritura) com orientações de cada etapa.",
+      (c, v) => pagina("#eef6f1", cabecalho(v) + jornadaTopo(v, "Bem-vindo à Moura Leite", "Seu lote " + [val(v, "unidade"), val(v, "empreendimento")].filter(Boolean).join(" · ")) + texto(c) + jornada(v, 0) + botao("Falar com a Central") + contatos(false) + rodape())),
+    mk("jornada-quitacao", "Jornada: parabéns pela quitação", "A mesma linha do tempo, completa, com o passo \"Quitado\" e os próximos passos (termo de quitação e escritura).",
+      (c, v) => pagina("#eef6f1", cabecalho(v) + jornadaTopo(v, "Parabéns" + (val(v, "primeiro_nome") ? ", " + val(v, "primeiro_nome") : "") + "! Seu lote está quitado", [val(v, "unidade"), val(v, "empreendimento")].filter(Boolean).join(" · ")) + texto(c) + jornada(v, 4) + botao("Pedir o termo de quitação") + contatos(false) + rodape()))
   ];
+
+  /* Linha do tempo da jornada do cliente. feitas = quantas etapas já foram (0 = só a compra; 4 = tudo, quitado). */
+  function jornadaTopo(v, titulo, sub) {
+    return `<tr><td align="center" style="padding:26px 28px 4px;${FONTE}"><span style="color:${VERDE};font-size:22px;font-weight:bold;">${esc(titulo)}</span>${sub ? `<br><span style="color:#5b6b62;font-size:14px;">${esc(sub)}</span>` : ""}</td></tr>`;
+  }
+  function jornada(v, feitas) {
+    const etapas = [
+      ["Compra", val(v, "data_compra") ? "Contrato emitido em " + val(v, "data_compra") : "Contrato assinado", "Guarde o contrato e confira seus dados. O boleto das parcelas chega por e-mail e fica no app do cliente."],
+      ["Parcelas", "Pagamento em dia", "Pague até o vencimento para evitar juros. Pelo app você vê o extrato, tira a 2ª via e antecipa parcelas com desconto."],
+      ["Obras e infraestrutura", "Acompanhe o empreendimento", "Novidades das obras chegam pelos nossos canais. A vistoria do lote é agendada pela Central."],
+      ["Escritura", "Documentação do lote", "Com o lote quitado, a Central orienta o termo de quitação e a escritura em seu nome."],
+      ["Quitado", val(v, "data_quitacao") ? "Última parcela paga em " + val(v, "data_quitacao") : "Lote quitado", "Parabéns pela conquista! Conte com a Moura Leite nos próximos passos."]
+    ];
+    return `<tr><td style="padding:14px 28px 6px;">` + etapas.map((e, i) => {
+      const feito = i === 0 || i <= feitas;
+      const atual = feitas === 0 ? i === 0 : i === etapas.length - 1;
+      const cor = atual ? LARANJA : feito ? VERDE : "#c9d6ce";
+      const ultimo = i === etapas.length - 1;
+      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>`
+        + `<td width="34" style="vertical-align:top;"><div style="width:22px;height:22px;line-height:22px;border-radius:11px;background:${cor};color:#ffffff;text-align:center;font-size:12px;font-weight:bold;${FONTE}">${feito ? "&#10003;" : i + 1}</div>${ultimo ? "" : `<div style="width:2px;height:44px;background:${i < feitas ? VERDE : "#d6eadf"};margin-left:10px;font-size:0;line-height:0;">&nbsp;</div>`}</td>`
+        + `<td style="vertical-align:top;padding:1px 0 10px;${FONTE}"><strong style="color:${atual ? "#9a4a12" : VERDE};font-size:15px;">${esc(e[0])}</strong> <span style="color:#5b6b62;font-size:12px;">· ${esc(e[1])}</span><br><span style="color:#1f2937;font-size:13px;line-height:1.5;">${esc(e[2])}</span></td>`
+        + `</tr></table>`;
+    }).join("") + `</td></tr>`;
+  }
 
   /* Textos editados: o operador gosta do modelo, mas quer mudar ou tirar algum texto fixo dele (botão, título,
      aviso...). O template guarda { textoOriginal: textoNovo } (campo layoutTextos). O texto original é o trecho
@@ -430,7 +459,7 @@
      {{variavel}}. A troca vale só para o trecho inteiro igual ao original e nunca mexe no texto do template. */
   const MARCA = "\u0001CORPO\u0001";
   const CHAVES = ["saudacao", "primeiro_nome", "nome", "unidade", "empreendimento", "cidade", "vencimento", "texto_abertas",
-    "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo"];
+    "ordinal_proxima", "vencimento_proxima", "ultimo_pagamento", "titulo", "data_compra", "data_quitacao"];
 
   function hojeBr() {
     try { return new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }); } catch (e) { return new Date().toLocaleDateString("pt-BR"); }
@@ -584,7 +613,29 @@
     return String(texto || "").split("{{botao_whatsapp}}").join("").split("{{qr_code}}").join("");
   }
 
-  const api = { MODELOS, achar, envolver, textos, blocosContato, semBlocos, PALETA, PAPEIS, coresValidas };
+  /* 18/12/2026: HTML livre (criado com a IA na Central). Limpo de script, iframe, formulário, eventos (on...) e
+     links javascript:, e preenchido com as variáveis {{...}} (valores escapados). */
+  function limparHtml(html) {
+    let s = String(html || "").slice(0, 120000);
+    s = s.replace(/<!--[\s\S]*?-->/g, "");
+    s = s.replace(/<(script|style|iframe|object|embed|form|input|button|textarea|select|link|meta|base|svg|math)\b[\s\S]*?<\/\1\s*>/gi, "");
+    s = s.replace(/<\/?(script|style|iframe|object|embed|form|input|button|textarea|select|link|meta|base|svg|math|html|head|body)\b[^>]*>/gi, "");
+    s = s.replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    s = s.replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript|data):[^"']*\2/gi, '$1="#"');
+    s = s.replace(/expression\s*\(/gi, "(");
+    return s.trim();
+  }
+  function htmlLivre(html, v) {
+    const dados = v || {};
+    const limpo = limparHtml(html).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (tudo, k) => {
+      if (k === "data_hoje") return hojeBr();
+      if (k === "saudacao") return esc(val(dados, "saudacao"));
+      return CHAVES.indexOf(k) >= 0 ? esc(val(dados, k)) : tudo;
+    });
+    return paraOutlook(blocosContato(limpo));
+  }
+
+  const api = { MODELOS, achar, envolver, textos, blocosContato, semBlocos, PALETA, PAPEIS, coresValidas, limparHtml, htmlLivre };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (raiz) raiz.CentralEmailModelos = api;
 })(typeof window !== "undefined" ? window : null);

@@ -2321,9 +2321,10 @@ const RelacionamentoApp = {
       const pdf = await this._baixarPaginasPdf(paginas, fileName, { umaPagina: true, retornar: true });
       const extrato = await extratoProm;
       let falhaExtrato = extrato.e ? (extrato.e.message || "erro") : "";
+      let bytesEnvio = null;
       if (!falhaExtrato) {
         try {
-          await this._juntarComExtrato(pdf, extrato.b, fileName);
+          bytesEnvio = await this._juntarComExtrato(pdf, extrato.b, fileName);
         } catch (e) {
           console.error("Juntar extrato à escritura", e);
           falhaExtrato = e.message || "erro";
@@ -2333,6 +2334,21 @@ const RelacionamentoApp = {
         pdf.save(fileName);
         alert("A autorização foi gerada, mas não consegui anexar o extrato do título (" + falhaExtrato + "). Baixe o extrato pelo botão Extrato.");
       }
+      // 19/12/2026: com a assinatura digital ligada no modelo (Documentos padrões), abre o envio para a Clicksign
+      // com o mesmo PDF baixado (cliente, cônjuge e demais compradores; representante na ordem do modelo).
+      try {
+        if (window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel("escritura")) {
+          if (!bytesEnvio) { try { bytesEnvio = pdf.output("arraybuffer"); } catch (eB) { bytesEnvio = null; } }
+          if (bytesEnvio) {
+            DocAssinaturaEnvio.abrir({
+              tipo: "escritura", bytes: bytesEnvio, nomeArquivo: fileName, nome: "Autorização de escritura",
+              cliente: nome, titulo: String(titulo || ""), unidade: unidade || "", centroId: codEmp,
+              titularId: String(customerId || ""),
+              pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(ctx.customer || {}) : []
+            });
+          }
+        }
+      } catch (eCs) { console.warn("[escritura] envio Clicksign", eCs); }
       this.fecharEscrituraModal();
     } catch (err) {
       console.error("Erro ao gerar autorização de escritura", err);
@@ -3228,6 +3244,7 @@ const RelacionamentoApp = {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    return bytes;
   },
 
   _docCfg(kind) {
@@ -4005,8 +4022,9 @@ const RelacionamentoApp = {
       if (pdf && typeof pdf.save === "function") pdf.save(fileName);
       let bytes = null;
       try { bytes = pdf && pdf.output ? pdf.output("arraybuffer") : null; } catch (e) { bytes = null; }
+      let registro = null;
       if ((kind === "vencimento" || kind === "terceiros") && window.DocAssinaturaApp && typeof DocAssinaturaApp.registrar === "function") {
-        DocAssinaturaApp.registrar({
+        registro = DocAssinaturaApp.registrar({
           tipo: kind,
           cliente: nome,
           titulo,
@@ -4016,6 +4034,19 @@ const RelacionamentoApp = {
           bytes
         });
       }
+      // 19/12/2026: com a assinatura digital ligada no modelo (Documentos padrões), abre o envio para a Clicksign:
+      // cliente, cônjuge e demais compradores, na ordem e no prazo do modelo. Usa o registro acima (sem duplicar).
+      try {
+        if (bytes && window.DocAssinaturaEnvio && typeof DocAssinaturaEnvio.disponivel === "function" && DocAssinaturaEnvio.disponivel(kind)) {
+          DocAssinaturaEnvio.abrir({
+            tipo: kind, bytes, nomeArquivo: fileName, nome: cfg.title || docTitle,
+            cliente: nome, titulo: String(titulo || ""), unidade: legalBase.UNIDADE || "", centroId: codEmp,
+            titularId: String((ctx.customer && ctx.customer.id) || ""),
+            pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(ctx.customer || {}) : [],
+            registro: registro || undefined
+          });
+        }
+      } catch (eCs) { console.warn("[" + kind + "] envio Clicksign", eCs); }
       this.fecharDocModal(kind);
     } finally {
       this._docPdfBusy[kind] = false;

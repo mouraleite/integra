@@ -4113,6 +4113,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
 
   // Ajustar Topbar Title
   const titleMap = {
+    scod: "Registro · Scod - Controle de IPTU",
     dashboard: "Fila de Cobrança",
     "dashboard-comercial": "Dashboard Comercial",
     "estoque-comercial": "Posição de estoque",
@@ -4226,7 +4227,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
     "relacionamento_pedidos_app": "Pedidos do app",
     "roadmap": "Suporte agente",
     "app-cli-uso": "Uso e custos dos assistentes",
-    "relacionamento_base_conhecimento": "MonitoriA",
+    "relacionamento_base_conhecimento": "Análise Conecta",
     "relacionamento_quitacao": "Termo de quitação",
     "condicoes-pagamento": "Condições de Pagamento",
     "tabelas-vigentes": "Tabelas vigentes",
@@ -4273,6 +4274,7 @@ function switchTab(tabId, titleOverride, showLoader = false) {
   try { if (!window._crmAcessoSoHome) sessionStorage.setItem("crm_ultima_tela", JSON.stringify({ tab: tabId, titulo: titleOverride || "" })); } catch (e) {}
   
   const iconMap = {
+    scod: "stamp",
     dashboard: "list-todo",
     "dashboard-comercial": "bar-chart-2",
     "estoque-comercial": "package",
@@ -8302,6 +8304,10 @@ window.permCoversMenuKey = function(perms, modKey) {
       && (k.indexOf("sub_orc_geral_acompanhamento_area_") === 0 || k.indexOf("sub_orion_geral_analise_orcamento_") === 0));
     if (area) return true;
     if (modKey === "sub_orc_geral_acompanhamento_area_acessar") return false;
+  }
+  // Módulo Registro (17/12/2026): vale quem tem o Scod (chave antiga de Contas a Receber).
+  if (modKey === "mod_registro" || modKey === "sub_reg_geral") {
+    return Object.keys(perms).some((k) => k.indexOf("sub_fin_cr_scod_") === 0 && perms[k] === true);
   }
   if (modKey === "mod_viabilidade" || modKey === "sub_orion_geral_viabilidades_acessar"
     || modKey === "sub_orion_geral_acompanhamento_acessar" || modKey === "sub_viab_geral_config_acessar") {
@@ -26680,8 +26686,10 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
   const margem = opts.pagina ? 0 : (Number(opts.margem) || 0);
+  // 20/12/2026: margem de baixo própria, para deixar livre a faixa onde a Clicksign carimba a autenticação.
+  const margemBaixo = opts.pagina ? 0 : Math.max(margem, Number(opts.margemBaixo) || 0);
   const utilW = pageW - margem * 2;
-  const utilH = pageH - margem * 2;
+  const utilH = pageH - margem - margemBaixo;
   const escala = utilW / raiz.width;
   const fatiaPx = utilH / escala;
   const uma = !!opts.pagina || raiz.height <= fatiaPx + 2;
@@ -26856,7 +26864,8 @@ async function baixarHtmlComoPdf(html, nomeArquivo, opts) {
     await Promise.all(Array.from(host.querySelectorAll("img")).map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF("p", "mm", "a4");
-    pintarElementoComoTextoPdf(pdf, host, { margem: 8 });
+    // Rodapé livre de 20 mm: a Clicksign carimba ali a autenticação, sem cobrir o texto.
+    pintarElementoComoTextoPdf(pdf, host, { margem: 8, margemBaixo: 20 });
     const bytes = new Uint8Array(pdf.output("arraybuffer"));
     if (!(opts && opts.devolver)) renegBaixarBytes(bytes, nomeArquivo);
     return bytes;
@@ -28477,6 +28486,7 @@ window.distratoConferido = async function() {
     occ = await window.registrarOcorrenciaDocumentoGerado({
       customerId: c.customerId, titulo: a.titulo, prefixo: "distrato-doc-", bytes: c.bytes, nomeArquivo: a.nomeArquivo,
       texto: "Distrato gerado e conferido por " + (user.name || user.email || "—") + " - título " + (a.titulo || "—") + (a.unidade ? ", unidade " + a.unidade : "") + "."
+        + (c.cnd ? (c.cnd.dispensada ? "\nCND dispensada: " + (c.cnd.motivo || "obra em andamento") + "." : "\nCND anexada na unidade: " + (c.cnd.cnd || "arquivo") + (c.cnd.associacao ? "; CND da associação: " + c.cnd.associacao : "") + ".") : "")
         + (c.csLigada ? "\nSegue para assinatura na Clicksign." : "")
     });
   } catch (e) { console.warn("[distrato] ocorrência", e); }
@@ -28557,6 +28567,7 @@ let g_distBills = [];
 async function showDistratoView(customer, sale, bills) {
   g_distCustomer = customer;
   g_distSale = sale;
+  window.__distValDigitado = null;
   g_distBills = bills;
 
   if (sale && sale.id) {
@@ -29284,6 +29295,7 @@ function calculateDistrato() {
   const restituicaoLiquida = Math.max(0, restituicaoTotal - outrasDeducoes);
 
 window.handleCustomPctInput = function() {
+  window.__distValDigitado = null;
   const totalPaid = g_distSale.calculatedTotalPaid || 0;
   let pct = Number(document.getElementById("dist-restitution-pct").value) || 0;
   if (pct > 100) {
@@ -29320,6 +29332,7 @@ window.handleCustomValInput = function() {
   if (totalPaid > 0 && valNum > totalPaid) {
     valNum = totalPaid;
   }
+  window.__distValDigitado = valNum;
 
   valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   
@@ -29344,6 +29357,29 @@ window.selectDistratoOption = function(id, val) {
 };
 
 window.handleDistratoChoiceChange = function() {
+  window.__distValDigitado = null;
+  calculateDistrato();
+};
+
+// Ao sair do campo Valor (R$): aplica piso (Lei) e teto e reescreve o campo.
+(function() {
+  const ligar = () => {
+    const v = document.getElementById("dist-restitution-val");
+    if (!v || v._colarOk) return;
+    v._colarOk = true;
+    v.addEventListener("paste", function(e) {
+      const n = window.parseValorColado((e.clipboardData || window.clipboardData).getData("text"));
+      e.preventDefault();
+      if (n == null) return;
+      this.value = Math.max(0, n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      window.handleCustomValInput();
+    });
+    v.addEventListener("focus", function() { try { this.select(); } catch (_) {} });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligar); else ligar();
+})();
+
+window.handleCustomValBlur = function() {
   calculateDistrato();
 };
 
@@ -29368,9 +29404,13 @@ window.handleDistratoChoiceChange = function() {
   const leiRefundPct = totalPaid > 0 ? ((leiRefund / totalPaid) * 100).toFixed(1).replace('.0', '') : 0;
   const negotiationEnabled = !!distAlcada.enabled && !isPermuta;
   const pisoLeiPct = totalPaid > 0 ? ((leiRefund + despesasInformadas) / totalPaid) * 100 : 0;
-  const tetoPersonalizado = (negotiationEnabled && maxPctCfg > 0 && maxRefund + 0.009 >= leiRefund)
+  // ADMINISTRADOR PRINCIPAL pode negociar acima da alçada (até 100% do valor pago).
+  const adminPrincDist = !isPermuta && typeof window.crmAdminPrincipal === "function" && !!window.crmAdminPrincipal();
+  const negociaLivre = negotiationEnabled || adminPrincDist;
+  const tetoAlcadaPct = (negotiationEnabled && maxPctCfg > 0 && maxRefund + 0.009 >= leiRefund)
     ? Math.max(maxPctCfg, pisoLeiPct)
     : pisoLeiPct;
+  const tetoPersonalizado = adminPrincDist ? 100 : tetoAlcadaPct;
 
   const minDisabled = !negotiationEnabled || minRefund < leiRefund;
   const maxDisabled = !negotiationEnabled || maxRefund < leiRefund;
@@ -29423,7 +29463,7 @@ window.handleDistratoChoiceChange = function() {
     permutaOption.hidden = !isPermuta;
     permutaOption.disabled = !isPermuta;
   }
-  if (customOption) customOption.disabled = !negotiationEnabled;
+  if (customOption) customOption.disabled = !negociaLivre;
   if (minOption) minOption.textContent = `Mínima (${minPctCfg}%)`;
   if (maxOption) maxOption.textContent = `Máxima (${maxPctCfg}%)`;
 
@@ -29432,7 +29472,7 @@ window.handleDistratoChoiceChange = function() {
   if (!isPermuta && choiceEl && choiceEl.value === "permuta") choiceEl.value = "lei";
   let choice = choiceEl ? choiceEl.value : "custom";
   if (isPermuta) choice = "permuta";
-  if (!negotiationEnabled && choice !== "lei" && choice !== "permuta") {
+  if (!negotiationEnabled && choice !== "lei" && choice !== "permuta" && !(adminPrincDist && choice === "custom")) {
     choice = "lei";
     if (choiceEl) choiceEl.value = "lei";
   }
@@ -29472,14 +29512,28 @@ window.handleDistratoChoiceChange = function() {
     if (pctContainer) pctContainer.style.display = "none";
   } else {
     // Abaixo de 35% ou 55% não pede aprovação. O piso é a Lei do Distrato e o teto é o máximo configurado.
-    restitutionPct = Number(pctEl && pctEl.value) || 0;
-    if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
-    if (restitutionPct > 100) restitutionPct = 100;
-    if (tetoPersonalizado > 0 && restitutionPct > tetoPersonalizado) restitutionPct = tetoPersonalizado;
-    if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
-    let valNum = window.distratoAlcadaLiquida(totalPaid * (restitutionPct / 100));
-    if (valNum + 0.009 < leiRefund) valNum = leiRefund;
-    if (valEl) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const valDigitado = window.__distValDigitado;
+    const digitandoValor = !!valEl && document.activeElement === valEl;
+    let valNum;
+    if (valDigitado != null && Number.isFinite(valDigitado) && totalPaid > 0) {
+      // Valor (R$) digitado: o % sai do valor.
+      const tetoVal = Math.max(leiRefund, totalPaid * ((tetoPersonalizado > 0 ? Math.min(tetoPersonalizado, 100) : 100) / 100) - despesasInformadas);
+      valNum = Math.min(Math.max(valDigitado, leiRefund), tetoVal);
+      restitutionPct = ((valNum + despesasInformadas) / totalPaid) * 100;
+      if (!digitandoValor) {
+        window.__distValDigitado = valNum;
+        if (valEl) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+    } else {
+      restitutionPct = Number(pctEl && pctEl.value) || 0;
+      if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
+      if (restitutionPct > 100) restitutionPct = 100;
+      if (tetoPersonalizado > 0 && restitutionPct > tetoPersonalizado) restitutionPct = tetoPersonalizado;
+      if (restitutionPct < pisoLeiPct) restitutionPct = pisoLeiPct;
+      valNum = window.distratoAlcadaLiquida(totalPaid * (restitutionPct / 100));
+      if (valNum + 0.009 < leiRefund) valNum = leiRefund;
+      if (valEl && !digitandoValor) valEl.value = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
     negotiatedRefund = valNum;
     if (pctEl) pctEl.value = Number(restitutionPct).toFixed(1);
     if (rangeEl) rangeEl.value = Number(restitutionPct).toFixed(1);
@@ -29519,18 +29573,23 @@ window.handleDistratoChoiceChange = function() {
     const parent = choiceWrap.parentElement;
     if (parent) parent.style.display = isPermuta ? "none" : "";
   }
-  if (pctContainer) pctContainer.style.display = (!isPermuta && negotiationEnabled && choice === "custom") ? "flex" : "none";
+  if (pctContainer) pctContainer.style.display = (!isPermuta && negociaLivre && choice === "custom") ? "flex" : "none";
   if (rangeEl) {
-    rangeEl.min = String(negotiationEnabled ? pisoLeiPct : 0);
-    rangeEl.max = String(negotiationEnabled && tetoPersonalizado > 0 ? tetoPersonalizado : 100);
-    rangeEl.value = String(Number.isFinite(restitutionPct) ? restitutionPct : (negotiationEnabled ? minPctCfg : 0));
-    rangeEl.disabled = !negotiationEnabled || choice !== "custom";
+    rangeEl.min = String(negociaLivre ? pisoLeiPct : 0);
+    rangeEl.max = String(negociaLivre && tetoPersonalizado > 0 ? tetoPersonalizado : 100);
+    rangeEl.value = String(Number.isFinite(restitutionPct) ? restitutionPct : (negociaLivre ? minPctCfg : 0));
+    rangeEl.disabled = !negociaLivre || choice !== "custom";
   }
-  if (pctEl) pctEl.readOnly = !negotiationEnabled;
-  if (valEl) valEl.readOnly = !negotiationEnabled;
+  if (pctEl) pctEl.readOnly = !negociaLivre;
+  if (valEl) valEl.readOnly = !negociaLivre;
+  const acimaAlcadaAdm = adminPrincDist && choice === "custom" && restitutionPct > tetoAlcadaPct + 0.009;
   const approvalText = document.querySelector("#dist-approval-alert span");
   if (approvalText) {
-    approvalText.textContent = negotiationEnabled
+    approvalText.textContent = acimaAlcadaAdm
+      ? (negotiationEnabled
+        ? `Acima da alçada (${minPctCfg}% a ${maxPctCfg}%): liberado pelo ADMINISTRADOR PRINCIPAL.`
+        : `Negociação desabilitada para ${distAlcada.label}: valor acima da Lei liberado pelo ADMINISTRADOR PRINCIPAL.`)
+      : negotiationEnabled
       ? `Atenção: A devolução negociada está fora da alçada (${minPctCfg}% a ${maxPctCfg}% / ${instMin} a ${instMax} parcelas). Será necessária a aprovação do gestor.`
       : `Negociação desabilitada para ${distAlcada.label}. Neste caso, o distrato segue apenas pela Lei do Distrato.`;
   }
@@ -29560,7 +29619,9 @@ window.handleDistratoChoiceChange = function() {
     const isExactlyLei = Math.abs(negotiatedRefund - leiRefund) < 0.01;
     const pctOutside = negotiationEnabled && tetoPersonalizado > pisoLeiPct + 0.009 && restitutionPct > tetoPersonalizado + 0.009;
     const instOutside = negotiationEnabled && (instQty < instMin || instQty > instMax);
-    if (!negotiationEnabled && !isPermuta) {
+    if (acimaAlcadaAdm) {
+      approvalAlert.style.display = "flex";
+    } else if (!negotiationEnabled && !isPermuta) {
       approvalAlert.style.display = choice === "lei" ? "none" : "flex";
     } else if (choice !== "lei" && !isExactlyLei && (pctOutside || instOutside)) {
       approvalAlert.style.display = "flex";
@@ -29586,6 +29647,7 @@ window.handleDistratoChoiceChange = function() {
     instQty,
     refundInstallment,
     distratoAlcada: distAlcada,
+    acimaAlcadaAdmPrincipal: !!acimaAlcadaAdm,
     extraDebits: { homolog, comissao, taxaAssoc, taxaAplicavel: !!(window.isDistratoLoteamentoFechado && window.isDistratoLoteamentoFechado()) && !obraAndamento, iptu, iptuDispensado, agua, luz, utilidadesDispensadas: obraAndamento, outros },
     isPermuta,
     permutaAbatimento: (window._distPermutaState && window._distPermutaState.selection) || null
@@ -32806,7 +32868,7 @@ async function distPermutaGerarPdf(html) {
   el.innerHTML = html;
   document.body.appendChild(el);
   try {
-    window.pintarElementoComoTextoPdf(pdf, el, { margem: 12 });
+    window.pintarElementoComoTextoPdf(pdf, el, { margem: 12, margemBaixo: 20 });
   } finally {
     el.remove();
   }
@@ -33895,6 +33957,42 @@ window.legalDocAssinantes = function(customer) {
   return lista;
 };
 
+/* 19/12/2026: abre o envio para a Clicksign de um documento gerado por cliente/título (NEX, CEC, carta de
+   suspensão), quando o modelo está com a assinatura digital ligada em Documentos padrões. Desligado: não faz nada.
+   Nunca trava a geração: qualquer falha só vai para o console. */
+window.docAssinaturaAbrirDoCliente = async function(o) {
+  try {
+    const E = window.DocAssinaturaEnvio;
+    if (!o || !E || typeof E.disponivel !== "function" || !E.disponivel(o.tipo)) return false;
+    let bytes = o.bytes || null;
+    if (!bytes && o.file && typeof o.file.arrayBuffer === "function") bytes = await o.file.arrayBuffer();
+    if (!bytes && o.html && typeof window.nexHtmlToPdfFile === "function") {
+      const f = await window.nexHtmlToPdfFile(o.html, o.nomeArquivo || "documento.pdf");
+      bytes = f && typeof f.arrayBuffer === "function" ? await f.arrayBuffer() : null;
+    }
+    if (!bytes) return false;
+    let cli = (typeof getCustomerFromState === "function" && getCustomerFromState(o.customerId)) || {};
+    cli = Object.assign({ id: o.customerId }, cli);
+    if (window.SiengeApiService && typeof SiengeApiService.getCustomer === "function" && !cli.email) {
+      try {
+        const d = await SiengeApiService.getCustomer(o.customerId);
+        if (d) cli = Object.assign({}, d, cli, { email: cli.email || d.email || (Array.isArray(d.emails) && d.emails[0] && (d.emails[0].email || d.emails[0])) || "" });
+      } catch (eCli) { /* segue com o que tem */ }
+    }
+    const ctxU = typeof window.nexSiengeUnitContext === "function" ? (window.nexSiengeUnitContext(o.customerId, o.saleId, null) || {}) : {};
+    E.abrir({
+      tipo: o.tipo, bytes, nomeArquivo: o.nomeArquivo || "documento.pdf", nome: o.nome || "Documento",
+      cliente: cli.name || "", titulo: String(o.saleId || ""), unidade: ctxU.unitName || "", centroId: String(ctxU.costCenterId || ""),
+      titularId: String(o.customerId || ""),
+      pessoas: typeof window.legalDocAssinantes === "function" ? window.legalDocAssinantes(cli) : []
+    });
+    return true;
+  } catch (e) {
+    console.warn("[" + ((o && o.tipo) || "doc") + "] envio Clicksign", e);
+    return false;
+  }
+};
+
 window.legalSpouseRecord = function(customer) {
   const c = customer || {};
   const sp = c.spouse && typeof c.spouse === "object" ? c.spouse : {};
@@ -34393,6 +34491,103 @@ function upgradeDistratoClauses(text) {
   return s;
 }
 
+/* 20/12/2026: CND exigida ao gerar o distrato. Mesma regra do Cancelar contrato (window.cancelamentoExigencias):
+   obra em andamento dispensa a CND (e, com a chave de Engenharia, também a da associação); loteamento fechado pede a
+   CND da associação. Extrato ou boleto de IPTU no lugar da CND: pede a certidão da prefeitura. Os arquivos sobem na
+   unidade com as tags do cancelamento antes do termo. Devolve o resumo para o registro, ou null se o operador fechar. */
+window.distratoPedirCnd = async function() {
+  const sale = (typeof g_distSale !== "undefined" && g_distSale) || {};
+  const unit = (sale.unitId && window.AppState && AppState.units && AppState.units[sale.unitId]) || {};
+  const cc = String((unit.costCenterId || unit.enterpriseId) || sale.costCenterId || sale.enterpriseId || "").split(",")[0].trim();
+  const unitName = String(unit.name || unit.unitName || sale.unitName || "").replace(/^Quadra-Lote:\s*/i, "").trim();
+  if (typeof window.cancelamentoExigencias !== "function") return { dispensada: true, motivo: "regra indisponível" };
+  try { if (typeof window.cancelamentoCarregarPrevisaoObras === "function") await window.cancelamentoCarregarPrevisaoObras(); } catch (e) {}
+  const exig = window.cancelamentoExigencias({ costCenterId: cc, unitName: unitName });
+  const precisaCnd = !exig.cndDispensada;
+  const precisaAssoc = !!(exig.loteamentoFechado && !exig.obraAndamento);
+  const motivoDisp = exig.obraAndamento ? "Obra em andamento (Engenharia)" : (exig.obraNaoTerminou ? "Obra em andamento até " + String(exig.fimObraCliente || "").split("-").reverse().join("/") : "");
+  if (!precisaCnd && !precisaAssoc) return { dispensada: true, motivo: motivoDisp };
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  return new Promise((resolve) => {
+    const antigo = document.getElementById("dist-cnd-pop");
+    if (antigo) antigo.remove();
+    const pop = document.createElement("div");
+    pop.id = "dist-cnd-pop";
+    pop.setAttribute("role", "dialog");
+    pop.style.cssText = "position:fixed;inset:0;z-index:2147482996;display:flex;align-items:center;justify-content:center;background:rgba(12,41,29,0.55);padding:16px;";
+    const campo = (id, rot, dica) => `<label style="display:flex;flex-direction:column;gap:4px;font-size:0.8rem;font-weight:700;color:#334155;">${rot}<input type="file" id="${id}" accept="application/pdf,image/*" class="form-control"><span style="font-weight:400;color:#64748b;font-size:0.76rem;">${dica}</span></label>`;
+    pop.innerHTML = `<div style="background:#fff;border-radius:12px;width:min(560px,96vw);box-shadow:0 18px 40px rgba(0,0,0,0.22);padding:18px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <h2 style="margin:0;font-size:1.05rem;color:#105436;">Documentos do lote para o distrato</h2>
+          <button type="button" class="btn btn-fechar" id="dist-cnd-fechar">Fechar</button>
+        </div>
+        <p style="margin:0;color:#64748b;font-size:0.82rem;">Unidade ${esc(unitName || "—")}${cc ? " · centro de custo " + esc(cc) : ""}. Os arquivos sobem no cadastro da unidade antes do termo.</p>
+        ${precisaCnd ? campo("dist-cnd-file", "CND da prefeitura", "Se o arquivo for extrato ou boleto de IPTU, o Integra pede também a certidão em PDF.") : `<p style="margin:0;font-size:0.82rem;color:#166534;background:#f0fdf4;border-radius:8px;padding:8px 10px;">CND dispensada: ${esc(motivoDisp)}.</p>`}
+        <div id="dist-cnd-cert"></div>
+        ${precisaAssoc ? campo("dist-assoc-file", "CND da associação", "Loteamento fechado: anexe a CND da associação.") : ""}
+        <div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;">
+          <span id="dist-cnd-aviso" style="flex:1;font-size:0.8rem;color:#64748b;"></span>
+          <button type="button" class="btn btn-primary" id="dist-cnd-seguir">Continuar</button>
+        </div>
+      </div>`;
+    document.body.appendChild(pop);
+    const aviso = pop.querySelector("#dist-cnd-aviso");
+    const falha = (t) => { aviso.style.color = "#b91c1c"; aviso.textContent = t; };
+    const arq = (id) => { const el = pop.querySelector("#" + id); return el && el.files && el.files[0] ? el.files[0] : null; };
+    const classificar = async (file) => {
+      try { return window.FollowupCndApp && typeof FollowupCndApp.classificarArquivo === "function" ? await FollowupCndApp.classificarArquivo(file) : { certidao: true, rotulo: "documento" }; }
+      catch (e) { return { certidao: false, rotulo: "documento não lido" }; }
+    };
+    pop.querySelector("#dist-cnd-fechar").addEventListener("click", () => { pop.remove(); resolve(null); });
+    const btn = pop.querySelector("#dist-cnd-seguir");
+    btn.addEventListener("click", async () => {
+      const cnd = precisaCnd ? arq("dist-cnd-file") : null;
+      const assoc = precisaAssoc ? arq("dist-assoc-file") : null;
+      if (precisaCnd && !cnd) return falha("Anexe a CND do lote.");
+      if (precisaAssoc && !assoc) return falha("Anexe a CND da associação.");
+      btn.disabled = true;
+      aviso.style.color = "#475569";
+      let certidao = null, classeCnd = null;
+      if (cnd) {
+        aviso.textContent = "Lendo a CND…";
+        classeCnd = await classificar(cnd);
+        if (!classeCnd.certidao) {
+          const box = pop.querySelector("#dist-cnd-cert");
+          if (!pop.querySelector("#dist-cert-file")) {
+            box.innerHTML = campo("dist-cert-file", "Certidão da prefeitura (PDF)", "O arquivo anexado é " + esc(classeCnd.rotulo || "outro documento") + ". Anexe a certidão negativa da prefeitura.");
+            btn.disabled = false;
+            return falha("O arquivo não é a certidão da prefeitura. Anexe a certidão em PDF.");
+          }
+          certidao = arq("dist-cert-file");
+          if (!certidao) { btn.disabled = false; return falha("Anexe a certidão da prefeitura em PDF."); }
+          aviso.textContent = "Lendo a certidão…";
+          const cl = await classificar(certidao);
+          if (!cl.certidao) { btn.disabled = false; return falha("Não reconheci uma certidão de prefeitura neste PDF. Envie a certidão com texto selecionável."); }
+        }
+      }
+      try {
+        const subir = async (file, tags, ctx, rot) => {
+          aviso.textContent = "Enviando " + rot + " para a unidade…";
+          const tag = typeof window.anexosResolveTagName === "function" ? await window.anexosResolveTagName(tags) : tags[0];
+          await window.anexosUploadUnitAttachment({ file: file, tagLabel: tag, sale: sale, unitName: unitName, costCenterId: cc, context: ctx });
+        };
+        if (cnd && certidao) {
+          await subir(cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "distrato-iptu", "o extrato de IPTU");
+          await subir(certidao, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a certidão");
+        } else if (cnd) {
+          await subir(cnd, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a CND");
+        }
+        if (assoc) await subir(assoc, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "distrato-associacao", "a CND da associação");
+      } catch (e) {
+        btn.disabled = false;
+        return falha("Não consegui gravar na unidade: " + ((e && e.message) || e) + ". O distrato não foi gerado.");
+      }
+      pop.remove();
+      resolve({ dispensada: !precisaCnd, motivo: precisaCnd ? "" : motivoDisp, cnd: (certidao || cnd) ? (certidao || cnd).name : "", associacao: assoc ? assoc.name : "", em: new Date().toISOString() });
+    });
+  });
+};
+
 window.generateDistratoPDF = async function generateDistratoPDF() {
   try {
   const results = AppState.currentDistratoResult;
@@ -34429,6 +34624,22 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
   }
 
   const isPermuta = !!(results.isPermuta || (document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked));
+  // 20/12/2026: distrato permuta só sai com as parcelas abatidas escolhidas na negociação (o resumo vai gravado no
+  // documento e o ADMINISTRADOR PRINCIPAL não precisa montar nada). Permuta para lote disponível não abate parcelas.
+  if (isPermuta && !(results.permutaNovoLote || (typeof distPermutaNovoLoteCalc === "function" && distPermutaNovoLoteCalc()))) {
+    let resPerm = null;
+    try { resPerm = window.distratoPermutaResumo ? window.distratoPermutaResumo() : null; } catch (e) { resPerm = null; }
+    if (!resPerm) {
+      alert("Escolha na negociação as parcelas que serão abatidas antes de gerar o distrato permuta.\n\nO resumo com o cálculo e as parcelas a baixar vai gravado junto com o distrato.");
+      return;
+    }
+  }
+  // 20/12/2026: CND do lote antes do termo (mesma regra do Cancelar contrato: obra em andamento dispensa).
+  let distCnd = null;
+  if (typeof window.distratoPedirCnd === "function") {
+    distCnd = await window.distratoPedirCnd();
+    if (!distCnd) return;
+  }
   const comissaoEl = document.getElementById("dist-comissao");
   const comissaoAplicavel = comissaoEl && !comissaoEl.disabled && !isPermuta;
 
@@ -34845,9 +35056,42 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       arquivo: docTitle || "Distrato",
       centroId: ccDist
     });
+    if (distCnd && distRegistro && window.DadosCobranca) {
+      Promise.resolve(distRegistro).then((row) => {
+        if (!row || !row.id || String(row.id).indexOf("local-") === 0) return;
+        row.cnd = distCnd;
+        return window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, { cnd: distCnd }, { merge: true });
+      }).catch((e) => console.warn("[distrato] cnd no registro", e));
+    }
+    // 18/12/2026: a permuta e o resumo das parcelas ficam gravados já no registro, com ou sem Clicksign:
+    // o pop-up do ADMINISTRADOR PRINCIPAL abre quando o distrato é efetivado no Sienge ou assinado.
+    const resDist = (window.AppState && AppState.currentDistratoResult) || {};
+    const ehPermuta = !!(resDist.isPermuta || (document.getElementById("dist-permuta-toggle") && document.getElementById("dist-permuta-toggle").checked));
+    if (ehPermuta && distRegistro && window.DadosCobranca) {
+      let resumoPermuta = null;
+      try { resumoPermuta = window.distratoPermutaResumo ? window.distratoPermutaResumo() : null; } catch (e) { resumoPermuta = null; }
+      // 20/12/2026: espera o registro e grava o resumo; se falhar, tenta mais uma vez e avisa o operador.
+      try {
+        const row = await Promise.resolve(distRegistro);
+        if (row && row.id && String(row.id).indexOf("local-") !== 0) {
+          const extra = resumoPermuta ? { isPermuta: true, permuta: resumoPermuta } : { isPermuta: true };
+          Object.assign(row, extra);
+          const T = window.DadosCobranca.tabela("relacionamento_docs_assinatura");
+          try { await T.gravar(row.id, extra, { merge: true }); }
+          catch (e1) {
+            await new Promise((r) => setTimeout(r, 1500));
+            try { await T.gravar(row.id, extra, { merge: true }); }
+            catch (e2) { alert("O distrato foi gerado, mas o resumo da permuta não foi gravado. Gere de novo ou avise o administrador. (" + ((e2 && e2.message) || e2) + ")"); }
+          }
+        }
+      } catch (e) { console.warn("[distrato] permuta no registro", e); }
+    }
   }
+  // 20/12/2026: com a assinatura digital ligada no distrato, a unidade no Sienge recebe só o PDF assinado por todos
+  // (DocAssinaturaApp.anexarAssinados, quando a Clicksign conclui). Sem a Clicksign, o PDF gerado vai como antes.
+  const distAnexoSoAssinado = !!(window.DocAssinaturaEnvio && typeof window.DocAssinaturaEnvio.disponivel === "function" && window.DocAssinaturaEnvio.disponivel("distrato"));
   try {
-    if (typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {
+    if (!distAnexoSoAssinado && typeof baixarHtmlComoPdf === "function" && typeof window.anexosUploadUnitAttachment === "function") {
       const nomeArq = distNomeArq;
       const bytes = await baixarHtmlComoPdf(docHtml, nomeArq, { devolver: true });
       distBytes = bytes;
@@ -34879,6 +35123,7 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
     const sel = (id) => { const el = document.getElementById(id); const w = getDistratoWitnessBySelect(id); return el && el.value ? { id: el.value, nome: w.nome } : null; };
     const nomeUnidade = (unit && (unit.name || unit.unitName)) || (g_distSale && g_distSale.unitName) || "";
     window._distratoConferir = {
+      cnd: distCnd,
       csLigada,
       bytes: distBytes,
       customerId: String((g_distCustomer && g_distCustomer.id) || AppState.selectedCustomerId || ""),
@@ -46614,6 +46859,8 @@ window.gerarDocumentoFisicoNEX = async function(customerId, saleId) {
         if (typeof window.renderNexHistory === "function") window.renderNexHistory();
         if (typeof window.renderNexFollowup === "function") window.renderNexFollowup();
         if (window.lucide) lucide.createIcons();
+        // 19/12/2026: carta (NEX) com a assinatura digital ligada em Documentos padrões: abre o envio para a Clicksign.
+        window.docAssinaturaAbrirDoCliente({ tipo: "carta", html: docHtml, nomeArquivo: "NEX | Título " + rec.titulo + ".pdf", nome: "Notificação extrajudicial", customerId, saleId });
     } catch (e) {
         console.error('[NEX] Falha ao gerar documento', e);
         alert('Não foi possível gerar a NEX. Tente novamente.');
@@ -46669,6 +46916,7 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
             }
             if (typeof window.nexToast === "function") window.nexToast("Enviando CEC para a unidade no Sienge...");
             const pdfFile = await window.nexHtmlToPdfFile(docHtml, "CEC.pdf");
+            window.docAssinaturaAbrirDoCliente({ tipo: "cec", file: pdfFile, nomeArquivo: "CEC | Título " + saleId + ".pdf", nome: "Comunicação de Efetivação de Cancelamento", customerId, saleId });
             const sent = await window.nexUploadToSiengeUnit(
                 customerId,
                 saleId,
@@ -47355,7 +47603,37 @@ window.renderOperatorSummary = function(summaryObj) {
   lucide.createIcons();
 };
 
-/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila. */
+/** Tabela de aging por operador, a partir da Fila de Cobrança (um título por cliente + venda). Vazio sem fila.
+    18/12/2026: cada operador abre em níveis (cidade → empreendimento → título). Um título fica numa linha só:
+    na gestão compartilhada vale a passagem de bastão da régua (regra "EXTERNO" = terceirizada; senão, o interno). */
+window._opAgingAbertos = window._opAgingAbertos || new Set();
+window.operatorAgingResponsavel = function(c) {
+  let ops = Array.isArray(c.assignedOperator) ? c.assignedOperator.slice() : String(c.assignedOperator || "").split(",");
+  ops = ops.map((o) => String(o || "").trim()).filter((o) => o && o !== "OUTROS");
+  if (!ops.length) return "NÃO ATRIBUÍDO";
+  if (ops.length === 1) return ops[0].toUpperCase();
+  let users = [];
+  try { users = JSON.parse(localStorage.getItem("crm_users") || "[]") || []; } catch (e) { users = []; }
+  const nrm = (x) => String(x || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\./g, " ").trim();
+  const tipo = (o) => {
+    const n = nrm(o);
+    const u = users.find((x) => nrm(x.sienge_user) === n || nrm(x.name) === n);
+    if (u && typeof window.crmOperatorType === "function") { const t = window.crmOperatorType(u); if (t) return t; }
+    return (u && u.operator_type) || "interno";
+  };
+  const externo = /EXTERNO/i.test(String(c.appliedRule || ""));
+  const escolhido = ops.find((o) => (tipo(o) === "externo") === externo) || ops[0];
+  return escolhido.toUpperCase();
+};
+window.operatorAgingAlternar = function(chave) {
+  const ab = window._opAgingAbertos;
+  if (ab.has(chave)) { ab.forEach((k) => { if (k === chave || k.indexOf(chave + "|") === 0) ab.delete(k); }); } else ab.add(chave);
+  const box = document.getElementById("operator-assignment-summary");
+  if (box && typeof window.operatorAgingSummaryHtml === "function") {
+    box.innerHTML = window.operatorAgingSummaryHtml();
+    if (window.lucide) lucide.createIcons();
+  }
+};
 window.operatorAgingSummaryHtml = function() {
   const lista = Array.isArray(window.rawClientList) ? window.rawClientList : [];
   if (!lista.length) return "";
@@ -47366,6 +47644,11 @@ window.operatorAgingSummaryHtml = function() {
     { rot: "Até 120 dias", max: 120 },
     { rot: "Acima 120 dias", max: Infinity }
   ];
+  const novo = (rot) => ({ rot, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })), filhos: new Map(), titulos: [] });
+  const somar = (o, i, val) => { o.n += 1; o.v += val; o.f[i].n += 1; o.f[i].v += val; };
+  const ccs = (window.AppState && (AppState.cachedCostCenters || AppState.costCenters)) || [];
+  const nomeCc = {};
+  ccs.forEach((x) => { if (x && x.id != null) nomeCc[String(x.id)] = x.name || x.nome || ""; });
   const ops = {};
   const vistos = new Set();
   lista.forEach((c) => {
@@ -47373,17 +47656,22 @@ window.operatorAgingSummaryHtml = function() {
     const k = c.customerId + "-" + String(c.saleId || "").replace(/^B-/i, "").split("-")[0];
     if (vistos.has(k)) return;
     vistos.add(k);
-    let op = Array.isArray(c.assignedOperator) ? c.assignedOperator.join(", ") : String(c.assignedOperator || "").trim();
-    if (!op || op === "OUTROS") op = "NÃO ATRIBUÍDO";
-    op = op.toUpperCase();
-    const o = ops[op] = ops[op] || { op, n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
+    const op = window.operatorAgingResponsavel(c);
+    const o = ops[op] = ops[op] || novo(op);
     const dias = Math.max(0, Number(c.maxDaysDelay) || 0);
     const val = (Number(c.overdueValue) || 0) + (Number(c.overdueCharges) || 0);
     const i = faixas.findIndex((f) => dias <= f.max);
-    o.n += 1; o.v += val;
-    o.f[i].n += 1; o.f[i].v += val;
+    somar(o, i, val);
+    const cc = String(c.costCenterId || "").split(",")[0].trim();
+    let cidade = "";
+    try { cidade = (typeof window.resolveCityRuleId === "function" && window.resolveCityRuleId(cc).city) || ""; } catch (e) { cidade = ""; }
+    cidade = String(cidade || "SEM CIDADE").toUpperCase();
+    const emp = cc ? cc + (nomeCc[cc] ? " - " + nomeCc[cc] : "") : "SEM EMPREENDIMENTO";
+    const ci = o.filhos.get(cidade) || novo(cidade); o.filhos.set(cidade, ci); somar(ci, i, val);
+    const em = ci.filhos.get(emp) || novo(emp); ci.filhos.set(emp, em); somar(em, i, val);
+    em.titulos.push({ c, dias, val, i, titulo: String(c.saleId || "").replace(/^B-/i, "").split("-")[0] });
   });
-  const linhas = Object.values(ops).sort((a, b) => (a.op === "NÃO ATRIBUÍDO") - (b.op === "NÃO ATRIBUÍDO") || b.n - a.n);
+  const linhas = Object.values(ops).sort((a, b) => (a.rot === "NÃO ATRIBUÍDO") - (b.rot === "NÃO ATRIBUÍDO") || b.n - a.n);
   if (!linhas.length) return "";
   const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -47392,19 +47680,52 @@ window.operatorAgingSummaryHtml = function() {
     : `<td class="is-right" style="color:#cbd5e1;">—</td>`;
   const total = { n: 0, v: 0, f: faixas.map(() => ({ n: 0, v: 0 })) };
   linhas.forEach((o) => { total.n += o.n; total.v += o.v; o.f.forEach((x, i) => { total.f[i].n += x.n; total.f[i].v += x.v; }); });
+  const ab = window._opAgingAbertos;
+  const js = (v) => esc(JSON.stringify(v));
+  const ordem = (m) => Array.from(m.values()).sort((a, b) => b.n - a.n || a.rot.localeCompare(b.rot, "pt-BR"));
+  const linhaGrupo = (g, chave, nivel, estilo) => {
+    const aberto = ab.has(chave);
+    const pad = 8 + nivel * 18;
+    return `<tr data-nivel="${nivel}" style="cursor:pointer;${nivel ? "background:" + (nivel === 1 ? "#f8fafc" : "#f1f5f4") + ";" : ""}" onclick='window.operatorAgingAlternar(${js(chave)})'>
+      <td title="${esc(g.rot)}" style="padding-left:${pad}px;${estilo || ""}"><span style="display:inline-block;width:14px;color:#105436;">${aberto ? "▾" : "▸"}</span>${esc(g.rot)}</td>
+      <td class="is-right"><strong>${g.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(g.v)}</small></td>
+      ${g.f.map((x) => cel(x, g.n)).join("")}
+    </tr>`;
+  };
+  const corpo = [];
+  linhas.forEach((o) => {
+    const kOp = o.rot;
+    corpo.push(linhaGrupo(o, kOp, 0, "font-weight:700;" + (o.rot === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : "")));
+    if (!ab.has(kOp)) return;
+    ordem(o.filhos).forEach((ci) => {
+      const kCi = kOp + "|" + ci.rot;
+      corpo.push(linhaGrupo(ci, kCi, 1, "font-weight:600;color:#105436;"));
+      if (!ab.has(kCi)) return;
+      ordem(ci.filhos).forEach((em) => {
+        const kEm = kCi + "|" + em.rot;
+        corpo.push(linhaGrupo(em, kEm, 2, "color:#334155;"));
+        if (!ab.has(kEm)) return;
+        em.titulos.sort((a, b) => b.dias - a.dias).forEach((t) => {
+          const cid = Number(t.c.customerId), sid = Number(String(t.c.saleId || "").replace(/^B-/i, "").split("-")[0]);
+          const abrir = (typeof window.viewCustomerCard === "function" && cid) ? ` onclick="event.stopPropagation(); viewCustomerCard(${cid}, ${sid || "null"})" style="cursor:pointer;color:#105436;text-decoration:underline;"` : "";
+          corpo.push(`<tr data-nivel="3" style="background:#fff;font-size:.8rem;">
+            <td style="padding-left:${8 + 3 * 18}px;"><span${abrir}>${esc(t.c.customerName || "—")}</span><small style="display:block;color:#64748b;font-size:.68rem;">título ${esc(t.titulo || "—")}${t.c.unitName ? " · " + esc(t.c.unitName) : ""}</small></td>
+            <td class="is-right"><small style="color:#64748b;">R$ ${brl(t.val)}</small></td>
+            ${faixas.map((f, i) => i === t.i ? `<td class="is-right"><strong>${t.dias}d</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(t.val)}</small></td>` : `<td class="is-right" style="color:#e2e8f0;">·</td>`).join("")}
+          </tr>`);
+        });
+      });
+    });
+  });
   return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;">
       <div style="font-weight:bold;color:var(--color-primary);"><i data-lucide="users" style="width:16px;height:16px;margin-right:5px;vertical-align:middle;"></i> Títulos atribuídos por operador · aging</div>
-      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · títulos por dias de atraso (maior atraso do título)</span>
+      <span style="font-size:.72rem;color:#64748b;">Posição da Fila de Cobrança · clique no operador para abrir cidade, empreendimento e título</span>
     </div>
     <div class="cc-scroll" style="max-height:none;">
       <table class="cc-table">
-        <colgroup><col style="width:24%"><col style="width:11%"><col><col><col><col><col></colgroup>
-        <thead><tr><th>Operador</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
-        <tbody>${linhas.map((o) => `<tr>
-          <td title="${esc(o.op)}" style="font-weight:700;${o.op === "NÃO ATRIBUÍDO" ? "color:#b91c1c;" : ""}">${esc(o.op)}</td>
-          <td class="is-right"><strong>${o.n}</strong><small style="display:block;color:#64748b;font-size:.66rem;">R$ ${brl(o.v)}</small></td>
-          ${o.f.map((x) => cel(x, o.n)).join("")}
-        </tr>`).join("")}
+        <colgroup><col style="width:28%"><col style="width:11%"><col><col><col><col><col></colgroup>
+        <thead><tr><th>Operador · cidade · empreendimento · título</th><th class="is-right">Títulos</th>${faixas.map((f) => `<th class="is-right">${f.rot}</th>`).join("")}</tr></thead>
+        <tbody>${corpo.join("")}
         <tr style="background:#105436;color:#fff;font-weight:700;">
           <td style="color:#fff;">Total</td>
           <td class="is-right" style="color:#fff;">${total.n}<small style="display:block;font-size:.66rem;opacity:.85;">R$ ${brl(total.v)}</small></td>
@@ -51542,6 +51863,7 @@ async function saveDocPadrao(tipo) {
     vencimento: ['doc-vencimento-title', 'doc-vencimento-corpo'],
     aditamento: ['doc-aditamento-title', 'doc-aditamento-corpo'],
     permuta: ['doc-permuta-title', 'doc-permuta-corpo'],
+    cessao: ['doc-cessao-title', 'doc-cessao-corpo'],
     simiq: ['doc-simiq-title', 'doc-simiq-corpo'],
     deciq: ['doc-deciq-title', 'doc-deciq-corpo'],
     quifin: ['doc-quifin-title', 'doc-quifin-corpo'],
@@ -51685,6 +52007,7 @@ async function previewDocPadraoGerar(tipo, win) {
     vencimento: 'Alteração de Vencimento',
     aditamento: 'Aditamento Contratual',
     permuta: 'Permuta de lote',
+    cessao: 'Cessão de direitos',
     simiq: 'Termo de simulação do saldo devedor (IQ)',
     deciq: 'Declaração de saldo devedor (IQ)',
     quifin: 'Termo de quitação por financiamento',
@@ -51791,6 +52114,26 @@ async function previewDocPadraoGerar(tipo, win) {
       .replace(/\{\{\s*REAJUSTE_JUROS_ADITAMENTO\s*\}\}/g, 'As referidas parcelas estão sem reajuste anual e sem juros de parcelamento.');
     const filled = window.centerDistratoSignatures(await fillLegalPreview(exemplo));
     content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">Na prévia, motivo e condições usam um exemplo (50 parcelas de R$ 1.000,00). No PDF entram os dados preenchidos na tela do aditamento.</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;">${filled}</div>`;
+  } else if (tipo === 'cessao') {
+    // 19/12/2026: modelo da Cessão de direitos. Na prévia, as variáveis próprias da cessão usam um exemplo.
+    const ex = {
+      CEDENTES: 'FULANO DE TAL, brasileiro, portador da cédula de identidade RG nº 00.000.000-0, inscrito no CPF sob o nº 000.000.000-00',
+      CESSIONARIOS: 'BELTRANO DE TAL, brasileiro, portador da cédula de identidade RG nº 11.111.111-1, inscrito no CPF sob o nº 111.111.111-11',
+      PERCENTUAL_CEDIDO: '100', DATA_CONTRATO: '10/03/2022', QUADRA_LOTE: 'F-164', EMPREENDIMENTO: 'LOTEAMENTO EXEMPLO', MATRICULA: '12.345',
+      AREA_LOTE: '200 (duzentos metros quadrados)', PREAMBULO_CESSAO: 'EMPRESA EXEMPLO SPE LTDA, inscrita no CNPJ sob o nº 00.000.000/0001-00',
+      CONDICOES_PAGAMENTO: 'a quantia total de R$ 120.000,00 (cento e vinte mil reais), mediante pagamento de 120 parcelas mensais no valor de R$ 1.000,00 (mil reais) cada, com primeiro vencimento no dia 10/04/2022 e demais nos meses subsequentes',
+      CLAUSULA_REAJUSTE: '1.2. Referidas parcelas contam com reajuste anual pelo IPCA na data de aniversário do contrato.',
+      CLAUSULA_JUROS: '1.3. O contrato não possui juros de parcelamento.',
+      CLAUSULA_PAGAS: '1.5. Até a presente data, o(s) CEDENTE(S) efetuou(aram) o pagamento de 32 (trinta e duas) prestações, estando em dia com o pagamento do parcelamento do imóvel.',
+      VALOR_CESSAO: 'R$ 50.000,00', VALOR_CESSAO_EXTENSO: 'cinquenta mil reais',
+      CLAUSULA_SALDO: '5. Que o(s) CESSIONÁRIO(S) obrigam-se ao pagamento das parcelas a vencer junto ao(s) PROMITENTE(S) VENDEDOR(ES), sendo 88 (oitenta e oito) parcelas mensais a vencer.',
+      CLAUSULA_CONTATO: '11. O(s) CESSIONÁRIO(s) expressamente concorda(m) que eventuais notificações e comunicados sejam encaminhados ao(s) mesmo(s), não só em seu endereço físico, como também pelos endereços eletrônicos a seguir elencados: Telefone (14) 99999-9999; e-mail exemplo@exemplo.com, reconhecendo como válida as notificações encaminhadas nestes meios.'
+    };
+    const troca = (t) => String(t || '').replace(/\{\{\s*([A-Z_]+)\s*\}\}/g, (m, k) => (ex[k] != null ? ex[k] : m));
+    const title = troca(document.getElementById('doc-cessao-title')?.value || '');
+    const corpo = troca(document.getElementById('doc-cessao-corpo')?.value || '');
+    const filled = await fillLegalPreview(corpo);
+    content = `<h2 style="text-align:center;">${title}</h2><p style="font-size:12px;color:#64748b;">Na prévia, as pessoas e as cláusulas variáveis usam um exemplo. No PDF entram os dados da tela da cessão, com as assinaturas e o termo de adesão quando o loteamento é fechado.</p><hr><div style="white-space:pre-wrap;font-family:serif;font-size:14px;line-height:1.6;text-align:justify;">${formatDocPadraoMarkup(filled)}</div>`;
   } else if (tipo === 'permuta') {
     const title = document.getElementById('doc-permuta-title')?.value || '';
     const corpo = document.getElementById('doc-permuta-corpo')?.value || '';
@@ -51916,7 +52259,7 @@ function applySavedDocPadraoFields(tipo, data, fieldMap) {
 
 // Carregar templates salvos ao inicializar
 async function loadDocPadraoTemplates() {
-  const tipos = ['reneg', 'boleto', 'carta', 'cec', 'suspensao', 'distrato', 'escritura', 'quitacao', 'terceiros', 'vencimento', 'aditamento', 'permuta', 'simiq', 'deciq', 'quifin'];
+  const tipos = ['reneg', 'boleto', 'carta', 'cec', 'suspensao', 'distrato', 'escritura', 'quitacao', 'terceiros', 'vencimento', 'aditamento', 'permuta', 'cessao', 'simiq', 'deciq', 'quifin'];
   const fieldMap = {
     reneg: ['doc-reneg-title', 'doc-reneg-subtitle', 'doc-reneg-clauses'],
     boleto: ['doc-boleto-inst1', 'doc-boleto-inst2', 'doc-boleto-obs'],
@@ -51930,6 +52273,7 @@ async function loadDocPadraoTemplates() {
     vencimento: ['doc-vencimento-title', 'doc-vencimento-corpo'],
     aditamento: ['doc-aditamento-title', 'doc-aditamento-corpo'],
     permuta: ['doc-permuta-title', 'doc-permuta-corpo'],
+    cessao: ['doc-cessao-title', 'doc-cessao-corpo'],
     simiq: ['doc-simiq-title', 'doc-simiq-corpo'],
     deciq: ['doc-deciq-title', 'doc-deciq-corpo'],
     quifin: ['doc-quifin-title', 'doc-quifin-corpo'],
@@ -52423,6 +52767,7 @@ window.confirmSuspenderContrato = async function() {
   try {
     setStatus("Convertendo a carta em PDF…");
     cartaFile = await window.nexHtmlToPdfFile(carta.html, "CARTA-SUSPENSAO.pdf");
+    window.docAssinaturaAbrirDoCliente({ tipo: "suspensao", file: cartaFile, nomeArquivo: "Carta de suspensão | Título " + saleId + ".pdf", nome: "Carta de suspensão", customerId, saleId });
   } catch (e) {
     console.error("[Suspensão] PDF da carta", e);
     errs.push("Carta: " + ((e && e.message) || e));
@@ -59855,6 +60200,28 @@ window.enviarParaJuridico = async function(customerId, saleId) {
 // Máscara de Moeda pt-BR para campos do Distrato
 // -------------------------------------------------------
 
+// Converte um valor colado ("R$ 1.234,56", "1234,56", "1,234.56", "1500", "1500.5") em número.
+window.parseValorColado = function(txt) {
+  let t = String(txt || "").replace(/[^\d.,-]/g, "");
+  if (!t) return null;
+  const neg = t.indexOf("-") === 0; t = t.replace(/-/g, "");
+  const lc = t.lastIndexOf(","), ld = t.lastIndexOf(".");
+  const dec = Math.max(lc, ld);
+  let n;
+  if (dec < 0) n = Number(t);
+  else {
+    const sep = t[dec];
+    const casas = t.length - dec - 1;
+    const outros = (t.match(sep === "," ? /,/g : /\./g) || []).length;
+    // "1.500" ou "1,500" (3 casas, um separador só) é milhar quando o outro separador não aparece.
+    const ehMilhar = casas === 3 && outros === 1 && t.indexOf(sep === "," ? "." : ",") < 0 && sep === ".";
+    if (ehMilhar || outros > 1 && casas === 3) n = Number(t.replace(/[.,]/g, ""));
+    else n = Number(t.slice(0, dec).replace(/[.,]/g, "") + "." + t.slice(dec + 1));
+  }
+  if (!Number.isFinite(n)) return null;
+  return Math.round((neg ? -n : n) * 100) / 100;
+};
+
 function applyDistratoCurrencyMask() {
   // Formata enquanto o usuário digita
   function maskCurrencyInput(el) {
@@ -59888,8 +60255,10 @@ function applyDistratoCurrencyMask() {
 
     el._currencyKeydownHandler = function(e) {
       // Permitir: backspace, delete, tab, arrows, home, end
-      const allowed = ['Backspace','Delete','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'];
+      const allowed = ['Backspace','Delete','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter'];
       if (allowed.includes(e.key)) return;
+      // Ctrl/Cmd + C, V, X, A, Z: copiar, colar, recortar, selecionar tudo, desfazer.
+      if (e.ctrlKey || e.metaKey) return;
       // Só deixar dígitos
       if (!/^[0-9]$/.test(e.key)) {
         e.preventDefault();
@@ -59900,6 +60269,18 @@ function applyDistratoCurrencyMask() {
     el.removeAttribute('oninput');
     el.addEventListener('keydown', el._currencyKeydownHandler);
     el.addEventListener('input', el._currencyMaskHandler);
+    if (!el._currencyPasteHandler) {
+      el._currencyPasteHandler = function(e) {
+        const txt = (e.clipboardData || window.clipboardData) ? (e.clipboardData || window.clipboardData).getData('text') : '';
+        const n = window.parseValorColado(txt);
+        e.preventDefault();
+        if (n == null) return;
+        this.value = Math.max(0, n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        calculateDistrato();
+      };
+      el.addEventListener('paste', el._currencyPasteHandler);
+      el.addEventListener('focus', function() { try { this.select(); } catch (_) {} });
+    }
 
     // Inicializar com 0,00 se ainda for "0"
     if (el.value === '0' || el.value === '') {

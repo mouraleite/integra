@@ -53,8 +53,10 @@
           try { if (computador) localStorage.setItem("integra_tela_computador", "1"); else localStorage.removeItem("integra_tela_computador"); } catch (e) {}
           var u = new URL(location.href); u.searchParams.delete("tela"); location.replace(u.toString());
         };
-        var pequeno = Math.min(screen.width || 9999, screen.height || 9999) < 900;
-        if (pequeno) document.addEventListener("DOMContentLoaded", function () {
+        // 17/12/2026: só em celular/tablet (tela de toque). Notebook 1366x768 também tem lado menor que 900 e mostrava o botão.
+        var toque = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches) && !(window.matchMedia && window.matchMedia("(any-pointer: fine)").matches && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+        var pequeno = toque && Math.min(screen.width || 9999, screen.height || 9999) < 900;
+        if (pequeno || window.crmTelaComputador) document.addEventListener("DOMContentLoaded", function () {
           var b = document.createElement("button");
           b.type = "button";
           b.textContent = window.crmTelaComputador ? "📱 Voltar ao modo celular" : "🖥️ Ver como computador";
@@ -72,7 +74,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=5c74d95b8d">
+  <link rel="stylesheet" href="css/style.css?v=dfc9da9311">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1229,9 +1231,6 @@
                 <li data-tab="honorarios-externos" data-module="sub_fin_cr_honorarios_externos_acessar">
                   <a onclick="switchTab('honorarios-externos', 'Honorários externos')">Honorários externos</a>
                 </li>
-                <li data-tab="scod" data-module="sub_fin_cr_scod_acessar">
-                  <a onclick="switchTab('scod', 'Scod')">Scod</a>
-                </li>
                 <li data-tab="relatorios-cr" data-module="sub_fin_cr_relatorios_acessar">
                   <a onclick="switchTab('relatorios-cr', 'Relatórios')">Relatórios</a>
                 </li>
@@ -1654,6 +1653,19 @@
             </li>
           </ul>
         </li>
+        <!-- REGISTRO (17/12/2026: Scod saiu de Financeiro › Contas a Receber; a permissão continua sub_fin_cr_scod_*) -->
+        <li class="nav-item nav-group" data-module="mod_registro">
+          <a onclick="toggleNavMenu(event, 'submenu-registro')" title="Registro">
+            <i data-lucide="stamp"></i>
+            <span>Registro</span>
+            <i data-lucide="chevron-down" class="nav-chevron"></i>
+          </a>
+          <ul class="nav-submenu" id="submenu-registro" style="display: none;">
+            <li data-tab="scod" data-module="sub_fin_cr_scod_acessar">
+              <a onclick="switchTab('scod', 'Registro · Scod - Controle de IPTU')">Scod</a>
+            </li>
+          </ul>
+        </li>
         <!-- RELACIONAMENTO -->
         <li class="nav-item nav-group" data-module="mod_rel">
           <a onclick="toggleNavMenu(event, 'submenu-relacionamento')" title="Relacionamento">
@@ -1678,7 +1690,7 @@
               <a onclick="switchTab('relacionamento_obras', 'Previsão de obras')">Previsão de obras</a>
             </li>
             <li data-tab="relacionamento_base_conhecimento" data-module="sub_rel_geral_base_conhecimento_acessar">
-              <a onclick="switchTab('relacionamento_base_conhecimento', 'MonitoriA')">MonitoriA</a>
+              <a onclick="switchTab('relacionamento_base_conhecimento', 'Análise Conecta')">Análise Conecta</a>
             </li>
             <li data-tab="imagem-satelite" data-module="sub_rel_geral_imagem_satelite_acessar">
               <a onclick="switchTab('imagem-satelite', 'Imagem de Satélite')">Imagem de Satélite</a>
@@ -1863,7 +1875,7 @@
             font-size: 0.67rem;
             color: rgba(255,255,255,0.4);
           ">
-            v1.0.2857 &nbsp;&middot;&nbsp; 17/12/2026
+            v1.0.2942 &nbsp;&middot;&nbsp; 20/12/2026
           </span>
         </div>
       </div>
@@ -2646,11 +2658,20 @@
           .dpa-passo-corpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
           .dpa-passo-tit { display: flex; align-items: baseline; gap: 8px; }
           .dpa-passo-tit b { color: #1e293b; font-size: .84rem; } .dpa-passo-tit small { color: #64748b; font-size: .72rem; }
-          .dpa-pes { display: grid; grid-template-columns: 230px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 8px; }
+          .dpa-pes { display: grid; grid-template-columns: minmax(160px, 1fr) auto auto; grid-template-areas: "papel prazo acoes" "quem quem quem"; gap: 6px 8px; align-items: center; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 8px; }
+          .dpa-pes > :first-child { grid-area: papel; min-width: 0; }
+          .dpa-pes > .dpa-pes-quem { grid-area: quem; }
+          .dpa-pes > .dpa-pes-prazo { grid-area: prazo; }
+          .dpa-pes > .dpa-pes-acoes { grid-area: acoes; }
+          .dpa-cfg-adds { display: flex; gap: 8px; flex-wrap: wrap; }
+          .dpa-cfg-adds > button { flex: 1 1 200px; }
           .dpa-pes select, .dpa-pes input, .dpa-cfg-geral input, .dpa-cfg-geral select { height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 8px; font-size: .78rem; box-sizing: border-box; background: #fff; }
           .dpa-pes .dpa-cfg-papel { width: 100%; font-weight: 600; }
           .dpa-pes-quem { display: flex; gap: 6px; min-width: 0; }
           .dpa-pes-quem input { flex: 1; min-width: 0; }
+          .dpa-pes-quem:has(.dpa-pes-rep) { flex-direction: column; }
+          .dpa-pes-rep { display: flex; gap: 6px; }
+          .dpa-pes-rep input { flex: 1; min-width: 0; }
           .dpa-pes-auto { color: #105436; font-size: .74rem; line-height: 1.3; }
           .dpa-pes-prazo { display: flex; align-items: center; gap: 6px; font-size: .72rem; color: #64748b; white-space: nowrap; }
           .dpa-pes-acoes { white-space: nowrap; }
@@ -2658,7 +2679,7 @@
           .dpa-pes-acoes button:hover { border-color: #105436; color: #105436; }
           .dpa-passo-add { align-self: flex-start; border: 0; background: none; color: #1d4ed8; font-size: .74rem; font-weight: 600; cursor: pointer; padding: 2px 0; }
           .dpa-seta { text-align: center; color: #94a3b8; font-size: .72rem; padding: 4px 0; }
-          .dpa-cfg-add { margin: 10px 0 12px; border: 1px dashed #94a3b8; background: #f8fafc; color: #334155; border-radius: 8px; padding: 6px 12px; font-size: .76rem; cursor: pointer; width: 100%; }
+          .dpa-cfg-add, .dpa-cfg-add-test { margin: 10px 0 12px; border: 1px dashed #94a3b8; background: #f8fafc; color: #334155; border-radius: 8px; padding: 6px 12px; font-size: .76rem; cursor: pointer; width: 100%; }
           .dpa-cfg-mais { border-top: 1px solid #f1f5f9; padding-top: 8px; }
           .dpa-cfg-mais summary { cursor: pointer; font-weight: 700; color: #1e293b; font-size: .8rem; }
           .dpa-cfg-mais summary small { font-weight: 400; color: #64748b; margin-left: 6px; }
@@ -2668,7 +2689,8 @@
           .dpa-cfg-geral label span { font-weight: 400; } .dpa-cfg-prazo-geral { width: 64px; }
           .dpa-cfg-rodape { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; }
           .dpa-cfg-msg { font-size: .76rem; color: #92400e; } .dpa-cfg-msg.is-erro { color: #b91c1c; } .dpa-cfg-msg.is-ok { color: #105436; }
-          @media (max-width: 1100px) { .dpa-pes { grid-template-columns: 1fr; } .dpa-cfg-geral { grid-template-columns: 1fr; } }
+          @media (max-width: 1100px) { .dpa-cfg-geral { grid-template-columns: 1fr; } }
+          @media (max-width: 520px) { .dpa-pes { grid-template-columns: 1fr auto; grid-template-areas: "papel papel" "prazo acoes" "quem quem"; } }
           .dpa-chave { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0; user-select: none; }
           .dpa-chave input { position: absolute; opacity: 0; width: 0; height: 0; }
           .dpa-trilho { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }
@@ -2749,6 +2771,9 @@
               </div>
               <div class="doc-menu-item" onclick="selectDocTemplate('permuta')" id="menu-doc-permuta">
                 <i data-lucide="arrow-left-right"></i> Permuta de lote
+              </div>
+              <div class="doc-menu-item" onclick="selectDocTemplate('cessao')" id="menu-doc-cessao">
+                <i data-lucide="repeat"></i> Cessão de direitos
               </div>
               <div class="doc-menu-item" onclick="selectDocTemplate('simiq')" id="menu-doc-simiq">
                 <i data-lucide="calculator"></i> Termo de simulação do saldo devedor (IQ)
@@ -3467,6 +3492,74 @@ RG: {{TESTEMUNHA_1_RG}}                        RG: {{TESTEMUNHA_2_RG}}</textarea
                 </div>
               </div>
 
+              <div id="editor-cessao" class="doc-editor-form">
+                <h3 style="margin-top: 0; color: #1e293b; font-size: 1.3rem; margin-bottom: 20px;">Cessão de direitos</h3>
+                <div class="form-group">
+                  <label>Título do Documento</label>
+                  <input type="text" class="form-control" id="doc-cessao-title" value="CESSÃO DE DIREITOS {{PERCENTUAL_CEDIDO}}% SOBRE INSTRUMENTO PARTICULAR DE COMPROMISSO DE COMPRA E VENDA DE TERRENO URBANO">
+                </div>
+                <div class="form-group">
+                  <label>Texto Padrão</label>
+                  <div class="doc-fmt-bar">
+                    <button type="button" class="doc-fmt-btn" onclick="wrapDocPadraoBold('doc-cessao-corpo')" title="Negrito (Ctrl+B)"><b>N</b> Negrito</button>
+                    <span class="doc-fmt-hint">Usado em Relacionamento → Cessão de direitos. Cada parágrafo é separado por uma linha em branco. As cláusulas variáveis (condições, reajuste, juros, parcelas pagas, saldo e contato) são montadas pela tela com os dados da cessão. O cabeçalho (título e unidade), as assinaturas e o termo de adesão do loteamento fechado entram sozinhos.</span>
+                  </div>
+                  <textarea class="form-control" id="doc-cessao-corpo" rows="32" onkeydown="docPadraoEditorKey(event)" style="font-family: monospace; font-size: 0.8rem; line-height: 1.4; resize: vertical;">Por este instrumento particular de cessão de direitos sobre imóveis, de um lado {{CEDENTES}}, de ora em diante chamado(s) simplesmente CEDENTE(S).
+
+De outro lado, {{CESSIONARIOS}}, de ora em diante denominado(s) simplesmente CESSIONÁRIO(S), têm entre si como justo e contratado o que segue:
+
+1. Por força de contrato de promessa de compra e venda, firmado em {{DATA_CONTRATO}}, o(s) CEDENTE(S) tornou-se (tornaram-se) titular(es) dos direitos aquisitivos do imóvel Lote-Quadra {{QUADRA_LOTE}}, do loteamento {{EMPREENDIMENTO}}, matrícula nº {{MATRICULA}}, com {{AREA_LOTE}}; livre e desembaraçado de todos e quaisquer ônus com o PROMITENTE(S) VENDEDOR(ES) {{PREAMBULO_CESSAO}}. De ora em diante denominado(s) ANUENTE(S).
+
+1.1. Para pagamento do contrato em comento, o(s) CEDENTE(S) aceitou(aram) o pagamento da {{CONDICOES_PAGAMENTO}}.
+
+{{CLAUSULA_REAJUSTE}}
+
+{{CLAUSULA_JUROS}}
+
+1.4. No caso de inadimplemento no pagamento de qualquer parcela, incidem juros de 1% ao mês e multa moratória de 2%, além da correção monetária.
+
+{{CLAUSULA_PAGAS}}
+
+2. Pelo presente instrumento, o(s) CEDENTE(S) cede(m) e transfere(m) ao(s) CESSIONÁRIO(S) os seus direitos e obrigações para adquirir(em) referido imóvel, pelo preço estipulado na cláusula 4.
+
+3. O ora CESSIONÁRIO(S) sub-roga-se em todas as cláusulas e condições daquele compromisso, obrigando-se a cumprir fielmente as estipulações contratuais nele avençadas.
+
+4. O preço certo e ajustado para a presente cessão é de {{VALOR_CESSAO}} ({{VALOR_CESSAO_EXTENSO}}), pago pelo(s) CESSIONÁRIO(S) neste ato, do qual o(s) CEDENTE(S) outorga(m) a mais geral e irrevogável quitação.
+
+{{CLAUSULA_SALDO}}
+
+5.1. Em caso de atraso no pagamento de qualquer parcela acarretará ao(s) CESSIONÁRIO(S) as sanções descritas no contrato acerca do inadimplemento, notadamente a atualização do valor, juros de mora, multa, honorários advocatícios e a inclusão no cadastro de inadimplentes (SCPC/SERASA), além de todas as outras cominações consignadas, nas formas estabelecidas no contrato particular de compromisso de compra e venda.
+
+6. Todos os impostos e taxas que incidam ou venham a incidir sobre o imóvel, a partir da presente data, correrão por conta exclusiva do(s) CESSIONÁRIO(S), sendo que o(s) CEDENTE(S) apresenta(m) nesta ocasião a certidão negativa de débitos.
+
+7. O presente instrumento é feito em caráter irrevogável e irretratável, obrigando não só as partes contratantes como também seus herdeiros e sucessores.
+
+8. O(s) CESSIONÁRIO(S) arcará(ão) com o pagamento de todas as despesas necessárias para a efetivação desta cessão, inclusive tributos que onerem ou venham onerar a presente transação.
+
+9. O(s) ANUENTE(S) declara(m) nada ter a opor à presente cessão, desobrigando assim o(s) CEDENTE(S) de quaisquer responsabilidades e obrigações decorrentes do compromisso celebrado, as quais, por força deste contrato, passam a constituir único e exclusivo encargo do(s) CESSIONÁRIO(S).
+
+10. O(s) CESSIONÁRIO(S) declara(m) e confessa(m) ter plena ciência do contrato original firmado entre o(s) CEDENTE(S) e o(s) ANUENTE(S), ratificando todos seus termos nesta ocasião, sendo que o mesmo segue encartado à presente cessão como anexo.
+
+{{CLAUSULA_CONTATO}}
+
+11.1. O(s) CESSIONÁRIO(S) se obriga(m) a comunicar imediatamente, por escrito, o(s) ANUENTE(S), qualquer eventual mudança de seu endereço e domicílio, sob pena de não o fazendo, considerarem-se regularmente recebidos os avisos e comunicações enviados para o último endereço comunicado. Nesta hipótese, nenhuma responsabilidade poderá ser imputada ao(s) PROMITENTE(S) VENDEDOR(ES), pelas consequências do desconhecimento de tais avisos e comunicações.
+
+12. A escritura definitiva será outorgada diretamente ao(s) CESSIONÁRIO(S), a que tudo se dará por firme e valioso, em conformidade e mantendo-se os termos contratuais, uma vez estando integralizados os pagamentos das prestações aqui convencionadas, além de cumpridas todas as demais cláusulas e condições do contrato de compromisso de venda e compra.
+
+13. A presente cessão é assinada nos termos da lei 6.766/79 com as alterações dadas pela lei nº 13.786/2018 (lei do distrato), cuja aplicação concordam as partes.
+
+14. As partes elegem o foro da Comarca de Botucatu-SP para dirimir eventuais litígios decorrentes do presente.</textarea>
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 16px;">
+                  <button class="btn btn-primary" onclick="saveDocPadrao('cessao')">
+                    <i data-lucide="save" style="width:18px;"></i> Salvar Modelo
+                  </button>
+                  <button class="btn btn-outline" onclick="previewDocPadrao('cessao')">
+                    <i data-lucide="eye" style="width:18px;"></i> Simular PDF
+                  </button>
+                </div>
+              </div>
+
               <div id="editor-simiq" class="doc-editor-form">
                 <h3 style="margin-top: 0; color: #1e293b; font-size: 1.3rem; margin-bottom: 20px;">Termo de simulação do saldo devedor para efeitos de interveniente quitante</h3>
                 <div class="form-group">
@@ -3822,6 +3915,24 @@ Promitente comprador(a)</textarea>
                 <div class="var-pill" onclick="copyVar(this)">{{SALDO_DEVEDOR_EXTENSO}}</div>
                 <div class="var-pill" onclick="copyVar(this)">{{INDEXADOR}}</div>
                 <div class="var-pill" onclick="copyVar(this)">{{CERTIFICADO_GRAPROHAB}}</div>
+
+                <div class="var-pill-group-title">Cessão de direitos</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Qualificação de quem cede (e cônjuges)">{{CEDENTES}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Qualificação de quem recebe (e cônjuges, representante)">{{CESSIONARIOS}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{PERCENTUAL_CEDIDO}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{DATA_CONTRATO}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{QUADRA_LOTE}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{MATRICULA}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Área com o extenso">{{AREA_LOTE}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Promitente vendedor (preâmbulo do centro de custo)">{{PREAMBULO_CESSAO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Como o contrato foi parcelado">{{CONDICOES_PAGAMENTO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 1.2 inteira">{{CLAUSULA_REAJUSTE}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 1.3 inteira">{{CLAUSULA_JUROS}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 1.5 inteira">{{CLAUSULA_PAGAS}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{VALOR_CESSAO}}</div>
+                <div class="var-pill" onclick="copyVar(this)">{{VALOR_CESSAO_EXTENSO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 5 inteira (parcelas a vencer)">{{CLAUSULA_SALDO}}</div>
+                <div class="var-pill" onclick="copyVar(this)" title="Cláusula 11 inteira (telefone e e-mail)">{{CLAUSULA_CONTATO}}</div>
 
                 <div class="var-pill-group-title">Financiamento / Interveniente quitante</div>
                 <div class="var-pill" onclick="copyVar(this)" title="Valor presente do saldo em aberto, usado na simulação e na declaração">{{SALDO_DEVEDOR}}</div>
@@ -4333,7 +4444,7 @@ Promitente comprador(a)</textarea>
             <div id="home-op-preview-bar" class="hop-admin" style="display: none;">
               <label for="home-op-preview-select">Visualizando como</label>
               <select id="home-op-preview-select" onchange="window.setHomePreviewOperator(this.value)"></select>
-              <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Resultado dos últimos 30 dias, o que fazer, o que ficou pendente e clientes para olhar (4 páginas)" style="display: none;"><i data-lucide="clipboard-list"></i>Rodar diagnóstico</button>
+              <button type="button" id="home-op-diagnostico-btn" onclick="window.abrirDiagnosticoOperador()" title="Desde o último diagnóstico até hoje: resultado, o que fazer, o que ficou pendente e clientes para olhar (4 páginas)" style="display: none;"><i data-lucide="clipboard-list"></i>Rodar diagnóstico</button>
               <button type="button" id="home-op-diagnostico-email-btn" onclick="window.enviarDiagnosticoTeste()" title="Teste do e-mail de segunda (resumo + PDF) desta operadora: vai só para você" style="display: none;"><i data-lucide="mail"></i>Enviar teste por e-mail</button>
             </div>
           </div>
@@ -6222,19 +6333,26 @@ Promitente comprador(a)</textarea>
         <div class="crm-card" style="margin-top: 1.5rem;">
           <div class="skill-card-bordered" style="margin-top: 1.5rem; padding: 0; background: #fff;">
             <!-- Header de Abas -->
-            <div class="ml-tabs" id="regras-tabs-menu" role="tablist">
+            <!-- 18/12/2026: abas agrupadas por assunto (Operação, Negociação, Valores e score) -->
+            <div class="ml-tabs rg-menu" id="regras-tabs-menu" role="tablist">
+              <div class="rg-grupo"><span class="rg-rot">Operação</span><div class="rg-abas">
                 <button type="button" role="tab" class="ml-tab is-active" onclick="switchRegrasTab('regra-regua')" id="btn-regra-regua" aria-selected="true"><i data-lucide="calendar-clock"></i> Régua de Cobrança</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-atribuicao')" id="btn-regra-atribuicao"><i data-lucide="users"></i> Atribuição de Operadores</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-negociacao')" id="btn-regra-negociacao"><i data-lucide="handshake"></i> Regras de Negociação</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-fila')" id="btn-regra-fila"><i data-lucide="list-todo"></i> Fila de Cobrança</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="calendar-x"></i> Férias e ausências</button>
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-envio-relatorios')" id="btn-regra-envio-relatorios"><i data-lucide="mail"></i> Envio de relatórios</button>
+              </div></div>
+              <div class="rg-grupo"><span class="rg-rot">Negociação</span><div class="rg-abas">
+                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-negociacao')" id="btn-regra-negociacao"><i data-lucide="handshake"></i> Regras de Negociação</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-cartao')" id="btn-regra-cartao"><i data-lucide="credit-card"></i> Cartão de Crédito</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada')" id="btn-regra-alcada"><i data-lucide="badge-percent"></i> Alçada para Desconto</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-alcada-distrato')" id="btn-regra-alcada-distrato"><i data-lucide="file-minus"></i> Alçada para Distrato</button>
+              </div></div>
+              <div class="rg-grupo"><span class="rg-rot">Valores e score</span><div class="rg-abas">
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-honorarios-internos')" id="btn-regra-honorarios-internos"><i data-lucide="coins"></i> Honorários internos</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-taxa-cessao')" id="btn-regra-taxa-cessao"><i data-lucide="repeat"></i> Taxa de cessão</button>
                 <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-score-cliente')" id="btn-regra-score-cliente"><i data-lucide="gauge"></i> Score do cliente</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-home-office')" id="btn-regra-home-office"><i data-lucide="calendar-x"></i> Férias e ausências</button>
-                <button type="button" role="tab" class="ml-tab" onclick="switchRegrasTab('regra-envio-relatorios')" id="btn-regra-envio-relatorios"><i data-lucide="mail"></i> Envio de relatórios</button>
+              </div></div>
             </div>
             
             <!-- Conteúdos -->
@@ -8573,14 +8691,18 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
                   .dist-calc-row.total-multa { background-color: #ffedd5; font-weight: 700; color: #9a3412; }
                   .dist-calc-row.total-restituicao { background-color: #dcfce7; font-weight: 700; color: #166534; }
                   .dist-calc-val { text-align: right; min-width: 120px; font-variant-numeric: tabular-nums; }
-                  .dist-calc-input { width: 80px; text-align: right; padding: 2px 4px; border: 1px solid #cbd5e1; border-radius: 4px; }
+                  .dist-calc-input { width: 130px; height: 30px; text-align: right; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-weight: 600; font-variant-numeric: tabular-nums; background: #fff; }
+                  .dist-calc-input:focus { outline: none; border-color: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
+                  /* Todos os campos de valor numa coluna só: a coluna do Anexar tem largura fixa. */
+                  .dist-calc-val:has(> .dist-calc-input) { display: flex; justify-content: flex-end; padding-right: 128px; }
+                  .dist-calc-val.dist-exp-val:has(> .dist-calc-input) { padding-right: 0; }
                   .dist-exp-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 10px; }
                   .dist-exp-hint { font-size: 0.68rem; font-weight: 600; color: #b45309; line-height: 1.25; }
                   .dist-exp-val { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-                  .dist-exp-file { display: inline-flex; align-items: center; max-width: 140px; }
+                  .dist-exp-file { display: inline-flex; align-items: center; justify-content: flex-start; width: 120px; }
                   .dist-exp-file input { display: none; }
                   .dist-exp-file span {
-                    display: inline-block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                    display: inline-block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
                     padding: 3px 8px; border-radius: 4px; background: #fff7ed; border: 1px solid #fdba74;
                     color: #9a3412; font-size: 0.68rem; font-weight: 700; cursor: pointer;
                   }
@@ -8727,7 +8849,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
                       </div>
                       <div>
                         <label for="dist-restitution-val" style="font-size: 0.8rem; font-weight: 600; color: #334155; display: block; margin-bottom: 4px;">Valor (R$)</label>
-                        <input type="text" id="dist-restitution-val" class="form-control" value="0,00" style="width: 130px; font-weight: 700; border-color: #cbd5e1;" oninput="handleCustomValInput()">
+                        <input type="text" id="dist-restitution-val" class="form-control" inputmode="decimal" value="0,00" style="width: 130px; font-weight: 700; border-color: #cbd5e1;" oninput="handleCustomValInput()" onblur="handleCustomValBlur()">
                       </div>
                       <div style="min-width: 220px; flex: 1;">
                         <label for="dist-restitution-pct-range" style="font-size: 0.8rem; font-weight: 600; color: #334155; display: block; margin-bottom: 8px;">Ajuste rápido</label>
@@ -9738,37 +9860,37 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
       window['pdfjs-dist/build/pdf'].GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
   </script>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
-  <script defer src="js/nucleo/data.js?v=2857"></script>
+  <script defer src="js/nucleo/data.js?v=2942"></script>
   <script defer src="js/nucleo/sienge-api.js?v=46632fcb49"></script>
   <script type="text/x-sob-demanda" data-grupo="consumo-api" data-src="js/nucleo/consumo-api.js?v=d90be21f16"></script>
   <script defer src="js/nucleo/azure-auth.js?v=25ca688b66"></script>
   <script defer src="js/nucleo/usuarios-online.js?v=219dcb6dbc"></script>
   <script defer src="js/nucleo/saude-rotinas.js?v=417c477d50"></script>
-  <script defer src="js/nucleo/alertas-popup.js?v=6ed6addb2f"></script>
+  <script defer src="js/nucleo/alertas-popup.js?v=e4d997bb73"></script>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
-  <script defer src="js/nucleo/app.js?v=4e5085a1db"></script>
+  <script defer src="js/nucleo/app.js?v=1c5d850893"></script>
 <script defer src="js/nucleo/trilha-telas.js?v=819828c3f6"></script>
 <script defer src="js/nucleo/reneg-etapas.js?v=9aad2a85e2"></script>
   <script defer src="js/nucleo/mapa-empreendimentos.js?v=5131e0def8"></script>
   <script defer src="js/nucleo/ficha-mapas.js?v=e04be7a227"></script>
-  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=5553544abf"></script>
-  <script defer src="js/nucleo/doc-assinatura-envio.js?v=0f064f3b50"></script>
+  <script defer src="js/nucleo/doc-padrao-assinatura.js?v=540df9fcc3"></script>
+  <script defer src="js/nucleo/doc-assinatura-envio.js?v=99c71f0aea"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=1567f1a58c"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=db489d462c"></script>
   <script defer src="js/nucleo/central-email-sugestoes.js?v=e3d7463a0c"></script>
   <script defer src="js/nucleo/central-email-janela.js?v=573c7d17b1"></script>
-  <script defer src="js/nucleo/central-email-modelos.js?v=2bef231f10"></script>
-  <script defer src="js/nucleo/central-email.js?v=6a15912eb9"></script>
-  <script defer src="js/nucleo/central-email-reguas.js?v=85ce91d237"></script>
+  <script defer src="js/nucleo/central-email-modelos.js?v=3fddef70fe"></script>
+  <script defer src="js/nucleo/central-email.js?v=b597f59792"></script>
+  <script defer src="js/nucleo/central-email-reguas.js?v=75a5f95373"></script>
   <script defer src="js/juridico/fluxos-processo.js?v=05178ae52b"></script>
   <script defer src="js/juridico/custas-judiciais.js?v=13cb41d27a"></script>
   <script defer src="js/financeiro/pagar-reembolso.js?v=52091ec8ee"></script>
-  <script defer src="js/financeiro/carteira-recebiveis.js?v=f7813c2233"></script>
-  <script defer src="js/juridico/processo-contra.js?v=8c4013ceb6"></script>
+  <script defer src="js/financeiro/carteira-recebiveis.js?v=77139672d4"></script>
+  <script defer src="js/juridico/processo-contra.js?v=90903657b1"></script>
   <script defer src="js/juridico/circularizacao.js?v=404e60cdd1"></script>
   <script defer src="js/juridico/reintegracao-posse.js?v=1dfc1df51c"></script>
   <script defer src="js/nucleo/empresa-filter.js?v=eedcc8c5e6"></script>
@@ -9777,14 +9899,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/cobranca/alcada-distrato.js?v=a2fe56e2c6"></script>
   <script defer src="js/nucleo/caixa-respostas.js?v=543ee53532"></script>
   <script defer src="js/nucleo/dommus-whats.js?v=48bb8fec69"></script>
-  <script defer src="js/nucleo/home-dashboard.js?v=4e8f392655"></script>
-  <script defer src="js/nucleo/home-geral.js?v=5d0c3e6b6f"></script>
-  <script defer src="js/cobranca/anexos.js?v=e6ed335bbc"></script>
+  <script defer src="js/nucleo/home-dashboard.js?v=0df7fe5aae"></script>
+  <script defer src="js/nucleo/home-geral.js?v=e1f7af74b3"></script>
+  <script defer src="js/cobranca/anexos.js?v=ad9241ce9d"></script>
   <script defer src="js/cobranca/boletos-baixa.js?v=e2a59ac031"></script>
   <script type="text/x-sob-demanda" data-grupo="contas-pagar" data-src="js/financeiro/contas-pagar.js?v=c0f1e89a1d"></script>
     <script defer src="js/financeiro/boleto-check.js?v=ceef50791e"></script>
     <script defer src="js/financeiro/nota-fiscal-check.js?v=2795e63f89"></script>
-    <script defer src="js/financeiro/gerar-pagamento.js?v=5cd258c024"></script>
+    <script defer src="js/financeiro/gerar-pagamento.js?v=60e060c6c1"></script>
     <script defer src="js/financeiro/cartao-conciliacao.js?v=0299e812a8"></script>
     <script defer src="js/financeiro/cartao-clara.js?v=3506cf7360"></script>
     <script defer src="js/financeiro/cartao-config.js?v=69e34a927e"></script>
@@ -9799,9 +9921,9 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/compras/compras-aprovacoes.js?v=d6e5eb91e2"></script>
   <script defer src="js/compras/painel-semanal-config.js?v=3a48fb54fb"></script>
   <script defer src="js/compras/compras-controle-financeiro.js?v=19e8893b5b"></script>
-  <script defer src="js/compras/compras-indicadores.js?v=e38b9f6270"></script>
+  <script defer src="js/compras/compras-indicadores.js?v=d34cd934fb"></script>
   <script defer src="js/compras/compras-politica.js?v=fcbf782b32"></script>
-  <script defer src="js/compras/compras-dashboard.js?v=dc4f3418a7"></script>
+  <script defer src="js/compras/compras-dashboard.js?v=7b160aa935"></script>
   <script defer src="js/engenharia/caucao-core.js?v=43733f7412"></script>
   <script defer src="js/engenharia/engenharia-caucao.js?v=6eb59eee04"></script>
   <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra-dados.js?v=0fdc296e64"></script>
@@ -9810,14 +9932,14 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="custo-obra" data-src="js/engenharia/engenharia-custo-obra.js?v=6f6f8f29aa"></script>
   <script type="text/x-sob-demanda" data-grupo="acompanhamento-obra" data-src="js/engenharia/engenharia-acompanhamento.js?v=e6e9d7bb80"></script>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
-  <script type="text/x-sob-demanda" data-grupo="roadmap" data-src="js/nucleo/roadmap.js?v=5b9ea4963e"></script>
+  <script type="text/x-sob-demanda" data-grupo="roadmap" data-src="js/nucleo/roadmap.js?v=9273fd56c3"></script>
   <script type="text/x-sob-demanda" data-grupo="pedidos-app" data-src="js/relacionamento/pedidos-app.js?v=d67abcbfb2"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
-  <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=1a3453e668"></script>
+  <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=88f17cfe80"></script>
   <script defer src="js/nucleo/config-tags.js?v=6b1e256e78"></script>
-  <script defer src="js/nucleo/config-users.js?v=54cbf54ee3"></script>
-  <script defer src="js/nucleo/suporte.js?v=a0cf9e835f"></script>
+  <script defer src="js/nucleo/config-users.js?v=15525879d6"></script>
+  <script defer src="js/nucleo/suporte.js?v=57dc35d71b"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=2712f7e63f"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=40ea30f66f"></script>
   <script defer src="js/nucleo/ml-detalhe.js?v=658ee17e23"></script>
@@ -9828,24 +9950,24 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/construcao-regra.js?v=f39b915cec"></script>
   <script defer src="js/engenharia/construcao.js?v=66425baf9c"></script>
   <script defer src="js/nucleo/empresas.js?v=1794b385c8"></script>
-  <script defer src="js/cobranca/relacionamento.js?v=76e64cf559"></script>
-  <script defer src="js/cobranca/aditamento.js?v=fcd435446d"></script>
-  <script defer src="js/cobranca/cessao-direitos.js?v=1b867e76e0"></script>
+  <script defer src="js/cobranca/relacionamento.js?v=f184045c1a"></script>
+  <script defer src="js/cobranca/aditamento.js?v=3e3c4110cd"></script>
+  <script defer src="js/cobranca/cessao-direitos.js?v=ee9ca9c8c5"></script>
   <script defer src="js/cobranca/taxa-cessao.js?v=e449e78237"></script>
-  <script defer src="js/relacionamento/base-conhecimento.js?v=76ee46ee7b"></script>
+  <script defer src="js/relacionamento/base-conhecimento.js?v=73427e94d5"></script>
   <script defer src="js/relacionamento/simulador-app.js?v=e01497b517"></script>
   <script defer src="js/configuracoes/app-cliente.js?v=e125d5d82f"></script>
   <script defer src="js/nucleo/score-cliente.js?v=4fac2f6236"></script>
-  <script defer src="js/comercial/black-list.js?v=8d2bde8429"></script>
-  <script defer src="js/sdr/reativacao-carteira.js?v=e1df86147d"></script>
+  <script defer src="js/comercial/black-list.js?v=a35600ec6e"></script>
+  <script defer src="js/sdr/reativacao-carteira.js?v=45d11c0da9"></script>
   <script defer src="js/sdr/painel-sdr.js?v=5c96c3c037"></script>
-  <script defer src="js/sdr/oportunidades-revenda.js?v=8981102ea4"></script>
+  <script defer src="js/sdr/oportunidades-revenda.js?v=55300ab384"></script>
   <script defer src="js/sdr/fila-espera.js?v=5e908dd23b"></script>
   <script defer src="js/sdr/vendas-sdr.js?v=4c66f7adb7"></script>
   <script defer src="js/cobranca/score-config.js?v=6a10318b01"></script>
   <script defer src="js/relacionamento/sdr-popup.js?v=f3badde733"></script>
-  <script defer src="js/cobranca/permuta-lote.js?v=d0c3085a1c"></script>
-  <script defer src="js/cobranca/doc-assinatura.js?v=e8ea8ee2a7"></script>
+  <script defer src="js/cobranca/permuta-lote.js?v=987de125e4"></script>
+  <script defer src="js/cobranca/doc-assinatura.js?v=893c88bfec"></script>
   <script defer src="js/cobranca/alerta-cidade-sem-operador.js?v=7f064839c6"></script>
   <script defer src="js/cobranca/alerta-satelite.js?v=20b2b848ea"></script>
   <script defer src="js/cobranca/alerta-incorporacao.js?v=2a26ee3c72"></script>
@@ -9860,10 +9982,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/documentos-sienge.js?v=6b96789811"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/comercial/tabelas-vigentes.js?v=a727d485f2"></script>
   <script defer src="js/comercial/controle-comissao.js?v=b7484bda7f"></script>
-  <script defer src="js/comercial/recebimentos-webro.js?v=550b8c88d5"></script>
-  <script defer src="js/financeiro/remessa-avulsa.js?v=7c3f2571df"></script>
-  <script defer src="js/financeiro/honorarios-externos.js?v=d6ff40d615"></script>
-  <script defer src="js/cobranca/scod.js?v=2da28ee191"></script>
+  <script defer src="js/comercial/recebimentos-webro.js?v=b6d0074578"></script>
+  <script defer src="js/financeiro/remessa-avulsa.js?v=05da9771e2"></script>
+  <script defer src="js/financeiro/honorarios-externos.js?v=fd61bfc769"></script>
+  <script defer src="js/cobranca/scod.js?v=dea1f82725"></script>
   <script defer src="js/comercial/inscricao-unidades.js?v=4cdf846509"></script>
   <script defer src="js/cobranca/importar-acionamentos.js?v=4501de8761"></script>
   <script defer src="js/financeiro/centros-custo.js?v=7f5f82019a"></script>
@@ -9884,12 +10006,13 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc.js?v=fd21ab8923"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-aportes.js?v=ba792d4803"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/orcamento/orcamento-dfc-slides.js?v=7d6dccf9d1"></script>
-  <script defer src="js/financeiro/caixa-diario.js?v=1bdb4e6a2f"></script>
+  <script defer src="js/financeiro/caixa-indicadores.js?v=9f80360c87"></script>
+  <script defer src="js/financeiro/caixa-diario.js?v=57c6f6a7ec"></script>
   <script defer src="js/financeiro/transf-avare.js?v=c14ebc0629"></script>
   <script type="text/x-sob-demanda" data-grupo="mutuo" data-src="js/financeiro/mutuo.js?v=ab2b2323ec"></script>
   <script type="text/x-sob-demanda" data-grupo="orcamento" data-src="js/financeiro/resultado-caixa.js?v=67c8341244"></script>
   <script defer src="js/cobranca/relatorio-honorarios.js?v=742dd60252"></script>
-  <script defer src="js/financeiro/investimento.js?v=445a591bd9"></script>
+  <script defer src="js/financeiro/investimento.js?v=34f097ac9b"></script>
   <script defer src="js/financeiro/caixa-minimo.js?v=599060c81b"></script>
   <script defer src="js/financeiro/parametrizacao-parceiro.js?v=3aef1d9786"></script>
   <script defer src="js/financeiro/portal-acessos-config.js?v=80f6d97f39"></script>
@@ -9927,10 +10050,10 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/engenharia/vistoria-regra.js?v=d607c76a73"></script>
   <script defer src="js/engenharia/vistoria-app-ui.js?v=712f48a63f"></script>
   <script defer src="js/engenharia/verificar-construcao.js?v=4903079a6d"></script>
-  <script defer src="js/cobranca/financiamento.js?v=2857"></script>
-  <script defer src="js/cobranca/financiamento-docs.js?v=dc17edac52"></script>
+  <script defer src="js/cobranca/financiamento.js?v=2942"></script>
+  <script defer src="js/cobranca/financiamento-docs.js?v=34a09b99d4"></script>
   <script defer src="js/cobranca/financiamento-bancos.js?v=7a38e68cf4"></script>
-  <script defer src="js/cobranca/financiamento-potencial.js?v=690651e268"></script>
+  <script defer src="js/cobranca/financiamento-potencial.js?v=24c73e5602"></script>
   <script src="js/cobranca/repactuacoes.js?v=e5e3956b42"></script>
   <script type="text/x-sob-demanda" data-grupo="repactuacao-lote" data-src="js/cobranca/repactuacao-lote.js?v=df73e6b823"></script>
   <script defer src="js/cobranca/registro.js?v=fa1bbaf626"></script>
@@ -9938,8 +10061,8 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-realizado.js?v=ca8eff1ce7"></script>
   <script defer src="js/orcamento/orion-orcamentos.js?v=ef5dfaa9ad"></script>
   <script defer src="js/orcamento/orion-orcamento-novo.js?v=094820ebab"></script>
-  <script defer src="js/orcamento/orion-orcamento-grade.js?v=f5c75f4fe8"></script>
-  <script defer src="js/orcamento/orion-receita-vendas.js?v=92f4551167"></script>
+  <script defer src="js/orcamento/orion-orcamento-grade.js?v=e0d15a6d29"></script>
+  <script defer src="js/orcamento/orion-receita-vendas.js?v=fb5de63e8d"></script>
   <script defer src="js/orcamento/orion-orcamento-orion.js?v=a3a0b099c1"></script>
   <script defer src="js/orcamento/orion-dfc-visao.js?v=b42aa240f1"></script>
   <script defer src="js/orcamento/orion-saldo-caixa.js?v=65d652e7bc"></script>
@@ -9966,11 +10089,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-acompanhamento.js?v=e595254b25"></script>
   <script defer src="js/orcamento/orion-acompanhamento-calc.js?v=d0716c6f9d"></script>
   <script defer src="js/orcamento/orion-obras.js?v=dd4ef5a4ad"></script>
-  <script defer src="js/orcamento/orion-obras-tela.js?v=1e51e6e90b"></script>
+  <script defer src="js/orcamento/orion-obras-tela.js?v=44a9b809bc"></script>
   <script defer src="js/orcamento/viabilidade-config.js?v=88683b6cfe"></script>
   <script defer src="js/orcamento/orion-obras-viabilidade.js?v=d550dfe4b0"></script>
   <script defer src="js/orcamento/orion-urbanistico.js?v=72ae258d49"></script>
-  <script defer src="js/orcamento/orion-obras-dfc.js?v=e472cc6c57"></script>
+  <script defer src="js/orcamento/orion-obras-dfc.js?v=419cc3e022"></script>
   <script defer src="js/orcamento/orion-rateio-obras.js?v=dfae0a4512"></script>
   <script defer src="js/orcamento/orion-carga.js?v=c86be86c67"></script>
   <script defer src="js/orcamento/orion-sharepoint-calc.js?v=4758b1e86f"></script>
@@ -9992,26 +10115,26 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/orcamento/orion-book-previa.js?v=29002d6371"></script>
   <script defer src="js/orcamento/orion-book-cenarios.js?v=76cf40fdfd"></script>
   <script defer src="js/orcamento/orion-book-extras.js?v=e13603e099"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=c08dc917c7"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=858a44c416"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=3ceed6c653"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=1edab2ed4d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=c339ab086d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=bd313451f4"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=412aa10f7e"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=68eb820e53"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=bf67420c6d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=15289c76c9"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d13de2ab1d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=3092c6bf9e"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=bcd855860d"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-calc.js?v=fe5bbbb853"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal.js?v=584230f112"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-quadro.js?v=e15464e3e1"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-detalhe.js?v=85d706db18"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-resultado-calc.js?v=2819819c2a"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-resultado.js?v=b77dd820ad"></script>
-  <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=9233a12a7d"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo.js?v=743515e0f3"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-ciclos.js?v=4fa74890ef"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-minha-area.js?v=2f68a54c9b"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-lancamento.js?v=08dfc5c228"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-justificativas.js?v=253649a117"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-aprovar.js?v=e2cb12599b"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-central.js?v=efbf8de3fa"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-divisao.js?v=37e705ca1a"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-simulacao.js?v=5b1891f6d7"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-areas.js?v=f4c6901c3e"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-releitura.js?v=d8f43b693e"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-premissas.js?v=5123d5e380"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-folha.js?v=385bb2d7ef"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-calc.js?v=69af48a844"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal.js?v=ca667ba9c2"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-quadro.js?v=4e4f5d15e5"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-pessoal-detalhe.js?v=f4321861c6"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-resultado-calc.js?v=4297f11f32"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-resultado.js?v=2c96fcef2c"></script>
+  <script defer src="js/orcamento/orion-novo/orion-novo-vendas.js?v=57d893a299"></script>
   <script defer src="js/orcamento/orion-percentuais.js?v=c3dce1a01c"></script>
   
   <!-- Dashboard de Inadimplência -->

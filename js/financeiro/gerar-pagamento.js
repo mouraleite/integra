@@ -1832,13 +1832,18 @@ const GerarPagamentoApp = {
         : "";
       return `<div class="gp-conf" role="status">
         <span class="loading-spinner gp-conf-spin"></span>
-        <div><strong>Conferindo pagamentos e notas em segundo plano.</strong> <span id="gp-conf-contagem">${v.feitos} de ${v.total}.${falha}</span></div>
+        <div><strong>Conferindo pagamentos e notas em segundo plano.</strong> <span id="gp-conf-contagem">${v.feitos} de ${v.total}.${falha}</span>${v.reaproveitados ? ` <span class="gp-conf-pre">${v.reaproveitados} já conferido(s) às 7h; aqui só os novos ou alterados.</span>` : ""}</div>
       </div>`;
     }
     if (v.falhas) {
       return `<div class="gp-conf is-erro" role="alert">
         <i data-lucide="alert-triangle" style="width:16px;height:16px;flex:none;"></i>
         <div><strong>${v.falhas} título(s) ficaram sem conferência.</strong> ${v.limite ? "O Sienge limitou as consultas (429). " : ""}Busque os títulos de novo para tentar outra vez. O que está como Não conferido não está mais rodando.</div>
+      </div>`;
+    }
+    if (v.reaproveitados) {
+      return `<div class="gp-conf" role="status"><i data-lucide="check-circle-2" style="width:16px;height:16px;flex:none;"></i>
+        <div><strong>${v.reaproveitados} título(s) conferido(s) às 7h</strong> e sem alteração no Sienge desde então.${v.total ? ` ${v.total} novo(s) ou alterado(s) conferido(s) agora.` : ""}</div>
       </div>`;
     }
     return "";
@@ -1910,7 +1915,26 @@ const GerarPagamentoApp = {
       return noDia && (!emp || String(r.companyId || "") === emp);
     };
     chaves.sort((a, b) => (naTela(a) ? 0 : 1) - (naTela(b) ? 0 : 1));
-    s.validacao = { feitos: 0, total: chaves.length, rodando: chaves.length > 0, falhas: 0, limite: false };
+    // 18/12/2026: pré-conferência das 7h (api/rotinas-telas.js?rotina=pagamento). O título igual ao das 7h (mesmo valor,
+    // vencimento, credor, documento e forma de pagamento no Sienge) usa a conferência de lá; só o criado ou alterado
+    // depois, e o que ficou sem conferência às 7h, é conferido agora.
+    let reaproveitados = 0;
+    if (!this._servidor && chaves.length) {
+      const pre = await this.lerPreconferencia();
+      if (gen !== s.gen) return;
+      if (pre) {
+        for (let i = chaves.length - 1; i >= 0; i--) {
+          const k = chaves[i];
+          const item = pre.itens[k];
+          if (!item || !item.pag || item.sig !== this.assinaturaPre(k)) continue;
+          s.pagInfo[k] = JSON.parse(JSON.stringify(item.pag));
+          this.aplicarCheckNaSelecao(k, s.pagInfo[k].check);
+          chaves.splice(i, 1);
+          reaproveitados += 1;
+        }
+      }
+    }
+    s.validacao = { feitos: 0, total: chaves.length, rodando: chaves.length > 0, falhas: 0, limite: false, reaproveitados };
     if (chaves.length) this.paintTitulos();
     let ultima = 0;
     let pausaAte = 0;
@@ -2008,14 +2032,7 @@ const GerarPagamentoApp = {
         await this.alertarBeneficiarioBoleto(check, payment, notaBenef, r.titulo, fiscal && fiscal.credorDoc);
         if (gen !== s.gen) return;
         s.pagInfo[chave] = { payment, check, fiscal, tipoSienge: forma.tipo || "", falha: !!(check && check.falhaConsulta) };
-        const soAntecipado = (check.antecipado || check.vencimentoPosterior) && check.nivel === "aviso" && !(check.erros || []).length
-          && (check.avisos || []).every((a) => /pagamento antecipado|boleto vence em/i.test(a));
-        const avisoLivre = check.nivel === "aviso" && !(check.erros || []).length && !this.avisoQueBloqueia(check, { chave });
-        if (!soAntecipado && !avisoLivre && ["erro", "aviso", "sem"].includes(check.nivel)) {
-          Object.keys(s.sel).forEach((k) => {
-            if (k.endsWith("|" + chave)) s.sel[k] = false;
-          });
-        }
+        this.aplicarCheckNaSelecao(chave, check);
         s.validacao.feitos += 1;
         pintar(chave);
       }
@@ -2026,6 +2043,66 @@ const GerarPagamentoApp = {
     this.reconciliarGuiasUnificadas();
     s.validacao.rodando = false;
     this.paintTitulos();
+  },
+
+  /** Título com erro ou aviso que bloqueia sai da seleção do lote (mesma regra da conferência). */
+  aplicarCheckNaSelecao(chave, check) {
+    if (!check) return;
+    const s = this.state;
+    const soAntecipado = (check.antecipado || check.vencimentoPosterior) && check.nivel === "aviso" && !(check.erros || []).length
+      && (check.avisos || []).every((a) => /pagamento antecipado|boleto vence em/i.test(a));
+    const avisoLivre = check.nivel === "aviso" && !(check.erros || []).length && !this.avisoQueBloqueia(check, { chave });
+    if (!soAntecipado && !avisoLivre && ["erro", "aviso", "sem"].includes(check.nivel)) {
+      Object.keys(s.sel).forEach((k) => {
+        if (k.endsWith("|" + chave)) s.sel[k] = false;
+      });
+    }
+  },
+
+  /* ---------- Pré-conferência das 7h (18/12/2026) ----------
+     A rotina do servidor roda esta mesma tela às 7h (lib/telas-servidor.js), confere os títulos do período padrão e
+     grava em configuracoes "gp_preconferencia/atual". Na busca do operador, o título com a mesma assinatura usa a
+     conferência das 7h. A leitura das parcelas no Sienge (lote já enviado, forma de pagamento) continua sendo feita na
+     hora, então título que entrou num lote depois das 7h nunca é oferecido de novo. */
+  PRE_COLECAO: "gp_preconferencia",
+  PRE_ID: "atual",
+
+  assinaturaPre(chave) {
+    const t = this.resumoTitulo(chave);
+    if (!t) return "";
+    const r = t.rows[0];
+    const f = this.state.formaSienge[chave] || {};
+    const c2 = (v) => Math.round((Number(v) || 0) * 100);
+    return JSON.stringify([c2(t.aPagar), c2(t.valor), String(r.vencimento || "").slice(0, 10), String(r.credorId || ""), String(r.docId || ""),
+      String(r.docNome || ""), String(r.companyId || ""), String(f.tipo || ""), String(f.tipoId || ""), f.parcela || {}]);
+  },
+
+  async lerPreconferencia() {
+    const D = window.DadosNucleo;
+    if (!D || typeof D.lerConfig !== "function") return null;
+    try {
+      const snap = await D.lerConfig(this.PRE_ID, this.PRE_COLECAO);
+      let v = snap && snap.exists && snap.exists() ? snap.data() : null;
+      if (typeof v === "string") v = JSON.parse(v);
+      if (!v || v.dia !== this.iso(new Date()) || !v.itens) return null;
+      return v;
+    } catch (e) {
+      console.warn("[Gerar Pagamento] pré-conferência", e);
+      return null;
+    }
+  },
+
+  /** Só o servidor: monta a pré-conferência com o que foi conferido sem falha. */
+  montarPreconferencia() {
+    const s = this.state;
+    const itens = {};
+    Object.keys(s.pagInfo || {}).forEach((k) => {
+      const p = s.pagInfo[k];
+      if (!p || p.falha || !p.check || p.check.falhaConsulta || (p.fiscal && p.fiscal.falhaConsulta)) return;
+      const sig = this.assinaturaPre(k);
+      if (sig) itens[k] = { sig, pag: p };
+    });
+    return { dia: this.iso(new Date()), em: new Date().toISOString(), periodo: { start: s.startDate, end: s.endDate }, itens };
   },
 
   /** CSLL e IRPJ da mesma empresa saem numa guia só. O código traz a soma, não o valor de cada título. */
@@ -3239,7 +3316,8 @@ const GerarPagamentoApp = {
   lotesPendentesSienge() {
     return (this.state.lotes || []).filter((l) => {
       const st = (l.sienge && l.sienge.status) || "pendente";
-      return !l.sienge || st === "pendente" || st === "erro" || st === "gerado";
+      // 18/12/2026: o robô só gera. Lote já "gerado" no Sienge não volta para a fila (a autorização é do operador).
+      return !l.sienge || st === "pendente" || st === "erro";
     });
   },
 
@@ -3254,7 +3332,7 @@ const GerarPagamentoApp = {
     if (!grupos.length) {
       const pendentes = this.lotesPendentesSienge().filter((l) => !emp || String(l.empresaConta || l.empresa_conta || l.companyId || "") === emp || !String(l.empresaConta || l.empresa_conta || l.companyId || ""));
       if (pendentes.length) {
-        const pergunta = `Há ${pendentes.length} lote(s) salvos no Integra que ainda não fecharam no Sienge. Enviar e autorizar agora?`;
+        const pergunta = `Há ${pendentes.length} lote(s) salvos no Integra que ainda não foram criados no Sienge. Enviar agora?`;
         const okPend = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
         if (okPend) await this.enviarFila(pendentes);
         return;
@@ -3336,6 +3414,7 @@ const GerarPagamentoApp = {
     try {
       const resp = await fetch(this.ROBO_URL + "/status", { method: "GET" });
       const r = await resp.json().catch(() => ({}));
+      this._roboSoGerar = !!(r && r.soGerar);
       return !!(r && r.fila);
     } catch (e) {
       return false;
@@ -3348,6 +3427,11 @@ const GerarPagamentoApp = {
     if (!lote) return false;
     const sg = lote.sienge || {};
     const erro = item.erro || "";
+    if (item.ok && item.etapa === "gerado") {
+      if (sg.status === "gerado" || sg.status === "aprovado") return false;
+      await this.registrarSienge(lote, "gerar", { ok: true, numeroSienge: item.numeroSienge }, { status: "gerado", numero: item.numeroSienge || "", geradoEm: new Date().toISOString(), geradoPor: this.usuarioAtual(), erro: "" });
+      return true;
+    }
     if (item.ok) {
       if (sg.status === "aprovado") return false;
       if (sg.status !== "gerado") {
@@ -3416,15 +3500,27 @@ const GerarPagamentoApp = {
     const s = this.state;
     s.gerandoLote = "fila";
     s.roboLote = "fila";
-    s.roboMsg = `O robô está no Sienge com ${lotes.length} lote(s). Depois de salvar um, começa o seguinte.`;
+    s.roboMsg = `O robô está na Programação de Pagamento com ${lotes.length} lote(s): Salvar → Limpar → próximo.`;
     this.paintTitulos();
     this.pintarRoboMsg();
     lotes.forEach((l) => this.completarLote(l));
-    if (await this.roboTemFila()) {
+    const temFila = await this.roboTemFila();
+    if (temFila && !this._roboSoGerar) {
+      // Robô de antes de 18/12 (v14): ainda tenta autorizar depois de cada lote e trava. Só envia depois de atualizar.
+      s.gerandoLote = "";
+      s.roboLote = "";
+      s.roboMsg = this.baixarInstaladorUmaVez()
+        ? "O robô deste computador precisa ser atualizado (agora ele só gera os lotes, sem sair da Programação de Pagamento). A atualização foi baixada: abra o arquivo \"Ligar robo do Sienge\", espere aparecer LIGADO e clique de novo em gerar. Os lotes ficaram salvos no Integra."
+        : "O robô deste computador ainda é o antigo. Abra o arquivo \"Ligar robo do Sienge\" baixado, espere aparecer LIGADO e tente de novo. Os lotes ficaram salvos no Integra.";
+      this.paintTitulos();
+      this.pintarRoboMsg();
+      return;
+    }
+    if (temFila) {
       const acompanhamento = setInterval(() => { this.puxarAndamento(); }, 3000);
       let r;
       try {
-        r = await this.roboChamar("/lotes/fila", { lotes });
+        r = await this.roboChamar("/lotes/fila", { lotes, soGerar: true });
       } finally {
         clearInterval(acompanhamento);
       }
@@ -3448,7 +3544,8 @@ const GerarPagamentoApp = {
         this.pintarRoboMsg();
         const falhas = lista.filter((x) => !x.ok);
         if (!lista.length && r.erro) alert(r.erro);
-        else if (falhas.length) alert("Estes lotes não fecharam no Sienge. Os outros da fila seguiram na mesma sessão.\n\n" + falhas.map((f) => "• " + (f.numeroSienge ? "nº " + f.numeroSienge + " · " : "") + (f.erro || "falha")).join("\n"));
+        else if (falhas.length) alert("Estes lotes não foram criados no Sienge. Os outros da fila seguiram na mesma tela.\n\n" + falhas.map((f) => "• " + (f.numeroSienge ? "nº " + f.numeroSienge + " · " : "") + (f.erro || "falha")).join("\n"));
+        else if (lista.length) alert(`${lista.length} lote(s) criado(s) no Sienge. Falta autorizar: no Sienge (Autorização de Pagamento) ou no botão Autorizar lote de cada um.`);
         return;
       }
     }
@@ -3464,7 +3561,7 @@ const GerarPagamentoApp = {
     for (let i = 0; i < lotes.length; i++) {
       const lote = lotes[i];
       s.roboLote = "";
-      s.roboMsg = `Gerando lote ${i + 1} de ${lotes.length} no Sienge…`;
+      s.roboMsg = `Gerando lote ${i + 1} de ${lotes.length} no Sienge (Salvar → Limpar → próximo)…`;
       this.paintTitulos();
       this.pintarRoboMsg();
       const passou = await this.enviarAoSienge(lote.id);
@@ -3477,7 +3574,7 @@ const GerarPagamentoApp = {
     this.paintTitulos();
     this.pintarRoboMsg();
     if (falhas.length) {
-      alert(`${ok} lote(s) gerado(s). Estes não fecharam no Sienge:\n\n` + falhas.map((id) => "• " + id).join("\n"));
+      alert(`${ok} lote(s) criado(s). Estes não foram criados no Sienge:\n\n` + falhas.map((id) => "• " + id).join("\n"));
     }
   },
 
@@ -3521,7 +3618,7 @@ const GerarPagamentoApp = {
       : "";
     const transferencias = this.transferenciasDe(itens);
     if (!silencioso) {
-      const pergunta = `Gerar e autorizar o lote do dia ${this.dataBr(g.dia)} com ${itens.length} título(s), total de ${this.money(total)}, pela conta ${this.contaLabel(g.conta)}?\n\nData da baixa no banco: ${this.dataBr(baixa)}. O robô cria o lote no Sienge, grava a autorização e gera o arquivo de contas a pagar, no mesmo passo.${alerta}${this.textoTransferencias(transferencias)}`;
+      const pergunta = `Gerar o lote do dia ${this.dataBr(g.dia)} com ${itens.length} título(s), total de ${this.money(total)}, pela conta ${this.contaLabel(g.conta)}?\n\nData da baixa no banco: ${this.dataBr(baixa)}. O robô cria o lote na Programação de Pagamento do Sienge. A autorização fica com você (no Sienge ou no botão Autorizar lote).${alerta}${this.textoTransferencias(transferencias)}`;
       const okConf = typeof window.mouraConfirm === "function" ? await window.mouraConfirm(pergunta) : confirm(pergunta);
       if (!okConf) {
         s.gerandoLote = "";
@@ -3910,8 +4007,7 @@ const GerarPagamentoApp = {
     const lote = s.lotes.find((l) => l.id === id);
     if (!lote || s.roboLote) return false;
     const sg = lote.sienge || {};
-    if (sg.status === "aprovado") return true;
-    if (sg.status === "gerado") return await this.aprovarNoSienge(id, { confirmar: false });
+    if (sg.status === "aprovado" || sg.status === "gerado") return true;
     const ocupados = (lote.itens || []).filter((i) => {
       const k = this.chaveTitulo(i.titulo, i.parcela);
       return s.loteSienge[k] || this.loteIntegraDe(k);
@@ -3940,11 +4036,9 @@ const GerarPagamentoApp = {
       alert(`O robô não conseguiu criar o lote ${id} no Sienge:\n\n${r.erro || "Falha no robô."}`);
       return false;
     }
-    if (!this.podeAprovar()) {
-      alert(`Lote ${id} criado no Sienge. Falta autorizar: este usuário não tem Gerar Pagamento · editar.`);
-      return false;
-    }
-    return await this.aprovarNoSienge(id, { confirmar: false });
+    // 18/12/2026: o robô só gera e fica na Programação de Pagamento. A autorização é do operador.
+    if (!this.state.gerandoLote) alert(`Lote ${id} criado no Sienge${r.numeroSienge ? " (nº " + r.numeroSienge + ")" : ""}. Falta autorizar: no Sienge ou no botão Autorizar lote.`);
+    return true;
   },
 
   async aprovarNoSienge(id, opts) {
@@ -3998,7 +4092,7 @@ const GerarPagamentoApp = {
     const sg = l.sienge || {};
     if (this.state.roboLote) return "";
     if (!l.sienge || sg.status === "pendente" || sg.status === "erro") {
-      return `<button type="button" class="btn btn-sm btn-primary" onclick="GerarPagamentoApp.enviarAoSienge('${this.esc(l.id)}')" title="Cria o lote no Sienge, grava a autorização e gera o arquivo de contas a pagar"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar e autorizar</button>`;
+      return `<button type="button" class="btn btn-sm btn-primary" onclick="GerarPagamentoApp.enviarAoSienge('${this.esc(l.id)}')" title="O robô cria o lote na Programação de Pagamento do Sienge (a autorização fica com o operador)"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar ao Sienge</button>`;
     }
     if (sg.status === "gerado" && this.podeAprovar()) {
       return `<button type="button" class="btn btn-sm btn-primary" onclick="GerarPagamentoApp.aprovarNoSienge('${this.esc(l.id)}')" title="Grava a autorização do lote no Sienge e gera o arquivo de contas a pagar"><i data-lucide="badge-check" style="width:14px;height:14px;"></i> Autorizar lote</button>`;

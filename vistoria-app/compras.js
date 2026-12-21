@@ -1,5 +1,8 @@
 /*
  * Integra no celular › Compras.
+ * 18/12/2026: prazo de pagamento pelas notas PAGAS no mês escolhido (dias da emissão até o pagamento de cada parcela,
+ * média ponderada pelo valor; IND().pagasNoMes). Contas a pagar separadas por empresa; tocar no título abre os
+ * detalhes (Sienge /bills) e o botão Ver anexos usa o visualizador do app (IntegraCelularMkt.verNota).
  * 11/12/2026: a tela inicial ficou enxuta: pendências da área (títulos a pagar vencidos e que vencem em 7 dias)
  * e os prazos das notas do mês (NFE/NFS/NFJ: emissão → lançamento, emissão → 1º pagamento e as pagas antes do
  * mínimo de 7 dias úteis, com filtro por credor). Cálculo em /js/compras/compras-indicadores.js (o mesmo do
@@ -32,7 +35,7 @@
     const h = new Date();
     return { ini: ymd(new Date(h.getFullYear(), h.getMonth() - 1, 1)), fim: ymd(new Date(h.getFullYear(), h.getMonth() + 2, 0)) };
   }
-  const est = { periodo: periodoPadrao(), raiz: null, carregando: false, erro: "", pedidos: null, em: 0, faixa: "", fObra: "", fForn: "", busca: "", aberto: "", itens: {}, nomes: { obra: {}, forn: {} }, mostrar: 30, vista: "inicio" };
+  const est = { periodo: periodoPadrao(), raiz: null, carregando: false, erro: "", pedidos: null, em: 0, faixa: "", fObra: "", fForn: "", busca: "", aberto: "", itens: {}, nomes: { obra: {}, forn: {}, emp: {} }, mostrar: 30, vista: "inicio" };
 
   const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const int = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
@@ -106,7 +109,7 @@
   }
 
   function lerNomes() {
-    try { const c = JSON.parse(localStorage.getItem(CHAVE_NOMES) || "null"); if (c && c.obra && c.forn) est.nomes = c; } catch (e) {}
+    try { const c = JSON.parse(localStorage.getItem(CHAVE_NOMES) || "null"); if (c && c.obra && c.forn) est.nomes = Object.assign({ emp: {} }, c); } catch (e) {}
   }
   function guardarNomes() { try { localStorage.setItem(CHAVE_NOMES, JSON.stringify(est.nomes)); } catch (e) {} }
 
@@ -325,8 +328,8 @@
 
   /* ================= Início: pendências da área + prazos das notas ================= */
   const IND = () => window.ComprasIndicadores;
-  const CHAVE_INI = "integra-celular-compras-inicio-v1";
-  const ini = { mes: ymd(new Date()).slice(0, 7), pol: null, prazo: null, carregando: false, erroInd: "", erroPend: "", docs: null, pend: null, em: 0, ver: "", credor: "" };
+  const CHAVE_INI = "integra-celular-compras-inicio-v2";
+  const ini = { mes: ymd(new Date()).slice(0, 7), pol: null, prazo: null, carregando: false, erroInd: "", erroPend: "", docs: null, pend: null, em: 0, ver: "", credor: "", emp: "" };
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const nomeMes = (ym) => MESES[Number(ym.slice(5, 7)) - 1] + "/" + ym.slice(0, 4);
   const dias1 = (n) => (n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " d");
@@ -372,22 +375,22 @@
     };
   }
 
-  /** Parcelas lançadas no mês: do cache do Integra quando está fresco; senão, do Sienge. */
+  /** 18/12/2026: parcelas PAGAS no mês (data de pagamento): do cache do Integra (compras_pagas_cache_v1, rotina das 7h)
+   *  quando está fresco (mês fechado: sempre; mês atual: 12 h); senão, do Sienge (selectionType=P). */
   async function parcelasDoMes(mes, forcar) {
     const atual = mes === ymd(new Date()).slice(0, 7);
+    const doMes = (r) => r && r.pago1 && r.pago1.slice(0, 7) === mes;
     if (!forcar) {
       try {
-        const s = await window.DadosNucleo.lerConfig(mes, "compras_dashboard_cache_v2");
+        const s = await window.DadosNucleo.lerConfig(mes, "compras_pagas_cache_v1");
         const d = s && s.exists() ? s.data() : null;
         const idade = d && d.em ? Date.now() - Date.parse(d.em) : Infinity;
-        if (d && d.payload && (!atual || idade < 12 * 3600e3)) {
-          return JSON.parse(d.payload || "[]").map(doCache).filter((r) => r && r.registered && r.registered.slice(0, 7) === mes);
-        }
+        if (d && d.payload && (!atual || idade < 12 * 3600e3)) return JSON.parse(d.payload || "[]").map(doCache).filter(doMes);
       } catch (e) {}
     }
     const fim = atual ? ymd(new Date()) : fimDoMes(mes);
-    const brutos = await outcome(IND().somarDias(mes + "-01", -120), fim, "I");
-    return IND().juntarParcelas(brutos.map(IND().linhaDoTitulo)).filter((r) => r && r.registered && r.registered.slice(0, 7) === mes);
+    const brutos = await outcome(mes + "-01", fim, "P");
+    return IND().juntarParcelas(brutos.map(IND().linhaDoTitulo)).filter(doMes);
   }
 
   async function carregarInicio(forcar) {
@@ -406,7 +409,7 @@
       const vis = deptos();
       const hoje = ymd(new Date());
       const [ind, pend] = await Promise.allSettled([
-        parcelasDoMes(ini.mes, forcar).then((p) => IND().documentos(p, ini.pol, ini.prazo).filter((d) => IND().noDepto(d, vis))),
+        parcelasDoMes(ini.mes, forcar).then((p) => IND().pagasNoMes(p, ini.mes, ini.pol, ini.prazo).filter((d) => IND().noDepto(d, vis))),
         outcome(IND().somarDias(hoje, -180), IND().somarDias(hoje, 7), "D").then((b) => {
           const linhas = IND().juntarParcelas(b.map(IND().linhaDoTitulo)).filter((r) => r && IND().noDepto(r, vis));
           return IND().emAberto(linhas, hoje, IND().somarDias(hoje, 7));
@@ -416,6 +419,7 @@
       if (pend.status === "fulfilled") ini.pend = pend.value; else { ini.pend = null; ini.erroPend = (pend.reason && pend.reason.message) || "Falha ao ler os títulos a pagar."; }
       ini.em = Date.now();
       if (ini.docs && ini.pend) { try { localStorage.setItem(chave, JSON.stringify({ em: ini.em, docs: ini.docs, pend: ini.pend })); } catch (e) {} }
+      if (ini.pend) completarEmpresas(ini.pend);
     } catch (e) {
       ini.erroInd = ini.erroPend = (e && e.message) || String(e);
     }
@@ -428,7 +432,7 @@
 
   function linhaTitulo(r) {
     const quando = r.vencida ? `há ${plural(-r.dias, "dia", "dias")}` : r.dias === 0 ? "hoje" : `em ${plural(r.dias, "dia", "dias")}`;
-    return `<div class="cx-it">
+    return `<div class="cx-it cx-toca" data-tit="${esc(r.id)}" role="button" tabindex="0">
       <span class="cx-dot ${r.vencida ? "ruim" : "aten"}"></span>
       <div class="cx-it-tx"><b>${esc(r.credor || "Credor não informado")}</b><small>${esc(r.doc)}${r.numero ? " " + esc(r.numero) : ""} · vence ${dataBr(r.due)}</small></div>
       <div class="cx-it-val"><b>${brlCurto(valorTit(r))}</b><small class="${r.vencida ? "ruim" : "aten"}">${r.vencida ? "venceu " : "vence "}${quando}</small></div>
@@ -469,7 +473,7 @@
       const tile = (id, rot, l, cls) => `<button type="button" class="cx-tile ${l.length ? cls : "zero"}${ini.ver === id ? " on" : ""}" data-ver="${id}">
           <span class="cx-tile-rot">${rot}</span><b>${brlCurto(soma(l))}</b><small>${l.length ? plural(l.length, "título", "títulos") : "nenhum título"}</small></button>`;
       blocoPend = `<div class="cx-tiles">${tile("vencidas", "Vencidas", venc, "ruim")}${tile("avencer", "Próximos 7 dias", avenc, "aten")}</div>
-        ${lista ? `<div class="cx-lista">${lista.slice(0, 60).map(linhaTitulo).join("") || `<p class="cx-vazio">Nenhum título aqui.</p>`}${lista.length > 60 ? `<p class="cx-vazio">+ ${int(lista.length - 60)} títulos</p>` : ""}</div>` : ""}`;
+        ${lista ? listaPorEmpresa(lista, soma) : ""}`;
     } else blocoPend = ini.carregando ? esqueleto : `<p class="cx-erro">${esc(ini.erroPend)}</p>`;
 
     // Prazos das notas
@@ -487,7 +491,7 @@
           : `<div class="cx-ok">Nenhuma nota paga antes do mínimo.</div>`}
         ${aberto && antes.length ? `<div class="cx-lista">
           ${credores.length > 1 ? `<select id="ci-credor" class="cx-sel"><option value="">Todos os credores (${credores.length})</option>${credores.map((c) => `<option value="${esc(c)}" ${c === ini.credor ? "selected" : ""}>${esc(c)} (${antes.filter((d) => (d.credor || "—") === c).length})</option>`).join("")}</select>` : ""}
-          ${vis.map((d) => `<div class="cx-it"><span class="cx-dot ruim"></span><div class="cx-it-tx"><b>${esc(d.credor || "—")}</b><small>${esc(d.grupo)} ${esc(d.numero || d.doc)} · lançada ${dataBr(d.registered)} · paga ${dataBr(d.pago1)}</small></div>
+          ${vis.map((d) => `<div class="cx-it cx-toca" data-tit="${esc(d.id)}" role="button" tabindex="0"><span class="cx-dot ruim"></span><div class="cx-it-tx"><b>${esc(d.credor || "—")}</b><small>${esc(d.grupo)} ${esc(d.numero || d.doc)} · emitida ${dataBr(d.issue)} · lançada ${dataBr(d.registered)} · paga ${dataBr(d.pago1)}</small></div>
             <div class="cx-it-val"><b>${brlCurto(d.valor)}</b><small class="ruim">${plural(d.diasAntes, "dia", "dias")} antes</small></div></div>`).join("")}
         </div>` : ""}`;
     } else blocoInd = ini.carregando ? esqueleto : `<p class="cx-erro">${esc(ini.erroInd)}</p>`;
@@ -500,7 +504,7 @@
         </div>
         <div class="cx-hero-num">
           <div><span>Em aberto até 7 dias</span><b>${ini.pend ? brlCurto(soma(pend)) : "—"}</b><small>${ini.pend ? plural(pend.length, "título", "títulos") : ""}</small></div>
-          <div><span>Notas em ${nomeMes(ini.mes)}</span><b>${ini.docs ? int(ini.docs.length) : "—"}</b><small>${ini.docs ? brlCurto(ini.docs.reduce((t, d) => t + (Number(d.valor) || 0), 0)) : ""}</small></div>
+          <div><span>Pagas em ${nomeMes(ini.mes)}</span><b>${ini.docs ? int(ini.docs.length) : "—"}</b><small>${ini.docs ? brlCurto(ini.docs.reduce((t, d) => t + (Number(d.valor) || 0), 0)) : ""}</small></div>
         </div>
         <div class="cx-hero-rod">${ini.carregando ? "Atualizando com o Sienge…" : hora ? "Atualizado às " + hora : ""}</div>
       </div>
@@ -511,7 +515,7 @@
       </section>
 
       <section class="cx-sec">
-        <div class="cx-sec-h"><div><b>Prazo de pagamento das notas</b><small>PMP: média de dias entre os pagamentos das parcelas</small></div>
+        <div class="cx-sec-h"><div><b>Prazo de pagamento das notas</b><small>Notas pagas em ${nomeMes(ini.mes)} · dias da emissão até o pagamento</small></div>
           <select id="ci-mes" class="cx-mes">${mesesOpc.map((m) => `<option value="${m}" ${m === ini.mes ? "selected" : ""}>${nomeMes(m)}</option>`).join("")}</select></div>
         ${blocoInd}
       </section>
@@ -520,7 +524,7 @@
       <button type="button" class="cx-link" id="ci-pedidos"><span class="cx-link-ic">📦</span><span class="cx-link-tx"><b>Pedidos de compra sem nota</b><small>Autorizados e ainda não atendidos</small></span><i>›</i></button>
 
       <details class="cx-regra"><summary>Como é calculado</summary>
-        Notas lançadas no Sienge no mês escolhido. A barra mostra o PMP (prazo médio de pagamento): na 1ª parcela conta da emissão da nota até o pagamento; nas demais, do pagamento da parcela anterior até o pagamento da parcela; soma os intervalos e divide pelo nº de parcelas pagas (média ponderada pelo valor das notas); o traço é o prazo da política (${ini.pol ? `NFE ${ini.pol.grupos.NFE.prazo}, NFS ${ini.pol.grupos.NFS.prazo} e NFJ ${ini.pol.grupos.NFJ.prazo} dias` : "NFE 30, NFS 15 e NFJ 15 dias"}): verde quando paga no prazo da política, laranja quando paga antes. "Antes do mínimo" = pago antes do calendário de Compras › Configurações. Contas a pagar = títulos sem pagamento, vencidos ou vencendo nos próximos 7 dias.
+        O mês escolhido é o mês do pagamento: entram as parcelas pagas nesse mês, de notas emitidas em qualquer data. A barra mostra o PMP (prazo médio de pagamento): para cada parcela paga no mês, os dias corridos da emissão da nota até o pagamento, em média ponderada pelo valor pago; o traço é o prazo da política (${ini.pol ? `NFE ${ini.pol.grupos.NFE.prazo}, NFS ${ini.pol.grupos.NFS.prazo} e NFJ ${ini.pol.grupos.NFJ.prazo} dias` : "NFE 30, NFS 15 e NFJ 15 dias"}): verde quando paga no prazo da política, laranja quando paga antes. "Antes do mínimo" = parcela paga no mês antes do calendário de Compras › Configurações (contado do lançamento). Contas a pagar = títulos sem pagamento, vencidos ou vencendo nos próximos 7 dias, separados por empresa; toque no título para ver os detalhes e os anexos.
       </details>`;
 
     raiz.querySelector("#ci-atualizar").onclick = () => carregarInicio(true);
@@ -531,6 +535,97 @@
     raiz.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => { const v = b.getAttribute("data-ver"); ini.ver = ini.ver === v ? "" : v; pintar(); }; });
     const cr = raiz.querySelector("#ci-credor");
     if (cr) cr.onchange = () => { ini.credor = cr.value; pintar(); };
+    const ce = raiz.querySelector("#ci-emp");
+    if (ce) ce.onchange = () => { ini.emp = ce.value; pintar(); };
+    raiz.querySelectorAll("[data-tit]").forEach((el) => {
+      const abre = () => {
+        const id = el.getAttribute("data-tit");
+        const r = (ini.pend || []).find((x) => String(x.id) === id) || (ini.docs || []).find((x) => String(x.id) === id) || {};
+        abrirTitulo(id, r);
+      };
+      el.onclick = abre;
+      el.onkeydown = (e) => { if (e.key === "Enter") abre(); };
+    });
+  }
+
+  /* ---------- 18/12/2026: Contas a pagar por empresa ---------- */
+  const nomeEmp = (r) => r.empresaNome || est.nomes.emp[r.empresa] || (r.empresa ? "Empresa " + r.empresa : "Sem empresa");
+  async function completarEmpresas(linhas) {
+    const ids = [...new Set((linhas || []).filter((r) => r.empresa && !r.empresaNome && !est.nomes.emp[r.empresa]).map((r) => r.empresa))];
+    if (!ids.length) return;
+    for (const id of ids) {
+      try {
+        const c = await get(`/companies/${encodeURIComponent(id)}`, 2);
+        est.nomes.emp[id] = String((c && (c.name || c.tradeName)) || "Empresa " + id).trim();
+      } catch (e) { est.nomes.emp[id] = "Empresa " + id; }
+    }
+    guardarNomes();
+    if (est.vista === "inicio") pintar();
+  }
+  function listaPorEmpresa(lista, soma) {
+    const grupos = new Map();
+    lista.forEach((r) => { const k = String(r.empresa || ""); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(r); });
+    const todos = [...grupos.entries()].map(([k, l]) => ({ k, nome: nomeEmp(l[0]), l, total: soma(l) })).sort((a, b) => b.total - a.total);
+    if (ini.emp && !grupos.has(ini.emp)) ini.emp = "";
+    const vis = ini.emp ? todos.filter((g) => g.k === ini.emp) : todos;
+    const sel = todos.length > 1
+      ? `<select id="ci-emp" class="cx-sel"><option value="">Todas as empresas (${todos.length})</option>${todos.map((g) => `<option value="${esc(g.k)}" ${g.k === ini.emp ? "selected" : ""}>${esc(g.nome)} (${g.l.length})</option>`).join("")}</select>` : "";
+    if (!lista.length) return `<div class="cx-lista"><p class="cx-vazio">Nenhum título aqui.</p></div>`;
+    return `<div class="cx-lista">${sel}${vis.map((g) => `<div class="cx-emp"><b>${esc(g.nome)}</b><small>${plural(g.l.length, "título", "títulos")} · ${brlCurto(g.total)}</small></div>
+      ${g.l.slice(0, 40).map(linhaTitulo).join("")}${g.l.length > 40 ? `<p class="cx-vazio">+ ${int(g.l.length - 40)} títulos desta empresa</p>` : ""}`).join("")}</div>`;
+  }
+
+  /* ---------- 18/12/2026: detalhe do título a pagar (só leitura) ---------- */
+  function fecharTitulo() { const f = document.getElementById("cx-folha"); if (f) f.remove(); document.body.classList.remove("cx-folha-aberta"); }
+  async function abrirTitulo(id, r) {
+    fecharTitulo();
+    const tid = String(id || "").replace(/\D/g, "");
+    if (!tid) return;
+    const f = document.createElement("div");
+    f.id = "cx-folha"; f.className = "cx-folha";
+    const nomeArq = [r.doc, r.numero].filter(Boolean).join(" ") + (r.credor ? " - " + r.credor : "");
+    f.innerHTML = `<div class="cx-folha-box" role="dialog" aria-modal="true">
+      <div class="cx-folha-top"><div><small>Título ${esc(tid)}</small><b>${esc(r.credor || "Título a pagar")}</b></div><button type="button" class="cx-folha-x">Fechar</button></div>
+      <div class="cx-folha-corpo"><div class="carregando"><div class="giro"></div>Lendo o título no Sienge…</div></div>
+      <div class="cx-folha-rod"><button type="button" class="cx-folha-anexos">📎 Ver anexos</button></div></div>`;
+    document.body.appendChild(f); document.body.classList.add("cx-folha-aberta");
+    f.querySelector(".cx-folha-x").onclick = fecharTitulo;
+    f.onclick = (e) => { if (e.target === f) fecharTitulo(); };
+    f.querySelector(".cx-folha-anexos").onclick = () => {
+      if (window.IntegraCelularMkt && typeof window.IntegraCelularMkt.verNota === "function") window.IntegraCelularMkt.verNota(tid, nomeArq || "Título " + tid);
+      else alert("O visualizador de anexos não carregou. Atualize o app.");
+    };
+    const enc = encodeURIComponent(tid);
+    const [bill, inst, aprop] = await Promise.all([
+      get("/bills/" + enc, 2).catch(() => null),
+      get("/bills/" + enc + "/installments?limit=200", 2).catch(() => null),
+      get("/bills/" + enc + "/budget-categories", 2).catch(() => null)
+    ]);
+    if (!document.body.contains(f)) return;
+    const corpo = f.querySelector(".cx-folha-corpo");
+    if (!bill) { corpo.innerHTML = `<p class="cx-erro">Não foi possível ler o título ${esc(tid)} no Sienge agora. Feche e tente de novo.</p>`; return; }
+    const empId = bill.debtorId != null ? String(bill.debtorId) : String(r.empresa || "");
+    let emp = r.empresaNome || est.nomes.emp[empId] || "";
+    if (!emp && empId) { try { const c = await get("/companies/" + encodeURIComponent(empId), 1); emp = String((c && (c.name || c.tradeName)) || ""); if (emp) { est.nomes.emp[empId] = emp; guardarNomes(); } } catch (e) {} }
+    const parc = lista(inst).slice().sort((a, b) => (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0));
+    const hoje = ymd(new Date());
+    const semAc = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const sitDe = (p) => { const s = semAc(p.situation); return /parcial/.test(s) ? ["Parcial", "aten"] : (!/nao pag|aberto/.test(s) && /pag/.test(s)) ? ["Paga", "bom"] : String(p.dueDate || "") < hoje ? ["Vencida", "ruim"] : ["A vencer", "aten"]; };
+    const total = Number(bill.totalInvoiceAmount) || parc.reduce((t, p) => t + (Number(p.amount) || 0), 0);
+    const campo = (rot, val) => `<div class="cx-fc"><span>${rot}</span><b>${val || "—"}</b></div>`;
+    const ap = lista(aprop);
+    corpo.innerHTML = `<div class="cx-fg">
+        ${campo("Empresa", esc((empId ? empId + " - " : "") + (emp || "")))}
+        ${campo("Documento", esc([bill.documentIdentificationId, bill.documentNumber].filter(Boolean).join(" ")))}
+        ${campo("Emissão", dataBr(String(bill.issueDate || "").slice(0, 10)))}
+        ${campo("Lançamento", dataBr(String(bill.registeredDate || r.registered || "").slice(0, 10)))}
+        ${campo("Valor total", brl(total))}
+        ${campo("Parcelas", String(bill.installmentsNumber || parc.length || "—"))}
+      </div>
+      ${bill.notes ? `<p class="cx-fobs">${esc(bill.notes)}</p>` : ""}
+      <h5 class="cx-fh">Parcelas</h5>
+      ${parc.length ? `<div class="cx-lista">${parc.map((p) => { const [t, c] = sitDe(p); return `<div class="cx-it"><span class="cx-dot ${c}"></span><div class="cx-it-tx"><b>Parcela ${esc(p.installmentNumber || "—")}</b><small>vence ${dataBr(String(p.dueDate || "").slice(0, 10))}${p.paymentType ? " · " + esc(p.paymentType) : ""}</small></div><div class="cx-it-val"><b>${brl(p.amount)}</b><small class="${c}">${t}</small></div></div>`; }).join("")}</div>` : `<p class="cx-vazio">Sem parcelas.</p>`}
+      ${ap.length ? `<h5 class="cx-fh">Apropriação</h5><div class="cx-lista">${ap.map((a) => `<div class="cx-it"><div class="cx-it-tx"><b>Centro de custo ${esc(a.costCenterId)}</b><small>Plano financeiro ${esc(a.paymentCategoriesId || a.financialCategoryId || "—")}</small></div><div class="cx-it-val"><b>${brl(total * (Number(a.percentage) || 0) / 100)}</b><small>${(Number(a.percentage) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%</small></div></div>`).join("")}</div>` : ""}`;
   }
 
   // 15/12/2026: aprovar pedidos de compra e medições (rota /api/aprovacoes; o servidor confere as obras do aprovador).

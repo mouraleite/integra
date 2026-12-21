@@ -35,7 +35,10 @@
     // 10/12/2026: carteira ("" todas, "i" cobrança interna, "s" sub judice) e ficha do cliente (NEX, construção,
     // extrato, pedidos de informação ao operador).
     carteira: "", ficha: {}, topico: "", consulta: null, pedindo: "", enviando: false, meusPedidos: null, pedAberto: "", ordemEmp: "pct", ordemCli: "valor", busca: "", cliAberto: "", mostrar: 20, mostrarEmp: 15 };
-  try { est.quitados = localStorage.getItem(CHAVE_QUIT) === "1"; est.aging = localStorage.getItem(CHAVE_AGING) || ""; } catch (e) {}
+  // 19/12/2026: "Ver por" (empreendimento ou tempo de atraso) lembrado no aparelho; ficha do cliente em página própria.
+  const CHAVE_VER = "integra-celular-cobranca-ver";
+  est.ver = "emp"; est.fichaK = "";
+  try { est.quitados = localStorage.getItem(CHAVE_QUIT) === "1"; est.aging = localStorage.getItem(CHAVE_AGING) || ""; est.ver = localStorage.getItem(CHAVE_VER) === "faixa" ? "faixa" : "emp"; } catch (e) {}
   if (!FILTROS_AGING.some((f) => f.id === est.aging)) est.aging = "";
   const nomeSj = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
   const CARTEIRAS = [{ id: "", nome: "Todas" }, { id: "i", nome: "Cobrança interna" }, { id: "s", nome: "Sub judice" }];
@@ -82,7 +85,7 @@
     pintar();
     try {
       est.dados = await lerDados();
-      est.hist = null;
+      est.hist = null; est.meta = null; est.metaErro = "";
     } catch (e) {
       est.erro = (e && e.message) || String(e);
     }
@@ -124,7 +127,7 @@
       const hoje = hojeIso();
       const emp = {};
       const E = (id, nome) => {
-        const e = emp[id] || (emp[id] = { id, nome: "", contratos: 0, inad: 0, recebido: 0, recebidoQuit: 0, recebidoDist: 0, distratosMes: 0, atraso: 0, faixas: {} });
+        const e = emp[id] || (emp[id] = { id, nome: "", contratos: 0, inad: 0, recebido: 0, recebidoQuit: 0, recebidoQuitMes: 0, recebidoDist: 0, distratosMes: 0, atraso: 0, faixas: {} });
         if (nome && !e.nome) e.nome = String(nome).trim();
         return e;
       };
@@ -145,7 +148,10 @@
         const k = chaveContrato(r);
         if (!k || vq.has(k) || vistos.has(k)) return;
         vq.add(k);
-        E(String(r.enterprise_id), r.enterprise_name).recebidoQuit += num(r.received_amount);
+        const eq = E(String(r.enterprise_id), r.enterprise_name);
+        eq.recebidoQuit += num(r.received_amount);
+        // 20/12/2026 (Meta 2026): quitados no mês atual entram na base do valor só neste mês.
+        if (String(r.quitacao_date || "").slice(0, 7) === hoje.slice(0, 7)) eq.recebidoQuitMes += num(r.received_amount);
         if (r.quitacao_date) quitDatas.push(String(r.quitacao_date).slice(0, 10));
       });
       // Distratados no mês corrente: o recebido deles entra no denominador só neste mês.
@@ -200,7 +206,99 @@
     t.sj = { n: 0, v: 0 }; t.int = { n: 0, v: 0 };
     D.clientes.forEach((c) => { const o = c.sj ? t.sj : t.int; o.n++; o.v += c.valor; });
     t.em = D.em || "";
+    try {
+      const M = await lerMeta();
+      const u = M && M.pts.filter((p) => p.valor != null || p.contratos != null).slice(-1)[0];
+      if (u) t.meta = { mes: u.mes, parcial: u.parcial, valor: u.valor, contratos: u.contratos, fv: u.fv, fc: u.fc };
+    } catch (e) { /* a home segue sem a meta */ }
     return t;
+  }
+
+  /* 20/12/2026: Meta de inadimplência 2026 (regra em js/cobranca/meta-inad.js). Jun a nov/2026 = números oficiais do
+     e-mail "Resultado inadimplência"; meses fechados depois = snapshot do fechamento (extra.meta2026, gravado pelo
+     servidor no 2º dia útil); mês atual = até hoje, com o último snapshot (aging 31+) e a carteira desta tela. */
+  const MES_ABR = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const rotMes = (m) => MES_ABR[Number(m.slice(5, 7)) - 1] + "/" + m.slice(2, 4);
+  let lendoMeta = null;
+  function lerMeta() {
+    if (est.meta && est.dados && est.meta.lidoEm >= est.dados.lidoEm) return Promise.resolve(est.meta);
+    if (!lendoMeta) lendoMeta = lerMetaAgora().then((m) => { est.meta = m; return m; }).finally(() => { lendoMeta = null; });
+    return lendoMeta;
+  }
+  async function lerMetaAgora() {
+    const MI = window.IntegraMetaInad;
+    if (!MI) throw new Error("regra da meta não carregada");
+    const sb = await supa();
+    if (!est.dados) est.dados = await lerDados();
+    const D = est.dados;
+    const [cfgR, fechR, ultR] = await Promise.all([
+      sb.from("configuracoes").select("valor").eq("chave", "cobranca/meta_2026").maybeSingle(),
+      sb.from("inadimplencia_snapshots").select("date, extra").eq("is_month_close", true).gte("date", "2026-07-01").order("date", { ascending: true }),
+      sb.from("inadimplencia_snapshots").select("date, data_json").order("date", { ascending: false }).limit(1)
+    ].map((p) => Promise.resolve(p).catch(() => ({ data: null }))));
+    let cfgBruta = cfgR && cfgR.data && cfgR.data.valor;
+    if (typeof cfgBruta === "string") { try { cfgBruta = JSON.parse(cfgBruta); } catch (e) { cfgBruta = null; } }
+    const cfg = MI.config(cfgBruta);
+    const fech = {};
+    ((fechR && fechR.data) || []).forEach((s) => { const m = s.extra && s.extra.meta2026; if (m && m.fechamento && m.mes) fech[m.mes] = m; });
+    const ult = ultR && Array.isArray(ultR.data) ? ultR.data[0] : null;
+    let dj = ult && ult.data_json;
+    if (typeof dj === "string") { try { dj = JSON.parse(dj); } catch (e) { dj = null; } }
+    const mesAtual = D.hoje.slice(0, 7);
+    const agora = dj ? MI.calcular({ companies: dj.companies, cfg: cfgBruta,
+      emp: D.emp.map((e) => ({ id: e.id, ativos: e.contratos, recebido: e.recebido, recebidoQuitMes: e.recebidoQuitMes, recebidoDistMes: e.recebidoDist })) }) : null;
+    const pts = MI.meses(cfg.inicio, mesAtual).map((m) => {
+      const of = cfg.oficial[m], f = fech[m];
+      let p;
+      if (of) p = { mes: m, valor: num(of.valor), contratos: num(of.contratos), fonte: "oficial" };
+      else if (f) p = { mes: m, valor: f.valor.pct, contratos: f.contratos.pct, fonte: "fechamento", det: f };
+      else if (m === mesAtual && agora) p = { mes: m, valor: agora.valor.pct, contratos: agora.contratos.pct, fonte: "hoje", parcial: true, det: agora, snap: String(ult.date || "").slice(0, 10) };
+      else p = { mes: m, valor: null, contratos: null, fonte: "sem" };
+      p.fv = MI.faixa(p.valor, cfg.linhas.valor);
+      p.fc = MI.faixa(p.contratos, cfg.linhas.contratos);
+      return p;
+    });
+    return { lidoEm: Date.now(), cfg, pts };
+  }
+  const COR_FAIXA = { "120": "#1b8253", "100": "#1b8253", "80": "#f59e0b", fora: "#dc2626", "": "#94a3b8" };
+  const pct2 = (v) => (v == null ? "—" : num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%");
+  function htmlMeta() {
+    const MI = window.IntegraMetaInad, G = window.IntegraCelularGraf;
+    if (!MI || !G || !G.barrasMeta) return "";
+    if (!est.meta) {
+      if (!lendoMeta && !est.metaErro) setTimeout(() => lerMeta().then(pintar, (e) => { est.metaErro = (e && e.message) || String(e); pintar(); }), 0);
+      return `<div class="card"><div class="vd-tit">🎯 Meta de inadimplência 2026</div><p class="m2-sub">${est.metaErro ? esc("Meta indisponível: " + est.metaErro) : "Calculando…"}</p></div>`;
+    }
+    const M = est.meta, L = M.cfg.linhas;
+    const linhas = (k) => [
+      { v: L[k].c80, cor: "#f59e0b", rot: "80%", traco: true },
+      { v: L[k].m100, cor: "#1b8253", rot: "100%" },
+      { v: L[k].c120, cor: "#111827", rot: "120%", traco: true }
+    ];
+    const graf = (k, campo, fx, titulo) => G.barrasMeta(M.pts.map((p) => ({ id: p.mes, rot: rotMes(p.mes).slice(0, 3), v: p[campo], cor: COR_FAIXA[p[fx]], parcial: p.parcial, sel: est.metaMes === p.mes })), linhas(k), { alvo: "meta-mes", titulo });
+    const u = M.pts.filter((p) => p.valor != null).slice(-1)[0];
+    const chip = (v, f) => `<b style="color:${COR_FAIXA[f]}">${pct2(v)}</b> <small>${esc(MI.NOME_FAIXA[f] || "")}</small>`;
+    const sel = est.metaMes && M.pts.find((p) => p.mes === est.metaMes);
+    let det = "";
+    if (sel) {
+      const fonte = sel.fonte === "oficial" ? "número oficial do e-mail Resultado inadimplência"
+        : sel.fonte === "fechamento" ? "fechamento do Integra (2º dia útil)"
+        : sel.fonte === "hoje" ? "até hoje: aging do snapshot de " + dataBr(sel.snap) + " e a carteira desta tela" : "sem apuração";
+      det = `<div class="mt-det"><b>${esc(rotMes(sel.mes))}</b> · ${esc(fonte)}<br>
+        Valor ${chip(sel.valor, sel.fv)} · Contratos ${chip(sel.contratos, sel.fc)}
+        ${sel.det ? `<br>Atraso 31+ <b>${brl(sel.det.valor.atraso31)}</b> ÷ base <b>${brl(sel.det.valor.base)}</b>
+          <small>(recebido dos ativos ${curto(sel.det.valor.recebido)} + quitados no mês ${curto(sel.det.valor.quitMes)} + distratos no mês ${curto(sel.det.valor.distMes)} + atraso 31+)</small>
+          <br>Títulos 31+ <b>${int(sel.det.contratos.atraso31)}</b> ÷ contratos ativos <b>${int(sel.det.contratos.ativos)}</b>` : ""}</div>`;
+    }
+    return `<div class="card mt-card">
+      <div class="vd-tit">🎯 Meta de inadimplência 2026</div>
+      ${u ? `<p class="m2-sub">${esc(rotMes(u.mes))}${u.parcial ? " (até hoje)" : ""}: valor ${chip(u.valor, u.fv)} · contratos ${chip(u.contratos, u.fc)}</p>` : ""}
+      <div class="mt-graf"><div class="mt-gt">Valor em atraso 31+ ÷ carteira (%)</div>${graf("valor", "valor", "fv", "Inadimplência por valor")}</div>
+      <div class="mt-graf"><div class="mt-gt">Contratos com 31+ dias ÷ contratos ativos (%)</div>${graf("contratos", "contratos", "fc", "Inadimplência por contratos")}</div>
+      <p class="mt-leg"><span style="color:#f59e0b">┅ Curva 80% (reduzir 5%)</span> <span style="color:#1b8253">━ Meta 100% (reduzir 10%)</span> <span style="color:#111827">┅ Curva 120% (reduzir 15%)</span></p>
+      <p class="m2-sub">Meta 100%: reduzir 10% a média da transição (${esc(M.cfg.transicao)}). Sem a empresa 3 (Terra do Araçari). Toque num mês para ver a conta.</p>
+      ${det}
+    </div>`;
   }
 
   const recebidoDe = (e) => e.recebido + e.recebidoDist + (est.quitados ? e.recebidoQuit : 0);
@@ -422,12 +520,16 @@
   }
   const tituloBase = (t) => String(t || "").replace(/^B-/, "").split("-")[0];
   const semEspaco = (t) => dobraUp(t).replace(/[^A-Z0-9]/g, "");
+  const perdeuNex = (l) => !!(l.lost_pay_iso && String(l.lost_pay_iso) > String(l.date || ""));
+  const pesoNex = (l) => (perdeuNex(l) ? 0 : 4) + (/ENTREGUE/i.test(String(l.status || "")) && l.delivered_at ? 2 : 0) + (l.ar_digital ? 1 : 0);
   function lerNex(c, linhas) {
     const minhas = (linhas || []).filter((l) => tituloBase(l.titulo) === c.titulo || (l.unit_label && c.unidades.some((u) => semEspaco(l.unit_label).indexOf(semEspaco(u)) >= 0)))
-      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      .sort((a, b) => String(b.date || "").slice(0, 10).localeCompare(String(a.date || "").slice(0, 10)) || pesoNex(b) - pesoNex(a));
     if (!minhas.length) return { tem: false, texto: "Nenhuma NEX enviada para este título." };
-    const l = minhas[0], d = String(l.date || "").slice(0, 10);
-    if (l.lost_pay_iso && String(l.lost_pay_iso) > String(l.date || "")) return { tem: false, texto: `NEX de ${dataBr(d)} perdeu a validade: o cliente pagou depois do envio.` };
+    // 18/12/2026: com mais de uma carta, vale a mais recente que ainda não perdeu a validade.
+    const valida = minhas.find((x) => !perdeuNex(x));
+    const l = valida || minhas[0], d = String(l.date || "").slice(0, 10);
+    if (perdeuNex(l)) return { tem: false, texto: `NEX de ${dataBr(d)} perdeu a validade: o cliente pagou depois do envio.` };
     const entregue = /ENTREGUE/i.test(String(l.status || "")) && l.delivered_at;
     if (entregue) {
       const de = String(l.delivered_at).slice(0, 10);
@@ -459,10 +561,15 @@
     try {
       const sb = await supa();
       const q = (p) => Promise.resolve(p).then((r) => { if (r.error) throw new Error(r.error.message); return r.data || []; });
+      // 18/12/2026: a NEX, a vistoria e a construção podem estar gravadas com outro código de cliente
+      // (cessão, co-titular). Busca pelo cliente OU pelo título; o filtro fino fica no lerNex/lerConstrucao.
+      const limpo = (v) => String(v || "").replace(/[^0-9A-Za-z-]/g, "");
+      const cid = limpo(c.cid), tit = limpo(c.titulo);
+      const ou = (col) => tit ? `customer_id.eq.${cid},${col}.eq.${tit},${col}.like.${tit}-*,${col}.like.B-${tit}*` : `customer_id.eq.${cid}`;
       const [nex, checks, vists, peds, base] = await Promise.all([
-        q(sb.from("nex_letters").select("titulo, unit_label, date, status, delivered_at, lost_pay_iso, ar_digital").eq("customer_id", c.cid)),
-        q(sb.from("construction_checks").select("stage, date, criado_em, unidade, titulo_key, file_path").eq("customer_id", c.cid)),
-        q(sb.from("vistorias").select("status, estagio:respostas_formulario->>estagioObra, unidade, titulo, titulo_key, closed_at, requested_at, criado_em").eq("customer_id", c.cid)),
+        q(sb.from("nex_letters").select("titulo, unit_label, date, status, delivered_at, lost_pay_iso, ar_digital").or(ou("titulo"))),
+        q(sb.from("construction_checks").select("stage, date, criado_em, unidade, titulo_key, file_path").or(ou("titulo_key"))),
+        q(sb.from("vistorias").select("status, estagio:respostas_formulario->>estagioObra, unidade, titulo, titulo_key, closed_at, requested_at, criado_em").or(ou("titulo"))),
         q(sb.from("followup_gestor").select("id, titulo, operador, pedido_por, mensagem, status, pedido_em, resposta, respondido_em, respondido_por").eq("customer_id", c.cid).order("pedido_em", { ascending: false })),
         baseOperadores()
       ]);
@@ -675,7 +782,7 @@
         <div class="c3-form-bt"><button type="button" class="vd-link" data-ped-cancelar="1">Cancelar</button><button type="button" class="c3-bt on" data-ped-enviar="${esc(c.k)}" ${est.enviando ? "disabled" : ""}>${est.enviando ? "Enviando…" : "Enviar ao operador"}</button></div>
       </div>` : "";
     return `<div class="c3-ficha">
-      <div class="c3-tags"><span class="c3-tag ${c.sj ? "sj" : "in"}">${c.sj ? "⚖ Sub judice" : "Cobrança interna"}</span>${f.sugerido ? `<span class="c3-tag op">Operador: ${esc(f.sugerido)}</span>` : ""}</div>
+      ${f.sugerido ? `<div class="c3-tags"><span class="c3-tag op">Operador: ${esc(f.sugerido)}</span></div>` : ""}
       <div class="c3-info"><b class="${f.nex.tem ? "sim" : ""}">NEX</b><span>${esc(f.nex.texto)}</span></div>
       <div class="c3-info"><b class="${f.obra.tem ? "sim" : ""}">Construção</b><span>${esc(f.obra.texto)}</span></div>
       <div class="c3-bts">
@@ -711,7 +818,7 @@
     const linhas = FAIXAS.filter((f) => passaAging(f.id)).map((f) => ({ f, o: faixas[f.id] || { n: 0, v: 0 } }));
     if (!est.aging && faixas.sd && faixas.sd.n) linhas.push({ f: SEM_DATA, o: faixas.sd });
     const maior = Math.max(1, ...linhas.map((x) => x.o.v));
-    return `<div class="card"><div class="vd-tit">${esc(titulo)}</div><small class="ob-nota">Toque numa faixa para ver os clientes.</small>
+    return `<div class="card"><div class="vd-tit">${esc(titulo)}</div><small class="ob-nota">${est.nivel.emp || est.ver !== "faixa" ? "Toque numa faixa para ver os clientes." : "Toque numa faixa para ver os empreendimentos e os clientes."}</small>
       <div class="cb-aging">${linhas.map((x) => `<button type="button" class="cb-ag c2-ag" data-faixa="${x.f.id}" ${x.o.n ? "" : "disabled"}>
         <span class="cb-ag-nome">${esc(x.f.nome)}</span>
         <span class="cb-ag-barra"><i style="width:${(x.o.v / maior * 100).toFixed(1)}%;background:${x.f.cor}"></i></span>
@@ -736,13 +843,25 @@
   }
   const clientesFiltro = (D, emp) => D.clientes.filter((c) => (!emp || c.emp === emp) && passaAging(c.faixa) && passaCarteira(c));
 
+  /* 19/12/2026: trilha clicável dos níveis. Ver por empreendimento: Cobrança › Empreendimento › Faixa › Cliente.
+     Ver por tempo de atraso: Cobrança › Faixa › Empreendimento › Cliente. */
   function trilha() {
     const n = est.nivel, D = est.dados;
     const e = n.emp && D.emp.find((x) => x.id === n.emp);
-    const titulo = n.clientes ? (n.faixa ? "Clientes · " + faixaPorId(n.faixa).nome : "Clientes em atraso") : e ? e.nome : "Cobrança";
-    const sub = n.clientes && e ? esc(e.nome) : e ? "Empreendimento" : "";
-    return `<div class="u-pag"><button type="button" class="u-voltar" data-ir="voltar">‹ Voltar</button><div><b>${esc(titulo)}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
+    const f = n.faixa ? faixaPorId(n.faixa) : null;
+    const P = [{ t: "Cobrança", attr: 'data-ir="geral"' }];
+    if (est.ver === "faixa") {
+      if (f) P.push({ t: f.nome, attr: 'data-ir="faixa"' });
+      if (n.clientes) P.push({ t: e ? e.nome : f ? "Todos os empreendimentos" : "Clientes em atraso", attr: 'data-ir="clientes"' });
+    } else {
+      if (e) P.push({ t: e.nome, attr: 'data-ir="emp"' });
+      if (n.clientes) P.push({ t: f ? f.nome : e ? "Todos os atrasos" : "Clientes em atraso", attr: 'data-ir="clientes"' });
+    }
+    const c = est.fichaK && cliPorK(est.fichaK);
+    if (c) P.push({ t: c.cliente });
+    return window.IntegraUI.trilha(P, 'data-ir="voltar"');
   }
+  const cliPorK = (k) => (est.dados && est.dados.clientes.find((x) => x.k === k)) || ((est.consulta && est.consulta.lista) || []).find((x) => x.k === k) || null;
 
   /* 12/12/2026: Cobrança resumida no padrão do app: filtros numa linha, destaque, consulta de cliente (por nome ou
      título, em toda a carteira) e tópicos. Os níveis Empreendimento e Clientes continuam abaixo dos tópicos. */
@@ -756,22 +875,16 @@
         + window.IntegraUI.mais("cb-mais-emp", ord.length - est.mostrarEmp));
   }
   function topicosCob(D, t) {
-    const cl = clientesFiltro(D);
-    const f31 = cl.filter((c) => c.faixa !== "f1" && c.faixa !== "sd").reduce((x, c) => x + c.valor, 0);
-    const pior = D.emp.filter((e) => e.contratos >= 5).sort((a, b) => (pctDe(b) || 0) - (pctDe(a) || 0))[0];
     const sj = D.clientes.filter((c) => c.sj && passaAging(c.faixa)).reduce((x, c) => x + c.valor, 0);
     if (!est.pedCli) setTimeout(carregarPedidosCliente, 0);
     if (!est.meusPedidos) setTimeout(carregarMeusPedidos, 0);
     const pc = est.pedCli || [], mp = est.meusPedidos || [];
     const novos = pc.filter((p) => p.status === "novo").length, resp = mp.filter((p) => p.status === "respondido").length;
     return [
-      { grupo: "Carteira", id: "cli", ic: "👥", tit: "Clientes em atraso", alerta: !!cl.length, resumo: `<b>${int(cl.length)}</b> clientes · ${curto(cl.reduce((x, c) => x + c.valor, 0))}` },
-      { grupo: "Carteira", id: "aging", ic: "⏳", tit: "Tempo de atraso", resumo: t.atraso ? `<b>${pct(f31 / t.atraso * 100)}</b> do atraso tem 31 dias ou mais` : "Sem atraso" },
-      { grupo: "Carteira", id: "emp", ic: "🏘️", tit: "Empreendimentos", resumo: pior ? `Maior % de atraso: <b>${esc(pior.nome)}</b> (${pct(pctDe(pior))})` : `${D.emp.length} empreendimentos` },
-      { grupo: "Carteira", id: "cart", ic: "⚖️", tit: "Cobrança interna × sub judice", resumo: `Interna <b>${curto(t.atraso - sj > 0 ? t.atraso - sj : 0)}</b> · sub judice <b>${curto(sj)}</b>` },
-      { grupo: "Acompanhamento", id: "ped", ic: "📲", tit: "Pedidos", alerta: !!novos,
+      { grupo: "Mais", id: "cart", ic: "⚖️", tit: "Cobrança interna × sub judice", resumo: `Interna <b>${curto(t.atraso - sj > 0 ? t.atraso - sj : 0)}</b> · sub judice <b>${curto(sj)}</b>` },
+      { grupo: "Mais", id: "ped", ic: "📲", tit: "Pedidos", alerta: !!novos,
         resumo: (est.pedCli && est.meusPedidos) ? `<b class="${novos ? "ruim" : ""}">${novos}</b> pedido${novos === 1 ? "" : "s"} novo${novos === 1 ? "" : "s"} de clientes · ${resp} resposta${resp === 1 ? "" : "s"} aos seus pedidos` : "Lendo os pedidos…" },
-      { grupo: "Acompanhamento", id: "hist", ic: "📈", tit: "Histórico por fechamento", resumo: "Contratos ativos × valor em atraso, mês a mês" }
+      { grupo: "Mais", id: "hist", ic: "📈", tit: "Histórico por fechamento", resumo: "Contratos ativos × valor em atraso, mês a mês" }
     ];
   }
   function htmlGeral(D) {
@@ -781,18 +894,25 @@
       const tp = topicosCob(D, t).find((x) => x.id === est.topico);
       if (tp) {
         let corpo = "";
-        if (tp.id === "aging") corpo = htmlAging(t.faixas, t.atraso, "Valor em atraso por tempo de atraso");
-        else if (tp.id === "emp") corpo = htmlListaEmp(D);
-        else if (tp.id === "cart") corpo = htmlCarteira(D) + `<button type="button" class="u-mais" data-ir="clientes">Ver os clientes ${est.carteira === "s" ? "sub judice" : est.carteira === "i" ? "da cobrança interna" : ""} ›</button>`;
+        if (tp.id === "cart") corpo = htmlCarteira(D) + `<button type="button" class="u-mais" data-ir="clientes">Ver os clientes ${est.carteira === "s" ? "sub judice" : est.carteira === "i" ? "da cobrança interna" : ""} ›</button>`;
         else if (tp.id === "ped") { const a = htmlPedidosCliente(), b = htmlMeusPedidos(); corpo = a + b || UI.vazio(est.pedCli && est.meusPedidos ? "Nenhum pedido em aberto." : "Lendo os pedidos…"); }
         else if (tp.id === "hist") { est.histAberto = true; corpo = htmlHist(); }
         return UI.pagina(tp.tit, tp.resumo) + htmlFiltroAging() + corpo;
       }
       est.topico = "";
     }
-    return `${htmlFiltroAging()}
+    // 19/12/2026: primeiro nível já na tela, pela forma escolhida em "Ver por"; tocar abre o nível seguinte.
+    const nCli = clientesFiltro(D).length;
+    const lista = est.ver === "faixa"
+      ? (t.atraso > 0 ? htmlAging(t.faixas, t.atraso, "Valor em atraso por tempo de atraso") : UI.secao("", `<p class="m2-sub ok">Nenhum contrato em atraso.</p>`))
+      : htmlListaEmp(D);
+    return `${htmlMeta()}
+      ${htmlFiltroAging()}
       ${htmlTotal(t, est.carteira === "s" ? "Sub judice em atraso" : est.carteira === "i" ? "Cobrança interna em atraso" : "Total em atraso")}
       ${htmlConsulta()}
+      ${UI.segmento("Ver por", [{ id: "emp", t: "🏘️ Empreendimento" }, { id: "faixa", t: "⏳ Tempo de atraso" }], est.ver, "ver")}
+      ${lista}
+      <button type="button" class="c2-todos" data-ir="todos">👥 Ver todos os ${int(nCli)} clientes em atraso <span>›</span></button>
       ${UI.topicos(topicosCob(D, t))}`;
   }
 
@@ -874,10 +994,9 @@
     else if (C.q && C.lista === null) corpo = `<div class="carregando"><div class="giro"></div>Procurando…</div>`;
     else if (C.q && C.erro) corpo = `<p class="cp-erro">${esc(C.erro)}</p>`;
     else if (C.q) corpo = C.lista.length ? C.lista.slice(0, 25).map((c) => {
-      const ab = est.cliAberto === c.k, sit = SIT_TIT[c.res.rel] || ["", ""];
+      const sit = SIT_TIT[c.res.rel] || ["", ""];
       return UI.linha({ sinal: sit[1] || "", tit: c.cliente, sub: esc([c.unidades.join(", "), c.empNome].filter(Boolean).join(" · ")) + ` · título ${esc(c.titulo)}`,
-        dir: esc(sit[0]) + (c.res.vencido ? `<small>${curto(c.res.vencido)}</small>` : ""), dirCls: sit[1], attr: `data-cq="${esc(c.k)}"`, aberto: ab,
-        det: ab ? htmlResumoTitulo(c) + htmlFicha(c) : "" });
+        dir: esc(sit[0]) + (c.res.vencido ? `<small>${curto(c.res.vencido)}</small>` : ""), dirCls: sit[1], attr: `data-ficha="${esc(c.k)}"` }).replace('class="u-lin-seta">▾', 'class="u-lin-seta">›');
     }).join("") + (C.lista.length > 25 ? UI.vazio("Mostrando 25 de " + C.lista.length + ". Refine a busca.") : "") : UI.vazio("Nenhum título encontrado.");
     return `<section class="card u-sec u-consulta"><div class="u-sec-tit"><b>🔎 Consultar cliente</b>${C.q ? `<button type="button" class="u-sec-acao" id="cb-cq-limpa">Limpar ✕</button>` : ""}</div>
       ${UI.busca("cb-consulta", "Nome do cliente ou nº do título", C.q)}${corpo}</section>`;
@@ -891,6 +1010,39 @@
       ${htmlTotal(t, "Em atraso em " + e.nome)}
       <button type="button" class="c2-todos" data-ir="clientes">👥 Ver os ${int(n)} clientes em atraso <span>›</span></button>
       ${t.atraso > 0 ? htmlAging(faixasDe(e), t.atraso, "Aging do atraso") : `<div class="card"><p class="m2-sub ok">Nenhum contrato em atraso.</p></div>`}`;
+  }
+  // 19/12/2026: nível de uma faixa de atraso (Ver por tempo de atraso): empreendimentos com clientes nessa faixa.
+  function htmlFaixa(D, f) {
+    const UI = window.IntegraUI;
+    const cl = D.clientes.filter((c) => c.faixa === f.id && passaCarteira(c));
+    const tot = cl.reduce((x, c) => x + c.valor, 0);
+    const geral = somar(D.emp).atraso;
+    const por = {};
+    cl.forEach((c) => { const o = por[c.emp] || (por[c.emp] = { id: c.emp, n: 0, v: 0 }); o.n++; o.v += c.valor; });
+    const nomeEmp = {}; D.emp.forEach((e) => { nomeEmp[e.id] = e.nome; });
+    const L = Object.keys(por).map((k) => por[k]).sort((a, b) => b.v - a.v);
+    return `${trilha()}
+      ${htmlFiltroAging()}
+      ${UI.hero({ rotulo: f.id === "sd" ? "Em atraso sem data da parcela" : "Em atraso há " + f.nome.toLowerCase(), valor: curto(tot), lado: { v: pct(geral > 0 ? tot / geral * 100 : 0), r: "do atraso" },
+        kpis: [{ v: int(cl.length), r: "clientes" }, { v: int(L.length), r: "empreendimentos" }] })}
+      <button type="button" class="c2-todos" data-ir="clientes">👥 Ver os ${int(cl.length)} clientes desta faixa <span>›</span></button>
+      ${L.length ? UI.secao("Por empreendimento", `<small class="ob-nota">Toque num empreendimento para ver os clientes.</small>` + UI.barras(L.map((x) => ({
+        nome: nomeEmp[x.id] || "Empreendimento " + x.id, v: x.v, cor: f.cor, txt: `${curto(x.v)}`, sub: `${x.n} cliente${x.n === 1 ? "" : "s"} · ${pct(tot > 0 ? x.v / tot * 100 : 0)} da faixa`, attr: `data-emp-fx="${esc(x.id)}"` })))) : UI.secao("", UI.vazio("Nenhum cliente nesta faixa."))}`;
+  }
+  // 19/12/2026: ficha do cliente em página própria: atraso, contrato, parcelas vencidas, situação (NEX, obra) e ações.
+  function htmlFichaPag(c) {
+    const UI = window.IntegraUI;
+    const f = faixaPorId(c.faixa), r = c.res || {};
+    const venc = c.valor || r.vencido || 0;
+    const dias = c.dias || (r.maisAntiga ? Math.round((new Date(hojeIso() + "T12:00:00") - new Date(r.maisAntiga + "T12:00:00")) / 864e5) : 0);
+    const tags = [c.sj ? `<span class="sj">⚖ Sub judice</span>` : `<span>Cobrança interna</span>`, venc ? `<span class="ruim">${dias ? dias + " dias de atraso" : "em atraso"}</span>` : "", c.faixa && c.faixa !== "sd" ? `<span>${esc(f.nome)}</span>` : ""].join("");
+    return `${trilha()}
+      ${UI.secao("", `<div class="u-pag" style="margin:0 0 6px"><div><b>${esc(c.cliente)}</b><small>${esc([c.empNome, c.unidades.join(", ")].filter(Boolean).join(" · "))}</small></div></div>
+        <div class="cb-ficha-top">${tags}</div>
+        ${UI.grade([["Em atraso", venc ? brl(venc) : "nada", venc ? "ruim" : "ok"], ["Parcelas vencidas", String(c.parcelas.length || r.vencidas || 0)]])}`)}
+      ${UI.secao("Contrato", htmlResumoTitulo(c))}
+      ${c.parcelas.length ? UI.secao("Parcelas vencidas", c.parcelas.map((o) => `<div class="cb-parc"><span>${dataBr(o.due)}</span><b>${brl(o.val)}</b></div>`).join("") + `<small class="ob-nota">Valor em atraso com encargos: ${brl(c.valor)}.</small>`, { dir: c.parcelas.length + " parcela" + (c.parcelas.length === 1 ? "" : "s") }) : ""}
+      ${UI.secao("Situação e ações", htmlFicha(c))}`;
   }
   // Nível 2: clientes (do empreendimento e/ou da faixa)
   function htmlClientes(D) {
@@ -915,18 +1067,14 @@
         <div class="m2-lista-tit"><b>${int(l.length)} cliente${l.length === 1 ? "" : "s"} · ${curto(total)}</b></div>
         <div class="cb-ordem">Ordenar: ${ordBtn("valor", "Valor")}${ordBtn("dias", "Dias")}${ordBtn("nome", "Nome")}</div>
         ${l.slice(0, est.mostrar).map((c) => {
-          const ab = est.cliAberto === c.k, f = faixaPorId(c.faixa);
-          return `<div class="m2-item${ab ? " aberto" : ""}"><button type="button" class="m2-lin" data-cli="${esc(c.k)}">
+          const f = faixaPorId(c.faixa);
+          return `<button type="button" class="m2-lin cb-cli" data-ficha="${esc(c.k)}">
             <span class="m2-sinal" style="background:${f.cor}"></span>
             <span class="m2-tx"><span class="f2-lin-top"><b>${esc(c.cliente)}</b><b class="c2-val">${brl(c.valor)}</b></span>
               <small>${c.sj ? `<i class="c3-sj">⚖ sub judice</i> ` : ""}${esc([c.unidades.join(", "), n.emp ? "" : nomeEmp[c.emp]].filter(Boolean).join(" · "))}</small>
               <span class="c2-dias">${c.dias ? `${c.dias} dias de atraso` : "sem data da parcela"} · ${c.parcelas.length} parcela${c.parcelas.length === 1 ? "" : "s"} vencida${c.parcelas.length === 1 ? "" : "s"}</span></span>
-          </button>
-          ${ab ? `<div class="m2-det">
-            ${htmlResumoTitulo(c)}
-            ${c.parcelas.length ? `<details class="u-det-parc"><summary>Ver as ${c.parcelas.length} parcela${c.parcelas.length === 1 ? "" : "s"} vencida${c.parcelas.length === 1 ? "" : "s"}</summary>${c.parcelas.map((o) => `<div class="m2-det-lin"><span>${dataBr(o.due)}</span><b class="ruim">${brl(o.val)}</b></div>`).join("")}<small class="ob-nota">Valor em atraso com encargos: ${brl(c.valor)}.</small></details>` : ""}
-            ${htmlFicha(c)}
-          </div>` : ""}</div>`;
+            <span class="c2-seta">›</span>
+          </button>`;
         }).join("") || `<p class="m2-vazio">Nenhum cliente com esses filtros.</p>`}
         ${l.length > est.mostrar ? `<button type="button" class="mk-mais" id="cb-mais">Mostrar mais (${l.length - est.mostrar})</button>` : ""}
       </div>`;
@@ -946,29 +1094,82 @@
     }
     const n = est.nivel;
     const e = n.emp && D.emp.find((x) => x.id === n.emp);
-    const corpo = n.clientes ? htmlClientes(D) : e ? htmlEmp(D, e) : htmlGeral(D);
+    const fichaC = est.fichaK && cliPorK(est.fichaK);
+    if (est.fichaK && !fichaC) est.fichaK = "";
+    const corpo = fichaC ? htmlFichaPag(fichaC)
+      : n.clientes ? htmlClientes(D)
+      : est.ver === "faixa" && n.faixa && !n.emp ? htmlFaixa(D, faixaPorId(n.faixa))
+      : e ? htmlEmp(D, e) : htmlGeral(D);
     raiz.innerHTML = `<div class="vd-barra"><span>Sienge lido ${D.em ? new Date(D.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"}</span><button type="button" id="cb-atu">${est.carregando ? "Somando…" : "Atualizar"}</button></div>
       ${est.erro ? `<p class="cp-erro">${esc(est.erro)}</p>` : ""}
       ${corpo}
       <details class="rk-regra"><summary>Como a conta é feita</summary>
-        Atraso: valor vencido dos contratos inadimplentes, com encargos (mesmo total do Dashboard de inadimplência). Recebido: posição do batimento diário do estoque, o que os clientes da carteira já pagaram (contratos em dia e em atraso${est.quitados ? ", mais os quitados" : ""}), somado ao recebido dos contratos distratados no mês atual. Esse recebido dos distratos só entra no mês do distrato: virou o mês, sai do denominador. % de atraso = atraso ÷ (recebido + atraso). Ex.: recebeu 100 e tem 10 em atraso → 10 ÷ 110 = 9,1%. Aging: dias da parcela vencida mais antiga de cada contrato; com o filtro 31+ dias, entram só os contratos com 31 dias de atraso ou mais (corte do resultado operacional), no atraso, no % e na lista.<br><br>Histórico: um ponto por fechamento (2º dia útil do mês). Valor em atraso do snapshot de fechamento do Dashboard de inadimplência (31+ = faixas de 31 dias ou mais). Contratos ativos: gravados com o snapshot a partir de 10/12/2026; nos fechamentos anteriores, estimados pelos ativos de hoje − vendas feitas depois do fechamento + distratos depois + quitações depois (marcados com *). Correlação: coeficiente de Pearson entre as duas séries.<br><br>Carteira: sub judice são os clientes com títulos sub judice no Sienge (último snapshot do Dashboard de inadimplência, ${esc(D.sjData ? dataBr(D.sjData) : "—")}) e os títulos marcados como sub judice no Integra; o resto é cobrança interna. Pedir informação cria um Follow up do Gestor para o operador, que responde pelo computador; a resposta aparece na ficha do cliente.
+        Atraso: valor vencido dos contratos inadimplentes, com encargos (mesmo total do Dashboard de inadimplência). Recebido: posição do batimento diário do estoque, o que os clientes da carteira já pagaram (contratos em dia e em atraso${est.quitados ? ", mais os quitados" : ""}), somado ao recebido dos contratos distratados no mês atual. Esse recebido dos distratos só entra no mês do distrato: virou o mês, sai do denominador. % de atraso = atraso ÷ (recebido + atraso). Ex.: recebeu 100 e tem 10 em atraso → 10 ÷ 110 = 9,1%. Aging: dias da parcela vencida mais antiga de cada contrato; com o filtro 31+ dias, entram só os contratos com 31 dias de atraso ou mais (corte do resultado operacional), no atraso, no % e na lista.<br><br>Histórico: um ponto por fechamento (2º dia útil do mês). Valor em atraso do snapshot de fechamento do Dashboard de inadimplência (31+ = faixas de 31 dias ou mais). Contratos ativos: gravados com o snapshot a partir de 10/12/2026; nos fechamentos anteriores, estimados pelos ativos de hoje − vendas feitas depois do fechamento + distratos depois + quitações depois (marcados com *). Correlação: coeficiente de Pearson entre as duas séries.<br><br>Meta 2026 (sem a empresa 3, Terra do Araçari): valor = atraso dos títulos com 31 dias ou mais ÷ (recebido dos contratos ativos + recebido dos que quitaram no mês + recebido dos distratados no mês + o próprio atraso 31+); contratos = títulos com 31 dias ou mais ÷ contratos ativos. Jun a nov/2026 são os números oficiais do e-mail; depois, o fechamento do 2º dia útil; o mês atual é parcial (até hoje). Barra verde: dentro da meta 100%; laranja: entre a meta 100% e a curva 80%; vermelha: acima da curva 80%.<br><br>Carteira: sub judice são os clientes com títulos sub judice no Sienge (último snapshot do Dashboard de inadimplência, ${esc(D.sjData ? dataBr(D.sjData) : "—")}) e os títulos marcados como sub judice no Integra; o resto é cobrança interna. Pedir informação cria um Follow up do Gestor para o operador, que responde pelo computador; a resposta aparece na ficha do cliente.
       </details>`;
     ligar(raiz);
     desenharHist();
   }
-  function ir(nivel) {
+  const naHome = () => !est.fichaK && !est.nivel.emp && !est.nivel.faixa && !est.nivel.clientes;
+  // 19/12/2026: entrar num nível guarda um passo no histórico: o Voltar do celular sobe um nível por vez.
+  function marcarHistorico(estavaNaHome) {
+    if (estavaNaHome && !est.topico && !naHome()) { try { history.pushState({ cbNiv: 1 }, ""); } catch (e) {} }
+  }
+  function ir(nivel, semHistorico) {
+    const antes = naHome() && !est.topico;
     est.nivel = Object.assign({ emp: "", faixa: "", clientes: false }, nivel);
+    est.fichaK = ""; est.topico = "";
     est.cliAberto = ""; est.mostrar = 20;
     if (!est.nivel.clientes) est.busca = "";
+    if (!semHistorico) marcarHistorico(antes);
     pintar();
     window.scrollTo(0, 0);
   }
+  function abrirFicha(k) {
+    const c = cliPorK(k);
+    if (!c) return;
+    const antes = naHome() && !est.topico;
+    est.fichaK = k; est.pedindo = "";
+    marcarHistorico(antes);
+    pintar();
+    window.scrollTo(0, 0);
+    carregarFicha(c);
+  }
+  // Um nível acima de onde está.
+  function nivelAcima() {
+    const n = est.nivel;
+    if (est.fichaK) return { ficha: true };
+    if (n.clientes) return est.ver === "faixa" ? (n.faixa ? { faixa: n.faixa } : {}) : (n.emp ? { emp: n.emp } : {});
+    return {};
+  }
+  function subir() {
+    const a = nivelAcima();
+    if (a.ficha) { est.fichaK = ""; est.pedindo = ""; pintar(); window.scrollTo(0, 0); return; }
+    ir(a, true);
+  }
+  function voltar() {
+    const a = nivelAcima();
+    const vaiPraHome = !a.ficha && !a.emp && !a.faixa;
+    if (vaiPraHome && history.state && history.state.cbNiv) history.back();
+    else subir();
+  }
+  window.addEventListener("popstate", () => {
+    if (!est.raiz || !document.body.contains(est.raiz) || naHome()) { est._paraHome = false; return; }
+    if (est._paraHome) { est._paraHome = false; ir({}, true); return; }
+    subir();
+    if (!naHome()) { try { history.pushState({ cbNiv: 1 }, ""); } catch (e) {} }
+  });
   function ligar(raiz) {
     const n = est.nivel;
     const cliDe = (k) => est.dados.clientes.find((x) => x.k === k) || ((est.consulta && est.consulta.lista) || []).find((x) => x.k === k);
     raiz.querySelector("#cb-atu").onclick = () => carregar(true);
     window.IntegraUI.ligar(raiz, est, pintar, () => { est.mostrarEmp = 15; });
-    raiz.querySelectorAll('[data-u-top="cli"]').forEach((b) => { b.onclick = () => ir({ clientes: true }); });
+    raiz.querySelectorAll("[data-ver]").forEach((b) => { b.onclick = () => {
+      est.ver = b.getAttribute("data-ver") === "faixa" ? "faixa" : "emp";
+      try { localStorage.setItem(CHAVE_VER, est.ver); } catch (e) {}
+      pintar();
+    }; });
+    raiz.querySelectorAll("[data-ficha]").forEach((b) => { b.onclick = () => abrirFicha(b.getAttribute("data-ficha")); });
+    raiz.querySelectorAll("[data-emp-fx]").forEach((b) => { b.onclick = () => ir({ emp: b.getAttribute("data-emp-fx"), faixa: n.faixa, clientes: true }); });
     window.IntegraUI.ligarBusca(raiz, "cb-consulta", (v) => consultar(v), 450);
     const cql = raiz.querySelector("#cb-cq-limpa"); if (cql) cql.onclick = () => { est.consulta = null; est.cliAberto = ""; pintar(); };
     raiz.querySelectorAll("[data-cq]").forEach((b) => { b.onclick = () => {
@@ -982,6 +1183,7 @@
     if (q) q.onchange = (ev) => { est.quitados = ev.target.checked; try { localStorage.setItem(CHAVE_QUIT, est.quitados ? "1" : "0"); } catch (e) {} pintar(); };
     const fb = raiz.querySelector("#cb-fbtn"); if (fb) fb.onclick = () => { est.fAberto = !est.fAberto; pintar(); };
     const fl = raiz.querySelector("#cb-flimpa"); if (fl) fl.onclick = () => { est.carteira = ""; est.aging = ""; est.quitados = false; try { localStorage.setItem(CHAVE_AGING, ""); localStorage.setItem(CHAVE_QUIT, "0"); } catch (e) {} est.nivel.faixa = ""; pintar(); };
+    raiz.querySelectorAll("[data-meta-mes]").forEach((b) => { b.onclick = () => { const m = b.getAttribute("data-meta-mes"); est.metaMes = est.metaMes === m ? "" : m; pintar(); }; });
     const ha = raiz.querySelector("#cb-hist-abrir"); if (ha) ha.onclick = () => { est.histAberto = true; pintar(); };
     raiz.querySelectorAll("[data-aging]").forEach((b) => { b.onclick = () => {
       est.aging = b.getAttribute("data-aging");
@@ -990,14 +1192,19 @@
       est.mostrar = 20; est.cliAberto = ""; pintar();
     }; });
     raiz.querySelectorAll("[data-emp]").forEach((b) => { b.onclick = () => ir({ emp: b.getAttribute("data-emp") }); });
-    raiz.querySelectorAll("[data-faixa]").forEach((b) => { b.onclick = () => ir({ emp: n.emp, faixa: b.getAttribute("data-faixa"), clientes: true }); });
+    raiz.querySelectorAll("[data-faixa]").forEach((b) => { b.onclick = () => {
+      const fx = b.getAttribute("data-faixa");
+      if (!n.emp && est.ver === "faixa") ir({ faixa: fx }); else ir({ emp: n.emp, faixa: fx, clientes: true });
+    }; });
     raiz.querySelectorAll("[data-fx]").forEach((b) => { b.onclick = () => { est.nivel.faixa = b.getAttribute("data-fx"); est.mostrar = 20; est.cliAberto = ""; pintar(); }; });
     raiz.querySelectorAll("[data-ir]").forEach((b) => { b.onclick = () => {
       const k = b.getAttribute("data-ir");
-      if (k === "geral") ir({});
-      else if (k === "emp") ir({ emp: n.emp });
-      else if (k === "clientes") ir({ emp: n.emp, clientes: true });
-      else if (k === "voltar") ir(n.clientes && n.emp ? { emp: n.emp } : {});
+      if (k === "geral") { if (history.state && history.state.cbNiv) { est._paraHome = true; history.back(); } else ir({}, true); }
+      else if (k === "emp") ir({ emp: n.emp }, true);
+      else if (k === "faixa") ir({ faixa: n.faixa }, true);
+      else if (k === "clientes") ir(est.fichaK ? Object.assign({}, n) : est.topico ? { clientes: true } : { emp: n.emp, faixa: n.faixa, clientes: true }, !!est.fichaK);
+      else if (k === "todos") ir({ clientes: true });
+      else if (k === "voltar") voltar();
     }; });
     raiz.querySelectorAll("[data-ordem-emp]").forEach((b) => { b.onclick = () => { est.ordemEmp = b.getAttribute("data-ordem-emp"); pintar(); }; });
     raiz.querySelectorAll("[data-ordem-cli]").forEach((b) => { b.onclick = () => { est.ordemCli = b.getAttribute("data-ordem-cli"); pintar(); }; });

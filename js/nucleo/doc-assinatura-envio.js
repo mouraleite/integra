@@ -78,15 +78,16 @@
           </div>`).join("")}
         </div></div>`).join('<div class="dae-seta">↓ quando todos acima assinarem</div>');
       ov.innerHTML = `<div class="dae-jan" role="dialog" aria-modal="true" aria-label="Enviar para assinatura">
-        <div class="dae-cab"><div><b>Enviar para assinatura (Clicksign)</b><small>${esc(o.nome || o.nomeArquivo || "Documento")}</small></div><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div>
+        <div class="dae-cab"><div><b>${o.pedirOk ? "Quem vai assinar (vai junto com o pedido de OK)" : "Enviar para assinatura (Clicksign)"}</b><small>${esc(o.nome || o.nomeArquivo || "Documento")}</small></div><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div>
         <div class="dae-corpo">
           ${o.teste ? '<p class="dae-dica" style="background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-weight:600;">🧪 Título de teste: todos os assinantes recebem no seu e-mail (um apelido por papel, ex.: +cliente, +testemunha). O CPF não é pedido.</p>' : ""}
+          ${o.pedirOk ? '<p class="dae-dica" style="background:#fffbeb;color:#92400e;border-radius:8px;padding:8px 10px;font-weight:600;">Confira os e-mails. O termo vai para o administrador principal; quando ele aprovar, segue direto para a Clicksign em seu nome.</p>' : ""}
           <p class="dae-dica">Cada passo só recebe o pedido quando o anterior termina. Confira os e-mails: quem estiver sem e-mail precisa de um para assinar.</p>
           ${linhas}
           <p class="dae-rodape-info">Prazo total: ${plano.prazoDias} dias corridos · ${plano.lembrete ? "lembrete a cada " + plano.lembrete + " dia(s)" : "sem lembrete"}</p>
           <div class="dae-msg" role="status"></div>
         </div>
-        <div class="dae-acoes"><button type="button" class="btn btn-primary" data-f="enviar">Enviar para assinatura</button></div>
+        <div class="dae-acoes"><button type="button" class="btn btn-primary" data-f="enviar">${o.pedirOk ? "Enviar pedido ao administrador" : "Enviar para assinatura"}</button></div>
       </div>`;
       document.body.appendChild(ov);
       const msg = ov.querySelector(".dae-msg");
@@ -112,6 +113,20 @@
         const vistos = {};
         for (const a of assinantes) { if (vistos[a.email]) { msg.className = "dae-msg is-erro"; msg.textContent = "O e-mail " + a.email + " aparece duas vezes: cada pessoa precisa de um e-mail próprio."; return; } vistos[a.email] = 1; }
         bt.disabled = true; bt.textContent = "Enviando…"; msg.className = "dae-msg"; msg.textContent = "";
+        // 17/12/2026: aditamento só de vencimento: os assinantes vão junto com o pedido de OK; o envio é feito na aprovação.
+        if (typeof o.pedirOk === "function") {
+          try {
+            await o.pedirOk({ assinantes: assinantes.map((a) => ({ nome: a.nome, email: a.email, papel: a.papel, etapa: a.etapa, prazoDias: a.prazoDias, cpf: a.cpf || "" })),
+              prazoDias: plano.prazoDias, lembrete: plano.lembrete, tagSienge: plano.tagSienge });
+            msg.className = "dae-msg is-ok";
+            msg.textContent = "✓ Pedido enviado ao administrador principal. Quando ele aprovar, o documento vai para a Clicksign e você recebe o aviso.";
+            bt.remove();
+          } catch (e) {
+            bt.disabled = false; bt.textContent = "Tentar de novo";
+            msg.className = "dae-msg is-erro"; msg.textContent = (e && e.message) || "Falha ao gravar o pedido.";
+          }
+          return;
+        }
         try {
           const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
             acao: "enviar", contentBase64: base64(o.bytes), nome: o.nome || "Documento", filename: o.nomeArquivo || (o.nome || "Documento") + ".pdf",
@@ -135,6 +150,29 @@
           msg.className = "dae-msg is-erro"; msg.textContent = (e && e.message) || "Falha no envio.";
         }
       };
+    },
+
+    /* 17/12/2026: envio feito pelo administrador principal na aprovação do aditamento. O PDF já está guardado no
+       documento (docId) gerado pelo operador; o servidor lê o arquivo de lá. O acompanhamento fica no nome do operador. */
+    async enviarGuardado(p) {
+      const envio = p.envio || {};
+      const r = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        acao: "enviar", docId: p.docId, nome: p.nome || "Documento", filename: p.filename || (p.nome || "Documento") + ".pdf",
+        prazoDias: envio.prazoDias, lembrete: envio.lembrete, assinantes: envio.assinantes || []
+      }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || "A Clicksign não recebeu o documento.");
+      const eu = (window.AppState && AppState.currentUser) || {};
+      const clicksign = { envelopeId: d.envelopeId, documentId: d.documentId, host: d.host || "", teste: !!d.teste, tagSienge: envio.tagSienge,
+        enviadoEm: new Date().toISOString(), por: p.por || "", porEmail: String(p.porEmail || "").toLowerCase(), prazo: d.prazo || "",
+        aprovadoPor: eu.name || eu.nome || "", aprovadoPorEmail: String(eu.email || "").toLowerCase(),
+        assinantes: (envio.assinantes || []).map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running" };
+      try {
+        if (window.DadosCobranca) await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(p.docId, { clicksign }, { merge: true });
+      } catch (e) {
+        clicksign.erroRegistro = "Enviado à Clicksign (envelope " + d.envelopeId + "), mas não consegui gravar o acompanhamento.";
+      }
+      return clicksign;
     },
 
     async registrar(o, clicksign) {

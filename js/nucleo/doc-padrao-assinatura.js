@@ -6,7 +6,7 @@
 (function () {
   const GRUPOS = [
     { titulo: "Cobrança", tipos: ["carta", "suspensao", "cec", "reneg"] },
-    { titulo: "Contrato", tipos: ["distrato", "aditamento", "permuta", "vencimento"] },
+    { titulo: "Contrato", tipos: ["distrato", "aditamento", "permuta", "cessao", "vencimento"] },
     { titulo: "Atendimento ao cliente", tipos: ["escritura", "quitacao", "terceiros"] },
     { titulo: "Financiamento e IQ", tipos: ["simiq", "deciq", "quifin"] }
   ];
@@ -22,16 +22,35 @@
   const NA_GERACAO = { "Testemunha": 1 };
   const PRAZO_TESTEMUNHA = 2;
   const UNICOS = { "Cliente": 1, "Cônjuge": 1, "Cedente": 1, "Cessionário": 1, "Anuente": 1 };
+  // 19/12/2026: de onde vem cada assinante "da ficha" (mostrado no quadro Quem assina).
+  const ORIGEM = {
+    "Cedente": "Da tela da cessão: quem cede (e cônjuge). E-mail do cadastro do cliente",
+    "Cessionário": "Da tela da cessão: quem recebe (cônjuge e representante). E-mail do cadastro do cliente",
+    "Anuente": "Do preâmbulo do centro de custo (sócio/procurador). E-mail do cadastro de usuários"
+  };
   const semNome = (papel) => DA_FICHA[papel] || NA_GERACAO[papel];
   // Prazo final do envelope na Clicksign é em dias corridos: converte a soma dos dias úteis das etapas, com folga de fim de semana.
   const corridosDeUteis = (u) => (u > 0 ? Math.ceil(u * 7 / 5) + 1 : 0);
   const txtUteis = (n) => n + (n === 1 ? " dia útil" : " dias úteis");
   const LEMBRETES = [0, 1, 2, 3, 7, 14];
-  const TAGS = { distrato: "DISTRATO", aditamento: "ADITAMENTO", vencimento: "ALTERACAO VENCIMENTO", terceiros: "AUTORIZACAO", cessao: "CESSAO", quitacao: "QUITACAO", escritura: "ESCRITURA", permuta: "PERMUTA", reneg: "CONFISSAO DE DIVIDA", cec: "CANCELAMENTO" };
+  const TAGS = { distrato: "DISTRATO", aditamento: "ADITAMENTO", vencimento: "ALTERACAO VENCIMENTO", terceiros: "AUTORIZACAO", cessao: "CESSAO", quitacao: "QUITACAO", escritura: "ESCRITURA", permuta: "PERMUTA", reneg: "CONFISSAO DE DIVIDA", cec: "CANCELAMENTO",
+    // 19/12/2026: modelos ainda sem envio já com a tag do Sienge sugerida (pode trocar no painel).
+    carta: "TERMO", suspensao: "CANCELAMENTO", simiq: "DECLARACAO", deciq: "DECLARACAO", quifin: "DECLARACAO" };
   const ASSIN_PADRAO = {
     distrato: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
     aditamento: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
-    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 1, 5], ["Representante da empresa", 2, 3]]
+    // 19/12/2026: o Anuente já assina pela empresa; as 2 testemunhas (escolhidas ao gerar) assinam por último.
+    // 20/12/2026: 3 grupos: cedente e cessionário, depois o anuente, por último as testemunhas.
+    cessao: [["Cedente", 1, 5], ["Cessionário", 1, 5], ["Anuente", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    // 19/12/2026: padrões dos demais modelos (valem quando o modelo for ligado; podem ser editados no painel).
+    permuta: [["Cliente", 1, 5], ["Representante da empresa", 2, 3], ["Testemunha", 3, 2], ["Testemunha", 3, 2]],
+    escritura: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]],
+    carta: [["Cliente", 1, 5]],
+    suspensao: [["Cliente", 1, 5]],
+    cec: [["Cliente", 1, 5]],
+    simiq: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]],
+    deciq: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]],
+    quifin: [["Cliente", 1, 5], ["Representante da empresa", 2, 3]]
   };
   /* 12/12/2026: "Cliente" já traz o cônjuge e os demais compradores do documento (e os cônjuges deles).
      A linha "Cônjuge" só aparece em configurações antigas que já a tinham. Tag do Sienge escolhida numa lista. */
@@ -51,6 +70,37 @@
   const App = {
     mapa: {},
     carregado: false,
+
+    /* 18/12/2026: grava só o modelo alterado. Antes cada Salvar gravava o mapa inteiro que estava na tela: uma aba
+       aberta antes (ou outra pessoa) salvando outro modelo apagava o representante legal que tinha acabado de ser salvo.
+       Agora relê a nuvem na hora, troca só mapa[tipo] e guarda as últimas 10 gravações em mapa[tipo].historico.
+       mudar(v) recebe o modelo como está na nuvem e altera o que for dele. Devolve o mapa gravado. */
+    async gravarTipo(tipo, mudar, oQue) {
+      const user = (window.AppState && AppState.currentUser) || {};
+      let atual = {};
+      if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") {
+        let snap;
+        try {
+          snap = typeof DadosNucleo.lerSetting === "function" ? await DadosNucleo.lerSetting(CHAVE) : null;
+        } catch (e) {
+          throw new Error("Não consegui ler a configuração atual. Recarregue a página e salve de novo.");
+        }
+        atual = (snap && snap.exists && snap.exists() && snap.data()) || {};
+      } else {
+        atual = JSON.parse(JSON.stringify(this.mapa || {}));
+      }
+      const v = Object.assign({ ativo: false }, atual[tipo] || {});
+      mudar(v);
+      const reps = ((v.cfg && v.cfg.assinantes) || []).filter((a) => !NA_GERACAO[a.papel] && !DA_FICHA[a.papel])
+        .map((a) => ({ papel: a.papel, nome: a.nome || "", email: a.email || "" }));
+      v.historico = [{ em: new Date().toISOString(), por: user.name || user.nome || user.email || "", oQue: oQue || "", ativo: !!v.ativo, representantes: reps }]
+        .concat(Array.isArray(v.historico) ? v.historico : []).slice(0, 10);
+      atual[tipo] = v;
+      if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, atual);
+      this.mapa = atual;
+      try { localStorage.setItem(LOCAL, JSON.stringify(this.mapa)); } catch (e) {}
+      return atual;
+    },
 
     lerLocal() {
       try { this.mapa = JSON.parse(localStorage.getItem(LOCAL) || "{}") || {}; } catch (e) { this.mapa = {}; }
@@ -83,17 +133,15 @@
     async alternar(tipo, ligado) {
       const user = (window.AppState && AppState.currentUser) || {};
       const antes = this.mapa[tipo];
-      this.mapa[tipo] = Object.assign({}, antes || {}, { ativo: !!ligado, por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
+      this.mapa[tipo] = Object.assign({}, antes || {}, { ativo: !!ligado });
       this.pintar(tipo);
       try {
-        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") {
-          await DadosNucleo.gravarSetting(CHAVE, this.mapa);
-        }
-        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        await this.gravarTipo(tipo, (v) => { v.ativo = !!ligado; v.por = user.name || user.nome || user.email || ""; v.em = new Date().toISOString(); }, ligado ? "ligou" : "desligou");
+        this.pintarTudo();
       } catch (e) {
         if (antes) this.mapa[tipo] = antes; else delete this.mapa[tipo];
         this.pintar(tipo);
-        alert("Não foi possível salvar a assinatura digital deste modelo. Tente de novo.");
+        alert((e && e.message && /Recarregue/.test(e.message)) ? e.message : "Não foi possível salvar a assinatura digital deste modelo. Tente de novo.");
       }
     },
 
@@ -201,7 +249,8 @@
         const pz = Number(a.prazoDias) || (ger ? PRAZO_TESTEMUNHA : 5);
         const opc = [...new Set(OPC.concat(pz))].sort((x, y) => x - y);
         const quem = a.papel === "Cliente" ? `<span class="dpa-pes-auto">Automático: o cliente, o cônjuge e os demais compradores do documento, com os cônjuges deles</span>`
-          : ficha ? `<span class="dpa-pes-auto">Do cadastro do cliente</span>`
+          : a.papel === "Anuente" ? `<span class="dpa-pes-auto">${a.nome && a.email ? "Assina sempre o representante legal abaixo (no lugar do preâmbulo)" : esc(ORIGEM[a.papel]) + ". Ou informe o representante legal:"}</span><span class="dpa-pes-rep"><input class="dpa-cfg-nome" placeholder="Representante legal (opcional)" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail do representante" value="${esc(a.email)}"></span>`
+          : ficha ? `<span class="dpa-pes-auto">${esc(ORIGEM[a.papel] || "Do cadastro do cliente")}</span>`
           : ger ? `<span class="dpa-pes-auto">Escolhida ao gerar o documento</span>`
           : `<input class="dpa-cfg-nome" placeholder="Nome de quem assina" value="${esc(a.nome)}"><input class="dpa-cfg-email" type="email" placeholder="E-mail" value="${esc(a.email)}">`;
         return `<div class="dpa-pes" data-i="${i}" data-etapa="${a.etapa}">
@@ -231,7 +280,7 @@
       return `${av.length ? `<div class="dpa-cfg-ajuste">⚠️ Ajustei o fluxo: ${esc(av.join("; "))}. Cada pessoa assina uma vez só. Confira e salve.</div>` : ""}<div class="dpa-cfg-resumo"><div><b>Quem assina</b><span>${this.resumoQuem(lista) || "Ninguém ainda"}</span></div><em>Prazo total: ${prazoTotal} dias</em></div>
         <p class="dpa-cfg-dica">Cada passo só recebe o pedido quando todos do passo anterior assinarem. O prazo de cada pessoa começa quando chega a vez dela; se passar, quem gerou o documento é avisado.</p>
         <div class="dpa-passos">${passos}</div>
-        <button type="button" class="dpa-cfg-add">${temTest ? "+ Novo passo no fim (representante da empresa)" : "+ Novo passo no fim (2 testemunhas)"}</button>
+        <div class="dpa-cfg-adds"><button type="button" class="dpa-cfg-add">+ Novo grupo de assinatura</button>${temTest ? "" : `<button type="button" class="dpa-cfg-add-test">+ Testemunhas (2)</button>`}</div>
         <details class="dpa-cfg-mais"${aberto ? " open" : ""}><summary>Mais opções <small>lembrete ${esc(lemb)} · prazo total ${prazoTotal} dias · tag ${esc(c.tagSienge)}</small></summary>
           <div class="dpa-cfg-geral">
             <label>Lembrete automático <select class="dpa-cfg-lembrete">${LEMBRETES.map((d) => `<option value="${d}"${d === c.lembrete ? " selected" : ""}>${d ? "A cada " + d + " dia" + (d > 1 ? "s" : "") : "Sem lembrete"}</option>`).join("")}</select><small>A Clicksign lembra quem ainda não assinou.</small></label>
@@ -279,6 +328,8 @@
       const ts = c.assinantes.filter((a) => NA_GERACAO[a.papel]);
       if (ts.length && (ts.length !== 2 || ts[0].etapa !== ts[1].etapa)) return "As testemunhas são sempre 2, no mesmo passo.";
       for (const a of c.assinantes) {
+        // 21/12/2026: Anuente com representante legal informado no modelo: nome e e-mail têm de vir juntos.
+        if (a.papel === "Anuente" && (a.nome || a.email) && (!a.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email))) return "Informe o nome e o e-mail do representante legal do Anuente (ou deixe os dois em branco para usar o preâmbulo).";
         if (semNome(a.papel)) continue;
         if (!a.nome || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a.email)) return "Informe o nome e o e-mail de " + a.papel + ".";
       }
@@ -323,17 +374,24 @@
         });
         el.querySelector(".dpa-cfg-prazo").onchange = () => mexer(() => {});
       });
+      // 19/12/2026: pessoa nova (no passo ou num grupo novo) entra com o 1º papel ainda não usado; dá para trocar na caixa.
+      const papelLivre = (c) => {
+        const usados = {}; c.assinantes.forEach((a) => { usados[a.papel] = 1; });
+        const ordem = tipo === "cessao" ? ["Cedente", "Cessionário", "Anuente"] : ["Cliente", "Anuente"];
+        return ordem.find((p) => !usados[p]) || "Representante da empresa";
+      };
+      const novaPessoa = (papel, etapa) => ({ papel, etapa, prazoDias: DA_FICHA[papel] ? 5 : 3, nome: "", email: "" });
       box.querySelectorAll(".dpa-passo-add").forEach((b) => { b.onclick = () => mexer((c) => {
-        const e = Number(b.dataset.add);
-        const doPasso = c.assinantes.filter((a) => a.etapa === e);
-        const ficha = doPasso.some((a) => DA_FICHA[a.papel]) && !c.assinantes.some((a) => a.papel === "Anuente");
-        c.assinantes.push({ papel: ficha ? "Anuente" : "Representante da empresa", etapa: e, prazoDias: ficha ? 5 : 3, nome: "", email: "" });
+        c.assinantes.push(novaPessoa(papelLivre(c), Number(b.dataset.add)));
       }); });
       box.querySelectorAll("input, select").forEach((el) => { el.addEventListener("input", () => { this._draft[tipo] = this.lerCfgDaTela(box); }); });
       box.querySelector(".dpa-cfg-add").onclick = () => mexer((c) => {
+        c.assinantes.push(novaPessoa(papelLivre(c), ultimo(c) + 1));
+      });
+      const addTest = box.querySelector(".dpa-cfg-add-test");
+      if (addTest) addTest.onclick = () => mexer((c) => {
         const e = ultimo(c) + 1;
-        if (this.qtdTestemunhas(c.assinantes)) c.assinantes.push({ papel: "Representante da empresa", etapa: e, prazoDias: 3, nome: "", email: "" });
-        else c.assinantes.push({ papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" }, { papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" });
+        c.assinantes.push({ papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" }, { papel: "Testemunha", etapa: e, prazoDias: PRAZO_TESTEMUNHA, nome: "", email: "" });
       });
       const det = box.querySelector(".dpa-cfg-mais");
       det.addEventListener("toggle", () => { this._mais[tipo] = det.open; });
@@ -351,18 +409,14 @@
       const erro = this.validarCfg(c);
       if (erro) { msg.textContent = erro; msg.className = "dpa-cfg-msg is-erro"; return; }
       const user = (window.AppState && AppState.currentUser) || {};
-      const v = this.mapa[tipo] || (this.mapa[tipo] = { ativo: false });
-      const antes = v.cfg;
-      v.cfg = Object.assign(c, { por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
+      const nova = Object.assign(c, { por: user.name || user.nome || user.email || "", em: new Date().toISOString() });
       try {
-        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, this.mapa);
-        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        await this.gravarTipo(tipo, (v) => { v.cfg = nova; }, "configuração");
         if (this._draft) delete this._draft[tipo];
         box.innerHTML = this.cfgHtml(tipo); this.ligarCfg(tipo, box);
         const m2 = box.querySelector(".dpa-cfg-msg"); m2.textContent = "✓ Configuração salva."; m2.className = "dpa-cfg-msg is-ok";
       } catch (e) {
-        v.cfg = antes;
-        msg.textContent = "Não foi possível salvar. Tente de novo."; msg.className = "dpa-cfg-msg is-erro";
+        msg.textContent = (e && e.message && /Recarregue/.test(e.message)) ? e.message : "Não foi possível salvar. Tente de novo."; msg.className = "dpa-cfg-msg is-erro";
       }
     },
 
@@ -380,7 +434,10 @@
       let k = 0;
       // o.pessoas (window.legalDocAssinantes): titular, cônjuge, secundários e cônjuges, na ordem do documento.
       // Entram todos de uma vez no lugar da 1ª linha "da ficha", cada um com a etapa e o prazo da linha do seu papel.
-      const pessoas = Array.isArray(o.pessoas) ? o.pessoas.filter((p) => p && p.nome) : null;
+      // 21/12/2026: representante legal fixo do Anuente (preenchido no modelo) entra no lugar dos nomes do preâmbulo.
+      const anuFixo = c.assinantes.find((a) => a.papel === "Anuente" && a.nome && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(a.email || "")));
+      let pessoas = Array.isArray(o.pessoas) ? o.pessoas.filter((p) => p && p.nome) : null;
+      if (pessoas && anuFixo) pessoas = pessoas.filter((p) => p.papel !== "Anuente").concat([{ papel: "Anuente", nome: anuFixo.nome, email: anuFixo.email }]);
       let pessoasPostas = false;
       for (const a of c.assinantes) {
         if (pessoas && DA_FICHA[a.papel]) {
@@ -401,7 +458,7 @@
           usadas[t.email] = 1;
           lista.push(Object.assign(base, t));
         } else if (DA_FICHA[a.papel]) {
-          let v = (o.ficha || {})[a.papel];
+          let v = a.papel === "Anuente" && anuFixo ? { nome: anuFixo.nome, email: anuFixo.email } : (o.ficha || {})[a.papel];
           if (a.papel === "Cliente" && !c.assinantes.some((x) => x.papel === "Cônjuge")) v = [].concat(v || [], (o.ficha || {})["Cônjuge"] || []);
           (Array.isArray(v) ? v : [v]).filter((p) => p && p.email).forEach((p) => lista.push(Object.assign({}, base, { nome: p.nome || p.name || "", email: String(p.email).trim().toLowerCase() })));
         } else {
@@ -490,12 +547,9 @@
       if (testemunhas.length === 2 && testemunhas[0].email === testemunhas[1].email) { msg.textContent = "As testemunhas não podem ser a mesma pessoa."; msg.className = "dpa-app-msg is-erro"; return; }
       if (modo === "assinatura" && box.querySelector(".dpa-app-test") && testemunhas.length < 2) { msg.textContent = "Escolha as 2 testemunhas."; msg.className = "dpa-app-msg is-erro"; return; }
       const user = (window.AppState && AppState.currentUser) || {};
-      const v = this.mapa[tipo] || (this.mapa[tipo] = { ativo: false });
-      const antes = v.app;
-      v.app = { modo, conferir: !!(box.querySelector(".dpa-app-conferir") || {}).checked, testemunhas: modo === "assinatura" ? testemunhas : [], por: user.name || user.nome || user.email || "", em: new Date().toISOString() };
+      const novoApp = { modo, conferir: !!(box.querySelector(".dpa-app-conferir") || {}).checked, testemunhas: modo === "assinatura" ? testemunhas : [], por: user.name || user.nome || user.email || "", em: new Date().toISOString() };
       try {
-        if (window.DadosNucleo && typeof DadosNucleo.gravarSetting === "function") await DadosNucleo.gravarSetting(CHAVE, this.mapa);
-        localStorage.setItem(LOCAL, JSON.stringify(this.mapa));
+        await this.gravarTipo(tipo, (v) => { v.app = novoApp; }, "app");
         if (document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();
         this.pintar(tipo);
         const novo = document.querySelector("#editor-" + tipo + " .dpa-app") || box;
@@ -503,8 +557,7 @@
         const m2 = novo.querySelector(".dpa-app-msg");
         if (m2) { m2.textContent = "✓ Salvo."; m2.className = "dpa-app-msg is-ok"; }
       } catch (e) {
-        v.app = antes;
-        msg.textContent = "Não foi possível salvar. Tente de novo."; msg.className = "dpa-app-msg is-erro";
+        msg.textContent = (e && e.message && /Recarregue/.test(e.message)) ? e.message : "Não foi possível salvar. Tente de novo."; msg.className = "dpa-app-msg is-erro";
       }
     },
 

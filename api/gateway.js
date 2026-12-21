@@ -59,6 +59,10 @@ const rotas = {
   "cartao-lembrete-teste": require("./_lib/cartao-lembrete"),
   "estoque-batimento": require("./_lib/estoque-batimento"),
   "rydoo-email": require("./_lib/rydoo-email"),
+  // 17/12/2026: Honorários externos: e-mail de faturamento ao financeiro (login).
+  "honorarios-email": require("./_lib/honorarios-email"),
+  // 17/12/2026: Anexos: classificar o documento (TAG, pessoa e data) pela 1ª página (login).
+  "anexos-classificar": require("./_lib/anexos-classificar"),
   // Login Microsoft -> token do Supabase. Confere o login dentro da própria rota (sempre bloqueia).
   "supabase-token": require("./_lib/supabase-token"),
   "orion-parecer": require("./_lib/orion-parecer"),
@@ -69,6 +73,7 @@ const rotas = {
   "envio-blocos": require("./_lib/envio-blocos"),
   // Resumo do pedido de envio por módulo e item do menu (IA): login do Integra; administrador ou quem pediu.
   "resumo-envio": require("./_lib/resumo-envio"),
+  "central-email-ia": require("./_lib/central-email-ia"),
   // Book de resultados: PowerPoint → PDF pelo Microsoft 365 (confere o login dentro da própria rota).
   "book-pdf": require("./_lib/book-pdf"),
   // Link público da vistoria (cliente sem login): fica FORA do ROTAS_COM_LOGIN de propósito.
@@ -93,6 +98,7 @@ const rotas = {
   // 14/12/2026: Compras › Dashboard: batimento diário das notas (cron às 7h + rede de segurança; CRON_SECRET na rota).
   "compras-dashboard-rotina": require("./_lib/compras-dashboard-rotina"),
   "carteira-rotina": require("./_lib/carteira-rotina"),
+  "carteira-recalcular": require("./_lib/carteira-rotina").recalcular,
   // Estimativa de repasse aos parceiros: rotina (cron, CRON_SECRET) e consulta/rodar pelo administrador (login).
   "repasse-estimativa-rotina": require("./_lib/repasse-estimativa"),
   "repasse-estimativa": require("./_lib/repasse-estimativa"),
@@ -141,7 +147,7 @@ const { conferirAcesso, modoBloqueio, usuarioAtivoIntegra } = require("../lib/in
 const ROTAS_COM_LOGIN = new Set([
   "sienge-proxy", "sienge-upload", "github-leitura", "central-email-enviar", "central-email-confirmacoes", "central-email-publico", "caixa-recebimentos", "dommus", "remessa-avulsa-email", "compromissario-prefeitura-email", "sienge-builder-proxy", "sync-customers", "sync-creditors",
   "cvcrm-proxy", "scod-proxy", "clicksign",
-  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude"
+  "controle-comissao", "participacoes", "rydoo-email", "relatorio-envio-teste", "cartao-lembrete-teste", "risco-cancelamento", "marketing-budget-celular", "comercial-batimento", "tag-aprovada-email", "reneg-liberacao-email", "reneg-liberacao-conversa", "orion-parecer", "orion-urbanistico-email", "ia-base", "conecta-monitor", "pergunte", "bc-montar", "gp-analise", "reneg-final", "financiamento-potencial", "resumo-envio", "vistoria-app", "checklist-estoque", "cv-estoque", "solicitacoes-app", "sdr-cliente", "aprovacoes", "painel-pagamentos", "repasse-estimativa", "rotinas-saude", "carteira-recalcular", "honorarios-email", "anexos-classificar", "central-email-ia"
 ]);
 
 module.exports.config = {

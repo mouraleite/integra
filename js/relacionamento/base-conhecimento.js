@@ -379,7 +379,7 @@
       if (!document.getElementById("bc-css")) { const st = document.createElement("style"); st.id = "bc-css"; st.textContent = CSS; document.head.appendChild(st); }
       if (this.modo === "monitor") {
         this.aba = "monitor";
-        raiz.innerHTML = `<div id="bc-root"><div id="bc-corpo">${ehAdmin() || this.monPapel ? this.htmlMonitor() : `<div class="bc-vazio">O MonitoriA é para o administrador e os supervisores da cobrança e do relacionamento.</div>`}</div></div>`;
+        raiz.innerHTML = `<div id="bc-root"><div id="bc-corpo">${ehAdmin() || this.monPapel ? this.htmlMonitor() : `<div class="bc-vazio">A Análise Conecta é para o administrador e os supervisores da cobrança e do relacionamento.</div>`}</div></div>`;
         this.ligar();
         return;
       }
@@ -1668,7 +1668,7 @@
 
     async init() {
       const r = this.raiz(); if (!r) return;
-      r.innerHTML = `<div class="bc-vazio">${this.modo === "monitor" ? "Carregando o MonitoriA…" : "Carregando a Base de conhecimento…"}</div>`;
+      r.innerHTML = `<div class="bc-vazio">${this.modo === "monitor" ? "Carregando a Análise Conecta…" : "Carregando a Base de conhecimento…"}</div>`;
       await this.carregar();
       this.render();
     }

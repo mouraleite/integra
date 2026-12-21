@@ -84,5 +84,47 @@
       </div>`;
   }
 
-  window.IntegraCelularGraf = { velocimetro };
+  /**
+   * 20/12/2026: barras por mês com linhas de meta (Meta 2026 da Cobrança). Quanto menor, melhor.
+   * pts: [{ id, rot, v, cor, parcial, sel }]  linhas: [{ v, cor, rot, traco }]  opts: { casas, sufixo, alvo }
+   * Cada barra vira um <g data-<alvo>="id"> para a tela ligar o toque. Valores e rótulos em SVG (sem sobreposição:
+   * os rótulos das linhas ficam numa coluna à direita).
+   */
+  function barrasMeta(pts, linhas, opts) {
+    const o = opts || {};
+    const W = 340, H = 178, X0 = 8, X1 = 278, Y0 = 18, Y1 = 146;
+    const casas = o.casas == null ? 2 : o.casas;
+    const fmt = (v) => num(v).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+    const vals = pts.map((p) => num(p.v)).concat((linhas || []).map((l) => num(l.v)));
+    const max = Math.max(0.01, ...vals) * 1.12;
+    const y = (v) => Y1 - (num(v) / max) * (Y1 - Y0);
+    const n = Math.max(1, pts.length), passo = (X1 - X0) / n, larg = Math.min(30, passo * 0.62);
+    const id = "gb" + (++seq);
+    let barras = "";
+    pts.forEach((p, i) => {
+      const cx = X0 + passo * (i + 0.5);
+      const temV = p.v != null;
+      const topo = temV ? y(p.v) : Y1;
+      barras += `<g data-${esc(o.alvo || "barra")}="${esc(p.id)}" style="cursor:pointer">
+        <rect x="${(cx - passo / 2).toFixed(1)}" y="${Y0 - 14}" width="${passo.toFixed(1)}" height="${H - Y0 + 14}" fill="${p.sel ? "#eef2f6" : "transparent"}"/>
+        ${temV ? `<rect x="${(cx - larg / 2).toFixed(1)}" y="${topo.toFixed(1)}" width="${larg.toFixed(1)}" height="${(Y1 - topo).toFixed(1)}" rx="3" fill="${p.cor || "#64748b"}"${p.parcial ? ` opacity=".85"` : ""}/>` : ""}
+        ${temV && p.parcial ? `<rect x="${(cx - larg / 2).toFixed(1)}" y="${topo.toFixed(1)}" width="${larg.toFixed(1)}" height="${(Y1 - topo).toFixed(1)}" rx="3" fill="url(#${id}l)"/>` : ""}
+        <text x="${cx.toFixed(1)}" y="${(topo - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2937">${temV ? fmt(p.v) : "—"}</text>
+        <text x="${cx.toFixed(1)}" y="${Y1 + 13}" text-anchor="middle" font-size="10" fill="#475569">${esc(p.rot)}</text>
+        ${p.parcial ? `<text x="${cx.toFixed(1)}" y="${Y1 + 25}" text-anchor="middle" font-size="8" fill="#94a3b8">até hoje</text>` : ""}
+      </g>`;
+    });
+    // Rótulos das linhas na coluna da direita, afastados se ficarem perto demais.
+    const L = (linhas || []).map((l) => ({ l, yl: y(l.v), yt: y(l.v) + 3 })).sort((a, b) => a.yl - b.yl);
+    for (let i = 1; i < L.length; i++) if (L[i].yt - L[i - 1].yt < 11) L[i].yt = L[i - 1].yt + 11;
+    const lin = L.map(({ l, yl, yt }) => `<line x1="${X0}" x2="${X1}" y1="${yl.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="${l.cor}" stroke-width="1.6"${l.traco ? ` stroke-dasharray="5 3"` : ""}/>
+        <text x="${X1 + 5}" y="${yt.toFixed(1)}" font-size="9" fill="${l.cor}" font-weight="700">${esc(l.rot)} ${fmt(l.v)}</text>`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(o.titulo || "")}">
+      <defs><pattern id="${id}l" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="rgba(255,255,255,.45)"/></pattern></defs>
+      <line x1="${X0}" x2="${X1}" y1="${Y1}" y2="${Y1}" stroke="#cbd5e1"/>
+      ${barras}${lin}
+    </svg>`;
+  }
+
+  window.IntegraCelularGraf = { velocimetro, barrasMeta };
 })();

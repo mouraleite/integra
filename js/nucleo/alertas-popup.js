@@ -35,8 +35,8 @@ const AlertasPopupApp = {
     {
       id: "aditamento-vencimento",
       nome: "Aditamento só de vencimento (OK do administrador)",
-      quando: "No login, quando há pedido de aditamento que muda só as datas de vencimento aguardando OK. Decidir mais tarde esconde até a próxima entrada.",
-      logica: "Aditamento em que o único item que muda é Vencimentos só é gerado com o cliente adimplente e com o OK do administrador principal (evita carência demais). O operador pede o OK na própria tela do aditamento; o pop-up mostra o 1º vencimento atual → novo e os dias de carência. Aprovado, o operador gera o termo com as mesmas datas; se mudar as datas, pede de novo.",
+      quando: "No login e, com o Integra aberto, na hora em que chega um pedido novo (confere a cada 45 s), quando há aditamento que muda só as datas de vencimento aguardando OK. Mostra só o pedido mais recente de cada título. Decidir mais tarde esconde os já vistos até a próxima entrada; o aviso fica na barra superior enquanto houver pedido.",
+      logica: "Aditamento em que o único item que muda é Vencimentos só é gerado com o cliente adimplente e com o OK do administrador principal (evita carência demais). O operador pede o OK na própria tela do aditamento: o termo já é gerado no nome dele e os assinantes conferidos. O pop-up mostra o resumo da ficha, as parcelas hoje × depois e o deslocamento. Aprovado, o termo vai direto para a Clicksign (acompanhamento no nome do operador) e o operador recebe o aviso; recusado, recebe o motivo.",
       quem: "Administrador principal.",
       titulo: "Aditamento só de vencimento: aguardando seu OK",
       corpo: `<p><b>1 pedido</b> de aditamento que muda só o vencimento.</p>
@@ -45,13 +45,13 @@ const AlertasPopupApp = {
     {
       id: "remessa-vencida",
       nome: "Boleto da parcela em aberto (OK do administrador)",
-      quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Decidir mais tarde esconde até a próxima entrada.",
+      quando: "No login, quando o envio automático das 7h da Remessa avulsa achou cliente com parcela vencida em aberto. Fechar esconde até a próxima entrada; quem já foi decidido não volta.",
       logica: "O título apto (parcela do mês sem boleto) que tem parcela vencida em aberto não recebe o boleto do mês. Com até 30 dias de atraso, o Integra propõe um boleto só das vencidas, com vencimento em até 7 dias úteis e no máximo no 31º dia de atraso. Aprovar e enviar gera no Sienge e manda o e-mail com o texto da parcela em aberto (aba Configurações).",
       quem: "Administrador principal.",
       titulo: "Boleto da parcela em aberto: aguardando seu OK",
       corpo: `<p>O envio automático das 7h achou <b>1 cliente</b> com parcela vencida em aberto.</p>
         <div class="apa-item"><strong>Cliente de exemplo</strong><span>Título 10426 · parcela 218 venceu 15/11 · boleto proposto vence 17/12</span></div>
-        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Aprovar e enviar, Não enviar e Decidir mais tarde.</p>`
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Não enviar e Aprovar e enviar em cada cliente, e Fechar para decidir depois.</p>`
     },
     {
       id: "vistoria-resultado",
@@ -314,12 +314,22 @@ const AlertasPopupApp = {
     {
       id: "permuta-transferencia",
       nome: "Distrato permuta: transferência de valores",
-      quando: "No login e a cada 5 minutos, quando os clientes e cônjuges já assinaram um distrato permuta na Clicksign e a transferência ainda não foi marcada como feita. Lembrar depois esconde até a próxima entrada.",
-      logica: "O distrato permuta guarda no envio para a Clicksign as parcelas do outro contrato que a restituição vai quitar. Assim que todos do grupo 1 (clientes e cônjuges) assinam, o pop-up mostra as parcelas e os valores. O administrador lança a restituição na conta de adiantamento a cliente, baixa as parcelas no Sienge e clica em Baixas feitas: o Integra grava a ocorrência e manda o e-mail ao cliente pela caixa recebimentos@ (cópia para quem gerou o distrato) com os extratos. O arquivamento do documento continua esperando todos assinarem.",
+      quando: "No login e a cada 5 minutos, quando um distrato permuta foi efetivado no Sienge ou os clientes e cônjuges já assinaram na Clicksign, e a transferência ainda não foi marcada como feita. Lembrar depois esconde até a próxima entrada.",
+      logica: "O distrato permuta guarda, assim que é gerado, as parcelas do outro contrato que a restituição vai quitar. Quando o distrato é efetivado no Sienge ou o grupo 1 (clientes e cônjuges) assina, o pop-up mostra as parcelas e os valores. Se o resumo não foi gravado, o pop-up pede o título destino e as parcelas e monta o resumo lendo o Sienge. O administrador lança a restituição na conta de adiantamento a cliente, baixa as parcelas no Sienge e clica em Baixas feitas: o Integra grava a ocorrência e manda o e-mail ao cliente pela caixa recebimentos@ (cópia para quem gerou o distrato) com os extratos. O arquivamento do documento continua esperando todos assinarem.",
       quem: "Administrador principal.",
       titulo: "Distrato permuta: pode lançar a transferência",
       corpo: `<div class="apa-item"><strong>Distrato · CLIENTE EXEMPLO · título 17183</strong><span>Clientes e cônjuges assinaram em 15/12/2026</span><span>Baixar: título 18200 parcelas 5 a 8 · R$ 4.120,00</span></div>
         <p style="color:#64748b;font-size:0.82rem;">Na tela real há a tabela das parcelas e o botão Baixas feitas.</p>`
+    },
+    {
+      id: "permuta-concluida",
+      nome: "Distrato permuta: baixas concluídas (quem gerou)",
+      quando: "No login e a cada 5 minutos, quando as baixas de um distrato permuta que a pessoa gerou foram concluídas (Baixas feitas pelo administrador ou conferência automática no Sienge) e ela ainda não marcou Cliente avisado. Fechar esconde até a próxima entrada.",
+      logica: "O Integra confere no Sienge (só leitura), na rotina das 7h e quando os pop-ups de permuta abrem, se o título distratado foi baixado e as parcelas do outro título ficaram zeradas (ou com o resíduo da parcial). Confirmado, manda o e-mail ao cliente pela caixa recebimentos@ com os extratos e cópia para quem gerou o distrato, e grava a ocorrência. Quem gerou recebe o pop-up com as parcelas baixadas, o botão Baixar extratos e o botão Cliente avisado, que grava outra ocorrência.",
+      quem: "Quem gerou o distrato permuta.",
+      titulo: "Baixas concluídas: avise o cliente",
+      corpo: `<div class="apa-item"><strong>Distrato permuta · CLIENTE EXEMPLO · título 17183</strong><span>Baixado: título 18200 parcelas 5 e 6</span><span>E-mail enviado ao cliente com cópia para você</span></div>
+        <p style="color:#64748b;font-size:0.82rem;">Na tela real há Baixar extratos e Cliente avisado.</p>`
     },
     {
       id: "titulos-monitorados",

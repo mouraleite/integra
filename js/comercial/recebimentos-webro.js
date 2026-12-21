@@ -703,6 +703,19 @@ const RecebimentosWebroApp = {
     return "";
   },
 
+  /** 17/12/2026: parcela em aberto que corresponde ao pagamento da Webro. Antes bastava o mesmo valor, e uma
+   *  parcela vencida de mesmo valor (outra, não a paga) mantinha a tag "Webro pago · falta baixa" depois da baixa.
+   *  Com o vencimento no relatório, exige o mesmo vencimento (até 10 dias de diferença); sem ele, só o valor. */
+  parcelaDoPagamento(parcelas, w) {
+    const mesmoValor = (parcelas || []).filter((p) => Math.abs(p.semJuros - w.comissao) <= 0.05);
+    if (!mesmoValor.length) return null;
+    const v = String(w.vencimento || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return mesmoValor[0];
+    const t = new Date(v + "T12:00:00").getTime();
+    const perto = mesmoValor.filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.vencimento) && Math.abs(new Date(p.vencimento + "T12:00:00").getTime() - t) <= 10 * 86400000);
+    return perto[0] || null;
+  },
+
   parcelasVencidas(c) {
     const lista = typeof window.listInstallmentsForSiCheck === "function" ? window.listInstallmentsForSiCheck(c) : [];
     return lista.map((i) => ({
@@ -750,7 +763,7 @@ const RecebimentosWebroApp = {
         if (k.ccNome === null) k.ccNome = (typeof window.knownCostCenterName === "function" && window.knownCostCenterName(k.c.costCenterId)) || "";
         if (k.ccNome && cidW && this.cidade(k.ccNome) !== cidW) return;
         if (k.parcelas === null) k.parcelas = this.parcelasVencidas(k.c);
-        const igual = k.parcelas.find((p) => Math.abs(p.semJuros - w.comissao) <= 0.05);
+        const igual = this.parcelaDoPagamento(k.parcelas, w);
         // Pago com parcela já baixada (nenhuma vencida com o mesmo valor) = nada a fazer.
         if (w.repassado && !igual) return;
         out.push({
@@ -1261,7 +1274,7 @@ const WebroPagamentos = {
       const cidW = R.cidade(w.empreendimento);
       if (ccNome && cidW && R.cidade(ccNome) !== cidW) continue;
       if (parcelas === null) parcelas = R.parcelasVencidas(client);
-      const igual = parcelas.find((p) => Math.abs(p.semJuros - w.comissao) <= 0.05);
+      const igual = R.parcelaDoPagamento(parcelas, w);
       if (!igual && w.repassado) continue;
       if (!igual) {
         if (zero === null) zero = !!(client.isZeroPaid || (typeof window.clientIsZeroPercentPaid === "function" && window.clientIsZeroPercentPaid(client)));

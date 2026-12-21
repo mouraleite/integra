@@ -8,12 +8,16 @@
  * metade nunca deixar mês faltando linha. Cada chamada chama a próxima; os crons de 7h20 a 8h30 são a rede de
  * segurança (retomam do ponto em que parou; com o dia concluído, saem na hora). Fatia que falha 3 vezes para a
  * rotina e avisa o ADMINISTRADOR PRINCIPAL. Credenciais do Sienge só nas variáveis da Vercel.
+ * 18/12/2026: depois disso, grava os meses por DATA DE PAGAMENTO (selectionType=P) em "compras_pagas_cache_v1/<AAAA-MM>"
+ * (PMP = parcelas pagas no mês, da emissão até o pagamento): o mês atual e o anterior todo dia; os outros dos
+ * últimos 7 meses só quando faltam.
  */
 const { supabaseAdmin } = require("../../lib/supabase-admin");
 const { todayIsoSP } = require("../../lib/br-calendar");
 const I = require("../../js/compras/compras-indicadores.js");
 
 const CACHE = "compras_dashboard_cache_v2";
+const CACHE_PAGAS = "compras_pagas_cache_v1";
 const PREF = "compras_dashboard_rotina/";
 const K_ESTADO = PREF + "estado";
 const LOOKBACK = 400;
@@ -92,10 +96,11 @@ async function primeiroMes(D) {
 }
 
 /* ---------- Sienge ---------- */
-async function fetchOutcome(ini, fim, o, nivel) {
+async function fetchOutcome(ini, fim, o, nivel, tipo) {
   nivel = nivel || 0;
+  tipo = tipo === "P" ? "P" : "I";
   const f = (o && o.fetch) || fetch;
-  const url = BULK + "?startDate=" + ini + "&endDate=" + fim + "&selectionType=I&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false";
+  const url = BULK + "?startDate=" + ini + "&endDate=" + fim + "&selectionType=" + tipo + "&correctionIndexerId=0&correctionDate=2023-01-01&withAuthorizations=false";
   const auth = "Basic " + Buffer.from((process.env.SIENGE_API_USER || "") + ":" + (process.env.SIENGE_API_PASSWORD || "")).toString("base64");
   let status = 0, payload = null;
   const ctrl = new AbortController();
@@ -107,12 +112,36 @@ async function fetchOutcome(ini, fim, o, nivel) {
   } catch (e) { status = 504; } finally { clearTimeout(t); }
   if (payload) return (payload && payload.data) || (Array.isArray(payload) ? payload : []);
   if (status === 404) return [];
-  if (status === 429 && nivel < 5) { await new Promise((ok) => setTimeout(ok, (o && o.espera429) != null ? o.espera429 : 2500 * (nivel + 1))); return fetchOutcome(ini, fim, o, nivel + 1); }
+  if (status === 429 && nivel < 5) { await new Promise((ok) => setTimeout(ok, (o && o.espera429) != null ? o.espera429 : 2500 * (nivel + 1))); return fetchOutcome(ini, fim, o, nivel + 1, tipo); }
   const pesado = [500, 502, 503, 504, 507].indexOf(status) >= 0;
   const dias = Math.round((Date.parse(fim) - Date.parse(ini)) / 864e5);
   if (!pesado || nivel > 10 || dias < 7) { const e = new Error("Sienge respondeu " + status + " em " + ini + " a " + fim); e.status = status; throw e; }
   const meio = addDays(ini, Math.floor(dias / 2));
-  return (await fetchOutcome(ini, meio, o, nivel + 1)).concat(await fetchOutcome(addDays(meio, 1), fim, o, nivel + 1));
+  return (await fetchOutcome(ini, meio, o, nivel + 1, tipo)).concat(await fetchOutcome(addDays(meio, 1), fim, o, nivel + 1, tipo));
+}
+
+/* 18/12/2026: meses por data de pagamento que a rotina grava hoje (atual e anterior sempre; os outros dos últimos
+   7 meses só se ainda não existem). */
+async function mesesPagosDoDia(D, hoje) {
+  const atual = hoje.slice(0, 7);
+  const lista = [];
+  for (let i = 7; i >= 0; i--) lista.push(shiftMonth(atual + "-01", -i).slice(0, 7));
+  const r = await D.from("configuracoes").select("chave").like("chave", CACHE_PAGAS + "/%");
+  const tem = new Set(((r && r.data) || []).map((x) => String(x.chave).slice(CACHE_PAGAS.length + 1)));
+  const anterior = shiftMonth(atual + "-01", -1).slice(0, 7);
+  return lista.filter((m) => m === atual || m === anterior || !tem.has(m));
+}
+
+/* Busca no Sienge as parcelas pagas no mês e grava o mês inteiro (substitui). */
+async function gravarMesPago(D, mes, hoje, o) {
+  const ini = mes + "-01";
+  const fimMes = addDays(shiftMonth(ini, 1), -1);
+  const fim = fimMes > hoje ? hoje : fimMes;
+  const bills = await fetchOutcome(ini, fim, o, 0, "P");
+  const linhas = I.juntarParcelas(bills.map(I.linhaDoTitulo)).filter((r) => r && r.pago1 && r.pago1.slice(0, 7) === mes);
+  const doc = { mes, em: new Date().toISOString(), n: linhas.length, partes: 0, payload: JSON.stringify(linhas.map(compactar)) };
+  await gravar(D, { [CACHE_PAGAS + "/" + mes]: doc });
+  return linhas.length;
 }
 
 /* Junta as linhas da fatia na área temporária, por mês de lançamento. */
@@ -201,6 +230,21 @@ async function rodar(o) {
     if (est.fase === "buscar" && est.i >= est.fatias.length) est.fase = "gravar";
     if (est.fase === "gravar" && Date.now() - inicio < orc + 10000) {
       await gravarMeses(D, est);
+      est.fase = "pagos"; est.pagos = await mesesPagosDoDia(D, hoje); est.ip = 0; est.tentativas = 0; est.erro = "";
+    }
+    while (est.fase === "pagos" && est.ip < (est.pagos || []).length && Date.now() - inicio < orc) {
+      try {
+        await gravarMesPago(D, est.pagos[est.ip], hoje, o);
+        est.ip++; est.tentativas = 0; est.erro = "";
+      } catch (e) {
+        est.tentativas = (est.tentativas || 0) + 1;
+        est.erro = "Pagas em " + est.pagos[est.ip] + ": " + String((e && e.message) || e).slice(0, 180);
+        // Mês pago que falha 3 vezes: pula (a tela busca no Sienge quando faltar) e segue.
+        if (est.tentativas >= MAX_TENTATIVAS) { est.ip++; est.tentativas = 0; }
+        break;
+      }
+    }
+    if (est.fase === "pagos" && est.ip >= (est.pagos || []).length) {
       est.fase = "concluido"; est.concluiu = new Date().toISOString(); est.erro = "";
     }
   } finally {
@@ -234,7 +278,7 @@ async function handler(req, res) {
     const est = await rodar({ cont });
     const resumo = { dia: est.dia, fase: est.fase, fatia: est.i, de: (est.fatias || []).length, erro: est.erro || "", ocupado: !!est.ocupado };
     console.log("[compras-dashboard-rotina]", JSON.stringify(resumo));
-    if (!est.ocupado && !est.jaConcluido && (est.fase === "buscar" || est.fase === "gravar")) await continuar(req);
+    if (!est.ocupado && !est.jaConcluido && (est.fase === "buscar" || est.fase === "gravar" || est.fase === "pagos")) await continuar(req);
     return res.status(200).json(resumo);
   } catch (e) {
     console.error("[compras-dashboard-rotina]", e);
@@ -243,4 +287,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._t = { rodar, planoDoDia, fatiasDe, mesesEntre, compactar, expandir, corte, K_ESTADO, CACHE, PREF };
+module.exports._t = { rodar, planoDoDia, fatiasDe, mesesEntre, compactar, expandir, corte, K_ESTADO, CACHE, CACHE_PAGAS, PREF, gravarMesPago };
