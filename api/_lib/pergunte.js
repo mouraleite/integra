@@ -688,6 +688,16 @@ module.exports = async function handler(req, res) {
       if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd });
       return responder(res, 200, r);
     }
+    // 21/12/2026: IntegrA nas telas da Viabilidade (analisa só o que está na tela; api/_lib/pergunte-viabilidade.js).
+    if (corpo.acao === "analise-viabilidade") {
+      const o = await require("./pergunte-viabilidade").analisar(acesso, corpo, new A({ maxRetries: 1, timeout: 50000 }), { SAIDA, limparSaida });
+      await registrarUso(u, email, o.custo_usd || 0);
+      await require("../../lib/claude-uso").porModelo(o._usos);
+      console.log("[pergunte-viabilidade-tela] " + JSON.stringify(Object.assign({ email, custo_usd: o.custo_usd, relatorio: !!o.relatorio }, o._interno)));
+      const r = { resposta: o.resposta, relatorio: o.relatorio, restantes: Math.max(0, MAX_DIA - u.n - 1) };
+      if (acesso.admin) Object.assign(r, { degrau: o._interno.degrau, subiu: o._interno.subiu, segundos: o._interno.segundos, custo_usd: o.custo_usd, diag: o._interno.diag });
+      return responder(res, 200, r);
+    }
     // 15/12/2026: Parecer Executivo da viabilidade (api/_lib/pergunte-viabilidade.js), o mesmo assistente no lugar do Gemini.
     if (corpo.acao === "parecer-viabilidade") {
       let o;
