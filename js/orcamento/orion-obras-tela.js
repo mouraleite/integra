@@ -433,9 +433,12 @@
             const LB = window.OrionLandbankCalc, m1 = d._mes1, ok = LB && m1, mA = (s) => this.mesAno(s);
             const dExp = ok && d.periodo_exposicao ? LB.somaMeses(m1, d.periodo_exposicao - 1) : "", dPb = ok && !d.sem_exposicao && d.payback ? LB.somaMeses(m1, d.payback - 1) : "";
             const apos = dPb && d._lanc ? LB.difMeses(d._lanc, dPb) : null;
-            const subPb = dPb ? [apos != null ? `${apos} ${Math.abs(apos) === 1 ? "mês" : "meses"} após o lançamento (${mA(d._lanc)})` : "", `contado desde ${mA(m1)}`].filter(Boolean).join(" · ") : "";
-            return this.kpi("Período (Exposição)", this.N(d.periodo_exposicao || 0) + (dExp ? `º mês · ${mA(dExp)}` : ""), "", dExp ? `contado desde ${mA(m1)}` : "")
-              + this.kpi("Payback", d.sem_exposicao ? "Sem exposição" : this.N(d.payback || 0) + (dPb ? `º mês · ${mA(dPb)}` : ""), "", subPb);
+            // o número grande é o mesmo da Visão Geral (meses após o lançamento); o mês do fluxo fica embaixo
+            const meses = (n) => `${n} ${Math.abs(n) === 1 ? "mês" : "meses"}`;
+            const vPb = d.sem_exposicao ? "Sem exposição" : apos != null ? `${meses(apos)} após o lançamento` : this.N(d.payback || 0) + (dPb ? `º mês · ${mA(dPb)}` : "");
+            const subPb = dPb ? (apos != null ? `em ${mA(dPb)} · lançamento ${mA(d._lanc)} · ${this.N(d.payback)}º mês desde ${mA(m1)}` : `contado desde ${mA(m1)}`) : "";
+            return this.kpi("Período (Exposição)", dExp ? mA(dExp) : this.N(d.periodo_exposicao || 0), "", dExp ? `${this.N(d.periodo_exposicao)}º mês desde ${mA(m1)}` : "")
+              + this.kpi("Payback", vPb, "", subPb);
           })()}${this.kpi("Vida", this.N(d.vida || 0))}${this.kpi("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv || 0))}</div>`;
       const nomeDre = (t) => { const s = String(t || ""); return s === s.toUpperCase() && /[A-Z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
       const dre = `<div class="oac-card"><h3>DRE</h3><table class="cc-table" style="font-size:0.8rem"><colgroup><col><col style="width:170px"></colgroup><tbody>${d.dre.map((r) => `<tr><td style="${r.indent ? "padding-left:22px;color:#4a6355" : ""}${r.bold ? "font-weight:800;color:#1c2e24" : ""}">${this.esc(nomeDre(r.item))}</td><td class="is-right" style="${r.bold ? "font-weight:800;" : ""}${typeof r.valor === "number" && r.valor < 0 ? "color:#b91c1c" : ""}">${r.is_percentage ? this.esc(String(r.valor).replace(".", ",")) : this.R$(r.valor)}</td></tr>`).join("")}</tbody></table></div>`;
