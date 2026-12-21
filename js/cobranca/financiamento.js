@@ -2909,7 +2909,8 @@ const FinanciamentoApp = {
                 costCenterId: proc.costCenterId || proc.empId,
                 unitName: proc.unitName || proc.unit
               },
-              context: "financiamento"
+              context: "financiamento",
+              sequencia: files.length > 1 ? i + 1 : 0
             });
           // Arquivo que já estava na unidade não vai de novo nem entra outra vez na lista.
           if (resp && resp.already) {

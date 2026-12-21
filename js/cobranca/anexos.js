@@ -6115,8 +6115,10 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const extRaw = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : (file.type === "application/pdf" ? "pdf" : "pdf");
   const extFinal = String(extRaw || "pdf").toLowerCase() === "jpeg" ? "jpg" : String(extRaw || "pdf").toLowerCase();
   const unitNameStr = String(unitName).replace(/-/g, " ");
-  const nomeOriginal = context === "financiamento" ? String(file.name || "").replace(/\.[^.]+$/, "").trim() : "";
-  const tagArquivo = nomeOriginal ? `${tag} - ${nomeOriginal}` : tag;
+  // 21/12/2026: nome no padrão do Assistente de Anexos (sem o nome original/cliente). Vários arquivos da mesma tag no
+  // mesmo envio ganham " (2)", " (3)" para não serem tomados como repetidos.
+  const seq = Number(o.sequencia) || 0;
+  const tagArquivo = seq >= 2 ? `${tag} (${seq})` : tag;
   const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tagArquivo}${dataSuffix}.${extFinal}`);
   const descricaoSienge = `${dataIsoDot} - ${tag}`.replace(/\s+/g, " ").trim();
   const apiUrl = anexosApiUrl(`/sienge-proxy/units/${encodeURIComponent(siengeUnitId)}/attachments?description=${encodeURIComponent(descricaoSienge)}`);
