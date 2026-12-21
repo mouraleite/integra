@@ -195,14 +195,14 @@
         const imp = this.impostosCarteiraMes(spe);
         if (s === 'TAGUAI') Object.keys(rep).forEach((k) => { taguaiRep[k] = rep[k]; });
         const vn = viabPorEnt[e.chave] || {};
-        const X = { emp, saldoIni: emp && PO.saldo[emp] ? PO.saldo[emp].v : 0, cartLiq: {}, vn: {}, desp: {}, ger: {}, recebido: {}, aporteML: {}, outros: {}, aporte: {}, distrib: {}, pagos: {}, saldo: {}, menor: { v: Infinity, k: '' }, negativos: 0 };
+        const X = { emp, saldoIni: emp && PO.saldo[emp] ? PO.saldo[emp].v : 0, cartLiq: {}, cart: {}, imp: {}, vn: {}, desp: {}, ger: {}, recebido: {}, aporteML: {}, outros: {}, aporte: {}, distrib: {}, pagos: {}, saldo: {}, menor: { v: Infinity, k: '' }, negativos: 0 };
         // fluxo antes de aportes e distribuições
         const f = {};
         ks.forEach((k) => {
           const a = Number(k.slice(0, 4)), m = Number(k.slice(5, 7));
           if (k < kProj) { X.ger[k] = gAno[a] ? gAno[a][m - 1] : 0; }
           else {
-            X.cartLiq[k] = (spe[k] || 0) - (imp[k] || 0); X.vn[k] = vn[k] || 0; X.desp[k] = despB * Math.pow(1 + tx, a - PO.anoBase) / 12;
+            X.cart[k] = spe[k] || 0; X.imp[k] = -(imp[k] || 0); X.cartLiq[k] = (spe[k] || 0) - (imp[k] || 0); X.vn[k] = vn[k] || 0; X.desp[k] = despB * Math.pow(1 + tx, a - PO.anoBase) / 12;
             X.ger[k] = X.cartLiq[k] + X.vn[k] + X.desp[k];
           }
           X.recebido[k] = recebe[e.chave] ? recebe[e.chave][k] || 0 : 0;

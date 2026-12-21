@@ -313,7 +313,8 @@
         if (E.erro) throw new Error(E.erro);
         const { porId } = E.grupos();
         const corte = E.C().corteForecast(E.fechamento, String(ano));
-        const porEmp = {};
+        const porEmp = {}, nomes = {};
+        Object.values(porId).forEach((g) => { const n = String(g.name || g.nome || ''), c = n.split(' ')[0]; if (c && !nomes[c]) nomes[c] = n.slice(c.length).trim(); });
         E.folhas(true).forEach((f) => {
           const g = porId[f.gid]; if (!g) return;
           const cod = String(g.name || g.nome || '').split(' ')[0];
@@ -325,7 +326,7 @@
             s.m[i] += v; if (i < corte) s.real += v; else s.proj += v;
           }
         });
-        this.integra[ano] = { pronto: true, corte, porEmp, versaoFc: E.versaoAtual() };
+        this.integra[ano] = { pronto: true, corte, porEmp, nomes, versaoFc: E.versaoAtual() };
       } catch (e) { this.integra[ano] = { pronto: true, erro: e.message || String(e) }; }
       this.render();
     },
