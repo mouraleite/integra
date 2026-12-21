@@ -2025,21 +2025,36 @@ const DocAssinaturaApp = {
       ? `<span class="docs-cs-st ok">✓ Assinou${x.assinouEm ? " · " + br(x.assinouEm) + (hora(x.assinouEm) ? " " + hora(x.assinouEm) : "") : ""}</span>`
       : x.situacao === "recusou" ? `<span class="docs-cs-st erro">⛔ Recusou</span>`
       : `<span class="docs-cs-st ${x.atrasado ? "atr" : "esp"}">${x.atrasado ? "⏰ Atrasado" : "⏳ Aguardando"}${x.prazo ? " · prazo " + br(x.prazo) : ""}</span>`;
+    // 21/12/2026: visualização do documento na Clicksign (o assinante abriu para assinar). A Clicksign não informa a entrega do e-mail.
+    const viu = (x) => x.situacao === "assinou" ? "" : x.visualizouEm
+      ? `<span class="docs-cs-st ok" style="font-weight:600;" title="Abriu o documento para assinar na Clicksign">👁 Visualizou · ${br(x.visualizouEm)}${hora(x.visualizouEm) ? " " + hora(x.visualizouEm) : ""}</span>`
+      : `<span class="docs-cs-st esp" style="opacity:.75;" title="Ainda não abriu o documento na Clicksign">Ainda não visualizou</span>`;
+    const principal = typeof window.crmAdminPrincipal === "function" && window.crmAdminPrincipal();
+    const cancelado = cs.status === "canceled";
+    const conf = cs.emailsConferidos && cs.emailsConferidos.em
+      ? `<div class="docs-cs-conf" style="font-size:.8rem;color:#255742;margin:6px 0 0;">✓ E-mails conferidos por ${this.esc(cs.emailsConferidos.por || cs.emailsConferidos.porEmail || "—")} em ${br(cs.emailsConferidos.em)} ${hora(cs.emailsConferidos.em)}</div>` : "";
+    const cancInfo = cancelado
+      ? `<div style="font-size:.82rem;color:#b91c1c;margin:6px 0 0;">⛔ Cancelado na Clicksign${cs.canceladoEm ? " em " + br(cs.canceladoEm) + " " + hora(cs.canceladoEm) : ""}${cs.canceladoPor ? " por " + this.esc(cs.canceladoPor) : ""}${cs.motivoCancelamento ? " · motivo: " + this.esc(cs.motivoCancelamento) : ""}</div>` : "";
+    const hist = Array.isArray(cs.anteriores) && cs.anteriores.length
+      ? `<div style="font-size:.78rem;color:#64748b;margin:4px 0 0;">Reenviado: ${cs.anteriores.length} envio(s) anterior(es) cancelado(s)${cs.anteriores[cs.anteriores.length - 1].motivo ? " · último motivo: " + this.esc(cs.anteriores[cs.anteriores.length - 1].motivo) : ""}</div>` : "";
     const passoHtml = [...passos.entries()].map(([k, lista]) => {
       const tudo = lista.every((x) => x.situacao === "assinou");
       return `<div class="docs-cs-passo${tudo ? " ok" : ""}"><div class="docs-cs-pn">${tudo ? "✓" : this.esc(k)}</div><div class="docs-cs-pc"><div class="docs-cs-pt">Passo ${this.esc(k)}</div>${lista.map((x) =>
-        `<div class="docs-cs-pessoa"><div><b>${this.esc(x.nome || "")}</b><span class="docs-cs-papel">${this.esc(x.papel || "")}</span></div>${sit(x)}</div>`).join("")}</div></div>`;
+        `<div class="docs-cs-pessoa"><div><b>${this.esc(x.nome || "")}</b><span class="docs-cs-papel">${this.esc(x.papel || "")}</span>${x.email ? `<small style="display:block;color:#64748b;">${this.esc(x.email)}</small>` : ""}</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">${viu(x)}${sit(x)}</div></div>`).join("")}</div></div>`;
     }).join("");
     return `<div class="docs-cs-box${fechado ? " fechado" : ""}">
       <div class="docs-cs-cab"><div><b>${fechado ? "✅ Assinado por todos na Clicksign" : "✍️ Assinatura digital na Clicksign"}</b>
         <span>Enviado pelo Integra${cs.enviadoEm ? " em " + br(cs.enviadoEm) : ""}${cs.porEmail ? " · por " + this.esc(r.userName || cs.porEmail) : ""}${cs.atualizadoEm ? " · lido às " + hora(cs.atualizadoEm) : ""} · atualiza sozinho</span></div>
         <div class="docs-cs-prog"><b>${n} de ${pes.length}</b> assinaram<i><u style="width:${pct}%"></u></i></div></div>
+      ${cancInfo}${conf}${hist}
       <div class="docs-cs-passos">${passoHtml || '<p class="docs-vazio">Toque em Atualizar situação para ler os assinantes.</p>'}</div>
       <div class="docs-cs-acoes">
         ${fechado ? `<button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csArquivo('${chave}','signed',this)">📄 Ver documento assinado por todos</button>` : ""}
         <button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csArquivo('${chave}','original',this)">📄 Ver documento enviado</button>
         <button type="button" class="btn ${fechado ? "btn-outline" : "btn-primary"} btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','atualizar',this)">Atualizar situação</button>
-        ${fechado ? "" : `<button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','lembrar',this)">Reenviar lembrete</button>`}
+        ${fechado || cancelado ? "" : `<button type="button" class="btn btn-outline btn-sm" onclick="DocAssinaturaApp.csAcao('${chave}','lembrar',this)">Reenviar lembrete</button>`}
+        ${principal && !fechado && !cancelado ? `<button type="button" class="btn btn-outline btn-sm" style="color:#b91c1c;border-color:#fca5a5;" title="Cancela o documento na Clicksign e abre o reenvio com os e-mails para corrigir" onclick="DocAssinaturaApp.csCancelarReenviar('${chave}',this)">Cancelar e reenviar</button>` : ""}
+        ${principal && cancelado ? `<button type="button" class="btn btn-primary btn-sm" onclick="DocAssinaturaApp.csReenviar('${chave}',this)">Reenviar</button>` : ""}
         <a class="btn btn-outline btn-sm" href="https://${this.esc(cs.host || "app.clicksign.com")}" target="_blank" rel="noopener">Abrir a Clicksign ↗</a></div></div>`;
   },
   async csArquivo(chave, qual, bt) {
@@ -2062,6 +2077,53 @@ const DocAssinaturaApp = {
     this.pintar();
   },
   setFiltroCs(k) { this.filtroCs = k; this.pintar(); },
+  /* 21/12/2026: só o ADMINISTRADOR PRINCIPAL. Cancela o documento na Clicksign (o servidor confere o perfil) e abre o
+     reenvio do mesmo PDF com os assinantes do envio anterior, para corrigir os e-mails. Nada vai para o cadastro do Sienge. */
+  async csCancelarReenviar(chave, bt) {
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    if (!r || !r.clicksign) return;
+    const motivo = prompt("Cancelar este documento na Clicksign e reenviar.\n\nOs assinantes deixam de poder assinar o envio atual. Informe o motivo (ex.: e-mail do cliente errado):", "E-mail do cliente errado");
+    if (motivo == null) return;
+    if (String(motivo).trim().length < 3) { alert("Informe o motivo do cancelamento."); return; }
+    if (bt) bt.disabled = true;
+    try {
+      const pedir = async (forcar) => {
+        const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "cancelar", envelopeId: r.clicksign.envelopeId, motivo: String(motivo).trim(), forcar: !!forcar }) });
+        const j = await resp.json().catch(() => ({}));
+        return { resp, j };
+      };
+      let { resp, j } = await pedir(false);
+      if (resp.status === 409 && j.precisaConfirmar) {
+        if (!confirm(j.error + "\n\nAs assinaturas já feitas se perdem e todos precisam assinar de novo.")) { if (bt) bt.disabled = false; return; }
+        ({ resp, j } = await pedir(true));
+      }
+      if (!resp.ok) throw new Error(j.error || "Erro " + resp.status);
+      await this.lerClicksign();
+      await this.csReenviar(chave);
+    } catch (e) { alert((e && e.message) || e); }
+    if (bt) bt.disabled = false;
+  },
+  async csReenviar(chave, bt) {
+    const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
+    const cs = r && r.clicksign;
+    if (!cs || cs.status !== "canceled") return;
+    if (!window.DocAssinaturaEnvio) { alert("Envio para a Clicksign indisponível nesta tela."); return; }
+    if (bt) bt.disabled = true;
+    try {
+      const resp = await fetch("/api/clicksign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "arquivo", envelopeId: cs.envelopeId, qual: "original" }) });
+      if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw new Error(j.error || "Não consegui baixar o documento enviado (" + resp.status + ")."); }
+      const bytes = await resp.arrayBuffer();
+      const pessoas = (Array.isArray(cs.assinantes) && cs.assinantes.length ? cs.assinantes : (cs.pessoas || []));
+      window.DocAssinaturaEnvio.abrir({
+        tipo: r.tipo, bytes, nomeArquivo: r.arquivo || "Documento.pdf", nome: this.tipoLabel(r.tipo) || r.arquivo || "Documento",
+        cliente: r.cliente, titulo: r.titulo, unidade: r.unidade, centroId: r.centroId, centroNome: r.centroNome, titularId: r.titularId,
+        assinantesProntos: pessoas.map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })),
+        prazoDias: cs.prazoDias || 15, lembrete: cs.lembrete || null, tagSienge: cs.tagSienge,
+        registro: Promise.resolve(r), anterior: cs
+      });
+    } catch (e) { alert((e && e.message) || e); }
+    if (bt) bt.disabled = false;
+  },
   async csAcao(chave, acao, bt) {
     const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
     if (!r || !r.clicksign) return;

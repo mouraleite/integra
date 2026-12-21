@@ -36,13 +36,20 @@
     /* o: { tipo, bytes, nomeArquivo, nome, cliente, titulo, unidade, centroId, centroNome, titularId, pessoas, testemunhas } */
     abrir(o) {
       o = o || {};
-      if (!this.disponivel(o.tipo)) return;
+      // 21/12/2026: reenvio depois de cancelar na Clicksign: os assinantes do envio anterior já vêm prontos.
+      const reenvio = Array.isArray(o.assinantesProntos) && o.assinantesProntos.length > 0;
+      if (!reenvio && !this.disponivel(o.tipo)) return;
       let plano;
-      try { plano = DocPadraoAssinatura.montarAssinantes(o.tipo, { pessoas: o.pessoas || [], testemunhas: comEmail(o.testemunhas), permitirRepetido: !!o.teste }); }
-      catch (e) { alert("Não dá para enviar para assinatura: " + ((e && e.message) || e)); return; }
+      if (reenvio) {
+        plano = { assinantes: o.assinantesProntos.map((a) => ({ papel: a.papel, etapa: Number(a.etapa) || 1, prazoDias: Number(a.prazoDias) || 2, nome: a.nome || "", email: a.email || "", cpf: a.cpf || "" })),
+          prazoDias: Number(o.prazoDias) || 15, lembrete: o.lembrete || null, tagSienge: o.tagSienge };
+      } else {
+        try { plano = DocPadraoAssinatura.montarAssinantes(o.tipo, { pessoas: o.pessoas || [], testemunhas: comEmail(o.testemunhas), permitirRepetido: !!o.teste }); }
+        catch (e) { alert("Não dá para enviar para assinatura: " + ((e && e.message) || e)); return; }
+      }
       // 14/12/2026: o modelo sem linha de testemunha (ex.: confissão de dívida) recebe as 2 escolhidas na geração
       // como último passo, para quem assina ver e receber o pedido.
-      const tsGer = comEmail(o.testemunhas).filter((t) => t.nome && emailOk(t.email));
+      const tsGer = reenvio ? [] : comEmail(o.testemunhas).filter((t) => t.nome && emailOk(t.email));
       if (tsGer.length && !plano.assinantes.some((a) => a.papel === "Testemunha")) {
         const ult = Math.max(0, ...plano.assinantes.map((a) => Number(a.etapa) || 1)) + 1;
         tsGer.forEach((t) => plano.assinantes.push({ papel: "Testemunha", etapa: ult, prazoDias: 2, nome: t.nome, email: t.email, cpf: "" }));
@@ -78,13 +85,15 @@
           </div>`).join("")}
         </div></div>`).join('<div class="dae-seta">↓ quando todos acima assinarem</div>');
       ov.innerHTML = `<div class="dae-jan" role="dialog" aria-modal="true" aria-label="Enviar para assinatura">
-        <div class="dae-cab"><div><b>${o.pedirOk ? "Quem vai assinar (vai junto com o pedido de OK)" : "Enviar para assinatura (Clicksign)"}</b><small>${esc(o.nome || o.nomeArquivo || "Documento")}</small></div><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div>
+        <div class="dae-cab"><div><b>${o.pedirOk ? "Quem vai assinar (vai junto com o pedido de OK)" : reenvio ? "Reenviar para assinatura (Clicksign)" : "Enviar para assinatura (Clicksign)"}</b><small>${esc(o.nome || o.nomeArquivo || "Documento")}</small></div><button type="button" class="btn btn-fechar" data-f="fechar">Fechar</button></div>
         <div class="dae-corpo">
           ${o.teste ? '<p class="dae-dica" style="background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-weight:600;">🧪 Título de teste: todos os assinantes recebem no seu e-mail (um apelido por papel, ex.: +cliente, +testemunha). O CPF não é pedido.</p>' : ""}
           ${o.pedirOk ? '<p class="dae-dica" style="background:#fffbeb;color:#92400e;border-radius:8px;padding:8px 10px;font-weight:600;">Confira os e-mails. O termo vai para o administrador principal; quando ele aprovar, segue direto para a Clicksign em seu nome.</p>' : ""}
           <p class="dae-dica">Cada passo só recebe o pedido quando o anterior termina. Confira os e-mails: quem estiver sem e-mail precisa de um para assinar.</p>
           ${linhas}
           <p class="dae-rodape-info">Prazo total: ${plano.prazoDias} dias corridos · ${plano.lembrete ? "lembrete a cada " + plano.lembrete + " dia(s)" : "sem lembrete"}</p>
+          ${reenvio ? '<p class="dae-dica" style="background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-weight:600;">O envio anterior foi cancelado na Clicksign. Corrija os e-mails e reenvie o mesmo documento.</p>' : ""}
+          <label class="dae-conferi" style="display:flex;gap:8px;align-items:flex-start;margin:10px 0 4px;padding:10px 12px;border:1.5px solid #255742;border-radius:8px;background:#f0fdf4;font-weight:600;cursor:pointer;"><input type="checkbox" data-f="conferi" style="margin-top:3px;"> <span>Conferi os e-mails de todos os assinantes (cliente, cônjuge, representante e testemunhas). O aceite fica registrado com o meu usuário e o horário.</span></label>
           <div class="dae-msg" role="status"></div>
         </div>
         <div class="dae-acoes"><button type="button" class="btn btn-primary" data-f="enviar">${o.pedirOk ? "Enviar pedido ao administrador" : "Enviar para assinatura"}</button></div>
@@ -96,7 +105,12 @@
       ov.querySelectorAll(".dae-email").forEach((inp) => { inp.oninput = () => inp.classList.toggle("is-falta", !emailOk(inp.value)); });
       ov.querySelectorAll(".dae-nome-in").forEach((inp) => { inp.oninput = () => inp.classList.toggle("is-falta", !inp.value.trim()); });
       const bt = ov.querySelector('[data-f="enviar"]');
+      const conferi = ov.querySelector('[data-f="conferi"]');
+      bt.disabled = true;
+      bt.title = "Marque que conferiu os e-mails";
+      conferi.onchange = () => { bt.disabled = !conferi.checked; bt.title = conferi.checked ? "" : "Marque que conferiu os e-mails"; };
       bt.onclick = async () => {
+        if (!conferi.checked) { msg.className = "dae-msg is-erro"; msg.textContent = "Marque que conferiu os e-mails de todos os assinantes."; return; }
         const assinantes = plano.assinantes.map((a, i) => {
           const nomeIn = ov.querySelector(`.dae-nome-in[data-i="${i}"]`);
           return Object.assign({}, a, { nome: nomeIn ? String(nomeIn.value || "").trim() : a.nome,
@@ -113,11 +127,14 @@
         const vistos = {};
         for (const a of assinantes) { if (vistos[a.email]) { msg.className = "dae-msg is-erro"; msg.textContent = "O e-mail " + a.email + " aparece duas vezes: cada pessoa precisa de um e-mail próprio."; return; } vistos[a.email] = 1; }
         bt.disabled = true; bt.textContent = "Enviando…"; msg.className = "dae-msg"; msg.textContent = "";
+        const euC = (window.AppState && AppState.currentUser) || {};
+        const emailsConferidos = { por: euC.name || euC.nome || "", porEmail: String(euC.email || (window.AppState && AppState.userEmail) || "").toLowerCase(),
+          em: new Date().toISOString(), emails: assinantes.map((a) => a.email) };
         // 17/12/2026: aditamento só de vencimento: os assinantes vão junto com o pedido de OK; o envio é feito na aprovação.
         if (typeof o.pedirOk === "function") {
           try {
             await o.pedirOk({ assinantes: assinantes.map((a) => ({ nome: a.nome, email: a.email, papel: a.papel, etapa: a.etapa, prazoDias: a.prazoDias, cpf: a.cpf || "" })),
-              prazoDias: plano.prazoDias, lembrete: plano.lembrete, tagSienge: plano.tagSienge });
+              prazoDias: plano.prazoDias, lembrete: plano.lembrete, tagSienge: plano.tagSienge, emailsConferidos });
             msg.className = "dae-msg is-ok";
             msg.textContent = "✓ Pedido enviado ao administrador principal. Quando ele aprovar, o documento vai para a Clicksign e você recebe o aviso.";
             bt.remove();
@@ -138,7 +155,8 @@
           const eu = (window.AppState && AppState.currentUser) || {};
           const clicksign = { envelopeId: d.envelopeId, documentId: d.documentId, host: d.host || "", teste: !!d.teste, tagSienge: plano.tagSienge,
             enviadoEm: new Date().toISOString(), por: eu.name || eu.nome || "", porEmail: String(eu.email || d.por || "").toLowerCase(), prazo: d.prazo || "",
-            assinantes: assinantes.map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running" };
+            assinantes: assinantes.map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running",
+            emailsConferidos, lembrete: plano.lembrete || null, prazoDias: plano.prazoDias };
           await this.registrar(o, clicksign);
           if (typeof o.aoEnviar === "function") { try { await o.aoEnviar(clicksign); } catch (eAo) { console.warn("[Clicksign] aoEnviar", eAo); } }
           msg.className = "dae-msg is-ok";
@@ -166,7 +184,8 @@
       const clicksign = { envelopeId: d.envelopeId, documentId: d.documentId, host: d.host || "", teste: !!d.teste, tagSienge: envio.tagSienge,
         enviadoEm: new Date().toISOString(), por: p.por || "", porEmail: String(p.porEmail || "").toLowerCase(), prazo: d.prazo || "",
         aprovadoPor: eu.name || eu.nome || "", aprovadoPorEmail: String(eu.email || "").toLowerCase(),
-        assinantes: (envio.assinantes || []).map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running" };
+        assinantes: (envio.assinantes || []).map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })), status: "running",
+        emailsConferidos: envio.emailsConferidos || null, lembrete: envio.lembrete || null, prazoDias: envio.prazoDias || null };
       try {
         if (window.DadosCobranca) await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(p.docId, { clicksign }, { merge: true });
       } catch (e) {
@@ -186,7 +205,17 @@
       }
       if (row && row.id && !String(row.id).startsWith("local-") && window.DadosCobranca) {
         // 15/12/2026: distrato permuta leva o que será baixado (pop-up do ADM) e a ocorrência do documento.
-        const extra = { clicksign };
+        // 21/12/2026: reenvio: o envio cancelado vai para o histórico e os campos dele não ficam na linha.
+        let novoCs = clicksign;
+        if (o.anterior && o.anterior.envelopeId) {
+          const limpo = {};
+          Object.keys(o.anterior).forEach((k) => { limpo[k] = null; });
+          const ant = { envelopeId: o.anterior.envelopeId, enviadoEm: o.anterior.enviadoEm || "", canceladoEm: o.anterior.canceladoEm || "",
+            canceladoPor: o.anterior.canceladoPor || "", motivo: o.anterior.motivoCancelamento || "",
+            emails: (o.anterior.assinantes || []).map((a) => a.email) };
+          novoCs = Object.assign(limpo, clicksign, { anteriores: (o.anterior.anteriores || []).concat([ant]) });
+        }
+        const extra = { clicksign: novoCs };
         if (o.permuta) extra.permuta = o.permuta;
         if (o.ocorrencia) extra.ocorrencia = o.ocorrencia;
         await window.DadosCobranca.tabela("relacionamento_docs_assinatura").gravar(row.id, extra, { merge: true });
