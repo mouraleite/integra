@@ -11884,6 +11884,19 @@ window.nexAgingSpecialHtml = function(client) {
       </button>
     `;
   }
+  // 21/12/2026: NEX entregue que perdeu validade por pagamento (sem NEX válida mais nova): o cliente volta à régua
+  // e a tag pede uma nova NEX.
+  const perdida = !hasNex && typeof window.nexPerdidaPorPagamento === "function" ? window.nexPerdidaPorPagamento(client) : null;
+  if (perdida) {
+    const cidP = Number(client.customerId) || 0;
+    const sidP = String(client.saleId || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const pagou = window.nexFmtBr(perdida.pay);
+    return `
+      <button class="btn btn-sm" onclick="event.stopPropagation(); window.openCustomerNexTab(${cidP}, '${sidP}', '${sidP}', 'followup')" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="A NEX de ${window.nexFmtBr(perdida.item.date || perdida.item.createdAt)} perdeu a validade jurídica: o cliente pagou parcela em ${pagou}, depois do envio. É preciso gerar nova NEX. ${days} dias de atraso.">
+        <i data-lucide="mail-x" style="width: 14px; height: 14px;"></i> NEX sem validade · pagou ${pagou}
+      </button>
+    `;
+  }
   // Controle 0% a partir de 03/09/2026: só entra quem atingiu a régua depois do corte.
   // Backlog antigo (sem NEX) deixa de mostrar a tag.
   const crossedZero = typeof window.nexCrossedZeroAfterCutoff === "function"
@@ -42964,7 +42977,10 @@ window.nexLostValidityByPayment = function(item) {
   const fichaInsts = sameFicha && AppState.currentContractInstallments && AppState.currentContractInstallments.length
     ? AppState.currentContractInstallments
     : null;
-  const evidence = !!((stored && stored.checked) || fichaInsts);
+  // 21/12/2026: só as parcelas da ficha aberta do título são a fonte definitiva. A conferência guardada pode ser
+  // anterior a um pagamento novo (ex.: título 6721, pago em 11/12 e ainda "NEX cumprida" na fila): sem a ficha,
+  // junta sempre o carimbo, as baixas da fila e o mapa de pagos recentes.
+  const evidence = !!fichaInsts;
   let pays = [];
   if (fichaInsts) pays = pays.concat(window.nexInstallmentPayIsos(fichaInsts));
   if (stored && stored.dates) pays = pays.concat(stored.dates);
@@ -45043,6 +45059,27 @@ window.nexHasLetter = function(customerId, saleId) {
 window.nexHasLetterForClient = function(client) {
   if (!client) return false;
   return !!window.nexLetterForClient(client);
+};
+
+/* NEX entregue do título que perdeu validade por pagamento depois do envio. Devolve { item, pay } da mais recente
+   ou null. Quem tem NEX válida não chega aqui (nexLetterForClient já devolve a válida). */
+window.nexPerdidaPorPagamento = function(client) {
+  if (!client || typeof window.nexCollectAll !== "function" || typeof window.nexLostValidityByPayment !== "function") return null;
+  const ids = typeof window.clientTitleIdSet === "function" ? window.clientTitleIdSet(client) : new Set();
+  const cid = String(client.customerId || "");
+  if (!cid || !ids.size) return null;
+  const hits = window.nexCollectAll().filter((it) => {
+    if (!it || String(it.customerId) !== cid || it.testeWesend) return false;
+    if (String(it.kind || it.tipo || "").toLowerCase() === "cec") return false;
+    const t = String(it.titulo || it.saleId || "").replace(/^B-/i, "").split("-")[0];
+    return t && ids.has(t);
+  });
+  hits.sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")));
+  for (let i = 0; i < hits.length; i++) {
+    const lost = window.nexLostValidityByPayment(hits[i]);
+    if (lost.lost) return { item: hits[i], pay: lost.pay };
+  }
+  return null;
 };
 
 window.nexLetterForClient = function(client) {
