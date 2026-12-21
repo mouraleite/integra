@@ -2082,7 +2082,8 @@ const DocAssinaturaApp = {
   async csCancelarReenviar(chave, bt) {
     const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
     if (!r || !r.clicksign) return;
-    const motivo = prompt("Cancelar este documento na Clicksign e reenviar.\n\nOs assinantes deixam de poder assinar o envio atual. Informe o motivo (ex.: e-mail do cliente errado):", "E-mail do cliente errado");
+    const perguntar = typeof window.mouraPrompt === "function" ? window.mouraPrompt : (m, d) => Promise.resolve(prompt(m, d));
+    const motivo = await perguntar("Cancelar este documento na Clicksign e reenviar. Os assinantes deixam de poder assinar o envio atual. Informe o motivo (ex.: e-mail do cliente errado):", "E-mail do cliente errado");
     if (motivo == null) return;
     if (String(motivo).trim().length < 3) { alert("Informe o motivo do cancelamento."); return; }
     if (bt) bt.disabled = true;
@@ -2094,7 +2095,8 @@ const DocAssinaturaApp = {
       };
       let { resp, j } = await pedir(false);
       if (resp.status === 409 && j.precisaConfirmar) {
-        if (!confirm(j.error + "\n\nAs assinaturas já feitas se perdem e todos precisam assinar de novo.")) { if (bt) bt.disabled = false; return; }
+        const confirmar = typeof window.mouraConfirm === "function" ? window.mouraConfirm : (m) => Promise.resolve(confirm(m));
+        if (!(await confirmar(j.error + " As assinaturas já feitas se perdem e todos precisam assinar de novo."))) { if (bt) bt.disabled = false; return; }
         ({ resp, j } = await pedir(true));
       }
       if (!resp.ok) throw new Error(j.error || "Erro " + resp.status);
@@ -2114,15 +2116,47 @@ const DocAssinaturaApp = {
       if (!resp.ok) { const j = await resp.json().catch(() => ({})); throw new Error(j.error || "Não consegui baixar o documento enviado (" + resp.status + ")."); }
       const bytes = await resp.arrayBuffer();
       const pessoas = (Array.isArray(cs.assinantes) && cs.assinantes.length ? cs.assinantes : (cs.pessoas || []));
+      /* 21/12/2026: o reenvio relê o e-mail do cliente e do cônjuge no cadastro atual. Antes repetia o e-mail do envio
+         cancelado (o errado). Representante e testemunhas seguem os do envio anterior; tudo continua editável. */
+      const atuais = await this.csPessoasDoCadastro(r.titularId);
+      const norm = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+      const tipoPapel = (p) => /c[oô]njuge/i.test(String(p || "")) ? "conjuge" : (/cliente|comprador|titular|devedor|distratante/i.test(String(p || "")) ? "cliente" : "");
+      const prontos = pessoas.map((a) => {
+        const novo = { papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias };
+        if (!atuais) return novo;
+        let achou = atuais.find((p) => p.email && norm(p.nome) && norm(p.nome) === norm(a.nome));
+        if (!achou) {
+          const t = tipoPapel(a.papel);
+          const mesmos = t ? atuais.filter((p) => tipoPapel(p.papel) === t && p.email) : [];
+          const anteriores = t ? pessoas.filter((x) => tipoPapel(x.papel) === t) : [];
+          if (mesmos.length === 1 && anteriores.length === 1) achou = mesmos[0];
+        }
+        if (achou && achou.email) novo.email = achou.email;
+        return novo;
+      });
+      if (!atuais && typeof window.showToast === "function") window.showToast("Não consegui reler o cadastro do cliente: confira os e-mails antes de reenviar.", "warning");
       window.DocAssinaturaEnvio.abrir({
         tipo: r.tipo, bytes, nomeArquivo: r.arquivo || "Documento.pdf", nome: this.tipoLabel(r.tipo) || r.arquivo || "Documento",
         cliente: r.cliente, titulo: r.titulo, unidade: r.unidade, centroId: r.centroId, centroNome: r.centroNome, titularId: r.titularId,
-        assinantesProntos: pessoas.map((a) => ({ papel: a.papel, etapa: a.etapa, nome: a.nome, email: a.email, prazoDias: a.prazoDias })),
+        assinantesProntos: prontos,
         prazoDias: cs.prazoDias || 15, lembrete: cs.lembrete || null, tagSienge: cs.tagSienge,
         registro: Promise.resolve(r), anterior: cs
       });
     } catch (e) { alert((e && e.message) || e); }
     if (bt) bt.disabled = false;
+  },
+  /* Cliente e cônjuges como estão hoje no cadastro do Sienge (null se não der para ler). */
+  async csPessoasDoCadastro(titularId) {
+    if (!titularId || typeof window.legalDocAssinantes !== "function") return null;
+    try {
+      let c = null;
+      if (window.SiengeApiService && typeof SiengeApiService.getCustomer === "function") c = await SiengeApiService.getCustomer(titularId);
+      if (!c && typeof getCustomerFromState === "function") c = getCustomerFromState(titularId);
+      if (!c) return null;
+      if (!c.email && Array.isArray(c.emails) && c.emails[0]) c = Object.assign({}, c, { email: c.emails[0].email || c.emails[0] });
+      const lista = window.legalDocAssinantes(c);
+      return Array.isArray(lista) && lista.length ? lista : null;
+    } catch (e) { return null; }
   },
   async csAcao(chave, acao, bt) {
     const r = (this.itens || []).find((x) => String(x.id) === decodeURIComponent(chave));
