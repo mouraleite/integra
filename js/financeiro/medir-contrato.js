@@ -414,7 +414,10 @@
           if (d) detalhes[k] = d;
         }
         if (seq !== this._seq) return;
-        s.contratos = this.montarContratos(meds, detalhes);
+        // Só contratos ativos e com saldo a medir (totalmente medido ou concluído fica de fora).
+        const todos = this.montarContratos(meds, detalhes);
+        s.contratos = todos.filter((c) => this.temSaldo(c));
+        s.contratosForaSaldo = todos.length - s.contratos.length;
       } catch (e) {
         if (seq !== this._seq) return;
         s.contratosErro = "Não consegui listar os contratos: " + ((e && e.message) || e);
@@ -448,11 +451,23 @@
         s.contratosErro = "Atenção: o " + doc + " " + num + " é do credor " + d.supplierId + ", não do fornecedor da nota (" + s.credor.id + ").";
       }
       const novo = meds.length ? this.montarContratos(meds, { [k]: d })[0] : Object.assign({ medicoes: [], ultimaData: "" }, d);
+      if (!this.temSaldo(novo)) {
+        s.contratosErro = "O " + doc + " " + num + " não tem saldo a medir (" + (this.statusContrato(novo) || "sem saldo") + ").";
+        this.render();
+        return;
+      }
       s.contratos = [novo].concat(s.contratos || []);
       this.escolherContrato(k);
     },
 
     chaveContrato(c) { return c.documentId + "|" + c.contractNumber; },
+
+    /* Contrato que ainda pode ser medido: ativo e com saldo (mão de obra + material) maior que zero. */
+    temSaldo(c) {
+      if (!this.contratoUtil(c)) return false;
+      if (c.laborBalance == null && c.materialBalance == null) return true; // sem o saldo na resposta: deixa escolher
+      return (Number(c.laborBalance) || 0) + (Number(c.materialBalance) || 0) > 0.009;
+    },
 
     contratoUtil(c) {
       return c && c.isAuthorized !== false && !String(c.statusApproval || "").toUpperCase().startsWith("D")
@@ -810,7 +825,9 @@
       if (!s.credor || s.credor.id == null) corpo = `<p class="tvm-sem">Os contratos aparecem quando o fornecedor for encontrado no Sienge.</p>`;
       else if (s.carregandoContratos) corpo = `<p class="tvm-sem">Buscando os contratos do fornecedor no Sienge…</p>`;
       else if (s.contratosErro) corpo = `<p class="ctit-aviso">${this.esc(s.contratosErro)}</p>`;
-      else if (!(s.contratos || []).length) corpo = `<p class="ctit-aviso">Nenhum contrato deste fornecedor no Sienge.</p>`;
+      else if (!(s.contratos || []).length) corpo = `<p class="ctit-aviso">${s.contratosForaSaldo
+        ? "Nenhum contrato deste fornecedor com saldo a medir (" + s.contratosForaSaldo + " totalmente medido(s) ou concluído(s))."
+        : "Nenhum contrato deste fornecedor no Sienge."}</p>`;
       else {
         const opts = s.contratos.map((c) => {
           const k = this.chaveContrato(c);
