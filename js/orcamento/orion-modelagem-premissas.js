@@ -56,11 +56,11 @@
     corrDespesas(doArq) { const k = this.ponte && this.ponte.kProj ? this.ponte.kProj : hojeYm(); const v = this.premissaEm(k); return v.corr == null || v.corr === '' ? doArq : Number(v.corr); },
 
     /* ---------- tela (no alto da aba Caixa projetado) ---------- */
-    htmlPremissas() {
+    htmlPremCaixa() {
       const P = this.prem;
       if (!P || !P.pronto) return '';
       if (P.erro) return `<div class="mf-card mf-erro">Premissas do caixa: ${this.esc(P.erro)}</div>`;
-      if (this.premEd) return this.htmlPremissasEd();
+      if (this.premEd) return this.htmlPremCaixaEd();
       const adm = this.ehAdmin();
       const k0 = this.ponte && this.ponte.kProj ? this.ponte.kProj : hojeYm();
       const vig = this.premissaEm(k0);
@@ -93,7 +93,7 @@
       E.msg = '';
     },
     premCancelar() { this.premEd = null; this.render(); },
-    htmlPremissasEd() {
+    htmlPremCaixaEd() {
       const E = this.premEd;
       const anos = []; for (let a = Number(hojeYm().slice(0, 4)); a <= 2043; a++) anos.push(String(a));
       const fmt = (x) => (x ? Number(x).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
@@ -137,5 +137,5 @@
 
   // a aba Caixa projetado mostra as premissas no alto
   const orig = A.htmlCaixa;
-  if (typeof orig === 'function') A.htmlCaixa = function (v, d) { const h = orig.call(this, v, d); return /Montando o caixa projetado|Não foi possível montar/.test(h) ? h : this.htmlPremissas() + h; };
+  if (typeof orig === 'function') A.htmlCaixa = function (v, d) { const h = orig.call(this, v, d); return /Montando o caixa projetado|Não foi possível montar/.test(h) ? h : this.htmlPremCaixa() + h; };
 })();
