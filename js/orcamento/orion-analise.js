@@ -1974,11 +1974,15 @@ function criarOrionAnalise(cfg) {
       (cx.no.filhos || []).forEach(anda);
       return [...g.values()].filter((p) => Math.sign(p.v) === Math.sign(cx.v) && Math.abs(p.v) >= LIM).sort((p, q) => Math.abs(q.v) - Math.abs(p.v)).slice(0, 2);
     };
+    // itens (21/12/2026): todos os itens com algum valor, mesmo sem variação (ano sem mês realizado no Orçado). A janela
+    // rápida acha o item por aqui; todos/acima/abaixo (maiores desvios, Pede atenção) continuam exigindo variação.
+    const temValor = (x) => [x.n, x.ref, x.rb, x.ant].some((v) => this.fmMil(v || 0) !== "–");
     const dim = (titulo, qual, itens) => {
       const N = this.RES_QTD[qual] || 3;
       const lista = itens.map(conv);
-      if (qual === "centro") { const r = { titulo, qual, todos: lista.filter((x) => x.v != null), acima: lista.filter((x) => x.v != null && x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, N), abaixo: lista.filter((x) => x.v != null && x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, N) }; r.acima.concat(r.abaixo).forEach((x) => { x.pl = planosDo(x); }); return r; }
-      return { titulo, qual, todos: lista.filter((x) => x.v != null), acima: lista.filter((x) => x.v != null && x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, N), abaixo: lista.filter((x) => x.v != null && x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, N) };
+      const r = { titulo, qual, todos: lista.filter((x) => x.v != null), itens: lista.filter((x) => x.v != null || temValor(x)), acima: lista.filter((x) => x.v != null && x.v >= LIM).sort((p, q) => q.v - p.v).slice(0, N), abaixo: lista.filter((x) => x.v != null && x.v <= -LIM).sort((p, q) => p.v - q.v).slice(0, N) };
+      if (qual === "centro") r.acima.concat(r.abaixo).forEach((x) => { x.pl = planosDo(x); });
+      return r;
     };
     const t = a.total.per[per], tv = cfg.grupoPermitido ? this.valPer(a.total, per, mld).v : (t[kN] || 0) - (t[kR] || 0);
     return { a, per, rotP, refNome, colN, colR, colA, comA, com3m, mesesTxt, mld, conv, totalV: tv, semVar: tv == null, LIM,
@@ -2181,7 +2185,7 @@ function criarOrionAnalise(cfg) {
     const D = this.desviosResumo(this.montar());
     const dm = D.dims[qual];
     if (!dm) return;
-    const l = dm[lado === "abaixo" ? "abaixo" : "acima"];
+    const l = this.listaRapida(D, qual, lado === "abaixo" ? "abaixo" : "acima");
     MlDetalhe.abrir(this.nivelRapido(D, qual, lado === "abaixo" ? "abaixo" : "acima"), { centro: true });
     const x = idx != null ? l[idx] : null;
     if (x) MlDetalhe.descer(this.nivelItemRapido(D, qual, x, lado));
@@ -2254,28 +2258,37 @@ function criarOrionAnalise(cfg) {
     }
     return `${D.rotP[D.per]} ${de}/${String(this.ano).slice(2)}${dep ? " · " + dep : ""}${D.mld ? " · consolidada (MLDU)" : ""} · R$ mil`;
   },
+  /** Itens da lista da janela rápida: os maiores desvios do lado; sem variação no período (ano sem mês realizado, sem
+   * comparar com o ano anterior), todos os itens com valor, do maior orçado para o menor (21/12/2026). */
+  semVarRapida(D, qual) { const dm = D.dims[qual]; return !!(D.semVar && dm && !(dm.acima || []).length && !(dm.abaixo || []).length); },
+  listaRapida(D, qual, lado) {
+    const dm = D.dims[qual];
+    if (!dm) return [];
+    if (this.semVarRapida(D, qual)) return (dm.itens || []).slice().sort((p, q) => Math.abs(q.ref || 0) - Math.abs(p.ref || 0));
+    return dm[lado] || [];
+  },
   nivelRapido(D, qual, lado) {
-    const dm = D.dims[qual], l = dm[lado];
+    const l = this.listaRapida(D, qual, lado), semV = this.semVarRapida(D, qual);
     const nomeD = { empresa: "Empresas", produto: "Produtos", centro: "Centros de custo", plano: "Planos financeiros" }[qual];
     const nomeCol = { empresa: "Empresa", produto: "Produto", centro: "Centro de custo", plano: "Plano financeiro" }[qual];
-    const tit = `${nomeD} ${lado} do ${D.refNome}`;
-    const soma = l.reduce((t, x) => t + x.v, 0), fm = (v) => this.fmMil(v);
+    const tit = semV ? `${nomeD || "Itens"} · ${D.refNome} ${this.ano}` : `${nomeD} ${lado} do ${D.refNome}`;
+    const soma = semV ? null : l.reduce((t, x) => t + x.v, 0), fm = (v) => this.fmMil(v);
     const btn = (k, t) => `<button type="button" class="oan-rap-bt ${k === lado ? "on " + (k === "acima" ? "up" : "dn") : ""}" onclick="${NOME}.abrirRapida('${qual}', '${k}')">${t}</button>`;
-    const aviso = `<span class="oan-rap-av"><span class="oan-rap-seg">${btn("acima", "▲ Acima")}${btn("abaixo", "▼ Abaixo")}</span><span class="oan-jan-tx">${cfg.grupoPermitido ? this.avisoJanela(this.esc(this.rotPeriodoRapida(D)), "Os mesmos itens do Resumo · clique numa linha para descer até o título") : `${this.esc(this.rotPeriodoRapida(D))} · os mesmos do Resumo; clique para descer até o título`}</span><button type="button" class="oan-rap-det" onclick="MlDetalhe.fechar(); ${NOME}.irDetalhe('${qual}', null)">Ver no Detalhamento ›</button></span>`;
+    const aviso = `<span class="oan-rap-av">${semV ? "" : `<span class="oan-rap-seg">${btn("acima", "▲ Acima")}${btn("abaixo", "▼ Abaixo")}</span>`}<span class="oan-jan-tx">${cfg.grupoPermitido ? this.avisoJanela(this.esc(this.rotPeriodoRapida(D)), semV ? "Sem mês realizado: todos os itens com valor, do maior orçado para o menor · clique numa linha para abrir" : "Os mesmos itens do Resumo · clique numa linha para descer até o título") : `${this.esc(this.rotPeriodoRapida(D))} · os mesmos do Resumo; clique para descer até o título`}</span><button type="button" class="oan-rap-det" onclick="MlDetalhe.fechar(); ${NOME}.irDetalhe('${qual}', null)">Ver no Detalhamento ›</button></span>`;
     return {
       titulo: tit,
       conteudo: {
-        resumo: [
+        resumo: semV ? [{ rot: `${l.length} ${l.length === 1 ? "item" : "itens"}`, val: `R$ ${fm(l.reduce((t, x) => t + (x.ref || 0), 0))} ${this.uCurto()}` }] : [
           { rot: l.length > 1 ? `Soma dos ${l.length}` : "Diferença", val: `<i style="font-style:normal" class="oan-c-${lado === "acima" ? "vermelho" : "verde"}">${lado === "acima" ? "▲" : "▼"} R$ ${fm(soma)} ${this.uCurto()}</i>` },
           { rot: "Variação total do período", val: D.totalV == null ? "–" : `${D.totalV > 0 ? "▲" : D.totalV < 0 ? "▼" : ""} R$ ${fm(D.totalV)} ${this.uCurto()}` }
         ],
         aviso,
-        colunas: this.colunasRapida(D, nomeCol, true),
+        colunas: this.colunasRapida(D, nomeCol, !semV),
         linhas: l.map((x) => ({
           cels: this.celsRapida(D, x, `${this.esc((qual === "empresa" ? "" : x.codigo + " - ") + x.nome)}${x.m3 && x.v > 0 ? ` <span class="oan-res-3m" title="Acima do ${this.esc(D.refNome)} em ${this.esc(D.mesesTxt)}">3m</span>` : ""}`, soma),
           abrir: () => MlDetalhe.descer(this.nivelItemRapido(D, qual, x, lado))
         })),
-        vazio: `Nenhum item ${lado} do ${D.refNome} (diferença a partir de R$ 5 mil).`,
+        vazio: semV ? "Nada para mostrar neste período." : `Nenhum item ${lado} do ${D.refNome} (diferença a partir de R$ 5 mil).`,
         excel: tit
       }
     };

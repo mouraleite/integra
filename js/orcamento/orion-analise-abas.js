@@ -478,10 +478,11 @@
         if (i >= 0) return this.comModo("orcado", () => this.abrirRapida(qual, lado, i));
       }
       // fora das listas Top (ex.: um subproduto PARCERIA): abre só aquele item, não a lista inteira (15/12/2026)
+      // ano sem mês realizado (21/12/2026): sem variação o item não está em "todos", mas está em "itens" (tem orçado)
       const igual = (x) => String(x.nome) === String(nome);
-      if (!(dm.todos || []).some(igual)) { if (window.showToast) window.showToast(`Sem valores em "${nome}" neste período.`, "info"); return; }
+      if (!(dm.itens || dm.todos || []).some(igual)) { if (window.showToast) window.showToast(`Sem valores em "${nome}" neste período.`, "info"); return; }
       this.comModo("orcado", () => {
-        const D = this.desviosResumo(this.montar()), x = ((D.dims[qual] || {}).todos || []).find(igual);
+        const D = this.desviosResumo(this.montar()), dq = D.dims[qual] || {}, x = (dq.itens || dq.todos || []).find(igual);
         if (x && window.MlDetalhe) MlDetalhe.abrir(this.nivelItemRapido(D, qual, x, (x.v || 0) < 0 ? "abaixo" : "acima"), { centro: true });
       });
     },
@@ -835,6 +836,9 @@
         const i = (dm[lado] || []).findIndex((x) => String(x.nome) === String(nome));
         if (i >= 0) return this.abrirRapida(qual, lado, i);
       }
+      // fora dos maiores desvios (ou ano sem mês realizado, 21/12/2026): abre o próprio item
+      const x = nome != null ? (dm.itens || []).find((y) => String(y.nome) === String(nome)) : null;
+      if (x && window.MlDetalhe) return MlDetalhe.abrir(this.nivelItemRapido(D, qual, x, (x.v || 0) < 0 ? "abaixo" : "acima"), { centro: true });
       this.abrirRapida(qual, ladoPadrao || (D.totalV > 0 ? "acima" : "abaixo"));
     },
     janelaArea(id, plano) {
