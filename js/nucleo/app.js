@@ -41845,13 +41845,13 @@ function triggerWeSendNotification(saleId, name) {
   loadWeSendTab();
 }
 
-/* 21/12/2026: parcelas da CEC lidas do próprio título (Sienge). Entram as vencidas até a data do cancelamento que
-   estavam em aberto nessa data: sem baixa, ou com todas as baixas a partir do fim do prazo da mora (as baixas
-   "Distrato" do cancelamento). Data do cancelamento = a baixa mais recente depois do fim da mora; sem ela, hoje.
+/* 21/12/2026: parcelas da CEC lidas do próprio título (extrato do Sienge). Entram as vencidas até a data do
+   distrato que estavam em aberto nessa data: com saldo, ou baixadas só por "Distrato"/cancelamento (baixa contábil),
+   ou pagas depois dessa data. Fica fora só a parcela paga de verdade antes do distrato.
+   Data do distrato = a baixa de distrato/cancelamento mais recente; sem ela, hoje.
    Dias em atraso contados até essa data, no critério do Sienge (dia útil seguinte). */
 window.cecParcelasDoTitulo = function(insts, fimMoraIso, hojeIso) {
   const lista = Array.isArray(insts) ? insts : [];
-  const fim = String(fimMoraIso || "").slice(0, 10);
   const hoje = String(hojeIso || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
   const iso = (v) => {
     const t = String(v || "").trim();
@@ -41859,23 +41859,30 @@ window.cecParcelasDoTitulo = function(insts, fimMoraIso, hojeIso) {
     const m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
     return m ? m[3] + "-" + m[2] + "-" + m[1] : "";
   };
-  const datasBaixa = (inst) => {
+  const ehBaixaDistrato = (r) => typeof window.isWriteOffReceipt === "function" ? window.isWriteOffReceipt(r) : false;
+  const baixasDe = (inst) => {
     const out = [];
-    (Array.isArray(inst.receipts) ? inst.receipts : []).forEach((r) => { const d = r && iso(r.paymentDate || r.receiptDate || r.date); if (d) out.push(d); });
-    if (!out.length && inst.receiptDate) { const d = iso(inst.receiptDate); if (d) out.push(d); }
+    const recs = Array.isArray(inst.receipts) ? inst.receipts : [];
+    recs.forEach((r) => {
+      const d = r && iso(r.paymentDate || r.receiptDate || r.date);
+      if (d) out.push({ d: d, distrato: ehBaixaDistrato(r) });
+    });
+    if (!recs.length && inst.receiptDate) {
+      const d = iso(inst.receiptDate);
+      if (d) out.push({ d: d, distrato: ehBaixaDistrato({ type: inst.receiptId || inst.receiptType || inst.receiptTypeId }) });
+    }
     return out;
   };
   let cancelIso = "";
-  if (fim) lista.forEach((inst) => datasBaixa(inst || {}).forEach((d) => { if (d >= fim && d > cancelIso) cancelIso = d; }));
+  lista.forEach((inst) => baixasDe(inst || {}).forEach((x) => { if (x.distrato && x.d > cancelIso) cancelIso = x.d; }));
   if (!cancelIso) cancelIso = hoje;
   const rows = [];
   lista.forEach((inst) => {
     if (!inst) return;
     const due = iso(inst.dueDate || inst.originalDueDate || inst.due);
     if (!due || due > cancelIso) return;
-    const baixas = datasBaixa(inst);
-    const pagaAntes = baixas.some((d) => !fim || d < fim);
-    if (baixas.length && pagaAntes) return;
+    const pagaAntes = baixasDe(inst).some((x) => !x.distrato && x.d < cancelIso);
+    if (pagaAntes) return;
     const original = Number(inst.originalValue != null ? inst.originalValue : inst.value) || 0;
     if (!(original > 0.009)) return;
     const days = typeof window.diasAtrasoSienge === "function"
@@ -42321,18 +42328,31 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         : (getSiengeApiMode() === 'simulado' ? (window.MOCK_DATA && window.MOCK_DATA.DEFAULTERS_RECEIVABLE_BILLS) || [] : []);
     let myBills = bills.filter(billMatchesNexSale);
     let cecDoTitulo = false;
-    if (letterKind === "cec" && window.SiengeApiService && typeof SiengeApiService.getBillInstallments === "function" && getSiengeApiMode() !== 'simulado') {
+    let cecSemParcelas = false;
+    if (letterKind === "cec" && window.SiengeApiService && getSiengeApiMode() !== 'simulado') {
+        // CEC: parcelas só deste título, lidas do extrato do cliente (traz as baixas "Distrato"). Nunca de outro título.
+        const tituloId = String(saleId || "").replace(/^B-/i, "").split("-")[0].trim();
+        let insts = [];
         try {
-            const tituloId = String(saleId || "").replace(/^B-/i, "").split("-")[0].trim();
-            const insts = await SiengeApiService.getBillInstallments(tituloId);
-            const r = window.cecParcelasDoTitulo(insts, cecLimiteIso);
-            if (r.rows.length) {
-                cecDoTitulo = true;
-                cecLimiteIso = r.cancelIso;
-                r.rows.forEach(row => pushParcel({ due: row.due, days: row.days, daysFromApi: true, original: row.original, webro: nexEhWebro(row.inst) }));
+            if (typeof SiengeApiService.getCustomerFinancialStatements === "function" && customerId) {
+                const st = await SiengeApiService.getCustomerFinancialStatements(customerId);
+                const contratos = ((st && st.results) || []).flatMap(item => item.billsReceivable || []);
+                const doTitulo = contratos.find(db => String(db.billReceivableId || '') === tituloId || String(db.receivableBillId || '') === tituloId);
+                if (doTitulo && Array.isArray(doTitulo.installments)) insts = doTitulo.installments;
             }
         } catch (e) {
-            console.warn('[CEC] Parcelas do título não lidas; segue a lista de inadimplentes', e);
+            console.warn('[CEC] Extrato do cliente não lido; tenta as parcelas do título', e);
+        }
+        if (!insts.length && typeof SiengeApiService.getBillInstallments === "function") {
+            try { insts = await SiengeApiService.getBillInstallments(tituloId) || []; } catch (e) { insts = []; }
+        }
+        const r = window.cecParcelasDoTitulo(insts, cecLimiteIso);
+        cecDoTitulo = true;
+        if (r.rows.length) {
+            cecLimiteIso = r.cancelIso;
+            r.rows.forEach(row => pushParcel({ due: row.due, days: row.days, daysFromApi: true, original: row.original, webro: nexEhWebro(row.inst) }));
+        } else {
+            cecSemParcelas = true;
         }
     }
     const cecSoTitulo = letterKind === "cec" && (cecDoTitulo || myBills.some(b => (b.defaulterInstallments || []).length));
@@ -42406,7 +42426,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     let tableRows = '';
 
     if (nexParcelRows.length === 0) {
-        tableRows = `<tr><td colspan="5" style="text-align: center; padding: 10px;">Nenhuma parcela em atraso encontrada.</td></tr>`;
+        tableRows = `<tr><td colspan="5" style="text-align: center; padding: 10px;">${cecSemParcelas ? 'Parcelas do título não lidas no Sienge. Gere a CEC de novo.' : 'Nenhuma parcela em atraso encontrada.'}</td></tr>`;
     } else {
         nexParcelRows.forEach(r => {
             totOriginal += Number(r.original) || 0;
