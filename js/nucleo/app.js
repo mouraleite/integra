@@ -42062,18 +42062,35 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         });
     };
 
+    let dataEntregaNex = "";
+    let dataConstituicaoMora = "";
+    // 21/12/2026: a CEC lista só as parcelas do título vencidas até a data do cancelamento (fim do prazo da mora) e,
+    // quando o título está na lista de inadimplentes do Sienge (documento CT), só as parcelas dessa lista. Antes a
+    // tabela juntava o saldo devedor do cliente e trazia parcela que não está no extrato do título.
+    let cecLimiteIso = "";
+    if (letterKind === "cec" && typeof window.loadNexHistory === "function") {
+        try {
+            const hist = await window.loadNexHistory(customerId, saleId);
+            const ready = typeof window.nexCecReadyItem === "function" ? window.nexCecReadyItem(hist) : null;
+            if (ready) {
+                dataEntregaNex = window.nexFmtBr(ready.deliveredAt);
+                dataConstituicaoMora = window.nexFmtBr(window.nexAddDays(ready.deliveredAt, 30));
+                cecLimiteIso = window.nexParseIso(window.nexAddDays(ready.deliveredAt, 30)) || "";
+            }
+        } catch (e) {}
+    }
     const fichaCustomerOk = String(AppState.selectedCustomerId || '') === String(customerId);
     const fichaSaleOk = nexSaleKeys.has(String(AppState.selectedSaleId || ''))
         || nexSaleKeys.has(String(AppState.selectedTitulo || ''));
-    if (fichaCustomerOk && fichaSaleOk && Array.isArray(AppState.currentContractInstallments)) {
-        AppState.currentContractInstallments.forEach(inst => pushParcel(rowFromInstallment(inst)));
-    }
-
     let bills = (AppState.defaultersBills && AppState.defaultersBills.length)
         ? AppState.defaultersBills
         : (getSiengeApiMode() === 'simulado' ? (window.MOCK_DATA && window.MOCK_DATA.DEFAULTERS_RECEIVABLE_BILLS) || [] : []);
     let myBills = bills.filter(billMatchesNexSale);
-    if (!myBills.length) myBills = bills.filter(b => String(b.customerId) === String(customerId));
+    const cecSoTitulo = letterKind === "cec" && myBills.some(b => (b.defaulterInstallments || []).length);
+    if (!cecSoTitulo && fichaCustomerOk && fichaSaleOk && Array.isArray(AppState.currentContractInstallments)) {
+        AppState.currentContractInstallments.forEach(inst => pushParcel(rowFromInstallment(inst)));
+    }
+    if (!myBills.length && letterKind !== "cec") myBills = bills.filter(b => String(b.customerId) === String(customerId));
     myBills.forEach(b => {
         const insts = b.defaulterInstallments || [];
         if (insts.length) {
@@ -42088,7 +42105,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     });
 
     const needsAcrescimo = !parcelRows.length || parcelRows.every(r => !r.daysFromApi);
-    if (needsAcrescimo && window.SiengeApiService && getSiengeApiMode() !== 'simulado' && customerId) {
+    if (needsAcrescimo && !cecSoTitulo && window.SiengeApiService && getSiengeApiMode() !== 'simulado' && customerId) {
         try {
             const balRes = await SiengeApiService.getCustomerFinancialStatements(customerId);
             const raw = (balRes && balRes.results) || [];
@@ -42099,7 +42116,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
                 nexSaleKeys.has(String(db.receivableBillId || '')) ||
                 String(db.billReceivableId) === String(billIdToMatch) ||
                 String(db.receivableBillId) === String(billIdToMatch)
-            ) || (contracts.length === 1 ? contracts[0] : null);
+            ) || (contracts.length === 1 && letterKind !== "cec" ? contracts[0] : null);
             ((dbContract && dbContract.installments) || []).forEach(inst => {
                 const mapped = {
                     originalValue: inst.originalValue,
@@ -42130,7 +42147,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         }
     }
 
-    const nexParcelRows = collapseParcelRows(parcelRows);
+    const nexParcelRows = collapseParcelRows(cecLimiteIso ? parcelRows.filter(r => (parseDueIso(r.due) || '') <= cecLimiteIso) : parcelRows);
     nexParcelRows.sort((a, b) => (parseDueIso(a.due) || '').localeCompare(parseDueIso(b.due) || ''));
 
     let totOriginal = 0;
@@ -42179,18 +42196,6 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             </tbody>
         </table>`;
 
-    let dataEntregaNex = "";
-    let dataConstituicaoMora = "";
-    if (letterKind === "cec" && typeof window.loadNexHistory === "function") {
-        try {
-            const hist = await window.loadNexHistory(customerId, saleId);
-            const ready = typeof window.nexCecReadyItem === "function" ? window.nexCecReadyItem(hist) : null;
-            if (ready) {
-                dataEntregaNex = window.nexFmtBr(ready.deliveredAt);
-                dataConstituicaoMora = window.nexFmtBr(window.nexAddDays(ready.deliveredAt, 30));
-            }
-        } catch (e) {}
-    }
 
     // 07/12/2026: o modelo salvo (Documentos padrão) só ia para o navegador ao abrir aquela tela; sem ele, a NEX
     // usava o texto padrão da página. Busca no banco quando não está no navegador.
