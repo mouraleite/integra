@@ -34,7 +34,8 @@ const TIPOS = {
   compra: "Boas-vindas na compra do lote (onboarding). Mostre uma linha do tempo com as etapas: Compra (hoje, destacada), Pagamento das parcelas, Obras e infraestrutura, Escritura, Quitado. Dê orientações curtas para as próximas etapas (manter os boletos em dia, acompanhar as obras, canais de atendimento).",
   quitacao: "Parabéns pela quitação do lote (último pagamento feito). Mostre a linha do tempo completa (Compra, Pagamento das parcelas, Obras e infraestrutura, Escritura, Quitado), com todas as etapas concluídas e Quitado em destaque. Explique os próximos passos (termo de quitação e escritura).",
   campanha: "Campanha de marketing ou comunicado para clientes.",
-  suspensao: "Aviso formal de suspensão de contrato. Tom sério e respeitoso, sem promessas."
+  suspensao: "Aviso formal de suspensão de contrato. Tom sério e respeitoso, sem promessas.",
+  cec: "Comunicação formal de efetivação do cancelamento do contrato (fim do prazo da notificação extrajudicial). Tom sério e respeitoso, sem promessas."
 };
 
 const SISTEMA = [

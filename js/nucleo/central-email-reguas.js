@@ -138,6 +138,7 @@
     },
     rotuloQuando(app, t) {
       if (app.ehSuspensao(t)) return "ao suspender";
+      if (app.ehCec && app.ehCec(t)) return "ao gerar a CEC";
       if (typeof app.ehEvento === "function" && app.ehEvento(t)) return app.rotuloEvento(t.gatilho).toLowerCase() + (app.diasEventoDe(t) ? " + " + app.diasEventoDe(t) + "d" : "");
       if (app.gatilhoDe(t) === "dias_vencido") return Number(t.diasVencido) + (Number(t.diasVencido) === 1 ? " dia" : " dias");
       return app.frequenciaDe(t) === "unico" ? "disparo único" : "manual";
@@ -185,7 +186,7 @@
         if (!admin) return `<span class="cem-sit ${t.ativo ? "is-on" : "is-off"}">${t.ativo ? "Ligada" : "Desligada"}</span>`;
         return `<button type="button" role="switch" aria-checked="${t.ativo ? "true" : "false"}" class="cem-switch${t.ativo ? " is-on" : ""}" onclick="CentralEmailApp.alternarAtivo('${esc(t.id)}')"><span class="cem-switch-trilho"><span class="cem-switch-bola"></span></span><span class="cem-switch-txt">${t.ativo ? "Ligada" : "Desligada"}</span></button>`;
       };
-      const freq = (t) => (app.ehSuspensao(t) || (app.ehEvento && app.ehEvento(t)) ? "No evento" : app.frequenciaDe(t) === "unico" ? "Único" : app.intervaloDe(t) > 1 ? "A cada " + app.intervaloDe(t) + " dias" : "Recorrente");
+      const freq = (t) => (app.ehSuspensao(t) || (app.ehCec && app.ehCec(t)) || (app.ehEvento && app.ehEvento(t)) ? "No evento" : app.frequenciaDe(t) === "unico" ? "Único" : app.intervaloDe(t) > 1 ? "A cada " + app.intervaloDe(t) + " dias" : "Recorrente");
       const linhas = lista.map((t) => `<tr id="crg-l-${esc(t.id)}" class="${estado(t) === "desligado" ? "cem-desligada" : ""}">
         <td class="crg-nome"><strong>${esc(t.nome)}</strong>${t.criadoPorNome ? `<small>Criado por ${esc(t.criadoPorNome)}</small>` : ""}</td>
         <td><b>${esc(this.rotuloQuando(app, t))}</b></td>
@@ -197,7 +198,7 @@
         <td class="is-center">${app.state.envios ? this.enviosHoje(app, t) : "—"}</td>
         <td class="is-center cem-acoes">
           <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
-          ${admin && t.status === "aprovado" && !app.ehSuspensao(t) ? `<button type="button" class="tvig-ico" title="${app.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora"}" onclick="CentralEmailApp.forcarEnvio('${esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
+          ${admin && t.status === "aprovado" && !app.ehSuspensao(t) && !(app.ehCec && app.ehCec(t)) ? `<button type="button" class="tvig-ico" title="${app.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora"}" onclick="CentralEmailApp.forcarEnvio('${esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
           ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>` : ""}
         </td></tr>`).join("");
       return `<div class="cc-scroll"><table class="cc-table is-confortavel cem-tabela crg-tab">

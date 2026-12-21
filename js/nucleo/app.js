@@ -47286,6 +47286,19 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
             if (typeof window.nexToast === "function") {
                 window.nexToast("CEC gravada na unidade no Sienge" + (sent && sent.fileName ? ": " + sent.fileName : "") + ".");
             }
+            // 21/12/2026: CEC ao cliente por e-mail (e WhatsApp) WeSend, só se houver template de CEC aprovado e ligado
+            // na Central de e-mail. Sem template ligado não sai nada (segue a impressão para os Correios).
+            if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarCec === "function") {
+                try {
+                    const em = await window.CentralEmailApp.enviarCec({ customerId: customerId, saleId: saleId, cartaFile: pdfFile });
+                    const avisar = typeof window.nexToast === "function" ? window.nexToast : function() {};
+                    if (em.status === "enviado") avisar("CEC enviada ao cliente pela WeSend" + (em.whats ? " (e-mail e WhatsApp)" : " (e-mail)") + ", template \"" + em.template + "\".");
+                    else if (em.status === "sub-judice") avisar(em.erro, "erro");
+                    else if (em.status === "erro") avisar("A CEC foi gerada, mas o envio ao cliente pela WeSend não saiu: " + (em.erro || "erro"), "erro");
+                } catch (envErr) {
+                    console.warn("[CEC] envio WeSend", envErr);
+                }
+            }
         } catch (upErr) {
             console.error("[CEC] Falha ao enviar ao Sienge", upErr);
             if (typeof window.nexToast === "function") {
