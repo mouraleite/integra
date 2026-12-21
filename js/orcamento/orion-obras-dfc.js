@@ -160,14 +160,14 @@ const OrionObrasDfcApp = {
           ${card("Fluxo da viabilidade", "R$ " + this.R$(d.fluxoViab), "variação de caixa da DFC: R$ " + this.R$(d.varCaixa))}
           <div style="border:1px solid ${okV ? "#bbf7d0" : "#fde68a"};background:${okV ? "#f0fdf4" : "#fffbeb"};border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;color:${okV ? "#105436" : "#92400e"}">${okV ? "Confere" : "Diverge"}<span style="font-size:0.66rem;font-weight:600;color:#64748b">${okV ? "mesmo fluxo da viabilidade" : "avise o time: os dois deveriam bater"}</span></div></div>
         <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:10px">
-          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês")}
+          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback (desde o 1º gasto)", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês", dt.sem_exposicao ? "" : "mês do fluxo · após o lançamento: ver Acompanhamento")}
           ${card("Exposição máxima", "R$ " + this.R$(dt.exposicao_maxima))}${card("VGV", "R$ " + this.R$(dt.vgv_total), "da viabilidade")}${card("Vida", (dt.vida || 0) + " meses")}</div>` : `<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px">
           ${card("Lucro do Acompanhamento", "R$ " + this.R$(cf.lucro_acomp), "lucro líq. operacional · aba Empreendimentos")}
           ${card("Lucro DFC", "R$ " + this.R$(cf.lucro_dfc), "soma da DFC sem cancelamentos de vendas")}
           ${card("Diferença", "R$ " + this.R$(cf.desvio), cf.projecao ? `sem a projeção do estoque: DFC R$ ${this.R$(cf.lucro_dfc_sem_proj)} · Visão Geral R$ ${this.R$(cf.lucro_lista)}` : "Visão Geral: R$ " + this.R$(cf.lucro_lista))}
           <div style="border:1px solid ${cf.ok ? "#bbf7d0" : "#fde68a"};background:${cf.ok ? "#f0fdf4" : "#fffbeb"};border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;color:${cf.ok ? "#105436" : "#92400e"}">${cf.ok ? "Confere" : "Diverge"}<span style="font-size:0.66rem;font-weight:600;color:#64748b">${cf.ok ? "mesmo cálculo do Acompanhamento" : "avise o time: os dois deveriam bater"}</span></div></div>
         <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:10px">
-          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês")}
+          ${card("TIR (a.a.)", this.P(dt.tir_anual))}${card("MTIR (a.a.)", this.P(dt.mtir_anual))}${card("Payback (desde o 1º gasto)", dt.sem_exposicao ? "Sem exposição" : (dt.payback || 0) + "º mês", dt.sem_exposicao ? "" : "mês do fluxo · após o lançamento: ver Acompanhamento")}
           ${card("Exposição máxima", "R$ " + this.R$(dt.exposicao_maxima))}${card("VGV em estoque", "R$ " + this.R$(dt.vgv_estoque), (dt.estoque_unidades || 0) + " un. · entra como projeção")}${card("Vida", (dt.vida || 0) + " meses")}</div>`;
       let rows = "";
       d.linhas.forEach((l) => {

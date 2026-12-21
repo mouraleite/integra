@@ -436,7 +436,7 @@
           ${this.vvPodeVincular() ? `<button type="button" class="btn oac-out oac-nao-imprime" style="height:32px;padding:0 12px;white-space:nowrap;flex-shrink:0" ${this.vvGravando ? "disabled" : ""} title="Tira o centro de custo da obra desta viabilidade" onclick="OrionObrasApp.vvDesvincular('${this.esc(doc._id)}')">${this.vvGravando ? "Gravando…" : "✕ Desvincular"}</button>` : ""}</div>
         ${this.vvMsg ? `<div style="padding:0 16px 6px;font-size:0.75rem;color:#105436">${this.esc(this.vvMsg)}</div>` : ""}
         <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:6px 16px 10px">
-          ${kp("Lucro", R(prev.cat.lucro), R(ac.cat.lucro))}${kp("TIR (a.a.)", P(ind.tir_aa), P(d.tir_anual))}${kp("Exposição máxima", R(ind.exposicao_maxima), R(d.exposicao_maxima))}${kp("Payback", (ind.payback || "—") + "º mês", (d.payback || "—") + "º mês")}</div>
+          ${kp("Lucro", R(prev.cat.lucro), R(ac.cat.lucro))}${kp("TIR (a.a.)", P(ind.tir_aa), P(d.tir_anual))}${kp("Exposição máxima", R(ind.exposicao_maxima), R(d.exposicao_maxima))}${kp("Payback (desde o 1º mês do fluxo)", (ind.payback || "—") + "º mês", (d.payback || "—") + "º mês")}</div>
         <div style="display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;padding:0 16px 14px;align-items:start">
           <div><div style="font-size:0.72rem;font-weight:800;color:#105436;text-transform:uppercase;margin-bottom:4px">Por categoria (vida do empreendimento)</div>
             <div class="cc-scroll"><table class="cc-table" style="font-size:0.78rem"><colgroup><col><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:70px"></colgroup>
