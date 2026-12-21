@@ -5929,15 +5929,15 @@ window.anexosResolveTagName = async function(preferred) {
 };
 
 /* 21/12/2026: nome do anexo da certidão da prefeitura na unidade. Antes as dicas "CND..." casavam por aproximação
-   com outra tag do Sienge ("CND ADMINISTRADORA"). Negativa sobe como CND PREFEITURA; positiva (ou positiva com efeito
-   de negativa) como CPD PREFEITURA. Sem a leitura do arquivo, lê o PDF (FollowupCndApp.classificarArquivo). */
+   com outra tag do Sienge ("CND ADMINISTRADORA"). Negativa sobe como CND IPTU (tag do Sienge); positiva (ou positiva com efeito
+   de negativa) como CPD IPTU. Sem a leitura do arquivo, lê o PDF (FollowupCndApp.classificarArquivo). */
 window.tagCndPrefeitura = async function(file, classe) {
   let c = classe || null;
   if (!c && file && window.FollowupCndApp && typeof FollowupCndApp.classificarArquivo === "function") {
     try { c = await FollowupCndApp.classificarArquivo(file); } catch (e) { c = null; }
   }
   const t = c && c.tipo;
-  return [t === "cpd" || t === "cpen" ? "=CPD PREFEITURA" : "=CND PREFEITURA"];
+  return [t === "cpd" || t === "cpen" ? "=CPD IPTU" : "=CND IPTU"];
 };
 
 async function anexosFindSiengeUnitId(sale, costCenterId, unitName) {
