@@ -458,13 +458,17 @@
     clearItems();
     status.textContent = 'Consultando planilhas do orçamento…';
     try {
-      const result = await D.planilhasOrcamento(obra.value);
+      let result = await D.planilhasOrcamento(obra.value);
       if (id !== request || !window.hasCrmPerm('mod_projetos')) return;
+      // Aprovação: unidade construtiva 1 fixa (pedido da Isabella, 21/12/2026); as outras planilhas não aparecem.
+      const fixa = cfg.nome === 'aprovacao';
+      if (fixa) result = result.filter(sheet => Number(sheet.id) === cfg.planilha);
       for (const sheet of result) {
         sheets.add(new Option(sheet.description ? sheet.id + ' — ' + sheet.description : String(sheet.id), String(sheet.id)));
       }
-      sheets.disabled = result.length === 0;
-      status.textContent = result.length ? 'Selecione uma planilha de orçamento.' : 'Nenhuma planilha de orçamento encontrada.';
+      sheets.disabled = fixa || result.length === 0;
+      status.textContent = result.length ? 'Selecione uma planilha de orçamento.'
+        : fixa ? 'Esta obra não tem a unidade construtiva ' + cfg.planilha + ' no orçamento do Sienge.' : 'Nenhuma planilha de orçamento encontrada.';
       // Aprovação usa a planilha 1 (Custos Projetos e Regularizações) e Doação a 10, como o Power BI e o Resumo.
       const preferred = result.length === 1 ? result[0] : result.find(sheet => Number(sheet.id) === cfg.planilha);
       if (preferred) {
