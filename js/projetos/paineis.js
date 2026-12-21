@@ -57,9 +57,9 @@
         soComPlanejamento: true,
         // Concluídos (pedido da Isabella, 18/12/2026, para ficar com 13700 e 13800 como no Power BI): etapa de
         // doação da Aprovação 100% concluída há menos de 2 anos.
-        concluidoFica: (r, hoje) => Boolean(r?.doacao?.feita && Number.isFinite(r.doacao.fim) && hoje - r.doacao.fim < 2 * 365 * 86400000),
-        // Quadro de áreas e lotes (Lista de Projetos do SharePoint, Time Novos Negócios).
-        areas: true
+        concluidoFica: (r, hoje) => Boolean(r?.doacao?.feita && Number.isFinite(r.doacao.fim) && hoje - r.doacao.fim < 2 * 365 * 86400000)
+        // Quadro de áreas e lotes: saiu do Consolidado a pedido da Isabella (21/12/2026); para voltar, areas: true
+        // e o quadro "Áreas e lotes" no index.html. As áreas continuam no Resumo do projeto.
       },
       // Na Doação toda etapa é um marco (TVO, LO, energia, água e esgoto, baixas).
       etapaComMarco: () => true
