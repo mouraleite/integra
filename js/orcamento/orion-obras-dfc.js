@@ -202,6 +202,7 @@ const OrionObrasDfcApp = {
         // 16/12/2026 (pedido do Marcelo): barra alinhada: filtros numa linha (empreendimento mais largo), botões na linha de baixo à direita,
         // no padrão do Acompanhamento (contorno verde; Exportar Excel em verde cheio)
         `<button type="button" class="odfc-como" onclick="OrionObrasDfcApp.comoLemos=true;OrionObrasDfcApp.render()">ⓘ Como lemos estes números</button>
+        ${window.ViabIntegra ? ViabIntegra.botao("dfc") : ""}
         <button type="button" class="btn btn-outline" ${O.carregando || (d && d.viab) ? "disabled" : ""} ${d && d.viab ? `title="Produto do Land Bank: o fluxo vem da viabilidade aprovada, não do Sienge."` : ""} onclick="OrionObrasDfcApp.atualizar()">Atualizar com o Sienge</button>
         <button type="button" class="btn btn-primary" onclick="OrionObrasDfcApp.exportar()">⬇ Exportar Excel</button>`, { acaoCls: (this.periodo === "mes" && anosDisp.length ? "ofg-acao3" : "ofg-acao-linha") + " odfc-acoes", cls: "odfc-barra" })}
       <style>.odfc-barra .odfc-acoes{border-top:1px solid #eef2f7;padding-top:12px}.odfc-barra .odfc-acoes.ofg-acao3{border-top:0;padding-top:0}

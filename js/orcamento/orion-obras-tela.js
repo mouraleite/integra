@@ -267,7 +267,8 @@
             `<div class="ofg-f">${filtro("oob-cat", "Categorias", uniq((r) => r.categoria), this.filtroCats, this.filtroCatAberto, this.filtroCatBusca)}</div>`,
             `<div class="ofg-f">${filtro("oob-st", "Status", uniq((r) => r.status), this.filtroSts, this.filtroStAberto, this.filtroStBusca)}</div>`,
             window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVisaoVG(this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([v, t]) => `<option value="${v}" ${vis === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)] }],
-            `<button type="button" class="btn oac-out" title="Pedir aos administradores a atualização dos dados urbanísticos de uma viabilidade, com o arquivo novo" onclick="OrionObrasApp.urbAbrir()">Atualizar dados urbanísticos</button>
+            `${window.ViabIntegra ? ViabIntegra.botao("obras") : ""}
+            <button type="button" class="btn oac-out" title="Pedir aos administradores a atualização dos dados urbanísticos de uma viabilidade, com o arquivo novo" onclick="OrionObrasApp.urbAbrir()">Atualizar dados urbanísticos</button>
             <button type="button" class="btn oac-out" title="Mudar a etapa da negociação do terreno de uma viabilidade (vale na hora, com histórico)" onclick="OrionObrasApp.negAbrir('etapa_negociacao')">Etapa da negociação</button>
             <button type="button" class="btn oac-out" title="Mudar a temperatura (chance de fechar o negócio) de uma viabilidade (vale na hora, com histórico)" onclick="OrionObrasApp.negAbrir('temperatura')">Temperatura</button>
             ${this.podeEditar() ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirEditor()">Obras acompanhadas</button>` : ""}
@@ -400,6 +401,7 @@
           // 16/12/2026: só Empreendedor e Parceiro; viabilidade sem obra (Land Bank) não tem visão de parceria, o seletor some
           ...(ehObra ? [window.OrionFiltros.campo("Visão de parceria", `<select class="idx-select" onchange="OrionObrasApp.setVisao(this.value)">${[["empreendedor", "Empreendedor"], ["parceiro", "Parceiro"]].map(([k, t]) => `<option value="${k}" ${this.visao === k ? "selected" : ""}>${t}</option>`).join("")}</select>`)] : [])] }],
           `<button type="button" class="btn oac-out" onclick="OrionObrasApp.comoLemos=true;OrionObrasApp.render()">Como lemos estes números</button>
+            ${window.ViabIntegra ? ViabIntegra.botao("obras") : ""}
             ${ehObra && typeof this.vvDaObra === "function" && this.vvDaObra(item) ? `<button type="button" class="btn oac-out" onclick="OrionObrasApp.abrirTelaVV('${this.esc(item.id)}')">Viabilidade × realizado</button>` : ""}
             ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê só o ano passado e o atual; os anos já fechados ficam como estavam" onclick="OrionObrasApp.atualizar('${this.esc(item.id)}')">⟳ Atualizar com o Sienge</button>` : ""}
             ${ehObra ? `<button type="button" class="btn oac-out" ${this.carregando ? "disabled" : ""} title="Relê o caixa inteiro desde ${this.ANO_SIENGE} (mais demorado). Use quando houver lançamento retroativo em ano já fechado." onclick="OrionObrasApp.atualizar('${this.esc(item.id)}', true)">⟳ Reler desde ${this.ANO_SIENGE}</button>` : ""}
