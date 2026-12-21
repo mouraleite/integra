@@ -4723,6 +4723,11 @@ COMPROMETIDO = NOTAS + PEDIDOS + CONTRATOS</p>
                 <option value="">Todos</option>
               </select>
             </div>
+            <div class="aprov-pesos">
+              <button id="projetos-doacao-carregar-pesos" type="button" class="btn btn-secondary btn-sm" title="Subir a planilha PESO_ATIVIDADES_DOACAO de uma obra (Excel com as colunas ID e PESO)">Carregar pesos</button>
+              <input id="projetos-doacao-arquivo-pesos" type="file" accept=".xlsx,.xls" hidden>
+              <span id="projetos-doacao-pesos-info" class="aprov-pesos-info" aria-live="polite"></span>
+            </div>
             <p id="projetos-doacao-atualizado" class="aprov-painel-atualizado" aria-live="polite"></p>
           </div>
         </header>
@@ -10211,16 +10216,16 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/pergunte-lacunas.js?v=9cf9d8f4aa"></script>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
-  <script defer src="js/projetos/aprovacao-dados.js?v=9cb67fbd38"></script>
+  <script defer src="js/projetos/aprovacao-dados.js?v=1499e499d2"></script>
   <script defer src="js/projetos/paineis.js?v=67e587730e"></script>
   <script defer src="js/projetos/landbank.js?v=be7f753bc5"></script>
   <script defer src="js/projetos/planejamento.js?v=8f5c598b01"></script>
   <script defer src="js/projetos/comprometidos.js?v=8bdc9dd6b8"></script>
-  <script defer src="js/projetos/orcamento.js?v=df4fd4d072"></script>
+  <script defer src="js/projetos/orcamento.js?v=0f8ee924c0"></script>
   <script defer src="js/projetos/aprovacao.js?v=c8f16338ec"></script>
   <script defer src="js/projetos/resumo.js?v=b84c87836c"></script>
   <script defer src="js/projetos/consolidado.js?v=c908931a87"></script>
-  <script defer src="js/projetos/pesos.js?v=8e98745468"></script>
+  <script defer src="js/projetos/pesos.js?v=7db04bf637"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
   <script defer src="js/nucleo/autenticacao-pagina.js?v=691ef0eb34"></script>
   <script defer src="js/nucleo/app.js?v=348335d9bd"></script>

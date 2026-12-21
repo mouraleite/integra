@@ -125,9 +125,10 @@
     return card;
   }
 
-  // Pesos das atividades da Aprovação (planilhas PESO_ATIVIDADES_APROVACAO do Time Projetos), guardados no
-  // Integra como documento genérico: configuracoes "aprovacao_pesos/<código da obra>" (sem tabela nova).
-  const COLECAO_PESOS = 'aprovacao_pesos';
+  // Pesos das atividades (planilhas PESO_ATIVIDADES_APROVACAO e PESO_ATIVIDADES_DOACAO do Time Projetos),
+  // guardados no Integra como documento genérico: configuracoes "aprovacao_pesos/<obra>" (unidade 1) e
+  // "doacao_pesos/<obra>" (unidade 10, pedido da Isabella em 21/12/2026: mesmas regras da Aprovação).
+  const COLECAO_PESOS = { '1': 'aprovacao_pesos', '10': 'doacao_pesos' };
 
   // Lê a planilha de pesos (Excel): cabeçalho com "ID" e "PESO"; cada linha com ID numérico e peso maior
   // que zero vira { "<ID da tarefa no Sienge>": peso } (fração do projeto; a soma esperada é 100%).
@@ -191,18 +192,18 @@
         return { numero: ultima.measurementNumber, data: ultima.date, itens };
       });
     },
-    // Pesos da planilha da obra (só Aprovação, unidade 1); null quando a obra não tem planilha carregada.
+    // Pesos da planilha da obra (unidade 1 ou 10); null quando a obra não tem planilha carregada.
     pesos(obra) {
-      if (u !== '1') return Promise.resolve(null);
-      return guardar('pesos|' + obra, async () => {
-        const doc = await window.DadosNucleo.lerConfig(String(obra), COLECAO_PESOS);
+      if (!COLECAO_PESOS[u]) return Promise.resolve(null);
+      return guardar('pesos|' + u + '|' + obra, async () => {
+        const doc = await window.DadosNucleo.lerConfig(String(obra), COLECAO_PESOS[u]);
         return doc.exists() ? doc.data() : null;
       });
     },
     async gravarPesos(obra, dados) {
-      if (u !== '1') throw new Error('Os pesos por planilha são só da Aprovação.');
-      await window.DadosNucleo.gravarConfig(String(obra), dados, {}, COLECAO_PESOS);
-      guardadas.delete('pesos|' + obra);
+      if (!COLECAO_PESOS[u]) throw new Error('Unidade construtiva sem planilha de pesos.');
+      await window.DadosNucleo.gravarConfig(String(obra), dados, {}, COLECAO_PESOS[u]);
+      guardadas.delete('pesos|' + u + '|' + obra);
     },
     lerPlanilhaPesos,
     planilhasOrcamento(obra) {

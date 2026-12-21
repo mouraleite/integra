@@ -1,12 +1,14 @@
 (() => {
+  // Um botão por painel de js/projetos/paineis.js (Aprovação: unidade 1; Doação: unidade 10).
+  function montar(cfg) {
   // Botão "Carregar pesos" (Projetos > Aprovação): sobe a planilha PESO_ATIVIDADES_APROVACAO de uma obra
   // (Excel com as colunas ID e PESO) e guarda os pesos no Integra (configuracoes "aprovacao_pesos/<obra>").
   // A obra sai do começo do nome do arquivo (ex.: 14400_1_PESO_ATIVIDADES_LB0.xlsx) ou do projeto escolhido.
-  const D = window.AprovacaoDados;
-  const botao = document.getElementById('projetos-aprovacao-carregar-pesos');
-  const arquivo = document.getElementById('projetos-aprovacao-arquivo-pesos');
-  const info = document.getElementById('projetos-aprovacao-pesos-info');
-  const obra = document.getElementById('projetos-planejamento-obra');
+  const D = cfg.dados();
+  const botao = document.getElementById(cfg.id('projetos-aprovacao-carregar-pesos'));
+  const arquivo = document.getElementById(cfg.id('projetos-aprovacao-arquivo-pesos'));
+  const info = document.getElementById(cfg.id('projetos-aprovacao-pesos-info'));
+  const obra = document.getElementById(cfg.id('projetos-planejamento-obra'));
   if (!D?.gravarPesos || !botao || !arquivo || !info || !obra) return;
 
   const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -43,7 +45,7 @@
     const doNome = /^(\d{4,6})_/.exec(escolhido.name);
     const codigo = doNome ? doNome[1] : obra.value;
     if (!codigo) {
-      info.textContent = 'Escolha o projeto antes ou use o nome padrão do arquivo (código_1_PESO_ATIVIDADES…).';
+      info.textContent = 'Escolha o projeto antes ou use o nome padrão do arquivo (código_' + D.unidade + '_PESO_ATIVIDADES…).';
       return;
     }
     botao.disabled = true;
@@ -57,7 +59,7 @@
       }
       await D.gravarPesos(codigo, {
         obra: codigo,
-        unidade: 1,
+        unidade: Number(D.unidade),
         arquivo: escolhido.name,
         tarefas: lido.tarefas,
         soma: lido.soma,
@@ -77,4 +79,7 @@
   });
 
   obra.addEventListener('change', () => { mostrar(); });
+  }
+
+  window.ProjetosPaineis.forEach(montar);
 })();
