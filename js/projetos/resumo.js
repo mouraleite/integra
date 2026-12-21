@@ -523,18 +523,19 @@
         if (cfg.etapaComMarco(nomeEtapa)) {
           const marcos = entradas.filter(t => !children.has(t) && marco(t.description) && descende(t, e));
           const ultimoMarco = marcos.at(-1);
-          if (ultimoMarco) {
-            celulaMarco.textContent = data(ultimoMarco.task.finishDate) + ' ';
-            // Bolinha preenchida: a Tabela de Projetos do SharePoint (Landbank) tem a data realizada da etapa.
-            const iMarco = (cfg.consolidado?.marcos || []).findIndex(m => m.etapa(nomeEtapa));
-            const campo = iMarco >= 0 ? cfg.consolidado?.realizados?.[iMarco] : null;
-            const dataReal = campo ? String(terreno?.[campo] ?? '').slice(0, 10) : '';
-            const feito = /^\d{4}-\d{2}-\d{2}$/.test(dataReal);
+          // Data real da Tabela de Projetos do SharePoint (Landbank); sem ela, a data de término da última tarefa com "*" do planejamento do Sienge (pedido da Isabella, 21/12/2026).
+          const iMarco = (cfg.consolidado?.marcos || []).findIndex(m => m.etapa(nomeEtapa));
+          const campo = iMarco >= 0 ? cfg.consolidado?.realizados?.[iMarco] : null;
+          const dataReal = campo ? String(terreno?.[campo] ?? '').slice(0, 10) : '';
+          const feito = /^\d{4}-\d{2}-\d{2}$/.test(dataReal);
+          const dataFinal = feito ? dataReal : (ultimoMarco?.task?.finishDate || '');
+          if (dataFinal || feito) {
+            celulaMarco.textContent = data(dataFinal) + ' ';
             const bola = document.createElement('span');
             bola.className = 'resumo-marco' + (feito ? ' is-feito' : '');
             bola.title = feito
               ? 'Marco concluído em ' + data(dataReal) + ' (Tabela de Projetos do SharePoint).'
-              : 'Marco: ' + nomeLimpo(ultimoMarco.description);
+              : 'Marco: ' + nomeLimpo(ultimoMarco?.description || nomeEtapa);
             celulaMarco.append(bola);
           }
         }
