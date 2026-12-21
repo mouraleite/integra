@@ -2449,16 +2449,35 @@ window.clientAppliesClausulaSuspensiva = function(client) {
   const minDays = (typeof window.clausulaSuspensivaDias === "function")
     ? window.clausulaSuspensivaDias(cc)
     : (Number(cc.clausula_suspensiva_dias) > 0 ? Number(cc.clausula_suspensiva_dias) : 30);
-  const sinal = typeof window.clientSinalOverdueDays === "function"
-    ? window.clientSinalOverdueDays(client)
-    : (Number(client.sinalDaysDelay) || 0);
-  const days = Math.max(Number(sinal) || 0, Number(client.sinalDaysDelay) || 0, Number(client.maxDaysDelay) || 0);
+  const days = window.clientSuspensivaDias(client);
   if (days < minDays) return false;
   // 11/12/2026 (Michelle): pagamento feito pela Webro, aguardando o repasse ou a baixa do financeiro, tem prioridade
   // sobre a cláusula suspensiva (com a Baixa Webro registrada ou só no relatório da Webro).
   if (typeof window.getActiveWebroBaixaOccurrence === "function" && window.getActiveWebroBaixaOccurrence(client)) return false;
   if (typeof window.clientPagoNaWebro === "function" && window.clientPagoNaWebro(client)) return false;
   return true;
+};
+
+/* 21/12/2026: dias da cláusula suspensiva no critério do Sienge. Vencimento em sábado, domingo ou feriado conta do
+   dia útil seguinte (ex.: 20/11/2026, Consciência Negra, conta de 23/11). Com parcela SI (sinal) em aberto vale o
+   atraso do sinal; sem ela, o maior atraso das parcelas do título. O atraso bruto (maxDaysDelay) é só o último recurso. */
+window.clientSuspensivaDias = function(client) {
+  if (!client) return 0;
+  const sinal = typeof window.clientSinalOverdueDays === "function"
+    ? (Number(window.clientSinalOverdueDays(client)) || 0)
+    : (Number(client.sinalDaysDelay) || 0);
+  if (sinal > 0) return sinal;
+  const insts = typeof window.listInstallmentsForSiCheck === "function" ? window.listInstallmentsForSiCheck(client) : [];
+  let max = -1;
+  insts.forEach((inst) => {
+    if (!inst || !(inst.dueDate || inst.due)) return;
+    const d = typeof window.daysOverdueUntilTarget === "function"
+      ? Number(window.daysOverdueUntilTarget(inst, new Date())) || 0
+      : Number(installmentOverdueDays(inst)) || 0;
+    if (d > max) max = d;
+  });
+  if (max >= 0) return max;
+  return Number(client.maxDaysDelay) || 0;
 };
 
 window.clientShowsSuspenderAction = function(client) {
@@ -2556,10 +2575,13 @@ window.applyCachedParcelaTiposToBill = function(bill) {
     if (saldo != null && Number.isFinite(saldo) && saldo <= 0.009) return;
     const due = String(inst.dueDate || inst.due || "").slice(0, 10);
     if (due && due >= today) return;
+    // Vencimento em sábado, domingo ou feriado: a mora conta do dia útil seguinte (critério do Sienge).
+    const inicio = due && typeof window.installmentChargeDueIso === "function" ? (window.installmentChargeDueIso(due) || due) : due;
+    if (inicio && inicio >= today) return;
     const d = (typeof window.quitacaoDaysBetween === "function")
-      ? window.quitacaoDaysBetween(due, today)
+      ? window.quitacaoDaysBetween(inicio, today)
       : (due
-        ? Math.max(0, Math.round((new Date(today + "T12:00:00") - new Date(due + "T12:00:00")) / 86400000))
+        ? Math.max(0, Math.round((new Date(today + "T12:00:00") - new Date(inicio + "T12:00:00")) / 86400000))
         : (typeof window.sinalInstallmentOverdueDays === "function" ? window.sinalInstallmentOverdueDays(inst, bill) : 0));
     if (Number(d) > cachedSiDelay) cachedSiDelay = Number(d) || 0;
   });
@@ -11846,11 +11868,7 @@ window.nexAgingSpecialHtml = function(client) {
     && window.clientAppliesClausulaSuspensiva(client);
 
   if (aplicaSuspensiva) {
-    const tagDays = Math.max(
-      Number(days) || 0,
-      Number(client.sinalDaysDelay) || 0,
-      (typeof window.clientSinalOverdueDays === "function" ? window.clientSinalOverdueDays(client) : 0) || 0
-    );
+    const tagDays = window.clientSuspensivaDias(client);
     return `
       <button class="btn btn-sm" onclick="event.stopPropagation(); openSuspenderContratoModal(${client.customerId}, ${client.saleId})" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #ea580c; color: #fff; border: 1px solid #c2410c; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="Cláusula suspensiva do empreendimento. Suspender contrato 0% pago — IPTU, CND e cancelamento no Sienge">
         <i data-lucide="file-warning" style="width: 14px; height: 14px;"></i> ${tagDays} dias - Suspender
