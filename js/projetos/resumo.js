@@ -314,8 +314,13 @@
       // (parceiros_anotacoes/<obra>, copiada pelo navegador de quem tem acesso à lista).
       if (!r.ok) {
         const copia = await window.DadosNucleo.lerConfig(String(id), 'parceiros_anotacoes').catch(() => null);
-        if (!copia?.exists()) throw Object.assign(new Error(j.error || 'Falha ' + r.status), { codigo: j.codigo });
-        const todos = (copia.data().itens || []).filter(x => x.mostrar !== false && /^\d{4}-\d{2}/.test(x.data || ''));
+        if (!copia?.exists()) {
+          // Projeto sem anotações na cópia da lista (ex.: 13900): é falta de informação, não de permissão.
+          // Só avisa a permissão quando não há cópia nenhuma no Integra.
+          const algum = await window.DadosNucleo.listarDocs('parceiros_anotacoes').then(q => q.docs.length > 0).catch(() => false);
+          if (!algum) throw Object.assign(new Error(j.error || 'Falha ' + r.status), { codigo: j.codigo });
+        }
+        const todos = (copia?.exists() ? copia.data().itens || [] : []).filter(x => x.mostrar !== false && /^\d{4}-\d{2}/.test(x.data || ''));
         const meses = [...new Set(todos.map(x => x.data.slice(0, 7)))].filter(m => m <= mes).sort();
         const usado = meses.includes(mes) ? mes : meses.at(-1) || null;
         j = { mes: usado, itens: usado ? todos.filter(x => x.data.slice(0, 7) === usado)
