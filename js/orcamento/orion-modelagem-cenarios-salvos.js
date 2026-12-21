@@ -138,7 +138,7 @@
     },
     /** Todos os números de um cenário para o comparativo e a apresentação (R$; meses 'AAAA-MM'). */
     calcularCen(v, s) {
-      const ck = JSON.stringify([this.versaoId, this.viab.versao, s.lanc || {}, s.ativo || {}, s.desl || 0]);
+      const ck = JSON.stringify([this.versaoId, this.viab.versao, this.ponte && this.ponte.data, this.viab.linhas.map((l) => l.viabId).join(), s.lanc || {}, s.ativo || {}, s.desl || 0]);
       if (this.cenCache[ck]) return this.cenCache[ck];
       const linhas = this.linhasDe(s), base = this.viab.linhas.map((l) => Object.assign({}, l));
       const X = this.caixaML(v, linhas);
@@ -146,7 +146,7 @@
       const ks = Object.keys(X.saldo).sort().filter((k) => k <= FIM); // horizonte da apresentação: até dez/2035
       let menor = { v: Infinity, k: '' };
       ks.forEach((k) => { if (X.saldo[k] < menor.v) menor = { v: X.saldo[k], k }; });
-      const neg = ks.filter((k) => k >= '2028-01' && X.saldo[k] < -0.5);
+      const neg = ks.filter((k) => k >= this.ponte.kProj && X.saldo[k] < -0.5); // meses da projeção (antes, o DFC do Integra)
       const lanc = this.lancamentos(linhas), lancBase = this.lancamentos(base);
       const porAno = {}; ANOS.forEach((a) => { porAno[a] = lanc.filter((x) => x.lanc.slice(0, 4) === a).length; });
       // adiados e desligados em relação ao Atual (por produto)
@@ -293,7 +293,7 @@
       const linha = (t, fn) => `<tr><td class="l">${t}</td>${rs.map(fn).join('')}</tr>`;
       const corpo = [
         linha('Menor caixa até dez/2035', (r) => `<td class="${r.menor && r.menor.v < 0 ? 'mf-neg' : ''}">${r.menor ? mi(r.menor.v) + ' <small>(' + rot(r.menor.k) + ')</small>' : '–'}</td>`),
-        linha('Meses com caixa negativo (2028 a 2035)', (r) => `<td>${r.negativos}${r.negativos ? ' <small>(' + rot(r.negDe) + ' a ' + rot(r.negAte) + ')</small>' : ''}</td>`),
+        linha(`Meses com caixa negativo (${this.ponte.kProj.slice(0, 4)} a 2035)`, (r) => `<td>${r.negativos}${r.negativos ? ' <small>(' + rot(r.negDe) + ' a ' + rot(r.negAte) + ')</small>' : ''}</td>`),
         linha('Caixa em dez/2030', (r) => td(r.cx['2030'])),
         linha('Caixa em dez/2032', (r) => td(r.cx['2032'])),
         linha('Caixa em dez/2035', (r) => td(r.cx['2035'])),
@@ -303,7 +303,7 @@
       const adiados = rs.filter((r) => r.difs.length).map((r) => `<h4 style="margin:12px 0 4px">${this.esc(r.nome)}: ${r.difs.filter((d) => !d.desligado).length} adiado(s)${r.difs.some((d) => d.desligado) ? ', ' + r.difs.filter((d) => d.desligado).length + ' desligado(s)' : ''}</h4>
         <table class="cc-table mf-tab"><thead><tr><th class="l">Empreendimento</th><th class="l">Cidade</th><th>Atual</th><th>Cenário</th><th>Diferença</th></tr></thead><tbody>${r.difs.map((d) => `<tr><td class="l">${this.esc(d.nome)}</td><td class="l">${this.esc(d.cidade || '–')}</td><td>${rot(d.atual)}</td><td>${d.desligado ? 'desligado' : rot(d.novo)}</td><td>${d.desligado ? '–' : (d.meses > 0 ? '+' : '') + d.meses + ' meses'}</td></tr>`).join('')}</tbody></table>`).join('');
       return `<div class="mf-card"><h3>Comparativo dos cenários (Moura Leite)</h3>
-        <p>Mesma simulação do Caixa projetado, só a Moura Leite, em R$ milhões, de 2027 a 2035 (horizonte da apresentação; a aba Caixa projetado vai até 2055). <b>Captação máxima, sem juros</b>: o quanto o caixa fica abaixo de zero no pior mês (sem custo de captação). Lançamentos por ano: cada produto conta uma vez no mês em que lança (as duas linhas do Parque Cidade II contam uma). Os números seguem o Integra e podem diferir da apresentação feita fora dele.</p>
+        <p>Mesma simulação do Caixa projetado, só a Moura Leite, em R$ milhões, de 2027 a 2035 (horizonte da apresentação; a aba Caixa projetado vai até 2055). ${this.esc(this.textoPonte())} <b>Captação máxima, sem juros</b>: o quanto o caixa fica abaixo de zero no pior mês (sem custo de captação). Lançamentos por ano: cada produto conta uma vez no mês em que lança (as duas linhas do Parque Cidade II contam uma). Os números seguem o Integra e podem diferir da apresentação feita fora dele.</p>
         <div style="margin-bottom:8px">${chk}</div>
         <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">R$ milhões</th>${rs.map((r) => `<th>${this.esc(r.nome)}</th>`).join('')}</tr></thead><tbody>${corpo}</tbody></table></div>
         <h4 style="margin:12px 0 4px">Caixa da Moura Leite no fim de cada mês (R$ milhões)</h4>${this.svgCaixa(rs)}
@@ -335,15 +335,12 @@
       const v = A.versaoAtual();
       if (!v) throw new Error('Nenhuma versão da Modelagem Financeira gravada.');
       if (!Object.keys(A.dados).length) await A.carregarVersao();
-      if (!A.integra || !A.integra[2027]) A.carregarIntegra(2027);
       if (!A.viab) A.carregarViab();
       if (!A.socios) A.carregarSocios();
       A.carregarCenSalvos();
       const faltaCart = () => !A.cart || A.cart.lendo || !A.cart.tx || (v.entidades || []).some((e) => { const dd = A.dados[e.chave], c = dd && A.empresaSienge(v, dd); return c && !A.cart.emp[c]; });
-      await espera(() => A.integra && A.integra[2027] && A.integra[2027].pronto && A.viab && A.viab.pronto && A.socios && !A.socios.lendo, () => 'Lendo o DFC 2027, as viabilidades e os sócios…');
+      await espera(() => { const f = A.faltaCaixa(v); if (f.erro) throw new Error(f.erro); return !f.length || (A.viab && A.viab.erro); }, () => 'Lendo ' + A.faltaCaixa(v).join(' · ') + '…', 600000);
       if (A.viab.erro) throw new Error(A.viab.erro);
-      if (faltaCart() && !(A.cart && A.cart.lendo)) A.carregarCarteira(v);
-      await espera(() => !faltaCart(), () => (A.cart && A.cart.passo) || 'Lendo a carteira no Sienge…', 600000);
       await espera(() => A.cenSalvos && !A.cenSalvos.lendo, () => 'Lendo os cenários gravados…');
       if (!A.entML(v)) throw new Error('A versão da Modelagem não tem o arquivo da Moura Leite (M_MOURA_LEITE).');
       return true;

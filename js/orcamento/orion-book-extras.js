@@ -42,10 +42,10 @@
         } else if (q === 'caixa') {
           const { M, v } = await this.exModelagem();
           for (let i = 0; i < 300; i++) {
-            const int27 = (M.integra || {})[2027], falta = !M.cart || M.cart.lendo || !M.cart.tx || (v.entidades || []).some((e) => { const dd = M.dados[e.chave], c = dd && M.empresaSienge(v, dd); return c && !M.cart.emp[c]; });
-            if (!falta && int27 && int27.pronto && M.viab && M.viab.pronto && M.socios && !M.socios.lendo) break;
-            M.htmlCaixa(v, null); // dispara as leituras que faltam (DFC 2027, viabilidades, carteira, sócios)
-            this.lendo = 'Montando o caixa projetado da Modelagem (carteira, DFC 2027, viabilidades e sócios; 1 a 3 minutos)…'; this.pintar();
+            const falta = M.faltaCaixa(v); // dispara as leituras que faltam (saldo do Sienge, DFC gerencial, viabilidades, carteira, sócios)
+            if (falta.erro) throw new Error(falta.erro);
+            if (!falta.length) break;
+            this.lendo = 'Montando o caixa projetado da Modelagem (saldo do Sienge, DFC gerencial, carteira, viabilidades e sócios; 1 a 3 minutos)…'; this.pintar();
             await new Promise((r) => setTimeout(r, 1500));
           }
           const R = M.simularCaixa(v);
@@ -124,7 +124,7 @@
         const L = this.ex.caixa.linhas, ks = L.length ? Object.keys(L[0].X.saldo).sort() : [], dezs = ks.filter((k) => /-12$/.test(k)).slice(0, 5);
         const rows = L.map(({ nome, X }) => `<tr><td class="l">${this.esc(nome)}</td>${dezs.map((k) => `<td class="${X.saldo[k] < 0 ? 'mf-neg' : ''}">${mi(X.saldo[k])}</td>`).join('')}<td class="${X.menor.v < 0 ? 'mf-neg' : ''}">${mi(X.menor.v)} <small>${X.menor.k ? MES[Number(X.menor.k.slice(5, 7)) - 1] + '/' + X.menor.k.slice(2, 4) : ''}</small></td><td>${this.fi(X.negativos)}</td><td class="l"><small>${this.esc(X.regra || '')}</small></td></tr>`).join('');
         return `<div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th>${dezs.map((k) => `<th>Saldo dez/${k.slice(2, 4)}</th>`).join('')}<th>Menor saldo</th><th>Meses negativos</th><th class="l">Regra de dividendos e aportes</th></tr></thead><tbody>${rows}</tbody></table></div>
-          <p class="bk-fonte">R$ milhões. Caixa projetado da Modelagem Financeira (versão ${this.esc(this.ex.caixa.versao || '')}), sem cenário: 2027 pelo DFC do Integra; depois, carteira projetada, vendas novas das viabilidades e despesas corrigidas. Cenários de lançamento: <a href="javascript:void(0)" onclick="switchTab('orion-modelagem','Modelagem Financeira')">Modelagem Financeira › Cenários</a>.</p>`;
+          <p class="bk-fonte">R$ milhões. Caixa projetado da Modelagem Financeira (versão ${this.esc(this.ex.caixa.versao || '')}), sem cenário: saldo bancário do Sienge no último mês realizado e o DFC do Integra até o último ano com orçamento ou forecast; depois, carteira projetada, vendas novas das viabilidades e despesas corrigidas. Cenários de lançamento: <a href="javascript:void(0)" onclick="switchTab('orion-modelagem','Modelagem Financeira')">Modelagem Financeira › Cenários</a>.</p>`;
       };
 
       const canal = () => {
