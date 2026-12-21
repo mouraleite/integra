@@ -291,7 +291,7 @@
       li.append(n, t);
       ul.append(li);
     });
-    if (!itens.length) {
+    if (!itens.length && vazio) {
       const li = document.createElement('li');
       li.textContent = vazio;
       li.className = 'resumo-anotacao-vazia';
@@ -330,8 +330,10 @@
       const obs = j.itens.filter(x => normal(x.categoria).startsWith('OBSERV')).map(x => x.informacao);
       const plano = j.itens.filter(x => normal(x.categoria).startsWith('PLANO')).map(x => x.informacao);
       const nota = j.mes && j.mes !== mes ? ' (anotações de ' + j.mes.split('-').reverse().join('/') + ')' : '';
-      preencherLista(listaObs, obs, 'Sem observação na lista para este projeto' + nota + '.');
-      preencherLista(listaPlano, plano, 'Sem plano de ação na lista para este projeto' + nota + '.');
+      // Sem anotação na lista: quadros em branco (pedido da Isabella, 21/12/2026).
+      preencherLista(listaObs, obs, '');
+      preencherLista(listaPlano, plano, '');
+      if (nota && (obs.length || plano.length)) listaObs.title = 'Anotações' + nota;
     } catch (erro) {
       if (pedidoAtual !== pedido) return;
       console.error('Falha ao ler as anotações dos parceiros', erro);
