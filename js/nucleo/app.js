@@ -28572,6 +28572,7 @@ function closePdfModal() {
   overlay.classList.remove("no-print-logo");
   // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
   window._pdfOverlayAcao = null;
+  if (typeof window.pdfOverlayDefinirDownload === "function") window.pdfOverlayDefinirDownload(null);
   const aviso = document.getElementById("pdf-overlay-status");
   if (aviso) aviso.textContent = "";
   const imprimir = document.getElementById("pdf-overlay-imprimir");
@@ -28703,6 +28704,50 @@ window.distratoConferido = async function() {
     }
   }));
 };
+
+/* 21/12/2026: "Baixar PDF" na janela de documento. Quem abre a janela informa o nome padrão (texto ou função async);
+   o botão gera o PDF do que está na tela e baixa com esse nome. Sem nome informado, o botão fica escondido. */
+window.pdfOverlayDefinirDownload = function(nome) {
+  window._pdfOverlayNome = nome || null;
+  const b = document.getElementById("pdf-overlay-baixar");
+  if (b) { b.style.display = nome ? "" : "none"; b.disabled = false; }
+};
+window.pdfOverlayBaixar = async function() {
+  const b = document.getElementById("pdf-overlay-baixar");
+  const content = document.getElementById("pdf-document-content");
+  if (!content) return;
+  const old = b ? b.innerHTML : "";
+  try {
+    if (b) { b.disabled = true; b.textContent = "Gerando…"; }
+    let nome = window._pdfOverlayNome;
+    if (typeof nome === "function") nome = await nome();
+    nome = String(nome || "documento.pdf");
+    if (!/\.pdf$/i.test(nome)) nome += ".pdf";
+    const file = await window.nexHtmlToPdfFile(content.innerHTML, nome);
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch (e) {
+    alert("Não consegui gerar o PDF para baixar: " + ((e && e.message) || e));
+  } finally {
+    if (b) { b.disabled = false; b.innerHTML = old; if (window.lucide) lucide.createIcons(); }
+  }
+};
+
+/* Nome padrão de uma carta do cliente (NEX, CEC, AR), igual ao arquivo que vai para a unidade no Sienge. */
+window.nexNomePadraoPdf = async function(customerId, saleId, tagHints, item, dateIso) {
+  let tag = Array.isArray(tagHints) ? tagHints[0] : tagHints;
+  try { if (typeof window.anexosResolveTagName === "function") tag = await window.anexosResolveTagName(tagHints) || tag; } catch (e) {}
+  let cc = "", un = "";
+  try { const ctx = window.nexSiengeUnitContext(customerId, saleId, item); cc = ctx.costCenterId; un = ctx.unitName; } catch (e) {}
+  const iso = (typeof window.nexParseIso === "function" && dateIso) ? window.nexParseIso(dateIso) : "";
+  if (typeof window.anexosNomePadraoArquivo === "function") return window.anexosNomePadraoArquivo({ costCenterId: cc, unitName: un, tag: tag, dateIso: iso });
+  return String(tag || "DOCUMENTO") + " - " + String(saleId || "") + ".pdf";
+};
+window.CEC_TAGS = ["CEC", "CARTA DE EFETIVACAO DE CANCELAMENTO", "COMUNICACAO DE EFETIVACAO DE CANCELAMENTO", "CARTA DE EFETIVAÇÃO DE CANCELAMENTO"];
+window.NEX_TAGS = ["NOTIFICACAO EXTRAJUDICIAL", "NOTIFICAÇÃO EXTRAJUDICIAL", "NEX"];
 
 function pdfOverlayImprimir() {
   if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
@@ -44212,6 +44257,7 @@ window.viewNexPdf = async function(id) {
   const overlay = document.getElementById("pdf-view-overlay");
   if (title) title.textContent = "NEX de " + window.nexFmtBr(ctx.item.date);
   if (content) content.innerHTML = ctx.item.html;
+  window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(ctx.customerId || ctx.item.customerId, ctx.saleId || ctx.item.titulo, window.NEX_TAGS, ctx.item, ctx.item.date));
   if (overlay) overlay.classList.add("active");
   if (window.lucide) lucide.createIcons();
 };
@@ -44225,6 +44271,7 @@ window.verCecGerada = async function() {
   const abrirHtml = (html, quando) => {
     if (title) title.textContent = "CEC" + (quando ? " de " + window.nexFmtBr(quando) : "");
     if (content) content.innerHTML = html;
+    window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(customerId, saleId, window.CEC_TAGS, null, quando));
     if (overlay) overlay.classList.add("active");
     if (window.lucide) lucide.createIcons();
   };
@@ -47217,6 +47264,7 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
         await window.saveNexHistory(customerId, saleId, semCec.concat(cecRec));
         document.getElementById("pdf-modal-title").textContent = "Comunicação de Efetivação de Cancelamento";
         document.getElementById("pdf-document-content").innerHTML = docHtml;
+        window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(customerId, saleId, window.CEC_TAGS, ready, cecRec.date));
         document.getElementById("pdf-view-overlay").classList.add("active");
         if (window.lucide) lucide.createIcons();
         try {

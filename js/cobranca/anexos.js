@@ -6076,6 +6076,21 @@ window.anexosAbrirArquivoDaUnidade = async function(opts) {
   }
 };
 
+/* 21/12/2026: nome padrão do arquivo na unidade (Assistente de Anexos): "CC UNIDADE - TAG dd.mm.aaaa.ext".
+   Usado no envio ao Sienge e no botão "Baixar PDF" da janela de documento. */
+window.anexosNomePadraoArquivo = function(o) {
+  const x = o || {};
+  const cc = String(x.costCenterId || "").trim();
+  const unidade = String(x.unitName || "").replace(/^Quadra-Lote:\s*/i, "").replace(/-/g, " ").trim();
+  const tag = String(x.tag || "DOC").replace(/[\\/]+/g, " ").trim();
+  const iso = String(x.dateIso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const hoje = new Date();
+  const data = iso ? `${iso[3]}.${iso[2]}.${iso[1]}` : `${String(hoje.getDate()).padStart(2, "0")}.${String(hoje.getMonth() + 1).padStart(2, "0")}.${hoje.getFullYear()}`;
+  const ext = String(x.ext || "pdf").toLowerCase();
+  const base = [cc, unidade].filter(Boolean).join(" ");
+  return anexosSafeFileName(`${base ? base + " - " : ""}${tag} ${data}.${ext}`);
+};
+
 window.anexosUploadUnitAttachment = async function(opts) {
   const o = opts || {};
   const file = o.file;
@@ -6114,12 +6129,11 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const dataSuffix = ` ${d}.${m}.${y}`;
   const extRaw = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : (file.type === "application/pdf" ? "pdf" : "pdf");
   const extFinal = String(extRaw || "pdf").toLowerCase() === "jpeg" ? "jpg" : String(extRaw || "pdf").toLowerCase();
-  const unitNameStr = String(unitName).replace(/-/g, " ");
   // 21/12/2026: nome no padrão do Assistente de Anexos (sem o nome original/cliente). Vários arquivos da mesma tag no
   // mesmo envio ganham " (2)", " (3)" para não serem tomados como repetidos.
   const seq = Number(o.sequencia) || 0;
   const tagArquivo = seq >= 2 ? `${tag} (${seq})` : tag;
-  const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tagArquivo}${dataSuffix}.${extFinal}`);
+  const nomeFinalArquivo = window.anexosNomePadraoArquivo({ costCenterId: cc, unitName: unitName, tag: tagArquivo, dateIso: `${y}-${m}-${d}`, ext: extFinal });
   const descricaoSienge = `${dataIsoDot} - ${tag}`.replace(/\s+/g, " ").trim();
   const apiUrl = anexosApiUrl(`/sienge-proxy/units/${encodeURIComponent(siengeUnitId)}/attachments?description=${encodeURIComponent(descricaoSienge)}`);
   const reserva = await anexosReservarEnvioUnidade(siengeUnitId, nomeFinalArquivo, {
