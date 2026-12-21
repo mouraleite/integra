@@ -181,9 +181,9 @@
       const texto = NotaFiscalCheck.textoPdf(itens);
       if (!texto.trim()) throw new Error("PDF sem texto (imagem digitalizada): informe os dados à mão");
       const tipo = this.tipoDoTexto(texto);
-      if (tipo === "boleto") return this.lerBoleto(texto);
+      if (tipo === "boleto") return this.lerBoleto(texto, itens);
       if (tipo === "nf") return this.lerNf(itens, texto);
-      return this.lerFatura(texto);
+      return this.lerFatura(texto, itens);
     },
 
     tipoDoTexto(t) {
@@ -209,6 +209,29 @@
       return null;
     },
 
+    /* Data impressa embaixo do rótulo, na mesma coluna (boleto e DANFSe usam caixas com o rótulo em cima). */
+    dataAbaixo(itens, rotulo) {
+      const re = new RegExp("^(?:" + rotulo + ")", "i");
+      let melhor = null;
+      (itens || []).forEach((r) => {
+        const txt = String(r.s || "").replace(/\s+/g, " ").trim();
+        if (txt.length > 70 || !re.test(txt)) return;
+        (itens || []).forEach((v) => {
+          const m = String(v.s || "").match(/(\d{2}\/\d{2}\/\d{4})/);
+          if (!m) return;
+          const dy = v.y - r.y;
+          if (dy < 2 || dy > 40) return;
+          const xIni = r.x - 15;
+          const xFim = r.x + Math.max(r.w || 0, 80) + 15;
+          const xv = v.x + (v.w || 0);
+          if (xv < xIni || v.x > xFim) return;
+          const d = dy + Math.abs(v.x - r.x) * 0.1;
+          if (!melhor || d < melhor.d) melhor = { d, iso: this.isoDeBr(m[1]) };
+        });
+      });
+      return melhor ? melhor.iso : "";
+    },
+
     dataPerto(texto, rotulo) {
       const t = String(texto || "");
       const depois = t.match(new RegExp("(?:" + rotulo + ")[^\\d]{0,40}(\\d{2}/\\d{2}/\\d{4})", "i"));
@@ -217,7 +240,7 @@
       return antes ? this.isoDeBr(antes[1]) : "";
     },
 
-    lerBoleto(texto) {
+    lerBoleto(texto, itens) {
       const linha = this.lerLinha(texto);
       const partes = NotaFiscalCheck.partesBoleto(texto);
       const valorTexto = NotaFiscalCheck.valorAposRotulo(texto, /valor do documento/i);
@@ -227,7 +250,8 @@
       return {
         tipo: "boleto",
         valor: (linha && linha.valor) || valorTexto || null,
-        vencimento: (linha && linha.vencimento) || this.dataPerto(texto, "data\\s*de\\s*vencimento|vencimento"),
+        vencimento: (linha && linha.vencimento) || this.dataAbaixo(itens, "data\\s*de\\s*vencimento|vencimento")
+          || this.dataPerto(texto, "data\\s*de\\s*vencimento|vencimento"),
         cnpjFornecedor: sacador || partes.beneficiario || "",
         cnpjBeneficiario: partes.beneficiario || "",
         cnpjTomador: partes.pagador || "",
@@ -245,14 +269,15 @@
         tipo: "nf",
         valor: valor > 0.004 ? valor : null,
         numero: String(numero || "").replace(/^0+(?=\d)/, ""),
-        emissao: this.dataPerto(texto, "data\\s*(?:e\\s*hora\\s*)?da\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?|emiss[aã]o"),
+        emissao: this.dataAbaixo(itens, "data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?$|data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o\\s*$")
+          || this.dataPerto(texto, "data\\s*(?:e\\s*hora\\s*)?d[ae]\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?|emiss[aã]o"),
         cnpjFornecedor: n.cnpjPrestador || NotaFiscalCheck.cnpjApos(texto, /emitente|prestador/i) || "",
         cnpjTomador: n.cnpjTomador || NotaFiscalCheck.cnpjApos(texto, /tomador|destinat[aá]rio/i) || "",
         vencimento: this.dataPerto(texto, "venc(?:imento|to)\\.?:?")
       };
     },
 
-    lerFatura(texto) {
+    lerFatura(texto, itens) {
       const valor = NotaFiscalCheck.valorDeclarado(texto, /valor total|total a pagar|valor da fatura|total da fatura|valor a pagar/i);
       const cnpjs = (texto.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/g) || []).map((c) => this.digits(c));
       return {
@@ -262,7 +287,7 @@
         emissao: this.dataPerto(texto, "emiss[aã]o"),
         cnpjFornecedor: cnpjs[0] || "",
         cnpjTomador: cnpjs[1] || "",
-        vencimento: this.dataPerto(texto, "venc(?:imento|to)\\.?:?")
+        vencimento: this.dataAbaixo(itens, "(?:data\\s*de\\s*)?vencimento") || this.dataPerto(texto, "venc(?:imento|to)\\.?:?")
       };
     },
 
@@ -339,21 +364,38 @@
       if (s.credor && s.credor.id != null) this.carregarContratos(seq);
     },
 
-    async todosContratos() {
-      if (this.contratosCache) return this.contratosCache;
-      const fim = new Date();
-      fim.setFullYear(fim.getFullYear() + 10);
-      const base = "/supply-contracts/all?contractStartDate=2000-01-01&contractEndDate=" + fim.toISOString().slice(0, 10) + "&limit=200";
-      const todos = [];
-      for (let p = 0; p < 40; p++) {
-        const r = await this.get(base + "&offset=" + todos.length, 2);
-        const linhas = (r && r.results) || [];
-        todos.push.apply(todos, linhas);
+    /* O usuário da API não lê a lista geral de contratos nem as obras/itens do contrato (403).
+       Os contratos do fornecedor saem das medições dele (contractSupplierId); a obra, o item, o preço e o
+       já medido saem da última medição; os dados do contrato (situação, objeto, saldo) de GET /supply-contracts. */
+    async medicoesPaginadas(filtro) {
+      const todas = [];
+      for (let p = 0; p < 15; p++) {
+        const r = await this.get("/supply-contracts/measurements/all?" + filtro + "&limit=200&offset=" + todas.length, 2);
+        const l = (r && r.results) || [];
+        todas.push.apply(todas, l);
         const total = Number(r && r.resultSetMetadata && r.resultSetMetadata.count) || 0;
-        if (!linhas.length || linhas.length < 200 || (total && todos.length >= total)) break;
+        if (!l.length || l.length < 200 || (total && todas.length >= total)) break;
       }
-      this.contratosCache = todos;
-      return todos;
+      return todas;
+    },
+
+    async detalheContrato(documentId, contractNumber) {
+      try {
+        return await this.get("/supply-contracts?documentId=" + encodeURIComponent(documentId) + "&contractNumber=" + encodeURIComponent(contractNumber), 2);
+      } catch (e) { return null; }
+    },
+
+    montarContratos(meds, detalhes) {
+      const mapa = {};
+      meds.forEach((m) => {
+        const k = m.documentId + "|" + m.contractNumber;
+        if (!mapa[k]) mapa[k] = { documentId: m.documentId, contractNumber: m.contractNumber, medicoes: [], ultimaData: "" };
+        mapa[k].medicoes.push(m);
+        const d = String(m.measurementDate || "").slice(0, 10);
+        if (d > mapa[k].ultimaData) mapa[k].ultimaData = d;
+      });
+      return Object.keys(mapa).map((k) => Object.assign(mapa[k], detalhes[k] || {}, { medicoes: mapa[k].medicoes, ultimaData: mapa[k].ultimaData }))
+        .sort((a, b) => b.ultimaData.localeCompare(a.ultimaData));
     },
 
     async carregarContratos(seq) {
@@ -362,12 +404,17 @@
       s.contratosErro = "";
       this.render();
       try {
-        const todos = await this.todosContratos();
+        const meds = await this.medicoesPaginadas("contractSupplierId=" + encodeURIComponent(s.credor.id));
         if (seq !== this._seq) return;
-        const id = String(s.credor.id);
-        s.contratos = todos
-          .filter((c) => String(c.supplierId) === id)
-          .sort((a, b) => (Number(b.contractNumber) || 0) - (Number(a.contractNumber) || 0));
+        const chaves = Array.from(new Set(meds.map((m) => m.documentId + "|" + m.contractNumber)));
+        const detalhes = {};
+        for (const k of chaves) {
+          const [doc, num] = k.split("|");
+          const d = await this.detalheContrato(doc, num);
+          if (d) detalhes[k] = d;
+        }
+        if (seq !== this._seq) return;
+        s.contratos = this.montarContratos(meds, detalhes);
       } catch (e) {
         if (seq !== this._seq) return;
         s.contratosErro = "Não consegui listar os contratos: " + ((e && e.message) || e);
@@ -379,11 +426,43 @@
       this.render();
     },
 
+    /* Contrato digitado (ex.: fornecedor com outro CNPJ ou contrato que não apareceu). */
+    async adicionarContrato(texto) {
+      const s = this.st;
+      const m = String(texto || "").trim().toUpperCase().match(/^([A-Z]{1,4})?\s*\/?\s*(\d+)$/);
+      if (!m) { s.contratosErro = "Digite o contrato como CT 1077 ou só 1077."; this.render(); return; }
+      const doc = m[1] || "CT";
+      const num = m[2];
+      const k = doc + "|" + num;
+      if ((s.contratos || []).some((c) => this.chaveContrato(c) === k)) { this.escolherContrato(k); return; }
+      s.contratosErro = "";
+      s.carregandoContratos = true;
+      this.render();
+      const [d, meds] = await Promise.all([
+        this.detalheContrato(doc, num),
+        this.medicoesPaginadas("documentId=" + encodeURIComponent(doc) + "&contractNumber=" + encodeURIComponent(num)).catch(() => [])
+      ]);
+      s.carregandoContratos = false;
+      if (!d) { s.contratosErro = "Contrato " + doc + " " + num + " não encontrado no Sienge."; this.render(); return; }
+      if (s.credor && s.credor.id != null && String(d.supplierId) !== String(s.credor.id)) {
+        s.contratosErro = "Atenção: o " + doc + " " + num + " é do credor " + d.supplierId + ", não do fornecedor da nota (" + s.credor.id + ").";
+      }
+      const novo = meds.length ? this.montarContratos(meds, { [k]: d })[0] : Object.assign({ medicoes: [], ultimaData: "" }, d);
+      s.contratos = [novo].concat(s.contratos || []);
+      this.escolherContrato(k);
+    },
+
     chaveContrato(c) { return c.documentId + "|" + c.contractNumber; },
 
     contratoUtil(c) {
       return c && c.isAuthorized !== false && !String(c.statusApproval || "").toUpperCase().startsWith("D")
-        && !/encerr|cancel|rescind/i.test(String(c.status || ""));
+        && !/cancel|clos|encerr|rescind|fully/i.test(String(c.status || ""));
+    },
+
+    statusContrato(c) {
+      const st = String(c.status || "").toUpperCase();
+      return ({ PARTIALLY_MEASURED: "parcialmente medido", NOT_MEASURED: "não medido", FULLY_MEASURED: "totalmente medido",
+        CANCELED: "cancelado", CANCELLED: "cancelado", CLOSED: "encerrado", PENDING: "pendente" })[st] || (c.status ? String(c.status).toLowerCase() : "");
     },
 
     contratoAtual() {
@@ -401,19 +480,25 @@
       this.render();
       const c = this.contratoAtual();
       if (!c) return;
-      const seq = this._seq;
-      try {
-        const r = await this.get("/supply-contracts/buildings?documentId=" + encodeURIComponent(c.documentId)
-          + "&contractNumber=" + encodeURIComponent(c.contractNumber) + "&limit=200", 2);
-        if (seq !== this._seq || s.contratoKey !== key) return;
-        s.obras = (r && r.results) || [];
-      } catch (e) {
-        if (seq !== this._seq) return;
-        s.obras = [];
-        s.itensErro = "Não consegui ler as obras do contrato: " + ((e && e.message) || e);
+      // Obras = as que já têm medição neste contrato (o Sienge não deixa o usuário da API ler as obras do contrato).
+      const ids = Array.from(new Set((c.medicoes || []).map((m) => String(m.buildingId))));
+      s.obras = ids.map((id) => ({ buildingId: id, buildingName: this.nomeCentroCusto(id) }));
+      if (!s.obras.length) {
+        s.itensErro = "Este contrato ainda não tem nenhuma medição. Faça a primeira no Sienge; as próximas podem ser lançadas aqui.";
+        this.render();
+        return;
       }
+      s.itensErro = "";
       if (s.obras.length === 1) { this.escolherObra(String(s.obras[0].buildingId)); return; }
       this.render();
+    },
+
+    nomeCentroCusto(id) {
+      try {
+        const lista = JSON.parse(localStorage.getItem("crm_cost_centers_data") || "[]");
+        const hit = Array.isArray(lista) && lista.find((c) => c && String(c.id) === String(id));
+        return (hit && hit.name) || "";
+      } catch (e) { return ""; }
     },
 
     async escolherObra(id) {
@@ -428,43 +513,38 @@
       const c = this.contratoAtual();
       const obra = (s.obras || []).find((o) => String(o.buildingId) === String(id));
       if (!c || !obra) { s.carregandoItens = false; this.render(); return; }
+      if (!c.medicoes) c.medicoes = [];
       const seq = this._seq;
       const q = "documentId=" + encodeURIComponent(c.documentId) + "&contractNumber=" + encodeURIComponent(c.contractNumber)
         + "&buildingId=" + encodeURIComponent(obra.buildingId);
       try {
-        const unidades = (obra.constructUnits || []).length ? obra.constructUnits : [{ id: 1, name: "" }];
-        const itens = [];
-        for (const u of unidades) {
-          const r = await this.get("/supply-contracts/items?" + q + "&buildingUnitId=" + encodeURIComponent(u.id) + "&limit=200", 2);
-          ((r && r.results) || []).forEach((it) => {
-            const folha = it.resourceId != null || it.workItemId != null;
-            if (!folha) return;
-            itens.push(Object.assign({}, it, { buildingUnitId: Number(u.id), unidadeNome: u.name || "" }));
-          });
-        }
-        // O que já foi medido: acumulado da última medição + o medido nela.
-        const meds = [];
-        for (let p = 0; p < 10; p++) {
-          const r = await this.get("/supply-contracts/measurements/all?" + q + "&limit=200&offset=" + meds.length, 2);
-          const l = (r && r.results) || [];
-          meds.push.apply(meds, l);
-          if (l.length < 200) break;
-        }
+        // Itens, preço e já medido: da última medição desta obra (acumulado anterior + o medido nela).
+        const meds = (c.medicoes || []).filter((m) => String(m.buildingId) === String(obra.buildingId));
         const validas = meds.filter((m) => !String(m.statusApproval || "").toUpperCase().startsWith("D"));
-        const ultima = validas.sort((a, b) => (Number(b.measurementNumber) || 0) - (Number(a.measurementNumber) || 0))[0] || null;
-        const medido = {};
+        const ultima = validas.slice().sort((a, b) => (Number(b.measurementNumber) || 0) - (Number(a.measurementNumber) || 0))[0] || null;
+        const itens = [];
         if (ultima) {
           const r = await this.get("/supply-contracts/measurements/items?" + q + "&measurementNumber=" + encodeURIComponent(ultima.measurementNumber) + "&limit=200", 2);
           ((r && r.results) || []).forEach((mi) => {
-            medido[mi.buildingUnitId + "|" + mi.itemId] = (Number(mi.cumulativeMeasuredQuantity) || 0) + (Number(mi.measuredQuantity) || 0);
+            const jaMedido = (Number(mi.cumulativeMeasuredQuantity) || 0) + (Number(mi.measuredQuantity) || 0);
+            itens.push({
+              id: mi.itemId,
+              buildingUnitId: mi.buildingUnitId,
+              description: "Item " + mi.itemId + (c.object ? " · " + c.object : ""),
+              unidadeNome: "unidade construtiva " + mi.buildingUnitId,
+              unitOfMeasure: "",
+              quantity: Number(mi.quantity) || 0,
+              laborPrice: Number(mi.laborPrice) || 0,
+              materialPrice: Number(mi.materialPrice) || 0,
+              preco: (Number(mi.laborPrice) || 0) + (Number(mi.materialPrice) || 0),
+              jaMedido,
+              saldo: (Number(mi.quantity) || 0) - jaMedido,
+              ultimoMedido: Number(mi.measuredQuantity) || 0
+            });
           });
         }
         if (seq !== this._seq || String(s.obraId) !== String(id)) return;
-        itens.forEach((it) => {
-          it.preco = (Number(it.laborPrice) || 0) + (Number(it.materialPrice) || 0);
-          it.jaMedido = medido[it.buildingUnitId + "|" + it.id] || 0;
-          it.saldo = (Number(it.quantity) || 0) - it.jaMedido;
-        });
+        if (!itens.length) s.itensErro = "Não achei os itens na última medição desta obra. Faça esta medição no Sienge.";
         s.itens = itens;
         s.ultima = ultima;
         s.medicoesObra = meds;
@@ -532,6 +612,11 @@
         if (s.ultima.authorized === false) a.push("A medição nº " + s.ultima.measurementNumber + " ainda aguarda autorização. O Sienge pode recusar uma nova medição enquanto a anterior não for finalizada.");
       }
       const calc = this.calculo();
+      const ct = this.contratoAtual();
+      if (calc && ct && (ct.laborBalance != null || ct.materialBalance != null)) {
+        const saldoCt = (Number(ct.laborBalance) || 0) + (Number(ct.materialBalance) || 0);
+        if (calc.valorMedido > saldoCt + 0.009) a.push("O valor passa do saldo a medir do contrato (" + this.moeda(saldoCt) + "). Pode ser preciso um aditivo no Sienge.");
+      }
       if (calc && calc.passaSaldo) a.push("O valor passa do saldo do item no contrato (" + this.qtd(calc.it.saldo) + " " + (calc.it.unitOfMeasure || "") + "). O Sienge só aceita se o contrato permitir medir acima do contratado.");
       if (calc && Math.abs(calc.diferenca) >= 0.01) a.push("Com o preço unitário do item, a quantidade " + this.qtd(calc.qtd) + " dá " + this.moeda(calc.valorMedido) + " (" + this.moeda(calc.diferenca) + " de arredondamento).");
       const dup = this.duplicada();
@@ -729,8 +814,9 @@
       else {
         const opts = s.contratos.map((c) => {
           const k = this.chaveContrato(c);
-          const rot = c.documentId + " " + c.contractNumber + " · " + (c.companyName || ("empresa " + c.companyId)) + (c.object ? " · " + c.object : "")
-            + (this.contratoUtil(c) ? "" : " (" + (c.status || (c.isAuthorized === false ? "não autorizado" : "inativo")) + ")");
+          const rot = c.documentId + " " + c.contractNumber + (c.companyId != null ? " · empresa " + c.companyId : "") + (c.object ? " · " + c.object : "")
+            + (c.ultimaData ? " · última medição " + this.dataBr(c.ultimaData) : "")
+            + (this.contratoUtil(c) ? "" : " (" + (this.statusContrato(c) || (c.isAuthorized === false ? "não autorizado" : "inativo")) + ")");
           return `<option value="${this.esc(k)}"${s.contratoKey === k ? " selected" : ""}>${this.esc(rot.slice(0, 160))}</option>`;
         }).join("");
         const obras = (s.obras || []).map((o) => `<option value="${this.esc(o.buildingId)}"${String(s.obraId) === String(o.buildingId) ? " selected" : ""}>${this.esc(o.buildingId + " - " + (o.buildingName || o.name || ""))}</option>`).join("");
@@ -739,9 +825,27 @@
               <select id="mdc-contrato" class="form-control"><option value="">Escolha o contrato…</option>${opts}</select></label>
             <label class="tvm-campo"><span class="ctit-label">Obra</span>
               <select id="mdc-obra" class="form-control"${s.obras ? "" : " disabled"}><option value="">${s.contratoKey && !s.obras ? "carregando…" : "Escolha a obra…"}</option>${obras}</select></label>
-          </div>${this.itensHtml()}`;
+          </div>${this.saldoContratoHtml()}${this.itensHtml()}`;
       }
-      return `<section class="ctit-bloco"><h3>3. Contrato e item</h3>${corpo}</section>`;
+      const outro = s.credor && s.credor.id != null && !s.carregandoContratos
+        ? `<form class="mdc-outro" onsubmit="event.preventDefault(); MedirContratoApp.adicionarContrato(document.getElementById('mdc-outro').value);">
+            <input id="mdc-outro" class="form-control" autocomplete="off" placeholder="Outro contrato (ex.: CT 1077)">
+            <button type="submit" class="btn btn-secondary">Buscar contrato</button></form>` : "";
+      return `<section class="ctit-bloco"><h3>3. Contrato e item</h3>${corpo}${outro}</section>`;
+    },
+
+    saldoContratoHtml() {
+      const c = this.contratoAtual();
+      if (!c) return "";
+      const temSaldo = c.laborBalance != null || c.materialBalance != null;
+      const saldo = (Number(c.laborBalance) || 0) + (Number(c.materialBalance) || 0);
+      const total = (Number(c.totalLaborValue) || 0) + (Number(c.totalMaterialValue) || 0);
+      const p = [];
+      if (total) p.push("Valor do contrato " + this.moeda(total));
+      if (temSaldo) p.push("saldo a medir " + this.moeda(saldo));
+      if (c.endDate) p.push("vigência até " + this.dataBr(c.endDate));
+      if (c.status) p.push(this.statusContrato(c));
+      return p.length ? `<p class="tvm-sem mdc-ultima">${this.esc(p.join(" · "))}</p>` : "";
     },
 
     itensHtml() {
@@ -759,7 +863,7 @@
             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();MedirContratoApp.escolherItem('${this.esc(k)}')}">
           <td class="is-center"><input type="radio" name="mdc-item"${sel ? " checked" : ""} tabindex="-1"></td>
           <td title="${this.esc(it.description || "")}">${this.esc((it.wbsCode ? it.wbsCode + " · " : "") + (it.description || it.id))}${it.unidadeNome ? ` <small class="tvm-sem">(${this.esc(it.unidadeNome)})</small>` : ""}</td>
-          <td class="is-center">${this.esc(it.unitOfMeasure || "")}</td>
+          <td class="is-right">${this.qtd(it.ultimoMedido)}</td>
           <td class="is-right">${this.moeda(it.preco)}</td>
           <td class="is-right">${this.qtd(it.quantity)}</td>
           <td class="is-right">${this.qtd(it.jaMedido)}</td>
@@ -768,8 +872,8 @@
         </tr>`;
       }).join("");
       return `<div class="cc-scroll mdc-scroll"><table class="cc-table ctit-table mdc-itens">
-        <colgroup><col style="width:40px"><col><col style="width:60px"><col style="width:110px"><col style="width:100px"><col style="width:100px"><col style="width:100px"><col style="width:110px"></colgroup>
-        <thead><tr><th></th><th>Item do contrato</th><th class="is-center">Un.</th><th class="is-right">Preço unit.</th><th class="is-right">Contratado</th>
+        <colgroup><col style="width:40px"><col><col style="width:110px"><col style="width:110px"><col style="width:100px"><col style="width:100px"><col style="width:100px"><col style="width:110px"></colgroup>
+        <thead><tr><th></th><th>Item do contrato</th><th class="is-right">Última medição</th><th class="is-right">Preço unit.</th><th class="is-right">Contratado</th>
           <th class="is-right">Já medido</th><th class="is-right">Saldo</th><th class="is-right">A medir</th></tr></thead>
         <tbody>${linhas}</tbody></table></div>
         ${s.ultima ? `<p class="tvm-sem mdc-ultima">Última medição desta obra: nº ${this.esc(s.ultima.measurementNumber)} de ${this.dataBr(s.ultima.measurementDate)}.</p>` : ""}`;

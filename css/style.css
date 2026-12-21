@@ -13362,6 +13362,9 @@ div.cem-previa { white-space: normal; }
 .mdc-itens tr.mdc-sel td { background: #e7f6ee; color: #0f3d27; font-weight: 600; }
 .mdc-itens input[type=radio] { margin: 0; accent-color: #1b8253; }
 .mdc-ultima { margin: 8px 0 0; font-size: 0.78rem; }
+.mdc-outro { display: flex; gap: 10px; margin-top: 12px; }
+.mdc-outro input { width: 240px; height: 40px; box-sizing: border-box; }
+.mdc-outro .btn { height: 40px; margin: 0; padding: 0 16px; white-space: nowrap; }
 .mdc-resumo { margin: 0 0 6px; font-size: 0.88rem; color: #1c2e24; }
 .mdc-pend { margin: 8px 0; padding-left: 18px; color: #64748b; font-size: 0.8rem; }
 .mdc-acoes { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
