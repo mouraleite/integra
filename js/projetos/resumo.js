@@ -499,9 +499,11 @@
       realizadas.replaceChildren();
       referencia.textContent = 'Referência ' + mesAno.format(new Date(Date.UTC(anoRef, mesNum - 1, 1)));
       referencia.title = '';
-      if (ultima?.itens) {
+      // Só entra a medição feita dentro do mês de referência; a de um mês anterior não aparece aqui
+      // (os percentuais acumulados dela continuam valendo para o IDP e o Previsto x medido).
+      const medicaoDoMes = ultima?.itens && String(ultima.data || '').slice(0, 7) === mes;
+      if (medicaoDoMes) {
         referencia.title = 'Medição ' + ultima.numero + ' de ' + data(ultima.data) + ' no Sienge.';
-        if (String(ultima.data || '').slice(0, 7) !== mes) referencia.textContent += ' (última medição: ' + data(ultima.data) + ')';
         const feitas = ultima.itens.filter(i => !i.summary && Number(i.measuredQuantity) > 0)
           .sort((a, b) => a.presentationId - b.presentationId);
         for (const item of feitas) {
@@ -518,7 +520,7 @@
         }
         if (!feitas.length) celula(realizadas.insertRow(), 'Nenhuma atividade medida na medição do mês.').colSpan = 3;
       } else {
-        celula(realizadas.insertRow(), ultima?.erro ? 'Não foi possível ler a medição do mês.' : 'Nenhuma medição no Sienge até o fim do mês.').colSpan = 3;
+        celula(realizadas.insertRow(), ultima?.erro ? 'Não foi possível ler a medição do mês.' : 'Sem medição no mês de referência.').colSpan = 3;
       }
 
       // Previsto × medido por etapa (nível 2) e Gantt.
