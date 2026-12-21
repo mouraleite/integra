@@ -3222,7 +3222,7 @@ const RelacionamentoApp = {
     const res = await SiengeApiService.getCustomerFinancialStatementsPdf(customerId, titulo);
     const r0 = res && res.results && res.results[0];
     const url = r0 && (r0.urlReport || r0.value);
-    if (!url) throw new Error("O Sienge não devolveu o extrato do título.");
+    if (!url) throw new Error("O Sienge não devolveu o extrato do título." + (res && res.erro ? " Sienge: " + String(res.erro).slice(0, 300) : ""));
     const resp = await fetch(`/api/proxy-download?url=${encodeURIComponent(url)}&filename=extrato.pdf`);
     if (!resp.ok) throw new Error("Falha ao baixar o extrato (" + resp.status + ").");
     return resp.arrayBuffer();

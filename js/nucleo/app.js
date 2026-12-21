@@ -15780,8 +15780,8 @@ window.visualizarExtratoDireto = function(btn) {
       btn.innerHTML = originalHtml;
       btn.disabled = false;
       lucide.createIcons();
-      if (res && res.results && res.results.length > 0 && res.results[0].urlReport) {
-        const originalUrl = res.results[0].urlReport;
+      const originalUrl = window.extratoPdfUrl(res);
+      if (originalUrl) {
         const fileName = window.buildFichaPdfFilename('Extrato', {
           contrato: blockLot,
           costCenterId: costCenterId,
@@ -15792,7 +15792,7 @@ window.visualizarExtratoDireto = function(btn) {
       } else if (res && res.fileUrl) {
         window.open(res.fileUrl, '_blank');
       } else {
-        alert("Não foi possível gerar o extrato.");
+        alert(window.extratoPdfMotivo(res, "título"));
       }
     })
     .catch(err => {
@@ -19361,33 +19361,13 @@ function formatCpfCnpj(val) {
         const domBillId = domBillEl && domBillEl.textContent ? domBillEl.textContent.trim() : null;
         const billIdForPdf = domBillId || billIdToMatch || (dbContract && dbContract.billReceivableId ? dbContract.billReceivableId : (sale.receivableBillId || sale.id));
         
-        console.log("Enviando request de PDF com ID:", billIdForPdf, "para contrato:", billIdToMatch);
-        // Exibir um toast ou alert rápido para debug
-        const toast = document.createElement('div');
-        toast.style = "position:fixed; bottom:20px; right:20px; background:#333; color:#fff; padding:10px 20px; border-radius:5px; z-index:9999;";
-        toast.innerText = "Gerando Extrato PDF para o Título ID: " + billIdForPdf;
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 4000);
-
         SiengeApiService.getCustomerFinancialStatementsPdf(customerId, billIdForPdf)
         .then(res => {
           btnExtrato.innerHTML = '<i data-lucide="file-text"></i> Visualizar Extrato';
           btnExtrato.disabled = false;
           lucide.createIcons();
           
-          console.log("[DEBUG] Resposta PDF Extrato:", res);
-          let originalUrl = null;
-          if (res) {
-             if (res.results && res.results.length > 0) {
-                originalUrl = res.results[0].urlReport || res.results[0].value;
-             } else if (Array.isArray(res) && res.length > 0) {
-                originalUrl = res[0].urlReport || res[0].value || (typeof res[0] === 'string' ? res[0] : null);
-             } else if (res.urlReport || res.value) {
-                originalUrl = res.urlReport || res.value;
-             } else if (typeof res === 'string' && res.startsWith('http')) {
-                originalUrl = res;
-             }
-          }
+          const originalUrl = window.extratoPdfUrl(res);
           
           if (originalUrl) {
              const getDomText = (id) => {
@@ -19411,7 +19391,7 @@ function formatCpfCnpj(val) {
              });
              window.openNamedSiengePdf(originalUrl, fileName);
           } else {
-             alert('Extrato em PDF não disponível para este contrato.');
+             alert(window.extratoPdfMotivo(res, "contrato"));
           }
         })
         .catch(err => {
@@ -23945,6 +23925,21 @@ window.pintarPedidosLiberacaoReneg = function() {
   if (window.lucide) lucide.createIcons();
 };
 
+/* URL do extrato em PDF na resposta do Sienge (results[0].urlReport/value, lista ou texto). */
+window.extratoPdfUrl = function(res) {
+  if (!res) return null;
+  if (res.results && res.results.length) return res.results[0].urlReport || res.results[0].value || null;
+  if (Array.isArray(res) && res.length) return res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
+  if (res.urlReport || res.value) return res.urlReport || res.value;
+  if (typeof res === "string" && res.startsWith("http")) return res;
+  return null;
+};
+/* Texto para o operador quando o Sienge não devolve o extrato: mostra o motivo que o Sienge deu. */
+window.extratoPdfMotivo = function(res, oQue) {
+  const erro = res && res.erro ? String(res.erro).replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  return "Extrato em PDF não disponível para este " + (oQue || "título") + "." + (erro ? " Sienge: " + erro : "");
+};
+
 window.extratoPedidoLiberacao = async function(id, btn) {
   const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
   if (!p || !window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return;
@@ -23953,12 +23948,8 @@ window.extratoPedidoLiberacao = async function(id, btn) {
   if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
   try {
     const res = await SiengeApiService.getCustomerFinancialStatementsPdf(p.customerId, p.titulo);
-    let url = null;
-    if (res && res.results && res.results.length) url = res.results[0].urlReport || res.results[0].value;
-    else if (Array.isArray(res) && res.length) url = res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
-    else if (res && (res.urlReport || res.value)) url = res.urlReport || res.value;
-    else if (typeof res === "string" && res.startsWith("http")) url = res;
-    if (!url) { if (janela) janela.close(); alert("Extrato em PDF não disponível para este título."); return; }
+    const url = window.extratoPdfUrl(res);
+    if (!url) { if (janela) janela.close(); alert(window.extratoPdfMotivo(res, "título")); return; }
     const nome = typeof window.buildFichaPdfFilename === "function"
       ? window.buildFichaPdfFilename("Extrato", { contrato: p.unidade || "", titulo: p.titulo, nome: p.cliente || "Cliente" })
       : "Extrato " + p.titulo + ".pdf";
