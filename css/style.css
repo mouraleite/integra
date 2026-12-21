@@ -13767,6 +13767,8 @@ div.cem-previa { white-space: normal; }
 .consol-cartao span { font-size: 0.85rem; text-transform: uppercase; color: #1c2e24; }
 .consol-grafico { position: relative; height: 11rem; }
 .consol-scroll { max-height: min(40rem, 70vh); }
+/* Última tabela do Consolidado: todos os itens na página, sem rolagem vertical (21/12/2026). */
+.consol-scroll.consol-inteira { max-height: none; overflow-y: visible; overflow-x: auto; }
 .consol-tabela td:nth-child(3) { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .consol-tabela td:first-child { max-width: none; font-weight: 700; white-space: nowrap; }
 .consol-tabela tr.consol-grupo-aprovacao + tr:not(.consol-grupo-aprovacao),
