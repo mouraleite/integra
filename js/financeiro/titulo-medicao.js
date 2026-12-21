@@ -64,6 +64,7 @@
       const msg = String((e && e.message) || e || "");
       const st = Number(e && e.status);
       if (st === 404 || /\b404\b/.test(msg)) return "não encontrado";
+      if (st === 422 || /\b422\b/.test(msg)) return "sem liberação";
       if (st === 403 || /\b403\b/.test(msg)) return "sem permissão no usuário da API";
       return msg || "falha na consulta";
     },
@@ -192,7 +193,7 @@
           };
         } catch (e) {
           const msg = this.erroMsg(e);
-          lib = msg === "não encontrado" ? { bills: [] } : { erro: msg };
+          lib = msg === "não encontrado" ? { bills: [] } : (msg === "sem liberação" ? { semLiberacao: true } : { erro: msg });
         }
         if (seq !== this._seq) return;
         s.liberacoes[k] = lib;
@@ -241,6 +242,7 @@
       const lib = this.st.liberacoes[this.chave(m)];
       if (!lib) return `<span class="tvm-sem">—</span>`;
       if (lib.carregando) return `<span class="tvm-sem">consultando…</span>`;
+      if (lib.semLiberacao) return `<span class="tvm-sem" title="A medição está autorizada, mas ainda não foi liberada no Sienge.">aguardando liberação</span>`;
       if (lib.erro) return `<span class="tvm-sem" title="${this.esc(lib.erro)}">não consultado</span>`;
       const partes = (lib.bills || []).map((b) => this.linkTitulo(b));
       if (lib.caucao) partes.push(this.linkTitulo(lib.caucao, "Caução"));
