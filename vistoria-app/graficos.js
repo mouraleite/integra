@@ -95,7 +95,7 @@
     const W = 340, H = 178, X0 = 8, X1 = 278, Y0 = 18, Y1 = 146;
     const casas = o.casas == null ? 2 : o.casas;
     const fmt = (v) => num(v).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
-    const vals = pts.map((p) => num(p.v)).concat((linhas || []).map((l) => num(l.v)));
+    const vals = pts.map((p) => Math.max(num(p.v), p.faixa ? num(p.faixa[1]) : 0)).concat((linhas || []).map((l) => num(l.v)));
     const max = Math.max(0.01, ...vals) * 1.12;
     const y = (v) => Y1 - (num(v) / max) * (Y1 - Y0);
     const n = Math.max(1, pts.length), passo = (X1 - X0) / n, larg = Math.min(30, passo * 0.62);
@@ -109,9 +109,10 @@
         <rect x="${(cx - passo / 2).toFixed(1)}" y="${Y0 - 14}" width="${passo.toFixed(1)}" height="${H - Y0 + 14}" fill="${p.sel ? "#eef2f6" : "transparent"}"/>
         ${temV ? `<rect x="${(cx - larg / 2).toFixed(1)}" y="${topo.toFixed(1)}" width="${larg.toFixed(1)}" height="${(Y1 - topo).toFixed(1)}" rx="3" fill="${p.cor || "#64748b"}"${p.parcial ? ` opacity=".85"` : ""}/>` : ""}
         ${temV && p.parcial ? `<rect x="${(cx - larg / 2).toFixed(1)}" y="${topo.toFixed(1)}" width="${larg.toFixed(1)}" height="${(Y1 - topo).toFixed(1)}" rx="3" fill="url(#${id}l)"/>` : ""}
-        <text x="${cx.toFixed(1)}" y="${(topo - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2937">${temV ? fmt(p.v) : "—"}</text>
+        <text x="${cx.toFixed(1)}" y="${((p.faixa ? Math.min(topo, y(p.faixa[1])) : topo) - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#1f2937">${temV ? fmt(p.v) : "—"}</text>
         <text x="${cx.toFixed(1)}" y="${Y1 + 13}" text-anchor="middle" font-size="10" fill="#475569">${esc(p.rot)}</text>
-        ${p.parcial ? `<text x="${cx.toFixed(1)}" y="${Y1 + 25}" text-anchor="middle" font-size="8" fill="#94a3b8">até hoje</text>` : ""}
+        ${temV && p.faixa ? `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${y(p.faixa[1]).toFixed(1)}" y2="${y(p.faixa[0]).toFixed(1)}" stroke="#334155" stroke-width="1.4"/><line x1="${(cx - 5).toFixed(1)}" x2="${(cx + 5).toFixed(1)}" y1="${y(p.faixa[1]).toFixed(1)}" y2="${y(p.faixa[1]).toFixed(1)}" stroke="#334155" stroke-width="1.4"/><line x1="${(cx - 5).toFixed(1)}" x2="${(cx + 5).toFixed(1)}" y1="${y(p.faixa[0]).toFixed(1)}" y2="${y(p.faixa[0]).toFixed(1)}" stroke="#334155" stroke-width="1.4"/>` : ""}
+        ${p.parcial || p.nota ? `<text x="${cx.toFixed(1)}" y="${Y1 + 25}" text-anchor="middle" font-size="8" fill="#94a3b8">${esc(p.nota || "até hoje")}</text>` : ""}
       </g>`;
     });
     // Rótulos das linhas na coluna da direita, afastados se ficarem perto demais.
