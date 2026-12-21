@@ -1887,7 +1887,11 @@ const CartaoConciliacaoBase = {
   NOTAS_DOC: "notas_recebidas",
   NOTAS_DIAS: 150,
 
-  /** Notas guardadas (as mesmas para todos os cartões). */
+  /**
+   * Notas guardadas (um documento só para todos os cartões). Cada nota leva em "cartoes" os cartões em cuja aba foi
+   * importada, e só aparece neles (Dani, 18/12/2026). Notas importadas antes dessa marca seguem a regra do CNPJ
+   * (notaDoCartao).
+   */
   notasEstado() {
     if (!window._cartaoNotas) window._cartaoNotas = { lido: false, carregando: false, lista: [], meta: {} };
     return window._cartaoNotas;
@@ -1910,7 +1914,7 @@ const CartaoConciliacaoBase = {
         const snap = await window.DadosNucleo.lerConfig(this.NOTAS_DOC, this.DOC[0]);
         const d = snap && snap.exists() ? snap.data() || {} : {};
         g.lista = Object.values(d.notas || {});
-        g.meta = { atualizadoEm: d.atualizadoEm || "", por: d.por || "" };
+        g.meta = { atualizadoEm: d.atualizadoEm || "", por: d.por || "", porCartao: d.porCartao || {} };
       }
     } catch (e) {
       console.warn("[Conciliação cartão] notas", e);
@@ -2037,11 +2041,15 @@ const CartaoConciliacaoBase = {
       if (!novas.length) throw new Error("Não achei nenhuma NF-e nos arquivos (envie o ZIP ou os XML das notas).");
       const mapa = {};
       g.lista.forEach((n) => { mapa[n.chave] = n; });
-      const antes = Object.keys(mapa).length;
+      // "Nova" = ainda não estava na aba deste cartão (a mesma nota pode ter sido importada em outro cartão).
+      const antes = Object.values(mapa).filter((n) => this.notaDoCartao(n)).length;
       const detalhes = {};
       novas.forEach((n) => {
         const det = n._det;
         delete n._det;
+        // A nota fica marcada com o cartão em cuja aba foi importada (mantém os cartões em que já estava).
+        const ja = mapa[n.chave];
+        n.cartoes = Object.assign({}, (ja && ja.cartoes) || {}, { [this.CARTAO]: 1 });
         mapa[n.chave] = n;
         const mes = String(n.data || "").slice(0, 7).replace("-", "");
         if (det && mes) { (detalhes[mes] = detalhes[mes] || {})[n.chave] = det; n.det = 1; }
@@ -2051,10 +2059,11 @@ const CartaoConciliacaoBase = {
       Object.keys(mapa).forEach((k) => { if (mapa[k].data && mapa[k].data < corte) delete mapa[k]; });
       const quando = new Date().toISOString();
       const por = this.usuario();
+      const porCartao = Object.assign({}, g.meta.porCartao || {}, { [this.CARTAO]: { atualizadoEm: quando, por } });
       let nuvem = false;
       try {
         if (window.DadosNucleo) {
-          await window.DadosNucleo.gravarConfig(this.NOTAS_DOC, { notas: mapa, atualizadoEm: quando, por }, {}, this.DOC[0]);
+          await window.DadosNucleo.gravarConfig(this.NOTAS_DOC, { notas: mapa, atualizadoEm: quando, por, porCartao }, {}, this.DOC[0]);
           // Detalhes (itens, impostos, transporte) por mês de emissão: o lembrete monta o DANFE a partir deles.
           for (const mes of Object.keys(detalhes)) {
             const id = this.NOTAS_DOC + "_det_" + mes;
@@ -2071,8 +2080,8 @@ const CartaoConciliacaoBase = {
         console.warn("[Conciliação cartão] gravar notas", e);
       }
       g.lista = Object.values(mapa);
-      g.meta = { atualizadoEm: quando, por };
-      const acresc = Object.keys(mapa).length - antes;
+      g.meta = { atualizadoEm: quando, por, porCartao };
+      const acresc = Object.values(mapa).filter((n) => this.notaDoCartao(n)).length - antes;
       this.auditar("CARTAO_NOTAS_IMPORTADAS", novas.length + " NF-e lida(s), " + Math.max(acresc, 0) + " nova(s)");
       return { erro: !nuvem, texto: novas.length + " nota(s) lida(s), " + Math.max(acresc, 0) + " nova(s)" + (ignorados ? " · " + ignorados + " arquivo(s) que não são NF-e ficaram de fora" : "") + "."
         + (nuvem ? "" : " Não consegui gravar no banco do Integra: as notas ficam só nesta tela até recarregar.") };
@@ -2104,6 +2113,7 @@ const CartaoConciliacaoBase = {
 
   /** Nota de uma empresa de outro cartão (quando dá para saber pelo CNPJ) fica fora deste cartão. */
   notaDoCartao(n) {
+    if (n && n.cartoes) return !!n.cartoes[this.CARTAO];
     const emp = this.empresaDoCnpj(n.destino);
     return !emp || this.empresaDoCartao(emp);
   },
@@ -2215,13 +2225,15 @@ const CartaoConciliacaoBase = {
     // Notas ligadas a uma compra do cartão já aparecem na aba Conciliar fatura: aqui só as que não acharam compra.
     const comCompra = c.notas.filter((n) => c.porNota[n.chave].l).length;
     // Notas sem o detalhe do DANFE (importadas antes de 16/12/2026): pedir nova importação.
-    const semDet = g.lista.filter((n) => !n.det).length;
+    const minhas = g.lista.filter((n) => this.notaDoCartao(n));
+    const semDet = minhas.filter((n) => !n.det).length;
     const linhasN = c.notas.filter((n) => !c.porNota[n.chave].l).map((n) => ({ n, x: c.porNota[n.chave] })).map((o) => Object.assign(o, { sit: this.situacaoNota(o.n, o.x, u) }));
     const filtro = s.notasFiltro || "pend";
     const conta = (gr) => linhasN.filter((o) => o.sit.grupo === gr).length;
     const lista = linhasN.filter((o) => filtro === "todas" || o.sit.grupo === filtro)
       .sort((a, b) => a.n.data.localeCompare(b.n.data) || a.n.emitente.localeCompare(b.n.emitente));
-    const datas = g.lista.map((n) => n.data).filter(Boolean).sort();
+    const datas = minhas.map((n) => n.data).filter(Boolean).sort();
+    const metaCartao = (g.meta.porCartao || {})[this.CARTAO] || {};
     const pagTxt = (n) => n.pag.map((p) => this.PAG_NFE[p] || p).join(", ") || "—";
     const detalhe = (o) => {
       const x = o.x;
@@ -2273,9 +2285,9 @@ const CartaoConciliacaoBase = {
         <div class="ccon-topo">${botao}<div class="ccla-f-sel">${sel}</div></div>
         ${g.msg ? `<p class="${g.msg.erro ? "ccla-erro" : "ccla-info"}">${this.esc(g.msg.texto)}</p>` : ""}
         ${semDet ? `<p class="ccla-erro">${semDet} nota(s) foram importadas antes do DANFE completo e sairiam no lembrete sem os dados da nota (endereço, impostos, itens). Importe o ZIP das notas de novo para completar.</p>` : ""}
-        <p class="ccla-info">${g.lista.length ? g.lista.length + " nota(s) guardada(s), emitidas de " + this.esc(this.dataBr(datas[0])) + " a " + this.esc(this.dataBr(datas[datas.length - 1])) + (g.meta.atualizadoEm ? " · última importação em " + this.esc(this.dataBr(String(g.meta.atualizadoEm).slice(0, 10))) + (g.meta.por ? " por " + this.esc(g.meta.por) : "") : "") + ". "
+        <p class="ccla-info">${minhas.length ? minhas.length + " nota(s) guardada(s) neste cartão, emitidas de " + this.esc(this.dataBr(datas[0])) + " a " + this.esc(this.dataBr(datas[datas.length - 1])) + (metaCartao.atualizadoEm ? " · última importação em " + this.esc(this.dataBr(String(metaCartao.atualizadoEm).slice(0, 10))) + (metaCartao.por ? " por " + this.esc(metaCartao.por) : "") : "") + ". "
           : ""}Cada nota é ligada à compra do cartão de mesmo valor (até 5 dias de diferença), desta fatura ou da anterior${s.antFatura ? " (venc. " + this.esc(this.dataBr(s.antFatura.vencimento)) + ")" : ""}, ou a um título/previsão do Sienge de mesmo valor e fornecedor. Aqui ficam só as notas <strong>sem compra no cartão</strong>${comCompra ? " (" + comCompra + " nota(s) com compra aparecem na aba Conciliar fatura, na própria compra)" : ""}.${u ? "" : " Busque no Sienge para cruzar com a fatura atual."}</p>
-        ${g.lista.length ? `<div class="cc-scroll"><table class="cc-table">
+        ${minhas.length ? `<div class="cc-scroll"><table class="cc-table">
           <thead><tr><th class="is-center">Emissão</th><th class="is-center">NF</th><th>Emitente</th><th class="is-right">Valor</th><th>Pagamento na nota</th><th>Cruzamento</th><th>Compra ou título</th></tr></thead>
           <tbody>${corpo || `<tr><td colspan="7" style="text-align:center;padding:30px;white-space:normal;">Nenhuma nota nesse filtro.</td></tr>`}</tbody>
         </table></div>` : `<div class="tvig-empty">Importe o ZIP com os XML das notas recebidas (emitidas contra a empresa).</div>`}
