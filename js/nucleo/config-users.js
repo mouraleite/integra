@@ -506,6 +506,7 @@ const ConfigUsersApp = {
           actions: [
             { id: "assistente_cp", label: "Assistente de Contas a Pagar" },
             { id: "gerar_pagamento", label: "Gerar Pagamento", permBase: "sub_fin_cp_gerar_pagamento" },
+            { id: "titulo_medicao", label: "Título Via Medição", permBase: "sub_fin_cp_titulo_medicao" },
             { id: "cartao_credito", label: "Cartão de crédito", permBase: "sub_fin_cp_cartao_credito" },
             { id: "adiantamentos", label: "Adiantamentos", permBase: "sub_fin_cp_adiantamentos" },
             { id: "titulos_incompletos", label: "Títulos incompletos", permBase: "sub_fin_cp_titulos_incompletos" },

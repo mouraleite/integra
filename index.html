@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/integra/arvore.png">
 
   <!-- CSS Principal -->
-  <link rel="stylesheet" href="css/style.css?v=8eececfcd2">
+  <link rel="stylesheet" href="css/style.css?v=e215d7b5ae">
 
   <style>
     /* Padronização de campos de dados (Ref: Endereço Residencial) */
@@ -1140,6 +1140,9 @@
                 <li data-tab="gerar-pagamento" data-module="sub_fin_cp_gerar_pagamento_acessar">
                   <a onclick="switchTab('gerar-pagamento', 'Gerar Pagamento')">Gerar Pagamento</a>
                 </li>
+                <li data-tab="titulo-medicao" data-module="sub_fin_cp_titulo_medicao_acessar">
+                  <a onclick="switchTab('titulo-medicao', 'Título Via Medição')">Título Via Medição</a>
+                </li>
                 <li data-module="sub_fin_cp_cartao_credito_acessar">
                   <a class="nav-com-seta nav-so-titulo"><span>Cartão de crédito</span><span class="nav-sub-seta is-aberto" title="Mostrar/ocultar opções" onclick="toggleSubNav(event, 'submenu-cartao-config')"><i data-lucide="chevron-down" class="nav-chevron"></i></span></a>
                   <ul class="nav-submenu" id="submenu-cartao-config">
@@ -1711,6 +1714,9 @@
 
       <section id="tab-titulos-incompletos" class="tab-pane" style="display: none;">
         <div id="titulos-incompletos-root"></div>
+      </section>
+      <section id="tab-titulo-medicao" class="tab-pane" style="display: none;">
+        <div id="titulo-medicao-root"></div>
       </section>
       <section id="tab-consultar-titulo" class="tab-pane" style="display: none;">
         <div id="consultar-titulo-root"></div>
@@ -9251,7 +9257,7 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script defer src="js/nucleo/aviso-endereco.js?v=9a3a995cc6"></script>
   <script type="text/x-sob-demanda" data-grupo="auditoria-login" data-src="js/nucleo/auditoria-login.js?v=fba678c8f7"></script>
   <script defer src="js/nucleo/botoes-acao.js?v=f5a88432a5"></script>
-  <script defer src="js/nucleo/app.js?v=51b3eebb85"></script>
+  <script defer src="js/nucleo/app.js?v=04ee9fe7ae"></script>
   <script defer src="js/nucleo/doc-padrao-assinatura.js?v=b9d3ac6de7"></script>
   <script defer src="js/fiscal/followup-cnd.js?v=6093c2ca4e"></script>
   <script defer src="js/cobranca/followup-gestor.js?v=7d1f8e893d"></script>
@@ -9298,10 +9304,11 @@ RG: {{TESTEMUNHA_2_RG}}</textarea>
   <script type="text/x-sob-demanda" data-grupo="acompanhamento-obra" data-src="js/engenharia/engenharia-acompanhamento.js?v=e6e9d7bb80"></script>
   <script type="text/x-sob-demanda" data-grupo="previsao-obras" data-src="js/relacionamento/previsao-obras.js?v=f0ab12c0e1"></script>
   <script type="text/x-sob-demanda" data-grupo="consultar-titulo" data-src="js/financeiro/consultar-titulo.js?v=4f7f885504"></script>
+  <script type="text/x-sob-demanda" data-grupo="titulo-medicao" data-src="js/financeiro/titulo-medicao.js?v=9137c167f5"></script>
   <script type="text/x-sob-demanda" data-grupo="antecipacoes" data-src="js/financeiro/antecipacoes.js?v=8dbd6bfc67"></script>
   <script type="text/x-sob-demanda" data-grupo="diagnostico-operador" data-src="js/cobranca/diagnostico-operador.js?v=a8570624be"></script>
   <script defer src="js/nucleo/config-tags.js?v=f41682b6f8"></script>
-  <script defer src="js/nucleo/config-users.js?v=56da2f57ea"></script>
+  <script defer src="js/nucleo/config-users.js?v=2faadc5678"></script>
   <script defer src="js/nucleo/suporte.js?v=9458f4c180"></script>
   <script defer src="js/nucleo/aviso-develop.js?v=fb6b8755b6"></script>
   <script defer src="js/nucleo/ml-select-unico.js?v=6cee677729"></script>

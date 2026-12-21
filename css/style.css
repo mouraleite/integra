@@ -13329,6 +13329,21 @@ div.cem-previa { white-space: normal; }
 .ctit-selo.is-aberto { background: #fdecec; color: #b91c1c; }
 @media (max-width: 1000px) { .ctit-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ctit-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .ctit-kpis, .ctit-grade { grid-template-columns: 1fr; } .ctit-input { width: 100%; } .ctit-linha { flex-wrap: wrap; } }
+/* Contas a Pagar > Título Via Medição (js/financeiro/titulo-medicao.js) */
+.tvm-barra { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+.tvm-campo { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.tvm-barra input, .tvm-barra select { height: 40px; box-sizing: border-box; }
+.tvm-barra .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap; }
+.tvm-barra .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+.tvm-contrato { width: 120px; }
+.tvm-busca { margin-left: auto; }
+.tvm-busca input { width: 280px; }
+.tvm-aviso { margin-bottom: 10px; }
+.tvm-scroll { max-height: calc(100vh - 330px); }
+.tvm-table td.tvm-col-titulo { white-space: normal; }
+.tvm-titulo { color: #1b8253; font-weight: 700; text-decoration: underline; }
+.tvm-sem { color: #64748b; font-weight: 400; }
+@media (max-width: 600px) { .tvm-busca { margin-left: 0; } .tvm-busca input { width: 100%; } }
 
 /* Remessa avulsa (27/11/2026): tela no padrão do Integra. */
 #remessa-avulsa-root { display: flex; flex-direction: column; gap: 12px; }
