@@ -13609,14 +13609,15 @@ div.cem-previa { white-space: normal; }
   .resumo-modo-parceiro .resumo-grade-topo {
     grid-template-columns: minmax(16rem, 1fr) minmax(14rem, 0.95fr) minmax(18rem, 1.15fr);
     grid-template-rows: auto auto auto;
-    grid-template-areas: "gerais idp real" "obs idt real" "plano idt real";
+    grid-template-areas: "gerais ind real" "obs ind real" "plano ind real";
     align-items: stretch;
   }
-  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna,
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:first-child,
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-notas:not([hidden]) { display: contents; }
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:first-child > .resumo-card:first-child { grid-area: gerais; }
-  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card:first-child { grid-area: idp; }
-  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card:nth-child(2) { grid-area: idt; }
+  /* IDP e IDT: uma coluna em toda a altura, dividida em duas metades iguais. */
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) { grid-area: ind; height: auto; }
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card { flex: 1 1 0; min-height: 0; }
   .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card { grid-area: real; height: auto; }
   .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card .resumo-scroll { flex: 1 1 0; contain: size; min-height: 8rem; }
   .resumo-modo-parceiro .resumo-notas > .resumo-card:first-child { grid-area: obs; }
