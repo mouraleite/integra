@@ -66,8 +66,10 @@
     },
     ponte: null,
     /** Ponte entre o realizado e a projeção (21/12/2026, para a Modelagem não depender de planilha nova):
-     *  - saldo inicial = saldo bancário do Sienge no fim do último mês realizado do DFC gerencial do ano corrente
-     *    (todas as contas menos a "1-1", como a Disponibilidade do Balanço Patrimonial);
+     *  - saldo inicial = saldo bancário do Sienge no fim do mês passado (todas as contas menos a "1-1", como a
+     *    Disponibilidade do Balanço Patrimonial). Não usa o último mês fechado do DFC: com meses ainda abertos no
+     *    Fechamento, o forecast desses meses ficava longe do saldo real (conferido em 21/12/2026: Terras de Itu
+     *    −5,0 mi pelo forecast de ago–nov × +0,3 mi no Sienge em 30/11);
      *  - depois, o DFC gerencial do Integra mês a mês (forecast vigente ou orçamento) até o último ano que tem um deles;
      *  - daí em diante, a projeção (carteira, vendas novas, despesas do último ano do DFC corrigidas). */
     async carregarPonte(v) {
@@ -82,11 +84,11 @@
         return I;
       };
       try {
-        const anoHoje = new Date().getFullYear(), anos = [];
+        const hj = new Date(), anoHoje = hj.getFullYear(), anos = [];
+        const k0 = hj.getMonth() === 0 ? (anoHoje - 1) + '-12' : anoHoje + '-' + pad(hj.getMonth()); // fim do mês passado
         P.passo = `DFC gerencial de ${anoHoje}`; this.render();
         const I0 = await esperaAno(anoHoje);
-        let k0 = (anoHoje - 1) + '-12';
-        if (!I0.vazio) { anos.push(anoHoje); if (I0.corte > 0) k0 = anoHoje + '-' + pad(Math.min(12, I0.corte)); }
+        if (!I0.vazio) anos.push(anoHoje);
         for (let a = anoHoje + 1; !I0.vazio && a <= anoHoje + 5; a++) { P.passo = `DFC gerencial de ${a}`; this.render(); const I = await esperaAno(a); if (I.vazio) break; anos.push(a); }
         let anoBase = anos.length ? anos[anos.length - 1] : anoHoje - 1;
         if (!anos.length) { const Ib = await esperaAno(anoBase); if (Ib.vazio) throw new Error(`o DFC gerencial não tem orçamento nem forecast de ${anoHoje} nem de ${anoBase}`); }
@@ -125,7 +127,7 @@
     textoPonte() {
       const P = this.ponte; if (!P || !P.pronto || P.erro) return '';
       const fimDfc = P.anos.length ? 'dez/' + P.anos[P.anos.length - 1] : '';
-      return `Ponto de partida: saldo bancário do Sienge em ${P.data.split('-').reverse().join('/')} (todas as contas menos a "1-1"). ${fimDfc ? `De ${rotMes(P.k1)} a ${fimDfc}: variação de caixa do DFC gerencial do Integra (realizado, forecast vigente ou orçamento, já com os dividendos e aportes orçados).` : ''} De ${rotMes(P.kProj)} em diante: carteira, vendas novas das viabilidades e despesas de ${P.anoBase} corrigidas.`;
+      return `Ponto de partida: saldo bancário do Sienge no fim do mês passado, ${P.data.split('-').reverse().join('/')} (todas as contas menos a "1-1"). ${fimDfc ? `De ${rotMes(P.k1)} a ${fimDfc}: variação de caixa do DFC gerencial do Integra (forecast vigente ou orçamento, já com os dividendos e aportes orçados).` : ''} De ${rotMes(P.kProj)} em diante: carteira, vendas novas das viabilidades e despesas de ${P.anoBase} corrigidas.`;
     },
     htmlCaixa(v, d) {
       const falta = this.faltaCaixa(v);
