@@ -123,7 +123,7 @@
             const dataPb = pb && mes1 ? LB.somaMeses(mes1, pb - 1) : "";
             const vgv = visao === "consolidado" || !dreC.receita_bruta ? base.vgv_bruto : base.vgv_bruto * (dre.receita_bruta / dreC.receita_bruta);
             f.vgv_bruto = vgv; f.exposicao = mn; f.exposicao_vgv = vgv ? (Math.abs(mn) / vgv) * 100 : null;
-            f.socios = Object.assign(dre, { tir, vpl, data_payback: dataPb, payback_apos_lancamento: dataPb && lanc ? LB.difMeses(lanc, dataPb) : null,
+            f.socios = Object.assign(dre, { tir, vpl, data_payback: dataPb, payback_meses: pb || null, payback_apos_lancamento: dataPb && lanc ? LB.difMeses(lanc, dataPb) : null,
               vpl_vgv: vgv && vpl != null ? (vpl / vgv) * 100 : null, lucro_vgv: vgv ? (dre.lucro_liquido / vgv) * 100 : null });
           }
         }
@@ -196,7 +196,7 @@
         const rl = L["RECEITA LÍQUIDA"] || 0, llo = L["LUCRO LÍQUIDO OPERACIONAL"] || 0;
         const socios = { receita_bruta: L["RECEITA BRUTA"] || 0, receita_liquida: rl, custos: L["CUSTO"] || 0, margem_bruta: L["MARGEM BRUTA"] || 0, despesas: L["DV&A (Despesas Operacionais)"] || 0,
           lucro_operacional: llo, irpj_csll: null, lucro_liquido: llo, margem_liquida: rl ? (llo / rl) * 100 : null, tir: de.tir_anual, vpl,
-          data_payback: dataPb, payback_apos_lancamento: dataPb && lanc ? LB.difMeses(lanc, dataPb) : null,
+          data_payback: dataPb, payback_meses: !de.sem_exposicao && de.payback ? de.payback : null, payback_apos_lancamento: dataPb && lanc ? LB.difMeses(lanc, dataPb) : null,
           vpl_vgv: vgv && vpl != null ? (vpl / vgv) * 100 : null, lucro_vgv: vgv ? (llo / vgv) * 100 : null };
         const expVgv = vgv ? (Math.abs(d.exposicao_maxima || 0) / vgv) * 100 : null;
         f = { fonte: "sienge", tipologia, codigo: principal, lotes, area_vendavel: area, valor_m2: area ? vgv / area : null, ticket_medio: lotes ? vgv / lotes : null,
@@ -247,7 +247,7 @@
           ${linha("Participação do empreendedor", F((x) => Pc(x.part_ml)))}${linha("VGV líquido do empreendedor", F((x) => R(x.vgv_liquido_ml)))}${linha("Custo de obra", F((x) => R(x.custo_obra)))}${linha("Obra / VGV bruto", F((x) => Pc(x.obra_vgv)))}
           ${linha("Vendas acumuladas", (r) => semCalc(r) || this.R$(k(r).vendas_acumuladas))}${linha("% Vendido", (r) => semCalc(r) || `<b>${this.P(k(r).perc_vendido)}</b>`)}
           ${linha("Exposição máxima de caixa", (r) => semCalc(r) || `<span style="color:#b91c1c">${this.R$(fi(r) && fi(r).exposicao != null ? fi(r).exposicao : k(r).exposicao_max_caixa)}</span>`)}
-          ${linha(`Data do payback (${suf})`, So((s) => this.mesAno(s.data_payback)))}${linha(`Payback após o lançamento (meses, ${suf})`, So((s) => Nu(s.payback_apos_lancamento)))}
+          ${linha(`Data do payback (${suf})`, So((s) => this.mesAno(s.data_payback)))}${linha(`Payback (meses desde o 1º gasto, ${suf})`, So((s) => Nu(s.payback_meses)))}${linha(`Payback após o lançamento (meses, ${suf})`, So((s) => Nu(s.payback_apos_lancamento)))}
           ${linha("Terreno no caixa da obra", F((x) => (x.fonte !== "sienge" || x.sem_terreno ? traco : R(x.terreno_caixa))))}
           ${sec(`DRE — visão ${nomeVis} (R$)`)}
           ${linha("Receita bruta", So((s) => R(s.receita_bruta)))}${linha("Receita líquida", So((s) => R(s.receita_liquida)))}${linha("Custos", So((s) => neg(s.custos)))}${linha("Margem bruta", So((s) => neg(s.margem_bruta)))}
@@ -433,11 +433,11 @@
             const LB = window.OrionLandbankCalc, m1 = d._mes1, ok = LB && m1, mA = (s) => this.mesAno(s);
             const dExp = ok && d.periodo_exposicao ? LB.somaMeses(m1, d.periodo_exposicao - 1) : "", dPb = ok && !d.sem_exposicao && d.payback ? LB.somaMeses(m1, d.payback - 1) : "";
             const apos = dPb && d._lanc ? LB.difMeses(d._lanc, dPb) : null;
-            // o número grande é o mesmo da Visão Geral (meses após o lançamento); o mês do fluxo fica embaixo
             const meses = (n) => `${n} ${Math.abs(n) === 1 ? "mês" : "meses"}`;
-            const vPb = d.sem_exposicao ? "Sem exposição" : apos != null ? `${meses(apos)} após o lançamento` : this.N(d.payback || 0) + (dPb ? `º mês · ${mA(dPb)}` : "");
-            const subPb = dPb ? (apos != null ? `em ${mA(dPb)} · lançamento ${mA(d._lanc)} · ${this.N(d.payback)}º mês desde ${mA(m1)}` : `contado desde ${mA(m1)}`) : "";
-            return this.kpi("Período (Exposição)", dExp ? mA(dExp) : this.N(d.periodo_exposicao || 0), "", dExp ? `${this.N(d.periodo_exposicao)}º mês desde ${mA(m1)}` : "")
+            // decisão do Marcelo (21/12/2026): o número em destaque é o mês contado desde o 1º gasto (o mesmo da Visão Geral)
+            const vPb = d.sem_exposicao ? "Sem exposição" : this.N(d.payback || 0) + (dPb ? `º mês · ${mA(dPb)}` : "");
+            const subPb = dPb ? [`contado desde ${mA(m1)}`, apos != null ? `${meses(apos)} após o lançamento (${mA(d._lanc)})` : ""].filter(Boolean).join(" · ") : "";
+            return this.kpi("Período (Exposição)", this.N(d.periodo_exposicao || 0) + (dExp ? `º mês · ${mA(dExp)}` : ""), "", dExp ? `contado desde ${mA(m1)}` : "")
               + this.kpi("Payback", vPb, "", subPb);
           })()}${this.kpi("Vida", this.N(d.vida || 0))}${this.kpi("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv || 0))}</div>`;
       const nomeDre = (t) => { const s = String(t || ""); return s === s.toUpperCase() && /[A-Z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
