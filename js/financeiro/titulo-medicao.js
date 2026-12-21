@@ -17,7 +17,7 @@
       const hoje = new Date();
       const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
       return {
-        aba: "consultar", // consultar | medir
+        aba: "medir", // medir | consultar
         de: this.iso(ini),
         ate: this.iso(hoje),
         autorizacao: "T",
@@ -395,7 +395,7 @@
     abasHtml() {
       const aba = (id, rot, ic) => `<button type="button" role="tab" class="ml-tab${this.st.aba === id ? " is-active" : ""}" aria-selected="${this.st.aba === id}"
         onclick="TituloMedicaoApp.setAba('${id}')"><i data-lucide="${ic}"></i> ${rot}</button>`;
-      return `<div class="ml-tabs tvm-abas" role="tablist">${aba("consultar", "Consultar medições", "list")}${aba("medir", "Medir contrato", "ruler")}</div>`;
+      return `<div class="ml-tabs tvm-abas" role="tablist">${aba("medir", "Medir contrato", "ruler")}${aba("consultar", "Consultar medições", "list")}</div>`;
     },
 
     setAba(aba) {
