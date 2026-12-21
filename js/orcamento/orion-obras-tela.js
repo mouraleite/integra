@@ -65,7 +65,7 @@
     },
     Mi(v) { return v == null || isNaN(v) ? "N/A" : "R$ " + (Number(v) / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " Mi"; },
     miPainel(v) { const n = Number(v) || 0; return Math.abs(n) >= 50000 ? "R$ " + (n / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " mi" : this.R$(n); },
-    kpi(r, v, cls) { return `<div class="oac-kpi"><div class="r">${r}</div><div class="v ${cls || ""}">${v}</div></div>`; },
+    kpi(r, v, cls, sub) { return `<div class="oac-kpi"><div class="r">${r}</div><div class="v ${cls || ""}">${v}</div>${sub ? `<div style="font-size:0.68rem;color:#64748b;margin-top:2px;line-height:1.25">${sub}</div>` : ""}</div>`; },
     badge(cat) { const s = cat === "Land Bank" ? "background:#fef3c7;color:#b45309" : cat === "Em Andamento" ? "background:#dbeafe;color:#1d4ed8" : "background:#e7f6ee;color:#105436"; return `<span class="oac-badge" style="${s}">${this.esc(cat)}</span>`; },
     ultimaLeitura() { let m = null; Object.values(this.cache || {}).forEach((c) => { if (c && c.em && (!m || c.em > m)) m = c.em; }); return m; },
     irEmpreendimentos() { const l = this.filtrada().slice().sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR", { sensitivity: "base" })); if (l.length) this.abrir(l[0].id); },
@@ -414,13 +414,28 @@
         if (!acts) return barra + `<div class="oac-card" style="padding:28px;text-align:center;color:#64748b">Este empreendimento ainda não foi lido do Sienge. Clique em <b>Atualizar com o Sienge</b> (lê vendas, realizado e contas em aberto de ${item.membros.map((m) => m.cc).join(", ")}).</div>`
           ;
         d = C.detalheGrupo(acts, this.tmaDe(item.membros.map((m) => m.cc)));
-      } else d = this.detalheViab(item);
+        // 21/12/2026: 1º mês do caixa e lançamento como na ficha da Visão Geral (fichaObra), para os cartões mostrarem as datas
+        const cf = {}; acts.forEach((a) => Object.entries(a.final_cf_dict || {}).forEach(([m, v]) => { if (/^\d{4}-\d{2}$/.test(m)) cf[m] = (cf[m] || 0) + v; }));
+        d._mes1 = Object.keys(cf).sort()[0] || "";
+        d._lanc = this.cache[item.chave].centros.flatMap((c) => ((c.entrada || {}).vendas || []).filter((v) => v.categoria === "VGV Vendido").map((v) => v.mes)).sort()[0] || "";
+      } else {
+        d = this.detalheViab(item);
+        if (d) { const m0 = ((d.fluxo_mensal || [])[0] || {}).Mes; d._mes1 = /^\d{4}-\d{2}$/.test(String(m0 || "")) ? m0 : ""; const dl = (((window.OrionViabilidadesApp.fasesDe(d.doc) || [])[0] || {}).dates || {}).data_lancamento; d._lanc = dl ? String(dl).slice(0, 7) : ""; }
+      }
       if (!d) return barra + `<div class="oac-card" style="padding:28px;text-align:center;color:#64748b">Não encontrei a viabilidade deste item. Abra Viabilidade › Viabilidades e clique em Atualizar.</div>`;
       this._detalheAtual = { item, d };
       const P = (v) => (v == null ? "n/d" : this.P(v));
       const kpis = `<div class="oac-kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
           ${this.kpi("TIR Mensal", P(d.tir_mensal))}${this.kpi("TIR Anual", P(d.tir_anual))}${this.kpi("MTIR Mensal", this.P(d.mtir_mensal || 0))}${this.kpi("MTIR Anual", this.P(d.mtir_anual || 0))}${this.kpi("Rentabilidade do Investimento", d.rent_inv == null ? "—" : this.P(d.rent_inv))}
-          ${this.kpi("Exposição Máxima de Caixa", this.R$(d.exposicao_maxima || 0), "neg")}${this.kpi("Período (Exposição)", this.N(d.periodo_exposicao || 0))}${this.kpi("Payback", d.sem_exposicao ? "Sem exposição" : this.N(d.payback || 0))}${this.kpi("Vida", this.N(d.vida || 0))}${this.kpi("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv || 0))}</div>`;
+          ${this.kpi("Exposição Máxima de Caixa", this.R$(d.exposicao_maxima || 0), "neg")}${(() => {
+            // 21/12/2026 (pedido do Marcelo): o mês é contado desde o 1º mês do caixa; mostra a data e, no payback, os meses após o lançamento (como a Visão Geral)
+            const LB = window.OrionLandbankCalc, m1 = d._mes1, ok = LB && m1, mA = (s) => this.mesAno(s);
+            const dExp = ok && d.periodo_exposicao ? LB.somaMeses(m1, d.periodo_exposicao - 1) : "", dPb = ok && !d.sem_exposicao && d.payback ? LB.somaMeses(m1, d.payback - 1) : "";
+            const apos = dPb && d._lanc ? LB.difMeses(d._lanc, dPb) : null;
+            const subPb = dPb ? [apos != null ? `${apos} ${Math.abs(apos) === 1 ? "mês" : "meses"} após o lançamento (${mA(d._lanc)})` : "", `contado desde ${mA(m1)}`].filter(Boolean).join(" · ") : "";
+            return this.kpi("Período (Exposição)", this.N(d.periodo_exposicao || 0) + (dExp ? `º mês · ${mA(dExp)}` : ""), "", dExp ? `contado desde ${mA(m1)}` : "")
+              + this.kpi("Payback", d.sem_exposicao ? "Sem exposição" : this.N(d.payback || 0) + (dPb ? `º mês · ${mA(dPb)}` : ""), "", subPb);
+          })()}${this.kpi("Vida", this.N(d.vida || 0))}${this.kpi("Exposição de Caixa / VGV", this.P(d.exposicao_caixa_vgv || 0))}</div>`;
       const nomeDre = (t) => { const s = String(t || ""); return s === s.toUpperCase() && /[A-Z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
       const dre = `<div class="oac-card"><h3>DRE</h3><table class="cc-table" style="font-size:0.8rem"><colgroup><col><col style="width:170px"></colgroup><tbody>${d.dre.map((r) => `<tr><td style="${r.indent ? "padding-left:22px;color:#4a6355" : ""}${r.bold ? "font-weight:800;color:#1c2e24" : ""}">${this.esc(nomeDre(r.item))}</td><td class="is-right" style="${r.bold ? "font-weight:800;" : ""}${typeof r.valor === "number" && r.valor < 0 ? "color:#b91c1c" : ""}">${r.is_percentage ? this.esc(String(r.valor).replace(".", ",")) : this.R$(r.valor)}</td></tr>`).join("")}</tbody></table></div>`;
       const pv = d.planos_vendas || { curto_longo: [], distribuicao: [] };
