@@ -10487,7 +10487,121 @@ window.cancelamentoDocsOk = function() {
   if (!exig.cndDispensada && !window.cancelamentoCertidaoPronta()) return false;
   if (exig.loteamentoFechado && !exig.obraAndamento && !(assoc && assoc.files && assoc.files[0])) return false;
   if (exig.webro && !(webro && webro.files && webro.files[0])) return false;
+  if (!window.cancelamentoIptuOk()) return false;
   return true;
+};
+
+/* 21/12/2026: cancelamento pela NEX, sem restituição, com CPD (certidão positiva): a empresa paga o IPTU. A tela
+   pede o boleto e o extrato da dívida, lê valor e vencimento do boleto e acha a prefeitura e o plano de IPTU; no
+   cancelamento o Integra cria o título a pagar no Sienge (js/cobranca/iptu-cancelamento.js). */
+window.cancelamentoCertidaoClasse = function() {
+  const leitura = window._cancelLeitura || {};
+  const c = leitura.cnd && leitura.cnd.classe;
+  if (c && c.certidao) return c;
+  const x = leitura.certidao && leitura.certidao.classe;
+  return x && x.certidao ? x : null;
+};
+window.cancelamentoIptuPede = function() {
+  const aval = window._cancelAvaliacao || {};
+  const classe = window.cancelamentoCertidaoClasse();
+  return !!(aval.nexCumprida && classe && (classe.tipo === "cpd" || classe.tipo === "cpen") && window.IptuCancelamento);
+};
+window.cancelamentoIptuLer = function() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el : null; };
+  const arq = (id) => { const el = v(id); return el && el.files && el.files[0] ? el.files[0] : null; };
+  const valorTxt = String((v("cancel-iptu-valor") || {}).value || "").trim();
+  const valor = /,/.test(valorTxt) ? Number(valorTxt.replace(/\./g, "").replace(",", ".")) : Number(valorTxt);
+  const cred = v("cancel-iptu-credor");
+  const plano = v("cancel-iptu-plano");
+  return {
+    boleto: arq("cancel-iptu-boleto"),
+    extrato: arq("cancel-iptu-extrato"),
+    valor: Number.isFinite(valor) ? Math.round(valor * 100) / 100 : 0,
+    vencimento: String((v("cancel-iptu-venc") || {}).value || "").slice(0, 10),
+    credorId: cred ? String(cred.value || "") : "",
+    credorNome: cred && cred.selectedOptions && cred.selectedOptions[0] ? cred.selectedOptions[0].textContent : "",
+    planoId: plano ? String(plano.value || "") : ""
+  };
+};
+window.cancelamentoIptuOk = function() {
+  if (!window.cancelamentoIptuPede()) return true;
+  if (!document.getElementById("cancel-iptu-boleto")) return false;
+  const d = window.cancelamentoIptuLer();
+  return !!(d.boleto && d.extrato && d.valor > 0 && /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento) && d.credorId && d.planoId);
+};
+window.cancelamentoIptuAtualizar = async function() {
+  const box = document.getElementById("cancel-iptu-box");
+  if (!box) return;
+  if (!window.cancelamentoIptuPede()) { box.innerHTML = ""; return; }
+  if (document.getElementById("cancel-iptu-boleto")) return;
+  const client = window._cancelClienteDoc || {};
+  const resumo = (window._cancelAvaliacao || {}).resumo || {};
+  const esc = window.cancelContratoEsc;
+  const inp = "width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-size:0.85rem;";
+  const lab = "display:block;font-size:0.8rem;font-weight:700;color:#0f172a;margin:10px 0 4px;";
+  box.innerHTML = `<div style="margin-top:12px;padding:12px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;">
+    <p style="margin:0 0 4px;font-size:0.86rem;font-weight:800;color:#9a3412;">IPTU a pagar pela empresa</p>
+    <p style="margin:0;font-size:0.78rem;color:#7c2d12;line-height:1.45;">A certidão é positiva (CPD) e o cliente não tem restituição. No cancelamento o Integra cria o título a pagar de IPTU no Sienge (documento IPTU, rateio da parametrização de parceiros, unidade, Tesouraria) e anexa a CPD, o boleto, o extrato, o cálculo da restituição com o IPTU, a NEX enviada e o AR digital.</p>
+    <label style="${lab}">Boleto do IPTU (PDF)</label>
+    <input type="file" id="cancel-iptu-boleto" accept=".pdf,application/pdf" onchange="window.cancelamentoIptuAoAnexarBoleto()" style="${inp}border-style:dashed;">
+    <p id="cancel-iptu-boleto-aviso" style="margin:4px 0 0;font-size:0.76rem;color:#64748b;"></p>
+    <label style="${lab}">Extrato da dívida do IPTU (PDF)</label>
+    <input type="file" id="cancel-iptu-extrato" accept=".pdf,application/pdf,image/*" onchange="window.cancelamentoLiberarSeguir()" style="${inp}border-style:dashed;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div><label style="${lab}">Valor do IPTU (R$)</label><input type="text" inputmode="decimal" id="cancel-iptu-valor" placeholder="0,00" oninput="window.cancelamentoLiberarSeguir()" style="${inp}"></div>
+      <div><label style="${lab}">Vencimento</label><input type="date" id="cancel-iptu-venc" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"></div>
+    </div>
+    <label style="${lab}">Credor (prefeitura)</label>
+    <select id="cancel-iptu-credor" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"><option value="">Procurando a prefeitura…</option></select>
+    <label style="${lab}">Plano financeiro</label>
+    <select id="cancel-iptu-plano" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"><option value="">Procurando o plano de IPTU…</option></select>
+    <p style="margin:8px 0 0;font-size:0.76rem;color:#64748b;">Título: ${esc(window.IptuCancelamento.descricao(client.costCenterId, client.unitName))}. Restituição do cliente: valor pago ${esc(window.cancelamentoDinheiro(resumo.pago))} − multa ${esc(window.cancelamentoDinheiro(resumo.multa))} − IPTU = zero.</p>
+  </div>`;
+  window.cancelamentoLiberarSeguir();
+  const IC = window.IptuCancelamento;
+  try {
+    const planos = await IC.planosIptu();
+    const sel = document.getElementById("cancel-iptu-plano");
+    if (sel) sel.innerHTML = planos.length
+      ? planos.map((p, i) => `<option value="${esc(p.id)}"${i === 0 ? " selected" : ""}>${esc(p.id + " · " + p.nome)}</option>`).join("")
+      : `<option value="">Nenhum plano ativo com IPTU no nome</option>`;
+  } catch (e) {
+    const sel = document.getElementById("cancel-iptu-plano");
+    if (sel) sel.innerHTML = `<option value="">Não li os planos do Sienge</option>`;
+  }
+  try {
+    const cc = String(client.costCenterId || "").split(",")[0].replace(/\D/g, "");
+    const ccObj = window.FollowupCndApp && FollowupCndApp.ccDe ? FollowupCndApp.ccDe(cc) : null;
+    const cidade = typeof window.extractCityFromCostCenter === "function" ? (window.extractCityFromCostCenter(cc, (ccObj && ccObj.name) || "") || "") : "";
+    const r = await IC.credoresPrefeitura(cidade);
+    const sel = document.getElementById("cancel-iptu-credor");
+    if (sel) sel.innerHTML = `<option value="">${r.sugerido ? "Escolha o credor" : "Prefeitura de " + esc(cidade || "?") + " não encontrada: escolha o credor"}</option>` +
+      r.itens.map((c) => `<option value="${esc(c.id)}"${r.sugerido && r.sugerido.id === c.id ? " selected" : ""}>${esc(c.id + " · " + c.nome)}</option>`).join("");
+  } catch (e) {
+    const sel = document.getElementById("cancel-iptu-credor");
+    if (sel) sel.innerHTML = `<option value="">Não li os credores</option>`;
+  }
+  window.cancelamentoLiberarSeguir();
+};
+window.cancelamentoIptuAoAnexarBoleto = async function() {
+  const input = document.getElementById("cancel-iptu-boleto");
+  const aviso = document.getElementById("cancel-iptu-boleto-aviso");
+  const file = input && input.files && input.files[0];
+  window.cancelamentoLiberarSeguir();
+  if (!file || !window.FollowupCndApp || typeof FollowupCndApp.lerPdf !== "function") return;
+  if (aviso) { aviso.style.color = "#64748b"; aviso.textContent = "Lendo o boleto…"; }
+  let r = { valor: 0, vencimento: "" };
+  try { r = window.IptuCancelamento.lerBoletoTexto(await FollowupCndApp.lerPdf(file)); } catch (e) {}
+  const val = document.getElementById("cancel-iptu-valor");
+  const venc = document.getElementById("cancel-iptu-venc");
+  if (r.valor > 0 && val) val.value = r.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (r.vencimento && venc) venc.value = r.vencimento;
+  if (aviso) {
+    const ok = r.valor > 0 && r.vencimento;
+    aviso.style.color = ok ? "#105436" : "#9a3412";
+    aviso.textContent = ok ? "Valor e vencimento lidos do boleto (" + r.fonte + "). Confira." : "Não consegui ler " + (r.valor > 0 ? "o vencimento" : r.vencimento ? "o valor" : "valor e vencimento") + " do boleto. Preencha à mão.";
+  }
+  window.cancelamentoLiberarSeguir();
 };
 
 window.cancelamentoCertidaoPronta = function() {
@@ -10544,6 +10658,7 @@ window.cancelamentoAoAnexarCnd = async function() {
     window._cancelLeitura.cnd = null;
     window._cancelLeitura.certidao = null;
     if (box) box.innerHTML = "";
+    window.cancelamentoIptuAtualizar();
     window.cancelamentoLiberarSeguir();
     return;
   }
@@ -10563,6 +10678,7 @@ window.cancelamentoAoAnexarCnd = async function() {
   window._cancelLeitura.cnd = { status: "ok", classe: classe, nome: file.name };
   if (!classe.certidao) window.cancelamentoMostrarPedidoCertidao(classe);
   else if (box) box.innerHTML = `<p style="margin:8px 0 0;font-size:0.8rem;color:#105436;">Documento lido: ${window.cancelContratoEsc ? window.cancelContratoEsc(classe.rotulo || "certidão") : (classe.rotulo || "certidão")}.</p>`;
+  window.cancelamentoIptuAtualizar();
   window.cancelamentoLiberarSeguir();
 };
 
@@ -10599,6 +10715,7 @@ window.cancelamentoAoAnexarCertidao = async function() {
     aviso.style.color = "#105436";
     aviso.textContent = "Certidão reconhecida: " + (classe.rotulo || "certidão da prefeitura") + ".";
   }
+  window.cancelamentoIptuAtualizar();
   window.cancelamentoLiberarSeguir();
 };
 
@@ -10657,6 +10774,14 @@ window.cancelamentoGuardarDocsESeguir = function(customerId, saleId) {
     webro: webro && webro.files && webro.files[0] ? webro.files[0] : null,
     distrato: distratoArq && distratoArq.files && distratoArq.files[0] ? distratoArq.files[0] : null
   };
+  if (window.cancelamentoIptuPede()) {
+    const ip = window.cancelamentoIptuLer();
+    const leitura = window._cancelLeitura || {};
+    ip.cpd = leitura.cnd && leitura.cnd.classe && leitura.cnd.classe.certidao ? window._cancelDocs.cnd : window._cancelDocs.certidao;
+    window._cancelIptu = ip;
+  } else {
+    window._cancelIptu = null;
+  }
   window.fecharAvaliacaoCancelamento();
   window.abrirCancelamentoContrato(customerId, saleId);
 };
@@ -10742,8 +10867,10 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
       pode: pode.ok,
       via: pode.via,
       nexCumprida: !!nex,
+      resumo: { contrato: resumo.contrato, pago: resumo.pago, multa: resumo.multa, restituicao: resumo.restituicao },
       em: Date.now()
     };
+    window._cancelIptu = null;
     const pctNum = Math.round((Number(resumo.pctPago) || 0) * 100) / 100;
     const pct = pctNum.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
     const abaixo = resumo.contrato > 0.009 && pctNum < 10;
@@ -10780,7 +10907,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
           docsHtml += `<p style="margin:12px 0 0;font-size:0.82rem;color:#166534;background:#f0fdf4;border-radius:8px;padding:8px 10px;">CND dispensada: a obra do empreendimento ainda não terminou (previsão de término das obras para o cliente em ${window.cancelContratoEsc(fimBr)}, no Acompanhamento de obra).</p>`;
         } else {
           docsHtml += campoArquivo("cancel-cnd-file", "CND", "A certidão sobe no cadastro da unidade. Se o arquivo for extrato ou boleto, o sistema pede a certidão da prefeitura em PDF e confere o texto.");
-          docsHtml += `<div id="cancel-cnd-extra"></div>`;
+          docsHtml += `<div id="cancel-cnd-extra"></div><div id="cancel-iptu-box"></div>`;
         }
         if (exig.loteamentoFechado) {
           docsHtml += campoArquivo("cancel-assoc-file", "CND da associação", "Loteamento fechado. Anexe a CND da associação.");
@@ -11017,6 +11144,14 @@ window.enviarCancelamentoContrato = async function() {
         avisoFollow = " O follow-up da CND não gravou.";
       }
     }
+    // 21/12/2026: CPD com NEX e sem restituição: título a pagar de IPTU no Sienge, com os anexos.
+    if (window._cancelIptu && window.IptuCancelamento) {
+      window._cancelIptuJob = { client: client, contract: contract, data: data, iptu: window._cancelIptu, resumo: (aval && aval.resumo) || {}, estado: null };
+      const ok = await window.cancelamentoIptuExecutar("Contrato cancelado no Sienge." + avisoFollow);
+      if (!ok) return;
+      window.fecharCancelamentoContrato();
+      return;
+    }
     if (window.showToast) window.showToast("Contrato cancelado no Sienge." + avisoFollow, avisoFollow ? "warning" : "success");
     window.fecharCancelamentoContrato();
   } catch (e) {
@@ -11029,6 +11164,41 @@ window.enviarCancelamentoContrato = async function() {
       date: data
     });
     if (btn) btn.disabled = false;
+  }
+};
+
+/* Cria (ou retoma) o título a pagar de IPTU do cancelamento. Falhou: a tela fica aberta com "Tentar de novo";
+   o contrato já está cancelado e não é cancelado de novo. */
+window.cancelamentoIptuExecutar = async function(prefixo) {
+  const job = window._cancelIptuJob;
+  const aviso = document.getElementById("cancel-contrato-aviso");
+  const btn = document.getElementById("cancel-contrato-enviar");
+  if (!job) return true;
+  const diz = function(t) { if (aviso) { aviso.style.color = "#475569"; aviso.textContent = t; } };
+  if (btn) btn.disabled = true;
+  try {
+    job.estado = await window.IptuCancelamento.executar(job, diz);
+    const st = job.estado;
+    const faltas = st.faltas || [];
+    const txt = (prefixo ? prefixo + " " : "") + "Título a pagar de IPTU " + st.billId + " criado no Sienge." +
+      (st.avisos && st.avisos.length ? " " + st.avisos.join(" ") : "") +
+      (faltas.length ? " Faltou anexar: " + faltas.join("; ") + "." : "");
+    window.cancelContratoRegistrar(job.client, faltas.length ? "aviso" : "ok", "Título a pagar de IPTU " + st.billId + " criado para o título " + job.client.saleId + " (" + window.IptuCancelamento.descricao(job.client.costCenterId, job.client.unitName) + ", R$ " + Number(job.iptu.valor).toFixed(2) + ", vencimento " + job.iptu.vencimento + ", credor " + (job.iptu.credorNome || job.iptu.credorId) + ")." + (faltas.length ? " Faltou: " + faltas.join("; ") : ""), { billId: st.billId, rateio: st.rateio || [], faltas: faltas });
+    if (window.showToast) window.showToast(txt, faltas.length || (st.avisos && st.avisos.length) ? "warning" : "success");
+    if (faltas.length) {
+      if (aviso) { aviso.style.color = "#9a3412"; aviso.textContent = txt; }
+      if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo os anexos do IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }
+      return false;
+    }
+    window._cancelIptuJob = null;
+    return true;
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    const st = job.estado || {};
+    if (aviso) { aviso.style.color = "#b91c1c"; aviso.textContent = (prefixo ? prefixo + " " : "") + (st.billId ? "Título de IPTU " + st.billId + " criado, mas " : "O título a pagar de IPTU não foi criado: ") + msg; }
+    window.cancelContratoRegistrar(job.client, "erro", "Título a pagar de IPTU do título " + job.client.saleId + ": " + msg, { billId: st.billId || "" });
+    if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo o título de IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }
+    return false;
   }
 };
 
