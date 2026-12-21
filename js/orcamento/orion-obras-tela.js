@@ -331,8 +331,9 @@
       const f = r && r.fases && r.fases[0] ? r.fases[0].r : null;
       const c = (f && f.indicators) || {};
       const fase = (VA.fasesDe(doc) || [])[0] || {}, dt = fase.dates || {};
-      let base = null;
-      ["data_registro", "data_lancamento", "data_inicio_obras", "data_inicio_projetos", "data_inicio_aquisicao", "data_inicio_comercial", "data_inicio_mkt"].forEach((k) => { if (dt[k]) { const x = new Date(String(dt[k]).slice(0, 10) + "T12:00:00"); if (!isNaN(x) && (!base || x < base)) base = x; } });
+      // 21/12/2026: o mês 1 do fluxo é a data base do fluxo da viabilidade (a mesma do motor e da ficha da Visão Geral); sem ela, a data mais antiga
+      let base = /^\d{4}-\d{2}/.test(String(dt.data_base_fluxo || "")) ? new Date(String(dt.data_base_fluxo).slice(0, 7) + "-01T12:00:00") : null;
+      if (!base) ["data_registro", "data_lancamento", "data_inicio_obras", "data_inicio_projetos", "data_inicio_aquisicao", "data_inicio_comercial", "data_inicio_mkt"].forEach((k) => { if (dt[k]) { const x = new Date(String(dt[k]).slice(0, 10) + "T12:00:00"); if (!isNaN(x) && (!base || x < base)) base = x; } });
       const anual = {}, mensal = [];
       ((f && f.monthly_cashflow) || []).forEach((m, i) => {
         const dm = base ? new Date(base.getFullYear(), base.getMonth() + i, 1) : null;
