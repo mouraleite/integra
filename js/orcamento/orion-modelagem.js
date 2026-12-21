@@ -229,7 +229,7 @@
         corpo = `<div class="mf-card"><p>Nenhuma versão da modelagem gravada ainda.${this.ehAdmin() ? ' Clique em <b>Carregar pasta 0+12</b> e escolha a pasta <i>Time Controladoria - Documentos › 9-MODELAGEM › 2027 › 0+12</i> sincronizada no seu computador.' : ' Peça a um administrador para carregar a pasta da modelagem.'}</p></div>`;
       }
       el.innerHTML = `<div class="mf">
-        <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa (DFC, DRE e Balanço até 2055), lida dos arquivos da Controladoria. Os números são os dos arquivos; a tela não recalcula.</p></div></div>
+        <div class="mf-head"><div><h2>Modelagem Financeira</h2><p>Projeção plurianual por empresa até 2055. Resumo, DFC, Caixa projetado e Cenários são calculados pelo Integra (saldo do Sienge, DFC gerencial, carteira e viabilidades). DRE, Balanço e Premissas e checks ainda mostram a foto dos arquivos M_ carregados.</p></div></div>
         ${barra}${aviso}${estado}${corpo}</div>`;
       if (window.lucide) window.lucide.createIcons();
       if (window.MlSelectUnico && document.getElementById('mf-ent')) MlSelectUnico.bind('mf-ent', { onSelect: (id) => this.setEnt(id) });
