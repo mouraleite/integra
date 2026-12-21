@@ -39,9 +39,33 @@
         try { perc = window.OrionPercentuais ? await window.OrionPercentuais.versaoVigente() : null; } catch (e) { /* sem percentuais */ }
         if (perc) linhas.forEach((l) => { if (!l.percKey) l.percKey = this.acharPerc(l, perc.linhas); });
         this.viab = { pronto: true, docs, taxas: tax.itens || {}, linhas, versao: vin.versao || 0, gravado: !!gravados.length, calc: {}, estoque, perc };
-        linhas.forEach((l) => this.aplicarLancViab(l));
+        linhas.forEach((l) => { this.seguirFamilia(l); this.aplicarLancViab(l); });
       } catch (e) { this.viab = { pronto: true, erro: e.message || String(e) }; }
       this.render();
+    },
+    /** Família da viabilidade (a original e as versões/cenários criados dela, campo versao_de) e a última Aprovada
+     *  pela data de criação — a mesma regra do Acompanhamento de empreendimentos (21/12/2026). */
+    familiaViab(id) {
+      const docs = (this.viab && this.viab.docs) || [];
+      const d = id ? docs.find((x) => x._id === id) : null;
+      if (!d) return null;
+      const raiz = d.versao_de || d._id;
+      const membros = docs.filter((x) => x._id === raiz || x.versao_de === raiz);
+      const criada = (x) => String(x.created_at || x.criado_em || x.importado_em || x.atualizado_em || '');
+      const ap = membros.filter((x) => x.status === 'Aprovado').sort((x, y) => criada(y).localeCompare(criada(x)));
+      return { raiz, membros, ultima: ap[0] || null };
+    },
+    /** Linha não fixada segue sozinha a última versão Aprovada da família; a trocada fica marcada para o aviso da tela. */
+    seguirFamilia(l) {
+      l._trocou = null;
+      const f = this.familiaViab(l.viabId);
+      if (!f) return;
+      l.familia = f.raiz;
+      if (l.fixar || !f.ultima || f.ultima._id === l.viabId) return;
+      const antes = this.viab.docs.find((x) => x._id === l.viabId);
+      l._trocou = { de: antes ? antes.project_name : l.viabId, para: f.ultima.project_name };
+      l.viabId = f.ultima._id;
+      this.viab.sujo = true;
     },
     /** Lançamento gravado na própria viabilidade (Marcos Principais › Lançamento; com fases, a mais cedo), 'AAAA-MM'. */
     lancDaViab(id) {
@@ -182,7 +206,15 @@
       if (campo === 'pct') l.pct = Math.max(0, Math.min(100, Number(String(valor).replace(',', '.')) || 0)) / 100;
       else if (campo === 'ativo') l.ativo = !!valor;
       else if (campo === 'lanc') { l.lancDigitado = valor; this.aplicarLancViab(l); }
-      else { l[campo] = valor; if (campo === 'viabId') this.aplicarLancViab(l); }
+      else if (campo === 'fixar') { l.fixar = !!valor; if (!l.fixar) this.seguirFamilia(l); this.aplicarLancViab(l); }
+      else if (campo === 'viabId') {
+        // escolher à mão uma versão que não é a última aprovada da família fixa a linha nela
+        l.viabId = valor; l._trocou = null;
+        const f = this.familiaViab(valor);
+        l.familia = f ? f.raiz : '';
+        l.fixar = !!(f && f.ultima && f.ultima._id !== valor);
+        this.aplicarLancViab(l);
+      } else l[campo] = valor;
       this.viab.sujo = true; this.render();
     },
     async gravarViab() {
@@ -190,7 +222,8 @@
       if (!this.ehAdmin()) { st.msg = 'Só administrador grava os vínculos.'; this.render(); return; }
       try {
         const r = await window.OrionStore.ler('modelagem_viabilidades', []);
-        st.versao = await window.OrionStore.gravar('modelagem_viabilidades', st.linhas.map((l) => ({ cod: l.cod, emp: l.emp, nat: l.nat, modelo: l.modelo, pct: l.pct, ativo: !!l.ativo, lanc: l.lancDigitado != null ? l.lancDigitado : l.lanc, cc: l.cc, viabId: l.viabId || '', percKey: l.percKey || '' })), r.versao || 0);
+        st.versao = await window.OrionStore.gravar('modelagem_viabilidades', st.linhas.map((l) => ({ cod: l.cod, emp: l.emp, nat: l.nat, modelo: l.modelo, pct: l.pct, ativo: !!l.ativo, lanc: l.lancDigitado != null ? l.lancDigitado : l.lanc, cc: l.cc, viabId: l.viabId || '', percKey: l.percKey || '', familia: l.familia || '', fixar: !!l.fixar })), r.versao || 0);
+        st.linhas.forEach((l) => { l._trocou = null; });
         st.gravado = true; st.sujo = false; st.msg = 'Vínculos gravados.';
       } catch (e) { st.msg = 'Não foi possível gravar: ' + (e.message || e); }
       this.render();
@@ -212,7 +245,11 @@
         const r = l.viabId ? this.viabRes(l.viabId) : null;
         const vgv = y ? Object.values(y).reduce((s, o) => s + o.vgv, 0) : 0, fl = y ? Object.values(y).reduce((s, o) => s + o.fl, 0) : 0;
         return `<tr><td class="l"><b>${this.esc(l.emp)}</b><br><small>${this.esc(l.cod)} · cc ${this.esc(l.cc || '—')}</small></td>
-          <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'viabId',this.value)">${opV(l.viabId)}</select>${r && r.erro ? '<br><small class="mf-neg">' + this.esc(r.erro) + '</small>' : ''}</td>
+          <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'viabId',this.value)">${opV(l.viabId)}</select>${r && r.erro ? '<br><small class="mf-neg">' + this.esc(r.erro) + '</small>' : ''}${(() => {
+            const f = this.familiaViab(l.viabId); if (!f) return '';
+            const txt = l.fixar ? 'fixada nesta versão' : f.ultima ? 'segue a última versão aprovada' : 'família sem versão aprovada: fica a escolhida';
+            return `<br><small class="${l._trocou ? 'mf-dif' : ''}">${l._trocou ? '<b>versão nova entrou sozinha</b> · ' : ''}${txt} · ${f.membros.length} na família</small>${adm ? `<br><label style="font-size:12px"><input type="checkbox" ${l.fixar ? 'checked' : ''} onchange="OrionModelagemApp.setViab(${i},'fixar',this.checked)"> fixar esta versão</label>` : ''}`;
+          })()}</td>
           <td class="l"><select class="idx-select mfv-sel" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'modelo',this.value)">${opE(l.modelo)}</select></td>
           <td class="l">${(() => { const pc = this.pctDe(l); const P = st.perc; const op = P ? ['<option value="">— sem linha —</option>'].concat(P.linhas.map((y) => { const k = y.cod + '|' + y.projeto; return `<option value="${this.esc(k)}" ${k === l.percKey ? 'selected' : ''}>${this.esc(y.cod + ' · ' + y.projeto)}</option>`; })).join('') : ''; return `<b class="${pc.ok ? '' : 'mf-neg'}" title="${this.esc(pc.fonte)}">${(pc.p * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</b>${P ? `<br><select class="idx-select mfv-sel" style="min-width:200px" ${adm ? '' : 'disabled'} onchange="OrionModelagemApp.setViab(${i},'percKey',this.value)">${op}</select>` : '<br><small class="mf-neg">Percentuais não carregaram</small>'}`; })()}</td>
           <td>${l.lancFonte === 'viab' ? `<b>${this.esc(l.lanc.slice(5) + '/' + l.lanc.slice(0, 4))}</b><br><small>da viabilidade</small>` : `<input type="month" class="mfp-in" style="width:130px" ${adm ? '' : 'disabled'} value="${this.esc(l.lanc || '')}" onchange="OrionModelagemApp.setViab(${i},'lanc',this.value)"><br><small>viabilidade sem data de lançamento</small>`}</td>
@@ -226,9 +263,11 @@
         const lin = [['vgv', 'VGV vendido'], ['rec', 'Recebimentos'], ['cus', 'Custos e despesas (obra, terreno, comercial, adm.)'], ['imp', 'Impostos'], ['fun', 'Funding (entradas − custos − amortização)'], ['fl', 'Fluxo de caixa']];
         return `<tr class="mf-forte"><td class="l" colspan="${anos.length + 1}">${this.esc(o.nome)}</td></tr>` + lin.map(([k, t]) => `<tr class="${k === 'fl' ? 'mf-forte' : ''}"><td class="l" style="padding-left:16px">${t}</td>${anos.map((a) => { const x = o.a[a] ? (k === 'cus' || k === 'imp' ? -o.a[a][k] : o.a[a][k]) : 0; return `<td class="${x < 0 ? 'mf-neg' : ''}">${this.fv(x)}</td>`; }).join('')}</tr>`).join('');
       }).join('');
+      const trocas = st.linhas.filter((l) => l._trocou);
+      const aviso = trocas.length ? `<div class="mf-card" style="border-left:4px solid #e8a33d"><b>Versão nova de viabilidade já em uso na Modelagem:</b> ${trocas.map((l) => `${this.esc(l.emp)}: ${this.esc(l._trocou.de)} → <b>${this.esc(l._trocou.para)}</b>`).join(' · ')}. O caixa projetado e os cenários já usam a versão nova.${adm ? ' Grave os vínculos para guardar a troca.' : ''}</div>` : '';
       const fonte = st.gravado ? 'vínculos gravados no Integra' : 'proposta inicial (Cadastro do T_Viabilidades + viabilidade do Integra de nome mais parecido), ainda não gravada';
-      return `<div class="mf-card"><h3>Vendas novas pelas viabilidades do Integra</h3>
-        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa, que vem de Configurações › Percentuais dos empreendimentos (versão vigente): na Moura Leite, a parte dela dentro do empreendedor; numa SPE, a SPE inteira. O lançamento é a data de Lançamento gravada na própria viabilidade (Marcos Principais; com fases, a mais cedo), para não ficar diferente da viabilidade; o mês digitado só vale quando a viabilidade não tem essa data. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
+      return `${aviso}<div class="mf-card"><h3>Vendas novas pelas viabilidades do Integra</h3>
+        <p>Cada linha liga uma viabilidade do Integra (cenário base, 100% do projeto) a uma empresa do modelo. A linha segue sozinha a <b>última versão aprovada</b> da família da viabilidade (a original e as versões e cenários criados dela), como o Acompanhamento de empreendimentos; escolher outra versão à mão fixa a linha nela. O 1º mês com venda da viabilidade é posto no mês de lançamento, e o fluxo é multiplicado pelo % da empresa, que vem de Configurações › Percentuais dos empreendimentos (versão vigente): na Moura Leite, a parte dela dentro do empreendedor; numa SPE, a SPE inteira. O lançamento é a data de Lançamento gravada na própria viabilidade (Marcos Principais; com fases, a mais cedo), para não ficar diferente da viabilidade; o mês digitado só vale quando a viabilidade não tem essa data. Origem desta lista: <b>${fonte}</b>. Confira a viabilidade escolhida em cada linha${adm ? ' e grave' : ''}. Valores em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}.</p>
         ${adm ? `<p><button type="button" class="btn btn-primary mf-btn" ${st.sujo || !st.gravado ? '' : 'disabled'} onclick="OrionModelagemApp.gravarViab()"><i data-lucide="save"></i> Gravar vínculos</button> ${st.msg ? '<b>' + this.esc(st.msg) + '</b>' : ''}</p>` : ''}
         <div class="mf-scroll"><table class="cc-table mf-tab mfv-tab"><thead><tr><th class="l">Empreendimento (T_Viabilidades)</th><th class="l">Viabilidade do Integra</th><th class="l">Empresa do modelo</th><th class="l">% da empresa (Percentuais dos empreendimentos)</th><th>Lançamento</th><th>Ativo</th><th>VGV vendido</th><th>Fluxo de caixa total</th></tr></thead><tbody>${rowsCad || '<tr><td colspan="8">Nenhuma viabilidade ligada a esta empresa.</td></tr>'}</tbody></table></div></div>
         <div class="mf-card"><h3>Fluxo das vendas novas por empresa e ano</h3><p>Soma das viabilidades ativas, já com o % da empresa. Saídas com sinal negativo.</p>
