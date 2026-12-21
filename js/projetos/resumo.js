@@ -133,7 +133,7 @@
     const idt = fin && fin.I > 0 ? fin.Y / fin.I : null;
     const novo = velocimetro('Tendência calculada (IDT)', Number.isFinite(idt) ? idt * 100 : null, idt, 100, '#e08a4f',
       aviso || 'Tendência ÷ orçado (marcador em 100%), pelos títulos e medições do Sienge até o fim do mês de referência.');
-    novo.classList.add('resumo-idt', 'resumo-so-interno');
+    novo.classList.add('resumo-idt');
     antigo.replaceWith(novo);
     aplicarModo();
   }
@@ -267,8 +267,8 @@
     gantt.append(grade);
   }
 
-  // Análise: a tela completa. Diretoria: faixa com obra e mês no topo. Parceiro: sem informações financeiras,
-  // IDC e IDT; com Observação e Plano de ação da lista InformacoesParceiros (como o Power BI).
+  // Análise: a tela completa. Diretoria: faixa com obra e mês no topo. Parceiro: sem informações financeiras
+  // (IDP e IDT ficam); com Observação e Plano de ação da lista InformacoesParceiros.
   function aplicarModo() {
     const m = modo();
     faixa.hidden = m === 'analise';
@@ -491,7 +491,7 @@
           'Medido no Sienge × previsto ' + (cfg.referenciaMedicao ? 'até a data da medição do mês' : 'até o fim do mês de referência') + ' pelo planejamento (marcador).'),
         velocimetro('Tendência calculada (IDT)', null, null, null, '#e08a4f', 'Calculando…')
       );
-      velocimetros.children[1].classList.add('resumo-idt', 'resumo-so-interno');
+      velocimetros.children[1].classList.add('resumo-idt');
       carregarOrcamento(id, atual, { ate: fim, medidas: ultima?.itens ? medicoes.measured : undefined });
       carregarAnotacoes(id, mes, atual);
 

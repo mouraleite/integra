@@ -13603,19 +13603,20 @@ div.cem-previa { white-space: normal; }
 .resumo-notas { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: stretch; }
 .resumo-notas[hidden] { display: none; }
 .resumo-notas > .resumo-card { margin: 0; }
-/* Parceiro (21/12/2026): duas colunas. Esquerda: Informações gerais (na altura do IDP), Observação e Plano de ação.
-   Direita: IDP e, embaixo, Atividades realizadas na altura de Observação + Plano de ação, com rolagem por dentro. */
+/* Parceiro (21/12/2026): esquerda Informações gerais (na altura do IDP), Observação e Plano de ação, um embaixo do
+   outro; meio IDP sobre IDT; direita Atividades realizadas na altura do conjunto, com rolagem por dentro. */
 @media (min-width: 1151px) {
   .resumo-modo-parceiro .resumo-grade-topo {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(16rem, 1fr) minmax(14rem, 0.95fr) minmax(18rem, 1.15fr);
     grid-template-rows: auto auto auto;
-    grid-template-areas: "gerais idp" "obs real" "plano real";
+    grid-template-areas: "gerais idp real" "obs idt real" "plano idt real";
     align-items: stretch;
   }
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna,
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-notas:not([hidden]) { display: contents; }
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:first-child > .resumo-card:first-child { grid-area: gerais; }
   .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card:first-child { grid-area: idp; }
+  .resumo-modo-parceiro .resumo-grade-topo > .resumo-coluna:nth-child(2) > .resumo-card:nth-child(2) { grid-area: idt; }
   .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card { grid-area: real; height: auto; }
   .resumo-modo-parceiro .resumo-grade-topo > section.resumo-card .resumo-scroll { flex: 1 1 0; contain: size; min-height: 8rem; }
   .resumo-modo-parceiro .resumo-notas > .resumo-card:first-child { grid-area: obs; }
