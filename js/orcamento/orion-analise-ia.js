@@ -44,7 +44,16 @@
     },
 
     /* ---------------- Contexto da tela (só agregados, R$ mil) ---------------- */
+    /** Contexto no recorte das abas (áreas e produtos escolhidos, 21/12/2026): os números do IntegrA são os da tela. */
     contexto() {
+      const A = this.app();
+      if (A && A.dados && !A.carregando && !A._escopo && A.abaN !== "livre" && typeof A.dadosSel === "function") {
+        const s = A.dadosSel();
+        if (s && s !== A.dados) return A.comDados(s, () => this.contextoBase());
+      }
+      return this.contextoBase();
+    },
+    contextoBase() {
       const A = this.app();
       if (!A || !A.dados || A.carregando) return null;
       const a = A.montar(), C = A.C(), d = A.dados, mld = A.visao === "consolidada", k = A.perK();
@@ -123,7 +132,10 @@
         comparar_com_ano_anterior: D.comA ? Number(A.ano) - 1 : "desligado",
         grupos_da_visao_dfc: "04 Custos, 05 Despesas e 01.04 Distratos",
         planos_filtrados: ok(A.planos).map((id) => ((nomesPl.find((p) => p.id === id) || { label: id }).label)),
-        diretorias: ok(A.diretorias), empresas: ok(A.empresas), empreendimentos: ok(A.ccs)
+        diretorias: ok(A.diretorias), empresas: ok(A.empresas), empreendimentos: ok(A.ccs),
+        // filtro Produto das abas (21/12/2026): os números são só destes centros; os centros gerais da área ficam fora
+        recorte_da_tela: A.nomeAreasTela ? A.nomeAreasTela() || undefined : undefined,
+        produtos: A.prodAtivo && A.prodAtivo() ? ok(A.prodSel).map((id) => `${id} - ${A.nomeProd(id)}`) : undefined
       };
       return {
         tela: "Orçamento › Acompanhamento por área",

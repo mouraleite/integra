@@ -314,6 +314,7 @@ function criarOrionAnalise(cfg) {
     this.ano = String(a); this.versao = ""; this.corte = null;
     if (cfg.grupoPermitido) {
       this.anos = [this.ano]; this.versaoA = "";
+      this.prodSel = []; this.prodBusca = ""; // filtro Produto: os produtos mudam de um ano para outro (21/12/2026)
       // ano sem forecast (ex.: ano futuro): volta para o Orçado
       if (!this.temForecast()) this.modoA = "orcado";
     }

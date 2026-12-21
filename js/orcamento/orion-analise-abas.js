@@ -14,7 +14,7 @@
   const ehObra = (nome) => /\bobras?\b/i.test(String(nome || ""));
 
   Object.assign(A, {
-    abaN: "resumo", mesQuebra: "empresa", fcQuebra: "empresa", areaAb: {}, areasSel: [], areasAberto: false, areasBusca: "", mesSemPg: false, ordCentros: "desvio", ordTab: {}, fcSel: "", fcComp: "orcado", areaAberta: "", empAbertas: {}, ctAbertos: {},
+    abaN: "resumo", mesQuebra: "empresa", fcQuebra: "empresa", areaAb: {}, areasSel: [], areasAberto: false, areasBusca: "", prodSel: [], prodAberto: false, prodBusca: "", mesSemPg: false, ordCentros: "desvio", ordTab: {}, fcSel: "", fcComp: "orcado", areaAberta: "", empAbertas: {}, ctAbertos: {},
 
     /* ---------------- regras da tela nova ---------------- */
     podeLivre() {
@@ -266,7 +266,9 @@
       const ant = d.antFech && d.antFech.porDept;
       return d.areasTodas.filter((ar) => ar.n && (k(ar.n.orcAno) || k(ar.n.pagoAte) || k(ar.n.fc) || (ant && (ant[ar.id] || []).length))).slice().sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR"));
     },
-    dadosSel() {
+    /** Recorte das abas: as áreas escolhidas e, por cima, os produtos escolhidos (filtro Produto, 21/12/2026). */
+    dadosSel() { return this.recorteProd(this.dadosSelAreas()); },
+    dadosSelAreas() {
       const d = this.dados && this.dados._orig || this.dados, sel = (this.areasSel || []).map(String);
       if (!d || !d.areasTodas || !sel.length) return d;
       const nenhuma = sel[0] === "__nenhum__";
@@ -299,6 +301,114 @@
       d._sel = { k: chave, antL: d.antL, dd };
       return dd;
     },
+    /* ---------- filtro Produto (pedido da Vanessa, plano aprovado pelo Marcelo em 21/12/2026) ----------
+       Produto = centro de custo do tipo Loteamento ou Incorporação (ehProduto). A lista traz cada centro-produto com valor
+       nas áreas escolhidas (orçado, realizado, forecast ou o ano anterior ao comparar); nada é agrupado pelo nome.
+       Vale nas abas, menos na Análise livre (que tem o filtro Empreendimento), e só de 2027 em diante: o orçado de 2026
+       foi dividido a partir do Corporativo, sem produto. Não lê nada de novo: filtra as linhas já lidas pelo centro. */
+    prodOk() { return Number(this.ano) >= 2027; },
+    prodAtivo() { return this.prodOk() && this.abaN !== "livre" && (this.prodSel || []).length > 0; },
+    prodLista() {
+      const s = this.dadosSelAreas();
+      if (!s || this.carregando) return null;
+      if (s._prodL && s._prodL.antL === s.antL) return s._prodL.l;
+      const b = this.comDados(s, () => this.baseAbas());
+      if (!b) return null;
+      const cmp = this.comAnt && !!s.antL;
+      const k = (v) => Math.abs(this.kR(v || 0)) >= 0.5;
+      const l = (b.o.a.produtos || []).map((x) => {
+        const n = this.comDados(s, () => this.nums(x, b.idxF[x.id]));
+        const id = String(x.codigo || String(x.id).split("|")[1] || "");
+        return { id, nome: String(x.nome || id), tem: !!n && (k(n.orcAno) || k(n.pagoAte) || k(n.fc) || (cmp && k(n.ant))) };
+      }).filter((x) => x.id && x.tem).sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR"));
+      s._prodL = { antL: s.antL, l };
+      return l;
+    },
+    nomeProd(id) { const x = (this.prodLista() || []).find((y) => y.id === String(id)); return x ? x.nome : (this.nomeCc(id) || String(id)); },
+    /** "Produto: X" / "Produtos: X e Y" / "N produtos" para títulos; "" sem filtro. */
+    rotProd(curto) {
+      if (!this.prodAtivo()) return "";
+      const s = (this.prodSel || []).filter((x) => x !== "__nenhum__");
+      if (!s.length) return "Nenhum produto";
+      if (s.length === 1) return "Produto: " + this.nomeProd(s[0]);
+      if (s.length === 2 && !curto) return `Produtos: ${this.nomeProd(s[0])} e ${this.nomeProd(s[1])}`;
+      return `${s.length} produtos`;
+    },
+    recorteProd(s) {
+      if (!s || !this.prodAtivo()) return s;
+      const sel = (this.prodSel || []).map(String), K = new Set(sel.filter((x) => x !== "__nenhum__"));
+      const chave = sel.join(",") + "|" + (s.antL ? "a" : "");
+      if (s._prod && s._prod.k === chave && s._prod.antL === s.antL) return s._prod.dd;
+      const okc = (x) => K.has(String(x && x.cc != null ? x.cc : "").replace(/\D/g, ""));
+      const fl = (l) => (Array.isArray(l) ? l.filter(okc) : l);
+      const porD = (m) => { if (!m) return m; const o = {}; Object.keys(m).forEach((k) => { o[k] = fl(m[k]); }); return o; };
+      const filtra = (dd) => Object.assign({}, dd, {
+        nfc: fl(dd.nfc), refL: fl(dd.refL), real: Object.assign({}, dd.real, { alocacoes: fl((dd.real || {}).alocacoes || []) }),
+        pagoL: fl(dd.pagoL), antL: fl(dd.antL), fcV: dd.fcV ? Object.assign({}, dd.fcV, { nfc: fl(dd.fcV.nfc) }) : dd.fcV,
+        antFech: dd.antFech ? Object.assign({}, dd.antFech, { total: fl(dd.antFech.total), porDept: porD(dd.antFech.porDept) }) : dd.antFech,
+        _ab: null, _sel: null, _prod: null, _prodL: null, _areasCmp: null, _okCc: okc
+      });
+      const orig = s._orig || s;
+      const base = filtra(s);
+      base._orig = orig;
+      // áreas do recorte com os números só dos produtos (Por área e quadro Áreas batem com o total)
+      const areas = (s.areasTodas || s.areas) ? (s.areasTodas || s.areas).map((ar) => {
+        const dd = filtra(ar.dd);
+        const t = this.comDados(dd, () => ({ o: this.comModo("orcado", () => this.montar().total), f: this.temForecast() ? this.comModo("forecast", () => this.montar().total) : null }));
+        return Object.assign({}, ar, { dd, o: t.o, f: t.f, n: this.nums(t.o, t.f) });
+      }) : null;
+      if (areas) { base.areasTodas = areas; base.areas = areas.filter((x) => x.n && (x.n.orcAno || x.n.pagoAte || x.n.fc)); }
+      const dd = Object.assign({}, base);
+      // versões do forecast: as linhas dos produtos em cada versão
+      Object.defineProperty(dd, "versoes", { configurable: true, get: () => {
+        const vs = s.versoes;
+        if (!vs) return undefined;
+        if (base._vs && base._vs.src === vs) return base._vs.l;
+        const out = vs.map((v) => {
+          if (!v.dd) return v;
+          const dv = Object.assign(filtra(v.dd), { areas: base.areas, areasTodas: base.areasTodas, _orig: orig });
+          const av = this.comDados(dv, () => this.comModo("forecast", () => this.montar()));
+          return Object.assign({}, v, { dd: dv, a: av, tot: this.comDados(dv, () => this.comModo("forecast", () => this.valPer(av.total, "fy", false))).n || 0, _pl: null, _areas: null });
+        });
+        base._vs = { src: vs, l: out };
+        return out;
+      } });
+      s._prod = { k: chave, antL: s.antL, dd };
+      return dd;
+    },
+    htmlProdSel() {
+      if (this.abaN === "livre") return "";
+      if (!this.prodOk()) return `<span class="oab-mini">Produto</span><span class="oab-fake" title="O orçado de ${this.esc(this.ano)} não é por produto: foi dividido a partir do Corporativo. O filtro Produto vale de 2027 em diante.">Todos os produtos</span>`;
+      const l = this.prodLista();
+      if (!l || !window.MlEmpresaFilter) return `<span class="oab-mini">Produto</span><span class="oab-fake">Todos os produtos</span>`;
+      if (!l.length) return `<span class="oab-mini">Produto</span><span class="oab-fake" title="Nenhum produto com valor nas áreas escolhidas">Sem produtos</span>`;
+      const sel = (this.prodSel || []).filter((x) => x !== "__nenhum__");
+      const html = window.MlEmpresaFilter.html({ id: NOME + "-prod", label: "Produto", items: l.map((x) => ({ id: x.id, label: x.nome })), keepOrder: true, selectedIds: this.prodSel.length ? this.prodSel : l.map((x) => x.id), open: !!this.prodAberto, query: this.prodBusca || "", emptyMeansAll: true, nouns: { singular: "produto", plural: "produtos", noMatch: "Nenhum produto com esse nome." } });
+      const txt = !this.prodSel.length ? "Todos os produtos" : this.prodSel[0] === "__nenhum__" ? "Nenhum produto" : sel.length === 1 ? this.nomeProd(sel[0]) : `${sel.length} produtos`;
+      return `<span class="oab-areas oab-prod" title="Filtra as abas pelos centros dos produtos escolhidos (loteamentos e incorporações)">${this.rotuloFiltro(html, txt)}</span>`;
+    },
+    ligarProdSel() {
+      const id = NOME + "-prod";
+      if (!window.MlEmpresaFilter || !document.getElementById(id)) return;
+      const todos = (this.prodLista() || []).map((x) => x.id);
+      const atuais = () => (this.prodSel.length ? this.prodSel.filter((x) => x !== "__nenhum__") : todos.slice());
+      const fixa = (l) => { this.prodSel = l.length >= todos.length ? [] : l; this.areaAb = {}; this.render(); };
+      window.MlEmpresaFilter.bind(id, {
+        toggleOpen: () => { this.prodAberto = !this.prodAberto; this.render(); },
+        close: () => { this.prodAberto = false; setTimeout(() => this.render(), 0); },
+        setQuery: (q) => { this.prodBusca = q; this.render(); if (this.focarBusca) this.focarBusca(id); },
+        toggleId: (x, on) => { const l = atuais().filter((y) => y !== String(x)); if (on) l.push(String(x)); fixa(l.length ? l : ["__nenhum__"]); },
+        selectAll: () => fixa(todos.slice()),
+        selectNone: () => fixa(["__nenhum__"])
+      });
+    },
+    limparProd() { this.prodSel = []; this.prodBusca = ""; this.render(); },
+    faixaProd() {
+      if (!this.prodAtivo()) return "";
+      const s = (this.prodSel || []).filter((x) => x !== "__nenhum__");
+      const nomes = s.length ? s.map((id) => this.esc(this.nomeProd(id))).join(" · ") : "nenhum produto marcado";
+      return `<div class="oab-fx"><b>Filtrado por produto:</b> ${nomes}. Os centros gerais da área (TIME, Corporativo…) ficam fora destes números. <a href="#" style="color:#1e3a8a;font-weight:600;margin-left:6px" onclick="${NOME}.limparProd();return false">Limpar filtro</a></div>`;
+    },
     /** Janela rápida aberta de fora do desenho (clique): com áreas escolhidas, roda no recorte. */
     noRecorte(fn) {
       const s = this._escopo ? null : this.dadosSel();
@@ -310,7 +420,7 @@
     htmlAreaLivre() { return this.abaN === "livre" ? this.htmlAreasSel() : null; },
     ligarAreaLivre() { if (this.abaN === "livre") this.ligarAreasSel(); },
     /** Nome das áreas escolhidas para os títulos (janela rápida e Análise livre); null = o de antes. */
-    nomeAreasTela() { return (this.areasSel || []).length ? this.nomeAreaRel() : null; },
+    nomeAreasTela() { return (this.areasSel || []).length || this.prodAtivo() ? this.nomeAreaRel() : null; },
     htmlAreasSel() {
       const perm = this.deptsPermitidos(), l = this.areasLista();
       const cad = ((this.cadDep && this.cadDep.departamentos) || []).filter((x) => x.ativo !== false && (!perm || perm.indexOf(String(x.id)) >= 0));
@@ -384,6 +494,7 @@
         const doDept = (x) => String(x.c.departamento ? x.c.departamento.id : "") === ar.id;
         const nfc = [];
         (RG.porLinha(ano) ? v.bruto : v.bruto.filter(doDept)).forEach((x) => nfc.push(...RG.filtra(ano, x.c, x.ls, [ar.id])));
+        if (d._okCc) { const f = nfc.filter(d._okCc); nfc.length = 0; nfc.push(...f); } // filtro Produto (21/12/2026)
         const dd = Object.assign({}, ar.dd, { nfc, fcV: v === d.versoes[0] ? null : { versao: v.desc, corte: v.kReal, nfc } });
         if (v === d.versoes[0]) dd.nfc = ar.dd.nfc;
         const t = this.comDados(dd, () => this.comModo("forecast", () => this.montar().total));
@@ -529,7 +640,7 @@
       const aA = Number(this.ano) - 1, lendoA = d && d._antLendo;
       const dicaA = d && d.antReuso && this.comAnt ? `${d.antReuso}. ` : "";
       const cmpSw = this.podeCmp() ? `<label class="moura-switch oaf-ant" style="margin-left:6px" title="${this.esc(dicaA)}Compara o orçado de ${this.esc(this.ano)} com ${aA}: pago até o último mês de ${aA} + o último forecast de ${aA} nos meses que faltam"><input type="checkbox" ${this.comAnt ? "checked" : ""} ${lendoA ? "disabled" : ""} onchange="${NOME}.setCmpAnt(this.checked)"><span class="moura-switch-track" aria-hidden="true"></span><span class="moura-switch-text">Comparar com ${aA}${lendoA ? ` · lendo ${d._antN || 1} de 3` : ""}</span></label>` : "";
-      return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="oab-mini">Ano</span><select onchange="${NOME}.setAno(this.value)">${this.anosLista().map((a) => op(a, a, this.ano)).join("")}</select>${areaSel}${cmpSw}<span class="oan-seg oaf-seg" style="margin-left:6px" title="Só muda a exibição dos valores, em todas as abas"><button type="button" class="${this.unid !== "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mil')">Mil</button><button type="button" class="${this.unid === "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mi')">Milhões</button></span>
+      return `<div class="oab-top"><b style="font-size:15px">Acompanhamento por área</b><span class="oab-mini">Ano</span><select onchange="${NOME}.setAno(this.value)">${this.anosLista().map((a) => op(a, a, this.ano)).join("")}</select>${areaSel}${this.htmlProdSel()}${cmpSw}<span class="oan-seg oaf-seg" style="margin-left:6px" title="Só muda a exibição dos valores, em todas as abas"><button type="button" class="${this.unid !== "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mil')">Mil</button><button type="button" class="${this.unid === "mi" ? "on" : ""}" onclick="${NOME}.setUnid('mi')">Milhões</button></span>
         ${d && !this.carregando && !d.incompleto && this.fotoAno(this.ano) ? `<span style="display:inline-block;padding:1px 8px;border-radius:9px;background:#dcfce7;color:#166534;font-size:11px;font-weight:700;white-space:nowrap" title="A divisão do orçado e do forecast por área é a da foto aprovada em Central da Controladoria › Divisão 2026 e 2027">orçado: foto de ${this.fotoAno(this.ano).data}</span>` : ""}${d && !this.carregando && d.incompleto ? `<span class="r" style="color:#b91c1c;font-weight:600" title="Os números de realizado desta leitura estão faltando: Realizado, Var. e % aparecem como –">Realizado incompleto: ${this.esc(d.incompleto)} · <a href="#" style="color:#b91c1c" onclick="${NOME}.atualizarTudo();return false">Tentar de novo</a></span>` : `<span class="r">${this.esc(info)}</span>`}${ia}<button type="button" class="btn btn-secondary" ${this.carregando ? "disabled" : ""} onclick="${NOME}.atualizarTudo()" title="Ler de novo">${this.carregando ? "Atualizando…" : "Atualizar"}</button></div>`;
     },
     /** Desenha as abas novas; false = Análise livre (a tela de antes desenha). */
@@ -550,9 +661,9 @@
           corpo = this.comDados(this.dadosSel(), () => this[f]()); // áreas escolhidas: o recorte, sem ler de novo
         } catch (e) { corpo = `<div class="oab-car" style="color:#991b1b">Não consegui montar esta aba: ${this.esc(e.message || String(e))}</div>`; console.error(e); }
       }
-      root.innerHTML = `<div class="oab">${this.topoAbas()}${this.barraAbas()}${this.faixaAnt()}${corpo}</div>`;
+      root.innerHTML = `<div class="oab">${this.topoAbas()}${this.barraAbas()}${this.faixaProd()}${this.faixaAnt()}${corpo}</div>`;
       if (window.lucide && lucide.createIcons) try { lucide.createIcons(); } catch (e) { /* ícones */ }
-      this.ligarAreasSel();
+      this.ligarAreasSel(); this.ligarProdSel();
       if (this.dados && !this.carregando) {
         if (!this.dados.areas && !this.dados._areasLendo && !this.dados.areasErro) setTimeout(() => this.carregarAreas(), 50);
         if (this.abaN === "forecast" && !this.dados.versoes && !this.dados._versLendo && !this.dados.versoesErro) setTimeout(() => this.carregarVersoes(), 50);
@@ -1092,7 +1203,8 @@
     relChave() { const s = (this.areasSel || []).filter((x) => x !== "__nenhum__"); return `orc-relatorio|${this.ano}|${s.length ? s.slice().sort().join(",") : this.dept || "TODOS"}`; },
     relLer() { try { return JSON.parse(localStorage.getItem(this.relChave()) || "null"); } catch (e) { return null; } },
     relGravar(r) { try { localStorage.setItem(this.relChave(), JSON.stringify(r)); } catch (e) { /* navegador sem espaço: segue sem rascunho */ } },
-    nomeAreaRel() {
+    nomeAreaRel() { const p = this.rotProd(true); return this.nomeAreaRelSo() + (p ? " · " + p : ""); },
+    nomeAreaRelSo() {
       // áreas escolhidas no seletor das abas (15/12/2026): o relatório lê só elas
       const s = (this.areasSel || []).filter((x) => x !== "__nenhum__"), nomeDe = (id) => ((this.cadDep && this.cadDep.departamentos || []).find((y) => String(y.id) === String(id)) || {}).nome || "Área";
       if (s.length === 1) return nomeDe(s[0]);
