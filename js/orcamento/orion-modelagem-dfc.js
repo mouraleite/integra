@@ -91,6 +91,24 @@
     somaAno(o, a) { let t = 0; Object.keys(o || {}).forEach((k) => { if (k.slice(0, 4) === String(a)) t += o[k] || 0; }); return t; }
   });
 
+  /** Resumo: caixa pelo Integra (mesma simulação), no alto; o quadro da planilha fica embaixo como foto. */
+  A.htmlResumoIntegra = function (v, d) {
+    const falta = this.faltaCaixa(v);
+    if (falta.erro) return `<div class="mf-card mf-erro">Caixa pelo Integra: ${this.esc(falta.erro)}</div>`;
+    if (falta.length) return `<div class="mf-card"><p><b>Montando o caixa pelo Integra: ${falta.join(' · ')}…</b></p></div>`;
+    const R = this.simularCaixa(v);
+    const fim = (X, a) => (X.saldo[a + '-12'] == null ? null : X.saldo[a + '-12']);
+    const td = (x) => `<td class="${x < 0 ? 'mf-neg' : ''}">${x == null ? '—' : this.fv(x)}</td>`;
+    const ents = (v.entidades || []).filter((e) => R[e.chave] && (!d || e.chave === d.chave));
+    const linhas = ents.map((e) => { const X = R[e.chave]; return `<tr ${d ? '' : `onclick="OrionModelagemApp.setEnt('${this.esc(e.chave)}')" style="cursor:pointer"`}><td class="l"><b>${this.esc(e.nome)}</b></td>${td(X.saldoIni)}${td(fim(X, 2027))}${td(fim(X, 2030))}${td(fim(X, 2035))}<td class="${X.menor.v < 0 ? 'mf-neg' : ''}">${this.fv(X.menor.v)} <small>${this.rotMes(X.menor.k)}</small></td><td>${X.negativos || '—'}</td></tr>`; }).join('');
+    return `<div class="mf-card"><h3>Caixa pelo Integra</h3><p>${this.esc(this.textoPonte())} 100% de cada empresa, em ${this.unid === 'mi' ? 'R$ milhões' : 'R$ mil'}. Menor caixa e meses negativos: da projeção (a partir de ${this.rotMes(this.ponte.kProj)}). O detalhe fica nas abas DFC e Caixa projetado.</p>
+      <div class="mf-scroll"><table class="cc-table mf-tab"><thead><tr><th class="l">Empresa</th><th>Saldo inicial</th><th>Caixa dez/27</th><th>Caixa dez/30</th><th>Caixa dez/35</th><th>Menor caixa</th><th>Meses c/ caixa negativo</th></tr></thead><tbody>${linhas}</tbody></table></div></div>
+      <p style="margin:12px 0 4px"><b>Foto da planilha M_ (${this.esc(v.nome || '')})</b>: números dos arquivos carregados, como estão.</p>`;
+  };
+  const oR = A.htmlResumo, oGe = A.htmlGeral;
+  if (typeof oR === 'function') A.htmlResumo = function (d) { return this.htmlResumoIntegra(this.versaoAtual(), d) + oR.call(this, d); };
+  if (typeof oGe === 'function') A.htmlGeral = function (v) { return this.htmlResumoIntegra(v, null) + oGe.call(this, v); };
+
   // a aba DFC (empresa e Visão geral) passa a ser a do Integra; a foto da planilha fica num botão
   const voltar = '<p><button type="button" class="btn btn-primary mf-btn" onclick="OrionModelagemApp.setDfcFoto(false)">‹ Voltar ao DFC do Integra</button> <b>Foto da planilha M_</b>: números dos arquivos carregados, como estão (não se atualizam).</p>';
   const oQ = A.htmlQuadro, oG = A.htmlGeralQuadro;
