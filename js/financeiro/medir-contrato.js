@@ -1,0 +1,864 @@
+/* Contas a Pagar > Título Via Medição > aba "Medir contrato".
+   Mede um contrato de suprimentos no Sienge a partir dos documentos do fornecedor (NF, boleto, fatura):
+   - lê os PDFs/XML no navegador (NotaFiscalCheck, BoletoCheck);
+   - valor a medir = valor da NF. Se o boleto vier menor, a diferença é retenção que o Fiscal lança na validação;
+   - vencimento = do boleto (linha digitável ou texto), senão o que a NF/fatura informa, senão digitado;
+   - fornecedor pelo CNPJ (GET /creditors?cnpj=), contratos dele (GET /supply-contracts/all), obras e itens do contrato
+     (GET /supply-contracts/buildings e /supply-contracts/items) e o que já foi medido (última medição, /measurements/items);
+   - grava com POST /supply-contracts/measurements e anexa os documentos (POST /supply-contracts/measurements/attachments).
+   Gravar exige o nível Editar da permissão Título Via Medição. */
+(function () {
+  const MedirContratoApp = {
+    st: null,
+    contratosCache: null, // lista de todos os contratos (carregada uma vez por sessão)
+    _seq: 0,
+
+    novo() {
+      return {
+        arquivos: [], // { id, file, nome, tipo, lendo, erro, dados }
+        cnpjFornecedor: "",
+        cnpjTomador: "",
+        credor: null, // { id, nome } | { erro }
+        buscandoCredor: false,
+        contratos: null,
+        contratosErro: "",
+        carregandoContratos: false,
+        contratoKey: "",
+        obras: null,
+        obraId: "",
+        itens: null,
+        itensErro: "",
+        carregandoItens: false,
+        ultima: null, // última medição do contrato na obra
+        itemKey: "",
+        valor: "",
+        valorOrigem: "",
+        vencimento: "",
+        vencOrigem: "",
+        dataMedicao: this.hoje(),
+        numeroNf: "",
+        emissaoNf: "",
+        valorBoleto: null,
+        gravando: false,
+        resultado: null,
+        erroGravar: ""
+      };
+    },
+
+    hoje() {
+      const d = new Date();
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    },
+
+    esc(v) {
+      return String(v == null ? "" : v)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    },
+
+    digits(v) { return String(v == null ? "" : v).replace(/\D/g, ""); },
+
+    num(v) {
+      if (window.NotaFiscalCheck && typeof NotaFiscalCheck.num === "function") return NotaFiscalCheck.num(v);
+      const n = Number(String(v || "").replace(/\./g, "").replace(",", "."));
+      return Number.isFinite(n) ? n : null;
+    },
+
+    moeda(v) {
+      const n = Number(v);
+      if (v == null || v === "" || !Number.isFinite(n)) return "—";
+      return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    },
+
+    qtd(v) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n.toLocaleString("pt-BR", { maximumFractionDigits: 4 }) : "—";
+    },
+
+    dataBr(v) {
+      const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return m ? m[3] + "/" + m[2] + "/" + m[1] : "—";
+    },
+
+    isoDeBr(v) {
+      const m = String(v || "").match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      return m ? m[3] + "-" + m[2] + "-" + m[1] : "";
+    },
+
+    docFmt(d) {
+      d = this.digits(d);
+      if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+      if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+      return d;
+    },
+
+    podeGravar() {
+      return typeof window.hasCrmPerm !== "function" || window.hasCrmPerm("sub_fin_cp_titulo_medicao_editar") === true;
+    },
+
+    async get(path, tentativas) {
+      if (typeof window.siengeFetchWithRetry !== "function") throw new Error("Conexão com o Sienge não carregada.");
+      return window.siengeFetchWithRetry(path, tentativas || 2);
+    },
+
+    baseSienge() {
+      return ((window.SIENGE_CONFIG && window.SIENGE_CONFIG.baseUrl) || "/api/sienge-proxy").replace(/\/$/, "");
+    },
+
+    async lerErro(res) {
+      let det = "";
+      try {
+        const j = await res.json();
+        det = (Array.isArray(j.userMessage) && j.userMessage.join(" ")) || j.clientMessage || j.developerMessage || j.message || j.error || "";
+        if (!det && Array.isArray(j.errors)) det = j.errors.map((e) => e.message).join(" ");
+      } catch (e) {}
+      return det || ("HTTP " + res.status);
+    },
+
+    async postJson(path, body) {
+      const headers = { Accept: "application/json", "Content-Type": "application/json" };
+      if (typeof window.getBasicAuthHeader === "function") headers.Authorization = window.getBasicAuthHeader();
+      const res = await fetch(this.baseSienge() + path, { method: "POST", headers, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(await this.lerErro(res));
+      try { return await res.json(); } catch (e) { return {}; }
+    },
+
+    async postArquivo(path, file) {
+      const fd = new FormData();
+      const nome = String(file.name || "documento.pdf");
+      fd.append("file", file, nome.length > 100 ? nome.slice(-100) : nome);
+      const headers = { Accept: "application/json" };
+      if (typeof window.getBasicAuthHeader === "function") headers.Authorization = window.getBasicAuthHeader();
+      const res = await fetch(this.baseSienge() + path, { method: "POST", headers, body: fd });
+      if (!res.ok) throw new Error(await this.lerErro(res));
+    },
+
+    /* ---------- Leitura dos documentos ---------- */
+
+    async adicionarArquivos(lista) {
+      const s = this.st;
+      s.resultado = null;
+      s.erroGravar = "";
+      Array.from(lista || []).forEach((file) => {
+        s.arquivos.push({ id: "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), file, nome: file.name, tipo: "", lendo: true, erro: "", dados: null });
+      });
+      this.render();
+      for (const a of s.arquivos.filter((x) => x.lendo)) {
+        try {
+          a.dados = await this.lerArquivo(a.file);
+          a.tipo = a.dados.tipo;
+        } catch (e) {
+          a.erro = (e && e.message) || "não consegui ler o arquivo";
+          a.tipo = a.tipo || "outro";
+        }
+        a.lendo = false;
+        this.render();
+      }
+      this.consolidar();
+    },
+
+    async lerArquivo(file) {
+      const nome = String(file.name || "").toLowerCase();
+      const buf = await file.arrayBuffer();
+      const inicio = new TextDecoder("latin1").decode(new Uint8Array(buf.slice(0, 64))).trim();
+      if (/\.xml$/.test(nome) || /^<\?xml|^</.test(inicio)) {
+        const xml = new TextDecoder("utf-8").decode(new Uint8Array(buf));
+        const n = window.NotaFiscalCheck ? NotaFiscalCheck.lerXml(xml) : null;
+        if (!n) throw new Error("XML sem nota fiscal reconhecida");
+        const emissao = (xml.match(/<(?:\w+:)?(?:dhEmi|dEmi|DataEmissao|dhProc)>(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
+        return {
+          tipo: "nf",
+          valor: n.valorServico || n.liquido || null,
+          numero: n.numero || "",
+          emissao,
+          cnpjFornecedor: n.cnpjPrestador || "",
+          cnpjTomador: n.cnpjTomador || "",
+          vencimento: ""
+        };
+      }
+      if (!/^%PDF/.test(inicio)) throw new Error("só leio PDF ou XML; o arquivo vai como anexo e os dados podem ser digitados");
+      if (!window.NotaFiscalCheck) throw new Error("leitor de nota fiscal indisponível");
+      const itens = await NotaFiscalCheck.itensDoPdf(buf);
+      const texto = NotaFiscalCheck.textoPdf(itens);
+      if (!texto.trim()) throw new Error("PDF sem texto (imagem digitalizada): informe os dados à mão");
+      const tipo = this.tipoDoTexto(texto);
+      if (tipo === "boleto") return this.lerBoleto(texto);
+      if (tipo === "nf") return this.lerNf(itens, texto);
+      return this.lerFatura(texto);
+    },
+
+    tipoDoTexto(t) {
+      const temLinha = window.BoletoCheck && BoletoCheck.codigosNoTexto(t).some((c) => c.length === 47 || c.length === 44 && c[0] !== "8");
+      const pareceBoleto = /nosso n[uú]mero/i.test(t) && /benefici[aá]rio|cedente/i.test(t) && /vencimento/i.test(t);
+      if (temLinha || pareceBoleto) return "boleto";
+      if (/nfs-?e|danfe|danfse|nota fiscal (eletr[oô]nica|de servi[cç])|chave de acesso/i.test(t)) return "nf";
+      return "fatura";
+    },
+
+    /* Linha digitável (47) ou código de barras (44): fator de vencimento e valor. */
+    lerLinha(texto) {
+      if (!window.BoletoCheck) return null;
+      for (const c of BoletoCheck.codigosNoTexto(texto)) {
+        let fator = "";
+        let valor = "";
+        if (c.length === 47) { fator = c.slice(33, 37); valor = c.slice(37, 47); }
+        else if (c.length === 44 && c[0] !== "8") { fator = c.slice(5, 9); valor = c.slice(9, 19); }
+        else continue;
+        const venc = Number(fator) ? BoletoCheck.dataDoFator(fator, this.hoje()) : "";
+        return { vencimento: venc, valor: Number(valor) / 100 };
+      }
+      return null;
+    },
+
+    dataPerto(texto, rotulo) {
+      const t = String(texto || "");
+      const depois = t.match(new RegExp("(?:" + rotulo + ")[^\\d]{0,40}(\\d{2}/\\d{2}/\\d{4})", "i"));
+      if (depois) return this.isoDeBr(depois[1]);
+      const antes = t.match(new RegExp("(\\d{2}/\\d{2}/\\d{4})\\s*\\n?\\s*(?:" + rotulo + ")", "i"));
+      return antes ? this.isoDeBr(antes[1]) : "";
+    },
+
+    lerBoleto(texto) {
+      const linha = this.lerLinha(texto);
+      const partes = NotaFiscalCheck.partesBoleto(texto);
+      const valorTexto = NotaFiscalCheck.valorAposRotulo(texto, /valor do documento/i);
+      // Boleto emitido por intermediador (Pagar.me, Stone...): o fornecedor aparece como sacador/avalista.
+      const sacador = NotaFiscalCheck.cnpjApos(texto, /sacador\s*\/?\s*avalista/i);
+      const nf = (texto.match(/nota\s*fiscal\s*:?\s*0*(\d{1,12})/i) || [])[1] || "";
+      return {
+        tipo: "boleto",
+        valor: (linha && linha.valor) || valorTexto || null,
+        vencimento: (linha && linha.vencimento) || this.dataPerto(texto, "data\\s*de\\s*vencimento|vencimento"),
+        cnpjFornecedor: sacador || partes.beneficiario || "",
+        cnpjBeneficiario: partes.beneficiario || "",
+        cnpjTomador: partes.pagador || "",
+        numero: nf
+      };
+    },
+
+    lerNf(itens, texto) {
+      const n = NotaFiscalCheck.lerPdfItens(itens) || {};
+      let valor = n.valorServico;
+      if (!(valor > 0.004)) valor = NotaFiscalCheck.valorDeclarado(texto, /valor total da nota|valor total dos produtos|valor total da nfs-?e/i);
+      if (!(valor > 0.004)) valor = n.liquido;
+      const numero = n.numero || (texto.match(/n[uú]mero(?: da nfs-?e| da nota)?\s*:?\s*\n?\s*(\d{1,12})\b/i) || [])[1] || "";
+      return {
+        tipo: "nf",
+        valor: valor > 0.004 ? valor : null,
+        numero: String(numero || "").replace(/^0+(?=\d)/, ""),
+        emissao: this.dataPerto(texto, "data\\s*(?:e\\s*hora\\s*)?da\\s*emiss[aã]o(?:\\s*da\\s*nfs-?e)?|emiss[aã]o"),
+        cnpjFornecedor: n.cnpjPrestador || NotaFiscalCheck.cnpjApos(texto, /emitente|prestador/i) || "",
+        cnpjTomador: n.cnpjTomador || NotaFiscalCheck.cnpjApos(texto, /tomador|destinat[aá]rio/i) || "",
+        vencimento: this.dataPerto(texto, "venc(?:imento|to)\\.?:?")
+      };
+    },
+
+    lerFatura(texto) {
+      const valor = NotaFiscalCheck.valorDeclarado(texto, /valor total|total a pagar|valor da fatura|total da fatura|valor a pagar/i);
+      const cnpjs = (texto.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/g) || []).map((c) => this.digits(c));
+      return {
+        tipo: "fatura",
+        valor: valor > 0.004 ? valor : null,
+        numero: (texto.match(/fatura\s*(?:n[º°o.]*|n[uú]mero)?\s*:?\s*(\d{1,12})/i) || [])[1] || "",
+        emissao: this.dataPerto(texto, "emiss[aã]o"),
+        cnpjFornecedor: cnpjs[0] || "",
+        cnpjTomador: cnpjs[1] || "",
+        vencimento: this.dataPerto(texto, "venc(?:imento|to)\\.?:?")
+      };
+    },
+
+    setTipo(id, tipo) {
+      const a = this.st.arquivos.find((x) => x.id === id);
+      if (!a) return;
+      a.tipo = tipo;
+      if (a.dados) a.dados.tipo = tipo;
+      this.consolidar();
+    },
+
+    removerArquivo(id) {
+      this.st.arquivos = this.st.arquivos.filter((x) => x.id !== id);
+      this.consolidar();
+    },
+
+    /* Junta o que foi lido: valor da NF (ou fatura), vencimento do boleto (ou da NF/fatura), fornecedor. */
+    consolidar() {
+      const s = this.st;
+      const lidos = s.arquivos.filter((a) => a.dados && !a.lendo);
+      const doTipo = (t) => lidos.filter((a) => a.tipo === t).map((a) => a.dados);
+      const nf = doTipo("nf")[0];
+      const fatura = doTipo("fatura")[0];
+      const boleto = doTipo("boleto")[0];
+      const fonteValor = nf || fatura;
+      if (!s.valorEditado) {
+        s.valor = fonteValor && fonteValor.valor ? fonteValor.valor.toFixed(2).replace(".", ",") : (boleto && boleto.valor ? boleto.valor.toFixed(2).replace(".", ",") : "");
+        s.valorOrigem = fonteValor && fonteValor.valor ? (nf ? "da nota fiscal" : "da fatura") : (boleto && boleto.valor ? "do boleto (sem NF)" : "");
+      }
+      s.valorBoleto = boleto && boleto.valor ? boleto.valor : null;
+      if (!s.vencEditado) {
+        const v = (boleto && boleto.vencimento) || (nf && nf.vencimento) || (fatura && fatura.vencimento) || "";
+        s.vencimento = v;
+        s.vencOrigem = v ? (boleto && boleto.vencimento ? "do boleto" : (nf && nf.vencimento ? "da nota fiscal" : "da fatura")) : "";
+      }
+      s.numeroNf = (nf && nf.numero) || (boleto && boleto.numero) || (fatura && fatura.numero) || "";
+      s.emissaoNf = (nf && nf.emissao) || (fatura && fatura.emissao) || "";
+      const cnpj = (nf && nf.cnpjFornecedor) || (fatura && fatura.cnpjFornecedor) || (boleto && boleto.cnpjFornecedor) || "";
+      s.cnpjTomador = (nf && nf.cnpjTomador) || (boleto && boleto.cnpjTomador) || (fatura && fatura.cnpjTomador) || "";
+      if (cnpj && this.digits(cnpj) !== this.digits(s.cnpjFornecedor) && !s.cnpjEditado) {
+        s.cnpjFornecedor = this.digits(cnpj);
+        this.buscarCredor();
+        return;
+      }
+      this.render();
+    },
+
+    /* ---------- Sienge: fornecedor, contratos, obras e itens ---------- */
+
+    async buscarCredor() {
+      const s = this.st;
+      const cnpj = this.digits(s.cnpjFornecedor);
+      s.credor = null;
+      s.contratos = null;
+      s.contratoKey = "";
+      s.obras = null;
+      s.itens = null;
+      if (cnpj.length !== 14 && cnpj.length !== 11) { this.render(); return; }
+      const seq = ++this._seq;
+      s.buscandoCredor = true;
+      this.render();
+      try {
+        const r = await this.get("/creditors?cnpj=" + cnpj + "&limit=5", 2);
+        const lista = (r && r.results) || (Array.isArray(r) ? r : []);
+        const c = lista.find((x) => this.digits(x.cnpj || x.cpf) === cnpj) || lista[0];
+        if (seq !== this._seq) return;
+        s.credor = c ? { id: c.id, nome: c.name || c.tradeName || "" } : { erro: "Nenhum credor com o CNPJ " + this.docFmt(cnpj) + " no Sienge." };
+      } catch (e) {
+        if (seq !== this._seq) return;
+        s.credor = { erro: "Não consegui buscar o credor: " + ((e && e.message) || e) };
+      }
+      s.buscandoCredor = false;
+      this.render();
+      if (s.credor && s.credor.id != null) this.carregarContratos(seq);
+    },
+
+    async todosContratos() {
+      if (this.contratosCache) return this.contratosCache;
+      const fim = new Date();
+      fim.setFullYear(fim.getFullYear() + 10);
+      const base = "/supply-contracts/all?contractStartDate=2000-01-01&contractEndDate=" + fim.toISOString().slice(0, 10) + "&limit=200";
+      const todos = [];
+      for (let p = 0; p < 40; p++) {
+        const r = await this.get(base + "&offset=" + todos.length, 2);
+        const linhas = (r && r.results) || [];
+        todos.push.apply(todos, linhas);
+        const total = Number(r && r.resultSetMetadata && r.resultSetMetadata.count) || 0;
+        if (!linhas.length || linhas.length < 200 || (total && todos.length >= total)) break;
+      }
+      this.contratosCache = todos;
+      return todos;
+    },
+
+    async carregarContratos(seq) {
+      const s = this.st;
+      s.carregandoContratos = true;
+      s.contratosErro = "";
+      this.render();
+      try {
+        const todos = await this.todosContratos();
+        if (seq !== this._seq) return;
+        const id = String(s.credor.id);
+        s.contratos = todos
+          .filter((c) => String(c.supplierId) === id)
+          .sort((a, b) => (Number(b.contractNumber) || 0) - (Number(a.contractNumber) || 0));
+      } catch (e) {
+        if (seq !== this._seq) return;
+        s.contratosErro = "Não consegui listar os contratos: " + ((e && e.message) || e);
+      }
+      s.carregandoContratos = false;
+      // Um só contrato ativo do fornecedor: já escolhe.
+      const ativos = (s.contratos || []).filter((c) => this.contratoUtil(c));
+      if (!s.contratoKey && ativos.length === 1) { this.escolherContrato(this.chaveContrato(ativos[0])); return; }
+      this.render();
+    },
+
+    chaveContrato(c) { return c.documentId + "|" + c.contractNumber; },
+
+    contratoUtil(c) {
+      return c && c.isAuthorized !== false && !String(c.statusApproval || "").toUpperCase().startsWith("D")
+        && !/encerr|cancel|rescind/i.test(String(c.status || ""));
+    },
+
+    contratoAtual() {
+      return (this.st.contratos || []).find((c) => this.chaveContrato(c) === this.st.contratoKey) || null;
+    },
+
+    async escolherContrato(key) {
+      const s = this.st;
+      s.contratoKey = key;
+      s.obras = null;
+      s.obraId = "";
+      s.itens = null;
+      s.ultima = null;
+      s.itemKey = "";
+      this.render();
+      const c = this.contratoAtual();
+      if (!c) return;
+      const seq = this._seq;
+      try {
+        const r = await this.get("/supply-contracts/buildings?documentId=" + encodeURIComponent(c.documentId)
+          + "&contractNumber=" + encodeURIComponent(c.contractNumber) + "&limit=200", 2);
+        if (seq !== this._seq || s.contratoKey !== key) return;
+        s.obras = (r && r.results) || [];
+      } catch (e) {
+        if (seq !== this._seq) return;
+        s.obras = [];
+        s.itensErro = "Não consegui ler as obras do contrato: " + ((e && e.message) || e);
+      }
+      if (s.obras.length === 1) { this.escolherObra(String(s.obras[0].buildingId)); return; }
+      this.render();
+    },
+
+    async escolherObra(id) {
+      const s = this.st;
+      s.obraId = id;
+      s.itens = null;
+      s.itensErro = "";
+      s.ultima = null;
+      s.itemKey = "";
+      s.carregandoItens = true;
+      this.render();
+      const c = this.contratoAtual();
+      const obra = (s.obras || []).find((o) => String(o.buildingId) === String(id));
+      if (!c || !obra) { s.carregandoItens = false; this.render(); return; }
+      const seq = this._seq;
+      const q = "documentId=" + encodeURIComponent(c.documentId) + "&contractNumber=" + encodeURIComponent(c.contractNumber)
+        + "&buildingId=" + encodeURIComponent(obra.buildingId);
+      try {
+        const unidades = (obra.constructUnits || []).length ? obra.constructUnits : [{ id: 1, name: "" }];
+        const itens = [];
+        for (const u of unidades) {
+          const r = await this.get("/supply-contracts/items?" + q + "&buildingUnitId=" + encodeURIComponent(u.id) + "&limit=200", 2);
+          ((r && r.results) || []).forEach((it) => {
+            const folha = it.resourceId != null || it.workItemId != null;
+            if (!folha) return;
+            itens.push(Object.assign({}, it, { buildingUnitId: Number(u.id), unidadeNome: u.name || "" }));
+          });
+        }
+        // O que já foi medido: acumulado da última medição + o medido nela.
+        const meds = [];
+        for (let p = 0; p < 10; p++) {
+          const r = await this.get("/supply-contracts/measurements/all?" + q + "&limit=200&offset=" + meds.length, 2);
+          const l = (r && r.results) || [];
+          meds.push.apply(meds, l);
+          if (l.length < 200) break;
+        }
+        const validas = meds.filter((m) => !String(m.statusApproval || "").toUpperCase().startsWith("D"));
+        const ultima = validas.sort((a, b) => (Number(b.measurementNumber) || 0) - (Number(a.measurementNumber) || 0))[0] || null;
+        const medido = {};
+        if (ultima) {
+          const r = await this.get("/supply-contracts/measurements/items?" + q + "&measurementNumber=" + encodeURIComponent(ultima.measurementNumber) + "&limit=200", 2);
+          ((r && r.results) || []).forEach((mi) => {
+            medido[mi.buildingUnitId + "|" + mi.itemId] = (Number(mi.cumulativeMeasuredQuantity) || 0) + (Number(mi.measuredQuantity) || 0);
+          });
+        }
+        if (seq !== this._seq || String(s.obraId) !== String(id)) return;
+        itens.forEach((it) => {
+          it.preco = (Number(it.laborPrice) || 0) + (Number(it.materialPrice) || 0);
+          it.jaMedido = medido[it.buildingUnitId + "|" + it.id] || 0;
+          it.saldo = (Number(it.quantity) || 0) - it.jaMedido;
+        });
+        s.itens = itens;
+        s.ultima = ultima;
+        s.medicoesObra = meds;
+        const comSaldo = itens.filter((it) => it.saldo > 0.00005 && it.preco > 0);
+        if (itens.length === 1) s.itemKey = this.chaveItem(itens[0]);
+        else if (comSaldo.length === 1) s.itemKey = this.chaveItem(comSaldo[0]);
+      } catch (e) {
+        if (seq !== this._seq) return;
+        s.itensErro = "Não consegui ler os itens do contrato: " + ((e && e.message) || e);
+      }
+      s.carregandoItens = false;
+      this.render();
+    },
+
+    chaveItem(it) { return it.buildingUnitId + "|" + it.id; },
+
+    itemAtual() {
+      return (this.st.itens || []).find((it) => this.chaveItem(it) === this.st.itemKey) || null;
+    },
+
+    /* Quantidade a medir = valor ÷ preço unitário do item (4 casas, como o Sienge). */
+    calculo() {
+      const s = this.st;
+      const it = this.itemAtual();
+      const valor = this.num(s.valor);
+      if (!it || !(valor > 0) || !(it.preco > 0)) return null;
+      const qtd = Math.round((valor / it.preco) * 10000) / 10000;
+      const valorMedido = Math.round(qtd * it.preco * 100) / 100;
+      return { it, valor, qtd, valorMedido, diferenca: Math.round((valorMedido - valor) * 100) / 100, passaSaldo: qtd > it.saldo + 0.00005 };
+    },
+
+    pendencias() {
+      const s = this.st;
+      const p = [];
+      const valor = this.num(s.valor);
+      if (!s.arquivos.length) p.push("Anexe a nota fiscal, o boleto ou a fatura.");
+      if (s.arquivos.some((a) => a.lendo)) p.push("Aguarde a leitura dos documentos.");
+      if (!s.credor || s.credor.id == null) p.push("Informe o CNPJ do fornecedor cadastrado no Sienge.");
+      if (!this.contratoAtual()) p.push("Escolha o contrato.");
+      else if (!s.obraId) p.push("Escolha a obra do contrato.");
+      else if (!this.itemAtual()) p.push("Escolha o item a medir.");
+      if (!(valor > 0)) p.push("Informe o valor a medir.");
+      if (!s.vencimento) p.push("Informe a data de vencimento.");
+      if (!s.dataMedicao) p.push("Informe a data da medição.");
+      if (s.vencimento && s.dataMedicao && s.vencimento < s.dataMedicao) p.push("O vencimento não pode ser antes da data da medição.");
+      const it = this.itemAtual();
+      if (it && !(it.preco > 0)) p.push("O item escolhido não tem preço unitário no contrato.");
+      return p;
+    },
+
+    avisos() {
+      const s = this.st;
+      const a = [];
+      const valor = this.num(s.valor);
+      if (s.valorBoleto != null && valor > 0 && Math.abs(s.valorBoleto - valor) >= 0.01) {
+        const dif = Math.round((valor - s.valorBoleto) * 100) / 100;
+        a.push(dif > 0
+          ? "O boleto (" + this.moeda(s.valorBoleto) + ") é " + this.moeda(dif) + " menor que a NF. A medição vai pelo valor da NF; a diferença é retenção de imposto que o Fiscal lança na validação."
+          : "O boleto (" + this.moeda(s.valorBoleto) + ") é " + this.moeda(-dif) + " maior que a NF. A medição vai pelo valor da NF; confira o boleto com o fornecedor.");
+      }
+      if (s.ultima) {
+        if (s.ultima.measurementDate && s.dataMedicao && String(s.ultima.measurementDate).slice(0, 10) > s.dataMedicao) {
+          a.push("A última medição desta obra (nº " + s.ultima.measurementNumber + ") é de " + this.dataBr(s.ultima.measurementDate) + ": o Sienge não aceita medição com data anterior.");
+        }
+        if (s.ultima.authorized === false) a.push("A medição nº " + s.ultima.measurementNumber + " ainda aguarda autorização. O Sienge pode recusar uma nova medição enquanto a anterior não for finalizada.");
+      }
+      const calc = this.calculo();
+      if (calc && calc.passaSaldo) a.push("O valor passa do saldo do item no contrato (" + this.qtd(calc.it.saldo) + " " + (calc.it.unitOfMeasure || "") + "). O Sienge só aceita se o contrato permitir medir acima do contratado.");
+      if (calc && Math.abs(calc.diferenca) >= 0.01) a.push("Com o preço unitário do item, a quantidade " + this.qtd(calc.qtd) + " dá " + this.moeda(calc.valorMedido) + " (" + this.moeda(calc.diferenca) + " de arredondamento).");
+      const dup = this.duplicada();
+      if (dup) a.push("Já existe a medição nº " + dup.measurementNumber + " deste contrato com o mesmo vencimento (" + this.dataBr(dup.dueDate) + ") e o mesmo valor. Confira se esta NF já não foi medida.");
+      return a;
+    },
+
+    duplicada() {
+      const s = this.st;
+      const calc = this.calculo();
+      if (!calc || !s.medicoesObra) return null;
+      return s.medicoesObra.find((m) => !String(m.statusApproval || "").toUpperCase().startsWith("D")
+        && String(m.dueDate || "").slice(0, 10) === s.vencimento
+        && Math.abs((Number(m.totalLaborValue) || 0) + (Number(m.totalMaterialValue) || 0) - calc.valorMedido) < 0.01) || null;
+    },
+
+    observacao() {
+      const s = this.st;
+      const partes = [];
+      if (s.numeroNf) partes.push("NF " + s.numeroNf + (s.emissaoNf ? " de " + this.dataBr(s.emissaoNf) : ""));
+      const valor = this.num(s.valor);
+      if (s.valorBoleto != null && valor > 0 && s.valorBoleto < valor - 0.009) {
+        partes.push("boleto " + this.moeda(s.valorBoleto) + " (diferença " + this.moeda(valor - s.valorBoleto) + " = retenção a lançar pelo Fiscal)");
+      }
+      const quem = window.currentUser || (window.AppState && AppState.currentUser && AppState.currentUser.name) || "";
+      partes.push("medição lançada pelo Integra" + (quem ? " por " + quem : ""));
+      return partes.join(" · ").slice(0, 480);
+    },
+
+    /* ---------- Gravação ---------- */
+
+    async medir() {
+      const s = this.st;
+      if (s.gravando || !this.podeGravar()) return;
+      const pend = this.pendencias();
+      if (pend.length) return;
+      const c = this.contratoAtual();
+      const calc = this.calculo();
+      const obra = (s.obras || []).find((o) => String(o.buildingId) === String(s.obraId));
+      const msg = "Criar a medição no Sienge?\n\n"
+        + "Contrato: " + c.documentId + " " + c.contractNumber + " (" + (s.credor.nome || "") + ")\n"
+        + "Obra: " + obra.buildingId + " - " + (obra.buildingName || obra.name || "") + "\n"
+        + "Item: " + (calc.it.description || calc.it.id) + "\n"
+        + "Quantidade: " + this.qtd(calc.qtd) + " " + (calc.it.unitOfMeasure || "") + " = " + this.moeda(calc.valorMedido) + "\n"
+        + "Data da medição: " + this.dataBr(s.dataMedicao) + " · Vencimento: " + this.dataBr(s.vencimento) + "\n"
+        + "Anexos: " + s.arquivos.length + " documento(s)"
+        + (this.duplicada() ? "\n\nATENÇÃO: já existe medição com o mesmo valor e vencimento." : "");
+      if (!window.confirm(msg)) return;
+      s.gravando = true;
+      s.erroGravar = "";
+      this.render();
+      const q = "documentId=" + encodeURIComponent(c.documentId) + "&contractNumber=" + encodeURIComponent(c.contractNumber)
+        + "&buildingId=" + encodeURIComponent(obra.buildingId);
+      let criada;
+      try {
+        criada = await this.postJson("/supply-contracts/measurements?" + q, {
+          measurementDate: s.dataMedicao,
+          dueDate: s.vencimento,
+          notes: this.observacao(),
+          items: [{ buildingUnitId: calc.it.buildingUnitId, itemId: calc.it.id, measuredQuantity: calc.qtd }]
+        });
+      } catch (e) {
+        s.gravando = false;
+        s.erroGravar = "O Sienge recusou a medição: " + ((e && e.message) || e);
+        this.render();
+        return;
+      }
+      let numero = criada && criada.measurementNumber;
+      if (numero == null) {
+        // Sem o número na resposta: procura a medição recém-criada.
+        try {
+          const r = await this.get("/supply-contracts/measurements/all?" + q + "&limit=200", 2);
+          const l = ((r && r.results) || []).sort((a, b) => (Number(b.measurementNumber) || 0) - (Number(a.measurementNumber) || 0));
+          numero = l[0] && l[0].measurementNumber;
+        } catch (e) {}
+      }
+      const anexos = [];
+      if (numero != null) {
+        for (const a of s.arquivos) {
+          const rot = { nf: "Nota fiscal", boleto: "Boleto", fatura: "Fatura" }[a.tipo] || "Documento";
+          const desc = (rot + (a.tipo === "nf" && s.numeroNf ? " " + s.numeroNf : "") + " - " + a.nome).slice(0, 490);
+          try {
+            await this.postArquivo("/supply-contracts/measurements/attachments?" + q + "&measurementNumber=" + encodeURIComponent(numero)
+              + "&description=" + encodeURIComponent(desc), a.file);
+            anexos.push({ nome: a.nome, ok: true });
+          } catch (e) {
+            anexos.push({ nome: a.nome, ok: false, erro: (e && e.message) || "falhou" });
+          }
+        }
+      }
+      let situacao = "";
+      if (numero != null) {
+        try {
+          const m = await this.get("/supply-contracts/measurements?" + q + "&measurementNumber=" + encodeURIComponent(numero), 2);
+          const med = Array.isArray(m) ? m[0] : (m && m.results ? m.results[0] : m);
+          if (med) situacao = med.authorized ? "Autorizada" : "Aguardando autorização";
+        } catch (e) {}
+      }
+      s.gravando = false;
+      s.resultado = { numero, contrato: c.documentId + " " + c.contractNumber, contractNumber: c.contractNumber, obra: obra.buildingId, valor: calc.valorMedido, situacao, anexos };
+      this.render();
+    },
+
+    verNaLista() {
+      const r = this.st.resultado;
+      const app = window.TituloMedicaoApp;
+      if (!app || !r) return;
+      app.st.contrato = String(r.contractNumber || "");
+      app.st.de = this.st.dataMedicao;
+      app.st.ate = this.st.dataMedicao > app.st.ate ? this.st.dataMedicao : app.st.ate;
+      app.st.autorizacao = "T";
+      app.setAba("consultar");
+      app.consultar();
+    },
+
+    recomecar() {
+      this.st = this.novo();
+      this.render();
+    },
+
+    /* ---------- Tela ---------- */
+
+    arquivosHtml() {
+      const s = this.st;
+      const tipoSel = (a) => `<select class="form-control mdc-tipo" onchange="MedirContratoApp.setTipo('${a.id}', this.value)"${a.lendo ? " disabled" : ""}>
+          ${[["nf", "Nota fiscal"], ["boleto", "Boleto"], ["fatura", "Fatura"], ["outro", "Outro documento"]]
+            .map(([v, t]) => `<option value="${v}"${a.tipo === v ? " selected" : ""}>${t}</option>`).join("")}</select>`;
+      const resumo = (a) => {
+        if (a.lendo) return `<span class="tvm-sem">lendo…</span>`;
+        if (a.erro) return `<span class="ctit-aviso">${this.esc(a.erro)}</span>`;
+        const d = a.dados || {};
+        const p = [];
+        if (d.numero) p.push((a.tipo === "boleto" ? "NF citada " : "Nº ") + this.esc(d.numero));
+        if (d.valor) p.push("Valor " + this.moeda(d.valor));
+        if (d.vencimento) p.push("Vencimento " + this.dataBr(d.vencimento));
+        if (d.cnpjFornecedor) p.push("Fornecedor " + this.docFmt(d.cnpjFornecedor));
+        return p.join(" · ") || `<span class="tvm-sem">nada reconhecido; preencha abaixo</span>`;
+      };
+      const linhas = s.arquivos.map((a) => `<tr>
+          <td title="${this.esc(a.nome)}">${this.esc(a.nome)}</td>
+          <td class="mdc-col-tipo">${tipoSel(a)}</td>
+          <td class="mdc-col-lido">${resumo(a)}</td>
+          <td class="is-center mdc-col-acao"><button type="button" class="tvig-ico" title="Tirar este documento"
+            onclick="MedirContratoApp.removerArquivo('${a.id}')"${s.gravando ? " disabled" : ""}><i data-lucide="trash-2"></i></button></td>
+        </tr>`).join("");
+      return `<section class="ctit-bloco">
+        <h3>1. Documentos do fornecedor</h3>
+        <label class="mdc-drop" id="mdc-drop">
+          <input type="file" id="mdc-arquivos" multiple accept=".pdf,.xml,application/pdf,text/xml,image/*" hidden>
+          <i data-lucide="upload"></i>
+          <span><strong>Escolha ou arraste</strong> a nota fiscal, o boleto ou a fatura (PDF ou XML). O valor medido é sempre o da NF; o vencimento vem do boleto.</span>
+        </label>
+        ${s.arquivos.length ? `<div class="cc-scroll mdc-scroll"><table class="cc-table is-confortavel mdc-table">
+          <colgroup><col style="width:28%"><col style="width:170px"><col><col style="width:60px"></colgroup>
+          <thead><tr><th>Arquivo</th><th>Tipo</th><th>O que foi lido</th><th class="is-center"></th></tr></thead>
+          <tbody>${linhas}</tbody></table></div>` : ""}
+      </section>`;
+    },
+
+    dadosHtml() {
+      const s = this.st;
+      const credor = s.buscandoCredor ? `<span class="tvm-sem">procurando no Sienge…</span>`
+        : (s.credor && s.credor.id != null ? `<strong>${this.esc(s.credor.id + " - " + s.credor.nome)}</strong>`
+          : (s.credor && s.credor.erro ? `<span class="ctit-aviso">${this.esc(s.credor.erro)}</span>` : `<span class="tvm-sem">—</span>`));
+      const origem = (t) => t ? `<small class="tvm-sem">${this.esc(t)}</small>` : "";
+      return `<section class="ctit-bloco">
+        <h3>2. Dados da medição</h3>
+        <div class="mdc-grade">
+          <label class="tvm-campo"><span class="ctit-label">CNPJ do fornecedor</span>
+            <input id="mdc-cnpj" class="form-control" inputmode="numeric" autocomplete="off" placeholder="Só números"
+              value="${this.esc(this.docFmt(s.cnpjFornecedor))}"></label>
+          <div class="tvm-campo mdc-credor"><span class="ctit-label">Credor no Sienge</span>${credor}</div>
+          <label class="tvm-campo"><span class="ctit-label">Valor a medir (R$)</span>
+            <input id="mdc-valor" class="form-control" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${this.esc(s.valor)}">
+            ${origem(s.valorOrigem)}</label>
+          <label class="tvm-campo"><span class="ctit-label">Vencimento</span>
+            <input id="mdc-venc" type="date" class="form-control${!s.vencimento && s.arquivos.length && !s.arquivos.some((a) => a.lendo) ? " mdc-falta" : ""}" value="${this.esc(s.vencimento)}">
+            ${origem(s.vencimento ? s.vencOrigem : (s.arquivos.length ? "não veio nos documentos: informe" : ""))}</label>
+          <label class="tvm-campo"><span class="ctit-label">Data da medição</span>
+            <input id="mdc-data" type="date" class="form-control" value="${this.esc(s.dataMedicao)}"></label>
+          <label class="tvm-campo"><span class="ctit-label">Nº da NF</span>
+            <input id="mdc-nf" class="form-control" autocomplete="off" value="${this.esc(s.numeroNf)}">
+            ${origem(s.emissaoNf ? "emitida em " + this.dataBr(s.emissaoNf) : "")}</label>
+        </div>
+      </section>`;
+    },
+
+    contratoHtml() {
+      const s = this.st;
+      let corpo;
+      if (!s.credor || s.credor.id == null) corpo = `<p class="tvm-sem">Os contratos aparecem quando o fornecedor for encontrado no Sienge.</p>`;
+      else if (s.carregandoContratos) corpo = `<p class="tvm-sem">Buscando os contratos do fornecedor no Sienge…</p>`;
+      else if (s.contratosErro) corpo = `<p class="ctit-aviso">${this.esc(s.contratosErro)}</p>`;
+      else if (!(s.contratos || []).length) corpo = `<p class="ctit-aviso">Nenhum contrato deste fornecedor no Sienge.</p>`;
+      else {
+        const opts = s.contratos.map((c) => {
+          const k = this.chaveContrato(c);
+          const rot = c.documentId + " " + c.contractNumber + " · " + (c.companyName || ("empresa " + c.companyId)) + (c.object ? " · " + c.object : "")
+            + (this.contratoUtil(c) ? "" : " (" + (c.status || (c.isAuthorized === false ? "não autorizado" : "inativo")) + ")");
+          return `<option value="${this.esc(k)}"${s.contratoKey === k ? " selected" : ""}>${this.esc(rot.slice(0, 160))}</option>`;
+        }).join("");
+        const obras = (s.obras || []).map((o) => `<option value="${this.esc(o.buildingId)}"${String(s.obraId) === String(o.buildingId) ? " selected" : ""}>${this.esc(o.buildingId + " - " + (o.buildingName || o.name || ""))}</option>`).join("");
+        corpo = `<div class="mdc-grade mdc-grade-2">
+            <label class="tvm-campo"><span class="ctit-label">Contrato</span>
+              <select id="mdc-contrato" class="form-control"><option value="">Escolha o contrato…</option>${opts}</select></label>
+            <label class="tvm-campo"><span class="ctit-label">Obra</span>
+              <select id="mdc-obra" class="form-control"${s.obras ? "" : " disabled"}><option value="">${s.contratoKey && !s.obras ? "carregando…" : "Escolha a obra…"}</option>${obras}</select></label>
+          </div>${this.itensHtml()}`;
+      }
+      return `<section class="ctit-bloco"><h3>3. Contrato e item</h3>${corpo}</section>`;
+    },
+
+    itensHtml() {
+      const s = this.st;
+      if (!s.obraId) return "";
+      if (s.carregandoItens) return `<p class="tvm-sem">Lendo os itens do contrato e o que já foi medido…</p>`;
+      if (s.itensErro) return `<p class="ctit-aviso">${this.esc(s.itensErro)}</p>`;
+      if (!(s.itens || []).length) return `<p class="ctit-aviso">O contrato não tem itens nesta obra.</p>`;
+      const valor = this.num(s.valor);
+      const linhas = s.itens.map((it) => {
+        const k = this.chaveItem(it);
+        const sel = s.itemKey === k;
+        const qtd = sel && valor > 0 && it.preco > 0 ? Math.round((valor / it.preco) * 10000) / 10000 : null;
+        return `<tr class="is-clicavel${sel ? " mdc-sel" : ""}" tabindex="0" role="button" onclick="MedirContratoApp.escolherItem('${this.esc(k)}')"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();MedirContratoApp.escolherItem('${this.esc(k)}')}">
+          <td class="is-center"><input type="radio" name="mdc-item"${sel ? " checked" : ""} tabindex="-1"></td>
+          <td title="${this.esc(it.description || "")}">${this.esc((it.wbsCode ? it.wbsCode + " · " : "") + (it.description || it.id))}${it.unidadeNome ? ` <small class="tvm-sem">(${this.esc(it.unidadeNome)})</small>` : ""}</td>
+          <td class="is-center">${this.esc(it.unitOfMeasure || "")}</td>
+          <td class="is-right">${this.moeda(it.preco)}</td>
+          <td class="is-right">${this.qtd(it.quantity)}</td>
+          <td class="is-right">${this.qtd(it.jaMedido)}</td>
+          <td class="is-right">${this.qtd(it.saldo)}</td>
+          <td class="is-right"><strong>${qtd != null ? this.qtd(qtd) : ""}</strong></td>
+        </tr>`;
+      }).join("");
+      return `<div class="cc-scroll mdc-scroll"><table class="cc-table ctit-table mdc-itens">
+        <colgroup><col style="width:40px"><col><col style="width:60px"><col style="width:110px"><col style="width:100px"><col style="width:100px"><col style="width:100px"><col style="width:110px"></colgroup>
+        <thead><tr><th></th><th>Item do contrato</th><th class="is-center">Un.</th><th class="is-right">Preço unit.</th><th class="is-right">Contratado</th>
+          <th class="is-right">Já medido</th><th class="is-right">Saldo</th><th class="is-right">A medir</th></tr></thead>
+        <tbody>${linhas}</tbody></table></div>
+        ${s.ultima ? `<p class="tvm-sem mdc-ultima">Última medição desta obra: nº ${this.esc(s.ultima.measurementNumber)} de ${this.dataBr(s.ultima.measurementDate)}.</p>` : ""}`;
+    },
+
+    escolherItem(k) {
+      this.st.itemKey = k;
+      this.render();
+    },
+
+    rodapeHtml() {
+      const s = this.st;
+      if (s.resultado) {
+        const r = s.resultado;
+        const falhas = r.anexos.filter((a) => !a.ok);
+        return `<section class="ctit-bloco mdc-ok">
+          <h3><i data-lucide="check-circle-2"></i> Medição ${r.numero != null ? "nº " + this.esc(r.numero) + " " : ""}criada no ${this.esc(r.contrato)} (obra ${this.esc(r.obra)})</h3>
+          <p>Valor medido: <strong>${this.moeda(r.valor)}</strong>${r.situacao ? " · Situação no Sienge: <strong>" + this.esc(r.situacao) + "</strong>" : ""}.
+            ${r.anexos.length - falhas.length} de ${r.anexos.length} documento(s) anexado(s) à medição.</p>
+          ${falhas.length ? `<p class="ctit-aviso">Não anexou: ${falhas.map((f) => this.esc(f.nome + " (" + f.erro + ")")).join("; ")}. Anexe no Sienge.</p>` : ""}
+          <p class="tvm-sem">O título é gerado pelo Sienge quando a medição for autorizada e liberada; ele aparece na aba Consultar medições.</p>
+          <div class="mdc-acoes">
+            <button type="button" class="btn btn-primary cc-atualizar" onclick="MedirContratoApp.verNaLista()"><i data-lucide="list"></i> Ver na lista</button>
+            <button type="button" class="btn btn-secondary" onclick="MedirContratoApp.recomecar()"><i data-lucide="plus"></i> Medir outro documento</button>
+          </div>
+        </section>`;
+      }
+      const pend = this.pendencias();
+      const av = this.avisos();
+      const calc = this.calculo();
+      const pode = this.podeGravar();
+      return `<section class="ctit-bloco">
+        <h3>4. Conferir e medir</h3>
+        ${calc ? `<p class="mdc-resumo">Medir <strong>${this.qtd(calc.qtd)} ${this.esc(calc.it.unitOfMeasure || "")}</strong> do item
+          <strong>${this.esc(calc.it.description || calc.it.id)}</strong> = <strong>${this.moeda(calc.valorMedido)}</strong>,
+          vencimento <strong>${this.dataBr(s.vencimento)}</strong>.</p>
+          <p class="tvm-sem">Observação na medição: ${this.esc(this.observacao())}</p>` : ""}
+        ${av.map((t) => `<p class="ctit-aviso">⚠ ${this.esc(t)}</p>`).join("")}
+        ${pend.length ? `<ul class="mdc-pend">${pend.map((t) => `<li>${this.esc(t)}</li>`).join("")}</ul>` : ""}
+        ${s.erroGravar ? `<p class="ctit-vazio is-erro mdc-erro">${this.esc(s.erroGravar)}</p>` : ""}
+        <div class="mdc-acoes">
+          <button type="button" class="btn btn-primary cc-atualizar" onclick="MedirContratoApp.medir()"
+            ${pend.length || s.gravando || !pode ? "disabled" : ""}><i data-lucide="${s.gravando ? "loader" : "ruler"}"></i> ${s.gravando ? "Medindo no Sienge…" : "Medir no Sienge"}</button>
+          <button type="button" class="btn btn-secondary" onclick="MedirContratoApp.recomecar()"${s.gravando ? " disabled" : ""}>Limpar</button>
+          ${pode ? "" : `<span class="ctit-aviso">Você pode conferir, mas medir exige o nível Editar da permissão Título Via Medição.</span>`}
+        </div>
+      </section>`;
+    },
+
+    html() {
+      if (!this.st) this.st = this.novo();
+      return `<div class="mdc-page">${this.arquivosHtml()}${this.dadosHtml()}${this.contratoHtml()}${this.rodapeHtml()}</div>`;
+    },
+
+    render() {
+      const app = window.TituloMedicaoApp;
+      const alvo = document.getElementById("tvm-medir");
+      if (!alvo) { if (app && app.st && app.st.aba === "medir") app.render(); return; }
+      const foco = document.activeElement && document.activeElement.id;
+      alvo.innerHTML = this.html();
+      if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+      this.ligar();
+      if (foco && /^mdc-/.test(foco)) { const el = document.getElementById(foco); if (el && el.focus) el.focus(); }
+    },
+
+    ligar() {
+      const s = this.st;
+      const inp = document.getElementById("mdc-arquivos");
+      if (inp) inp.addEventListener("change", () => { if (inp.files && inp.files.length) this.adicionarArquivos(inp.files); inp.value = ""; });
+      const drop = document.getElementById("mdc-drop");
+      if (drop) {
+        drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("is-sobre"); });
+        drop.addEventListener("dragleave", () => drop.classList.remove("is-sobre"));
+        drop.addEventListener("drop", (e) => {
+          e.preventDefault();
+          drop.classList.remove("is-sobre");
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) this.adicionarArquivos(e.dataTransfer.files);
+        });
+      }
+      const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, () => fn(el)); };
+      on("mdc-cnpj", "change", (el) => { s.cnpjFornecedor = this.digits(el.value); s.cnpjEditado = true; this.buscarCredor(); });
+      on("mdc-valor", "change", (el) => { s.valor = el.value.trim(); s.valorEditado = true; s.valorOrigem = "digitado"; this.render(); });
+      on("mdc-venc", "change", (el) => { s.vencimento = el.value; s.vencEditado = true; s.vencOrigem = "digitado"; this.render(); });
+      on("mdc-data", "change", (el) => { s.dataMedicao = el.value; this.render(); });
+      on("mdc-nf", "change", (el) => { s.numeroNf = el.value.trim(); this.render(); });
+      on("mdc-contrato", "change", (el) => this.escolherContrato(el.value));
+      on("mdc-obra", "change", (el) => this.escolherObra(el.value));
+    }
+  };
+
+  window.MedirContratoApp = MedirContratoApp;
+})();

@@ -13345,6 +13345,35 @@ div.cem-previa { white-space: normal; }
 .tvm-titulo { color: #1b8253; font-weight: 700; text-decoration: underline; }
 .tvm-sem { color: #64748b; font-weight: 400; }
 @media (max-width: 600px) { .tvm-busca { margin-left: 0; } .tvm-busca input { width: 100%; } }
+.tvm-abas { margin-bottom: 14px; }
+/* Título Via Medição > Medir contrato (js/financeiro/medir-contrato.js) */
+.mdc-drop { display: flex; align-items: center; gap: 12px; padding: 16px; border: 2px dashed #b7d9c5; border-radius: 8px; background: #f7faf8; color: #334155; font-size: 0.82rem; cursor: pointer; margin: 0 0 10px; }
+.mdc-drop svg { width: 22px; height: 22px; color: #1b8253; flex-shrink: 0; }
+.mdc-drop.is-sobre, .mdc-drop:hover { background: #e7f6ee; border-color: #1b8253; }
+.mdc-scroll { max-height: 320px; }
+.mdc-table td.mdc-col-lido { white-space: normal; }
+.mdc-table td.mdc-col-tipo, .mdc-table td.mdc-col-acao { overflow: visible; }
+.mdc-tipo { height: 32px; padding: 2px 8px; font-size: 0.78rem; }
+.mdc-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.mdc-grade-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+.mdc-grade input, .mdc-grade select { height: 40px; box-sizing: border-box; width: 100%; }
+.mdc-credor strong { font-size: 0.85rem; color: #105436; padding-top: 10px; }
+.mdc-falta { border-color: #f59e0b !important; background: #fffaf0; }
+.mdc-itens tr.mdc-sel td { background: #e7f6ee; color: #0f3d27; font-weight: 600; }
+.mdc-itens input[type=radio] { margin: 0; accent-color: #1b8253; }
+.mdc-ultima { margin: 8px 0 0; font-size: 0.78rem; }
+.mdc-resumo { margin: 0 0 6px; font-size: 0.88rem; color: #1c2e24; }
+.mdc-pend { margin: 8px 0; padding-left: 18px; color: #64748b; font-size: 0.8rem; }
+.mdc-acoes { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+.mdc-acoes .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; box-sizing: border-box; padding: 0 16px; margin: 0; line-height: 1; white-space: nowrap; }
+.mdc-acoes .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+.mdc-erro { text-align: left; padding: 8px 0; }
+.mdc-ok { border-color: #86c9a3; background: #f0faf4; }
+.mdc-ok h3 { display: flex; align-items: center; gap: 8px; }
+.mdc-ok h3 svg { width: 18px; height: 18px; }
+.mdc-ok p { margin: 4px 0; font-size: 0.85rem; }
+@media (max-width: 1000px) { .mdc-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .mdc-grade, .mdc-grade-2 { grid-template-columns: 1fr; } }
 
 /* Remessa avulsa (27/11/2026): tela no padrão do Integra. */
 #remessa-avulsa-root { display: flex; flex-direction: column; gap: 12px; }

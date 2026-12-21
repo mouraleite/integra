@@ -11,7 +11,7 @@ const {
 // reparcelamento, boletos antecipados, contabilidade, lote e boleto de parcela vencida.
 const ESCRITA_PERMITIDA = [
   'bills', 'units', 'customers', 'sales-contracts', 'purchase-invoices', 'remade-installments',
-  'prepayment-slip-register', 'accountancy', 'batch', 'overdue-receivable-bill'
+  'prepayment-slip-register', 'accountancy', 'batch', 'overdue-receivable-bill', 'supply-contracts'
 ];
 
 function encodeLatin1Query(str) {

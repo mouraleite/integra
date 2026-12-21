@@ -1,4 +1,5 @@
 /* Contas a Pagar > Título Via Medição: medições de contrato do Sienge e os títulos que cada uma gerou.
+   A aba "Medir contrato" (lançar medição a partir da NF/boleto) fica em js/financeiro/medir-contrato.js.
    Só leitura. API "Medição de Contrato" do Sienge:
    - GET /supply-contracts/measurements/all (lista por data da medição, autorização e contrato);
    - GET /supply-contracts/measurements/clearing (liberação da medição: números dos títulos gerados,
@@ -16,6 +17,7 @@
       const hoje = new Date();
       const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
       return {
+        aba: "consultar", // consultar | medir
         de: this.iso(ini),
         ate: this.iso(hoje),
         autorizacao: "T",
@@ -390,10 +392,27 @@
       if (k) k.innerHTML = this.kpisHtml();
     },
 
+    abasHtml() {
+      const aba = (id, rot, ic) => `<button type="button" role="tab" class="ml-tab${this.st.aba === id ? " is-active" : ""}" aria-selected="${this.st.aba === id}"
+        onclick="TituloMedicaoApp.setAba('${id}')"><i data-lucide="${ic}"></i> ${rot}</button>`;
+      return `<div class="ml-tabs tvm-abas" role="tablist">${aba("consultar", "Consultar medições", "list")}${aba("medir", "Medir contrato", "ruler")}</div>`;
+    },
+
+    setAba(aba) {
+      this.st.aba = aba;
+      this.render();
+    },
+
     render() {
       const root = document.getElementById(this.ROOT);
       if (!root) return;
-      root.innerHTML = `<div class="cc-page tvm-page">${this.toolbarHtml()}<div id="tvm-corpo">${this.corpoHtml()}</div></div>`;
+      if (this.st.aba === "medir" && window.MedirContratoApp) {
+        root.innerHTML = `<div class="cc-page tvm-page">${this.abasHtml()}<div id="tvm-medir">${window.MedirContratoApp.html()}</div></div>`;
+        if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+        window.MedirContratoApp.ligar();
+        return;
+      }
+      root.innerHTML = `<div class="cc-page tvm-page">${this.abasHtml()}${this.toolbarHtml()}<div id="tvm-corpo">${this.corpoHtml()}</div></div>`;
       if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
       const busca = document.getElementById("tvm-busca");
       if (busca) {
