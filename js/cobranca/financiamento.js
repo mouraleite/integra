@@ -1593,17 +1593,17 @@ const FinanciamentoApp = {
       obras.get(nObra).rows.push(row);
     });
     const porNome = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
-    const qtd = (n) => n + (n === 1 ? " financiamento" : " financiamentos");
+    const qtd = (n) => `<span class="fin-grp-qtd">${n} ${n === 1 ? "financiamento" : "financiamentos"}</span>`;
     const nVencidas = (rs) => rs.filter((r) => ordem.has(String(r.key))).length;
-    const seloVenc = (n) => n ? ` · <b class="fin-grupo-venc">${n} ${n === 1 ? "vencida" : "vencidas"}</b>` : "";
+    const seloVenc = (n) => n ? `<span class="fin-grp-venc">${n} ${n === 1 ? "vencida" : "vencidas"}</span>` : "";
     let html = "";
     Array.from(empresas.keys()).sort(porNome).forEach((nEmp) => {
       const obras = empresas.get(nEmp);
       const todas = Array.from(obras.values()).reduce((acc, g) => acc.concat(g.rows), []);
-      html += `<tr class="fin-abertos-empresa"><td colspan="6">${this.esc(nEmp)}<span>${qtd(todas.length)}${seloVenc(nVencidas(todas))}</span></td></tr>`;
+      html += `<tr class="fin-abertos-empresa"><td colspan="6"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nEmp)}">${this.esc(nEmp)}</span><span class="fin-grp-info">${qtd(todas.length)}${seloVenc(nVencidas(todas))}</span></div></td></tr>`;
       Array.from(obras.keys()).sort(porNome).forEach((nObra) => {
         const g = obras.get(nObra);
-        html += `<tr class="fin-abertos-obra"><td colspan="6" title="${this.esc(nObra)}">${this.empreendimentoCcHtml(g.obra)}<span>${qtd(g.rows.length)}${seloVenc(nVencidas(g.rows))}</span></td></tr>`;
+        html += `<tr class="fin-abertos-obra"><td colspan="6"><div class="fin-grp"><span class="fin-grp-nome" title="${this.esc(nObra)}">${this.empreendimentoCcHtml(g.obra)}</span><span class="fin-grp-info">${qtd(g.rows.length)}${seloVenc(nVencidas(g.rows))}</span></div></td></tr>`;
         html += g.rows.map(linhaHtml).join("");
       });
     });
