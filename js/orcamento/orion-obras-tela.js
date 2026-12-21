@@ -90,7 +90,7 @@
     /**
      * Visão Geral com filtro "Visão de parceria" (07/12/2026). Ficha da viabilidade na visão pedida, sobre o fluxo consolidado
      * (100%), o do empreendedor (cálculo da viabilidade) ou o do parceiro (consolidado − empreendedor, mês a mês).
-     * VGV da visão = VGV bruto × (receita bruta da visão ÷ receita bruta consolidada). Sem rateio configurado: parceiro sem números.
+     * VGV bruto = total do empreendimento (100%) em qualquer visão (21/12/2026). Sem rateio configurado: parceiro sem números.
      */
     fichaViabVisao(doc, visao) {
       const LB = window.OrionLandbankCalc, VA = window.OrionViabilidadesApp, V = window.OrionViabilidadeCalc;
@@ -121,7 +121,7 @@
             // 16/12/2026: viabilidade sem "data base do fluxo" (ex.: Jardim dos Ipês III) ficava sem data do payback; usa o mês 1 do fluxo das outras telas (vvInicio)
             const mes1 = ((fase && fase.dates) || {}).data_base_fluxo || (typeof this.vvInicio === "function" ? this.vvInicio(doc) : "") || "", lanc = base.lancamento || "";
             const dataPb = pb && mes1 ? LB.somaMeses(mes1, pb - 1) : "";
-            const vgv = visao === "consolidado" || !dreC.receita_bruta ? base.vgv_bruto : base.vgv_bruto * (dre.receita_bruta / dreC.receita_bruta);
+            const vgv = base.vgv_bruto; // 21/12/2026 (decisão do Marcelo): VGV bruto = total do empreendimento (100%) em qualquer visão
             f.vgv_bruto = vgv; f.exposicao = mn; f.exposicao_vgv = vgv ? (Math.abs(mn) / vgv) * 100 : null;
             f.socios = Object.assign(dre, { tir, vpl, data_payback: dataPb, payback_meses: pb || null, payback_apos_lancamento: dataPb && lanc ? LB.difMeses(lanc, dataPb) : null,
               vpl_vgv: vgv && vpl != null ? (vpl / vgv) * 100 : null, lucro_vgv: vgv ? (dre.lucro_liquido / vgv) * 100 : null });
@@ -175,7 +175,8 @@
         const temArea = ents.some((e) => e.unidades && e.unidades.area_total != null);
         const area = temArea ? ents.reduce((s2, e) => s2 + (Number(e.unidades && e.unidades.area_total) || 0), 0) : null;
         const lanc = ents.flatMap((e) => (e.vendas || []).filter((v) => v.categoria === "VGV Vendido").map((v) => v.mes)).sort()[0] || "";
-        const vgv = d.vgv_total || 0;
+        // 21/12/2026 (decisão do Marcelo): VGV bruto = total do empreendimento (100%) em qualquer visão; os indicadores "/ VGV" dividem por ele
+        const vgv = (visao === "consolidado" ? d.vgv_total : C.kpisGrupo(this.actsDe(g, "consolidado", true), tma).vgv_total) || 0;
         const custoObra = acts.reduce((s2, a) => s2 + (a.obras || 0) + (a.adm_obra || 0) + (a.custo_extra_obra || 0), 0);
         // 21/12/2026: o repasse aos sócios de uma sociedade (repasseSocio) fica no grupo REPASSES TERRENISTAS, mas não é terreno
         const repSoc = acts.reduce((s2, a) => s2 + [].concat((a._entrada && a._entrada.real) || [], (a._entrada && a._entrada.previsto) || []).reduce((s3, r) => s3 + (r.repasseSocio ? Number(r.valor) || 0 : 0), 0), 0);
@@ -214,7 +215,7 @@
       const todas = this.linhasLista(), f = this.filtrada(), k100 = (r) => r.kpis || {}, k = (r) => this.kpisVisao(r);
       const vis = this.visaoVG || "empreendedor", nomeVis = { consolidado: "consolidada", empreendedor: "do empreendedor", parceiro: "do parceiro" }[vis], suf = { consolidado: "consolidado", empreendedor: "empreendedor", parceiro: "parceiro" }[vis];
       const fi = (r) => this.fichaDe(r);
-      const vgv = f.reduce((s, r) => s + (fi(r) ? fi(r).vgv_bruto : k(r).vgv_total || 0), 0), vend = f.reduce((s, r) => s + (k(r).vendas_acumuladas || 0), 0);
+      const vgv = f.reduce((s, r) => s + (fi(r) ? fi(r).vgv_bruto : k100(r).vgv_total || 0), 0), vend = f.reduce((s, r) => s + (k(r).vendas_acumuladas || 0), 0);
       const lotes = f.reduce((s, r) => s + (fi(r) ? fi(r).lotes : 0), 0);
       const vgvMl = f.reduce((s, r) => s + (fi(r) && fi(r).vgv_liquido_ml != null ? fi(r).vgv_liquido_ml : 0), 0);
       const avaliadas = f.filter((r) => fi(r) && fi(r).avaliacao);
@@ -243,7 +244,7 @@
           ${linha("Área vendável (m²)", F((x) => Nu(x.area_vendavel)))}${linha("Valor do m² (R$)", F((x) => (x.valor_m2 == null ? traco : x.valor_m2.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 }))))}${linha("Ticket médio (R$)", F((x) => R(x.ticket_medio)))}
           ${linha("Registro", F((x) => this.mesAno(x.registro)))}${linha("Início de obras", F((x) => this.mesAno(x.inicio_obras)))}${linha("Lançamento", F((x) => this.mesAno(x.lancamento)))}${linha("Ano de lançamento", F((x) => (x.ano_lancamento || traco)))}
           ${sec("Financeiros (R$)")}
-          ${linha("VGV bruto", (r) => semCalc(r) || (fi(r) ? `<b>${this.R$(fi(r).vgv_bruto)}</b>` : `<b>${this.R$(k(r).vgv_total)}</b>`))}${linha("VGV líquido (sem comissão)", F((x) => R(x.vgv_liquido)))}
+          ${linha("VGV bruto", (r) => semCalc(r) || (fi(r) ? `<b>${this.R$(fi(r).vgv_bruto)}</b>` : `<b>${this.R$(k100(r).vgv_total)}</b>`), "", "total do empreendimento (100%), em qualquer visão")}${linha("VGV líquido (sem comissão)", F((x) => R(x.vgv_liquido)))}
           ${linha("Participação do empreendedor", F((x) => Pc(x.part_ml)))}${linha("VGV líquido do empreendedor", F((x) => R(x.vgv_liquido_ml)))}${linha("Custo de obra", F((x) => R(x.custo_obra)))}${linha("Obra / VGV bruto", F((x) => Pc(x.obra_vgv)))}
           ${linha("Vendas acumuladas", (r) => semCalc(r) || this.R$(k(r).vendas_acumuladas))}${linha("% Vendido", (r) => semCalc(r) || `<b>${this.P(k(r).perc_vendido)}</b>`)}
           ${linha("Exposição máxima de caixa", (r) => semCalc(r) || `<span style="color:#b91c1c">${this.R$(fi(r) && fi(r).exposicao != null ? fi(r).exposicao : k(r).exposicao_max_caixa)}</span>`)}
