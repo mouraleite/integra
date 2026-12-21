@@ -43016,6 +43016,11 @@ window.nexIsLegallyValid = function(item) {
   if (!delivered) {
     return { ok: false, reason: "Informe a data em que a carta foi ENTREGUE." };
   }
+  // 21/12/2026: entrega antes da própria NEX = AR de outra carta (ex.: título 17282, AR com e-mail de outro cliente).
+  const gerada = window.nexParseIso(item.date || item.createdAt);
+  if (gerada && delivered < gerada) {
+    return { ok: false, arErrado: true, reason: "Entrega em " + window.nexFmtBr(delivered) + " é anterior à NEX (" + window.nexFmtBr(gerada) + "): o AR anexado não é desta carta. Anexe o AR correto." };
+  }
   const moraIso = window.nexAddDays(delivered, 30);
   const today = window.nexTodayIso();
   if (today < moraIso) {
@@ -43911,7 +43916,7 @@ window.renderNexHistory = async function() {
               <td style="white-space:nowrap;font-size:0.78rem;color:#475569;">${prazoTxt}</td>
               <td>
                 <span title="${valid.reason.replace(/"/g, "&quot;")}" style="display:inline-block;padding:4px 8px;border-radius:4px;font-size:0.8rem;font-weight:600;${valid.ok ? "background:#dcfce7;color:#166534;" : "background:#fee2e2;color:#991b1b;"}">
-                  ${valid.lostByPayment ? "Perdeu validade (pagamento)" : (valid.ok ? "Válida" : "Sem validade")}
+                  ${valid.lostByPayment ? "Perdeu validade (pagamento)" : (valid.ok ? "Válida" : (valid.arErrado ? "AR não é desta NEX" : "Sem validade"))}
                 </span>
               </td>
               <td style="text-align:center;white-space:nowrap;">${arCell}</td>
@@ -44520,13 +44525,19 @@ window.uploadNexAr = function(id, required) {
       reader.onload = async () => {
         const ctx = (window.nexFindItem(id).item ? window.nexFindItem(id) : await window.nexResolveItem(id));
         if (!ctx.item) { resolve(false); return; }
-        ctx.item.arDigital = { fileName: file.name, dataUrl: String(reader.result || ""), uploadedAt: Date.now() };
-        try {
-          const iso = await window.nexReadArPdfDate(ctx.item.arDigital.dataUrl);
-          window.nexApplyArDate(ctx.item, iso);
-        } catch (e) {
-          ctx.item.arDigital.pdfDateChecked = true;
+        const dataUrlAr = String(reader.result || "");
+        let isoAr = "";
+        try { isoAr = await window.nexReadArPdfDate(dataUrlAr); } catch (e) { isoAr = ""; }
+        // 21/12/2026: AR com data anterior à NEX é de outra carta (ex.: print de e-mail de outro cliente). Não aceita.
+        const geradaNex = window.nexParseIso(ctx.item.date || ctx.item.createdAt);
+        if (isoAr && geradaNex && isoAr < geradaNex) {
+          alert("Este AR é de " + window.nexFmtBr(isoAr) + ", antes da NEX (" + window.nexFmtBr(geradaNex) + "). Ele não é desta carta e não foi anexado. Confira o arquivo: o AR precisa ser da entrega desta NEX ao próprio cliente.");
+          resolve(false);
+          return;
         }
+        ctx.item.arDigital = { fileName: file.name, dataUrl: dataUrlAr, uploadedAt: Date.now() };
+        if (isoAr) window.nexApplyArDate(ctx.item, isoAr);
+        else ctx.item.arDigital.pdfDateChecked = true;
         await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
         window.syncNexOccurrenceNote(ctx.customerId, ctx.item);
         if (typeof window.renderNexHistory === "function") window.renderNexHistory();
