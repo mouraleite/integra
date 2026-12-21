@@ -16,7 +16,7 @@
     viab: { nome: "Viabilidades", root: "orion-viabilidades-root" },
     config: { nome: "Configurações da viabilidade", root: "viabilidade-config-root" }
   };
-  const MAX_LIN = 80, MAX_COL = 40, MAX_CEL = 140;
+  const MAX_LIN = 80, MAX_COL = 60, MAX_CEL = 140;
 
   const VI = {
     aberto: false, tela: "", msgs: {}, enviando: false, nomeBot: "", _nomeLido: false, nivel: "",
@@ -56,15 +56,15 @@
         if (cIns[i]) cIns[i].replaceWith(document.createTextNode(" " + v + " "));
       });
       c.querySelectorAll("button, script, style").forEach((b) => b.remove());
+      c.querySelectorAll("*").forEach((e) => e.append(" ")); // "12" + "VARIACAO" sem espaço entre os elementos
       return c.textContent.replace(/\s+/g, " ").trim().slice(0, MAX_CEL);
     },
-    titulo(tb) {
-      let el = tb;
-      for (let i = 0; i < 6 && el; i++) {
-        const card = el.closest ? el.closest(".oac-card, .ovt-card, section, .card, div") : null;
-        const h = card && card.querySelector("h3, h4, .ovt-h3");
-        if (h && h.textContent.trim()) return h.textContent.replace(/\s+/g, " ").trim().slice(0, 120);
-        el = card && card.parentElement;
+    /** Título da tabela: o último título (h3/h4) antes dela, dentro do mesmo bloco da tela (no máximo 5 níveis acima). */
+    titulo(tb, root) {
+      let el = tb.parentElement;
+      for (let n = 0; n < 5 && el && el !== root.parentElement; n++, el = el.parentElement) {
+        const hs = [...el.querySelectorAll("h3, h4, .ovt-h3")].filter((h) => !h.contains(tb) && (h.compareDocumentPosition(tb) & Node.DOCUMENT_POSITION_FOLLOWING) && this.visivel(h));
+        if (hs.length) return hs[hs.length - 1].textContent.replace(/\s+/g, " ").trim().slice(0, 120);
       }
       return "";
     },
@@ -80,7 +80,7 @@
           const l = [...tr.children].map((td) => this.textoCel(td)).slice(0, MAX_COL);
           if (l.some((x) => x)) linhas.push(l);
         });
-        if (linhas.length) out.push({ titulo: this.titulo(tb), colunas, linhas, linhas_cortadas: tb.querySelectorAll("tbody tr").length > MAX_LIN || undefined });
+        if (linhas.length) out.push({ titulo: this.titulo(tb, root), colunas, linhas, linhas_cortadas: tb.querySelectorAll("tbody tr").length > MAX_LIN || undefined });
       });
       return out.slice(0, 14);
     },
@@ -126,14 +126,33 @@
       } else if (tela === "dfc") {
         const D = window.OrionObrasDfcApp;
         ctx.como_ler = "DFC (demonstração do fluxo de caixa) do empreendimento, por grupo da Visão DFC, nas colunas do período da tela (ano ou mês). Valores em reais como a tela mostra; saídas negativas. A linha 12 é a variação de caixa. Produtos do Land Bank vêm da viabilidade aprovada; obras, do Sienge + projeção.";
-        if (D) Object.assign(ctx, { visao: D.visao, periodo: D.periodo, categoria: D.cat || "Todas" });
+        if (D) {
+          Object.assign(ctx, { visao: D.visao, periodo: D.periodo, categoria: D.cat || "Todas" });
+          const g = typeof D.todos === "function" ? (D.todos() || []).find((x) => x.id === D.id) : null;
+          if (g) ctx.empreendimento = { nome: g.nome, cidade: g.cidade, categoria: g.categoria, tipo: String(g.id || "").indexOf("v-") === 0 ? "Land Bank (viabilidade aprovada)" : "obra (Sienge + projeção)" };
+        }
       } else if (tela === "viab") {
         const V = window.OrionViabilidadesApp;
-        ctx.como_ler = "Viabilidades de loteamentos calculadas pelo Integra. Na lista, uma linha por projeto/cenário. Com uma viabilidade aberta, 'dados_da_viabilidade' traz cada cenário da família com indicadores (VGV, lucro, margem, TIR, MTIR, VPL, exposição, payback), DRE e premissas; o cenário com atual=true é o aberto.";
+        ctx.como_ler = "Viabilidades de loteamentos calculadas pelo Integra. Na lista, 'viabilidades' traz cada versão com os indicadores da visão global (reais; % em pontos percentuais; payback e vida em meses). Com uma viabilidade aberta, 'dados_da_viabilidade' traz cada cenário da família com indicadores (VGV, lucro, margem, TIR, MTIR, VPL, exposição, payback), DRE e premissas; o cenário com atual=true é o aberto.";
         if (V && V.aberto && V.aberto.doc) {
           ctx.parte = "Viabilidade aberta";
           try { ctx.dados_da_viabilidade = this.redondo(V.dadosParaParecer()); } catch (e) { ctx.dados_da_viabilidade = { observacao: "A viabilidade ainda está calculando." }; }
-        } else ctx.parte = "Lista de viabilidades";
+        } else {
+          ctx.parte = "Lista de viabilidades";
+          // indicadores de cada versão da lista (visão global, motor do Integra), com a busca e o status da tela
+          if (V && Array.isArray(V.lista)) {
+            const busca = String(V.buscaListaOrion || "").toLowerCase(), st = V.statusListaOrion || "";
+            const R = (v) => (v == null || !isFinite(v) ? null : Math.round(v));
+            const P = (v) => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
+            ctx.viabilidades = V.lista.filter((d) => !d.excluido && (!st || d.status === st) && (!busca || [d.project_name, d.city, d.versao].join(" ").toLowerCase().indexOf(busca) >= 0)).slice(0, 70).map((d) => {
+              let t = {};
+              try { const r = V.resultados(d); t = (r && (r.total || (r.fases && r.fases[0] && r.fases[0].r))) || {}; } catch (e) { t = {}; }
+              return { projeto: d.project_name, versao: d.versao || "", cidade: d.city || "", status: d.status, status_empreendimento: d.status_landbank || "", nova_versao_de_outra: !!d.versao_de,
+                vgv: R(t.vgv_total), lucro_liquido: R(t.lucro_liquido), margem_pct: P(t.margem_perc), tir_aa_pct: P(t.tir_aa), mtir_aa_pct: P(t.mtir_aa), vpl: R(t.vpl),
+                exposicao_maxima: R(t.exposicao_maxima), payback_meses: t.payback, vida_meses: t.vida, custo_obras: R(t.custo_obras), terreno: R(t.valor_terreno) };
+            });
+          }
+        }
       } else if (tela === "config") {
         ctx.como_ler = "Cadastros da viabilidade: premissas (curvas padrão em % por mês, regimes de imposto, cenários, planos de pagamento, taxas de funding, critérios de avaliação), Configurar obras e listas compartilhadas. Curvas: a soma dos meses deve ser 100%.";
         const P = window.OrionPremissasApp;
@@ -237,7 +256,7 @@
       if (!texto || this.enviando) return;
       const tela = this.tela, msgs = this.lista();
       const ctx = this.contexto(tela);
-      if (!ctx || (!ctx.tabelas.length && !ctx.cartoes.length && !ctx.dados_da_viabilidade && !ctx.curvas_do_tipo)) {
+      if (!ctx || (!ctx.tabelas.length && !ctx.cartoes.length && !ctx.dados_da_viabilidade && !ctx.curvas_do_tipo && !(ctx.viabilidades || []).length)) {
         msgs.push({ papel: "user", texto }, { papel: "assistant", texto: "A tela ainda não tem números para analisar. Espere carregar (ou escolha o empreendimento) e pergunte de novo.", erro: true });
         return this.desenhar();
       }
