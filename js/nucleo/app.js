@@ -27032,6 +27032,15 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
       if (espaco < -0.35) espaco = -0.35;
       if (espaco > 0.8) espaco = 0.8;
       if (Math.abs(espaco) < 0.01) espaco = 0;
+      // 21/12/2026: se a fonte do PDF é mais larga que a da tela (título em Helvetica com a tela em Outfit, caixa alta
+      // em negrito), nem apertando as letras a palavra cabe e ela come o espaço da seguinte ("PARALAVRATURADE").
+      // Reduz só essa palavra até caber na largura medida (no máximo 15%).
+      const largura = natural + espaco * Math.max(0, w.t.length - 1);
+      if (alvo > 0 && largura > alvo + 0.1) {
+        const fator = Math.max(0.85, alvo / largura);
+        pdf.setFontSize(pdf.getFontSize() * fator);
+        espaco *= fator;
+      }
       pdf.setCharSpace(espaco);
       const meia = Math.max(0, (w.height - px) / 2);
       const o = xy(w.left, w.top + meia + px * 0.8, p);
