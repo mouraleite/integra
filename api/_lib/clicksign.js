@@ -107,7 +107,7 @@ module.exports = async function handler(req, res) {
   let body;
   try { body = await lerBody(req); } catch (e) { return sendJson(res, 400, { error: "Pedido inválido." }); }
   if (body && (body.acao === "simular" || body.acao === "situacao")) return simulacao(req, res, body);
-  if (body && (body.acao === "enviar" || body.acao === "atualizar" || body.acao === "lembrar" || body.acao === "arquivo")) return documentoPadrao(req, res, body);
+  if (body && (body.acao === "enviar" || body.acao === "atualizar" || body.acao === "lembrar" || body.acao === "arquivo" || body.acao === "cancelar")) return documentoPadrao(req, res, body);
   if (body && body.acao === "permutaMovimentada") return permutaMovimentada(req, res, body);
   if (body && body.acao === "permutaConferir") return permutaConferir(req, res, body);
   if (body && body.acao === "permutaCiente") return permutaCiente(req, res, body);
@@ -284,6 +284,7 @@ async function assinaturas(envelopeId, documentId) {
   const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
   const status = await situacaoEnvelope(envelopeId);
   const assinados = [];
+  const visualizados = [];
   if (token && documentId) {
     const r = await click("GET", "/api/v3/envelopes/" + encodeURIComponent(envelopeId) + "/documents/" + encodeURIComponent(documentId) + "/events?filter%5Bname%5D=sign", token);
     ((r.json && r.json.data) || []).forEach((ev) => {
@@ -291,8 +292,17 @@ async function assinaturas(envelopeId, documentId) {
       const email = String(sg.email || "").toLowerCase();
       if (email) assinados.push({ email, quando: at.created || "" });
     });
+    // 21/12/2026: visualização: "signature_started" = o signatário clicou para ver o documento e abriu a assinatura.
+    try {
+      const v = await click("GET", "/api/v3/envelopes/" + encodeURIComponent(envelopeId) + "/documents/" + encodeURIComponent(documentId) + "/events?filter%5Bname%5D=signature_started", token);
+      ((v.json && v.json.data) || []).forEach((ev) => {
+        const at = ev.attributes || {}, d = at.data || {}, sg = d.signer || d.user || d;
+        const email = String(sg.email || "").toLowerCase();
+        if (email) visualizados.push({ email, quando: at.created || "" });
+      });
+    } catch (e) { /* visualização é extra */ }
   }
-  return { status, assinados };
+  return { status, assinados, visualizados };
 }
 
 // Situação do envelope: running (aguardando), closed (assinado), canceled/refused etc.
@@ -448,6 +458,35 @@ async function documentoPadrao(req, res, body) {
       res.setHeader("Cache-Control", "private, no-store");
       res.end(buf);
       return;
+    }
+    // 21/12/2026: cancelar o documento na Clicksign (e-mail errado etc.), para reenviar com os dados corrigidos.
+    // Só o ADMINISTRADOR PRINCIPAL. A Clicksign não deixa alterar signatário depois de cadastrado.
+    if (body.acao === "cancelar") {
+      const auth = require("../../lib/integra-auth");
+      const cad = (await auth.cadastrosAtivos(quem)) || [];
+      if (!cad.some((x) => auth.ehPerfilAdminPrincipal(x.perfil))) return sendJson(res, 403, { error: "Só o administrador principal cancela documentos na Clicksign." });
+      const id = limpaId(body.envelopeId);
+      if (!id) return sendJson(res, 400, { error: "Envelope não informado." });
+      const motivo = String(body.motivo || "").replace(/[<>]/g, "").trim().slice(0, 300);
+      if (motivo.length < 3) return sendJson(res, 400, { error: "Informe o motivo do cancelamento." });
+      const T = require("../../lib/dados-servidor").tabela("relacionamento_docs_assinatura");
+      const rows = await T.listar({ filtros: [["extra->clicksign->>envelopeId", "eq", id]] });
+      const row = rows && rows[0];
+      const cs = row && row.clicksign;
+      if (!cs || !cs.documentId) return sendJson(res, 404, { error: "Documento não encontrado no Integra." });
+      if (cs.status === "canceled") return sendJson(res, 409, { error: "Este documento já está cancelado na Clicksign." });
+      if (cs.status === "closed" || cs.concluidoEm) return sendJson(res, 409, { error: "Documento assinado por todos: não dá para cancelar." });
+      const jaAssinou = (cs.assinados || []).length > 0;
+      if (jaAssinou && body.forcar !== true) return sendJson(res, 409, { error: "Alguém já assinou este documento. Confirme para cancelar mesmo assim.", precisaConfirmar: true });
+      const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();
+      const docId = limpaId(cs.documentId);
+      const r = await click("PATCH", "/api/v3/envelopes/" + id + "/documents/" + docId, token, { data: { id: docId, type: "documents", attributes: { status: "canceled" } } });
+      if (r.status < 200 || r.status >= 300) return sendJson(res, 502, { error: detalhe(r.json, "A Clicksign não cancelou o documento.") });
+      const em = new Date().toISOString();
+      const novo = Object.assign({}, cs, { status: "canceled", canceladoEm: em, canceladoPor: quem, motivoCancelamento: motivo, atualizadoEm: em });
+      await T.gravar(row.id, { clicksign: novo }, { merge: true });
+      console.log("[clicksign] documento cancelado " + JSON.stringify({ envelopeId: id, por: quem, motivo }));
+      return sendJson(res, 200, { ok: true, status: "canceled", canceladoEm: em });
     }
     if (body.acao === "lembrar") {
       const token = String(process.env.CLICKSIGN_ACCESS_TOKEN || "").trim();

@@ -3962,21 +3962,6 @@ const SiengeApiService = {
     }
   },
 
-  // 16. Gerar Extrato em PDF
-  async getCustomerFinancialStatementsPdf(customerId, billReceivableId) {
-    if (s_apiMode === "simulado") {
-      return { results: [{ value: "https://mouraleite.sienge.com.br/sienge/visualizar-relatorio?arquivo=13074965419836066933&formato=pdf" }] };
-    }
-    if (!customerId || !billReceivableId) return { results: [] };
-    try {
-      const res = await siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${customerId}&billReceivableId=${billReceivableId}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
-      return res;
-    } catch (e) {
-      console.error("[Sienge] Erro ao obter Extrato PDF:", e);
-      return { results: [] };
-    }
-  },
-
   // 17. Contas a Receber (Contratos/Lotes) do Cliente
   async getReceivableBills(customerId) {
     if (s_apiMode === "simulado") {
@@ -4008,18 +3993,47 @@ const SiengeApiService = {
   },
 
   // 19. Extrato Financeiro em PDF (customer-financial-statements/pdf)
+  // 21/12/2026: não esconde mais o erro do Sienge. Sem URL, tenta de novo com parcelas refeitas/renegociadas e com o
+  // cliente titular do título (quando a ficha é de outro cliente do título). Devolve { results, erro, status }.
   async getCustomerFinancialStatementsPdf(customerId, billReceivableId) {
     if (s_apiMode === "simulado") {
       return { results: [] };
     }
-    if (!customerId || !billReceivableId) return { results: [] };
+    const titulo = String(billReceivableId == null ? "" : billReceivableId).replace(/^B-/i, "").split("-")[0].trim();
+    if (!customerId || !titulo) return { results: [] };
+    const temUrl = (res) => !!(typeof window.extratoPdfUrl === "function" ? window.extratoPdfUrl(res)
+      : (res && res.results && res.results.length && (res.results[0].urlReport || res.results[0].value)));
+    let ultimoErro = "";
+    let ultimoStatus = 0;
+    const tentar = async (cli, refeitas) => {
+      const flag = refeitas ? "S" : "N";
+      try {
+        const res = await siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${encodeURIComponent(cli)}&billReceivableId=${encodeURIComponent(titulo)}&includeSubJudice=true&includeRemadeInstallments=${flag}&includeRenegotiation=${flag}`);
+        if (temUrl(res)) return res;
+        ultimoErro = ultimoErro || "o Sienge não devolveu o arquivo";
+      } catch (e) {
+        console.error("[Sienge] Erro ao obter customer-financial-statements/pdf:", e);
+        ultimoErro = String((e && e.message) || e || "erro");
+        ultimoStatus = Number(e && e.status) || 0;
+      }
+      return null;
+    };
+    let res = await tentar(customerId, false);
+    if (res) return res;
+    res = await tentar(customerId, true);
+    if (res) return res;
     try {
-      const res = await siengeFetchWithRetry(`/customer-financial-statements/pdf?customerId=${customerId}&billReceivableId=${billReceivableId}&includeSubJudice=true&includeRemadeInstallments=N&includeRenegotiation=N`);
-      return res;
+      const bill = await siengeFetchWithRetry(`/accounts-receivable/receivable-bills/${encodeURIComponent(titulo)}`, 2);
+      const b = (bill && bill.results && bill.results[0]) || bill || {};
+      const titular = b.customerId || (b.customer && b.customer.id) || (Array.isArray(b.customers) && b.customers[0] && (b.customers[0].id || b.customers[0].customerId));
+      if (titular && String(titular) !== String(customerId)) {
+        res = await tentar(titular, false) || await tentar(titular, true);
+        if (res) return res;
+      }
     } catch (e) {
-      console.error("[Sienge] Erro ao obter customer-financial-statements/pdf:", e);
-      return { results: [] };
+      console.warn("[Sienge] Não li o titular do título " + titulo + ":", e && e.message);
     }
+    return { results: [], erro: ultimoErro, status: ultimoStatus };
   },
 
   // 20b. Dados bancários do credor (mesmo endpoint do assistente de contas a pagar)

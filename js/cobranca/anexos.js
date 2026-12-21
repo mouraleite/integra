@@ -5904,6 +5904,8 @@ window.anexosResolveTagName = async function(preferred) {
     .map((s) => String(s || "").trim())
     .filter(Boolean);
   if (!wants.length) return "DOC";
+  // 21/12/2026: nome fixo ("=NOME"): sobe exatamente assim, sem procurar parecido na lista de tags do Sienge.
+  if (wants[0].charAt(0) === "=") return wants[0].slice(1).trim() || "DOC";
   try {
     if ((!AnexosState.tagsAtivas || !AnexosState.tagsAtivas.length) && window.AnexosApp && typeof AnexosApp.loadTagsAtivas === "function") {
       await AnexosApp.loadTagsAtivas();
@@ -5924,6 +5926,18 @@ window.anexosResolveTagName = async function(preferred) {
     if (hit && hit.name) return String(hit.name).trim();
   }
   return wants[0];
+};
+
+/* 21/12/2026: nome do anexo da certidão da prefeitura na unidade. Antes as dicas "CND..." casavam por aproximação
+   com outra tag do Sienge ("CND ADMINISTRADORA"). Negativa sobe como CND IPTU (tag do Sienge); positiva (ou positiva com efeito
+   de negativa) como CPD IPTU. Sem a leitura do arquivo, lê o PDF (FollowupCndApp.classificarArquivo). */
+window.tagCndPrefeitura = async function(file, classe) {
+  let c = classe || null;
+  if (!c && file && window.FollowupCndApp && typeof FollowupCndApp.classificarArquivo === "function") {
+    try { c = await FollowupCndApp.classificarArquivo(file); } catch (e) { c = null; }
+  }
+  const t = c && c.tipo;
+  return [t === "cpd" || t === "cpen" ? "=CPD IPTU" : "=CND IPTU"];
 };
 
 async function anexosFindSiengeUnitId(sale, costCenterId, unitName) {
@@ -6062,6 +6076,21 @@ window.anexosAbrirArquivoDaUnidade = async function(opts) {
   }
 };
 
+/* 21/12/2026: nome padrão do arquivo na unidade (Assistente de Anexos): "CC UNIDADE - TAG dd.mm.aaaa.ext".
+   Usado no envio ao Sienge e no botão "Baixar PDF" da janela de documento. */
+window.anexosNomePadraoArquivo = function(o) {
+  const x = o || {};
+  const cc = String(x.costCenterId || "").trim();
+  const unidade = String(x.unitName || "").replace(/^Quadra-Lote:\s*/i, "").replace(/-/g, " ").trim();
+  const tag = String(x.tag || "DOC").replace(/[\\/]+/g, " ").trim();
+  const iso = String(x.dateIso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const hoje = new Date();
+  const data = iso ? `${iso[3]}.${iso[2]}.${iso[1]}` : `${String(hoje.getDate()).padStart(2, "0")}.${String(hoje.getMonth() + 1).padStart(2, "0")}.${hoje.getFullYear()}`;
+  const ext = String(x.ext || "pdf").toLowerCase();
+  const base = [cc, unidade].filter(Boolean).join(" ");
+  return anexosSafeFileName(`${base ? base + " - " : ""}${tag} ${data}.${ext}`);
+};
+
 window.anexosUploadUnitAttachment = async function(opts) {
   const o = opts || {};
   const file = o.file;
@@ -6100,10 +6129,11 @@ window.anexosUploadUnitAttachment = async function(opts) {
   const dataSuffix = ` ${d}.${m}.${y}`;
   const extRaw = (file.name && file.name.includes(".")) ? file.name.split(".").pop() : (file.type === "application/pdf" ? "pdf" : "pdf");
   const extFinal = String(extRaw || "pdf").toLowerCase() === "jpeg" ? "jpg" : String(extRaw || "pdf").toLowerCase();
-  const unitNameStr = String(unitName).replace(/-/g, " ");
-  const nomeOriginal = context === "financiamento" ? String(file.name || "").replace(/\.[^.]+$/, "").trim() : "";
-  const tagArquivo = nomeOriginal ? `${tag} - ${nomeOriginal}` : tag;
-  const nomeFinalArquivo = anexosSafeFileName(`${cc} ${unitNameStr} - ${tagArquivo}${dataSuffix}.${extFinal}`);
+  // 21/12/2026: nome no padrão do Assistente de Anexos (sem o nome original/cliente). Vários arquivos da mesma tag no
+  // mesmo envio ganham " (2)", " (3)" para não serem tomados como repetidos.
+  const seq = Number(o.sequencia) || 0;
+  const tagArquivo = seq >= 2 ? `${tag} (${seq})` : tag;
+  const nomeFinalArquivo = window.anexosNomePadraoArquivo({ costCenterId: cc, unitName: unitName, tag: tagArquivo, dateIso: `${y}-${m}-${d}`, ext: extFinal });
   const descricaoSienge = `${dataIsoDot} - ${tag}`.replace(/\s+/g, " ").trim();
   const apiUrl = anexosApiUrl(`/sienge-proxy/units/${encodeURIComponent(siengeUnitId)}/attachments?description=${encodeURIComponent(descricaoSienge)}`);
   const reserva = await anexosReservarEnvioUnidade(siengeUnitId, nomeFinalArquivo, {

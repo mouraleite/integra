@@ -234,7 +234,7 @@
     const [cfgR, fechR, ultR] = await Promise.all([
       sb.from("configuracoes").select("valor").eq("chave", "cobranca/meta_2026").maybeSingle(),
       sb.from("inadimplencia_snapshots").select("date, extra").eq("is_month_close", true).gte("date", "2026-07-01").order("date", { ascending: true }),
-      sb.from("inadimplencia_snapshots").select("date, data_json").order("date", { ascending: false }).limit(1)
+      sb.from("inadimplencia_snapshots").select("date, data_json, extra").order("date", { ascending: false }).limit(1)
     ].map((p) => Promise.resolve(p).catch(() => ({ data: null }))));
     let cfgBruta = cfgR && cfgR.data && cfgR.data.valor;
     if (typeof cfgBruta === "string") { try { cfgBruta = JSON.parse(cfgBruta); } catch (e) { cfgBruta = null; } }
@@ -258,7 +258,17 @@
       p.fc = MI.faixa(p.contratos, cfg.linhas.contratos);
       return p;
     });
-    return { lidoEm: Date.now(), cfg, pts };
+    // 21/12/2026: projeção do próximo fechamento (extra.projecao, calculada pelo servidor todo dia às 7h).
+    const pr = ult && ult.extra && ult.extra.projecao;
+    let proj = null;
+    if (pr && pr.cenarios && pr.cenarios.base && pr.fech >= D.hoje) {
+      const B = pr.cenarios.base, O = pr.cenarios.otimista || B, P = pr.cenarios.pessimista || B;
+      const lohi = (k) => [Math.min(O[k].pct, P[k].pct), Math.max(O[k].pct, P[k].pct)];
+      proj = { mes: "proj", fonte: "projecao", valor: B.valor.pct, contratos: B.contratos.pct, fxV: lohi("valor"), fxC: lohi("contratos"), pr };
+      proj.fv = MI.faixa(proj.valor, cfg.linhas.valor);
+      proj.fc = MI.faixa(proj.contratos, cfg.linhas.contratos);
+    }
+    return { lidoEm: Date.now(), cfg, pts, proj };
   }
   const COR_FAIXA = { "120": "#1b8253", "100": "#1b8253", "80": "#f59e0b", fora: "#dc2626", "": "#94a3b8" };
   const pct2 = (v) => (v == null ? "—" : num(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%");
@@ -275,11 +285,39 @@
       { v: L[k].m100, cor: "#1b8253", rot: "100%" },
       { v: L[k].c120, cor: "#111827", rot: "120%", traco: true }
     ];
-    const graf = (k, campo, fx, titulo) => G.barrasMeta(M.pts.map((p) => ({ id: p.mes, rot: rotMes(p.mes).slice(0, 3), v: p[campo], cor: COR_FAIXA[p[fx]], parcial: p.parcial, sel: est.metaMes === p.mes })), linhas(k), { alvo: "meta-mes", titulo });
+    const Pj = M.proj;
+    const graf = (k, campo, fx, titulo) => G.barrasMeta(M.pts.map((p) => ({ id: p.mes, rot: rotMes(p.mes).slice(0, 3), v: p[campo], cor: COR_FAIXA[p[fx]], parcial: p.parcial, sel: est.metaMes === p.mes }))
+      .concat(Pj ? [{ id: "proj", rot: dataBr(Pj.pr.fech).slice(0, 5), v: Pj[campo], cor: COR_FAIXA[Pj[fx]], parcial: true, nota: "projeção", faixa: campo === "valor" ? Pj.fxV : Pj.fxC, sel: est.metaMes === "proj" }] : []), linhas(k), { alvo: "meta-mes", titulo });
     const u = M.pts.filter((p) => p.valor != null).slice(-1)[0];
     const chip = (v, f) => `<b style="color:${COR_FAIXA[f]}">${pct2(v)}</b> <small>${esc(MI.NOME_FAIXA[f] || "")}</small>`;
-    const sel = est.metaMes && M.pts.find((p) => p.mes === est.metaMes);
+    const sel = est.metaMes && est.metaMes !== "proj" && M.pts.find((p) => p.mes === est.metaMes);
     let det = "";
+    let projTxt = "";
+    if (Pj) {
+      const B = Pj.pr.cenarios.base, O = Pj.pr.cenarios.otimista, Ps = Pj.pr.cenarios.pessimista;
+      const falta = B.gap || {};
+      projTxt = `<div class="mt-proj">
+        <b>Projeção do fechamento ${esc(dataBr(Pj.pr.fech))}</b> <small>(apura ${esc(rotMes(Pj.pr.mes))}, cenário base)</small><br>
+        Valor ${chip(Pj.valor, Pj.fv)} <small>${pct2(Pj.fxV[0])} a ${pct2(Pj.fxV[1])}</small> · Contratos ${chip(Pj.contratos, Pj.fc)} <small>${pct2(Pj.fxC[0])} a ${pct2(Pj.fxC[1])}</small><br>
+        ${(falta.contratos || falta.valor) ? `<span class="mt-falta">Para a meta 100% faltam sair do 31+ até lá: <b>${int(falta.contratos || 0)} contratos</b> e <b>${curto(falta.valor || 0)}</b></span>` : `<span class="mt-ok">No cenário base a meta 100% é atingida.</span>`}
+        <br><small>Toque na barra ${esc(dataBr(Pj.pr.fech).slice(0, 5))} para ver a conta e a lista de cobrança.</small></div>`;
+      if (est.metaMes === "proj") {
+        const p31 = B.ponte31, pa = B.ponteAtivos, rc = B.recebimentos;
+        const nomeCc = (cc) => { const e = (est.dados && est.dados.emp || []).find((x) => String(x.id) === String(cc)); return e ? (e.nome || e.sigla || cc) : cc; };
+        const alav = (Pj.pr.alavancas || []).filter((x) => x.vira31).slice(0, 15);
+        const cen = (r) => `<tr><td>${esc(r.nome)}</td><td>${pct2(r.contratos.pct)}</td><td>${int(r.contratos.atraso31)}</td><td>${pct2(r.valor.pct)}</td><td>${curto(r.valor.atraso31)}</td></tr>`;
+        det = `<div class="mt-det">
+          <table class="c2-hist-tab"><thead><tr><th>Cenário</th><th>Contr.</th><th>31+</th><th>Valor</th><th>R$ 31+</th></tr></thead><tbody>${[O, B, Ps].map(cen).join("")}</tbody></table>
+          <b>Contratos ativos</b>: hoje ${int(pa.hoje)} + reservas do CV ${int(pa.reservas)} − cancelamentos ${int(pa.cancelam)} − quitações ${int(pa.quitam)} = <b>${int(pa.fech)}</b><br>
+          <b>Contratos 31+</b>: hoje ${int(p31.hoje)} − pagam ${int(p31.curam)} + viram 31+ ${int(p31.viram)} − cancelam ${int(p31.cancelam)} = <b>${int(p31.fech)}</b><br>
+          <b>Recebimentos esperados até ${esc(dataBr(Pj.pr.fech))}</b>: ${curto(rc.total)} <small>(parcelas a vencer ${curto(rc.janela)} de ${curto(rc.janelaTotal)}; atraso até 15 dias ${curto(rc.atraso1a15)} de ${curto(rc.atraso1a15Total)}; atraso 16+ que deve ser pago ${curto(rc.curados31)})</small><br>
+          <small>Chance de pagar pelo histórico de cada título (prazo médio de pagamento) ${Pj.pr.historico && Pj.pr.historico.taxas ? "dos últimos " + int(Pj.pr.historico.dias) + " dias" : "(histórico indisponível: taxas padrão)"}. Sub judice fica no 31+. Calculado em ${esc(dataBr(Pj.pr.hoje))}.</small>
+          ${alav.length ? `<div class="mt-gt" style="margin-top:8px">Cobrar primeiro: viram 31+ até ${esc(dataBr(Pj.pr.fech))}</div>
+          <table class="c2-hist-tab"><thead><tr><th>Título</th><th>Empreend.</th><th>Vira 31+</th><th>Valor</th><th>Chance de ficar</th></tr></thead><tbody>
+          ${alav.map((x) => `<tr><td>${esc(x.bill)}</td><td>${esc(nomeCc(x.cc))}</td><td>${esc(dataBr(x.vira31).slice(0, 5))}</td><td>${curto(num(x.valor) + num(x.janela))}</td><td>${Math.round(num(x.P) * 100)}%</td></tr>`).join("")}
+          </tbody></table>` : ""}</div>`;
+      }
+    }
     if (sel) {
       const fonte = sel.fonte === "oficial" ? "número oficial do e-mail Resultado inadimplência"
         : sel.fonte === "fechamento" ? "fechamento do Integra (2º dia útil)"
@@ -293,6 +331,7 @@
     return `<div class="card mt-card">
       <div class="vd-tit">🎯 Meta de inadimplência 2026</div>
       ${u ? `<p class="m2-sub">${esc(rotMes(u.mes))}${u.parcial ? " (até hoje)" : ""}: valor ${chip(u.valor, u.fv)} · contratos ${chip(u.contratos, u.fc)}</p>` : ""}
+      ${projTxt}
       <div class="mt-graf"><div class="mt-gt">Valor em atraso 31+ ÷ carteira (%)</div>${graf("valor", "valor", "fv", "Inadimplência por valor")}</div>
       <div class="mt-graf"><div class="mt-gt">Contratos com 31+ dias ÷ contratos ativos (%)</div>${graf("contratos", "contratos", "fc", "Inadimplência por contratos")}</div>
       <p class="mt-leg"><span style="color:#f59e0b">┅ Curva 80% (reduzir 5%)</span> <span style="color:#1b8253">━ Meta 100% (reduzir 10%)</span> <span style="color:#111827">┅ Curva 120% (reduzir 15%)</span></p>

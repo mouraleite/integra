@@ -280,6 +280,7 @@ const CentralEmailApp = {
   DICA_TAG: {
     todas: "Todas as tags da fila de cobrança, menos as que você marcar abaixo para tirar.",
     suspensao: "Não é uma tag da fila: o e-mail sai quando alguém clica em \"Efetivar suspensão\" no contrato, pela WeSend, com a carta de suspensão em PDF anexa.",
+    cec: "Não é uma tag da fila: o e-mail (e o WhatsApp, se marcado) sai quando alguém clica em \"Gerar CEC\" na ficha do cliente, pela WeSend, com a Comunicação de Efetivação de Cancelamento em PDF anexa.",
     "-3": "Proposta aceita que já pode virar termo de confissão de dívida.",
     "-2": "Proposta de acordo feita, esperando o cliente pagar o sinal.",
     "-1": "Cliente já recebeu a NEX e o prazo dela terminou.",
@@ -699,8 +700,18 @@ const CentralEmailApp = {
   gatilhoDe(t) {
     if (this.ehEvento(t)) return t.gatilho;
     if (this.soManual(t)) return "manual";
-    if (t && t.gatilho === "suspensao") return "suspensao";
+    if (t && this.ehGatilhoCarta(t.gatilho)) return t.gatilho;
     return t && t.gatilho === "manual" ? "manual" : "dias_vencido";
+  },
+
+  // 21/12/2026: gatilhos de carta (saem por um ato no contrato, com o PDF anexo, pela WeSend): suspensão e CEC.
+  ehGatilhoCarta(g) {
+    return g === "suspensao" || g === "cec";
+  },
+
+  // Template da CEC (sai ao clicar em Gerar CEC, com a CEC anexa, pela WeSend; WhatsApp opcional).
+  ehCec(t) {
+    return this.gatilhoDe(t) === "cec";
   },
 
   // Template da suspensão (sai ao efetivar a suspensão do contrato, com a carta anexa, pela WeSend).
@@ -901,7 +912,7 @@ const CentralEmailApp = {
     p.ident = !val("cem-nome");
     p.texto = !val("cem-assunto") || !val("cem-corpo");
     const sit = this.situacaoForm();
-    const susp = sit === "inadimplentes" && this.gatilhoForm() === "suspensao";
+    const susp = sit === "inadimplentes" && this.ehGatilhoCarta(this.gatilhoForm());
     const manual = sit !== "inadimplentes" || this.gatilhoForm() === "manual" || susp;
     p.ident = p.ident || (sit === "inadimplentes" && !susp && val("cem-tag") === "");
     const dias = Number(val("cem-dias"));
@@ -948,7 +959,7 @@ const CentralEmailApp = {
       return ev && this.EVENTOS.indexOf(ev.value) >= 0 ? ev.value : "manual";
     }
     const m = document.querySelector('input[name="cem-gatilho"]:checked');
-    if (m && m.value === "suspensao") return "suspensao";
+    if (m && this.ehGatilhoCarta(m.value)) return m.value;
     return m && m.value === "manual" ? "manual" : "dias_vencido";
   },
 
@@ -970,9 +981,11 @@ const CentralEmailApp = {
   publicoHtml(atual, pubPreset) {
     const pub = this.publicoDe(atual || (pubPreset ? { publico: pubPreset } : null));
     const radios = this.SITUACOES_PUBLICO.map((s) => `<label class="cem-radio" title="${this.esc(s.dica)}"><input type="radio" name="cem-situacao" value="${s.id}"${pub.situacao === s.id ? " checked" : ""} onchange="CentralEmailApp.trocarSituacao()"> ${this.esc(s.rotulo)}</label>`).join("");
-    const suspAtual = !!(atual && this.ehSuspensao(atual));
+    const cartaAtual = atual && this.ehGatilhoCarta(this.gatilhoDe(atual)) ? this.gatilhoDe(atual) : "";
+    const suspAtual = !!cartaAtual;
     const tagsOpc = `<option value="todas" title="${this.esc(this.dicaTag("todas"))}"${!suspAtual && atual && atual.tag === "todas" ? " selected" : ""}>Todas as tags (menos as marcadas abaixo)</option>`
-      + `<option value="suspensao" title="${this.esc(this.dicaTag("suspensao"))}"${suspAtual ? " selected" : ""}>Suspensão de contrato (carta de suspensão)</option>`
+      + `<option value="suspensao" title="${this.esc(this.dicaTag("suspensao"))}"${cartaAtual === "suspensao" ? " selected" : ""}>Suspensão de contrato (carta de suspensão)</option>`
+      + `<option value="cec" title="${this.esc(this.dicaTag("cec"))}"${cartaAtual === "cec" ? " selected" : ""}>Cancelamento efetivado (CEC)</option>`
       + this.tags().map((t) => `<option value="${t.id}" title="${this.esc(this.dicaTag(t.id))}"${!suspAtual && atual && atual.tag !== "todas" && atual.tag !== "" && Number(atual.tag) === t.id ? " selected" : ""}>${this.esc(t.label)}</option>`).join("");
     return `<div class="cem4-card">
         ${this.cabCartao("users", "Situação do cliente *", "Quais clientes podem receber este e-mail.")}
@@ -982,7 +995,7 @@ const CentralEmailApp = {
       <div class="cem4-card cem4-largo" id="cem-pub-inad">
         ${this.cabCartao("list-filter", "Tag da fila de cobrança *", "Só os títulos com esta tag na fila do dia entram no envio.")}
         <label class="cem4-campo"><span class="cem5-rot">Tag</span><select id="cem-tag" class="cem-campo" onchange="CentralEmailApp.iaTrocouTag()">${atual ? "" : `<option value="" selected disabled>Escolha a tag</option>`}${tagsOpc}</select></label>
-        <p class="cem2-nota" id="cem-tag-dica"${atual ? "" : " hidden"}>${atual ? this.esc(this.dicaTag(suspAtual ? "suspensao" : atual.tag)) : ""}</p>
+        <p class="cem2-nota" id="cem-tag-dica"${atual ? "" : " hidden"}>${atual ? this.esc(this.dicaTag(suspAtual ? cartaAtual : atual.tag)) : ""}</p>
         <div id="cem-pub-tags"></div>
       </div>
       <div class="cem4-card cem4-largo">
@@ -1089,7 +1102,8 @@ const CentralEmailApp = {
   },
 
   trocarGatilho() {
-    const susp = this.gatilhoForm() === "suspensao";
+    const cartaG = this.ehGatilhoCarta(this.gatilhoForm()) ? this.gatilhoForm() : "";
+    const susp = !!cartaG;
     const manual = this.gatilhoForm() === "manual";
     const inad = this.situacaoForm() === "inadimplentes";
     const evento = !inad && this.EVENTOS.indexOf(this.gatilhoForm()) >= 0 ? this.gatilhoForm() : "";
@@ -1111,18 +1125,22 @@ const CentralEmailApp = {
       const w = document.getElementById("cem-nex-wrap");
       if (w) w.hidden = susp || !ws.checked;
       const cw = document.getElementById("cem-carta-wrap");
-      if (cw) cw.hidden = !susp;
+      if (cw) {
+        cw.hidden = !susp;
+        const txt = cw.querySelector(".cem-carta-txt");
+        if (txt) txt.textContent = cartaG === "cec" ? " Anexar a Comunicação de Efetivação de Cancelamento (CEC) em PDF" : " Anexar a carta de suspensão do contrato em PDF";
+      }
       const wd = document.getElementById("cem-whats-dica");
       if (wd) {
         if (!wd.dataset.txt) wd.dataset.txt = wd.innerHTML;
-        wd.innerHTML = susp ? "Na suspensão a carta vai só por e-mail, pela WeSend." : wd.dataset.txt;
+        wd.innerHTML = cartaG === "suspensao" ? "Na suspensão a carta vai só por e-mail, pela WeSend." : wd.dataset.txt;
       }
-      if (susp && typeof this.trocarWhats === "function") this.trocarWhats();
+      if (typeof this.trocarWhats === "function") this.trocarWhats();
     }
     const tagW = document.getElementById("cem-tag");
     if (tagW) {
-      if (susp) tagW.value = "suspensao";
-      else if (tagW.value === "suspensao") {
+      if (susp) tagW.value = cartaG;
+      else if (this.ehGatilhoCarta(tagW.value)) {
         // Saiu da suspensão: volta para "escolha a tag".
         let ph = tagW.querySelector('option[value=""]');
         if (!ph) { ph = document.createElement("option"); ph.value = ""; ph.disabled = true; ph.textContent = "Escolha a tag"; tagW.insertBefore(ph, tagW.firstChild); }
@@ -1208,7 +1226,8 @@ const CentralEmailApp = {
   ],
 
   trocarWhats() {
-    const nex = !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked;
+    const nex = !!(document.getElementById("cem-wesend") || {}).checked
+      && (!!(document.getElementById("cem-nex") || {}).checked || this.gatilhoForm() === "cec");
     const wrap = document.getElementById("cem-whats-wrap");
     if (wrap) wrap.hidden = !nex;
     const dica = document.getElementById("cem-whats-dica");
@@ -2610,7 +2629,7 @@ const CentralEmailApp = {
       <td class="is-center cem-regua">${regua(t)}</td>
       <td class="is-center cem-acoes">
         <button type="button" class="tvig-ico" title="Ver" onclick="CentralEmailApp.verTemplate('${this.esc(t.id)}')"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
-        ${this.souAdmin() && t.status === "aprovado" && !this.ehSuspensao(t) ? `<button type="button" class="tvig-ico" title="${this.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora: manda para os clientes da tag com " + this.esc(t.diasVencido) + " dias ou mais de atraso que ainda não receberam este e-mail"}" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
+        ${this.souAdmin() && t.status === "aprovado" && !this.ehSuspensao(t) && !this.ehCec(t) ? `<button type="button" class="tvig-ico" title="${this.gatilhoDe(t) === "manual" ? "Disparar agora para o público do template" : "Forçar envio agora: manda para os clientes da tag com " + this.esc(t.diasVencido) + " dias ou mais de atraso que ainda não receberam este e-mail"}" onclick="CentralEmailApp.forcarEnvio('${this.esc(t.id)}')"><i data-lucide="send" style="width:15px;height:15px;"></i></button>` : ""}
         ${pode ? `<button type="button" class="tvig-ico" title="Editar" onclick="CentralEmailApp.editar('${this.esc(t.id)}')"><i data-lucide="pencil" style="width:15px;height:15px;"></i></button>
         <button type="button" class="tvig-ico is-danger" title="Excluir" onclick="CentralEmailApp.excluir('${this.esc(t.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>` : ""}
       </td>
@@ -2627,6 +2646,9 @@ const CentralEmailApp = {
     const pub = this.publicoDe(t);
     if (this.ehSuspensao(t)) {
       return `<div class="cem-quando"><span class="cem-dias">Suspensão</span><span class="cem-quando-txt">ao efetivar a suspensão</span></div><div class="cem-tag">Carta de suspensão anexa · WeSend</div>`;
+    }
+    if (this.ehCec(t)) {
+      return `<div class="cem-quando"><span class="cem-dias">CEC</span><span class="cem-quando-txt">ao gerar a CEC</span></div><div class="cem-tag">CEC anexa · WeSend${t.wesendWhats ? " + WhatsApp" : ""}</div>`;
     }
     if (this.ehEvento(t)) {
       const d = this.diasEventoDe(t);
@@ -2795,6 +2817,7 @@ const CentralEmailApp = {
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="dias_vencido"${gatilho === "dias_vencido" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Dias de atraso (régua do dia)</label>
                   <label class="cem-radio"><input type="radio" name="cem-gatilho" value="manual"${gatilho === "manual" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Disparo manual</label>
                   <label class="cem-radio" title="Sai ao efetivar a suspensão do contrato, com a carta de suspensão anexa, pela WeSend"><input type="radio" name="cem-gatilho" value="suspensao"${gatilho === "suspensao" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Ao efetivar a suspensão</label>
+                  <label class="cem-radio" title="Sai ao clicar em Gerar CEC na ficha do cliente, com a CEC anexa, pela WeSend (e WhatsApp, se marcado)"><input type="radio" name="cem-gatilho" value="cec"${gatilho === "cec" ? " checked" : ""} onchange="CentralEmailApp.trocarGatilho()"> Ao gerar a CEC</label>
                 </div>
               </div>
               <div id="cem-evento-wrap"${pubAtual.situacao === "inadimplentes" ? " hidden" : ""}>
@@ -2808,7 +2831,7 @@ const CentralEmailApp = {
               <p class="cem2-nota" id="cem-gatilho-nota"></p>
               <div class="cem2-grade cem2-g3">
                 <label id="cem-dias-wrap"><span class="cem3-rot-dias">Dias depois de vencido</span><input id="cem-dias" class="cem-campo" type="number" min="0" step="1" value="${atual ? atual.diasVencido : 5}"></label>
-                <label id="cem-retorno-wrap"${gatilho === "suspensao" ? " hidden" : ""} title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
+                <label id="cem-retorno-wrap"${this.ehGatilhoCarta(gatilho) ? " hidden" : ""} title="No envio, a régua grava a ocorrência em Ocorrências e Promessas com esta data de retorno. Até lá o título não entra na fila nova da Agenda do operador.">Dias para retorno<input id="cem-retorno" class="cem-campo" type="number" min="0" max="90" step="1" value="${atual ? atual.diasRetorno : 5}"></label>
                 <label id="cem-diaspag-wrap" title="Só envia quando o último pagamento do cliente tiver pelo menos esta quantidade de dias. Vazio ou 0: envia sem olhar a data do pagamento." style="${atual && this.ehTagComPagto(atual.tag) && pubAtual.situacao === "inadimplentes" ? "" : "display:none;"}">Dias depois do pagamento<input id="cem-dias-pag" class="cem-campo" type="number" min="0" max="30" step="1" placeholder="Ex.: 10" value="${atual && Number(atual.diasPagamento) > 0 ? Number(atual.diasPagamento) : ""}"></label>
               </div>
               </div>
@@ -2881,7 +2904,7 @@ const CentralEmailApp = {
                   <input type="checkbox" id="cem-nex"${atual && atual.anexarNex ? " checked" : ""} onchange="CentralEmailApp.trocarWhats(); CentralEmailApp.atualizarPreview()"> Anexar a notificação extrajudicial (NEX) em PDF
                 </label>
                 <label class="cem-radio cem-carta-susp" id="cem-carta-wrap" hidden title="Na suspensão, o e-mail leva sempre a carta de suspensão do contrato em PDF (a mesma gerada ao clicar em Efetivar suspensão). A NEX não vai junto.">
-                  <input type="checkbox" checked disabled> Anexar a carta de suspensão do contrato em PDF
+                  <input type="checkbox" checked disabled><span class="cem-carta-txt">${atual && this.ehCec(atual) ? " Anexar a Comunicação de Efetivação de Cancelamento (CEC) em PDF" : " Anexar a carta de suspensão do contrato em PDF"}</span>
                 </label>
               </div>
               <div class="cem6-rodape">
@@ -3628,8 +3651,8 @@ const CentralEmailApp = {
   iaTrocouTag() {
     // Suspensão não é tag da fila: escolher na lista marca o gatilho "Ao efetivar a suspensão".
     const selTag = document.getElementById("cem-tag");
-    if (selTag && selTag.value === "suspensao") {
-      const r = document.querySelector('input[name="cem-gatilho"][value="suspensao"]');
+    if (selTag && this.ehGatilhoCarta(selTag.value)) {
+      const r = document.querySelector('input[name="cem-gatilho"][value="' + selTag.value + '"]');
       if (r && !r.checked) { r.checked = true; this.trocarGatilho(); }
     }
     this.pintarDicaTag();
@@ -3874,7 +3897,7 @@ const CentralEmailApp = {
     // "todas" = todas as tags menos as marcadas; adimplentes/quitados/ativos não usam tag.
     const gatilho = this.gatilhoForm();
     const evento = !inad && this.EVENTOS.indexOf(gatilho) >= 0;
-    const susp = gatilho === "suspensao";
+    const susp = this.ehGatilhoCarta(gatilho);
     const tag = !inad || susp ? "" : (tagTxt === "todas" ? "todas" : (tagTxt === "" ? NaN : Number(tagTxt)));
     const frequencia = evento ? "unico" : this.frequenciaForm();
     const intervaloN = Math.round(Number((document.getElementById("cem-intervalo") || {}).value));
@@ -3951,7 +3974,8 @@ const CentralEmailApp = {
       gerarBoleto: inad && !!(document.getElementById("cem-bol-gerar") || {}).checked,
       boletoDiasUteis: Math.round(Number((document.getElementById("cem-bol-dias") || {}).value)) || 3,
       // WhatsApp da WeSend (só com WeSend + NEX).
-      wesendWhats: inad && !!(document.getElementById("cem-wesend") || {}).checked && !!(document.getElementById("cem-nex") || {}).checked
+      wesendWhats: inad && (susp || !!(document.getElementById("cem-wesend") || {}).checked)
+        && (!!(document.getElementById("cem-nex") || {}).checked || gatilho === "cec")
         && !!(document.getElementById("cem-whats") || {}).checked,
       wesendWhatsTemplate: String((this.whatsEd && this.whatsEd.templateId) || ""),
       wesendWhatsTemplateNome: String((this.whatsEd && this.whatsEd.templateNome) || ""),
@@ -4536,6 +4560,50 @@ const CentralEmailApp = {
     }
   },
 
+  /* 21/12/2026: CEC gerada (botão "Gerar CEC" da ficha): manda pelo template de CEC aprovado e ligado, pela WeSend,
+     com a CEC em PDF anexa (e WhatsApp, se o template tiver). Sem template ligado não manda nada.
+     Devolve { status: "enviado" | "sem-template" | "sub-judice" | "erro", ... }. */
+  async enviarCec(o) {
+    o = o || {};
+    try {
+      if (!this.state.pronto) await this.carregar();
+    } catch (e) {}
+    const lista = (this.state.templates || []).filter((t) => t && t.status === "aprovado" && t.ativo && this.ehCec(t));
+    lista.sort((a, b) => String(b.aprovadoEm || "").localeCompare(String(a.aprovadoEm || "")));
+    const t = lista[0];
+    if (!t) return { status: "sem-template", erro: "Nenhum template de CEC aprovado e ligado na Central de e-mail." };
+    const cid = String(o.customerId || "");
+    const sid = String(o.saleId || "");
+    const c = (window.rawClientList || []).find((x) => x && String(x.customerId) === cid && String(x.saleId) === sid)
+      || Object.assign({ customerId: cid, saleId: sid }, o.cliente || {});
+    // Sub judice não recebe carta interna pelo Integra (mesma regra da NEX).
+    if (typeof window.clientIsSubjudice === "function" ? window.clientIsSubjudice(c) : (c.subjudice === "S" || c.subjudice === true)) {
+      return { status: "sub-judice", erro: "Cliente sub judice: a CEC não sai pela WeSend." };
+    }
+    const ctx = this.contextoCliente(c);
+    delete ctx.titulo;
+    let cartaPdf = "";
+    if (o.cartaFile) {
+      cartaPdf = await new Promise((ok) => {
+        const fr = new FileReader();
+        fr.onload = () => ok(String(fr.result || "").split(",")[1] || "");
+        fr.onerror = () => ok("");
+        fr.readAsDataURL(o.cartaFile);
+      });
+    }
+    if (!cartaPdf) return { status: "erro", erro: "A CEC em PDF não ficou pronta para anexar." };
+    const item = { templateId: t.id, customerId: cid, titulo: sid, ctx, parcelas: this.parcelasDe(c) || [], operador: String(c.assignedOperator || ""), costCenterId: String(c.costCenterId || ""), cartaPdf };
+    try {
+      const r = await this.chamarRota("/api/central-email-enviar", { itens: [item], evento: "cec" });
+      const res = r && r.body && Array.isArray(r.body.resultados) ? r.body.resultados[0] : null;
+      if (!r.ok || !res) throw new Error((r.body && r.body.error) || ("HTTP " + r.status));
+      if (res.status !== "enviado") return { status: "erro", erro: res.erro || res.motivo || res.status, template: t.nome };
+      return { status: "enviado", envioId: res.envioId, template: t.nome, whats: !!t.wesendWhats };
+    } catch (e) {
+      return { status: "erro", erro: String((e && e.message) || e).slice(0, 200), template: t.nome };
+    }
+  },
+
   /* Suspensão: quando o e-mail da WeSend é entregue, o laudo (carimbos do tempo) sobe para a unidade no Sienge.
      O servidor marca o envio (laudoSiengeEm) para não subir de novo. */
   async laudosSuspensaoParaSienge() {
@@ -4543,13 +4611,14 @@ const CentralEmailApp = {
     if (this._laudosSusp) return;
     this._laudosSusp = true;
     try {
-      const lista = (this.acomp().lista || []).filter((e) => e && e.evento === "suspensao" && e.canal === "wesend" && e.entregaEm && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
+      const lista = (this.acomp().lista || []).filter((e) => e && (e.evento === "suspensao" || e.evento === "cec") && e.canal === "wesend" && e.entregaEm && e.wesendEmailId && !e.laudoSiengeEm && e.customerId && e.titulo);
       for (const e of lista) {
         try {
           const arq = await window.nexLaudoWesendArquivo(e.id, e.titulo);
-          const nome = "Laudo WeSend suspensao " + e.titulo + "." + (/pdf$/i.test(arq.type) ? "pdf" : "zip");
+          const cec = e.evento === "cec";
+          const nome = "Laudo WeSend " + (cec ? "CEC " : "suspensao ") + e.titulo + "." + (/pdf$/i.test(arq.type) ? "pdf" : "zip");
           const file = new File([arq], nome, { type: arq.type });
-          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, ["LAUDO WESEND", "CARTA DE SUSPENSAO"], null, "suspensao-laudo");
+          const sent = await window.nexUploadToSiengeUnit(String(e.customerId), String(e.titulo), file, cec ? ["LAUDO WESEND", "CEC"] : ["LAUDO WESEND", "CARTA DE SUSPENSAO"], null, cec ? "cec-laudo" : "suspensao-laudo");
           await this.chamarApi({ laudoSienge: String(e.id), nome: String((sent && sent.fileName) || nome) });
           e.laudoSiengeEm = new Date().toISOString();
         } catch (err) { console.warn("[Central e-mail] laudo da suspensão no Sienge", err); }

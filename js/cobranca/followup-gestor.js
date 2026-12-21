@@ -319,7 +319,7 @@
         else if (typeof res === "string" && res.startsWith("http")) url = res;
         if (!url) {
           if (janela) janela.close();
-          this.aviso("Extrato em PDF não disponível para este título.", "erro");
+          this.aviso(typeof window.extratoPdfMotivo === "function" ? window.extratoPdfMotivo(res, "título") : "Extrato em PDF não disponível para este título.", "erro");
           return;
         }
         const nome = typeof window.buildFichaPdfFilename === "function"

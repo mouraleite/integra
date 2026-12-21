@@ -2527,7 +2527,17 @@ const FinanciamentoApp = {
   },
 
   tagEscolhida(stageId) {
+    const fixa = this.tagFixaEtapa(stageId);
+    if (fixa) return fixa;
     return String((this.tagUi(stageId).value) || "");
+  },
+
+  /* 21/12/2026: etapa 7 (Assinatura de Contrato) grava sempre como contrato de financiamento, sem lista de tags. */
+  tagFixaEtapa(stageId) {
+    if (this.regrasEtapa(stageId).numero !== 7) return "";
+    const nomes = ((this._tagsUnidade || []).map((t) => String(t.name || "")));
+    const acha = (re) => nomes.find((n) => re.test(n));
+    return acha(/^CONTRATO DE FINANCIAMENTO$/i) || acha(/^CONTRATO ASSINADO$/i) || "CONTRATO DE FINANCIAMENTO";
   },
 
   itensTag() {
@@ -2575,6 +2585,11 @@ const FinanciamentoApp = {
 
   pintarTag(stageId) {
     const box = document.getElementById("fin-tag-box-" + stageId);
+    const fixa = this.tagFixaEtapa(stageId);
+    if (box && fixa) {
+      box.innerHTML = `<label class="fin-anexo-label">Tag</label><div style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-weight:600;">${this.esc(fixa)}</div>`;
+      return;
+    }
     if (!box || !window.MlEmpresaFilter) return;
     this.ligarTag(stageId);
     box.innerHTML = window.MlEmpresaFilter.html(this.opcoesTag(stageId));
@@ -2650,6 +2665,71 @@ const FinanciamentoApp = {
     const tagSiopi = /siopi/i.test(String(tag || ""));
     const pdf = !!(file && (file.type === "application/pdf" || /\.pdf$/i.test(String(file.name || ""))));
     return nomeSiopi || (tagSiopi && pdf && quantidade === 1);
+  },
+
+  /* 21/12/2026: lê o PDF e diz se é o contrato do cliente e se tem assinatura.
+     Assinatura digital: campo de assinatura no PDF (/ByteRange, PKCS7/CAdES) ou carimbo de plataforma
+     (Clicksign, DocuSign, D4Sign, ZapSign, Autentique, assinatura gov.br, "assinado digitalmente por").
+     Assinatura manual: PDF digitalizado (páginas em imagem, quase sem texto) — aí pede a confirmação de quem envia.
+     PDF só com texto e sem assinatura (minuta) é recusado. */
+  async conferirContratoAssinado(file, proc) {
+    const nome = String(file && file.name || "arquivo");
+    if (!file || !(file.type === "application/pdf" || /\.pdf$/i.test(nome))) {
+      return { ok: false, motivo: "O contrato assinado precisa estar em PDF (" + nome + ")." };
+    }
+    const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ");
+    let bruto = "";
+    let texto = "";
+    let paginas = 0;
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i += 65536) bruto += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + 65536)));
+      const pdfjs = window["pdfjs-dist/build/pdf"] || window.pdfjsLib;
+      if (pdfjs && typeof pdfjs.getDocument === "function") {
+        const pdf = await pdfjs.getDocument({ data: buf.slice(0) }).promise;
+        try {
+          paginas = pdf.numPages;
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const pg = await pdf.getPage(p);
+            const itens = await pg.getTextContent();
+            texto += (itens.items || []).map((it) => String(it.str || "")).join(" ") + " ";
+          }
+        } finally {
+          if (typeof pdf.destroy === "function") await pdf.destroy();
+        }
+      }
+    } catch (e) {
+      return { ok: false, motivo: "Não consegui ler o PDF " + nome + ". Confira se o arquivo abre e envie de novo." };
+    }
+    const t = norm(texto);
+    const campoAssinatura = /\/ByteRange\s*\[/.test(bruto) && /\/Type\s*\/Sig\b|adbe\.pkcs7|ETSI\.CAdES/i.test(bruto);
+    const carimbo = /CLICKSIGN|DOCUSIGN|D4SIGN|ZAPSIGN|AUTENTIQUE|ASSINADO DIGITALMENTE (POR|COM)|ASSINADO ELETRONICAMENTE (POR|COM)|DOCUMENTO ASSINADO (DIGITALMENTE|ELETRONICAMENTE)|LOG DE ASSINATURAS?|ASSINATURA GOV\.BR|VALIDAR\.ITI\.GOV\.BR/.test(t);
+    const digitalizado = paginas > 0 && t.replace(/[^A-Z0-9]/g, "").length < paginas * 80;
+    // Cliente: nome (primeiro e último) ou CPF/CNPJ no texto.
+    const cliente = (FinanciamentoState && FinanciamentoState.customer) || {};
+    const doc = String(cliente.cpfCnpj || cliente.cpf || cliente.cnpj || (proc && proc.customerDoc) || "").replace(/\D/g, "");
+    const partes = norm(proc && proc.customerName || cliente.name || "").split(" ").filter((x) => x.length > 2 && !/^(DOS|DAS|DE|DA|DO)$/.test(x));
+    const soDigitos = t.replace(/\D/g, "");
+    const temDoc = doc.length >= 11 && soDigitos.includes(doc);
+    const temNome = partes.length >= 2 && t.includes(partes[0]) && t.includes(partes[partes.length - 1]);
+    if (digitalizado) {
+      return {
+        ok: true,
+        confirmar: "O arquivo " + nome + " é digitalizado (imagem): não dá para ler o nome do cliente nem a assinatura.\n\n"
+          + "Confirma que é o contrato de " + (proc && proc.customerName || "este cliente") + " e que está assinado à mão por todas as partes?"
+      };
+    }
+    if (!temNome && !temDoc) {
+      return { ok: false, motivo: "O PDF " + nome + " não traz o nome nem o CPF de " + (proc && proc.customerName || "este cliente") + ". Confira se é o contrato deste cliente." };
+    }
+    if (/MINUTA/.test(t + " " + norm(nome)) && !campoAssinatura && !carimbo) {
+      return { ok: false, motivo: "O PDF " + nome + " é a minuta, sem assinatura. Envie o contrato assinado." };
+    }
+    if (!campoAssinatura && !carimbo) {
+      return { ok: false, motivo: "Não achei assinatura no PDF " + nome + " (nem digital nem carimbo de plataforma). Se foi assinado à mão, envie o contrato digitalizado (escaneado)." };
+    }
+    return { ok: true };
   },
 
   async extrairValorCaixaCartaSiopi(file) {
@@ -2769,6 +2849,22 @@ const FinanciamentoApp = {
         return false;
       }
     }
+    // Etapa 7: confere no PDF se é o contrato deste cliente e se está assinado (digital ou manual).
+    if (this.regrasEtapa(stageId).numero === 7) {
+      if (st) st.textContent = "Conferindo o contrato assinado…";
+      for (let i = 0; i < files.length; i++) {
+        const conf = await this.conferirContratoAssinado(files[i], proc);
+        if (!conf.ok) {
+          if (st) st.textContent = conf.motivo;
+          return false;
+        }
+        if (conf.confirmar && !window.confirm(conf.confirmar)) {
+          if (st) st.textContent = "Envio cancelado. Confira o contrato assinado e envie de novo.";
+          return false;
+        }
+      }
+      if (st) st.textContent = "";
+    }
     this._enviosAnexo.add(stageKey);
     if (btn) { btn.disabled = true; btn.textContent = "Enviando…"; }
     if (st) st.textContent = "";
@@ -2813,7 +2909,8 @@ const FinanciamentoApp = {
                 costCenterId: proc.costCenterId || proc.empId,
                 unitName: proc.unitName || proc.unit
               },
-              context: "financiamento"
+              context: "financiamento",
+              sequencia: files.length > 1 ? i + 1 : 0
             });
           // Arquivo que já estava na unidade não vai de novo nem entra outra vez na lista.
           if (resp && resp.already) {
@@ -5533,7 +5630,7 @@ const FinanciamentoApp = {
               </div>
             </section>
             <section class="fin-bloco" aria-label="Anexar arquivo">
-              <h5 class="fin-bloco-titulo">Anexar arquivo à unidade</h5>
+              <h5 class="fin-bloco-titulo">${regras.numero === 7 ? "Anexar contrato assinado à unidade" : "Anexar arquivo à unidade"}</h5>
               <div class="fin-anexo">
                 <div class="fin-anexo-arquivo">
                   <label class="fin-anexo-label" for="fin-arq-${sid}">Arquivo</label>

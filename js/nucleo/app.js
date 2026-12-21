@@ -2449,16 +2449,35 @@ window.clientAppliesClausulaSuspensiva = function(client) {
   const minDays = (typeof window.clausulaSuspensivaDias === "function")
     ? window.clausulaSuspensivaDias(cc)
     : (Number(cc.clausula_suspensiva_dias) > 0 ? Number(cc.clausula_suspensiva_dias) : 30);
-  const sinal = typeof window.clientSinalOverdueDays === "function"
-    ? window.clientSinalOverdueDays(client)
-    : (Number(client.sinalDaysDelay) || 0);
-  const days = Math.max(Number(sinal) || 0, Number(client.sinalDaysDelay) || 0, Number(client.maxDaysDelay) || 0);
+  const days = window.clientSuspensivaDias(client);
   if (days < minDays) return false;
   // 11/12/2026 (Michelle): pagamento feito pela Webro, aguardando o repasse ou a baixa do financeiro, tem prioridade
   // sobre a cláusula suspensiva (com a Baixa Webro registrada ou só no relatório da Webro).
   if (typeof window.getActiveWebroBaixaOccurrence === "function" && window.getActiveWebroBaixaOccurrence(client)) return false;
   if (typeof window.clientPagoNaWebro === "function" && window.clientPagoNaWebro(client)) return false;
   return true;
+};
+
+/* 21/12/2026: dias da cláusula suspensiva no critério do Sienge. Vencimento em sábado, domingo ou feriado conta do
+   dia útil seguinte (ex.: 20/11/2026, Consciência Negra, conta de 23/11). Com parcela SI (sinal) em aberto vale o
+   atraso do sinal; sem ela, o maior atraso das parcelas do título. O atraso bruto (maxDaysDelay) é só o último recurso. */
+window.clientSuspensivaDias = function(client) {
+  if (!client) return 0;
+  const sinal = typeof window.clientSinalOverdueDays === "function"
+    ? (Number(window.clientSinalOverdueDays(client)) || 0)
+    : (Number(client.sinalDaysDelay) || 0);
+  if (sinal > 0) return sinal;
+  const insts = typeof window.listInstallmentsForSiCheck === "function" ? window.listInstallmentsForSiCheck(client) : [];
+  let max = -1;
+  insts.forEach((inst) => {
+    if (!inst || !(inst.dueDate || inst.due)) return;
+    const d = typeof window.daysOverdueUntilTarget === "function"
+      ? Number(window.daysOverdueUntilTarget(inst, new Date())) || 0
+      : Number(installmentOverdueDays(inst)) || 0;
+    if (d > max) max = d;
+  });
+  if (max >= 0) return max;
+  return Number(client.maxDaysDelay) || 0;
 };
 
 window.clientShowsSuspenderAction = function(client) {
@@ -2556,10 +2575,13 @@ window.applyCachedParcelaTiposToBill = function(bill) {
     if (saldo != null && Number.isFinite(saldo) && saldo <= 0.009) return;
     const due = String(inst.dueDate || inst.due || "").slice(0, 10);
     if (due && due >= today) return;
+    // Vencimento em sábado, domingo ou feriado: a mora conta do dia útil seguinte (critério do Sienge).
+    const inicio = due && typeof window.installmentChargeDueIso === "function" ? (window.installmentChargeDueIso(due) || due) : due;
+    if (inicio && inicio >= today) return;
     const d = (typeof window.quitacaoDaysBetween === "function")
-      ? window.quitacaoDaysBetween(due, today)
+      ? window.quitacaoDaysBetween(inicio, today)
       : (due
-        ? Math.max(0, Math.round((new Date(today + "T12:00:00") - new Date(due + "T12:00:00")) / 86400000))
+        ? Math.max(0, Math.round((new Date(today + "T12:00:00") - new Date(inicio + "T12:00:00")) / 86400000))
         : (typeof window.sinalInstallmentOverdueDays === "function" ? window.sinalInstallmentOverdueDays(inst, bill) : 0));
     if (Number(d) > cachedSiDelay) cachedSiDelay = Number(d) || 0;
   });
@@ -10487,7 +10509,121 @@ window.cancelamentoDocsOk = function() {
   if (!exig.cndDispensada && !window.cancelamentoCertidaoPronta()) return false;
   if (exig.loteamentoFechado && !exig.obraAndamento && !(assoc && assoc.files && assoc.files[0])) return false;
   if (exig.webro && !(webro && webro.files && webro.files[0])) return false;
+  if (!window.cancelamentoIptuOk()) return false;
   return true;
+};
+
+/* 21/12/2026: cancelamento pela NEX, sem restituição, com CPD (certidão positiva): a empresa paga o IPTU. A tela
+   pede o boleto e o extrato da dívida, lê valor e vencimento do boleto e acha a prefeitura e o plano de IPTU; no
+   cancelamento o Integra cria o título a pagar no Sienge (js/cobranca/iptu-cancelamento.js). */
+window.cancelamentoCertidaoClasse = function() {
+  const leitura = window._cancelLeitura || {};
+  const c = leitura.cnd && leitura.cnd.classe;
+  if (c && c.certidao) return c;
+  const x = leitura.certidao && leitura.certidao.classe;
+  return x && x.certidao ? x : null;
+};
+window.cancelamentoIptuPede = function() {
+  const aval = window._cancelAvaliacao || {};
+  const classe = window.cancelamentoCertidaoClasse();
+  return !!(aval.nexCumprida && classe && (classe.tipo === "cpd" || classe.tipo === "cpen") && window.IptuCancelamento);
+};
+window.cancelamentoIptuLer = function() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el : null; };
+  const arq = (id) => { const el = v(id); return el && el.files && el.files[0] ? el.files[0] : null; };
+  const valorTxt = String((v("cancel-iptu-valor") || {}).value || "").trim();
+  const valor = /,/.test(valorTxt) ? Number(valorTxt.replace(/\./g, "").replace(",", ".")) : Number(valorTxt);
+  const cred = v("cancel-iptu-credor");
+  const plano = v("cancel-iptu-plano");
+  return {
+    boleto: arq("cancel-iptu-boleto"),
+    extrato: arq("cancel-iptu-extrato"),
+    valor: Number.isFinite(valor) ? Math.round(valor * 100) / 100 : 0,
+    vencimento: String((v("cancel-iptu-venc") || {}).value || "").slice(0, 10),
+    credorId: cred ? String(cred.value || "") : "",
+    credorNome: cred && cred.selectedOptions && cred.selectedOptions[0] ? cred.selectedOptions[0].textContent : "",
+    planoId: plano ? String(plano.value || "") : ""
+  };
+};
+window.cancelamentoIptuOk = function() {
+  if (!window.cancelamentoIptuPede()) return true;
+  if (!document.getElementById("cancel-iptu-boleto")) return false;
+  const d = window.cancelamentoIptuLer();
+  return !!(d.boleto && d.extrato && d.valor > 0 && /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento) && d.credorId && d.planoId);
+};
+window.cancelamentoIptuAtualizar = async function() {
+  const box = document.getElementById("cancel-iptu-box");
+  if (!box) return;
+  if (!window.cancelamentoIptuPede()) { box.innerHTML = ""; return; }
+  if (document.getElementById("cancel-iptu-boleto")) return;
+  const client = window._cancelClienteDoc || {};
+  const resumo = (window._cancelAvaliacao || {}).resumo || {};
+  const esc = window.cancelContratoEsc;
+  const inp = "width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-size:0.85rem;";
+  const lab = "display:block;font-size:0.8rem;font-weight:700;color:#0f172a;margin:10px 0 4px;";
+  box.innerHTML = `<div style="margin-top:12px;padding:12px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;">
+    <p style="margin:0 0 4px;font-size:0.86rem;font-weight:800;color:#9a3412;">IPTU a pagar pela empresa</p>
+    <p style="margin:0;font-size:0.78rem;color:#7c2d12;line-height:1.45;">A certidão é positiva (CPD) e o cliente não tem restituição. No cancelamento o Integra cria o título a pagar de IPTU no Sienge (documento IPTU, rateio da parametrização de parceiros, unidade, Tesouraria) e anexa a CPD, o boleto, o extrato, o cálculo da restituição com o IPTU, a NEX enviada e o AR digital.</p>
+    <label style="${lab}">Boleto do IPTU (PDF)</label>
+    <input type="file" id="cancel-iptu-boleto" accept=".pdf,application/pdf" onchange="window.cancelamentoIptuAoAnexarBoleto()" style="${inp}border-style:dashed;">
+    <p id="cancel-iptu-boleto-aviso" style="margin:4px 0 0;font-size:0.76rem;color:#64748b;"></p>
+    <label style="${lab}">Extrato da dívida do IPTU (PDF)</label>
+    <input type="file" id="cancel-iptu-extrato" accept=".pdf,application/pdf,image/*" onchange="window.cancelamentoLiberarSeguir()" style="${inp}border-style:dashed;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div><label style="${lab}">Valor do IPTU (R$)</label><input type="text" inputmode="decimal" id="cancel-iptu-valor" placeholder="0,00" oninput="window.cancelamentoLiberarSeguir()" style="${inp}"></div>
+      <div><label style="${lab}">Vencimento</label><input type="date" id="cancel-iptu-venc" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"></div>
+    </div>
+    <label style="${lab}">Credor (prefeitura)</label>
+    <select id="cancel-iptu-credor" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"><option value="">Procurando a prefeitura…</option></select>
+    <label style="${lab}">Plano financeiro</label>
+    <select id="cancel-iptu-plano" onchange="window.cancelamentoLiberarSeguir()" style="${inp}"><option value="">Procurando o plano de IPTU…</option></select>
+    <p style="margin:8px 0 0;font-size:0.76rem;color:#64748b;">Título: ${esc(window.IptuCancelamento.descricao(client.costCenterId, client.unitName))}. Restituição do cliente: valor pago ${esc(window.cancelamentoDinheiro(resumo.pago))} − multa ${esc(window.cancelamentoDinheiro(resumo.multa))} − IPTU = zero.</p>
+  </div>`;
+  window.cancelamentoLiberarSeguir();
+  const IC = window.IptuCancelamento;
+  try {
+    const planos = await IC.planosIptu();
+    const sel = document.getElementById("cancel-iptu-plano");
+    if (sel) sel.innerHTML = planos.length
+      ? planos.map((p, i) => `<option value="${esc(p.id)}"${i === 0 ? " selected" : ""}>${esc(p.id + " · " + p.nome)}</option>`).join("")
+      : `<option value="">Nenhum plano ativo com IPTU no nome</option>`;
+  } catch (e) {
+    const sel = document.getElementById("cancel-iptu-plano");
+    if (sel) sel.innerHTML = `<option value="">Não li os planos do Sienge</option>`;
+  }
+  try {
+    const cc = String(client.costCenterId || "").split(",")[0].replace(/\D/g, "");
+    const ccObj = window.FollowupCndApp && FollowupCndApp.ccDe ? FollowupCndApp.ccDe(cc) : null;
+    const cidade = typeof window.extractCityFromCostCenter === "function" ? (window.extractCityFromCostCenter(cc, (ccObj && ccObj.name) || "") || "") : "";
+    const r = await IC.credoresPrefeitura(cidade);
+    const sel = document.getElementById("cancel-iptu-credor");
+    if (sel) sel.innerHTML = `<option value="">${r.sugerido ? "Escolha o credor" : "Prefeitura de " + esc(cidade || "?") + " não encontrada: escolha o credor"}</option>` +
+      r.itens.map((c) => `<option value="${esc(c.id)}"${r.sugerido && r.sugerido.id === c.id ? " selected" : ""}>${esc(c.id + " · " + c.nome)}</option>`).join("");
+  } catch (e) {
+    const sel = document.getElementById("cancel-iptu-credor");
+    if (sel) sel.innerHTML = `<option value="">Não li os credores</option>`;
+  }
+  window.cancelamentoLiberarSeguir();
+};
+window.cancelamentoIptuAoAnexarBoleto = async function() {
+  const input = document.getElementById("cancel-iptu-boleto");
+  const aviso = document.getElementById("cancel-iptu-boleto-aviso");
+  const file = input && input.files && input.files[0];
+  window.cancelamentoLiberarSeguir();
+  if (!file || !window.FollowupCndApp || typeof FollowupCndApp.lerPdf !== "function") return;
+  if (aviso) { aviso.style.color = "#64748b"; aviso.textContent = "Lendo o boleto…"; }
+  let r = { valor: 0, vencimento: "" };
+  try { r = window.IptuCancelamento.lerBoletoTexto(await FollowupCndApp.lerPdf(file)); } catch (e) {}
+  const val = document.getElementById("cancel-iptu-valor");
+  const venc = document.getElementById("cancel-iptu-venc");
+  if (r.valor > 0 && val) val.value = r.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (r.vencimento && venc) venc.value = r.vencimento;
+  if (aviso) {
+    const ok = r.valor > 0 && r.vencimento;
+    aviso.style.color = ok ? "#105436" : "#9a3412";
+    aviso.textContent = ok ? "Valor e vencimento lidos do boleto (" + r.fonte + "). Confira." : "Não consegui ler " + (r.valor > 0 ? "o vencimento" : r.vencimento ? "o valor" : "valor e vencimento") + " do boleto. Preencha à mão.";
+  }
+  window.cancelamentoLiberarSeguir();
 };
 
 window.cancelamentoCertidaoPronta = function() {
@@ -10544,6 +10680,7 @@ window.cancelamentoAoAnexarCnd = async function() {
     window._cancelLeitura.cnd = null;
     window._cancelLeitura.certidao = null;
     if (box) box.innerHTML = "";
+    window.cancelamentoIptuAtualizar();
     window.cancelamentoLiberarSeguir();
     return;
   }
@@ -10563,6 +10700,7 @@ window.cancelamentoAoAnexarCnd = async function() {
   window._cancelLeitura.cnd = { status: "ok", classe: classe, nome: file.name };
   if (!classe.certidao) window.cancelamentoMostrarPedidoCertidao(classe);
   else if (box) box.innerHTML = `<p style="margin:8px 0 0;font-size:0.8rem;color:#105436;">Documento lido: ${window.cancelContratoEsc ? window.cancelContratoEsc(classe.rotulo || "certidão") : (classe.rotulo || "certidão")}.</p>`;
+  window.cancelamentoIptuAtualizar();
   window.cancelamentoLiberarSeguir();
 };
 
@@ -10599,6 +10737,7 @@ window.cancelamentoAoAnexarCertidao = async function() {
     aviso.style.color = "#105436";
     aviso.textContent = "Certidão reconhecida: " + (classe.rotulo || "certidão da prefeitura") + ".";
   }
+  window.cancelamentoIptuAtualizar();
   window.cancelamentoLiberarSeguir();
 };
 
@@ -10657,6 +10796,14 @@ window.cancelamentoGuardarDocsESeguir = function(customerId, saleId) {
     webro: webro && webro.files && webro.files[0] ? webro.files[0] : null,
     distrato: distratoArq && distratoArq.files && distratoArq.files[0] ? distratoArq.files[0] : null
   };
+  if (window.cancelamentoIptuPede()) {
+    const ip = window.cancelamentoIptuLer();
+    const leitura = window._cancelLeitura || {};
+    ip.cpd = leitura.cnd && leitura.cnd.classe && leitura.cnd.classe.certidao ? window._cancelDocs.cnd : window._cancelDocs.certidao;
+    window._cancelIptu = ip;
+  } else {
+    window._cancelIptu = null;
+  }
   window.fecharAvaliacaoCancelamento();
   window.abrirCancelamentoContrato(customerId, saleId);
 };
@@ -10742,8 +10889,10 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
       pode: pode.ok,
       via: pode.via,
       nexCumprida: !!nex,
+      resumo: { contrato: resumo.contrato, pago: resumo.pago, multa: resumo.multa, restituicao: resumo.restituicao },
       em: Date.now()
     };
+    window._cancelIptu = null;
     const pctNum = Math.round((Number(resumo.pctPago) || 0) * 100) / 100;
     const pct = pctNum.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
     const abaixo = resumo.contrato > 0.009 && pctNum < 10;
@@ -10780,7 +10929,7 @@ window.abrirAvaliacaoCancelamento = async function(customerId, saleId) {
           docsHtml += `<p style="margin:12px 0 0;font-size:0.82rem;color:#166534;background:#f0fdf4;border-radius:8px;padding:8px 10px;">CND dispensada: a obra do empreendimento ainda não terminou (previsão de término das obras para o cliente em ${window.cancelContratoEsc(fimBr)}, no Acompanhamento de obra).</p>`;
         } else {
           docsHtml += campoArquivo("cancel-cnd-file", "CND", "A certidão sobe no cadastro da unidade. Se o arquivo for extrato ou boleto, o sistema pede a certidão da prefeitura em PDF e confere o texto.");
-          docsHtml += `<div id="cancel-cnd-extra"></div>`;
+          docsHtml += `<div id="cancel-cnd-extra"></div><div id="cancel-iptu-box"></div>`;
         }
         if (exig.loteamentoFechado) {
           docsHtml += campoArquivo("cancel-assoc-file", "CND da associação", "Loteamento fechado. Anexe a CND da associação.");
@@ -10966,9 +11115,9 @@ window.enviarCancelamentoContrato = async function() {
     const cndEhCertidao = !!(classeCnd && classeCnd.certidao);
     if (docs.cnd && !cndEhCertidao) {
       await subir(docs.cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "cancelamento-iptu", "o extrato ou boleto de IPTU");
-      await subir(docs.certidao, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "cancelamento-cnd", "a certidão da prefeitura");
+      await subir(docs.certidao, await window.tagCndPrefeitura(docs.certidao, classeCert), "cancelamento-cnd", "a certidão da prefeitura");
     } else {
-      await subir(docs.cnd, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "cancelamento-cnd", "a CND");
+      await subir(docs.cnd, await window.tagCndPrefeitura(docs.cnd, classeCnd), "cancelamento-cnd", "a CND");
     }
     await subir(docs.associacao, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "cancelamento-associacao", "a CND da associação");
     await subir(docs.webro, ["BAIXA WEBRO", "PRINT WEBRO", "WEBRO", "COMPROVANTE BAIXA WEBRO"], "cancelamento-webro", "o print da baixa Webro");
@@ -11017,6 +11166,14 @@ window.enviarCancelamentoContrato = async function() {
         avisoFollow = " O follow-up da CND não gravou.";
       }
     }
+    // 21/12/2026: CPD com NEX e sem restituição: título a pagar de IPTU no Sienge, com os anexos.
+    if (window._cancelIptu && window.IptuCancelamento) {
+      window._cancelIptuJob = { client: client, contract: contract, data: data, iptu: window._cancelIptu, resumo: (aval && aval.resumo) || {}, estado: null };
+      const ok = await window.cancelamentoIptuExecutar("Contrato cancelado no Sienge." + avisoFollow);
+      if (!ok) return;
+      window.fecharCancelamentoContrato();
+      return;
+    }
     if (window.showToast) window.showToast("Contrato cancelado no Sienge." + avisoFollow, avisoFollow ? "warning" : "success");
     window.fecharCancelamentoContrato();
   } catch (e) {
@@ -11029,6 +11186,41 @@ window.enviarCancelamentoContrato = async function() {
       date: data
     });
     if (btn) btn.disabled = false;
+  }
+};
+
+/* Cria (ou retoma) o título a pagar de IPTU do cancelamento. Falhou: a tela fica aberta com "Tentar de novo";
+   o contrato já está cancelado e não é cancelado de novo. */
+window.cancelamentoIptuExecutar = async function(prefixo) {
+  const job = window._cancelIptuJob;
+  const aviso = document.getElementById("cancel-contrato-aviso");
+  const btn = document.getElementById("cancel-contrato-enviar");
+  if (!job) return true;
+  const diz = function(t) { if (aviso) { aviso.style.color = "#475569"; aviso.textContent = t; } };
+  if (btn) btn.disabled = true;
+  try {
+    job.estado = await window.IptuCancelamento.executar(job, diz);
+    const st = job.estado;
+    const faltas = st.faltas || [];
+    const txt = (prefixo ? prefixo + " " : "") + "Título a pagar de IPTU " + st.billId + " criado no Sienge." +
+      (st.avisos && st.avisos.length ? " " + st.avisos.join(" ") : "") +
+      (faltas.length ? " Faltou anexar: " + faltas.join("; ") + "." : "");
+    window.cancelContratoRegistrar(job.client, faltas.length ? "aviso" : "ok", "Título a pagar de IPTU " + st.billId + " criado para o título " + job.client.saleId + " (" + window.IptuCancelamento.descricao(job.client.costCenterId, job.client.unitName) + ", R$ " + Number(job.iptu.valor).toFixed(2) + ", vencimento " + job.iptu.vencimento + ", credor " + (job.iptu.credorNome || job.iptu.credorId) + ")." + (faltas.length ? " Faltou: " + faltas.join("; ") : ""), { billId: st.billId, rateio: st.rateio || [], faltas: faltas });
+    if (window.showToast) window.showToast(txt, faltas.length || (st.avisos && st.avisos.length) ? "warning" : "success");
+    if (faltas.length) {
+      if (aviso) { aviso.style.color = "#9a3412"; aviso.textContent = txt; }
+      if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo os anexos do IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }
+      return false;
+    }
+    window._cancelIptuJob = null;
+    return true;
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    const st = job.estado || {};
+    if (aviso) { aviso.style.color = "#b91c1c"; aviso.textContent = (prefixo ? prefixo + " " : "") + (st.billId ? "Título de IPTU " + st.billId + " criado, mas " : "O título a pagar de IPTU não foi criado: ") + msg; }
+    window.cancelContratoRegistrar(job.client, "erro", "Título a pagar de IPTU do título " + job.client.saleId + ": " + msg, { billId: st.billId || "" });
+    if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo o título de IPTU"; btn.onclick = function() { window.cancelamentoIptuExecutar(""); }; }
+    return false;
   }
 };
 
@@ -11676,11 +11868,7 @@ window.nexAgingSpecialHtml = function(client) {
     && window.clientAppliesClausulaSuspensiva(client);
 
   if (aplicaSuspensiva) {
-    const tagDays = Math.max(
-      Number(days) || 0,
-      Number(client.sinalDaysDelay) || 0,
-      (typeof window.clientSinalOverdueDays === "function" ? window.clientSinalOverdueDays(client) : 0) || 0
-    );
+    const tagDays = window.clientSuspensivaDias(client);
     return `
       <button class="btn btn-sm" onclick="event.stopPropagation(); openSuspenderContratoModal(${client.customerId}, ${client.saleId})" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #ea580c; color: #fff; border: 1px solid #c2410c; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="Cláusula suspensiva do empreendimento. Suspender contrato 0% pago — IPTU, CND e cancelamento no Sienge">
         <i data-lucide="file-warning" style="width: 14px; height: 14px;"></i> ${tagDays} dias - Suspender
@@ -11693,6 +11881,19 @@ window.nexAgingSpecialHtml = function(client) {
     return `
       <button class="btn btn-sm" onclick="event.stopPropagation(); window.openNexFollowup()" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #ecfdf5; color: #166534; border: 1px solid #86efac; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="NEX já enviada${quandoTxt}. O follow-up de NEX tem esta carta, então a fila de 0% pago não pede novo envio.">
         <i data-lucide="mail-check" style="width: 14px; height: 14px;"></i> ${days} dias - NEX enviada
+      </button>
+    `;
+  }
+  // 21/12/2026: NEX entregue que perdeu validade por pagamento (sem NEX válida mais nova): o cliente volta à régua
+  // e a tag pede uma nova NEX.
+  const perdida = !hasNex && typeof window.nexPerdidaPorPagamento === "function" ? window.nexPerdidaPorPagamento(client) : null;
+  if (perdida) {
+    const cidP = Number(client.customerId) || 0;
+    const sidP = String(client.saleId || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const pagou = window.nexFmtBr(perdida.pay);
+    return `
+      <button class="btn btn-sm" onclick="event.stopPropagation(); window.openCustomerNexTab(${cidP}, '${sidP}', '${sidP}', 'followup')" style="margin: 0; padding: 2px 8px; font-size: 0.75rem; font-weight: 600; border-radius: 12px; background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;" title="A NEX de ${window.nexFmtBr(perdida.item.date || perdida.item.createdAt)} perdeu a validade jurídica: o cliente pagou parcela em ${pagou}, depois do envio. É preciso gerar nova NEX. ${days} dias de atraso.">
+        <i data-lucide="mail-x" style="width: 14px; height: 14px;"></i> NEX sem validade · pagou ${pagou}
       </button>
     `;
   }
@@ -15592,8 +15793,8 @@ window.visualizarExtratoDireto = function(btn) {
       btn.innerHTML = originalHtml;
       btn.disabled = false;
       lucide.createIcons();
-      if (res && res.results && res.results.length > 0 && res.results[0].urlReport) {
-        const originalUrl = res.results[0].urlReport;
+      const originalUrl = window.extratoPdfUrl(res);
+      if (originalUrl) {
         const fileName = window.buildFichaPdfFilename('Extrato', {
           contrato: blockLot,
           costCenterId: costCenterId,
@@ -15604,7 +15805,7 @@ window.visualizarExtratoDireto = function(btn) {
       } else if (res && res.fileUrl) {
         window.open(res.fileUrl, '_blank');
       } else {
-        alert("Não foi possível gerar o extrato.");
+        alert(window.extratoPdfMotivo(res, "título"));
       }
     })
     .catch(err => {
@@ -19173,33 +19374,13 @@ function formatCpfCnpj(val) {
         const domBillId = domBillEl && domBillEl.textContent ? domBillEl.textContent.trim() : null;
         const billIdForPdf = domBillId || billIdToMatch || (dbContract && dbContract.billReceivableId ? dbContract.billReceivableId : (sale.receivableBillId || sale.id));
         
-        console.log("Enviando request de PDF com ID:", billIdForPdf, "para contrato:", billIdToMatch);
-        // Exibir um toast ou alert rápido para debug
-        const toast = document.createElement('div');
-        toast.style = "position:fixed; bottom:20px; right:20px; background:#333; color:#fff; padding:10px 20px; border-radius:5px; z-index:9999;";
-        toast.innerText = "Gerando Extrato PDF para o Título ID: " + billIdForPdf;
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 4000);
-
         SiengeApiService.getCustomerFinancialStatementsPdf(customerId, billIdForPdf)
         .then(res => {
           btnExtrato.innerHTML = '<i data-lucide="file-text"></i> Visualizar Extrato';
           btnExtrato.disabled = false;
           lucide.createIcons();
           
-          console.log("[DEBUG] Resposta PDF Extrato:", res);
-          let originalUrl = null;
-          if (res) {
-             if (res.results && res.results.length > 0) {
-                originalUrl = res.results[0].urlReport || res.results[0].value;
-             } else if (Array.isArray(res) && res.length > 0) {
-                originalUrl = res[0].urlReport || res[0].value || (typeof res[0] === 'string' ? res[0] : null);
-             } else if (res.urlReport || res.value) {
-                originalUrl = res.urlReport || res.value;
-             } else if (typeof res === 'string' && res.startsWith('http')) {
-                originalUrl = res;
-             }
-          }
+          const originalUrl = window.extratoPdfUrl(res);
           
           if (originalUrl) {
              const getDomText = (id) => {
@@ -19223,7 +19404,7 @@ function formatCpfCnpj(val) {
              });
              window.openNamedSiengePdf(originalUrl, fileName);
           } else {
-             alert('Extrato em PDF não disponível para este contrato.');
+             alert(window.extratoPdfMotivo(res, "contrato"));
           }
         })
         .catch(err => {
@@ -23757,6 +23938,21 @@ window.pintarPedidosLiberacaoReneg = function() {
   if (window.lucide) lucide.createIcons();
 };
 
+/* URL do extrato em PDF na resposta do Sienge (results[0].urlReport/value, lista ou texto). */
+window.extratoPdfUrl = function(res) {
+  if (!res) return null;
+  if (res.results && res.results.length) return res.results[0].urlReport || res.results[0].value || null;
+  if (Array.isArray(res) && res.length) return res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
+  if (res.urlReport || res.value) return res.urlReport || res.value;
+  if (typeof res === "string" && res.startsWith("http")) return res;
+  return null;
+};
+/* Texto para o operador quando o Sienge não devolve o extrato: mostra o motivo que o Sienge deu. */
+window.extratoPdfMotivo = function(res, oQue) {
+  const erro = res && res.erro ? String(res.erro).replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  return "Extrato em PDF não disponível para este " + (oQue || "título") + "." + (erro ? " Sienge: " + erro : "");
+};
+
 window.extratoPedidoLiberacao = async function(id, btn) {
   const p = (window._renegPedidos || []).find((x) => String(x.id) === String(id));
   if (!p || !window.SiengeApiService || typeof SiengeApiService.getCustomerFinancialStatementsPdf !== "function") return;
@@ -23765,12 +23961,8 @@ window.extratoPedidoLiberacao = async function(id, btn) {
   if (btn) { btn.disabled = true; btn.textContent = "Gerando extrato…"; }
   try {
     const res = await SiengeApiService.getCustomerFinancialStatementsPdf(p.customerId, p.titulo);
-    let url = null;
-    if (res && res.results && res.results.length) url = res.results[0].urlReport || res.results[0].value;
-    else if (Array.isArray(res) && res.length) url = res[0].urlReport || res[0].value || (typeof res[0] === "string" ? res[0] : null);
-    else if (res && (res.urlReport || res.value)) url = res.urlReport || res.value;
-    else if (typeof res === "string" && res.startsWith("http")) url = res;
-    if (!url) { if (janela) janela.close(); alert("Extrato em PDF não disponível para este título."); return; }
+    const url = window.extratoPdfUrl(res);
+    if (!url) { if (janela) janela.close(); alert(window.extratoPdfMotivo(res, "título")); return; }
     const nome = typeof window.buildFichaPdfFilename === "function"
       ? window.buildFichaPdfFilename("Extrato", { contrato: p.unidade || "", titulo: p.titulo, nome: p.cliente || "Cliente" })
       : "Extrato " + p.titulo + ".pdf";
@@ -26840,6 +27032,15 @@ function pintarElementoComoTextoPdf(pdf, el, opts) {
       if (espaco < -0.35) espaco = -0.35;
       if (espaco > 0.8) espaco = 0.8;
       if (Math.abs(espaco) < 0.01) espaco = 0;
+      // 21/12/2026: se a fonte do PDF é mais larga que a da tela (título em Helvetica com a tela em Outfit, caixa alta
+      // em negrito), nem apertando as letras a palavra cabe e ela come o espaço da seguinte ("PARALAVRATURADE").
+      // Reduz só essa palavra até caber na largura medida (no máximo 15%).
+      const largura = natural + espaco * Math.max(0, w.t.length - 1);
+      if (alvo > 0 && largura > alvo + 0.1) {
+        const fator = Math.max(0.85, alvo / largura);
+        pdf.setFontSize(pdf.getFontSize() * fator);
+        espaco *= fator;
+      }
       pdf.setCharSpace(espaco);
       const meia = Math.max(0, (w.height - px) / 2);
       const o = xy(w.left, w.top + meia + px * 0.8, p);
@@ -28380,6 +28581,7 @@ function closePdfModal() {
   overlay.classList.remove("no-print-logo");
   // Ações extras (ex.: salvar documento do Financiamento) só valem enquanto a janela está aberta.
   window._pdfOverlayAcao = null;
+  if (typeof window.pdfOverlayDefinirDownload === "function") window.pdfOverlayDefinirDownload(null);
   const aviso = document.getElementById("pdf-overlay-status");
   if (aviso) aviso.textContent = "";
   const imprimir = document.getElementById("pdf-overlay-imprimir");
@@ -28511,6 +28713,50 @@ window.distratoConferido = async function() {
     }
   }));
 };
+
+/* 21/12/2026: "Baixar PDF" na janela de documento. Quem abre a janela informa o nome padrão (texto ou função async);
+   o botão gera o PDF do que está na tela e baixa com esse nome. Sem nome informado, o botão fica escondido. */
+window.pdfOverlayDefinirDownload = function(nome) {
+  window._pdfOverlayNome = nome || null;
+  const b = document.getElementById("pdf-overlay-baixar");
+  if (b) { b.style.display = nome ? "" : "none"; b.disabled = false; }
+};
+window.pdfOverlayBaixar = async function() {
+  const b = document.getElementById("pdf-overlay-baixar");
+  const content = document.getElementById("pdf-document-content");
+  if (!content) return;
+  const old = b ? b.innerHTML : "";
+  try {
+    if (b) { b.disabled = true; b.textContent = "Gerando…"; }
+    let nome = window._pdfOverlayNome;
+    if (typeof nome === "function") nome = await nome();
+    nome = String(nome || "documento.pdf");
+    if (!/\.pdf$/i.test(nome)) nome += ".pdf";
+    const file = await window.nexHtmlToPdfFile(content.innerHTML, nome);
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch (e) {
+    alert("Não consegui gerar o PDF para baixar: " + ((e && e.message) || e));
+  } finally {
+    if (b) { b.disabled = false; b.innerHTML = old; if (window.lucide) lucide.createIcons(); }
+  }
+};
+
+/* Nome padrão de uma carta do cliente (NEX, CEC, AR), igual ao arquivo que vai para a unidade no Sienge. */
+window.nexNomePadraoPdf = async function(customerId, saleId, tagHints, item, dateIso) {
+  let tag = Array.isArray(tagHints) ? tagHints[0] : tagHints;
+  try { if (typeof window.anexosResolveTagName === "function") tag = await window.anexosResolveTagName(tagHints) || tag; } catch (e) {}
+  let cc = "", un = "";
+  try { const ctx = window.nexSiengeUnitContext(customerId, saleId, item); cc = ctx.costCenterId; un = ctx.unitName; } catch (e) {}
+  const iso = (typeof window.nexParseIso === "function" && dateIso) ? window.nexParseIso(dateIso) : "";
+  if (typeof window.anexosNomePadraoArquivo === "function") return window.anexosNomePadraoArquivo({ costCenterId: cc, unitName: un, tag: tag, dateIso: iso });
+  return String(tag || "DOCUMENTO") + " - " + String(saleId || "") + ".pdf";
+};
+window.CEC_TAGS = ["CEC", "CARTA DE EFETIVACAO DE CANCELAMENTO", "COMUNICACAO DE EFETIVACAO DE CANCELAMENTO", "CARTA DE EFETIVAÇÃO DE CANCELAMENTO"];
+window.NEX_TAGS = ["NOTIFICACAO EXTRAJUDICIAL", "NOTIFICAÇÃO EXTRAJUDICIAL", "NEX"];
 
 function pdfOverlayImprimir() {
   if (typeof window._pdfOverlayAcao === "function") return window._pdfOverlayAcao();
@@ -34573,9 +34819,9 @@ window.distratoPedirCnd = async function() {
         };
         if (cnd && certidao) {
           await subir(cnd, ["EXTRATO IPTU", "BOLETO IPTU", "IPTU"], "distrato-iptu", "o extrato de IPTU");
-          await subir(certidao, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a certidão");
+          await subir(certidao, await window.tagCndPrefeitura(certidao), "distrato-cnd", "a certidão");
         } else if (cnd) {
-          await subir(cnd, ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"], "distrato-cnd", "a CND");
+          await subir(cnd, await window.tagCndPrefeitura(cnd), "distrato-cnd", "a CND");
         }
         if (assoc) await subir(assoc, ["CND ASSOCIACAO", "CND DA ASSOCIACAO", "TAXA ASSOCIATIVA"], "distrato-associacao", "a CND da associação");
       } catch (e) {
@@ -35054,7 +35300,9 @@ window.generateDistratoPDF = async function generateDistratoPDF() {
       titulo: sale.receivableBillId || sale.id || "",
       unidade: sale.unitId || "",
       arquivo: docTitle || "Distrato",
-      centroId: ccDist
+      centroId: ccDist,
+      titularId: cli.id || cli.customerId || "",
+      titularNome: cli.name || ""
     });
     if (distCnd && distRegistro && window.DadosCobranca) {
       Promise.resolve(distRegistro).then((row) => {
@@ -41653,6 +41901,55 @@ function triggerWeSendNotification(saleId, name) {
   loadWeSendTab();
 }
 
+/* 21/12/2026: parcelas da CEC lidas do próprio título (extrato do Sienge). Entram as vencidas até a data do
+   distrato que estavam em aberto nessa data: com saldo, ou baixadas só por "Distrato"/cancelamento (baixa contábil),
+   ou pagas depois dessa data. Fica fora só a parcela paga de verdade antes do distrato.
+   Data do distrato = a baixa de distrato/cancelamento mais recente; sem ela, hoje.
+   Dias em atraso contados até essa data, no critério do Sienge (dia útil seguinte). */
+window.cecParcelasDoTitulo = function(insts, fimMoraIso, hojeIso) {
+  const lista = Array.isArray(insts) ? insts : [];
+  const hoje = String(hojeIso || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const iso = (v) => {
+    const t = String(v || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+    const m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    return m ? m[3] + "-" + m[2] + "-" + m[1] : "";
+  };
+  const ehBaixaDistrato = (r) => typeof window.isWriteOffReceipt === "function" ? window.isWriteOffReceipt(r) : false;
+  const baixasDe = (inst) => {
+    const out = [];
+    const recs = Array.isArray(inst.receipts) ? inst.receipts : [];
+    recs.forEach((r) => {
+      const d = r && iso(r.paymentDate || r.receiptDate || r.date);
+      if (d) out.push({ d: d, distrato: ehBaixaDistrato(r) });
+    });
+    if (!recs.length && inst.receiptDate) {
+      const d = iso(inst.receiptDate);
+      if (d) out.push({ d: d, distrato: ehBaixaDistrato({ type: inst.receiptId || inst.receiptType || inst.receiptTypeId }) });
+    }
+    return out;
+  };
+  let cancelIso = "";
+  lista.forEach((inst) => baixasDe(inst || {}).forEach((x) => { if (x.distrato && x.d > cancelIso) cancelIso = x.d; }));
+  if (!cancelIso) cancelIso = hoje;
+  const rows = [];
+  lista.forEach((inst) => {
+    if (!inst) return;
+    const due = iso(inst.dueDate || inst.originalDueDate || inst.due);
+    if (!due || due > cancelIso) return;
+    const pagaAntes = baixasDe(inst).some((x) => !x.distrato && x.d < cancelIso);
+    if (pagaAntes) return;
+    const original = Number(inst.originalValue != null ? inst.originalValue : inst.value) || 0;
+    if (!(original > 0.009)) return;
+    const days = typeof window.diasAtrasoSienge === "function"
+      ? window.diasAtrasoSienge({ dueDate: due }, cancelIso)
+      : Math.max(0, Math.round((new Date(cancelIso + "T12:00:00") - new Date(due + "T12:00:00")) / 86400000));
+    // Vencida no fim de semana/feriado logo antes do cancelamento (0 dia no Sienge) também entra: estava vencida.
+    rows.push({ due: due, days: Math.max(0, Number(days) || 0), daysFromApi: true, original: original, inst: inst });
+  });
+  return { rows: rows, cancelIso: cancelIso };
+};
+
 window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     customerId = customerId || (typeof AppState !== 'undefined' && AppState.selectedCustomerId) || sessionStorage.getItem('currentCustomerId');
     saleId = saleId || (typeof AppState !== 'undefined' && (AppState.selectedSaleId || AppState.selectedTitulo)) || sessionStorage.getItem('currentSaleId');
@@ -42062,18 +42359,64 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         });
     };
 
+    let dataEntregaNex = "";
+    let dataConstituicaoMora = "";
+    // 21/12/2026: a CEC lista só as parcelas do título vencidas até a data do cancelamento (fim do prazo da mora) e,
+    // quando o título está na lista de inadimplentes do Sienge (documento CT), só as parcelas dessa lista. Antes a
+    // tabela juntava o saldo devedor do cliente e trazia parcela que não está no extrato do título.
+    let cecLimiteIso = "";
+    if (letterKind === "cec" && typeof window.loadNexHistory === "function") {
+        try {
+            const hist = await window.loadNexHistory(customerId, saleId);
+            const ready = typeof window.nexCecReadyItem === "function" ? window.nexCecReadyItem(hist) : null;
+            if (ready) {
+                dataEntregaNex = window.nexFmtBr(ready.deliveredAt);
+                dataConstituicaoMora = window.nexFmtBr(window.nexAddDays(ready.deliveredAt, 30));
+                cecLimiteIso = window.nexParseIso(window.nexAddDays(ready.deliveredAt, 30)) || "";
+            }
+        } catch (e) {}
+    }
     const fichaCustomerOk = String(AppState.selectedCustomerId || '') === String(customerId);
     const fichaSaleOk = nexSaleKeys.has(String(AppState.selectedSaleId || ''))
         || nexSaleKeys.has(String(AppState.selectedTitulo || ''));
-    if (fichaCustomerOk && fichaSaleOk && Array.isArray(AppState.currentContractInstallments)) {
-        AppState.currentContractInstallments.forEach(inst => pushParcel(rowFromInstallment(inst)));
-    }
-
     let bills = (AppState.defaultersBills && AppState.defaultersBills.length)
         ? AppState.defaultersBills
         : (getSiengeApiMode() === 'simulado' ? (window.MOCK_DATA && window.MOCK_DATA.DEFAULTERS_RECEIVABLE_BILLS) || [] : []);
     let myBills = bills.filter(billMatchesNexSale);
-    if (!myBills.length) myBills = bills.filter(b => String(b.customerId) === String(customerId));
+    let cecDoTitulo = false;
+    let cecSemParcelas = false;
+    if (letterKind === "cec" && window.SiengeApiService && getSiengeApiMode() !== 'simulado') {
+        // CEC: parcelas só deste título, lidas do extrato do cliente (traz as baixas "Distrato"). Nunca de outro título.
+        const tituloId = String(saleId || "").replace(/^B-/i, "").split("-")[0].trim();
+        let insts = [];
+        try {
+            if (typeof SiengeApiService.getCustomerFinancialStatements === "function" && customerId) {
+                const st = await SiengeApiService.getCustomerFinancialStatements(customerId);
+                const contratos = ((st && st.results) || []).flatMap(item => item.billsReceivable || []);
+                const doTitulo = contratos.find(db => String(db.billReceivableId || '') === tituloId || String(db.receivableBillId || '') === tituloId);
+                if (doTitulo && Array.isArray(doTitulo.installments)) insts = doTitulo.installments;
+            }
+        } catch (e) {
+            console.warn('[CEC] Extrato do cliente não lido; tenta as parcelas do título', e);
+        }
+        if (!insts.length && typeof SiengeApiService.getBillInstallments === "function") {
+            try { insts = await SiengeApiService.getBillInstallments(tituloId) || []; } catch (e) { insts = []; }
+        }
+        const r = window.cecParcelasDoTitulo(insts, cecLimiteIso);
+        cecDoTitulo = true;
+        if (r.rows.length) {
+            cecLimiteIso = r.cancelIso;
+            r.rows.forEach(row => pushParcel({ due: row.due, days: row.days, daysFromApi: true, original: row.original, webro: nexEhWebro(row.inst) }));
+        } else {
+            cecSemParcelas = true;
+        }
+    }
+    const cecSoTitulo = letterKind === "cec" && (cecDoTitulo || myBills.some(b => (b.defaulterInstallments || []).length));
+    if (cecDoTitulo) myBills = [];
+    if (!cecSoTitulo && fichaCustomerOk && fichaSaleOk && Array.isArray(AppState.currentContractInstallments)) {
+        AppState.currentContractInstallments.forEach(inst => pushParcel(rowFromInstallment(inst)));
+    }
+    if (!myBills.length && letterKind !== "cec") myBills = bills.filter(b => String(b.customerId) === String(customerId));
     myBills.forEach(b => {
         const insts = b.defaulterInstallments || [];
         if (insts.length) {
@@ -42088,7 +42431,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     });
 
     const needsAcrescimo = !parcelRows.length || parcelRows.every(r => !r.daysFromApi);
-    if (needsAcrescimo && window.SiengeApiService && getSiengeApiMode() !== 'simulado' && customerId) {
+    if (needsAcrescimo && !cecSoTitulo && window.SiengeApiService && getSiengeApiMode() !== 'simulado' && customerId) {
         try {
             const balRes = await SiengeApiService.getCustomerFinancialStatements(customerId);
             const raw = (balRes && balRes.results) || [];
@@ -42099,7 +42442,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
                 nexSaleKeys.has(String(db.receivableBillId || '')) ||
                 String(db.billReceivableId) === String(billIdToMatch) ||
                 String(db.receivableBillId) === String(billIdToMatch)
-            ) || (contracts.length === 1 ? contracts[0] : null);
+            ) || (contracts.length === 1 && letterKind !== "cec" ? contracts[0] : null);
             ((dbContract && dbContract.installments) || []).forEach(inst => {
                 const mapped = {
                     originalValue: inst.originalValue,
@@ -42130,7 +42473,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
         }
     }
 
-    const nexParcelRows = collapseParcelRows(parcelRows);
+    const nexParcelRows = collapseParcelRows(cecLimiteIso ? parcelRows.filter(r => (parseDueIso(r.due) || '') <= cecLimiteIso) : parcelRows);
     nexParcelRows.sort((a, b) => (parseDueIso(a.due) || '').localeCompare(parseDueIso(b.due) || ''));
 
     let totOriginal = 0;
@@ -42139,7 +42482,7 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
     let tableRows = '';
 
     if (nexParcelRows.length === 0) {
-        tableRows = `<tr><td colspan="5" style="text-align: center; padding: 10px;">Nenhuma parcela em atraso encontrada.</td></tr>`;
+        tableRows = `<tr><td colspan="5" style="text-align: center; padding: 10px;">${cecSemParcelas ? 'Parcelas do título não lidas no Sienge. Gere a CEC de novo.' : 'Nenhuma parcela em atraso encontrada.'}</td></tr>`;
     } else {
         nexParcelRows.forEach(r => {
             totOriginal += Number(r.original) || 0;
@@ -42179,18 +42522,6 @@ window.generateSingleNEXHtml = async function(customerId, saleId, letterKind) {
             </tbody>
         </table>`;
 
-    let dataEntregaNex = "";
-    let dataConstituicaoMora = "";
-    if (letterKind === "cec" && typeof window.loadNexHistory === "function") {
-        try {
-            const hist = await window.loadNexHistory(customerId, saleId);
-            const ready = typeof window.nexCecReadyItem === "function" ? window.nexCecReadyItem(hist) : null;
-            if (ready) {
-                dataEntregaNex = window.nexFmtBr(ready.deliveredAt);
-                dataConstituicaoMora = window.nexFmtBr(window.nexAddDays(ready.deliveredAt, 30));
-            }
-        } catch (e) {}
-    }
 
     // 07/12/2026: o modelo salvo (Documentos padrão) só ia para o navegador ao abrir aquela tela; sem ele, a NEX
     // usava o texto padrão da página. Busca no banco quando não está no navegador.
@@ -42722,7 +43053,10 @@ window.nexLostValidityByPayment = function(item) {
   const fichaInsts = sameFicha && AppState.currentContractInstallments && AppState.currentContractInstallments.length
     ? AppState.currentContractInstallments
     : null;
-  const evidence = !!((stored && stored.checked) || fichaInsts);
+  // 21/12/2026: só as parcelas da ficha aberta do título são a fonte definitiva. A conferência guardada pode ser
+  // anterior a um pagamento novo (ex.: título 6721, pago em 11/12 e ainda "NEX cumprida" na fila): sem a ficha,
+  // junta sempre o carimbo, as baixas da fila e o mapa de pagos recentes.
+  const evidence = !!fichaInsts;
   let pays = [];
   if (fichaInsts) pays = pays.concat(window.nexInstallmentPayIsos(fichaInsts));
   if (stored && stored.dates) pays = pays.concat(stored.dates);
@@ -42757,6 +43091,11 @@ window.nexIsLegallyValid = function(item) {
   const delivered = window.nexParseIso(item.deliveredAt);
   if (!delivered) {
     return { ok: false, reason: "Informe a data em que a carta foi ENTREGUE." };
+  }
+  // 21/12/2026: entrega antes da própria NEX = AR de outra carta (ex.: título 17282, AR com e-mail de outro cliente).
+  const gerada = window.nexParseIso(item.date || item.createdAt);
+  if (gerada && delivered < gerada) {
+    return { ok: false, arErrado: true, reason: "Entrega em " + window.nexFmtBr(delivered) + " é anterior à NEX (" + window.nexFmtBr(gerada) + "): o AR anexado não é desta carta. Anexe o AR correto." };
   }
   const moraIso = window.nexAddDays(delivered, 30);
   const today = window.nexTodayIso();
@@ -43653,7 +43992,7 @@ window.renderNexHistory = async function() {
               <td style="white-space:nowrap;font-size:0.78rem;color:#475569;">${prazoTxt}</td>
               <td>
                 <span title="${valid.reason.replace(/"/g, "&quot;")}" style="display:inline-block;padding:4px 8px;border-radius:4px;font-size:0.8rem;font-weight:600;${valid.ok ? "background:#dcfce7;color:#166534;" : "background:#fee2e2;color:#991b1b;"}">
-                  ${valid.lostByPayment ? "Perdeu validade (pagamento)" : (valid.ok ? "Válida" : "Sem validade")}
+                  ${valid.lostByPayment ? "Perdeu validade (pagamento)" : (valid.ok ? "Válida" : (valid.arErrado ? "AR não é desta NEX" : "Sem validade"))}
                 </span>
               </td>
               <td style="text-align:center;white-space:nowrap;">${arCell}</td>
@@ -43929,6 +44268,7 @@ window.viewNexPdf = async function(id) {
   const overlay = document.getElementById("pdf-view-overlay");
   if (title) title.textContent = "NEX de " + window.nexFmtBr(ctx.item.date);
   if (content) content.innerHTML = ctx.item.html;
+  window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(ctx.customerId || ctx.item.customerId, ctx.saleId || ctx.item.titulo, window.NEX_TAGS, ctx.item, ctx.item.date));
   if (overlay) overlay.classList.add("active");
   if (window.lucide) lucide.createIcons();
 };
@@ -43942,6 +44282,7 @@ window.verCecGerada = async function() {
   const abrirHtml = (html, quando) => {
     if (title) title.textContent = "CEC" + (quando ? " de " + window.nexFmtBr(quando) : "");
     if (content) content.innerHTML = html;
+    window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(customerId, saleId, window.CEC_TAGS, null, quando));
     if (overlay) overlay.classList.add("active");
     if (window.lucide) lucide.createIcons();
   };
@@ -44262,13 +44603,19 @@ window.uploadNexAr = function(id, required) {
       reader.onload = async () => {
         const ctx = (window.nexFindItem(id).item ? window.nexFindItem(id) : await window.nexResolveItem(id));
         if (!ctx.item) { resolve(false); return; }
-        ctx.item.arDigital = { fileName: file.name, dataUrl: String(reader.result || ""), uploadedAt: Date.now() };
-        try {
-          const iso = await window.nexReadArPdfDate(ctx.item.arDigital.dataUrl);
-          window.nexApplyArDate(ctx.item, iso);
-        } catch (e) {
-          ctx.item.arDigital.pdfDateChecked = true;
+        const dataUrlAr = String(reader.result || "");
+        let isoAr = "";
+        try { isoAr = await window.nexReadArPdfDate(dataUrlAr); } catch (e) { isoAr = ""; }
+        // 21/12/2026: AR com data anterior à NEX é de outra carta (ex.: print de e-mail de outro cliente). Não aceita.
+        const geradaNex = window.nexParseIso(ctx.item.date || ctx.item.createdAt);
+        if (isoAr && geradaNex && isoAr < geradaNex) {
+          alert("Este AR é de " + window.nexFmtBr(isoAr) + ", antes da NEX (" + window.nexFmtBr(geradaNex) + "). Ele não é desta carta e não foi anexado. Confira o arquivo: o AR precisa ser da entrega desta NEX ao próprio cliente.");
+          resolve(false);
+          return;
         }
+        ctx.item.arDigital = { fileName: file.name, dataUrl: dataUrlAr, uploadedAt: Date.now() };
+        if (isoAr) window.nexApplyArDate(ctx.item, isoAr);
+        else ctx.item.arDigital.pdfDateChecked = true;
         await window.saveNexHistory(ctx.customerId, ctx.saleId, ctx.items);
         window.syncNexOccurrenceNote(ctx.customerId, ctx.item);
         if (typeof window.renderNexHistory === "function") window.renderNexHistory();
@@ -44801,6 +45148,27 @@ window.nexHasLetter = function(customerId, saleId) {
 window.nexHasLetterForClient = function(client) {
   if (!client) return false;
   return !!window.nexLetterForClient(client);
+};
+
+/* NEX entregue do título que perdeu validade por pagamento depois do envio. Devolve { item, pay } da mais recente
+   ou null. Quem tem NEX válida não chega aqui (nexLetterForClient já devolve a válida). */
+window.nexPerdidaPorPagamento = function(client) {
+  if (!client || typeof window.nexCollectAll !== "function" || typeof window.nexLostValidityByPayment !== "function") return null;
+  const ids = typeof window.clientTitleIdSet === "function" ? window.clientTitleIdSet(client) : new Set();
+  const cid = String(client.customerId || "");
+  if (!cid || !ids.size) return null;
+  const hits = window.nexCollectAll().filter((it) => {
+    if (!it || String(it.customerId) !== cid || it.testeWesend) return false;
+    if (String(it.kind || it.tipo || "").toLowerCase() === "cec") return false;
+    const t = String(it.titulo || it.saleId || "").replace(/^B-/i, "").split("-")[0];
+    return t && ids.has(t);
+  });
+  hits.sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")));
+  for (let i = 0; i < hits.length; i++) {
+    const lost = window.nexLostValidityByPayment(hits[i]);
+    if (lost.lost) return { item: hits[i], pay: lost.pay };
+  }
+  return null;
 };
 
 window.nexLetterForClient = function(client) {
@@ -46907,6 +47275,7 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
         await window.saveNexHistory(customerId, saleId, semCec.concat(cecRec));
         document.getElementById("pdf-modal-title").textContent = "Comunicação de Efetivação de Cancelamento";
         document.getElementById("pdf-document-content").innerHTML = docHtml;
+        window.pdfOverlayDefinirDownload(() => window.nexNomePadraoPdf(customerId, saleId, window.CEC_TAGS, ready, cecRec.date));
         document.getElementById("pdf-view-overlay").classList.add("active");
         if (window.lucide) lucide.createIcons();
         try {
@@ -46927,6 +47296,19 @@ window.gerarDocumentoFisicoCEC = async function(customerId, saleId) {
             );
             if (typeof window.nexToast === "function") {
                 window.nexToast("CEC gravada na unidade no Sienge" + (sent && sent.fileName ? ": " + sent.fileName : "") + ".");
+            }
+            // 21/12/2026: CEC ao cliente por e-mail (e WhatsApp) WeSend, só se houver template de CEC aprovado e ligado
+            // na Central de e-mail. Sem template ligado não sai nada (segue a impressão para os Correios).
+            if (window.CentralEmailApp && typeof window.CentralEmailApp.enviarCec === "function") {
+                try {
+                    const em = await window.CentralEmailApp.enviarCec({ customerId: customerId, saleId: saleId, cartaFile: pdfFile });
+                    const avisar = typeof window.nexToast === "function" ? window.nexToast : function() {};
+                    if (em.status === "enviado") avisar("CEC enviada ao cliente pela WeSend" + (em.whats ? " (e-mail e WhatsApp)" : " (e-mail)") + ", template \"" + em.template + "\".");
+                    else if (em.status === "sub-judice") avisar(em.erro, "erro");
+                    else if (em.status === "erro") avisar("A CEC foi gerada, mas o envio ao cliente pela WeSend não saiu: " + (em.erro || "erro"), "erro");
+                } catch (envErr) {
+                    console.warn("[CEC] envio WeSend", envErr);
+                }
             }
         } catch (upErr) {
             console.error("[CEC] Falha ao enviar ao Sienge", upErr);
@@ -52795,7 +53177,7 @@ window.confirmSuspenderContrato = async function() {
     for (let i = 0; i < iptuFiles.length; i++) {
       const cnd = i === 0;
       const tags = cnd
-        ? ["CND", "CERTIDAO NEGATIVA DE DEBITO", "CERTIDAO NEGATIVA DE DEBITO IPTU"]
+        ? await window.tagCndPrefeitura(iptuFiles[i])
         : ["EXTRATO IPTU", "EXTRATO IPTU DISTRATO"];
       try {
         await uploadOne(iptuFiles[i], tags, cnd ? "suspensao-cnd" : "suspensao-iptu", cnd ? "a CND" : "o documento de IPTU");

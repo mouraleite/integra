@@ -1,5 +1,5 @@
 const { dados, tabela, checar } = require("../../lib/dados-servidor");
-const { todayIsoSP, primeiroDiaUtilDoMesIso } = require("../../lib/br-calendar");
+const { todayIsoSP, primeiroDiaUtilDoMesIso, isHoliday } = require("../../lib/br-calendar");
 const caucaoHandler = require("../../lib/caucao-batimento");
 const { marcarBaixados } = require("../../lib/distrato-followup-core");
 const { aplicarFila, normalizarOutcome, chaveTitulo } = require("../../lib/titulos-incompletos-batimento");
@@ -8,6 +8,9 @@ const { runAntecipacoesBatimento } = require("../../lib/antecipacoes-batimento")
 const { runRemessaAvulsaBatimento } = require("../../lib/remessa-avulsa-batimento");
 const riscoCore = require("../../lib/risco-cancelamento-core");
 const MetaInad = require("../../js/cobranca/meta-inad.js");
+const MetaProj = require("../../js/cobranca/meta-projecao.js");
+// Feriado nacional/SP por data ISO (lib/br-calendar.js recebe as partes da data).
+const eFeriadoIso = (iso) => { const [y, m, d] = String(iso).split("-").map(Number); return !!isHoliday({ year: y, month: m, day: d }); };
 const mktCore = require("../../lib/marketing-budget-core");
 
 const SIENGE_DOMAIN = "mouraleite";
@@ -1182,7 +1185,7 @@ function mesclarNormalizados(bills) {
  * parcela vencida mais antiga tem 31 dias ou mais (o mesmo corte do resultado operacional). Recebido dos distratos
  * = só os distratados no mês do snapshot (entram no denominador do índice só nesse mês).
  */
-async function carteiraDoDia(today) {
+async function carteiraDoDia(today, fech) {
   const sb = sbAdmin();
   const linhas = [];
   for (let de = 0; de < 60000; de += 1000) {
@@ -1195,7 +1198,10 @@ async function carteiraDoDia(today) {
   }
   const mes = today.slice(0, 7);
   const mesAnt = MetaInad.mesAnterior(mes);
-  const t = { ativos: 0, inad: 0, inad31: 0, atraso: 0, atraso31: 0, recebido: 0, recebidoDistratoMes: 0, distratosMes: 0, emp: {} };
+  const t = { ativos: 0, inad: 0, inad31: 0, atraso: 0, atraso31: 0, recebido: 0, recebidoDistratoMes: 0, distratosMes: 0, quitMes: 0, quitMesAnt: 0, distratosMesAnt: 0, emp: {} };
+  // 21/12/2026 (projeção da meta): contratos ativos um a um, com as parcelas que vencem até o fechamento. Fica fora
+  // do que é gravado (propriedade não enumerável).
+  const porBill = [];
   const vistos = new Set();
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const hoje = new Date(today + "T12:00:00");
@@ -1209,17 +1215,25 @@ async function carteiraDoDia(today) {
     if (r.rel_fin === "distratado") {
       const md = String(r.distrato_data || "").slice(0, 7);
       if (md === mes) { t.recebidoDistratoMes += n(r.received_amount); t.distratosMes++; e.rd += n(r.received_amount); }
-      else if (md === mesAnt) e.rda += n(r.received_amount);
+      else if (md === mesAnt) { e.rda += n(r.received_amount); t.distratosMesAnt++; }
       return;
     }
     if (r.rel_fin === "quitado") {
       const mq = String(r.quitacao_date || "").slice(0, 7);
-      if (mq === mes) e.rq += n(r.received_amount);
-      else if (mq === mesAnt) e.rqa += n(r.received_amount);
+      if (mq === mes) { e.rq += n(r.received_amount); t.quitMes++; }
+      else if (mq === mesAnt) { e.rqa += n(r.received_amount); t.quitMesAnt++; }
       return;
     }
     t.ativos++; e.a++;
     t.recebido += n(r.received_amount); e.r += n(r.received_amount);
+    if (fech) {
+      let janela = 0;
+      (Array.isArray(r.open_parcelas) ? r.open_parcelas : []).forEach((o) => {
+        const due = String((o && (o.due || o.dueDate)) || "").slice(0, 10);
+        if (due && due >= today && due <= fech) janela += n(o.val);
+      });
+      porBill.push({ bill: String(r.receivable_bill_id || k), cc: String(r.enterprise_id || ""), recebido: n(r.received_amount), janela });
+    }
     if (r.rel_fin !== "inadimplente") return;
     const v = n(r.kpi_vencidas);
     t.inad++; e.i++; t.atraso += v; e.v += v;
@@ -1234,6 +1248,7 @@ async function carteiraDoDia(today) {
   Object.keys(t.emp).forEach((k) => { const e = t.emp[k]; ["v", "v31", "r", "rd", "rq", "rda", "rqa"].forEach((c) => { e[c] = Math.round(e[c] * 100) / 100; }); });
   ["atraso", "atraso31", "recebido", "recebidoDistratoMes"].forEach((c) => { t[c] = Math.round(t[c] * 100) / 100; });
   t.em = new Date().toISOString();
+  Object.defineProperty(t, "porBill", { value: porBill, enumerable: false });
   return t;
 }
 
@@ -1259,22 +1274,75 @@ async function metaInadDoDia(today, payload, carteira) {
   return Object.assign({ mes, fechamento: fech, em: new Date().toISOString() }, r);
 }
 
+/**
+ * 21/12/2026: Projeção da Meta 2026 para o próximo fechamento (2º dia útil), js/cobranca/meta-projecao.js.
+ * Entradas: títulos em atraso de hoje (Sienge), contratos ativos com as parcelas até o fechamento (estoque),
+ * reservas do CV (comercial/cv_reservas), Risco de cancelamento (comercial/risco_cancelamento) e o histórico de
+ * inadimplentes (função calcular_meta_inad_historico: taxas por faixa e PMP de cada título). Sem a função, usa as
+ * taxas padrão e fica sem o PMP. Grava só os totais dos três cenários e as 40 maiores alavancas (sem nomes).
+ */
+function proximoFechamento(today) {
+  const mes = today.slice(0, 7);
+  const f1 = MetaProj.dataFechamento(MetaInad.mesAnterior(mes), eFeriadoIso);
+  return f1 && today <= f1 ? f1 : MetaProj.dataFechamento(mes, eFeriadoIso);
+}
+
+async function projecaoMetaDoDia(today, fech, bills, carteira, meta2026) {
+  const sb = sbAdmin();
+  const lerCfg = async (chave) => {
+    try {
+      const r = await sb.from("configuracoes").select("valor").eq("chave", chave).maybeSingle();
+      let v = r && r.data ? r.data.valor : null;
+      if (typeof v === "string") v = JSON.parse(v);
+      return v;
+    } catch (e) { return null; }
+  };
+  let hist = null;
+  try {
+    const r = await sb.rpc("calcular_meta_inad_historico", { p_ate: today });
+    if (!r.error && r.data && typeof r.data === "object") hist = r.data;
+  } catch (e) { hist = null; }
+  const taxas = hist && hist.taxas && Object.keys(hist.taxas).length
+    ? Object.assign({}, hist.taxas, { sj: hist.taxasSj || {} }) : MetaProj.TAXAS_PADRAO;
+  const res = (await lerCfg("comercial/cv_reservas")) || {};
+  const reservas = (Array.isArray(res.l) ? res.l : []).map((x) => ({ id: String(x[0] || ""), etapa: String(x[4] || ""), cc: String(x[6] || "") }));
+  const risco = (await lerCfg("comercial/risco_cancelamento")) || {};
+  const riscos = (Array.isArray(risco.itens) ? risco.itens : []).map((x) => ({ titulo: String(x.titulo || ""), cc: String(x.cc || ""), cancela: String(x.cancela || "") }));
+  const titulos = (bills || []).map((b) => ({
+    bill: String(b.id != null ? b.id : b.receivableBillId || ""), empresa: String(b.companyId != null ? b.companyId : ""),
+    cc: String(b.costCenterId || ""), dd: Number(b.daysDelay != null ? b.daysDelay : b.maxDaysDelay) || 0,
+    valor: Number(b.value != null ? b.value : b.overdueValue) || 0, sj: b.subjudice === "S" || b.subjudice === true
+  })).filter((t) => t.bill);
+  // Quitações e distratos do mês apurado (o mês anterior ao do fechamento).
+  const mesApur = MetaInad.mesAnterior(fech.slice(0, 7));
+  const noMes = today.slice(0, 7) === mesApur;
+  const somaEmp = (c) => Object.keys(carteira.emp || {}).reduce((a, k) => a + (Number(carteira.emp[k][c]) || 0), 0);
+  const qn = noMes ? carteira.quitMes : carteira.quitMesAnt;
+  const qv = somaEmp(noMes ? "rq" : "rqa");
+  const diaMes = Number(today.slice(8, 10)) || 1;
+  const quit = { n: qn, v: qv, ritmoDia: noMes ? qn / diaMes : 0, vMedio: qn ? qv / qn : 0 };
+  const dist = { n: noMes ? carteira.distratosMes : carteira.distratosMesAnt, v: somaEmp(noMes ? "rd" : "rda") };
+  const cfgMeta = meta2026 && meta2026.linhas ? meta2026.linhas : MetaInad.PADRAO.linhas;
+  const ent = { hoje: today, fech, titulos, ativos: carteira.porBill || [], saidas: (hist && hist.saidas) || {}, taxas, reservas, riscos, quit, dist, meta: cfgMeta };
+  const out = { hoje: today, fech, mes: mesApur, historico: hist ? { dias: hist.dias || 0, taxas: true } : { dias: 0, taxas: false }, em: new Date().toISOString(), cenarios: {} };
+  ["otimista", "base", "pessimista"].forEach((c) => {
+    const r = MetaProj.projetar(Object.assign({}, ent, { cenario: c }));
+    if (c === "base") {
+      out.alavancas = r.lista.filter((x) => !x.sj).slice(0, 40).map((x) => ({ bill: x.bill, cc: x.cc, dd: x.dd, vira31: x.vira31, valor: x.valor, janela: x.janela, P: x.P, pmp: x.pmp }));
+      out.reservas = { contam: reservas.filter((x) => MetaProj.etapaConta(x.etapa)).length };
+    }
+    delete r.lista;
+    out.cenarios[c] = r;
+  });
+  return out;
+}
+
 async function salvarSnapshotCobranca(today, bills) {
   const lista = Array.isArray(bills) ? bills : [];
   if (!lista.length) return "sem títulos";
   const d = new Date(today + "T12:00:00-03:00");
-  const y = d.getUTCFullYear();
-  const m = d.getUTCMonth();
-  let uteis = 0;
-  let segundo = 0;
-  for (let day = 1; day <= 31; day++) {
-    const cur = new Date(Date.UTC(y, m, day, 15, 0, 0));
-    if (cur.getUTCMonth() !== m) break;
-    const wd = cur.getUTCDay();
-    if (wd === 0 || wd === 6) continue;
-    uteis += 1;
-    if (uteis === 2) { segundo = day; break; }
-  }
+  // 21/12/2026: 2º dia útil do mês contando feriados (antes só pulava sábado e domingo: em jan/2027 marcaria 04/01).
+  const segundoIso = MetaProj.dataFechamento(MetaInad.mesAnterior(today.slice(0, 7)), eFeriadoIso);
   const wd = d.getUTCDay();
   let totalValue = 0;
   let subjudiceCount = 0;
@@ -1364,7 +1432,7 @@ async function salvarSnapshotCobranca(today, bills) {
   }
   const payload = {
     date: today,
-    is_month_close: segundo > 0 && d.getUTCDate() === segundo,
+    is_month_close: !!segundoIso && today === segundoIso,
     is_week_start: wd === 1,
     is_week_end: wd === 5,
     total_count: lista.length,
@@ -1402,9 +1470,11 @@ async function salvarSnapshotCobranca(today, bills) {
     payload.sprint_saved_at = prev.sprint_saved_at;
   }
   try {
-    const carteira = await carteiraDoDia(today);
+    const fech = proximoFechamento(today);
+    const carteira = await carteiraDoDia(today, fech);
     const novo = { carteira };
     try { novo.meta2026 = await metaInadDoDia(today, payload, carteira); } catch (e) { /* sem a meta o snapshot continua valendo */ }
+    try { novo.projecao = await projecaoMetaDoDia(today, fech, lista, carteira, novo.meta2026); } catch (e) { /* sem a projeção o snapshot continua valendo */ }
     payload.extra = Object.assign({}, (prev && prev.extra && typeof prev.extra === "object") ? prev.extra : {}, novo);
   } catch (e) { /* sem a carteira o snapshot continua valendo */ }
   await snaps.gravar(today, payload, { merge: true });
@@ -2786,3 +2856,4 @@ async function handler(req, res) {
 handler.runDistratoFollowup = runDistratoFollowup;
 module.exports = handler;
 module.exports._risco = { runRiscoCancelamento };
+module.exports._meta = { projecaoMetaDoDia, proximoFechamento };
