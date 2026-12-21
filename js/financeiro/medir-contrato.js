@@ -456,12 +456,12 @@
 
     contratoUtil(c) {
       return c && c.isAuthorized !== false && !String(c.statusApproval || "").toUpperCase().startsWith("D")
-        && !/cancel|clos|encerr|rescind|fully/i.test(String(c.status || ""));
+        && !/cancel|clos|encerr|rescind|fully|complet/i.test(String(c.status || ""));
     },
 
     statusContrato(c) {
       const st = String(c.status || "").toUpperCase();
-      return ({ PARTIALLY_MEASURED: "parcialmente medido", NOT_MEASURED: "não medido", FULLY_MEASURED: "totalmente medido",
+      return ({ PARTIALLY_MEASURED: "parcialmente medido", NOT_MEASURED: "não medido", FULLY_MEASURED: "totalmente medido", COMPLETED: "concluído",
         CANCELED: "cancelado", CANCELLED: "cancelado", CLOSED: "encerrado", PENDING: "pendente" })[st] || (c.status ? String(c.status).toLowerCase() : "");
     },
 
