@@ -27,6 +27,17 @@ Escrito em 08/12/2026 ao final da sessão do Claude com o Marcelo (Controladoria
 - Push depois de cada commit. Teste em https://integra-git-marcelo-mouraleite1.vercel.app (esperar o deploy da Vercel ficar "success"). Produção quem publica é o Israel.
 - Mudança que o Israel precisa aprovar sozinha (ex.: código dele) → avisar no próprio texto do commit ("Israel: …").
 
+## Mapa de processos (regra permanente, vale para todas as branches)
+
+Pedido do Israel (21/12/2026): o Mapa de processos (Segurança › Mapa de processos) é o "cérebro" do Integra e tem de estar sempre completo.
+
+- **Todo fluxo novo ou alterado** (tela com ação, botão, rotina, documento gerado/enviado, integração, regra/trava) é registrado em `js/nucleo/mapa-processos-base.js` **no mesmo commit**: processo novo ou etapas ajustadas, na ordem real do código.
+- **Quem age em cada etapa**: `operador` (ação interna), `sistema`/`automacao`/`documento`/`envio`/`integracao` (sistema), `cliente` (ação do cliente: assina, paga, responde, envia documento) e `externo` (terceiro: cartório, banco, prefeitura, Correios). Decisão = `decisao` com `sim`/`nao`; `simPara`/`naoPara` = id da etapa (`e1`, `e2`…) ou `"__fim"`.
+- **Interligar sempre**: quando o mesmo assunto, dado, tabela, documento ou etapa aparece em dois processos, eles ficam ligados em `ligacoes: [{para, tipo, texto}]`, com tipo `dispara` (um inicia o outro), `depende` (precisa do outro antes), `compartilha` (mesmo dado/etapa: vigiar conflito) ou `substitui`. Etapa que passa a vez para outro processo leva `processo: "<id>"`. A chegada aparece sozinha no outro processo.
+- Sem ligação real, o processo fica **solto**; se depende de uma decisão do negócio (algo desligado, pausado, placeholder, regra indefinida), preencher `pendencia: "o que falta decidir"` (= **aguardando decisão**).
+- Antes de commitar: `node ferramentas/scripts/mapa-processos-validar.js` (precisa terminar com "Sem erros"; `--soltos` lista os soltos). No commit, acrescentar o item `- Mapa de processos:` dizendo o que foi registrado/ligado.
+- Ajustes feitos pela tela ficam em `settings/mapa_processos` (só o ADMINISTRADOR PRINCIPAL edita); a base do código é a fonte para as próximas entregas.
+
 ## Segurança e dados
 
 - Repositório é **público**: nunca colocar usuário, senha, token ou chave no código; nunca commitar `.env`, planilhas com dados reais ou dumps do banco. Modelos de apresentação com números reais **não** vão para o repositório: o Marcelo sobe pela tela.

@@ -1,6 +1,6 @@
 /* Mapa de processos: base levantada do código em 21/12/2026 (gerado; ajustes feitos na tela ficam em settings/mapa_processos). */
 window.MAPA_PROCESSOS_BASE = {
- "versao": "2026-12-21",
+ "versao": "2026-12-21b",
  "modulos": [
   {
    "id": "financeiro-cobranca",
@@ -18,7 +18,8 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "automacao",
-       "texto": "Às 07h00 a rotina da manhã lê no Sienge os títulos vencidos de cada empresa, em partes, com retomada se cair no meio."
+       "texto": "Às 07h00 a rotina da manhã lê no Sienge os títulos vencidos de cada empresa, em partes, com retomada se cair no meio.",
+       "processo": "seguranca.rotina-matinal"
       },
       {
        "tipo": "integracao",
@@ -48,7 +49,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "sistema",
-       "texto": "Classifica cada cliente em uma tag (0% pago, Entrada Webro, Acordo quebrado, Enviar para Jurídico, NEX cumprida etc.)."
+       "texto": "Classifica cada cliente em uma tag (0% pago, Entrada Webro, Acordo quebrado, Enviar para Jurídico, NEX cumprida etc.).",
+       "processo": "financeiro-cobranca.classificar-tag-da-fila"
       },
       {
        "tipo": "operador",
@@ -81,6 +83,53 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/morning-warmup.js",
       "js/nucleo/app.js: getFilaQueueGroup",
       "vercel.json: /api/morning-warmup"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "A fila pronta do dia é gravada pela rotina da manhã das 07h00 (morning-warmup)."
+      },
+      {
+       "para": "financeiro-cobranca.configurar-cobranca",
+       "tipo": "depende",
+       "texto": "A atribuição de operador e os marcos da régua vêm das Configurações da cobrança."
+      },
+      {
+       "para": "financeiro-cobranca.classificar-tag-da-fila",
+       "tipo": "dispara",
+       "texto": "Cada montagem da fila aplica as regras de tag em todos os clientes."
+      },
+      {
+       "para": "financeiro-cobranca.renegociar-em-etapas",
+       "tipo": "depende",
+       "texto": "A fila carrega as propostas de renegociação gravadas para tirar ou marcar os títulos."
+      },
+      {
+       "para": "financeiro-cobranca.dashboard-historico",
+       "tipo": "dispara",
+       "texto": "A mesma rodada grava a posição do dia que o Dashboard histórico mostra."
+      },
+      {
+       "para": "central-de-comunicados.disparo-regua-do-dia",
+       "tipo": "dispara",
+       "texto": "A lista do dia é a base dos inadimplentes que recebem a régua da Central."
+      },
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "compartilha",
+       "texto": "A carteira sub judice sai da mesma carga da fila das 07h00 (sub judice fica sem operador)."
+      },
+      {
+       "para": "financeiro-cobranca.clientes-zero-pago",
+       "tipo": "dispara",
+       "texto": "A aba 0% pago é um recorte da fila do dia."
+      },
+      {
+       "para": "financeiro-cobranca.remessa-avulsa-manual",
+       "tipo": "compartilha",
+       "texto": "O batimento da remessa avulsa roda na mesma rotina das 07h00 que monta a fila."
+      }
      ]
     },
     {
@@ -99,37 +148,49 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Tem proposta de renegociação com sinal pago ou aguardando sinal?",
        "sim": "Tag Emitir termo de confissão de dívida ou Proposta aguardando sinal.",
-       "nao": "Segue para a próxima regra."
+       "nao": "Segue para a próxima regra.",
+       "id": "e2",
+       "simPara": "e9"
       },
       {
        "tipo": "decisao",
        "texto": "Está sub judice no Sienge ou marcado sub judice no Integra?",
        "sim": "Tag Sub Judice / Sub judice no Integra (sai da cobrança comum).",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e3",
+       "simPara": "e9"
       },
       {
        "tipo": "decisao",
        "texto": "Tem NEX com rito cumprido (entregue, AR, 30 dias, sem pagamento)?",
        "sim": "Tag NEX cumprida, com botão para avaliar o cancelamento.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e4",
+       "simPara": "e9"
       },
       {
        "tipo": "decisao",
        "texto": "Acordo judicial quebrado?",
        "sim": "Até 30 dias: Acordo Judicial Quebrado; 31+: Reenviar para Jurídico; depois do e-mail: Alterar p/ Sub judice Sienge.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e5",
+       "simPara": "e9"
       },
       {
        "tipo": "decisao",
        "texto": "Acordo interno quebrado, 0% pago (sinal ou parcela única em aberto) ou entrada paga na Webro?",
        "sim": "Tag correspondente (Acordo Interno Quebrado, 0% Pago, Pagamento de entrada Webro).",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e6",
+       "simPara": "e9"
       },
       {
        "tipo": "decisao",
        "texto": "Atraso dentro da janela de Análise Interna Jurídico (padrão a partir de 121 dias) ou acima do corte do jurídico (padrão 151)?",
        "sim": "Tag Análise Interna Jurídico ou Enviar para Jurídico.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e7",
+       "simPara": "e9"
       },
       {
        "tipo": "decisao",
@@ -156,6 +217,53 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: getFilaQueueGroup",
       "js/nucleo/app.js: getFilaQueueGroupMeta",
       "js/nucleo/app.js: getAnaliseInternaJuridicoThreshold"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.configurar-cobranca",
+       "tipo": "depende",
+       "texto": "Os dias de corte (terceirizada, análise jurídica, jurídico) vêm da Régua de Cobrança."
+      },
+      {
+       "para": "financeiro-cobranca.renegociar-em-etapas",
+       "tipo": "depende",
+       "texto": "As tags de termo de confissão e proposta aguardando sinal dependem da etapa da renegociação."
+      },
+      {
+       "para": "financeiro-cobranca.acompanhar-entrega-nex",
+       "tipo": "depende",
+       "texto": "A tag NEX cumprida só aparece com a entrega e o rito de 30 dias registrados."
+      },
+      {
+       "para": "financeiro-cobranca.recebimentos-webro",
+       "tipo": "depende",
+       "texto": "A tag de entrada paga na Webro usa o cruzamento do relatório Webro."
+      },
+      {
+       "para": "juridico.registrar-ocorrencia-judicial",
+       "tipo": "depende",
+       "texto": "As tags de acordo judicial quebrado usam as fases e acordos registrados pelo Jurídico."
+      },
+      {
+       "para": "financeiro-cobranca.cancelar-contrato-nex",
+       "tipo": "dispara",
+       "texto": "A tag NEX cumprida traz o botão que abre a avaliação de cancelamento."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-nex",
+       "tipo": "dispara",
+       "texto": "A tag Enviar NEX indica o próximo passo de gerar a notificação."
+      },
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "dispara",
+       "texto": "Sub judice sai da cobrança comum e passa para a carteira do Jurídico."
+      },
+      {
+       "para": "central-de-comunicados.disparo-regua-do-dia",
+       "tipo": "dispara",
+       "texto": "A tag define quem recebe cada régua de comunicados."
+      }
      ]
     },
     {
@@ -211,6 +319,33 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/nucleo/app.js: saveCustomerOccurrence"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.cadastros-cobranca",
+       "tipo": "depende",
+       "texto": "Os preâmbulos e listas usados nas ocorrências vêm dos cadastros da cobrança."
+      },
+      {
+       "para": "financeiro-cobranca.importar-acionamentos",
+       "tipo": "compartilha",
+       "texto": "Os acionamentos da terceirizada entram como ocorrências na mesma ficha."
+      },
+      {
+       "para": "financeiro-cobranca.recebimentos-webro",
+       "tipo": "compartilha",
+       "texto": "O canal Aguardando Baixa Webro é lançado também pelo cruzamento da Webro."
+      },
+      {
+       "para": "central-de-comunicados.respostas-clientes",
+       "tipo": "compartilha",
+       "texto": "Respostas dos clientes viram ocorrências na mesma ficha."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-boleto-vencidas",
+       "tipo": "compartilha",
+       "texto": "Boleto gerado cria ocorrência com lembrete Checar pagamento na mesma agenda."
+      }
      ]
     },
     {
@@ -223,43 +358,59 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "operador",
-       "texto": "Seleciona as parcelas vencidas e clica em Gerar boleto."
+       "texto": "Seleciona as parcelas vencidas e clica em Gerar boleto.",
+       "id": "e1"
       },
       {
        "tipo": "decisao",
        "texto": "Cliente sub judice?",
        "sim": "Bloqueia: a emissão fica com o advogado da Moura Leite.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e2",
+       "simPara": "__fim"
       },
       {
        "tipo": "decisao",
        "texto": "A parcela já tem boleto vencido há menos de 28 dias?",
        "sim": "Bloqueia: baixe o boleto já gerado.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "integracao",
-       "texto": "Lista as contas correntes disponíveis do centro de custo no Sienge."
+       "texto": "Lista as contas correntes disponíveis do centro de custo no Sienge.",
+       "id": "e4"
       },
       {
        "tipo": "operador",
-       "texto": "Escolhe conta corrente, novo vencimento e confere multa, juros e honorários."
+       "texto": "Escolhe conta corrente, novo vencimento e confere multa, juros e honorários.",
+       "id": "e5"
       },
       {
        "tipo": "integracao",
-       "texto": "Gera o boleto no Sienge (com nova tentativa automática se o Sienge recusar por excesso de consultas)."
+       "texto": "Gera o boleto no Sienge (com nova tentativa automática se o Sienge recusar por excesso de consultas).",
+       "id": "e6"
       },
       {
        "tipo": "sistema",
-       "texto": "Grava ocorrência com lembrete Checar pagamento, registra o boleto no relatório de honorários e na auditoria."
+       "texto": "Grava ocorrência com lembrete Checar pagamento, registra o boleto no relatório de honorários e na auditoria.",
+       "id": "e7"
       },
       {
        "tipo": "documento",
-       "texto": "Abre o PDF do boleto em nova guia (senha: CPF/CNPJ do cliente)."
+       "texto": "Abre o PDF do boleto em nova guia (senha: CPF/CNPJ do cliente).",
+       "id": "e8"
+      },
+      {
+       "id": "c1",
+       "tipo": "cliente",
+       "texto": "Cliente paga o boleto; a baixa entra no Sienge e o lembrete Checar pagamento confere"
       },
       {
        "tipo": "fim",
-       "texto": "Boleto emitido no Sienge e registrado na ficha, na agenda e nos Relatórios › Honorários."
+       "texto": "Boleto emitido no Sienge e registrado na ficha, na agenda e nos Relatórios › Honorários.",
+       "id": "e9"
       }
      ],
      "automacoes": [],
@@ -279,6 +430,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: reprocessBoleto",
       "js/nucleo/app.js: openBoletoPdf",
       "js/cobranca/relatorio-honorarios.js: HonorariosReport.record"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.relatorios-cr",
+       "tipo": "dispara",
+       "texto": "Cada boleto gerado é registrado no relatório de honorários e comissão."
+      },
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "depende",
+       "texto": "Cliente sub judice é bloqueado: a emissão fica com o advogado."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "A emissão do boleto é gravada na auditoria do sistema."
+      }
      ]
     },
     {
@@ -297,7 +465,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O cliente tem parcelas vencidas?",
        "sim": "Antecipação bloqueada; oferece gerar o boleto das vencidas pelo fluxo comum.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e2",
+       "simPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -348,6 +518,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: quitacaoBuildPrepaymentPayload",
       "js/nucleo/app.js: quitacaoRegisterSelected",
       "js/cobranca/alcada-desconto.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.configurar-cobranca",
+       "tipo": "depende",
+       "texto": "O desconto máximo vem da Alçada para Desconto por perfil."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-boleto-vencidas",
+       "tipo": "dispara",
+       "texto": "Com parcela vencida, a antecipação é bloqueada e oferece o boleto das vencidas."
+      },
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "compartilha",
+       "texto": "Grava a ocorrência de boleto de quitação com promessa na ficha."
+      }
      ]
     },
     {
@@ -360,49 +547,67 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "operador",
-       "texto": "Simula e grava a proposta (etapa 1); a proposta anterior do título vai para o histórico."
+       "texto": "Simula e grava a proposta (etapa 1); a proposta anterior do título vai para o histórico.",
+       "id": "e1"
       },
       {
        "tipo": "decisao",
        "texto": "A modalidade escolhida precisa de liberação?",
        "sim": "Pedido de liberação vai por e-mail ao gestor imediato de quem pediu.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e2"
       },
       {
-       "tipo": "envio",
-       "texto": "Cliente aceita a proposta com QR Code (etapa 2)."
+       "tipo": "cliente",
+       "texto": "Cliente aceita a proposta com QR Code (etapa 2).",
+       "id": "e3"
       },
       {
        "tipo": "automacao",
-       "texto": "O Integra confere no Sienge se o sinal foi pago e marca a etapa 3."
+       "texto": "O Integra confere no Sienge se o sinal foi pago e marca a etapa 3.",
+       "id": "e4"
       },
       {
        "tipo": "documento",
-       "texto": "Gera o termo de confissão de dívida (TCD) – etapa 4."
+       "texto": "Gera o termo de confissão de dívida (TCD) – etapa 4.",
+       "id": "e5"
       },
       {
        "tipo": "envio",
-       "texto": "Envia o TCD para assinatura na Clicksign (etapa 5)."
+       "texto": "Envia o TCD para assinatura na Clicksign (etapa 5).",
+       "processo": "relacionamento.enviar-clicksign",
+       "id": "e6"
+      },
+      {
+       "id": "c1",
+       "tipo": "cliente",
+       "texto": "Cliente assina o TCD pelo link da Clicksign"
       },
       {
        "tipo": "automacao",
-       "texto": "A cada 10 minutos lê a Clicksign e marca quando todos assinaram (etapa 6)."
+       "texto": "A cada 10 minutos lê a Clicksign e marca quando todos assinaram (etapa 6).",
+       "processo": "relacionamento.acompanhar-assinaturas",
+       "id": "e7"
       },
       {
        "tipo": "operador",
-       "texto": "Com o TCD assinado, o operador dá o OK para concluir (regra: o lançamento só sai com esse OK)."
+       "texto": "Com o TCD assinado, o operador dá o OK para concluir (regra: o lançamento só sai com esse OK).",
+       "id": "e8"
       },
       {
        "tipo": "integracao",
-       "texto": "Servidor salva o TCD assinado na unidade e lança o reparcelamento no Sienge (etapas 7 e 8)."
+       "texto": "Servidor salva o TCD assinado na unidade e lança o reparcelamento no Sienge (etapas 7 e 8).",
+       "id": "e9"
       },
       {
        "tipo": "envio",
-       "texto": "Gera o boleto da 1ª parcela do acordo e envia ao e-mail do cliente pela recebimentos@ (etapa 9)."
+       "texto": "Gera o boleto da 1ª parcela do acordo e envia ao e-mail do cliente pela recebimentos@ (etapa 9).",
+       "id": "e10"
       },
       {
        "tipo": "fim",
-       "texto": "Proposta concluída; barra de etapas completa na ficha. Chamar de novo continua de onde parou."
+       "texto": "Proposta concluída; barra de etapas completa na ficha. Chamar de novo continua de onde parou.",
+       "id": "e11"
       }
      ],
      "automacoes": [
@@ -431,6 +636,33 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/reneg-liberacao-email.js",
       "js/nucleo/app.js: renegMarcarSinaisPagos",
       "api/_lib/clicksign-rotina.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "O termo de confissão de dívida segue para assinatura na Clicksign."
+      },
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "depende",
+       "texto": "A rotina da Clicksign (a cada 10 min) marca quando todos assinaram."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O TCD sai pelo modelo e pela assinatura configurados em Documentos padrões."
+      },
+      {
+       "para": "financeiro-cobranca.configurar-cobranca",
+       "tipo": "depende",
+       "texto": "Modalidades e limites vêm das Regras de Negociação."
+      },
+      {
+       "para": "relacionamento.atender-pedidos-app",
+       "tipo": "compartilha",
+       "texto": "Pedido de renegociação feito no app chega à equipe para virar proposta."
+      }
      ]
     },
     {
@@ -449,13 +681,17 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Cliente sub judice?",
        "sim": "Bloqueia: sub judice não recebe carta interna do Integra.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e2",
+       "simPara": "__fim"
       },
       {
        "tipo": "decisao",
        "texto": "Já existe NEX válida nos últimos 90 dias?",
        "sim": "Bloqueia: nova NEX só depois de 90 dias da NEX válida.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -497,6 +733,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: gerarDocumentosFisicosNEXEmMassa",
       "js/nucleo/app.js: nexValidInLast90Days",
       "js/nucleo/app.js: nexClienteSubJudice"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.acompanhar-entrega-nex",
+       "tipo": "dispara",
+       "texto": "A NEX gerada entra no Follow-up de Notificações até ter rastreio e entrega."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura digital ligada, a NEX abre o envio para a Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto da carta e a assinatura digital vêm de Documentos padrões."
+      },
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "depende",
+       "texto": "Sub judice nunca recebe NEX."
+      },
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "compartilha",
+       "texto": "Cria a ocorrência do canal NEX na ficha."
+      }
      ]
     },
     {
@@ -509,39 +772,59 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "sistema",
-       "texto": "Lista as NEX dos últimos 10 dias, sem objeto de rastreio ou sem retorno dos Correios há 15 dias (configurável)."
+       "texto": "Lista as NEX dos últimos 10 dias, sem objeto de rastreio ou sem retorno dos Correios há 15 dias (configurável).",
+       "id": "e1"
+      },
+      {
+       "id": "c1",
+       "tipo": "externo",
+       "texto": "Correios entregam a NEX e devolvem o AR Digital"
       },
       {
        "tipo": "operador",
-       "texto": "Informa o objeto de rastreio dos Correios e consulta o rastreio."
+       "texto": "Informa o objeto de rastreio dos Correios e consulta o rastreio.",
+       "id": "e2"
       },
       {
        "tipo": "documento",
-       "texto": "Anexa o PDF do AR Digital; o Integra lê a data de entrega no próprio PDF."
+       "texto": "Anexa o PDF do AR Digital; o Integra lê a data de entrega no próprio PDF.",
+       "id": "e3"
       },
       {
        "tipo": "decisao",
        "texto": "A data do AR é anterior à NEX?",
        "sim": "Recusa: o AR é de outra carta.",
-       "nao": "Aceita e trava a data da entrega na data do AR."
+       "nao": "Aceita e trava a data da entrega na data do AR.",
+       "id": "e4",
+       "simPara": "e3"
       },
       {
        "tipo": "operador",
-       "texto": "Muda o status para ENTREGUE (só com rastreio e AR anexados)."
+       "texto": "Muda o status para ENTREGUE (só com rastreio e AR anexados).",
+       "id": "e5"
+      },
+      {
+       "id": "c2",
+       "tipo": "cliente",
+       "texto": "Cliente tem 30 dias da entrega para pagar ou se manifestar"
       },
       {
        "tipo": "automacao",
-       "texto": "Confere no Sienge se houve pagamento de parcela depois da NEX."
+       "texto": "Confere no Sienge se houve pagamento de parcela depois da NEX.",
+       "id": "e6"
       },
       {
        "tipo": "decisao",
        "texto": "Pagou depois do envio?",
        "sim": "NEX perde a validade jurídica.",
-       "nao": "Conta 30 dias da entrega para a mora."
+       "nao": "Conta 30 dias da entrega para a mora.",
+       "id": "e7",
+       "simPara": "__fim"
       },
       {
        "tipo": "fim",
-       "texto": "Com 30 dias sem manifestação, a NEX fica cumprida: cliente vai para a tag NEX cumprida e o botão Gerar CEC libera."
+       "texto": "Com 30 dias sem manifestação, a NEX fica cumprida: cliente vai para a tag NEX cumprida e o botão Gerar CEC libera.",
+       "id": "e8"
       }
      ],
      "automacoes": [
@@ -569,6 +852,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: nexIsLegallyValid",
       "js/nucleo/app.js: nexInFollowup",
       "js/nucleo/app.js: nexSincronizarWesend"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.gerar-cec",
+       "tipo": "dispara",
+       "texto": "Com 30 dias cumpridos, libera o botão Gerar CEC."
+      },
+      {
+       "para": "financeiro-cobranca.classificar-tag-da-fila",
+       "tipo": "dispara",
+       "texto": "NEX cumprida leva o cliente para a tag NEX cumprida."
+      }
      ]
     },
     {
@@ -583,7 +878,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "A NEX está ENTREGUE, com AR, 30 dias cumpridos e sem pagamento depois?",
        "sim": "Botão Gerar CEC libera.",
-       "nao": "Botão fica bloqueado com o motivo."
+       "nao": "Botão fica bloqueado com o motivo.",
+       "id": "e1",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -611,17 +908,22 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Existe template de CEC aprovado e ligado na Central de Comunicados?",
        "sim": "Envia pela WeSend por e-mail (e WhatsApp, se o template tiver) com a CEC anexa.",
-       "nao": "Não envia nada; segue a impressão para os Correios."
+       "nao": "Não envia nada; segue a impressão para os Correios.",
+       "id": "e7",
+       "naoPara": "e10"
       },
       {
        "tipo": "decisao",
        "texto": "Cliente sub judice?",
        "sim": "Não envia pela WeSend e avisa.",
-       "nao": "Envio registrado no Acompanhamento."
+       "nao": "Envio registrado no Acompanhamento.",
+       "id": "e8",
+       "simPara": "e10"
       },
       {
        "tipo": "automacao",
-       "texto": "Quando a WeSend confirma a entrega, o laudo da CEC sobe para a unidade no Sienge."
+       "texto": "Quando a WeSend confirma a entrega, o laudo da CEC sobe para a unidade no Sienge.",
+       "processo": "central-de-comunicados.acompanhar-envios"
       },
       {
        "tipo": "fim",
@@ -650,6 +952,43 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: syncCecButton",
       "js/nucleo/central-email.js: enviarCec",
       "js/nucleo/central-email.js: laudosSuspensaoParaSienge"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.acompanhar-entrega-nex",
+       "tipo": "depende",
+       "texto": "Só libera com a NEX entregue, AR, 30 dias e sem pagamento depois."
+      },
+      {
+       "para": "central-de-comunicados.carta-suspensao-cec",
+       "tipo": "dispara",
+       "texto": "O envio da CEC pela WeSend usa a mesma rotina de cartas da Central (enviarCec)."
+      },
+      {
+       "para": "central-de-comunicados.aprovar-e-ligar",
+       "tipo": "depende",
+       "texto": "Sem template de CEC aprovado e ligado, nada é enviado ao cliente."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura digital ligada, a CEC abre o envio para a Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O modelo da CEC e a assinatura vêm de Documentos padrões."
+      },
+      {
+       "para": "central-de-comunicados.acompanhar-envios",
+       "tipo": "compartilha",
+       "texto": "O laudo WeSend da CEC sobe ao Sienge quando o Acompanhamento é aberto."
+      },
+      {
+       "para": "financeiro-cobranca.cancelar-contrato-nex",
+       "tipo": "dispara",
+       "texto": "Com a CEC emitida, o contrato segue para a avaliação de cancelamento."
+      }
      ]
     },
     {
@@ -694,7 +1033,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "sistema",
-       "texto": "Registra o distrato no Follow-up CND (prazo de 10 dias para a CND)."
+       "texto": "Registra o distrato no Follow-up CND (prazo de 10 dias para a CND).",
+       "processo": "financeiro-cobranca.followup-cnd"
       },
       {
        "tipo": "fim",
@@ -721,6 +1061,48 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: cancelamentoExigencias",
       "js/nucleo/app.js: cancelamentoGuardarDocsESeguir",
       "js/nucleo/app.js: enviarCancelamentoContrato"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.acompanhar-entrega-nex",
+       "tipo": "depende",
+       "texto": "O cancelamento direto exige a NEX com rito cumprido."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-distrato",
+       "tipo": "depende",
+       "texto": "Sem NEX cumprida, exige o distrato assinado do mesmo cliente, título e unidade."
+      },
+      {
+       "para": "registro.titulo-iptu-cancelamento",
+       "tipo": "dispara",
+       "texto": "Certidão positiva com NEX cumprida pede boleto do IPTU e cria o título a pagar."
+      },
+      {
+       "para": "financeiro-cobranca.followup-cnd",
+       "tipo": "dispara",
+       "texto": "O cancelamento registra o item no Follow-up CND com prazo de 10 dias."
+      },
+      {
+       "para": "configuracoes-gerais.cadastros-cobranca",
+       "tipo": "depende",
+       "texto": "O motivo do cancelamento vem da lista de motivos cadastrada."
+      },
+      {
+       "para": "registro.gerar-cnd-scod",
+       "tipo": "compartilha",
+       "texto": "A CND do lote exigida pode ser obtida pela SCOD."
+      },
+      {
+       "para": "compromissario.analisar-movimentacoes",
+       "tipo": "dispara",
+       "texto": "O distrato no Sienge entra nas movimentações do mês para notificar prefeitura e associação."
+      },
+      {
+       "para": "financeiro-cobranca.recebimentos-webro",
+       "tipo": "depende",
+       "texto": "Exige o print da baixa Webro quando houve pagamento na Webro."
+      }
      ]
     },
     {
@@ -743,7 +1125,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Já existe distrato em aberto para o título?",
        "sim": "Bloqueia até a baixa aprovada pelo administrador.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "decisao",
@@ -802,6 +1186,48 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: generateDistratoPDF",
       "js/nucleo/app.js: distratoConferido",
       "js/cobranca/alcada-distrato.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.configurar-cobranca",
+       "tipo": "depende",
+       "texto": "A restituição é limitada pela Alçada para Distrato do perfil."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O termo sai pelo modelo e pela assinatura de Documentos padrões."
+      },
+      {
+       "para": "configuracoes-gerais.cadastros-cobranca",
+       "tipo": "depende",
+       "texto": "Sem preâmbulo do centro de custo o PDF não é gerado."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura digital ligada, o distrato vai para a Clicksign."
+      },
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "depende",
+       "texto": "O PDF assinado por todos só chega à unidade pela rotina da Clicksign."
+      },
+      {
+       "para": "relacionamento.reconhecer-lancamento-sienge",
+       "tipo": "dispara",
+       "texto": "Distrato assinado é conciliado com o lançamento no Sienge."
+      },
+      {
+       "para": "relacionamento.excluir-baixar-documento",
+       "tipo": "compartilha",
+       "texto": "Novo distrato só depois da baixa do anterior aprovada pelo administrador."
+      },
+      {
+       "para": "financeiro-cobranca.cancelar-contrato-nex",
+       "tipo": "dispara",
+       "texto": "O distrato assinado permite cancelar o contrato no Sienge."
+      }
      ]
     },
     {
@@ -814,7 +1240,8 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "automacao",
-       "texto": "A rotina das 07h grava a posição do dia (e a carteira ativa do batimento do estoque)."
+       "texto": "A rotina das 07h grava a posição do dia (e a carteira ativa do batimento do estoque).",
+       "processo": "seguranca.rotina-matinal"
       },
       {
        "tipo": "sistema",
@@ -853,6 +1280,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/dashboard-inadimplencia.js: carregarDados",
       "js/cobranca/dashboard-inadimplencia.js: persistSprintBaseline",
       "js/cobranca/dashboard-inadimplencia.js: salvarPosicaoHoje"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "A posição do dia é gravada pela rotina das 07h00."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "compartilha",
+       "texto": "Usa a carteira ativa do batimento do estoque."
+      }
      ]
     },
     {
@@ -909,6 +1348,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/importar-acionamentos.js: lerArquivo",
       "js/cobranca/importar-acionamentos.js: gravar",
       "js/cobranca/importar-acionamentos.js: operadorDaPlanilha"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "dispara",
+       "texto": "Cada linha da planilha vira ocorrência importada com data de retorno."
+      },
+      {
+       "para": "configuracoes-gerais.usuarios-perfis",
+       "tipo": "depende",
+       "texto": "O responsável da planilha é casado com um usuário do Integra."
+      }
      ]
     },
     {
@@ -959,6 +1410,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: loadZeroPaidTab",
       "js/nucleo/app.js: gerarMapaZeropaidPDF",
       "js/nucleo/app.js: exportZeropaidToExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.recebimentos-webro",
+       "tipo": "compartilha",
+       "texto": "Oculta quem já pagou na Webro e aguarda repasse."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-nex",
+       "tipo": "dispara",
+       "texto": "Clientes elegíveis aparecem em Notificações para a NEX."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-distrato",
+       "tipo": "compartilha",
+       "texto": "O relatório de início de contratos mostra o risco e a previsão de cancelamento."
+      }
      ]
     },
     {
@@ -991,7 +1459,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "A certidão é negativa (CND)?",
        "sim": "Sobe a CND para a unidade no Sienge e encerra o item.",
-       "nao": "CPD: adia 3 dias úteis; na 2ª CPD gera alerta."
+       "nao": "CPD: adia 3 dias úteis; na 2ª CPD gera alerta.",
+       "id": "e5",
+       "simPara": "e8"
       },
       {
        "tipo": "envio",
@@ -1026,6 +1496,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/fiscal/followup-cnd.js: procurarTitulo",
       "js/fiscal/followup-cnd.js: enviarCnd",
       "js/fiscal/followup-cnd.js: avisar"
+     ],
+     "ligacoes": [
+      {
+       "para": "registro.gerar-cnd-scod",
+       "tipo": "compartilha",
+       "texto": "Usa a mesma consulta da SCOD para obter a certidão do lote."
+      },
+      {
+       "para": "registro.titulo-iptu-cancelamento",
+       "tipo": "depende",
+       "texto": "A CND só é cobrada após a baixa do título de IPTU criado no cancelamento."
+      },
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pop-up Providenciar a CND é um dos alertas automáticos."
+      }
      ]
     },
     {
@@ -1080,6 +1567,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/followup-gestor.js: enviarPedido",
       "js/cobranca/followup-gestor.js: responder",
       "js/cobranca/followup-gestor.js: render"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "compartilha",
+       "texto": "O pedido grava a nota Follow up do Gestor nas Ocorrências do título."
+      },
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O operador recebe o pedido como pop-up no login."
+      }
      ]
     },
     {
@@ -1138,6 +1637,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/comercial/recebimentos-webro.js: cruzarRepasse",
       "js/comercial/recebimentos-webro.js: lancarBaixasWebro",
       "js/comercial/recebimentos-webro.js: WebroPagamentos"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "dispara",
+       "texto": "Lança a ocorrência Aguardando Baixa Webro com a data paga na Webro."
+      },
+      {
+       "para": "comercial.conferir-comissao",
+       "tipo": "dispara",
+       "texto": "O relatório Webro gravado aqui é lido pela conferência de comissão do Comercial."
+      },
+      {
+       "para": "comercial.configurar-condicoes-de-pagamento",
+       "tipo": "depende",
+       "texto": "Parcela da Webro é identificada pela marca na condição de pagamento."
+      }
      ]
     },
     {
@@ -1150,7 +1666,8 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "automacao",
-       "texto": "O batimento das 07h monta a lista: parcelas mensais/acordo do mês, sem recebimento, sem boleto e sem financiamento aberto."
+       "texto": "O batimento das 07h monta a lista: parcelas mensais/acordo do mês, sem recebimento, sem boleto e sem financiamento aberto.",
+       "processo": "seguranca.rotina-matinal"
       },
       {
        "tipo": "operador",
@@ -1205,6 +1722,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/remessa-avulsa.js: enviar",
       "api/_lib/remessa-avulsa-email.js: enviarItens",
       "lib/remessa-avulsa-batimento.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "A lista de parcelas é montada pelo batimento das 07h00."
+      },
+      {
+       "para": "financeiro-cobranca.remessa-avulsa-automatica",
+       "tipo": "compartilha",
+       "texto": "Mesma lista e mesmo registro de envio: a parcela não sai duas vezes."
+      },
+      {
+       "para": "central-de-comunicados.acompanhar-envios",
+       "tipo": "compartilha",
+       "texto": "Confirmações de entrega e leitura dos e-mails vêm da mesma leitura da Central."
+      }
      ]
     },
     {
@@ -1223,7 +1757,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Batimento de hoje concluído, opção ligada e não é o 1º dia útil do mês?",
        "sim": "Segue.",
-       "nao": "Não envia nada hoje."
+       "nao": "Não envia nada hoje.",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -1269,6 +1805,23 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/remessa-avulsa-email.js: criarPendenciaVencida",
       "js/financeiro/remessa-avulsa.js: avisarVencidas",
       "vercel.json: /api/remessa-avulsa-auto"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "Só envia com o batimento de hoje concluído."
+      },
+      {
+       "para": "financeiro-cobranca.remessa-avulsa-manual",
+       "tipo": "dispara",
+       "texto": "Parcela com vencida vira pendência para o OK do administrador na Remessa avulsa."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "Rotina agendada de hora em hora acompanhada na saúde das rotinas."
+      }
      ]
     },
     {
@@ -1330,6 +1883,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/honorarios-externos.js: salvar",
       "js/financeiro/honorarios-externos.js: abrirEnvio",
       "api/_lib/honorarios-email.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.relatorios-cr",
+       "tipo": "compartilha",
+       "texto": "Os dois apuram honorários de cobrança sobre parcelas pagas no Sienge (externo x boletos do Integra)."
+      }
      ]
     },
     {
@@ -1380,6 +1940,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/relatorio-honorarios.js: HonorariosReport.load",
       "js/cobranca/relatorio-honorarios.js: record",
       "js/cobranca/relatorio-honorarios.js: comissaoGrupos"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.gerar-boleto-vencidas",
+       "tipo": "depende",
+       "texto": "O relatório lê os boletos registrados pela ficha do cliente."
+      },
+      {
+       "para": "financeiro-cobranca.configurar-cobranca",
+       "tipo": "depende",
+       "texto": "A comissão interna usa as regras de Honorários internos."
+      }
      ]
     },
     {
@@ -1435,6 +2007,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/alcada-desconto.js",
       "js/cobranca/alcada-distrato.js",
       "index.html: tab-regras-cobranca"
+     ],
+     "ligacoes": [
+      {
+       "para": "central-de-comunicados.criar-template",
+       "tipo": "compartilha",
+       "texto": "Os templates de aviso da régua ficam na Central de Comunicados, não aqui."
+      },
+      {
+       "para": "configuracoes-gerais.usuarios-perfis",
+       "tipo": "compartilha",
+       "texto": "As alçadas de desconto e distrato são definidas por perfil de usuário."
+      }
      ]
     }
    ]
@@ -1505,6 +2089,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/central-email.js: revisarAntesDeSalvar",
       "js/nucleo/central-email-sugestoes.js",
       "api/_lib/central-email-ia.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "central-de-comunicados.aprovar-e-ligar",
+       "tipo": "dispara",
+       "texto": "Todo template salvo fica pendente e desligado até o administrador aprovar e ligar a régua."
+      },
+      {
+       "para": "financeiro-cobranca.classificar-tag-da-fila",
+       "tipo": "depende",
+       "texto": "O público de inadimplentes é escolhido pela tag da Fila de Cobrança."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "compartilha",
+       "texto": "A NEX anexa ao template sai do modelo de carta mantido em Documentos padrões."
+      }
      ]
     },
     {
@@ -1527,7 +2128,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O texto está bom?",
        "sim": "Aprova o texto (passo 1 de 2).",
-       "nao": "Edita e salva de novo."
+       "nao": "Edita e salva de novo.",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -1560,6 +2163,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/central-email.js: abrirAprovacao",
       "js/nucleo/central-email.js: aprovar",
       "js/nucleo/central-email.js: forcarEnvio"
+     ],
+     "ligacoes": [
+      {
+       "para": "central-de-comunicados.criar-template",
+       "tipo": "depende",
+       "texto": "Só aprova templates criados ou editados na Central; reprovar devolve para edição."
+      },
+      {
+       "para": "central-de-comunicados.disparo-regua-do-dia",
+       "tipo": "dispara",
+       "texto": "Template aprovado e ligado passa a entrar nos disparos automáticos do dia."
+      },
+      {
+       "para": "central-de-comunicados.carta-suspensao-cec",
+       "tipo": "dispara",
+       "texto": "A carta de suspensão e a CEC só saem se houver template do tipo aprovado e ligado."
+      },
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pop-up de templates pendentes ao entrar no Integra é um dos alertas automáticos ligáveis pelo administrador."
+      }
      ]
     },
     {
@@ -1578,7 +2203,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "A fila em memória é de hoje e está na janela do template (padrão dias úteis, 8h às 18h)?",
        "sim": "Segue.",
-       "nao": "Espera."
+       "nao": "Espera.",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -1639,6 +2266,58 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/central-email.js: itensComNex",
       "js/nucleo/central-email-janela.js",
       "api/_lib/central-email-enviar.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "central-de-comunicados.aprovar-e-ligar",
+       "tipo": "depende",
+       "texto": "Só dispara templates aprovados e ligados."
+      },
+      {
+       "para": "financeiro-cobranca.montar-fila-do-dia",
+       "tipo": "depende",
+       "texto": "Só roda com a fila do dia carregada; os clientes e o atraso vêm dela."
+      },
+      {
+       "para": "financeiro-cobranca.classificar-tag-da-fila",
+       "tipo": "depende",
+       "texto": "Pega os clientes pela tag da fila; no fim muda a tag Reenviar Jurídico para Alterar p/ Sub judice Sienge."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-nex",
+       "tipo": "compartilha",
+       "texto": "Gera a NEX do cliente e grava no mesmo histórico de NEX, com o mesmo bloqueio de sub judice e de NEX válida em 90 dias."
+      },
+      {
+       "para": "financeiro-cobranca.acompanhar-entrega-nex",
+       "tipo": "dispara",
+       "texto": "A NEX enviada pela régua entra no rito de 30 dias e no acompanhamento de entrega."
+      },
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "compartilha",
+       "texto": "Cada envio grava ocorrência na ficha com data de retorno para o operador."
+      },
+      {
+       "para": "central-de-comunicados.cota-wesend",
+       "tipo": "depende",
+       "texto": "Antes de enviar pela WeSend o servidor reserva vaga na cota do mês."
+      },
+      {
+       "para": "central-de-comunicados.acompanhar-envios",
+       "tipo": "dispara",
+       "texto": "Os envios gravados passam a ser acompanhados (entrega, leitura e laudo)."
+      },
+      {
+       "para": "central-de-comunicados.respostas-clientes",
+       "tipo": "dispara",
+       "texto": "As respostas dos clientes aos e-mails da régua viram ocorrência Receptivo."
+      },
+      {
+       "para": "central-de-comunicados.disparar-agora",
+       "tipo": "compartilha",
+       "texto": "Forçar envio usa o mesmo template e a mesma regra de um envio por cliente e título."
+      }
      ]
     },
     {
@@ -1700,6 +2379,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/central-email.js: forcarEnvio",
       "api/_lib/central-email-publico.js",
       "api/_lib/central-email-enviar.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "central-de-comunicados.criar-template",
+       "tipo": "depende",
+       "texto": "Dispara um template já criado na Central."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Adimplentes, quitados e ativos vêm da Posição de Estoque; sem o batimento de hoje fechado pede confirmação."
+      },
+      {
+       "para": "financeiro-cobranca.montar-fila-do-dia",
+       "tipo": "depende",
+       "texto": "Forçar envio de inadimplentes usa a fila do dia (todos da tag com atraso igual ou maior)."
+      },
+      {
+       "para": "central-de-comunicados.acompanhar-envios",
+       "tipo": "dispara",
+       "texto": "O detalhe de cada envio fica no Acompanhamento."
+      },
+      {
+       "para": "central-de-comunicados.cota-wesend",
+       "tipo": "compartilha",
+       "texto": "Envios pela WeSend consomem a mesma cota mensal."
+      }
      ]
     },
     {
@@ -1718,13 +2424,17 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Há template do tipo (suspensão/CEC) aprovado e ligado?",
        "sim": "Usa o mais recente aprovado.",
-       "nao": "Não envia; devolve sem-template."
+       "nao": "Não envia; devolve sem-template.",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "decisao",
        "texto": "CEC para cliente sub judice?",
        "sim": "Não envia.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -1768,6 +2478,43 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/central-email.js: enviarCec",
       "js/nucleo/central-email.js: laudosSuspensaoParaSienge",
       "api/_lib/central-email-enviar.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.gerar-cec",
+       "tipo": "depende",
+       "texto": "A CEC gerada na ficha chama este envio pela WeSend."
+      },
+      {
+       "para": "financeiro-cobranca.clientes-zero-pago",
+       "tipo": "depende",
+       "texto": "A suspensão do contrato 0% pago (cláusula suspensiva) gera a carta enviada aqui."
+      },
+      {
+       "para": "financeiro-cobranca.cancelar-contrato-nex",
+       "tipo": "compartilha",
+       "texto": "Suspender o contrato também cancela o título no Sienge e grava CND e documentos na unidade."
+      },
+      {
+       "para": "central-de-comunicados.aprovar-e-ligar",
+       "tipo": "depende",
+       "texto": "Só envia com template de suspensão ou CEC aprovado e ligado."
+      },
+      {
+       "para": "central-de-comunicados.cota-wesend",
+       "tipo": "depende",
+       "texto": "Cada carta pela WeSend reserva vaga na cota mensal."
+      },
+      {
+       "para": "central-de-comunicados.acompanhar-envios",
+       "tipo": "dispara",
+       "texto": "O envio e o laudo ficam visíveis no Acompanhamento e na aba WeSend."
+      },
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "compartilha",
+       "texto": "Grava a ocorrência do envio na ficha do cliente."
+      }
      ]
     },
     {
@@ -1831,6 +2578,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/central-email.js: nexWesendEntregues",
       "js/nucleo/app.js: nexWesendJuridico",
       "api/_lib/central-email-confirmacoes.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.acompanhar-entrega-nex",
+       "tipo": "compartilha",
+       "texto": "NEX entregue pela WeSend é marcada ENTREGUE e o laudo vira o AR Digital do rito de 30 dias."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-cec",
+       "tipo": "dispara",
+       "texto": "A NEX entregue com 30 dias e validade jurídica libera a CEC."
+      },
+      {
+       "para": "central-de-comunicados.cota-wesend",
+       "tipo": "compartilha",
+       "texto": "Lê os mesmos envios WeSend que contam na cota do mês."
+      },
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "compartilha",
+       "texto": "NEX com validade jurídica manda o laudo para os anexos jurídicos do cliente."
+      }
      ]
     },
     {
@@ -1853,7 +2622,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Cota esgotada?",
        "sim": "Não envia e não grava o dia; tenta de novo depois.",
-       "nao": "Envia."
+       "nao": "Envia.",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "envio",
@@ -1883,6 +2654,13 @@ window.MAPA_PROCESSOS_BASE = {
       "lib/wesend-cota.js",
       "js/nucleo/central-email.js: gravarCota",
       "api/_lib/central-email-enviar.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "central-de-comunicados.disparo-regua-do-dia",
+       "tipo": "compartilha",
+       "texto": "Cada envio WeSend da régua reserva e, se falhar, devolve a vaga da cota."
+      }
      ]
     },
     {
@@ -1939,6 +2717,23 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/caixa-recebimentos.js",
       "js/nucleo/caixa-respostas.js",
       "vercel.json: /api/central-email-respostas, /api/caixa-recebimentos-rotina"
+     ],
+     "ligacoes": [
+      {
+       "para": "central-de-comunicados.disparo-regua-do-dia",
+       "tipo": "depende",
+       "texto": "Lê as respostas dos clientes aos e-mails enviados pela Central."
+      },
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "dispara",
+       "texto": "Cada resposta vira ocorrência Receptivo com retorno no dia para o operador da carteira."
+      },
+      {
+       "para": "app-do-cliente.abrir-atendimento",
+       "tipo": "compartilha",
+       "texto": "Pedidos do cliente chegam também pelo app; os dois caem para a equipe tratar."
+      }
      ]
     }
    ]
@@ -1973,7 +2768,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Abre a ficha para registrar a ocorrência judicial ou abre o Mapa Jurídico."
+       "texto": "Abre a ficha para registrar a ocorrência judicial ou abre o Mapa Jurídico.",
+       "processo": "juridico.registrar-ocorrencia-judicial"
       },
       {
        "tipo": "documento",
@@ -2002,6 +2798,43 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: clientIsSubjudiceIntegra",
       "js/nucleo/app.js: userCanMarkSubjudiceIntegra",
       "js/nucleo/app.js: exportSubjudiceToExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.montar-fila-do-dia",
+       "tipo": "depende",
+       "texto": "A lista sub judice é separada da fila de cobrança do dia."
+      },
+      {
+       "para": "financeiro-cobranca.classificar-tag-da-fila",
+       "tipo": "compartilha",
+       "texto": "Marcar sub judice no Integra tira o título da cobrança comum e das tags da fila."
+      },
+      {
+       "para": "juridico.registrar-ocorrencia-judicial",
+       "tipo": "dispara",
+       "texto": "Da lista o operador abre a ficha para registrar a fase processual."
+      },
+      {
+       "para": "juridico.mapa-juridico",
+       "tipo": "dispara",
+       "texto": "A mesma carteira sub judice alimenta o Mapa Jurídico."
+      },
+      {
+       "para": "app-do-cliente.boleto-vencidas",
+       "tipo": "compartilha",
+       "texto": "Cliente sub judice tem o boleto de vencidas tratado de forma diferente no app."
+      },
+      {
+       "para": "sdr.listar-venda-nao-recomendada",
+       "tipo": "compartilha",
+       "texto": "Cliente sub judice entra na lista de venda não recomendada."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-nex",
+       "tipo": "compartilha",
+       "texto": "A NEX confere se o cliente já está sub judice antes de ser gerada."
+      }
      ]
     },
     {
@@ -2030,7 +2863,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "É acordo judicial?",
        "sim": "Exige PDF do acordo, data e tag do anexo.",
-       "nao": "Segue."
+       "nao": "Segue.",
+       "id": "e4",
+       "naoPara": "e6"
       },
       {
        "tipo": "integracao",
@@ -2059,6 +2894,38 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/nucleo/app.js: enviarParaJuridico",
       "js/nucleo/app.js: saveJudicialOccurrence"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.classificar-tag-da-fila",
+       "tipo": "depende",
+       "texto": "Chega pela tag Enviar/Reenviar Jurídico da fila."
+      },
+      {
+       "para": "financeiro-cobranca.registrar-ocorrencia",
+       "tipo": "compartilha",
+       "texto": "Cliente que não está mais sub judice volta a ser registrado em Ocorrências e Promessas."
+      },
+      {
+       "para": "juridico.mapa-juridico",
+       "tipo": "dispara",
+       "texto": "A fase gravada atualiza o Mapa Jurídico."
+      },
+      {
+       "para": "juridico.reintegracao-posse",
+       "tipo": "dispara",
+       "texto": "Fase de reintegração na ocorrência põe o cliente no painel de reintegração."
+      },
+      {
+       "para": "juridico.circularizacao",
+       "tipo": "dispara",
+       "texto": "A última ocorrência define se o processo está ativo ou encerrado na circularização."
+      },
+      {
+       "para": "configuracoes-gerais.tags-tipos-documento",
+       "tipo": "depende",
+       "texto": "O acordo judicial vai para a unidade no Sienge com uma tag de anexo."
+      }
      ]
     },
     {
@@ -2106,6 +2973,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: mapaJuridicoPosicaoViva",
       "js/nucleo/app.js: mapaJuridicoPersistirPosicao",
       "js/nucleo/app.js: mapaJuridicoRenderStages"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.montar-fila-do-dia",
+       "tipo": "depende",
+       "texto": "Usa a lista sub judice da fila do dia (carrega a fila se preciso)."
+      }
      ]
     },
     {
@@ -2162,6 +3036,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/juridico/processo-contra.js: abrir",
       "js/juridico/processo-contra.js: pesquisar",
       "js/juridico/processo-contra.js: importarGravar"
+     ],
+     "ligacoes": [
+      {
+       "para": "juridico.configurar-fluxos",
+       "tipo": "depende",
+       "texto": "O motivo escolhido define o fluxo e a primeira etapa do processo."
+      },
+      {
+       "para": "juridico.andar-processo-esteira",
+       "tipo": "dispara",
+       "texto": "Processo gravado entra na esteira de etapas."
+      },
+      {
+       "para": "juridico.circularizacao",
+       "tipo": "dispara",
+       "texto": "Os processos cadastrados entram na planilha de circularização."
+      },
+      {
+       "para": "juridico.incluir-custas",
+       "tipo": "compartilha",
+       "texto": "As custas são lançadas buscando o processo cadastrado."
+      }
      ]
     },
     {
@@ -2194,7 +3090,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Era a última etapa?",
        "sim": "Pede confirmação e encerra o processo.",
-       "nao": "Segue na próxima etapa."
+       "nao": "Segue na próxima etapa.",
+       "id": "e5",
+       "naoPara": "e2"
       },
       {
        "tipo": "fim",
@@ -2216,6 +3114,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/juridico/processo-contra.js: moverEtapa",
       "js/juridico/processo-contra.js: encerrarProcesso",
       "js/juridico/processo-contra.js: adicionarNota"
+     ],
+     "ligacoes": [
+      {
+       "para": "juridico.configurar-fluxos",
+       "tipo": "depende",
+       "texto": "Etapas, sub-etapas e prazos vêm do fluxo configurado."
+      },
+      {
+       "para": "juridico.incluir-custas",
+       "tipo": "compartilha",
+       "texto": "A ficha do processo mostra as custas judiciais lançadas para ele."
+      }
      ]
     },
     {
@@ -2266,6 +3176,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/pagar-reembolso.js: abrirIncluir",
       "js/financeiro/pagar-reembolso.js: escolherAlvo",
       "js/juridico/custas-judiciais.js: salvar"
+     ],
+     "ligacoes": [
+      {
+       "para": "juridico.pagar-reembolso",
+       "tipo": "dispara",
+       "texto": "Custa gravada fica pendente na aba Liberar do Pagar reembolso."
+      }
      ]
     },
     {
@@ -2304,7 +3221,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "automacao",
-       "texto": "O batimento das 07h e a tela conferem no Sienge quando o título foi pago."
+       "texto": "O batimento das 07h e a tela conferem no Sienge quando o título foi pago.",
+       "processo": "seguranca.rotina-matinal"
       },
       {
        "tipo": "fim",
@@ -2331,6 +3249,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/pagar-reembolso.js: gerarGrupo",
       "js/financeiro/pagar-reembolso.js: rateio",
       "lib/reembolso-batimento.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "juridico.incluir-custas",
+       "tipo": "depende",
+       "texto": "Só libera custas já incluídas e pendentes."
+      },
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "O rateio do título REEM sai da Parametrização de Parceiro."
+      },
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "O título REEM criado no Sienge entra na conferência do Gerar Pagamento para ser pago."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "A geração do título de reembolso é registrada na auditoria."
+      },
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "O batimento das 7h confere no Sienge se o reembolso foi pago."
+      }
      ]
     },
     {
@@ -2381,6 +3326,18 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "js/juridico/circularizacao.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "depende",
+       "texto": "Junta os sub judice da cobrança (Sienge e Integra)."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "compartilha",
+       "texto": "Empreendimento e unidade são completados pelo estoque."
+      }
      ]
     },
     {
@@ -2442,7 +3399,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O usuário tem acesso às Configurações do Jurídico?",
        "sim": "Abre a lista de fluxos.",
-       "nao": "Bloqueia com aviso."
+       "nao": "Bloqueia com aviso.",
+       "id": "e1",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -2543,6 +3502,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/scod.js: classificar",
       "js/cobranca/scod.js: aplicarLote",
       "api/_lib/scod-proxy.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Usa a situação de cada lote (quitado, adimplente, inadimplente, distratado, estoque) gravada na posição de estoque."
+      },
+      {
+       "para": "registro.gerar-cnd-scod",
+       "tipo": "compartilha",
+       "texto": "Mesma tela e mesma consulta à SCOD; a CND é pedida a partir do imóvel listado aqui."
+      },
+      {
+       "para": "compromissario.notificar-prefeitura",
+       "tipo": "compartilha",
+       "texto": "Nome divergente na prefeitura indica troca de compromissário não comunicada, que é tratada na notificação à prefeitura."
+      }
      ]
     },
     {
@@ -2565,7 +3541,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "A SCOD devolveu o documento?",
        "sim": "Abre o PDF em nova guia (ou baixa).",
-       "nao": "Mostra o motivo do erro."
+       "nao": "Mostra o motivo do erro.",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -2603,7 +3581,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "NEX cumprida e a certidão é positiva (CPD)?",
        "sim": "Abre o bloco do IPTU.",
-       "nao": "Cancelamento segue sem título de IPTU."
+       "nao": "Cancelamento segue sem título de IPTU.",
+       "id": "e1",
+       "naoPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -2629,7 +3609,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Faltou algum anexo?",
        "sim": "Botão para tentar de novo só os anexos.",
-       "nao": "Conclui."
+       "nao": "Conclui.",
+       "id": "e7",
+       "simPara": "e5"
       },
       {
        "tipo": "fim",
@@ -2654,6 +3636,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/iptu-cancelamento.js: executar",
       "js/nucleo/app.js: cancelamentoIptuPede",
       "js/nucleo/app.js: cancelamentoIptuExecutar"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.cancelar-contrato-nex",
+       "tipo": "depende",
+       "texto": "É um bloco do cancelamento do contrato: só abre quando o contrato é cancelado pela NEX."
+      },
+      {
+       "para": "financeiro-cobranca.acompanhar-entrega-nex",
+       "tipo": "depende",
+       "texto": "Precisa da NEX entregue e do AR/laudo, que são anexados ao título."
+      },
+      {
+       "para": "registro.gerar-cnd-scod",
+       "tipo": "depende",
+       "texto": "Precisa da certidão positiva (CPD) do lote obtida na SCOD."
+      },
+      {
+       "para": "financeiro-cobranca.followup-cnd",
+       "tipo": "dispara",
+       "texto": "O título de IPTU criado passa a ser acompanhado no Follow-up CND até a baixa."
+      },
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "O título a pagar de IPTU entra no contas a pagar para ser conferido e pago à prefeitura."
+      }
      ]
     }
    ]
@@ -2707,6 +3716,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/compromissario.js: openConfigModal",
       "js/cobranca/compromissario.js: saveConfigModal",
       "js/cobranca/compromissario.js: prefeituraStatus"
+     ],
+     "ligacoes": [
+      {
+       "para": "engenharia.atualizar-previsoes-de-obra",
+       "tipo": "depende",
+       "texto": "A data do TVO vem da Previsão TVO Cliente do Acompanhamento de obra."
+      },
+      {
+       "para": "engenharia.analisar-custo-da-obra",
+       "tipo": "depende",
+       "texto": "O TVO entregue é confirmado pelo botão TVO ENTREGUE no Custo da obra."
+      },
+      {
+       "para": "compromissario.notificar-prefeitura",
+       "tipo": "dispara",
+       "texto": "Cidades configuradas ficam prontas para notificar (e-mail, portal, modelo)."
+      }
      ]
     },
     {
@@ -2737,7 +3763,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Todas as empresas declaradas?",
        "sim": "Libera analisar e notificar.",
-       "nao": "Bloqueia a aba Notificar."
+       "nao": "Bloqueia a aba Notificar.",
+       "id": "e5",
+       "naoPara": "__fim"
       },
       {
        "tipo": "fim",
@@ -2760,6 +3788,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/compromissario.js: onCessaoFile",
       "js/cobranca/compromissario.js: parseCessaoReportFile",
       "js/cobranca/compromissario.js: isCessaoGateReady"
+     ],
+     "ligacoes": [
+      {
+       "para": "compromissario.analisar-movimentacoes",
+       "tipo": "dispara",
+       "texto": "Com todas as empresas declaradas, libera a análise das movimentações."
+      },
+      {
+       "para": "relacionamento.gerar-cessao-direitos",
+       "tipo": "compartilha",
+       "texto": "As cessões declaradas são as mesmas transferências feitas no Relacionamento."
+      }
      ]
     },
     {
@@ -2814,6 +3854,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/compromissario.js: buildMovements",
       "js/cobranca/compromissario.js: viradaTvoDoMes",
       "js/cobranca/compromissario.js: movementNeedsPrefectureNotify"
+     ],
+     "ligacoes": [
+      {
+       "para": "compromissario.declarar-cessoes",
+       "tipo": "depende",
+       "texto": "Usa as cessões declaradas da competência."
+      },
+      {
+       "para": "compromissario.configurar-prefeituras",
+       "tipo": "depende",
+       "texto": "Descarta empreendimentos que não notificam e usa a data do TVO."
+      },
+      {
+       "para": "compromissario.notificar-prefeitura",
+       "tipo": "dispara",
+       "texto": "A lista por cidade segue para a notificação da prefeitura."
+      },
+      {
+       "para": "compromissario.notificar-associacao",
+       "tipo": "dispara",
+       "texto": "As mesmas movimentações seguem para as associações de loteamento fechado."
+      },
+      {
+       "para": "comercial.enviar-anexos-ao-sienge",
+       "tipo": "compartilha",
+       "texto": "Busca nos Anexos da unidade os contratos e termos enviados ao Sienge."
+      }
      ]
     },
     {
@@ -2826,35 +3893,47 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "operador",
-       "texto": "Anexa os PDFs da movimentação (cessão exige o PDF da cessão de direitos)."
+       "texto": "Anexa os PDFs da movimentação (cessão exige o PDF da cessão de direitos).",
+       "id": "e1"
       },
       {
        "tipo": "decisao",
        "texto": "TVO entregue e contrato ainda não notificado?",
        "sim": "Segue.",
-       "nao": "Bloqueia ou pede confirmação para notificar de novo."
+       "nao": "Bloqueia ou pede confirmação para notificar de novo.",
+       "id": "e2"
       },
       {
        "tipo": "decisao",
        "texto": "A prefeitura usa portal?",
        "sim": "Gera o requerimento (se especial), operador protocola no portal e informa o nº de protocolo.",
-       "nao": "Monta o e-mail pelo modelo da cidade (individual ou agrupado)."
+       "nao": "Monta o e-mail pelo modelo da cidade (individual ou agrupado).",
+       "id": "e3"
       },
       {
        "tipo": "documento",
-       "texto": "Sobe os anexos para o armazenamento."
+       "texto": "Sobe os anexos para o armazenamento.",
+       "id": "e4"
       },
       {
        "tipo": "envio",
-       "texto": "Envia pela recebimentos@ com anexos, confirmação de entrega/leitura e rastreio de abertura."
+       "texto": "Envia pela recebimentos@ com anexos, confirmação de entrega/leitura e rastreio de abertura.",
+       "id": "e5"
+      },
+      {
+       "id": "c1",
+       "tipo": "externo",
+       "texto": "Prefeitura recebe e lê a notificação (leitura acompanhada no Follow-up)"
       },
       {
        "tipo": "sistema",
-       "texto": "Grava o envio e o Follow-up da competência."
+       "texto": "Grava o envio e o Follow-up da competência.",
+       "id": "e6"
       },
       {
        "tipo": "fim",
-       "texto": "Movimentação marcada como notificada; status do e-mail no Follow-up."
+       "texto": "Movimentação marcada como notificada; status do e-mail no Follow-up.",
+       "id": "e7"
       }
      ],
      "automacoes": [
@@ -2877,6 +3956,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/compromissario.js: sendGroupedEmail",
       "js/cobranca/compromissario.js: enviarEmailPrefeitura",
       "api/_lib/compromissario-prefeitura-email.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "compromissario.followup-notificacoes",
+       "tipo": "dispara",
+       "texto": "O envio é gravado no Follow-up da competência."
+      },
+      {
+       "para": "central-de-comunicados.acompanhar-envios",
+       "tipo": "compartilha",
+       "texto": "Confirmações de entrega e leitura são lidas junto com as da Central."
+      }
      ]
     },
     {
@@ -2982,6 +4073,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/compromissario.js: CompromissarioAssocApp",
       "js/cobranca/compromissario.js: exigeTermoAdesao",
       "js/cobranca/compromissario.js: docsFaltando"
+     ],
+     "ligacoes": [
+      {
+       "para": "compromissario.notificar-prefeitura",
+       "tipo": "compartilha",
+       "texto": "Usa a mesma tela e a mesma rota de envio de e-mail da notificação da prefeitura."
+      },
+      {
+       "para": "compromissario.followup-notificacoes",
+       "tipo": "dispara",
+       "texto": "A notificação é registrada no Follow-up das associações."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "depende",
+       "texto": "Loteamento fechado e associação vêm do cadastro do centro de custo."
+      }
      ]
     }
    ]
@@ -3025,7 +4133,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O documento escolhido está liberado para a situação do contrato?",
        "sim": "Abre a tela do documento",
-       "nao": "Mostra o motivo do bloqueio (ex.: só para quitados, cliente inadimplente)"
+       "nao": "Mostra o motivo do bloqueio (ex.: só para quitados, cliente inadimplente)",
+       "id": "e6",
+       "naoPara": "__fim"
       },
       {
        "tipo": "fim",
@@ -3051,6 +4161,48 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: escolherGestaoDocumento",
       "js/cobranca/relacionamento.js: _avaliarContratoQuitado",
       "js/cobranca/relacionamento.js: _avaliarAdimplencia"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.gerar-aditamento",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Aditamento quando a situação do contrato permite."
+      },
+      {
+       "para": "relacionamento.gerar-alteracao-vencimento",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Alteração de vencimento quando a situação do contrato permite."
+      },
+      {
+       "para": "relacionamento.gerar-autorizacao-escritura",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Autorização de escritura quando a situação do contrato permite."
+      },
+      {
+       "para": "relacionamento.gerar-autorizacao-terceiros",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Autorização de terceiros quando a situação do contrato permite."
+      },
+      {
+       "para": "relacionamento.gerar-cessao-direitos",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Cessão de direitos quando a situação do contrato permite."
+      },
+      {
+       "para": "relacionamento.gerar-permuta-lote",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Permuta de lote quando a situação do contrato permite."
+      },
+      {
+       "para": "relacionamento.gerar-termo-quitacao",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Termo de quitação quando a situação do contrato permite."
+      },
+      {
+       "para": "relacionamento.gerar-averbacao-quitacao",
+       "tipo": "dispara",
+       "texto": "O botão Gestão abre o documento Averbação de quitação quando a situação do contrato permite."
+      }
      ]
     },
     {
@@ -3077,7 +4229,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "A mudança é só de data de vencimento?",
        "sim": "Exige cliente adimplente e o OK do ADMINISTRADOR PRINCIPAL",
-       "nao": "Segue para gerar o termo"
+       "nao": "Segue para gerar o termo",
+       "id": "e4",
+       "naoPara": "e6"
       },
       {
        "tipo": "operador",
@@ -3127,6 +4281,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/aditamento.js: adiPedirOk",
       "js/cobranca/aditamento.js: AditamentoAprovacao",
       "js/nucleo/doc-assinatura-envio.js: enviarGuardado"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Aberto pelo botão Gestão do contrato."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o termo segue para o envio na Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e se há assinatura digital vêm de Documentos padrões."
+      },
+      {
+       "para": "relacionamento.gerar-alteracao-vencimento",
+       "tipo": "compartilha",
+       "texto": "Aditamento só de data de vencimento mexe no mesmo dia de vencimento do termo de alteração."
+      },
+      {
+       "para": "relacionamento.reconhecer-lancamento-sienge",
+       "tipo": "dispara",
+       "texto": "Depois de assinado, o aditamento só é dado como lançado quando o reparcelamento aparece no Sienge."
+      }
      ]
     },
     {
@@ -3145,7 +4326,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Contrato ativo e sem parcelas vencidas?",
        "sim": "Continua",
-       "nao": "Bloqueia e informa o motivo"
+       "nao": "Bloqueia e informa o motivo",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -3165,7 +4348,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign"
+       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign",
+       "processo": "relacionamento.enviar-clicksign"
       },
       {
        "tipo": "fim",
@@ -3189,6 +4373,28 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/relacionamento.js: gerar vencimento",
       "js/cobranca/doc-assinatura.js: registrar"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Aberto pelo botão Gestão do contrato."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o termo segue para o envio na Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e se há assinatura digital vêm de Documentos padrões."
+      },
+      {
+       "para": "relacionamento.conduzir-troca-vencimento-app",
+       "tipo": "compartilha",
+       "texto": "O mesmo termo de alteração de vencimento é usado no pedido feito pelo app do cliente."
+      }
      ]
     },
     {
@@ -3207,7 +4413,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Contrato quitado?",
        "sim": "Continua",
-       "nao": "Bloqueia"
+       "nao": "Bloqueia",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "integracao",
@@ -3253,6 +4461,28 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/relacionamento.js: gerarEscrituraPdf",
       "js/cobranca/relacionamento.js: _garantirMatricula"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Só liberado para contrato quitado na Gestão."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o termo segue para o envio na Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e se há assinatura digital vêm de Documentos padrões."
+      },
+      {
+       "para": "relacionamento.conferir-registro",
+       "tipo": "compartilha",
+       "texto": "A escritura do lote quitado é o que depois aparece como registrado no relatório de registro."
+      }
      ]
     },
     {
@@ -3285,7 +4515,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign"
+       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign",
+       "processo": "relacionamento.enviar-clicksign"
       },
       {
        "tipo": "fim",
@@ -3306,6 +4537,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/relacionamento.js: autorização de terceiros",
       "js/cobranca/doc-assinatura.js: registrar"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Aberto pelo botão Gestão do contrato."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o termo segue para o envio na Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e se há assinatura digital vêm de Documentos padrões."
+      }
      ]
     },
     {
@@ -3324,7 +4572,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Há parcelas vencidas no Sienge?",
        "sim": "Bloqueia a cessão",
-       "nao": "Abre a tela em abas"
+       "nao": "Abre a tela em abas",
+       "id": "e2",
+       "simPara": "__fim"
       },
       {
        "tipo": "decisao",
@@ -3380,6 +4630,38 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/cessao-direitos.js: gerarPdf",
       "js/cobranca/cessao-direitos.js: enviarClickSign",
       "js/cobranca/cessao-direitos.js: cessaoRepetida"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Aberto pelo botão Gestão do contrato."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o termo segue para o envio na Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e se há assinatura digital vêm de Documentos padrões."
+      },
+      {
+       "para": "relacionamento.excluir-baixar-documento",
+       "tipo": "compartilha",
+       "texto": "Cessão repetida do mesmo título segue a regra de exclusão em 24h ou pedido de baixa."
+      },
+      {
+       "para": "relacionamento.reconhecer-lancamento-sienge",
+       "tipo": "dispara",
+       "texto": "Depois de assinada, a cessão só é dada como lançada quando o titular troca no Sienge."
+      },
+      {
+       "para": "compromissario.analisar-movimentacoes",
+       "tipo": "dispara",
+       "texto": "A cessão lançada no Sienge é uma movimentação de compromissário a comunicar à prefeitura."
+      }
      ]
     },
     {
@@ -3398,7 +4680,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Lote ativo e cliente adimplente?",
        "sim": "Abre a tela",
-       "nao": "Bloqueia"
+       "nao": "Bloqueia",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -3422,7 +4706,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Se a assinatura estiver ligada, envia à Clicksign (permutantes, representante e testemunhas por último)"
+       "texto": "Se a assinatura estiver ligada, envia à Clicksign (permutantes, representante e testemunhas por último)",
+       "processo": "relacionamento.enviar-clicksign"
       },
       {
        "tipo": "fim",
@@ -3445,6 +4730,23 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/cobranca/permuta-lote.js: PermutaApp.abrir"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Só liberado para lote ativo e cliente adimplente."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o termo segue para o envio na Clicksign."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "compartilha",
+       "texto": "O novo lote sai das unidades disponíveis do empreendimento, as mesmas da posição de estoque."
+      }
      ]
     },
     {
@@ -3497,6 +4799,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/relacionamento.js: gerarQuitacaoDireto",
       "js/cobranca/relacionamento.js: _emitirQuitacao",
       "js/cobranca/relacionamento.js: _garantirMatricula"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Aberto pelo botão Gestão para contrato quitado."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e se há assinatura digital vêm de Documentos padrões."
+      },
+      {
+       "para": "relacionamento.gerar-averbacao-quitacao",
+       "tipo": "compartilha",
+       "texto": "A averbação no cartório usa o mesmo preâmbulo e representante do termo de quitação."
+      }
      ]
     },
     {
@@ -3515,7 +4834,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Contrato quitado?",
        "sim": "Abre o formulário",
-       "nao": "Bloqueia"
+       "nao": "Bloqueia",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -3547,6 +4868,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/cobranca/relacionamento.js: abrirAverbacaoDireto"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.buscar-cliente",
+       "tipo": "depende",
+       "texto": "Só liberado para contrato quitado na Gestão."
+      },
+      {
+       "para": "relacionamento.conferir-registro",
+       "tipo": "compartilha",
+       "texto": "A averbação no cartório é o que depois aparece no relatório de registro dos lotes quitados."
+      }
      ]
     },
     {
@@ -3577,7 +4910,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Todos têm nome e e-mail, sem e-mail repetido?",
        "sim": "Envia",
-       "nao": "Aponta o erro e não envia"
+       "nao": "Aponta o erro e não envia",
+       "id": "e5",
+       "naoPara": "__fim"
       },
       {
        "tipo": "integracao",
@@ -3612,6 +4947,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/doc-assinatura-envio.js: abrir",
       "js/nucleo/doc-assinatura-envio.js: registrar",
       "api/_lib/clicksign.js: enviarEnvelope"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "dispara",
+       "texto": "O envelope criado passa a ser acompanhado pela rotina e pelo webhook da Clicksign."
+      },
+      {
+       "para": "relacionamento.gerir-documentos-assinar",
+       "tipo": "dispara",
+       "texto": "O documento enviado aparece em Documentos para assinar."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "A ordem de assinantes vem do modelo definido em Documentos padrões."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-distrato",
+       "tipo": "compartilha",
+       "texto": "O distrato usa o mesmo envio para assinatura."
+      },
+      {
+       "para": "financeiro-cobranca.renegociar-em-etapas",
+       "tipo": "compartilha",
+       "texto": "O termo de confissão de dívida usa o mesmo envio para assinatura."
+      }
      ]
     },
     {
@@ -3624,41 +4986,56 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "automacao",
-       "texto": "Rotina lê até 40 envelopes abertos; a Clicksign também avisa por webhook e dispara a releitura"
+       "texto": "Rotina lê até 40 envelopes abertos; a Clicksign também avisa por webhook e dispara a releitura",
+       "id": "e1"
       },
       {
        "tipo": "sistema",
-       "texto": "Calcula a situação de cada pessoa, a etapa atual, o prazo em dias úteis e quem está atrasado"
+       "texto": "Calcula a situação de cada pessoa, a etapa atual, o prazo em dias úteis e quem está atrasado",
+       "id": "e2"
+      },
+      {
+       "id": "c1",
+       "tipo": "cliente",
+       "texto": "Cliente e demais assinantes assinam pelo link da Clicksign (e-mail ou WhatsApp)",
+       "detalhe": "Cada um assina na sua vez; sem assinatura no prazo, o atraso aparece no acompanhamento."
       },
       {
        "tipo": "envio",
-       "texto": "A cada assinatura, push para quem criou o documento"
+       "texto": "A cada assinatura, push para quem criou o documento",
+       "id": "e3"
       },
       {
        "tipo": "envio",
-       "texto": "Quando chega a vez das testemunhas, push para elas"
+       "texto": "Quando chega a vez das testemunhas, push para elas",
+       "id": "e4"
       },
       {
        "tipo": "decisao",
        "texto": "Todos assinaram?",
        "sim": "Conclui o documento",
-       "nao": "Continua acompanhando"
+       "nao": "Continua acompanhando",
+       "id": "e5"
       },
       {
        "tipo": "integracao",
-       "texto": "Salva o PDF assinado nos anexos da unidade no Sienge com a etiqueta 'ASSINADO (CLICKSIGN)'"
+       "texto": "Salva o PDF assinado nos anexos da unidade no Sienge com a etiqueta 'ASSINADO (CLICKSIGN)'",
+       "id": "e6"
       },
       {
        "tipo": "envio",
-       "texto": "Envia e-mail a quem enviou, com o PDF assinado anexo, e push de conclusão"
+       "texto": "Envia e-mail a quem enviou, com o PDF assinado anexo, e push de conclusão",
+       "id": "e7"
       },
       {
        "tipo": "sistema",
-       "texto": "Na tela, avisa 'Documento assinado por todos' com opção de baixar"
+       "texto": "Na tela, avisa 'Documento assinado por todos' com opção de baixar",
+       "id": "e8"
       },
       {
        "tipo": "fim",
-       "texto": "Documento concluído, recusado ou cancelado registrado"
+       "texto": "Documento concluído, recusado ou cancelado registrado",
+       "id": "e9"
       }
      ],
      "automacoes": [
@@ -3683,6 +5060,28 @@ window.MAPA_PROCESSOS_BASE = {
       "lib/clicksign-acompanha.js: estado",
       "lib/clicksign-acompanha.js: atualizar",
       "api/_lib/clicksign-webhook.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "depende",
+       "texto": "Acompanha os envelopes criados no envio para a Clicksign."
+      },
+      {
+       "para": "relacionamento.reconhecer-lancamento-sienge",
+       "tipo": "dispara",
+       "texto": "Documento concluído passa a aguardar o lançamento no Sienge."
+      },
+      {
+       "para": "relacionamento.conduzir-troca-vencimento-app",
+       "tipo": "compartilha",
+       "texto": "A rotina do pedido de troca de vencimento lê a mesma situação da assinatura."
+      },
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "compartilha",
+       "texto": "O batimento da manhã também atualiza os envelopes abertos."
+      }
      ]
     },
     {
@@ -3738,6 +5137,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/doc-assinatura.js: DocAssinaturaApp",
       "api/_lib/clicksign.js: lembrar",
       "api/_lib/clicksign.js: arquivo"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "compartilha",
+       "texto": "Mostra e permite atualizar a mesma situação que a rotina grava."
+      },
+      {
+       "para": "relacionamento.cancelar-reenviar",
+       "tipo": "dispara",
+       "texto": "O botão Cancelar e reenviar fica na própria lista."
+      },
+      {
+       "para": "relacionamento.excluir-baixar-documento",
+       "tipo": "dispara",
+       "texto": "A exclusão e o pedido de baixa partem dos documentos listados."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-distrato",
+       "tipo": "compartilha",
+       "texto": "Lista e alerta os distratos parados em assinatura."
+      },
+      {
+       "para": "financeiro-cobranca.renegociar-em-etapas",
+       "tipo": "compartilha",
+       "texto": "Lista e alerta as confissões de dívida paradas em assinatura."
+      }
      ]
     },
     {
@@ -3773,7 +5199,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Envia novo envelope; o anterior fica guardado no histórico"
+       "texto": "Envia novo envelope; o anterior fica guardado no histórico",
+       "processo": "relacionamento.acompanhar-assinaturas"
       },
       {
        "tipo": "fim",
@@ -3798,6 +5225,18 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/clicksign.js: cancelar",
       "js/cobranca/doc-assinatura.js: cancelar e reenviar",
       "js/nucleo/doc-assinatura-envio.js: assinantesProntos"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "depende",
+       "texto": "Só cancela envelope criado no envio para a Clicksign e reenvia pela mesma conferência de e-mails."
+      },
+      {
+       "para": "relacionamento.gerir-documentos-assinar",
+       "tipo": "depende",
+       "texto": "Aberto pela lista de Documentos para assinar."
+      }
      ]
     },
     {
@@ -3816,7 +5255,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Faz menos de 24h que foi criado?",
        "sim": "Criador ou administrador exclui direto",
-       "nao": "Precisa pedir baixa com motivo"
+       "nao": "Precisa pedir baixa com motivo",
+       "id": "e2",
+       "simPara": "e5"
       },
       {
        "tipo": "operador",
@@ -3843,6 +5284,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/doc-assinatura.js: registrar",
       "js/cobranca/doc-assinatura.js: pedido de baixa"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.gerir-documentos-assinar",
+       "tipo": "compartilha",
+       "texto": "Retira documentos da mesma lista de Documentos para assinar."
+      }
      ]
     },
     {
@@ -3866,7 +5314,9 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "O Sienge já mostra a alteração?",
        "detalhe": "Distrato baixado; cessão com titular trocado; aditamento com reparcelamento ou plano alterado.",
        "sim": "Marca como lançado",
-       "nao": "Mantém pendente"
+       "nao": "Mantém pendente",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "envio",
@@ -3887,6 +5337,28 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/doc-assinatura.js: reconciliarDistratos",
       "lib/clicksign-acompanha.js: atualizar"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "depende",
+       "texto": "Revisa documentos já assinados por todos."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-distrato",
+       "tipo": "compartilha",
+       "texto": "Distrato só é dado como lançado quando aparece baixado no Sienge."
+      },
+      {
+       "para": "financeiro-cobranca.renegociar-em-etapas",
+       "tipo": "compartilha",
+       "texto": "Confissão de dívida concluída avisa o criador para lançar o reparcelamento no Sienge."
+      },
+      {
+       "para": "relacionamento.conduzir-troca-vencimento-app",
+       "tipo": "compartilha",
+       "texto": "A troca de vencimento do app também confere no Sienge se o novo vencimento foi lançado."
+      }
      ]
     },
     {
@@ -3943,6 +5415,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/cobranca/registro.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Cruza o relatório com os lotes quitados da Posição de estoque."
+      },
+      {
+       "para": "financiamento.avancar-etapas",
+       "tipo": "compartilha",
+       "texto": "Lote com registro F indica financiamento, o mesmo fim da esteira de financiamento."
+      }
      ]
     },
     {
@@ -3965,7 +5449,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O pedido está completo?",
        "sim": "Segue",
-       "nao": "Pedir de novo com motivo; o cliente refaz"
+       "nao": "Pedir de novo com motivo; o cliente refaz",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -4004,6 +5490,38 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/relacionamento/pedidos-app.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.enviar-documentos",
+       "tipo": "depende",
+       "texto": "A matrícula e os documentos da cessão chegam do app como pedidos."
+      },
+      {
+       "para": "app-do-cliente.pedir-antecipacao",
+       "tipo": "depende",
+       "texto": "Pedidos de antecipação ou renegociação do app caem nesta lista."
+      },
+      {
+       "para": "app-do-cliente.trocar-cadastro",
+       "tipo": "depende",
+       "texto": "A troca de endereço, telefone ou e-mail pedida no app é gravada no Sienge por aqui."
+      },
+      {
+       "para": "app-do-cliente.pedir-documento",
+       "tipo": "depende",
+       "texto": "Documentos pedidos pelo assistente são liberados por aqui."
+      },
+      {
+       "para": "app-do-cliente.abrir-atendimento",
+       "tipo": "depende",
+       "texto": "Atendimentos abertos pelo app ou pelo assistente chegam como pedidos."
+      },
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "dispara",
+       "texto": "Documento liberado no modo assinatura vai para a Clicksign e passa a ser acompanhado."
+      }
      ]
     },
     {
@@ -4016,41 +5534,56 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "sistema",
-       "texto": "Pedido entra no quadro na coluna Assinatura"
+       "texto": "Pedido entra no quadro na coluna Assinatura",
+       "id": "e1"
+      },
+      {
+       "id": "c1",
+       "tipo": "cliente",
+       "texto": "Cliente assina o termo de troca de vencimento pelo link da Clicksign"
       },
       {
        "tipo": "automacao",
-       "texto": "Rotina atualiza a assinatura, os prazos e detecta a mudança no Sienge"
+       "texto": "Rotina atualiza a assinatura, os prazos e detecta a mudança no Sienge",
+       "id": "e2"
       },
       {
        "tipo": "operador",
-       "texto": "Equipe confere a assinatura (ou marca termo assinado fora da Clicksign)"
+       "texto": "Equipe confere a assinatura (ou marca termo assinado fora da Clicksign)",
+       "id": "e3"
       },
       {
        "tipo": "operador",
-       "texto": "Valida o pedido"
+       "texto": "Valida o pedido",
+       "id": "e4"
       },
       {
        "tipo": "integracao",
-       "texto": "Confere no Sienge se o novo vencimento foi lançado"
+       "texto": "Confere no Sienge se o novo vencimento foi lançado",
+       "id": "e5"
       },
       {
        "tipo": "decisao",
        "texto": "Tudo certo?",
        "sim": "Finalizar",
-       "nao": "Recusar com motivo"
+       "nao": "Recusar com motivo",
+       "id": "e6",
+       "naoPara": "__fim"
       },
       {
        "tipo": "integracao",
-       "texto": "Ao finalizar, salva o termo assinado nos anexos da unidade no Sienge"
+       "texto": "Ao finalizar, salva o termo assinado nos anexos da unidade no Sienge",
+       "id": "e7"
       },
       {
        "tipo": "envio",
-       "texto": "Avisa o cliente por e-mail e push"
+       "texto": "Avisa o cliente por e-mail e push",
+       "id": "e8"
       },
       {
        "tipo": "fim",
-       "texto": "Pedido concluído"
+       "texto": "Pedido concluído",
+       "id": "e9"
       }
      ],
      "automacoes": [
@@ -4072,6 +5605,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/relacionamento/pedidos-app.js: kanban vencimento",
       "api/_lib/solicitacoes-app.js: rotina",
       "lib/vencimento-fluxo-core.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.pedir-troca-vencimento",
+       "tipo": "depende",
+       "texto": "O pedido e a assinatura do termo começam no app do cliente."
+      },
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "depende",
+       "texto": "A situação da assinatura vem do acompanhamento da Clicksign."
+      }
      ]
     },
     {
@@ -4117,6 +5662,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/relacionamento/previsao-obras.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "engenharia.atualizar-previsoes-de-obra",
+       "tipo": "depende",
+       "texto": "Lê, só para consulta, as datas mantidas pela Engenharia."
+      }
      ]
     },
     {
@@ -4151,7 +5703,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Ainda tem [CONFERIR] ou passou de 24h da última mensagem do cliente?",
        "sim": "Bloqueia o envio (depois de 24h precisa de template)",
-       "nao": "Libera o envio"
+       "nao": "Libera o envio",
+       "id": "e6",
+       "simPara": "__fim"
       },
       {
        "tipo": "envio",
@@ -4183,6 +5737,18 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/conecta-monitor.js",
       "js/relacionamento/base-conhecimento.js: modo monitor"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.manter-base-conhecimento",
+       "tipo": "compartilha",
+       "texto": "O monitor fica na mesma tela da base de conhecimento do assistente."
+      },
+      {
+       "para": "central-de-comunicados.disparo-regua-do-dia",
+       "tipo": "compartilha",
+       "texto": "Os dois usam o WhatsApp oficial do Conecta Dommus."
+      }
      ]
     },
     {
@@ -4230,6 +5796,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/nucleo/app.js: loadKMZList",
       "js/nucleo/app.js: abrirMapaKmz"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.mapas-kmz",
+       "tipo": "depende",
+       "texto": "Só mostra empreendimentos com KMZ e polígonos dos lotes cadastrados."
+      }
      ]
     }
    ]
@@ -4258,7 +5831,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "sistema",
-       "texto": "Cria o processo e abre a etapa 1 (termo de simulação do saldo devedor)"
+       "texto": "Cria o processo e abre a etapa 1 (termo de simulação do saldo devedor)",
+       "processo": "financiamento.gerar-termo-simulacao"
       },
       {
        "tipo": "sistema",
@@ -4278,6 +5852,23 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "js/cobranca/financiamento.js: iniciar"
+     ],
+     "ligacoes": [
+      {
+       "para": "financiamento.configurar-etapas",
+       "tipo": "depende",
+       "texto": "Os prazos de cada etapa vêm da configuração."
+      },
+      {
+       "para": "financiamento.avancar-etapas",
+       "tipo": "dispara",
+       "texto": "O processo criado entra na esteira na etapa 1."
+      },
+      {
+       "para": "financiamento.gerar-termo-simulacao",
+       "tipo": "dispara",
+       "texto": "A etapa 1 aberta é a do termo de simulação."
+      }
      ]
     },
     {
@@ -4290,40 +5881,53 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "sistema",
-       "texto": "Esteira mostra os clientes por etapa, com o prazo de cada uma"
+       "texto": "Esteira mostra os clientes por etapa, com o prazo de cada uma",
+       "id": "e1"
       },
       {
        "tipo": "operador",
-       "texto": "Operador abre o processo na etapa atual"
+       "texto": "Operador abre o processo na etapa atual",
+       "id": "e2"
       },
       {
        "tipo": "decisao",
        "texto": "A etapa tem documento obrigatório?",
        "detalhe": "1: termo de simulação; 3: projeto aprovado; 4: declaração; 6: contrato + Carta SIOPI; 7: contrato assinado; 10: termo de quitação.",
        "sim": "Exige o anexo ou o documento gerado",
-       "nao": "Exige uma anotação ou anexo"
+       "nao": "Exige uma anotação ou anexo",
+       "id": "e3"
       },
       {
        "tipo": "integracao",
-       "texto": "Anexos pendentes são enviados aos anexos da unidade no Sienge"
+       "texto": "Anexos pendentes são enviados aos anexos da unidade no Sienge",
+       "id": "e4"
+      },
+      {
+       "id": "c1",
+       "tipo": "externo",
+       "texto": "Banco analisa o crédito, aprova e emite o contrato; o cliente assina com o banco"
       },
       {
        "tipo": "sistema",
-       "texto": "Na etapa 7, confere o contrato assinado: PDF, nome/CPF do cliente, assinatura e que não é a minuta"
+       "texto": "Na etapa 7, confere o contrato assinado: PDF, nome/CPF do cliente, assinatura e que não é a minuta",
+       "id": "e5"
       },
       {
        "tipo": "operador",
-       "texto": "Operador conclui a etapa; o avanço fica registrado"
+       "texto": "Operador conclui a etapa; o avanço fica registrado",
+       "id": "e6"
       },
       {
        "tipo": "decisao",
        "texto": "Precisa desfazer?",
        "sim": "Só no mesmo dia e pelo mesmo operador",
-       "nao": "Segue para a próxima etapa"
+       "nao": "Segue para a próxima etapa",
+       "id": "e7"
       },
       {
        "tipo": "fim",
-       "texto": "Após a etapa 10 o processo vai para Concluídos"
+       "texto": "Após a etapa 10 o processo vai para Concluídos",
+       "id": "e8"
       }
      ],
      "automacoes": [],
@@ -4347,6 +5951,38 @@ window.MAPA_PROCESSOS_BASE = {
       "js/cobranca/financiamento.js: concluirEtapa",
       "js/cobranca/financiamento.js: conferirContratoAssinado",
       "js/nucleo/app.js: ETAPAS_FINANCIAMENTO_PADRAO"
+     ],
+     "ligacoes": [
+      {
+       "para": "financiamento.configurar-etapas",
+       "tipo": "depende",
+       "texto": "A esteira usa as etapas e prazos configurados."
+      },
+      {
+       "para": "financiamento.gerar-termo-simulacao",
+       "tipo": "dispara",
+       "texto": "Etapa 1 exige o termo de simulação."
+      },
+      {
+       "para": "financiamento.gerar-declaracao-saldo",
+       "tipo": "dispara",
+       "texto": "Etapa 4 exige a declaração de saldo devedor."
+      },
+      {
+       "para": "financiamento.gerar-termo-quitacao-financiamento",
+       "tipo": "dispara",
+       "texto": "Etapa 10 fecha com o termo de quitação por financiamento."
+      },
+      {
+       "para": "financiamento.alerta-diario",
+       "tipo": "dispara",
+       "texto": "Etapas com prazo vencido geram o aviso diário."
+      },
+      {
+       "para": "configuracoes-gerais.tags-tipos-documento",
+       "tipo": "depende",
+       "texto": "Os anexos de cada etapa vão para a unidade no Sienge com tag."
+      }
      ]
     },
     {
@@ -4382,7 +6018,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign"
+       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign",
+       "processo": "relacionamento.enviar-clicksign"
       },
       {
        "tipo": "fim",
@@ -4402,6 +6039,28 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/cobranca/financiamento-docs.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e a assinatura digital ligada vêm dos Documentos padrões."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o documento segue para a Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.tags-tipos-documento",
+       "tipo": "depende",
+       "texto": "O PDF vai para a unidade no Sienge com a tag do termo de simulação."
+      },
+      {
+       "para": "configuracoes-gerais.cadastros-cobranca",
+       "tipo": "depende",
+       "texto": "Sem o preâmbulo do centro de custo o termo não é gerado."
+      }
      ]
     },
     {
@@ -4434,7 +6093,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign"
+       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign",
+       "processo": "relacionamento.enviar-clicksign"
       },
       {
        "tipo": "fim",
@@ -4454,6 +6114,28 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/cobranca/financiamento-docs.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e a assinatura digital ligada vêm dos Documentos padrões."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o documento segue para a Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.tags-tipos-documento",
+       "tipo": "depende",
+       "texto": "O PDF vai para a unidade no Sienge com a tag da declaração de saldo."
+      },
+      {
+       "para": "comercial.cadastrar-tabela-vigente",
+       "tipo": "depende",
+       "texto": "O valor comercial usa o valor padrão do m² cadastrado nas tabelas vigentes."
+      }
      ]
     },
     {
@@ -4478,7 +6160,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign"
+       "texto": "Se a assinatura estiver ligada no modelo, abre o envio para a Clicksign",
+       "processo": "relacionamento.enviar-clicksign"
       },
       {
        "tipo": "operador",
@@ -4503,6 +6186,28 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/financiamento-docs.js",
       "js/cobranca/financiamento.js: regrasEtapa"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O texto do modelo e a assinatura digital ligada vêm dos Documentos padrões."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Com assinatura ligada no modelo, o documento segue para a Clicksign."
+      },
+      {
+       "para": "configuracoes-gerais.tags-tipos-documento",
+       "tipo": "depende",
+       "texto": "O PDF vai para a unidade no Sienge com a tag do termo de quitação por financiamento."
+      },
+      {
+       "para": "relacionamento.gerar-termo-quitacao",
+       "tipo": "compartilha",
+       "texto": "Os dois emitem termo de quitação do mesmo contrato; vigiar para não emitir os dois."
+      }
      ]
     },
     {
@@ -4545,6 +6250,13 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "js/cobranca/financiamento.js: alerta diário"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pop-up da esteira pode ser ligado ou desligado nos Alertas automáticos."
+      }
      ]
     },
     {
@@ -4607,7 +6319,30 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/financiamento-potencial.js",
       "api/_lib/financiamento-potencial.js"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.mapas-kmz",
+       "tipo": "depende",
+       "texto": "Só entram empreendimentos com KMZ dos lotes."
+      },
+      {
+       "para": "vistoria.fazer-vistoria",
+       "tipo": "depende",
+       "texto": "A vistoria de campo vale antes da marcação manual e do satélite."
+      },
+      {
+       "para": "relacionamento.ver-imagem-satelite",
+       "tipo": "compartilha",
+       "texto": "Usam a mesma base de lotes e imagem de satélite."
+      },
+      {
+       "para": "financiamento.iniciar-processo",
+       "tipo": "dispara",
+       "texto": "Cliente com potencial que aceita é iniciado na esteira (hoje o operador busca o cliente; não há botão direto)."
+      }
+     ],
+     "pendencia": "Lista de potencial termina sem botão para iniciar o financiamento; a passagem para a esteira é manual."
     },
     {
      "id": "financiamento.rotina-satelite",
@@ -4657,6 +6392,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/financiamento-potencial.js: rotina",
       "js/cobranca/alerta-satelite.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "financiamento.analisar-potencial",
+       "tipo": "dispara",
+       "texto": "Lotes marcados como revisar voltam para validação na tela de potencial."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rotina é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pop-up de lotes a validar pode ser desligado nos Alertas automáticos."
+      }
      ]
     },
     {
@@ -4741,7 +6493,15 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/cobranca/financiamento-bancos.js"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "depende",
+       "texto": "A conta é cadastrada por centro de custo do Sienge."
+      }
+     ],
+     "pendencia": "As contas bancárias são gravadas, mas nenhum documento do financiamento lê essa configuração ainda."
     }
    ]
   },
@@ -4799,6 +6559,23 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/engenharia/verificar-construcao.js: VerificarConstrucaoApp"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.montar-fila-do-dia",
+       "tipo": "depende",
+       "texto": "Os lotes a vistoriar são os clientes inadimplentes acima do gatilho de atraso."
+      },
+      {
+       "para": "vistoria.fazer-vistoria",
+       "tipo": "dispara",
+       "texto": "O responsável abre o link e faz a vistoria no lote."
+      },
+      {
+       "para": "vistoria.enviar-app",
+       "tipo": "compartilha",
+       "texto": "As duas formas partem da mesma lista de lotes a vistoriar."
+      }
      ]
     },
     {
@@ -4841,6 +6618,18 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "js/engenharia/verificar-construcao.js: enviarParaApp"
+     ],
+     "ligacoes": [
+      {
+       "para": "vistoria.configurar-regra",
+       "tipo": "depende",
+       "texto": "Com a regra ligada define prazo e envia push; sem ela só atribui."
+      },
+      {
+       "para": "vistoria.usar-app-vistoriador",
+       "tipo": "dispara",
+       "texto": "As vistorias aparecem em Novas no app do vistoriador."
+      }
      ]
     },
     {
@@ -4859,7 +6648,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Está a até 25 m do lote (GPS)?",
        "sim": "Libera o formulário",
-       "nao": "Bloqueia"
+       "nao": "Bloqueia",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -4877,7 +6668,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Regra do app ligada?",
        "sim": "Conclui sozinha",
-       "nao": "Vai para validação do back office"
+       "nao": "Vai para validação do back office",
+       "id": "e6",
+       "naoPara": "__fim"
       },
       {
        "tipo": "integracao",
@@ -4911,6 +6704,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/engenharia/vistoria.js",
       "api/_lib/vistoria-publica.js",
       "VS.concluirVistoria"
+     ],
+     "ligacoes": [
+      {
+       "para": "vistoria.validar-vistoria",
+       "tipo": "dispara",
+       "texto": "Com a regra desligada, a vistoria vai para validação do back office."
+      },
+      {
+       "para": "vistoria.configurar-regra",
+       "tipo": "depende",
+       "texto": "A regra ligada faz a vistoria concluir sozinha."
+      }
      ]
     },
     {
@@ -4933,7 +6738,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Vistoria está boa?",
        "sim": "Aprova",
-       "nao": "Rejeita"
+       "nao": "Rejeita",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "integracao",
@@ -4956,6 +6763,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/engenharia/verificar-construcao.js: validarVistoria",
       "js/engenharia/verificar-construcao.js: aprovarVistoriaModal"
+     ],
+     "ligacoes": [
+      {
+       "para": "vistoria.fazer-vistoria",
+       "tipo": "depende",
+       "texto": "Valida as vistorias gravadas como aguardando validação."
+      }
      ]
     },
     {
@@ -4974,7 +6788,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Existe a conferência do dia (batimento)?",
        "sim": "Segue",
-       "nao": "Não distribui"
+       "nao": "Não distribui",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -5017,6 +6833,33 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/vistoria-ciclo.js",
       "lib/vistoria-regra.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "vistoria.configurar-regra",
+       "tipo": "depende",
+       "texto": "Só roda com a regra do app ligada."
+      },
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "Precisa do batimento de vistoria do dia gravado pela rotina da manhã."
+      },
+      {
+       "para": "financiamento.rotina-satelite",
+       "tipo": "depende",
+       "texto": "Tira do ciclo os lotes com construção vista no satélite."
+      },
+      {
+       "para": "vistoria.usar-app-vistoriador",
+       "tipo": "dispara",
+       "texto": "Distribui as vistorias ao vistoriador da cidade com push e lembretes."
+      },
+      {
+       "para": "comercial.vistoriar-lotes-do-estoque",
+       "tipo": "compartilha",
+       "texto": "A mesma rotina gera as vistorias de rotina dos lotes do estoque."
+      }
      ]
     },
     {
@@ -5076,7 +6919,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Tem cadastro no Integra?",
        "sim": "Entra",
-       "nao": "Acesso negado"
+       "nao": "Acesso negado",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -5088,7 +6933,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Toca em Fazer vistoria para abrir o formulário"
+       "texto": "Toca em Fazer vistoria para abrir o formulário",
+       "processo": "vistoria.fazer-vistoria"
       },
       {
        "tipo": "fim",
@@ -5107,6 +6953,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "vistoria-app/app.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "vistoria.fazer-vistoria",
+       "tipo": "dispara",
+       "texto": "O botão Fazer vistoria abre o formulário no lote."
+      },
+      {
+       "para": "configuracoes-gerais.usuarios-perfis",
+       "tipo": "depende",
+       "texto": "Só entra quem tem cadastro de usuário no Integra."
+      }
      ]
     }
    ]
@@ -5126,7 +6984,7 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente informa o CPF"
       },
       {
@@ -5134,14 +6992,16 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Sistema envia um código de 6 dígitos ao e-mail cadastrado"
       },
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente digita o código"
       },
       {
        "tipo": "decisao",
        "texto": "Código certo e dentro da validade?",
        "sim": "Abre a sessão",
-       "nao": "Recusa (até 5 tentativas)"
+       "nao": "Recusa (até 5 tentativas)",
+       "id": "e4",
+       "naoPara": "e3"
       },
       {
        "tipo": "decisao",
@@ -5150,7 +7010,7 @@ window.MAPA_PROCESSOS_BASE = {
        "nao": "Segue"
       },
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Pode cadastrar digital ou rosto para as próximas entradas"
       },
       {
@@ -5172,6 +7032,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "api/_lib/cliente.js: login"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.configurar-app",
+       "tipo": "depende",
+       "texto": "Código, tempo de sessão, selfie e digital seguem a Segurança e acesso das Configurações gerais do app, onde a equipe também aprova a selfie."
+      }
      ]
     },
     {
@@ -5183,20 +7050,24 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente pede o boleto de parcela vencida"
       },
       {
        "tipo": "decisao",
        "texto": "Cliente está no jurídico?",
        "sim": "Bloqueia",
-       "nao": "Segue"
+       "nao": "Segue",
+       "id": "e2",
+       "simPara": "__fim"
       },
       {
        "tipo": "decisao",
        "texto": "Já há boleto de vencida em aberto ou estourou o limite do dia?",
        "sim": "Bloqueia",
-       "nao": "Segue"
+       "nao": "Segue",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -5227,6 +7098,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/cliente.js: boleto vencidas",
       "api/_lib/cliente.js: emJuridico"
+     ],
+     "ligacoes": [
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "depende",
+       "texto": "Bloqueia o boleto de quem está na carteira sub judice do Jurídico."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-boleto-vencidas",
+       "tipo": "compartilha",
+       "texto": "Gera no Sienge o mesmo tipo de boleto de vencidas que o operador da cobrança emite; pode haver dois boletos para as mesmas parcelas."
+      },
+      {
+       "para": "app-do-cliente.configurar-app",
+       "tipo": "depende",
+       "texto": "Limites do dia, bloqueio do jurídico e regra de vencimento vêm das Configurações gerais do app."
+      }
      ]
     },
     {
@@ -5238,20 +7126,24 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente pede o boleto da próxima parcela"
       },
       {
        "tipo": "decisao",
        "texto": "Geração de boletos a vencer está ligada?",
        "sim": "Segue",
-       "nao": "Mostra o canal de atendimento"
+       "nao": "Mostra o canal de atendimento",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "decisao",
        "texto": "Faltam até 28 dias e não há parcelas vencidas?",
        "sim": "Gera",
-       "nao": "Bloqueia"
+       "nao": "Bloqueia",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "integracao",
@@ -5277,6 +7169,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "api/_lib/cliente.js: boletoAVencer"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.configurar-app",
+       "tipo": "depende",
+       "texto": "A geração de boleto a vencer só funciona se estiver ligada nas Configurações gerais do app."
+      },
+      {
+       "para": "app-do-cliente.boleto-vencidas",
+       "tipo": "depende",
+       "texto": "Com parcela vencida o app não gera a vencer; o cliente precisa antes regularizar as vencidas."
+      }
      ]
     },
     {
@@ -5288,7 +7192,7 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente; atendimento pela equipe em Pedidos do app",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente abre a simulação"
       },
       {
@@ -5296,21 +7200,26 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Está na janela permitida?",
        "detalhe": "Não no 1º dia útil (contratos atualizando) nem no último (valor vale até o penúltimo).",
        "sim": "Segue",
-       "nao": "Informa a partir de quando pode"
+       "nao": "Informa a partir de quando pode",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "decisao",
        "texto": "Há parcela vencida?",
        "sim": "Antecipação não é gerada; primeiro paga as vencidas",
-       "nao": "Simula"
+       "nao": "Simula",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente confirma o pedido"
       },
       {
        "tipo": "sistema",
-       "texto": "Grava o pedido para a equipe em Pedidos do app"
+       "texto": "Grava o pedido para a equipe em Pedidos do app",
+       "processo": "relacionamento.atender-pedidos-app"
       },
       {
        "tipo": "fim",
@@ -5331,6 +7240,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/cliente.js: janelaAntecipacao",
       "api/_lib/cliente.js: pedido"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.atender-pedidos-app",
+       "tipo": "dispara",
+       "texto": "O pedido de antecipação ou renegociação vai para a equipe em Pedidos do app."
+      },
+      {
+       "para": "financeiro-cobranca.gerar-boleto-quitacao-antecipacao",
+       "tipo": "compartilha",
+       "texto": "A equipe atende o pedido emitindo o mesmo boleto de quitação/antecipação da cobrança."
+      },
+      {
+       "para": "financeiro-cobranca.renegociar-em-etapas",
+       "tipo": "compartilha",
+       "texto": "Pedido de renegociação feito no app é conduzido pela renegociação em etapas da cobrança."
+      }
      ]
     },
     {
@@ -5342,7 +7268,7 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente escreve ou fala com o assistente"
       },
       {
@@ -5393,6 +7319,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/cliente-ia.js",
       "api/_lib/cliente-voz.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.manter-base-conhecimento",
+       "tipo": "depende",
+       "texto": "O assistente responde com as diretrizes, assuntos e processos da base de conhecimento."
+      },
+      {
+       "para": "app-do-cliente.abrir-atendimento",
+       "tipo": "dispara",
+       "texto": "Quando não resolve ou passa do limite diário, o assistente abre o atendimento para a central."
+      },
+      {
+       "para": "app-do-cliente.configurar-app",
+       "tipo": "depende",
+       "texto": "Limite de mensagens, voz e modelos de IA vêm das Configurações gerais do app."
+      }
      ]
     },
     {
@@ -5404,7 +7347,7 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente; gravação no Sienge pela equipe",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente pede para trocar endereço, telefone ou e-mail"
       },
       {
@@ -5417,7 +7360,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Gera o termo e envia à Clicksign (prazo de 48h)"
+       "texto": "Gera o termo e envia à Clicksign (prazo de 48h)",
+       "processo": "relacionamento.acompanhar-assinaturas"
       },
       {
        "tipo": "sistema",
@@ -5452,7 +7396,25 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/cliente-cadastro-bot.js",
       "lib/cadastro-fluxo-core.js"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "dispara",
+       "texto": "O termo de alteração cadastral vai para a Clicksign e o acompanhamento automático guarda o termo assinado."
+      },
+      {
+       "para": "relacionamento.atender-pedidos-app",
+       "tipo": "dispara",
+       "texto": "Sem a gravação automática, a equipe grava no Sienge pelo botão em Pedidos do app."
+      },
+      {
+       "para": "app-do-cliente.configurar-app",
+       "tipo": "compartilha",
+       "texto": "Regras de Dados cadastrais (comprovante, códigos) ficam nas Configurações gerais do app."
+      }
+     ],
+     "pendencia": "Gravação automática no Sienge desligada por padrão (chave de ambiente); aguarda a liberação da escrita de clientes para o usuário da API. Até lá a equipe grava manualmente."
     },
     {
      "id": "app-do-cliente.pedir-documento",
@@ -5463,7 +7425,7 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente; equipe confere quando configurado",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente pede termo de quitação ou autorização de terceiros"
       },
       {
@@ -5471,7 +7433,9 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Atende as regras?",
        "detalhe": "Quitação: contrato quitado e fora do jurídico. Terceiros: contrato ativo e dados do terceiro.",
        "sim": "Segue",
-       "nao": "Explica o motivo"
+       "nao": "Explica o motivo",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -5503,6 +7467,33 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "api/_lib/cliente-docpadrao.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-documentos-padroes",
+       "tipo": "depende",
+       "texto": "O modo de cada documento no app (não oferece, entrega direta ou assinatura) é definido nos Documentos padrões."
+      },
+      {
+       "para": "relacionamento.atender-pedidos-app",
+       "tipo": "dispara",
+       "texto": "O pedido de documento fica registrado para a equipe conferir em Pedidos do app."
+      },
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "compartilha",
+       "texto": "No modo assinatura o documento é enviado à Clicksign e entra em Documentos para assinar."
+      },
+      {
+       "para": "relacionamento.gerar-termo-quitacao",
+       "tipo": "compartilha",
+       "texto": "Emite o mesmo termo de quitação que o Relacionamento gera pela tela."
+      },
+      {
+       "para": "relacionamento.gerar-autorizacao-terceiros",
+       "tipo": "compartilha",
+       "texto": "Emite a mesma autorização de terceiros que o Relacionamento gera pela tela."
+      }
      ]
     },
     {
@@ -5514,7 +7505,7 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente pede a troca do dia de vencimento"
       },
       {
@@ -5523,7 +7514,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "Envia à Clicksign (ou à equipe, conforme a configuração)"
+       "texto": "Envia à Clicksign (ou à equipe, conforme a configuração)",
+       "processo": "relacionamento.acompanhar-assinaturas"
       },
       {
        "tipo": "sistema",
@@ -5550,6 +7542,23 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "api/_lib/cliente.js: vencimento-pedir"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.conduzir-troca-vencimento-app",
+       "tipo": "dispara",
+       "texto": "O pedido segue no quadro de troca de vencimento até a gravação no Sienge."
+      },
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "dispara",
+       "texto": "O termo enviado à Clicksign é acompanhado automaticamente até a assinatura."
+      },
+      {
+       "para": "relacionamento.gerar-alteracao-vencimento",
+       "tipo": "compartilha",
+       "texto": "Gera o mesmo termo de alteração de vencimento que o Relacionamento emite pela tela."
+      }
      ]
     },
     {
@@ -5561,7 +7570,7 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente envia a matrícula ou os documentos da cessão"
       },
       {
@@ -5570,7 +7579,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Equipe confere em Pedidos do app"
+       "texto": "Equipe confere em Pedidos do app",
+       "processo": "relacionamento.atender-pedidos-app"
       },
       {
        "tipo": "sistema",
@@ -5592,6 +7602,23 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "api/_lib/cliente-documentos.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.atender-pedidos-app",
+       "tipo": "dispara",
+       "texto": "Matrícula e documentos da cessão viram pedido para a equipe conferir."
+      },
+      {
+       "para": "relacionamento.conferir-registro",
+       "tipo": "compartilha",
+       "texto": "A matrícula confirmada grava o lote como registrado na mesma base da conferência de registro."
+      },
+      {
+       "para": "relacionamento.gerar-cessao-direitos",
+       "tipo": "compartilha",
+       "texto": "Os documentos da cessão enviados pelo cliente alimentam a cessão de direitos."
+      }
      ]
     },
     {
@@ -5607,7 +7634,7 @@ window.MAPA_PROCESSOS_BASE = {
        "texto": "Após 3 pedidos em 60 dias, o assistente oferece o envio automático"
       },
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente agenda o envio (até 5 ativos)"
       },
       {
@@ -5626,7 +7653,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "envio",
-       "texto": "A mesma rotina envia o acompanhamento do SDR"
+       "texto": "A mesma rotina envia o acompanhamento do SDR",
+       "processo": "sdr.enviar-follow-up-vencido"
       },
       {
        "tipo": "fim",
@@ -5651,6 +7679,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "api/_lib/cliente-agenda.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "sdr.enviar-follow-up-vencido",
+       "tipo": "dispara",
+       "texto": "A mesma rotina diária da agenda do cliente dispara o e-mail de follow-ups vencidos do SDR."
+      },
+      {
+       "para": "app-do-cliente.boleto-a-vencer",
+       "tipo": "compartilha",
+       "texto": "O envio agendado de boleto usa a mesma geração de boleto do app."
+      }
      ]
     },
     {
@@ -5662,18 +7702,21 @@ window.MAPA_PROCESSOS_BASE = {
      "quem": "Cliente",
      "etapas": [
       {
-       "tipo": "operador",
+       "tipo": "cliente",
        "texto": "Cliente descreve o que precisa"
       },
       {
        "tipo": "decisao",
        "texto": "Passou de 3 atendimentos no dia?",
        "sim": "Bloqueia",
-       "nao": "Registra"
+       "nao": "Registra",
+       "id": "e2",
+       "simPara": "__fim"
       },
       {
        "tipo": "sistema",
-       "texto": "Cria o pedido em Pedidos do app"
+       "texto": "Cria o pedido em Pedidos do app",
+       "processo": "relacionamento.atender-pedidos-app"
       },
       {
        "tipo": "envio",
@@ -5695,6 +7738,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "api/_lib/cliente.js: atendimento"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.atender-pedidos-app",
+       "tipo": "dispara",
+       "texto": "O atendimento vira pedido em Pedidos do app para a equipe do Relacionamento."
+      }
      ]
     },
     {
@@ -5747,6 +7797,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/configuracoes/app-cliente.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.manter-base-conhecimento",
+       "tipo": "compartilha",
+       "texto": "A base de conhecimento fica dentro das Configurações gerais do app."
+      },
+      {
+       "para": "configuracoes-gerais.usuarios-perfis",
+       "tipo": "depende",
+       "texto": "Trocar o modelo de IA é restrito ao ADMINISTRADOR PRINCIPAL definido nos perfis."
+      }
      ]
     },
     {
@@ -5793,6 +7855,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/relacionamento/base-conhecimento.js: modo base"
+     ],
+     "ligacoes": [
+      {
+       "para": "suporte.responder-lacunas",
+       "tipo": "compartilha",
+       "texto": "As respostas das lacunas também ensinam os assistentes; os dois mantêm o conhecimento usado nas respostas."
+      }
      ]
     },
     {
@@ -5846,6 +7915,23 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/pergunte.js",
       "vistoria-app/pergunte.js",
       "api/_lib/pergunte-lacunas.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "app-do-cliente.manter-base-conhecimento",
+       "tipo": "depende",
+       "texto": "Procura a resposta na base de conhecimento mantida pela equipe."
+      },
+      {
+       "para": "suporte.responder-lacunas",
+       "tipo": "dispara",
+       "texto": "Pergunta sem resposta vira lacuna para o responsável responder."
+      },
+      {
+       "para": "configuracoes-gerais.usuarios-perfis",
+       "tipo": "depende",
+       "texto": "Só devolve números das áreas liberadas ao perfil do usuário."
+      }
      ]
     }
    ]
@@ -5888,7 +7974,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Gravou?",
        "sim": "Chamado aberto",
-       "nao": "Abre o e-mail como alternativa"
+       "nao": "Abre o e-mail como alternativa",
+       "id": "e6",
+       "naoPara": "__fim"
       },
       {
        "tipo": "fim",
@@ -5908,6 +7996,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/nucleo/suporte.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "suporte.atender-chamado",
+       "tipo": "dispara",
+       "texto": "O chamado gravado entra na fila do Suporte interno para atendimento."
+      },
+      {
+       "para": "suporte.gerir-melhorias",
+       "tipo": "compartilha",
+       "texto": "Chamado do tipo melhoria e a fila de melhorias são filas separadas para o mesmo tipo de pedido; vigiar duplicidade."
+      }
      ]
     },
     {
@@ -5934,7 +8034,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Precisa de mais informação?",
        "sim": "Pede ao usuário; fica aguardando o usuário",
-       "nao": "Segue"
+       "nao": "Segue",
+       "id": "e4",
+       "naoPara": "e6"
       },
       {
        "tipo": "operador",
@@ -6003,6 +8105,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/roadmap.js",
       "api/_lib/roadmap.js",
       "api/_lib/pergunte-lacunas.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "suporte.gerir-melhorias",
+       "tipo": "dispara",
+       "texto": "Lacuna que pede mudança no sistema é mandada para a fila de melhorias."
+      }
      ]
     },
     {
@@ -6118,6 +8227,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/comercial/comercial-abas.js: ABAS_EXTRA",
       "api/_lib/morning-warmup.js: comercialBatimentoHandler",
       "vercel.json: crons /api/comercial-batimento"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "O batimento comercial começa junto com a rotina da manhã das 7h."
+      },
+      {
+       "para": "comercial.conferir-sienge-x-cv",
+       "tipo": "depende",
+       "texto": "As abas Estoque e Reservas mostram as divergências e reservas gravadas pela leitura do CV."
+      },
+      {
+       "para": "marketing.acompanhar-budget",
+       "tipo": "compartilha",
+       "texto": "O CAC usa as mesmas despesas de marketing e comercial lidas no Sienge pelo budget."
+      }
      ]
     },
     {
@@ -6185,6 +8311,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/cobranca/anexos.js: AnexosApp.runOcrOnFileObj, checkCanSend, confirmarEnvio, iniciarUploadSequencial, anexosEnviarPeloStorage",
       "api/_lib/anexos-classificar.js: handler"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.tags-tipos-documento",
+       "tipo": "depende",
+       "texto": "Só aceita TAGs ativas e o pedido de TAG nova é aprovado em Tags de anexos."
+      }
      ]
     },
     {
@@ -6231,6 +8364,28 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/nucleo/condicoes-pagamento.js: CondicoesPagamentoApp.fetchAllTypes, setFlag, persistFlags"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.recebimentos-webro",
+       "tipo": "dispara",
+       "texto": "A marcação parcela Webro define quais parcelas entram no cruzamento dos recebimentos Webro."
+      },
+      {
+       "para": "financeiro-cobranca.clientes-zero-pago",
+       "tipo": "dispara",
+       "texto": "A rotina de risco de cancelamento usa a marcação parcela Webro para sinal e entrada."
+      },
+      {
+       "para": "relacionamento.gerar-aditamento",
+       "tipo": "compartilha",
+       "texto": "O aditamento consulta as marcações da condição de pagamento."
+      },
+      {
+       "para": "relacionamento.gerar-permuta-lote",
+       "tipo": "compartilha",
+       "texto": "A permuta consulta as marcações da condição de pagamento."
+      }
      ]
     },
     {
@@ -6243,7 +8398,8 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "documento",
-       "texto": "A cobrança sobe o relatório diário detalhado da Webro em Contas a receber > Recebimentos Webro."
+       "texto": "A cobrança sobe o relatório diário detalhado da Webro em Contas a receber > Recebimentos Webro.",
+       "processo": "financeiro-cobranca.recebimentos-webro"
       },
       {
        "tipo": "operador",
@@ -6294,6 +8450,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/comercial/controle-comissao.js: ControleComissaoApp.carregarSituacao, render, exportarSit",
       "lib/comissao-webro-core.js",
       "api/_lib/controle-comissao.js: handler (visao=situacao)"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.recebimentos-webro",
+       "tipo": "depende",
+       "texto": "Precisa do relatório diário da Webro que a cobrança sobe em Recebimentos Webro."
+      }
      ]
     },
     {
@@ -6366,6 +8529,43 @@ window.MAPA_PROCESSOS_BASE = {
       "lib/estoque-batimento-core.js",
       "js/comercial/estoque-comercial.js: EstoqueComercialApp.init, pedirBatimentoDiario, forcarOQueFalta, abrirExtrato",
       "js/nucleo/app.js: switchTab (permissão sub_com_geral_estoque_acessar)"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.montar-fila-do-dia",
+       "tipo": "depende",
+       "texto": "Classifica cada lote em dia ou inadimplente com base na fila de cobrança do dia."
+      },
+      {
+       "para": "sdr.trabalhar-oportunidades-de-revenda",
+       "tipo": "dispara",
+       "texto": "Quitação de lote gera oportunidade de revenda para o SDR."
+      },
+      {
+       "para": "sdr.avisar-fila-de-espera",
+       "tipo": "dispara",
+       "texto": "Lote que volta a ficar Disponível dispara o aviso à fila de espera."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rotina do batimento do estoque é monitorada na saúde das rotinas."
+      },
+      {
+       "para": "central-de-comunicados.disparar-agora",
+       "tipo": "compartilha",
+       "texto": "O envio de comunicados lê a posição de estoque para montar o público (adimplentes, quitados)."
+      },
+      {
+       "para": "financiamento.analisar-potencial",
+       "tipo": "compartilha",
+       "texto": "A análise de financiamento em potencial lê os lotes da posição de estoque."
+      },
+      {
+       "para": "gerencial.calcular-carteira-recebiveis",
+       "tipo": "compartilha",
+       "texto": "A rotina da carteira de recebíveis lê os empreendimentos da posição de estoque."
+      }
      ]
     },
     {
@@ -6424,6 +8624,13 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/cv-estoque.js: rodar, admins",
       "lib/cv-sienge-core.js: comparar",
       "js/comercial/comercial-abas.js (divergências)"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Compara o CV com a posição de estoque gravada pelo batimento."
+      }
      ]
     },
     {
@@ -6488,6 +8695,33 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/checklist-estoque.js",
       "lib/checklist-estoque-core.js: lerConfig, PERGUNTAS"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Escolhe os lotes disponíveis e fecha a vistoria de lote vendido a partir da posição de estoque."
+      },
+      {
+       "para": "vistoria.fazer-vistoria",
+       "tipo": "compartilha",
+       "texto": "Usa a mesma tabela de vistorias e a mesma página de fotos da Vistoria."
+      },
+      {
+       "para": "vistoria.validar-vistoria",
+       "tipo": "compartilha",
+       "texto": "Vistorias aguardando validação e envio ao Sienge são retomadas pela rotina; mesma fila da validação."
+      },
+      {
+       "para": "engenharia.analisar-custo-da-obra",
+       "tipo": "depende",
+       "texto": "Usa o físico real do último RAO para decidir os lotes devidos."
+      },
+      {
+       "para": "engenharia.atualizar-previsoes-de-obra",
+       "tipo": "depende",
+       "texto": "Usa a data de entrega ao cliente das previsões de obra."
+      }
      ]
     },
     {
@@ -6541,7 +8775,15 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/comercial/tabelas-vigentes.js: TabelasVigentesApp.consultar, saveEditor, isDuplicate, editorKeyError, aplicarCorrecaoM2, saveM2"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.novo-orcamento-empreendimento",
+       "tipo": "dispara",
+       "texto": "O orçamento de receitas projeta vendas a partir das tabelas vigentes."
+      }
+     ],
+     "pendencia": "O valor padrão do m² fica salvo só no navegador de quem editou; não vai para o banco nem é compartilhado."
     },
     {
      "id": "comercial.acompanhar-budget-comercial",
@@ -6603,6 +8845,28 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/marketing/marketing-budget.js: ComercialBudgetApp (MarketingBudgetApp.consultar, exportarGastos, exportarPpt, baixarAnexosZip)",
       "api/_lib/morning-warmup.js: runMarketingBudget (tipo comercial)"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.configurar-budget-comercial",
+       "tipo": "depende",
+       "texto": "Os centros de custo que compõem os gastos vêm da configuração do budget comercial."
+      },
+      {
+       "para": "marketing.acompanhar-budget",
+       "tipo": "compartilha",
+       "texto": "Mesma tela e mesmo cálculo do budget de marketing, só muda o tipo comercial."
+      },
+      {
+       "para": "marketing.calcular-budget-do-celular",
+       "tipo": "depende",
+       "texto": "Os números do celular vêm da rotina diária do budget (tipo comercial)."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "depende",
+       "texto": "A verba usa o VGV e o % comercial cadastrados no centro de custo."
+      }
      ]
     },
     {
@@ -6651,6 +8915,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/marketing/marketing-budget.js: ComercialConfigApp (MarketingConfigApp.salvar), tabelaComercial"
+     ],
+     "ligacoes": [
+      {
+       "para": "marketing.configurar-budget",
+       "tipo": "compartilha",
+       "texto": "Sem composição própria, usa os centros do budget de marketing; mesma rotina de gravação."
+      },
+      {
+       "para": "marketing.calcular-budget-do-celular",
+       "tipo": "dispara",
+       "texto": "A rotina do celular passa a usar os centros novos."
+      }
      ]
     }
    ]
@@ -6712,6 +8988,28 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/sdr/painel-sdr.js",
       "api/_lib/cv-estoque.js: acao disponiveis/reservas"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Lista os lotes disponíveis da posição de estoque."
+      },
+      {
+       "para": "comercial.conferir-sienge-x-cv",
+       "tipo": "depende",
+       "texto": "Usa as unidades à venda e as reservas do CV gravadas pela rotina."
+      },
+      {
+       "para": "comercial.cadastrar-tabela-vigente",
+       "tipo": "depende",
+       "texto": "Sem resposta do CV, mostra a tabela vigente cadastrada no Integra."
+      },
+      {
+       "para": "sdr.diagnosticar-cliente-black-list",
+       "tipo": "compartilha",
+       "texto": "Score e veredito do cliente usam a mesma conta da Black list."
+      }
      ]
     },
     {
@@ -6742,7 +9040,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Cliente está na black list, sub judice, em atraso hoje ou com score abaixo de 450?",
        "sim": "Fica fora da lista.",
-       "nao": "Entra como cliente em potencial."
+       "nao": "Entra como cliente em potencial.",
+       "id": "e5",
+       "simPara": "e6"
       },
       {
        "tipo": "fim",
@@ -6761,6 +9061,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/sdr/reativacao-carteira.js",
       "js/comercial/black-list.js: diagnosticoRapido"
+     ],
+     "ligacoes": [
+      {
+       "para": "sdr.diagnosticar-cliente-black-list",
+       "tipo": "depende",
+       "texto": "Tira da lista quem está na black list e usa o mesmo diagnóstico de score."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Parte dos empreendimentos com lotes disponíveis na posição de estoque."
+      },
+      {
+       "para": "juridico.carteira-sub-judice",
+       "tipo": "depende",
+       "texto": "Cliente sub judice fica fora da lista de oferta."
+      }
      ]
     },
     {
@@ -6812,6 +9129,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/sdr/oportunidades-revenda.js",
       "lib/sdr-eventos.js: eventosSdr",
       "api/_lib/estoque-batimento.js: gravarEventosSdr"
+     ],
+     "ligacoes": [
+      {
+       "para": "sdr.diagnosticar-cliente-black-list",
+       "tipo": "depende",
+       "texto": "Cada cliente passa pela regra da Black list antes da oferta."
+      }
      ]
     },
     {
@@ -6830,7 +9154,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O envio está ligado e ainda não saiu hoje?",
        "sim": "Segue para montar o e-mail.",
-       "nao": "Não envia."
+       "nao": "Não envia.",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -6862,6 +9188,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/sdr-followup.js: rodar, montar",
       "api/_lib/cliente-agenda.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "sdr.trabalhar-oportunidades-de-revenda",
+       "tipo": "depende",
+       "texto": "Lê as oportunidades em aberto e o próximo contato registrados na revenda."
+      }
      ]
     },
     {
@@ -6909,6 +9242,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/sdr/vendas-sdr.js",
       "api/_lib/cv-estoque.js: acao reservas/atualizar"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.conferir-sienge-x-cv",
+       "tipo": "depende",
+       "texto": "Usa as reservas e vendas SDR gravadas pela leitura do CV."
+      }
      ]
     },
     {
@@ -6950,6 +9290,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/sdr/fila-espera.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "sdr.avisar-fila-de-espera",
+       "tipo": "dispara",
+       "texto": "Cliente ativo na fila é avisado quando um lote volta a ficar disponível."
+      }
      ]
     },
     {
@@ -6972,7 +9319,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O lote é de empreendimento da lista do cliente ou fica dentro do raio pedido?",
        "sim": "Grava um aviso por cliente e unidade.",
-       "nao": "Nada acontece."
+       "nao": "Nada acontece.",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "envio",
@@ -7002,6 +9351,13 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/sdr-fila.js: casar, cruzar",
       "lib/sdr-eventos.js: voltaramDisponivel",
       "js/sdr/fila-espera.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pop-up da fila de espera está na lista de alertas automáticos e pode ser desligado lá."
+      }
      ]
     },
     {
@@ -7057,6 +9413,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/comercial/black-list.js: buscar, diagnosticar, baixarExtratos, incluir, retirar, gravar"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Lê os contratos do cliente na posição de estoque."
+      },
+      {
+       "para": "sdr.listar-venda-nao-recomendada",
+       "tipo": "compartilha",
+       "texto": "Os dois gravam na mesma black list; cliente na lista = venda não recomendada."
+      }
      ]
     },
     {
@@ -7104,6 +9472,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/comercial/black-list.js: carregarNR, gerarCidade, gravarSelecionados, salvarCacheCidade"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "O prévio usa black list, sub judice e parcela vencida da posição de estoque."
+      }
      ]
     }
    ]
@@ -7173,6 +9548,23 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/marketing/marketing-budget.js: MarketingBudgetApp.consultar, montarGastos, tirarPpcQueVirouNota, buscarVendas, exportarGastos, exportarPpt, baixarAnexosZip"
+     ],
+     "ligacoes": [
+      {
+       "para": "marketing.configurar-budget",
+       "tipo": "depende",
+       "texto": "Usa os centros de custo marcados na configuração."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "depende",
+       "texto": "A verba sai do VGV e do % de marketing do centro de custo."
+      },
+      {
+       "para": "marketing.calcular-budget-do-celular",
+       "tipo": "compartilha",
+       "texto": "O mesmo budget é calculado pela rotina para o app."
+      }
      ]
     },
     {
@@ -7230,6 +9622,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/morning-warmup.js: runMarketingBudget, marketingBudgetHandler, dispararMarketing",
       "lib/marketing-budget-core.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "marketing.configurar-budget",
+       "tipo": "depende",
+       "texto": "Lê os centros configurados e o % de cada empreendimento."
+      },
+      {
+       "para": "comercial.acompanhar-budget-comercial",
+       "tipo": "dispara",
+       "texto": "Terminado o marketing, encadeia o budget comercial."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rotina é monitorada na Saúde das rotinas."
+      }
      ]
     },
     {
@@ -7292,7 +9701,8 @@ window.MAPA_PROCESSOS_BASE = {
      "etapas": [
       {
        "tipo": "automacao",
-       "texto": "A rotina das 07:03 grava o histórico de notas e as parcelas pagas por mês."
+       "texto": "A rotina das 07:03 grava o histórico de notas e as parcelas pagas por mês.",
+       "processo": "compras.gravar-historico-de-notas"
       },
       {
        "tipo": "operador",
@@ -7331,6 +9741,18 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/compras/compras-dashboard.js: ComprasDashboardApp.load, carregarPagas",
       "js/compras/compras-indicadores.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.gravar-historico-de-notas",
+       "tipo": "depende",
+       "texto": "O Dashboard lê o histórico gravado pela rotina das 07:03."
+      },
+      {
+       "para": "compras.configurar-calendario-e-politica",
+       "tipo": "depende",
+       "texto": "Prazos recomendados e pagos antes do mínimo vêm do calendário e da política."
+      }
      ]
     },
     {
@@ -7357,7 +9779,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Uma fatia falhou 3 vezes?",
        "sim": "Para a rotina e avisa o ADMINISTRADOR PRINCIPAL.",
-       "nao": "Continua."
+       "nao": "Continua.",
+       "id": "e4",
+       "simPara": "__fim"
       },
       {
        "tipo": "integracao",
@@ -7381,6 +9805,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "api/_lib/compras-dashboard-rotina.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.enviar-painel-semanal",
+       "tipo": "dispara",
+       "texto": "O painel semanal monta os números a partir do histórico gravado."
+      }
      ]
     },
     {
@@ -7430,6 +9861,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/compras/compras-controle-financeiro.js: ComprasControleApp",
       "js/compras/compras-previsoes.js: consultar, transform"
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.fazer-follow-up-de-previsoes",
+       "tipo": "compartilha",
+       "texto": "Usa a mesma consulta de previsões e títulos do Sienge."
+      }
      ]
     },
     {
@@ -7483,6 +9921,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/compras/compras-previsoes.js: consultar, buscarNotasPedido, buscarNotasContrato, exportExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.configurar-calendario-e-politica",
+       "tipo": "depende",
+       "texto": "O prazo mínimo para lançar o documento vem do calendário."
+      },
+      {
+       "para": "fiscal.enviar-nota-ao-fiscal",
+       "tipo": "dispara",
+       "texto": "A previsão em aberto é cobrada até a nota ser enviada e lançada no Sienge."
+      }
      ]
     },
     {
@@ -7541,6 +9991,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/compras/compras-aprovacoes.js: carregar, aprovarLote, abrir",
       "api/_lib/aprovacoes.js: quem, decidir, registrar"
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.definir-aprovadores",
+       "tipo": "depende",
+       "texto": "Só aprova quem está no mapa de aprovadores, nas obras liberadas."
+      }
      ]
     },
     {
@@ -7626,6 +10083,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/compras/compras-previsoes.js: renderConfig, savePrazoConfig",
       "js/compras/compras-politica.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "engenharia.liberar-caucoes",
+       "tipo": "compartilha",
+       "texto": "A liberação de cauções também usa o calendário de dias mínimos de compras."
+      }
      ]
     },
     {
@@ -7691,7 +10155,20 @@ window.MAPA_PROCESSOS_BASE = {
       "js/compras/painel-semanal-config.js",
       "api/_lib/painel-pagamentos.js",
       "lib/painel-pagamentos-core.js"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.painel-semanal-pagamentos",
+       "tipo": "compartilha",
+       "texto": "É o mesmo painel semanal (mesmo código e rotina das 08:14) mapeado em dois módulos."
+      },
+      {
+       "para": "compras.configurar-calendario-e-politica",
+       "tipo": "depende",
+       "texto": "Pagos antes do mínimo usa o calendário de compras."
+      }
+     ],
+     "pendencia": "Envio oficial das terças fica desligado até o administrador dar o OK (ativo); hoje só sai piloto ou teste."
     }
    ]
   },
@@ -7758,7 +10235,20 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/fiscal/fiscal.js: FiscalApp.loadData, pacote, fechar, exportarExcel, gerarPdf, sendToSienge"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "fiscal.configurar-bases-e-aliquotas",
+       "tipo": "depende",
+       "texto": "Usa as contas das bases e as alíquotas configuradas."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "Só calcula para as empresas marcadas como geridas."
+      }
+     ],
+     "pendencia": "Geração do título do imposto no Sienge pausada no código; o botão só avisa. Aguarda decisão para religar."
     },
     {
      "id": "fiscal.configurar-bases-e-aliquotas",
@@ -7803,6 +10293,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/fiscal/fiscal.js: abrirBases, incluirContaBase, removerContaBase, gravarBase, abrirAliquotas, salvarAliquotas"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-plano-financeiro",
+       "tipo": "compartilha",
+       "texto": "Grava a marcação das bases no plano financeiro (visão DFC)."
+      }
      ]
     },
     {
@@ -7837,7 +10334,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "A conferência achou erro (pedido cancelado, totalmente atendido, sem nota, duplicada)?",
        "sim": "Bloqueia o envio e mostra o erro.",
-       "nao": "Pede confirmação."
+       "nao": "Pede confirmação.",
+       "id": "e6",
+       "simPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -7863,6 +10362,18 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/fiscal/fiscal-enviar-nota.js: buscarPedido, lerNota, analisarFiscal, conferir, enviar",
       "window.FilaNotasFiscais"
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.aprovar-pedidos-e-medicoes",
+       "tipo": "depende",
+       "texto": "A nota precisa de um pedido de compra válido (não cancelado nem totalmente atendido) no Sienge."
+      },
+      {
+       "para": "fiscal.validar-e-lancar-nota",
+       "tipo": "dispara",
+       "texto": "O envio entra na fila do fiscal como Aguardando fiscal."
+      }
      ]
     },
     {
@@ -7922,6 +10433,23 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/fiscal/fiscal-inserir-nota.js: lancarDaFila, validar, inserir, completarTitulo, informarPagamento, auditar"
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "O título a pagar com nota e forma de pagamento segue para conferência e pagamento."
+      },
+      {
+       "para": "compras.acompanhar-prazos-das-notas",
+       "tipo": "compartilha",
+       "texto": "A data de lançamento da nota no Sienge entra no prazo e no atraso de lançamento medidos em Compras."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "Cada lançamento e falha é registrado na auditoria do sistema."
+      }
      ]
     },
     {
@@ -7952,7 +10480,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "O operador corrige o envio e reenvia no mesmo pedido."
+       "texto": "O operador corrige o envio e reenvia no mesmo pedido.",
+       "processo": "fiscal.enviar-nota-ao-fiscal"
       },
       {
        "tipo": "fim",
@@ -7973,6 +10502,18 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/fiscal/fiscal-inserir-nota.js: devolver, confirmarDevolver, documentoDevolucao",
       "js/fiscal/fiscal-enviar-nota.js: corrigir"
+     ],
+     "ligacoes": [
+      {
+       "para": "fiscal.validar-e-lancar-nota",
+       "tipo": "compartilha",
+       "texto": "Age sobre o mesmo envio da fila do fiscal."
+      },
+      {
+       "para": "fiscal.enviar-nota-ao-fiscal",
+       "tipo": "dispara",
+       "texto": "O operador corrige e reenvia a nota no mesmo pedido."
+      }
      ]
     },
     {
@@ -8001,7 +10542,8 @@ window.MAPA_PROCESSOS_BASE = {
       },
       {
        "tipo": "operador",
-       "texto": "Escolhe o pedido e segue para Enviar nota já com o número."
+       "texto": "Escolhe o pedido e segue para Enviar nota já com o número.",
+       "processo": "fiscal.enviar-nota-ao-fiscal"
       },
       {
        "tipo": "fim",
@@ -8018,6 +10560,13 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "js/fiscal/fiscal-rastrear-pedido.js: ler, buscar, pontuar, abrirEnvio"
+     ],
+     "ligacoes": [
+      {
+       "para": "fiscal.enviar-nota-ao-fiscal",
+       "tipo": "dispara",
+       "texto": "Com o pedido achado, segue para Enviar nota já com o número."
+      }
      ]
     }
    ]
@@ -8091,6 +10640,28 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/engenharia/engenharia-caucao.js: consultar, liberarSelecionadas, applyDueDate, retirarLiberacao, enqueueAviso, flushAvisos, exportExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "engenharia.prorrogar-caucoes-automaticamente",
+       "tipo": "depende",
+       "texto": "A tela lê a base do dia gravada pela rotina."
+      },
+      {
+       "para": "engenharia.configurar-prorrogacao-da-caucao",
+       "tipo": "depende",
+       "texto": "O prazo mínimo e os dias de prorrogação vêm da configuração."
+      },
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "A caução liberada segue para a tesouraria pagar no fluxo de pagamentos."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "Cada liberação fica registrada na auditoria do sistema."
+      }
      ]
     },
     {
@@ -8141,6 +10712,23 @@ window.MAPA_PROCESSOS_BASE = {
       "lib/caucao-batimento.js",
       "js/engenharia/caucao-core.js: planoProrrogacao",
       "api/_lib/morning-warmup.js: dispararCaucao"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.rotina-matinal",
+       "tipo": "depende",
+       "texto": "É disparada pelo batimento da manhã às 7h."
+      },
+      {
+       "para": "engenharia.configurar-prorrogacao-da-caucao",
+       "tipo": "depende",
+       "texto": "Usa os dias configurados para prorrogar."
+      },
+      {
+       "para": "engenharia.liberar-caucoes",
+       "tipo": "compartilha",
+       "texto": "Os dois prorrogam o vencimento das mesmas cauções no Sienge."
+      }
      ]
     },
     {
@@ -8206,7 +10794,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Falta o código da obra ou há dois arquivos da mesma obra e mês?",
        "sim": "Bloqueia e pede correção.",
-       "nao": "Grava a prévia."
+       "nao": "Grava a prévia.",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -8240,6 +10830,18 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/engenharia/engenharia-custo-obra.js: CustoObraApp",
       "js/engenharia/engenharia-rao.js: RaoObraApp.aoArquivo, gravarPrevia, exportar"
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.publicar-portal",
+       "tipo": "compartilha",
+       "texto": "O último RAO de cada obra mostra o avanço físico no portal do parceiro."
+      },
+      {
+       "para": "comercial.vistoriar-lotes-do-estoque",
+       "tipo": "compartilha",
+       "texto": "O avanço do RAO indica se a obra ainda está em andamento para as vistorias do estoque."
+      }
      ]
     },
     {
@@ -8283,6 +10885,28 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/engenharia/engenharia-acompanhamento.js: AcompanhamentoObraApp.carregarNuvem, salvarNuvem, excluir"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.consultar-previsao-obras",
+       "tipo": "dispara",
+       "texto": "O Relacionamento consulta estas datas para responder clientes."
+      },
+      {
+       "para": "financeiro-cobranca.cancelar-contrato-nex",
+       "tipo": "compartilha",
+       "texto": "Obra em andamento, pelas previsões, dispensa a CND no cancelamento e na suspensão."
+      },
+      {
+       "para": "comercial.vistoriar-lotes-do-estoque",
+       "tipo": "compartilha",
+       "texto": "A data de entrega ao cliente define quando começa a vistoria de rotina do estoque."
+      },
+      {
+       "para": "parceiros-e-socios.publicar-portal",
+       "tipo": "compartilha",
+       "texto": "Os marcos da obra aparecem no portal do parceiro."
+      }
      ]
     }
    ]
@@ -8309,7 +10933,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O perfil tem o módulo Projetos?",
        "sim": "O item aparece no menu.",
-       "nao": "O item não aparece."
+       "nao": "O item não aparece.",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -8332,7 +10958,15 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "index.html: tab-projetos-landbank"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "projetos.avaliar-terreno-landbank",
+       "tipo": "compartilha",
+       "texto": "Enquanto a tela não existe, a avaliação de terrenos fica na Viabilidade."
+      }
+     ],
+     "pendencia": "Tela do Landbank é só o aviso Cadastro de terrenos em preparação; aguarda construção do cadastro."
     },
     {
      "id": "projetos.avaliar-terreno-landbank",
@@ -8381,6 +11015,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-landbank-calc.js: ficha, avaliar, criterios",
       "js/orcamento/orion-obras-tela.js: fichaViabVisao",
       "js/orcamento/orion-obras.js: carregarBase"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.aprovar-viabilidade",
+       "tipo": "depende",
+       "texto": "Usa o cenário aprovado de cada viabilidade."
+      },
+      {
+       "para": "viabilidade.configurar-premissas-e-obras",
+       "tipo": "depende",
+       "texto": "Avalia pelos critérios cadastrados nas premissas da Viabilidade."
+      },
+      {
+       "para": "viabilidade.acompanhar-empreendimentos",
+       "tipo": "compartilha",
+       "texto": "Viabilidade ligada a obra acompanhada sai daqui e aparece na obra."
+      },
+      {
+       "para": "viabilidade.criar-e-editar-viabilidade",
+       "tipo": "depende",
+       "texto": "O rateio dos parceiros vem da aba Permutas da viabilidade."
+      }
      ]
     },
     {
@@ -8422,6 +11078,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/orcamento/orion-viabilidade-tela.js: mudarNegociacao, mudarStatusEmpreendimento"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.criar-e-editar-viabilidade",
+       "tipo": "compartilha",
+       "texto": "Etapa e temperatura ficam no cabeçalho da própria viabilidade."
+      },
+      {
+       "para": "orcamento-e-orion.book-resultados",
+       "tipo": "dispara",
+       "texto": "A etapa da negociação alimenta o pipeline de terrenos do Book de resultados."
+      }
      ]
     }
    ]
@@ -8489,6 +11157,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/orcamento/orion-obras.js: carregarBase, incluirLoteamentosNovos, atualizar, lerCentro",
       "js/orcamento/orion-obras-tela.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.configurar-premissas-e-obras",
+       "tipo": "depende",
+       "texto": "Usa as obras acompanhadas, participação e terreno configurados."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "depende",
+       "texto": "Inclui sozinho os loteamentos novos dos centros de custo."
+      },
+      {
+       "para": "fiscal.configurar-bases-e-aliquotas",
+       "tipo": "depende",
+       "texto": "Os impostos usam as alíquotas do Fiscal."
+      }
      ]
     },
     {
@@ -8536,6 +11221,18 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/orcamento/orion-obras-viabilidade.js: vvVincular, vvDesvincular"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.aprovar-viabilidade",
+       "tipo": "depende",
+       "texto": "Só compara com viabilidade aprovada."
+      },
+      {
+       "para": "viabilidade.acompanhar-empreendimentos",
+       "tipo": "depende",
+       "texto": "O realizado vem do caixa do Acompanhamento da obra."
+      }
      ]
     },
     {
@@ -8583,6 +11280,23 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "js/orcamento/orion-obras-dfc.js: init, montar, atualizar, exportar"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.acompanhar-empreendimentos",
+       "tipo": "depende",
+       "texto": "Carrega a base e a leitura guardada do Acompanhamento."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-plano-financeiro",
+       "tipo": "depende",
+       "texto": "Monta os grupos pela visão DFC do plano financeiro."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-indices-premissas",
+       "tipo": "depende",
+       "texto": "Usa as taxas de funding das premissas compartilhadas."
+      }
      ]
     },
     {
@@ -8617,7 +11331,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Outra pessoa alterou depois que você abriu?",
        "sim": "Recusa a gravação e pede para atualizar.",
-       "nao": "Grava a nova versão."
+       "nao": "Grava a nova versão.",
+       "id": "e6",
+       "simPara": "__fim"
       },
       {
        "tipo": "operador",
@@ -8644,6 +11360,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-viabilidade-tela.js: novaViabilidadeOrion, salvarPartes, gravarDoc, gerarNovoCenario, carregarMercado",
       "js/orcamento/orion-viabilidade-tela2.js",
       "js/orcamento/orion-viabilidade-documentos.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.configurar-premissas-e-obras",
+       "tipo": "depende",
+       "texto": "Usa cenários, curvas e regimes das premissas."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-indices-premissas",
+       "tipo": "compartilha",
+       "texto": "Os índices de mercado (IPCA, INCC, Focus) são os mesmos mantidos nos indexadores."
+      },
+      {
+       "para": "viabilidade.aprovar-viabilidade",
+       "tipo": "dispara",
+       "texto": "A viabilidade pronta segue para Em Aprovação e Aprovado."
+      },
+      {
+       "para": "viabilidade.gerar-parecer-e-relatorio",
+       "tipo": "dispara",
+       "texto": "Os cenários gravados são a base do parecer e do relatório."
+      }
      ]
     },
     {
@@ -8666,7 +11404,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Alguém alterou antes?",
        "sim": "Mostra quem alterou e pede para atualizar.",
-       "nao": "Grava o novo status."
+       "nao": "Grava o novo status.",
+       "id": "e3",
+       "simPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -8688,6 +11428,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/orcamento/orion-viabilidades.js: mudarStatus",
       "js/orcamento/orion-viabilidade-tela.js: mudarStatusOrion"
+     ],
+     "ligacoes": [
+      {
+       "para": "projetos.avaliar-terreno-landbank",
+       "tipo": "dispara",
+       "texto": "Viabilidade aprovada sem obra aparece no Land Bank para avaliação."
+      }
      ]
     },
     {
@@ -8786,6 +11533,13 @@ window.MAPA_PROCESSOS_BASE = {
      ],
      "origem": [
       "js/orcamento/orion-viabilidades.js: lerArquivos, confirmarCarga"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.criar-e-editar-viabilidade",
+       "tipo": "compartilha",
+       "texto": "Grava nas mesmas viabilidades editadas na tela; Substituir apaga a versão editada."
+      }
      ]
     },
     {
@@ -8812,11 +11566,14 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O usuário é super administrador?",
        "sim": "Salva o editor de obras.",
-       "nao": "Só visualiza."
+       "nao": "Só visualiza.",
+       "id": "e4",
+       "naoPara": "__fim"
       },
       {
        "tipo": "operador",
-       "texto": "Em Compartilhadas, usa o atalho para editar no módulo dono (planos, índices, funding, indexadores...)."
+       "texto": "Em Compartilhadas, usa o atalho para editar no módulo dono (planos, índices, funding, indexadores...).",
+       "processo": "configuracoes-gerais.configurar-indices-premissas"
       },
       {
        "tipo": "fim",
@@ -8874,7 +11631,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Todos os títulos passaram na validação?",
        "sim": "Libera o botão para continuar.",
-       "nao": "Mostra os erros por título (ex.: credor inexistente ou não numérico) para corrigir a planilha."
+       "nao": "Mostra os erros por título (ex.: credor inexistente ou não numérico) para corrigir a planilha.",
+       "id": "e5",
+       "naoPara": "e2"
       },
       {
        "tipo": "operador",
@@ -8926,6 +11685,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/contas-pagar.js: startProcessing",
       "js/financeiro/contas-pagar.js: generateReportPDF",
       "js/financeiro/contas-pagar.js: auditarTitulo"
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "Os títulos criados no Sienge entram na conferência do Gerar Pagamento."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "Cada título criado, alterado ou com erro é registrado na auditoria."
+      }
      ]
     },
     {
@@ -8983,6 +11754,18 @@ window.MAPA_PROCESSOS_BASE = {
       "api/rotinas-telas.js: rotina=pagamento",
       "js/financeiro/gerar-pagamento.js: validarPagamentos",
       "js/financeiro/gerar-pagamento.js: montarPreconferencia"
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "A busca do operador reaproveita a pré-conferência dos títulos sem alteração."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "Início, fim e situação ficam na Saúde das rotinas."
+      }
      ]
     },
     {
@@ -9063,7 +11846,35 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/gerar-pagamento.js: conferirRateio",
       "js/financeiro/gerar-pagamento.js: bloqueioLote",
       "js/financeiro/gerar-pagamento.js: destinoDocumento"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "O rateio de parceria é conferido pela Parametrização de Parceiro."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-plano-financeiro",
+       "tipo": "depende",
+       "texto": "A conferência do rateio usa a visão DFC do Plano Financeiro."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "depende",
+       "texto": "A conta de saída sai do centro de custo ou da conta de parceria."
+      },
+      {
+       "para": "contas-a-pagar.gerar-autorizar-lote",
+       "tipo": "dispara",
+       "texto": "Títulos liberados seguem para gerar o lote."
+      },
+      {
+       "para": "fiscal.validar-e-lancar-nota",
+       "tipo": "compartilha",
+       "texto": "Os títulos lançados pelo fiscal são os que chegam aqui para pagamento."
+      }
+     ],
+     "pendencia": "Análise por IA dos títulos com erro desligada a pedido; aguarda decisão para religar."
     },
     {
      "id": "contas-a-pagar.gerar-autorizar-lote",
@@ -9145,6 +11956,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/gerar-pagamento.js: aprovarNoSienge",
       "js/financeiro/gerar-pagamento.js: baixarLoteExcel",
       "js/financeiro/gerar-pagamento.js: conferirLotesExcluidosNoSienge"
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.acompanhar-lotes-fechamento",
+       "tipo": "dispara",
+       "texto": "Lotes autorizados passam a ser acompanhados no pop-up de situação dos lotes."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "Geração e autorização do lote ficam na auditoria."
+      }
      ]
     },
     {
@@ -9200,6 +12023,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/gerar-pagamento.js: buscarAtualizacaoLotes",
       "js/financeiro/gerar-pagamento.js: avisoFechamento",
       "js/financeiro/gerar-pagamento.js: janelaFechamento"
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "Título recusado pelo banco sai do lote e volta para a busca."
+      },
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "Os pop-ups de lotes e fechamento podem ser desligados nos Alertas automáticos."
+      }
      ]
     },
     {
@@ -9263,7 +12098,25 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/painel-pagamentos.js: rotina",
       "api/_lib/painel-pagamentos.js: montarEEnviar",
       "js/compras/painel-semanal-config.js"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.gravar-historico-de-notas",
+       "tipo": "depende",
+       "texto": "Lê o histórico de notas e PMP gravado pela rotina de Compras."
+      },
+      {
+       "para": "compras.fazer-follow-up-de-previsoes",
+       "tipo": "compartilha",
+       "texto": "As previsões PPC/PCT em aberto são as mesmas do follow-up de Compras."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rotina é monitorada na Saúde das rotinas."
+      }
+     ],
+     "pendencia": "Envio oficial às terças fica desligado até o OK do administrador; enquanto isso sai só o piloto."
     },
     {
      "id": "contas-a-pagar.auditar-cartao-clara",
@@ -9320,7 +12173,15 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/cartao-clara.js: classificar",
       "js/financeiro/cartao-clara.js: auditar",
       "js/financeiro/cartao-clara.js: exportarExcel"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.conciliar-fatura-cartao",
+       "tipo": "compartilha",
+       "texto": "Mesma tela de cartão de crédito e mesmas compras da Clara."
+      }
+     ],
+     "pendencia": "Aba de auditoria pelo JSON da Clara desligada: depende da API da Clara, que o plano atual não cobre."
     },
     {
      "id": "contas-a-pagar.conciliar-fatura-cartao",
@@ -9408,6 +12269,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/cartao-conciliacao.js: anexarNoTitulo",
       "js/financeiro/cartao-conciliacao.js: gravarPendencias",
       "js/financeiro/cartao-conciliacao.js: fecharFatura"
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.configurar-cartoes",
+       "tipo": "depende",
+       "texto": "Empresas, centros de custo e departamentos de cada cartão vêm da configuração."
+      },
+      {
+       "para": "contas-a-pagar.lembrete-cartao-sem-titulo",
+       "tipo": "dispara",
+       "texto": "Compras sem título gravadas viram o lembrete semanal aos colaboradores."
+      }
      ]
     },
     {
@@ -9426,7 +12299,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Hoje é o dia da semana configurado?",
        "sim": "Segue para montar os lembretes.",
-       "nao": "Não envia."
+       "nao": "Não envia.",
+       "id": "e2",
+       "naoPara": "__fim"
       },
       {
        "tipo": "sistema",
@@ -9461,6 +12336,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/cartao-lembrete.js",
       "api/_lib/morning-warmup.js: dispararCartaoLembrete"
+     ],
+     "ligacoes": [
+      {
+       "para": "contas-a-pagar.configurar-cartoes",
+       "tipo": "depende",
+       "texto": "Dia da semana e e-mails dos colaboradores vêm da configuração."
+      }
      ]
     },
     {
@@ -9574,6 +12456,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/investimento.js: load",
       "js/financeiro/investimento.js: fetchCdiSeries",
       "js/financeiro/investimento.js: exportExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "O padrão são as empresas marcadas como geridas pelo grupo."
+      }
      ]
     },
     {
@@ -9642,6 +12531,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/fluxo-caixa.js: openDrill",
       "js/financeiro/fluxo-caixa.js: gerarInsights",
       "js/financeiro/fluxo-caixa.js: exportGridExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-plano-financeiro",
+       "tipo": "depende",
+       "texto": "Aloca os movimentos na visão DFC padrão e nas contas redutoras."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "O % de consolidação vem do cadastro de empresas."
+      },
+      {
+       "para": "fiscal.calcular-impostos",
+       "tipo": "compartilha",
+       "texto": "O cálculo do lucro presumido parte do mesmo caixa da visão DFC."
+      }
      ]
     },
     {
@@ -9699,6 +12605,33 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/repasse-estimativa.js",
       "lib/repasse-estimativa-core.js",
       "js/financeiro/caixa-diario.js: recalcularEstimativa"
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "Percorre as parcerias e sociedades cadastradas."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "depende",
+       "texto": "Usa os percentuais e a conta de parceria do centro de custo."
+      },
+      {
+       "para": "caixa-e-banco.projetar-caixa-diario",
+       "tipo": "dispara",
+       "texto": "A estimativa entra como saída prevista no caixa diário."
+      },
+      {
+       "para": "parceiros-e-socios.montar-prestacao",
+       "tipo": "compartilha",
+       "texto": "A estimativa antecipa o valor que a prestação apura para distribuir."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rotina é monitorada na Saúde das rotinas."
+      }
      ]
     },
     {
@@ -9761,6 +12694,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/caixa-diario.js: gravarDisponivel",
       "js/financeiro/caixa-diario.js: planoResgates",
       "js/financeiro/caixa-diario.js: salvarComp"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "Só aparecem empresas marcadas como geridas pelo grupo."
+      },
+      {
+       "para": "caixa-e-banco.publicar-foto-caixa",
+       "tipo": "dispara",
+       "texto": "O botão Publicar no app grava a foto do caixa a partir desta projeção."
+      },
+      {
+       "para": "caixa-e-banco.valor-a-receber",
+       "tipo": "compartilha",
+       "texto": "Mesma tela, aba Valor a Receber."
+      },
+      {
+       "para": "caixa-e-banco.transferencia-avare-mldu",
+       "tipo": "compartilha",
+       "texto": "Mesma tela, aba Transferência Avaré x MLDU."
+      }
      ]
     },
     {
@@ -9818,6 +12773,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/caixa-diario.js: publicarFoto",
       "js/financeiro/caixa-diario.js: publicarNoApp",
       "js/financeiro/caixa-diario.js: avisarCaixa"
+     ],
+     "ligacoes": [
+      {
+       "para": "caixa-e-banco.projetar-caixa-diario",
+       "tipo": "depende",
+       "texto": "A rotina roda a mesma projeção do caixa diário para cada empresa."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rotina é monitorada na Saúde das rotinas."
+      }
      ]
     },
     {
@@ -9892,7 +12859,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Passaram 2 dias úteis sem acerto (ou é o último dia útil do mês)?",
        "sim": "Abre o pop-up para a Analista de Pagadoria I.",
-       "nao": "Fica só na tela de controle."
+       "nao": "Fica só na tela de controle.",
+       "id": "e5",
+       "naoPara": "e7"
       },
       {
        "tipo": "operador",
@@ -9918,6 +12887,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/financeiro/transf-avare.js",
       "api/_lib/aviso-pdf.js: PEDIDO_AVARE"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pop-up de transferência pode ser desligado nos Alertas automáticos."
+      }
      ]
     },
     {
@@ -9956,7 +12932,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "É Acerto de despesa?",
        "sim": "Cria no Sienge o título a pagar (credor Moura Leite) com plano pela regra do credor, rateio e forma de pagamento.",
-       "nao": "Mútuo: só a ND, sem título no Sienge."
+       "nao": "Mútuo: só a ND, sem título no Sienge.",
+       "id": "e7",
+       "naoPara": "e9"
       },
       {
        "tipo": "integracao",
@@ -9994,6 +12972,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/mutuo.js: executar",
       "js/financeiro/mutuo.js: criarTitulo",
       "js/financeiro/mutuo-aviso.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "caixa-e-banco.configurar-mutuo",
+       "tipo": "depende",
+       "texto": "Plano por credor e estrutura de empresas vêm da configuração do Mútuo."
+      },
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "O título do acerto de despesa criado no Sienge entra para pagamento."
+      },
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pop-up do acerto do mútuo pode ser desligado nos Alertas automáticos."
+      }
      ]
     },
     {
@@ -10106,6 +13101,38 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/prestacao-contas.js: rastrearGuias",
       "js/financeiro/prestacao-contas.js: carregarSaldoParceria",
       "js/financeiro/prestacao-contas.js: carregarPaineis"
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "Aplica % por obra, contas da parceria e sócios da Parametrização de Parceiro."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-plano-financeiro",
+       "tipo": "depende",
+       "texto": "Usa a visão DFC padrão do plano financeiro."
+      },
+      {
+       "para": "caixa-e-banco.montar-dfc-realizado",
+       "tipo": "compartilha",
+       "texto": "Parte do mesmo caixa realizado por grupo da visão DFC."
+      },
+      {
+       "para": "parceiros-e-socios.gerar-relatorio-prestacao",
+       "tipo": "dispara",
+       "texto": "A prestação apurada é a base do PDF e da planilha."
+      },
+      {
+       "para": "parceiros-e-socios.gerar-titulos-distribuicao",
+       "tipo": "dispara",
+       "texto": "O valor a distribuir vira os títulos de distribuição."
+      },
+      {
+       "para": "parceiros-e-socios.publicar-portal",
+       "tipo": "dispara",
+       "texto": "A prestação apurada é publicada no portal do parceiro."
+      }
      ]
     },
     {
@@ -10148,6 +13175,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/prestacao-contas.js: baixarPdf",
       "js/financeiro/prestacao-contas.js: baixarPrestacao",
       "js/financeiro/prestacao-contas.js: exportar"
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.montar-prestacao",
+       "tipo": "depende",
+       "texto": "Só gera com a prestação apurada na tela."
+      }
      ]
     },
     {
@@ -10211,6 +13245,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/prestacao-contas.js: criarTituloDistribuicao",
       "js/financeiro/prestacao-contas.js: anexarPdfTitulo",
       "js/financeiro/prestacao-contas.js: gravarRegistroTitulos"
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "Credor, centro de custo, plano e documento vêm da Parametrização."
+      },
+      {
+       "para": "caixa-e-banco.estimar-repasse-parceiros",
+       "tipo": "compartilha",
+       "texto": "A estimativa do caixa lê o registro dos títulos de distribuição criados."
+      },
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "dispara",
+       "texto": "O título criado entra no Gerar Pagamento para ser pago na data do repasse."
+      }
      ]
     },
     {
@@ -10225,7 +13276,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "Uma empresa e ao menos um centro de custo escolhidos, e empresa cadastrada em parcerias?",
        "sim": "Segue para publicar.",
-       "nao": "Avisa o que falta."
+       "nao": "Avisa o que falta.",
+       "id": "e1",
+       "naoPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -10257,6 +13310,18 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/financeiro/prestacao-contas.js: publicarNoPortal",
       "js/financeiro/prestacao-contas.js: publicarDfcApp"
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "Só publica para empresa cadastrada em parcerias, com acesso ao portal liberado."
+      },
+      {
+       "para": "parceiros-e-socios.relatorios-parceiro-agendados",
+       "tipo": "compartilha",
+       "texto": "O portal/app do parceiro é o mesmo de onde saem os relatórios agendados."
+      }
      ]
     },
     {
@@ -10320,6 +13385,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/parametrizacao-parceiro.js: fetchCreditorBanks",
       "js/financeiro/parametrizacao-parceiro.js: persist",
       "js/financeiro/portal-acessos-config.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-centros-custo",
+       "tipo": "compartilha",
+       "texto": "% de parceria e conta de parceria também ficam no cadastro do centro de custo."
+      },
+      {
+       "para": "caixa-e-banco.estimar-repasse-parceiros",
+       "tipo": "compartilha",
+       "texto": "A estimativa diária de repasse usa % por obra, contas e dia de pagamento da parceria."
+      }
      ]
     },
     {
@@ -10382,6 +13459,13 @@ window.MAPA_PROCESSOS_BASE = {
       "api/_lib/parceiro.js: rel-agendar",
       "lib/parceiro-relatorios.js",
       "vistoria-app/parceiros.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "Só envia o que a parceria liberou para o portal."
+      }
      ]
     }
    ]
@@ -10443,6 +13527,28 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/carteira-rotina.js",
       "lib/carteira-core.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Só calcula centros de custo com lotes na posição de estoque."
+      },
+      {
+       "para": "gerencial.consultar-carteira-recebiveis",
+       "tipo": "dispara",
+       "texto": "A posição gravada é a que a tela de carteira mostra."
+      },
+      {
+       "para": "contabil.mapa-societario-carteira",
+       "tipo": "dispara",
+       "texto": "O mapa societário lê a carteira do dia gravada pela rotina."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rodada é acompanhada no monitor de saúde das rotinas."
+      }
      ]
     },
     {
@@ -10495,6 +13601,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/financeiro/carteira-recebiveis.js: Recebiveis.render",
       "js/financeiro/carteira-recebiveis.js: Recebiveis.recalcular"
+     ],
+     "ligacoes": [
+      {
+       "para": "gerencial.calcular-carteira-recebiveis",
+       "tipo": "depende",
+       "texto": "Lê os agregados gravados pela rotina diária."
+      }
      ]
     },
     {
@@ -10553,6 +13666,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/participacoes.js: parseExpenseLines",
       "js/financeiro/participacoes.js: savePeriodToFirebase",
       "js/financeiro/participacoes.js: alerts"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "Só lista empresas marcadas como Gestão Ellenco."
+      },
+      {
+       "para": "gerencial.prestacao-ellenco-avaliar",
+       "tipo": "dispara",
+       "texto": "A matriz credor × mês fica pronta para a avaliação."
+      }
      ]
     },
     {
@@ -10607,6 +13732,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/participacoes.js: gravarPainel",
       "js/financeiro/participacoes.js: exportExcel",
       "js/financeiro/participacoes.js: exportPpt"
+     ],
+     "ligacoes": [
+      {
+       "para": "gerencial.prestacao-ellenco-importar",
+       "tipo": "depende",
+       "texto": "Avalia a matriz montada na importação dos PDFs."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-plano-financeiro",
+       "tipo": "depende",
+       "texto": "A categoria Moura Leite do credor é um plano financeiro."
+      }
      ]
     }
    ]
@@ -10668,6 +13805,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/contabil/contabil.js: buscar",
       "js/contabil/contabil.js: montarDre",
       "js/contabil/contabil.js: exportarExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "Só entram empresas geridas pelo grupo."
+      },
+      {
+       "para": "contabil.organograma-societario",
+       "tipo": "depende",
+       "texto": "A equivalência mostrada usa o % de participação do organograma."
+      },
+      {
+       "para": "contabil.lancar-equivalencia",
+       "tipo": "compartilha",
+       "texto": "Os dois calculam equivalência pelo balancete das participadas."
+      }
      ]
     },
     {
@@ -10726,6 +13880,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/contabil/societario.js: aplicarVinculosConfig",
       "js/contabil/societario.js: persist",
       "js/contabil/societario.js: gravarPosicaoMes"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.configurar-empresas",
+       "tipo": "depende",
+       "texto": "As caixas são sincronizadas com o cadastro de Empresas."
+      },
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "Vincular parametrização traz as ligações da Parametrização de Parceiro."
+      },
+      {
+       "para": "contabil.lancar-equivalencia",
+       "tipo": "compartilha",
+       "texto": "Os vínculos das contas de equivalência são espelhados no organograma."
+      }
      ]
     },
     {
@@ -10748,7 +13919,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "A carteira já foi calculada?",
        "sim": "Mostra por centro de custo: principal CP/LP, juros CP/LP, vencido, contratos e total.",
-       "nao": "Avisa que a rotina roda às 9h10."
+       "nao": "Avisa que a rotina roda às 9h10.",
+       "id": "e3",
+       "naoPara": "__fim"
       },
       {
        "tipo": "documento",
@@ -10771,6 +13944,18 @@ window.MAPA_PROCESSOS_BASE = {
      "travas": [],
      "origem": [
       "js/financeiro/carteira-recebiveis.js: Societaria.init"
+     ],
+     "ligacoes": [
+      {
+       "para": "gerencial.calcular-carteira-recebiveis",
+       "tipo": "depende",
+       "texto": "Lê os agregados gravados pela rotina da carteira."
+      },
+      {
+       "para": "gerencial.consultar-carteira-recebiveis",
+       "tipo": "compartilha",
+       "texto": "Mesma base e mesma tela da carteira de recebíveis."
+      }
      ]
     },
     {
@@ -10831,6 +14016,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/contabil/contabil-equiv.js: montarPlano",
       "js/contabil/contabil-equiv.js: enviar",
       "js/contabil/contabil-equiv.js: auditar"
+     ],
+     "ligacoes": [
+      {
+       "para": "contabil.organograma-societario",
+       "tipo": "depende",
+       "texto": "O percentual de cada participação sai do organograma."
+      },
+      {
+       "para": "seguranca.auditoria-sistema",
+       "tipo": "compartilha",
+       "texto": "O lançamento enviado ao Sienge é registrado na auditoria."
+      }
      ]
     },
     {
@@ -10874,7 +14071,15 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/contabil/contabil-depara.js: carregarContas",
       "js/contabil/contabil-depara.js: salvar"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "O de-para é feito por empresa e parceiro cadastrados."
+      }
+     ],
+     "pendencia": "O de-para é gravado, mas nenhuma outra rotina do sistema o lê ainda; aguarda definição de uso."
     }
    ]
   },
@@ -10944,6 +14149,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orcamento-modulo.js: buscarTabelas",
       "js/orcamento/orcamento-modulo.js: lerRealizado",
       "js/orcamento/orcamento-modulo.js: salvarPlano"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.cadastrar-tabela-vigente",
+       "tipo": "depende",
+       "texto": "Usa as tabelas vigentes do empreendimento para projetar recebimentos."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Parte do estoque de lotes do empreendimento."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-indices-premissas",
+       "tipo": "compartilha",
+       "texto": "Usa os mesmos índices do Banco Central para corrigir as parcelas."
+      },
+      {
+       "para": "orcamento-e-orion.carga-orion",
+       "tipo": "compartilha",
+       "texto": "A carga do Órion também importa orçamentos para as mesmas telas."
+      }
      ]
     },
     {
@@ -10992,6 +14219,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orcamento-forecast.js: novaVersao",
       "js/orcamento/orcamento-forecast.js: gravarMes",
       "js/orcamento/orcamento-forecast.js: salvarNuvem"
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.carga-orion",
+       "tipo": "depende",
+       "texto": "A versão V1 é a importação do DFC do orçamento."
+      },
+      {
+       "para": "orcamento-e-orion.consultar-telas-gerenciais",
+       "tipo": "dispara",
+       "texto": "As versões de forecast são comparadas com o realizado nas telas gerenciais."
+      }
      ]
     },
     {
@@ -11039,6 +14278,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orcamento.js: render",
       "js/orcamento/orcamento.js: fetchCarteiraCompany",
       "js/orcamento/orcamento.js: exportExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.carga-orion",
+       "tipo": "depende",
+       "texto": "O orçado é a V2 do DFC carregada (ou a base antiga)."
+      },
+      {
+       "para": "gerencial.consultar-carteira-recebiveis",
+       "tipo": "compartilha",
+       "texto": "Os dois mostram a carteira a receber do Sienge por empresa."
+      }
      ]
     },
     {
@@ -11096,6 +14347,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-analise.js",
       "js/orcamento/orion-analise-ia.js",
       "api/_lib/pergunte-orcamento.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.carga-orion",
+       "tipo": "depende",
+       "texto": "Lê orçamentos e forecasts importados do Órion."
+      },
+      {
+       "para": "configuracoes-gerais.fechamento-departamentos-orcamento",
+       "tipo": "depende",
+       "texto": "Usa o fechamento de meses e os departamentos do orçamento."
+      },
+      {
+       "para": "caixa-e-banco.montar-dfc-realizado",
+       "tipo": "compartilha",
+       "texto": "O realizado vem da mesma visão DFC de caixa e bancos."
+      },
+      {
+       "para": "orcamento-e-orion.ciclos-e-controladoria",
+       "tipo": "compartilha",
+       "texto": "O PDF do relatório para a diretoria é guardado por área e mês no Painel da Controladoria."
+      }
      ]
     },
     {
@@ -11153,6 +14426,23 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/orcamento/orion-carga.js: importarTudo",
       "js/orcamento/orion-carga-sharepoint.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.importar-viabilidades-do-orion",
+       "tipo": "compartilha",
+       "texto": "A carga traz também as viabilidades do Órion pela mesma rotina de importação."
+      },
+      {
+       "para": "configuracoes-gerais.fechamento-departamentos-orcamento",
+       "tipo": "compartilha",
+       "texto": "Importa o fechamento de meses e os departamentos."
+      },
+      {
+       "para": "viabilidade.configurar-premissas-e-obras",
+       "tipo": "compartilha",
+       "texto": "Importa as obras acompanhadas."
+      }
      ]
     },
     {
@@ -11235,6 +14525,28 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-dfc.js",
       "js/orcamento/orion-modelagem.js",
       "js/orcamento/orion-bp.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.carga-orion",
+       "tipo": "depende",
+       "texto": "Mostra as versões de orçamento e forecast importadas."
+      },
+      {
+       "para": "configuracoes-gerais.fechamento-departamentos-orcamento",
+       "tipo": "depende",
+       "texto": "O realizado vai até o mês fechado."
+      },
+      {
+       "para": "caixa-e-banco.montar-dfc-realizado",
+       "tipo": "compartilha",
+       "texto": "O realizado usa a mesma regra de caixa e bancos da visão DFC."
+      },
+      {
+       "para": "contabil.dre-balanco",
+       "tipo": "compartilha",
+       "texto": "O balanço gerencial complementa o balanço contábil das empresas."
+      }
      ]
     },
     {
@@ -11296,6 +14608,38 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-book-previa.js",
       "js/orcamento/orion-book-slides.js",
       "api/_lib/book-pdf.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.acompanhar-vendas-e-distratos",
+       "tipo": "depende",
+       "texto": "Usa vendas e distratos com a regra da tela comercial."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "depende",
+       "texto": "Usa a posição de estoque."
+      },
+      {
+       "para": "financeiro-cobranca.dashboard-historico",
+       "tipo": "depende",
+       "texto": "Usa a posição histórica da inadimplência."
+      },
+      {
+       "para": "contabil.dre-balanco",
+       "tipo": "depende",
+       "texto": "DRE e balanço do período vêm do balancete do Sienge."
+      },
+      {
+       "para": "projetos.registrar-negociacao-do-terreno",
+       "tipo": "depende",
+       "texto": "O pipeline de terrenos do Book vem da negociação registrada."
+      },
+      {
+       "para": "caixa-e-banco.montar-dfc-realizado",
+       "tipo": "depende",
+       "texto": "Os números de caixa vêm do DFC realizado."
+      }
      ]
     },
     {
@@ -11371,6 +14715,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-novo/orion-novo-ciclos.js",
       "js/orcamento/orion-novo/orion-novo-central.js",
       "js/orcamento/orion-novo/orion-novo-releitura.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.fechamento-departamentos-orcamento",
+       "tipo": "depende",
+       "texto": "Os departamentos do ciclo vêm do cadastro de departamentos do orçamento."
+      },
+      {
+       "para": "orcamento-e-orion.lancar-aprovar-orcamento-area",
+       "tipo": "dispara",
+       "texto": "As áreas lançam e aprovam dentro do ciclo e das etapas cadastradas."
+      },
+      {
+       "para": "orcamento-e-orion.receitas-resultado",
+       "tipo": "dispara",
+       "texto": "A versão VALENDO marcada aqui é a que entra no cálculo de receitas e resultado."
+      }
      ]
     },
     {
@@ -11405,7 +14766,9 @@ window.MAPA_PROCESSOS_BASE = {
        "tipo": "decisao",
        "texto": "O aprovador aprova?",
        "sim": "Fica Aprovado.",
-       "nao": "Volta para Rascunho com motivo obrigatório."
+       "nao": "Volta para Rascunho com motivo obrigatório.",
+       "id": "e6",
+       "naoPara": "e3"
       },
       {
        "tipo": "operador",
@@ -11436,7 +14799,20 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-novo/orion-novo-lancamento.js",
       "js/orcamento/orion-novo/orion-novo-aprovar.js",
       "js/orcamento/orion-novo/orion-novo-justificativas.js"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.ciclos-e-controladoria",
+       "tipo": "depende",
+       "texto": "Só lança dentro de um ciclo aberto, com etapas e prazos."
+      },
+      {
+       "para": "orcamento-e-orion.acompanhamento-por-area",
+       "tipo": "compartilha",
+       "texto": "Na fase de teste o lançamento novo não muda o Acompanhamento por área."
+      }
+     ],
+     "pendencia": "Fase de teste: lançamentos gravam separados dos documentos atuais do Órion; aguarda decisão para passar a valer."
     },
     {
      "id": "orcamento-e-orion.receitas-resultado",
@@ -11486,7 +14862,35 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/orcamento/orion-novo/orion-novo-resultado.js",
       "js/orcamento/orion-novo/orion-novo-resultado-calc.js"
-     ]
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.ciclos-e-controladoria",
+       "tipo": "depende",
+       "texto": "Soma as vendas novas da versão VALENDO de cada documento do ciclo."
+      },
+      {
+       "para": "fiscal.configurar-bases-e-aliquotas",
+       "tipo": "depende",
+       "texto": "Usa as alíquotas do Lucro Presumido da tela Fiscal."
+      },
+      {
+       "para": "parceiros-e-socios.configurar-parceria",
+       "tipo": "depende",
+       "texto": "Repasse e divisão por sócio vêm da Parametrização de parceiro."
+      },
+      {
+       "para": "caixa-e-banco.estimar-repasse-parceiros",
+       "tipo": "compartilha",
+       "texto": "Usa a mesma regra de repasse da aba Repasses."
+      },
+      {
+       "para": "fiscal.calcular-impostos",
+       "tipo": "compartilha",
+       "texto": "Mesma regra de imposto do Lucro Presumido."
+      }
+     ],
+     "pendencia": "Só prévia na tela: o botão Lançar no orçamento (etapa 5) ainda não existe no código."
     }
    ]
   },
@@ -11547,6 +14951,38 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/sienge-api.js: AuditService",
       "js/nucleo/app.js: renderAuditLogs",
       "js/nucleo/app.js: exportAuditExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "fiscal.calcular-impostos",
+       "tipo": "compartilha",
+       "texto": "Este processo grava seus eventos na Auditoria do Sistema."
+      },
+      {
+       "para": "fiscal.enviar-nota-ao-fiscal",
+       "tipo": "compartilha",
+       "texto": "Este processo grava seus eventos na Auditoria do Sistema."
+      },
+      {
+       "para": "comercial.enviar-anexos-ao-sienge",
+       "tipo": "compartilha",
+       "texto": "Este processo grava seus eventos na Auditoria do Sistema."
+      },
+      {
+       "para": "financeiro-cobranca.followup-cnd",
+       "tipo": "compartilha",
+       "texto": "Este processo grava seus eventos na Auditoria do Sistema."
+      },
+      {
+       "para": "financeiro-cobranca.relatorios-cr",
+       "tipo": "compartilha",
+       "texto": "Este processo grava seus eventos na Auditoria do Sistema."
+      },
+      {
+       "para": "parceiros-e-socios.gerar-titulos-distribuicao",
+       "tipo": "compartilha",
+       "texto": "Este processo grava seus eventos na Auditoria do Sistema."
+      }
      ]
     },
     {
@@ -11595,6 +15031,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/auditoria-login.js: lerPlanilha",
       "js/nucleo/auditoria-login.js: enviar",
       "js/nucleo/auditoria-login.js: analisar"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.usuarios-perfis",
+       "tipo": "depende",
+       "texto": "Liga cada login à pessoa e ao departamento do cadastro de usuários."
+      },
+      {
+       "para": "seguranca.consumo-api",
+       "tipo": "compartilha",
+       "texto": "Os dois medem o uso do Sienge pelos usuários."
+      }
      ]
     },
     {
@@ -11681,6 +15129,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/usuarios-online.js: beat",
       "js/nucleo/usuarios-online.js: renderAgora",
       "js/nucleo/usuarios-online.js: renderAcessos"
+     ],
+     "ligacoes": [
+      {
+       "para": "configuracoes-gerais.usuarios-perfis",
+       "tipo": "depende",
+       "texto": "Mostra as sessões por pessoa e perfil do cadastro."
+      }
      ]
     },
     {
@@ -11730,6 +15185,33 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/alertas-popup.js: ativo",
       "js/nucleo/alertas-popup.js: render",
       "window.PopupAtivo"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.remessa-avulsa-automatica",
+       "tipo": "compartilha",
+       "texto": "O pop-up deste processo respeita o liga/desliga dos Alertas automáticos."
+      },
+      {
+       "para": "financeiro-cobranca.recebimentos-webro",
+       "tipo": "compartilha",
+       "texto": "O pop-up deste processo respeita o liga/desliga dos Alertas automáticos."
+      },
+      {
+       "para": "relacionamento.gerir-documentos-assinar",
+       "tipo": "compartilha",
+       "texto": "O pop-up deste processo respeita o liga/desliga dos Alertas automáticos."
+      },
+      {
+       "para": "relacionamento.gerar-aditamento",
+       "tipo": "compartilha",
+       "texto": "O pop-up deste processo respeita o liga/desliga dos Alertas automáticos."
+      },
+      {
+       "para": "vistoria.validar-vistoria",
+       "tipo": "compartilha",
+       "texto": "O pop-up deste processo respeita o liga/desliga dos Alertas automáticos."
+      }
      ]
     },
     {
@@ -11787,6 +15269,63 @@ window.MAPA_PROCESSOS_BASE = {
       "lib/rotinas-saude.js: alertar",
       "api/_lib/rotinas-saude.js",
       "js/nucleo/saude-rotinas.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "compras.gravar-historico-de-notas",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "relacionamento.acompanhar-assinaturas",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "vistoria.rotina-ciclo",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "comercial.acompanhar-vendas-e-distratos",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "comercial.conferir-sienge-x-cv",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "comercial.vistoriar-lotes-do-estoque",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "central-de-comunicados.respostas-clientes",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "parceiros-e-socios.relatorios-parceiro-agendados",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "app-do-cliente.agendar-envios",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "relacionamento.conduzir-troca-vencimento-app",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "relacionamento.monitorar-conecta",
+       "tipo": "compartilha",
+       "texto": "A rotina deste processo é monitorada na Saúde das rotinas."
+      }
      ]
     },
     {
@@ -11845,6 +15384,73 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "api/_lib/morning-warmup.js: handler",
       "api/_lib/morning-warmup.js: advanceControleFinanceiro"
+     ],
+     "ligacoes": [
+      {
+       "para": "financeiro-cobranca.montar-fila-do-dia",
+       "tipo": "dispara",
+       "texto": "Prepara inadimplentes e recebimentos que formam a fila do dia."
+      },
+      {
+       "para": "financeiro-cobranca.dashboard-historico",
+       "tipo": "dispara",
+       "texto": "No fim grava a posição do dia usada no dashboard histórico."
+      },
+      {
+       "para": "engenharia.prorrogar-caucoes-automaticamente",
+       "tipo": "dispara",
+       "texto": "Dispara o batimento da caução às 7h."
+      },
+      {
+       "para": "comercial.acompanhar-vendas-e-distratos",
+       "tipo": "dispara",
+       "texto": "Dispara o batimento de vendas e distratos."
+      },
+      {
+       "para": "comercial.fechar-posicao-de-estoque",
+       "tipo": "dispara",
+       "texto": "Depois da fila, dispara o fechamento da posição de estoque."
+      },
+      {
+       "para": "marketing.calcular-budget-do-celular",
+       "tipo": "dispara",
+       "texto": "Depois da fila, dispara o cálculo do budget de marketing."
+      },
+      {
+       "para": "caixa-e-banco.valor-a-receber",
+       "tipo": "dispara",
+       "texto": "Grava o valor a receber das empresas lido na tela."
+      },
+      {
+       "para": "juridico.pagar-reembolso",
+       "tipo": "dispara",
+       "texto": "Confere no Sienge os reembolsos de custas já pagos."
+      },
+      {
+       "para": "financeiro-cobranca.remessa-avulsa-automatica",
+       "tipo": "dispara",
+       "texto": "Dispara a remessa avulsa automática."
+      },
+      {
+       "para": "contas-a-pagar.lembrete-cartao-sem-titulo",
+       "tipo": "dispara",
+       "texto": "Dispara o lembrete semanal das compras do cartão sem título."
+      },
+      {
+       "para": "compras.acompanhar-controle-financeiro",
+       "tipo": "dispara",
+       "texto": "Às 8h40 grava a base de contas pagas do controle financeiro."
+      },
+      {
+       "para": "seguranca.saude-rotinas",
+       "tipo": "compartilha",
+       "texto": "A rotina é monitorada na Saúde das rotinas."
+      },
+      {
+       "para": "app-do-cliente.entrar",
+       "tipo": "compartilha",
+       "texto": "Apaga as fotos de verificação de identidade do app com mais de 90 dias."
+      }
      ]
     }
    ]
@@ -11962,6 +15568,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/centros-custo.js: openEditModal",
       "js/financeiro/centros-custo.js: saveCustom",
       "js/financeiro/centros-custo.js: exportExcel"
+     ],
+     "ligacoes": [
+      {
+       "para": "marketing.acompanhar-budget",
+       "tipo": "compartilha",
+       "texto": "O % de marketing do budget é informado no centro de custo."
+      },
+      {
+       "para": "comercial.acompanhar-budget-comercial",
+       "tipo": "compartilha",
+       "texto": "O % comercial do budget é informado no centro de custo."
+      },
+      {
+       "para": "configuracoes-gerais.configurar-indices-premissas",
+       "tipo": "dispara",
+       "texto": "Os percentuais do par de centros da obra vão travados para os Percentuais dos empreendimentos."
+      }
      ]
     },
     {
@@ -12008,6 +15631,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/financeiro/plano-financeiro.js: loadCategories",
       "js/financeiro/plano-financeiro.js: novaVisao",
       "js/financeiro/plano-financeiro.js: pushVisoesToCloud"
+     ],
+     "ligacoes": [
+      {
+       "para": "caixa-e-banco.montar-dfc-realizado",
+       "tipo": "dispara",
+       "texto": "O DFC realizado usa a visão DFC padrão montada aqui."
+      },
+      {
+       "para": "contabil.configurar-depara",
+       "tipo": "compartilha",
+       "texto": "O de-para contábil liga cada plano financeiro a uma conta contábil."
+      }
      ]
     },
     {
@@ -12053,6 +15688,13 @@ window.MAPA_PROCESSOS_BASE = {
      "origem": [
       "js/nucleo/app.js: loadDocPadraoTemplates",
       "js/nucleo/doc-padrao-assinatura.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.enviar-clicksign",
+       "tipo": "dispara",
+       "texto": "Define assinantes, ordem e prazos que o envio à Clicksign usa."
+      }
      ]
     },
     {
@@ -12102,6 +15744,18 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/indexadores.js",
       "js/orcamento/orion-premissas.js",
       "js/orcamento/orion-percentuais.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "viabilidade.configurar-premissas-e-obras",
+       "tipo": "compartilha",
+       "texto": "As premissas compartilhadas são as mesmas usadas pela Viabilidade."
+      },
+      {
+       "para": "orcamento-e-orion.carga-orion",
+       "tipo": "compartilha",
+       "texto": "As premissas podem ser importadas da carga do Órion."
+      }
      ]
     },
     {
@@ -12152,6 +15806,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/orcamento/orion-fechamento.js",
       "js/orcamento/orion-departamentos.js",
       "js/orcamento/orion-departamentos-ui.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "orcamento-e-orion.lancar-aprovar-orcamento-area",
+       "tipo": "dispara",
+       "texto": "Mês fechado trava o lançamento e o departamento só lança nos centros e planos permitidos."
+      }
      ]
     },
     {
@@ -12193,6 +15854,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: renderMotivosCancelamento",
       "js/nucleo/app.js: cancelMotivosGravar",
       "js/nucleo/app.js: loadPreamblesConfigTab"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.gerar-autorizacao-escritura",
+       "tipo": "compartilha",
+       "texto": "Os preâmbulos das empresas também entram nos documentos do Relacionamento."
+      }
      ]
     },
     {
@@ -12242,6 +15910,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/app.js: mapaPlantaAbrir",
       "js/nucleo/app.js: uploadKMZ",
       "js/nucleo/app.js: loadKMZList"
+     ],
+     "ligacoes": [
+      {
+       "para": "relacionamento.ver-imagem-satelite",
+       "tipo": "dispara",
+       "texto": "As coordenadas dos lotes do KMZ alimentam o mapa de situação dos lotes."
+      }
      ]
     },
     {
@@ -12299,6 +15974,23 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/config-tags.js: recusar",
       "api/_lib/tag-aprovada-email.js",
       "js/nucleo/documentos-sienge.js"
+     ],
+     "ligacoes": [
+      {
+       "para": "comercial.enviar-anexos-ao-sienge",
+       "tipo": "compartilha",
+       "texto": "As tags de anexos são as usadas ao enviar documentos para a unidade no Sienge."
+      },
+      {
+       "para": "contas-a-pagar.consultar-conferir-titulos",
+       "tipo": "compartilha",
+       "texto": "Tipos de documento que exigem ciência bloqueiam a autorização no pagamento."
+      },
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "O pedido de tag nova abre pop-up para o administrador."
+      }
      ]
     },
     {
@@ -12363,6 +16055,13 @@ window.MAPA_PROCESSOS_BASE = {
       "js/nucleo/config-users.js: addProfile",
       "js/nucleo/config-users.js: savePermissions",
       "js/nucleo/config-users.js: ensureAlcadaProfiles"
+     ],
+     "ligacoes": [
+      {
+       "para": "seguranca.alertas-automaticos",
+       "tipo": "compartilha",
+       "texto": "Só o ADMINISTRADOR PRINCIPAL recebe os pop-ups de alerta do administrador."
+      }
      ]
     }
    ]

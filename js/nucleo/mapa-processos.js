@@ -18,10 +18,18 @@
     documento: { nome: "Documento", ic: "📄", cor: "#0891b2", fundo: "#ecfeff" },
     envio: { nome: "Envio", ic: "✉️", cor: "#15803d", fundo: "#f0fdf4" },
     integracao: { nome: "Integração", ic: "🔗", cor: "#0369a1", fundo: "#f0f9ff" },
+    cliente: { nome: "Ação do cliente", ic: "🙋", cor: "#c2410c", fundo: "#fff7ed" },
+    externo: { nome: "Terceiro", ic: "🏛️", cor: "#44403c", fundo: "#f5f5f4" },
     fim: { nome: "Fim", ic: "🏁", cor: "#334155", fundo: "#f1f5f9" }
   };
   const GATILHO = { manual: "👤 Manual", rotina: "⏱️ Rotina", evento: "⚡ Evento" };
-  const CONTEM = ["decisao", "documento", "envio", "automacao", "integracao"];
+  const CONTEM = ["decisao", "documento", "envio", "automacao", "integracao", "cliente", "externo"];
+  // Quem age em cada etapa (v1.0.2967).
+  const AGE = { interno: "👤 Ação interna (operador)", sistema: "⚙️ Sistema", cliente: "🙋 Ação do cliente", terceiro: "🏛️ Terceiro" };
+  const ATOR = { operador: "interno", cliente: "cliente", externo: "terceiro", sistema: "sistema", automacao: "sistema", documento: "sistema", envio: "sistema", integracao: "sistema" };
+  // Ligações entre processos.
+  const LIG = { dispara: "Dispara", depende: "Depende de", compartilha: "Compartilha com", substitui: "Substitui" };
+  const SIT = { ligado: "🔗 Ligado a outros processos", solto: "⚪ Solto (sem ligação)", aguardando: "⏳ Aguardando decisão" };
   const COR_SETA = { segue: "#64748b", sim: "#16a34a", nao: "#dc2626" };
   // Texto do "não" que indica que o caminho para ali (sem destino escolhido).
   const PARA_AQUI = /(bloque|cancel|encerr|interromp|impede|recus|abort|barra |n[aã]o (envia|grava|segue|gera|libera|avan[cç]a|prossegue|deixa|permite|aceita|sai)|nada (é|e) (enviado|gravado|feito)|n[aã]o h[aá] envio|fica parado|devolve com erro|mostra erro|exibe erro|erro)/i;
@@ -47,8 +55,8 @@
   .mp-kpis { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
   .mp-kpi { background:#f4f7f5; border:1px solid #dbe7df; border-radius:10px; padding:8px 14px; min-width:104px; }
   .mp-kpi b { display:block; font-size:1.2rem; color:#105436; } .mp-kpi span { font-size:.7rem; color:#475569; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
-  .mp-filtros { display:grid; grid-template-columns:minmax(240px,2.2fr) repeat(5,minmax(130px,1fr)) auto; gap:8px; align-items:end; margin-top:14px; }
-  @media (max-width:1200px) { .mp-filtros { grid-template-columns:repeat(3,minmax(0,1fr)); } .mp-filtros .mp-f-q { grid-column:1 / -1; } }
+  .mp-filtros { display:grid; grid-template-columns:repeat(auto-fill,minmax(165px,1fr)); gap:8px; align-items:end; margin-top:14px; }
+  .mp-filtros .mp-f-q { grid-column:span 2; }
   .mp-f { display:flex; flex-direction:column; gap:3px; font-size:.68rem; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:.03em; min-width:0; }
   .mp-f input, .mp-f select { border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; font-size:.86rem; font-family:inherit; text-transform:none; letter-spacing:0; font-weight:400; color:#0f172a; background:#fff; min-width:0; width:100%; box-sizing:border-box; }
   .mp-f select.is-on, .mp-f input.is-on { border-color:#105436; box-shadow:0 0 0 2px rgba(16,84,54,.15); background:#f4faf6; }
@@ -104,6 +112,20 @@
   .mp-fx-n.automacao { border-style:dashed; }
   .mp-fx-n.integracao { border-left-width:8px; border-right-width:8px; }
   .mp-fx-n.destaque { outline:3px solid #fde047; outline-offset:2px; }
+  .mp-fx-n.cliente { border-radius:22px 22px 6px 6px; border-width:3px; }
+  .mp-fx-n.externo { border-style:double; border-width:4px; }
+  .mp-fx-lig { display:flex; flex-wrap:wrap; gap:4px; justify-content:center; margin-top:6px; }
+  .mp-ir { display:inline-block; border:1px solid #a7f3d0; background:#ecfdf5; color:#065f46; border-radius:99px; padding:1px 9px; font-size:.66rem; font-weight:800; cursor:pointer; text-decoration:none; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mp-ir:hover { background:#d1fae5; border-color:#059669; }
+  .mp-ir.off { cursor:default; background:#f1f5f9; border-color:#e2e8f0; color:#64748b; }
+  .mp-selo.is-lig { background:#d1fae5; color:#065f46; } .mp-selo.is-solto { background:#f1f5f9; color:#64748b; border:1px dashed #94a3b8; } .mp-selo.is-agu { background:#fef9c3; color:#854d0e; }
+  .mp-pend { background:#fefce8; border:1px solid #fde047; border-radius:12px; padding:10px 14px; color:#713f12; font-size:.84rem; }
+  .mp-pend b { display:block; font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; margin-bottom:3px; }
+  .mp-ligs h6 { margin:8px 0 4px; font-size:.68rem; text-transform:uppercase; letter-spacing:.04em; color:#475569; }
+  .mp-ligs h6:first-of-type { margin-top:0; }
+  .mp-ligs .mp-lig-it { margin-bottom:6px; font-size:.78rem; color:#475569; } .mp-ligs .mp-lig-it .mp-ir { max-width:100%; font-size:.72rem; }
+  .mp-ed-ligs .mp-ed-lig { display:grid; grid-template-columns:minmax(0,2fr) 150px minmax(0,2fr) auto; gap:6px; margin-bottom:6px; }
+  .mp-ed-ligs select, .mp-ed-ligs input { width:100%; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:6px; padding:6px 8px; font-size:.82rem; font-family:inherit; }
   .mp-fx-dz { width:250px; height:132px; position:relative; cursor:pointer; }
   .mp-fx-dz::before { content:""; position:absolute; inset:0; background:#d97706; clip-path:polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
   .mp-fx-dz::after { content:""; position:absolute; inset:3px 5px; background:#fef3c7; clip-path:polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
@@ -148,7 +170,7 @@
   .mp-resumo { color:#475569; font-size:.86rem; margin:0 0 12px; }
   `;
 
-  const FILTRO_VAZIO = { q: "", mod: "", gat: "", tem: "", integ: "", ver: "processos" };
+  const FILTRO_VAZIO = { q: "", mod: "", gat: "", tem: "", integ: "", sit: "", age: "", ver: "processos" };
 
   const App = {
     procAberto: "",
@@ -202,7 +224,7 @@
       novo.atualizadoPor = quem.nome; novo.atualizadoPorEmail = quem.email; novo.atualizadoEm = new Date().toISOString();
       try {
         await DadosNucleo.gravarSetting(SETTING, novo);
-        this.cfg = novo;
+        this.cfg = novo; this.limparCache();
         return true;
       } catch (e) {
         await avisar("Não consegui gravar: " + ((e && e.message) || e));
@@ -214,7 +236,8 @@
     normEtapas(L) { return (L || []).map((e, i) => Object.assign({}, e, { id: e.id || "e" + (i + 1) })); },
     // Módulos com os ajustes e os processos novos aplicados.
     modulos() {
-      return (this.base().modulos || []).map((m) => {
+      if (this._mods) return this._mods;
+      this._mods = (this.base().modulos || []).map((m) => {
         const procs = (m.processos || []).map((p) => {
           const aj = this.cfg.alterados[p.id];
           return aj ? Object.assign({}, p, aj, { _ajustado: true }) : Object.assign({}, p);
@@ -227,9 +250,16 @@
         procs.forEach((p) => { p.etapas = this.normEtapas(p.etapas); p._modulo = m.id; });
         return Object.assign({}, m, { processos: procs });
       });
+      return this._mods;
     },
+    limparCache() { this._mods = null; this._vis = null; this._rede = null; },
     // O que a pessoa pode ver: administradores veem tudo; os demais, o que foi liberado para o e-mail dela.
     visiveis() {
+      if (this._vis) return this._vis;
+      this._vis = this.calcVisiveis();
+      return this._vis;
+    },
+    calcVisiveis() {
       const todos = this.modulos();
       if (ehAdmin()) return todos;
       const mail = eu().email;
@@ -240,6 +270,37 @@
         const procs = m.processos.filter((p) => tem(L.processos[p.id]));
         return procs.length ? Object.assign({}, m, { processos: procs }) : null;
       }).filter(Boolean);
+    },
+    // Rede de ligações entre processos (saídas declaradas + etapas que continuam em outro processo; chegadas calculadas).
+    calcRede() {
+      const nomes = {}, saidas = {}, chegadas = {};
+      const mods = this.modulos();
+      mods.forEach((m) => m.processos.forEach((p) => { nomes[p.id] = { nome: p.nome, mod: m.nome, icone: m.icone || "" }; }));
+      const add = (de, para, tipo, texto) => {
+        if (!para || para === de || !nomes[para]) return;
+        saidas[de] = saidas[de] || []; chegadas[para] = chegadas[para] || [];
+        if (saidas[de].some((x) => x.para === para && x.tipo === tipo)) return;
+        saidas[de].push({ para, tipo, texto: texto || "" });
+        chegadas[para].push({ de, tipo, texto: texto || "" });
+      };
+      mods.forEach((m) => m.processos.forEach((p) => {
+        (p.ligacoes || []).forEach((l) => add(p.id, l.para, LIG[l.tipo] ? l.tipo : "dispara", l.texto));
+        (p.etapas || []).forEach((e, i) => { if (e.processo) add(p.id, e.processo, "dispara", "Etapa " + (i + 1) + ": " + (e.texto || "")); });
+      }));
+      return { nomes, saidas, chegadas };
+    },
+    rede() { if (!this._rede) this._rede = this.calcRede(); return this._rede; },
+    situacao(p) {
+      if (p.pendencia) return "aguardando";
+      const R = this.rede();
+      return (R.saidas[p.id] || []).length || (R.chegadas[p.id] || []).length ? "ligado" : "solto";
+    },
+    atores(p) { const s = {}; (p.etapas || []).forEach((e) => { const a = e.ator || ATOR[e.tipo]; if (a) s[a] = 1; }); return s; },
+    // Botão que leva a outro processo (sem acesso: só o nome).
+    irHtml(id, prefixo) {
+      const n = this.rede().nomes[id]; if (!n) return "";
+      const pode = !!this.acharProc(id);
+      return `<span class="mp-ir${pode ? "" : " off"}"${pode ? ` data-mp-ir="${esc(id)}" role="button" tabindex="0"` : ""} title="${esc(n.mod + " › " + n.nome)}">${esc(prefixo || "")}${esc(n.nome)}</span>`;
     },
     acharProc(id) {
       for (const m of this.visiveis()) { const p = m.processos.find((x) => x.id === id); if (p) return { m, p }; }
@@ -252,6 +313,8 @@
       if (ignorar !== "gat" && F.gat && (p.gatilho || "manual") !== F.gat) return false;
       if (ignorar !== "tem" && F.tem && !(p.etapas || []).some((e) => e.tipo === F.tem) && !(F.tem === "documento" && (p.documentos || []).length) && !(F.tem === "integracao" && (p.integracoes || []).length) && !(F.tem === "automacao" && (p.automacoes || []).length)) return false;
       if (ignorar !== "integ" && F.integ && !(p.integracoes || []).some((i) => nomeInteg(i) === F.integ)) return false;
+      if (ignorar !== "sit" && F.sit && this.situacao(p) !== F.sit) return false;
+      if (ignorar !== "age" && F.age && !this.atores(p)[F.age]) return false;
       if (!F.q) return true;
       const txt = semAcento([p.nome, p.objetivo, p.onde, p.quem].concat((p.etapas || []).map((e) => [e.texto, e.detalhe, e.sim, e.nao].join(" ")), p.documentos || [], p.integracoes || [], p.travas || [], p.automacoes || []).join(" "));
       return semAcento(F.q).split(/\s+/).filter(Boolean).every((w) => txt.indexOf(w) >= 0);
@@ -261,20 +324,21 @@
         .map((m) => Object.assign({}, m, { processos: m.processos.filter((p) => this.combina(p, ignorar)) }))
         .filter((m) => m.processos.length);
     },
-    temFiltro() { const F = this.F; return !!(F.q || F.mod || F.gat || F.tem || F.integ); },
+    temFiltro() { const F = this.F; return !!(F.q || F.mod || F.gat || F.tem || F.integ || F.sit || F.age); },
     guardarFiltros() { try { sessionStorage.setItem(FILTROS_KEY, JSON.stringify(this.F)); } catch (e) { /* sem sessionStorage */ } },
 
     // ---------- Tela ----------
     render() {
       const root = document.getElementById("mapa-processos-root");
       if (!root) return;
+      this.limparCache();
       const mods = this.visiveis();
       if (!mods.length) {
         root.innerHTML = this.topoHtml([], [], true) + '<div class="mp-vazio">Nada liberado para você no Mapa de processos. Peça ao ADMINISTRADOR PRINCIPAL para liberar o módulo ou o processo.</div>';
         this.ligar(root);
         return;
       }
-      if (this.F.ver === "rotinas" && !ehAdmin()) this.F.ver = "processos";
+      if ((this.F.ver === "rotinas" || this.F.ver === "ligacoes") && !ehAdmin()) this.F.ver = "processos";
       if (this.F.ver === "liberacoes" && !ehPrincipal()) this.F.ver = "processos";
       if (this.F.mod && !mods.some((m) => m.id === this.F.mod)) this.F.mod = "";
       const fil = this.filtrados(mods);
@@ -285,6 +349,7 @@
       else {
         this.procAberto = "";
         if (this.F.ver === "rotinas") corpo = this.rotinasHtml();
+        else if (this.F.ver === "ligacoes") corpo = this.ligacoesHtml(fil);
         else if (this.F.ver === "liberacoes") corpo = this.liberacoesHtml(this.modulos().filter((m) => !this.F.mod || m.id === this.F.mod));
         else corpo = this.resultadoHtml(fil);
       }
@@ -297,6 +362,7 @@
       const procs = fil.reduce((a, m) => a.concat(m.processos), []);
       const conta = (t) => procs.reduce((n, p) => n + (p.etapas || []).filter((e) => e.tipo === t).length, 0);
       const docs = procs.reduce((n, p) => n + (p.documentos || []).length, 0);
+      const sitN = (k) => procs.filter((p) => this.situacao(p) === k).length;
       const kpis = vazio ? "" : `<div class="mp-kpis">
         <div class="mp-kpi"><b>${fil.length}</b><span>Módulos</span></div>
         <div class="mp-kpi"><b>${procs.length}</b><span>Processos</span></div>
@@ -304,6 +370,10 @@
         <div class="mp-kpi"><b>${conta("decisao")}</b><span>Decisões</span></div>
         <div class="mp-kpi"><b>${docs}</b><span>Documentos</span></div>
         <div class="mp-kpi"><b>${conta("envio")}</b><span>Envios</span></div>
+        <div class="mp-kpi"><b>${conta("cliente")}</b><span>Ações do cliente</span></div>
+        <div class="mp-kpi"><b>${procs.reduce((n, p) => n + (this.rede().saidas[p.id] || []).length, 0)}</b><span>Ligações</span></div>
+        <div class="mp-kpi"${sitN("solto") ? ' style="border-color:#94a3b8;border-style:dashed"' : ""}><b>${sitN("solto")}</b><span>Soltos</span></div>
+        <div class="mp-kpi"${sitN("aguardando") ? ' style="background:#fefce8;border-color:#fde047"' : ""}><b>${sitN("aguardando")}</b><span>Aguardando decisão</span></div>
         ${ehAdmin() ? `<div class="mp-kpi"><b>${(this.base().rotinas || []).length}</b><span>Rotinas automáticas</span></div>` : ""}
       </div>`;
       const alt = this.cfg.atualizadoEm ? ` Último ajuste: ${esc(this.cfg.atualizadoPor || "")} em ${esc(dataCurta(this.cfg.atualizadoEm))}.` : "";
@@ -329,8 +399,13 @@
       mods.forEach((m) => m.processos.forEach((p) => (p.integracoes || []).forEach((i) => { ints[nomeInteg(i)] = 0; })));
       pInt.forEach((p) => { const vistos = {}; (p.integracoes || []).forEach((i) => { const k = nomeInteg(i); if (!vistos[k]) { vistos[k] = 1; ints[k] = (ints[k] || 0) + 1; } }); });
       const optInt = `<option value="">Todas</option>` + Object.keys(ints).sort((a, b) => a.localeCompare(b, "pt-BR")).map((k) => `<option value="${esc(k)}"${k === F.integ ? " selected" : ""}>${esc(k)} (${ints[k]})</option>`).join("");
+      const pSit = conta("sit");
+      const optSit = `<option value="">Todas</option>` + Object.keys(SIT).map((k) => `<option value="${k}"${k === F.sit ? " selected" : ""}>${SIT[k]} (${pSit.filter((p) => this.situacao(p) === k).length})</option>`).join("");
+      const pAge = conta("age");
+      const optAge = `<option value="">Todos</option>` + Object.keys(AGE).map((k) => `<option value="${k}"${k === F.age ? " selected" : ""}>${AGE[k]} (${pAge.filter((p) => this.atores(p)[k]).length})</option>`).join("");
       const ver = ehAdmin() ? `<label class="mp-f">Ver<select data-mp-f="ver"${F.ver !== "processos" ? ' class="is-on"' : ""}>
           <option value="processos"${F.ver === "processos" ? " selected" : ""}>🗂️ Processos</option>
+          <option value="ligacoes"${F.ver === "ligacoes" ? " selected" : ""}>🔗 Ligações entre processos</option>
           <option value="rotinas"${F.ver === "rotinas" ? " selected" : ""}>⏱️ Rotinas automáticas</option>
           ${ehPrincipal() ? `<option value="liberacoes"${F.ver === "liberacoes" ? " selected" : ""}>🔓 Liberações</option>` : ""}
         </select></label>` : "<span></span>";
@@ -341,6 +416,8 @@
         <label class="mp-f">Gatilho<select data-mp-f="gat"${on(F.gat)}>${optGat}</select></label>
         <label class="mp-f">Contém<select data-mp-f="tem"${on(F.tem)}>${optTem}</select></label>
         <label class="mp-f">Integração<select data-mp-f="integ"${on(F.integ)}>${optInt}</select></label>
+        <label class="mp-f">Situação<select data-mp-f="sit"${on(F.sit)}>${optSit}</select></label>
+        <label class="mp-f">Quem age<select data-mp-f="age"${on(F.age)}>${optAge}</select></label>
         ${ver}
         <button type="button" class="mp-limpar" data-mp-limpar="1"${this.temFiltro() ? "" : " disabled"}>Limpar filtros</button>
       </div>`;
@@ -353,6 +430,10 @@
       if ((p.documentos || []).length) s.push(`<span class="mp-selo">📄 ${p.documentos.length}</span>`);
       if (n("envio")) s.push(`<span class="mp-selo">✉️ ${n("envio")}</span>`);
       if ((p.integracoes || []).length) { const ks = [...new Set(p.integracoes.map(nomeInteg))]; s.push(`<span class="mp-selo">🔗 ${esc(ks.slice(0, 3).join(", "))}${ks.length > 3 ? "…" : ""}</span>`); }
+      if (n("cliente")) s.push(`<span class="mp-selo">🙋 ${n("cliente")}</span>`);
+      const sit = this.situacao(p), R = this.rede();
+      const nl = (R.saidas[p.id] || []).length + (R.chegadas[p.id] || []).length;
+      s.push(sit === "aguardando" ? `<span class="mp-selo is-agu" title="${esc(p.pendencia)}">⏳ Aguardando decisão</span>` : sit === "ligado" ? `<span class="mp-selo is-lig">🔗 ${nl} ligaç${nl === 1 ? "ão" : "ões"}</span>` : '<span class="mp-selo is-solto">⚪ Solto</span>');
       if (p._novo) s.push('<span class="mp-selo is-novo">Novo</span>'); else if (p._ajustado) s.push('<span class="mp-selo is-aj">Ajustado</span>');
       return `<div class="mp-selos">${s.join("")}</div>`;
     },
@@ -381,7 +462,7 @@
         const prox = i + 1 < L.length ? i + 1 : -1;
         if (e.tipo === "fim") return {};
         if (e.tipo !== "decisao") return { segue: idx[e.prox] != null ? idx[e.prox] : prox };
-        const sim = idx[e.simPara] != null ? idx[e.simPara] : prox;
+        const sim = e.simPara === "__fim" ? -2 : idx[e.simPara] != null ? idx[e.simPara] : prox;
         let nao;
         if (e.naoPara === "__fim") nao = -2;
         else if (idx[e.naoPara] != null) nao = idx[e.naoPara];
@@ -396,7 +477,11 @@
       const realce = this.F.tem;
       const linha = (l, c, r, k) => `<div class="mp-fx-row" data-mp-row="${k}"><div class="mp-fx-l">${l}</div><div class="mp-fx-c">${c}</div><div class="mp-fx-r">${r}</div></div>`;
       const rotulo = (j) => (j >= 0 && L[j] ? `vai para a etapa ${j + 1}` : "");
-      const ini = linha("", `<div class="mp-fx-n ini" data-mp-no="ini"><small style="color:#15803d">Início</small><div class="mp-fx-tx">${esc(GATILHO[p.gatilho] || "👤 Manual")}${p.quem ? ` · ${esc(p.quem)}` : ""}</div></div>`, "", "ini");
+      const R = this.rede();
+      const cheg = (R.chegadas[p.id] || []).filter((l) => l.tipo === "dispara");
+      const ligIni = cheg.length ? `<div class="mp-fx-lig">${cheg.slice(0, 4).map((l) => this.irHtml(l.de, "↘ Chega de: ")).join("")}${cheg.length > 4 ? `<span class="mp-ir off">+${cheg.length - 4}</span>` : ""}</div>` : "";
+      const segue = (R.saidas[p.id] || []).filter((l) => l.tipo === "dispara" && !(p.etapas || []).some((e) => e.processo === l.para));
+      const ini = linha("", `<div class="mp-fx-n ini" data-mp-no="ini"><small style="color:#15803d">Início</small><div class="mp-fx-tx">${esc(GATILHO[p.gatilho] || "👤 Manual")}${p.quem ? ` · ${esc(p.quem)}` : ""}</div>${ligIni}</div>`, "", "ini");
       const rows = L.map((e, i) => {
         const T = TIPOS[e.tipo] || TIPOS.sistema;
         const on = this.etapaSel === i ? " on" : "";
@@ -405,11 +490,12 @@
         if (e.tipo === "decisao") {
           const c = C[i];
           const naoBox = c.nao === -1 ? "" : `<div class="mp-fx-lado nao" data-mp-no="${esc(e.id)}:nao" data-mp-etapa="${i}"><b>✖ Não</b>${esc(e.nao || "Não segue.")}${c.nao === -2 ? '<br><span class="mp-fx-para">⛔ o caminho para aqui</span>' : (c.nao !== i + 1 ? `<br><span class="mp-fx-para">↪ ${rotulo(c.nao)}</span>` : "")}</div>`;
-          const simBox = e.sim ? `<div class="mp-fx-lado sim" data-mp-no="${esc(e.id)}:sim" data-mp-etapa="${i}"><b>✔ Sim</b>${esc(e.sim)}${c.sim !== i + 1 ? `<br><span class="mp-fx-para">↪ ${rotulo(c.sim)}</span>` : ""}</div>` : "";
+          const simBox = e.sim || c.sim === -2 ? `<div class="mp-fx-lado sim" data-mp-no="${esc(e.id)}:sim" data-mp-etapa="${i}"><b>✔ Sim</b>${esc(e.sim || "Segue.")}${c.sim === -2 ? '<br><span class="mp-fx-para">🏁 encerra o processo</span>' : c.sim !== i + 1 ? `<br><span class="mp-fx-para">↪ ${rotulo(c.sim)}</span>` : ""}</div>` : "";
           return linha(naoBox, `<div class="mp-fx-dz${on}${dest}" data-mp-no="${esc(e.id)}" data-mp-etapa="${i}" title="${tip}"><span class="num">${i + 1}</span><div>${esc(e.texto || "")}</div></div>`, simBox, e.id);
         }
         const cls = e.tipo === "fim" ? "fim" : e.tipo;
-        return linha("", `<div class="mp-fx-n ${cls}${on}${dest}" data-mp-no="${esc(e.id)}" data-mp-etapa="${i}" style="border-color:${T.cor};background:${T.fundo}" title="${tip}"><span class="num">${i + 1}</span><small style="color:${T.cor}">${T.ic} ${esc(T.nome)}</small><div class="mp-fx-tx">${esc(e.texto || "")}</div>${e.detalhe && e.tipo !== "fim" ? `<div class="mp-fx-dt">${esc(e.detalhe)}</div>` : ""}</div>`, "", e.id);
+        const liga = e.processo ? `<div class="mp-fx-lig">${this.irHtml(e.processo, "↗ Continua em: ")}</div>` : e.tipo === "fim" && segue.length ? `<div class="mp-fx-lig">${segue.slice(0, 4).map((l) => this.irHtml(l.para, "➜ Segue para: ")).join("")}</div>` : "";
+        return linha("", `<div class="mp-fx-n ${cls}${on}${dest}" data-mp-no="${esc(e.id)}" data-mp-etapa="${i}" style="border-color:${T.cor};background:${T.fundo}" title="${tip}"><span class="num">${i + 1}</span><small style="color:${T.cor}">${T.ic} ${esc(T.nome)}</small><div class="mp-fx-tx">${esc(e.texto || "")}</div>${e.detalhe && e.tipo !== "fim" ? `<div class="mp-fx-dt">${esc(e.detalhe)}</div>` : ""}${liga}</div>`, "", e.id);
       }).join("");
       return `<div class="mp-fx-scroll"><div class="mp-fx-in" id="mp-fx-in"><svg class="mp-fx-svg" aria-hidden="true"></svg>${ini}${rows}</div></div>`;
     },
@@ -486,12 +572,12 @@
       if (!e) return `<div class="mp-fx-det" id="mp-fx-det" style="text-align:center;color:#64748b">Clique numa etapa do desenho para ver o detalhe.</div>`;
       const T = TIPOS[e.tipo] || TIPOS.sistema;
       const C = this.caminhos(p.etapas)[i] || {};
-      const para = (j) => (j === -2 ? "o caminho para aqui" : j >= 0 ? `vai para a etapa ${j + 1}` : "");
-      const ramos = e.tipo === "decisao" ? `<div class="mp-ramos"><div class="mp-ramo sim"><b>Se sim</b>${esc(e.sim || "Segue.")}${para(C.sim) ? `<br><small>→ ${para(C.sim)}</small>` : ""}</div><div class="mp-ramo nao"><b>Se não</b>${esc(e.nao || "—")}${para(C.nao) ? `<br><small>→ ${para(C.nao)}</small>` : ""}</div></div>` : "";
+      const para = (j, sim) => (j === -2 ? (sim ? "encerra o processo" : "o caminho para aqui") : j >= 0 ? `vai para a etapa ${j + 1}` : "");
+      const ramos = e.tipo === "decisao" ? `<div class="mp-ramos"><div class="mp-ramo sim"><b>Se sim</b>${esc(e.sim || "Segue.")}${para(C.sim, true) ? `<br><small>→ ${para(C.sim, true)}</small>` : ""}</div><div class="mp-ramo nao"><b>Se não</b>${esc(e.nao || "—")}${para(C.nao) ? `<br><small>→ ${para(C.nao)}</small>` : ""}</div></div>` : "";
       const ed = ehPrincipal() ? `<button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px" data-mp-editar="${esc(p.id)}" data-mp-foco="${i}">✏️ Editar esta etapa</button>` : "";
       return `<div class="mp-fx-det" id="mp-fx-det" style="border-left:4px solid ${T.cor}"><h6 style="color:${T.cor}">Etapa ${i + 1} · ${T.ic} ${esc(T.nome)}</h6>
         <div style="font-weight:700;color:#0f172a">${esc(e.texto || "")}</div>${e.detalhe ? `<div style="margin-top:4px">${esc(e.detalhe)}</div>` : ""}
-        ${e.tipo !== "decisao" && e.tipo !== "fim" && C.segue >= 0 && C.segue !== i + 1 ? `<div style="margin-top:4px;color:#475569">→ depois ${para(C.segue)}</div>` : ""}${ramos}${ed}</div>`;
+        ${e.tipo !== "decisao" && e.tipo !== "fim" && C.segue >= 0 && C.segue !== i + 1 ? `<div style="margin-top:4px;color:#475569">→ depois ${para(C.segue)}</div>` : ""}${ATOR[e.tipo] ? `<div style="margin-top:4px;color:#475569">Quem age: <b>${esc(AGE[ATOR[e.tipo]])}</b></div>` : ""}${e.processo ? `<div style="margin-top:6px">${this.irHtml(e.processo, "↗ Continua em: ")}</div>` : ""}${ramos}${ed}</div>`;
     },
 
     fluxoHtml(m, p) {
@@ -510,6 +596,8 @@
           ${(p.etapas || []).length ? this.fluxoDesenhoHtml(p) : '<div class="mp-vazio">Sem etapas cadastradas.</div>'}
           ${this.detalheHtml(p)}</div>
         <div class="mp-lado">
+          ${p.pendencia ? `<div class="mp-pend"><b>⏳ Aguardando decisão</b>${esc(p.pendencia)}</div>` : ""}
+          ${this.ligadosHtml(p)}
           ${this.lista("⏱️ Automações", p.automacoes)}
           ${this.lista("📄 Documentos", p.documentos)}
           ${this.lista("🔗 Integrações", p.integracoes)}
@@ -519,12 +607,30 @@
         </div></div>`;
     },
 
+    ligadosHtml(p) {
+      const R = this.rede();
+      const sai = R.saidas[p.id] || [], che = R.chegadas[p.id] || [];
+      if (!sai.length && !che.length) return `<div class="mp-box" style="border-style:dashed"><h5>🔗 Processos ligados</h5><small style="color:#64748b">⚪ Processo solto: não tem ligação com outro processo do mapa.${ehPrincipal() ? " Use Editar fluxo para ligar, se houver." : ""}</small></div>`;
+      const grupos = [
+        ["➜ Dispara (sai para)", sai.filter((l) => l.tipo === "dispara").map((l) => [l.para, l.texto])],
+        ["↘ Chega de", che.filter((l) => l.tipo === "dispara").map((l) => [l.de, l.texto])],
+        ["⏮ Depende de", sai.filter((l) => l.tipo === "depende").map((l) => [l.para, l.texto])],
+        ["⏭ É pré-requisito de", che.filter((l) => l.tipo === "depende").map((l) => [l.de, l.texto])],
+        ["⚠️ Compartilha com (vigiar conflito)", sai.filter((l) => l.tipo === "compartilha").map((l) => [l.para, l.texto]).concat(che.filter((l) => l.tipo === "compartilha").map((l) => [l.de, l.texto]))],
+        ["♻️ Substitui / substituído por", sai.filter((l) => l.tipo === "substitui").map((l) => [l.para, l.texto]).concat(che.filter((l) => l.tipo === "substitui").map((l) => [l.de, l.texto]))]
+      ].filter((g) => g[1].length);
+      return `<div class="mp-box mp-ligs"><h5>🔗 Processos ligados (${sai.length + che.length})</h5>${grupos.map(([t, L]) => `<h6>${t}</h6>${L.map(([id, tx]) => `<div class="mp-lig-it">${this.irHtml(id)}${tx ? `<br>${esc(tx)}` : ""}</div>`).join("")}`).join("")}</div>`;
+    },
+
     // ---------- Edição (ADMINISTRADOR PRINCIPAL) ----------
+    opcoesProcessos(sel, exceto) {
+      return this.modulos().map((m) => `<optgroup label="${esc(m.nome)}">${m.processos.filter((x) => x.id !== exceto).map((x) => `<option value="${esc(x.id)}"${x.id === sel ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}</optgroup>`).join("");
+    },
     editorHtml(p) {
       const opcoes = (sel) => Object.keys(TIPOS).map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${TIPOS[t].ic} ${TIPOS[t].nome}</option>`).join("");
       const gat = (sel) => Object.keys(GATILHO).map((g) => `<option value="${g}"${g === sel ? " selected" : ""}>${GATILHO[g]}</option>`).join("");
       const L = p.etapas || [];
-      const destinos = (e, i, campo, padrao, comFim) => `<select data-mp-ed="${campo}"><option value="">${padrao}</option>${comFim ? `<option value="__fim"${e[campo] === "__fim" ? " selected" : ""}>⛔ O caminho para aqui</option>` : ""}${L.map((x, j) => (j === i ? "" : `<option value="${esc(x.id)}"${e[campo] === x.id ? " selected" : ""}>${j + 1}. ${esc(String(x.texto || "(sem texto)").slice(0, 48))}</option>`)).join("")}</select>`;
+      const destinos = (e, i, campo, padrao, comFim) => `<select data-mp-ed="${campo}"><option value="">${padrao}</option>${comFim ? `<option value="__fim"${e[campo] === "__fim" ? " selected" : ""}>${campo === "simPara" ? "🏁 Encerra o processo" : "⛔ O caminho para aqui"}</option>` : ""}${L.map((x, j) => (j === i ? "" : `<option value="${esc(x.id)}"${e[campo] === x.id ? " selected" : ""}>${j + 1}. ${esc(String(x.texto || "(sem texto)").slice(0, 48))}</option>`)).join("")}</select>`;
       const linhas = L.map((e, i) => `<div class="mp-ed-etapa${this.editFoco === i ? " foco" : ""}" data-mp-i="${i}">
           <div class="mp-ed-n">${i + 1}</div>
           <select data-mp-ed="tipo">${opcoes(e.tipo)}</select>
@@ -532,8 +638,8 @@
             <input data-mp-ed="texto" placeholder="O que acontece nesta etapa" value="${esc(e.texto || "")}">
             <input data-mp-ed="detalhe" placeholder="Detalhe (opcional)" value="${esc(e.detalhe || "")}">
             ${e.tipo === "decisao" ? `<div class="mp-ed-lin"><input data-mp-ed="sim" placeholder="Se SIM, o que acontece" value="${esc(e.sim || "")}"><input data-mp-ed="nao" placeholder="Se NÃO, o que acontece" value="${esc(e.nao || "")}"></div>
-              <div class="mp-ed-lin"><label>Se SIM, vai para${destinos(e, i, "simPara", "A etapa de baixo")}</label><label>Se NÃO, vai para${destinos(e, i, "naoPara", "Automático (pelo texto)", true)}</label></div>` : ""}
-            ${e.tipo !== "decisao" && e.tipo !== "fim" ? `<div class="mp-ed-lin"><label>Depois, vai para${destinos(e, i, "prox", "A etapa de baixo")}</label><span></span></div>` : ""}
+              <div class="mp-ed-lin"><label>Se SIM, vai para${destinos(e, i, "simPara", "A etapa de baixo", true)}</label><label>Se NÃO, vai para${destinos(e, i, "naoPara", "Automático (pelo texto)", true)}</label></div>` : ""}
+            ${e.tipo !== "decisao" && e.tipo !== "fim" ? `<div class="mp-ed-lin"><label>Depois, vai para${destinos(e, i, "prox", "A etapa de baixo")}</label><label>Continua em outro processo<select data-mp-ed="processo"><option value="">Não</option>${this.opcoesProcessos(e.processo, p.id)}</select></label></div>` : ""}
           </div>
           <div class="mp-ed-bts"><button type="button" data-mp-mov="-1" title="Subir">↑</button><button type="button" data-mp-mov="1" title="Descer">↓</button><button type="button" data-mp-del="1" title="Excluir">🗑</button></div>
         </div>`).join("");
@@ -544,7 +650,14 @@
           ${txt("onde", "Onde fica (Menu > Tela)")}${txt("quem", "Quem executa")}
           ${txt("automacoes", "Automações (uma por linha)", false, true)}${txt("documentos", "Documentos (um por linha)", false, true)}
           ${txt("integracoes", "Integrações (uma por linha)", false, true)}${txt("travas", "Regras e travas (uma por linha)", false, true)}
+          <label class="mp-full">⏳ Aguardando decisão (deixe vazio se não há decisão pendente)<input data-mp-cab="pendencia" value="${esc(p.pendencia || "")}" placeholder="Ex.: envio ao Sienge pausado; aguarda decisão para religar"></label>
         </div></div>
+        <div class="mp-box mp-ed-ligs" style="margin-bottom:12px"><h5>🔗 Ligações com outros processos</h5>
+          <small style="display:block;color:#64748b;margin-bottom:8px">Ligue sempre que o mesmo assunto, dado, documento ou etapa aparecer em outro processo. A chegada aparece sozinha no outro processo.</small>
+          ${(p.ligacoes || []).map((l, k) => `<div class="mp-ed-lig" data-mp-lig="${k}"><select data-mp-lg="para"><option value="">Escolha o processo…</option>${this.opcoesProcessos(l.para, p.id)}</select>
+            <select data-mp-lg="tipo">${Object.keys(LIG).map((t) => `<option value="${t}"${t === l.tipo ? " selected" : ""}>${LIG[t]}</option>`).join("")}</select>
+            <input data-mp-lg="texto" placeholder="Por quê (1 frase)" value="${esc(l.texto || "")}"><button type="button" class="btn btn-secondary btn-sm" data-mp-lig-del="${k}" title="Tirar a ligação">🗑</button></div>`).join("")}
+          <button type="button" class="btn btn-secondary btn-sm" data-mp-lig-add="1">+ Ligação</button></div>
         <div class="mp-etapas"><div id="mp-ed-lista">${linhas}</div>
           <div class="mp-acoes" style="margin-top:6px;justify-content:space-between">
             <button type="button" class="btn btn-secondary btn-sm" data-mp-add="1">+ Etapa</button>
@@ -563,7 +676,12 @@
         const e = ed.etapas[Number(box.getAttribute("data-mp-i"))]; if (!e) return;
         box.querySelectorAll("[data-mp-ed]").forEach((el) => { e[el.getAttribute("data-mp-ed")] = el.value.trim(); });
         if (e.tipo !== "decisao") { delete e.sim; delete e.nao; delete e.simPara; delete e.naoPara; }
-        if (e.tipo === "decisao" || e.tipo === "fim") delete e.prox;
+        if (e.tipo === "decisao" || e.tipo === "fim") { delete e.prox; delete e.processo; }
+        if (!e.processo) delete e.processo;
+      });
+      ed.ligacoes = [...document.querySelectorAll("#mapa-processos-root [data-mp-lig]")].map((row) => {
+        const v = (k) => { const el = row.querySelector(`[data-mp-lg="${k}"]`); return el ? el.value.trim() : ""; };
+        return { para: v("para"), tipo: v("tipo") || "dispara", texto: v("texto") };
       });
     },
     async salvarEdicao() {
@@ -574,15 +692,18 @@
       if (!etapas.length) { await avisar("Inclua pelo menos uma etapa com texto."); return; }
       const ids = {}; etapas.forEach((e) => { ids[e.id] = 1; });
       const valido = (v, comFim) => (v && (ids[v] || (comFim && v === "__fim")) ? v : "");
+      const existe = {}; this.modulos().forEach((m) => m.processos.forEach((x) => { existe[x.id] = 1; }));
       const quem = eu();
       const dados = { nome: ed.nome, objetivo: ed.objetivo || "", gatilho: ed.gatilho || "manual", onde: ed.onde || "", quem: ed.quem || "",
         etapas: etapas.map((e) => {
           const x = { id: e.id, tipo: TIPOS[e.tipo] ? e.tipo : "sistema", texto: e.texto };
           if (e.detalhe) x.detalhe = e.detalhe;
-          if (x.tipo === "decisao") { x.sim = e.sim || ""; x.nao = e.nao || ""; if (valido(e.simPara)) x.simPara = e.simPara; if (valido(e.naoPara, true)) x.naoPara = e.naoPara; }
-          else if (x.tipo !== "fim" && valido(e.prox)) x.prox = e.prox;
+          if (x.tipo === "decisao") { x.sim = e.sim || ""; x.nao = e.nao || ""; if (valido(e.simPara, true)) x.simPara = e.simPara; if (valido(e.naoPara, true)) x.naoPara = e.naoPara; }
+          else if (x.tipo !== "fim") { if (valido(e.prox)) x.prox = e.prox; if (e.processo && existe[e.processo] && e.processo !== ed.id) x.processo = e.processo; }
           return x;
         }),
+        ligacoes: (ed.ligacoes || []).filter((l) => l.para && existe[l.para] && l.para !== ed.id).map((l) => ({ para: l.para, tipo: LIG[l.tipo] ? l.tipo : "dispara", texto: l.texto || "" })),
+        pendencia: ed.pendencia || "",
         automacoes: ed.automacoes || [], documentos: ed.documentos || [], integracoes: ed.integracoes || [], travas: ed.travas || [],
         por: quem.nome, porEmail: quem.email, em: new Date().toISOString() };
       const modId = ed._modulo;
@@ -635,6 +756,22 @@
       if (ok) { toast(tirar ? "Liberação retirada." : "Liberado."); this.render(); }
     },
 
+    // ---------- Ligações entre processos ----------
+    ligacoesHtml(fil) {
+      const R = this.rede();
+      const procs = fil.reduce((a, m) => a.concat(m.processos), []);
+      const linhas = [];
+      procs.forEach((p) => (R.saidas[p.id] || []).forEach((l) => linhas.push({ p, l })));
+      const soltos = procs.filter((p) => this.situacao(p) === "solto");
+      const agu = procs.filter((p) => this.situacao(p) === "aguardando");
+      const tab = linhas.length ? `<div class="cc-scroll" style="max-height:none"><table class="cc-table is-confortavel"><thead><tr><th>Processo</th><th>Ligação</th><th>Com o processo</th><th>Por quê</th></tr></thead><tbody>
+        ${linhas.map(({ p, l }) => `<tr><td style="white-space:normal">${this.irHtml(p.id)}<br><small style="color:#64748b">${esc(R.nomes[p.id].mod)}</small></td><td><b>${esc(LIG[l.tipo] || l.tipo)}</b></td><td style="white-space:normal">${this.irHtml(l.para)}<br><small style="color:#64748b">${esc(R.nomes[l.para].mod)}</small></td><td style="white-space:normal">${esc(l.texto)}</td></tr>`).join("")}
+        </tbody></table></div>` : '<div class="mp-vazio">Nenhuma ligação com os filtros escolhidos.</div>';
+      const lista = (titulo, L, extra) => (L.length ? `<div class="mp-box" style="margin-top:12px"><h5>${titulo} (${L.length})</h5><ul>${L.map((p) => `<li>${this.irHtml(p.id)} <small style="color:#64748b">${esc(R.nomes[p.id].mod)}</small>${extra ? `<br><small>${esc(extra(p))}</small>` : ""}</li>`).join("")}</ul></div>` : "");
+      return `<p class="mp-resumo"><b>${linhas.length}</b> ligaç${linhas.length === 1 ? "ão" : "ões"} saindo dos processos filtrados. <b>Dispara</b>: um processo inicia o outro. <b>Depende de</b>: precisa que o outro tenha acontecido antes. <b>Compartilha com</b>: os dois mexem no mesmo dado, documento ou etapa (vigiar conflito). <b>Substitui</b>: um tomou o lugar do outro.</p>${tab}
+        ${lista("⏳ Aguardando decisão", agu, (p) => p.pendencia)}${lista("⚪ Processos soltos (sem ligação)", soltos)}`;
+    },
+
     // ---------- Rotinas ----------
     rotinasHtml() {
       const q = semAcento(this.F.q);
@@ -665,6 +802,8 @@
         const n = document.getElementById("mp-busca"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ok */ } }
       });
       root.onclick = async (ev) => {
+        const ir = ev.target.closest("[data-mp-ir]");
+        if (ir && !this.editando) { this.procAberto = ir.getAttribute("data-mp-ir"); this.etapaSel = -1; this.render(); return root.scrollIntoView({ behavior: "smooth", block: "start" }); }
         const no = ev.target.closest("[data-mp-etapa]");
         if (no && !this.editando) {
           const ach = this.acharProc(this.procAberto); if (!ach) return;
@@ -673,6 +812,12 @@
           const forma = root.querySelector(`[data-mp-no="${cssEsc(ach.p.etapas[this.etapaSel].id)}"]`); if (forma) forma.classList.add("on");
           const det = document.getElementById("mp-fx-det"); if (det) det.outerHTML = this.detalheHtml(ach.p);
           return;
+        }
+        const lg = ev.target.closest("[data-mp-lig-add],[data-mp-lig-del]");
+        if (lg && this.editando) {
+          this.lerEditor(); const L = this.editando.ligacoes = this.editando.ligacoes || [];
+          if (lg.dataset.mpLigAdd) L.push({ para: "", tipo: "dispara", texto: "" }); else L.splice(Number(lg.dataset.mpLigDel), 1);
+          const y = window.scrollY; this.render(); window.scrollTo(0, y); return;
         }
         const t = ev.target.closest("[data-mp-limpar],[data-mp-proc],[data-mp-voltar],[data-mp-editar],[data-mp-restaurar],[data-mp-novo],[data-mp-add],[data-mp-mov],[data-mp-del],[data-mp-cancelar],[data-mp-salvar],[data-mp-excluir-proc],[data-mp-lib-add],[data-mp-lib-tirar]");
         if (!t) return;
@@ -715,7 +860,7 @@
         if (d.mpLibAdd) { const sel = root.querySelector(`[data-mp-lib-sel="${cssEsc(d.mpLibAdd)}"]`); return this.liberar(d.mpLibAdd, sel && sel.value, false); }
         if (d.mpLibTirar) { const [tipo, id, email] = d.mpLibTirar.split("|"); return this.liberar(tipo + "|" + id, email, true); }
       };
-      root.onkeydown = (ev) => { const c = ev.target.closest && ev.target.closest("[data-mp-proc]"); if (c && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); c.click(); } };
+      root.onkeydown = (ev) => { const c = ev.target.closest && ev.target.closest("[data-mp-proc],[data-mp-ir]"); if (c && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); c.click(); } };
       root.onchange = (ev) => {
         const f = ev.target.closest && ev.target.closest("[data-mp-f]");
         if (f) {
