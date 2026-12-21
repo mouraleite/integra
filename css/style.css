@@ -13590,8 +13590,8 @@ div.cem-previa { white-space: normal; }
 /* Próximas atividades: sempre com barra de rolagem, acompanha a altura de Previsto x medido. */
 /* A lista não conta na altura da linha: quem manda é Previsto x medido (inteiro); a lista rola por dentro. */
 .resumo-scroll-prox { max-height: 24rem; overflow-y: auto; }
-.resumo-grade-meio .resumo-scroll-prox { flex: 1 1 0; height: 0; min-height: 10rem; max-height: none; overflow-y: auto; }
-@media (max-width: 1150px) { .resumo-grade-meio .resumo-scroll-prox { flex: none; height: auto; max-height: 24rem; } }
+.resumo-grade-meio .resumo-scroll-prox { flex: 1 1 0; contain: size; min-height: 10rem; max-height: none; overflow-y: auto; }
+@media (max-width: 1150px) { .resumo-grade-meio .resumo-scroll-prox { flex: none; contain: none; max-height: 24rem; } }
 /* Relatório do Resumo (18/12/2026): mês de referência, Análise/Diretoria/Parceiro e PDF. */
 .resumo-relatorio-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; margin: 0 0 0.75rem; }
 .resumo-relatorio-barra label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; font-weight: 600; color: #1c2e24; }
