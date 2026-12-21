@@ -519,15 +519,22 @@
         const linha = etapas.insertRow();
         celula(linha, codigo(e) + ' | ' + nomeLimpo(e.description)).title = e.description;
         const celulaMarco = celula(linha, '', 'is-center');
-        if (cfg.etapaComMarco(D.calculo.etapaPlanejamento(e.description))) {
+        const nomeEtapa = D.calculo.etapaPlanejamento(e.description);
+        if (cfg.etapaComMarco(nomeEtapa)) {
           const marcos = entradas.filter(t => !children.has(t) && marco(t.description) && descende(t, e));
           const ultimoMarco = marcos.at(-1);
           if (ultimoMarco) {
             celulaMarco.textContent = data(ultimoMarco.task.finishDate) + ' ';
+            // Bolinha preenchida: a Tabela de Projetos do SharePoint (Landbank) tem a data realizada da etapa.
+            const iMarco = (cfg.consolidado?.marcos || []).findIndex(m => m.etapa(nomeEtapa));
+            const campo = iMarco >= 0 ? cfg.consolidado?.realizados?.[iMarco] : null;
+            const dataReal = campo ? String(terreno?.[campo] ?? '').slice(0, 10) : '';
+            const feito = /^\d{4}-\d{2}-\d{2}$/.test(dataReal);
             const bola = document.createElement('span');
-            const feito = ultimoMarco.measured >= 100;
             bola.className = 'resumo-marco' + (feito ? ' is-feito' : '');
-            bola.title = (feito ? 'Marco concluído: ' : 'Marco: ') + nomeLimpo(ultimoMarco.description);
+            bola.title = feito
+              ? 'Marco concluído em ' + data(dataReal) + ' (Tabela de Projetos do SharePoint).'
+              : 'Marco: ' + nomeLimpo(ultimoMarco.description);
             celulaMarco.append(bola);
           }
         }
